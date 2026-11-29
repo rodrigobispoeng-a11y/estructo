@@ -20,6 +20,7 @@ from estructo.aplicacoes import muro_desenho as md
 from estructo.desenho import documento as dd
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.janelas.calculo_muro import texto_arranjo
+from estructo_ui.tema.qt import pintar
 
 ESCALAS = (("Automática", None), ("1:20", 20), ("1:25", 25), ("1:30", 30), ("1:50", 50))
 NOMES_DIFERENCA = {"muro": "o muro (seção, solo ou etapas)", "arranjo": "o arranjo do cálculo", "fck": "o fck",
@@ -145,8 +146,8 @@ class JanelaMuro(QDialog):
                 self.situacao_rotulo.setText("")
             else:
                 self.situacao_rotulo.setText(f"Cálculo do muro: {self.situacao[0].upper()}. {self.situacao[1]}")
-                self.situacao_rotulo.setStyleSheet(f"color: {tema.tokens()['vermelho']}; font-weight: bold;"
-                                                   if self.situacao[0] != es.ATENDE else "")
+                pintar(self.situacao_rotulo, lambda: f"color: {tema.tokens()['vermelho']}; font-weight: bold;"
+                                                     if self.situacao[0] != es.ATENDE else "")
             self.resumo.setText(
                 f"{m.nome}: muro em {m.tipologia}, H = {un.formatar_numero(m.altura, 2)} m, B = "
                 f"{un.formatar_numero(m.largura_base, 2)} m, t = {un.formatar_numero(100 * m.espessura_topo, 1)}/"
@@ -185,7 +186,7 @@ class JanelaMuro(QDialog):
                                                                                   for c in dif)
                                 + ". Clique em Atualizar do modelo (o que foi desenhado à mão fica).")
             from estructo_ui import tema
-            self.estado.setStyleSheet(f"color: {tema.tokens()['vermelho']}; font-weight: bold;")
+            pintar(self.estado, lambda: f"color: {tema.tokens()['vermelho']}; font-weight: bold;")
         else:
             self.estado.setText("Detalhamento em dia com o muro e o cálculo.")
             self.estado.setStyleSheet("")

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema.qt import icone, pintar
 
 # Pastas da árvore (como o Gerenciador do TQS): (chave, rótulo, ícone)
 PASTAS_DO_EDIFICIO = (
@@ -1084,7 +1084,7 @@ class EditorEmConstrucao(QWidget):
         painel.setObjectName("corpoVista")
         escuro = modelo is not None and modelo.fundo == "Escuro"
         painel.setProperty("fundo", "escuro" if escuro else "claro")
-        painel.setStyleSheet(f"QWidget#corpoVista {{ background:{CORES.fundo_vista_escuro if escuro else CORES.fundo_vista}; }}")
+        pintar(painel, lambda: f"QWidget#corpoVista {{ background:{CORES.fundo_vista_escuro if escuro else CORES.fundo_vista}; }}")
         caixa = QVBoxLayout(painel)
         caixa.addStretch(1)
         aviso = faixa_aviso(f"{self.alvo.editor} • {nome} em construção")

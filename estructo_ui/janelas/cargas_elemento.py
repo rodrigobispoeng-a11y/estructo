@@ -26,6 +26,7 @@ from estructo.modelo import elementos as el
 from estructo.unidades import de_interna, formatar_numero, ler_numero, para_interna, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição", "Caso")
 COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição", "Caso")
@@ -90,7 +91,7 @@ class JanelaCargasElemento(QDialog):
             self._montar_lineares(coluna, elemento)
         self.nota = QLabel(AVISO_TQS)
         self.nota.setObjectName("avisoTqs")
-        self.nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

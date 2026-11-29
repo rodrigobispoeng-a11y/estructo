@@ -33,6 +33,7 @@ from estructo.modelo import Projeto
 from estructo.modelo.pranchas import validar_criterios_pranchas
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 LADO_PREVIA = 360            # px da prévia (altura)
 
@@ -77,7 +78,7 @@ class JanelaEstiloPerspectiva(QDialog):
                        "como a prancha 001 do escritório. Realista: luz do sol com sombras, oclusão de ambiente e "
                        "textura de concreto.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         topo = QFormLayout()
         self.estilo = QComboBox()
@@ -151,7 +152,7 @@ class JanelaEstiloPerspectiva(QDialog):
         self.previa.setObjectName("previaPerspectiva")
         self.previa.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.previa.setMinimumSize(LADO_PREVIA * 3 // 4, LADO_PREVIA)
-        self.previa.setStyleSheet(f"border:1px solid {CORES.borda};")
+        pintar(self.previa, lambda: f"border:1px solid {CORES.borda};")
         lado.addWidget(self.previa, 1)
         self.botao_previa = QPushButton("Atualizar prévia")
         self.botao_previa.setObjectName("atualizarPrevia")

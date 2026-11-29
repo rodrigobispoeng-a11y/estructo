@@ -16,6 +16,7 @@ from estructo_ui.preferencias import (
     pasta_recuperacao_padrao,
 )
 from estructo_ui.tema import CORES, TAMANHOS_TEXTO
+from estructo_ui.tema.qt import pintar
 
 ROTULOS_GRANDEZA = {
     "comprimento": "Comprimento (vãos, cotas)", "dimensao_secao": "Dimensão de seção",
@@ -91,7 +92,7 @@ class JanelaConfiguracoes(QDialog):
         nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). O tema escuro fica na "
                       "aba Ver.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         f.addRow(nota)
         # J.23 (pedido de 11/11/2026 22h32): salvamento automático incremental
         self.salvamento = QCheckBox("Salvar o projeto automaticamente, guardando versões numeradas")
@@ -115,7 +116,7 @@ class JanelaConfiguracoes(QDialog):
                            "Obra.0001.estr, Obra.0002.estr… na pasta Obra_versoes, ao lado do projeto; as versões mais velhas "
                            "saem.")
         nota_salv.setWordWrap(True)
-        nota_salv.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota_salv, lambda: f"color:{CORES.texto_secundario};")
         f.addRow(nota_salv)
         for w in (self.intervalo_salvamento, self.versoes):
             self.salvamento.toggled.connect(w.setEnabled)
@@ -131,7 +132,7 @@ class JanelaConfiguracoes(QDialog):
         nota_proc = QLabel("Automático: processadores menos um, até 6, limitados pela memória livre. Um número fixo é "
                            "usado sempre, sem olhar a memória; cada processo roda abaixo da prioridade normal.")
         nota_proc.setWordWrap(True)
-        nota_proc.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota_proc, lambda: f"color:{CORES.texto_secundario};")
         f.addRow(nota_proc)
         self.abas.addTab(geral, "Geral")
 

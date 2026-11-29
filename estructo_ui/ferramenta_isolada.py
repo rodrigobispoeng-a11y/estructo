@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidgetAction)
 
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 SEM_RESULTADO = "sem_resultado"
 ATUALIZADO = "atualizado"
@@ -150,7 +151,7 @@ class FaixaAviso(QFrame):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(8, 4, 8, 4)
         simbolo = QLabel("⚠")
-        simbolo.setStyleSheet(f"color:{CORES.ambar}; font-weight:700;")
+        pintar(simbolo, lambda: f"color:{CORES.ambar}; font-weight:700;")
         self.texto = QLabel(texto)
         self.texto.setWordWrap(True)
         linha.addWidget(simbolo)
@@ -403,7 +404,7 @@ class FaixaInfo(QFrame):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(12, 6, 12, 6)
         simbolo = QLabel("ⓘ")
-        simbolo.setStyleSheet(f"color:{CORES.petroleo}; font-size:14pt;")
+        pintar(simbolo, lambda: f"color:{CORES.petroleo}; font-size:14pt;")
         self.texto = QLabel(texto)
         self.texto.setWordWrap(True)
         linha.addWidget(simbolo)

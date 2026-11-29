@@ -1292,6 +1292,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       método das forças com EI/40 (fatia 3 de lajes); caixas por lado na tela; 6 testes
     - [x] P.12c-laje3 Lado contínuo como engaste perfeito, à escolha (decisão do Eng. Rodrigo de 28/11/2026, D-890):
       vizinha igual sem a plastificação da grelha; oráculo [C] engastada-apoiada q·L²/8 (Timoshenko); 3 testes
+    - [x] P.12c-laje4 Plantas de armação positiva e negativa na calculadora de laje (29/11/2026): abas «Planta
+      positiva» e «Planta negativa» pelo MESMO `aplicacoes.laje_desenho.documento` das plantas do pavimento
+      (`lajes.calculadora.plantas`), só com a laje e a forma do contorno dela (vizinhas de hipótese fora do desenho),
+      título com o nome da laje; padrão de armação dos critérios das lajes. Desenho comum: chamada cruzada por barra ou
+      faixa sem pedaço livre para uma linha vai em duas no maior pedaço livre; a do negativo de continuidade volta às
+      duas linhas fora da viga comum. Sem cálculo novo; 19 testes (sem texto cruzado por linha, lição 43)
     - [x] P.12c-escada Motor da escada lisa e calculadora (28/11/2026): lance biapoiado em projeção como laje em uma
       direção (`aplicacoes/escada_lisa_calculo.py`, hipóteses no D-891), flexão, distribuição e VRd1; botão
       `calculadora.escada`; oráculo [C] cálculo manual passo a passo no teste; 7 testes

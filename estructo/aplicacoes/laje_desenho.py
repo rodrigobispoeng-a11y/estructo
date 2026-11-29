@@ -846,6 +846,9 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         def ponto(c):
             return [c, ya] if d == "x" else [xa, c]
         f.meio_chamada, f.meio_reta, f.vao_chamada = ponto(m0), ponto(m0), (e - b / 2) - lo
+        # a posição em duas linhas fica guardada: se a chamada centrada numa linha for cruzada por uma faixa e não couber
+        # em nenhum pedaço livre do trecho, ela volta para cá (`_afastar_chamadas_das_barras`; P.12c-laje4, 29/11/2026)
+        f.chamada_duas_linhas = (f.meio_chamada, f.meio_reta, f.vao_chamada)
     return f
 
 
@@ -1007,7 +1010,24 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
             continue
         cortes = [lo] + sorted(cruz) + [hi]
         i, j = max(zip(cortes, cortes[1:]), key=lambda s: s[1] - s[0])
-        if j - i < 2 * meia:                   # nenhum pedaço livre cabe a chamada: fica no meio
+        if j - i < 2 * meia:                   # nenhum pedaço livre cabe a chamada numa linha
+            # negativo de continuidade: volta às duas linhas fora da viga comum, de onde a centralização o tirou (a faixa
+            # da própria barra, a 0,8 do trecho reto, cruzava o texto; regra de 22/11/2026: texto nunca sob uma linha).
+            duas = getattr(f, "chamada_duas_linhas", None)
+            if duas is not None:
+                f.meio_chamada, f.meio_reta, f.vao_chamada = duas
+                continue
+            # as demais: em duas linhas («15 N1 ø 5» / «C/19 C=72», a regra do ferro curto) no maior pedaço livre, se
+            # couber; senão ficam no meio (P.12c-laje4, 29/11/2026: barras da outra direção cruzando a chamada)
+            q = cham.find(" C/") if " C/" in cham else cham.find(" C=")
+            if q <= 0:
+                continue
+            meia2 = max(largura_do_texto(cham[:q], alt), largura_do_texto(cham[q + 1:], alt)) / 2 * mm \
+                + FOLGA_CHAMADA_CRUZAMENTO_MM * mm
+            if j - i >= 2 * meia2:
+                novo = (i + j) / 2
+                f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
+                f.vao_chamada = j - i
             continue
         novo = (i + j) / 2
         f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]

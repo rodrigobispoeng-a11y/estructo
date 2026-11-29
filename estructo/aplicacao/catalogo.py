@@ -46,6 +46,19 @@ _PADROES_TITULO: contextvars.ContextVar[tuple] = contextvars.ContextVar("padroes
 
 # M.4a: o projeto da chamada, para os envelopes de Modelagem que precisam dele além do edifício (Detalhar elementos)
 _PROJETO: contextvars.ContextVar[Any] = contextvars.ContextVar("projeto", default=None)
+# M.3b (D-870): quem roda o processamento global; sem tela, `execucao_global.executar` direto; com tela, a sessão Qt
+# põe aqui a janela de andamento (etapas passo a passo e Cancelar). Assinatura: (projeto, edificio, grupos) →
+# ResultadoGlobal, ou None quando o engenheiro cancelou
+_PROCESSADOR: contextvars.ContextVar[Callable | None] = contextvars.ContextVar("processador", default=None)
+
+
+@contextlib.contextmanager
+def com_processador(processador):
+    marca = _PROCESSADOR.set(processador)
+    try:
+        yield
+    finally:
+        _PROCESSADOR.reset(marca)
 
 
 @contextlib.contextmanager
@@ -664,7 +677,9 @@ def processar(projeto, edificio_id: str = "", grupos: list[str] | None = None) -
     if estranhos:
         raise ComandoRecusado(f"grupos desconhecidos: {', '.join(map(str, estranhos))} (use {', '.join(GRUPOS_IA)})")
     escolhidos = list(dict.fromkeys(["grelhas", "portico", *escolhidos]))    # sempre entram, como no Dimensionar
-    r = eg.executar(projeto, e, escolhidos)
+    r = (_PROCESSADOR.get() or eg.executar)(projeto, e, tuple(escolhidos))
+    if r is None:
+        raise ComandoRecusado("o engenheiro cancelou o processamento na janela de andamento")
     _ultimo(projeto)[e.id] = (prc.assinaturas(e, projeto.criterios), r, tuple(escolhidos))
     return resumo_do_global(e, r, {p.id: p.nome for p in e.pavimentos})
 

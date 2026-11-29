@@ -78,3 +78,35 @@ def test_barra_inexistente():
     b, res = _duas_estacas()
     with pytest.raises(KeyError):
         pq.explicar(res, b, "Tirante X–Y")
+
+
+def test_no_da_estaca_classe_limite_e_tensao():
+    """2 estacas: o nó da estaca ancora o tirante (um) → CCT; limite fcd3 = 0,72·0,9·25/1,4 = 11,57 MPa (à mão);
+    a tensão governante é a maior entre a biela que chega e a pressão de contato N/2/A."""
+    b, res = _duas_estacas()
+    verif = vn.verificar(res, b)
+    no_e = next(n for n in res.modelo.nos if n.tipo == "estaca")
+    arv = pq.explicar_no(res, b, no_e.id, verif, combinacao="C")
+    assert arv.filhos[1].valor == "CCT"
+    assert arv.filhos[2].valor == "11,57 MPa"
+    v = verif.no(no_e.id)
+    gov = arv.filhos[3]
+    assert gov.valor == f"{v.sigma / 1000:.2f} MPa".replace(".", ",")
+    valores = [float(f.valor.split()[0].replace(",", ".")) for f in gov.filhos]
+    assert max(valores) == pytest.approx(v.sigma / 1000, abs=0.006)
+    with pytest.raises(KeyError):
+        pq.explicar_no(res, b, "X9", verif)
+
+
+def test_reacao_soma_vertical_igual_as_acoes():
+    """Equilíbrio global conferido fora do método: N = 1400 kN em 2 estacas verticais → 700 kN cada (à mão) e a soma
+    das componentes verticais = 1400 kN = 142,76 tf."""
+    from estructo.fundacoes.blocos.reacoes import rigido_6gl
+    b, _ = _duas_estacas()
+    carga = Carregamento("C", {"P1": Esforcos(N=1400)}, com_peso_proprio=False)
+    reac = rigido_6gl(b, carga)
+    arv = pq.explicar_reacao(reac, b, "E1", combinacao="C")
+    assert arv.valor.startswith(f"{700 / 9.80665:.2f}".replace(".", ","))
+    eq = next(i for i in arv.filhos if i.titulo.startswith("Equilíbrio global"))
+    total = f"{1400 / 9.80665:.2f}".replace(".", ",")
+    assert [f.valor.split()[0] for f in eq.filhos[:2]] == [total, total]

@@ -683,10 +683,16 @@ class _Gerador:
             ra = pt.ler(a, self.pav.id, self.k)
             if len(ra.contorno) >= 3:
                 aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
+        from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
+        elevadas = lajes_das_piscinas_elevadas(self.pav)
         for laje in sorted(self.pav.lajes, key=lambda x: x.id):
             r = pt.ler(laje, self.pav.id, self.k)
             if getattr(r, "nivel_auxiliar", 0) != self.nivel:
                 continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
+            if laje.id in elevadas:                       # D-834: o fundo da piscina elevada chega pelas reações
+                self.aviso("K3-PISCINA-ELEVADA", f"{laje.nome}: fundo de piscina elevada fora da grelha; entram as "
+                           "reações das cascas da piscina nas vigas e nos pilares (D-834)", laje.id)
+                continue
             if len(r.contorno) < 3:
                 self.aviso("K3-SEM-ORIGEM", f"{laje.nome}: laje sem contorno, fora da grelha", laje.id)
                 continue
@@ -1121,7 +1127,7 @@ class _Gerador:
             if v is None or v.mola_regra is None or v.mola_regra.coeficientes:
                 continue
             a = self.nos[no]["xyz"][:2]
-            achadas = []
+            achadas, rente = [], []
             for b in self.barras:
                 if b.tipo != "grelha_laje" or no not in (b.no_i, b.no_j):
                     continue
@@ -1130,15 +1136,22 @@ class _Gerador:
                 if L <= pg.TOL:
                     continue
                 t = ((a[0] - o[0]) / L, (a[1] - o[1]) / L)
-                if pg.ponto_no_poligono((a[0] + 1e-4 * t[0], a[1] + 1e-4 * t[1]), poli) == pg.DENTRO:
+                lugar = pg.ponto_no_poligono((a[0] + 1e-4 * t[0], a[1] + 1e-4 * t[1]), poli)
+                if lugar != pg.FORA:
                     h = dict(self.secoes[b.secao_id].dimensoes).get("h", 0.0) if b.secao_id in self.secoes else 0.0
-                    achadas.append((t, b.largura_tributaria or 0.0, h))
+                    (achadas if lugar == pg.DENTRO else rente).append((t, b.largura_tributaria or 0.0, h))
+            # L.10n5 (D-504, hipótese): laje rente à face do pilar sem viga de contorno; a barra da borda corre SOBRE a
+            # face do pilar (não entra nele). Só quando nenhuma barra entra: a mesma mola, com a corda medida ao longo
+            # da face (a borda do pilar conta como dentro).
+            sobre_a_face = not achadas and len(rente) == 1
+            if sobre_a_face:
+                achadas = rente
             if len(achadas) != 1:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem uma barra de laje entrando no pilar; "
                            "mola sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
                 continue
             t, largura, h = achadas[0]
-            trechos = _dentro(a, t, poli, borda=False)
+            trechos = _dentro(a, t, poli, borda=sobre_a_face)
             corda = next((t1 for t0, t1 in trechos if abs(t0) <= 1e-6), 0.0)
             if corda <= pg.TOL:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem corda do pilar na direção da barra; mola "

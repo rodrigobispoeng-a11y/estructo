@@ -35,6 +35,11 @@ async def _chamar(url, token, chamadas):
         return res
 
 
+# espera máxima do thread de fundo: o `waitUntil` volta assim que ele termina, então folga não atrasa o teste; 20 s
+# estourava com a máquina carregada (processamento global pela IA no M.3b, na suíte em paralelo)
+ESPERA_MS = 180_000
+
+
 def _em_thread(qtbot, url, token, chamadas):
     """Chama as ferramentas num thread de fundo (o laço de eventos do Qt segue rodando no principal)."""
     saida = {}
@@ -47,7 +52,7 @@ def _em_thread(qtbot, url, token, chamadas):
 
     t = threading.Thread(target=rodar, daemon=True)
     t.start()
-    qtbot.waitUntil(lambda: not t.is_alive(), timeout=20000)
+    qtbot.waitUntil(lambda: not t.is_alive(), timeout=ESPERA_MS)
     if "erro" in saida:
         raise saida["erro"]
     return saida["r"]

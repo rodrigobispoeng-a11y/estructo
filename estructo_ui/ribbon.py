@@ -306,6 +306,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                         _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                            palavras=("cubetas", "limpar")))),
             GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
+                                                _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",
+                                                   palavras=("capitel em L", "capitel em cruz", "região maciça")),
                                                 _p("lajes.nervuras", "Inserir nervuras", "nervuras"),
                                                 _p("lajes.copiar_nervuras", "Copiar formas de nervura", "copiar_nervuras"))),
             GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier", palavras=("estacas do radier",)),)),
@@ -478,6 +480,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                        _p("analise.reacoes", "Reações", "reacoes"),
                                        _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",
                                           palavras=("viga isolada", "esforços da viga", "combinação")))),
+            # R.1 (28/11/2026): janela única de relatórios (validação por grupo, resumo estrutural e de materiais)
+            GrupoRibbon("Relatório", (_g("analise.relatorios", "Relatórios", "relatorios",
+                                         palavras=("validar", "conferir", "aproveitamento", "taxa de armadura",
+                                                   "resumo estrutural", "RESDES", "relatório de pilares")),)),
         )),
         AbaRibbon("Estabilidade", (
             GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "estabilidade",
@@ -592,6 +598,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                            _g("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
                                               palavras=("TQS", "esforços", "reações", "As", "estribos",
                                                         "envoltória", "VGESFS", "RELGER", "LISPIL", "pilares")))),
+                          # T.4d (29/11/2026): a fôrma importada × o FOR<nnnn>.DXF do TQS, em grupo próprio
+                          # (no máximo 3 botões grandes por grupo, test_etapas)
+                          GrupoRibbon("Fôrma", (_g("bim.conferir_forma_tqs", "Conferir a fôrma", "conferir_forma_tqs",
+                                                   palavras=("TQS", "fôrma", "forma", "FOR", "DXF", "cotas", "lajes",
+                                                             "sapatas", "eixos", "conferir")),)),
                           # T.11c (27/11/2026, D-657): ida à V22 pelo DWG de fôrmas e roteiro de lançamento
                           GrupoRibbon("Para o TQS", (_g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
                                                         palavras=("TQS", "exportar", "roteiro", "lançamento",

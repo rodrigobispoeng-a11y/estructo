@@ -72,15 +72,156 @@ class ProcessamentoMixin:
         """Pedido do Eng. Rodrigo (22/11/2026): ao fim do global, a janela com a lista de erros, elementos sem
         dimensionamento e avisos (`estructo.relatorio_global`). Não modal; a anterior é substituída."""
         from estructo import relatorio_global as rg
+        from estructo import relatorios_resultados as rr
+        from estructo import resultados_grupos as rgp
+        self.resultado_global = (e.id, r, titulo, duracao)
+        contexto = None
+        try:
+            contexto = rr.Contexto(e, r, getattr(self, "central", None), e.processamento,
+                                   getattr(self, "projeto", None))
+            contexto.caminho_base = self.caminho_base_indices()
+            rgp.registrar_grupos(e.processamento, contexto.grupos)        # R.1: assinatura de cada grupo
+        except Exception as erro:                 # noqa: BLE001 (o relatório não derruba o processamento)
+            self.lista_processamento.addItem(f"Relatórios: não montados ({erro})")
+            contexto = None
+        return self._abrir_relatorios(rg.ocorrencias(e, r), titulo, duracao, contexto)
+
+    def _abrir_relatorios(self, ocorrencias, titulo, duracao, contexto, inicio: str = "inicio"):
         from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
         anterior = getattr(self, "janela_relatorio_global", None)
         if anterior is not None:
             anterior.close()
         self.janela_relatorio_global = janela = JanelaRelatorioGlobal(
-            rg.ocorrencias(e, r), self, titulo, duracao=duracao)
+            ocorrencias, self, titulo, duracao=duracao, contexto=contexto, ao_conferir=self.conferir_grupo,
+            inicio=inicio, ao_acao=self.acao_do_relatorio)
         janela.show()
         janela.raise_()
         return janela
+
+    def mostrar_relatorios(self, inicio: str = "inicio"):
+        """Janela única de Relatórios (R.1, pedido do Eng. Rodrigo de 28/11/2026): a do último processamento desta
+        sessão, aberta na página `inicio` (ex.: «grupo/pilares» pela pasta do grupo no navegador)."""
+        from estructo import relatorio_global as rg
+        from estructo import relatorios_resultados as rr
+        e = self._edificio_de_trabalho()
+        guardado = getattr(self, "resultado_global", None)
+        if e is not None and guardado is not None and guardado[0] == e.id:
+            _id, r, titulo, duracao = guardado
+            janela = getattr(self, "janela_relatorio_global", None)
+            if janela is not None and janela.isVisible() and janela.contexto is not None:
+                janela.ir(inicio)
+                janela.abas.setCurrentIndex(0)
+                janela.raise_()
+                return janela
+            contexto = rr.Contexto(e, r, getattr(self, "central", None), e.processamento,
+                                   getattr(self, "projeto", None))
+            return self._abrir_relatorios(rg.ocorrencias(e, r), titulo, duracao, contexto, inicio)
+        return self._abrir_relatorios([], "Relatórios", None, None, inicio)
+
+    def caminho_base_indices(self) -> str:
+        """Base de índices do escritório (faixa típica): na pasta de bibliotecas, se houver, ou na do usuário."""
+        from pathlib import Path
+
+        from estructo.base_indices import NOME_ARQUIVO
+        from estructo.mcp.http_local import pasta_do_usuario
+        prefs = getattr(self, "preferencias", None)
+        pasta = getattr(prefs, "pasta_bibliotecas", "") or str(pasta_do_usuario())
+        return str(Path(pasta) / NOME_ARQUIVO)
+
+    def acao_do_relatorio(self, acao: str, alvo: str):
+        """Atalhos das páginas dos relatórios (pedido do Eng. Rodrigo, 28/11/2026: «ao clicar em um pilar ver ele em 3D
+        com as vigas chegando nele com transparência; poder entrar nas curvas resistentes, visualizar os diagramas de
+        normal, momento»; «faça o mesmo para os outros elementos»).
+        - `3d/<id>` ou `3d/<pilar>/<lance>`: vista 3D própria com o elemento e os que tocam nele (vizinhos em
+          transparência), recortada pela caixa de escopo em volta do elemento (ou do lance) e enquadrada;
+        - `interacao/<pilar>/<lance>`: o visualizador das curvas de interação do lance (o mesmo dos Efeitos locais);
+        - `esforcos/<id>`: o visualizador de esforços do pórtico com o elemento escolhido (N, M, V);
+        - `diagramas/<viga>`: os Diagramas da viga, no pavimento dela."""
+        janela_rel = getattr(self, "janela_relatorio_global", None)
+        ctx = getattr(janela_rel, "contexto", None)
+        e = getattr(ctx, "edificio", None)
+        if acao == "3d":
+            # 3d/<id> ou 3d/<pilar>/<lance>: caixa de escopo em volta do elemento (do lance), vizinhos só junto aos nós
+            alvo, _, n = alvo.partition("/")
+            faixa = None
+            if n.isdigit() and ctx is not None:
+                la = ctx.lance_processado(alvo, int(n))
+                faixa = (la.cota_base, la.cota_topo) if la is not None else None
+            janela = self.abrir_vista3d_em_janela(e)
+            if janela is None:
+                return None
+            vista = janela.vista
+            if not vista.cena.existe(alvo):
+                self.statusBar().showMessage("Elemento sem sólido na vista 3D", 5000)
+                return janela
+            vizinhos = vista.cena.focar(alvo, faixa_z=faixa)
+            escopo = vista.cena.caixa_de_escopo(alvo, faixa_z=faixa)
+            if escopo is not None:
+                vista.ajustar_caixa_corte(*escopo)       # a caixa com as faces de arrastar, como a do menu Corte
+            vista.selecionar([alvo])
+            if escopo is not None:                       # a câmera na caixa de escopo, não nas vigas inteiras
+                vista.cena.camera = vista.renderer.camera()
+                vista.cena.enquadrar(caixa=(*escopo[0], *escopo[1]))
+                vista.desenhar()
+            else:
+                vista.enquadrar([alvo, *vizinhos])
+            return janela
+        if acao == "interacao" and ctx is not None:
+            pilar_id, _, n = alvo.partition("/")
+            la = ctx.lance_processado(pilar_id, int(n)) if n.isdigit() else None
+            p = ctx.pilar(pilar_id)
+            if la is None or la.resultado is None:
+                self.statusBar().showMessage("Lance sem dimensionamento", 5000)
+                return None
+            from PySide6.QtCore import Qt
+
+            from estructo_ui.pilares.visualizador import VisualizadorInteracao
+            v = VisualizadorInteracao(la.resultado.escolha.secao, la.resultado.solicitacoes,
+                                      titulo=f"Pilar {p.nome} — lance {n} — curvas de interação", parent=self)
+            v.setWindowFlag(Qt.WindowType.Window, True)
+            v.resize(1200, 760)
+            v.show()
+            self._visualizador_interacao = v
+            return v
+        if acao == "esforcos":
+            janela = self.abrir_visualizador_esforcos()
+            if janela is not None and getattr(janela, "dados", None) is not None:
+                janela.escolher(alvo)
+            return janela
+        if acao == "diagramas" and ctx is not None:
+            pav_id, _vp = ctx.viga(alvo)
+            combo = self.barra_topo.pavimento
+            k = combo.findData(pav_id) if pav_id is not None else -1
+            if k >= 0 and combo.currentIndex() != k:
+                combo.setCurrentIndex(k)
+            return self.abrir_diagramas_viga(alvo)
+        return None
+
+    def conferir_grupo(self, chave: str, conferido: bool) -> None:
+        """Aceite do engenheiro (R.1): marca ou desfaz a conferência do grupo no registro do processamento. O aceite
+        guarda a assinatura do resultado mostrado; um novo processamento que mude o grupo o desfaz sozinho."""
+        import datetime
+        import getpass
+        from estructo import resultados_grupos as rgp
+        janela = getattr(self, "janela_relatorio_global", None)
+        ctx = getattr(janela, "contexto", None)
+        if ctx is None or ctx.edificio is None:
+            return
+        registro = ctx.edificio.processamento
+        if conferido:
+            g = ctx.grupo(chave)
+            if g is None:
+                return
+            try:
+                quem = getpass.getuser()
+            except Exception:                     # noqa: BLE001
+                quem = ""
+            rgp.marcar_conferido(registro, g, datetime.datetime.now().strftime("%d/%m/%Y %H:%M"), quem)
+            self.statusBar().showMessage(f"{g.titulo}: grupo marcado como conferido", 5000)
+        else:
+            rgp.desmarcar(registro, chave)
+            self.statusBar().showMessage(f"{rgp.TITULOS.get(chave, chave)}: aceite desfeito", 5000)
+        self._alteracoes_fora_das_pilhas = True               # o registro mudou fora do desfazer: pede salvar
 
     def _aplicar_global(self, e, r) -> None:
         """Os resultados do global no estado da janela (na linha da interface): processamentos guardados para o

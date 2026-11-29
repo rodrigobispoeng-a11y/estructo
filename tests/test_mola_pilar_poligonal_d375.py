@@ -132,9 +132,9 @@ def _giros(k):
 
 
 def test_pilar_em_t_girado_com_a_viga_no_eixo_mantem_a_mola():
-    """Revisão do S.3h: a T (mesa 0,60 × 0,20, alma 0,80 de altura total e 0,20, simétrica em torno da alma) com a viga
-    ao longo da mesa tem Iyz = 0 nos eixos da viga, girada ou não: a mola é a mesma (regra do pilar inteiro, D-183).
-    Antes, a viga fora de X e Y levava às cordas (Capo 0,60 × Lapo 0,80, 1,9 vez o I do pilar inteiro)."""
+    """Revisão do S.3h: a T (mesa 0,60 × 0,20, alma 0,80 de altura total e 0,20) com a viga ao longo da mesa tem a mesma
+    mola girada ou não (as cordas não dependem do giro). Pelas cordas, Capo 0,60 × Lapo 0,80 daria 0,60·0,80³/12 =
+    0,0256 m⁴, 1,9 vez o I da T inteira em torno da viga: o giro fica limitado ao pilar inteiro."""
     def molas(angulo, fim):
         proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
         cob.lajes.clear()
@@ -144,12 +144,39 @@ def test_pilar_em_t_girado_com_a_viga_no_eixo_mantem_a_mola():
             el.definir_abas(p1, lc, [(0.60, 0.20), (0.80, 0.20)])
         cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), fim]))
         s = _gerar(proj, ed, cob)
-        assert not any(d.codigo == "K3-G7-CORDAS" and d.elemento_id == p1.id for d in s.diagnosticos)
+        assert any(d.codigo == "K3-G7-CORDAS" and d.elemento_id == p1.id for d in s.diagnosticos)
         v = next(v for v in s.vinculos if v.origem[0].elemento_id == p1.id)
         return _giros(_molas(s, v))
     reto = molas(0.0, (4.0, 0.0))
     girado = molas(math.atan2(2.5, 4.0), (4.0, 2.5))
     assert girado == pytest.approx(reto, rel=1e-6)
+
+
+def test_pilar_em_u_pela_alma_como_o_tqs():
+    """Conferência no TQS V26 (29/11/2026, EST-TESTE-VALIDACAO, GREFOR.LST): na U com a viga no eixo de simetria, ao
+    longo da alma, o TQS grava Lapo = 0,15 (a espessura da alma, não a altura da U) e KRX/KRY = Capo·Lapo³/(Leqv·Capo³).
+    Conta à mão na U 0,60 × 0,40 com abas de 0,15 no P1, viga pelo meio da alma (faixa de 0,15 numa ponta da caixa em
+    y): Capo = 0,60 (a alma inteira) e Lapo = 0,15; giro 4·E·(0,60·0,15³/12)/3/4 e flexão 4·E·mín(0,20; 0,15)·0,60³/12/3/4."""
+    proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
+    cob.lajes.clear()
+    p1 = ed.pilares[0]
+    p1.forma = "Em U"
+    for lc in p1.lances:
+        el.definir_abas(p1, lc, [(0.60, 0.15), (0.40, 0.15), (0.40, 0.15)])
+    from estructo.geometria.solidos import contorno_do_pilar
+    poli = list(contorno_do_pilar(p1, p1.lances[0]))
+    ys = sorted({round(y, 9) for _x, y in poli})
+    # a alma é a faixa de 0,15 numa das pontas em y; o meio dela
+    y_alma = (ys[0] + ys[1]) / 2 if abs(ys[1] - ys[0] - 0.15) < 1e-9 else (ys[-1] + ys[-2]) / 2
+    assert grelha.cordas_no_apoio(poli, (0.0, y_alma), (1.0, 0.0)) == pytest.approx((0.60, 0.15))
+    ed.pilares[1].y = y_alma                         # P2 alinhado com a alma
+    cob.vigas.append(el.Viga("VA", b=0.20, h=0.50, pontos=[(0.0, y_alma), (4.0, y_alma)]))
+    s = _gerar(proj, ed, cob)
+    v = next(v for v in s.vinculos if v.origem[0].elemento_id == p1.id)
+    k = _molas(s, v)
+    assert k[("RX", "RX")] == pytest.approx(4 * ECS * (0.60 * 0.15 ** 3 / 12) / 3.0 / 4, rel=1e-9)
+    assert k[("RY", "RY")] == pytest.approx(4 * ECS * min(0.20, 0.15) * 0.60 ** 3 / 12 / 3.0 / 4, rel=1e-9)
+    assert k[("RX", "RX")] / k[("RY", "RY")] == pytest.approx(0.60 * 0.15 ** 3 / (0.15 * 0.60 ** 3), rel=1e-9)
 
 
 def test_eixo_fora_do_pilar_em_l_bloqueia():

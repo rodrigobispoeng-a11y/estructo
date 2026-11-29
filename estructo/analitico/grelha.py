@@ -256,9 +256,8 @@ class _Gerador:
         Σ(1/Lᵢ) soma o lance de baixo e o de cima, quando o pilar continua. A largura do pilar fictício é
         Leqv = mín(LEPMOL·bw; largura do pilar no apoio) (CT-D1-0, GREFOR.LST lista Leqv, Lapo e Capo por apoio).
         Viga inclinada em pilar retangular e pilar circular pelas cordas (S.3c-2, D-794, `_mola_g7_inclinada` e
-        `_mola_g7_circular`); pilar poligonal sem simetria nos eixos da viga (L, U) pelo retângulo Capo × Lapo das cordas no
-        apoio (D-375, `_mola_g7_cordas`); o simétrico com a viga no eixo de simetria, em qualquer direção, pela regra
-        abaixo, feita nos eixos da viga; os giros vão aos eixos globais por
+        `_mola_g7_circular`); pilar poligonal (L, U, T) pelo retângulo Capo × Lapo das cordas no apoio (D-375,
+        `_mola_g7_cordas`); os giros vão aos eixos globais por
         K = k_t·t·tᵀ + k_n·n·nᵀ (t da viga, n perpendicular em planta)."""
         lepmol, redmol = self.p("grelha_lepmol"), self.p("grelha_redmol")
         texto = "G7: pilar fictício da largura da viga (fórmula medida no Mod-Padrão, D-183; E do material, G04)"
@@ -278,16 +277,13 @@ class _Gerador:
         cx, cy = pg.centroide(poli)
         locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
         pr = sec.propriedades_poligono(locais)
-        if abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz):
-            # D-375: pilar sem simetria nos eixos da viga (L, U ou T com a viga fora do eixo de simetria): o retângulo
-            # Capo × Lapo pelas cordas no apoio. Só o Iyz nos eixos da viga decide (revisão: decidir também pela viga
-            # fora de X e Y mudava a mola do mesmo apoio com o giro do conjunto); o pilar simétrico com a viga no eixo
-            # de simetria fica na regra abaixo, que já é feita nos eixos da viga, em qualquer direção
+        if not _eh_retangulo(poli):
+            # D-375: pilar poligonal (L, U, T, polígono livre) pelo retângulo Capo × Lapo das cordas no apoio, simétrico
+            # ou não. Conferido no TQS V26 em 29/11/2026 (EST-TESTE-VALIDACAO, GREFOR.LST): na L e na U o TQS grava
+            # KRX ∝ Capo·Lapo³ e KRY ∝ Leqv·Capo³, com Lapo = espessura da lâmina do apoio (0,15 na alma da U, também
+            # com a viga no eixo de simetria). A conta das cordas não depende do giro do conjunto
             return self._mola_g7_cordas(pilar, poli, r, t, _ponto_em(eixo, s), soma, abaixo, texto, lepmol, redmol,
                                         pr.iy)
-        if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:
-            self.aviso("K3-G7-SIMETRICO-INCLINADA", f"{pilar.nome}: viga fora de X e Y no eixo de simetria do pilar; mola "
-                       "G7 pelo pilar inteiro nos eixos da viga (hipótese da D-375, a conferir no CT-D6)", pilar.id)
         d = max(u for u, _w in locais) - min(u for u, _w in locais)
         largura = max(w for _u, w in locais) - min(w for _u, w in locais)
         k_t = 4.0 * pr.iy * soma / redmol                  # ∫w² dA: inércia em torno do eixo da viga
@@ -353,8 +349,8 @@ class _Gerador:
                               self.material)
 
     def _mola_g7_cordas(self, pilar, poli, r, t, ponto, soma, abaixo, texto, lepmol, redmol, i_inteiro):
-        """D-375 (hipótese adotada em 29/11/2026, a conferir no CT-D6 com o GREFOR.LST do TQS): pilar poligonal com
-        Iyz ≠ 0 nos eixos da viga (L; U ou T com a viga fora do eixo de simetria) entra como o retângulo
+        """D-375 (29/11/2026; a forma da regra conferida no GREFOR.LST do TQS V26, a medida de Capo ainda não): pilar
+        poligonal que não é retângulo nem círculo (L, U, T) entra como o retângulo
         Capo × Lapo medido no apoio, a mesma ideia das duas regras já medidas (o TQS lista Capo e Lapo por apoio no
         GREFOR.LST; D-794: círculo pela corda e pela largura; viga inclinada no retângulo pelas cordas):
         - Capo = corda do pilar sobre o eixo da viga que contém o ponto de apoio (a mais próxima, se o ponto cai num
@@ -1436,6 +1432,16 @@ def cordas_no_apoio(poli, ponto, t) -> tuple[float, float] | None:
     if not lados or t1 - t0 <= pg.TOL:
         return None
     return t1 - t0, lados[0][1] - lados[0][0]
+
+
+def _eh_retangulo(poli) -> bool:
+    """4 vértices com ângulos retos (pilar retangular, em qualquer giro)."""
+    if len(poli) != 4:
+        return False
+    lados = [(poli[(i + 1) % 4][0] - poli[i][0], poli[(i + 1) % 4][1] - poli[i][1]) for i in range(4)]
+    comp = [math.hypot(*v) for v in lados]
+    return min(comp) > pg.TOL and all(abs(lados[i][0] * lados[(i + 1) % 4][0] + lados[i][1] * lados[(i + 1) % 4][1])
+                                      <= 1e-9 * comp[i] * comp[(i + 1) % 4] for i in range(4))
 
 
 def _inclinacao_no_retangulo(poli, t) -> tuple[float, float, float] | None:

@@ -2,7 +2,7 @@
 
 Caso: «Fundação» na cota 0 e «Térreo» na cota 3,00 (pé-direito 3,00 m); pilares P1 em (0; 0) e P2 em (5; 0), 50 × 20
 (50 cm na direção x, a da viga), que nascem na fundação; viga V1 20 × 50 de (0; 0) a (5; 0), sem peso próprio, com
-30 kN/m permanentes lançados. Concreto C30, CA-50, pórtico espacial com os critérios padrão.
+30 kN/m permanentes lançados. Concreto C30, CA-50, pórtico espacial com os critérios padrão, sem as ações horizontais (D-368).
 
 Oráculos à mão (sem o código):
 - equilíbrio do pórtico na ELU1 = 1,4·G (NBR 8681, permanentes desfavoráveis em grupo): N no topo de cada pilar =

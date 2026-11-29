@@ -73,7 +73,8 @@ def caso(criterios=()):
         pav.vigas.append(v)
     # D-368: o vento e o desaprumo vêm ligados no padrão desde 29/11/2026; os oráculos à mão deste caso são só com as
     # cargas verticais (ELU1 = 1,4·G), então o caso desliga as ações horizontais
-    proj.criterios.append(Criterio("analise_acoes_horizontais", 0.0, "edifício", ed.id))
+    if "analise_acoes_horizontais" not in dict(criterios):
+        proj.criterios.append(Criterio("analise_acoes_horizontais", 0.0, "edifício", ed.id))
     for nome, valor in criterios:
         proj.criterios.append(Criterio(nome, valor, "edifício", ed.id))
     return proj, ed

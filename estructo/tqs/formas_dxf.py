@@ -33,6 +33,7 @@ DISTANCIA_PAREAMENTO = 0.50     # m: centro de um contorno diferente que ainda �
 CM = 0.01
 CAMADA_TITULO_SAPATA = "73"     # T.4b: o título da sapata na fôrma do TQS (FOR0002 do edifício de conferência)
 DISTANCIA_TITULO_SAPATA = 1.0   # m: o título fica fora da base, junto de um canto (até 30 cm no FOR0002)
+DISTANCIA_DESNIVEL_LAJE = 1.50    # m: o desnível («-17») abaixo do nome da laje (55 cm no FOR0004, 1,07 m no FOR0006)
 DISTANCIA_ESPESSURA_LAJE = 0.50   # m: «h=14» logo abaixo do nome da laje (20 cm no FOR0014)
 TOLERANCIA_TEXTO_COTA = 0.0005  # m: o valor da cota escrito com uma casa em cm
 TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direção da cota
@@ -231,7 +232,7 @@ def conferir(edificio, pavimento_id: str, formas: FormasTQS, tol: float = TOLERA
     conf.conferidos["pilares"] = sum(f.tipo == "Pilar" for f in figs)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     conf.conferidos["vigas"] = sum(len(getattr(v, "pontos", []) or []) >= 2 for v in pav.vigas)
-    conf.conferidos["lajes"] = _lajes(figs, formas, titulos, saida)
+    conf.conferidos["lajes"] = _lajes(figs, formas, titulos, saida, edificio, pav)
     conf.conferidos["sapatas"] = _sapatas(pav, figs, formas, tol, saida)
     conf.conferidos["cotas"] = _cotas(edificio, pav, figs, formas, tol, saida, conf.notas)
     ids = {(titulos.get(f.nome, f.nome)): f.elemento_id for f in figs if f.nome}
@@ -353,17 +354,42 @@ def _pilares_e_vigas(edificio, pavimento_id, figs, formas: FormasTQS, tol, titul
 
 
 # --- T.4b: lajes e sapatas -----------------------------------------------------------------------------------------
-def _lajes(figs, formas: FormasTQS, titulos, saida: list[Diferenca]) -> int:
+def _lajes(figs, formas: FormasTQS, titulos, saida: list[Diferenca], edificio=None, pav=None) -> int:
     """Nome e espessura de cada laje: o NOMELAJE do TQS é o título de uma laje do Estructo (pelo título do LDF), o
     «h=..» logo abaixo dele é a espessura dela, e o nome, se cair dentro de uma laje do Estructo, cai dentro dessa.
-    Laje do Estructo sem nome na fôrma do TQS também é diferença (só se a fôrma tiver nomes de laje)."""
+    Laje do Estructo sem nome na fôrma do TQS também é diferença (só se a fôrma tiver nomes de laje).
+    Desnível do topo («-17» abaixo do nome = 17 cm abaixo; `Laje.rebaixo` positivo para baixo): cada DIMLAJE numérico
+    é do nome mais próximo acima dele (até 30 cm para o lado e `DISTANCIA_DESNIVEL_LAJE` abaixo: no FOR0006 do
+    Guilherme-Anna o «-127» da L402 está 1,07 m abaixo); laje rebaixada no Estructo sem número na fôrma também sai.
+    Nome de escada lançada em qualquer planta do edifício não é diferença (a E1 do Térreo aparece também no Subsolo)."""
     from estructo.geometria import poligonos as pg
     lajes = [f for f in figs if f.tipo == "Laje"]
     por_nome = {titulos.get(f.nome, f.nome): f for f in lajes}
     nomes = formas.textos.get("NOMELAJE", [])
     dims = formas.textos.get("DIMLAJE", [])
-    for nome, p in nomes:
+    escadas = {x.nome for p in (edificio.pavimentos if edificio is not None else ()) for x in getattr(p, "escadas", [])}
+    modelo = {titulos.get(x.nome, x.nome): x for x in (pav.lajes if pav is not None else ())}
+    desniveis: dict[int, list[int]] = {}
+    for t, q in dims:
+        d = _desnivel_cm(t.replace(" ", ""))
+        acima = [(p[1] - q[1], k) for k, (_n, p) in enumerate(nomes)
+                 if d is not None and p[1] > q[1] and abs(p[0] - q[0]) <= 0.30 and p[1] - q[1] <= DISTANCIA_DESNIVEL_LAJE]
+        if acima:
+            desniveis.setdefault(min(acima)[1], []).append(d)
+    for k, (nome, p) in enumerate(nomes):
         f = por_nome.get(nome)
+        if f is None and nome in escadas:
+            continue
+        laje = modelo.get(nome)
+        if f is not None and laje is not None:
+            no_modelo = round(-float(getattr(laje, "rebaixo", 0.0) or 0.0) * 100)
+            no_tqs = desniveis.get(k, [])
+            if any(d != no_modelo for d in no_tqs):
+                saida.append(Diferenca("laje", nome, f"{nome}: desnível {no_modelo:g} cm no Estructo × "
+                                       f"{', '.join(f'{d:g}' for d in no_tqs)} cm no TQS", p))
+            elif not no_tqs and no_modelo != 0:
+                saida.append(Diferenca("laje", nome, f"{nome}: desnível {no_modelo:g} cm no Estructo sem indicação "
+                                       "na fôrma do TQS", p))
         if f is None:
             saida.append(Diferenca("laje", nome, f"{nome}: laje da fôrma do TQS que não está na planta do Estructo",
                                    p))

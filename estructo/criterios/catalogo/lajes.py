@@ -100,6 +100,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
                       opcoes=("Automática", "Q61", "Q75", "Q92", "Q113", "Q138", "Q159", "Q196", "Q246", "Q283",
                               "Nenhuma")),
+    # fatia 7 de lajes (28/11/2026, D-501): estribos nas nervuras onde V > VRd1; Eng. Rodrigo: «Automático, como o TQS»
+    DefinicaoCriterio("lajes_nervurada_estribo_ramos",
+                      "Lajes nervuradas: ramos dos estribos das nervuras", "Lajes: dimensionamento",
+                      "Automático (TQS)", 0.0, 0.0, "adimensional",
+                      "TQS docs id 3770 (alojamento imposto de estribos: 1 ramo por padrão, 2 ramos com 2 barras); "
+                      "Eng. Rodrigo, 28/11/2026 (D-501)", ("escritório", "edifício"), ("dimensionamento de lajes",),
+                      tipo="escolha", opcoes=("Automático (TQS)", "1 ramo", "2 ramos")),
+    DefinicaoCriterio("lajes_nervurada_estribo_bitolas",
+                      "Lajes nervuradas: bitolas dos estribos das nervuras (mm)", "Lajes: dimensionamento",
+                      (5.0, 6.3), 0.0, 0.0, "adimensional", "NBR 7480; NBR 6118 18.3.3.2 (D-501)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="lista",
+                      opcoes=(4.2, 5.0, 6.3, 8.0)),
+    DefinicaoCriterio("lajes_nervurada_estribo_s_min",
+                      "Lajes nervuradas: menor espaçamento dos estribos das nervuras", "Lajes: dimensionamento",
+                      0.07, 0.05, 0.15, "comprimento", "hipótese de execução (D-501)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",)),
+    # fatia 8 (28/11/2026, D-502): negativo da região maciça da nervurada só acima deste momento por metro (o «Momento
+    # lim para excluir negativos» do TQS, 0,04 tf·m/m); kN·m/m tem a dimensão de força (kN), por isso a grandeza
+    DefinicaoCriterio("lajes_nervurada_macico_m_neg_lim",
+                      "Lajes nervuradas: momento negativo por metro abaixo do qual a região maciça não leva negativo",
+                      "Lajes: dimensionamento", 0.04 * 9.80665, 0.0, 50.0, "forca", "critério do TQS (D-502)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",)),
     # S.5 (Eng. Rodrigo, 22/11/2026 13h13 Cuiabá): reforço das aberturas da treliçada, no negativo
     DefinicaoCriterio("lajes_trelicada_reforco_bitola_minima",
                       "Lajes treliçadas: bitola mínima do reforço das aberturas (mm)", "Lajes: detalhamento",
@@ -311,6 +333,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_cobrimento_vigota", "lajes_cobrimento_aceito_3d",
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
+                               "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_bitolas",
+                               "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_escala")},

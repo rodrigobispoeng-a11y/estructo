@@ -32,3 +32,23 @@ da viga seguem calculadas com a armadura do TQS (não dependem da torção) e n�
 Pendências:
 - 13 vigas com barras 2 a 6 cm além da ponta direita da viga do Estructo (viga do LDF mais curta; T.4e).
 - D-1011 a D-1014 a conferir no G11T; D-1013 espera a escolha do Eng. Rodrigo.
+
+## 29/11/2026 — T.5N2d, revisão visual do Eng. Rodrigo (13h Cuiabá)
+
+- «Os grampos do lado direito da viga estão invertidos»: o grampo do fim (sentido −1 no 0x178) saía com s1 < s0 e o
+  desenho punha a curva no vão. Agora s0 < s1, com a curva em s1 = x do TQS, na ponta da viga (V202 N9, V204 N9, V215,
+  V216 e V219 N11).
+- «Os ferros da armadura longitudinal estão ultrapassando o gabarito da viga»: duas causas.
+  1. A viga do Estructo parava no EIXO da viga que está na ponta sem ser apoio (canto em L, viga que nasce na ponta do
+     balanço); o TQS desenha até a face de fora dela. Novo `VigaEntrada.pontas` (`entrada.pontas_nas_vigas`), vale para
+     toda viga do modelo, não só a importada: V201, V202, V203, V212, V217 (começo) e V204, V207, V213, V215, V216, V219,
+     V220 (fim) ganham 6 cm (b/2 da viga da ponta); V209 22,5 cm.
+  2. O x = 0 do desenho do TQS nem sempre é o eixo do primeiro apoio (V207: face de fora do P14). Agora a origem sai das
+     faces dos apoios (linhas verticais da elevação, guardadas em `armadura_tqs["faces"]`), com a regra antiga para
+     vigas importadas antes disto. Resultado no Guilherme-Anna: 0 barras além da viga (antes, 50 em 18 vigas).
+- «A V201 deveria ter armadura de pele»: N7 e N8 ø8 3×2 entravam como barras de baixo. O DWG não tem campo para a pele;
+  ela é o ferro reto «2x» desenhado no meio da altura da elevação (`armadura_vigas._na_alma`). V201, V203, V207, V213,
+  V220, V901, V902 e V903 agora têm pele. (A V202 é 30/45, sem pele no TQS nem pela NBR 6118 17.3.5.2.3.)
+- Testes: 2 novos em tests/test_tqs_vigas_t5n2d.py; o do grampo do fim corrigido (afirmava a convenção invertida).
+  561 testes de vigas/planta/detalhe passando.
+- Pendência: o N8 da V201 sai com C=859 e a tabela do TQS diz 858 (850,1 + 8 arredondado para cima).

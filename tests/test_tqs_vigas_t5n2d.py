@@ -19,6 +19,8 @@ docs/inventario/TQS-DWG-FERROS.md, só leitura, nada do TQS no repositório):
 """
 from __future__ import annotations
 
+import math
+
 import struct
 from dataclasses import replace
 
@@ -102,7 +104,9 @@ def test_acos_por_posicao_grampo_do_fim_segunda_dobra_e_faixa_invertida():
     assert pos[3].comprimento_cm == 110                             # 9 + 43 + 43 + 15
     (g,) = arm.grampos_ancoragem
     assert (g.sentido, g.perna, g.largura, g.comprimento, g.qtd) == (-1, 76, 14, 166, 2)
-    assert g.s1 < g.s0                                              # pernas entrando no vão, à esquerda
+    # s0 < s1 com a curva em s1, na ponta da viga (x do TQS), e as pernas entrando no vão, à esquerda: o grampo do lado
+    # direito saía invertido (Eng. Rodrigo, 29/11/2026)
+    assert g.s0 < g.s1 and abs((g.s1 - g.s0) - 0.76) < 1e-9
     assert pos[7].quantidade == 4
 
 
@@ -213,3 +217,38 @@ def test_origem_do_desenho_na_ponta_do_balanco():
     v202 = ns(s_inicio=0.0, apoios=[ns(s0=1.511, centro=1.606), ns(s0=3.261, centro=3.356)])
     assert origem_do_desenho(v202) == 0.0
     assert origem_do_desenho(v202) + (160.2 + 917.0) / 100 == pytest.approx(10.772)
+
+
+# ---------------------------------------------------------------- pedidos do Eng. Rodrigo, 29/11/2026 (revisão visual)
+def test_ponta_da_viga_vai_ate_a_face_de_fora_da_viga_que_esta_na_ponta():
+    """Canto em L sem apoio (V201 × V213 do Guilherme-Anna): o eixo para no eixo da V213 (b = 12) e a viga vai até a
+    face de fora dela, 12/2 = 6 cm além (como o TQS desenha). Na ponta com apoio, nada muda. Oblíqua a 60°: a face
+    de fora fica a (b/2)/sen 60° pelo eixo da viga."""
+    from estructo.vigas import entrada as en
+    eixo = [(0.0, 0.0), (5.0, 0.0)]
+    v213 = ([(0.0, -3.0), (0.0, 0.0)], 0.12)                     # termina no começo da viga (canto em L)
+    ent = en.montar_entrada("v", "V201", 0.12, 0.8, eixo, pilares=[("P1", [(4.85, -0.15), (5.15, -0.15),
+                                                                             (5.15, 0.15), (4.85, 0.15)])])
+    assert en.pontas_nas_vigas(eixo, ent, [v213]) == (0.06, 0.0)
+    ent2 = __import__("dataclasses").replace(ent, pontas=(0.06, 0.0))
+    assert abs(ent2.s_inicio + 0.06) < 1e-12 and abs(ent2.s_fim - 5.15) < 1e-12
+    obliqua = ([(-1.0, -math.sqrt(3.0)), (0.0, 0.0)], 0.12)       # eixo a 60° com o da viga
+    (p0, _p1) = en.pontas_nas_vigas(eixo, ent, [obliqua])
+    assert abs(p0 - round(0.06 / math.sin(math.radians(60.0)), 4)) < 1e-9
+    longe = ([(0.0, 1.0), (0.0, 3.0)], 0.12)                     # não chega na ponta
+    assert en.pontas_nas_vigas(eixo, ent, [longe]) == (0.0, 0.0)
+
+
+def test_pele_do_tqs_pela_posicao_na_altura_e_origem_pelas_faces():
+    """V201 do Guilherme-Anna (12/80): N7 3×2 ø8 desenhado a 25,5, 42,3 e 59,0 cm da face de baixo (557,5 a 637,5) é
+    pele; N3 2 ø10 a 4 cm da face de baixo é positivo e N4 2 ø10 (2ª camada, «1x») não é pele. V207: o x = 0 do TQS é a
+    face de fora do P14 (P14 de 0 a 30 no desenho; no Estructo de −0,204 a 0,096): s = −0,204 + x/100."""
+    from types import SimpleNamespace as NS
+    from estructo.tqs import armadura_vigas as av
+    ys = [557.5, 637.5]
+    lin = lambda *y: tuple(NS(x=2.0, y=v) for v in y)
+    assert av._na_alma(NS(linhas=lin(370.0, 340.0, 616.535, 599.8, 583.065)), ys)
+    assert not av._na_alma(NS(linhas=lin(200.0, 561.5)), ys)
+    ent = NS(apoios=[NS(s0=-0.204, s1=0.096, centro=-0.054)], s_inicio=-0.204)
+    assert abs(av.origem_do_desenho(ent, [0.0, 30.0, 129.9, 249.9, 273.9]) + 0.204) < 1e-9
+    assert abs(av.origem_do_desenho(ent) + 0.054) < 1e-9           # sem as faces (importação antiga): o eixo

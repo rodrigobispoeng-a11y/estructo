@@ -1423,7 +1423,7 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     x_esq = v.X(apoios[0].s0) if apoios else 0.0
     # o corte começa depois da ponta da viga, inclusive do balanço (pedido do Eng. Rodrigo, 18/11/2026: o corte e o
     # estribo caíam sobre o balanço)
-    x_dir = max(v.X(apoios[-1].s1) if apoios else 0.0, v.X(ent.comprimento))
+    x_dir = max(v.X(apoios[-1].s1) if apoios else 0.0, v.X(ent.s_fim))
     # corte no meio do vão com mais barras (a seção do maior momento positivo do V.5); a letra «A»
     vaos = [c for c in v.cortes if c.barras and c.estribo is not None and c.secao != am.CORTE_PEDIDO]
     x_c = x_dir + DX_CORTE

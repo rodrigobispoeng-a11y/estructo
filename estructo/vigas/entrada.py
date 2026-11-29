@@ -114,6 +114,11 @@ class VigaEntrada:
     # «Adicionar corte» do editor de armaduras (Eng. Rodrigo, 23/11/2026): ((s em m na elevação do detalhe, nome), ...)
     # dos cortes pedidos além dos automáticos
     cortes_extras: tuple = ()
+    # (m, ≥ 0) quanto a viga passa das pontas do eixo até a face de fora de outra viga que está na ponta sem ser apoio
+    # (canto em L, viga que nasce na ponta do balanço): o TQS desenha a viga até essa face (Guilherme-Anna: V201 até a
+    # face de fora da V213, V204 até a da V220; o Estructo parava no eixo, 6 cm antes, e as barras do TQS passavam da
+    # viga, Eng. Rodrigo, 29/11/2026)
+    pontas: tuple = (0.0, 0.0)
 
     def secao(self, s: float) -> tuple[float, float]:
         """(b, h) em m na abscissa s (na mudança, a seção que começa ali)."""
@@ -155,11 +160,11 @@ class VigaEntrada:
     @property
     def s_inicio(self) -> float:
         """Face externa do primeiro apoio (≤ 0) ou a ponta do eixo: começo da viga desenhada e das barras."""
-        return min([0.0] + [a.s0 for a in self.apoios])
+        return min([-self.pontas[0]] + [a.s0 for a in self.apoios])
 
     @property
     def s_fim(self) -> float:
-        return max([self.comprimento] + [a.s1 for a in self.apoios])
+        return max([self.comprimento + self.pontas[1]] + [a.s1 for a in self.apoios])
 
 
 # ---------------------------------------------------------------- geometria
@@ -409,9 +414,48 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
                          furos, el.viga_protendida(viga), secoes_ao_longo(viga),
                          _pilares_que_continuam(edificio, pavimento_id, figuras))
+    pontas = pontas_nas_vigas([tuple(p) for p in viga.pontos], ent,
+                              [(tuple(map(tuple, v.pontos)), v.b) for v in pavimento.vigas
+                               if v.id != viga_id and len(v.pontos) > 1])
+    if pontas != (0.0, 0.0):
+        ent = dataclasses.replace(ent, pontas=pontas)
     ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
     extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())
     return dataclasses.replace(ent, cortes_extras=extras) if extras else ent
+
+
+def pontas_nas_vigas(eixo: Sequence[Ponto], ent: VigaEntrada,
+                     outras: Sequence[tuple[Sequence[Ponto], float]]) -> tuple[float, float]:
+    """(início, fim) em m: quanto a viga passa de cada ponta do eixo até a face de fora de uma viga de `outras`
+    ((eixo, b), ...) cujo corpo contém a ponta, com a ponta sem apoio (o apoio já leva a viga à face de fora dele). O
+    TQS desenha a viga até essa face (canto em L, viga que nasce na ponta do balanço); geometria pura, no eixo da ponta."""
+    saida = []
+    for ponta, (p, q) in ((0, (eixo[0], eixo[1])), (1, (eixo[-1], eixo[-2]))):
+        com_apoio = any(a.s0 <= TOL_FACE for a in ent.apoios) if ponta == 0 else \
+            any(a.s1 >= ent.comprimento - TOL_FACE for a in ent.apoios)
+        comp = math.dist(p, q)
+        if com_apoio or comp <= TOL:
+            saida.append(0.0)
+            continue
+        ux, uy = (p[0] - q[0]) / comp, (p[1] - q[1]) / comp           # para fora da viga, na ponta
+        melhor = 0.0
+        for pts, b in outras:
+            for a, c in zip(pts, pts[1:]):
+                lc = math.dist(a, c)
+                if lc <= TOL:
+                    continue
+                tx, ty = (c[0] - a[0]) / lc, (c[1] - a[1]) / lc
+                nx, ny = -ty, tx
+                d = (p[0] - a[0]) * nx + (p[1] - a[1]) * ny            # distância (com sinal) da ponta ao eixo da outra
+                t = (p[0] - a[0]) * tx + (p[1] - a[1]) * ty
+                un = ux * nx + uy * ny
+                if abs(d) > b / 2 + 1e-3 or not -1e-3 <= t <= lc + 1e-3 or abs(un) < 0.3:
+                    continue
+                ext = (math.copysign(b / 2, un) - d) / un              # até a face do lado de fora
+                if 0.0 < ext <= b / abs(un) + 1e-6:
+                    melhor = max(melhor, ext)
+        saida.append(round(melhor, 4))
+    return tuple(saida)
 
 
 def inclinacao_da_viga(viga, comprimento_planta: float) -> float:
@@ -439,7 +483,8 @@ def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
     return dataclasses.replace(
         ent, comprimento=comprimento, apoios=apoios, vaos=tuple(vaos_da_viga(comprimento, list(apoios))),
         furos=tuple(dataclasses.replace(f, s=f.s * k) for f in ent.furos),
-        secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes), inclinacao=alfa, avisos=ent.avisos + (aviso,))
+        secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes), inclinacao=alfa, avisos=ent.avisos + (aviso,),
+        pontas=tuple(p * k for p in ent.pontas))
 
 
 def _pilares_que_continuam(edificio, pavimento_id: str, figuras) -> list[str]:

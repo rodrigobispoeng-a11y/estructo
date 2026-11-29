@@ -657,6 +657,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] M.2d Sobras do M.2: envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator
   (meta 100 ms do ADR)
   - [x] M.2d1 `capturar_tela` (PNG da janela, da planta do modelador ou do 3D como o engenheiro vê, pela borda Qt)
+  - [x] M.2d2 `redefinir_detalhes` pelo ID do detalhe na biblioteca do escritório e `listar_detalhes_tipicos` (P.2c
+    pela IA, envelope do ADR-0008)
+  - [ ] M.2d3 Latência medida no Predator (meta 100 ms do ADR)
 
 - [ ] M.3 Processamento e resultados pela IA (PLANEJAMENTO 10.1, depois do G04; D-870)
   - [x] M.3a Sem tela: `processar` (global pelos motores validados, sem detalhamento, sem mexer no modelo) e

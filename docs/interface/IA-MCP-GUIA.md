@@ -61,12 +61,13 @@ Unidades da borda (fixas, perfil TQS): comprimentos e coordenadas em m, seções
 momentos em tf·m.
 
 - **Consulta:** `listar_edificios`, `listar_pavimentos`, `listar_elementos`, `ler_elemento`, `consistencia`,
-  `capturar_vista` (planta em SVG), `listar_detalhes`, `listar_folhas`; recursos `estructo://catalogo` e
+  `capturar_vista` (planta em SVG), `listar_detalhes`, `listar_folhas`, `listar_detalhes_tipicos`; recursos `estructo://catalogo` e
   `estructo://projeto/...`.
 - **Modelagem:** `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, `mover`, `copiar`, `girar`, `espelhar`,
   `matriz`, `matriz_polar`, `apagar`, `dividir_viga`, `unir_vigas`, volumetria (`criar_volumetria`,
   `alterar_volumetria`, `apagar_volumetria`, `desagrupar_volumetria`, `inserir_parametrico`), `pedido_composto` (até
-  50 ações numa proposta só, um Ctrl+Z) e `detalhar_elementos`.
+  50 ações numa proposta só, um Ctrl+Z), `detalhar_elementos` e `redefinir_detalhes` (leva o detalhe típico
+  revisado na biblioteca do escritório aos inseridos dele).
 - **Processamento e resultados:** `processar` (pórtico, grelhas e vigas, pilares, fundações), `resultados_processamento`
   (resumo e se ficou desatualizado), `tabela_resultados` (vigas, pilares, sapatas, blocos: a mesma tabela das telas
   «Resultados de …»), `resultado_elemento`.

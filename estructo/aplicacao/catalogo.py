@@ -1438,6 +1438,43 @@ def refazer_detalhe(edificio, documento_id: str):
     return dt.refazer_pelo_calculo(projeto, edificio, documento_id)
 
 
+# --- M.2d2: detalhes típicos da biblioteca do escritório (P.2c pela IA; envelope do ADR-0008) --------------------------
+def _biblioteca_do_escritorio():
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.modelo.comandos import ComandoRecusado
+    bib = dt.biblioteca_do_escritorio()
+    if bib is None:
+        raise ComandoRecusado("a biblioteca de detalhes típicos do escritório não está aberta (abra o Estructo; a pasta "
+                              "das bibliotecas fica nas Configurações)")
+    return bib
+
+
+@registrar("listar_detalhes_tipicos", LEITURA,
+           "Detalhes típicos da biblioteca do escritório (id, nome, categoria), com quantos estão inseridos no edifício "
+           "e quantos desses mudariam com `redefinir_detalhes` (conteúdo ou nome diferente do da biblioteca).")
+def listar_detalhes_tipicos(projeto, edificio_id: str = "") -> list[dict]:
+    from estructo.modelo import comandos as cmd
+    e = edificio_do_projeto(projeto, edificio_id)
+    saida = []
+    for d in _biblioteca_do_escritorio().detalhes:
+        inseridos = cmd.detalhes_inseridos(e, d.id)
+        saida.append({"id": d.id, "nome": d.nome, "categoria": d.categoria, "inseridos": len(inseridos),
+                      "a_redefinir": sum(1 for _p, x in inseridos if cmd.diferenca_do_inserido(x, d))})
+    return saida
+
+
+@registrar("redefinir_detalhes", MODELAGEM,
+           "Leva o conteúdo e o nome atuais de um detalhe típico da biblioteca do escritório (`detalhe_id`, de "
+           "`listar_detalhes_tipicos`) aos inseridos dele no edifício: todos, ou só os `inseridos` pedidos (IDs dos "
+           "desenhos). Nome do inserido (DT1…), ponto e ângulo ficam; um desfazer volta todos (P.2c).")
+def redefinir_detalhes(edificio, detalhe_id: str, inseridos: list[str] | None = None):
+    from estructo.modelo import comandos as cmd
+    detalhe = next((d for d in _biblioteca_do_escritorio().detalhes if d.id == detalhe_id), None)
+    if detalhe is None:
+        raise cmd.ComandoRecusado(f"detalhe típico {detalhe_id} não existe na biblioteca do escritório")
+    return cmd.redefinir_detalhes(edificio, detalhe, inseridos)
+
+
 def como_json(valor: Any) -> Any:
     """Tuplas → listas, dataclasses → dicionários (resultado das ferramentas)."""
     if is_dataclass(valor) and not isinstance(valor, type):

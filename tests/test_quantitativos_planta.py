@@ -3,8 +3,10 @@
 Oráculo à mão (sem o código), pavimento Tipo na cota 3,00 com o lance do pilar vindo do térreo (0 a 3,00):
 - pilar P1 30 × 30 cm centrado em (0; 0): concreto 0,30·0,30·3,00 = 0,270 m³; fôrma 4·0,30·3,00 = 3,600 m²;
 - viga V1 14 × 50 de (0; 0) a (5; 0), topo na cota 3,00 (z 2,50 a 3,00), y de −0,07 a 0,07; o pilar ganha o nó e
-  tira x de 0 a 0,15: L = 4,85 m; concreto 0,14·4,85·0,50 = 0,33950 m³; fôrma = fundo 0,14·4,85 = 0,679 m² + 2
-  laterais 4,85·(0,50 − 0,12) = 3,686 m² → 4,365 m²;
+  tira x de 0 a 0,15: L = 4,85 m; concreto 0,14·4,85·0,50 = 0,33950 m³; fôrma = fundo 0,14·4,85 = 0,679 m² +
+  face interna (a laje encosta) 4,85·(0,50 − 0,12) = 1,843 m² + face externa de borda com h cheio 4,85·0,50 =
+  2,425 m² → 4,947 m² (regra do TQS, conferida no EST-TESTE-VALIDACAO em 29/11/2026, D-747; antes a hipótese
+  descontava a laje nas duas faces, 4,365 m²);
 - laje L1 5 × 4 m, 12 cm (z 2,88 a 3,00), de (0; 0) a (5; 4): perde para a viga x 0,15..5, y 0..0,07
   (4,85·0,07 = 0,3395 m²) e para o pilar x 0..0,15, y 0..0,15 (0,0225 m²): fundo 20 − 0,3395 − 0,0225 = 19,638 m²;
   concreto 19,638·0,12 = 2,35656 m³.
@@ -37,7 +39,7 @@ def test_quantitativos_por_grupo_contra_a_conta_a_mao():
     q = qp.quantitativos_do_pavimento(e, tipo.id)
     d = {g: (f, c) for g, f, c in q.linhas}
     assert d["Pilares"] == pytest.approx((3.600, 0.270), abs=1e-6)
-    assert d["Vigas"] == pytest.approx((4.365, 0.33950), abs=1e-6)
+    assert d["Vigas"] == pytest.approx((4.947, 0.33950), abs=1e-6)
     assert d["Lajes"] == pytest.approx((19.638, 2.35656), abs=1e-6)
     assert q.concreto == pytest.approx(0.270 + 0.33950 + 2.35656, abs=1e-6)
     # área do pavimento (projeção): laje 20,00 + viga fora dela (x 0,15..5, y −0,07..0: 4,85·0,07 = 0,3395) + pilar

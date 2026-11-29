@@ -29,7 +29,7 @@ def _textos(base, pontos):
 
 def _ferro(posicao, tipo, quantidade, mult, bitola, reto=0.0, dobras=(0.0, 0.0), baixo=False,
            secao=(0.0, 0.0), grampo=None, faixas=(), linhas=((0.0, 0.0),), variaveis=(), desl=0, esp=0.0,
-           angulo=0.0, faixas_xy=()):
+           angulo=0.0, faixas_xy=(), tam_faixa=156):
     b = bytearray(0x1BC + desl)
     struct.pack_into("<i", b, 0x48, 2)
     struct.pack_into("<i", b, 0x4C, 99)  # ordem de criação, não é a posição
@@ -56,7 +56,7 @@ def _ferro(posicao, tipo, quantidade, mult, bitola, reto=0.0, dobras=(0.0, 0.0),
         corpo += _textos(q + 8 + 48, [(x1 + 99, y1 + 28, 0.2, 0.0)])
         corpo += b"\0" * (0x134 - 8 - len(corpo))
         corpo += struct.pack("<d", e) + b"\0" * 0x80          # 0x88 antes do fim, como no DWG do TQS
-        b += _reg(q + 8 + len(corpo), 156) + corpo
+        b += _reg(q + 8 + len(corpo), tam_faixa) + corpo
     b += struct.pack("<i", len(linhas))
     for x, y in linhas:
         q = len(b)
@@ -135,6 +135,32 @@ def test_ferro_de_laje_com_comprimento_variavel_e_texto_proprio():
     assert n4.espacamento == 15.0
     assert [(a.x1, a.y1, a.x2, a.y2) for a in n4.faixas] == [(-700.0, 10.0, -640.0, 10.0)]
     assert n4.linhas[0].angulo == 90.0 and n4.linhas[0].y == -20.0
+
+
+def test_faixa_de_160_bytes_do_tqs_v26_usa_o_espacamento_do_ferro():
+    """TQS V26 (ARN0006 do EST-TESTE-VALIDACAO, 29/11/2026): a faixa declara 160 bytes e «próximo − 0x88» vale 0; o
+    espaçamento do desenho é o do ferro (0x68). Oráculo do desenho do TQS: N1 33 ø8 c/15, faixa de 7,5 a 492,5 (485)."""
+    f = _ferro(1, 0, 33, 1, 8.0, reto=386.0, esp=15.0, tam_faixa=160,
+               faixas_xy=((492.5, 57.66, 7.5, 57.66, 0.0),), linhas=((0.0, 0.0),))
+    des = ler_dwg_tqs(_dwg([f]))
+    assert des.avisos == []
+    (n1,) = des.ferros
+    assert (n1.quantidade, n1.bitola, n1.comprimento_reto, n1.espacamento) == (33, 8.0, 386.0, 15.0)
+    (fa,) = n1.faixas
+    assert fa.comprimento == pytest.approx(485.0)
+    assert fa.espacamento == 15.0  # não o 0 de «próximo − 0x88»
+    assert len(fa.textos) == 1
+
+
+def test_faixa_de_156_continua_lendo_o_espacamento_pelo_fim():
+    f = _ferro(4, 2, 30, 1, 5.0, esp=99.0, faixas=((25.0, 290.0, 536.5, 18.0),))
+    (n4,) = ler_dwg_tqs(_dwg([f])).ferros
+    assert n4.faixas[0].espacamento == 18.0
+
+
+def test_faixa_com_tamanho_desconhecido_vira_aviso():
+    des = ler_dwg_tqs(_dwg([_ferro(1, 0, 3, 1, 8.0, tam_faixa=164, faixas_xy=((0.0, 0.0, 10.0, 0.0, 5.0),))]))
+    assert des.ferros == [] and "tamanho 164" in des.avisos[0]
 
 
 def test_arquivo_que_nao_e_dwg_do_tqs():

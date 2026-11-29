@@ -9,7 +9,8 @@ vértice, fim de sequência, inserção) e entidades próprias do TQS com o tipo
 ``IPOFER`` (Ferro Inteligente TQS) e ``IPOCOT`` (cotagem associativa). Cada entidade própria tem um cabeçalho de 264
 bytes seguido de um bloco de dados (tamanho em int32 + bytes). Dentro do bloco do IPOFER os registros são encadeados
 por ``[próximo deslocamento int32][tamanho int32][dados]``; os campos lidos aqui foram conferidos nas 10 vigas do
-edifício-exemplo Mod-Padrão (V22) contra a listagem RELGER e o desenho.
+edifício-exemplo Mod-Padrão (V22) contra a listagem RELGER e o desenho; o registro de 160 bytes da faixa do V26 foi
+conferido nas lajes do EST-TESTE-VALIDACAO (ARN0006 e ARN0003, 29/11/2026).
 
 Unidades: as coordenadas do desenho e os comprimentos dos ferros estão em cm (convenção do CAD/AGC do TQS); a altura dos
 textos do ferro está em cm de plotagem; ângulos dos textos do ferro em graus e dos textos comuns em radianos.
@@ -65,6 +66,10 @@ _ESPACAMENTO_ANTES_DO_FIM = 0x88
 _MARCA_POLIGONO = (220, -1, -1)  # antes da lista de vértices do ferro poligonal (código 4)
 _TAM_VERTICE = 36
 _TAM_FAIXA = 156
+# TQS V26 (ARN0006 e ARN0003 do EST-TESTE-VALIDACAO, 29/11/2026): a faixa declara 160 bytes; coordenadas e textos nos
+# mesmos deslocamentos, mas «próximo − 0x88» vale 0 e o espaçamento certo é o do ferro (0x68): no V26 cada faixa com
+# espaçamento próprio é um IPOFER à parte. Os 4 bytes a mais não foram localizados (docs/inventario/TQS-DWG-FERROS.md).
+_TAM_FAIXA_V26 = 160
 _TAM_LINHA = 68
 _TAM_TEXTO = 36
 
@@ -200,10 +205,11 @@ def _f64(b: bytes, o: int) -> float:
     return struct.unpack_from("<d", b, o)[0]
 
 
-def _registro(b: bytes, o: int, tamanho: int) -> int:
-    """Confere um registro ``[próximo][tamanho]`` e devolve o próximo deslocamento."""
+def _registro(b: bytes, o: int, tamanho: int | tuple[int, ...]) -> int:
+    """Confere um registro ``[próximo][tamanho]`` e devolve o próximo deslocamento (``tamanho``: um ou os aceitos)."""
     prox, tam = _i32(b, o), _i32(b, o + 4)
-    if tam != tamanho or not (o < prox <= len(b)):
+    aceitos = tamanho if isinstance(tamanho, tuple) else (tamanho,)
+    if tam not in aceitos or not (o < prox <= len(b)):
         raise ErroDWGTQS(f"registro inesperado em {o}: tamanho {tam}, próximo {prox}")
     return prox
 
@@ -260,12 +266,13 @@ def _ferro(b: bytes) -> FerroTQS:
     n_faixas = _i32(b, pos_faixas)
     if n_faixas < 0 or n_faixas > 1000:
         raise ErroDWGTQS(f"quantidade de faixas inválida: {n_faixas}")
+    espacamento_ferro = _f64(b, _POS_ESPACAMENTO_FERRO)
     q, faixas = pos_faixas + 4, []
     for _ in range(n_faixas):
-        prox = _registro(b, q, _TAM_FAIXA)
+        prox = _registro(b, q, (_TAM_FAIXA, _TAM_FAIXA_V26))
         textos, _fim = _textos(b, q + 8 + 48)  # 6 coordenadas e a lista de textos dentro do registro
-        faixas.append(FaixaFerro(_f64(b, q + 8), _f64(b, q + 16), _f64(b, q + 24), _f64(b, q + 32),
-                                 _f64(b, prox - _ESPACAMENTO_ANTES_DO_FIM), textos))
+        esp = espacamento_ferro if _i32(b, q + 4) == _TAM_FAIXA_V26 else _f64(b, prox - _ESPACAMENTO_ANTES_DO_FIM)
+        faixas.append(FaixaFerro(_f64(b, q + 8), _f64(b, q + 16), _f64(b, q + 24), _f64(b, q + 32), esp, textos))
         q = prox
     n_linhas = _i32(b, q)
     if n_linhas < 0 or n_linhas > 1000:
@@ -287,7 +294,7 @@ def _ferro(b: bytes) -> FerroTQS:
     sentido = sentido if sentido in (1, -1) else 0
     return FerroTQS(
         poligono=_poligono(b, q) if codigo == 4 else (), comprimentos=comprimentos,
-        espacamento=_f64(b, _POS_ESPACAMENTO_FERRO) or None,
+        espacamento=espacamento_ferro or None,
         posicao=_i32(b, _POS_POSICAO), tipo=TIPOS_FERRO.get(codigo, "outro"), codigo_tipo=codigo,
         quantidade=_i32(b, _POS_QUANTIDADE), multiplicador=_i32(b, _POS_MULTIPLICADOR),
         bitola=round(_f64(b, _POS_BITOLA), 3), comprimento_reto=_f64(b, _POS_COMPRIMENTO),

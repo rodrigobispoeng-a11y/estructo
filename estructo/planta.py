@@ -439,7 +439,8 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     - canto em L (ponta com ponta) e vértice da própria polilinha: cada trecho se estica até a face de fora do outro,
       e o canto de fora fica fechado (sem o dente de b/2 × b/2);
     - os trechos da mesma viga viram um contorno só (sem linha interna nos vértices);
-    - a viga de prioridade menor perde a parte coberta pela outra: em T, a que chega para na face da que segue; no
+    - a viga de prioridade menor perde a parte coberta pela outra: em T, a que chega para na face da que segue (sempre,
+      como a fôrma do TQS, decisão de 29/11/2026; a viga de apoio escolhida no J.2c só ganha no L e no X); no
       L, ganha a que contém a outra em altura e, com a mesma altura, a primeira na ordem dos IDs (como no 3D,
       `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) ficam como estão;
     - a seção dos `pilares` (contornos em planta; a planta passa só os que passam ou morrem no nível) corta as
@@ -455,7 +456,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             pontas[ident] = [(eixo[0], _unitario(eixo[0], eixo[1])), (eixo[-1], _unitario(eixo[-1], eixo[-2]))]
     esticadas: dict[str, list[tuple[Ponto, ...]]] = {}
     recebe: dict[str, set[str]] = {}            # id → vigas que chegam nela em T (ela ganha)
-    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) em qualquer encontro
+    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) no L e no X (no T, a que segue)
         for outro in ids:
             recebe.setdefault(outro, set()).add(ident)
     originais = {ident: _caixa_de(faixas) for ident, _e, faixas, _alt in vigas}   # pré-filtro (desempenho)
@@ -493,24 +494,18 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                         else:
                             fim = max(fim, alc)
                     elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
-                        if ident not in (apoios or {}).get(outro, set()):   # sem escolha contrária (J.2c)
-                            recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
-                            # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
-                            if j is not None and j < len(faixas2):
-                                encostar.setdefault((k, primeiro), []).append(faixas2[j])
-                        else:                                     # J.2c: a que segue apoia nesta: esta atravessa
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
-                            if j is not None and j < len(faixas2):
-                                alc = _alcance(faixas2[j], ponta, u, _unitario(*trechos2[j]))
-                                if primeiro:
-                                    ini = max(ini, alc)
-                                else:
-                                    fim = max(fim, alc)
+                        # T: a viga que segue recebe no desenho e a que chega para na face dela, como a fôrma do TQS,
+                        # mesmo quando a que segue se apoia na que chega (decisão do Eng. Rodrigo, 29/11/2026, T.4e2:
+                        # «desenhar o encontro como o TQS»; antes, J.2c, a de apoio atravessava). O apoio escolhido
+                        # continua valendo no cálculo (`apoios_da_viga`); só o desenho muda
+                        recebe.setdefault(outro, set()).add(ident)
+                        recebe.get(ident, set()).discard(outro)
+                        # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
+                        trechos2 = list(zip(eixo2, eixo2[1:]))
+                        j = next((t for t, (c, d) in enumerate(trechos2)
+                                  if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        if j is not None and j < len(faixas2):
+                            encostar.setdefault((k, primeiro), []).append(faixas2[j])
             nova = _prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0))
             # J.15e: ponta apoiada em pilar (dentro dele ou a até DISTANCIA_APOIO_PILAR da seção) ou chegando em T
             # numa viga: cada canto da ponta encosta no apoio

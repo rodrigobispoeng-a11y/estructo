@@ -84,6 +84,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # S.11e (ADR-0015): quando calcular o P-Δ em dois passos no relatório de estabilidade
+    DefinicaoCriterio("p_delta_aplicar", "Estabilidade: P-Δ em dois passos (RM2M1) nas combinações de ELU com vento",
+                      "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",),
+                      tipo="escolha", opcoes=("γz > 1,3", "sempre", "nunca")),
+    # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
+    # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
+    DefinicaoCriterio("els_fator_modulo",
+                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico",
+                      "Análise global", 1.0, 0.5, 2.0, "adimensional", "13.3 (critério de modelo, D-371, conservador)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
     # nervuradas e treliçadas entram com o tipo de laje correspondente (funcionalidade "lajes_nervuradas").
@@ -313,6 +324,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
+    "els_fator_modulo": ("Análise",),
+    "p_delta_aplicar": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),

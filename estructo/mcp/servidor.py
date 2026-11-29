@@ -20,11 +20,11 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, EntradaCatalogo
+from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, PROCESSAMENTO, EntradaCatalogo, como_json
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.mcp.sessao import NIVEL_EXECUCAO, PermissaoNegada, Sessao
 
@@ -92,6 +92,9 @@ def _ferramenta(sessao: Sessao, entrada: EntradaCatalogo, despachar=None):
 
 def _anotacoes(entrada: EntradaCatalogo) -> ToolAnnotations:
     leitura = entrada.nivel == LEITURA
+    if entrada.nivel == PROCESSAMENTO:       # M.3a: só lê o modelo, mas demora e guarda o resultado da sessão
+        return ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=False,
+                               open_world_hint=False)
     return ToolAnnotations(read_only_hint=leitura, destructive_hint=not leitura and not entrada.desfaz,
                            idempotent_hint=leitura, open_world_hint=False)
 
@@ -181,6 +184,43 @@ def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False, despachar
                        description="Comandos do Estructo: nível, unidades da borda e se a ação se desfaz.")
     def _catalogo() -> str:
         return json.dumps(catalogo_json(), ensure_ascii=False)
+
+    # M.2c3 (ADR-0008, 2): o mesmo que as ferramentas de leitura, como recursos que o cliente lê sem chamar ferramenta
+    def _ler(funcao):
+        async def ler():
+            try:
+                dados = await _no_dono(despachar, funcao)
+            except ComandoRecusado as recusa:
+                raise ResourceError(str(recusa)) from recusa
+            return json.dumps(como_json(dados), ensure_ascii=False)
+        return ler
+
+    @servidor.resource("estructo://projeto/edificios", name="edificios", mime_type="application/json",
+                       description="Edifícios do projeto (id, nome, número de pavimentos).")
+    async def _edificios() -> str:
+        return await _ler(lambda: sessao.chamar("listar_edificios", {}))()
+
+    @servidor.resource("estructo://projeto/consistencia", name="consistencia", mime_type="application/json",
+                       description="Erros e avisos da validação do projeto (o mesmo crivo da tela).")
+    async def _consistencia() -> str:
+        return await _ler(lambda: sessao.chamar("consistencia", {}))()
+
+    @servidor.resource("estructo://projeto/registro_ia", name="registro_ia", mime_type="application/json",
+                       description="Registro das ações da IA neste projeto (data, ferramenta, resultado).")
+    async def _registro() -> str:
+        return await _ler(lambda: list(sessao.projeto.registro_ia))()
+
+    @servidor.resource("estructo://projeto/{edificio_id}/pavimentos", name="pavimentos",
+                       mime_type="application/json", description="Pavimentos do edifício (cota e altura em m).")
+    async def _pavimentos(edificio_id: str) -> str:
+        return await _ler(lambda: sessao.chamar("listar_pavimentos", {"edificio_id": edificio_id}))()
+
+    @servidor.resource("estructo://projeto/{edificio_id}/{pavimento_id}/elementos", name="elementos",
+                       mime_type="application/json",
+                       description="Elementos de uma planta, resumidos nas unidades da borda (m, cm, graus).")
+    async def _elementos(edificio_id: str, pavimento_id: str) -> str:
+        return await _ler(lambda: sessao.chamar("listar_elementos", {"edificio_id": edificio_id,
+                                                                     "pavimento_id": pavimento_id}))()
 
     return servidor
 

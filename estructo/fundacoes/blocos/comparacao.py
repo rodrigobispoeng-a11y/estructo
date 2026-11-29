@@ -292,6 +292,80 @@ def armadura_blevot(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReac
                           tuple(dict.fromkeys(notas)))
 
 
+# --------------------------------------------------------------------------------- Q.5j2: Fusco A e Fusco B (TQS)
+def armadura_fusco(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoes | None = None,
+                   secao: str = "quadrado equivalente", rho: float = 0.03) -> tuple[ArmaduraMetodo, ArmaduraMetodo]:
+    """(Fusco A, Fusco B): tirante do bloco de duas estacas por Fusco, *Técnica de armar as estruturas de concreto*,
+    2ª ed. (2013), cap. 11 (`fusco.calcular`; o TQS aplica os dois só a 2 estacas, docs.tqs.com.br id 3870). A e B
+    diferem na profundidade x (A: tabela da Fig. 11.2-c com a taxa ρ do pilar; B: 0,20·fcd na área ampliada).
+    `secao`: a mesma opção do B1 (D-702), só no ap do ponto convencional (D-703)."""
+    from estructo.fundacoes.blocos import fusco as fu
+    from estructo.fundacoes.blocos.contrato import area_centroide
+    nomes = ("Fusco A", "Fusco B")
+    if secao not in SECOES_PILAR:
+        raise ValueError(f"seção do pilar no Fusco: {secao!r} (opções: {', '.join(SECOES_PILAR)})")
+    est = bloco.estacas
+
+    def fora(motivo):
+        return tuple(ArmaduraMetodo(n, None, None, motivo) for n in nomes)
+    if len(bloco.pilares) != 1:
+        return fora("Fusco (TQS) vale para um pilar só")
+    if len(est) != 2:
+        return fora(f"Fusco A e B (TQS) valem para 2 estacas (este bloco tem {len(est)})")
+    if any(abs(e.inclinacao) > 1e-9 for e in est):
+        return fora("Fusco supõe estacas verticais")
+    pil = bloco.pilares[0]
+    if math.hypot(pil.x - (est[0].x + est[1].x) / 2, pil.y - (est[0].y + est[1].y) / 2) > TOL_ARRANJO:
+        return fora("pilar fora do meio das duas estacas")
+    dx, dy = est[1].x - est[0].x, est[1].y - est[0].y
+    if abs(dy) <= TOL_ARRANJO * abs(dx):
+        direcao = "x"
+    elif abs(dx) <= TOL_ARRANJO * abs(dy):
+        direcao = "y"
+    else:
+        return fora("linha das estacas fora de x e de y")
+    e = math.hypot(dx, dy)
+    apx, apy, area_p = _lado_pilar(bloco, secao)
+    ap = apx if direcao == "x" else apy
+    pts = pil.contorno()
+    lx = max(q[0] for q in pts) - min(q[0] for q in pts)
+    ly = max(q[1] for q in pts) - min(q[1] for q in pts)
+    a_real = area_centroide(pts)[0]
+    if est[0].secao is None:
+        a_est, area_est = est[0].diametro, math.pi * est[0].diametro ** 2 / 4
+    else:
+        area_est = area_centroide(est[0].secao)[0]
+        a_est = est[0].diametro
+    reac = reacoes if reacoes is not None else rc.rigido_6gl(bloco, carga)
+    normais = tuple(r.normal for r in reac.estacas)
+    saida = []
+    for nome, var in zip(nomes, ("A", "B")):
+        try:
+            r = fu.calcular(var, normais, e, ap, max(lx, ly), min(lx, ly), bloco.altura, a_est, area_est, a_real,
+                            bloco.fck, bloco.fyk, rho)
+        except ValueError as erro:
+            saida.append(ArmaduraMetodo(nome, None, None, str(erro)))
+            continue
+        f = lambda v, k=2: f"{v:.{k}f}".replace(".", ",")
+        notas = [f"x = {f(100 * r.x, 1)} cm" + (f" (tabela da Fig. 11.2-c, ρ = {f(100 * rho, 1)} %)" if var == "A"
+                                                  else " (0,20·fcd na área ampliada)")
+                 + f"; z = h − x − d' = {f(100 * r.z, 1)} cm; d' = 0,15·a_est",
+                 f"tirante Rs = R·c/z = {f(r.tirante, 1)} kN (c = {f(100 * r.c[0], 1)} cm)"]
+        if max(normais) - min(normais) > 1e-6 * max(abs(sum(normais)), 1.0):
+            notas.append("com momento: vale o maior Rs das duas estacas (D-703)")
+        if r.c[0] > r.c_max + 1e-9:
+            notas.append(f"c = {f(r.c[0])} m > 1,5·h = {f(r.c_max)} m (Fig. 11.1-b): NÃO ATENDE")
+        for onde, sig, lim in (("plano x", r.sigma_x, r.limite_x), ("estaca", r.sigma_estaca, r.limite_estaca),
+                               ("pilar", r.sigma_pilar, r.limite_pilar)):
+            if onde == "plano x" and var == "B":
+                continue                                     # no B, x sai desta condição
+            notas.append(f"{onde}: σ/limite = {f(sig / lim)}" + ("" if sig <= lim * (1 + 1e-9) else " (NÃO ATENDE)"))
+        notas.append(f"seção do pilar: {secao} (ap do ponto convencional; D-702, D-703)")
+        saida.append(ArmaduraMetodo(nome, r.area if direcao == "x" else None, r.area if direcao == "y" else None,
+                                    notas=tuple(notas)))
+    return tuple(saida)
+
+
 # ------------------------------------------------------------------------------------- Q.7c: R3 e R4 × R5 (sólido)
 @dataclass(frozen=True)
 class QuadroFlexivel:

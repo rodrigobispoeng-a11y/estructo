@@ -102,10 +102,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       _B_ESC, _BLOCOS, tipo="escolha",
                       opcoes=("automático (D-211)", "só bielas e tirantes", "sempre pelo sólido")),
     # Q.5j1 (D-702, hipótese): seção do pilar no B1 (Blévot), opções do TQS (docs.tqs.com.br, id 3870)
-    DefinicaoCriterio("blocos_secao_pilar_b1", "Blocos: seção do pilar no método de Blévot (B1)",
+    DefinicaoCriterio("blocos_secao_pilar_b1", "Blocos: seção do pilar nos métodos de Blévot (B1) e Fusco",
                       "Blocos sobre estacas", "quadrado equivalente", 0.0, 0.0, "adimensional",
                       "IBRACON, Estruturas de concreto armado v. 2 (2023), 14.4.3 a 14.4.5; opções do TQS; D-702",
                       _B_ESC, _BLOCOS, tipo="escolha", opcoes=("quadrado equivalente", "retangular", "nenhuma")),
+    # Q.5j2 (D-703, hipótese): taxa da armadura do pilar no Fusco A (x pela tabela da Fig. 11.2-c); 3 % = maior x
+    DefinicaoCriterio("blocos_taxa_pilar_fusco", "Blocos: taxa da armadura do pilar no método Fusco A",
+                      "Blocos sobre estacas", 0.03, 0.01, 0.03, "adimensional",
+                      "Fusco, Técnica de armar as estruturas de concreto, 2ª ed. (2013), Fig. 11.2-c, p. 350; D-703",
+                      _B_ESC, _BLOCOS),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
@@ -136,6 +141,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
+                                   "blocos_taxa_pilar_fusco",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725

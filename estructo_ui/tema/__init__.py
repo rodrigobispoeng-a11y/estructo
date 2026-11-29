@@ -59,11 +59,12 @@ class Cores:
     bloco_pilar: str = "#96989C"           # pilar (com transparência na planta)
     bloco_estaca: str = "#D2C8B4"          # estaca sem a camada de aproveitamento
     bloco_rotulo_fundo: str = "#FFFFFF"    # caixa dos rótulos de força (clara também no escuro: texto na cor da força)
-    bloco_3d_concreto: str = "#B8BDC2"
-    bloco_3d_pilar: str = "#8C8F94"
-    bloco_3d_estaca: str = "#9E998C"
-    bloco_3d_fundo_topo: str = "#F7F7F5"   # degradê do fundo do 3D
-    bloco_3d_fundo_base: str = "#DBE0E6"
+    # regra 14 (28/11/2026): o concreto (195/195/190) e o fundo #EEEEEE do Trimble; pilar e estaca um pouco mais escuros
+    bloco_3d_concreto: str = "#C3C3BE"
+    bloco_3d_pilar: str = "#999995"
+    bloco_3d_estaca: str = "#ADADAA"
+    bloco_3d_fundo_topo: str = "#EEEEEE"   # degradê do fundo do 3D (no claro, chapado: topo = base)
+    bloco_3d_fundo_base: str = "#EEEEEE"
 
 
 @dataclass(frozen=True)

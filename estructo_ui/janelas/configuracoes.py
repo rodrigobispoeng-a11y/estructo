@@ -129,7 +129,8 @@ class JanelaConfiguracoes(QDialog):
         self.processos_global.setCurrentIndex(max(self.processos_global.findData(preferencias.processos_global), 0))
         f.addRow("Processos do global", self.processos_global)
         nota_proc = QLabel("Automático: processadores menos um, até 6, limitados pela memória livre. Um número fixo é "
-                           "usado sempre, sem olhar a memória; cada processo roda abaixo da prioridade normal.")
+                           "usado sempre, sem olhar a memória; cada processo roda na prioridade ociosa (só usa o "
+                           "processador que os outros programas deixam livre).")
         nota_proc.setWordWrap(True)
         nota_proc.setStyleSheet(f"color:{CORES.texto_secundario};")
         f.addRow(nota_proc)

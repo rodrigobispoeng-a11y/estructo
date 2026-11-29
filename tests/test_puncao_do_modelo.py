@@ -444,3 +444,39 @@ def test_memorias_do_pavimento_um_por_pilar(pp):
     proj, ed, tipo, res, _ = pp
     ms = mp.memorias_do_pavimento(proj, ed, tipo.id, so_peso_proprio(proj, ed, tipo))
     assert sorted(m.elemento for m in ms) == sorted(f"Punção {n}" for n in res)
+
+
+# --- P.6d8: pilares em U e em T (D-493) --------------------------------------------------------------------------------
+@pytest.mark.parametrize("forma, abas, b, h, area", [
+    ("Em U", [(0.80, 0.20), (0.50, 0.20), (0.50, 0.20)], 80.0, 50.0, 2800.0),     # alma 80 × 20 + 2 abas 20 × 30
+    ("Em T", [(0.60, 0.20), (0.60, 0.20)], 60.0, 60.0, 2000.0)])                # mesa 60 × 20 + alma 20 × 40
+@pytest.mark.parametrize("armadura", ["Estribos fechados", "Pente", "Conectores tipo stud"])
+def test_pilar_em_u_e_t_do_modelo(forma, abas, b, h, area, armadura):
+    """P5 «Em U» e «Em T»: a punção entra com a seção real no sistema do pilar, origem no CG (calculado à parte por
+    `poligonos.centroide`), o retângulo envolvente em b × h e a área das partes somadas à mão; o detalhe sai sem
+    textos sobre armadura (regra do Eng. Rodrigo, 22/11) nos três estilos."""
+    from estructo.aplicacoes import puncao_desenho as pd
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import Criterio
+    proj, ed, tipo = caso(carga=3.0)
+    proj.criterios.append(Criterio("puncao_armadura", armadura, "edifício", ed.id))
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    el.definir_forma(p5, forma)
+    for lc in p5.lances:
+        el.definir_abas(p5, lc, abas)
+    res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+    r = next(x for x in res if x.nome == "P5")
+    pil = r.entrada.pilar
+    assert pil.em_poligono and pil.forma == forma[-1] and (pil.b, pil.h) == (b, h)
+    assert pil.secao_l.area == pytest.approx(area)
+    assert r.centro == pytest.approx(pg.centroide(dm.secao_do_pilar(ed, tipo, p5)[0]))
+    assert r.resultado is not None and r.posicao == "interno" and r.detalhamento is not None
+    assert pd.colisoes(r) == []
+
+
+def test_secao_ortogonal_reconhece_u_e_t_e_recusa_o_l():
+    u = [(0, 0), (0.8, 0), (0.8, 0.5), (0.6, 0.5), (0.6, 0.2), (0.2, 0.2), (0.2, 0.5), (0, 0.5)]
+    t = [(0.2, 0), (0.4, 0), (0.4, 0.4), (0.6, 0.4), (0.6, 0.6), (0, 0.6), (0, 0.4), (0.2, 0.4)]
+    assert dm.secao_ortogonal(u) == u and dm._forma_de(u) == "U"
+    assert dm.secao_ortogonal(t) == t and dm._forma_de(t) == "T"
+    assert dm.secao_ortogonal([(0, 0), (0.6, 0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0, 0.6)]) is None

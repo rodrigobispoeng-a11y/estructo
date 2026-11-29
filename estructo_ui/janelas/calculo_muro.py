@@ -84,7 +84,9 @@ class JanelaCalculoMuro(QWidget):
     """Cálculo do muro do modelo. `calculado(ResultadoMuro)` sai a cada cálculo (o arranjo vai para o detalhamento)."""
     calculado = Signal(object)
 
-    def __init__(self, projeto, edificio, pavimento_id: str, muro, parent: QWidget | None = None) -> None:
+    def __init__(self, projeto, edificio, pavimento_id: str, muro, parent: QWidget | None = None,
+                 nota: str | None = None) -> None:
+        """`nota`: o texto de onde mudar os dados (P.12b3: a calculadora isolada diz «à esquerda»)."""
         super().__init__(parent)
         self.setObjectName("janelaCalculoMuro")
         self.setWindowTitle(f"Muro {muro.nome} — cálculo")
@@ -122,9 +124,10 @@ class JanelaCalculoMuro(QWidget):
         baixo.addLayout(esq, 1)
         baixo.addLayout(dir_, 1)
         col.addLayout(baixo, 2)
-        nota = QLabel("Os dados do cálculo são os do muro (painel de propriedades: seção, solo e empuxo, solo de "
-                      "fundação, aterro, etapas e camadas). Mude-os lá e clique em Recalcular. O tooltip de cada linha "
-                      "traz a memória do motor (kN, m, kPa) e a fonte.")
+        nota = QLabel(nota or (
+            "Os dados do cálculo são os do muro (painel de propriedades: seção, solo e empuxo, solo de "
+            "fundação, aterro, etapas e camadas). Mude-os lá e clique em Recalcular. O tooltip de cada linha "
+            "traz a memória do motor (kN, m, kPa) e a fonte."))
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         col.addWidget(nota)

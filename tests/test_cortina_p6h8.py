@@ -42,6 +42,7 @@ def _fases(r):
 
 
 def test_atirantada_igual_ao_murocalc():
+    # rel=1e-6 (Eng. Rodrigo, 28/11/2026): entre processadores o BLAS muda a 7ª casa (104,058316 × 104,058297 kN·m).
     proj, ed, c = _caso()
     r = dc.dimensionar_cortina(ed, c, proj)
     assert r.erro is None, r.erro
@@ -49,10 +50,10 @@ def test_atirantada_igual_ao_murocalc():
     res = t.analise["resumo"]
     assert _fases(r) == ["1: escavação até 2,50 m", "Tirante 1", "3: escavação até 5,50 m", "Tirante 2", "Final"]
     assert t.n_estacas == 11
-    assert t.ficha == pytest.approx(2.8500000000000014, rel=1e-9)
-    assert t.Md == pytest.approx(104.05829674071845, rel=1e-9)
-    assert t.Vd == pytest.approx(72.18834507453268, rel=1e-9)
-    assert res["Mk"] == pytest.approx(74.3273548147989, rel=1e-9)
+    assert t.ficha == pytest.approx(2.8500000000000014, rel=1e-6)
+    assert t.Md == pytest.approx(104.05829674071845, rel=1e-6)
+    assert t.Vd == pytest.approx(72.18834507453268, rel=1e-6)
+    assert res["Mk"] == pytest.approx(74.3273548147989, rel=1e-6)
     assert res["deslocamento"]["delta"] == pytest.approx(0.015833065995062044, rel=1e-4)   # D-663
     a = t.armadura
     assert (a["n"], a["diameter"], a["espiral"]["diameter"], a["espiral"]["passo"]) == (15, 10.0, 8.0, 0.10)
@@ -121,10 +122,10 @@ def test_atirantada_e_travada_igual_ao_murocalc():
                                                                  ("tirante", 5.0)]
     t = r.trechos[0]
     res = t.analise["resumo"]
-    assert t.ficha == pytest.approx(3.700000000000001, rel=1e-9)
-    assert t.Md == pytest.approx(103.51631381503222, rel=1e-9)
-    assert t.Vd == pytest.approx(104.35438524583056, rel=1e-9)
-    assert res["Mk"] == pytest.approx(73.94022415359444, rel=1e-9)
+    assert t.ficha == pytest.approx(3.700000000000001, rel=1e-6)
+    assert t.Md == pytest.approx(103.51631381503222, rel=1e-6)
+    assert t.Vd == pytest.approx(104.35438524583056, rel=1e-6)
+    assert res["Mk"] == pytest.approx(73.94022415359444, rel=1e-6)
     assert res["deslocamento"]["delta"] == pytest.approx(0.01580210442614359, rel=1e-4)   # D-663
     a = t.armadura
     assert (a["n"], a["diameter"], a["espiral"]["diameter"], a["espiral"]["passo"]) == (15, 10.0, 8.0, 0.10)

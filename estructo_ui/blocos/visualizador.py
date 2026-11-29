@@ -56,7 +56,7 @@ CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão")
            ("aproveitamento", "Aproveitamento das estacas (planta)"), ("tipo_nos", "Tipo dos nós (CCC, CCT, CTT)"),
            ("triedro", "Eixos x, y, z (3D)"), ("cotas", "Cotas (planta e cortes)"))
 AVISO_TQS = "Resultado ainda não validado."
-DETALHE_TQS = "A validação é o item Q.5j do roteiro e faz parte do gate G10B; até lá, o resultado não é declarado validado."
+DETALHE_TQS = "Resultado ainda não validado contra o TQS: use para conferência."
 # P.12d1: cabeçalhos curtos, com a explicação na dica. Item 11 da revisão de otimização (27/11/2026): força na
 # unidade da tela (tf no perfil TQS), não mais «kN» fixo.
 def colunas_reacoes() -> tuple[tuple[str, str], ...]:
@@ -255,12 +255,19 @@ class VisualizadorBloco(QWidget):
         # Q.8b7: «Por quê?» da barra escolhida (na tabela, por duplo clique ou por clique no 3D)
         self.botao_por_que = QPushButton("Por quê?")
         self.botao_por_que.setObjectName("botaoPorQueBarra")
-        self.botao_por_que.setToolTip("Explica a força da barra escolhida (na tabela Bielas e tirantes ou com um clique "
-                                      "na barra no 3D): combinação, solução da treliça, equilíbrio dos dois nós, "
-                                      "As = T/fyd ou tensões da biela contra o limite do nó")
+        self.botao_por_que.setToolTip("Explica a linha escolhida na aba à vista: a barra (tabela Bielas e tirantes ou "
+                                      "clique na barra no 3D), o nó (Nós e ancoragem: classe, limite, tensão) ou a "
+                                      "reação da estaca (Reações: método, parcelas e equilíbrio)")
         self.botao_por_que.setEnabled(False)
         self.botao_por_que.clicked.connect(self.por_que)
         self.tab_barras.itemDoubleClicked.connect(self._duplo_clique_barra)
+        # Q.8b10: o mesmo botão explica o nó (aba Nós e ancoragem) e a reação (aba Reações) da linha escolhida
+        for t in (self.tab_reacoes, self.tab_nos):
+            t.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+            t.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+            t.itemSelectionChanged.connect(self._atualizar_por_que)
+            t.itemDoubleClicked.connect(self._duplo_clique_barra)
+        self.abas.currentChanged.connect(self._atualizar_por_que)
         self.abas.addTab(self.tab_barras, "Bielas e tirantes")
         self.abas.setCornerWidget(self.botao_por_que, Qt.Corner.TopRightCorner)   # sempre à vista, sobre as abas
         self.abas.addTab(self.tab_nos, "Nós e ancoragem")
@@ -617,7 +624,7 @@ class VisualizadorBloco(QWidget):
             self.ed_para.setCurrentText(b[1])
             self.ed_tipo.setCurrentIndex(max(0, self.ed_tipo.findData(b[2])))
         self.ed_desligar.setEnabled(b is not None)
-        self.botao_por_que.setEnabled(self.destaque is not None)
+        self._atualizar_por_que()
         self._camadas_mudaram()
 
     def escolher_barra(self, nome: str) -> bool:
@@ -632,12 +639,45 @@ class VisualizadorBloco(QWidget):
                 return True
         return False
 
+    def _linha_escolhida(self, t) -> int | None:
+        linhas = t.selectionModel().selectedRows() if t.selectionModel() else []
+        if linhas:
+            return linhas[0].row()
+        return t.currentRow() if t.currentRow() >= 0 and t.selectedItems() else None
+
+    def alvo_por_que(self) -> tuple[str, str] | None:
+        """Q.8b10: o que o «Por quê?» explica, pela aba à vista: ("reacao", estaca), ("no", id) ou ("barra", nome)."""
+        aba = self.abas.currentWidget()
+        if aba is self.tab_reacoes:
+            k = self._linha_escolhida(self.tab_reacoes)
+            if k is not None and self.tab_reacoes.item(k, 0) is not None:
+                return "reacao", self.tab_reacoes.item(k, 0).text()
+        elif aba is self.tab_nos:
+            k = self._linha_escolhida(self.tab_nos)
+            item = self.tab_nos.item(k, 0) if k is not None else None
+            if item is not None and item.text().startswith("Nó "):
+                return "no", item.text()[3:]
+        if self.destaque is not None:
+            return "barra", self.destaque
+        return None
+
+    def _atualizar_por_que(self, *_args) -> None:
+        self.botao_por_que.setEnabled(self.alvo_por_que() is not None)
+
     def arvore_por_que(self):
-        """Árvore do «Por quê?» da barra escolhida (None sem barra ou sem resultado)."""
-        if self.destaque is None or self.resultado is None:
+        """Árvore do «Por quê?» do que está escolhido (barra, nó ou reação); None sem escolha ou sem resultado."""
+        alvo = self.alvo_por_que()
+        if alvo is None or self.resultado is None:
             return None
         from estructo.fundacoes.blocos import por_que as pq
-        return pq.explicar(self.resultado, self.bloco, self.destaque, combinacao=self.explicacao.text(),
+        tipo, chave = alvo
+        comb = self.explicacao.text()
+        if tipo == "reacao":
+            reac = self.envoltoria.por_combinacao[self.combinacao_atual().nome]
+            return pq.explicar_reacao(reac, self.bloco, chave, combinacao=comb)
+        if tipo == "no":
+            return pq.explicar_no(self.resultado, self.bloco, chave, self.verificacao, combinacao=comb)
+        return pq.explicar(self.resultado, self.bloco, chave, combinacao=comb,
                            metodo_reacoes=self.metodo.currentText(), verif=self.verificacao)
 
     def _duplo_clique_barra(self, _item) -> None:
@@ -748,7 +788,7 @@ class VisualizadorBloco(QWidget):
         else:
             self.destaque = None
         t.blockSignals(False)
-        self.botao_por_que.setEnabled(self.destaque is not None)
+        self._atualizar_por_que()
 
 
 COLUNAS_CMP = ["Estaca", "R1 Nokkentved", "R2 rígido", "R3 grelha (h/8)", "R3 extrapolada", "R4 placa (h/8)",

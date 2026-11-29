@@ -567,7 +567,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10, critério `portico_transicao_multiplicador`)
     num segundo pórtico das cargas verticais (`pilares_do_modelo.PorticoResolvido.enrijecido`, D-996); os pilares que
     nascem em viga dimensionam pela envoltória dos dois. FRONTEIRA: Nd máx do P7 5,84 → 16,54 tf
-  - [ ] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (depois do #786, que traz as vigas pelo pórtico)
+  - [x] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (`processamento.esforco_do_portico`, diagramas
+    «(transição enrijecida)»). FRONTEIRA, V2 do Piso 1: Md+ 92,3 (elástico) e 236,0 kN·m (enrijecido)
   - [x] S.13d Molas viga–pilar (P1) no FRONTEIRA: as inércias batem com o .POR do TQS; a diferença era a topologia
     (D-997). S.13d2: a ligação P1 vira uma barra única entre o nó do pilar e o nó da viga, com a viga contínua, como o
     TQS (decisão do Eng. Rodrigo, 29/11/2026). FRONTEIRA: N do P7 0,85 × 0,71 tf (elástico) e 8,37 × 7,98 tf (enrijecido)
@@ -657,6 +658,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] M.2d Sobras do M.2: envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator
   (meta 100 ms do ADR)
   - [x] M.2d1 `capturar_tela` (PNG da janela, da planta do modelador ou do 3D como o engenheiro vê, pela borda Qt)
+  - [x] M.2d2 `redefinir_detalhes` pelo ID do detalhe na biblioteca do escritório e `listar_detalhes_tipicos` (P.2c
+    pela IA, envelope do ADR-0008)
+  - [ ] M.2d3 Latência medida no Predator (meta 100 ms do ADR)
 
 - [ ] M.3 Processamento e resultados pela IA (PLANEJAMENTO 10.1, depois do G04; D-870)
   - [x] M.3a Sem tela: `processar` (global pelos motores validados, sem detalhamento, sem mexer no modelo) e
@@ -958,10 +962,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     CalcPunc importado; tabela pela folha; «Detalhar elementos» e prancha)
   - [x] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
     28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745; ok visual em 28/11/2026
-  - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
+  - [x] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas. VALIDADO por Eng. Rodrigo
+    em 29/11/2026 (10h33 em Cuiabá): tolerâncias da família (D-149), D-494
     - [x] P.6d4a Comparação automática com o CalcPunc original (entrada, resultado, memorial, detalhamento e DXF) em
       12 casos (`tests/test_puncao_comparativo_calcpunc.py`, `docs/validacao/casos/P6D4-PUNCAO-CALCPUNC.md`).
-      29/11/2026; AGUARDA VALIDAÇÃO das tolerâncias (D-494)
+      29/11/2026, PR #792
   - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
   - [x] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
     (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração); ok visual em 28/11/2026
@@ -2250,6 +2255,19 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     vigas (NOMEVIGA, DIMVIGA, título e fictícias pelo LDF); tolerância provisória de 1 mm (D-798). Achado: o `DFS` por
     trecho do LDF passa a ser lido. 02-TERREO do edifício de conferência: só a V209 difere (desnível em parte dos
     trechos, D-798). Pendentes: cotas, lajes, comando na tela com relatório
+  - [x] T.4b (29/11/2026) Lajes (NOMELAJE, DIMLAJE: nome pelo título do LDF, espessura, nome dentro da laje certa) e
+    sapatas (SAPATAS: arestas da base, do colar e das quinas; título na camada «73»). Achado: a folga do colar saía do
+    «PX» do LDF, às vezes de uma seção antiga do pilar; agora sai da seção real (D-799). 18/18 sapatas do 00-TOPO-FUN
+    do edifício de conferência conferem com a FOR0002
+  - [x] T.4c (29/11/2026) Eixos (EIXOS, TITEIXOS) e cotas (COTAS: valor e os dois pontos medidos; a cota só é usada se o
+    valor for a medida). Os dois pontos precisam cair numa face, centro de pilar ou sapata ou eixo do Estructo; sem
+    eixos no Estructo, valem os da fôrma do TQS, contadas à parte (D-799). 00-TOPO-FUN: 28 de 39 conferem contra o
+    Estructo, 8 medem só entre eixos do TQS e 3 de um ponto que a própria fôrma do TQS não desenha (notas, D-799)
+  - [x] T.4d (29/11/2026) «TQS › Conferir a fôrma»: a pasta do edifício do TQS, uma linha por planta (o que foi
+    conferido e quantas diferenças), as diferenças e as notas da planta escolhida, dois cliques levam ao elemento ou ao
+    ponto da cota, «Copiar relatório» (`tqs.formas_dxf.conferir_edificio`)
+  - [ ] T.4e Contorno das lajes e faces das vigas (camada VIGAS); lajes conferidas numa fôrma real de pavimento com
+    lajes do edifício de conferência (a FOR0004 do 02-TERREO não está na cópia de trabalho da nuvem)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524
@@ -2510,6 +2528,8 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
 - [x] IU.9 Trocar o tema com o programa aberto recolore tudo, sem reabrir (`estructo_ui.tema.qt.pintar`)
 - [x] IU.10 Edifício-modelo abre com os materiais cadastrados (biblioteca padrão no domínio,
   `estructo/modelo/biblioteca_materiais.py`)
+- [x] IU.10b Prévia da planta do pavimento na janela principal como a planta do modelador (zoom e arrasto), não
+  imagem estática (pedido de 29/11/2026)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

@@ -2380,6 +2380,11 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
 - [x] IU.6 Defeitos de janelas e tema: título do corte nos Dados do edifício, ícones próprios das etapas, contraste do
   tema escuro, Materiais vazio com orientação, tela inicial
 - [x] IU.7 Pavimento de trabalho num lugar só (proposta, depende do ok do Eng. Rodrigo)
+- [x] IU.8 Avisos e pendências das janelas de entrada sem o código da dúvida («(D-450)»): o código fica na mensagem do
+  domínio e na memória; a tela mostra o texto (`estructo_ui/textos_tela.sem_codigos`)
+- [x] IU.9 Trocar o tema com o programa aberto recolore tudo, sem reabrir (`estructo_ui.tema.qt.pintar`)
+- [x] IU.10 Edifício-modelo abre com os materiais cadastrados (biblioteca padrão no domínio,
+  `estructo/modelo/biblioteca_materiais.py`)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

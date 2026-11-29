@@ -124,7 +124,8 @@ REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pila
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import icone, icone_claro
+from estructo_ui.tema.qt import icone, icone_claro, pintar
+from estructo_ui.textos_tela import sem_codigos
 
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
@@ -684,7 +685,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         linha_cmd.addWidget(self.nome_comando)
         self.dica_comando = _RotuloUmaLinha("Digite um comando ou use um botão: a dica de como ele funciona aparece aqui.")
         self.dica_comando.setObjectName("dicaComando")
-        self.dica_comando.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.dica_comando, lambda: f"color:{CORES.texto_secundario};")
         linha_cmd.addWidget(self.dica_comando, 1)
         barra.addPermanentWidget(self.barra_comando, 1)
         self.coordenadas = QLabel("X = —   Y = —   Z = —")
@@ -705,7 +706,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         barra.addPermanentWidget(self.unidades)
         self.rotulo_filtro = QLabel("")      # aparece só com o filtro de seleção ativo (D.2J)
         self.rotulo_filtro.setObjectName("filtroSelecao")
-        self.rotulo_filtro.setStyleSheet(f"color:{CORES.ambar}; font-weight:600;")
+        pintar(self.rotulo_filtro, lambda: f"color:{CORES.ambar}; font-weight:600;")
         self.rotulo_filtro.setVisible(False)
         barra.addPermanentWidget(self.rotulo_filtro)
         rotulo_capturas = QLabel("Capturas:")
@@ -890,7 +891,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
     def trocar_tema(self, nome: str | None = None) -> None:
-        """VIS-02: claro ↔ escuro. A escolha fica nas preferências e vale na próxima abertura."""
+        """VIS-02: claro ↔ escuro. Recolore na hora as janelas abertas (IU.9) e a escolha fica nas preferências."""
         from PySide6.QtWidgets import QApplication
         from estructo_ui.tema import tema_atual
         from estructo_ui.tema.qt import aplicar_tema
@@ -3980,7 +3981,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         with cp.memorizado(memo):
             problemas = validar(self.projeto)
         for p in problemas:
-            item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
+            item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
             partes = p.chave.split(":") if p.chave.startswith("C-0") else []
             if len(partes) >= 3:                     # J.6: dois cliques vão ao pavimento e selecionam os elementos
@@ -3988,7 +3989,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.lista_ocorrencias.addItem(item)
         from estructo.auditoria import auditar
         for p in auditar(self.projeto):     # auditoria do projeto: avisos para verificação
-            item = QListWidgetItem(icone("aviso"), p.mensagem)
+            item = QListWidgetItem(icone("aviso"), sem_codigos(p.mensagem))
             item.setToolTip(p.caminho)
             self.lista_ocorrencias.addItem(item)
         erros = sum(p.severidade == ERRO for p in problemas)

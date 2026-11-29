@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from estructo.modelo.comandos import GRUPOS_COPIAR_PLANTA
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class JanelaCopiarPlanta(QDialog):
@@ -61,7 +62,7 @@ class JanelaCopiarPlanta(QDialog):
         nota = QLabel("Os pilares não são copiados: eles continuam pelas plantas em que nascem e morrem (Dados do "
                       "pilar). Furo de viga só vai junto com a viga.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         coluna.addStretch(1)
         self.barra = BarraAplicarCancelar()

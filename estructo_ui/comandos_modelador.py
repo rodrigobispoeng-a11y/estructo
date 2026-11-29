@@ -697,7 +697,7 @@ class ComandosModelador:
         confere = (any(t.endswith("mm)") and ": confere" in t for _p, t in linhas)
                    and all(": confere" in t or t.startswith("sem FOR") for _p, t in linhas))
         nota = (f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. Fôrma do Estructo pelas figuras da planta "
-                f"(ocorrência 1); posição com tolerância provisória de {TOLERANCIA_M * 1000:g} mm (D-798). Planta sem "
+                f"(ocorrência 1); posição com tolerância provisória de {TOLERANCIA_M * 1000:g} mm. Planta sem "
                 "DXF: gerar a fôrma em DXF no TQS para conferir.")
         self.mostrar_consulta(f"Conferir a fôrma com o TQS: {e.nome}", linhas, nota)
         return confere

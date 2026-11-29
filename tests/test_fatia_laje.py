@@ -43,6 +43,16 @@ def padrao_tqs(proj, ed) -> None:
     proj.criterios += [Criterio("lajes_macica_negativo_dobra_no_vao", True, "edifício", ed.id),
                        Criterio("lajes_espacamentos", "Qualquer cm inteiro (TQS)", "edifício", ed.id),
                        Criterio("lajes_negativo_bitola_minima", 0.0, "edifício", ed.id)]
+    borda_015(proj, ed)
+
+
+def borda_015(proj, ed) -> None:
+    """Regra anterior ao D-1032 (29/11/2026): negativo de borda até 0,15·lx além da face e negativos sem ℓb,nec. Os
+    oráculos à mão escritos com essa regra continuam valendo com ela; a regra nova tem os testes próprios em
+    test_laje_lisa_macica_l7c1.py."""
+    from estructo.modelo import Criterio
+    proj.criterios += [Criterio("lajes_negativo_borda_fracao", 0.15, "edifício", ed.id),
+                       Criterio("lajes_negativo_continuidade_ancoragem", False, "edifício", ed.id)]
 
 
 def caso(lx=3.0, ly=7.0, hv=0.60, h=0.10, carga=None, peso_vigas=True, tqs=True):

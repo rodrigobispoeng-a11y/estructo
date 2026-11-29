@@ -35,6 +35,7 @@ class Faixa:
     lado: str = ""
     direcao: str = ""          # das barras (posições iguais em direções diferentes dividem a marca)
     chave: str = ""            # a faixa de esforços de origem: "x"/"y" (positivos) ou o lado (negativos; fatia 4)
+    parcial: bool = False      # L.7c1 (D-1031): distribuída só de `inicio` a `fim`, não de face a face
 
 
 @dataclass
@@ -114,7 +115,8 @@ def submultiplo_usina(c_cm: int, minimo_cm: int = 100, barra_cm: int = 1200) -> 
 
 def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_submultiplo: bool = True,
           negativo_minimo_cm: int = 100, negativo_dobra_viga_cm: int = 15,
-          negativo_dobra_no_vao: bool = True) -> ArmacaoLaje:
+          negativo_dobra_no_vao: bool = True, negativo_borda_fracao: float = 0.15,
+          negativo_borda_ancoragem: bool = False) -> ArmacaoLaje:
     painel, par = dim.painel, dim.parametros
     h, c = painel.h, par.cobrimento
     arm = ArmacaoLaje(painel, dim)
@@ -161,12 +163,19 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
         else:                                         # negativo de borda: lado
             lado = cam.lado
             ap = painel.apoios[lado]
-            menor = painel.lx
+            # além da face: `negativo_borda_fracao` × lx (0,15 na regra antiga; critério `lajes_negativo_borda_fracao`)
+            # e, com `negativo_borda_ancoragem` (D-1032, como o ARN0006 do TQS), + ℓb,nec da barra (9.4.2.5)
+            alem = negativo_borda_fracao * painel.lx
+            if negativo_borda_ancoragem:
+                from estructo.concreto import ancoragem as anc
+                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+                alem += anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
+                                   True) / 1000.0
             if lado in ("x0", "y0"):
                 a = e0 - (ap.b / 2 - ap.cobrimento)
-                b = e0 + ap.b / 2 + 0.15 * menor
+                b = e0 + ap.b / 2 + alem
             else:
-                a = e1 - ap.b / 2 - 0.15 * menor
+                a = e1 - ap.b / 2 - alem
                 b = e1 + (ap.b / 2 - ap.cobrimento)
             reta = _cm(b - a)
             # a dobra que entra na viga fica com pelo menos `negativo_dobra_viga_cm` (critério do escritório, Eng.

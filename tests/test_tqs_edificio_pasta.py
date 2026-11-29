@@ -325,3 +325,26 @@ def test_tipos_de_cargas_da_listagem_valem_sobre_o_tabcar(pasta):
 def test_pasta_sem_plantas(tmp_path):
     with pytest.raises(ValueError, match="nenhuma planta"):
         ler_pasta(tmp_path)
+
+
+def test_trelicada_do_tqs_com_os_blocos():
+    """T.1b (D-792): `TRELICADA '<catálogo>' '<bloco>'` depois do NERV (Guilherme-Anna: 'EPS Unidirecional'
+    'H12/40/100') = laje treliçada; o bloco de 100 cm dá o comprimento da peça; VNERV com ESX 100 (o comprimento, ao
+    longo da vigota: VNERV a 90°, como a fôrma) é peça inteira (medida 0) e com ESX 35,94, peça cortada (0,3594 m)."""
+    ldf = LDF_TOPO.replace(
+        "  LT2 NERV CAPA 4.00 HN 12.00 ENCH 0.018 LNX 9.00 DNX 40.00 LSX 0.00 -\n         LNY 0.00 DNY 0.00 LSY 0.00\n",
+        "  LT2 NERV CAPA 4.00 HN 12.00 ENCH 0.018 LNX 9.00 DNX 40.00 LSX 0.00 -\n         LNY 0.00 DNY 0.00 LSY 0.00 -\n"
+        "         TRELICADA 'EPS Unidirecional' 'H12/40/100' 1 0.0 3.0 13.0 3.0 0 -\n         LARM 2 2\n").replace(
+        "  PA 1 MOR\n", "VNERV  49.0, 100.0 ANG  90.00000 ESX100.0000 ESY 40.0000 NVD 208\n"
+                        "VNERV  49.0, 167.97 ANG  90.00000 ESX 35.9400 ESY 40.0000 NVD 208\n  PA 1 MOR\n")
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    tabela = {"TJVAZ15": (0.18, 0.0), "COBERT3": (0.10, 0.10), "MOTORELV": (3.0, 0.0)}
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(LDF_BASE, FATOR, tabela, tolerante=True)),
+               PlantaTQS("Cobertura", "Cobertura", 3.0, 3.0, ler_ldf(ldf, FATOR, tabela, tolerante=True))]
+    e, _avisos = edificio_de_ldf("T", plantas, 25.0)
+    lt2 = next(lj for p in e.pavimentos for lj in p.lajes if lj.nome == "LT2")
+    f = lt2.nervura.forma
+    assert lt2.tipo == "Treliçada"
+    assert (f.tipo, f.fabricante, f.comprimento, f.intereixo_x) == (
+        "unidirecional", "EPS Unidirecional", pytest.approx(1.0), pytest.approx(0.49))
+    assert [(v.medida_x, v.medida_y) for v in lt2.nervura.vazios] == [(0.0, 0.0), (pytest.approx(0.3594), 0.0)]

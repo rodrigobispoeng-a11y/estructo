@@ -1570,6 +1570,7 @@ class JanelaBlocoFlexivel(QWidget):
         t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         t.horizontalHeader().setStretchLastSection(True)
         abas.addTab(self.tab_b5, "Treliça na topologia (B5)")
+        abas.addTab(self._aba_tirante(), "Tirante no corte × Blévot")
         abas.addTab(self.avisos, "Avisos")
         self.abas = abas
         topo = QSplitter(Qt.Orientation.Horizontal)
@@ -1638,6 +1639,9 @@ class JanelaBlocoFlexivel(QWidget):
         self.avisos.addItems(self.resultado.avisos)
         self._limites_corte()
         self._opcoes()
+        if self.tirante is None:
+            self._posicao_padrao_tirante()
+        self.tirante_no_corte()
 
     def comparar_modelos(self) -> None:
         """Q.7c: R3 e R4 da combinação mostrada contra o sólido dela (`comparacao.quadro_flexivel`)."""
@@ -1745,6 +1749,112 @@ class JanelaBlocoFlexivel(QWidget):
                            malha=self.malha.isChecked(), deformada=float(self.deformada.value()),
                            apagar_abaixo=int(self.apagar.currentData()), reacoes=self.reacoes.isChecked())
         self.secao.mostrar(None if corte is None else so.secao(self.resultado.solido, *corte))
+
+    # ------------------------------------------------------------------ Q.8b14 tirante no corte × Blévot
+    def _aba_tirante(self) -> QWidget:
+        """«Tirante no corte × Blévot» das referências do All-Block: a tração do sólido num corte vertical (× γf)
+        contra o tirante de Blévot (`blocos.tirante_corte`)."""
+        uf = un.unidade_de_apresentacao("forca")
+        aba = QWidget()
+        lt = QVBoxLayout(aba)
+        l1 = QHBoxLayout()
+        self.tir_eixo = QComboBox()
+        self.tir_eixo.addItem("x =", "x")
+        self.tir_eixo.addItem("y =", "y")
+        self.tir_pos = QDoubleSpinBox()
+        self.tir_pos.setDecimals(2)
+        self.tir_pos.setRange(-50.0, 50.0)
+        self.tir_pos.setSingleStep(0.05)
+        self.tir_pos.setSuffix(" m")
+        self.tir_gama = QDoubleSpinBox()
+        self.tir_gama.setDecimals(2)
+        self.tir_gama.setRange(1.0, 2.0)
+        self.tir_gama.setSingleStep(0.05)
+        self.tir_gama.setValue(1.4)
+        self.tir_mao = QCheckBox("Blévot à mão")
+        self.tir_mao.setToolTip("Fora do automático (um pilar no centro de 2 ou 4 estacas em quadrado), dê P, e, ap "
+                                "e d; vale a fórmula de 2 estacas, T = γf·P·(2e − ap)/(8d)")
+        self.tir_P, self.tir_e, self.tir_ap, self.tir_d = (QDoubleSpinBox() for _ in range(4))
+        for w, suf, mx in ((self.tir_P, f" {uf}", 1e5), (self.tir_e, " m", 50.0), (self.tir_ap, " m", 10.0),
+                           (self.tir_d, " m", 10.0)):
+            w.setDecimals(2 if w is self.tir_P else 3)
+            w.setRange(0.0, mx)
+            w.setSuffix(suf)
+            w.setEnabled(False)
+        self.tir_mao.toggled.connect(self._tirante_mao)
+        self.tir_botao = QPushButton("Refazer o corte")
+        self.tir_botao.clicked.connect(self.tirante_no_corte)
+        for rot, w in (("Corte", self.tir_eixo), ("posição", self.tir_pos), ("γf", self.tir_gama), (None, self.tir_mao),
+                       ("P", self.tir_P), ("e", self.tir_e), ("ap", self.tir_ap), ("d", self.tir_d)):
+            if rot:
+                l1.addWidget(QLabel(rot))
+            l1.addWidget(w)
+        l1.addWidget(self.tir_botao)
+        l1.addStretch(1)
+        lt.addLayout(l1)
+        self.tab_tirante = QTableWidget(0, 2)
+        self.tab_tirante.setObjectName("tabelaTiranteCorte")
+        self.tab_tirante.setHorizontalHeaderLabels(["Grandeza", "Valor"])
+        t = self.tab_tirante
+        t.verticalHeader().setVisible(False)
+        t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        t.horizontalHeader().setStretchLastSection(True)
+        lt.addWidget(t, 1)
+        self.nota_tirante = QLabel("Sem fissuração, o concreto do sólido leva a tração: a comparação é de ordem de "
+                                   "grandeza do caminho de carga, não verificação do bloco.")
+        self.nota_tirante.setWordWrap(True)
+        lt.addWidget(self.nota_tirante)
+        self.tirante = None
+        return aba
+
+    def _tirante_mao(self, ligado: bool) -> None:
+        for w in (self.tir_P, self.tir_e, self.tir_ap, self.tir_d):
+            w.setEnabled(ligado)
+
+    def _preencher_dados_tirante(self, dados) -> None:
+        uf = un.unidade_de_apresentacao("forca")
+        for w, v in ((self.tir_P, un.de_interna(dados.P, "forca", uf)), (self.tir_e, dados.e),
+                     (self.tir_ap, dados.ap), (self.tir_d, dados.d)):
+            w.blockSignals(True)
+            w.setValue(v)
+            w.blockSignals(False)
+
+    def tirante_no_corte(self) -> None:
+        from estructo.fundacoes.blocos import tirante_corte as tc
+        from estructo.fundacoes.blocos.criterios import parametros
+        if self.resultado is None:
+            self.calcular()
+        dados = None
+        if self.tir_mao.isChecked():
+            uf = un.unidade_de_apresentacao("forca")
+            dados = tc.DadosBlevot(2, un.para_interna(self.tir_P.value(), "forca", uf), self.tir_e.value(),
+                                   self.tir_ap.value(), self.tir_d.value())
+        try:
+            d_linha = parametros().d_linha(self.bloco)
+        except Exception:                                    # noqa: BLE001  critérios sem projeto aberto
+            d_linha = None
+        self.tirante = r = tc.calcular(self.bloco, self.carga, self.resultado.solido, self.tir_eixo.currentData(),
+                                       float(self.tir_pos.value()), float(self.tir_gama.value()), dados, d_linha)
+        if r.dados is not None and not self.tir_mao.isChecked():
+            self._preencher_dados_tirante(r.dados)
+        linhas = [(f"Tirante no corte {r.eixo} = {_fmt(r.posicao, 2)} m (sólido × γf)", _f(r.solido)),
+                  ("Centro da tração (altura)", f"{_fmt(r.z_tirante, 2)} m"),
+                  (f"Blévot, Nd = γf·P ({'à mão, 2 estacas' if self.tir_mao.isChecked() else 'automático'})",
+                   "—" if r.blevot is None else _f(r.blevot)),
+                  ("Sólido / Blévot", "—" if r.razao is None else _fmt(r.razao, 2))]
+        if r.motivo:
+            linhas.append(("Sem Blévot automático", r.motivo + "; preencha à mão, se quiser o oráculo"))
+        t = self.tab_tirante
+        t.setRowCount(0)
+        for linha in linhas:
+            self._linha(t, linha)
+        t.resizeRowsToContents()
+
+    def _posicao_padrao_tirante(self) -> None:
+        """Corte padrão: plano x pelo pilar (no bloco de um pilar), onde o tirante do Blévot é máximo."""
+        xs = [p.x for p in self.bloco.pilares] or [0.0]
+        self.tir_pos.setValue(sum(xs) / len(xs))
 
     def _faixas_da_vista(self, k: int) -> None:
         """Dois cliques na barra de cores da vista: o seletor «Apagar k de 10 faixas» acompanha."""

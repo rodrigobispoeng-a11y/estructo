@@ -162,8 +162,12 @@ def test_grelha_bloqueada_propaga():
     proj, ed, cob, laje = _caso(plastifica=False, vigas=())
     cob.lajes.clear()
     cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
-    for lc in ed.pilares[0].lances:         # 20 × 40: a 32° a corda sai pelo lado vizinho, fora da regra medida
-        lc.b, lc.h = 0.20, 0.40
+    # T.1b2 (D-794): o retângulo inclinado ganhou a regra medida (cordas); sem regra continua o pilar em L com viga
+    # inclinada (nem retângulo, nem círculo, nem viga em X ou Y)
+    p1 = ed.pilares[0]
+    p1.forma, p1.canto_abas = "Em L", "Canto 1"
+    for lc in p1.lances:
+        el.definir_abas(p1, lc, [(0.40, 0.20), (0.40, 0.20)])
     g = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
     p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     with pytest.raises(ss.Bloqueado):

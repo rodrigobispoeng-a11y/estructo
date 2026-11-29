@@ -132,8 +132,12 @@ class Ferro:
     # pedido do Eng. Rodrigo (28/11/2026): na planta, o estribo da nervura fica indicado por um hexágono com o número
     # do detalhe dentro (o `chamada` é o topo do meio dele); a descrição do ferro vai no detalhe abaixo da planta
     simbolo_detalhe: int = 0
+    # T.7 (29/11/2026): de onde veio o ferro; "tqs" = posição importada do TQS, conferida com a tabela de ferros dele e
+    # levada ao editor (`tqs.editor.levar_ao_editor`); "" = desenhada no Estructo (pelo cálculo ou à mão)
+    origem: str = ""
 
 
+ORIGENS = ("", "tqs")
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
 
 
@@ -199,6 +203,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("esquematico deve ser sim ou não")
     if not isinstance(f.so_relacao, bool):
         erros.append("so_relacao deve ser sim ou não")
+    if f.origem not in ORIGENS:
+        erros.append(f"origem do ferro desconhecida ({f.origem})")
     if not isinstance(f.forma_desenhada, bool):
         erros.append("forma_desenhada deve ser sim ou não")
     if not isinstance(f.vinculo, str) or not isinstance(f.cotas_trechos, bool):

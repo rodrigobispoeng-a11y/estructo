@@ -6,9 +6,9 @@ Oráculo: a geometria do caso C12 (`test_cortina_p6h8._caso_com_lajes`) à mão,
   X = b/2 + k·s (a viga começa b/2 antes da 1ª estaca, `cortina_desenho.viga_de_coroamento`);
 - topo 0,00, arrasamento −0,75: Z = 0 no arrasamento;
 - linha 1 de tirantes a z = 2,00 m do topo: elevação −2,00 → Z = −2,00 − (−0,75) = −1,25; longarina 0,60 × 0,60
-  entrando 10 cm na estaca (D-720): face interna em −(0,30 − 0,10) = −0,20, Y de −0,80 a −0,20, Z de −1,55 a −0,95;
+  entrando 10 cm na estaca (D-780): face interna em −(0,30 − 0,10) = −0,20, Y de −0,80 a −0,20, Z de −1,55 a −0,95;
 - tirante: 3 por linha, a L/n = 2,00 m a partir do meio vão (1,00; 3,00; 5,00 m do eixo da 1ª estaca), levados à
-  junta entre estacas mais perto ((k + ½)·0,60: 0,90; 2,70; 5,10, D-720), da face da longarina (Y = −0,80) para o solo
+  junta entre estacas mais perto ((k + ½)·0,60: 0,90; 2,70; 5,10, D-780), da face da longarina (Y = −0,80) para o solo
   (+Y) inclinado de 15°, livre 8 m + bulbo 6 m;
 - cabeça DYWIDAG (ETA-05/0123) para A_s = 804 mm²: barra 32 WR, placa 180 × 180 × 40 mm, porca 2099 com 90 mm, ponta de
   90 mm; cunha (detalhe 1:10): e = (0,15·sen 15° + 0,03)/cos 15° = 0,071251 m; a barra começa em

@@ -252,9 +252,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: punção", 0.0, 0.0, 2.0, "adimensional", "19.5.3.2; hipótese conservadora da D-490",
                       _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("puncao_rho_pelas_barras",
-                      "Punção: ρ e d pelas barras de cima do capitel da nervurada (Não = taxa e bitola acima)",
+                      "Punção: ρ e d pelas barras de cima do capitel da nervurada e do negativo sobre o pilar "
+                      "da laje lisa maciça (Não = taxa e bitola acima)",
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
-                      "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; como o «ρ pelas barras» do CalcPunc (D5)",
+                      "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; L.7c2, D-495; como o «ρ pelas barras» do "
+                      "CalcPunc (D5)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("puncao_escala",
                       "Punção: escala do detalhe em planta (1:N)", "Lajes: punção", "1:15", 0.0, 0.0, "adimensional",

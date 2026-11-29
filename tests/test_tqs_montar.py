@@ -202,7 +202,7 @@ def test_main_tudo_monta_processa_e_liga_as_pastas(tmp_path, monkeypatch):
     feito = []
     B = SimpleNamespace(BuildingRoot=lambda: str(raiz))
     monkeypatch.setattr(mt, "importar_tqs", lambda: (B, None, "exec"))
-    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: feito.append(("edificio", nome, modelo)))
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None: feito.append(("edificio", nome, modelo)))
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: feito.append(("modelo", len(ops))))
     monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: feito.append(("processar", TQSExec, nome)))
     monkeypatch.chdir(tmp_path)
@@ -246,7 +246,7 @@ def test_main_liga_as_pastas_mesmo_se_o_tqs_mudar_a_pasta_atual(tmp_path, monkey
     raiz = tmp_path / "TQS"
     (raiz / "EST-IDA" / "Reservatório").mkdir(parents=True)
     monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(raiz)), None, "exec"))
-    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: None)
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None: None)
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: os.chdir(raiz / "EST-IDA" / "Reservatório"))
     monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: None)
     monkeypatch.chdir(arq.parent)
@@ -293,7 +293,7 @@ def test_main_avisa_quando_o_processamento_para(tmp_path, monkeypatch, capsys):
     arq.parent.mkdir()
     arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
     monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(tmp_path)), None, "x"))
-    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: None)
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None: None)
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: None)
     monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: "FXEXTME.EXE parou")
     assert mt.main([str(arq), "--tudo"]) == 2
@@ -387,3 +387,71 @@ def test_ida_leva_os_apoios_escolhidos_pelo_nome():
     pav.vigas.append(v2)
     pl = next(p for p in ida.pacote(e)["plantas"] if p["nome"] == pav.nome)
     assert next(v for v in pl["vigas"] if v["nome"] == "V9")["apoios"] == [v1.nome]
+
+
+# --- rodadas de validação (29/11/2026): tipos de análise e pilar poligonal ------------------------------------------
+
+def test_montador_liga_o_vento_do_estructo_e_o_p_delta(tmp_path):
+    """Com as ações horizontais ligadas no Estructo, o TQS recebe os mesmos casos de vento (V0, S1, rugosidade IV = 3,
+    classe A = 0, S3 e o Ca de cada ângulo) e o P-Δ quando o critério é «sempre» (manual, TQSBuild.loads.windloads e
+    model.secondOrderEfect). Sem vento: zero casos (D-658)."""
+    log: list = []
+    raiz = tmp_path / "TQS"
+    raiz.mkdir()
+    ed = _Gravador(log, "ed")
+    B = SimpleNamespace(BuildingRoot=lambda: str(raiz), Building=lambda nomodelo="": ed, PORTICO_HORVER=3)
+    m = mt.Montador(B, SimpleNamespace(), log=lambda s: None)
+    analise = {"acoes_horizontais": True, "p_delta": "sempre",
+               "vento": {"v0": 30.0, "s1": 1.0, "categoria": "IV", "classe": "A", "s3": 1.0, "excentricidade": 0.0,
+                         "casos": [{"angulo": 90.0, "ca": 1.3, "cota_inicial": None},
+                                   {"angulo": 0.0, "ca": 1.2, "cota_inicial": None}]}}
+    m.edificio("EST-T", "MODELO", [("planta", "Fundação", 0.0, 1, 1, None)], analise)
+    chamadas = [c for c in log if len(c) == 2]
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 3, 1.0, 0, 2)) in chamadas
+    assert ("ed.loads.windloads.SetWindLoadCase", (0, 1.3, 90.0, 0, 0.0)) in chamadas
+    assert ("ed.loads.windloads.SetWindLoadCase", (1, 1.2, 0.0, 0, 0.0)) in chamadas
+    assert ("ed.model.secondOrderEfect", "=", 1) in log
+    sem_ca = {**analise, "vento": {**analise["vento"], "casos": [{"angulo": 0.0, "ca": None}]}}
+    with pytest.raises(RuntimeError, match="Ca"):
+        mt.Montador(B, SimpleNamespace(), log=lambda s: None)._analise(ed, sem_ca)
+    log.clear()
+    mt.Montador(B, SimpleNamespace(), log=lambda s: None)._analise(ed, {"p_delta": "γz > 1,3"})
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0)) in [c for c in log if len(c) == 2]
+    assert ("ed.model.secondOrderEfect", "=", 0) in log
+
+
+def test_pilar_poligonal_vai_com_os_vertices_relativos_ao_centro():
+    """Pilar em L do Estructo sai como polígono no pacote (ida._pilar); a montagem lança COLUMNTYPE_P com os vértices
+    menos o centro (inserção pelo centro). Oráculo à mão: L de 60 × 60 cm com abas de 20, cantos (0;0), (60;0),
+    (60;20), (20;20), (20;60), (0;60); área 60·20 + 20·40 = 2000 cm²; centroide x = y = (1200·30 + 800·10)/2000 = 22."""
+    dados = {"formato": "estructo-ida-tqs", "casos": [], "avisos": [],
+             "plantas": [{"nome": "Fundação", "pe_direito": 0.0, "classe": 1, "repeticoes": 1, "vigas": [], "lajes": []},
+                         {"nome": "Piso 1", "pe_direito": 3.0, "classe": 2, "repeticoes": 1, "vigas": [], "lajes": []}],
+             "pilares": [{"nome": "P1", "nasce": "Fundação", "morre": "Piso 1", "lances": [
+                 {"planta": "Piso 1", "secao": "P", "centro": [22.0, 22.0],
+                  "poligono": [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60]]}]}]}
+    ops, _ = mt.plano(dados)
+    pil = next(op for op in ops if op[0] == "pilar")
+    assert pil[5] == "P" and pil[15] == ((-22.0, -22.0), (38.0, -22.0), (38.0, -2.0), (-2.0, -2.0), (-2.0, 38.0),
+                                         (-22.0, 38.0))
+    log: list = []
+    M = SimpleNamespace(Model=lambda: _Gravador(log, "mod"), COLUMNTYPE_P=4, COLUMNSTART_NASCEDIRT=0,
+                        COLUMNUSE_COMPRESSAO=0, COLUMNUSE_TIRANTE=4)
+    mt.Montador(None, M, log=lambda s: None).modelo([pil])
+    assert ("mod.current.globalColumnData.columnData.columnGeometry.sectionType", "=", 4) in log
+    pts = [c[1] for c in log if len(c) == 2 and c[0] == "mod.current.globalColumnData.columnData.columnPolygon.Enter"]
+    assert pts == [(-22.0, -22.0), (38.0, -22.0), (38.0, -2.0), (-2.0, -2.0), (-2.0, 38.0), (-22.0, 38.0)]
+
+
+def test_avisa_carga_de_laje_que_o_tqs_arredonda():
+    """R1 (29/11/2026): pela soma das cargas verticais, o TQS usou 0,10 tf/m² na laje lançada com 1 kN/m² =
+    0,101972 tf/m². 0,20 tf/m² (redondo) não gera aviso."""
+    def dados(g):
+        return {"formato": "estructo-ida-tqs", "casos": [{"nome": "G", "natureza": "Permanente"}], "avisos": [],
+                "pilares": [], "plantas": [{"nome": "Tipo", "pe_direito": 3.0, "classe": 7, "repeticoes": 1,
+                                            "vigas": [], "lajes": [{"nome": "L1", "ponto": [100, 100],
+                                                                     "espessura": 12, "cargas": {"G": g}}]}]}
+    _, avisos = mt.plano(dados(1.0 / 9.80665))
+    assert avisos == ["Tipo, L1: carga G 0.1020 tf/m² vai arredondada para 0.10 no TQS (ele guarda duas casas); para "
+                      "comparar, use valores redondos em tf/m²"]
+    assert mt.plano(dados(0.20))[1] == []

@@ -176,3 +176,24 @@ def test_laje_cruzada_por_viga_sai_dividida_como_no_tqs():
         assert lajes[de_baixo]["espessura"] == lajes[de_cima]["espessura"] == 10.0
     assert any("D-510" in a and "L2, L4, L6" in a for a in pac["avisos"])
     assert len(next(p for p in e.pavimentos if p.nome == "Cobertura").lajes) == 6
+
+
+def test_ida_leva_os_tipos_de_analise_do_projeto():
+    """Rodadas de validação (29/11/2026): com o projeto, o pacote leva as ações horizontais (D-368), o vento com o Ca
+    de cada caso (ângulo em graus) e o critério do P-Δ; sem o projeto, o pacote continua como antes."""
+    import math
+    from estructo.modelo import Criterio, Obra, Projeto
+    from estructo.modelo.vento import CasoVento
+    e = edificio_exemplo()
+    proj = Projeto(obra=Obra("x"), edificios=[e])
+    assert "analise" not in ida.pacote(e)
+    assert ida.pacote(e, proj)["analise"] == {"acoes_horizontais": False, "vento": None, "p_delta": "γz > 1,3"}
+    e.vento.v0, e.vento.categoria, e.vento.classe = 30.0, "IV", "A"
+    e.vento.casos = [CasoVento(math.radians(90.0), ca=1.3), CasoVento(0.0, ca=1.2)]
+    proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
+    proj.criterios.append(Criterio("p_delta_aplicar", "sempre", "edifício", e.id))
+    an = ida.pacote(e, proj)["analise"]
+    assert an["acoes_horizontais"] is True and an["p_delta"] == "sempre"
+    assert an["vento"]["v0"] == 30.0 and an["vento"]["categoria"] == "IV" and an["vento"]["classe"] == "A"
+    assert an["vento"]["casos"] == [{"angulo": 90.0, "ca": 1.3, "cota_inicial": None},
+                                    {"angulo": 0.0, "ca": 1.2, "cota_inicial": None}]

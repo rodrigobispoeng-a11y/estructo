@@ -1,0 +1,141 @@
+"""Edifício de teste para as rodadas de validação contra o TQS V26 (pedido do Eng. Rodrigo, 29/11/2026 00h42: «vamos
+criar um edifício específico para testes»).
+
+O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, enviado pela ponte (`estructo.tqs.ida` e
+`tools/tqs_ponte/montar_no_tqs.py`), processado no TQS e comparado. Junta num edifício só os casos que dependem do TQS
+(roteiro do CT-D4, CT-D6, estabilidade global com P-Δ, vigas pela grelha), em partes:
+
+- Parte 1 (este arquivo): malha 5 × 3 a cada 5 m do CT-D4, Fundação e 7 plantas (Piso 1 a Piso 3, Tipo com 4
+  repetições, Cobertura) de 3,00 m, 24 m de altura. Piso 1 em laje lisa de 20 cm sem vigas internas (P7, P8 e P9 no
+  meio da laje); demais plantas com vigas 15/50 na malha, laje maciça de 12 cm e uma viga 15/40 em x = 7,5 que cruza
+  a de y = 5 fora de pilar (cruzamento em X sem escolha, D-991). Pilares 30 × 30 até o Piso 3 e 25 × 25 no Tipo e na
+  Cobertura; P6 pilar-parede 20 × 200 (CT-D4, Mz com vento em y), P1 em L e P5 em U (CT-D6). Cargas 0,20 tf/m²
+  permanente e 0,30 tf/m² acidental em todas as lajes, valores redondos em tf/m² para o LDF do TQS (que escreve duas
+  casas) não esconder diferença. Vento NBR 6123 (V0 30 m/s, categoria IV, classe A, S1 = S3 = 1) nos 4 ângulos, com Ca
+  digitado (1,30 em y, 1,00 em x: VALORES DE TESTE, iguais nos dois programas, não tirados dos gráficos) e sem
+  excentricidade; ações horizontais ligadas.
+- Partes seguintes: nervurada com capitéis no Piso 2, treliçadas e PavPlus no Piso 3, furos e shaft, blocos (D-247).
+
+Nada aqui é projeto: são dados de entrada de teste.
+
+Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta]
+"""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto, arquivo
+from estructo.modelo.elementos import (
+    CargaAplicada, Laje, Pilar, Viga, definir_abas, definir_forma, sincronizar_lances,
+)
+from estructo.modelo.vento import CasoVento
+
+DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Edificio-teste-TQS" + arquivo.EXTENSAO)
+NOME = "Teste Validacao"                      # no TQS: EST-TESTE-VALIDACAO
+XS = (0.0, 5.0, 10.0, 15.0, 20.0)            # m
+YS = (0.0, 5.0, 10.0)
+TF = 9.80665                                  # kN por tf
+G_LAJE, Q_LAJE = 0.20, 0.30                   # tf/m²
+CA_Y, CA_X = 1.30, 1.00                       # valores de teste (ver o cabeçalho)
+
+
+def _retangulo(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _cargas(laje: Laje) -> Laje:
+    laje.cargas.append(CargaAplicada("Permanente", G_LAJE * TF))
+    laje.cargas.append(CargaAplicada("Variável", Q_LAJE * TF))
+    return laje
+
+
+def edificio_teste() -> Edificio:
+    fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
+    p1 = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
+    p2 = Pavimento("Piso 2", 6.0, 3.0, "Tipo")
+    p3 = Pavimento("Piso 3", 9.0, 3.0, "Tipo")
+    tipo = Pavimento("Tipo", 12.0, 3.0, "Tipo", repeticoes=4)
+    cob = Pavimento("Cobertura", 24.0, 3.0, "Cobertura")
+    e = Edificio(NOME, "Residencial", pavimentos=[fund, p1, p2, p3, tipo, cob])
+    altos = {tipo.id, cob.id}
+
+    n = 0
+    for y in YS:
+        for x in XS:
+            n += 1
+            p = Pilar(f"P{n}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=cob.id)
+            sincronizar_lances(e, p)
+            for lc in p.lances:
+                lc.b, lc.h = (0.25, 0.25) if lc.pavimento_id in altos else (0.30, 0.30)
+            if p.nome == "P6":                                    # pilar-parede 20 (x) × 200 (y), CT-D4
+                for lc in p.lances:
+                    lc.b, lc.h = 0.20, 2.00
+            elif p.nome == "P1":                                  # L 40 × 40, abas de 15 (CT-D6)
+                for lc in p.lances:
+                    lc.b, lc.h = 0.40, 0.40
+                definir_forma(p, "Em L")
+                for lc in p.lances:
+                    definir_abas(p, lc, [(0.40, 0.15), (0.40, 0.15)])
+            elif p.nome == "P5":                                  # U 60 × 40, abas de 15 (CT-D6)
+                for lc in p.lances:
+                    lc.b, lc.h = 0.60, 0.40
+                definir_forma(p, "Em U")
+                for lc in p.lances:
+                    definir_abas(p, lc, [(0.60, 0.15), (0.40, 0.15), (0.40, 0.15)])
+            e.pilares.append(p)
+
+    def borda(pav):
+        pav.vigas += [Viga("V1", b=0.15, h=0.50, pontos=[(XS[0], YS[0]), (XS[-1], YS[0])]),
+                      Viga("V2", b=0.15, h=0.50, pontos=[(XS[0], YS[-1]), (XS[-1], YS[-1])]),
+                      Viga("V3", b=0.15, h=0.50, pontos=[(XS[0], YS[0]), (XS[0], YS[-1])]),
+                      Viga("V4", b=0.15, h=0.50, pontos=[(XS[-1], YS[0]), (XS[-1], YS[-1])])]
+
+    # Piso 1: laje lisa de 20 cm, P7, P8 e P9 sem viga (D-94, D-97, D-186)
+    borda(p1)
+    p1.lajes.append(_cargas(Laje("L1", contorno=_retangulo(XS[0], YS[0], XS[-1], YS[-1]), espessura=0.20)))
+
+    # demais plantas: malha de vigas, viga secundária em X sem escolha (D-991) e maciça de 12 cm por painel
+    for pav in (p2, p3, tipo, cob):
+        borda(pav)
+        pav.vigas.append(Viga("V5", b=0.15, h=0.50, pontos=[(XS[0], YS[1]), (XS[-1], YS[1])]))
+        for k, x in enumerate(XS[1:-1], start=6):
+            pav.vigas.append(Viga(f"V{k}", b=0.15, h=0.50, pontos=[(x, YS[0]), (x, YS[-1])]))
+        pav.vigas.append(Viga("V9", b=0.15, h=0.40, pontos=[(7.5, YS[0]), (7.5, YS[-1])]))
+        k = 1
+        for x0, x1 in zip(XS, XS[1:]):
+            for y0, y1 in zip(YS, YS[1:]):
+                pav.lajes.append(_cargas(Laje(f"L{k}", contorno=_retangulo(x0, y0, x1, y1), espessura=0.12)))
+                k += 1
+
+    e.vento.v0, e.vento.origem_v0 = 30.0, "valor de teste (CT-D4)"
+    e.vento.s1, e.vento.s3, e.vento.categoria, e.vento.classe = 1.0, 1.0, "IV", "A"
+    e.vento.excentricidade = 0.0
+    e.vento.casos = [CasoVento(math.radians(a), ca=CA_Y if a in (90.0, 270.0) else CA_X)
+                     for a in (90.0, 270.0, 0.0, 180.0)]
+    return e
+
+
+def projeto_teste(p_delta: str = "nunca") -> Projeto:
+    """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ)."""
+    e = edificio_teste()
+    proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
+    proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
+    proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
+    return proj
+
+
+def main(argv: list[str]) -> int:
+    args = [a for a in argv[1:] if not a.startswith("--")]
+    destino = Path(args[0]) if args else DESTINO
+    proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    if destino.exists():
+        destino.unlink()
+    print(f"Gravado: {arquivo.salvar(proj, destino)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

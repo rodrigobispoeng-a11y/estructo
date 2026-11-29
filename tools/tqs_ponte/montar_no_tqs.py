@@ -73,7 +73,8 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     lances = sorted((lc for lc in pilar["lances"] if lc["planta"] in pos), key=lambda lc: pos[lc["planta"]])
     trechos: list[dict] = []
     for lc in lances:
-        chave = (lc["secao"], lc.get("b"), lc.get("h"), lc.get("angulo"), tuple(lc["centro"]))
+        chave = (lc["secao"], lc.get("b"), lc.get("h"), lc.get("angulo"), tuple(lc["centro"]),
+                 tuple(map(tuple, lc.get("poligono") or ())))
         if trechos and trechos[-1]["_chave"] == chave and pos[lc["planta"]] == pos[trechos[-1]["plantas"][-1]] + 1:
             trechos[-1]["plantas"].append(lc["planta"])
         else:
@@ -192,17 +193,17 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     for pil in dados["pilares"]:
         num, tit = numero_e_titulo(pil["nome"], "P")
         trechos = []
-        for t in trechos_do_pilar(pil, ordem):
-            if t["secao"] == "P":
-                avisos.append(f"{pil['nome']} ({t['plantas'][0]}): seção poligonal não lançada; lance à mão")
-                continue
-            trechos.append(t)
+        trechos = trechos_do_pilar(pil, ordem)
         # Um pilar só no TQS, com uma seção por trecho (ColumnCreateSection): lançado como pilar novo, o trecho de cima
         # ganhava outro número e nascia sem fundação (1ª rodada na V26, 29/11/2026; D-681, hipótese).
         topo = trechos[-1]["plantas"][-1] if trechos else ""
         for k, t in enumerate(trechos):
+            # poligonal (pilar em L, U, T ou polígono): vértices relativos ao centro, que é o ponto de inserção
+            # (hipótese D-681 a conferir no TQS: Polygon() da seção em coordenadas locais da inserção)
+            rel = (tuple((round(x - t["centro"][0], 4), round(y - t["centro"][1], 4)) for x, y in t["poligono"])
+                   if t["secao"] == "P" else None)
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
-                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo))
+                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel))
     for p in dados["plantas"]:
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
@@ -216,6 +217,14 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         for lj in p["lajes"]:
             num, tit = numero_e_titulo(lj["nome"], "L")
             g, q = _soma(lj.get("cargas", {}).items(), casos)
+            # R1 das rodadas de validação (29/11/2026): o TQS calculou com 0,10 e 0,15 tf/m² as cargas de 0,101972 e
+            # 0,152957 (1 e 1,5 kN/m²), conferido pela soma das cargas verticais; ele guarda a carga de laje com duas
+            # casas
+            for caso, v in (("G", g), ("Q", q)):
+                if abs(v * 100 - round(v * 100)) > 1e-6:
+                    avisos.append(f"{p['nome']}, {lj['nome']}: carga {caso} {v:.4f} tf/m² vai arredondada para "
+                                  f"{round(v, 2):.2f} no TQS (ele guarda duas casas); para comparar, use valores "
+                                  "redondos em tf/m²")
             ops.append(("laje", p["nome"], lj["nome"], num, tit, tuple(lj["ponto"]), lj["espessura"],
                         lj.get("rebaixo", 0.0), g, q))
         for c in p.get("cargas", ()):
@@ -239,7 +248,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         if tipo == "planta":
             linhas.append(f"PLANTA {op[1]}: pé-direito {op[2]:g} m, classe {op[3]}, {op[4]} repetição(ões)")
         elif tipo == "pilar":
-            sec = f"Ø{op[6]:g}" if op[5] == "C" else f"{op[6]:g} × {op[7]:g} a {op[8]:g}°"
+            sec = (f"Ø{op[6]:g}" if op[5] == "C" else f"poligonal de {len(op[15])} vértices" if op[5] == "P"
+                   else f"{op[6]:g} × {op[7]:g} a {op[8]:g}°")
             linhas.append(f"  {op[1]}: pilar {op[2]} {sec} cm, centro ({op[9][0]:g}; {op[9][1]:g}), "
                           f"de {op[10]} a {op[11]}")
         elif tipo == "viga":
@@ -261,6 +271,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
 
 # --- execução no TQS (só com --gravar) -------------------------------------------------------------------------------
 
+RUGOSIDADE_TQS = {"I": 0, "II": 1, "III": 2, "IV": 3}
+
+
 class Montador:
     """Traduz as operações do plano em chamadas do pacote `TQS` (TQSBuild e TQSModel, V26)."""
 
@@ -268,7 +281,7 @@ class Montador:
         self.B, self.M, self.log = TQSBuild, TQSModel, log
         self.criterios_comparacao = criterios_comparacao
 
-    def edificio(self, nome: str, modelo: str, plantas: list[tuple]) -> None:
+    def edificio(self, nome: str, modelo: str, plantas: list[tuple], analise: dict | None = None) -> None:
         B = self.B
         raiz = Path(B.BuildingRoot())
         if (raiz / nome).exists():
@@ -291,16 +304,49 @@ class Montador:
             if fck:
                 ed.materials.SetFloorPlanConcreteStrength(i, f"C{fck:g}")
         if self.criterios_comparacao:
-            # D-658 (decidida pelo Eng. Rodrigo em 27/11/2026): edifício de comparação com modelo IV e sem vento, como
-            # o Estructo calcula hoje. Vento: zero casos de direção nos parâmetros NBR 6123 (o resto fica o do modelo)
+            # D-658 (decidida pelo Eng. Rodrigo em 27/11/2026): edifício de comparação com modelo IV e, quando o
+            # Estructo não calcula ações horizontais, sem vento (zero casos de direção nos parâmetros NBR 6123).
             ed.model.structuralModel = B.PORTICO_HORVER
-            vento = ed.loads.windloads
-            v0, s1, rug, s3, classe, _ncasos = vento.GetWindLoadParametersNBR()
-            vento.SetWindLoadParametersNBR(v0, s1, rug, s3, classe, 0)
-            self.log("critérios de comparação: modelo IV, sem vento (D-658)")
+            self._analise(ed, analise or {})
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
+
+    def _analise(self, ed, analise: dict) -> None:
+        """Tipos de análise iguais aos do Estructo (rodadas de validação, 29/11/2026): vento NBR 6123 com o Ca de cada
+        caso do Estructo, ou nenhum caso (D-658); 2ª ordem global por P-Δ quando o critério `p_delta_aplicar` é
+        «sempre» (TQSBuild model.secondOrderEfect: 0 γz, 1 P-Δ)."""
+        vento = ed.loads.windloads
+        v0, s1, rug, s3, classe, _ncasos = vento.GetWindLoadParametersNBR()
+        av = analise.get("vento")
+        if not av:
+            vento.SetWindLoadParametersNBR(v0, s1, rug, s3, classe, 0)
+            self.log("critérios de comparação: modelo IV, sem vento (D-658)")
+        else:
+            # TQS: rugosidade I..IV = 0..3 e classe A..C = 0..2 (manual, TQSBuild.loads.windloads)
+            if av["categoria"] not in RUGOSIDADE_TQS:
+                raise RuntimeError(f"categoria de rugosidade {av['categoria']} não existe no TQS (só I a IV)")
+            casos = av["casos"]
+            if any(c.get("ca") is None for c in casos):
+                raise RuntimeError("vento: informe o Ca de cada caso no Estructo; o TQS precisa dele em cada direção")
+            vento.SetWindLoadParametersNBR(float(av["v0"]), float(av["s1"]), RUGOSIDADE_TQS[av["categoria"]],
+                                           float(av["s3"]), "ABC".index(av["classe"]), len(casos))
+            for i, c in enumerate(casos):
+                cota = c.get("cota_inicial")
+                vento.SetWindLoadCase(i, float(c["ca"]), float(c["angulo"]), 1 if cota is not None else 0,
+                                      float(cota or 0.0))
+                try:
+                    exc = vento.GetWindEccentricityNumber(i)
+                except Exception:                   # noqa: BLE001 — só para o log
+                    exc = "?"
+                self.log(f"  vento {i + 1}: {c['angulo']:g}°, Ca {c['ca']:g}, excentricidades no TQS: {exc}")
+            self.log(f"critérios de comparação: modelo IV, vento V0 {av['v0']:g} m/s, S1 {av['s1']:g}, categoria "
+                     f"{av['categoria']}, classe {av['classe']}, S3 {av['s3']:g}, {len(casos)} casos (excentricidade "
+                     f"do Estructo {av.get('excentricidade', 0):g} %)")
+        p_delta = analise.get("p_delta") == "sempre"
+        ed.model.secondOrderEfect = 1 if p_delta else 0
+        self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
+                 f"{analise.get('p_delta', '—')})")
 
     def _cruzamentos(self, f, pl: str, encontros: list[tuple]) -> None:
         """Refaz as interseções da planta e define, nos nós «cruzamento sem apoio identificado», quem recebe e quem
@@ -336,7 +382,22 @@ class Montador:
         # manual Programação TQS Python, SMObjectIdent.renumerable: (0) não, (1) sim).
         ident.renumerable = 0
 
-    def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate) -> None:
+    def _geometria(self, geo, poligonal, sec, b, h, ang, rel) -> None:
+        """Seção do pilar: retangular, circular ou poligonal (L, U, T e polígono vão como COLUMNTYPE_P com os vértices
+        relativos ao ponto de inserção, hipótese D-681; manual Programação TQS Python, ColumnGeometry e Polygon)."""
+        M = self.M
+        if sec == "P":
+            geo.sectionType = M.COLUMNTYPE_P
+            poligonal.Clear()
+            for x, y in rel:
+                poligonal.Enter(x, y)
+            return
+        geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
+        geo.sectionB1 = b
+        geo.sectionH1 = h
+        geo.sectionAngle = 0.0 if sec == "C" else ang
+
+    def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate, rel=None) -> None:
         """Trecho k (≥ 1) do pilar: corta a seção k-1 na última planta do trecho de baixo e dá à seção k a geometria
         deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
         seção por piso: isec = ipla, lastfloor = planta ipla): isec ≥ 1 (isec 0 é recusado, «SECPIL_CRIAR isec==0»,
@@ -356,11 +417,7 @@ class Montador:
         # leitura e gravação no pacote TQS, BASME_SECPIL_PLAMORRE_DEF).
         col.ColumnGetSection(k - 1).sectionLastFloor = fins[k - 1]
         s.sectionLastFloor = ate
-        geo = s.columnGeometry
-        geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
-        geo.sectionB1 = b
-        geo.sectionH1 = h
-        geo.sectionAngle = 0.0 if sec == "C" else ang
+        self._geometria(s.columnGeometry, s.sectionPolig if sec == "P" else None, sec, b, h, ang, rel)
         s.insertionX, s.insertionY = centro
         col.ColumnSectionUpdateGeometry(s)
         ultimas = []
@@ -369,7 +426,8 @@ class Montador:
                 ultimas.append(str(col.ColumnGetSection(i).sectionLastFloor))
             except Exception:                       # noqa: BLE001 — só para o log
                 ultimas.append("?")
-        self.log(f"  pilar {nome}: seção {k + 1} de {de} a {ate} ({b:g} × {h:g}); seções até {', '.join(ultimas)}")
+        dim = f"poligonal, {len(rel)} vértices" if sec == "P" else f"{b:g} × {h:g}"
+        self.log(f"  pilar {nome}: seção {k + 1} de {de} a {ate} ({dim}); seções até {', '.join(ultimas)}")
 
     def _carga(self, floor, tipo: int, g: float, q: float) -> None:
         carga = floor.current.floorLoadData.GetLoad(tipo)
@@ -392,16 +450,12 @@ class Montador:
         for op in ops:
             tipo = op[0]
             if tipo == "pilar":
-                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, k, topo = op
+                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, k, topo, rel = op
                 if k:
-                    self._secao_nova(pilares[nome], k, sec, b, h, ang, centro, nome, de, ate)
+                    self._secao_nova(pilares[nome], k, sec, b, h, ang, centro, nome, de, ate, rel)
                     continue
                 dados = modelo.current.globalColumnData.columnData
-                geo = dados.columnGeometry
-                geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
-                geo.sectionB1 = b
-                geo.sectionH1 = h
-                geo.sectionAngle = 0.0 if sec == "C" else ang
+                self._geometria(dados.columnGeometry, dados.columnPolygon if sec == "P" else None, sec, b, h, ang, rel)
                 dados.columnInsertion.insertionType = 0                      # pelo centro
                 dados.columnStarts = M.COLUMNSTART_NASCEDIRT
                 dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE}.get(trabalho, M.COLUMNUSE_COMPRESSAO)
@@ -556,7 +610,7 @@ def main(argv=None) -> int:
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
     m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
-    m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"])
+    m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"))
     m.modelo([op for op in ops if op[0] != "planta"])
     pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)
     erro = None

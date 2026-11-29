@@ -180,7 +180,25 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
             "trabalho": pilar.trabalho, "lances": lances}
 
 
-def pacote(edificio) -> dict[str, Any]:
+def analise(projeto, edificio) -> dict[str, Any]:
+    """Tipos de análise que o TQS precisa repetir (rodadas de validação, pedido do Eng. Rodrigo em 29/11/2026): ações
+    horizontais (critério `analise_acoes_horizontais`, D-368), vento do edifício (NBR 6123, com o Ca de cada caso) e o
+    critério do P-Δ (`p_delta_aplicar`, ADR-0015)."""
+    from estructo import criterios as cr
+    from estructo.analitico import vento as av
+    horizontais = av.ligado(projeto, edificio)
+    v = edificio.vento
+    vento = None
+    if horizontais and v.informado:
+        vento = {"v0": v.v0, "s1": v.s1, "categoria": v.categoria, "classe": v.classe, "s3": v.s3,
+                 "excentricidade": v.excentricidade,
+                 "casos": [{"angulo": round(math.degrees(c.angulo), 6), "ca": c.ca,
+                            "cota_inicial": c.cota_inicial} for c in v.casos]}
+    modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    return {"acoes_horizontais": horizontais, "vento": vento, "p_delta": modo}
+
+
+def pacote(edificio, projeto=None) -> dict[str, Any]:
     """O pacote de ida do edifício (dicionário pronto para JSON).
 
     O TQS sempre divide a laje nas vigas que a cruzam; o Estructo deixa uma laje lançada sobre uma viga que já a
@@ -200,7 +218,8 @@ def pacote(edificio) -> dict[str, Any]:
             "edificio": {"nome": edificio.nome, "modelo_estrutural": edificio.modelo_estrutural,
                          "fck_vigas_lajes": edificio.fck, "fck_pilares": edificio.fck_pilares,
                          "fck_fundacoes": edificio.fck_fundacoes, "caa": edificio.caa},
-            "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos}
+            "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos,
+            **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
 
 
 def _com_lajes_divididas(edificio, avisos: list[str]):
@@ -228,9 +247,9 @@ def _com_lajes_divididas(edificio, avisos: list[str]):
     return edificio if copia is None else copia
 
 
-def gravar(edificio, caminho) -> dict[str, Any]:
+def gravar(edificio, caminho, projeto=None) -> dict[str, Any]:
     """Grava o pacote em JSON (UTF-8) e devolve o dicionário. Nunca grava na pasta do TQS: quem chama escolhe o
-    arquivo; a montagem no TQS é outra etapa (T.11c)."""
-    dados = pacote(edificio)
+    arquivo; a montagem no TQS é outra etapa (T.11c). Com o projeto, leva também os tipos de análise (`analise`)."""
+    dados = pacote(edificio, projeto)
     Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
     return dados

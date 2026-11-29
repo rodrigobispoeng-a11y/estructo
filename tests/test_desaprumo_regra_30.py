@@ -7,7 +7,7 @@ O item compara a ação do vento com a do desaprumo em cada direção:
 A «ação» é comparada pelo momento de tombamento característico na base (o M1 do vento e o Mig do desaprumo, como no
 PORALF do TQS). O desaprumo é medido com θ1 sem o mínimo.
 
-Oráculo à mão (modelo de `test_vento_portico`: pisos a 3 e 6 m, H = 6 m):
+Oráculo independente (modelo de `test_vento_portico`: pisos a 3 e 6 m, H = 6 m; e o Tipo repetido 4 vezes, H = 12 m):
 θ1 = 1/(100·√6) = 1/244,9 = 0,0040825 (> 1/300; o mínimo não age e o máximo 1/200 também não).
 Mig = θ1·Σ V·(z − z0) com as cargas verticais características do pórtico (PP + Permanente + Variável), calculado
 pela soma das próprias cargas do pórtico (cada carga com a cota do seu ponto; nas distribuídas o centro do trecho).
@@ -16,12 +16,26 @@ O vento varia com V0: M1 ∝ V0². Os três regimes saem escolhendo V0 a partir 
 import math
 
 import pytest
-from test_vento_portico import _modelo
+from test_vento_portico import _modelo as _modelo_vento
 
 from estructo.analitico import cargas, portico
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento as vt
 from estructo.modelo import Criterio
+
+
+def _modelo(repeticoes=2):
+    """O modelo de `test_vento_portico` com o Tipo repetido `repeticoes` vezes (pisos a cada 3 m)."""
+    if repeticoes == 2:
+        return _modelo_vento()
+    import test_vento_portico as tv
+    from test_cargas_k4a import _caso, _pilares
+    proj, ed, _tipo, _laje = _caso(repeticoes=repeticoes)
+    _pilares(ed)
+    ed.vento.v0, ed.vento.categoria, ed.vento.classe = 40.0, "II", "A"
+    ed.vento.casos = [tv.CasoVento(0.0, ca=1.2), tv.CasoVento(math.pi / 2, ca=1.3)]
+    proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", ed.id))
+    return proj, ed
 
 
 def test_regime_pela_regra_de_30():
@@ -39,11 +53,9 @@ def test_theta1_sem_o_minimo():
     assert dp.theta1(1.0, minimo=False) == pytest.approx(1 / 200)          # o máximo continua
 
 
-def test_momento_de_tombamento_do_desaprumo_a_mao():
-    """Mig = θ·Σ(−Fz)·(z − z0), pela soma das cargas verticais do pórtico (independente do caso de desaprumo)."""
-    proj, ed = _modelo()
-    snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
-    s, _ = dp.com_desaprumo(snap, 0.01, direcoes=(0.0,))
+def _soma_vz(snap):
+    """Σ(−Fz)·(z − z0) das cargas verticais características do pórtico (PP + Permanente + Variável), carga a carga,
+    na cota do ponto de aplicação (distribuída: centro do trecho). Caminho independente do caso de desaprumo."""
     z0 = min(snap.no(v.no).z for v in snap.vinculos)
     soma = 0.0
     barras = {b.id: b for b in snap.barras}
@@ -62,12 +74,21 @@ def test_momento_de_tombamento_do_desaprumo_a_mao():
     for x in snap.cargas_nodais:
         if x.caso in dp.CASOS_VERTICAIS:
             soma += -x.forca[2] * (snap.no(x.no).z - z0)
+    return soma, z0
+
+
+def test_momento_de_tombamento_do_desaprumo():
+    """Mdesaprumo = θ·Σ(−Fz)·(z − z0), pela soma das cargas verticais do pórtico."""
+    proj, ed = _modelo()
+    snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    s, _ = dp.com_desaprumo(snap, 0.01, direcoes=(0.0,))
+    soma, z0 = _soma_vz(snap)
     assert soma > 0
     assert dp.momento_de_tombamento(s, "Desaprumo 0°", 0.0, z0) == pytest.approx(0.01 * soma, rel=1e-9)
 
 
-def _casos(v0, regra=True):
-    proj, ed = _modelo()
+def _casos(v0, regra=True, repeticoes=2):
+    proj, ed = _modelo(repeticoes)
     ed.vento.v0 = v0
     ed.vento.excentricidade = 0.0
     if not regra:
@@ -77,11 +98,11 @@ def _casos(v0, regra=True):
     return proj, ed, snap, s, avisos
 
 
-def _razao(direcao):
+def _razao(direcao, repeticoes=2):
     """M1 do vento / Mig (θ1 sem o mínimo) com V0 = 40, na direção."""
-    proj, ed, snap, _s, _ = _casos(40.0)
+    proj, ed, snap, _s, _ = _casos(40.0, repeticoes=repeticoes)
     z0 = min(snap.no(v.no).z for v in snap.vinculos)
-    th = dp.theta1(6.0, minimo=False)
+    th = dp.theta1(3.0 * repeticoes, minimo=False)
     s1, _ = dp.com_desaprumo(snap, th, direcoes=(direcao,))
     mig = dp.momento_de_tombamento(s1, dp.nome_do_caso(direcao), direcao, z0)
     casos, _ = vt.casos_do_edificio(proj, ed)
@@ -124,3 +145,18 @@ def test_altura_conta_o_pavimento_repetido_no_topo():
     """Tipo a 3 m repetido 2 vezes: pisos 0, 3 e 6 m, H = 6 m (antes saía 3 m, só a cota do pavimento)."""
     _proj, ed = _modelo()
     assert dp.parametros_do_edificio(ed)[0] == pytest.approx(6.0)
+
+
+def test_theta_minimo_so_quando_o_desaprumo_age_sozinho():
+    """H = 12 m (Tipo repetido 4 vezes): θ1 = 1/(100·√12) = 1/346,4 < 1/300, então o mínimo age.
+    «Só o desaprumo»: Mdesaprumo = (1/300)·ΣV·z; «combinados»: (1/346,4)·ΣV·z (11.3.3.4.1)."""
+    proj, ed = _modelo(4)
+    assert dp.parametros_do_edificio(ed)[0] == pytest.approx(12.0)
+    assert dp.theta_do_projeto(proj, ed)[0] == pytest.approx(1 / 300)
+    assert dp.theta_do_projeto(proj, ed, minimo=False)[0] == pytest.approx(1 / (100 * math.sqrt(12.0)))
+    r0 = _razao(0.0, 4)
+    for alvo, theta, texto in ((0.2, 1 / 300, "só o desaprumo"), (1.0, 1 / (100 * math.sqrt(12.0)), "combinados")):
+        _p, _e, snap, s, avisos = _casos(40.0 * math.sqrt(alvo / r0), repeticoes=4)
+        soma, z0 = _soma_vz(snap)
+        assert dp.momento_de_tombamento(s, "Desaprumo 0°", 0.0, z0) == pytest.approx(theta * soma, rel=1e-9)
+        assert any(a.startswith("DESAPRUMO-30: 0°") and texto in a for a in avisos)

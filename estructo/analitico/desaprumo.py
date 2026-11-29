@@ -110,14 +110,16 @@ def momento_de_tombamento(snap: ct.AnalysisSnapshot, caso: str, direcao: float, 
 def com_desaprumo_pelo_vento(snap: ct.AnalysisSnapshot, theta: float, theta_sem_minimo: float, momentos_vento,
                              z0: float, direcoes=DIRECOES) -> tuple[ct.AnalysisSnapshot, list[str]]:
     """O desaprumo de cada direção pela regra de 30 % (D-376): `momentos_vento` = {direção em graus: [M1 dos casos de
-    vento da mesma direção, kN·m]} (as duas direções do eixo, 0° e 180° ou 90° e 270°). O desaprumo é medido com
+    vento da direção, kN·m]}; cada desaprumo é comparado com o vento do mesmo sentido (sem ele, o do mesmo eixo). O desaprumo é medido com
     θ1 sem o mínimo; «vento»: a direção fica sem desaprumo; «desaprumo»: θ com o mínimo (`theta`); «combinados»:
     `theta_sem_minimo`. Devolve o snapshot e um aviso DESAPRUMO-30 por direção."""
     medido, _ = com_desaprumo(snap, theta_sem_minimo, direcoes)
     avisos = []
     for d in direcoes:
         mig = momento_de_tombamento(medido, nome_do_caso(d), d, z0)
-        ventos = [abs(m) for e, ms in momentos_vento.items() if round(e - d) % 180 == 0 for m in ms]
+        # mesma direção e sentido (11.3.3.4.1); sem vento nesse sentido, o do sentido oposto no mesmo eixo
+        ventos = [abs(m) for e, ms in momentos_vento.items() if round(e - d) % 360 == 0 for m in ms] or \
+            [abs(m) for e, ms in momentos_vento.items() if round(e - d) % 180 == 0 for m in ms]
         m1 = max(ventos, default=0.0)
         reg = regime_vento_desaprumo(m1, mig)
         texto = {"vento": "só o vento", "desaprumo": "só o desaprumo, θ1 com o mínimo de 1/300",
@@ -154,11 +156,8 @@ def parametros_do_edificio(edificio) -> tuple[float, int]:
     if not pavs:
         raise ValueError("edifício sem pavimentos")
     # S.11e3: a cota mais alta pelas instâncias (o pavimento repetido no topo sobe com as repetições)
-    try:
-        cotas = [i.cota for i in edificio.instancias()]
-    except (AttributeError, TypeError):
-        cotas = [p.cota for p in pavs]
-    altura = max(cotas) - min(cotas) if len(cotas) > 1 else pavs[0].pe_direito
+    cotas = [i.cota for i in edificio.instancias()]
+    altura = max(cotas) - min(cotas) if len(pavs) > 1 else pavs[0].pe_direito
     n = sum(1 for p in edificio.pilares
             if p.nasce_pavimento_id == pavs[0].id and p.morre_pavimento_id == pavs[-1].id)   # da base ao topo (D-590)
     return altura, max(n, 1)

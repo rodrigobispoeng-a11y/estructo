@@ -216,7 +216,7 @@ DICAS_BOTOES = {
                             "ferros do próprio TQS: viram ferros comuns, com origem «importado do TQS», e o Processar "
                             "não refaz o detalhe. As posições que divergem continuam travadas. " + CTRL_Z,
     "bim.conferir_forma_tqs": "Confere a fôrma de cada planta importada com a fôrma do TQS (FOR<nnnn>.DXF da pasta "
-                              "da planta): pilares, vigas, lajes, sapatas e cotas, com o relatório das diferenças. "
+                              "da planta, ou o FOR<nnnn>.DWG do TQS sem o DXF): pilares, vigas, lajes, sapatas e cotas, com o relatório das diferenças. "
                               "Dois cliques numa diferença levam até ela. Não grava nada.",
     "bim.comparar_tqs": "Compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo: vigas "
                         "por vão e pilares por lance, com as tolerâncias e as hipóteses dos dois programas.",

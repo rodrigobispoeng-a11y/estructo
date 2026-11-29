@@ -37,7 +37,7 @@ PASTAS_DO_EDIFICIO = (
     ("fundacoes", "Fundações", "fundacoes"),
     # pedido do Eng. Rodrigo (07/11/2026)
     ("contencoes", "Contenções", "camadas"),
-    ("piscinas", "Piscinas", "laje"),
+    ("piscinas", "Piscinas", "piscina"),          # PS.3b: as piscinas de todos os pavimentos
 )
 # D.2O.1 (ANO-01, ANO-04): pendências de revisão e compatibilização por disciplina, depois de Pavimentos
 PASTAS_DE_REVISAO = (

@@ -1978,6 +1978,20 @@ def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
     return saida
 
 
+def recebe_no_x(a, b) -> str | None:
+    """Id da viga que recebe a outra num cruzamento em X sem apoio escolhido (D-991, decisão do Eng. Rodrigo em
+    29/11/2026, a mesma regra que a ponte aplica no TQS): a mais alta recebe; com a mesma altura, a de maior b·h³ (maior
+    rigidez à flexão, I = b·h³/12); iguais, None (encontro indefinido, com aviso). A escolha do usuário (`Viga.apoios`,
+    J.2c) e o encontro em T valem antes desta regra; quem chama cuida disso."""
+    ha, hb = float(a.h), float(b.h)
+    if abs(ha - hb) > 1e-9:
+        return a.id if ha > hb else b.id
+    ia, ib = float(a.b) * ha ** 3, float(b.b) * hb ** 3
+    if abs(ia - ib) > 1e-12:
+        return a.id if ia > ib else b.id
+    return None
+
+
 def secao_em(secoes: list[tuple[float, float, float]], s: float) -> tuple[float, float]:
     """(b, h) na abscissa s pela lista de `secoes_ao_longo` (na mudança vale a seção que começa ali)."""
     b, h = secoes[0][1], secoes[0][2]

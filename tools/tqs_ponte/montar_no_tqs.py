@@ -318,7 +318,8 @@ def importar_tqs():
                 sys.path.insert(0, str(pasta))
                 from TQS import TQSBuild, TQSExec, TQSModel
                 return TQSBuild, TQSModel, TQSExec
-        raise SystemExit("não achei o pacote TQS: rode com o Python que vem com o TQS V26 (veja MONTAR-NO-TQS.bat)")
+        raise SystemExit("não achei o pacote TQS neste Python: instale o tqs-*.whl de TQSW\\EXEC\\Python pelo pip "
+                     "(o MONTAR-NO-TQS.bat oferece isso)")
 
 
 def nome_do_edificio(dados: dict) -> str:

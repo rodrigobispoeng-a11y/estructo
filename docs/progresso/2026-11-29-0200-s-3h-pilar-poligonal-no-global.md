@@ -16,3 +16,4 @@
 - **Revisão (29/11):** só o Iyz nos eixos da viga leva às cordas (a T girada com a viga no eixo mudava de mola) e o giro fica limitado ao do pilar inteiro; testes da viga a 32° com a conta à mão, da T girada e do eixo fora da L.
 - **Conferência no TQS (29/11):** a forma da regra (retângulo Capo × Lapo na grelha e no P1) bate com o GREFOR.LST e o .POR; a U ao longo da alma também usa a lâmina no TQS, então as cordas valem para todo pilar que não é retângulo nem círculo. Falta a medida de Capo (0,372/0,572 no TQS × 0,40/0,60 aqui): pedidos os contornos do TQS.
 - **Medida conferida (29/11):** com os polígonos que de fato chegaram ao TQS (truncados pela ponte), as cordas dão os Capo e Lapo do GREFOR.LST nos quatro apoios; falta só a rodada refeita com a L e a U inteiras.
+- **Fechada (29/11):** rodada EST-CT-D6-LU com os polígonos inteiros: os 8 apoios da L e da U batem (Capo, Lapo, molas e trecho do .POR); D-375 fechada como regra medida.

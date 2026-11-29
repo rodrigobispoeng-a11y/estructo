@@ -852,8 +852,8 @@ class _Gerador:
         if cordas is not None:
             capo, lapo = cordas
             self.aviso("K2-P1-CORDAS", f"{viga.nome} no {est.pilar_nome}: trecho flexível P1 com Capo × Lapo = "
-                       f"{capo:.3f} × {lapo:.3f} m pelas cordas do pilar no apoio (hipótese da D-375, a conferir no "
-                       "CT-D6)", est.pilar_id)
+                       f"{capo:.3f} × {lapo:.3f} m pelas cordas do pilar no apoio (regra medida no TQS V26, D-375)",
+                       est.pilar_id)
         leqv = min(lepmov * viga.b, lapo)
         inercia = self.p("portico_p1_fator_inercia") * leqv * capo ** 3 / 12.0 * soma / redmol / self.p("portico_fator_modulo")
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia)

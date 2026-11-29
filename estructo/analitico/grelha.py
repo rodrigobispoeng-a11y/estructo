@@ -367,7 +367,7 @@ class _Gerador:
             return ct.MolaLigacao(texto, lepmol, redmol)
         d_t, d_n = cordas
         self.aviso("K3-G7-CORDAS", f"{pilar.nome}: mola G7 pelo retângulo Capo × Lapo = {d_t:.3f} × {d_n:.3f} m no "
-                   "apoio da viga (hipótese da D-375, a conferir no CT-D6)", pilar.id)
+                   "apoio da viga (regra medida no TQS V26, D-375)", pilar.id)
         k_t = 4.0 * min(d_t * d_n ** 3 / 12.0, i_inteiro) * soma / redmol
         k_n = 4.0 * _leqv(lepmol, r.b, d_n) * d_t ** 3 / 12.0 * soma / redmol
         k_z = pg.area(poli) / abaixo

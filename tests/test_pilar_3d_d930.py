@@ -76,24 +76,27 @@ def test_ultimo_lance_termina_no_topo_menos_o_cobrimento():
 
 def test_gancho_vira_para_dentro_na_divisa_calculo_manual():
     """Barra de canto (−0,0587; −0,158) do pilar 20 × 40 rente à face −x da sapata de divisa (x ≥ −0,10, cobrimento
-    3 cm); gancho de 20 cm na diagonal para fora: a ponta em x = −0,0587 − 0,20/√2 = −0,200, fora. Troca o sinal da
-    componente que sai: (+0,1414; −0,1414), ponta em x = +0,083 ≥ −0,07, dentro."""
+    3 cm); gancho de 20 cm na diagonal para fora: a ponta em x = −0,0587 − 0,20/√2 = −0,200, fora. Eng. Rodrigo
+    (29/11/2026, D-933): paralelo à divisa, para o lado dele: (0; −0,20), ponta em (−0,0587; −0,358), dentro
+    (x ≥ −0,07 e y ≥ −0,87)."""
     sapata = [((-0.10, -0.90), (0.80, -0.90), (0.80, 0.90), (-0.10, 0.90)), 0.03]
     d = 0.20 / math.sqrt(2.0)
     gx, gy = co._gancho_na_fundacao(-0.0587, -0.158, -d, -d, 0.0125, [(0.0587, -0.158)], [sapata])
-    assert (gx, gy) == pytest.approx((d, -d))
+    assert (gx, gy) == pytest.approx((0.0, -0.20))
     # sem fundação gravada (documento antigo): fica para fora, como antes
     assert co._gancho_na_fundacao(-0.0587, -0.158, -d, -d, 0.0125, [], []) == (-d, -d)
-    # barra no meio da face da divisa: para dentro, reto, ela passaria pela barra da face oposta (0,06; 0); vai na
-    # diagonal para dentro, a 0,12/√2 = 0,085 m do eixo dela
+    # barra no meio da face da divisa: paralela a ela, para +y (a primeira das duas, livre)
     gx, gy = co._gancho_na_fundacao(-0.06, 0.0, -0.20, 0.0, 0.0125, [(0.06, 0.0)], [sapata])
+    assert (gx, gy) == pytest.approx((0.0, 0.20))
+    # com uma barra no caminho em +y (a 5 cm) e em −y, a paralela não serve: volta à diagonal para dentro
+    gx, gy = co._gancho_na_fundacao(-0.06, 0.0, -0.20, 0.0, 0.0125, [(-0.06, 0.05), (-0.06, -0.05)], [sapata])
     assert (gx, gy) == pytest.approx((d, d))
 
 
 def test_gancho_do_arranque_do_p1_fica_dentro_da_sapata_de_divisa():
     """P1 em (0; 0), 20 × 40, ângulo 0, sobre a S1 de divisa. Oráculo: o contorno da S1 no modelo (em planta) menos o
     cobrimento dela; toda ponta de gancho do arranque (o 1º ponto das barras abaixo do pé do pilar) fica dentro dele.
-    Nas faces com sapata em volta o gancho continua para fora (D-388)."""
+    Nas faces com sapata em volta o gancho continua para fora (D-388); na da divisa, paralelo a ela (D-933)."""
     from estructo.modelo.blocos import cobrimento_do_bloco
     e = _exemplo()
     p1 = next(p for p in e.pilares if p.nome == "P1")
@@ -113,5 +116,32 @@ def test_gancho_do_arranque_do_p1_fica_dentro_da_sapata_de_divisa():
         assert math.hypot(xg - xb, yg - yb) == pytest.approx(0.20, abs=1e-6)
         if xb > 0.0:                                   # face +x: sapata em volta, para fora na diagonal
             assert xg > xb and abs(yg) > abs(yb)
-        else:                                          # face −x, rente à divisa: vira para dentro
-            assert xg > xb
+    # os ganchos na mesma cota não se cruzam (eixos a pelo menos um φ)
+    segs = [((b.pontos[0][0], b.pontos[0][1]), (b.pontos[1][0], b.pontos[1][1]), b.bitola / 1000.0) for b in arr]
+    for k, (a0, a1, fa) in enumerate(segs):
+        for b0, b1, fb in segs[k + 1:]:
+            assert co._dist_segmentos(a0, a1, b0, b1) >= (fa + fb) / 2.0
+
+
+def test_p1_sozinho_ganchos_da_divisa_paralelos_a_ela():
+    """D-933 (Eng. Rodrigo, 29/11/2026: «paralelo à divisa»). O P1 detalhado sozinho (padrão, sem igualar), só com a
+    S1 de divisa: os dois ganchos da face −x correm ao longo dela, cada um para o seu lado (canto em y = ±0,158, ponta
+    em ±0,358, dentro da S1: |y| ≤ 0,90 − 0,03); os da face +x seguem na diagonal para fora (D-388). No detalhe
+    igualado P1=P4=P9 a sapata estreita do P4 (|y| ≤ 0,32) não deixa (teste acima)."""
+    from estructo import criterios as cr
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    projeto = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
+    e = projeto.edificios[0]
+    tr = cr.valor_efetivo("pilares_estribos_traspasse", projeto.criterios or (), e.norma, edificio=e.id).valor
+    docs, _av = pm.documentos(e, None, None, tr, pm.opcoes_de_detalhamento(projeto, e), so_do_detalhe="P1")
+    doc = next(d for d in docs if (d.aplicacao or {}).get("tipo") == "pilar")
+    arr = [b for b in co.do_documento(doc).barras if b.uso != "estribo" and b.pontos[0][2] < -1.0 - 1e-6
+           and abs(b.pontos[0][2] - b.pontos[1][2]) < 1e-9]
+    assert len(arr) == 4
+    for b in arr:
+        (xg, yg, _), (xb, yb, _) = b.pontos[0], b.pontos[1]
+        if xb < 0.0:
+            assert xg == pytest.approx(xb, abs=1e-9) and yg == pytest.approx(yb + math.copysign(0.20, yb))
+        else:
+            d = 0.20 / math.sqrt(2.0)
+            assert (xg - xb, yg - yb) == pytest.approx((d, math.copysign(d, yb)))

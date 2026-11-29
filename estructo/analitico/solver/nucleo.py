@@ -91,6 +91,8 @@ class Elemento:
     q: tuple[float, float, float] = (0.0, 0.0, 0.0)          # kN/m, global, no trecho deformável
     # cargas concentradas: (a em m a partir do início do trecho deformável, força global kN, momento global kN·m)
     pontuais: tuple[tuple[float, tuple[float, float, float], tuple[float, float, float]], ...] = ()
+    # S.11e (ADR-0015): força normal da barra para a matriz geométrica P-Δ (kN, tração positiva); 0 = linear
+    n_geo: float = 0.0
 
 
 @dataclass
@@ -143,6 +145,18 @@ def rigidez_local(el: Elemento, L: float) -> np.ndarray:
         c = np.array([[a, b, -a, b], [b, 4 * ei / L, -b, 2 * ei / L], [-a, -b, a, -b], [b, 2 * ei / L, -b, 4 * ei / L]])
         k[np.ix_(idx, idx)] = c
     return k
+
+
+def rigidez_geometrica(n: float, L: float) -> np.ndarray:
+    """ADR-0015: matriz geométrica «corda» da barra, só o termo P-Δ (McGuire, Gallagher e Ziemian, Matrix Structural
+    Analysis, 2.ª ed., cap. 9, a parcela N/L): (N/L)·[[1, −1], [−1, 1]] nas translações transversais locais (uy e uz)
+    das pontas. N de tração positiva; compressão reduz a rigidez lateral."""
+    kg = np.zeros((12, 12))
+    s = n / L
+    for a, b in ((1, 7), (2, 8)):
+        kg[a, a] = kg[b, b] = s
+        kg[a, b] = kg[b, a] = -s
+    return kg
 
 
 def eixos(xi, xj, v_ref) -> np.ndarray:
@@ -247,6 +261,8 @@ class _Dados:
     def __init__(self, el: Elemento, nos) -> None:
         self.L, self.rot, f, t, self.gl, self.linhas, self.colunas = _geometria(el, nos)
         k = rigidez_local(el, self.L)
+        if el.n_geo:
+            k = k + rigidez_geometrica(el.n_geo, self.L)
         lib = np.array(list(el.lib_i) + list(el.lib_j), dtype=bool)
         self.c, self.m = np.flatnonzero(lib), np.flatnonzero(~lib)
         self.k, self.f = k, f
@@ -324,8 +340,8 @@ def massa_local(el: Elemento, d: _Dados) -> np.ndarray:
 
 # ES.5 (28/11/2026, otimização geral pedida pelo Eng. Rodrigo): as matrizes de cada elemento ficam guardadas pelo
 # conteúdo exato do elemento e das coordenadas dos dois nós (bytes do pickle: o mesmo float bit a bit, com o sinal do
-# zero). Na grelha não linear de Branson (flecha de cada viga, ~22 iterações da grelha inteira) só ~12 de ~2 600
-# elementos mudam de uma iteração para a outra; os outros reaproveitam as matrizes, que são as mesmas contas. O
+# zero; a força normal da matriz geométrica do P-Δ, S.11e, faz parte do conteúdo). Na grelha não linear de Branson
+# (flecha de cada viga, ~22 iterações da grelha inteira) só ~12 de ~2 600 elementos mudam de uma iteração para a outra; os outros reaproveitam as matrizes, que são as mesmas contas. O
 # `_Dados` não muda depois de criado (`locais` devolve vetor novo). Passou do limite, a memória recomeça.
 _MEMORIA_ELEMENTOS: dict = {}
 MEMORIA_ELEMENTOS_MAX = 6000
@@ -333,7 +349,7 @@ MEMORIA_ELEMENTOS_MAX = 6000
 
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
-                          el.offset_i, el.offset_j, el.q, el.pontuais, tuple(nos[el.i]), tuple(nos[el.j])),
+                          el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, tuple(nos[el.i]), tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
     d = _MEMORIA_ELEMENTOS.get(chave)
     if d is None:
@@ -412,7 +428,7 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     if livre.any():
         kl = Kr[livre][:, livre].tocsr()
         try:
-            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
+            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo, any(el.n_geo < 0.0 for el in p.elementos))
         except Mecanismo as erro:             # K.2e4: onde está o mecanismo, nos GL do problema
             if not erro.gls:
                 erro.gls = tuple(int(ind[np.flatnonzero(livre)[k]]) for k in gls_sem_rigidez(kl))
@@ -574,7 +590,10 @@ def gls_sem_rigidez(kl) -> tuple[int, ...]:
     return tuple(sorted(gls))
 
 
-def _resolver_sistema(kl, f, metodo: str):
+def _resolver_sistema(kl, f, metodo: str, positiva: bool = False):
+    """`positiva` (S.11e, P-Δ com rigidez geométrica): exige também os pivôs da LU positivos. Com pivô na diagonal e a
+    matriz simétrica, o número de pivôs negativos é o de autovalores negativos (lei da inércia de Sylvester): K + KG
+    indefinida = instabilidade na 2ª ordem. O Cholesky em banda já recusa a matriz não positiva definida."""
     if not np.all(np.isfinite(kl.data)):
         raise Mecanismo("rigidez não finita")
     diag = kl.diagonal()
@@ -599,6 +618,8 @@ def _resolver_sistema(kl, f, metodo: str):
             _conferir(kl, saida, f)
             return saida, "banda"
     lu = _lu_simetrica(kl)
+    if positiva and np.any(lu.U.diagonal() <= 0.0):
+        raise Mecanismo("matriz de rigidez com a geométrica não positiva definida (instabilidade na 2ª ordem)")
     _conferir_pivos(lu.U.diagonal(), diag[np.argsort(lu.perm_c)])
     x = lu.solve(f)
     _conferir(kl, x, f)

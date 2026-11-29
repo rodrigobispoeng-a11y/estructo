@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 import pickle
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
@@ -603,10 +603,18 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
 
 
 def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                      metodo: str = "auto") -> ResultadoSnapshot:
+                      metodo: str = "auto", normais: dict[str, float] | None = None) -> ResultadoSnapshot:
     """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
-    `nucleo.Mecanismo` se a estrutura é hipostática."""
+    `nucleo.Mecanismo` se a estrutura é hipostática. `normais`: força normal por barra (kN, tração positiva) para a
+    matriz geométrica P-Δ (S.11e, ADR-0015; `p_delta`), a mesma em todos os trechos da barra."""
     m = _montar(snap, caso, agregado)
+    if normais:
+        els = m.problema.elementos
+        for bid, n in normais.items():
+            if bid in m.partes and n:
+                a, b = m.partes[bid]
+                for k in range(a, b + 1):
+                    els[k] = replace(els[k], n_geo=float(n))
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:

@@ -2234,6 +2234,13 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     trecho), 3D, planta (seção do trecho com o desnível no círculo; no trecho do título, sob a face de baixo), fôrma do
     TQS, tirante do pilar e aviso na ida ao TQS. V209 do Guilherme-Anna: S1 19/30 com DFS 20, o resto 19/50. Pendente:
     degrau do topo no detalhe da viga (aviso na Central até a fatia seguinte)
+  - [x] T.4f2 (29/11/2026) Degrau do topo no detalhe da viga (D-798), como a V209 do TQS: `VigaEntrada.desniveis`
+    (degrau na face do pilar do lado do trecho alterado); elevação com o topo de cada trecho e a face do degrau, sem
+    linha dentro da peça; barra de cima que passa o degrau é interrompida (`armacao.degraus_do_topo`): o lado baixo
+    segue reto ℓb além do degrau, o lado alto começa no cobrimento com a perna de ℓb,nec (α = 0,7) até h − 2c − 2φt,
+    com aviso se não couber; a barra reta fica sob o topo mais baixo dela (barra do TQS também); no corte, a barra
+    rebaixada sai Δ abaixo. A ida ao TQS leva b, h e DFS de cada trecho («trechos»); a ponte ainda avisa para alterar
+    o trecho à mão (API a conferir no TQS)
   - [ ] T.4e2 Faces das vigas e lajes conferidas numa fôrma real de pavimento do edifício de conferência (a FOR0004 do
     02-TERREO não está na cópia de trabalho da nuvem)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem

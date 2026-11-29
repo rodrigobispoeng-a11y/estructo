@@ -27,9 +27,12 @@ Testes: `tests/test_d798_degrau_detalhe.py` (5, oráculo à mão no cabeçalho: 
 os 2 testes do aviso viraram os do degrau na entrada e dos trechos na ida (o comportamento pedido mudou).
 
 Resultado na V209: com a armadura do TQS, o desenho do Estructo fica como o do TQS (N1 baixo passando o P18, N2 com a
-perna no degrau). Armada pelo Estructo: 4 N1 ø16 do balanço retos até 61 cm (ℓb) além do degrau; N2/N3 ø16 do vão com
-perna de 43 cm (ℓb,nec 60 cm não cabe em h − 2c − 2φt: aviso «Conferir a ancoragem»). O TQS dá 39 cm de perna no ø10
-onde a conta da norma dá 38. Capturas em `estructo/d798/` da pasta do projeto.
+perna no degrau). O Guilherme-Anna tem edições manuais (Eng. Rodrigo, 29/11): a V209 serve de forma, não de medida.
+
+Ajuste do mesmo dia (Eng. Rodrigo, 29/11/2026 17h54 Cuiabá: «detalhamentos mais enxutos... sem consumo de aço acima do
+necessário»): ℓb,nec com o As,calc/As,ef real (As exigida na seção do apoio do degrau, com o ΔAsl de torção, sobre a
+das barras principais que passam o degrau), em vez de 1. V209 armada pelo Estructo: 4 N1 ø16 do balanço de C=227 para
+C=185 (19 cm além do degrau, o mínimo 0,3ℓb governa); pernas dos N2/N3 de 43 cm com aviso para 26 cm, sem aviso. Capturas em `estructo/d798/` da pasta do projeto.
 
 Pendências: ponte com seção/DFS por trecho pela API do TQS (rodada no notebook); degrau no fundo (desnível com a mesma
 altura) só desenhado, as barras de baixo não são interrompidas.

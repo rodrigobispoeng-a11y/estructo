@@ -77,6 +77,7 @@ AFASTA_FAIXA_CIMA, AFASTA_FAIXA_BAIXO = 0.15, 0.15
 # (`fonte_romans.tracos_do_texto`)
 ROMANS_DESCE, ROMANS_SOBE = 1.0 / 3.0, 1.1904777777777777
 Y_ESTRIBOS = 0.85                   # linha dos estribos acima da face de cima
+LINHA_FAIXA_CURTA = 0.32           # cm de papel: passo das linhas do texto da faixa curta, acima da linha dela
 DY_SUSPENSAO = 0.55                 # linha dos estribos de suspensão, acima da dos estribos da cortante
 Y_SUP, Y_INF, PASSO = 3.95, -2.35, 0.9  # 1ª linha de negativos acima do topo, de positivos abaixo do fundo; entre linhas
 CHAMADA_SUP_1, CHAMADA_SUP_2 = 0.35, 0.65   # bases das duas linhas da chamada abaixo da barra de cima
@@ -346,21 +347,28 @@ class _Viga:
         marcas = f"N{n}" if interno is None else f"N{n}/N{self.arm.marca(interno)}"
         topo = [marcas, f"C/{s_txt}"] + ([f"(suspensão {e.suspensao})"] if e.suspensao else [])
         w = pd.comprimento_linha(topo, T_ESTRIBO)
-        # pedido do Eng. Rodrigo (23/11/2026): os textos da faixa afastados da linha dela, acima e abaixo
-        y_cima = y + AFASTA_FAIXA_CIMA + ROMANS_DESCE * T_ESTRIBO
-        d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y_cima), T_ESTRIBO)
-        if e.ramos > 2:                      # «(4R)» acima do «N5 C/18», como no V131 da 028 do escritório
-            r = f"({e.ramos}R)"
-            d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y_cima + 0.25),
-                    T_ESTRIBO)
         # embaixo, o número de posições (V131: «4 ø 8 (62)» com 2x4 estribos na chamada da forma)
         baixo = [str(e.posicoes), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
-        w = pd.comprimento_linha(baixo, T_ESTRIBO)
-        y_baixo = y - AFASTA_FAIXA_BAIXO - ROMANS_SOBE * T_ESTRIBO
-        d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y_baixo),
-                     T_ESTRIBO)
+        w_b = pd.comprimento_linha(baixo, T_ESTRIBO)
+        meio = (a + b) / 2
+        # pedido do Eng. Rodrigo (23/11/2026): os textos da faixa afastados da linha dela, acima e abaixo
+        y_cima = y + AFASTA_FAIXA_CIMA + ROMANS_DESCE * T_ESTRIBO
+        y_baixo = y_ponta = y - AFASTA_FAIXA_BAIXO - ROMANS_SOBE * T_ESTRIBO
+        if max(w, w_b) > b - a:
+            # faixa curta (VIEMF do TQS V26, 28/11/2026): o texto não cabe entre as pontas e sobe para fora da linha,
+            # uma linha de texto acima das faixas vizinhas, com o «posições ø (comprimento)» embaixo do «N C/» e uma
+            # chamada vertical até a faixa
+            y_baixo = y_cima + LINHA_FAIXA_CURTA
+            y_cima = y_baixo + LINHA_FAIXA_CURTA
+            d.linha(N_TEXTOS, (meio, y + 0.05), (meio, y_baixo - ROMANS_DESCE * T_ESTRIBO - 0.05))
+        d.palavras(N_TEXTOS_ARMACAO, topo, (meio - w / 2, y_cima), T_ESTRIBO)
+        if e.ramos > 2:                      # «(4R)» acima do «N5 C/18», como no V131 da 028 do escritório
+            r = f"({e.ramos}R)"
+            d.texto(N_TEXTOS_ARMACAO, r, (meio - pd.largura(r, T_ESTRIBO) / 2, y_cima + 0.25),
+                    T_ESTRIBO)
+        d.palavras(N_TEXTOS_ARMACAO, baixo, (meio - w_b / 2, y_baixo), T_ESTRIBO)
         for x in (a, b):
-            d.linha(N_TEXTOS, (x, y_baixo - 0.05), (x, y + 0.18))
+            d.linha(N_TEXTOS, (x, y_ponta - 0.05), (x, y + 0.18))
         return (e, a, b, y)
 
     def interno_de(self, e: am.EstriboViga) -> am.EstriboViga | None:
@@ -414,7 +422,7 @@ class _Viga:
             pts = self._pontos_forma(e, a, y_f, w, h)
             with d.no_conjunto(*self.chave(e)):
                 d.ferro(Ferro(pontos=pts, bitola=e.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(e),
-                              tipo="estribo", uso="estribo", faixa=[(a * d.m, y_f * d.m), (b * d.m, y_f * d.m), e.s / 100.0, e.qtd],
+                              tipo="estribo", uso="estribo", faixa=_faixa_do_ferro(a, b, y_f, e, d.m),
                               comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S, forma_desenhada=False))
 
     # ------------------------------------------------------------------------------------------- rebatidas
@@ -987,8 +995,7 @@ class _Viga:
                 continue
             desenhadas.add(id(peca))
             d.ferro(Ferro(pontos=pts, bitola=peca.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(peca),
-                          tipo="estribo", uso="estribo", faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m),
-                                                 peca.s / 100.0, peca.qtd],
+                          tipo="estribo", uso="estribo", faixa=_faixa_do_ferro(a, b, y_f, peca, self.d.m),
                           comprimento_cm=peca.comprimento, esquematico=True, ampliacao=E / S))
         if e.em_c:                                             # a outra peça, oposta, tracejada (D-413)
             # a peça oposta como no exemplo do escritório: espelhada, abas a partir do lado direito, um pouco acima
@@ -1366,6 +1373,16 @@ def _inclinar(d, alfa: float, verticais: set, x_lim: float) -> None:
             o.ferro.chamada = list(rigido(tuple(o.ferro.chamada), a))
 
 
+def _referencia_estribo(res, e) -> dict:
+    """A exigência do dimensionamento para a faixa (os estribos do vão, `torcao.Estribos`): cm²/cm por ramo, s máximo
+    (cm) e bitola máxima (mm); vazio se o vão não tem o trecho de cortante."""
+    tr = next((t for t in getattr(res, "cortante", ()) if t.vao == e.vao), None)
+    if tr is None:
+        return {}
+    est = tr.estribos
+    return {"por_ramo": float(est.por_ramo), "s_max": float(est.s_max), "phi_max": float(est.phi_max)}
+
+
 def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
               estribos_no_gabarito: bool = False) -> dd.DocumentoDesenho:
     """Documento "armadura_viga" da viga `res` (`dimensionamento.ResultadoViga`) com a armação `arm` (V.6).
@@ -1485,8 +1502,17 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      "phi_faces": {f: max([b.phi for b in arm.barras if b.face == f] or [v.par.phi_long])
                                    for f in (am.SUPERIOR, am.INFERIOR)},
                      # faixas de estribos no editor (pedido de 23/11/2026): trecho (m, x da elevação), bitola e espaçamento
-                     ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_estribo}
-                                             for e in arm.estribos if not e.suspensao],
+                     # janela da faixa como a do TQS V26 (28/11/2026): ramos, tipo e a referência do cálculo
+                     ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_estribo,
+                                              "ramos": e.ramos, "tipo": "Em C" if e.em_c else "Fechado" if e.fechado
+                                              else "Normal", **_referencia_estribo(res, e)}
+                                             for e in arm.estribos if not e.suspensao and e.papel != "interno"],
+                     # «Impor bitola» (TQS V26, 28/11/2026): as seções da flexão, a As delas (cm²) e a bitola do cálculo
+                     SECOES_DA_APLICACAO: [{"rotulo": sf.rotulo, "as": sf.resultado.as_adotada,
+                                            "positivo": not sf.rotulo.startswith("Apoio") and "negativo" not in sf.rotulo,
+                                            "phi_calculo": v.par.phi_long} for sf in res.flexao
+                                           # a viga de coroamento da cortina vem sem cálculo de flexão (29/11/2026)
+                                           if getattr(sf, "resultado", None) is not None],
                      # armadura lateral no editor (pedido de 23/11/2026): a pele por marca, para o duplo clique
                      PELE_DA_APLICACAO: [{"marca": arm.marca(b), "s0": b.s0, "s1": b.s1, "phi": b.phi,
                                           "s_acima": b.s_acima, "s_abaixo": b.s_abaixo, "dobra_e": bool(b.gancho_e),
@@ -1505,6 +1531,16 @@ MODELO_3D = "modelo_3d"
 
 
 ESTRIBOS_DA_APLICACAO = "estribos"
+SECOES_DA_APLICACAO = "secoes_flexao"
+
+
+def _faixa_do_ferro(a: float, b: float, y: float, e: am.EstriboViga, m: float) -> list:
+    """A faixa do ferro do estribo (pontas, espaçamento em m, quantidade). Faixa curta com um estribo só (⌈trecho/s⌉ = 1,
+    ao mover a fronteira ou ao criar uma faixa menor que s, 28/11/2026): o estribo no meio dela, numa faixa de
+    comprimento nulo, como a `distribuicao.Faixa` exige para uma barra."""
+    if e.qtd < 2:
+        a = b = (a + b) / 2
+    return [(a * m, y * m), (b * m, y * m), e.s / 100.0, e.qtd]
 PELE_DA_APLICACAO = "pele"
 
 

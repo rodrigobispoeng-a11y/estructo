@@ -49,24 +49,87 @@ GAMA_Z_LIMITE = 1.3                                      # 15.7.2: majoração p
 M1_MINIMO = 1e-9                                         # kN·m
 
 
-def theta1(altura: float, balanco_isolado: bool = False) -> float:
-    """θ1 = 1/(100·√H) entre 1/300 e 1/200; pilar isolado em balanço: 1/200 (11.3.3.4.1)."""
+def theta1(altura: float, balanco_isolado: bool = False, minimo: bool = True) -> float:
+    """θ1 = 1/(100·√H) entre 1/300 e 1/200; pilar isolado em balanço: 1/200 (11.3.3.4.1). `minimo` False: sem o
+    θ1,mín, que o item só exige quando o desaprumo é considerado sozinho (S.11e3, D-376)."""
     if not altura > 0.0:
         raise ValueError("a altura do edifício deve ser maior que zero")
     if balanco_isolado:
         return THETA1_MAX
-    return min(max(1.0 / (100.0 * math.sqrt(altura)), THETA1_MIN), THETA1_MAX)
+    t = 1.0 / (100.0 * math.sqrt(altura))
+    return min(max(t, THETA1_MIN) if minimo else t, THETA1_MAX)
 
 
-def theta_a(altura: float, prumadas: int, balanco_isolado: bool = False) -> float:
+def theta_a(altura: float, prumadas: int, balanco_isolado: bool = False, minimo: bool = True) -> float:
     """θa = θ1·√((1 + 1/n)/2) (11.3.3.4.1). Com n = 1 (sem a redução), θa = θ1: é o caso das lajes lisas ou cogumelo
     predominantes (a norma não reduz) e o padrão conservador do critério `analise_desaprumo_reducao_prumadas`."""
     if prumadas < 1:
         raise ValueError("o número de prumadas deve ser pelo menos 1")
-    return theta1(altura, balanco_isolado) * math.sqrt((1.0 + 1.0 / prumadas) / 2.0)
+    return theta1(altura, balanco_isolado, minimo) * math.sqrt((1.0 + 1.0 / prumadas) / 2.0)
 
 
-def theta_do_projeto(projeto, edificio) -> tuple[float, str]:
+# S.11e3 (D-376): regra de 30 % de 11.3.3.4.1 entre o vento e o desaprumo de cada direção
+FRACAO_VENTO_DESAPRUMO = 0.3
+
+
+def regime_vento_desaprumo(m1_vento: float, m1_desaprumo: float) -> str:
+    """11.3.3.4.1: «vento» quando 30 % do vento é maior que o desaprumo (só o vento); «desaprumo» quando o vento é
+    menor que 30 % do desaprumo (só o desaprumo, com θ1,mín); «combinados» entre os dois (sem θ1,mín). As ações são
+    comparadas pelo momento de tombamento característico na base."""
+    if FRACAO_VENTO_DESAPRUMO * abs(m1_vento) > abs(m1_desaprumo):
+        return "vento"
+    if abs(m1_vento) < FRACAO_VENTO_DESAPRUMO * abs(m1_desaprumo):
+        return "desaprumo"
+    return "combinados"
+
+
+def momento_de_tombamento(snap: ct.AnalysisSnapshot, caso: str, direcao: float, z0: float) -> float:
+    """Σ Fh·(z − z0) das cargas horizontais do caso na direção (graus), kN·m: distribuída pela resultante no centro do
+    trecho, concentrada no ponto, nodal no nó."""
+    cx, cy = math.cos(math.radians(direcao)), math.sin(math.radians(direcao))
+    barras = {b.id: b for b in snap.barras}
+    m = 0.0
+    for x in snap.cargas:
+        if x.caso == caso and x.barra_id in barras:
+            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id])
+            L = math.dist(pi, pj)
+            a, b = x.trecho if x.trecho else (0.0, L)
+            zc = pi[2] + (pj[2] - pi[2]) * (a + b) / 2.0 / L
+            m += (x.q[0] * cx + x.q[1] * cy) * (b - a) * (zc - z0)
+    for x in snap.cargas_concentradas:
+        if x.caso == caso and x.barra_id in barras:
+            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id])
+            L = math.dist(pi, pj)
+            m += (x.forca[0] * cx + x.forca[1] * cy) * (pi[2] + (pj[2] - pi[2]) * x.posicao / L - z0)
+    for x in snap.cargas_nodais:
+        if x.caso == caso:
+            m += (x.forca[0] * cx + x.forca[1] * cy) * (snap.no(x.no).z - z0)
+    return m
+
+
+def com_desaprumo_pelo_vento(snap: ct.AnalysisSnapshot, theta: float, theta_sem_minimo: float, momentos_vento,
+                             z0: float, direcoes=DIRECOES) -> tuple[ct.AnalysisSnapshot, list[str]]:
+    """O desaprumo de cada direção pela regra de 30 % (D-376): `momentos_vento` = {direção em graus: [M1 dos casos de
+    vento da mesma direção, kN·m]} (as duas direções do eixo, 0° e 180° ou 90° e 270°). O desaprumo é medido com
+    θ1 sem o mínimo; «vento»: a direção fica sem desaprumo; «desaprumo»: θ com o mínimo (`theta`); «combinados»:
+    `theta_sem_minimo`. Devolve o snapshot e um aviso DESAPRUMO-30 por direção."""
+    medido, _ = com_desaprumo(snap, theta_sem_minimo, direcoes)
+    avisos = []
+    for d in direcoes:
+        mig = momento_de_tombamento(medido, nome_do_caso(d), d, z0)
+        ventos = [abs(m) for e, ms in momentos_vento.items() if round(e - d) % 180 == 0 for m in ms]
+        m1 = max(ventos, default=0.0)
+        reg = regime_vento_desaprumo(m1, mig)
+        texto = {"vento": "só o vento", "desaprumo": "só o desaprumo, θ1 com o mínimo de 1/300",
+                 "combinados": "vento e desaprumo combinados, θ1 sem o mínimo"}[reg]
+        avisos.append(f"DESAPRUMO-30: {d:g}°: vento M1 = {m1:.1f} kN·m, desaprumo M = {mig:.1f} kN·m "
+                      f"(θ1 sem o mínimo): {texto} (11.3.3.4.1)")
+        if reg != "vento":
+            snap, _ = com_desaprumo(snap, theta if reg == "desaprumo" else theta_sem_minimo, (d,))
+    return snap, avisos
+
+
+def theta_do_projeto(projeto, edificio, minimo: bool = True) -> tuple[float, str]:
     """θa do edifício pelos critérios e a explicação. Sem a redução por prumadas (padrão, D-191): θa = θ1, conservador e
     obrigatório com lajes lisas ou cogumelo predominantes. Com a redução ligada, n é a contagem do edifício
     (`parametros_do_edificio`), que pode ser maior que a do pórtico plano da norma (contra a segurança; D-191). Edifício
@@ -77,7 +140,7 @@ def theta_do_projeto(projeto, edificio) -> tuple[float, str]:
                              edificio=edificio.id).valor >= 0.5
     balanco = len(edificio.pilares) == 1 and not any(p.vigas for p in edificio.pavimentos)
     n_usado = n if reduz else 1
-    th = theta_a(altura, n_usado, balanco)
+    th = theta_a(altura, n_usado, balanco, minimo)
     return th, (f"θa = {th:.6g} rad (11.3.3.4.1): H = {altura:g} m, " +
                 ("pilar isolado em balanço (θ1 = 1/200), " if balanco else "") +
                 (f"n = {n} prumadas contínuas (redução ligada)" if reduz else "sem a redução por prumadas (θa = θ1)"))
@@ -90,7 +153,12 @@ def parametros_do_edificio(edificio) -> tuple[float, int]:
     pavs = sorted(edificio.pavimentos, key=lambda p: p.cota)
     if not pavs:
         raise ValueError("edifício sem pavimentos")
-    altura = pavs[-1].cota - pavs[0].cota if len(pavs) > 1 else pavs[0].pe_direito
+    # S.11e3: a cota mais alta pelas instâncias (o pavimento repetido no topo sobe com as repetições)
+    try:
+        cotas = [i.cota for i in edificio.instancias()]
+    except (AttributeError, TypeError):
+        cotas = [p.cota for p in pavs]
+    altura = max(cotas) - min(cotas) if len(cotas) > 1 else pavs[0].pe_direito
     n = sum(1 for p in edificio.pilares
             if p.nasce_pavimento_id == pavs[0].id and p.morre_pavimento_id == pavs[-1].id)   # da base ao topo (D-590)
     return altura, max(n, 1)
@@ -321,4 +389,5 @@ def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Res
 
 
 __all__ = ["theta_do_projeto", "limite_do_projeto", "segunda_ordem_global", "theta1", "theta_a", "parametros_do_edificio", "nome_do_caso", "com_desaprumo", "GamaZ", "gama_z",
-           "horizontais", "fator_global", "majorada", "DIRECOES", "GAMA_Z_LIMITE"]
+           "horizontais", "fator_global", "majorada", "DIRECOES", "GAMA_Z_LIMITE", "FRACAO_VENTO_DESAPRUMO",
+           "regime_vento_desaprumo", "momento_de_tombamento", "com_desaprumo_pelo_vento"]

@@ -873,6 +873,38 @@ def _figuras_muros(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+def _figuras_paredes(pavimento, camada: str) -> list[Figura]:
+    """PS.3b: parede de concreto (piscina) em planta, como a viga: a projeção (união dos trechos ± t/2,
+    `piscinas.planta_da_parede`; o anel fechado tem o vazio da piscina como furo), título e dimensão "t/H" (cm) no
+    início de leitura e o desnível do topo (−dfs). Parede inválida não desenha (a validação acusa)."""
+    from estructo.modelo import piscinas as ps
+    saida = []
+    for par in getattr(pavimento, "paredes", []):
+        try:
+            if ps.validar_parede(par, "parede"):
+                continue
+            contornos, furos = ps.planta_da_parede(par)
+            pontos = tuple((float(x), float(y)) for x, y in par.pontos)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        contornos = tuple(_anti_horario(c) for c in contornos if pg.area(c) > pg.TOL_AREA)
+        if not contornos:
+            continue
+        k = ponta_do_titulo(pontos)
+        a, b = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
+        L = math.dist(a, b)
+        h = float(par.espessura) / 2
+        nx, ny = -(b[1] - a[1]) / L * h, (b[0] - a[0]) / L * h
+        faixa = ((a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny))
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixa)
+        dfs = float(par.dfs)
+        saida.append(Figura(par.id, "Parede", par.nome, contornos, furos=tuple(furos), camada=camada, eixo=pontos,
+                            titulo=par.nome, dimensao=f"{_cm(par.espessura)}/{_cm(ps.altura_na_piscina(par, pavimento))}",
+                            desnivel=-dfs if abs(dfs) > pg.TOL else None, posicao_rotulo=posicao,
+                            angulo_rotulo=angulo, ancora_rotulo=ancora))
+    return saida
+
+
 SEGMENTOS_CIRCULO_ESTACA = 32
 
 
@@ -1181,6 +1213,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
+    saida += _figuras_paredes(pavimento, "ativo")       # PS.3b
     saida += _figuras_cortinas(pavimento, "ativo")      # P.6h1
     saida += _figuras_sondagens(pavimento, "ativo")     # P.17f
     saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2

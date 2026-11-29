@@ -132,20 +132,25 @@ class _Local:
             kii += bi.T @ self.dm @ bi * det
         self.kci, self.kii_inv = kci, np.linalg.inv(kii)
         self.k = k - kci @ self.kii_inv @ kci.T
+        self.f = self.forcas(c.pressao, c.carga)
+        t6 = np.zeros((6, 6))
+        t6[:3, :3] = t6[3:, 3:] = self.r
+        self.t = np.kron(np.eye(4), t6)                       # global → local
+        self.gl = [6 * no + m for no in c.nos for m in range(6)]
+
+    def forcas(self, pressao, carga) -> np.ndarray:
+        """Vetor nodal consistente (24, eixos locais) da pressão nos nós (+e3) e da carga global uniforme por área.
+        PS.1: separado do construtor para a piscina montar vários casos com a mesma rigidez."""
         f = np.zeros(24)
-        p = np.asarray(c.pressao, float)
-        ql = self.r @ np.asarray(c.carga, float)              # carga global uniforme nos eixos locais
+        p = np.asarray(pressao, float)
+        ql = self.r @ np.asarray(carga, float)                # carga global uniforme nos eixos locais
         for xi, eta in GAUSS:
             n, _d = _forma(xi, eta)
             det = np.linalg.det(self._jac(xi, eta))
             f[2::6] += n * (n @ p) * det
             for k in range(3):
                 f[k::6] += n * ql[k] * det
-        self.f = f
-        t6 = np.zeros((6, 6))
-        t6[:3, :3] = t6[3:, 3:] = self.r
-        self.t = np.kron(np.eye(4), t6)                       # global → local
-        self.gl = [6 * no + m for no in c.nos for m in range(6)]
+        return f
 
     def _jac(self, xi, eta) -> np.ndarray:
         _n, d = _forma(xi, eta)
@@ -210,4 +215,4 @@ class _Local:
 # é compressão do solo sob a base (w < 0)
 ESFORCOS = ("nx", "ny", "nxy", "mx", "my", "mxy", "qx", "qy", "solo_x", "solo_y", "solo_z")
 
-__all__ = ["Casca", "eixos", "FATOR_DRILLING", "EMPENAMENTO_MAXIMO", "KAPPA", "ESFORCOS"]
+__all__ = ["EMPENAMENTO_MAXIMO", "ESFORCOS", "FATOR_DRILLING", "KAPPA", "Casca", "eixos"]

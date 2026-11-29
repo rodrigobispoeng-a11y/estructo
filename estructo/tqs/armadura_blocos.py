@@ -40,13 +40,19 @@ ORIGEM = "TQS"
 def mapa_de_blocos(pasta_fundac: str | Path) -> dict[str, Path]:
     """Nome do bloco → DWG, pelo NOMBLOF.DAT (versão, quantidade e pares número / nome) e os desenhos
     ``<projeto>B<nnn>.DWG``."""
+    return mapa_por_nomes(pasta_fundac, "NOMBLOF.DAT", "B")
+
+
+def mapa_por_nomes(pasta_fundac: str | Path, arquivo_nomes: str, letra: str) -> dict[str, Path]:
+    """Nome do elemento → DWG, pelo arquivo de nomes do TQS (``NOMBLOF.DAT`` dos blocos, ``NOMSAPF.DAT`` das sapatas:
+    versão, quantidade e pares número / nome) e os desenhos ``<projeto><letra><nnn>.DWG`` da pasta FUNDAC."""
     pasta = Path(pasta_fundac)
-    nomblof = pasta / "NOMBLOF.DAT"
-    if not nomblof.exists():
+    nomes = pasta / arquivo_nomes
+    if not nomes.exists():
         return {}
-    linhas = [ln.strip() for ln in nomblof.read_text(encoding="cp1252", errors="replace").splitlines() if ln.strip()]
+    linhas = [ln.strip() for ln in nomes.read_text(encoding="cp1252", errors="replace").splitlines() if ln.strip()]
     desenhos = {p.stem.upper(): p for p in pasta.iterdir() if p.suffix.upper() == ".DWG" and len(p.stem) == 8}
-    projetos = {s[:4] for s in desenhos if s[4] == "B"}
+    projetos = {s[:4] for s in desenhos if s[4] == letra}
     if len(projetos) != 1 or len(linhas) < 2:
         return {}
     projeto = projetos.pop()
@@ -54,7 +60,7 @@ def mapa_de_blocos(pasta_fundac: str | Path) -> dict[str, Path]:
     pares = linhas[2:]
     for num, nome in zip(pares[0::2], pares[1::2]):
         if num.isdigit():
-            arq = desenhos.get(f"{projeto}B{int(num):03d}")
+            arq = desenhos.get(f"{projeto}{letra}{int(num):03d}")
             if arq is not None:
                 saida[nome] = arq
     return saida

@@ -47,6 +47,38 @@ def test_esquematico_tres_faces_nas_cores_da_referencia():
         assert _tem(px, cor) > n * 0.05, cor
 
 
+def test_trimble_tons_da_luz_presa_a_camera():
+    """Estilo «Trimble» (28/11/2026): o renderer da vista 3D da tela. Oráculo: o modelo de luz medido no Trimble
+    (renderer_vtk, #676), refeito à mão para as três faces do cubo na isométrica frontal esquerda: tom = c · (A + D ·
+    max(0, n·L)) + c · B · (1 − |n·v|)^8, com n e L no referencial da câmera (x direita, y cima, z para o olho)."""
+    import math
+    c = (0.765, 0.765, 0.745)                       # concreto do Trimble
+    a_, d_, b_ = 0.529, 0.484, 0.751
+    luz = (-0.056, 0.067, 0.996)
+    nl = math.sqrt(sum(x * x for x in luz))
+    luz = tuple(x / nl for x in luz)
+    el = math.atan(1 / math.sqrt(2))
+    # câmera da frontal esquerda: olha do azimute 225° (−x, −y), elevação el; direita = (1, −1, 0)/√2
+    olho = (-math.cos(el) / math.sqrt(2), -math.cos(el) / math.sqrt(2), math.sin(el))
+    direita = (1 / math.sqrt(2), -1 / math.sqrt(2), 0.0)
+    cima = (olho[1] * direita[2] - olho[2] * direita[1], olho[2] * direita[0] - olho[0] * direita[2],
+            olho[0] * direita[1] - olho[1] * direita[0])
+    if cima[2] < 0:
+        cima = tuple(-x for x in cima)
+    esperados = []
+    for n in ((0, 0, 1), (-1, 0, 0), (0, -1, 0)):           # topo e as duas faces de frente para a câmera
+        ncam = (sum(n[i] * direita[i] for i in range(3)), sum(n[i] * cima[i] for i in range(3)),
+                sum(n[i] * olho[i] for i in range(3)))
+        k = a_ + d_ * max(0.0, sum(ncam[i] * luz[i] for i in range(3))) + b_ * (1 - abs(ncam[2])) ** 8
+        esperados.append("#" + "".join(f"{min(255, round(255 * ci * k)):02X}" for ci in c))
+    e = pv.estilo_pre_definido("Trimble")
+    e.arestas = False
+    px = _imagem(e)
+    for cor in esperados:
+        assert _tem(px, cor, tol=4) > len(px) * 0.05, cor
+    assert _tem(px, "#FFFFFF") > len(px) * 0.05            # o papel
+
+
 def test_realista_luz_do_sol_e_sombra():
     def media_face_x(azimute):
         e = pv.estilo_pre_definido("Realista")
@@ -77,7 +109,8 @@ def test_janela_estilo_perspectiva(qtbot):
     adicionar_edificio(projeto, _edificio())
     j = JanelaEstiloPerspectiva(projeto)
     qtbot.addWidget(j)
-    assert j.estilo.currentText() == "Esquemático" and not j.sombras.isEnabled()
+    # padrão da folha: o estilo da vista 3D da tela (pedido do Eng. Rodrigo de 28/11/2026 14h40 Cuiabá)
+    assert j.estilo.currentText() == "Trimble" and not j.sombras.isEnabled() and not j.cores["Lajes"].isEnabled()
     assert not j.barra.botao_aplicar.isEnabled()                     # nada alterado
     j.estilo.setCurrentText("Realista")
     j.partir.click()
@@ -87,6 +120,35 @@ def test_janela_estilo_perspectiva(qtbot):
     j.cores["Lajes"].definir("#AABBCC")
     assert j.estilo_atual().cores["Lajes"] == "#AABBCC"
     assert j.atualizar_previa() and not j.previa.pixmap().isNull()
+
+
+
+def test_janela_estilo_chamadas_e_fachadas(qtbot):
+    """G.10b1: as chamadas na janela; os valores padrão do estilo não apagam os nomes das ruas."""
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo_ui.janelas.estilo_perspectiva import JanelaEstiloPerspectiva
+    from tests.test_cena3d import _edificio
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    adicionar_edificio(projeto, _edificio())
+    j = JanelaEstiloPerspectiva(projeto)
+    qtbot.addWidget(j)
+    assert j.chamadas.isChecked() and j.altura_chamada.value() == 2.0
+    j.fachadas["Frontal"].setText("Rua Francisco Souza da Cruz")
+    assert j.estilo_atual().fachadas == {"Frontal": "Rua Francisco Souza da Cruz"}
+    assert j.alterado() and j.barra.botao_aplicar.isEnabled()
+    j.partir.click()
+    assert j.estilo_atual().fachadas == {"Frontal": "Rua Francisco Souza da Cruz"}
+    j.chamadas.setChecked(False)
+    assert not j.fachadas["Frontal"].isEnabled() and not j.estilo_atual().chamadas
+    # G.10b3: detalhes ampliados (padrão 2; 0 = nenhum)
+    assert j.detalhes_ampliados.value() == 2
+    j.detalhes_ampliados.setValue(0)
+    assert j.estilo_atual().detalhes_ampliados == 0
+    # G.10b4: link do modelo 3D (QR code); inválido trava o OK
+    j.link_modelo.setText("https://exemplo.com/modelo")
+    assert j.estilo_atual().link_modelo == "https://exemplo.com/modelo" and j.barra.botao_aplicar.isEnabled()
+    j.link_modelo.setText("exemplo sem http")
+    assert not j.barra.botao_aplicar.isEnabled()
 
 
 def test_luz_do_chao_para_a_sombra_de_contato():

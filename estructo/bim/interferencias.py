@@ -135,3 +135,64 @@ def anotacoes(achados: Iterable[Interferencia], disciplina: str, nomes: dict[str
             pavimento_id=(pavimentos or {}).get(i.prisma_id, ""),
             marcacoes=[Marcacao(tipo="Texto", pontos=[(x, y, z), (x + 0.3, y + 0.3, z + 0.3)], texto=nome)]))
     return saida
+
+
+# ------------------------------------------------------------------ furos de passagem sugeridos (28/11/2026)
+FOLGA_BAINHA = 0.05      # m, D-932 (hipótese): furo = diâmetro externo do tubo + 5 cm (bainha e montagem)
+
+
+def furos_sugeridos(achados: Iterable[Interferencia], edificio, malhas, prismas,
+                    folga: float = FOLGA_BAINHA) -> tuple:
+    """Para cada tubo/duto HORIZONTAL que atravessa uma viga, um `FuroViga` circular na viga (mesma convenção do
+    lançamento manual, J.3b: posição ao longo do eixo a partir do 1º ponto, referência «Eixo», distância do meio da
+    altura da viga ao centro do furo, positiva para cima). Diâmetro = a dimensão do tubo na seção (a 2ª maior da caixa
+    do elemento do IFC) + `folga`. A verificação normativa do furo (NBR 6118, 13.2.5.1) é a das vigas (VIG-09/VIG-10)
+    no processamento; aqui só a sugestão. Tubo vertical (a maior dimensão é a altura) não vira furo de viga: aviso.
+    Um furo por planta, viga e posição (± 5 cm), mesmo que a planta se repita. Devolve (pares (pavimento_id, furo),
+    avisos)."""
+    from estructo.modelo import FuroViga
+    from estructo.modelo.elementos import posicao_na_viga
+    por_guid = {m.guid: m for m in malhas}
+    meios = {p.id: (float(p.z0) + float(p.z1)) / 2 for p in prismas}
+    plantas = {p.id: p for p in getattr(edificio, "pavimentos", ())}
+    pares, avisos, feitos = [], [], []
+    for i in achados:
+        if i.tipo != "Viga":
+            continue
+        m = por_guid.get(i.ifc_guid)
+        pav = None
+        for pid, p in plantas.items():
+            if any(v.id == i.elemento_id for v in getattr(p, "vigas", ())):
+                pav = p
+                break
+        if m is None or pav is None:
+            continue
+        viga = next(v for v in pav.vigas if v.id == i.elemento_id)
+        dims = np.asarray(m.vertices, float).max(axis=0) - np.asarray(m.vertices, float).min(axis=0)
+        ordem = np.argsort(dims)[::-1]
+        rotulo = i.ifc_nome or i.ifc_classe
+        if ordem[0] == 2:
+            avisos.append(f"{rotulo} atravessa {viga.nome} na vertical: não é furo de viga (veja shaft ou laje).")
+            continue
+        diametro = round(float(dims[ordem[1]]) + folga, 3)
+        # o eixo do tubo: no sentido do comprimento dele, o ponto da interferência; no outro, o centro da caixa
+        centro = (np.asarray(m.vertices, float).min(axis=0) + np.asarray(m.vertices, float).max(axis=0)) / 2
+        ponto = [float(i.ponto[0]), float(i.ponto[1])]
+        outro = 1 - int(ordem[0])
+        ponto[outro] = float(centro[outro])
+        s = round(posicao_na_viga(viga, ponto), 3)
+        if any(f[0] == pav.id and f[1] == viga.id and abs(f[2] - s) <= 0.05 for f in feitos):
+            continue
+        feitos.append((pav.id, viga.id, s))
+        z = np.asarray(m.vertices, float)[:, 2]
+        centro_z = float((z.min() + z.max()) / 2)
+        meio = meios.get(i.prisma_id)
+        usados = {f.nome for f in pav.furos_viga} | {f.nome for pid, f in pares if pid == pav.id}
+        n = 1
+        while f"F{n}" in usados:
+            n += 1
+        pares.append((pav.id, FuroViga(f"F{n}", viga_id=viga.id, posicao=s, formato="Circular", largura=diametro,
+                                        altura=diametro, referencia="Eixo",
+                                        distancia=round(centro_z - meio, 3) if meio is not None else 0.0)))
+    return pares, avisos
+

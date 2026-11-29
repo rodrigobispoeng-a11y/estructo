@@ -205,8 +205,9 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
     tv = (tev.vigas.get(tqs.nome) or tev.vigas.get(f"V{tqs.numero}")) if tev is not None else None
     rg = relger.vigas.get(tqs.nome) if relger is not None else None
     f = float(fator_tf_kn)
-    if vp is None or vp.entrada is None:
-        c.avisos.append(f"{tqs.nome}: não processada no Estructo ({getattr(vp, 'erro', None) or 'sem viga com esse nome'})")
+    if vp is None or vp.entrada is None or getattr(vp, "erro_calculo", None):     # D-1013: sem cálculo, sem comparação
+        motivo = getattr(vp, "erro", None) or getattr(vp, "erro_calculo", None) or "sem viga com esse nome"
+        c.avisos.append(f"{tqs.nome}: não processada no Estructo ({motivo})")
         return c
     ent = vp.entrada
     res = vp.dimensionamento
@@ -368,7 +369,7 @@ def _acoes_tqs(tev: Tev | None) -> str:
 
 def hipoteses(tqs, rg, relger, vp, gama_f, fator, versao_estructo="", tev: Tev | None = None) -> list[Hipotese]:
     """O quadro «o que cada programa supôs» da viga. Item sem equivalente no Estructo fica «sem equivalente»."""
-    res = vp.dimensionamento if vp is not None else None
+    res = vp.dimensionamento if vp is not None and not getattr(vp, "erro_calculo", None) else None
     par = res.parametros if res is not None else None
     v1 = rg.vaos[0] if rg is not None and rg.vaos else None
     h = [

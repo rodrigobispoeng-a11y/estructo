@@ -568,9 +568,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     num segundo pórtico das cargas verticais (`pilares_do_modelo.PorticoResolvido.enrijecido`, D-996); os pilares que
     nascem em viga dimensionam pela envoltória dos dois. FRONTEIRA: Nd máx do P7 5,84 → 16,54 tf
   - [ ] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (depois do #786, que traz as vigas pelo pórtico)
-  - [ ] S.13d Molas viga–pilar (P1) no FRONTEIRA: sem elas o pórtico do Estructo bate com o do TQS (N do P7 0,69 × 0,71 tf
-    elástico; 8,93 × 7,98 tf enrijecido; Mk+ da V2 62,5 × 67,8 e 176,0 × 180,1); com elas, 3,8 e 11,3 tf. Espera a PONTE
-    dizer como o TQS põe as molas nesse edifício
+  - [x] S.13d Molas viga–pilar (P1) no FRONTEIRA: as inércias batem com o .POR do TQS; a diferença era a topologia
+    (D-997). S.13d2: a ligação P1 vira uma barra única entre o nó do pilar e o nó da viga, com a viga contínua, como o
+    TQS (decisão do Eng. Rodrigo, 29/11/2026). FRONTEIRA: N do P7 0,85 × 0,71 tf (elástico) e 8,37 × 7,98 tf (enrijecido)
   - [ ] S.13c Carga do pilar na grelha pela normal do pórtico enrijecido, como o TQS (7,97 tf), no lugar da descida pelas
     grelhas (10,2 tf; conservadora), depois do S.13b
 - [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;

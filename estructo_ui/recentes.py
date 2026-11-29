@@ -98,9 +98,16 @@ class PaginaRecentes(QWidget):
         barra.addStretch(1)
         self.busca = QLineEdit()
         self.busca.setPlaceholderText("Procurar edifícios recentes")
-        self.busca.setMaximumWidth(280)
+        self.busca.setMinimumWidth(240)               # a dica inteira cabe (IU.6)
+        self.busca.setMaximumWidth(320)
         barra.addWidget(self.busca)
         coluna.addLayout(barra)
+        # IU.6 (28/11/2026): o aviso de lista vazia fica logo abaixo dos botões, não no rodapé da página
+        self.vazio = QLabel("Nenhum edifício recente. Crie um projeto (Ctrl+N) ou abra um (Ctrl+O); os edifícios "
+                            "aparecem aqui da próxima vez.")
+        self.vazio.setObjectName("avisoSemRecentes")
+        self.vazio.setStyleSheet(f"color:{CORES.texto_secundario}; padding-top: 12px;")
+        coluna.addWidget(self.vazio)
         self.grade = QListWidget()
         self.grade.setObjectName("gradeRecentes")
         self.grade.setViewMode(QListWidget.ViewMode.IconMode)
@@ -113,10 +120,6 @@ class PaginaRecentes(QWidget):
         self.grade.setStyleSheet(f"QListWidget#gradeRecentes {{ background:{CORES.fundo_vista}; border:none; }}")
         self.grade.itemDoubleClicked.connect(lambda item: self.recenteAberto.emit(item.data(Qt.ItemDataRole.UserRole)))
         coluna.addWidget(self.grade, 1)
-        self.vazio = QLabel("Nenhum edifício recente. Crie um projeto (Ctrl+N) ou abra um (Ctrl+O); os edifícios "
-                            "aparecem aqui da próxima vez.")
-        self.vazio.setStyleSheet(f"color:{CORES.texto_secundario};")
-        coluna.addWidget(self.vazio)
         self.ordem.currentIndexChanged.connect(lambda *_: self._preencher())
         self.busca.textChanged.connect(lambda *_: self._preencher())
 

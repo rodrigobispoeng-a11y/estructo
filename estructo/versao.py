@@ -71,8 +71,35 @@ def _git(*args: str, raiz: Path) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+ARQ_EMPACOTADA = "versao_empacotada.json"   # gravado pelo instalador/construir.ps1 (G15.1), ao lado deste módulo
+
+
+def ler_versao_empacotada(pasta: Path) -> Versao | None:
+    """Versão gravada no build do instalador (G15.1): a cópia instalada não tem git, então o `construir.ps1` lê o
+    git da main no momento do build e grava `versao_empacotada.json`. None quando o arquivo não existe ou é inválido
+    (aí vale a leitura do git, como no clone)."""
+    import json
+    try:
+        d = json.loads((pasta / ARQ_EMPACOTADA).read_text(encoding="utf-8"))
+        return Versao(str(d["numero"]), str(d.get("commit", "")), str(d.get("data", "")), bool(d.get("publicada", True)))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def gravar_versao_empacotada(pasta: Path, v: Versao) -> Path:
+    """Grava a versão do build (chamado pelo `instalador/construir.ps1` via `python -m estructo.versao --gravar`)."""
+    import json
+    arq = pasta / ARQ_EMPACOTADA
+    arq.write_text(json.dumps({"numero": v.numero, "commit": v.commit, "data": v.data, "publicada": v.publicada},
+                              ensure_ascii=False, indent=1), encoding="utf-8")
+    return arq
+
+
 def ler_versao(raiz: Path = RAIZ) -> Versao:
-    """Versão do código em `raiz`, lida do git."""
+    """Versão do código em `raiz`: a do build do instalador, se houver; senão, lida do git."""
+    empacotada = ler_versao_empacotada(raiz / "estructo")
+    if empacotada is not None:
+        return empacotada
     linha = _git("log", "-1", "--format=%h %cI", raiz=raiz)
     if not linha:
         return Versao(f"{SERIE}.?")
@@ -137,3 +164,11 @@ def novidades_markdown(itens: list[Novidade]) -> str:
             linhas += ["", f"## {dia}", ""]
         linhas.append(f"- {n.titulo}" + (f" (#{n.pr})" if n.pr else ""))
     return "\n".join(linhas).strip() + "\n"
+
+
+if __name__ == "__main__":   # `python -m estructo.versao --gravar` (instalador/construir.ps1)
+    import sys
+    if "--gravar" in sys.argv:
+        print(gravar_versao_empacotada(RAIZ / "estructo", ler_versao(RAIZ)))
+    else:
+        print(atual())

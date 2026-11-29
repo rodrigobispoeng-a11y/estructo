@@ -59,7 +59,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
     res = MomentosLaje(positivo={"x": 0.0, "y": 0.0}, negativo={lado: 0.0 for lado in painel.apoios},
                        barras=len(barras))
     for c in elu:
-        cm.combinar(proc.resultados, c)                # as mesmas recusas da superposição
+        cm.conferir(proc.resultados, c)                # as mesmas recusas da superposição (PG.2: sem somar)
     casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     picos: dict = {}                                   # (chave, alinhamento) → Faixa
     for b in barras:

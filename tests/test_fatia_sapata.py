@@ -148,3 +148,17 @@ def test_sem_processamento_sai_a_armadura_de_partida():
     proj, ed = _caso()
     docs, avisos = dt.gerar(proj, ed, ("sapatas",))
     assert sorted(d.nome for d in docs) == ["S1", "S2"] and not avisos
+
+
+def test_sapatas_em_paralelo_dao_o_mesmo_resultado(processado):
+    """PG.4 (28/11/2026): as isoladas em processos de trabalho dão o mesmo resultado do serial (mesma chamada), comparado
+    pela igualdade e pelo repr de cada resultado (o repr de float é exato: volta ao mesmo float)."""
+    from estructo.fundacoes.sapatas import processamento as ps
+    proj, ed, serial = processado
+    paralelo = ps.processar(proj, ed, processos=2)
+    assert len(serial.sapatas) == 2 and serial.sapatas.keys() == paralelo.sapatas.keys()
+    for sid, item in serial.sapatas.items():
+        outro = paralelo.sapatas[sid]
+        assert item.resultado is not None
+        assert outro.resultado == item.resultado and repr(outro.resultado) == repr(item.resultado)
+    assert paralelo.avisos == serial.avisos

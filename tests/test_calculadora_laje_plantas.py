@@ -123,9 +123,60 @@ def test_abas_das_plantas_na_tela(qtbot):
     assert [c.abas.tabText(i) for i in range(c.abas.count())] == ["Resultados", "Planta positiva", "Planta negativa"]
     assert all(isinstance(c.vistas[f], VistaDocumento) for f in (cl.FACE_POSITIVA, cl.FACE_NEGATIVA))
     assert c.documentos[cl.FACE_NEGATIVA].nome == "L1 - Armadura negativa"
-    c.continuos["x1"].setChecked(True)
+    c.lados["x1"].setCurrentIndex(c.lados["x1"].findData("vizinha"))
     antiga = c.vistas[cl.FACE_NEGATIVA]
     assert c.calcular() and c.vistas[cl.FACE_NEGATIVA] is not antiga       # refeita a cada cálculo
     c.vao_x.setValue(0.5)
     c.b_viga.setValue(0.8)                                  # vão menor que a viga: plantas ficam as últimas
     assert not c.calcular() and c.documentos
+
+
+# P.12c-laje6 (pedido do Eng. Rodrigo de 29/11/2026): o lado contínuo mostra a laje continuando além da viga comum,
+# com as faces das vigas seguindo para fora e uma linha de interrupção em zigue-zague depois de tudo o que já passa
+# da viga (ferros e textos).
+
+def _interrupcoes(doc):
+    return [o.primitiva for o in doc.objetos if o.nivel == ld.N_FORMA and o.primitiva is not None
+            and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 6]
+
+
+def test_interrupcao_so_nos_lados_continuos(plantas):
+    from estructo.desenho import documento as dd
+    _r, docs = plantas["simples"]
+    assert all(not _interrupcoes(d) for d in docs)
+    r, docs = plantas["contínua em dois lados"]
+    pa = r.laje.painel
+    for d in docs:
+        linhas = _interrupcoes(d)
+        assert len(linhas) == 2
+        x1 = next(p for p in linhas if abs(p.pontos[0][0] - p.pontos[-1][0]) < 1e-9)      # vertical: lado x1
+        y0 = next(p for p in linhas if abs(p.pontos[0][1] - p.pontos[-1][1]) < 1e-9)      # horizontal: lado y0
+        xs, ys = x1.pontos[0][0], y0.pontos[0][1]
+        assert xs > pa.x1 and ys < pa.y0
+        # além de todo ferro e texto
+        caixas = [dd.caixa_objeto(o) for o in d.objetos if (o.ferro is not None or o.anotacao is not None)
+                  and o.nivel not in (ld.N_TITULO, ld.N_ESCALA)]
+        assert max(c[2] for c in caixas) < xs and min(c[1] for c in caixas) > ys
+        # zigue-zague: os dois pontos do meio saem da reta para os dois lados
+        desvios = [q[0] - xs for q in x1.pontos[2:4]]
+        assert desvios[0] * desvios[1] < 0
+
+
+def test_titulo_acima_da_interrupcao_de_cima(plantas):
+    from estructo.desenho import documento as dd
+    _r, docs = plantas["contínua nos quatro lados"]
+    for d in docs:
+        assert len(_interrupcoes(d)) == 4
+        topo_forma = max(dd.caixa_objeto(o)[3] for o in d.objetos if o.nivel == ld.N_FORMA)
+        escala = next(o for o in d.objetos if o.nivel == ld.N_ESCALA)
+        assert escala.anotacao.pontos[0][1] > topo_forma
+        assert not dd.validar(d)
+
+
+def test_interrupcoes_se_encontram_no_canto(plantas):
+    """Pedido de 29/11/2026 09h46: entre dois lados contínuos, as linhas de interrupção se ligam no canto."""
+    for caso, n_cantos in (("contínua em dois lados", 1), ("contínua nos quatro lados", 4)):
+        _r, docs = plantas[caso]
+        for d in docs:
+            pontas = [tuple(round(c, 9) for c in q) for p in _interrupcoes(d) for q in (p.pontos[0], p.pontos[-1])]
+            assert sum(pontas.count(q) == 2 for q in set(pontas)) == n_cantos

@@ -2,12 +2,15 @@
 rodadas D1-0 e D1-1): I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico), Leqv = mín(LEPMOV·bw; Lapo).
 
 Oráculos independentes (conta à mão no próprio teste):
-- solver: barra em balanço com um trecho de comprimento a e inércia I_f na ponta engastada (ou na livre) e o resto com
-  a inércia I da seção; carga uniforme q. Flecha pelo princípio dos trabalhos virtuais (Timoshenko & Gere, *Mecânica
-  dos Sólidos*, carga unitária na ponta, m(x) = L − x, M(x) = q·(L − x)²/2):
-  δ = ∫ M·m/(E·I(x)) dx = q/(2E)·∫ (L − x)³/I(x) dx;
-  com o trecho flexível de 0 a a: δ = q/(8E)·[(L⁴ − (L − a)⁴)/I_f + (L − a)⁴/I];
-  com o trecho de L − a a L: δ = q/(8E)·[(L⁴ − a⁴)/I + a⁴/I_f].
+- solver (S.13d2, D-997, decisão do Eng. Rodrigo em 29/11/2026: a ligação P1 é uma barra de comprimento a entre o nó do
+  pilar e um nó próprio da viga, ao longo do eixo da viga, com I_f na flexão vertical e as outras propriedades da viga;
+  o trecho deformável da viga não muda, o offset da ponta leva a ponta física de volta ao lugar). Barra em balanço de
+  comprimento L e inércia I, carga uniforme q, carga unitária na ponta (Timoshenko & Gere, *Mecânica dos Sólidos*,
+  trabalhos virtuais, δ = ∫ M·m/(E·I) dx):
+  - ligação na base (engastada): na ligação, a uma distância s do engaste, a barra entrega a resultante q·L aplicada
+    a L/2 do engaste, então M(s) = q·L·(L/2 − s) e m(s) = L − s; δ = q·L⁴/(8·E·I) + q·L/(E·I_f)·∫₀ᵃ (L/2 − s)(L − s) ds,
+    ∫₀ᵃ (L/2 − s)(L − s) ds = L²a/2 − 3La²/4 + a³/3;
+  - ligação na ponta livre: a ligação não tem esforço e só translada a ponta, δ = q·L⁴/(8·E·I).
 - gerador: pilares 0,20 × 0,20 nos cantos, vigas 0,20 × 0,50, um lance de 3,00 m abaixo da Cobertura (Σ = 1/3),
   LEPMOV 1,5 → Leqv = mín(0,30; 0,20) = 0,20; Capo = 0,20; REDMOL 1; E_pórtico/E_grelha = 1,1:
   I = 0,75 × 0,20 × 0,20³/12 × (1/3) / 1 / 1,1 = 3,0303·10⁻⁵ m⁴.
@@ -41,17 +44,19 @@ def test_balanco_com_trecho_flexivel(ponta):
     r = ss.resolver_snapshot(s, "Lateral")
     topo = next(n.id for n in s.nos if abs(n.z - L) < 1e-9)
     base = next(n.id for n in s.nos if abs(n.z) < 1e-9)
+    extra = L ** 2 * A_P1 / 2 - 3 * L * A_P1 ** 2 / 4 + A_P1 ** 3 / 3      # ∫₀ᵃ (L/2 − s)(L − s) ds
     if ponta == "i":
-        esperado = Q / (8 * E_POR) * ((L ** 4 - (L - A_P1) ** 4) / i_f + (L - A_P1) ** 4 / I_FORTE)
+        esperado = Q * L ** 4 / (8 * E_POR * I_FORTE) + Q * L / (E_POR * i_f) * extra
     else:
-        esperado = Q / (8 * E_POR) * ((L ** 4 - A_P1 ** 4) / I_FORTE + A_P1 ** 4 / i_f)
+        esperado = Q * L ** 4 / (8 * E_POR * I_FORTE)
     assert r.deslocamentos[topo][1] == pytest.approx(esperado, rel=1e-9)
     assert r.reacoes[base][1] == pytest.approx(-Q * L, rel=1e-9)
     assert abs(r.reacoes[base][3]) == pytest.approx(Q * L ** 2 / 2, rel=1e-9)
-    # a outra flexão (iz) não muda: δ = qL⁴/(8EI)
+    # a outra flexão é a da barra também na ligação (Iz da viga): δ = qL⁴/(8EI) + q·L/(E·I)·∫ na ligação da base
     s2 = _com_carga_lateral(_com_p1(_pilar_isolado(), ponta, i_f), (Q, 0.0, 0.0))
     r2 = ss.resolver_snapshot(s2, "Lateral")
-    assert r2.deslocamentos[topo][0] == pytest.approx(Q * L ** 4 / (8 * E_POR * I_FRACO), rel=1e-9)
+    esperado2 = Q * L ** 4 / (8 * E_POR * I_FRACO) + (Q * L / (E_POR * I_FRACO) * extra if ponta == "i" else 0.0)
+    assert r2.deslocamentos[topo][0] == pytest.approx(esperado2, rel=1e-9)
     # esforços da barra nas pontas do trecho deformável: cortante q·L na base, zero no topo
     esf = r.esforcos[s.barras[0].id]
     assert max(abs(esf[1]), abs(esf[2])) == pytest.approx(Q * L, rel=1e-9)
@@ -114,10 +119,11 @@ def _integral(p, a, b):
     return P(b) - P(a)
 
 
-def test_carga_parcial_que_cruza_o_corte_do_p1_fica_exata():
-    """Revisão do S.3f: q em Y de x = 0 a b = 1,0 (cruza o corte do P1 em a = 0,10) no balanço com o trecho flexível na
-    base. Trabalhos virtuais: para x < b, M(x) = q·(b − x)²/2, m(x) = L − x; para x > b, M = 0. Então
-    δ = q/(2E)·[∫₀ᵃ (b − x)²(L − x)/I_f dx + ∫ₐᵇ (b − x)²(L − x)/I dx], integrais de polinômio feitas no teste."""
+def test_carga_parcial_no_balanco_com_a_ligacao_na_base():
+    """Revisão do S.3f, refeita no S.13d2 (D-997): q em Y de x = 0 a b = 1,0 no balanço com a ligação P1 na base.
+    Trabalhos virtuais: na barra, para x < b, M(x) = q·(b − x)²/2, m(x) = L − x (M = 0 para x > b); na ligação, a
+    resultante q·b a b/2 do engaste, M(s) = q·b·(b/2 − s), m(s) = L − s. Então
+    δ = q/(2E·I)·∫₀ᵇ (b − x)²(L − x) dx + q·b/(E·I_f)·∫₀ᵃ (b/2 − s)(L − s) ds, integrais de polinômio feitas no teste."""
     from numpy.polynomial import Polynomial as Pol
     b, i_f = 1.0, I_FORTE / 50
     s = _com_p1(_pilar_isolado(), "i", i_f)
@@ -125,8 +131,9 @@ def test_carga_parcial_que_cruza_o_corte_do_p1_fica_exata():
                 cargas=(ct.CargaBarra("Q1", "Lateral", s.barras[0].id, (0.0, Q, 0.0), (), (0.0, b)),))
     r = ss.resolver_snapshot(s, "Lateral")
     topo = next(n.id for n in s.nos if abs(n.z - L) < 1e-9)
-    p = Pol([b, -1.0]) ** 2 * Pol([L, -1.0])
-    esperado = Q / (2 * E_POR) * (_integral(p, 0.0, A_P1) / i_f + _integral(p, A_P1, b) / I_FORTE)
+    barra = Pol([b, -1.0]) ** 2 * Pol([L, -1.0])
+    ligacao = Pol([b / 2, -1.0]) * Pol([L, -1.0])
+    esperado = Q / (2 * E_POR * I_FORTE) * _integral(barra, 0.0, b) + Q * b / (E_POR * i_f) * _integral(ligacao, 0.0, A_P1)
     assert r.deslocamentos[topo][1] == pytest.approx(esperado, rel=1e-9)
 
 

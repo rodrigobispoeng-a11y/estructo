@@ -401,7 +401,7 @@ class ReferenciasExternasMixin:
             self.abrir_folha(e.id, janela.folha_para_abrir)
 
     def emitir_folhas(self, pasta: str | None = None, folha_ids=None, formatos=None, sem_revisao: bool | None = None,
-                      data: str | None = None):
+                      data: str | None = None, pedido_ia=None, edificio=None):
         """P.7l (DOC-19, DOC-23): Emitir as folhas do edifício em DXF e PDF numa pasta; as emitidas ganham a revisão
         (numa alteração da lista de emissão), a não ser que «Emitir sem gerar revisão» esteja marcado. Os argumentos
         pulam a janela (testes e MCP). Devolve o `ResultadoEmissao` (None se cancelado)."""
@@ -409,14 +409,16 @@ class ReferenciasExternasMixin:
 
         from estructo.desenho import emitir as emt
         from estructo_ui.janelas.emissao import SubstituirFolhas
-        e = self._edificio_selecionado() if self.projeto else None
+        e = edificio or (self._edificio_selecionado() if self.projeto else None)
         if e is None or not e.folhas:
             self.statusBar().showMessage("Crie as folhas na lista de emissão antes de emitir", 5000)
             return None
-        pela_janela = folha_ids is None
+        pela_janela = folha_ids is None or pedido_ia is not None
         if pela_janela:
             from estructo_ui.janelas.emitir import JanelaEmitir
             janela = JanelaEmitir(self.projeto, e, pasta or "", self)
+            if pedido_ia is not None:          # M.4b: (folhas, formatos, cliente) pedidos pela IA; o engenheiro emite
+                janela.pedido_da_ia(*pedido_ia)
             if not self.executar_janela_emitir(janela):
                 return None
             pasta, folha_ids, formatos = janela.pasta.text().strip(), janela.escolhidas(), janela.formatos()

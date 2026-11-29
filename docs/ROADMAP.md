@@ -567,10 +567,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10, critério `portico_transicao_multiplicador`)
     num segundo pórtico das cargas verticais (`pilares_do_modelo.PorticoResolvido.enrijecido`, D-996); os pilares que
     nascem em viga dimensionam pela envoltória dos dois. FRONTEIRA: Nd máx do P7 5,84 → 16,54 tf
-  - [ ] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (depois do #786, que traz as vigas pelo pórtico)
-  - [ ] S.13d Molas viga–pilar (P1) no FRONTEIRA: sem elas o pórtico do Estructo bate com o do TQS (N do P7 0,69 × 0,71 tf
-    elástico; 8,93 × 7,98 tf enrijecido; Mk+ da V2 62,5 × 67,8 e 176,0 × 180,1); com elas, 3,8 e 11,3 tf. Espera a PONTE
-    dizer como o TQS põe as molas nesse edifício
+  - [x] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (`processamento.esforco_do_portico`, diagramas
+    «(transição enrijecida)»). FRONTEIRA, V2 do Piso 1: Md+ 92,3 (elástico) e 236,0 kN·m (enrijecido)
+  - [x] S.13d Molas viga–pilar (P1) no FRONTEIRA: as inércias batem com o .POR do TQS; a diferença era a topologia
+    (D-997). S.13d2: a ligação P1 vira uma barra única entre o nó do pilar e o nó da viga, com a viga contínua, como o
+    TQS (decisão do Eng. Rodrigo, 29/11/2026). FRONTEIRA: N do P7 0,85 × 0,71 tf (elástico) e 8,37 × 7,98 tf (enrijecido)
   - [ ] S.13c Carga do pilar na grelha pela normal do pórtico enrijecido, como o TQS (7,97 tf), no lugar da descida pelas
     grelhas (10,2 tf; conservadora), depois do S.13b
 - [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;
@@ -650,9 +651,16 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] M.4c «Refazer pelo cálculo» de um detalhe pela IA (`refazer_detalhe`; folha emitida recusada, D-871)
 - [x] M.2h Furo em viga pela IA (`criar_furo_viga`, o mesmo crivo da consistência)
 - [x] M.2i Cargas pela IA em tf (`aplicar_carga` em laje e viga, `criar_carga_pontual`; a leitura mostra as cargas)
+- [x] M.2j Cobertura e reservatório pela IA (`criar_cobertura` com o telhado da NBR 6120, `criar_reservatorio` do catálogo; leitura em tf)
+- [x] M.2k Sapata e bloco sobre estacas sob pilares pela IA (`criar_sapata`, `criar_bloco`, o domínio do lançamento)
+- [x] M.2l Muro de arrimo e escada pela IA (`criar_muro`, `criar_escada`, o mesmo lançamento da planta)
+- [x] M.2m Sapata corrida, viga alavanca, bloco livre e cortina pela IA (`criar_sapata_corrida`, `criar_viga_alavanca`, `criar_bloco` Livre, `criar_cortina`)
 - [ ] M.2d Sobras do M.2: envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator
   (meta 100 ms do ADR)
   - [x] M.2d1 `capturar_tela` (PNG da janela, da planta do modelador ou do 3D como o engenheiro vê, pela borda Qt)
+  - [x] M.2d2 `redefinir_detalhes` pelo ID do detalhe na biblioteca do escritório e `listar_detalhes_tipicos` (P.2c
+    pela IA, envelope do ADR-0008)
+  - [ ] M.2d3 Latência medida no Predator (meta 100 ms do ADR)
 
 - [ ] M.3 Processamento e resultados pela IA (PLANEJAMENTO 10.1, depois do G04; D-870)
   - [x] M.3a Sem tela: `processar` (global pelos motores validados, sem detalhamento, sem mexer no modelo) e
@@ -666,7 +674,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   listar e emitir folhas (DXF e PDF)
   - [x] M.4a `listar_detalhes`, `listar_folhas` e `detalhar_elementos` (o «Detalhar elementos» pelo mesmo crivo, com
     a armação do último `processar` quando o modelo não mudou; folha emitida não é refeita, D-871)
-  - [ ] M.4b `emitir_folhas` (DXF e PDF, revisão nova; só com aceite do engenheiro: não se desfaz)
+  - [x] M.4b `emitir_folhas` (DXF e PDF, revisão nova): com tela, a janela Emitir abre com o pedido e o engenheiro
+    emite; sem tela, só no nível Execução, em pasta nova ou vazia (D-872)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do
@@ -953,10 +962,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     CalcPunc importado; tabela pela folha; «Detalhar elementos» e prancha)
   - [x] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
     28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745; ok visual em 28/11/2026
-  - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
+  - [x] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas. VALIDADO por Eng. Rodrigo
+    em 29/11/2026 (10h33 em Cuiabá): tolerâncias da família (D-149), D-494
     - [x] P.6d4a Comparação automática com o CalcPunc original (entrada, resultado, memorial, detalhamento e DXF) em
       12 casos (`tests/test_puncao_comparativo_calcpunc.py`, `docs/validacao/casos/P6D4-PUNCAO-CALCPUNC.md`).
-      29/11/2026; AGUARDA VALIDAÇÃO das tolerâncias (D-494)
+      29/11/2026, PR #792
   - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
   - [x] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
     (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração); ok visual em 28/11/2026
@@ -1342,6 +1352,16 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       título com o nome da laje; padrão de armação dos critérios das lajes. Desenho comum: chamada cruzada por barra ou
       faixa sem pedaço livre para uma linha vai em duas no maior pedaço livre; a do negativo de continuidade volta às
       duas linhas fora da viga comum. Sem cálculo novo; 19 testes (sem texto cruzado por linha, lição 43)
+    - [x] P.12c-laje5 Engaste por lado na calculadora de laje (29/11/2026, D-892): um combo por lado (borda simples,
+      laje vizinha igual, engaste perfeito); o engaste tira a plastificação G12 só da viga comum pelo critério
+      `grelha_plastifica_lajes_vigas` com escopo de elemento (novo; a grelha lê o valor por viga). Bordas simples e
+      vizinhas seguem plastificadas (fecha a limitação do D-890). Oráculos [C] engastada-apoiada q·L²/8 e contínua de
+      três vãos pelo método das forças com os trechos EI/40 (Timoshenko); 7 testes. D-893: duas diferenças da grelha
+      achadas no caminho (linha da malha na face da viga; apoio plastificado de três vãos a 4,4 %)
+    - [x] P.12c-laje6 Continuidade nas plantas da calculadora de laje (pedido do Eng. Rodrigo de 29/11/2026): no lado
+      contínuo, as faces das vigas seguem além da viga comum e terminam numa linha de interrupção em zigue-zague (NBR
+      8403), depois dos ferros e textos que passam da viga; título sobe se a faixa de cima passar dele. Só desenho; 2
+      testes
     - [x] P.12c-escada Motor da escada lisa e calculadora (28/11/2026): lance biapoiado em projeção como laje em uma
       direção (`aplicacoes/escada_lisa_calculo.py`, hipóteses no D-891), flexão, distribuição e VRd1; botão
       `calculadora.escada`; oráculo [C] cálculo manual passo a passo no teste; 7 testes
@@ -2182,6 +2202,19 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     vigas (NOMEVIGA, DIMVIGA, título e fictícias pelo LDF); tolerância provisória de 1 mm (D-798). Achado: o `DFS` por
     trecho do LDF passa a ser lido. 02-TERREO do edifício de conferência: só a V209 difere (desnível em parte dos
     trechos, D-798). Pendentes: cotas, lajes, comando na tela com relatório
+  - [x] T.4b (29/11/2026) Lajes (NOMELAJE, DIMLAJE: nome pelo título do LDF, espessura, nome dentro da laje certa) e
+    sapatas (SAPATAS: arestas da base, do colar e das quinas; título na camada «73»). Achado: a folga do colar saía do
+    «PX» do LDF, às vezes de uma seção antiga do pilar; agora sai da seção real (D-799). 18/18 sapatas do 00-TOPO-FUN
+    do edifício de conferência conferem com a FOR0002
+  - [x] T.4c (29/11/2026) Eixos (EIXOS, TITEIXOS) e cotas (COTAS: valor e os dois pontos medidos; a cota só é usada se o
+    valor for a medida). Os dois pontos precisam cair numa face, centro de pilar ou sapata ou eixo do Estructo; sem
+    eixos no Estructo, valem os da fôrma do TQS, contadas à parte (D-799). 00-TOPO-FUN: 28 de 39 conferem contra o
+    Estructo, 8 medem só entre eixos do TQS e 3 de um ponto que a própria fôrma do TQS não desenha (notas, D-799)
+  - [x] T.4d (29/11/2026) «TQS › Conferir a fôrma»: a pasta do edifício do TQS, uma linha por planta (o que foi
+    conferido e quantas diferenças), as diferenças e as notas da planta escolhida, dois cliques levam ao elemento ou ao
+    ponto da cota, «Copiar relatório» (`tqs.formas_dxf.conferir_edificio`)
+  - [ ] T.4e Contorno das lajes e faces das vigas (camada VIGAS); lajes conferidas numa fôrma real de pavimento com
+    lajes do edifício de conferência (a FOR0004 do 02-TERREO não está na cópia de trabalho da nuvem)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524
@@ -2467,3 +2500,19 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   uniformizar (critério `pilares_uniformizar_lances`, padrão ligado)
 - [x] PG.14 Opção do pilar circular pela curvatura aproximada (15.8.3.3.2, λ ≤ 90; critério
   `pilares_circular_segunda_ordem`, padrão «Método geral»; D-981)
+- [x] PG.15 γz sem refazer o mapa dos offsets a cada barra (pontas e deslocamentos uma vez por barra): no edifício de
+  teste do TQS, a 2ª ordem global das 136 combinações de 74 para 14 s, mesmo resultado
+- [x] PG.16 Cada grelha gerada, carregada e resolvida uma vez no global (a transferência ao pórtico e as vigas usam a
+  mesma); com processos, as grelhas da transferência nos processos de trabalho antes do pórtico; hash do snapshot numa
+  passada só
+- [x] PG.17 Detalhamento das lajes: momentos de cada barra com as cargas locais montadas uma vez e o ponto da estação
+  pelo índice; nome da laje posto na posição livre mais perto em ordem de distância (edifício de teste: 43 para 8 s,
+  mesmo resultado)
+- [x] PG.18 Busca do arranjo do pilar retangular: o arranjo que falha para na primeira seção que não passa, sem
+  calcular os aproveitamentos seguintes do mesmo N (10 lances do edifício de teste sem vento: 129 para 62 s, mesmo
+  resultado)
+- [x] PG.19 Opção da envoltória mínima do pilar retangular pelos 8 vértices do octógono circunscrito à elipse
+  (critério `pilares_envoltoria_minima_pontos`; D-982): 10 lances de 55 para 31 s. PADRÃO desde 29/11/2026 (decisão
+  do Eng. Rodrigo); a elipse com 24 pontos fica como opção
+- [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
+  iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit

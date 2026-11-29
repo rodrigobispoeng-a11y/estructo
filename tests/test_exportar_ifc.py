@@ -204,7 +204,7 @@ def test_cor_por_bitola(tmp_path):
     f = ifcopenshell.open(str(caminho))
     cores = {}
     for b in f.by_type("IfcReinforcingBar"):
-        item = b.Representation.Representations[0].Items[0]
+        item = b.Representation.Representations[0].Items[0].MappingSource.MappedRepresentation.Items[0]
         rgb = item.StyledByItem[0].Styles[0].Styles[0].SurfaceColour
         cores[b.NominalDiameter] = (rgb.Red, rgb.Green, rgb.Blue)
     assert cores[0.005] == pytest.approx(CORES_BITOLA[5.0]) and cores[0.010] == pytest.approx(CORES_BITOLA[10.0])
@@ -285,3 +285,21 @@ def test_viga_em_u_pelo_eixo():
     assert np.asarray(r.pontos) == pytest.approx(np.array(
         [(0.05, 0, 3.05), (0.05, 1.95, 3.05), (3.95, 1.95, 3.05), (3.95, 0, 3.05)]), abs=1e-9)
     assert np.asarray(e.pontos)[:, 0] == pytest.approx(2.0) and e.pontos[0] == e.pontos[-1]
+
+
+def test_barras_iguais_viram_um_tipo(tmp_path):
+    """Otimização (28/11): três estribos iguais (mesma forma, ø5) em x = 0, 0,1 e 0,2 e uma barra diferente → 2
+    IfcReinforcingBarType e 2 sólidos (IfcSweptDiskSolid) no arquivo, cada estribo no seu lugar (oráculo: menor x da
+    malha relida = x do estribo − raio 0,0025)."""
+    from estructo.bim.exportar_ifc import BarraIFC
+    caminho = tmp_path / "tipos.ifc"
+    estribo = ((0.0, 0.0, 3.1), (0.0, 0.3, 3.1), (0.0, 0.3, 3.5), (0.0, 0.0, 3.5), (0.0, 0.0, 3.1))
+    barras = [BarraIFC("V1", "t", "N2", 5.0, tuple((x + dx, y, z) for x, y, z in estribo), f"e{i}", "60A")
+              for i, dx in enumerate((0.0, 0.1, 0.2))]
+    barras.append(BarraIFC("V1", "t", "N1", 10.0, ((0, 0.05, 3.15), (4, 0.05, 3.15)), "l"))
+    exportar_ifc([], caminho, pavimentos=PAV, barras=barras)
+    f = ifcopenshell.open(str(caminho))
+    assert len(f.by_type("IfcReinforcingBar")) == 4
+    assert len(f.by_type("IfcReinforcingBarType")) == 2 and len(f.by_type("IfcSweptDiskSolid")) == 2
+    xs = sorted(round(float(m.vertices[:, 0].min()), 4) for m in ler_ifc(str(caminho)) if m.nome.startswith("V1 N2"))
+    assert xs == pytest.approx([-0.0025, 0.0975, 0.1975], abs=2e-4)

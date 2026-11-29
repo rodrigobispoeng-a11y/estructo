@@ -98,6 +98,20 @@ class JanelaEmitir(QDialog):
             sinal.connect(lambda *_: self._atualizar_ok())
         self._atualizar_ok()
 
+    def pedido_da_ia(self, folha_ids, formatos, cliente: str) -> None:
+        """M.4b (D-872): a IA pediu a emissão; a janela abre com as folhas e os formatos dela marcados e um aviso no
+        topo. Só o engenheiro emite (o botão Emitir)."""
+        ids = set(folha_ids)
+        self._marcar(lambda f: f.id in ids)
+        self.dxf.setChecked("dxf" in formatos)
+        self.pdf.setChecked("pdf" in formatos)
+        aviso = QLabel(f"Pedido da IA ({cliente}): confira as folhas, os formatos e a pasta; nada é emitido sem o "
+                       "seu Emitir.")
+        aviso.setObjectName("pedidoIA")
+        aviso.setWordWrap(True)
+        aviso.setStyleSheet(f"color: {VERMELHO}; font-weight: bold;")
+        self.layout().insertWidget(0, aviso)
+
     def _marcar(self, criterio) -> None:
         folhas = {f.id: f for f in self.edificio.folhas}
         for r in range(self.tabela.rowCount()):

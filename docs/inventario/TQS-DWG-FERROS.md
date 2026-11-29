@@ -80,3 +80,12 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 - Fórmula do `C=` do estribo e do grampo no TQS (V1 N4 C = 93 com 14/35; V8 N12 C = 135 com reto 63 e dobra 9).
 - Raio de dobra mostrado como «R=8» e a posição da chamada de texto do ferro.
 - Ferros genéricos (formato qualquer) e padronizados, que não aparecem nas vigas do Mod-Padrão.
+
+## Sapatas (T.5N3e, 28/11/2026)
+
+`<edifício>\FUNDAC\NOMSAPF.DAT` tem o formato do NOMBLOF.DAT (versão, quantidade, pares número / nome); o desenho da
+sapata é `<projeto>S<nnn>.DWG` (S901 para a SB1). Nas 27 sapatas do Guilherme-Anna (V22) o desenho tem dois retos
+(código 0) com as dobras para cima, um por direção; a faixa de distribuição é perpendicular às barras (faixa vertical:
+barras paralelas a x). O campo de «cobrimento» do registro é a altura da barra (3 na camada de baixo, 3 + 2ø na de
+cima), não o cobrimento lateral. O texto `$DIMS 0 0 Xsap Ysap altura ExcX ExcY Xpil Ypil H0x H0y` guarda a geometria.
+Conferido com a DIMSAP.LST (D-790).

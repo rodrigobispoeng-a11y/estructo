@@ -1,6 +1,7 @@
 """P.12b4: calculadora de punção isolada (Ferramentas › Calculadora › Punção, botão `calculadora.puncao`).
 
-À esquerda, o pilar (retangular ou circular, posição no seletor do CalcPunc), a laje, a armadura de punção e os
+À esquerda, o pilar (retangular, circular, em L, em U ou em T, P.12b8, com o croqui da seção e da borda livre; posição
+no seletor do CalcPunc), a laje, a armadura de punção e os
 carregamentos característicos (`puncao.calculadora.DadosPuncaoIsolada`); à direita, em abas, o resumo das verificações
 (C, C′, C″, armadura e colapso progressivo), a memória de cálculo do próprio CalcPunc (`relatorio_texto.relatorio`) e o
 detalhe, o mesmo desenho do detalhe de punção do modelo (`aplicacoes.puncao_desenho.documento`). A tela não calcula:
@@ -8,11 +9,12 @@ monta a entrada e converte unidades na borda (forças e momentos na unidade do p
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QPlainTextEdit,
-    QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+    QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+    QWidget)
 
 from estructo import unidades as un
 from estructo.puncao import calculadora as cp
@@ -22,6 +24,80 @@ from estructo_ui.ferramenta_isolada import (
     campo_numero, secao_formulario)
 
 ESCALA = 15                                     # a escala padrão do detalhe de punção do modelo (P.6d2)
+# P.12b8: formas do pilar na calculadora (as do lançamento, `modelo.elementos.FORMAS_DO_LANCAMENTO`)
+FORMAS = ("Retangular", "Circular", "Em L", "Em U", "Em T")
+NOME_LADO = {"N": "Para cima (+y)", "S": "Para baixo (−y)", "L": "Para a direita (+x)", "O": "Para a esquerda (−x)"}
+
+
+class CroquiSecao(QWidget):
+    """P.12b8: croqui da seção do pilar como entra no CalcPunc (origem no centroide, x para a direita, y para cima),
+    com a borda livre da posição escolhida tracejada, para conferir a boca do U, a mesa do T e a reentrância do L
+    antes de calcular. Só desenha o que `puncao.calculadora.contorno_da_secao` devolve."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("croquiSecaoPuncao")
+        self.setMinimumHeight(170)
+        self.pontos: list[tuple[float, float]] = []
+        self.livres: frozenset[str] = frozenset()
+        self.furos: list[tuple[float, float, float, float]] = []
+        self.aviso = ""
+
+    def definir(self, pontos, livres, aviso: str = "", furos=()) -> None:
+        self.pontos, self.livres, self.aviso, self.furos = list(pontos), frozenset(livres), aviso, list(furos)
+        self.update()
+
+    def paintEvent(self, _ev) -> None:                     # noqa: N802 (Qt)
+        from estructo_ui import tema
+        t = tema.tokens()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(t["fundo_campo"]))
+        p.setPen(QPen(QColor(t["borda"]), 1))
+        p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        if not self.pontos:
+            p.setPen(QColor(t["texto_secundario"]))
+            p.drawText(self.rect().adjusted(8, 8, -8, -8), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                       self.aviso or "Seção indisponível")
+            return
+        xs, ys = [q[0] for q in self.pontos], [q[1] for q in self.pontos]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        for fx, fy, fa, fb in self.furos:                      # aberturas dentro do enquadramento
+            xs += [fx - fa / 2, fx + fa / 2]
+            ys += [fy - fb / 2, fy + fb / 2]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        margem = 34.0
+        esc = min((self.width() - 2 * margem) / max(x1 - x0, 1e-9), (self.height() - 2 * margem) / max(y1 - y0, 1e-9))
+        cx, cy = self.width() / 2.0 - esc * (x0 + x1) / 2.0, self.height() / 2.0 + esc * (y0 + y1) / 2.0
+        tela = lambda x, y: QPointF(cx + esc * x, cy - esc * y)          # noqa: E731
+        from estructo.puncao.calcpunc import parametros as pm
+        folga = 12.0
+        caixa = QRectF(tela(x0, y1), tela(x1, y0)).adjusted(-folga, -folga, folga, folga)
+        borda = QPen(QColor(t["vermelho"]), 2, Qt.PenStyle.DashLine)
+        p.setPen(borda)
+        for lado, (a, b) in {pm.ESQUERDA: (caixa.topLeft(), caixa.bottomLeft()),
+                             pm.DIREITA: (caixa.topRight(), caixa.bottomRight()),
+                             pm.SUPERIOR: (caixa.topLeft(), caixa.topRight()),
+                             pm.INFERIOR: (caixa.bottomLeft(), caixa.bottomRight())}.items():
+            if lado in self.livres:
+                p.drawLine(a, b)
+        p.setPen(QPen(QColor(t["texto"]), 1.5))
+        p.setBrush(QBrush(QColor(t["hachura_corte"])))
+        p.drawPolygon(QPolygonF([tela(x, y) for x, y in self.pontos]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(t["texto_secundario"]), 1, Qt.PenStyle.DashLine))
+        for fx, fy, fa, fb in self.furos:
+            p.drawRect(QRectF(tela(fx - fa / 2, fy + fb / 2), tela(fx + fa / 2, fy - fb / 2)))
+        o = tela(0.0, 0.0)
+        p.setPen(QPen(QColor(t["petroleo"]), 1.5))
+        p.drawLine(o, o + QPointF(26.0, 0.0))
+        p.drawLine(o, o - QPointF(0.0, 26.0))
+        p.drawText(o + QPointF(29.0, 4.0), "x")
+        p.drawText(o - QPointF(3.0, 30.0), "y")
+        p.drawEllipse(o, 3.0, 3.0)
+        if self.livres:
+            p.setPen(QColor(t["vermelho"]))
+            p.drawText(QRectF(4, 2, self.width() - 8, 16), Qt.AlignmentFlag.AlignRight, "--- borda livre")
 
 
 _numero = campo_numero
@@ -68,13 +144,13 @@ class CalculadoraPuncao(QWidget):
         d = cp.DadosPuncaoIsolada()
 
         self.nome = QLineEdit(d.nome)
-        self.circular = QCheckBox("Pilar circular (só interno)")
+        self.forma = QComboBox()
+        self.forma.setObjectName("formaPilarPuncao")
+        self.forma.addItems(FORMAS)
+        self.forma.setToolTip("Circular só interno (CalcPunc); L, U e T pelo polígono circunscrito (19.5.2.6)")
         self.b = _numero(0.10, 5.0, d.b, 3, "m")
         self.h = _numero(0.10, 5.0, d.h, 3, "m")
         self.diametro = _numero(0.10, 5.0, 0.40, 3, "m")
-        self.diametro.setEnabled(False)
-        self.circular.toggled.connect(self._forma)
-        self.em_l = QCheckBox("Pilar em L (b e h totais)")
         self.tx = _numero(0.05, 5.0, 0.20, 3, "m")
         self.tx.setToolTip("Aba vertical do L, medida em x")
         self.ty = _numero(0.05, 5.0, 0.20, 3, "m")
@@ -82,9 +158,12 @@ class CalculadoraPuncao(QWidget):
         self.orientacao = QComboBox()
         self.orientacao.addItems(("NE", "NO", "SO", "SE"))
         self.orientacao.setToolTip("Quadrante da reentrância do L")
-        for w in (self.tx, self.ty, self.orientacao):
-            w.setEnabled(False)
-            self.em_l.toggled.connect(w.setEnabled)
+        self.esp_alma = _numero(0.05, 5.0, d.esp_alma, 3, "m")
+        self.esp_abas = _numero(0.05, 5.0, d.esp_abas, 3, "m")
+        self.lado = QComboBox()
+        for chave in cp.LADOS:
+            self.lado.addItem(NOME_LADO[chave], chave)
+        self.croqui = CroquiSecao()
         self.furos = QTableWidget(0, 4)
         self.furos.setObjectName("tabelaFurosPuncao")
         self.furos.setHorizontalHeaderLabels(("xc (m)", "yc (m)", "Largura x (m)", "Altura y (m)"))
@@ -165,10 +244,12 @@ class CalculadoraPuncao(QWidget):
         nota_cargas.setWordWrap(True)
         nota_cargas.setObjectName("textoSecundario")
         self.secoes = {
-            "Pilar": secao("Pilar", "⬡", (("Nome", self.nome), (None, self.circular), ("b (ao longo de x)", self.b),
+            "Pilar": secao("Pilar", "⬡", (("Nome", self.nome), ("Forma", self.forma), ("b (ao longo de x)", self.b),
                                           ("h (ao longo de y)", self.h), ("Diâmetro", self.diametro),
-                                          (None, self.em_l), ("Aba tx", self.tx), ("Aba ty", self.ty),
-                                          ("Reentrância", self.orientacao), ("Posição", self.posicao))),
+                                          ("Aba tx", self.tx), ("Aba ty", self.ty),
+                                          ("Reentrância", self.orientacao), ("Espessura da alma", self.esp_alma),
+                                          ("Espessura das abas", self.esp_abas), ("Boca do U", self.lado),
+                                          ("Posição", self.posicao), (None, self.croqui))),
             "Laje": secao("Laje", "▭", (("Espessura h", self.h_laje), ("Cobrimento", self.cobrimento),
                                         ("fck", self.fck), ("ρx (flexão)", self.rho_x), ("ρy (flexão)", self.rho_y),
                                         ("Ø do negativo", self.phi_flexao), (None, self.d_informado),
@@ -267,7 +348,14 @@ class CalculadoraPuncao(QWidget):
             w.currentIndexChanged.connect(self._entrada_mudou)
         self.cargas.itemChanged.connect(self._entrada_mudou)
         self.furos.itemChanged.connect(self._entrada_mudou)
+        self.furos.itemChanged.connect(self._atualizar_croqui)
         self.nome.textEdited.connect(self._entrada_mudou)
+        self.forma.currentIndexChanged.connect(self._forma)
+        for w in entrada.findChildren(QDoubleSpinBox):
+            w.valueChanged.connect(self._atualizar_croqui)
+        for w in (self.forma, self.orientacao, self.lado, self.posicao):
+            w.currentIndexChanged.connect(self._atualizar_croqui)
+        self._forma()
         self.calcular()
         aplicar_estilo(self)
 
@@ -278,11 +366,13 @@ class CalculadoraPuncao(QWidget):
         for j, v in enumerate((0.60, 0.0, 0.20, 0.20)):
             self.furos.setItem(i, j, QTableWidgetItem(un.formatar_numero(v, 2)))
         self._entrada_mudou()
+        self._atualizar_croqui()
 
     def _tirar_furo(self) -> None:
         if self.furos.rowCount():
             self.furos.removeRow(self.furos.rowCount() - 1)
             self._entrada_mudou()
+            self._atualizar_croqui()
 
     def _aberturas(self) -> list[tuple[float, float, float, float]]:
         saida = []
@@ -294,16 +384,41 @@ class CalculadoraPuncao(QWidget):
                 raise ValueError(f"abertura da linha {i + 1}: {erro}") from erro
         return saida
 
-    def _forma(self, circular: bool) -> None:
-        self.em_l.setEnabled(not circular)
-        if circular:
-            self.em_l.setChecked(False)
-        self.diametro.setEnabled(circular)
-        self.b.setEnabled(not circular)
-        self.h.setEnabled(not circular)
+    def _forma(self, *_args) -> None:
+        """Mostra só os campos da forma escolhida (P.12b8); circular fica interno, como no CalcPunc."""
+        forma = self.forma.currentText()
+        circular = forma == "Circular"
+        form = self.secoes["Pilar"].findChild(QFormLayout)
+        visiveis = {self.b: not circular, self.h: not circular, self.diametro: circular,
+                    self.tx: forma == "Em L", self.ty: forma == "Em L", self.orientacao: forma == "Em L",
+                    self.esp_alma: forma in ("Em U", "Em T"), self.esp_abas: forma in ("Em U", "Em T"),
+                    self.lado: forma in ("Em U", "Em T")}
+        for w, ver in visiveis.items():
+            form.setRowVisible(w, ver)
+        rotulo_abas = form.labelForField(self.esp_abas)
+        rotulo_lado = form.labelForField(self.lado)
+        if rotulo_abas is not None:
+            rotulo_abas.setText("Espessura da mesa" if forma == "Em T" else "Espessura das abas")
+        if rotulo_lado is not None:
+            rotulo_lado.setText("Mesa do T" if forma == "Em T" else "Boca do U")
+        self.esp_abas.setToolTip("Mesa do T" if forma == "Em T" else "As duas abas do U, iguais")
         if circular:
             self.posicao.setCurrentIndex(0)
         self.posicao.setEnabled(not circular)
+        self._atualizar_croqui()
+
+    def _atualizar_croqui(self, *_args) -> None:
+        if not hasattr(self, "croqui"):
+            return
+        try:
+            d = self.dados(com_tabelas=False)
+            try:
+                furos = self._aberturas()
+            except ValueError:
+                furos = []
+            self.croqui.definir(cp.contorno_da_secao(d), pm.POSICOES[d.posicao], furos=furos)
+        except ValueError as erro:
+            self.croqui.definir([], frozenset(), f"⚠ {erro}")
 
     def _linha_carga(self, c: cp.CarregamentoPuncao) -> None:
         i = self.cargas.rowCount()
@@ -337,14 +452,18 @@ class CalculadoraPuncao(QWidget):
                                                un.para_interna(my, "momento", self.u_momento)))
         return saida
 
-    def dados(self) -> cp.DadosPuncaoIsolada:
-        circ = self.circular.isChecked()
+    def dados(self, com_tabelas: bool = True) -> cp.DadosPuncaoIsolada:
+        """Os dados digitados; `com_tabelas=False` deixa de fora aberturas e carregamentos (croqui da seção)."""
+        forma = self.forma.currentText()
+        circ, em_l = forma == "Circular", forma == "Em L"
+        u_t = forma[-1] if forma in ("Em U", "Em T") else None
         return cp.DadosPuncaoIsolada(
             nome=self.nome.text().strip() or "P1", b=self.b.value(), h=self.h.value(),
             diametro=self.diametro.value() if circ else None, posicao=self.posicao.currentData(),
-            tx=self.tx.value() if self.em_l.isChecked() else None,
-            ty=self.ty.value() if self.em_l.isChecked() else None, orientacao=self.orientacao.currentText(),
-            furos=self._aberturas(),
+            tx=self.tx.value() if em_l else None,
+            ty=self.ty.value() if em_l else None, orientacao=self.orientacao.currentText(),
+            forma=u_t, esp_alma=self.esp_alma.value(), esp_abas=self.esp_abas.value(), lado=self.lado.currentData(),
+            furos=self._aberturas() if com_tabelas else [],
             h_laje=self.h_laje.value(), cobrimento=self.cobrimento.value(), fck=self.fck.value(),
             rho_x=self.rho_x.value(), rho_y=self.rho_y.value(), phi_flexao=self.phi_flexao.currentData(),
             dx=self.dx.value() if self.d_informado.isChecked() else None,
@@ -352,7 +471,8 @@ class CalculadoraPuncao(QWidget):
             pos_phi=self.pos_phi.currentData() if self.com_positiva.isChecked() else None,
             pos_s=self.pos_s.value() if self.com_positiva.isChecked() else None,
             armadura=self.armadura.currentText(), phi=self.phi.currentData(), gama_f=self.gama_f.value(),
-            fyk=self.fyk.value(), carregamentos=self._carregamentos())
+            fyk=self.fyk.value(),
+            carregamentos=self._carregamentos() if com_tabelas else [cp.CarregamentoPuncao()])
 
     # ------------------------------------------------------------------------------------------------- cálculo
     def calcular(self) -> bool:
@@ -362,6 +482,7 @@ class CalculadoraPuncao(QWidget):
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
+            self._limpar_resultado(str(erro))
             return False
         self.erro.setText("")
         self.resultado = pp
@@ -398,6 +519,22 @@ class CalculadoraPuncao(QWidget):
                  "não atende: " + ("; ".join(pp.erros) or "τSd > τRd em algum contorno"))
         self.estado.definir(ATUALIZADO, texto, nao_atende=not pp.ok)
         return True
+
+    def _limpar_resultado(self, motivo: str) -> None:
+        """P.12b8: sem cálculo válido, a direita não mostra o resultado anterior como se fosse destes dados."""
+        self.resultado = None
+        self.cabecalho_resumo.setText("Sem resultado para os dados atuais.")
+        self.tabela.setRowCount(0)
+        self.mensagens.clear()
+        self.mensagens.addItem(f"Erro: {motivo}")
+        self.memoria.setPlainText("")
+        if self.vista is not None:
+            self.vista.setParent(None)
+            self.vista.deleteLater()
+        self.documento = None
+        self.vista = QLabel("Detalhe indisponível: corrija os dados e clique em Calcular (F5).")
+        self.vista.setWordWrap(True)
+        self._lugar_desenho.addWidget(self.vista)
 
     def _desenhar(self, pp) -> None:
         from estructo.aplicacoes import puncao_desenho as pd

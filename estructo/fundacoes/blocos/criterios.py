@@ -39,6 +39,7 @@ class ParametrosBlocos:
     altura_min: float = 0.40            # m, aviso (D-653)
     flexivel: str = "automático (D-211)"   # Q.7, D-650: "automático (D-211)", "só bielas e tirantes", "sempre pelo sólido"
     estacas_comprimento: float = 12.0   # m, D-255: comprimento da estaca sem comprimento (rigidez axial do flexível)
+    gama_solo: float = 18.0             # kN/m³, Q.4d (D-700): solo sobre o topo do bloco
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -107,7 +108,7 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "tg_altura": "blocos_tg_altura", "estacas_bloco_maior": "blocos_estacas_bloco_maior",
            "folgas_3d": "blocos_folgas_3d", "embutimento_min": "blocos_embutimento_min",
            "altura_min": "blocos_altura_min", "flexivel": "blocos_flexivel",
-           "estacas_comprimento": "estacas_comprimento"}
+           "estacas_comprimento": "estacas_comprimento", "gama_solo": "blocos_gama_solo"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

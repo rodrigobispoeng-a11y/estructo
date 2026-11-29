@@ -47,6 +47,9 @@ class VigaProcessada:
     armacao: am.ArmacaoViga | None = None
     flechas: tuple = ()
     erro: str | None = None
+    # D-1013 (T.5N2d): o Estructo não dimensionou a viga (o motivo), mas ela tem a armadura do TQS e sai no detalhe com
+    # ela; a Central recebe o erro e nenhum dimensionamento
+    erro_calculo: str | None = None
     # viga protendida (W, 23/11/2026): `protensao.processamento.ProtensaoDaViga` com o resultado do VigaCalc; a passiva
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
     protensao: object = None
@@ -57,6 +60,8 @@ class VigaProcessada:
         return self.erro is None and self.dimensionamento is not None
 
     def resultado_central(self, pavimento_id: str) -> ResultadoVigaEdificio:
+        if self.erro_calculo is not None:
+            return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro)
 
 
@@ -285,11 +290,14 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         try:
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
         except ValueError as erro:                       # ErroDimensionamento e os erros de entrada dos motores
-            if not getattr(v, "armadura_tqs", None):
+            if not getattr(v, "armadura_tqs", None) or not _tem_torcao(vp.esforco):
                 raise
             # D-1013 (T.5N2d): a viga com a armadura do TQS sai com o detalhe dele mesmo quando o Estructo não a
-            # dimensiona (Guilherme-Anna: torção nas vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O dimensionamento
-            # sem a torção serve só para montar o desenho; o aviso diz que o cálculo não confere a armadura do TQS
+            # dimensiona por causa da torção (Guilherme-Anna: vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O erro
+            # continua no resultado da viga (Central, `erro_calculo`); o dimensionamento sem a torção serve só para
+            # montar o desenho (cortes), que sai sem as exigências do cálculo (`viga_desenho.documento(sem_calculo=)`),
+            # que seriam contra a segurança
+            vp.erro_calculo = str(erro)
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, _sem_torcao(vp.esforco), par)
             vp.avisos.append(f"não dimensionada pelo Estructo ({erro}); detalhe com a armadura do TQS, sem a "
                              "conferência do cálculo (D-1013)")
@@ -307,7 +315,12 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
         vp.erro = str(erro)
         return
-    vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+    if vp.erro_calculo is None:
+        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+
+
+def _tem_torcao(esforco: EsforcoViga) -> bool:
+    return any(abs(t) > 1e-9 for d in esforco.diagramas for t in d.t)
 
 
 def _sem_torcao(esforco: EsforcoViga) -> EsforcoViga:

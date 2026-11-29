@@ -1398,9 +1398,11 @@ def _referencia_estribo(res, e) -> dict:
 
 
 def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
-              estribos_no_gabarito: bool = False) -> dd.DocumentoDesenho:
+              estribos_no_gabarito: bool = False, sem_calculo: bool = False) -> dd.DocumentoDesenho:
     """Documento "armadura_viga" da viga `res` (`dimensionamento.ResultadoViga`) com a armação `arm` (V.6).
-    `estribos_no_gabarito`: as linhas dos estribos também dentro da viga (critério de 18/11/2026)."""
+    `estribos_no_gabarito`: as linhas dos estribos também dentro da viga (critério de 18/11/2026). `sem_calculo`
+    (D-1013): a viga importada do TQS que o Estructo não dimensionou; `res` serve só à geometria e o editor não recebe
+    as exigências do cálculo (estribos e As das seções)."""
     v = _Viga(res, arm)
     d, ent = v.d, v.ent
     nome = nome or ent.nome or ent.viga_id
@@ -1519,12 +1521,12 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      # janela da faixa como a do TQS V26 (28/11/2026): ramos, tipo e a referência do cálculo
                      ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_de(e),
                                               "ramos": e.ramos, "tipo": "Em C" if e.em_c else "Fechado" if e.fechado
-                                              else "Normal", **_referencia_estribo(res, e)}
+                                              else "Normal", **({} if sem_calculo else _referencia_estribo(res, e))}
                                              for e in arm.estribos if not e.suspensao and e.papel != "interno"],
                      # «Impor bitola» (TQS V26, 28/11/2026): as seções da flexão, a As delas (cm²) e a bitola do cálculo
                      SECOES_DA_APLICACAO: [{"rotulo": sf.rotulo, "as": sf.resultado.as_adotada,
                                             "positivo": not sf.rotulo.startswith("Apoio") and "negativo" not in sf.rotulo,
-                                            "phi_calculo": v.par.phi_long} for sf in res.flexao
+                                            "phi_calculo": v.par.phi_long} for sf in (() if sem_calculo else res.flexao)
                                            # a viga de coroamento da cortina vem sem cálculo de flexão (29/11/2026)
                                            if getattr(sf, "resultado", None) is not None],
                      # armadura lateral no editor (pedido de 23/11/2026): a pele por marca, para o duplo clique

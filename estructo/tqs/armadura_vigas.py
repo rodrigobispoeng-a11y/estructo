@@ -127,7 +127,7 @@ def origem_do_desenho(entrada) -> float:
     primeiro = min(entrada.apoios, key=lambda a: a.s0)
     if primeiro.s0 > entrada.s_inicio + BALANCO_MIN:
         return entrada.s_inicio
-    return entrada.apoios[0].centro
+    return primeiro.centro
 
 
 def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: float = 2.5) -> am.ArmacaoViga:

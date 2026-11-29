@@ -167,9 +167,18 @@ def test_viga_do_tqs_que_o_estructo_nao_dimensiona_sai_com_aviso(monkeypatch):
         return original(entrada, esforco, par)
 
     monkeypatch.setattr(dm, "dimensionar_viga", falha_com_torcao)
+    monkeypatch.setattr(pr, "_tem_torcao", lambda _esf: True)
     _p, _e, vp = _processado(FERROS_V204)
     assert chamadas[1] is True                                     # 2ª vez sem a torção, só para o desenho
     assert any("não dimensionada pelo Estructo" in a and "D-1013" in a for a in vp.avisos)
+    # o erro continua no resultado (Central) e o desenho não leva exigência do cálculo sem a torção
+    central = vp.resultado_central("p")
+    assert central.dimensionamento is None and "17.5.1.4.1" in central.erro
+    from estructo.aplicacoes import viga_desenho as vd
+    doc = vd.documento(vp.dimensionamento, vp.armacao, "V1", sem_calculo=True)
+    assert {o.ferro.marca for o in doc.objetos if o.ferro is not None} == set(range(1, 8))
+    assert all("por_ramo" not in f for f in doc.aplicacao[vd.ESTRIBOS_DA_APLICACAO])
+    assert doc.aplicacao[vd.SECOES_DA_APLICACAO] == []
     chamadas.clear()
     proj, edf, ter, v = caso(q=20.0)                               # sem a armadura do TQS, o erro continua
     vp2 = pr.processar_pavimento(proj, edf, ter.id, servico=False).vigas[v.id]

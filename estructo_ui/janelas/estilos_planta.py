@@ -18,6 +18,7 @@ from estructo.estilo_planta import FAIXAS, TIPOS_LINHA, EstiloPlanta
 from estructo.modelo import Projeto
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 # cores de CAD mais usadas nos eixos; "Cor do tema" segue a vista clara ou escura
 CORES_EIXO = (("Cor do tema", ""), ("Vermelho", "#FF0000"), ("Amarelo", "#FFFF00"), ("Verde", "#00FF00"),
@@ -53,7 +54,7 @@ class JanelaEstilosPlanta(QDialog):
         aviso = QLabel("Medidas em mm no papel: o desenho acompanha a escala da vista. Textos, linhas e estilos de "
                        "vista entram nesta central nas próximas etapas.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         caixa = QGroupBox("Eixos de locação")
         form = QFormLayout(caixa)

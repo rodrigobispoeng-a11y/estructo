@@ -211,8 +211,11 @@ class GamaZ:
     avisos: tuple[str, ...]
 
 
-def _pontas(snap, b):
-    offs = {o.id: o.vetor for o in snap.offsets}
+def _pontas(snap, b, offs=None):
+    """Pontas da barra (ponto com o offset, nó, vetor do offset). `offs` ({id: vetor}) pronto evita refazer o mapa dos
+    offsets a cada barra (PG.15: no γz, 3,5 milhões de chamadas no edifício de teste do TQS)."""
+    if offs is None:
+        offs = {o.id: o.vetor for o in snap.offsets}
     out = []
     for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
         n = snap.no(no)
@@ -235,6 +238,14 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     cu = deslocamentos if deslocamentos is not None else c
     rc = cm.combinar(resultados, cu)
     barras = {b.id: b for b in snap.barras}
+    offs = {o.id: o.vetor for o in snap.offsets}
+    pontas: dict = {}
+
+    def pontas_de(bid):          # PG.15: as mesmas pontas de `_pontas`, uma vez por barra
+        r = pontas.get(bid)
+        if r is None:
+            r = pontas[bid] = _pontas(snap, barras[bid], offs)
+        return r
     fatores = dict(c.parcelas)
     z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
     termos = []                                      # (fator, ponto i, ponto j, uI, uJ, a, b, F ou q, concentrada?)
@@ -248,7 +259,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     hx = sum(f * v[0] for f, _n, v in nodais)
     hy = sum(f * v[1] for f, _n, v in nodais)
     for f, bid, trecho, v, conc in termos:
-        (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[bid])
+        (pi, _ni, _oi), (pj, _nj, _oj) = pontas_de(bid)
         L = math.dist(pi, pj)
         comp = 1.0 if conc else ((trecho[1] - trecho[0]) if trecho else L)
         hx += f * v[0] * comp
@@ -265,17 +276,26 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     eixos_de = next(iter(resultados.values())).eixos
     lineares: set[str] = set()
 
+    ja: dict = {}             # PG.15: (barra, x, lado) → o mesmo valor do S.4b (cada caso de carga da barra repete os
+    #                           pontos de Gauss); a barra que passa a linear não consulta mais, como na conta direta
+
     def u_na(bid, x, lado, ui, uj, L):
         """Deslocamento horizontal na direção d no ponto x da barra (S.4b; linear se recusado)."""
         if bid not in lineares:
+            chave = (bid, x, lado)
+            r = ja.get(chave)
+            if r is not None:
+                return r
             try:
                 loc = cm.deslocamento_combinado(snap, resultados, cu, cm.Estacao(bid, x, lado))
                 e = eixos_de[bid]
                 g = [sum(loc[k] * e[k][j] for k in range(3)) for j in range(2)]
-                return g[0] * d[0] + g[1] * d[1]
+                r = ja[chave] = g[0] * d[0] + g[1] * d[1]
+                return r
             except ValueError:
                 lineares.add(bid)
-        return sum((ui[k] + (uj[k] - ui[k]) * x / L) * d[k] for k in range(2))
+        # o mesmo que sum(... for k in range(2)): 0 + termo 0 + termo 1, na mesma ordem (PG.15)
+        return 0 + (ui[0] + (uj[0] - ui[0]) * x / L) * d[0] + (ui[1] + (uj[1] - ui[1]) * x / L) * d[1]
 
     cortes_da_barra: dict[str, list[float]] = {}
     for x in snap.cargas_concentradas:
@@ -285,11 +305,14 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         if x.caso in fatores and x.trecho is not None:
             cortes_da_barra.setdefault(x.barra_id, []).extend(x.trecho)
     gauss = ((-math.sqrt(3 / 5), 5 / 9), (0.0, 8 / 9), (math.sqrt(3 / 5), 5 / 9))
+    da_barra: dict = {}
     for f, bid, trecho, v, conc in termos:
-        (pi, ni, oi), (pj, nj, oj) = _pontas(snap, barras[bid])
-        L = math.dist(pi, pj)
-        ui = _deslocamento(rc.deslocamentos[ni], oi)
-        uj = _deslocamento(rc.deslocamentos[nj], oj)
+        r = da_barra.get(bid)
+        if r is None:            # PG.15: pontas, comprimento e deslocamentos das pontas, uma vez por barra (mesmos valores)
+            (pi, ni, oi), (pj, nj, oj) = pontas_de(bid)
+            r = da_barra[bid] = (pi, pj, math.dist(pi, pj), _deslocamento(rc.deslocamentos[ni], oi),
+                                 _deslocamento(rc.deslocamentos[nj], oj))
+        pi, pj, L, ui, uj = r
         a, b = trecho if trecho else (0.0, L)
         horiz = v[0] * d[0] + v[1] * d[1]
         vert = -v[2]
@@ -303,7 +326,10 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
             pontos = sorted({a, b, *(t for t in cortes_da_barra.get(bid, ()) if a < t < b)})
             for x0, x1 in zip(pontos, pontos[1:]):
                 meio, meia = (x0 + x1) / 2, (x1 - x0) / 2
-                dm += f * vert * meia * sum(w * u_na(bid, meio + g * meia, "dir", ui, uj, L) for g, w in gauss)
+                (g0, w0), (g1, w1), (g2, w2) = gauss       # a soma de `sum` sobre os 3 pontos, na mesma ordem (PG.15)
+                dm += f * vert * meia * (0 + w0 * u_na(bid, meio + g0 * meia, "dir", ui, uj, L)
+                                         + w1 * u_na(bid, meio + g1 * meia, "dir", ui, uj, L)
+                                         + w2 * u_na(bid, meio + g2 * meia, "dir", ui, uj, L))
     for f, no, v in nodais:     # força nodal: no ponto do nó, com o deslocamento dele (o momento de transporte da
         # transferência não entra no ΔM: é constante, não gira com o deslocamento horizontal, hipótese do γz)
         n = snap.no(no)

@@ -108,15 +108,60 @@ def test_viga_inclinada_no_pilar_em_l_tem_regra():
     v = next(v for v in s.vinculos if v.origem[0].elemento_id == ed.pilares[0].id)
     k = _molas(s, v)
     assert k[("UZ", "UZ")] == pytest.approx(ECS * 0.14 / 3.0, rel=1e-9)
-    n = s.no(v.no)
-    t = (4.0 / math.hypot(4.0, 2.5), 2.5 / math.hypot(4.0, 2.5))
-    capo, lapo = grelha.cordas_no_apoio(L_POLIGONO, (n.x, n.y), t)
-    k_t = 4 * ECS * capo * lapo ** 3 / 12 / 3.0 / 4
+    # conta à mão: a reta y = 0,625·x (pelo canto do P1) entra pela face x = −0,25 (y = −0,15625) e sai no canto
+    # (0; 0) da aba de baixo: Capo = 0,25·√(1 + 0,625²) = 0,29481. Meio M = (−0,125; −0,078125); a perpendicular
+    # n = (−sen θ; cos θ), sen θ = 0,625/√(1,390625), corta o fundo y = −0,20 em μ = −0,121875/cos θ e a face x = −0,25
+    # em μ = 0,125/sen θ (y = 0,1219, dentro da aba vertical): Lapo = 0,121875/cos θ + 0,125/sen θ
+    raiz = math.sqrt(1 + 0.625 ** 2)
+    cos_t, sen_t = 1 / raiz, 0.625 / raiz
+    capo = 0.25 * raiz
+    lapo = 0.121875 / cos_t + 0.125 / sen_t
+    assert capo == pytest.approx(0.29481, abs=1e-5) and lapo == pytest.approx(0.37958, abs=1e-5)
+    k_t = 4 * ECS * capo * lapo ** 3 / 12 / 3.0 / 4      # (abaixo do I da L inteira em torno da viga)
     k_n = 4 * ECS * min(0.20, lapo) * capo ** 3 / 12 / 3.0 / 4
     assert k[("RX", "RX")] + k[("RY", "RY")] == pytest.approx(k_t + k_n, rel=1e-9)
     assert k[("RX", "RX")] * k[("RY", "RY")] - k[("RX", "RY")] ** 2 == pytest.approx(k_t * k_n, rel=1e-9)
     g = cargas.carregar_grelha(proj, ed, s, cob.id)
     assert not any(d.codigo == "S2-MOLA-REGRA" for d in ss.capacidades(g, "PP")[0])
+
+
+def _giros(k):
+    """Traço e determinante do bloco de giros (invariantes ao girar o conjunto em planta) e a mola em Z."""
+    rx, ry, rxy = k[("RX", "RX")], k[("RY", "RY")], k.get(("RX", "RY"), 0.0)
+    return rx + ry, rx * ry - rxy ** 2, k[("UZ", "UZ")]
+
+
+def test_pilar_em_t_girado_com_a_viga_no_eixo_mantem_a_mola():
+    """Revisão do S.3h: a T (mesa 0,60 × 0,20, alma 0,80 de altura total e 0,20, simétrica em torno da alma) com a viga
+    ao longo da mesa tem Iyz = 0 nos eixos da viga, girada ou não: a mola é a mesma (regra do pilar inteiro, D-183).
+    Antes, a viga fora de X e Y levava às cordas (Capo 0,60 × Lapo 0,80, 1,9 vez o I do pilar inteiro)."""
+    def molas(angulo, fim):
+        proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
+        cob.lajes.clear()
+        p1 = ed.pilares[0]
+        p1.forma, p1.angulo = "Em T", angulo
+        for lc in p1.lances:
+            el.definir_abas(p1, lc, [(0.60, 0.20), (0.80, 0.20)])
+        cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), fim]))
+        s = _gerar(proj, ed, cob)
+        assert not any(d.codigo == "K3-G7-CORDAS" and d.elemento_id == p1.id for d in s.diagnosticos)
+        v = next(v for v in s.vinculos if v.origem[0].elemento_id == p1.id)
+        return _giros(_molas(s, v))
+    reto = molas(0.0, (4.0, 0.0))
+    girado = molas(math.atan2(2.5, 4.0), (4.0, 2.5))
+    assert girado == pytest.approx(reto, rel=1e-6)
+
+
+def test_eixo_fora_do_pilar_em_l_bloqueia():
+    """O eixo da viga não corta a L (viga em y = 0,21, encostada pela largura na aba vertical, que vai até y = 0,20):
+    sem cordas, a mola fica sem fórmula, com aviso, e o solver bloqueia."""
+    proj, ed, cob, _laje = _com_l(_caso(plastifica=False, vigas=()))
+    cob.lajes.clear()
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(-0.15, 0.21), (4.0, 0.21)]))
+    s = _gerar(proj, ed, cob)
+    assert any(d.codigo == "K3-G7-POLIGONAL-FORA" for d in s.diagnosticos)
+    g = cargas.carregar_grelha(proj, ed, s, cob.id)
+    assert any(d.codigo == "S2-MOLA-REGRA" for d in ss.capacidades(g, "PP")[0])
 
 
 def _portico_l():

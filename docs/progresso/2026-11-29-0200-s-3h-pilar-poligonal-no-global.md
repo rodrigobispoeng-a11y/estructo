@@ -13,3 +13,4 @@
   inclinada como exemplo de bloqueio passaram ao eixo fora do pilar circular, que continua sem fórmula.
 - **Pendências:** conferência contra o TQS no CT-D6 (D-375). U e T com a viga no eixo de simetria continuam pela regra
   antiga (pilar inteiro), a conferir na mesma rodada.
+- **Revisão (29/11):** só o Iyz nos eixos da viga leva às cordas (a T girada com a viga no eixo mudava de mola) e o giro fica limitado ao do pilar inteiro; testes da viga a 32° com a conta à mão, da T girada e do eixo fora da L.

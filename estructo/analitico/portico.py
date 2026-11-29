@@ -806,8 +806,8 @@ class _Gerador:
         Leqv = mín(LEPMOV·bw; Lapo), Capo = dimensão do pilar na direção da viga, Lapo = a perpendicular, Σ(1/Lᵢ) dos
         lances do pilar que chegam ao nó (abaixo e acima), E_grelha/E_pórtico = 1/portico_fator_modulo (a grelha usa
         Ecs, D-261). O 0,75 e o 0,10 são medidos (todos os apoios do CT-D1 batem), sem fonte escrita do TQS. Pilar sem
-        eixo de simetria na direção da viga (L, U) ou viga inclinada num pilar poligonal: Capo e Lapo pelas cordas no apoio
-        (D-375, como a mola G7); viga inclinada em pilar retangular pelas cordas (T.1b3, D-795)."""
+        eixo de simetria na direção da viga (L, U): Capo e Lapo pelas cordas no apoio (D-375, como a mola G7); viga
+        inclinada em pilar retangular pelas cordas (T.1b3, D-795)."""
         from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
         lepmov, redmol = self.p("portico_lepmol"), self.p("portico_redmol")
         texto = "P1: trecho de 0,10 m com a inércia do pilar equivalente (medida no CT-D1, D-188)"
@@ -822,11 +822,10 @@ class _Gerador:
         pr = sec.propriedades_poligono(locais)
         inclinada = gr._inclinacao_no_retangulo(poli, t)
         cordas = None
-        circular = getattr(self.pilares_por_id.get(est.pilar_id), "forma", "") == "Circular"
-        if inclinada is None and (abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz)
-                                  or abs(t[0] * t[1]) > gr.INCLINACAO_TOLERADA and not circular):
-            # D-375: pilar poligonal sem simetria nos eixos da viga (L, U girado) ou viga inclinada nele: Capo e Lapo
-            # pelas cordas no apoio, a mesma regra da mola G7 da grelha (`grelha.cordas_no_apoio`)
+        if inclinada is None and abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz):
+            # D-375: pilar poligonal sem simetria nos eixos da viga (L, U): Capo e Lapo pelas cordas no apoio, a mesma
+            # regra da mola G7 da grelha (`grelha.cordas_no_apoio`); só o Iyz nos eixos da viga decide, para a ligação
+            # não mudar com o giro do conjunto
             cordas = gr.cordas_no_apoio(poli, _ponto_em(eixo, s), t)
             if cordas is None:
                 self.aviso("K2-P1-SEM-FORMULA", f"{viga.nome} no {est.pilar_nome}: o eixo da viga não corta o pilar "

@@ -188,8 +188,78 @@ def plantas(r: LajeIsoladaResolvida) -> list:
                                       pavimento=pav.id).valor).split(":")[1])
     titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, ed.norma, edificio=ed.id, pavimento=pav.id).valor)
     ed, pav = _so_a_laje(ed, pav, lp)
+    lados = [lado for lado, a in lp.painel.apoios.items() if getattr(a, "vizinha", None)]
     docs = []
     for face in (dm.INFERIOR, dm.SUPERIOR):  # positiva primeiro, como no TQS
         if any(p.face == face for p in lp.armacao.posicoes):
-            docs.append(ld.documento(ed, pav, [lp], face, escala, titulos))
+            doc = ld.documento(ed, pav, [lp], face, escala, titulos)
+            _continuidade_na_forma(doc, lp.painel, lados, escala)
+            docs.append(doc)
     return docs
+
+
+# P.12c-laje6 (pedido do Eng. Rodrigo de 29/11/2026 09h30 Cuiabá): o lado contínuo mostra que a laje continua além da
+# viga comum: as faces das vigas do contorno seguem para fora e terminam numa linha de interrupção (ruptura em
+# zigue-zague, NBR 8403, linha fina), além da ponta dos ferros e dos textos que passam da viga.
+FOLGA_INTERRUPCAO_MM = 5.0        # da ponta do que já está desenhado até a linha de interrupção
+TRECHO_MINIMO_MM = 12.0           # trecho mínimo da vizinha, da face da viga até a interrupção
+PASSA_DA_FORMA_MM = 2.0           # a interrupção passa das linhas que corta
+ZIGUE_MM = 3.0                    # altura do zigue-zague
+
+
+def linha_de_interrupcao(a, b, mm: float) -> list:
+    """Pontos da linha de interrupção de `a` a `b` (m): reta com um zigue-zague no meio (NBR 8403, ruptura longa)."""
+    (ax, ay), (bx, by) = a, b
+    L = math.hypot(bx - ax, by - ay)
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    nx, ny = -uy, ux
+    m, z = L / 2, ZIGUE_MM * mm
+    pt = lambda t, k=0.0: (ax + ux * t + nx * k * z, ay + uy * t + ny * k * z)       # noqa: E731
+    return [pt(0.0), pt(m - z / 2), pt(m - z / 4, 1.0), pt(m + z / 4, -1.0), pt(m + z / 2), pt(L)]
+
+
+def _continuidade_na_forma(doc, pa, lados, escala: int) -> None:
+    """Nos `lados` contínuos, as linhas das faces das vigas perpendiculares seguem além da viga comum e terminam numa
+    linha de interrupção (nível da forma), depois de tudo o que já passa da viga (ferros, chamadas). Título e escala,
+    se ficarem por baixo da faixa de cima, sobem o mesmo tanto."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import documento as dd
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    if not lados:
+        return
+    mm = escala / 1000.0
+    b = max(a.b for a in pa.apoios.values())
+    topo = {ld.N_TITULO, ld.N_ESCALA}
+    caixas = [c for o in doc.objetos if o.nivel not in topo and (c := dd.caixa_objeto(o)) is not None]
+    xmin, ymin = min(c[0] for c in caixas), min(c[1] for c in caixas)
+    xmax, ymax = max(c[2] for c in caixas), max(c[3] for c in caixas)
+    folga, minimo, passa = FOLGA_INTERRUPCAO_MM * mm, TRECHO_MINIMO_MM * mm + b / 2, PASSA_DA_FORMA_MM * mm
+    fim = {"x0": pa.x0 - max(pa.x0 - xmin + folga, minimo), "x1": pa.x1 + max(xmax - pa.x1 + folga, minimo),
+           "y0": pa.y0 - max(pa.y0 - ymin + folga, minimo), "y1": pa.y1 + max(ymax - pa.y1 + folga, minimo)}
+    novos = []
+
+    def linha(pts, fechada=False):
+        novos.append(dd.ObjetoDesenho(nivel=ld.N_FORMA, primitiva=Primitiva(
+            "Polilinha" if len(pts) > 2 else "Linha", [tuple(p) for p in pts], fechada=fechada)))
+    for lado in lados:
+        f = fim[lado]
+        if lado[0] == "x":
+            face = pa.x1 + b / 2 if lado == "x1" else pa.x0 - b / 2
+            for y in (pa.y0 - b / 2, pa.y0 + b / 2, pa.y1 - b / 2, pa.y1 + b / 2):     # faces das vigas y0 e y1
+                linha([(face, y), (f, y)])
+            linha(linha_de_interrupcao((f, pa.y0 - b / 2 - passa), (f, pa.y1 + b / 2 + passa), mm))
+        else:
+            face = pa.y1 + b / 2 if lado == "y1" else pa.y0 - b / 2
+            for x in (pa.x0 - b / 2, pa.x0 + b / 2, pa.x1 - b / 2, pa.x1 + b / 2):     # faces das vigas x0 e x1
+                linha([(x, face), (x, f)])
+            linha(linha_de_interrupcao((pa.x0 - b / 2 - passa, f), (pa.x1 + b / 2 + passa, f), mm))
+    doc.objetos[:0] = novos                                   # por baixo do resto, como a forma
+    sobe = (fim["y1"] + passa + ld.ESPACO_TITULO_MM * mm - min(
+        (o.anotacao.pontos[0][1] for o in doc.objetos if o.nivel == ld.N_ESCALA and o.anotacao), default=math.inf)
+            if "y1" in lados else 0.0)
+    if sobe > 0:
+        for o in doc.objetos:
+            if o.nivel in topo and o.anotacao is not None:
+                o.anotacao.pontos = [(x, y + sobe) for x, y in o.anotacao.pontos]
+    if isinstance(getattr(doc, "aplicacao", None), dict) and "objetos" in doc.aplicacao:
+        doc.aplicacao["objetos"] = [o.id for o in doc.objetos]

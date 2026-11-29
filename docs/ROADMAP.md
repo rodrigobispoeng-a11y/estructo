@@ -619,10 +619,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] M.3a Sem tela: `processar` (global pelos motores validados, sem detalhamento, sem mexer no modelo) e
     `resultados_processamento` (resumo por elemento, desatualizado pelas assinaturas do plano); categoria
     Processamento no catálogo; com tela, recusado até o M.3b
-  - [ ] M.3b Com tela: `processar` pela janela de andamento (fora da linha da interface, Cancelar), resultados para a
-    Central pelo mesmo caminho do Processar
-  - [ ] M.3c Resultados por elemento: armadura adotada e calculada, esforços de cálculo e verificações de uma viga, um
-    pilar, uma sapata ou um bloco (unidades da borda: tf, cm)
+  - [x] M.3b Com tela: `processar` pela janela de andamento (fora da linha da interface, Cancelar), resultados para a
+    Central pelo mesmo caminho do Processar; cada ferramenta da IA na barra de estado e na «Atividade da IA» do painel
+  - [x] M.3c Resultados por elemento: `tabela_resultados` (vigas, pilares, sapatas, blocos) e `resultado_elemento`,
+    as mesmas linhas das telas «Resultados de …» (armadura, esforços de cálculo, verificações), forças em tf
 - [ ] M.4 Documentação pela IA (depois do G11A): detalhar elementos, listar e emitir folhas (DXF e PDF)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)

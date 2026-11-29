@@ -575,9 +575,15 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       `relatorio_combinacoes` e `explicar_*`; FAVt pelas hipóteses da D-370, critérios `favt_deslocamento_*`)
     - [x] S.11c3 Oráculo do γz pelo exemplo resolvido do IBRACON (vol. 2, 12.7.6), para fechar o S.11c
       (`estabilidade.gama_z_por_pisos` com as direções X e Y do livro, e o γz do pórtico igual ao tabular por piso)
-  - [ ] S.11d Deslocamentos horizontais no ELS (13.3: H/1700 no topo, h/850 entre pisos, 30 % do vento; IBRACON 12.7.7)
-  - [ ] S.11e P-Δ (G09): análise de 2ª ordem iterativa para γz acima de 1,3 e como alternativa ao 0,95·γz (RM2M1 do
-    TQS); oráculo de livro a escolher (Kimura, IBRACON)
+  - [x] S.11d Deslocamentos horizontais no ELS (13.3: H/1700 no topo, h/850 entre pisos, 30 % do vento; IBRACON 12.7.7)
+    (`estabilidade.deslocamentos_els` e `verificar_deslocamentos`, critério `els_fator_modulo`, D-371; tabela e explicação
+    na janela «Estabilidade global»)
+  - [ ] S.11e P-Δ (G09): análise de 2ª ordem para γz acima de 1,3 e como alternativa ao 0,95·γz (RM2M1 do TQS);
+    ADR-0015 (dois passos com rigidez geométrica, aprovado em 28/11/2026)
+    - [x] S.11e1 P-Δ por combinação e RM2M1 no relatório (`nucleo.rigidez_geometrica`, `analitico/p_delta.py`,
+      `estabilidade.com_p_delta`, critério `p_delta_aplicar`, coluna RM2M1 na janela; oráculo do balanço à mão; D-372)
+    - [ ] S.11e2 Esforços do P-Δ no dimensionamento no lugar do 0,95·γz (com o critério `analise_acoes_horizontais`,
+      D-368) e oráculo de pórtico de livro (McGuire, Gallagher e Ziemian, cap. 9); comparação com o PORALF (CT-11)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

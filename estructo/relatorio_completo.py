@@ -40,6 +40,7 @@ class Secao:
     titulo: str           # o que entra no sumário
     endereco: str         # a página da janela de Relatórios (ou «ocorrencias»)
     nivel: int = 1        # 1 = capítulo (sumário em negrito), 2 = elemento, 3 = lance
+    situacao: str = ""    # do elemento, por extenso no título («Viga V1 — ATENDE»), como o memorial
 
 
 @dataclass
@@ -71,7 +72,8 @@ def _paginas_dos_elementos(ctx, g, opcoes: Opcoes, numero: str) -> list[Secao]:
             continue
         k += 1
         rotulo = f"{el.nome}" + (f" — {el.local}" if el.local else "")
-        saida.append(Secao(f"{numero}.{k}", rotulo, endereco, 2))
+        situacao = SITUACAO_POR_EXTENSO.get(rr.ROTULO_SITUACAO.get(el.situacao, ""), "")
+        saida.append(Secao(f"{numero}.{k}", rotulo, endereco, 2, situacao))
         if g.chave == rgp.PILARES and opcoes.nivel == COMPLETO:
             for la in ctx.lances(el.elemento_id):
                 saida.append(Secao(f"{numero}.{k}.{la.numero}", f"Lance {la.numero}"
@@ -132,78 +134,212 @@ def pagina_ocorrencias(ctx) -> str:
 def pagina_da_secao(secao: Secao, ctx) -> str:
     if secao.endereco == "ocorrencias":
         return pagina_ocorrencias(ctx)
-    return rr.pagina(secao.endereco, ctx)
+    html = rr.pagina(secao.endereco, ctx)
+    if secao.endereco == "inicio":       # no papel o capítulo é a validação (o edifício já está no cabeçalho)
+        html = re.sub(r"<h1>.*?</h1>", "<h1>Validação por grupo</h1>", html, count=1, flags=re.S)
+        html = html.replace("<h2>Validação por grupo</h2>", "", 1).replace("<h2>Edifício</h2>",
+                                                                            "<h2>Relatórios do edifício</h2>", 1)
+    return html
 
 
 _LINHA_PDF = re.compile(r"<tr[^>]*>(?:(?!</tr>).)*acao:pdf_completo(?:(?!</tr>).)*</tr>", re.S)
 _ACAO = re.compile(r"<a\s[^>]*href=(['\"])acao:[^'\"]*\1[^>]*>.*?</a>", re.S)
 _NAVEGACAO = re.compile(r"<a\s[^>]*href=(['\"])(?:estructo:|#)[^'\"]*\1[^>]*>(.*?)</a>", re.S)
+_SO_LINKS = re.compile(r"<p[^>]*>(?:\s|&nbsp;|[|·]|<span[^>]*>\s*[|·]\s*</span>|<a\s[^>]*>(?:(?!</a>).)*</a>)*</p>",
+                       re.S)                     # barra de atalhos/navegação: no papel sai inteira
+_TABELA_COM_MOLDURA = re.compile(r"<table cellspacing='0'(?: cellpadding='\d+')?(?: width='100%')? "
+                                 r"style='border:1px solid #[0-9A-Fa-f]{6}'>")
 _SO_SEPARADORES = re.compile(r"<p[^>]*>(?:\s|&nbsp;|<span[^>]*>\s*[|·]\s*</span>|[|·])*</p>")
 _CLIQUE = re.compile(r"\s*Clique[^.<]*\.")
 _PRIMEIRO_H1 = re.compile(r"<h1>")
 
 
-def para_impressao(html: str, numero: str = "", estilo: str = "") -> str:
+# Padrão do memorial de cálculo da família (`desenho/memorial_pdf.py`, PADRAO-MEMORIAL-PDF; pedido do Eng. Rodrigo,
+# 29/11/2026 18h25 Cuiabá: «em PDF, quero o layout igual aos de memorial de cálculo»; 18h26: «as barras de
+# aproveitamento podem ficar coloridas»): monocromático, situação por extenso, cabeçalho de tabela cinza-claro.
+TEXTO, SECUNDARIA, FIO, CABECALHO = "#222222", "#444444", "#D8D8D8", "#F0F0F0"
+SITUACAO_POR_EXTENSO = {"OK": "ATENDE", "OK com avisos": "ATENDE COM AVISOS", "Não ok": "NÃO ATENDE",
+                        "Sem dimensionamento": "NÃO DIMENSIONADO"}
+_SELO = re.compile(r'<span style="color:#[0-9A-Fa-f]{6}; font-weight:600">(' +
+                   "|".join(re.escape(k) for k in SITUACAO_POR_EXTENSO) + r")</span>")
+_LEGENDA = re.compile(r"(<span style='color:#[0-9A-Fa-f]{6}'>)■</span>")      # a cor da legenda dos gráficos fica
+_BGCOLOR = re.compile(r"""\s*bgcolor=(['"])#[0-9A-Fa-f]{6}\1""")
+_HEX = re.compile(r"#[0-9A-Fa-f]{6}\b")
+
+
+def monocromatico(html: str) -> str:
+    """A página da tela no padrão do memorial: textos em cinza-escuro (secundários em cinza), fios cinza-claro, linhas
+    sem fundo alternado e a situação por extenso («ATENDE», «NÃO ATENDE»). Os gráficos (barras de aproveitamento,
+    roscas, croquis) são imagens cujas cores vêm no endereço do recurso, sem «#»: continuam coloridos, e a legenda
+    deles (■) também."""
+    t = _SELO.sub(lambda m: f"<b>{SITUACAO_POR_EXTENSO[m.group(1)]}</b>", html)
+    legendas: list[str] = []
+
+    def guardar(m):
+        legendas.append(m.group(1))
+        return f"\x00{len(legendas) - 1}\x00"
+    t = _LEGENDA.sub(guardar, t)
+    t = _BGCOLOR.sub("", t)
+    t = _TABELA_COM_MOLDURA.sub("<table class='m' cellspacing='0' width='100%'>", t)   # quadros viram tabela do memorial
+    cab = rr.COR["cabecalho"].upper()
+    t = re.sub(r"background(?:-color)?:\s*(#[0-9A-Fa-f]{6})",           # fundo de título de tabela fica cinza-claro
+               lambda m: "background:\x01" if m.group(1).upper() == cab else "background:transparent", t)
+    mapa = {rr.COR["secundario"].upper(): SECUNDARIA, rr.COR["borda"].upper(): FIO,
+            rr.COR["barra_fundo"].upper(): FIO, rr.COR["linha"].upper(): "#FFFFFF",
+            rr.COR["linha_alt"].upper(): "#FFFFFF"}
+    t = _HEX.sub(lambda m: mapa.get(m.group(0).upper(), TEXTO), t)
+    t = t.replace("\x01", CABECALHO)
+    return re.sub("\x00(\\d+)\x00", lambda m: legendas[int(m.group(1))] + "■</span>", t)
+
+
+_TABELA_T = re.compile(r"<table class='t'[^>]*>.*?</table>", re.S)
+_LINHA_TR = re.compile(r"<tr[^>]*>.*?</tr>", re.S)
+_CELULA = re.compile(r"<t([hd])([^>]*)>(.*?)</t\1>", re.S)
+
+
+def _sem_coluna_ver(html: str) -> str:
+    """Tira a última coluna «Ver» (o link para a vista 3D, que some no papel) das tabelas da tela; a linha de seção que
+    ocupa a largura toda perde uma coluna no colspan."""
+    def tabela(m):
+        t = m.group(0)
+        linhas = _LINHA_TR.findall(t)
+        if not linhas:
+            return t
+        cab = _CELULA.findall(linhas[0])
+        if not cab or re.sub(r"<[^>]+>", "", cab[-1][2]).strip() != "Ver":
+            return t
+
+        def linha(mt):
+            tr = mt.group(0)
+            cel = list(_CELULA.finditer(tr))
+            if len(cel) == 1:
+                return re.sub(r'colspan="(\d+)"', lambda c: f'colspan="{max(1, int(c.group(1)) - 1)}"', tr, count=1)
+            ult = cel[-1]
+            return tr[:ult.start()] + tr[ult.end():]
+        return _LINHA_TR.sub(linha, t)
+    return _TABELA_T.sub(tabela, html)
+
+
+def _tabelas_largas(html: str, colunas: int = 11) -> str:
+    """As tabelas de muitas colunas (sapatas, blocos) ganham a classe «tl»: letra menor no papel, para nenhuma palavra
+    quebrar no meio."""
+    def tabela(m):
+        t = m.group(0)
+        linhas = _LINHA_TR.findall(t)
+        if linhas and len(_CELULA.findall(linhas[0])) >= colunas:
+            return t.replace("<table class='t'", "<table class='tl'", 1)
+        return t
+    return _TABELA_T.sub(tabela, html)
+
+
+def para_impressao(html: str, numero: str = "", estilo: str = "", sufixo: str = "") -> str:
     """A página da tela pronta para o papel: sem os links de ação, com a navegação como texto, sem as frases de
-    navegação, com o número da seção no título e com `estilo` (CSS) depois do estilo da tela."""
+    navegação, monocromática como o memorial, com o número da seção (e a situação, `sufixo`) no título e com `estilo`
+    (CSS do papel) no lugar do estilo da tela."""
     t = _LINHA_PDF.sub("", html)                  # a linha que gera este PDF não tem sentido no papel
+    t = _SO_LINKS.sub("", t)
     t = _ACAO.sub("", t)
+    t = _sem_coluna_ver(t)
+    t = _tabelas_largas(t)
     t = _NAVEGACAO.sub(lambda m: m.group(2), t)
     t = _SO_SEPARADORES.sub("", t)
     t = _CLIQUE.sub("", t)
+    t = monocromatico(t)
+    # barras de aproveitamento mais curtas no papel: sobra largura para as colunas de texto das tabelas largas
+    t = re.sub(r'(<img src="barra:[^"]*" width=")(\d+)(")', lambda m: f"{m.group(1)}{int(m.group(2)) * 2 // 3}{m.group(3)}",
+               t)
+    t = re.sub(r'(<td width=")(\d+)(" style="padding:0 6px 0 0; white-space:nowrap" align="right">)',
+               lambda m: f"{m.group(1)}{int(m.group(2)) * 3 // 4}{m.group(3)}", t)
     if numero:
-        t = _PRIMEIRO_H1.sub(f"<h1>{escape(numero)}&nbsp;&nbsp;", t, count=1)
-    if estilo:
-        t = t.replace("</style>", estilo + "</style>", 1)
+        t = _PRIMEIRO_H1.sub(f"<h1>{escape(numero)} ", t, count=1)
+    if sufixo:
+        t = re.sub(r"(<h1>.*?)(</h1>)", lambda m: m.group(1) + f" — {escape(sufixo)}" + m.group(2), t, count=1,
+                   flags=re.S)
+    # o Qt não aplica o tamanho de fonte do CSS em h1/h2/h3: no papel o título é parágrafo com classe
+    t = re.sub(r"<h([123])( class='capa')?>", lambda m: "<p class='capa'>" if m.group(2) else f"<p class='h{m.group(1)}'>",
+               t)
+    t = re.sub(r"</h[123]>", "</p>", t)
+    if estilo:                 # o estilo do papel substitui o da tela (o Qt mistura mal duas regras do mesmo seletor)
+        t = re.sub(r"<style>.*?</style>", lambda _m: f"<style>{estilo}</style>", t, count=1, flags=re.S)
     return t
 
 
+def _tabela_simples(cabecalho: list[str], linhas: list[list[str]], larguras: list[str] | None = None,
+                    alinhar: list[str] | None = None) -> str:
+    """Tabela do memorial: cabeçalho cinza-claro em negrito com fio escuro embaixo, fios finos entre as linhas."""
+    def al(j):
+        return alinhar[j] if alinhar and j < len(alinhar) else "left"
+
+    def lg(j):
+        return f" width='{larguras[j]}'" if larguras and j < len(larguras) else ""
+    h = [f"<table class='m' cellspacing='0' width='100%'><tr>"]
+    h += [f"<th align='{al(j)}'{lg(j)}>{c}</th>" for j, c in enumerate(cabecalho)]
+    h.append("</tr>")
+    for ln in linhas:
+        h.append("<tr>" + "".join(f"<td align='{al(j)}'>{c}</td>" for j, c in enumerate(ln)) + "</tr>")
+    h.append("</table>")
+    return "".join(h)
+
+
+def dados_da_obra(ctx) -> dict:
+    """Obra, cliente, local e responsáveis do projeto (os mesmos campos da capa do memorial)."""
+    obra = getattr(getattr(ctx, "projeto", None), "obra", None)
+    if obra is None:
+        return {"obra": "", "cliente": "", "local": "", "autores": ""}
+    from estructo.modelo.obra import separar
+    clientes = [separar(c)[0] for c in getattr(obra, "clientes", [])] or [getattr(obra, "cliente", "")]
+    return {"obra": getattr(obra, "nome", "") or "", "cliente": " / ".join(c for c in clientes if c),
+            "local": "/".join(x for x in (getattr(obra, "cidade", ""), getattr(obra, "uf", "")) if x),
+            "autores": ", ".join(separar(a)[0] for a in getattr(obra, "autores", []))}
+
+
 def capa(ctx, opcoes: Opcoes, data: str, revisao: str = "") -> str:
-    """A folha de rosto: edifício, data, nível e a situação da conferência dos grupos (R.1b: o documento avisa grupo
-    não conferido, não bloqueia)."""
+    """A folha de rosto no modelo da capa do memorial: identificação da obra, natureza do documento e a situação da
+    conferência dos grupos (R.1b: o documento avisa grupo não conferido, não bloqueia)."""
     e = ctx.edificio
     nome = escape(getattr(e, "nome", "") or "Edifício")
-    projeto = getattr(getattr(ctx, "projeto", None), "nome", "") or ""
-    linhas = [["Edifício", nome]]
-    if projeto:
-        linhas.append(["Projeto", escape(projeto)])
-    linhas += [["Data", escape(data)], ["Nível de detalhe", escape(opcoes.nivel)]]
-    if revisao:
-        linhas.append(["Revisão do processamento", escape(revisao)])
+    d = dados_da_obra(ctx)
+    ni = "Não informado"
+    elementos = sum(len(g.elementos) for g in ctx.grupos)
+    linhas = [["Obra", escape(d["obra"] or ni)], ["Edifício", nome], ["Cliente", escape(d["cliente"] or ni)],
+              ["Local", escape(d["local"] or ni)], ["Responsável técnico", escape(d["autores"] or ni)],
+              ["Data", escape(data)], ["Elementos", str(elementos)], ["Cálculo", "Estructo"]]
     pend = [g.titulo for g in ctx.grupos if rgp.estado_conferencia(ctx.registro, g)[0] != rgp.CONFERIDO]
-    aviso = ""
     if ctx.resultado is None:
-        aviso = ("<p class='sub'>Sem resultado do processamento nesta sessão: o relatório traz só o resumo de "
-                 "materiais.</p>")
+        conferencia = "Sem resultado do processamento nesta sessão: o relatório traz só o resumo de materiais."
     elif pend:
-        aviso = (f"<p style='color:{rr.COR['aviso']}; font-weight:600; margin-top:18px'>Grupos ainda não conferidos "
-                 f"pelo engenheiro: {escape(', '.join(pend))}.</p>")
+        conferencia = f"Grupos ainda não conferidos pelo engenheiro: {', '.join(pend)}."
     else:
-        aviso = (f"<p style='color:{rr.COR['ok']}; font-weight:600; margin-top:18px'>Todos os grupos conferidos pelo "
-                 "engenheiro.</p>")
-    tabela = "".join(f"<tr><td style='padding:5px 18px 5px 0; color:{rr.COR['secundario']}'>{a}</td>"
-                     f"<td style='padding:5px 0; font-weight:600'>{b}</td></tr>" for a, b in linhas)
-    corpo = (f"<p style='margin-top:220px; color:{rr.COR['secundario']}; letter-spacing:2px'>ESTRUTURAS</p>"
-             f"<h1 class='capa'>{escape(opcoes.titulo)}</h1>"
-             f"<p class='sub' style='font-size:13pt'>{nome}</p>"
-             f"<table cellspacing='0' style='margin-top:36px'>{tabela}</table>{aviso}")
+        conferencia = "Todos os grupos conferidos pelo engenheiro."
+    sub = f"RELATÓRIO DE RESULTADOS · REVISÃO {revisao or '--'} · NÍVEL {opcoes.nivel.upper()}"
+    corpo = (f"<p class='topo'>ESTRUTURAS / {escape(opcoes.titulo.upper())}</p>"
+             f"<h1 class='capa'>{escape(opcoes.titulo)}<br>{nome}</h1>"
+             f"<p class='topo' style='margin-bottom:18px'>{escape(sub)}</p>"
+             + _tabela_simples(["Identificação", "Informação"], linhas, ["32%", "68%"]) +
+             "<p class='corpo'>Natureza do documento: relatório dos resultados do último processamento global do "
+             "edifício, por grupo de elementos, gerado pelo programa a partir do modelo; as barras mostram o "
+             "aproveitamento de cada verificação (solicitação/resistência).</p>"
+             f"<p class='corpo'><b>{escape(conferencia)}</b></p>")
     return rr._pagina(corpo)
 
 
 def sumario(secoes: list[Secao], paginas: dict[str, int] | None = None) -> str:
-    """O sumário com a folha de cada seção (`paginas`: número da seção → folha; sem ela, «000» só para medir)."""
+    """O sumário no modelo do memorial (Seção | Folha); os capítulos em negrito e os elementos recuados (os lances
+    do nível Completo ficam fora, para o sumário não crescer demais). `paginas`: número da seção → folha; sem ela,
+    «000» só para medir."""
     linhas = []
     for s in secoes:
+        if s.nivel > 2:
+            continue
         folha = str(paginas.get(s.numero, "")) if paginas is not None else "000"
-        recuo = {1: 0, 2: 22, 3: 44}.get(s.nivel, 44)
-        peso = "font-weight:600;" if s.nivel == 1 else ""
-        cor = f"color:{rr.COR['cabecalho']};" if s.nivel == 1 else ""
-        topo = "padding-top:7px;" if s.nivel == 1 else ""
-        linhas.append(f"<tr><td style='padding-left:{recuo}px; {peso}{cor}{topo}'>"
-                      f"{escape(s.numero)}&nbsp;&nbsp;{escape(s.titulo)}</td>"
-                      f"<td align='right' style='{peso}{topo}'>{folha}</td></tr>")
-    return rr._pagina("<h1>Sumário</h1><table cellspacing='0' cellpadding='2' width='100%'>"
-                      + "".join(linhas) + "</table>")
+        texto = f"{escape(s.numero)} {escape(s.titulo)}"
+        if s.nivel == 1:
+            texto = f"<b>{texto}</b>"
+        else:
+            texto = f"&nbsp;&nbsp;&nbsp;&nbsp;{texto}"
+        linhas.append([texto, folha])
+    return rr._pagina("<h1>Sumário</h1>" + _tabela_simples(["Seção", "Folha"], linhas, ["88%", "12%"],
+                                                            ["left", "right"]))
 
 
 def nome_do_arquivo(edificio, data_iso: str) -> str:

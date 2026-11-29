@@ -19,3 +19,19 @@ Testes: `tests/test_relatorio_completo_pdf.py` (oráculos no docstring: seções
 
 Pendências: R.1c (memória do pilar como fonte única) segue na fila; marcadores (outline) do PDF não são gravados pelo
 QPdfWriter, o sumário traz as folhas.
+
+## 29/11/2026 — R.7: ajuste pedido pelo Eng. Rodrigo (PDF no layout do memorial)
+
+Pedido: «o relatório na janela pode ficar dessa forma, mas em PDF, quero o layout igual aos de memorial de cálculo» e
+«as barras de aproveitamento podem ficar coloridas».
+
+- A tela não mudou. O PDF segue o padrão do memorial (#720): margens 25/20/22/23 mm, cabeçalho
+  «ESTRUTURAS | RELATÓRIO DE RESULTADOS | EDIFÍCIO» e rodapé «título · Rev. · data» com «folha / total», títulos
+  14/12 pt, corpo 10 pt, tabelas com cabeçalho cinza-claro e fios finos, monocromático, situação por extenso
+  (ATENDE, NÃO ATENDE, NÃO DIMENSIONADO). Só as barras de aproveitamento e os gráficos seguem coloridos.
+- Capa e sumário no modelo da capa do memorial (identificação, natureza do documento, aviso de grupo não conferido).
+- No papel sai a coluna «Ver» (link 3D) e as tabelas de 11 colunas ou mais (sapatas, blocos) usam letra 7,5 pt.
+- O Qt ignora tamanho de fonte em h1/h2/h3 e px fracionário: no papel os títulos viram parágrafos com classe e os
+  tamanhos são px inteiros (2 px por pt).
+- Testes: 13 do item (tamanhos e margens do memorial, monocromático com barras coloridas, coluna Ver).
+- Pendência: ok visual RV-831.

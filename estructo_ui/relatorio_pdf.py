@@ -1,20 +1,23 @@
-"""R.7: diagramação dos relatórios em PDF A4 (o mesmo HTML da janela de Relatórios, desenhado pelo Qt).
+"""R.7: diagramação dos relatórios em PDF A4, no padrão do memorial de cálculo da família.
 
-O conteúdo e a ordem vêm de `estructo.relatorio_completo` (sem Qt). Aqui:
-- cada seção é um `QTextDocument` com os gráficos da janela (barras, roscas, croqui do arranjo…) como recursos;
-- a página da tela (1150 px de largura) é reduzida para a largura útil do A4, e o Qt pagina o documento sem cortar
-  linha de texto nem linha de tabela ao meio (a exportação antiga cortava a página a cada altura fixa);
-- o cabeçalho de colunas de cada tabela se repete no topo da folha seguinte;
-- cabeçalho e rodapé em todas as folhas, menos na capa: «ESTRUTURAS | <título> | <edifício>» e «Estructo <versão> ·
-  <data>» com «folha / total», fios finos, como o padrão do memorial da família;
-- o título de cada página com as maiúsculas de 4 mm no papel (regra 7 do projeto).
+Pedido do Eng. Rodrigo (29/11/2026 18h25 Cuiabá): «o relatório na janela pode ficar dessa forma, mas em PDF, quero o
+layout igual aos de memorial de cálculo»; 18h26: «as barras de aproveitamento podem ficar coloridas».
+
+O conteúdo e a ordem vêm de `estructo.relatorio_completo` (sem Qt), que também deixa cada página monocromática. Aqui,
+como `desenho/memorial_pdf.py` (PADRAO-MEMORIAL-PDF):
+- A4 retrato, margens 25/20/22/23 mm; Arial (Liberation Sans fora do Windows, mesma métrica);
+- cabeçalho «ESTRUTURAS | RELATÓRIO DE RESULTADOS | <EDIFÍCIO>» e rodapé «<título> · Rev. NN · <data>» com
+  «folha / total», em 8 pt cinza, com fios cinza-claro; corpo 10 pt, tabelas 9 pt, título 14 pt e subtítulo 12 pt
+  em negrito; tabelas com o cabeçalho cinza-claro (#F0F0F0) e fios finos;
+- cada seção é um `QTextDocument` com os gráficos da janela (barras de aproveitamento coloridas, roscas, croquis)
+  como recursos, paginado pelo Qt sem cortar linha de tabela, e o título das colunas se repete no topo da folha.
 """
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
+from PySide6.QtCore import QMarginsF, QPointF, QRectF, QSizeF, QUrl
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -30,10 +33,12 @@ from PySide6.QtGui import (
 from estructo import relatorio_completo as rc
 from estructo import relatorios_resultados as rr
 
-LARGURA = 1000                         # px da página da tela na largura útil do A4 (corpo de 10 pt da tela ≈ 8 pt no papel)
-MARGENS_MM = (15.0, 12.0, 12.0, 12.0)  # esquerda, direita, superior, inferior
-FAIXA_CABECALHO_MM = 9.0               # cabeçalho acima do conteúdo
-FAIXA_RODAPE_MM = 8.0                  # rodapé abaixo do conteúdo
+MARGENS_MM = (25.0, 20.0, 22.0, 23.0)  # esquerda, direita, superior, inferior (as do memorial)
+A4_MM = (210.0, 297.0)
+PT_POR_MM = 72.0 / 25.4
+PX_POR_PT = 2.0                        # px da página por pt no papel (o Qt só lê tamanho de fonte em px inteiro)
+LARGURA = PX_POR_PT * (A4_MM[0] - MARGENS_MM[0] - MARGENS_MM[1]) * PT_POR_MM   # ≈ 935,4 px nos 165 mm úteis
+FONTE = "Arial"                        # como o memorial; o Qt troca pela Liberation Sans onde não há Arial
 RESOLUCAO = 300
 
 
@@ -56,56 +61,76 @@ class DocumentoRelatorio(QTextDocument):
 @dataclass
 class Folha:
     """Geometria da folha em pixels do escritor (300 dpi) e a escala da página da tela para o papel."""
-    util: QRectF            # área entre as margens
-    conteudo: QRectF        # área entre o cabeçalho e o rodapé
-    escala: float           # px do escritor por px da página da tela
+    util: QRectF            # a folha inteira
+    conteudo: QRectF        # entre as margens
+    escala: float           # px do escritor por px da página
     px_por_mm: float        # px do escritor por mm
 
     @property
     def altura_pagina(self) -> float:
-        """Altura da folha na unidade da página da tela (px)."""
+        """Altura útil da folha na unidade da página (px)."""
         return self.conteudo.height() / self.escala
 
 
 def _escritor(caminho: str, titulo: str) -> QPdfWriter:
     escritor = QPdfWriter(caminho)
     escritor.setResolution(RESOLUCAO)
-    esq, dir_, sup, inf = MARGENS_MM
     escritor.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
-                                       QMarginsF(esq, sup, dir_, inf), QPageLayout.Unit.Millimeter))
+                                       QMarginsF(0, 0, 0, 0), QPageLayout.Unit.Millimeter))
     escritor.setTitle(titulo)
     escritor.setCreator("Estructo")
     return escritor
 
 
 def folha_de(escritor: QPdfWriter) -> Folha:
-    r = escritor.pageLayout().paintRectPixels(escritor.resolution())
-    util = QRectF(0, 0, r.width(), r.height())
     px_mm = escritor.resolution() / 25.4
-    conteudo = QRectF(0, FAIXA_CABECALHO_MM * px_mm, util.width(),
-                      util.height() - (FAIXA_CABECALHO_MM + FAIXA_RODAPE_MM) * px_mm)
-    return Folha(util, conteudo, util.width() / LARGURA, px_mm)
+    util = QRectF(0, 0, A4_MM[0] * px_mm, A4_MM[1] * px_mm)
+    e, d, s_, i = MARGENS_MM
+    conteudo = QRectF(e * px_mm, s_ * px_mm, (A4_MM[0] - e - d) * px_mm, (A4_MM[1] - s_ - i) * px_mm)
+    return Folha(util, conteudo, conteudo.width() / LARGURA, px_mm)
 
 
 def fonte_padrao() -> QFont:
-    return QTextDocument().defaultFont()
+    f = QFont(FONTE)
+    f.setStyleHint(QFont.StyleHint.SansSerif)
+    return f
 
 
-def estilo_de_impressao(folha: Folha, fonte: QFont | None = None) -> str:
-    """CSS acrescentado ao da tela: o título (h1) com as maiúsculas de `ALTURA_TITULO_MM` no papel."""
-    f = QFont(fonte or fonte_padrao())
-    f.setPixelSize(100)
-    f.setWeight(QFont.Weight.DemiBold)
-    razao = QFontMetricsF(f).capHeight() / 100.0 or 0.716
-    px_da_tela_por_mm = folha.px_por_mm / folha.escala
-    h1 = rc.ALTURA_TITULO_MM * px_da_tela_por_mm / razao
-    return (f"h1 {{ font-size: {h1:.0f}px; margin: 0 0 6px 0; }}"
-            f"h1.capa {{ font-size: {h1 * 1.6:.0f}px; }}"
-            "table.t { page-break-inside: auto; }")
+def _px(pt: float) -> str:
+    return f"{round(pt * PX_POR_PT)}px"
+
+
+def estilo_de_impressao(folha: Folha | None = None, fonte: QFont | None = None) -> str:
+    """CSS acrescentado ao da tela: os tamanhos e o desenho das tabelas do memorial (em px da página, com a
+    conversão exata para pt no papel)."""
+    t, sec, fio, cab = rc.TEXTO, rc.SECUNDARIA, rc.FIO, rc.CABECALHO
+    return (f"body {{ font-family: '{FONTE}', 'Liberation Sans', sans-serif; font-size: {_px(10)}; color: {t}; }}"
+            f"p.h1 {{ font-size: {_px(14)}; font-weight: bold; color: {t}; margin: {_px(2)} 0 {_px(6)} 0; }}"
+            f"p.capa {{ font-size: {_px(22)}; font-weight: bold; color: {t}; margin: {_px(30)} 0 {_px(12)} 0; }}"
+            f"p.h2 {{ font-size: {_px(12)}; font-weight: bold; color: {t}; margin: {_px(10)} 0 {_px(4)} 0; }}"
+            f"p.h3 {{ font-size: {_px(10)}; font-weight: bold; color: {t}; margin: {_px(6)} 0 {_px(3)} 0; }}"
+            f"p {{ font-size: {_px(10)}; }}"
+            f"td, th, li {{ font-family: '{FONTE}', 'Liberation Sans', sans-serif; font-size: {_px(9)}; }}"
+            f"p.sub {{ font-size: {_px(10)}; color: {sec}; margin: 0 0 {_px(6)} 0; }}"
+            f"p.nota {{ font-size: {_px(8)}; color: {sec}; margin: {_px(1)} 0; }}"
+            f"p.topo {{ font-size: {_px(10)}; color: {sec}; margin: 0; }}"
+            f"p.corpo {{ font-size: {_px(10)}; margin: {_px(10)} 0 0 0; }}"
+            f"table.t th, table.m th {{ background: {cab}; color: {t}; font-weight: bold; font-size: {_px(8.5)};"
+            f" padding: {_px(3)} {_px(4)}; border-bottom: 1px solid {sec}; }}"
+            f"table.t td, table.m td {{ font-size: {_px(8.5)}; padding: {_px(2.5)} {_px(4)};"
+            f" border-bottom: 1px solid {fio}; }}"
+            f"table.m td {{ font-size: {_px(10)}; padding: {_px(3)} {_px(4)}; }}"
+            f"table.tl th {{ background: {cab}; color: {t}; font-weight: bold; font-size: {_px(7.5)};"
+            f" padding: {_px(2)} {_px(2.5)}; border-bottom: 1px solid {sec}; }}"
+            f"table.tl td {{ font-size: {_px(7.5)}; padding: {_px(2)} {_px(2.5)}; border-bottom: 1px solid {fio}; }}"
+            f"table.tl td b {{ font-size: {_px(7.5)}; }}"
+            f"a {{ color: {t}; font-weight: normal; text-decoration: none; }}"
+            "table.t, table.m, table.tl { border-collapse: collapse; }")
 
 
 def documento(html: str, folha: Folha, contexto, recurso=None) -> DocumentoRelatorio:
     doc = DocumentoRelatorio(contexto, recurso)
+    doc.setDefaultFont(fonte_padrao())
     doc.setHtml(html)
     _repetir_cabecalhos(doc)
     doc.setPageSize(QSizeF(LARGURA, folha.altura_pagina))
@@ -125,7 +150,7 @@ def _repetir_cabecalhos(doc: QTextDocument) -> None:
                 cel = filho.cellAt(0, 0)
                 fmt_cel = cel.format()
                 # cabeçalho escuro de `relatorios_resultados._tabela` (th com fundo); 1 linha só (com rowspan, nada)
-                if fmt_cel.background().color().name().upper() == rr.COR["cabecalho"].upper() and all(
+                if fmt_cel.background().color().name().upper() == rc.CABECALHO.upper() and all(
                         filho.cellAt(0, j).rowSpan() == 1 for j in range(filho.columns())):
                     tf = filho.format()
                     tf.setHeaderRowCount(1)
@@ -134,24 +159,24 @@ def _repetir_cabecalhos(doc: QTextDocument) -> None:
 
 def _cabecalho_e_rodape(p: QPainter, folha: Folha, esquerda: str, direita: str, rodape: str, numero: int,
                         total: int) -> None:
+    """Como o `_pagina` do memorial: texto 8 pt a 10 pt acima da margem superior e 16 pt abaixo da inferior, fios
+    cinza-claro de 0,6 pt a 6 pt e a 8 pt das margens."""
     px = folha.px_por_mm
+    pt = px / PT_POR_MM
+    c = folha.conteudo
     f = QFont(fonte_padrao())
-    f.setPointSizeF(7.5)
+    f.setPointSizeF(8)
     p.setFont(f)
-    cinza = QColor(rr.COR["secundario"])
-    p.setPen(cinza)
-    topo = QRectF(0, 0, folha.util.width(), FAIXA_CABECALHO_MM * px - 2.5 * px)
-    p.drawText(topo, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom), esquerda)
-    p.drawText(topo, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom), direita)
-    p.setPen(QPen(QColor(rr.COR["borda"]), 0.25 * px))
-    y = FAIXA_CABECALHO_MM * px - 1.5 * px
-    p.drawLine(0, int(y), int(folha.util.width()), int(y))
-    y2 = folha.conteudo.bottom() + 1.5 * px
-    p.drawLine(0, int(y2), int(folha.util.width()), int(y2))
-    p.setPen(cinza)
-    base = QRectF(0, y2 + 1.0 * px, folha.util.width(), FAIXA_RODAPE_MM * px)
-    p.drawText(base, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop), rodape)
-    p.drawText(base, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop), f"{numero} / {total}")
+    p.setPen(QColor(rc.SECUNDARIA))
+    p.drawText(QPointF(c.left(), c.top() - 10 * pt), esquerda)
+    p.drawText(QPointF(c.left(), c.bottom() + 16 * pt), rodape)
+    num = f"{numero} / {total}"
+    p.drawText(QPointF(c.right() - p.fontMetrics().horizontalAdvance(num), c.bottom() + 16 * pt), num)
+    if direita:
+        p.drawText(QPointF(c.right() - p.fontMetrics().horizontalAdvance(direita), c.top() - 10 * pt), direita)
+    p.setPen(QPen(QColor(rc.FIO), 0.6 * pt))
+    p.drawLine(QPointF(c.left(), c.top() - 6 * pt), QPointF(c.right(), c.top() - 6 * pt))
+    p.drawLine(QPointF(c.left(), c.bottom() + 8 * pt), QPointF(c.right(), c.bottom() + 8 * pt))
 
 
 def _desenhar_paginas(p: QPainter, escritor: QPdfWriter, folha: Folha, doc: QTextDocument, primeira: bool,
@@ -202,7 +227,7 @@ def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: 
     total = n
     if sumario is not None:
         doc_sumario = documento(rc.para_impressao(sumario(folhas), estilo=estilo), folha, contexto, recurso)
-    esquerda = f"ESTRUTURAS  |  {titulo.upper()}  |  {edificio}"
+    esquerda = f"ESTRUTURAS | {titulo} | {edificio}".upper()
     p = QPainter(escritor)
     contador = [0]
     try:
@@ -233,14 +258,15 @@ def exportar_relatorio_completo(caminho: str, contexto, opcoes: rc.Opcoes | None
     """O relatório completo do edifício (capa, sumário, capítulos e anexo) num PDF."""
     opcoes = opcoes or rc.Opcoes()
     secoes = rc.roteiro(contexto, opcoes)
-    paginas = [(s.numero, rc.para_impressao(rc.pagina_da_secao(s, contexto), s.numero)) for s in secoes]
+    paginas = [(s.numero, rc.para_impressao(rc.pagina_da_secao(s, contexto), s.numero, sufixo=s.situacao))
+               for s in secoes]
     nome = getattr(contexto.edificio, "nome", "") or "Edifício"
     revisao = ""
     reg = getattr(contexto, "registro", None)
     rev = getattr(reg, "revisao", None) if reg is not None else None
     if isinstance(rev, int) and rev >= 0:                  # -1 = processamento ainda não registrado
-        revisao = f"R{rev:02d}"
+        revisao = f"{rev:02d}"
     return exportar(caminho, contexto, paginas, titulo=opcoes.titulo, edificio=nome,
-                    rodape=f"Estructo {versao} · {data}".replace("  ", " "), recurso=recurso,
+                    rodape=f"{opcoes.titulo} · Rev. {revisao or '--'} · {data}", recurso=recurso,
                     capa_html=rc.capa(contexto, opcoes, data, revisao),
                     sumario=lambda folhas: rc.sumario(secoes, folhas))

@@ -512,3 +512,22 @@ def test_workflow_compara_fila_lote_por_format():
     texto = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
     assert not re.search(r"(?<!')vars\.FILA_LOTE\s*[!=]=", texto)
     assert texto.count("format('{0}', vars.FILA_LOTE)") == 3
+
+
+def test_lote_que_acabou_de_falhar_nao_volta_ao_lote_seguinte(lote):
+    """28/11/2026: a fila roda dentro da rodada do lote, ainda em curso; sem --lote-vermelho os mesmos commits voltavam
+    ao lote seguinte, que falhava de novo pelo mesmo motivo."""
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={"a": 1, "b": 1, "c": 1, "d": 1},
+                   em_curso=[atual])
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"))
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#3@c,#4@d"    # só os de fora do lote vermelho vão juntos
+    assert ("atualizar", 1, "a") in api.acoes                       # os do lote vermelho seguem um a um
+
+
+def test_verde_um_a_um_entra_mesmo_depois_de_um_lote_mesclado():
+    """28/11/2026: o #696 passou um a um, mas um lote de 7 PRs tinha entrado na main; com MAX_ATRAS = 5 ele voltava
+    para a vez e nunca mesclava. Sem arquivo em comum, um lote inteiro na frente não segura o verde."""
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": 13}, arquivos={11: {"b.py"}}, arquivos_main={"a.py"})
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")

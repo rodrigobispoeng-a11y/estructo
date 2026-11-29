@@ -162,7 +162,7 @@ class DialogoSapata(QDialog):
         self.h0 = _campo(0.10, 5.0, v.get("altura_borda", 0.25))
         self.h0.setToolTip("Altura na borda (h0); igual a h1: sapata reta")
         self.folga = _campo(0.0, 0.50, v.get("folga", 0.05), passo=0.01)
-        self.folga.setToolTip("Da face dos pilares à borda da plataforma do topo, na chanfrada (D-277: 5 cm, o mínimo "
+        self.folga.setToolTip("Da face dos pilares à borda da plataforma do topo, na chanfrada (5 cm, o mínimo "
                               "construtivo)")
         form.addRow("Tipo", self.tipo)
         form.addRow("", self.na_divisa)
@@ -275,7 +275,7 @@ class DialogoCorrida(QDialog):
                                     "da corrida (Eng. Rodrigo, 27/11/2026); desmarcada, vale a carga informada")
         self.q = _campo(1.0, 2000.0, v.get("carga_linear", 100.0), " kN/m", 5.0)
         self.q.setToolTip("Carga característica da parede no topo da sapata, por metro (a parede não é barra do "
-                          "pórtico na fundação, D-622)")
+                          "pórtico na fundação)")
         self.sigma = _campo(10.0, 5000.0, v.get("tensao_admissivel", 200.0), " kPa", 10.0)
         self.df = _campo(0.20, 10.0, v.get("profundidade", 1.00))
         self.df.setToolTip("Do terreno ao fundo da sapata (reaterro sobre as abas, NBR 6122:2022)")

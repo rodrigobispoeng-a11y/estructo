@@ -18,6 +18,7 @@ Correspondência (formato em docs/inventario/TQS-DWG-FERROS.md):
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from estructo.desenho import ferros as fe
@@ -50,8 +51,9 @@ def ler_viga(caminho: str | Path) -> dict:
 
 
 def mapa_de_vigas(pasta_vigas: str | Path) -> dict[str, Path]:
-    """Nome da viga → DWG, pelo NOMVIG.DAT da pasta VIGAS do pavimento (linhas «@AAx» e o nome, na ordem dos
-    desenhos ``<projeto>0001.DWG``, ``0002``...; o projeto vem do arquivo ``<projeto>.DAT`` da pasta)."""
+    """Nome da viga → DWG, pela pasta VIGAS do pavimento (nomes do NOMVIG.DAT; desenhos ``<projeto>nnnn.DWG``, o
+    projeto pelos 4 primeiros caracteres). Viga «V<número>» vai para o desenho com o número dela; nome sem esse formato
+    (PAR1) fica com o desenho da sua ordem no NOMVIG.DAT que sobrar, depois das vigas numeradas."""
     pasta = Path(pasta_vigas)
     nomvig = pasta / "NOMVIG.DAT"
     if not nomvig.exists():
@@ -65,10 +67,20 @@ def mapa_de_vigas(pasta_vigas: str | Path) -> dict[str, Path]:
         return saida
     projeto = projetos.pop()
     por_stem = {p.stem.upper(): p for p in desenhos}
+    # o desenho tem o número da viga (Guilherme-Anna: V201 → <projeto>0201.DWG, V901 → 0901, fora da ordem do
+    # NOMVIG.DAT; no Mod-Padrão V1..V10 → 0001..0010 coincide com a ordem); as numeradas primeiro, para que um nome
+    # fora do formato (PAR1, ordem 1) não tome o desenho da V1
+    numero = {nome: re.fullmatch(r"V(\d{1,4})", nome.upper()) for nome in nomes}
+    for nome in nomes:
+        if numero[nome]:
+            arq = por_stem.get(f"{projeto}{int(numero[nome].group(1)):04d}".upper())
+            if arq is not None and arq not in saida.values():
+                saida[nome] = arq
     for k, nome in enumerate(nomes, start=1):
-        arq = por_stem.get(f"{projeto}{k:04d}".upper())
-        if arq is not None:
-            saida[nome] = arq
+        if not numero[nome]:
+            arq = por_stem.get(f"{projeto}{k:04d}".upper())
+            if arq is not None and arq not in saida.values():
+                saida[nome] = arq
     return saida
 
 

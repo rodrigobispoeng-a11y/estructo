@@ -127,13 +127,22 @@ def gamas(projeto, edificio, sapata=None) -> tuple[float, float]:
     return v("peso_especifico_concreto_armado"), v("sapatas_gama_reaterro")
 
 
-def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list]:
+def modelo_contato(projeto, edificio, sapata=None) -> str:
+    """O critério `sapatas_modelo_contato` (`motor.MODELOS_CONTATO`) da sapata."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+    return str(valor_efetivo("sapatas_modelo_contato", crit, edificio.norma, edificio=edificio.id,
+                             elemento=getattr(sapata, "id", None)).valor)
+
+
+def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
-    combinações ELU e característica (as que o motor verifica)."""
+    combinações ELU e característica (as que o motor verifica). `segunda_ordem`: o mapa da 2ª ordem global (S.11e4,
+    D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.sapatas import cargas as sc
     uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis)
+    acoes = cm.acoes_na_fundacao(snap, resultados, uteis, segunda_ordem)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     saida = {}
     for pav in edificio.pavimentos:
@@ -246,13 +255,14 @@ def _iniciar_processo(projeto) -> None:
     _PROJETO_DO_PROCESSO = projeto
 
 
-def _sapata_no_processo(edificio_id, pavimento_id, sapata_id, combinacoes, gc, gr, bitolas):
+def _sapata_no_processo(edificio_id, pavimento_id, sapata_id, combinacoes, gc, gr, bitolas, modelo_contato=None):
     """PG.4: uma sapata isolada num processo de trabalho, a mesma chamada do serial."""
     from estructo.fundacoes.sapatas import calculo as sk
     edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     s = next(x for x in pav.sapatas if x.id == sapata_id)
-    return sk.calcular_sapata(edificio, pavimento_id, s, combinacoes, gc, gr, pelo_motor=True, bitolas=bitolas)
+    return sk.calcular_sapata(edificio, pavimento_id, s, combinacoes, gc, gr, pelo_motor=True, bitolas=bitolas,
+                              modelo_contato=modelo_contato)
 
 
 def processar(projeto, edificio, portico=None, processos: int = 1) -> ProcessamentoSapatas:
@@ -264,7 +274,9 @@ def processar(projeto, edificio, portico=None, processos: int = 1) -> Processame
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
     snap, resultados, combs, avisos = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
     avisos = list(avisos)
-    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs)
+    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
+    avisos += av
+    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa)
     from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules
@@ -283,11 +295,12 @@ def processar(projeto, edificio, portico=None, processos: int = 1) -> Processame
             item = SapataProcessada(s.id, s.nome, pav.id, por_sapata.get(s.id, []))
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
+                mc = modelo_contato(projeto, edificio, s)
                 if processos > 1:
-                    tarefas.append((item, (edificio.id, pav.id, s.id, item.combinacoes, gc, gr, disponiveis)))
+                    tarefas.append((item, (edificio.id, pav.id, s.id, item.combinacoes, gc, gr, disponiveis, mc)))
                 else:
                     item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr,
-                                                        pelo_motor=True, bitolas=disponiveis)
+                                                        pelo_motor=True, bitolas=disponiveis, modelo_contato=mc)
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item
@@ -318,10 +331,10 @@ def processar(projeto, edificio, portico=None, processos: int = 1) -> Processame
 
 def _sapata_serial(edificio, args):
     from estructo.fundacoes.sapatas import calculo as sk
-    _eid, pav_id, sid, combs, gc, gr, bitolas = args
+    _eid, pav_id, sid, combs, gc, gr, bitolas, mc = args
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
     s = next(x for x in pav.sapatas if x.id == sid)
-    return sk.calcular_sapata(edificio, pav_id, s, combs, gc, gr, pelo_motor=True, bitolas=bitolas)
+    return sk.calcular_sapata(edificio, pav_id, s, combs, gc, gr, pelo_motor=True, bitolas=bitolas, modelo_contato=mc)
 
 
 def _em_paralelo(projeto, tarefas, processos: int) -> None:

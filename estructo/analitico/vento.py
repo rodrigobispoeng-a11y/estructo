@@ -212,12 +212,28 @@ def acoes_horizontais(projeto, edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.
     ligado (D-368: desligado até a comparação com o TQS); desligado devolve o snapshot como veio."""
     if not ligado(projeto, edificio):
         return snap, []
-    theta, explicacao = dp.theta_do_projeto(projeto, edificio)
-    avisos = [f"DESAPRUMO: {explicacao}"]
-    snap, _mapa = dp.com_desaprumo(snap, theta)
     casos, av = casos_do_edificio(projeto, edificio)
+    snap, avisos = desaprumo_do_edificio(projeto, edificio, snap, casos)
     snap, av2 = com_vento(snap, edificio, casos)
     return snap, avisos + av + av2
+
+
+def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: list[CasoDeVento]):
+    """O desaprumo no snapshot (S.6, θa dos critérios): com o critério `desaprumo_regra_30` (padrão), direção a direção
+    pela regra de 30 % de 11.3.3.4.1 contra os casos de vento (D-376); desligado, as quatro direções com θ1,mín
+    (D-215). Devolve (snapshot, avisos)."""
+    theta, explicacao = dp.theta_do_projeto(projeto, edificio)
+    avisos = [f"DESAPRUMO: {explicacao}"]
+    if float(_valor(projeto, edificio, "desaprumo_regra_30")) < 0.5:
+        snap, _mapa = dp.com_desaprumo(snap, theta)
+        return snap, avisos
+    sem_minimo, _ = dp.theta_do_projeto(projeto, edificio, minimo=False)
+    z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+    momentos: dict[float, list[float]] = {}
+    for c in casos:
+        momentos.setdefault(round(math.degrees(c.angulo), 6) % 360.0, []).append(c.forcas.momento_na_base(z0))
+    snap, av = dp.com_desaprumo_pelo_vento(snap, theta, sem_minimo, momentos, z0)
+    return snap, avisos + av
 
 
 __all__ = [
@@ -225,6 +241,7 @@ __all__ = [
     "acoes_horizontais",
     "casos_do_edificio",
     "com_vento",
+    "desaprumo_do_edificio",
     "distribuir",
     "larguras_das_faixas",
     "ligado",

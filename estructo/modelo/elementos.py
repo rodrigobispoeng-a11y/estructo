@@ -667,6 +667,9 @@ class BlocoEstacas:
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    # Q.4d (D-700): altura de solo sobre o topo do bloco, m; None = o desnível do topo abaixo da planta (o terreno na
+    # cota da planta da fundação)
+    altura_solo: float | None = None
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
@@ -724,6 +727,8 @@ class Sapata:
     # ângulo reto; vazio = corrida reta ao longo do y local. Carga linear None sob parede = a das paredes do
     # pavimento de cima (`modelo.sapatas.carga_das_paredes_acima`, mesma data)
     eixo_parede: list[tuple[float, float]] = field(default_factory=list)
+    # T.5N3e: armação lida do desenho da sapata do TQS (`tqs.armadura_sapatas`); vazio = a calculada pelo Estructo
+    armadura_tqs: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

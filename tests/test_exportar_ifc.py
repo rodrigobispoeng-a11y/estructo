@@ -92,3 +92,60 @@ def test_botao_exportar_ifc_grava_o_edificio_exemplo(qtbot, tmp_path):
     f = ifcopenshell.open(caminho)
     assert f.by_type("IfcColumn") and f.by_type("IfcBeam") and f.by_type("IfcSlab")
     assert len(f.by_type("IfcBuildingStorey")) == len(jp.projeto.edificios[0].pavimentos)
+
+
+def test_material_por_classe_fck_caa_e_volume(tmp_path):
+    """BIM.3. Oráculo: pilar C40 e laje C30 → dois materiais «Concreto armado C40»/«C30»; NetVolume = 6 m³ do pilar."""
+    caminho = tmp_path / "mat.ifc"
+    pilar, laje, _e = _modelo()
+    exportar_ifc([pilar, laje], caminho, pavimentos=PAV, fck=lambda p: 40.0 if p.tipo == "Pilar" else 30.0, caa="III")
+    f = ifcopenshell.open(str(caminho))
+    assert sorted(m.Name for m in f.by_type("IfcMaterial")) == ["Concreto armado C30", "Concreto armado C40"]
+    col, = f.by_type("IfcColumn")
+    assert col.HasAssociations[0].RelatingMaterial.Name == "Concreto armado C40"
+    defs = [r.RelatingPropertyDefinition for r in col.IsDefinedBy]
+    est = next(d for d in defs if d.Name == "Estructo")
+    valores = {p.Name: p.NominalValue.wrappedValue for p in est.HasProperties}
+    assert valores["fck (MPa)"] == 40.0 and valores["Classe de agressividade"] == "III"
+    qto = next(d for d in defs if d.is_a("IfcElementQuantity"))
+    assert qto.Name == "Qto_ColumnBaseQuantities" and qto.Quantities[0].VolumeValue == pytest.approx(6.0)
+
+
+def test_barras_de_armadura(tmp_path):
+    """BIM.2. Oráculo à mão: barra em U ø10 de pernas 0,2 m e base 1,0 m → comprimento 1,4 m, área π·0,005² =
+    7,854e-5 m², volume 1,4 × 7,854e-5 = 1,0996e-4 m³ (a malha lida de volta aproxima o círculo: tolerância de 2 %)."""
+    from estructo.bim.exportar_ifc import BarraIFC
+    caminho = tmp_path / "barras.ifc"
+    u = BarraIFC("P1", "t", "N1", 10.0, ((4.0, 0.1, 1.3), (4.0, 0.1, 1.1), (5.0, 0.1, 1.1), (5.0, 0.1, 1.3)), "u")
+    n = exportar_ifc(_modelo()[:1], caminho, pavimentos=PAV, nomes={"P1": "P1"}, barras=[u])
+    assert n == 2
+    f = ifcopenshell.open(str(caminho))
+    b, = f.by_type("IfcReinforcingBar")
+    assert (b.Name, b.PredefinedType, b.NominalDiameter) == ("P1 N1 ø10", "MAIN", 0.010)
+    assert b.BarLength == pytest.approx(1.4) and b.CrossSectionArea == pytest.approx(7.853982e-5)
+    assert b.HasAssociations[0].RelatingMaterial.Name == "Aço CA-50"
+    assert b.ContainedInStructure[0].RelatingStructure.Name == "Tipo 1"
+    m = next(m for m in ler_ifc(str(caminho)) if m.classe == "IfcReinforcingBar")
+    assert _volume(m) == pytest.approx(1.4 * 7.853982e-5, rel=0.02)
+    assert m.vertices[:, 2].min() == pytest.approx(1.1 - 0.005, abs=1e-3)
+
+
+def test_barras_da_colocacao_no_mundo():
+    """Oráculo à mão: ponto local (1, 0, 0,5) girado 90° → (0, 1, 0,5), mais a origem (10, 20, 3) → (10, 21, 3,5).
+    Estribo fechado ganha o ponto final igual ao inicial; 60A → material «Aço CA-60»."""
+    from estructo.bim.exportar_ifc import barras_da_colocacao
+    from estructo.colisao.barra3d import Barra3D
+    b = Barra3D("N2#1", ((1.0, 0.0, 0.5), (1.0, 1.0, 0.5), (0.0, 1.0, 0.5)), bitola=5.0, aco="60A", marca=2,
+                elemento="P1", fechada=True)
+    r, = barras_da_colocacao([b], "t", (10.0, 20.0, 3.0), math.pi / 2)
+    assert r.pontos[0] == pytest.approx((10.0, 21.0, 3.5)) and r.pontos[-1] == r.pontos[0]
+    assert (r.posicao, r.elemento_id, r.aco) == ("N2", "P1", "60A")
+
+
+def test_material_do_aco(tmp_path):
+    from estructo.bim.exportar_ifc import BarraIFC
+    caminho = tmp_path / "aco.ifc"
+    exportar_ifc([], caminho, pavimentos=PAV, barras=[
+        BarraIFC("P1", "t", "N1", 5.0, ((0, 0, 0), (1, 0, 0)), "a", "60A"),
+        BarraIFC("P1", "t", "N2", 10.0, ((0, 0, 0), (1, 0, 0)), "b")])
+    assert sorted(m.Name for m in ifcopenshell.open(str(caminho)).by_type("IfcMaterial")) == ["Aço CA-50", "Aço CA-60"]

@@ -2397,3 +2397,9 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   de trabalho com as marcas (N1, N2, ...) ligadas às peças recriadas
 - [x] PG.10 Método geral: menos operações por integração (sem cópia por máscara, barras do cache da seção, cada soma
   da tangente uma vez); `integracao.esforcos` 44 % mais rápido que antes do PG.3 na seção circular
+- [x] PG.12 Opção «Não calcular (estudo rápido)» das flechas pela grelha não linear no global (critério
+  `grelha_nl_flechas`, padrão «Calcular»; pedido do Eng. Rodrigo, 29/11/2026): cada viga fica com o aviso
+- [x] PG.13 Uniformização da armadura entre lances nos processos de trabalho (mesmo resultado) e a opção de não
+  uniformizar (critério `pilares_uniformizar_lances`, padrão ligado)
+- [x] PG.14 Opção do pilar circular pela curvatura aproximada (15.8.3.3.2, λ ≤ 90; critério
+  `pilares_circular_segunda_ordem`, padrão «Método geral»; D-981)

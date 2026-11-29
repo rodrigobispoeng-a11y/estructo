@@ -670,7 +670,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   listar e emitir folhas (DXF e PDF)
   - [x] M.4a `listar_detalhes`, `listar_folhas` e `detalhar_elementos` (o «Detalhar elementos» pelo mesmo crivo, com
     a armação do último `processar` quando o modelo não mudou; folha emitida não é refeita, D-871)
-  - [ ] M.4b `emitir_folhas` (DXF e PDF, revisão nova; só com aceite do engenheiro: não se desfaz)
+  - [x] M.4b `emitir_folhas` (DXF e PDF, revisão nova): com tela, a janela Emitir abre com o pedido e o engenheiro
+    emite; sem tela, só no nível Execução, em pasta nova ou vazia (D-872)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do

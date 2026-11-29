@@ -2432,6 +2432,8 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
 - [x] IU.9 Trocar o tema com o programa aberto recolore tudo, sem reabrir (`estructo_ui.tema.qt.pintar`)
 - [x] IU.10 Edifício-modelo abre com os materiais cadastrados (biblioteca padrão no domínio,
   `estructo/modelo/biblioteca_materiais.py`)
+- [x] IU.10b Prévia da planta do pavimento na janela principal como a planta do modelador (zoom e arrasto), não
+  imagem estática (pedido de 29/11/2026)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import shiboken6
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
@@ -803,6 +803,41 @@ class _CorpoVista(QWidget):
             self.duploClique.emit()
 
 
+class _FiltroPreviaPlanta(QObject):
+    """Prévia da planta na janela principal (pedido do Eng. Rodrigo, 29/11/2026: «como prévia do modelador e não como
+    imagem estática»): só olha. A roda e o botão do meio fazem o zoom e o arrasto do modelador; o botão esquerdo também
+    arrasta (não há o que selecionar); dois cliques com o esquerdo abrem o modelador; o direito não abre menu."""
+
+    def __init__(self, planta, abrir) -> None:
+        super().__init__(planta)
+        self.planta, self.abrir = planta, abrir
+
+    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 (nome do Qt)
+        from PySide6.QtCore import QEvent
+        tipo = evento.type()
+        canvas = self.planta.canvas
+        if tipo == QEvent.Type.MouseButtonDblClick:
+            if evento.button() == Qt.MouseButton.LeftButton:
+                self.abrir()
+            elif evento.button() == Qt.MouseButton.MiddleButton:
+                self.planta.enquadrar()
+            return True
+        if tipo == QEvent.Type.MouseButtonPress:
+            if evento.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton):
+                canvas.comecar_arrasto(evento.position())
+            return True
+        if tipo == QEvent.Type.MouseMove:
+            if canvas._arrasto is not None:
+                canvas.continuar_arrasto(evento.position())
+            return True
+        if tipo == QEvent.Type.MouseButtonRelease:
+            canvas.terminar_arrasto()
+            return True
+        if tipo in (QEvent.Type.ContextMenu, QEvent.Type.KeyPress):
+            return True
+        return False
+
+
 class _FiguraVista(QLabel):
     """Figura (miniatura ou prévia do detalhe) que não impõe o próprio tamanho como mínimo. Bug de 16/11/2026: a prévia
     nasce do tamanho livre do corpo; como mínimo, ela empurrava a janela alguns pixels, o resizeEvent redesenhava a
@@ -831,6 +866,8 @@ class VistaPrincipal(QWidget):
         self.fundo_escuro = False
         self.vista3d = None               # I.3: criada na primeira vez que há edifício para mostrar
         self.edificio = None
+        self.planta = None                # 29/11/2026: planta viva do pavimento, criada na primeira vez
+        self.acoes: dict = {}
         coluna = QVBoxLayout(self)
         self._coluna = coluna
         coluna.setContentsMargins(0, 0, 0, 0)
@@ -840,6 +877,13 @@ class VistaPrincipal(QWidget):
         for nome in ("selecionar", "vista3d", "mao", "zoom_mais", "zoom_menos", "enquadrar", "camadas"):
             acao = barra.addAction(icone(nome), nome)
             acao.setEnabled(nome == "selecionar")
+            self.acoes[nome] = acao
+        # 29/11/2026: com a planta do pavimento na vista, aproximar, afastar e enquadrar valem nela
+        dicas = {"zoom_mais": "Aproximar a planta", "zoom_menos": "Afastar a planta",
+                 "enquadrar": "Enquadrar a planta inteira (ou dois cliques com o botão do meio)"}
+        for nome, dica in dicas.items():
+            self.acoes[nome].setToolTip(dica)
+            self.acoes[nome].triggered.connect(lambda _=False, n=nome: self._acao_planta(n))
         self.titulo = QLabel()
         self.titulo.setObjectName("tituloVista")
         barra.addSeparator()
@@ -878,6 +922,7 @@ class VistaPrincipal(QWidget):
     # --- vista 3D do edifício (I.3) ---------------------------------------------------------
     def definir_modelo(self, edificio, pavimento_id: str | None = None) -> None:
         """Edifício da "Estrutura 3D" (None: volta à figura). Mesmo objeto já carregado: a câmera fica."""
+        self._mostrar_planta(False)
         if edificio is None:
             self.edificio = None
             if self.vista3d is not None:
@@ -900,6 +945,50 @@ class VistaPrincipal(QWidget):
         self.corpo.setVisible(False)
         self.vista3d.setVisible(True)
 
+    # --- planta do pavimento, como no modelador (pedido do Eng. Rodrigo, 29/11/2026) ---------------------------------
+    def definir_planta(self, edificio, pavimento_id: str | None) -> None:
+        """O pavimento escolhido na árvore aparece na planta do modelador, com zoom e arrasto, no lugar da imagem
+        guardada. Mesmo edifício e pavimento: o zoom fica. None: volta à figura."""
+        if edificio is None or not any(p.id == pavimento_id for p in edificio.pavimentos):
+            self._mostrar_planta(False)
+            return
+        if self.planta is None:
+            from estructo_ui.planta import VistaPlanta
+            self.planta = VistaPlanta(self, self.fundo_escuro)
+            self.planta.setObjectName("previaPlanta")
+            self.planta.barra.setVisible(False)             # Selecionar, Medir, Corte: só no modelador
+            filtro = _FiltroPreviaPlanta(self.planta, self._abrir)
+            self.planta.canvas.viewport().installEventFilter(filtro)
+            self.planta.canvas.installEventFilter(filtro)    # teclas (o modelador usa para os comandos)
+            self.planta.canvas.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            self._coluna.addWidget(self.planta, 1)
+        if edificio is not self.planta.edificio or pavimento_id != self.planta.pavimento_ativo:
+            self.planta.carregar(edificio, pavimento_id)
+        self._mostrar_planta(True)
+        if self.vista3d is not None:
+            self.vista3d.setVisible(False)
+        self.corpo.setVisible(False)
+        QTimer.singleShot(0, self._enquadrar_planta_nova)
+
+    def _enquadrar_planta_nova(self) -> None:
+        if self.planta is not None and self.planta.isVisible() and getattr(self.planta, "_enquadrar_pendente", False):
+            self.planta.enquadrar()
+
+    def _mostrar_planta(self, visivel: bool) -> None:
+        if self.planta is not None:
+            self.planta.setVisible(visivel)
+        for nome in ("zoom_mais", "zoom_menos", "enquadrar"):
+            self.acoes[nome].setEnabled(visivel)
+
+    def _acao_planta(self, nome: str) -> None:
+        if self.planta is None or not self.planta.isVisible():
+            return
+        if nome == "enquadrar":
+            self.planta.enquadrar()
+            return
+        centro = self.planta.canvas.viewport().rect().center()
+        self.planta.zoom_em(QPointF(centro), 1.25 if nome == "zoom_mais" else 1 / 1.25)
+
     def fechar(self) -> None:
         """Fechamento da janela principal: libera a janela VTK."""
         if self.vista3d is not None and shiboken6.isValid(self.vista3d):
@@ -909,16 +998,22 @@ class VistaPrincipal(QWidget):
         """Plantas, cotas ou o edifício mudaram fora de uma diferença: monta a cena de novo, sem mexer na câmera."""
         if self.vista3d is not None and self.edificio is not None:
             self.vista3d.carregar(self.edificio, self.vista3d.cena.pavimento_ativo, enquadrar=False)
+        if self.planta is not None and self.planta.edificio is not None:
+            self.planta.carregar(self.planta.edificio, self.planta.pavimento_ativo, enquadrar=False)
 
     def aplicar_diferenca(self, diferenca) -> None:
         if self.vista3d is not None and self.edificio is not None:
             self.vista3d.aplicar(diferenca)
+        if self.planta is not None and self.planta.edificio is not None:
+            self.planta.aplicar(diferenca)
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
         """Preferência do usuário: fundo escuro como no CAD e no TQS (o resto do tema fica claro)."""
         self.fundo_escuro = escuro
         if self.vista3d is not None:
             self.vista3d.definir_fundo_escuro(escuro)
+        if self.planta is not None:
+            self.planta.definir_fundo_escuro(escuro)
         fundo = CORES.fundo_vista_escuro if escuro else CORES.fundo_vista
         texto = CORES.texto_vista_escuro if escuro else CORES.texto_secundario
         self.corpo.setStyleSheet(f"QWidget#corpoVista {{ background:{fundo}; }} "

@@ -79,6 +79,9 @@ class TelaInicialMixin:
         pav = self.pavimento_atual if edificio is not None and any(p.id == self.pavimento_atual
                                                                     for p in edificio.pavimentos) else None
         self.vista_principal.definir_modelo(edificio, pav)
+        if alvo.origem and alvo.origem[0] == "pavimento":   # 29/11/2026: a planta viva, como no modelador
+            e = next((x for x in self.projeto.edificios if x.id == alvo.origem[1]), None)
+            self.vista_principal.definir_planta(e, alvo.origem[2])
         if edificio is not None:                       # 26/11/2026: o 3D do edifício aberto vira a miniatura dele
             self.pedir_miniatura(("edificio", edificio.id))
         filhos = [item.child(i).data() for i in range(item.rowCount())]

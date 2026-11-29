@@ -663,7 +663,21 @@ def _estribos_fundacao(a: dict, lances) -> int:
     from estructo.pilares import armacao as ar
     if a.get("embutimento_arranque") is None or a.get("tirante") or not lances:
         return 0
-    return ar.estribos_na_fundacao(a["embutimento_arranque"], lances[0].s_estribo * 100.0)
+    la = lances[0]
+    s_cm = la.s_estribo * 100.0
+    n = ar.estribos_na_fundacao(a["embutimento_arranque"], s_cm)
+    # documento anterior à D-420 (19/11/2026): a quantidade do 1º lance ainda não tinha os da fundação; ela cobre só o
+    # lance (⌈altura/s⌉ camadas, o mínimo da faixa única do lance). Tirar n dela deixava o lance com camadas a menos e o
+    # 3D recusava os grampos («grampos do lance Térreo diferentes da armação», D-930)
+    p_est = next((p for p in a.get("posicoes", ()) if p.get("tipo") == "estribo" and la.nivel in p.get("lances", ())),
+                 None)
+    if p_est is not None and n:
+        q = int(p_est["quantidades"][list(p_est["lances"]).index(la.nivel)])
+        if p_est.get("aberto"):
+            q //= 2                         # pilar-parede (fatia 6): 2 estribos em U por camada
+        if q - n < math.ceil(la.altura * 100.0 / s_cm - 1e-9):
+            return 0
+    return n
 
 
 def de_dados(dados: dict) -> dict:

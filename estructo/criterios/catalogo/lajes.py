@@ -212,9 +212,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       10.0, 5.0, 25.0, "adimensional", "19.5.2.1; hipótese da D-490 (laje lisa ainda sem negativo "
                       "dimensionado)", _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("puncao_rho_flexao",
-                      "Punção: taxa ρ da armadura de flexão tracionada (%; 0 = a mínima da Tabela 17.3)",
+                      "Punção: taxa ρ da armadura de flexão tracionada sem barras dimensionadas (%; 0 = a mínima da Tabela 17.3)",
                       "Lajes: punção", 0.0, 0.0, 2.0, "adimensional", "19.5.3.2; hipótese conservadora da D-490",
                       _TODOS, ("dimensionamento de lajes",)),
+    DefinicaoCriterio("puncao_rho_pelas_barras",
+                      "Punção: ρ e d pelas barras de cima do capitel da nervurada (Não = taxa e bitola acima)",
+                      "Lajes: punção", True, 0.0, 0.0, "adimensional",
+                      "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; como o «ρ pelas barras» do CalcPunc (D5)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("puncao_escala",
                       "Punção: escala do detalhe em planta (1:N)", "Lajes: punção", "1:15", 0.0, 0.0, "adimensional",
                       "Eng. Rodrigo, 22/11/2026: 1:15 (o CalcPunc usa 1:25; em 1:15 textos e cotas não cobrem as "
@@ -345,5 +350,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_escala")},
+                               "puncao_rho_pelas_barras", "puncao_escala")},
 }

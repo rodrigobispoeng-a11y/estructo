@@ -318,7 +318,7 @@ class EdicaoLaje:
             return None
         try:
             pp = self._esperar(f"Punção no pilar {pilar.nome}…",
-                               lambda: dm.puncao_do_pilar(self.projeto, self.edificio, pav.id, pilar, r[0]))
+                               lambda: dm.puncao_do_pilar(self.projeto, self.edificio, pav.id, pilar, r[0], r[1]))
         except dm.ErroPuncao as erro:
             self.mensagem.setText(f"Punção: {erro}")
             return None

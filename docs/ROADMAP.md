@@ -1374,8 +1374,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       negativo de borda mínimo da Tabela 19.1 em 0,15·ℓ, 19.3.3.2; engastada = momento de engaste pelo método das
       forças com ds = dx/cos α no lance, extensão máx(x0/cos α + 1,5·d + 10φ; ℓb,nec), 19.4.1 e 18.3.2.3.1); positivo e
       flecha do biapoiado mantidos, cortante pela envoltória; item 8 do D-891; oráculos [C] à mão e propriedade; 10 testes
-    - [ ] P.12c-escada4 Ligar o motor da escada lisa (com o negativo das pontas) ao detalhamento da escada do modelo
-      (hoje N2 por arranjo, 1/4 do vão, D-352)
+    - [x] P.12c-escada4 Ligar o motor da escada lisa (com o negativo das pontas) ao detalhamento da escada do modelo
+      (29/11/2026): `aplicacoes/escada_lisa_dimensionamento.py`; bitolas e espaçamentos pelo `esc:dim-lance` da rotina
+      de escadas com os As do motor; arranjo «calculado» refeito ao atualizar do modelo, ajuste à mão mantido; partida
+      com a extensão calculada no lugar de 1/4 do vão; avisos na Central; correção: Es em kN/cm² na flecha (D-891 item 9)
+    - [ ] P.12c-escada5 E1 do edifício-modelo com h = 17 cm (decisão do Eng. Rodrigo, 29/11/2026; com 12 cm a flecha
+      não atende). Antes: corrigir o recorte dos encontros 3D (`recorte_malha.subtrair` gera contorno não triangulável
+      com a escada de 17 cm) e fixar h = 0,12 nas fixtures de oráculo à mão da E1
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,
@@ -2329,9 +2334,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     apaga; «Refazer pelo cálculo» e «Liberar armadura do TQS» tiram a marca. No editor, só as ferramentas de desenho
     ficam livres (as que refazem a viga ou o pilar pelo cálculo seguem travadas). Guilherme-Anna: 27 sapatas (54 posições)
     e 12 vigas do 02-TERREO (57 posições; 13 travadas, ver T.5N2d); estribo com o C do Estructo confere com ressalva (D-1010)
-  - [ ] T.5N2d Vigas importadas do Guilherme-Anna que divergem da tabela do TQS: marcas do TQS trocadas no detalhe
+  - [x] T.5N2d Vigas importadas do Guilherme-Anna que divergem da tabela do TQS: marcas do TQS trocadas no detalhe
     (V202 N4/N5, V216 N9/N10, V219 N8–N10; posição que falta, V202 N10, V216 N12, V219 N13), aço por posição do estribo
     (V204 e V215 têm estribos ø5 CA-60 e ø6,3 CA-50: o detalhe não sai) (o C do estribo foi decidido na D-1010)
+    (29/11/2026: a suspensão não mexe mais na viga do TQS, grampo do fim da viga (sinal −1), estribo de 4 ramos
+    D-1011, 2ª dobra na ponta D-1012, aço por posição, faixa invertida, viga do TQS sem dimensionamento do Estructo
+    D-1013, origem do desenho na ponta do balanço D-1014: 20/20 vigas do 02-TERREO, 132 posições, nenhuma travada)
 - [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
   as camadas do Estructo, marcado «desenho importado, sem ferro inteligente»; aço no resumo só pelo declarado na tabela
   do TQS, marcado; comando para promover a ferros depois de corrigir as pendências
@@ -2490,7 +2498,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   método de 2ª ordem por lance; item «Relatório» nas pastas dos grupos; botão Análise › Relatórios
 - [x] R.2 Relatório de vigas (grupo → viga → vão), ρs, ρsw, H/L, flecha L/Δ, VSd/VRd2 por faixa
 - [x] R.3 Relatórios de blocos (modelo do TQS: FEqk, Fmáx, Fmín, As x/y, taxa) e de sapatas
-- [ ] R.4 Relatórios de lajes, muros e cortinas
+- [x] R.4 Relatórios de lajes, muros e cortinas (grupo e elemento: armaduras por metro e por peça, estabilidade por
+  etapa e dimensionamento do muro, trechos e verificações da cortina; tudo em tf)
 - [x] R.1b Emissão avisa grupo não conferido
 - [x] R.5 Resumo estrutural do edifício (modelo RESEST), com consumo, custo estimado e comparação entre edifícios
 - [ ] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); feito

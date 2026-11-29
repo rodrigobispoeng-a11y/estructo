@@ -214,47 +214,89 @@ def _blocos(edificio, r, nomes) -> list:
 
 
 def _muros(edificio, r) -> list:
+    """R.4: a situação de cada muro pelo resumo da estabilidade e do dimensionamento (`resumos_lajes_contencoes`)."""
+    from estructo import resumos_lajes_contencoes as rlc
     from estructo.fundacoes.muros.motor import estabilidade as es
-    muros = {m.id: (m.nome, p.nome, p.id) for p in edificio.pavimentos for m in getattr(p, "muros", None) or []}
+    muros = {m.id: (m, p.nome, p.id) for p in edificio.pavimentos for m in getattr(p, "muros", None) or []}
     saida = []
     for muro_id, res in r.muros.items():
-        nome, local, pav_id = muros.get(muro_id, (muro_id, "", ""))
-        a = _Acumulador(MUROS, muro_id, nome, local, pavimento_id=pav_id)
+        muro, local, pav_id = muros.get(muro_id, (None, "", ""))
+        a = _Acumulador(MUROS, muro_id, muro.nome if muro is not None else muro_id, local, pavimento_id=pav_id)
         if res.erro:
             a.piorar(SEM_DIMENSIONAMENTO, res.erro)
         else:
-            for parte, estado in (("estabilidade", res.estabilidade.estado), ("dimensionamento",
-                                                                              res.dimensionamento.estado)):
+            rm = rlc.resumo_do_muro(muro, res)
+            for parte, estado, lista in (("estabilidade", res.estabilidade.estado, rm.estabilidade),
+                                         ("dimensionamento", res.dimensionamento.estado, rm.dimensionamento)):
                 if estado == es.NAO_ATENDE:
-                    a.piorar(NAO_ATENDE, parte)
+                    falhas = list(dict.fromkeys(v.nome for v in lista if v.estado == es.NAO_ATENDE))
+                    a.piorar(NAO_ATENDE, f"{parte}: " + ", ".join(falhas) if falhas else parte)
                 elif estado == es.NAO_VERIFICADO:
                     a.piorar(SEM_DIMENSIONAMENTO, f"{parte} não verificada")
-            a.valores = (res.estabilidade.estado, res.dimensionamento.estado)
+            for aviso in rm.avisos:
+                a.piorar(COM_AVISOS, aviso)
+            a.valores = (res.estabilidade.estado, res.dimensionamento.estado,
+                         tuple((v.etapa, v.nome, v.estado, v.eta) for v in rm.estabilidade),
+                         tuple((v.parte, v.nome, v.estado, v.eta) for v in rm.dimensionamento),
+                         tuple((x.posicao, x.texto) for x in rm.armaduras))
         saida.append(a)
     return saida
 
 
 def _cortinas(edificio, r) -> list:
+    from estructo import resumos_lajes_contencoes as rlc
     from estructo.fundacoes.cortinas.dimensionamento import NAO_ATENDE as C_NAO, NAO_VERIFICADO as C_NV
-    cortinas = {c.id: (c.nome, p.nome, p.id) for p in edificio.pavimentos for c in getattr(p, "cortinas", None) or []}
+    cortinas = {c.id: (c, p.nome, p.id) for p in edificio.pavimentos for c in getattr(p, "cortinas", None) or []}
     saida = []
     for cid, res in r.cortinas.items():
-        nome, local, pav_id = cortinas.get(cid, (cid, "", ""))
-        a = _Acumulador(CORTINAS, cid, nome, local, pavimento_id=pav_id)
+        cortina, local, pav_id = cortinas.get(cid, (None, "", ""))
+        a = _Acumulador(CORTINAS, cid, cortina.nome if cortina is not None else cid, local, pavimento_id=pav_id)
         if res.erro:
             a.piorar(SEM_DIMENSIONAMENTO, res.erro)
-        elif res.estado == C_NAO:
-            a.piorar(NAO_ATENDE, "trecho que não atende")
-        elif res.estado == C_NV:
-            a.piorar(SEM_DIMENSIONAMENTO, "trecho não verificado")
+        else:
+            rc = rlc.resumo_da_cortina(cortina, res)
+            for t in rc.trechos:
+                falhas = list(dict.fromkeys(v.nome for v in t.verificacoes if v.estado == C_NAO))
+                if t.estado == C_NAO:
+                    a.piorar(NAO_ATENDE, f"trecho {t.nome}: " + (", ".join(falhas) or "não atende"))
+                elif t.estado == C_NV:
+                    a.piorar(SEM_DIMENSIONAMENTO, f"trecho {t.nome} não verificado")
+            if not rc.trechos:
+                a.piorar(SEM_DIMENSIONAMENTO, "trecho não verificado")
+            a.valores = (res.estado, tuple((t.nome, t.n_estacas, t.ficha, t.armadura, t.md, t.vd, t.delta, t.estado)
+                                           for t in rc.trechos))
         for aviso in res.avisos:
             a.piorar(COM_AVISOS, aviso)
-        a.valores = (res.estado, len(res.trechos))
         saida.append(a)
     return saida
 
 
 def _lajes(edificio, r) -> list:
+    """R.4: com o processamento das lajes guardado pelo detalhamento (`ResultadoGlobal.lajes`), a situação de cada laje
+    pelas armaduras (As,nec ≤ As,ef) e os avisos; sem ele (resultado antigo), só a lista das lajes detalhadas."""
+    from estructo import resumos_lajes_contencoes as rlc
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    calculadas = getattr(r, "lajes", None) or {}
+    if calculadas:
+        saida = []
+        for pav_id, proc in calculadas.items():
+            for lp in proc.lajes.values():
+                a = _Acumulador(LAJES, lp.laje_id, lp.nome, nomes.get(pav_id, pav_id), pavimento_id=pav_id)
+                rl = rlc.resumo_da_laje(lp, pav_id)
+                if rl.erro and "não cabe" in rl.erro:          # Md acima do limite da armadura simples: reprova
+                    a.piorar(NAO_ATENDE, rl.erro)
+                elif rl.erro:
+                    a.piorar(SEM_DIMENSIONAMENTO, rl.erro)
+                else:
+                    falhas = [x.rotulo for x in rl.armaduras if not x.ok]
+                    if falhas:
+                        a.piorar(NAO_ATENDE, "armadura insuficiente: " + ", ".join(falhas))
+                    a.valores = (rl.tipo, rl.h, tuple((x.rotulo, x.md, x.as_nec, x.as_ef, x.armadura)
+                                                      for x in rl.armaduras))
+                for aviso in rl.avisos:
+                    a.piorar(COM_AVISOS, aviso)
+                saida.append(a)
+        return saida
     if "lajes" not in (r.tipos_detalhados or ()):
         return []
     saida = []

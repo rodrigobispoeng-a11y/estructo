@@ -231,3 +231,14 @@ def test_trazer_do_tqs_sem_procurar_pastas(qtbot, tmp_path):
     assert ("Resultado", "o lançamento no TQS confere com o Estructo (1 mm)") in mostrado[-1]
     assert comparou == [str(pasta)]
     assert globais == [("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")]   # roda o global antes
+
+
+def test_carga_mostrada_com_tres_casas():
+    """1ª rodada na V26 (29/11/2026): 1 kN/m² = 0,101972 tf/m² no Estructo e 0,10 no LDF do TQS saía como
+    «0,1 vs 0,1». Com três casas a diferença aparece: 0,102 contra 0,1."""
+    a = ida.pacote(origem())
+    b = copy.deepcopy(a)
+    a["plantas"][1]["lajes"][0]["cargas"] = {"G": 1.0 / 9.80665}
+    b["plantas"][1]["lajes"][0]["cargas"] = {"G": 0.10}
+    assert [d.texto() for d in ci.conferir(a, b).diferencas] == [
+        "Cobertura, LC1: carga G (tf/m²) 0,102 no Estructo, 0,1 no TQS"]

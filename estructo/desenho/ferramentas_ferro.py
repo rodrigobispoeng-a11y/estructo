@@ -389,7 +389,7 @@ class _Faixa(_Edicao):
             raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")
         # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
         nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
-        seta = (doc.aplicacao or {}).get("tipo") == "laje"          # como a faixa dos ferros da laje (23/11/2026)
+        seta = cd._planta_de_laje(doc)          # como a faixa dos ferros da laje (23/11/2026; e o fundo da piscina)
         estribos = not seta and fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS      # viga e pilar (24/11/2026 22h42)
         return cd.criar(doc, cd.objetos_da_faixa_vazia(a, b, doc.escala, nivel, seta, estribos))
 

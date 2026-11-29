@@ -90,6 +90,26 @@ class SubstituirVistasSalvas(QUndoCommand):
         self._aplicar(self.antes)
 
 
+class SubstituirCaixasCorte(QUndoCommand):
+    """Caixas de corte salvas da vista 3D do edifício (28/11/2026): salvar, atualizar, renomear, marcar para a prancha
+    e excluir, com desfazer."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, caixas: list) -> None:
+        super().__init__(f"Alterar caixas de corte de {edificio.nome}")
+        self.projeto, self.edificio = projeto, edificio
+        self.antes, self.depois = copy.deepcopy(edificio.caixas_corte), copy.deepcopy(caixas)
+
+    def _aplicar(self, caixas) -> None:
+        self.edificio.caixas_corte = copy.deepcopy(caixas)
+        self.projeto.registrar_alteracao()
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
+
 class SubstituirGrupos3D(QUndoCommand):
     """Grupos do organizador da vista 3D (28/11/2026): criar, cor, olho, editar e excluir, com desfazer."""
 

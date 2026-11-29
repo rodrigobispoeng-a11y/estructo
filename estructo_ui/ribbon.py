@@ -645,6 +645,17 @@ ETAPAS: tuple[Etapa, ...] = (
                                                    "armadura do muro")),)),
             GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
         )),
+        AbaRibbon("Piscinas", (       # PS.3b (pedido do Eng. Rodrigo, 28/11/2026): paredes e lajes com desnível
+            GrupoRibbon("Criar", (_g("piscinas.parede", "Parede de concreto", "parede_piscina",
+                                     palavras=("piscina", "reservatório enterrado", "parede")),
+                                  _g("piscinas.criar", "Criar piscina", "piscina",
+                                     palavras=("piscina", "agrupar paredes e lajes", "enchimento", "banco")),
+                                  _g("piscinas.corte", "Corte da piscina", "corte_piscina",
+                                     palavras=("piscina", "corte", "seção", "posição do corte")))),
+            GrupoRibbon("Processar", (_g("piscinas.calcular", "Calcular piscina", "calcular_piscina",
+                                         palavras=("tensões no solo", "laje elástica", "flutuação", "estanqueidade",
+                                                   "armadura da piscina")),)),
+        )),
     )),
     Etapa(10, "Protensão", "cabos", (
         AbaRibbon("Vigas protendidas", (
@@ -674,6 +685,11 @@ ETAPAS = ETAPAS + (
                                    _g("ferramentas.limpar_edificio", "Limpar edifício", "limpar_edificio",
                                       palavras=("limpar", "apagar resultados", "processamento", "desenhos",
                                                 "relatórios", "listagens", "limpeza")))),
+            # estabilidade (28/11/2026): versões guardadas pelo salvamento automático. Grupo próprio porque o grupo
+            # Modelo já tem 3 botões grandes (limite da ribbon) com o «Limpar edifício».
+            GrupoRibbon("Versões", (_g("ferramentas.versoes", "Versões anteriores", "versoes",
+                                       palavras=("backup", "versão", "histórico", "voltar", "salvamento automático",
+                                                 "cópia de segurança")),)),
             GrupoRibbon("Editores", (_g("ferramentas.folhas", "Editor de folhas", "pranchas",
                                         palavras=("pranchas", "formato", "folha")),
                                      _g("ferramentas.listagens", "Editor de listagens", "listagem",

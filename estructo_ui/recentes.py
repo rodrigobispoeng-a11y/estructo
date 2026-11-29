@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 CHAVE = "inicio/edificios_recentes"
 MAXIMO = 24
@@ -106,7 +107,7 @@ class PaginaRecentes(QWidget):
         self.vazio = QLabel("Nenhum edifício recente. Crie um projeto (Ctrl+N) ou abra um (Ctrl+O); os edifícios "
                             "aparecem aqui da próxima vez.")
         self.vazio.setObjectName("avisoSemRecentes")
-        self.vazio.setStyleSheet(f"color:{CORES.texto_secundario}; padding-top: 12px;")
+        pintar(self.vazio, lambda: f"color:{CORES.texto_secundario}; padding-top: 12px;")
         coluna.addWidget(self.vazio)
         self.grade = QListWidget()
         self.grade.setObjectName("gradeRecentes")
@@ -117,7 +118,7 @@ class PaginaRecentes(QWidget):
         self.grade.setMovement(QListWidget.Movement.Static)
         self.grade.setWordWrap(True)
         self.grade.setSpacing(8)
-        self.grade.setStyleSheet(f"QListWidget#gradeRecentes {{ background:{CORES.fundo_vista}; border:none; }}")
+        pintar(self.grade, lambda: f"QListWidget#gradeRecentes {{ background:{CORES.fundo_vista}; border:none; }}")
         self.grade.itemDoubleClicked.connect(lambda item: self.recenteAberto.emit(item.data(Qt.ItemDataRole.UserRole)))
         coluna.addWidget(self.grade, 1)
         self.ordem.currentIndexChanged.connect(lambda *_: self._preencher())

@@ -35,6 +35,13 @@ TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "est
                           "faixa_estribos", "editar_faixa_estribos", "mover_fronteira", "impor_bitola", "armadura_lateral", "grampo_manual",
                           "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "mover_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo", "estribo_pelas_barras",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
+# T.7 (29/11/2026): no detalhe do TQS levado ao editor (`tqs.editor`), as ferramentas só de desenho ficam livres; as
+# que mudam o elemento do modelo e refazem o detalhe pelo cálculo (juntar, furo, faixa de estribos, alojamento...)
+# continuam travadas, porque o refazer apagaria os ferros do TQS
+LIVRES_TQS_NO_EDITOR = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa",
+                                  "editar_ferro", "renumerar", "duplicar_ferro", "dividir_ferro", "quebrar_ferro",
+                                  "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "mover_ferro", "unir_ferros",
+                                  "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
@@ -371,11 +378,11 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(
-            lambda *a: self.avisar_trava_tqs() if self.armadura_tqs() else self.editar_forma_ferro(*a))
+            lambda *a: self.avisar_trava_tqs() if self.trava_tqs("editar_ferro") else self.editar_forma_ferro(*a))
         self.vista.textoDuploClique.connect(self.editar_texto)
         self.vista.tituloDuploClique.connect(self.editar_titulo)
         self.vista.duplicarPedido.connect(
-            lambda *a: self.avisar_trava_tqs() if self.armadura_tqs() else self.duplicar_ferro(*a))
+            lambda *a: self.avisar_trava_tqs() if self.trava_tqs("duplicar_ferro") else self.duplicar_ferro(*a))
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
@@ -417,7 +424,15 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
         self.liberar_tqs_pedido = False
-        self.avisar_trava_tqs()
+        if self.armadura_tqs() and self.levado_ao_editor():         # T.7: ao abrir, o que ficou livre e o travado
+            te = self.vista.doc.tqs_editor
+            livres = ", ".join(f"N{n}" for n in te.get("posicoes", []))
+            travadas = ", ".join(f"N{n}" for n in te.get("travadas", []))
+            self.mensagem.setText(f"Detalhe do TQS no editor: {livres} com origem «importado do TQS», ferros livres; o "
+                                  "Processar não refaz este detalhe" + (f". Travadas (divergem da tabela do TQS): "
+                                                                       f"{travadas}" if travadas else ""))
+        else:
+            self.avisar_trava_tqs()
 
     def _iniciar_painel_bloco(self) -> None:
         """Aba «Armadura longitudinal» do bloco (TQS V26, 28/11/2026; D-723): só no detalhe que traz os campos do
@@ -450,9 +465,26 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         achada = armadura_do_detalhe(getattr(self, "edificio", None), self.vista.doc)
         return achada.dados if achada is not None else {}
 
+    def levado_ao_editor(self) -> bool:
+        """T.7: o detalhe do TQS foi levado ao editor (as posições conferidas são ferros livres)."""
+        from estructo.tqs.editor import levado
+        return levado(self.vista.doc)
+
+    def trava_tqs(self, local: str | None = None) -> bool:
+        """A ferramenta `local` (id do ribbon) recusa por causa da armadura do TQS: o detalhe importado travado inteiro
+        (T.5N2b) ou, levado ao editor (T.7), a ferramenta que refaz o detalhe pelo cálculo."""
+        if not self.armadura_tqs():
+            return False
+        return not (self.levado_ao_editor() and local in LIVRES_TQS_NO_EDITOR)
+
     def avisar_trava_tqs(self) -> None:
         tqs = self.armadura_tqs()
-        if tqs:
+        if tqs and self.levado_ao_editor():
+            travadas = ", ".join(f"N{n}" for n in self.vista.doc.tqs_editor.get("travadas", []))
+            self.mensagem.setText("Detalhe do TQS no editor: esta ferramenta refaria o detalhe pelo cálculo e apagaria "
+                                  "os ferros do TQS" + (f"; posições travadas (divergem da tabela do TQS): {travadas}"
+                                                        if travadas else ""))
+        elif tqs:
             self.mensagem.setText(f"Armadura importada do TQS ({tqs.get('arquivo') or 'DWG'}): travada. "
                                   "«Liberar armadura do TQS» volta à armação calculada pelo Estructo.")
 
@@ -468,7 +500,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
     def _acionar(self, chave: str, acoes: dict) -> None:
         local = chave.split(".", 1)[1]
-        if local in TRAVADOS_TQS and self.armadura_tqs():
+        if local in TRAVADOS_TQS and self.trava_tqs(local):
             self.avisar_trava_tqs()
             return
         if local == "liberar_tqs":
@@ -769,7 +801,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
     def usar(self, nome: str) -> bool:
         """Liga a ferramenta (o Texto pergunta o texto antes do ponto)."""
-        if nome in {FERRAMENTA_DO_ID.get(k) for k in TRAVADOS_TQS} and self.armadura_tqs():     # T.5N2b
+        if any(FERRAMENTA_DO_ID.get(k) == nome and self.trava_tqs(k) for k in TRAVADOS_TQS):     # T.5N2b, T.7
             self.avisar_trava_tqs()
             self.botao_selecionar.setChecked(True)
             return False
@@ -938,8 +970,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         """(pavimento, viga) do modelo de que o detalhe é a armadura; (None, None) se não é de viga."""
         edificio = getattr(self, "edificio", None)
         ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
-        if edificio is None or not ap.get("viga_id") or ap.get("elevacao_topo") is None:
-            return None, None
+        if edificio is None or not ap.get("viga_id") or ap.get("elevacao_topo") is None or self.levado_ao_editor():
+            return None, None                   # T.7: o detalhe do TQS no editor é desenho livre, não refaz a viga
         for p in edificio.pavimentos:
             v = next((v for v in p.vigas if v.id == ap["viga_id"]), None)
             if v is not None:
@@ -959,7 +991,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     def acao_do_menu(self, acao: str, ids) -> bool:
         """Botão direito nos ferros selecionados (pedido do Eng. Rodrigo, 24/11/2026 22h41): Duplicar, Juntar, Agrupar,
         Apagar e Adicionar à faixa. Juntar e Agrupar usam os dois ferros já escolhidos (o comando conclui na hora)."""
-        if self.armadura_tqs() and acao != "faixa":
+        if acao != "faixa" and self.trava_tqs({"duplicar": "duplicar_ferro", "juntar": "juntar_ferros",
+                                               "agrupar": "agrupar_ferros", "apagar": "editar_ferro"}.get(acao)):
             self.avisar_trava_tqs()
             return True
         if acao == "duplicar":
@@ -1088,7 +1121,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     def pilar_do_detalhe(self):
         """O pilar do modelo de que o detalhe é a armadura («P1», «P1 Lance 2», «P1=P2»: o primeiro); None se não é."""
         edificio = getattr(self, "edificio", None)
-        if edificio is None or getattr(self.vista.doc, "tipo", "") != "armadura_pilar":
+        if edificio is None or getattr(self.vista.doc, "tipo", "") != "armadura_pilar" or self.levado_ao_editor():
             return None
         ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
         nome = (ap.get("pilar") or self.vista.doc.nome).split(" Lance")[0].split("=")[0].strip()

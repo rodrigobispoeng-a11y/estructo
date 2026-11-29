@@ -423,7 +423,7 @@ def _faces_das_vigas(figs, formas: FormasTQS, tol, titulos, saida: list[Diferenc
     tqs = list(formas.faces_vigas)
     if not vigas or not tqs:
         return 0
-    pilares = [tuple(tuple(q) for q in f.contornos[0]) for f in figs if f.tipo == "Pilar" and f.contornos]
+    pilares = [tuple(tuple(q) for q in c) for f in figs if f.tipo == "Pilar" for c in f.contornos]
     nossas = [(f, s) for f in vigas for s in _arestas_da_figura(f)]
     linhas_est = [s for _f, s in nossas]
 
@@ -460,7 +460,7 @@ def _bordas_das_lajes(figs, formas: FormasTQS, tol, titulos, saida: list[Diferen
     cada linha 237 do TQS, fora das vigas e dos pilares, num contorno de laje do Estructo. Fôrma sem nenhuma linha
     (VIGAS, 237, BURACO): nada a conferir (0)."""
     lajes = [f for f in figs if f.tipo == "Laje" and f.contornos and not f.sem_contorno]
-    cobre = [tuple(tuple(q) for q in f.contornos[0]) for f in figs if f.tipo in ("Pilar", "Viga") and f.contornos]
+    cobre = [tuple(tuple(q) for q in c) for f in figs if f.tipo in ("Pilar", "Viga") for c in f.contornos]
     nossas = []
     for f in lajes:
         for c in (*f.contornos, *f.furos):

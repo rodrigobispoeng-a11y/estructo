@@ -2229,8 +2229,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     dentro ou sobre pilar, sob viga ou na divisa entre duas lajes não conta (`formas_dxf._faces_das_vigas`,
     `_bordas_das_lajes`). Pontas do Guilherme-Anna com o T.5N2d: nenhuma barra passa da viga (sobra 1 mm de
     arredondamento nos estribos da V201, V202, V212, V219)
-  - [ ] T.4e2 Faces das vigas e lajes conferidas numa fôrma real de pavimento do edifício de conferência (a FOR0004 do
-    02-TERREO não está na cópia de trabalho da nuvem)
+  - [x] T.4e2 (29/11/2026) Faces das vigas e lajes conferidas na FOR0004 real do 02-TERREO do edifício de conferência
+    (cópia da ponte, SHA-256 conferido): 14/14 lajes sem diferença (depois de a viga partida em vários contornos
+    esconder a borda inteira); 24 vigas com 62 diferenças, sem nenhuma ponta de viga mais curta que a do TQS. A maior
+    parte é a regra de desenho do encontro (J.2c: a viga de apoio por cima; o TQS desenha inteira a que segue), a
+    decidir pelo Eng. Rodrigo; o resto são degraus de 1 a 3 cm (V213/V203, V208, PAR3, V212 nos pilares circulares),
+    a face da V209 (desnível por trecho, D-798) e a V904 (viga do patamar), que a fôrma do TQS não desenha em VIGAS
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

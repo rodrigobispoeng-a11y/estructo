@@ -586,7 +586,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                            _g("bim.conferir_tqs", "Conferir com o Estructo", "conferir_tqs",
                                               palavras=("TQS", "armadura", "peso de aço", "comparar")),
                                            # T.7 (29/11/2026): posições conferidas viram ferros do editor
-                                           _g("bim.levar_tqs_editor", "Levar ao editor", "editar_ferro",
+                                           _p("bim.levar_tqs_editor", "Levar ao editor", "editar_ferro",
                                               palavras=("TQS", "armadura", "editor", "ferros", "posições",
                                                         "tabela de ferros")),
                                            # T.12 (26/11/2026): resultados do TQS × do Estructo (vigas, pilares, fundações)

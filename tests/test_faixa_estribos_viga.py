@@ -122,3 +122,87 @@ def test_faixa_com_a_mesma_forma_so_ganha_a_chamada_embaixo(janela, qtbot):
     formas = [o for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo"
               and getattr(o.ferro, "forma_desenhada", True)]
     assert len(formas) == 1                                  # um croqui só
+
+
+# --- «Mover fronteira» (VIEMF do TQS V26, pedido do Eng. Rodrigo, 28/11/2026) -------------------------------------
+# À mão, sobre a mesma faixa ø5 c/16,5:
+# - dividir em 2,5 e mover a fronteira para 2,0: [0,1; 2,0] ⌈190/16,5⌉ = ⌈11,52⌉ = 12 e [2,0; 4,9] ⌈290/16,5⌉ =
+#   ⌈17,58⌉ = 18 (bitola e espaçamento ficam);
+# - faixa ø8 c/10 de 1,0 a 2,0 e a fronteira da direita para 2,4: [1,0; 2,4] ⌈140/10⌉ = 14 ø8 e [2,4; 4,9]
+#   ⌈250/16,5⌉ = ⌈15,15⌉ = 16 ø5;
+# - para 4,88 a faixa da direita ficaria com 2 cm (< 5 cm): recusa, vira aviso.
+
+def test_mover_fronteira_refaz_as_quantidades():
+    vp = _processado()
+    arm, avisos = juncao.aplicar(vp.armacao, vp.dimensionamento, [{"modo": "dividir_estribo", "s": 2.5},
+                                                                  {"modo": "mover_fronteira_estribo", "s": 2.5,
+                                                                   "para": 2.0}])
+    assert avisos == []
+    assert _faixas(arm) == [(0.1, 2.0, 12, 5.0, 16.5), (2.0, 4.9, 18, 5.0, 16.5)]
+    assert juncao.fronteiras(arm) == [2.0]
+
+
+def test_mover_fronteira_da_faixa_editada():
+    edicoes = [{"modo": "faixa_estribo", "s0": 1.0, "s1": 2.0},
+               {"modo": "editar_estribo", "s": 1.5, "phi": 8.0, "espacamento": 10.0},
+               {"modo": "mover_fronteira_estribo", "s": 2.0, "para": 2.4}]
+    vp = _processado(edicoes)
+    assert _faixas(vp.armacao) == [(0.1, 1.0, 6, 5.0, 16.5), (1.0, 2.4, 14, 8.0, 10.0), (2.4, 4.9, 16, 5.0, 16.5)]
+
+
+def test_mover_fronteira_alem_da_vizinha_vira_aviso():
+    vp = _processado()
+    base = [{"modo": "dividir_estribo", "s": 2.5}]
+    antes, _ = juncao.aplicar(vp.armacao, vp.dimensionamento, base)
+    arm, avisos = juncao.aplicar(vp.armacao, vp.dimensionamento,
+                                 [*base, {"modo": "mover_fronteira_estribo", "s": 2.5, "para": 4.88}])
+    assert _faixas(arm) == _faixas(antes) and len(avisos) == 1 and "vizinha" in avisos[0]
+    arm, avisos = juncao.aplicar(vp.armacao, vp.dimensionamento,          # sem fronteira em 1,0 (faixa única)
+                                 [{"modo": "mover_fronteira_estribo", "s": 1.0, "para": 1.2}])
+    assert len(avisos) == 1 and "fronteira" in avisos[0]
+
+
+def _reaberto(janela, qtbot, ed, doc):
+    """O editor aberto de novo depois da edição (como no fluxo: o pedido fecha o editor e o detalhe se refaz)."""
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    ed_j = JanelaDocumentoProjeto(doc, janela, projeto=janela.projeto, edificio=ed)
+    qtbot.addWidget(ed_j)
+    return ed_j
+
+
+def test_ferramenta_mover_fronteira_por_ponto_e_por_distancia(janela, qtbot):
+    ed, v, doc, ed_j = _editor(janela, qtbot)
+    janela.confirmar_detalhar = lambda texto: True
+    assert janela.aplicar_edicao_armadura(ed, doc, {"modo": "dividir_estribo", "s": 2.5})
+    ed_j = _reaberto(janela, qtbot, ed, doc)
+    assert "Mover fronteira" in ed_j.botoes
+    topo = doc.aplicacao["elevacao_topo"]
+    ed_j.usar("Mover fronteira")
+    ed_j.vista.clicar_ponto((2.2, topo - 0.25))             # na faixa da esquerda, perto da fronteira 2,5
+    assert ed_j.vista.ferramenta.fronteira == pytest.approx(2.5)
+    ed_j.vista.clicar_ponto((4.89, topo - 0.25))            # a da direita ficaria com 1 cm: recusa, segue no comando
+    assert ed_j.juntar_pedido is None and ed_j.vista.ferramenta is not None
+    ed_j.vista.clicar_ponto((2.0, topo - 0.25))
+    assert ed_j.juntar_pedido == {"modo": "mover_fronteira_estribo", "s": 2.5, "para": 2.0}
+    # a distância digitada (cm) depois do clique: −30 leva a fronteira de 2,5 a 2,2
+    ed_j.juntar_pedido = None
+    ed_j.usar("Mover fronteira")
+    ed_j.vista.clicar_ponto((3.0, topo - 0.25))
+    ed_j.vista._passo(lambda f: f.valor(ed_j.vista.doc, ed_j.vista.selecionados, -30.0))
+    assert ed_j.juntar_pedido == {"modo": "mover_fronteira_estribo", "s": 2.5, "para": 2.2}
+    assert janela.aplicar_edicao_armadura(ed, doc, ed_j.juntar_pedido)
+    assert [(f["s0"], f["s1"]) for f in doc.aplicacao["estribos"]] == [pytest.approx((0.1, 2.2)),
+                                                                       pytest.approx((2.2, 4.9))]
+
+
+def test_faixa_curta_leva_o_texto_para_cima_da_linha(janela, qtbot):
+    """Faixa de 1,0 a 1,1 (10 cm a 1:50 = 0,2 cm de papel): «N6 C/16.5» não cabe e sobe acima da linha da faixa; a
+    faixa larga vizinha guarda o «posições ø (comprimento)» embaixo da linha."""
+    ed, v, doc, ed_j = _editor(janela, qtbot)
+    janela.confirmar_detalhar = lambda texto: True
+    assert janela.aplicar_edicao_armadura(ed, doc, {"modo": "faixa_estribo", "s0": 1.0, "s1": 1.1})
+    t = [(o.anotacao.texto, o.anotacao.pontos[0]) for o in doc.objetos
+         if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    comprimentos = {x: p for x, p in t if x.startswith("(") and x.endswith(")")}
+    assert "(10)" in comprimentos and "(480)" not in comprimentos and "(90)" in comprimentos
+    assert comprimentos["(10)"][1] > comprimentos["(90)"][1] + 0.3      # o curto sobe acima da linha

@@ -122,21 +122,21 @@ def test_g11_desligado_centroide_com_giros_do_pilar():
     assert k[("RY", "RY")] == pytest.approx(4 * ECS * (0.40 * 0.20 ** 3 / 12) / 3.0 / 4, rel=1e-9)
 
 
-def test_viga_inclinada_bloqueia():
+def test_mola_sem_formula_bloqueia():
     proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
     cob.lajes.clear()
-    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
-    # T.1b2 (D-794): o retângulo inclinado ganhou a regra medida (cordas); sem regra continua o pilar em L com viga
-    # inclinada (nem retângulo, nem círculo, nem viga em X ou Y)
+    # D-375: a L com viga inclinada ganhou a regra das cordas; sem fórmula continua o eixo da viga fora do pilar
+    # circular (Ø 0,40, eixo em y = 0,21; o apoio vem da largura da viga, D-794)
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.21), (4.0, 0.21)]))
     p1 = ed.pilares[0]
-    p1.forma, p1.canto_abas = "Em L", "Canto 1"
+    p1.forma = "Circular"
     for lc in p1.lances:
-        el.definir_abas(p1, lc, [(0.40, 0.20), (0.40, 0.20)])
+        lc.b = lc.h = 0.40
     s = _gerar(proj, ed, cob)
-    assert any(d.codigo == "K3-G7-INCLINADA" for d in s.diagnosticos)
+    assert any(d.codigo == "K3-G7-CIRCULAR-FORA" for d in s.diagnosticos)
     g = cargas.carregar_grelha(proj, ed, s, cob.id)
     assert any(d.codigo == "S2-MOLA-REGRA" for d in ss.capacidades(g, "PP")[0])
-    p1 = ed.pilares[0].id                  # no P3 (20 × 20, retângulo) tem a regra (S.3c-2, D-794)
+    p1 = ed.pilares[0].id
     assert all(not v.mola_regra.coeficientes for v in s.vinculos if v.origem[0].elemento_id == p1)
 
 

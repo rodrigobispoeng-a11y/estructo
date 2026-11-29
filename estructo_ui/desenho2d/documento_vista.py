@@ -764,7 +764,7 @@ class VistaDocumento(VistaDesenho2D):
                         self.duplicarPedido.emit(i)
                 elif acao == "apagar":
                     if self.ao_apagar is None or not self.ao_apagar(list(ids)):
-                        self.comando(cd.apagar_conjunto)
+                        self.comando(cd.apagar_e_renumerar)
                 elif acao == "faixa":
                     self.iniciar_ferramenta("Adicionar à faixa")
             return rodar
@@ -844,8 +844,41 @@ class VistaDocumento(VistaDesenho2D):
         return melhor, texto
 
     # --- grips de vértice -----------------------------------------------------------------------------------------
+    BLOCO_DE_TEXTO = "\x00bloco"
+
+    def _ponto_do_bloco(self) -> tuple | None:
+        """O grip do texto do ferro (grips do TQS V26 «no meio e no texto», 28/11/2026): com um bloco de texto inteiro
+        escolhido (a chamada «2 N1 ø 16 C=154»), o ponto de inserção da primeira palavra; None se não é isso."""
+        if len(self.selecionados) < 2:
+            return None
+        objs = {o.id: o for o in self.doc.objetos}
+        textos = [objs.get(k) for k in self.selecionados]
+        if not all(o is not None and o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.pontos
+                   for o in textos):
+            return None
+        if set(cd.bloco_do_texto(self.doc, self.selecionados[0])) != set(self.selecionados):
+            return None
+        primeiro = min(textos, key=lambda o: float(o.anotacao.pontos[0][0]))
+        return tuple(map(float, primeiro.anotacao.pontos[0]))
+
+    def _dif_do_grip(self, ident: str, k: int, ponto, **opcoes):
+        """A diferença do grip levado ao ponto: o vértice (`mover_vertice`) ou, no grip do bloco de texto, o bloco
+        inteiro transladado."""
+        if ident == self.BLOCO_DE_TEXTO:
+            p0 = self._ponto_do_bloco()
+            if p0 is None:
+                raise cd.ComandoRecusado("escolha o texto inteiro do ferro")
+            return cd.mover(self.doc, list(self.selecionados), ponto[0] - p0[0], ponto[1] - p0[1])
+        opcoes.setdefault("alinhado", self.grips_alinhados)
+        return cd.mover_vertice(self.doc, ident, k, ponto, **opcoes)
+
     def vertices_do_grip(self) -> tuple[str, list] | None:
-        """O objeto selecionado sozinho e os pontos dele (círculo e arco: o centro)."""
+        """O objeto selecionado sozinho e os pontos dele (círculo e arco: o centro); o bloco de texto do ferro inteiro
+        escolhido, o grip dele (`_ponto_do_bloco`)."""
+        if getattr(self, "so_armaduras", False):
+            p = self._ponto_do_bloco()
+            if p is not None:
+                return self.BLOCO_DE_TEXTO, [p]
         if len(self.selecionados) != 1:
             return None
         o = next((x for x in self.doc.objetos if x.id == self.selecionados[0]), None)
@@ -1012,6 +1045,12 @@ class VistaDocumento(VistaDesenho2D):
             self.comandoRecusado.emit("clique sobre um ferro" if so_ferro else "clique sobre um objeto")
             return
         o = next((x for x in self.doc.objetos if x.id == ident), None)
+        if o is not None and so_ferro and o.ferro is None and o.anotacao is not None:
+            # como no TQS V26: o clique no texto do ferro (N1, a chamada, os valores dos trechos) escolhe o ferro
+            from estructo.desenho.ferramentas_ferro import ferro_do_texto
+            dono = ferro_do_texto(self.doc, tuple(self._modelo_no_pixel(float(pos.x()), float(pos.y()))))
+            if dono is not None:
+                o, ident = dono, dono.id
         if o is None or (so_ferro and o.ferro is None):
             self.comandoRecusado.emit("clique sobre um ferro")
             return
@@ -1076,7 +1115,7 @@ class VistaDocumento(VistaDesenho2D):
             return
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+            dif = self._dif_do_grip(ident, k, ponto)
         except (cd.ComandoRecusado, ValueError):
             return
         cor = QColor(COR_SELECAO)
@@ -1280,7 +1319,7 @@ class VistaDocumento(VistaDesenho2D):
             self._limpar_previa()
             ponto, _snap = self.ponto_do_cursor(pos)
             try:
-                dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+                dif = self._dif_do_grip(ident, k, ponto)
             except (cd.ComandoRecusado, ValueError) as erro:
                 self.comandoRecusado.emit(str(erro))
                 return
@@ -1404,7 +1443,9 @@ class VistaDocumento(VistaDesenho2D):
         if self._arrasto_vertice is None:
             grip = self.grip_sob_cursor(pos, self.grips_vertice)
             self.brilhar_grip(grip)
-            self.pre_selecionar(None if grip is not None else self.objeto_no_pixel(pos))
+            sob = None if grip is not None else self.objeto_no_pixel(pos)
+            self.pre_selecionar(sob)
+            self._dica_do_ferro(sob)
         else:
             self.apagar_pre_selecao()
             self._mostrar_arrasto(pos)
@@ -1472,6 +1513,54 @@ class VistaDocumento(VistaDesenho2D):
     def _marcar_selecao(self) -> None:
         self._remover_itens(self.__dict__.get("marcas_selecao", []))
         self.marcas_selecao = self._itens_da_marca(self.selecionados, self.ALFA_SEL)
+        # destaque cruzado (edição rápida de pilares do TQS V26, 28/11/2026): o ferro escolhido, ou o do texto
+        # escolhido, acende também onde mais aparece (a seção e o detalhe), com a marca da pré-seleção
+        self._remover_itens(self.__dict__.get("marcas_cruzadas", []))
+        self.cruzados = []
+        if self.selecionados and getattr(self, "so_armaduras", False) and not self.modo_plotagem:
+            from estructo.desenho.ferramentas_ferro import mesma_marca
+            self.cruzados = mesma_marca(self.doc, self.selecionados)
+        self.marcas_cruzadas = self._brilho_das_linhas(self.cruzados, self.ALFA_PRE + 30) if self.cruzados else []
+
+    def _brilho_das_linhas(self, ids, alfa: int) -> list:
+        """O brilho largo por trás do ferro e das linhas e círculos do conjunto dele (o destaque cruzado), como o da
+        pré-seleção do ferro."""
+        cor = QColor("#FFFFFF" if self.fundo_escuro and not self.modo_plotagem else COR_SELECAO)
+        cor.setAlpha(alfa)
+        caminho = QPainterPath()
+        for ident in ids:
+            item = self.itens.get(ident)
+            if item is None:
+                continue
+            for it in (item, *item.childItems()):
+                if isinstance(it, QGraphicsPathItem):
+                    caminho.addPath(it.sceneTransform().map(it.path()))
+                elif hasattr(it, "shape"):
+                    caminho.addPath(it.sceneTransform().map(it.shape()))
+        if caminho.isEmpty():
+            return []
+        brilho = QGraphicsPathItem(caminho)
+        caneta = QPen(cor, self.LARGURA_BRILHO_PX)
+        caneta.setCosmetic(True)
+        caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
+        caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        brilho.setPen(caneta)
+        brilho.setZValue(Z_OBJETO - 0.5)
+        self.cena.addItem(brilho)
+        return [brilho]
+
+    dica = ""
+
+    def _dica_do_ferro(self, ident) -> None:
+        """Dica do ferro sob o cursor, como a edição rápida do TQS V26 (28/11/2026): «N1 1 ø 10», «Estribo N3 30 ø 5»."""
+        o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        texto = ""
+        if o is not None and o.ferro is not None and getattr(self, "so_armaduras", False):
+            from estructo.desenho.ferramentas_ferro import dica_do_ferro
+            texto = dica_do_ferro(o.ferro)
+        if texto != self.dica:
+            self.dica = texto
+            self.canvas.setToolTip(texto)
 
     def apagar_pre_selecao(self) -> None:
         self._remover_itens(self.__dict__.get("marcas_pre", []))
@@ -1590,7 +1679,7 @@ class VistaDocumento(VistaDesenho2D):
             return
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+            dif = self._dif_do_grip(ident, k, ponto)
         except (cd.ComandoRecusado, ValueError) as erro:
             self.comandoRecusado.emit(str(erro))
             return
@@ -1617,6 +1706,35 @@ class VistaDocumento(VistaDesenho2D):
         else:
             return False
         self.pedidoMudou.emit(f"Distância: {self._valor_no_grip} (Enter aplica, Esc cancela)")
+        return True
+
+    _valor_na_ferramenta = ""
+
+    def _digitar_na_ferramenta(self, evento) -> bool:
+        """O número digitado em resposta ao pedido da ferramenta (TQS V26: «Valor a esticar/encurtar (cm) ou pto
+        final»): dígitos, sinal e vírgula juntam o valor; Enter o aplica pela `valor()` da ferramenta."""
+        f = self.ferramenta
+        if f is None or not getattr(f, "aceita_valor", False) or not getattr(f, "pontos", None):
+            self._valor_na_ferramenta = ""
+            return False
+        texto, atual = evento.text(), self._valor_na_ferramenta
+        if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and atual:
+            self._valor_na_ferramenta = ""
+            try:
+                numero = float(atual.replace(",", "."))
+            except ValueError:
+                self.comandoRecusado.emit(f"valor inválido: {atual}")
+                return True
+            self._passo(lambda fe: fe.valor(self.doc, self.selecionados, numero))
+            return True
+        if evento.key() == Qt.Key.Key_Backspace and atual:
+            self._valor_na_ferramenta = atual[:-1]
+        elif texto and (texto.isdigit() or (texto in "-+" and not atual)
+                        or (texto in ",." and not any(c in atual for c in ",."))):
+            self._valor_na_ferramenta += texto
+        else:
+            return False
+        self.pedidoMudou.emit(f"{f.pedido}: {self._valor_na_ferramenta} (Enter aplica)")
         return True
 
     def _direcao_do_grip(self, ferro, k: int, p0, cursor):
@@ -1664,7 +1782,7 @@ class VistaDocumento(VistaDesenho2D):
         self._arrasto_vertice, self._grip_preso = None, False
         self._limpar_previa()
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, alvo, alinhado=self.grips_alinhados, cobrimento=False)
+            dif = self._dif_do_grip(ident, k, alvo, cobrimento=False)
         except (cd.ComandoRecusado, ValueError) as erro:
             self.comandoRecusado.emit(str(erro))
             return False
@@ -1684,9 +1802,14 @@ class VistaDocumento(VistaDesenho2D):
             # o ferro sai inteiro (pedido do Eng. Rodrigo, 23/11/2026); no detalhe calculado da viga, a barra sai da
             # armação e o detalhe se refaz, com a seção transversal (`ao_apagar`, 24/11/2026)
             if self.ao_apagar is None or not self.ao_apagar(list(self.selecionados)):
-                self.comando(cd.apagar_conjunto)
+                self.comando(cd.apagar_e_renumerar)
         elif self._grip_preso and self._arrasto_vertice is not None and self._digitar_no_grip(evento):
             pass                                 # o valor digitado no grip preso (24/11/2026 23h23)
+        elif self._digitar_na_ferramenta(evento):
+            pass                                 # o valor em resposta ao pedido, como no TQS (28/11/2026)
+        elif (self.ferramenta is not None and not ctrl and evento.text() and hasattr(self.ferramenta, "opcao")
+              and self.ferramenta.opcao(evento.text())):
+            self.pedidoMudou.emit(self.ferramenta.pedido)   # W, C, R, A, P da escolha das barras (TQS V26)
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (self.ferramenta is not None
                                                                         or self._escolha is not None):
             self.concluir_ferramenta()

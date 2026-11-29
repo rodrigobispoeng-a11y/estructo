@@ -726,6 +726,52 @@ def _meio_para_cima(v: float) -> int:
     return int(math.floor(v + 0.5 + 1e-9))
 
 
+def perna_tirante_duas(bloco: Bloco, phi_t: float) -> int:
+    """cm: perna do U do tirante do bloco de 2 estacas (D-429, BE25 e BE29): h − emb − c − 2,5 cm − ø."""
+    h, c, emb = 100 * bloco.altura, 100 * bloco.cobrimento, 100 * bloco.embutimento
+    return _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi_t / 10.0)
+
+
+def trechos_superior_duas(bloco: Bloco, phi_p: float, phi_s: float, aco: str) -> tuple[int, int]:
+    """(reto, perna) em cm do U superior do bloco de 2 estacas (D-429): reto ⌈lx − 2c − 2ø_pele − ø⌉ e perna pelo
+    gancho a 90° (8ø + D/2 + ø, NBR 6118:2023 9.4.2.3)."""
+    from estructo.aplicacoes.sapata import perna_minima_gancho
+    x0, x1, _y0, _y1 = _retangulo(bloco)
+    lx, c = 100 * (x1 - x0), 100 * bloco.cobrimento
+    reto = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - phi_s / 10.0 - 1e-6))
+    return reto, _meio_para_cima(perna_minima_gancho(phi_s, aco))
+
+
+def impor_longitudinal_duas(bloco: Bloco, arm: ArmacaoBloco, impostas: dict,
+                            par: Parametros = Parametros()) -> ArmacaoBloco:
+    """Painel «Armadura longitudinal» do editor de blocos (TQS V26, EAGUBLOCARM; Eng. Rodrigo, 28/11/2026): o corte
+    A-A com a bitola e a quantidade (e, na superior, o espaçamento) escolhidas pelo engenheiro no lugar das do
+    dimensionamento. `impostas` = {"inferior": {"bitola", "quantidade"}, "superior": {"bitola", "quantidade",
+    "espacamento"}}; as pernas e os retos se refazem pela bitola nova (`perna_tirante_duas`,
+    `trechos_superior_duas`) e as marcas se renumeram, como o TQS regera o desenho. Só no arranjo de 2 estacas
+    (D-429); nos outros a armação volta como está."""
+    if not impostas or not any(p.familia == "estribo transversal" for p in arm.pecas):
+        return arm
+    phi_p = next((p.bitola for p in arm.pecas if p.familia == "anel pele"), 0.0)
+    novas = []
+    for p in arm.pecas:
+        if p.familia == "faixa x" and impostas.get("inferior"):
+            e = impostas["inferior"]
+            phi = float(e.get("bitola", p.bitola))
+            perna = perna_tirante_duas(bloco, phi)
+            p = replace(p, bitola=phi, quantidade=max(int(e.get("quantidade", p.quantidade)), 2),
+                        trechos=(perna, p.trechos[1], perna))
+        elif p.familia == "superior x" and impostas.get("superior"):
+            e = impostas["superior"]
+            phi = float(e.get("bitola", p.bitola))
+            reto, perna = trechos_superior_duas(bloco, phi_p, phi, par.aco)
+            p = replace(p, bitola=phi, quantidade=max(int(e.get("quantidade", p.quantidade)), 2),
+                        espacamento_cm=int(e.get("espacamento", p.espacamento_cm) or p.espacamento_cm),
+                        trechos=(perna, reto, perna))
+        novas.append(replace(p, marca=0))
+    return replace(arm, pecas=tuple(_numerar(novas)))
+
+
 def em_linha_x(bloco: Bloco) -> bool:
     """Bloco de 2 estacas, ou de 3 em linha (SB1 do escritório, mesmo estilo do BE25), com a linha das estacas ao
     longo de x (o lançamento gira o bloco para isso)."""
@@ -746,7 +792,7 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
     Os comprimentos dos fechados levam os dois ganchos a 135° (`aplicacoes.sapata.gancho_estribo_cm`: ponta 5ø ≥ 5 cm
     e o arco no pino da Tabela 9.2). Medidas conferidas com o BE25 e o BE29 no teste; onde a prancha não segue uma regra
     só (estribo ø10 do BE29, 261 contra 257), fica a regra da norma (D-429)."""
-    from estructo.aplicacoes.sapata import gancho_estribo_cm, perna_minima_gancho
+    from estructo.aplicacoes.sapata import gancho_estribo_cm
     if not em_linha_x(bloco):
         raise ForaDoDominio("arranjo de 2 estacas (D-429) só com as estacas em linha ao longo de x")
     for f in nec.faixas:
@@ -779,13 +825,12 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
         raise ForaDoDominio("tirante do bloco de 2 estacas em duas camadas: detalhe automático não disponível (D-429)")
     n_t = max(n_t, 2)
     reto_t = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - 1e-6))
-    perna_t = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi_t / 10.0)
+    perna_t = perna_tirante_duas(bloco, phi_t)
     # superior: armadura das faces na largura do estribo
     largura_s = ly - 2 * c
     phi_s, s_s, n_s = _malha(max(nec.as_face * largura_s / 100.0, as_superior_total(nec, "x", largura_s)), largura_s,
                              par, par.bitola_min_superior, S_SUPERIOR_DUAS)
-    reto_s = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - phi_s / 10.0 - 1e-6))
-    perna_s = _meio_para_cima(perna_minima_gancho(phi_s, par.aco))
+    reto_s, perna_s = trechos_superior_duas(bloco, phi_p, phi_s, par.aco)
     pecas = [
         Peca("anel pele", phi_p, n_p, s_p, (a_pele, b_pele), comprimento=fechado(a_pele, b_pele, phi_p)),
         Peca("faixa x", phi_t, n_t, None, (perna_t, reto_t, perna_t), posicao=bloco.estacas[0].y),

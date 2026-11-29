@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo.elementos import FORMATOS_FURO, REFERENCIAS_FURO, FuroViga, validar_furo_viga
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 def _cm(minimo: float, maximo: float, valor: float) -> QDoubleSpinBox:
@@ -53,7 +54,7 @@ class JanelaFuroViga(QDialog):
         form.addRow(f"Posição ao longo da {viga.nome}", self.posicao)
         coluna.addLayout(form)
         self.previa = QLabel()
-        self.previa.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.previa, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.previa)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

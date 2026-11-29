@@ -107,10 +107,14 @@ def catalogo_json() -> list[dict]:
              "desfaz": e.desfaz} for e in CATALOGO.values()]
 
 
-def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False, despachar=None) -> MCPServer:
+VISTAS_TELA = ("janela", "planta", "3d")
+
+
+def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False, despachar=None, capturar=None) -> MCPServer:
     """Servidor MCP da sessão. `permitir_salvar_como`: só no processo sem tela (stdio); grava uma cópia num arquivo
     novo (nunca por cima de um existente) e só no nível Execução. `despachar(funcao)`: na sessão com tela, executa
-    `funcao` no thread da interface e devolve o resultado (ADR-0008, 3, opção B.1); sem tela, None."""
+    `funcao` no thread da interface e devolve o resultado (ADR-0008, 3, opção B.1); sem tela, None. `capturar(vista)`:
+    na sessão com tela, o PNG da janela, da planta ou do 3D como o engenheiro vê (M.2d); sem tela, None."""
     servidor = MCPServer(NOME_SERVIDOR, instructions=INSTRUCOES)
     for entrada in CATALOGO.values():
         servidor.add_tool(_ferramenta(sessao, entrada, despachar), name=entrada.nome, description=entrada.descricao,
@@ -147,6 +151,24 @@ def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False, despachar
                       description="Desfaz a última ação, se foi desta IA (só no nível Execução).",
                       annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
                                                   open_world_hint=False))
+
+    if capturar is not None:
+        from mcp.server.mcpserver import Image
+
+        async def capturar_tela(vista: Annotated[str, Field(description="janela, planta ou 3d")] = "janela"):
+            if vista not in VISTAS_TELA:
+                raise ToolError(f"vista: use {', '.join(VISTAS_TELA)}")
+            try:
+                png = await _no_dono(despachar, lambda: capturar(vista))
+            except ComandoRecusado as recusa:
+                raise ToolError(str(recusa)) from recusa
+            return Image(data=png, format="png")
+
+        servidor.add_tool(capturar_tela, name="capturar_tela",
+                          description="Imagem PNG do Estructo aberto como o engenheiro vê: a janela inteira, a planta "
+                                      "do modelador ativo ou a vista 3D (M.2d). Só com o Estructo aberto.",
+                          annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True,
+                                                      open_world_hint=False))
 
     if permitir_salvar_como:
         async def salvar_como(caminho: Annotated[str, Field(description="arquivo novo .estr; nunca sobrescreve")]

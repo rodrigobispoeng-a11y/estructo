@@ -513,6 +513,10 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     if la.forma in ("L", "U", "T"):
         return _grupo_secao_composta(E, S, estilo, la, barras_lance, _estribos(p_est, q_est)[1], q_est, grampos,
                                      cobrimento, aco_t, modelo, q_fund)
+    # os estribos internos escolhidos pelas barras (TQS V26, 28/11/2026) chegam junto com os grampos: (posição, quantos
+    # na camada), separados aqui
+    internos = [(p_i, q_i) for p_i, q_i in grampos if p_i.tipo == "estribo"]
+    grampos = [x for x in grampos if x[0].tipo != "estribo"]
     d = _Det(E, S, estilo)
     B, H, nx, ny, girada = _secao_deitada(la, arranjo)
     Bp, Hp = d.sec(B), d.sec(H)
@@ -586,6 +590,23 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     # barras cortadas com o símbolo da posição
     tg = R_BARRA * S / 100.0                     # raio do símbolo (papel) em m da seção: tangente ao estribo
     cantos, meios, xs, ys = _pontos_barras(B, H, nx, ny, c, la.estribo_mm, la.bitola_mm, phi_c, tg)
+    # estribos internos na seção (TQS V26, 28/11/2026): em volta das barras escolhidas, tangentes a elas como o
+    # principal; o da posição de mesmas medidas (`armacao.medidas_estribo_extra`)
+    for extra in (getattr(la, "estribos_extra", ()) if internos else ()):
+        try:
+            w_x, z_x = ar.medidas_estribo_extra(la, cobrimento, extra)
+        except ValueError:
+            continue
+        p_i = next((p for p, _q in internos if tuple(p.medidas_cm) == (round(w_x * 100.0, 1), round(z_x * 100.0, 1))),
+                   None)
+        if p_i is None:
+            continue
+        _t, i0, j0, i1, j1 = extra
+        if girada:
+            i0, j0, i1, j1 = j0, i0, j1, i1
+        d.conjunto = "|".join(_n(p_i))
+        _estribo_na_secao(d, d.sec(xs[i0] - tg), d.sec(ys[j0] - tg), d.sec(xs[i1] + tg), d.sec(ys[j1] + tg), r, g)
+        d.conjunto = ""
     # os chumbadores (fatia 5): na seção, ⌀ onde nascem e na legenda como barra que nasce (P5, Eng. Rodrigo 20/11)
     chumbadores = [b for b in barras_lance if b.pos.tipo == "chumbador"]
     n_chumb = sum(b.q for b in chumbadores)
@@ -819,6 +840,47 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         d.palavras(N_TEXTOS_ARMACAO, l1, (x_ch, y_ch))
         d.palavras(N_TEXTOS_ARMACAO, l2, (x_ch, y_ch - CHAMADA_CROQUI))
         y_fim = y_ch - CHAMADA_CROQUI
+    # croquis dos estribos internos (TQS V26, 28/11/2026: «31 N5 ø 5 C/12 C=93» embaixo do principal), na mesma forma
+    ferros_internos = []
+    for p_i, grupos in internos:
+        d.conjunto = "|".join(_n(p_i))
+        Wi, Hi = p_i.medidas_cm[0] / 100.0, p_i.medidas_cm[1] / 100.0
+        if girada:
+            Wi, Hi = Hi, Wi
+        Wip, Hip = d.sec(Wi), d.sec(Hi)
+        pts_i, arcos_i, perna_i = croqui_estribo(Wip, Hip, r, g)
+        y_ci = y_fim - CROQUI_GAP - T - MEDIDA_DIST - Hip
+        pts_i = [(x_cq + q[0], y_ci + q[1]) for q in pts_i]
+        q_i = _q_grampo(p_i, la, grupos, q_est + q_fund)
+        fi = Ferro(pontos=pts_i, bitola=la.estribo_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_i.numero,
+                   quantidade=q_i * grupos, grupos=grupos, tipo="estribo", comprimento_cm=p_i.comprimento_cm,
+                   arcos=arcos_i, esquematico=True, ampliacao=E / S)
+        d.ferro(fi)
+        ferros_internos.append((fi, grupos))
+        txt = f"{round(Wi * 100):d}"
+        d.texto(N_TEXTOS_ARMACAO, txt, (x_cq + Wip / 2 - largura(txt) / 2, y_ci + Hip + MEDIDA_DIST))
+        (bx, by), th = perna_i
+        th_r = math.radians(th)
+        meio = (x_cq + bx + Hip / 2 * math.cos(th_r), y_ci + by + Hip / 2 * math.sin(th_r))
+        fora = (math.cos(th_r + math.pi / 2), math.sin(th_r + math.pi / 2))
+        centro = (meio[0] + fora[0] * MEDIDA_INCLINADA, meio[1] + fora[1] * MEDIDA_INCLINADA)
+        txt = f"{round(Hi * 100):d}"
+        ang = math.radians(th + 180.0)
+        dt, up = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+        w = largura(txt)
+        d.texto(N_TEXTOS_ARMACAO, txt, (centro[0] - dt[0] * w / 2 - up[0] * T / 2,
+                                        centro[1] - dt[1] * w / 2 - up[1] * T / 2), T, th + 180.0)
+        l1 = [_vezes(grupos, q_i), f"N{p_i.numero}", palavras_bitola(la.estribo_mm)]
+        l2 = [f"C/{s_txt}", f"C={p_i.comprimento_cm}"]
+        y_ch = y_ci - CHAMADA_CROQUI
+        if modelo == MODELO_LANCE and comprimento_linha(l1 + l2) <= max(Wip, Wp) + 0.2:
+            d.palavras(N_TEXTOS_ARMACAO, l1 + l2, (x_cq + CROQUI_RECUO, y_ch))
+            y_fim = y_ch
+        else:
+            d.palavras(N_TEXTOS_ARMACAO, l1, (x_cq + CROQUI_RECUO, y_ch))
+            d.palavras(N_TEXTOS_ARMACAO, l2, (x_cq + CROQUI_RECUO, y_ch - CHAMADA_CROQUI))
+            y_fim = y_ch - CHAMADA_CROQUI
+        d.conjunto = ""
     # croquis dos grampos: em pé, à direita da seção (ou do estribo ao lado), a chamada em duas linhas em pé ao lado
     if grampos:
         x_g = max(max(q[0] for q in pts) if posicao_estribo == ESTRIBO_AO_LADO else Bp, dir_leg) + GRAMPO_AFAST
@@ -844,7 +906,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     caixa = caixa_de(d.objetos, d.m)
     info = {"chamada": y_fim, "topo": y_cot + COTA_AFAST + COTA_TEXTO + T, "fundo": min(y_fim, caixa[1] / d.m + 0.4) - FUNDO_GRUPO,
             "direita": caixa[2] / d.m, "esquerda": caixa[0] / d.m, "estribo": fe, "grampos": ferros_grampo,
-            "B": Bp, "H": Hp}
+            "internos": ferros_internos, "B": Bp, "H": Hp}
     return d, info
 
 
@@ -1610,6 +1672,9 @@ def _faixa(d: _Det, info, x_f: float, y0: float, y1: float, s_m: float, q_est: i
     for fo in info.get("estribos", ()):         # L e U: os outros estribos da camada, na mesma faixa (sem a linha)
         fo.faixa = [(d.p(x_f), d.p(y_e)), (d.p(x_f), d.p(y1)), s_m, q_e]
         fo.faixa_desenhada = False
+    for fi, _g in info.get("internos", ()):    # estribos internos (TQS V26, 28/11/2026): a faixa do principal
+        fi.faixa = [(d.p(x_f), d.p(y_e)), (d.p(x_f), d.p(y1)), s_m, q_e]
+        fi.faixa_desenhada = False
     for fg, _g in info["grampos"]:
         fg.faixa = [(d.p(x_f), d.p(y0)), (d.p(x_f), d.p(y1)), s_m, q_est]
 
@@ -1735,6 +1800,11 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
         if la.forma in ("L", "U", "T"):              # um estribo por retângulo (D-316): todos vão para a seção
             p_est = list(estribos)              # com as quantidades da armação (os da fundação incluídos)
         grampos = []
+        if la.forma == "retangular" and len(estribos) > 1 and not getattr(p_est, "aberto", False):
+            # estribos internos escolhidos pelas barras (TQS V26, 28/11/2026): vão à seção junto com os grampos, com
+            # quantos há em cada camada (dois iguais: «2x»)
+            q0 = estribos[0][1]
+            grampos += [(p_x, max(1, round(q_x / q0))) for p_x, q_x in estribos[1:]]
         for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
             q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
             if i == 0 and getattr(arm, "grampos_fundacao", False):

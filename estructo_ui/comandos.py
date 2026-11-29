@@ -99,6 +99,8 @@ COMANDOS_EXTRAS = (
             palavras=("configurações", "opções", "atalhos", "unidades", "recuperação")),
     Comando("programa.ajuda", "Ajuda dos comandos", "por_que", "Arquivo",          # D-640, lote 3 (27/11/2026)
             palavras=("ajuda", "help", "explicação", "como usar", "manual")),
+    Comando("programa.licenca", "Licença", "licenca", "Arquivo",                  # G15.2, D-920 (29/11/2026)
+            palavras=("ativar", "ativação", "login", "computador", "máquina", "leitura e emissão")),
     Comando("programa.sobre", "Sobre o Estructo", "info", "Arquivo",
             palavras=("versão", "novidades", "atualização", "changelog")),
     Comando("editar.desfazer", "Desfazer", "desfazer", "Barra superior"),
@@ -113,7 +115,8 @@ COMANDOS_EXTRAS = (
     Comando("modelo.pavimento_abaixo", "Pavimento abaixo", "pavimento_abaixo", "Linha de contexto"),
 )
 # Comandos de Ferramentas (FER-01): desde 09/11/2026 na etapa Ferramentas da ribbon (ribbon.ETAPAS)
-MENU_FERRAMENTAS = ("ferramentas.compactar", "ferramentas.restaurar", "ferramentas.limpar_edificio", None,
+MENU_FERRAMENTAS = ("ferramentas.compactar", "ferramentas.restaurar", "ferramentas.versoes",
+                    "ferramentas.limpar_edificio", None,
                     "ferramentas.folhas", "ferramentas.listagens", None,
                     "ferramentas.carimbos", "ferramentas.notas", "ferramentas.blocos")
 # Barra de etapas (3.3): Ctrl+1 a Ctrl+9 e Ctrl+0 para a 10ª (Protensão)
@@ -151,6 +154,7 @@ class RegistroComandos(QObject):
     emConstrucao = Signal(str)
     acaoDefinida = Signal(str)   # P.10: o ribbon libera o botão do comando que ganhou ação
     funcionalidadeDesligada = Signal(str)   # id do comando cuja funcionalidade está desligada (D.2B.6)
+    bloqueadoPelaLicenca = Signal(str)      # G15.2 (D-920): comando que edita, no modo de leitura e emissão
 
     def __init__(self, configuracoes: QSettings, pai: QObject | None = None) -> None:
         super().__init__(pai)
@@ -160,6 +164,8 @@ class RegistroComandos(QObject):
         self._qactions: dict[str, QAction] = {}
         # Funcionalidades ligadas no projeto aberto; a janela troca este predicado (D.2B.6)
         self.funcionalidade_ligada: Callable[[str], bool] = lambda _f: True
+        # Licença (G15.2): no modo de leitura e emissão a janela troca por `estructo.licenca.modo.livre_em_leitura`
+        self.livre_na_licenca: Callable[[str], bool] = lambda _id: True
         for etapa in ETAPAS:
             for aba in etapa.abas:
                 self._registrar_aba(aba, etapa=etapa.numero, etapa_nome=etapa.nome)
@@ -223,6 +229,9 @@ class RegistroComandos(QObject):
 
     def executar(self, id_comando: str) -> None:
         id_comando = self.obter(id_comando).id
+        if not self.livre_na_licenca(id_comando):   # modo de leitura e emissão (D-920), também no atalho
+            self.bloqueadoPelaLicenca.emit(id_comando)
+            return
         if not self.disponivel(id_comando):   # vale também para atalho de teclado
             self.funcionalidadeDesligada.emit(id_comando)
             return

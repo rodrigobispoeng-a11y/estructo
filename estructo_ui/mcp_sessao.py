@@ -193,6 +193,30 @@ class SessaoIA(QObject):
         return self.janela.emitir_folhas(pasta or None, edificio=edificio,
                                          pedido_ia=(folha_ids, formatos, CLIENTE_HTTP))
 
+    def _capturar_png(self, vista: str) -> bytes:
+        """M.2d: o PNG do que o engenheiro vê (no thread da interface). Planta e 3D: as do modelador ativo, senão a
+        primeira aberta; sem nenhuma, recusa."""
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        j = self.janela
+        if vista == "planta":
+            plantas = [p for p in j._plantas() if p.isVisible()] or j._plantas()
+            if not plantas:
+                raise ComandoRecusado("nenhuma planta aberta no Estructo (abra o modelador)")
+            imagem = plantas[0].grab().toImage()
+        elif vista == "3d":
+            from estructo_ui.vista3d.marcacoes import imagem_da_vista
+            vistas = [v for v in j._vistas_3d() if getattr(v, "renderer", None) is not None]
+            if not vistas:
+                raise ComandoRecusado("nenhuma vista 3D aberta no Estructo")
+            imagem = imagem_da_vista(vistas[0].renderer)
+        else:
+            imagem = j.grab().toImage()
+        dados = QByteArray()
+        buffer = QBuffer(dados)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        imagem.save(buffer, "PNG")
+        buffer.close()
+        return bytes(dados)
     def _processar_com_tela(self, projeto, edificio, grupos):
         """M.3b (D-870, Eng. Rodrigo 28/11/2026: «roda direto, com andamento»): o mesmo Processar da tela, na janela de
         andamento com as etapas passo a passo e o Cancelar; o cálculo fica fora da linha da interface (#567) e os
@@ -221,7 +245,7 @@ class SessaoIA(QObject):
         self._sessao_do_projeto()
         self.despachar.iniciar()
         procuracao = _SessaoAtual(self)
-        self.http = ServidorHTTPLocal(criar_servidor(procuracao, despachar=self._no_projeto))
+        self.http = ServidorHTTPLocal(criar_servidor(procuracao, despachar=self._no_projeto, capturar=self._capturar_png))
         try:
             self.http.iniciar()
         except BaseException:

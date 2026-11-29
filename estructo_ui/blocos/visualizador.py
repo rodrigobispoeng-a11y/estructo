@@ -738,6 +738,17 @@ class VisualizadorBloco(QWidget):
         self.quadro = cmp.quadro(self.bloco, c.carregamento, sem_tracao)
         self.armaduras = cmp.armadura_inferior(self.bloco, so_pilares, self.resultado, reacoes=self.reacoes_bt,
                                                d_linha=crit.d_linha(self.bloco))
+        try:                                                 # Q.5j1: B1 (Blévot) com a seção do pilar do critério
+            b1 = cmp.armadura_blevot(self.bloco, so_pilares, self.reacoes_bt, crit.d_linha(self.bloco),
+                                     crit.secao_pilar_b1)
+        except (cmp.rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+            b1 = cmp.ArmaduraMetodo("B1 — Blévot (IBRACON)", None, None, str(erro))
+        try:                                                 # Q.5j2: Fusco A e B (2 estacas, paridade com o TQS)
+            fa, fb = cmp.armadura_fusco(self.bloco, so_pilares, self.reacoes_bt, crit.secao_pilar_b1,
+                                        crit.taxa_pilar_fusco)
+        except (cmp.rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+            fa, fb = (cmp.ArmaduraMetodo(n, None, None, str(erro)) for n in ("Fusco A", "Fusco B"))
+        self.armaduras = (*self.armaduras, b1, fa, fb)
         linhas = linhas_quadro(self.quadro)
         t = self.tab_cmp_reacoes
         t.setRowCount(len(linhas))

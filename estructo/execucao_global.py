@@ -47,7 +47,7 @@ DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pila
 ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, DETALHAR)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "muros", "cortinas"), "escadas": ("escadas",)}
+                     "fundacoes": ("sapatas", "blocos", "muros", "cortinas", "piscinas"), "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
                "pilares": ("formas", "grelhas", "portico", "pilares"),
@@ -98,7 +98,7 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "cortinas", "lajes", "puncao", "escadas")
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "cortinas", "piscinas", "lajes", "puncao", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
 
@@ -241,8 +241,10 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                                fracao=(k + feitos / max(total, 1)) / n)
                     try:
                         # com processos, a flecha (ELS) fica para depois, em paralelo, de todas as plantas juntas
+                        # D-379: no serial o pórtico já está pronto (passo anterior) e entra no ELU das vigas
                         r.vigas[pav.id] = pv.processar_pavimento(projeto, edificio, pav.id, andamento=por_viga,
-                                                                 servico=processos <= 1)
+                                                                 servico=processos <= 1,
+                                                                 portico=portico if processos <= 1 else None)
                         # vigas protendidas (23/11/2026): VigaCalc + passiva na armação das vigas de concreto armado
                         from estructo.protensao import processamento as ppr
                         ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
@@ -251,6 +253,13 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception as erro:        # noqa: BLE001 (uma planta que não fecha não para as outras)
                         r.erros_vigas[pav.id] = str(erro)
+                if processos > 1 and r.vigas and pv.esforcos_do_portico(projeto, edificio):
+                    # D-379: as grelhas rodaram junto com o pórtico; com ele pronto, o ELU das vigas sai do pórtico
+                    avisar(passo, n_pavs, n_pavs, "Vigas pelos esforços do pórtico espacial")
+                    resultado_portico()
+                    for pid, proc in r.vigas.items():
+                        checar()
+                        pv.trocar_pelo_portico(proc, projeto, edificio, portico)
                 if processos > 1 and r.vigas:
                     def por_flecha(feitos, total, texto):
                         checar()

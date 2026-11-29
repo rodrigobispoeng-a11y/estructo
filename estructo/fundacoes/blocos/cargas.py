@@ -27,6 +27,8 @@ número. As regras:
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass, field
 from estructo.fundacoes.blocos.contrato import Carregamento, Esforcos
 
@@ -106,16 +108,28 @@ class _Acao:
         return self.casos[0].psis
 
 
-def _opcoes_horizontais(hor: list[CasoCarga], com_desaprumo: bool) -> list[tuple[_Acao | None, CasoCarga | None]]:
-    """(vento, desaprumo): nenhum, cada vento, cada desaprumo e todos os pares vento × desaprumo (D-215)."""
+def _somam(vento: CasoCarga, desaprumo: CasoCarga) -> bool:
+    """D-376: vento e desaprumo cujas componentes horizontais se somam, cos(ângulo entre as direções) > 0. Sem a
+    direção num dos dois casos, o par fica (D-215)."""
+    if vento.direcao is None or desaprumo.direcao is None:
+        return True
+    return math.cos(math.radians(vento.direcao - desaprumo.direcao)) > 1e-9
+
+
+def _opcoes_horizontais(hor: list[CasoCarga], com_desaprumo: bool,
+                        pares_que_somam: bool = False) -> list[tuple[_Acao | None, CasoCarga | None]]:
+    """(vento, desaprumo): nenhum, cada vento, cada desaprumo e todos os pares vento × desaprumo (D-215). Com
+    `pares_que_somam` (regra de 30 %, D-376), só os pares em que o vento e o desaprumo se somam: o vento de sentido
+    oposto quase anula o M1 da combinação e o γz dela perde o sentido (11.3.3.4.1 pede as duas ações combinadas)."""
     ventos = [None] + [_Acao((c,)) for c in hor if c.tipo == VENTO]
     desap = [None] + ([c for c in hor if c.tipo == DESAPRUMO] if com_desaprumo else [])
-    return [(v, d) for d in desap for v in ventos]
+    return [(v, d) for d in desap for v in ventos
+            if not (pares_que_somam and v is not None and d is not None and not _somam(v.casos[0], d))]
 
 
 def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
           finalidades=(ELU, CARACTERISTICA, FREQUENTE, QUASE_PERMANENTE),
-          com_peso_proprio: bool = True) -> tuple[list[Combinacao], list[str]]:
+          com_peso_proprio: bool = True, pares_que_somam: bool = False) -> tuple[list[Combinacao], list[str]]:
     """Todas as combinações dos casos, com as parcelas. Devolve (combinações, avisos)."""
     if len({c.nome for c in casos}) != len(casos):
         raise ValueError("casos de carga com o mesmo nome")
@@ -137,7 +151,8 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
 
     for finalidade in finalidades:
         servico = finalidade in (FREQUENTE, QUASE_PERMANENTE)
-        for h, desap in _opcoes_horizontais(hor, com_desaprumo=not servico):   # desaprumo fora do ELS (nota do item)
+        for h, desap in _opcoes_horizontais(hor, com_desaprumo=not servico,
+                                              pares_que_somam=pares_que_somam):   # desaprumo fora do ELS (nota do item)
             ativas = verticais + ([h] if h else [])
             horizontal = h is not None or desap is not None
             principais = [None] if finalidade == QUASE_PERMANENTE or not ativas else ativas
@@ -194,7 +209,8 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
         vistas.add(chave)
         contagem[finalidade] = contagem.get(finalidade, 0) + 1
         nome = f"{sigla[finalidade]}{contagem[finalidade]}" + (" (permanentes favoráveis)" if favoravel else "")
-        car = Carregamento(nome, _soma(por_nome, fat, pilares), com_peso_proprio, pp)
+        car = Carregamento(nome, _soma(por_nome, fat, pilares), com_peso_proprio, pp,
+                           fator_solo=0.0 if favoravel else None)   # D-206/D-700: sem o solo na favorável
         saida.append(Combinacao(nome, finalidade, parcelas, car, horizontal))
     return saida, avisos
 

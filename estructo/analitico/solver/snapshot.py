@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 import pickle
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
@@ -103,6 +103,9 @@ class ResultadoSnapshot:
     # e, S.7b2, solo_x, solo_y, solo_z do apoio elástico)
     cascas: dict[str, tuple[float, ...]] = field(default_factory=dict)
     eixos_cascas: dict[str, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)   # casca → e1, e2, e3
+    # S.11e2: barra → força normal da matriz geométrica P-Δ com que o caso foi resolvido (`resolver_snapshot(normais=)`);
+    # `combinacoes.esforcos_na_estacao` usa para pôr o binário N·Δ ao longo da barra
+    normais: dict[str, float] = field(default_factory=dict)
 
 
 class MecanismoLocalizado(nu.Mecanismo):
@@ -603,10 +606,18 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
 
 
 def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                      metodo: str = "auto") -> ResultadoSnapshot:
+                      metodo: str = "auto", normais: dict[str, float] | None = None) -> ResultadoSnapshot:
     """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
-    `nucleo.Mecanismo` se a estrutura é hipostática."""
+    `nucleo.Mecanismo` se a estrutura é hipostática. `normais`: força normal por barra (kN, tração positiva) para a
+    matriz geométrica P-Δ (S.11e, ADR-0015; `p_delta`), a mesma em todos os trechos da barra."""
     m = _montar(snap, caso, agregado)
+    if normais:
+        els = m.problema.elementos
+        for bid, n in normais.items():
+            if bid in m.partes and n:
+                a, b = m.partes[bid]
+                for k in range(a, b + 1):
+                    els[k] = replace(els[k], n_geo=float(n))
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:
@@ -624,7 +635,8 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
                            girados.get(b.id)) for b in barras},
         {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
-        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)})
+        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)},
+        {b: float(n) for b, n in (normais or {}).items() if n and b in m.partes})
 
 
 @dataclass(frozen=True)

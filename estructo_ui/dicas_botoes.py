@@ -183,6 +183,9 @@ DICAS_BOTOES = {
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
     "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
                         "sanitário, elétrica…) na mesma origem da estrutura.",
+    "bim.exportar_ifc": "Grava a estrutura em IFC4 (pilares, vigas, lajes, sapatas, blocos e estacas como sólidos "
+                        "cortados na face, um andar por pavimento e a origem compartilhada) para federar com a "
+                        "arquitetura e as instalações no Revit, Navisworks, Solibri ou Trimble Connect.",
     "bim.exportar_dxf_3d": "Grava o 3D da estrutura (só os elementos estruturais, sem os IFC das outras disciplinas) "
                            "em DXF: cada peça como bloco de faces 3D, uma camada por tipo (pilares, vigas, lajes, "
                            "fundações), em metros, para abrir no AutoCAD, Revit, SketchUp ou Navisworks.",
@@ -216,6 +219,7 @@ DICAS_BOTOES = {
     "ver.area_maxima": 'Esconde os painéis e recolhe o ribbon (F11); de novo, volta como estava.',
     "ferramentas.compactar": 'Gera uma cópia única do projeto salvo para enviar ou arquivar (backup, conferência ou completo). Salve antes.',
     "ferramentas.restaurar": 'Abre um modelo compactado e devolve os resultados guardados nele à pasta ao lado.',
+    "ferramentas.versoes": 'Lista as versões que o salvamento automático guardou ao lado do projeto (pasta Obra_versoes), com data e hora: abrir uma como cópia ou restaurar sobre o projeto (a atual vira versão antes).',
     "ferramentas.limpar_edificio": 'Apaga do edifício os resultados do processamento, os desenhos de armação e, se marcadas, as folhas emitidas. A janela mostra quanto há de cada e confirma.',
     "ferramentas.estilos_planta": "Estilos da planta: cores, espessuras e textos de cada elemento na tela.",
     "ferramentas.blocos": "Biblioteca de blocos de detalhes (símbolos e desenhos padrão) do escritório.",
@@ -225,6 +229,11 @@ DICAS_BOTOES = {
     "calculadora.sapata": "Calculadora de sapata isolada (motor do SapataCalc), fora do modelo.",
     "calculadora.alavanca": "Calculadora de viga alavanca com a sapata de divisa, fora do modelo.",
     "calculadora.bloco": "Calculadora de bloco sobre estacas, fora do modelo.",
+    "calculadora.muro": "Calculadora de muro de arrimo em L (motor do MuroCalc): estabilidade e armação, fora do modelo.",
+    "calculadora.puncao": "Calculadora de punção em laje lisa (motor do PunçãoCalc), fora do modelo.",
+    "calculadora.estaca": "Calculadora de estaca isolada pela sondagem SPT (motor do FundaCalc), fora do modelo.",
+    "calculadora.laje": "Calculadora de laje maciça retangular sobre vigas (grelha e armadura das lajes), fora do modelo.",
+    "calculadora.escada": "Calculadora de escada lisa (lance biapoiado armado como laje), fora do modelo.",
     # --- Ver ----------------------------------------------------------------------------------------------------------
     "ver.vista3d_janela": "Abre a vista 3D numa janela separada, para outro monitor.",
     "ver.vista3d": "Mostra a vista 3D do modelo ao lado da planta.",

@@ -65,24 +65,6 @@ def volta_ao_tema_claro(request):
         aplicar_tema(request.getfixturevalue("qapp"), "claro")
 
 
-@pytest.fixture(scope="session", autouse=True)
-def coleta_de_lixo_como_no_programa(qapp):
-    """Como o app.py (estabilidade, 28/11/2026): a coleta de lixo do Python só na linha da interface
-    (`estructo_ui.coleta_lixo`). Sem isto, um teste que calcula numa linha própria podia destruir lá objetos do Qt
-    soltos por testes anteriores e o processo caía (violação de acesso em pyside6.abi3.dll no Predator)."""
-    from estructo_ui import coleta_lixo
-    coleta_lixo.instalar(qapp)
-
-
-@pytest.fixture(autouse=True)
-def coletar_ao_fim_do_teste():
-    """Fora do laço de eventos o temporizador do coletor não roda: ao fim de cada teste, a coleta (só das gerações
-    que passaram do limiar, como faria a automática) acontece aqui, na linha principal."""
-    yield
-    from estructo_ui import coleta_lixo
-    coleta_lixo.coletar_se_preciso()
-
-
 @pytest.fixture(autouse=True)
 def apagar_janelas_fechadas():
     """O pytest-qt fecha as janelas do teste com deleteLater, mas o Qt só apaga de fato quando o laço de eventos
@@ -196,6 +178,9 @@ TESTES_SERIAIS = {
     # processo (reproduzido no Linux, -n 2 e num processo só; sozinhos passam). Defeito de vida dos itens da prévia,
     # em aberto no editor de armaduras; até a correção o arquivo roda num processo próprio.
     "tests/test_editor_capturas_ordem_25_11.py",
+    # 29/11/2026 (#731, #734): sob carga o worker do xdist cai neste teste (o HTTP local roda num thread e o coletor
+    # de lixo pode apagar ali objetos Qt deixados por outro teste do mesmo processo, como no test_mcp_m2b); sozinho passa
+    "tests/test_mcp_m2c.py::test_ponte_stdio_para_o_http_local",
 }
 
 
@@ -319,6 +304,14 @@ def mouse_solto_ao_fim():
     yield
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QWidget
+    # 29/11/2026: menu (popup) ou diálogo modal que um teste deixa aberto dá o mesmo efeito
+    # («há um menu aberto» / «há uma janela de diálogo aberta»): as miniaturas esperavam para sempre nos lotes do CI.
+    for _ in range(10):
+        aberto = QApplication.activePopupWidget() or QApplication.activeModalWidget()
+        if aberto is None:
+            break
+        aberto.close()
+        QApplication.processEvents()
     botoes = QApplication.mouseButtons()
     if botoes == Qt.MouseButton.NoButton:
         return

@@ -272,3 +272,12 @@ def test_mesma_distribuicao_entre_lances_d419(aceitos_baixo, aceitos_cima, esper
     # desligado: nada muda
     final = un.uniformizar(lances, lambda _c: un.CriterioLances(mesma_distribuicao=False), redim)
     assert (final["baixo"].escolha.arranjo.nx, final["cima"].escolha.arranjo.nx) == (5, 4)
+
+
+def test_lances_de_secao_nao_retangular_vao_primeiro_aos_processos():
+    """PG.5 (28/11/2026): só a ordem de envio muda (os não retangulares primeiro, estável entre os iguais)."""
+    from estructo.modelo.elementos import Pilar
+    from estructo.pilares import dimensionamento as dm
+    ps = [Pilar("P1"), Pilar("P2", forma="Circular"), Pilar("P3"), Pilar("P4", forma="Em L")]
+    fila = sorted(enumerate(ps), key=lambda ip: dm._pesado(ip[1]), reverse=True)
+    assert [p.nome for _i, p in fila] == ["P2", "P4", "P1", "P3"]

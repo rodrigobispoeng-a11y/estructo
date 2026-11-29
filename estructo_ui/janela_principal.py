@@ -1203,6 +1203,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # organizador (28/11/2026): os grupos do edifício, com cor e olho; criar, editar e excluir gravam
         janela.definir_grupos_3d(getattr(edificio, "grupos_3d", []))
         janela.gruposAlterados.connect(lambda lista, e=edificio: self.grupos_3d_alterados(e, lista))
+        # caixas de corte salvas (28/11/2026): as do edifício no painel «Caixas de corte»; mudar grava no projeto
+        janela.definir_caixas_corte(getattr(edificio, "caixas_corte", []))
+        janela.caixasCorteAlteradas.connect(lambda lista, e=edificio: self.caixas_corte_alteradas(e, lista))
         janela.anexoPedido.connect(lambda e=edificio, j=janela: self.anexar_do_3d(e, j))
         self.janelas_3d.append(janela)
         janela.show()
@@ -1322,6 +1325,34 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         n = exportar_dxf_3d(cena.exibidos.values(), caminho, _peca, nomes_dos_elementos(edificio),
                             {p.id: p.nome for p in edificio.pavimentos})
         self.statusBar().showMessage(f"3D da estrutura em DXF com {n} peças: {caminho}", 6000)
+        return caminho
+
+    def pedir_arquivo_ifc(self, sugestao: str) -> str:
+        """Arquivo .ifc da exportação (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar IFC", sugestao, "Modelo IFC4 (*.ifc)")
+        return caminho
+
+    def exportar_ifc(self, edificio=None, caminho: str | None = None):
+        """BIM › Exportar IFC (28/11/2026, PLANEJAMENTO 15): IFC4 da estrutura com sólidos extrudados recortados na
+        face, um andar por pavimento e a origem compartilhada do projeto (J.19c). Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.exportar_ifc import exportar_edificio
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        if caminho is None:
+            base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
+            caminho = self.pedir_arquivo_ifc(str(base / f"{edificio.nome}-estrutura.ifc"))
+            if not caminho:
+                return None
+        n = exportar_edificio(edificio, caminho, self.projeto)
+        if not n:
+            self.statusBar().showMessage("O edifício não tem elementos no 3D", 5000)
+            return None
+        self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos: {caminho}", 6000)
         return caminho
 
     def menu_bcf(self) -> QMenu:
@@ -1459,6 +1490,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.janelas.anotacoes import SubstituirVistasSalvas
         if vistas != edificio.vistas_salvas:
             self._configurar(SubstituirVistasSalvas(self.projeto, edificio, vistas))
+
+    def caixas_corte_alteradas(self, edificio, caixas) -> None:
+        """As caixas de corte salvas, renomeadas, marcadas para a prancha ou excluídas na vista 3D entram no projeto
+        (com desfazer)."""
+        from estructo_ui.janelas.anotacoes import SubstituirCaixasCorte
+        if caixas != edificio.caixas_corte:
+            self._configurar(SubstituirCaixasCorte(self.projeto, edificio, caixas))
 
     NOVO_ITEM_ANEXO = "Novo item com esta vista…"
 
@@ -4374,7 +4412,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui import versoes as ver
         if (self.projeto is None or self.caminho_projeto is None or not self.ha_alteracoes()
                 or not self.preferencias.salvamento_automatico or self.barra_opcoes.comando
-                or any(p.comando is not None for p in self._plantas())):
+                or any(p.comando is not None for p in self._plantas()) or self.calculo_em_curso()):
             return None
         try:
             versao = ver.guardar_versao(self.caminho_projeto, self.preferencias.versoes_salvamento)
@@ -4387,14 +4425,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                      + (f" (anterior em {Path(versao).name})" if versao else ""), 5000)
         return versao
 
+    def calculo_em_curso(self) -> bool:
+        """Estabilidade (28/11/2026): uma janela modal aberta (processamento global, «Calculando», qualquer diálogo)
+        = o modelo pode estar sendo lido por um cálculo noutra linha ou a meio de uma edição. Os temporizadores de
+        salvamento e de recuperação disparam por baixo das janelas modais; nesse caso esperam o próximo intervalo."""
+        from PySide6.QtWidgets import QApplication
+        andamento = getattr(self, "janela_andamento", None)
+        return (QApplication.activeModalWidget() is not None
+                or (andamento is not None and shiboken6.isValid(andamento) and andamento.isVisible()))
+
     def caminho_recuperacao(self) -> Path:
         nome = (self.projeto.obra.nome if self.projeto else "") or "sem-nome"
         seguro = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in nome).strip() or "sem-nome"
         return Path(self.preferencias.pasta_recuperacao_efetiva()) / f"{seguro}.recuperacao{arquivo_provisorio.EXTENSAO}"
 
-    def salvar_recuperacao(self) -> Path | None:
+    def salvar_recuperacao(self, forcar: bool = False) -> Path | None:
         """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário."""
-        if not self.ha_alteracoes() or not self.preferencias.recuperacao:
+        if not self.ha_alteracoes() or not self.preferencias.recuperacao or (self.calculo_em_curso() and not forcar):
             return None
         destino = self.caminho_recuperacao()
         try:
@@ -4661,6 +4708,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("calculadora.sapata", self.abrir_calculadora_sapata)              # P.12b1
         r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
+        r.definir_acao("calculadora.muro", self.abrir_calculadora_muro)                  # P.12b3
+        r.definir_acao("calculadora.puncao", self.abrir_calculadora_puncao)              # P.12b4
+        r.definir_acao("calculadora.estaca", self.abrir_calculadora_estaca)              # P.12c-estaca
+        r.definir_acao("calculadora.laje", self.abrir_calculadora_laje)                  # P.12c-laje
+        r.definir_acao("calculadora.escada", self.abrir_calculadora_escada)              # P.12c-escada
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
@@ -4849,6 +4901,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
         r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
         r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
+        r.definir_acao("bim.exportar_ifc", lambda: self.exportar_ifc())            # 28/11/2026, IFC4
         r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
         r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
@@ -4860,6 +4913,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.gerar_detalhamento", self.gerar_detalhamento)            # 25/11/2026
         r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
+        r.definir_acao("ferramentas.versoes", lambda: self.abrir_versoes_anteriores())   # 28/11/2026
         r.definir_acao("ferramentas.limpar_edificio", lambda: self.limpar_edificio())   # 22/11/2026, D-459
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))

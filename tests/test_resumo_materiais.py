@@ -8,7 +8,12 @@ Tipo: pilar 0,270 m³, viga 0,33950 e laje 2,35656), o Tipo repetido 2 vezes e o
   + 4 % (resumo de protensão do TQS) = 444,288 kg; 8 ativas e 8 passivas.
 - Viga protendida B na Cobertura, Ø15,2 com 50,0 m, 1 ativa e 1 passiva, massa 1,102 kg/m (NBR 7483:2021, tabela 2,
   CP190 RB 15,2): peso 55,1 kg; + 4 % = 57,304 kg.
-- Total de cordoalhas = 444,288 + 57,304 = 501,592 kg; custo a 35 R$/kg = 17.555,72 R$.
+- Total de cordoalhas = 444,288 + 57,304 = 501,592 kg; custo a 35 R$/kg = 17.555,72 R$; ancoragens 9 ativas a
+  150 R$ e 9 passivas a 90 R$ = 1.350 + 810 = 2.160 R$.
+- Por piso (modelo do RESDES, valores de UM piso do Tipo ×2): vigas 0,3395 m³ («0,34»), lajes 2,35656 m³ («2,36»),
+  pilares 0,270 m³ («0,27») com fck 40; cordoalhas das vigas 444,288 / 2 = 222,144 kg («222»).
+- Por peça: o detalhe A chama-se «V1=V2» e reparte as cordoalhas: V1 = 222,144 kg, com o concreto 0,3395 × 2 =
+  0,679 m³; V2 não existe no modelo (linha só com a cordoalha); P1 pela prumada: 0,540 m³.
 """
 from __future__ import annotations
 
@@ -33,11 +38,11 @@ def _protendido(monkeypatch):
     e.fck_pilares = 40.0
     cob = next(p for p in e.pavimentos if p.nome == "Cobertura")
     e.documentos = [
-        NS(tipo="armadura_viga", pavimento_id=tipo.id, multiplicador=2,
+        NS(tipo="armadura_viga", pavimento_id=tipo.id, multiplicador=2, nome="V1=V2",
            aplicacao={"protensao": {"tabela": [_linha(120.0, 12.7, 0.890, 2, 2)]}}),
-        NS(tipo="armadura_viga", pavimento_id=cob.id, multiplicador=1,
+        NS(tipo="armadura_viga", pavimento_id=cob.id, multiplicador=1, nome="V9",
            aplicacao={"protensao": {"tabela": [_linha(50.0, 15.2, 1.102, 1, 1)]}}),
-        NS(tipo="armadura_viga", pavimento_id=tipo.id, aplicacao={}),          # viga comum: sem cordoalha
+        NS(tipo="armadura_viga", pavimento_id=tipo.id, nome="V1", aplicacao={}),          # viga comum: sem cordoalha
     ]
     monkeypatch.setattr(co, "_peso_do_documento", lambda d: 0.0)
     return e, tipo, cob
@@ -64,16 +69,17 @@ def test_concreto_por_classe(monkeypatch):
 
 
 def test_custo_das_cordoalhas():
-    p = co.Precos(650.0, 120.0, 11.0, 35.0)
-    c = co.custo(0.0, 0.0, 0.0, p, 501.592)
-    assert c["Cordoalhas"] == pytest.approx(17555.72)
+    p = co.Precos(650.0, 120.0, 11.0, 35.0, 150.0, 90.0)
+    c = co.custo(0.0, 0.0, 0.0, p, 501.592, 9, 9)
+    assert c["Cordoalhas"] == pytest.approx(17555.72) and c["Ancoragens"] == pytest.approx(2160.0)
     assert "Cordoalhas" not in co.custo(1.0, 1.0, 1.0, p)        # sem protensão: só os três materiais
 
 
 def test_preco_da_cordoalha_vem_dos_criterios():
     from estructo.modelo import Criterio, Projeto
     e, _t = _edificio()
-    assert co.precos_do_projeto(Projeto(edificios=[e]), e).cordoalha == 35.0          # hipótese de partida
+    p = co.precos_do_projeto(Projeto(edificios=[e]), e)
+    assert (p.cordoalha, p.ancoragem_ativa, p.ancoragem_passiva) == (15.0, 150.0, 90.0)   # hipóteses de partida
     pr = Projeto(edificios=[e], criterios=[Criterio("custo_cordoalha", 28.0, escopo="escritório")])
     assert co.precos_do_projeto(pr, e).cordoalha == 28.0
 
@@ -81,13 +87,18 @@ def test_preco_da_cordoalha_vem_dos_criterios():
 def test_pagina_do_resumo_de_materiais(monkeypatch):
     from estructo.modelo import Projeto
     e, _tipo, _cob = _protendido(monkeypatch)
-    ctx = rr.Contexto(e, None, projeto=Projeto(edificios=[e]))
+    pr = Projeto(edificios=[e])
+    from estructo.modelo import Criterio
+    pr.criterios = [Criterio("custo_cordoalha", 35.0, escopo="escritório")]
+    ctx = rr.Contexto(e, None, projeto=pr)
     html = rr.pagina("materiais", ctx)                        # sem processamento: o consumo não depende dele
     assert "Resumo de materiais" in html and "Cordoalhas de protensão" in html
     assert "CP190 RB" in html and "12,7" in html and "15,2" in html
     assert "444,3" in html and "57,3" in html and "501,6" in html           # peso + 4 % por diâmetro e total
     assert "C40" in html and "C30" in html and "Concreto por classe" in html
     assert "Cordoalhas" in html and "R$ 35/kg" in html and "R$ 17.556" in html   # custo estimado
+    assert "9 × R$ 150 + 9 × R$ 90" in html and "R$ 2.160" in html              # ancoragens por unidade
+    assert "acao:precos/" in html and "Resumo do consumo e taxas" in html
     assert rr.trilha("materiais", ctx)[-1] == ("Resumo de materiais", None)
 
 
@@ -102,3 +113,48 @@ def test_sem_protensao_a_pagina_avisa(monkeypatch):
     monkeypatch.setattr(co, "_peso_do_documento", lambda d: 0.0)
     html = rr.pagina("materiais", rr.Contexto(e, None))
     assert "Nenhuma viga protendida detalhada" in html and "Sem detalhes de armadura" in html
+
+
+def test_tabela_por_piso_como_o_resdes(monkeypatch):
+    from estructo import resumo_materiais as rm
+    e, _tipo, _cob = _protendido(monkeypatch)
+    html = rm._por_piso_html(co.consumo_do_edificio(e))
+    assert "Resumo de materiais por piso" in html and "(×2; valores de um piso)" in html
+    tipo = html[html.index("<h3>Tipo"):html.index("<h3>Térreo")]
+    assert "0,34" in tipo and "2,36" in tipo and "0,27" in tipo and ">222<" in tipo and ">40<" in tipo
+    assert "Totais" in tipo and "MPa" in tipo
+
+
+def test_materiais_por_peca(monkeypatch):
+    e, _tipo, _cob = _protendido(monkeypatch)
+    pecas = {(x.grupo, x.nome): x for x in co.consumo_por_elemento(e)}
+    v1 = pecas[("Vigas", "V1")]
+    assert v1.concreto == pytest.approx(0.679, abs=1e-6) and v1.cordoalha == pytest.approx(222.144)
+    assert v1.pavimento == "Tipo" and v1.detalhado
+    v2 = pecas[("Vigas", "V2")]
+    assert v2.concreto == 0.0 and v2.cordoalha == pytest.approx(222.144)
+    assert pecas[("Pilares", "P1")].concreto == pytest.approx(0.540, abs=1e-6)
+    assert pecas[("Pilares", "P1")].pavimento == "Prumada"
+    assert pecas[("Vigas", "V9")].cordoalha == pytest.approx(57.304)
+    html = rr.pagina("materiais", rr.Contexto(e, None))
+    assert "Materiais por peça" in html and "0,679" in html
+
+
+def test_precos_gravados_pelo_dialogo(qtbot):
+    """Preços pela janela de Relatórios (29/11/2026): o escopo do edifício grava só o que difere do escritório; o
+    do escritório substitui a sobrescrita anterior."""
+    from estructo.modelo import Criterio, Projeto
+    from estructo_ui.janelas.precos_materiais import DialogoPrecos, criterios_com_precos
+    e, _t = _edificio()
+    pr = Projeto(edificios=[e], criterios=[Criterio("custo_aco", 9.5, escopo="escritório")])
+    d = DialogoPrecos(pr, e)
+    qtbot.addWidget(d)
+    assert d.campos["custo_aco"].value() == 9.5 and d.campos["custo_cordoalha"].value() == 15.0
+    d.campos["custo_cordoalha"].setValue(18.0)
+    novos = d.criterios()                               # padrão: só este edifício
+    assert [(c.chave, c.valor, c.escopo, c.alvo) for c in novos] == [
+        ("custo_aco", 9.5, "escritório", ""), ("custo_cordoalha", 18.0, "edifício", e.id)]
+    novos = criterios_com_precos(pr, e, {"custo_aco": 12.0}, "escritório")
+    assert [(c.chave, c.valor) for c in novos] == [("custo_aco", 12.0)]
+    pr.criterios = d.criterios()
+    assert co.precos_do_projeto(pr, e).cordoalha == 18.0

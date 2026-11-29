@@ -291,8 +291,11 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         from estructo.resumo_materiais import pagina_materiais
         return pagina_materiais(ctx)
     if ctx.resultado is None:
+        materiais = ("<p><a href='estructo:materiais'>Resumo de materiais</a> (concreto, fôrmas, aço, cordoalhas e "
+                     "custo estimado; não depende do processamento)</p>" if getattr(ctx, "edificio", None) is not None
+                     else "")
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
-                       "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>")
+                       "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>" + materiais)
     if partes[0] == "grupo" and len(partes) > 1:
         if partes[1] == rgp.PILARES:
             return pagina_pilares(ctx)
@@ -915,24 +918,27 @@ def _reais(v: float) -> str:
     return "R$ " + _n(v, 0)
 
 
-def custo_html(concreto: float, forma: float, aco: float, area: float, precos, cordoalha: float = 0.0) -> str:
+def custo_html(concreto: float, forma: float, aco: float, area: float, precos, cordoalha: float = 0.0,
+               ancoragens: tuple[int, int] = (0, 0)) -> str:
     """Custo estimado (pedido do Eng. Rodrigo, 28/11/2026, sugestão aceita): volume, fôrma e aço (e as cordoalhas de
     protensão, R.6) vezes os preços dos critérios «Custo estimado»; rosca com a parte de cada material e o custo por m²
     de pavimento."""
     from estructo.consumo import COR_CUSTO, custo
-    c = custo(concreto, forma, aco, precos, cordoalha)
+    c = custo(concreto, forma, aco, precos, cordoalha, *ancoragens)
     total = sum(c.values())
     if total <= 0:
         return ""
     unit = {"Concreto": f"{_reais(precos.concreto)}/m³", "Fôrmas": f"{_reais(precos.forma)}/m²",
-            "Aço": f"{_reais(precos.aco)}/kg", "Cordoalhas": f"{_reais(precos.cordoalha)}/kg"}
+            "Aço": f"{_reais(precos.aco)}/kg", "Cordoalhas": f"{_reais(precos.cordoalha)}/kg",
+            "Ancoragens": f"{ancoragens[0]} × {_reais(precos.ancoragem_ativa)} + {ancoragens[1]} × "
+                          f"{_reais(precos.ancoragem_passiva)}"}
     linhas = [[f"<span style='color:{COR_CUSTO[m]}'>■</span> {m}", unit[m], _reais(v), _pct(v / total)]
               for m, v in c.items()]
     linhas.append(["<b>Total</b>", "", f"<b>{_reais(total)}</b>", "100 %"])
     linhas.append(["Por m² de pavimento", "", f"<b>{_reais(total / area)}/m²</b>" if area > 0 else "—", ""])
     tabela = _tabela(["Material", "Preço", "Custo", "Parte"], linhas, ["left", "right", "right", "right"])
-    return ("<h3>Custo estimado da estrutura</h3>"
-            f"<table cellspacing='0' width='100%'><tr><td width='150' valign='middle'>"
+    return ("<h3>Custo estimado da estrutura</h3>" + barra_de_acoes(("precos", "", "Cadastrar os preços dos materiais"))
+            + f"<table cellspacing='0' width='100%'><tr><td width='150' valign='middle'>"
             f"{rosca([(v, COR_CUSTO[m]) for m, v in c.items()])}</td><td valign='top'>{tabela}</td></tr></table>"
             + _notas("Preços nos critérios «Custo estimado» (escritório ou edifício); os de fábrica são hipótese de "
                      "partida, a trocar pela cotação. O aço e as cordoalhas só contam os detalhes já gerados."))
@@ -1023,5 +1029,5 @@ def _consumo_html(e, precos=None) -> str:
     else:
         saida.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
     if precos is not None:
-        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha))
+        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens))
     return "".join(saida)

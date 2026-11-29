@@ -23,28 +23,39 @@ def pagina_materiais(ctx) -> str:
     e = ctx.edificio
     corpo = [f"<h1>Resumo de materiais — {escape(e.nome)}</h1>",
              "<p class='sub'>Concreto e fôrmas do modelo; aço e cordoalhas dos detalhes já gerados. Valores de todas "
-             "as repetições de cada pavimento.</p>"]
+             "as repetições de cada pavimento.</p>",
+             rr.barra_de_acoes(("precos", "", "Cadastrar os preços dos materiais"), ("pdf", "", "Exportar PDF"))
+             .replace("</p>", " <span style='color:#9AA3AF'>|</span> <a href='#por-elemento' style='text-decoration:"
+                      "none'>Ver por peça</a></p>")]
     try:
         c = consumo_do_edificio(e)
     except Exception as erro:                       # noqa: BLE001 (a página não cai pelo consumo)
         return rr._pagina("".join(corpo) + f"<p style='color:{rr.COR['aviso']}'>Consumo indisponível: "
                           f"{escape(str(erro))}</p>")
     n = rr._n
-    # ---------------------------------------------------------------- por pavimento
+    # ---------------------------------------------------------------- consumo e taxas (RESEST)
+    def taxa(v, base, casas):
+        return n(v / base, casas) if v > 0 and base > 0 else "—"
+    protensao = c.cordoalha > 0
     linhas = []
     for p in c.pavimentos:
         nome = escape(p.nome) + (f" (×{p.repeticoes})" if p.repeticoes > 1 else "")
-        fck = _classe(p.fck) if p.fck == p.fck_pilares else f"{_classe(p.fck)} · pilares {_classe(p.fck_pilares)}"
-        linhas.append([nome, fck, n(p.area, 1), n(p.concreto_total, 2), n(p.forma_total, 1),
-                       n(p.aco_total, 0) if p.aco_total > 0 else "—", n(p.cordoalha, 0) if p.cordoalha > 0 else "—"])
+        ln = [nome, n(p.concreto_total, 2), taxa(p.concreto_total, p.area, 2), n(p.forma_total, 1),
+              taxa(p.forma_total, p.area, 2), n(p.aco_total, 0) if p.aco_total > 0 else "—",
+              taxa(p.aco_total, p.area, 2), taxa(p.aco_total, p.concreto_total, 2)]
+        linhas.append(ln + ([n(p.cordoalha, 0) if p.cordoalha > 0 else "—"] if protensao else []))
     if c.aco_prumadas > 0:
-        linhas.append(["Pilares (prumadas)", "", "", "", "", n(c.aco_prumadas, 0), "—"])
-    linhas.append(["<b>Total</b>", "", f"<b>{n(c.area, 1)}</b>", f"<b>{n(c.concreto, 2)}</b>",
-                   f"<b>{n(c.forma, 1)}</b>", f"<b>{n(c.aco, 0)}</b>" if c.aco > 0 else "—",
-                   f"<b>{n(c.cordoalha, 0)}</b>" if c.cordoalha > 0 else "—"])
-    corpo += ["<h2>Por pavimento</h2>",
-              rr._tabela(["Pavimento", "Concreto", "Área (m²)", "Concreto (m³)", "Fôrmas (m²)", "Aço (kg)",
-                          "Cordoalhas (kg)"], linhas, ["left", "left", "right", "right", "right", "right", "right"])]
+        linhas.append(["Pilares (prumadas)", "", "", "", "", n(c.aco_prumadas, 0), "", ""] + ([""] if protensao else []))
+    linhas.append(["<b>Total</b>", f"<b>{n(c.concreto, 2)}</b>", taxa(c.concreto, c.area, 2), f"<b>{n(c.forma, 1)}</b>",
+                   taxa(c.forma, c.area, 2), f"<b>{n(c.aco, 0)}</b>" if c.aco > 0 else "—", taxa(c.aco, c.area, 2),
+                   taxa(c.aco, c.concreto, 2)] + ([f"<b>{n(c.cordoalha, 0)}</b>"] if protensao else []))
+    cab = [("Pavimento", 1, 2), ("Concreto", 2, 1), ("Fôrmas", 2, 1), ("Aço", 3, 1)] + (
+        [("Cordoalhas<br>(kg)", 1, 2)] if protensao else [])
+    cab2 = ["m³", "m³/m²", "m²", "m²/m²", "kg", "kg/m²", "kg/m³"]
+    corpo += ["<h2>Resumo do consumo e taxas</h2>",
+              rr._tabela(cab, linhas, ["left"] + ["right"] * 8, cab2=cab2),
+              rr._notas("As taxas são divididas pela área do pavimento (projeção das peças) e pelo volume de concreto, "
+                        "como no resumo estrutural do TQS.")]
     # ---------------------------------------------------------------- índices
     area = c.area
     indices = [("Espessura média (cm)", n(c.concreto / area * 100, 1) if area else "—"),
@@ -63,7 +74,7 @@ def pagina_materiais(ctx) -> str:
                                                     largura_texto=70), rr._pct(v / total)]
                               for f, v in por_fck.items()], ["left", "left", "right"])]
     # ---------------------------------------------------------------- aço por bitola e pavimento
-    corpo.append("<h2>Aço por bitola (kg)</h2>")
+    corpo.append("<h2>Consumo de aço por bitola (kg)</h2>")
     if c.aco > 0:
         bitolas = ordenar_bitolas(c.aco_por_bitola)
         cab = ["Pavimento"] + [f"φ {b.replace('.', ',')}" for b in bitolas] + ["Total"]
@@ -83,6 +94,7 @@ def pagina_materiais(ctx) -> str:
         corpo.append(rr.bitolas_html(c.aco_por_bitola).replace("<h3>Aço por bitola (kg)</h3>", ""))
     else:
         corpo.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
+    corpo.append(_por_piso_html(c))
     # ---------------------------------------------------------------- cordoalhas
     corpo.append("<h2>Cordoalhas de protensão</h2>")
     if c.cordoalhas:
@@ -106,9 +118,103 @@ def pagina_materiais(ctx) -> str:
     # ---------------------------------------------------------------- custo
     if getattr(ctx, "projeto", None) is not None:
         precos = precos_do_projeto(ctx.projeto, e)
-        corpo.append(rr.custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha)
+        corpo.append(rr.custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens)
                      .replace("<h3>Custo estimado da estrutura</h3>", "<h2>Custo estimado da estrutura</h2>"))
+    corpo.append(_por_elemento_html(e))
     corpo.append(rr._notas("Concreto por classe: pilares com o fck dos pilares da planta; vigas, lajes, escadas, "
                            "fundações e contenções com o fck da planta (hipótese: a viga protendida isolada, com o fck "
                            "dos protendidos, entra com o da planta)."))
     return rr._pagina("".join(corpo))
+
+
+def _por_elemento_html(e) -> str:
+    """Resumo de materiais por elemento (pedido do Eng. Rodrigo, 29/11/2026): uma tabela por grupo, com o subtotal;
+    pilar pela prumada inteira; a taxa (kg/m³) em barra, na escala do maior do grupo."""
+    from estructo import relatorios_resultados as rr
+    from estructo.consumo import consumo_por_elemento
+    n = rr._n
+    try:
+        elementos = consumo_por_elemento(e)
+    except Exception as erro:                       # noqa: BLE001 (a página não cai por esta seção)
+        return f"<p style='color:{rr.COR['aviso']}'>Materiais por elemento indisponíveis: {escape(str(erro))}</p>"
+    saida = ["<a name='por-elemento'></a><h2>Materiais por peça</h2>"]
+    if not elementos:
+        return "".join(saida) + "<p class='sub'>Nenhum elemento no modelo.</p>"
+    grupos = list(dict.fromkeys(el.grupo for el in elementos))
+    for g in grupos:
+        lista = [el for el in elementos if el.grupo == g]
+        maior = max((el.taxa or 0.0) for el in lista) or 1.0
+        cor = rr.COR_GRUPO.get(g, rr.COR["destaque"])
+        linhas = [[escape(el.nome), escape(el.pavimento), n(el.concreto, 3) if el.concreto > 0 else "—",
+                   n(el.forma, 2) if el.forma > 0 else "—", n(el.aco, 1) if el.aco > 0 else "—",
+                   n(el.cordoalha, 1) if el.cordoalha > 0 else "—",
+                   rr.barra(el.taxa / maior, n(el.taxa, 1), largura=110, cor=cor, largura_texto=50)
+                   if el.taxa is not None else "—"] for el in lista]
+        conc, forma = sum(el.concreto for el in lista), sum(el.forma for el in lista)
+        aco, cord = sum(el.aco for el in lista), sum(el.cordoalha for el in lista)
+        linhas.append([f"<b>Total ({len(lista)})</b>", "", f"<b>{n(conc, 2)}</b>", f"<b>{n(forma, 1)}</b>",
+                       f"<b>{n(aco, 0)}</b>" if aco > 0 else "—", f"<b>{n(cord, 0)}</b>" if cord > 0 else "—",
+                       f"<b>{n(aco / conc, 1)}</b>" if aco > 0 and conc > 0 else "—"])
+        saida += [f"<h3><span style='color:{cor}'>■</span> {escape(g)}</h3>",
+                  rr._tabela(["Elemento", "Pavimento", "Concreto (m³)", "Fôrmas (m²)", "Aço (kg)", "Cordoalhas (kg)",
+                              "Taxa (kg/m³)"], linhas, ["left", "left", "right", "right", "right", "right", "left"])]
+    saida.append(rr._notas("Valores de todas as repetições do pavimento; pilar pela prumada (todos os lances). Aço e "
+                           "cordoalhas pelo nome do detalhe; o detalhe de elementos iguais («V1=V2») reparte o peso "
+                           "em partes iguais. «—» no aço: elemento ainda sem detalhe gerado."))
+    return "".join(saida)
+
+
+def _por_piso_html(c) -> str:
+    """Resumo de materiais por piso no modelo do RESDES do TQS (pedido do Eng. Rodrigo, 29/11/2026, com a tabela
+    «Piso 19: 07-ROOFTOP»): por grupo de elementos, o aço por bitola, o aço, o concreto, a fôrma e o fck, e as
+    cordoalhas quando há protensão; a linha «Totais». Valores de UM piso (o TQS repete a tabela em cada piso; aqui o
+    pavimento repetido mostra «×N» no título). O detalhe de pilar vale a prumada e não entra no piso (como no TQS)."""
+    from estructo import relatorios_resultados as rr
+    from estructo.consumo import ordenar_bitolas
+    from estructo.desenho.quantitativos_planta import GRUPOS
+    n = rr._n
+    bitolas = ordenar_bitolas(c.aco_por_bitola)
+    protensao = c.cordoalha > 0
+    grupos = [g for g in GRUPOS if any(p.concreto.get(g) or p.forma.get(g) or p.aco.get(g) for p in c.pavimentos)]
+    saida = ["<h2>Resumo de materiais por piso</h2>"]
+    traco = "—"
+    for p in c.pavimentos:
+        k = max(p.repeticoes, 1)
+        linhas = []
+        for g in grupos:
+            gb = p.aco_grupo_bitola.get(g, {})
+            aco = p.aco.get(g, 0.0) / k
+            fck = p.fck_pilares if g == "Pilares" else p.fck
+            ln = ([escape(g)] + [n(gb[b] / k, 0) if gb.get(b) else traco for b in bitolas]
+                  + [n(aco, 0) if aco > 0 else traco,
+                     n(p.concreto.get(g, 0.0) / k, 2) if p.concreto.get(g) else traco,
+                     n(p.forma.get(g, 0.0) / k, 2) if p.forma.get(g) else traco,
+                     f"{fck:.0f}" if fck > 0 else traco])
+            if protensao:
+                ln.append(n(p.cordoalha / k, 0) if g == "Vigas" and p.cordoalha > 0 else traco)
+            linhas.append(ln)
+        tot = ["<b>Totais</b>"] + [f"<b>{n(p.aco_por_bitola[b] / k, 0)}</b>" if p.aco_por_bitola.get(b) else traco
+                                   for b in bitolas]
+        tot += [f"<b>{n(p.aco_total / k, 0)}</b>" if p.aco_total > 0 else traco,
+                f"<b>{n(p.concreto_total / k, 2)}</b>", f"<b>{n(p.forma_total / k, 2)}</b>", traco]
+        if protensao:
+            tot.append(f"<b>{n(p.cordoalha / k, 0)}</b>" if p.cordoalha > 0 else traco)
+        linhas.append(tot)
+        cab = ["Grupo"] + [f"φ {b.replace('.', ',')}" for b in bitolas] + ["Aço", "Concreto", "Fôrmas", "fck"]
+        cab2 = ["kg"] * len(bitolas) + ["kg", "m³", "m²", "MPa"]
+        if protensao:
+            cab.append("Cordoalhas")
+            cab2.append("kg")
+        titulo = escape(p.nome) + (f" <span class='sub'>(×{k}; valores de um piso)</span>" if k > 1 else "")
+        saida += [f"<h3>{titulo}</h3>",
+                  rr._tabela(cab, linhas, ["left"] + ["right"] * (len(cab) - 1))
+                  .replace("</tr><tr bgcolor", "</tr>" + _linha_unidades(cab2) + "<tr bgcolor", 1)]
+    return "".join(saida)
+
+
+def _linha_unidades(unidades) -> str:
+    """A segunda linha do cabeçalho com as unidades, como no RESDES («-  kgf  kgf … m3  m2  MPa»)."""
+    from estructo import relatorios_resultados as rr
+    return ("<tr>" + f"<th align='left' style='background:{rr.COR['cabecalho']}'>—</th>"
+            + "".join(f"<th align='right' style='background:{rr.COR['cabecalho']}; font-weight:normal'>{u}</th>"
+                      for u in unidades) + "</tr>")

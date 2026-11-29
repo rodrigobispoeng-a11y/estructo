@@ -183,6 +183,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("detalhamento de armaduras",), tipo="sim/não"),
     # D-1032 (ARN0006 do TQS no edifício de teste: a ponta de dentro do negativo de borda a 173,5–175,5 cm da face,
     # C = 200 cm, a mesma regra da continuidade: ¼ do vão + ℓb, no comprimento padrão); antes 0,15 (fatia 1, D-440)
+    # D-1032 (cartão de 29/11/2026, Eng. Rodrigo: «ρmín, como o TQS»): o TQS arma a borda do Tipo do edifício de teste
+    # com ø6,3 c/12,5–15 (h = 10), a mínima cheia; a Tabela 19.1 da NBR 6118 permite 0,67·ρmín
+    DefinicaoCriterio("lajes_negativo_borda_minima",
+                      "Lajes: armadura mínima do negativo de borda sem continuidade",
+                      "Lajes: dimensionamento", "ρmín (como o TQS)", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 Tabela 19.1; ARN0006 do TQS no edifício de teste (D-1032)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("ρmín (como o TQS)", "0,67·ρmín (Tabela 19.1)")),
     DefinicaoCriterio("lajes_negativo_borda_fracao",
                       "Lajes: negativo de borda além da face da viga, em fração do menor vão",
                       "Lajes: detalhamento", 0.25, 0.10, 0.50, "adimensional",
@@ -364,6 +372,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_negativo_dobra_viga", "lajes_negativo_continuidade_fracao",
                                "lajes_negativo_continuidade_ancoragem", "lajes_negativo_pilar_bitolas",
                                "lajes_negativo_borda_fracao", "lajes_negativo_pilar_largura_minima",
+                               "lajes_negativo_borda_minima",
                                "lajes_espacamentos", "lajes_negativo_bitola_minima",
                                "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",

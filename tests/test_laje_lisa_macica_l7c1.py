@@ -190,3 +190,22 @@ def test_textos_das_faixas_estreitas_nao_se_sobrepoem(piso1):
             assert not any(b is not c and ld._caixas_se_tocam(b, c) for b in textos), (f.marca, c)
             cruz.append(sum(1 for p, q in linhas if ld._segmento_corta_caixa(p, q, c)))
     assert max(cruz) <= 1 and sum(1 for c in cruz if c == 0) >= 0.75 * len(cruz)
+
+
+@pytest.mark.parametrize("opcao, as_min", [(None, 1.50), ("0,67·ρmín (Tabela 19.1)", 1.005)])
+def test_minima_do_negativo_de_borda_d1032(opcao, as_min):
+    """D-1032 item 4 (cartão de 29/11/2026, Eng. Rodrigo: «ρmín, como o TQS»). Laje da fatia 1 (h = 10 cm, fck ≤ 30):
+    ρmín = 0,150 % (Tabela 17.3) → As,mín = 0,0015 × 100 × 10 = 1,50 cm²/m; com a opção da Tabela 19.1,
+    0,67 × 1,50 = 1,005 cm²/m."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_fatia_laje import caso
+    from estructo.lajes import processamento as lpr
+    from estructo.modelo import Criterio
+    proj, ed, ter, laje = caso(carga=2.0, tqs=False)
+    if opcao:
+        proj.criterios.append(Criterio("lajes_negativo_borda_minima", opcao, "edifício", ed.id))
+    lp = lpr.processar_pavimento(proj, ed, ter.id).lajes[laje.id]
+    bordas = [c for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_BORDA]
+    assert bordas and all(c.as_min == pytest.approx(as_min) for c in bordas)

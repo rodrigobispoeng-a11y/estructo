@@ -321,7 +321,7 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     pilares de canto armava os 20 m da borda com ø12,5 c/10):
     - alinhamentos perpendiculares à borda, pico de m− a até b/2 + uma malha do eixo da viga (como `esforcos`);
     - faixas de arranjo constante (`bandas`), largura mínima `lajes_faixas_largura_minima`, Md = o maior pico;
-    - mínima da borda sem continuidade ρs ≥ 0,67·ρmín (Tabela 19.1), s ≤ mín(2h; 20 cm), φ ≤ h/8 (20.1);
+    - mínima da borda sem continuidade pelo critério `lajes_negativo_borda_minima` (ρmín como o TQS, D-1032), s ≤ mín(2h; 20 cm), φ ≤ h/8 (20.1);
     - comprimento: a dobra na viga e a reta até `fracao_vao` × o vão da borda à linha dos pilares internos (o vão do
       painel sem eles) + ℓb,nec além da face (D-1032), no comprimento padrão; ponta de dentro reta (D-960)."""
     from estructo.concreto import ancoragem as anc
@@ -345,7 +345,7 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
         phi = min(par.bitolas)
         for _ in range(2):
             c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, h - par.cobrimento - phi / 2000,
-                           0.67 * rho_min_tabela(par.fck) * ac, "Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín",
+                           par.minima_borda * rho_min_tabela(par.fck) * ac, dm._texto_minima_borda(par),
                            s_max, phi_max, par, lado=lado)
             if c.bitola == phi:
                 break

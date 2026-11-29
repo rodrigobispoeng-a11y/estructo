@@ -319,6 +319,14 @@ def mouse_solto_ao_fim():
     yield
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QWidget
+    # 29/11/2026: menu (popup) ou diálogo modal que um teste deixa aberto dá o mesmo efeito
+    # («há um menu aberto» / «há uma janela de diálogo aberta»): as miniaturas esperavam para sempre nos lotes do CI.
+    for _ in range(10):
+        aberto = QApplication.activePopupWidget() or QApplication.activeModalWidget()
+        if aberto is None:
+            break
+        aberto.close()
+        QApplication.processEvents()
     botoes = QApplication.mouseButtons()
     if botoes == Qt.MouseButton.NoButton:
         return

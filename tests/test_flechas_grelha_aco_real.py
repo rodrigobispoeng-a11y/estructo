@@ -47,13 +47,14 @@ def faixa():
     pr = next(p for p in lpr.armacao.posicoes if p.papel == dm.PRINCIPAL)
     as_m = math.pi * (pr.bitola / 1000) ** 2 / 4 / pr.espacamento
     d = 0.10 - lpr.dimensionamento.parametros.cobrimento - pr.bitola / 2000
+    proj.criterios_base = list(proj.criterios)       # os do caso (detalhamento das lajes): o aço do oráculo
     return proj, ed, ter, as_m, d
 
 
 def test_visual_com_aco_real_das_lajes_bate_com_a_faixa_a_mao(faixa):
     """Visual = (1 + αf)·QP com a rigidez de Branson da QP fixa: a imediata é a visual/(1 + 2) e bate com a faixa."""
     proj, ed, ter, as_m, d = faixa
-    proj.criterios = []
+    proj.criterios = list(proj.criterios_base)
     fl = fg.calcular(proj, ed, ter.id)
     oraculo = nl._oraculo(6.5, 4.0, 0.10, as_m, d)
     assert oraculo == pytest.approx(0.02568, abs=0.0001)
@@ -63,13 +64,13 @@ def test_visual_com_aco_real_das_lajes_bate_com_a_faixa_a_mao(faixa):
 def test_idade_t0_do_criterio_no_alfa_f(faixa):
     """Com t0 = 1 mês, a visual é (1 + 1,322720)/(1 + 2) da visual sem a idade (mesma rigidez fixa: linear)."""
     proj, ed, ter, _as, _d = faixa
-    proj.criterios = []
+    proj.criterios = list(proj.criterios_base)
     sem = _relativa(fg.calcular(proj, ed, ter.id), "visual")
-    proj.criterios = [Criterio("flecha_idade_t0", 1.0, "edifício", ed.id)]
+    proj.criterios = proj.criterios_base + [Criterio("flecha_idade_t0", 1.0, "edifício", ed.id)]
     try:
         com = _relativa(fg.calcular(proj, ed, ter.id), "visual")
     finally:
-        proj.criterios = []
+        proj.criterios = list(proj.criterios_base)
     assert XI_1_MES == pytest.approx(0.677280, abs=1e-6)
     assert com / sem == pytest.approx((1.0 + 2.0 - XI_1_MES) / 3.0, rel=1e-6)
 
@@ -78,13 +79,14 @@ def test_fluencia_na_grelha_no_mapa_das_flechas(faixa):
     """«Fluência na grelha»: a visual é a grelha do longo prazo pelo módulo efetivo, Ec,ef = Ecs/(1 + φ),
     φ = 2,25 (U = 75 %, laje de 10 cm, t0 = 30 dias; Tabela 8.2 estendida, D-823): bate com a faixa à mão."""
     proj, ed, ter, as_m, d = faixa
-    proj.criterios = [Criterio("flecha_diferida_metodo", fd.FLUENCIA_NA_GRELHA, "edifício", ed.id),
+    proj.criterios = proj.criterios_base + [
+        Criterio("flecha_diferida_metodo", fd.FLUENCIA_NA_GRELHA, "edifício", ed.id),
                       Criterio("flecha_idade_t0", 1.0, "edifício", ed.id),
                       Criterio("fluencia_umidade", 75.0, "edifício", ed.id)]
     try:
         fl = fg.calcular(proj, ed, ter.id)
     finally:
-        proj.criterios = []
+        proj.criterios = list(proj.criterios_base)
     e0 = nl.E_C30
     try:
         nl.E_C30 = e0 / (1 + 2.25)
@@ -115,7 +117,7 @@ def test_painel_carga_flecha_na_faixa(faixa, qtbot):
     from estructo.analitico import vista as va
     from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
     proj, ed, ter, _as, _d = faixa
-    proj.criterios = []
+    proj.criterios = list(proj.criterios_base)
     ic = 1.0 * 0.10 ** 3 / 12
     mr = 1.5 * 0.3 * 30 ** (2 / 3) * 1000 * ic / 0.05
     assert mr == pytest.approx(7.24, abs=0.01) and 8 * mr / 16 / 6.5 == pytest.approx(0.557, abs=0.001)

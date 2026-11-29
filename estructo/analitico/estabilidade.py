@@ -504,9 +504,8 @@ def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
     if not casos:
         avisos.append("S11-SEM-VENTO: o edifício não tem vento (informe V0 e os casos nos dados do edifício)")
     try:
-        theta, explicacao = dp.theta_do_projeto(projeto, edificio)
-        snap, _ = dp.com_desaprumo(snap, theta)
-        avisos.append(f"DESAPRUMO: {explicacao}")
+        snap, av = vt.desaprumo_do_edificio(projeto, edificio, snap, casos)      # D-376: regra de 30 %
+        avisos += av
     except ValueError as erro:
         avisos.append(f"sem desaprumo ({erro})")
     snap, av = vt.com_vento(snap, edificio, casos)

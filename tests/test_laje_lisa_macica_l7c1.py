@@ -161,3 +161,30 @@ def test_continuidade_com_ancoragem_d1032():
     total = pos.trechos[0] + math.ceil((1.70 + 2 * lb_nec) * 100 - 1e-6) + pos.trechos[2]
     assert pos.comprimento_cm == am.submultiplo_usina(total, 100)
     assert pos.comprimento_cm > 200                                   # 200 cm sem a ancoragem
+
+
+def test_chamadas_das_faixas_estreitas_nao_se_sobrepoem(piso1):
+    """Regra de desenho técnico (textos afastados das linhas de ferro e de cota, 20/11 e 22/11/2026): as faixas de
+    35 cm sobre os pilares ficam a 7 mm umas das outras em 1:50; nenhuma chamada delas toca o texto de outro ferro, e
+    a maioria não cruza linha nenhuma (as que sobram cruzam no máximo duas, a barra comprida das faixas laterais)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import ferro_desenho as fd
+    from tools.edificio_teste_tqs import projeto_teste
+    proj = projeto_teste(horizontais=False)
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
+    mm = 50 / 1000
+    doc = ld.documento(ed, pav, [piso1], dm.SUPERIOR, 50)
+    fs = [o.ferro for o in doc.objetos if o.ferro is not None]
+    alvo = [f for f in fs if getattr(f, "faixa_estreita", False)]
+    assert len(alvo) == sum(1 for p in piso1.armacao.posicoes if p.papel == dm.NEGATIVA_PILAR)
+    cx = {id(f): [ld._caixa_do_texto(t, mm) for t in fd._textos_laje(f, mm)] for f in fs}
+    for f in alvo:
+        for g in fs:
+            assert g is f or not any(ld._caixas_se_tocam(a, b) for a in cx[id(f)] for b in cx[id(g)]), (f.marca, g.marca)
+    cruz = []
+    for f in alvo:
+        segs = [s for g in fs if g is not f for s in zip(map(tuple, g.pontos), map(tuple, g.pontos[1:]))]
+        segs += [(tuple(g.faixa[0]), tuple(g.faixa[1])) for g in fs if g.faixa]
+        cruz.append(sum(1 for p, q in segs for c in cx[id(f)] if ld._segmento_corta_caixa(p, q, c)))
+    assert max(cruz) <= 2 and sum(1 for c in cruz if c == 0) >= 0.7 * len(cruz)

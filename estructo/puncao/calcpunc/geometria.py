@@ -398,6 +398,287 @@ class SecaoL:
         return saida
 
 
+    # ------------------------------------------------ interface comum com SecaoPoligonal (U e T)
+
+    @property
+    def arestas_reentrancia(self) -> frozenset[int]:
+        """Índices, em `poligono`, das arestas que fecham reentrâncias (no L, a diagonal)."""
+        i = self.aresta_diagonal
+        return frozenset() if i is None else frozenset({i})
+
+    @property
+    def pecas_reentrancia(self) -> list[list[Ponto]]:
+        """As reentrâncias em polígonos convexos (no L, o triângulo)."""
+        t = self.triangulo_reentrancia
+        return [t] if t else []
+
+    @property
+    def rotulo(self) -> str:
+        return f"abas {_fmt(self.tx)}/{_fmt(self.ty)}"
+
+
+def _fmt(v: float) -> str:
+    return f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def _envoltoria(pontos: list[Ponto]) -> list[Ponto]:
+    """Envoltória convexa (cadeia monótona de Andrew), anti-horária, sem pontos colineares."""
+    unicos: dict[Ponto, Ponto] = {}
+    for x, y in pontos:
+        unicos.setdefault((round(x, 9), round(y, 9)), (x, y))
+    pts = [unicos[k] for k in sorted(unicos)]
+
+    def cruz(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    baixo: list[Ponto] = []
+    for q in pts:
+        while len(baixo) >= 2 and cruz(baixo[-2], baixo[-1], q) <= 1e-9:
+            baixo.pop()
+        baixo.append(q)
+    cima: list[Ponto] = []
+    for q in reversed(pts):
+        while len(cima) >= 2 and cruz(cima[-2], cima[-1], q) <= 1e-9:
+            cima.pop()
+        cima.append(q)
+    return baixo[:-1] + cima[:-1]
+
+
+def _area_assinada(v: list[Ponto]) -> float:
+    return 0.5 * sum(v[i][0] * v[(i + 1) % len(v)][1] - v[(i + 1) % len(v)][0] * v[i][1]
+                     for i in range(len(v)))
+
+
+def _triangular(v: list[Ponto]) -> list[list[Ponto]]:
+    """Polígono simples anti-horário em triângulos (corte de orelhas)."""
+    resto = list(v)
+    saida = []
+
+    def cruz(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def dentro(q, a, b, c):
+        return (cruz(a, b, q) > 1e-9 and cruz(b, c, q) > 1e-9 and cruz(c, a, q) > 1e-9)
+
+    guarda = 0
+    while len(resto) > 3 and guarda < 10000:
+        guarda += 1
+        n = len(resto)
+        for i in range(n):
+            a, b, c = resto[i - 1], resto[i], resto[(i + 1) % n]
+            if cruz(a, b, c) <= 1e-9:
+                if abs(cruz(a, b, c)) <= 1e-9:      # colinear: sai sem triângulo
+                    resto.pop(i)
+                    break
+                continue
+            if any(dentro(q, a, b, c) for q in resto if q not in (a, b, c)):
+                continue
+            saida.append([a, b, c])
+            resto.pop(i)
+            break
+        else:
+            break
+    if len(resto) == 3 and abs(_area_assinada(resto)) > 1e-9:
+        saida.append(resto)
+    return saida
+
+
+@dataclass(frozen=True)
+class SecaoPoligonal:
+    """Seção ortogonal de várias reentrâncias (pilar em U ou em T, P.6d8, D-493): os vértices da
+    seção real em qualquer origem (cm, no sistema do pilar); a classe leva a origem ao CG da seção
+    (onde o pórtico aplica a reação e os momentos, como no L, D29). Mesma interface da SecaoL: o
+    polígono circunscrito ao contorno C é a envoltória convexa (NBR 6118:2023, 19.5.2.6, Fig. 19.6),
+    com cada reentrância fechada por uma aresta dele."""
+    entrada: tuple[Ponto, ...]
+    forma: str = "U"
+
+    @property
+    def area(self) -> float:
+        return abs(_area_assinada(list(self.entrada)))
+
+    @property
+    def cg_entrada(self) -> Ponto:
+        """CG da seção no sistema da entrada (fórmula do polígono, área com sinal)."""
+        v = list(self.entrada)
+        a = _area_assinada(v)
+        cx = sum((v[i][0] + v[(i + 1) % len(v)][0])
+                 * (v[i][0] * v[(i + 1) % len(v)][1] - v[(i + 1) % len(v)][0] * v[i][1])
+                 for i in range(len(v))) / (6.0 * a)
+        cy = sum((v[i][1] + v[(i + 1) % len(v)][1])
+                 * (v[i][0] * v[(i + 1) % len(v)][1] - v[(i + 1) % len(v)][0] * v[i][1])
+                 for i in range(len(v))) / (6.0 * a)
+        return cx, cy
+
+    @property
+    def vertices(self) -> list[Ponto]:
+        """A seção real, anti-horária, origem no CG, começando pelo vértice mais baixo."""
+        xg, yg = self.cg_entrada
+        v = [(x - xg + 0.0, y - yg + 0.0) for x, y in self.entrada]
+        if _area_assinada(v) < 0.0:
+            v.reverse()
+        return _a_partir_de_baixo(_sem_colineares(v))
+
+    @property
+    def degenerada(self) -> bool:
+        return len(self.vertices) <= 4
+
+    @property
+    def poligono(self) -> list[Ponto]:
+        """Polígono circunscrito (envoltória convexa), com os vértices da seção que caem sobre as
+        arestas dele mantidos: cada trecho entre dois vértices é ou uma face real ou uma aresta
+        de reentrância (no U, a boca entre as pontas das abas)."""
+        sec = self.vertices
+        casco = _envoltoria(sec)
+        saida: list[Ponto] = []
+        for i in range(len(casco)):
+            a, b = casco[i], casco[(i + 1) % len(casco)]
+            vx, vy = b[0] - a[0], b[1] - a[1]
+            comp2 = vx * vx + vy * vy
+            sobre = []
+            for q in sec:
+                t = ((q[0] - a[0]) * vx + (q[1] - a[1]) * vy) / comp2
+                if 1e-9 < t < 1.0 - 1e-9 and _dist_segmento(q[0], q[1], a, b) < 1e-7:
+                    sobre.append((t, q))
+            saida.append(a)
+            saida += [q for _, q in sorted(sobre)]
+        return _a_partir_de_baixo([(x + 0.0, y + 0.0) for x, y in saida])
+
+    def _na_face(self, x: float, y: float) -> bool:
+        v = self.vertices
+        return min(_dist_segmento(x, y, v[k], v[(k + 1) % len(v)]) for k in range(len(v))) < 1e-7
+
+    @property
+    def arestas_reentrancia(self) -> frozenset[int]:
+        v = self.poligono
+        return frozenset(i for i in range(len(v))
+                         if not self._na_face((v[i][0] + v[(i + 1) % len(v)][0]) / 2.0,
+                                              (v[i][1] + v[(i + 1) % len(v)][1]) / 2.0))
+
+    @property
+    def aresta_diagonal(self) -> int | None:
+        r = sorted(self.arestas_reentrancia)
+        return r[0] if r else None
+
+    def regioes_reentrancia(self) -> list[tuple[Ponto, Ponto, list[Ponto]]]:
+        """(a, b, cadeia) de cada reentrância: a aresta a → b do polígono circunscrito e os
+        vértices da seção entre elas (sentido anti-horário da seção, de a a b)."""
+        sec, pol = self.vertices, self.poligono
+        n = len(sec)
+
+        def indice(q):
+            return min(range(n), key=lambda k: math.dist(sec[k], q))
+
+        saida = []
+        for i in sorted(self.arestas_reentrancia):
+            a, b = pol[i], pol[(i + 1) % len(pol)]
+            ia, ib = indice(a), indice(b)
+            cadeia, k = [], (ia + 1) % n
+            while k != ib:
+                cadeia.append(sec[k])
+                k = (k + 1) % n
+            saida.append((a, b, cadeia))
+        return saida
+
+    @property
+    def pecas_reentrancia(self) -> list[list[Ponto]]:
+        """As reentrâncias (entre a seção e o polígono circunscrito) em triângulos."""
+        saida = []
+        for a, b, cadeia in self.regioes_reentrancia():
+            poli = [a] + cadeia + [b]
+            if _area_assinada(poli) < 0.0:
+                poli.reverse()
+            saida += _triangular(poli)
+        return saida
+
+    @property
+    def triangulo_reentrancia(self) -> list[Ponto] | None:
+        p = self.pecas_reentrancia
+        return p[0] if p else None
+
+    @property
+    def profundidade_reentrancia(self) -> float:
+        """Maior distância de um vértice da seção à aresta do polígono circunscrito que fecha a
+        reentrância dele (a medida da D35, no L a da quina à diagonal)."""
+        prof = 0.0
+        for a, b, cadeia in self.regioes_reentrancia():
+            vx, vy = b[0] - a[0], b[1] - a[1]
+            comp = math.hypot(vx, vy)
+            for x, y in cadeia:
+                prof = max(prof, abs((x - a[0]) * vy - (y - a[1]) * vx) / comp)
+        return prof
+
+    @property
+    def caixa(self) -> tuple[float, float, float, float]:
+        xs = [x for x, _ in self.vertices]
+        ys = [y for _, y in self.vertices]
+        return min(xs), max(xs), min(ys), max(ys)
+
+    @property
+    def retangulos(self) -> list[tuple[float, float, float, float]]:
+        """A seção como união de retângulos (xc, yc, largura, altura), em faixas horizontais entre
+        os níveis dos vértices (aberturas, D36)."""
+        v = self.vertices
+        n = len(v)
+        ys = sorted(set(round(y, 9) for _, y in v))
+        saida = []
+        for ya, yb in zip(ys, ys[1:]):
+            ym = (ya + yb) / 2.0
+            xs = sorted(v[k][0] for k in range(n)
+                        if abs(v[k][0] - v[(k + 1) % n][0]) < EPS
+                        and min(v[k][1], v[(k + 1) % n][1]) < ym < max(v[k][1], v[(k + 1) % n][1]))
+            for x0, x1 in zip(xs[0::2], xs[1::2]):
+                saida.append(((x0 + x1) / 2.0, ym, x1 - x0, yb - ya))
+        return saida
+
+    @property
+    def faces_externas(self) -> frozenset[str]:
+        """Lados do retângulo envolvente ocupados inteiros por uma face real: os únicos em que pode
+        passar uma borda livre (D34, como no L). No U, a alma e as abas que vão até o topo; no T,
+        o topo da mesa."""
+        return frozenset(lado for nome, lado, _, _ in self.faces() if lado is not None and nome == lado)
+
+    def faces(self) -> list[tuple[str, str | None, bool, float]]:
+        """Faces reais (nome, lado do envolvente ou None, vertical?, comprimento), como em
+        SecaoL.faces; nomes repetidos (no U, as pontas das duas abas) ganham o lado do pilar em que
+        ficam («superior (ponta da aba) à esquerda»)."""
+        x0, x1, y0, y1 = self.caixa
+        v = self.vertices
+        saida = []
+        for i in range(len(v)):
+            (xa, ya), (xb, yb) = v[i], v[(i + 1) % len(v)]
+            vertical = abs(xb - xa) < EPS
+            comp = math.hypot(xb - xa, yb - ya)
+            if vertical:
+                lado = (pm.ESQUERDA if abs(xa - x0) < 1e-7 and yb < ya else
+                        pm.DIREITA if abs(xa - x1) < 1e-7 and yb > ya else None)
+                olha = pm.DIREITA if yb > ya else pm.ESQUERDA
+                inteira = abs(comp - (y1 - y0)) < 1e-7
+            else:
+                lado = (pm.INFERIOR if abs(ya - y0) < 1e-7 and xb > xa else
+                        pm.SUPERIOR if abs(ya - y1) < 1e-7 and xb < xa else None)
+                olha = pm.INFERIOR if xb > xa else pm.SUPERIOR
+                inteira = abs(comp - (x1 - x0)) < 1e-7
+            if lado is None:
+                nome = f"{olha} (reentrância)"
+            elif inteira:
+                nome = lado
+            else:
+                nome, lado = f"{lado} (ponta da aba)", None
+            saida.append([nome, lado, vertical, comp, ((xa + xb) / 2.0, (ya + yb) / 2.0)])
+        nomes = [s[0] for s in saida]
+        for s in saida:
+            if nomes.count(s[0]) > 1:
+                mx, my = s[4]
+                s[0] += ((" em cima" if my > 0.0 else " embaixo") if s[2]
+                         else (" à direita" if mx > 0.0 else " à esquerda"))
+        return [tuple(s[:4]) for s in saida]
+
+    @property
+    def rotulo(self) -> str:
+        return f"em {self.forma}"
+
+
 def contorno_poligonal(vertices: list[Ponto], r: float, livres: frozenset[str] = frozenset(),
                        d_reducao: float | None = None,
                        sem_arestas: frozenset[int] = frozenset()) -> Contorno:

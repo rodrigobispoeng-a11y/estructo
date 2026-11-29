@@ -87,7 +87,6 @@ DICAS_EM_CONSTRUCAO = {
     "documentacao.cotas": "Vai cotar a planta de fôrmas automaticamente.",
     "documentacao.textos": "Vai pôr os textos de identificação dos elementos na planta automaticamente.",
     "documentacao.lista_ferros": "Vai gerar a lista de ferros do edifício.",
-    "bim.exportar_ifc": "Vai gravar o edifício em IFC4 para os outros programas BIM.",
     "geotecnia.memorial": "Vai gerar o memorial de cálculo da contenção.",
     "protensao_isolada.viga": "Vai criar uma viga protendida isolada, fora do edifício.",
     "protensao_isolada.perdas": "Vai calcular as perdas de protensão da viga isolada.",

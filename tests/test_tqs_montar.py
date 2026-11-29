@@ -102,7 +102,10 @@ class _Gravador:
         self._log.append((self._nome, a))
         if self._nome.endswith("GetWindLoadParametersNBR"):
             return (30.0, 1.0, 2, 1.0, 1, 4)                                # V0, S1, rugosidade, S3, classe, 4 casos
-        return self if self._nome.endswith(("GetFloor", "GetLoad", "CreateColumn", "ColumnGetSection")) else 0   # objetos; o resto, istat 0
+        if self._nome.endswith("ColumnNumSections"):                      # 1 + seções criadas até aqui
+            return 1 + sum(1 for c in self._log if c[0].endswith("ColumnCreateSection") and len(c) == 2)
+        return self if self._nome.endswith(("GetFloor", "GetLoad", "CreateColumn", "ColumnCreateSection",
+                                            "ColumnGetSection")) else 0   # objetos; o resto, istat 0
 
 
 def test_montador_chama_o_pacote_tqs(tmp_path):
@@ -143,7 +146,7 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     assert len([c for c in chamadas if c[0] == "mod.floors.GetFloor.create.CreateColumn"]) == 2    # P1 e P2
     assert ("mod.floors.GetFloor.current.floorColumnData.columnFloorNames.EnterFloor", (1, "Cobertura")) in chamadas
     assert ("mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection", (1, "Tipo")) in chamadas
-    sec = "mod.floors.GetFloor.create.CreateColumn.ColumnGetSection"
+    sec = "mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection"
     assert (f"{sec}.columnGeometry.sectionH1", "=", 30.0) in log                 # P1 20 × 30 na Cobertura
     assert (f"{sec}.insertionY", "=", pytest.approx(215.0)) in log
     assert any(c[0].endswith("CreateColumn.ColumnSectionUpdateGeometry") for c in chamadas)

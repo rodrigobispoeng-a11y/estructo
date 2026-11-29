@@ -328,9 +328,12 @@ class Montador:
         col, fins = pilar
         if col is None:
             raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")
-        col.ColumnCreateSection(k, fins[k - 1])
+        antes = col.ColumnNumSections()
+        s = col.ColumnCreateSection(k, fins[k - 1])        # devolve a ColumnSection criada
+        if col.ColumnNumSections() != antes + 1 or not s:
+            raise RuntimeError(f"pilar {nome}: o TQS não criou a seção de {de} a {ate} (seções antes {antes}, depois "
+                               f"{col.ColumnNumSections()}); lance esse trecho à mão")
         fins.append(ate)
-        s = col.ColumnGetSection(k)
         geo = s.columnGeometry
         geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
         geo.sectionB1 = b

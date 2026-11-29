@@ -674,7 +674,8 @@ class ProcessamentoMixin:
                                 angulo=bloco.angulo, embutimento=bloco.embutimento)
             dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
                              arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
-                             altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno)
+                             altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno,
+                             altura_solo=novo.altura_solo)
         except (ValueError, cm.ComandoRecusado) as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return False
@@ -1082,7 +1083,9 @@ class ProcessamentoMixin:
 
         janela = JanelaSapataDoModelo(e, pav.id, sapata, criterio("peso_especifico_concreto_armado"),
                                       criterio("sapatas_gama_reaterro"), esforcos,
-                                      coeficientes=coeficientes_do_projeto(self.projeto, e))
+                                      coeficientes=coeficientes_do_projeto(self.projeto, e),
+                                      modelo_contato=str(valor_efetivo("sapatas_modelo_contato", crit, e.norma,
+                                                                       edificio=e.id, elemento=sapata.id).valor))
         self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
         janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))

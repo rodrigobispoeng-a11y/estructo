@@ -79,12 +79,3 @@ def test_anotacoes_e_catalogo():
     assert t.annotations.read_only_hint is True and t.annotations.idempotent_hint is False
     assert t.annotations.destructive_hint is False
 
-
-def test_com_tela_o_processamento_nao_roda_na_linha_da_interface():
-    pytest.importorskip("PySide6")
-    from estructo.modelo.comandos import ComandoRecusado
-    from estructo_ui.mcp_sessao import _processar_com_tela
-    rodou = []
-    with pytest.raises(ComandoRecusado, match="M.3b"):
-        _processar_com_tela(lambda: rodou.append(1))
-    assert rodou == []

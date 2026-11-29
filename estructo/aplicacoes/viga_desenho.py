@@ -1510,7 +1510,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      # «Impor bitola» (TQS V26, 28/11/2026): as seções da flexão, a As delas (cm²) e a bitola do cálculo
                      SECOES_DA_APLICACAO: [{"rotulo": sf.rotulo, "as": sf.resultado.as_adotada,
                                             "positivo": not sf.rotulo.startswith("Apoio") and "negativo" not in sf.rotulo,
-                                            "phi_calculo": v.par.phi_long} for sf in res.flexao],
+                                            "phi_calculo": v.par.phi_long} for sf in res.flexao
+                                           # a viga de coroamento da cortina vem sem cálculo de flexão (29/11/2026)
+                                           if getattr(sf, "resultado", None) is not None],
                      # armadura lateral no editor (pedido de 23/11/2026): a pele por marca, para o duplo clique
                      PELE_DA_APLICACAO: [{"marca": arm.marca(b), "s0": b.s0, "s1": b.s1, "phi": b.phi,
                                           "s_acima": b.s_acima, "s_abaixo": b.s_abaixo, "dobra_e": bool(b.gancho_e),

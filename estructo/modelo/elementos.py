@@ -743,6 +743,8 @@ class Sapata:
     # ângulo reto; vazio = corrida reta ao longo do y local. Carga linear None sob parede = a das paredes do
     # pavimento de cima (`modelo.sapatas.carga_das_paredes_acima`, mesma data)
     eixo_parede: list[tuple[float, float]] = field(default_factory=list)
+    # T.5N3e: armação lida do desenho da sapata do TQS (`tqs.armadura_sapatas`); vazio = a calculada pelo Estructo
+    armadura_tqs: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

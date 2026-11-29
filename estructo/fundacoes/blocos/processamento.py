@@ -405,7 +405,9 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
     avisos = list(avisos)
     uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
     freq = [c for c in combs if c.finalidade == "frequente"]
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis + freq)
+    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
+    avisos += av
+    acoes = cm.acoes_na_fundacao(snap, resultados, uteis + freq, mapa)
     wk_lim = fs.wk_limite(getattr(edificio, "caa_projeto", None))
     tipos = tipos_dos_casos(snap)
     crit_proj = getattr(projeto, "criterios", ()) or ()

@@ -144,16 +144,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.15, 0.0, 1.00, "comprimento", "critério do escritório (Eng. Rodrigo, 22/11/2026)",
                       _TODOS, ("detalhamento de armaduras",)),
     # padrão de armação do escritório (prancha 016, 28/11/2026; D-960): série de espaçamentos, menor bitola do
-    # negativo e ponta do negativo da maciça reta dentro da laje
+    # negativo (em todas as lajes: maciça e capa da treliçada e da nervurada, D-961) e ponta do negativo da maciça reta
+    # dentro da laje
     DefinicaoCriterio("lajes_espacamentos",
-                      "Lajes maciças: espaçamentos das barras", "Lajes: dimensionamento", "Série do escritório",
+                      "Lajes: espaçamentos das barras", "Lajes: dimensionamento", "Série do escritório",
                       0.0, 0.0, "adimensional",
-                      "prancha 016 do escritório: C/10, C/12, C/15, C/20 (D-960)", ("escritório", "edifício"),
+                      "prancha 016 do escritório: C/10, C/12, C/15, C/20 (D-960, D-961)", ("escritório", "edifício"),
                       ("dimensionamento de lajes",), tipo="escolha",
                       opcoes=("Série do escritório", "Qualquer cm inteiro (TQS)")),
     DefinicaoCriterio("lajes_negativo_bitola_minima",
-                      "Lajes maciças: menor bitola da armadura negativa (mm)", "Lajes: dimensionamento", 6.3, 0.0, 12.5,
-                      "adimensional", "prancha 016 do escritório: negativos de φ6,3 para cima (D-960)",
+                      "Lajes: menor bitola da armadura negativa (mm)", "Lajes: dimensionamento", 6.3, 0.0, 12.5,
+                      "adimensional", "prancha 016 do escritório: negativos de φ6,3 para cima (D-960, D-961)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_macica_negativo_dobra_no_vao",
                       "Lajes maciças: dobrar a ponta do negativo dentro da laje (h − 2c, como o TQS)",

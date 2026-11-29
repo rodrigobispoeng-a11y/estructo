@@ -31,6 +31,7 @@ from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
 from estructo_ui.janelas import veredito_cortina as jvr
 from estructo_ui.janelas import visualizador_esforcos as jve
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 # títulos curtos da legenda (cabem na barra de cores); o rótulo longo fica na tabela
 LEGENDA = {"E": "Empuxo/estaca", "M": "Mk/estaca", "V": "Vk/estaca", "D": "Deslocamento"}
@@ -289,7 +290,7 @@ class JanelaAnaliseCortina(QWidget):
 
         barra = QFrame()
         barra.setObjectName("barraSelecaoEsforcos")
-        barra.setStyleSheet(jve.ESTILO_BARRA)
+        pintar(barra, jve.estilo_barra)
         linhas = QVBoxLayout(barra)
         linhas.setContentsMargins(8, 6, 8, 4)
         linhas.setSpacing(4)
@@ -308,8 +309,8 @@ class JanelaAnaliseCortina(QWidget):
         rapido.addStretch(1)
         self.aviso = QLabel(AVISO)
         self.aviso.setObjectName("avisoAnaliseCortina")
-        self.aviso.setStyleSheet(f"background: {CORES.ambar_fundo}; color: #5A3B00; border: 1px solid {CORES.ambar};"
-                                 " padding: 2px 8px; border-radius: 3px;")
+        pintar(self.aviso, lambda: f"background: {CORES.ambar_fundo}; color: #5A3B00; border: 1px solid {CORES.ambar};"
+                                   " padding: 2px 8px; border-radius: 3px;")
         rapido.addWidget(self.aviso)
         linhas.addLayout(rapido)
         grupos = QHBoxLayout()

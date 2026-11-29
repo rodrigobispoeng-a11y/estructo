@@ -244,6 +244,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     # eixo), PredefinedType .MAIN., NominalDiameter e BarLength (IFC4 6.1.3.9); no andar do elemento que a contém
     acos: dict[str, object] = {}
     estilos_bitola: dict[float, object] = {}
+    tipos_barra: dict[tuple, tuple] = {}
+    psets_barra: dict[tuple, list] = {}
 
     def estilo_bitola(phi: float):
         from estructo.colisao.cena import CORES_BITOLA, cor_da_bitola
@@ -266,14 +268,38 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             por_material[acos[nome_aco]] = []
         aco = acos[nome_aco]
         st, cota, _n = andares.get(b.pavimento_id, (None, 0.0, ""))
-        eixo = f.createIfcPolyline([ponto(x, y, z - cota) for x, y, z in pts])
         raio = b.bitola / 2000.0
-        solido = f.createIfcSweptDiskSolid(eixo, raio, None, None, None)
-        # cor por bitola (pedido do Eng. Rodrigo, 28/11/2026): a MESMA paleta da vista 3D de armaduras
-        # (`colisao.cena.CORES_BITOLA`), um estilo de superfície por bitola
-        f.createIfcStyledItem(solido, [estilo_bitola(b.bitola)], None)
+        if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
+            # barra fechada (estribo, anel): o IfcSweptDiskSolid não fecha sobre si (o IfcOpenShell recusa a forma);
+            # o último trecho para 1 ø antes do ponto inicial, como a emenda do anel
+            ux, uy, uz = (pts[-2][k] - pts[-1][k] for k in range(3))
+            n = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
+            d = min(b.bitola / 1000.0, n / 2)
+            pts[-1] = (pts[-1][0] + ux / n * d, pts[-1][1] + uy / n * d, pts[-1][2] + uz / n * d)
+        # otimização (regra 14, 28/11/2026): barras de mesma forma (eixo igual a menos de 0,1 mm, mesma bitola e aço)
+        # são um IfcReinforcingBarType com a geometria uma vez só (IfcRepresentationMap), e cada barra é um
+        # IfcMappedItem transladado ao seu 1º ponto (IFC4 8.18.3.6 IfcCartesianTransformationOperator3D). Estribos e
+        # barras repetidas ao longo das vigas e pilares deixam de repetir o sólido.
+        x0, y0, z0 = pts[0]
+        rel = tuple((round(x - x0, 4), round(y - y0, 4), round(z - z0, 4)) for x, y, z in pts)
+        chave_tipo = (rel, round(float(b.bitola), 2), b.aco)
+        if chave_tipo not in tipos_barra:
+            eixo = f.createIfcPolyline([ponto(*q) for q in rel])
+            solido = f.createIfcSweptDiskSolid(eixo, raio, None, None, None)
+            # cor por bitola (pedido do Eng. Rodrigo, 28/11/2026): a MESMA paleta da vista 3D de armaduras
+            # (`colisao.cena.CORES_BITOLA`), um estilo de superfície por bitola
+            f.createIfcStyledItem(solido, [estilo_bitola(b.bitola)], None)
+            mapa = f.createIfcRepresentationMap(lugar0, f.createIfcShapeRepresentation(
+                corpo, "Body", "AdvancedSweptSolid", [solido]))
+            tipo = f.createIfcReinforcingBarType(
+                guid(f"tipo-barra:{len(tipos_barra)}:{chave_tipo}"), dono, f"{b.posicao} ø{b.bitola:g}", None, None,
+                None, [mapa], None, None, "MAIN", b.bitola / 1000.0, math.pi * raio ** 2, comprimento(pts),
+                "TEXTURED", None, None)
+            tipos_barra[chave_tipo] = (tipo, mapa, [])
+        tipo, mapa, instancias = tipos_barra[chave_tipo]
+        operador = f.createIfcCartesianTransformationOperator3D(None, None, ponto(x0, y0, z0 - cota), None, None)
         forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
-            corpo, "Body", "AdvancedSweptSolid", [solido])])
+            corpo, "Body", "MappedRepresentation", [f.createIfcMappedItem(mapa, operador)])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         nome_host = nomes.get(b.elemento_id) or b.elemento_id
         barra = f.createIfcReinforcingBar(guid(f"barra:{b.elemento_id}:{b.chave or b.posicao}:{len(elementos)}"),
@@ -281,13 +307,19 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                                           forma, b.elemento_id, None, b.bitola / 1000.0, math.pi * raio ** 2,
                                           comprimento(pts), "MAIN", "TEXTURED")
         elementos.append(barra)
+        instancias.append(barra)
         por_material[aco].append(barra)
         (filhos[st] if st else sem_andar).append(barra)
-        props = [f.createIfcPropertySingleValue("Posição", None, f.createIfcLabel(b.posicao), None),
+        # um Pset por posição do elemento, ligado a todas as barras dela (otimização: não repete o Pset por barra)
+        psets_barra.setdefault((nome_host, b.posicao), []).append(barra)
+    for (nome_host, posicao), grupo in psets_barra.items():
+        props = [f.createIfcPropertySingleValue("Posição", None, f.createIfcLabel(posicao), None),
                  f.createIfcPropertySingleValue("Elemento", None, f.createIfcLabel(nome_host), None)]
-        f.createIfcRelDefinesByProperties(guid("rdb:" + barra.GlobalId), dono, None, None, [barra],
-                                          f.createIfcPropertySet(guid("psb:" + barra.GlobalId), dono, "Estructo",
-                                                                 None, props))
+        semente = f"{nome_host}:{posicao}:{grupo[0].GlobalId}"
+        f.createIfcRelDefinesByProperties(guid("rdb:" + semente), dono, None, None, grupo, f.createIfcPropertySet(
+            guid("psb:" + semente), dono, "Estructo", None, props))
+    for tipo, _mapa, instancias in tipos_barra.values():
+        f.createIfcRelDefinesByType(guid("rdt:" + tipo.GlobalId), dono, None, None, instancias, tipo)
     for st, els in filhos.items():
         if els:
             f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)

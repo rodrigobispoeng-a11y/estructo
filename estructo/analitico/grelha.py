@@ -256,8 +256,8 @@ class _Gerador:
         Σ(1/Lᵢ) soma o lance de baixo e o de cima, quando o pilar continua. A largura do pilar fictício é
         Leqv = mín(LEPMOL·bw; largura do pilar no apoio) (CT-D1-0, GREFOR.LST lista Leqv, Lapo e Capo por apoio).
         Viga inclinada em pilar retangular e pilar circular pelas cordas (S.3c-2, D-794, `_mola_g7_inclinada` e
-        `_mola_g7_circular`); pilar sem simetria nos eixos da viga (L, U) fica sem fórmula (aviso K3-G7-INCLINADA) e o
-        solver bloqueia; os giros vão aos eixos globais por
+        `_mola_g7_circular`); pilar poligonal sem simetria nos eixos da viga (L, U) ou com a viga inclinada pelo retângulo
+        Capo × Lapo das cordas no apoio (D-375, `_mola_g7_cordas`); os giros vão aos eixos globais por
         K = k_t·t·tᵀ + k_n·n·nᵀ (t da viga, n perpendicular em planta)."""
         lepmol, redmol = self.p("grelha_lepmol"), self.p("grelha_redmol")
         texto = "G7: pilar fictício da largura da viga (fórmula medida no Mod-Padrão, D-183; E do material, G04)"
@@ -274,18 +274,14 @@ class _Gerador:
         inclinada = _inclinacao_no_retangulo(poli, t)
         if inclinada is not None:
             return self._mola_g7_inclinada(pilar, r, t, inclinada, soma, abaixo, texto, lepmol, redmol)
-        if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:
-            self.aviso("K3-G7-INCLINADA", f"{pilar.nome}: mola G7 de viga fora das direções X e Y sem regra "
-                       "conferida (D-183); o solver bloqueia esta mola", pilar.id)
-            return ct.MolaLigacao(texto, lepmol, redmol)
         cx, cy = pg.centroide(poli)
         locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
         pr = sec.propriedades_poligono(locais)
-        if abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz):    # pilar sem simetria nos eixos da viga (L, U): o Mod-Padrão só tem
-            # retângulos (D-183); o resíduo do giro tolerado (INCLINACAO_TOLERADA) fica abaixo do limite
-            self.aviso("K3-G7-ASSIMETRICO", f"{pilar.nome}: pilar sem eixo de simetria na direção da viga; mola G7 sem "
-                       "fórmula conferida (D-183), o solver bloqueia", pilar.id)
-            return ct.MolaLigacao(texto, lepmol, redmol)
+        if abs(t[0] * t[1]) > INCLINACAO_TOLERADA or abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz):
+            # D-375: viga fora de X e Y num pilar que não é retângulo nem círculo, ou pilar sem simetria nos eixos da
+            # viga (L, U girado): o retângulo Capo × Lapo pelas cordas no apoio (o resíduo do giro tolerado,
+            # INCLINACAO_TOLERADA, fica abaixo do limite de Iyz)
+            return self._mola_g7_cordas(pilar, poli, r, t, _ponto_em(eixo, s), soma, abaixo, texto, lepmol, redmol)
         d = max(u for u, _w in locais) - min(u for u, _w in locais)
         largura = max(w for _u, w in locais) - min(w for _u, w in locais)
         k_t = 4.0 * pr.iy * soma / redmol                  # ∫w² dA: inércia em torno do eixo da viga
@@ -349,6 +345,35 @@ class _Gerador:
         coef = tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
         return ct.MolaLigacao(texto + "; pilar circular: corda × diâmetro (D-794)", lepmol, redmol, True, None, coef,
                               self.material)
+
+    def _mola_g7_cordas(self, pilar, poli, r, t, ponto, soma, abaixo, texto, lepmol, redmol):
+        """D-375 (hipótese adotada em 29/11/2026, a conferir no CT-D6 com o GREFOR.LST do TQS): pilar poligonal sem
+        regra medida (L, U ou T girados, viga inclinada num pilar que não é retângulo) entra como o retângulo
+        Capo × Lapo medido no apoio, a mesma ideia das duas regras já medidas (o TQS lista Capo e Lapo por apoio no
+        GREFOR.LST; D-794: círculo pela corda e pela largura; viga inclinada no retângulo pelas cordas):
+        - Capo = corda do pilar sobre o eixo da viga que contém o ponto de apoio (a mais próxima, se o ponto cai num
+          vão da U); é a lâmina em que a viga apoia;
+        - Lapo = corda perpendicular à viga pelo meio dessa corda.
+        Giro em torno da viga 4·E·(Capo·Lapo³/12)·Σ/REDMOL, flexão 4·E·Leqv·Capo³/12·Σ/REDMOL, Leqv = mín(LEPMOL·bw;
+        Lapo), Z = E·A/L do pilar inteiro. Só a lâmina do apoio entra nos giros: mola menor que a do pilar inteiro (o
+        momento positivo dos vãos e a flecha crescem; lado da segurança das vigas e lajes, como a D-473)."""
+        cordas = cordas_no_apoio(poli, ponto, t)
+        if cordas is None:
+            self.aviso("K3-G7-POLIGONAL-FORA", f"{pilar.nome}: o eixo da viga não corta o pilar poligonal; mola G7 sem "
+                       "fórmula (D-375), o solver bloqueia", pilar.id)
+            return ct.MolaLigacao(texto, lepmol, redmol)
+        d_t, d_n = cordas
+        self.aviso("K3-G7-CORDAS", f"{pilar.nome}: mola G7 pelo retângulo Capo × Lapo = {d_t:.3f} × {d_n:.3f} m no "
+                   "apoio da viga (hipótese da D-375, a conferir no CT-D6)", pilar.id)
+        k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
+        k_n = 4.0 * _leqv(lepmol, r.b, d_n) * d_t ** 3 / 12.0 * soma / redmol
+        k_z = pg.area(poli) / abaixo
+        c, s_ = t
+        coef = (("RX", "RX", k_t * c * c + k_n * s_ * s_), ("RY", "RY", k_t * s_ * s_ + k_n * c * c),
+                ("RX", "RY", (k_t - k_n) * c * s_), ("UZ", "UZ", k_z))
+        coef = tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
+        return ct.MolaLigacao(texto + "; pilar poligonal: retângulo Capo × Lapo no apoio (D-375)", lepmol, redmol,
+                              True, None, coef, self.material)
 
     def mola_g11_desligado(self, pilar, poli) -> ct.MolaLigacao:
         """S.2b2b-4 (D-183): com o G11 desligado, o nó da laje no centroide do pilar (D-94) tem no .GRE do Mod-Padrão
@@ -1388,6 +1413,22 @@ def _leqv(lepmol: float, bw: float, largura: float) -> float:
     """D-183 (CT-D1, medido no GREFOR.LST do TQS V26; não conferido no V22): largura equivalente do pilar fictício da mola G7,
     Leqv = mín(LEPMOL·bw; Lapo), Lapo a largura do pilar no apoio, perpendicular à viga."""
     return min(lepmol * bw, largura)
+
+
+def cordas_no_apoio(poli, ponto, t) -> tuple[float, float] | None:
+    """D-375: (Capo, Lapo) do pilar poligonal no apoio da viga. Capo = comprimento do trecho da reta ponto + λ·t dentro do
+    polígono (com a borda) que contém o ponto, ou o mais próximo dele; Lapo = trecho da perpendicular pelo meio de
+    Capo. None se a reta não corta o polígono."""
+    trechos = _dentro(ponto, t, poli, borda=True)
+    if not trechos:
+        return None
+    t0, t1 = min(trechos, key=lambda tr: 0.0 if tr[0] - 1e-9 <= 0.0 <= tr[1] + 1e-9 else min(abs(tr[0]), abs(tr[1])))
+    meio = (ponto[0] + (t0 + t1) / 2 * t[0], ponto[1] + (t0 + t1) / 2 * t[1])
+    n = (-t[1], t[0])
+    lados = [tr for tr in _dentro(meio, n, poli, borda=True) if tr[0] - 1e-9 <= 0.0 <= tr[1] + 1e-9]
+    if not lados or t1 - t0 <= pg.TOL:
+        return None
+    return t1 - t0, lados[0][1] - lados[0][0]
 
 
 def _inclinacao_no_retangulo(poli, t) -> tuple[float, float, float] | None:

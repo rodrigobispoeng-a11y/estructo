@@ -1203,6 +1203,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # organizador (28/11/2026): os grupos do edifício, com cor e olho; criar, editar e excluir gravam
         janela.definir_grupos_3d(getattr(edificio, "grupos_3d", []))
         janela.gruposAlterados.connect(lambda lista, e=edificio: self.grupos_3d_alterados(e, lista))
+        # caixas de corte salvas (28/11/2026): as do edifício no painel «Caixas de corte»; mudar grava no projeto
+        janela.definir_caixas_corte(getattr(edificio, "caixas_corte", []))
+        janela.caixasCorteAlteradas.connect(lambda lista, e=edificio: self.caixas_corte_alteradas(e, lista))
         janela.anexoPedido.connect(lambda e=edificio, j=janela: self.anexar_do_3d(e, j))
         self.janelas_3d.append(janela)
         janela.show()
@@ -1487,6 +1490,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.janelas.anotacoes import SubstituirVistasSalvas
         if vistas != edificio.vistas_salvas:
             self._configurar(SubstituirVistasSalvas(self.projeto, edificio, vistas))
+
+    def caixas_corte_alteradas(self, edificio, caixas) -> None:
+        """As caixas de corte salvas, renomeadas, marcadas para a prancha ou excluídas na vista 3D entram no projeto
+        (com desfazer)."""
+        from estructo_ui.janelas.anotacoes import SubstituirCaixasCorte
+        if caixas != edificio.caixas_corte:
+            self._configurar(SubstituirCaixasCorte(self.projeto, edificio, caixas))
 
     NOVO_ITEM_ANEXO = "Novo item com esta vista…"
 

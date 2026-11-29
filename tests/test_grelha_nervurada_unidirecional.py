@@ -1,0 +1,80 @@
+"""T.1b (D-792): laje nervurada com fôrma unidirecional na grelha, como a treliçada (S.5a1, D-190): uma linha por
+nervura, a T da nervura com a capa, e na transversal só a capa. Oráculos à mão.
+
+Caso: o da treliçada (`test_grelha_trelicada_s5a`): laje de 3,00 × 2,40 m entre vigas 20 × 50 nos eixos x = 0 e 3,0,
+y = 0 e 2,4, fôrma unidirecional de 12 cm (nervuras correndo em x), intereixo 42 cm, vazio de 30 cm embaixo e 33 em
+cima, capa 4 cm. A laje é «Nervurada» (o TQS importado: NERV com as medidas de uma direção zeradas, D-521) e tem os
+vazios do VNERV: as nervuras ficam entre eles, a meio intereixo do centro de um vazio (hipótese D-792, a mesma regra da
+nervurada bidirecional, K.3d8b). Vazio com o centro em y = 0,50 → nervuras em 0,50 − 0,21 = 0,29 (a anterior,
+−0,13, fica fora da laje) e a cada 0,42: 0,29, 0,71, 1,13, 1,55, 1,97, 2,39; a de 2,39 cai dentro da V2 (face em
+2,30) e não tem barra.
+Seção da nervura: a mesma T da vigota do teste da treliçada (A = 0,0294 m², I ≈ 6,6688e-5 m⁴, integrada à parte em
+`test_grelha_trelicada_s5a._integrada`); divisor de torção o das nervuras (`grelha_divisor_torcao_nervuras`, 100),
+não o da treliçada (200).
+"""
+import pytest
+
+from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
+from estructo.modelo.formas_nervura import FormaNervura
+from tests.test_grelha_pavimento import _gerar, _pilar
+from tests.test_grelha_trelicada_s5a import _barra_x, _barra_y, _integrada, _linhas
+
+NERVURAS = [0.29, 0.71, 1.13, 1.55, 1.97]
+
+
+def _caso(angulo=0.0, centro=(1.5, 0.50), vazios=True):
+    ed = Edificio("Nervurada", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                          Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (3.0, 0.0), (3.0, 2.4), (0.0, 2.4)), start=1):
+        _pilar(ed, f"P{i}", x, y, fund, fund)
+    for nome, pts in (("V1", [(0.0, 0.0), (3.0, 0.0)]), ("V2", [(0.0, 2.4), (3.0, 2.4)]),
+                      ("V3", [(0.0, 0.0), (0.0, 2.4)]), ("V4", [(3.0, 0.0), (3.0, 2.4)])):
+        cob.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    forma = FormaNervura("LDF L1", "TQS (LDF)", "unidirecional", 0.12, 0.42, 0.30, 0.33)
+    vs = [el.VazioLaje(centro, 0.0, 0.0)] if vazios else []
+    laje = el.Laje("L1", tipo="Nervurada", contorno=[(0.0, 0.0), (3.0, 0.0), (3.0, 2.4), (0.0, 2.4)], espessura=0.16,
+                   nervura=el.NervuraLaje(forma, 0.04, angulo, 0.0, vs))
+    cob.lajes.append(laje)
+    return proj, ed, cob
+
+
+def test_nervuras_entre_os_vazios_e_capa_na_transversal():
+    proj, ed, cob = _caso()
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _linhas(s, "x") == NERVURAS
+    assert _linhas(s, "y") == [round(0.35 * k, 6) for k in range(1, 9)]
+
+
+def test_secao_e_divisor_das_nervuras():
+    proj, ed, cob = _caso()
+    s = _gerar(proj, ed, cob)
+    secoes = {x.id: x for x in s.secoes}
+    a, _zc, i = _integrada()
+    nervura = _barra_x(s, 1.13, 1.05, 1.4)
+    assert secoes[nervura.secao_id].forma == "T_nervura"
+    assert secoes[nervura.secao_id].iy == pytest.approx(i, rel=1e-6)
+    assert secoes[nervura.secao_id].area == pytest.approx(a, rel=1e-6)
+    assert dict(nervura.modificadores)["grelha"][3] == pytest.approx(1 / 100)      # divisor das nervuras
+    capa = _barra_y(s, 1.4, 1.13, 1.55)
+    assert secoes[capa.secao_id].iy == pytest.approx(0.35 * 0.04 ** 3 / 12, rel=1e-12)
+
+
+def test_sem_vazio_a_primeira_a_meio_intereixo_do_bordo():
+    """Sem o VNERV, a regra da treliçada (D-190): 0,21 + k·0,42."""
+    proj, ed, cob = _caso(vazios=False)
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _linhas(s, "x") == [0.21, 0.63, 1.05, 1.47, 1.89]
+
+
+def test_girada_90_graus():
+    """Nervuras correndo em y: vazio com o centro em x = 0,50 → x = 0,29 + k·0,42; 2,81 ainda antes da face da V4
+    (2,90), 3,23 fora."""
+    proj, ed, cob = _caso(angulo=90.0, centro=(0.50, 1.2))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _linhas(s, "y") == [0.29, 0.71, 1.13, 1.55, 1.97, 2.39, 2.81]

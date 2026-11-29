@@ -1363,6 +1363,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-escada2 Escada lisa: patamar no pé ou no topo e flecha (17.3.2.1, motor de ELS das vigas, β da
       deformada por trecho); hipóteses 6 e 7 do D-891; oráculos [C] reações e Mmáx com patamar, flecha do lance à mão;
       4 testes novos
+    - [x] P.12c-escada3 Escada lisa: negativo das pontas por cálculo (29/11/2026): vínculo por ponta (apoiada =
+      negativo de borda mínimo da Tabela 19.1 em 0,15·ℓ, 19.3.3.2; engastada = momento de engaste pelo método das
+      forças com ds = dx/cos α no lance, extensão máx(x0/cos α + 1,5·d + 10φ; ℓb,nec), 19.4.1 e 18.3.2.3.1); positivo e
+      flecha do biapoiado mantidos, cortante pela envoltória; item 8 do D-891; oráculos [C] à mão e propriedade; 10 testes
+    - [ ] P.12c-escada4 Ligar o motor da escada lisa (com o negativo das pontas) ao detalhamento da escada do modelo
+      (hoje N2 por arranjo, 1/4 do vão, D-352)
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,

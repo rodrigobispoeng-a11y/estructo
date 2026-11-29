@@ -2,7 +2,7 @@
 
 O detalhe com a armadura do TQS (viga, pilar, bloco, planta de armação de lajes) fica travado no editor: as ferramentas
 que mudam ferros recusam, e «Liberar armadura do TQS» apaga a importação do elemento e refaz o detalhe pelo cálculo do
-Estructo. Viga, pilar e bloco guardam a armadura em `armadura_tqs` (comando de domínio `alterar`); a das lajes fica no
+Estructo. Viga, pilar, bloco e sapata guardam a armadura em `armadura_tqs` (comando de domínio `alterar`); a das lajes fica no
 pavimento, por face (`Pavimento.armadura_lajes_tqs`).
 """
 
@@ -14,7 +14,7 @@ from typing import Any
 
 @dataclass(frozen=True)
 class ArmaduraDoDetalhe:
-    tipo: str               # "viga", "pilar", "bloco" ou "laje"
+    tipo: str               # "viga", "pilar", "bloco", "sapata" ou "laje"
     elemento: Any           # Viga, Pilar, BlocoEstacas ou Pavimento (lajes)
     pavimento: Any          # o pavimento do elemento (None no pilar, que é do edifício)
     dados: dict             # a armadura importada (`armadura_tqs` ou a face de `armadura_lajes_tqs`)
@@ -50,7 +50,14 @@ def elemento_do_detalhe(edificio, doc) -> tuple[str, Any, Any, str] | None:
             if b is not None:
                 return "bloco", b, p, ""
         return None
-    if doc.tipo == "armadura_laje" and pav is not None:
+    if doc.tipo == "armadura_fundacao" and ap.get("tipo") == "sapata":        # T.5N3e
+        nome = _primeiro_nome(doc.nome)
+        for p in ([pav] if pav is not None else edificio.pavimentos):
+            s = next((s for s in getattr(p, "sapatas", []) if s.nome == nome or s.id == doc.nome), None)
+            if s is not None:
+                return "sapata", s, p, ""
+        return None
+    if doc.tipo == "armadura_laje" and pav is not None and ap.get("tipo") != "piscina":   # fundo da piscina: não é do TQS
         return "laje", pav, pav, ap.get("face", "")
     return None
 
@@ -65,6 +72,13 @@ def armadura_do_detalhe(edificio, doc) -> ArmaduraDoDetalhe | None:
         dados = (getattr(pav, "armadura_lajes_tqs", None) or {}).get(face)
     else:
         dados = getattr(elem, "armadura_tqs", None)
+        if dados and tipo == "sapata":
+            # T.5N3e: desenho fora do arranjo importado sai com a armação do Estructo; o detalhe não fica travado
+            from estructo.tqs.armadura_sapatas import importavel
+            xs, ys = zip(*elem.contorno) if elem.contorno else ((None,), (None,))
+            lados = (max(xs) - min(xs), max(ys) - min(ys)) if elem.contorno else (None, None)
+            if not importavel(dados, *lados):
+                return None
     return ArmaduraDoDetalhe(tipo, elem, pav, dict(dados), face) if dados else None
 
 

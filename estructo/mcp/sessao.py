@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
-from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, PROCESSAMENTO, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, PROCESSAMENTO, com_processador, como_json, edificio_do_projeto, no_projeto
 from estructo.modelo.comandos import ComandoRecusado, Diferenca, Historico
 
 NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO = "Leitura", "Proposta", "Execução"
@@ -107,7 +107,7 @@ class Sessao:
     def __init__(self, projeto, nivel: str = NIVEL_PROPOSTA, historico: Historico | None = None,
                  cliente: str = "cliente MCP", executor: Callable | None = None,
                  relogio: Callable[[], datetime] = datetime.now, desfazer_da_ia: bool = True,
-                 processador: Callable | None = None) -> None:
+                 processador: Callable | None = None, ao_chamar: Callable | None = None) -> None:
         if nivel not in NIVEIS:
             raise ValueError(f"nível desconhecido: {nivel}")
         self.projeto = projeto
@@ -117,8 +117,11 @@ class Sessao:
         self.executor = executor or (lambda dif, chave, origem: self.historico.executar(dif, chave, origem=origem))
         self.relogio = relogio
         self.desfazer_da_ia = desfazer_da_ia     # com tela, o desfazer é o Ctrl+Z do engenheiro (QUndoStack)
-        # M.3a (D-870): `processador(rodar)` roda o processamento; sem tela, na hora; a borda Qt troca (M.3b)
-        self.processador = processador or (lambda rodar: rodar())
+        # M.3b (D-870): `processador(projeto, edificio, grupos)` roda o global; None = `execucao_global.executar`
+        # (sem tela); a borda Qt põe a janela de andamento. `ao_chamar(nome, parametros)`: avisa a tela de cada
+        # ferramenta que a IA chama, antes de rodar (pedido de 28/11/2026: ver as etapas passo a passo)
+        self.processador = processador
+        self.ao_chamar = ao_chamar
         self.propostas: dict[str, Proposta] = {}
         self._contador = itertools.count(1)
 
@@ -147,13 +150,15 @@ class Sessao:
         if entrada is None:
             raise ComandoRecusado(f"ferramenta desconhecida: {nome}")
         params = dict(parametros or {})
+        if self.ao_chamar is not None:
+            self.ao_chamar(nome, params)
         if entrada.nivel == LEITURA:
             with no_projeto(self.projeto):
                 return como_json(entrada.funcao(self.projeto, **params))
         if entrada.nivel == PROCESSAMENTO:          # D-870: não mexe no modelo; vale em qualquer nível, com registro
             try:
-                with no_projeto(self.projeto):
-                    resultado = self.processador(lambda: entrada.funcao(self.projeto, **params))
+                with no_projeto(self.projeto), com_processador(self.processador):
+                    resultado = entrada.funcao(self.projeto, **params)
             except ComandoRecusado as recusa:
                 self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))
                 raise

@@ -42,6 +42,9 @@ def _secao_pilar(p) -> str:
     if p.em_l:
         return (f"em L, {_br(p.b, 0)} × {_br(p.h, 0)} cm, abas tx = {_br(p.tx, 0)} cm e ty = {_br(p.ty, 0)} cm, "
                 f"reentrância {p.orientacao}")
+    if p.em_poligono:
+        return (f"{p.secao_l.rotulo}, {_br(p.b, 0)} × {_br(p.h, 0)} cm (retângulo envolvente), "
+                f"{len(p.secao_l.vertices)} faces, origem no CG")
     return f"retangular, b = {_br(p.b, 0)} cm (x) × h = {_br(p.h, 0)} cm (y)"
 
 

@@ -27,7 +27,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico import p_delta as pd
 from estructo.analitico.solver import nucleo as nu
 from estructo.fundacoes.blocos import cargas as cb
-from test_estabilidade_favt import COMB, EI, L, _modelo
+from test_estabilidade_favt import COMB, EI, L, _a_mao, _modelo
 
 
 def _balanco(P, H):
@@ -149,3 +149,138 @@ def test_instavel_pela_superlu_no_snapshot():
     s, r = _modelo(P=4000.0, M=0.0, F=10.0)
     with pytest.raises(pd.Instavel):
         pd.resolver_combinacao(s, r, COMB, metodo="superlu")
+
+
+# --- S.11e2: o P-Δ no dimensionamento (esforços dos pilares) ---
+def _base(esfs):
+    [e] = [x for x in esfs if x.estacao == "base"]
+    return e
+
+
+def test_dimensionamento_acima_de_1_3_usa_o_p_delta():
+    """M = +5: γz de cálculo 1,337 > 1,3. Antes recusado (S6-SEGUNDA-ORDEM-RECUSADA); no padrão «γz > 1,3» os esforços
+    vêm do P-Δ: momento na base = 1,4·M (passo 1, linear) + 0,84·F·L + N·u_h (passo 2), à mão."""
+    s, r = _modelo(P=400.0, M=5.0, F=10.0)
+    with pytest.raises(ValueError, match="S6-SEGUNDA-ORDEM-RECUSADA"):
+        _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB], modo="nunca")
+        cm.esforcos_de_pilares(s, ext, [COMB], mapa)
+    _g, mapa, ext, av = pd.segunda_ordem(s, r, [COMB])
+    assert not av and mapa["ELU1"][0] is not None and "P-Δ" in mapa["ELU1"][0].regra
+    u_h = 8.4 / (3 * EI / L ** 3 - 560.0 / L)
+    e = _base(cm.esforcos_de_pilares(s, ext, [COMB], mapa))
+    assert e.segunda_ordem_global and e.gama_z == pytest.approx(mapa["ELU1"][1])
+    assert e.N == pytest.approx(560.0, rel=1e-9)
+    assert math.hypot(e.Mx, e.My) == pytest.approx(7.0 + 25.2 + 560.0 * u_h, rel=1e-6)
+    assert set(ext) - set(r) == {pd.chave("ELU1", "Vento 0°")}        # os resultados lineares ficam intactos
+
+
+def test_dimensionamento_sempre_substitui_o_0_95_gama_z():
+    """M = −5: γz 1,116, no padrão vale 0,95·γz; com «sempre» os horizontais não são majorados e entra o P-Δ."""
+    s, r = _modelo(P=400.0, M=-5.0, F=10.0)
+    _g, mapa_gz, ext_gz, _ = pd.segunda_ordem(s, r, [COMB])
+    assert "0,95·γz" in mapa_gz["ELU1"][0].regra and ext_gz == r
+    _g, mapa, ext, _ = pd.segunda_ordem(s, r, [COMB], modo="sempre")
+    assert "P-Δ" in mapa["ELU1"][0].regra and "0,95" not in mapa["ELU1"][0].regra
+    u_h = 8.4 / (3 * EI / L ** 3 - 560.0 / L)
+    e = _base(cm.esforcos_de_pilares(s, ext, [COMB], mapa))
+    # a base: o vento com P-Δ (+) e o momento das verticais (−7) em sentidos opostos
+    assert math.hypot(e.Mx, e.My) == pytest.approx(25.2 + 560.0 * u_h - 7.0, rel=1e-6)
+    with pytest.raises(ValueError):
+        pd.segunda_ordem(s, r, [COMB], modo="outro")
+
+
+def test_dimensionamento_instavel_fica_recusado():
+    s, r = _modelo(P=4000.0, M=0.0, F=10.0)
+    _g, mapa, _ext, av = pd.segunda_ordem(s, r, [COMB])
+    assert mapa["ELU1"][0] is None and any(a.startswith("S11-PDELTA-INSTAVEL") for a in av)
+
+
+def test_nucleo_portico_com_viga_rigida():
+    """Pórtico de dois pilares engastados na base com viga muito rígida no topo (à mão): cada pilar bi-engastado com
+    translação relativa tem rigidez lateral 12EI/h³ e a geométrica da corda −P/h, logo u = H/(2·12EI/h³ − 2P/h).
+    E = 30 GPa, I = 4e-4 m⁴, h = 3 m, H = 20 kN, P = 600 kN por pilar: 12EI/h³ = 5333,3; P/h = 200;
+    u = 20/(10666,7 − 400) = 0,0019481 m (linear 0,001875). A conta supõe pilares sem encurtamento axial (senão o
+    tombamento gira a viga): área 100 m² nos pilares do modelo."""
+    e, i = 30e6, 4e-4
+    nos = [(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (0.0, 0.0, 3.0), (4.0, 0.0, 3.0)]
+    pil = [nu.Elemento(a, b, e, e / 2.4, 100.0, i, i, 1e-3, v_ref=(1.0, 0.0, 0.0), n_geo=-600.0)
+           for a, b in ((0, 2), (1, 3))]
+    viga = nu.Elemento(2, 3, e, e / 2.4, 10.0, 10.0, 10.0, 10.0, v_ref=(0.0, 0.0, 1.0))
+    p = nu.Problema(nos, pil + [viga], restricoes={0: (True,) * 6, 1: (True,) * 6},
+                    cargas={2: (20.0, 0.0, 0.0, 0.0, 0.0, 0.0)})
+    u = nu.resolver(p).deslocamentos[2][0]
+    assert u == pytest.approx(20.0 / (2 * 12 * e * i / 27 - 2 * 600.0 / 3), rel=1e-4)
+    assert u == pytest.approx(0.0019481, rel=1e-4)
+
+
+def _topo(esfs):
+    [e] = [x for x in esfs if x.estacao == "topo"]
+    return e
+
+
+@pytest.mark.parametrize("M", [0.0, 5.0])
+def test_dimensionamento_topo_do_balanco(M):
+    """Revisor (28/11): no topo livre o momento é só o aplicado (1,4·M, à mão), o binário N·u não pode aparecer ali;
+    na base, 1,4·M + 0,84·F·L + N·u_h."""
+    s, r = _modelo(P=400.0, M=M, F=10.0)
+    _g, mapa, ext, _ = pd.segunda_ordem(s, r, [COMB], modo="sempre")
+    esfs = cm.esforcos_de_pilares(s, ext, [COMB], mapa)
+    u_h = 8.4 / (3 * EI / L ** 3 - 560.0 / L)
+    assert math.hypot(_topo(esfs).Mx, _topo(esfs).My) == pytest.approx(1.4 * M, abs=1e-9)
+    assert math.hypot(_base(esfs).Mx, _base(esfs).My) == pytest.approx(1.4 * M + 25.2 + 560.0 * u_h, rel=1e-6)
+
+
+def test_estacao_no_meio_da_barra_com_p_delta():
+    """No meio do balanço (x = L/2 a partir do topo, ponta i): M = 0,84·F·L/2 + N·(u_topo − u_meio_corda) com a corda
+    linear entre as pontas: N·u_h/2 (matriz «corda»: o deslocamento da barra entre as pontas é a reta)."""
+    s, r = _modelo(P=400.0, M=0.0, F=10.0)
+    res = pd.resolver_combinacao(s, r, COMB)
+    [(chave, rh)] = res.extras.items()
+    b = next(iter(rh.esforcos))
+    est = cm.Estacao(b, L / 2, "esq")
+    v = cm.esforcos_na_estacao(s, rh, est)
+    u_h = 10.0 / (3 * EI / L ** 3 - 560.0 / L)
+    assert math.hypot(v[4], v[5]) == pytest.approx(10.0 * L / 2 + 560.0 * u_h / 2, rel=1e-6)
+
+
+# --- S.11e4: a 2ª ordem global nas ações na fundação (D-374) ---
+def _acao(acoes, nome="ELU1"):
+    [e] = acoes[nome].values()
+    return e
+
+
+def test_fundacao_recebe_o_p_delta():
+    """M = +5 (γz 1,337 > 1,3): a ação do pilar no apoio é a reação da base com o P-Δ, à mão como no pilar:
+    N = 1,4·400 = 560 kN e momento = 1,4·M + 0,84·F·L + N·u_h; V = 0,84·F = 8,4 kN (a horizontal não muda no
+    P-Δ em dois passos: o equilíbrio da barra na posição deformada só mexe no momento)."""
+    s, r = _modelo(P=400.0, M=5.0, F=10.0)
+    _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB])
+    u_h = 8.4 / (3 * EI / L ** 3 - 560.0 / L)
+    e = _acao(cm.acoes_na_fundacao(s, ext, [COMB], mapa))
+    assert e.N == pytest.approx(560.0, rel=1e-9)
+    assert math.hypot(e.Vx, e.Vy) == pytest.approx(8.4, rel=1e-9)
+    assert math.hypot(e.Mx, e.My) == pytest.approx(7.0 + 25.2 + 560.0 * u_h, rel=1e-6)
+    # sem o mapa: 1ª ordem, como antes (compatível com quem não passa a 2ª ordem)
+    e1 = _acao(cm.acoes_na_fundacao(s, r, [COMB]))
+    assert math.hypot(e1.Mx, e1.My) == pytest.approx(7.0 + 25.2, rel=1e-6)
+
+
+def test_fundacao_recebe_o_0_95_gama_z_e_caracteristica_fica_em_1a_ordem():
+    """M = −5 (γz 1,116): a horizontal de cálculo vem majorada por 0,95·γz (15.7.2), momento na base
+    = 0,95·γz·0,84·F·L − 1,4·5; a combinação fora do mapa (característica, só a permanente, porque no modelo de teste
+    o vento está no conjunto de rigidez de ELU) fica como antes: M = 5."""
+    s, r = _modelo(P=400.0, M=-5.0, F=10.0)
+    car = cm.CombinacaoAnalise("CAR1", cb.CARACTERISTICA, (("Permanente", 1.0),))
+    _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB])
+    gz = _a_mao(400.0, -5.0, 10.0)[-1]                              # γz de cálculo à mão, 1/(1 − ΔMd/M1d)
+    assert gz == pytest.approx(1.116, abs=1e-3) and mapa["ELU1"][1] == pytest.approx(gz, rel=1e-9)
+    acoes = cm.acoes_na_fundacao(s, ext, [COMB, car], mapa)
+    assert math.hypot(*(_acao(acoes).Mx, _acao(acoes).My)) == pytest.approx(0.95 * gz * 25.2 - 7.0, rel=1e-6)
+    assert math.hypot(_acao(acoes, "CAR1").Mx, _acao(acoes, "CAR1").My) == pytest.approx(5.0, rel=1e-9)
+
+
+def test_fundacao_recusa_sem_2a_ordem_valida():
+    s, r = _modelo(P=400.0, M=5.0, F=10.0)
+    _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB], modo="nunca")
+    with pytest.raises(ValueError, match="S6-SEGUNDA-ORDEM-RECUSADA"):
+        cm.acoes_na_fundacao(s, ext, [COMB], mapa)

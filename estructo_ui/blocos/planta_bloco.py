@@ -28,6 +28,13 @@ VISTAS = {"planta": ("Planta", 0, 1), "corte_xz": ("Corte x–z (todas as barras
           "corte_yz": ("Corte y–z (todas as barras projetadas)", 1, 2)}
 
 
+def _token(hexa: str, alfa: int = 255) -> QColor:
+    """Cor do tema (Q.8b9: tokens em `estructo_ui.tema.Cores`) com transparência."""
+    c = QColor(hexa)
+    c.setAlpha(alfa)
+    return c
+
+
 def _cor(rgb, alfa=255) -> QColor:
     return QColor(int(rgb[0] * 255), int(rgb[1] * 255), int(rgb[2] * 255), alfa)
 
@@ -79,7 +86,7 @@ class PlantaBloco(QWidget):
         """Preenchimento da estaca: pelo aproveitamento com a camada ligada, senão o neutro do Q.8a."""
         if "aproveitamento" in self.camadas and id_ in self.aproveitamento:
             return _cor(vb.cor_aproveitamento(self.aproveitamento[id_][0]), 170)
-        return QColor(210, 200, 180, 120)
+        return _token(CORES.bloco_estaca, 120)
 
     def mostrar_envoltoria(self, ligar: bool) -> None:
         self.reacoes_da_envoltoria = ligar
@@ -137,10 +144,10 @@ class PlantaBloco(QWidget):
             poli = QPolygonF([T(x, y) for x, y in p.contorno])
             if p.tipo == "bloco":
                 pintor.setPen(QPen(QColor(CORES.texto), 1.6))
-                pintor.setBrush(QColor(236, 238, 241))
+                pintor.setBrush(QColor(CORES.bloco_concreto))
             else:
                 pintor.setPen(QPen(QColor(CORES.texto), 1.2))
-                pintor.setBrush(QColor(150, 152, 156, 170))
+                pintor.setBrush(_token(CORES.bloco_pilar, 170))
             pintor.drawPolygon(poli)
         for k in c.cilindros:
             centro = T(k.a[0], k.a[1])
@@ -219,14 +226,14 @@ class PlantaBloco(QWidget):
             pintor.drawPolygon(QPolygonF([T(k.a[iu] - r, k.a[2]), T(k.a[iu] + r, k.a[2]),
                                           T(k.b[iu] + r, k.b[2]), T(k.b[iu] - r, k.b[2])]))
         pintor.setPen(QPen(QColor(CORES.texto), 1.6))
-        pintor.setBrush(QColor(236, 238, 241))
+        pintor.setBrush(QColor(CORES.bloco_concreto))
         pintor.drawPolygon(QPolygonF([T(u0, bloco.z0), T(u1, bloco.z0), T(u1, bloco.z1), T(u0, bloco.z1)]))
         for p in c.prismas:
             if p.tipo != "pilar":
                 continue
             a0, a1 = min(q[iu] for q in p.contorno), max(q[iu] for q in p.contorno)
             pintor.setPen(QPen(QColor(CORES.texto), 1.2))
-            pintor.setBrush(QColor(150, 152, 156, 170))
+            pintor.setBrush(_token(CORES.bloco_pilar, 170))
             pintor.drawPolygon(QPolygonF([T(a0, p.z0), T(a1, p.z0), T(a1, p.z1), T(a0, p.z1)]))
         rotulos = self._barras(pintor, T, iu, 2)
         for q, txt, cor in juntar_rotulos(rotulos):        # barras sobrepostas na projeção: um rótulo só
@@ -340,7 +347,7 @@ class PlantaBloco(QWidget):
         caixa = QRectF(p.x() - w / 2, p.y() - h / 2, w, h)
         caminho = QPainterPath()
         caminho.addRoundedRect(caixa, 3, 3)
-        pintor.fillPath(caminho, QColor(255, 255, 255, 225))
+        pintor.fillPath(caminho, _token(CORES.bloco_rotulo_fundo, 225))
         pintor.setPen(QPen(cor, 1))
         pintor.setBrush(Qt.BrushStyle.NoBrush)              # sem herdar o preenchimento da última barra
         pintor.drawPath(caminho)

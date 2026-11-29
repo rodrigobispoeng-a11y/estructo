@@ -24,6 +24,9 @@ import pytest
 
 from estructo.lajes import calculadora as cl
 
+# o oráculo plastifica o trecho todo da face ao eixo da viga (G12 de antes da D-377); ver conftest
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")
+
 Q, L, TOCO, DIV = 2.5, 3.0, 0.10, 40.0
 
 

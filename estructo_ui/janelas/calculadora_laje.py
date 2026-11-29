@@ -4,12 +4,17 @@
 os momentos de cálculo por faixa (grelha do pavimento provisório) e a armadura de cada camada (Md, As calculada, As
 mínima e a regra, bitola e espaçamento adotados), pelo mesmo motor das lajes maciças do modelo
 (`lajes.calculadora`). A tela não calcula: monta a entrada e converte unidades na borda.
+
+Abas «Planta positiva» e «Planta negativa»: as plantas de armação da laje pelo mesmo desenho das plantas do pavimento
+(`lajes.calculadora.plantas`), na vista de documento comum (zoom, enquadrar).
 """
 from __future__ import annotations
 
+import re
+
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.lajes import calculadora as cl
@@ -105,14 +110,30 @@ class CalculadoraLaje(QWidget):
         self.tabela.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.avisos = QListWidget()
         self.avisos.setWordWrap(True)
+        aba_resultados = QWidget()
+        lr = QVBoxLayout(aba_resultados)
+        lr.addWidget(self.resumo)
+        lr.addWidget(self.tabela, 2)
+        lr.addWidget(QLabel("Avisos"))
+        lr.addWidget(self.avisos, 1)
+        # plantas de armação da laje (mesmo desenho das plantas do pavimento), uma aba por face
+        self.documentos: dict = {}
+        self.vistas: dict = {}
+        self._lugar_planta: dict = {}
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasCalculadoraLaje")
+        self.abas.addTab(aba_resultados, "Resultados")
+        for face, titulo in ((cl.FACE_POSITIVA, "Planta positiva"), (cl.FACE_NEGATIVA, "Planta negativa")):
+            aba = QWidget()
+            self._lugar_planta[face] = QVBoxLayout(aba)
+            self._lugar_planta[face].setContentsMargins(0, 0, 0, 0)
+            self.vistas[face] = None
+            self.abas.addTab(aba, titulo)
         direita = QWidget()
         ld = QVBoxLayout(direita)
         ld.setContentsMargins(0, 0, 0, 0)
         ld.addWidget(self.estado)
-        ld.addWidget(self.resumo)
-        ld.addWidget(self.tabela, 2)
-        ld.addWidget(QLabel("Avisos"))
-        ld.addWidget(self.avisos, 1)
+        ld.addWidget(self.abas, 1)
         self.divisor = QSplitter()
         self.divisor.addWidget(rolagem)
         self.divisor.addWidget(direita)
@@ -154,11 +175,12 @@ class CalculadoraLaje(QWidget):
 
     def calcular(self) -> bool:
         try:
-            lp = cl.calcular(self.dados())
+            res = cl.resolver(self.dados())
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
             return False
+        lp = res.laje
         if lp.erro is not None or lp.dimensionamento is None:
             self.erro.setText(f"⚠ {lp.erro}")
             self.estado.definir(FALHA, str(lp.erro))
@@ -189,6 +211,33 @@ class CalculadoraLaje(QWidget):
             self.avisos.addItem(str(a))
         if self.avisos.count() == 0:
             self.avisos.addItem("Sem avisos.")
+        self._desenhar(res)
         self.estado.definir(ATUALIZADO, "todas as camadas atendem" if dim.ok else "há camada que não atende",
                             nao_atende=not dim.ok)
         return True
+
+    def _desenhar(self, res) -> None:
+        """Plantas positiva e negativa na vista de documento; sem armadura numa face, o aviso no lugar da planta."""
+        from estructo_ui.desenho2d.documento_vista import VistaDocumento
+        try:
+            docs = cl.plantas(res)
+            erro = None
+        except (ValueError, KeyError, IndexError, ZeroDivisionError) as e:
+            docs, erro = [], e
+        self.documentos = {d.aplicacao["face"]: d for d in docs}
+        for face, lugar in self._lugar_planta.items():
+            antiga = self.vistas.get(face)
+            if antiga is not None:
+                antiga.setParent(None)
+                antiga.deleteLater()
+            doc = self.documentos.get(face)
+            if doc is None:
+                motivo = "planta indisponível: " + re.sub(r"\s*\(?\bD-\d+\)?", "", str(erro)) if erro else "sem armadura nesta face"
+                vista = QLabel(f"⚠ {motivo[0].upper()}{motivo[1:]}.")
+                vista.setWordWrap(True)
+            else:
+                vista = VistaDocumento(doc)
+            self.vistas[face] = vista
+            lugar.addWidget(vista)
+            if doc is not None:
+                vista.enquadrar()

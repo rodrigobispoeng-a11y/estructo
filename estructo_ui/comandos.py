@@ -113,7 +113,8 @@ COMANDOS_EXTRAS = (
     Comando("modelo.pavimento_abaixo", "Pavimento abaixo", "pavimento_abaixo", "Linha de contexto"),
 )
 # Comandos de Ferramentas (FER-01): desde 09/11/2026 na etapa Ferramentas da ribbon (ribbon.ETAPAS)
-MENU_FERRAMENTAS = ("ferramentas.compactar", "ferramentas.restaurar", "ferramentas.limpar_edificio", None,
+MENU_FERRAMENTAS = ("ferramentas.compactar", "ferramentas.restaurar", "ferramentas.versoes",
+                    "ferramentas.limpar_edificio", None,
                     "ferramentas.folhas", "ferramentas.listagens", None,
                     "ferramentas.carimbos", "ferramentas.notas", "ferramentas.blocos")
 # Barra de etapas (3.3): Ctrl+1 a Ctrl+9 e Ctrl+0 para a 10ª (Protensão)

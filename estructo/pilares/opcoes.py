@@ -35,6 +35,8 @@ class OpcoesPilar:
     selecao_bitolas_lances: str = "Por lance"
     porcentagem_lances: float = 10.0     # %
     mesma_distribuicao_lances: bool = True   # D-419
+    uniformizar_lances: bool = True          # PG.13: desligado, sem a uniformização (estudo rápido)
+    circular_curvatura: bool = False         # PG.14: 2ª ordem do circular pela curvatura aproximada (D-981)
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -91,4 +93,6 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         lance_superior_nao_excede=v("pilares_lance_superior_nao_excede"),
         selecao_bitolas_lances=v("pilares_selecao_bitolas_lances"),
         porcentagem_lances=v("pilares_porcentagem_admissivel_lances"),
-        mesma_distribuicao_lances=v("pilares_mesma_distribuicao_lances"))
+        mesma_distribuicao_lances=v("pilares_mesma_distribuicao_lances"),
+        uniformizar_lances=v("pilares_uniformizar_lances"),
+        circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral")

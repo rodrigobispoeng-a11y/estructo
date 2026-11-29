@@ -87,6 +87,7 @@ class ComandosModelador:
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
+        r.definir_acao("bim.conferir_forma_tqs", self.conferir_forma_tqs)   # T.4d (29/11/2026)
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
         r.definir_acao("bim.trazer_tqs", self.trazer_do_tqs)                     # T.11f (27/11/2026)
@@ -587,6 +588,46 @@ class ComandosModelador:
                 "processamento global, pilares e fundações do Estructo saem com a armação de partida.")
         linhas = linhas_da_conferencia(confs) + [("Aviso", a) for a in avisos]
         self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
+        return True
+
+    def janela_conferir_forma(self, conferir, pasta: str, ir_para):
+        """Gancho dos testes: abre a janela da conferência da fôrma (os testes trocam por uma que não bloqueia)."""
+        from estructo_ui.janelas.conferir_forma_tqs import JanelaConferirForma
+        janela = JanelaConferirForma(conferir, pasta, ir_para, self.j)
+        if pasta:
+            janela.executar()
+        janela.exec()
+        return janela
+
+    def conferir_forma_tqs(self) -> bool:
+        """TQS › Conferir a fôrma (T.4d): cada planta importada do TQS contra o `FOR<nnnn>.DXF` da pasta dela
+        (`tqs.formas_dxf.conferir_edificio`): pilares, vigas, lajes, sapatas, eixos e cotas, com o relatório por planta.
+        Começa na pasta da última importação ou comparação. Só lê a pasta do TQS."""
+        from estructo.tqs.formas_dxf import conferir_edificio
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir a fôrma: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        conf = configuracoes_do_usuario()
+
+        def conferir(pasta):
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            return conferir_edificio(e, pasta)
+
+        def ir_para(pav_id, diferenca):
+            if diferenca.elemento_id:
+                return j.ir_para_aviso(pav_id, diferenca.elemento_id)
+            if diferenca.posicao is not None:
+                from estructo.modelo.consistencia_planta import Marcador
+                return j._apontar_erro(Marcador("TQS-FOR", "aviso", diferenca.mensagem, pav_id,
+                                                tuple(diferenca.posicao), ()))
+            return False
+
+        self.janela_conferir_forma(conferir, str(conf.value("tqs/pasta_resultados", "") or ""), ir_para)
         return True
 
     def escolher_pasta_ida(self) -> str:

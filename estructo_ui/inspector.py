@@ -21,7 +21,7 @@ from estructo.propriedades import (
 )
 from estructo_ui.entrada import MISTO, BarraAplicarCancelar, CampoEscolha, CampoNumerico, Mensagem
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema.qt import icone, pintar
 
 
 PASTA_AJUDA = Path(__file__).resolve().parent / "ajuda"
@@ -107,8 +107,8 @@ class GrupoRecolhivel(QWidget):
         self.botao.setChecked(True)
         self.botao.setArrowType(Qt.ArrowType.DownArrow)
         self.botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.botao.setStyleSheet(f"QToolButton {{ background:{CORES.grupo_inspector}; border:none; "
-                                 "font-weight:600; padding:4px; text-align:left; }")
+        pintar(self.botao, lambda: f"QToolButton {{ background:{CORES.grupo_inspector}; border:none; "
+                                   "font-weight:600; padding:4px; text-align:left; }")
         self.botao.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         coluna.addWidget(self.botao)
         self.corpo = QWidget()
@@ -145,7 +145,7 @@ class Inspector(QWidget):
         self.dica = QLabel("Selecione um item na árvore ou numa vista para ver as propriedades.")
         self.dica.setWordWrap(True)
         self.dica.setContentsMargins(8, 0, 8, 0)
-        self.dica.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.dica, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.dica)
         self.rolagem = QScrollArea()
         self.rolagem.setWidgetResizable(True)

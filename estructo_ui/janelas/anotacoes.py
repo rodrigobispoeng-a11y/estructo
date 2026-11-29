@@ -24,6 +24,7 @@ from estructo.modelo.anotacoes import (
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Título", "Categoria", "Status", "Autor", "Data", "Elemento")
 INTERNAS = "Anotações internas"
@@ -211,7 +212,7 @@ class JanelaAnotacoes(QDialog):
         self.campo_descricao.setPlaceholderText("O que precisa ser feito ou respondido")
         self.captura = QLabel()
         self.captura.setWordWrap(True)
-        self.captura.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.captura, lambda: f"color:{CORES.texto_secundario};")
         form.addRow("Título", self.campo_titulo)
         form.addRow("Categoria", self.campo_categoria)
         form.addRow("Status", self.campo_status)
@@ -228,7 +229,7 @@ class JanelaAnotacoes(QDialog):
 
         self.resumo = QLabel()
         self.resumo.setObjectName("resumoAnotacoes")
-        self.resumo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.resumo, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.resumo)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

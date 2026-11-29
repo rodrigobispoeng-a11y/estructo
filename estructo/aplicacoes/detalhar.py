@@ -331,7 +331,11 @@ def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, l
                 item = proc.sapatas.get(s.id)
                 avisos.append(f"{s.nome}: sem a armadura dimensionada ({item.erro if item else 'não processada'}); "
                               "sai com a de partida")
-            feitos.append((s, dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais(), armadura=armadura)))
+            d = dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais(), armadura=armadura)
+            if getattr(s, "armadura_tqs", None) and not d.tqs:          # T.5N3e
+                avisos.append(f"{s.nome}: desenho do TQS ({s.armadura_tqs.get('arquivo') or 'DWG'}) fora do arranjo "
+                              "importado (as duas malhas de baixo); sai com a armação do Estructo")
+            feitos.append((s, d))
         except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             avisos.append(f"{s.nome}: {erro}")
     return feitos, avisos

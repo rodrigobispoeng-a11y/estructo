@@ -568,9 +568,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     num segundo pórtico das cargas verticais (`pilares_do_modelo.PorticoResolvido.enrijecido`, D-996); os pilares que
     nascem em viga dimensionam pela envoltória dos dois. FRONTEIRA: Nd máx do P7 5,84 → 16,54 tf
   - [ ] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (depois do #786, que traz as vigas pelo pórtico)
-  - [ ] S.13d Molas viga–pilar (P1) no FRONTEIRA: sem elas o pórtico do Estructo bate com o do TQS (N do P7 0,69 × 0,71 tf
-    elástico; 8,93 × 7,98 tf enrijecido; Mk+ da V2 62,5 × 67,8 e 176,0 × 180,1); com elas, 3,8 e 11,3 tf. Espera a PONTE
-    dizer como o TQS põe as molas nesse edifício
+  - [x] S.13d Molas viga–pilar (P1) no FRONTEIRA: as inércias batem com o .POR do TQS; a diferença era a topologia
+    (D-997). S.13d2: a ligação P1 vira uma barra única entre o nó do pilar e o nó da viga, com a viga contínua, como o
+    TQS (decisão do Eng. Rodrigo, 29/11/2026). FRONTEIRA: N do P7 0,85 × 0,71 tf (elástico) e 8,37 × 7,98 tf (enrijecido)
   - [ ] S.13c Carga do pilar na grelha pela normal do pórtico enrijecido, como o TQS (7,97 tf), no lugar da descida pelas
     grelhas (10,2 tf; conservadora), depois do S.13b
 - [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;
@@ -670,7 +670,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   listar e emitir folhas (DXF e PDF)
   - [x] M.4a `listar_detalhes`, `listar_folhas` e `detalhar_elementos` (o «Detalhar elementos» pelo mesmo crivo, com
     a armação do último `processar` quando o modelo não mudou; folha emitida não é refeita, D-871)
-  - [ ] M.4b `emitir_folhas` (DXF e PDF, revisão nova; só com aceite do engenheiro: não se desfaz)
+  - [x] M.4b `emitir_folhas` (DXF e PDF, revisão nova): com tela, a janela Emitir abre com o pedido e o engenheiro
+    emite; sem tela, só no nível Execução, em pasta nova ou vazia (D-872)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do
@@ -1346,6 +1347,16 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       título com o nome da laje; padrão de armação dos critérios das lajes. Desenho comum: chamada cruzada por barra ou
       faixa sem pedaço livre para uma linha vai em duas no maior pedaço livre; a do negativo de continuidade volta às
       duas linhas fora da viga comum. Sem cálculo novo; 19 testes (sem texto cruzado por linha, lição 43)
+    - [x] P.12c-laje5 Engaste por lado na calculadora de laje (29/11/2026, D-892): um combo por lado (borda simples,
+      laje vizinha igual, engaste perfeito); o engaste tira a plastificação G12 só da viga comum pelo critério
+      `grelha_plastifica_lajes_vigas` com escopo de elemento (novo; a grelha lê o valor por viga). Bordas simples e
+      vizinhas seguem plastificadas (fecha a limitação do D-890). Oráculos [C] engastada-apoiada q·L²/8 e contínua de
+      três vãos pelo método das forças com os trechos EI/40 (Timoshenko); 7 testes. D-893: duas diferenças da grelha
+      achadas no caminho (linha da malha na face da viga; apoio plastificado de três vãos a 4,4 %)
+    - [x] P.12c-laje6 Continuidade nas plantas da calculadora de laje (pedido do Eng. Rodrigo de 29/11/2026): no lado
+      contínuo, as faces das vigas seguem além da viga comum e terminam numa linha de interrupção em zigue-zague (NBR
+      8403), depois dos ferros e textos que passam da viga; título sobe se a faixa de cima passar dele. Só desenho; 2
+      testes
     - [x] P.12c-escada Motor da escada lisa e calculadora (28/11/2026): lance biapoiado em projeção como laje em uma
       direção (`aplicacoes/escada_lisa_calculo.py`, hipóteses no D-891), flexão, distribuição e VRd1; botão
       `calculadora.escada`; oráculo [C] cálculo manual passo a passo no teste; 7 testes
@@ -2467,3 +2478,19 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   uniformizar (critério `pilares_uniformizar_lances`, padrão ligado)
 - [x] PG.14 Opção do pilar circular pela curvatura aproximada (15.8.3.3.2, λ ≤ 90; critério
   `pilares_circular_segunda_ordem`, padrão «Método geral»; D-981)
+- [x] PG.15 γz sem refazer o mapa dos offsets a cada barra (pontas e deslocamentos uma vez por barra): no edifício de
+  teste do TQS, a 2ª ordem global das 136 combinações de 74 para 14 s, mesmo resultado
+- [x] PG.16 Cada grelha gerada, carregada e resolvida uma vez no global (a transferência ao pórtico e as vigas usam a
+  mesma); com processos, as grelhas da transferência nos processos de trabalho antes do pórtico; hash do snapshot numa
+  passada só
+- [x] PG.17 Detalhamento das lajes: momentos de cada barra com as cargas locais montadas uma vez e o ponto da estação
+  pelo índice; nome da laje posto na posição livre mais perto em ordem de distância (edifício de teste: 43 para 8 s,
+  mesmo resultado)
+- [x] PG.18 Busca do arranjo do pilar retangular: o arranjo que falha para na primeira seção que não passa, sem
+  calcular os aproveitamentos seguintes do mesmo N (10 lances do edifício de teste sem vento: 129 para 62 s, mesmo
+  resultado)
+- [x] PG.19 Opção da envoltória mínima do pilar retangular pelos 8 vértices do octógono circunscrito à elipse
+  (critério `pilares_envoltoria_minima_pontos`; D-982): 10 lances de 55 para 31 s. PADRÃO desde 29/11/2026 (decisão
+  do Eng. Rodrigo); a elipse com 24 pontos fica como opção
+- [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
+  iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit

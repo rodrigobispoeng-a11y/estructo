@@ -913,6 +913,72 @@ def _sinal(v: float) -> float:
     return 1.0 if v >= 0.0 else -1.0
 
 
+def _dist_segmento(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    dx, dy = bx - ax, by - ay
+    n2 = dx * dx + dy * dy
+    t = 0.0 if n2 < 1e-18 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / n2))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _dentro_com_cobrimento(px: float, py: float, contorno, cob: float) -> bool:
+    """O ponto está dentro do polígono e a pelo menos `cob` de todos os lados (planta, m)."""
+    dentro = False
+    n = len(contorno)
+    for k in range(n):
+        (x1, y1), (x2, y2) = contorno[k], contorno[(k + 1) % n]
+        if (y1 > py) != (y2 > py) and px < x1 + (py - y1) * (x2 - x1) / (y2 - y1):
+            dentro = not dentro
+        if _dist_segmento(px, py, x1, y1, x2, y2) < cob - 1e-9:
+            return False
+    return dentro
+
+
+def _dist_segmentos(a, b, c, d) -> float:
+    """Menor distância (planta) entre os segmentos ab e cd."""
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    if lado(a, b, c) * lado(a, b, d) < 0.0 and lado(c, d, a) * lado(c, d, b) < 0.0:
+        return 0.0
+    return min(_dist_segmento(*c, *a, *b), _dist_segmento(*d, *a, *b), _dist_segmento(*a, *c, *d),
+               _dist_segmento(*b, *c, *d))
+
+
+def _gancho_na_fundacao(x: float, y: float, gx: float, gy: float, phi: float, outras, fundacoes,
+                        ganchos=()) -> tuple:
+    """D-933 (29/11/2026, achado do IFC na D-930): a direção do gancho do arranque. A de sempre é para fora
+    (D-388); quando a ponta sairia de alguma fundação do detalhe (sapata de divisa: a face da sapata rente à do
+    pilar), vira PARALELO à face que cruzaria (Eng. Rodrigo, 29/11/2026), se a ponta fica dentro de todas, com o
+    cobrimento delas, e o gancho não passa por outra barra do arranque; sem lugar, as outras direções.
+    `outras`: (x, y) das outras barras; `fundacoes`: (contorno, cobrimento) no sistema do detalhe; `ganchos`: os
+    ((x0, y0), (x1, y1), φ) já postos, na mesma cota (não podem se cruzar). Sem fundação gravada (documento antigo),
+    para fora."""
+    if not fundacoes:
+        return gx, gy
+    g = math.hypot(gx, gy)
+    d = g / math.sqrt(2.0)
+    # Eng. Rodrigo (29/11/2026, cartão da D-933): na divisa o gancho corre PARALELO à face da fundação que ele
+    # cruzaria: zera a componente que sai e mantém o sentido da outra (o de canto segue ao longo da divisa, para o seu
+    # lado; o do meio da face, para um dos lados livres). Só sem lugar (barra no caminho) volta às outras direções
+    def _sn(v):
+        return 1.0 if v > 1e-12 else -1.0 if v < -1e-12 else 0.0
+    sx, sy = _sn(gx), _sn(gy)
+    candidatos = [(gx, gy)]
+    candidatos += [(0.0, sy * g)] if sy else [(0.0, g), (0.0, -g)]
+    candidatos += [(sx * g, 0.0)] if sx else [(g, 0.0), (-g, 0.0)]
+    candidatos += [(0.0, -sy * g), (-sx * g, 0.0)] if sx and sy else []
+    candidatos += [(ux * d, uy * d) for ux in (1.0, -1.0) for uy in (1.0, -1.0)]
+    candidatos += [(-gx, gy), (gx, -gy), (-gx, -gy)]
+
+    def serve(cx, cy):
+        if not all(_dentro_com_cobrimento(x + cx, y + cy, ct, cb) for ct, cb in fundacoes):
+            return False
+        # a outra barra em pé não pode ficar no caminho do gancho (eixos a mais de um φ, com 1 mm de folga)
+        if not all(_dist_segmento(ox, oy, x, y, x + cx, y + cy) >= phi + 1e-3 for ox, oy in outras):
+            return False
+        return all(_dist_segmentos((x, y), (x + cx, y + cy), p0, p1) >= (phi + f) / 2.0 + 1e-3 for p0, p1, f in ganchos)
+    return next((cd for cd in candidatos if serve(*cd)), (gx, gy))
+
+
 def _estribos_do_lance(lo: float, hi: float, q: int, s: float, pe=None, topo=None) -> list:
     """Cotas (m) das `q` camadas de estribo de um lance entre `lo` e `hi` (eixos), D-388: o adensamento da emenda no pé
     (`pe` = (n, s_e)) de `lo` para cima e o do topo (`topo`, seção que diminui) de `hi` para baixo, a s_e; o resto a s
@@ -1022,6 +1088,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         return next((p for p in arm.posicoes if p.tipo == "arranque" and abs(p.bitola_mm - phi) < 1e-9), p_arr)
     emb = arm.embutimento_arranque
     g = arm.gancho_arranque_cm / 100.0
+    # D-933: as fundações dos pilares do detalhe (`pilares_do_modelo.fundacao_no_detalhe`), no sistema dele
+    fundacoes = [(tuple(tuple(p) for p in f["contorno"]), float(f["cobrimento"])) for f in dados.get("fundacoes") or ()]
     contador: dict = {}
     barras: list = []
     contatos: set = set()
@@ -1128,6 +1196,7 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             pe_ = la.cota_base - (e_.descida_cm / 100.0 if e_ is not None and e_.no_lance_de_baixo else 0.0)
             return p_l, pe_, pe_ + p_l.comprimento_cm / 100.0
         pos_l = assentadas(la, nx, ny)
+        postos: list = []          # D-933: os ganchos do arranque já postos (não se cruzam)
         eixos = []                  # intermediárias (x, y, face_x, eixo sem o gancho): os grampos as seguem na rampa
         phis_l = bitolas(la, len(pos_l))
         fim = None
@@ -1159,6 +1228,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                     gx, gy = 0.0, _sinal(y) * g
                 else:
                     gx, gy = _sinal(x) * g, 0.0
+                gx, gy = _gancho_na_fundacao(x, y, gx, gy, phis_l[k] / 1000.0,
+                                             [(q[0], q[1]) for j, q in enumerate(pos_l) if j != k], fundacoes,
+                                             postos)
+                postos.append(((x, y), (x + gx, y + gy), phis_l[k] / 1000.0))
                 pts = [(x + gx, y + gy, pe)] + corpo
             else:
                 pts = corpo

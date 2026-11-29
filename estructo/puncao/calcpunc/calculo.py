@@ -129,6 +129,10 @@ class Laje:
     neg_y: list[Barras] = field(default_factory=list)
     pos_x: Barras | None = None           # armadura inferior paralela a x (colapso progressivo)
     pos_y: Barras | None = None
+    # L.7c3 (Estructo, D-496): barras inferiores adicionais contra colapso sobre o pilar, (n, Ø mm) por direção, todas
+    # atravessando o pilar (cada uma cruza as faces inteiras daquela direção); None = nenhuma (o CalcPunc não tem)
+    adic_x: tuple | None = None
+    adic_y: tuple | None = None
     sigma_cp_x: float = 0.0               # MPa, compressão média por protensão
     sigma_cp_y: float = 0.0
     # cabos inclinados (19.5.5), um ou outro: τPd no contorno C' (MPa) ou Σ Pk,inf·sen α (kN). O
@@ -670,6 +674,11 @@ def colapso_progressivo(entrada: Entrada, esforcos: list[Esforco]) -> ResultadoC
         barras.append((face, n, camada.phi))
         larguras.append((vertical, largura))
         as_det += n * pm.area_barra(camada.phi)
+        adic = laje.adic_x if vertical else laje.adic_y
+        if adic and adic[0] > 0 and lado is not None and face == lado:
+            # L.7c3 (D-496): as adicionais sobre o pilar cruzam a face inteira
+            barras.append((f"{face}, adicional", int(adic[0]), float(adic[1])))
+            as_det += int(adic[0]) * pm.area_barra(float(adic[1]))
     return ResultadoColapso(f_sd, as_nec, as_det, barras, larguras)
 
 

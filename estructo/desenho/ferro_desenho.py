@@ -111,6 +111,8 @@ class Ferro:
     # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
     # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
     chamada_so_marca: bool = False
+    # L.7c3 (D-496): barras contra colapso sobre o pilar, poucas na largura dele: a chamada sem «C/s» («6 N3 ø 8 C=143»)
+    sem_espacamento: bool = False
     # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o ferro desenhado na elevação é a VISTA de outro,
     # a cópia cotada acima ou abaixo (`vinculo` = id dela). A vista não conta na tabela; mexer numa leva a outra junto
     vinculo: str = ""
@@ -777,6 +779,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
             s = f" C/{texto_bitola(f.espacamento_chamada * 100)}"
         if fx is not None and por_nervura(f):
             s = " C/NERV"
+        if f.sem_espacamento:
+            s = ""
         cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
         extra = f" {f.texto_adicional.strip()}" if getattr(f, "texto_adicional", "").strip() else ""
         return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}{extra}"

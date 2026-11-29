@@ -30,6 +30,7 @@ from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import FONTE_FERRO, FORMATO_LAJE, Ferro
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
+from estructo.lajes.colapso import PAPEL as PAPEL_COLAPSO
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA, N_ROTULO = 253, 254, 220, 221, 222, 223, 224
@@ -492,7 +493,8 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
     from estructo.desenho import ferro_desenho as fd
     mm = escala / 1000.0
     regioes = [o.ferro for o in objetos if o.ferro is not None and o.ferro.vao_chamada == 0.0
-               and o.ferro.meio_chamada is not None and not getattr(o.ferro, "faixa_estreita", False)]
+               and o.ferro.meio_chamada is not None and not getattr(o.ferro, "faixa_estreita", False)
+               and not o.ferro.sem_espacamento]           # L.7c3: a chamada das barras contra colapso tem lugar fixo
     def caixa(q):
         return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
 
@@ -1242,7 +1244,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
-    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR) or getattr(faixa, "parcial", False):
+    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR, PAPEL_COLAPSO) or getattr(faixa, "parcial", False):
         # região maciça da nervurada (fatia 8, D-502): a faixa só na largura da região, onde `armar_regioes` a pôs
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
@@ -1259,13 +1261,15 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
               chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
-    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR):
+    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR, PAPEL_COLAPSO):
         # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
         f.vao_chamada = 0.0
         f.meio_chamada = f.meio_reta = [xa + 0.75 * (xb - xa), ya + 0.75 * (yb - ya)]
         # L.7c1: a chamada das faixas sobre os pilares é posicionada em conjunto no fim (`_posicionar_chamadas_das_
         # faixas_estreitas`): as faixas de 35 cm ficam a 7 mm umas das outras em 1:50
         f.faixa_estreita = pos.papel == dm.NEGATIVA_PILAR
+        if pos.papel == PAPEL_COLAPSO:
+            _chamada_do_colapso(f, faixa, d)
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
         # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
@@ -1282,6 +1286,38 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         # em nenhum pedaço livre do trecho, ela volta para cá (`_afastar_chamadas_das_barras`; P.12c-laje4, 29/11/2026)
         f.chamada_duas_linhas = (f.meio_chamada, f.meio_reta, f.vao_chamada)
     return f
+
+
+def _chamada_do_colapso(f, faixa, d: str) -> None:
+    """L.7c3 (D-496): barras contra colapso sobre o pilar. Barra representativa no eixo do pilar; chamada em duas
+    linhas («6 N3 ø 8» / «C=144», sem o espaçamento) começando a AFASTA_PILAR_COLAPSO_MM da face do pilar: a da barra
+    em x acima dela, à direita do pilar; a da barra em y à esquerda dela, abaixo do pilar (o nome do pilar fica à direita,
+    embaixo). A largura da faixa centrada na linha dela (`recuo_texto_faixa_mm`)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    f.sem_espacamento = True
+    f.faixa_estreita = False
+    k = 0 if d == "x" else 1
+    (xa, ya), (xb, yb) = faixa.eixo
+    meio = ((xa + xb) / 2, (ya + yb) / 2)
+    mm = E / 1000.0
+    cham = fd.texto_chamada(f, formato=FORMATO_LAJE)
+    alt = fd._altura("texto.corrente")
+    w = max(largura_do_texto(cham[:cham.find(" C=")], alt), largura_do_texto(cham[cham.find(" C=") + 1:], alt)) * mm
+    b_pilar = getattr(faixa, "largura_pilar", 0.30)
+    desloc = b_pilar / 2 + AFASTA_PILAR_COLAPSO_MM * mm + w / 2
+    sg = 1.0 if d == "x" else -1.0
+    c = [meio[0], meio[1]]
+    c[k] += sg * desloc
+    f.meio_chamada = f.meio_reta = c
+    f.vao_chamada = 0.0
+    if f.faixa is not None:
+        larg = math.dist(f.faixa[0], f.faixa[1]) / mm
+        tx = f"({round(math.dist(f.faixa[0], f.faixa[1]) * 100):d})"
+        f.recuo_texto_faixa_mm = larg / 2 - fd.recuo_texto_faixa_laje_mm(f) - largura_do_texto(tx, fd._altura("texto.faixa")) / 2
+
+
+AFASTA_PILAR_COLAPSO_MM = 1.5
 
 
 def _largura_viga_comum(painel, pos, faixa) -> float:

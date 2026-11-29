@@ -90,3 +90,27 @@ def test_resultantes_varios_igual_bit_a_bit(nome, secao):
     assert itg.resultantes_varios(secao, []) == []
     um = [elu.plano_de_ruina(secao, 0.3, 1.5)]
     assert itg.resultantes_varios(secao, um) == [_original(secao, um[0])]
+
+
+def _esforcos_original(secao, plano):
+    """`integracao.esforcos` antes do PG.3: duas passadas, uma para a tensão e outra para a tangente (oráculo)."""
+    conc = secao.concreto
+    inteiro = float(conc.n).is_integer()
+    i_sig = itg._integrais_concreto(secao, plano, itg._Funcao(conc.tensao, inteiro), conc.quebras())
+    i_tan = itg._integrais_concreto(secao, plano, itg._Funcao(conc.tangente, inteiro), conc.quebras())
+    n, mx, my, K = itg._montar(i_sig, i_tan)
+    nb, mxb, myb, Kb = itg._barras(secao, plano)
+    return n + nb, mx + mxb, my + myb, K + Kb
+
+
+@pytest.mark.parametrize("nome,secao", SECOES, ids=[n for n, _ in SECOES])
+def test_esforcos_numa_passada_igual_bit_a_bit(nome, secao):
+    """PG.3 (28/11/2026): tensão e tangente do concreto numa passada só dão os mesmos floats (N, M e a matriz
+    tangente) que as duas passadas de antes, em planos de ruína de todas as direções e em planos de serviço."""
+    planos = [elu.plano_de_ruina(secao, th, t) for th in THETAS for t in TS]
+    planos += [PlanoDeformacao(0.001), PlanoDeformacao(-0.002, 0.0, 0.0), PlanoDeformacao(0.001, 1e-3, -2e-3),
+               PlanoDeformacao(-0.0004, 2e-4, 5e-4)]
+    for p in planos:
+        r, o = itg.esforcos(secao, p), _esforcos_original(secao, p)
+        assert (r.n, r.mx, r.my) == o[:3], (nome, p)
+        assert r.tangente.tobytes() == o[3].tobytes(), (nome, p)

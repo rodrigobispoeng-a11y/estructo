@@ -122,9 +122,9 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
     avisos: list[str] = []
     conjuntos = set()
     for c in combinacoes:
-        rc = cm.combinar(resultados, c)
-        conjuntos.add(rc.conjunto)
-        avisos += [f"{c.nome}: {a}" for a in rc.avisos]
+        conjunto, avisos_c = cm.conferir(resultados, c)          # PG.2: as recusas, sem somar a grelha inteira
+        conjuntos.add(conjunto)
+        avisos += [f"{c.nome}: {a}" for a in avisos_c]
     exemplo = resultados[combinacoes[0].parcelas[0][0]]
     pontos, geometria = estacoes_da_viga(snap, exemplo.eixos, barras, viga_id, divisoes, eixo)
 

@@ -57,7 +57,7 @@ def _texto_modelo(modelo) -> str:
         faixa = (f"kv de {un.formatar_grandeza(kv[0], 'peso_especifico', 0)} a "
                  f"{un.formatar_grandeza(kv[1], 'peso_especifico', 0)} {u}, " if kv else "")
         return (f"\nModelo de contato: placa sobre molas (sapata flexível, NBR 6118:2023, 22.6.1; {faixa}"
-                f"recalque pela sondagem {d.get('furo', '')}, a mais próxima da base: hipótese D-750).")
+                f"recalque pela sondagem {d.get('furo', '')}, a mais próxima da base).")   # D-750
     if tipo == "rígida":
         return "\nModelo de contato: base rígida (sapata rígida, NBR 6118:2023, 22.6.1)."
     motivo = d.get("motivo")

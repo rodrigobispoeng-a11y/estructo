@@ -152,15 +152,45 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
-                                  negativo_dobra_no_vao=dobra_vao)
+                                  negativo_dobra_no_vao=dobra_vao,
+                                  negativo_borda_fracao=float(_crit(projeto, edificio, "lajes_negativo_borda_fracao",
+                                                                    pav.id)),
+                                  negativo_borda_ancoragem=bool(_crit(projeto, edificio,
+                                                                      "lajes_negativo_continuidade_ancoragem", pav.id)))
             # L.7c1 (D-1031): laje lisa maciça, negativo sobre os pilares internos sem viga
             internos = ls.pilares_internos(edificio, pav, lp.painel)
             if internos:
                 lp.faixas_pilar = ls.faixas_sobre_pilares(
                     proc, lp.painel, internos, par, malha, submultiplo, minimo,
-                    _bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pav.id))
+                    _bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pav.id),
+                    float(_crit(projeto, edificio, "lajes_negativo_pilar_largura_minima", pav.id)),
+                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)),
+                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
                 lp.dimensionamento.camadas += [f.camada for f in lp.faixas_pilar]
-                for pos in ls.posicoes(lp.faixas_pilar):
+                novas = ls.posicoes(lp.faixas_pilar)
+                # D-1031 item 8: as bordas sem continuidade da laje lisa também em faixas
+                for lado, ap in lp.painel.apoios.items():
+                    if ap.vizinha_id or ap.livre or lp.dimensionamento.camada(dm.NEGATIVA_BORDA, lado) is None:
+                        continue
+                    bordas = ls.faixas_de_borda(
+                        proc, lp.painel, lado, internos, par, malha,
+                        float(_crit(projeto, edificio, "lajes_faixas_largura_minima", pav.id)),
+                        float(_crit(projeto, edificio, "lajes_negativo_borda_fracao", pav.id)),
+                        bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)),
+                        dobra_viga, submultiplo, minimo)
+                    if not bordas:
+                        continue
+                    velha = lp.dimensionamento.camada(dm.NEGATIVA_BORDA, lado)
+                    lp.dimensionamento.camadas.remove(velha)
+                    lp.armacao.posicoes = [p for p in lp.armacao.posicoes
+                                           if not (p.papel == dm.NEGATIVA_BORDA and p.faixas
+                                                   and p.faixas[0].chave == lado)]
+                    lp.faixas_pilar += [f for f, _p in bordas]
+                    lp.dimensionamento.camadas += [f.camada for f, _p in bordas]
+                    novas += [p for _f, p in bordas]
+                for k, p in enumerate(lp.armacao.posicoes, start=1):
+                    p.marca = k
+                for pos in novas:
                     pos.marca = len(lp.armacao.posicoes) + 1
                     lp.armacao.posicoes.append(pos)
                 lp.avisos += [a for f in lp.faixas_pilar for a in f.avisos]

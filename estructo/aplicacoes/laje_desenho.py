@@ -1242,7 +1242,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
-    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR):
+    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR) or getattr(faixa, "parcial", False):
         # região maciça da nervurada (fatia 8, D-502): a faixa só na largura da região, onde `armar_regioes` a pôs
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]

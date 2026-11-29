@@ -129,8 +129,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 if fp.alinhamentos:
                     it.linhas.append(f"picos de m− a até meia dimensão do pilar + uma malha do eixo dele: "
                                      + _faixas_txt(fp.alinhamentos, eixo))
-                it.linhas.append(f"Md da faixa = Σ m·b / Σ b = {fmt.m(cam.md)} (momento da faixa na largura dela, "
-                                 "hipótese da D-1031)")
+                it.linhas.append(f"Md da faixa = o maior pico dos seus alinhamentos = {fmt.m(cam.md)} (uma faixa "
+                                 "por arranjo, largura mínima pelo critério; hipótese da D-1031)")
                 it.linhas.append(f"m− médio da faixa > 0 de {_n(fp.zona_negativa[0])} a {_n(fp.zona_negativa[1])} m; "
                                  f"barra de {_n(fp.de[0])} a {_n(fp.de[1])} m: momento nulo + al = d "
                                  f"(18.3.2.3.1) + ℓb,nec = {_n(fp.lb_nec * 100, 0)} cm (9.4.2.5) de cada lado, "

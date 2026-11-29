@@ -13,12 +13,15 @@ sem nenhum negativo nas linhas dos pilares internos sem viga (P7, P8, P9); o TQS
 3. Momento de cada alinhamento da malha na linha: o maior m− por metro das estações a até meia dimensão do pilar + uma
    malha do eixo dele, na envoltória de ELU (como o negativo de borda, `esforcos.momentos`).
 4. Faixas de arranjo constante (`bandas`): cada alinhamento com o arranjo do seu pico; vizinhos de mesmo arranjo
-   juntos, com Md = o maior; faixa mais estreita que `lajes_faixas_largura_minima` junta com a vizinha mais armada.
+   juntos, com Md = o maior; faixa mais estreita que `lajes_negativo_pilar_largura_minima` (30 cm) se alarga até ela
+   sobre as vizinhas menos armadas. É o que o TQS fez no ARN0003 do edifício de teste: uma faixa por linha da grelha (35 cm),
+   ø20 junto do pilar e ø16 nas vizinhas.
    O agrupamento %M1/%M2 dos positivos (D-444) não serve aqui: com %M1 = 0,90 o M̄ da linha inteira fica 90 % do pico
    sobre o pilar (medido no Piso 1 do edifício de teste: 115 de 128 kN·m/m em 10 m de linha).
 5. Armadura de cada faixa: flexão por metro (17.2, `dimensionamento.as_flexao`), mínima de armadura negativa
    ρs ≥ ρmín (Tabela 19.1), s ≤ mín(2h; 20 cm) e φ ≤ h/8 (20.1), bitola e série do escritório (D-960).
-6. Comprimento: do momento nulo do momento médio da faixa (`nervurada.perfil_momento_faixa`, `zona_negativa`), mais
+6. Comprimento: o maior entre ¼ do vão (o maior dos dois vãos da linha) + ℓb,nec além da face do pilar (como o
+   TQS e o negativo de continuidade, D-1032; ARN0003: C = 600) e, do momento nulo do momento médio da faixa (`nervurada.perfil_momento_faixa`, `zona_negativa`), mais
    al = d (18.3.2.3.1, sem armadura transversal) e ℓb,nec (9.4.2.5, boa aderência) de cada lado, como o negativo sobre
    o capitel da nervurada (D-503 item 5); limitado à face de fora das vigas do contorno menos o cobrimento delas; com
    `lajes_negativo_submultiplo_usina`, cresce igualmente para os dois lados até o comprimento padrão (D-441).
@@ -155,7 +158,8 @@ def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje) -> dm.Camad
 
 
 def comprimento(perfil, u0: float, u1: float, cam: dm.Camada, par: dm.ParametrosLaje, painel,
-                submultiplo: bool = True, minimo_cm: int = 100) -> tuple[tuple, tuple, float]:
+                submultiplo: bool = True, minimo_cm: int = 100, vao: float = 0.0,
+                fracao_vao: float = 0.25) -> tuple[tuple, tuple, float]:
     """Hipótese 6: ((a, b) pontas da barra, (ua, ub) trecho de m− médio > 0, ℓb,nec) em m, na direção das barras."""
     from estructo.concreto import ancoragem as anc
     from estructo.lajes import nervurada as nv
@@ -164,6 +168,8 @@ def comprimento(perfil, u0: float, u1: float, cam: dm.Camada, par: dm.Parametros
     razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
     lb = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, aco, True) / 1000.0
     a, b = ua - cam.d - lb, ub + cam.d + lb
+    if vao > 0:                                      # D-1032: ¼ do vão + ℓb além da face do pilar
+        a, b = min(a, u0 - fracao_vao * vao - lb), max(b, u1 + fracao_vao * vao + lb)
     e0, e1 = painel.eixos(cam.direcao)
     la, lb_lado = painel.lados_da_direcao(cam.direcao)
     lim0 = e0 - (painel.apoios[la].b / 2 - painel.apoios[la].cobrimento)
@@ -186,10 +192,10 @@ def bandas(picos: list[fx.Faixa], t0: float, t1: float, painel, direcao: str, pa
     """Hipótese 4: [(t0, t1, Md, alinhamentos)] da linha do pilar, em faixas de arranjo constante:
     - cada alinhamento recebe o arranjo (bitola, s) do seu pico (cada um tem pelo menos o que pede);
     - alinhamentos vizinhos com o mesmo arranjo formam uma faixa;
-    - faixa mais estreita que `largura_minima` (critério `lajes_faixas_largura_minima`) junta com a vizinha de
-      maior armadura, até nenhuma sobrar estreita ou restar uma só;
-    - Md da faixa = o momento da faixa distribuído na largura dela (Σ m·b / Σ b dos picos dos alinhamentos), como o
-      TQS faz nas faixas e como a D-503 (item 2) sobre o capitel.
+    - faixa mais estreita que `largura_minima` (critério `lajes_negativo_pilar_largura_minima`, 30 cm como o TQS)
+      se alarga até ela tomando metade de cada vizinha menos armada (a vizinha que ficaria estreita, ou que é mais
+      armada, é absorvida com o arranjo da maior);
+    - Md da faixa = o maior pico dos seus alinhamentos (o TQS arma uma faixa por linha da grelha, ARN0003).
     As faixas cobrem [t0, t1] sem vão: o limite entre duas é a borda da largura tributária do alinhamento."""
     fs = sorted(picos, key=lambda f: f.coord)
     if not fs:
@@ -209,27 +215,60 @@ def bandas(picos: list[fx.Faixa], t0: float, t1: float, painel, direcao: str, pa
 
     def area(g):
         return dm.area_barra(g[4][0]) / g[4][1]
-    while len(grupos) > 1:
-        estreitas = [g for g in grupos if g[1] - g[0] < largura_minima - TOL]
-        if not estreitas:
-            break
-        g = min(estreitas, key=lambda q: (q[1] - q[0], -area(q)))
-        k = grupos.index(g)
-        viz = [q for q in (grupos[k - 1] if k > 0 else None, grupos[k + 1] if k + 1 < len(grupos) else None) if q]
-        alvo = max(viz, key=area)
+
+    def juntar(alvo, g):
         alvo[0], alvo[1] = min(alvo[0], g[0]), max(alvo[1], g[1])
         alvo[2] = max(alvo[2], g[2])
         alvo[3] = sorted(alvo[3] + g[3], key=lambda f: f.coord)
         if area(g) > area(alvo):
             alvo[4] = g[4]
         grupos.remove(g)
-    return [(g[0], g[1], sum(max(f.m, 0.0) * f.largura for f in g[3]) / sum(f.largura for f in g[3]), g[3])
-            for g in grupos]
+    # a faixa estreita mais armada primeiro: ela se alarga até a largura mínima tomando metade de cada vizinha (as
+    # vizinhas encolhem; a que ficar estreita demais é absorvida). Juntar a faixa inteira espalhava o pico de um
+    # alinhamento só por metros de borda (Piso 1 do edifício de teste: 5,5 m de ø10 c/10 por um pico de 35 cm)
+    for _ in range(4 * len(grupos)):
+        estreitas = [g for g in grupos if g[1] - g[0] < largura_minima - TOL]
+        if len(grupos) <= 1 or not estreitas:
+            break
+        g = max(estreitas, key=lambda q: (area(q), -(q[1] - q[0])))
+        k = grupos.index(g)
+        esq = grupos[k - 1] if k > 0 else None
+        dir_ = grupos[k + 1] if k + 1 < len(grupos) else None
+        falta = largura_minima - (g[1] - g[0])
+        lados = [q for q in (esq, dir_) if q is not None]
+        parte = falta / len(lados)
+        for q in lados:
+            # a vizinha mais armada que ela já não cede: junta (fica o arranjo da maior)
+            if area(q) >= area(g) - 1e-12 or (q[1] - q[0]) - parte < largura_minima - TOL:
+                juntar(g, q)
+            elif q is esq:
+                q[1] -= parte
+                g[0] = q[1]
+            else:
+                q[0] += parte
+                g[1] = q[0]
+    for k, g in enumerate(grupos):                      # sem vão entre as faixas
+        g[0] = t0 if k == 0 else grupos[k - 1][1]
+    grupos[-1][1] = t1
+    return [(g[0], g[1], g[2], g[3]) for g in grupos]
+
+
+def vao_da_linha(pilar: PilarInterno, pilares: list, painel, direcao: str, malha: float) -> float:
+    """O maior dos dois vãos da linha do pilar na direção das barras: até o pilar interno vizinho da mesma linha ou,
+    sem ele, até o eixo da viga do contorno."""
+    k_u, k_t = (0, 1) if direcao == "x" else (1, 0)
+    u, t = pilar.centro[k_u], pilar.centro[k_t]
+    e0, e1 = painel.eixos(direcao)
+    linha = [q.centro[k_u] for q in pilares if q is not pilar and abs(q.centro[k_t] - t) <= max(malha, 1e-3)]
+    antes = max([c for c in linha if c < u - TOL], default=e0)
+    depois = min([c for c in linha if c > u + TOL], default=e1)
+    return max(u - antes, depois - u)
 
 
 def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.ParametrosLaje, malha: float,
                          submultiplo: bool = True, minimo_cm: int = 100,
-                         bitolas: tuple = ()) -> list[FaixaPilar]:
+                         bitolas: tuple = (), largura_minima: float = 0.30, fracao_vao: float = 0.25,
+                         ancoragem_vao: bool = True) -> list[FaixaPilar]:
     """As faixas do negativo sobre os pilares internos do painel (hipóteses do cabeçalho). `bitolas`: as do critério
     `lajes_negativo_pilar_bitolas` (vazio: as da laje)."""
     import dataclasses
@@ -244,10 +283,11 @@ def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.Para
             t0, t1 = _faixa_transversal(pil, pilares, painel, d, malha)
             picos = picos_na_linha(proc, painel, d, u0, u1, t0, t1, malha)
             k_t = 1 if d == "x" else 0
-            for a_t, b_t, md, fs in bandas(picos, t0, t1, painel, d, par, par.faixas_largura_minima):
+            vao = vao_da_linha(pil, pilares, painel, d, malha) if ancoragem_vao else 0.0
+            for a_t, b_t, md, fs in bandas(picos, t0, t1, painel, d, par, largura_minima):
                 cam = _camada(md, painel, d, par)
                 perfil = nv.perfil_momento_faixa(proc, painel, a_t, b_t, d)
-                de, zn, lb = comprimento(perfil, u0, u1, cam, par, painel, submultiplo, minimo_cm)
+                de, zn, lb = comprimento(perfil, u0, u1, cam, par, painel, submultiplo, minimo_cm, vao, fracao_vao)
                 zona = "pilar" if a_t - TOL <= pil.centro[k_t] <= b_t + TOL else "lateral"
                 f = FaixaPilar(pil.nome, d, zona, a_t, b_t, u0, u1, cam, de, zn, lb,
                                avisos=[f"{NEGATIVA_PILAR} {pil.nome} ({d}): {a}" for a in cam.avisos])
@@ -269,4 +309,77 @@ def posicoes(faixas: list[FaixaPilar]) -> list[am.PosicaoLaje]:
         pos = am.PosicaoLaje(0, NEGATIVA_PILAR, dm.SUPERIOR, f.direcao, cam.bitola, cam.espacamento,
                              [0, am._cm(b - a), 0], [faixa])
         saida.append(pos)
+    return saida
+
+
+def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: dm.ParametrosLaje, malha: float,
+                    largura_minima: float = 1.00, fracao_vao: float = 0.25, ancoragem: bool = True,
+                    dobra_viga_cm: int = 15, submultiplo: bool = True,
+                    minimo_cm: int = 100) -> list[tuple[FaixaPilar, am.PosicaoLaje]]:
+    """L.7c1 (D-1031 item 8): o negativo de borda (sem continuidade) do painel da laje lisa, em faixas como a linha
+    do pilar, no lugar de uma camada só com o pico da borda inteira (no Piso 1 do edifício de teste o pico junto dos
+    pilares de canto armava os 20 m da borda com ø12,5 c/10):
+    - alinhamentos perpendiculares à borda, pico de m− a até b/2 + uma malha do eixo da viga (como `esforcos`);
+    - faixas de arranjo constante (`bandas`), largura mínima `lajes_faixas_largura_minima`, Md = o maior pico;
+    - mínima da borda sem continuidade ρs ≥ 0,67·ρmín (Tabela 19.1), s ≤ mín(2h; 20 cm), φ ≤ h/8 (20.1);
+    - comprimento: a dobra na viga e a reta até `fracao_vao` × o vão da borda à linha dos pilares internos (o vão do
+      painel sem eles) + ℓb,nec além da face (D-1032), no comprimento padrão; ponta de dentro reta (D-960)."""
+    from estructo.concreto import ancoragem as anc
+    from estructo.vigas.parametros import rho_min_tabela
+    d = "y" if lado.startswith("y") else "x"
+    k_u = 0 if d == "x" else 1
+    ap = painel.apoios[lado]
+    e0, e1 = painel.eixos(d)
+    eixo = e0 if lado in ("x0", "y0") else e1
+    t0, t1 = painel.faces("y" if d == "x" else "x")
+    picos = picos_na_linha(proc, painel, d, eixo - ap.b / 2, eixo + ap.b / 2, t0, t1, malha)
+    if not picos:
+        return []
+    linhas = sorted({round(p.centro[k_u], 3) for p in pilares})
+    vao = min((abs(u - eixo) for u in linhas), default=e1 - e0)
+    h = painel.h
+    ac = h * 1.0 * 1e4
+    phi_max, s_max = h * 1000 / 8, min(2 * h, 0.20)
+
+    def camada(md):
+        phi = min(par.bitolas)
+        for _ in range(2):
+            c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, h - par.cobrimento - phi / 2000,
+                           0.67 * rho_min_tabela(par.fck) * ac, "Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín",
+                           s_max, phi_max, par, lado=lado)
+            if c.bitola == phi:
+                break
+            phi = c.bitola
+        return c
+    saida = []
+    for a_t, b_t, md, fs in bandas(picos, t0, t1, painel, d, par, largura_minima):
+        cam = camada(md)
+        alem = fracao_vao * vao
+        lb = 0.0
+        if ancoragem:
+            razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+            lb = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50", True) / 1000.0
+            alem += lb
+        dobra = max(am._cm(h - 2 * ap.cobrimento), int(dobra_viga_cm))
+        reta = am._cm(ap.b - ap.cobrimento + alem)
+        if submultiplo:
+            reta += am.submultiplo_usina(dobra + reta, minimo_cm) - (dobra + reta)
+        if lado in ("x0", "y0"):
+            a = eixo - (ap.b / 2 - ap.cobrimento)
+            b = a + reta / 100
+            frac = 0.85
+        else:
+            b = eixo + (ap.b / 2 - ap.cobrimento)
+            a = b - reta / 100
+            frac = 0.15
+        rep = a_t + 0.5 * (b_t - a_t)
+        from estructo.lajes import nervurada as nv
+        faixa = nv._faixa_da_regiao(d, a, b, a_t, b_t, cam.espacamento, rep, frac)
+        faixa.lado, faixa.chave, faixa.parcial = lado, f"{lado}:{a_t:.3f}", True
+        pos = am.PosicaoLaje(0, dm.NEGATIVA_BORDA, dm.SUPERIOR, d, cam.bitola, cam.espacamento, [dobra, reta, 0],
+                             [faixa])
+        f = FaixaPilar(f"borda {lado}", d, "borda", a_t, b_t, eixo - ap.b / 2, eixo + ap.b / 2, cam, (a, b),
+                       (eixo, eixo), lb, avisos=[f"{dm.NEGATIVA_BORDA} {lado}: {x}" for x in cam.avisos])
+        f.alinhamentos = fs
+        saida.append((f, pos))
     return saida

@@ -4,9 +4,9 @@ Estructo:
 1. Faixas de arranjo constante (`lisa.bandas`), h = 20 cm, ρmín = 0,15 % (fck 30): dez alinhamentos de 0,35 m de 0 a
    3,5 m; m = 5 kN·m/m em todos menos o 4º (40), o 5º (100) e o 6º (40). Os de m = 5 ficam na mínima, 3,00 cm²/m, ø6,3
    c/10; os outros pedem mais. Faixas iniciais [0; 1,05] (5), [1,05; 1,40] (40), [1,40; 1,75] (100), [1,75; 2,10] (40)
-   e [2,10; 3,5] (5). Largura mínima 1,00 m: a de 100 (a mais armada das estreitas) junta com a de 40 da esquerda,
-   [1,05; 1,75]; depois a de 40 da direita junta com ela, [1,05; 2,10], 1,05 m. Md da faixa do pilar =
-   (40 + 100 + 40) × 0,35 / 1,05 = 60 kN·m/m; as laterais, 5 kN·m/m.
+   e [2,10; 3,5] (5). Largura mínima 1,00 m: a de 100 (a mais armada das estreitas) precisa de 0,65 m, 0,325 m de
+   cada vizinha; as de 40 ficariam com 0,025 m e são absorvidas: [1,05; 2,10], Md = o maior pico, 100 kN·m/m (o TQS
+   arma por linha da grelha, D-1031 item 4). Com m = 100 só no 5º alinhamento, as vizinhas de 5 cedem: [1,075; 2,075].
 2. Comprimento (`lisa.comprimento`): m− médio da faixa em triângulo, 20 kN·m/m em u = 5 e nulo em u = 3,5 e 6,5;
    ø10 c/15 (As,ef = 0,7854/0,15 = 5,236 cm²/m) para As,nec = 5,00, d = 0,17 m, fck 30, CA-50, boa aderência:
    fctm = 0,3·30^(2/3) = 2,8965; fctd = 0,7·2,8965/1,4 = 1,4482; fbd = 2,25·fctd = 3,2586 MPa (9.3.2.1);
@@ -33,12 +33,23 @@ PAR = dm.ParametrosLaje(fck=30.0, cobrimento=0.025, bitolas=(6.3, 8.0, 10.0, 12.
 PAINEL = SimpleNamespace(h=0.20)
 
 
-def test_faixas_de_arranjo_constante_juntam_as_estreitas_com_o_momento_medio():
+def test_faixas_de_arranjo_constante_alargam_a_estreita_ate_a_largura_minima():
+    # caso 1 do cabeçalho: com largura mínima de 1,00 m a de 100 precisa de 0,65 m, 0,325 de cada lado; as de 40 (mais
+    # fracas que ela) ficariam com 0,025 m, então são absorvidas com o arranjo da maior: [1,05; 2,10], Md = 100
     ms = [5, 5, 5, 40, 100, 40, 5, 5, 5, 5]
     picos = [fx.Faixa("y", 0.175 + 0.35 * k, 0.35, float(m)) for k, m in enumerate(ms)]
     b = ls.bandas(picos, 0.0, 3.5, PAINEL, "y", PAR, 1.00)
     assert [(round(t0, 3), round(t1, 3)) for t0, t1, _m, _f in b] == [(0.0, 1.05), (1.05, 2.1), (2.1, 3.5)]
-    assert [m for _a, _b, m, _f in b] == pytest.approx([5.0, 60.0, 5.0])
+    assert [m for _a, _b, m, _f in b] == pytest.approx([5.0, 100.0, 5.0])
+    # com a largura mínima do critério (0,30 m, como as faixas de 35 cm do TQS) ninguém junta: cinco faixas
+    b = ls.bandas(picos, 0.0, 3.5, PAINEL, "y", PAR, 0.30)
+    assert [m for _a, _b, m, _f in b] == pytest.approx([5.0, 40.0, 100.0, 40.0, 5.0])
+    # vizinhas largas cedem 0,325 m cada: [0; 1,40] → [0; 1,075], [1,75; 3,5] → [2,075; 3,5]; a de 100 fica com 1,00 m
+    ms = [5, 5, 5, 5, 100, 5, 5, 5, 5, 5]
+    picos = [fx.Faixa("y", 0.175 + 0.35 * k, 0.35, float(m)) for k, m in enumerate(ms)]
+    b = ls.bandas(picos, 0.0, 3.5, PAINEL, "y", PAR, 1.00)
+    assert [(round(t0, 3), round(t1, 3)) for t0, t1, _m, _f in b] == [(0.0, 1.075), (1.075, 2.075), (2.075, 3.5)]
+    assert [m for _a, _b, m, _f in b] == pytest.approx([5.0, 100.0, 5.0])
     # a mínima das laterais (Tabela 19.1: 0,15 % × 20 × 100 = 3,00 cm²/m) dá ø6,3 c/10
     lat = ls._camada(5.0, PAINEL, "y", PAR)
     assert lat.as_min == pytest.approx(3.00) and (lat.bitola, lat.espacamento) == (6.3, 0.10)
@@ -76,17 +87,17 @@ def piso1():
 def test_piso1_negativo_sobre_os_pilares_internos(piso1):
     lp = piso1
     assert lp.ok
-    assert sorted({f.pilar for f in lp.faixas_pilar}) == ["P7", "P8", "P9"]
+    internas = [f for f in lp.faixas_pilar if f.zona != "borda"]
+    assert sorted({f.pilar for f in internas}) == ["P7", "P8", "P9"]
     for pil in ("P7", "P8", "P9"):
         for d in ("x", "y"):
-            fs = sorted((f for f in lp.faixas_pilar if f.pilar == pil and f.direcao == d), key=lambda f: f.t0)
+            fs = sorted((f for f in internas if f.pilar == pil and f.direcao == d), key=lambda f: f.t0)
             assert fs, (pil, d)
             # sem vão entre as faixas da linha
             assert all(abs(p.t1 - q.t0) < 1e-6 for p, q in zip(fs, fs[1:]))
-            # o Md de cada faixa é o momento médio dos seus alinhamentos
+            # o Md de cada faixa é o maior pico dos seus alinhamentos (o TQS arma por linha da grelha)
             for f in fs:
-                media = sum(max(a.m, 0.0) * a.largura for a in f.alinhamentos) / sum(a.largura for a in f.alinhamentos)
-                assert f.camada.md == pytest.approx(media)
+                assert f.camada.md == pytest.approx(max(max(a.m, 0.0) for a in f.alinhamentos))
                 assert f.camada.ok
                 # a barra passa do momento nulo de al = d mais ℓb,nec de cada lado
                 assert f.de[0] <= f.zona_negativa[0] - f.camada.d - f.lb_nec + 0.02
@@ -95,6 +106,13 @@ def test_piso1_negativo_sobre_os_pilares_internos(piso1):
             sobre = [f for f in fs if f.zona == "pilar"]
             assert len(sobre) == 1
             assert sobre[0].camada.md == max(f.camada.md for f in fs)
+    # bordas sem viga de continuidade: faixas sem vão ao longo da borda, Md = o maior pico de cada faixa
+    for lado in ("y0", "y1", "x0", "x1"):
+        fs = sorted((f for f in lp.faixas_pilar if f.zona == "borda" and f.pilar == f"borda {lado}"),
+                    key=lambda f: f.t0)
+        assert fs, lado
+        assert all(abs(p.t1 - q.t0) < 1e-6 for p, q in zip(fs, fs[1:]))
+        assert all(f.camada.md == pytest.approx(max(max(a.m, 0.0) for a in f.alinhamentos)) for f in fs)
     pos = [p for p in lp.armacao.posicoes if p.papel == dm.NEGATIVA_PILAR]
     assert pos and all(p.trechos[0] == p.trechos[2] == 0 for p in pos)            # retas (D-960 item 3)
     assert all(1200 % p.comprimento_cm == 0 for p in pos)                         # comprimento padrão (D-441)
@@ -104,7 +122,7 @@ def test_memoria_da_faixa_sobre_o_pilar(piso1):
     from estructo.lajes import memoria as mem
     itens = [it for it in mem.memoria_laje(piso1) if it.papel == dm.NEGATIVA_PILAR]
     assert itens and all("Negativo sobre pilar P" in it.titulo for it in itens)
-    assert any("Σ m·b / Σ b" in linha for it in itens for linha in it.linhas)
+    assert any("o maior pico dos seus alinhamentos" in linha for it in itens for linha in it.linhas)
 
 
 def test_laje_com_vigas_nao_tem_pilar_interno():
@@ -130,6 +148,8 @@ def test_continuidade_com_ancoragem_d1032():
     from estructo.lajes import armacao as am
     from estructo.lajes import processamento as lpr
     proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    proj.criterios = [c for c in proj.criterios                       # tira a regra antiga (`borda_015`) do padrão TQS
+                      if c.chave not in ("lajes_negativo_borda_fracao", "lajes_negativo_continuidade_ancoragem")]
     res = lpr.processar_pavimento(proj, ed, ter.id)
     l1 = res.lajes[ter.lajes[0].id]
     cam = l1.dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")

@@ -529,3 +529,36 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
     finally:
         for f in fut:
             f.cancel()
+
+
+# --- tabela de resultados (tela «Resultados das vigas»; M.3c: a mesma para a IA) --------------------------------------
+COLUNAS_RESULTADOS = ("Viga", "Seção", "Md", "As calc. (cm²)", "As adot. (cm²)", "VSd", "Estribos",
+                      "Flecha / limite (cm)", "Situação")
+
+
+def linhas_resultados(proc: ProcessamentoGrelha, um: str = "kN·m", uf: str = "kN") -> list[tuple[str, ...]]:
+    """Uma linha por seção de cálculo de cada viga (V.5): Md e VSd nas unidades `um` e `uf`, As calculada e adotada,
+    estribos e a flecha do vão pela grelha (D-287) com o limite. Só lê o resultado do dimensionamento."""
+    from estructo import unidades as un
+    saida = []
+    for viga in sorted(proc.vigas.values(), key=lambda v: v.nome):
+        if not viga.ok:
+            saida.append((viga.nome, "—", "", "", "", "", "", "", f"Não dimensionada: {viga.erro}"))
+            continue
+        r = viga.dimensionamento
+        fl = {f.indice: f for f in viga.flechas}
+        for sf in sorted(r.flexao, key=lambda s: s.s):
+            rf = sf.resultado
+            tr = next((t for t in r.cortante if sf.rotulo == f"Vão {t.vao}"), None)
+            vsd = f"{un.formatar_numero(un.de_interna(tr.vsd, 'forca', uf), 2)} {uf}" if tr else ""
+            est = tr.estribos.texto() if tr else ""
+            flecha = ""
+            if tr and tr.vao in fl:
+                f = fl[tr.vao]
+                flecha = f"{un.formatar_numero(f.a_verif * 100, 2)} / {un.formatar_numero(f.lim * 100, 2)}"
+            ok = rf.ok and (tr is None or tr.cortante.ok) and (not flecha or fl[tr.vao].ok)
+            saida.append((viga.nome, sf.rotulo, f"{un.formatar_numero(un.de_interna(sf.md, 'momento', um), 2)} {um}",
+                          un.formatar_numero(rf.as_calc, 2), un.formatar_numero(rf.as_adotada, 2), vsd, est, flecha,
+                          "OK" if ok else "Verificar"))
+    return saida
+

@@ -12,6 +12,11 @@ parou no FXEXTME (extração gráfica de formas) da Cobertura (ERROS.TXT), e o s
   código 2, em vez de «Pronto».
 - Testes: pasta atual trocada pelo TQS, GERENCIADOR na raiz, ERROS.TXT novo × antigo, aviso de processamento parado.
 
-**Pendências.** Causa do erro da Cobertura (V20 com DFS −50 e h 60 cruza V4 a V7, de 40 cm, sem tocá-las; a laje
-L2 do Estructo passa sobre a V20 e, no TQS, ficou só a parte acima dela). D-681: o Open + SaveAs do modelo padrão
+- Laje cruzada por viga (decisão do Eng. Rodrigo por cartão, 28/11): a L2, a L4 e a L6 da Cobertura do edifício-exemplo
+  passam sobre a V20 invertida (D-510, hipótese 3), e no TQS só a parte acima dela virou laje. A ida agora divide essas
+  lajes numa cópia do edifício pela regra do próprio Estructo (`dividir_pelas_vigas`, D-510): L7, L8 e L9 são as partes
+  novas, e o modelo do usuário não muda.
+
+**Pendências.** Confirmar pelo texto do gerenciador se o erro do FXEXTME na Cobertura vinha só da laje ou também da
+V20 invertida. D-681: o Open + SaveAs do modelo padrão
 copia também as pastas antigas dele (Fundacao, TERREO, SUPERIOR, PILAR).

@@ -178,8 +178,15 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
 
 
 def pacote(edificio) -> dict[str, Any]:
-    """O pacote de ida do edifício (dicionário pronto para JSON)."""
+    """O pacote de ida do edifício (dicionário pronto para JSON).
+
+    O TQS sempre divide a laje nas vigas que a cruzam; o Estructo deixa uma laje lançada sobre uma viga que já a
+    cruzava ficar inteira (D-510, hipótese 3: a cobertura do edifício-exemplo). Decisão do Eng. Rodrigo (cartão,
+    28/11/2026, 1ª rodada na V26): a ida divide essas lajes pela regra do próprio Estructo (`dividir_pelas_vigas`, D-510
+    hipótese 2: a parte do título fica com o nome; as outras levam o próximo título livre e as mesmas propriedades),
+    numa CÓPIA do edifício: o modelo do usuário não muda."""
     avisos: list[str] = []
+    edificio = _com_lajes_divididas(edificio, avisos)
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     casos = [{"nome": "G", "natureza": padrao(NATUREZAS_CARGA[0]).natureza},
              {"nome": "Q", "natureza": padrao(NATUREZAS_CARGA[1]).natureza}]
@@ -191,6 +198,31 @@ def pacote(edificio) -> dict[str, Any]:
                          "fck_vigas_lajes": edificio.fck, "fck_pilares": edificio.fck_pilares,
                          "fck_fundacoes": edificio.fck_fundacoes, "caa": edificio.caa},
             "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos}
+
+
+def _com_lajes_divididas(edificio, avisos: list[str]):
+    """Cópia do edifício com as lajes cruzadas por viga já divididas (D-510); sem laje cruzada, o próprio edifício."""
+    import copy
+
+    from estructo.modelo.contorno_lajes import dividir_pelas_vigas
+    copia = None
+    for k, pav in enumerate(edificio.pavimentos):
+        if not pav.vigas or not pav.lajes:
+            continue
+        teste = copy.deepcopy(pav)
+        antes = {lj.id: lj.nome for lj in teste.lajes}
+        if not dividir_pelas_vigas(edificio, teste, [v.id for v in teste.vigas]):
+            continue
+        if copia is None:
+            copia = copy.deepcopy(edificio)
+        copia.pavimentos[k] = teste
+        divididas = sorted(nome for i, nome in antes.items()
+                           if next(lj for lj in teste.lajes if lj.id == i).contorno
+                           != next(lj for lj in pav.lajes if lj.id == i).contorno)
+        novas = sorted(lj.nome for lj in teste.lajes if lj.id not in antes)
+        avisos.append(f"{pav.nome}: laje(s) {', '.join(divididas)} cruzada(s) por viga sai(em) dividida(s), como o TQS "
+                      f"faz; partes novas {', '.join(novas)} (D-510)")
+    return edificio if copia is None else copia
 
 
 def gravar(edificio, caminho) -> dict[str, Any]:

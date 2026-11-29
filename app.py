@@ -40,6 +40,7 @@ def main() -> int:
     splash.avancar(100, "Pronto")
     janela.show()
     splash.finish(janela)
+    janela.iniciar_licenca()      # G15.2 (D-920): na cópia instalada sem ativação abre a janela de licença
     return app.exec()
 
 

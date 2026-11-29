@@ -381,6 +381,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         _Vista3D.estilo_projeto = _Estilo()          # outra janela ou projeto anterior não passa o estilo
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
+        self.vista_principal.abrirEmModeloVista.connect(self.abrir_editor_no_modelo)   # clique na prévia da planta
         self.vista_principal.miniatura_de = self._miniatura_do_detalhe     # P.7i
         self.vista_principal.miniatura_modelo = self._miniatura_do_modelo  # 26/11/2026: planta guardada do pavimento
         self.vista_principal.previa_de = self._previa_do_detalhe          # 14/11/2026: o detalhe em quase toda a área

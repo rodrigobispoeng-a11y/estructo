@@ -296,6 +296,18 @@ class TelaInicialMixin:
                     self.ribbon.setCurrentIndex(i)
                     break
 
+    def abrir_editor_no_modelo(self, alvo: Alvo, modelo: str) -> None:
+        """Clique na prévia da planta (Eng. Rodrigo, 29/11/2026: «abrir o modelador em verificação»): abre o modelador
+        no pavimento da prévia e põe a janela da planta no modelo de vista pedido."""
+        if alvo is not None and alvo.origem and alvo.origem[0] == "pavimento":
+            indice = self.barra_topo.pavimento.findData(alvo.origem[2])
+            if indice >= 0:
+                self.barra_topo.pavimento.setCurrentIndex(indice)   # o modelador abre no pavimento da prévia
+        self.abrir_editor(alvo)
+        editor = self.abas_centrais.currentWidget()
+        if isinstance(editor, EditorEmConstrucao) and "Planta" in editor.janelas:
+            editor._trocar_modelo("Planta", modelo)
+
     def abrir_editor(self, alvo: Alvo) -> None:
         """Duplo clique na vista, botão "Abrir no …" ou duplo clique num item: abre o editor numa
         aba da janela (decisão 1a). Os editores ainda não existem (G05A e G10A): a aba avisa."""

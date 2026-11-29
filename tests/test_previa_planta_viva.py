@@ -1,6 +1,6 @@
 """Pedido do Eng. Rodrigo (29/11/2026): a prévia da planta do pavimento na janela principal aparece como a planta do
-modelador (zoom e arrasto), não como imagem estática. Só olha: nada no modelo muda pelo mouse; dois cliques abrem o
-modelador."""
+modelador (zoom e arrasto), não como imagem estática. Só olha: nada no modelo muda pelo mouse; o clique abre o
+modelador em Verificação."""
 import copy
 
 from PySide6.QtCore import QPoint, Qt
@@ -60,43 +60,39 @@ def test_previa_so_olha_zoom_arrasto_e_dois_cliques_abrem(qtbot):
     assert vp.planta._centro() != centro                     # arrastou a vista
     assert not vp.planta.selecao and e == antes              # e não selecionou nem mexeu no modelo
     abertos = []
-    vp.abrirEditor.connect(abertos.append)
+    vp.abrirEmModeloVista.connect(lambda a, m: abertos.append((a, m)))
     qtbot.mouseDClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
-    assert abertos and abertos[0].origem == ("pavimento", e.id, tipo.id)
+    assert abertos and abertos[0][0].origem == ("pavimento", e.id, tipo.id) and abertos[0][1] == "Verificação"
 
 
-def test_previa_no_estilo_formas_com_fundo_preto_e_clique_entra_na_verificacao(qtbot):
-    """Eng. Rodrigo (29/11/2026): «mostre a prévia com o estilo de visualização de fôrmas, mas com o fundo preto» e
-    «ao clicar, entra no modo de verificação». Um clique sem arrastar troca para Verificação; outro volta."""
+def test_previa_no_estilo_formas_com_fundo_preto_e_clique_abre_o_modelador_em_verificacao(qtbot):
+    """Eng. Rodrigo (29/11/2026): «mostre a prévia com o estilo de visualização de fôrmas, mas com o fundo preto»,
+    «ao clicar, entra no modo de verificação» e «isso mesmo, abrir o modelador em verificação»."""
     from PySide6.QtWidgets import QApplication
+    from estructo_ui.navegador import EditorEmConstrucao
     j = _janela(qtbot)
     e, tipo = _tipo(j)
     j.selecionar_na_arvore(("pavimento", e.id, tipo.id))
     qtbot.wait(50)
     vp = j.vista_principal
-    assert vp.planta.modelo_vista.nome == "Fôrmas" and vp.etiqueta_estilo.text() == "Fôrmas"
+    assert vp.planta.modelo_vista.nome == "Fôrmas"
     assert vp.planta.fundo_pintado().name() == "#000000"
-    j.vista_principal.definir_fundo_escuro(False)              # o tema claro não clareia a prévia
+    vp.definir_fundo_escuro(False)                            # o tema claro não clareia a prévia
     assert vp.planta.fundo_pintado().name() == "#000000"
     alvo = vp.planta.canvas.viewport()
     meio = alvo.rect().center()
-    abertos = []
-    vp.abrirEditor.connect(abertos.append)
-    qtbot.mouseClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
-    qtbot.waitUntil(lambda: vp.planta.modelo_vista.nome == "Verificação", timeout=QApplication.doubleClickInterval() + 1000)
-    assert vp.etiqueta_estilo.text() == "Verificação" and not abertos
-    qtbot.mouseClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
-    qtbot.waitUntil(lambda: vp.planta.modelo_vista.nome == "Fôrmas", timeout=QApplication.doubleClickInterval() + 1000)
-    # arrastar não troca o estilo
+    # arrastar não abre
     qtbot.mousePress(alvo, Qt.MouseButton.LeftButton, pos=meio)
     qtbot.mouseMove(alvo, meio + QPoint(60, 0))
     qtbot.mouseRelease(alvo, Qt.MouseButton.LeftButton, pos=meio + QPoint(60, 0))
     qtbot.wait(QApplication.doubleClickInterval() + 100)
-    assert vp.planta.modelo_vista.nome == "Fôrmas"
-    # outro pavimento volta às Fôrmas
+    assert j.abas_centrais.count() == 1
+    # um clique abre o modelador com a planta em Verificação
     qtbot.mouseClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
-    qtbot.waitUntil(lambda: vp.planta.modelo_vista.nome == "Verificação", timeout=QApplication.doubleClickInterval() + 1000)
-    outro = next(p for p in e.pavimentos if p.id != tipo.id)
-    j.selecionar_na_arvore(("pavimento", e.id, outro.id))
-    qtbot.wait(50)
-    assert vp.planta.modelo_vista.nome == "Fôrmas"
+    qtbot.waitUntil(lambda: isinstance(j.abas_centrais.currentWidget(), EditorEmConstrucao),
+                    timeout=QApplication.doubleClickInterval() + 2000)
+    editor = j.abas_centrais.currentWidget()
+    assert editor.alvo.modelador
+    assert editor.plantas["Planta"].modelo_vista.nome == "Verificação"
+    assert editor.plantas["Planta"].pavimento_ativo == tipo.id and j.pavimento_atual == tipo.id
+    assert j.abas_centrais.count() == 2

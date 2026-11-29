@@ -2189,3 +2189,5 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
 - [x] PG.4 Sapatas isoladas em paralelo no processamento global (`sapatas.processamento.processar(processos=)`), a
   mesma chamada do serial em cada processo
 - [x] PG.5 Pilares: os lances de seção não retangular entram primeiro na fila dos processos (só a ordem de envio muda)
+- [x] PG.6 Processos de trabalho na prioridade ociosa (D-980, cartão do Eng. Rodrigo em 28/11/2026): só usam o
+  processador que os outros programas deixam livre

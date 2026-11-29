@@ -214,7 +214,7 @@ _EDIFICIO_DO_PROCESSO = None
 def _iniciar_processo(edificio) -> None:
     global _EDIFICIO_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
-    preparar_processo_de_trabalho()               # prioridade abaixo do normal, um fio de álgebra (D-560)
+    preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _EDIFICIO_DO_PROCESSO = edificio
 
 

@@ -242,7 +242,7 @@ _PROJETO_DO_PROCESSO = None
 def _iniciar_processo(projeto) -> None:
     global _PROJETO_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
-    preparar_processo_de_trabalho()               # prioridade abaixo do normal, um fio de álgebra (D-560)
+    preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _PROJETO_DO_PROCESSO = projeto
 
 
@@ -325,7 +325,7 @@ def _sapata_serial(edificio, args):
 
 
 def _em_paralelo(projeto, tarefas, processos: int) -> None:
-    """As isoladas em `processos` processos de trabalho (prioridade abaixo do normal, D-560). Uma exceção de uma
+    """As isoladas em `processos` processos de trabalho (prioridade ociosa, D-980). Uma exceção de uma
     sapata sobe como no serial; o cancelamento encerra os processos sem esperar a fila (ES.6)."""
     from concurrent.futures import ProcessPoolExecutor
     from estructo import processos_trabalho as pt

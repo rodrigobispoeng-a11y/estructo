@@ -146,3 +146,19 @@ def test_laje_de_planta_chamada_planta():
     """Título «PLANTA TIPO - ARMADURA POSITIVA» é elemento, não o cabeçalho «Planta <prancha> <data> <hora>»."""
     t = tf.ler_tabela(LST.replace("02-TERREO", "PLANTA TIPO"))
     assert list(t) == ["S1", "V201", "PLANTA TIPO - ARMADURA POSITIVA"]
+
+
+def test_estribo_com_o_c_do_estructo_confere_com_ressalva():
+    """D-1010 (Eng. Rodrigo, 29/11/2026): o estribo usa o C do Estructo (pontas a 135°, D-524). Oráculo à mão, V203 do
+    Guilherme-Anna: N3 ø5 CA-60, 22 estribos, C = 196 no Estructo × 198 no TQS; as duas pontas mínimas somam
+    2 × 5 × 0,5 = 5 cm ≥ 2: confere. Com C = 192 (6 cm a menos) ou C = 200 (maior que o TQS) diverge; e a mesma
+    diferença numa barra que não é estribo diverge."""
+    from estructo.desenho import ferros as fe
+    tqs = [tf.PosicaoTQS("60B", 3, 5.0, 22, 198, 4356)]
+
+    def est(c):
+        return [fe.Posicao("V203", 3, "60A", 5.0, 22, c)]
+    assert tf.comparar("V203", est(196), tqs, estribos={3}) == []
+    assert tf.comparar("V203", est(192), tqs, estribos={3}) != []
+    assert tf.comparar("V203", est(200), tqs, estribos={3}) != []
+    assert tf.comparar("V203", est(196), tqs) != []

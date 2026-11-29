@@ -882,14 +882,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     22/11/2026: motor do CalcPunc inteiro trazido (cálculo e detalhamento) e pilar sob laje lisa pela grelha (D-490)
   - [x] P.6d2 Documento da punção: planta, cotas, chamadas, croquis, tabela, resumo e notas (22/11/2026: o desenho do
     CalcPunc importado; tabela pela folha; «Detalhar elementos» e prancha)
-  - [ ] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
-    28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745, aguarda ok visual
+  - [x] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
+    28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745; ok visual em 28/11/2026
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
   - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
-  - [ ] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
-    (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração), aguarda ok visual
-  - [ ] P.6d6 Pilar em L do modelo pelo L do CalcPunc (D29). 28/11/2026 no PR #745, aguarda ok visual
-  - [ ] P.6d7 Pilar girado no sistema dele (D-492). 28/11/2026 no PR #745, aguarda ok visual
+  - [x] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
+    (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração); ok visual em 28/11/2026
+  - [x] P.6d6 Pilar em L do modelo pelo L do CalcPunc (D29). 28/11/2026, PR #745; ok visual em 28/11/2026
+  - [x] P.6d7 Pilar girado no sistema dele (D-492). 28/11/2026, PR #745; ok visual em 28/11/2026
   - [x] P.6d8 Pilares em U e em T pelo polígono circunscrito (D-493). 28/11/2026, PR #759; ok visual do Eng. Rodrigo
     em 28/11/2026 16h30 (Cuiabá)
   - [x] P.6d9 Memória de punção no formato do memorial (`puncao/memoria_puncao.py`). 28/11/2026, PR #745

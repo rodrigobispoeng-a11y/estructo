@@ -134,6 +134,9 @@ def interface_ocupada() -> str:
     return ""
 
 
+MAXIMO_CHAMADAS = 20
+
+
 class SessaoIA(QObject):
     """Uma sessão MCP sobre o projeto aberto na janela. Desligada por padrão (ADR-0008, 3)."""
 
@@ -146,6 +149,7 @@ class SessaoIA(QObject):
         self.sessao: Sessao | None = None
         self.http = None
         self.despachar = Despachante(self)
+        self.ultimas_chamadas: list[str] = []          # M.3b: as últimas ferramentas chamadas, para o painel
 
     @property
     def ligada(self) -> bool:
@@ -162,7 +166,8 @@ class SessaoIA(QObject):
             raise ComandoRecusado("nenhum projeto aberto no Estructo")
         if self.sessao is None or self.sessao.projeto is not projeto:
             self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
-                                 executor=self._executor, desfazer_da_ia=False, processador=_processar_com_tela)
+                                 executor=self._executor, desfazer_da_ia=False,
+                                 processador=self._processar_com_tela, ao_chamar=self._ao_chamar)
         self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
         return self.sessao
 
@@ -179,6 +184,50 @@ class SessaoIA(QObject):
                 self.mudou.emit()
         return self.despachar(rodar)
 
+    def _capturar_png(self, vista: str) -> bytes:
+        """M.2d: o PNG do que o engenheiro vê (no thread da interface). Planta e 3D: as do modelador ativo, senão a
+        primeira aberta; sem nenhuma, recusa."""
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        j = self.janela
+        if vista == "planta":
+            plantas = [p for p in j._plantas() if p.isVisible()] or j._plantas()
+            if not plantas:
+                raise ComandoRecusado("nenhuma planta aberta no Estructo (abra o modelador)")
+            imagem = plantas[0].grab().toImage()
+        elif vista == "3d":
+            from estructo_ui.vista3d.marcacoes import imagem_da_vista
+            vistas = [v for v in j._vistas_3d() if getattr(v, "renderer", None) is not None]
+            if not vistas:
+                raise ComandoRecusado("nenhuma vista 3D aberta no Estructo")
+            imagem = imagem_da_vista(vistas[0].renderer)
+        else:
+            imagem = j.grab().toImage()
+        dados = QByteArray()
+        buffer = QBuffer(dados)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        imagem.save(buffer, "PNG")
+        buffer.close()
+        return bytes(dados)
+    def _processar_com_tela(self, projeto, edificio, grupos):
+        """M.3b (D-870, Eng. Rodrigo 28/11/2026: «roda direto, com andamento»): o mesmo Processar da tela, na janela de
+        andamento com as etapas passo a passo e o Cancelar; o cálculo fica fora da linha da interface (#567) e os
+        resultados vão para a Central como no botão. None = cancelado."""
+        if projeto is not self.janela.projeto:
+            raise ComandoRecusado("o projeto aberto mudou; nada foi processado")
+        return self.janela.processar_global(grupos, titulo=f"Processamento pela IA ({CLIENTE_HTTP})", edificio=edificio)
+
+    def _ao_chamar(self, nome: str, parametros: dict) -> None:
+        """Cada ferramenta que a IA chama aparece na barra de estado e no painel, na hora em que começa."""
+        from estructo.aplicacao.catalogo import CATALOGO
+        entrada = CATALOGO.get(nome)
+        texto = f"IA: {nome}" + (f" ({entrada.nivel})" if entrada is not None else "")
+        self.ultimas_chamadas.append(texto)
+        del self.ultimas_chamadas[:-MAXIMO_CHAMADAS]
+        barra = getattr(self.janela, "statusBar", None)
+        if callable(barra):
+            barra().showMessage(texto, 8000)
+        self.mudou.emit()
+
     def ligar(self, gravar_conexao: bool = True) -> str:
         from estructo.mcp.http_local import ServidorHTTPLocal
         from estructo.mcp.servidor import criar_servidor
@@ -187,7 +236,7 @@ class SessaoIA(QObject):
         self._sessao_do_projeto()
         self.despachar.iniciar()
         procuracao = _SessaoAtual(self)
-        self.http = ServidorHTTPLocal(criar_servidor(procuracao, despachar=self._no_projeto))
+        self.http = ServidorHTTPLocal(criar_servidor(procuracao, despachar=self._no_projeto, capturar=self._capturar_png))
         try:
             self.http.iniciar()
         except BaseException:
@@ -296,6 +345,13 @@ class PainelPropostasIA(QWidget):
         self.mensagem = QLabel("")
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
+        # M.3b (pedido de 28/11/2026, «mostrar as etapas que estão sendo executadas passo a passo»): as últimas
+        # ferramentas que a IA chamou, a mais nova no fim
+        coluna.addWidget(QLabel("Atividade da IA:"))
+        self.atividade = QListWidget()
+        self.atividade.setObjectName("atividadeIA")
+        self.atividade.setMaximumHeight(120)
+        coluna.addWidget(self.atividade)
         sessao_ia.mudou.connect(self.atualizar)
         self.lista.currentRowChanged.connect(lambda _r: self._ao_trocar())
         self.atualizar()
@@ -339,6 +395,10 @@ class PainelPropostasIA(QWidget):
             b.blockSignals(True)
             b.setChecked(True)
             b.blockSignals(False)
+        if [self.atividade.item(i).text() for i in range(self.atividade.count())] != s.ultimas_chamadas:
+            self.atividade.clear()
+            self.atividade.addItems(s.ultimas_chamadas)
+            self.atividade.scrollToBottom()
         atual = self.lista.currentItem().data(Qt.ItemDataRole.UserRole) if self.lista.currentItem() else None
         self.lista.blockSignals(True)              # um recálculo da prévia só, no fim
         self.lista.clear()
@@ -415,9 +475,3 @@ class BotaoIA(QToolButton):
         self.setText(f"IA: {s.nivel}" + (f" · {n} proposta{'s' if n != 1 else ''}" if n else ""))
         self.setToolTip(f"Servidor MCP em {s.http.url}; conexão em {s.http._arquivo or 'memória'}")
 
-
-def _processar_com_tela(_rodar):
-    """M.3a (D-870): com o Estructo aberto, o processamento nunca roda na linha da interface (regra de 22/11/2026, #567);
-    pela IA ele entra na janela de andamento no M.3b. Até lá, a IA processa pelo servidor sem tela (stdio)."""
-    raise ComandoRecusado("com o Estructo aberto, processe pelo botão Processar; pela IA, o processamento com a "
-                          "janela de andamento vem no M.3b (o servidor sem tela, `python -m estructo.mcp`, já processa)")

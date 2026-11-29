@@ -93,9 +93,20 @@ def cobrimento_do_bloco(edificio, bloco) -> float:
     return c.valor / 1000.0
 
 
-def para_contrato(edificio, pavimento_id: str, bloco):
+def altura_do_solo(bloco) -> float:
+    """Q.4d (D-700): solo sobre o topo do bloco, m. `altura_solo` do modelo; None = o desnível do topo abaixo da planta
+    (hipótese: o terreno na cota da planta da fundação); nunca negativa."""
+    h = getattr(bloco, "altura_solo", None)
+    if h is None:
+        h = float(getattr(bloco, "desnivel_topo", 0.0) or 0.0)
+    return max(0.0, float(h))
+
+
+def para_contrato(edificio, pavimento_id: str, bloco, gama_solo: float = 0.0):
     """`contrato.Bloco` do bloco do modelo. As estacas são as mesmas instâncias (o modelo guarda o `contrato.Estaca`);
-    o contorno vai em coordenadas locais; fck, fyk e cobrimento pelos padrões do edifício quando None."""
+    o contorno vai em coordenadas locais; fck, fyk e cobrimento pelos padrões do edifício quando None. `gama_solo`
+    (kN/m³, critério `blocos_gama_solo`): com ele, o solo sobre o topo entra no contrato (Q.4d, D-700); 0 = sem solo
+    (desenho)."""
     from estructo.fundacoes.blocos.contrato import Bloco
     fck = float(bloco.fck) if bloco.fck is not None else float(edificio.fck_fundacoes)
     fyk = float(bloco.fyk) if bloco.fyk is not None else FYK_PADRAO
@@ -103,7 +114,8 @@ def para_contrato(edificio, pavimento_id: str, bloco):
     edicao = tuple(EdicaoBarra.de_dict(e) for e in (getattr(bloco, "edicao_trelica", None) or ()))
     return Bloco(bloco.id, tuple(tuple(p) for p in bloco.contorno), float(bloco.altura), tuple(bloco.estacas),
                  pilares_no_bloco(edificio, pavimento_id, bloco), float(bloco.embutimento), fck, fyk,
-                 cobrimento_do_bloco(edificio, bloco), edicao_trelica=edicao)
+                 cobrimento_do_bloco(edificio, bloco), edicao_trelica=edicao,
+                 solo=float(gama_solo) * altura_do_solo(bloco))
 
 
 def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
@@ -134,6 +146,10 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
                                                         "do bloco."))
     if not _finito(bloco.desnivel_topo):
         p.append(Problema(ERRO, f"{base}.desnivel_topo", f"{nome}: desnível do topo inválido."))
+    h_solo = getattr(bloco, "altura_solo", None)
+    if h_solo is not None and not (_finito(h_solo) and h_solo >= 0.0):
+        p.append(Problema(ERRO, f"{base}.altura_solo", f"{nome}: altura de solo sobre o bloco deve ser zero ou "
+                                                        "positiva."))
     for campo, rotulo in (("fck", "fck"), ("fyk", "fyk"), ("cobrimento", "cobrimento")):
         valor = getattr(bloco, campo)
         if valor is not None and not _positivo(valor):
@@ -367,6 +383,13 @@ def _distancia_ao_segmento(p, a, b) -> float:
 
 
 def parametros_do_bloco(bloco) -> dict:
+    """As escolhas da janela (`_parametros_do_bloco`) e a altura de solo sobre o bloco (Q.4d; None = pelo DFS)."""
+    v = _parametros_do_bloco(bloco)
+    v["altura_solo"] = getattr(bloco, "altura_solo", None)
+    return v
+
+
+def _parametros_do_bloco(bloco) -> dict:
     """Q.2b3: as escolhas da janela de lançamento que reproduzem um bloco lançado (para editá-lo): as guardadas no
     lançamento; num bloco sem elas (arquivo antigo), inferidas: número de estacas,
     arranjo do catálogo cujas posições coincidem com as do bloco (senão o primeiro do número), diâmetro, espaçamento em

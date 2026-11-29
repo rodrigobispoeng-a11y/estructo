@@ -86,6 +86,9 @@ class ObjetoVolumetria:
     atributos: dict[str, str] = field(default_factory=dict)   # vão para um Pset próprio no IFC (N.6)
     grupo: str = ""                       # N.4a: sólidos inseridos juntos por um objeto paramétrico
     objeto_parametrico: str = ""          # N.4a: nome da definição que o criou ("" = sólido avulso)
+    # PS.3 (pedido de 28/11/2026): enchimento da piscina (banco de alvenaria): kN/m³; 0 = sem peso. Só a piscina
+    # usa (carga na laje de fundo sob o sólido); o resto do programa continua sem peso para a volumetria
+    peso_especifico: float = 0.0
     revisao: int = 0
 
     def cor_efetiva(self) -> str:
@@ -204,6 +207,8 @@ def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
     for campo in ("grupo", "objeto_parametrico"):                 # N.4a
         if not isinstance(getattr(obj, campo), str):
             p.append((campo, f"{campo} deve ser texto."))
+    if not (_finito(obj.peso_especifico) and obj.peso_especifico >= 0):      # PS.3
+        p.append(("peso_especifico", "peso específico deve ser zero (sem peso) ou positivo."))
     if obj.tipo not in TIPOS_VOLUMETRIA:
         return p + [("tipo", f"tipo de sólido desconhecido ({obj.tipo}).")]
     if not (isinstance(obj.origem, tuple) and len(obj.origem) == 2 and all(_finito(c) for c in obj.origem)):

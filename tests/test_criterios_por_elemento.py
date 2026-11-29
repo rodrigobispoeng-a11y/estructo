@@ -56,6 +56,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_nl_flechas",  # PG.12
                                           "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "analise_desaprumo_reducao_prumadas",
+                                          "desaprumo_regra_30",
                                           "analise_acoes_horizontais", "vento_cota_s2", "alfa1_contraventamento",
                                           "favt_deslocamento_pp", "favt_deslocamento_permanente", "favt_deslocamento_variavel",
                                           "p_delta_aplicar", "els_fator_modulo",   # D-368, D-366, S.11c, D-370, D-371, ADR-0015

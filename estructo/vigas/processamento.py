@@ -105,11 +105,10 @@ class _SemCobrimento:
 
 def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto."""
-    snap = cargas.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, pavimento_id, ocorrencia),
-                                  pavimento_id, ocorrencia)
+    snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)      # PG.16: a da transferência, no global
     if snap.erros:
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
-    resultados = cm.resolver_casos(snap)
+    resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
@@ -553,3 +552,36 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
     finally:
         for f in fut:
             f.cancel()
+
+
+# --- tabela de resultados (tela «Resultados das vigas»; M.3c: a mesma para a IA) --------------------------------------
+COLUNAS_RESULTADOS = ("Viga", "Seção", "Md", "As calc. (cm²)", "As adot. (cm²)", "VSd", "Estribos",
+                      "Flecha / limite (cm)", "Situação")
+
+
+def linhas_resultados(proc: ProcessamentoGrelha, um: str = "kN·m", uf: str = "kN") -> list[tuple[str, ...]]:
+    """Uma linha por seção de cálculo de cada viga (V.5): Md e VSd nas unidades `um` e `uf`, As calculada e adotada,
+    estribos e a flecha do vão pela grelha (D-287) com o limite. Só lê o resultado do dimensionamento."""
+    from estructo import unidades as un
+    saida = []
+    for viga in sorted(proc.vigas.values(), key=lambda v: v.nome):
+        if not viga.ok:
+            saida.append((viga.nome, "—", "", "", "", "", "", "", f"Não dimensionada: {viga.erro}"))
+            continue
+        r = viga.dimensionamento
+        fl = {f.indice: f for f in viga.flechas}
+        for sf in sorted(r.flexao, key=lambda s: s.s):
+            rf = sf.resultado
+            tr = next((t for t in r.cortante if sf.rotulo == f"Vão {t.vao}"), None)
+            vsd = f"{un.formatar_numero(un.de_interna(tr.vsd, 'forca', uf), 2)} {uf}" if tr else ""
+            est = tr.estribos.texto() if tr else ""
+            flecha = ""
+            if tr and tr.vao in fl:
+                f = fl[tr.vao]
+                flecha = f"{un.formatar_numero(f.a_verif * 100, 2)} / {un.formatar_numero(f.lim * 100, 2)}"
+            ok = rf.ok and (tr is None or tr.cortante.ok) and (not flecha or fl[tr.vao].ok)
+            saida.append((viga.nome, sf.rotulo, f"{un.formatar_numero(un.de_interna(sf.md, 'momento', um), 2)} {um}",
+                          un.formatar_numero(rf.as_calc, 2), un.formatar_numero(rf.as_adotada, 2), vsd, est, flecha,
+                          "OK" if ok else "Verificar"))
+    return saida
+

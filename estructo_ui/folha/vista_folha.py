@@ -1110,7 +1110,11 @@ class AbaFolha(QWidget):
             return False
         dif = fl.alterar_vista(self.vista.edificio, vista_id, escala=n)
         doc = next((d for d in self.vista.edificio.documentos if d.id == v.documento_id), None)
-        if doc is not None and plf.e_planta(doc) and self.refazer_planta is not None:
+        from estructo.desenho import perspectivas_folha as pf
+        if doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
+            # 28/11/2026: a perspectiva troca de escala com o documento (textos com a mesma altura impressa)
+            dif = pf.trocar_escala(self.vista.edificio, vista_id, n)
+        elif doc is not None and plf.e_planta(doc) and self.refazer_planta is not None:
             # pedido de 27/11/2026 12h50: a planta é refeita na escala nova e os textos crescem na proporção
             try:
                 dxf = self.refazer_planta(doc, n)

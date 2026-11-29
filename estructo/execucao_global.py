@@ -47,7 +47,7 @@ DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pila
 ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, DETALHAR)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "muros", "cortinas"), "escadas": ("escadas",)}
+                     "fundacoes": ("sapatas", "blocos", "muros", "cortinas", "piscinas"), "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
                "pilares": ("formas", "grelhas", "portico", "pilares"),
@@ -98,7 +98,7 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "cortinas", "lajes", "puncao", "escadas")
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "cortinas", "piscinas", "lajes", "puncao", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
 
@@ -204,7 +204,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             if passo == PORTICO and processos > 1 and VIGAS in passos:
                 avisar(passo, 0, 0, "Pórtico espacial num processo próprio, ao mesmo tempo que as grelhas")
                 inicio_portico = inicio
-                portico_futuro = executor().submit(_portico_no_processo, edificio.id)
+                portico_futuro = _portico_com_grelhas_em_paralelo(executor(), edificio)
                 continue
             if passo == PORTICO:
                 avisar(passo, 0, 0, "Montando e resolvendo o pórtico espacial (casos e combinações)")
@@ -334,15 +334,60 @@ def _pavimento_no_processo(edificio_id, pavimento_id):
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
 
 
-def _portico_no_processo(edificio_id):
-    """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`)."""
+def _portico_no_processo(edificio_id, prontas=()):
+    """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`). `prontas`
+    (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
     from estructo.analitico import grelha
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
     with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
+        for (pav_id, k, nivel), (snap, res) in prontas:
+            grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         return pm.portico_resolvido(projeto, edificio, "processamento global")
+
+
+def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
+    """PG.16: uma grelha da transferência (carregada e com os casos resolvidos) num processo de trabalho."""
+    from estructo.analitico import grelha
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    with grelha.mesas_guardadas():
+        return grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel)
+
+
+def _portico_com_grelhas_em_paralelo(ex, edificio):
+    """PG.16 (29/11/2026): as grelhas da transferência ao pórtico, cada uma num processo de trabalho, e depois o pórtico
+    num processo com elas prontas (antes, o processo do pórtico gerava e resolvia todas as grelhas uma a uma: no
+    edifício de teste do TQS, 80 % do tempo dele). As mesmas chamadas, só distribuídas; o resultado é o do serial.
+    Devolve um Future com o resultado de `_portico_no_processo`."""
+    import threading
+    from concurrent.futures import Future
+    from estructo.analitico import grelha
+    lista = grelha.grelhas_da_transferencia(edificio)
+    futs = [ex.submit(_grelha_no_processo, edificio.id, *g) for g in lista]
+    externo: Future = Future()
+
+    def seguir():
+        try:
+            prontas = [(g, f.result()) for g, f in zip(lista, futs)]
+            r = ex.submit(_portico_no_processo, edificio.id, prontas).result()
+        except BaseException as erro:            # noqa: BLE001 (o erro vai para quem espera o pórtico)
+            if not externo.cancelled():
+                try:
+                    externo.set_exception(erro)
+                except Exception:                # noqa: BLE001 (cancelado no meio)
+                    pass
+            return
+        if not externo.cancelled():
+            try:
+                externo.set_result(r)
+            except Exception:                    # noqa: BLE001 (cancelado no meio)
+                pass
+    threading.Thread(target=seguir, name="portico-pg16", daemon=True).start()
+    return externo
 
 
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar) -> None:

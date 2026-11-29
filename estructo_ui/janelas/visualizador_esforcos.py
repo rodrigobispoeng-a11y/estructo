@@ -320,7 +320,8 @@ def resolver_modelo(projeto, edificio, chave: str):
         snap = va.gerar_modelo(projeto, edificio, chave)
         from estructo.analitico import combinacoes as cm
         coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-        combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))
+        combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
+                                   pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-376
         return snap, cm.resolver_casos(snap), list(combs), list(av)
     p = pr.resolver_grelha(projeto, edificio, pav_id)
     return p.snapshot, p.resultados, p.combinacoes, list(p.avisos)

@@ -160,17 +160,17 @@ def test_viga_sem_barra_no_portico_bloqueia():
 
 
 def test_grelha_bloqueada_propaga():
-    """Viga inclinada com o G7 ligado (padrão): a mola dela no pilar ainda não tem fórmula (D-183): a grelha não resolve
-    e a transferência não inventa resultado."""
+    """Mola G7 sem fórmula (eixo da viga fora do pilar circular, D-794): a grelha não resolve e a transferência não
+    inventa resultado."""
     proj, ed, cob, laje = _caso(plastifica=False, vigas=())
     cob.lajes.clear()
-    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
-    # T.1b2 (D-794): o retângulo inclinado ganhou a regra medida (cordas); sem regra continua o pilar em L com viga
-    # inclinada (nem retângulo, nem círculo, nem viga em X ou Y)
+    # D-375: a L com viga inclinada ganhou a regra das cordas; sem fórmula continua o eixo da viga fora do pilar
+    # circular (Ø 0,40, eixo em y = 0,21; o apoio vem da largura da viga, D-794)
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.21), (4.0, 0.21)]))
     p1 = ed.pilares[0]
-    p1.forma, p1.canto_abas = "Em L", "Canto 1"
+    p1.forma = "Circular"
     for lc in p1.lances:
-        el.definir_abas(p1, lc, [(0.40, 0.20), (0.40, 0.20)])
+        lc.b = lc.h = 0.40
     g = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
     p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     with pytest.raises(ss.Bloqueado):

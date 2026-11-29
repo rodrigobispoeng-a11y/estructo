@@ -71,12 +71,14 @@ def test_vigota_trelicada_a_mao(trelicada):
 
 def test_trelicada_mostra_os_achados(trelicada):
     """O 3D acusa, sem esconder (D-553). Positiva sem conflito: os banzos inferiores ficam na base pré-moldada com o
-    cobrimento de fábrica (1,5 cm) e o banzo superior a 16 − 1,5 − 12 = 2,5 cm do topo. Negativa (Eng. Rodrigo,
-    24/11/2026, D-553 item 10): o negativo ø5 no topo do banzo superior, com 2,5 − 0,5 = 2,0 cm em cima, e a tela Q61
-    por cima dele, com 2,0 − 2 × 0,34 = 1,32 cm; aceitos, porque na laje sempre há revestimento por cima (critérios
-    `lajes_cobrimento_aceito_3d` = 1,5 cm e `lajes_tela_cobrimento_aceito_3d` = 1,3 cm): sem C3. O espaço livre mínimo
-    (C2) não vale entre as armaduras da laje (D-553 item 11): o negativo e a tela paralelos ao banzo superior, a menos
-    de 2,3 cm dele, não geram aviso."""
+    cobrimento de fábrica (1,5 cm) e o banzo superior a 16 − 1,5 − 12 = 2,5 cm do topo. Negativa: com o padrão do
+    escritório na capa (prancha 016, D-961) o negativo passa a ø6,3 C/20. Antes (D-553 item 10) a tela ia por cima
+    do negativo: 2,5 − 0,63 − 2 × 0,34 = 1,19 cm < 1,3 (C3 na tela). Agora (D-961) a tela apoia nos banzos e o
+    negativo, paralelo às vigotas, deita nos fios de baixo dela, entre os de cima: negativo com 2,5 − 0,34 − 0,63 =
+    1,53 cm ≥ 1,5 e tela com 2,5 − 2 × 0,34 = 1,82 cm ≥ 1,3 em cima (critérios `lajes_cobrimento_aceito_3d` = 1,5 cm
+    e `lajes_tela_cobrimento_aceito_3d` = 1,3 cm, aceitos porque na laje sempre há revestimento por cima): sem C3. O
+    espaço livre mínimo (C2) não vale entre as armaduras da laje (D-553 item 11): o negativo e a tela paralelos ao
+    banzo superior, a menos de 2,3 cm dele, não geram aviso."""
     pos, neg = trelicada
     assert _achados(pos) == set()
     assert _achados(neg) == set()
@@ -85,26 +87,47 @@ def test_trelicada_mostra_os_achados(trelicada):
     sem = [replace(b, sem_c2=False) for b in neg.barras]
     assert {o.classe for o in oc.espacamentos(sem, neg.contatos)} == {"C2"}
     n1 = next(b for b in neg.barras if b.id == "N1#1")
-    assert -(n1.pontos[1][2] + 0.0025) == pytest.approx(0.020)
+    assert n1.bitola == 6.3
+    assert -(n1.pontos[1][2] + 0.00315) == pytest.approx(0.0153)
     tela = [b for b in neg.barras if b.id.startswith("TELA")]
-    assert -max(b.pontos[0][2] + 0.0017 for b in tela) == pytest.approx(0.0132)
+    assert -max(b.pontos[0][2] + 0.0017 for b in tela) == pytest.approx(0.0182)
     assert {b.cobrimento_aceito for b in tela} == {0.013} and n1.cobrimento_aceito == 0.015
 
 
 def test_tela_da_trelicada_apoiada_nos_banzos(trelicada):
-    """Q61 (ø3,4 a 15 cm) por cima dos negativos ø5, que ficam no topo do banzo superior (−2,5): negativo em
-    −2,5 + 0,25 = −2,25; fios de baixo da tela em y (cruzam as vigotas) em −2,5 + 0,5 + 0,17 = −1,83, os de cima
-    encostados neles, −1,49; de face a face das vigas (0,10 a 2,30 em y; 0,10 a 2,90 em x), o primeiro a 7,5 cm da
-    face: ⌊2,80/0,15⌋ = 18 fios em y e ⌊2,20/0,15⌋ = 14 em x."""
+    """D-961 (28/11/2026): Q61 (ø3,4 a 15 cm) apoiada nos banzos superiores (topo em −2,5): fios de baixo em y (cruzam
+    as vigotas) em −2,5 + 0,17 = −2,33, os de cima encostados neles, −1,99; de face a face das vigas (0,10 a 2,30 em
+    y; 0,10 a 2,90 em x), o primeiro a 7,5 cm da face: ⌊2,80/0,15⌋ = 18 fios em y e ⌊2,20/0,15⌋ = 14 em x. O
+    negativo ø6,3 em x (paralelo às vigotas) deita nos fios de baixo: −2,5 + 0,34 + 0,315 = −1,845; em y = 0,20 ele
+    fica a 2,5 cm do fio de cima em 0,175 (mais que (0,63 + 0,34)/2 = 0,485 cm): não se desloca."""
     _pos, neg = trelicada
     t = [b for b in neg.barras if b.id.startswith("TELA")]
     ty = [b for b in t if "-y#" in b.id]
     tx = [b for b in t if "-x#" in b.id]
     assert (len(ty), len(tx)) == (18, 14)
-    assert _plano(ty[0].pontos) == pytest.approx([0.175, 0.10, -0.0183, 0.175, 2.30, -0.0183], abs=1e-9)
-    assert tx[0].pontos[0][2] == pytest.approx(-0.0149)
+    assert _plano(ty[0].pontos) == pytest.approx([0.175, 0.10, -0.0233, 0.175, 2.30, -0.0233], abs=1e-9)
+    assert tx[0].pontos[0][2] == pytest.approx(-0.0199)
     n1 = next(b for b in neg.barras if b.id == "N1#1")
-    assert n1.pontos[1][2] == pytest.approx(-0.0225)
+    assert n1.pontos[1][2] == pytest.approx(-0.01845)
+    assert n1.pontos[1][1] == pytest.approx(0.20)
+    assert frozenset((n1.id, ty[0].id)) in neg.contatos
+
+
+def test_negativo_sobre_fio_de_cima_da_tela_se_desloca_de_lado():
+    """D-961: negativo ø6,3 em x sobre um fio de cima da tela (ø3,4 em x, y = 0,175): a 1 mm do fio ele se desloca
+    para encostar, (0,63 + 0,34)/2 = 0,485 cm entre eixos, para o lado em que estava: y = 0,175 + 0,00485 = 0,17985;
+    o de baixo (ø3,4 em y) fica com o topo em −2,5 + 0,34 = −2,16 e o negativo em −2,16 + 0,315 = −1,845. O negativo
+    que cruza as vigotas (em y) não muda."""
+    from estructo.colisao import barra3d as b3
+    tela = [b3.Barra3D("TELA-L-y#1", ((0.5, 0.1, -0.0233), (0.5, 2.3, -0.0233)), bitola=3.4),
+            b3.Barra3D("TELA-L-x#1", ((0.1, 0.175, -0.0199), (2.9, 0.175, -0.0199)), bitola=3.4)]
+    n = b3.Barra3D("N1#1", ((0.0, 0.176, -0.16), (0.0, 0.176, -0.02165), (0.8, 0.176, -0.02165)), bitola=6.3)
+    m = b3.Barra3D("N2#1", ((1.0, 0.0, -0.02165), (1.0, 0.8, -0.02165)), bitola=6.3)
+    novos, cont = co._negativos_na_tela([n, m], tela, "x")
+    assert _plano(novos[0].pontos) == pytest.approx(
+        [0.0, 0.17985, -0.16 + 0.0032, 0.0, 0.17985, -0.01845, 0.8, 0.17985, -0.01845], abs=1e-9)
+    assert novos[1] is m
+    assert cont == {frozenset(("N1#1", "TELA-L-x#1")), frozenset(("N1#1", "TELA-L-y#1"))}
 
 
 def test_nervurada_duas_barras_por_nervura_a_mao(nervurada):

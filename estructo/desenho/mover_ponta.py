@@ -109,14 +109,52 @@ def mover_ponta(doc, ident: str, ponto_da_ponta, destino) -> cd.DiferencaDocumen
     return cd.mover_vertice(doc, ident, k, destino, alinhado=True)
 
 
+def mover_ponta_por(doc, ident: str, ponto_da_ponta, delta_m: float) -> cd.DiferencaDocumento:
+    """«Altera ponta» do TQS V26 (VIFAP, «Valor a esticar/encurtar (cm) ou pto final»): a ponta do corpo mais perto de
+    `ponto_da_ponta` anda `delta_m` no alinhamento, para fora da barra (positivo estica, negativo encurta), sem encaixe
+    no cobrimento (o valor é exato, como no TQS: −20 leva C 670 a 650)."""
+    o = _ferro(doc, ident)
+    k = ponta_do_corpo(o.ferro, ponto_da_ponta)
+    alvo = ponta_com_traspasse(o.ferro, k, tuple(map(float, o.ferro.pontos[k])), float(delta_m))
+    return cd.mover_vertice(doc, ident, k, alvo, alinhado=True, cobrimento=False)
+
+
+def _para_fora(ferro, k: int) -> tuple[float, float]:
+    """Direção unitária do alinhamento do corpo, da barra para fora pela ponta `k`."""
+    _a, _b, u = cd._corpo(ferro)
+    i = cd._trecho_mais_longo([tuple(map(float, q)) for q in ferro.pontos])
+    return u if k == i + 1 else (-u[0], -u[1])
+
+
 def ponta_com_traspasse(ferro, k: int, destino, traspasse_m: float) -> tuple[float, float]:
     """O ponto da ponta `k`: `destino` projetado no alinhamento do corpo mais `traspasse_m` para fora da barra."""
-    a, b, u = cd._corpo(ferro)
     pts = [tuple(map(float, q)) for q in ferro.pontos]
-    i = cd._trecho_mais_longo(pts)
-    fora = u if k == i + 1 else (-u[0], -u[1])
+    fora = _para_fora(ferro, k)
     t = (destino[0] - pts[k][0]) * fora[0] + (destino[1] - pts[k][1]) * fora[1] + traspasse_m
     return (pts[k][0] + fora[0] * t, pts[k][1] + fora[1] * t)
+
+
+def mover_ferro_por(doc, ident: str, ponto_da_ponta, delta_m: float) -> cd.DiferencaDocumento:
+    """«Mover» ferro do TQS V26 (VIFM, «Selec. o ferro (extrem.)» e «Valor a mover (cm) ou ponto», 28/11/2026): o
+    ferro inteiro anda `delta_m` no alinhamento do corpo, no sentido da extremidade escolhida (positivo para fora dela,
+    negativo para dentro); a forma e o comprimento não mudam."""
+    o = _ferro(doc, ident)
+    if cd._corpo(o.ferro) is None:
+        raise cd.ComandoRecusado("o ferro não tem trecho reto para dar a direção")
+    fx, fy = _para_fora(o.ferro, ponta_do_corpo(o.ferro, ponto_da_ponta))
+    return cd.mover(doc, [ident], fx * float(delta_m), fy * float(delta_m))
+
+
+def mover_ferro_ate(doc, ident: str, ponto_da_ponta, destino) -> cd.DiferencaDocumento:
+    """O mesmo «Mover» com o ponto: a extremidade escolhida vai à projeção de `destino` no alinhamento do corpo."""
+    o = _ferro(doc, ident)
+    if cd._corpo(o.ferro) is None:
+        raise cd.ComandoRecusado("o ferro não tem trecho reto para dar a direção")
+    k = ponta_do_corpo(o.ferro, ponto_da_ponta)
+    p = tuple(map(float, o.ferro.pontos[k]))
+    fx, fy = _para_fora(o.ferro, k)
+    t = (destino[0] - p[0]) * fx + (destino[1] - p[1]) * fy
+    return cd.mover(doc, [ident], fx * t, fy * t)
 
 
 def mover_ponta_com_traspasse(doc, ident: str, ponto_da_ponta, destino, fck=None):
@@ -134,3 +172,59 @@ def _ferro(doc, ident: str):
     if o is None or o.ferro is None:
         raise cd.ComandoRecusado("escolha um ferro")
     return o
+
+
+def ponta_mais_perto(ferro, ponto) -> str:
+    """"inicio" ou "fim": a extremidade da barra mais perto do ponto clicado."""
+    pts = [tuple(map(float, q)) for q in ferro.pontos]
+    return "inicio" if math.dist(pts[0], ponto) <= math.dist(pts[-1], ponto) else "fim"
+
+
+def dobra_na_ponta(ferro, ponta: str) -> float:
+    """A medida (cm) da dobra da extremidade, 0 sem dobra (o valor entre colchetes do pedido do TQS)."""
+    from estructo.desenho import forma_ferro as ff
+    ts = ff.trechos(ferro)
+    k = ts[0].indice if ponta == "inicio" else ts[-1].indice
+    return next((t.medida_cm for t in ts if t.indice == k), 0.0) if k in cd.dobras_do_ferro(ferro) else 0.0
+
+
+def _angulo_para_dentro(doc, ferro, ponta: str) -> float:
+    """Direção (graus) da dobra nova, perpendicular à barra e para dentro da peça: o negativo dobra para baixo, o
+    positivo para cima (como o TQS faz nas vigas); fora da viga, para a esquerda do sentido da ponta."""
+    from estructo.desenho import forma_ferro as ff
+    from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+    u = ff.direcao_da_ponta(ferro, ponta)
+    cands = ((-u[1], u[0]), (u[1], -u[0]))
+    cat = categoria_do_ferro(doc, ferro)
+    if cat == "negativo":
+        d = min(cands, key=lambda c: c[1])
+    elif cat == "positivo":
+        d = max(cands, key=lambda c: c[1])
+    else:
+        d = cands[0]
+    return math.degrees(math.atan2(d[1], d[0]))
+
+
+def alterar_dobra(doc, ident: str, ponto_da_ponta, medida_cm: float, dupla_cm: float = 0.0) -> cd.DiferencaDocumento:
+    """«Altera dobra» do TQS V26 (VIFAD: «Dobra Direita ? [28]», depois «Dobra dupla ? [0]»): a dobra da extremidade
+    clicada passa a `medida_cm` (pela face externa); sem dobra, nasce uma perpendicular, para dentro da peça. A
+    dobra dupla (> 0) volta paralela à barra a partir da ponta da dobra."""
+    o = _ferro(doc, ident)
+    f = o.ferro
+    ponta = ponta_mais_perto(f, ponto_da_ponta)
+    if medida_cm <= 0:
+        raise cd.ComandoRecusado("a dobra precisa de medida maior que zero")
+    from estructo.desenho import forma_ferro as ff
+    ts = ff.trechos(f)
+    k = ts[0].indice if ponta == "inicio" else ts[-1].indice
+    if k in cd.dobras_do_ferro(f):
+        if dupla_cm > 0:
+            raise cd.ComandoRecusado("a dobra dupla nasce com a dobra: apague a dobra e faça de novo")
+        return cd.editar_forma_ferro(doc, ident, medidas={k: float(medida_cm)})
+    if not ff.ponta_livre(f, ponta):
+        raise cd.ComandoRecusado("essa ponta tem gancho: não recebe dobra")
+    dobras = [(ponta, _angulo_para_dentro(doc, f, ponta), float(medida_cm))]
+    if dupla_cm > 0:
+        u = ff.direcao_da_ponta(f, ponta)
+        dobras.append((ponta, math.degrees(math.atan2(-u[1], -u[0])), float(dupla_cm)))
+    return cd.editar_forma_ferro(doc, ident, dobras=dobras)

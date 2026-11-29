@@ -135,8 +135,9 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
 
     O TQS deixa «cruzamento sem apoio identificado» nos nós de vigas criadas pela ponte (1ª rodada na V26,
     28/11/2026: a V20 da Cobertura ficou pendente e o Eng. Rodrigo definiu à mão). Decisão do Eng. Rodrigo por cartão
-    (28/11/2026, D-990): a ponte leva SÓ os apoios escolhidos pelo usuário no Estructo (`Viga.apoios`, J.2c); os
-    cruzamentos em X sem escolha ficam pendentes no TQS e saem nos avisos. Encontro em T (ponta de uma no meio da
+    (28/11/2026, D-990): a ponte leva os apoios escolhidos pelo usuário no Estructo (`Viga.apoios`, J.2c). Nos
+    cruzamentos em X sem escolha, a viga mais alta recebe a mais baixa (D-991, cartão de 29/11/2026, para o ciclo
+    automático), com aviso; vigas iguais ficam pendentes. Encontro em T (ponta de uma no meio da
     outra): a que termina apoia na que passa, sem escolha a fazer. A 3ª rodada na V26 (29/11/2026) mostrou que o TQS
     também deixa esse nó indefinido («Cruzamento da viga V4 indefinido», V4 × V20 na Cobertura). Canto em L (as duas
     terminam) não entra."""
@@ -164,9 +165,16 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                     elif ponta_b:
                         par = (va["nome"], vb["nome"])
                     else:
+                        # D-991 (Eng. Rodrigo, cartão de 29/11/2026, ciclo automático): X sem escolha → a viga mais alta
+                        # recebe a mais baixa; mesma altura → a mais rígida (b·h³); empate → fica pendente.
+                        ka, kb = (va["h"], va["b"] * va["h"] ** 3), (vb["h"], vb["b"] * vb["h"] ** 3)
+                        if ka == kb:
+                            avisos.append(f"{planta}: cruzamento {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) sem "
+                                          "apoio escolhido no Estructo e vigas iguais; defina no TQS quem recebe quem")
+                            continue
+                        par = (va["nome"], vb["nome"]) if ka > kb else (vb["nome"], va["nome"])
                         avisos.append(f"{planta}: cruzamento {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) sem apoio "
-                                      "escolhido no Estructo; defina no TQS quem recebe quem")
-                        continue
+                                      f"escolhido no Estructo; {par[0]} (mais alta) recebe {par[1]} (D-991)")
                     saida.append((round(x, 4), round(y, 4)) + par)
     return [(x, y, r, a) for x, y, r, a in saida]
 

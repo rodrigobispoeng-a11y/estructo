@@ -303,16 +303,18 @@ def test_main_avisa_quando_o_processamento_para(tmp_path, monkeypatch, capsys):
 
 # --- D-990: cruzamentos de vigas (1ª rodada na V26: os da V20 ficaram pendentes) -------------------------------------
 
-def _viga(nome, a, b, h=40.0, apoios=()):
-    return {"nome": nome, "pontos": [list(a), list(b)], "h": h, "apoios": list(apoios)}
+def _viga(nome, a, b, h=40.0, apoios=(), largura=15.0):
+    return {"nome": nome, "pontos": [list(a), list(b)], "b": largura, "h": h, "apoios": list(apoios)}
 
 
 def test_cruzamentos_so_leva_o_apoio_escolhido():
-    """Decisão do Eng. Rodrigo (cartão, 28/11): só o apoio escolhido no Estructo vai; X sem escolha vira aviso; em T a
+    """Decisões do Eng. Rodrigo por cartão: o apoio escolhido no Estructo vai (D-990, 28/11); X sem escolha: a mais alta
+    recebe a mais baixa, com aviso (D-991, 29/11); em T a
     viga que termina apoia na que passa (3ª rodada na V26, 29/11: o TQS deixava o T indefinido); L e encontro dentro
     de pilar ficam com o TQS. Oráculo à mão (cm):
     - VA (0; 0)→(1000; 0) e VB (500; −500)→(500; 500) cruzam em X em (500; 0); VB apoia em VA por escolha.
-    - VC (0; 300)→(1000; 300) cruza VB em (500; 300) em X, sem escolha → aviso, mesmo sendo mais alta (60 × 40).
+    - VC (0; 300)→(1000; 300), h 60, cruza VB (h 40) em (500; 300) em X, sem escolha → VC recebe VB (D-991), aviso.
+    - VC cruza VE (h 40) em (200; 300) em X, sem escolha → VC recebe VE (D-991), aviso.
     - VD (800; 0)→(800; 300): pontas sobre VA e VC (T) → VD apoia em VA em (800; 0) e em VC em (800; 300).
     - VE (200; −100)→(200; 400) cruza VA em (200; 0), dentro do pilar de centro (200; 0) e raio 25 → nada."""
     vigas = [_viga("VA", (0, 0), (1000, 0)), _viga("VB", (500, -500), (500, 500), apoios=["VA"]),
@@ -320,22 +322,38 @@ def test_cruzamentos_so_leva_o_apoio_escolhido():
              _viga("VE", (200, -100), (200, 400))]
     avisos = []
     saida = mt.cruzamentos(vigas, "Tipo", avisos, [(200.0, 0.0, 25.0)])
-    assert saida == [(500.0, 0.0, "VA", "VB"), (800.0, 0.0, "VA", "VD"), (800.0, 300.0, "VC", "VD")]
-    assert len(avisos) == 2 and all("sem apoio escolhido" in a for a in avisos)
-    assert any("VB × VC em (500; 300)" in a for a in avisos) and any("VC × VE em (200; 300)" in a for a in avisos)
+    assert saida == [(500.0, 0.0, "VA", "VB"), (800.0, 0.0, "VA", "VD"), (500.0, 300.0, "VC", "VB"),
+                     (800.0, 300.0, "VC", "VD"), (200.0, 300.0, "VC", "VE")]
+    assert avisos == ["Tipo: cruzamento VB × VC em (500; 300) sem apoio escolhido no Estructo; VC (mais alta) recebe VB "
+                      "(D-991)",
+                      "Tipo: cruzamento VC × VE em (200; 300) sem apoio escolhido no Estructo; VC (mais alta) recebe VE "
+                      "(D-991)"]
+
+
+def test_cruzamento_x_sem_escolha_desempata_pela_rigidez_e_vigas_iguais_ficam_pendentes():
+    """D-991: mesma altura (40) → recebe a de maior b·h³ (20 × 40³ = 1 280 000 > 15 × 40³ = 960 000); vigas iguais
+    (15/40 × 15/40) → pendente, com aviso."""
+    avisos = []
+    saida = mt.cruzamentos([_viga("VA", (0, 0), (1000, 0)), _viga("VB", (500, -500), (500, 500), largura=20.0)],
+                           "Tipo", avisos)
+    assert saida == [(500.0, 0.0, "VB", "VA")]
+    avisos = []
+    assert mt.cruzamentos([_viga("VA", (0, 0), (1000, 0)), _viga("VB", (500, -500), (500, 500))], "Tipo", avisos) == []
+    assert avisos == ["Tipo: cruzamento VA × VB em (500; 0) sem apoio escolhido no Estructo e vigas iguais; defina no "
+                      "TQS quem recebe quem"]
 
 
 def test_cruzamentos_do_edificio_exemplo_sao_os_da_v20():
-    """No edifício-exemplo, os únicos cruzamentos em X fora de pilar são os da V20 com a V5 e a V6 na Cobertura, os
-    que o Eng. Rodrigo teve de definir à mão no TQS."""
+    """No edifício-exemplo, os únicos cruzamentos em X fora de pilar são os da V20 (15/60) com a V5 e a V6 (15/40) na
+    Cobertura, os que o Eng. Rodrigo teve de definir à mão no TQS. Pela D-991 a V20, mais alta, recebe as duas."""
     from estructo.modelo import arquivo
     pac = ida.pacote(arquivo.abrir(RAIZ / "exemplos" / "Edificio-exemplo-3D.estr").edificios[0])
     _, avisos = mt.plano(json.loads(json.dumps(pac)))
     cruz = sorted(a for a in avisos if "cruzamento" in a)
-    assert cruz == ["Cobertura: cruzamento V5 × V20 em (450; 750) sem apoio escolhido no Estructo; defina no TQS quem "
-                    "recebe quem",
-                    "Cobertura: cruzamento V6 × V20 em (950; 750) sem apoio escolhido no Estructo; defina no TQS quem "
-                    "recebe quem"]
+    assert cruz == ["Cobertura: cruzamento V5 × V20 em (450; 750) sem apoio escolhido no Estructo; V20 (mais alta) "
+                    "recebe V5 (D-991)",
+                    "Cobertura: cruzamento V6 × V20 em (950; 750) sem apoio escolhido no Estructo; V20 (mais alta) "
+                    "recebe V6 (D-991)"]
 
 
 def test_montador_marca_o_no_do_cruzamento():

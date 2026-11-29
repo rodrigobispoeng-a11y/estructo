@@ -88,6 +88,11 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     return trechos
 
 
+# apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
+# fundação, 3 laje)
+NASCE_TQS = {"Vinculado no solo": "COLUMNSTART_NASCEDIRT", "Viga": "COLUMNSTART_NASCEVIGA",
+             "Laje": "COLUMNSTART_NASCELAJE", "Pilar, sapata, bloco, tubulão ou cortina": "COLUMNSTART_NASCEPIFU"}
+
 TOL_NO = 1.0          # cm: nó do TQS e encontro calculado aqui são o mesmo ponto
 
 
@@ -140,8 +145,8 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
     cruzamentos em X sem escolha, a viga mais alta recebe a mais baixa (D-991, cartão de 29/11/2026, para o ciclo
     automático), com aviso; vigas iguais ficam pendentes. Encontro em T (ponta de uma no meio da
     outra): a que termina apoia na que passa, sem escolha a fazer. A 3ª rodada na V26 (29/11/2026) mostrou que o TQS
-    também deixa esse nó indefinido («Cruzamento da viga V4 indefinido», V4 × V20 na Cobertura). Canto em L (as duas
-    terminam) não entra."""
+    também deixa esse nó indefinido («Cruzamento da viga V4 indefinido», V4 × V20 na Cobertura). Canto em L fora de
+    pilar (as duas terminam, ex.: ponta de balanço): pela regra do X, como hipótese com aviso."""
     saida = []
     for i, va in enumerate(vigas):
         for vb in vigas[i + 1:]:
@@ -160,7 +165,16 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                     elif vb["nome"] in va.get("apoios", ()):
                         par = (vb["nome"], va["nome"])
                     elif ponta_a and ponta_b:
-                        continue                                    # canto em L
+                        # canto em L fora de pilar (ponta de balanço que recebe a viga de borda): o TQS também deixa o
+                        # nó indefinido; vai pela regra do X (D-991, estendida ao L como hipótese, com aviso)
+                        ka, kb = (va["h"], va["b"] * va["h"] ** 3), (vb["h"], vb["b"] * vb["h"] ** 3)
+                        if ka == kb:
+                            avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de pilar e "
+                                          "vigas iguais; defina no TQS quem recebe quem")
+                            continue
+                        par = (va["nome"], vb["nome"]) if ka > kb else (vb["nome"], va["nome"])
+                        avisos.append(f"{planta}: canto {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) fora de pilar; "
+                                      f"{par[0]} (mais alta) recebe {par[1]} (D-991 estendida ao L, hipótese)")
                     elif ponta_a:
                         par = (vb["nome"], va["nome"])              # T: va termina no meio de vb
                     elif ponta_b:
@@ -203,7 +217,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             rel = (tuple((round(x - t["centro"][0], 4), round(y - t["centro"][1], 4)) for x, y in t["poligono"])
                    if t["secao"] == "P" else None)
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
-                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel))
+                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
+                        pil.get("nasce_em", "")))
     for p in dados["plantas"]:
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
@@ -329,19 +344,28 @@ class Montador:
             casos = av["casos"]
             if any(c.get("ca") is None for c in casos):
                 raise RuntimeError("vento: informe o Ca de cada caso no Estructo; o TQS precisa dele em cada direção")
+            exc = float(av.get("excentricidade") or 0.0)
+            # D-367 (8 casos, +e e −e por direção): no TQS, dois casos por ângulo, cada um com uma excentricidade
+            # porcentual em todos os pisos e pilares (AddWindEccentricity com -1; largura, força, S2 e momento em 0 =
+            # calculados pelo TQS: HIPÓTESE a conferir na listagem de vento da 1ª rodada com excentricidade)
+            tqs = [(c, s) for c in casos for s in ((+1, -1) if exc > 0 else (0,))]
             vento.SetWindLoadParametersNBR(float(av["v0"]), float(av["s1"]), RUGOSIDADE_TQS[av["categoria"]],
-                                           float(av["s3"]), "ABC".index(av["classe"]), len(casos))
-            for i, c in enumerate(casos):
+                                           float(av["s3"]), "ABC".index(av["classe"]), len(tqs))
+            for i, (c, sinal) in enumerate(tqs):
                 cota = c.get("cota_inicial")
                 vento.SetWindLoadCase(i, float(c["ca"]), float(c["angulo"]), 1 if cota is not None else 0,
                                       float(cota or 0.0))
+                if sinal:
+                    vento.InitWindEccentricity(i)
+                    vento.AddWindEccentricity(i, -1, -1, -1, sinal * exc, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
                 try:
-                    exc = vento.GetWindEccentricityNumber(i)
+                    lidas = [vento.GetWindEccentricity(i, j) for j in range(vento.GetWindEccentricityNumber(i))]
                 except Exception:                   # noqa: BLE001 — só para o log
-                    exc = "?"
-                self.log(f"  vento {i + 1}: {c['angulo']:g}°, Ca {c['ca']:g}, excentricidades no TQS: {exc}")
+                    lidas = "?"
+                self.log(f"  vento {i + 1}: {c['angulo']:g}°, Ca {c['ca']:g}, excentricidade "
+                         f"{sinal * exc:+g} %; lidas no TQS: {lidas}")
             self.log(f"critérios de comparação: modelo IV, vento V0 {av['v0']:g} m/s, S1 {av['s1']:g}, categoria "
-                     f"{av['categoria']}, classe {av['classe']}, S3 {av['s3']:g}, {len(casos)} casos (excentricidade "
+                     f"{av['categoria']}, classe {av['classe']}, S3 {av['s3']:g}, {len(tqs)} casos (excentricidade "
                      f"do Estructo {av.get('excentricidade', 0):g} %)")
         p_delta = analise.get("p_delta") == "sempre"
         ed.model.secondOrderEfect = 1 if p_delta else 0
@@ -450,14 +474,15 @@ class Montador:
         for op in ops:
             tipo = op[0]
             if tipo == "pilar":
-                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, k, topo, rel = op
+                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, k, topo, rel, nasce_em = op
                 if k:
                     self._secao_nova(pilares[nome], k, sec, b, h, ang, centro, nome, de, ate, rel)
                     continue
                 dados = modelo.current.globalColumnData.columnData
                 self._geometria(dados.columnGeometry, dados.columnPolygon if sec == "P" else None, sec, b, h, ang, rel)
                 dados.columnInsertion.insertionType = 0                      # pelo centro
-                dados.columnStarts = M.COLUMNSTART_NASCEDIRT
+                # onde o pilar nasce, pelo apoio do Estructo (APOIOS_PILAR); o pilar de transição nasce em viga
+                dados.columnStarts = getattr(M, NASCE_TQS.get(nasce_em, "COLUMNSTART_NASCEDIRT"))
                 dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE}.get(trabalho, M.COLUMNUSE_COMPRESSAO)
                 self._ident(dados.columnIdent, num, tit)
                 f = piso(pl)

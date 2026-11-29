@@ -418,6 +418,16 @@ def test_montador_liga_o_vento_do_estructo_e_o_p_delta(tmp_path):
     mt.Montador(B, SimpleNamespace(), log=lambda s: None)._analise(ed, {"p_delta": "γz > 1,3"})
     assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0)) in [c for c in log if len(c) == 2]
     assert ("ed.model.secondOrderEfect", "=", 0) in log
+    # D-367: com excentricidade, dois casos por ângulo no TQS, +e e −e
+    log.clear()
+    com_e = {**analise, "vento": {**analise["vento"], "excentricidade": 7.5}}
+    mt.Montador(B, SimpleNamespace(), log=lambda s: None)._analise(ed, com_e)
+    chamadas = [c for c in log if len(c) == 2]
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 3, 1.0, 0, 4)) in chamadas
+    assert [c[1][:2] for c in chamadas if c[0] == "ed.loads.windloads.SetWindLoadCase"] == [(0, 1.3), (1, 1.3), (2, 1.2),
+                                                                                             (3, 1.2)]
+    assert [c[1][:5] for c in chamadas if c[0] == "ed.loads.windloads.AddWindEccentricity"] == [
+        (0, -1, -1, -1, 7.5), (1, -1, -1, -1, -7.5), (2, -1, -1, -1, 7.5), (3, -1, -1, -1, -7.5)]
 
 
 def test_pilar_poligonal_vai_com_os_vertices_relativos_ao_centro():

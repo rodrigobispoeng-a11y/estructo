@@ -10,14 +10,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from estructo_ui import expandir_ao_passar
-from estructo_ui.tema import CORES
+from estructo_ui.tema import CORES, TIPOGRAFIA
 from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
@@ -193,18 +193,17 @@ ETAPAS: tuple[Etapa, ...] = (
     Etapa(2, "Modelo", "pilar", (
         # Aba Modelo (D.2J, pedido de 07/11/2026, MOD-03): como a aba Modelo do modelador do TQS
         AbaRibbon("Modelo", (
-            GrupoRibbon("Pavimentos", (_g("modelo.pavimento_atual", "Pavimento atual", "pavimento_atual",
-                                          palavras=("planta de trabalho", "nível")),
-                                       _p("modelo.pavimento_acima", "Pavimento acima", "pavimento_acima"),
-                                       _p("modelo.pavimento_abaixo", "Pavimento abaixo", "pavimento_abaixo"),
-                                       _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
+            # IU.7 (Eng. Rodrigo, 28/11/2026): o pavimento de trabalho se troca só no combo da barra superior e na
+            # linha de contexto do modelador (combo e setas ↑↓); «Pavimento atual/acima/abaixo» saíram do ribbon e
+            # continuam como comandos (comandos.COMANDOS_EXTRAS), para a busca, os atalhos e as setas
             GrupoRibbon("Planta", (_g("modelagem.referencia", "Referência externa", "referencia_externa",
                                       palavras=("DWG", "IFC", "arquitetura", "xref")),
                                    _p("modelo.referencias_visiveis", "Ligar/desligar referências", "referencias_visiveis"),
                                    _p("modelagem.copiar_planta", "Copiar planta", "copiar_planta",
                                       palavras=("entre pavimentos", "replicar")),
                                    _p("modelo.transformacao_global", "Transformação global", "transformacao_global",
-                                      palavras=("mover planta", "rodar planta")))),
+                                      palavras=("mover planta", "rodar planta")),
+                                   _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
             GrupoRibbon("Elementos", (_p("modelagem.numeracao", "Renumerar", "renumerar", palavras=("numeração",)),
                                       _p("modelagem.padrao_titulos", "Padrão de títulos", "padrao_titulo",
                                          palavras=("prefixo", "sufixo", "nomenclatura", "nome")),
@@ -485,7 +484,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                             palavras=("gama z", "γz", "alfa")),), ("gama_z_nos_fixos",) + RIGIDEZ),
         )),
     )),
-    Etapa(5, "Dimensionamento", "viga", (
+    Etapa(5, "Dimensionamento", "dimensionar_vigas", (
         _dimensionamento("vigas", "Vigas", "viga", COEFICIENTES + ("flecha_denominador",)),
         _dimensionamento("pilares", "Pilares", "pilar", COEFICIENTES),
         _dimensionamento("lajes", "Lajes", "laje", COEFICIENTES + ("flecha_denominador",)),
@@ -495,7 +494,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "cabos", palavras=("cordoalha",)),)),),
             "protensao"),
     )),
-    Etapa(6, "Armaduras", "viga", (
+    Etapa(6, "Armaduras", "armaduras", (
         AbaRibbon("Editor", (
             GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),
                                    # P.15a: os detalhes de todos os elementos do edifício pelas aplicações
@@ -644,7 +643,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
         )),
     )),
-    Etapa(10, "Protensão", "viga", (
+    Etapa(10, "Protensão", "cabos", (
         AbaRibbon("Vigas protendidas", (
             # ids próprios: a protensão dentro do edifício segue em Dimensionamento › Protensão
             GrupoRibbon("Criar", (_g("protensao_isolada.viga", "Viga isolada", "viga_isolada",
@@ -723,6 +722,10 @@ ETAPAS = ETAPAS + (
 )
 
 COMANDO_MODIFICAR = "comando.modificar"   # comum às abas "Colocar": encerra o comando ativo
+
+# IU.1 (28/11/2026): seleção destes tipos na árvore mostra a aba contextual sem trazê-la à frente; a aba da etapa,
+# com os comandos de trabalho, continua ativa (o edifício fica selecionado quase sempre depois de abrir o projeto)
+CONTEXTO_SEM_FRENTE = frozenset({"edificio", "pavimento", "material", "secao"})
 
 # Comandos de elemento: só na aba contextual (3.5); o mecanismo entra na D.2B.3.
 CONTEXTUAIS: tuple[AbaContextual, ...] = (
@@ -969,7 +972,13 @@ class _LinhaSemAperto(QHBoxLayout):
         super().setGeometry(retangulo)
 
 
-ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas
+ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas (texto de 9 pt)
+
+
+def altura_ribbon() -> int:
+    """IU.3: a altura cresce com o tamanho do texto das Configurações (rótulo em duas linhas, três botões pequenos
+    empilhados e o nome do grupo); 9 pt é a altura de antes."""
+    return ALTURA_RIBBON + 9 * max(TIPOGRAFIA.tamanho_base_pt - 9, 0)
 
 
 class Ribbon(QTabWidget):
@@ -1002,7 +1011,7 @@ class Ribbon(QTabWidget):
         self.ligadas: set[str] | None = None   # None: sem projeto, tudo à vista
         self._funcionalidade_do_botao = {i.id: i.funcionalidade for e in etapas for a in e.abas
                                          for g in a.grupos for i in g.itens if i.funcionalidade}
-        self.setFixedHeight(ALTURA_RIBBON)
+        self.setFixedHeight(altura_ribbon())
         # Ribbon minimizado (D.2R): só a linha de abas; duplo clique numa aba (ou Ctrl+F1) alterna.
         # Uma aba contextual abre o painel enquanto estiver à vista, como no Revit.
         self.minimizado = False
@@ -1025,6 +1034,12 @@ class Ribbon(QTabWidget):
         # recolhimento, não pode disparar outro ajuste (evita ciclo de layout)
         if evento.size().width() != evento.oldSize().width():
             self.ajustar_grupos()
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().showEvent(evento)
+        # IU.6 (28/11/2026): o ajuste feito antes de a janela aparecer mede o layout ainda sem tamanho e recolhia
+        # todos os grupos na tela inicial; ao aparecer, mede de novo com a largura real
+        QTimer.singleShot(0, self.ajustar_grupos)
 
     def ajustar_grupos(self, largura: int | None = None) -> None:
         """Recolhe grupos da direita para a esquerda até a aba atual caber na largura (nenhum rótulo cortado)."""
@@ -1074,7 +1089,7 @@ class Ribbon(QTabWidget):
 
     def _ajustar_altura(self) -> None:
         recolhido = self.minimizado and self.contexto_atual is None
-        self.setFixedHeight(self.tabBar().sizeHint().height() if recolhido else ALTURA_RIBBON)
+        self.setFixedHeight(self.tabBar().sizeHint().height() if recolhido else altura_ribbon())
 
     def _pagina(self, aba: AbaRibbon) -> QWidget:
         pagina = QWidget()
@@ -1166,7 +1181,9 @@ class Ribbon(QTabWidget):
         self.etapa_atual = numero
         contexto, self.contexto_atual = self.contexto_atual, None
         self._aba_antes_do_contexto = 0
-        self.mostrar_contexto(contexto)   # a seleção continua; a aba contextual também
+        # a seleção continua e a aba contextual também, mas a etapa abre na primeira aba dela (IU.1, 28/11/2026):
+        # antes, com o edifício selecionado, toda etapa abria em «Modificar | Edifício», escondendo os comandos
+        self.mostrar_contexto(contexto, ativar=False)
         self.blockSignals(False)
         self.currentChanged.emit(self.currentIndex())
 
@@ -1175,9 +1192,11 @@ class Ribbon(QTabWidget):
     def rotulo_contextual(nome: str) -> str:
         return f"Modificar | {nome}"
 
-    def mostrar_contexto(self, tipo: str | None) -> None:
-        """Mostra a aba `Modificar | <tipo>` à direita e a deixa à frente; `None` tira a aba e
-        volta à aba em que o usuário estava."""
+    def mostrar_contexto(self, tipo: str | None, ativar: bool | None = None) -> None:
+        """Mostra a aba `Modificar | <tipo>` à direita; `None` tira a aba e volta à aba em que o usuário estava.
+
+        A aba vai à frente só com `ativar` (padrão: os tipos fora de `CONTEXTO_SEM_FRENTE`: elementos e comandos de
+        colocar). Edifício, pavimento, material e seção aparecem à direita sem tirar a aba da etapa (IU.1)."""
         if tipo is not None and tipo not in self._contextuais:
             tipo = None
         if tipo == self.contexto_atual:
@@ -1192,8 +1211,12 @@ class Ribbon(QTabWidget):
         contextual, pagina = self._contextuais[tipo]
         self._aba_antes_do_contexto = self.currentIndex()
         indice = self.addTab(pagina, self.rotulo_contextual(contextual.nome))
-        self.tabBar().setTabTextColor(indice, QColor(CORES.petroleo))
-        self.setCurrentIndex(indice)
+        # IU.6: petroleo_aba (o tom do sublinhado da aba ativa), que no tema escuro é claro o bastante para ler
+        self.tabBar().setTabTextColor(indice, QColor(CORES.petroleo_aba))
+        if ativar is None:
+            ativar = tipo not in CONTEXTO_SEM_FRENTE
+        if ativar:
+            self.setCurrentIndex(indice)
 
     def nomes_das_abas(self) -> list[str]:
         return [self.tabText(i) for i in range(self.count())]

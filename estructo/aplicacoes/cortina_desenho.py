@@ -110,7 +110,7 @@ def dados_do_trecho(cortina, trecho, seg: dict, cota_planta: float) -> dict:
 
 
 def _longarinas_do_trecho(trecho, seg: dict) -> list[dict]:
-    """P.6h8d: a armação de cada longarina (`fundacoes.cortinas.longarina`, D-721), serializável."""
+    """P.6h8d: a armação de cada longarina (`fundacoes.cortinas.longarina`, D-781), serializável."""
     from dataclasses import asdict
 
     from estructo.fundacoes.cortinas import longarina as lg
@@ -120,7 +120,7 @@ def _longarinas_do_trecho(trecho, seg: dict) -> list[dict]:
 
 
 def posicoes_nas_juntas(posicoes, s: float, n: int, tipologia: str) -> list[float]:
-    """D-720 (Eng. Rodrigo, 28/11/2026, depois do 3D de armaduras): o tirante passa na junta entre estacas, não pela
+    """D-780 (Eng. Rodrigo, 28/11/2026, depois do 3D de armaduras): o tirante passa na junta entre estacas, não pela
     gaiola de uma delas: na justaposta e na espaçada, no meio do vão entre eixos ((k + ½)·s); na secante, no eixo da
     primária (k ímpar, sem armadura). Cada posição L/n do motor vai à junta mais perto (no empate, a de antes), sem
     repetir."""
@@ -283,7 +283,7 @@ def _faixa(p0, p1, meia: float) -> list:
 
 def face_interna_longarina(raio_estaca: float) -> float:
     """x da face interna da longarina no corte (0 no eixo das estacas, escavação para −x): EMBUTIMENTO_LONGARINA para
-    dentro da face da estaca (D-720)."""
+    dentro da face da estaca (D-780)."""
     from estructo.fundacoes.cortinas.motor.cortina.tirantes import EMBUTIMENTO_LONGARINA
     return -max(float(raio_estaca) - EMBUTIMENTO_LONGARINA, 0.0)
 
@@ -296,7 +296,7 @@ def _tirante_no_corte(f: sd._Folha, tir: dict, topo: float, x_face: float, x_sol
     u = (math.cos(al), -math.sin(al))
     y = topo - tir["z"]
     lg = tir.get("longarina")
-    if lg:                                    # longarina: centrada na linha, entrando 10 cm na estaca (D-720)
+    if lg:                                    # longarina: centrada na linha, entrando 10 cm na estaca (D-780)
         xi = face_interna_longarina(raio_estaca)
         _concreto(f, [(xi - lg["b"], y - lg["h"] / 2), (xi, y - lg["h"] / 2), (xi, y + lg["h"] / 2),
                       (xi - lg["b"], y + lg["h"] / 2)])
@@ -561,7 +561,7 @@ def documento_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
     armadura = arm.Armadura(n_barras=int(a["n"]), phi_l_mm=float(a["diameter"]),
                             phi_t_mm=float(a["espiral"]["diameter"]), s_cm=round(float(a["espiral"]["passo"]) * 100, 6),
                             cobrimento_cm=round(float(a["cobrimento"]) * 100, 6),
-                            # D-720: a armadura para no cobrimento da ponta (antes ia até ela, sem cobrimento)
+                            # D-780: a armadura para no cobrimento da ponta (antes ia até ela, sem cobrimento)
                             comprimento_m=round(float(d["comprimento_estaca"]) - float(a["cobrimento"]), 6))
     ra = arm.verificar(res, armadura, par, arm.Cargas())
     doc = de.documento_de_resultado(res, ra, par, _armadas(d), f"{nome} ESTACAS", ESCALA_ESTACA,
@@ -719,7 +719,7 @@ def longarina(d: dict, a: dict, nome: str | None = None):
     longarina é detalhada igual uma viga convencional, com os respectivos ajustes necessários»), como a viga de
     coroamento: as estacas do trecho como apoios inteiros (a longarina vai da face externa da primeira estaca à da
     última, (n − 1)·s + D, como a viga de coroamento cobre as estacas das pontas; o motor quantifica o concreto em L,
-    item 8.54) e a armação de `fundacoes.cortinas.longarina` (D-721):
+    item 8.54) e a armação de `fundacoes.cortinas.longarina` (D-781):
     as duas barras de canto de cima e de baixo e as intermediárias das faces verticais como pele, retas de cobrimento a
     cobrimento; estribos fechados de 2 ramos. Elemento «<nome>-L<k>»."""
     elemento = f"{nome or d['nome']}-L{a['linha']}"

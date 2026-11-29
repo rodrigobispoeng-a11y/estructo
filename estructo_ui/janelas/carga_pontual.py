@@ -16,6 +16,7 @@ from estructo.modelo.casos_carga import CODIGOS_PADRAO, casos_do_edificio
 from estructo.unidades import de_interna, formatar_numero, ler_numero, para_interna, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 GRANDEZAS = ("forca", "forca", "forca", "momento", "momento")
 DICAS = {"FX": "força na direção +x da planta", "FY": "força na direção +y da planta",
@@ -86,7 +87,7 @@ class JanelaCargaPontual(QDialog):
         coluna.addLayout(grade)
         nota = QLabel("FZ positiva para baixo. A carga vai ao pilar, à viga ou à laje sob o ponto, nesta ordem.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

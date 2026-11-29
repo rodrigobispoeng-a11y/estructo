@@ -19,6 +19,7 @@ from estructo.processamento import (
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Grupo", "Situação", "Motivo")
 
@@ -87,7 +88,7 @@ class JanelaProcessamento(QDialog):
         aviso = QLabel("Processar roda o pórtico, as grelhas e vigas, os pilares e as fundações numa janela de "
                        "andamento, sem travar a tela; os demais grupos ainda não têm execução.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("Processar")
@@ -154,6 +155,6 @@ class JanelaProcessamento(QDialog):
         if plano.bloqueio:
             partes.insert(0, plano.bloqueio)
         self.resumo.setText(" ".join(partes))
-        self.resumo.setStyleSheet(f"color:{CORES.vermelho if plano.bloqueio else CORES.texto};")
+        pintar(self.resumo, lambda: f"color:{CORES.vermelho if plano.bloqueio else CORES.texto};")
         self.barra.botao_aplicar.setEnabled(plano.pode_rodar)
         self.barra.motivo.setText("Processamento bloqueado" if plano.bloqueio else "")

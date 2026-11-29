@@ -471,3 +471,23 @@ def test_avisa_carga_de_laje_que_o_tqs_arredonda():
 def test_lote_desenha_a_grelha_antes_de_extrair():
     """Rodada base de 29/11/2026: com gridDraw=0 o lote da V26 parava na extração da grelha (FGREEXT)."""
     assert mt.PROCESSAMENTO["gridDraw"] == 1 and mt.PROCESSAMENTO["gridExtr"] == 1
+
+
+def test_lote_com_vigas_pela_grelha_desliga_a_transferencia_do_portico(tmp_path):
+    """T.12b2: com --vigas-grelha o lote vai com frameBeamsTrnsf=0 (vigas só com os esforços da grelha)."""
+    tarefas = []
+
+    class Job:
+        def EnterTask(self, t):
+            tarefas.append(t)
+
+        def Execute(self):
+            pass
+
+    E = SimpleNamespace(Job=Job, TaskFolder=lambda *a: ("pasta", a), TaskGlobalProc=lambda **k: k)
+    E.TaskFolder.FOLDER_FRAMES = 0
+    mt.processar(E, "EST-T", None, vigas_grelha=True)
+    assert tarefas[-1]["frameBeamsTrnsf"] == 0 and tarefas[-1]["gridDraw"] == 1
+    tarefas.clear()
+    mt.processar(E, "EST-T")
+    assert tarefas[-1]["frameBeamsTrnsf"] == 1

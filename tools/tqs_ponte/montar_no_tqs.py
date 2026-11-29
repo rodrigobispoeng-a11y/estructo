@@ -349,7 +349,8 @@ class Montador:
             exc = float(av.get("excentricidade") or 0.0)
             # D-367 (8 casos, +e e −e por direção): no TQS, dois casos por ângulo, cada um com uma excentricidade
             # porcentual em todos os pisos e pilares (AddWindEccentricity com -1; largura, força, S2 e momento em 0 =
-            # calculados pelo TQS: HIPÓTESE a conferir na listagem de vento da 1ª rodada com excentricidade)
+            # calculados pelo TQS; conferido na rodada de fronteira de 29/11/2026: o torsor pelas reações dá e = 7,51 % da
+            # largura a 90° e 7,6 % a 0°, com +e no 1º caso de cada ângulo)
             tqs = [(c, s) for c in casos for s in ((+1, -1) if exc > 0 else (0,))]
             vento.SetWindLoadParametersNBR(float(av["v0"]), float(av["s1"]), RUGOSIDADE_TQS[av["categoria"]],
                                            float(av["s3"]), "ABC".index(av["classe"]), len(tqs))
@@ -555,20 +556,22 @@ PROCESSAMENTO = dict(floorPlan=2, slabs=1, beams=2, columnsData=1, columns=1, co
 MONTADO = "tqs_edificio.json"
 
 
-def processar(TQSExec, nome: str, pasta_tqs=None):
+def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
     """Processamento global do edifício novo pelo gerenciador do TQS em lote: plantas, grelha, pórtico, vigas
     (dimensionamento: RELGER), pilares (LISPIL) e fundações (BLOCO.LST), as listagens que o «Comparar resultados» lê.
 
     O `Job` grava o GERENCIADOR.DAT na pasta ATUAL, e o pacote TQS muda a pasta atual para a do último pavimento
     montado (1ª rodada na V26, 28/11/2026: o arquivo foi parar em «Reservatório»); por isso entra antes na raiz do
-    edifício novo. Devolve o texto do ERROS.TXT que o gerenciador gravou nesta rodada, ou None se não houve erro."""
+    edifício novo. Devolve o texto do ERROS.TXT que o gerenciador gravou nesta rodada, ou None se não houve erro.
+    `vigas_grelha` (T.12b2): as vigas ficam com os esforços da grelha, só verticais (frameBeamsTrnsf=0: sem a
+    transferência dos esforços do pórtico para as vigas; conferir no cabeçalho do VGESFS.LST)."""
     import time
     desde = time.time() - 1.0
     if pasta_tqs:
         os.chdir(pasta_tqs)
     job = TQSExec.Job()
     job.EnterTask(TQSExec.TaskFolder(nome, TQSExec.TaskFolder.FOLDER_FRAMES))
-    job.EnterTask(TQSExec.TaskGlobalProc(**PROCESSAMENTO))
+    job.EnterTask(TQSExec.TaskGlobalProc(**{**PROCESSAMENTO, **({"frameBeamsTrnsf": 0} if vigas_grelha else {})}))
     job.Execute()
     return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
 
@@ -624,6 +627,8 @@ def main(argv=None) -> int:
     ap.add_argument("--tudo", action="store_true", help="o mesmo que --gravar --processar")
     ap.add_argument("--manter-criterios", action="store_true",
                     help="não forçar modelo IV e vento desligado (padrão de comparação, D-658)")
+    ap.add_argument("--vigas-grelha", action="store_true",
+                    help="vigas com os esforços da grelha, sem os do pórtico (T.12b2: comparar com o Estructo)")
     args = ap.parse_args(argv)
     if args.tudo:
         args.gravar = args.processar = True
@@ -644,7 +649,8 @@ def main(argv=None) -> int:
     erro = None
     if args.processar:
         print("processando no TQS (lote)...")
-        erro = processar(TQSExec, nome, pasta_tqs)
+        erro = (processar(TQSExec, nome, pasta_tqs, vigas_grelha=True) if args.vigas_grelha
+                else processar(TQSExec, nome, pasta_tqs))
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
     if erro:
         print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"

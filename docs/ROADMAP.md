@@ -1229,14 +1229,46 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       cálculo; nada entra no projeto
     - [x] P.12b2 Viga alavanca isolada: o editor do P.6a4 fora do modelo, com a armadura informada e o título «não
       dimensionada»; o dimensionamento entra quando o motor da viga alavanca existir (G04T/G10A)
-    - [ ] P.12b3 Muro de arrimo isolado (motor do MuroCalc): depois do P.6c8d, reaproveitando a janela «Calcular muro»
-      como a sapata reaproveita a do P.6i3d5b
-    - [ ] P.12b4 Punção isolada (espera o motor do P.6d1)
+    - [x] P.12b3 Muro de arrimo isolado (motor do MuroCalc): depois do P.6c8d, reaproveitando a janela «Calcular muro»
+      como a sapata reaproveita a do P.6i3d5b (28/11/2026: `fundacoes.muros.calculadora` monta o edifício provisório
+      e chama `central.calcular_muro`; `janelas/calculadora_muro.py` com a lateral em seções, a janela de cálculo
+      embutida e «Abrir no editor de armaduras»; oráculo T1 do MuroCalc; 15 testes)
+    - [x] P.12b4 Punção isolada (espera o motor do P.6d1) (28/11/2026: `puncao.calculadora` monta a `Entrada` do
+      CalcPunc com esforços característicos e γf, e o resultado num `PuncaoPilar`; `janelas/calculadora_puncao.py` com
+      Resumo, Memória do CalcPunc e o Detalhe do modelo; oráculo Melges 1995 ex. 4.1; 17 testes)
+    - [x] P.12b5 Punção isolada: armadura positiva informada (colapso progressivo, 19.5.4) (28/11/2026: Ø e
+      espaçamento nas duas direções, `Laje.pos_x/pos_y` do CalcPunc; oráculo 19.5.4 à mão; 3 testes)
+    - [x] P.12b6 Punção isolada: pilar em L e aberturas na laje (28/11/2026: abas tx, ty e reentrância do CalcPunc,
+      D29–D37; aberturas retangulares no sistema do pilar; oráculo [C] u0 e u(C′) do L à mão; 7 testes)
+    - [x] P.12b7 Muro isolado: etapas construtivas e camadas do aterro (28/11/2026: `EtapaIsolada` com o NA do fundo
+      da base e as `CamadaAterro` do modelo, validações do modelo; oráculos [C] FS tombamento e deslizamento à mão de
+      uma etapa parcial e de duas camadas; tabelas na lateral; 9 testes)
   - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada
       por caso (G, Q, vento 0° e 90°) e o visualizador do Q.8a (frente de blocos)
     - [x] P.12c-pilar Calculadora de pilar isolado (U.12e, frente de pilares)
+    - [x] P.12c-estaca Calculadora de estaca isolada (28/11/2026): sondagem (camadas e SPT) e estaca do FundaCalc
+      (`fundacoes.estacas.calculadora`, motor do Q.9g2), tabela Aoki-Velloso, Décourt-Quaresma, Teixeira e estrutural,
+      Padm adotada e avisos do app (`janelas/calculadora_estaca.py`; botão `calculadora.estaca`; oráculo [C] do
+      FundaCalc; 11 testes)
+    - [x] P.12c-estaca2 Armadura e detalhe na calculadora de estaca (28/11/2026): armadura mínima que atende e as
+      verificações do FundaCalc (`armadura.armadura_minima`/`verificar`) com a carga de projeto, e o detalhe do DXF do
+      FundaCalc (`estacas.detalhe.documento_de_resultado`), em abas; pré-moldada recusada (fabricante); 3 testes
+    - [x] P.12c-laje Calculadora de laje maciça retangular isolada (28/11/2026): edifício provisório com 4 vigas de
+      bordo e a laje, processado pela grelha e pelo dimensionamento das lajes do modelo (`lajes.calculadora`,
+      `janelas/calculadora_laje.py`; oráculo [C] viga biapoiada λ = 4 da fatia 1 de lajes; 7 testes)
+    - [x] P.12c-laje2 Lados contínuos na calculadora de laje (28/11/2026): laje vizinha igual espelhada na mesma
+      grelha (D-890, não é engaste perfeito); oráculos [C] viga contínua de dois vãos q·L²/8 sem plastificação e
+      método das forças com EI/40 (fatia 3 de lajes); caixas por lado na tela; 6 testes
+    - [x] P.12c-laje3 Lado contínuo como engaste perfeito, à escolha (decisão do Eng. Rodrigo de 28/11/2026, D-890):
+      vizinha igual sem a plastificação da grelha; oráculo [C] engastada-apoiada q·L²/8 (Timoshenko); 3 testes
+    - [x] P.12c-escada Motor da escada lisa e calculadora (28/11/2026): lance biapoiado em projeção como laje em uma
+      direção (`aplicacoes/escada_lisa_calculo.py`, hipóteses no D-891), flexão, distribuição e VRd1; botão
+      `calculadora.escada`; oráculo [C] cálculo manual passo a passo no teste; 7 testes
+    - [x] P.12c-escada2 Escada lisa: patamar no pé ou no topo e flecha (17.3.2.1, motor de ELS das vigas, β da
+      deformada por trecho); hipóteses 6 e 7 do D-891; oráculos [C] reações e Mmáx com patamar, flecha do lance à mão;
+      4 testes novos
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,

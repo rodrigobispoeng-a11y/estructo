@@ -194,7 +194,8 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
         vistas.add(chave)
         contagem[finalidade] = contagem.get(finalidade, 0) + 1
         nome = f"{sigla[finalidade]}{contagem[finalidade]}" + (" (permanentes favoráveis)" if favoravel else "")
-        car = Carregamento(nome, _soma(por_nome, fat, pilares), com_peso_proprio, pp)
+        car = Carregamento(nome, _soma(por_nome, fat, pilares), com_peso_proprio, pp,
+                           fator_solo=0.0 if favoravel else None)   # D-206/D-700: sem o solo na favorável
         saida.append(Combinacao(nome, finalidade, parcelas, car, horizontal))
     return saida, avisos
 

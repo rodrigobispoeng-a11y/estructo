@@ -667,6 +667,9 @@ class BlocoEstacas:
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    # Q.4d (D-700): altura de solo sobre o topo do bloco, m; None = o desnível do topo abaixo da planta (o terreno na
+    # cota da planta da fundação)
+    altura_solo: float | None = None
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""

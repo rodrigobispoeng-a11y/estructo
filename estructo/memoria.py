@@ -156,6 +156,9 @@ def limpar(texto: str) -> str:
     t = str(texto or "")
     for r in _INTERNOS:
         t = r.sub("", t)
+    # a pontuação que sobrou da referência tirada: «(cálculo isolado, D-362)» → «(cálculo isolado)», «()» some
+    t = re.sub(r"\s*[,;]\s*\)", ")", t)
+    t = re.sub(r"\s*\(\s*\)", "", t)
     return re.sub(r"\s{2,}", " ", t).strip(" ,;")
 
 

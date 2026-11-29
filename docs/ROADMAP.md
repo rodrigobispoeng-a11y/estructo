@@ -612,8 +612,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] M.2c2 Espelhar, matriz, dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos
     - [x] M.2c3 Recursos `estructo://projeto/...` e pedido composto (uma ação só)
     - [x] M.2c4 `capturar_vista` e ponte `estructo-mcp-ponte`
-- [ ] M.2d Sobras do M.2: imagem da tela pela IA (PNG da planta e do 3D como o engenheiro vê, pela borda Qt),
-  envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator (meta 100 ms do ADR)
+- [x] M.2e Pilar em L, U, T e circular pela IA (`criar_pilar` com `forma` e `abas`, as formas do lançamento)
+- [ ] M.2d Sobras do M.2: envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator
+  (meta 100 ms do ADR)
+  - [x] M.2d1 `capturar_tela` (PNG da janela, da planta do modelador ou do 3D como o engenheiro vê, pela borda Qt)
 
 - [ ] M.3 Processamento e resultados pela IA (PLANEJAMENTO 10.1, depois do G04; D-870)
   - [x] M.3a Sem tela: `processar` (global pelos motores validados, sem detalhamento, sem mexer no modelo) e
@@ -623,7 +625,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     Central pelo mesmo caminho do Processar; cada ferramenta da IA na barra de estado e na «Atividade da IA» do painel
   - [x] M.3c Resultados por elemento: `tabela_resultados` (vigas, pilares, sapatas, blocos) e `resultado_elemento`,
     as mesmas linhas das telas «Resultados de …» (armadura, esforços de cálculo, verificações), forças em tf
-- [ ] M.4 Documentação pela IA (depois do G11A): detalhar elementos, listar e emitir folhas (DXF e PDF)
+- [ ] M.4 Documentação pela IA (liberada antes do G11A pelo Eng. Rodrigo em 28/11/2026, revendo a D-08): detalhar elementos,
+  listar e emitir folhas (DXF e PDF)
+  - [x] M.4a `listar_detalhes`, `listar_folhas` e `detalhar_elementos` (o «Detalhar elementos» pelo mesmo crivo, com
+    a armação do último `processar` quando o modelo não mudou; folha emitida não é refeita, D-871)
+  - [ ] M.4b `emitir_folhas` (DXF e PDF, revisão nova; só com aceite do engenheiro: não se desfaz)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do

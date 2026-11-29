@@ -167,6 +167,18 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     ocorrencias = [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]
     esforcos = [lt.esforco_do_solver(snap, resultados, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                 for k in ocorrencias]
+    enrijecido = getattr(portico, "enrijecido", None)
+    if enrijecido is not None:
+        # S.13b2 (D-996): com pilar que nasce em viga, as vigas tomam também os diagramas do pórtico com as vigas de
+        # transição enrijecidas (MULETR do TQS), e o dimensionamento, a envoltória dos dois, como o TQS: a viga de
+        # transição ganha no enrijecido; as de cima, que «penduram» o pilar, no elástico
+        s2, r2 = enrijecido
+        extras = [lt.esforco_do_solver(s2, r2, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
+                  for k in ocorrencias]
+        esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (transição enrijecida)")
+                                                            for d in x.diagramas),
+                            avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
+                    for e, x in zip(esforcos, extras)]
     if len(esforcos) == 1:
         return esforcos[0]
     diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")

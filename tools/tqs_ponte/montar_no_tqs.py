@@ -286,7 +286,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
 
 # --- execução no TQS (só com --gravar) -------------------------------------------------------------------------------
 
-RUGOSIDADE_TQS = {"I": 0, "II": 1, "III": 2, "IV": 3}
+# categoria de rugosidade da NBR 6123 como o TQS guarda (I..V = 1..5): o CARRPOR.DAT que o próprio TQS gravou no
+# Mod-Padrão (categoria IV) traz 4; com 0..3 a rodada base de 29/11/2026 saiu na III (CARRPOR «3 // Rugosidade»)
+RUGOSIDADE_TQS = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 
 
 class Montador:
@@ -338,9 +340,9 @@ class Montador:
             vento.SetWindLoadParametersNBR(v0, s1, rug, s3, classe, 0)
             self.log("critérios de comparação: modelo IV, sem vento (D-658)")
         else:
-            # TQS: rugosidade I..IV = 0..3 e classe A..C = 0..2 (manual, TQSBuild.loads.windloads)
+            # TQS: rugosidade I..V = 1..5 (CARRPOR.DAT) e classe A..C = 0..2 (manual, TQSBuild.loads.windloads)
             if av["categoria"] not in RUGOSIDADE_TQS:
-                raise RuntimeError(f"categoria de rugosidade {av['categoria']} não existe no TQS (só I a IV)")
+                raise RuntimeError(f"categoria de rugosidade {av['categoria']} não existe no TQS (só I a V)")
             casos = av["casos"]
             if any(c.get("ca") is None for c in casos):
                 raise RuntimeError("vento: informe o Ca de cada caso no Estructo; o TQS precisa dele em cada direção")

@@ -392,7 +392,8 @@ def test_ida_leva_os_apoios_escolhidos_pelo_nome():
 # --- rodadas de validação (29/11/2026): tipos de análise e pilar poligonal ------------------------------------------
 
 def test_montador_liga_o_vento_do_estructo_e_o_p_delta(tmp_path):
-    """Com as ações horizontais ligadas no Estructo, o TQS recebe os mesmos casos de vento (V0, S1, rugosidade IV = 3,
+    """Com as ações horizontais ligadas no Estructo, o TQS recebe os mesmos casos de vento (V0, S1, rugosidade IV = 4,
+    como no CARRPOR.DAT que o TQS grava,
     classe A = 0, S3 e o Ca de cada ângulo) e o P-Δ quando o critério é «sempre» (manual, TQSBuild.loads.windloads e
     model.secondOrderEfect). Sem vento: zero casos (D-658)."""
     log: list = []
@@ -407,7 +408,7 @@ def test_montador_liga_o_vento_do_estructo_e_o_p_delta(tmp_path):
                                    {"angulo": 0.0, "ca": 1.2, "cota_inicial": None}]}}
     m.edificio("EST-T", "MODELO", [("planta", "Fundação", 0.0, 1, 1, None)], analise)
     chamadas = [c for c in log if len(c) == 2]
-    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 3, 1.0, 0, 2)) in chamadas
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 4, 1.0, 0, 2)) in chamadas
     assert ("ed.loads.windloads.SetWindLoadCase", (0, 1.3, 90.0, 0, 0.0)) in chamadas
     assert ("ed.loads.windloads.SetWindLoadCase", (1, 1.2, 0.0, 0, 0.0)) in chamadas
     assert ("ed.model.secondOrderEfect", "=", 1) in log
@@ -423,7 +424,7 @@ def test_montador_liga_o_vento_do_estructo_e_o_p_delta(tmp_path):
     com_e = {**analise, "vento": {**analise["vento"], "excentricidade": 7.5}}
     mt.Montador(B, SimpleNamespace(), log=lambda s: None)._analise(ed, com_e)
     chamadas = [c for c in log if len(c) == 2]
-    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 3, 1.0, 0, 4)) in chamadas
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 4, 1.0, 0, 4)) in chamadas
     assert [c[1][:2] for c in chamadas if c[0] == "ed.loads.windloads.SetWindLoadCase"] == [(0, 1.3), (1, 1.3), (2, 1.2),
                                                                                              (3, 1.2)]
     assert [c[1][:5] for c in chamadas if c[0] == "ed.loads.windloads.AddWindEccentricity"] == [

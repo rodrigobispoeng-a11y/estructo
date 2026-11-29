@@ -163,7 +163,7 @@ def test_global_grava_a_copia_antes_de_calcular(qtbot, tmp_path, monkeypatch):
     jp.definir_projeto(Projeto(obra=Obra("G")))
     _alterar(jp)
     chamadas = []
-    monkeypatch.setattr(jp, "salvar_recuperacao", lambda: chamadas.append(1))
+    monkeypatch.setattr(jp, "salvar_recuperacao", lambda **k: chamadas.append(k))
     jp.processar_global(("pilares",))                 # sem edifício: volta logo, mas depois da cópia? não
     assert chamadas == []                             # sem edifício não há cálculo nem cópia
     from estructo.modelo import Edificio
@@ -172,7 +172,7 @@ def test_global_grava_a_copia_antes_de_calcular(qtbot, tmp_path, monkeypatch):
     from estructo_ui.janelas import andamento
     monkeypatch.setattr(andamento.JanelaAndamento, "exec", lambda self: 0)
     jp.processar_global(("pilares",))
-    assert chamadas == [1]
+    assert chamadas == [{"forcar": True}]          # mesmo com uma janela modal aberta (o Processar de um diálogo)
 
 
 def test_abertura_com_copias_agenda_a_janela(qtbot, tmp_path, monkeypatch):

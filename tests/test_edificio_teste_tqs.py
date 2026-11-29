@@ -45,7 +45,11 @@ def test_plano_do_edificio_de_teste_no_tqs():
     p2 = [op for op in pil if op[2] == "P2"]
     assert [(op[6], op[10], op[11]) for op in p2] == [(30.0, "Fundação", "Piso 3"), (25.0, "Tipo", "Cobertura")]
     assert ("cruzamento", "Tipo", (750.0, 500.0), "V5", "V9") in ops
-    assert any("V5 (mais alta) recebe V9 (D-991)" in a for a in avisos)
+    assert not any("D-991" in a for a in avisos)          # apoio escolhido no Estructo, igual nos dois programas
+    proj_x = projeto_teste(d991=True)
+    ops_x, avisos_x = mt.plano(json.loads(json.dumps(ida.pacote(proj_x.edificios[0], proj_x))))
+    assert ("cruzamento", "Tipo", (750.0, 500.0), "V5", "V9") in ops_x
+    assert any("V5 (mais alta) recebe V9 (D-991)" in a for a in avisos_x)
 
 
 def _dentro(pt, pol):

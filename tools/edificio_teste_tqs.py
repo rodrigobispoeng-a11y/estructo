@@ -19,7 +19,7 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
 
 Nada aqui é projeto: são dados de entrada de teste.
 
-Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u]
+Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991]
 """
 from __future__ import annotations
 
@@ -52,8 +52,9 @@ def _cargas(laje: Laje) -> Laje:
     return laje
 
 
-def edificio_teste(l_u: bool = False) -> Edificio:
-    """`l_u`: P1 em L e P5 em U (rodada do CT-D6); sem ele, P1 e P5 são retangulares como os outros."""
+def edificio_teste(l_u: bool = False, d991: bool = False) -> Edificio:
+    """`l_u`: P1 em L e P5 em U (rodada do CT-D6); sem ele, P1 e P5 são retangulares como os outros. `d991`: o X
+    da V9 com a V5 sem apoio escolhido (a ponte aplica a D-991 no TQS; o Estructo ainda não)."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
     p1 = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
     p2 = Pavimento("Piso 2", 6.0, 3.0, "Tipo")
@@ -111,6 +112,10 @@ def edificio_teste(l_u: bool = False) -> Edificio:
         for k, x in enumerate(XS[1:-1], start=6):
             pav.vigas.append(Viga(f"V{k}", b=0.15, h=0.50, pontos=[(x, YS[0]), (x, YS[-1])]))
         pav.vigas.append(Viga("V9", b=0.15, h=0.40, pontos=[(7.5, YS[0]), (7.5, YS[-1])]))
+        if not d991:
+            # apoio escolhido no Estructo, o mesmo que a D-991 dá no TQS: sem ele o Estructo deixa o X sem apoio (a V9
+            # contínua de V1 a V2, Mk− 0 sobre a V5) e o TQS apoia a V9 na V5 (rodada base 4, 29/11/2026)
+            pav.vigas[-1].apoios = [next(v.id for v in pav.vigas if v.nome == "V5")]
         k = 1
         for x0, x1 in zip(XS, XS[1:]):
             for y0, y1 in zip(YS, YS[1:]):
@@ -125,9 +130,9 @@ def edificio_teste(l_u: bool = False) -> Edificio:
     return e
 
 
-def projeto_teste(p_delta: str = "nunca", l_u: bool = False) -> Projeto:
+def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False) -> Projeto:
     """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U."""
-    e = edificio_teste(l_u)
+    e = edificio_teste(l_u, d991)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
@@ -137,7 +142,7 @@ def projeto_teste(p_delta: str = "nunca", l_u: bool = False) -> Projeto:
 def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     destino = Path(args[0]) if args else DESTINO
-    proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv)
+    proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv, "--d991" in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

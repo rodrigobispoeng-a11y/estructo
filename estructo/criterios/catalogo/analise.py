@@ -163,6 +163,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
+    # D-188 (Eng. Rodrigo, cartão de 29/11/2026, «mudar a D-188»): no .POR do TQS a ligação flexível de 0,10 m fica
+    # perpendicular à viga (do nó da viga ao do pilar), e a rotação da viga no plano vertical passa pela TORÇÃO dela,
+    # GJ/L, com J ≈ 1,4·I (ajuste no Mod-Padrão, conferido no edifício de validação; sem regra escrita do TQS). No
+    # Estructo a ligação fica ao longo da viga, então a mesma rigidez entra na flexão vertical: I_ef = fator·I·G/E.
+    # 0 desliga (hipótese 2 antiga: I_ef = I).
+    DefinicaoCriterio("portico_p1_fator_torcao", "Pórtico: J/I da ligação P1 do TQS (rotação da viga pela torção da ligação; 0 = só a flexão)",
+                      "Pórtico espacial", 1.4, 0.0, 10.0, "adimensional",
+                      "critério de modelo (ajuste nos .POR do TQS V22/V26, D-188)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_j_pilar_poligonal", "Pórtico: constante de torção dos pilares poligonais (L, U, polígono), em m⁴",
                       "Pórtico espacial", 1.0e-5, 1.0e-12, 1.0, "inercia",
                       "critério de modelo (torção do pilar poligonal desprezada, CT-D1-0, D-180)",
@@ -365,6 +373,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
+    "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
     "portico_j_pilar_poligonal": ("Análise", "Pilares"),
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
     "portico_secao_t": ("Análise", "Vigas"),

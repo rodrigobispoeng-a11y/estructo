@@ -15,6 +15,7 @@ from estructo.modelo import Projeto
 from estructo.modelo.titulos import LOCAIS_NOTA, TIPOS_TITULO, PadraoTitulo, padrao_do_tipo
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Elemento", "Prefixo", "Primeiro nº", "Dígitos", "Sufixo", "Exemplo", "Nota", "Nota aparece em")
 
@@ -84,11 +85,11 @@ class JanelaPadroesTitulo(QDialog):
                       "número (101 → V101, V102…); o botão de próximo título usa o menor número livre a partir dele. "
                       "A nota acompanha o título na planta de fôrmas, no detalhamento ou nos dois.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.erros = QLabel()
         self.erros.setObjectName("errosPadroesTitulo")
-        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erros, lambda: f"color:{CORES.vermelho};")
         self.erros.setWordWrap(True)
         coluna.addWidget(self.erros)
         self.barra = BarraAplicarCancelar()

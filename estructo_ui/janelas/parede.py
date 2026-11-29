@@ -9,6 +9,7 @@ from estructo.cargas import alvenarias as alv
 from estructo.unidades import de_interna, formatar_numero, ler_numero, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class JanelaParede(QDialog):
@@ -35,7 +36,7 @@ class JanelaParede(QDialog):
         coluna.addLayout(form)
         self.fonte = QLabel()
         self.fonte.setWordWrap(True)
-        self.fonte.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.fonte, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.fonte)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

@@ -1016,9 +1016,23 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
             contorno = tuple((float(x), float(y)) for x, y in capitel)
             if len(contorno) < 3 or pg.area(_anti_horario(contorno)) <= pg.TOL_AREA:
                 continue
-            saida.append((f"{laje.id}#capitel:{k}", _anti_horario(contorno), pg.centroide(contorno),
+            saida.append((f"{laje.id}#capitel:{k}", _anti_horario(contorno), _ponto_do_rotulo_do_capitel(contorno),
                           f"CAPITEL h={_cm(laje.espessura)}"))
     return saida
+
+
+def _ponto_do_rotulo_do_capitel(contorno) -> Ponto:
+    """L.10n6 (D-505): o centroide do capitel em L cai no canto de dentro (o texto ficava sobre o contorno); no capitel
+    não retangular, o meio da maior faixa dele. Retangular ou de lado inclinado: o centroide."""
+    from estructo.lajes import nervurada as nv
+    try:
+        faixas = nv.retangulos_do_capitel(contorno, "x")
+    except nv.ErroNervurada:
+        return pg.centroide(contorno)
+    if len(faixas) <= 1:
+        return pg.centroide(contorno)
+    x0, y0, x1, y1 = max(faixas, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+    return ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
 
 
 LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta (círculo inteiro)

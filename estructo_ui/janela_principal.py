@@ -68,6 +68,7 @@ from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, Subs
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, atributos_do_projeto
+from estructo_ui.principal.licenca import LicencaMixin
 from estructo_ui.principal.recuperacao import RecuperacaoMixin
 from estructo_ui.principal.comum import (  # noqa: F401 — reexportados (testes e outras telas importam daqui)
     ALTURA_REVISAO_MM, ANOTACOES_DESENHO, AVISO_LAJE_PRESA, FORMAS_DESENHO, PREFIXO_DESENHO, TIPOS_SELECIONAVEIS,
@@ -292,7 +293,7 @@ class _RotuloUmaLinha(QLabel):
 # Item 10 da revisão de otimização (24/11/2026): seções da janela em módulos de `estructo_ui.principal`, cada uma um
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
-                      ProcessamentoMixin, RecuperacaoMixin, QMainWindow):
+                      ProcessamentoMixin, RecuperacaoMixin, LicencaMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         self.configuracoes = configuracoes or configuracoes_do_usuario()
@@ -3360,6 +3361,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         J.8 (pendência do G05A): replicar o tipo (mais repetições), mudar cota ou altura não recomeça: as plantas e os
         lances são os mesmos e o "desfazer tudo" do modelo volta ao edifício vazio. Menos repetições recomeça
         (hipótese conservadora: uma exceção guardada numa ocorrência que deixou de existir não teria onde voltar)."""
+        if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
+            return
         antes, repeticoes = self._assinatura_das_plantas(), self._repeticoes()
         self.pilha_configuracoes.push(comando)
         depois = self._repeticoes()
@@ -3436,6 +3439,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
+        if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
+            return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
@@ -3457,6 +3462,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo.contorno_lajes import ajustar_lajes
         if self.projeto is None or self.historico is None:
             raise ComandoRecusado("nenhum projeto aberto")
+        if self.modo_leitura:                          # G15.2: leitura e emissão (D-920)
+            raise ComandoRecusado("licença em modo de leitura e emissão; ative em Arquivo › Licença")
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None)
         if edificio is not None:
             diferenca = ajustar_lajes(edificio, diferenca)
@@ -4861,6 +4868,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.sobre", self.abrir_sobre)
+        r.definir_acao("programa.licenca", self.abrir_licenca)               # G15.2 (D-920)
+        r.bloqueadoPelaLicenca.connect(self.avisar_modo_leitura)
         r.definir_acao("programa.ajuda", self.abrir_ajuda_comandos)          # D-640: F1
         self.barra_topo.versao.clicked.connect(self._clicar_versao)
         r.definir_acao("programa.camadas", self.editar_camadas)
@@ -5105,7 +5114,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.menu_arquivo.setObjectName("menuArquivo")
         # 16/11/2026: o grupo Interface saiu da aba Ver; tema e layout ficam também à mão no Arquivo
         for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", "ver.tema",
-                    "janela.restaurar_layout", None, "programa.ajuda", "programa.sobre"):
+                    "janela.restaurar_layout", None, "programa.ajuda", "programa.licenca", "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:

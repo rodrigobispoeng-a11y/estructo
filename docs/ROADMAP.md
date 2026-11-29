@@ -2223,8 +2223,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.4d (29/11/2026) «TQS › Conferir a fôrma»: a pasta do edifício do TQS, uma linha por planta (o que foi
     conferido e quantas diferenças), as diferenças e as notas da planta escolhida, dois cliques levam ao elemento ou ao
     ponto da cota, «Copiar relatório» (`tqs.formas_dxf.conferir_edificio`)
-  - [ ] T.4e Contorno das lajes e faces das vigas (camada VIGAS); lajes conferidas numa fôrma real de pavimento com
-    lajes do edifício de conferência (a FOR0004 do 02-TERREO não está na cópia de trabalho da nuvem)
+  - [x] T.4e1 (29/11/2026) Faces e pontas das vigas (camada VIGAS) e bordas livres das lajes (237, BURACO) na
+    conferência da fôrma: cada linha de um lado coberta pelas paralelas do outro a até 1 mm (D-798), nos dois sentidos;
+    o trecho que sobra é a diferença, com o comprimento (a ponta da viga que termina antes ou depois da do TQS); trecho
+    dentro ou sobre pilar, sob viga ou na divisa entre duas lajes não conta (`formas_dxf._faces_das_vigas`,
+    `_bordas_das_lajes`). Pontas do Guilherme-Anna com o T.5N2d: nenhuma barra passa da viga (sobra 1 mm de
+    arredondamento nos estribos da V201, V202, V212, V219)
+  - [ ] T.4e2 Faces das vigas e lajes conferidas numa fôrma real de pavimento do edifício de conferência (a FOR0004 do
+    02-TERREO não está na cópia de trabalho da nuvem)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

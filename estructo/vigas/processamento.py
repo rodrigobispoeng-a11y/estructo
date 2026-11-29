@@ -282,7 +282,17 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
         par = parametros_da_viga(projeto, edificio, pav, v)
-        vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
+        try:
+            vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
+        except ValueError as erro:                       # ErroDimensionamento e os erros de entrada dos motores
+            if not getattr(v, "armadura_tqs", None):
+                raise
+            # D-1013 (T.5N2d): a viga com a armadura do TQS sai com o detalhe dele mesmo quando o Estructo não a
+            # dimensiona (Guilherme-Anna: torção nas vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O dimensionamento
+            # sem a torção serve só para montar o desenho; o aviso diz que o cálculo não confere a armadura do TQS
+            vp.dimensionamento = dm.dimensionar_viga(vp.entrada, _sem_torcao(vp.esforco), par)
+            vp.avisos.append(f"não dimensionada pelo Estructo ({erro}); detalhe com a armadura do TQS, sem a "
+                             "conferência do cálculo (D-1013)")
         if getattr(v, "armadura_tqs", None):              # T.5N2: posições do TQS no lugar da armação calculada
             from estructo.tqs.armadura_vigas import armacao_importada
             pv = vp.dimensionamento.parametros
@@ -298,6 +308,11 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         vp.erro = str(erro)
         return
     vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+
+
+def _sem_torcao(esforco: EsforcoViga) -> EsforcoViga:
+    """Os mesmos esforços sem o momento de torção (D-1013: só para desenhar a viga importada do TQS)."""
+    return replace(esforco, diagramas=tuple(replace(d, t=()) for d in esforco.diagramas))
 
 
 def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6) -> tuple[float, str]:
@@ -346,9 +361,15 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
 
 
 def _suspensoes(proc: ProcessamentoGrelha) -> None:
-    """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra."""
+    """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra. A viga com a armadura importada
+    do TQS fica com a do desenho dele (a suspensão já está nas posições do TQS): `suspender` acrescentaria estribos e
+    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 do Guilherme-Anna)."""
     for vid, cargas_ in cargas_indiretas(proc).items():
         vp = proc.vigas[vid]
+        if getattr(vp.armacao, "origem", "") == "TQS":
+            vp.avisos.append("suspensão: a do desenho do TQS, sem estribos acrescentados ("
+                             + ", ".join(c.nome for c in cargas_) + ")")
+            continue
         antes = len(vp.armacao.avisos)
         am.suspender(vp.armacao, vp.dimensionamento, cargas_)
         vp.avisos += list(vp.armacao.avisos[antes:])

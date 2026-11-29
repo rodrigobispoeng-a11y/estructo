@@ -37,7 +37,9 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 | 0x100 | double | 16 em todos (provável pino; não usado) | |
 | 0x108 | double | cobrimento, cm (2,5) | estribo 14/35 desenhado 9 × 30 na V1 e V8 |
 | 0x120, 0x128 | double | seção do estribo b e h, cm (14/35) | |
-| 0x178 | int32 | 1 quando o grampo tem trecho reto | |
+| 0xAC, 0xB4 | double | 2ª dobra na ponta da dobra do início e do fim, cm, com sinal ao longo de x (D-1012) | V202 N4 do Guilherme-Anna: −15 em 0xB4, C=110 = 9 + 43 + 43 + 15 |
+| 0x11C | int32 | estribo: 0 = 2 ramos, 1 = 4 ramos (D-1011) | V212 do Guilherme-Anna: 56 peças C=121 na tabela |
+| 0x178 | int32 | grampo: +1 no começo da viga (vão à direita), −1 no fim, 0 sem trecho reto | 7 grampos do Guilherme-Anna: C = 2·⌈reto⌉ + dobra nos dois sinais (V204 N9 −1, 75,5 e 14 → 166) |
 | 0x17C, 0x184 | double | grampo: reto e dobra, cm (V8 N12: 63 e 9) | |
 | 0x1B8 | int32 | quantidade de comprimentos variáveis (C=VAR); os doubles vêm a partir de 0x1BC | lajes e blocos de bordas inclinadas |
 | 0x1BC (+ 8 por comprimento variável) | int32 | número de faixas de distribuição | |
@@ -74,6 +76,9 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
   as faixas abaixo de 0 são os estribos dentro da fundação.
 - Cada posição tem uma representação por lance em que aparece (linha do ferro com o y do pé); o reto abaixo de 0 é o
   arranque (P1 N2 6 ø10 C=81).
+
+- Origem do x na viga (D-1014): eixo do primeiro apoio; com balanço no começo, a ponta livre (V202 do Guilherme-Anna).
+- Faixa de estribos pode vir da direita para a esquerda (V207 N3: 129,9 → 29,9 c/28 = 4 estribos).
 
 ## O que ainda não está lido (D-524)
 

@@ -806,35 +806,27 @@ class _CorpoVista(QWidget):
 class _FiltroPreviaPlanta(QObject):
     """Prévia da planta na janela principal (pedido do Eng. Rodrigo, 29/11/2026: «como prévia do modelador e não como
     imagem estática»): só olha. A roda e o botão do meio fazem o zoom e o arrasto do modelador; o botão esquerdo também
-    arrasta (não há o que selecionar); um clique sem arrastar ou dois cliques com o esquerdo abrem o modelador com a
-    planta em Verificação («ao clicar, entra no modo de verificação», «abrir o modelador em verificação»); o direito
-    não abre menu."""
+    arrasta (não há o que selecionar); um clique não faz nada; dois cliques com o esquerdo abrem o modelador com a
+    planta em Verificação («abrir o modelador em verificação», «dois cliques abre o modelador», «um clique não faz
+    nada»); o direito não abre menu."""
 
-    def __init__(self, planta, clicar) -> None:
+    def __init__(self, planta, abrir) -> None:
         super().__init__(planta)
-        self.planta, self.clicar = planta, clicar
-        self._apertou = None                            # onde o esquerdo desceu (clique só se não arrastou)
-        self._clique = QTimer(self)                     # espera o segundo clique: dois cliques abrem, não trocam
-        self._clique.setSingleShot(True)
-        self._clique.timeout.connect(self.clicar)
+        self.planta, self.abrir = planta, abrir
 
     def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 (nome do Qt)
         from PySide6.QtCore import QEvent
-        from PySide6.QtWidgets import QApplication
         tipo = evento.type()
         canvas = self.planta.canvas
         if tipo == QEvent.Type.MouseButtonDblClick:
-            self._clique.stop()
-            self._apertou = None
             if evento.button() == Qt.MouseButton.LeftButton:
-                self.clicar()
+                self.abrir()
             elif evento.button() == Qt.MouseButton.MiddleButton:
                 self.planta.enquadrar()
             return True
         if tipo == QEvent.Type.MouseButtonPress:
             if evento.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton):
                 canvas.comecar_arrasto(evento.position())
-            self._apertou = evento.position() if evento.button() == Qt.MouseButton.LeftButton else None
             return True
         if tipo == QEvent.Type.MouseMove:
             if canvas._arrasto is not None:
@@ -842,10 +834,6 @@ class _FiltroPreviaPlanta(QObject):
             return True
         if tipo == QEvent.Type.MouseButtonRelease:
             canvas.terminar_arrasto()
-            if self._apertou is not None and evento.button() == Qt.MouseButton.LeftButton \
-                    and (evento.position() - self._apertou).manhattanLength() < QApplication.startDragDistance():
-                self._clique.start(QApplication.doubleClickInterval())
-            self._apertou = None
             return True
         if tipo in (QEvent.Type.ContextMenu, QEvent.Type.KeyPress):
             return True
@@ -963,7 +951,7 @@ class VistaPrincipal(QWidget):
     # --- planta do pavimento, como no modelador (pedido do Eng. Rodrigo, 29/11/2026) ---------------------------------
     def definir_planta(self, edificio, pavimento_id: str | None, modelos: list | None = None) -> None:
         """O pavimento escolhido na árvore aparece na planta do modelador, com zoom e arrasto, no lugar da imagem
-        guardada, no estilo de visualização «Fôrmas» com fundo preto (Eng. Rodrigo, 29/11/2026). Um clique abre o
+        guardada, no estilo de visualização «Fôrmas» com fundo preto (Eng. Rodrigo, 29/11/2026). Dois cliques abrem o
         modelador com a planta em «Verificação». Mesmo edifício e pavimento: o zoom fica. None: volta à figura."""
         if edificio is None or not any(p.id == pavimento_id for p in edificio.pavimentos):
             self._mostrar_planta(False)
@@ -978,7 +966,7 @@ class VistaPrincipal(QWidget):
             self.planta.canvas.viewport().installEventFilter(filtro)
             self.planta.canvas.installEventFilter(filtro)    # teclas (o modelador usa para os comandos)
             self.planta.canvas.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
-            self.planta.canvas.viewport().setToolTip("Clique: abrir o modelador em Verificação. Arrastar: mover a vista.")
+            self.planta.canvas.viewport().setToolTip("Dois cliques: abrir o modelador em Verificação. Arrastar: mover a vista.")
             self._coluna.addWidget(self.planta, 1)
         from estructo.vistas import modelos_iniciais
         formas = next((m for m in (modelos or []) if m.nome == "Fôrmas"),

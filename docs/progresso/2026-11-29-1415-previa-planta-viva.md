@@ -17,7 +17,7 @@ Ajuste do mesmo dia (Eng. Rodrigo, 10h57 Cuiabá): «mostre a prévia com o esti
 fundo preto» e «ao clicar, entra no modo de verificação».
 - A prévia usa o modelo de vista «Fôrmas» do projeto (ou o inicial) e fundo preto fixo (`VistaPlanta.fundo_fixo`),
   em qualquer tema.
-- Um clique sem arrastar (ou dois cliques) abre o modelador no pavimento da prévia, com a janela da planta no modelo
-  «Verificação». Confirmado pelo Eng. Rodrigo (11h03 Cuiabá): «isso mesmo, abrir o modelador em verificação». O
-  clique espera o intervalo de dois cliques, para não abrir duas vezes; arrastar continua só movendo a vista.
+- Dois cliques abrem o modelador no pavimento da prévia, com a janela da planta no modelo «Verificação»; um clique não
+  faz nada e arrastar só move a vista. Eng. Rodrigo (11h03 a 11h13 Cuiabá): «isso mesmo, abrir o modelador em
+  verificação», «na verdade, dois cliques abre o modelador», «um clique não faz nada».
 - Capturas: `docs/capturas/IU.10b-formas-preto.png`, `docs/capturas/IU.10b-modelador-verificacao.png`.

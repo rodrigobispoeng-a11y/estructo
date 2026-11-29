@@ -30,8 +30,9 @@ CONTAGENS = ("pilares", "vigas", "lajes", "sapatas", "cotas")
 COLUNAS_DIFERENCAS = ("Tipo", "Elemento", "Diferença")
 COR_CONFERE = QColor(39, 174, 96)
 COR_DIFERE = QColor(231, 76, 60)
+# Tolerância de posição provisória: D-798 (o código da dúvida não vai para o texto da tela).
 NOTA = ("A fôrma do Estructo é a do edifício importado (ocorrência 1 da planta), nas mesmas coordenadas do TQS. "
-        "Tolerância de posição provisória de 1 mm (D-798). Cota: os dois pontos medidos pelo TQS precisam cair numa "
+        "Tolerância de posição provisória de 1 mm. Cota: os dois pontos medidos pelo TQS precisam cair numa "
         "face, centro de pilar ou eixo do Estructo. Nada é gravado na pasta do TQS.")
 
 

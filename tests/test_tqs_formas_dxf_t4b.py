@@ -162,7 +162,9 @@ def test_cota_entre_eixos_do_tqs_sem_eixos_no_estructo(tmp_path):
     conf = _conferir(tmp_path, ed, cob, mais=_eixos)
     assert _mensagens(conf) == []
     assert conf.notas == ["o edifício do Estructo não tem eixos de locação: as cotas foram conferidas também contra os "
-                          "2 eixos da fôrma do TQS (1 cota(s) só entre eixos)"]
+                          "2 eixos da fôrma do TQS (1 cota(s) só entre eixos do TQS, fora da contagem de "
+                          "conferidas)"]
+    assert conf.conferidos["cotas"] == 0
 
 
 def test_cota_entre_eixos_do_estructo(tmp_path):
@@ -185,6 +187,27 @@ def test_cota_de_ponto_que_a_forma_do_tqs_nao_desenha(tmp_path):
     conf = _conferir(tmp_path, ed, cob, mais=mais)
     assert _mensagens(conf) == [] and conf.conferidos["cotas"] == 0
     assert conf.notas[0].startswith("1 cota(s) da fôrma do TQS medem de um ponto sem elemento nem eixo")
+
+
+def test_cota_ate_a_face_de_viga_deslocada(tmp_path):
+    """Revisor (29/11/2026): cota 380 da face interna da V3 (x = 10) à da V4 (x = 390), a meia altura (y = 125), com as
+    faces das vigas na camada VIGAS. Com a V4 do Estructo 3 cm à direita, a face vai a 393 → «380 × 383,0»; antes a
+    cota caía nas notas como se o TQS não desenhasse o ponto."""
+    _proj, ed, cob, _laje = _caso(vigas=("V3", "V4"))
+
+    def mais(m):
+        for x in (-10, 10, 390, 410):
+            m.add_line((x, 10), (x, 240), dxfattribs={"layer": "VIGAS"})
+        _cota(m, "380", (10, 125), (390, 125))
+        m.add_text("V3", dxfattribs={"layer": "NOMEVIGA", "insert": (15, 125)})
+        m.add_text("V4", dxfattribs={"layer": "NOMEVIGA", "insert": (415, 125)})
+
+    conf = _conferir(tmp_path, ed, cob, mais=mais)
+    assert _mensagens(conf) == [] and conf.conferidos["cotas"] == 1
+    v4 = next(v for v in cob.vigas if v.nome == "V4")
+    v4.pontos = [(x + 0.03, y) for x, y in v4.pontos]
+    msgs = _mensagens(_conferir(tmp_path, ed, cob, mais=mais))
+    assert any(m.startswith("cota 380 no TQS × 383.0 no Estructo") for m in msgs), msgs
 
 
 # --- sapatas ---------------------------------------------------------------------------------------------------------

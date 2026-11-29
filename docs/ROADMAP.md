@@ -2141,8 +2141,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     do edifício de conferência conferem com a FOR0002
   - [x] T.4c (29/11/2026) Eixos (EIXOS, TITEIXOS) e cotas (COTAS: valor e os dois pontos medidos; a cota só é usada se o
     valor for a medida). Os dois pontos precisam cair numa face, centro de pilar ou sapata ou eixo do Estructo; sem
-    eixos no Estructo, valem os da fôrma do TQS (D-799). 00-TOPO-FUN: 36 de 39 conferem, 3 medem de ponto que a própria
-    fôrma do TQS não desenha (nota, D-799)
+    eixos no Estructo, valem os da fôrma do TQS, contadas à parte (D-799). 00-TOPO-FUN: 28 de 39 conferem contra o
+    Estructo, 8 medem só entre eixos do TQS e 3 de um ponto que a própria fôrma do TQS não desenha (notas, D-799)
   - [x] T.4d (29/11/2026) «TQS › Conferir a fôrma»: a pasta do edifício do TQS, uma linha por planta (o que foi
     conferido e quantas diferenças), as diferenças e as notas da planta escolhida, dois cliques levam ao elemento ou ao
     ponto da cota, «Copiar relatório» (`tqs.formas_dxf.conferir_edificio`)

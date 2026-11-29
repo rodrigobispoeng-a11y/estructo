@@ -36,6 +36,7 @@ DISTANCIA_TITULO_SAPATA = 1.0   # m: o título fica fora da base, junto de um ca
 DISTANCIA_ESPESSURA_LAJE = 0.50   # m: «h=14» logo abaixo do nome da laje (20 cm no FOR0014)
 TOLERANCIA_TEXTO_COTA = 0.0005  # m: o valor da cota escrito com uma casa em cm
 TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direção da cota
+CAMADAS_LINHAS = ("VIGAS", "237", "BURACO")   # faces das vigas, bordas livres e furos (FOR0014 do CalcPunc)
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
 
@@ -64,6 +65,7 @@ class FormasTQS:
     cotas: tuple[CotaTQS, ...] = ()                                       # T.4c
     cotas_ilegiveis: tuple[str, ...] = ()                                 # T.4c: texto ≠ medida, ou sem os pontos
     insercoes: tuple[Ponto, ...] = ()                                     # T.4c: INSPIL (ponto de inserção), m
+    linhas: tuple[Segmento, ...] = ()           # T.4c: faces das vigas (VIGAS), bordas (237) e furos (BURACO), m
 
 
 @dataclass(frozen=True)
@@ -87,7 +89,7 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
     import ezdxf
     doc = ezdxf.readfile(str(caminho))
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
-    cotas, ilegiveis, insercoes = [], [], []
+    cotas, ilegiveis, insercoes, outras = [], [], [], []
     cota_aberta, pontos_cota = None, []
 
     def pontos_de(e, tipo):
@@ -112,6 +114,12 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
             if tipo != "LINE" and e.is_closed and len(pts) > 2:
                 pts.append(pts[0])
             sapatas.extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
+        elif camada in CAMADAS_LINHAS and tipo in ("POLYLINE", "LWPOLYLINE", "LINE"):
+            pts = ([(e.dxf.start[0] * CM, e.dxf.start[1] * CM), (e.dxf.end[0] * CM, e.dxf.end[1] * CM)]
+                   if tipo == "LINE" else pontos_de(e, tipo))
+            if tipo != "LINE" and e.is_closed and len(pts) > 2:
+                pts.append(pts[0])
+            outras.extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
         elif camada == "INSPIL" and tipo == "LINE":
             insercoes.append((e.dxf.start[0] * CM, e.dxf.start[1] * CM))
         elif camada == "EIXOS" and tipo == "LINE":
@@ -142,7 +150,7 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
                        for t, q in textos.get("TITEIXOS", []))
         eixos.append((perto[0][1] if perto and perto[0][0] <= 1.0 else "", linha))
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
-                     tuple(ilegiveis), tuple(dict.fromkeys(insercoes)))
+                     tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras))
 
 
 def _cota(texto, a: Ponto, b: Ponto) -> CotaTQS | None:
@@ -493,7 +501,8 @@ def _referencia(p: Ponto, d: Ponto, coords, tol: float):
 
 
 def _linhas_do_tqs(formas: FormasTQS) -> list[tuple[str, Segmento]]:
-    """As mesmas referências na própria fôrma do TQS (contornos e centros dos pilares, linhas das sapatas, eixos): a
+    """As mesmas referências na própria fôrma do TQS (contornos e centros dos pilares, linhas das sapatas, eixos, faces
+    das vigas, bordas livres e furos): a
     cota cujo ponto não cai em nenhuma delas mede algo que a fôrma não desenha (no FOR0002, três cotas medem de um
     ponto no eixo D a 3,5 cm do centro do P7, onde não há elemento), e não é conferível."""
     linhas = []
@@ -503,6 +512,7 @@ def _linhas_do_tqs(formas: FormasTQS) -> list[tuple[str, Segmento]]:
     linhas += [("pilar circular", (c, c)) for _c, c, _r in formas.circulos]
     linhas += [("sapata", seg) for seg in formas.sapatas]
     linhas += [("eixo", seg) for _n, seg in formas.eixos]
+    linhas += [("viga ou laje", seg) for seg in formas.linhas]
     return linhas
 
 
@@ -547,8 +557,9 @@ def _cotas(edificio, pav, figs, formas: FormasTQS, tol, saida: list[Diferenca], 
                      + ", ".join(f"{c.texto} em ({c.posicao[0]:.2f}; {c.posicao[1]:.2f}) m" for c in nao_conferiveis))
     if sem_eixos and formas.eixos:
         notas.append(f"o edifício do Estructo não tem eixos de locação: as cotas foram conferidas também contra os "
-                     f"{len(formas.eixos)} eixos da fôrma do TQS ({so_eixos_tqs} cota(s) só entre eixos)")
-    return len(formas.cotas) - len(nao_conferiveis)
+                     f"{len(formas.eixos)} eixos da fôrma do TQS ({so_eixos_tqs} cota(s) só entre eixos do TQS, fora da contagem "
+                     f"de conferidas)")
+    return len(formas.cotas) - len(nao_conferiveis) - so_eixos_tqs
 
 
 # --- T.4d: o edifício inteiro, pela pasta do TQS -------------------------------------------------------------------

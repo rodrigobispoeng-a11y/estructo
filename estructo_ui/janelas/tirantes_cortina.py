@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo import cortinas as ct
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 # (campo, título, grandeza, casas, obrigatório)
 NUMERICOS = (("z", "z (do topo)", "comprimento", 2, True), ("alpha", "α", "angulo", 1, True),
@@ -75,11 +76,11 @@ class JanelaTirantesCortina(QDialog):
         coluna.addWidget(self.fases)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.erros = QLabel()
         self.erros.setObjectName("errosTirantesCortina")
-        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erros, lambda: f"color:{CORES.vermelho};")
         self.erros.setWordWrap(True)
         coluna.addWidget(self.erros)
         self.barra = BarraAplicarCancelar()

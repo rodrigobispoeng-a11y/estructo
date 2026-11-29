@@ -360,6 +360,10 @@ def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     dados.pop("revisao_origem", None)
     if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         dados.pop("cargas_nodais", None)
+    for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        for m in (b.get("mola_i"), b.get("mola_j")):
+            if isinstance(m, dict) and not m.get("fator_torcao"):
+                m.pop("fator_torcao", None)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)

@@ -2229,6 +2229,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     dentro ou sobre pilar, sob viga ou na divisa entre duas lajes não conta (`formas_dxf._faces_das_vigas`,
     `_bordas_das_lajes`). Pontas do Guilherme-Anna com o T.5N2d: nenhuma barra passa da viga (sobra 1 mm de
     arredondamento nos estribos da V201, V202, V212, V219)
+  - [x] T.4f (29/11/2026) Desnível do topo por trecho guardado na viga (D-798, recomendação adotada): chave «dfs» do
+    trecho em `Viga.secoes_trecho`, a viga continua uma só como no TQS; pórtico (barra no centroide abaixo do topo do
+    trecho), 3D, planta (seção do trecho com o desnível no círculo; no trecho do título, sob a face de baixo), fôrma do
+    TQS, tirante do pilar e aviso na ida ao TQS. V209 do Guilherme-Anna: S1 19/30 com DFS 20, o resto 19/50. Pendente:
+    degrau do topo no detalhe da viga (aviso na Central até a fatia seguinte)
   - [ ] T.4e2 Faces das vigas e lajes conferidas numa fôrma real de pavimento do edifício de conferência (a FOR0004 do
     02-TERREO não está na cópia de trabalho da nuvem)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem

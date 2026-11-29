@@ -264,15 +264,17 @@ def grampos(arranque: dict | None) -> str:
 
 
 def _viga_no_centro(edificio, pav_id: str, centro):
-    """(viga, h no trecho) da planta `pav_id` cuja faixa (eixo a até b/2) contém o `centro`; None se nenhuma."""
+    """(viga, h no trecho, dfs no trecho) da planta `pav_id` cuja faixa (eixo a até b/2) contém o `centro`; None se
+    nenhuma (D-798: o desnível do topo do trecho)."""
     from estructo.geometria import poligonos as pg
     from estructo.modelo.consistencia_planta import TOL_CONTATO, _trechos
+    from estructo.modelo.elementos import dfs_do_trecho
     pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
     for v in getattr(pav, "vigas", None) or []:
         for i, (a, b) in enumerate(_trechos(v)):
             if pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2.0 + TOL_CONTATO:
                 h = next((float(t["h"]) for t in v.secoes_trecho if t.get("trecho") == i and "h" in t), float(v.h))
-                return v, h
+                return v, h, dfs_do_trecho(v, i)
     return None
 
 
@@ -304,13 +306,13 @@ def tirante_do_pilar(edificio, pilar, lances, fck: float, esforcos=None, alfa_0t
     base = _instancia_na_cota(edificio, lances[0].cota_base)
     achada = _viga_no_centro(edificio, base.pavimento_id, centro) if base is not None else None
     if achada is not None:
-        v, h = achada
-        emb = round(float(v.dfs) + h - cobrimento_do_pilar(edificio, v), 6)
+        v, h, dfs = achada
+        emb = round(dfs + h - cobrimento_do_pilar(edificio, v), 6)
     topo = _instancia_na_cota(edificio, lances[-1].cota_topo)
     acima = _viga_no_centro(edificio, topo.pavimento_id, centro) if topo is not None else None
     if acima is None:
         pend.append("tirante sem viga de cima no topo: a dobra de ancoragem no topo fica sem viga (D-426)")
-    elif abs(float(acima[0].dfs)) > 1e-6:
+    elif abs(acima[2]) > 1e-6:
         pend.append(f"tirante: a viga de cima ({acima[0].nome}) tem desnível no topo; as barras param no nível menos "
                     "o cobrimento (conferir a dobra; D-426)")
     return TiranteArmacao(emb, tr.ancoragem_cm(fck, phi_pe, boa_aderencia=True),

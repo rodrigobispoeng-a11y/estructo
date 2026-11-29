@@ -2057,6 +2057,59 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     escritório; os grampos seguem
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
+  - [x] U.15a (M.1, 28/11/2026) Memória do pilar lance a lance, passo a passo no modelo das memórias do CYPE 3D
+    (pedido do Eng. Rodrigo): dados, 13.2.3, esbeltez e método de 2ª ordem, solicitações com Md,tot, 17.2 por estação,
+    17.3.5.3/18.4.2 (as verificações que aceitaram o arranjo, com os arranjos recusados), 18.4.3, 17.4.2.2/17.7.2.2;
+    `Verificacao.expressao` e `calculo`, `Memoria.falhas()` e o PDF com o passo que não atende destacado e apontado
+    pelo número na síntese e nas pendências (`pilares/memoria_pilar.py`); entra no memorial do edifício e no da
+    seleção com o resultado do processamento global
+  - [x] U.15b (M.8b, 28/11/2026) αb, λ1, M1d,mín e M2 de cada direção escritos passo a passo, da combinação que
+    governa a seção intermediária (o motor guarda a análise de esbeltez em `DirecaoLance.esbeltez`, fora da comparação)
+  - [x] U.15c (M.2a, 28/11/2026) Parte descritiva do memorial do edifício na ordem da referência do escritório
+    (memorial de pré-moldados adaptado ao concreto armado, D-267): descrição do edifício (pavimentos, altura, elementos),
+    normas, programa e versão, materiais (Eci e Ecs da 8.2.8, aço da NBR 7480), textos do escritório nos critérios de
+    emissão (introdução, processo executivo, controle de qualidade), durabilidade, ações (cargas em tf, vento, empuxo),
+    combinações, modelo e análise (15.7.3, γz limite, flecha limite) e os critérios alterados
+    (`aplicacoes/memorial_descritivo.py`, 7 testes)
+  - [x] U.15d (M.2b, 28/11/2026) Estabilidade global no memorial: γz e α por caso de vento, maior γz de ELU com a
+    classificação pelo limite de nós fixos, maior FAVt, pelo relatório da S.11 calculado na sessão (sem ele, aviso)
+  - [ ] U.15e Corte esquemático do edifício como figura no memorial (junto com as figuras da M.8)
+  - [x] U.15f (M.3a, 28/11/2026) Memória da viga passo a passo pelo processamento do pavimento: dados, flexão por
+    seção de cálculo (14.6.4.3, 17.3.5.2.1, 17.3.5.2.4), cortante por trecho (17.4.2, 17.4.1.1.1, 18.3.3.2), torção
+    (17.5, 17.7.2.2) e flecha por vão (17.3.2.1, 13.3); no memorial do edifício, do pavimento e da seleção
+    (`vigas/memoria_viga.py`, 7 testes)
+  - [x] U.15h (28/11/2026) Níveis de informação do memorial, pedido do Eng. Rodrigo: Básico (sem memória por
+    elemento), Intermediário (padrão; cada passo de todos os lances numa tabela, passos repetidos numa linha,
+    construtivas que atendem numa linha) e Completo (passo a passo inteiro); critério `memorial_nivel` e menu
+  - [x] U.15g (M.3b, 28/11/2026) Fissuração (17.3.3.2) e ancoragem nos apoios (9.4.2.5 e 18.3.2.4) da viga no
+    memorial; a fissuração passa a ser calculada no processamento (`VigaProcessada.fissuracao`) e vai à Central
+  - [x] U.15i (M.4, 28/11/2026) Memória das sapatas e dos blocos passo a passo pelo processamento: solo (NBR 6122,
+    7.6.2), flexão, punção, bielas, contato, ancoragem e arranque da sapata (motor do SapataCalc); cargas nas
+    estacas e grupo, biela e tirante, nós, ancoragem, contato e fissuração do bloco; substitui a memória do detalhe
+  - [x] U.15j (M.4b, 28/11/2026) Arranque da sapata com o Ø dos pilares do processamento global (o maior Ø do lance
+    mais baixo de cada pilar da sapata vai ao motor do SapataCalc; sem os pilares, segue NÃO VERIFICADO)
+  - [x] U.15k (M.4c, 28/11/2026) Memória da viga alavanca (com o arranque do P1 pelo Ø do pilar), da sapata corrida
+    e do bloco flexível pelo modelo sólido (a treliça vira comparação, como na Central)
+  - [x] U.15l (M.5, 28/11/2026) Memória das lajes pelo processamento do pavimento (maciça por camada, treliçada com
+    vigota e capa, nervurada com nervuras em x e y, capa e tela de mesa) e da escada armada por arranjo (sem esforços:
+    flexão NÃO VERIFICADO, com a pendência)
+  - [x] U.15n (M.6, 28/11/2026) Memória do muro de arrimo (estabilidade externa por etapa, fuste, ponta, talão e arranjo)
+    e da cortina de estacas (por trecho: geotecnia, estaca e viga de coroamento) pelo resultado do motor do MuroCalc
+  - [x] U.15o (M.7, 28/11/2026) Memorial pela janela de Relatórios: «Memorial de cálculo do grupo» no cabeçalho de cada
+    grupo e «Memorial de cálculo» no pilar, na viga e em cada fundação; aviso do grupo não conferido no memorial
+  - [ ] U.15p Guardar o resultado do processamento junto do projeto, para o memorial não depender da sessão aberta
+    (mexe no formato do projeto: recomendação, arquivo de resultados ao lado do projeto com a assinatura do modelo)
+  - [x] U.15q (M.8a, 28/11/2026) Fonte do memorial: Liberation Sans embutida (métrica da Arial, SIL OFL 1.1), com as
+    letras gregas e os sinais na própria fonte
+  - [x] U.15r (M.8b, 28/11/2026) Figuras no memorial e anexo com a auditoria (αb, λ1 e M2 no pilar feitos em U.15b)
+    - [x] U.15r1 (28/11/2026) Bloco `Figura` no memorial e a seção transversal do pilar (contorno, barras, estribo,
+      cotas), no Completo em cada lance e no Intermediário uma vez por desenho, com os lances
+    - [x] U.15r2 (28/11/2026) Envoltórias de momento e de cortante (ELU) da viga nos dados da viga, com os extremos
+      em tf
+    - [x] U.15r3 (28/11/2026) «Anexo A — Auditoria do processamento»: revisão e data do global, conferência de cada
+      grupo (assinatura e aceite) e os avisos da Central dos elementos do memorial
+  - [x] U.15m (28/11/2026) Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da
+    alavanca (`resultado["sapata2"]` do motor da alavanca)
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

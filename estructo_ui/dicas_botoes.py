@@ -205,6 +205,9 @@ DICAS_BOTOES = {
                                  "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "
                         "Estructo, por bitola.",
+    "bim.conferir_forma_tqs": "Confere a fôrma de cada planta importada com a fôrma do TQS (FOR<nnnn>.DXF da pasta "
+                              "da planta): pilares, vigas, lajes, sapatas e cotas, com o relatório das diferenças. "
+                              "Dois cliques numa diferença levam até ela. Não grava nada.",
     "bim.comparar_tqs": "Compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo: vigas "
                         "por vão e pilares por lance, com as tolerâncias e as hipóteses dos dois programas.",
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",

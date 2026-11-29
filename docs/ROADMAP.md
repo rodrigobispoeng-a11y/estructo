@@ -2135,6 +2135,19 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     vigas (NOMEVIGA, DIMVIGA, título e fictícias pelo LDF); tolerância provisória de 1 mm (D-798). Achado: o `DFS` por
     trecho do LDF passa a ser lido. 02-TERREO do edifício de conferência: só a V209 difere (desnível em parte dos
     trechos, D-798). Pendentes: cotas, lajes, comando na tela com relatório
+  - [x] T.4b (29/11/2026) Lajes (NOMELAJE, DIMLAJE: nome pelo título do LDF, espessura, nome dentro da laje certa) e
+    sapatas (SAPATAS: arestas da base, do colar e das quinas; título na camada «73»). Achado: a folga do colar saía do
+    «PX» do LDF, às vezes de uma seção antiga do pilar; agora sai da seção real (D-799). 18/18 sapatas do 00-TOPO-FUN
+    do edifício de conferência conferem com a FOR0002
+  - [x] T.4c (29/11/2026) Eixos (EIXOS, TITEIXOS) e cotas (COTAS: valor e os dois pontos medidos; a cota só é usada se o
+    valor for a medida). Os dois pontos precisam cair numa face, centro de pilar ou sapata ou eixo do Estructo; sem
+    eixos no Estructo, valem os da fôrma do TQS (D-799). 00-TOPO-FUN: 36 de 39 conferem, 3 medem de ponto que a própria
+    fôrma do TQS não desenha (nota, D-799)
+  - [x] T.4d (29/11/2026) «TQS › Conferir a fôrma»: a pasta do edifício do TQS, uma linha por planta (o que foi
+    conferido e quantas diferenças), as diferenças e as notas da planta escolhida, dois cliques levam ao elemento ou ao
+    ponto da cota, «Copiar relatório» (`tqs.formas_dxf.conferir_edificio`)
+  - [ ] T.4e Contorno das lajes e faces das vigas (camada VIGAS); lajes conferidas numa fôrma real de pavimento com
+    lajes do edifício de conferência (a FOR0004 do 02-TERREO não está na cópia de trabalho da nuvem)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

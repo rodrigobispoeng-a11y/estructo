@@ -1272,6 +1272,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12b7 Muro isolado: etapas construtivas e camadas do aterro (28/11/2026: `EtapaIsolada` com o NA do fundo
       da base e as `CamadaAterro` do modelo, validações do modelo; oráculos [C] FS tombamento e deslizamento à mão de
       uma etapa parcial e de duas camadas; tabelas na lateral; 9 testes)
+    - [x] P.12b8 Punção isolada: pilares em U e em T (motor do P.6d8, D-493) com a boca do U ou a mesa do T voltada
+      para qualquer lado, forma num seletor único (retangular, circular, L, U, T) e croqui da seção com a borda livre
+      (29/11/2026: oráculo à mão do U 80 × 50 e do T 60 × 60; 30 testes; revisor APROVADO; ok visual do Eng. Rodrigo
+      29/11 03h17 UTC)
   - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada

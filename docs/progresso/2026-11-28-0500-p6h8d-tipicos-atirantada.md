@@ -6,7 +6,7 @@ cortina em balanço».
 - `aplicacoes/cortina_tipicos`: com linhas de tirantes, os detalhes típicos saem do modelo da atirantada, em três
   partes (cortes e vigas de ancoragem; método executivo; ligações, tubos de injeção e notas), preenchidas com os
   tirantes do projeto: TIR por linha, tabela do item 4 por trecho e linha, «solução para o trecho», sequência de
-  escavação por linha, níveis, cargas, comprimentos e as cotas do corte AA. Hipóteses em D-721.
+  escavação por linha, níveis, cargas, comprimentos e as cotas do corte AA. Hipóteses em D-781.
 - `desenho/tipico_parametrico`: troca por posição (mesmo texto em dois lugares), bloco de texto que desce linha a
   linha (com recuo «\t» e sem as linhas vazias quando passa do tamanho do modelo), troca em cota, moldura fechada da
   tabela que cresce e célula de duas linhas.

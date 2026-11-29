@@ -301,6 +301,10 @@ def _parametros(nome, e, tipo, vol):
             "criar_eixo": {"inicio": [0.0, -2.0], "fim": [10.0, -2.0]},
             "criar_abertura": {"pavimento_id": tipo.id, "contorno": [[1.0, 4.0], [2.0, 4.0], [2.0, 5.0]]},  # na L1
             "alterar_laje": {"id": tipo.lajes[0].id, "rebaixo": 0.05},
+            "criar_furo_viga": {"viga_id": next(v.id for v in tipo.vigas if v.nome == "V1"), "posicao": 3.0,
+                                "distancia": 10.0},
+            "aplicar_carga": {"id": tipo.lajes[0].id, "valor": 0.2},
+            "criar_carga_pontual": {"pavimento_id": tipo.id, "ponto": [2.5, 3.0], "permanente": [0, 0, 1.0, 0, 0]},
             "espelhar": {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]},
             "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
             "matriz_polar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "n_itens": 4, "angulo_entre": 90.0},
@@ -340,7 +344,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas",
                               "desagrupar_volumetria", "inserir_parametrico", "pedido_composto",
-                              "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe"}
+                              "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
+                              "criar_furo_viga", "aplicar_carga", "criar_carga_pontual"}
 
 
 @pytest.fixture

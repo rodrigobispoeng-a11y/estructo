@@ -206,3 +206,46 @@ def test_cor_por_bitola(tmp_path):
     assert cores[0.005] == pytest.approx(CORES_BITOLA[5.0]) and cores[0.010] == pytest.approx(CORES_BITOLA[10.0])
     assert cores[0.005] != cores[0.010]
     assert len([s for s in f.by_type("IfcSurfaceStyle") if s.Name.startswith("Aço")]) == 2
+
+
+def test_viga_alinhada_pelo_centro():
+    """BIM.2c (D-930). Oráculo à mão: detalhe da viga 14,2 × 0,2 × 0,6 m (de face externa a face externa dos pilares,
+    canto na origem local); no 3D o sólido recortado vai de x = 0,3 a 14,1 (13,8 m), y de 5 a 5,2, z de 2,4 a 3,0.
+    Centros: local x = 7,1 → mundo 7,2, logo translação (0,1; 5; 2,4). Sem folga (outros tipos) não encaixa."""
+    from estructo.bim.exportar_ifc import transformacao_por_caixas
+    loc, mundo = ((0, 0, 0), (14.2, 0.2, 0.6)), ((0.3, 5.0, 2.4), (14.1, 5.2, 3.0))
+    ang, origem = transformacao_por_caixas(loc, mundo, folga_comprimento=0.8)
+    assert ang == pytest.approx(0) and origem == pytest.approx((0.1, 5.0, 2.4))
+    assert transformacao_por_caixas(loc, mundo) is None
+    # viga em y (girada): detalhe 10,75 × 0,2; sólido de y = 0,1 a 10,35 em x de 2 a 2,2
+    ang, origem = transformacao_por_caixas(((0, 0, 0), (10.75, 0.2, 0.6)), ((2.0, 0.1, 0), (2.2, 10.35, 0.6)),
+                                           folga_comprimento=0.8)
+    assert ang == pytest.approx(math.pi / 2)
+
+
+
+def test_estacas_instanciadas_pelo_tipo(monkeypatch):
+    """BIM.2d. Oráculo à mão: detalhe por tipo «Estacas Ø40» com uma barra longitudinal em (0,15; 0) de z = −4 a 0,5
+    (topo da estaca em z = 0 local). No 3D, duas estacas de 40 cm com centro em (13,4; 0) e (14,6; 0), sólido até
+    z1 = −1,6 (face de baixo do bloco), e uma de 30 cm que não recebe o detalhe. Barras esperadas: (13,55; 0; −5,6 a
+    −1,1) e (14,75; 0; −5,6 a −1,1), nomes «E1 N1» e «E2 N1»."""
+    from estructo.bim import exportar_ifc as ei
+    from estructo.colisao import colocacao as co
+    from estructo.colisao.barra3d import Barra3D
+    from estructo.colisao.hospedeiro import Prisma as Hosp
+    circ = tuple((0.2 * math.cos(k * math.pi / 8), 0.2 * math.sin(k * math.pi / 8)) for k in range(16))
+    col = co.Colocacao([Barra3D("N1#1", ((0.15, 0.0, -4.0), (0.15, 0.0, 0.5)), bitola=16.0, marca=1)],
+                       [Hosp("estaca", circ, 12.0, origem=(0.0, 0.0, -12.0))])
+    monkeypatch.setattr(co, "do_documento", lambda _d: col)
+
+    def estaca(rot, cx, r):
+        return Prisma(f"B1:f:1:{rot}", "B1", "Estaca", "f", 1,
+                      tuple((cx + r * math.cos(k * math.pi / 8), r * math.sin(k * math.pi / 8)) for k in range(16)),
+                      z0=-2.55, z1=-1.6)
+    doc = SimpleNamespace(nome="Estacas Ø40", aplicacao={"tipo": "estaca"})
+    barras, avisos = ei._barras_das_estacas(doc, [estaca("E1", 13.4, 0.2), estaca("E2", 14.6, 0.2),
+                                                  estaca("E3", 20.0, 0.15)])
+    assert not avisos and [b.posicao for b in barras] == ["E1 N1", "E2 N1"]
+    assert np.asarray(barras[0].pontos) == pytest.approx(np.array([(13.55, 0.0, -5.6), (13.55, 0.0, -1.1)]))
+    assert np.asarray(barras[1].pontos) == pytest.approx(np.array([(14.75, 0.0, -5.6), (14.75, 0.0, -1.1)]))
+    assert {b.elemento_id for b in barras} == {"B1"}

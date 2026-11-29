@@ -1218,7 +1218,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     f = Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
               faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
-              grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1)
+              grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
+              chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
     if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG):
         # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
         f.vao_chamada = 0.0
@@ -1250,6 +1251,38 @@ def _largura_viga_comum(painel, pos, faixa) -> float:
 FOLGA_TEXTO_FAIXA_MM = 1.0
 
 
+# chamada do ferro de laje: em duas linhas no ferro curto (pedido de 21/11/2026, confirmado pelo Eng. Rodrigo no cartão
+# de 28/11/2026 contra a linha única da prancha 016; D-960 item 5). True = sempre numa linha, a partir da ponta da viga
+CHAMADA_LAJE_UMA_LINHA = False
+FAIXA_TITULO_LAJE_MM = 3.0          # mm de papel entre o nome da laje e as barras, faixas e linhas de base dos textos
+# onde tentar o nome da laje quando o centro está ocupado (frações do painel), do centro para as bordas
+_CANDIDATOS_TITULO_LAJE = tuple(sorted(((fx, fy) for fx in (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85)
+                                        for fy in (0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.12, 0.88)),
+                                       key=lambda t: (abs(t[0] - 0.5) + abs(t[1] - 0.5), t)))
+
+
+def _textos_como_segmentos(f, mm) -> list:
+    """Os textos da barra (chamada e comprimentos) como segmentos ao longo da linha de base, do meio ± meia largura
+    (a chamada do ferro curto passa da barra: D-960)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    segs = []
+    for t in fd._textos_laje(f, mm):
+        (x, y), w = t.pontos[0], largura_do_texto(t.texto, t.altura_texto) * mm / 2
+        c, s_ = math.cos(t.angulo), math.sin(t.angulo)
+        segs.append(((x - c * w, y - s_ * w), (x + c * w, y + s_ * w)))
+    return segs
+
+
+def _caixa_cruza_segmento(caixa, a, b, folga) -> bool:
+    """A caixa (x0, y0, x1, y1) chega a menos de `folga` do segmento ab (horizontal ou vertical, como as barras e as
+    faixas da planta de lajes; inclinado: pela caixa envolvente)."""
+    x0, y0, x1, y1 = caixa
+    sx0, sx1 = sorted((a[0], b[0]))
+    sy0, sy1 = sorted((a[1], b[1]))
+    return x0 < sx1 + folga and x1 > sx0 - folga and y0 < sy1 + folga and y1 > sy0 - folga
+
+
 def _centrar_chamadas_longas(ferros, mm) -> None:
     """Pedido do Eng. Rodrigo (22/11/2026 18h59 Cuiabá, negativo de continuidade da nervurada): ferro comprido leva a
     descrição em UMA linha, centrada no trecho reto. O negativo de continuidade só fica com a chamada numa das metades
@@ -1261,7 +1294,7 @@ def _centrar_chamadas_longas(ferros, mm) -> None:
         if f.meio_chamada is None or f.vao_chamada is None or f.vao_chamada == 0.0:
             continue                    # vão zero: duas linhas fora do meio de propósito (região maciça, D-502)
         reta = max(math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:]))
-        if largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
+        if f.chamada_uma_linha or largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
             # o comprimento do trecho reto também centrado no ferro (pedido de 22/11/2026 19h22 Cuiabá)
             f.meio_chamada = f.meio_reta = f.vao_chamada = None
 
@@ -1289,6 +1322,36 @@ def _afastar_textos_das_faixas(ferros, mm) -> None:
             r0 = fd.recuo_texto_faixa_laje_mm(f)
             if r0 - FOLGA_TEXTO_FAIXA_MM <= dc <= r0 + largura + FOLGA_TEXTO_FAIXA_MM:
                 f.recuo_texto_faixa_mm += dc + FOLGA_TEXTO_FAIXA_MM - r0
+
+
+def _afastar_textos_das_faixas_dos_titulos(ferros, titulos, mm) -> None:
+    """A largura «(L)» da faixa recua ao longo dela até sair de cima do título do pilar («P2» / «20/20»), que fica junto
+    do vértice do pilar, dentro da laje (pedido de 28/11/2026, fila da D-960)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt = fd._altura("texto.faixa")
+    caixas = []
+    for t in titulos:
+        (x, y), w = t.pontos[0], largura_do_texto(t.texto, t.altura_texto) * mm
+        caixas.append((x, y, x + w, y + t.altura_texto * mm))
+    for f in ferros:
+        if not f.faixa:
+            continue
+        a, b = tuple(f.faixa[0]), tuple(f.faixa[1])
+        horizontal = abs(a[1] - b[1]) < 1e-9
+        k = 0 if horizontal else 1
+        fim, outro = max(a[k], b[k]), a[1 - k]
+        largura = largura_do_texto(f"({round(math.dist(a, b) * 100):d})", alt)
+        banda = (alt + 2 * FOLGA_TEXTO_FAIXA_MM) * mm          # o texto fica de um dos lados da linha da faixa
+        for _ in range(len(caixas) + 1):
+            r0 = fd.recuo_texto_faixa_laje_mm(f)
+            lo, hi = fim - (r0 + largura) * mm, fim - r0 * mm
+            bate = [c for c in caixas
+                    if c[k] < hi and c[k + 2] > lo and c[1 - k] < outro + banda and c[3 - k] > outro - banda]
+            if not bate:
+                break
+            abaixo = min(c[k] for c in bate)                     # o texto termina antes do título, com folga
+            f.recuo_texto_faixa_mm += (fim - abaixo) / mm + FOLGA_TEXTO_FAIXA_MM - r0
 
 
 def _reta(f):
@@ -1425,6 +1488,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     croquis_borda: dict = {}                  # L.10n5: marca das barras da borda → croqui do detalhe típico
     tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(face)
     distribuicao: dict = {}
+    barras_todas: list = []              # barras, faixas e textos de todas as lajes: o nome da laje sai delas (D-960)
+    titulos_pendentes: list = []
     for lp in processadas:
         p = lp.painel
         xs += [p.x0, p.x1]
@@ -1440,20 +1505,28 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         folga_v = 0.05 + (0.40 if getattr(lp, "reforcos_aberturas", None) or getattr(lp, "nervuras_armadas", None)
                           else 0.0)
 
-        def _livre(b):
+        def _livre(b, barras=(), larg=larg, folga_v=folga_v):
+            """0 = livre; senão o número de conflitos (abertura conta como impossível)."""
             x0, x1, y0, y1 = b[0], b[0] + larg, b[1] - 1.6 * NOME_MM * mm, b[1] + NOME_MM * mm
-            return not any(x0 < max(q[0] for q in v) + folga_v and x1 > min(q[0] for q in v) - folga_v
-                           and y0 < max(q[1] for q in v) + folga_v and y1 > min(q[1] for q in v) - folga_v
-                           for v in pav_vazios)
-        if not _livre(base):
-            for fx, fy in ((0.5, 0.25), (0.5, 0.75), (0.5, 0.15), (0.5, 0.85), (0.75, 0.5), (0.25, 0.5), (0.75, 0.25),
-                           (0.25, 0.75)):
+            if any(x0 < max(q[0] for q in v) + folga_v and x1 > min(q[0] for q in v) - folga_v
+                   and y0 < max(q[1] for q in v) + folga_v and y1 > min(q[1] for q in v) - folga_v
+                   for v in pav_vazios):
+                return 10 ** 6
+            # pedido de 28/11/2026 (padrão do escritório, D-960): o nome da laje fora das barras, das faixas e dos
+            # textos delas (folga de FAIXA_TITULO_LAJE_MM)
+            return sum(_caixa_cruza_segmento((x0, y0, x1, y1), a, c, FAIXA_TITULO_LAJE_MM * mm) for a, c in barras)
+
+        def _nome_da_laje(barras=(), p=p, lp=lp, base=base, larg=larg, _livre=_livre):
+            b0, melhor = base, _livre(base, barras)
+            for fx, fy in _CANDIDATOS_TITULO_LAJE if melhor else ():
                 b = (p.x0 + (p.x1 - p.x0) * fx - larg / 2, p.y0 + (p.y1 - p.y0) * fy)
-                if _livre(b):
-                    base = b
-                    break
-        objetos.append(_texto(N_NOME, lp.nome, base, NOME_MM))
-        objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
+                n = _livre(b, barras)
+                if n < melhor:
+                    b0, melhor = b, n
+                    if not n:
+                        break
+            objetos.append(_texto(N_NOME, lp.nome, b0, NOME_MM))
+            objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (b0[0], b0[1] - 1.6 * NOME_MM * mm), DIM_MM))
         if face == dm.SUPERIOR or getattr(lp, "nervurada", None) is not None:
             # nervurada (fatia 6, D-500): as cubetas nas duas plantas, as barras positivas correm entre elas
             # pedido do Eng. Rodrigo (22/11/2026 12h47 Cuiabá): a negativa da treliçada mostra os blocos de EPS em
@@ -1462,6 +1535,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 objetos.append(dd.ObjetoDesenho(nivel=N_ENCHIMENTO, primitiva=Primitiva(
                     "Polilinha", [tuple(q) for q in c.contorno], fechada=True)))
         if tqs_face:
+            _nome_da_laje()
             continue                          # T.5N3c: os ferros da face vêm do desenho do TQS, logo abaixo
         for pos in lp.armacao.da_face(face):
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
@@ -1478,8 +1552,15 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 objetos.append(ob)
                 if pos.papel == nv.PAPEL_BORDA_LIVRE:
                     _croqui_borda_livre(croquis_borda, lp, pos, marcas)
+                if ob.ferro.faixa is not None and not ob.ferro.so_relacao:   # L.10n5: barras da borda só na relação
+                    barras_todas += [(tuple(faixa.eixo[0]), tuple(faixa.eixo[1])),
+                                     (tuple(ob.ferro.faixa[0]), tuple(ob.ferro.faixa[1]))] + \
+                        _textos_como_segmentos(ob.ferro, mm)
                 # 3D (P.4e3d2c): a primeira e a última barra da faixa, na linha da distribuição
                 distribuicao[ob.id] = [list(map(float, faixa.inicio)), list(map(float, faixa.fim))]
+        titulos_pendentes.append(_nome_da_laje)
+    for nome_da_laje in titulos_pendentes:
+        nome_da_laje(barras_todas)
     if tqs_face:                              # T.5N3c: armação importada do TQS (ARP/ARN da planta)
         from estructo.tqs.armadura_lajes import ferros_da_planta
         objetos += [dd.ObjetoDesenho(nivel=N_FERRO, ferro=f) for f in ferros_da_planta(tqs_face, face)]
@@ -1509,6 +1590,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         detalhes_da_borda_livre(objetos, croquis_borda, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
     _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
+    _afastar_textos_das_faixas_dos_titulos([o.ferro for o in objetos if o.ferro is not None],
+                                           [o.anotacao for o in objetos if o.nivel == N_ROTULO and o.anotacao], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     _posicionar_chamadas_dos_estribos(objetos, escala, processadas)

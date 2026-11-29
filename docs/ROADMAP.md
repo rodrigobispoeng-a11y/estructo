@@ -582,8 +582,13 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     ADR-0015 (dois passos com rigidez geométrica, aprovado em 28/11/2026)
     - [x] S.11e1 P-Δ por combinação e RM2M1 no relatório (`nucleo.rigidez_geometrica`, `analitico/p_delta.py`,
       `estabilidade.com_p_delta`, critério `p_delta_aplicar`, coluna RM2M1 na janela; oráculo do balanço à mão; D-372)
-    - [ ] S.11e2 Esforços do P-Δ no dimensionamento no lugar do 0,95·γz (com o critério `analise_acoes_horizontais`,
-      D-368) e oráculo de pórtico de livro (McGuire, Gallagher e Ziemian, cap. 9); comparação com o PORALF (CT-11)
+    - [x] S.11e2 Esforços do P-Δ no dimensionamento dos pilares no lugar do 0,95·γz (`p_delta.segunda_ordem`, critério
+      `p_delta_aplicar` no `pilares_do_modelo.dimensionar`; binário N·Δ nas estações; oráculos à mão do balanço e do
+      pórtico de viga rígida; D-373)
+    - [x] S.11e4 2ª ordem global (0,95·γz ou P-Δ) também nas ações na fundação de ELU (`acoes_na_fundacao`, sapatas e
+      blocos, D-374) e nas lâminas dos pilares-parede (mesmo caminho das estações da S.11e2)
+    - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF do Mod-Padrão (CT-11), com o critério do vento
+      ligado (D-368); fecha D-372 e D-373
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
@@ -614,10 +619,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] M.3a Sem tela: `processar` (global pelos motores validados, sem detalhamento, sem mexer no modelo) e
     `resultados_processamento` (resumo por elemento, desatualizado pelas assinaturas do plano); categoria
     Processamento no catálogo; com tela, recusado até o M.3b
-  - [ ] M.3b Com tela: `processar` pela janela de andamento (fora da linha da interface, Cancelar), resultados para a
-    Central pelo mesmo caminho do Processar
-  - [ ] M.3c Resultados por elemento: armadura adotada e calculada, esforços de cálculo e verificações de uma viga, um
-    pilar, uma sapata ou um bloco (unidades da borda: tf, cm)
+  - [x] M.3b Com tela: `processar` pela janela de andamento (fora da linha da interface, Cancelar), resultados para a
+    Central pelo mesmo caminho do Processar; cada ferramenta da IA na barra de estado e na «Atividade da IA» do painel
+  - [x] M.3c Resultados por elemento: `tabela_resultados` (vigas, pilares, sapatas, blocos) e `resultado_elemento`,
+    as mesmas linhas das telas «Resultados de …» (armadura, esforços de cálculo, verificações), forças em tf
 - [ ] M.4 Documentação pela IA (depois do G11A): detalhar elementos, listar e emitir folhas (DXF e PDF)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
@@ -903,15 +908,16 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     22/11/2026: motor do CalcPunc inteiro trazido (cálculo e detalhamento) e pilar sob laje lisa pela grelha (D-490)
   - [x] P.6d2 Documento da punção: planta, cotas, chamadas, croquis, tabela, resumo e notas (22/11/2026: o desenho do
     CalcPunc importado; tabela pela folha; «Detalhar elementos» e prancha)
-  - [ ] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
-    28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745, aguarda ok visual
+  - [x] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
+    28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745; ok visual em 28/11/2026
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
   - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
-  - [ ] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
-    (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração), aguarda ok visual
-  - [ ] P.6d6 Pilar em L do modelo pelo L do CalcPunc (D29). 28/11/2026 no PR #745, aguarda ok visual
-  - [ ] P.6d7 Pilar girado no sistema dele (D-492). 28/11/2026 no PR #745, aguarda ok visual
-  - [ ] P.6d8 Pilares em U e em T
+  - [x] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
+    (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração); ok visual em 28/11/2026
+  - [x] P.6d6 Pilar em L do modelo pelo L do CalcPunc (D29). 28/11/2026, PR #745; ok visual em 28/11/2026
+  - [x] P.6d7 Pilar girado no sistema dele (D-492). 28/11/2026, PR #745; ok visual em 28/11/2026
+  - [x] P.6d8 Pilares em U e em T pelo polígono circunscrito (D-493). 28/11/2026, PR #759; ok visual do Eng. Rodrigo
+    em 28/11/2026 16h30 (Cuiabá)
   - [x] P.6d9 Memória de punção no formato do memorial (`puncao/memoria_puncao.py`). 28/11/2026, PR #745
   - [x] P.6e0 [validação] Referência do VigaCalc e proposta das frentes de vigas (`docs/vigas/PROPOSTA-VIGAS.md`,
     D-280 a D-285): Fase V (concreto armado, G10V) e Fase W (protendidas, módulo de protensão, G13) separadas, aplicações
@@ -1491,8 +1497,9 @@ Dúvidas D-200 a D-219.
   ângulo das bielas (critério `blocos_tg_altura`); seção sem direção principal dividida pelos eixos do bloco
 - [ ] Q.5k2 Bloco rígido que ainda não fecha (D-247 c): o erro BLO-04 na Central já sai (Q.2b6); falta a
   redistribuição entre os quartos do pilar (limite inferior), só depois da rodada de testes
-- [ ] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
+- [x] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
   5 estacas com My), com h = 0,60 e 0,80 m, para comparar com o TQS V26
+  (28/11/2026: `docs/validacao/blocos-d247/`, gerado por `tools/validacao_blocos_d247.py`; aguarda a rodada no TQS)
 - [x] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio (`editar_trelica_bloco`,
   `limpar_edicao_trelica`; edição guardada no bloco e aplicada em toda combinação); a tela de edição fica para o Q.8b
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
@@ -1581,6 +1588,19 @@ Dúvidas D-200 a D-219.
   entre as bielas e a pressão de contato, taxa, equilíbrio do nó) e das reações (método, parcelas do R1, força e
   momento na cabeça, equilíbrio vertical conferido fora do método); o botão segue a aba à vista (captura em
   docs/capturas/Q.8b10-por-que-nos-reacoes.png)
+- [x] Q.8b11 Campo de tensões no visual do All-Block: clique num ponto do sólido lê o nó mais próximo (campo
+  escolhido, compressão σ3 e tração σ1, em MPa, e a posição) com marcador e texto que segue a câmera; barra de cores
+  clicável (um clique apaga ou devolve a faixa, dois cliques deixam só ela e as de cima, e o seletor «Apagar k de 10
+  faixas» acompanha) (capturas em docs/capturas/Q.8b11-leitura-ponto.png e Q.8b11-faixas-clicaveis.png)
+- [x] Q.8b12 Campo de tensões na apresentação do mapa topológico (B5), com cores próprias (pedido do Eng. Rodrigo,
+  28/11): escala azul → vermelho, isolinhas cinza nos limites das faixas, faixas apagadas recortadas dentro dos
+  elementos e suavizadas (camadas aninhadas, as de fora semitransparentes), notas abaixo da barra («além de …: cor do
+  fim», «k de 10 faixas apagadas»), tensões principais em traços curtos de comprimento inteiro com a cor até o
+  percentil 98 e barra própria, casca clara da principal sobre o concreto em sombra (captura em
+  docs/capturas/Q.8b12-campo-como-mapa-topologico.png)
+- [x] Q.8b13 Barra de cores como a das referências: hachura nas faixas apagadas, marca do fcd (D-699) na compressão
+  (acima da escala vai para as notas) e botão «Mostrar todas as faixas» (captura em
+  docs/capturas/Q.8b13-barra-hachura-fcd.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,
@@ -2068,6 +2088,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     intermediária no solo com a HFUN (decisão de 23/11). Os dois edifícios entram sem erros
   - [x] T.1c (24/11/2026) Blocos de fundação do TQS (`FUNDACAO` do LDF) viram `BlocoEstacas`: contorno, altura, DFS,
     estacas do catálogo com o número, o diâmetro e o espaçamento do TQS (D-527). Os 12 blocos do Mod-Padrão entram
+  - [x] T.1d (28/11/2026) Sapatas do TQS (`FUNDACAO` do LDF com o 1º número 0) viram `Sapata`: base, altura, h0,
+    colar, ângulo e DFS (D-790). As 27 sapatas do Guilherme-Anna entram e batem com a DIMSAP.LST
 - [ ] T.2 Fôrmas pelo DXF (reserva e conferência): leitor da planta de fôrmas pelas camadas do `LAYERST.DAT` de fôrmas
   e pelas etiquetas (`V12 15×50`, `P5 20×60`, laje e espessura); pilares (contorno e nome, reaproveitando o
   reconhecimento do CalcPunc `importacao_tqs/`), vigas (faces paralelas e etiqueta), lajes (região fechada e etiqueta),
@@ -2091,6 +2113,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.5N3b Blocos e sapatas pelo mesmo leitor (`FUNDAC`, NOMBLOF.DAT)
     - [x] T.5N3b1 Blocos de 2 estacas nas famílias do arranjo da prancha 007 (anel, tirante, superior, estribos; 24/11)
     - [x] T.5N3b2 Blocos de 3 estacas (malhas C=VAR, tirantes nos lados, cinta em anel) e de 4 em grade (pele, tirantes e gaiolas); D-528
+    - [x] T.5N3e Sapatas pelo desenho do TQS (`FUNDAC`, NOMSAPF.DAT → `<projeto>S<nnn>.DWG`, `Sapata.armadura_tqs`): malhas
+      de baixo com os números, retas e pernas do TQS, trava no editor; 27/27 iguais à DIMSAP.LST (28/11/2026, D-790)
   - [x] T.5N3c Lajes pelo mesmo leitor (ARP/ARN da planta; vertical numerada depois da horizontal, D-526)
   - [x] T.5N3d Trava «importado do TQS» também no editor do pilar, do bloco e das lajes (24/11/2026)
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
@@ -2193,6 +2217,11 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
 - [ ] G.10 (G14V/G11A) Prancha de cortes e perspectivas a partir do 3D com estilo por tipo de elemento, arestas, linhas ocultas e transparência (DOC-12)
   - [x] G.10a Folha «Perspectivas da estrutura» no Gerar detalhamento: quatro quinas isométricas renderizadas (VTK) no PDF e no DXF, estilos Esquemático (prancha 001) e Realista (sol, sombras, oclusão, textura), janela «Estilo das perspectivas» (27/11/2026, D-595)
   - [ ] G.10b Chamadas automáticas, perspectiva isolada de pavimento, detalhes ampliados em moldura tracejada, QR code e o mesmo estilo na janela 3D
+    - [x] G.10b1 Chamadas automáticas nas quatro quinas (fachadas com o nome da rua, reservatório, contenções, escadas), fora da silhueta e sem sobreposição (28/11/2026, D-800)
+    - [x] G.10b2 Perspectiva isolada de pavimento com título e escala (28/11/2026, D-801)
+    - [x] G.10b3 Detalhes ampliados em moldura tracejada ligados ao ponto da figura geral
+    - [x] G.10b4 QR code do modelo 3D e instruções
+    - [x] G.10b5 Estilo único tela × prancha: invertido pelo Eng. Rodrigo (28/11/2026), a prancha usa o estilo Trimble da tela (padrão)
 - [ ] G.11 (G11A) Relatório de compatibilização exportado das anotações escolhidas e relatórios por disciplina (ANO-03, ANO-04); anotações entram na auditoria final (ANO-02, PLANEJAMENTO 7.5)
 - [ ] G.12 (G10) Memorial de cálculo gerado do modelo e editável, com dados, capturas e informações do projeto (MEM-01, PLANEJAMENTO 7.4)
 - [ ] G.13 (15.2) Aba BIM com sobreposição e manipulação de plantas e IFC de várias disciplinas (BIM-01)
@@ -2254,6 +2283,38 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
 
+## Fase PS — Piscinas de concreto armado (pedido do Eng. Rodrigo de 28/11/2026)
+
+Lançada no modelador como paredes e lajes, com desnível, escadas e enchimentos (volumes sem função estrutural, como
+alvenarias, para bancos); paredes dimensionadas ao empuxo do solo com a piscina vazia e com ela cheia; tensões na base
+sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
+
+- [x] PS.1 Motor de análise da piscina em cascas (ADR-0012) sobre apoio elástico: casos PP, água interna, solo em
+  repouso (seco e com NA), lençol e subpressão, sobrecarga; combinações vazia/cheia; tensões no solo; flutuação
+  (D-810 a D-816)
+- [x] PS.2 Dimensionamento das paredes e lajes: flexo-tração com Wood e Armer, cortante (VRd1), fissuração ELS-W da
+  estanqueidade e armadura de deformação imposta (D-817, D-818)
+- [x] PS.3a Domínio: elemento Parede (concreto), Piscina como conjunto de paredes e lajes (desnível pelo rebaixo),
+  escadas e enchimentos com peso (volumetria com γ, D-819); tradutor do modelo para o motor
+- [x] PS.3b Modelador: comando de lançar parede, «Criar piscina» pela seleção, planta, 3D, painel de propriedades e
+  pasta Piscinas da árvore
+- [x] PS.4a Calcular piscina: janela com o veredito (σ no solo × σadm, tração, flutuação, flexão, wk, cortante), mapa
+  das tensões no solo na base por combinação característica e tabela das armaduras por face
+- [x] PS.4b Esforços por superfície (mapas de m e n das paredes e do fundo) e memória de cálculo da piscina
+- [ ] PS.5 Detalhamento: cortes das paredes e do fundo, plantas de armação, tabela de ferros e emissão
+  - [x] PS.5a Armação: posições N do fundo e das paredes (forma, pernas, quantidades; D-830), teste à mão
+  - [x] PS.5b Documento de desenho: cortes A-A e B-B, croquis, tabela de ferros, resumo, notas (DXF)
+  - [x] PS.5c Piscina no «Detalhar elementos» e no processamento global (pasta Contenções), captura
+  - [x] PS.5d Fundo detalhado como laje (pedido de 28/11 15h48): plantas positiva e negativa no padrão da planta de lajes
+  - [x] PS.5e Emissão: detalhes nas folhas (Armação de fundações e de lajes) e relação do aço igual à armação; croquis das paredes fora da seção como no muro
+  - [x] PS.5f Memorial: memória da piscina (verificações globais, flexão, fissuras e cortante por face, armadura adotada) no memorial
+  - [x] PS.5g Borda infinita: parede marcada separa tanque e calha, nível d'água por bacia (D-832), teste à mão
+  - [x] PS.5h Prainha: plantas por laje do fundo, corte com o degrau, emenda das horizontais no degrau (D-833)
+  - [x] PS.5i Planta de fôrmas da piscina, cotada e com níveis, em 1:25; cortes do detalhe nas posições escolhidas em planta (28/11/2026)
+  - [x] PS.6a Piscina elevada: cascas sobre as vigas e pilares, reações nos apoios (D-834)
+  - [x] PS.6b Piscina elevada: reações como cargas no edifício, fundo fora da grelha, opção «Elevada» na tela
+  - [x] PS.6c Piscina elevada: vigas de apoio no corte do detalhe
+
 ## Fase IU — Interface e usabilidade (pedido de 28/11/2026; levantamento em `/mnt/project-files/estructo/usabilidade-28-11/`)
 
 - [x] IU.1 Ribbon abre nos comandos da etapa: edifício, pavimento, material e seção selecionados mostram a aba
@@ -2267,3 +2328,24 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
 - [x] IU.6 Defeitos de janelas e tema: título do corte nos Dados do edifício, ícones próprios das etapas, contraste do
   tema escuro, Materiais vazio com orientação, tela inicial
 - [x] IU.7 Pavimento de trabalho num lugar só (proposta, depende do ok do Eng. Rodrigo)
+
+## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
+
+Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e edifício-modelo, floats em hexadecimal).
+
+- [x] PG.1 J da torção do polígono guardado por polígono (`geometria.secoes.j_integracao_numerica`): a mola do P1 e as
+  mesas do pórtico refaziam a malha de elementos finitos a cada geração do pórtico e de cada grelha
+- [x] PG.2 Leitura dos esforços da viga sem somar a grelha inteira (`combinacoes.conferir`): `esforco_do_solver`, os
+  momentos das lajes e o visualizador da grelha chamavam `combinar` só pelas recusas e pelos avisos
+- [x] PG.3 Tensão e tangente do concreto numa passada só pelos lados da seção (`integracao.esforcos`): o método
+  geral dos pilares (circulares e poligonais) integrava a mesma geometria duas vezes; 30 % mais rápido por chamada
+- [x] PG.4 Sapatas isoladas em paralelo no processamento global (`sapatas.processamento.processar(processos=)`), a
+  mesma chamada do serial em cada processo
+- [x] PG.5 Pilares: os lances de seção não retangular entram primeiro na fila dos processos (só a ordem de envio muda)
+- [x] PG.6 Processos de trabalho na prioridade ociosa (D-980, cartão do Eng. Rodrigo em 28/11/2026): só usam o
+  processador que os outros programas deixam livre
+- [x] PG.7 Pórtico das mesas das grelhas gerado uma vez por processamento global (`grelha.mesas_guardadas`)
+- [x] PG.8 Grelhas e vigas de cada planta em paralelo com 3 processos ou mais; a armação das vigas volta do processo
+  de trabalho com as marcas (N1, N2, ...) ligadas às peças recriadas
+- [x] PG.10 Método geral: menos operações por integração (sem cópia por máscara, barras do cache da seção, cada soma
+  da tangente uma vez); `integracao.esforcos` 44 % mais rápido que antes do PG.3 na seção circular

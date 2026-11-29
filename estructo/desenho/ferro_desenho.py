@@ -876,22 +876,33 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         cham = ""
     # uma linha se a chamada cabe no trecho reto; quebrada em duas se o ferro é curto (pedido de 21/11/2026)
     livre = comp[i] if f.vao_chamada is None else f.vao_chamada
-    if largura_do_texto(cham, alt) * mm <= livre or k <= 0:
+    if f.chamada_uma_linha or largura_do_texto(cham, alt) * mm <= livre or k <= 0:
         l1, l2 = cham, ""
     else:
         l1, l2 = cham[:k], cham[k + 1:]
     saida = saida if externa is not None else []
+    meio_reta = meio
+    larg_cham = largura_do_texto(l1, alt) * mm
+    dobras = [j for j in (0, len(comp) - 1) if j != i and comp[j] > 1e-9]
+    if f.chamada_uma_linha and not l2 and larg_cham > comp[i] and len(dobras) == 1:
+        # ferro curto com dobra só na viga (negativo de borda): a chamada começa na ponta da viga e corre para dentro
+        # da laje, como na prancha 016 do escritório («22 N2 φ 6.3 C/15 C=120» sobre a barra de 108; D-960)
+        pv, po = (a, b) if dobras[0] < i else (b, a)
+        d = math.dist(pv, po)
+        meio = (pv[0] + (po[0] - pv[0]) / d * larg_cham / 2, pv[1] + (po[1] - pv[1]) / d * larg_cham / 2)
     if fora > 0:            # acima do ferro (no sentido de leitura): a última linha junto da barra
         bases = ((l1, af + ent), (l2, af)) if l2 else ((l1, af),)
         base_reta = -(af + alt)
     else:
         bases = ((l1, -(af + alt)), (l2, -(af + alt + ent)))
         base_reta = af
-    saida += [_texto(t, em(y), ang, alt) for t, y in bases if t]
+    saida += [_texto(t, em(y, meio), ang, alt) for t, y in bases if t]
     if f.chamada_so_marca:                  # só a posição, paralela à barra (reforço do shaft, 22/11/2026 13h39)
         return saida
+    if len(comp) == 1:                      # barra reta: o C= já é o comprimento (prancha 016 do escritório, D-960)
+        return saida
     saida.append(_texto(f"{round(comp[i] * 100):d}",
-                        em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio), ang, alt))
+                        em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio_reta), ang, alt))
     # dobras: o comprimento além da ponta, no meio da dobra; L.10n5 (borda livre, D-504): a dobra e o retorno para
     # dentro, cada um com o seu comprimento; o retorno (paralelo ao trecho reto) leva o texto do lado de fora dele
     for j in range(len(comp)):
@@ -902,13 +913,13 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         t = f"{round(comp[j] * 100):d}"
         uj = _unit(p0, p1)
         if abs(uj[0] * u[1] - uj[1] * u[0]) < 1e-6:          # paralelo ao trecho reto: o retorno
-            lado_n = 1.0 if (md[0] - meio[0]) * nrm[0] + (md[1] - meio[1]) * nrm[1] > 0 else -1.0
+            lado_n = 1.0 if (md[0] - meio_reta[0]) * nrm[0] + (md[1] - meio_reta[1]) * nrm[1] > 0 else -1.0
             lado_n *= -1.0 if getattr(f, "lado_texto_retorno", 1.0) < 0 else 1.0
             fr = float(getattr(f, "fracao_texto_retorno", 0.5))
             pr = (p0[0] + fr * (p1[0] - p0[0]), p0[1] + fr * (p1[1] - p0[1]))
             saida.append(_texto(t, em(af if lado_n > 0 else -(af + alt), pr), ang, alt))
             continue
-        lado = 1.0 if (md[0] - meio[0]) * u[0] + (md[1] - meio[1]) * u[1] > 0 else -1.0
+        lado = 1.0 if (md[0] - meio_reta[0]) * u[0] + (md[1] - meio_reta[1]) * u[1] > 0 else -1.0
         dx = lado * (af + largura_do_texto(t, alt) / 2) * mm
         saida.append(_texto(t, em(-alt / 2, md, dx), ang, alt))
     return saida

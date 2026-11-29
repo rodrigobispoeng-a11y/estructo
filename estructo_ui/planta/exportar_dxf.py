@@ -161,7 +161,7 @@ class _Leitor:
             tipo_f = f.tipo if f is not None else "Texto"
             if papel in ("desnivel", "circulo_desnivel"):
                 return tipo_f, "dimensao", "dimensao", "dimensao"
-            if tipo_f not in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem"):
+            if tipo_f not in ("Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem"):
                 return "Texto", "texto", "texto", "texto"
             parte = "titulo" if item is raiz else "dimensao"
             return tipo_f, parte, parte, parte

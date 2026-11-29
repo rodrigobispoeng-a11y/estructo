@@ -1,0 +1,243 @@
+"""Exportação IFC4 da estrutura (PLANEJAMENTO 15, frente «IFC e BIM», 28/11/2026). Sem Qt.
+
+Cada sólido da vista 3D (os RECORTADOS na face, `Cena3D.exibidos`: pilar > viga > laje, regra de 27/11/2026, para não
+sair com sólidos sobrepostos) vira um elemento IFC com geometria PARAMÉTRICA: IfcExtrudedAreaSolid de um
+IfcArbitraryProfileDefWithVoids (o contorno e os furos do prisma, extrudados de z0 a z1). É a forma que Revit, Tekla,
+Navisworks, Solibri e o Trimble Connect leem como sólido editável, e o arquivo sai bem menor que a malha triangulada
+da ferramenta de comparação (tools/ifc_referencia.py).
+
+Hierarquia IFC4 (buildingSMART, IFC4 ADD2 TC1, 5.4 IfcProductExtension): IfcProject > IfcSite > IfcBuilding >
+IfcBuildingStorey (um por pavimento, Elevation = cota) > elementos, por IfcRelContainedInSpatialStructure.
+Classes: pilar IfcColumn (.COLUMN.), viga IfcBeam (.BEAM.), laje IfcSlab (.FLOOR.), sapata IfcFooting (.PAD_FOOTING.),
+bloco IfcFooting (.PILE_CAP.), estaca IfcPile (.BORED.), escada IfcStair, muro/parede IfcWall; o resto,
+IfcBuildingElementProxy. Material «Concreto armado» (IfcMaterial, categoria «concrete»), Pset_*Common com
+LoadBearing = verdadeiro e o Pset «Estructo» (ID, tipo, pavimento, volume).
+
+Origem compartilhada (J.19c, decisão do Eng. Rodrigo de 11/11/2026): as coordenadas ficam as internas e o IFC leva a
+posição no sistema da arquitetura em IfcMapConversion (IFC4 8.18.3.6: Eastings, Northings, OrthogonalHeight e
+XAxisAbscissa/Ordinate = cos/sen da rotação), que é o que os coordenadores de BIM leem para federar. Padrão zero = a
+mesma origem da arquitetura, como no TQS.
+
+IfcOpenShell LGPL-3.0, importado em tempo de execução (ligação dinâmica; decisão de 28/11/2026, LICENCAS.md).
+"""
+from __future__ import annotations
+
+import math
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Iterable
+
+# tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
+CLASSES = {
+    "Pilar": ("IfcColumn", "COLUMN", "Pset_ColumnCommon"),
+    "Viga": ("IfcBeam", "BEAM", "Pset_BeamCommon"),
+    "VigaAlavanca": ("IfcBeam", "BEAM", "Pset_BeamCommon"),
+    "Laje": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),
+    "Sapata": ("IfcFooting", "PAD_FOOTING", "Pset_FootingCommon"),
+    "Bloco": ("IfcFooting", "PILE_CAP", "Pset_FootingCommon"),
+    "Estaca": ("IfcPile", "BORED", "Pset_PileCommon"),
+    "Escada": ("IfcStair", "NOTDEFINED", "Pset_StairCommon"),
+    "Muro": ("IfcWall", "SOLIDWALL", "Pset_WallCommon"),
+    "Parede": ("IfcWall", "SOLIDWALL", "Pset_WallCommon"),
+}
+PROXY = ("IfcBuildingElementProxy", "NOTDEFINED", None)
+_B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
+
+
+def classe_ifc(tipo: str) -> tuple[str, str, str | None]:
+    return CLASSES.get(tipo, PROXY)
+
+
+def guid(semente: str) -> str:
+    """GlobalId IFC (22 caracteres na base 64 do IFC, IFC4 8.19.3.5) estável pela semente: exportar de novo o mesmo
+    modelo dá os mesmos GUIDs, e o coordenador de BIM vê só o que mudou."""
+    n = uuid.uuid5(uuid.NAMESPACE_URL, "estructo:" + semente).int
+    return _B64[(n >> 126) & 0x3] + "".join(_B64[(n >> (120 - 6 * i)) & 0x3F] for i in range(21))
+
+
+@dataclass(frozen=True)
+class Georreferencia:
+    """Posição da origem interna no sistema compartilhado (Projeto.origem_x/origem_y/rotacao_origem/cota_referencia)."""
+    origem_x: float = 0.0
+    origem_y: float = 0.0
+    rotacao: float = 0.0          # rad, anti-horária
+    cota: float = 0.0
+
+    @classmethod
+    def do_projeto(cls, projeto) -> "Georreferencia":
+        if projeto is None:
+            return cls()
+        return cls(float(getattr(projeto, "origem_x", 0.0) or 0.0), float(getattr(projeto, "origem_y", 0.0) or 0.0),
+                   float(getattr(projeto, "rotacao_origem", 0.0) or 0.0),
+                   float(getattr(projeto, "cota_referencia", 0.0) or 0.0))
+
+    @property
+    def nula(self) -> bool:
+        return not (self.origem_x or self.origem_y or self.rotacao or self.cota)
+
+
+def _anel(pontos) -> list[tuple[float, float]]:
+    pts = [(float(x), float(y)) for x, y in pontos]
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts.pop()
+    return pts
+
+
+def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
+                 nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
+                 georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "") -> int:
+    """Grava os prismas em IFC4. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
+    `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
+    Devolve o nº de elementos gravados."""
+    import ifcopenshell
+    import ifcopenshell.guid  # noqa: F401  (garante o módulo carregado)
+
+    nomes = nomes or {}
+    geo = georreferencia or Georreferencia()
+    f = ifcopenshell.file(schema="IFC4")
+    org = f.createIfcOrganization(None, "Estructo")
+    app = f.createIfcApplication(org, "0.1", "Estructo", "Estructo")
+    pessoa = f.createIfcPerson(None, None, "Estructo")
+    dono = f.createIfcOwnerHistory(f.createIfcPersonAndOrganization(pessoa, org), app, None, "ADDED", None, None,
+                                   None, int(time.time()))
+
+    def ponto(x, y, z=None):
+        return f.createIfcCartesianPoint((float(x), float(y)) if z is None else (float(x), float(y), float(z)))
+
+    eixo_z, eixo_x = f.createIfcDirection((0.0, 0.0, 1.0)), f.createIfcDirection((1.0, 0.0, 0.0))
+    lugar0 = f.createIfcAxis2Placement3D(ponto(0, 0, 0), eixo_z, eixo_x)
+    ctx = f.createIfcGeometricRepresentationContext(None, "Model", 3, 1.0e-5, lugar0, None)
+    corpo = f.createIfcGeometricRepresentationSubContext("Body", "Model", None, None, None, None, ctx, None,
+                                                         "MODEL_VIEW", None)
+    unidades = f.createIfcUnitAssignment([f.createIfcSIUnit(None, t, None, u) for t, u in
+                                          (("LENGTHUNIT", "METRE"), ("AREAUNIT", "SQUARE_METRE"),
+                                           ("VOLUMEUNIT", "CUBIC_METRE"), ("PLANEANGLEUNIT", "RADIAN"))])
+    projeto = f.createIfcProject(guid("projeto:" + edificio_id), dono, nome_projeto, None, None, None, None, [ctx],
+                                 unidades)
+    if not geo.nula:
+        crs = f.createIfcProjectedCRS("Sistema compartilhado", "Origem da arquitetura/obra (J.19c)")
+        f.createIfcMapConversion(ctx, crs, geo.origem_x, geo.origem_y, geo.cota, math.cos(geo.rotacao),
+                                 math.sin(geo.rotacao), 1.0)
+
+    lp_site = f.createIfcLocalPlacement(None, lugar0)
+    site = f.createIfcSite(guid("site:" + edificio_id), dono, "Terreno", None, None, lp_site, None, None, "ELEMENT")
+    lp_edif = f.createIfcLocalPlacement(lp_site, lugar0)
+    edif = f.createIfcBuilding(guid("edificio:" + edificio_id), dono, nome_edificio, None, None, lp_edif, None, None,
+                               "ELEMENT")
+    f.createIfcRelAggregates(guid("agr1:" + edificio_id), dono, None, None, projeto, [site])
+    f.createIfcRelAggregates(guid("agr2:" + edificio_id), dono, None, None, site, [edif])
+
+    andares, filhos = {}, {}
+    for pav in sorted(pavimentos, key=lambda p: float(getattr(p, "cota", 0.0) or 0.0)):
+        cota = float(getattr(pav, "cota", 0.0) or 0.0)
+        lp = f.createIfcLocalPlacement(lp_edif, f.createIfcAxis2Placement3D(ponto(0, 0, cota), None, None))
+        st = f.createIfcBuildingStorey(guid("pav:" + pav.id), dono, pav.nome, None, None, lp, None, None, "ELEMENT",
+                                       cota)
+        andares[pav.id] = (st, cota, pav.nome)
+        filhos[st] = []
+    if andares:
+        f.createIfcRelAggregates(guid("agr3:" + edificio_id), dono, None, None, edif, [s for s, _c, _n in
+                                                                                     andares.values()])
+
+    # cinza de concreto (sem estilo o Trimble e o Navisworks pintam cada classe de uma cor)
+    estilo = f.createIfcSurfaceStyle("Concreto", "BOTH", [f.createIfcSurfaceStyleShading(
+        f.createIfcColourRgb(None, 0.75, 0.75, 0.73), 0.0)])
+    materiais: dict[float | None, object] = {}
+    por_material: dict[object, list] = {}
+
+    def material_de(valor):
+        # BIM.3: um material por classe de concreto (NBR 8953: C<fck em MPa>), que o Revit e o Navisworks agrupam
+        if valor not in materiais:
+            nome = f"Concreto armado C{valor:g}" if valor else "Concreto armado"
+            materiais[valor] = f.createIfcMaterial(nome, None, "concrete")
+            por_material[materiais[valor]] = []
+        return materiais[valor]
+
+    sem_andar, elementos = [], []
+    for p in sorted(prismas, key=lambda q: q.id):
+        contorno = _anel(p.contorno)
+        altura = float(p.z1) - float(p.z0)
+        if len(contorno) < 3 or altura <= 0:
+            continue
+        st, cota, nome_pav = andares.get(p.pavimento_id, (None, 0.0, ""))
+        externo = f.createIfcPolyline([ponto(x, y) for x, y in contorno + contorno[:1]])
+        furos = [f.createIfcPolyline([ponto(x, y) for x, y in a + a[:1]])
+                 for a in (_anel(h) for h in (p.furos or ())) if len(a) >= 3]
+        perfil = (f.createIfcArbitraryProfileDefWithVoids("AREA", None, externo, furos) if furos else
+                  f.createIfcArbitraryClosedProfileDef("AREA", None, externo))
+        # extrusão a partir do fundo do sólido, em coordenadas do andar (z relativo à cota do pavimento)
+        base = f.createIfcAxis2Placement3D(ponto(0, 0, float(p.z0) - cota), None, None)
+        solido = f.createIfcExtrudedAreaSolid(perfil, base, eixo_z, altura)
+        f.createIfcStyledItem(solido, [estilo], None)
+        forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
+            corpo, "Body", "SweptSolid", [solido])])
+        lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
+        classe, predef, pset_comum = classe_ifc(p.tipo)
+        nome = nomes.get(p.elemento_id) or p.tipo
+        g = guid("solido:" + p.id)
+        if classe == "IfcBuildingElementProxy":
+            el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id)
+        elif classe == "IfcStair":
+            el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id, predef)
+        else:
+            el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id, predef)
+        elementos.append(el)
+        valor_fck = float(fck(p)) if fck else None
+        por_material[material_de(valor_fck)].append(el)
+        (filhos[st] if st else sem_andar).append(el)
+        props = [f.createIfcPropertySingleValue("ID Estructo", None, f.createIfcIdentifier(p.elemento_id), None),
+                 f.createIfcPropertySingleValue("Tipo", None, f.createIfcLabel(p.tipo), None),
+                 f.createIfcPropertySingleValue("Pavimento", None, f.createIfcLabel(nome_pav), None),
+                 f.createIfcPropertySingleValue("Volume", None, f.createIfcVolumeMeasure(float(p.volume)), None)]
+        if valor_fck:
+            props.append(f.createIfcPropertySingleValue("fck (MPa)", None, f.createIfcReal(valor_fck), None))
+        if caa:
+            props.append(f.createIfcPropertySingleValue("Classe de agressividade", None, f.createIfcLabel(caa), None))
+        # quantidades (IFC4 Qto_*BaseQuantities): volume de concreto, para o quantitativo na coordenação
+        f.createIfcRelDefinesByProperties(guid("rdq:" + p.id), dono, None, None, [el], f.createIfcElementQuantity(
+            guid("qto:" + p.id), dono, "Qto_" + classe[3:] + "BaseQuantities", None, None,
+            [f.createIfcQuantityVolume("NetVolume", None, None, float(p.volume), None)]))
+        f.createIfcRelDefinesByProperties(guid("rdp:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
+            guid("pset:" + p.id), dono, "Estructo", None, props))
+        if pset_comum:
+            comuns = [f.createIfcPropertySingleValue("LoadBearing", None, f.createIfcBoolean(True), None),
+                      f.createIfcPropertySingleValue("Reference", None, f.createIfcIdentifier(nome), None)]
+            f.createIfcRelDefinesByProperties(guid("rdc:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
+                guid("psc:" + p.id), dono, pset_comum, None, comuns))
+    for st, els in filhos.items():
+        if els:
+            f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)
+    if sem_andar:
+        f.createIfcRelContainedInSpatialStructure(guid("cont:edif:" + edificio_id), dono, None, None, sem_andar, edif)
+    for mat, els in por_material.items():
+        if els:
+            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{mat.Name}"), dono, None, None, els, mat)
+    f.write(str(caminho))
+    return len(elementos)
+
+
+def exportar_edificio(edificio, caminho: str | Path, projeto=None) -> int:
+    """O edifício inteiro (os sólidos recortados da `Cena3D`), com a origem compartilhada do projeto."""
+    from estructo.bim.dxf_3d import nomes_dos_elementos
+    from estructo.cena3d import Cena3D
+    cena = Cena3D()
+    cena.carregar(edificio)
+    plantas = {pav.id: pav for pav in edificio.pavimentos}
+
+    def fck(p) -> float:
+        # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
+        if p.tipo in ("Sapata", "Bloco", "Estaca", "VigaAlavanca"):
+            return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
+        pav = plantas.get(p.pavimento_id)
+        try:
+            return float(edificio.fck_do_pavimento(pav, pilares=p.tipo == "Pilar"))
+        except Exception:     # planta sem fck próprio ou prisma fora de pavimento: o do edifício
+            return float(getattr(edificio, "fck_pilares" if p.tipo == "Pilar" else "fck", 0.0) or 0.0)
+
+    nome_obra = getattr(getattr(projeto, "obra", None), "nome", "") or getattr(projeto, "nome", "") or "Estructo"
+    return exportar_ifc(cena.exibidos.values(), caminho, nome_projeto=nome_obra, edificio_id=edificio.id,
+                        nome_edificio=edificio.nome, pavimentos=edificio.pavimentos,
+                        nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
+                        fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")))

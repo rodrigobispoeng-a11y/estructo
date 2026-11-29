@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as u
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema.qt import icone, pintar
 
 MISTO = "(vários)"
 NAO_DEFINIDO = "(não definido)"
@@ -265,7 +265,7 @@ class BarraAplicarCancelar(QWidget):
         self.botao_aplicar.setProperty("papel", "principal")
         self.botao_aplicar.setDefault(True)
         self.motivo = QLabel()
-        self.motivo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.motivo, lambda: f"color:{CORES.texto_secundario};")
         linha.addWidget(self.motivo, 1)
         linha.addWidget(self.botao_cancelar)
         linha.addWidget(self.botao_aplicar)

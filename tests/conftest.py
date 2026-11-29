@@ -65,24 +65,6 @@ def volta_ao_tema_claro(request):
         aplicar_tema(request.getfixturevalue("qapp"), "claro")
 
 
-@pytest.fixture(scope="session", autouse=True)
-def coleta_de_lixo_como_no_programa(qapp):
-    """Como o app.py (estabilidade, 28/11/2026): a coleta de lixo do Python só na linha da interface
-    (`estructo_ui.coleta_lixo`). Sem isto, um teste que calcula numa linha própria podia destruir lá objetos do Qt
-    soltos por testes anteriores e o processo caía (violação de acesso em pyside6.abi3.dll no Predator)."""
-    from estructo_ui import coleta_lixo
-    coleta_lixo.instalar(qapp)
-
-
-@pytest.fixture(autouse=True)
-def coletar_ao_fim_do_teste():
-    """Fora do laço de eventos o temporizador do coletor não roda: ao fim de cada teste, a coleta (só das gerações
-    que passaram do limiar, como faria a automática) acontece aqui, na linha principal."""
-    yield
-    from estructo_ui import coleta_lixo
-    coleta_lixo.coletar_se_preciso()
-
-
 @pytest.fixture(autouse=True)
 def apagar_janelas_fechadas():
     """O pytest-qt fecha as janelas do teste com deleteLater, mas o Qt só apaga de fato quando o laço de eventos

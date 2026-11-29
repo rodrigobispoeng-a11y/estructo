@@ -181,6 +181,11 @@ TESTES_SERIAIS = {
     # 29/11/2026 (#731, #734): sob carga o worker do xdist cai neste teste (o HTTP local roda num thread e o coletor
     # de lixo pode apagar ali objetos Qt deixados por outro teste do mesmo processo, como no test_mcp_m2b); sozinho passa
     "tests/test_mcp_m2c.py::test_ponte_stdio_para_o_http_local",
+    # 29/11/2026 (lotes do Windows, #742): no fim de um processo longo do xdist nenhum QTimer da janela dispara mais (a
+    # miniatura fica pedida com a interface livre e a mensagem de 10 s da barra não sai em 20 s); qWait continua
+    # andando porque não usa temporizador. Suspeita: cota de objetos USER/temporizadores do Windows esgotada pelas
+    # janelas dos testes anteriores. Sozinho e no Linux passa; até achar o vazamento, roda num processo próprio.
+    "tests/test_miniaturas_modelo.py",
 }
 
 

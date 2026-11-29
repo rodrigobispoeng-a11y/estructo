@@ -89,8 +89,8 @@ class VistaCortina3D(Vista3DBloco):
             self.ren.SetBackground(0.11, 0.12, 0.13)
             self.ren.SetBackground2(0.11, 0.12, 0.13)
         else:
-            self.ren.SetBackground(0.97, 0.97, 0.96)
-            self.ren.SetBackground2(0.86, 0.88, 0.90)
+            from estructo_ui.vista3d.renderer_vtk import fundo_trimble
+            fundo_trimble(self.ren)             # regra 14: o fundo do Trimble no claro
 
     direcao = (1.0, 0.0)                     # eixo do primeiro trecho (planta)
     normal = (0.0, -1.0)                     # do lado contido para o escavado

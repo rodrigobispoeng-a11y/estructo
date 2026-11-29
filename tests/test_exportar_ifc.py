@@ -92,3 +92,20 @@ def test_botao_exportar_ifc_grava_o_edificio_exemplo(qtbot, tmp_path):
     f = ifcopenshell.open(caminho)
     assert f.by_type("IfcColumn") and f.by_type("IfcBeam") and f.by_type("IfcSlab")
     assert len(f.by_type("IfcBuildingStorey")) == len(jp.projeto.edificios[0].pavimentos)
+
+
+def test_material_por_classe_fck_caa_e_volume(tmp_path):
+    """BIM.3. Oráculo: pilar C40 e laje C30 → dois materiais «Concreto armado C40»/«C30»; NetVolume = 6 m³ do pilar."""
+    caminho = tmp_path / "mat.ifc"
+    pilar, laje, _e = _modelo()
+    exportar_ifc([pilar, laje], caminho, pavimentos=PAV, fck=lambda p: 40.0 if p.tipo == "Pilar" else 30.0, caa="III")
+    f = ifcopenshell.open(str(caminho))
+    assert sorted(m.Name for m in f.by_type("IfcMaterial")) == ["Concreto armado C30", "Concreto armado C40"]
+    col, = f.by_type("IfcColumn")
+    assert col.HasAssociations[0].RelatingMaterial.Name == "Concreto armado C40"
+    defs = [r.RelatingPropertyDefinition for r in col.IsDefinedBy]
+    est = next(d for d in defs if d.Name == "Estructo")
+    valores = {p.Name: p.NominalValue.wrappedValue for p in est.HasProperties}
+    assert valores["fck (MPa)"] == 40.0 and valores["Classe de agressividade"] == "III"
+    qto = next(d for d in defs if d.is_a("IfcElementQuantity"))
+    assert qto.Name == "Qto_ColumnBaseQuantities" and qto.Quantities[0].VolumeValue == pytest.approx(6.0)

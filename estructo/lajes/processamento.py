@@ -14,6 +14,7 @@ from estructo import criterios as cr
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import esforcos as es
+from estructo.lajes import lisa as ls
 from estructo.lajes import painel as pn
 from estructo.lajes import nervurada as nv
 from estructo.lajes import trelicada as tl
@@ -37,6 +38,7 @@ class LajeProcessada:
     reforcos_aberturas: list = field(default_factory=list)   # S.5: `aberturas.ReforcoAbertura` (capa, 4 faces)
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
+    faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
 
     @property
     def ok(self) -> bool:
@@ -151,6 +153,17 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
                                   negativo_dobra_no_vao=dobra_vao)
+            # L.7c1 (D-1031): laje lisa maciça, negativo sobre os pilares internos sem viga
+            internos = ls.pilares_internos(edificio, pav, lp.painel)
+            if internos:
+                lp.faixas_pilar = ls.faixas_sobre_pilares(
+                    proc, lp.painel, internos, par, malha, submultiplo, minimo,
+                    _bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pav.id))
+                lp.dimensionamento.camadas += [f.camada for f in lp.faixas_pilar]
+                for pos in ls.posicoes(lp.faixas_pilar):
+                    pos.marca = len(lp.armacao.posicoes) + 1
+                    lp.armacao.posicoes.append(pos)
+                lp.avisos += [a for f in lp.faixas_pilar for a in f.avisos]
         except (pn.ErroPainel, ValueError) as erro:
             lp.erro = str(erro)
             continue

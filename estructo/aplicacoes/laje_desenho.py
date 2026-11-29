@@ -1242,7 +1242,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
-    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG):
+    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR):
         # região maciça da nervurada (fatia 8, D-502): a faixa só na largura da região, onde `armar_regioes` a pôs
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
@@ -1259,7 +1259,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
               chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
-    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG):
+    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR):
         # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
         f.vao_chamada = 0.0
         f.meio_chamada = f.meio_reta = [xa + 0.75 * (xb - xa), ya + 0.75 * (yb - ya)]

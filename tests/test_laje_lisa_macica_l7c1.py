@@ -1,0 +1,117 @@
+"""L.7c1 (29/11/2026, D-1031): laje lisa maciça, negativo sobre os pilares internos. Oráculos à mão, sem o código do
+Estructo:
+
+1. Faixas de arranjo constante (`lisa.bandas`), h = 20 cm, ρmín = 0,15 % (fck 30): dez alinhamentos de 0,35 m de 0 a
+   3,5 m; m = 5 kN·m/m em todos menos o 4º (40), o 5º (100) e o 6º (40). Os de m = 5 ficam na mínima, 3,00 cm²/m, ø6,3
+   c/10; os outros pedem mais. Faixas iniciais [0; 1,05] (5), [1,05; 1,40] (40), [1,40; 1,75] (100), [1,75; 2,10] (40)
+   e [2,10; 3,5] (5). Largura mínima 1,00 m: a de 100 (a mais armada das estreitas) junta com a de 40 da esquerda,
+   [1,05; 1,75]; depois a de 40 da direita junta com ela, [1,05; 2,10], 1,05 m. Md da faixa do pilar =
+   (40 + 100 + 40) × 0,35 / 1,05 = 60 kN·m/m; as laterais, 5 kN·m/m.
+2. Comprimento (`lisa.comprimento`): m− médio da faixa em triângulo, 20 kN·m/m em u = 5 e nulo em u = 3,5 e 6,5;
+   ø10 c/15 (As,ef = 0,7854/0,15 = 5,236 cm²/m) para As,nec = 5,00, d = 0,17 m, fck 30, CA-50, boa aderência:
+   fctm = 0,3·30^(2/3) = 2,8965; fctd = 0,7·2,8965/1,4 = 1,4482; fbd = 2,25·fctd = 3,2586 MPa (9.3.2.1);
+   ℓb = (10/4)·(434,78/3,2586) = 333,6 mm ≥ 25φ (9.4.2.4); ℓb,nec = 333,6·5,00/5,236 = 318,5 mm (9.4.2.5).
+   Pontas: 3,5 − 0,17 − 0,3185 = 3,0115 e 6,5 + 0,17 + 0,3185 = 6,9885 m (397,7 cm → 398 cm); comprimento padrão
+   400 cm (D-441), 1 cm a mais de cada lado: 3,0015 a 7,0015 m.
+3. Edifício de teste do TQS (Piso 1, laje lisa de 20 cm, `tools/edificio_teste_tqs`): P7, P8 e P9 são os internos (P6,
+   pilar-parede na borda, tem a V3); cada pilar arma as duas direções, as faixas cobrem a linha sem vão e o Md de cada
+   uma é o momento médio dos seus alinhamentos.
+"""
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from estructo.lajes import dimensionamento as dm
+from estructo.lajes import faixas as fx
+from estructo.lajes import lisa as ls
+
+PAR = dm.ParametrosLaje(fck=30.0, cobrimento=0.025, bitolas=(6.3, 8.0, 10.0, 12.5, 16.0, 20.0),
+                        espacamentos=dm.SERIE_ESCRITORIO, bitola_minima_negativo=6.3)
+PAINEL = SimpleNamespace(h=0.20)
+
+
+def test_faixas_de_arranjo_constante_juntam_as_estreitas_com_o_momento_medio():
+    ms = [5, 5, 5, 40, 100, 40, 5, 5, 5, 5]
+    picos = [fx.Faixa("y", 0.175 + 0.35 * k, 0.35, float(m)) for k, m in enumerate(ms)]
+    b = ls.bandas(picos, 0.0, 3.5, PAINEL, "y", PAR, 1.00)
+    assert [(round(t0, 3), round(t1, 3)) for t0, t1, _m, _f in b] == [(0.0, 1.05), (1.05, 2.1), (2.1, 3.5)]
+    assert [m for _a, _b, m, _f in b] == pytest.approx([5.0, 60.0, 5.0])
+    # a mínima das laterais (Tabela 19.1: 0,15 % × 20 × 100 = 3,00 cm²/m) dá ø6,3 c/10
+    lat = ls._camada(5.0, PAINEL, "y", PAR)
+    assert lat.as_min == pytest.approx(3.00) and (lat.bitola, lat.espacamento) == (6.3, 0.10)
+
+
+def test_comprimento_do_momento_nulo_mais_al_e_lb():
+    perfil = [(u / 10, max(0.0, 20.0 - 20.0 * abs(u / 10 - 5.0) / 1.5), 0.0) for u in range(30, 71)]
+    cam = dm.Camada(ls.NEGATIVA_PILAR, "x", dm.SUPERIOR, md=20.0, d=0.17, as_calc=5.00, as_min=3.00,
+                    bitola=10.0, espacamento=0.15)
+    painel = SimpleNamespace(eixos=lambda d: (0.0, 10.0), lados_da_direcao=lambda d: ("x0", "x1"),
+                             apoios={"x0": SimpleNamespace(b=0.15, cobrimento=0.03),
+                                     "x1": SimpleNamespace(b=0.15, cobrimento=0.03)})
+    (a, b), (ua, ub), lb = ls.comprimento(perfil, 4.9, 5.1, cam, PAR, painel)
+    assert (ua, ub) == pytest.approx((3.5, 6.5))
+    assert lb == pytest.approx(0.3185, abs=0.0005)
+    assert (a, b) == pytest.approx((3.0015, 7.0015), abs=0.002)
+    assert round((b - a) * 100) == 400
+    # sem o comprimento padrão: 398 cm (arredondado para cima, `armacao._cm`)
+    (a, b), _z, _l = ls.comprimento(perfil, 4.9, 5.1, cam, PAR, painel, submultiplo=False)
+    assert math.ceil((b - a) * 100 - 1e-6) == 398
+
+
+@pytest.fixture(scope="module")
+def piso1():
+    from estructo.lajes import processamento as lpr
+    from tools.edificio_teste_tqs import projeto_teste
+    proj = projeto_teste(horizontais=False)
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
+    res = lpr.processar_pavimento(proj, ed, pav.id)
+    (lp,) = res.lajes.values()
+    return lp
+
+
+def test_piso1_negativo_sobre_os_pilares_internos(piso1):
+    lp = piso1
+    assert lp.ok
+    assert sorted({f.pilar for f in lp.faixas_pilar}) == ["P7", "P8", "P9"]
+    for pil in ("P7", "P8", "P9"):
+        for d in ("x", "y"):
+            fs = sorted((f for f in lp.faixas_pilar if f.pilar == pil and f.direcao == d), key=lambda f: f.t0)
+            assert fs, (pil, d)
+            # sem vão entre as faixas da linha
+            assert all(abs(p.t1 - q.t0) < 1e-6 for p, q in zip(fs, fs[1:]))
+            # o Md de cada faixa é o momento médio dos seus alinhamentos
+            for f in fs:
+                media = sum(max(a.m, 0.0) * a.largura for a in f.alinhamentos) / sum(a.largura for a in f.alinhamentos)
+                assert f.camada.md == pytest.approx(media)
+                assert f.camada.ok
+                # a barra passa do momento nulo de al = d mais ℓb,nec de cada lado
+                assert f.de[0] <= f.zona_negativa[0] - f.camada.d - f.lb_nec + 0.02
+                assert f.de[1] >= f.zona_negativa[1] + f.camada.d + f.lb_nec - 0.02
+            # a faixa do pilar é a mais armada da linha
+            sobre = [f for f in fs if f.zona == "pilar"]
+            assert len(sobre) == 1
+            assert sobre[0].camada.md == max(f.camada.md for f in fs)
+    pos = [p for p in lp.armacao.posicoes if p.papel == dm.NEGATIVA_PILAR]
+    assert pos and all(p.trechos[0] == p.trechos[2] == 0 for p in pos)            # retas (D-960 item 3)
+    assert all(1200 % p.comprimento_cm == 0 for p in pos)                         # comprimento padrão (D-441)
+
+
+def test_memoria_da_faixa_sobre_o_pilar(piso1):
+    from estructo.lajes import memoria as mem
+    itens = [it for it in mem.memoria_laje(piso1) if it.papel == dm.NEGATIVA_PILAR]
+    assert itens and all("Negativo sobre pilar P" in it.titulo for it in itens)
+    assert any("Σ m·b / Σ b" in linha for it in itens for linha in it.linhas)
+
+
+def test_laje_com_vigas_nao_tem_pilar_interno():
+    from estructo.lajes import processamento as lpr
+    from tools.edificio_teste_tqs import projeto_teste
+    proj = projeto_teste(horizontais=False)
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    res = lpr.processar_pavimento(proj, ed, pav.id)
+    assert all(not lp.faixas_pilar for lp in res.lajes.values())

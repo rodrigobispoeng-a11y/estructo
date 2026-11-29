@@ -24,6 +24,7 @@ from estructo.vigas.parametros import rho_min_tabela
 PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "positivo secundário", "positivo",
                                                       "negativo de borda")
 NEGATIVA_CONTINUIDADE = "negativo de continuidade"
+NEGATIVA_PILAR = "negativo sobre pilar"       # L.7c1 (D-1031): laje lisa maciça, linha dos pilares internos
 INFERIOR, SUPERIOR = "inferior", "superior"
 
 

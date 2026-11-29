@@ -19,6 +19,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       (5.0, 6.3, 8.0, 10.0, 12.5), 0.0, 0.0, "adimensional", "20.1 (φ ≤ h/8) e NBR 7480 (D-440)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="lista",
                       opcoes=(5.0, 6.3, 8.0, 10.0, 12.5, 16.0)),
+    # L.7c1 (29/11/2026, D-1031): negativo sobre os pilares internos da laje lisa maciça; a lista do negativo do TQS
+    # (PRJ-0001.INL do edifício de teste, 14 arranjos de ø6,3 a ø20; o TQS pôs ø16 e ø20 sobre os pilares do Piso 1)
+    DefinicaoCriterio("lajes_negativo_pilar_bitolas",
+                      "Lajes: bitolas do negativo sobre os pilares internos da laje lisa (mm)", "Lajes: dimensionamento",
+                      (6.3, 8.0, 10.0, 12.5, 16.0, 20.0), 0.0, 0.0, "adimensional",
+                      "20.1 (φ ≤ h/8) e NBR 7480; lista do negativo do TQS (D-1031)", ("escritório", "edifício"),
+                      ("dimensionamento de lajes",), tipo="lista", opcoes=(6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0)),
     DefinicaoCriterio("lajes_espacamento_minimo",
                       "Lajes: espaçamento mínimo das barras", "Lajes: dimensionamento", 0.10, 0.05, 0.20,
                       "comprimento", "critério de projeto (D-440)", _TODOS, ("dimensionamento de lajes",)),

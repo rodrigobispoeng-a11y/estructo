@@ -59,7 +59,7 @@ SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da mal
 CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
@@ -814,8 +814,16 @@ class _Gerador:
             if toco:
                 origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1,
                                             f"malha_{direcao}_plastificada")
+                # D-377: só a ponta de `grelha_comprimento_plastificado` junto ao eixo da viga tem a inércia dividida
+                # (cpsljp do TQS, 0,01 cm); o resto do trecho até a face tem a inércia da laje. Uma barra de 0,1 mm
+                # deixaria a matriz mal condicionada: o trecho fica numa barra só com a inércia equivalente pelas
+                # flexibilidades em série sob momento constante, L/(E·I_eq) = (L − c)/(E·I·f) + c/(E·I·f_p)
+                # (Ghali, Neville e Brown, *Structural Analysis*, 6.ª ed., cap. 6, flexibilidade de membros)
+                cp = self.p("grelha_comprimento_plastificado")
+                trecho = abs(face - ext)
+                fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                 self.barra("grelha_laje", no_ext, no_face, secao, self.material, [origem], fj_barra,
-                           largura=largura, fi=fi)
+                           largura=largura, fi=fi_toco)
         for apoio, no_face, largura in ((apoio_a, nos[0], larguras[0]), (apoio_b, nos[-1], larguras[-1])):
             if apoio == "pilar" and no_face in self._face_pilar:
                 self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj)

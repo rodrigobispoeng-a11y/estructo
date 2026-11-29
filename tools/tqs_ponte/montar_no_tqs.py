@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -285,14 +286,31 @@ PROCESSAMENTO = dict(floorPlan=2, slabs=1, beams=2, columnsData=1, columns=1, co
 MONTADO = "tqs_edificio.json"
 
 
-def processar(TQSExec, nome: str) -> None:
+def processar(TQSExec, nome: str, pasta_tqs=None):
     """Processamento global do edifício novo pelo gerenciador do TQS em lote: plantas, grelha, pórtico, vigas
     (dimensionamento: RELGER), pilares (LISPIL) e fundações (BLOCO.LST), as listagens que o «Comparar resultados» lê.
-    O `Job` grava o GERENCIADOR.DAT na pasta atual, que é a do edifício novo."""
+
+    O `Job` grava o GERENCIADOR.DAT na pasta ATUAL, e o pacote TQS muda a pasta atual para a do último pavimento
+    montado (1ª rodada na V26, 28/11/2026: o arquivo foi parar em «Reservatório»); por isso entra antes na raiz do
+    edifício novo. Devolve o texto do ERROS.TXT que o gerenciador gravou nesta rodada, ou None se não houve erro."""
+    import time
+    desde = time.time() - 1.0
+    if pasta_tqs:
+        os.chdir(pasta_tqs)
     job = TQSExec.Job()
     job.EnterTask(TQSExec.TaskFolder(nome, TQSExec.TaskFolder.FOLDER_FRAMES))
     job.EnterTask(TQSExec.TaskGlobalProc(**PROCESSAMENTO))
     job.Execute()
+    return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
+
+
+def erro_do_processamento(pasta_tqs, desde: float):
+    """ERROS.TXT da raiz do edifício gravado depois de `desde`: o gerenciador do TQS escreve ali o erro que parou o
+    processamento global (1ª rodada na V26: FXEXTME, extração gráfica de formas da Cobertura). O texto é ANSI."""
+    arq = Path(pasta_tqs) / "ERROS.TXT"
+    if not arq.is_file() or arq.stat().st_mtime < desde:
+        return None
+    return arq.read_bytes().decode("cp1252", errors="replace").strip()
 
 
 def gravar_montado(pasta_ida: Path, nome: str, pasta_tqs: str, processado: bool) -> Path:
@@ -340,7 +358,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.tudo:
         args.gravar = args.processar = True
-    dados = json.loads(Path(args.ida).read_text(encoding="utf-8"))
+    ida = Path(args.ida).resolve()           # antes do TQS: o pacote TQS muda a pasta atual
+    dados = json.loads(ida.read_text(encoding="utf-8"))
     ops, avisos = plano(dados)
     nome = args.nome or nome_do_edificio(dados)
     print(f"Edifício novo: {nome}; modelo padrão: {args.modelo or '(nenhum)'}")
@@ -353,10 +372,15 @@ def main(argv=None) -> int:
     m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"])
     m.modelo([op for op in ops if op[0] != "planta"])
     pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)
+    erro = None
     if args.processar:
         print("processando no TQS (lote)...")
-        processar(TQSExec, nome)
-    gravar_montado(Path(args.ida).resolve().parent, nome, pasta_tqs, args.processar)
+        erro = processar(TQSExec, nome, pasta_tqs)
+    gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
+    if erro:
+        print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"
+              "Abra o edifício no TQS, corrija ou processe pelo gerenciador e depois use «TQS › Trazer do TQS».")
+        return 2
     print(f"\nPronto: {pasta_tqs}. No Estructo, «TQS › Trazer do TQS» confere a montagem e compara os resultados.")
     return 0
 

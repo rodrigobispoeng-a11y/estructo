@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -183,8 +184,9 @@ def test_main_tudo_monta_processa_e_liga_as_pastas(tmp_path, monkeypatch):
     monkeypatch.setattr(mt, "importar_tqs", lambda: (B, None, "exec"))
     monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: feito.append(("edificio", nome, modelo)))
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: feito.append(("modelo", len(ops))))
-    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome: feito.append(("processar", TQSExec, nome)))
-    assert mt.main([str(arq), "--tudo"]) == 0
+    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: feito.append(("processar", TQSExec, nome)))
+    monkeypatch.chdir(tmp_path)
+    assert mt.main([str(arq.relative_to(tmp_path)), "--tudo"]) == 0
     assert feito[0] == ("edificio", "EST-IDA", "MODELO-PADRÃO-ESTRUCTO") and feito[2] == ("processar", "exec", "EST-IDA")
     ligado = json.loads((arq.parent / "tqs_edificio.json").read_text(encoding="utf-8"))
     assert ligado["pasta"] == str(raiz / "EST-IDA") and ligado["processado"] is True
@@ -213,3 +215,67 @@ def test_bat_acha_o_python_da_v26_e_instala_o_pacote():
     # instalar o pacote é perguntado e vem antes do ensaio; recusar não monta nada
     assert bat.index("import TQS") < bat.index("pip install") < bat.index('"%PY%" montar_no_tqs.py ida.json\r\n')
     assert bat.index("choice /c SN /m \"Instalar") < bat.index("pip install")
+
+
+def test_main_liga_as_pastas_mesmo_se_o_tqs_mudar_a_pasta_atual(tmp_path, monkeypatch):
+    """1ª rodada na V26 (28/11/2026): o pacote TQS muda a pasta atual para a do último pavimento, e o
+    tqs_edificio.json, pedido por caminho relativo, foi gravado em «Reservatório» em vez de ao lado do ida.json."""
+    arq = tmp_path / "ida" / "ida.json"
+    arq.parent.mkdir()
+    arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
+    raiz = tmp_path / "TQS"
+    (raiz / "EST-IDA" / "Reservatório").mkdir(parents=True)
+    monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(raiz)), None, "exec"))
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: None)
+    monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: os.chdir(raiz / "EST-IDA" / "Reservatório"))
+    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: None)
+    monkeypatch.chdir(arq.parent)
+    assert mt.main(["ida.json", "--tudo"]) == 0
+    assert (arq.parent / "tqs_edificio.json").is_file()
+    assert not (raiz / "EST-IDA" / "Reservatório" / "tqs_edificio.json").exists()
+
+
+def test_processar_entra_na_raiz_e_le_o_erro_do_gerenciador(tmp_path, monkeypatch):
+    """O GERENCIADOR.DAT vai para a raiz do edifício novo; o ERROS.TXT gravado na rodada vira o erro devolvido."""
+    raiz = tmp_path / "EST-IDA"
+    (raiz / "Reservatório").mkdir(parents=True)
+    monkeypatch.chdir(raiz / "Reservatório")
+    vista = []
+
+    class Job:
+        def EnterTask(self, t):
+            pass
+
+        def Execute(self):
+            vista.append(Path.cwd())
+            (Path.cwd() / "ERROS.TXT").write_bytes("Erro na extração gráfica de formas".encode("cp1252"))
+
+    class TaskFolder:
+        FOLDER_FRAMES = 0
+
+        def __init__(self, *a):
+            pass
+
+    TQSExec = SimpleNamespace(Job=Job, TaskFolder=TaskFolder, TaskGlobalProc=lambda **kw: kw)
+    assert mt.processar(TQSExec, "EST-IDA", str(raiz)) == "Erro na extração gráfica de formas"
+    assert vista == [raiz]
+
+
+def test_erro_antigo_nao_conta(tmp_path):
+    (tmp_path / "ERROS.TXT").write_text("erro de outra rodada", encoding="cp1252")
+    os.utime(tmp_path / "ERROS.TXT", (1000, 1000))
+    assert mt.erro_do_processamento(tmp_path, 2000) is None
+    assert mt.erro_do_processamento(tmp_path, 500) == "erro de outra rodada"
+
+
+def test_main_avisa_quando_o_processamento_para(tmp_path, monkeypatch, capsys):
+    arq = tmp_path / "ida" / "ida.json"
+    arq.parent.mkdir()
+    arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
+    monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(tmp_path)), None, "x"))
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: None)
+    monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: None)
+    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: "FXEXTME.EXE parou")
+    assert mt.main([str(arq), "--tudo"]) == 2
+    assert "PROCESSAMENTO NO TQS PAROU COM ERRO" in capsys.readouterr().out
+    assert json.loads((arq.parent / "tqs_edificio.json").read_text(encoding="utf-8"))["processado"] is False

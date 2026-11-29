@@ -11,16 +11,22 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-379 (rodada R1 da ponte TQS × Estructo, 29/11/2026): origem dos esforços de dimensionamento das vigas, como o TQS
     # («transferir esforços do pórtico para as vigas»); a flecha continua pela grelha (D-287)
     DefinicaoCriterio("vigas_esforcos", "Vigas: esforços de dimensionamento (ELU)", "Vigas: dimensionamento",
-                      "Envoltória da grelha e do pórtico (TQS)", 0.0, 0.0, "adimensional",
-                      "TQS: envoltória grelha/pórtico espacial do VGESFS.LST (D-379, D-373 «manter como o TQS»)",
+                      "Pórtico espacial", 0.0, 0.0, "adimensional",
+                      "TQS: esforços do pórtico espacial transferidos às vigas (frameBeamsTrnsf = 1); R1 da ponte, V5 do "
+                      "Tipo: VGESFS = pórtico, grelha só nas flechas (D-379, D-373 «manter como o TQS»)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="escolha",
-                      opcoes=("Envoltória da grelha e do pórtico (TQS)", "Pórtico espacial", "Grelha do pavimento")),
+                      opcoes=("Pórtico espacial", "Envoltória da grelha e do pórtico", "Grelha do pavimento")),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
                       "Vigas: mostrar as linhas dos estribos dentro da viga (gabarito)", "Vigas: detalhamento", False,
                       0.0, 0.0, "adimensional", "critério de desenho (Eng. Rodrigo, 18/11/2026)", _TODOS,
                       ("detalhamento de armaduras",), tipo="sim/não"),
+    # D-932 (28/11/2026): furo de passagem sugerido pela interferência tubo × viga = tubo + esta folga
+    DefinicaoCriterio("vigas_folga_furo_passagem", "Vigas: folga do furo de passagem sobre o diâmetro do tubo",
+                      "Vigas: detalhamento", 0.05, 0.0, 0.30, "comprimento",
+                      "critério do escritório (hipótese D-932, 28/11/2026: bainha e montagem)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # W.6 (Eng. Rodrigo, 23/11/2026): a tabela de protensão da prancha (D-533)
     DefinicaoCriterio("protensao_ponta_protensao", "Protensão: ponta para protensão em cada ponta ativa",
                       "Vigas: protensão", 0.90, 0.0, 3.0, "comprimento",

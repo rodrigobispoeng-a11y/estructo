@@ -2255,6 +2255,18 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório
+  - (29/11/2026) «TQS › Levar ao editor» (`tqs.editor.levar_ao_editor`, um desfazer): o ferro da posição conferida ganha
+    `Ferro.origem = "tqs"` e fica livre no editor; a divergente fica travada (`DocumentoDesenho.tqs_editor["travadas"]`,
+    fora do `editaveis`); sem tabela do TQS recusa. O detalhe passa a «Editada»: o Detalhar/Processar não o refaz nem o
+    apaga; «Refazer pelo cálculo» e «Liberar armadura do TQS» tiram a marca. No editor, só as ferramentas de desenho
+    ficam livres (as que refazem a viga ou o pilar pelo cálculo seguem travadas). Guilherme-Anna: 27 sapatas (54 posições)
+    e 12 vigas do 02-TERREO (57 posições; 13 travadas, ver T.5N2d); estribo com o C do Estructo confere com ressalva (D-1010)
+  - [x] T.5N2d Vigas importadas do Guilherme-Anna que divergem da tabela do TQS: marcas do TQS trocadas no detalhe
+    (V202 N4/N5, V216 N9/N10, V219 N8–N10; posição que falta, V202 N10, V216 N12, V219 N13), aço por posição do estribo
+    (V204 e V215 têm estribos ø5 CA-60 e ø6,3 CA-50: o detalhe não sai) (o C do estribo foi decidido na D-1010)
+    (29/11/2026: a suspensão não mexe mais na viga do TQS, grampo do fim da viga (sinal −1), estribo de 4 ramos
+    D-1011, 2ª dobra na ponta D-1012, aço por posição, faixa invertida, viga do TQS sem dimensionamento do Estructo
+    D-1013, origem do desenho na ponta do balanço D-1014: 20/20 vigas do 02-TERREO, 132 posições, nenhuma travada)
 - [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
   as camadas do Estructo, marcado «desenho importado, sem ferro inteligente»; aço no resumo só pelo declarado na tabela
   do TQS, marcado; comando para promover a ferros depois de corrigir as pendências
@@ -2405,6 +2417,21 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   As,mín ≤ As,máx, monotonicidade de MRd com As), pasta `formal/`, CI separado
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
+
+## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
+
+- [x] R.1 Janela única de Relatórios: validação por grupo com aceite do engenheiro (cartão de 28/11), página de
+  pilares (grupo → pilar → lance → combinações) com σd, ν, λ, ρ e aproveitamento com barras, croqui do arranjo e
+  método de 2ª ordem por lance; item «Relatório» nas pastas dos grupos; botão Análise › Relatórios
+- [x] R.2 Relatório de vigas (grupo → viga → vão), ρs, ρsw, H/L, flecha L/Δ, VSd/VRd2 por faixa
+- [x] R.3 Relatórios de blocos (modelo do TQS: FEqk, Fmáx, Fmín, As x/y, taxa) e de sapatas
+- [x] R.4 Relatórios de lajes, muros e cortinas (grupo e elemento: armaduras por metro e por peça, estabilidade por
+  etapa e dimensionamento do muro, trechos e verificações da cortina; tudo em tf)
+- [x] R.1b Emissão avisa grupo não conferido
+- [x] R.5 Resumo estrutural do edifício (modelo RESEST), com consumo, custo estimado e comparação entre edifícios
+- [ ] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); feito
+  tudo menos cordoalhas (#719)
+- [ ] R.7 Relatórios em PDF; exportação da página aberta em PDF A4 feita (#719), falta o relatório completo
 
 ## Fase PS — Piscinas de concreto armado (pedido do Eng. Rodrigo de 28/11/2026)
 

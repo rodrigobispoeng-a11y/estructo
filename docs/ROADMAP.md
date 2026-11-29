@@ -1476,7 +1476,8 @@ Dúvidas D-200 a D-219.
   seção do pilar (quadrado equivalente, retangular, nenhuma); oráculo só com o livro (D-208)
   - [x] Q.5j1 B1 Blévot (IBRACON v. 2, 2023, 14.4.3 a 14.4.5) no quadro de armaduras do visualizador, com o critério
     θ de 45° a 55° (NÃO ATENDE na nota) e a seção do pilar no critério `blocos_secao_pilar_b1` (D-702)
-  - [ ] Q.5j2 Fusco A e B (falta o livro de 1994, pedido ao Eng. Rodrigo em 28/11/2026)
+  - [x] Q.5j2 Fusco A e B no quadro de armaduras, 2 estacas (Fusco, Técnica de armar, 2ª ed. 2013, cap. 11; critério
+    blocos_taxa_pilar_fusco; D-703; captura em docs/capturas/Q.5j2-fusco-a-b.png)
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);

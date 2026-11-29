@@ -26,16 +26,26 @@ def test_texto_canonico_numa_passada_igual_ao_de_antes():
 
 def test_grelha_gerada_e_resolvida_uma_vez_no_global(monkeypatch):
     """Serial: a transferência ao pórtico e as vigas usam a mesma grelha carregada e os mesmos resultados dos casos
-    (antes, cada grelha da planta saía duas vezes); o resultado das vigas é o de fora do contexto."""
+    (antes, cada grelha da planta saía duas vezes). Oráculo: o mesmo global sem as grelhas guardadas (cada chamada
+    gera, carrega e resolve de novo, como antes do PG.16); o resultado das vigas tem de ser o mesmo."""
     import re
 
     from estructo import execucao_global as eg
+    from estructo.analitico import cargas
     from estructo.analitico import grelha
     from estructo.analitico.solver import snapshot as ss
-    from estructo.vigas import processamento as pv
     proj, ed = _caso()
     pav = next(p for p in ed.pavimentos if p.vigas and p.lajes)
-    fora = pv.processar_pavimento(proj, ed, pav.id)            # fora do global: gera e resolve por conta própria
+
+    carregada, resolvido = grelha.carregada, grelha.resolvido
+    with monkeypatch.context() as m:                           # sem guardar nada: a conta de antes
+        m.setattr(grelha, "carregada", lambda projeto, edificio, pav_id, oc=1, nivel=0: cargas.carregar_grelha(
+            projeto, edificio, grelha.gerar(projeto, edificio, pav_id, oc, nivel), pav_id, oc))
+        m.setattr(grelha, "resolvido", lambda snap, caso, **kw: ss.resolver_snapshot(snap, caso, **kw))
+        fora = eg.executar(proj, ed, eg.DIMENSIONAR["vigas"])
+    assert fora.ok, fora.erros
+    assert grelha.carregada is carregada and grelha.resolvido is resolvido
+
     geradas, resolvidos = [], []
     gerar, resolver = grelha.gerar, ss.resolver_snapshot
     monkeypatch.setattr(grelha, "gerar", lambda *a, **k: geradas.append(a[2:] + tuple(k.values())) or gerar(*a, **k))
@@ -50,11 +60,11 @@ def test_grelha_gerada_e_resolvida_uma_vez_no_global(monkeypatch):
 
     def texto(x):
         return re.sub(r"\b\d{12,}: ", "", repr(x))
-    dentro = r.vigas[pav.id]
-    for vid, vp in fora.vigas.items():
+    dentro, antes = r.vigas[pav.id], fora.vigas[pav.id]
+    assert dentro.vigas.keys() == antes.vigas.keys() and dentro.vigas
+    for vid, vp in antes.vigas.items():
         for campo in ("esforco", "dimensionamento", "armacao", "flechas", "avisos", "erro"):
             assert texto(getattr(dentro.vigas[vid], campo)) == texto(getattr(vp, campo)), (vid, campo)
-
 
 def test_esforcos_nas_estacoes_iguais_aos_de_cada_estacao():
     """PG.17: os esforços de todas as estações de uma barra de uma vez são, bit a bit, os de `esforcos_na_estacao`

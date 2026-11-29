@@ -237,8 +237,9 @@ def exportar_relatorio_completo(caminho: str, contexto, opcoes: rc.Opcoes | None
     nome = getattr(contexto.edificio, "nome", "") or "Edifício"
     revisao = ""
     reg = getattr(contexto, "registro", None)
-    if reg is not None and getattr(reg, "revisao", None):
-        revisao = str(reg.revisao)
+    rev = getattr(reg, "revisao", None) if reg is not None else None
+    if isinstance(rev, int) and rev >= 0:                  # -1 = processamento ainda não registrado
+        revisao = f"R{rev:02d}"
     return exportar(caminho, contexto, paginas, titulo=opcoes.titulo, edificio=nome,
                     rodape=f"Estructo {versao} · {data}".replace("  ", " "), recurso=recurso,
                     capa_html=rc.capa(contexto, opcoes, data, revisao),

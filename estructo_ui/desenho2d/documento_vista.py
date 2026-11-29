@@ -606,7 +606,45 @@ class VistaDocumento(VistaDesenho2D):
         for o in self.doc.objetos:
             if o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
                 self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
+        self._imagens_da_perspectiva()
         self._depois_de_desenhar(antes)
+
+    edificio_perspectiva = None          # o edifício do documento da perspectiva (o editor da folha põe)
+    DPI_PERSPECTIVA = 100                # a imagem de fundo no editor (a folha e a emissão usam as delas)
+
+    def _imagens_da_perspectiva(self) -> None:
+        """28/11/2026 (pedido de mover as vistas 3D e pôr chamadas na prancha): no documento da perspectiva, a imagem
+        de cada figura no fundo, dentro da moldura, para as chamadas novas apontarem para a peça certa."""
+        from PySide6.QtGui import QPixmap, QTransform
+        from PySide6.QtWidgets import QGraphicsPixmapItem
+
+        from estructo.desenho import perspectivas_folha as pf
+        for item in getattr(self, "_itens_imagem", []):
+            if item.scene() is self.cena:
+                self.cena.removeItem(item)
+        self._itens_imagem = []
+        if self.edificio_perspectiva is None or not pf.e_perspectiva(self.doc):
+            return
+        estilo = pf.estilo_do_documento(self.doc)
+        estilo.dpi = self.DPI_PERSPECTIVA
+        k = 1000.0 / self.doc.escala
+        for f in pf.figuras(self.doc):
+            x0, y0, x1, y1 = f.caixa
+            try:
+                caminho = pf.arquivo_da_figura(self.edificio_perspectiva, f, estilo, (x1 - x0) * k, (y1 - y0) * k)
+            except Exception:  # noqa: BLE001 — sem renderizador: fica só a moldura
+                caminho = None
+            pm = QPixmap(caminho) if caminho else QPixmap()
+            if pm.isNull():
+                continue
+            item = QGraphicsPixmapItem(pm)
+            # m do modelo, y para cima (a vista inverte): a imagem entra de cabeça para baixo e volta na inversão
+            item.setTransform(QTransform((x1 - x0) / pm.width(), 0.0, 0.0, -(y1 - y0) / pm.height(), x0, y1))
+            item.setZValue(-1000.0)
+            if not self.modo_plotagem and self.fundo_escuro:
+                item.setOpacity(0.4)         # no fundo preto do editor, as chamadas brancas continuam legíveis
+            self.cena.addItem(item)
+            self._itens_imagem.append(item)
 
     def _atualizar(self, ids) -> None:
         """P.1e3: refaz só os itens dos objetos `ids` (criados, alterados, apagados ou com a seleção trocada), para a

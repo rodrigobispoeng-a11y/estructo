@@ -289,6 +289,7 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
                                                         else "INSUFICIENTE"),
             f"m− = {fmt.m(r.m_neg)}: " + (
                 "junto do apoio vale o negativo de borda" if r.encosta else
+                "um negativo por pilar (abaixo)" if r.negativos_pilar else
                 f"negativo ø{r.negativo.bitola:g} c/{round(r.negativo.espacamento * 100)} = "
                 f"{_n(r.negativo.as_efetiva)} cm²/m (As,nec = {_n(r.negativo.as_necessaria)} cm²/m, ρs ≥ ρmín) "
                 + ("OK" if r.negativo.ok else "INSUFICIENTE") if r.negativo else
@@ -303,6 +304,20 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
                 f"pede {_n(r.as_nervura_face)} cm²/m",
                 f"negativo de {_n(r.negativo_de[0])} a {_n(r.negativo_de[1])} m: zona de m− da faixa mais al = d "
                 "(18.3.2.3.1) e ℓb,nec (9.4.2.5) de cada lado"]
+        if r.negativos_pilar:
+            it.linhas.append("faixa maciça com pilares sem viga (L.10n5, D-504): cortante pelo VRd1 só fora dos capitéis "
+                             "equivalentes; sobre cada pilar, a punção (19.5)")
+        for np_ in r.negativos_pilar:
+            c = np_.caixa
+            it.linhas.append(
+                f"sobre o {np_.pilar}: capitel equivalente x = {_n(c[0])} a {_n(c[2])} m, y = {_n(c[1])} a "
+                f"{_n(c[3])} m; m− = {fmt.m(np_.m_neg)} (momento da faixa médio na largura); negativo "
+                f"ø{np_.negativo.bitola:g} c/{round(np_.negativo.espacamento * 100)} = "
+                f"{_n(np_.negativo.as_efetiva)} cm²/m (As,nec = {_n(np_.negativo.as_necessaria)} cm²/m) "
+                + ("OK" if np_.negativo.ok else "INSUFICIENTE")
+                + f", de {_n(np_.de[0])} a {_n(np_.de[1])} m (momento nulo + al + ℓb,nec)"
+                + (f"; nervura na face: Md = {_n(np_.md_nervura_face)} kN·m, pede {_n(np_.as_nervura_face)} cm²/m"
+                   if np_.md_nervura_face > 1e-9 else ""))
         it.linhas += [f"aviso: {a}" for a in r.avisos]
     return it
 

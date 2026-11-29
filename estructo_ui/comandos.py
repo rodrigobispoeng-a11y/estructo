@@ -106,6 +106,11 @@ COMANDOS_EXTRAS = (
     Comando("programa.pesquisar", "Pesquisar comando", "pesquisar", "Barra superior", palavras=("buscar",)),
     Comando("editar.colar", "Colar", "copiar", "Planta", palavras=("ctrl+v", "colar cópia")),
     Comando("modelagem.capturas", "Capturas", "capturas", "Barra de estado", palavras=("snap", "ortogonal")),
+    # IU.7 (28/11/2026): fora do ribbon; moram na linha de contexto do modelador e na barra superior
+    Comando("modelo.pavimento_atual", "Pavimento atual", "pavimento_atual", "Linha de contexto",
+            palavras=("planta de trabalho", "nível")),
+    Comando("modelo.pavimento_acima", "Pavimento acima", "pavimento_acima", "Linha de contexto"),
+    Comando("modelo.pavimento_abaixo", "Pavimento abaixo", "pavimento_abaixo", "Linha de contexto"),
 )
 # Comandos de Ferramentas (FER-01): desde 09/11/2026 na etapa Ferramentas da ribbon (ribbon.ETAPAS)
 MENU_FERRAMENTAS = ("ferramentas.compactar", "ferramentas.restaurar", "ferramentas.limpar_edificio", None,

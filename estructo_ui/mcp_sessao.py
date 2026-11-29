@@ -445,7 +445,7 @@ class BotaoIA(QToolButton):
         self.acao_ligar.setText("Desligar o servidor MCP" if s.ligada else "Ligar o servidor MCP (127.0.0.1)")
         if not s.ligada:
             self.setText("IA: desligada")
-            self.setToolTip(self.erro or "Servidor MCP desligado (ADR-0008).")
+            self.setToolTip(self.erro or "Servidor MCP desligado.")
             return
         n = len(s.propostas())
         self.setText(f"IA: {s.nivel}" + (f" · {n} proposta{'s' if n != 1 else ''}" if n else ""))

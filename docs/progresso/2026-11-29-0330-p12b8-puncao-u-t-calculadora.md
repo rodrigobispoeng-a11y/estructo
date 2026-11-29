@@ -21,4 +21,4 @@ O que mudou:
   tela do P.12b6 passou a usar o seletor de forma.
 - Capturas: `docs/capturas/P12b8-*.png`.
 
-Pendências: ok visual do Eng. Rodrigo nas capturas (muda tela).
+Revisor independente: APROVADO. Ok visual do Eng. Rodrigo em 28/11/2026 23h17 (Cuiabá). Item concluído.

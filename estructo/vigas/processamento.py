@@ -142,6 +142,9 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     dimensionamento toma a envoltória delas (hipótese D-379, a favor da segurança: o TQS dimensiona a viga do tipo
     uma vez para todos os pisos)."""
     snap, resultados, combs, _avisos = portico
+    # o pórtico só entra no ELU das vigas (a flecha e o serviço ficam na grelha): com vento ou desaprumo, as combinações
+    # de serviço somariam casos de ELU_vertical e ELU_horizontal, que só se superpõem no ELU (Modelo IV, CAR2)
+    combs = [c for c in combs if c.finalidade == cb.ELU]
     ocorrencias = [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]
     esforcos = [lt.esforco_do_solver(snap, resultados, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                 for k in ocorrencias]

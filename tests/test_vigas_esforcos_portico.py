@@ -14,6 +14,7 @@ from test_fatia_pilar_2 import caso
 
 from estructo import execucao_global as eg
 from estructo.aplicacoes import pilares_do_modelo as pm
+from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import leitura as lt
 from estructo.vigas import processamento as pv
 from estructo.vigas.esforcos import ELU
@@ -48,7 +49,8 @@ def test_criterio_no_portico_le_o_portico(portal_so_portico):
     vp = next(iter(proc.vigas.values()))
     assert vp.ok, vp.erro
     snap, res, combs, _av = portico
-    esperado = lt.esforco_do_solver(snap, res, combs, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1,
+    elu = [c for c in combs if c.finalidade == cb.ELU]          # o pórtico só entra no ELU das vigas
+    esperado = lt.esforco_do_solver(snap, res, elu, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1,
                                     eixo=vp.entrada.eixo)
     _mesmos(vp.esforco, esperado)
     assert "portico" in vp.esforco.identificacao
@@ -123,3 +125,23 @@ def test_global_serial_usa_o_portico():
     for proc in r.vigas.values():
         for vp in proc.vigas.values():
             assert "portico" in vp.esforco.identificacao, vp.nome
+
+
+def test_com_acoes_horizontais_o_portico_da_so_o_elu():
+    """Achado da frente do pilar que nasce em viga (29/11/2026, edifício de fronteira): com vento ou desaprumo, as
+    combinações de serviço do pórtico somariam casos de ELU_vertical (MULAXI) e ELU_horizontal, que só se superpõem no
+    ELU (Modelo IV, `combinacoes._conferir_superposicao`); todas as vigas caíam com CAR2. O pórtico só entra no ELU das
+    vigas (a flecha e o serviço ficam na grelha): oráculo = o esforço do pórtico tem só diagramas de ELU, iguais aos
+    da leitura com as combinações de ELU, e a viga fecha."""
+    proj, ed = caso([("analise_acoes_horizontais", 1.0)])
+    portico = pm.portico_resolvido(proj, ed, "teste")
+    snap, res, combs, _av = portico
+    assert any(c.id.startswith("Desaprumo") for c in snap.casos)
+    vp = next(iter(pv.processar_pavimento(proj, ed, _ter(ed).id, servico=False, portico=portico).vigas.values()))
+    assert vp.ok, vp.erro
+    so_elu = [c for c in combs if c.finalidade == cb.ELU]
+    esperado = lt.esforco_do_solver(snap, res, so_elu, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1,
+                                    eixo=vp.entrada.eixo)
+    do_portico = [d for d in vp.esforco.diagramas if d.nome.endswith("(pórtico)")]
+    assert [d.nome for d in do_portico] == [f"{d.nome} (pórtico)" for d in esperado.diagramas]
+    assert all(d.tipo in (ELU, "caso") for d in esperado.diagramas)

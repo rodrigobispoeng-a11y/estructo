@@ -23,3 +23,11 @@ parou no FXEXTME (extração gráfica de formas) da Cobertura (ERROS.TXT), e o s
 **Pendências.** Confirmar pelo texto do gerenciador se o erro do FXEXTME na Cobertura vinha só da laje ou também da
 V20 invertida. D-681: o Open + SaveAs do modelo padrão
 copia também as pastas antigas dele (Fundacao, TERREO, SUPERIOR, PILAR).
+
+### 29/11/2026: conferência «Trazer do TQS» com 72 diferenças
+
+- O TQS renumerou os pilares na ordem de criação (P2..P17): `_ident` agora grava `renumerable = 0`.
+- Pilar que muda de seção no Reservatório (P6, P7, P11) saía como pilar novo nascendo sem fundação; o trecho de cima
+  agora nasce no de baixo (`COLUMNSTART_NASCEPIFU`, mesmo número; hipótese D-681 a confirmar na próxima rodada).
+- Cargas na conferência com três casas (0,102 contra 0,10 do LDF). Falta saber se o TQS arredonda por dentro.
+- DFS da V8 (5 no Estructo, 0 lido do TQS): o LDF tem DFS 5; leitura corrigida no #777 (T.4a).

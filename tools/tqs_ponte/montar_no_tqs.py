@@ -177,12 +177,14 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         ops.append(("planta", p["nome"], p["pe_direito"], p["classe"], p["repeticoes"], p.get("fck")))
     for pil in dados["pilares"]:
         num, tit = numero_e_titulo(pil["nome"], "P")
+        continua = False                    # trecho seguinte do mesmo pilar: nasce no trecho de baixo (D-681)
         for t in trechos_do_pilar(pil, ordem):
             if t["secao"] == "P":
                 avisos.append(f"{pil['nome']} ({t['plantas'][0]}): seção poligonal não lançada; lance à mão")
                 continue
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
-                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", "")))
+                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), continua))
+            continua = True
     for p in dados["plantas"]:
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
@@ -309,6 +311,9 @@ class Montador:
     def _ident(ident, numero: int, titulo: str) -> None:
         ident.objectNumber = numero
         ident.objectTitle = titulo
+        # Sem isto o TQS renumera na ordem de criação e ignora o número do Estructo (1ª rodada na V26, 29/11/2026;
+        # manual Programação TQS Python, SMObjectIdent.renumerable: (0) não, (1) sim).
+        ident.renumerable = 0
 
     def _carga(self, floor, tipo: int, g: float, q: float) -> None:
         carga = floor.current.floorLoadData.GetLoad(tipo)
@@ -330,7 +335,7 @@ class Montador:
         for op in ops:
             tipo = op[0]
             if tipo == "pilar":
-                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho = op
+                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, continua = op
                 dados = modelo.current.globalColumnData.columnData
                 geo = dados.columnGeometry
                 geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
@@ -338,7 +343,9 @@ class Montador:
                 geo.sectionH1 = h
                 geo.sectionAngle = 0.0 if sec == "C" else ang
                 dados.columnInsertion.insertionType = 0                      # pelo centro
-                dados.columnStarts = M.COLUMNSTART_NASCEDIRT
+                # Trecho de cima (mudança de seção) nasce no pilar de baixo, com o mesmo número; lançado como
+                # pilar novo, o TQS o numerava à parte e o lia como pilar nascendo sem fundação (D-681, hipótese).
+                dados.columnStarts = M.COLUMNSTART_NASCEPIFU if continua else M.COLUMNSTART_NASCEDIRT
                 dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE}.get(trabalho, M.COLUMNUSE_COMPRESSAO)
                 self._ident(dados.columnIdent, num, tit)
                 f = piso(pl)

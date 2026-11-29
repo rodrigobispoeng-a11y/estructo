@@ -2444,7 +2444,10 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
 - [x] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); página
   «Resumo de materiais» na janela de Relatórios com concreto por classe, aço por bitola e pavimento, cordoalhas por tipo e
   diâmetro (peso + 4 %) e custo estimado com o critério «custo_cordoalha» (29/11/2026)
-- [ ] R.7 Relatórios em PDF; exportação da página aberta em PDF A4 feita (#719), falta o relatório completo
+- [x] R.7 Relatórios em PDF: relatório completo do edifício (capa com a conferência dos grupos, sumário com as folhas,
+  validação por grupo, resumos estrutural e de materiais, um capítulo por grupo com a página de cada elemento conforme
+  o nível Básico/Intermediário/Completo, anexo das ocorrências), A4 paginado sem cortar linha de tabela, títulos de
+  4 mm; a exportação da página aberta usa a mesma diagramação (29/11/2026)
 
 ## Fase PS — Piscinas de concreto armado (pedido do Eng. Rodrigo de 28/11/2026)
 

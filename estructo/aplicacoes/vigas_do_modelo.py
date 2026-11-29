@@ -89,7 +89,8 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
 
 
 def _desenho_armada(vp, gabarito):
-    return lambda nome: vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito)
+    return lambda nome: vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito,
+                                     sem_calculo=getattr(vp, "erro_calculo", None) is not None)
 
 
 def _desenho_protendida(vp, viga, gabarito, protensao):

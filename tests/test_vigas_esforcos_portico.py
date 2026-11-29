@@ -22,7 +22,7 @@ from estructo.vigas.esforcos import ELU
 
 @pytest.fixture(scope="module")
 def portal():
-    proj, ed = caso()
+    proj, ed = caso([("vigas_esforcos", pv.ESFORCOS_ENVOLTORIA)])
     return proj, ed, pm.portico_resolvido(proj, ed, "teste")
 
 
@@ -56,9 +56,16 @@ def test_criterio_no_portico_le_o_portico(portal_so_portico):
     assert "portico" in vp.esforco.identificacao
 
 
-def test_padrao_e_a_envoltoria_da_grelha_e_do_portico_como_o_tqs(portal, portal_so_portico):
-    """VGESFS.LST do TQS (R1): «envoltória grelha/pórtico espacial». O esforço leva os diagramas das duas origens e o
-    dimensionamento toma a envoltória: o negativo da ponta é o mais negativo dos dois, o positivo o maior."""
+def test_padrao_e_o_portico_como_o_tqs():
+    """R1 da ponte (29/11/2026), V5 do Tipo, vão 2: a grelha do TQS sozinha dá Mk+ +40,4 kN·m e o VGESFS +30,2, menor
+    que o da grelha. Logo o VGESFS não é o maior dos dois modelos: as vigas saem do pórtico (D-379)."""
+    proj, ed = caso()
+    assert pv.modo_dos_esforcos(proj, ed) == pv.ESFORCOS_PORTICO
+
+
+def test_opcao_envoltoria_da_grelha_e_do_portico(portal, portal_so_portico):
+    """Opção do critério: o esforço leva os diagramas das duas origens e o dimensionamento toma a envoltória: o
+    negativo da ponta é o mais negativo dos dois, o positivo o maior."""
     proj, ed, portico = portal
     assert pv.modo_dos_esforcos(proj, ed) == pv.ESFORCOS_ENVOLTORIA
     ter = _ter(ed)
@@ -133,7 +140,7 @@ def test_com_acoes_horizontais_o_portico_da_so_o_elu():
     ELU (Modelo IV, `combinacoes._conferir_superposicao`); todas as vigas caíam com CAR2. O pórtico só entra no ELU das
     vigas (a flecha e o serviço ficam na grelha): oráculo = o esforço do pórtico tem só diagramas de ELU, iguais aos
     da leitura com as combinações de ELU, e a viga fecha."""
-    proj, ed = caso([("analise_acoes_horizontais", 1.0)])
+    proj, ed = caso([("analise_acoes_horizontais", 1.0), ("vigas_esforcos", pv.ESFORCOS_ENVOLTORIA)])
     portico = pm.portico_resolvido(proj, ed, "teste")
     snap, res, combs, _av = portico
     assert any(c.id.startswith("Desaprumo") for c in snap.casos)
@@ -145,3 +152,4 @@ def test_com_acoes_horizontais_o_portico_da_so_o_elu():
     do_portico = [d for d in vp.esforco.diagramas if d.nome.endswith("(pórtico)")]
     assert [d.nome for d in do_portico] == [f"{d.nome} (pórtico)" for d in esperado.diagramas]
     assert all(d.tipo in (ELU, "caso") for d in esperado.diagramas)
+

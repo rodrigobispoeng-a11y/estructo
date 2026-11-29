@@ -36,17 +36,6 @@ def tema_do_aplicativo(qapp):
     aplicar_tema(qapp, "claro")
 
 
-@pytest.fixture(autouse=True)
-def volta_ao_tema_claro(request):
-    """Cada teste começa no tema claro: o teste que troca o tema e não volta (o tema é global, `tema.definir_tema`)
-    não contamina o seguinte (28/11/2026: test_grade_tema_escuro caiu na suíte completa, passando sozinho)."""
-    yield
-    from estructo_ui.tema import tema_atual
-    if tema_atual() != "claro":
-        from estructo_ui.tema.qt import aplicar_tema
-        aplicar_tema(request.getfixturevalue("qapp"), "claro")
-
-
 @pytest.fixture(scope="session", autouse=True)
 def coleta_de_lixo_como_no_programa(qapp):
     """Como o app.py (estabilidade, 28/11/2026): a coleta de lixo do Python só na linha da interface
@@ -63,6 +52,17 @@ def coletar_ao_fim_do_teste():
     yield
     from estructo_ui import coleta_lixo
     coleta_lixo.coletar_se_preciso()
+
+
+@pytest.fixture(autouse=True)
+def volta_ao_tema_claro(request):
+    """Cada teste começa no tema claro: o teste que troca o tema e não volta (o tema é global, `tema.definir_tema`)
+    não contamina o seguinte (28/11/2026: test_grade_tema_escuro caiu na suíte completa, passando sozinho)."""
+    yield
+    from estructo_ui.tema import tema_atual
+    if tema_atual() != "claro":
+        from estructo_ui.tema.qt import aplicar_tema
+        aplicar_tema(request.getfixturevalue("qapp"), "claro")
 
 
 @pytest.fixture(autouse=True)
@@ -178,6 +178,14 @@ TESTES_SERIAIS = {
     # processo (reproduzido no Linux, -n 2 e num processo só; sozinhos passam). Defeito de vida dos itens da prévia,
     # em aberto no editor de armaduras; até a correção o arquivo roda num processo próprio.
     "tests/test_editor_capturas_ordem_25_11.py",
+    # 29/11/2026 (#731, #734): sob carga o worker do xdist cai neste teste (o HTTP local roda num thread e o coletor
+    # de lixo pode apagar ali objetos Qt deixados por outro teste do mesmo processo, como no test_mcp_m2b); sozinho passa
+    "tests/test_mcp_m2c.py::test_ponte_stdio_para_o_http_local",
+    # 29/11/2026 (lotes do Windows, #742): no fim de um processo longo do xdist nenhum QTimer da janela dispara mais (a
+    # miniatura fica pedida com a interface livre e a mensagem de 10 s da barra não sai em 20 s); qWait continua
+    # andando porque não usa temporizador. Suspeita: cota de objetos USER/temporizadores do Windows esgotada pelas
+    # janelas dos testes anteriores. Sozinho e no Linux passa; até achar o vazamento, roda num processo próprio.
+    "tests/test_miniaturas_modelo.py",
 }
 
 
@@ -301,6 +309,14 @@ def mouse_solto_ao_fim():
     yield
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QWidget
+    # 29/11/2026: menu (popup) ou diálogo modal que um teste deixa aberto dá o mesmo efeito
+    # («há um menu aberto» / «há uma janela de diálogo aberta»): as miniaturas esperavam para sempre nos lotes do CI.
+    for _ in range(10):
+        aberto = QApplication.activePopupWidget() or QApplication.activeModalWidget()
+        if aberto is None:
+            break
+        aberto.close()
+        QApplication.processEvents()
     botoes = QApplication.mouseButtons()
     if botoes == Qt.MouseButton.NoButton:
         return
@@ -312,3 +328,40 @@ def mouse_solto_ao_fim():
             QTest.mouseRelease(alvo, botao)
     alvo.close()
     alvo.deleteLater()
+
+
+@pytest.fixture
+def area_de_carga_nos_eixos(monkeypatch):
+    """D-378: os oráculos à mão escritos antes da regra do TQS tomam a carga distribuída da laje no contorno nos eixos
+    das vigas (critério `cargas_area_laje` = «Contorno da laje»). Os módulos com esses oráculos usam esta fixture
+    (`pytestmark`), sem mudar o oráculo; a regra entre as faces tem o próprio teste (test_cargas_area_entre_faces)."""
+    from estructo.cargas import somatorios as som
+    monkeypatch.setattr(som, "area_entre_faces", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def vigas_pela_grelha(monkeypatch):
+    """D-379: os oráculos e as geometrias de armadura escritos antes da troca tomam os esforços das vigas da grelha do
+    pavimento (critério `vigas_esforcos` = «Grelha do pavimento»). Os módulos com eles usam esta fixture (`pytestmark`);
+    as vigas pelo pórtico têm o próprio teste (test_vigas_esforcos_portico)."""
+    from estructo.vigas import processamento as pv
+    monkeypatch.setattr(pv, "esforcos_do_portico", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def plastifica_face_ao_eixo(monkeypatch):
+    """D-377: os oráculos escritos antes da regra do TQS plastificam o trecho todo da barra de laje da face ao eixo da
+    viga (G12). Os módulos com eles usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_comprimento_plastificado` vira 1 m (maior que meia viga = da face ao eixo); valor dado no projeto continua
+    valendo. A ponta de 0,01 cm do TQS tem o próprio teste (test_grelha_plastificacao_d377)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_comprimento_plastificado" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=1.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

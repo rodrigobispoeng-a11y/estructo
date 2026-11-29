@@ -40,7 +40,10 @@ class JanelaBlocoDoModelo(QWidget):
         # os mesmos do processamento; sem projeto, os padrões do gerador
         self.coef, self.psi_variavel = coeficientes if coeficientes is not None else (cg.Coeficientes(), None)
         nomes = {p.id: p.nome for p in edificio.pilares}
-        original = para_contrato(edificio, pavimento_id, bloco)
+        # Q.4d (D-700): solo sobre o topo com o γ dos critérios do bloco (os mesmos do processamento)
+        from estructo.fundacoes.blocos.criterios import parametros as _parametros
+        gama_solo = (criterios if criterios is not None else _parametros(elemento=bloco.id)).gama_solo
+        original = para_contrato(edificio, pavimento_id, bloco, gama_solo)
         contrato = original
         # no visualizador, o pilar aparece pelo nome (P1, P2…), não pelo id interno; os esforços vão pelo mesmo nome
         rotulos = [nomes.get(p.id, p.id) for p in contrato.pilares]
@@ -77,8 +80,7 @@ class JanelaBlocoDoModelo(QWidget):
                 item = QTableWidgetItem(texto)
                 item.setData(Qt.ItemDataRole.UserRole, (texto, getattr(e, campo) if e else 0.0))   # valor exato (kN)
                 self.tabela.setItem(i, j, item)
-        nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y (eixos do bloco). Os "
-                      "esforços do processamento do edifício entram aqui no Q.4d.")
+        nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y (eixos do bloco).")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         col.addWidget(self.tabela, 1)

@@ -15,11 +15,21 @@ Tradução (o sistema do SapataCalc é o local da sapata com a origem no centro 
 - combinações: ELU → «De cálculo», característica → «Característica» (as demais não entram), com o fator do peso
   próprio e o vento principal; esforços de cada pilar no sistema local, aplicados no topo da sapata (z = h1); pilar sem
   esforço na combinação entra com zeros (o SapataCalc exige a linha);
-- solo: a tensão admissível da sapata (0 = não verificada); sem perfil de recalques nem parâmetros de capacidade
-  (as verificações geotécnicas do modelo continuam as de `cargas.verificar_sapata`);
+- solo: a tensão admissível da sapata (0 = não verificada); sem parâmetros de capacidade; o perfil de recalques só
+  com a sondagem no modelo de contato automático (abaixo); as verificações geotécnicas do modelo continuam as de
+  `cargas.verificar_sapata`;
+- ancoragem (fatia de 28/11/2026): malha automática cuja ancoragem não cabe passa à bitola menor
+  (`materials.ancoragem_reduz_phi`, desligado no SapataCalc);
 - materiais: fck e fyk da sapata (ou os do edifício), γc = 1,4 e γs = 1,15 (NBR 6118:2023, 12.4.1), Ø da malha,
-  estribos de punção e de cortante habilitados com Ø 8 (o padrão do SapataCalc); contato rígido (o modelo de placa
-  pede o perfil de recalques).
+  estribos de punção e de cortante habilitados com Ø 8 (o padrão do SapataCalc);
+- contato (fatia «placa sobre molas», escolha do Eng. Rodrigo de 28/11/2026; critério `sapatas_modelo_contato`): no
+  automático vale o `contact_auto` do SapataCalc (`structure.resolver_modelo`): a sapata rígida (22.6.1) fica na base
+  rígida e a flexível vai à placa de Kirchhoff sobre molas de Winkler só de compressão, com kv calibrado pelo recalque
+  do meio estratificado (Steinbrenner) do perfil tirado da sondagem do modelo (`soil.settlement_auto`: E e ν pelas
+  correlações do NSPT, `correlacoes.camadas_recalque`). O furo é o mais próximo do centro da base em planta
+  (`sondagens.mais_proxima`, D-750, hipótese); com a cota da boca lançada, as profundidades do furo passam a contar
+  da cota da planta da sapata (`_furo_na_planta`, D-750), onde se mede Df; sem ela, a boca fica na cota da planta. Sem sondagem ou sem Df a flexível fica na base rígida, com o motivo no
+  `model` da análise (SAP-14 na Central). «sempre base rígida» mantém o cálculo anterior.
 """
 from __future__ import annotations
 
@@ -53,8 +63,28 @@ def _coluna(nome: str, secao, uc: float, vc: float) -> dict:
     return dict(base, shape="Retangular" if caixa else "Poligonal", vertices=vertices)
 
 
+MODELOS_CONTATO = ("automático (placa na flexível)", "sempre base rígida")
+
+
+def _furo_na_planta(furo: dict, delta: float) -> dict:
+    """D-750: o furo com as profundidades contadas da cota da planta da sapata (onde se mede Df). `delta` = cota da
+    boca − cota da planta (m): boca acima da planta, a leitura a z m da boca fica a z − delta da planta; o que fica
+    acima da planta sai, a camada cortada começa em 0. delta = 0 devolve o furo igual."""
+    if abs(delta) < 1e-9:
+        return furo
+    f = dict(furo)
+    f["nspt"] = [[round(z - delta, 6), n] for z, n in furo["nspt"] if z - delta > 1e-9]    # SapataCalc: z > 0
+    f["layers"] = [dict(c, top=round(max(c["top"] - delta, 0.0), 6), bottom=round(c["bottom"] - delta, 6))
+                   for c in furo["layers"] if c["bottom"] - delta > 1e-9]
+    if furo.get("water_depth") is not None:
+        f["water_depth"] = max(round(furo["water_depth"] - delta, 6), 0.0)
+    f["source"] = (f"{furo.get('source') or ''}; profundidades referidas à cota da planta da sapata "
+                   f"(boca {delta:+.2f} m, D-750)").lstrip("; ")
+    return f
+
+
 def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
-            phi_mm: float) -> tuple[dict, dict]:
+            phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0]) -> tuple[dict, dict]:
     """(projeto do SapataCalc, {nome do pilar no projeto: id do pilar no modelo}). ValueError se a base não for
     retangular nos eixos locais ou se o SapataCalc recusar os dados (`project.validate`)."""
     from estructo.fundacoes.sapatas import cargas as sc
@@ -108,9 +138,20 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
              rigid_contact=True,
              materials=dict(fck=float(mat.fck), fyk=float(mat.fyk), gamma_c=1.4, gamma_s=1.15,
                             bar_diameter=float(phi_mm), alpha_e=1.0, column_bar_diameter=None,
-                            transverse_reinforcement=True, stirrup_diameter=PHI_ESTRIBO),
+                            transverse_reinforcement=True, stirrup_diameter=PHI_ESTRIBO, ancoragem_reduz_phi=True),
              settlement=None, plate=pj.new_plate(), bearing=None, info=pj.new_info(), boring=None, batch=None,
              lever=None)
+    if modelo_contato == MODELOS_CONTATO[0]:
+        from estructo.modelo import sondagens as sg
+        pts = sm.contorno_na_planta(sapata)
+        perto = sg.mais_proxima(edificio, (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts)))
+        p["contact_auto"] = True
+        if perto is not None:
+            cota = next((pv.cota for pv in edificio.pavimentos if pv.id == pavimento_id), 0.0)
+            p["boring"] = _furo_na_planta(sg.para_dicionario(perto[0]), sg.cota_da_boca(perto[0], cota) - cota)
+            p["soil"]["settlement_auto"] = True
+    elif modelo_contato != MODELOS_CONTATO[1]:
+        raise ValueError(f"modelo de contato desconhecido: {modelo_contato}")
     pj.validate(p)
     return p, nomes
 
@@ -143,10 +184,10 @@ def camada_externa(projeto_: dict, analise: dict) -> str:
 
 
 def calcular(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
-             phi_mm: float) -> tuple[dict, dict, dict]:
+             phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0]) -> tuple[dict, dict, dict]:
     """(projeto, análise do SapataCalc, nomes) da sapata lançada. D-423: com o maior momento por metro em y, a análise
     é refeita com as barras em y na camada externa (`materials.outer_layer`)."""
-    p, nomes = projeto(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
+    p, nomes = projeto(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm, modelo_contato)
     a = an.analyze(p)
     if camada_externa(p, a) == "y":
         p["materials"]["outer_layer"] = "y"

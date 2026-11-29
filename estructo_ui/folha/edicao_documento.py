@@ -32,8 +32,8 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 # T.5N2b (pedido do Eng. Rodrigo, 24/11/2026): com a armadura importada do TQS, os botões que mudam ferros ficam travados
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
-                          "faixa_estribos", "editar_faixa_estribos", "armadura_lateral", "grampo_manual",
-                          "dividir_ferro", "quebrar_ferro", "mover_ponta", "mover_ponta_traspasse", "unir_ferros", "escolher_alojamento", "adicionar_grampo",
+                          "faixa_estribos", "editar_faixa_estribos", "mover_fronteira", "impor_bitola", "armadura_lateral", "grampo_manual",
+                          "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "mover_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo", "estribo_pelas_barras",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
@@ -43,7 +43,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "mover_fronteira": "Mover fronteira", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "mover_ferro": "Mover ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
                     "ferro_reto": "Ferro reto", "estribo": "Estribo",
@@ -100,6 +100,10 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  # como o grip (com o cobrimento) e até o ponto mais o traspasse (24/11/2026 22h50)
                                  g("mover_ponta", "Mover ponta", "estender"),
                                  g("mover_ponta_traspasse", "Ponta com traspasse", "estender"),
+                                 # «Mover» do TQS V26 (VIFM): o ferro inteiro no alinhamento, valor ou ponto (28/11)
+                                 g("mover_ferro", "Mover ferro", "mover_ferro"),
+                                 # «Altera dobra» do TQS V26: extremidade, «Dobra ? [atual]», «Dobra dupla ? [0]»
+                                 g("alterar_dobra", "Alterar dobra", "alterar_dobra"),
                                  # a descrição do ferro com linha de chamada nascendo nele (23/11/2026 19h47)
                                  g("tag_ferro", "TAG", "tag"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
@@ -114,6 +118,10 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                 # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
                                 g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
                                 g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
+                                # VIEMF do TQS V26: a fronteira entre duas faixas (pedido do Eng. Rodrigo, 28/11/2026)
+                                g("mover_fronteira", "Mover fronteira", "mover_fronteira"),
+                                # janela «Imposição de bitolas» do TQS V26: φ por apoio e por vão, reprocessa (28/11)
+                                g("impor_bitola", "Impor bitola", "impor_bitola"),
                                 # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
                                 g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
                                 # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
@@ -128,6 +136,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
                                  # grampo em todas as barras (menos os cantos) ou à mão (Eng. Rodrigo, 22/11/2026)
                                  g("adicionar_grampo", "Adicionar grampo", "adicionar_grampo"),
+                                 # «Inserir estribo fechado» do TQS V26 (28/11/2026): escolhendo as barras na seção
+                                 g("estribo_pelas_barras", "Estribo pelas barras", "estribo_pelas_barras"),
                                  # ferro em corte com o croqui no lance, distribuição polar e estribo circular (22/11)
                                  g("ferro_em_corte", "Ferro em corte", "ferro_em_corte"),
                                  g("barras_em_circulo", "Barras em círculo", "barras_em_circulo"),
@@ -158,7 +168,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                   g("juntar_faixas", "Juntar faixas", "juntar_faixas"),
                                   g("cortar_faixa", "Cortar faixa", "cortar_faixa"),
                                   g("restaurar_faixas", "Restaurar", "restaurar_faixas"),
-                                  g("propriedades_faixa", "Propriedades", "propriedades_faixa"))))
+                                  g("propriedades_faixa", "Propriedades", "propriedades_faixa"))),
+           # P.6d3 (D-159, opção A): a punção do CalcPunc aberta pelo pilar sob a laje
+           GrupoRibbon("Punção", (g("puncao_pilar", "Punção no pilar", "laje_ponto_interno"),)))
           if tipo_documento == "armadura_laje" else ()),
     ))
     # pedido do Eng. Rodrigo (23/11/2026): as ferramentas de texto, linhas, hachuras, cotas e eixos do modelador também
@@ -242,7 +254,7 @@ LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2
 # pedidos do editor que mudam o elemento do modelo e refazem o detalhe (aplicados sem fechar a janela, 24/11/2026)
 PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "furo_pedido",
                      "alojamento_pedido", "copiar_lance_pedido", "grampo_pedido", "corte_pedido",
-                     "protensao_pedido", "furo_editado_pedido")
+                     "protensao_pedido", "furo_editado_pedido", "bloco_armadura_pedido", "bitolas_pedido")
 
 
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
@@ -296,7 +308,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         coluna.addLayout(topo)
         # pedido do Eng. Rodrigo (22/11/2026): grade de ferramentas em cima, em abas com ícones (o ribbon do app)
         self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
-                             "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
+                             "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None,
+                             "traspasse_cm": None}
         doc = self.vista.doc if getattr(self, "vista", None) is not None else None
         self.ribbon = ribbon_do_editor(extra_desfazer, getattr(doc, "tipo", "") if doc is not None else "",
                                        protendida=isinstance(getattr(doc, "aplicacao", None), dict)
@@ -317,12 +330,14 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
+                 "estribo_pelas_barras": self.inserir_estribo_pelas_barras,
                  "lance_anterior": lambda: self.navegar_lance(-1), "proximo_lance": lambda: self.navegar_lance(+1),
                  "copiar_lance": self.copiar_lance,
                  "apagar": self.apagar_selecao, "semelhantes": self.selecionar_semelhantes,
                  "detalhe_tipico": self.inserir_detalhe_tipico,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
+                 "impor_bitola": self.impor_bitola,
                  **self.acoes_laje(),
                  "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
                  "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
@@ -352,6 +367,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.ribbon.comandoAcionado.connect(lambda chave: self._acionar(chave, acoes))
         if getattr(self.vista.doc, "tipo", "") == "armadura_laje":
             self._iniciar_laje()
+        self._iniciar_painel_bloco()
 
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(
@@ -402,6 +418,30 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         coluna.addWidget(self.mensagem)
         self.liberar_tqs_pedido = False
         self.avisar_trava_tqs()
+
+    def _iniciar_painel_bloco(self) -> None:
+        """Aba «Armadura longitudinal» do bloco (TQS V26, 28/11/2026; D-723): só no detalhe que traz os campos do
+        painel (`aplicacao["longitudinal"]`, arranjo de 2 estacas). Abre nela, como o editor de blocos do TQS."""
+        self.painel_bloco = None
+        app = getattr(self.vista.doc, "aplicacao", None)
+        if not isinstance(app, dict) or not app.get("longitudinal") or not app.get("bloco_id"):
+            return
+        from estructo.fundacoes.blocos import painel_longitudinal as pl
+        from estructo_ui.folha.painel_bloco import PainelLongitudinalBloco
+        self.painel_bloco = PainelLongitudinalBloco([pl.de_dict(d) for d in app["longitudinal"]])
+        self.painel_bloco.pedido.connect(self.armadura_longitudinal_bloco)
+        indice = self.ribbon.addTab(self.painel_bloco, "Armadura longitudinal")
+        self.ribbon.setCurrentIndex(indice)
+
+    def armadura_longitudinal_bloco(self, impostas: dict) -> bool:
+        """Campo do painel trocado: o pedido vai ao modelo (`BlocoEstacas.armadura_editor`) e o detalhe se refaz
+        inteiro, nesta janela. A armadura importada do TQS fica travada."""
+        if self.armadura_tqs():
+            self.avisar_trava_tqs()
+            return False
+        self.bloco_armadura_pedido = (self.vista.doc.aplicacao["bloco_id"], impostas)
+        self.pedir_ao_modelo()
+        return True
 
     def armadura_tqs(self) -> dict:
         """A armadura importada do TQS do elemento do detalhe (viga T.5N2b; pilar, bloco e lajes T.5N3d); vazio se a
@@ -685,11 +725,16 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         from estructo.desenho import estilos_anotacao as ea
         tipo = {"Texto com chamada": "Chamada", "Tag": "Tag", "Nota": "Nota", "Título": "Título"}.get(nome)
         campos = dict(ea.campos_para_desenho(ea.ler(None), tipo)) if tipo in ea.TIPOS else {}
+        from estructo.desenho import perspectivas_folha as pf
+        doc = getattr(getattr(self, "vista", None), "doc", None)
+        perspectiva = tipo == "Chamada" and doc is not None and pf.e_perspectiva(doc)
+        if perspectiva:                     # 28/11/2026: a chamada nova igual às da folha (linha fina com ponto)
+            campos.update(pf.campos_da_chamada(doc))
         if nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
             texto = self.perguntar_texto(nome)
             if texto is None:
                 return None
-            campos["texto"] = texto
+            campos["texto"] = texto.upper() if perspectiva else texto
         elif nome == "Nuvem de revisão":
             texto = self.perguntar_linha("Nuvem de revisão", "Revisão (pode ficar vazio):")
             if texto is None:
@@ -761,14 +806,22 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             opcoes["ao_concluir"] = self.perguntar_quantidade_polar
         if nome == "Grampo manual":
             opcoes["ao_concluir"] = self.grampo_manual
+        if nome == "Estribo pelas barras":
+            opcoes["ao_concluir"] = self.estribo_pelas_barras
+            opcoes["tipo"] = self._tipo_pelas_barras
         if nome == "Faixa de estribos":
             opcoes["ao_concluir"] = self.faixa_de_estribos_em
         if nome == "Editar faixa de estribos":
             opcoes["ao_concluir"] = self.editar_faixa_em
+        if nome == "Mover fronteira":
+            opcoes["ao_escolher"] = self.fronteira_perto
+            opcoes["ao_concluir"] = self.mover_fronteira_em
         if nome == "Armadura lateral":
             opcoes["ao_concluir"] = self.armadura_lateral_em
         if nome in ("Ferro em corte", "Barras em círculo", "Estribo circular") and self.pilar_do_detalhe() is not None:
             opcoes["ao_registrar"] = self._registrar_secao        # gravadas no pilar ao sair (22/11/2026)
+        if nome == "Quebrar ferro":
+            opcoes["traspasse_cm"] = self.opcoes_ferro.get("traspasse_cm")
         if nome == "Mover ponta com traspasse":
             opcoes["fck"] = self.fck_do_detalhe()
             opcoes["ao_concluir"] = lambda tr: self.mensagem.setText("Ponta movida com " + tr.texto())
@@ -916,7 +969,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return True
         if acao == "apagar":
             if not self.apagar_na_viga(list(ids)):
-                self.vista.comando(cd.apagar_conjunto)
+                self.vista.comando(cd.apagar_e_renumerar)
             return True
         return False
 
@@ -939,6 +992,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.pedir_ao_modelo()
         return True
 
+    duplicar_na_camada = True       # um ferro: escolhe a camada e o x como no TQS; vários: cópias imediatas
+
     def duplicar_ferro(self, ident: str) -> bool:
         """«Duplicar» (pedido do Eng. Rodrigo, 23/11/2026 12h58–13h00): na viga, a cópia entra na armação (outra barra
         igual) e o detalhe se refaz pelo cálculo, com a cópia na fila de cima ou de baixo e na seção transversal; nos
@@ -955,9 +1010,25 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             xs = [float(p[0]) for p in f.pontos]
             negativo = categoria_do_ferro(self.vista.doc, f).endswith("negativo")
             face = am.SUPERIOR if negativo else am.INFERIOR
-            self.juntar_pedido = juncao.especificacao_duplicar(face, (min(xs), max(xs), float(f.bitola)))
-            self.pedir_ao_modelo()
-            return True
+            a = (min(xs), max(xs), float(f.bitola))
+            if not self.duplicar_na_camada:                  # o duplicar imediato (menu com vários ferros)
+                self.juntar_pedido = juncao.especificacao_duplicar(face, a)
+                self.pedir_ao_modelo()
+                return True
+            # ritual do TQS V26 (VIFD, 28/11/2026): «Selecione região para ferro» com a prévia na camada sob o cursor;
+            # o clique grava a cópia começando no x clicado
+            pts = [tuple(map(float, q)) for q in f.pontos]
+            i = max(range(len(pts) - 1), key=lambda k: abs(pts[k + 1][0] - pts[k][0]))
+            y = (pts[i][1] + pts[i + 1][1]) / 2
+            passo = cd.PASSO_FILA_MM * float(self.vista.doc.escala) / 1000.0
+
+            def gravar(ponto, face=face, a=a):
+                self.juntar_pedido = juncao.especificacao_duplicar(face, a, x0=self._s(ponto[0]))
+                self.pedir_ao_modelo()
+                return True
+            self.vista.setFocus()
+            return bool(self.vista.iniciar_ferramenta("Duplicar na camada", ao_concluir=gravar,
+                                                      trecho=(min(xs), max(xs), y), passo=passo))
         pts = [tuple(map(float, q)) for q in o.ferro.pontos]
         i = max(range(len(pts) - 1), key=lambda k: (pts[k + 1][0] - pts[k][0]) ** 2 + (pts[k + 1][1] - pts[k][1]) ** 2)
         (x0, y0), (x1, y1) = pts[i], pts[i + 1]
@@ -1031,7 +1102,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return True
         if self.apagar_na_viga(list(self.vista.selecionados)):
             return True
-        return bool(self.vista.comando(cd.apagar_conjunto))
+        return bool(self.vista.comando(cd.apagar_e_renumerar))
 
     # --- apagar e inserir ferros no detalhe calculado da viga (pedido do Eng. Rodrigo, 24/11/2026) --------------------
     # «Apagar ou inserir ferros na viga deve mudar a seção transversal correspondente»: como o «Duplicar», a edição vai
@@ -1426,6 +1497,48 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         t, ok = QInputDialog.getItem(self, titulo, "Lance:", rotulos, 0, False)
         return lances[rotulos.index(t)][0] if ok else None
 
+    _tipo_pelas_barras = "fechado"
+
+    def inserir_estribo_pelas_barras(self) -> bool:
+        """Botão «Estribo pelas barras» (TQS V26, «Inserir estribo fechado»): escolhe as barras e Enter."""
+        if self.pilar_do_detalhe() is None:
+            self.mensagem.setText("Estribo pelas barras: o detalhe não é de um pilar do modelo")
+            return False
+        self._tipo_pelas_barras = "fechado"
+        return self.usar("Estribo pelas barras")
+
+    def estribo_pelas_barras(self, ids, tipo: str) -> bool | str:
+        """As barras escolhidas na seção (TQS V26, 28/11/2026). Duas barras numa linha: o grampo entre elas, como o
+        «Grampo manual». Senão o estribo fechado em volta do retângulo de índices das barras escolhidas, no referencial
+        do lance; recusa o que repete o estribo do lance (todas as barras) e barras de lances diferentes. Devolve o
+        motivo quando recusa."""
+        if tipo == "grampo":
+            if len(ids) != 2:
+                return "o grampo liga duas barras: escolha duas e Enter"
+            self._tipo_pelas_barras = "fechado"
+            return self.grampo_manual(ids)
+        mapa = (self.vista.doc.aplicacao or {}).get("barras_secao") or {}
+        barras = [mapa.get(i) for i in ids]
+        if len(barras) < 2 or any(b is None for b in barras):
+            return "escolha ao menos duas barras da seção"
+        if len({b["lance"] for b in barras}) != 1:
+            return "as barras precisam ser da mesma seção (do mesmo lance)"
+        a = barras[0]
+        i0, i1 = min(b["i"] for b in barras), max(b["i"] for b in barras)
+        j0, j1 = min(b["j"] for b in barras), max(b["j"] for b in barras)
+        if i0 == i1 or j0 == j1:            # duas barras numa linha: o grampo entre elas, como no «Inserir grampo»
+            if len(ids) != 2:
+                return "barras numa linha só: escolha duas (o grampo) ou barras de duas linhas (o estribo)"
+            return self.grampo_manual(ids)
+        if (i0, j0, i1, j1) == (0, 0, a["nx"] - 1, a["ny"] - 1):
+            return "essas barras já estão no estribo do lance"
+        if a["girada"]:                                         # índices no referencial do lance
+            i0, j0, i1, j1 = j0, i0, j1, i1
+        pilar = self.pilar_do_detalhe()
+        self.grampo_pedido = (pilar.id, a["lance"], {"estribo": ["fechado", i0, j0, i1, j1]})
+        self.pedir_ao_modelo()
+        return True
+
     def grampo_manual(self, ids) -> bool | str:
         """As duas barras escolhidas na seção, de faces diferentes: alinhadas em faces opostas, o grampo reto (em pé ou
         deitado); senão, inclinado (pedido de 22/11/2026). Grava no pilar e quem abriu o editor refaz o detalhe. Devolve
@@ -1614,11 +1727,70 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         r = self.perguntar_faixa(faixa)
         if r is None:
             return False
-        phi, s_cm = r
+        if isinstance(r, dict):
+            phi, s_cm, extra = r["phi"], r["s"], {k: r[k] for k in ("ramos", "tipo") if r.get(k)}
+        else:
+            (phi, s_cm), extra = r, {}
         self.juntar_pedido = {"modo": "editar_estribo", "s": self._s(ponto[0]), "phi": float(phi),
-                              "espacamento": float(s_cm)}
+                              "espacamento": float(s_cm), **extra}
         self.pedir_ao_modelo()
         return True
+
+    def _faixas_de_estribos(self) -> list:
+        from estructo.aplicacoes.viga_desenho import ESTRIBOS_DA_APLICACAO
+        return [f for f in (self.vista.doc.aplicacao or {}).get(ESTRIBOS_DA_APLICACAO) or [] if not f.get("suspensao")]
+
+    def _fronteiras(self) -> list[float]:
+        fs = self._faixas_de_estribos()
+        return sorted({round(f["s1"], 4) for f in fs if any(abs(o["s0"] - f["s1"]) <= 1e-6 for o in fs)})
+
+    def fronteira_perto(self, x: float) -> float | None:
+        """«Mover fronteira» (VIEMF do TQS V26, 28/11/2026): a fronteira da faixa clicada mais perto do clique (a de uma
+        das duas pontas dela onde começa outra faixa); None fora das faixas ou sem fronteira."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return None
+        faixa = self._estribo_em(float(x))
+        if faixa is None:
+            return None
+        pontas = [s for s in self._fronteiras() if abs(s - faixa["s0"]) <= 1e-6 or abs(s - faixa["s1"]) <= 1e-6]
+        return min(pontas, key=lambda s: abs(s - x)) if pontas else None
+
+    def mover_fronteira_em(self, s: float, para: float) -> bool | None:
+        """A fronteira `s` vai a `para` (m); None se uma das faixas ficaria com menos de 5 cm. A edição fica na viga e o
+        detalhe se refaz pelo cálculo (`juncao._mover_fronteira`)."""
+        from estructo.vigas.juncao import FAIXA_MINIMA
+        fs = self._faixas_de_estribos()
+        esq = [f["s0"] for f in fs if abs(f["s1"] - s) <= 1e-6]
+        dir_ = [f["s1"] for f in fs if abs(f["s0"] - s) <= 1e-6]
+        if not esq or not dir_ or not (max(esq) + FAIXA_MINIMA - 1e-9 <= para <= min(dir_) - FAIXA_MINIMA + 1e-9):
+            return None
+        self.juntar_pedido = {"modo": "mover_fronteira_estribo", "s": self._s(s), "para": self._s(para)}
+        self.pedir_ao_modelo()
+        return True
+
+    def impor_bitola(self) -> bool:
+        """«Impor bitola» (janela «Imposição de bitolas» do TQS V26, 28/11/2026; D-726): a φ por seção da flexão vai à
+        viga (`Viga.bitolas_impostas`) e a viga se reprocessa; «Cálculo» devolve a seção à bitola do dimensionamento."""
+        from estructo.aplicacoes.viga_desenho import SECOES_DA_APLICACAO
+        viga = self._viga_do_detalhe()[1]
+        secoes = (self.vista.doc.aplicacao or {}).get(SECOES_DA_APLICACAO) if viga is not None else None
+        if not secoes:
+            self.mensagem.setText("Impor bitola: o detalhe não é de uma viga calculada do modelo")
+            return False
+        r = self.perguntar_bitolas(viga.nome, secoes, dict(viga.bitolas_impostas or {}))
+        if r is None or r == dict(viga.bitolas_impostas or {}):
+            return False
+        self.bitolas_pedido = r
+        self.pedir_ao_modelo()
+        return True
+
+    def perguntar_bitolas(self, nome: str, secoes: list, impostas: dict) -> dict | None:
+        from PySide6.QtWidgets import QDialog
+
+        from estructo_ui.janelas.impor_bitolas import JanelaImporBitolas
+        janela = JanelaImporBitolas(nome, secoes, impostas, self)
+        return janela.valores() if janela.exec() == QDialog.DialogCode.Accepted else None
 
     def _pele_da_marca(self, marca: int):
         from estructo.aplicacoes.viga_desenho import PELE_DA_APLICACAO
@@ -1695,33 +1867,12 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                 "dobra_e": dobras["dobra_e"].isChecked(), "dobra_d": dobras["dobra_d"].isChecked()}
 
     def perguntar_faixa(self, faixa: dict):
-        """Janela da faixa: bitola (mm, as nominais do aço do estribo, NBR 7480) e espaçamento (cm); (φ, s) ou None."""
-        from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+        """Janela da faixa como a do TQS V26: {phi, s, ramos, tipo} ou None (`janelas.faixa_estribos`)."""
+        from PySide6.QtWidgets import QDialog
 
-        from estructo.desenho.ferros import BITOLAS
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Editar faixa de estribos")
-        form = QFormLayout(dlg)
-        bit = QComboBox()
-        for b in BITOLAS.get(faixa.get("aco") or "60A", BITOLAS["60A"]):       # as nominais do aço do estribo
-            if 5.0 <= b <= 16:
-                bit.addItem(f"{b:g}".replace(".", ","), b)
-        bit.setCurrentIndex(max(0, bit.findData(faixa["phi"])))
-        esp = QDoubleSpinBox()
-        esp.setRange(5.0, 60.0)
-        esp.setDecimals(1)
-        esp.setSuffix(" cm")
-        esp.setValue(float(faixa["s"]))
-        form.addRow(f"Trecho de {faixa['s0']:.2f} a {faixa['s1']:.2f} m".replace(".", ","), None)
-        form.addRow("Bitola (mm)", bit)
-        form.addRow("Espaçamento", esp)
-        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        botoes.accepted.connect(dlg.accept)
-        botoes.rejected.connect(dlg.reject)
-        form.addRow(botoes)
-        if not dlg.exec():
-            return None
-        return bit.currentData(), esp.value()
+        from estructo_ui.janelas.faixa_estribos import JanelaFaixaEstribos
+        janela = JanelaFaixaEstribos(faixa, self)
+        return janela.valores() if janela.exec() == QDialog.DialogCode.Accepted else None
 
     def perguntar_nome_corte(self, sugestao: str) -> str | None:
         from PySide6.QtWidgets import QInputDialog

@@ -14,12 +14,13 @@ lateral fixa) e uma faixa com o estado real do resultado. Só apresentação: na
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
-    QWidgetAction)
+    QCheckBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton,
+    QVBoxLayout, QWidget, QWidgetAction)
 
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 SEM_RESULTADO = "sem_resultado"
 ATUALIZADO = "atualizado"
@@ -126,15 +127,20 @@ class FaixaEstado(QFrame):
         self.estado = ""
         self.definir(SEM_RESULTADO)
 
-    def definir(self, estado: str, texto: str = "") -> None:
+    def definir(self, estado: str, texto: str = "", nao_atende: bool = False) -> None:
+        """`nao_atende`: resultado atual com verificação que não atende; o estado continua o dado (ex.: Atualizado),
+        mas o símbolo vira ✕ em vermelho, para o «Atualizado» verde não ler como aprovado (estado nunca só por cor)."""
         simbolo, titulo, aviso = ESTADOS[estado]
+        if nao_atende:
+            simbolo, aviso = "✕", "erro"
+        self.nao_atende = nao_atende
         self.estado = estado
         self.simbolo.setText(simbolo)
         self.titulo.setText(f"<b>{titulo}</b>")
         self.texto.setText(texto)
         self.setProperty("aviso", aviso)
-        cor = {"ok": CORES.verde_ok, "ambar": CORES.ambar, "erro": CORES.vermelho}.get(aviso, CORES.petroleo)
-        self.simbolo.setStyleSheet(f"color:{cor}; font-weight:700;")
+        token = {"ok": "verde_ok", "ambar": "ambar", "erro": "vermelho"}.get(aviso, "petroleo")
+        pintar(self.simbolo, lambda: f"color:{getattr(CORES, token)}; font-weight:700;")   # IU.9: segue o tema
         self.style().unpolish(self)
         self.style().polish(self)
 
@@ -150,7 +156,7 @@ class FaixaAviso(QFrame):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(8, 4, 8, 4)
         simbolo = QLabel("⚠")
-        simbolo.setStyleSheet(f"color:{CORES.ambar}; font-weight:700;")
+        pintar(simbolo, lambda: f"color:{CORES.ambar}; font-weight:700;")
         self.texto = QLabel(texto)
         self.texto.setWordWrap(True)
         linha.addWidget(simbolo)
@@ -259,6 +265,33 @@ class CabecalhoFerramenta(QFrame):
     def adicionar_acao(self, botao: QWidget) -> QWidget:
         self.acoes.addWidget(botao)
         return botao
+
+
+def campo_numero(minimo: float, maximo: float, valor: float, casas: int = 2, sufixo: str = "") -> QDoubleSpinBox:
+    """Campo numérico das calculadoras: vírgula decimal (pt-BR, como na família), faixa, casas e sufixo de unidade."""
+    s = QDoubleSpinBox()
+    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+    s.setRange(minimo, maximo)
+    s.setDecimals(casas)
+    s.setValue(valor)
+    if sufixo:
+        s.setSuffix(f" {sufixo}")
+    return s
+
+
+def secao_formulario(titulo: str, simbolo: str, linhas, aberta: bool = True) -> SecaoRecolhivel:
+    """Seção recolhível com um formulário: `linhas` de (rótulo, widget); rótulo None ocupa a linha toda."""
+    sec = SecaoRecolhivel(titulo, aberta, simbolo=simbolo)
+    f = QFormLayout()
+    f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    f.setVerticalSpacing(8)
+    for rot, w in linhas:
+        if rot is None:
+            f.addRow(w)
+        else:
+            f.addRow(rot, w)
+    sec.layout_conteudo.addLayout(f)
+    return sec
 
 
 def botao_principal(texto: str) -> QPushButton:
@@ -385,7 +418,7 @@ QLabel#textoBarra {{ font-size: {t.tamanho_titulo_pt + 1}pt; background: transpa
 
 def aplicar_estilo(raiz: QWidget) -> None:
     raiz.setObjectName(raiz.objectName() or "ferramentaIsolada")
-    raiz.setStyleSheet(estilo_ferramenta())
+    pintar(raiz, estilo_ferramenta)
     for t in raiz.findChildren(QWidget):          # linhas mais altas nas tabelas, como na proposta
         from PySide6.QtWidgets import QTableWidget
         if isinstance(t, QTableWidget):
@@ -403,7 +436,7 @@ class FaixaInfo(QFrame):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(12, 6, 12, 6)
         simbolo = QLabel("ⓘ")
-        simbolo.setStyleSheet(f"color:{CORES.petroleo}; font-size:14pt;")
+        pintar(simbolo, lambda: f"color:{CORES.petroleo}; font-size:14pt;")
         self.texto = QLabel(texto)
         self.texto.setWordWrap(True)
         linha.addWidget(simbolo)
@@ -461,6 +494,6 @@ class CartaoIndicador(QFrame):
 
     def definir(self, valor: str, detalhe: str = "", cor: str | None = None) -> None:
         self.valor.setText(valor)
-        self.valor.setStyleSheet(f"color:{cor or CORES.petroleo_escuro};")
+        pintar(self.valor, lambda: f"color:{cor or CORES.petroleo_escuro};")
         self.detalhe.setText(detalhe)
         self.detalhe.setVisible(bool(detalhe))

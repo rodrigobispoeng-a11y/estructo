@@ -1,0 +1,168 @@
+"""P.12c-laje: laje maciça isolada da calculadora (Ferramentas › Calculadora › Laje), fora do modelo. Sem Qt.
+
+Como a sapata (P.12b1) e o muro (P.12b3), a calculadora não tem cálculo próprio: monta um edifício provisório com
+quatro pilares nos cantos, quatro vigas no contorno e a laje maciça retangular, e processa o pavimento pela grelha
+(`lajes.processamento.processar_pavimento`: grelha do pavimento, momentos por faixa, dimensionamento e armação da
+fatia 1 de lajes). Assim a calculadora e o modelo saem do mesmo motor. O edifício provisório nunca entra no projeto.
+
+Hipótese da calculadora (declarada na tela): a laje apoia em vigas de bordo com a seção dada (padrão 20 × 60 cm), sem
+continuidade; as vigas entram sem peso próprio (só a rigidez), porque o que se quer é a laje. Cargas em kN/m²
+(permanente adicional e variável), além do peso próprio da laje que a grelha já soma. Unidades internas: m, kN/m², MPa.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+CONTINUIDADES = ("vizinha", "engaste")
+FACE_POSITIVA, FACE_NEGATIVA = "inferior", "superior"     # = lajes.dimensionamento.INFERIOR / SUPERIOR
+
+
+@dataclass
+class DadosLajeIsolada:
+    nome: str = "L1"
+    vao_x: float = 4.0            # m, entre eixos das vigas
+    vao_y: float = 5.0            # m
+    h: float = 0.10               # m
+    permanente: float = 1.0       # kN/m², revestimento e outras permanentes além do peso próprio
+    variavel: float = 1.5         # kN/m², sobrecarga de uso (NBR 6120)
+    b_viga: float = 0.20          # m
+    h_viga: float = 0.60          # m
+    # P.12c-laje2: lados com continuidade ("x0" esquerda, "x1" direita, "y0" embaixo, "y1" em cima). Hipótese da
+    # calculadora: do outro lado da viga, uma laje IGUAL (mesmos vãos, h e cargas), espelhada, calculada na mesma
+    # grelha do modelo. NÃO é o engaste perfeito das tabelas: a grelha do modelo plastifica as barras da laje entre a
+    # face e o eixo da viga (G12 do TQS, EI/40), o que reduz o negativo na viga comum, como no pavimento real.
+    # Dúvida registrada (hipótese de entrada) no D-890.
+    continuos: tuple = ()
+    # P.12c-laje3 (decisão do Eng. Rodrigo de 28/11/2026 no D-890: oferecer as duas): como os lados contínuos entram.
+    # "vizinha" (padrão) é a leitura acima; "engaste" é o engaste perfeito das tabelas: a mesma vizinha igual, mas sem a
+    # plastificação da grelha sobre as vigas (`grelha_plastifica_lajes_vigas` = 0 no edifício provisório). Com carga e
+    # geometria simétricas a rotação na viga comum é nula, que é o engaste (Timoshenko: viga contínua de dois vãos iguais
+    # = viga engastada-apoiada, X = q·L²/8). O critério é do edifício, então a escolha vale para todos os lados contínuos
+    # e as bordas simples também perdem a plastificação (algum negativo na face da viga, declarado na tela e no D-890).
+    continuidade: str = "vizinha"
+
+    def validar(self) -> None:
+        for nome in ("vao_x", "vao_y", "h", "b_viga", "h_viga"):
+            if not getattr(self, nome) > 0:
+                raise ValueError(f"{nome} deve ser positivo")
+        if self.permanente < 0 or self.variavel < 0:
+            raise ValueError("as cargas não podem ser negativas")
+        if min(self.vao_x, self.vao_y) <= self.b_viga:
+            raise ValueError("o vão precisa passar da largura da viga")
+        for lado in self.continuos:
+            if lado not in ("x0", "x1", "y0", "y1"):
+                raise ValueError(f"lado {lado!r} desconhecido (x0, x1, y0, y1)")
+        if self.continuidade not in CONTINUIDADES:
+            raise ValueError(f"continuidade {self.continuidade!r} desconhecida ({', '.join(CONTINUIDADES)})")
+
+
+def modelo(d: DadosLajeIsolada):
+    """(projeto provisório, edifício, pavimento, laje). ValueError com o motivo."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    d.validar()
+    ed = Edificio("Calculadora", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                            Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    fund, ter = ed.pavimentos
+    lx, ly = float(d.vao_x), float(d.vao_y)
+    desloc = {"x0": (-lx, 0.0), "x1": (lx, 0.0), "y0": (0.0, -ly), "y1": (0.0, ly)}
+    retangulos = [("", 0.0, 0.0)] + [(lado, *desloc[lado]) for lado in dict.fromkeys(d.continuos)]
+    r6 = lambda v: round(v, 6)                                         # noqa: E731
+    cantos, arestas = {}, {}
+    for _lado, ox, oy in retangulos:
+        c = [(r6(ox), r6(oy)), (r6(ox + lx), r6(oy)), (r6(ox + lx), r6(oy + ly)), (r6(ox), r6(oy + ly))]
+        for p in c:
+            cantos.setdefault(p, None)
+        for a, b in zip(c, c[1:] + c[:1]):
+            arestas.setdefault(tuple(sorted((a, b))), None)
+    for i, (x, y) in enumerate(cantos, start=1):
+        p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id)
+        el.converter_pilar_antigo(ed, p)
+        el.sincronizar_lances(ed, p)
+        for lc in p.lances:
+            lc.b, lc.h = float(d.b_viga), float(d.b_viga)
+        ed.pilares.append(p)
+    for i, (a, b) in enumerate(arestas, start=1):
+        ter.vigas.append(el.Viga(f"V{i}", b=float(d.b_viga), h=float(d.h_viga), pontos=[a, b],
+                                 sem_peso_proprio=True))
+    laje = None
+    for k, (lado, ox, oy) in enumerate(retangulos):
+        c = [(ox, oy), (ox + lx, oy), (ox + lx, oy + ly), (ox, oy + ly)]
+        lj = el.Laje(d.nome or "L1" if not lado else f"Vizinha {lado}", contorno=c, espessura=float(d.h))
+        if d.permanente > 0:
+            lj.cargas.append(el.CargaAplicada("Permanente", float(d.permanente), "permanente adicional"))
+        if d.variavel > 0:
+            lj.cargas.append(el.CargaAplicada("Variável", float(d.variavel), "sobrecarga de uso"))
+        ter.lajes.append(lj)
+        laje = laje or lj
+    proj = Projeto(edificios=[ed])
+    if d.continuos and d.continuidade == "engaste":
+        from estructo.modelo import Criterio
+        proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+    return proj, ed, ter, laje
+
+
+@dataclass
+class LajeIsoladaResolvida:
+    """O pavimento provisório processado: a laje da calculadora (`laje`, `lajes.processamento.LajeProcessada`) e o
+    edifício de onde ela saiu, para desenhar as plantas com o mesmo módulo do modelo."""
+    projeto: object
+    edificio: object
+    pavimento: object
+    laje: object
+
+
+def resolver(d: DadosLajeIsolada) -> LajeIsoladaResolvida:
+    from estructo.lajes import processamento as lp
+    proj, ed, ter, laje = modelo(d)
+    return LajeIsoladaResolvida(proj, ed, ter, lp.processar_pavimento(proj, ed, ter.id).lajes[laje.id])
+
+
+def calcular(d: DadosLajeIsolada):
+    """`lajes.processamento.LajeProcessada` da laje (painel, momentos, dimensionamento, armação ou erro)."""
+    return resolver(d).laje
+
+
+def _so_a_laje(ed, pav, lp):
+    """Cópias rasas do edifício e do pavimento só com a laje da calculadora, as vigas do contorno dela e os pilares dos
+    cantos (para a forma de fundo das plantas); o pavimento leva o nome da laje, que vai para o título."""
+    import copy
+    pa = lp.painel
+    cantos = [(x, y) for x in (pa.x0, pa.x1) for y in (pa.y0, pa.y1)]        # eixos das vigas do contorno
+    pilares = sorted(ed.pilares, key=lambda p: min(math.dist((p.x, p.y), c) for c in cantos))[:4]
+    nos = {(round(p.x, 6), round(p.y, 6)) for p in pilares}
+    pav2 = copy.copy(pav)
+    pav2.nome = lp.nome
+    pav2.vigas = [v for v in pav.vigas if all((round(q[0], 6), round(q[1], 6)) in nos for q in v.pontos)]
+    pav2.lajes = [la for la in pav.lajes if la.id == lp.laje_id]
+    ed2 = copy.copy(ed)
+    ed2.pilares = pilares
+    ed2.pavimentos = [pav2 if p.id == pav.id else p for p in ed.pavimentos]
+    return ed2, pav2
+
+
+def plantas(r: LajeIsoladaResolvida) -> list:
+    """Plantas de armação positiva e negativa da laje da calculadora (`documento` «armadura_laje»), pelo MESMO
+    `aplicacoes.laje_desenho.documento` das plantas do pavimento: forma de fundo, uma barra representativa por faixa,
+    chamadas, padrão de armação e escala dos critérios das lajes. Só a laje da calculadora entra no desenho, com as
+    quatro vigas e os quatro pilares do contorno dela: as vizinhas dos lados contínuos são hipótese de cálculo, então
+    nem a armadura nem a forma delas aparecem (o negativo de continuidade passa da viga comum, como na planta do
+    pavimento). Título «<nome da laje> - Armadura positiva». Laje com erro: lista vazia."""
+    from estructo import criterios as cr
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.lajes import dimensionamento as dm
+    lp = r.laje
+    if lp is None or not lp.ok:
+        return []
+    ed, pav = r.edificio, r.pavimento
+    crit = getattr(r.projeto, "criterios", ()) or ()
+    escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, ed.norma, edificio=ed.id,
+                                      pavimento=pav.id).valor).split(":")[1])
+    titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, ed.norma, edificio=ed.id, pavimento=pav.id).valor)
+    ed, pav = _so_a_laje(ed, pav, lp)
+    docs = []
+    for face in (dm.INFERIOR, dm.SUPERIOR):  # positiva primeiro, como no TQS
+        if any(p.face == face for p in lp.armacao.posicoes):
+            docs.append(ld.documento(ed, pav, [lp], face, escala, titulos))
+    return docs

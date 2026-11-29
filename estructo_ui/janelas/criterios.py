@@ -34,9 +34,13 @@ from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.ribbon import etapa as etapa_do_fluxo
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema.qt import icone, pintar
+from estructo_ui.textos_tela import sem_codigos
 
 ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda não existem no modelo
+LARGURA_MAX_CRITERIO = 380   # px: nome do critério (o inteiro vai na dica)
+LARGURA_MAX_COLUNA = 140     # px: valor, padrão, faixa, item, sobrescritas
+ALTURA_MAX_SOBRESCRITAS = 150  # px: tabela de sobrescritas do critério escolhido
 COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
 TODOS, ALTERADOS, ASSUNTO = "todos", "alterados", "assunto"
 TODAS_CATEGORIAS = "Todos os critérios"
@@ -74,7 +78,7 @@ def ajuda_criterio(d: cr.DefinicaoCriterio) -> str:
     linhas = [f"<b>{escape(d.rotulo)}</b> <span style='color:{cinza}'>({escape(d.grupo)})</span>",
               f"Padrão: {escape(_texto_valor(d, d.padrao))} · aceita: {escape(cr.faixa_texto(d))}"]
     if d.item:
-        linhas.append(f"Origem (item da norma ou decisão): {escape(d.item)}")
+        linhas.append(f"Origem (item da norma ou decisão): {escape(sem_codigos(d.item))}")
     if d.escopos:
         linhas.append(f"Pode ser definido por: {escape(', '.join(d.escopos))}")
     if d.afeta:
@@ -112,7 +116,7 @@ class JanelaCriterios(QDialog):
         self.setObjectName("janelaCriterios")
         self.setWindowTitle("Central de critérios" + (f" — {assunto}" if assunto else ""))
         self._chaves_assunto = tuple(k for k in chaves if k in cr.POR_CHAVE)
-        self.resize(1040, 680)
+        self.resize(1280, 760)
         self.projeto = projeto
         self.autor = projeto.obra.autores[0] if projeto.obra.autores else ""
         self.hoje = datetime.date.today().strftime("%d/%m/%Y")
@@ -158,12 +162,15 @@ class JanelaCriterios(QDialog):
             item_grupo.setExpanded(True)
         raiz.setExpanded(True)
         self.arvore.setCurrentItem(raiz)
-        self.arvore.setMinimumWidth(190)
+        # A árvore abre na largura dos nomes (IU.4): nada de «Modelagem e análise (…».
+        self.arvore.resizeColumnToContents(0)
+        largura_arvore = min(max(self.arvore.sizeHintForColumn(0) + 36, 220), 360)
+        self.arvore.setMinimumWidth(largura_arvore)
         divisor.addWidget(self.arvore)
         corpo = QWidget()
         divisor.addWidget(corpo)
         divisor.setStretchFactor(1, 1)
-        divisor.setSizes([210, 850])
+        divisor.setSizes([largura_arvore, 1280 - largura_arvore])
         coluna = QVBoxLayout(corpo)
         coluna.setContentsMargins(0, 0, 0, 0)
         topo = QFormLayout()
@@ -205,7 +212,7 @@ class JanelaCriterios(QDialog):
         comparar.addWidget(self.botao_menos_edificio)
         self.resumo_comparacao = QLabel()
         self.resumo_comparacao.setObjectName("resumoComparacao")
-        self.resumo_comparacao.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.resumo_comparacao, lambda: f"color:{CORES.texto_secundario};")
         comparar.addWidget(self.resumo_comparacao, 1)
         coluna.addLayout(comparar)
         self.aviso_norma = faixa_aviso(AVISO_2014)
@@ -219,7 +226,7 @@ class JanelaCriterios(QDialog):
         self.lista.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.lista.verticalHeader().hide()
         self.lista.horizontalHeader().setSectionResizeMode(len(COLUNAS_LISTA) - 1, QHeaderView.ResizeMode.Stretch)
-        coluna.addWidget(self.lista, 3)
+        coluna.addWidget(self.lista, 1)
 
         self.grupo_sobrescritas = QGroupBox()
         caixa = QVBoxLayout(self.grupo_sobrescritas)
@@ -245,6 +252,8 @@ class JanelaCriterios(QDialog):
             tabela.dadosAlterados.connect(self._atualizar)
             self.tabelas[d.chave] = tabela
             self.pilha.addWidget(tabela)
+        # IU.4: quase sempre vazia; a lista dos critérios fica com o espaço.
+        self.pilha.setMaximumHeight(ALTURA_MAX_SOBRESCRITAS)
         caixa.addWidget(self.pilha)
         botoes = QHBoxLayout()
         self.botao_adicionar = QPushButton("Adicionar sobrescrita")
@@ -266,9 +275,9 @@ class JanelaCriterios(QDialog):
             nota.setText(nota.text() + f" {len(self._ocultos)} sobrescrita(s) fora desta tela (elemento ou "
                          "critério desconhecido) ficam como estão.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
-        coluna.addWidget(self.grupo_sobrescritas, 2)
+        coluna.addWidget(self.grupo_sobrescritas, 0)
 
         self.invalidados = QLabel()
         self.invalidados.setObjectName("invalidados")
@@ -276,7 +285,7 @@ class JanelaCriterios(QDialog):
         coluna.addWidget(self.invalidados)
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)
-        self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.pendencias, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
@@ -454,8 +463,9 @@ class JanelaCriterios(QDialog):
         d = cr.CATALOGO[linha]
         self.pilha.setCurrentWidget(self.tabelas[d.chave])
         etapas = ", ".join(etapa_do_fluxo(n).nome for n in cr.etapas_invalidadas({d.chave}))
-        self.grupo_sobrescritas.setTitle(f"Sobrescritas de {d.rotulo} — muda: {', '.join(d.afeta)} "
-                                         f"(etapas: {etapas})")
+        # IU.4: título curto (o QGroupBox não quebra linha); o que muda inteiro fica na dica.
+        self.grupo_sobrescritas.setTitle(f"Sobrescritas de {d.rotulo} — etapas: {etapas}")
+        self.grupo_sobrescritas.setToolTip(f"Muda: {', '.join(d.afeta)}")
 
     def _preencher_lista(self, criterios: list[Criterio], norma: str) -> None:
         titulos = self.colunas()
@@ -482,8 +492,8 @@ class JanelaCriterios(QDialog):
             efetivo = cr.valor_efetivo(d.chave, criterios, norma, nomes=self.nomes)
             n = sum(1 for c in criterios if c.chave == d.chave)
             textos = (d.rotulo, _texto_valor(d, efetivo.valor), _texto_valor(d, d.padrao), cr.faixa_texto(d),
-                      d.item, str(n) if n else "—",
-                      efetivo.origem + (" (há valores por edifício/pavimento)" if
+                      sem_codigos(d.item), str(n) if n else "—",
+                      sem_codigos(efetivo.origem) + (" (há valores por edifício/pavimento)" if
                                         any(c.chave == d.chave and c.escopo != "escritório" for c in criterios) else ""))
             for k, texto in enumerate(textos):
                 item = QTableWidgetItem(texto)
@@ -504,6 +514,13 @@ class JanelaCriterios(QDialog):
         for k in range(len(titulos)):
             cabecalho.setSectionResizeMode(k, QHeaderView.ResizeMode.Interactive)
         cabecalho.setSectionResizeMode(len(titulos) - 1, QHeaderView.ResizeMode.Stretch)
+        # IU.4: o nome do critério não empurra o valor para fora da tela; o nome inteiro fica na dica.
+        self.lista.setTextElideMode(Qt.TextElideMode.ElideRight)
+        if self.lista.columnWidth(0) > LARGURA_MAX_CRITERIO:
+            self.lista.setColumnWidth(0, LARGURA_MAX_CRITERIO)
+        for k in range(1, len(titulos) - 1):
+            if self.lista.columnWidth(k) > LARGURA_MAX_COLUNA:
+                self.lista.setColumnWidth(k, LARGURA_MAX_COLUNA)
         if self.comparados:
             partes = [f"{self.alvos['edifício'][i]}: "
                       + (f"{len(diferencas[i])} critério(s) diferente(s) do padrão" if diferencas[i] else "igual ao padrão")

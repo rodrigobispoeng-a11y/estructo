@@ -325,9 +325,9 @@ def dados_do_resultado(res: calc.Resultado) -> DadosDetalhe:
     cobrimento informado."""
     e, a = res.entrada, res.armadura
     p, laje = e.pilar, e.laje
-    em_l = p.em_l and not p.secao_l.degenerada
+    em_l = p.com_reentrancia and not p.secao_l.degenerada      # L, U e T (P.6d8)
     sem = frozenset()
-    if e.direcao_armadura in calc.FACES_DA_DIRECAO and not p.circular and not p.em_l:
+    if e.direcao_armadura in calc.FACES_DA_DIRECAO and not p.circular and not p.com_reentrancia:
         todas = frozenset({pm.ESQUERDA, pm.DIREITA, pm.INFERIOR, pm.SUPERIOR})
         sem = todas - calc.FACES_DA_DIRECAO[e.direcao_armadura] - p.livres
     return DadosDetalhe(
@@ -1191,7 +1191,20 @@ class _Reentrante:
 def _geometria_l(vertices: list[tuple[float, float]], livres: frozenset[str], delta: float
                  ) -> tuple[list[_FaceL], dict[int, _Canto], _Reentrante, int]:
     """Faces do L (na ordem dos vértices), quinas convexas voltadas para a laje (índice do
-    vértice → _Canto), a quina reentrante e o índice do vértice dela."""
+    vértice → _Canto), a quina reentrante e o índice do vértice dela (a primeira, no U e no T:
+    todas em _geometria_reentrancias)."""
+    faces, cantos, quinas = _geometria_reentrancias(vertices, livres, delta)
+    i = min(quinas)
+    return faces, cantos, quinas[i], i
+
+
+def _geometria_reentrancias(vertices: list[tuple[float, float]], livres: frozenset[str],
+                            delta: float
+                            ) -> tuple[list[_FaceL], dict[int, _Canto], dict[int, _Reentrante]]:
+    """Faces da seção (na ordem dos vértices), quinas convexas voltadas para a laje (índice do
+    vértice → _Canto) e as quinas reentrantes (índice do vértice → _Reentrante): uma no L, duas
+    no U e no T (Estructo P.6d8, D-493). Nomes repetidos de face ganham o lado do pilar, como em
+    geometria.SecaoPoligonal.faces."""
     v, n = vertices, len(vertices)
     xs, ys = [x for x, _ in v], [y for _, y in v]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -1206,30 +1219,39 @@ def _geometria_l(vertices: list[tuple[float, float]], livres: frozenset[str], de
                  pm.SUPERIOR: abs(ya - y1)}[lado] < 1e-7
         cheia = abs(comp - ((y1 - y0) if lado in (pm.ESQUERDA, pm.DIREITA) else (x1 - x0))) < 1e-7
         nome = lado if plano and cheia else f"{lado} {PONTA if plano else REENTRANCIA}"
-        brutas.append((nome, xa, ya, ux, uy, nx, ny, comp))
-    reflexo = next(i for i in range(n)
-                   if brutas[i - 1][3] * brutas[i][4] - brutas[i - 1][4] * brutas[i][3] < 0.0)
+        brutas.append([nome, xa, ya, ux, uy, nx, ny, comp])
+    nomes = [b[0] for b in brutas]
+    for b in brutas:
+        if nomes.count(b[0]) > 1:
+            mx, my = b[1] + b[3] * b[7] / 2.0, b[2] + b[4] * b[7] / 2.0
+            vertical = abs(b[3]) < 0.5
+            b[0] += ((" em cima" if my > 0.0 else " embaixo") if vertical
+                     else (" à direita" if mx > 0.0 else " à esquerda"))
+    reflexos = [i for i in range(n)
+                if brutas[i - 1][3] * brutas[i][4] - brutas[i - 1][4] * brutas[i][3] < 0.0]
     livre = [b[0] in livres for b in brutas]
     faces = []
     for i, (nome, xa, ya, ux, uy, nx, ny, comp) in enumerate(brutas):
         li, lf = livre[i - 1], livre[(i + 1) % n]
         faces.append(_FaceL(nome, xa, ya, ux, uy, nx, ny, comp, delta if li else 0.0,
-                            comp - (delta if lf else 0.0), li, lf, i == reflexo,
-                            (i + 1) % n == reflexo, livre[i]))
+                            comp - (delta if lf else 0.0), li, lf, i in reflexos,
+                            (i + 1) % n in reflexos, livre[i]))
     cantos = {}
     for i in range(n):
-        if i == reflexo:
+        if i in reflexos:
             continue
         f0, f1 = faces[i - 1], faces[i]
         if f0.livre or f1.livre:
             continue
         cantos[i] = _Canto(v[i][0], v[i][1], f0.nome, f1.nome,
                            math.degrees(math.atan2(f0.ny, f0.nx)))
-    f0, f1 = faces[reflexo - 1], faces[reflexo]
-    bx_, by_ = f0.nx + f1.nx, f0.ny + f1.ny
-    m = math.hypot(bx_, by_)
-    quina = _Reentrante(v[reflexo][0], v[reflexo][1], bx_ / m, by_ / m)
-    return faces, cantos, quina, reflexo
+    quinas = {}
+    for reflexo in reflexos:
+        f0, f1 = faces[reflexo - 1], faces[reflexo]
+        bx_, by_ = f0.nx + f1.nx, f0.ny + f1.ny
+        m = math.hypot(bx_, by_)
+        quinas[reflexo] = _Reentrante(v[reflexo][0], v[reflexo][1], bx_ / m, by_ / m)
+    return faces, cantos, quinas
 
 
 def _dist_l(x: float, y: float, vertices: list[tuple[float, float]]) -> float:
@@ -1338,6 +1360,59 @@ def vao_ultima_linha(vertices, livres, r: float, pontos: list[tuple[float, float
     return maior
 
 
+def _bocas(vertices) -> list[tuple]:
+    """Bocas de U (Estructo P.6d8, D-493): reentrância fechada por uma aresta do polígono
+    circunscrito paralela a x ou a y. (xm, ym, nx, ny, meia largura, xf, yf, quinas): o meio da
+    aresta, a normal para fora, a metade do vão entre as abas, o meio do fundo da boca e as quinas
+    reentrantes dela. No L e no T as arestas são diagonais: nenhuma."""
+    saida = []
+    for a, b, cadeia in geo.SecaoPoligonal(tuple(vertices)).regioes_reentrancia():
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        comp = math.hypot(dx, dy)
+        if min(abs(dx), abs(dy)) > 1e-7 or comp < 1e-7:
+            continue
+        xm, ym, nx, ny = (a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, dy / comp + 0.0, -dx / comp + 0.0
+        fundo, _ = _raio_l(vertices, xm, ym, -nx, -ny)
+        saida.append((xm, ym, nx, ny, comp / 2.0, xm - fundo * nx, ym - fundo * ny,
+                      [q for q in cadeia]))
+    return saida
+
+
+def _na_linha(vertices, x0: float, y0: float, ux: float, uy: float, r: float) -> float | None:
+    """Distância t ao longo do raio (x0, y0) + t·(ux, uy), para fora da boca, do ponto da linha a r
+    da seção (a distância à seção cresce ao longo do raio); None se o ponto de partida já fica a
+    r ou mais (a linha passa por dentro da boca)."""
+    if _dist_l(x0, y0, vertices) >= r - 1e-9:
+        return None
+    xs, ys = [x for x, _ in vertices], [y for _, y in vertices]
+    lo, hi = 0.0, 2.0 * r + 1.0 + (max(xs) - min(xs)) + (max(ys) - min(ys))
+    for _ in range(80):
+        meio = (lo + hi) / 2.0
+        if _dist_l(x0 + meio * ux, y0 + meio * uy, vertices) < r:
+            lo = meio
+        else:
+            hi = meio
+    return hi
+
+
+def _cruzamento(a: Alinhamento, b: Alinhamento,
+                margem: float = 0.0) -> tuple[float, float] | None:
+    """(ta, tb): distâncias, a partir das origens, do cruzamento dos dois alinhamentos (até a
+    última perna de cada um mais a margem), ou None."""
+    if not a.pernas or not b.pernas:
+        return None
+    la = math.hypot(a.pernas[-1].x - a.x0, a.pernas[-1].y - a.y0)
+    lb = math.hypot(b.pernas[-1].x - b.x0, b.pernas[-1].y - b.y0)
+    den = a.ux * b.uy - a.uy * b.ux
+    if abs(den) < 1e-9:
+        return None
+    qx, qy = b.x0 - a.x0, b.y0 - a.y0
+    ta, tb = (qx * b.uy - qy * b.ux) / den, (qx * a.uy - qy * a.ux) / den
+    if 1e-6 < ta <= la + margem + 1e-6 and 1e-6 < tb <= lb + margem + 1e-6:
+        return ta, tb
+    return None
+
+
 def _alinhamentos_l(dados: DadosDetalhe, studs: bool):
     """D38, pente e studs: alinhamentos radiais do L, com as pernas (antes das aberturas).
 
@@ -1356,19 +1431,30 @@ def _alinhamentos_l(dados: DadosDetalhe, studs: bool):
     v = dados.vertices
     dist = dados.distancias
     r_ult, n, se = dist[-1], dados.n, dados.se
-    faces, cantos, quina, i_q = _geometria_l(v, dados.livres, dados.delta)
+    faces, cantos, quinas = _geometria_reentrancias(v, dados.livres, dados.delta)
     folga = (3.0 if studs else 1.0) * dados.phi / 10.0 + 2.0
-    lam = [_na_bissetriz(v, quina, r) for r in dist]
+    lam = {i: [_na_bissetriz(v, q, r) for r in dist] for i, q in quinas.items()}
+    n_v = len(v)
+    bocas = _bocas(v)
+
+    def pontas_reentrantes(face: _FaceL):
+        """(quina, direção ao longo da face saindo dela) de cada ponta reentrante da face."""
+        i = faces.index(face)
+        saida = []
+        if face.inicio_reentrante:
+            saida.append((quinas[i], (face.ux, face.uy)))
+        if face.fim_reentrante:
+            saida.append((quinas[(i + 1) % n_v], (-face.ux, -face.uy)))
+        return saida
 
     def pernas(x0, y0, ux, uy, face: _FaceL | None) -> list[Perna]:
         saida = []
+        pontas = pontas_reentrantes(face) if face is not None and face.reentrante else []
         for k, r in enumerate(dist, start=1):
             x, y = x0 + r * ux, y0 + r * uy
-            if face is not None and face.reentrante:
-                ax, ay = face.para_fora_da_quina
-                px, py = x - quina.x, y - quina.y
-                if px * ax + py * ay - (px * face.nx + py * face.ny) < folga - 1e-9:
-                    break
+            if any((x - q.x) * ax + (y - q.y) * ay - ((x - q.x) * face.nx + (y - q.y) * face.ny)
+                   < folga - 1e-9 for q, (ax, ay) in pontas):
+                break
             if _dist_l(x, y, v) < r - 1e-6:
                 break
             saida.append(Perna(x, y, k))
@@ -1381,10 +1467,12 @@ def _alinhamentos_l(dados: DadosDetalhe, studs: bool):
                 return [f.t1 if f.inicio_livre else f.t0]
             return [f.t0 + i * (f.t1 - f.t0) / vaos for i in range(vaos + 1)]
         comp = f.comprimento
+        ambas = f.inicio_reentrante and f.fim_reentrante      # fundo da boca do U (P.6d8)
         vaos = _segmentos_face(comp, s)
         while True:
-            dists = [i * comp / vaos for i in range(1, vaos + 1)]
-            uteis = [a for a in dists if a >= r_ult + folga - 1e-9]
+            dists = [i * comp / vaos for i in range(1, vaos + (0 if ambas else 1))]
+            uteis = [a for a in dists if a >= r_ult + folga - 1e-9
+                     and (not ambas or comp - a >= r_ult + folga - 1e-9)]
             if not uteis or uteis[0] - r_ult <= se + 1e-6 or vaos >= 200:
                 break
             vaos += 1
@@ -1413,10 +1501,43 @@ def _alinhamentos_l(dados: DadosDetalhe, studs: bool):
                     ps = pernas(c.x, c.y, ux, uy, None)
                     if ps:
                         als.append(Alinhamento(c.x, c.y, ux, uy, CANTO, None, ps))
-            if j == i_q:
-                als.append(Alinhamento(quina.x, quina.y, quina.ux, quina.uy, CANTO, None,
-                                       [Perna(quina.x + lm * quina.ux, quina.y + lm * quina.uy,
-                                              k) for k, lm in enumerate(lam, start=1)]))
+            if j in quinas:
+                quina = quinas[j]
+                ps = []
+                for k, (lm, r) in enumerate(zip(lam[j], dist), start=1):
+                    x, y = quina.x + lm * quina.ux, quina.y + lm * quina.uy
+                    if _dist_l(x, y, v) < r - 1e-6:      # boca estreita do U: a outra aba perto
+                        break
+                    ps.append(Perna(x, y, k))
+                if ps:
+                    als.append(Alinhamento(quina.x, quina.y, quina.ux, quina.uy, CANTO, None, ps))
+        for _, _, nx_, ny_, _, xm, ym, _ in bocas:
+            # U (P.6d8): um alinhamento no meio da boca, do fundo para fora, com uma perna em cada
+            # linha (dentro da boca, a s do fundo; fora, onde a linha cruza o eixo da boca); sai o
+            # alinhamento da face do fundo que caía no mesmo lugar
+            als = [al for al in als if al.origem != FACE or math.hypot(al.x0 - xm, al.y0 - ym) >= folga]
+            ps = [Perna(xm + t * nx_, ym + t * ny_, k) for k, r in enumerate(dist, start=1)
+                  if (t := _na_linha(v, xm, ym, nx_, ny_, r)) is not None]
+            if ps:
+                als.append(Alinhamento(xm, ym, nx_, ny_, CANTO, None, ps))
+        if bocas:
+            # os leques das quinas da boca cruzam o alinhamento do meio e os da outra aba: cada raio
+            # para antes do cruzamento, com a folga entre pernas (D21)
+            fixos = als[-len(bocas):]
+            for al in als:
+                if al.origem != CANTO or al in fixos:
+                    continue
+                for outro in als:
+                    if outro is al or (abs(outro.x0 - al.x0) < 1e-7 and abs(outro.y0 - al.y0) < 1e-7):
+                        continue
+                    c = _cruzamento(al, outro, 2.0 * folga)
+                    if c is not None:
+                        fim = (outro.pernas[-1].x + folga * outro.ux, outro.pernas[-1].y + folga * outro.uy)
+                        al.pernas = [p for p in al.pernas
+                                     if math.hypot(p.x - al.x0, p.y - al.y0) < c[0]
+                                     and geo._dist_segmento(p.x, p.y, (outro.x0, outro.y0), fim)
+                                     >= folga - 1e-9]
+        als = [al for al in als if al.pernas]
         conta = [0] * len(dist)
         for al in als:
             for p in al.pernas:
@@ -1496,12 +1617,12 @@ def _detalhar_radial_l(dados: DadosDetalhe, studs: bool) -> Detalhamento:
         ponta=None if studs else ponta, horizontal=None if studs else horizontal,
         delta=dados.delta, partes_canto=partes, espacamento_c1=s)
     if n_det < dados.n:
-        det.avisos.append(f"Só {n_det} pernas na linha mais pobre do L, menos que as {dados.n} "
+        det.avisos.append(f"Só {n_det} pernas na linha mais pobre do pilar, menos que as {dados.n} "
                           "barras por contorno do cálculo (τRd3).")
     if ultima > dados.se + 1e-6:
         det.avisos.append(f"Na última linha, a distância entre pernas vizinhas chega a "
                           f"{_uma_casa(ultima)} cm > 2d = {_br(dados.se)} cm (Figs. 19.8 e "
-                          "19.9), junto à reentrância do L: confira.")
+                          "19.9), junto à reentrância do pilar: confira.")
     if det.retiradas or divididos:
         itens = []
         k = det.retiradas
@@ -1611,8 +1732,11 @@ def _eixos_faces_l(dados: DadosDetalhe, faces: list[_FaceL], quina: _Reentrante,
         for tc in centros:
             for t in (tc - (w / 2.0 - e), tc + (w / 2.0 - e)):
                 x0, y0 = f.ponto(t)
-                eixos.append(Alinhamento(x0, y0, f.nx, f.ny, FACE, f.nome,
-                                         _pernas(x0, y0, f.nx, f.ny, dist)))
+                ps = _pernas(x0, y0, f.nx, f.ny, dist)
+                # U (P.6d8): na boca, a perna não pode chegar a menos de s da outra aba
+                k = next((i for i, q in enumerate(ps) if _dist_l(q.x, q.y, dados.vertices)
+                          < dist[i] - 1e-6), len(ps))
+                eixos.append(Alinhamento(x0, y0, f.nx, f.ny, FACE, f.nome, ps[:k]))
         saida.append((f, eixos))
     return saida
 
@@ -1632,6 +1756,15 @@ def _faixa_bissetriz(dados: DadosDetalhe, quina: _Reentrante, largura: float,
     ext = dados.crit.prolongamento_porta_estribo
     vx, vy = -quina.uy, quina.ux
     rs = [_na_bissetriz(dados.vertices, quina, r) + meio for r in dist]
+    # U (P.6d8): na boca estreita, só as linhas cujas duas pernas ficam a s da seção
+    for k, (r, s) in enumerate(zip(rs, dist)):
+        if any(_dist_l(quina.x + sinal * meio * vx + r * quina.ux, quina.y + sinal * meio * vy
+                       + r * quina.uy, dados.vertices) < s - 1e-6 for sinal in (1.0, -1.0)):
+            rs = rs[:k]
+            break
+    if not rs:
+        return _FaixaCanto(quina.x, quina.y, quina.ux, quina.uy, 0.0, [], (0.0, 0.0), 0.0,
+                           reentrante=True)
     als = []
     for sinal in (1.0, -1.0):
         x0, y0 = quina.x + sinal * meio * vx, quina.y + sinal * meio * vy
@@ -1641,6 +1774,33 @@ def _faixa_bissetriz(dados: DadosDetalhe, quina: _Reentrante, largura: float,
     s0 = max(rs[0] - ext, meio + math.sqrt(2.0) * raio_p)
     return _FaixaCanto(quina.x, quina.y, quina.ux, quina.uy, largura, als, (s0, rs[-1] + ext),
                        2.0 * meio, reentrante=True)
+
+
+def _faixa_boca(dados: DadosDetalhe, boca, largura: float, e: float) -> _FaixaCanto:
+    """U (Estructo P.6d8, D-493): faixa no meio da boca, perpendicular à aresta do polígono
+    circunscrito que a fecha, com um estribo por linha que passa por fora da boca (as pernas sobre
+    a linha, achadas ao longo de cada eixo); as linhas de dentro da boca ficam com as faces e as
+    bissetrizes. Porta-estribos do primeiro estribo menos o prolongamento (sem entrar na boca) ao
+    último mais o prolongamento."""
+    _, _, nx, ny, _, xm, ym, _ = boca            # do fundo da boca: todas as linhas
+    dist = dados.distancias
+    meio = largura / 2.0 - e
+    ext = dados.crit.prolongamento_porta_estribo
+    vx, vy = -ny, nx
+    origens = [(xm + sinal * meio * vx, ym + sinal * meio * vy) for sinal in (1.0, -1.0)]
+    linhas = []
+    for k, r in enumerate(dist, start=1):
+        ts = [_na_linha(dados.vertices, x0, y0, nx, ny, r) for x0, y0 in origens]
+        if all(t is not None for t in ts):
+            linhas.append((k, ts))
+    if not linhas:
+        return _FaixaCanto(xm, ym, nx, ny, 0.0, [], (0.0, 0.0), 0.0, reentrante=True)
+    als = [Alinhamento(x0, y0, nx, ny, CANTO, None,
+                       [Perna(x0 + ts[i] * nx, y0 + ts[i] * ny, k) for k, ts in linhas])
+           for i, (x0, y0) in enumerate(origens)]
+    s0 = max(dados.cobrimento, min(linhas[0][1]) - ext)
+    s1 = max(linhas[-1][1]) + ext
+    return _FaixaCanto(xm, ym, nx, ny, largura, als, (s0, s1), 2.0 * meio, reentrante=True)
 
 
 def _faixa_canto_l(dados: DadosDetalhe, c: _Canto, f0: _FaceL, f1: _FaceL,
@@ -1712,7 +1872,8 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
     recuo = dados.recuo_fechado
     caixas = _furos_expandidos(dados.furos, recuo)
     v = dados.vertices
-    faces, cantos_cv, quina, _ = _geometria_l(v, dados.livres, recuo)
+    faces, cantos_cv, quinas = _geometria_reentrancias(v, dados.livres, recuo)
+    quina = quinas[min(quinas)]
     e = phi_p / 20.0 + phi / 10.0             # do eixo do porta-estribo à face do estribo
     r2 = math.sqrt(2.0)
     w_min = _arred(2.0 * e + 4.0)
@@ -1730,12 +1891,43 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
         w_bis = min(w_bis_max, max([w_min] + ls))
     a0 = r_ult + r2 * (w_bis / 2.0 + FOLGA_CANTO)
     eixos = _eixos_faces_l(dados, faces, quina, a0, e)
-    bis = _faixa_bissetriz(dados, quina, w_bis, e)
+    face_por_nome_l = {f.nome: f for f in faces}
+    bocas = _bocas(v)
+    # U (P.6d8): as quinas do fundo da boca não ganham faixa na bissetriz (as duas se cruzariam
+    # dentro dela); a faixa da boca, do fundo para fora, leva todas as linhas
+    na_boca = {(round(x, 6), round(y, 6)) for b in bocas for x, y in b[7]}
+    bises = [_faixa_bissetriz(dados, q, w_bis, e) for _, q in sorted(quinas.items())
+             if (round(q.x, 6), round(q.y, 6)) not in na_boca]
+    bises += [_faixa_boca(dados, b, w_bis, e) for b in bocas]
+    # T (P.6d8): a quina convexa da mesa fica a poucos cm da bissetriz vizinha, com a faixa a 45°
+    # paralela à dela; a da bissetriz estreita até caber a da quina com a largura mínima e 2 cm
+    # livres entre as duas (no L as quinas ficam longe e nada muda)
+    for k, b in enumerate(bises):
+        if not b.eixos or not (b.ux * b.uy):
+            continue
+        for c in cantos_cv.values():
+            f0, f1 = face_por_nome_l[c.face0], face_por_nome_l[c.face1]
+            cx_, cy_ = (f0.nx + f1.nx) / r2, (f0.ny + f1.ny) / r2
+            if cx_ * b.ux + cy_ * b.uy < 1.0 - 1e-6:
+                continue
+            dp = abs((c.x - b.x) * b.uy - (c.y - b.y) * b.ux)
+            if dp < 1e-6 or b.largura / 2.0 + FOLGA_CANTO + w_min / 2.0 <= dp:
+                continue
+            wb = max(w_min, float(math.floor(2.0 * (dp - FOLGA_CANTO) - w_min + 1e-6)))
+            if wb < b.largura:
+                q = _Reentrante(b.x, b.y, b.ux, b.uy)
+                bises[k] = b = _faixa_bissetriz(dados, q, wb, e)
+
+    def invade(p, q):
+        """Trecho de p→q dentro da faixa de uma bissetriz (a primeira atingida), ou None."""
+        cortes = [c for b in bises if (c := _invade(b, p, q)) is not None]
+        return min(cortes) if cortes else None
+
     larg = larguras(eixos)
     por_face = {f.nome: axs for f, axs in eixos}
     face_por_nome = {f.nome: f for f in faces}
     cantos: list[_FaixaCanto] = []
-    pernas_bis = [al.pernas[-1] for al in bis.eixos]
+    pernas_bis = [al.pernas[-1] for b in bises for al in b.eixos if al.pernas]
     for c in cantos_cv.values():
         vizinhas = []
         for nome in (c.face0, c.face1):
@@ -1760,7 +1952,7 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
             vx, vy = -fc.uy, fc.ux
             borda = [(fc.x + s * fc.ux + m * vx, fc.y + s * fc.uy + m * vy)
                      for s, m in ((s0, -meio), (s1, -meio), (s1, meio), (s0, meio))]
-            if not any(_invade(bis, p, q) for p, q in zip(borda, borda[1:] + borda[:1])):
+            if not any(invade(p, q) for p, q in zip(borda, borda[1:] + borda[:1])):
                 break
             # invade a faixa da bissetriz (reentrância rasa): mais estreita, até a menor
             if fc.largura <= w_min:
@@ -1768,7 +1960,7 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
                 break
             teto = fc.largura - 1.0
         cantos.append(fc)
-    cantos.append(bis)
+    cantos += bises
 
     # porta-estribos das faces: pontas (fora do pilar, até onde não invadem a faixa da
     # bissetriz) e o que fazem dentro do pilar
@@ -1777,8 +1969,11 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
     for f, axs in eixos:
         for al in axs:
             p, q = (al.x0, al.y0), (al.x0 + alcance * al.ux, al.y0 + alcance * al.uy)
-            corte = _invade(bis, p, q)
+            corte = invade(p, q)
             fora[id(al)] = alcance if corte is None else max(0.0, corte[0] * alcance)
+            livre, _ = _raio_l(v, al.x0, al.y0, al.ux, al.uy)     # U: a outra aba em frente
+            if livre < math.inf:
+                fora[id(al)] = min(fora[id(al)], max(0.0, livre - dados.cobrimento))
     barras = []                               # (p, q, eixos sustentados, face, canto)
     feitos: set[int] = set()
     sobra = e
@@ -1828,7 +2023,7 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
                 ponta_a = (pa.x - sobra * ux, pa.y - sobra * uy)
                 ponta_b = (pb.x + sobra * ux, pb.y + sobra * uy)
                 r = dist[pa.linha - 1]
-                if i_canto is None and (_invade(bis, ponta_a, ponta_b) is not None
+                if i_canto is None and (invade(ponta_a, ponta_b) is not None
                                         or r > min(fora[id(a)], fora[id(b)]) - phi / 20.0):
                     conflitos += 1
                     continue
@@ -1837,7 +2032,7 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
             a.pernas, b.pernas = manter_a, manter_b
     # n por linha antes das aberturas: faces e bissetriz (as faixas a 45° só completam)
     conta = [0] * dados.n_linhas
-    for al in [al for _, axs in eixos for al in axs] + bis.eixos:
+    for al in [al for _, axs in eixos for al in axs] + [al for b in bises for al in b.eixos]:
         for p in al.pernas:
             conta[p.linha - 1] += 1
     ultima = vao_ultima_linha(v, dados.livres, r_ult,
@@ -1941,7 +2136,7 @@ def _detalhar_fechado_l(dados: DadosDetalhe) -> Detalhamento:
                           f"cm > 2d = {_br(dados.se)} cm (Figs. 19.8 e 19.9). Confira, ou use o "
                           "detalhamento em pente (página Critérios).")
     if n_det < dados.n:
-        det.avisos.append(f"Só {n_det} pernas na linha mais pobre do L, menos que as {dados.n} "
+        det.avisos.append(f"Só {n_det} pernas na linha mais pobre do pilar, menos que as {dados.n} "
                           "barras por contorno do cálculo (τRd3).")
     if conflitos:
         pl = "s" if conflitos > 1 else ""
@@ -2390,7 +2585,7 @@ def _passos(t: float, direcoes: list[tuple[float, float]], n: int = 60):
 def _pilar(f: _Folha, p: calc.Pilar) -> None:
     if p.circular:
         f.por([Circulo(PILAR, 0.0, 0.0, float(p.diametro) / 2.0)])
-    elif p.em_l:
+    elif p.com_reentrancia:
         f.por([Polilinha(PILAR, list(p.secao_l.vertices), fechada=True)])
     else:
         bx, hy = p.b / 2.0, p.h / 2.0
@@ -2594,14 +2789,13 @@ def _cotas_pilar(f: _Folha, p: calc.Pilar, alcance: tuple[float, float, float, f
     if _em_l(p):
         # L: abas na primeira fileira (tx | bx − tx e ty | hy − ty) e as dimensões totais na
         # segunda, 1,8 altura de texto além
+        # U e T (P.6d8): a cadeia por todos os níveis das faces (no L, um só em cada direção)
         xs = [x for x, _ in p.secao_l.vertices]
         ys = [y for _, y in p.secao_l.vertices]
-        x_aba = next(x for x in sorted(set(round(x, 9) for x in xs)) if px0 + 1e-6 < x < px1 - 1e-6)
-        y_aba = next(y for y in sorted(set(round(y, 9) for y in ys)) if py0 + 1e-6 < y < py1 - 1e-6)
-        f.por([Cota(COTAS, px0, py1, x_aba, py1, y_cota - py1, _br(x_aba - px0)),
-               Cota(COTAS, x_aba, py1, px1, py1, y_cota - py1, _br(px1 - x_aba)),
-               Cota(COTAS, px0, py0, px0, y_aba, px0 - x_cota, _br(y_aba - py0)),
-               Cota(COTAS, px0, y_aba, px0, py1, px0 - x_cota, _br(py1 - y_aba))])
+        nx_ = [px0] + [x for x in sorted(set(round(x, 9) for x in xs)) if px0 + 1e-6 < x < px1 - 1e-6] + [px1]
+        ny_ = [py0] + [y for y in sorted(set(round(y, 9) for y in ys)) if py0 + 1e-6 < y < py1 - 1e-6] + [py1]
+        f.por([Cota(COTAS, a, py1, b, py1, y_cota - py1, _br(b - a)) for a, b in zip(nx_, nx_[1:])]
+              + [Cota(COTAS, px0, a, px0, b, px0 - x_cota, _br(b - a)) for a, b in zip(ny_, ny_[1:])])
         y_cota += 1.8 * t
         x_cota -= 1.8 * t
     f.por([Cota(COTAS, px0, py1, px1, py1, y_cota - py1, _br(p.b)),
@@ -2965,12 +3159,27 @@ def _desenho_radial(f: _Folha, res: calc.Resultado, det: Detalhamento,
     # cotas além das pernas e dos contornos (as bordas livres e as aberturas não contam)
     alcance = f.caixa([i for i in f.itens if i.camada in (PILAR, ARMADURA, CONTORNOS)])
     y_cota = _cotas_pilar(f, p, alcance)
-    x_nome = (-float(p.diametro) / 2.0 if p.circular else p.caixa[0] if p.em_l
+    x_nome = (-float(p.diametro) / 2.0 if p.circular else p.caixa[0] if p.com_reentrancia
               else -p.b / 2.0)
     f.por([Texto(PILAR, x_nome, y_cota + 2.1 * t, _nome_desenho(p.nome), 1.5 * t)])
 
     # cadeia so | sr | ... no alinhamento da extremidade de baixo da face direita (D21)
     escolha = _alinhamento_cadeia_l(det, p) if _em_l(p) else _alinhamento_cadeia(det, p)
+    if escolha is not None and f.evitar_textos and _em_l(p):
+        # Estructo (sem sobreposições): o primeiro lugar em que nenhum texto da cadeia cai sobre uma perna
+        barras = [r for r, camada in zip(f.ocupadas, f.camadas_ocupadas) if camada in (ARMADURA, PORTA, BORDA)]
+        folga = 0.1 * t
+        for al, lado in _candidatos_cadeia_l(det, p):
+            pontos = [(al.x0, al.y0)] + [(al.x0 + r * al.ux, al.y0 + r * al.uy) for r in det.distancias]
+            caixas = []
+            for cota in _cadeia(pontos, lado, 1.5 * t, _texto_cadeia(det), t):
+                if isinstance(cota, Cota) and cota.texto:
+                    _a, _b, centro, ang = pontos_cota(cota, t)
+                    caixas.append(caixa_texto(Texto("", centro[0], centro[1], cota.texto, t, "centro", "meio", ang)))
+            if not any(x0 + folga < b[2] and b[0] < x1 - folga and y0 + folga < b[3] and b[1] < y1 - folga
+                       for x0, y0, x1, y1 in caixas for b in barras):
+                escolha = (al, lado)
+                break
     if escolha is not None:
         al, lado = escolha
         pontos = [(al.x0, al.y0)] + [(al.x0 + r * al.ux, al.y0 + r * al.uy)
@@ -3089,7 +3298,7 @@ def _desenho_fechado(f: _Folha, res: calc.Resultado, det: Detalhamento,
     # o primeiro que só os atravessa
     nome = [Texto(PILAR, 0.0, -1.5 * t, _nome_desenho(p.nome), 1.5 * t),
             Texto(PILAR, 0.0, -1.5 * t - 1.8 * t, f"{_br(p.b)}/{_br(p.h)}"
-                  + (f" (abas {_br(p.tx)}/{_br(p.ty)})" if em_l else ""), t)]
+                  + (f" ({p.secao_l.rotulo})" if em_l else ""), t)]
     folga = sobra + 0.6 * t
     caixa_nome = f.caixa(nome)
     candidatos = []
@@ -3761,8 +3970,8 @@ def _chamada_solta(f: _Folha, pos: Posicao, pecas: list[Peca],
 
 
 def _em_l(p: calc.Pilar) -> bool:
-    """Pilar em L de verdade (o degenerado é desenhado como o retângulo)."""
-    return p.em_l and not p.secao_l.degenerada
+    """Pilar em L, U ou T de verdade (o L degenerado é desenhado como o retângulo)."""
+    return p.com_reentrancia and not p.secao_l.degenerada
 
 
 def _faces_desenho(p: calc.Pilar) -> dict[str, _FaceL]:
@@ -3780,6 +3989,13 @@ def _alinhamento_cadeia_l(det: Detalhamento,
     """Pente e studs no L: a cadeia so | sr | ... num alinhamento de face com todas as linhas,
     de preferência numa face externa, na ponta da face junto a uma quina convexa voltada para a
     laje, com a cota do lado dessa quina."""
+    return next(_candidatos_cadeia_l(det, p), None)
+
+
+def _candidatos_cadeia_l(det: Detalhamento, p: calc.Pilar):
+    """Os lugares da cadeia do L, U e T na ordem de preferência: primeiro os de
+    _alinhamento_cadeia_l (CalcPunc); depois todo alinhamento de face com todas as linhas, dos
+    dois lados (Estructo P.6d8: no T, o primeiro cai sobre as pernas do leque da quina)."""
     faces = _faces_desenho(p)
     por_face: dict[str, list[Alinhamento]] = {}
     for a in det.alinhamentos:
@@ -3789,10 +4005,15 @@ def _alinhamento_cadeia_l(det: Detalhamento,
         f = faces[nome]
         als = sorted(por_face[nome], key=lambda a: (a.x0 - f.x0) * f.ux + (a.y0 - f.y0) * f.uy)
         if not (f.fim_livre or f.fim_reentrante):
-            return als[-1], (f.ux, f.uy)
+            yield als[-1], (f.ux, f.uy)
         if not (f.inicio_livre or f.inicio_reentrante):
-            return als[0], (-f.ux, -f.uy)
-    return None
+            yield als[0], (-f.ux, -f.uy)
+    for nome in sorted(por_face, key=lambda nm: (_ordem_faces(nm), -len(por_face[nm]))):
+        f = faces[nome]
+        for a in por_face[nome]:
+            for lado in ((f.ux, f.uy), (-f.ux, -f.uy)):
+                if not (f.livre or (f.fim_livre if lado == (f.ux, f.uy) else f.inicio_livre)):
+                    yield a, lado
 
 
 def _cadeias_fechado_l(f: _Folha, det: Detalhamento, p: calc.Pilar) -> None:
@@ -3823,8 +4044,23 @@ def _cadeias_fechado_l(f: _Folha, det: Detalhamento, p: calc.Pilar) -> None:
 
             a, b = min(faixas, key=lambda ab: abs((t_de(ab[0]) + t_de(ab[1])) / 2.0 - meio_face))
             cx, cy = (a.x0 + b.x0) / 2.0, (a.y0 + b.y0) / 2.0
+            lado, afast = (fc.ux, fc.uy), 0.0
+            if f.evitar_textos and abs(fc.ux) + abs(fc.uy) > 0.0:
+                # Estructo (sem sobreposições, 28/11/2026): no L, a mesma busca do retângulo (`_cadeia_livre`): no
+                # eixo da faixa se os textos não cobrem barra; senão num vão entre faixas ou por fora da última barra
+                em_x = abs(fc.ux) > abs(fc.uy)           # face horizontal: as faixas se sucedem em x
+                lado = (math.copysign(1.0, fc.ux), 0.0) if em_x else (0.0, math.copysign(1.0, fc.uy))
+                base = a.y0 if em_x else a.x0
+
+                def pontos_em(c, a=a, em_x=em_x, base=base):
+                    p0 = (c, base) if em_x else (base, c)
+                    return [p0] + [(p0[0] + r * a.ux, p0[1] + r * a.uy) for r in det.distancias]
+
+                coords = [x.x0 if em_x else x.y0 for x in axs]
+                c, afast = _cadeia_livre(f, cx if em_x else cy, coords, lado, pontos_em, textos, 0.0)
+                cx, cy = (c, base) if em_x else (base, c)
             pontos = [(cx, cy)] + [(cx + r * a.ux, cy + r * a.uy) for r in det.distancias]
-            f.por(_cadeia(pontos, (fc.ux, fc.uy), 0.0, textos, t))
+            f.por(_cadeia(pontos, lado, afast, textos, t))
             break
 
 

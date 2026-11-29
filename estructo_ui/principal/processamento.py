@@ -45,6 +45,7 @@ class ProcessamentoMixin:
         if e is None or self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
+        self.salvar_recuperacao(forcar=True)     # 28/11/2026: o que não foi salvo fica guardado antes de um cálculo longo
         # Configurações › Geral › Processos do global (24/11/2026): 0 = automático, 1 a 15 = número fixo
         processos = eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0))
         self.janela_andamento = janela = JanelaAndamento(self.projeto, e, grupos, self, processos=processos,
@@ -381,7 +382,10 @@ class ProcessamentoMixin:
         if r is None:
             return None
         feitos = [x for x, tem in ((r.sapatas, tem_sapatas), (r.blocos, tem_blocos)) if tem]
-        if mostrar:
+        # ES.6 (28/11/2026, varredura de comandos): cancelado ou sem resultado, «Resultados» não pode voltar a pedir o
+        # Dimensionar, que chamava o «Resultados» de novo (um global atrás do outro até estourar a pilha e o programa
+        # fechar). Só mostra o que ficou guardado.
+        if mostrar and (e.id in self.processamentos_sapatas or e.id in self.processamentos_blocos):
             self.mostrar_resultados_fundacoes()
         return feitos
 
@@ -811,7 +815,8 @@ class ProcessamentoMixin:
                                 angulo=bloco.angulo, embutimento=bloco.embutimento)
             dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
                              arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
-                             altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno)
+                             altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno,
+                             altura_solo=novo.altura_solo)
         except (ValueError, cm.ComandoRecusado) as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return False
@@ -1219,7 +1224,9 @@ class ProcessamentoMixin:
 
         janela = JanelaSapataDoModelo(e, pav.id, sapata, criterio("peso_especifico_concreto_armado"),
                                       criterio("sapatas_gama_reaterro"), esforcos,
-                                      coeficientes=coeficientes_do_projeto(self.projeto, e))
+                                      coeficientes=coeficientes_do_projeto(self.projeto, e),
+                                      modelo_contato=str(valor_efetivo("sapatas_modelo_contato", crit, e.norma,
+                                                                       edificio=e.id, elemento=sapata.id).valor))
         self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
         janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))
@@ -1284,7 +1291,9 @@ class ProcessamentoMixin:
         """P.6h3: a janela de cálculo da cortina de estacas (`fundacoes.cortinas.dimensionamento`, motor do MuroCalc)."""
         from estructo_ui.janelas.calculo_cortina import JanelaCalculoCortina
         janela = JanelaCalculoCortina(self.projeto, e, pav.id, cortina)
+        janela.calculado.connect(lambda _r: self._veredito_da_cortina_mudou())   # P.6h9c
         self._janela_calculo_cortina = janela
+        self._veredito_da_cortina_mudou()               # o construtor já calculou
         janela.show()
         return janela
 
@@ -1354,6 +1363,44 @@ class ProcessamentoMixin:
         self._calculadora_sapata = vigiar_verificacao(CalculadoraSapata(gama_c, gama_r, coef))
         self._calculadora_sapata.show()
         return self._calculadora_sapata
+
+    def abrir_calculadora_muro(self):
+        """P.12b3: calculadora de muro de arrimo isolado (motor do MuroCalc, o mesmo do muro lançado), em janela própria;
+        os critérios (FS mínimos, e/B, γsat, CAA) são os do projeto aberto, ou os padrões. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
+        criterios = list(self.projeto.criterios) if self.projeto else []
+        self._calculadora_muro = vigiar_verificacao(CalculadoraMuro(criterios))
+        self._calculadora_muro.show()
+        return self._calculadora_muro
+
+    def abrir_calculadora_puncao(self):
+        """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
+        Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
+        self._calculadora_puncao = vigiar_verificacao(CalculadoraPuncao())
+        self._calculadora_puncao.show()
+        return self._calculadora_puncao
+
+    def abrir_calculadora_estaca(self):
+        """P.12c-estaca: calculadora de estaca isolada (motor do FundaCalc), em janela própria. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_estaca import CalculadoraEstaca
+        self._calculadora_estaca = vigiar_verificacao(CalculadoraEstaca())
+        self._calculadora_estaca.show()
+        return self._calculadora_estaca
+
+    def abrir_calculadora_laje(self):
+        """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
+        from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
+        self._calculadora_laje = vigiar_verificacao(CalculadoraLaje())
+        self._calculadora_laje.show()
+        return self._calculadora_laje
+
+    def abrir_calculadora_escada(self):
+        """P.12c-escada: calculadora de escada lisa isolada (motor da escada lisa, D-891)."""
+        from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
+        self._calculadora_escada = vigiar_verificacao(CalculadoraEscada())
+        self._calculadora_escada.show()
+        return self._calculadora_escada
 
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os

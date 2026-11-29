@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 from dataclasses import dataclass, field
 
@@ -123,13 +124,30 @@ def divisoes_do_projeto(projeto, edificio) -> int:
                                          edificio=edificio.id).valor))
 
 
+_DIRECAO = re.compile(r"^(?:Vento|Desaprumo) (-?\d+(?:\.\d+)?)°")
+
+
+def _direcao_do_nome(caso: str) -> float | None:
+    """Direção em graus de um caso de vento ou de desaprumo pelo nome («Vento 90° −e» → 90); None nos demais."""
+    m = _DIRECAO.match(str(caso))
+    return float(m.group(1)) if m else None
+
+
+def pares_do_projeto(projeto, edificio) -> bool:
+    """D-376: com a regra de 30 % ligada (critério `desaprumo_regra_30`), vento × desaprumo só nos pares que somam."""
+    return cr.valor_efetivo("desaprumo_regra_30", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor >= 0.5
+
+
 def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, float],
                 tipos: dict[str, str] | None = None,
-                excepcional: tuple[float, float, str] = (1.2, 1.0, "ψ0")) -> tuple[list[CombinacaoAnalise], list[str]]:
+                excepcional: tuple[float, float, str] = (1.2, 1.0, "ψ0"),
+                pares_que_somam: bool = False) -> tuple[list[CombinacaoAnalise], list[str]]:
     """Combinações dos casos (ids, ou os `CasoAnalise` do snapshot) pelo gerador dos blocos (com as só de permanentes,
     Q.4f). `coef` e `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`). D-469: o `CasoAnalise` de um caso do
     usuário traz o tipo e o ψ dele; o caso variável do usuário é uma ação variável a mais (principal por vez, as
-    outras com ψ0, NBR 8681 5.1.3.1)."""
+    outras com ψ0, NBR 8681 5.1.3.1). `pares_que_somam` (D-376, `pares_do_projeto`): vento × desaprumo só nos pares em
+    que as duas ações se somam (direção lida do nome do caso, «Vento 0° +e», «Desaprumo 180°»)."""
     proprios = {c.id: c for c in casos if not isinstance(c, str) and getattr(c, "tipo", "")}
     casos = [c if isinstance(c, str) else c.id for c in casos]
     tipos = {**TIPO_DO_CASO, **{c: cb.DESAPRUMO for c in casos if str(c).startswith("Desaprumo ")},
@@ -144,8 +162,9 @@ def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, 
         p = getattr(proprios.get(c), "psi", None)
         return tuple(p) if p is not None else psi_variavel
     excepcionais = [c for c in casos if tipos[c] == EXCEPCIONAL]
-    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c)) for c in casos if tipos[c] != EXCEPCIONAL]
-    geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False)
+    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c), direcao=_direcao_do_nome(c)) for c in casos
+               if tipos[c] != EXCEPCIONAL]
+    geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False, pares_que_somam=pares_que_somam)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
     saida += _excepcionais(entrada, excepcionais, coef, excepcional)
     return saida, list(avisos)
@@ -217,6 +236,14 @@ def _conferir_superposicao(resultados: dict[str, ss.ResultadoSnapshot], c: Combi
     if c.finalidade in (cb.CARACTERISTICA, cb.FREQUENTE, cb.QUASE_PERMANENTE) and conjunto.startswith("ELU"):
         avisos += (f"G06-ELS-CONJUNTO: {c.nome} de serviço com os casos resolvidos na rigidez {conjunto}",)
     return usados, conjunto, avisos
+
+
+def conferir(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) -> tuple[str, tuple[str, ...]]:
+    """(conjunto, avisos) da combinação, com as mesmas recusas de `combinar`, sem somar a grelha (PG.2, 28/11/2026:
+    a leitura dos esforços de cada viga chamava `combinar` só pelo conjunto e pelos avisos, somando o pavimento
+    inteiro por viga e por combinação; 20 % das vigas do Guilherme-Anna)."""
+    _usados, conjunto, avisos = _conferir_superposicao(resultados, c)
+    return conjunto, avisos
 
 
 def combinar(resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise) -> ResultadoCombinado:
@@ -311,7 +338,14 @@ def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapsh
     L = _comprimento(snap, b)
     unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
     f = resultado.esforcos[b.id]
-    return _no_ponto(f[0:3], f[3:6], est.x, unif, pont, est.lado)
+    s = _no_ponto(f[0:3], f[3:6], est.x, unif, pont, est.lado)
+    if b.id in resultado.normais:
+        # S.11e2 (P-Δ, ADR-0015): as forças da ponta i já trazem o cortante geométrico N·Δ/L, mas o transporte até x
+        # pela geometria indeformada não põe o binário N·(v(x) − v_i), linear em x na matriz «corda». Em x = L o
+        # esforço tem de ser o da ponta j (convenção da estação: S(L) = f_j); a diferença entra na proporção x/L
+        s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq")
+        s = tuple(v + (est.x / L) * (fj - vl) for v, fj, vl in zip(s, f[6:12], s_l))
+    return s
 
 
 def estacoes(snap: ct.AnalysisSnapshot, barra_id: str,
@@ -589,11 +623,18 @@ def esforcos_de_laminas(snap, resultados, combs: list[CombinacaoAnalise],
     return saida
 
 
-def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[str, dict[str, Esforcos]]:
+def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
+                      segunda_ordem: dict | None = None) -> dict[str, dict[str, Esforcos]]:
     """Combinação → {pilar → `Esforcos`}: a ação do pilar no apoio da base (D-215 item 3: o sinal da reação trocado,
     N positivo de compressão). É a reação do nó do apoio: sem barra de ajuste da base, esse nó também recebe as vigas
     baldrame, e a reação inclui a parte delas, como a planta de cargas do TQS; o `EsforcoPilar` da base é só o do
-    pilar."""
+    pilar.
+    S.11e4 (D-374): `segunda_ordem` = o mapa do `p_delta.segunda_ordem` ({nome: (combinação, γz ou RM2M1)}); as
+    combinações dele (as de ELU com tombamento) saem com a 2ª ordem global, 0,95·γz (15.7.2) ou P-Δ (15.7.2 e ADR-0015),
+    com o nome da original; as outras (característica, frequente) de 1ª ordem (HIPÓTESE da D-374, aberta: o γz e o P-Δ
+    do dimensionamento são de ELU; conferir no TQS). Sem 2ª ordem válida: recusada, como no
+    `esforcos_de_pilares`."""
+    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
     bases = {}
     for v in snap.vinculos:
         o = v.origem[0] if v.origem else None
@@ -603,13 +644,13 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[
     for r_ in resultados.values():
         _confere(snap, r_)
     for c in combs:
-        r = combinar(resultados, c).reacoes
+        r = combinar(resultados, segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c).reacoes
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
                          for p, no in sorted(bases.items())}
     return saida
 
 
-__all__ = ["CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
+__all__ = ["pares_do_projeto", "CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
            "coeficientes_do_projeto", "divisoes_do_projeto", "combinacoes", "explicar", "resolver_casos", "combinar", "esforcos_na_estacao",
            "estacoes", "esforcos_combinados", "ponto_da_estacao", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
            "acoes_na_fundacao", "esforcos_de_laminas", "TIPO_DO_CASO", "COMPONENTES"]

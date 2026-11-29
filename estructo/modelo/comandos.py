@@ -42,8 +42,11 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
           "CortinaEstacas": "cortinas",  # P.6h1: cortinas de estacas
+          "Parede": "paredes",           # PS.3: paredes de concreto
+          "Piscina": "piscinas",         # PS.3: piscinas (paredes + lajes de fundo)
           "Sondagem": "sondagens",       # P.17f: sondagens SPT
           "CargaPontual": "cargas_pontuais",   # D-461: cargas concentradas da planta
+          "AlinhamentoAlvenaria": "alinhamentos_alvenaria",   # D-724: paredes indicadas nas flechas
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares
@@ -253,6 +256,8 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
     "CortinaEstacas": {"pontos", "lado_contido"},       # P.6h1: como o muro
+    "Parede": {"pontos"},                               # PS.3: o lugar da parede é da planta
+    "Piscina": {"paredes", "lajes", "escadas", "enchimentos"},   # PS.3: os elementos são do lugar
     "Sondagem": {"x", "y", "nspt", "camadas", "nivel_agua", "seco", "fonte", "cota_boca"},   # P.17f: o furo é do lugar
 }
 
@@ -1956,6 +1961,17 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
         elif isinstance(depois, (el.BlocoEstacas, el.Sapata)):   # Q.2b, P.6i1: o pilar apagado sai da fundação
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    # revisão PS.3b, B9: a parede, a laje, a escada ou o enchimento apagado sai da piscina que o agrupa (a piscina
+    # fica, com o que sobrou; a validação acusa se ela ficar sem parede ou sem fundo)
+    for pav in edificio.pavimentos:
+        for pis in getattr(pav, "piscinas", None) or []:
+            listas = ("paredes", "lajes", "escadas", "enchimentos")
+            if pis.id in conjunto or not any(set(getattr(pis, n)) & conjunto for n in listas):
+                continue
+            depois = copy.deepcopy(pis)
+            for n in listas:
+                setattr(depois, n, [i for i in getattr(pis, n) if i not in conjunto])
+            alterados.append(Entrada(pis.id, "Piscina", pav.id, antes=copy.deepcopy(pis), depois=depois))
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
     alterados += ci.entradas_apagar(edificio, internas, fora=list(conjunto) + [e.id for e in alterados])
     n = len(apagados) + len(cubetas) + len(internas)
@@ -2222,6 +2238,35 @@ class Historico:
                 _restaurar(e, inst)
             self.desfazer_pilha, self.chaves_desfazer, self.refazer_pilha, self.chaves_refazer = pilhas
             self._desfeito_em, self._mudancas = desfeito_em, mudancas
+
+
+def diferenca_entre(antes, depois, descricao: str) -> Diferenca:
+    """M.2c3 (pedido composto): a diferença que leva o edifício `antes` ao `depois` (uma cópia profunda dele, mexida
+    por vários planejadores em sequência). Elemento pelo ID: só no depois = criado (na posição final); só no antes =
+    apagado (na posição original); nos dois com campos diferentes = alterado. As plantas são as mesmas nos dois.
+    Só as listas de `LISTAS` entram (o mesmo alcance da `Diferenca`): um planejador que mexesse noutro campo do
+    edifício ou da planta perderia a mudança aqui."""
+    pares = [(t, "", getattr(antes, LISTAS[t]), getattr(depois, LISTAS[t])) for t in DO_EDIFICIO]
+    plantas = {p.id: p for p in depois.pavimentos}
+    if set(plantas) != {p.id for p in antes.pavimentos}:
+        raise ComandoRecusado("as plantas do edifício mudaram no meio do pedido")
+    for pav in antes.pavimentos:
+        pares += [(t, pav.id, getattr(pav, lista), getattr(plantas[pav.id], lista))
+                  for t, lista in LISTAS.items() if t not in DO_EDIFICIO]
+    criados, alterados, apagados = [], [], []
+    for tipo, pav_id, lista_antes, lista_depois in pares:
+        de_antes = {x.id: (k, x) for k, x in enumerate(lista_antes)}
+        de_depois = {x.id: (k, x) for k, x in enumerate(lista_depois)}
+        for ident, (k, x) in de_antes.items():
+            if ident not in de_depois:
+                apagados.append(Entrada(ident, tipo, pav_id, k, objeto=x))
+            elif x != de_depois[ident][1]:
+                alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(x),
+                                         depois=copy.deepcopy(de_depois[ident][1])))
+        criados += [Entrada(ident, tipo, pav_id, k, objeto=copy.deepcopy(x))
+                    for ident, (k, x) in de_depois.items() if ident not in de_antes]
+    return Diferenca(descricao, antes.id, criados=tuple(criados), alterados=tuple(alterados),
+                     apagados=tuple(apagados))
 
 
 def _containers(edificio) -> list[list]:

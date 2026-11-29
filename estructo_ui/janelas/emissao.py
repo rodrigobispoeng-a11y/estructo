@@ -26,6 +26,7 @@ from estructo.modelo.emissao import (
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Folha", "Planta", "Formato", "Status", "Revisão", "Emitida em", "Fase")
 VERMELHO = "#C62828"                 # sinal de «atualizar detalhamento» (DOC-20)
@@ -81,7 +82,7 @@ class DialogoCriarFolha(QDialog):
         aviso = QLabel("A folha nasce vazia e “Em edição”: abra-a, use “Puxar detalhes…” e “Sair” › “Salvar” para "
                        "deixá-la aguardando emissão (DOC-18).")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         form.addRow("Conteúdo", self.conteudo)
         form.addRow("Planta", self.planta)
         form.addRow("Formato", self.formato)
@@ -195,7 +196,7 @@ class JanelaListaEmissao(QDialog):
         self.resumo = QLabel()
         self.resumo.setObjectName("resumoEmissao")
         self.resumo.setWordWrap(True)
-        self.resumo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.resumo, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.resumo)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
@@ -230,7 +231,7 @@ class JanelaListaEmissao(QDialog):
         self._listar(manter=True)
         if ignoradas:
             self.resumo.setText(f"{ignoradas} folha(s) já emitida(s) mantida(s): o status delas vem da emissão "
-                                "e das alterações do modelo (G11A). " + self.resumo.text())
+                                "e das alterações do modelo. " + self.resumo.text())
 
     def trocar_fase(self, fase: str) -> int:
         """A fase das escolhidas (pedido de 25/11/2026); devolve quantas mudaram. Só «Liberado para obra» gera revisão

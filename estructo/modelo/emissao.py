@@ -47,6 +47,7 @@ CATEGORIAS = {
     "FuroViga": ("furos de viga", "furo de viga", "o"),
     "CargaPontual": ("cargas pontuais", "carga pontual", "a"),
     "CargaCobertura": ("cargas de cobertura", "carga de cobertura", "a"),
+    "AlinhamentoAlvenaria": ("alinhamentos de alvenaria", "alinhamento de alvenaria", "o"),
     "ImpactoPilar": ("impactos em pilar", "impacto em pilar", "o"),
     "CargaReservatorio": ("reservatórios", "reservatório", "o"),
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),
@@ -54,6 +55,7 @@ CATEGORIAS = {
     "armadura_muro": ("muros", "muro", "o"), "puncao": ("armaduras de punção", "armadura de punção", "a"),
     "sapata": ("sapatas", "sapata", "a"), "alavanca": ("vigas alavanca", "viga alavanca", "a"),
     "muro": ("muros", "muro", "o"), "armadura_escada": ("escadas", "escada", "a"),
+    "armadura_piscina": ("piscinas", "piscina", "a"), "forma_piscina": ("fôrmas de piscina", "fôrma de piscina", "a"), "piscina": ("piscinas", "piscina", "a"),
     "detalhe_tipico": ("detalhes típicos", "detalhe típico", "o"), "planta_formas": ("plantas de fôrmas", "planta de fôrmas", "a"),
 }
 

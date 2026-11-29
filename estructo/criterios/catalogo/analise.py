@@ -20,6 +20,27 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), _GRELHA),
     DefinicaoCriterio("grelha_nl_distancia_armadura", "Grelha não linear: CG da armadura à face, sem detalhamento",
                       "Análise global", 0.04, 0.01, 0.20, "comprimento", "D-189", ("escritório", "edifício"), _GRELHA),
+    # L.6c (D-821): método da grelha não linear das flechas e etapas do carregamento incremental
+    DefinicaoCriterio("grelha_nl_metodo", "Grelha não linear: método da iteração da rigidez de Branson", "Análise global",
+                      "Incremental com relaxação", 0.0, 0.0, "adimensional",
+                      "D-821 (incremental com relaxação de Aitken); D-404 (secante com fissuração irreversível no ciclo)",
+                      ("escritório", "edifício"), _GRELHA, tipo="escolha",
+                      opcoes=("Incremental com relaxação", "Secante (D-404)")),
+    DefinicaoCriterio("grelha_nl_etapas", "Grelha não linear: etapas do carregamento incremental", "Análise global",
+                      1.0, 1.0, 20.0, "adimensional", "D-821 (com carga proporcional a flecha não muda com as etapas)",
+                      ("escritório", "edifício"), _GRELHA),
+    DefinicaoCriterio("grelha_nl_escopo", "Grelha não linear: flechas das vigas numa grelha só por pavimento",
+                      "Análise global", "Uma grelha por pavimento", 0.0, 0.0, "adimensional",
+                      "D-825 (como o TQS: aço real de todas as vigas); D-287 (uma por viga, taxa mínima nas outras)",
+                      ("escritório", "edifício"), _GRELHA, tipo="escolha",
+                      opcoes=("Uma grelha por pavimento", "Uma grelha por viga (D-287)")),
+    # PG.12 (pedido do Eng. Rodrigo, 29/11/2026: «algumas coisas poderiam ser opcionais, por exemplo: grelha não
+    # linear»): desligar as flechas das vigas no processamento global para um cálculo mais rápido de estudo
+    DefinicaoCriterio("grelha_nl_flechas", "Grelha não linear: flechas das vigas no processamento global",
+                      "Análise global", "Calcular", 0.0, 0.0, "adimensional",
+                      "PG.12 (desligada, a viga fica sem a verificação de flecha, 17.3.2, e com aviso)",
+                      ("escritório", "edifício"), _GRELHA, tipo="escolha",
+                      opcoes=("Calcular", "Não calcular (estudo rápido)")),
     DefinicaoCriterio("inercia_pilares", "Redução de rigidez: pilares", "Análise global",
                       0.8, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL),
     DefinicaoCriterio("inercia_vigas", "Redução de rigidez: vigas", "Análise global",
@@ -33,6 +54,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # (θa = θ1): conservador e o exigido com lajes lisas ou cogumelo predominantes
     DefinicaoCriterio("analise_desaprumo_reducao_prumadas", "Desaprumo: reduzir θ1 pelo número de prumadas (1 sim, 0 não)",
                       "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-191)", ("escritório", "edifício"),
+                      ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+    # S.11e3 (D-376): vento × desaprumo pela regra de 30 % de 11.3.3.4.1 (só o vento, só o desaprumo com θ1,mín ou os
+    # dois sem o mínimo), como o TQS V26 no edifício de validação; 0 volta às quatro direções com θ1,mín (D-215)
+    DefinicaoCriterio("desaprumo_regra_30", "Desaprumo: regra de 30 % entre o vento e o desaprumo por direção (1 sim, 0 não)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-376)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
     # Fatia 1 de vento e estabilidade (27/11/2026): vento (NBR 6123:2023) e desaprumo (11.3.3.4.1) como casos do
     # pórtico no processamento global. Desligado até a comparação com o TQS (D-368, decisão do Eng. Rodrigo)
@@ -62,6 +88,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("favt_deslocamento_variavel",
                       "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # S.11e (ADR-0015): quando usar o P-Δ em dois passos, no relatório e no dimensionamento (no lugar do 0,95·γz)
+    DefinicaoCriterio("p_delta_aplicar", "Estabilidade: P-Δ em dois passos (RM2M1 e 2ª ordem global dos pilares) nas combinações de ELU",
+                      "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",),
+                      tipo="escolha", opcoes=("γz > 1,3", "sempre", "nunca")),
+    # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
+    # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
+    DefinicaoCriterio("els_fator_modulo",
+                      "Deslocamentos de serviço (vento): multiplicador do módulo secante Ecs no pórtico",
+                      "Análise global", 1.0, 0.5, 2.0, "adimensional", "13.3 (critério de modelo, D-371, conservador)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
@@ -133,6 +170,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
                       "critério de modelo (P5)", ("escritório", "edifício"), _GLOBAL),
+    # D-996 (29/11/2026, rodada FRONTEIRA): envoltória do pórtico normal e do com as vigas de transição enrijecidas,
+    # como o TQS («Multiplicador da inércia das vigas de transição», MULETR, docs.tqs.com.br id 3150)
+    DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
+                      "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga)",
+                      "Pórtico espacial", 10.0, 1.0, 100.0, "adimensional",
+                      "MULETR = 10 do TQS V26 (FRONTEIRA, D-996)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
@@ -194,6 +237,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta de 0,01 cm da barra de laje no eixo da viga
+    # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo
+    DefinicaoCriterio("grelha_comprimento_plastificado",
+                      "Grelha: comprimento da ponta plastificada das barras de laje sobre as vigas (cpsljp; maior que "
+                      "meia viga = da face ao eixo)",
+                      "Modelo de grelha", 0.0001, 0.00001, 1.0, "comprimento",
+                      "critério de modelo (G12, LAJEPLAN.DAT do TQS V26: 0,01 cm, D-377)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d2 (D-94): laje sobre pilar sem viga (G11, G13 e G14 do mapa de calibração, padrões do TQS V22)
     DefinicaoCriterio("grelha_apoio_laje_pilar_independente",
@@ -277,17 +328,24 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nl_taxa_minima": ("Análise",),
     "grelha_nl_taxa_minima_lajes": ("Análise",),
     "grelha_nl_distancia_armadura": ("Análise",),
+    "grelha_nl_metodo": ("Análise",),
+    "grelha_nl_etapas": ("Análise",),
+    "grelha_nl_escopo": ("Análise",),
+    "grelha_nl_flechas": ("Análise",),
     "inercia_pilares": ("Análise", "Pilares"),
     "inercia_vigas": ("Análise", "Vigas"),
     "inercia_lajes": ("Análise", "Lajes"),
     "gama_z_nos_fixos": ("Análise",),
     "analise_desaprumo_reducao_prumadas": ("Análise",),
+    "desaprumo_regra_30": ("Análise",),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
     "alfa1_contraventamento": ("Análise",),
     "favt_deslocamento_pp": ("Análise",),
     "favt_deslocamento_permanente": ("Análise",),
     "favt_deslocamento_variavel": ("Análise",),
+    "els_fator_modulo": ("Análise",),
+    "p_delta_aplicar": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),
@@ -295,6 +353,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
+    "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),
     "muros_kv": ("Análise", "Muros", "Fundações"),

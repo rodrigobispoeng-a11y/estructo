@@ -17,10 +17,10 @@ from PySide6.QtWidgets import (
 from estructo.cargas import somatorios as som
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 ROTULO_CASO = {"PP": "Peso próprio", "Permanente": "Permanente adicional", "Variável": "Variável"}
-AVISO_TQS = ("Ainda não validado: os somatórios por pavimento se conferem no K.7 (VAL-02). "
-             "Hipóteses em DUVIDAS D-57, D-58 e D-60.")
+AVISO_TQS = "Ainda não validado contra o TQS: use para conferência."
 EDIFICIO = "__edificio__"
 
 
@@ -54,7 +54,7 @@ class JanelaSomatorioCargas(QDialog):
         self.aviso = QLabel(AVISO_TQS)
         self.aviso.setObjectName("avisoTqs")
         self.aviso.setWordWrap(True)
-        self.aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.aviso)
         coluna.addWidget(QLabel(f"Totais por caso ({self.u_forca})"))
         self.resumo = QTableWidget(0, 5)

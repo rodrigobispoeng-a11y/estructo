@@ -222,6 +222,31 @@ class _EditarFuro(_VerificarFuro):
     nome = "Editar furo"
 
 
+class _DuplicarNaCamada(_VerificarFuro):
+    """«Duplicar» no ritual do TQS V26 (VIFD, 28/11/2026): depois de escolhido o ferro, «Selecione região para ferro»;
+    a prévia é o ferro na camada sob o cursor (filas a `passo` acima ou abaixo, nunca a dele), começando no x do
+    cursor; o clique entrega o ponto a `ao_concluir`, que grava a cópia na viga. `trecho` = (x0, x1, y) do ferro."""
+    nome = "Duplicar na camada"
+    pedidos = ("Selecione região para ferro",)
+    recusa = "Clique sobre a viga, numa camada acima ou abaixo do ferro"
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, trecho=None, passo: float = 0.0,
+                 **_outras) -> None:
+        super().__init__(nivel, ao_concluir)
+        self.trecho, self.passo = trecho, float(passo)
+
+    def previa(self, cursor):
+        if self.trecho is None or self.passo <= 0:
+            return []
+        x0, x1, y = self.trecho
+        cx, cy = _ponto(cursor)
+        n = round((cy - y) / self.passo) or (1 if cy >= y else -1)
+        yc = y + n * self.passo
+        # as camadas como as faixas tracejadas do TQS: duas acima e duas abaixo do ferro, ao longo dele
+        faixas = [Primitiva("Linha", [(x0, y + k * self.passo), (x1, y + k * self.passo)]) for k in (-2, -1, 1, 2)]
+        return [Primitiva("Linha", [(cx, yc), (cx + (x1 - x0), yc)])] + faixas
+
+
 class _AdicionarCorte(_VerificarFuro):
     """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): um clique na posição ao longo da viga; o nome sugerido é a
     letra seguinte (Enter confirma) ou o que o engenheiro escrever. O corte entra ao lado dos existentes."""
@@ -306,6 +331,63 @@ class _EditarFaixa(_VerificarFuro):
     nome = "Editar faixa de estribos"
     pedidos = ("Clique na faixa de estribos",)
     recusa = "Clique sobre a viga, numa faixa de estribos"
+
+
+class _MoverFronteira(Ferramenta):
+    """«Mover fronteira» das faixas de estribos (VIEMF do TQS V26; pedido do Eng. Rodrigo, 28/11/2026): um clique na
+    faixa perto da fronteira e o ponto novo dela, ou a distância digitada em cm (+ para a direita, − para a esquerda).
+    `ao_escolher(x)` devolve a fronteira (m) da faixa clicada ou None (recusa); `ao_concluir(s, para)` grava na viga,
+    True aceita e None recusa o ponto novo (a faixa vizinha ficaria curta)."""
+    nome = "Mover fronteira"
+    pedidos = ("Clique na faixa de estribos, perto da fronteira", "Novo ponto da fronteira ou distância (cm)")
+    recusa = "Clique sobre a viga, numa faixa de estribos com fronteira"
+    recusa_destino = "A fronteira passaria da faixa vizinha (cada faixa fica com 5 cm ou mais)"
+    recusa_repetido = True
+    aceita_valor = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_escolher=None, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_escolher, self.ao_concluir = ao_escolher, ao_concluir
+        self.fronteira: float | None = None
+
+    def previa(self, cursor):
+        if self.fronteira is None:
+            return []
+        y, x = self.pontos[0][1], _ponto(cursor)[0]
+        return [Primitiva("Linha", [(self.fronteira, y), (x, y)]), Primitiva("Linha", [(x, y - 0.3), (x, y + 0.3)])]
+
+    def _enviar(self, para: float):
+        r = self.ao_concluir(self.fronteira, float(para)) if self.ao_concluir is not None else None
+        if r is None:
+            raise cd.ComandoRecusado(self.recusa_destino)
+        self.terminou = bool(r)
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) == 1:
+            s = self.ao_escolher(self.pontos[0][0]) if self.ao_escolher is not None else None
+            if s is None:
+                self.pontos.pop()
+                raise cd.ComandoRecusado(self.recusa)
+            self.fronteira = float(s)
+            return None
+        try:
+            self._enviar(self.pontos[1][0])
+        finally:
+            if not self.terminou:
+                self.pontos.pop()
+        return None
+
+    def valor(self, doc, selecionados, numero: float):
+        """A distância digitada (cm) depois do clique: a fronteira anda tanto para a direita (+) ou a esquerda (−)."""
+        if self.fronteira is None:
+            raise cd.ComandoRecusado("clique primeiro na faixa, perto da fronteira")
+        self._enviar(self.fronteira + float(numero) / 100.0)
+        return None
+
+    def desfazer_ponto(self) -> None:
+        super().desfazer_ponto()
+        if not self.pontos:
+            self.fronteira = None
 
 
 class _Circulo(Ferramenta):
@@ -551,7 +633,7 @@ def _dist_seg(p, a, b) -> float:
     return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
-FERRAMENTAS = {c.nome: c for c in (_Estender, _DetalheTipico, _CotarPonta, _Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Estender, _DetalheTipico, _CotarPonta, _Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _DuplicarNaCamada, _FaixaEstribos, _EditarFaixa, _MoverFronteira, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

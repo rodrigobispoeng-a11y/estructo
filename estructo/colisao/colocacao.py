@@ -1661,10 +1661,13 @@ def _direcao(b) -> str:
 
 def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set]:
     """Tela soldada da capa no 3D (P.4e3d2d; D-553): fios de ø a s nas duas direções (catálogo Q, `TELAS_Q`), de face
-    a face das vigas, o primeiro a s/2 da face. Treliçada: a camada de baixo (transversal às vigotas) apoiada nos banzos
-    superiores, a outra por cima dela. Nervurada (armadura de mesa): logo abaixo da camada de baixo dos negativos,
-    encostada nela (d da tela ≥ hf/2 do dimensionamento da mesa: a favor da segurança); sem negativos, no meio da capa.
-    Fios soldados entre si, sobre os banzos e encostados nos negativos: contato declarado."""
+    a face das vigas, o primeiro a s/2 da face. Treliçada (D-961, 28/11/2026): a camada de baixo (transversal às
+    vigotas) apoiada nos banzos superiores e a outra por cima dela; os negativos paralelos às vigotas deitam nos fios
+    de baixo, entre os de cima (`_negativos_na_tela`), e os que cruzam as vigotas ficam nos banzos, ao lado dos fios
+    de baixo: a camada de cima passa por cima do mais alto dos dois. Nervurada (armadura de mesa): logo abaixo da
+    camada de baixo dos negativos, encostada nela (d da tela ≥ hf/2 do dimensionamento da mesa: a favor da
+    segurança); sem negativos, no meio da capa. Fios soldados entre si, sobre os banzos e encostados nos negativos:
+    contato declarado."""
     from estructo.lajes.nervurada import TELAS_Q
     if l["tela"] not in TELAS_Q:
         return [], set()
@@ -1676,21 +1679,21 @@ def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set
     vig = l.get("vigotas") or ()
     d_vig = vig[0]["d"] if vig else "x"
     baixo = "y" if d_vig == "x" else "x"                # os fios de baixo cruzam as vigotas
-    # treliçada com negativos: a tela vai por cima dos negativos (eles ficam no topo do banzo superior;
-    # Eng. Rodrigo, 24/11/2026: a tela pode ficar com 1,3 cm, D-553 item 10)
-    sobre = list(negativos) if vig else []
-    if sobre:
-        z0 = max(max(p[2] for p in b.pontos) + b.bitola / 2000.0 for b in sobre) + phi / 2.0
-    elif vig:
+    # treliçada (D-961): a camada de baixo nos banzos superiores; a de cima encostada nela ou, onde um negativo que
+    # cruza as vigotas (no banzo, ao lado dos fios de baixo) é mais grosso que o fio, por cima dele
+    sobre = [b for b in negativos if _direcao(b) == baixo] if vig else []
+    z1 = None
+    if vig:
         z_bs = max(b.pontos[0][2] + b.bitola / 2000.0 for b in vigotas if ".BS#" in b.id)
         z0 = z_bs + phi / 2.0
+        z1 = max([z0 + phi] + [max(p[2] for p in b.pontos) + b.bitola / 2000.0 + phi / 2.0 for b in sobre])
     elif negativos:
         fundo = min(max(p[2] for p in b.pontos) - b.bitola / 2000.0 for b in negativos)
         z0 = fundo - phi - phi / 2.0
     else:
         z0 = -l["capa"] / 2.0 - phi / 2.0
     barras, ids = [], {"baixo": [], "cima": []}
-    for camada, d, z in (("baixo", baixo, z0), ("cima", "y" if baixo == "x" else "x", z0 + phi)):
+    for camada, d, z in (("baixo", baixo, z0), ("cima", "y" if baixo == "x" else "x", z0 + phi if z1 is None else z1)):
         ua, ub = fx if d == "x" else fy
         ta, tb = fy if d == "x" else fx
         n = max(int(math.floor((tb - ta) / s + 1e-9)), 1)
@@ -1701,14 +1704,47 @@ def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set
                                      elemento=l["nome"], uso="longitudinal", papel="longitudinal"))
             ids[camada].append(bid)
     contatos = {frozenset((a, b)) for a in ids["baixo"] for b in ids["cima"]}
-    if sobre:
-        contatos |= {frozenset((a, b.id)) for a in ids["baixo"] for b in sobre}
-    elif vig:
+    if vig:
         bss = [b.id for b in vigotas if ".BS#" in b.id]
         contatos |= {frozenset((a, b)) for a in ids["baixo"] for b in bss}
+        contatos |= {frozenset((a, b.id)) for a in ids["cima"] for b in sobre}
     else:
         contatos |= {frozenset((a, b.id)) for a in ids["cima"] for b in negativos}
     return barras, contatos
+
+
+def _negativos_na_tela(negs: list, tela: list, d_vig: str) -> tuple[list, set]:
+    """Treliçada (D-961, 28/11/2026): os negativos paralelos às vigotas deitam nos fios de baixo da tela (os que
+    cruzam as vigotas, apoiados nos banzos superiores), no nível dos fios de cima, que correm paralelos a eles: eixo a
+    ø_tela + ø/2 acima do topo dos banzos. Onde um negativo cairia sobre um fio de cima, ele se desloca de lado até
+    encostar no fio ((ø + ø_tela)/2 entre eixos), como na obra, amarrado ao lado dele. Devolve os negativos
+    recolocados e os contatos (fios de baixo e fio de cima encostado)."""
+    baixo = [b for b in tela if _direcao(b) != d_vig]
+    cima = [b for b in tela if _direcao(b) == d_vig]
+    if not baixo:
+        return negs, set()
+    k = 1 if d_vig == "x" else 0                        # a coordenada transversal dos negativos
+    topo_baixo = max(b.pontos[0][2] + b.bitola / 2000.0 for b in baixo)
+    fios = [(b.pontos[0][k], b.bitola / 1000.0, b.id) for b in cima]
+    saida, contatos = [], set()
+    for b in negs:
+        if _direcao(b) != d_vig:
+            saida.append(b)
+            continue
+        phi = b.bitola / 1000.0
+        dz = topo_baixo + phi / 2.0 - min(p[2] for p in b.pontos[1:-1] or b.pontos)
+        t = b.pontos[0][k]
+        dt = 0.0
+        for tf, pf, fid in fios:
+            folga = (phi + pf) / 2.0
+            if abs(t - tf) < folga - 1e-9:
+                dt = (tf + folga if t >= tf else tf - folga) - t
+                contatos.add(frozenset((b.id, fid)))
+                break
+        pts = tuple((p[0], p[1] + dt, p[2] + dz) if k == 1 else (p[0] + dt, p[1], p[2] + dz) for p in b.pontos)
+        saida.append(replace(b, pontos=pts))
+        contatos |= {frozenset((b.id, f.id)) for f in baixo}
+    return saida, contatos
 
 
 def _na_nervura(f, laje, d, phi, c) -> list:
@@ -1923,7 +1959,8 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         negs = [b for b in barras if b.elemento == l["nome"] and b.id.startswith("N")]
         if vb and negs:
             # treliçada (Eng. Rodrigo, 24/11/2026, D-553 item 10): os negativos na altura do topo dos banzos
-            # superiores (os que cruzam as vigotas apoiados neles); a tela por cima dos negativos
+            # superiores (os que cruzam as vigotas apoiados neles); com tela, os paralelos às vigotas sobem para os
+            # fios de baixo dela (D-961, `_negativos_na_tela`)
             bss = [b for b in vb if ".BS#" in b.id]
             topo = max(b.pontos[0][2] + b.bitola / 2000.0 for b in bss)
             d_vig = l["vigotas"][0]["d"]
@@ -1937,6 +1974,11 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
             negs = list(novas.values())
             contatos |= {frozenset((b.id, a.id)) for b in negs if _direcao(b) != d_vig for a in bss}
         tb, tc = barras_tela(l, vb, negs) if l.get("tela") else ([], set())
+        if vb and negs and tb:
+            novos, cn = _negativos_na_tela(negs, tb, l["vigotas"][0]["d"])
+            trocar = {b.id: b for b in novos}
+            barras = [trocar.get(b.id, b) for b in barras]
+            tc |= cn
         barras += tb
         contatos |= tc
     # cobrimento aceito (Eng. Rodrigo, 24/11/2026: sempre há revestimento por cima da laje; D-553 itens 10 e 11)

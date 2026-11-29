@@ -185,6 +185,9 @@ DICAS_BOTOES = {
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
     "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
                         "sanitário, elétrica…) na mesma origem da estrutura.",
+    "bim.interferencias": "Confere a estrutura contra os IFC das outras disciplinas (tubos, dutos, eletrocalhas, "
+                          "paredes) e cria uma anotação de compatibilização para cada interferência nova, com a "
+                          "marcação no ponto, na disciplina do IFC.",
     "bim.exportar_ifc": "Grava a estrutura em IFC4 (pilares, vigas, lajes, sapatas, blocos e estacas como sólidos "
                         "cortados na face, um andar por pavimento e a origem compartilhada) para federar com a "
                         "arquitetura e as instalações no Revit, Navisworks, Solibri ou Trimble Connect.",

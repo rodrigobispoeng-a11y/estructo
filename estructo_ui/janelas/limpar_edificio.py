@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBo
 
 from estructo import limpeza as lp
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class DialogoLimparEdificio(QDialog):
@@ -50,7 +51,7 @@ class DialogoLimparEdificio(QDialog):
                             "processamento se refaz pelo Processar); os desenhos apagados voltam.")
         self.aviso.setObjectName("limparAviso")
         self.aviso.setWordWrap(True)
-        self.aviso.setStyleSheet(f"color: {CORES.vermelho};")
+        pintar(self.aviso, lambda: f"color: {CORES.vermelho};")
         caixa.addWidget(self.aviso)
         self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Limpar")

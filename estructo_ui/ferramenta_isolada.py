@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QWidgetAction)
 
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 SEM_RESULTADO = "sem_resultado"
 ATUALIZADO = "atualizado"
@@ -138,8 +139,8 @@ class FaixaEstado(QFrame):
         self.titulo.setText(f"<b>{titulo}</b>")
         self.texto.setText(texto)
         self.setProperty("aviso", aviso)
-        cor = {"ok": CORES.verde_ok, "ambar": CORES.ambar, "erro": CORES.vermelho}.get(aviso, CORES.petroleo)
-        self.simbolo.setStyleSheet(f"color:{cor}; font-weight:700;")
+        token = {"ok": "verde_ok", "ambar": "ambar", "erro": "vermelho"}.get(aviso, "petroleo")
+        pintar(self.simbolo, lambda: f"color:{getattr(CORES, token)}; font-weight:700;")   # IU.9: segue o tema
         self.style().unpolish(self)
         self.style().polish(self)
 
@@ -155,7 +156,7 @@ class FaixaAviso(QFrame):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(8, 4, 8, 4)
         simbolo = QLabel("⚠")
-        simbolo.setStyleSheet(f"color:{CORES.ambar}; font-weight:700;")
+        pintar(simbolo, lambda: f"color:{CORES.ambar}; font-weight:700;")
         self.texto = QLabel(texto)
         self.texto.setWordWrap(True)
         linha.addWidget(simbolo)
@@ -417,7 +418,7 @@ QLabel#textoBarra {{ font-size: {t.tamanho_titulo_pt + 1}pt; background: transpa
 
 def aplicar_estilo(raiz: QWidget) -> None:
     raiz.setObjectName(raiz.objectName() or "ferramentaIsolada")
-    raiz.setStyleSheet(estilo_ferramenta())
+    pintar(raiz, estilo_ferramenta)
     for t in raiz.findChildren(QWidget):          # linhas mais altas nas tabelas, como na proposta
         from PySide6.QtWidgets import QTableWidget
         if isinstance(t, QTableWidget):
@@ -435,7 +436,7 @@ class FaixaInfo(QFrame):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(12, 6, 12, 6)
         simbolo = QLabel("ⓘ")
-        simbolo.setStyleSheet(f"color:{CORES.petroleo}; font-size:14pt;")
+        pintar(simbolo, lambda: f"color:{CORES.petroleo}; font-size:14pt;")
         self.texto = QLabel(texto)
         self.texto.setWordWrap(True)
         linha.addWidget(simbolo)
@@ -493,6 +494,6 @@ class CartaoIndicador(QFrame):
 
     def definir(self, valor: str, detalhe: str = "", cor: str | None = None) -> None:
         self.valor.setText(valor)
-        self.valor.setStyleSheet(f"color:{cor or CORES.petroleo_escuro};")
+        pintar(self.valor, lambda: f"color:{cor or CORES.petroleo_escuro};")
         self.detalhe.setText(detalhe)
         self.detalhe.setVisible(bool(detalhe))

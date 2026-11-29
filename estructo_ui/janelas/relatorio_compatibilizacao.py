@@ -28,11 +28,16 @@ from estructo.modelo.anotacoes import (DESCRICAO, DESCRICAO_DISCIPLINA, DISCIPLI
                                        comentarios_do_item, contagem_por_status, da_area, resolver_comentario)
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 TODOS_STATUS = "Todos os status"
 ABERTOS = "Abertos (pendente, em análise)"
-COR_STATUS = {"Pendente": CORES.vermelho, "Em análise": CORES.ambar, "Resolvida": CORES.verde_ok,
-              "Cancelada": CORES.texto_desabilitado}
+_TOKEN_STATUS = {"Pendente": "vermelho", "Em análise": "ambar", "Resolvida": "verde_ok", "Cancelada": "texto_desabilitado"}
+
+
+def cor_status(status: str) -> str:
+    """Cor do status no tema atual (IU.9: lida na hora, não gravada ao importar)."""
+    return getattr(CORES, _TOKEN_STATUS.get(status, "texto"))
 MINIATURA = (168, 96)          # px, captura no cartão do item
 VISTA = (560, 320)             # px, captura no painel do item
 LARGURA_MARCA = 64             # px, coluna «resolvido» de cada comentário
@@ -86,17 +91,17 @@ class CartaoDisciplina(_Clicavel):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         sigla = QLabel(disciplina)
-        sigla.setStyleSheet(f"font-size:15pt; font-weight:700; color:{CORES.texto};")
+        pintar(sigla, lambda: f"font-size:15pt; font-weight:700; color:{CORES.texto};")
         nome = QLabel(DESCRICAO_DISCIPLINA[disciplina].capitalize())
-        nome.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nome, lambda: f"color:{CORES.texto_secundario};")
         total = QLabel(f"{len(lista)} item(ns)" if lista else "Nenhum item")
         total.setObjectName("totalDisciplina")
-        total.setStyleSheet(f"font-size:12pt; font-weight:600; color:{CORES.petroleo if lista else CORES.texto_desabilitado};")
+        pintar(total, lambda: f"font-size:12pt; font-weight:600; color:{CORES.petroleo if lista else CORES.texto_desabilitado};")
         linha = QGridLayout()                 # 2 × 2: pendente, em análise / resolvida, cancelada
         linha.setHorizontalSpacing(12)
         for k, s in enumerate(STATUS_ANOTACAO):
             r = QLabel(f"● {contagem[s]} {s.lower()}")
-            r.setStyleSheet(f"color:{COR_STATUS[s] if contagem[s] else CORES.texto_desabilitado}; font-size:9pt;")
+            pintar(r, lambda s=s: f"color:{cor_status(s) if contagem[s] else CORES.texto_desabilitado}; font-size:9pt;")
             linha.addWidget(r, k // 2, k % 2)
         linha.setColumnStretch(2, 1)
         lay.addWidget(sigla)
@@ -134,18 +139,18 @@ class CartaoItem(_Clicavel):
             mini.setPixmap(p)
         else:
             mini.setText("sem captura")
-            mini.setStyleSheet(f"color:{CORES.texto_desabilitado}; background:{CORES.fundo_campo_somente_leitura};")
+            pintar(mini, lambda: f"color:{CORES.texto_desabilitado}; background:{CORES.fundo_campo_somente_leitura};")
         texto = QVBoxLayout()
         titulo = QLabel(f"{numero}  {anotacao.titulo}")
         titulo.setWordWrap(True)
-        titulo.setStyleSheet(f"font-weight:600; color:{CORES.texto};")
+        pintar(titulo, lambda: f"font-weight:600; color:{CORES.texto};")
         status = QLabel(f"● {anotacao.status}")
-        status.setStyleSheet(f"color:{COR_STATUS.get(anotacao.status, CORES.texto)};")
+        pintar(status, lambda: f"color:{cor_status(anotacao.status)};")
         n = len(comentarios(anotacao))
         anexos = len(getattr(anotacao, "anexos", []))
         info = QLabel(" · ".join(x for x in (anotacao.categoria, anotacao.elemento, f"{n} comentário(s)",
                                              f"{anexos} anexo(s)" if anexos else "") if x))
-        info.setStyleSheet(f"color:{CORES.texto_secundario}; font-size:8pt;")
+        pintar(info, lambda: f"color:{CORES.texto_secundario}; font-size:8pt;")
         texto.addWidget(titulo)
         texto.addWidget(status)
         texto.addWidget(info)
@@ -182,7 +187,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.resumo = QLabel()
         self.resumo.setObjectName("resumoCompatibilizacao")
         self.resumo.setWordWrap(True)
-        self.resumo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.resumo, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.resumo)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
@@ -197,7 +202,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         lay = QVBoxLayout(w)
         topo = QHBoxLayout()
         titulo = QLabel("Disciplinas")
-        titulo.setStyleSheet(f"font-size:14pt; font-weight:700; color:{CORES.texto};")
+        pintar(titulo, lambda: f"font-size:14pt; font-weight:700; color:{CORES.texto};")
         self.botao_pdf = QPushButton("Gerar PDF")
         self.botao_pdf.setObjectName("gerarPdfCompatibilizacao")
         self.botao_pdf.setToolTip("Grava o relatório em PDF ao lado do projeto, com o que foi alterado aqui, e abre: "
@@ -233,7 +238,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.botao_disc_proxima.setObjectName("proximaDisciplina")
         self.titulo_disciplina = QLabel()
         self.titulo_disciplina.setObjectName("tituloDisciplina")
-        self.titulo_disciplina.setStyleSheet(f"font-size:14pt; font-weight:700; color:{CORES.texto};")
+        pintar(self.titulo_disciplina, lambda: f"font-size:14pt; font-weight:700; color:{CORES.texto};")
         self.botao_pdf_disc = QPushButton("Gerar PDF")
         self.botao_pdf_disc.setObjectName("gerarPdfDisciplina")
         self.botao_pdf_disc.setToolTip("PDF desta disciplina ou de todas")
@@ -270,7 +275,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.titulo_item = QLabel()
         self.titulo_item.setObjectName("tituloItem")
         self.titulo_item.setWordWrap(True)
-        self.titulo_item.setStyleSheet(f"font-size:12pt; font-weight:700; color:{CORES.texto};")
+        pintar(self.titulo_item, lambda: f"font-size:12pt; font-weight:700; color:{CORES.texto};")
         nav.addWidget(self.botao_item_anterior)
         nav.addWidget(self.titulo_item, 1)
         nav.addWidget(self.botao_item_proximo)
@@ -279,12 +284,12 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.vista.setObjectName("vistaItem")
         self.vista.setMinimumSize(*VISTA)
         self.vista.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.vista.setStyleSheet(f"background:{CORES.fundo_campo_somente_leitura}; border:1px solid {CORES.borda};")
+        pintar(self.vista, lambda: f"background:{CORES.fundo_campo_somente_leitura}; border:1px solid {CORES.borda};")
         pl.addWidget(self.vista, 3)
         self.ficha = QLabel()
         self.ficha.setObjectName("fichaItem")
         self.ficha.setWordWrap(True)
-        self.ficha.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.ficha, lambda: f"color:{CORES.texto_secundario};")
         pl.addWidget(self.ficha)
         acoes = QHBoxLayout()
         self.novo_status = QComboBox()
@@ -304,7 +309,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         # anexos do item (28/11/2026): dois cliques abrem o arquivo; «Anexar arquivo…» copia para junto do projeto
         linha_anexos = QHBoxLayout()
         rotulo_anexos = QLabel("Anexos")
-        rotulo_anexos.setStyleSheet(f"font-weight:600; color:{CORES.texto};")
+        pintar(rotulo_anexos, lambda: f"font-weight:600; color:{CORES.texto};")
         self.botao_anexar = QPushButton("Anexar arquivo…")
         self.botao_anexar.setObjectName("anexarItem")
         self.botao_anexar.setToolTip("Copia um arquivo (PDF, imagem, DWG…) para a pasta dos anexos ao lado do projeto e "
@@ -324,7 +329,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.lista_anexos.setMaximumHeight(90)
         pl.addWidget(self.lista_anexos)
         rotulo = QLabel("Comentários")
-        rotulo.setStyleSheet(f"font-weight:600; color:{CORES.texto};")
+        pintar(rotulo, lambda: f"font-weight:600; color:{CORES.texto};")
         pl.addWidget(rotulo)
         self.lista_comentarios = QListWidget()
         self.lista_comentarios.setObjectName("comentariosItem")
@@ -466,14 +471,14 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             fonte = t.font()
             fonte.setStrikeOut(resolvido)
             t.setFont(fonte)
-            t.setStyleSheet(f"color:{CORES.texto_desabilitado if resolvido else CORES.texto};")
+            pintar(t, lambda resolvido=resolvido: f"color:{CORES.texto_desabilitado if resolvido else CORES.texto};")
             lay.addWidget(t, 1)
             # colunas de largura fixa (pedido de 27/11/2026: ícones alinhados em todas as linhas)
             marca = QLabel("resolvido" if resolvido else "")
             marca.setObjectName("marcaResolvido")
             marca.setFixedWidth(LARGURA_MARCA)
             marca.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            marca.setStyleSheet(f"color:{CORES.verde_ok}; font-size:8pt;")
+            pintar(marca, lambda: f"color:{CORES.verde_ok}; font-size:8pt;")
             lay.addWidget(marca)
             b_res = QToolButton()
             b_res.setObjectName("resolverComentario")
@@ -650,7 +655,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         if not itens:
             vazio = QLabel("Nenhum item nesta disciplina." if self.filtro.currentText() == TODOS_STATUS
                            else "Nenhum item com este status.")
-            vazio.setStyleSheet(f"color:{CORES.texto_secundario};")
+            pintar(vazio, lambda: f"color:{CORES.texto_secundario};")
             self.col_itens.addWidget(vazio)
         self.col_itens.addStretch(1)
         self._mostrar_item(numeros)
@@ -681,7 +686,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         else:
             self.vista.clear()
             self.vista.setText(f"Captura não encontrada: {a.captura}" if a.captura else "Item sem captura")
-        self.ficha.setText(" · ".join([f"<b style='color:{COR_STATUS.get(a.status, CORES.texto)}'>{a.status}</b>",
+        self.ficha.setText(" · ".join([f"<b style='color:{cor_status(a.status)}'>{a.status}</b>",
                                        a.categoria, a.autor or "autor não informado", a.data or "sem data",
                                        a.elemento or "sem elemento", a.origem]))
         self.novo_status.setCurrentText(a.status)

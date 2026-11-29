@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.vigas import diagramas as dg
 from estructo_ui.tema import CORES, tema_atual
+from estructo_ui.tema.qt import pintar
 
 PALETA_CLARO = ("#1F3FBF", "#C0392B", "#1E7F78", "#8E44AD", "#D98E04", "#2C3E50", "#16A085", "#7F8C8D")
 PALETA_ESCURO = ("#6E9BFF", "#FF7A6B", "#2CC0AE", "#C99BF2", "#F5B041", "#C9D2DC", "#4FD8B0", "#A9B4BF")
@@ -757,7 +758,7 @@ class JanelaDiagramasViga(QDialog):
         esquerda.addWidget(cab)
         aviso = QLabel("Esforços e deslocamentos da grelha do pavimento (solver do Estructo), ainda não validados "
                        "(K.7, CT-D4). Sem 2ª ordem e sem estabilidade global.")
-        aviso.setStyleSheet(f"color:{CORES.ambar}")
+        pintar(aviso, lambda: f"color:{CORES.ambar}")
         aviso.setWordWrap(True)
         esquerda.addWidget(aviso)
         self.abas = QTabWidget()
@@ -858,7 +859,7 @@ class JanelaDiagramasViga(QDialog):
         protendida = dados.protensao is not None
         if protendida:                     # um de cada vez, com a elevação do cabo sempre em cima (23/11/2026)
             fixo = QLabel("Elevação do cabo: sempre visível em cima")
-            fixo.setStyleSheet(f"color:{CORES.texto_secundario}")
+            pintar(fixo, lambda: f"color:{CORES.texto_secundario}")
             c2.addWidget(fixo)
             self.grupo_diagramas = QButtonGroup(self)
             self.grupo_diagramas.setExclusive(True)
@@ -898,7 +899,7 @@ class JanelaDiagramasViga(QDialog):
             ajuda = QLabel("Arraste o cabo médio na elevação para editar; clique em qualquer diagrama para verificar a "
                            "seção naquele x.")
             ajuda.setWordWrap(True)
-            ajuda.setStyleSheet(f"color:{CORES.texto_secundario}")
+            pintar(ajuda, lambda: f"color:{CORES.texto_secundario}")
             c6.addWidget(ajuda)
             self.bt_desfazer_cabo = QPushButton("Desfazer última edição")
             self.bt_desfazer_cabo.clicked.connect(self.desfazer_cabo)

@@ -1158,7 +1158,7 @@ class _Gerador:
         from estructo.modelo import Criterio
         criterios = [c for c in self.projeto.criterios if c.chave != "portico_secao_t"]
         criterios.append(Criterio("portico_secao_t", 1.0, "edifício", self.ed.id))
-        snap = portico.gerar(replace(self.projeto, criterios=criterios), self.ed)
+        snap = _portico_das_mesas(replace(self.projeto, criterios=criterios), self.ed)
         secoes = {x.id: x for x in snap.secoes}
         ids = {v.id for v, _r, _e in self.vigas}
         saida: dict[str, list] = defaultdict(list)
@@ -1515,3 +1515,40 @@ def _distancia_poligono(p, poli) -> float:
     if pg.ponto_no_poligono(p, poli) != pg.FORA:
         return 0.0
     return min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(poli, poli[1:] + poli[:1]))
+
+
+# --- PG.7 (28/11/2026): o pórtico das mesas uma vez por processamento global --------------------------------------
+# Cada grelha (a das vigas de cada planta e as da transferência ao pórtico) gerava o pórtico inteiro só para ler as
+# seções T das vigas; no Guilherme-Anna eram 6 gerações iguais por global. Dentro de `mesas_guardadas()` (o global,
+# com a janela de andamento modal: o modelo não muda), o pórtico das mesas sai uma vez por edifício e critérios e é só
+# lido (seções e barras), o mesmo snapshot para todas as grelhas. Fora do contexto, gerado a cada chamada, como antes.
+import threading as _threading
+from contextlib import contextmanager as _contextmanager
+
+_MESAS = _threading.local()
+
+
+@_contextmanager
+def mesas_guardadas():
+    """Guarda o pórtico das mesas durante o bloco (aninhável; vale só na linha que abriu o bloco)."""
+    anterior = getattr(_MESAS, "guardados", None)
+    if anterior is None:
+        _MESAS.guardados = {}
+    try:
+        yield
+    finally:
+        if anterior is None:
+            _MESAS.guardados = None
+
+
+def _portico_das_mesas(projeto, edificio):
+    from estructo.analitico import portico
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return portico.gerar(projeto, edificio)
+    # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
+    chave = (id(edificio), tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios))
+    item = guardados.get(chave)
+    if item is None or item[0] is not edificio:
+        item = guardados[chave] = (edificio, portico.gerar(projeto, edificio))
+    return item[1]

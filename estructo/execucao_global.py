@@ -189,6 +189,9 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         r.duracao[PORTICO] = time.monotonic() - inicio_portico
         avisar(PORTICO, 1, 1, r.erros.get(PORTICO, "concluído"), "erro" if PORTICO in r.erros else "ok")
 
+    from estructo.analitico import grelha as _grelha
+    mesas = _grelha.mesas_guardadas()             # PG.7: o pórtico das mesas uma vez por global
+    mesas.__enter__()
     try:
         for passo in passos:
             checar()
@@ -281,6 +284,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     except Cancelado:
         r.cancelado = True
     finally:
+        mesas.__exit__(None, None, None)
         if paralelo is not None:
             if r.cancelado:                  # ES.6: o Cancelar não espera o pórtico ou a flecha em curso
                 pt.encerrar_processos(paralelo)
@@ -293,9 +297,11 @@ def _portico_no_processo(edificio_id):
     """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
+    from estructo.analitico import grelha
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    return pm.portico_resolvido(projeto, edificio, "processamento global")
+    with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
+        return pm.portico_resolvido(projeto, edificio, "processamento global")
 
 
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar) -> None:

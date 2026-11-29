@@ -755,6 +755,42 @@ def solidos_da_cortina(edificio, cortina, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def solidos_da_parede(edificio, parede, pavimento_id: str) -> list[Prisma]:
+    """PS.3b: parede de concreto (piscina): um prisma por ocorrência e por polígono da projeção; na piscina com fundo,
+    um prisma por parte da parede, do fundo da laje embaixo dela ao topo (`piscinas.trechos_no_fundo`). Fora dela,
+    pela projeção (`piscinas.planta_da_parede`, com o vazio do anel como furo), do fundo (topo − altura) ao topo
+    (cota da planta − dfs)."""
+    from estructo.modelo import piscinas as ps
+    saida: list[Prisma] = []
+    try:
+        if ps.validar_parede(parede, "parede"):
+            return saida
+        contornos, furos = ps.planta_da_parede(parede)
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return saida
+    pav = next((q for q in edificio.pavimentos if q.id == pavimento_id), None)
+    for inst in _instancias(edificio, pavimento_id):
+        z0, z1 = ps.cotas_da_parede(parede, inst.cota)
+        # na piscina, a parede acompanha a laje de fundo embaixo dela (28/11/2026 16h40): um prisma por parte
+        trechos = None if pav is None else ps.trechos_no_fundo(parede, pav, inst.cota)
+        if trechos and all(lj is not None for *_x, lj in trechos):
+            fundos = {round(fu, 9) for *_x, fu, _lj in trechos}
+            if len(fundos) == 1:                       # um fundo só: a projeção inteira (canto sem sobreposição)
+                z0 = fundos.pop()
+            else:
+                for k, (_i, a, b, fundo, _lj) in enumerate(trechos):
+                    saida.append(Prisma(f"{parede.id}:{pavimento_id}:{inst.indice}:{k + 1}", parede.id, "Parede",
+                                        pavimento_id, inst.indice,
+                                        _anti_horario(tuple(ps.retangulo_do_trecho(a, b, float(parede.espessura)))),
+                                        (), fundo, z1))
+                continue
+        for k, c in enumerate(contornos):
+            dentro = tuple(f for f in furos if pg.ponto_no_poligono(f[0], c) == pg.DENTRO) if furos else ()
+            saida.append(Prisma(f"{parede.id}:{pavimento_id}:{inst.indice}:{k + 1}", parede.id, "Parede",
+                                pavimento_id, inst.indice, _anti_horario(c), dentro, z0, z1))
+    return saida
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
@@ -785,6 +821,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for c in getattr(pav, "cortinas", ()):              # D-458
             if c.id == ident:
                 return solidos_da_cortina(edificio, c, pav.id)
+        for par in getattr(pav, "paredes", ()):             # PS.3b
+            if par.id == ident:
+                return solidos_da_parede(edificio, par, pav.id)
     return []
 
 
@@ -883,4 +922,6 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[va.id] = solidos_da_viga_alavanca(edificio, va, pav.id)
         for c in getattr(pav, "cortinas", ()):           # D-458
             saida[c.id] = solidos_da_cortina(edificio, c, pav.id)
+        for par in getattr(pav, "paredes", ()):          # PS.3b
+            saida[par.id] = solidos_da_parede(edificio, par, pav.id)
     return saida

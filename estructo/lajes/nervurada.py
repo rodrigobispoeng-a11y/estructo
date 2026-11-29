@@ -123,6 +123,8 @@ FYWD_LAJE_FINA, FYWD_LAJE_ESPESSA = 250.0, 435.0      # MPa, 19.4.2 (h ≤ 15 cm
 # região maciça (fatia 8, D-502)
 MACICO_M_NEG_LIM = 0.04 * 9.80665  # kN·m/m (padrão de `lajes_nervurada_macico_m_neg_lim`: 0,04 tf·m/m do TQS)
 PAPEL_MACICO, PAPEL_MACICO_NEG = "positivo da região maciça", "negativo da região maciça"
+# L.10n5 (D-504 item 10): as 2 barras ao longo da borda livre, nos cantos do U (NBR 6118, figura 20.1: «2ø»)
+PAPEL_BORDA_LIVRE = "barras da borda livre"
 
 
 class ErroNervurada(ValueError):
@@ -624,6 +626,8 @@ class DirecaoMacico:
     negativo_de: tuple | None = None      # (a, b) m, extensão do negativo sobre o pilar (zona de m− + al + ℓb)
     md_nervura_face: float = 0.0  # kN·m por nervura na face da região (compressão embaixo, bw)
     as_nervura_face: float = 0.0  # cm²/m que a nervura pede na face da região
+    # L.10n5 (D-504): região com vários pilares (faixa maciça da borda livre): um negativo por pilar
+    negativos_pilar: list = field(default_factory=list)       # NegativoPilar
 
     @property
     def as_necessaria(self) -> float:
@@ -637,7 +641,23 @@ class DirecaoMacico:
     def ok(self) -> bool:
         cortante = bool(self.sobre_pilar) or self.v <= self.vrd1 + 1e-9      # sobre o pilar: a punção (19.5)
         return (self.as_efetiva >= self.as_necessaria - 1e-9 and cortante
-                and (self.negativo is None or self.negativo.ok))
+                and (self.negativo is None or self.negativo.ok)
+                and all(np_.negativo.ok for np_ in self.negativos_pilar))
+
+
+@dataclass
+class NegativoPilar:
+    """L.10n5 (D-504): o negativo sobre um pilar de uma região maciça com vários pilares (faixa da borda livre),
+    calculado no capitel equivalente dele (`capitel_equivalente`) como o do capitel de um pilar só (D-503)."""
+    pilar: str
+    caixa: tuple                  # (x0, y0, x1, y1) do capitel equivalente
+    m_neg: float                  # kN·m/m, momento da faixa médio na largura do capitel equivalente
+    negativo: dm.Camada
+    de: tuple                     # (a, b) m, extensão da barra
+    faixa: tuple                  # (t0, t1) m, largura onde as barras se distribuem
+    md_nervura_face: float = 0.0
+    as_nervura_face: float = 0.0
+    avisos: list = field(default_factory=list)
 
 
 @dataclass
@@ -739,7 +759,8 @@ def extensao_na_regiao(painel, caixa, direcao: str, cobrimento: float) -> tuple[
     e0, e1 = painel.eixos(direcao)
     la, lb = painel.lados_da_direcao(direcao)
     apa, apb = painel.apoios[la], painel.apoios[lb]
-    ta, tb = u0 <= g0 + 1e-3, u1 >= g1 - 1e-3
+    # L.10n5 (D-504): a borda livre não é apoio; a região que chega nela não «encosta» (tem o negativo próprio)
+    ta, tb = u0 <= g0 + 1e-3 and not apa.livre, u1 >= g1 - 1e-3 and not apb.livre
     a = e0 - (apa.b / 2 - apa.cobrimento) if ta else u0 + cobrimento
     b = e1 + (apb.b / 2 - apb.cobrimento) if tb else u1 - cobrimento
     return a, b, ta or tb
@@ -794,7 +815,7 @@ def pilares_na_caixa(pilares, caixa) -> tuple:
 
 
 def negativo_sobre_pilar(r: DirecaoMacico, perfil, u0: float, u1: float, sec: "SecaoNervura", h: float,
-                         par: dm.ParametrosLaje) -> None:
+                         par: dm.ParametrosLaje, faces: tuple = (True, True)) -> None:
     """L.10n4 (D-503): no capitel sobre o pilar, a nervura que sai da região recebe o negativo com a compressão
     embaixo, no retângulo bw (de baixo) × h, como o negativo da treliçada (17.2); o negativo da região cobre o que
     ela pede por metro (As da nervura / intereixo). A barra vai do momento nulo da faixa, deslocado de al = d
@@ -803,7 +824,8 @@ def negativo_sobre_pilar(r: DirecaoMacico, perfil, u0: float, u1: float, sec: "S
     n = r.negativo
     if n is None:
         return
-    m_face = max(m_neg_em(perfil, u0), m_neg_em(perfil, u1), 0.0)
+    # `faces`: só a face que dá para as cubetas tem nervura (L.10n5: o capitel equivalente dentro da faixa maciça)
+    m_face = max(m_neg_em(perfil, u0) if faces[0] else 0.0, m_neg_em(perfil, u1) if faces[1] else 0.0, 0.0)
     r.md_nervura_face = m_face * sec.intereixo
     if r.md_nervura_face > 1e-9:
         rr = fx.dimensionar_md(sec.bw_inferior, h, h - n.d, par.fck, -r.md_nervura_face, par.fyk)
@@ -824,6 +846,96 @@ def negativo_sobre_pilar(r: DirecaoMacico, perfil, u0: float, u1: float, sec: "S
     r.negativo_de = (ua - n.d - lb, ub + n.d + lb)
 
 
+def _centroide(poli) -> tuple[float, float]:
+    return sum(p[0] for p in poli) / len(poli), sum(p[1] for p in poli) / len(poli)
+
+
+def capiteis_equivalentes(caixa, pilares) -> dict:
+    """L.10n5 (D-504, hipótese): numa região maciça com vários pilares (a faixa maciça da borda livre), o capitel
+    equivalente de cada pilar é o quadrado centrado nele com meio lado igual ao lado MENOR da região, dentro da região;
+    dois vizinhos que se sobrepõem dividem-se no meio entre os centroides. Nome → (x0, y0, x1, y1)."""
+    x0, y0, x1, y1 = caixa
+    s = min(x1 - x0, y1 - y0)
+    cent = {nome: _centroide(poli) for nome, poli in pilares}
+    saida = {}
+    for nome, (cx, cy) in cent.items():
+        b = [max(x0, cx - s), max(y0, cy - s), min(x1, cx + s), min(y1, cy + s)]
+        for outro, (ox, oy) in cent.items():
+            if outro == nome:
+                continue
+            if abs(ox - cx) >= abs(oy - cy):
+                meio = (cx + ox) / 2
+                if ox > cx:
+                    b[2] = min(b[2], meio)
+                else:
+                    b[0] = max(b[0], meio)
+            else:
+                meio = (cy + oy) / 2
+                if oy > cy:
+                    b[3] = min(b[3], meio)
+                else:
+                    b[1] = max(b[1], meio)
+        saida[nome] = tuple(b)
+    return saida
+
+
+def _vaos_entre(caixa, caixas: list) -> list:
+    """Os pedaços da região (caixa) ao longo do lado maior fora dos capitéis equivalentes (onde vale o VRd1)."""
+    x0, y0, x1, y1 = caixa
+    ao_longo_x = (x1 - x0) >= (y1 - y0)
+    lo, hi = (x0, x1) if ao_longo_x else (y0, y1)
+    ocup = sorted(((c[0], c[2]) if ao_longo_x else (c[1], c[3])) for c in caixas)
+    saida, cur = [], lo
+    for a, b in ocup + [(hi, hi)]:
+        if a > cur + 0.05:
+            saida.append((cur, y0, a, y1) if ao_longo_x else (x0, cur, x1, a))
+        cur = max(cur, b)
+    return saida
+
+
+def _regiao_com_varios_pilares(painel, reg, d, pilares, nervuras, secoes, par, proc, m_neg_lim) -> DirecaoMacico:
+    """L.10n5 (D-504): região maciça com vários pilares sem viga (a faixa maciça da borda livre da laje lisa). As
+    positivas da região como na D-502 (barras contínuas na faixa); o cortante pelo VRd1 só fora dos capitéis
+    equivalentes (sobre o pilar, a punção); um negativo por pilar, no capitel equivalente dele, como o do capitel de
+    um pilar só (D-503: momento da faixa médio na largura, momento nulo + al + ℓb, nervura na face que dá para as
+    cubetas)."""
+    x0, y0, x1, y1 = reg.caixa
+    t0, t1 = (y0, y1) if d == "x" else (x0, x1)
+    cruzam = [n for n in nervuras.get(d, []) if t0 - 1e-6 <= n.coord <= t1 + 1e-6]
+    sec = secoes[d]
+    as_nerv = min((n.arranjo.area for n in cruzam), default=0.0) / sec.intereixo if cruzam else 0.0
+    dd_ = min((n.d for n in cruzam), default=painel.h - par.cobrimento - 0.005)
+    a, b, encosta = extensao_na_regiao(painel, reg.caixa_macica, d, par.cobrimento)
+    mp, comb, _mn, _v = esforcos_na_regiao(proc, painel, reg.caixa, d)
+    eqs = capiteis_equivalentes(reg.caixa, [p for p in pilares if p[0] in reg.pilares])
+    v = max((esforcos_na_regiao(proc, painel, c, d)[3] for c in _vaos_entre(reg.caixa, list(eqs.values()))),
+            default=0.0)
+    r = dimensionar_direcao_macico(d, mp, 0.0, v, painel.h, dd_, as_nerv, b - a, par, encosta, m_neg_lim, comb)
+    g0, g1 = painel.faces(d)
+    e0, e1 = painel.eixos(d)
+    la, lb_ = painel.lados_da_direcao(d)
+    for nome, c in sorted(eqs.items()):
+        ct0, ct1 = (c[1], c[3]) if d == "x" else (c[0], c[2])
+        cu0, cu1 = (c[0], c[2]) if d == "x" else (c[1], c[3])
+        ru0, ru1 = (x0, x1) if d == "x" else (y0, y1)
+        perfil = perfil_momento_faixa(proc, painel, ct0, ct1, d)
+        mn = max((m for u, m, _p in perfil if cu0 - 1e-6 <= u <= cu1 + 1e-6), default=0.0)
+        rp = dimensionar_direcao_macico(d, 0.0, mn, 0.0, painel.h, dd_, 0.0, b - a, par, False, m_neg_lim, comb,
+                                        nome)
+        if rp.negativo is None:
+            continue
+        negativo_sobre_pilar(rp, perfil, cu0, cu1, sec, painel.h, par,
+                             faces=(abs(cu0 - ru0) <= 1e-6, abs(cu1 - ru1) <= 1e-6))
+        na, nb = rp.negativo_de
+        na = e0 - (painel.apoios[la].b / 2 - painel.apoios[la].cobrimento) if na < g0 else na
+        nb = e1 + (painel.apoios[lb_].b / 2 - painel.apoios[lb_].cobrimento) if nb > g1 else nb
+        r.negativos_pilar.append(NegativoPilar(nome, c, mn, rp.negativo, (na, nb), (ct0, ct1), rp.md_nervura_face,
+                                               rp.as_nervura_face, list(rp.avisos)))
+        r.avisos += [f"sobre o {nome}: {x}" for x in rp.avisos]
+        r.m_neg = max(r.m_neg, mn)
+    return r
+
+
 def dimensionar_regioes(painel, nervura, nervuras: dict, secoes: dict, par: dm.ParametrosLaje, proc,
                         m_neg_lim: float = MACICO_M_NEG_LIM, pilares=()) -> list:
     """As regiões maciças (capitéis) da nervurada: apoiada em vigas (D-502) ou sobre pilar sem viga (L.10n4, D-503:
@@ -833,7 +945,16 @@ def dimensionar_regioes(painel, nervura, nervuras: dict, secoes: dict, par: dm.P
         caixa = caixa_do_capitel(contorno)
         reg = RegiaoMacica(k, caixa, painel.h, pilares=pilares_na_caixa(pilares, caixa),
                            caixa_macica=caixa_ate_as_cubetas(nervura, caixa, painel))
+        # L.10n5 (D-504): faixa maciça (vários pilares, ou um pilar numa região maior que o capitel equivalente dele):
+        # um negativo por pilar; o capitel de um pilar só segue a D-503
+        faixa_macica = proc is not None and bool(reg.pilares) and (len(reg.pilares) > 1 or any(
+            max(abs(p - q) for p, q in zip(c, caixa)) > 1e-6
+            for c in capiteis_equivalentes(caixa, [p for p in pilares if p[0] in reg.pilares]).values()))
         for d in ("x", "y"):
+            if faixa_macica:
+                reg.direcoes[d] = _regiao_com_varios_pilares(painel, reg, d, pilares, nervuras, secoes, par, proc,
+                                                             m_neg_lim)
+                continue
             x0, y0, x1, y1 = caixa
             t0, t1 = (y0, y1) if d == "x" else (x0, x1)
             u0, u1 = (x0, x1) if d == "x" else (y0, y1)
@@ -864,10 +985,54 @@ def dimensionar_regioes(painel, nervura, nervuras: dict, secoes: dict, par: dm.P
     return saida
 
 
-def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float) -> list:
+def _na_borda_livre(painel, d: str, a: float, b: float, cobrimento: float) -> tuple[bool, bool]:
+    """As pontas (a, b) da barra na `direcao` que chegam a uma borda livre (até um cobrimento dela)?"""
+    g0, g1 = painel.faces(d)
+    la, lb = painel.lados_da_direcao(d)
+    return (painel.apoios[la].livre and a <= g0 + cobrimento + 1e-3,
+            painel.apoios[lb].livre and b >= g1 - cobrimento - 1e-3)
+
+
+def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float, retorno_h: float = 2.0,
+                  fck: float | None = None) -> list:
     """`armacao.PosicaoLaje` das complementares (embaixo) e dos negativos (em cima) das regiões maciças, retas,
-    distribuídas na largura da região (D-502), que vai até a face das cubetas em volta (pedido de 28/11/2026)."""
+    distribuídas na largura da região (D-502), que vai até a face das cubetas em volta (pedido de 28/11/2026). L.10n5
+    (pedido do Eng. Rodrigo, 28/11/2026): o negativo que chega na borda livre dobra para baixo até o cobrimento de
+    baixo (h − 2c) e volta para dentro junto da face de baixo. Retorno pela NBR 6118, 20.2 e figura 20.1 (bordas livres):
+    ≥ 2h e ≥ ℓb (9.4.2.4, boa aderência, embaixo); `retorno_h`·h é o critério `lajes_borda_livre_retorno` (mínimo 2,
+    D-504 item 9)."""
+    from estructo.concreto import ancoragem as anc
+    h = dim.painel.h
+    perna = am._cm(h - 2 * cobrimento)
+
+    def volta_de(bitola):
+        lb = anc.lb(fck, bitola) / 1000.0 if fck else 0.0
+        return am._cm(max(max(retorno_h, 2.0) * h, lb))
+
+    def com_dobras(cam, d, a, b):
+        if cam.face != dm.SUPERIOR:
+            return [0, am._cm(b - a), 0], (0, 0)
+        pa, pb = _na_borda_livre(dim.painel, d, a, b, cobrimento)
+        volta = volta_de(cam.bitola)
+        return [perna if pa else 0, am._cm(b - a), perna if pb else 0], (volta if pa else 0, volta if pb else 0)
     saida = []
+
+    def nas_bordas(cam, d, a, b, retornos, nt0, nt1, f0, f1):
+        """As 2 barras retas ao longo da borda livre (uma em cada canto do U, figura 20.1), mesma bitola do U, de um
+        cobrimento da face da laje (ou do fim da faixa do U) ao outro, na direção da borda."""
+        outra = "y" if d == "x" else "x"
+        e0, e1 = max(nt0, f0 + cobrimento), min(nt1, f1 - cobrimento)
+        if e1 - e0 <= 1e-6:
+            return
+        for u, tem in ((a, retornos[0]), (b, retornos[1])):
+            if not tem:
+                continue
+            def pt(v):
+                return (u, v) if d == "x" else (v, u)
+            meio = pt(0.5 * (e0 + e1))
+            fx = am.Faixa([pt(e0), pt(e1)], meio, meio, 2, "", outra, outra)
+            saida.append(am.PosicaoLaje(0, PAPEL_BORDA_LIVRE, dm.SUPERIOR, outra, cam.bitola, 0.0,
+                                        [0, am._cm(e1 - e0), 0], [fx]))
     for reg in dim.regioes:
         x0, y0, x1, y1 = reg.caixa_macica or reg.caixa
         for d, r in reg.direcoes.items():
@@ -885,15 +1050,33 @@ def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float) -> list:
                     u0, u1 = (x0, x1) if d == "x" else (y0, y1)
                     a, b = u0 + cobrimento, u1 - cobrimento
                 rep = _alinhamento_entre_nervuras(coords, t0, t1)
-                faixa = _faixa_da_regiao(d, a, b, t0, t1, cam.espacamento, rep, 0.12)
-                pos = am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [0, am._cm(b - a), 0],
-                                     [faixa])
-                igual = next((q for q in saida if (q.papel, q.direcao, q.bitola, q.espacamento, q.trechos)
-                              == (pos.papel, pos.direcao, pos.bitola, pos.espacamento, pos.trechos)), None)
+                trechos, retornos = com_dobras(cam, d, a, b)
+                # a linha da distribuição longe da borda livre (lá ficam o U e as barras da borda, L.10n5)
+                faixa = _faixa_da_regiao(d, a, b, t0, t1, cam.espacamento, rep,
+                                         0.88 if retornos[0] and not retornos[1] else 0.12)
+                pos = am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa],
+                                     retornos=retornos)
+                igual = next((q for q in saida if (q.papel, q.direcao, q.bitola, q.espacamento, q.trechos, q.retornos)
+                              == (pos.papel, pos.direcao, pos.bitola, pos.espacamento, pos.trechos, pos.retornos)),
+                             None)
                 if igual is not None:
                     igual.faixas.append(faixa)
                 else:
                     saida.append(pos)
+                if any(retornos):
+                    nas_bordas(cam, d, a, b, retornos, t0, t1, f0, f1)
+            for np_ in r.negativos_pilar:             # L.10n5 (D-504): um negativo por pilar da faixa maciça
+                cam = np_.negativo
+                a, b = np_.de
+                nt0, nt1 = max(np_.faixa[0], t0), min(np_.faixa[1], t1)
+                rep = _alinhamento_entre_nervuras(coords, nt0, nt1)
+                trechos, retornos = com_dobras(cam, d, a, b)
+                faixa = _faixa_da_regiao(d, a, b, nt0, nt1, cam.espacamento, rep,
+                                         0.88 if retornos[0] and not retornos[1] else 0.12)
+                saida.append(am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa],
+                                            retornos=retornos))
+                if any(retornos):
+                    nas_bordas(cam, d, a, b, retornos, nt0, nt1, f0, f1)
     return saida
 
 
@@ -1110,7 +1293,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
     if par.negativo_de_borda:
         for d in ("x", "y"):
             for lado in painel.lados_da_direcao(d):
-                if painel.apoios[lado].vizinha_id:
+                if painel.apoios[lado].vizinha_id or painel.apoios[lado].livre:    # borda livre: sem negativo (D-504)
                     continue
                 res.negativos.append(tl.negativo(painel, lado, d, mom.negativo.get(lado, 0.0),
                                                  secoes[d].como_vigota(), par, borda=True))

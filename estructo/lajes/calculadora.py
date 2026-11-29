@@ -11,9 +11,11 @@ continuidade; as vigas entram sem peso próprio (só a rigidez), porque o que se
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 CONTINUIDADES = ("vizinha", "engaste")
+FACE_POSITIVA, FACE_NEGATIVA = "inferior", "superior"     # = lajes.dimensionamento.INFERIOR / SUPERIOR
 
 
 @dataclass
@@ -101,8 +103,66 @@ def modelo(d: DadosLajeIsolada):
     return proj, ed, ter, laje
 
 
-def calcular(d: DadosLajeIsolada):
-    """`lajes.processamento.LajeProcessada` da laje (painel, momentos, dimensionamento, armação ou erro)."""
+@dataclass
+class LajeIsoladaResolvida:
+    """O pavimento provisório processado: a laje da calculadora (`laje`, `lajes.processamento.LajeProcessada`) e o
+    edifício de onde ela saiu, para desenhar as plantas com o mesmo módulo do modelo."""
+    projeto: object
+    edificio: object
+    pavimento: object
+    laje: object
+
+
+def resolver(d: DadosLajeIsolada) -> LajeIsoladaResolvida:
     from estructo.lajes import processamento as lp
     proj, ed, ter, laje = modelo(d)
-    return lp.processar_pavimento(proj, ed, ter.id).lajes[laje.id]
+    return LajeIsoladaResolvida(proj, ed, ter, lp.processar_pavimento(proj, ed, ter.id).lajes[laje.id])
+
+
+def calcular(d: DadosLajeIsolada):
+    """`lajes.processamento.LajeProcessada` da laje (painel, momentos, dimensionamento, armação ou erro)."""
+    return resolver(d).laje
+
+
+def _so_a_laje(ed, pav, lp):
+    """Cópias rasas do edifício e do pavimento só com a laje da calculadora, as vigas do contorno dela e os pilares dos
+    cantos (para a forma de fundo das plantas); o pavimento leva o nome da laje, que vai para o título."""
+    import copy
+    pa = lp.painel
+    cantos = [(x, y) for x in (pa.x0, pa.x1) for y in (pa.y0, pa.y1)]        # eixos das vigas do contorno
+    pilares = sorted(ed.pilares, key=lambda p: min(math.dist((p.x, p.y), c) for c in cantos))[:4]
+    nos = {(round(p.x, 6), round(p.y, 6)) for p in pilares}
+    pav2 = copy.copy(pav)
+    pav2.nome = lp.nome
+    pav2.vigas = [v for v in pav.vigas if all((round(q[0], 6), round(q[1], 6)) in nos for q in v.pontos)]
+    pav2.lajes = [la for la in pav.lajes if la.id == lp.laje_id]
+    ed2 = copy.copy(ed)
+    ed2.pilares = pilares
+    ed2.pavimentos = [pav2 if p.id == pav.id else p for p in ed.pavimentos]
+    return ed2, pav2
+
+
+def plantas(r: LajeIsoladaResolvida) -> list:
+    """Plantas de armação positiva e negativa da laje da calculadora (`documento` «armadura_laje»), pelo MESMO
+    `aplicacoes.laje_desenho.documento` das plantas do pavimento: forma de fundo, uma barra representativa por faixa,
+    chamadas, padrão de armação e escala dos critérios das lajes. Só a laje da calculadora entra no desenho, com as
+    quatro vigas e os quatro pilares do contorno dela: as vizinhas dos lados contínuos são hipótese de cálculo, então
+    nem a armadura nem a forma delas aparecem (o negativo de continuidade passa da viga comum, como na planta do
+    pavimento). Título «<nome da laje> - Armadura positiva». Laje com erro: lista vazia."""
+    from estructo import criterios as cr
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.lajes import dimensionamento as dm
+    lp = r.laje
+    if lp is None or not lp.ok:
+        return []
+    ed, pav = r.edificio, r.pavimento
+    crit = getattr(r.projeto, "criterios", ()) or ()
+    escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, ed.norma, edificio=ed.id,
+                                      pavimento=pav.id).valor).split(":")[1])
+    titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, ed.norma, edificio=ed.id, pavimento=pav.id).valor)
+    ed, pav = _so_a_laje(ed, pav, lp)
+    docs = []
+    for face in (dm.INFERIOR, dm.SUPERIOR):  # positiva primeiro, como no TQS
+        if any(p.face == face for p in lp.armacao.posicoes):
+            docs.append(ld.documento(ed, pav, [lp], face, escala, titulos))
+    return docs

@@ -2450,5 +2450,7 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
 - [x] PG.18 Busca do arranjo do pilar retangular: o arranjo que falha para na primeira seção que não passa, sem
   calcular os aproveitamentos seguintes do mesmo N (10 lances do edifício de teste sem vento: 129 para 62 s, mesmo
   resultado)
+- [x] PG.19 Opção da envoltória mínima do pilar retangular pelos 8 vértices do octógono circunscrito à elipse
+  (critério `pilares_envoltoria_minima_pontos`, padrão «Elipse com 24 pontos»; D-982): 10 lances de 55 para 31 s
 - [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
   iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit

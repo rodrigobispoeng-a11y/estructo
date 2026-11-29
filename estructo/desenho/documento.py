@@ -87,6 +87,14 @@ class ObjetoDesenho:
     conjunto: str = ""
 
 
+def posicao_travada(o: ObjetoDesenho, travadas) -> bool:
+    """T.7: o objeto é de uma posição (N) travada: o ferro pela marca, os textos e faixas pelo conjunto («N3|N4»)."""
+    if o.ferro is not None and o.ferro.marca in travadas:
+        return True
+    chaves = {k for k in (o.conjunto or "").split("|") if k}
+    return any(k == f"N{n}" for k in chaves for n in travadas)
+
+
 def geometria(o: ObjetoDesenho):
     """A primitiva que desenha o objeto: a própria, ou o eixo do ferro como polilinha (as curvas das dobras ficam para
     o desenho do ferro, P.3d2). None para anotação."""
@@ -130,6 +138,11 @@ class DocumentoDesenho:
     # pedido de 25/11/2026: a folha de onde o detalhe foi tirado (tarja «Desenho fora do projeto»), para o botão direito
     # «Voltar para a folha de origem» na árvore; vazio quando o detalhe está numa folha ou nunca esteve
     folha_de_origem: str = ""
+    # T.7 (29/11/2026): o detalhe com a armadura importada do TQS levado ao editor (`tqs.editor.levar_ao_editor`):
+    # {"tipo": "viga"..., "elemento": id, "face": "", "posicoes": [N conferidas], "travadas": [N divergentes]}.
+    # As posições conferidas viram ferros livres do editor (origem "tqs"); as divergentes (T.6b) continuam travadas
+    # (`editaveis` não as entrega). Vazio = detalhe do cálculo do Estructo ou do TQS ainda travado inteiro
+    tqs_editor: dict = field(default_factory=dict)
 
     @property
     def tabela_camadas(self) -> str:
@@ -145,9 +158,10 @@ class DocumentoDesenho:
         return [o for o in self.objetos if o.nivel in ligados]
 
     def editaveis(self) -> list[ObjetoDesenho]:
-        """Os que a seleção pode pegar: nível visível e não travado."""
+        """Os que a seleção pode pegar: nível visível e não travado, fora das posições travadas do TQS (T.7)."""
         livres = {n.numero for n in self.niveis if n.visivel and not n.travado}
-        return [o for o in self.objetos if o.nivel in livres]
+        travadas = set((self.tqs_editor or {}).get("travadas") or ())
+        return [o for o in self.objetos if o.nivel in livres and not (travadas and posicao_travada(o, travadas))]
 
 
 # --- validação ------------------------------------------------------------------------------------------------------
@@ -189,6 +203,10 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
         erros.append("pasta do documento deve ser texto")
     if not isinstance(doc.folha_de_origem, str):
         erros.append("folha de origem do documento deve ser texto")
+    te = doc.tqs_editor
+    if not isinstance(te, dict) or (te and not all(
+            isinstance(te.get(k), list) and all(_inteiro(n) and n >= 1 for n in te[k]) for k in ("posicoes", "travadas"))):
+        erros.append("detalhe do TQS no editor: posições e travadas são listas de N")
     if doc.verificacao not in ESTADOS_VERIFICACAO:
         erros.append(f"verificação do documento: uma de {', '.join(ESTADOS_VERIFICACAO)}")
     if not isinstance(doc.aplicacao, dict):

@@ -2224,9 +2224,18 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     importado, no «Conferir com o Estructo» (tolerância PROVISÓRIA da D-797, a resolução da listagem, a aprovar no
     G11T); as 27 sapatas e as três pranchas de fundação do Guilherme-Anna ficam dentro dela; lajes pelo título da
     listagem. A tabela é a da listagem `_TB.LST` do TQS, não a do DXF
-- [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
+- [x] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório
+  - (29/11/2026) «TQS › Levar ao editor» (`tqs.editor.levar_ao_editor`, um desfazer): o ferro da posição conferida ganha
+    `Ferro.origem = "tqs"` e fica livre no editor; a divergente fica travada (`DocumentoDesenho.tqs_editor["travadas"]`,
+    fora do `editaveis`); sem tabela do TQS recusa. O detalhe passa a «Editada»: o Detalhar/Processar não o refaz nem o
+    apaga; «Refazer pelo cálculo» e «Liberar armadura do TQS» tiram a marca. No editor, só as ferramentas de desenho
+    ficam livres (as que refazem a viga ou o pilar pelo cálculo seguem travadas). Guilherme-Anna: 27 sapatas (54 posições)
+    e 12 vigas do 02-TERREO (48 posições; 22 travadas, ver T.5N2d e D-1010)
+  - [ ] T.5N2d Vigas importadas do Guilherme-Anna que divergem da tabela do TQS: marcas do TQS trocadas no detalhe
+    (V202 N4/N5, V216 N9/N10, V219 N8–N10; posição que falta, V202 N10, V216 N12, V219 N13), aço por posição do estribo
+    (V204 e V215 têm estribos ø5 CA-60 e ø6,3 CA-50: o detalhe não sai) e o C do estribo (D-1010)
 - [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
   as camadas do Estructo, marcado «desenho importado, sem ferro inteligente»; aço no resumo só pelo declarado na tabela
   do TQS, marcado; comando para promover a ferros depois de corrigir as pendências

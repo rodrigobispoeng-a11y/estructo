@@ -87,6 +87,7 @@ class ComandosModelador:
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
+        r.definir_acao("bim.levar_tqs_editor", self.levar_tqs_editor)      # T.7 (29/11/2026)
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
         r.definir_acao("bim.trazer_tqs", self.trazer_do_tqs)                     # T.11f (27/11/2026)
@@ -587,6 +588,30 @@ class ComandosModelador:
                 "processamento global, pilares e fundações do Estructo saem com a armação de partida.")
         linhas = linhas_da_conferencia(confs) + [("Aviso", a) for a in avisos]
         self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
+        return True
+
+    def levar_tqs_editor(self) -> bool:
+        """TQS › Levar ao editor (T.7): as posições do TQS conferidas com a tabela de ferros dele viram ferros do editor
+        em todos os detalhes do edifício (`tqs.editor.levar_ao_editor`, um desfazer); o relatório por detalhe."""
+        from estructo.modelo import comandos as cm
+        from estructo.tqs.editor import levar_ao_editor
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Levar ao editor: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        try:
+            res = levar_ao_editor(e)
+        except cm.ComandoRecusado as erro:
+            self.avisar(str(erro), 8000)
+            return False
+        if not j._executar_dominio(res.diferenca):
+            return False
+        nota = (f"{res.detalhes} detalhe(s), {res.posicoes} posição(ões) no editor com origem «importado do TQS»; "
+                f"{res.travadas} travada(s) por divergir da tabela de ferros do TQS (Central de avisos, TQS-TAB). "
+                "O Processar não refaz esses detalhes; «Refazer pelo cálculo» ou «Liberar armadura do TQS» tiram a "
+                "marca.")
+        self.mostrar_consulta(f"Levar ao editor: {e.nome}", res.linhas, nota)
         return True
 
     def escolher_pasta_ida(self) -> str:

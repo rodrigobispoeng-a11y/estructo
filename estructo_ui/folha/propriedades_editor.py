@@ -101,6 +101,10 @@ class PainelPropriedades(QGroupBox):
     def _ferro(self, o) -> None:
         from estructo.desenho.ferros import BITOLAS
         f = o.ferro
+        if getattr(f, "origem", "") == "tqs":            # T.7: posição do TQS levada ao editor
+            origem = QLabel("importado do TQS")
+            origem.setObjectName("propOrigem")
+            self.form.addRow("Origem", origem)
         marca = QSpinBox()
         marca.setObjectName("propMarca")
         marca.setRange(0, 999)

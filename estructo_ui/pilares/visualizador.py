@@ -32,7 +32,7 @@ CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da sup
 MODOS_3D = (("envoltoria", "Envoltória (cores por N)"), ("combinacao", "Combinação (planos de corte)"))
 UNIDADES = {"tf": (1.0 / KN_POR_TF, "tf", "tf·m"), "kN": (1.0, "kN", "kN·m")}
 AVISO_TQS = "Resultado ainda não validado."
-DETALHE_TQS = "A validação é o item U.8 do roteiro e faz parte do gate G10P; até lá, o resultado não é declarado validado."
+DETALHE_TQS = "Resultado ainda não validado contra o TQS: use para conferência."
 
 
 def _fmt(v: float, casas: int = 2) -> str:

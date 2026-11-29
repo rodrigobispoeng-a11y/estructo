@@ -135,7 +135,7 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("dfs_fim", "DFS no fim (rampa)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
                 obrigatorio=False, ajuda="Desnível do topo no ponto final da viga, mesma convenção do DFS. Em branco, "
                 "a viga é horizontal; preenchido, a viga é inclinada (rampa) e o detalhe sai inclinado, em verdadeira "
-                "grandeza. A força normal da rampa não é considerada (D-417)."),
+                "grandeza. A força normal da rampa não é considerada."),
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
     Propriedade("excentricidade", "Excentricidade", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
     Propriedade("mesa", "Mesa colaborante", "Modelo", ESCOLHA, opcoes=_opcoes(el.MESA_COLABORANTE)),
@@ -513,10 +513,10 @@ AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do 
                          "degrau (na vertical), ela é aumentada e o painel avisa.")
 
 
-AJUDA_ESPESSURA_ESCADA = ("K.10o (padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
+AJUDA_ESPESSURA_ESCADA = ("(padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
                           "face inferior, na perpendicular à laje. <b>Plissada</b>: a da laje dobrada. <b>Espinha de "
                           "peixe e balanço</b>: a do degrau (placa; com espelho o degrau é maciço).")
-AJUDA_PATAMAR = ("K.10n: patamar no meio do lance (todos os tipos; na espinha e no balanço a viga fica reta sob "
+AJUDA_PATAMAR = ("Patamar no meio do lance (todos os tipos; na espinha e no balanço a viga fica reta sob "
                  "ele). <b>Altura</b> do piso acabado de partida até o "
                  "topo do patamar, no topo de um degrau (múltiplo do espelho); 0 = sem patamar. <b>Comprimento</b> ao "
                  "longo da linha de subida (os pisos ficam com o resto) e <b>espessura</b> da laje dele.")
@@ -565,7 +565,7 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("piso", "Piso", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=2),
     Propriedade("ajuste_piso", "Piso de ajuste", "Degraus", ESCOLHA, opcoes=_opcoes(el.AJUSTES_PISO),
-                ajuda="K.10l: a sobra da linha de subida (L − (n − 2) × piso) vai para este piso; os outros ficam com o "
+                ajuda="A sobra da linha de subida (L − (n − 2) × piso) vai para este piso; os outros ficam com o "
                       "piso informado."),
     Propriedade("piso_ajuste", "Piso de ajuste: largura", "Degraus", CALCULADO, calcular=lambda o: o.get("piso_ajuste")),
     Propriedade("espelhos", "Espelhos", "Degraus", CALCULADO, calcular=lambda o: o.get("espelhos")),
@@ -718,19 +718,19 @@ AJUDA_SECAO_MURO = ("Seção em L do muro (convenção do MuroCalc). <b>H</b> al
 
 AJUDA_INTEGRADO_MURO = ("Sim: o muro entra no pórtico e na grelha do edifício e recebe os esforços das vigas, pilares e "
                         "lajes apoiados nele (contenção de subsolo, garagem). Não: o muro é dimensionado isolado, sem "
-                        "afetar o pórtico (D-270).")
+                        "afetar o pórtico.")
 
 # P.6c7: solo e empuxo do muro, sobreposição do edifício (Dados do edifício › Empuxo); vazio = o do edifício
 AJUDA_EMPUXO_MURO = ("Solo do aterro e sobrecarga deste muro. <b>Vazio</b> = o valor do edifício (Dados do edifício, aba "
                      "Empuxo); preencha só o que difere. O empuxo é um caso permanente e a sobrecarga um caso variável, "
-                     "montados pela Análise (D-193).")
-AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro (P.6c8): <b>σadm</b> do solo sob a base e o "
+                     "montados pela Análise.")
+AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro: <b>σadm</b> do solo sob a base e o "
                        "<b>φ'</b> do solo de fundação, com o atrito na base tg(2/3·φ') (Das, cap. 8, como o MuroCalc). "
                        "Sem padrão no edifício: vazio = a informar, e o dimensionamento recusa o muro.")
-AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (P.6c8, motor do MuroCalc): <b>β</b> do "
+AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (motor do MuroCalc): <b>β</b> do "
                      "terrapleno (0 = horizontal; até o φ' do aterro); <b>solo à frente</b>, do fundo da base, com os "
                      "parâmetros do aterro; <b>passivo</b> desse solo no deslizamento (reduzido por 2,0); "
-                     "<b>drenagem eficaz</b> (padrão Sim, D-279): sem ela o aterro é calculado saturado; "
+                     "<b>drenagem eficaz</b> (padrão Sim): sem ela o aterro é calculado saturado; "
                      "<b>camadas</b> do aterro, de cima para baixo (vazio = homogêneo).")
 METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
 FUNDACAO_DIRETA, FUNDACAO_ESTACAS = "Direta", "Estacas"
@@ -744,7 +744,7 @@ CAMPOS_ESTACA = dict(estaca_tipo="tipo", estaca_diametro="diametro", estaca_espa
 # P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)
 AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo; marque a etapa em que ela ainda não "
                      "trava (cortina em balanço antes da laje): a Análise calcula essa etapa com o muro em balanço e "
-                     "usa a envoltória (D-193). Sem etapas, vale uma etapa única, travada.")
+                     "usa a envoltória. Sem etapas, vale uma etapa única, travada.")
 ACAO_ETAPAS_MURO = "etapas_muro"
 BOTOES_ETAPAS_MURO = ((ACAO_ETAPAS_MURO, "", "Etapas…"),)   # ícone vazio: o botão mostra o texto
 ACAO_CAMADAS_MURO = "camadas_muro"                               # P.6c8c2: a tabela abre em janelas/camadas_muro.py
@@ -940,7 +940,7 @@ AJUDA_TIRANTES_CORTINA = ("Linhas de tirantes da cortina (NBR 5629:2018), uma po
                           "terreno contido, inclinação, espaçamento, trechos livre e ancorado, aço e pré-carga. As fases "
                           "da escavação saem no cálculo: escava até a folga abaixo de cada linha (critério), instala e "
                           "desce. Sem linhas, a cortina é em balanço. Com lajes de subsolo travando, na fase final "
-                          "ficam as lajes e só os tirantes permanentes (D-688).")
+                          "ficam as lajes e só os tirantes permanentes.")
 # P.6h9: a janela de análise da cortina (diagramas de empuxo, esforços, deslocamento e reações por fase)
 ACAO_ANALISE_CORTINA = "analise_cortina"
 BOTOES_ANALISE_CORTINA = ((ACAO_ANALISE_CORTINA, "", "Análise…"),)
@@ -950,7 +950,7 @@ AJUDA_ANALISE_CORTINA = ("Abre a janela de análise da cortina, no estilo do vis
                          "estaca e característicos. A situação mostra se a cortina passa (todas as verificações do "
                          "motor atendem), passa com ressalvas (aviso ou verificação não feita) ou não passa, pelo último "
                          "cálculo desta sessão; muda a cortina, calcule de novo.")
-AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc, D-112)."
+AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc)."
 DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("tipologia", "Tipologia", "Estacas", ESCOLHA,
@@ -1209,7 +1209,7 @@ class AtributosCubeta:
 
 # P.6i3b: sapata e viga alavanca no painel. A base muda por B e L (o modo "dimensões" da janela, com o lado da divisa
 # mantido); tipo, abas e lado ficam na janela do lançamento (dois cliques). Tudo pelo comando `alterar`.
-AJUDA_FOLGA_SAPATA = ("Da face dos pilares à borda da plataforma do topo, na sapata chanfrada (D-277: padrão 5 cm, o "
+AJUDA_FOLGA_SAPATA = ("Da face dos pilares à borda da plataforma do topo, na sapata chanfrada (padrão 5 cm, o "
                       "mínimo construtivo).")
 DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -1234,7 +1234,7 @@ DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
                       "verificada (aviso SAP-03)."),
     Propriedade("profundidade", "Df (profundidade de apoio)", "Solo", NUMERO, grandeza="comprimento", minimo=0.0,
                 casas=3, obrigatorio=False,
-                ajuda="Do terreno à base da sapata: dá o reaterro sobre as abas na pressão no solo (D-278)."),
+                ajuda="Do terreno à base da sapata: dá o reaterro sobre as abas na pressão no solo."),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
 CALCULADOS_SAPATA = ("tipo", "pilares", "volume")

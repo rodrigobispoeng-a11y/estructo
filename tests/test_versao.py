@@ -168,3 +168,20 @@ def test_aviso_de_atualizacao_e_janela_sobre(qtbot, monkeypatch, tmp_path):
     assert sobre.rotulo_versao.text() == "0.1.400"
     assert [sobre.lista.topLevelItem(0).text(c) for c in range(3)] == ["14/11/2026", "P.6i3d5: cálculo da sapata",
                                                                         "#416"]
+
+
+# G15.1 (instalador): a cópia instalada não tem git; a versão vem do arquivo gravado no build.
+def test_versao_empacotada_tem_prioridade_sobre_o_git(tmp_path):
+    from estructo import versao as V
+    (tmp_path / "estructo").mkdir()
+    V.gravar_versao_empacotada(tmp_path / "estructo", V.Versao("0.1.706", "91e1e8a", "2026-11-28T15:00:00-04:00", True))
+    v = V.ler_versao(tmp_path)
+    assert (v.numero, v.commit, v.publicada) == ("0.1.706", "91e1e8a", True)
+
+
+def test_versao_empacotada_invalida_cai_no_git(tmp_path):
+    from estructo import versao as V
+    (tmp_path / "estructo").mkdir()
+    (tmp_path / "estructo" / V.ARQ_EMPACOTADA).write_text("{quebrado", encoding="utf-8")
+    assert V.ler_versao_empacotada(tmp_path / "estructo") is None
+    assert V.ler_versao(tmp_path).numero == f"{V.SERIE}.?"   # pasta sem git

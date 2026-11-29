@@ -37,8 +37,9 @@ from estructo_ui.tema import CORES
 
 UNIDADES = (("tf e tf·m", 1.0 / KN_POR_TF, "tf", "tf·m"), ("kN e kN·m", 1.0, "kN", "kN·m"))
 COLUNAS_CASOS = ("Caso", "Âng.", "CTot", "CHor", "M1", "M2", "γz", "α", "α1", "Situação")
-COLUNAS_COMB = ("Combinação", "Vento", "ψ", "CTot", "CHor", "M1", "M2", "FAVt", "γz cálculo", "Fator hor.", "α",
-                "Situação")
+COLUNAS_DESL = ("Caso", "Topo (cm)", "H/d", "H/1700 (cm)", "Entre pisos (cm)", "hi/850 (cm)", "Piso (m)", "Situação")
+COLUNAS_COMB = ("Combinação", "Vento", "ψ", "CTot", "CHor", "M1", "M2", "FAVt", "γz cálculo", "Fator hor.", "RM2M1",
+                "α", "Situação")
 
 
 def _num(v, casas=3) -> str:
@@ -55,9 +56,20 @@ def situacao_do_caso(ln: es.LinhaEstabilidade, limite: float) -> str:
 
 
 def situacao_da_combinacao(ln: es.LinhaCombinacao) -> str:
+    if any(a.startswith("S11-PDELTA-INSTAVEL") for a in ln.avisos):
+        return "instável na 2ª ordem (P-Δ)"
     if ln.fator is None:
-        return "γz acima de 1,3 ou não aplicável: exige P-Δ"
+        motivo = "γz não aplicável" if ln.gama_z is None else "γz acima de 1,3"
+        if ln.rm2m1 is not None:
+            return f"{motivo}: P-Δ (RM2M1 = {_num(ln.rm2m1)})"
+        return f"{motivo}: exige P-Δ"
     return "nós fixos: horizontais × 1" if ln.fator == 1.0 else f"horizontais × {_num(ln.fator, 3)}"
+
+
+def situacao_dos_deslocamentos(d: es.DeslocamentosEls) -> str:
+    v = d.verificacao
+    falhas = [n for n, ok in (("topo", v.ok_topo), ("entre pisos", all(p.ok for p in v.pisos))) if not ok]
+    return "atende H/1700 e hi/850" if not falhas else "excede: " + " e ".join(falhas)
 
 
 def suave(cor: str, fracao: float) -> QColor:
@@ -206,6 +218,10 @@ class JanelaEstabilidadeGlobal(QDialog):
                                      "cada grupo)"))
         self.combinacoes = self._tabela("tabelaCombinacoesVento", COLUNAS_COMB)
         col_t.addWidget(self.combinacoes, 3)
+        col_t.addWidget(self._titulo("Deslocamentos de serviço pelo vento (ELS, 13.3: 30 % do vento, inércia bruta; o "
+                                     "pior piso de cada caso)"))
+        self.deslocamentos = self._tabela("tabelaDeslocamentosEls", COLUNAS_DESL)
+        col_t.addWidget(self.deslocamentos, 2)
         divisor.addWidget(tabelas)
 
         direita = QSplitter(Qt.Orientation.Vertical)
@@ -256,6 +272,7 @@ class JanelaEstabilidadeGlobal(QDialog):
 
         self.casos.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self.combinacoes.currentItemChanged.connect(lambda item, _a: self._explicar(item))
+        self.deslocamentos.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self._preencher()
         self._atualizar_polar()
         primeira = self.combinacoes.topLevelItem(0) or self.casos.topLevelItem(0)
@@ -304,6 +321,7 @@ class JanelaEstabilidadeGlobal(QDialog):
             t.setHeaderLabels(rotulos)
         atual_caso = self.casos.currentIndex().row()
         atual_comb = self.combinacoes.currentIndex().row()
+        atual_desl = self.deslocamentos.currentIndex().row()
         self.casos.clear()
         for i, ln in enumerate(r.casos):
             a = ln.alfa
@@ -320,7 +338,8 @@ class JanelaEstabilidadeGlobal(QDialog):
         for i, ln in enumerate(r.combinacoes):
             item = QTreeWidgetItem((ln.combinacao, ln.caso_vento, _num(ln.psi_vento, 2), _num(ln.ctot * k, 1),
                                     _num(ln.chor * k, 2), _num(ln.m1 * k, 1), _num(ln.m2 * k, 2), _num(ln.favt),
-                                    _num(ln.gama_z), _num(ln.fator), _num(ln.alfa.valor if ln.alfa else None),
+                                    _num(ln.gama_z), _num(ln.fator), "—" if ln.rm2m1 is None else _num(ln.rm2m1),
+                                    _num(ln.alfa.valor if ln.alfa else None),
                                     situacao_da_combinacao(ln)))
             item.setData(0, Qt.ItemDataRole.UserRole, ("comb", i))
             item.setToolTip(0, ln.regra)
@@ -330,10 +349,23 @@ class JanelaEstabilidadeGlobal(QDialog):
             elif ln.fator != 1.0:
                 item.setForeground(len(COLUNAS_COMB) - 1, QBrush(QColor(CORES.ambar)))
             self.combinacoes.addTopLevelItem(item)
-        for t, linha in ((self.casos, atual_caso), (self.combinacoes, atual_comb)):
+        self.deslocamentos.clear()
+        for i, d in enumerate(r.deslocamentos):
+            v = d.verificacao
+            pior = max(v.pisos, key=lambda p: abs(p.relativo) / p.limite)
+            razao = f"H/{v.htot / abs(v.topo):.0f}" if abs(v.topo) > 1e-12 else "—"
+            item = QTreeWidgetItem((d.caso, _num(100 * v.topo), razao, _num(100 * v.limite_topo),
+                                    _num(100 * pior.relativo), _num(100 * pior.limite), _num(pior.cota, 2),
+                                    situacao_dos_deslocamentos(d)))
+            item.setData(0, Qt.ItemDataRole.UserRole, ("desl", i))
+            self._alinhar(item, len(COLUNAS_DESL) - 1)
+            if not v.ok:
+                item.setForeground(len(COLUNAS_DESL) - 1, QBrush(QColor(CORES.vermelho)))
+            self.deslocamentos.addTopLevelItem(item)
+        for t, linha in ((self.casos, atual_caso), (self.combinacoes, atual_comb), (self.deslocamentos, atual_desl)):
             if 0 <= linha < t.topLevelItemCount():
                 t.setCurrentItem(t.topLevelItem(linha))
-        atual = self.combinacoes.currentItem() or self.casos.currentItem()
+        atual = self.combinacoes.currentItem() or self.casos.currentItem() or self.deslocamentos.currentItem()
         if atual is not None:
             self._explicar(atual)
         textos = [a for a in r.avisos if not a.startswith("DESAPRUMO")]
@@ -361,15 +393,21 @@ class JanelaEstabilidadeGlobal(QDialog):
     def _explicar(self, item: QTreeWidgetItem | None) -> None:
         if item is None:
             return
-        outra = self.combinacoes if item.treeWidget() is self.casos else self.casos
-        outra.blockSignals(True)
-        outra.setCurrentItem(None)
-        outra.clearSelection()
-        outra.blockSignals(False)
+        for outra in (self.casos, self.combinacoes, self.deslocamentos):
+            if outra is item.treeWidget():
+                continue
+            outra.blockSignals(True)
+            outra.setCurrentItem(None)
+            outra.clearSelection()
+            outra.blockSignals(False)
         tipo, i = item.data(0, Qt.ItemDataRole.UserRole)
         _rot, k, uf, _um = UNIDADES[self.unidades.currentIndex()]
-        raiz = es.explicar_caso(self.relatorio.casos[i], (k, uf)) if tipo == "caso" else \
-            es.explicar_combinacao(self.relatorio.combinacoes[i], (k, uf))
+        if tipo == "caso":
+            raiz = es.explicar_caso(self.relatorio.casos[i], (k, uf))
+        elif tipo == "comb":
+            raiz = es.explicar_combinacao(self.relatorio.combinacoes[i], (k, uf))
+        else:
+            raiz = es.explicar_deslocamentos(self.relatorio.deslocamentos[i])
         self.explicacao.clear()
         self.explicacao.addTopLevelItem(self._no(raiz))
         self.explicacao.expandAll()

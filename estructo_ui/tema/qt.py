@@ -7,7 +7,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QIconEngine, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication
 
-from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_tema, folha_de_estilo, tema_atual
+from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_tamanho_texto, definir_tema, folha_de_estilo, tema_atual
 
 
 TRACO_PADRAO = "#1E2633"     # cor do traço dos SVG (o texto do tema claro)
@@ -85,11 +85,14 @@ def paleta_clara() -> QPalette:
     return paleta
 
 
-def aplicar_tema(app: QApplication, tema: str | None = None) -> None:
+def aplicar_tema(app: QApplication, tema: str | None = None, tamanho_texto: str | None = None) -> None:
     """Aplica o tema escolhido no Estructo (claro por padrão, escuro pela aba Ver, VIS-02). A escolha é
-    do Estructo, não do Windows: com o Windows em modo escuro, o tema claro continua claro."""
+    do Estructo, não do Windows: com o Windows em modo escuro, o tema claro continua claro. `tamanho_texto`
+    (IU.3): Pequeno, Médio ou Grande, das Configurações."""
     if tema is not None:
         definir_tema(tema)
+    if tamanho_texto is not None:
+        definir_tamanho_texto(tamanho_texto)
     escuro = tema_atual() == "escuro"
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark if escuro else Qt.ColorScheme.Light)
     app.setStyle("Fusion")  # base neutra e igual em todas as máquinas; a QSS faz o resto

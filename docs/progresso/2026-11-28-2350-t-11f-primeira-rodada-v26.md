@@ -46,3 +46,5 @@ copia também as pastas antigas dele (Fundacao, TERREO, SUPERIOR, PILAR).
   No LDF a ponta da V20 saiu «B» (apoia), mas o mesmo nó na V4 ficou «N» (indefinido), não «cruzamento»: o script só
   marcava nós «cruzamento». Agora marca também os indefinidos, e o encontro em T (uma termina no meio da outra) vai sem
   precisar de escolha. Os X sem escolha (V5 × V20, V6 × V20) seguem pendentes pela D-990.
+- 5ª rodada: P6, P7, P10 e P11 ficaram com seção constante até o Reservatório. A seção nova agora é criada com a
+  última planta do próprio trecho, e a última planta das duas seções é gravada explicitamente (`sectionLastFloor`).

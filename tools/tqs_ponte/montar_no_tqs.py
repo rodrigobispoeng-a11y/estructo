@@ -338,11 +338,16 @@ class Montador:
         if col is None:
             raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")
         antes = col.ColumnNumSections()
-        s = col.ColumnCreateSection(k, fins[k - 1])        # devolve a ColumnSection criada
+        s = col.ColumnCreateSection(k, ate)                # devolve a ColumnSection criada
         if col.ColumnNumSections() != antes + 1 or not s:
             raise RuntimeError(f"pilar {nome}: o TQS não criou a seção de {de} a {ate} (seções antes {antes}, depois "
                                f"{col.ColumnNumSections()}); lance esse trecho à mão")
         fins.append(ate)
+        # 4ª rodada na V26 (29/11/2026): com lastfloor = fim do trecho de baixo a seção nova não pegou planta nenhuma e
+        # o pilar ficou com seção constante. Grava a última planta das duas seções (ColumnSection.sectionLastFloor tem
+        # leitura e gravação no pacote TQS, BASME_SECPIL_PLAMORRE_DEF).
+        col.ColumnGetSection(k - 1).sectionLastFloor = fins[k - 1]
+        s.sectionLastFloor = ate
         geo = s.columnGeometry
         geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
         geo.sectionB1 = b
@@ -353,7 +358,7 @@ class Montador:
         ultimas = []
         for i in range(col.ColumnNumSections()):
             try:
-                ultimas.append(str(col.ColumnGetSection(i).sectionLastFloor()))
+                ultimas.append(str(col.ColumnGetSection(i).sectionLastFloor))
             except Exception:                       # noqa: BLE001 — só para o log
                 ultimas.append("?")
         self.log(f"  pilar {nome}: seção {k + 1} de {de} a {ate} ({b:g} × {h:g}); seções até {', '.join(ultimas)}")

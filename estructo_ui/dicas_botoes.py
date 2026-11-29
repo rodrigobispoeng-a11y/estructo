@@ -116,6 +116,8 @@ DICAS_BOTOES = {
                                  "alvenaria).",
     "lajes.apagar_enchimentos": "Apaga todos os enchimentos da laje escolhida. " + CTRL_Z,
     "lajes.capiteis": 'Clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo dele saem.',
+    "lajes.capitel_poligonal": 'Clique os vértices do capitel em L, T, U ou cruz (lados paralelos às nervuras) e '
+                               'Enter; os enchimentos debaixo dele saem.',
     "lajes.nervuras": 'Clique o início e o fim da nervura dentro da laje nervurada; os enchimentos que a linha atravessa saem.',
     "lajes.copiar_nervuras": 'Clique a laje de origem e depois a de destino: o destino fica com a fôrma, a capa e o ângulo da origem.',
     "lajes.radier": 'Clique dois cantos opostos do radier na planta de fundação; a espessura vem dos critérios de modelagem.',
@@ -149,6 +151,8 @@ DICAS_BOTOES = {
     "analise.diagramas": "Diagramas de momento da grelha do pavimento, por combinação.",
     "analise.deformada": "Deformada (flechas) da grelha do pavimento, por combinação.",
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",
+    "analise.relatorios": "Relatórios do último processamento: validação e aceite por grupo (vigas, pilares, lajes, "
+                          "fundações, muros), com aproveitamento e taxas; clique para descer ao elemento e ao lance.",
     "analise.diagramas_viga": "M, V, T e flecha da viga escolhida, por combinação, com os apoios alinhados. Processa "
                               "a grelha se ainda não houver.",
     # --- Dimensionamento ----------------------------------------------------------------------------------------------
@@ -183,6 +187,9 @@ DICAS_BOTOES = {
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
     "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
                         "sanitário, elétrica…) na mesma origem da estrutura.",
+    "bim.interferencias": "Confere a estrutura contra os IFC das outras disciplinas (tubos, dutos, eletrocalhas, "
+                          "paredes) e cria uma anotação de compatibilização para cada interferência nova, com a "
+                          "marcação no ponto, na disciplina do IFC.",
     "bim.exportar_ifc": "Grava a estrutura em IFC4 (pilares, vigas, lajes, sapatas, blocos e estacas como sólidos "
                         "cortados na face, um andar por pavimento e a origem compartilhada) para federar com a "
                         "arquitetura e as instalações no Revit, Navisworks, Solibri ou Trimble Connect.",

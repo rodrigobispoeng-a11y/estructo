@@ -306,6 +306,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                         _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                            palavras=("cubetas", "limpar")))),
             GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
+                                                _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",
+                                                   palavras=("capitel em L", "capitel em cruz", "região maciça")),
                                                 _p("lajes.nervuras", "Inserir nervuras", "nervuras"),
                                                 _p("lajes.copiar_nervuras", "Copiar formas de nervura", "copiar_nervuras"))),
             GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier", palavras=("estacas do radier",)),)),
@@ -478,6 +480,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                        _p("analise.reacoes", "Reações", "reacoes"),
                                        _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",
                                           palavras=("viga isolada", "esforços da viga", "combinação")))),
+            # R.1 (28/11/2026): janela única de relatórios (validação por grupo, resumo estrutural e de materiais)
+            GrupoRibbon("Relatório", (_g("analise.relatorios", "Relatórios", "relatorios",
+                                         palavras=("validar", "conferir", "aproveitamento", "taxa de armadura",
+                                                   "resumo estrutural", "RESDES", "relatório de pilares")),)),
         )),
         AbaRibbon("Estabilidade", (
             GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "estabilidade",
@@ -573,6 +579,9 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Coordenação", (GrupoRibbon("Coordenação", (_g("bim.compatibilizacao", "Compatibilização",
                                                                   "compatibilizacao",
                                                                   palavras=("EST × HID", "EST × ARQ", "interferências")),
+                                                               # 28/11/2026: estrutura × IFC das disciplinas
+                                                               _p("bim.interferencias", "Interferências", "interferencia",
+                                                                  palavras=("clash", "conflitos", "tubos", "furos")),
                                                                _g("bim.bcf", "BCF", "bcf",
                                                                   palavras=("conflitos", "coordenação")),
                                                                # 27/11/2026: capturas e anotações entram sozinhas

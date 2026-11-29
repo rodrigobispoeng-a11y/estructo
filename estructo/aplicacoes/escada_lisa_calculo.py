@@ -26,12 +26,29 @@ calculadora isolada (Ferramentas › Calculadora › Escada) mostra e que o deta
    permanente g + ψ2·q (Tabela 11.2; ψ2 = 0,3 residencial), seção de 1 m × h, (EI)eq de Branson com Mr = 1,5·fctm·Ic/yt,
    αe = Es/Ecs (D-291), agregado granito, fluência com ξ(t0) de t0 = 1 mês (αf = 2 − ξ(t0), sem As′); a viga
    equivalente é horizontal, de vão ℓ + ℓp em projeção, com β da deformada das cargas por trecho; limite ℓ/250
-   (aceitabilidade visual, Tabela 13.3) sobre o vão em projeção.
+   (aceitabilidade visual, Tabela 13.3) sobre o vão em projeção;
+8. negativo das pontas (P.12c-escada3), por ponta (pé e topo), pelo vínculo escolhido:
+   - «apoiado» (padrão; borda sem continuidade): Md = 0 e a armadura negativa de borda mínima, ρs ≥ 0,67·ρmín
+     (Tabela 19.1), estendida ao menos 0,15·ℓ da face do apoio (19.3.3.2), com ℓ = vão total em projeção (a largura
+     do lance não é vão: as bordas laterais são livres);
+   - «engastado» (lance contínuo com laje ou viga rígida): momento de engaste pelo método das forças, rotação nula
+     na ponta (∫M·m·ds/EI = 0), com ds = dx/cos α no lance e dx no patamar (mesma h e mesmo E); ρs ≥ ρmín
+     (Tabela 19.1, armaduras negativas); extensão ao longo da barra, da face do apoio, ≥ máx(x0/cos α + aℓ + 10φ;
+     ℓb,nec), com x0 o ponto de momento nulo em projeção medido do EIXO (a face fica mais perto dele: CONSERVADOR;
+     1/cos α também no patamar: CONSERVADOR), aℓ = 1,5·d (laje sem armadura transversal, 19.4.1 remetendo a
+     18.3.2.3.1), 10φ além do ponto de tensão nula e ℓb,nec do início da ancoragem na ponta (9.4.2.5, boa aderência,
+     α = 1); na apoiada, 0,15 do vão desenvolvido (lance inclinado + patamar), CONSERVADOR;
+   - o positivo e a flecha ficam os do biapoiado (o engaste pode não se formar: torção da viga, fissuração), e a
+     cortante é a maior das duas leituras (CONSERVADOR: envoltória biapoiado × engastado); VRd1 é o menor entre o do
+     positivo e o de cada negativo engastado (a armadura tracionada junto ao engaste é a de cima, 19.4.1);
+   - com as duas pontas engastadas em cotas diferentes, o empuxo horizontal (efeito de pórtico) fica fora: uma ponta
+     é admitida livre na horizontal (viga em projeção).
 
 Unidades: m, kN, kN/m², MPa; As em cm²/m.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 
@@ -40,6 +57,8 @@ from estructo.lajes import dimensionamento as dm
 GAMA_F = 1.4                 # NBR 8681 (NBR 6118:2023, 11.7.1)
 GAMA_CONCRETO = 25.0         # kN/m³, NBR 6120:2019 (concreto armado)
 LADOS_PATAMAR = ("topo", "pé")
+VINCULOS = ("apoiado", "engastado")             # item 8
+PONTAS = ("pé", "topo")
 ES = 210000.0                # MPa (8.3.5)
 
 
@@ -61,6 +80,8 @@ class DadosEscadaLisa:
     psi2: float = 0.3            # Tabela 11.2 (residencial); item 7
     t0: float = 1.0              # meses, idade da carga de longa duração (item 7)
     limite_flecha: int = 250     # denominador de ℓ (Tabela 13.3)
+    vinculo_pe: str = "apoiado"  # item 8: "apoiado" ou "engastado"
+    vinculo_topo: str = "apoiado"
 
     def validar(self) -> None:
         for nome in ("vao", "largura", "h", "espelho", "piso", "fck", "cobrimento", "t0"):
@@ -74,6 +95,9 @@ class DadosEscadaLisa:
             raise ValueError(f"lado do patamar {self.lado_patamar!r} desconhecido (topo, pé)")
         if not 0 <= self.psi2 <= 1:
             raise ValueError("ψ2 vai de 0 a 1")
+        for v in (self.vinculo_pe, self.vinculo_topo):
+            if v not in VINCULOS:
+                raise ValueError(f"vínculo da ponta {v!r} desconhecido (apoiado, engastado)")
 
     @property
     def vao_total(self) -> float:
@@ -133,6 +157,71 @@ def beta_da_deformada(tr, L: float, n: int = 4001) -> float:
     return flecha / (momento_maximo(tr, L)[0] * L ** 2)
 
 
+def momentos_de_engaste(tr, L: float, engaste_pe: bool, engaste_topo: bool, pesos=None) -> tuple[float, float]:
+    """(XA no pé, XB no topo), kN·m/m de tração em cima (≥ 0 para carga para baixo), da viga de vão L em projeção com
+    as cargas por trecho `tr` e as pontas engastadas pedidas; ponta apoiada dá 0. Método das forças (item 8):
+    M(x) = M0(x) − XA·(1 − x/L) − XB·x/L, com ∫M·mA·w = ∫M·mB·w = 0 nas pontas engastadas, mA = 1 − x/L, mB = x/L
+    e w = flexibilidade relativa por trecho (`pesos` = [(x0, x1, w)], 1/cos α no lance; None = EI constante)."""
+    if not (engaste_pe or engaste_topo):
+        return 0.0, 0.0
+    pesos = pesos or [(0.0, L, 1.0)]
+
+    def w(x):
+        return next((p for a, b, p in pesos if a - 1e-12 <= x <= b + 1e-12), pesos[-1][2])
+    cortes = [c for a, b, _ in tr for c in (a, b)] + [c for a, b, _ in pesos for c in (a, b)]
+    # os pesos são constantes por pedaço: o ponto de Simpson no corte exato pega o peso de um dos lados, por isso
+    # integra-se pedaço a pedaço com o peso do meio
+    xs = sorted({0.0, L, *(c for c in cortes if 0.0 < c < L)})
+
+    def integral(f):
+        tot = 0.0
+        for a, b in itertools.pairwise(xs):
+            wm = w((a + b) / 2)
+            tot += wm * (b - a) / 6 * (f(a) + 4 * f((a + b) / 2) + f(b))
+        return tot
+    ma, mb = (lambda x: 1 - x / L), (lambda x: x / L)
+    m0 = lambda x: momento(tr, L, x)
+    f_aa, f_ab, f_bb = integral(lambda x: ma(x) ** 2), integral(lambda x: ma(x) * mb(x)), integral(lambda x: mb(x) ** 2)
+    g_a, g_b = integral(lambda x: m0(x) * ma(x)), integral(lambda x: m0(x) * mb(x))
+    if engaste_pe and engaste_topo:
+        det = f_aa * f_bb - f_ab ** 2
+        return (g_a * f_bb - g_b * f_ab) / det, (g_b * f_aa - g_a * f_ab) / det
+    if engaste_pe:
+        return g_a / f_aa, 0.0
+    return 0.0, g_b / f_bb
+
+
+def _momento_nulo(f, L: float, do_pe: bool, n: int = 2000) -> float:
+    """Distância do eixo da ponta ao primeiro ponto em que o momento com o engaste `f(x)` deixa de tracionar em cima
+    (bissecção no 1º intervalo da varredura com troca de sinal); L se não trocar."""
+    g = (lambda t: f(t)) if do_pe else (lambda t: f(L - t))
+    passo = L / n
+    t0 = 0.0
+    for i in range(1, n + 1):
+        t1 = i * passo
+        if g(t1) >= 0.0:
+            a, b = t0, t1
+            for _ in range(60):
+                c = (a + b) / 2
+                a, b = (c, b) if g(c) < 0 else (a, c)
+            return (a + b) / 2
+        t0 = t1
+    return L
+
+
+@dataclass
+class NegativoPonta:
+    """Negativo de uma ponta do lance (item 8)."""
+    ponta: str                   # "pé" ou "topo"
+    vinculo: str
+    momento: float               # kN·m/m, característico, de engaste (0 apoiado)
+    camada: dm.Camada
+    extensao: float              # m, da face do apoio
+    momento_nulo: float = 0.0    # m, x0 do eixo do apoio (engastado)
+    ancoragem: float = 0.0       # m, ℓb,nec (engastado)
+    regra_extensao: str = ""
+
+
 @dataclass
 class ResultadoEscadaLisa:
     dados: DadosEscadaLisa
@@ -150,6 +239,7 @@ class ResultadoEscadaLisa:
     reacao: float                # kN/m de largura, característica, a maior das duas
     flecha: object = None        # `vigas.els.Flecha` (cm, kN·cm)
     avisos: list = field(default_factory=list)
+    negativos: dict = field(default_factory=dict)      # ponta → NegativoPonta (item 8)
 
     @property
     def cortante_ok(self) -> bool:
@@ -162,7 +252,8 @@ class ResultadoEscadaLisa:
     @property
     def ok(self) -> bool:
         return (self.principal.ok and self.distribuicao.ok and self.cortante_ok and self.flecha_ok
-                and not self.principal.avisos)
+                and not self.principal.avisos and all(n.camada.ok and not n.camada.avisos
+                                                      for n in self.negativos.values()))
 
 
 def _flecha(d: DadosEscadaLisa, tr_qp, pr: dm.Camada):
@@ -174,6 +265,57 @@ def _flecha(d: DadosEscadaLisa, tr_qp, pr: dm.Camada):
     arm = els.Armadura(pr.as_efetiva, 100.0 * pr.d, 0.0, 0.0, pr.bitola, 100.0 * (d.h - pr.d))
     return els.flecha(sec, True, arm, 100.0 * mqp, fx.concreto(d.fck), els.modulo(d.fck, "granito"), ES,
                       "biapoiado", 100.0 * L, d.t0, d.limite_flecha, beta=beta_da_deformada(tr_qp, L))
+
+
+def _lance(d: DadosEscadaLisa) -> tuple[float, float]:
+    """(x0, x1) do lance inclinado no vão em projeção."""
+    if d.patamar > 0 and d.lado_patamar == "pé":
+        return d.patamar, d.vao_total
+    return 0.0, d.vao
+
+
+def _negativos(d: DadosEscadaLisa, tr, L: float, xa: float, xb: float, par, rho: float, ac: float,
+               phi_max: float, um_cos: float) -> dict:
+    from estructo.concreto.ancoragem import lb_nec
+    s_max = min(2 * d.h, 0.20)                                         # 20.1
+    saida = {}
+    for ponta, vinc, x in (("pé", d.vinculo_pe, xa), ("topo", d.vinculo_topo, xb)):
+        engastado = vinc == "engastado"
+        phi = min(par.bitolas)
+        for _ in range(3):
+            dd = d.h - d.cobrimento - phi / 2000
+            if engastado:
+                papel, as_min, regra = dm.NEGATIVA_CONTINUIDADE, rho * ac, "Tabela 19.1: armadura negativa, ρs ≥ ρmín"
+            else:
+                papel, as_min, regra = (dm.NEGATIVA_BORDA, 0.67 * rho * ac,
+                                        "Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín")
+            try:
+                cam = dm._camada(papel, "longitudinal", dm.SUPERIOR, GAMA_F * x, d.h, dd, as_min, regra, s_max,
+                                 phi_max, par, lado=ponta)
+            except ValueError as erro:
+                raise ValueError(f"negativo do {ponta}: Md = {_br(GAMA_F * x)} kN·m/m não cabe no lance de "
+                                 f"h = {d.h * 100:g} cm com armadura simples ({erro}); aumentar h") from erro
+            if cam.bitola == phi:
+                break
+            phi = cam.bitola
+        if not engastado:
+            # ℓ desenvolvido (lance inclinado + patamar), CONSERVADOR sobre o vão em projeção
+            saida[ponta] = NegativoPonta(ponta, vinc, 0.0, cam, 0.15 * (d.vao * um_cos + d.patamar),
+                                         regra_extensao="0,15·ℓ da face do apoio (19.3.3.2), ℓ desenvolvido")
+            continue
+
+        def m_total(t):
+            return momento(tr, L, t) - xa * (1 - t / L) - xb * t / L
+        x0 = _momento_nulo(m_total, L, ponta == "pé")
+        razao = cam.as_calc / cam.as_efetiva if cam.as_efetiva > 0 else 1.0
+        lbn = lb_nec(d.fck, cam.bitola, min(razao, 1.0), 1.0, "CA-60" if d.fyk >= 600 else "CA-50") / 1000.0
+        # x0 em projeção vira comprimento ao longo da barra por 1/cos α (CONSERVADOR se a ponta for de patamar);
+        # aℓ = 1,5·d na laje sem armadura transversal (19.4.1, último parágrafo, remetendo a 18.3.2.3.1)
+        ext = max(x0 * um_cos + 1.5 * cam.d + 10 * cam.bitola / 1000.0, lbn)
+        saida[ponta] = NegativoPonta(ponta, vinc, x, cam, ext, x0, lbn,
+                                     "máx(x0/cos α + 1,5·d + 10φ; ℓb,nec) ao longo da barra, da face do apoio "
+                                     "(19.4.1, 18.3.2.3.1, 9.4.2.5)")
+    return saida
 
 
 def calcular(d: DadosEscadaLisa) -> ResultadoEscadaLisa:
@@ -189,7 +331,12 @@ def calcular(d: DadosEscadaLisa) -> ResultadoEscadaLisa:
     tr = trechos(d, p, p_pat)
     mk, x_md = momento_maximo(tr, L)
     md = GAMA_F * mk                                                   # item 3 (sem patamar: p·ℓ²/8)
-    vd = GAMA_F * max(reacoes(tr, L))
+    pesos = [(a, b, 1.0 / math.cos(alfa) if (a, b) == _lance(d) else 1.0) for a, b, _ in tr]   # ds = dx/cos α no lance
+    eng_pe, eng_topo = d.vinculo_pe == "engastado", d.vinculo_topo == "engastado"
+    xa, xb = momentos_de_engaste(tr, L, eng_pe, eng_topo, pesos)
+    ra0, rb0 = reacoes(tr, L)
+    # item 8: cortante pela envoltória biapoiado × engastado (V = V0 + (XA − XB)/L)
+    vd = GAMA_F * max(ra0, rb0, ra0 + (xa - xb) / L, rb0 - (xa - xb) / L)
     par = dm.ParametrosLaje(fck=d.fck, cobrimento=d.cobrimento, fyk=d.fyk)
     ac = d.h * 1e4                                                     # cm² por metro
     rho = dm.rho_min_tabela(d.fck)
@@ -210,12 +357,17 @@ def calcular(d: DadosEscadaLisa) -> ResultadoEscadaLisa:
     di = dm._camada(dm.SECUNDARIA, "transversal", dm.INFERIOR, 0.0, d.h, dd - phi / 2000, as_dist,
                     "Tabela 19.1: ≥ 20 % da principal, ≥ 0,9 cm²/m e ρs ≥ 0,5·ρmín", 0.33, phi_max, par)
     from estructo.lajes.trelicada import vrd1
-    v1 = vrd1(1.0, dd, pr.as_efetiva, d.fck)
+    negativos = _negativos(d, tr, L, xa, xb, par, rho, ac, phi_max, 1.0 / math.cos(alfa))
+    # item 8: na ponta engastada a armadura tracionada junto ao apoio é o negativo (As1 de 19.4.1); vale o menor VRd1
+    v1 = min([vrd1(1.0, dd, pr.as_efetiva, d.fck)]
+             + [vrd1(1.0, n.camada.d, n.camada.as_efetiva, d.fck) for n in negativos.values() if n.vinculo == "engastado"])
     q_qp = d.psi2 * d.acidental                                        # item 7
     tr_qp = trechos(d, g1 + q_qp, g2 + q_qp if d.patamar > 0 else 0.0)
     r = ResultadoEscadaLisa(d, alfa, hm, pp, p, p_pat, md, x_md, vd, pr, di, v1, max(reacoes(tr, L)),
                             _flecha(d, tr_qp, pr))
+    r.negativos = negativos
     r.avisos += [f"{c.papel}: {a}" for c in (pr, di) for a in c.avisos]
+    r.avisos += [f"negativo do {n.ponta}: {a}" for n in r.negativos.values() for a in n.camada.avisos]
     if not r.cortante_ok:
         r.avisos.append(f"Vd = {_br(vd)} kN/m > VRd1 = {_br(v1)} kN/m (19.4.1): aumentar h")
     if not r.flecha_ok:

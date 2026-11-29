@@ -179,6 +179,8 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
         for lado in ("y0", "y1", "x0", "x1"):
             if painel.apoios[lado].vizinha_id:          # com laje vizinha: negativo de continuidade (fatia 3)
                 continue
+            if painel.apoios[lado].livre:               # L.10n7b (D-507): borda livre, sem negativo de borda (20.2)
+                continue
             direcao = "y" if lado.startswith("y") else "x"      # barras perpendiculares à borda
             phi_n = min(par.bitolas)
             for _ in range(2):

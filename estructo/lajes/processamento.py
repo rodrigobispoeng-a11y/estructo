@@ -145,12 +145,16 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
             continue
         try:
-            lp.painel = pn.painel(edificio, pav, pt.ler(laje, pav.id, ocorrencia), cob_viga, lam)
+            # L.10n7b (D-507): o lado sem viga nenhuma é borda livre (20.2), como na lisa nervurada (D-504)
+            lp.painel = pn.painel(edificio, pav, pt.ler(laje, pav.id, ocorrencia), cob_viga, lam,
+                                  cobrimento_borda=par.cobrimento)
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
                                   negativo_dobra_no_vao=dobra_vao)
+            # L.10n7b (D-507): U e 2 barras de canto na borda livre (20.2, figura 20.1)
+            lp.armacao.avisos += am.armar_borda_livre(lp.armacao, nervuradas[8], par.fck)
         except (pn.ErroPainel, ValueError) as erro:
             lp.erro = str(erro)
             continue

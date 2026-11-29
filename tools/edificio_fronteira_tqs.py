@@ -6,16 +6,17 @@ com o que um edifício regular não exercita, só com o que a ponte (`estructo.t
 - P2 morre no Piso 1: acima dele a V1 vence 12 m sem apoio intermediário (viga longa 20/60).
 - P7 nasce na V2 do Piso 1 (pilar de transição, `nasce_em` = Viga) e sobe até a Cobertura.
 - P3 com mudança de seção 40 × 40 → 20 × 40 (inércia trocada de direção no Piso 2).
-- P4 circular Ø 40 e P5 girado 30° (20 × 50).
-- Sacada em balanço de 2 m (x de 12 a 14): V1 e V2 em balanço, V6 de borda apoiada nas pontas (canto em L fora de
-  pilar, D-991 estendida), laje L3 rebaixada 5 cm.
+- P4 circular Ø 40 e P5 20 × 50; com `--girado`, P5 girado 30° (o Estructo ainda recusa a flexibilização viga–pilar
+  em pilar girado, S2-MOLA-LIGACAO).
+- Sacada em balanço de 2 m (x de 12 a 14): V1 e V2 em balanço, V6 de borda apoiada nas pontas (apoios escolhidos no
+  Estructo; canto em L fora de pilar), laje L3 rebaixada 5 cm.
 - Parede de 0,50 tf/m sobre a L1 (carga linear em laje) e 0,80 tf/m na V2 (carga linear em viga); carga concentrada
   de 5 tf no meio da L2.
 - Vento com outra categoria e classe (I, C), S1 = 1,10, e excentricidade da 6.1.4 (8 casos, D-367).
 
 Nada aqui é projeto: são dados de entrada de teste, com valores redondos em tf.
 
-Uso: python -m tools.edificio_fronteira_tqs [destino.estr] [--p-delta]
+Uso: python -m tools.edificio_fronteira_tqs [destino.estr] [--p-delta] [--girado]
 """
 from __future__ import annotations
 
@@ -47,7 +48,8 @@ def _laje(nome, contorno, esp=0.12, rebaixo=0.0) -> Laje:
     return laje
 
 
-def edificio_fronteira() -> Edificio:
+def edificio_fronteira(girado: bool = False) -> Edificio:
+    """`girado`: P5 girado 30° (variante: o Estructo ainda recusa a flexibilização viga–pilar em pilar girado)."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
     p1 = Pavimento("Piso 1", 4.5, 4.5, "Tipo")
     p2 = Pavimento("Piso 2", 7.5, 3.0, "Tipo")
@@ -70,7 +72,7 @@ def edificio_fronteira() -> Edificio:
             lc.b, lc.h = 0.20, 0.40                                 # mudança de seção: inércia trocada em x
     p4 = pilar("P4", 0.0, 6.0, 0.40, 0.40)
     definir_forma(p4, "Circular")
-    pilar("P5", 6.0, 6.0, 0.20, 0.50, angulo=math.radians(30.0))   # girado 30°
+    pilar("P5", 6.0, 6.0, 0.20, 0.50, angulo=math.radians(30.0 if girado else 0.0))
     pilar("P6", 12.0, 6.0, 0.30, 0.30)
     pilar("P7", 3.0, 6.0, 0.25, 0.25, nasce=p1, nasce_em="Viga")    # transição: nasce na V2 do Piso 1
 
@@ -82,6 +84,7 @@ def edificio_fronteira() -> Edificio:
                       Viga("V5", b=0.15, h=0.50, pontos=[(12.0, 0.0), (12.0, 6.0)]),
                       Viga("V6", b=0.15, h=0.40, pontos=[(14.0, 0.0), (14.0, 6.0)])]   # borda da sacada
         v2 = pav.vigas[1]
+        pav.vigas[5].apoios = [pav.vigas[0].id, v2.id]        # a borda da sacada apoia nas pontas dos balanços
         if pav is p1:
             v2.cargas.append(CargaAplicada("Permanente", PAREDE_VIGA * TF))
         l1 = _laje("L1", _ret(0.0, 0.0, 6.0, 6.0))
@@ -103,8 +106,8 @@ def edificio_fronteira() -> Edificio:
     return e
 
 
-def projeto_fronteira(p_delta: str = "nunca") -> Projeto:
-    e = edificio_fronteira()
+def projeto_fronteira(p_delta: str = "nunca", girado: bool = False) -> Projeto:
+    e = edificio_fronteira(girado)
     proj = Projeto(obra=Obra("Rodadas de validação TQS: fronteira"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
@@ -114,7 +117,7 @@ def projeto_fronteira(p_delta: str = "nunca") -> Projeto:
 def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     destino = Path(args[0]) if args else DESTINO
-    proj = projeto_fronteira("sempre" if "--p-delta" in argv else "nunca")
+    proj = projeto_fronteira("sempre" if "--p-delta" in argv else "nunca", "--girado" in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

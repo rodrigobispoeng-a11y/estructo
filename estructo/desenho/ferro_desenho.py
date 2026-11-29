@@ -79,6 +79,10 @@ class Ferro:
     chamada_externa: list | None = None
     alinhamento_chamada_externa: float = 0.5
     angulo_chamada_externa: float = 0.0                # rad: π/2 = em pé, lendo de baixo para cima
+    # L.10n5 (regra dos textos afastados das linhas, 29/11/2026): o comprimento do retorno do U da borda livre fica
+    # do lado de fora do retorno (+1) ou de dentro do U (−1), na fração `fracao_texto_retorno` do retorno
+    lado_texto_retorno: float = 1.0
+    fracao_texto_retorno: float = 0.5
     # planta de lajes, negativo de continuidade (22/11/2026): a chamada fica numa das metades (fora da viga) e o
     # comprimento do trecho reto na outra; `vao_chamada` (m) é o comprimento livre para decidir uma ou duas linhas
     meio_reta: list | None = None
@@ -899,7 +903,10 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         uj = _unit(p0, p1)
         if abs(uj[0] * u[1] - uj[1] * u[0]) < 1e-6:          # paralelo ao trecho reto: o retorno
             lado_n = 1.0 if (md[0] - meio[0]) * nrm[0] + (md[1] - meio[1]) * nrm[1] > 0 else -1.0
-            saida.append(_texto(t, em(af if lado_n > 0 else -(af + alt), md), ang, alt))
+            lado_n *= -1.0 if getattr(f, "lado_texto_retorno", 1.0) < 0 else 1.0
+            fr = float(getattr(f, "fracao_texto_retorno", 0.5))
+            pr = (p0[0] + fr * (p1[0] - p0[0]), p0[1] + fr * (p1[1] - p0[1]))
+            saida.append(_texto(t, em(af if lado_n > 0 else -(af + alt), pr), ang, alt))
             continue
         lado = 1.0 if (md[0] - meio[0]) * u[0] + (md[1] - meio[1]) * u[1] > 0 else -1.0
         dx = lado * (af + largura_do_texto(t, alt) / 2) * mm

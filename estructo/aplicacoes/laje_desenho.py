@@ -478,6 +478,13 @@ def _posicionar_chamadas_dos_estribos(objetos, escala: int, processadas=()) -> N
                                               math.dist((nc[1][0], nc[1][1] - alto / 2), meio_f)))[1]
 
 
+# pontos do trecho reto (fração) tentados para a chamada das barras das regiões: do meio para as pontas e, sem lugar
+# livre, a busca fina de 2,5 em 2,5 % (L.10n5, 29/11/2026: a chamada cabe justa entre a barra que cruza e a faixa)
+FRACOES_CHAMADA_REGIAO = (0.5, 0.6, 0.4, 0.7, 0.3, 0.75, 0.25, 0.8, 0.2) + tuple(
+    round(0.2 + 0.025 * k, 3) for k in range(25) if round(0.2 + 0.025 * k, 3) not in (0.2, 0.25, 0.3, 0.4, 0.5, 0.6,
+                                                                                      0.7, 0.75, 0.8))
+
+
 def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
     """Fatia 8 (D-502): a chamada (em duas linhas) e o comprimento das barras das regiões maciças vão para o ponto do
     trecho reto com menos colisões (textos de outros ferros, anotações como o nome da laje, linhas de ferro, de faixa
@@ -613,7 +620,177 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                 f.chamada_externa = [ex, u_[1]]
                 f.angulo_chamada_externa = math.pi / 2
                 f.alinhamento_chamada_externa = 0.0 if para_cima else 1.0
+    _chamada_do_u_com_a_barra_que_cruza(objetos, regioes, escala, caixas, linhas_fixas, caixas_de)
+    _posicionar_textos_dos_retornos(objetos, regioes, escala, caixas, linhas_fixas, caixas_de)
     _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa, linhas_fixas)
+
+
+def _reta_do_ferro(f):
+    q = [tuple(v) for v in f.pontos]
+    j = max(range(len(q) - 1), key=lambda k: math.dist(q[k], q[k + 1]))
+    return q[j], q[j + 1]
+
+
+def _chamada_do_u_com_a_barra_que_cruza(objetos, regioes, escala, caixas, linhas_fixas, caixas_de) -> None:
+    """L.10n5 (regra dos textos afastados das linhas, 29/11/2026): no meio da borda livre a chamada da barra com o U
+    (em duas linhas) cabe só entre a barra da outra direção que a cruza e a linha da faixa na ponta de dentro. Sem
+    lugar livre depois das passadas, a barra que cruza e a chamada do U procuram juntas a posição (a barra anda na
+    transversal, dentro da faixa dela; a chamada, ao longo do trecho reto) com menos colisões das duas."""
+    mm = escala / 1000.0
+    folga = 0.5 * mm
+
+    def contexto(fora):
+        txt, lin = list(caixas), list(linhas_fixas)
+        for o in objetos:
+            if o.ferro is not None and all(o.ferro is not g for g in fora):
+                cx, ln = caixas_de(o.ferro)
+                txt += cx
+                lin += ln
+        return txt, lin
+
+    def custo(f, outros_txt, outras_lin):
+        n_eixo = len(f.pontos) - 1
+        cx, lin = caixas_de(f, True)
+        proprias = [q for q in caixas_de(f)[0] if q not in cx]
+        n = 0
+        for r in cx:
+            n += sum(1 for q in proprias if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+            r = (r[0] - folga, r[1] - folga, r[2] + folga, r[3] + folga)
+            n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+            n += sum(1 for s_ in outras_lin + lin[n_eixo:] if _seg_no_retangulo(s_[0], s_[1], r))
+        n += sum(1 for s_ in lin[:n_eixo] for q in outros_txt if _seg_no_retangulo(s_[0], s_[1], q))
+        return n
+
+    def vertical(f):
+        a, b = _reta_do_ferro(f)
+        return abs(a[0] - b[0]) < 1e-9
+
+    def cruza(f, g):
+        (c0, c1), (d0, d1) = _reta_do_ferro(f), _reta_do_ferro(g)
+        if vertical(f) == vertical(g):
+            return False
+        return (min(c0[0], c1[0]) - 1e-6 <= max(d0[0], d1[0]) and min(d0[0], d1[0]) - 1e-6 <= max(c0[0], c1[0])
+                and min(c0[1], c1[1]) - 1e-6 <= max(d0[1], d1[1]) and min(d0[1], d1[1]) - 1e-6 <= max(c0[1], c1[1]))
+
+    def mover(g, dt):
+        k = 0 if vertical(g) else 1
+        g.pontos = [[q[0] + (dt if k == 0 else 0.0), q[1] + (dt if k == 1 else 0.0)] for q in g.pontos]
+        for campo in ("meio_chamada", "meio_reta"):
+            v = getattr(g, campo)
+            if v is not None:
+                setattr(g, campo, [v[0] + (dt if k == 0 else 0.0), v[1] + (dt if k == 1 else 0.0)])
+
+    def por_na_fracao(f, frac):
+        a, b = _reta_do_ferro(f)
+        f.meio_chamada = f.meio_reta = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
+
+    for f in [f for f in regioes if len(f.pontos) > 3 and getattr(f, "chamada_externa", None) is None]:
+        for g in [g for g in regioes if g is not f and len(g.pontos) == 2 and cruza(f, g)]:
+            txt, lin = contexto((f, g))
+            gt, gl = caixas_de(g)
+            ft_, fl_ = caixas_de(f)
+            atual = custo(f, txt + gt, lin + gl) + custo(g, txt + ft_, lin + fl_)
+            if atual == 0:
+                continue
+            k = 0 if vertical(g) else 1
+            t0 = _reta_do_ferro(g)[0][k]
+            t_ini, t_fim = g.faixa[0][k], g.faixa[1][k]
+            # linhas paralelas que correm junto da barra (as que se sobrepõem a ela no comprimento)
+            ga, gb = _reta_do_ferro(g)
+            u0, u1 = sorted((ga[1 - k], gb[1 - k]))
+            paralelas = [s_ for s_ in lin if (abs(s_[0][0] - s_[1][0]) < 1e-9) == vertical(g)
+                         and math.dist(s_[0], s_[1]) > 1e-6
+                         and min(s_[0][1 - k], s_[1][1 - k]) < u1 and max(s_[0][1 - k], s_[1][1 - k]) > u0]
+            salvo_g = ([list(q) for q in g.pontos], g.meio_chamada, g.meio_reta)
+            salvo_f = (f.meio_chamada, f.meio_reta)
+            melhor = (atual, 0.0, salvo_f)
+            for ft in (0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9):
+                dt = t_ini + ft * (t_fim - t_ini) - t0
+                mover(g, dt)
+                gt, gl = caixas_de(g)
+                cf = None
+                for frac in FRACOES_CHAMADA_REGIAO:
+                    por_na_fracao(f, frac)
+                    n = custo(f, txt + gt, lin + gl)
+                    if cf is None or n < cf[0]:
+                        cf = (n, f.meio_chamada)
+                    if n == 0:
+                        break
+                f.meio_chamada = f.meio_reta = cf[1]
+                ft_, fl_ = caixas_de(f)
+                junto = sum(1 for s_ in paralelas if abs(s_[0][k] - (t0 + dt)) < 3.0 * mm)
+                total = cf[0] + custo(g, txt + ft_, lin + fl_) + 10 * junto
+                if total < melhor[0]:
+                    melhor = (total, dt, (cf[1], cf[1]))
+                g.pontos, g.meio_chamada, g.meio_reta = [list(q) for q in salvo_g[0]], salvo_g[1], salvo_g[2]
+                f.meio_chamada, f.meio_reta = salvo_f
+            if melhor[1] != 0.0:
+                mover(g, melhor[1])
+                f.meio_chamada, f.meio_reta = melhor[2]
+
+
+def _posicionar_textos_dos_retornos(objetos, regioes, escala, caixas, linhas_fixas, caixas_de) -> None:
+    """L.10n5 (regra do Eng. Rodrigo: texto nunca sobre linha nem sobre outro texto; pedido de 29/11/2026): o
+    comprimento do retorno do U da borda livre vai para o lado (fora do retorno ou dentro do U) e o ponto ao longo
+    do retorno com menos colisões com os textos e as linhas dos outros ferros e com os textos do próprio ferro."""
+    mm = escala / 1000.0
+    folga = 0.5 * mm
+    us = [f for f in regioes if len(f.pontos) > 3]
+    for f in us * 2:                     # na segunda passada cada um vê onde os outros ficaram
+        outros_txt, outras_lin = list(caixas), list(linhas_fixas)
+        for o in objetos:
+            if o.ferro is not None and o.ferro is not f and not o.ferro.so_relacao:
+                cx, lin = caixas_de(o.ferro)
+                outros_txt += cx
+                outras_lin += lin
+
+        def colisoes():
+            cx, lin = caixas_de(f)
+            n = 0
+            for k, r in enumerate(cx):
+                n += sum(1 for q in cx[k + 1:] if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                r = (r[0] - folga, r[1] - folga, r[2] + folga, r[3] + folga)
+                n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                n += sum(1 for s_ in outras_lin + lin if _seg_no_retangulo(s_[0], s_[1], r))
+            return n
+
+        melhor = None
+        for lado in (1.0, -1.0):
+            for fr in (0.5, 0.35, 0.65, 0.2, 0.8):
+                f.lado_texto_retorno, f.fracao_texto_retorno = lado, fr
+                n = colisoes()
+                if melhor is None or n < melhor[0]:
+                    melhor = (n, lado, fr)
+                if n == 0:
+                    break
+            if melhor[0] == 0:
+                break
+        f.lado_texto_retorno, f.fracao_texto_retorno = melhor[1], melhor[2]
+    # a largura «(L)» da faixa, escrita junto da ponta direita, recua (mm de papel) quando cai sobre a chamada ou
+    # outro texto (no meio da borda livre a chamada em duas linhas desce até a linha da faixa na ponta de dentro)
+    for f in regioes:
+        outros_txt, outras_lin = list(caixas), list(linhas_fixas)
+        for o in objetos:
+            if o.ferro is not None and o.ferro is not f and not o.ferro.so_relacao:
+                cx, lin = caixas_de(o.ferro)
+                outros_txt += cx
+                outras_lin += lin
+        r0 = float(f.recuo_texto_faixa_mm or 0.0)
+        melhor = None
+        for extra in range(0, 13):
+            f.recuo_texto_faixa_mm = r0 + extra
+            cx, lin = caixas_de(f)
+            n = 0
+            for k, r in enumerate(cx):
+                n += sum(1 for q in cx[k + 1:] if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                r = (r[0] - folga, r[1] - folga, r[2] + folga, r[3] + folga)
+                n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                n += sum(1 for s_ in outras_lin if _seg_no_retangulo(s_[0], s_[1], r))
+            if melhor is None or n < melhor[0]:
+                melhor = (n, f.recuo_texto_faixa_mm)
+            if n == 0:
+                break
+        f.recuo_texto_faixa_mm = melhor[1]
 
 
 def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_de, caixa, fixas=()) -> None:

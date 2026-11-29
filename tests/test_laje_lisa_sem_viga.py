@@ -258,3 +258,36 @@ def test_detalhe_tipico_da_borda_livre_na_planta_negativa(processada):
     assert bordas and all(f.quantidade == 2 for f in bordas)
     assert all(any(t.startswith(f"2 N{f.marca} ø") for t in textos) for f in bordas)
     assert any(t.endswith("(U)") for t in textos)
+
+
+def test_planta_negativa_sem_texto_sobre_texto_nem_sobre_linha(processada):
+    """Regra do Eng. Rodrigo (textos afastados das linhas de ferro e de cota; revisão de 29/11/2026): na planta da
+    negativa da laje lisa sem viga nenhum texto cai sobre outro (nem os do próprio ferro: a chamada e a largura «(L)»
+    da faixa, os dois «60» dos retornos no canto) nem sobre a linha de outro ferro (a barra que cruza o U no meio da
+    borda livre)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import ferro_desenho as fd
+    _proj, ed, cob, lp = processada
+    doc = ld.documento(ed, cob, [lp], dm.SUPERIOR)
+    mm = ld.E / 1000.0
+    caixas, linhas = [], []
+    for o in doc.objetos:
+        if o.anotacao is not None and o.anotacao.tipo == "Texto":
+            q = ld._caixa_texto(o.anotacao, mm, False)
+            caixas.append((None, o.anotacao.texto, min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q),
+                           max(c[1] for c in q)))
+        if o.ferro is None or o.ferro.so_relacao:
+            continue
+        r = fd.representacao(o.ferro, ld.E, formato=fd.FORMATO_LAJE)
+        for t in r.textos:
+            q = ld._caixa_texto(t, mm, True)
+            caixas.append((o.ferro, t.texto, min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q),
+                           max(c[1] for c in q)))
+        linhas += [(o.ferro, s) for pr in r.eixo if pr.tipo in ("Linha", "Polilinha")
+                   for s in zip(pr.pontos, pr.pontos[1:])]
+    for i, a in enumerate(caixas):
+        for b in caixas[i + 1:]:
+            assert not (a[2] < b[4] and b[2] < a[4] and a[3] < b[5] and b[3] < a[5]), (a[1], b[1])
+        for g, s in linhas:
+            if g is not a[0]:
+                assert not ld._seg_no_retangulo(s[0], s[1], a[2:]), (a[1], g.marca)

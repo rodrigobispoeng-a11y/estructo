@@ -488,11 +488,13 @@ class _Viga:
                     # embaixo da barra (U de suspensão N6 da V204 sobre o gancho de 39 do N7; pedido do Eng. Rodrigo,
                     # 29/11/2026: «desloque a camada positiva mais para baixo»)
                     vaos_cham = [self._faixa_chamada(o) for o in linhas[k + 1] if o.face != am.PELE]
-                    sobe = max([0.0] + [g / E for b in linhas[k] for g, x in ((b.gancho_e, self.X(b.s0)),
-                                                                            (b.gancho_d, self.X(b.s1)))
-                                        if g and any(a - 0.3 <= x <= c + 0.3 for a, c in vaos_cham)])
-                    if sobe:
-                        ys[k] = min(ys[k], ys[k + 1] - CHAMADA_INF - T - 0.15 - sobe)
+                    # nem até a própria barra da fila de dentro (V202: o U N4 de pernas de 43 sobre a ponta do N5)
+                    vaos_cham += [(self.X(o.s0) - 0.2, self.X(o.s1) + 0.2, 0.15 - T) for o in linhas[k + 1]]
+                    for b in linhas[k]:
+                        for g, x in ((b.gancho_e, self.X(b.s0)), (b.gancho_d, self.X(b.s1))):
+                            for a, c, fundo in vaos_cham:
+                                if g and a - 0.3 <= x <= c + 0.3:
+                                    ys[k] = min(ys[k], ys[k + 1] - fundo - T - 0.15 - g / E)
             if face == am.INFERIOR:
                 self.y_inf_fora = min(ys) if ys else y0
             for k, ln in enumerate(linhas):
@@ -769,11 +771,23 @@ class _Viga:
         xt = (xa + xb) / 2 - lt / 2 if xb - xa >= lt + 0.12 else xb + COTA_ALEM + 0.06
         d.texto(N_TEXTOS, txt, (xt, yt))
 
-    def _faixa_chamada(self, b: am.BarraViga) -> tuple[float, float]:
-        """x (papel) do começo e do fim da chamada de uma linha da barra rebatida, centrada embaixo dela."""
+    def _chamada_em_duas(self, b: am.BarraViga) -> bool:
+        """Positivo mais curto que a chamada numa linha: a chamada embaixo dele em duas linhas («2 N6 ø 12.5» e «C=95»)."""
+        if b.face != am.INFERIOR:
+            return False
         q = [str(b.qtd), f"N{self.arm.marca(b)}", f"ø {texto_bitola(b.phi)}", f"C={b.comprimento}"]
-        w, meio = pd.comprimento_linha(q), (self.X(b.s0) + self.X(b.s1)) / 2
-        return meio - w / 2, meio + w / 2
+        return pd.comprimento_linha(q) > self.X(b.s1) - self.X(b.s0)
+
+    def _faixa_chamada(self, b: am.BarraViga) -> tuple[float, float, float]:
+        """x (papel) do começo e do fim da chamada da barra rebatida, centrada embaixo dela, e a profundidade dela."""
+        q = [str(b.qtd), f"N{self.arm.marca(b)}", f"ø {texto_bitola(b.phi)}"]
+        c = f"C={b.comprimento}"
+        meio = (self.X(b.s0) + self.X(b.s1)) / 2
+        if self._chamada_em_duas(b):
+            w, fundo = max(pd.comprimento_linha(q), pd.largura(c)), CHAMADA_SUP_2
+        else:
+            w, fundo = pd.comprimento_linha(q + [c]), CHAMADA_INF
+        return meio - w / 2, meio + w / 2, fundo
 
     def _rebatida(self, b: am.BarraViga, y: float, cima: bool) -> None:
         d, n = self.d, self.arm.marca(b)
@@ -832,7 +846,9 @@ class _Viga:
         q = [f"2x{b.qtd // 2}" if b.face == am.PELE else str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
         c = f"C={b.comprimento}"
         meio = (x0 + x1) / 2
-        if cima and not reta:
+        if (cima and not reta) or self._chamada_em_duas(b):
+            # embaixo da barra curta, também em duas linhas (U de suspensão N6 da V204; pedido do Eng. Rodrigo,
+            # 29/11/2026: «quebre em duas linhas»)
             w = pd.comprimento_linha(q)
             d.palavras(N_TEXTOS_ARMACAO, q, (meio - w / 2, y - CHAMADA_SUP_1))
             d.texto(N_TEXTOS_ARMACAO, c, (meio - pd.largura(c) / 2, y - CHAMADA_SUP_2))

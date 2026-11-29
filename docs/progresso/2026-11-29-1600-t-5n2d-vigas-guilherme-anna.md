@@ -58,3 +58,5 @@ Pendências:
   vão, fora das pernas. 775 testes de vigas/planta/detalhe/TQS passando.
 - 3ª rodada (14h30 Cuiabá): a chamada da barra curta volta a ficar centrada embaixo dela (U de suspensão N6 da V204) e
   a fila de fora desce o bastante para a perna das barras dela não chegar à chamada da fila de dentro.
+- 4ª rodada: a chamada do positivo mais curto que ela vai em duas linhas («2 N6 ø 12.5» / «C=95»); a fila de fora
+  desce também para as pernas não chegarem à barra da fila de dentro (V202: U N4 × N5).

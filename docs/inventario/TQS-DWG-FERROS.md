@@ -49,13 +49,15 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
   c/10, c/12, c/18, c/12, c/10, igual ao desenho); na faixa do pilar (tipo 5, 5 textos) o registro é maior que o
   declarado e só a conta pelo fim acerta (P1: c/12 em todos os lances; P3: c/14, c/7 no traspasse, c/14). O `próximo`
   leva à faixa seguinte.
-- TQS V26 (ARN0006 do Tipo e ARN0003 do Piso 1 do EST-TESTE-VALIDACAO, 29/11/2026): a faixa declara **160** bytes em
-  todas as faixas. Coordenadas, ponto do texto e lista de textos ficam nos mesmos deslocamentos; o ponto `próximo − 0x88`
-  vale 0, e o espaçamento certo é o do ferro (0x68), 15 e 12,5 iguais ao desenho: no V26 cada faixa com espaçamento
-  próprio é um IPOFER à parte. O leitor aceita 156 e 160 e, com 160, tira o espaçamento da faixa do 0x68. Os 4 bytes a
-  mais não foram localizados (falta o mesmo ferro gravado em 156 para comparar). A escala da linha do ferro (+40 do
-  registro de 68) sai sem sentido no V26 (~1e-312); não é usada. Com isso os 44 ferros do ARN0006 e os 51 do ARN0003
-  saem sem aviso (antes, 0).
+- TQS V26 (29/11/2026): a faixa declara **160** bytes. Os 4 bytes a mais são um int32 = 0 logo antes do `próximo`:
+  os dois últimos int32 são (0, N) no V22 (609 de 609 faixas de estribo do EST-CT-D6-LU) e (N, 0) no V26 (867 de 867:
+  284 de estribo, 112 de pilar, 469 de laje, 2 de bloco); N não decifrado. O começo da faixa (coordenadas, ponto do
+  texto, lista de textos) não muda; contado do fim tudo anda 4, e o espaçamento fica em `próximo − 0x8C`. Na laje e no
+  bloco esse campo vale 0 e o espaçamento é o do ferro (0x68: 15 e 12,5 no ARN0006/ARN0003 do EST-TESTE-VALIDACAO);
+  no estribo de viga (278 de 284) e de pilar (112 de 112) o 0x68 é 0 e vale o da faixa (V1 do EST-ENC-CANTOS: c/18,
+  c/28, c/28, iguais ao ESTRIB.LST). O leitor lê `próximo − 0x8C` e, se der 0, usa o 0x68. Com isso os 44 ferros do
+  ARN0006 e os 51 do ARN0003 saem sem aviso (antes, 0). A escala da linha do ferro (+40 do registro de 68) sai sem
+  sentido no V26 (~1e-312); não é usada.
 - Depois das faixas: int32 com o número de linhas do ferro e os registros de 68 bytes (x, y, ângulo, —, escala). A
   primeira é o ferro desenhado abaixo da elevação; as demais são as representações dentro da elevação (camada 239).
 - Lista de textos: `[próximo][4][quantidade]` e registros de 36 bytes (x, y, altura de plotagem, ângulo em graus).

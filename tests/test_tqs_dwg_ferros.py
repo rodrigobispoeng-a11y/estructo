@@ -56,6 +56,8 @@ def _ferro(posicao, tipo, quantidade, mult, bitola, reto=0.0, dobras=(0.0, 0.0),
         corpo += _textos(q + 8 + 48, [(x1 + 99, y1 + 28, 0.2, 0.0)])
         corpo += b"\0" * (0x134 - 8 - len(corpo))
         corpo += struct.pack("<d", e) + b"\0" * 0x80          # 0x88 antes do fim, como no DWG do TQS
+        if tam_faixa == 160:
+            corpo += struct.pack("<i", 0)                       # V26: int32 = 0 a mais no fim (0x8C antes do fim)
         b += _reg(q + 8 + len(corpo), tam_faixa) + corpo
     b += struct.pack("<i", len(linhas))
     for x, y in linhas:
@@ -137,9 +139,9 @@ def test_ferro_de_laje_com_comprimento_variavel_e_texto_proprio():
     assert n4.linhas[0].angulo == 90.0 and n4.linhas[0].y == -20.0
 
 
-def test_faixa_de_160_bytes_do_tqs_v26_usa_o_espacamento_do_ferro():
-    """TQS V26 (ARN0006 do EST-TESTE-VALIDACAO, 29/11/2026): a faixa declara 160 bytes e «próximo − 0x88» vale 0; o
-    espaçamento do desenho é o do ferro (0x68). Oráculo do desenho do TQS: N1 33 ø8 c/15, faixa de 7,5 a 492,5 (485)."""
+def test_faixa_de_160_bytes_da_laje_do_tqs_v26_usa_o_espacamento_do_ferro():
+    """TQS V26 (ARN0006 do EST-TESTE-VALIDACAO, 29/11/2026): na laje a faixa de 160 bytes tem 0 em «próximo − 0x8C»;
+    o espaçamento do desenho é o do ferro (0x68). Oráculo do desenho do TQS: N1 33 ø8 c/15, faixa de 7,5 a 492,5."""
     f = _ferro(1, 0, 33, 1, 8.0, reto=386.0, esp=15.0, tam_faixa=160,
                faixas_xy=((492.5, 57.66, 7.5, 57.66, 0.0),), linhas=((0.0, 0.0),))
     des = ler_dwg_tqs(_dwg([f]))
@@ -150,6 +152,18 @@ def test_faixa_de_160_bytes_do_tqs_v26_usa_o_espacamento_do_ferro():
     assert fa.comprimento == pytest.approx(485.0)
     assert fa.espacamento == 15.0  # não o 0 de «próximo − 0x88»
     assert len(fa.textos) == 1
+
+
+def test_faixa_de_160_bytes_do_estribo_do_tqs_v26_usa_o_espacamento_da_faixa():
+    """Estribo de viga do V26: 0x68 do ferro = 0 e o espaçamento de cada faixa em «próximo − 0x8C». Oráculo: V1 do
+    EST-ENC-CANTOS no ESTRIB.LST do TQS (c/18, c/28, c/28), conferido pela ponte em 29/11/2026."""
+    f = _ferro(4, 2, 40, 1, 5.0, secao=(14.0, 40.0), esp=0.0, tam_faixa=160,
+               faixas=((25.0, 115.0, 536.5, 18.0), (115.0, 300.0, 536.5, 28.0), (320.0, 500.0, 536.5, 28.0)))
+    des = ler_dwg_tqs(_dwg([f]))
+    assert des.avisos == []
+    (n4,) = des.ferros
+    assert [a.espacamento for a in n4.faixas] == [18.0, 28.0, 28.0]
+    assert n4.espacamento is None
 
 
 def test_faixa_de_156_continua_lendo_o_espacamento_pelo_fim():

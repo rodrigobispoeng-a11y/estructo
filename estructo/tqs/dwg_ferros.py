@@ -66,10 +66,13 @@ _ESPACAMENTO_ANTES_DO_FIM = 0x88
 _MARCA_POLIGONO = (220, -1, -1)  # antes da lista de vértices do ferro poligonal (código 4)
 _TAM_VERTICE = 36
 _TAM_FAIXA = 156
-# TQS V26 (ARN0006 e ARN0003 do EST-TESTE-VALIDACAO, 29/11/2026): a faixa declara 160 bytes; coordenadas e textos nos
-# mesmos deslocamentos, mas «próximo − 0x88» vale 0 e o espaçamento certo é o do ferro (0x68): no V26 cada faixa com
-# espaçamento próprio é um IPOFER à parte. Os 4 bytes a mais não foram localizados (docs/inventario/TQS-DWG-FERROS.md).
+# TQS V26 (29/11/2026): a faixa declara 160 bytes. Os 4 bytes a mais são um int32 = 0 logo antes do «próximo» (os dois
+# últimos int32 são (0, N) no V22 em 609/609 faixas e (N, 0) no V26 em 867/867, comparação da ponte): o começo não
+# muda e, contado do fim, tudo anda 4, então o espaçamento fica em «próximo − 0x8C». Na laje e no bloco do V26 esse
+# campo é 0 e o espaçamento é o do ferro (0x68); no estribo de viga e de pilar o 0x68 é 0 e vale o da faixa
+# (V1 do EST-ENC-CANTOS: c/18, c/28, c/28 como no ESTRIB.LST). docs/inventario/TQS-DWG-FERROS.md.
 _TAM_FAIXA_V26 = 160
+_ESPACAMENTO_ANTES_DO_FIM_V26 = 0x8C
 _TAM_LINHA = 68
 _TAM_TEXTO = 36
 
@@ -271,7 +274,10 @@ def _ferro(b: bytes) -> FerroTQS:
     for _ in range(n_faixas):
         prox = _registro(b, q, (_TAM_FAIXA, _TAM_FAIXA_V26))
         textos, _fim = _textos(b, q + 8 + 48)  # 6 coordenadas e a lista de textos dentro do registro
-        esp = espacamento_ferro if _i32(b, q + 4) == _TAM_FAIXA_V26 else _f64(b, prox - _ESPACAMENTO_ANTES_DO_FIM)
+        if _i32(b, q + 4) == _TAM_FAIXA_V26:
+            esp = _f64(b, prox - _ESPACAMENTO_ANTES_DO_FIM_V26) or espacamento_ferro
+        else:
+            esp = _f64(b, prox - _ESPACAMENTO_ANTES_DO_FIM)
         faixas.append(FaixaFerro(_f64(b, q + 8), _f64(b, q + 16), _f64(b, q + 24), _f64(b, q + 32), esp, textos))
         q = prox
     n_linhas = _i32(b, q)

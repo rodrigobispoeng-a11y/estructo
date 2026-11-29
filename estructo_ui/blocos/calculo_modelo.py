@@ -77,8 +77,7 @@ class JanelaBlocoDoModelo(QWidget):
                 item = QTableWidgetItem(texto)
                 item.setData(Qt.ItemDataRole.UserRole, (texto, getattr(e, campo) if e else 0.0))   # valor exato (kN)
                 self.tabela.setItem(i, j, item)
-        nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y (eixos do bloco). Os "
-                      "esforços do processamento do edifício entram aqui no Q.4d.")
+        nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y (eixos do bloco).")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         col.addWidget(self.tabela, 1)

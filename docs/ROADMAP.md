@@ -1302,6 +1302,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       título com o nome da laje; padrão de armação dos critérios das lajes. Desenho comum: chamada cruzada por barra ou
       faixa sem pedaço livre para uma linha vai em duas no maior pedaço livre; a do negativo de continuidade volta às
       duas linhas fora da viga comum. Sem cálculo novo; 19 testes (sem texto cruzado por linha, lição 43)
+    - [x] P.12c-laje5 Engaste por lado na calculadora de laje (29/11/2026, D-892): um combo por lado (borda simples,
+      laje vizinha igual, engaste perfeito); o engaste tira a plastificação G12 só da viga comum pelo critério
+      `grelha_plastifica_lajes_vigas` com escopo de elemento (novo; a grelha lê o valor por viga). Bordas simples e
+      vizinhas seguem plastificadas (fecha a limitação do D-890). Oráculos [C] engastada-apoiada q·L²/8 e contínua de
+      três vãos pelo método das forças com os trechos EI/40 (Timoshenko); 7 testes. D-893: duas diferenças da grelha
+      achadas no caminho (linha da malha na face da viga; apoio plastificado de três vãos a 4,4 %)
     - [x] P.12c-escada Motor da escada lisa e calculadora (28/11/2026): lance biapoiado em projeção como laje em uma
       direção (`aplicacoes/escada_lisa_calculo.py`, hipóteses no D-891), flexão, distribuição e VRd1; botão
       `calculadora.escada`; oráculo [C] cálculo manual passo a passo no teste; 7 testes

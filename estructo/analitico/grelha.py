@@ -751,15 +751,30 @@ class _Gerador:
                 if not any(lo + pg.TOL < x < hi - pg.TOL for x in linhas[direcao]):
                     linhas[direcao] = sorted(linhas[direcao] + [round(c[k], 9)])
 
+    def plastifica_na_viga(self, viga_id: str) -> bool:
+        """G12 na viga `viga_id`: o valor efetivo de `grelha_plastifica_lajes_vigas` no elemento (P.12c-laje5,
+        D-892); a sobrescrita por viga vai aos parâmetros do snapshot, o valor do edifício/pavimento já está lá."""
+        cache = self.__dict__.setdefault("_plastifica_viga", {})
+        if viga_id not in cache:
+            v = cr.valor_efetivo("grelha_plastifica_lajes_vigas", self.projeto.criterios, self.ed.norma,
+                                 edificio=self.ed.id, pavimento=self.pav.id, elemento=viga_id)
+            if v.escopo == "elemento":
+                nome = f"grelha_plastifica_lajes_vigas@{viga_id}"
+                self.par.setdefault(nome, ct.Parametro(nome, float(v.valor), "elemento"))
+            cache[viga_id] = float(v.valor) >= 0.5
+        return cache[viga_id]
+
     def linha_de_laje(self, laje, r, p0, d, t0, t1, cruzam, regiao, fj, direcao, paralelas, c) -> None:
         origem_no = ct.OrigemAnalitica(laje.id, laje.revisao, "no", None, self.k, 1, "laje")
         ta, na, apoio_a = self.ponta(laje, p0, d, t0, -1, origem_no)
+        viga_a = self._viga_da_ponta
         tb, nb, apoio_b = self.ponta(laje, p0, d, t1, +1, origem_no)
+        viga_b = self._viga_da_ponta
         # G12 (D-55): a barra que chega a uma viga ganha nó na face; o trecho da face ao eixo, sobre a viga, tem a
         # inércia à flexão dividida (plastificação do negativo). O comprimento é o da faixa da viga, não o da malha.
-        plastifica = self.p("grelha_plastifica_lajes_vigas") >= 0.5
-        toco_a = plastifica and apoio_a == "viga" and t0 - ta > pg.TOL
-        toco_b = plastifica and apoio_b == "viga" and tb - t1 > pg.TOL
+        # P.12c-laje5 (D-892): o critério vale também por viga (escopo «elemento», alvo = a viga do apoio).
+        toco_a = apoio_a == "viga" and t0 - ta > pg.TOL and self.plastifica_na_viga(viga_a)
+        toco_b = apoio_b == "viga" and tb - t1 > pg.TOL and self.plastifica_na_viga(viga_b)
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
         # S.7d: a linha que apoia no muro ganha nó na borda da laje (onde as linhas cruzadas da borda chegam) e segue
         # até a linha do meio do topo, sem plastificação
@@ -975,6 +990,7 @@ class _Gerador:
         Devolve (parâmetro, nó, "viga" | "muro" | "pilar" | "livre")."""
         q = (p0[0] + t * d[0], p0[1] + t * d[1])
         melhor = None
+        self._viga_da_ponta = None
         for v, r, eixo in self.vigas:
             alcance = r.b / 2 + self.p("grelha_folga_laje_viga")
             for a, b in zip(eixo, eixo[1:]):
@@ -996,6 +1012,7 @@ class _Gerador:
             s = _abscissa(eixo, (x, y))
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
+            self._viga_da_ponta = v.id
             return corte, (zona if zona is not None else self.no(x, y, origem_no)), "viga"
         for m, linha, _f in getattr(self, "_muros_laje", ()):        # S.7d: apoio no topo do muro
             alcance = float(m.espessura_topo) / 2.0 + self.p("grelha_folga_laje_viga")

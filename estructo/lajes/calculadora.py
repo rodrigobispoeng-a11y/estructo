@@ -36,11 +36,21 @@ class DadosLajeIsolada:
     continuos: tuple = ()
     # P.12c-laje3 (decisão do Eng. Rodrigo de 28/11/2026 no D-890: oferecer as duas): como os lados contínuos entram.
     # "vizinha" (padrão) é a leitura acima; "engaste" é o engaste perfeito das tabelas: a mesma vizinha igual, mas sem a
-    # plastificação da grelha sobre as vigas (`grelha_plastifica_lajes_vigas` = 0 no edifício provisório). Com carga e
-    # geometria simétricas a rotação na viga comum é nula, que é o engaste (Timoshenko: viga contínua de dois vãos iguais
-    # = viga engastada-apoiada, X = q·L²/8). O critério é do edifício, então a escolha vale para todos os lados contínuos
-    # e as bordas simples também perdem a plastificação (algum negativo na face da viga, declarado na tela e no D-890).
-    continuidade: str = "vizinha"
+    # plastificação da grelha sobre a viga COMUM (Timoshenko: viga contínua de dois vãos iguais = viga engastada-apoiada,
+    # X = q·L²/8; por simetria a rotação na viga comum é nula).
+    # P.12c-laje5 (D-892): a escolha é POR LADO. `continuidade` aceita um texto (vale para todos os lados contínuos) ou um
+    # dicionário lado → "vizinha" | "engaste" (lado contínuo fora do dicionário = "vizinha"). O engaste tira a
+    # plastificação só da viga comum (`grelha_plastifica_lajes_vigas` = 0 com escopo de elemento nessa viga); as bordas
+    # simples e os lados de vizinha igual seguem com a plastificação do projeto.
+    continuidade: object = "vizinha"
+
+    def tipo_do_lado(self, lado: str) -> str:
+        """"simples" (sem continuidade), "vizinha" ou "engaste"."""
+        if lado not in self.continuos:
+            return "simples"
+        if isinstance(self.continuidade, str):
+            return self.continuidade
+        return dict(self.continuidade).get(lado, "vizinha")
 
     def validar(self) -> None:
         for nome in ("vao_x", "vao_y", "h", "b_viga", "h_viga"):
@@ -53,8 +63,15 @@ class DadosLajeIsolada:
         for lado in self.continuos:
             if lado not in ("x0", "x1", "y0", "y1"):
                 raise ValueError(f"lado {lado!r} desconhecido (x0, x1, y0, y1)")
-        if self.continuidade not in CONTINUIDADES:
-            raise ValueError(f"continuidade {self.continuidade!r} desconhecida ({', '.join(CONTINUIDADES)})")
+        tipos = ([self.continuidade] if isinstance(self.continuidade, str)
+                 else list(dict(self.continuidade).values()))
+        for tipo in tipos:
+            if tipo not in CONTINUIDADES:
+                raise ValueError(f"continuidade {tipo!r} desconhecida ({', '.join(CONTINUIDADES)})")
+        if not isinstance(self.continuidade, str):
+            for lado in dict(self.continuidade):
+                if lado not in ("x0", "x1", "y0", "y1"):
+                    raise ValueError(f"lado {lado!r} desconhecido (x0, x1, y0, y1)")
 
 
 def modelo(d: DadosLajeIsolada):
@@ -83,9 +100,18 @@ def modelo(d: DadosLajeIsolada):
         for lc in p.lances:
             lc.b, lc.h = float(d.b_viga), float(d.b_viga)
         ed.pilares.append(p)
+    comuns = {}                                                         # lado → aresta da viga comum
+    for lado, ox, oy in retangulos[1:]:
+        x, y = (lx if lado == "x1" else 0.0), (ly if lado == "y1" else 0.0)
+        a, b = ((r6(x), 0.0), (r6(x), r6(ly))) if lado[0] == "x" else ((0.0, r6(y)), (r6(lx), r6(y)))
+        comuns[lado] = tuple(sorted((a, b)))
+    engastadas = {comuns[lado] for lado in comuns if d.tipo_do_lado(lado) == "engaste"}
+    vigas_engaste = []
     for i, (a, b) in enumerate(arestas, start=1):
-        ter.vigas.append(el.Viga(f"V{i}", b=float(d.b_viga), h=float(d.h_viga), pontos=[a, b],
-                                 sem_peso_proprio=True))
+        v = el.Viga(f"V{i}", b=float(d.b_viga), h=float(d.h_viga), pontos=[a, b], sem_peso_proprio=True)
+        ter.vigas.append(v)
+        if (a, b) in engastadas:
+            vigas_engaste.append(v)
     laje = None
     for k, (lado, ox, oy) in enumerate(retangulos):
         c = [(ox, oy), (ox + lx, oy), (ox + lx, oy + ly), (ox, oy + ly)]
@@ -97,9 +123,10 @@ def modelo(d: DadosLajeIsolada):
         ter.lajes.append(lj)
         laje = laje or lj
     proj = Projeto(edificios=[ed])
-    if d.continuos and d.continuidade == "engaste":
+    if vigas_engaste:
         from estructo.modelo import Criterio
-        proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+        for v in vigas_engaste:      # engaste: sem a plastificação G12 só na viga comum (escopo de elemento, D-892)
+            proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "elemento", v.id))
     return proj, ed, ter, laje
 
 

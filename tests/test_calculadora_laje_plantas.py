@@ -123,7 +123,7 @@ def test_abas_das_plantas_na_tela(qtbot):
     assert [c.abas.tabText(i) for i in range(c.abas.count())] == ["Resultados", "Planta positiva", "Planta negativa"]
     assert all(isinstance(c.vistas[f], VistaDocumento) for f in (cl.FACE_POSITIVA, cl.FACE_NEGATIVA))
     assert c.documentos[cl.FACE_NEGATIVA].nome == "L1 - Armadura negativa"
-    c.continuos["x1"].setChecked(True)
+    c.lados["x1"].setCurrentIndex(c.lados["x1"].findData("vizinha"))
     antiga = c.vistas[cl.FACE_NEGATIVA]
     assert c.calcular() and c.vistas[cl.FACE_NEGATIVA] is not antiga       # refeita a cada cálculo
     c.vao_x.setValue(0.5)

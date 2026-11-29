@@ -36,7 +36,7 @@ from estructo.analitico import visualizador_esforcos as ve
 from estructo.analitico import visualizador_grelha as vg
 from estructo.analitico import vista as va
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vista3d.analitico import VistaAnalitica3D
 
 RESULTADOS = tuple((rot, chave) for chave, (rot, *_r) in ve.GRANDEZAS.items())
@@ -73,7 +73,11 @@ MODOS_MEDIR = {
     "Ângulo": ("Ângulo", "cota_angular", "Três cliques: o vértice e um ponto em cada lado."),
     "Inclinação": ("Inclinação", "inclinacao", "Dois cliques: Δz sobre a distância horizontal, em % e graus."),
 }
-ESTILO_BARRA = f"""
+
+
+def estilo_barra() -> str:
+    """Folha da barra de seleção no tema atual (IU.9: refeita na troca de tema)."""
+    return f"""
 QFrame#barraSelecaoEsforcos {{ background: {CORES.ribbon_corpo}; border-bottom: 1px solid {CORES.borda}; }}
 QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 1px 4px 1px 3px; color: {CORES.texto};
               text-align: left; }}
@@ -87,6 +91,8 @@ QLabel#rotuloDeslizante, QLabel#rotuloRapido {{ color: {CORES.texto_secundario};
 QFrame#separadorGrupo {{ color: {CORES.borda}; }}
 QScrollArea#faixaBotoesEsforcos, QScrollArea#faixaBotoesEsforcos > QWidget > QWidget {{ background: transparent; }}
 """
+
+
 CAMADAS_PADRAO = {"laje", "viga", "pilar", "apoios"}
 OPACIDADE_DIAGRAMA = 0.85
 
@@ -347,7 +353,7 @@ class VisualizadorEsforcos(QWidget):
         # botões que se marcam e desmarcam, em grupos com nome (como um ribbon), e o acesso rápido em cima.
         barra = QFrame()
         barra.setObjectName("barraSelecaoEsforcos")
-        barra.setStyleSheet(ESTILO_BARRA)
+        pintar(barra, estilo_barra)
         linhas = QVBoxLayout(barra)
         linhas.setContentsMargins(8, 6, 8, 4)
         linhas.setSpacing(4)
@@ -383,8 +389,8 @@ class VisualizadorEsforcos(QWidget):
         rapido.addStretch(1)
         self.aviso = QLabel(ve.AVISO)
         self.aviso.setObjectName("avisoEsforcos")
-        self.aviso.setStyleSheet(f"background: {CORES.ambar_fundo}; color: #5A3B00; border: 1px solid {CORES.ambar};"
-                                 " padding: 2px 8px; border-radius: 3px;")
+        pintar(self.aviso, lambda: f"background: {CORES.ambar_fundo}; color: #5A3B00; border: 1px solid {CORES.ambar};"
+                                   " padding: 2px 8px; border-radius: 3px;")
         rapido.addWidget(self.aviso)
         linhas.addLayout(rapido)
 

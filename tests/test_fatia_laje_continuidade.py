@@ -31,6 +31,8 @@ from estructo.vigas import processamento as vp
 
 from test_grelha_pavimento import _pilar
 
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+
 
 def caso_duas(l=3.0, ly=12.0, hv=3.0, h=0.10, peso_vigas=False, carga=None):
     ed = Edificio("Duas lajes", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),

@@ -220,6 +220,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta de 0,01 cm da barra de laje no eixo da viga
+    # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo
+    DefinicaoCriterio("grelha_comprimento_plastificado",
+                      "Grelha: comprimento da ponta plastificada das barras de laje sobre as vigas (cpsljp; maior que "
+                      "meia viga = da face ao eixo)",
+                      "Modelo de grelha", 0.0001, 0.00001, 1.0, "comprimento",
+                      "critério de modelo (G12, LAJEPLAN.DAT do TQS V26: 0,01 cm, D-377)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d2 (D-94): laje sobre pilar sem viga (G11, G13 e G14 do mapa de calibração, padrões do TQS V22)
     DefinicaoCriterio("grelha_apoio_laje_pilar_independente",
                       "Grelha: cada barra de laje que chega ao pilar apoia numa mola própria (1 sim; 0 nó comum no "

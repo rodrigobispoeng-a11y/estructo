@@ -594,6 +594,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     do LDF (critério `cargas_area_laje`, D-378)
   - [x] S.12b Vigas dimensionadas pelos esforços do pórtico espacial, como o TQS (`frameBeamsTrnsf`); flechas pela
     grelha (critério `vigas_esforcos`, D-379)
+  - [x] S.12d Plastificação das lajes sobre as vigas só na ponta de 0,01 cm junto ao eixo, como o LAJEPLAN do TQS
+    (critério `grelha_comprimento_plastificado`, D-377; rodada R2)
   - [ ] S.12c Conferir de novo contra a R1 (Σ AREA por laje e Mk− das V5/V6 do Tipo; a frente PONTE repete o lado do
     Estructo depois do lote)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)

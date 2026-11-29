@@ -341,3 +341,22 @@ def vigas_pela_grelha(monkeypatch):
     as vigas pelo pórtico têm o próprio teste (test_vigas_esforcos_portico)."""
     from estructo.vigas import processamento as pv
     monkeypatch.setattr(pv, "esforcos_do_portico", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def plastifica_face_ao_eixo(monkeypatch):
+    """D-377: os oráculos escritos antes da regra do TQS plastificam o trecho todo da barra de laje da face ao eixo da
+    viga (G12). Os módulos com eles usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_comprimento_plastificado` vira 1 m (maior que meia viga = da face ao eixo); valor dado no projeto continua
+    valendo. A ponta de 0,01 cm do TQS tem o próprio teste (test_grelha_plastificacao_d377)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_comprimento_plastificado" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=1.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

@@ -259,6 +259,12 @@ def chave_conjunto(*chaves) -> str:
 _MARCA_NO_TEXTO = re.compile(r"(?<![A-Za-z0-9])N(\d+)(?![0-9])")
 
 
+def _planta_de_laje(doc) -> bool:
+    """Planta de armação de laje: a das lajes e a do fundo da piscina, detalhado como laje (PS.5d, 28/11/2026)."""
+    a = doc.aplicacao or {}
+    return a.get("tipo") == "laje" or a.get("formato") == "laje"
+
+
 def chaves_efetivas(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho, gerados=None) -> frozenset:
     """As posições do objeto: as gravadas em `conjunto` ou, no objeto que o gerador desenhou sem gravá-las (sapata,
     bloco, pilar, laje, muro, escada e documentos antigos), as deduzidas: o ferro pela marca e o texto de armação pelas
@@ -269,7 +275,7 @@ def chaves_efetivas(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho, gerados=None)
         return ch
     if gerados is None:
         gerados = set((doc.aplicacao or {}).get("objetos") or ())
-    if o.id not in gerados or (doc.aplicacao or {}).get("tipo") == "laje":
+    if o.id not in gerados or _planta_de_laje(doc):
         return frozenset()                   # laje: cada faixa é um ferro com a chamada e a faixa nele (N1 em 6 painéis)
     if o.ferro is not None:
         return frozenset({f"N{int(o.ferro.marca)}"}) if o.ferro.marca else frozenset()
@@ -1152,7 +1158,7 @@ def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
     dono = next((o for o in doc.objetos if o.id == proprio), None)
     ch_dono = chaves_do_conjunto(dono) if dono is not None else frozenset()
     marca = int(dono.ferro.marca) if dono is not None and dono.ferro is not None and dono.ferro.marca else None
-    if not ch_dono and (doc.aplicacao or {}).get("tipo") == "laje":
+    if not ch_dono and _planta_de_laje(doc):
         return []                       # na laje a chamada é do próprio ferro; o texto solto é o nome da laje (varredura 24/11)
     textos = []                                          # (objeto, início, fim ao longo, base na perpendicular)
     for o in doc.objetos:

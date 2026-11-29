@@ -259,6 +259,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         avisos += armaduras_dos_pilares(ed, edificio)
         avisos += armaduras_das_lajes(ed, edificio)
         avisos += armaduras_dos_blocos(ed, edificio)
+        avisos += armaduras_das_sapatas(ed, edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 
@@ -314,6 +315,33 @@ def armaduras_dos_blocos(ed: EdificioPasta, edificio) -> list[str]:
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"armadura de {b.nome} não lida do {arq.name} ({erro})")
     avisos.append(f"armadura de {lidos} bloco(s) lida dos desenhos do TQS")
+    return avisos
+
+
+def armaduras_das_sapatas(ed: EdificioPasta, edificio) -> list[str]:
+    """T.5N3e: grava em cada sapata importada a armação do desenho DWG do TQS (`<edifício>\\FUNDAC`, pelo
+    NOMSAPF.DAT). Só lê os desenhos. Devolve os avisos (um resumo e os desenhos que não puderam ser lidos)."""
+    from estructo.tqs.armadura_sapatas import ler_sapata, mapa_de_sapatas
+    from estructo.tqs.dwg_ferros import ErroDWGTQS
+    pasta = next((d for d in ed.pasta.iterdir() if d.is_dir() and d.name.upper() == "FUNDAC"), None)
+    mapa = mapa_de_sapatas(pasta) if pasta is not None else {}
+    sapatas = [s for p in edificio.pavimentos for s in getattr(p, "sapatas", [])]
+    if not mapa or not sapatas:
+        return []
+    avisos: list[str] = []
+    lidas = 0
+    for s in sapatas:
+        arq = mapa.get(s.nome)
+        if arq is None:
+            continue
+        try:
+            s.armadura_tqs = ler_sapata(arq)
+            lidas += 1
+        except (OSError, ErroDWGTQS) as erro:
+            avisos.append(f"armadura de {s.nome} não lida do {arq.name} ({erro})")
+    sem = sorted(s.nome for s in sapatas if s.nome not in mapa)
+    avisos.append(f"armadura de {lidas} sapata(s) lida dos desenhos do TQS" + (f"; sem desenho: {', '.join(sem)}"
+                                                                               if sem else ""))
     return avisos
 
 

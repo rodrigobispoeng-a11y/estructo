@@ -127,13 +127,14 @@ def gamas(projeto, edificio, sapata=None) -> tuple[float, float]:
     return v("peso_especifico_concreto_armado"), v("sapatas_gama_reaterro")
 
 
-def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list]:
+def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
-    combinações ELU e característica (as que o motor verifica)."""
+    combinações ELU e característica (as que o motor verifica). `segunda_ordem`: o mapa da 2ª ordem global (S.11e4,
+    D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.sapatas import cargas as sc
     uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis)
+    acoes = cm.acoes_na_fundacao(snap, resultados, uteis, segunda_ordem)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     saida = {}
     for pav in edificio.pavimentos:
@@ -264,7 +265,9 @@ def processar(projeto, edificio, portico=None, processos: int = 1) -> Processame
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
     snap, resultados, combs, avisos = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
     avisos = list(avisos)
-    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs)
+    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
+    avisos += av
+    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa)
     from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules

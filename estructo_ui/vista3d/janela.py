@@ -879,6 +879,7 @@ class JanelaVista3D(QWidget):
     anexoPedido = Signal()                      # anexos (28/11/2026): a janela principal escolhe arquivo e item
     gruposAlterados = Signal(object)            # organizador (28/11/2026): lista de GrupoOrganizador (cópia)
     vistasSalvasAlteradas = Signal(object)      # lista de VistaSalva (cópia; o projeto aplica com desfazer)
+    caixasCorteAlteradas = Signal(object)       # lista de CaixaSalva (cópia; o projeto aplica com desfazer)
 
     def __init__(self, edificio, pavimento_id: str | None = None, fundo_escuro: bool = False,
                  selecao_propria: bool = False) -> None:
@@ -928,6 +929,8 @@ class JanelaVista3D(QWidget):
         self.selecao_ifc = None                 # (id do modelo, índice da malha, ponto) do elemento de IFC escolhido
         self.vistas_salvas: list = []           # VistaSalva do edifício (cópias; o projeto recebe pelo sinal)
         self.grupos_3d: list = []               # GrupoOrganizador do edifício (cópias; o projeto recebe pelo sinal)
+        self.caixas_corte: list = []            # CaixaSalva do edifício (cópias; o projeto recebe pelo sinal)
+        self._salvar_caixa_criada = False       # «Nova caixa livre»: a caixa dos 2 cliques entra na lista
 
         corpo = QHBoxLayout()
         corpo.setContentsMargins(0, 0, 0, 0)
@@ -955,6 +958,10 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d.painel_organizador import PainelOrganizador
         self.organizador = PainelOrganizador(self)
         self.paineis.addWidget(self.organizador)
+        from estructo_ui.vista3d.painel_caixas import PainelCaixas
+        self.caixas = PainelCaixas(self)
+        self.paineis.addWidget(self.caixas)
+        v.caixaLivreCriada.connect(self._caixa_livre_criada)
         self.divisor.addWidget(self.paineis)
         self.divisor.addWidget(v)
         self.propriedades = PainelPropriedades(self)
@@ -975,7 +982,9 @@ class JanelaVista3D(QWidget):
                 ("vistas", "vistas_salvas", "Vistas salvas: câmera, corte, visibilidade, IFC e marcações, para voltar "
                  "com um clique"),
                 ("organizador", "organizador", "Organizador: grupos de objetos, manuais ou por regra, com cor e olho "
-                 "próprios"))):
+                 "próprios"),
+                ("caixas", "caixa_corte", "Caixas de corte: caixas salvas com nome, livres, para ligar com um clique "
+                 "e levar à folha de perspectivas"))):
             acao = self.trilho.addAction(icone(nome_icone), dica)
             acao.setObjectName(f"tc_trilho_{chave}")
             acao.setCheckable(True)
@@ -1359,6 +1368,108 @@ class JanelaVista3D(QWidget):
         v = self._vista(vista_id)
         if v is not None and self.confirmar_ifc(f"Excluir a vista salva «{v.nome}»?"):
             self.excluir_vista(vista_id)
+
+    # --- caixas de corte salvas (28/11/2026) ---------------------------------------------------------------------
+    def definir_caixas_corte(self, caixas) -> None:
+        import copy
+        self.caixas_corte = copy.deepcopy(list(caixas))
+        self.caixas.montar()
+
+    def _caixa(self, caixa_id: str):
+        return next((c for c in self.caixas_corte if c.id == caixa_id), None)
+
+    def _mudou_caixas(self, escolher: str | None = None) -> None:
+        import copy
+        self.caixas.montar(escolher)
+        self.caixasCorteAlteradas.emit(copy.deepcopy(self.caixas_corte))
+
+    def _corte_da_caixa_atual(self) -> dict | None:
+        from estructo.cena3d import CaixaCorte
+        from estructo.modelo.estado_vista import corte_para_dados
+        corte = self.vista.cena.corte
+        return corte_para_dados(corte) if isinstance(corte, CaixaCorte) else None
+
+    def nova_caixa_livre(self) -> None:
+        """Os dois próximos cliques no modelo criam uma caixa livre, que entra na lista com o próximo nome."""
+        self._salvar_caixa_criada = True
+        self.vista.iniciar_caixa_livre()
+
+    def _caixa_livre_criada(self) -> None:
+        if self._salvar_caixa_criada:
+            self._salvar_caixa_criada = False
+            self.salvar_caixa()
+
+    def salvar_caixa(self, nome: str | None = None):
+        """Salva a caixa de corte ligada na vista com o próximo nome livre («Caixa n») ou o nome dado. Devolve a
+        CaixaSalva (None sem caixa ligada)."""
+        from estructo.modelo.caixas_corte import NOME_BASE, CaixaSalva
+        from estructo.modelo.vistas_salvas import nome_livre
+        corte = self._corte_da_caixa_atual()
+        if corte is None:
+            self.vista.setToolTip("Ligue uma caixa de corte antes de salvar.")
+            return None
+        c = CaixaSalva(nome=(nome or "").strip() or nome_livre(self.caixas_corte, NOME_BASE), corte=corte)
+        self.caixas_corte.append(c)
+        self._mudou_caixas(c.id)
+        return c
+
+    def atualizar_caixa(self, caixa_id: str) -> bool:
+        c, corte = self._caixa(caixa_id), self._corte_da_caixa_atual()
+        if c is None or corte is None:
+            return False
+        c.corte = corte
+        self._mudou_caixas(caixa_id)
+        return True
+
+    def ligar_caixa(self, caixa_id: str) -> bool:
+        """Liga a caixa salva na vista, com o manipulador para editar (a livre gira)."""
+        from estructo.modelo.estado_vista import corte_de_dados
+        c = self._caixa(caixa_id)
+        if c is None:
+            return False
+        caixa = corte_de_dados(c.corte)
+        self.vista.ajustar_caixa_corte(caixa.minimo, caixa.maximo, livre=caixa.livre, eixos=caixa.eixos)
+        return True
+
+    def marcar_na_prancha(self, caixa_id: str, marcado: bool) -> bool:
+        c = self._caixa(caixa_id)
+        if c is None or c.na_prancha == bool(marcado):
+            return False
+        c.na_prancha = bool(marcado)
+        self._mudou_caixas(caixa_id)
+        return True
+
+    def renomear_caixa(self, caixa_id: str, nome: str) -> bool:
+        """Falso com nome vazio ou já usado por outra caixa (sem diferenciar maiúsculas)."""
+        c, nome = self._caixa(caixa_id), (nome or "").strip()
+        if c is None or not nome or any(o.id != caixa_id and o.nome.strip().casefold() == nome.casefold()
+                                        for o in self.caixas_corte):
+            return False
+        if nome != c.nome:
+            c.nome = nome
+            self._mudou_caixas(caixa_id)
+        return True
+
+    def pedir_renomear_caixa(self, caixa_id: str) -> None:
+        c = self._caixa(caixa_id)
+        if c is None:
+            return
+        novo = self.pedir_texto_ifc("Renomear caixa de corte", "Nome", c.nome)
+        if novo is not None and not self.renomear_caixa(caixa_id, novo) and novo.strip() != c.nome:
+            self.vista.setToolTip(f"Já existe uma caixa com o nome {novo.strip()}." if novo.strip() else "")
+
+    def excluir_caixa(self, caixa_id: str) -> bool:
+        c = self._caixa(caixa_id)
+        if c is None:
+            return False
+        self.caixas_corte.remove(c)
+        self._mudou_caixas()
+        return True
+
+    def pedir_excluir_caixa(self, caixa_id: str) -> None:
+        c = self._caixa(caixa_id)
+        if c is not None and self.confirmar_ifc(f"Excluir a caixa de corte «{c.nome}»?"):
+            self.excluir_caixa(caixa_id)
 
     # --- organizador (28/11/2026) ---------------------------------------------------------------------------------
     def definir_grupos_3d(self, grupos) -> None:

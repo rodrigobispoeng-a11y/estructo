@@ -109,8 +109,7 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1):
     """A grelha da planta com as cargas dela (`cargas.carregar_grelha`) e, D-995, a dos pilares que nascem em viga
     nela: o acúmulo das reações das grelhas de cima (cada uma pela mesma regra, de cima para baixo)."""
     from estructo.analitico import pilares_nascendo as pn
-    snap = cargas.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, pavimento_id, ocorrencia),
-                                  pavimento_id, ocorrencia)
+    snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)      # PG.16: a da transferência, no global
     if snap.erros or not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia):
         return snap
 
@@ -128,7 +127,7 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -
     snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia)
     if snap.erros:
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
-    resultados = cm.resolver_casos(snap)
+    resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário

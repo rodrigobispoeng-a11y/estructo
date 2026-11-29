@@ -57,8 +57,12 @@ def caso():
 
 @pytest.fixture(scope="module")
 def processado():
+    from estructo.modelo import Criterio
     from estructo.pilares import processamento as pp
     proj, ed = caso()
+    # D-982 (29/11/2026): o oráculo à mão abaixo é da envoltória mínima com os pontos sobre a elipse (o padrão de
+    # antes); o octógono circunscrito tem o próprio teste (test_pilar_envoltoria_octogono_pg19)
+    proj.criterios.append(Criterio("pilares_envoltoria_minima_pontos", "Elipse com 24 pontos"))
     return proj, ed, pp.processar(proj, ed)
 
 

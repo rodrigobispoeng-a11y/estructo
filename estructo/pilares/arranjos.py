@@ -170,13 +170,14 @@ def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | N
     refazer a conta do arranjo que passou."""
     from collections import defaultdict
 
-    from estructo.concreto.secao.elu import aproveitamentos_n_constante
+    from estructo.concreto.secao.elu import aproveitamentos_em_ordem
 
     grupos = defaultdict(list)
     for s in secoes:
         grupos[s.n].append(s)
     for n, ss in grupos.items():
-        for s, u in zip(ss, aproveitamentos_n_constante(secao, n, [(s.mx, s.my) for s in ss])):
+        # PG.18: um a um, parando na primeira falha (os momentos seguintes do mesmo N não são calculados)
+        for s, u in zip(ss, aproveitamentos_em_ordem(secao, n, [(s.mx, s.my) for s in ss])):
             if memo is not None:            # chave id(s): vale porque cada SecaoLance cai num só grupo (um sf)
                 memo[id(s)] = u
             if u > 1.0 + 1e-9:

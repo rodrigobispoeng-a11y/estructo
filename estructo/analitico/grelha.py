@@ -1739,14 +1739,90 @@ def mesas_guardadas():
             _MESAS.guardados = None
 
 
+def _chave_criterios(projeto) -> tuple:
+    # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
+    return tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios)
+
+
 def _portico_das_mesas(projeto, edificio):
     from estructo.analitico import portico
     guardados = getattr(_MESAS, "guardados", None)
     if guardados is None:
         return portico.gerar(projeto, edificio)
-    # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
-    chave = (id(edificio), tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios))
+    chave = (id(edificio), _chave_criterios(projeto))
     item = guardados.get(chave)
     if item is None or item[0] is not edificio:
         item = guardados[chave] = (edificio, portico.gerar(projeto, edificio))
     return item[1]
+
+
+# --- PG.16 (29/11/2026): cada grelha gerada, carregada e resolvida uma vez por processamento global -----------------
+# A transferência das lajes ao pórtico (`transferencia.transferir_edificio`) e as vigas de cada planta
+# (`vigas.processamento.resolver_grelha`) geravam, carregavam e resolviam a mesma grelha cada uma (no edifício de teste
+# do TQS, 80 % do tempo do pórtico). Dentro de `mesas_guardadas()` a grelha carregada e o resultado de cada caso saem
+# uma vez e são só lidos (snapshots e resultados imutáveis). Fora do contexto, como antes. Com processos, as grelhas da
+# transferência são calculadas nos processos de trabalho e entregues ao processo do pórtico (`guardar_grelha`).
+
+def carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> ct.AnalysisSnapshot:
+    """`cargas.carregar_grelha(projeto, edificio, gerar(...), pavimento_id, ocorrencia)`, guardada no contexto."""
+    from estructo.analitico import cargas
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
+                                      pavimento_id, ocorrencia)
+    chave = ("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)
+    item = guardados.get(chave)
+    if item is None or item[0] is not edificio:
+        snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
+                                      pavimento_id, ocorrencia)
+        item = guardados[chave] = (edificio, snap)
+    return item[1]
+
+
+def resolvido(snap, caso: str, **kw):
+    """`snapshot.resolver_snapshot(snap, caso, **kw)`, guardado no contexto (a exceção não se guarda: refaz e sobe)."""
+    from estructo.analitico.solver import snapshot as ss
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return ss.resolver_snapshot(snap, caso, **kw)
+    chave = ("resolvido", id(snap), caso, tuple(sorted(kw.items())))
+    item = guardados.get(chave)
+    if item is None or item[0] is not snap:
+        item = guardados[chave] = (snap, ss.resolver_snapshot(snap, caso, **kw))
+    return item[1]
+
+
+def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int, snap, resultados: dict) -> None:
+    """Põe no contexto a grelha carregada e os casos resolvidos (com os argumentos padrão) vindos de outro processo."""
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return
+    guardados[("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)] = (edificio, snap)
+    for caso, r in resultados.items():
+        guardados[("resolvido", id(snap), caso, ())] = (snap, r)
+
+
+def grelhas_da_transferencia(edificio) -> list[tuple[str, int, int]]:
+    """(planta, ocorrência, nível) das grelhas que a transferência ao pórtico gera, na ordem dela."""
+    out = []
+    for inst in edificio.instancias():
+        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+        if not (pav.lajes or getattr(pav, "escadas", None)):
+            continue
+        for nivel in niveis_da_planta(edificio, pav.id, inst.indice):
+            out.append((pav.id, inst.indice, nivel))
+    return out
+
+
+def resolver_grelha_completa(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int) -> tuple:
+    """(grelha carregada, {caso: resultado}) de uma grelha da transferência, para o processo de trabalho (PG.16).
+    Caso que não resolve fica de fora (o processo do pórtico refaz e o erro sobe lá, como no serial)."""
+    snap = carregada(projeto, edificio, pavimento_id, ocorrencia, nivel)
+    res = {}
+    if not snap.erros:
+        for c in snap.casos:
+            try:
+                res[c.id] = resolvido(snap, c.id)
+            except Exception:                    # noqa: BLE001 (refeito e levantado no processo do pórtico)
+                pass
+    return snap, res

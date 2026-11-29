@@ -230,7 +230,7 @@ class JanelaListaEmissao(QDialog):
         self._listar(manter=True)
         if ignoradas:
             self.resumo.setText(f"{ignoradas} folha(s) já emitida(s) mantida(s): o status delas vem da emissão "
-                                "e das alterações do modelo (G11A). " + self.resumo.text())
+                                "e das alterações do modelo. " + self.resumo.text())
 
     def trocar_fase(self, fase: str) -> int:
         """A fase das escolhidas (pedido de 25/11/2026); devolve quantas mudaram. Só «Liberado para obra» gera revisão

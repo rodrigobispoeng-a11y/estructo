@@ -135,8 +135,7 @@ class JanelaCriteriosPranchas(QDialog):
         self._original = copy.deepcopy(projeto.criterios_pranchas)
         self.campos: dict[str, QWidget] = {}
         coluna = QVBoxLayout(self)
-        aviso = QLabel("Selo 180 × 120 mm pelo padrão provisório do escritório; margens e espaçamentos ainda são valores iniciais do Estructo (DUVIDAS D-14). A "
-                       "distribuição automática que usa estes critérios entra no G11A.")
+        aviso = QLabel("Selo 180 × 120 mm pelo padrão provisório do escritório; margens e espaçamentos ainda são valores iniciais do Estructo.")
         aviso.setWordWrap(True)
         aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)

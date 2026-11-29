@@ -20,7 +20,7 @@ from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
 COLUNAS = ("Nome", "Natureza", "Descrição", "Cargas", "ψ0 / ψ1 / ψ2")
-NOTA = ("Cada caso do usuário é um caso próprio na análise e nas combinações (D-469). O caso variável usa o ψ da linha "
+NOTA = ("Cada caso do usuário é um caso próprio na análise e nas combinações. O caso variável usa o ψ da linha "
         "escolhida da NBR 6118:2023, tabela 11.2, ou o dos critérios do projeto.")
 CRITERIOS = "Critérios do projeto"
 CURTOS = {"RES": "residencial", "COM": "comercial, escritórios, público", "BIB": "bibliotecas, arquivos, garagens"}

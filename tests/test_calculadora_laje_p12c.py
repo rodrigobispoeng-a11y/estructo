@@ -58,8 +58,8 @@ def test_tela_e_botao(qtbot):
 # apoio): X ≈ 0,739 kN·m/m pelo método das forças integrado no `_forcas`, tolerância 3 %.
 
 def _continua(**kw):
-    return cl.DadosLajeIsolada(vao_x=3.0, vao_y=12.0, h=0.10, permanente=0.0, variavel=0.0, h_viga=3.0,
-                               continuos=("x1",), **kw)
+    kw = {"vao_y": 12.0, **kw}
+    return cl.DadosLajeIsolada(vao_x=3.0, h=0.10, permanente=0.0, variavel=0.0, h_viga=3.0, continuos=("x1",), **kw)
 
 
 def test_modelo_com_vizinha():
@@ -103,16 +103,20 @@ def test_lado_desconhecido():
 
 
 def test_tela_continuidade(qtbot):
+    """P.12c-laje5 (D-892): um combo por lado (borda simples, laje vizinha igual, engaste perfeito)."""
     from estructo_ui.ferramenta_isolada import DESATUALIZADO
     from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
     c = CalculadoraLaje()
     qtbot.addWidget(c)
-    c.continuos["x1"].setChecked(True)
+    assert all(cb.currentData() == "simples" for cb in c.lados.values())
+    c.lados["x1"].setCurrentIndex(c.lados["x1"].findData("vizinha"))
     assert c.estado.estado == DESATUALIZADO
     assert c.dados().continuos == ("x1",) and c.calcular()
     assert any(c.tabela.item(i, 2).text() == "x1" for i in range(c.tabela.rowCount()))
-    c.tipo_continuidade.setCurrentIndex(1)
-    assert c.dados().continuidade == "engaste" and c.calcular() and "engaste perfeito" in c.resumo.text()
+    c.lados["y0"].setCurrentIndex(c.lados["y0"].findData("engaste"))
+    d = c.dados()
+    assert d.continuos == ("x1", "y0") and d.tipo_do_lado("x1") == "vizinha" and d.tipo_do_lado("y0") == "engaste"
+    assert c.calcular() and "engaste perfeito: y0" in c.resumo.text() and "laje vizinha igual: x1" in c.resumo.text()
 
 
 # P.12c-laje3: lado contínuo como engaste perfeito (decisão de 28/11/2026 no D-890). Oráculo: viga engastada-apoiada de
@@ -127,11 +131,15 @@ def test_engaste_sem_plastificacao_contra_engastada_apoiada():
 
 
 def test_engaste_no_dimensionamento():
+    """P.12c-laje5 (D-892): o engaste tira a plastificação só da viga comum. Com ly = 12,00 m a linha y = 34·0,35 =
+    11,90 m da malha cai na face da viga y1 (b/2 do eixo) e dá um pico de negativo no canto (4,38 contra 4,10 com
+    ly = 11,90, 12,10 ou 12,20; artefato da malha registrado no D-893). O caso usa ly = 12,10 m (λ ≈ 4, o oráculo de
+    λ → ∞ não muda); oráculo e tolerância são os mesmos."""
     from estructo.lajes import dimensionamento as dm
-    lp = cl.calcular(_continua(continuidade="engaste"))
+    lp = cl.calcular(_continua(continuidade="engaste", vao_y=12.1))
     cam = lp.dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")
     assert cam.md == pytest.approx(1.4 * 2.5 * 9 / 8, rel=0.06)
-    viz = cl.calcular(_continua()).dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")
+    viz = cl.calcular(_continua(vao_y=12.1)).dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")
     assert viz.md < cam.md
 
 

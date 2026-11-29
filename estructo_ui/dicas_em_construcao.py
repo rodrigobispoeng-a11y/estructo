@@ -87,7 +87,6 @@ DICAS_EM_CONSTRUCAO = {
     "documentacao.cotas": "Vai cotar a planta de fôrmas automaticamente.",
     "documentacao.textos": "Vai pôr os textos de identificação dos elementos na planta automaticamente.",
     "documentacao.lista_ferros": "Vai gerar a lista de ferros do edifício.",
-    "bim.exportar_ifc": "Vai gravar o edifício em IFC4 para os outros programas BIM.",
     "geotecnia.memorial": "Vai gerar o memorial de cálculo da contenção.",
     "protensao_isolada.viga": "Vai criar uma viga protendida isolada, fora do edifício.",
     "protensao_isolada.perdas": "Vai calcular as perdas de protensão da viga isolada.",
@@ -98,10 +97,6 @@ DICAS_EM_CONSTRUCAO = {
     "ferramentas.listagens": "Vai editar os modelos das listagens e tabelas.",
     "ferramentas.carimbos": "Vai editar os carimbos do escritório.",
     "ferramentas.notas": "Vai editar as notas padrão das folhas.",
-    "calculadora.laje": "Calculadora de laje isolada, fora do modelo.",
-    "calculadora.puncao": "Calculadora de punção (motor do CalcPunc), fora do modelo.",
-    "calculadora.muro": "Calculadora de muro de arrimo (motor do MuroCalc), fora do modelo.",
-    "calculadora.escada": "Calculadora de escada isolada, fora do modelo.",
     "calculadora.viga_protendida": "Calculadora de viga protendida isolada, fora do modelo.",
     "calculadora.laje_protendida": "Calculadora de laje protendida isolada, fora do modelo.",
 }

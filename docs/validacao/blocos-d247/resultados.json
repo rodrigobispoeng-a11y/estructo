@@ -1,0 +1,124 @@
+{
+ "resultados": [
+  {
+   "id": "CT-B1-h60",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    },
+    "R2": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    }
+   },
+   "B3": {
+    "resolveu": false,
+    "motivo_trelica": "treliça sem equilíbrio (resíduo 60.7 kN): a topologia é um mecanismo para estas cargas; editar a treliça (Q.5e)",
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "a treliça não foi resolvida nesta combinação"
+   },
+   "B2": {
+    "As_x_cm2": 11.51,
+    "As_y_cm2": 13.76,
+    "motivo": ""
+   }
+  },
+  {
+   "id": "CT-B2-h60",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    },
+    "R2": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    }
+   },
+   "B3": {
+    "resolveu": false,
+    "motivo_trelica": "treliça sem solução só com bielas comprimidas: rever o ângulo das bielas ou editar a treliça (Q.5e) (The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible))",
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "a treliça não foi resolvida nesta combinação"
+   },
+   "B2": {
+    "As_x_cm2": 9.47,
+    "As_y_cm2": 8.57,
+    "motivo": ""
+   }
+  },
+  {
+   "id": "CT-B1-h80",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    },
+    "R2": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    }
+   },
+   "B3": {
+    "resolveu": true,
+    "solucao": "elástica",
+    "As_x_cm2": 10.09,
+    "As_y_cm2": 7.74,
+    "motivo": ""
+   },
+   "B2": {
+    "As_x_cm2": 8.33,
+    "As_y_cm2": 13.76,
+    "motivo": ""
+   }
+  },
+  {
+   "id": "CT-B2-h80",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    },
+    "R2": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    }
+   },
+   "B3": {
+    "resolveu": true,
+    "solucao": "elástica",
+    "As_x_cm2": 4.8,
+    "As_y_cm2": 4.44,
+    "motivo": ""
+   },
+   "B2": {
+    "As_x_cm2": 7.51,
+    "As_y_cm2": 6.8,
+    "motivo": ""
+   }
+  }
+ ]
+}

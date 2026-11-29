@@ -46,3 +46,10 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | Fontes GOST 2.304 e GOST type A | — | "All rights reserved" (sem licença de distribuição) | **Não vão com o programa** | Só lidas da pasta de fontes do usuário ou da instalação do Windows (D-80) | Opção de fonte |
 
 Pendências: a licença de cada candidata é conferida de novo na versão escolhida pelo ADR do gate.
+
+### Ferramentas do instalador (G15.1, 28/11/2026; não vão no programa, só geram o executável)
+
+| Ferramenta | Versão | Licença | Uso comercial fechado | Observação |
+|---|---|---|---|---|
+| PyInstaller | 6.16.0 (`requirements-instalador.txt`) | GPL-2.0 com exceção do bootloader | Sim: a exceção permite distribuir o executável gerado sob qualquer licença | Só no build (`instalador/construir.ps1`) |
+| Inno Setup | 6.x (instalado no Predator) | Licença própria do Inno Setup (livre, inclusive comercial) | Sim | Compila `instalador/estructo.iss` |

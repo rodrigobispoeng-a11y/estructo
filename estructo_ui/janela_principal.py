@@ -1330,6 +1330,34 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"3D da estrutura em DXF com {n} peças: {caminho}", 6000)
         return caminho
 
+    def pedir_arquivo_ifc(self, sugestao: str) -> str:
+        """Arquivo .ifc da exportação (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar IFC", sugestao, "Modelo IFC4 (*.ifc)")
+        return caminho
+
+    def exportar_ifc(self, edificio=None, caminho: str | None = None):
+        """BIM › Exportar IFC (28/11/2026, PLANEJAMENTO 15): IFC4 da estrutura com sólidos extrudados recortados na
+        face, um andar por pavimento e a origem compartilhada do projeto (J.19c). Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.exportar_ifc import exportar_edificio
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        if caminho is None:
+            base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
+            caminho = self.pedir_arquivo_ifc(str(base / f"{edificio.nome}-estrutura.ifc"))
+            if not caminho:
+                return None
+        n = exportar_edificio(edificio, caminho, self.projeto)
+        if not n:
+            self.statusBar().showMessage("O edifício não tem elementos no 3D", 5000)
+            return None
+        self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos: {caminho}", 6000)
+        return caminho
+
     def menu_bcf(self) -> QMenu:
         menu = QMenu(self)
         menu.setObjectName("menu_bcf")
@@ -4796,6 +4824,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("calculadora.sapata", self.abrir_calculadora_sapata)              # P.12b1
         r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
+        r.definir_acao("calculadora.muro", self.abrir_calculadora_muro)                  # P.12b3
+        r.definir_acao("calculadora.puncao", self.abrir_calculadora_puncao)              # P.12b4
+        r.definir_acao("calculadora.estaca", self.abrir_calculadora_estaca)              # P.12c-estaca
+        r.definir_acao("calculadora.laje", self.abrir_calculadora_laje)                  # P.12c-laje
+        r.definir_acao("calculadora.escada", self.abrir_calculadora_escada)              # P.12c-escada
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
@@ -4988,6 +5021,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
         r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
         r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
+        r.definir_acao("bim.exportar_ifc", lambda: self.exportar_ifc())            # 28/11/2026, IFC4
         r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
         r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2

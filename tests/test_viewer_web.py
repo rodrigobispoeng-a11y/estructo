@@ -156,3 +156,10 @@ def test_gerar_viewer_publica_quando_ha_senha(qtbot, tmp_path, monkeypatch):
     jp.gerar_viewer(jp.projeto.edificios[0])
     from PySide6.QtWidgets import QApplication
     assert QApplication.clipboard().text() == "https://site/v/abcdefghijklmnopqr"
+    # o link vai para o QR da folha de perspectivas (G.10b4); publicar de novo com o mesmo link não muda nada
+    from estructo import perspectiva as pv
+
+    def link():
+        return pv.EstiloPerspectiva.de_dict(jp.projeto.criterios_pranchas.estilo_perspectiva or None).link_modelo
+    assert link() == "https://site/v/abcdefghijklmnopqr"
+    assert jp.ligar_qr_ao_viewer("https://site/v/abcdefghijklmnopqr") is False

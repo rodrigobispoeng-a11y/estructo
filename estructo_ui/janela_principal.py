@@ -1398,8 +1398,28 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(str(erro), 8000)
             return None
         QApplication.clipboard().setText(url)
-        self.statusBar().showMessage(f"Viewer publicado: {url} (link copiado; é o link do QR das pranchas)", 10000)
+        self.ligar_qr_ao_viewer(url)
+        self.statusBar().showMessage(f"Viewer publicado: {url} (link copiado e posto no QR das perspectivas)", 10000)
         return url
+
+    def ligar_qr_ao_viewer(self, url: str) -> bool:
+        """G14V.3 (D-940): o link publicado vira o «Link do modelo 3D» do estilo das perspectivas (G.10b4), que gera
+        o QR da folha. Pelo comando de critérios (desfaz com Ctrl+Z); mesmo link, nada muda."""
+        from dataclasses import replace
+
+        from estructo import perspectiva as pv
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        if self.projeto is None:
+            return False
+        c = self.projeto.criterios_pranchas
+        estilo = pv.EstiloPerspectiva.de_dict(getattr(c, "estilo_perspectiva", None) or None)
+        if estilo.link_modelo == url:
+            return False
+        estilo.link_modelo = url
+        self._configurar(SubstituirCriteriosPranchas(self.projeto, replace(c, estilo_perspectiva=estilo.para_dict())))
+        if hasattr(self, "redesenhar_folhas"):
+            self.redesenhar_folhas()
+        return True
 
     def menu_bcf(self) -> QMenu:
         menu = QMenu(self)

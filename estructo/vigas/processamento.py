@@ -96,7 +96,9 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
     return am.ParametrosArmacao(tipo_estribo=getattr(viga, "tipo_estribo", "Automático"),
                                 bitolas=ferros.filtrar(vpm.BITOLAS_MM, ferros.bitolas_disponiveis(projeto, edificio.norma)),
                                 vibrador=float(v("vigas_diametro_vibrador")) / 10.0,
-                                vibrador_todas_as_faces=bool(v("vigas_vibrador_todas_as_faces")))
+                                vibrador_todas_as_faces=bool(v("vigas_vibrador_todas_as_faces")),
+                                bitolas_impostas=tuple(sorted((str(k), float(x)) for k, x in
+                                                              (getattr(viga, "bitolas_impostas", None) or {}).items())))
 
 
 class _SemCobrimento:

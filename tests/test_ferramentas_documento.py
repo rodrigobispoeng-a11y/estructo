@@ -152,11 +152,13 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",   # P.3d3
                                    "Tabela de ferros", "Resumo de aço",                            # P.3g2
                                    "Hachura", "Furo na viga",      # editor de armaduras, 22/11/2026
-                                   "Quebrar ferro", "Mover ponta", "Mover ponta com traspasse",   # pedidos de 24/11/2026
+                                   "Quebrar ferro", "Mover ponta", "Mover ponta com traspasse", "Mover ferro",   # 24 e 28/11
+                                   "Alterar dobra",                                            # TQS V26, 28/11/2026
                                    "Juntar ferros", "Agrupar ferros", "Verificar furo", "Editar furo",
                                    "Dividir ferro", "Unir ferros", "Armadura lateral",   # 22-23/11/2026
                                    "Adicionar corte", "Ler ferro", "Tag do ferro",   # 23/11/2026
-                                   "Faixa de estribos", "Editar faixa de estribos",
+                                   "Duplicar na camada", "Estribo pelas barras",      # 28/11/2026 (TQS)
+                                   "Faixa de estribos", "Editar faixa de estribos", "Mover fronteira",   # VIEMF, 28/11/2026
                                    "Grampo manual", "Ferro em corte", "Barras em círculo", "Estribo circular",   # 22/11
                                    # aba «Protensão» da viga protendida (W.7, 23/11/2026)
                                    *("Protensão: " + n for n in ("Eixo", "Seção", "Cota", "Ancoragem", "Encontro",

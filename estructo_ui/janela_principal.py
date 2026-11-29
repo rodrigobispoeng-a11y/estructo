@@ -120,7 +120,7 @@ class CubetaLaje:
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -1151,6 +1151,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.inspector.mostrar(vol_ui.descricao_para(objetos),
                                        [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
                                        objetos[0].nome)
+        elif self._tipo_da_selecao(itens) == "piscina":                    # PS.3b
+            objetos = [o for o in (self._elemento_fora_da_arvore(i.data()[-1]) for i in itens) if o is not None]
+            if objetos:
+                self.inspector.mostrar(jel.DESCRICAO_PISCINA,
+                                       [jel.AtributosPiscina(o, self._pavimento_do_objeto(o)) for o in objetos],
+                                       objetos[0].nome)
         elif self._tipo_da_selecao(itens) == "referencia_externa":        # P.17g
             self._mostrar_referencias([i.data() for i in itens])
         elif len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "grupo":
@@ -2120,6 +2126,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                               pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
                               pav.cortinas, pav.sondagens,    # P.6i2, P.6h1, P.17f
+                              pav.paredes, pav.piscinas,      # PS.3b
                               pav.cargas_pontuais, pav.impactos_pilar, pav.cargas_reservatorio,
                               pav.cargas_cobertura):          # 23/11/2026: as cargas soltas se escolhem
                     obj = next((o for o in lista if o.id == ident), None)
@@ -2281,6 +2288,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                    [jel.AtributosSondagem(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
                                     ((o, self._pavimento_do_objeto(o)) for o in objetos)], objetos[0].nome)
             return
+        from estructo.modelo.piscinas import Parede, Piscina
+        for classe, descricao, atributos in ((Parede, jel.DESCRICAO_PAREDE, jel.AtributosParede),        # PS.3b
+                                             (Piscina, jel.DESCRICAO_PISCINA, jel.AtributosPiscina)):
+            if objetos and all(isinstance(o, classe) for o in objetos):
+                self.inspector.mostrar(descricao, [atributos(o, pav, self._edificio_do_pavimento(pav)) for o, pav in
+                                                   ((o, self._pavimento_do_objeto(o)) for o in objetos)],
+                                       objetos[0].nome)
+                return
         from estructo.modelo.cortinas import CortinaEstacas
         if objetos and all(isinstance(o, CortinaEstacas) for o in objetos):      # P.6h1
             pares = [(o, self._pavimento_do_objeto(o)) for o in objetos]
@@ -2334,7 +2349,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                                              *pav.furos_viga, *pav.volumetria, *pav.escadas,
                                              *pav.blocos, *pav.muros, *pav.sapatas, *pav.vigas_alavanca,
-                                             *pav.cortinas, *pav.sondagens)):   # P.6i2, P.6h1, P.17f
+                                             *pav.cortinas, *pav.sondagens,     # P.6i2, P.6h1, P.17f
+                                             *pav.paredes, *pav.piscinas)):     # PS.3b
                     return pav
         return None
 
@@ -2664,6 +2680,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if tipo == "Cortina":
             self._lancar_cortina(pontos)
             return
+        if tipo == "Parede":
+            self._lancar_parede(pontos)
+            return
+        if tipo == "CortePiscina":
+            self._lancar_corte_piscina(pontos)
+            return
         if tipo == "Sondagem":
             self._lancar_sondagem(pontos)
             return
@@ -2784,6 +2806,112 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"{nome} lançada: {ct.comprimento(cortina):.2f} m, {n} estacas; ajuste a "
                                      "tipologia e o diâmetro no painel".replace(".", ",", 1), 6000)
         return True
+
+    def iniciar_parede(self) -> bool:
+        """PS.3b: parede de concreto da piscina lançada como a viga: cada clique é um vértice da linha média; Enter ou
+        botão direito concluem, U desfaz o vértice, Esc sai. Espessura, altura e desnível do topo no painel."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a parede", 4000)
+            return False
+        planta.iniciar_lancamento("Parede")
+        self._ultimo_comando = "piscinas.parede"
+        self.statusBar().showMessage("Parede de concreto: clique os pontos da linha média (feche no primeiro ponto "
+                                     "para o anel da piscina); Enter conclui, U desfaz o ponto, Esc sai", 6000)
+        return True
+
+    def _lancar_parede(self, pontos) -> bool:
+        from estructo.modelo import piscinas as ps
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None or len(pontos) < 2:
+            return False
+        parede = ps.Parede(nome=ps.proximo_nome(pav.paredes, "PA"), pontos=[(float(x), float(y)) for x, y in pontos])
+        if not self._executar_dominio(criar(e, parede, pav.id)):
+            return False
+        L = sum(math.dist(a, b) for a, b in zip(parede.pontos, parede.pontos[1:]))
+        self.statusBar().showMessage(f"{parede.nome} lançada: {L:.2f} m; ajuste espessura, altura e desnível no "
+                                     "painel".replace(".", ",", 1), 6000)
+        return True
+
+    def iniciar_corte_piscina(self) -> bool:
+        """Cortes da piscina nas posições escolhidas em planta (pedido do Eng. Rodrigo, 28/11/2026 17h17 Cuiabá): dois
+        cliques dão a linha do corte (ajustada a paralela a x ou a y); o corte vai para a piscina que a linha cruza, com
+        a próxima letra livre, e o detalhe sai com ele no lugar dos A-A e B-B automáticos. Esc sai."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para traçar o corte da piscina", 4000)
+            return False
+        planta.iniciar_lancamento("CortePiscina")
+        self._ultimo_comando = "piscinas.corte"
+        self.statusBar().showMessage("Corte da piscina: clique o início e o fim da linha do corte (paralela a x ou a y); "
+                                     "Esc sai", 6000)
+        return True
+
+    def _lancar_corte_piscina(self, pontos) -> bool:
+        from estructo.modelo import piscinas as ps
+        from estructo.modelo.comandos import alterar
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None or len(pontos) < 2:
+            return False
+        try:
+            pis, corte = ps.corte_na_planta(pav, pontos[0], pontos[-1])
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 6000)
+            return False
+        if not self._executar_dominio(alterar(e, pis.id, {"cortes": [*pis.cortes, corte]})):
+            return False
+        self.statusBar().showMessage(f"Corte {corte['nome']}-{corte['nome']} na {pis.nome}; o detalhe sai com ele",
+                                     6000)
+        return True
+
+    def criar_piscina(self) -> bool:
+        """PS.3b: Geotecnia › Piscinas › Criar piscina: a piscina com as paredes, lajes, escadas e enchimentos
+        selecionados na planta (`piscinas.piscina_da_selecao`), pelo comando de domínio `criar`."""
+        from estructo.modelo import piscinas as ps
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None:
+            self.statusBar().showMessage("Abra o modelador na planta e selecione as paredes e lajes da piscina", 5000)
+            return False
+        try:
+            pis = ps.piscina_da_selecao(pav, self._ids_do_modelo())
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 6000)
+            return False
+        if not self._executar_dominio(criar(e, pis, pav.id)):
+            return False
+        self.statusBar().showMessage(f"{pis.nome} criada: {len(pis.paredes)} parede(s), {len(pis.lajes)} laje(s), "
+                                     f"{len(pis.escadas)} escada(s), {len(pis.enchimentos)} enchimento(s)", 6000)
+        return True
+
+    def calcular_piscina(self):
+        """PS.4: Geotecnia › Piscinas › Calcular piscina: a janela de cálculo da piscina selecionada (pela árvore ou
+        por um elemento dela) ou da única do pavimento. Devolve a janela (ou None)."""
+        from estructo.modelo import piscinas as ps
+        from estructo_ui.janelas.calculo_piscina import JanelaCalculoPiscina
+        ids = set(self._ids_do_modelo())
+        ids |= {d[-1] for d in (self.modelo_arvore.itemFromIndex(i).data()
+                                for i in self.arvore.selectionModel().selectedIndexes())
+                if isinstance(d, tuple) and d and d[0] == "piscina"}
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else self._edificio_de_trabalho()
+        pavs = [p for p in e.pavimentos if planta is None or p.id == planta.pavimento_ativo] if e else []
+        if e and not any(ps.piscina_da_selecao_ou_unica(p, ids) for p in pavs):
+            pavs = list(e.pavimentos)                 # a piscina escolhida na árvore pode ser de outro pavimento
+        achado = next(((p, x) for p in pavs if (x := ps.piscina_da_selecao_ou_unica(p, ids)) is not None), None)
+        if achado is None:
+            self.statusBar().showMessage("Selecione a piscina (na árvore) ou uma parede dela para calcular", 5000)
+            return None
+        pav, pis = achado
+        janela = JanelaCalculoPiscina(self.projeto, e, pav, pis)
+        self._janela_calculo_piscina = janela
+        janela.show()
+        return janela
 
     def iniciar_sondagem(self) -> bool:
         """P.17f: cada clique na planta lança um furo de sondagem (SP-01, SP-02…); os dados do boletim (NSPT, camadas,
@@ -3907,6 +4035,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
+                if chave == "piscinas":           # PS.3b: as piscinas de cada pavimento
+                    for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
+                        for pis in getattr(pav, "piscinas", []):
+                            filho = QStandardItem(icone("piscina"), f"{pis.nome} ({pav.nome})")
+                            filho.setData(("piscina", e.id, pav.id, pis.id))
+                            item.appendRow(filho)
                 if chave == "pilares":            # pilares do edifício (D.2K)
                     for pilar in e.pilares:
                         filho = QStandardItem(icone("pilar"), pilar.nome or "(sem nome)")
@@ -3997,6 +4131,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                           tuple((pav.id, pav.nome, pav.repeticoes, pav.cota,
                                  tuple((v.id, v.nome) for v in pav.vigas),
                                  tuple((o.id, o.nome, o.tipo) for o in pav.volumetria),   # N.2
+                                 tuple((x.id, x.nome) for x in getattr(pav, "piscinas", [])),   # PS.3b
                                  tuple((d.id, d.nome, _rotulo_ref(d)) for d in pav.desenhos        # P.17g
                                        if _e_ref(d)),
                                  tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao)
@@ -4818,6 +4953,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("lajes.apagar_enchimentos", lambda: ench.apagar_todos(self))
         r.definir_acao("geotecnia.muro_arrimo", self.iniciar_muro)          # P.6c2
         r.definir_acao("geotecnia.cortina_estacas", self.iniciar_cortina)   # P.6h1
+        r.definir_acao("piscinas.parede", self.iniciar_parede)              # PS.3b
+        r.definir_acao("piscinas.criar", self.criar_piscina)                # PS.3b
+        r.definir_acao("piscinas.corte", self.iniciar_corte_piscina)        # cortes em planta (28/11/2026 17h17)
+        r.definir_acao("piscinas.calcular", self.calcular_piscina)          # PS.4
         r.definir_acao("geotecnia.sondagem", self.iniciar_sondagem)         # P.17f
         r.definir_acao("geotecnia.perfil_solo", self.abrir_perfil_solo)     # P.17f
         r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1

@@ -39,6 +39,15 @@ class ParametrosLaje:
     # só ganham armadura própria quando economizam ao menos esta fração do aço da direção e são largas o bastante
     faixas_economia_minima: float = 0.10
     faixas_largura_minima: float = 1.00             # m
+    # padrão de armação do escritório (prancha 016, D-960; 28/11/2026): espaçamentos só da série (cm, vazio = qualquer
+    # cm inteiro) e a menor bitola do negativo (mm, 0 = a menor da lista)
+    espacamentos: tuple = ()
+    bitola_minima_negativo: float = 0.0
+
+
+# série de espaçamentos do escritório (cm): os da prancha 016 (C/10, C/12, C/15, C/20) e, acima de 20 cm (só a
+# secundária de uma direção chega lá, s ≤ 33 cm pela 20.1), os de 5 em 5 cm até o máximo (D-960, hipótese)
+SERIE_ESCRITORIO = (10.0, 12.0, 15.0, 20.0, 25.0, 30.0, 33.0)
 
 
 @dataclass
@@ -102,12 +111,23 @@ def as_flexao(md: float, h: float, d: float, fck: float, fyk: float) -> float:
     return float(r.as_calc)
 
 
-def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje) -> tuple[float, float, list]:
-    """(bitola mm, espaçamento m, avisos)."""
+def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje,
+             face: str = "") -> tuple[float, float, list]:
+    """(bitola mm, espaçamento m, avisos).
+
+    Padrão de armação do escritório (prancha 016, D-960, 28/11/2026):
+    - com `par.espacamentos`, o espaçamento é o maior valor da série que não passa do calculado nem do máximo
+      (arredondado para baixo: mais aço, a favor da segurança);
+    - na face de cima (negativos), só bitolas de `par.bitola_minima_negativo` para cima, se alguma couber em φ ≤ h/8
+      (20.1); senão volta à lista inteira."""
     permitidas = [b for b in sorted(par.bitolas) if b <= phi_max + 1e-9] or [min(par.bitolas)]
+    if face == SUPERIOR and par.bitola_minima_negativo > 0:
+        permitidas = [b for b in permitidas if b >= par.bitola_minima_negativo - 1e-9] or permitidas
     s_min_cm = round(par.espacamento_minimo * 100)
     for b in permitidas:
         s_cm = min(math.floor(area_barra(b) / as_nec * 100 + 1e-9), math.floor(s_max * 100 + 1e-9))
+        if par.espacamentos:
+            s_cm = max((v for v in par.espacamentos if v <= s_cm + 1e-9), default=0)
         if s_cm >= s_min_cm:
             return b, s_cm / 100.0, []
     b = permitidas[-1]
@@ -116,7 +136,7 @@ def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje) -
 
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:
     c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck, par.fyk), as_min, regra, s_max=s_max)
-    c.bitola, c.espacamento, c.avisos = escolher(c.as_necessaria, s_max, phi_max, par)
+    c.bitola, c.espacamento, c.avisos = escolher(c.as_necessaria, s_max, phi_max, par, face)
     return c
 
 

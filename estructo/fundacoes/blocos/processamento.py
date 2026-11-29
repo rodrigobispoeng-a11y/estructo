@@ -54,6 +54,7 @@ class BlocoProcessado:
     ancoragem_flexivel: list = field(default_factory=list)   # D-650 b): `ComparacaoAncoragem` sólido × treliça
     frequentes: list = field(default_factory=list)          # Q.6e: as combinações frequentes do bloco (ELS-W)
     fissuracao: object = None               # Q.6e: `fissuracao.ConferenciaFissuracao` com a armação adotada
+    necessidades: object = None             # `armacao.Necessidades` da armação (As,calc do painel do editor, D-723)
 
     @property
     def metodo(self) -> str:
@@ -168,6 +169,7 @@ def _armar(item: BlocoProcessado, contrato, crit) -> None:
         else:
             nec = ar.necessidades(item.resultado)
         item.avisos += list(nec.avisos)
+        item.necessidades = nec
         # 2 estacas: arranjo da prancha 007 (D-429); folgas do detalhe pelo critério (D-384)
         item.armacao = ar.armar_bloco(contrato, nec, crit.armacao())
         item.resultado = ancoragem_detalhada(item.resultado, contrato, item.armacao, nec, crit)

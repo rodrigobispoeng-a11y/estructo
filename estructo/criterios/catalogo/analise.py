@@ -170,6 +170,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
                       "critério de modelo (P5)", ("escritório", "edifício"), _GLOBAL),
+    # D-996 (29/11/2026, rodada FRONTEIRA): envoltória do pórtico normal e do com as vigas de transição enrijecidas,
+    # como o TQS («Multiplicador da inércia das vigas de transição», MULETR, docs.tqs.com.br id 3150)
+    DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
+                      "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga)",
+                      "Pórtico espacial", 10.0, 1.0, 100.0, "adimensional",
+                      "MULETR = 10 do TQS V26 (FRONTEIRA, D-996)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
@@ -231,6 +237,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta de 0,01 cm da barra de laje no eixo da viga
+    # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo
+    DefinicaoCriterio("grelha_comprimento_plastificado",
+                      "Grelha: comprimento da ponta plastificada das barras de laje sobre as vigas (cpsljp; maior que "
+                      "meia viga = da face ao eixo)",
+                      "Modelo de grelha", 0.0001, 0.00001, 1.0, "comprimento",
+                      "critério de modelo (G12, LAJEPLAN.DAT do TQS V26: 0,01 cm, D-377)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d2 (D-94): laje sobre pilar sem viga (G11, G13 e G14 do mapa de calibração, padrões do TQS V22)
     DefinicaoCriterio("grelha_apoio_laje_pilar_independente",
@@ -339,6 +353,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
+    "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),
     "muros_kv": ("Análise", "Muros", "Fundações"),

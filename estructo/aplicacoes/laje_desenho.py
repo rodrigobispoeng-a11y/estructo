@@ -640,8 +640,15 @@ def _chamada_do_u_com_a_barra_que_cruza(objetos, regioes, escala, caixas, linhas
     (em duas linhas) cabe só entre a barra da outra direção que a cruza e a linha da faixa na ponta de dentro. Sem
     lugar livre depois das passadas, a barra que cruza e a chamada do U procuram juntas a posição (a barra anda na
     transversal, dentro da faixa dela; a chamada, ao longo do trecho reto) com menos colisões das duas."""
+    from estructo.desenho import ferro_desenho as fd
     mm = escala / 1000.0
     folga = 0.5 * mm
+
+    def eixos():
+        # as linhas de ferro (não as de faixa) de todos os ferros, na posição atual
+        return {seg for o in objetos if o.ferro is not None
+                for pr in fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE).eixo
+                if pr.tipo in ("Linha", "Polilinha") for seg in zip(pr.pontos, pr.pontos[1:])}
 
     def contexto(fora):
         txt, lin = list(caixas), list(linhas_fixas)
@@ -656,12 +663,16 @@ def _chamada_do_u_com_a_barra_que_cruza(objetos, regioes, escala, caixas, linhas
         n_eixo = len(f.pontos) - 1
         cx, lin = caixas_de(f, True)
         proprias = [q for q in caixas_de(f)[0] if q not in cx]
+        ferros = eixos()
         n = 0
         for r in cx:
             n += sum(1 for q in proprias if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
             r = (r[0] - folga, r[1] - folga, r[2] + folga, r[3] + folga)
             n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
-            n += sum(1 for s_ in outras_lin + lin[n_eixo:] if _seg_no_retangulo(s_[0], s_[1], r))
+            # D-961: texto sobre a linha de outro ferro é o pior caso (com a série C/10 a barra que cruza descia e
+            # a chamada dela caía sobre o retorno do U do pilar do meio)
+            n += sum(100 if s_ in ferros else 1 for s_ in outras_lin + lin[n_eixo:]
+                     if _seg_no_retangulo(s_[0], s_[1], r))
         n += sum(1 for s_ in lin[:n_eixo] for q in outros_txt if _seg_no_retangulo(s_[0], s_[1], q))
         return n
 
@@ -737,6 +748,7 @@ def _posicionar_textos_dos_retornos(objetos, regioes, escala, caixas, linhas_fix
     """L.10n5 (regra do Eng. Rodrigo: texto nunca sobre linha nem sobre outro texto; pedido de 29/11/2026): o
     comprimento do retorno do U da borda livre vai para o lado (fora do retorno ou dentro do U) e o ponto ao longo
     do retorno com menos colisões com os textos e as linhas dos outros ferros e com os textos do próprio ferro."""
+    from estructo.desenho import ferro_desenho as fd
     mm = escala / 1000.0
     folga = 0.5 * mm
     us = [f for f in regioes if len(f.pontos) > 3]
@@ -748,19 +760,28 @@ def _posicionar_textos_dos_retornos(objetos, regioes, escala, caixas, linhas_fix
                 outros_txt += cx
                 outras_lin += lin
 
+        ferros = {seg for o in objetos if o.ferro is not None and o.ferro is not f and not o.ferro.so_relacao
+                  for pr in fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE).eixo
+                  if pr.tipo in ("Linha", "Polilinha") for seg in zip(pr.pontos, pr.pontos[1:])}
+
         def colisoes():
             cx, lin = caixas_de(f)
             n = 0
             for k, r in enumerate(cx):
-                n += sum(1 for q in cx[k + 1:] if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                n += 100 * sum(1 for q in cx[k + 1:] if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                n += 100 * sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
                 r = (r[0] - folga, r[1] - folga, r[2] + folga, r[3] + folga)
                 n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
-                n += sum(1 for s_ in outras_lin + lin if _seg_no_retangulo(s_[0], s_[1], r))
+                # D-961: texto sobre texto ou sobre a linha de outro ferro é o pior caso; a folga e as linhas de
+                # faixa e de forma pesam menos
+                n += sum(100 if s_ in ferros else 1 for s_ in outras_lin + lin if _seg_no_retangulo(s_[0], s_[1], r))
             return n
 
         melhor = None
         for lado in (1.0, -1.0):
-            for fr in (0.5, 0.35, 0.65, 0.2, 0.8):
+            # D-961: no canto com os dois U a faixa livre entre as barras é estreita; os pontos intermediários entram
+            # depois dos de antes, que continuam valendo quando já servem
+            for fr in (0.5, 0.35, 0.65, 0.2, 0.8, 0.4, 0.6, 0.3, 0.7, 0.25, 0.75, 0.45, 0.55, 0.15, 0.85):
                 f.lado_texto_retorno, f.fracao_texto_retorno = lado, fr
                 n = colisoes()
                 if melhor is None or n < melhor[0]:
@@ -1218,6 +1239,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         ini, fim = (u[0], f0), (u[0], f1)
     else:
         ini, fim = (f0, u[1]), (f1, u[1])
+    if faixa.quantidade == 1:          # uma barra só: a faixa é um ponto (ds.Faixa recusa comprimento com 1 barra)
+        fim = ini
     # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
     f = Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
               faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",

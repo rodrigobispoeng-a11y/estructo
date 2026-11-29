@@ -2104,6 +2104,15 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.1b Edifício completo (D-523): viga de seção variável inteira com a seção por trecho na planta, trecho nulo,
     espelho real da escada, apoio do pilar que nasce, viga fictícia (FIC/PF), PAX conferido no E3D, pilar em sapata de planta
     intermediária no solo com a HFUN (decisão de 23/11). Os dois edifícios entram sem erros
+    - [x] T.1b1 (28/11/2026) Guilherme-Anna: as cinco grelhas montam. Lajes `TRELICADA` do TQS entram como treliçadas
+      com os blocos (D-792; vigotas conferidas com a TREFER.LST), nervurada unidirecional na grelha, vazio contínuo
+      sem travar a Central, pilar que nasce sobre pilar (D-793)
+    - [x] T.1b2 (28/11/2026) Molas G7 como o GREFOR.LST do TQS (D-794, decisão do Rodrigo): viga inclinada pelas
+      cordas, pilar circular como corda × diâmetro, Σ pelos pés-direitos; 129 de 138 apoios do Guilherme-Anna a 2 %
+    - [x] T.1b3 (28/11/2026) O que ainda segurava o Guilherme-Anna: G7 do pilar vinculado no solo em planta elevada (feito, D-794
+      item 4), mudança de seção dentro do pilar sem nó na grelha (feito, mecanismo do ático), P1 do pórtico com viga
+      inclinada e trecho curto (feito, D-795), linha da malha perto de lado quase paralelo (feito, D-796, era o
+      S3-RESIDUO); o processamento global do Guilherme-Anna (pórtico e vigas) termina sem erro
   - [x] T.1c (24/11/2026) Blocos de fundação do TQS (`FUNDACAO` do LDF) viram `BlocoEstacas`: contorno, altura, DFS,
     estacas do catálogo com o número, o diâmetro e o espaçamento do TQS (D-527). Os 12 blocos do Mod-Padrão entram
   - [x] T.1d (28/11/2026) Sapatas do TQS (`FUNDACAO` do LDF com o 1º número 0) viram `Sapata`: base, altura, h0,
@@ -2117,6 +2126,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   sem aceite
 - [ ] T.4 Planta de fôrmas do Estructo gerada do modelo importado e comparada automaticamente com a do TQS (contornos,
   cotas, etiquetas), com relatório de diferenças
+  - [x] T.4a (28/11/2026) Comparação com o `FOR<nnnn>.DXF` (`tqs.formas_dxf`): contorno e camada da situação de cada
+    pilar (PILARES, PILMOR, PILNASC, círculos), nome e seção dos pilares (NOMEPIL, DIMPIL), nome, seção e desnível das
+    vigas (NOMEVIGA, DIMVIGA, título e fictícias pelo LDF); tolerância provisória de 1 mm (D-798). Achado: o `DFS` por
+    trecho do LDF passa a ser lido. 02-TERREO do edifício de conferência: só a V209 difere (desnível em parte dos
+    trechos, D-798). Pendentes: cotas, lajes, comando na tela com relatório
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524
@@ -2135,6 +2149,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       de baixo com os números, retas e pernas do TQS, trava no editor; 27/27 iguais à DIMSAP.LST (28/11/2026, D-790)
   - [x] T.5N3c Lajes pelo mesmo leitor (ARP/ARN da planta; vertical numerada depois da horizontal, D-526)
   - [x] T.5N3d Trava «importado do TQS» também no editor do pilar, do bloco e das lajes (24/11/2026)
+  - T.5N3f Escadas pelo desenho do TQS: fora da fila (Eng. Rodrigo, 28/11/2026 18h38 Cuiabá: «A escada detalhada
+    no TQS não fica boa, vamos ignorar ela»); a escada importada é detalhada pelo Estructo (P.6g)
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
   C=<comp>`), polilinhas das barras rebatidas e medidas dos trechos, faixas de estribos e seções; chamada ligada à barra
   por proximidade e pela soma dos trechos igual ao `C=`; saída em lista de posições com grau de confiança. Perfis de
@@ -2144,10 +2160,20 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.5b Pilares (P_8_5)
   - [ ] T.5c Sapatas e blocos (Fun_4_3, Fun_4_4)
   - [ ] T.5d Lajes positiva, negativa e cisalhamento (L_3_14, L_3_15, L_3_4)
-  - [ ] T.5e Escadas e reservatórios (E_22_2, EE_25_1)
+  - [ ] T.5e Reservatórios (EE_25_1); escadas fora (pedido de 28/11/2026, ver T.5N3f)
 - [ ] T.6 Conferência das posições lidas contra a tabela de ferros e o resumo de aço do próprio DXF (marca, quantidade,
   bitola, comprimento, peso por bitola); divergência vai para a Central de avisos e a posição não vira ferro
-- [ ] T.7 Posições conferidas viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
+  - [x] T.6a (28/11/2026) Leitor da tabela de ferros do TQS (`<prancha>_TB.LST`, `tqs.tabela_ferros`), guardada na
+    armadura importada (`armadura_tqs["tabela"]`), e conferência posição a posição (aço, ø, quantidade, C ± 1 cm) no
+    «TQS › Conferir com o Estructo», agora também com as sapatas; 27/27 sapatas do Guilherme-Anna conferem
+  - [x] T.6b (28/11/2026) Divergência para a Central de avisos (erro TQS-TAB por posição, origem «importação do
+    TQS», pelos detalhes gravados no edifício) e posição divergente marcada (`tqs.conferencia.posicoes_divergentes`)
+    para o T.7 não a converter em ferro do editor
+  - [x] T.6c (28/11/2026) Resumo de aço da `_TB.LST` (por bitola da prancha e por elemento) contra o desenho
+    importado, no «Conferir com o Estructo» (tolerância PROVISÓRIA da D-797, a resolução da listagem, a aprovar no
+    G11T); as 27 sapatas e as três pranchas de fundação do Guilherme-Anna ficam dentro dela; lajes pelo título da
+    listagem. A tabela é a da listagem `_TB.LST` do TQS, não a do DXF
+- [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório
 - [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para

@@ -740,7 +740,8 @@ class ComandosModelador:
         if self._conferir_montagem(e, lido, e.fck) is None:
             return False
         conf.setValue("tqs/pasta_resultados", pasta_tqs)
-        if not montado.get("processado"):
+        from estructo.tqs.conferir_ida import processado_no_tqs
+        if not montado.get("processado") and not processado_no_tqs(arq, pasta_tqs):
             self.avisar("Trazer do TQS: o edifício foi montado sem processar; processe no TQS para comparar os "
                         "resultados", 10000)
             return True

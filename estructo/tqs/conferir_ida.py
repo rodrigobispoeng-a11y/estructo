@@ -281,3 +281,23 @@ def linhas(res: Resultado) -> list[tuple[str, str]]:
     saida += [("Diferença", d.texto()) for d in res.diferencas]
     saida += [("Aviso", a) for a in res.avisos]
     return saida
+
+
+def processado_no_tqs(arq_montado, pasta_tqs) -> bool:
+    """O edifício foi processado no TQS depois da montagem? Mesmo com `processado: false` no tqs_edificio.json, vale o
+    processamento feito à mão no TQS (1ª rodada na V26, 29/11/2026: o .bat parou, o Eng. Rodrigo definiu os
+    cruzamentos e processou no TQS). Critério: algum .LDF de planta gravado depois do tqs_edificio.json e nenhum
+    ERROS.TXT na raiz mais novo que o último LDF (o gerenciador grava o ERROS.TXT na raiz quando o processamento
+    para)."""
+    from pathlib import Path
+    arq, raiz = Path(arq_montado), Path(pasta_tqs)
+    try:
+        desde = arq.stat().st_mtime
+        ldfs = [p.stat().st_mtime for sub in raiz.iterdir() if sub.is_dir() for p in sub.glob("*.LDF")]
+    except OSError:
+        return False
+    novos = [t for t in ldfs if t >= desde]
+    if not novos:
+        return False
+    erros = raiz / "ERROS.TXT"
+    return not (erros.is_file() and erros.stat().st_mtime >= max(novos))

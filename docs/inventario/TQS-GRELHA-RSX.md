@@ -25,7 +25,8 @@ Corpo: um bloco por caso, `T = nós·24 + barras·48 + apoios·24` bytes, o caso
 Ordem dos casos = a da listagem: os `CASO` do .GRE (NC1…) e depois os `COMBIN` (CB1…). O `ENVOLT` não é gravado.
 
 Dentro do caso:
-1. nós: 3 doubles por nó, ordem 1…N do .GRE. Supostamente rotações x, y e translação z. **Não conferido.**
+1. nós: 3 doubles por nó, ordem 1…N do .GRE: rotação X (rad), rotação Y (rad) e translação Z (m; a listagem imprime em
+   cm, 100 × RSX).
 2. barras: 6 doubles `Mx_i, My_i, Fz_i, Mx_f, My_f, Fz_f` (torção, flexão, cortante; nó inicial e final do .GRE),
    registro i = barra id i do .GRE. Momento ao longo da barra: M(noi) = My_i, M(nof) = −My_f, positivo traciona embaixo.
 3. apoios: 3 doubles `MX, MY, FZ`, na ordem das RESTRICOES do .GRE.
@@ -46,4 +47,7 @@ diferentes (quantidades), lacunas na numeração das barras e número de casos d
 - Apoios (nuvem, 29/11/2026): EST-TESTE-VALIDACAO, Tipo (FOR0006M, 47 apoios) e Piso 1 (FOR0003M, 32 apoios), 9
   casos contra «REACOES DOS APOIOS (tf m)» da listagem: diferença máxima 0,005 em todos. Σ FZ do NC1 do Tipo 171,109 ×
   171,11 da listagem. CB3 e CB5 coincidem (ambos PP + PERM + 0,6 ACID).
-- Não conferidos: o bloco de nós, a grelha não linear e o pórtico.
+- Nós (ponte, notebook, 29/11/2026): Exemplo 3D, Tipo, FOR0004M, 9 casos contra «DESLOCAMENTOS» da listagem com as
+  barras ligadas: diferença máxima 0,00005 (meia unidade da 4.ª casa). A listagem só imprime de 1006 a 1046 nós por
+  caso (ids até 1054) dos 1791; os demais não têm texto para conferir.
+- Não conferidos: a grelha não linear e o pórtico.

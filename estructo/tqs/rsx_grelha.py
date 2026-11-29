@@ -9,7 +9,8 @@ Conferências do formato (TQS V26, 29/11/2026):
   listagem, diferença máxima 0,005 (meia unidade da 2.ª casa impressa);
 - apoios: EST-TESTE-VALIDACAO, Tipo (FOR0006M, 47 apoios) e Piso 1 (FOR0003M, 32 apoios), 9 casos contra «REACOES DOS
   APOIOS (tf m)» da listagem, diferença máxima 0,005, na ordem das RESTRICOES do .GRE;
-- nós (3 doubles, supostamente rotações x, y e translação z): NÃO conferidos; ficam lidos e marcados como tal.
+- nós: rotação X e rotação Y (rad) e translação Z (m; a listagem imprime em cm), conferidos pela ponte no Exemplo 3D
+  (FOR0004M, 9 casos, os ~1000 nós que a listagem imprime) contra «DESLOCAMENTOS», até 0,00005.
 
 Unidades: as do cabeçalho do .GRE (``GRELHA TF M``): tf, tf·m, m; valores característicos por caso, sem γf. A
 conversão para kN passa pelo fator explícito do caso (D-17, 9,80665), nunca escondido.
@@ -75,7 +76,7 @@ class ReacaoApoio:
 class CasoRSX:
     """Um caso gravado no RSX, na ordem da listagem (NC1…NCn e depois CB1…CBm)."""
 
-    nos: tuple[tuple[float, float, float], ...]  # não conferido contra a listagem
+    nos: tuple[tuple[float, float, float], ...]  # (rot X rad, rot Y rad, desl Z m), nó id i em nos[i - 1]
     barras: tuple[EsforcoBarra, ...]  # barras[i - 1] é a barra id i do .GRE
     apoios: tuple[ReacaoApoio, ...]  # na ordem das RESTRICOES do .GRE
 

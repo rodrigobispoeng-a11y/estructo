@@ -133,6 +133,33 @@ def fundacao_do_pilar(edificio, pilar):
     return None
 
 
+def fundacao_no_detalhe(edificio, pilar) -> dict | None:
+    """D-933: {"contorno", "cobrimento"} da sapata ou do bloco sob o pilar no sistema do detalhe
+    (`colocacao.barras_pilar`: x ao longo de b, y ao longo de h, origem no centro da seção do primeiro lance, m),
+    para o 3D virar o gancho do arranque que sairia dela (sapata de divisa). None sem fundação, ou no pilar que a
+    colocação não monta (poligonal, L, U, T, inclinado)."""
+    from estructo.geometria.solidos import retangulo_pilar
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    f = fundacao_do_pilar(edificio, pilar)
+    la = (getattr(pilar, "lances", None) or [None])[0]
+    if f is None or la is None or not getattr(f, "contorno", None) or getattr(la, "poligono", None) or \
+            getattr(la, "abas", None) or getattr(pilar, "inclinado", False) or \
+            getattr(pilar, "forma", "Retangular") not in ("Retangular", "Circular"):
+        return None
+    h = la.b if pilar.forma == "Circular" else la.h
+    q = retangulo_pilar(float(pilar.x), float(pilar.y), float(la.b), float(h), float(pilar.angulo or 0.0),
+                        pilar.insercao)
+    cx, cy = sum(p[0] for p in q) / 4.0, sum(p[1] for p in q) / 4.0
+    ca, sa = math.cos(float(pilar.angulo or 0.0)), math.sin(float(pilar.angulo or 0.0))
+    (ox, oy), af = f.origem, float(getattr(f, "angulo", 0.0) or 0.0)
+    cf, sf = math.cos(af), math.sin(af)
+    contorno = []
+    for u, v in f.contorno:
+        X, Y = ox + u * cf - v * sf - cx, oy + u * sf + v * cf - cy        # planta, relativo ao centro do pilar
+        contorno.append([round(X * ca + Y * sa, 6), round(-X * sa + Y * ca, 6)])
+    return {"contorno": contorno, "cobrimento": float(cobrimento_do_bloco(edificio, f))}
+
+
 def embutimento_de_partida(edificio, pilar) -> float | None:
     """m: altura da fundação menos o cobrimento dela (cabeçalho); None sem fundação embaixo."""
     from estructo.modelo.blocos import cobrimento_do_bloco
@@ -577,6 +604,13 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     def detalhar(nome, membros_n, lances, arranjos, nivel_base, cob, arm):
         docs_ = pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
                                vezes=membros_n, altura_max_cm=_altura_util_cm(), **detalhe)
+        # D-933: as fundações de todos os pilares do detalhe, para o gancho do arranque no 3D ficar dentro delas
+        funds = [f for f in (fundacao_no_detalhe(edificio, por_nome[n]) for n in nome.split("=") if n in por_nome)
+                 if f is not None]
+        if funds:
+            for d in docs_:
+                if (d.aplicacao or {}).get("dados") is not None:
+                    d.aplicacao["dados"]["fundacoes"] = funds
         # as ferramentas de seção do editor gravadas no pilar voltam ao desenho (22/11/2026)
         dono = por_nome.get(nome.split("=")[0])
         if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):

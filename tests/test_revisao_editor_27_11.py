@@ -15,7 +15,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import mover_ponta as mp
 from estructo.desenho.ferro_desenho import Ferro
 
-# D-376: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
+# D-379: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
 pytestmark = pytest.mark.usefixtures("vigas_pela_grelha")
 
 

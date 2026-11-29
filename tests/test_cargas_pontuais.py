@@ -26,7 +26,7 @@ from estructo.modelo.casos_carga import caso_da_carga, casos_do_edificio, em_uso
 
 from test_cargas_k4a import _caso, _pilares
 
-# D-375: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
+# D-378: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
 pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
 
 

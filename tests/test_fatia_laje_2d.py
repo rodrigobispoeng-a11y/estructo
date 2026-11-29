@@ -31,7 +31,7 @@ from estructo.lajes import processamento as lp
 from estructo.vigas import processamento as vp
 from tests.test_fatia_laje import caso
 
-# D-375: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
+# D-378: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
 pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
 
 

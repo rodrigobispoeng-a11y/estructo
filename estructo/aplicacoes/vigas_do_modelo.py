@@ -30,7 +30,7 @@ def criterios_protensao(projeto, edificio) -> dict:
 
 
 def _portico_das_vigas(projeto, edificio, avisos: list):
-    """D-376: o pórtico resolvido para os esforços das vigas, quando o critério `vigas_esforcos` pede e o edifício tem
+    """D-379: o pórtico resolvido para os esforços das vigas, quando o critério `vigas_esforcos` pede e o edifício tem
     pilares; o pórtico que não monta deixa as vigas pela grelha, com aviso."""
     from estructo.vigas import processamento as pr
     if not edificio.pilares or not pr.esforcos_do_portico(projeto, edificio):
@@ -53,7 +53,7 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
     plantas, avisos = [], []
     gabarito = estribos_no_gabarito(projeto, edificio)
     protensao = None
-    portico = []                        # D-376: o pórtico resolvido uma vez, só se alguma planta precisar
+    portico = []                        # D-379: o pórtico resolvido uma vez, só se alguma planta precisar
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if not pav.vigas or (pavimentos is not None and pav.id not in pavimentos):
             continue

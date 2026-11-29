@@ -115,24 +115,24 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -
     return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
 
 
-# D-376 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
+# D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
 # (no edifício-exemplo, `frameBeamsTrnsf` = 1, «transferir esforços do pórtico para as vigas»); a grelha fica para as
 # lajes e as flechas. Critério `vigas_esforcos`; padrão como o TQS (D-373)
 ESFORCOS_PORTICO, ESFORCOS_GRELHA = "Pórtico espacial (TQS)", "Grelha do pavimento"
 
 
 def esforcos_do_portico(projeto, edificio) -> bool:
-    """D-376: as vigas se dimensionam pelos esforços do pórtico espacial (critério `vigas_esforcos`)."""
+    """D-379: as vigas se dimensionam pelos esforços do pórtico espacial (critério `vigas_esforcos`)."""
     from estructo import criterios as cr
     v = cr.valor_efetivo("vigas_esforcos", projeto.criterios, edificio.norma, edificio=edificio.id)
     return v.valor != ESFORCOS_GRELHA
 
 
 def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None) -> EsforcoViga:
-    """D-376: `EsforcoViga` da viga pelas barras «portico» do pórtico resolvido (`portico_resolvido`: snapshot,
+    """D-379: `EsforcoViga` da viga pelas barras «portico» do pórtico resolvido (`portico_resolvido`: snapshot,
     resultados, combinações, avisos), lidas como as da grelha (`leitura.esforco_do_solver`, V.1c). Pavimento repetido
     (tipo): os diagramas de TODAS as ocorrências entram no mesmo esforço, com o número da ocorrência no nome, e o
-    dimensionamento toma a envoltória delas (hipótese D-376, a favor da segurança: o TQS dimensiona a viga do tipo
+    dimensionamento toma a envoltória delas (hipótese D-379, a favor da segurança: o TQS dimensiona a viga do tipo
     uma vez para todos os pisos)."""
     snap, resultados, combs, _avisos = portico
     ocorrencias = [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]
@@ -154,7 +154,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     fica com `erro` e não derruba as outras (VIG-01 na Central). `andamento(feitos, total, texto)`: chamado antes de
     cada viga no ELU e na flecha (janela de andamento do processamento global, 22/11/2026); a exceção que ele levantar
     (cancelamento) interrompe o processamento. `portico`: o pórtico resolvido (`portico_resolvido`); com ele e o
-    critério `vigas_esforcos` no pórtico (D-376), o ELU das vigas sai do pórtico e a flecha continua pela grelha."""
+    critério `vigas_esforcos` no pórtico (D-379), o ELU das vigas sai do pórtico e a flecha continua pela grelha."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     escolhidas = [v for v in pav.vigas if not el.viga_protendida(v) and (vigas is None or v.id in vigas)]
     total = 1 + len(escolhidas) * (2 if servico else 1)
@@ -184,7 +184,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
 
 
 def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, ocorrencia: int = 1) -> None:
-    """D-376: refaz o ELU (esforço, dimensionamento, armação e suspensões) das vigas já processadas pela grelha com os
+    """D-379: refaz o ELU (esforço, dimensionamento, armação e suspensões) das vigas já processadas pela grelha com os
     esforços do pórtico, quando o critério pede. É o caminho do processamento global com processos: a grelha de cada
     planta roda num processo enquanto o pórtico roda em outro, e a troca vem depois, antes das flechas."""
     if portico is None or not esforcos_do_portico(projeto, edificio):
@@ -220,7 +220,7 @@ def _flechas_da_planta(proc, projeto, edificio, ocorrencia, avisar=lambda texto,
 
 
 def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico) -> None:
-    """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-376, do pórtico), dimensionamento e armação."""
+    """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação."""
     pavimento_id = pav.id
     try:
         vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
@@ -228,7 +228,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         if portico is not None and esforcos_do_portico(projeto, edificio):
             try:
                 vp.esforco = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo)
-            except lt.ErroLeitura as erro:        # D-376: sem a viga no pórtico, fica a grelha, com aviso
+            except lt.ErroLeitura as erro:        # D-379: sem a viga no pórtico, fica a grelha, com aviso
                 vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
         if vp.esforco is None:
             vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,

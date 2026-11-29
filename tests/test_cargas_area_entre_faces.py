@@ -1,4 +1,4 @@
-"""D-375: área das cargas distribuídas da laje entre as faces das vigas e dos pilares, como o TQS (AREA do LDF).
+"""D-378: área das cargas distribuídas da laje entre as faces das vigas e dos pilares, como o TQS (AREA do LDF).
 
 Oráculo à mão (geometria plana). Laje L1 de 4,00 × 5,00 m com o contorno nos eixos das vigas; vigas 20 × 50 nos quatro
 lados, centradas nos eixos; pilares 40 × 40 centrados nos quatro cantos; carga variável de 2,0 kN/m² na laje.
@@ -8,7 +8,7 @@ lados, centradas nos eixos; pilares 40 × 40 centrados nos quatro cantos; carga 
   0,01 m² em cada canto: 18,24 − 4 × 0,01 = 18,20 m² → 36,40 kN.
 - Com um furo de 1,00 × 1,00 m no meio: 18,20 − 1,00 = 17,20 m² → 34,40 kN.
 - Viga de outro nível (V9 com DFS de 2 m, abaixo da laje) atravessando a laje em x = 2,0 não tira área (no LDF real a viga
-  de outro nível não entra no AREA, D-375).
+  de outro nível não entra no AREA, D-378).
 """
 import pytest
 

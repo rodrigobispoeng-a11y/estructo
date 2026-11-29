@@ -33,7 +33,7 @@ from estructo.vigas.esforcos import ELU
 
 from test_grelha_pavimento import _pilar
 
-# D-376: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
+# D-379: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
 pytestmark = pytest.mark.usefixtures("vigas_pela_grelha")
 
 Q, L, B, H = 10.0, 5.0, 0.20, 0.50

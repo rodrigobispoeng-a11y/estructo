@@ -80,7 +80,7 @@ def area_da_laje(laje, aberturas: list) -> float:
     return abs(pg.area(laje.contorno)) - sum(abs(pg.area(v)) for v in vazios)
 
 
-# D-375 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS aplica a carga distribuída da laje só na área dela entre
+# D-378 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS aplica a carga distribuída da laje só na área dela entre
 # as faces das vigas e dos pilares (o AREA de cada laje no LDF); o Estructo usava o contorno nos eixos das vigas (+6 % no
 # Tipo do edifício-exemplo). Critério `cargas_area_laje`; padrão como o TQS (D-373, «manter como o TQS»)
 AREA_ENTRE_FACES, AREA_CONTORNO = "Entre as faces das vigas e pilares (TQS)", "Contorno da laje (eixos das vigas)"
@@ -92,7 +92,7 @@ def area_entre_faces(projeto, edificio) -> bool:
 
 
 def area_de_carga(laje, cortadores, area_contorno: float) -> float:
-    """D-375: m² da laje para as cargas distribuídas: o prisma da laje (contorno menos furos e aberturas) menos, em planta,
+    """D-378: m² da laje para as cargas distribuídas: o prisma da laje (contorno menos furos e aberturas) menos, em planta,
     a união das vigas e dos lances de pilar cuja faixa de cotas cruza a da laje (pilar > viga > laje, como no recorte
     dos encontros; viga de outro nível, abaixo ou acima, não tira área: medido no LDF de um edifício real do TQS V22,
     em que o AREA bate com esta regra em 27 de 31 lajes, a menos de 1 cm², e as outras 4 ficam a menos de 0,4 %;
@@ -402,7 +402,7 @@ def _volumes_recortados(edificio, pav, ocorrencia: int) -> dict[str, dict[str, f
     recortados = enc.recortar_encontros(prismas)
     saida: dict[str, dict] = {"Pilar": {}, "Viga": {}, "Laje": {},
                               "Obstaculos": {p.id: p.contorno for p in prismas if p.tipo in ("Viga", "Pilar")},
-                              # D-375: os prismas, para a área de carga da laje entre as faces
+                              # D-378: os prismas, para a área de carga da laje entre as faces
                               "Cortadores": [p for p in prismas if p.tipo in ("Viga", "Pilar")],
                               "Laje_prisma": {p.elemento_id: p for p in prismas if p.tipo == "Laje"}}
     for p in chegam:

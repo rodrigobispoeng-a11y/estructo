@@ -1,4 +1,4 @@
-"""D-376: vigas dimensionadas pelos esforços do pórtico espacial, como o TQS («transferir esforços do pórtico para as
+"""D-379: vigas dimensionadas pelos esforços do pórtico espacial, como o TQS («transferir esforços do pórtico para as
 vigas»; rodada R1 da ponte TQS × Estructo, 29/11/2026: o momento negativo junto aos pilares saía ~10× menor no Estructo
 porque as vigas vinham da grelha, com o apoio no pilar pela mola G7, e as do TQS do pórtico).
 

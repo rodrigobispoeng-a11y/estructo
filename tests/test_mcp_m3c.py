@@ -54,7 +54,7 @@ def test_tabela_de_vigas_igual_a_da_tela_em_tf(processado):
     # a tela em kN dá o mesmo Md dividido por g
     v = com_md[0]
     pav = next(p for p in ed.pavimentos if p.nome == v["Pavimento"])
-    # D-376: a frente chamada sozinha com o pórtico do edifício (vigas pelos esforços do pórtico, como o TQS)
+    # D-379: a frente chamada sozinha com o pórtico do edifício (vigas pelos esforços do pórtico, como o TQS)
     from estructo.aplicacoes import pilares_do_modelo as pm
     grelha = pv.processar_pavimento(proj, ed, pav.id, portico=pm.portico_resolvido(proj, ed, "teste"))
     em_kn = next(ln for ln in pv.linhas_resultados(grelha) if (ln[0], ln[1]) == (v["Viga"], v["Seção"]))

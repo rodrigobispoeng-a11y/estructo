@@ -17,6 +17,6 @@ O que mudou:
 - Testes: `tests/test_lajes_colapso_l7c3.py` (oráculos à mão de ℓb, comprimentos e massas; Piso 1 do edifício de
   teste); `tests/test_puncao_lisa_macica_l7c2.py` passa a separar a positiva das adicionais.
 
-Resultado: P7, P8 e P9 do Piso 1 passam a atender o colapso com 12, 11 e 13 ø8 C=144 adicionais (≈ 6,3 kg no
+Resultado: P7, P8 e P9 do Piso 1 passam a atender o colapso com 12, 11 e 13 ø8 C=144 adicionais (36 barras, ≈ 20,5 kg no
 pavimento), sem barra sobrando. Tempo do processamento de lajes do Piso 1: +0,15 s.
 Pendências: ok visual do Eng. Rodrigo na planta positiva.

@@ -84,6 +84,9 @@ DESCRICAO_VOLUMETRIA = DescricaoObjeto("Volumetria", "vol_caixa", (
     Propriedade("cor", "Cor (#RRGGBB; vazio = a do material)", "Aparência", TEXTO, obrigatorio=False),
     Propriedade("opacidade", "Opacidade (0 a 1)", "Aparência", NUMERO, grandeza="adimensional", minimo=0.0,
                 maximo=1.0, casas=2),
+    # PS.3b: enchimento da piscina (banco de alvenaria): o peso vira carga γ·altura na laje de fundo; 0 = sem carga
+    Propriedade("peso_especifico", "Peso específico (carga na piscina; 0 = sem)", "Carga", NUMERO,
+                grandeza="peso_especifico", minimo=0.0, casas=1),
     Propriedade("classe_ifc", "Classe IFC", "IFC", ESCOLHA, opcoes=_opcoes(vol.CLASSES_IFC_VOLUMETRIA)),
     Propriedade("atributos_texto", "Atributos (nome=valor, | entre eles)", "IFC", TEXTO, obrigatorio=False),
 ))

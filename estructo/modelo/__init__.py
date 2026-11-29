@@ -15,6 +15,7 @@ from typing import Any
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
+from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
 from estructo.modelo.organizador import GrupoOrganizador, validar_grupos
 from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
@@ -27,6 +28,7 @@ from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexp
 from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
+from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
 from estructo.modelo.sondagens import Sondagem   # noqa: F401 (reexportado; P.17f)
 from estructo.modelo.casos_carga import CasoCarga   # noqa: F401 (reexportado; D-460)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
@@ -191,6 +193,8 @@ class Pavimento:
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
     cortinas: list[CortinaEstacas] = field(default_factory=list)   # P.6h1: cortinas de estacas desta planta
+    paredes: list[Parede] = field(default_factory=list)   # PS.3: paredes de concreto (piscinas, reservatórios)
+    piscinas: list[Piscina] = field(default_factory=list)   # PS.3: piscinas (paredes + lajes de fundo)
     sondagens: list[Sondagem] = field(default_factory=list)   # P.17f: sondagens SPT lançadas nesta planta
     cargas_pontuais: list[CargaPontual] = field(default_factory=list)   # D-461: cargas concentradas desta planta
     cargas_cobertura: list[CargaCobertura] = field(default_factory=list)   # D-464: retângulos de cobertura
@@ -285,6 +289,7 @@ class Edificio:
     vistas_salvas: list[VistaSalva] = field(default_factory=list)
     # Organizador da vista 3D (28/11/2026, como o do Trimble Connect): grupos manuais ou por regra, com cor e olho
     grupos_3d: list[GrupoOrganizador] = field(default_factory=list)
+    caixas_corte: list[CaixaSalva] = field(default_factory=list)      # caixas de corte salvas da vista 3D
     # P.7a (D-262): documentos de desenho do detalhamento (estructo.desenho.documento.DocumentoDesenho) gravados no
     # projeto, e as vistas deles nas folhas (emissao.VistaFolha); documentação, fora da assinatura do modelo
     documentos: list = field(default_factory=list)
@@ -977,6 +982,8 @@ def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
                  for m in validar_vistas(getattr(e, "vistas_salvas", [])))
         p.extend(Problema(ERRO, f"{base}.grupos_3d", f"{e.nome}: {m}")
                  for m in validar_grupos(getattr(e, "grupos_3d", [])))
+        p.extend(Problema(ERRO, f"{base}.caixas_corte", f"{e.nome}: {m}")
+                 for m in validar_caixas(getattr(e, "caixas_corte", [])))
         for k, folha in enumerate(e.folhas):
             bf = f"{base}.folhas[{k}]"
             p.extend(Problema(ERRO, bf, f"{e.nome}: {m}") for m in validar_folha(folha))
@@ -1080,6 +1087,15 @@ def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
                 p.extend(validar_niveis(e, cortina, pav.id, bc))
                 if cortina.nome and nomes_cortinas.count(cortina.nome) > 1:
                     p.append(Problema(ERRO, f"{bc}.nome", f"{pav.nome}: nome de cortina repetido ({cortina.nome})."))
+            from estructo.modelo.piscinas import validar_parede, validar_piscina
+            nomes_par = [x.nome for x in pav.paredes]
+            for j, par in enumerate(pav.paredes):                # PS.3
+                bp = f"{base}.pavimentos[{k}].paredes[{j}]"
+                p.extend(validar_parede(par, bp))
+                if par.nome and nomes_par.count(par.nome) > 1:
+                    p.append(Problema(ERRO, f"{bp}.nome", f"{pav.nome}: nome de parede repetido ({par.nome})."))
+            for j, pis in enumerate(pav.piscinas):               # PS.3
+                p.extend(validar_piscina(pis, pav, f"{base}.pavimentos[{k}].piscinas[{j}]"))
             from estructo.modelo.sondagens import validar_sondagem
             nomes_sond = [x.nome for x in pav.sondagens]
             for j, sond in enumerate(pav.sondagens):             # P.17f

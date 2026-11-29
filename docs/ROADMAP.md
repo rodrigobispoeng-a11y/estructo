@@ -555,6 +555,16 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.8a Escada em balanço com viga inclinada entre pilares no pórtico e na grelha (K.10d, pedido do Eng. Rodrigo de
   13/11/2026 12h34): `escadas.viga_inclinada` do editor (eixo pelo topo, pilares das pontas, carga e torção por metro)
   ligada como barra inclinada; a escada sai do `pontas()`
+- [ ] S.13 Pilar que nasce em viga (pilar de transição), achado da rodada FRONTEIRA da ponte TQS × Estructo (29/11/2026:
+  P7 na V2 do Piso 1, Mk+ 66,2 kN·m no Estructo contra 180,1 no TQS)
+  - [x] S.13a A carga do pilar entra na grelha da planta em que ele nasce (D-995): acúmulo das reações das grelhas de
+    cima mais o peso dos lances, com a viga indeformável, como a «carga estimada nas vigas de transição» do TQS
+    (`analitico.pilares_nascendo`, `vigas.processamento.grelha_carregada`); não vai ao pórtico pela transferência (lá o
+    pilar é barra). FRONTEIRA: V2 do Piso 1, Mk+ 180,8 kN·m pela grelha (TQS 180,1 pórtico, 164,6 grelha)
+  - [ ] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10) em envoltória com a elástica (D-996);
+    espera a rodada do TQS com MULETR = 1 (o Estructo com ×10 dá 268 kN·m e N do P7 acima da descida)
+  - [ ] S.13c Carga do P7 na V2: 10,2 tf no Estructo × 7,97 tf no TQS; a reação do P7 na grelha do Piso 2 sai 4,57 × ~3,5 tf
+    (distribuição da laje L1 nas vigas, frente «Igualar grelha ao TQS»)
 - [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;
   oráculos: NBR 6123:2023, IBRACON vol. 2 cap. B12 Exemplo 1, listagens do TQS V22 do Mod-Padrão em privado)
   - [x] S.11a Forças estáticas de vento por piso (`cargas/forcas_vento.py`: S2 pela 5.3.3 com as Tabelas 1 a 3, Vk, q,

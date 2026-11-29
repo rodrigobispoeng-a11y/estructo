@@ -141,9 +141,10 @@ def test_selecao_destacada(planta):
     assert v.itens[v1.id][0].pen().color().name().lower() != CORES.selecao_vista.lower()
     v.definir_pavimento(_pav(ed, "Cobertura").id)
     apoios = [i for i in v.cena.items() if i.data(1) == "apoio"]
-    assert sorted(i.data(2) for i in apoios).count("viga") == 2           # V20 apoiada na V4 e na V7
-    barra = next(i for i in apoios if i.data(2) == "viga").childItems()[0]
-    assert abs(barra.rotation()) == pytest.approx(90.0)                   # ao longo das vigas verticais
+    # V20 apoiada na V4 e na V7; D-991: no X sem escolha, V5 e V6 (15/40) apoiadas na V20 (15/60), a mais alta
+    assert sorted(i.data(2) for i in apoios).count("viga") == 4
+    giros = sorted(round(abs(i.childItems()[0].rotation())) % 180 for i in apoios if i.data(2) == "viga")
+    assert giros == [0, 0, 90, 90]                                        # ao longo da viga apoiada
     morre = v.itens[_el(ed, "P1").id][0]                # legenda do TQS: morre = cinza cheio
     assert morre.brush().style() == Qt.BrushStyle.SolidPattern and not morre.childItems()
     continua = v.itens[_el(ed, "P6").id][0]             # continua com variação de seção: a de baixo em cinza atrás

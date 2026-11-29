@@ -75,7 +75,8 @@ def test_barra_agrupada(vista):
     assert vis == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor", "", "Estilos de visualização…"]
     assert [a.text() for a in vista.corte.menu().actions()] == [       # planos pré-definidos desde 10/11/2026
         "Plano de corte em Z", "Plano de corte em X", "Plano de corte em Y", "Plano de corte livre",
-        "Concluir plano (Enter)", "Excluir plano (Delete no ícone)", "Caixa de corte", "Corte da planta"]
+        "Concluir plano (Enter)", "Excluir plano (Delete no ícone)", "Caixa de corte",
+        "Caixa de corte livre (2 cliques)", "Corte da planta"]                  # caixa livre: 28/11/2026
 
 
 def test_diferenca_desfazer_e_refazer_atualizam_so_o_lote(vista):

@@ -272,6 +272,8 @@ QFrame[aviso="ambar"] {{ background: {c.ambar_fundo}; border: 1px solid {c.ambar
 QFrame[aviso="erro"] {{ background: {c.vermelho_fundo}; border: 1px solid {c.vermelho}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="info"] {{ background: {c.hover_botao}; border: 1px solid {c.petroleo}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="ok"] {{ background: {c.fundo_painel}; border: 1px solid {c.verde_ok}; border-radius: {e.raio_px}px; }}
+QToolButton#botaoLicenca[aviso="erro"] {{ color: {c.vermelho}; font-weight: 600; }}
+QToolButton#botaoLicenca[aviso="ambar"] {{ color: {c.ambar}; font-weight: 600; }}
 
 QFrame#topoFerramenta {{ background: {c.fundo_painel}; border: none; border-bottom: 1px solid {c.borda}; }}
 QLabel#tituloFerramenta {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 700; }}

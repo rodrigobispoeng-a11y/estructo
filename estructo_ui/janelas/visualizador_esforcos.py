@@ -1535,8 +1535,8 @@ class VisualizadorEsforcos(QWidget):
         # pedidos de 28/11 (14h): «distorção angular em blocos com múltiplos pilares» e «bacia de recalques»
         self.acao_recalques = self._acao("Recalques", "recalques", "Bacia de recalques na quase permanente: sapatas "
                                          "pelo SapataCalc e estacas pelo FundaCalc, com a sondagem mais próxima, e a "
-                                         "distorção angular entre pilares vizinhos e do mesmo bloco contra 1/500 "
-                                         "(D-725).", nome="recalques")
+                                         "distorção angular entre pilares vizinhos e do mesmo bloco contra 1/500.",   # D-725
+                                         nome="recalques")
         self.acao_recalques.toggled.connect(self._recalques_mudou)
         self.recalques = None                   # `fundacoes.recalques.BaciaRecalques`
         # pedido de 28/11 14h48: «Permita diminuir a extensão dessa superfície»: a folga do terreno além das fundações

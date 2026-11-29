@@ -256,3 +256,8 @@ def test_cordas_reproduzem_o_capo_e_o_lapo_do_tqs():
           (20.15, -0.325)]
     assert grelha.cordas_no_apoio(u7, (19.85, 0.0), (1.0, 0.0)) == pytest.approx((0.571875, 0.15))
     assert grelha.cordas_no_apoio(u7, (20.0, 0.0), (0.0, 1.0)) == pytest.approx((0.15, 0.571875))
+    # pilar-parede em L 100 × 100 com abas de 20 (EST-TESTE-EXTREMOS-L): o GREFOR.LST dá Capo 1,00 × Lapo 0,20 nas duas
+    # vigas; à mão, a reta y = 0 vai de x = −0,10 a 0,90 e a perpendicular pelo meio (x = 0,40) de y = −0,10 a 0,10
+    l100 = [(-0.10, -0.10), (0.90, -0.10), (0.90, 0.10), (0.10, 0.10), (0.10, 0.90), (-0.10, 0.90)]
+    assert grelha.cordas_no_apoio(l100, (0.2222, 0.0), (1.0, 0.0)) == pytest.approx((1.00, 0.20))
+    assert grelha.cordas_no_apoio(l100, (0.0, 0.2222), (0.0, 1.0)) == pytest.approx((1.00, 0.20))

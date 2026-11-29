@@ -1535,7 +1535,8 @@ Dúvidas D-200 a D-219.
   seção do pilar (quadrado equivalente, retangular, nenhuma); oráculo só com o livro (D-208)
   - [x] Q.5j1 B1 Blévot (IBRACON v. 2, 2023, 14.4.3 a 14.4.5) no quadro de armaduras do visualizador, com o critério
     θ de 45° a 55° (NÃO ATENDE na nota) e a seção do pilar no critério `blocos_secao_pilar_b1` (D-702)
-  - [ ] Q.5j2 Fusco A e B (falta o livro de 1994, pedido ao Eng. Rodrigo em 28/11/2026)
+  - [x] Q.5j2 Fusco A e B no quadro de armaduras, 2 estacas (Fusco, Técnica de armar, 2ª ed. 2013, cap. 11; critério
+    blocos_taxa_pilar_fusco; D-703; captura em docs/capturas/Q.5j2-fusco-a-b.png)
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
@@ -1562,6 +1563,8 @@ Dúvidas D-200 a D-219.
 - [x] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
   5 estacas com My), com h = 0,60 e 0,80 m, para comparar com o TQS V26
   (28/11/2026: `docs/validacao/blocos-d247/`, gerado por `tools/validacao_blocos_d247.py`; aguarda a rodada no TQS)
+- [x] Q.5k4 Bloco de 2 estacas (CT-B3) no mesmo roteiro, com B1, Fusco A e Fusco B nos resultados, para conferir a
+  D-703 no TQS (29/11/2026)
 - [x] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio (`editar_trelica_bloco`,
   `limpar_edicao_trelica`; edição guardada no bloco e aplicada em toda combinação); a tela de edição fica para o Q.8b
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);

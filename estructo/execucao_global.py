@@ -189,6 +189,9 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         r.duracao[PORTICO] = time.monotonic() - inicio_portico
         avisar(PORTICO, 1, 1, r.erros.get(PORTICO, "concluído"), "erro" if PORTICO in r.erros else "ok")
 
+    from estructo.analitico import grelha as _grelha
+    mesas = _grelha.mesas_guardadas()             # PG.7: o pórtico das mesas uma vez por global
+    mesas.__enter__()
     try:
         for passo in passos:
             checar()
@@ -213,8 +216,23 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == VIGAS:
                 pavs = [p for p in edificio.pavimentos if p.vigas]
                 n_pavs = len(pavs)
+                # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
+                # trabalho (a mesma chamada do serial, sem a flecha); os resultados entram na ordem das plantas
+                prontos = _grelhas_em_paralelo(executor(), edificio, pavs, checar, avisar) if (
+                    processos > 2 and n_pavs > 1) else {}
                 for k, pav in enumerate(pavs):
                     checar()
+                    if pav.id in prontos:
+                        try:
+                            r.vigas[pav.id] = prontos[pav.id].result()
+                            from estructo.protensao import processamento as ppr
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
+                                                      andamento=lambda texto, k=k: avisar(VIGAS, k, n_pavs, texto))
+                        except Cancelado:
+                            raise
+                        except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
+                            r.erros_vigas[pav.id] = str(erro)
+                        continue
                     avisar(passo, k, len(pavs), f"Grelha e vigas do pavimento {pav.nome}")
 
                     def por_viga(feitos, total, texto, k=k, pav=pav, n=n_pavs):
@@ -239,7 +257,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         avisar(VIGAS, n_pavs, n_pavs, f"Flechas em paralelo ({processos} processos): {texto} "
                                f"({feitos} de {total})", fracao=feitos / max(total, 1))
                     avisar(passo, 0, 0, f"Flechas das vigas em paralelo ({processos} processos)")
-                    pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha)
+                    pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
                 avisar(passo, len(pavs), len(pavs), f"{len(r.vigas)} de {len(pavs)} pavimento(s) com vigas")
             elif passo == DETALHAR:
                 _detalhar(projeto, edificio, grupos, r, avisar, checar)
@@ -260,7 +278,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
                 try:
-                    r.sapatas = ps.processar(projeto, edificio, portico=portico)
+                    r.sapatas = ps.processar(projeto, edificio, portico=portico, processos=processos)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BLOCOS:
@@ -281,6 +299,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     except Cancelado:
         r.cancelado = True
     finally:
+        mesas.__exit__(None, None, None)
         if paralelo is not None:
             if r.cancelado:                  # ES.6: o Cancelar não espera o pórtico ou a flecha em curso
                 pt.encerrar_processos(paralelo)
@@ -289,13 +308,41 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     return r
 
 
+def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar) -> dict:
+    """PG.8: {id da planta: futuro} da grelha e das vigas de cada planta num processo de trabalho; volta quando todas
+    terminam (o cancelamento é checado a cada meio segundo). A exceção de uma planta fica no futuro dela."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+    futuros = {pav.id: executor.submit(_pavimento_no_processo, edificio.id, pav.id) for pav in pavs}
+    pendentes = set(futuros.values())
+    while pendentes:
+        checar()
+        feitos, pendentes = wait(pendentes, timeout=0.5, return_when=FIRST_COMPLETED)
+        if feitos:
+            n = len(futuros) - len(pendentes)
+            avisar(VIGAS, n, len(futuros), f"Grelhas e vigas dos pavimentos em paralelo ({n} de {len(futuros)})",
+                   fracao=n / len(futuros))
+    return futuros
+
+
+def _pavimento_no_processo(edificio_id, pavimento_id):
+    """A grelha e as vigas de uma planta num processo de trabalho (PG.8), como no serial com processos: sem a flecha."""
+    from estructo.analitico import grelha
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    with grelha.mesas_guardadas():
+        return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
+
+
 def _portico_no_processo(edificio_id):
     """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
+    from estructo.analitico import grelha
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    return pm.portico_resolvido(projeto, edificio, "processamento global")
+    with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
+        return pm.portico_resolvido(projeto, edificio, "processamento global")
 
 
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar) -> None:

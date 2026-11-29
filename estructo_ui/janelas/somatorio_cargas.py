@@ -19,8 +19,7 @@ from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentac
 from estructo_ui.tema import CORES
 
 ROTULO_CASO = {"PP": "Peso próprio", "Permanente": "Permanente adicional", "Variável": "Variável"}
-AVISO_TQS = ("Ainda não validado: os somatórios por pavimento se conferem no K.7 (VAL-02). "
-             "Hipóteses em DUVIDAS D-57, D-58 e D-60.")
+AVISO_TQS = "Ainda não validado contra o TQS: use para conferência."
 EDIFICIO = "__edificio__"
 
 

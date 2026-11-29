@@ -6,7 +6,7 @@ from PySide6.QtCore import QSettings
 from estructo.analitico import estabilidade as es
 from estructo.unidades import KN_POR_TF
 from estructo_ui.janelas import em_segundo_plano
-from estructo_ui.janelas.estabilidade_global import JanelaEstabilidadeGlobal
+from estructo_ui.janelas.estabilidade_global import JanelaEstabilidadeGlobal, situacao_dos_deslocamentos
 from test_estabilidade_alfa import _balanco
 
 
@@ -72,3 +72,41 @@ def test_grafico_polar(qtbot, relatorio):
     j.grandeza_polar.setCurrentIndex(2)
     assert j.polar.pontos[0][1] == pytest.approx(max(ln.gama_z for ln in relatorio.combinacoes))
     assert not j.polar.grab().isNull()
+
+
+def test_tabela_de_deslocamentos_de_servico(qtbot, relatorio):
+    """S.11d: uma linha por caso de vento, em cm, com o pior piso e a explicação por piso."""
+    j = JanelaEstabilidadeGlobal(relatorio, "C")
+    qtbot.addWidget(j)
+    [d] = relatorio.deslocamentos
+    assert j.deslocamentos.topLevelItemCount() == 1
+    item = j.deslocamentos.topLevelItem(0)
+    v = d.verificacao
+    assert item.text(0) == "Vento 0°"
+    assert item.text(1) == f"{100 * v.topo:.3f}".replace(".", ",")
+    assert item.text(3) == f"{100 * v.limite_topo:.3f}".replace(".", ",")
+    assert item.text(7) == situacao_dos_deslocamentos(d)
+    j.deslocamentos.setCurrentItem(item)
+    linhas = j.texto_explicacao()
+    assert linhas[0].startswith("Deslocamentos de serviço do Vento 0°")
+    assert any("ψ1 = 0,3" in t for t in linhas) and any("D-371" in t for t in linhas)
+    assert sum("hi/850 = " in t for t in linhas) == len(v.pisos)
+    assert j.casos.currentItem() is None and j.combinacoes.currentItem() is None
+
+
+def test_coluna_rm2m1(qtbot, relatorio):
+    """S.11e: RM2M1 na tabela das combinações (traço quando o P-Δ não foi calculado) e a situação com o P-Δ."""
+    from dataclasses import replace
+    from estructo_ui.janelas.estabilidade_global import COLUNAS_COMB, situacao_da_combinacao
+    col = COLUNAS_COMB.index("RM2M1")
+    j = JanelaEstabilidadeGlobal(relatorio, "C")
+    qtbot.addWidget(j)
+    assert j.combinacoes.topLevelItem(0).text(col) == "—"           # γz ≤ 1,3: o padrão não calcula
+    ln = replace(relatorio.combinacoes[0], fator=None, rm2m1=1.3456)
+    assert situacao_da_combinacao(ln) == "γz acima de 1,3: P-Δ (RM2M1 = 1,346)"
+    rel = replace(relatorio, combinacoes=(replace(relatorio.combinacoes[0], rm2m1=1.0512),))
+    j2 = JanelaEstabilidadeGlobal(rel, "C")
+    qtbot.addWidget(j2)
+    assert j2.combinacoes.topLevelItem(0).text(col) == "1,051"
+    ins = replace(relatorio.combinacoes[0], fator=None, avisos=("S11-PDELTA-INSTAVEL: x",))
+    assert situacao_da_combinacao(ins) == "instável na 2ª ordem (P-Δ)"

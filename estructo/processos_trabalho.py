@@ -11,7 +11,7 @@ aberto travou)». Causas no código de 22/11 (PR #571), todas de uso de recurso,
 
 O que muda aqui (D-560): o número de processos é o dos processadores lógicos menos um (fica um para a tela e para o
 sistema), limitado pela memória livre; cada processo de trabalho roda com UM fio de álgebra linear e em prioridade
-abaixo do normal. Com a prioridade baixa, os processadores continuam todos ocupados quando a máquina está livre
+abaixo do normal (ociosa desde 28/11/2026, D-980). Com a prioridade baixa, os processadores continuam todos ocupados quando a máquina está livre
 (pedido de 22/11, «utilizando todos os processadores»), mas qualquer outro programa passa na frente.
 O resultado do cálculo não muda (as mesmas chamadas, em outro processo).
 """
@@ -36,8 +36,14 @@ FRACAO_DA_MEMORIA_LIVRE = 0.6
 VARIAVEIS_FIOS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
                   "NUMEXPR_NUM_THREADS")
 
-BELOW_NORMAL_PRIORITY_CLASS = 0x00004000   # Windows, SetPriorityClass
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000   # Windows, SetPriorityClass (D-560, até 28/11/2026)
 NICE_ABAIXO_DO_NORMAL = 10                 # POSIX (CI fora do Windows)
+# D-980 (Eng. Rodrigo, 28/11/2026, cartão «Prioridade ociosa»: «sem comprometer completamente o uso do PC durante o
+# processamento»): os processos de trabalho rodam na prioridade ociosa, só com o processador que os outros programas
+# deixam livre; com a máquina parada, o tempo é o mesmo. A linha de cálculo do processo principal segue na normal (ela
+# segura o GIL que a janela de andamento precisa; ociosa, a janela congelaria com a máquina ocupada).
+IDLE_PRIORITY_CLASS = 0x00000040           # Windows, SetPriorityClass
+NICE_OCIOSO = 19                           # POSIX: a menor prioridade
 
 
 def memoria_livre_mb() -> float | None:
@@ -125,16 +131,16 @@ VARIAVEL_PRIORIDADE_NORMAL = "ESTRUCTO_PRIORIDADE_NORMAL"
 
 
 def baixar_prioridade() -> bool:
-    """Põe o processo atual abaixo do normal. Devolve se conseguiu (falha não impede o cálculo)."""
+    """Põe o processo atual na prioridade ociosa (D-980). Devolve se conseguiu (falha não impede o cálculo)."""
     if os.environ.get(VARIAVEL_PRIORIDADE_NORMAL) == "1":
         return False
     try:
         if sys.platform == "win32":
             k32 = _kernel32()
-            return bool(k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS))
+            return bool(k32.SetPriorityClass(k32.GetCurrentProcess(), IDLE_PRIORITY_CLASS))
         atual = os.nice(0)
-        if atual < NICE_ABAIXO_DO_NORMAL:
-            os.nice(NICE_ABAIXO_DO_NORMAL - atual)
+        if atual < NICE_OCIOSO:
+            os.nice(NICE_OCIOSO - atual)
         return True
     except (OSError, AttributeError):
         return False

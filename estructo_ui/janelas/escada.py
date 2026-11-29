@@ -57,7 +57,7 @@ class JanelaEscada(QDialog):
         self.resumo.setObjectName("resumoEscada")
         self.resumo.setWordWrap(True)
         col.addWidget(self.resumo)
-        aviso = QLabel("Armação de partida por arranjo (D-266): sem verificação até os esforços da escada serem "
+        aviso = QLabel("Armação de partida por arranjo: sem verificação até os esforços da escada serem "
                        "validados.")
         aviso.setWordWrap(True)
         col.addWidget(aviso)

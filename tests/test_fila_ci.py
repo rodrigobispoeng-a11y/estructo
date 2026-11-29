@@ -523,3 +523,11 @@ def test_lote_que_acabou_de_falhar_nao_volta_ao_lote_seguinte(lote):
     _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"))
     assert _tipos(api, "disparar")[0][2]["lote"] == "#3@c,#4@d"    # só os de fora do lote vermelho vão juntos
     assert ("atualizar", 1, "a") in api.acoes                       # os do lote vermelho seguem um a um
+
+
+def test_verde_um_a_um_entra_mesmo_depois_de_um_lote_mesclado():
+    """28/11/2026: o #696 passou um a um, mas um lote de 7 PRs tinha entrado na main; com MAX_ATRAS = 5 ele voltava
+    para a vez e nunca mesclava. Sem arquivo em comum, um lote inteiro na frente não segura o verde."""
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": 13}, arquivos={11: {"b.py"}}, arquivos_main={"a.py"})
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")

@@ -324,7 +324,8 @@ def test_flechas_desligadas_nos_criterios_saem_do_global_com_aviso(processos, mo
     proj, ed = _caso()
     grupos = eg.DIMENSIONAR["vigas"]
     completo = eg.executar(proj, ed, grupos)
-    proj.criterios = [Criterio("grelha_nl_flechas", vp.SEM_FLECHAS, "edifício", ed.id)]
+    # mantém os critérios do caso (o vento desligado do oráculo vertical, D-368) e acrescenta o das flechas
+    proj.criterios.append(Criterio("grelha_nl_flechas", vp.SEM_FLECHAS, "edifício", ed.id))
     chamadas = []
     monkeypatch.setattr(vp, "flechas_do_pavimento", lambda *a, **k: chamadas.append(1) or {})
     monkeypatch.setattr(vp, "_flechas_do_pavimento_no_processo", lambda *a, **k: chamadas.append(1) or {})

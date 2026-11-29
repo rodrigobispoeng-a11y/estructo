@@ -611,6 +611,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       pavimento repetido no topo
     - [x] S.11e3b Vento × desaprumo só nos pares que se somam (regra de 30 % ligada): os de sentido oposto anulavam o
       M1 e o γz passava de 2,4 no edifício de extremos da ponte (D-376)
+    - [x] S.11f Vento e desaprumo LIGADOS no padrão (`analise_acoes_horizontais` = 1, D-368, ok do Eng. Rodrigo em
+      29/11/2026); característica das fundações soma os conjuntos do Modelo IV (D-374)
     - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF (CT-11; R2 da ponte, com a categoria do vento
       corrigida na ida), com o critério do vento ligado (D-368); fecha D-372 e D-373
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
@@ -1368,6 +1370,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-escada2 Escada lisa: patamar no pé ou no topo e flecha (17.3.2.1, motor de ELS das vigas, β da
       deformada por trecho); hipóteses 6 e 7 do D-891; oráculos [C] reações e Mmáx com patamar, flecha do lance à mão;
       4 testes novos
+    - [x] P.12c-escada3 Escada lisa: negativo das pontas por cálculo (29/11/2026): vínculo por ponta (apoiada =
+      negativo de borda mínimo da Tabela 19.1 em 0,15·ℓ, 19.3.3.2; engastada = momento de engaste pelo método das
+      forças com ds = dx/cos α no lance, extensão máx(x0/cos α + 1,5·d + 10φ; ℓb,nec), 19.4.1 e 18.3.2.3.1); positivo e
+      flecha do biapoiado mantidos, cortante pela envoltória; item 8 do D-891; oráculos [C] à mão e propriedade; 10 testes
+    - [ ] P.12c-escada4 Ligar o motor da escada lisa (com o negativo das pontas) ao detalhamento da escada do modelo
+      (hoje N2 por arranjo, 1/4 do vão, D-352)
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,
@@ -1465,7 +1473,9 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     na face, punção (CalcPunc) com C′ e C″ dentro do capitel e detalhe (fatia 9, D-503)
   - [x] L.10n5 Laje lisa nervurada sem viga de contorno: borda livre, pilar rente à borda (G11), faixa maciça com um
     negativo por pilar, punção de borda e canto (D-504)
-  - [ ] L.10n6 Capitel não retangular; armadura de borda livre (20.2); ρ da punção pelas barras do capitel
+  - [x] L.10n6 Capitel não retangular (L, T, U, cruz): faixas por direção, negativo da D-503 em toda faixa com m−,
+    punção pela borda real do capitel, comando «Capitel poligonal» (D-505)
+  - [ ] L.10n7 ρ da punção pelas barras do capitel; armadura de borda livre da maciça (20.2, com a L.7c)
 - [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
 ## Fase Q — Blocos sobre estacas (PLANEJAMENTO 11.7, ADR-0010, gate G10B, pedido de 12/11/2026)
@@ -2571,5 +2581,7 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
 - [x] PG.19 Opção da envoltória mínima do pilar retangular pelos 8 vértices do octógono circunscrito à elipse
   (critério `pilares_envoltoria_minima_pontos`; D-982): 10 lances de 55 para 31 s. PADRÃO desde 29/11/2026 (decisão
   do Eng. Rodrigo); a elipse com 24 pontos fica como opção
+- [x] PG.20 Voltas da torção do pilar: a busca do arranjo começa pelo da volta anterior (decisão do Eng. Rodrigo,
+  29/11/2026); ESBELTO-15 com 2 processos: pilares 2230 → 1412 s, armadura igual em todos os lances
 - [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
   iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit

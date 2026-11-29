@@ -63,7 +63,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # Fatia 1 de vento e estabilidade (27/11/2026): vento (NBR 6123:2023) e desaprumo (11.3.3.4.1) como casos do
     # pórtico no processamento global. Desligado até a comparação com o TQS (D-368, decisão do Eng. Rodrigo)
     DefinicaoCriterio("analise_acoes_horizontais", "Ações horizontais (vento e desaprumo) no processamento (1 sim, 0 não)",
-                      "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; NBR 6123:2023 (D-368)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; NBR 6123:2023 (D-368)",
                       ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
     # D-366 (Eng. Rodrigo, 27/11/2026): S2 no meio de cada faixa entre pisos, como o TQS; o roteiro do IBRACON toma a
     # cota do piso

@@ -242,20 +242,43 @@ def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float],
 
 
 def capiteis(laje) -> list:
-    """Caixas (x0, x1, y0, y1) dos capitéis (regiões maciças) da laje nervurada; [] nas demais (L.10n4, D-503)."""
+    """Contornos dos capitéis (regiões maciças) da laje nervurada; [] nas demais (L.10n4, D-503; L.10n6: o capitel
+    pode ser não retangular, D-505)."""
     if getattr(laje, "nervura", None) is None:
         return []
-    return [_caixa(c) for c in (getattr(laje.nervura, "capiteis", None) or ()) if len(c) >= 3]
+    return [[(float(q[0]), float(q[1])) for q in c] for c in (getattr(laje.nervura, "capiteis", None) or ())
+            if len(c) >= 3]
 
 
 def _no_capitel(pavimento, ponto) -> bool:
     for laje in pavimento.lajes:
         if laje.nervura is None or len(laje.contorno) < 3:
             continue
-        if any(x0 - 1e-9 <= ponto[0] <= x1 + 1e-9 and y0 - 1e-9 <= ponto[1] <= y1 + 1e-9
-               for x0, x1, y0, y1 in capiteis(laje)):
+        if any(pg.ponto_no_poligono(tuple(ponto), c) != pg.FORA for c in capiteis(laje)):
             return True
     return False
+
+
+def alcance_no_poligono(poligono, origem, direcao) -> float:
+    """L.10n6 (D-505): distância (m) da `origem` (dentro ou na borda do polígono) até a borda dele, andando na
+    `direcao` unitária: o menor t > 0 em que a semirreta cruza um lado e sai. Fora do polígono: 0."""
+    ox, oy = origem
+    dx, dy = direcao
+    ts = []
+    for (ax, ay), (bx, by) in zip(poligono, list(poligono[1:]) + list(poligono[:1])):
+        ex, ey = bx - ax, by - ay
+        den = dx * ey - dy * ex
+        if abs(den) <= 1e-12:
+            continue
+        t = ((ax - ox) * ey - (ay - oy) * ex) / den
+        w = ((ax - ox) * dy - (ay - oy) * dx) / den
+        if t > 1e-9 and -1e-9 <= w <= 1 + 1e-9:
+            ts.append(t)
+    for t in sorted(ts):
+        # sai do polígono logo depois do cruzamento (e não só encosta num vértice ou volta a entrar)
+        if pg.ponto_no_poligono((ox + dx * (t + 1e-4), oy + dy * (t + 1e-4)), poligono) == pg.FORA:
+            return t
+    return 0.0
 
 
 def _em_nervurada(pavimento, ponto) -> bool:
@@ -286,7 +309,7 @@ def laje_do_pilar(pavimento, poli):
     c = pg.centroide(poli)
     tocam = []
     for laje in sorted(pavimento.lajes, key=lambda x: x.nome):
-        if any(x0 - 1e-9 <= c[0] <= x1 + 1e-9 and y0 - 1e-9 <= c[1] <= y1 + 1e-9 for x0, x1, y0, y1 in capiteis(laje)):
+        if any(pg.ponto_no_poligono(c, cap) != pg.FORA for cap in capiteis(laje)):
             return laje
         if laje.tipo != "Maciça" or laje.nervura is not None or len(laje.contorno) < 3:
             continue
@@ -596,7 +619,7 @@ def contorno_fora_do_capitel(laje, caixa_pilar, resultado) -> list[str]:
         return []
     x0, x1, y0, y1 = caixa_pilar
     cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-    cap = next((c for c in caps if c[0] - 1e-9 <= cx <= c[1] + 1e-9 and c[2] - 1e-9 <= cy <= c[3] + 1e-9), None)
+    cap = next((c for c in caps if pg.ponto_no_poligono((cx, cy), c) != pg.FORA), None)
     if cap is None:
         return []
     a = resultado.armadura
@@ -604,7 +627,12 @@ def contorno_fora_do_capitel(laje, caixa_pilar, resultado) -> list[str]:
         return []
     r = (a.distancia_linha(a.n_linhas) + 2.0 * resultado.d) / 100.0           # m, da face do pilar
     livres = resultado.entrada.pilar.livres
-    folgas = {pm.ESQUERDA: x0 - cap[0], pm.DIREITA: cap[1] - x1, pm.INFERIOR: y0 - cap[2], pm.SUPERIOR: cap[3] - y1}
+    # L.10n6 (D-505): a folga de cada face é medida do meio dela, para fora, até a borda do capitel (que pode não ser
+    # retangular); no capitel retangular dá a distância entre os lados
+    folgas = {pm.ESQUERDA: alcance_no_poligono(cap, (x0, cy), (-1.0, 0.0)),
+              pm.DIREITA: alcance_no_poligono(cap, (x1, cy), (1.0, 0.0)),
+              pm.INFERIOR: alcance_no_poligono(cap, (cx, y0), (0.0, -1.0)),
+              pm.SUPERIOR: alcance_no_poligono(cap, (cx, y1), (0.0, 1.0))}
     curtas = [f"{nome} ({folga * 100:.0f} cm)" for nome, folga in folgas.items()
               if nome not in livres and folga < r - 1e-6]
     if not curtas:

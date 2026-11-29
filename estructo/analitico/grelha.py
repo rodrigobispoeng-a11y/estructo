@@ -42,7 +42,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import APOIOS_PILAR, secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.elementos import APOIOS_PILAR, recebe_no_x, secao_em, secoes_ao_longo, trechos_do_pilar
 
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
@@ -656,8 +656,9 @@ class _Gerador:
                             apoiada = True
                         elif v.id in getattr(dados[outra.id][1], "apoios", []):
                             apoiada = False
-                        else:                     # a ponta sobre o meio da outra apoia (T), D-30
-                            apoiada = forma == "T" and ponta_de == v.id
+                        else:                     # a ponta sobre o meio da outra apoia (T), D-30; X: D-991
+                            apoiada = (forma == "T" and ponta_de == v.id) or (
+                                forma == "X" and recebe_no_x(r, dados[outra.id][1]) == outra.id)
                         engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         nos.append((v, s, eixo))

@@ -573,8 +573,12 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                     n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
                     # as linhas do próprio ferro (a faixa dele) também não passam sob os textos dele
                     n += sum(1 for s_ in outras_lin + lin[n_eixo:] if _seg_no_retangulo(s_[0], s_[1], r))
-                # L.10n4: a linha da própria barra também não passa sobre outro texto (o nome do pilar no capitel)
-                n += sum(1 for s_ in lin[:n_eixo] for q in outros_txt if _seg_no_retangulo(s_[0], s_[1], q))
+                # L.10n4: a linha da própria barra também não passa sobre outro texto (o nome do pilar no capitel);
+                # L.10n6: sobre o texto fixo pesa mais que ficar junto de uma linha paralela (a faixa estreita do
+                # capitel em cruz não tem alinhamento longe das faces do pilar e do texto dele ao mesmo tempo)
+                # (só os textos fixos, como o nome do pilar; a chamada de outro ferro ainda anda na 2ª passada)
+                n += sum((20 if q in caixas else 1) for s_ in lin[:n_eixo] for q in outros_txt
+                         if _seg_no_retangulo(s_[0], s_[1], q))
                 if melhor is None or n < melhor[0]:
                     melhor = (n, [list(q) for q in novos], m, list(f.faixa))
                 if n == 0:

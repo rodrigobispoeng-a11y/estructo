@@ -125,6 +125,27 @@ def definir_tema(nome: str) -> None:
         object.__setattr__(CORES, f.name, getattr(origem, f.name))
     _tema_atual[0] = nome
 TIPOGRAFIA = Tipografia()
+# IU.3 (pedido de 28/11/2026, «tamanho de texto»): tamanho do texto da interface nas Configurações, por usuário.
+# (base, títulos, abas do ribbon) em pt; o Pequeno é o tamanho de antes (9 pt) e o padrão das telas de teste.
+TAMANHOS_TEXTO: dict[str, tuple[int, int, int]] = {"Pequeno": (9, 11, 10), "Médio": (10, 12, 11),
+                                                   "Grande": (11, 13, 12)}
+TAMANHO_TEXTO_PADRAO = "Médio"
+
+
+def tamanho_texto_atual() -> str:
+    atual = (TIPOGRAFIA.tamanho_base_pt, TIPOGRAFIA.tamanho_titulo_pt, TIPOGRAFIA.tamanho_aba_ribbon_pt)
+    return next((n for n, v in TAMANHOS_TEXTO.items() if v == atual), "Pequeno")
+
+
+def definir_tamanho_texto(nome: str) -> None:
+    """Troca os tamanhos de TIPOGRAFIA no lugar, como `definir_tema` faz com as cores; as telas abertas são
+    reaplicadas por `estructo_ui.tema.qt.aplicar_tema`."""
+    if nome not in TAMANHOS_TEXTO:
+        raise ValueError(f"tamanho de texto desconhecido: {nome}")
+    base, titulo, aba = TAMANHOS_TEXTO[nome]
+    object.__setattr__(TIPOGRAFIA, "tamanho_base_pt", base)
+    object.__setattr__(TIPOGRAFIA, "tamanho_titulo_pt", titulo)
+    object.__setattr__(TIPOGRAFIA, "tamanho_aba_ribbon_pt", aba)
 ESPACOS = Espacos()
 
 PASTA_ICONES = Path(__file__).parent / "icones"
@@ -159,6 +180,7 @@ def folha_de_estilo() -> str:
 QMainWindow, QDialog {{ background: {c.fundo_janela}; }}
 QWidget#barraTitulo {{ background: {c.marinho}; }}
 QWidget#barraTitulo QLabel {{ color: {c.marinho_texto}; }}
+QLabel#rotuloSelecao {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; }}
 QLabel#tituloObra {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; color: {c.marinho_texto}; }}
 QLabel#ambiente {{ color: {c.ambiente_texto}; }}
 QWidget#barraTitulo QToolButton#botaoVersao {{ color: {c.ambiente_texto}; }}

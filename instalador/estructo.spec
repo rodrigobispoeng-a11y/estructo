@@ -1,0 +1,25 @@
+# -*- mode: python -*-
+# Empacotamento do Estructo para Windows (G15.1, 28/11/2026). Uso: instalador\construir.ps1 (não chamar à mão).
+# PyInstaller em modo pasta (onedir): abre mais rápido que o arquivo único e o Inno Setup instala a pasta inteira.
+# Licença do PyInstaller: GPL-2.0 com exceção do bootloader, que permite distribuir o executável fechado
+# (docs/inventario/LICENCAS.md).
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+dados = []
+for pacote in ("estructo", "estructo_ui", "ezdxf", "reportlab", "ifcopenshell", "vtkmodules"):
+    dados += collect_data_files(pacote)
+# versão gravada no build (estructo/versao.py, ler_versao_empacotada); a cópia instalada não tem git
+dados += [("../estructo/versao_empacotada.json", "estructo")]
+
+a = Analysis(
+    ["../app.py"],
+    pathex=[".."],
+    datas=dados,
+    hiddenimports=collect_submodules("estructo") + collect_submodules("estructo_ui") + collect_submodules("vtkmodules"),
+    excludes=["tkinter", "pytest", "hypothesis", "pytestqt"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Estructo", console=False,
+          icon="../estructo_ui/recursos/estructo.ico" if __import__("os").path.exists("../estructo_ui/recursos/estructo.ico") else None)
+coll = COLLECT(exe, a.binaries, a.datas, name="Estructo")

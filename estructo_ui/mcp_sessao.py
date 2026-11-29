@@ -162,7 +162,7 @@ class SessaoIA(QObject):
             raise ComandoRecusado("nenhum projeto aberto no Estructo")
         if self.sessao is None or self.sessao.projeto is not projeto:
             self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
-                                 executor=self._executor, desfazer_da_ia=False)
+                                 executor=self._executor, desfazer_da_ia=False, processador=_processar_com_tela)
         self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
         return self.sessao
 
@@ -409,8 +409,15 @@ class BotaoIA(QToolButton):
         self.acao_ligar.setText("Desligar o servidor MCP" if s.ligada else "Ligar o servidor MCP (127.0.0.1)")
         if not s.ligada:
             self.setText("IA: desligada")
-            self.setToolTip(self.erro or "Servidor MCP desligado (ADR-0008).")
+            self.setToolTip(self.erro or "Servidor MCP desligado.")
             return
         n = len(s.propostas())
         self.setText(f"IA: {s.nivel}" + (f" · {n} proposta{'s' if n != 1 else ''}" if n else ""))
         self.setToolTip(f"Servidor MCP em {s.http.url}; conexão em {s.http._arquivo or 'memória'}")
+
+
+def _processar_com_tela(_rodar):
+    """M.3a (D-870): com o Estructo aberto, o processamento nunca roda na linha da interface (regra de 22/11/2026, #567);
+    pela IA ele entra na janela de andamento no M.3b. Até lá, a IA processa pelo servidor sem tela (stdio)."""
+    raise ComandoRecusado("com o Estructo aberto, processe pelo botão Processar; pela IA, o processamento com a "
+                          "janela de andamento vem no M.3b (o servidor sem tela, `python -m estructo.mcp`, já processa)")

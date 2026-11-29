@@ -434,7 +434,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
     avisos += av_h
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
+    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
     return saida

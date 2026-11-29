@@ -734,12 +734,34 @@ def _barras_duas_estacas(bloco, por: dict, nova, grupos_id: dict, contatos: set,
         contatos |= {frozenset((i, j)) for i in ids[p_] for j in ids[q_]}
 
 
+def pecas_de_documento_antigo(dicts) -> list:
+    """Peças do bloco gravadas no documento, aceitando documentos de versões anteriores: campos que a `Peca` não tem
+    mais são ignorados, e o estribo do fendilhamento sob o pilar (D-666, com `centro`), retirado na D-698 (Q.6g5: só
+    erro grave na Central, sem armadura detalhada), não entra no 3D."""
+    from dataclasses import fields
+
+    from estructo.fundacoes.blocos import armacao as ar
+    nomes = {f.name for f in fields(ar.Peca)}
+    saida = []
+    for p in dicts:
+        if p.get("centro") is not None:
+            continue
+        dados = {k: v for k, v in p.items() if k in nomes}
+        for k in ("trechos", "variaveis", "lados"):
+            if k in dados and dados[k] is not None:
+                dados[k] = tuple(dados[k])
+        if dados.get("linha") is not None:
+            dados["linha"] = tuple(dados["linha"])
+        saida.append(ar.Peca(**dados))
+    return saida
+
+
 def _bloco(doc) -> Colocacao:
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos.contrato import bloco_de_dict
     app = doc.aplicacao
     bloco = bloco_de_dict(app["dados"])
-    pecas = [ar.Peca(**{**p, "trechos": tuple(p["trechos"])}) for p in app["pecas"]]
+    pecas = pecas_de_documento_antigo(app["pecas"])
     barras, hosp, contatos = barras_bloco(bloco, pecas, bool(app.get("folgas_3d", False)))
     marcas = _objetos_por_marca(doc)
     grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}

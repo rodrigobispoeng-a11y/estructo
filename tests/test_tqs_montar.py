@@ -305,18 +305,19 @@ def _viga(nome, a, b, h=40.0, apoios=()):
 
 
 def test_cruzamentos_so_leva_o_apoio_escolhido():
-    """Decisão do Eng. Rodrigo (cartão, 28/11): só o apoio escolhido no Estructo vai; X sem escolha vira aviso; T, L e
-    encontro dentro de pilar ficam com o TQS. Oráculo à mão (cm):
+    """Decisão do Eng. Rodrigo (cartão, 28/11): só o apoio escolhido no Estructo vai; X sem escolha vira aviso; em T a
+    viga que termina apoia na que passa (3ª rodada na V26, 29/11: o TQS deixava o T indefinido); L e encontro dentro
+    de pilar ficam com o TQS. Oráculo à mão (cm):
     - VA (0; 0)→(1000; 0) e VB (500; −500)→(500; 500) cruzam em X em (500; 0); VB apoia em VA por escolha.
     - VC (0; 300)→(1000; 300) cruza VB em (500; 300) em X, sem escolha → aviso, mesmo sendo mais alta (60 × 40).
-    - VD (800; 0)→(800; 300): pontas sobre VA e VC (T) → nada.
+    - VD (800; 0)→(800; 300): pontas sobre VA e VC (T) → VD apoia em VA em (800; 0) e em VC em (800; 300).
     - VE (200; −100)→(200; 400) cruza VA em (200; 0), dentro do pilar de centro (200; 0) e raio 25 → nada."""
     vigas = [_viga("VA", (0, 0), (1000, 0)), _viga("VB", (500, -500), (500, 500), apoios=["VA"]),
              _viga("VC", (0, 300), (1000, 300), h=60.0), _viga("VD", (800, 0), (800, 300)),
              _viga("VE", (200, -100), (200, 400))]
     avisos = []
     saida = mt.cruzamentos(vigas, "Tipo", avisos, [(200.0, 0.0, 25.0)])
-    assert saida == [(500.0, 0.0, "VA", "VB")]
+    assert saida == [(500.0, 0.0, "VA", "VB"), (800.0, 0.0, "VA", "VD"), (800.0, 300.0, "VC", "VD")]
     assert len(avisos) == 2 and all("sem apoio escolhido" in a for a in avisos)
     assert any("VB × VC em (500; 300)" in a for a in avisos) and any("VC × VE em (200; 300)" in a for a in avisos)
 
@@ -335,9 +336,11 @@ def test_cruzamentos_do_edificio_exemplo_sao_os_da_v20():
 
 
 def test_montador_marca_o_no_do_cruzamento():
-    M = SimpleNamespace(TYPE_VIGAS=1, BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_RECEBE=3, BEAMCROSSING_APOIAVIGA=4)
+    M = SimpleNamespace(TYPE_VIGAS=1, BEAMCROSSING_INDEFINIDO=0, BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_RECEBE=3,
+                        BEAMCROSSING_APOIAVIGA=4)
     nos = {"VA": [SimpleNamespace(nodeX=0.0, nodeY=0.0, crossingType=0),
-                  SimpleNamespace(nodeX=500.2, nodeY=0.0, crossingType=2)],
+                  SimpleNamespace(nodeX=500.2, nodeY=0.0, crossingType=2),
+                  SimpleNamespace(nodeX=1000.0, nodeY=0.0, crossingType=0)],          # «N»: ponta da VC (T)
            "VB": [SimpleNamespace(nodeX=500.0, nodeY=0.1, crossingType=2),
                   SimpleNamespace(nodeX=500.0, nodeY=300.0, crossingType=2)]}
     vigas = [SimpleNamespace(beamIdent=SimpleNamespace(objectNumber=0, objectTitle=n),
@@ -346,9 +349,10 @@ def test_montador_marca_o_no_do_cruzamento():
     f = SimpleNamespace(util=SimpleNamespace(DoIntersections=lambda: feito.append("inter")),
                         iterator=SimpleNamespace(GetNumObjects=lambda t: len(vigas), GetObject=lambda t, i: vigas[i]))
     m = mt.Montador(None, M, log=lambda *_: None)
-    m._cruzamentos(f, "Tipo", [((500.0, 0.0), "VA", "VB")])
+    m._cruzamentos(f, "Tipo", [((500.0, 0.0), "VA", "VB"), ((1000.0, 0.0), "VA", "VC")])
     assert feito == ["inter"]
     assert nos["VA"][1].crossingType == 3 and nos["VB"][0].crossingType == 4
+    assert nos["VA"][2].crossingType == 3            # nó indefinido da viga que recebe (V4 × V20 na 3ª rodada)
     assert nos["VA"][0].crossingType == 0 and nos["VB"][1].crossingType == 2       # outro nó fica como estava
 
 

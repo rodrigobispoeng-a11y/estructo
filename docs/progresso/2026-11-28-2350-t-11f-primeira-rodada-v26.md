@@ -42,3 +42,7 @@ copia também as pastas antigas dele (Fundacao, TERREO, SUPERIOR, PILAR).
   mostra a última planta de cada seção para conferir.
 - 3ª rodada: o TQS recusou `ColumnCreateSection(0, …)` («BASME_PILARES_SECPIL_CRIAR isec==0»). Pelo exemplo
   TSTMODEL2 do manual, a seção nova k usa isec = k e lastfloor = última planta do trecho de baixo.
+- 4ª rodada: montagem completa e Reservatório processado; parou na Cobertura em «Cruzamento da viga V4 indefinido».
+  No LDF a ponta da V20 saiu «B» (apoia), mas o mesmo nó na V4 ficou «N» (indefinido), não «cruzamento»: o script só
+  marcava nós «cruzamento». Agora marca também os indefinidos, e o encontro em T (uma termina no meio da outra) vai sem
+  precisar de escolha. Os X sem escolha (V5 × V20, V6 × V20) seguem pendentes pela D-990.

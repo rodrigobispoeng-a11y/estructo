@@ -137,7 +137,9 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
     28/11/2026: a V20 da Cobertura ficou pendente e o Eng. Rodrigo definiu à mão). Decisão do Eng. Rodrigo por cartão
     (28/11/2026, D-990): a ponte leva SÓ os apoios escolhidos pelo usuário no Estructo (`Viga.apoios`, J.2c); os
     cruzamentos em X sem escolha ficam pendentes no TQS e saem nos avisos. Encontro em T (ponta de uma no meio da
-    outra) e canto em L não entram: o TQS reconhece a ponta apoiada."""
+    outra): a que termina apoia na que passa, sem escolha a fazer. A 3ª rodada na V26 (29/11/2026) mostrou que o TQS
+    também deixa esse nó indefinido («Cruzamento da viga V4 indefinido», V4 × V20 na Cobertura). Canto em L (as duas
+    terminam) não entra."""
     saida = []
     for i, va in enumerate(vigas):
         for vb in vigas[i + 1:]:
@@ -155,8 +157,12 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                         par = (va["nome"], vb["nome"])
                     elif vb["nome"] in va.get("apoios", ()):
                         par = (vb["nome"], va["nome"])
-                    elif ponta_a or ponta_b:
-                        continue
+                    elif ponta_a and ponta_b:
+                        continue                                    # canto em L
+                    elif ponta_a:
+                        par = (vb["nome"], va["nome"])              # T: va termina no meio de vb
+                    elif ponta_b:
+                        par = (va["nome"], vb["nome"])
                     else:
                         avisos.append(f"{planta}: cruzamento {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) sem apoio "
                                       "escolhido no Estructo; defina no TQS quem recebe quem")
@@ -293,6 +299,7 @@ class Montador:
         apoia (manual Python da V26, 12.10.3, BeamNode.crossingType). Hipótese D-681: o nó devolvido por
         GetBeamNode é o do modelo (a alteração vale no Save)."""
         M = self.M
+        pendentes = {M.BEAMCROSSING_CRUZAMENTO, getattr(M, "BEAMCROSSING_INDEFINIDO", M.BEAMCROSSING_CRUZAMENTO)}
         f.util.DoIntersections()
         for i in range(f.iterator.GetNumObjects(M.TYPE_VIGAS)):
             viga = f.iterator.GetObject(M.TYPE_VIGAS, i)
@@ -302,7 +309,9 @@ class Montador:
             nome = ident.objectTitle or f"V{ident.objectNumber}"
             for k in range(viga.NumNodes()):
                 no = viga.GetBeamNode(k)
-                if no.crossingType != M.BEAMCROSSING_CRUZAMENTO:
+                # 3ª rodada na V26 (29/11/2026): na V4 o nó da ponta da V20 ficou «N» (indefinido), não «cruzamento»;
+                # marca os dois estados ainda sem decisão
+                if no.crossingType not in pendentes:
                     continue
                 for (x, y), recebe, apoia in encontros:
                     if abs(no.nodeX - x) <= TOL_NO and abs(no.nodeY - y) <= TOL_NO and nome in (recebe, apoia):

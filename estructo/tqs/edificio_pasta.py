@@ -260,6 +260,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         avisos += armaduras_das_lajes(ed, edificio)
         avisos += armaduras_dos_blocos(ed, edificio)
         avisos += armaduras_das_sapatas(ed, edificio)
+        avisos += tabelas_de_ferros(ed, edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 
@@ -343,6 +344,45 @@ def armaduras_das_sapatas(ed: EdificioPasta, edificio) -> list[str]:
     avisos.append(f"armadura de {lidas} sapata(s) lida dos desenhos do TQS" + (f"; sem desenho: {', '.join(sem)}"
                                                                                if sem else ""))
     return avisos
+
+
+def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
+    """T.6: junta à armadura importada de cada elemento a linha da tabela de ferros do TQS (`<prancha>_TB.LST`), em
+    `armadura_tqs["tabela"]` ([aço, pos, ø, quantidade, C unitário, C total]); as lajes pelo título «<planta> -
+    ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir com o Estructo»
+    (`tqs.conferencia`)."""
+    from estructo.tqs.tabela_ferros import resumos_da_pasta, tabelas_da_pasta
+    tabelas = tabelas_da_pasta(ed.pasta)
+    if not tabelas:
+        return []
+    resumos = resumos_da_pasta(ed.pasta)              # T.6c: o resumo de aço da prancha do elemento
+
+    def linhas(nome):
+        return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in tabelas.get(nome, [])]
+    com, sem = 0, []
+    elementos = [*edificio.pilares, *(x for pav in edificio.pavimentos
+                                      for x in (*pav.vigas, *getattr(pav, "blocos", []), *getattr(pav, "sapatas", [])))]
+    for x in elementos:
+        if getattr(x, "armadura_tqs", None):
+            if x.nome in tabelas:
+                x.armadura_tqs["tabela"] = linhas(x.nome)
+                if x.nome in resumos:
+                    x.armadura_tqs["resumo"] = resumos[x.nome]
+                com += 1
+            else:
+                sem.append(x.nome)
+    for pav in edificio.pavimentos:
+        for face, dados in (getattr(pav, "armadura_lajes_tqs", None) or {}).items():
+            nome = f"{pav.nome} - ARMADURA {'POSITIVA' if face == 'inferior' else 'NEGATIVA'}"
+            if nome in tabelas:
+                dados["tabela"] = linhas(nome)
+                if nome in resumos:
+                    dados["resumo"] = resumos[nome]
+                com += 1
+            else:
+                sem.append(nome)
+    return [f"tabela de ferros do TQS lida para {com} elemento(s) com armadura importada"
+            + (f"; sem tabela: {', '.join(sem)}" if sem else "")]
 
 
 def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:

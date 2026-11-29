@@ -52,3 +52,7 @@ Pendências:
 - Testes: 2 novos em tests/test_tqs_vigas_t5n2d.py; o do grampo do fim corrigido (afirmava a convenção invertida).
   561 testes de vigas/planta/detalhe passando.
 - Pendência: o N8 da V201 sai com C=859 e a tabela do TQS diz 858 (850,1 + 8 arredondado para cima).
+- 2ª rodada (14h Cuiabá): o contorno da elevação agora acompanha a ponta nova (V207 passava 6 cm); a chamada do grampo
+  dos positivos fica centrada no grampo, sem passar da curva; a fila dos positivos (`_Viga.y_inf`) desce abaixo do
+  bloco dos grampos e das pernas das barras; a chamada da barra muito curta na ponta (U N6 da V204) vai para o lado do
+  vão, fora das pernas. 775 testes de vigas/planta/detalhe/TQS passando.

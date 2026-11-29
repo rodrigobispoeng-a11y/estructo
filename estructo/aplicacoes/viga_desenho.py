@@ -172,6 +172,16 @@ class _Viga:
         # as extremidades da viga: a face de fora do pilar extremo (o vão é livre, de face a face) ou a ponta do balanço
         ini = self.X(min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios]))
         fim = self.X(max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]))
+        # a ponta além do eixo até a face de fora da viga da ponta (`VigaEntrada.pontas`; V207 do Guilherme-Anna, Eng.
+        # Rodrigo, 29/11/2026: o contorno parava no fim do eixo e as barras passavam dele)
+        for s_a, s_b in ((ent.s_inicio, min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios])),
+                         (max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]), ent.s_fim)):
+            if s_b - s_a > 1e-6:
+                a, b = self.X(s_a), self.X(s_b)
+                s_m = s_a + 1e-4 if s_a == ent.s_inicio else s_b - 1e-4
+                d.linha(N_TEXTOS, (a, self.yb(s_m)), (b, self.yb(s_m)))
+                d.linha(N_TEXTOS, (a, H), (b, H))
+        ini, fim = min(ini, self.X(ent.s_inicio)), max(fim, self.X(ent.s_fim))
         for i, ap in enumerate(apoios):
             a, b = self.X(ap.s0), self.X(ap.s1)
             if ap.tipo == "pilar":
@@ -435,8 +445,24 @@ class _Viga:
                               comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S, forma_desenhada=False))
 
     # ------------------------------------------------------------------------------------------- rebatidas
+    Y_CIMA_GRAMPOS = -PILAR_ABAIXO - RETO_TEXTO - T - 0.1   # perna de trás dos grampos dos positivos
+
+    @property
+    def y_inf(self) -> float:
+        """Linha dos positivos mais perto da viga: Y_INF, ou mais abaixo quando os grampos de ancoragem dos positivos e
+        as chamadas deles não cabem entre a elevação e ela (V204 do Guilherme-Anna: o grampo N9 e a chamada dele
+        cobriam o U de suspensão N6 de pernas de 43; pedido do Eng. Rodrigo, 29/11/2026)."""
+        gs = [g for g in getattr(self.arm, "grampos_ancoragem", []) if g.face != am.SUPERIOR]
+        if not gs:
+            return Y_INF
+        dd = max(g.largura / E / math.sqrt(2.0) for g in gs)
+        fundo = self.Y_CIMA_GRAMPOS - dd - 0.1 - T - T - 0.07 - 0.03        # o C= da chamada (`_grampos_iso`)
+        subida = max([RETO_TEXTO + T] + [max(b.gancho_e, b.gancho_d) / E for b in self.arm.barras
+                                         if b.face == am.INFERIOR])
+        return min(Y_INF, fundo - 0.15 - subida)
+
     def rebatidas(self) -> None:
-        for face, y0, passo in ((am.SUPERIOR, self.H + Y_SUP, PASSO), (am.INFERIOR, Y_INF, -PASSO)):
+        for face, y0, passo in ((am.SUPERIOR, self.H + Y_SUP, PASSO), (am.INFERIOR, self.y_inf, -PASSO)):
             # as barras de extremidade (amarradas na ponta da viga) por fora e as internas junto da viga; na mesma
             # classe, a mais longa por fora (pedido do Eng. Rodrigo, 18/11/2026: V2 com o N2 abaixo dos N1, V117)
             L = self.ent.comprimento
@@ -478,7 +504,7 @@ class _Viga:
         lado) e a chamada embaixo com a viga suspensa («(suspensão V1)»)."""
         d = self.d
         self.y_dobradas = []
-        y_lim = min([y for _b, y, _c in self._pontas if y < 0] + [Y_INF + PASSO])
+        y_lim = min([y for _b, y, _c in self._pontas if y < 0] + [self.y_inf + PASSO])
         for dob in self._dobradas():
             with d.no_conjunto(*self.chave(dob)):          # a dobrada rebatida e os textos dela
                 altura = (dob.y_sup - dob.y_inf) / E
@@ -529,7 +555,7 @@ class _Viga:
         valor de cada perna na vertical do lado de fora, o do fundo dentro do U e a chamada embaixo
         («10 N4 ø 10 C=185»)."""
         d = self.d
-        y_lim = min([y for _b, y, _c in self._pontas if y < 0] + [Y_INF + PASSO]
+        y_lim = min([y for _b, y, _c in self._pontas if y < 0] + [self.y_inf + PASSO]
                     + [y - 0.4 for y in getattr(self, "y_dobradas", [])])
         if not hasattr(self, "y_dobradas"):
             self.y_dobradas = []
@@ -582,7 +608,7 @@ class _Viga:
             self._grampos_iso(sup, self.H + Y_SUP - 1.0)
         if gs:
             # entre a elevação e a 1ª fila de positivos, abaixo do nome do pilar (pedido do Eng. Rodrigo, 18/11/2026)
-            self._grampos_iso(gs, -PILAR_ABAIXO - RETO_TEXTO - T - 0.1)
+            self._grampos_iso(gs, self.Y_CIMA_GRAMPOS)
 
     def _grampos_iso(self, gs: list, y_cima: float) -> float:
         """Grampos em perspectiva isométrica com a perna de trás em `y_cima`; devolve a maior largura a 45°."""
@@ -620,8 +646,15 @@ class _Viga:
                 w = pd.comprimento_linha(q)
                 # a chamada começa depois da linha a 45° (e do valor dela), do lado do vão; quebrada depois da bitola, com o
                 # C= embaixo, centrado (pedido do Eng. Rodrigo, 18/11/2026; V219 do escritório)
-                borda = xc + g.sentido * (max(0.0, -sx * g.sentido) * dd + 0.12 + T)
-                xm = borda + g.sentido * w / 2
+                # centrada no grampo (pedido do Eng. Rodrigo, 29/11/2026: «mantenha o texto centralizado no grampo»;
+                # antes começava depois da linha a 45°, do lado do vão, e caía sobre a suspensão da V204)
+                xm = (xc + xp) / 2 + sx * dd / 2
+                # sem passar da curva (onde fica a linha a 45° e o valor da largura): mais larga que o grampo, recua
+                # para o lado do vão
+                if g.sentido < 0:
+                    xm = min(xm, xc - 0.1 - w / 2)
+                else:
+                    xm = max(xm, xc + 0.1 + w / 2)
                 yq = y_baixo - 0.1 - T                                  # a chamada logo abaixo da perna de perto
                 d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, yq))
                 tc = f"C={g.comprimento}"
@@ -778,6 +811,15 @@ class _Viga:
         q = [f"2x{b.qtd // 2}" if b.face == am.PELE else str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
         c = f"C={b.comprimento}"
         meio = (x0 + x1) / 2
+        # barra curta na ponta da viga com a chamada mais larga que ela (U de suspensão N6 da V204 do Guilherme-Anna, 9 cm
+        # entre pernas de 43): a chamada vai para o lado do vão, fora das pernas e do valor delas, em vez de atravessar a
+        # perna da barra da fila de baixo (pedido do Eng. Rodrigo, 29/11/2026)
+        larg = max(pd.comprimento_linha(q + [c]), pd.comprimento_linha(q), pd.largura(c))
+        if x1 - x0 < larg / 2:
+            if x1 > self.X(self.ent.s_fim) - 0.5:
+                meio = x0 - (PERNA_ESQ + T + 0.15 if b.gancho_e else 0.15) - larg / 2
+            elif x0 < self.X(self.ent.s_inicio) + 0.5:
+                meio = x1 + (PERNA_DIR + T + 0.15 if b.gancho_d else 0.15) + larg / 2
         if cima and not reta:
             w = pd.comprimento_linha(q)
             d.palavras(N_TEXTOS_ARMACAO, q, (meio - w / 2, y - CHAMADA_SUP_1))
@@ -1416,7 +1458,7 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     v.rebatidas()
     v.estribos()
     v.furos_na_elevacao()
-    y_baixo = Y_INF - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1
+    y_baixo = v.y_inf - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1
                                + (1 if any(b.face == am.PELE for b in arm.barras) else 0))
     v.faces(y_baixo, v.H + FACES_ACIMA)
     apoios = sorted(ent.apoios, key=lambda a: a.s0)

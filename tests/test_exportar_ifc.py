@@ -175,6 +175,7 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     barras = f.by_type("IfcReinforcingBar")
     assert barras
     malhas = ler_ifc(str(caminho))
+    escadas = {m.nome for m in malhas if m.classe == "IfcStair"}
     caixas = {}
     for m in malhas:
         if m.classe != "IfcReinforcingBar":
@@ -182,6 +183,9 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     for m in malhas:
         if m.classe == "IfcReinforcingBar":
             dono = m.nome.split()[0]
+            # alavanca (leva as barras das sapatas das pontas) e escada (ancoragem nas vigas de apoio): fora da caixa
+            if dono.startswith("VA") or dono in escadas:
+                continue
             lo = np.min([c[0] for c in caixas[dono]], axis=0)
             hi = np.max([c[1] for c in caixas[dono]], axis=0)
             assert (m.vertices.min(axis=0) >= lo - 0.01).all() and (m.vertices.max(axis=0) <= hi + 0.01).all(), m.nome
@@ -249,3 +253,35 @@ def test_estacas_instanciadas_pelo_tipo(monkeypatch):
     assert np.asarray(barras[0].pontos) == pytest.approx(np.array([(13.55, 0.0, -5.6), (13.55, 0.0, -1.1)]))
     assert np.asarray(barras[1].pontos) == pytest.approx(np.array([(14.75, 0.0, -5.6), (14.75, 0.0, -1.1)]))
     assert {b.elemento_id for b in barras} == {"B1"}
+
+
+def test_alavanca_ancorada_na_sapata():
+    """BIM.2e (D-930). Oráculo à mão: detalhe da alavanca com a viga «VA1» de x = 0 a 4,85 (0,25 × 0,7) e a sapata
+    «S2» de x = 3,75 a 5,45, y de −0,7 a 0,7 (centro local (4,6; 0)). No 3D a viga vai de x = 0 a 4,5 (recortada na
+    face) em y de −0,125 a 0,125, z de −1,7 a −1,0, e a sapata S2 tem centro em (4,5; 0) → giro 0, translação
+    (4,5 − 4,6; 0; −1,7) = (−0,1; 0; −1,7)."""
+    from estructo.bim.exportar_ifc import _por_ancora
+    from estructo.colisao.hospedeiro import Prisma as Hosp
+    viga = Hosp("VA1", ((0, -0.125), (4.85, -0.125), (4.85, 0.125), (0, 0.125)), 0.7)
+    sap = Hosp("S2", ((3.75, -0.7), (5.45, -0.7), (5.45, 0.7), (3.75, 0.7)), 0.25)
+    s2 = Prisma("S2:f:1", "S2", "Sapata", "f", 1, ((3.65, -0.7), (5.35, -0.7), (5.35, 0.7), (3.65, 0.7)), z0=-1.7, z1=-1.0)
+    ang, o = _por_ancora([viga, sap], viga, ((0.0, -0.125, -1.7), (4.5, 0.125, -1.0)), {"S2": [s2]}, {"S2": "S2"})
+    assert ang == pytest.approx(0) and o == pytest.approx((-0.1, 0.0, -1.7))
+
+
+def test_viga_em_u_pelo_eixo():
+    """BIM.2e (D-930). Oráculo à mão: eixo da viga em U (0,0) → (0,2) → (4,2) → (4,0), Le = 8 m; detalhe desenvolvido
+    de 8,2 m (x de 0 a 8,2), largura 0,2 (meio em y = 0,1), altura 0,5, base do sólido em z = 3. Uma barra reta de
+    x = 0,1 a 8,1 em y = 0,05 (t = −0,05, à direita do eixo), z = 0,05: começa em s = 0 → (0,05; 0; 3,05), ganha as
+    quinas em s = 2 e 6 (bissetriz à direita: (0,05; 1,95) e (3,95; 1,95)) e termina em s = 8 → (3,95; 0; 3,05).
+    Um estribo em x = 4,1 (s = 4, meio do trecho de cima) fica em x = 2 do mundo."""
+    from estructo.bim.exportar_ifc import _barras_no_eixo
+    from estructo.colisao.barra3d import Barra3D
+    reta = Barra3D("N1#1", ((0.1, 0.05, 0.05), (8.1, 0.05, 0.05)), bitola=10.0, marca=1)
+    estribo = Barra3D("N2#1", ((4.1, 0.03, 0.03), (4.1, 0.17, 0.03), (4.1, 0.17, 0.47), (4.1, 0.03, 0.47)),
+                      bitola=5.0, marca=2, fechada=True)
+    eixo = [(0, 0), (0, 2), (4, 2), (4, 0)]
+    r, e = _barras_no_eixo([reta, estribo], ((0, 0, 0), (8.2, 0.2, 0.5)), eixo, 3.0, "t")
+    assert np.asarray(r.pontos) == pytest.approx(np.array(
+        [(0.05, 0, 3.05), (0.05, 1.95, 3.05), (3.95, 1.95, 3.05), (3.95, 0, 3.05)]), abs=1e-9)
+    assert np.asarray(e.pontos)[:, 0] == pytest.approx(2.0) and e.pontos[0] == e.pontos[-1]

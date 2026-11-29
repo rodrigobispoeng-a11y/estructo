@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.analitico import cargas, grelha
 from estructo.analitico import combinacoes as cm
@@ -130,16 +130,70 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
+    combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
     return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
 
 
+# D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
+# (no edifício-exemplo, `frameBeamsTrnsf` = 1, «transferir esforços do pórtico para as vigas»); a grelha fica para as
+# lajes e as flechas. Critério `vigas_esforcos`; padrão como o TQS (D-373)
+# R1, VGESFS.LST do TQS: as vigas do Tipo saem da «envoltória grelha/pórtico espacial»; conferido no P6 da V5 (Mk−
+# −55,0 kN·m no TQS; Estructo −55,6 pela grelha e −51,4 pelo pórtico na mesma abscissa do vão teórico)
+ESFORCOS_ENVOLTORIA = "Envoltória da grelha e do pórtico (TQS)"
+ESFORCOS_PORTICO, ESFORCOS_GRELHA = "Pórtico espacial", "Grelha do pavimento"
+
+
+def modo_dos_esforcos(projeto, edificio) -> str:
+    """D-379: de onde saem os esforços de dimensionamento das vigas (critério `vigas_esforcos`)."""
+    from estructo import criterios as cr
+    return str(cr.valor_efetivo("vigas_esforcos", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+
+
+def esforcos_do_portico(projeto, edificio) -> bool:
+    """D-379: o pórtico entra nos esforços das vigas (sozinho ou na envoltória com a grelha)."""
+    return modo_dos_esforcos(projeto, edificio) != ESFORCOS_GRELHA
+
+
+def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=None) -> EsforcoViga:
+    """D-379: `EsforcoViga` da viga pelas barras «portico» do pórtico resolvido (`portico_resolvido`: snapshot,
+    resultados, combinações, avisos), lidas como as da grelha (`leitura.esforco_do_solver`, V.1c). Pavimento repetido
+    (tipo): os diagramas de TODAS as ocorrências entram no mesmo esforço, com o número da ocorrência no nome, e o
+    dimensionamento toma a envoltória delas (hipótese D-379, a favor da segurança: o TQS dimensiona a viga do tipo
+    uma vez para todos os pisos)."""
+    snap, resultados, combs, _avisos = portico
+    # o pórtico só entra no ELU das vigas (a flecha e o serviço ficam na grelha): com vento ou desaprumo, as combinações
+    # de serviço somariam casos de ELU_vertical e ELU_horizontal, que só se superpõem no ELU (Modelo IV, CAR2)
+    combs = [c for c in combs if c.finalidade == cb.ELU]
+    ocorrencias = [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]
+    esforcos = [lt.esforco_do_solver(snap, resultados, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
+                for k in ocorrencias]
+    if len(esforcos) == 1:
+        return esforcos[0]
+    diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")
+                      for k, e in zip(ocorrencias, esforcos) for d in e.diagramas)
+    avisos = tuple(a for e in esforcos for a in e.avisos)
+    return EsforcoViga(viga_id, esforcos[0].origem, diagramas,
+                       f"{esforcos[0].identificacao}; ocorrências {', '.join(map(str, ocorrencias))}", avisos)
+
+
+def envoltoria_grelha_portico(grelha: EsforcoViga, portico: EsforcoViga) -> EsforcoViga:
+    """D-379: um esforço com os diagramas da grelha e os do pórtico (nomes com a origem); o dimensionamento toma a
+    envoltória entre eles (`EsforcoViga.envoltoria`), como a «envoltória grelha/pórtico espacial» do TQS."""
+    diagramas = tuple(replace(d, nome=f"{d.nome} (grelha)") for d in grelha.diagramas) + \
+        tuple(replace(d, nome=f"{d.nome} (pórtico)") for d in portico.diagramas)
+    return EsforcoViga(grelha.viga_id, grelha.origem, diagramas,
+                       f"envoltória: {grelha.identificacao} | {portico.identificacao}", grelha.avisos + portico.avisos)
+
+
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1,
-                        vigas: list[str] | None = None, servico: bool = True, andamento=None) -> ProcessamentoGrelha:
+                        vigas: list[str] | None = None, servico: bool = True, andamento=None,
+                        portico=None) -> ProcessamentoGrelha:
     """Passos 1 a 6 para as vigas (não protendidas) da planta, ou só as de `vigas` (ids). Uma viga que não fecha
     fica com `erro` e não derruba as outras (VIG-01 na Central). `andamento(feitos, total, texto)`: chamado antes de
     cada viga no ELU e na flecha (janela de andamento do processamento global, 22/11/2026); a exceção que ele levantar
-    (cancelamento) interrompe o processamento."""
+    (cancelamento) interrompe o processamento. `portico`: o pórtico resolvido (`portico_resolvido`); com ele e o
+    critério `vigas_esforcos` no pórtico (D-379), o ELU das vigas sai do pórtico e a flecha continua pela grelha."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     escolhidas = [v for v in pav.vigas if not el.viga_protendida(v) and (vigas is None or v.id in vigas)]
     total = 1 + len(escolhidas) * (2 if servico else 1)
@@ -156,52 +210,94 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         feitos += 1
         vp = VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
-        try:
-            vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
-            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
-                                              ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
-            if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
-                vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
-            par = parametros_da_viga(projeto, edificio, pav, v)
-            vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
-            if getattr(v, "armadura_tqs", None):              # T.5N2: posições do TQS no lugar da armação calculada
-                from estructo.tqs.armadura_vigas import armacao_importada
-                pv = vp.dimensionamento.parametros
-                vp.armacao = armacao_importada(vp.entrada, v.armadura_tqs, am.ACO_TABELA.get(pv.fyk, "50A"),
-                                               pv.cobrimento * am.CM)
-            else:
-                vp.armacao = am.armar_viga(vp.dimensionamento, parametros_armacao(projeto, edificio, v))
-            if getattr(v, "edicoes_armadura", None) and not getattr(v, "armadura_tqs", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
-                from estructo.vigas import juncao
-                vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
-                vp.avisos += avisos_juncao
-        except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
-            vp.erro = str(erro)
-            continue
-        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        _dimensionar(proc, projeto, edificio, pav, v, vp, ocorrencia, portico)
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
     if servico and not flechas_ligadas(projeto, edificio):
         _avisar_sem_flechas(proc)
         return proc
-    if servico and grelha_por_pavimento(projeto, edificio):
+    if servico:
+        def por_flecha(texto, n=1):
+            nonlocal feitos
+            avisar(texto)
+            feitos += n
+        _flechas_da_planta(proc, projeto, edificio, ocorrencia, por_flecha)
+    return proc
+
+
+def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, ocorrencia: int = 1) -> None:
+    """D-379: refaz o ELU (esforço, dimensionamento, armação e suspensões) das vigas já processadas pela grelha com os
+    esforços do pórtico, quando o critério pede. É o caminho do processamento global com processos: a grelha de cada
+    planta roda num processo enquanto o pórtico roda em outro, e a troca vem depois, antes das flechas."""
+    if portico is None or not esforcos_do_portico(projeto, edificio):
+        return
+    pav = next(p for p in edificio.pavimentos if p.id == proc.pavimento_id)
+    for v in pav.vigas:
+        vp = proc.vigas.get(v.id)
+        if vp is None or el.viga_protendida(v):
+            continue
+        novo = VigaProcessada(v.id, v.nome, protensao=vp.protensao)
+        _dimensionar(proc, projeto, edificio, pav, v, novo, ocorrencia, portico)
+        proc.vigas[v.id] = novo
+    _suspensoes(proc)
+    _pilares_nascendo(proc, edificio, proc.pavimento_id)
+
+
+def _flechas_da_planta(proc, projeto, edificio, ocorrencia, avisar=lambda texto, n=1: None) -> None:
+    """Passo 6 (ELS pela grelha, D-287; com o critério, uma grelha não linear por pavimento, D-825)."""
+    if grelha_por_pavimento(projeto, edificio):
         # L.6g (D-825): uma grelha não linear para todas as vigas da planta, com o aço real de todas
-        avisar("flechas: grelha não linear do pavimento")
-        feitos += len(proc.vigas)
+        avisar("flechas: grelha não linear do pavimento", len(proc.vigas))
         _gravar_flechas(proc, flechas_do_pavimento(proc.snapshot, proc.combinacoes, projeto, edificio,
                                                    _dados_das_vigas(proc), ocorrencia,
                                                    armaduras_das_lajes(proc, projeto, edificio, ocorrencia)))
-        return proc
+        return
     for vp in proc.vigas.values():
-        if servico:
-            avisar(f"{vp.nome}: flecha")
-            feitos += 1
-        if servico and vp.ok and vp.armacao is not None:
+        avisar(f"{vp.nome}: flecha")
+        if vp.ok and vp.armacao is not None:
             try:
                 vp.flechas = tuple(_flechas(proc, projeto, edificio, vp, ocorrencia))
             except (ValueError, KeyError, RuntimeError) as erro:   # ELS que não fecha não desfaz o ELU: fica como aviso
                 vp.avisos.append(f"flecha não calculada ({erro})")
-    return proc
+
+
+def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico) -> None:
+    """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação."""
+    pavimento_id = pav.id
+    try:
+        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
+        pelo_portico = None
+        if portico is not None and esforcos_do_portico(projeto, edificio):
+            try:
+                pelo_portico = esforco_do_portico(edificio, pavimento_id, v.id, portico, eixo=vp.entrada.eixo)
+            except lt.ErroLeitura as erro:        # D-379: sem a viga no pórtico, fica a grelha, com aviso
+                vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
+        if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:
+            vp.esforco = pelo_portico
+        else:
+            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
+                                              ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+            if pelo_portico is not None:          # D-379: envoltória, como o VGESFS do TQS
+                vp.esforco = envoltoria_grelha_portico(vp.esforco, pelo_portico)
+        if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
+            vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
+        par = parametros_da_viga(projeto, edificio, pav, v)
+        vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
+        if getattr(v, "armadura_tqs", None):              # T.5N2: posições do TQS no lugar da armação calculada
+            from estructo.tqs.armadura_vigas import armacao_importada
+            pv = vp.dimensionamento.parametros
+            vp.armacao = armacao_importada(vp.entrada, v.armadura_tqs, am.ACO_TABELA.get(pv.fyk, "50A"),
+                                           pv.cobrimento * am.CM)
+        else:
+            vp.armacao = am.armar_viga(vp.dimensionamento, parametros_armacao(projeto, edificio, v))
+        if getattr(v, "edicoes_armadura", None) and not getattr(v, "armadura_tqs", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
+            from estructo.vigas import juncao
+            vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
+            vp.avisos += avisos_juncao
+    except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
+        vp.erro = str(erro)
+        return
+    vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
 
 
 def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6) -> tuple[float, str]:

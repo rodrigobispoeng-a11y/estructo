@@ -160,3 +160,43 @@ def test_theta_minimo_so_quando_o_desaprumo_age_sozinho():
         soma, z0 = _soma_vz(snap)
         assert dp.momento_de_tombamento(s, "Desaprumo 0°", 0.0, z0) == pytest.approx(theta * soma, rel=1e-9)
         assert any(a.startswith("DESAPRUMO-30: 0°") and texto in a for a in avisos)
+
+
+def _pares(combs):
+    """{(vento, desaprumo)} das combinações ELU que têm os dois."""
+    out = set()
+    for c in combs:
+        if c.finalidade != "ELU":
+            continue
+        v = [n for n, _f in c.parcelas if n.startswith("Vento ")]
+        d = [n for n, _f in c.parcelas if n.startswith("Desaprumo ")]
+        if v and d:
+            out.add((v[0], d[0]))
+    return out
+
+
+def test_gerador_so_junta_vento_e_desaprumo_que_se_somam():
+    """D-376: com a regra de 30 %, vento × desaprumo só onde as componentes se somam, cos(Δ) > 0. Oráculo à mão:
+    ventos a 0°, 90° e 180°, desaprumos a 0° e 180°. Pares que somam: (0°, 0°) e (180°, 180°); (90°, 0°) e (90°, 180°)
+    têm cos = 0 e (0°, 180°), (180°, 0°) têm cos = −1. Sem o filtro (D-215), os 6 pares."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    casos = ["PP", "Permanente", "Variável", "Vento 0° +e", "Vento 90° +e", "Vento 180° +e",
+             "Desaprumo 0°", "Desaprumo 180°"]
+    tipos = {"Vento 0° +e": cb.VENTO, "Vento 90° +e": cb.VENTO, "Vento 180° +e": cb.VENTO}
+    com, _ = cm.combinacoes(casos, cb.Coeficientes(), (0.5, 0.4, 0.3), tipos=tipos, pares_que_somam=True)
+    assert _pares(com) == {("Vento 0° +e", "Desaprumo 0°"), ("Vento 180° +e", "Desaprumo 180°")}
+    sem, _ = cm.combinacoes(casos, cb.Coeficientes(), (0.5, 0.4, 0.3), tipos=tipos)
+    assert len(_pares(sem)) == 6
+    # o desaprumo sozinho e o vento sozinho continuam
+    nomes = [tuple(n for n, _f in c.parcelas) for c in com if c.finalidade == "ELU"]
+    assert any("Desaprumo 180°" in n and not any(x.startswith("Vento") for x in n) for n in nomes)
+    assert any("Vento 90° +e" in n and not any(x.startswith("Desaprumo") for x in n) for n in nomes)
+
+
+def test_pares_pelo_criterio_do_projeto():
+    from estructo.analitico import combinacoes as cm
+    proj, ed = _modelo()
+    assert cm.pares_do_projeto(proj, ed) is True                                      # padrão: regra ligada
+    proj.criterios.append(Criterio("desaprumo_regra_30", 0.0, "edifício", ed.id))
+    assert cm.pares_do_projeto(proj, ed) is False

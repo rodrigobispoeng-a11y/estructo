@@ -449,7 +449,8 @@ class JanelaFormaFerro(QDialog):
                  niveis=None, laje: bool = False) -> None:
         super().__init__(parent)
         self.setObjectName("janelaFormaFerro")
-        self.setWindowTitle(f"Editar ferro N{ferro.marca}")
+        self.setWindowTitle(f"Editar ferro N{ferro.marca}" + ("  (importado do TQS)" if getattr(ferro, "origem", "")
+                                                                == "tqs" else ""))        # T.7
         self.original = ferro
         self.atual = ferro
         self.desenho = DesenhoFerro()

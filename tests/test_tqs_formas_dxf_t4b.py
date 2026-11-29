@@ -368,3 +368,32 @@ def test_comando_conferir_a_forma(qtbot, tmp_path):
     assert "Fundacao\tsapata\tS1\tS1: 5 de 12" in j.texto()
     j.pasta.setText(str(tmp_path / "nao-existe"))
     assert j.executar() is False and j.resumo.text().startswith("Não conferido: pasta não encontrada")
+
+
+# --- desnível da laje e escada de outra planta (T.4e) ------------------------------------------------------------------
+def test_desnivel_da_laje(tmp_path):
+    """Como a L214 do FOR0004 e a L402 do FOR0006 do Guilherme-Anna: «-17» abaixo do nome (aqui 1,07 m abaixo e 5 cm
+    para o lado) é o desnível do topo; L1 sem rebaixo → difere; com `rebaixo` = 0,17 m (positivo para baixo), confere;
+    rebaixada sem número na fôrma também sai."""
+    _proj, ed, cob, laje = _caso(vigas=())
+
+    def menos_17(m):
+        m.add_text("-17", dxfattribs={"layer": "DIMLAJE", "insert": (195, 18)})
+    assert _mensagens(_conferir(tmp_path, ed, cob, mais=menos_17)) == [
+        "L1: desnível 0 cm no Estructo × -17 cm no TQS"]
+    laje.rebaixo = 0.17
+    assert _mensagens(_conferir(tmp_path, ed, cob, mais=menos_17)) == []
+    assert _mensagens(_conferir(tmp_path, ed, cob)) == ["L1: desnível -17 cm no Estructo sem indicação na fôrma do TQS"]
+
+
+def test_escada_de_outra_planta_nao_e_diferenca(tmp_path):
+    """A E1 do Térreo do Guilherme-Anna aparece também na fôrma do Subsolo: nome de escada do edifício não é laje
+    faltando; um nome que não é laje nem escada continua diferença."""
+    _proj, ed, cob, _laje = _caso(vigas=())
+    ed.pavimentos[0].escadas.append(el.Escada("E1", pontos=[(0.0, 0.0), (1.0, 0.0)]))
+
+    def nomes(m):
+        m.add_text("E1", dxfattribs={"layer": "NOMELAJE", "insert": (100, 60)})
+        m.add_text("L9", dxfattribs={"layer": "NOMELAJE", "insert": (300, 60)})
+    assert _mensagens(_conferir(tmp_path, ed, cob, mais=nomes)) == [
+        "L9: laje da fôrma do TQS que não está na planta do Estructo"]

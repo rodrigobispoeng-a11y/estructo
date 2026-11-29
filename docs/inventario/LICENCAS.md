@@ -30,6 +30,8 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | reportlab (com pillow e charset-normalizer) | 5.0.1 | BSD (pillow MIT-CMU/HPND, charset-normalizer MIT) | Sim | `requirements.txt` (P.7f, 14/11/2026) | PDF vetorial da folha |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
+| segno | 1.6.6 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (G.10b4, 28/11/2026) | QR code do modelo 3D na folha «Perspectivas da estrutura» |
+| zxing-cpp | 3.2.0.post1 | Apache-2.0 | Sim | `requirements-dev.txt` (só testes, G.10b4, 28/11/2026) | Oráculo: lê o QR code desenhado na folha |
 | pyqtgraph | 0.13.7 | MIT (conferida no METADATA da wheel); depende só de numpy e do PySide6 já em uso | Sim | `requirements.txt` (U.12a, 12/11/2026; D-233) | Curvas 2D de interação do pilar (Mx-My e N-M) |
 | Pillow | 12.3.0 | MIT-CMU (HPND) | Sim | Só ferramenta `tools/splash/` (não vai no app) | Composição da arte da tela de carregamento |
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |
@@ -46,3 +48,10 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | Fontes GOST 2.304 e GOST type A | — | "All rights reserved" (sem licença de distribuição) | **Não vão com o programa** | Só lidas da pasta de fontes do usuário ou da instalação do Windows (D-80) | Opção de fonte |
 
 Pendências: a licença de cada candidata é conferida de novo na versão escolhida pelo ADR do gate.
+
+### Ferramentas do instalador (G15.1, 28/11/2026; não vão no programa, só geram o executável)
+
+| Ferramenta | Versão | Licença | Uso comercial fechado | Observação |
+|---|---|---|---|---|
+| PyInstaller | 6.16.0 (`requirements-instalador.txt`) | GPL-2.0 com exceção do bootloader | Sim: a exceção permite distribuir o executável gerado sob qualquer licença | Só no build (`instalador/construir.ps1`) |
+| Inno Setup | 6.x (instalado no Predator) | Licença própria do Inno Setup (livre, inclusive comercial) | Sim | Compila `instalador/estructo.iss` |

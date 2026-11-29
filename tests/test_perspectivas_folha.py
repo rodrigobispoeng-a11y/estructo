@@ -48,7 +48,7 @@ def test_documento_com_as_quatro_quinas_e_o_titulo():
         assert (x1 - x0, y1 - y0) == pytest.approx((u1 - u0, v1 - v0))
     molduras = [o for o in doc.objetos if o.nivel == pf.NIVEL_MOLDURA]
     assert [o.id for o in molduras] == doc.aplicacao["objetos"] and len(molduras) == 4
-    titulo = [o.anotacao for o in doc.objetos if o.anotacao is not None]
+    titulo = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel == pf.NIVEL_TITULO]
     assert [t.texto for t in titulo] == [pf.TITULO]
     # o título acima das figuras, alinhado com a primeira (x = 0)
     assert titulo[0].pontos[0][0] == 0.0 and titulo[0].pontos[0][1] > max(f.caixa[3] for f in figs)
@@ -81,14 +81,20 @@ def test_gerar_detalhamento_cria_a_folha_de_perspectivas_uma_vez():
     folha = r.novas[0]
     vistas = fl.vistas_da_folha(ed, folha.id)
     nomes = sorted(d.nome for d in ed.documentos if d.id in {v.documento_id for v in vistas})
-    assert nomes == ["Nota das perspectivas", "Perspectivas da estrutura"]
+    # G.10b2: a perspectiva isolada do pavimento (automático: o Térreo), no alto da coluna do carimbo
+    # 28/11/2026: cada perspectiva e o título são desenhos próprios (arrastar e trocar a escala de cada um)
+    assert nomes == ["Nota das perspectivas", "Perspectiva do pavimento Térreo", "Perspectiva frontal direita",
+                     "Perspectiva frontal esquerda", "Perspectiva posterior direita",
+                     "Perspectiva posterior esquerda", "Título - Perspectivas da estrutura"]
     assert fl.conflitos_da_folha(ed, folha) == [] and fl.fora_do_papel(ed, folha) == []
-    # perspectivas encostadas no alto à esquerda da área útil
+    # perspectivas encostadas no alto à esquerda da área útil (o conjunto)
     p = fl.papel_da_folha(folha)
     docs = {d.id: d for d in ed.documentos}
-    v = next(v for v in vistas if docs[v.documento_id].nome == "Perspectivas da estrutura")
-    caixa = fl.caixa_no_papel(v, docs[v.documento_id])
-    assert caixa[0] == pytest.approx(p.moldura[0] + CriteriosPranchas().afastamento_moldura)
+    partes = [v for v in vistas if docs[v.documento_id].nome.startswith(("Perspectiva ", "Título"))
+              and "pavimento" not in docs[v.documento_id].nome]
+    assert len({v.escala for v in partes}) == 1
+    x0 = min(fl.caixa_no_papel(v, docs[v.documento_id])[0] for v in partes)
+    assert x0 == pytest.approx(p.moldura[0] + CriteriosPranchas().afastamento_moldura)
     # gerar de novo não repete a folha
     assert _gerar(projeto, ed).novas == []
 
@@ -117,7 +123,12 @@ def test_imagens_no_dxf_e_no_pdf(tmp_path, renderizador_falso):
     caminho = tmp_path / "PER.dxf"
     dxf = sf.exportar_dxf(projeto, ed, folha, caminho, c)
     imagens = [e for e in dxf.modelspace() if e.dxftype() == "IMAGE"]
-    assert len(imagens) == 4
+    assert len(imagens) == 5                    # as quatro quinas e o pavimento isolado (G.10b2)
+    # G.10b1: as imagens embaixo de tudo na ordem de desenho (as chamadas que entram na figura ficam por cima)
+    ordem = dict(dxf.modelspace().get_redraw_order())
+    chave = {e.dxf.handle: int(ordem.get(e.dxf.handle, e.dxf.handle), 16) for e in dxf.modelspace()}
+    outros = [chave[e.dxf.handle] for e in dxf.modelspace() if e.dxftype() != "IMAGE"]
+    assert max(chave[i.dxf.handle] for i in imagens) < min(outros)
     # na resolução do estilo (300 dpi): pixels = mm de papel / 25,4 · 300
     assert {p[1] for p in renderizador_falso} == {"Realista"}
     doc = next(d for d in ed.documentos if pf.e_perspectiva(d) and pf.figuras(d))
@@ -134,19 +145,23 @@ def test_imagens_no_dxf_e_no_pdf(tmp_path, renderizador_falso):
         assert (tmp_path / d.dxf.filename).exists()
     pdf = tmp_path / "PER.pdf"
     sf.exportar_pdf(projeto, ed, folha, pdf, c)
-    assert pdf.stat().st_size > 20_000 and pdf.read_bytes().count(b"/Subtype /Image") >= 4
+    assert pdf.stat().st_size > 20_000 and pdf.read_bytes().count(b"/Subtype /Image") >= 5
 
 
 def test_sem_renderizador_a_moldura_fica_com_o_nome(tmp_path, monkeypatch):
     projeto, ed = _projeto()
     folha = _gerar(projeto, ed).novas[0]
     monkeypatch.setattr(pv, "renderizador", lambda: None)
-    doc = next(d for d in ed.documentos if pf.figuras(d))
-    origem = sf.dxf_da_vista(doc, edificio=ed)
-    textos = [e.dxf.text for e in origem.modelspace() if e.dxftype() == "TEXT"]
+    # 28/11/2026: uma perspectiva por documento; as quatro gerais, cada uma com a moldura e o nome dela
+    gerais = [d for d in ed.documentos if pf.figuras(d) and "pavimento" not in d.nome]
+    assert len(gerais) == 4
+    textos = []
+    for doc in gerais:
+        origem = sf.dxf_da_vista(doc, edificio=ed)
+        textos += [e.dxf.text for e in origem.modelspace() if e.dxftype() == "TEXT"]
+        assert not [e for e in origem.modelspace() if e.dxftype() == "IMAGE"]
+        assert len([e for e in origem.modelspace() if e.dxftype() == "LWPOLYLINE"]) == 1
     assert "PERSPECTIVA FRONTAL ESQUERDA" in textos
-    assert not [e for e in origem.modelspace() if e.dxftype() == "IMAGE"]
-    assert len([e for e in origem.modelspace() if e.dxftype() == "LWPOLYLINE"]) == 4
     sf.exportar_dxf(projeto, ed, folha, tmp_path / "x.dxf")            # emite sem imagem, sem erro
 
 
@@ -160,3 +175,84 @@ def test_estilo_nos_criterios_validado():
     doc = pf.documento(_edificio(), 500.0, 700.0, pv.estilo_pre_definido("Esquemático"))
     assert pf.estilo_do_documento(doc, bom).estilo == "Realista"
     assert pf.estilo_do_documento(doc, CriteriosPranchas()).estilo == "Esquemático"
+
+
+def test_cada_perspectiva_se_move_e_troca_de_escala_sozinha():
+    """Pedido de 28/11/2026 15h30 Cuiabá: mover as vistas 3D na prancha e trocar a escala de cada uma.
+    Oráculo: conta à mão no papel. Escala 1:N → 1:2N: a imagem fica com metade do tamanho no papel (mm = m·1000/N)
+    e o texto da chamada com a mesma altura impressa (altura em mm do papel, na escala do documento)."""
+    from estructo.modelo import comandos as cm2
+    projeto, ed = _projeto()
+    folha = _gerar(projeto, ed).novas[0]
+    docs = {d.id: d for d in ed.documentos}
+    vistas = {docs[v.documento_id].nome: v for v in fl.vistas_da_folha(ed, folha.id)}
+    v = vistas["Perspectiva frontal esquerda"]
+    doc = docs[v.documento_id]
+    largura = (pf.figuras(doc)[0].caixa[2] - pf.figuras(doc)[0].caixa[0]) * 1000.0 / v.escala
+    alturas = [o.anotacao.altura_texto for o in doc.objetos if o.anotacao is not None]
+    n = v.escala
+    cm2.aplicar(ed, pf.trocar_escala(ed, v.id, 2 * n))
+    v2 = next(x for x in ed.vistas_folha if x.id == v.id)
+    assert v2.escala == 2 * n and doc.escala == 2 * n
+    assert (pf.figuras(doc)[0].caixa[2] - pf.figuras(doc)[0].caixa[0]) * 1000.0 / v2.escala == \
+        pytest.approx(largura / 2)
+    assert [o.anotacao.altura_texto for o in doc.objetos if o.anotacao is not None] == alturas
+    # só ela mudou: as outras perspectivas ficam na escala de antes
+    assert {x.escala for k, x in vistas.items() if k.startswith("Perspectiva ") and k != "Perspectiva frontal esquerda"
+            and "pavimento" not in k} == {n}
+    # mover: a vista anda sozinha; a imagem de uma sobre a da outra é conflito, a chamada passando não
+    w = vistas["Perspectiva frontal direita"]
+    cw = fl.caixa_no_papel(w, docs[w.documento_id])
+    cm2.aplicar(ed, fl.alterar_vista(ed, w.id, posicao=(w.posicao[0] + 10.0, w.posicao[1])))
+    assert fl.caixa_no_papel(next(x for x in ed.vistas_folha if x.id == w.id), docs[w.documento_id])[0] == \
+        pytest.approx(cw[0] + 10.0)
+    alvo = next(x for x in ed.vistas_folha if x.id == v.id)
+    assert fl.conflitos_da_posicao(ed, folha, w.id, alvo.posicao)        # em cima da outra: conflito
+
+
+def test_chamada_desenhada_a_mao_igual_as_da_folha():
+    """Pedido de 28/11/2026 15h31 Cuiabá: «adicionar linhas de chamada». A chamada nova no documento da perspectiva
+    sai como as automáticas: linha sem seta com ponto na ponta e a altura de texto do estilo."""
+    from estructo.desenho import ferramentas_anotacao as fa
+    projeto, ed = _projeto()
+    _gerar(projeto, ed)
+    doc = next(d for d in ed.documentos if d.nome == "Perspectiva frontal esquerda")
+    campos = pf.campos_da_chamada(doc)
+    assert campos == {"terminacao": "Ponto", "altura_texto": pv.EstiloPerspectiva().altura_chamada}
+    auto = next(o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Chamada")
+    assert (auto.terminacao, auto.altura_texto) == (campos["terminacao"], campos["altura_texto"])
+    f = fa.TextoComChamada(nivel=pf.NIVEL_CHAMADAS, texto="PILAR DE CANTO", **campos)
+    f.clicar(doc, [], (1.0, 1.0))
+    dif = f.clicar(doc, [], (3.0, 2.0))
+    nova = dif.criados[0].objeto.anotacao
+    assert nova.tipo == "Chamada" and nova.texto == "PILAR DE CANTO" and nova.terminacao == "Ponto"
+    assert nova.pontos == [(1.0, 1.0), (3.0, 2.0)]
+
+
+def test_detalhe_ampliado_no_vazio_da_coluna_do_carimbo():
+    """28/11/2026: com o pavimento isolado no alto da coluna do carimbo, o vazio entre ele e a NOTA recebe o detalhe
+    ampliado (no exemplo, a moldura do reservatório na escala maior não cabe entre as quatro quinas). Oráculo: a
+    imagem do detalhe no papel (posição da vista + (ponto − referência)·1000/escala) fica à direita da faixa das
+    quatro quinas, dentro da coluna das notas; a folha não tem conflito."""
+    from tools.exemplo_3d import projeto_exemplo
+    projeto = projeto_exemplo()
+    ed = projeto.edificios[0]
+    folha = _gerar(projeto, ed).novas[0]
+    p = fl.papel_da_folha(folha, CriteriosPranchas())
+    coluna = p.reservas["notas"]
+    docs = {d.id: d for d in ed.documentos}
+    no_vazio = []
+    for v in fl.vistas_da_folha(ed, folha.id):
+        d = docs[v.documento_id]
+        if not pf.e_perspectiva(d) or pf.e_titulo(d):
+            continue
+        k = 1000.0 / d.escala
+        ref = fl._referencia(d)
+        for f in pf.figuras(d):
+            if f.recorte:
+                x0 = v.posicao[0] + (f.caixa[0] - ref[0]) * k
+                x1 = v.posicao[0] + (f.caixa[2] - ref[0]) * k
+                if x0 >= coluna[0] - 1e-6 and x1 <= coluna[2] + 1e-6:
+                    no_vazio.append(d.nome)
+    assert no_vazio
+    assert fl.conflitos_da_folha(ed, folha, CriteriosPranchas()) == []

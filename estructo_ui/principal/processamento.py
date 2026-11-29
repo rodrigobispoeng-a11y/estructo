@@ -1220,6 +1220,44 @@ class ProcessamentoMixin:
         self._calculadora_sapata.show()
         return self._calculadora_sapata
 
+    def abrir_calculadora_muro(self):
+        """P.12b3: calculadora de muro de arrimo isolado (motor do MuroCalc, o mesmo do muro lançado), em janela própria;
+        os critérios (FS mínimos, e/B, γsat, CAA) são os do projeto aberto, ou os padrões. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
+        criterios = list(self.projeto.criterios) if self.projeto else []
+        self._calculadora_muro = vigiar_verificacao(CalculadoraMuro(criterios))
+        self._calculadora_muro.show()
+        return self._calculadora_muro
+
+    def abrir_calculadora_puncao(self):
+        """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
+        Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
+        self._calculadora_puncao = vigiar_verificacao(CalculadoraPuncao())
+        self._calculadora_puncao.show()
+        return self._calculadora_puncao
+
+    def abrir_calculadora_estaca(self):
+        """P.12c-estaca: calculadora de estaca isolada (motor do FundaCalc), em janela própria. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_estaca import CalculadoraEstaca
+        self._calculadora_estaca = vigiar_verificacao(CalculadoraEstaca())
+        self._calculadora_estaca.show()
+        return self._calculadora_estaca
+
+    def abrir_calculadora_laje(self):
+        """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
+        from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
+        self._calculadora_laje = vigiar_verificacao(CalculadoraLaje())
+        self._calculadora_laje.show()
+        return self._calculadora_laje
+
+    def abrir_calculadora_escada(self):
+        """P.12c-escada: calculadora de escada lisa isolada (motor da escada lisa, D-891)."""
+        from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
+        self._calculadora_escada = vigiar_verificacao(CalculadoraEscada())
+        self._calculadora_escada.show()
+        return self._calculadora_escada
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

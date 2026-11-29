@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QHeaderVi
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -182,7 +183,7 @@ class JanelaCargaFlecha(QDialog):
         nota = QLabel("Grelha não linear por incrementos de carga com o aço real das vigas e das lajes. "
                       "Flecha imediata, sem a fluência. Em vermelho: as etapas já fissuradas.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color: {CORES.texto_secundario};")
+        pintar(nota, lambda: f"color: {CORES.texto_secundario};")
         lay.addWidget(nota)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.button(QDialogButtonBox.StandardButton.Close).setText("Fechar")

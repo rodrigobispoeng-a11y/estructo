@@ -442,6 +442,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   na grelha (contrato, solver, cargas, tela)
 - [x] S.3f Flexibilização P1 no pórtico (D-183, D1-1): trecho de 0,10 m na ponta da viga com
   I = 0,75·Leqv·Capo³/12·Σ(1/L)/REDMOL·(E_grelha/E_pórtico), Leqv com o LEPMOV
+- [x] S.3h Pilar poligonal sem regra medida (L, U girado, viga inclinada num pilar que não é retângulo) no global: mola
+  G7 da grelha e trecho P1 do pórtico pelo retângulo Capo × Lapo das cordas no apoio (hipótese D-375, a conferir no
+  CT-D6 com o GREFOR.LST e o .POR do TQS)
 - [x] S.3g Opções de modelo da análise nos critérios (regra do Eng. Rodrigo de 13/11/2026): molas da base do
   pórtico, trecho P1, J do pilar poligonal, G11 (fator da espessura e divisores)
 - [x] S.4a Combinações e envoltórias da análise (G06, D-215; pedido do coordenador de 13/11/2026): fatores pelo gerador

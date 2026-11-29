@@ -227,10 +227,15 @@ def queda_de_runner(api: Api, rodada: dict) -> bool:
     return not any(nome.startswith("pytest") for nome in api.passos_que_falharam(rodada["id"]))
 
 
+# «pending» = esperando o grupo de concorrência (lotes seguidos no ramo fila/lote); sem ele três filas quase juntas
+# dispararam três lotes em 29/11/2026, 16h23–16h27 UTC, e os dois últimos ficaram esperando o primeiro
+STATUS_EM_CURSO = ("queued", "in_progress", "pending", "waiting", "requested")
+
+
 def rodadas_da_fila_em_curso(api: Api, ignorar_id: int | None) -> int:
     """Quantos PRs estão na vez agora (rodadas «fila PR #N» na fila do runner ou rodando)."""
     total = 0
-    for status in ("queued", "in_progress"):
+    for status in STATUS_EM_CURSO:
         for r in api.rodadas(status=status):
             if r["id"] != ignorar_id and (r.get("display_title") or r.get("name") or "").startswith(PREFIXO_RODADA_FILA):
                 total += 1
@@ -307,7 +312,7 @@ def _titulo(r: dict) -> str:
 
 def lote_em_curso(api: Api, ignorar_id: int | None) -> bool:
     return any(r["id"] != ignorar_id and _titulo(r).startswith(PREFIXO_LOTE)
-               for status in ("queued", "in_progress") for r in api.rodadas(status=status))
+               for status in STATUS_EM_CURSO for r in api.rodadas(status=status))
 
 
 def ultimo_lote_vermelho(api: Api, ignorar_id: int | None) -> list[tuple[int, str]]:

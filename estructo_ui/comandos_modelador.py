@@ -18,12 +18,13 @@ COMANDOS_PONTO_MODELADOR = {
     "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
     "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
     "capitel": ("Capitel", "", 2),                        # Lajes › Capitéis: dois cantos dentro da nervurada
+    "capitel_poligono": ("CapitelPoligonal", "", 10 ** 6),  # Lajes › Capitel poligonal (L.10n6): vértices e Enter
     "nervura_linha": ("InserirNervura", "", 2),           # Lajes › Inserir nervuras: início e fim da nervura
     "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
     "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
-COMANDOS_POLIGONO_MODELADOR = ("inercia",)
+COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -41,6 +42,8 @@ DICAS = {
     "estaca": ("Inserir estacas", "clique dentro do bloco onde vai a estaca (o diâmetro é o das estacas dele)"),
     "capitel": ("Capitéis", "clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo "
                 "dele saem"),
+    "capitel_poligono": ("Capitel poligonal", "clique os vértices do capitel (lados paralelos às nervuras: L, T, U, "
+                         "cruz) dentro da laje nervurada e Enter; os enchimentos debaixo dele saem"),
     "nervura_linha": ("Inserir nervuras", "clique o início e o fim da nervura dentro da laje nervurada; os "
                       "enchimentos que a linha atravessa saem"),
     "copiar_nervura": ("Copiar formas de nervura", "clique a laje de origem e depois a de destino; o destino fica com "
@@ -51,6 +54,7 @@ DICAS = {
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar",
                     "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas", "capitel": "lajes.capiteis",
+                    "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
                     "radier": "lajes.radier"}
 
@@ -87,6 +91,7 @@ class ComandosModelador:
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
+        r.definir_acao("bim.conferir_forma_tqs", self.conferir_forma_tqs)   # T.4d (29/11/2026)
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
         r.definir_acao("bim.trazer_tqs", self.trazer_do_tqs)                     # T.11f (27/11/2026)
@@ -95,6 +100,7 @@ class ComandosModelador:
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
         r.definir_acao("lajes.furo_capa", lambda: j.iniciar_abertura("Furo em laje"))
         r.definir_acao("lajes.capiteis", lambda: self.iniciar_ponto("capitel"))
+        r.definir_acao("lajes.capitel_poligonal", lambda: self.iniciar_ponto("capitel_poligono"))
         r.definir_acao("lajes.nervuras", lambda: self.iniciar_ponto("nervura_linha"))
         r.definir_acao("lajes.copiar_nervuras", lambda: self.iniciar_ponto("copiar_nervura"))
         r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
@@ -137,7 +143,7 @@ class ComandosModelador:
             return self.pilares_nos_cruzamentos((x0, y0, x1, y1))
         if tipo == "InserirEstaca":
             return self.inserir_estaca(planta, tuple(pontos[0]))
-        if tipo in ("Capitel", "InserirNervura", "CopiarNervura", "Radier"):
+        if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
@@ -206,6 +212,18 @@ class ComandosModelador:
                    if len(lj.contorno) >= 3 and pg.ponto_no_poligono(ponto, lj.contorno) != pg.FORA]
         return min(achadas, key=lambda x: x[0])[1] if achadas else None
 
+    @staticmethod
+    def ponto_dentro(pontos):
+        """Um ponto dentro do polígono clicado (o centroide de um L pode cair fora dele): o meio da primeira faixa do
+        capitel poligonal; lado inclinado, o centroide (o comando de domínio recusa)."""
+        from estructo.geometria import poligonos as pg
+        from estructo.lajes import nervurada as nv
+        try:
+            x0, y0, x1, y1 = nv.retangulos_do_capitel(pontos, "x")[0]
+        except (nv.ErroNervurada, IndexError):
+            return pg.centroide([tuple(p) for p in pontos])
+        return (x0 + x1) / 2, (y0 + y1) / 2
+
     def comando_de_laje(self, planta, tipo: str, pontos) -> bool:
         from estructo import criterios as cr
         from estructo.modelo import comandos_modelador as cmd
@@ -214,8 +232,8 @@ class ComandosModelador:
         pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
         if pav is None:
             return False
-        rotulo = {"Capitel": "Capitéis", "InserirNervura": "Inserir nervuras", "CopiarNervura": "Copiar formas de nervura",
-                  "Radier": "Radier"}[tipo]
+        rotulo = {"Capitel": "Capitéis", "CapitelPoligonal": "Capitel poligonal", "InserirNervura": "Inserir nervuras",
+                  "CopiarNervura": "Copiar formas de nervura", "Radier": "Radier"}[tipo]
         if tipo == "Radier":
             esp = cr.valor_efetivo("modelagem_radier_espessura", self.j.projeto.criterios, e.norma, edificio=e.id).valor
             padroes = self.j.projeto.padroes_titulo if self.j.projeto else []
@@ -224,12 +242,16 @@ class ComandosModelador:
         # capitel e nervura: a laje que contém o meio dos dois cliques (um canto no eixo serve a quatro lajes)
         ref = pontos[0] if tipo == "CopiarNervura" else ((pontos[0][0] + pontos[1][0]) / 2,
                                                          (pontos[0][1] + pontos[1][1]) / 2)
+        if tipo == "CapitelPoligonal":
+            ref = self.ponto_dentro(pontos)
         laje = self.laje_no_ponto(pav, ref)
         if laje is None:
             self.avisar(f"{rotulo}: o primeiro clique precisa ser numa laje")
             return False
         if tipo == "Capitel":
             return self.executar(rotulo, lambda: cmd.inserir_capitel(e, laje.id, pontos[0], pontos[1]))
+        if tipo == "CapitelPoligonal":
+            return self.executar(rotulo, lambda: cmd.inserir_capitel_poligonal(e, laje.id, pontos))
         if tipo == "InserirNervura":
             return self.executar(rotulo, lambda: cmd.inserir_nervura(e, laje.id, pontos[0], pontos[1]))
         destino = self.laje_no_ponto(pav, pontos[1])
@@ -587,6 +609,46 @@ class ComandosModelador:
                 "processamento global, pilares e fundações do Estructo saem com a armação de partida.")
         linhas = linhas_da_conferencia(confs) + [("Aviso", a) for a in avisos]
         self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
+        return True
+
+    def janela_conferir_forma(self, conferir, pasta: str, ir_para):
+        """Gancho dos testes: abre a janela da conferência da fôrma (os testes trocam por uma que não bloqueia)."""
+        from estructo_ui.janelas.conferir_forma_tqs import JanelaConferirForma
+        janela = JanelaConferirForma(conferir, pasta, ir_para, self.j)
+        if pasta:
+            janela.executar()
+        janela.exec()
+        return janela
+
+    def conferir_forma_tqs(self) -> bool:
+        """TQS › Conferir a fôrma (T.4d): cada planta importada do TQS contra o `FOR<nnnn>.DXF` da pasta dela
+        (`tqs.formas_dxf.conferir_edificio`): pilares, vigas, lajes, sapatas, eixos e cotas, com o relatório por planta.
+        Começa na pasta da última importação ou comparação. Só lê a pasta do TQS."""
+        from estructo.tqs.formas_dxf import conferir_edificio
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir a fôrma: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        conf = configuracoes_do_usuario()
+
+        def conferir(pasta):
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            return conferir_edificio(e, pasta)
+
+        def ir_para(pav_id, diferenca):
+            if diferenca.elemento_id:
+                return j.ir_para_aviso(pav_id, diferenca.elemento_id)
+            if diferenca.posicao is not None:
+                from estructo.modelo.consistencia_planta import Marcador
+                return j._apontar_erro(Marcador("TQS-FOR", "aviso", diferenca.mensagem, pav_id,
+                                                tuple(diferenca.posicao), ()))
+            return False
+
+        self.janela_conferir_forma(conferir, str(conf.value("tqs/pasta_resultados", "") or ""), ir_para)
         return True
 
     def escolher_pasta_ida(self) -> str:

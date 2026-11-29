@@ -112,6 +112,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
     DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
+    # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
+    # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
+    DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
+                      "Sapatas", 500.0, 100.0, 2000.0, "adimensional",
+                      "Skempton & MacDonald (1956); Bjerrum (1963); D-725", _B_ESC, ("bacia de recalques",)),
     # Fatia «placa sobre molas» (escolha do Eng. Rodrigo de 28/11/2026): a sapata flexível pela placa do SapataCalc,
     # com as molas calibradas pela sondagem mais próxima (D-750); «sempre base rígida» é o cálculo anterior
     DefinicaoCriterio("sapatas_modelo_contato", "Sapatas: modelo de contato com o solo", "Sapatas",
@@ -133,5 +138,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    "fundacoes_distorcao_limite": ("Fundações",),                      # D-725
     "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
 }

@@ -2022,9 +2022,10 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     return doc
 
 
-def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None) -> tuple[list, list[str]]:
     """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
-    grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário."""
+    grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário. `calculadas`:
+    {id do pavimento: `lajes.processamento.ProcessamentoLajes`}, preenchido para os Relatórios (R.4, 29/11/2026)."""
     from estructo import criterios as cr
     from estructo.lajes import processamento as lpr
     from estructo.desenho.montagem import chave_natural
@@ -2042,6 +2043,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
         except Exception as erro:          # grelha que não monta: o pavimento fica de fora, com aviso
             avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
             continue
+        if calculadas is not None:
+            calculadas[pav.id] = res
         boas = []
         for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
             if not lp.ok:

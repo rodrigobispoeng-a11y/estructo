@@ -47,6 +47,9 @@ class VigaProcessada:
     armacao: am.ArmacaoViga | None = None
     flechas: tuple = ()
     erro: str | None = None
+    # D-1013 (T.5N2d): o Estructo não dimensionou a viga (o motivo), mas ela tem a armadura do TQS e sai no detalhe com
+    # ela; a Central recebe o erro e nenhum dimensionamento
+    erro_calculo: str | None = None
     # viga protendida (W, 23/11/2026): `protensao.processamento.ProtensaoDaViga` com o resultado do VigaCalc; a passiva
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
     protensao: object = None
@@ -56,7 +59,14 @@ class VigaProcessada:
     def ok(self) -> bool:
         return self.erro is None and self.dimensionamento is not None
 
+    @property
+    def calculada(self) -> bool:
+        """Dimensionada pelo Estructo (D-1013: `ok` sem `erro_calculo`; a viga do TQS sem cálculo só se desenha)."""
+        return self.ok and self.erro_calculo is None
+
     def resultado_central(self, pavimento_id: str) -> ResultadoVigaEdificio:
+        if self.erro_calculo is not None:
+            return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
         return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro)
 
 
@@ -137,9 +147,10 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
 # (no edifício-exemplo, `frameBeamsTrnsf` = 1, «transferir esforços do pórtico para as vigas»); a grelha fica para as
 # lajes e as flechas. Critério `vigas_esforcos`; padrão como o TQS (D-373)
-# R1, VGESFS.LST do TQS: as vigas do Tipo saem da «envoltória grelha/pórtico espacial»; conferido no P6 da V5 (Mk−
-# −55,0 kN·m no TQS; Estructo −55,6 pela grelha e −51,4 pelo pórtico na mesma abscissa do vão teórico)
-ESFORCOS_ENVOLTORIA = "Envoltória da grelha e do pórtico (TQS)"
+# R1 da ponte (29/11/2026, Exemplo 3D, V5 do Tipo, vão 2, característico): grelha do TQS sozinha Mk+ +40,4 e −55,8 na
+# face do P6; VGESFS +30,2 e −55,0; pórtico do Estructo +29,6 e −52,1. O VGESFS é o pórtico, não o maior dos dois
+# modelos (o −55,0 perto da grelha era coincidência da face do P6). Padrão: pórtico; a envoltória fica como opção.
+ESFORCOS_ENVOLTORIA = "Envoltória da grelha e do pórtico"
 ESFORCOS_PORTICO, ESFORCOS_GRELHA = "Pórtico espacial", "Grelha do pavimento"
 
 
@@ -190,7 +201,7 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
 
 def envoltoria_grelha_portico(grelha: EsforcoViga, portico: EsforcoViga) -> EsforcoViga:
     """D-379: um esforço com os diagramas da grelha e os do pórtico (nomes com a origem); o dimensionamento toma a
-    envoltória entre eles (`EsforcoViga.envoltoria`), como a «envoltória grelha/pórtico espacial» do TQS."""
+    envoltória entre eles (`EsforcoViga.envoltoria`). Opção do critério, a favor da segurança; o TQS usa o pórtico."""
     diagramas = tuple(replace(d, nome=f"{d.nome} (grelha)") for d in grelha.diagramas) + \
         tuple(replace(d, nome=f"{d.nome} (pórtico)") for d in portico.diagramas)
     return EsforcoViga(grelha.viga_id, grelha.origem, diagramas,
@@ -288,12 +299,25 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         else:
             vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
                                               ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
-            if pelo_portico is not None:          # D-379: envoltória, como o VGESFS do TQS
+            if pelo_portico is not None:          # D-379: opção envoltória (o padrão é o pórtico, como o TQS)
                 vp.esforco = envoltoria_grelha_portico(vp.esforco, pelo_portico)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
         par = parametros_da_viga(projeto, edificio, pav, v)
-        vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
+        try:
+            vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
+        except ValueError as erro:                       # ErroDimensionamento e os erros de entrada dos motores
+            if not getattr(v, "armadura_tqs", None) or not _tem_torcao(vp.esforco):
+                raise
+            # D-1013 (T.5N2d): a viga com a armadura do TQS sai com o detalhe dele mesmo quando o Estructo não a
+            # dimensiona por causa da torção (Guilherme-Anna: vigas de 12 cm, A/u > bw − 2·c1, 17.5.1.4.1). O erro
+            # continua no resultado da viga (Central, `erro_calculo`); o dimensionamento sem a torção serve só para
+            # montar o desenho (cortes), que sai sem as exigências do cálculo (`viga_desenho.documento(sem_calculo=)`),
+            # que seriam contra a segurança
+            vp.erro_calculo = str(erro)
+            vp.dimensionamento = dm.dimensionar_viga(vp.entrada, _sem_torcao(vp.esforco), par)
+            vp.avisos.append(f"não dimensionada pelo Estructo ({erro}); detalhe com a armadura do TQS, sem a "
+                             "conferência do cálculo (D-1013)")
         if getattr(v, "armadura_tqs", None):              # T.5N2: posições do TQS no lugar da armação calculada
             from estructo.tqs.armadura_vigas import armacao_importada
             pv = vp.dimensionamento.parametros
@@ -308,7 +332,17 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
         vp.erro = str(erro)
         return
-    vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+    if vp.erro_calculo is None:
+        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+
+
+def _tem_torcao(esforco: EsforcoViga) -> bool:
+    return any(abs(t) > 1e-9 for d in esforco.diagramas for t in d.t)
+
+
+def _sem_torcao(esforco: EsforcoViga) -> EsforcoViga:
+    """Os mesmos esforços sem o momento de torção (D-1013: só para desenhar a viga importada do TQS)."""
+    return replace(esforco, diagramas=tuple(replace(d, t=()) for d in esforco.diagramas))
 
 
 def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6) -> tuple[float, str]:
@@ -357,9 +391,15 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
 
 
 def _suspensoes(proc: ProcessamentoGrelha) -> None:
-    """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra."""
+    """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra. A viga com a armadura importada
+    do TQS fica com a do desenho dele (a suspensão já está nas posições do TQS): `suspender` acrescentaria estribos e
+    renumeraria as posições, trocando as marcas do TQS no detalhe (T.5N2d, V202/V204/V216/V219 do Guilherme-Anna)."""
     for vid, cargas_ in cargas_indiretas(proc).items():
         vp = proc.vigas[vid]
+        if getattr(vp.armacao, "origem", "") == "TQS":
+            vp.avisos.append("suspensão: a do desenho do TQS, sem estribos acrescentados ("
+                             + ", ".join(c.nome for c in cargas_) + ")")
+            continue
         antes = len(vp.armacao.avisos)
         am.suspender(vp.armacao, vp.dimensionamento, cargas_)
         vp.avisos += list(vp.armacao.avisos[antes:])
@@ -692,8 +732,8 @@ def linhas_resultados(proc: ProcessamentoGrelha, um: str = "kN·m", uf: str = "k
     from estructo import unidades as un
     saida = []
     for viga in sorted(proc.vigas.values(), key=lambda v: v.nome):
-        if not viga.ok:
-            saida.append((viga.nome, "—", "", "", "", "", "", "", f"Não dimensionada: {viga.erro}"))
+        if not viga.calculada:
+            saida.append((viga.nome, "—", "", "", "", "", "", "", f"Não dimensionada: {viga.erro or viga.erro_calculo}"))
             continue
         r = viga.dimensionamento
         fl = {f.indice: f for f in viga.flechas}

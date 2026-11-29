@@ -294,9 +294,14 @@ def _gauss(parciais, x0: float, x1: float) -> tuple:
 
 def _propriedades_ligacao_p1(mola: ct.MolaLigacao, base: dict) -> dict:
     """S.13d2 (D-997): propriedades da barra única de ligação P1, do nó do pilar ao nó da viga. Ponto único para a
-    rigidez da ligação: a flexão vertical (iy local) é a do P1; área, flexão lateral (iz) e torção (jt) são as da viga
-    (hipótese 2 da D-188, até a frente de estabilidade levar a torção flexível do TQS para cá)."""
-    return dict(base, iy=mola.inercia, q=(0.0, 0.0, 0.0))
+    rigidez da ligação: a flexão vertical (iy local) é a do P1; área, flexão lateral (iz) e torção (jt) são as da viga.
+    D-188 (decisão de 29/11/2026): no TQS a ligação é perpendicular à viga e a rotação vertical da viga passa pela
+    torção dela, G·J/L com J = fator·I; aqui a ligação está ao longo da viga, então a mesma rigidez entra como
+    E·I_ef/L, I_ef = fator·I·G/E. Fator 0: I_ef = I (hipótese 2 antiga)."""
+    iy = mola.inercia
+    if mola.fator_torcao > 0.0:
+        iy = mola.fator_torcao * mola.inercia * base["g"] / base["e"]
+    return dict(base, iy=iy, q=(0.0, 0.0, 0.0))
 
 
 def _trecho_p1(m: ct.MolaLigacao) -> bool:

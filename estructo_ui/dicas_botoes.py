@@ -149,6 +149,8 @@ DICAS_BOTOES = {
     "analise.diagramas": "Diagramas de momento da grelha do pavimento, por combinação.",
     "analise.deformada": "Deformada (flechas) da grelha do pavimento, por combinação.",
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",
+    "analise.relatorios": "Relatórios do último processamento: validação e aceite por grupo (vigas, pilares, lajes, "
+                          "fundações, muros), com aproveitamento e taxas; clique para descer ao elemento e ao lance.",
     "analise.diagramas_viga": "M, V, T e flecha da viga escolhida, por combinação, com os apoios alinhados. Processa "
                               "a grelha se ainda não houver.",
     # --- Dimensionamento ----------------------------------------------------------------------------------------------

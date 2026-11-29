@@ -1,0 +1,225 @@
+"""Quantitativos de fôrmas e concreto na planta de fôrmas (pedido do Eng. Rodrigo, 28/11/2026: «nas plantas de
+emissão, vincule os quantitativos de formas e concreto com os valores extraídos do edifício»; «os quantitativos ficam
+nas plantas de fôrmas, separados por viga, pilar, laje etc.»).
+
+Os valores saem do modelo a cada geração da planta (emitir refaz a planta pelo modelo), dos mesmos sólidos da vista 3D
+com os encontros recortados (`geometria.encontros.recortar_encontros`, pilar > viga > laje): o concreto do nó conta
+uma vez só, no elemento de maior prioridade. Uma ocorrência do pavimento (a planta é uma só para as repetições); o
+total das repetições vai na última linha.
+
+Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747, conservadoras onde há dúvida):
+- pilar: perímetro × altura do lance (sem descontar as faces encostadas nas vigas, a favor da segurança da compra);
+- viga: fundo (área em planta, já sem os pilares) + duas laterais de comprimento L = área/b com a altura da viga
+  menos a espessura da laje mais grossa que encosta nela (a laje dá a fôrma do topo da lateral);
+- laje: fundo (área em planta, sem as vigas e os pilares); as bordas livres ficam de fora. Na nervurada com cubetas
+  (PavPlus e afins), a região das cubetas não tem fôrma (a cubeta é a fôrma; o TQS também não conta, informação do
+  Eng. Rodrigo em 28/11/2026): sai a célula de intereixo_x × intereixo_y em volta de cada vazio, e só a parte maciça
+  (faixas, capitéis, bordas) entra;
+- escada: fundo (área em planta);
+- sapata, bloco e viga alavanca: laterais (perímetro × altura);
+- muro e cortina: só o concreto (fôrma pela memória do muro).
+Volume do prisma: V = A·h (área pela fórmula do agrimensor, O'Rourke, Computational Geometry in C, 2ª ed., 1.3).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from estructo.desenho import planta_dxf as pd
+from estructo.geometria import poligonos as pg
+
+GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Muros e cortinas")
+GRUPO_DO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Escada": "Escadas", "Sapata": "Fundações",
+                 "Bloco": "Fundações", "VigaAlavanca": "Fundações", "Muro": "Muros e cortinas",
+                 "Cortina": "Muros e cortinas"}
+
+
+@dataclass
+class Quantitativo:
+    pavimento: str
+    repeticoes: int
+    linhas: list = field(default_factory=list)       # (grupo, fôrma m², concreto m³), na ordem de GRUPOS
+    area: float = 0.0          # m², área do pavimento: a projeção em planta das peças (a base das taxas do TQS)
+
+    @property
+    def forma(self) -> float:
+        return sum(f for _g, f, _c in self.linhas)
+
+    @property
+    def concreto(self) -> float:
+        return sum(c for _g, _f, c in self.linhas)
+
+
+def _perimetro(p) -> float:
+    """Contorno e furos fechados (a fôrma do furo também conta)."""
+    return sum(pg.comprimento(list(a) + [a[0]]) for a in (p.contorno, *p.furos))
+
+
+def _toca_em_planta(a, b) -> bool:
+    return a[0] <= b[3] and a[3] >= b[0] and a[1] <= b[4] and a[4] >= b[1]
+
+
+def _largura_da_viga(edificio, elemento_id: str) -> float | None:
+    for pav in edificio.pavimentos:
+        for v in pav.vigas:
+            if v.id == elemento_id:
+                return float(v.b)
+    return None
+
+
+def regiao_das_cubetas(laje):
+    """A região nervurada da laje em planta (shapely): a união das células intereixo_x × intereixo_y centradas em cada
+    vazio, giradas pelo ângulo das nervuras; None sem vazios."""
+    import math
+
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    nerv = getattr(laje, "nervura", None)
+    if nerv is None or not getattr(nerv, "vazios", None):
+        return None
+    ax, ay = nerv.forma.intereixo_x / 2, nerv.forma.intereixo_y / 2
+    c, s = math.cos(math.radians(nerv.angulo or 0.0)), math.sin(math.radians(nerv.angulo or 0.0))
+    celulas = []
+    for v in nerv.vazios:
+        x, y = v.centro
+        celulas.append(Polygon([(x + u * c - w * s, y + u * s + w * c)
+                                for u, w in ((-ax, -ay), (ax, -ay), (ax, ay), (-ax, ay))]))
+    return unary_union(celulas)
+
+
+def _fundo_sem_cubetas(p, laje) -> float:
+    """Área do fundo da peça de laje (já recortada pelas vigas e pilares) fora da região das cubetas."""
+    regiao = regiao_das_cubetas(laje) if laje is not None else None
+    if regiao is None:
+        return p.area_base
+    from shapely.geometry import Polygon
+    peca = Polygon(p.contorno, [list(f) for f in p.furos])
+    return peca.difference(regiao).area
+
+
+def _recortados(edificio) -> list:
+    from estructo.geometria.encontros import recortar_encontros
+    from estructo.geometria.solidos import solidos_do_edificio
+    todos = [p for lista in solidos_do_edificio(edificio).values() for p in lista]
+    return [p for lista in recortar_encontros(todos).values() for p in lista if p.tipo in GRUPO_DO_TIPO]
+
+
+def quantitativos_do_edificio(edificio) -> dict:
+    """{id do pavimento: Quantitativo}, com os encontros recortados uma vez só para o edifício."""
+    recortados = _recortados(edificio)
+    return {pav.id: quantitativos_do_pavimento(edificio, pav.id, recortados) for pav in edificio.pavimentos}
+
+
+def _area_em_planta(pecas) -> float:
+    """Área da projeção em planta (união das bases): a «área do pavimento» das taxas (m³/m², kg/m²)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    poligonos = []
+    for p in pecas:
+        try:
+            pol = Polygon(p.contorno, [list(f) for f in p.furos])
+            poligonos.append(pol if pol.is_valid else pol.buffer(0))
+        except (ValueError, TypeError):
+            continue
+    return unary_union(poligonos).area if poligonos else 0.0
+
+
+def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> Quantitativo:
+    """Fôrma (m²) e concreto (m³) por grupo de elementos da planta de fôrmas do pavimento (1ª ocorrência)."""
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    if recortados is None:
+        recortados = _recortados(edificio)
+    pecas = [p for p in recortados if p.pavimento_id == pavimento_id and p.ocorrencia == 1]
+    lajes = [p for p in pecas if p.tipo == "Laje"]
+    lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
+    forma = dict.fromkeys(GRUPOS, 0.0)
+    concreto = dict.fromkeys(GRUPOS, 0.0)
+    for p in pecas:
+        g = GRUPO_DO_TIPO[p.tipo]
+        concreto[g] += p.volume
+        if p.tipo in ("Pilar", "Sapata", "Bloco", "VigaAlavanca"):
+            forma[g] += _perimetro(p) * p.altura
+        elif p.tipo == "Viga":
+            b = _largura_da_viga(edificio, p.elemento_id) or 0.0
+            e = max((q.altura for q in lajes if _toca_em_planta(q.caixa, p.caixa)
+                     and q.z1 >= p.z1 - 0.02 and q.z0 <= p.z1), default=0.0)
+            comprimento = p.area_base / b if b > 0 else 0.0
+            forma[g] += p.area_base + 2.0 * comprimento * max(p.altura - e, 0.0)
+        elif p.tipo == "Laje":
+            if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
+                forma[g] += _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))
+        elif p.tipo == "Escada":
+            forma[g] += p.area_base
+    linhas = [(g, forma[g], concreto[g]) for g in GRUPOS if concreto[g] > 1e-9 or forma[g] > 1e-9]
+    return Quantitativo(pav.nome, int(getattr(pav, "repeticoes", 1) or 1), linhas,
+                        _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]))
+
+
+# --------------------------------------------------------------------------------------------- tabela na planta
+# Modelo da tabela: o «CONSUMO PREVISTO DE MATERIAIS» das plantas de fôrmas do escritório (privado/REF-PRANCHAS,
+# 28/11/2026): uma coluna por grupo de elementos, linhas «Volume Concreto (m3)» e «Área de Fôrmas (m2)», o pavimento
+# na primeira célula, valores centrados, «-» onde não há. Medidas no papel tiradas do DXF da referência na 1:50.
+COLUNA_ROTULO_MM = 48.0
+COLUNA_MM = 22.0
+LINHA_MM = 7.0
+TITULO_MM = 4.0
+CABECALHO_MM = 2.8
+TEXTO_MM = 2.5
+AFASTAMENTO_MM = 20.0                  # da planta até a tabela
+
+
+def _n(v: float, casas: int) -> str:
+    return f"{v:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _texto_centrado(texto: str, cx: float, base: float, altura: float, espessura=None):
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return pd.Traco("Nota", "texto", "texto", (((cx - largura_do_texto(texto, altura) / 2, base),),), texto=texto,
+                    altura=altura, espessura_mm=espessura)
+
+
+def tracos_da_tabela(q: Quantitativo, canto: tuple[float, float], escala: float) -> list:
+    """A tabela como traços da planta (m do modelo), com o canto superior esquerdo em `canto`; `escala` 1:N dá o
+    tamanho no papel. Colunas: os grupos com valor e o TOTAL; com repetições, o total do pavimento vezes N vai numa
+    terceira linha."""
+    k = escala / 1000.0                                     # m do modelo por mm de papel
+    x0, y0 = canto
+    colunas = [g.upper() for g, _f, _c in q.linhas] + ["TOTAL"]
+    concreto = [_n(c, 2) if c > 1e-9 else "-" for _g, _f, c in q.linhas] + [_n(q.concreto, 2)]
+    forma = [_n(f, 2) if f > 1e-9 else "-" for _g, f, _c in q.linhas] + [_n(q.forma, 2)]
+    rotulo = q.pavimento.upper() + (f" (×{q.repeticoes})" if q.repeticoes > 1 else "")
+    linhas = [("Volume Concreto (m3)", concreto), ("Área de Fôrmas (m2)", forma)]
+    if q.repeticoes > 1:
+        linhas.append((f"Concreto × {q.repeticoes} (m3)", ["-"] * (len(colunas) - 1)
+                       + [_n(q.concreto * q.repeticoes, 2)]))
+        linhas.append((f"Fôrmas × {q.repeticoes} (m2)", ["-"] * (len(colunas) - 1) + [_n(q.forma * q.repeticoes, 2)]))
+    xs = [x0, x0 + COLUNA_ROTULO_MM * k]
+    for _ in colunas:
+        xs.append(xs[-1] + COLUNA_MM * k)
+    n = len(linhas) + 1
+    y = [y0 - i * LINHA_MM * k for i in range(n + 1)]
+    saida = [_texto_centrado("CONSUMO PREVISTO DE MATERIAIS", (xs[0] + xs[-1]) / 2, y0 + 3.0 * k, TITULO_MM * k, 0.3)]
+    saida.append(pd.Traco("Nota", "caixa", "linha", (((xs[0], y[0]), (xs[-1], y[0]), (xs[-1], y[-1]),
+                                                      (xs[0], y[-1])),), fechada=True))
+    for yy in y[1:-1]:
+        saida.append(pd.Traco("Nota", "caixa", "linha", (((xs[0], yy), (xs[-1], yy)),)))
+    for xx in xs[1:-1]:
+        saida.append(pd.Traco("Nota", "caixa", "linha", (((xx, y[0]), (xx, y[-1])),)))
+    base = y[1] + (LINHA_MM - CABECALHO_MM) / 2 * k
+    saida.append(_texto_centrado(rotulo, (xs[0] + xs[1]) / 2, base, CABECALHO_MM * k))
+    for j, c in enumerate(colunas):
+        saida.append(_texto_centrado(c, (xs[j + 1] + xs[j + 2]) / 2, base, CABECALHO_MM * k))
+    for i, (r, valores) in enumerate(linhas, start=1):
+        base = y[i + 1] + (LINHA_MM - TEXTO_MM) / 2 * k
+        saida.append(_texto_centrado(r, (xs[0] + xs[1]) / 2, base, TEXTO_MM * k))
+        for j, v in enumerate(valores):
+            saida.append(_texto_centrado(v, (xs[j + 1] + xs[j + 2]) / 2, base, TEXTO_MM * k))
+    return saida
+
+
+def tabela_ao_lado(tracos, q: Quantitativo, escala: float) -> list:
+    """A tabela à direita da planta, alinhada pelo topo, a `AFASTAMENTO_MM` de papel do desenho."""
+    xs = [x for t in tracos for anel in t.pontos for (x, _y) in anel]
+    ys = [y for t in tracos for anel in t.pontos for (_x, y) in anel]
+    if not xs or not q.linhas:
+        return []
+    return tracos_da_tabela(q, (max(xs) + AFASTAMENTO_MM * escala / 1000.0, max(ys)), escala)

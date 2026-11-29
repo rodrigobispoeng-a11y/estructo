@@ -2441,8 +2441,9 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   etapa e dimensionamento do muro, trechos e verificações da cortina; tudo em tf)
 - [x] R.1b Emissão avisa grupo não conferido
 - [x] R.5 Resumo estrutural do edifício (modelo RESEST), com consumo, custo estimado e comparação entre edifícios
-- [ ] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); feito
-  tudo menos cordoalhas (#719)
+- [x] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); página
+  «Resumo de materiais» na janela de Relatórios com concreto por classe, aço por bitola e pavimento, cordoalhas por tipo e
+  diâmetro (peso + 4 %) e custo estimado com o critério «custo_cordoalha» (29/11/2026)
 - [ ] R.7 Relatórios em PDF; exportação da página aberta em PDF A4 feita (#719), falta o relatório completo
 
 ## Fase PS — Piscinas de concreto armado (pedido do Eng. Rodrigo de 28/11/2026)

@@ -40,6 +40,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("custo_aco", "Custo estimado: aço (R$/kg)", "Custo estimado", 11.0, 0.0, 100000.0,
                       "adimensional", "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"),
                       ()),
+    # R.6 (29/11/2026): protensão como nos «Preços cadastrados» do resumo de materiais do TQS: aço de protensão por kg
+    # (cordoalha engraxada CP190 RB, peso + 4 %) e ancoragens por unidade. Valores de partida, HIPÓTESE (a cotar).
+    DefinicaoCriterio("custo_cordoalha", "Custo estimado: aço de protensão, cordoalha (R$/kg)", "Custo estimado",
+                      15.0, 0.0, 100000.0, "adimensional", "preço de referência (hipótese; ajustar pela cotação)",
+                      ("escritório", "edifício"), ()),
+    DefinicaoCriterio("custo_ancoragem_ativa", "Custo estimado: ancoragem de protensão ativa (R$/unidade)",
+                      "Custo estimado", 150.0, 0.0, 100000.0, "adimensional",
+                      "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"), ()),
+    DefinicaoCriterio("custo_ancoragem_passiva", "Custo estimado: ancoragem de protensão passiva (R$/unidade)",
+                      "Custo estimado", 90.0, 0.0, 100000.0, "adimensional",
+                      "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"), ()),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

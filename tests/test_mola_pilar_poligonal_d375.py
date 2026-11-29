@@ -236,3 +236,23 @@ def test_global_com_pilares_em_l_e_em_u_processa(angulo_u):
     r = eg.executar(proj, ed, ("formas", "grelhas", "portico", "vigas", "pilares"))
     assert r.ok, (r.erros, r.erros_vigas)
     assert {p_l.id, p_u.id} <= set(r.pilares.pilares)
+
+
+def test_cordas_reproduzem_o_capo_e_o_lapo_do_tqs():
+    """Conferência no TQS V26 (29/11/2026): a primeira rodada L/U levou ao TQS polígonos sem o último vértice (a ponte
+    não fechava o Polygon), um pentágono no lugar da L e um heptágono no lugar da U. O GREFOR.LST listou, por apoio,
+    Capo × Lapo = 0,372 × 0,15 (L, viga em X), 0,20 × 0,362 (L, viga em Y), 0,572 × 0,15 e 0,15 × 0,572 (U). As cordas
+    nesses mesmos polígonos (geometria refeita aqui, em m) dão os mesmos valores à mão:
+    - pentágono (−0,075; −0,075) (0,325; −0,075) (0,325; 0,075) (0,075; 0,075) (0,075; 0,325), fechado pela diagonal
+      até o primeiro: em y = 0 a diagonal está em x = −0,075 + 0,15·(0,075/0,40) = −0,046875, Capo = 0,371875, e a
+      perpendicular pelo meio vai de −0,075 a 0,075; em x = 0, de −0,075 à diagonal em y = 0,125, Capo = 0,20, e em
+      y = 0,025 vai da diagonal (x = −0,0375) a 0,325, Lapo = 0,3625;
+    - heptágono da U sem (20,30; −0,325): em y = 0 de 19,70 à diagonal em x = 20,15 + 0,15·(0,325/0,40) = 20,271875
+      (Capo 0,571875), alma de 0,15; em x = 20,0 a alma (0,15) e, pelo meio, de novo 0,571875."""
+    l5 = [(-0.075, -0.075), (0.325, -0.075), (0.325, 0.075), (0.075, 0.075), (0.075, 0.325)]
+    assert grelha.cordas_no_apoio(l5, (0.175, 0.0), (1.0, 0.0)) == pytest.approx((0.371875, 0.15))
+    assert grelha.cordas_no_apoio(l5, (0.0, 0.025), (0.0, 1.0)) == pytest.approx((0.20, 0.3625))
+    u7 = [(20.30, 0.075), (19.70, 0.075), (19.70, -0.325), (19.85, -0.325), (19.85, -0.075), (20.15, -0.075),
+          (20.15, -0.325)]
+    assert grelha.cordas_no_apoio(u7, (19.85, 0.0), (1.0, 0.0)) == pytest.approx((0.571875, 0.15))
+    assert grelha.cordas_no_apoio(u7, (20.0, 0.0), (0.0, 1.0)) == pytest.approx((0.15, 0.571875))

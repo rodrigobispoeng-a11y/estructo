@@ -158,7 +158,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                   g("juntar_faixas", "Juntar faixas", "juntar_faixas"),
                                   g("cortar_faixa", "Cortar faixa", "cortar_faixa"),
                                   g("restaurar_faixas", "Restaurar", "restaurar_faixas"),
-                                  g("propriedades_faixa", "Propriedades", "propriedades_faixa"))))
+                                  g("propriedades_faixa", "Propriedades", "propriedades_faixa"))),
+           # P.6d3 (D-159, opção A): a punção do CalcPunc aberta pelo pilar sob a laje
+           GrupoRibbon("Punção", (g("puncao_pilar", "Punção no pilar", "laje_ponto_interno"),)))
           if tipo_documento == "armadura_laje" else ()),
     ))
     # pedido do Eng. Rodrigo (23/11/2026): as ferramentas de texto, linhas, hachuras, cotas e eixos do modelador também

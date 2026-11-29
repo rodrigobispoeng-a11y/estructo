@@ -2,7 +2,7 @@
 
 Cadeia, como a das vigas (`vigas.processamento`): grelha do pavimento com as cargas e as combinações do projeto →
 `lajes.painel` → `lajes.esforcos.momentos` (envoltória de ELU por metro) → `lajes.dimensionamento.dimensionar` →
-`lajes.armacao.armar`. Laje fora do escopo (não retangular, furo, borda livre, nervurada com capitel) fica com `erro` e não
+`lajes.armacao.armar`. Laje fora do escopo (não retangular, furo, borda livre) fica com `erro` e não
 derruba as outras. Treliçada unidirecional (fatia 5, 22/11/2026): `lajes.trelicada` (vigotas e negativos na capa); os
 negativos saem pelo mesmo `armacao.armar` da maciça.
 """
@@ -110,7 +110,11 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     nervuradas = (_bitolas(projeto, edificio, "lajes_nervurada_bitolas", pav.id),
                   int(round(float(_crit(projeto, edificio, "lajes_nervurada_barras_por_nervura", pav.id)))),
                   float(_crit(projeto, edificio, "lajes_nervurada_mesa_intereixo", pav.id)),
-                  str(_crit(projeto, edificio, "lajes_nervurada_tela", pav.id)))
+                  str(_crit(projeto, edificio, "lajes_nervurada_tela", pav.id)),
+                  str(_crit(projeto, edificio, "lajes_nervurada_estribo_ramos", pav.id)),
+                  _bitolas(projeto, edificio, "lajes_nervurada_estribo_bitolas", pav.id),
+                  float(_crit(projeto, edificio, "lajes_nervurada_estribo_s_min", pav.id)),
+                  float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -204,6 +208,25 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
     lp.avisos += lp.trelicada.avisos + lp.armacao.avisos
 
 
+def _pilares_sem_viga(edificio, pav, laje) -> list:
+    """L.10n4 (D-503): (nome, polígono) dos pilares que apoiam a planta dentro de um capitel da laje e sem viga
+    chegando (laje lisa nervurada: o capitel sobre o pilar)."""
+    from estructo.geometria import poligonos as pg
+    from estructo.puncao import do_modelo as pdm
+    caps = [c for c in (getattr(laje.nervura, "capiteis", None) or ()) if len(c) >= 3]
+    if not caps:
+        return []
+    saida = []
+    for p in sorted(edificio.pilares, key=lambda x: x.nome):
+        sec = pdm.secao_do_pilar(edificio, pav, p)
+        if sec is None:
+            continue
+        c = pg.centroide(sec[0])
+        if any(pg.ponto_no_poligono(c, cap) != pg.FORA for cap in caps) and not pdm.vigas_no_pilar(pav, sec[0]):
+            saida.append((p.nome, [tuple(q) for q in sec[0]]))
+    return saida
+
+
 def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, dobra, submultiplo, minimo,
                dobra_viga, agrupamento, nervuradas) -> None:
     """Fatia 6 (22/11/2026, D-500): nervurada bidirecional com cubetas: nervuras das duas direções
@@ -215,16 +238,14 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
     if n is None or not n.vazios:
         lp.erro = "nervurada sem as cubetas distribuídas (Lajes › Enchimentos)"
         return
-    if any(len(c) >= 3 for c in n.capiteis):
-        lp.erro = "nervurada com capitel: a região maciça fica para a próxima fatia (D-500 item 8)"
-        return
     try:
         lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
         lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
         lp.cubetas = en.cubetas_da_laje(lida)
-        lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1])
+        lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
+                                      *nervuradas[4:8], pilares=_pilares_sem_viga(edificio, pav, laje))
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())
         lp.nervurada.mesa = lado > nervuradas[2] + 1e-9
         if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":
@@ -245,6 +266,8 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                               negativo_dobra_no_vao=False)
         # os positivos por nervura primeiro (N1, N2...), depois os negativos
         positivos = nv.armar_positivos(lp.nervurada, par.cobrimento, dobra)
+        # fatia 8 (D-502): complementares e negativos das regiões maciças
+        positivos += nv.armar_regioes(lp.nervurada, par.cobrimento)
         lp.armacao.posicoes = positivos + lp.armacao.posicoes
         for i, p in enumerate(lp.armacao.posicoes, start=1):
             p.marca = i

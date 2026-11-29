@@ -12,8 +12,8 @@ from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
 NOTA = ("NBR 6120:2019, Tabela 14: forças a 1,0 m do piso, reduzidas linearmente até zero a 10 m da via. Fx na "
-        "direção do tráfego, Fy perpendicular, não simultâneas. Ação excepcional: entra nas combinações na fatia 4 "
-        "(D-465).")
+        "direção do tráfego, Fy perpendicular, não simultâneas. Ação excepcional: entra só nas combinações "
+        "últimas excepcionais.")
 
 
 class JanelaImpacto(QDialog):

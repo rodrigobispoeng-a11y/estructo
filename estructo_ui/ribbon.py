@@ -306,6 +306,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                         _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                            palavras=("cubetas", "limpar")))),
             GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
+                                                _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",
+                                                   palavras=("capitel em L", "capitel em cruz", "região maciça")),
                                                 _p("lajes.nervuras", "Inserir nervuras", "nervuras"),
                                                 _p("lajes.copiar_nervuras", "Copiar formas de nervura", "copiar_nervuras"))),
             GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier", palavras=("estacas do radier",)),)),

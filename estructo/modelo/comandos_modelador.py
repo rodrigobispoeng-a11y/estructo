@@ -504,6 +504,39 @@ def inserir_capitel(edificio, laje_id: str, canto_a: Ponto, canto_b: Ponto) -> D
                      alterados=(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
 
 
+def inserir_capitel_poligonal(edificio, laje_id: str, pontos) -> Diferenca:
+    """L.10n6 (D-505), Lajes › Capitel poligonal: região maciça de lados paralelos aos eixos da planta (L, T, U, cruz),
+    pelos vértices na ordem. Os vazios com pegada sobre o capitel saem (maciço). Pode encostar no contorno da laje,
+    não sair dele. Recusa lado inclinado (o capitel acompanha as nervuras) e polígono que se cruza."""
+    import copy
+    from estructo.modelo.comandos import Entrada
+    from estructo.modelo.consultas_planta import AREA_MINIMA_INTERFERENCIA, area_comum
+    pts = [(round(float(p[0]), 6), round(float(p[1]), 6)) for p in pontos]
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts = pts[:-1]
+    pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]
+    # tira os vértices no meio de um lado reto (três pontos alinhados)
+    limpos = [p for i, p in enumerate(pts)
+              if abs(pg._vetorial(pts[i - 1], p, pts[(i + 1) % len(pts)])) > 1e-9] if len(pts) >= 3 else pts
+    if len(limpos) < 4:
+        raise ComandoRecusado("o capitel poligonal precisa de quatro vértices ou mais")
+    if any(abs(a[0] - b[0]) > 1e-4 and abs(a[1] - b[1]) > 1e-4 for a, b in zip(limpos, limpos[1:] + limpos[:1])):
+        raise ComandoRecusado("o capitel: os lados acompanham as nervuras (paralelos aos eixos x e y)")
+    if pg.problemas_poligono(limpos):
+        raise ComandoRecusado("o capitel: polígono inválido (lados que se cruzam)")
+    capitel = limpos if pg.area_assinada(limpos) > 0 else list(reversed(limpos))
+    if any(math.dist(a, b) < 1e-3 for a, b in zip(capitel, capitel[1:] + capitel[:1])):
+        raise ComandoRecusado("o capitel: lado com menos de 1 mm")
+    pav_id, laje, depois = _laje_nervurada_com(edificio, laje_id, capitel, "o capitel")
+    if pg.area(capitel) - area_comum(capitel, laje.contorno) > AREA_MINIMA_INTERFERENCIA or any(
+            len(f) >= 3 and area_comum(capitel, f) > AREA_MINIMA_INTERFERENCIA for f in laje.furos):
+        raise ComandoRecusado(f"o capitel: fica fora da {laje.nome} (laje não convexa ou furo)")
+    depois.nervura.vazios, saem = _vazios_fora(laje, capitel)
+    depois.nervura.capiteis.append(capitel)
+    return Diferenca(f"Capitel poligonal em {laje.nome} ({saem} enchimento(s) a menos)", edificio.id,
+                     alterados=(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
+
+
 def inserir_nervura(edificio, laje_id: str, inicio: Ponto, fim: Ponto, largura: float = 0.002) -> Diferenca:
     """Lajes › Inserir nervuras: nervura maciça ao longo da linha (dois pontos dentro da laje); saem os vazios
     cortados pela linha (faixa de 2 mm em volta dela, para pegar só o que a linha atravessa). Recusa se a linha não

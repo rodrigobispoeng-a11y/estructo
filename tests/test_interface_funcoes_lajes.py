@@ -67,6 +67,26 @@ def test_capitel_tira_os_vazios_debaixo(janela_planta):  # noqa: F811
         cmd.inserir_capitel(ed, l3.id, (9.0, 10.0), (10.0, 11.0))
 
 
+def test_capitel_poligonal_em_l(janela_planta):  # noqa: F811
+    """L.10n6 (D-505): capitel em L pelos vértices e Enter. Parte de baixo [4,5; 6,5] × [5,0; 5,8] e braço
+    [4,5; 5,3] × [5,8; 7,0]. Pegada ± 0,35: na parte de baixo cx < 6,85 (5,0; 5,8; 6,6) e cy < 6,15 (5,35; o de 6,15
+    só encosta) → 3; no braço cx < 5,65 (5,0) e 5,45 < cy < 7,35 (6,15; 6,95) → 2. Saem 5: ficam 37."""
+    janela, planta, ed, tipo = janela_planta
+    l3 = _nervurar(tipo)
+    assert janela.registro.implementado("lajes.capitel_poligonal")
+    janela.registro.executar("lajes.capitel_poligonal")
+    assert planta.comando == "capitel_poligono"
+    for p in ((4.5, 5.0), (6.5, 5.0), (6.5, 5.8), (5.3, 5.8), (5.3, 7.0), (4.5, 7.0)):
+        planta.ponto_escolhido(p)
+    assert planta.comando == "capitel_poligono"          # continua pedindo vértices até o Enter
+    assert planta.concluir_e_selecionar()
+    assert planta.comando is None
+    assert l3.nervura.capiteis == [[(4.5, 5.0), (6.5, 5.0), (6.5, 5.8), (5.3, 5.8), (5.3, 7.0), (4.5, 7.0)]]
+    assert len(l3.nervura.vazios) == 37
+    janela.pilha_desfazer.undo()
+    assert len(l3.nervura.vazios) == 42 and l3.nervura.capiteis == []
+
+
 def test_capitel_mostra_contorno_e_altura_na_planta(janela_planta):  # noqa: F811
     """P.17g (Eng. Rodrigo, 21/11/2026, D-392 item 11): o capitel aparece com o contorno e a altura. Capitel de
     (4,5; 5,0) a (5,7; 6,2): contorno com esses quatro cantos e centroide ((4,5 + 5,7)/2; (5,0 + 6,2)/2) = (5,1; 5,6).

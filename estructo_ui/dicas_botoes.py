@@ -116,6 +116,8 @@ DICAS_BOTOES = {
                                  "alvenaria).",
     "lajes.apagar_enchimentos": "Apaga todos os enchimentos da laje escolhida. " + CTRL_Z,
     "lajes.capiteis": 'Clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo dele saem.',
+    "lajes.capitel_poligonal": 'Clique os vértices do capitel em L, T, U ou cruz (lados paralelos às nervuras) e '
+                               'Enter; os enchimentos debaixo dele saem.',
     "lajes.nervuras": 'Clique o início e o fim da nervura dentro da laje nervurada; os enchimentos que a linha atravessa saem.',
     "lajes.copiar_nervuras": 'Clique a laje de origem e depois a de destino: o destino fica com a fôrma, a capa e o ângulo da origem.',
     "lajes.radier": 'Clique dois cantos opostos do radier na planta de fundação; a espessura vem dos critérios de modelagem.',

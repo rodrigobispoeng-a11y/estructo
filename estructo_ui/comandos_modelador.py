@@ -18,12 +18,13 @@ COMANDOS_PONTO_MODELADOR = {
     "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
     "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
     "capitel": ("Capitel", "", 2),                        # Lajes › Capitéis: dois cantos dentro da nervurada
+    "capitel_poligono": ("CapitelPoligonal", "", 10 ** 6),  # Lajes › Capitel poligonal (L.10n6): vértices e Enter
     "nervura_linha": ("InserirNervura", "", 2),           # Lajes › Inserir nervuras: início e fim da nervura
     "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
     "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
-COMANDOS_POLIGONO_MODELADOR = ("inercia",)
+COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -41,6 +42,8 @@ DICAS = {
     "estaca": ("Inserir estacas", "clique dentro do bloco onde vai a estaca (o diâmetro é o das estacas dele)"),
     "capitel": ("Capitéis", "clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo "
                 "dele saem"),
+    "capitel_poligono": ("Capitel poligonal", "clique os vértices do capitel (lados paralelos às nervuras: L, T, U, "
+                         "cruz) dentro da laje nervurada e Enter; os enchimentos debaixo dele saem"),
     "nervura_linha": ("Inserir nervuras", "clique o início e o fim da nervura dentro da laje nervurada; os "
                       "enchimentos que a linha atravessa saem"),
     "copiar_nervura": ("Copiar formas de nervura", "clique a laje de origem e depois a de destino; o destino fica com "
@@ -51,6 +54,7 @@ DICAS = {
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar",
                     "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas", "capitel": "lajes.capiteis",
+                    "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
                     "radier": "lajes.radier"}
 
@@ -95,6 +99,7 @@ class ComandosModelador:
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
         r.definir_acao("lajes.furo_capa", lambda: j.iniciar_abertura("Furo em laje"))
         r.definir_acao("lajes.capiteis", lambda: self.iniciar_ponto("capitel"))
+        r.definir_acao("lajes.capitel_poligonal", lambda: self.iniciar_ponto("capitel_poligono"))
         r.definir_acao("lajes.nervuras", lambda: self.iniciar_ponto("nervura_linha"))
         r.definir_acao("lajes.copiar_nervuras", lambda: self.iniciar_ponto("copiar_nervura"))
         r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
@@ -137,7 +142,7 @@ class ComandosModelador:
             return self.pilares_nos_cruzamentos((x0, y0, x1, y1))
         if tipo == "InserirEstaca":
             return self.inserir_estaca(planta, tuple(pontos[0]))
-        if tipo in ("Capitel", "InserirNervura", "CopiarNervura", "Radier"):
+        if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
@@ -206,6 +211,18 @@ class ComandosModelador:
                    if len(lj.contorno) >= 3 and pg.ponto_no_poligono(ponto, lj.contorno) != pg.FORA]
         return min(achadas, key=lambda x: x[0])[1] if achadas else None
 
+    @staticmethod
+    def ponto_dentro(pontos):
+        """Um ponto dentro do polígono clicado (o centroide de um L pode cair fora dele): o meio da primeira faixa do
+        capitel poligonal; lado inclinado, o centroide (o comando de domínio recusa)."""
+        from estructo.geometria import poligonos as pg
+        from estructo.lajes import nervurada as nv
+        try:
+            x0, y0, x1, y1 = nv.retangulos_do_capitel(pontos, "x")[0]
+        except (nv.ErroNervurada, IndexError):
+            return pg.centroide([tuple(p) for p in pontos])
+        return (x0 + x1) / 2, (y0 + y1) / 2
+
     def comando_de_laje(self, planta, tipo: str, pontos) -> bool:
         from estructo import criterios as cr
         from estructo.modelo import comandos_modelador as cmd
@@ -214,8 +231,8 @@ class ComandosModelador:
         pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
         if pav is None:
             return False
-        rotulo = {"Capitel": "Capitéis", "InserirNervura": "Inserir nervuras", "CopiarNervura": "Copiar formas de nervura",
-                  "Radier": "Radier"}[tipo]
+        rotulo = {"Capitel": "Capitéis", "CapitelPoligonal": "Capitel poligonal", "InserirNervura": "Inserir nervuras",
+                  "CopiarNervura": "Copiar formas de nervura", "Radier": "Radier"}[tipo]
         if tipo == "Radier":
             esp = cr.valor_efetivo("modelagem_radier_espessura", self.j.projeto.criterios, e.norma, edificio=e.id).valor
             padroes = self.j.projeto.padroes_titulo if self.j.projeto else []
@@ -224,12 +241,16 @@ class ComandosModelador:
         # capitel e nervura: a laje que contém o meio dos dois cliques (um canto no eixo serve a quatro lajes)
         ref = pontos[0] if tipo == "CopiarNervura" else ((pontos[0][0] + pontos[1][0]) / 2,
                                                          (pontos[0][1] + pontos[1][1]) / 2)
+        if tipo == "CapitelPoligonal":
+            ref = self.ponto_dentro(pontos)
         laje = self.laje_no_ponto(pav, ref)
         if laje is None:
             self.avisar(f"{rotulo}: o primeiro clique precisa ser numa laje")
             return False
         if tipo == "Capitel":
             return self.executar(rotulo, lambda: cmd.inserir_capitel(e, laje.id, pontos[0], pontos[1]))
+        if tipo == "CapitelPoligonal":
+            return self.executar(rotulo, lambda: cmd.inserir_capitel_poligonal(e, laje.id, pontos))
         if tipo == "InserirNervura":
             return self.executar(rotulo, lambda: cmd.inserir_nervura(e, laje.id, pontos[0], pontos[1]))
         destino = self.laje_no_ponto(pav, pontos[1])

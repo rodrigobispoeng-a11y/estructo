@@ -474,7 +474,7 @@ _PROJETO_DO_PROCESSO = None
 def iniciar_processo(projeto) -> None:
     global _PROJETO_DO_PROCESSO
     from estructo.processos_trabalho import preparar_processo_de_trabalho
-    preparar_processo_de_trabalho()               # prioridade abaixo do normal, um fio de álgebra (D-560)
+    preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
     _PROJETO_DO_PROCESSO = projeto
 
 

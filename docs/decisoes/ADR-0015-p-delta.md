@@ -57,5 +57,7 @@ Oráculos:
   todos os trechos dela.
 - `analitico/p_delta.py`: `resolver_combinacao` (passo 1, passo 2, soma, RM2M1, `Instavel`).
 - `estabilidade.com_p_delta` e o critério `p_delta_aplicar` («γz > 1,3», «sempre», «nunca»); coluna RM2M1 na janela.
-- Fica para a S.11e2: os esforços do P-Δ no dimensionamento (no lugar do 0,95·γz), com o critério
-  `analise_acoes_horizontais` (D-368), e a comparação com o RM2M1 do PORALF no Mod-Padrão (CT-11).
+- S.11e2: `p_delta.segunda_ordem` dá ao dimensionamento dos pilares o mapa da 2ª ordem global com as combinações do
+  P-Δ (casos horizontais resolvidos com K + KG, chave própria por combinação) pelo mesmo critério; o 0,95·γz não se
+  aplica a elas. D-373: o deslocamento das verticais fica de 1ª ordem (como o TQS).
+- Fica para a S.11e3: a comparação com o RM2M1 do PORALF no Mod-Padrão (CT-11).

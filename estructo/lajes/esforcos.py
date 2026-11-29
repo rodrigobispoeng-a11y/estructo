@@ -66,10 +66,13 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         d = _direcao(b)
         largura = float(b.largura_tributaria)
         transversal = _alinhamento(snap, b, d, painel)
-        for e in cm.estacoes(snap, b.id):
+        ests = cm.estacoes(snap, b.id)
+        # PG.17: os esforços de cada caso em todas as estações da barra de uma vez (mesmo valor bit a bit)
+        por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
+        for k_e, e in enumerate(ests):
             p = cm.ponto_da_estacao(snap, e)
             # My de cada caso uma vez; as combinações são lineares (superposição)
-            my = {caso: float(cm.esforcos_na_estacao(snap, proc.resultados[caso], e)[4]) for caso in casos}
+            my = {caso: float(por_caso[caso][k_e][4]) for caso in casos}
             for c in elu:
                 mb = -sum(f * my[caso] for caso, f in c.parcelas)
                 m = mb / largura

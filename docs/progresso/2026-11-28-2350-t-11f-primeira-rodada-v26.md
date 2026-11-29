@@ -17,6 +17,9 @@ parou no FXEXTME (extração gráfica de formas) da Cobertura (ERROS.TXT), e o s
   lajes numa cópia do edifício pela regra do próprio Estructo (`dividir_pelas_vigas`, D-510): L7, L8 e L9 são as partes
   novas, e o modelo do usuário não muda.
 
+- Cruzamentos de vigas (D-990, decisão por cartão): a ida leva os apoios escolhidos no Estructo e o script marca os
+  nós no TQS; os cruzamentos em X sem escolha (no exemplo, V5 × V20 e V6 × V20 na Cobertura) saem como aviso.
+
 **Pendências.** Confirmar pelo texto do gerenciador se o erro do FXEXTME na Cobertura vinha só da laje ou também da
 V20 invertida. D-681: o Open + SaveAs do modelo padrão
 copia também as pastas antigas dele (Fundacao, TERREO, SUPERIOR, PILAR).

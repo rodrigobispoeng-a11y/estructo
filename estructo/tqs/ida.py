@@ -102,6 +102,7 @@ def ponto_interno(poligono) -> tuple[float, float]:
 
 def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
     vigas = []
+    nome_viga = {v.id: v.nome for v in pav.vigas}
     for v in pav.vigas:
         eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
         if v.dfs_fim is not None:
@@ -112,7 +113,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                            "trecho": None if c.trecho is None else [_cm(c.trecho[0]), _cm(c.trecho[1])]})
         vigas.append({"nome": v.nome, "pontos": [_xy(p) for p in eixo], "b": _cm(v.b), "h": _cm(v.h),
                       "dfs": _cm(v.dfs), "nivel_auxiliar": v.nivel_auxiliar, "trabalho": v.trabalho,
-                      "sem_peso_proprio": v.sem_peso_proprio, "cargas": cargas})
+                      "sem_peso_proprio": v.sem_peso_proprio, "cargas": cargas,
+                      # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
+                      "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga]})
     lajes, cargas_planta = [], []
     for laje in pav.lajes:
         if len(laje.contorno) < 3:

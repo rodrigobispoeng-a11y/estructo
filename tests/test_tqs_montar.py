@@ -279,3 +279,69 @@ def test_main_avisa_quando_o_processamento_para(tmp_path, monkeypatch, capsys):
     assert mt.main([str(arq), "--tudo"]) == 2
     assert "PROCESSAMENTO NO TQS PAROU COM ERRO" in capsys.readouterr().out
     assert json.loads((arq.parent / "tqs_edificio.json").read_text(encoding="utf-8"))["processado"] is False
+
+
+# --- D-990: cruzamentos de vigas (1ª rodada na V26: os da V20 ficaram pendentes) -------------------------------------
+
+def _viga(nome, a, b, h=40.0, apoios=()):
+    return {"nome": nome, "pontos": [list(a), list(b)], "h": h, "apoios": list(apoios)}
+
+
+def test_cruzamentos_so_leva_o_apoio_escolhido():
+    """Decisão do Eng. Rodrigo (cartão, 28/11): só o apoio escolhido no Estructo vai; X sem escolha vira aviso; T, L e
+    encontro dentro de pilar ficam com o TQS. Oráculo à mão (cm):
+    - VA (0; 0)→(1000; 0) e VB (500; −500)→(500; 500) cruzam em X em (500; 0); VB apoia em VA por escolha.
+    - VC (0; 300)→(1000; 300) cruza VB em (500; 300) em X, sem escolha → aviso, mesmo sendo mais alta (60 × 40).
+    - VD (800; 0)→(800; 300): pontas sobre VA e VC (T) → nada.
+    - VE (200; −100)→(200; 400) cruza VA em (200; 0), dentro do pilar de centro (200; 0) e raio 25 → nada."""
+    vigas = [_viga("VA", (0, 0), (1000, 0)), _viga("VB", (500, -500), (500, 500), apoios=["VA"]),
+             _viga("VC", (0, 300), (1000, 300), h=60.0), _viga("VD", (800, 0), (800, 300)),
+             _viga("VE", (200, -100), (200, 400))]
+    avisos = []
+    saida = mt.cruzamentos(vigas, "Tipo", avisos, [(200.0, 0.0, 25.0)])
+    assert saida == [(500.0, 0.0, "VA", "VB")]
+    assert len(avisos) == 2 and all("sem apoio escolhido" in a for a in avisos)
+    assert any("VB × VC em (500; 300)" in a for a in avisos) and any("VC × VE em (200; 300)" in a for a in avisos)
+
+
+def test_cruzamentos_do_edificio_exemplo_sao_os_da_v20():
+    """No edifício-exemplo, os únicos cruzamentos em X fora de pilar são os da V20 com a V5 e a V6 na Cobertura, os
+    que o Eng. Rodrigo teve de definir à mão no TQS."""
+    from estructo.modelo import arquivo
+    pac = ida.pacote(arquivo.abrir(RAIZ / "exemplos" / "Edificio-exemplo-3D.estr").edificios[0])
+    _, avisos = mt.plano(json.loads(json.dumps(pac)))
+    cruz = sorted(a for a in avisos if "cruzamento" in a)
+    assert cruz == ["Cobertura: cruzamento V5 × V20 em (450; 750) sem apoio escolhido no Estructo; defina no TQS quem "
+                    "recebe quem",
+                    "Cobertura: cruzamento V6 × V20 em (950; 750) sem apoio escolhido no Estructo; defina no TQS quem "
+                    "recebe quem"]
+
+
+def test_montador_marca_o_no_do_cruzamento():
+    M = SimpleNamespace(TYPE_VIGAS=1, BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_RECEBE=3, BEAMCROSSING_APOIAVIGA=4)
+    nos = {"VA": [SimpleNamespace(nodeX=0.0, nodeY=0.0, crossingType=0),
+                  SimpleNamespace(nodeX=500.2, nodeY=0.0, crossingType=2)],
+           "VB": [SimpleNamespace(nodeX=500.0, nodeY=0.1, crossingType=2),
+                  SimpleNamespace(nodeX=500.0, nodeY=300.0, crossingType=2)]}
+    vigas = [SimpleNamespace(beamIdent=SimpleNamespace(objectNumber=0, objectTitle=n),
+                             NumNodes=lambda n=n: len(nos[n]), GetBeamNode=lambda k, n=n: nos[n][k]) for n in nos]
+    feito = []
+    f = SimpleNamespace(util=SimpleNamespace(DoIntersections=lambda: feito.append("inter")),
+                        iterator=SimpleNamespace(GetNumObjects=lambda t: len(vigas), GetObject=lambda t, i: vigas[i]))
+    m = mt.Montador(None, M, log=lambda *_: None)
+    m._cruzamentos(f, "Tipo", [((500.0, 0.0), "VA", "VB")])
+    assert feito == ["inter"]
+    assert nos["VA"][1].crossingType == 3 and nos["VB"][0].crossingType == 4
+    assert nos["VA"][0].crossingType == 0 and nos["VB"][1].crossingType == 2       # outro nó fica como estava
+
+
+def test_ida_leva_os_apoios_escolhidos_pelo_nome():
+    from estructo.modelo.elementos import Viga
+    e = edificio_exemplo()
+    pav = next(p for p in e.pavimentos if p.vigas)
+    v1 = pav.vigas[0]
+    v2 = Viga("V9", b=0.15, h=0.40, pontos=[(2.5, -1.0), (2.5, 1.0)])
+    v2.apoios = [v1.id]
+    pav.vigas.append(v2)
+    pl = next(p for p in ida.pacote(e)["plantas"] if p["nome"] == pav.nome)
+    assert next(v for v in pl["vigas"] if v["nome"] == "V9")["apoios"] == [v1.nome]

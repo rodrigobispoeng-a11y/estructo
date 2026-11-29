@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -86,6 +87,84 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     return trechos
 
 
+TOL_NO = 1.0          # cm: nó do TQS e encontro calculado aqui são o mesmo ponto
+
+
+def _encontro(a, b, c, d):
+    """Ponto comum dos segmentos ab e cd (cm) e os parâmetros t, u em [0, 1]; None se paralelos ou sem encontro."""
+    rx, ry, sx, sy = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    den = rx * sy - ry * sx
+    if abs(den) < 1e-9:
+        return None
+    t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den
+    u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den
+    e = 1e-6
+    if -e <= t <= 1 + e and -e <= u <= 1 + e:
+        return (a[0] + t * rx, a[1] + t * ry), t, u
+    return None
+
+
+def _ponta(pontos, k, t) -> bool:
+    return (k == 0 and t <= 1e-6) or (k == len(pontos) - 2 and t >= 1 - 1e-6)
+
+
+def _no_pilar(x: float, y: float, pilares: list[tuple]) -> bool:
+    """Encontro dentro da seção de um pilar da planta (círculo que envolve a seção: lá o TQS apoia no pilar)."""
+    return any(math.hypot(x - cx, y - cy) <= r + TOL_NO for cx, cy, r in pilares)
+
+
+def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
+    """(x, y, raio que envolve a seção) dos lances que chegam à planta (cm)."""
+    saida = []
+    for pil in dados.get("pilares", ()):
+        for lc in pil["lances"]:
+            if lc["planta"] != planta:
+                continue
+            if lc["secao"] == "P":
+                r = max(math.hypot(px - lc["centro"][0], py - lc["centro"][1]) for px, py in lc["poligono"])
+            elif lc["secao"] == "C":
+                r = lc["b"] / 2
+            else:
+                r = math.hypot(lc["b"], lc["h"]) / 2
+            saida.append((lc["centro"][0], lc["centro"][1], r))
+    return saida
+
+
+def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list[tuple] = ()) -> list[tuple]:
+    """Quem recebe quem nos encontros de vigas da planta: [(x, y, viga que recebe, viga que apoia)] (cm).
+
+    O TQS deixa «cruzamento sem apoio identificado» nos nós de vigas criadas pela ponte (1ª rodada na V26,
+    28/11/2026: a V20 da Cobertura ficou pendente e o Eng. Rodrigo definiu à mão). Decisão do Eng. Rodrigo por cartão
+    (28/11/2026, D-990): a ponte leva SÓ os apoios escolhidos pelo usuário no Estructo (`Viga.apoios`, J.2c); os
+    cruzamentos em X sem escolha ficam pendentes no TQS e saem nos avisos. Encontro em T (ponta de uma no meio da
+    outra) e canto em L não entram: o TQS reconhece a ponta apoiada."""
+    saida = []
+    for i, va in enumerate(vigas):
+        for vb in vigas[i + 1:]:
+            pa, pb = va["pontos"], vb["pontos"]
+            for k in range(len(pa) - 1):
+                for m in range(len(pb) - 1):
+                    r = _encontro(pa[k], pa[k + 1], pb[m], pb[m + 1])
+                    if r is None:
+                        continue
+                    (x, y), t, u = r
+                    if any(abs(x - s[0]) <= TOL_NO and abs(y - s[1]) <= TOL_NO for s in saida) or _no_pilar(x, y, pilares):
+                        continue
+                    ponta_a, ponta_b = _ponta(pa, k, t), _ponta(pb, m, u)
+                    if va["nome"] in vb.get("apoios", ()):
+                        par = (va["nome"], vb["nome"])
+                    elif vb["nome"] in va.get("apoios", ()):
+                        par = (vb["nome"], va["nome"])
+                    elif ponta_a or ponta_b:
+                        continue
+                    else:
+                        avisos.append(f"{planta}: cruzamento {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) sem apoio "
+                                      "escolhido no Estructo; defina no TQS quem recebe quem")
+                        continue
+                    saida.append((round(x, 4), round(y, 4)) + par)
+    return [(x, y, r, a) for x, y, r, a in saida]
+
+
 def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     """Operações em ordem (tuplas com nome e parâmetros, nas unidades do Modelador) e avisos."""
     if dados.get("formato") != "estructo-ida-tqs":
@@ -112,6 +191,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 avisos.append(f"{p['nome']}, {v['nome']}: carga em trecho de viga não lançada; lance à mão")
             ops.append(("viga", p["nome"], v["nome"], num, tit, tuple(tuple(x) for x in v["pontos"]), v["b"], v["h"],
                         v.get("dfs", 0.0), g, q))
+        for x, y, recebe, apoia in cruzamentos(p["vigas"], p["nome"], avisos, pilares_da_planta(dados, p["nome"])):
+            ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
         for lj in p["lajes"]:
             num, tit = numero_e_titulo(lj["nome"], "L")
             g, q = _soma(lj.get("cargas", {}).items(), casos)
@@ -149,6 +230,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           f"G {op[8]:g} Q {op[9]:g} tf/m²")
         elif tipo == "carga_concentrada":
             linhas.append(f"  {op[1]}: carga concentrada em ({op[2][0]:g}; {op[2][1]:g}), G {op[3]:g} Q {op[4]:g} tf")
+        elif tipo == "cruzamento":
+            linhas.append(f"  {op[1]}: {op[3]} recebe {op[4]} em ({op[2][0]:g}; {op[2][1]:g})")
         elif tipo == "carga_linear":
             linhas.append(f"  {op[1]}: carga linear ({op[2][0]:g}; {op[2][1]:g}) → ({op[3][0]:g}; {op[3][1]:g}), "
                           f"G {op[4]:g} Q {op[5]:g} tf/m")
@@ -198,6 +281,29 @@ class Montador:
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
+
+    def _cruzamentos(self, f, pl: str, encontros: list[tuple]) -> None:
+        """Refaz as interseções da planta e define, nos nós «cruzamento sem apoio identificado», quem recebe e quem
+        apoia (manual Python da V26, 12.10.3, BeamNode.crossingType). Hipótese D-681: o nó devolvido por
+        GetBeamNode é o do modelo (a alteração vale no Save)."""
+        M = self.M
+        f.util.DoIntersections()
+        for i in range(f.iterator.GetNumObjects(M.TYPE_VIGAS)):
+            viga = f.iterator.GetObject(M.TYPE_VIGAS, i)
+            if viga is None:
+                continue
+            ident = viga.beamIdent
+            nome = ident.objectTitle or f"V{ident.objectNumber}"
+            for k in range(viga.NumNodes()):
+                no = viga.GetBeamNode(k)
+                if no.crossingType != M.BEAMCROSSING_CRUZAMENTO:
+                    continue
+                for (x, y), recebe, apoia in encontros:
+                    if abs(no.nodeX - x) <= TOL_NO and abs(no.nodeY - y) <= TOL_NO and nome in (recebe, apoia):
+                        no.crossingType = M.BEAMCROSSING_RECEBE if nome == recebe else M.BEAMCROSSING_APOIAVIGA
+                        self.log(f"{pl}: {nome} {'recebe' if nome == recebe else 'apoia em'} "
+                                 f"{apoia if nome == recebe else recebe} em ({x:g}; {y:g})")
+                        break
 
     @staticmethod
     def _ident(ident, numero: int, titulo: str) -> None:
@@ -273,10 +379,20 @@ class Montador:
                 f = piso(pl)
                 self._carga(f, M.TPLOAD_CARLIN, g, q)
                 f.create.CreateLinearyDistributedLoad(a[0], a[1], b_[0], b_[1])
+        for pl, encontros in _por_planta(ops, "cruzamento").items():
+            self._cruzamentos(piso(pl), pl, encontros)
         if modelo.file.Save() != 0:
             raise RuntimeError("o TQS não salvou o modelo")
         modelo.file.Close()
         self.log("modelo salvo")
+
+
+def _por_planta(ops: list[tuple], tipo: str) -> dict[str, list[tuple]]:
+    saida: dict[str, list[tuple]] = {}
+    for op in ops:
+        if op[0] == tipo:
+            saida.setdefault(op[1], []).append(op[2:])
+    return saida
 
 
 # T.11f: processamento em lote na V26 (TQSExec) e o arquivo que liga a pasta da ida ao edifício montado

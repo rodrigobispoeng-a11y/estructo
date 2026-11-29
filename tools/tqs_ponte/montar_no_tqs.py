@@ -177,14 +177,18 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         ops.append(("planta", p["nome"], p["pe_direito"], p["classe"], p["repeticoes"], p.get("fck")))
     for pil in dados["pilares"]:
         num, tit = numero_e_titulo(pil["nome"], "P")
-        continua = False                    # trecho seguinte do mesmo pilar: nasce no trecho de baixo (D-681)
+        trechos = []
         for t in trechos_do_pilar(pil, ordem):
             if t["secao"] == "P":
                 avisos.append(f"{pil['nome']} ({t['plantas'][0]}): seção poligonal não lançada; lance à mão")
                 continue
+            trechos.append(t)
+        # Um pilar só no TQS, com uma seção por trecho (ColumnCreateSection): lançado como pilar novo, o trecho de cima
+        # ganhava outro número e nascia sem fundação (1ª rodada na V26, 29/11/2026; D-681, hipótese).
+        topo = trechos[-1]["plantas"][-1] if trechos else ""
+        for k, t in enumerate(trechos):
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
-                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), continua))
-            continua = True
+                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo))
     for p in dados["plantas"]:
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
@@ -315,6 +319,32 @@ class Montador:
         # manual Programação TQS Python, SMObjectIdent.renumerable: (0) não, (1) sim).
         ident.renumerable = 0
 
+    def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate) -> None:
+        """Trecho k (≥ 1) do pilar: corta a seção k-1 na última planta do trecho de baixo e dá à seção k a geometria
+        deste trecho (manual Programação TQS Python, ColumnCreateSection: insere em isec e empurra as demais, com a
+        geometria da anterior; a 1ª seção nasce com o pilar). Hipótese D-681 a confirmar no TQS."""
+        M = self.M
+        col, fins = pilar
+        if col is None:
+            raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")
+        col.ColumnCreateSection(k - 1, fins[k - 1])
+        fins.append(ate)
+        s = col.ColumnGetSection(k)
+        geo = s.columnGeometry
+        geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
+        geo.sectionB1 = b
+        geo.sectionH1 = h
+        geo.sectionAngle = 0.0 if sec == "C" else ang
+        s.insertionX, s.insertionY = centro
+        col.ColumnSectionUpdateGeometry(s)
+        ultimas = []
+        for i in range(col.ColumnNumSections()):
+            try:
+                ultimas.append(str(col.ColumnGetSection(i).sectionLastFloor()))
+            except Exception:                       # noqa: BLE001 — só para o log
+                ultimas.append("?")
+        self.log(f"  pilar {nome}: seção {k + 1} de {de} a {ate} ({b:g} × {h:g}); seções até {', '.join(ultimas)}")
+
     def _carga(self, floor, tipo: int, g: float, q: float) -> None:
         carga = floor.current.floorLoadData.GetLoad(tipo)
         carga.SetAlpha(1, 0)
@@ -327,6 +357,7 @@ class Montador:
         if modelo.file.OpenNewModel() != 0:
             raise RuntimeError("o TQS não abriu o modelo novo")
         pisos: dict[str, object] = {}
+        pilares: dict[str, tuple] = {}                 # nome → (Column do TQS, última planta de cada seção)
 
         def piso(nome):
             if nome not in pisos:
@@ -335,7 +366,10 @@ class Montador:
         for op in ops:
             tipo = op[0]
             if tipo == "pilar":
-                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, continua = op
+                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, k, topo = op
+                if k:
+                    self._secao_nova(pilares[nome], k, sec, b, h, ang, centro, nome, de, ate)
+                    continue
                 dados = modelo.current.globalColumnData.columnData
                 geo = dados.columnGeometry
                 geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
@@ -343,18 +377,22 @@ class Montador:
                 geo.sectionH1 = h
                 geo.sectionAngle = 0.0 if sec == "C" else ang
                 dados.columnInsertion.insertionType = 0                      # pelo centro
-                # Trecho de cima (mudança de seção) nasce no pilar de baixo, com o mesmo número; lançado como
-                # pilar novo, o TQS o numerava à parte e o lia como pilar nascendo sem fundação (D-681, hipótese).
-                dados.columnStarts = M.COLUMNSTART_NASCEPIFU if continua else M.COLUMNSTART_NASCEDIRT
+                dados.columnStarts = M.COLUMNSTART_NASCEDIRT
                 dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE}.get(trabalho, M.COLUMNUSE_COMPRESSAO)
                 self._ident(dados.columnIdent, num, tit)
                 f = piso(pl)
                 lista = f.current.floorColumnData.columnFloorNames
                 lista.Clear()
                 lista.EnterFloor(0, de)
-                lista.EnterFloor(1, ate)
-                f.create.CreateColumn(centro[0], centro[1])
-                self.log(f"{pl}: pilar {nome} ({de} a {ate}; lista com {lista.floorNumber} plantas)")
+                lista.EnterFloor(1, topo)
+                col = f.create.CreateColumn(centro[0], centro[1])
+                # o número dos dados atuais não bastou na V26 (renumerou P1..P17): grava também no pilar criado
+                ident = getattr(col, "columnIdent", None)
+                if ident is not None:
+                    self._ident(ident, num, tit)
+                pilares[nome] = (col, [ate])
+                self.log(f"{pl}: pilar {nome} ({de} a {topo}; lista com {lista.floorNumber} plantas; número "
+                         f"{getattr(ident, 'objectNumber', '?')})")
             elif tipo == "viga":
                 _, pl, nome, num, tit, pontos, b, h, dfs, g, q = op
                 f = piso(pl)

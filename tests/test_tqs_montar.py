@@ -102,7 +102,7 @@ class _Gravador:
         self._log.append((self._nome, a))
         if self._nome.endswith("GetWindLoadParametersNBR"):
             return (30.0, 1.0, 2, 1.0, 1, 4)                                # V0, S1, rugosidade, S3, classe, 4 casos
-        return self if self._nome.endswith(("GetFloor", "GetLoad")) else 0   # objetos; o resto, istat 0
+        return self if self._nome.endswith(("GetFloor", "GetLoad", "CreateColumn", "ColumnGetSection")) else 0   # objetos; o resto, istat 0
 
 
 def test_montador_chama_o_pacote_tqs(tmp_path):
@@ -135,11 +135,20 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     assert ("mod.current.globalColumnData.columnData.columnGeometry.sectionType", "=", 3) in log   # P2 circular
     assert ("mod.floors.GetFloor.current.floorBeamData.beamInsertion.insertBy", "=", 2) in log   # pelo eixo
     assert chamadas[-2:] == [("mod.file.Save", ()), ("mod.file.Close", ())]
-    # número do Estructo preservado (o TQS renumerava P1..P17 na ordem de criação) e trecho de cima nascendo no
-    # pilar de baixo (P1 muda de seção na Cobertura): 1ª rodada na V26, 29/11/2026
+    # 1ª rodada na V26, 29/11/2026: o TQS renumerava os pilares (P2..P17) e lançava o trecho de cima como pilar novo.
+    # Agora: número travado nos dados atuais E no pilar criado; um pilar só, com uma seção por trecho.
     assert ("mod.current.globalColumnData.columnData.columnIdent.renumerable", "=", 0) in log
+    assert ("mod.floors.GetFloor.create.CreateColumn.columnIdent.objectNumber", "=", 1) in log
+    assert ("mod.floors.GetFloor.create.CreateColumn.columnIdent.renumerable", "=", 0) in log
+    assert len([c for c in chamadas if c[0] == "mod.floors.GetFloor.create.CreateColumn"]) == 2    # P1 e P2
+    assert ("mod.floors.GetFloor.current.floorColumnData.columnFloorNames.EnterFloor", (1, "Cobertura")) in chamadas
+    assert ("mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection", (0, "Tipo")) in chamadas
+    sec = "mod.floors.GetFloor.create.CreateColumn.ColumnGetSection"
+    assert (f"{sec}.columnGeometry.sectionH1", "=", 30.0) in log                 # P1 20 × 30 na Cobertura
+    assert (f"{sec}.insertionY", "=", pytest.approx(215.0)) in log
+    assert any(c[0].endswith("CreateColumn.ColumnSectionUpdateGeometry") for c in chamadas)
     inicios = [c[2] for c in log if c[0] == "mod.current.globalColumnData.columnData.columnStarts"]
-    assert inicios == [0, 2, 0]                         # P1 Fundação–Tipo, P1 Cobertura (NASCEPIFU), P2
+    assert inicios == [0, 0]                                # P1 e P2 nascem no solo
 
 
 def test_montador_recusa_edificio_existente(tmp_path):

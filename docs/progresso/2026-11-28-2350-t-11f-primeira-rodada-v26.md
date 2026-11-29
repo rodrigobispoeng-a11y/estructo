@@ -31,3 +31,12 @@ copia também as pastas antigas dele (Fundacao, TERREO, SUPERIOR, PILAR).
   agora nasce no de baixo (`COLUMNSTART_NASCEPIFU`, mesmo número; hipótese D-681 a confirmar na próxima rodada).
 - Cargas na conferência com três casas (0,102 contra 0,10 do LDF). Falta saber se o TQS arredonda por dentro.
 - DFS da V8 (5 no Estructo, 0 lido do TQS): o LDF tem DFS 5; leitura corrigida no #777 (T.4a).
+
+### 29/11/2026: segunda montagem com a correção
+
+- Com `renumerable = 0` nos dados atuais, os pilares saíram marcados «não renumerar» no TQS, mas ainda com o número
+  errado (Reservatório: P8, P10, P14, P16 no lugar de P6, P7, P10, P11). O número agora também é gravado no pilar
+  devolvido pelo `CreateColumn`.
+- O trecho de cima do pilar deixa de ser lançado à parte: um pilar só, da primeira à última planta, com uma seção por
+  trecho (`ColumnCreateSection`, `ColumnGetSection`, `ColumnSectionUpdateGeometry`). Hipótese D-681; o log da montagem
+  mostra a última planta de cada seção para conferir.

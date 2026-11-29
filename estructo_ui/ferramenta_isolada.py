@@ -14,10 +14,10 @@ lateral fixa) e uma faixa com o estado real do resultado. Só apresentação: na
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QLocale, Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
-    QWidgetAction)
+    QCheckBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton,
+    QVBoxLayout, QWidget, QWidgetAction)
 
 from estructo_ui.tema import CORES
 
@@ -126,8 +126,13 @@ class FaixaEstado(QFrame):
         self.estado = ""
         self.definir(SEM_RESULTADO)
 
-    def definir(self, estado: str, texto: str = "") -> None:
+    def definir(self, estado: str, texto: str = "", nao_atende: bool = False) -> None:
+        """`nao_atende`: resultado atual com verificação que não atende; o estado continua o dado (ex.: Atualizado),
+        mas o símbolo vira ✕ em vermelho, para o «Atualizado» verde não ler como aprovado (estado nunca só por cor)."""
         simbolo, titulo, aviso = ESTADOS[estado]
+        if nao_atende:
+            simbolo, aviso = "✕", "erro"
+        self.nao_atende = nao_atende
         self.estado = estado
         self.simbolo.setText(simbolo)
         self.titulo.setText(f"<b>{titulo}</b>")
@@ -259,6 +264,33 @@ class CabecalhoFerramenta(QFrame):
     def adicionar_acao(self, botao: QWidget) -> QWidget:
         self.acoes.addWidget(botao)
         return botao
+
+
+def campo_numero(minimo: float, maximo: float, valor: float, casas: int = 2, sufixo: str = "") -> QDoubleSpinBox:
+    """Campo numérico das calculadoras: vírgula decimal (pt-BR, como na família), faixa, casas e sufixo de unidade."""
+    s = QDoubleSpinBox()
+    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+    s.setRange(minimo, maximo)
+    s.setDecimals(casas)
+    s.setValue(valor)
+    if sufixo:
+        s.setSuffix(f" {sufixo}")
+    return s
+
+
+def secao_formulario(titulo: str, simbolo: str, linhas, aberta: bool = True) -> SecaoRecolhivel:
+    """Seção recolhível com um formulário: `linhas` de (rótulo, widget); rótulo None ocupa a linha toda."""
+    sec = SecaoRecolhivel(titulo, aberta, simbolo=simbolo)
+    f = QFormLayout()
+    f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    f.setVerticalSpacing(8)
+    for rot, w in linhas:
+        if rot is None:
+            f.addRow(w)
+        else:
+            f.addRow(rot, w)
+    sec.layout_conteudo.addLayout(f)
+    return sec
 
 
 def botao_principal(texto: str) -> QPushButton:

@@ -26,15 +26,17 @@ def e1():
 def test_principal_e_negativa_a_mao(e1):
     """E1: b = 1,20, h = 0,12, c = 0,025; N1 e N3 ø8, 9 barras cada (1 + ⌈115/15⌉). Eixo x = s do corte A-A, y na
     largura, z do perfil. À mão:
-    - N1 de y = c + ø/2 = 0,029 a 1,20 − 0,029 = 1,171, os pontos da rotina, com o gancho do pé PARA BAIXO
-      dentro da V6 (pedido do Eng. Rodrigo de 29/11/2026; yb − hk = −0,091 − 0,07 = −0,161): (−0,071; −0,161), (−0,071; −0,091), (0,026727; −0,091), (4,546; 2,814247) e gancho para baixo (4,546; 2,744247);
+    - N1 de y = c + ø/2 = 0,029 a 1,20 − 0,029 = 1,171, os pontos da rotina, com o pé numa ÚNICA dobra PARA BAIXO
+      dentro da V6, sem o trecho horizontal (pedidos do Eng. Rodrigo de 29/11/2026): inclinada até xa = −0,071,
+      z = −0,071 × 18/28 − 0,091 × √(1 + (18/28)²) = −0,1538244, gancho hk = 0,07 abaixo: (−0,071; −0,2238244),
+      (−0,071; −0,1538244), (4,546; 2,814247) e gancho para baixo (4,546; 2,744247);
     - N3 (negativa do pé): as pernas das pontas caem no mesmo s da N1 (xa = −0,071); cada N3 fica ao lado da N1 da
       mesma posição, (8 + 8)/2 + 1 (folga da corda das dobras) = 9 mm: y = 0,029 + 0,009 = 0,038; a última pelo
       outro lado, 1,171 − 0,009 = 1,162."""
     b = {x.id: x for x in e1.barras}
     assert len([k for k in b if k.startswith("N1#")]) == 9 and len([k for k in b if k.startswith("N3#")]) == 9
-    esperado = [(-0.071, -0.161), (-0.071, -0.091), (0.026727, -0.091), (4.546, 2.814247), (4.546, 2.744247)]
-    assert _plano(b["N1#1"].pontos) == pytest.approx(_plano([(s, 0.029, z) for s, z in esperado]), abs=1e-9)
+    esperado = [(-0.071, -0.2238244), (-0.071, -0.1538244), (4.546, 2.814247), (4.546, 2.744247)]
+    assert _plano(b["N1#1"].pontos) == pytest.approx(_plano([(s, 0.029, z) for s, z in esperado]), abs=1e-6)
     assert b["N1#9"].pontos[0][1] == pytest.approx(1.171)
     assert b["N3#1"].pontos[0] == pytest.approx((-0.071, 0.038, -0.099), abs=1e-9)
     assert b["N3#9"].pontos[0][1] == pytest.approx(1.162)

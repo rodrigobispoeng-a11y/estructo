@@ -100,3 +100,37 @@ def test_dois_cortadores_que_se_sobrepoem_contam_uma_vez():
     assert _volume(r) == pytest.approx(2.6, abs=1e-5)
     r2 = recortar_solido(peca, [b, a])                         # a ordem dos cortadores não muda o resultado
     assert r2.volume == pytest.approx(2.6, abs=1e-5)
+
+
+# P.12c-escada5: resto do Clipper no corte do lance de 17 cm da E1 do edifício-modelo pela viga de apoio, depois do
+# `CleanPolygon` de 2 µm (pontos em m, no plano do triângulo). O espinho de ~1 µm de largura perdeu a ponta e deixou
+# os vértices 3 e 4 a 0,19 µm e 0,55 µm do outro lado da aresta 7 → 0: laço que cruza a aresta, que o `triangular`
+# recusava («polígono não triangulável»).
+RESTO_E1_17CM = [(0.0, 0.0), (0.0, -0.202097), (3.885625, -2.699999), (3.907517, -2.699999), (4.081188, -2.820001),
+                 (4.072295, -2.820001), (4.124999, -2.853882), (4.124999, -2.850274)]
+
+
+def _shoelace(pts):
+    return 0.5 * sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
+                     for i in range(len(pts)))
+
+
+def test_resto_com_laco_de_meio_micrometro_triangula():
+    from estructo.geometria.recorte_malha import _triangular_pedaco
+    from estructo.geometria.triangulacao import triangular
+    with pytest.raises(ValueError):
+        triangular(RESTO_E1_17CM)
+    pedacos = _triangular_pedaco(RESTO_E1_17CM, [])
+    area = sum(abs(_shoelace([pl[a], pl[b], pl[c]])) for pl, tris in pedacos for a, b, c in tris)
+    # oráculo (à mão): a fórmula de Gauss no laço dá A_principal − A_laço (o laço gira ao contrário); o laço tem
+    # menos de 0,6 µm × 0,2 m ≈ 1,2·10⁻⁷ m², então a área triangulada é a de Gauss a menos de 10⁻⁶ m²
+    assert area == pytest.approx(abs(_shoelace(RESTO_E1_17CM)), abs=1e-6)
+    assert abs(_shoelace(RESTO_E1_17CM)) == pytest.approx(0.42242, abs=1e-5)
+
+
+def test_pedaco_que_ja_triangula_nao_muda():
+    from estructo.geometria.recorte_malha import _triangular_pedaco
+    from estructo.geometria.triangulacao import triangular
+    quadrado = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    furo = [(0.25, 0.25), (0.25, 0.75), (0.75, 0.75), (0.75, 0.25)]
+    assert _triangular_pedaco(quadrado, [furo]) == [triangular(quadrado, [furo])]

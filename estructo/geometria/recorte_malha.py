@@ -204,7 +204,8 @@ def _limpo(contorno) -> list:
     return _real(pyclipper.CleanPolygon(contorno, 2.0))
 
 
-def _pedacos(arvore) -> list[tuple[list, list]]:
+def _pedacos(arvore, limpar: bool = True) -> list[tuple[list, list]]:
+    limpo = _limpo if limpar else _real
     saida, pilha = [], list(arvore.Childs)
     while pilha:
         no = pilha.pop()
@@ -212,11 +213,11 @@ def _pedacos(arvore) -> list[tuple[list, list]]:
             continue
         furos = []
         for filho in no.Childs:
-            f = _limpo(filho.Contour)
+            f = limpo(filho.Contour)
             if len(f) >= 3:
                 furos.append(f)
             pilha.extend(filho.Childs)
-        contorno = _limpo(no.Contour)
+        contorno = limpo(no.Contour)
         if len(contorno) >= 3:
             saida.append((contorno, furos))
     return saida
@@ -290,6 +291,27 @@ def _somar(pc, caminho, papel) -> bool:
     return True
 
 
+def _triangular_pedaco(contorno, furos) -> list[tuple[list, list]]:
+    """(planta, triângulos) de cada pedaço simples de um resto do Clipper. O `CleanPolygon` de `_limpo` tira vértices
+    a menos de 2 µm da reta dos vizinhos e, num pedaço com espinho de largura ~1 µm (ponta de um corte quase rasante,
+    P.12c-escada5: o lance de 17 cm na viga de apoio), deixa um laço de ~0,5 µm que cruza outra aresta: o `triangular`
+    recusa. Só então o pedaço é refeito simples pela união do Clipper (NONZERO, StrictlySimple: o laço vira pedaço
+    próprio) e os fiapos saem; o pedaço que já triangula fica bit a bit como antes."""
+    try:
+        return [triangular(contorno, furos)]
+    except ValueError:
+        pass
+    pc = pyclipper.Pyclipper()
+    pc.StrictlySimple = True
+    for anel in (contorno, *furos):
+        _somar(pc, _int(anel), pyclipper.PT_SUBJECT)
+    saida = []
+    for c, fs in _pedacos(pc.Execute2(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO), limpar=False):
+        if not _fiapo(c, fs):
+            saida.append(triangular(c, fs))
+    return saida
+
+
 def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, cortadores: list
              ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """`M − (C1 ∪ C2 ∪ …)` de uma vez; None se nenhum cortador toca `M` (nada muda). As tampas saem da seção de `M`
@@ -344,12 +366,12 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
         for contorno, furos in resto:
             if _fiapo(contorno, furos):
                 continue
-            planta, tris = triangular(contorno, furos)
-            base = len(novos_pts)
-            for a, b in planta:
-                ponto(o + a * u + b * w)
-            for a, b, cc in tris:                          # anti-horário em (u, w): normal = u × w, a do triângulo
-                novos_tris.append((base + a, base + b, base + cc))
+            for planta, tris in _triangular_pedaco(contorno, furos):
+                base = len(novos_pts)
+                for a, b in planta:
+                    ponto(o + a * u + b * w)
+                for a, b, cc in tris:                      # anti-horário em (u, w): normal = u × w, a do triângulo
+                    novos_tris.append((base + a, base + b, base + cc))
     if not mudou:
         return None
     # 3. tampas nas faces dos cortadores
@@ -396,12 +418,12 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
             for contorno, furos in tampas:
                 if _fiapo(contorno, furos):
                     continue
-                planta, tris = triangular(contorno, furos)
-                base = len(novos_pts)
-                for a, b in planta:
-                    ponto(f.ponto + a * u + b * w)
-                for a, b, cc in tris:
-                    novos_tris.append((base + a, base + cc, base + b))      # normal −n: para dentro de C
+                for planta, tris in _triangular_pedaco(contorno, furos):
+                    base = len(novos_pts)
+                    for a, b in planta:
+                        ponto(f.ponto + a * u + b * w)
+                    for a, b, cc in tris:
+                        novos_tris.append((base + a, base + cc, base + b))  # normal −n: para dentro de C
                 for anel in (contorno, *furos):                              # 4. a linha de encontro
                     ini = len(novos_pts)
                     for a, b in anel:

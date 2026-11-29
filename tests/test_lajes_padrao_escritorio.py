@@ -1,4 +1,4 @@
-"""Padrão de armação de lajes maciças do escritório (prancha 016, D-960, 28/11/2026).
+"""Padrão de armação de lajes do escritório (prancha 016, D-960 maciça, D-961 capa da treliçada e da nervurada; 28/11/2026).
 
 Oráculos à mão (sem o código do Estructo):
 
@@ -150,3 +150,67 @@ def test_largura_da_faixa_fora_do_titulo_do_pilar():
             hi = fim - r0 * mm
             assert not any(c[k] < hi and c[k + 2] > lo and c[1 - k] < outro + alt * mm and c[3 - k] > outro - alt * mm
                            for c in caixas), doc.nome
+
+
+# --- capa da treliçada e da nervurada (D-961, 28/11/2026): a mesma série e o mesmo φ mínimo da prancha 016, que é
+# de laje treliçada (C/10, C/12, C/15, C/20, φ6,3 e φ8 nos negativos da capa) ---------------------------------------
+
+def _secao_trelicada():
+    from estructo.lajes import trelicada as tl
+    # h = 16 (capa 4 + EPS 12), intereixo 42, nervura 9 em cima e 12 embaixo; seção T por metro =
+    # (0,42·0,04 + (0,09 + 0,12)/2·0,12)/0,42 = (0,0168 + 0,0126)/0,42 = 0,070 m²/m
+    return tl.SecaoVigota(bw=0.09, bw_inferior=0.12, h=0.16, hf=0.04, bf=0.42, intereixo=0.42, area_por_metro=0.07)
+
+
+def test_negativo_da_capa_minimo_phi_63():
+    """Md = 0 (só a mínima): Tabela 19.1, borda, 0,67·ρmín·Ac = 0,67 × 0,15 % × 700 cm² = 0,7035 cm²/m (fck 25,
+    ρmín = 0,150 %, Tabela 17.3). s máx = mín(2h; 20) = 20 cm.
+    - TQS: φ5 → 0,19635/0,7035 = 27,9 → 20 cm → φ5 C/20;
+    - escritório: φ6,3 → 0,31172/0,7035 = 44,3 → 20 cm → φ6,3 C/20."""
+    from estructo.lajes import trelicada as tl
+    par_tqs = dm.ParametrosLaje(fck=25.0, cobrimento=0.025)
+    par_esc = dm.ParametrosLaje(fck=25.0, cobrimento=0.025, espacamentos=dm.SERIE_ESCRITORIO,
+                                bitola_minima_negativo=6.3)
+    c = tl.negativo(None, "x0", "x", 0.0, _secao_trelicada(), par_tqs)
+    assert c.as_min == pytest.approx(0.67 * 0.0015 * 700, rel=1e-6)
+    assert (c.bitola, c.espacamento) == (5.0, 0.20)
+    c = tl.negativo(None, "x0", "x", 0.0, _secao_trelicada(), par_esc)
+    assert (c.bitola, c.espacamento) == (6.3, 0.20)
+
+
+def test_negativo_da_capa_serie_para_baixo():
+    """Md = 10 kN·m/m → 4,2 kN·m por nervura (intereixo 42), seção retangular bw = 12 cm (a de baixo, mesa
+    tracionada), fcd = 25/1,4 = 17,857 MPa, fyd = 434,78 MPa (17.2.2, bloco retangular 0,8x com 0,85fcd):
+    0,85·17,857·0,12·0,8 = 1,4571 MN/m e Md = 1,4571·x·(d − 0,4x).
+    - TQS, φ5: d = 16 − 2,5 − 0,25 = 13,25 cm → 0,5829x² − 0,19307x + 0,0042 = 0 → x = 2,341 cm;
+      As = 0,0042/(434,78·(0,1325 − 0,4·0,02341)) = 0,7845 cm² por nervura = 1,868 cm²/m;
+      0,19635/1,868 = 10,5 → C/10;
+    - escritório, φ6,3: d = 16 − 2,5 − 0,315 = 13,185 cm → x = 2,354 cm; As = 0,7890 cm² por nervura =
+      1,879 cm²/m; 0,31172/1,879 = 16,6 → 16 cm → série para baixo → C/15."""
+    from estructo.lajes import trelicada as tl
+    par_tqs = dm.ParametrosLaje(fck=25.0, cobrimento=0.025)
+    par_esc = dm.ParametrosLaje(fck=25.0, cobrimento=0.025, espacamentos=dm.SERIE_ESCRITORIO,
+                                bitola_minima_negativo=6.3)
+    c = tl.negativo(None, "x0", "x", 10.0, _secao_trelicada(), par_tqs)
+    assert c.as_calc == pytest.approx(1.868, abs=0.001)
+    assert (c.bitola, c.espacamento) == (5.0, 0.10)
+    c = tl.negativo(None, "x0", "x", 10.0, _secao_trelicada(), par_esc)
+    assert c.as_calc == pytest.approx(1.879, abs=0.001)
+    assert (c.bitola, c.espacamento) == (6.3, 0.15)
+
+
+def test_pavimento_trelicada_e_nervurada_no_padrao_do_escritorio():
+    """Processamento com os critérios padrão: os negativos da capa da treliçada (caso da fatia 5) e da nervurada
+    (caso da fatia 6) saem com φ ≥ 6,3 e espaçamento da série (D-961)."""
+    from test_fatia_laje_nervurada import caso as caso_nervurada
+    from test_grelha_trelicada_s5a import _caso as caso_trelicada
+    proj, ed, _c, _l = caso_trelicada()
+    proj2, ed2 = caso_nervurada()[:2]
+    for p, e in ((proj, ed), (proj2, ed2)):
+        negs = []
+        for pav in e.pavimentos:
+            res = lp.processar_pavimento(p, e, pav.id)
+            negs += [q for x in res.lajes.values() if x.armacao for q in x.armacao.posicoes if q.face == dm.SUPERIOR]
+        assert negs
+        assert all(q.bitola >= 6.3 for q in negs)
+        assert all(round(q.espacamento * 100) in dm.SERIE_ESCRITORIO for q in negs if q.espacamento)

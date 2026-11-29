@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 from estructo.desenho import camadas as cm
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Nível TQS", "Camada no CAD", "Cor (ACI)", "Campo 3")
 # Cores padrão 1 a 9 do AutoCAD; as demais aparecem só pelo número.
@@ -34,7 +35,7 @@ class Aba(QWidget):
         nota = QLabel(NOTAS[tipo] + " O campo 3 é guardado como veio; o significado ainda não foi "
                       "confirmado.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.resumo = QLabel()
         self.resumo.setObjectName(f"resumo_{tipo}")

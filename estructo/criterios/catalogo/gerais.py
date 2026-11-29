@@ -65,6 +65,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
                                                    "dimensionamento de vigas", "dimensionamento de pilares",
                                                    "dimensionamento de sapatas")),
+    # D-375 (rodada R1 da ponte TQS × Estructo, 29/11/2026): área das cargas distribuídas da laje, como o TQS
+    DefinicaoCriterio("cargas_area_laje", "Cargas distribuídas da laje: área em que se aplicam", "Cargas",
+                      "Entre as faces das vigas e pilares (TQS)", 0.0, 0.0, "adimensional",
+                      "TQS: AREA da laje no LDF, entre as faces (D-375, D-373 «manter como o TQS»)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
+                                                   "dimensionamento de vigas", "dimensionamento de pilares",
+                                                   "dimensionamento de sapatas"),
+                      tipo="escolha", opcoes=("Entre as faces das vigas e pilares (TQS)",
+                                              "Contorno da laje (eixos das vigas)")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

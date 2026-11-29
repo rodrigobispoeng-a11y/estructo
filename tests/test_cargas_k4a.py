@@ -20,6 +20,9 @@ from estructo.modelo import comandos as cmd
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 
+# D-375: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
+pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
+
 
 def _caso(repeticoes=1):
     ed = Edificio("Cargas", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),

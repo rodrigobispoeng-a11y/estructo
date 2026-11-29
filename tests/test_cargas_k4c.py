@@ -13,6 +13,9 @@ from estructo_ui.janelas.somatorio_cargas import AVISO_TQS, JanelaSomatorioCarga
 
 from test_cargas_k4a import _caso
 
+# D-375: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
+pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
+
 TF = 9.80665
 
 

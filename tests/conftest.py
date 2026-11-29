@@ -323,3 +323,21 @@ def mouse_solto_ao_fim():
             QTest.mouseRelease(alvo, botao)
     alvo.close()
     alvo.deleteLater()
+
+
+@pytest.fixture
+def area_de_carga_nos_eixos(monkeypatch):
+    """D-375: os oráculos à mão escritos antes da regra do TQS tomam a carga distribuída da laje no contorno nos eixos
+    das vigas (critério `cargas_area_laje` = «Contorno da laje»). Os módulos com esses oráculos usam esta fixture
+    (`pytestmark`), sem mudar o oráculo; a regra entre as faces tem o próprio teste (test_cargas_area_entre_faces)."""
+    from estructo.cargas import somatorios as som
+    monkeypatch.setattr(som, "area_entre_faces", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def vigas_pela_grelha(monkeypatch):
+    """D-376: os oráculos e as geometrias de armadura escritos antes da troca tomam os esforços das vigas da grelha do
+    pavimento (critério `vigas_esforcos` = «Grelha do pavimento»). Os módulos com eles usam esta fixture (`pytestmark`);
+    as vigas pelo pórtico têm o próprio teste (test_vigas_esforcos_portico)."""
+    from estructo.vigas import processamento as pv
+    monkeypatch.setattr(pv, "esforcos_do_portico", lambda projeto, edificio: False)

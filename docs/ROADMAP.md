@@ -1371,9 +1371,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       (29/11/2026): `aplicacoes/escada_lisa_dimensionamento.py`; bitolas e espaçamentos pelo `esc:dim-lance` da rotina
       de escadas com os As do motor; arranjo «calculado» refeito ao atualizar do modelo, ajuste à mão mantido; partida
       com a extensão calculada no lugar de 1/4 do vão; avisos na Central; correção: Es em kN/cm² na flecha (D-891 item 9)
-    - [ ] P.12c-escada5 E1 do edifício-modelo com h = 17 cm (decisão do Eng. Rodrigo, 29/11/2026; com 12 cm a flecha
+    - [x] P.12c-escada5 E1 do edifício-modelo com h = 17 cm (decisão do Eng. Rodrigo, 29/11/2026; com 12 cm a flecha
       não atende). Antes: corrigir o recorte dos encontros 3D (`recorte_malha.subtrair` gera contorno não triangulável
-      com a escada de 17 cm) e fixar h = 0,12 nas fixtures de oráculo à mão da E1
+      com a escada de 17 cm) e fixar h = 0,12 nas fixtures de oráculo à mão da E1. FEITO (29/11/2026): o resto do
+      Clipper com laço de µm é refeito simples antes de triangular (`_triangular_pedaco`); E1 com ø10 C/10, flecha
+      1,47 cm ≤ 1,80 cm
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,

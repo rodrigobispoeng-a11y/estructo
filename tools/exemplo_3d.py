@@ -232,6 +232,7 @@ def completar_recursos_recentes(e):
     v_topo = next(v for v in tipo.vigas if v.nome == "V7")
     campos = esc.parametros_por_dois_pontos(e, tipo.id, pe, topo)
     escada = Escada("E1", **campos)
+    escada.espessura = 0.17             # P.12c-escada5 (Eng. Rodrigo, 29/11/2026): com 12 cm a flecha não atende
     escada.apoios = [ApoioEscada(v_pe.id, "Viga", "Início", "Articulada"),
                      ApoioEscada(v_topo.id, "Viga", "Fim", "Articulada")]
     tipo.escadas.append(escada)

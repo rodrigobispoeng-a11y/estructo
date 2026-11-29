@@ -24,6 +24,8 @@ def _modelo():
     from tools.exemplo_3d import projeto_exemplo
     e = projeto_exemplo().edificios[0]
     pav = next(p for p in e.pavimentos if p.escadas)
+    # oráculo à mão com h = 12 cm; a E1 do modelo tem 17 cm desde a P.12c-escada5 (29/11/2026)
+    pav.escadas[0].espessura = 0.12
     return e, pav, pav.escadas[0]
 
 

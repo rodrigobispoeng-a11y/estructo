@@ -15,7 +15,10 @@ from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, texto_chamada
 def _e1():
     from tools.exemplo_3d import projeto_exemplo
     e = projeto_exemplo().edificios[0]
-    return next(s for p in e.pavimentos for s in p.escadas)
+    esc = next(s for p in e.pavimentos for s in p.escadas)
+    # oráculo à mão com h = 12 cm; a E1 do modelo tem 17 cm desde a P.12c-escada5 (29/11/2026)
+    esc.espessura = 0.12
+    return esc
 
 
 @pytest.fixture(scope="module")

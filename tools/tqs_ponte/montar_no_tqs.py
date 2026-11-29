@@ -299,6 +299,7 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
 
 # categoria de rugosidade da NBR 6123 como o TQS guarda (I..V = 1..5): o CARRPOR.DAT que o próprio TQS gravou no
 # Mod-Padrão (categoria IV) traz 4; com 0..3 a rodada base de 29/11/2026 saiu na III (CARRPOR «3 // Rugosidade»)
+FORMA_CATALOGO_TQS = ("Atex", "Atex 800 Capa 5 H 25")   # D-992: existe no FABNER.DAT do modelo-padrão (29/11/2026)
 RUGOSIDADE_TQS = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 
 
@@ -453,6 +454,16 @@ class Montador:
         capa, altura e enchimento. Bidirecional = SLABTYPE_NERVUR; numa direção só, a outra fica zerada."""
         M = self.M
         geo.type = M.SLABTYPE_NERVUR
+        # Sem fôrma do catálogo o TQS ignora a altura e a nervura de cima (HN 0 e LS 0 no LDF, «laje nervurada com
+        # dados incompletos» no FXFORMAS; rodada da parte 2, 29/11/2026). Como no exemplo oficial TSTMODEL2, carrega
+        # uma fôrma do FABNER.DAT DO EDIFÍCIO logo depois do tipo; as medidas do Estructo vêm por cima. D-992: o TQS
+        # fica com a inércia tabelada da fôrma do catálogo (INER do LDF), escolhida a mais parecida.
+        fab, forma = n.get("catalogo_tqs") or FORMA_CATALOGO_TQS
+        if geo.LoadManufacturer(fab, forma) != 0:
+            raise RuntimeError(f"fôrma «{forma}» de {fab} não está no FABNER.DAT do edifício; escolha outra do "
+                               f"catálogo do edifício (D-992)")
+        self.log(f"  nervurada: fôrma do catálogo do TQS «{forma}» ({fab}), medidas do Estructo por cima; INER "
+                 f"tabelado da fôrma (D-992)")
         geo.thickness = n["capa"] + n["altura"]
         geo.ribbedTopping, geo.ribHeight, geo.ribbedFill = n["capa"], n["altura"], n["enchimento"]
         (lnx, dnx, lsx), (lny, dny, lsy) = n["x"], n["y"]

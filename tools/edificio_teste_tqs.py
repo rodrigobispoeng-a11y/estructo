@@ -35,7 +35,7 @@ from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto, arquiv
 from estructo.modelo.elementos import (
     CargaAplicada, Laje, Pilar, Viga, definir_abas, definir_forma, sincronizar_lances,
 )
-from estructo.geometria.solidos import faixa_viga
+from estructo.geometria.solidos import contorno_do_pilar, faixa_viga
 from estructo.modelo.elementos import NervuraLaje
 from estructo.modelo.enchimentos import CriteriosDistribuicao, distribuir
 from estructo.modelo.formas_nervura import FormaNervura
@@ -74,8 +74,11 @@ def _nervurada(e, pav) -> Laje:
     internos = [(x, YS[1]) for x in XS[1:-1]]
     capiteis = [_retangulo(x - CAPITEL, y - CAPITEL, x + CAPITEL, y + CAPITEL) for x, y in internos]
     vigas = [faixa_viga(v.pontos[0], v.pontos[-1], v.b) for v in pav.vigas]
+    # pilares do pavimento como obstáculos (rodada da parte 2, 29/11/2026: sem eles, dois vazios invadiam o P10 em
+    # 0,25 cm e o TQS recusou as fôrmas)
+    pilares = [contorno_do_pilar(p, lc) for p in e.pilares for lc in p.lances if lc.pavimento_id == pav.id]
     vazios = distribuir(contorno, FORMA_TESTE, 0.0, CriteriosDistribuicao(afastamento_borda=0.05),
-                        furos=[FURO, SHAFT, *capiteis], vigas=vigas)
+                        furos=[FURO, SHAFT, *capiteis], vigas=vigas, pilares=pilares)
     laje = Laje("L1", tipo="Nervurada", contorno=contorno, espessura=CAPA + FORMA_TESTE.altura, furos=[FURO, SHAFT])
     laje.nervura = NervuraLaje(FORMA_TESTE, CAPA, 0.0, 0.0, vazios, capiteis)
     return _cargas(laje)

@@ -122,6 +122,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             avisos.append(f"{pav.nome}, {laje.nome}: laje sem contorno fica fora")
             continue
         nervura = _nervura(laje) if laje.tipo == "Nervurada" and laje.nervura is not None else None
+        if nervura is not None:
+            _vazios_fora_dos_pilares(edificio, pav, laje, nervura, avisos)
         if laje.tipo != "Maciça" and nervura is None:
             avisos.append(f"{pav.nome}, {laje.nome}: laje {laje.tipo.lower()} sai como maciça de {_cm(laje.espessura):g} cm")
         por_caso: dict[str, float] = {}
@@ -181,6 +183,32 @@ def _nervura(laje) -> dict[str, Any]:
     return {"capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": round(float(n.angulo), 6),
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "x": x, "y": y, "forma": f.nome,
             "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3]}
+
+
+def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[str]) -> None:
+    """O TQS recusa fôrma que invade pilar («Esta forma está em posição inválida», e o FXEXTME para; rodada da parte 2,
+    29/11/2026: dois vazios de 50,5 cm invadiam o P10 em 0,25 cm). O vazio que toca a seção de um pilar do pavimento
+    (retângulo envolvente da seção, conservador para seção girada ou circular) sai da ida, com aviso."""
+    caixas = []
+    for p in edificio.pilares:
+        for lc in p.lances:
+            if lc.pavimento_id == pav.id:
+                c = solidos.contorno_do_pilar(p, lc)
+                caixas.append((p.nome, min(q[0] for q in c), min(q[1] for q in c),
+                               max(q[0] for q in c), max(q[1] for q in c)))
+    tol = 1e-6
+    ficam = []
+    for v in nervura["vazios"]:
+        cx, cy = v["centro"][0] / 100.0, v["centro"][1] / 100.0                 # cm → m
+        mx, my = v["dx"] / 200.0, v["dy"] / 200.0                                 # meia medida, cm → m
+        toca = [n for n, x0, y0, x1, y1 in caixas
+                if cx - mx < x1 - tol and cx + mx > x0 + tol and cy - my < y1 - tol and cy + my > y0 + tol]
+        if toca:
+            avisos.append(f"{pav.nome}, {laje.nome}: vazio em ({cx:g}; {cy:g}) toca o pilar {toca[0]} e fica fora "
+                          f"(o TQS recusa fôrma sobre pilar)")
+        else:
+            ficam.append(v)
+    nervura["vazios"] = ficam
 
 
 def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:

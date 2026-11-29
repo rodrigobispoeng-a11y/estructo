@@ -532,6 +532,12 @@ def test_nervurada_furo_e_capitel_vao_ao_tqs():
                         SLABTYPE_MACICA=0, SLABTYPE_NERVUR=1, TPLOAD_CARLAJ=1)
     mt.Montador(None, M, log=lambda s: None).modelo([op for op in ops if op[0] in ("laje", "furo", "capitel")])
     assert ("mod.floors.GetFloor.current.floorSlabData.slabGeometry.type", "=", 1) in log
+    # D-992: fôrma do catálogo do edifício logo depois do tipo (sem ela o TQS zera HN e LS), medidas por cima
+    i_tipo = log.index(("mod.floors.GetFloor.current.floorSlabData.slabGeometry.type", "=", 1))
+    i_cat = log.index(("mod.floors.GetFloor.current.floorSlabData.slabGeometry.LoadManufacturer",
+                       mt.FORMA_CATALOGO_TQS))
+    i_hn = log.index(("mod.floors.GetFloor.current.floorSlabData.slabGeometry.ribHeight", "=", 25.0))
+    assert i_tipo < i_cat < i_hn
     assert ("mod.floors.GetFloor.current.floorSlabData.slabGeometry.averageSizeX", "=", 50.5) in log
     moldes = [c[1] for c in log if len(c) == 2 and c[0].endswith("create.CreateSlabMould")]
     assert [m[1:] for m in moldes] == [(150.0, 150.0), (330.0, 150.0)]
@@ -541,3 +547,28 @@ def test_nervurada_furo_e_capitel_vao_ao_tqs():
     assert [c[1] for c in log if len(c) == 2 and c[0] == "pol.Enter"][:5] == [(200.0, 200.0), (250.0, 200.0),
                                                                              (250.0, 250.0), (200.0, 250.0),
                                                                              (200.0, 200.0)]
+
+
+def test_vazio_que_toca_pilar_fica_fora_da_ida():
+    """Rodada da parte 2 (29/11/2026): o TQS recusa fôrma sobre pilar («posição inválida», FXEXTME). Oráculo à mão:
+    pilar 30 × 30 centrado em (20; 5) ocupa x de 19,85 a 20,15; vazio de 50,5 cm centrado em (19,60; 4,70) vai até
+    x = 19,60 + 0,2525 = 19,8525 > 19,85 (invade 0,25 cm) e sai; o de (19,00; 4,70) vai até 19,2525 e fica."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje, Pilar, VazioLaje, sincronizar_lances
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    forma = FormaNervura("T60", "teste", "bidirecional", 0.25, 0.60, 0.48, 0.53, 0.60, 0.48, 0.53)
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    e = Edificio("N", pavimentos=[fund, tipo])
+    p = Pilar("P10", x=20.0, y=5.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id)
+    sincronizar_lances(e, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.30, 0.30
+    e.pilares.append(p)
+    laje = Laje("L1", tipo="Nervurada", contorno=[(0, 0), (20, 0), (20, 10), (0, 10)], espessura=0.30)
+    laje.nervura = NervuraLaje(forma, 0.05, 0.0, 0.0, [VazioLaje((19.60, 4.70)), VazioLaje((19.00, 4.70))], [])
+    tipo.lajes.append(laje)
+    pac = ida.pacote(e)
+    n = pac["plantas"][1]["lajes"][0]["nervura"]
+    assert [v["centro"] for v in n["vazios"]] == [[1900.0, 470.0]]
+    assert any("toca o pilar P10" in a for a in pac["avisos"])

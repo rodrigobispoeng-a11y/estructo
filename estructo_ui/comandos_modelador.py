@@ -89,6 +89,7 @@ class ComandosModelador:
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
+        r.definir_acao("bim.conferir_forma_tqs", self.conferir_forma_tqs)         # T.4 (29/11/2026)
         r.definir_acao("bim.trazer_tqs", self.trazer_do_tqs)                     # T.11f (27/11/2026)
         r.definir_acao("bim.comparar_tqs", self.comparar_tqs)      # T.12a (26/11/2026)
         # lote 4: Lajes
@@ -677,6 +678,29 @@ class ComandosModelador:
         lido, _nome, fck = pedido
         res = self._conferir_montagem(e, lido, fck)
         return res is not None and res.confere
+
+    def conferir_forma_tqs(self) -> bool:
+        """TQS › Conferir a fôrma (T.4d): lê a pasta do edifício do TQS (a janela do Importar do TQS) e compara a fôrma
+        de cada planta (`FOR<nnnn>.DXF`) com o pavimento de mesmo nome do edifício de trabalho (`tqs.formas_dxf`).
+        Mostra as diferenças na janela de consulta; True quando todas as plantas com DXF conferem. Não grava nada."""
+        from estructo.tqs.formas_dxf import TOLERANCIA_M, conferir_pasta
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir a fôrma: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        pedido = self.pedir_importacao_tqs(e.fck)
+        if pedido is None:
+            return False
+        lido, _nome, _fck = pedido
+        linhas = conferir_pasta(e, lido)
+        confere = (any(t.endswith("mm)") and ": confere" in t for _p, t in linhas)
+                   and all(": confere" in t or t.startswith("sem FOR") for _p, t in linhas))
+        nota = (f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. Fôrma do Estructo pelas figuras da planta "
+                f"(ocorrência 1); posição com tolerância provisória de {TOLERANCIA_M * 1000:g} mm (D-798). Planta sem "
+                "DXF: gerar a fôrma em DXF no TQS para conferir.")
+        self.mostrar_consulta(f"Conferir a fôrma com o TQS: {e.nome}", linhas, nota)
+        return confere
 
     def _conferir_montagem(self, e, lido, fck):
         """A conferência de um edifício do TQS já lido (`EdificioPasta`) contra `e`, mostrada na janela de consulta."""

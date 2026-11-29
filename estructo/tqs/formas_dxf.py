@@ -4,7 +4,8 @@ Camadas do DXF de fôrmas do TQS V22 (pelo `LAYERST.DAT` da planta; conferidas n
 conferência, fora do repositório), em cm:
 - contornos dos pilares: PILARES (passa), PILMOR (morre), PILNASC (nasce), em polilinha fechada ou círculo;
 - nome e seção do pilar: NOMEPIL e DIMPIL (a seção logo abaixo do nome, «19/30»);
-- nome e seção da viga: NOMEVIGA e DIMVIGA (uma seção por trecho, junto do eixo).
+- nome e seção da viga: NOMEVIGA e DIMVIGA (uma seção por trecho, junto do eixo; o desnível do topo logo abaixo);
+- nome da laje: NOMELAJE; espessura («h=16») e desnível do topo («-17») abaixo do nome: DIMLAJE.
 
 A comparação usa as figuras da planta do Estructo (`planta.figuras_da_planta`), as mesmas da tela e do DXF de fôrmas.
 Tolerância de posição PROVISÓRIA (D-798): 1 mm.
@@ -23,6 +24,8 @@ DISTANCIA_SECAO_PILAR = 0.50    # m: a seção (DIMPIL) logo abaixo do nome (18 
 FOLGA_ETIQUETA = 0.30           # m: etiqueta perto de um cruzamento pode ser da viga do lado
 DISTANCIA_PAREAMENTO = 0.50     # m: centro de um contorno diferente que ainda é o do mesmo pilar
 CM = 0.01
+CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE")
+DISTANCIA_DIM_LAJE = 1.50       # m: «h=16» e o desnível abaixo do nome da laje (20 e 55 cm no FOR0004, 1,07 m no FOR0006)
 
 
 @dataclass(frozen=True)
@@ -34,7 +37,7 @@ class FormasTQS:
 
 @dataclass(frozen=True)
 class Diferenca:
-    tipo: str               # "pilar" ou "viga"
+    tipo: str               # "pilar", "viga" ou "laje"
     elemento: str           # nome
     mensagem: str
 
@@ -56,7 +59,7 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
         elif camada in CAMADAS_PILAR and tipo == "CIRCLE":
             c = e.dxf.center
             circulos.append((camada, (c[0] * CM, c[1] * CM), e.dxf.radius * CM))
-        elif tipo in ("TEXT", "MTEXT") and camada in ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA"):
+        elif tipo in ("TEXT", "MTEXT") and camada in CAMADAS_TEXTO:
             texto = e.plain_text().strip()          # «%%c30» do TEXT vira «Ø30», como no Estructo
             p = e.dxf.insert
             textos.setdefault(camada, []).append((texto, (p[0] * CM, p[1] * CM)))
@@ -97,17 +100,18 @@ def _texto_desniveis(viga) -> str:
 
 
 def nomes_na_forma(planta_ldf) -> tuple[dict[str, str], set[str]]:
-    """Pelo LDF da planta: o nome que a fôrma do TQS escreve em cada viga com título (`V901 'PAR1'` → «PAR1», as
-    cortinas do Guilherme-Anna) e as vigas fictícias (`FIC`), que a fôrma não nomeia."""
-    titulos = {v.nome: v.titulo for v in planta_ldf.vigas if v.titulo}
+    """Pelo LDF da planta: o nome que a fôrma do TQS escreve em cada viga ou pilar com título (`V901 'PAR1'` → «PAR1»,
+    as cortinas do Guilherme-Anna; `P901 'PB1'`, os pilaretes da fundação) e as vigas fictícias (`FIC`), que a fôrma
+    não nomeia."""
+    titulos = {x.nome: x.titulo for x in (*planta_ldf.vigas, *planta_ldf.pilares) if x.titulo}
     return titulos, {v.nome for v in planta_ldf.vigas if v.ficticia}
 
 
 def comparar(edificio, pavimento_id: str, formas: FormasTQS, tol: float = TOLERANCIA_M,
              titulos: dict[str, str] | None = None, ficticias: set[str] = frozenset()) -> list[Diferenca]:
     """As diferenças da planta do Estructo (ocorrência 1) com a fôrma do TQS: contorno e situação de cada pilar, nome e
-    seção dos pilares, nome, seção e desnível das vigas. `titulos` e `ficticias` vêm de `nomes_na_forma` (o Estructo
-    guarda o número do LDF). Vazio = as duas fôrmas conferem."""
+    seção dos pilares, nome, seção e desnível das vigas, nome, espessura e desnível das lajes (T.4b). `titulos` e
+    `ficticias` vêm de `nomes_na_forma` (o Estructo guarda o número do LDF). Vazio = as duas fôrmas conferem."""
     from estructo import planta
     from estructo.geometria import poligonos as pg
     figs = [f for f in planta.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
@@ -168,7 +172,7 @@ def comparar(edificio, pavimento_id: str, formas: FormasTQS, tol: float = TOLERA
     # nomes e seções dos pilares
     nomes_tqs = formas.textos.get("NOMEPIL", [])
     dims = formas.textos.get("DIMPIL", [])
-    por_nome = {f.nome: f for f in pilares}
+    por_nome = {(titulos or {}).get(f.nome, f.nome): f for f in pilares}
     for nome, p in nomes_tqs:
         f = por_nome.get(nome)
         if f is None:
@@ -213,4 +217,98 @@ def comparar(edificio, pavimento_id: str, formas: FormasTQS, tol: float = TOLERA
             secoes = _secoes_da_viga(v)
             saida.append(Diferenca("viga", v.nome, f"{v.nome}: seção {', '.join(sorted(secoes))} no Estructo × {sec} "
                                    f"no TQS (etiqueta em ({p[0]:.2f}; {p[1]:.2f}) m)"))
+    saida += _comparar_lajes(edificio, pav, formas, titulos)
+    return saida
+
+
+def _comparar_lajes(edificio, pav, formas: FormasTQS, titulos: dict[str, str]) -> list[Diferenca]:
+    """T.4b: cada nome de laje da fôrma do TQS (NOMELAJE) contra a laje do Estructo de mesmo nome (ou título): o nome
+    dentro do contorno, a espessura («h=16», cm) e o desnível do topo («-17» = 17 cm abaixo; `Laje.rebaixo` positivo
+    para baixo), os dois lidos do DIMLAJE logo abaixo do nome. Laje do Estructo sem nome na fôrma também sai.
+    Escadas e patamares que viraram `Escada` contam pelo nome, em qualquer planta do edifício (a E1 do Guilherme-Anna
+    está no Térreo e aparece também na fôrma do Subsolo). Cada texto do DIMLAJE é do nome mais próximo acima dele
+    (até 30 cm para o lado e `DISTANCIA_DIM_LAJE` abaixo): no FOR0006 o «-127» da L402 está 1,07 m abaixo."""
+    from estructo.geometria import poligonos as pg
+    saida: list[Diferenca] = []
+    nomes = formas.textos.get("NOMELAJE", [])
+    if not nomes:
+        return saida
+    lajes = {titulos.get(x.nome, x.nome): x for x in pav.lajes}
+    escadas = {x.nome for p in edificio.pavimentos for x in getattr(p, "escadas", [])}
+    dono: dict[int, list[str]] = {}
+    for t, q in formas.textos.get("DIMLAJE", []):
+        acima = [(p[1] - q[1], k) for k, (_n, p) in enumerate(nomes)
+                 if p[1] > q[1] and abs(p[0] - q[0]) <= 0.30 and p[1] - q[1] <= DISTANCIA_DIM_LAJE]
+        if acima:
+            dono.setdefault(min(acima)[1], []).append(t)
+    for k, (nome, p) in enumerate(nomes):
+        laje = lajes.get(nome)
+        if laje is None:
+            if nome not in escadas:
+                saida.append(Diferenca("laje", nome, f"{nome}: laje da fôrma do TQS que não está na planta do Estructo"))
+            continue
+        if len(laje.contorno) >= 3 and pg.ponto_no_poligono(p, [tuple(q) for q in laje.contorno]) == pg.FORA:
+            saida.append(Diferenca("laje", nome, f"{nome}: nome da fôrma do TQS em ({p[0]:.2f}; {p[1]:.2f}) m fora do "
+                                   "contorno da laje do Estructo"))
+        abaixo = [t.replace(" ", "") for t in dono.get(k, [])]
+        for t in abaixo:
+            if t.lower().startswith("h="):
+                h_tqs = t[2:]
+                h = f"{laje.espessura * 100:g}"
+                if h_tqs != h:
+                    saida.append(Diferenca("laje", nome, f"{nome}: espessura {h} cm no Estructo × h={h_tqs} no TQS"))
+            elif _desnivel_cm(t) is not None and _desnivel_cm(t) != round(-laje.rebaixo * 100):
+                saida.append(Diferenca("laje", nome, f"{nome}: desnível {round(-laje.rebaixo * 100):g} cm no Estructo × "
+                                       f"{t} cm no TQS"))
+        if not any(t.lower().startswith("h=") for t in abaixo):
+            saida.append(Diferenca("laje", nome, f"{nome}: espessura sem «h=» junto do nome na fôrma do TQS; não "
+                                   "conferida"))
+        if not any(_desnivel_cm(t) is not None for t in abaixo) and abs(laje.rebaixo) > 0.005:
+            saida.append(Diferenca("laje", nome, f"{nome}: desnível {round(-laje.rebaixo * 100):g} cm no Estructo sem "
+                                   "indicação na fôrma do TQS"))
+    for nome in sorted(set(lajes) - {t for t, _p in nomes}):
+        saida.append(Diferenca("laje", nome, f"{nome}: laje sem nome na fôrma do TQS"))
+    return saida
+
+
+def dxf_da_planta(pasta_planta: str | Path) -> Path | None:
+    """O DXF de fôrmas da planta do TQS (`FOR<nnnn>.DXF`, o primeiro em ordem de nome), ou None."""
+    pasta = Path(pasta_planta)
+    if not pasta.is_dir():
+        return None
+    achados = sorted(p for p in pasta.iterdir() if p.is_file() and p.suffix.upper() == ".DXF"
+                     and p.stem.upper().startswith("FOR") and p.stem[3:].isdigit())
+    return achados[0] if achados else None
+
+
+def conferir_pasta(edificio, lido, fator_tf_kn: float = 9.80665) -> list[tuple[str, str]]:
+    """T.4d: cada planta do edifício do TQS (`EdificioPasta`) com DXF de fôrmas, contra o pavimento de mesmo nome do
+    edifício do Estructo. Linhas (planta, texto) para a janela de consulta: as diferenças, «confere» ou o motivo de
+    não conferir. Só lê a pasta do TQS."""
+    import ezdxf
+
+    from estructo.tqs.ldf import ler_ldf
+    saida: list[tuple[str, str]] = []
+    pavs = {p.nome: p for p in edificio.pavimentos}
+    for pl in lido.plantas:
+        pav = pavs.get(pl.nome)
+        dxf = dxf_da_planta(Path(pl.ldf).parent)
+        if dxf is None:
+            saida.append((pl.nome, "sem FOR<nnnn>.DXF na pasta da planta (gerar a fôrma em DXF no TQS); não conferida"))
+            continue
+        if pav is None:
+            saida.append((pl.nome, f"{dxf.name}: planta sem pavimento de mesmo nome no edifício; não conferida"))
+            continue
+        try:
+            titulos, ficticias = nomes_na_forma(ler_ldf(Path(pl.ldf).read_bytes(), fator_tf_kn, tolerante=True))
+        except (OSError, ValueError):
+            titulos, ficticias = {}, set()             # sem o LDF, os nomes sem título; as diferenças mostram o resto
+        try:
+            difs = comparar(edificio, pav.id, ler_formas(dxf), titulos=titulos, ficticias=ficticias)
+        except (OSError, ValueError, ezdxf.DXFError) as erro:
+            saida.append((pl.nome, f"{dxf.name}: não lido ({erro})"))
+            continue
+        if not difs:
+            saida.append((pl.nome, f"{dxf.name}: confere (tolerância provisória {TOLERANCIA_M * 1000:g} mm)"))
+        saida += [(pl.nome, d.mensagem) for d in difs]
     return saida

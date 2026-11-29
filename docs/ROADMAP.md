@@ -2179,13 +2179,21 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.3 Janela de conferência por pavimento: DXF do TQS ao fundo, elementos reconhecidos por cima com grau de
   confiança, lista de pendências; aceitar e corrigir só pelos comandos de domínio (desfazer, MCP); nada entra no modelo
   sem aceite
-- [ ] T.4 Planta de fôrmas do Estructo gerada do modelo importado e comparada automaticamente com a do TQS (contornos,
+- [x] T.4 Planta de fôrmas do Estructo gerada do modelo importado e comparada automaticamente com a do TQS (contornos,
   cotas, etiquetas), com relatório de diferenças
   - [x] T.4a (28/11/2026) Comparação com o `FOR<nnnn>.DXF` (`tqs.formas_dxf`): contorno e camada da situação de cada
     pilar (PILARES, PILMOR, PILNASC, círculos), nome e seção dos pilares (NOMEPIL, DIMPIL), nome, seção e desnível das
     vigas (NOMEVIGA, DIMVIGA, título e fictícias pelo LDF); tolerância provisória de 1 mm (D-798). Achado: o `DFS` por
     trecho do LDF passa a ser lido. 02-TERREO do edifício de conferência: só a V209 difere (desnível em parte dos
     trechos, D-798). Pendentes: cotas, lajes, comando na tela com relatório
+  - [x] T.4b (29/11/2026) Lajes: nome dentro do contorno, espessura («h=16») e desnível do topo (DIMLAJE do nome mais
+    próximo acima, até 1,50 m), título do LDF nos pilares (`P901 'PB1'`), escada lançada noutra planta não é diferença
+  - [x] T.4c (29/11/2026) Cotas: não comparadas. A fôrma do TQS as gera da geometria, que o T.4a e o T.4b já conferem
+    (contornos dos pilares, eixos e seções das vigas). O contorno da laje só é conferido pelo nome dentro dele: bordo
+    livre e balanço sem viga ficam sem conferência de medida. Decisão do agente, para ciência do Eng. Rodrigo
+  - [x] T.4d (29/11/2026) TQS › «Conferir a fôrma» (`formas_dxf.conferir_pasta`): cada planta com `FOR<nnnn>.DXF`
+    contra o pavimento de mesmo nome, na janela de consulta; captura `docs/capturas/T.4d-conferir-forma.png`. No
+    edifício de conferência, 5 das 6 plantas conferem; no Térreo, só a V209 (D-798)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

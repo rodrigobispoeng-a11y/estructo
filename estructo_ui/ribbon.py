@@ -589,6 +589,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                            _g("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
                                               palavras=("TQS", "esforços", "reações", "As", "estribos",
                                                         "envoltória", "VGESFS", "RELGER", "LISPIL", "pilares")))),
+                          # T.4 (29/11/2026): a fôrma do edifício × o FOR<nnnn>.DXF de cada planta do TQS
+                          GrupoRibbon("Conferência", (_g("bim.conferir_forma_tqs", "Conferir a fôrma",
+                                                         "conferir_forma_tqs",
+                                                         palavras=("TQS", "fôrma", "FOR", "DXF", "pilares", "vigas",
+                                                                   "lajes", "desnível", "seção")),)),
                           # T.11c (27/11/2026, D-657): ida à V22 pelo DWG de fôrmas e roteiro de lançamento
                           GrupoRibbon("Para o TQS", (_g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
                                                         palavras=("TQS", "exportar", "roteiro", "lançamento",

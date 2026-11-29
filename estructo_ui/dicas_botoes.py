@@ -203,6 +203,9 @@ DICAS_BOTOES = {
                       "confere a montagem e abre a comparação de resultados já nele.",
     "bim.conferir_montagem_tqs": "Lê a pasta do edifício montado no TQS e confere, com folga de 1 mm, se as plantas, "
                                  "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
+    "bim.conferir_forma_tqs": "Lê a pasta do edifício do TQS e compara a fôrma de cada planta (FOR<nnnn>.DXF) com a "
+                              "deste edifício: contornos e nomes dos pilares, seções e desníveis das vigas, espessuras "
+                              "e desníveis das lajes. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "
                         "Estructo, por bitola.",
     "bim.comparar_tqs": "Compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo: vigas "

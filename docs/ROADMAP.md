@@ -442,6 +442,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   na grelha (contrato, solver, cargas, tela)
 - [x] S.3f Flexibilização P1 no pórtico (D-183, D1-1): trecho de 0,10 m na ponta da viga com
   I = 0,75·Leqv·Capo³/12·Σ(1/L)/REDMOL·(E_grelha/E_pórtico), Leqv com o LEPMOV
+- [x] S.3h Pilar poligonal sem regra medida (L, U girado, viga inclinada num pilar que não é retângulo) no global: mola
+  G7 da grelha e trecho P1 do pórtico pelo retângulo Capo × Lapo das cordas no apoio (hipótese D-375, a conferir no
+  CT-D6 com o GREFOR.LST e o .POR do TQS)
 - [x] S.3g Opções de modelo da análise nos critérios (regra do Eng. Rodrigo de 13/11/2026): molas da base do
   pórtico, trecho P1, J do pilar poligonal, G11 (fator da espessura e divisores)
 - [x] S.4a Combinações e envoltórias da análise (G06, D-215; pedido do coordenador de 13/11/2026): fatores pelo gerador
@@ -555,6 +558,21 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.8a Escada em balanço com viga inclinada entre pilares no pórtico e na grelha (K.10d, pedido do Eng. Rodrigo de
   13/11/2026 12h34): `escadas.viga_inclinada` do editor (eixo pelo topo, pilares das pontas, carga e torção por metro)
   ligada como barra inclinada; a escada sai do `pontas()`
+- [ ] S.13 Pilar que nasce em viga (pilar de transição), achado da rodada FRONTEIRA da ponte TQS × Estructo (29/11/2026:
+  P7 na V2 do Piso 1, Mk+ 66,2 kN·m no Estructo contra 180,1 no TQS)
+  - [x] S.13a A carga do pilar entra na grelha da planta em que ele nasce (D-995): acúmulo das reações das grelhas de
+    cima mais o peso dos lances, com a viga indeformável, como a «carga estimada nas vigas de transição» do TQS
+    (`analitico.pilares_nascendo`, `vigas.processamento.grelha_carregada`); não vai ao pórtico pela transferência (lá o
+    pilar é barra). FRONTEIRA: V2 do Piso 1, Mk+ 180,8 kN·m pela grelha (TQS 180,1 pórtico, 164,6 grelha)
+  - [x] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10, critério `portico_transicao_multiplicador`)
+    num segundo pórtico das cargas verticais (`pilares_do_modelo.PorticoResolvido.enrijecido`, D-996); os pilares que
+    nascem em viga dimensionam pela envoltória dos dois. FRONTEIRA: Nd máx do P7 5,84 → 16,54 tf
+  - [ ] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (depois do #786, que traz as vigas pelo pórtico)
+  - [ ] S.13d Molas viga–pilar (P1) no FRONTEIRA: sem elas o pórtico do Estructo bate com o do TQS (N do P7 0,69 × 0,71 tf
+    elástico; 8,93 × 7,98 tf enrijecido; Mk+ da V2 62,5 × 67,8 e 176,0 × 180,1); com elas, 3,8 e 11,3 tf. Espera a PONTE
+    dizer como o TQS põe as molas nesse edifício
+  - [ ] S.13c Carga do pilar na grelha pela normal do pórtico enrijecido, como o TQS (7,97 tf), no lugar da descida pelas
+    grelhas (10,2 tf; conservadora), depois do S.13b
 - [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;
   oráculos: NBR 6123:2023, IBRACON vol. 2 cap. B12 Exemplo 1, listagens do TQS V22 do Mod-Padrão em privado)
   - [x] S.11a Forças estáticas de vento por piso (`cargas/forcas_vento.py`: S2 pela 5.3.3 com as Tabelas 1 a 3, Vk, q,
@@ -926,6 +944,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
     28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745; ok visual em 28/11/2026
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
+    - [x] P.6d4a Comparação automática com o CalcPunc original (entrada, resultado, memorial, detalhamento e DXF) em
+      12 casos (`tests/test_puncao_comparativo_calcpunc.py`, `docs/validacao/casos/P6D4-PUNCAO-CALCPUNC.md`).
+      29/11/2026; AGUARDA VALIDAÇÃO das tolerâncias (D-494)
   - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
   - [x] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
     (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração); ok visual em 28/11/2026
@@ -1502,6 +1523,9 @@ Dúvidas D-200 a D-219.
 - [ ] Q.5j Métodos do TQS para paridade (docs.tqs.com.br, id 3870): Fusco A e B (Fusco 1994, pp. 344–346; θ > 34°),
   bielas e tirantes dos Comentários do Ibracon à NBR 6118:2014 (2015) e o critério de Blévot θ > 45°; opções de
   seção do pilar (quadrado equivalente, retangular, nenhuma); oráculo só com o livro (D-208)
+  - [x] Q.5j1 B1 Blévot (IBRACON v. 2, 2023, 14.4.3 a 14.4.5) no quadro de armaduras do visualizador, com o critério
+    θ de 45° a 55° (NÃO ATENDE na nota) e a seção do pilar no critério `blocos_secao_pilar_b1` (D-702)
+  - [ ] Q.5j2 Fusco A e B (falta o livro de 1994, pedido ao Eng. Rodrigo em 28/11/2026)
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
@@ -2386,6 +2410,11 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
 - [x] IU.6 Defeitos de janelas e tema: título do corte nos Dados do edifício, ícones próprios das etapas, contraste do
   tema escuro, Materiais vazio com orientação, tela inicial
 - [x] IU.7 Pavimento de trabalho num lugar só (proposta, depende do ok do Eng. Rodrigo)
+- [x] IU.8 Avisos e pendências das janelas de entrada sem o código da dúvida («(D-450)»): o código fica na mensagem do
+  domínio e na memória; a tela mostra o texto (`estructo_ui/textos_tela.sem_codigos`)
+- [x] IU.9 Trocar o tema com o programa aberto recolore tudo, sem reabrir (`estructo_ui.tema.qt.pintar`)
+- [x] IU.10 Edifício-modelo abre com os materiais cadastrados (biblioteca padrão no domínio,
+  `estructo/modelo/biblioteca_materiais.py`)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

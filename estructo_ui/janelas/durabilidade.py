@@ -20,6 +20,8 @@ from estructo.unidades import formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
+from estructo_ui.textos_tela import sem_codigos
 
 COLUNAS_REGIOES = [
     Coluna("nome", "Região", obrigatorio=True),
@@ -69,7 +71,7 @@ class JanelaDurabilidade(QDialog):
         botoes.addStretch(1)
         self.legenda_caa = QLabel(" • ".join(f"{k}: {v}" for k, v in d.DESCRICAO_CAA.items()))
         self.legenda_caa.setWordWrap(True)
-        self.legenda_caa.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.legenda_caa, lambda: f"color:{CORES.texto_secundario};")
         caixa_r.addLayout(botoes)
         caixa_r.addWidget(self.legenda_caa)
         coluna.addWidget(grupo_r)
@@ -95,7 +97,7 @@ class JanelaDurabilidade(QDialog):
             grade.addWidget(campo, r, 2)
             origem = QLabel()
             origem.setWordWrap(True)
-            origem.setStyleSheet(f"color:{CORES.texto_secundario};")
+            pintar(origem, lambda: f"color:{CORES.texto_secundario};")
             self.rotulos_origem[elemento] = origem
             grade.addWidget(origem, r, 3)
             campo.editor.textEdited.connect(lambda *_, e=elemento: self._ao_editar_cobrimento(e))
@@ -134,7 +136,7 @@ class JanelaDurabilidade(QDialog):
 
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)
-        self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.pendencias, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
@@ -234,5 +236,5 @@ class JanelaDurabilidade(QDialog):
         alterado = regioes != self.projeto.regioes or incendio != self.projeto.incendio
         self.barra.botao_aplicar.setEnabled(self.tabela.valido() and alterado and not erros)
         self.barra.motivo.setText("" if alterado else "Nada alterado")
-        self.pendencias.setText(("Pendências: " + " • ".join(erros)) if erros else "Sem pendências.")
+        self.pendencias.setText(("Pendências: " + " • ".join(map(sem_codigos, erros))) if erros else "Sem pendências.")
         self._mostrar_cobrimentos()

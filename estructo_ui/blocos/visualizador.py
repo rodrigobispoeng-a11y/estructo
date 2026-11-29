@@ -738,6 +738,12 @@ class VisualizadorBloco(QWidget):
         self.quadro = cmp.quadro(self.bloco, c.carregamento, sem_tracao)
         self.armaduras = cmp.armadura_inferior(self.bloco, so_pilares, self.resultado, reacoes=self.reacoes_bt,
                                                d_linha=crit.d_linha(self.bloco))
+        try:                                                 # Q.5j1: B1 (Blévot) com a seção do pilar do critério
+            b1 = cmp.armadura_blevot(self.bloco, so_pilares, self.reacoes_bt, crit.d_linha(self.bloco),
+                                     crit.secao_pilar_b1)
+        except (cmp.rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+            b1 = cmp.ArmaduraMetodo("B1 — Blévot (IBRACON)", None, None, str(erro))
+        self.armaduras = (*self.armaduras, b1)
         linhas = linhas_quadro(self.quadro)
         t = self.tab_cmp_reacoes
         t.setRowCount(len(linhas))

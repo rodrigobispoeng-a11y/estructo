@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>__TITULO__</title>
+<style>
+:root{--fundo:#eef0f2;--barra:#20262b;--txt:#20262b;--sub:#5b646c;--linha:#d4d8dc;--sel:#FDCB14;--acento:#2f6fb2}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font:14px "Segoe UI",system-ui,sans-serif;color:var(--txt);background:var(--fundo)}
+header{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;background:var(--barra);color:#fff}
+header b{font-size:15px}header span{color:#aab3bb;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav{margin-left:auto;display:flex;gap:4px}nav button{background:none;border:0;color:#cfd6dc;padding:8px 12px;border-radius:6px;font:inherit;cursor:pointer}
+nav button.on{background:#3a434b;color:#fff}
+main{position:absolute;top:48px;bottom:0;left:0;right:0}
+#v3d,#vpr{position:absolute;inset:0}#vpr{display:none;background:#fff}
+canvas{width:100%;height:100%;display:block;touch-action:none;background:linear-gradient(#f7f8f9,#dfe3e6)}
+#painel{position:absolute;top:10px;left:10px;width:230px;max-height:calc(100% - 20px);overflow:auto;background:#fffffff0;border:1px solid var(--linha);border-radius:8px;padding:10px 12px;box-shadow:0 2px 8px #0002}
+#painel h4{margin:10px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--sub)}#painel h4:first-child{margin-top:0}
+#painel label{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer}
+#painel input[type=range]{width:100%}
+#info{position:absolute;right:10px;bottom:10px;min-width:180px;background:#fffffff0;border:1px solid var(--linha);border-left:4px solid var(--sel);border-radius:8px;padding:8px 12px;display:none;box-shadow:0 2px 8px #0002}
+#vistas{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:4px}
+#vistas button,#ocp{background:#fffffff0;border:1px solid var(--linha);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+#lista{position:absolute;top:0;bottom:0;left:0;width:240px;overflow:auto;border-right:1px solid var(--linha);background:#f7f8f9}
+#lista div{padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--linha)}#lista div.on{background:#e3ebf4;font-weight:600}
+#folha{position:absolute;top:0;bottom:0;left:240px;right:0;display:flex;align-items:center;justify-content:center;background:#8a9197}
+#folha iframe,#folha img{width:100%;height:100%;border:0;object-fit:contain;background:#fff}
+#vazio{color:#fff}
+@media (max-width:700px){#painel{width:180px;font-size:13px}#lista{width:100%;height:120px;bottom:auto;border-right:0;border-bottom:1px solid var(--linha)}#folha{left:0;top:120px}#painel.fechado{display:none}}
+#ocp{position:absolute;left:10px;bottom:10px}
+</style></head><body>
+<header><b id="tit"></b><span id="obra"></span><nav><button id="b3d" class="on">Modelo 3D</button><button id="bpr">Pranchas</button></nav></header>
+<main>
+<section id="v3d"><canvas id="c"></canvas>
+<div id="painel"><h4>Pavimentos</h4><div id="pavs"></div><h4>Elementos</h4><div id="tipos"></div>
+<h4>Corte horizontal</h4><input id="corte" type="range" min="0" max="1000" value="1000"><div id="cotacorte" style="font-size:12px;color:var(--sub)"></div></div>
+<div id="vistas"><button data-v="axon">3D</button><button data-v="planta">Planta</button><button data-v="frente">Frente</button><button data-v="lado">Lado</button></div>
+<button id="ocp">Painel</button>
+<div id="info"></div></section>
+<section id="vpr"><div id="lista"></div><div id="folha"><span id="vazio">Nenhuma prancha neste pacote.</span></div></section>
+</main>
+<script>
+"use strict";
+const D=/*__DADOS__*/null;
+const $=s=>document.querySelector(s);
+$("#tit").textContent=D.titulo;$("#obra").textContent=D.obra||"";
+// ---- abas
+function aba(p){$("#v3d").style.display=p?"none":"block";$("#vpr").style.display=p?"block":"none";$("#b3d").classList.toggle("on",!p);$("#bpr").classList.toggle("on",p);if(!p)desenhar();}
+$("#b3d").onclick=()=>aba(false);$("#bpr").onclick=()=>aba(true);
+if(location.hash==="#pranchas")setTimeout(()=>aba(true));
+// ---- pranchas
+D.pranchas.forEach((p,k)=>{const d=document.createElement("div");d.textContent=p.titulo;d.onclick=()=>abrirPrancha(k);$("#lista").appendChild(d);});
+function abrirPrancha(k){const p=D.pranchas[k];[...$("#lista").children].forEach((e,i)=>e.classList.toggle("on",i===k));
+ const f=$("#folha");f.innerHTML="";const e=document.createElement(p.pdf?"iframe":"img");
+ if(p.pdf){fetch(p.uri).then(r=>r.blob()).then(b=>{e.src=URL.createObjectURL(b);});}else e.src=p.uri;f.appendChild(e);}
+if(D.pranchas.length)abrirPrancha(0);
+// ---- malhas: cada peça vira triângulos com normal da face (sombreamento plano, como o Trimble)
+const b64=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer);};
+const cv=$("#c"),gl=cv.getContext("webgl",{antialias:true,preserveDrawingBuffer:true});
+let min=[1e9,1e9,1e9],max=[-1e9,-1e9,-1e9];
+const pecas=D.pecas.map((p,k)=>{const v=b64(p.v,Float32Array),ix=b64(p.i,Uint32Array),n=ix.length;
+ const pos=new Float32Array(n*3),nor=new Float32Array(n*3);
+ for(let t=0;t<n;t+=3){const a=ix[t]*3,b=ix[t+1]*3,c=ix[t+2]*3;
+  const ux=v[b]-v[a],uy=v[b+1]-v[a+1],uz=v[b+2]-v[a+2],wx=v[c]-v[a],wy=v[c+1]-v[a+1],wz=v[c+2]-v[a+2];
+  let nx=uy*wz-uz*wy,ny=uz*wx-ux*wz,nz=ux*wy-uy*wx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
+  [a,b,c].forEach((q,j)=>{pos.set([v[q],v[q+1],v[q+2]],(t+j)*3);nor.set([nx,ny,nz],(t+j)*3);});}
+ for(let i=0;i<v.length;i+=3)for(let e=0;e<3;e++){min[e]=Math.min(min[e],v[i+e]);max[e]=Math.max(max[e],v[i+e]);}
+ const bp=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bp);gl.bufferData(gl.ARRAY_BUFFER,pos,gl.STATIC_DRAW);
+ const bn=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bn);gl.bufferData(gl.ARRAY_BUFFER,nor,gl.STATIC_DRAW);
+ const idc=[((k+1)&255)/255,(((k+1)>>8)&255)/255,(((k+1)>>16)&255)/255];
+ return Object.assign({},p,{bp,bn,n,idc,ok:true});});
+if(!pecas.length){min=[0,0,0];max=[1,1,1];}
+const centro=[0,1,2].map(e=>(min[e]+max[e])/2),raio=Math.max(1,Math.hypot(max[0]-min[0],max[1]-min[1],max[2]-min[2])/2);
+// ---- filtros
+const pavOn={},tipoOn={};
+function caixas(alvo,nomes,mapa){nomes.forEach(n=>{mapa[n]=true;const l=document.createElement("label");l.innerHTML=`<input type=checkbox checked> ${n.replace(/</g,"&lt;")}`;
+ l.firstChild.onchange=e=>{mapa[n]=e.target.checked;desenhar();};alvo.appendChild(l);});}
+caixas($("#pavs"),D.pavimentos.filter(n=>pecas.some(p=>p.pavimento===n)),pavOn);
+caixas($("#tipos"),[...new Set(pecas.map(p=>p.tipo))],tipoOn);
+let zCorte=max[2]+1;
+$("#corte").oninput=e=>{const f=e.target.value/1000;zCorte=f>=1?max[2]+1:min[2]+f*(max[2]-min[2]);
+ $("#cotacorte").textContent=f>=1?"sem corte":`corte em ${zCorte.toFixed(2).replace(".",",")} m`;desenhar();};
+$("#cotacorte").textContent="sem corte";
+$("#ocp").onclick=()=>$("#painel").classList.toggle("fechado");
+// ---- shaders: luz do estilo Trimble (ambiente + difusa da câmera + difusa de cima), corte por plano z
+const VS=`attribute vec3 p;attribute vec3 n;uniform mat4 m;varying vec3 vn;varying float vz;void main(){vn=n;vz=p.z;gl_Position=m*vec4(p,1.);}`;
+const FS=`precision mediump float;varying vec3 vn;varying float vz;uniform vec3 cor;uniform vec3 olho;uniform float zc;uniform float modo;
+void main(){if(vz>zc)discard;if(modo>.5){gl_FragColor=vec4(cor,1.);return;}vec3 n=normalize(vn);if(!gl_FrontFacing)n=-n;
+float d=.50+.32*max(dot(n,olho),0.)+.18*max(n.z,0.)+.06*abs(n.x);gl_FragColor=vec4(cor*d,1.);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o;}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
+const L={p:gl.getAttribLocation(pr,"p"),n:gl.getAttribLocation(pr,"n"),m:gl.getUniformLocation(pr,"m"),cor:gl.getUniformLocation(pr,"cor"),olho:gl.getUniformLocation(pr,"olho"),zc:gl.getUniformLocation(pr,"zc"),modo:gl.getUniformLocation(pr,"modo")};
+gl.enableVertexAttribArray(L.p);gl.enableVertexAttribArray(L.n);gl.enable(gl.DEPTH_TEST);
+// ---- câmera orbital (Axon do estilo Trimble: az −50°, elevação 23°, campo 49°)
+const rad=Math.PI/180;let cam={az:-50,el:23,dist:raio/Math.tan(24.5*rad)*1.05,alvo:centro.slice()};
+const VISTAS={axon:[-50,23],planta:[-90,89.9],frente:[-90,0],lado:[0,0]};
+document.querySelectorAll("#vistas button").forEach(b=>b.onclick=()=>{const v=VISTAS[b.dataset.v];cam.az=v[0];cam.el=v[1];cam.alvo=centro.slice();cam.dist=raio/Math.tan(24.5*rad)*1.05;desenhar();});
+function olhoCam(){const a=cam.az*rad,e=cam.el*rad;return[Math.cos(e)*Math.cos(a),Math.cos(e)*Math.sin(a),Math.sin(e)];}
+function mul(a,b){const r=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];r[i*4+j]=s;}return r;}
+function matriz(){const o=olhoCam(),E=cam.alvo.map((c,i)=>c+o[i]*cam.dist);
+ const f=o.map(x=>-x);let up=[0,0,1];let s=[f[1]*up[2]-f[2]*up[1],f[2]*up[0]-f[0]*up[2],f[0]*up[1]-f[1]*up[0]];const ls=Math.hypot(...s)||1;s=s.map(x=>x/ls);
+ const u=[s[1]*f[2]-s[2]*f[1],s[2]*f[0]-s[0]*f[2],s[0]*f[1]-s[1]*f[0]];
+ const V=new Float32Array([s[0],u[0],-f[0],0,s[1],u[1],-f[1],0,s[2],u[2],-f[2],0,-(s[0]*E[0]+s[1]*E[1]+s[2]*E[2]),-(u[0]*E[0]+u[1]*E[1]+u[2]*E[2]),f[0]*E[0]+f[1]*E[1]+f[2]*E[2],1]);
+ const asp=cv.width/cv.height,t=1/Math.tan(24.5*rad),pe=Math.max(.01,cam.dist-raio*3),lo=cam.dist+raio*3;
+ const P=new Float32Array([t/asp,0,0,0,0,t,0,0,0,0,(lo+pe)/(pe-lo),-1,0,0,2*lo*pe/(pe-lo),0]);return{M:mul(P,V),s,u};}
+let sel=-1;
+function visivel(p){return pavOn[p.pavimento]!==false&&tipoOn[p.tipo]!==false;}
+function passe(modo){const{M}=matriz();gl.uniformMatrix4fv(L.m,false,M);gl.uniform3fv(L.olho,olhoCam());gl.uniform1f(L.zc,zCorte);gl.uniform1f(L.modo,modo);
+ pecas.forEach((p,k)=>{if(!visivel(p))return;let c=modo?p.idc:p.cor;
+  if(!modo&&k===sel)c=[Math.min(1,c[0]*1.08),Math.min(1,c[1]*1.04),c[2]*.88];
+  gl.uniform3fv(L.cor,c);gl.bindBuffer(gl.ARRAY_BUFFER,p.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,p.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,p.n);});}
+function ajustar(){const r=window.devicePixelRatio||1,w=cv.clientWidth*r|0,h=cv.clientHeight*r|0;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}gl.viewport(0,0,cv.width,cv.height);}
+let pend=false;function desenhar(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;ajustar();gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);passe(0);});}
+function escolher(x,y){ajustar();gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DITHER);passe(1);
+ const r=window.devicePixelRatio||1,px=new Uint8Array(4);gl.readPixels(x*r|0,cv.height-(y*r|0),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);gl.enable(gl.DITHER);
+ sel=(px[0]|(px[1]<<8)|(px[2]<<16))-1;const i=$("#info");
+ if(sel>=0){const p=pecas[sel];i.style.display="block";i.innerHTML=`<b>${p.elemento}</b><br>${p.tipo} · ${p.pavimento}<br>Volume: ${p.volume.toFixed(3).replace(".",",")} m³`;}else i.style.display="none";desenhar();}
+// ---- mouse e toque: esquerdo gira, direito/Shift ou dois dedos deslocam, roda ou pinça aproximam
+let arr=null,mov=0;const toques=new Map();
+cv.oncontextmenu=e=>e.preventDefault();
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);toques.set(e.pointerId,[e.clientX,e.clientY]);arr={x:e.clientX,y:e.clientY,pan:e.button===2||e.button===1||e.shiftKey};mov=0;};
+cv.onpointermove=e=>{if(!arr)return;const ant=toques.get(e.pointerId);toques.set(e.pointerId,[e.clientX,e.clientY]);
+ if(toques.size===2&&ant){const ps=[...toques.values()];const d1=Math.hypot(ps[0][0]-ps[1][0],ps[0][1]-ps[1][1]);
+  const outro=[...toques.entries()].find(([k])=>k!==e.pointerId)[1];const d0=Math.hypot(ant[0]-outro[0],ant[1]-outro[1]);if(d0>0)cam.dist*=d0/d1;desenhar();return;}
+ const dx=e.clientX-arr.x,dy=e.clientY-arr.y;arr.x=e.clientX;arr.y=e.clientY;mov+=Math.abs(dx)+Math.abs(dy);
+ if(arr.pan){const{s,u}=matriz(),k=cam.dist*2*Math.tan(24.5*rad)/cv.clientHeight;for(let i=0;i<3;i++)cam.alvo[i]+=(-dx*s[i]+dy*u[i])*k;}
+ else{cam.az-=dx*.4;cam.el=Math.max(-89.9,Math.min(89.9,cam.el+dy*.4));}desenhar();};
+cv.onpointerup=e=>{toques.delete(e.pointerId);if(arr&&mov<4&&toques.size===0)escolher(e.clientX-cv.getBoundingClientRect().left,e.clientY-cv.getBoundingClientRect().top);if(!toques.size)arr=null;};
+cv.onwheel=e=>{e.preventDefault();cam.dist*=Math.exp(e.deltaY*.001);desenhar();};
+cv.ondblclick=()=>{const v=VISTAS.axon;cam.az=v[0];cam.el=v[1];cam.alvo=centro.slice();cam.dist=raio/Math.tan(24.5*rad)*1.05;desenhar();};
+addEventListener("resize",desenhar);desenhar();
+</script></body></html>

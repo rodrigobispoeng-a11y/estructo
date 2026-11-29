@@ -73,13 +73,16 @@ class PuncaoPilar:
     resultado: calc.Resultado | None = None
     detalhamento: dt.Detalhamento | None = None
     avisos: list[str] = field(default_factory=list)
+    erros_capitel: list[str] = field(default_factory=list)     # L.10n4: C″ fora do capitel da nervurada
     angulo: float = 0.0                  # rad, giro do sistema do pilar em relação ao global (P.6d7, D-492)
 
     @property
     def erros(self) -> list[str]:
-        """Os erros do CalcPunc sem o do colapso progressivo não verificado (vai para os avisos, D-490)."""
+        """Os erros do CalcPunc sem o do colapso progressivo não verificado (vai para os avisos, D-490), mais o do
+        capitel que não cobre o último contorno (L.10n4)."""
         r = self.resultado
-        return [] if r is None else [e for e in r.erros if not e.startswith(COLAPSO_NAO_VERIFICADO)]
+        return ([] if r is None else [e for e in r.erros if not e.startswith(COLAPSO_NAO_VERIFICADO)]) + \
+            list(self.erros_capitel)
 
     @property
     def ok(self) -> bool:
@@ -174,6 +177,31 @@ def secao_em_l(poli) -> tuple[float, float, float, float, str] | None:
     return cm(x1 - x0), cm(y1 - y0), cm(tx), cm(ty), orient
 
 
+def secao_ortogonal(poli) -> list | None:
+    """Os vértices (m) de uma seção de 8 vértices com as faces nos eixos x e y e duas quinas reentrantes (U ou T, P.6d8);
+    None se não é essa seção."""
+    pts = list(poli)
+    if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
+        pts = pts[:-1]
+    if len(pts) != 8:
+        return None
+    if any(abs(a[0] - b[0]) > 1e-6 and abs(a[1] - b[1]) > 1e-6 for a, b in zip(pts, pts[1:] + pts[:1])):
+        return None
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+    reflexos = 0
+    for i in range(8):
+        a, b, c = pts[i - 1], pts[i], pts[(i + 1) % 8]
+        cruz = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        reflexos += cruz * area < 0.0
+    return pts if reflexos == 2 else None
+
+
+def _forma_de(pts) -> str:
+    """U se as duas quinas reentrantes ficam na mesma reentrância (boca entre elas), T se em reentrâncias separadas."""
+    s = geo.SecaoPoligonal(tuple(pts))
+    return "U" if len(s.arestas_reentrancia) == 1 else "T"
+
+
 def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float], float]:
     """(pilar do CalcPunc sem a posição, centroide em m, giro do sistema do pilar em rad). ErroPuncao fora do escopo.
     Pilar retangular ou em L girado (P.6d7, D-492): a seção vai ao sistema do pilar girando −ângulo em torno do CG."""
@@ -191,6 +219,16 @@ def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float],
         c = pg.centroide(poli)                           # o sistema do CalcPunc tem origem no CG da seção (D29)
         bx, hy, tx, ty, orient = l
         return calc.Pilar(pilar.nome, bx, hy, None, "interno", tx, ty, orient), c, ang
+    u_t = secao_ortogonal(poli)
+    if u_t is not None and pilar.forma in ("Em U", "Em T", "Poligonal"):
+        # P.6d8 (D-493): U e T pelo polígono circunscrito; a seção vai ao CalcPunc em cm, no sistema do pilar, com a
+        # origem no CG (a SecaoPoligonal confere)
+        c = pg.centroide(poli)
+        x0, x1, y0, y1 = _caixa(poli)
+        cm = [(round((x - c[0]) * 100.0, 6), round((y - c[1]) * 100.0, 6)) for x, y in u_t]
+        forma = pilar.forma[-1] if pilar.forma in ("Em U", "Em T") else _forma_de(u_t)
+        return (calc.Pilar(pilar.nome, round((x1 - x0) * 100.0, 6), round((y1 - y0) * 100.0, 6), None, "interno",
+                           secao=tuple(cm), forma=forma), c, ang)
     if pilar.forma not in ("Retangular", "Poligonal") or (lance.poligono and len(lance.poligono) != 4):
         raise ErroPuncao(f"{pilar.nome}: seção {pilar.forma.lower()} fica para a fatia seguinte da punção")
     x0, x1, y0, y1 = _caixa(poli)
@@ -203,7 +241,31 @@ def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float],
             ang)
 
 
+def capiteis(laje) -> list:
+    """Caixas (x0, x1, y0, y1) dos capitéis (regiões maciças) da laje nervurada; [] nas demais (L.10n4, D-503)."""
+    if getattr(laje, "nervura", None) is None:
+        return []
+    return [_caixa(c) for c in (getattr(laje.nervura, "capiteis", None) or ()) if len(c) >= 3]
+
+
+def _no_capitel(pavimento, ponto) -> bool:
+    for laje in pavimento.lajes:
+        if laje.nervura is None or len(laje.contorno) < 3:
+            continue
+        if any(x0 - 1e-9 <= ponto[0] <= x1 + 1e-9 and y0 - 1e-9 <= ponto[1] <= y1 + 1e-9
+               for x0, x1, y0, y1 in capiteis(laje)):
+            return True
+    return False
+
+
+def _em_nervurada(pavimento, ponto) -> bool:
+    return any(laje.nervura is not None and len(laje.contorno) >= 3
+               and pg.ponto_no_poligono(ponto, laje.contorno) != pg.FORA for laje in pavimento.lajes)
+
+
 def _em_laje_macica(pavimento, ponto) -> bool:
+    if _no_capitel(pavimento, ponto):                     # L.10n4: o capitel da nervurada é maciço
+        return True
     for laje in pavimento.lajes:
         if laje.tipo != "Maciça" or laje.nervura is not None or len(laje.contorno) < 3:
             continue
@@ -216,13 +278,16 @@ def _em_laje_macica(pavimento, ponto) -> bool:
 
 
 def laje_do_pilar(pavimento, poli):
-    """A laje maciça que envolve o pilar (centroide ou um vértice no contorno dela); None se não há.
+    """A laje maciça que envolve o pilar (centroide ou um vértice no contorno dela), ou a nervurada com o centroide do
+    pilar num capitel (L.10n4, D-503); None se não há.
 
     Duas ou mais lajes chegando ao pilar: a de MENOR espessura (menor d, τSd maior; hipótese conservadora da revisão
     da D-490, NBR 6118:2023 19.5.2 com d médio da laje mais fina). Empate: a primeira pelo nome."""
     c = pg.centroide(poli)
     tocam = []
     for laje in sorted(pavimento.lajes, key=lambda x: x.nome):
+        if any(x0 - 1e-9 <= c[0] <= x1 + 1e-9 and y0 - 1e-9 <= c[1] <= y1 + 1e-9 for x0, x1, y0, y1 in capiteis(laje)):
+            return laje
         if laje.tipo != "Maciça" or laje.nervura is not None or len(laje.contorno) < 3:
             continue
         if pg.ponto_no_poligono(c, laje.contorno) != pg.FORA or \
@@ -254,9 +319,15 @@ def posicao(pavimento, caixa_m, d_m: float, angulo: float = 0.0, centro=(0.0, 0.
     `caixa_m` no sistema do pilar (girado de −`angulo` em torno de `centro`) e os pontos voltam ao global."""
     x0, x1, y0, y1 = caixa_m
     xm, ym, a = (x0 + x1) / 2.0, (y0 + y1) / 2.0, 2.0 * d_m
-    livres = {nome for nome, p in ((pm.ESQUERDA, (x0 - a, ym)), (pm.DIREITA, (x1 + a, ym)),
-                                    (pm.INFERIOR, (xm, y0 - a)), (pm.SUPERIOR, (xm, y1 + a)))
-              if not _em_laje_macica(pavimento, _girar(p, angulo, centro) if angulo else p)}
+    pontos = ((pm.ESQUERDA, (x0 - a, ym)), (pm.DIREITA, (x1 + a, ym)), (pm.INFERIOR, (xm, y0 - a)),
+              (pm.SUPERIOR, (xm, y1 + a)))
+    pontos = tuple((nome, _girar(p, angulo, centro) if angulo else p) for nome, p in pontos)
+    livres = {nome for nome, p in pontos if not _em_laje_macica(pavimento, p)}
+    # L.10n4 (D-503): o C′ a 2d da face cortaria as nervuras (cubetas): o capitel tem de cobri-lo
+    curtas = [nome for nome, p in pontos if nome in livres and _em_nervurada(pavimento, p)]
+    if curtas:
+        raise ErroPuncao(f"capitel não cobre o contorno C′ a 2d = {a * 100:.0f} cm da face do pilar (lado "
+                         f"{', '.join(curtas)}): aumente o capitel (19.5.1, D-503)")
     nome = _posicao_das_faces(livres)
     if nome is not None:
         return nome
@@ -508,11 +579,38 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang)
     res.resultado = calc.calcular(entrada)
     res.detalhamento = dt.detalhar(res.resultado)
+    res.erros_capitel = contorno_fora_do_capitel(laje, caixa, res.resultado)
     if res.resultado.colapso is not None and not res.resultado.colapso.verificado:
         res.avisos.append(f"colapso progressivo (19.5.4): As,ccp ≥ {_br(res.resultado.colapso.as_nec)} cm² "
                           "na armadura positiva que cruza as faces do pilar; a conferir quando o positivo da laje "
                           "lisa for dimensionado (D-490)")
     return res
+
+
+def contorno_fora_do_capitel(laje, caixa_pilar, resultado) -> list[str]:
+    """L.10n4 (D-503): com armadura de punção, o contorno C″ (2d além da última linha, 19.5.3.2) fica dentro do
+    capitel; fora dele o concreto entre as cubetas não é a laje maciça do cálculo. Sem armadura, o C′ (já exigido na
+    posição). Erros por face (só as faces com laje do lado)."""
+    caps = capiteis(laje)
+    if not caps or resultado is None:
+        return []
+    x0, x1, y0, y1 = caixa_pilar
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    cap = next((c for c in caps if c[0] - 1e-9 <= cx <= c[1] + 1e-9 and c[2] - 1e-9 <= cy <= c[3] + 1e-9), None)
+    if cap is None:
+        return []
+    a = resultado.armadura
+    if not resultado.precisa_armadura or a is None:
+        return []
+    r = (a.distancia_linha(a.n_linhas) + 2.0 * resultado.d) / 100.0           # m, da face do pilar
+    livres = resultado.entrada.pilar.livres
+    folgas = {pm.ESQUERDA: x0 - cap[0], pm.DIREITA: cap[1] - x1, pm.INFERIOR: y0 - cap[2], pm.SUPERIOR: cap[3] - y1}
+    curtas = [f"{nome} ({folga * 100:.0f} cm)" for nome, folga in folgas.items()
+              if nome not in livres and folga < r - 1e-6]
+    if not curtas:
+        return []
+    return [f"contorno C″ a {r * 100:.0f} cm da face sai do capitel: {', '.join(curtas)}; aumente o capitel "
+            "(19.5.3.2, D-503)"]
 
 
 def pilares_candidatos(edificio, pavimento) -> list:

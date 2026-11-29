@@ -28,13 +28,14 @@ from estructo.criterios.catalogo.emissao import SECOES_MEMORIAL  # noqa: F401
 CATEGORIAS = ("Gerais", "Análise", "Vigas", "Pilares", "Lajes", "Fundações", "Formas", "Armações", "Desenho",
               "Plotagem",
               # P.8a (regra geral de 13/11/2026): categorias novas para tudo o que é configurável
-              "Interface", "Aparência", "Modelagem", "Muros", "Escadas", "Layout", "Emissão", "Preferências do usuário")
+              "Interface", "Aparência", "Modelagem", "Muros", "Escadas", "Layout", "Emissão", "Preferências do usuário",
+              "Piscinas")   # PS.1 (28/11/2026)
 # P.8a: a árvore da Central mostra as categorias dentro de grupos, nesta ordem. Toda categoria está em um só grupo.
 GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Projeto e norma", ("Gerais",)),
     ("Interface e aparência", ("Interface", "Aparência")),
     ("Modelagem e análise", ("Modelagem", "Análise")),
-    ("Elementos", ("Vigas", "Pilares", "Lajes", "Fundações", "Muros", "Escadas")),
+    ("Elementos", ("Vigas", "Pilares", "Lajes", "Fundações", "Muros", "Escadas", "Piscinas")),
     ("Desenho e detalhamento", ("Formas", "Armações", "Desenho")),
     ("Layout e emissão", ("Layout", "Plotagem", "Emissão")),
     ("Preferências do usuário", ("Preferências do usuário",)),
@@ -95,6 +96,7 @@ ETAPA_DO_RESULTADO = {
     "dimensionamento de muros": 5,          # P.6c7c
     "dimensionamento de cortinas": 5,       # P.6h2
     "dimensionamento de sapatas": 5,        # P.6i3d2
+    "dimensionamento de piscinas": 5,       # PS.1
     "verificação de conforto das escadas": 5,   # K.10j: aviso na Central de avisos depois do processamento
     "detalhamento de armaduras": 6,
 }

@@ -75,7 +75,9 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
              ("Posição", pm.NOME_POSICAO.get(pp.posicao, pp.posicao)),
              ("Laje", f"h = {_br(lj.h, 1)} cm; cobrimento = {_br(lj.cobrimento, 1)} cm; fck = {_br(lj.fck, 0)} MPa"),
              ("Altura útil", f"d = (dx + dy)/2 = {_br(r.d, 1)} cm"),
-             ("Taxa de flexão", f"ρ = √(ρx·ρy) = {_br(r.rho * 100.0, 3)} %"),
+             ("Taxa de flexão", (f"{pp.taxas[0].texto}; {pp.taxas[1].texto}; " if pp.taxas else "")
+              + f"ρ = √(ρx·ρy) = {_br(r.rho * 100.0, 3)} %"
+              + (" (barras de cima do capitel na largura do pilar + 3d, 19.5.3.2, D-506)" if pp.taxas else "")),
              ("Armadura de punção", f"{e.armadura.tipo}, ø {_br(e.armadura.phi, 1).replace(',0', '')} mm")]
     if pp.angulo:
         import math

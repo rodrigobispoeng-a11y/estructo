@@ -146,3 +146,24 @@ def test_pilar_de_transicao_dimensiona_pela_envoltoria_dos_dois_porticos():
     elu = [c for c in port[2] if c.finalidade == "ELU"]
     normais = [e for e in cm.esforcos_de_pilares(port[0], port[1], elu, {}) if e.pilar == p3.id]
     assert max(abs(e.N) for e in extras) > max(abs(e.N) for e in normais)
+
+
+# --- S.13b2: vigas pela envoltória do pórtico elástico e do enrijecido -----------------------------------------------
+def test_viga_de_transicao_pela_envoltoria_dos_dois_porticos():
+    """Com o pilar que nasce na VA, o esforço da VA pelo pórtico traz também os diagramas do pórtico enrijecido, e a
+    envoltória fica com o maior deles. A VA mais rígida (×10) desce menos sob o P3 e leva mais da carga do P3 em flexão:
+    o momento positivo dela no enrijecido é maior (propriedade, como o MULETR do TQS)."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    proj, ed, piso, _cob, _p3, va, _vb = _caso()
+    port = pm.portico_resolvido(proj, ed, "teste")
+    eixo = ((0.0, 0.0), (6.0, 0.0))
+    e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo)
+    enr = [d for d in e.diagramas if d.nome.endswith("(transição enrijecida)")]
+    normais = [d for d in e.diagramas if not d.nome.endswith("(transição enrijecida)")]
+    assert enr and len(enr) == len(normais)
+    assert max(max(d.m) for d in enr) > max(max(d.m) for d in normais)
+    # sem o segundo pórtico (multiplicador 1), só os diagramas do elástico
+    from estructo.modelo import Criterio
+    proj.criterios.append(Criterio("portico_transicao_multiplicador", 1.0, "edifício", ed.id))
+    so = pv.esforco_do_portico(ed, piso.id, va.id, pm.portico_resolvido(proj, ed, "teste"), eixo=eixo)
+    assert not any(d.nome.endswith("(transição enrijecida)") for d in so.diagramas)

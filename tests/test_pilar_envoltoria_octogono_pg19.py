@@ -39,12 +39,13 @@ def test_padrao_sem_mudanca():
 
 
 def test_criterio_liga_a_opcao():
-    from estructo.pilares.opcoes import OpcoesPilar, opcoes_dos_criterios
-    o = opcoes_dos_criterios()
-    assert not o.envoltoria_octogono and "n_pontos_envoltoria" not in o.kw_lance()
     from dataclasses import replace
 
+    from estructo.pilares.opcoes import OpcoesPilar, opcoes_dos_criterios
+    o = opcoes_dos_criterios()
+    assert o.envoltoria_octogono and o.kw_lance()["n_pontos_envoltoria"] == 8          # padrão desde 29/11/2026
+    assert "n_pontos_envoltoria" not in replace(o, envoltoria_octogono=False).kw_lance()    # elipse: como antes
     from estructo.criterios import POR_CHAVE
-    assert POR_CHAVE["pilares_envoltoria_minima_pontos"].padrao == "Elipse com 24 pontos"
+    assert POR_CHAVE["pilares_envoltoria_minima_pontos"].padrao == "Octógono circunscrito (8 pontos)"   # 29/11
     kw = replace(OpcoesPilar(), envoltoria_octogono=True).kw_lance()
     assert kw["n_pontos_envoltoria"] == 8 and kw["envoltoria_circunscrita"] is True

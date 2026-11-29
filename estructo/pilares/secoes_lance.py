@@ -116,7 +116,8 @@ def secoes_envoltoria_minima(combinacao: str, n: float, md_min_xx: float, md_min
     `circunscrita` (PG.19, opção do estudo rápido, D-982): os vértices do polígono de `n_pontos` lados circunscrito à
     elipse (a imagem do polígono regular circunscrito ao círculo unitário pela afinidade (Mxx, Myy): raio
     1/cos(π/n)). Com a curva Mx-My resistente convexa, os vértices dentro dela garantem a elipse inteira dentro
-    (HIPÓTESE CONSERVADORA: com 8 pontos os momentos verificados ficam 8,2 % acima dos da elipse)."""
+    (com 8 pontos os momentos verificados ficam 8,2 % acima dos da elipse; a curva do ELU não é exatamente convexa,
+    D-697, e a folga entre vértices fica limitada a esse desvio). Padrão desde 29/11/2026 (decisão do Eng. Rodrigo)."""
     k = 1.0 / math.cos(math.pi / n_pontos) if circunscrita else 1.0
     return tuple(SecaoLance(combinacao, ENVOLTORIA_MINIMA, n, mx, my,
                             f"envoltória mínima (11.3.3.4.3): Mxx = {md_min_xx:.2f}, Myy = {md_min_yy:.2f} kN·m"

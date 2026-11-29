@@ -37,7 +37,7 @@ class OpcoesPilar:
     mesma_distribuicao_lances: bool = True   # D-419
     uniformizar_lances: bool = True          # PG.13: desligado, sem a uniformização (estudo rápido)
     circular_curvatura: bool = False         # PG.14: 2ª ordem do circular pela curvatura aproximada (D-981)
-    envoltoria_octogono: bool = False        # PG.19: envoltória mínima pelo octógono circunscrito (D-982)
+    envoltoria_octogono: bool = True         # PG.19: envoltória mínima pelo octógono circunscrito (D-982; padrão desde 29/11)
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""

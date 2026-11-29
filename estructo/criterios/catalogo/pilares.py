@@ -78,7 +78,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # verificada nos 8 vértices do octógono circunscrito à elipse, em vez de 24 pontos sobre ela (D-982)
     DefinicaoCriterio("pilares_envoltoria_minima_pontos",
                       "Pilares retangulares: pontos da envoltória mínima", "Pilares: armadura longitudinal",
-                      "Elipse com 24 pontos", 0.0, 0.0, "adimensional",
+                      "Octógono circunscrito (8 pontos)", 0.0, 0.0, "adimensional",
                       "11.3.3.4.3; octógono circunscrito (8 pontos, mais rápido, a favor da segurança): D-982",
                       ("escritório", "edifício"), ("dimensionamento de pilares",), tipo="escolha",
                       opcoes=("Elipse com 24 pontos", "Octógono circunscrito (8 pontos)")),

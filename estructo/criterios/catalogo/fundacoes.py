@@ -20,6 +20,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "pranchas do escritório (D-249); decisão do Eng. Rodrigo, 27/11/2026 (D-653)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_altura_min", "Blocos: altura mínima do bloco, para aviso", "Blocos sobre estacas",
                       0.40, 0.20, 2.0, "comprimento", "D-245 (menor altura do lançamento); D-653", _B_ESC, _BLOCOS),
+    # Q.4d (D-700, hipótese): γ do solo sobre o topo do bloco, o mesmo padrão do reaterro das sapatas (18 kN/m³); a
+    # altura do solo é a do bloco no modelo (padrão: o desnível do topo abaixo da planta)
+    DefinicaoCriterio("blocos_gama_solo", "Blocos: peso específico do solo sobre o bloco", "Blocos sobre estacas",
+                      18.0, 10.0, 25.0, "peso_especifico", "SapataCalc (γ do reaterro); D-278; D-700", _B_ESC,
+                      _BLOCOS),
     DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre",
                       "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
                       "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS, tipo="sim/não"),
@@ -102,6 +107,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
     DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
+    # Fatia «placa sobre molas» (escolha do Eng. Rodrigo de 28/11/2026): a sapata flexível pela placa do SapataCalc,
+    # com as molas calibradas pela sondagem mais próxima (D-750); «sempre base rígida» é o cálculo anterior
+    DefinicaoCriterio("sapatas_modelo_contato", "Sapatas: modelo de contato com o solo", "Sapatas",
+                      "automático (placa na flexível)", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 22.6.1 (rígida e flexível); SapataCalc (placa de Kirchhoff sobre molas de "
+                      "Winkler, kv pelo recalque de Steinbrenner); D-750", _B_ESC, ("dimensionamento de sapatas",),
+                      tipo="escolha", opcoes=("automático (placa na flexível)", "sempre base rígida")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -113,7 +125,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
-                                   "blocos_flexivel",
+                                   "blocos_flexivel", "blocos_gama_solo",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
 }

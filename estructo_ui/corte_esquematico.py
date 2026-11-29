@@ -35,6 +35,7 @@ from estructo_ui.tema import CORES
 
 MARGEM = 8.0
 ALTURA_TITULO = 22.0
+ALTURA_BOTOES = 30.0   # rodapé com «Enquadrar» e «Exportar DXF…» (IU.6, 28/11/2026)
 LARGURA_COM_NOMES = 380.0     # a partir desta largura aparece a coluna com o nome das plantas
 ALTURA_LAJE = 0.40            # m, espessura desenhada da laje (a do modelo DXF)
 ALTURA_FUNDACAO_PADRAO = 1.0  # m, base desenhada quando o edifício não tem pavimento Fundação
@@ -145,7 +146,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     faixa_fundacao = max(altura * 0.06, 16.0)       # abaixo da base: blocos e estacas ou sapatas
     if edificio.fundacao == "Blocos sobre estacas":  # as estacas pedem mais altura (27/11/2026 00h20)
         faixa_fundacao = max(altura * 0.10, 24.0)
-    fundo_px = altura - MARGEM - faixa_fundacao
+    fundo_px = altura - MARGEM - ALTURA_BOTOES - faixa_fundacao
 
     # de baixo para cima; uma linha ainda sem cota ou altura válida não entra no desenho
     instancias = sorted((i for i in edificio.instancias() if math.isfinite(i.cota)),
@@ -341,12 +342,13 @@ class CorteEsquematico(QWidget):
         self.botao_dxf.clicked.connect(self.pedir_exportar_dxf)
         caixa = QVBoxLayout(self)
         caixa.setContentsMargins(4, 4, 4, 4)
-        topo = QHBoxLayout()
-        topo.addStretch(1)
-        topo.addWidget(self.botao_enquadrar)
-        topo.addWidget(self.botao_dxf)
-        caixa.addLayout(topo)
+        # IU.6 (28/11/2026): os botões ficam no rodapé; em cima ficavam por cima do título «CORTE ESQUEMÁTICO»
+        rodape = QHBoxLayout()
+        rodape.addStretch(1)
+        rodape.addWidget(self.botao_enquadrar)
+        rodape.addWidget(self.botao_dxf)
         caixa.addStretch(1)
+        caixa.addLayout(rodape)
 
     # --- zoom e enquadrar ------------------------------------------------------------------------------------------
     def transformacao(self) -> QTransform:

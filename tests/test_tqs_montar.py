@@ -198,4 +198,18 @@ def test_bat_em_ascii_com_crlf_ensaio_e_tudo():
     assert bat.endswith("\r\n") and "\n" not in bat.replace("\r\n", "")
     assert 'set "PY=%TQS_PYTHON%"' in bat
     assert '"%PY%" montar_no_tqs.py ida.json\r\n' in bat and '"%PY%" montar_no_tqs.py ida.json --tudo' in bat
-    assert bat.index("ida.json\r\n") < bat.index("choice") < bat.index("--tudo")    # ensaio, pergunta, monta
+    assert bat.index("ida.json\r\n") < bat.index("choice /c SN /m \"Criar") < bat.index("--tudo")    # ensaio, pergunta, monta
+
+
+def test_bat_acha_o_python_da_v26_e_instala_o_pacote():
+    """D-682, conferido na V26.8.42 (28/11): sem python.exe próprio; Python313 do usuário e o .whl de TQSW\\EXEC\\Python."""
+    from estructo.tqs.ida_roteiro import script_bat
+    bat = script_bat()
+    py313 = r'if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"'
+    assert py313 in bat and bat.index(py313) < bat.index("Python312") < bat.index("py -3")
+    assert bat.index("TQS_PYTHON") < bat.index(py313)                               # a variável manda
+    assert '"%PY%" -c "import TQS"' in bat and r'"C:\TQSW\EXEC\Python\tqs-*.whl"' in bat
+    assert '"%PY%" -m pip install --user "%WHL%"' in bat
+    # instalar o pacote é perguntado e vem antes do ensaio; recusar não monta nada
+    assert bat.index("import TQS") < bat.index("pip install") < bat.index('"%PY%" montar_no_tqs.py ida.json\r\n')
+    assert bat.index("choice /c SN /m \"Instalar") < bat.index("pip install")

@@ -212,6 +212,9 @@ DICAS_BOTOES = {
                                  "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "
                         "Estructo, por bitola.",
+    "bim.levar_tqs_editor": "Leva ao editor de armaduras as posições importadas do TQS que conferem com a tabela de "
+                            "ferros do próprio TQS: viram ferros comuns, com origem «importado do TQS», e o Processar "
+                            "não refaz o detalhe. As posições que divergem continuam travadas. " + CTRL_Z,
     "bim.conferir_forma_tqs": "Confere a fôrma de cada planta importada com a fôrma do TQS (FOR<nnnn>.DXF da pasta "
                               "da planta): pilares, vigas, lajes, sapatas e cotas, com o relatório das diferenças. "
                               "Dois cliques numa diferença levam até ela. Não grava nada.",

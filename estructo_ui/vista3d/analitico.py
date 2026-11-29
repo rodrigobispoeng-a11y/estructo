@@ -383,8 +383,7 @@ class JanelaModeloAnalitico(QWidget):
         divisao = QSplitter(Qt.Orientation.Horizontal, self)
         lado = QWidget()
         col = QVBoxLayout(lado)
-        aviso = QLabel("Geometria analítica ainda não validada (K.7). Esforços, diagramas e isocurvas entram "
-                       "com o solver (G04).")
+        aviso = QLabel("Modelo analítico ainda não validado contra o TQS: use para conferência.")
         aviso.setWordWrap(True)
         aviso.setObjectName("avisoAnalitico")
         aviso.setStyleSheet(f"background: {CORES.ambar}; color: #1A1A1A; padding: 6px; border-radius: 3px;")

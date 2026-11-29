@@ -213,6 +213,8 @@ class BarraTopo(QWidget):
         self.pavimento = QComboBox()
         self.pavimento.setObjectName("seletorPavimento")
         self.pavimento.setMinimumWidth(150)
+        # IU.3: o nome do pavimento com a cota aparece inteiro («Reservatório (22,28 m)» saía cortado)
+        self.pavimento.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.pavimento.setToolTip("Pavimento de trabalho (vale em todas as etapas)")
         linha.addWidget(self.pavimento)
         linha.addSpacing(12)
@@ -232,8 +234,12 @@ class BarraTopo(QWidget):
         self.pesquisa.setObjectName("pesquisaComandos")
         self.pesquisa.setPlaceholderText("Buscar comando, critério, pavimento… (Ctrl+F)")
         self.pesquisa.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
-        self.pesquisa.setFixedWidth(220)
-        linha.addWidget(self.pesquisa)
+        # IU.3: a dica inteira cabe em tela larga (com 220 px saía «Buscar comando, critério, pa…»); em tela estreita
+        # a busca encolhe até 220 px antes de cortar o título da obra
+        self.pesquisa.setMinimumWidth(220)
+        self.pesquisa.setMaximumWidth(340)
+        self.pesquisa.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        linha.addWidget(self.pesquisa, 1)
         self.processar = QToolButton()
         self.processar.setObjectName("topo_processar")
         self.processar.setText("Processar")
@@ -899,6 +905,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 aba.definir_arranjo(aba.arranjo)
         self.statusBar().showMessage(f"Tema {nome}", 3000)
 
+    def aplicar_tamanho_texto(self, nome: str) -> None:
+        """IU.3: troca o tamanho do texto da interface sem reiniciar (a folha de estilo é refeita no tema atual)."""
+        from PySide6.QtWidgets import QApplication
+        from estructo_ui.tema.qt import aplicar_tema
+        aplicar_tema(QApplication.instance(), tamanho_texto=nome)
+        self.ribbon._ajustar_altura()
+        self.atualizar_dicas_ribbon()
+        self.statusBar().showMessage(f"Tamanho do texto: {nome}", 3000)
+
     def arranjo_modelador(self) -> str:
         from estructo.vistas import ARRANJO_PADRAO, ARRANJOS_MODELADOR
         valor = str(self.configuracoes.value("interface/arranjo", ARRANJO_PADRAO))
@@ -1139,10 +1154,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         elif self._tipo_da_selecao(itens) == "referencia_externa":        # P.17g
             self._mostrar_referencias([i.data() for i in itens])
         elif len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "grupo":
-            self.inspector.limpar(itens[0].text(), "Os elementos e suas propriedades entram com o "
-                                  "editor (G05A).")
+            self.inspector.limpar(itens[0].text(), "Selecione um elemento do grupo para ver as propriedades.")
         elif len(itens) == 1:
-            self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
+            self.inspector.limpar(itens[0].text(), "Clique duas vezes para abrir os dados deste item.")
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
 
@@ -1308,6 +1322,34 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         n = exportar_dxf_3d(cena.exibidos.values(), caminho, _peca, nomes_dos_elementos(edificio),
                             {p.id: p.nome for p in edificio.pavimentos})
         self.statusBar().showMessage(f"3D da estrutura em DXF com {n} peças: {caminho}", 6000)
+        return caminho
+
+    def pedir_arquivo_ifc(self, sugestao: str) -> str:
+        """Arquivo .ifc da exportação (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar IFC", sugestao, "Modelo IFC4 (*.ifc)")
+        return caminho
+
+    def exportar_ifc(self, edificio=None, caminho: str | None = None):
+        """BIM › Exportar IFC (28/11/2026, PLANEJAMENTO 15): IFC4 da estrutura com sólidos extrudados recortados na
+        face, um andar por pavimento e a origem compartilhada do projeto (J.19c). Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.exportar_ifc import exportar_edificio
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        if caminho is None:
+            base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
+            caminho = self.pedir_arquivo_ifc(str(base / f"{edificio.nome}-estrutura.ifc"))
+            if not caminho:
+                return None
+        n = exportar_edificio(edificio, caminho, self.projeto)
+        if not n:
+            self.statusBar().showMessage("O edifício não tem elementos no 3D", 5000)
+            return None
+        self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos: {caminho}", 6000)
         return caminho
 
     def menu_bcf(self) -> QMenu:
@@ -4292,6 +4334,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()
+            if self.preferencias.tamanho_texto != antes.tamanho_texto:
+                self.aplicar_tamanho_texto(self.preferencias.tamanho_texto)
             self.ribbon.definir_ocultar_em_construcao(self.preferencias.ocultar_em_construcao)
             self.caminho_detalhes_tipicos()
             self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
@@ -4646,6 +4690,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("calculadora.bloco", self.abrir_calculadora_bloco)                # P.12c
         r.definir_acao("calculadora.sapata", self.abrir_calculadora_sapata)              # P.12b1
         r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
+        r.definir_acao("calculadora.muro", self.abrir_calculadora_muro)                  # P.12b3
+        r.definir_acao("calculadora.puncao", self.abrir_calculadora_puncao)              # P.12b4
+        r.definir_acao("calculadora.estaca", self.abrir_calculadora_estaca)              # P.12c-estaca
+        r.definir_acao("calculadora.laje", self.abrir_calculadora_laje)                  # P.12c-laje
+        r.definir_acao("calculadora.escada", self.abrir_calculadora_escada)              # P.12c-escada
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
@@ -4834,6 +4883,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
         r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
         r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
+        r.definir_acao("bim.exportar_ifc", lambda: self.exportar_ifc())            # 28/11/2026, IFC4
         r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
         r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
@@ -5229,7 +5279,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         rotulo = self.registro.obter(id_comando).rotulo
         criado = self._inserir_por_dados(id_comando, valores)
         feito = f"{criado} inserido pelos dados; " if criado else ""
-        mensagem = f"{rotulo}: opções aceitas; {feito}o lançamento na planta entra com as vistas (G02)"
+        mensagem = f"{rotulo}: opções aceitas; {feito}clique na planta para lançar"
         self.lista_comandos.addItem(mensagem)   # a própria aba avisa; a barra de estado fica livre
 
     def _inserir_por_dados(self, id_comando: str, valores: dict) -> str | None:

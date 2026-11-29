@@ -24,3 +24,10 @@
 - (29/11 17h24 UTC, pedido do Eng. Rodrigo) gancho da N1 no pé PARA BAIXO, dentro da viga do pé (a rotina dobra para
   cima); só com viga/pilar no pé com altura para o gancho; oráculos do ponto do gancho refeitos à mão (d541, 3D).
   Captura `docs/capturas/P12c-escada4-e1-gancho-pe.png`.
+
+## 29/11/2026 — P.12c-escada4: N1 do pé numa única dobra
+
+Pedido do Eng. Rodrigo (29/11, 17h28 UTC): sem patamar inferior e com viga no pé que tenha altura, a N1 segue
+inclinada até a viga e desce numa única dobra, sem o trecho horizontal da rotina. E1: (7, 549, 7) C=563. Os casos da
+rotina sem patamar inferior ganham Δx·(u − 1) à mão (test_escada_rotina_d541). Captura:
+docs/capturas/P12c-escada4-e1-dobra-unica-pe.png.

@@ -54,14 +54,16 @@ def test_pecas_da_e1_com_apoios(dados):
     assert dados.fck == 30.0
     arm = el.armar(dados.escada, dados.cobrimento, dados.parametros, dados.apoios, dados.fck)
     obtido = [(p.marca, p.familia, p.quantidade, p.trechos_cm, p.comprimento_cm) for p in arm.pecas]
-    assert obtido == [(1, "inferior", 9, (7, 10, 538, 7), 562), (2, "distribuicao", 26, (5, 115, 5), 125),
+    assert obtido == [(1, "inferior", 9, (7, 549, 7), 563), (2, "distribuicao", 26, (5, 115, 5), 125),
                       (3, "negativa", 9, (7, 20, 27, 7), 61)]
     n1 = arm.peca("inferior")
-    # gancho no pé PARA BAIXO, dentro da V6 (pedido do Eng. Rodrigo de 29/11/2026; a rotina dobra para cima):
-    # yb − hk = −0,091 − 0,07 = −0,161 (fundo da V6 em −0,60)
-    assert n1.pontos[0] == pytest.approx((-0.071, -0.161), abs=5e-6)
-    assert n1.pontos[2] == pytest.approx((0.026727, -0.091), abs=5e-6)     # contas à mão com 6 casas
-    assert n1.pontos[3] == pytest.approx((4.546, 2.814247), abs=5e-6)
+    # pé numa ÚNICA dobra PARA BAIXO, dentro da V6, sem o trecho horizontal da rotina (pedidos do Eng. Rodrigo de
+    # 29/11/2026): a barra segue inclinada até xa = −0,071 e desce hk = 0,07. À mão, tg α = 18/28 = 0,642857,
+    # u = √(1 + tg²) = 1,188808: yI(xa) = −0,071 × 0,642857 − 0,091 × 1,188808 = −0,153824; gancho a −0,223824
+    # (fundo da V6 em −0,60). Inclinado de xa a 4,546: 4,617 × 1,188808 = 5,488728 m → 549; C = 7 + 548,87 + 7 → 563
+    assert n1.pontos[0] == pytest.approx((-0.071, -0.223824), abs=5e-6)
+    assert n1.pontos[1] == pytest.approx((-0.071, -0.153824), abs=5e-6)     # contas à mão com 6 casas
+    assert n1.pontos[2] == pytest.approx((4.546, 2.814247), abs=5e-6)
     assert arm.peca("negativa").pontos[2] == pytest.approx((0.123171, -0.029), abs=5e-6)
     assert not arm.rotina["temPI"] and not arm.rotina["temPS"]
 
@@ -74,7 +76,7 @@ def test_documento_da_aplicacao(dados):
     from estructo.desenho import relacao_ferros as rf
     doc = ea.novo(dados)
     ps = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "E1")}
-    assert ps == {1: (9, 562), 2: (26, 125), 3: (9, 61)}
+    assert ps == {1: (9, 563), 2: (26, 125), 3: (9, 61)}
     assert ea.dados(doc).fck == 30.0 and ea.diferencas(doc, dados) == []
 
 
@@ -131,19 +133,63 @@ def _caso(cs):
     return esc, tuple(ap), par, q["c"] / 100, q["fck"]
 
 
-@pytest.mark.parametrize("cs,chamadas", ROTINA)
-def test_chamadas_iguais_as_da_rotina(cs, chamadas):
-    esc, ap, par, c, fck = _caso(cs)
+# Desvio pedido pelo Eng. Rodrigo em 29/11/2026: sem patamar inferior, a principal do pé não tem o trecho horizontal da
+# rotina (de xa à quebra xI(yb), na linha yb = −h + a) e desce numa única dobra a partir da linha inclinada. O
+# comprimento da rotina ganha Δx·(u − 1): o horizontal Δx vira inclinado Δx·u (o gancho continua hk). À mão:
+# xa = −bwi + a, xI(yb) = (yb + (h − a)·u)/tg = (h − a)(u − 1)/tg, a = c + ø/2, u = √(p² + e²)/p, tg = e/p.
+DESVIO_PE = {1: "N1", 3: "N2", 7: "N2"}     # índice do caso em ROTINA → marca da principal do pé
+
+
+def _acrescimo_do_pe_cm(cs):
+    q = dict(PAD)
+    q.update({k: float(v) for k, v in cs.items()})
+    a = q["c"] + q["f1"] / 20.0
+    u = math.hypot(q["p"], q["e"]) / q["p"]
+    tg = q["e"] / q["p"]
+    dx = (q["h"] - a) * (u - 1) / tg + q["bwi"] - a
+    return dx * (u - 1)
+
+
+def test_acrescimo_do_pe_a_mao():
+    """Caso 3 (pinf = 0): a = 2,9, u = √(30² + 18²)/30 = 1,166190, tg = 0,6; xI(yb) = 12,1 × 0,166190/0,6 = 3,3515;
+    Δx = 3,3515 + 20 − 2,9 = 20,4515; Δx·(u − 1) = 3,399 cm (rotina 493 → 496)."""
+    assert _acrescimo_do_pe_cm(ROTINA[3][0]) == pytest.approx(3.399, abs=1e-3)
+
+
+def _chamadas_esperadas(i):
+    cs, chamadas = ROTINA[i]
+    if i not in DESVIO_PE:
+        return {c: 0 for c in chamadas}
+    return {c: (_acrescimo_do_pe_cm(cs) if c.split()[1] == DESVIO_PE[i] else 0) for c in chamadas}
+
+
+@pytest.mark.parametrize("i", range(len(ROTINA)))
+def test_chamadas_iguais_as_da_rotina(i):
+    """As chamadas da rotina; só a principal do pé sem patamar inferior leva o acréscimo à mão (±1 cm do arredondamento
+    da rotina)."""
+    import re
+    esc, ap, par, c, fck = _caso(ROTINA[i][0])
     arm = el.armar(esc, c, par, ap, fck)
-    obtido = sorted(f"{p.quantidade} N{p.marca} ø {p.bitola:g} C/{p.espacamento * 100:g} C={p.comprimento_cm}"
-                    for p in arm.pecas)
-    assert obtido == sorted(chamadas)
+    obtido = {f"{p.quantidade} N{p.marca} ø {p.bitola:g} C/{p.espacamento * 100:g}": p.comprimento_cm
+              for p in arm.pecas}
+    esperado = {}
+    for ch, acr in _chamadas_esperadas(i).items():
+        k, cc = ch.rsplit(" C=", 1)
+        esperado[k] = int(cc) + acr
+    assert obtido.keys() == esperado.keys()
+    for k in esperado:
+        tol = 1.0 if esperado[k] != round(esperado[k]) else 0.0
+        assert abs(obtido[k] - esperado[k]) <= tol, k
 
 
-@pytest.mark.parametrize("cs,chamadas", ROTINA[:2])
-def test_documento_desenha_as_chamadas_da_rotina(cs, chamadas):
+@pytest.mark.parametrize("i", [0, 1])
+def test_documento_desenha_as_chamadas_da_rotina(i):
     from estructo.desenho import ferro_desenho as fdz
+    cs = ROTINA[i][0]
     esc, ap, par, c, fck = _caso(cs)
+    arm = el.armar(esc, c, par, ap, fck)       # comprimentos conferidos contra a rotina no teste acima
+    chamadas = [f"{p.quantidade} N{p.marca} ø {p.bitola:g} C/{p.espacamento * 100:g} C={p.comprimento_cm}"
+                for p in arm.pecas]
     doc = ea.novo(ea.DadosEscada(esc, c, par, 1, ap, fck))
     textos = []
     for o in doc.objetos:

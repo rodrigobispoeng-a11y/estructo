@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import validar
 from estructo.tqs import ida
 from tools.edificio_teste_tqs import G_LAJE, projeto_teste
@@ -42,3 +43,24 @@ def test_plano_do_edificio_de_teste_no_tqs():
     assert [(op[6], op[10], op[11]) for op in p2] == [(30.0, "Fundação", "Piso 3"), (25.0, "Tipo", "Cobertura")]
     assert ("cruzamento", "Tipo", (750.0, 500.0), "V5", "V9") in ops
     assert any("V5 (mais alta) recebe V9 (D-991)" in a for a in avisos)
+
+
+def _dentro(pt, pol):
+    x, y = pt
+    d = False
+    for (x1, y1), (x2, y2) in zip(pol, pol[1:] + pol[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            d = not d
+    return d
+
+
+def test_encontro_das_vigas_cai_no_concreto_do_l_e_do_u():
+    """Rodada base de 29/11: com a caixa centrada no encontro das vigas, o nó (20; 0) caía no vazio do U e o TQS não
+    ligava as vigas ao P5 (FXEXTME parou na Cobertura). O canto do L e a alma do U ficam sobre o encontro."""
+    e = projeto_teste().edificios[0]
+    for nome, no in (("P1", (0.0, 0.0)), ("P5", (20.0, 0.0))):
+        p = next(q for q in e.pilares if q.nome == nome)
+        for lc in p.lances:
+            pol = list(contorno_do_pilar(p, lc))
+            assert _dentro(no, pol), (nome, pol)
+            assert _dentro((no[0] + (0.1 if nome == "P1" else 0.0), no[1] + 0.01), pol)

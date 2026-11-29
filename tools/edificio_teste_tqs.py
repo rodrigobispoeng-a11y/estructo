@@ -73,12 +73,18 @@ def edificio_teste() -> Edificio:
                 for lc in p.lances:
                     lc.b, lc.h = 0.20, 2.00
             elif p.nome == "P1":                                  # L 40 × 40, abas de 15 (CT-D6)
+                # canto das abas sobre o encontro de V1 e V3 em (0; 0): caixa deslocada de 12,5 cm (meio da aba) para
+                # dentro, abas ao longo das vigas (rodada base de 29/11: com a caixa centrada o nó caía fora do concreto)
+                p.x, p.y = 0.125, 0.125
                 for lc in p.lances:
                     lc.b, lc.h = 0.40, 0.40
                 definir_forma(p, "Em L")
                 for lc in p.lances:
                     definir_abas(p, lc, [(0.40, 0.15), (0.40, 0.15)])
             elif p.nome == "P5":                                  # U 60 × 40, abas de 15 (CT-D6)
+                # alma sobre o encontro de V1 e V4 em (20; 0), abas para fora do edifício: girado 180° e caixa
+                # deslocada de 12,5 cm (rodada base de 29/11: centrado, o nó caía no vazio do U e o TQS não o ligava)
+                p.angulo, p.y = math.pi, -0.125
                 for lc in p.lances:
                     lc.b, lc.h = 0.60, 0.40
                 definir_forma(p, "Em U")

@@ -520,9 +520,10 @@ def _por_planta(ops: list[tuple], tipo: str) -> dict[str, list[tuple]]:
     return saida
 
 
-# T.11f: processamento em lote na V26 (TQSExec) e o arquivo que liga a pasta da ida ao edifício montado
+# T.11f: processamento em lote na V26 (TQSExec) e o arquivo que liga a pasta da ida ao edifício montado. gridDraw=1:
+# sem o desenho da grelha o lote parava na extração da grelha (FGREEXT/FXEXTME, rodada base de 29/11/2026)
 PROCESSAMENTO = dict(floorPlan=2, slabs=1, beams=2, columnsData=1, columns=1, columnsReport=1, gridModel=1,
-                     gridDraw=0, gridExtr=1, gridAnalysis=1, gridSlabsTrnsf=1, frameModel=1, frameAnalysis=1,
+                     gridDraw=1, gridExtr=1, gridAnalysis=1, gridSlabsTrnsf=1, frameModel=1, frameAnalysis=1,
                      frameBeamsTrnsf=1, frameColumnsTrnsf=1, foundations=1)
 MONTADO = "tqs_edificio.json"
 

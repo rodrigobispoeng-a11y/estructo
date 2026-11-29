@@ -37,7 +37,10 @@ def test_plano_do_edificio_de_teste_no_tqs():
     ops, avisos = mt.plano(json.loads(json.dumps(ida.pacote(proj.edificios[0], proj))))
     pil = [op for op in ops if op[0] == "pilar"]
     assert len({op[2] for op in pil}) == 15
-    assert [op[5] for op in pil if op[2] in ("P1", "P5")] == ["P", "P"]
+    assert {op[5] for op in pil if op[2] in ("P1", "P5")} == {"R"}
+    proj_lu = projeto_teste(l_u=True)
+    ops_lu, _ = mt.plano(json.loads(json.dumps(ida.pacote(proj_lu.edificios[0], proj_lu))))
+    assert {op[5] for op in ops_lu if op[0] == "pilar" and op[2] in ("P1", "P5")} == {"P"}
     assert next(op for op in pil if op[2] == "P6")[6:8] == (20.0, 200.0)
     p2 = [op for op in pil if op[2] == "P2"]
     assert [(op[6], op[10], op[11]) for op in p2] == [(30.0, "Fundação", "Piso 3"), (25.0, "Tipo", "Cobertura")]
@@ -57,7 +60,7 @@ def _dentro(pt, pol):
 def test_encontro_das_vigas_cai_no_concreto_do_l_e_do_u():
     """Rodada base de 29/11: com a caixa centrada no encontro das vigas, o nó (20; 0) caía no vazio do U e o TQS não
     ligava as vigas ao P5 (FXEXTME parou na Cobertura). O canto do L e a alma do U ficam sobre o encontro."""
-    e = projeto_teste().edificios[0]
+    e = projeto_teste(l_u=True).edificios[0]
     for nome, no in (("P1", (0.0, 0.0)), ("P5", (20.0, 0.0))):
         p = next(q for q in e.pilares if q.nome == nome)
         for lc in p.lances:

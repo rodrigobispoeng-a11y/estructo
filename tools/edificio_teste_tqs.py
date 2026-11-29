@@ -9,16 +9,17 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
   repetições, Cobertura) de 3,00 m, 24 m de altura. Piso 1 em laje lisa de 20 cm sem vigas internas (P7, P8 e P9 no
   meio da laje); demais plantas com vigas 15/50 na malha, laje maciça de 12 cm e uma viga 15/40 em x = 7,5 que cruza
   a de y = 5 fora de pilar (cruzamento em X sem escolha, D-991). Pilares 30 × 30 até o Piso 3 e 25 × 25 no Tipo e na
-  Cobertura; P6 pilar-parede 20 × 200 (CT-D4, Mz com vento em y), P1 em L e P5 em U (CT-D6). Cargas 0,20 tf/m²
-  permanente e 0,30 tf/m² acidental em todas as lajes, valores redondos em tf/m² para o LDF do TQS (que escreve duas
-  casas) não esconder diferença. Vento NBR 6123 (V0 30 m/s, categoria IV, classe A, S1 = S3 = 1) nos 4 ângulos, com Ca
+  Cobertura (no TQS, γz 1,17/1,19; no Estructo passa de 1,3 e os pilares param sem P-Δ: é um dos achados); P6 pilar-parede 20 × 200 (CT-D4, Mz com
+  vento em y). Com `--l-u`, P1 em L e P5 em U (CT-D6, rodada própria: a G7 do Estructo ainda recusa pilar
+  assimétrico). Cargas 0,20 tf/m² permanente e 0,30 tf/m² acidental em todas as lajes, valores redondos em tf/m²
+  para o LDF do TQS (que escreve duas casas) não esconder diferença. Vento NBR 6123 (V0 30 m/s, categoria IV, classe A, S1 = S3 = 1) nos 4 ângulos, com Ca
   digitado (1,30 em y, 1,00 em x: VALORES DE TESTE, iguais nos dois programas, não tirados dos gráficos) e sem
   excentricidade; ações horizontais ligadas.
 - Partes seguintes: nervurada com capitéis no Piso 2, treliçadas e PavPlus no Piso 3, furos e shaft, blocos (D-247).
 
 Nada aqui é projeto: são dados de entrada de teste.
 
-Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta]
+Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u]
 """
 from __future__ import annotations
 
@@ -51,7 +52,8 @@ def _cargas(laje: Laje) -> Laje:
     return laje
 
 
-def edificio_teste() -> Edificio:
+def edificio_teste(l_u: bool = False) -> Edificio:
+    """`l_u`: P1 em L e P5 em U (rodada do CT-D6); sem ele, P1 e P5 são retangulares como os outros."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
     p1 = Pavimento("Piso 1", 3.0, 3.0, "Tipo")
     p2 = Pavimento("Piso 2", 6.0, 3.0, "Tipo")
@@ -72,7 +74,7 @@ def edificio_teste() -> Edificio:
             if p.nome == "P6":                                    # pilar-parede 20 (x) × 200 (y), CT-D4
                 for lc in p.lances:
                     lc.b, lc.h = 0.20, 2.00
-            elif p.nome == "P1":                                  # L 40 × 40, abas de 15 (CT-D6)
+            elif l_u and p.nome == "P1":                                  # L 40 × 40, abas de 15 (CT-D6)
                 # canto das abas sobre o encontro de V1 e V3 em (0; 0): caixa deslocada de 12,5 cm (meio da aba) para
                 # dentro, abas ao longo das vigas (rodada base de 29/11: com a caixa centrada o nó caía fora do concreto)
                 p.x, p.y = 0.125, 0.125
@@ -81,7 +83,7 @@ def edificio_teste() -> Edificio:
                 definir_forma(p, "Em L")
                 for lc in p.lances:
                     definir_abas(p, lc, [(0.40, 0.15), (0.40, 0.15)])
-            elif p.nome == "P5":                                  # U 60 × 40, abas de 15 (CT-D6)
+            elif l_u and p.nome == "P5":                                  # U 60 × 40, abas de 15 (CT-D6)
                 # alma sobre o encontro de V1 e V4 em (20; 0), abas para fora do edifício: girado 180° e caixa
                 # deslocada de 12,5 cm (rodada base de 29/11: centrado, o nó caía no vazio do U e o TQS não o ligava)
                 p.angulo, p.y = math.pi, -0.125
@@ -123,9 +125,9 @@ def edificio_teste() -> Edificio:
     return e
 
 
-def projeto_teste(p_delta: str = "nunca") -> Projeto:
-    """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ)."""
-    e = edificio_teste()
+def projeto_teste(p_delta: str = "nunca", l_u: bool = False) -> Projeto:
+    """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U."""
+    e = edificio_teste(l_u)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
@@ -135,7 +137,7 @@ def projeto_teste(p_delta: str = "nunca") -> Projeto:
 def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     destino = Path(args[0]) if args else DESTINO
-    proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca")
+    proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

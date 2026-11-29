@@ -455,3 +455,8 @@ def test_avisa_carga_de_laje_que_o_tqs_arredonda():
     assert avisos == ["Tipo, L1: carga G 0.1020 tf/m² vai arredondada para 0.10 no TQS (ele guarda duas casas); para "
                       "comparar, use valores redondos em tf/m²"]
     assert mt.plano(dados(0.20))[1] == []
+
+
+def test_lote_desenha_a_grelha_antes_de_extrair():
+    """Rodada base de 29/11/2026: com gridDraw=0 o lote da V26 parava na extração da grelha (FGREEXT)."""
+    assert mt.PROCESSAMENTO["gridDraw"] == 1 and mt.PROCESSAMENTO["gridExtr"] == 1

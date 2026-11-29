@@ -126,7 +126,11 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         ra = pt.ler(a, pavimento_id, ocorrencia)
         aberturas.setdefault(ra.laje_id, []).append([tuple(q) for q in ra.contorno])
     entre_faces = area_entre_faces(projeto, edificio)
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
+    elevadas = lajes_das_piscinas_elevadas(pav)           # D-834: chegam pelas reações da piscina (`_piscinas`)
     for laje in sorted(pav.lajes, key=lambda x: x.id):
+        if laje.id in elevadas:
+            continue
         r = pt.ler(laje, pavimento_id, ocorrencia)
         area = area_da_laje(r, aberturas.get(laje.id, []))
         if entre_faces and area > 0.0:
@@ -200,8 +204,22 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                                           "pontual"))
     _coberturas(edificio, pav, s)
     _reservatorios(edificio, pav, s)
+    _piscinas(projeto, edificio, pav, s)
     _marcar_casos(edificio, s)
     return s
+
+
+def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
+    """D-834: a piscina elevada pesa no pavimento pelas reações das cascas dela (peso próprio do fundo e das paredes
+    e a água, características), uma parcela por piscina, no caso padrão Permanente."""
+    from estructo.piscinas.cargas_edificio import parcelas, piscinas_elevadas
+    for pis in piscinas_elevadas(pav):
+        cargas = [c for c in parcelas(projeto, edificio, pav, s.avisos) if c.id == pis.id]
+        total = sum(c.permanente[2] for c in cargas)
+        if cargas:
+            s.parcelas.append(Parcela(nome_do_caso(edificio, "", el.NATUREZAS_CARGA[0]), pis.id, pis.nome,
+                                      "piscina elevada: reações das cascas (peso próprio e água)", total, 1.0, total,
+                                      "piscina"))
 
 
 def _caso(edificio, carga) -> str:

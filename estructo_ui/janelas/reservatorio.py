@@ -14,6 +14,7 @@ from estructo.unidades import de_interna, formatar_numero, ler_numero, unidade_d
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.janelas.carga_pontual import rotulo_do_caso
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class JanelaReservatorio(QDialog):
@@ -52,11 +53,11 @@ class JanelaReservatorio(QDialog):
         coluna.addLayout(form)
         self.conta = QLabel()
         self.conta.setWordWrap(True)
-        self.conta.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.conta, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.conta)
         fonte = QLabel(f"Dimensões: {rs.FONTE}. Carga: só a água, γw = 10 kN/m³ (NBR 6120:2019, tabela 1).")
         fonte.setWordWrap(True)
-        fonte.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(fonte, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(fonte)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

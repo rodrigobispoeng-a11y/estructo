@@ -345,7 +345,10 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
         escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
                                           estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
                                           fator_vertice=o.fator_vertice, gama_n=g, catalogo=cat, circular=True,
-                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao)
+                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao,
+                                          pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d,
+                                                         "altera_mb_tqs": o.altera_mb_tqs}
+                                                        if o.circular_curvatura else None))
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo

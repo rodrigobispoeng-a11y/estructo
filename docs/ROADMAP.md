@@ -1469,6 +1469,8 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
 - [ ] L.7 Solução de barras, por situação: L.7a positivos em malha; L.7b negativos sobre apoios com comprimento por
   lado e alternância; L.7c bordas livres, furos e cantos; L.7d balanços e lajes rebaixadas; L.7e padronização de
   bitolas e espaçamentos e emendas pelo comprimento comercial; L.7f telas soldadas
+  - [x] L.7c1 Laje lisa maciça: negativo sobre os pilares internos sem viga, em faixas de arranjo constante com o
+    momento médio da grelha, do momento nulo + al + ℓb, no comprimento padrão (D-1031)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)

@@ -130,7 +130,7 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
         return None
     from estructo.cena3d import Cena3D
     from estructo_ui.tema import CORES
-    from estructo_ui.vista3d.renderer_vtk import RendererVTK
+    from estructo_ui.vista3d.renderer_vtk import COR_FUNDO, RendererVTK
     from estructo_ui.vista3d.widget import Vista3D, _rgb
 
     janela = vtkRenderWindow()
@@ -139,7 +139,8 @@ def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: in
     janela.SetSize(largura, altura)
     try:
         r = RendererVTK(janela, ssao=False)
-        r.fundos_do_tema = (_rgb(CORES.fundo_vista), _rgb(CORES.fundo_vista_escuro))
+        # regra 14: no claro, o cinza #EEEEEE do Trimble, igual à vista 3D do Início
+        r.fundos_do_tema = (COR_FUNDO, _rgb(CORES.fundo_vista_escuro))
         r.definir_fundo_escuro(escuro)
         cena = Cena3D(r)
         cena.definir_estilo(Vista3D.estilo_projeto)

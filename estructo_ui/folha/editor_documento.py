@@ -91,6 +91,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         coluna.addWidget(self.estado)
         self.vista = VistaDocumento(copy.deepcopy(doc))
         self.vista.setObjectName("vistaDocumentoProjeto")
+        self.vista.edificio_perspectiva = edificio        # 28/11/2026: a imagem da perspectiva no fundo do editor
+        self.vista.redesenhar()
         topo = QHBoxLayout()
         self.montar_edicao(coluna, topo)                              # P.3h: níveis, ferramentas, ferros, conferência
         # os níveis travados ao abrir (pedido de 23/11/2026) são estado do editor, não edição: a comparação parte deles

@@ -123,26 +123,38 @@ class _SemCobrimento:
     cobrimento = None
 
 
-def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1):
+def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, normais: dict | None = None):
     """A grelha da planta com as cargas dela (`cargas.carregar_grelha`) e, D-995, a dos pilares que nascem em viga
-    nela: o acúmulo das reações das grelhas de cima (cada uma pela mesma regra, de cima para baixo)."""
+    nela: o acúmulo das reações das grelhas de cima (cada uma pela mesma regra, de cima para baixo). S.13c (D-1055):
+    `normais` (`pilares_nascendo.normais_do_portico`) dá a carga pela normal do pórtico enrijecido, como o TQS."""
     from estructo.analitico import pilares_nascendo as pn
     snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)      # PG.16: a da transferência, no global
     if snap.erros or not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia):
         return snap
 
     def de_cima(pav_id, k):
-        s = grelha_carregada(projeto, edificio, pav_id, k)
+        s = grelha_carregada(projeto, edificio, pav_id, k, normais)
         if s.erros:
             raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
         return s, cm.resolver_casos(s)
-    return pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima)
+    return pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima, normais)
 
 
-def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ProcessamentoGrelha:
+def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool:
+    """S.13c: a planta recebe pilar que nasce em viga (a grelha dela muda com o pórtico, D-1055)."""
+    from estructo.analitico import pilares_nascendo as pn
+    return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
+
+
+def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
-    carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`)."""
-    snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia)
+    carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`).
+    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido."""
+    normais = None
+    if portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
+        from estructo.analitico import pilares_nascendo as pn
+        normais = pn.normais_do_portico(edificio, portico)
+    snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia, normais)
     if snap.erros:
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
     resultados = {c.id: grelha.resolvido(snap, c.id) for c in snap.casos}      # = cm.resolver_casos(snap)
@@ -242,7 +254,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         if andamento is not None:
             andamento(feitos, total, texto)
     avisar("resolvendo a grelha")
-    proc = resolver_grelha(projeto, edificio, pavimento_id, ocorrencia)
+    proc = resolver_grelha(projeto, edificio, pavimento_id, ocorrencia, portico=portico)
     feitos += 1
     for v in escolhidas:
         avisar(f"{v.nome}: esforços e dimensionamento")

@@ -254,6 +254,23 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception as erro:        # noqa: BLE001 (uma planta que não fecha não para as outras)
                         r.erros_vigas[pav.id] = str(erro)
+                if processos > 1 and r.vigas:
+                    # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
+                    # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
+                    refazer = [pid for pid in r.vigas if pv.tem_pilar_nascendo(edificio, pid)]
+                    if refazer:
+                        resultado_portico()
+                    for pid in refazer if portico is not None else ():
+                        checar()
+                        try:
+                            r.vigas[pid] = pv.processar_pavimento(projeto, edificio, pid, servico=False,
+                                                                  portico=portico)
+                            from estructo.protensao import processamento as ppr
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
+                        except Cancelado:
+                            raise
+                        except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
+                            r.erros_vigas[pid] = str(erro)
                 if processos > 1 and r.vigas and pv.esforcos_do_portico(projeto, edificio):
                     # D-379: as grelhas rodaram junto com o pórtico; com ele pronto, o ELU das vigas sai do pórtico
                     avisar(passo, n_pavs, n_pavs, "Vigas pelos esforços do pórtico espacial")

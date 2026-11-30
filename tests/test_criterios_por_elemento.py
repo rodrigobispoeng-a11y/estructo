@@ -101,6 +101,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_divisor_torcao_nervuras",   # K.3d8b
                                           "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada",   # S.5a
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
+                                          "grelha_carga_capitel_tqs",   # D-1076
                                           "grelha_barra_maxima",   # K.3d6a
                                           "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
                                           "grelha_precisao_nos"]   # K.3d6b

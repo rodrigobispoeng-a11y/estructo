@@ -140,3 +140,45 @@ def test_linha_sobre_a_face_do_pilar_de_borda_apoia_nele():
     ys = [y for b in s.barras if b.tipo == "grelha_laje" for (x0, y0), (x1, y1) in [_pontos(s, b)]
           if abs(x0 - 2.1) < 1e-6 and abs(x1 - 2.1) < 1e-6 for y in (y0, y1)]
     assert min(ys) == pytest.approx(0.2)
+
+
+# --- K.3d5h (D-1076): cargas em volta do capitel como o TQS, só para validar ------------------------------------------
+
+
+def _cargas_das_barras(s, caso):
+    barras = {b.id: b for b in s.barras if b.tipo == "grelha_laje"}
+    saida = {}
+    for c in s.cargas:
+        if c.caso == caso and getattr(c, "barra_id", None) in barras:
+            k = tuple(sorted(_pontos(s, barras[c.barra_id])))
+            saida[k] = saida.get(k, 0.0) + c.q[2]
+    return saida
+
+
+def test_carga_em_volta_do_capitel_como_o_tqs():
+    """Laje do L.10n4 (`lisa()`): capitel de 5,2 a 6,8 em x (W = 1,60), intereixo 0,61, vazio de 0,52 embaixo (nervura
+    de 0,09 embaixo), s = 0,61/2 = 0,305. Fatores do TQS: capitel W/(W − s) = 1,60/1,295 = 1,235521; faixa maciça
+    (0,61 − 0,09)/0,305 = 1,704918.
+    - Nervura x = 5,695 de y = 4,39 a 5,00 (dentro do capitel): vizinhas x = 5,085 e 6,0 (a linha do pilar), largura
+      0,305 + 0,1525 = 0,4575, faixa de 5,46625 a 5,92375, toda no capitel: fator 1,235521.
+    - Nervura x = 5,085 no mesmo trecho: vizinhas 4,475 e 5,695, faixa de 4,78 a 5,39. O vazio da coluna 4,78 tem base
+      de 4,521 a 5,039 (1 mm menor de cada lado), então a parte maciça começa na nervura, 5,039 + (0,61 − 0,518)/2 =
+      5,085: 0,305 fora (fator 1), 0,115 na faixa maciça e 0,19 no capitel:
+      (0,305 + 0,115 · 1,704918 + 0,19 · 1,235521)/0,61 = 1,206254.
+    - Nervura x = 0,815, longe do capitel: 1. O PP não muda."""
+    from estructo.modelo import Criterio
+    from tests.test_laje_lisa_nervurada import lisa
+    proj, ed, cob = lisa()
+    s = grelha.gerar(proj, ed, cob.id, 1)
+    caso = next(c.caso for c in cg.carregar_grelha(proj, ed, s, cob.id, 1).cargas if c.caso != "PP")
+    antes = cg.carregar_grelha(proj, ed, s, cob.id, 1)
+    proj.criterios += [Criterio("grelha_carga_capitel_tqs", 1.0, "edifício", ed.id)]
+    depois = cg.carregar_grelha(proj, ed, s, cob.id, 1)
+    a, d = _cargas_das_barras(antes, caso), _cargas_das_barras(depois, caso)
+    assert d[((5.695, 4.39), (5.695, 5.0))] / a[((5.695, 4.39), (5.695, 5.0))] == pytest.approx(1.6 / 1.295, rel=1e-6)
+    f = (0.305 + 0.115 * 0.52 / 0.305 + 0.19 * 1.6 / 1.295) / 0.61
+    assert f == pytest.approx(1.206254, abs=1e-6)
+    assert d[((5.085, 4.39), (5.085, 5.0))] / a[((5.085, 4.39), (5.085, 5.0))] == pytest.approx(f, rel=1e-6)
+    longe = [k for k in a if abs(k[0][0] - 0.815) < 1e-9 and abs(k[1][0] - 0.815) < 1e-9]
+    assert longe and all(d[k] == pytest.approx(a[k], rel=1e-12) for k in longe)
+    assert _cargas_das_barras(depois, "PP") == pytest.approx(_cargas_das_barras(antes, "PP"), rel=1e-12)

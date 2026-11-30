@@ -30,11 +30,12 @@ def _sem_achado(s):
     assert not [d.codigo for d in s.diagnosticos if d.codigo.startswith("K6-")]
 
 
-def test_padrao_g11_continua_com_apoio_por_barra():
-    """Padrão do TQS V22 (G11 = 1): nenhum nó no centroide; S.3c-1 (D-186, .GRE do TQS): cada linha que atravessa o
-    P5 tem um apoio por face; CT-D1-0 (D-186): o pilar de 0,20 passa de 1,5 × 0,12 = 0,18, então cada face tem a sua
-    mola, sem elo (valores em test_mola_g11_s3c): 4 apoios, nenhum elo."""
-    proj, ed, cob, _l, p5 = _p5()
+def test_g11_por_face_sem_a_regra_do_pilar_no_meio_da_laje():
+    """G11 = 1 com `grelha_pilar_sem_viga_no_centroide` = 0 (o padrão antes da D-1070): nenhum nó no centroide; S.3c-1
+    (D-186, .GRE do TQS): cada linha que atravessa o P5 tem um apoio por face; CT-D1-0 (D-186): o pilar de 0,20 passa
+    de 1,5 × 0,12 = 0,18, então cada face tem a sua mola, sem elo (valores em test_mola_g11_s3c): 4 apoios, nenhum
+    elo."""
+    proj, ed, cob, _l, p5 = _p5(("grelha_pilar_sem_viga_no_centroide", 0.0))
     s = _gerar(proj, ed, cob)
     _sem_achado(s)
     do_p5 = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]
@@ -137,3 +138,91 @@ def test_parametros_registrados_e_criterios_no_catalogo():
                           ("grelha_barras_rigidas_pilar", 1.0)):
         d = cr.POR_CHAVE[chave]
         assert d.padrao == padrao and d.grupo == "Modelo de grelha" and "Análise" in d.elementos
+
+
+# --- D-1070 (R4 da ponte, 30/11/2026): pilar sem viga no meio da laje, como o .GRE do TQS V26 ---------------------------
+# .GRE do Piso 1 do EST-TESTE-VALIDACAO (laje lisa de 20 cm, P7–P9 30 × 30 sem viga; G11 = 1 no LAJEPLAN, conferido pela
+# ponte): um nó no centroide de cada pilar, «E E R» com 1208 tf·m/rad = 4·E·I·Σ/4; as linhas que atravessam o pilar
+# chegam às faces e vão ao centroide por barras rígidas; na face, uma barra de 0,01 m com I/40. Com a cópia do edifício
+# de G11 = 0, o .GRE saiu igual byte a byte. Só na pasta privada (tqs-rodadas).
+
+
+def test_padrao_pilar_sem_viga_no_meio_da_laje_apoia_no_centroide():
+    """Padrão (D-1070): o P5 está no meio da laje, sem viga: o mesmo modelo do G11 desligado. Um apoio só, no
+    centroide (1,2; 1,2), Z preso e os giros do pilar inteiro: conta à mão (D-183), I = 0,20⁴/12 = 1,3333e-4 m⁴,
+    lance de baixo de 3,00 m e nenhum acima, Σ = 1/3: k/E = 4 · 1,3333e-4 · (1/3) / 4 = 4,4444e-5 m³. As 4 faces sem
+    vínculo, cada uma com um elo rígido até o centroide."""
+    proj, ed, cob, _laje, p5 = _p5()
+    s = _gerar(proj, ed, cob)
+    _sem_achado(s)
+    (centro,) = _no_em(s, 1.2, 1.2)
+    (v,) = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]
+    assert v.no == centro.id and v.restricoes == (False, False, True, False, False, False)
+    k = 4.0 * (0.20 ** 4 / 12.0) * (1.0 / 3.0) / 4.0
+    assert {(a, b): x for a, b, x in v.mola_regra.coeficientes} == {("RX", "RX"): pytest.approx(k, rel=1e-9),
+                                                                           ("RY", "RY"): pytest.approx(k, rel=1e-9)}
+    for x, y in FACES:
+        (no,) = _no_em(s, x, y)
+        assert not any(w.no == no.id for w in s.vinculos)
+    assert {b.tipo for b in _dentro_do_pilar(s, centro)} == {"elo_rigido"} and len(_dentro_do_pilar(s, centro)) == 4
+
+
+def test_ponta_plastificada_de_1_cm_na_face_do_pilar_sem_viga():
+    """D-1070: com `grelha_comprimento_plastificado_pilar` = 0,01 m (o padrão, valor do TQS V26), a última barra de cada linha antes da face leva a ponta com I/40 (G13) pela inércia equivalente em
+    série, L/I_eq = (L − c)/I + c/(I/40). Na linha x = 1,2 a última barra vai de y = 1,05 a 1,10 (L = 0,05; ver
+    test_g11_desligado_sem_g14_plastifica_g13): f = 0,05 / (0,04 + 0,01 · 40) = 0,05 / 0,44 = 0,113636. A torção
+    (G1, 1/6) não muda."""
+    proj, ed, cob, _laje, _p = _p5()
+    s = _gerar(proj, ed, cob)
+    (face,) = _no_em(s, 1.2, 1.1)
+    (antes,) = [n for n in _no_em(s, 1.2, 1.05)]
+    (b,) = [b for b in s.barras if {b.no_i, b.no_j} == {face.id, antes.id}]
+    ((_c, fatores),) = b.modificadores
+    assert fatores == pytest.approx((1.0, 0.05 / 0.44, 0.05 / 0.44, 1 / 6))
+    # sem ponta (critério 0): a barra fica inteira
+    proj, ed, cob, _laje, _p = _p5(("grelha_comprimento_plastificado_pilar", 0.0))
+    s = _gerar(proj, ed, cob)
+    (face,) = _no_em(s, 1.2, 1.1)
+    (antes,) = _no_em(s, 1.2, 1.05)
+    (b,) = [b for b in s.barras if {b.no_i, b.no_j} == {face.id, antes.id}]
+    assert b.modificadores[0][1] == pytest.approx((1.0, 1.0, 1.0, 1 / 6))
+
+
+def test_pilar_sem_viga_na_borda_da_laje_continua_com_g11():
+    """D-1070 só vale no meio da laje: os pilares dos cantos da laje lisa (test_laje_lisa_apoia_nos_pilares_g11, sem
+    vigas) têm laje de um lado só e as linhas terminam neles; ficam com o apoio G11 por barra (8 apoios)."""
+    from tests.test_grelha_pavimento import _caso as caso
+    proj, ed, cob, _laje = caso(espacamento=0.5, vigas=())
+    s = _gerar(proj, ed, cob)
+    _sem_achado(s)
+    assert len(s.vinculos) == 8 and all("G11" in v.mola_regra.regra for v in s.vinculos)
+
+
+def test_momento_levado_ao_pilar_e_o_da_mola_do_centroide():
+    """D-1070, causa do momento 4 a 6 vezes o do TQS nos P7–P9 da R4: com um apoio G11 por face, a reação de uma
+    linha que passa fora do eixo do pilar ia ao pórtico com o momento de transporte F·e. Com o nó no centroide, o
+    momento que a transferência leva ao pilar é só o da mola de giro: estática do corpo rígido (Beer e Johnston,
+    *Estática*, 9.ª ed., 3.16), M = −k·θ no nó do centroide, com k = 4·E·I·Σ/4 da conta à mão (E do material do
+    resultado, I = 0,20⁴/12, Σ = 1/3) e θ do solver; a força é a reação em Z."""
+    from estructo.analitico import cargas, portico, transferencia as tr
+    from estructo.analitico.solver import snapshot as ss
+    proj, ed, cob, _laje, p5 = _p5()
+    g = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
+    r = ss.resolver_snapshot(g, "PP")
+    (centro,) = _no_em(g, 1.2, 1.2)
+    e = r.modulos["C30"][0]
+    k = 4.0 * e * (0.20 ** 4 / 12.0) * (1.0 / 3.0) / 4.0
+    _ux, _uy, _uz, rx, ry, _rz = r.deslocamentos[centro.id]
+    t = tr.transferir(cargas.carregar_portico(proj, ed, portico.gerar(proj, ed)), [g])
+    assert t.diagnosticos == ()
+    barras = {b.id: b for b in t.portico.barras}
+    f, m = [0.0] * 3, [0.0] * 3
+    for c in t.portico.cargas_concentradas:
+        b = barras[c.barra_id]
+        if c.caso == "PP" and b.origem and b.origem[0].elemento_id == p5.id:
+            f = [a + x for a, x in zip(f, c.forca)]
+            m = [a + x for a, x in zip(m, c.momento)]
+    assert f[2] == pytest.approx(-r.reacoes[centro.id][2], rel=1e-6)
+    assert abs(ry) > 1e-6                                  # o P5 fora do meio da laje gira: o teste não é trivial
+    assert m[0] == pytest.approx(k * rx, rel=1e-5, abs=1e-6)
+    assert m[1] == pytest.approx(k * ry, rel=1e-5, abs=1e-6)

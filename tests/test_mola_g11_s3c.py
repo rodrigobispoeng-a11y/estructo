@@ -94,6 +94,12 @@ def _elos(s):
             if b.tipo == "elo_rigido"}
 
 
+def _por_face(proj, ed):
+    """D-1070: o P5 no meio da laje, sem viga, vai por padrão ao nó no centroide (test_grelha_pilar_na_laje); estes
+    testes medem o G11 por face (D-186), que fica com o critério desligado e vale no pilar com viga."""
+    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
+
+
 def test_g11_linha_que_atravessa_o_pilar_curto_tem_um_apoio_so():
     """P5 16 × 16 em (1,2; 1,2) dentro da laje de 0,12, malha de 35 cm: corda 0,16 ≤ 1,5 × 0,12 = 0,18. A linha
     x = 1,2 chega às faces (1,2; 1,12) e (1,2; 1,28), a y = 1,2 às faces (1,12; 1,2) e (1,28; 1,2). Como no .GRE
@@ -101,6 +107,7 @@ def test_g11_linha_que_atravessa_o_pilar_curto_tem_um_apoio_so():
     centroide), as duas faces ligadas por elo rígido; 2 apoios e 2 elos no P5. Largura das barras: a linha x = 1,2
     tem as vizinhas em 1,05 e 1,40 (malha de 35 cm a partir de 0): 0,075 + 0,10 = 0,175."""
     proj, ed, cob, _laje = _caso(espacamento=None, plastifica=False)
+    _por_face(proj, ed)
     p5 = _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0], b=0.16, h=0.16)
     s = _gerar(proj, ed, cob)
     assert s.erros == []
@@ -122,6 +129,7 @@ def test_g11_pilar_mais_largo_que_1_5_h_tem_uma_mola_por_face():
     0,25: dois nós a 0,1875 das faces), cada face tem a sua mola com d = 0,18 e braço de 0,09, sem elo entre elas:
     4 apoios no P5. Face (1,2; 1,3) desce para −y: braço (0; −0,09)."""
     proj, ed, cob, _laje = _caso(espacamento=None, plastifica=False)
+    _por_face(proj, ed)
     p5 = _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
     s = _gerar(proj, ed, cob)
     assert s.erros == []

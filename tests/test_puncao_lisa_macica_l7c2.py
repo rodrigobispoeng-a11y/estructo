@@ -60,6 +60,10 @@ def piso1():
     from tools.edificio_teste_tqs import projeto_teste
     proj = projeto_teste(horizontais=False)
     ed = proj.edificios[0]
+    # D-1070 (30/11/2026): estes números são da grelha com o G11 por face nos P7–P9 (antes do nó no centroide,
+    # como o TQS). Fixados nela até a revalidação das faixas e da punção do Piso 1 contra o .GRE do TQS (HANDOFF)
+    from estructo.modelo import Criterio
+    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     res, avisos = pdm.processar_pavimento(proj, ed, pav.id)
     lp = next(iter(lpr.processar_pavimento(proj, ed, pav.id).lajes.values()))

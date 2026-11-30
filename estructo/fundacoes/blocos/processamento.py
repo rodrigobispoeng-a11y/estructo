@@ -406,6 +406,9 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
     portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "blocos")
     snap, resultados, combs, avisos = portico
     avisos = list(avisos)
+    if getattr(portico, "vtn", None) is not None:      # D-1054: hipótese até a S.11e3g2
+        avisos.append("fundações pelo pórtico principal (área dos pilares × max(MULAXI, MULETR)), ainda sem a "
+                      "envoltória do VTN (D-1054, S.11e3g2)")
     uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
     freq = [c for c in combs if c.finalidade == "frequente"]
     mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374

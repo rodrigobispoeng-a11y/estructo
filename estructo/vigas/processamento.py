@@ -198,6 +198,15 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
                                                             for d in x.diagramas),
                             avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
                     for e, x in zip(esforcos, extras)]
+    vtn = getattr(portico, "vtn", None)
+    if vtn is not None:
+        # S.11e3g (D-1054): também os diagramas do VTN (verticais com a área dos pilares × MULAXI), envoltória como o TQS
+        s3, r3 = vtn
+        extras = [lt.esforco_do_solver(s3, r3, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
+                  for k in ocorrencias]
+        esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)") for d in x.diagramas),
+                            avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
+                    for e, x in zip(esforcos, extras)]
     if len(esforcos) == 1:
         return esforcos[0]
     diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")

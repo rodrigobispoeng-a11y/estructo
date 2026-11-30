@@ -63,7 +63,8 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "desaprumo_regra_30",
                                           "analise_acoes_horizontais", "vento_cota_s2", "alfa1_contraventamento",
                                           "favt_deslocamento_pp", "favt_deslocamento_permanente", "favt_deslocamento_variavel",
-                                          "p_delta_aplicar", "els_fator_modulo",   # D-368, D-366, S.11c, D-370, D-371, ADR-0015
+                                          "p_delta_aplicar", "p_delta_matriz_consistente",   # D-368, D-366, S.11c, D-370, D-371, ADR-0015, D-1053
+                                          "els_fator_modulo",
                                           "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",

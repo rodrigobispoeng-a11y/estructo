@@ -137,6 +137,16 @@ class ParametrosArmacao:
     # «Impor bitola» (TQS V26, 28/11/2026): ((rótulo da seção, φ mm), ...) — a φ das barras de flexão daquela seção
     # («Vão k» o positivo, «Apoio X» o negativo) no lugar da `phi_long`; n pela As e pelo MRd do arranjo real, como sempre
     bitolas_impostas: tuple[tuple[str, float], ...] = ()
+    # escolha da bitola de flexão por seção (D-1030, comparação de aço com o TQS, 29/11/2026): vazio = todas as barras de
+    # flexão com a φ `phi_long` (16 mm, o comportamento até aqui); com bitolas, cada vão e cada apoio escolhe entre elas a
+    # bitola × número de barras de menor área que resiste (As e MRd do arranjo real, mínimo de 2 barras), empate com a
+    # maior φ, uma bitola por seção, como o TQS (docs.tqs.com.br id 3761, «Flexão» das vigas; RELGER.LST do edifício de
+    # teste: ø10 a ø16 escolhidas pela As do trecho); `max_barras_flexao` (0 = sem limite): passando dele, a bitola sobe
+    # (HIPÓTESE da D-1030: no TQS, no máximo 4 barras por face nas vigas de 15 cm); `folga_bitola_flexao`: entre as de área
+    # até essa fração acima da menor, a de menos barras (HIPÓTESE da D-1030, RELGER: 2 ø12,5 no lugar de 3 ø10)
+    bitolas_flexao: tuple[float, ...] = ()
+    max_barras_flexao: int = 0
+    folga_bitola_flexao: float = 0.10
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -319,6 +329,104 @@ def ancoragem(rotulo: str, fck: float, phi: float, fyk: float, boa: bool, as_cal
 # ---------------------------------------------------------------- peças
 
 
+DEGRAU_MINIMO = 0.01            # m: degrau do topo a partir do qual a barra de cima é interrompida (D-798)
+
+
+def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, fim: float, avisos: list,
+                    comprimentos: list, ancoragens: list, as_calc=None) -> list[BarraViga]:
+    """D-798 (fatia T.4f2): barra de cima que atravessa um degrau do topo (desnível por trecho) é interrompida nele,
+    como no TQS (V209 do Guilherme-Anna: o N1 do balanço rebaixado passa reto pelo P18 e o N2 do vão começa no degrau
+    com a perna para baixo). Medidas: s em m, pernas em cm.
+
+    - As,calc/As,ef (9.4.2.5) da perna do lado alto: `as_calc(s)` dá a As exigida (cm²) na seção do apoio onde está
+      o degrau; As,ef = a das barras de cima (principais e de canto) que passam o degrau. Sem apoio ou sem cálculo, 1 (Eng. Rodrigo,
+      29/11/2026: detalhe enxuto, sem aço além do necessário).
+    - Lado baixo (o topo rebaixado): a barra segue reta para dentro do trecho alto, ℓb,nec além da face do degrau
+      (9.4.2.5, α = 1, mínimo máx(0,3ℓb; 10φ; 10 cm)), com a aderência da posição dela no trecho alto (9.3.1: a barra
+      fica Δ abaixo do topo dele); se a barra já passava disso, para ali (o trecho alto tem a barra dele). SEM a
+      redução As,calc/As,ef (HIPÓTESE CONSERVADORA, D-798, 29/11/2026): no degrau a barra baixa trabalha com a tensão
+      toda, com o braço do trecho baixo, e a barra do trecho alto só fica efetiva depois da ancoragem dela; sem aℓ,
+      como no traspasse (a barra não para pelo diagrama, passa a força à do trecho alto). EST-ENC-DEGRAU no TQS V26:
+      a barra baixa vai reta pelo pilar, 87,5 cm além do degrau na V1 (Ø16) e 75,5 cm na V2 (Ø20).
+    - Lado alto: a barra começa no cobrimento da face do degrau com uma perna para baixo que faz toda a ancoragem:
+      ℓb,nec com gancho (α = 0,7; As,calc = As,ef; 9.4.2.5) e no mínimo a perna a 90° (9.4.2.3), limitada a
+      h − 2c − 2φt do trecho alto; porta-estribos com a perna mínima (construtivo).
+    - HIPÓTESE CONSERVADORA (D-798): sem trecho reto além do degrau (o pilar não entra na ancoragem da perna) e a barra
+      do lado alto sai mesmo quando só passava do degrau por uma ancoragem; degrau menor que 1 cm não interrompe.
+    Barra de baixo e pele não mudam (o fundo de cada trecho é o da seção dele, D-411)."""
+    degraus = [g for g in getattr(ent, "degraus", []) if abs(g[2] - g[1]) >= DEGRAU_MINIMO - 1e-9]
+    if not degraus:
+        return barras
+    c = pv.cobrimento * CM
+    crit = pv.crit
+    for s_d, d_esq, d_dir in degraus:
+        baixo_esq = d_esq > d_dir                     # o topo rebaixado fica à esquerda (V209: o balanço)
+        delta = abs(d_esq - d_dir) * CM               # cm
+        h_alto = ent.secao(s_d + 1e-4 if baixo_esq else s_d - 1e-4)[1] * CM
+        perna_max = math.floor(h_alto - 2 * c - 2 * phit / 10.0 + 1e-6)
+        passam = [b for b in barras if b.face == SUPERIOR and b.s0 < s_d - 1e-6 and b.s1 > s_d + 1e-6]
+        as_ef = sum(b.qtd * pm.area_barra(b.phi) for b in passam if b.papel in (PRINCIPAL, CANTO))
+        exigida = as_calc(s_d) if as_calc is not None else None
+        razao = 1.0 if exigida is None or as_ef <= 0.0 else min(1.0, max(0.0, exigida / as_ef))
+        novas: list[BarraViga] = []
+        for b in barras:
+            if b.face != SUPERIOR or not (b.s0 < s_d - 1e-6 and b.s1 > s_d + 1e-6):
+                novas.append(b)
+                continue
+            y_baixo = h_alto - delta - c - phit / 10.0 - b.phi / 20.0      # barra baixa no trecho alto, da face inferior
+            l_b = math.ceil(anc.lb_nec(pv.fck, b.phi, 1.0, 1.0, ACO_ANCORAGEM[pv.fyk], boa_aderencia(y_baixo, h_alto),
+                                       crit.gama_c, crit.gama_s) / 10.0 - 1e-6)
+            if b.papel == PORTA:
+                perna = perna_minima(b.phi, pv.fyk)
+            else:
+                an = ancoragem(f"{b.qtd} Ø{_b(b.phi)} superior no degrau do topo em s = {_n(s_d, 2)} m", pv.fck,
+                               b.phi, pv.fyk, boa_aderencia(h_alto - c - b.phi / 20.0, h_alto), razao, 1.0, 0.0,
+                               perna_max, crit)
+                perna = an.perna
+                if perna > perna_max:
+                    if not any(a_.startswith(an.rotulo) for a_ in avisos):
+                        avisos.append(f"{an.rotulo}: a perna de ℓb,nec = {_n(an.lb_nec, 1)} cm não cabe no trecho "
+                                      f"alto (h − 2c − 2φt = {perna_max} cm); ficou {perna_max} cm. Conferir a "
+                                      "ancoragem.")
+                    perna = perna_max
+            sufixo = " (degrau do topo)"
+            if baixo_esq:
+                fim_baixo = min(fim, s_d + l_b / CM)
+                baixa = dataclasses.replace(b, s1=fim_baixo, gancho_d=0.0, ponta_d=0.0, descricao=b.descricao + sufixo)
+                alta = dataclasses.replace(b, s0=s_d + c / CM, gancho_e=float(perna), ponta_e=0.0,
+                                           descricao=b.descricao + sufixo)
+            else:
+                ini_baixo = max(ini, s_d - l_b / CM)
+                baixa = dataclasses.replace(b, s0=ini_baixo, gancho_e=0.0, ponta_e=0.0, descricao=b.descricao + sufixo)
+                alta = dataclasses.replace(b, s1=s_d - c / CM, gancho_d=float(perna), ponta_d=0.0,
+                                           descricao=b.descricao + sufixo)
+            novas.append(baixa)
+            if alta.s1 - alta.s0 > 0.01:
+                novas.append(alta)
+            comprimentos.append((f"{b.qtd} Ø{_b(b.phi)} superior no degrau de {_n(delta, 0)} cm em s = {_n(s_d, 3)} m",
+                                 f"lado baixo até s = {_n(baixa.s1 if baixo_esq else baixa.s0, 3)} m; lado alto de "
+                                 f"{_n(alta.s0, 3)} a {_n(alta.s1, 3)} m",
+                                 f"reta ℓb,nec = {l_b} cm além do degrau (As,calc/As,ef = 1, 9.4.2.5); "
+                                 f"perna {perna:g} cm no lado alto "
+                                 f"({'perna mínima, 9.4.2.3' if b.papel == PORTA else 'ℓb,nec com gancho, 9.4.2.5'}; "
+                                 "D-798)"))
+        barras = novas
+    # os pedaços baixos iguais (dois negativos que passavam o degrau viram a mesma barra reta até ℓb além dele) saem
+    # numa peça só, com as quantidades somadas (V209: os longos do P18 e do P19 no balanço rebaixado)
+    saida: list[BarraViga] = []
+    for b in barras:
+        igual = next((o for o in saida if "(degrau do topo)" in b.descricao and "(degrau do topo)" in o.descricao
+                      and (o.face, o.phi, o.papel, o.gancho_e, o.gancho_d) == (b.face, b.phi, b.papel, b.gancho_e,
+                                                                              b.gancho_d)
+                      and abs(o.s0 - b.s0) < 1e-6 and abs(o.s1 - b.s1) < 1e-6), None)
+        if igual is None:
+            saida.append(b)
+        else:
+            saida[saida.index(igual)] = dataclasses.replace(igual, qtd=igual.qtd + b.qtd,
+                                                            mrd_barra=min(igual.mrd_barra, b.mrd_barra))
+    return saida
+
+
 @dataclass(frozen=True)
 class BarraViga:
     face: str                         # INFERIOR, SUPERIOR ou PELE
@@ -335,6 +443,10 @@ class BarraViga:
     # barras igualmente espaçadas entre as camadas extremas, como a pele do cálculo
     s_acima: float = 0.0
     s_abaixo: float = 0.0
+    # T.5N2d (29/11/2026): segunda dobra, paralela ao trecho reto, na ponta da perna (cm, com sinal: + para s
+    # crescente); só a barra importada do TQS (V202 N4 do Guilherme-Anna: 9 + 43 + 43 e −15 na ponta do fim, C=110)
+    ponta_e: float = 0.0
+    ponta_d: float = 0.0
 
     @property
     def reto(self) -> float:
@@ -344,11 +456,12 @@ class BarraViga:
     @property
     def comprimento(self) -> int:
         """cm: soma das medidas externas, para cima (4.2 do padrão de desenho)."""
-        return math.ceil(self.reto + self.gancho_e + self.gancho_d - 1e-6)
+        return math.ceil(self.reto + self.gancho_e + self.gancho_d + abs(self.ponta_e) + abs(self.ponta_d) - 1e-6)
 
     def forma(self) -> tuple:
+        pontas = (round(self.ponta_e), round(self.ponta_d))
         return (self.face, self.phi, self.comprimento, round(self.reto),
-                tuple(sorted((round(self.gancho_e), round(self.gancho_d)))))
+                tuple(sorted((round(self.gancho_e), round(self.gancho_d))))) + ((pontas,) if any(pontas) else ())
 
 
 @dataclass(frozen=True)
@@ -637,6 +750,12 @@ class ArmacaoViga:
     grampos_ancoragem: list[GrampoAncoragem] = field(default_factory=list)   # D-409
     pilares_nascendo: list[PilarNascendo] = field(default_factory=list)      # D-410: só no desenho
     furos: list[FuroArmado] = field(default_factory=list)                    # V.6c4b2: reforço dos furos
+    # T.5N2d (29/11/2026): «TQS» na armação importada do desenho do TQS (`tqs.armadura_vigas`): as posições e os números
+    # são os do TQS; o processamento não acrescenta peças (suspensão) nem renumera
+    origem: str = ""
+    # T.5N2d: aço de cada posição (N → «50A»/«60A») quando não é o da armação: a viga importada do TQS tem estribos de
+    # dois aços (Guilherme-Anna V204: N10 ø5 CA-60, N11 ø6,3 CA-50) e barras de CA-60 (V207 N2 ø5)
+    acos: dict[int, str] = field(default_factory=dict)
 
     def numerar(self) -> None:
         """N1, N2, ...: em cima, embaixo (da esquerda para a direita), barras dobradas, estribos e pele; peças da
@@ -663,6 +782,11 @@ class ArmacaoViga:
 
     def marca(self, peca) -> int:
         return self.marcas[id(peca)]
+
+    def aco_de(self, peca) -> str:
+        """Aço da peça: o da posição dela (`acos`, T.5N2d) ou o da armação (o dos estribos para estribo)."""
+        proprio = (getattr(self, "acos", None) or {}).get(self.marcas.get(id(peca)))
+        return proprio or (self.aco_estribo if isinstance(peca, EstriboViga) else self.aco)
 
     # PG.8 (28/11/2026): as `marcas` são chaveadas pelo id() das peças, que muda quando a armação passa de um processo
     # de trabalho ao principal (pickle). Na ida, cada chave vira o lugar da peça (lista e índice); na volta, o id da
@@ -695,13 +819,13 @@ class ArmacaoViga:
         por: dict[int, list] = {}
         face = {INFERIOR: "inf", SUPERIOR: "sup", PELE: ""}
         for b in self.barras:
-            linha = por.setdefault(self.marca(b), [self.aco, b.phi, 0, b.comprimento, face[b.face]])
+            linha = por.setdefault(self.marca(b), [self.aco_de(b), b.phi, 0, b.comprimento, face[b.face]])
             linha[2] += b.qtd
         for d in [*self.dobradas_cortante, *self.dobradas, *self.grampos, *self.grampos_ancoragem]:
-            linha = por.setdefault(self.marca(d), [self.aco, d.phi, 0, d.comprimento, ""])
+            linha = por.setdefault(self.marca(d), [self.aco_de(d), d.phi, 0, d.comprimento, ""])
             linha[2] += d.qtd
         for e in self.estribos:
-            linha = por.setdefault(self.marca(e), [self.aco_estribo, e.phi, 0, e.comprimento, ""])
+            linha = por.setdefault(self.marca(e), [self.aco_de(e), e.phi, 0, e.comprimento, ""])
             linha[2] += e.qtd
         for f in self.furos:
             for p in f.pecas:
@@ -987,6 +1111,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             perto = [v for v in vaos if v.s0 - 1e-6 <= sf.s <= v.s1 + 1e-6][:1]
         return max([0.0] + [torcao_vao(v) for v in perto])
 
+    automaticas: dict[str, float] = {}               # D-1030: rótulo da seção → φ escolhida (`bitolas_flexao`)
+
     def armadura(sf: SecaoFlexao, positivo: bool, bh: tuple[float, float] | None = None, ramos: int = 2
                  ) -> tuple[int, dt.Arranjo, float, float]:
         """(n, arranjo, MRd, φ): n barras pela As do V.5 e, se o arranjo real (camadas a mais baixam o d) não resiste a
@@ -1013,6 +1139,32 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         if imposta:
             # φ imposta pelo engenheiro: a quantidade sai da As e do MRd com ela; com 4 ou 6 ramos, n ≥ ramos (D-412)
             return com(float(imposta), ramos if ramos > 2 and par.barra_nos_vertices else 2)
+        if par.bitolas_flexao:
+            # D-1030: a bitola × n de menor área entre as `bitolas_flexao` que resiste (As + ΔAsl e MRd do arranjo real),
+            # no mínimo 2 barras (n ≥ ramos, todas na 1ª camada, com 4 ou 6 ramos, D-412), no máximo
+            # `max_barras_flexao` barras na face quando alguma bitola cabe nesse limite; empate: a maior φ
+            vertices = ramos > 2 and par.barra_nos_vertices
+            escolhas = []
+            for phi_ in sorted(x for x in par.bitolas_flexao if any(abs(x - y) < 1e-9 for y in par.bitolas)):
+                try:
+                    nb, arr, m_rd, _f = com(phi_, ramos if vertices else 2)
+                except dt.ErroDetalhamento:
+                    continue
+                if vertices and not (arr.por_camada and arr.por_camada[0] >= ramos):
+                    continue
+                if not sf.resultado.armadura_dupla and m_rd < abs(sf.md) * (1 - 1e-9):
+                    continue                          # não resiste nem com o dobro das barras
+                demais = bool(par.max_barras_flexao) and nb > par.max_barras_flexao
+                escolhas.append((demais, round(nb * pm.area_barra(phi_), 6), -phi_, (nb, arr, m_rd, phi_)))
+            if escolhas:
+                # menos barras (bitola maior) quando a área fica até `folga_bitola_flexao` acima da menor: 2 ø12,5 no
+                # lugar de 3 ø10, 2 ø16 no lugar de 3 ø12,5 (RELGER do edifício de teste, D-1030)
+                melhor = min(escolhas, key=lambda o: o[:3])
+                perto = [o for o in escolhas if o[0] == melhor[0]
+                         and o[1] <= melhor[1] * (1.0 + par.folga_bitola_flexao) + 1e-9]
+                escolhida = min(perto, key=lambda o: (o[3][0], o[1]))[3]
+                automaticas[sf.rotulo] = escolhida[3]
+                return escolhida
         if ramos <= 2 or not par.barra_nos_vertices:
             return com(phi, 2)
         opcoes = []
@@ -1317,7 +1469,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     # ali (17.2.2) chegar ao momento, no trecho descoberto mais ℓb para cada lado (18.3.2.3.1); nas pontas da viga, gancho calculado no
     # apoio extremo (As,calc = As,ef, a favor da segurança) ou o mínimo na ponta livre
     cap_fn = capacidade(res, par)
-    impostas = dict(par.bitolas_impostas)
+    impostas = {**automaticas, **dict(par.bitolas_impostas)}       # D-1030: o reforço segue a φ escolhida da seção
 
     def phi_do_reforco(face: str, x: float) -> float:
         """D-726 (decisão do Eng. Rodrigo, 28/11/2026: seguir a bitola imposta): o reforço usa a φ imposta da seção do
@@ -1327,6 +1479,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             return phi
         v = next((v for v in vaos if v.s0 - 1e-6 <= x <= v.s1 + 1e-6), None)
         if face == INFERIOR:
+            if v is None:                             # sobre o apoio: o vão mais perto (D-1030)
+                v = min(vaos, key=lambda w: min(abs(x - w.s0), abs(x - w.s1)), default=None)
             return impostas.get(f"Vão {v.indice}", phi) if v is not None else phi
         if v is not None and f"Vão {v.indice} (negativo)" in impostas:
             return impostas[f"Vão {v.indice} (negativo)"]
@@ -1380,6 +1534,13 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             break
 
     avisos += cobertura(barras, res, par)
+    def as_no_degrau(s_d: float) -> float | None:
+        """As exigida (cm²) na seção de cálculo do apoio onde fica o degrau (flexão + ΔAsl de torção, D-408)."""
+        ap = next((a for a in apoios if a.s0 - 1e-3 <= s_d <= a.s1 + 1e-3), None)
+        sf = flex.get(f"Apoio {ap.nome}") if ap is not None else None
+        return None if sf is None else sf.resultado.as_adotada + delta_torcao(sf)
+
+    barras = degraus_do_topo(barras, ent, pv, phit, ini, fim, avisos, comprimentos, ancoragens, as_no_degrau)
 
     # estribos de cada vão
     estribos = []
@@ -1924,8 +2085,25 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
             bw, h = (v * CM for v in _secao_do_corte(ent, x, rotulo))
         pecas: list[BarraNoCorte] = []
         avisos: list[str] = []
+        rebaixadas = []
+        if getattr(ent, "degraus", None):
+            # D-798: barra de cima que passa reta pelo degrau fica sob o topo mais baixo; no corte do trecho alto ela
+            # sai Δ abaixo das outras, num arranjo próprio
+            def _abaixo(b_) -> float:
+                pts = [b_.s0 + 1e-4, b_.s1 - 1e-4] + [sd for sd, _a, _b in ent.degraus if b_.s0 < sd < b_.s1]
+                return (max(ent.desnivel(p_) for p_ in pts) - ent.desnivel(x)) * CM
+            rebaixadas = [(b, _abaixo(b)) for b in arm.barras if b.face == SUPERIOR
+                          and b.s0 - 1e-6 <= x <= b.s1 + 1e-6 and _abaixo(b) > 0.5]
+            for b, delta in rebaixadas:
+                try:
+                    arr_r = dt.arranjar(b.qtd, b.phi, bw, c, pv.phi_estribo, par.brita, par.vibrador_na(SUPERIOR))
+                except dt.ErroDetalhamento:
+                    continue
+                for px, prof in _posicoes_no_corte(arr_r)[:b.qtd]:
+                    pecas.append(BarraNoCorte(arm.marca(b), round(px, 3), round(h - prof - delta, 3), b.phi))
         for face in (INFERIOR, SUPERIOR):
-            aqui = [b for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
+            aqui = [b for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6
+                    and not any(b is r for r, _d in rebaixadas)]
             por_papel = {p: sorted((b for b in aqui if b.papel == p), key=lambda b: -(b.s1 - b.s0))
                          for p in (PRINCIPAL, COMPRIMIDA, PORTA, CANTO)}
             dob = [d for d in arm.dobradas if _dobrada_na_face(d, face, x)]

@@ -410,10 +410,24 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
         v = pt.ler(viga, pavimento_id, inst.indice)
-        topo = inst.cota - _desnivel_auxiliar(edificio, pavimento_id, v) - v.dfs     # K.9a: nível auxiliar
+        aux = _desnivel_auxiliar(edificio, pavimento_id, v)
+        topo = inst.cota - aux - v.dfs     # K.9a: nível auxiliar
+        # D-411 e D-798: o trecho com entrada em `secoes_trecho` sai com a largura, a altura e o desnível do topo dele
+        proprios = {t["trecho"]: t for t in (getattr(v, "secoes_trecho", None) or [])
+                    if isinstance(t, dict) and "trecho" in t}
+        pts = [tuple(p) for p in v.pontos]
+        indices = [i for i, (a, b) in enumerate(zip(pts, pts[1:])) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
         for k, base in enumerate(faixas_da_polilinha(v.pontos, v.b, v.alinhamento, v.excentricidade), start=1):
+            z1, h = topo, v.h
+            t = proprios.get(indices[k - 1]) if k - 1 < len(indices) else None
+            if t is not None:
+                i = indices[k - 1]
+                bt, h = float(t["b"]), float(t["h"])
+                z1 = inst.cota - aux - float(t.get("dfs", v.dfs))
+                if abs(bt - float(v.b)) > 1e-9:
+                    base = faixa_viga(pts[i], pts[i + 1], bt, v.alinhamento, v.excentricidade)
             saida.append(Prisma(f"{viga.id}:{pavimento_id}:{inst.indice}:{k}", viga.id, "Viga", pavimento_id,
-                                inst.indice, base, (), topo - v.h, topo))
+                                inst.indice, base, (), z1 - h, z1))
     return saida
 
 

@@ -65,9 +65,10 @@ def pasta_da_emissao(pasta, data: str):
 
 
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
-           criterios=None, gravar_planta=None, subpasta: bool = False) -> ResultadoEmissao:
+           criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None) -> ResultadoEmissao:
     """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
-    `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`)."""
+    `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`).
+    `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …})."""
     from pathlib import Path
 
     from estructo.desenho import saida_folha as sf
@@ -93,7 +94,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
         if not sem_revisao and alvo.status != em.EMITIDA:
             em.emitir(alvo, data)
         if em.e_memorial(alvo):
-            gravou = _emitir_memorial(projeto, edificio, alvo, pasta, formatos, criterios, resultado)
+            gravou = _emitir_memorial(projeto, edificio, alvo, pasta, formatos, criterios, resultado, processamentos)
             if gravou and alvo != f:
                 folhas[k] = alvo
                 resultado.emitidas.append(f.id)
@@ -184,7 +185,7 @@ def opcoes_do_memorial(projeto, edificio) -> dict:
             "secoes": list(v("memorial_secoes")), "formato": v("memorial_formato")}
 
 
-def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resultado) -> bool:
+def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resultado, processamentos=None) -> bool:
     """P.9f: o memorial do edifício (ou do pavimento do item) em PDF, com a revisão desta emissão no rodapé e na capa.
     O memorial não tem DXF: pedido só em DXF, fica avisado."""
     from estructo.aplicacoes import memorias as mm
@@ -192,14 +193,15 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     if "pdf" not in formatos:
         resultado.avisos.append(f"{folha.titulo}: o memorial sai só em PDF; marque o PDF para emiti-lo.")
         return False
-    memorias, avisos = mm.memorias_do_edificio(edificio, folha.pavimento_id or "")
+    memorias, avisos = mm.memorias_do_edificio(edificio, folha.pavimento_id or "", processamentos, projeto)
     if not memorias:
         resultado.avisos.append(f"{folha.titulo}: nenhum elemento detalhado para o memorial.")
         return False
     o = opcoes_do_memorial(projeto, edificio)
     caminho = pasta / nome_do_arquivo(projeto, edificio, folha, "pdf", criterios)
     try:
-        mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, o["nivel"], o["agrupamento"], o["secoes"], avisos)
+        mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, o["nivel"], o["agrupamento"], o["secoes"], avisos,
+                     (processamentos or {}).get("estabilidade"), corte=_corte(processamentos))
     except (OSError, ValueError) as erro:
         resultado.avisos.append(f"{folha.titulo} (PDF): {erro}")
         return False
@@ -208,18 +210,64 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     return True
 
 
-def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "") -> list:
+def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "", processamentos=None,
+                        nivel: str | None = None) -> list:
     """P.9d: o memorial DETALHADO só dos elementos escolhidos (árvore, planta ou lista), fora da lista de emissão: não
     gera revisão nem muda o edifício. Agrupamento e seções pelos critérios do memorial (P.9e). Devolve os avisos;
-    sem elemento com memória, nada é gravado."""
+    sem elemento com memória, nada é gravado. M.1: o detalhe de pilar usa a memória passo a passo do processamento
+    (`processamentos["pilares"]`); sem processamento, avisa. `nivel` (níveis de 28/11/2026): Intermediário ou
+    Completo; None = o do critério, e o Básico (sem memória por elemento) vira Intermediário."""
     from estructo.aplicacoes import memorias as mm
-    from estructo.desenho import memorial_pdf as mp
     ids = list(documento_ids)
     docs = {d.id: d for d in edificio.documentos}
     memorias, avisos = [], []
     for i in ids:
         doc = docs.get(i)
         if doc is None:
+            continue
+        viga_id = (doc.aplicacao or {}).get("viga_id") if (doc.aplicacao or {}).get("tipo") == "viga" else None
+        if viga_id:                                         # M.3: a memória passo a passo do processamento
+            ms = mm.memorias_de_vigas(edificio, processamentos, viga_ids=[viga_id])
+            if not ms:
+                avisos.append(f"{doc.nome}: viga sem resultado do processamento; processe o pavimento para a memória "
+                              "de cálculo.")
+            memorias += ms
+            continue
+        if (doc.aplicacao or {}).get("tipo") == "laje":       # M.5: a planta de armaduras das lajes do pavimento
+            ms = mm.memorias_de_lajes(edificio, processamentos, doc.pavimento_id, projeto)
+            novas = [m for m in ms if m.elemento_id not in {x.elemento_id for x in memorias}]
+            if not ms:
+                avisos.append(f"{doc.nome}: lajes sem a grelha do pavimento processada; processe o pavimento para a "
+                              "memória de cálculo.")
+            memorias += novas
+            continue
+        contencao = mm.id_da_contencao(doc)
+        if contencao:                                       # M.6: muro e cortina calculados, passo a passo
+            ms = [m for m in mm.memorias_de_contencoes(edificio, processamentos, ids=[contencao])
+                  if m.elemento_id not in {x.elemento_id for x in memorias}]
+            if ms or contencao in {x.elemento_id for x in memorias}:
+                memorias += ms
+                continue
+            if (doc.aplicacao or {}).get("tipo") == "cortina":
+                avisos.append(f"{doc.nome}: cortina sem resultado do cálculo; rode o processamento global para a "
+                              "memória de cálculo.")
+                continue
+        fundacao = mm.nome_do_detalhe_de_fundacao(doc)
+        ms = mm.memorias_de_fundacoes(edificio, processamentos, nomes=[fundacao]) if fundacao else []
+        if ms:                                              # M.4: sapata e bloco processados, passo a passo
+            memorias += ms
+            continue
+        if fundacao and (doc.aplicacao or {}).get("tipo") == "bloco":
+            avisos.append(f"{doc.nome}: bloco sem resultado do processamento; rode o processamento global para a "
+                          "memória de cálculo.")
+            continue
+        nomes = mm.nomes_do_detalhe_de_pilar(doc)
+        if nomes:
+            ms = mm.memorias_de_pilares(edificio, processamentos, nomes, projeto)
+            if not ms:
+                avisos.append(f"{doc.nome}: pilar sem resultado do processamento; rode o processamento global para "
+                              "a memória de cálculo.")
+            memorias += ms
             continue
         try:
             m = mm.memoria_do_documento(doc)
@@ -233,11 +281,44 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     if not memorias:
         avisos.append("Nenhum elemento escolhido tem memória de cálculo.")
         return avisos
+    return _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos, nivel, avisos)
+
+
+def _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos, nivel, avisos) -> list:
+    """O PDF do memorial detalhado de `memorias`, com o aviso dos grupos não conferidos (M.7, R.1b)."""
+    from estructo.aplicacoes import memorias as mm
+    from estructo.desenho import memorial_pdf as mp
+    avisos += [a for a in mm.avisos_de_conferencia(getattr(edificio, "processamento", None), memorias)
+               if a not in avisos]
     o = opcoes_do_memorial(projeto, edificio)
     titulo = memorias[0].elemento if len(memorias) == 1 else f"{len(memorias)} elementos"
     folha = em.Folha(f"Memorial detalhado — {titulo}", em.CONTEUDO_MEMORIAL, "A4")
     folha.data_emissao = data
     from pathlib import Path
     Path(caminho).parent.mkdir(parents=True, exist_ok=True)
-    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, mp.DETALHADO, o["agrupamento"], o["secoes"], avisos)
+    nivel = mp.nivel_valido(nivel or o["nivel"])
+    nivel = mp.INTERMEDIARIO if nivel == mp.BASICO else nivel
+    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel, o["agrupamento"], o["secoes"], avisos,
+                 (processamentos or {}).get("estabilidade"), corte=_corte(processamentos))
     return avisos
+
+
+def memorial_do_relatorio(projeto, edificio, chave: str, caminho, processamentos=None, elemento_id: str | None = None,
+                          data: str = "", nivel: str | None = None) -> list:
+    """M.7 (28/11/2026): o memorial detalhado de um grupo dos Relatórios (ou de um elemento dele) pelo último
+    processamento, fora da lista de emissão, com o aviso do grupo não conferido. Devolve os avisos; sem memória,
+    nada é gravado."""
+    from estructo.aplicacoes import memorias as mm
+    from estructo.resultados_grupos import TITULOS
+    memorias = mm.memorias_do_grupo(edificio, processamentos, chave, projeto, elemento_id)
+    if not memorias:
+        alvo = "Elemento" if elemento_id else f"Grupo {TITULOS.get(chave, chave)}"
+        return [f"Nenhum elemento com memória de cálculo ({alvo} sem resultado do processamento nesta sessão)."]
+    return _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos, nivel, [])
+
+
+def _corte(processamentos):
+    """U.15e: o DXF do corte esquemático que a tela passa (`processamentos["corte"]`, o DXF ou uma função que o faz);
+    None sem ele (o memorial usa o corte guardado no edifício)."""
+    corte = (processamentos or {}).get("corte")
+    return corte() if callable(corte) else corte

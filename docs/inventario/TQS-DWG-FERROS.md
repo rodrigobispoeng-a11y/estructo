@@ -37,7 +37,9 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 | 0x100 | double | 16 em todos (provável pino; não usado) | |
 | 0x108 | double | cobrimento, cm (2,5) | estribo 14/35 desenhado 9 × 30 na V1 e V8 |
 | 0x120, 0x128 | double | seção do estribo b e h, cm (14/35) | |
-| 0x178 | int32 | 1 quando o grampo tem trecho reto | |
+| 0xAC, 0xB4 | double | 2ª dobra na ponta da dobra do início e do fim, cm, com sinal ao longo de x (D-1012) | V202 N4 do Guilherme-Anna: −15 em 0xB4, C=110 = 9 + 43 + 43 + 15 |
+| 0x11C | int32 | estribo: 0 = 2 ramos, 1 = 4 ramos (D-1011) | V212 do Guilherme-Anna: 56 peças C=121 na tabela |
+| 0x178 | int32 | grampo: +1 no começo da viga (vão à direita), −1 no fim, 0 sem trecho reto | 7 grampos do Guilherme-Anna: C = 2·⌈reto⌉ + dobra nos dois sinais (V204 N9 −1, 75,5 e 14 → 166) |
 | 0x17C, 0x184 | double | grampo: reto e dobra, cm (V8 N12: 63 e 9) | |
 | 0x1B8 | int32 | quantidade de comprimentos variáveis (C=VAR); os doubles vêm a partir de 0x1BC | lajes e blocos de bordas inclinadas |
 | 0x1BC (+ 8 por comprimento variável) | int32 | número de faixas de distribuição | |
@@ -47,6 +49,15 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
   c/10, c/12, c/18, c/12, c/10, igual ao desenho); na faixa do pilar (tipo 5, 5 textos) o registro é maior que o
   declarado e só a conta pelo fim acerta (P1: c/12 em todos os lances; P3: c/14, c/7 no traspasse, c/14). O `próximo`
   leva à faixa seguinte.
+- TQS V26 (29/11/2026): a faixa declara **160** bytes. Os 4 bytes a mais são um int32 = 0 logo antes do `próximo`:
+  os dois últimos int32 são (0, N) no V22 (609 de 609 faixas de estribo do EST-CT-D6-LU) e (N, 0) no V26 (867 de 867:
+  284 de estribo, 112 de pilar, 469 de laje, 2 de bloco); N não decifrado. O começo da faixa (coordenadas, ponto do
+  texto, lista de textos) não muda; contado do fim tudo anda 4, e o espaçamento fica em `próximo − 0x8C`. Na laje e no
+  bloco esse campo vale 0 e o espaçamento é o do ferro (0x68: 15 e 12,5 no ARN0006/ARN0003 do EST-TESTE-VALIDACAO);
+  no estribo de viga (278 de 284) e de pilar (112 de 112) o 0x68 é 0 e vale o da faixa (V1 do EST-ENC-CANTOS: c/18,
+  c/28, c/28, iguais ao ESTRIB.LST). O leitor lê `próximo − 0x8C` e, se der 0, usa o 0x68. Com isso os 44 ferros do
+  ARN0006 e os 51 do ARN0003 saem sem aviso (antes, 0). A escala da linha do ferro (+40 do registro de 68) sai sem
+  sentido no V26 (~1e-312); não é usada.
 - Depois das faixas: int32 com o número de linhas do ferro e os registros de 68 bytes (x, y, ângulo, —, escala). A
   primeira é o ferro desenhado abaixo da elevação; as demais são as representações dentro da elevação (camada 239).
 - Lista de textos: `[próximo][4][quantidade]` e registros de 36 bytes (x, y, altura de plotagem, ângulo em graus).
@@ -75,6 +86,9 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 - Cada posição tem uma representação por lance em que aparece (linha do ferro com o y do pé); o reto abaixo de 0 é o
   arranque (P1 N2 6 ø10 C=81).
 
+- Origem do x na viga (D-1014): eixo do primeiro apoio; com balanço no começo, a ponta livre (V202 do Guilherme-Anna).
+- Faixa de estribos pode vir da direita para a esquerda (V207 N3: 129,9 → 29,9 c/28 = 4 estribos).
+
 ## O que ainda não está lido (D-524)
 
 - Fórmula do `C=` do estribo e do grampo no TQS (V1 N4 C = 93 com 14/35; V8 N12 C = 135 com reto 63 e dobra 9).
@@ -89,3 +103,18 @@ sapata é `<projeto>S<nnn>.DWG` (S901 para a SB1). Nas 27 sapatas do Guilherme-A
 barras paralelas a x). O campo de «cobrimento» do registro é a altura da barra (3 na camada de baixo, 3 + 2ø na de
 cima), não o cobrimento lateral. O texto `$DIMS 0 0 Xsap Ysap altura ExcX ExcY Xpil Ypil H0x H0y` guarda a geometria.
 Conferido com a DIMSAP.LST (D-790).
+
+## Fôrma (T.4g, 29/11/2026)
+
+O `FOR<nnnn>.DWG` da planta é o mesmo R10. Lido por `estructo/tqs/formas_dwg.py`:
+
+- O campo de 2 bytes em +4 da entidade é o NÚMERO do nível do TQS (o do `LAYERST.DAT`). O DXF exportado pelo TQS usa o
+  nome do nível quando tem (VIGAS 1, PILNASC 2, PILARES 3, PILMOR 4, NOMEVIGA 8, NOMEPIL 9, NOMELAJE 10, DIMVIGA 11,
+  DIMPIL 12, DIMLAJE 13, TITEIXOS 29, EIXOS 205, BURACO 206, COTAS 221, SAPATAS 227, INSPIL 242) e o número quando não
+  tem («237»).
+- CIRCLE (tipo 3): x, y, raio. TEXT: o diâmetro gravado como «{» (o DXF do TQS exporta «%%c»); rotação em radianos
+  depois do texto com o bit 0 das opções.
+- POLYLINE (19) com o bit 0 das opções: 1 byte de bandeiras, bit 1 = fechada. VERTEX (20): x, y. SEQEND (17).
+- Cotagem associativa (IPOCOT, tipo 22) não decifrada: no DXF ela vem explodida em LINE e TEXT na camada COTAS.
+- Conferido no FOR0004 do edifício de conferência (fora do repositório): nas camadas que a conferência usa, as mesmas
+  entidades do DXF exportado pelo TQS (só «{» × «%%c» diferia) e as mesmas 62 diferenças na conferência.

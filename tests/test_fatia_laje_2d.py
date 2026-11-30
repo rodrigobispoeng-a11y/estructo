@@ -31,6 +31,9 @@ from estructo.lajes import processamento as lp
 from estructo.vigas import processamento as vp
 from tests.test_fatia_laje import caso
 
+# D-378: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
+pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
+
 
 def navier(a, b, q, D=1.0, H2=2.0, nu=0.0, termos=101):
     """(m na direção de a, m na direção de b) no centro da placa apoiada a × b sob q (Timoshenko §30 e §86)."""

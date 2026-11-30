@@ -30,7 +30,7 @@ from typing import Any
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
-from estructo.modelo.elementos import NATUREZAS_CARGA
+from estructo.modelo.elementos import NATUREZAS_CARGA, tem_desnivel_por_trecho
 from estructo.unidades import KN_POR_TF
 
 FORMATO = "estructo-ida-tqs"
@@ -107,6 +107,19 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
         if v.dfs_fim is not None:
             avisos.append(f"{pav.nome}, {v.nome}: viga inclinada sai horizontal, com o DFS do início")
+        # D-798 (T.4f2): seção e DFS de cada trecho vão na chave «trechos» (um por segmento do eixo, cm); a ponte
+        # lança a viga com a seção e o DFS da viga e avisa os trechos a alterar à mão («Alterar trecho» do TQS) até a
+        # API do trecho ser conferida no TQS (D-798)
+        trechos = []
+        if tem_desnivel_por_trecho(v) or getattr(v, "secoes_trecho", None):
+            from estructo.modelo.elementos import dfs_do_trecho
+            por = {t["trecho"]: t for t in v.secoes_trecho or [] if isinstance(t, dict) and "trecho" in t}
+            for i in range(max(len(v.pontos) - 1, 1)):
+                t = por.get(i, {})
+                trechos.append({"trecho": i, "b": _cm(float(t.get("b", v.b))), "h": _cm(float(t.get("h", v.h))),
+                                "dfs": _cm(dfs_do_trecho(v, i))})
+            avisos.append(f"{pav.nome}, {v.nome}: seção/desnível por trecho vai na ida, mas a ponte lança a viga "
+                          f"com {_cm(v.b):g}/{_cm(v.h):g} e DFS {_cm(v.dfs):g} cm; alterar os trechos no TQS")
         cargas = []
         for c in v.cargas:
             cargas.append({"caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
@@ -115,7 +128,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       "dfs": _cm(v.dfs), "nivel_auxiliar": v.nivel_auxiliar, "trabalho": v.trabalho,
                       "sem_peso_proprio": v.sem_peso_proprio, "cargas": cargas,
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
-                      "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga]})
+                      "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
+                      **({"trechos": trechos} if trechos else {})})
     lajes, cargas_planta = [], []
     for laje in pav.lajes:
         if len(laje.contorno) < 3:

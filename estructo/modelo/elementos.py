@@ -452,7 +452,9 @@ class Viga:
     apoios: list[str] = field(default_factory=list)
     # variação de seção por trecho do eixo (pedido do Eng. Rodrigo, 18/11/2026; como o «Alterar trecho» do TQS,
     # docs.tqs.com.br id 3778; D-411): {"trecho": i, "b": m, "h": m} vale no trecho i (pontos[i] → pontos[i+1]);
-    # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga).
+    # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga), salvo a
+    # chave opcional "dfs" (m, positivo para baixo, como `dfs`): o desnível do topo só nesse trecho (D-798, «DFS» por
+    # trecho do LDF do TQS, V209 do Guilherme-Anna); sem ela, o `dfs` da viga
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
     # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
@@ -1168,7 +1170,25 @@ class TrechoPilar:
 
 def trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
     """Lances físicos do pilar, de baixo para cima: um por ocorrência acima da primeira ocorrência da planta em que
-    nasce até a última da planta em que morre (`Edificio.instancias`)."""
+    nasce até a última da planta em que morre (`Edificio.instancias`).
+
+    M.2d3: dentro de `consistencia_planta.memorizado` (a validação e os marcadores de um comando, com o modelo parado)
+    o resultado fica guardado por pilar; a consistência pede os lances do mesmo pilar centenas de vezes."""
+    from estructo.modelo import consistencia_planta as cp
+    memo = cp.memo_atual()
+    if memo is not None:
+        chave = ("trechos_do_pilar", id(edificio), id(pilar), pilar.nasce_pavimento_id, pilar.morre_pavimento_id)
+        par = memo.get(chave)
+        if par is not None and par[0] is edificio and par[1] is pilar:
+            return list(par[2])
+    saida = _trechos_do_pilar(edificio, pilar)
+    if memo is not None:
+        memo[chave] = (edificio, pilar, saida)
+        return list(saida)
+    return saida
+
+
+def _trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
     if not plantas_do_pilar(edificio, pilar):
         return []
     inst = edificio.instancias()
@@ -1957,7 +1977,61 @@ def problemas_das_secoes_trecho(viga: Viga, base: str, nome: str) -> list:
         vistos.add(k)
         if not (_positivo(t.get("b")) and _positivo(t.get("h"))):
             p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com largura ou altura inválida."))
+        if "dfs" in t and not _finito(t.get("dfs")):
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com desnível do topo inválido."))
+    if getattr(viga, "dfs_fim", None) is not None and tem_desnivel_por_trecho(viga):
+        p.append(Problema(ERRO, f"{base}.secoes_trecho", f"{nome}: viga inclinada (DFS no fim) com desnível por "
+                          "trecho; use um dos dois (D-798)."))
     return p
+
+
+def _dfs_dos_trechos(viga) -> dict[int, float]:
+    """D-798: {trecho: desnível do topo (m, positivo para baixo)} dos trechos com "dfs" próprio."""
+    saida = {}
+    for t in getattr(viga, "secoes_trecho", None) or []:
+        if isinstance(t, dict) and "trecho" in t and "dfs" in t and _finito(t["dfs"]):
+            saida[t["trecho"]] = float(t["dfs"])
+    return saida
+
+
+def dfs_do_trecho(viga, i: int) -> float:
+    """D-798: desnível do topo (m, positivo para baixo) no trecho i do eixo (pontos[i] → pontos[i+1]): o "dfs" da
+    entrada do trecho em `secoes_trecho`, ou o `dfs` da viga."""
+    return _dfs_dos_trechos(viga).get(i, float(viga.dfs))
+
+
+def tem_desnivel_por_trecho(viga) -> bool:
+    """D-798: algum trecho com desnível do topo diferente do da viga."""
+    return any(abs(d - float(viga.dfs)) > 1e-9 for d in _dfs_dos_trechos(viga).values())
+
+
+def trechos_ao_longo(viga) -> list[tuple[float, float, float, float]]:
+    """D-411 e D-798: [(s de início, b, h, dfs), ...] ao longo do eixo (m), um por mudança de seção ou de desnível do
+    topo; o primeiro começa em s = 0. Sem `secoes_trecho`, [(0, b, h, dfs)]."""
+    import math
+    por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"])) for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    dfs = _dfs_dos_trechos(viga)
+    saida: list[tuple[float, float, float, float]] = []
+    s = 0.0
+    pontos = list(getattr(viga, "pontos", []) or [])
+    for i in range(max(len(pontos) - 1, 1)):
+        b, h = por_trecho.get(i, (float(viga.b), float(viga.h)))
+        d = dfs.get(i, float(viga.dfs))
+        if not saida or any(abs(x - y) > 1e-9 for x, y in zip(saida[-1][1:], (b, h, d))):
+            saida.append((s, b, h, d))
+        if i + 1 < len(pontos):
+            s += math.dist(pontos[i], pontos[i + 1])
+    return saida
+
+
+def trecho_em(trechos: list[tuple[float, float, float, float]], s: float) -> tuple[float, float, float]:
+    """(b, h, dfs) na abscissa s pela lista de `trechos_ao_longo` (na mudança vale o trecho que começa ali)."""
+    b, h, d = trechos[0][1:]
+    for s0, bb, hh, dd in trechos:
+        if s >= s0 - 1e-9:
+            b, h, d = bb, hh, dd
+    return b, h, d
 
 
 def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
@@ -1976,6 +2050,20 @@ def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
         if i + 1 < len(pontos):
             s += math.dist(pontos[i], pontos[i + 1])
     return saida
+
+
+def recebe_no_x(a, b) -> str | None:
+    """Id da viga que recebe a outra num cruzamento em X sem apoio escolhido (D-991, decisão do Eng. Rodrigo em
+    29/11/2026, a mesma regra que a ponte aplica no TQS): a mais alta recebe; com a mesma altura, a de maior b·h³ (maior
+    rigidez à flexão, I = b·h³/12); iguais, None (encontro indefinido, com aviso). A escolha do usuário (`Viga.apoios`,
+    J.2c) e o encontro em T valem antes desta regra; quem chama cuida disso."""
+    ha, hb = float(a.h), float(b.h)
+    if abs(ha - hb) > 1e-9:
+        return a.id if ha > hb else b.id
+    ia, ib = float(a.b) * ha ** 3, float(b.b) * hb ** 3
+    if abs(ia - ib) > 1e-12:
+        return a.id if ia > ib else b.id
+    return None
 
 
 def secao_em(secoes: list[tuple[float, float, float]], s: float) -> tuple[float, float]:

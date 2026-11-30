@@ -116,6 +116,8 @@ DICAS_BOTOES = {
                                  "alvenaria).",
     "lajes.apagar_enchimentos": "Apaga todos os enchimentos da laje escolhida. " + CTRL_Z,
     "lajes.capiteis": 'Clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo dele saem.',
+    "lajes.capitel_poligonal": 'Clique os vértices do capitel em L, T, U ou cruz (lados paralelos às nervuras) e '
+                               'Enter; os enchimentos debaixo dele saem.',
     "lajes.nervuras": 'Clique o início e o fim da nervura dentro da laje nervurada; os enchimentos que a linha atravessa saem.',
     "lajes.copiar_nervuras": 'Clique a laje de origem e depois a de destino: o destino fica com a fôrma, a capa e o ângulo da origem.',
     "lajes.radier": 'Clique dois cantos opostos do radier na planta de fundação; a espessura vem dos critérios de modelagem.',
@@ -149,6 +151,8 @@ DICAS_BOTOES = {
     "analise.diagramas": "Diagramas de momento da grelha do pavimento, por combinação.",
     "analise.deformada": "Deformada (flechas) da grelha do pavimento, por combinação.",
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",
+    "analise.relatorios": "Relatórios do último processamento: validação e aceite por grupo (vigas, pilares, lajes, "
+                          "fundações, muros), com aproveitamento e taxas; clique para descer ao elemento e ao lance.",
     "analise.diagramas_viga": "M, V, T e flecha da viga escolhida, por combinação, com os apoios alinhados. Processa "
                               "a grelha se ainda não houver.",
     # --- Dimensionamento ----------------------------------------------------------------------------------------------
@@ -189,6 +193,9 @@ DICAS_BOTOES = {
     "bim.exportar_ifc": "Grava a estrutura em IFC4 (pilares, vigas, lajes, sapatas, blocos e estacas como sólidos "
                         "cortados na face, um andar por pavimento e a origem compartilhada) para federar com a "
                         "arquitetura e as instalações no Revit, Navisworks, Solibri ou Trimble Connect.",
+    "documentacao.gerar_viewer": "Grava um arquivo HTML com o 3D da estrutura e as folhas em PDF da mesma pasta, "
+                                 "para o cliente e a obra abrirem no navegador ou no celular, sem o Estructo e sem "
+                                 "internet.",
     "bim.exportar_dxf_3d": "Grava o 3D da estrutura (só os elementos estruturais, sem os IFC das outras disciplinas) "
                            "em DXF: cada peça como bloco de faces 3D, uma camada por tipo (pilares, vigas, lajes, "
                            "fundações), em metros, para abrir no AutoCAD, Revit, SketchUp ou Navisworks.",
@@ -208,6 +215,12 @@ DICAS_BOTOES = {
                                  "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "
                         "Estructo, por bitola.",
+    "bim.levar_tqs_editor": "Leva ao editor de armaduras as posições importadas do TQS que conferem com a tabela de "
+                            "ferros do próprio TQS: viram ferros comuns, com origem «importado do TQS», e o Processar "
+                            "não refaz o detalhe. As posições que divergem continuam travadas. " + CTRL_Z,
+    "bim.conferir_forma_tqs": "Confere cada planta importada com a fôrma do TQS (FOR<nnnn>.DXF da pasta da planta "
+                              "ou, sem ele, o FOR<nnnn>.DWG): pilares, vigas, lajes, sapatas e cotas, com o relatório. "
+                              "Dois cliques numa diferença levam até ela. Não grava nada.",
     "bim.comparar_tqs": "Compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo: vigas "
                         "por vão e pilares por lance, com as tolerâncias e as hipóteses dos dois programas.",
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",

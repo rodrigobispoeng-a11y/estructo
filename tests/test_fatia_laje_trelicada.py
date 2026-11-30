@@ -31,6 +31,8 @@ from estructo.vigas import processamento as vp
 
 from test_grelha_trelicada_s5a import _caso
 
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+
 
 def test_designacao_da_trelica():
     t = tl.trelica_do_nome("TR08644")

@@ -330,9 +330,45 @@ def d_linha_padrao(bloco: Bloco, phi: float = 0.025) -> float:
     return max(bloco.cobrimento, bloco.embutimento) + phi / 2
 
 
+BRACOS = ("β·d", "TQS")             # D-706: braço da treliça (β·d da D-202 ou z = d − x/2 do MBT do TQS)
+PASSO_X_TQS = 1e-5                  # m (0,001 cm, o passo do TQS)
+
+
+def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float]:
+    """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
+    INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
+    a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
+    nó: Nd / [(a + 2x)(b + 2x)·sen²θ] ≤ 0,85·αv2·fcd, αv2 = 1 − fck/250 (NBR 6118:2023, 22.3.2), θ = atan(z/c) e c a
+    maior distância em planta do centro de uma estaca ao ponto a ap/4 do eixo do pilar. Nd já vem de cálculo (com γn,
+    D-704). Vale o maior x entre os pilares (o menor braço). O TQS usa uma «força equivalente» que inclui o momento; aqui
+    só a normal (diferença de 0,2 % no braço nos casos da D-247)."""
+    fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
+    lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
+    x_max = 0.5 * bloco.altura
+    pior = 0.0
+    for p in bloco.pilares:
+        e = carga.esforcos.get(p.id)
+        if e is None or e.N <= 0:
+            continue
+        xs = [q[0] for q in p.contorno()]
+        ys = [q[1] for q in p.contorno()]
+        a, b = max(xs) - min(xs), max(ys) - min(ys)
+        c = max((math.hypot(max(abs(est.x - p.x) - a / 4, 0.0), max(abs(est.y - p.y) - b / 4, 0.0))
+                 for est in bloco.estacas), default=0.0)
+        x = 0.0
+        while x < x_max:
+            z = d - x / 2
+            sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
+            if e.N / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
+                break
+            x += PASSO_X_TQS
+        pior = max(pior, min(x, x_max))
+    return pior, d - pior / 2
+
+
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
            d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
-           arranques: dict | None = None, momento_nao_absorvido: str = "travamento") -> ModeloBT:
+           arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d") -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
     direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
     (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
@@ -340,7 +376,10 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         raise ValueError("a treliça usa só as cargas dos pilares: passe o carregamento sem o peso próprio")
     dl = d_linha_padrao(bloco) if d_linha is None else d_linha
     d = bloco.altura - dl
-    z_top = dl + beta * d
+    if braco not in BRACOS:
+        raise ValueError(f"braço da treliça {braco!r} ({' ou '.join(BRACOS)})")
+    # D-202: z = β·d; D-706: z = d − x/2 como o MBT do TQS
+    z_top = dl + (beta * d if braco == "β·d" else braco_tqs(bloco, carga, d)[1])
     avisos = list(reacoes.avisos)
     for r in reacoes.estacas:                            # Q.5d2b: momento da cabeça engastada por binário (D-252)
         e_ = next(e for e in bloco.estacas if e.id == r.id)

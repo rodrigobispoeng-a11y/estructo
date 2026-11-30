@@ -28,8 +28,12 @@ EI = E_POR * 0.8 * (0.60 * 0.20 ** 3 / 12)
 G = 1.4 / 1.1
 
 
-def _modelo(P=400.0, M=5.0, F=10.0):
+def _modelo(P=400.0, M=5.0, F=10.0, consistente=False):
+    """Os oráculos à mão destes testes são os da matriz «corda» (ADR-0015); a consistente (D-1053) tem os seus em
+    `test_p_delta`, por isso o snapshot leva o critério explícito."""
     s = _pilar_isolado()
+    s = replace(s, parametros=tuple(x for x in s.parametros if x.chave != "p_delta_matriz_consistente")
+                + (ct.Parametro("p_delta_matriz_consistente", 1.0 if consistente else 0.0, "teste"),))
     topo = max(s.nos, key=lambda n: n.z).id
     casos = (ct.CasoAnalise("Permanente", "ELU_vertical", "teste"),
              ct.CasoAnalise("Vento 0°", "ELU_horizontal", "teste", tipo=cb.VENTO))

@@ -43,7 +43,7 @@ def test_bloco_que_atende_nao_gera_aviso():
 
     from estructo.fundacoes.blocos.criterios import parametros
     combs = [_comb("C1", CARACTERISTICA, N=1000.0), _comb("U1", ELU, N=1400.0)]
-    r = cl.calcular_bloco(_bloco(b=0.50, hp=0.50), combs, replace(parametros(), phi_tirante=12.5))
+    r = cl.calcular_bloco(_bloco(b=0.50, hp=0.50), combs, replace(parametros(), phi_tirante=12.5, gama_n=1.0))   # oráculo sem γn (D-704)
     assert r.erro_reacoes is None and len(r.combinacoes) == 1 and r.combinacoes[0].trelica is not None
     e1 = r.envoltoria.estaca("E1")
     assert (e1.r_max, e1.taxa) == pytest.approx((350.0, 0.625))

@@ -51,7 +51,7 @@ def test_blevot_duas_estacas_pelo_equilibrio_do_no():
     """À mão: cada metade do pilar leva Nd/2 a ap/4 do centro; a biela vai à estaca a e/2. Nó da estaca:
     tg θ = d/(e/2 − ap/4); tirante = (Nd/2)·cotg θ = Nd·(2e − ap)/(8d).
     Nd = 1400, e = 1,2, ap = 0,4, d = 0,7: horizontal = 0,5; tg θ = 1,4 (54,46°); R = 1400·2,0/5,6 = 500."""
-    r = bt.blevot(2, 1400, 1.2, 0.4, 0.7, 0.16, math.pi * 0.4 ** 2 / 4, 25)
+    r = bt.blevot(2, 1400, 1.2, 0.4, 0.7, 0.16, math.pi * 0.4 ** 2 / 4, 25, fator_2=1.0)   # equilíbrio puro
     assert r.tirante_lado == pytest.approx(500.0)
     assert r.theta == pytest.approx(math.degrees(math.atan(1.4)))
     s2 = math.sin(math.atan(1.4)) ** 2

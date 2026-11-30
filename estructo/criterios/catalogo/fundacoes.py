@@ -101,9 +101,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "classificação pela D-211; modelo sólido D-438, critérios D-439, processamento D-650",
                       _B_ESC, _BLOCOS, tipo="escolha",
                       opcoes=("automático (D-211)", "só bielas e tirantes", "sempre pelo sólido")),
-    # Q.5j1 (D-702, hipótese): seção do pilar no B1 (Blévot), opções do TQS (docs.tqs.com.br, id 3870)
+    # Q.5j1/Q.5k8 (D-702): seção do pilar no B1 (Blévot), opções do TQS (docs.tqs.com.br, id 3870); padrão
+    # «retangular» como o INB padrão do TQS V26 (rodada da ponte de 30/11/2026)
     DefinicaoCriterio("blocos_secao_pilar_b1", "Blocos: seção do pilar nos métodos de Blévot (B1) e Fusco",
-                      "Blocos sobre estacas", "quadrado equivalente", 0.0, 0.0, "adimensional",
+                      "Blocos sobre estacas", "retangular", 0.0, 0.0, "adimensional",
                       "IBRACON, Estruturas de concreto armado v. 2 (2023), 14.4.3 a 14.4.5; opções do TQS; D-702",
                       _B_ESC, _BLOCOS, tipo="escolha", opcoes=("quadrado equivalente", "retangular", "nenhuma")),
     # D-704 (Eng. Rodrigo, 29/11/2026): coeficiente adicional γn dos blocos sobre estacas, como o TQS («elementos

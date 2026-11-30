@@ -1627,7 +1627,15 @@ Dúvidas D-200 a D-219.
     decidida 29/11; Blévot 1967, malha ≈ 80 % da ruptura)
   - [x] Q.5k7 [validação] braço da treliça como o MBT do TQS (z = d − x/2, x pela tensão do pilar a 45°; critério
     `blocos_braco_bielas`, D-706): CT-B1/B2/B3 a 2 % do TQS (o fyk em kgf do TQS); aprovado 30/11
+  - [x] Q.5k8 [validação] força equivalente com o momento do pilar no x do MBT (FEq − PP = n·Rmáx) e Blévot como o TQS
+    (D-702 respondida: ap de cada opção, padrão «retangular»; 1,15 da eq. 14.67 do IBRACON nas 2 estacas; θ pela
+    diagonal no pilar retangular de 4 estacas); oráculo nas listagens da rodada F0 a F7 da ponte TQS (30/11); aprovado 30/11
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
+  - [x] Q.5h1 núcleo 2D do CSFM (`fundacoes/blocos/csfm.py`): leis da cap. 3 (ηfc eq. 3.1, TCM eq. 3.2/3.3, ρcr eq.
+    3.5), Q4 de estado plano com fissuras rotacionais e barras embutidas, carga última por controle de carga; oráculos
+    das seções 4.2 (espaçamento de fissuras) e 4.3 (compressão uniaxial, 10 000 kN/m) do livro; hipóteses em D-708
+  - [ ] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
+  - [ ] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas), depois o 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)

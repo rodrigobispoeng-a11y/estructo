@@ -81,7 +81,8 @@ def dados_automaticos(bloco: Bloco, carga: Carregamento, d_linha: float) -> tupl
 
 def tirante_blevot(dados: DadosBlevot, gama_f: float, fck: float = 25.0) -> float:
     """Tirante(s) do Blévot que o corte paralelo ao lado atravessa (ver cabeçalho)."""
-    r = bt.blevot(dados.n, gama_f * dados.P, dados.e, dados.ap, dados.d, dados.ap ** 2, 1.0, fck)
+    # equilíbrio puro (sem o 1,15 empírico da eq. 14.67): o painel compara a ordem de grandeza do campo do sólido
+    r = bt.blevot(dados.n, gama_f * dados.P, dados.e, dados.ap, dados.d, dados.ap ** 2, 1.0, fck, fator_2=1.0)
     return r.tirante_lado if dados.n == 2 else 2.0 * r.tirante_lado
 
 

@@ -97,6 +97,8 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
                     grandeza="forca_por_comprimento", minimo=0.0, obrigatorio=False),
         Propriedade("mola_base_torcao", "Mola da base em torno de Z (por rad)", "Pórtico", NUMERO, grandeza="momento",
                     minimo=0.0, obrigatorio=False),
+        Propriedade("mola_base_rotacao", "Mola da base em torno de X e Y (por rad)", "Pórtico", NUMERO,
+                    grandeza="momento", minimo=0.0, obrigatorio=False),
         Propriedade("detalhar", "Detalhar", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("cobrimento", "Cobrimento diferenciado", "Detalhamento", NUMERO, grandeza="dimensao_secao",
                     minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),

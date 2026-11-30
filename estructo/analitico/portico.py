@@ -51,7 +51,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
-                  "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
+                  "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
                   "portico_faixa_laje_pilar_solto", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
                   "portico_vtn", "portico_transicao_multiplicador"):
@@ -425,9 +425,12 @@ class _Gerador:
         # D-185: por pilar (aba Pórtico do TQS: "Articular o pilar: Base", "Coeficientes de mola"); vazio = P18
         mh = pilar.mola_base_horizontal if pilar.mola_base_horizontal is not None else self.p("portico_mola_base_horizontal")
         mz = pilar.mola_base_torcao if pilar.mola_base_torcao is not None else self.p("portico_mola_base_torcao")
-        giro = not pilar.base_articulada_portico
+        # S.11h: mola de giro em X e Y (TQS, .POR: RX e RY em mola, «E» nas RESTRICOES); articulada = giros livres
+        mr = 0.0 if pilar.base_articulada_portico else (
+            pilar.mola_base_rotacao if pilar.mola_base_rotacao is not None else self.p("portico_mola_base_rotacao"))
+        giro = not pilar.base_articulada_portico and mr == 0.0
         restricoes = (mh == 0.0, mh == 0.0, True, giro, giro, mz == 0.0)   # TQS: mola 0 = restrito
-        molas = tuple((g, k) for g, k in (("RZ", mz), ("UX", mh), ("UY", mh)) if k != 0.0)
+        molas = tuple((g, k) for g, k in (("RX", mr), ("RY", mr), ("RZ", mz), ("UX", mh), ("UY", mh)) if k != 0.0)
         unidade, conferir = "kN/m e kN·m/rad (50 000 tf/m × 10, D-18)", False
         ident = ct.id_curto("V", no)
         self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))

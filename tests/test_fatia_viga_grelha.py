@@ -25,13 +25,16 @@ import pytest
 
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.vigas import armacao as am
 from estructo.vigas import processamento as pr
 from estructo.vigas.esforcos import ELU
 
 from test_grelha_pavimento import _pilar
+
+# D-379: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
+pytestmark = pytest.mark.usefixtures("vigas_pela_grelha")
 
 Q, L, B, H = 10.0, 5.0, 0.20, 0.50
 ECS = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30) * 1000      # kN/m²
@@ -48,7 +51,8 @@ W_MEIO = 5 * Q * L ** 4 / (384 * EI) - M_APOIO * L ** 2 / (8 * EI) + (Q * L / 2)
 def caso(q=Q, peso_proprio=False):
     ed = Edificio("Fatia viga", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                           Pavimento("Térreo", 3.0, 3.0, "Tipo")])
-    proj = Projeto(edificios=[ed])
+    # D-1030 (29/11/2026): os oráculos das fatias de vigas e do editor são com Ø16 em todas as barras de flexão
+    proj = Projeto(edificios=[ed], criterios=[Criterio("vigas_bitola_flexao_modo", "Ø16 em todas", "edifício", ed.id)])
     fund, ter = ed.pavimentos
     for i, x in enumerate((0.0, L), start=1):
         _pilar(ed, f"P{i}", x, 0.0, fund, fund)

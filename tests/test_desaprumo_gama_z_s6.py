@@ -127,13 +127,19 @@ def test_nao_aplicavel_e_acima_de_1_3():
     assert g.valor is None and any("S6-GAMA-Z-INSTAVEL" in a for a in g.avisos)
 
 
-def test_pavimentos_e_conjunto_misto_de_servico_recusado():
+def test_pavimentos_e_conjunto_misto_de_servico_no_modelo_iv():
+    """A combinação de serviço com os dois conjuntos do Modelo IV (ELU_vertical e ELU_horizontal) era recusada; desde a
+    D-374 (29/11/2026, com o vento ligado no padrão, D-368) ela soma os dois, como a de ELU (D-191), com o aviso.
+    Oráculo: a reação combinada é 1,0·R(Permanente) + 1,0·R(Desaprumo 0°), componente a componente."""
     s, _mapa = _caso(100.0)
     r = cm.resolver_casos(s)
     c = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.4), ("Desaprumo 0°", 1.4)))
     assert any("S6-GAMA-Z-PAVIMENTOS" in a for a in dp.gama_z(s, r, c, pavimentos=2).avisos)
-    with pytest.raises(ValueError, match="conjuntos de rigidez"):
-        cm.combinar(r, cm.CombinacaoAnalise("CAR", cb.CARACTERISTICA, (("Permanente", 1.0), ("Desaprumo 0°", 1.0))))
+    car = cm.combinar(r, cm.CombinacaoAnalise("CAR", cb.CARACTERISTICA, (("Permanente", 1.0), ("Desaprumo 0°", 1.0))))
+    assert any(a.startswith("G06-MODELO-IV") for a in car.avisos)
+    for no, v in car.reacoes.items():
+        esperado = [a + b for a, b in zip(r["Permanente"].reacoes[no], r["Desaprumo 0°"].reacoes[no])]
+        assert v == pytest.approx(esperado, abs=1e-9)
 
 
 def test_balanco_isolado_e_criterio_das_prumadas():

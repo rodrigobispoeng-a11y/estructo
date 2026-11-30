@@ -301,9 +301,11 @@ def tabela(arm: ArmacaoBloco, origem, escala: float, perdas: float = ferros.PERD
     return tabela_aco.desenho(blocos, ferros.resumo_aco(pos, perdas), origem, escala)
 
 
-def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranque | None = None) -> Necessidades:
+def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranque | None = None,
+                 mult_malha: float = 1.0) -> Necessidades:
     """Envoltória das combinações do `calculo.ResultadoBloco`: distribuição (Q.6a), tirantes inferiores tracionados
-    (B3, As = T/fyd) agrupados por linha em x ou y (a maior área de cada linha), armadura das faces (Q.6b)."""
+    (B3, As = T/fyd) agrupados por linha em x ou y (a maior área de cada linha), armadura das faces (Q.6b).
+    `mult_malha` (D-705, critério blocos_mult_malha): multiplica o As da malha uniforme que vem da treliça (D-437)."""
     if res.erro_reacoes:
         raise ForaDoDominio(f"sem reações, sem detalhe: {res.erro_reacoes}")
     falhas = [f"{c.combinacao} ({c.erro})" for c in res.combinacoes
@@ -337,7 +339,7 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
         for chave, a in linhas_tirantes(c.trelica).items():
             linhas[chave] = max(linhas.get(chave, 0.0), a)
         ux, uy = secoes_uniformes(c.trelica)
-        uni_x, uni_y = max(uni_x, ux), max(uni_y, uy)
+        uni_x, uni_y = max(uni_x, mult_malha * ux), max(uni_y, mult_malha * uy)
         for chave, lado in lados_tirantes(c.trelica).items():
             if chave not in lados or lado.as_cm2 > lados[chave].as_cm2:
                 lados[chave] = lado

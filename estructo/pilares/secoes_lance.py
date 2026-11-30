@@ -30,11 +30,12 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.pilares.esbeltez import (
     CASO_D_MAIOR_EXTREMO,
     M1D_MIN_COEF,
+    EsbeltezDirecao,
     analisar_direcao,
     envoltoria_minima,
     momento_minimo,
@@ -59,6 +60,11 @@ class DirecaoLance:
     m_vao: float | None = None
     m_topo_geral: float | None = None
     m_base_geral: float | None = None
+    # passo a passo da 15.8.2 para o memorial (U.15b): a análise de esbeltez da direção, o Nd e o h com que foi feita;
+    # fora da comparação, para o resultado continuar igual ao de antes
+    esbeltez: EsbeltezDirecao | None = field(default=None, compare=False, repr=False)
+    nd: float = field(default=0.0, compare=False, repr=False)
+    h: float = field(default=0.0, compare=False, repr=False)
 
     def sinal(self) -> float:
         """Sinal do M1d,A (o do extremo de maior valor absoluto); positivo sem momento."""
@@ -84,6 +90,9 @@ class SecaoLance:
     mx: float
     my: float
     porque: str
+    # (direção x, direção y) da combinação nas seções que levam a 2ª ordem (intermediária e máximo de 1ª ordem), para o
+    # memorial escrever αb, λ1, M1d,mín e M2 (U.15b); vazio no método geral
+    direcoes: tuple[DirecaoLance, ...] = field(default=(), compare=False, repr=False)
 
 
 def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x: DirecaoLance,
@@ -97,7 +106,7 @@ def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x
     ns = [(n_topo, "N do topo")] + ([(n_base, "N da base")] if n_base != n_topo else [])
     for n, rot in ns:
         out.append(SecaoLance(combinacao, INTERMEDIARIA, n, sx * dir_x.md_tot, sy * dir_y.md_tot,
-                              f"Md,tot das duas direções juntos (15.8.3.3.5), {rot}"))
+                              f"Md,tot das duas direções juntos (15.8.3.3.5), {rot}", (dir_x, dir_y)))
     if dir_x.m_vao is not None or dir_y.m_vao is not None:
         def no_vao(d: DirecaoLance, s: float) -> float:
             if d.m_vao is None:
@@ -105,17 +114,24 @@ def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x
             return d.m_vao + math.copysign(max(0.0, d.md_tot - d.m1d_a), d.m_vao if d.m_vao != 0.0 else s)
         for n, rot in ns:
             out.append(SecaoLance(combinacao, MAXIMO_1A_ORDEM, n, no_vao(dir_x, sx), no_vao(dir_y, sy),
-                                  f"máximo de 1ª ordem no vão + M2 (D-226), {rot}"))
+                                  f"máximo de 1ª ordem no vão + M2 (D-226), {rot}", (dir_x, dir_y)))
     return tuple(out)
 
 
 def secoes_envoltoria_minima(combinacao: str, n: float, md_min_xx: float, md_min_yy: float,
-                             n_pontos: int = 24) -> tuple[SecaoLance, ...]:
+                             n_pontos: int = 24, circunscrita: bool = False) -> tuple[SecaoLance, ...]:
     """Pontos da envoltória mínima elíptica (11.3.3.4.3 e 15.3.2) com as componentes `md_min_xx` (Mx) e
-    `md_min_yy` (My), já com a 2ª ordem quando houver."""
+    `md_min_yy` (My), já com a 2ª ordem quando houver.
+    `circunscrita` (PG.19, opção do estudo rápido, D-982): os vértices do polígono de `n_pontos` lados circunscrito à
+    elipse (a imagem do polígono regular circunscrito ao círculo unitário pela afinidade (Mxx, Myy): raio
+    1/cos(π/n)). Com a curva Mx-My resistente convexa, os vértices dentro dela garantem a elipse inteira dentro
+    (com 8 pontos os momentos verificados ficam 8,2 % acima dos da elipse; a curva do ELU não é exatamente convexa,
+    D-697, e a folga entre vértices fica limitada a esse desvio). Padrão desde 29/11/2026 (decisão do Eng. Rodrigo)."""
+    k = 1.0 / math.cos(math.pi / n_pontos) if circunscrita else 1.0
     return tuple(SecaoLance(combinacao, ENVOLTORIA_MINIMA, n, mx, my,
-                            f"envoltória mínima (11.3.3.4.3): Mxx = {md_min_xx:.2f}, Myy = {md_min_yy:.2f} kN·m")
-                 for mx, my in envoltoria_minima(md_min_xx, md_min_yy, n_pontos))
+                            f"envoltória mínima (11.3.3.4.3): Mxx = {md_min_xx:.2f}, Myy = {md_min_yy:.2f} kN·m"
+                            + (f"; polígono circunscrito de {n_pontos} lados (D-982)" if circunscrita else ""))
+                 for mx, my in envoltoria_minima(md_min_xx * k, md_min_yy * k, n_pontos))
 
 
 @dataclass(frozen=True)
@@ -200,7 +216,7 @@ def _tem_carga_no_vao(m_t: float, m_b: float, m_v: float, frac: float) -> bool:
 
 def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str, gama_f3: float = 1.1, caso_d: str = CASO_D_MAIOR_EXTREMO,
                                 altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
-                                n_pontos_envoltoria: int = 24,
+                                n_pontos_envoltoria: int = 24, envoltoria_circunscrita: bool = False,
                                 verificar: bool = True, circular: bool = False):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
@@ -219,6 +235,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     (15.8.3.3.2 e 15.8.3.3.3 valem para seção constante e armadura simétrica e constante, sem exigir retângulo). A
     flexão oblíqua segue a 15.8.3.3.5 direção a direção: cada direção leva a curvatura aproximada inteira, e a
     curvatura resultante fica até √2 vezes a da 15.8.3.3.2 (HIPÓTESE CONSERVADORA, D-981).
+    `n_pontos_envoltoria` e `envoltoria_circunscrita` (PG.19, critério `pilares_envoltoria_minima_pontos`): os pontos
+    da envoltória mínima (`secoes_envoltoria_minima`).
     Devolve (secoes, ResultadoLance | None)."""
     if metodo not in METODOS:
         raise ValueError(f"método desconhecido: {metodo}")
@@ -279,12 +297,13 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                     m_topo=esb.m1d_min, m_base=esb.m1d_min)
                 md_min = md_tot_direcao(metodo, dmin, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta_pos,
                                         gama_f3=gama_f3)
-            dirs.append(DirecaoLance(m_t, m_b, esb.m1d_a, md, m_v))
+            dirs.append(DirecaoLance(m_t, m_b, esb.m1d_a, md, m_v, esbeltez=esb, nd=nd, h=h))
             minimos.append(md_min)
         secoes.extend(secoes_da_combinacao(comb, n_topo=n_t, n_base=n_b, dir_x=dirs[0], dir_y=dirs[1]))
         if nd > 0.0:                             # momentos com o maior N; verificada com o N do topo e o da base
             for n in ([n_t, n_b] if n_b != n_t else [n_t]):
                 if n > 0.0:
-                    secoes.extend(secoes_envoltoria_minima(comb, n, minimos[0], minimos[1], n_pontos_envoltoria))
+                    secoes.extend(secoes_envoltoria_minima(comb, n, minimos[0], minimos[1], n_pontos_envoltoria,
+                                                            envoltoria_circunscrita))
     secoes = tuple(secoes)
     return secoes, (verificar_secoes_lance(secao, secoes) if verificar else None)

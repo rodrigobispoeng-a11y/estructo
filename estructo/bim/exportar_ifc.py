@@ -465,7 +465,9 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "alavanca" else []
         local = _caixa_hospedeiros(proprios or c.hospedeiros)
         tipo_doc = (getattr(doc, "aplicacao", None) or {}).get("tipo")
-        folga = 0.8 if tipo_doc in ("viga", "escada") else 0.0
+        # escada (29/11/2026): o detalhe passou a levar o apoio de cima na viga (4,43 a 4,61 além do lance de 4,20) e
+        # o de baixo (0,40 antes do pé), até 1,0 m além do lance; a posição exata vem com a posição gravada (BIM.8)
+        folga = {"viga": 0.8, "escada": 1.0}.get(tipo_doc, 0.0)
         tol = 0.02
         if tipo_doc == "escada" and local is not None:
             # BIM.2e (D-930): o detalhe da escada leva o apoio abaixo do piso (z < 0) e as ancoragens nas vigas das

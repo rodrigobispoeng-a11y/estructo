@@ -219,12 +219,14 @@ def _ret(d: str, ao_longo: tuple, transversal: tuple) -> tuple:
     return (a0, t0, a1, t1) if d == "x" else (t0, a0, t1, a1)
 
 
-def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None) -> list[FaixaDesenho]:
-    """As faixas da laje (`_automaticas`), com as chaves editadas pelo usuário (`Laje.faixas_editadas`) no lugar."""
+def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar: bool = True) -> list[FaixaDesenho]:
+    """As faixas da laje (`_automaticas`), com as chaves editadas pelo usuário (`Laje.faixas_editadas`) no lugar.
+    `emprestar`: traz o negativo de continuidade feito pela vizinha (falso na chamada que vai buscá-lo, senão duas
+    lajes vizinhas sem o negativo no lado comum se chamam sem fim; recursão na cobertura do edifício-modelo, 29/11)."""
     import dataclasses
     if getattr(lp, "trelicada", None) is not None:      # treliçada: vigotas e negativos próprios (fatia 5)
         return []
-    regs = [dataclasses.replace(r, laje_id=r.laje_id or lp.laje_id) for r in _automaticas(lp, malha, vizinhas)]
+    regs = [dataclasses.replace(r, laje_id=r.laje_id or lp.laje_id) for r in _automaticas(lp, malha, vizinhas, emprestar)]
     edicoes = getattr(lp, "faixas_editadas", None) or []
     if not edicoes or lp.dimensionamento is None:
         return regs
@@ -285,7 +287,7 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
                         s_max=cam.s_max, laje_id=lp.laje_id, editada=True, armadura_fixa=fixa)
 
 
-def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None) -> list[FaixaDesenho]:
+def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar: bool = True) -> list[FaixaDesenho]:
     """As faixas da laje processada (`lajes.processamento.LajeProcessada`): zona do máximo e demais faixas dos
     positivos de cada direção e a faixa dos negativos sobre cada viga. `vizinhas`: laje_id → LajeProcessada, para o
     negativo de continuidade entrar também na laje do outro lado (o TQS desenha a faixa sobre as duas)."""
@@ -357,8 +359,8 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None) -> list[F
     # o negativo de continuidade feito pela vizinha (a de nome menor) aparece também nesta laje
     for lado, ap in pa.apoios.items():
         outra = (vizinhas or {}).get(ap.vizinha_id)
-        if not ap.vizinha_id or outra is None or any(r.chave == lado and r.negativo for r in saida):
+        if not emprestar or not ap.vizinha_id or outra is None or any(r.chave == lado and r.negativo for r in saida):
             continue
-        saida += [r for r in desenho_da_laje(outra, malha, {lp.laje_id: lp})
+        saida += [r for r in desenho_da_laje(outra, malha, {lp.laje_id: lp}, emprestar=False)
                   if r.negativo and r.chave == oposto(lado) and r.laje_id == outra.laje_id]
     return saida

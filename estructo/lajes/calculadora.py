@@ -36,11 +36,21 @@ class DadosLajeIsolada:
     continuos: tuple = ()
     # P.12c-laje3 (decisão do Eng. Rodrigo de 28/11/2026 no D-890: oferecer as duas): como os lados contínuos entram.
     # "vizinha" (padrão) é a leitura acima; "engaste" é o engaste perfeito das tabelas: a mesma vizinha igual, mas sem a
-    # plastificação da grelha sobre as vigas (`grelha_plastifica_lajes_vigas` = 0 no edifício provisório). Com carga e
-    # geometria simétricas a rotação na viga comum é nula, que é o engaste (Timoshenko: viga contínua de dois vãos iguais
-    # = viga engastada-apoiada, X = q·L²/8). O critério é do edifício, então a escolha vale para todos os lados contínuos
-    # e as bordas simples também perdem a plastificação (algum negativo na face da viga, declarado na tela e no D-890).
-    continuidade: str = "vizinha"
+    # plastificação da grelha sobre a viga COMUM (Timoshenko: viga contínua de dois vãos iguais = viga engastada-apoiada,
+    # X = q·L²/8; por simetria a rotação na viga comum é nula).
+    # P.12c-laje5 (D-892): a escolha é POR LADO. `continuidade` aceita um texto (vale para todos os lados contínuos) ou um
+    # dicionário lado → "vizinha" | "engaste" (lado contínuo fora do dicionário = "vizinha"). O engaste tira a
+    # plastificação só da viga comum (`grelha_plastifica_lajes_vigas` = 0 com escopo de elemento nessa viga); as bordas
+    # simples e os lados de vizinha igual seguem com a plastificação do projeto.
+    continuidade: object = "vizinha"
+
+    def tipo_do_lado(self, lado: str) -> str:
+        """"simples" (sem continuidade), "vizinha" ou "engaste"."""
+        if lado not in self.continuos:
+            return "simples"
+        if isinstance(self.continuidade, str):
+            return self.continuidade
+        return dict(self.continuidade).get(lado, "vizinha")
 
     def validar(self) -> None:
         for nome in ("vao_x", "vao_y", "h", "b_viga", "h_viga"):
@@ -53,8 +63,15 @@ class DadosLajeIsolada:
         for lado in self.continuos:
             if lado not in ("x0", "x1", "y0", "y1"):
                 raise ValueError(f"lado {lado!r} desconhecido (x0, x1, y0, y1)")
-        if self.continuidade not in CONTINUIDADES:
-            raise ValueError(f"continuidade {self.continuidade!r} desconhecida ({', '.join(CONTINUIDADES)})")
+        tipos = ([self.continuidade] if isinstance(self.continuidade, str)
+                 else list(dict(self.continuidade).values()))
+        for tipo in tipos:
+            if tipo not in CONTINUIDADES:
+                raise ValueError(f"continuidade {tipo!r} desconhecida ({', '.join(CONTINUIDADES)})")
+        if not isinstance(self.continuidade, str):
+            for lado in dict(self.continuidade):
+                if lado not in ("x0", "x1", "y0", "y1"):
+                    raise ValueError(f"lado {lado!r} desconhecido (x0, x1, y0, y1)")
 
 
 def modelo(d: DadosLajeIsolada):
@@ -83,9 +100,18 @@ def modelo(d: DadosLajeIsolada):
         for lc in p.lances:
             lc.b, lc.h = float(d.b_viga), float(d.b_viga)
         ed.pilares.append(p)
+    comuns = {}                                                         # lado → aresta da viga comum
+    for lado, ox, oy in retangulos[1:]:
+        x, y = (lx if lado == "x1" else 0.0), (ly if lado == "y1" else 0.0)
+        a, b = ((r6(x), 0.0), (r6(x), r6(ly))) if lado[0] == "x" else ((0.0, r6(y)), (r6(lx), r6(y)))
+        comuns[lado] = tuple(sorted((a, b)))
+    engastadas = {comuns[lado] for lado in comuns if d.tipo_do_lado(lado) == "engaste"}
+    vigas_engaste = []
     for i, (a, b) in enumerate(arestas, start=1):
-        ter.vigas.append(el.Viga(f"V{i}", b=float(d.b_viga), h=float(d.h_viga), pontos=[a, b],
-                                 sem_peso_proprio=True))
+        v = el.Viga(f"V{i}", b=float(d.b_viga), h=float(d.h_viga), pontos=[a, b], sem_peso_proprio=True)
+        ter.vigas.append(v)
+        if (a, b) in engastadas:
+            vigas_engaste.append(v)
     laje = None
     for k, (lado, ox, oy) in enumerate(retangulos):
         c = [(ox, oy), (ox + lx, oy), (ox + lx, oy + ly), (ox, oy + ly)]
@@ -97,9 +123,10 @@ def modelo(d: DadosLajeIsolada):
         ter.lajes.append(lj)
         laje = laje or lj
     proj = Projeto(edificios=[ed])
-    if d.continuos and d.continuidade == "engaste":
+    if vigas_engaste:
         from estructo.modelo import Criterio
-        proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+        for v in vigas_engaste:      # engaste: sem a plastificação G12 só na viga comum (escopo de elemento, D-892)
+            proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "elemento", v.id))
     return proj, ed, ter, laje
 
 
@@ -161,8 +188,84 @@ def plantas(r: LajeIsoladaResolvida) -> list:
                                       pavimento=pav.id).valor).split(":")[1])
     titulos = bool(cr.valor_efetivo("lajes_titulos_forma", crit, ed.norma, edificio=ed.id, pavimento=pav.id).valor)
     ed, pav = _so_a_laje(ed, pav, lp)
+    lados = [lado for lado, a in lp.painel.apoios.items() if getattr(a, "vizinha", None)]
     docs = []
     for face in (dm.INFERIOR, dm.SUPERIOR):  # positiva primeiro, como no TQS
         if any(p.face == face for p in lp.armacao.posicoes):
-            docs.append(ld.documento(ed, pav, [lp], face, escala, titulos))
+            doc = ld.documento(ed, pav, [lp], face, escala, titulos)
+            _continuidade_na_forma(doc, lp.painel, lados, escala)
+            docs.append(doc)
     return docs
+
+
+# P.12c-laje6 (pedido do Eng. Rodrigo de 29/11/2026 09h30 Cuiabá): o lado contínuo mostra que a laje continua além da
+# viga comum: as faces das vigas do contorno seguem para fora e terminam numa linha de interrupção (ruptura em
+# zigue-zague, NBR 8403, linha fina), além da ponta dos ferros e dos textos que passam da viga.
+FOLGA_INTERRUPCAO_MM = 5.0        # da ponta do que já está desenhado até a linha de interrupção
+TRECHO_MINIMO_MM = 12.0           # trecho mínimo da vizinha, da face da viga até a interrupção
+PASSA_DA_FORMA_MM = 2.0           # a interrupção passa das linhas que corta
+ZIGUE_MM = 3.0                    # altura do zigue-zague
+
+
+def linha_de_interrupcao(a, b, mm: float) -> list:
+    """Pontos da linha de interrupção de `a` a `b` (m): reta com um zigue-zague no meio (NBR 8403, ruptura longa)."""
+    (ax, ay), (bx, by) = a, b
+    L = math.hypot(bx - ax, by - ay)
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    nx, ny = -uy, ux
+    m, z = L / 2, ZIGUE_MM * mm
+    pt = lambda t, k=0.0: (ax + ux * t + nx * k * z, ay + uy * t + ny * k * z)       # noqa: E731
+    return [pt(0.0), pt(m - z / 2), pt(m - z / 4, 1.0), pt(m + z / 4, -1.0), pt(m + z / 2), pt(L)]
+
+
+def _continuidade_na_forma(doc, pa, lados, escala: int) -> None:
+    """Nos `lados` contínuos, as linhas das faces das vigas perpendiculares seguem além da viga comum e terminam numa
+    linha de interrupção (nível da forma), depois de tudo o que já passa da viga (ferros, chamadas). Título e escala,
+    se ficarem por baixo da faixa de cima, sobem o mesmo tanto. Entre dois lados contínuos, as interrupções se encontram
+    no canto."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import documento as dd
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    if not lados:
+        return
+    mm = escala / 1000.0
+    b = max(a.b for a in pa.apoios.values())
+    topo = {ld.N_TITULO, ld.N_ESCALA}
+    caixas = [c for o in doc.objetos if o.nivel not in topo and (c := dd.caixa_objeto(o)) is not None]
+    xmin, ymin = min(c[0] for c in caixas), min(c[1] for c in caixas)
+    xmax, ymax = max(c[2] for c in caixas), max(c[3] for c in caixas)
+    folga, minimo, passa = FOLGA_INTERRUPCAO_MM * mm, TRECHO_MINIMO_MM * mm + b / 2, PASSA_DA_FORMA_MM * mm
+    fim = {"x0": pa.x0 - max(pa.x0 - xmin + folga, minimo), "x1": pa.x1 + max(xmax - pa.x1 + folga, minimo),
+           "y0": pa.y0 - max(pa.y0 - ymin + folga, minimo), "y1": pa.y1 + max(ymax - pa.y1 + folga, minimo)}
+    novos = []
+
+    def linha(pts, fechada=False):
+        novos.append(dd.ObjetoDesenho(nivel=ld.N_FORMA, primitiva=Primitiva(
+            "Polilinha" if len(pts) > 2 else "Linha", [tuple(p) for p in pts], fechada=fechada)))
+    for lado in lados:
+        f = fim[lado]
+        if lado[0] == "x":
+            face = pa.x1 + b / 2 if lado == "x1" else pa.x0 - b / 2
+            for y in (pa.y0 - b / 2, pa.y0 + b / 2, pa.y1 - b / 2, pa.y1 + b / 2):     # faces das vigas y0 e y1
+                linha([(face, y), (f, y)])
+            # canto entre dois lados contínuos: as duas interrupções se encontram (pedido de 29/11/2026 09h46)
+            ya = fim["y0"] if "y0" in lados else pa.y0 - b / 2 - passa
+            yb = fim["y1"] if "y1" in lados else pa.y1 + b / 2 + passa
+            linha(linha_de_interrupcao((f, ya), (f, yb), mm))
+        else:
+            face = pa.y1 + b / 2 if lado == "y1" else pa.y0 - b / 2
+            for x in (pa.x0 - b / 2, pa.x0 + b / 2, pa.x1 - b / 2, pa.x1 + b / 2):     # faces das vigas x0 e x1
+                linha([(x, face), (x, f)])
+            xa = fim["x0"] if "x0" in lados else pa.x0 - b / 2 - passa
+            xb = fim["x1"] if "x1" in lados else pa.x1 + b / 2 + passa
+            linha(linha_de_interrupcao((xa, f), (xb, f), mm))
+    doc.objetos[:0] = novos                                   # por baixo do resto, como a forma
+    sobe = (fim["y1"] + passa + ld.ESPACO_TITULO_MM * mm - min(
+        (o.anotacao.pontos[0][1] for o in doc.objetos if o.nivel == ld.N_ESCALA and o.anotacao), default=math.inf)
+            if "y1" in lados else 0.0)
+    if sobe > 0:
+        for o in doc.objetos:
+            if o.nivel in topo and o.anotacao is not None:
+                o.anotacao.pontos = [(x, y + sobe) for x, y in o.anotacao.pontos]
+    if isinstance(getattr(doc, "aplicacao", None), dict) and "objetos" in doc.aplicacao:
+        doc.aplicacao["objetos"] = [o.id for o in doc.objetos]

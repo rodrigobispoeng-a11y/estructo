@@ -111,6 +111,9 @@ class MolaLigacao:
     # vertical `inercia` (m⁴, já com o E_grelha/E_pórtico). Zero: sem fórmula (o solver bloqueia a mola da barra).
     comprimento: float = 0.0
     inercia: float = 0.0
+    # D-188 (29/11/2026): J/I da ligação do TQS; > 0: a flexão vertical da ligação usa I·fator·G/E (a torção da
+    # ligação perpendicular do TQS); 0: I (hipótese 2 antiga). Fora do hash quando zero.
+    fator_torcao: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -322,13 +325,64 @@ def _canonico(valor: Any) -> Any:
     return valor
 
 
+_CAMPOS: dict = {}
+
+
+def _canonico_direto(valor: Any) -> Any:
+    """`_canonico(asdict(valor))` numa passada só (PG.16, 29/11/2026: o hash do modelo era 28 s do pórtico do edifício
+    de teste do TQS). Mesmo resultado: dataclass vira dict dos campos na ordem de `fields`, lista e tupla viram lista,
+    float arredondado, dict sem a chave `elemento_revisao`; o resto passa como está (o `asdict` só o copiava)."""
+    if isinstance(valor, float):
+        return arred(valor)
+    tipo = type(valor)
+    nomes = _CAMPOS.get(tipo)
+    if nomes is None and hasattr(tipo, "__dataclass_fields__") and not isinstance(valor, type):
+        from dataclasses import fields
+        nomes = _CAMPOS[tipo] = tuple(f.name for f in fields(valor))
+    if nomes is not None:
+        return {k: _canonico_direto(getattr(valor, k)) for k in nomes if k != "elemento_revisao"}
+    if isinstance(valor, dict):
+        return {_canonico_chave(k): _canonico_direto(v) for k, v in valor.items() if k != "elemento_revisao"}
+    if isinstance(valor, (list, tuple)):
+        return [_canonico_direto(v) for v in valor]
+    return valor
+
+
+def _canonico_chave(k: Any) -> Any:
+    # a chave de um dict: `asdict` a converte (dataclass vira dict, o que o json recusaria) e `_canonico` não a toca
+    return asdict(k) if hasattr(type(k), "__dataclass_fields__") else k
+
+
 def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     """JSON canônico sem o hash, sem a revisão de origem e sem as revisões dos elementos (seção 9)."""
+    dados = _canonico_direto(snapshot)
+    dados.pop("hash", None)
+    dados.pop("revisao_origem", None)
+    if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
+        dados.pop("cargas_nodais", None)
+    for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        for m in (b.get("mola_i"), b.get("mola_j")):
+            if isinstance(m, dict) and not m.get("fator_torcao"):
+                m.pop("fator_torcao", None)
+    for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
+        if not c.get("tipo"):
+            c.pop("tipo", None)
+        if c.get("psi") is None:
+            c.pop("psi", None)
+    return json.dumps(dados, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
+    """A conta de antes do PG.16 (conferência nos testes)."""
     dados = asdict(snapshot)
     dados.pop("hash", None)
     dados.pop("revisao_origem", None)
     if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         dados.pop("cargas_nodais", None)
+    for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        for m in (b.get("mola_i"), b.get("mola_j")):
+            if isinstance(m, dict) and not m.get("fator_torcao"):
+                m.pop("fator_torcao", None)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)

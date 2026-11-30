@@ -31,7 +31,7 @@ def caso():
     from test_grelha_pavimento import _pilar
 
     from estructo.fundacoes.blocos import arranjos as an
-    from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+    from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
     from estructo.modelo import blocos as bl
     from estructo.modelo import elementos as el
     ed = Edificio("Dois pilares", "Residencial", pavimentos=[
@@ -39,6 +39,7 @@ def caso():
         Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
     proj.obra = Obra("Dois pilares", autores=["A"])
+    proj.criterios.append(Criterio("blocos_gama_n", 1.0, "edifício", ed.id))   # oráculos à mão sem o γn da D-704
     fund, ter, _cob = ed.pavimentos
     nasce = "Pilar, sapata, bloco, tubulão ou cortina"
     p1 = _pilar(ed, "P1", 0.0, 0.0, fund, ter, b=0.40, h=0.20, nasce_em=nasce)

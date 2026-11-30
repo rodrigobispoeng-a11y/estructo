@@ -17,7 +17,7 @@ import pytest
 
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.vigas import armacao as am
 from estructo.vigas import diagramas as dg
@@ -31,7 +31,8 @@ Q, L, A, X_V2, X_P3 = 10.0, 10.5, 1.5, 4.5, 9.0
 def caso(q=Q, peso_proprio=False):
     ed = Edificio("Fatia viga contínua", "Residencial",
                   pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Térreo", 3.0, 3.0, "Tipo")])
-    proj = Projeto(edificios=[ed])
+    # D-1030 (29/11/2026): os oráculos das fatias de vigas e do editor são com Ø16 em todas as barras de flexão
+    proj = Projeto(edificios=[ed], criterios=[Criterio("vigas_bitola_flexao_modo", "Ø16 em todas", "edifício", ed.id)])
     fund, ter = ed.pavimentos
     for nome, x, y in (("P1", 0.0, 0.0), ("P3", X_P3, 0.0), ("P4", X_V2, -3.0), ("P5", X_V2, 3.0)):
         _pilar(ed, nome, x, y, fund, fund)

@@ -67,3 +67,99 @@ def test_pacote_autocontido_com_modelo_e_prancha(tmp_path):
         assert len(ix) % 3 == 0 and max(ix) < len(v) // 12
     # nomes legíveis (P1, V1…), não identificadores internos
     assert not any(re.fullmatch(r"[0-9a-f-]{36}", p["elemento"]) for p in dados["pecas"])
+
+
+def test_pranchas_da_pasta_em_ordem_e_pdf_vence_imagem(tmp_path):
+    from estructo.bim.viewer import pranchas_da_pasta
+    for nome in ("EST-02.pdf", "EST-01.pdf", "EST-01.png", "foto.jpg", "notas.txt", "viewer.html"):
+        (tmp_path / nome).write_bytes(b"x")
+    pr = pranchas_da_pasta(tmp_path)
+    assert [(p.titulo, p.caminho.suffix) for p in pr] == [("EST-01", ".pdf"), ("EST-02", ".pdf"), ("foto", ".jpg")]
+    assert pranchas_da_pasta(tmp_path / "nao-existe") == []
+
+
+def test_botao_emitir_gera_viewer_com_as_folhas_da_pasta(qtbot, tmp_path):
+    from estructo.modelo import arquivo
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.ribbon import ETAPAS
+    from estructo_ui.tema import caminho_icone
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    emitir = next(a for et in ETAPAS for a in et.abas if a.nome == "Emitir")
+    assert "documentacao.gerar_viewer" in [i.id for g in emitir.grupos for i in g.itens]
+    assert jp.registro.implementado("documentacao.gerar_viewer") and DICAS_BOTOES["documentacao.gerar_viewer"]
+    assert caminho_icone("gerar_viewer").exists()
+    (tmp_path / "EST-01.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+    caminho = str(tmp_path / "obra.html")
+    jp.pedir_arquivo_viewer = lambda _s: caminho
+    assert jp.gerar_viewer(jp.projeto.edificios[0]) == caminho
+    dados = json.loads(re.search(r"const D=(\{.*?\});\n", Path(caminho).read_text(encoding="utf-8"), re.S).group(1))
+    assert [p["titulo"] for p in dados["pranchas"]] == ["EST-01"] and dados["pranchas"][0]["pdf"]
+    assert dados["pecas"]
+
+
+def test_arestas_vivas_sem_diagonais():
+    # cubo: 12 arestas (cálculo manual); as 6 diagonais das faces são coplanares e ficam de fora
+    assert len(malha_do_solido(_prisma([(0, 0), (1, 0), (1, 1), (0, 1)])).arestas_vivas()) == 12
+    # laje com furo quadrado: 12 arestas do contorno + 12 do furo = 24
+    m = malha_do_solido(_prisma([(0, 0), (4, 0), (4, 4), (0, 4)], [[(1, 1), (1, 2), (2, 2), (2, 1)]], 0, 0.1))
+    assert len(m.arestas_vivas()) == 24
+
+
+class _Resposta:
+    def __init__(self, corpo):
+        self.corpo = corpo
+
+    def read(self):
+        return self.corpo
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_publicar_no_site_guarda_o_codigo_e_reaproveita_o_link(tmp_path):
+    from estructo.bim.viewer.publicar import ErroPublicacao, codigo_salvo, publicar_viewer
+    viewer = tmp_path / "obra.html"
+    viewer.write_text("<!doctype html><p>x</p>", encoding="utf-8")
+    pedidos = []
+
+    def abrir(pedido, timeout):
+        pedidos.append(pedido)
+        return _Resposta(json.dumps({"codigo": "abcdefghijklmnopqr", "url": "https://site/v/abcdefghijklmnopqr"})
+                         .encode())
+
+    assert publicar_viewer(viewer, "https://site/", "senha", abrir) == "https://site/v/abcdefghijklmnopqr"
+    assert pedidos[0].full_url == "https://site/api/viewers" and pedidos[0].get_header("X-viewer-token") == "senha"
+    assert codigo_salvo(viewer) == "abcdefghijklmnopqr"
+    publicar_viewer(viewer, "https://site", "senha", abrir)
+    assert pedidos[1].full_url == "https://site/api/viewers?codigo=abcdefghijklmnopqr"
+    with pytest.raises(ErroPublicacao):
+        publicar_viewer(viewer, "https://site", "", abrir)
+
+
+def test_gerar_viewer_publica_quando_ha_senha(qtbot, tmp_path, monkeypatch):
+    from estructo.bim.viewer import publicar as pub
+    from estructo.modelo import arquivo
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    monkeypatch.setenv(pub.VARIAVEL_TOKEN, "senha")
+    monkeypatch.setattr(pub, "publicar_viewer", lambda c: "https://site/v/abcdefghijklmnopqr")
+    caminho = str(tmp_path / "obra.html")
+    jp.pedir_arquivo_viewer = lambda _s: caminho
+    jp.gerar_viewer(jp.projeto.edificios[0])
+    from PySide6.QtWidgets import QApplication
+    assert QApplication.clipboard().text() == "https://site/v/abcdefghijklmnopqr"
+    # o link vai para o QR da folha de perspectivas (G.10b4); publicar de novo com o mesmo link não muda nada
+    from estructo import perspectiva as pv
+
+    def link():
+        return pv.EstiloPerspectiva.de_dict(jp.projeto.criterios_pranchas.estilo_perspectiva or None).link_modelo
+    assert link() == "https://site/v/abcdefghijklmnopqr"
+    assert jp.ligar_qr_ao_viewer("https://site/v/abcdefghijklmnopqr") is False

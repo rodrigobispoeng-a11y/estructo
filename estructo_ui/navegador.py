@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import shiboken6
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
@@ -105,6 +105,15 @@ ETAPA_DA_PASTA = {
 }
 ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
+RELATORIOS = "Relatórios"                                       # janela única de relatórios (R.1, 28/11/2026)
+# R.1 (pedido do Eng. Rodrigo, 28/11/2026): a pasta de cada grupo traz o relatório dele; (título, página)
+RELATORIOS_DA_PASTA = {"pilares": (("Relatório de pilares", "grupo/pilares"),),
+                       "vigas": (("Relatório de vigas", "grupo/vigas"),),
+                       "lajes": (("Relatório de lajes", "grupo/lajes"),),
+                       "fundacoes": (("Relatório de sapatas", "grupo/sapatas"),
+                                     ("Relatório de blocos", "grupo/blocos")),
+                       "contencoes": (("Relatório de muros", "grupo/muros"),
+                                      ("Relatório de cortinas", "grupo/cortinas"))}
 # marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
 ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
 EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
@@ -135,6 +144,9 @@ class Alvo:
     # 26/11/2026: nó do modelo ("edificio", id) ou ("pavimento", id do edifício, id), para a miniatura estática do
     # próprio modelo (3D do edifício, planta do pavimento); fora da comparação e da chave da aba
     origem: tuple = field(default=(), compare=False)
+    # R.1 (28/11/2026): a página da janela de Relatórios (ex.: «grupo/sapatas»). Campo próprio: `ref` é só documento de
+    # desenho, e quem procura detalhes na pasta filtra por `ref` (um relatório não é detalhe).
+    pagina: str = ""
 
     @property
     def modelador(self) -> bool:
@@ -284,6 +296,7 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> 
     pastas cujos produtos são os modelos de cada filho. `detalhes` = produtos dos detalhes de armadura da pasta
     (P.7i), que entram na seção de armação dela."""
     secoes = _produtos_da_pasta(dado, rotulos, filhos)
+    _relatorios_da_pasta(dado, rotulos, secoes)
     if detalhes:
         nome = SECAO_DOS_DETALHES.get(chave_da_pasta(dado), "Desenhos")
         secao = next((x for x in secoes if x.titulo == nome), None)
@@ -292,6 +305,28 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> 
             secoes.insert(1 if secoes else 0, secao)
         secao.produtos = list(secao.produtos) + list(detalhes)
     return secoes
+
+
+def _relatorios_da_pasta(dado, rotulos: dict[str, str], secoes: list[Secao]) -> None:
+    """R.1: os relatórios do grupo na seção «Relatórios» da pasta (e a janela geral na pasta do edifício)."""
+    chave = chave_da_pasta(dado)
+    if chave == "edificio":
+        itens = (("Relatórios do edifício", "inicio"),)
+        descricao = "Validação por grupo, resumo estrutural e de materiais"
+    elif chave in RELATORIOS_DA_PASTA:
+        itens = RELATORIOS_DA_PASTA[chave]
+        descricao = "Aproveitamento, taxas e situação por elemento"
+    else:
+        return
+    local = _local(dado, rotulos)
+    nome = "Listagens" if chave == "edificio" else "Relatórios"
+    secao = next((x for x in secoes if x.titulo == nome), None)
+    if secao is None:
+        secao = Secao(nome)
+        secoes.append(secao)
+    secao.produtos = list(secao.produtos) + [Produto(t, descricao, Alvo(t, local, RELATORIOS, 7, "listagens",
+                                                                               pagina=pag))
+                                             for t, pag in itens]
 
 
 def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
@@ -489,7 +524,7 @@ class PainelItens(QWidget):
     tipoEstriboPedido = Signal(object)  # D-413: menu do detalhe de viga, Tipo de estribo (Alvo)
     voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
     folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
-    memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
+    memorialPedido = Signal(list, str)   # P.9d: memorial dos escolhidos (lista de Alvo, nível: 28/11/2026)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -571,7 +606,11 @@ class PainelItens(QWidget):
                 acoes.append(("Verificado ✓", None))
             else:
                 acoes.append(("Verificar", lambda: self.verificarPedido.emit(produto.alvo)))
-            acoes.append(("Memorial detalhado…", lambda: self.memorialPedido.emit(self.alvos_escolhidos(item))))
+            # níveis do memorial (pedido do Eng. Rodrigo, 28/11/2026): intermediário (enxuto) ou completo
+            acoes.append(("Memorial intermediário…",
+                          lambda: self.memorialPedido.emit(self.alvos_escolhidos(item), "Intermediário")))
+            acoes.append(("Memorial completo…",
+                          lambda: self.memorialPedido.emit(self.alvos_escolhidos(item), "Completo")))
             if "viga" in produto.descricao.lower():
                 # D-413 (pedido do Eng. Rodrigo, 18/11/2026): o tipo do estribo (normal, fechado, aberto, em C)
                 acoes.append(("Tipo de estribo…", lambda: self.tipoEstriboPedido.emit(produto.alvo)))
@@ -803,6 +842,43 @@ class _CorpoVista(QWidget):
             self.duploClique.emit()
 
 
+class _FiltroPreviaPlanta(QObject):
+    """Prévia da planta na janela principal (pedido do Eng. Rodrigo, 29/11/2026: «como prévia do modelador e não como
+    imagem estática»): só olha. A roda e o botão do meio fazem o zoom e o arrasto do modelador; o botão esquerdo também
+    arrasta (não há o que selecionar); um clique não faz nada; dois cliques com o esquerdo abrem o modelador com a
+    planta em Verificação («abrir o modelador em verificação», «dois cliques abre o modelador», «um clique não faz
+    nada»); o direito não abre menu."""
+
+    def __init__(self, planta, abrir) -> None:
+        super().__init__(planta)
+        self.planta, self.abrir = planta, abrir
+
+    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 (nome do Qt)
+        from PySide6.QtCore import QEvent
+        tipo = evento.type()
+        canvas = self.planta.canvas
+        if tipo == QEvent.Type.MouseButtonDblClick:
+            if evento.button() == Qt.MouseButton.LeftButton:
+                self.abrir()
+            elif evento.button() == Qt.MouseButton.MiddleButton:
+                self.planta.enquadrar()
+            return True
+        if tipo == QEvent.Type.MouseButtonPress:
+            if evento.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton):
+                canvas.comecar_arrasto(evento.position())
+            return True
+        if tipo == QEvent.Type.MouseMove:
+            if canvas._arrasto is not None:
+                canvas.continuar_arrasto(evento.position())
+            return True
+        if tipo == QEvent.Type.MouseButtonRelease:
+            canvas.terminar_arrasto()
+            return True
+        if tipo in (QEvent.Type.ContextMenu, QEvent.Type.KeyPress):
+            return True
+        return False
+
+
 class _FiguraVista(QLabel):
     """Figura (miniatura ou prévia do detalhe) que não impõe o próprio tamanho como mínimo. Bug de 16/11/2026: a prévia
     nasce do tamanho livre do corpo; como mínimo, ela empurrava a janela alguns pixels, o resizeEvent redesenhava a
@@ -815,6 +891,7 @@ class _FiguraVista(QLabel):
 class VistaPrincipal(QWidget):
     """Vista única da tela inicial: mostra o alvo escolhido; duplo clique ou botão abrem o editor."""
     abrirEditor = Signal(object)    # Alvo
+    abrirEmModeloVista = Signal(object, str)    # Alvo, modelo de vista da Planta (29/11/2026: clique na prévia)
     elementoClicado = Signal(str, bool)      # I.4: clique na vista 3D (ID, Ctrl)
     abrirEmJanela = Signal()                 # I.6: vista 3D em janela própria
     pedirEstilos = Signal(object)            # I.6d: Estilos de visualização (a vista 3D que pediu)
@@ -831,6 +908,8 @@ class VistaPrincipal(QWidget):
         self.fundo_escuro = False
         self.vista3d = None               # I.3: criada na primeira vez que há edifício para mostrar
         self.edificio = None
+        self.planta = None                # 29/11/2026: planta viva do pavimento, criada na primeira vez
+        self.acoes: dict = {}
         coluna = QVBoxLayout(self)
         self._coluna = coluna
         coluna.setContentsMargins(0, 0, 0, 0)
@@ -840,6 +919,13 @@ class VistaPrincipal(QWidget):
         for nome in ("selecionar", "vista3d", "mao", "zoom_mais", "zoom_menos", "enquadrar", "camadas"):
             acao = barra.addAction(icone(nome), nome)
             acao.setEnabled(nome == "selecionar")
+            self.acoes[nome] = acao
+        # 29/11/2026: com a planta do pavimento na vista, aproximar, afastar e enquadrar valem nela
+        dicas = {"zoom_mais": "Aproximar a planta", "zoom_menos": "Afastar a planta",
+                 "enquadrar": "Enquadrar a planta inteira (ou dois cliques com o botão do meio)"}
+        for nome, dica in dicas.items():
+            self.acoes[nome].setToolTip(dica)
+            self.acoes[nome].triggered.connect(lambda _=False, n=nome: self._acao_planta(n))
         self.titulo = QLabel()
         self.titulo.setObjectName("tituloVista")
         barra.addSeparator()
@@ -878,6 +964,7 @@ class VistaPrincipal(QWidget):
     # --- vista 3D do edifício (I.3) ---------------------------------------------------------
     def definir_modelo(self, edificio, pavimento_id: str | None = None) -> None:
         """Edifício da "Estrutura 3D" (None: volta à figura). Mesmo objeto já carregado: a câmera fica."""
+        self._mostrar_planta(False)
         if edificio is None:
             self.edificio = None
             if self.vista3d is not None:
@@ -900,6 +987,66 @@ class VistaPrincipal(QWidget):
         self.corpo.setVisible(False)
         self.vista3d.setVisible(True)
 
+    # --- planta do pavimento, como no modelador (pedido do Eng. Rodrigo, 29/11/2026) ---------------------------------
+    def definir_planta(self, edificio, pavimento_id: str | None, modelos: list | None = None) -> None:
+        """O pavimento escolhido na árvore aparece na planta do modelador, com zoom e arrasto, no lugar da imagem
+        guardada, no estilo de visualização «Fôrmas» com fundo preto (Eng. Rodrigo, 29/11/2026). Dois cliques abrem o
+        modelador com a planta em «Verificação». Mesmo edifício e pavimento: o zoom fica. None: volta à figura."""
+        if edificio is None or not any(p.id == pavimento_id for p in edificio.pavimentos):
+            self._mostrar_planta(False)
+            return
+        if self.planta is None:
+            from estructo_ui.planta import VistaPlanta
+            self.planta = VistaPlanta(self, True)
+            self.planta.fundo_fixo = "#000000"              # fundo preto em qualquer tema
+            self.planta.setObjectName("previaPlanta")
+            self.planta.barra.setVisible(False)             # Selecionar, Medir, Corte: só no modelador
+            filtro = _FiltroPreviaPlanta(self.planta, self._abrir_em_verificacao)
+            self.planta.canvas.viewport().installEventFilter(filtro)
+            self.planta.canvas.installEventFilter(filtro)    # teclas (o modelador usa para os comandos)
+            self.planta.canvas.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            self.planta.canvas.viewport().setToolTip("Dois cliques: abrir o modelador em Verificação. Arrastar: mover a vista.")
+            self._coluna.addWidget(self.planta, 1)
+        from estructo.vistas import modelos_iniciais
+        formas = next((m for m in (modelos or []) if m.nome == "Fôrmas"),
+                      next(m for m in modelos_iniciais() if m.nome == "Fôrmas"))
+        mudou_estilo = self.planta.modelo_vista != formas
+        self.planta.modelo_vista = formas                   # como o modelador aplica o modelo de vista da janela
+        self.planta.hachuras_ligadas = formas.hachuras
+        self.planta.botao_hachuras.setChecked(formas.hachuras)
+        if edificio is not self.planta.edificio or pavimento_id != self.planta.pavimento_ativo:
+            self.planta.carregar(edificio, pavimento_id)
+        elif mudou_estilo:
+            self.planta.redesenhar()
+        self._mostrar_planta(True)
+        if self.vista3d is not None:
+            self.vista3d.setVisible(False)
+        self.corpo.setVisible(False)
+        QTimer.singleShot(0, self._enquadrar_planta_nova)
+
+    def _abrir_em_verificacao(self) -> None:
+        if self.alvo is not None:
+            self.abrirEmModeloVista.emit(self.alvo, "Verificação")
+
+    def _enquadrar_planta_nova(self) -> None:
+        if self.planta is not None and self.planta.isVisible() and getattr(self.planta, "_enquadrar_pendente", False):
+            self.planta.enquadrar()
+
+    def _mostrar_planta(self, visivel: bool) -> None:
+        if self.planta is not None:
+            self.planta.setVisible(visivel)
+        for nome in ("zoom_mais", "zoom_menos", "enquadrar"):
+            self.acoes[nome].setEnabled(visivel)
+
+    def _acao_planta(self, nome: str) -> None:
+        if self.planta is None or not self.planta.isVisible():
+            return
+        if nome == "enquadrar":
+            self.planta.enquadrar()
+            return
+        centro = self.planta.canvas.viewport().rect().center()
+        self.planta.zoom_em(QPointF(centro), 1.25 if nome == "zoom_mais" else 1 / 1.25)
+
     def fechar(self) -> None:
         """Fechamento da janela principal: libera a janela VTK."""
         if self.vista3d is not None and shiboken6.isValid(self.vista3d):
@@ -909,10 +1056,14 @@ class VistaPrincipal(QWidget):
         """Plantas, cotas ou o edifício mudaram fora de uma diferença: monta a cena de novo, sem mexer na câmera."""
         if self.vista3d is not None and self.edificio is not None:
             self.vista3d.carregar(self.edificio, self.vista3d.cena.pavimento_ativo, enquadrar=False)
+        if self.planta is not None and self.planta.edificio is not None:
+            self.planta.carregar(self.planta.edificio, self.planta.pavimento_ativo, enquadrar=False)
 
     def aplicar_diferenca(self, diferenca) -> None:
         if self.vista3d is not None and self.edificio is not None:
             self.vista3d.aplicar(diferenca)
+        if self.planta is not None and self.planta.edificio is not None:
+            self.planta.aplicar(diferenca)
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
         """Preferência do usuário: fundo escuro como no CAD e no TQS (o resto do tema fica claro)."""

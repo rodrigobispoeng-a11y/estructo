@@ -49,7 +49,12 @@ class DesenhoPlantaMixin:
     def cores(self) -> dict:
         """Cores pelo fundo que de fato se pinta: no tema escuro o fundo "claro" da vista também é escuro, e as cores
         claras (grade quase branca) ficavam gritando sobre ele (Eng. Rodrigo, 10/11/2026, Fôrmas e Verificação)."""
-        return self._cores_do_esquema()
+        fixas = self._cores_fixas
+        return fixas if fixas is not None else self._cores_do_esquema()
+
+    # M.2d3: dentro de um `redesenhar` o esquema não muda; as cores saem uma vez por desenho (antes, uma vez por figura
+    # e por rótulo: ~2 ms cada, a maior parte dos 100 ms de redesenho do edifício-modelo depois de cada comando)
+    _cores_fixas: dict | None = None
 
     def _sobreposicao_esquema(self) -> dict:
         """O esquema de plotagem gravado no edifício (sobreposição ao padrão do programa)."""
@@ -172,6 +177,15 @@ class DesenhoPlantaMixin:
 
     def redesenhar(self, figuras: list | None = None) -> None:
         self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
+        externas = self._cores_fixas
+        if externas is None:
+            self._cores_fixas = self._cores_do_esquema()
+        try:
+            self._redesenhar_cena(figuras)
+        finally:
+            self._cores_fixas = externas
+
+    def _redesenhar_cena(self, figuras: list | None) -> None:
         for item in (self.marcador, self.elastico, self.linha_erro, self.brilho, self.previa, self.previa_faixa, self.previa_texto,
                      self.previa_ia, self.previa_ia_apagados, self.grip,
                      self.grip_dim, self.caixa_selecao,

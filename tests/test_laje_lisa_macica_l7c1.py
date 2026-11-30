@@ -78,10 +78,6 @@ def piso1():
     from tools.edificio_teste_tqs import projeto_teste
     proj = projeto_teste(horizontais=False)
     ed = proj.edificios[0]
-    # D-1070 (30/11/2026): estes números são da grelha com o G11 por face nos P7–P9 (antes do nó no centroide,
-    # como o TQS). Fixados nela até a revalidação das faixas e da punção do Piso 1 contra o .GRE do TQS (HANDOFF)
-    from estructo.modelo import Criterio
-    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     res = lpr.processar_pavimento(proj, ed, pav.id)
     (lp,) = res.lajes.values()
@@ -106,10 +102,14 @@ def test_piso1_negativo_sobre_os_pilares_internos(piso1):
                 # a barra passa do momento nulo de al = d mais ℓb,nec de cada lado
                 assert f.de[0] <= f.zona_negativa[0] - f.camada.d - f.lb_nec + 0.02
                 assert f.de[1] >= f.zona_negativa[1] + f.camada.d + f.lb_nec - 0.02
-            # a faixa do pilar é a mais armada da linha
+            # K.3d5b2 (D-1071, ok do Eng. Rodrigo em 30/11/2026): na grelha como o TQS a faixa mais armada não é
+            # sempre a do pilar; no .GRE do Piso 1 o maior negativo fica nas linhas vizinhas (P7: 15,25 kN·m na
+            # x = 5,25 contra 9,31 na x = 4,90, que atravessa o pilar; P8: 10,37 na x = 9,45, duas linhas ao lado).
+            # Fica: uma faixa sobre o pilar e a mais armada da linha a até duas linhas da malha (0,70 m) dela
             sobre = [f for f in fs if f.zona == "pilar"]
             assert len(sobre) == 1
-            assert sobre[0].camada.md == max(f.camada.md for f in fs)
+            maior = max(fs, key=lambda f: f.camada.md)
+            assert maior.t1 >= sobre[0].t0 - 0.70 - 1e-6 and maior.t0 <= sobre[0].t1 + 0.70 + 1e-6, (pil, d)
     # bordas sem viga de continuidade: faixas sem vão ao longo da borda, Md = o maior pico de cada faixa
     for lado in ("y0", "y1", "x0", "x1"):
         fs = sorted((f for f in lp.faixas_pilar if f.zona == "borda" and f.pilar == f"borda {lado}"),

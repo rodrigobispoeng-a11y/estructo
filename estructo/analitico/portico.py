@@ -35,7 +35,8 @@ from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import recebe_no_x, plantas_do_pilar, secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.elementos import (recebe_no_x, plantas_do_pilar, trecho_em, trechos_ao_longo,
+                                       trechos_do_pilar)
 
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
@@ -669,15 +670,17 @@ class _Gerador:
 
     def viga_no_trecho(self, v, r, sa, sb):
         """D-411: a viga lida com a seção (b, h) do meio da barra entre sa e sb; a mudança de seção dentro da barra
-        (fora de um apoio) fica com a seção do meio e avisa (hipótese: o degrau no meio do vão sem nó no pórtico)."""
-        secoes = secoes_ao_longo(r)
-        if len(secoes) == 1:
+        (fora de um apoio) fica com a seção do meio e avisa (hipótese: o degrau no meio do vão sem nó no pórtico).
+        D-798: o desnível do topo do trecho (`dfs` dele) vem junto; a barra fica no centroide da seção do trecho, abaixo
+        do topo dele, ligada aos nós por offset rígido como a mudança de altura."""
+        trechos = trechos_ao_longo(r)
+        if len(trechos) == 1:
             return r
-        if any(sa + pg.TOL < m < sb - pg.TOL for m, _b, _h in secoes[1:]):
-            self.aviso("K2-SECAO-TRECHO", f"{v.nome}: mudança de seção fora de apoio; o pórtico usa a seção do meio "
-                       "da barra (D-411)", v.id)
-        b, h = secao_em(secoes, (sa + sb) / 2)
-        return replace(r, b=b, h=h)
+        if any(sa + pg.TOL < m < sb - pg.TOL for m, *_resto in trechos[1:]):
+            self.aviso("K2-SECAO-TRECHO", f"{v.nome}: mudança de seção ou de desnível do topo fora de apoio; o pórtico "
+                       "usa a do meio da barra (D-411, D-798)", v.id)
+        b, h, dfs = trecho_em(trechos, (sa + sb) / 2)
+        return replace(r, b=b, h=h, dfs=dfs)
 
     def secao_da_barra(self, pav, v, r, eixo, sa, sb, fundidas, k):
         """Seção da barra de viga entre as abscissas sa e sb: retangular, ou com a mesa colaborante das lajes de cada

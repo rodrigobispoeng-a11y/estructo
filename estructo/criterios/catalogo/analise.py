@@ -339,8 +339,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # S.5a (D-190): laje treliçada na grelha. Divisor de torção das vigotas: o especial da treliçada do NERVURA.DAT do
     # TQS (D-97/D-99); espaçamento das linhas transversais (só a capa): o mesmo padrão da malha da maciça, até o CT-D4
     DefinicaoCriterio("grelha_divisor_torcao_trelicadas", "Grelha: divisor da inércia à torção das vigotas da treliçada",
-                      "Modelo de grelha", 200.0, 1.0, 1000.0, "adimensional",
-                      "critério de modelo (divisor da treliçada; D-190)",
+                      "Modelo de grelha", 100.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (D-190; 100 no .GRE do TQS V26, S.5d3; o 200 é o da plastificação)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_alma_retangular", "Grelha: vigota da treliçada com a alma retangular de largura "
+                      "intereixo − largura do bloco (1 = sim, como o TQS; 0 = trapézio da fôrma)", "Modelo de grelha",
+                      1.0, 0.0, 1.0, "adimensional", "critério de modelo (S.5d3, D-190)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_divisor_plastificacao_trelicada", "Grelha: divisor da inércia à flexão da ponta da vigota "
+                      "sobre a viga e na face do pilar (divisor especial da treliçada)", "Modelo de grelha", 200.0, 1.0, 1000.0,
+                      "adimensional", "critério de modelo (S.5d3, D-190; NERVURA.DAT do TQS)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_comprimento_plastificado_trelicada", "Grelha: comprimento da ponta plastificada da vigota "
+                      "sobre a viga e na face do pilar (0 = regra geral do G12)", "Modelo de grelha", 0.01, 0.0, 1.0, "comprimento",
+                      "critério de modelo (S.5d3, D-190: barra de 0,01 m no .GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_transversais", "Grelha: barras transversais da capa na treliçada sem nervura de "
+                      "travamento (0 = só as vigotas, como o TQS; 1 = capa a cada `grelha_espacamento_trelicada`)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional", "critério de modelo (S.5d3, D-190)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
@@ -457,6 +473,10 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),
     "grelha_espacamento_trelicada": ("Análise", "Lajes"),
+    "grelha_trelicada_alma_retangular": ("Análise", "Lajes"),
+    "grelha_divisor_plastificacao_trelicada": ("Análise", "Lajes"),
+    "grelha_comprimento_plastificado_trelicada": ("Análise", "Lajes"),
+    "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),

@@ -99,13 +99,15 @@ class Verificacao:
 class Figura:
     """Desenho do elemento no memorial (U.15r), em metros no sistema do elemento; o PDF desenha em escala, com o lado
     maior em `largura_mm`, monocromático. `poligonos`: contornos fechados [(x, y), ...]; `circulos`: (x, y, raio, cheio)
-    (barras); `linhas`: (x1, y1, x2, y2); `textos`: (x, y, texto)."""
+    (barras); `linhas`: (x1, y1, x2, y2); `textos`: (x, y, texto[, âncora]); `extensao`: pontos (x, y) que não se
+    desenham mas entram na caixa da figura (U.15e: o espaço dos nomes e das cotas do corte esquemático)."""
     legenda: str
     poligonos: list = field(default_factory=list)
     circulos: list = field(default_factory=list)
     linhas: list = field(default_factory=list)
     textos: list = field(default_factory=list)
     largura_mm: float = 60.0
+    extensao: list = field(default_factory=list)
     tipo: str = "figura"
 
 

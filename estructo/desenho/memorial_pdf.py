@@ -183,6 +183,7 @@ def _figura(f, est) -> list:
         [(l[0], l[1]) for l in f.linhas] + [(l[2], l[3]) for l in f.linhas]
     if not pts:
         return []
+    pts += [tuple(p) for p in getattr(f, "extensao", None) or []]
     x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
     y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
     escala = f.largura_mm * MM / max(x1 - x0, y1 - y0, 1e-9)
@@ -210,6 +211,8 @@ def _figura(f, est) -> list:
             d.add(String(px, py - 11, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
         elif ancora == "acima":
             d.add(String(px, py + 4, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
+        elif ancora == "esquerda":                   # U.15e: o nome do pavimento, terminando no ponto
+            d.add(String(px - 4, py - 3, texto, fontName=fonte, fontSize=8, textAnchor="end"))
         else:
             d.add(String(px + 4, py - 3, texto, fontName=fonte, fontSize=8, textAnchor="start"))
     d.hAlign = "CENTER"

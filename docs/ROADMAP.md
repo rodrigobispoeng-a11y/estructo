@@ -2077,7 +2077,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (`aplicacoes/memorial_descritivo.py`, 7 testes)
   - [x] U.15d (M.2b, 28/11/2026) Estabilidade global no memorial: γz e α por caso de vento, maior γz de ELU com a
     classificação pelo limite de nós fixos, maior FAVt, pelo relatório da S.11 calculado na sessão (sem ele, aviso)
-  - [ ] U.15e Corte esquemático do edifício como figura no memorial (junto com as figuras da M.8)
+  - [x] U.15e (29/11/2026) Corte esquemático do edifício como figura na descrição do edifício do memorial, no traçado
+    do corte dos Dados do edifício (três vãos, laje de 0,40 m, topo reduzido ao vão central, fundação pelo tipo do
+    edifício), com nome, nível e pé-direito; em edifício alto, só a 1ª e a última repetição de cada pavimento
   - [x] U.15f (M.3a, 28/11/2026) Memória da viga passo a passo pelo processamento do pavimento: dados, flexão por
     seção de cálculo (14.6.4.3, 17.3.5.2.1, 17.3.5.2.4), cortante por trecho (17.4.2, 17.4.1.1.1, 18.3.3.2), torção
     (17.5, 17.7.2.2) e flecha por vão (17.3.2.1, 13.3); no memorial do edifício, do pavimento e da seleção

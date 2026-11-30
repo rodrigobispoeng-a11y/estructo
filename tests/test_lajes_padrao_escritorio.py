@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from test_fatia_laje import caso
+from test_fatia_laje import borda_015, caso
 
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import processamento as lp
@@ -66,6 +66,7 @@ def test_criterios_padrao_sao_os_do_escritorio():
 
 def test_pavimento_macica_no_padrao_do_escritorio():
     proj, ed, ter, _laje = caso(carga=2.0, tqs=False)
+    borda_015(proj, ed)                                               # oráculo 4: 0,15·lx, sem ℓb (antes do D-1032)
     res = lp.processar_pavimento(proj, ed, ter.id)
     arm = next(iter(res.lajes.values())).armacao
     negs = [p for p in arm.posicoes if p.face == dm.SUPERIOR]
@@ -77,6 +78,7 @@ def test_pavimento_macica_no_padrao_do_escritorio():
 
 def test_pavimento_macica_com_dobra_no_vao_pelo_criterio():
     proj, ed, ter, _laje = caso(carga=2.0, tqs=False)
+    borda_015(proj, ed)
     proj.criterios.append(Criterio("lajes_macica_negativo_dobra_no_vao", True, "edifício", ed.id))
     res = lp.processar_pavimento(proj, ed, ter.id)
     negs = [p for p in next(iter(res.lajes.values())).armacao.posicoes if p.face == dm.SUPERIOR and p.direcao == "y"]
@@ -98,6 +100,7 @@ def _plantas_duas_lajes():
 
     from estructo.aplicacoes import laje_desenho as ld
     proj, ed, _ter = caso_duas(l=4.0, ly=5.0, carga=2.0, hv=0.6, tqs=False)
+    borda_015(proj, ed)                                               # «C=100» da decisão de 28/11 (antes do D-1032)
     docs, _av = ld.documentos(proj, ed)
     return docs
 

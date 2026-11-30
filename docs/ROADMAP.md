@@ -613,6 +613,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       M1 e o γz passava de 2,4 no edifício de extremos da ponte (D-376)
     - [x] S.11f Vento e desaprumo LIGADOS no padrão (`analise_acoes_horizontais` = 1, D-368, ok do Eng. Rodrigo em
       29/11/2026); característica das fundações soma os conjuntos do Modelo IV (D-374)
+    - [x] S.11g Ligação viga–pilar com a rigidez da torção da ligação do TQS (`portico_p1_fator_torcao` = 1,4, D-188)
     - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF (CT-11; R2 da ponte, com a categoria do vento
       corrigida na ida), com o critério do vento ligado (D-368); fecha D-372 e D-373
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
@@ -1374,8 +1375,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       negativo de borda mínimo da Tabela 19.1 em 0,15·ℓ, 19.3.3.2; engastada = momento de engaste pelo método das
       forças com ds = dx/cos α no lance, extensão máx(x0/cos α + 1,5·d + 10φ; ℓb,nec), 19.4.1 e 18.3.2.3.1); positivo e
       flecha do biapoiado mantidos, cortante pela envoltória; item 8 do D-891; oráculos [C] à mão e propriedade; 10 testes
-    - [ ] P.12c-escada4 Ligar o motor da escada lisa (com o negativo das pontas) ao detalhamento da escada do modelo
-      (hoje N2 por arranjo, 1/4 do vão, D-352)
+    - [x] P.12c-escada4 Ligar o motor da escada lisa (com o negativo das pontas) ao detalhamento da escada do modelo
+      (29/11/2026): `aplicacoes/escada_lisa_dimensionamento.py`; bitolas e espaçamentos pelo `esc:dim-lance` da rotina
+      de escadas com os As do motor; arranjo «calculado» refeito ao atualizar do modelo, ajuste à mão mantido; partida
+      com a extensão calculada no lugar de 1/4 do vão; avisos na Central; correção: Es em kN/cm² na flecha (D-891 item 9)
+    - [x] P.12c-escada5 E1 do edifício-modelo com h = 17 cm (decisão do Eng. Rodrigo, 29/11/2026; com 12 cm a flecha
+      não atende). Antes: corrigir o recorte dos encontros 3D (`recorte_malha.subtrair` gera contorno não triangulável
+      com a escada de 17 cm) e fixar h = 0,12 nas fixtures de oráculo à mão da E1. FEITO (29/11/2026): o resto do
+      Clipper com laço de µm é refeito simples antes de triangular (`_triangular_pedaco`); E1 com ø10 C/10, flecha
+      1,47 cm ≤ 1,80 cm
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,
@@ -1461,6 +1469,8 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
 - [ ] L.7 Solução de barras, por situação: L.7a positivos em malha; L.7b negativos sobre apoios com comprimento por
   lado e alternância; L.7c bordas livres, furos e cantos; L.7d balanços e lajes rebaixadas; L.7e padronização de
   bitolas e espaçamentos e emendas pelo comprimento comercial; L.7f telas soldadas
+  - [x] L.7c1 Laje lisa maciça: negativo sobre os pilares internos sem viga, em faixas de arranjo constante com o
+    momento médio da grelha, do momento nulo + al + ℓb, no comprimento padrão (D-1031)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)
@@ -1476,6 +1486,8 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   - [x] L.10n6 Capitel não retangular (L, T, U, cruz): faixas por direção, negativo da D-503 em toda faixa com m−,
     punção pela borda real do capitel, comando «Capitel poligonal» (D-505)
   - [ ] L.10n7 ρ da punção pelas barras do capitel; armadura de borda livre da maciça (20.2, com a L.7c)
+    - [x] L.10n7a ρ e d da punção pelas barras de cima do capitel, na largura do pilar + 3d (19.5.3.2, D-506)
+    - [ ] L.10n7b Laje maciça com borda livre: U e 2 barras de canto (20.2, figura 20.1), como a L.10n5
 - [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
 ## Fase Q — Blocos sobre estacas (PLANEJAMENTO 11.7, ADR-0010, gate G10B, pedido de 12/11/2026)
@@ -1567,6 +1579,8 @@ Dúvidas D-200 a D-219.
     θ de 45° a 55° (NÃO ATENDE na nota) e a seção do pilar no critério `blocos_secao_pilar_b1` (D-702)
   - [x] Q.5j2 Fusco A e B no quadro de armaduras, 2 estacas (Fusco, Técnica de armar, 2ª ed. 2013, cap. 11; critério
     blocos_taxa_pilar_fusco; D-703; captura em docs/capturas/Q.5j2-fusco-a-b.png)
+  - [x] Q.5j3 Fusco A e B pela leitura do TQS (rodada do CT-B3 no TQS V26, fórmulas da página id 3870): espraiamento a
+    45°, z = d − x/2, x do A pela fórmula do TQS, x ≤ 0,5·h, γn no x (D-703; γn na armadura na D-704)
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
@@ -2047,6 +2061,59 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     escritório; os grampos seguem
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
+  - [x] U.15a (M.1, 28/11/2026) Memória do pilar lance a lance, passo a passo no modelo das memórias do CYPE 3D
+    (pedido do Eng. Rodrigo): dados, 13.2.3, esbeltez e método de 2ª ordem, solicitações com Md,tot, 17.2 por estação,
+    17.3.5.3/18.4.2 (as verificações que aceitaram o arranjo, com os arranjos recusados), 18.4.3, 17.4.2.2/17.7.2.2;
+    `Verificacao.expressao` e `calculo`, `Memoria.falhas()` e o PDF com o passo que não atende destacado e apontado
+    pelo número na síntese e nas pendências (`pilares/memoria_pilar.py`); entra no memorial do edifício e no da
+    seleção com o resultado do processamento global
+  - [x] U.15b (M.8b, 28/11/2026) αb, λ1, M1d,mín e M2 de cada direção escritos passo a passo, da combinação que
+    governa a seção intermediária (o motor guarda a análise de esbeltez em `DirecaoLance.esbeltez`, fora da comparação)
+  - [x] U.15c (M.2a, 28/11/2026) Parte descritiva do memorial do edifício na ordem da referência do escritório
+    (memorial de pré-moldados adaptado ao concreto armado, D-267): descrição do edifício (pavimentos, altura, elementos),
+    normas, programa e versão, materiais (Eci e Ecs da 8.2.8, aço da NBR 7480), textos do escritório nos critérios de
+    emissão (introdução, processo executivo, controle de qualidade), durabilidade, ações (cargas em tf, vento, empuxo),
+    combinações, modelo e análise (15.7.3, γz limite, flecha limite) e os critérios alterados
+    (`aplicacoes/memorial_descritivo.py`, 7 testes)
+  - [x] U.15d (M.2b, 28/11/2026) Estabilidade global no memorial: γz e α por caso de vento, maior γz de ELU com a
+    classificação pelo limite de nós fixos, maior FAVt, pelo relatório da S.11 calculado na sessão (sem ele, aviso)
+  - [ ] U.15e Corte esquemático do edifício como figura no memorial (junto com as figuras da M.8)
+  - [x] U.15f (M.3a, 28/11/2026) Memória da viga passo a passo pelo processamento do pavimento: dados, flexão por
+    seção de cálculo (14.6.4.3, 17.3.5.2.1, 17.3.5.2.4), cortante por trecho (17.4.2, 17.4.1.1.1, 18.3.3.2), torção
+    (17.5, 17.7.2.2) e flecha por vão (17.3.2.1, 13.3); no memorial do edifício, do pavimento e da seleção
+    (`vigas/memoria_viga.py`, 7 testes)
+  - [x] U.15h (28/11/2026) Níveis de informação do memorial, pedido do Eng. Rodrigo: Básico (sem memória por
+    elemento), Intermediário (padrão; cada passo de todos os lances numa tabela, passos repetidos numa linha,
+    construtivas que atendem numa linha) e Completo (passo a passo inteiro); critério `memorial_nivel` e menu
+  - [x] U.15g (M.3b, 28/11/2026) Fissuração (17.3.3.2) e ancoragem nos apoios (9.4.2.5 e 18.3.2.4) da viga no
+    memorial; a fissuração passa a ser calculada no processamento (`VigaProcessada.fissuracao`) e vai à Central
+  - [x] U.15i (M.4, 28/11/2026) Memória das sapatas e dos blocos passo a passo pelo processamento: solo (NBR 6122,
+    7.6.2), flexão, punção, bielas, contato, ancoragem e arranque da sapata (motor do SapataCalc); cargas nas
+    estacas e grupo, biela e tirante, nós, ancoragem, contato e fissuração do bloco; substitui a memória do detalhe
+  - [x] U.15j (M.4b, 28/11/2026) Arranque da sapata com o Ø dos pilares do processamento global (o maior Ø do lance
+    mais baixo de cada pilar da sapata vai ao motor do SapataCalc; sem os pilares, segue NÃO VERIFICADO)
+  - [x] U.15k (M.4c, 28/11/2026) Memória da viga alavanca (com o arranque do P1 pelo Ø do pilar), da sapata corrida
+    e do bloco flexível pelo modelo sólido (a treliça vira comparação, como na Central)
+  - [x] U.15l (M.5, 28/11/2026) Memória das lajes pelo processamento do pavimento (maciça por camada, treliçada com
+    vigota e capa, nervurada com nervuras em x e y, capa e tela de mesa) e da escada armada por arranjo (sem esforços:
+    flexão NÃO VERIFICADO, com a pendência)
+  - [x] U.15n (M.6, 28/11/2026) Memória do muro de arrimo (estabilidade externa por etapa, fuste, ponta, talão e arranjo)
+    e da cortina de estacas (por trecho: geotecnia, estaca e viga de coroamento) pelo resultado do motor do MuroCalc
+  - [x] U.15o (M.7, 28/11/2026) Memorial pela janela de Relatórios: «Memorial de cálculo do grupo» no cabeçalho de cada
+    grupo e «Memorial de cálculo» no pilar, na viga e em cada fundação; aviso do grupo não conferido no memorial
+  - [ ] U.15p Guardar o resultado do processamento junto do projeto, para o memorial não depender da sessão aberta
+    (mexe no formato do projeto: recomendação, arquivo de resultados ao lado do projeto com a assinatura do modelo)
+  - [x] U.15q (M.8a, 28/11/2026) Fonte do memorial: Liberation Sans embutida (métrica da Arial, SIL OFL 1.1), com as
+    letras gregas e os sinais na própria fonte
+  - [x] U.15r (M.8b, 28/11/2026) Figuras no memorial e anexo com a auditoria (αb, λ1 e M2 no pilar feitos em U.15b)
+    - [x] U.15r1 (28/11/2026) Bloco `Figura` no memorial e a seção transversal do pilar (contorno, barras, estribo,
+      cotas), no Completo em cada lance e no Intermediário uma vez por desenho, com os lances
+    - [x] U.15r2 (28/11/2026) Envoltórias de momento e de cortante (ELU) da viga nos dados da viga, com os extremos
+      em tf
+    - [x] U.15r3 (28/11/2026) «Anexo A — Auditoria do processamento»: revisão e data do global, conferência de cada
+      grupo (assinatura e aceite) e os avisos da Central dos elementos do memorial
+  - [x] U.15m (28/11/2026) Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da
+    alavanca (`resultado["sapata2"]` do motor da alavanca)
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)
@@ -2223,8 +2290,18 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.4d (29/11/2026) «TQS › Conferir a fôrma»: a pasta do edifício do TQS, uma linha por planta (o que foi
     conferido e quantas diferenças), as diferenças e as notas da planta escolhida, dois cliques levam ao elemento ou ao
     ponto da cota, «Copiar relatório» (`tqs.formas_dxf.conferir_edificio`)
-  - [ ] T.4e Contorno das lajes e faces das vigas (camada VIGAS); lajes conferidas numa fôrma real de pavimento com
-    lajes do edifício de conferência (a FOR0004 do 02-TERREO não está na cópia de trabalho da nuvem)
+  - [x] T.4e1 (29/11/2026) Faces e pontas das vigas (camada VIGAS) e bordas livres das lajes (237, BURACO) na
+    conferência da fôrma: cada linha de um lado coberta pelas paralelas do outro a até 1 mm (D-798), nos dois sentidos;
+    o trecho que sobra é a diferença, com o comprimento (a ponta da viga que termina antes ou depois da do TQS); trecho
+    dentro ou sobre pilar, sob viga ou na divisa entre duas lajes não conta (`formas_dxf._faces_das_vigas`,
+    `_bordas_das_lajes`). Pontas do Guilherme-Anna com o T.5N2d: nenhuma barra passa da viga (sobra 1 mm de
+    arredondamento nos estribos da V201, V202, V212, V219)
+  - [x] T.4e2 (29/11/2026) Faces das vigas e lajes conferidas na FOR0004 real do 02-TERREO do edifício de conferência
+    (cópia da ponte, SHA-256 conferido): 14/14 lajes sem diferença (depois de a viga partida em vários contornos
+    esconder a borda inteira); 24 vigas com 62 diferenças, sem nenhuma ponta de viga mais curta que a do TQS. A maior
+    parte é a regra de desenho do encontro (J.2c: a viga de apoio por cima; o TQS desenha inteira a que segue), a
+    decidir pelo Eng. Rodrigo; o resto são degraus de 1 a 3 cm (V213/V203, V208, PAR3, V212 nos pilares circulares),
+    a face da V209 (desnível por trecho, D-798) e a V904 (viga do patamar), que a fôrma do TQS não desenha em VIGAS
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524
@@ -2276,9 +2353,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     apaga; «Refazer pelo cálculo» e «Liberar armadura do TQS» tiram a marca. No editor, só as ferramentas de desenho
     ficam livres (as que refazem a viga ou o pilar pelo cálculo seguem travadas). Guilherme-Anna: 27 sapatas (54 posições)
     e 12 vigas do 02-TERREO (57 posições; 13 travadas, ver T.5N2d); estribo com o C do Estructo confere com ressalva (D-1010)
-  - [ ] T.5N2d Vigas importadas do Guilherme-Anna que divergem da tabela do TQS: marcas do TQS trocadas no detalhe
+  - [x] T.5N2d Vigas importadas do Guilherme-Anna que divergem da tabela do TQS: marcas do TQS trocadas no detalhe
     (V202 N4/N5, V216 N9/N10, V219 N8–N10; posição que falta, V202 N10, V216 N12, V219 N13), aço por posição do estribo
     (V204 e V215 têm estribos ø5 CA-60 e ø6,3 CA-50: o detalhe não sai) (o C do estribo foi decidido na D-1010)
+    (29/11/2026: a suspensão não mexe mais na viga do TQS, grampo do fim da viga (sinal −1), estribo de 4 ramos
+    D-1011, 2ª dobra na ponta D-1012, aço por posição, faixa invertida, viga do TQS sem dimensionamento do Estructo
+    D-1013, origem do desenho na ponta do balanço D-1014: 20/20 vigas do 02-TERREO, 132 posições, nenhuma travada)
 - [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
   as camadas do Estructo, marcado «desenho importado, sem ferro inteligente»; aço no resumo só pelo declarado na tabela
   do TQS, marcado; comando para promover a ferros depois de corrigir as pendências
@@ -2437,7 +2517,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   método de 2ª ordem por lance; item «Relatório» nas pastas dos grupos; botão Análise › Relatórios
 - [x] R.2 Relatório de vigas (grupo → viga → vão), ρs, ρsw, H/L, flecha L/Δ, VSd/VRd2 por faixa
 - [x] R.3 Relatórios de blocos (modelo do TQS: FEqk, Fmáx, Fmín, As x/y, taxa) e de sapatas
-- [ ] R.4 Relatórios de lajes, muros e cortinas
+- [x] R.4 Relatórios de lajes, muros e cortinas (grupo e elemento: armaduras por metro e por peça, estabilidade por
+  etapa e dimensionamento do muro, trechos e verificações da cortina; tudo em tf)
 - [x] R.1b Emissão avisa grupo não conferido
 - [x] R.5 Resumo estrutural do edifício (modelo RESEST), com consumo, custo estimado e comparação entre edifícios
 - [x] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); página
@@ -2540,5 +2621,9 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   do Eng. Rodrigo); a elipse com 24 pontos fica como opção
 - [x] PG.20 Voltas da torção do pilar: a busca do arranjo começa pelo da volta anterior (decisão do Eng. Rodrigo,
   29/11/2026); ESBELTO-15 com 2 processos: pilares 2230 → 1412 s, armadura igual em todos os lances
+- [x] PG.21 Uniformização de cada pilar assim que os lances dele ficam prontos, na frente dos lances que faltam:
+  medida no ESBELTO-15 (3 processos) sem ganho (906 s contra 870 s da main); descartada
+- [x] PG.22 Lances refeitos pela uniformização entre lances: o motivo de cada arranjo já recusado com os mesmos
+  argumentos fica guardado no processo; ESBELTO-15 com 3 processos: pilares 870 → 809 s, armadura igual nos 90 lances
 - [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
   iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit

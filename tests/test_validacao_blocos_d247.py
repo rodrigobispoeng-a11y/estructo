@@ -3,9 +3,10 @@
 Oráculo: o estudo da D-247 (`docs/blocos/ESTUDO-D-247.md`, 2.1), cálculo à mão das reações do pilar 20 × 80 com
 Mx = 50 kN·m sobre 4 estacas a ±0,60 m: R = 1000/4 ± 50·0,6/(4·0,6²) = 250 ± 20,83 → E1 = E2 = 270,83 e
 E3 = E4 = 229,17 kN (Mx > 0 comprime o lado −y, convenção do contrato); e a recusa da treliça com h = 0,60 m por
-mecanismo (resíduo de 61 kN no estudo). CT-B3 (Q.5j2): 2 estacas, N = 2100 → 1050 kN cada; Fusco B à mão como em
-`tests/test_blocos_fusco.py`, com o ap do quadrado equivalente √(0,5 × 0,3) = 0,3873 m: c = 0,60 − 0,25 × 0,3873 =
-0,5032 m, z = 0,80 − 0,09333 − 0,06 = 0,64667 m, Rs = 1050 × 0,5032/0,64667 = 817,0 kN, As = 18,79 cm².
+mecanismo (resíduo de 61 kN no estudo). CT-B3 (Q.5j2, leitura do TQS desde o Q.5j3): 2 estacas, N = 2100 → 1050 kN
+cada; Fusco B à mão como em `tests/test_blocos_fusco_tqs.py`, com o ap do quadrado equivalente √(0,5 × 0,3) =
+0,3873 m: c = 0,60 − 0,25 × 0,3873 = 0,5032 m; x = 0,22297 m (γn·Nd a 0,20·fcd, 45°); d = 0,80 − 0,062 = 0,738;
+z = d − x/2 = 0,62652 m; Rs = 1050 × 0,5032/0,62652 = 843,3 kN; As = 19,40 cm².
 """
 import importlib.util
 import json
@@ -37,10 +38,10 @@ def test_casos_e_reacoes_do_estudo():
     r = ferr._resultado("CT-B3-h80", b, esf)
     assert r["reacoes_kN"]["R2"] == pytest.approx({"E1": 1050.0, "E2": 1050.0}, abs=0.01)
     import math
-    x = (-3.2 + math.sqrt(3.2 ** 2 + 64 * (2100 / (0.2 * 25 / 1.4 * 1000) - 0.15))) / 32
-    rs = 1050 * (0.60 - 0.25 * math.sqrt(0.15)) / (0.80 - x - 0.06)
+    x = (-1.6 + math.sqrt(1.6 ** 2 + 16 * (1.2 * 2100 / (0.2 * 25 / 1.4 * 1000) - 0.15))) / 8
+    rs = 1050 * (0.60 - 0.25 * math.sqrt(0.15)) / (0.80 - 0.062 - x / 2)
     assert r["Fusco B"]["As_x_cm2"] == pytest.approx(rs / (50 / 1.15), abs=0.006)
-    assert r["Fusco A"]["As_x_cm2"] > r["Fusco B"]["As_x_cm2"]
+    assert round(r["Fusco B"]["As_x_cm2"], 1) == 19.4
 
 
 def test_arquivos_gerados_estao_em_dia():

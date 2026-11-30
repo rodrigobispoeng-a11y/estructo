@@ -111,6 +111,9 @@ class MolaLigacao:
     # vertical `inercia` (m⁴, já com o E_grelha/E_pórtico). Zero: sem fórmula (o solver bloqueia a mola da barra).
     comprimento: float = 0.0
     inercia: float = 0.0
+    # D-188 (29/11/2026): J/I da ligação do TQS; > 0: a flexão vertical da ligação usa I·fator·G/E (a torção da
+    # ligação perpendicular do TQS); 0: I (hipótese 2 antiga). Fora do hash quando zero.
+    fator_torcao: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -357,6 +360,10 @@ def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     dados.pop("revisao_origem", None)
     if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         dados.pop("cargas_nodais", None)
+    for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        for m in (b.get("mola_i"), b.get("mola_j")):
+            if isinstance(m, dict) and not m.get("fator_torcao"):
+                m.pop("fator_torcao", None)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)
@@ -372,6 +379,10 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
     dados.pop("revisao_origem", None)
     if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         dados.pop("cargas_nodais", None)
+    for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
+        for m in (b.get("mola_i"), b.get("mola_j")):
+            if isinstance(m, dict) and not m.get("fator_torcao"):
+                m.pop("fator_torcao", None)
     for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
         if not c.get("tipo"):
             c.pop("tipo", None)

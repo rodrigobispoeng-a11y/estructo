@@ -9,8 +9,9 @@ total das repetições vai na última linha.
 
 Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747, conservadoras onde há dúvida):
 - pilar: perímetro × altura do lance (sem descontar as faces encostadas nas vigas, a favor da segurança da compra);
-- viga: fundo (área em planta, já sem os pilares) + duas laterais de comprimento L = área/b com a altura da viga
-  menos a espessura da laje mais grossa que encosta nela (a laje dá a fôrma do topo da lateral);
+- viga: fundo (área em planta, já sem os pilares) + duas laterais de comprimento L = área/b (entre as faces dos
+  apoios); cada face desconta a espessura da laje que encosta nela, e a face externa da viga de borda fica com a
+  altura cheia (como o TQS, conferido no EST-TESTE-VALIDACAO em 29/11/2026);
 - laje: fundo (área em planta, sem as vigas e os pilares); as bordas livres ficam de fora. Na nervurada com cubetas
   (PavPlus e afins), a região das cubetas não tem fôrma (a cubeta é a fôrma; o TQS também não conta, informação do
   Eng. Rodrigo em 28/11/2026): sai a célula de intereixo_x × intereixo_y em volta de cada vazio, e só a parte maciça
@@ -123,16 +124,45 @@ def _area_em_planta(pecas) -> float:
     return unary_union(poligonos).area if poligonos else 0.0
 
 
+def _laterais_da_viga(viga, comprimento: float, lajes) -> float:
+    """Fôrma das duas laterais da viga, como o TQS (conferido no EST-TESTE-VALIDACAO em 29/11/2026, D-747): cada
+    face mede L × h, e o trecho da face em que uma laje encosta desconta a espessura dela (a laje dá a fôrma do topo).
+    Na viga de borda a face externa fica com h cheio. Lateral = 2·L·h − Σ (comprimento encostado × e da laje), com o
+    comprimento encostado limitado a 2·L (as pontas, nos apoios, não contam)."""
+    from shapely.geometry import LineString, MultiLineString, Polygon
+    total = 2.0 * comprimento * viga.altura
+    if not lajes or comprimento <= 0:
+        return total
+    # só as faces laterais: as arestas do contorno mais compridas que a largura (as pontas ficam nos apoios)
+    pts = list(viga.contorno)
+    b = viga.area_base / comprimento
+    arestas = [(a, c) for a, c in zip(pts, pts[1:] + pts[:1])
+               if ((c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2) ** 0.5 > 1.5 * b]
+    if not arestas:
+        return total
+    borda = MultiLineString([LineString([a, c]) for a, c in arestas])
+    encostado = []
+    for q in lajes:
+        try:
+            pol = Polygon(q.contorno, [list(f) for f in q.furos]).buffer(0.02)
+        except (ValueError, TypeError):
+            continue
+        encostado.append((borda.intersection(pol).length, q.altura))
+    soma = sum(c for c, _e in encostado)
+    fator = min(1.0, 2.0 * comprimento / soma) if soma > 0 else 0.0
+    return max(total - sum(c * fator * min(e, viga.altura) for c, e in encostado), 0.0)
+
+
 def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
     """Fôrma (m²) de uma peça recortada, pelas regras do cabeçalho do módulo."""
     if p.tipo in ("Pilar", "Sapata", "Bloco", "VigaAlavanca"):
         return _perimetro(p) * p.altura
     if p.tipo == "Viga":
         b = _largura_da_viga(edificio, p.elemento_id) or 0.0
-        e = max((q.altura for q in lajes if _toca_em_planta(q.caixa, p.caixa)
-                 and q.z1 >= p.z1 - 0.02 and q.z0 <= p.z1), default=0.0)
         comprimento = p.area_base / b if b > 0 else 0.0
-        return p.area_base + 2.0 * comprimento * max(p.altura - e, 0.0)
+        vizinhas = [q for q in lajes if _toca_em_planta(q.caixa, p.caixa) and q.z1 >= p.z1 - 0.02
+                    and q.z0 <= p.z1]
+        return p.area_base + _laterais_da_viga(p, comprimento, vizinhas)
     if p.tipo == "Laje":
         if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
             return _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))

@@ -55,6 +55,9 @@ def caso():
     # D-368: o vento e o desaprumo vêm ligados no padrão desde 29/11/2026; os oráculos à mão deste caso são só com as
     # cargas verticais (ELU1 = 1,4·G), então o caso desliga as ações horizontais
     proj.criterios.append(Criterio("analise_acoes_horizontais", 0.0, "edifício", ed.id))
+    # D-188 (29/11/2026): o arranjo 6 φ12,5 que `test_verificar_secao_pilar` e `test_grampo_editor_pilar` tomam como
+    # dado (oráculos à mão sobre essas barras) sai do pórtico com a ligação P1 só à flexão; o caso fixa esse pórtico
+    proj.criterios.append(Criterio("portico_p1_fator_torcao", 0.0, "edifício", ed.id))
     return proj, ed
 
 

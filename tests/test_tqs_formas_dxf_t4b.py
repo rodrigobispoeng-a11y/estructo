@@ -198,6 +198,8 @@ def test_cota_ate_a_face_de_viga_deslocada(tmp_path):
     def mais(m):
         for x in (-10, 10, 390, 410):
             m.add_line((x, 10), (x, 240), dxfattribs={"layer": "VIGAS"})
+        for y in (0, 250):          # T.4e: sem V1 e V2, os lados de cima e de baixo da L1 são bordas livres (237)
+            m.add_line((10, y), (390, y), dxfattribs={"layer": "237"})
         _cota(m, "380", (10, 125), (390, 125))
         m.add_text("V3", dxfattribs={"layer": "NOMEVIGA", "insert": (15, 125)})
         m.add_text("V4", dxfattribs={"layer": "NOMEVIGA", "insert": (415, 125)})

@@ -801,7 +801,7 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
-    if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades"):   # 20/11/2026: pilar Em T tirante pela barra
+    if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades", "pilar_mola_base"):   # 20/11/2026: pilar Em T tirante pela barra
         from PySide6.QtWidgets import QApplication
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]
@@ -816,10 +816,12 @@ def criar(nome: str):
         campos["forma"].definir_valor("Em T")
         campos["trabalho"].definir_valor("Só tração (tirante)")
         x, y = 4.2, 2.6
-        if nome == "pilar_em_t_propriedades":
+        if nome in ("pilar_em_t_propriedades", "pilar_mola_base"):
             planta.ponto_escolhido((x, y))
             planta.cancelar()
             janela._selecionar_do_3d({e.pilares[-1].id})
+        if nome == "pilar_mola_base":           # S.11h: grupo Pórtico do pilar com a mola de giro da base
+            janela.inspector.focar_grupos(["Pórtico"])
         planta.enquadrar()
         for _ in range(5):
             planta.zoom_em(planta.canvas.mapFromScene(x, y), 1.25)

@@ -145,6 +145,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 500000.0, 0.0, 1.0e9, "momento",
                       "critério de modelo (coeficientes padrão de mola, P18, D-18, D-260)",
                       ("escritório", "edifício"), _GLOBAL),
+    # S.11h (Eng. Rodrigo, 30/11/2026): mola de giro da base (RX e RY), «Coef. padrão de mola à rotação X/Y» do PORFOR
+    # do TQS, em que 0 = restrito (padrão do TQS)
+    DefinicaoCriterio("portico_mola_base_rotacao",
+                      "Pórtico: mola de giro padrão da base dos pilares, RX e RY, em kN·m/rad (0 = restrito)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0e9, "momento",
+                      "critério de modelo (coeficientes padrão de mola do pórtico do TQS, S.11h)",
+                      ("escritório", "edifício"), _GLOBAL),
     # S.7b3 (D-193, ADR-0012, D-195): muro de arrimo integrado ao pórtico em cascas
     DefinicaoCriterio("muros_malha_tamanho", "Muro integrado: lado máximo das cascas do fuste e da base, em m",
                       "Pórtico espacial", 0.5, 0.05, 2.0, "comprimento",
@@ -488,6 +495,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "muros_empuxo_repouso_travado": ("Análise", "Muros"),
     "portico_mola_base_horizontal": ("Análise", "Pilares", "Fundações"),
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
+    "portico_mola_base_rotacao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),

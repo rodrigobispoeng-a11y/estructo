@@ -663,12 +663,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     Fa = q·Ca·Ae, excentricidade da 6.1.4) e vento e desaprumo como casos do pórtico (`analitico/vento.py`: cargas
     nodais nos topos dos lances de pilar de cada piso, resultante no centro da fachada ± e, 8 casos ±e, tipo vento nas
     combinações, γz com vento); critério `analise_acoes_horizontais` desligado até a comparação (D-366, D-367, D-368)
-  - [ ] S.11b Comparar com o TQS V22 no Mod-Padrão (PORALF.LST: CHor, M1, M2, γz, FAVt por caso e combinação; forças
+  - [x] S.11b Comparar com o TQS V22 no Mod-Padrão (PORALF.LST: CHor, M1, M2, γz, FAVt por caso e combinação; forças
     do FOR0001.POR), registrar as diferenças (edição 1988 × 2023, S2 abaixo de 5 m) e ligar o critério com o ok do
     Eng. Rodrigo
     (28/11: forças batem com o Mod-Padrão atual, 0,6 % no momento de tombamento; rigidez 1,8× pela ligação viga–pilar,
     D-188, e o Eng. Rodrigo decidiu não mudar ainda; critério segue desligado; 30/11: cargas verticais por piso contra o TQS V26, PP 0,90, G 0,99, Q 0,96,
-    D-1059: falta a escada no modelo, a Cobertura tem cubetas a mais e o TQS dobra a carga do reservatório)
+    D-1059: falta a escada no modelo, a Cobertura tem cubetas a mais e o TQS dobra a carga do reservatório; 30/11 21h30: com a escada
+    e as cubetas, cargas 1,00; γz dentro de 0,01 do TQS com as bases das fachadas
+    como no .POR, D-1090; aceite do Eng. Rodrigo em 30/11/2026, com o S.11h)
   - [x] S.11c Parâmetro α (15.5.2) e relatório de estabilidade global por caso e combinação (como o PORALF: CTot, M1,
     M2, γz, FAVt, α), com a árvore de explicação (PLANEJAMENTO 6.5); oráculo IBRACON 12.7.5 e 12.7.6
     - [x] S.11c1 α e relatório por caso de vento no domínio (`analitico/estabilidade.py`: ΔB da barra unitária, (EI)eq,
@@ -698,6 +700,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.11f Vento e desaprumo LIGADOS no padrão (`analise_acoes_horizontais` = 1, D-368, ok do Eng. Rodrigo em
       29/11/2026); característica das fundações soma os conjuntos do Modelo IV (D-374)
     - [x] S.11g Ligação viga–pilar com a rigidez da torção da ligação do TQS (`portico_p1_fator_torcao` = 1,4, D-188)
+    - [x] S.11h Mola de giro na base do pilar no pórtico (RX e RY; critério `portico_mola_base_rotacao`, padrão 0 =
+      restrito como o TQS, e `Pilar.mola_base_rotacao`), pedida pelo Eng. Rodrigo no aceite do S.11b (30/11/2026)
     - [x] S.11e3 Comparação do RM2M1 do P-Δ com o PORALF (R2 e ESBELTO-15 da ponte, vento ligado, D-188): RM2M1 dentro
       da faixa do TQS nas duas direções; a definição da D-372 fica confirmada pela paridade; D-373 já respondida
     - [x] S.11e3c Esforços do P-Δ na base contra o TQS com a D-188 (R2 da ponte): γz a cerca de 1 % e amplificação do

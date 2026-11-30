@@ -48,7 +48,6 @@ from estructo.modelo.elementos import APOIOS_PILAR, recebe_no_x, secao_em, secoe
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
 INCLINACAO_TOLERADA = 1e-4
 SENO_QUASE_PARALELO = math.sin(math.radians(1.0))   # T.1b3 (D-796): lado até 1° da linha, para a distância mínima
-ANGULO_G7_MEDIDO = 5.0          # ° da V5 curva do Mod-Padrão (S.3c-2, D-183)
 
 GERADOR = "estructo.grelha 1 (K.3)"
 CORPO = "1"
@@ -304,17 +303,16 @@ class _Gerador:
         4·E·(LEPMOL·bw)·d_t³/12·Σ/REDMOL (∝ 1/cos³ φ), Z = E·A/L sem mudança. Só pilar retangular. T.1b2 (D-794): a
         corda que sai pelo lado vizinho também (a menor das duas saídas), medida no GREFOR.LST a 33,4°."""
         cos_phi, a_t, a_n = inclinada
-        if math.degrees(math.acos(cos_phi)) > ANGULO_G7_MEDIDO + 1.0:
-            self.aviso("K3-G7-EXTRAPOLADA", f"{pilar.nome}: viga a {math.degrees(math.acos(cos_phi)):.1f}° do lado do "
-                       f"pilar; a regra da viga inclinada foi medida a {ANGULO_G7_MEDIDO:g}° (D-183, CT-D1) e a "
-                       "33,4° (D-794)", pilar.id)
+        # S.2b2b (30/11/2026): a regra das cordas medida pela ponte no TQS V26 de 0° a 90° (0°, 5°, 33,44°, 45°, 60°,
+        # 90°, pilar 50 × 20, EST-TESTE-MOLA-G7-ANG; pacote na pasta privada): Capo e Lapo pelas cordas, Leqv = mín(bw;
+        # Lapo), KZ = E·A/L do lance de baixo, a 0,01 %; deixou de ser extrapolação
         # T.1b2 (D-794, medido no GREFOR.LST: P13 19 × 30 com a viga a 33,44°, Capo = 0,19/cos φ, Lapo = 0,19/sen φ): as
         # cordas pelo centroide também quando a reta sai pelos lados vizinhos (a menor das duas saídas)
         sin_phi = math.sqrt(max(0.0, 1.0 - cos_phi ** 2))
         d_t = min(a_t / cos_phi, a_n / sin_phi if sin_phi > 1e-12 else math.inf)
         d_n = min(a_n / cos_phi, a_t / sin_phi if sin_phi > 1e-12 else math.inf)
         k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
-        k_n = 4.0 * _leqv(lepmol, r.b, d_n) * d_t ** 3 / 12.0 * soma / redmol   # Leqv com a largura / cos φ: hipótese
+        k_n = 4.0 * _leqv(lepmol, r.b, d_n) * d_t ** 3 / 12.0 * soma / redmol   # Leqv = mín(bw; Lapo), medido de 0° a 90° (S.2b2b)
         k_z = a_t * a_n / abaixo
         c, s_ = t
         coef = (("RX", "RX", k_t * c * c + k_n * s_ * s_), ("RY", "RY", k_t * s_ * s_ + k_n * c * c),

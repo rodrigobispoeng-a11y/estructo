@@ -21,7 +21,8 @@ KN_CM2 = 1.0e4          # 1 kN/cm² = 10 000 kPa
 
 def _ibracon():
     fd = 1.4 * 1.1 * 694.0
-    return blevot(2, fd, e=1.20, ap=0.40, d=0.537, Ap=0.40 * 0.40, Ae=math.pi * 0.20 ** 2, fck=30.0)
+    # o exemplo da p. 408 não aplica o fator 1,15 da eq. 14.67 (p. 398) do próprio livro (Q.5k8)
+    return blevot(2, fd, e=1.20, ap=0.40, d=0.537, Ap=0.40 * 0.40, Ae=math.pi * 0.20 ** 2, fck=30.0, fator_2=1.0)
 
 
 def test_forca_de_calculo_do_exemplo():

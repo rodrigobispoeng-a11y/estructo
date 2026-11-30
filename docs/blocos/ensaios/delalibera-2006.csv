@@ -1,0 +1,17 @@
+# Delalibera (2006), tese EESC-USP: blocos de 2 estacas sem excentricidade. Tab. 4.1 (geometria; Lest = 62,5 cm,
+# item 4.7), 4.3 (tirante, n·Ø20), 5.1 (fcm, Fu), 5.40 (fct,sp), 5.42 (Eci), 5.44 (Ø20: Ø efetivo 20,88 mm, fy 550, fu 719).
+# d = h − 10 cm (eq. 4.5/4.6: estaca embutida 10 cm). fct = 0,9·fct,sp e Ec = αi·Eci,exp (NBR 6118:2023, 8.2.5 e 8.2.8).
+# Pu com duas casas das tab. 5.16 a 5.28 (a 5.1 arredonda). Na tab. 4.1 a coluna h está trocada em três linhas: h
+# vem do nome do modelo (B35 = 35 cm, B45 = 45 cm) e da eq. 4.6. Na tab. 5.42 os B35P50/B45P50 repetem o Eci do B35P25.
+# Asw,C/Asw,0/CG: arranjos de armadura complementar (o modelo não tem armadura complementar). Ruína: biela (cap. 6.2).
+id;fonte;n_estacas;L_cm;B_cm;H_cm;e_cm;D_cm;ax_cm;ay_cm;As_cm2;d_linha_cm;phi_mm;fc_MPa;fy_MPa;fu_MPa;fct_MPa;Ec_GPa;Pu_kN;estaca_quadrada;ruptura
+B35P25E25e0;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;35;62.5;25;25;25;17.12;10;20.88;40.6;550;719;2.88;27.23;1820.84;1;biela
+B35P25E25e0Asw,C;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;35;62.5;25;25;25;17.12;10;20.88;32.8;550;719;2.61;33.28;1880.01;1;biela
+B35P25E25e0Asw,0;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;35;62.5;25;25;25;17.12;10;20.88;32.8;550;719;2.61;33.28;1406.16;1;biela
+B35P25E25e0CG;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;35;62.5;25;25;25;13.70;10;20.88;28.9;550;719;1.98;22.33;1263.02;1;biela
+B45P25E25e0;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;45;62.5;25;25;25;17.12;10;20.88;31.0;550;719;2.61;24.12;2276.17;1;biela
+B45P25E25e0Asw,C;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;45;62.5;25;25;25;17.12;10;20.88;32.4;550;719;2.07;24.23;3054.7;1;biela
+B45P25E25e0Asw,0;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;45;62.5;25;25;25;17.12;10;20.88;32.4;550;719;2.07;24.23;2089.98;1;biela
+B45P25E25e0CG;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;45;62.5;25;25;25;13.70;10;20.88;28.9;550;719;1.98;22.33;2270.39;1;biela
+B35P50E25e0;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;35;62.5;25;50;25;20.54;10;20.88;35.8;550;719;2.07;26.87;3877.27;1;biela
+B45P50E25e0;Delalibera 2006, tab. 5.1 e 5.16 a 5.28;2;117.5;25;45;62.5;25;50;25;17.12;10;20.88;35.8;550;719;2.07;26.87;4174.94;1;biela

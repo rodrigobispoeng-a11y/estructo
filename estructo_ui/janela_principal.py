@@ -1379,6 +1379,72 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos{falta}: {caminho}", 8000)
         return caminho
 
+    def pedir_arquivo_viewer(self, sugestao: str) -> str:
+        """Arquivo .html do viewer (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getSaveFileName(self, "Gerar viewer para cliente e obra", sugestao,
+                                                  "Página do navegador (*.html)")
+        return caminho
+
+    def gerar_viewer(self, edificio=None, caminho: str | None = None):
+        """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
+        pasta escolhida, para o cliente e a obra abrirem no navegador sem o Estructo. Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.viewer import exportar_viewer, pranchas_da_pasta
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        if caminho is None:
+            base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
+            caminho = self.pedir_arquivo_viewer(str(base / f"{edificio.nome}-viewer.html"))
+            if not caminho:
+                return None
+        pranchas = pranchas_da_pasta(Path(caminho).parent)
+        obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
+        exportar_viewer(edificio, caminho, pranchas, obra=obra)
+        self.statusBar().showMessage(f"Viewer com o 3D e {len(pranchas)} folha(s): {caminho}", 6000)
+        self.publicar_viewer(caminho)
+        return caminho
+
+    def publicar_viewer(self, caminho: str) -> str | None:
+        """G14V.3 (D-940): com a senha do site no computador, publica no site EstructoCalc e copia o link (o do QR
+        das pranchas) para a área de transferência. Sem a senha, o viewer fica só no arquivo."""
+        from PySide6.QtWidgets import QApplication
+
+        from estructo.bim.viewer import publicar as pub
+        if not pub.configurado():
+            return None
+        try:
+            url = pub.publicar_viewer(caminho)
+        except pub.ErroPublicacao as erro:
+            self.statusBar().showMessage(str(erro), 8000)
+            return None
+        QApplication.clipboard().setText(url)
+        self.ligar_qr_ao_viewer(url)
+        self.statusBar().showMessage(f"Viewer publicado: {url} (link copiado e posto no QR das perspectivas)", 10000)
+        return url
+
+    def ligar_qr_ao_viewer(self, url: str) -> bool:
+        """G14V.3 (D-940): o link publicado vira o «Link do modelo 3D» do estilo das perspectivas (G.10b4), que gera
+        o QR da folha. Pelo comando de critérios (desfaz com Ctrl+Z); mesmo link, nada muda."""
+        from dataclasses import replace
+
+        from estructo import perspectiva as pv
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        if self.projeto is None:
+            return False
+        c = self.projeto.criterios_pranchas
+        estilo = pv.EstiloPerspectiva.de_dict(getattr(c, "estilo_perspectiva", None) or None)
+        if estilo.link_modelo == url:
+            return False
+        estilo.link_modelo = url
+        self._configurar(SubstituirCriteriosPranchas(self.projeto, replace(c, estilo_perspectiva=estilo.para_dict())))
+        if hasattr(self, "redesenhar_folhas"):
+            self.redesenhar_folhas()
+        return True
+
     def perguntar_criar_furos(self, n: int) -> bool:
         """Gancho dos testes: criar os furos de passagem sugeridos?"""
         from PySide6.QtWidgets import QMessageBox
@@ -5153,6 +5219,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("bim.exportar_ifc", lambda: self.exportar_ifc())            # 28/11/2026, IFC4
         r.definir_acao("bim.interferencias", lambda: self.verificar_interferencias())   # 28/11/2026
         r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
+        r.definir_acao("documentacao.gerar_viewer", lambda: self.gerar_viewer())      # G14V.2
         r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)

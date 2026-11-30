@@ -9,7 +9,8 @@ Hipóteses de comparação (não mudam o projeto):
   (eq. 3.1) e kc2 (Fig. 3.1e) continuam, porque fazem parte do modelo;
 - fct e Ec medidos quando o ensaio traz; senão 0,3·fc^(2/3) e Ecs da NBR 6118:2023 (8.2.5 e 8.2.8) com fc no lugar
   de fck;
-- estaca quadrada entra pelo diâmetro do círculo de mesma área (D = 2·l/√π, D-251), como no resto do Q.5;
+- estaca quadrada: no 2D entra com o lado (largura no plano da seção); no 3D pelo círculo de mesma área
+  (D = 2·l/√π, D-251), como no resto do Q.5;
 - o tirante é uma camada na cota d' (média das camadas do ensaio), As por direção; a armadura secundária (estribos,
   malha de pele) fica de fora, como na fatia 2D/3D (o lado seguro para a carga do tirante).
 """
@@ -70,8 +71,10 @@ def diametro(en: Ensaio) -> float:
     return 2 * en.D / math.sqrt(math.pi) if en.estaca_quadrada else en.D
 
 
-def bloco(en: Ensaio) -> Bloco:
-    D = diametro(en)
+def bloco(en: Ensaio, modelo: str = "3D") -> Bloco:
+    """No 2D a estaca quadrada entra com o lado (a largura dela no plano da seção é o lado); no 3D, pelo círculo de
+    mesma área, que o `csfm_bloco.modelo_3d` volta a transformar no quadrado de mesmo lado."""
+    D = en.D if modelo == "2D" else diametro(en)
     if en.n_estacas == 2:
         pos = ((-en.e / 2, 0.0), (en.e / 2, 0.0))
     elif en.n_estacas == 4:
@@ -128,7 +131,7 @@ class Previsao:
 
 
 def prever(en: Ensaio, h_malha: float, modelo: str = "2D") -> Previsao:
-    c, a, b = concreto_medio(en), aco_medio(en), bloco(en)
+    c, a, b = concreto_medio(en), aco_medio(en), bloco(en, modelo)
     if modelo == "2D":
         r = cb.carga_ultima(cb.secao(b, en.d_linha), en.As, en.fc, en.fy, h_malha, concreto=c, aco=a, phi=en.phi)
     elif modelo == "3D":

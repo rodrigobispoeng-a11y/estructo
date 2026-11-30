@@ -1738,8 +1738,10 @@ Dúvidas D-200 a D-219.
     1967; Miguel 2000 é de 3 estacas: entra se o 3D ganhar 3 estacas), materiais medidos e sem coeficientes
     - [x] Q.5h6a roteiro (`csfm_ensaios.py`, `tools/csfm_ensaios.py`) e parada do controle por deslocamento que não toma
       a queda da fissuração por pico
-    - [ ] Q.5h6b tabela dos ensaios publicados (espera os PDFs em `privado/LIVROS/`), rodada 2D e 3D, quadro
-      Pu,ensaio/Pu,CSFM ao lado de Blévot e teste com os ensaios
+    - [x] Q.5h6b Delalibera (2006), 10 blocos de 2 estacas sem excentricidade: tabela, rodada 2D e 3D, quadro
+      Pu,ensaio/Pu,CSFM ao lado de Blévot e testes (D-712); tirante do 3D espalhado na largura da estaca (D-711)
+    - [ ] Q.5h6c blocos de 4 estacas (Blévot e Frémy 1967, tabelas 4 a 6 da Parte B da tradução) e de 2 estacas de
+      Mautoni (1972), quando houver os dados
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)

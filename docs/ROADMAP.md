@@ -2636,6 +2636,15 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   As,mín ≤ As,máx, monotonicidade de MRd com As), pasta `formal/`, CI separado
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
+- [ ] VI.10 Obras reais já calculadas no TQS × Estructo (pedido do Eng. Rodrigo de 30/11/2026): importar a obra pela
+  Fase T, processar no Estructo e gerar pela ponte TQS um comparativo automático por obra (γz e estabilidade global,
+  reações de apoio, esforços de pilares e vigas, aço por elemento), com faixas de tolerância e as divergências
+  classificadas como na C10. Obra com detalhamento editado à mão (ex.: Guilherme-Anna) vale só para cálculo, não para
+  detalhe. As 2 ou 3 obras iniciais são indicadas pelo Eng. Rodrigo; saídas do TQS e dados das obras só no repositório
+  privado. Complementa a VI.9 (que compara com o projeto executado) usando a rodada do TQS como referência.
+  Objetivo: reduzir a diferença entre os resultados a cada obra. Cada divergência acima da faixa vira fatia de correção
+  na frente dona (critério como o TQS, com dúvida registrada) até cair dentro da tolerância ou ficar explicada e
+  aceita; o comparativo guarda a evolução por obra (diferença antes × depois de cada correção)
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

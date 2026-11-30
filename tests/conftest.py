@@ -186,6 +186,10 @@ TESTES_SERIAIS = {
     # andando porque não usa temporizador. Suspeita: cota de objetos USER/temporizadores do Windows esgotada pelas
     # janelas dos testes anteriores. Sozinho e no Linux passa; até achar o vazamento, roda num processo próprio.
     "tests/test_miniaturas_modelo.py",
+    # 29–30/11/2026 (lote das 20h12 UTC e #831): no fim de um processo longo do xdist no Windows faltou memória para a
+    # imagem de 1200 × 1200 da vista do sólido (numpy _ArrayMemoryError de 5 a 11 MiB); o PR não mexe nos blocos.
+    # Sozinho passa; roda num processo próprio, como as miniaturas.
+    "tests/test_blocos_topologia.py::test_aba_topologia_na_janela_do_solido",
 }
 
 
@@ -363,5 +367,23 @@ def plastifica_face_ao_eixo(monkeypatch):
         v = original(chave, *args, **kwargs)
         if chave == "grelha_comprimento_plastificado" and v.escopo == "padrão":
             return dataclasses.replace(v, valor=1.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def rho_da_puncao_pela_minima(monkeypatch):
+    """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela
+    17.3 (D-490). Os testes com eles usam esta fixture, sem mudar o oráculo: o padrão de `puncao_rho_pelas_barras` vira
+    «Não» (valor dado no projeto continua valendo)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "puncao_rho_pelas_barras" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=False)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

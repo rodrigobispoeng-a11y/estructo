@@ -146,3 +146,32 @@ def test_concentrada_na_ponta_dentro_da_tolerancia_nao_se_perde():
                                                          (0.0, 10.0, 0.0), (0.0, 0.0, 0.0), ()),))
     r = ss.resolver_snapshot(s, "Lateral")
     assert sum(v[1] for v in r.reacoes.values()) == pytest.approx(-10.0, rel=1e-9)
+
+
+def test_torcao_da_ligacao_do_tqs_na_flexao_vertical():
+    """D-188 (decisão do Eng. Rodrigo em 29/11/2026, «mudar a D-188»): no TQS a ligação de 0,10 m fica perpendicular à
+    viga e a rotação da viga passa pela torção dela, G·J/a com J = 1,4·I_f. Ao longo da viga, a mesma rigidez entra na
+    flexão: I_ef = 1,4·I_f·G/E. Com G = E/2,4 (NBR 6118:2023, 8.2.9, ν = 0,2): I_ef = 1,4/2,4·I_f = 0,58333·I_f.
+    Oráculo: o balanço do primeiro teste com I_ef no lugar de I_f (trabalhos virtuais, Timoshenko & Gere)."""
+    i_f = I_FORTE / 50
+    mola = ct.MolaLigacao("teste", 1.5, 1.0, True, comprimento=A_P1, inercia=i_f, fator_torcao=1.4)
+    base = _pilar_isolado()
+    s = _com_carga_lateral(ct.com_hash(replace(base, barras=(replace(base.barras[0], mola_i=mola),))), (0.0, Q, 0.0))
+    r = ss.resolver_snapshot(s, "Lateral")
+    topo = next(n.id for n in s.nos if abs(n.z - L) < 1e-9)
+    i_ef = 1.4 / 2.4 * i_f
+    extra = L ** 2 * A_P1 / 2 - 3 * L * A_P1 ** 2 / 4 + A_P1 ** 3 / 3
+    esperado = Q * L ** 4 / (8 * E_POR * I_FORTE) + Q * L / (E_POR * i_ef) * extra
+    assert r.deslocamentos[topo][1] == pytest.approx(esperado, rel=1e-9)
+
+
+def test_fator_de_torcao_pelo_criterio_e_fora_do_hash_quando_zero():
+    """O gerador grava o critério `portico_p1_fator_torcao` (padrão 1,4) na mola; com 0, o texto canônico é o de antes."""
+    _proj, _ed, snap = _portico()
+    molas = [m for b in snap.barras for m in (b.mola_i, b.mola_j) if m is not None and m.comprimento > 0]
+    assert molas and all(m.fator_torcao == pytest.approx(1.4) for m in molas)
+    sem = replace(snap, barras=tuple(replace(b, mola_i=replace(b.mola_i, fator_torcao=0.0) if b.mola_i else None,
+                                             mola_j=replace(b.mola_j, fator_torcao=0.0) if b.mola_j else None)
+                                     for b in snap.barras))
+    assert '"fator_torcao"' not in ct.texto_canonico(sem)
+    assert '"fator_torcao"' in ct.texto_canonico(snap)

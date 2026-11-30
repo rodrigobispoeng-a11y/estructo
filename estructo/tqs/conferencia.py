@@ -152,7 +152,10 @@ def conferir_tabela(nome: str, docs, tabela: list) -> list:
     from estructo.tqs.tabela_ferros import comparar as comparar_tabela
     posicoes = [p for d in docs for p in rf.posicoes(d)]
     unicas = {p.marca: p for p in posicoes}             # o pilar em duas folhas repete a marca
-    return comparar_tabela(nome, list(unicas.values()), [PosicaoTQS(*x) for x in tabela])
+    # D-1010: as marcas de estribo (C do Estructo, pontas a 135°, D-524)
+    estribos = {o.ferro.marca for d in docs for o in d.objetos if o.ferro is not None
+                and (o.ferro.tipo == "estribo" or o.ferro.uso == "estribo")}
+    return comparar_tabela(nome, list(unicas.values()), [PosicaoTQS(*x) for x in tabela], estribos)
 
 
 def _peso_confere(peso_tqs: float, desenhado: float, tolerancia: float | None = None) -> str:

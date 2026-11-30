@@ -116,7 +116,12 @@ class ProcessamentoMixin:
             contexto = rr.Contexto(e, r, getattr(self, "central", None), e.processamento,
                                    getattr(self, "projeto", None))
             return self._abrir_relatorios(rg.ocorrencias(e, r), titulo, duracao, contexto, inicio)
-        return self._abrir_relatorios([], "Relatórios", None, None, inicio)
+        contexto = None
+        if e is not None:                          # sem processamento: o resumo de materiais já vale (R.6)
+            contexto = rr.Contexto(e, None, getattr(self, "central", None), e.processamento,
+                                   getattr(self, "projeto", None))
+            contexto.caminho_base = self.caminho_base_indices()
+        return self._abrir_relatorios([], "Relatórios", None, contexto, inicio)
 
     def caminho_base_indices(self) -> str:
         """Base de índices do escritório (faixa típica): na pasta de bibliotecas, se houver, ou na do usuário."""
@@ -183,6 +188,8 @@ class ProcessamentoMixin:
             v.show()
             self._visualizador_interacao = v
             return v
+        if acao == "precos":
+            return self.editar_precos_materiais()
         if acao == "esforcos":
             janela = self.abrir_visualizador_esforcos()
             if janela is not None and getattr(janela, "dados", None) is not None:
@@ -195,7 +202,48 @@ class ProcessamentoMixin:
             if k >= 0 and combo.currentIndex() != k:
                 combo.setCurrentIndex(k)
             return self.abrir_diagramas_viga(alvo)
+        if acao == "memorial" and e is not None:              # M.7: memorial do grupo ou do elemento
+            chave, _, elemento_id = alvo.partition("/")
+            return self.memorial_do_relatorio(e, chave, elemento_id or None)
         return None
+
+    def editar_precos_materiais(self):
+        """Preços dos materiais pela janela de Relatórios (pedido do Eng. Rodrigo, 29/11/2026): grava os critérios
+        «Custo estimado» com desfazer, como a Central de critérios, e refaz a página aberta."""
+        from estructo_ui.janelas.criterios import SubstituirCriterios
+        from estructo_ui.janelas.precos_materiais import DialogoPrecos
+        janela_rel = getattr(self, "janela_relatorio_global", None)
+        e = getattr(getattr(janela_rel, "contexto", None), "edificio", None) or self._edificio_de_trabalho()
+        if self.projeto is None or e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        dialogo = DialogoPrecos(self.projeto, e, janela_rel or self)
+        self._dialogo_precos = dialogo
+        if dialogo.exec() == dialogo.DialogCode.Accepted:
+            self._configurar(SubstituirCriterios(self.projeto, dialogo.criterios(), self.projeto.norma))
+            if janela_rel is not None and janela_rel.isVisible():
+                janela_rel.ir(janela_rel.endereco, guardar=False)
+        return dialogo
+
+    def memorial_do_relatorio(self, e, chave: str, elemento_id: str | None = None, caminho: str | None = None):
+        """M.7 (28/11/2026): o memorial de cálculo de um grupo dos Relatórios, ou de um elemento dele, pelo último
+        processamento (sem `caminho`, pergunta onde gravar), com o aviso do grupo não conferido."""
+        from datetime import date
+
+        from estructo.desenho import emitir as emt
+        from estructo.resultados_grupos import TITULOS
+        if caminho is None:
+            from PySide6.QtWidgets import QFileDialog
+            nome = f"Memorial {TITULOS.get(chave, chave)}"
+            caminho, _ = QFileDialog.getSaveFileName(self, nome, f"{nome}.pdf", "PDF (*.pdf)")
+            if not caminho:
+                return None
+        avisos = emt.memorial_do_relatorio(self.projeto, e, chave, caminho, self._processamentos_do_memorial(e),
+                                           elemento_id, date.today().strftime("%d/%m/%Y"))
+        gravou = not any(a.startswith("Nenhum elemento") for a in avisos)
+        self.statusBar().showMessage((f"Memorial gravado em {caminho}" if gravou else avisos[-1])
+                                     + (f"; {len(avisos)} aviso(s)" if gravou and avisos else ""), 8000)
+        return avisos
 
     def conferir_grupo(self, chave: str, conferido: bool) -> None:
         """Aceite do engenheiro (R.1): marca ou desfaz a conferência do grupo no registro do processamento. O aceite
@@ -242,7 +290,7 @@ class ProcessamentoMixin:
             estado = "erro"
         for pav_id, proc in r.vigas.items():
             self.processamentos_vigas[pav_id] = proc
-            n_ok = sum(1 for vp in proc.vigas.values() if vp.ok)
+            n_ok = sum(1 for vp in proc.vigas.values() if getattr(vp, "calculada", vp.ok))
             mensagem = (f"{nomes.get(pav_id, pav_id)}: {n_ok} de {len(proc.vigas)} viga(s) dimensionada(s) pela "
                         "grelha do pavimento")
             self.lista_processamento.addItem(mensagem)
@@ -298,6 +346,45 @@ class ProcessamentoMixin:
             self._estado("erro", f"Processamento com {len(r.erros) + len(r.erros_vigas)} erro(s)")
         else:
             self._estado(estado, mensagens[-1] if len(mensagens) == 1 else "Processamento global concluído")
+        if not r.cancelado:
+            self._gravar_resultados(e)
+
+    def _gravar_resultados(self, e=None) -> bool:
+        """U.15p (D-1040): as memórias do último processamento no arquivo «.resultados» ao lado do projeto, com a
+        assinatura do modelo, para o memorial sair depois de reabrir. Sem projeto salvo, fica pendente até salvar.
+        Uma falha aqui não desfaz o processamento: só avisa."""
+        from datetime import date
+
+        from estructo import resultados_salvos as rs
+        edificios = [e] if e is not None else list(self.projeto.edificios if self.projeto else [])
+        por_edificio = {ed.id: {k: v for k, v in self._processamentos_do_memorial(ed).items()
+                                if k not in ("salvos", "corte")}
+                        for ed in edificios}
+        por_edificio = {k: v for k, v in por_edificio.items() if any(v.values())}
+        if not por_edificio:
+            return False
+        if self.caminho_projeto is None:
+            self._resultados_pendentes = True
+            return False
+        try:
+            caminho = rs.gravar(self.caminho_projeto, self.projeto, por_edificio, date.today().strftime("%d/%m/%Y"))
+        except Exception as erro:                 # noqa: BLE001 - disco, permissão ou memória que não serializa
+            self.statusBar().showMessage(f"Resultados não guardados com o projeto ({erro})", 8000)
+            return False
+        self._resultados_pendentes = False
+        self._resultados_salvos = rs.abrir(self.caminho_projeto) if caminho else getattr(self, "_resultados_salvos", {})
+        return caminho is not None
+
+    def _copiar_resultados(self, de, para) -> None:
+        import shutil
+
+        from estructo import resultados_salvos as rs
+        origem = rs.caminho_dos_resultados(de)
+        if origem.exists():
+            try:
+                shutil.copyfile(origem, rs.caminho_dos_resultados(para))
+            except OSError as erro:
+                self.statusBar().showMessage(f"Resultados não copiados com o projeto ({erro})", 8000)
 
     def _aplicar_detalhes_do_global(self, e, r) -> str:
         """O passo de detalhamento do global no projeto: a mesma regra e o mesmo comando do «Detalhar elementos» (um
@@ -308,6 +395,13 @@ class ProcessamentoMixin:
             muro = next((m for p in e.pavimentos for m in getattr(p, "muros", None) or [] if m.id == muro_id), None)
             if muro is not None:
                 self._guardar_calculo_muro(muro, res)
+        if not hasattr(self, "_calculos_cortina"):           # M.6: as cortinas calculadas, para o memorial
+            self._calculos_cortina = {}
+        for cortina_id, res in getattr(r, "cortinas", {}).items():
+            cortina = next((c for p in e.pavimentos for c in getattr(p, "cortinas", None) or [] if c.id == cortina_id),
+                           None)
+            if cortina is not None:
+                self._calculos_cortina[cortina_id] = (copy.deepcopy(cortina), res)
         res = dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
         if res.refeitos_emitidos:
             nomes = ", ".join(res.refeitos_emitidos.values())
@@ -523,6 +617,9 @@ class ProcessamentoMixin:
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        from estructo import resultados_salvos as rs   # U.15p: as memórias do último processamento, ao lado do projeto
+        self._resultados_salvos = rs.abrir(caminho) if caminho else {}
+        self._resultados_pendentes = False
         self.miniaturas_modelo().definir_projeto(str(caminho) if caminho else None)   # 26/11/2026
         self._miniaturas_pedidas, self._miniaturas_feitas = [], set()
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
@@ -670,7 +767,14 @@ class ProcessamentoMixin:
                 QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
         self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
+        anterior = self.caminho_projeto
+        novo_caminho = str(caminho) != str(anterior)
         self.caminho_projeto = caminho
+        if getattr(self, "_resultados_pendentes", False) or (novo_caminho and not silencioso):
+            # U.15p: o processamento feito antes de salvar, ou «Salvar como» (sem processamento na sessão, o arquivo de
+            # resultados do caminho anterior vai junto, com a assinatura de quando foi gravado)
+            if not self._gravar_resultados() and novo_caminho and anterior is not None:
+                self._copiar_resultados(anterior, caminho)
         self.miniaturas_modelo().projeto_salvo_em(str(caminho))   # 26/11/2026: refaz as miniaturas do modelo
         self.refazer_miniaturas()
         from estructo_ui import recentes as rec

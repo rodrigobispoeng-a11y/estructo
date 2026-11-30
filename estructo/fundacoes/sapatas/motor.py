@@ -84,7 +84,8 @@ def _furo_na_planta(furo: dict, delta: float) -> dict:
 
 
 def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
-            phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0]) -> tuple[dict, dict]:
+            phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0],
+            phi_pilar_mm: float | None = None) -> tuple[dict, dict]:
     """(projeto do SapataCalc, {nome do pilar no projeto: id do pilar no modelo}). ValueError se a base não for
     retangular nos eixos locais ou se o SapataCalc recusar os dados (`project.validate`)."""
     from estructo.fundacoes.sapatas import cargas as sc
@@ -137,7 +138,8 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
                        source="Tensão admissível da sapata no modelo do Estructo" if sigma else ""),
              rigid_contact=True,
              materials=dict(fck=float(mat.fck), fyk=float(mat.fyk), gamma_c=1.4, gamma_s=1.15,
-                            bar_diameter=float(phi_mm), alpha_e=1.0, column_bar_diameter=None,
+                            bar_diameter=float(phi_mm), alpha_e=1.0,
+                            column_bar_diameter=None if phi_pilar_mm is None else float(phi_pilar_mm),
                             transverse_reinforcement=True, stirrup_diameter=PHI_ESTRIBO, ancoragem_reduz_phi=True),
              settlement=None, plate=pj.new_plate(), bearing=None, info=pj.new_info(), boring=None, batch=None,
              lever=None)
@@ -184,10 +186,12 @@ def camada_externa(projeto_: dict, analise: dict) -> str:
 
 
 def calcular(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
-             phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0]) -> tuple[dict, dict, dict]:
+             phi_mm: float, modelo_contato: str = MODELOS_CONTATO[0],
+             phi_pilar_mm: float | None = None) -> tuple[dict, dict, dict]:
     """(projeto, análise do SapataCalc, nomes) da sapata lançada. D-423: com o maior momento por metro em y, a análise
     é refeita com as barras em y na camada externa (`materials.outer_layer`)."""
-    p, nomes = projeto(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm, modelo_contato)
+    p, nomes = projeto(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm, modelo_contato,
+                       phi_pilar_mm=phi_pilar_mm)
     a = an.analyze(p)
     if camada_externa(p, a) == "y":
         p["materials"]["outer_layer"] = "y"

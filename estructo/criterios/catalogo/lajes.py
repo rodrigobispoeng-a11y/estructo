@@ -19,6 +19,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       (5.0, 6.3, 8.0, 10.0, 12.5), 0.0, 0.0, "adimensional", "20.1 (φ ≤ h/8) e NBR 7480 (D-440)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="lista",
                       opcoes=(5.0, 6.3, 8.0, 10.0, 12.5, 16.0)),
+    # L.7c1 (29/11/2026, D-1031): negativo sobre os pilares internos da laje lisa maciça; a lista do negativo do TQS
+    # (PRJ-0001.INL do edifício de teste, 14 arranjos de ø6,3 a ø20; o TQS pôs ø16 e ø20 sobre os pilares do Piso 1)
+    DefinicaoCriterio("lajes_negativo_pilar_bitolas",
+                      "Lajes: bitolas do negativo sobre os pilares internos da laje lisa (mm)", "Lajes: dimensionamento",
+                      (6.3, 8.0, 10.0, 12.5, 16.0, 20.0), 0.0, 0.0, "adimensional",
+                      "20.1 (φ ≤ h/8) e NBR 7480; lista do negativo do TQS (D-1031)", ("escritório", "edifício"),
+                      ("dimensionamento de lajes",), tipo="lista", opcoes=(6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0)),
     DefinicaoCriterio("lajes_espacamento_minimo",
                       "Lajes: espaçamento mínimo das barras", "Lajes: dimensionamento", 0.10, 0.05, 0.20,
                       "comprimento", "critério de projeto (D-440)", _TODOS, ("dimensionamento de lajes",)),
@@ -166,6 +173,35 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: detalhamento", 0.25, 0.10, 0.50, "adimensional",
                       "Carvalho e Figueiredo Filho (2014), item 3.11; hipótese da D-443", _TODOS,
                       ("detalhamento de armaduras",)),
+    # D-1032 (29/11/2026, comparação com o TQS, D-1030): o TQS soma à ponta do negativo um comprimento de ancoragem
+    # além do ¼ do vão (docs.tqs.com.br id 3769, critério KL3); NBR 6118:2023 19.3.3.3 remete ao diagrama, que pede
+    # a barra além do ponto de momento nulo (al + ℓb, 18.3.2.3.1 e 9.4.2.5)
+    DefinicaoCriterio("lajes_negativo_continuidade_ancoragem",
+                      "Lajes: somar ℓb,nec a cada ponta do negativo de continuidade, além da fração do vão (TQS)",
+                      "Lajes: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "TQS docs id 3769 (KL3); NBR 6118:2023 9.4.2.5 (D-1032)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
+    # D-1032 (ARN0006 do TQS no edifício de teste: a ponta de dentro do negativo de borda a 173,5–175,5 cm da face,
+    # C = 200 cm, a mesma regra da continuidade: ¼ do vão + ℓb, no comprimento padrão); antes 0,15 (fatia 1, D-440)
+    # D-1032 (cartão de 29/11/2026, Eng. Rodrigo: «ρmín, como o TQS»): o TQS arma a borda do Tipo do edifício de teste
+    # com ø6,3 c/12,5–15 (h = 10), a mínima cheia; a Tabela 19.1 da NBR 6118 permite 0,67·ρmín
+    DefinicaoCriterio("lajes_negativo_borda_minima",
+                      "Lajes: armadura mínima do negativo de borda sem continuidade",
+                      "Lajes: dimensionamento", "ρmín (como o TQS)", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 Tabela 19.1; ARN0006 do TQS no edifício de teste (D-1032)",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",), tipo="escolha",
+                      opcoes=("ρmín (como o TQS)", "0,67·ρmín (Tabela 19.1)")),
+    DefinicaoCriterio("lajes_negativo_borda_fracao",
+                      "Lajes: negativo de borda além da face da viga, em fração do menor vão",
+                      "Lajes: detalhamento", 0.25, 0.10, 0.50, "adimensional",
+                      "TQS docs id 3769 e ARN0006 do edifício de teste (D-1032)", _TODOS,
+                      ("detalhamento de armaduras",)),
+    # D-1031 (ARN0003 do TQS: uma faixa por linha da grelha, 35 cm; PARESF.DAT «comprimento mínimo de uma faixa» 30 cm)
+    DefinicaoCriterio("lajes_negativo_pilar_largura_minima",
+                      "Lajes: largura mínima das faixas do negativo sobre os pilares da laje lisa",
+                      "Lajes: detalhamento", 0.30, 0.10, 2.00, "comprimento",
+                      "PARESF.DAT do TQS (30 cm) e ARN0003 do edifício de teste (D-1031)", _TODOS,
+                      ("detalhamento de armaduras",)),
     DefinicaoCriterio("lajes_faixas_pm1",
                       "Lajes: agrupamento das faixas positivas, %M1 (fração do momento máximo)",
                       "Lajes: dimensionamento", 0.90, 0.50, 1.00, "adimensional",
@@ -212,9 +248,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       10.0, 5.0, 25.0, "adimensional", "19.5.2.1; hipótese da D-490 (laje lisa ainda sem negativo "
                       "dimensionado)", _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("puncao_rho_flexao",
-                      "Punção: taxa ρ da armadura de flexão tracionada (%; 0 = a mínima da Tabela 17.3)",
+                      "Punção: taxa ρ da armadura de flexão tracionada sem barras dimensionadas (%; 0 = a mínima da Tabela 17.3)",
                       "Lajes: punção", 0.0, 0.0, 2.0, "adimensional", "19.5.3.2; hipótese conservadora da D-490",
                       _TODOS, ("dimensionamento de lajes",)),
+    DefinicaoCriterio("puncao_rho_pelas_barras",
+                      "Punção: ρ e d pelas barras de cima do capitel da nervurada (Não = taxa e bitola acima)",
+                      "Lajes: punção", True, 0.0, 0.0, "adimensional",
+                      "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; como o «ρ pelas barras» do CalcPunc (D5)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("puncao_escala",
                       "Punção: escala do detalhe em planta (1:N)", "Lajes: punção", "1:15", 0.0, 0.0, "adimensional",
                       "Eng. Rodrigo, 22/11/2026: 1:15 (o CalcPunc usa 1:25; em 1:15 textos e cotas não cobrem as "
@@ -334,6 +375,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",
                                "lajes_negativo_submultiplo_usina", "lajes_negativo_comprimento_minimo",
                                "lajes_negativo_dobra_viga", "lajes_negativo_continuidade_fracao",
+                               "lajes_negativo_continuidade_ancoragem", "lajes_negativo_pilar_bitolas",
+                               "lajes_negativo_borda_fracao", "lajes_negativo_pilar_largura_minima",
+                               "lajes_negativo_borda_minima",
                                "lajes_espacamentos", "lajes_negativo_bitola_minima",
                                "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
@@ -345,5 +389,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_escala")},
+                               "puncao_rho_pelas_barras", "puncao_escala")},
 }

@@ -21,7 +21,8 @@ Com os apoios do corte A-A (`escada_apoios.ApoioNoCorte`), as regras da rotina d
 AutoCAD (lisa.lsp, escolhidas por ele em 23/11/2026, D-541), no lugar das de cima nas pontas apoiadas:
 
 - N1: entra na viga até a face de fora menos o cobrimento, reta na inclinação do lance (dobra para a horizontal se
-  passaria do topo da viga menos a), com gancho VERTICAL de h − 2c, para baixo nos dois apoios (no pé, pedido de 23/11/2026: a dobra entra no apoio);
+  passaria do topo da viga menos a), com gancho VERTICAL de h − 2c, para baixo nos dois apoios (no pé, pedidos de
+  23/11/2026 e 29/11/2026: a dobra entra na viga; a rotina dobra para cima; com o pé só em laje, para cima);
 - N2, negativa do pé («superior do patamar inferior»): da face de fora da viga (gancho vertical para baixo) na
   horizontal a a do topo do apoio até encontrar a linha da armadura de baixo do lance, sobe ℓb ao longo do lance e
   termina com gancho perpendicular para cima;
@@ -55,6 +56,11 @@ class ParametrosEscada:
     bitola_negativa: float = 8.0           # mm, N2
     espacamento_negativa: float = 0.15
     fracao_negativa: float = 0.25          # do vão em projeção, a partir de cada ponta (D-352)
+    # P.12c-escada4 (D-891 item 9): extensão da negativa da armação de partida pelo cálculo, ao longo da barra (m);
+    # 0 = a fração do vão acima. `calculado` = bitolas e espaçamentos do motor (`escada_lisa_dimensionamento`), refeitos
+    # a cada atualização do modelo; False = arranjo ajustado à mão, mantido
+    extensao_negativa: float = 0.0
+    calculado: bool = False
     bitola_distribuicao: float = 6.3       # mm, N3
     espacamento_distribuicao: float = 0.20
     # reforço do canto superior (rotina de escadas do Eng. Rodrigo, padrão ligado, Ø8 C/15 e perna de 60 cm; D-541)
@@ -237,15 +243,25 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck, delta: float = 0.0) 
     y2, y4 = ne - h + a, ne - a
     xa = vi.s0 + a if vi is not None else x0 + a
     xb = vf.s1 - a if vf is not None else Xe - a
-    # principal: gancho para cima no pé, inferior do patamar inferior + lance, topo do patamar superior, gancho para baixo
+    # principal: gancho no pé (para baixo na viga, pedido de 29/11/2026), inferior do patamar inferior + lance, topo do patamar superior, gancho para baixo
     # o fundo do lance passa acima de yb já na ponta (balanço com viga sob o 1º degrau, topo deslocado δ): a barra
     # começa na linha do fundo, sem o trecho horizontal (pedido do Eng. Rodrigo, 24/11/2026, D-554 item 15)
-    mP = [(xa, yb), (xI(yb), yb)] if xI(yb) > xa + 1e-9 else [(xa, yI(xa))]
+    # gancho do pé: a rotina dobra para cima; o Eng. Rodrigo pediu em 29/11/2026 (thread «Detalhar escada com negativo
+    # calculado») a dobra PARA BAIXO, para dentro da viga do pé, numa ÚNICA dobra: sem patamar inferior a barra segue
+    # inclinada até a ponta na viga, sem o trecho horizontal, e desce dali. Só com viga ou pilar no pé que tenha altura
+    # para o gancho (fundo do apoio abaixo da ponta mais o cobrimento); apoiado só em laje, continua para cima
+    def _cabe(y):
+        return vi is not None and (vi.z_topo - vi.altura) <= y - hk - c + 1e-9
+    if not temPI and _cabe(yI(xa)):
+        mP, desce = [(xa, yI(xa))], True
+    else:
+        mP = [(xa, yb), (xI(yb), yb)] if xI(yb) > xa + 1e-9 else [(xa, yI(xa))]
+        desce = _cabe(mP[0][1])
     if xI(y4) <= xb:
         mP += [(xI(y4), y4), (xb, y4)]
     else:
         mP += [(xb, yI(xb))]
-    nP = [(mP[0][0], mP[0][1] + hk)] + mP + [(mP[-1][0], mP[-1][1] - hk)]
+    nP = [(mP[0][0], mP[0][1] + (-hk if desce else hk))] + mP + [(mP[-1][0], mP[-1][1] - hk)]
     # inferior do patamar superior: da viga até o topo do lance, desce ℓb e gancho para o fundo
     nS = None
     if temPS:
@@ -316,7 +332,7 @@ def _armar_partida(escada, cobrimento: float, par: ParametrosEscada = Parametros
     reto1 = _cm((L - 2 * c) * u)
     n1 = PecaEscada(1, "inferior", par.bitola_principal, par.espacamento_principal, n_larg, reto1, gancho,
                     _comprimento(reto1, gancho, 2))
-    reto2 = _cm(par.fracao_negativa * L * u)
+    reto2 = _cm(par.extensao_negativa if par.extensao_negativa > 0 else par.fracao_negativa * L * u)
     n2 = PecaEscada(2, "negativa", par.bitola_negativa, par.espacamento_negativa,
                     2 * _n(b - 2 * c, par.espacamento_negativa), reto2, gancho, _comprimento(reto2, gancho, 2))
     sd = par.espacamento_distribuicao
@@ -356,4 +372,5 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
             avisos.append(str(erro))
             continue
         docs.append(doc)
+        avisos += ea.avisos_do_calculo(edificio, pavimento, e)       # P.12c-escada4
     return docs, avisos

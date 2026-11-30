@@ -151,10 +151,10 @@ class _Desenho:
             lim = x - 2.0 * t
 
     def _faixas_partida(self, L, ya, yb) -> None:
-        # faixas: a da N1 no meio do lance; as das N2 no meio de cada negativa (1/8 do vão a partir da ponta)
+        # faixas: a da N1 no meio do lance; as das N2 no meio de cada negativa
         n1, n2 = self.pecas["inferior"], self.pecas["negativa"]
         self.faixas["inferior"] = [(L / 2, ya), (L / 2, yb), n1.espacamento, n1.quantidade]
-        x_neg = el.ParametrosEscada().fracao_negativa * L / 2
+        x_neg = n2.reto_cm / 100.0 / self.arm.um_sobre_cos / 2      # o meio da negativa, em projeção
         n_ponta = n2.quantidade // 2
         self.faixas["negativa pé"] = [(x_neg, ya), (x_neg, yb), n2.espacamento, n_ponta]
         self.faixas["negativa topo"] = [(L - x_neg, ya), (L - x_neg, yb), n2.espacamento, n_ponta]

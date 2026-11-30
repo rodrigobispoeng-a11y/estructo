@@ -130,17 +130,50 @@ class _Viga:
         # D-411: com variação de seção o topo fica alinhado e H é a maior altura; a face de baixo de cada trecho fica
         # em `yb(s)` (0 na seção mais alta)
         self.H = max([self.ent.h] + [h for _s, _b, h in self.ent.secoes]) * 100.0 / E
+        # D-798: com o desnível do topo por trecho, H é o topo mais alto acima do fundo mais baixo (desnível + h)
+        self._pontos_desnivel = sorted({s for s, *_r in self.ent.secoes} | {s for s, _d in self.ent.desniveis})
+        if self.ent.desniveis:
+            self.H = max((self.ent.desnivel(s) + self.ent.secao(s)[1]) for s in self._pontos_desnivel) * 100.0 / E
         self.cortes = am.cortes(arm, res)
         self.ocupado: list[tuple] = []           # caixas (x0, x1, y0, y1) já ocupadas por barras rebatidas e cotas
         self._pontas: list = []
         self.cotas_pontas: list = []              # (s da ponta, s da face, valor cm, y da cota)
 
+    def yt(self, s_m: float) -> float:
+        """Face de cima da viga em s (cm de papel): H no topo mais alto, abaixo dele no trecho rebaixado (D-798)."""
+        return self.H - self.ent.desnivel(s_m) * 100.0 / E
+
+    def yt_min(self, s0: float, s1: float) -> float:
+        """A face de cima mais baixa entre s0 e s1: a barra reta de cima que passa um degrau fica sob o topo mais baixo
+        (V209 do TQS: o N1 do balanço rebaixado passa reto pelo P18)."""
+        pontos = [s0 + 1e-4, s1 - 1e-4] + [s for s, _d in self.ent.desniveis if s0 < s < s1]
+        return min(self.yt(s) for s in pontos)
+
     def yb(self, s_m: float) -> float:
         """Face de baixo da viga em s (cm de papel): 0 na seção mais alta (D-411)."""
-        return self.H - self.ent.secao(s_m)[1] * 100.0 / E
+        return self.yt(s_m) - self.ent.secao(s_m)[1] * 100.0 / E
 
     def yb_vao(self, v) -> float:
+        if self.ent.desniveis:                    # D-798: o fundo do trecho do vão livre
+            return self.yb(v.s0 + 1e-4)
         return self.H - self.ent.secao_vao(v)[1] * 100.0 / E
+
+    def _topo(self, s_a: float, s_b: float) -> None:
+        """Face de cima de s_a a s_b, com o degrau (vertical) onde o desnível muda (D-798)."""
+        d = self.d
+        cortes = [s_a] + [s for s, _d in self.ent.desniveis if s_a + 1e-6 < s < s_b - 1e-6] + [s_b]
+        for a, b in zip(cortes, cortes[1:]):
+            d.linha(N_TEXTOS, (self.X(a), self.yt(0.5 * (a + b))), (self.X(b), self.yt(0.5 * (a + b))))
+
+    def degraus(self) -> None:
+        """D-798: a face vertical de cada degrau do topo (e do fundo, se ele também muda), do topo mais baixo ao mais
+        alto; peça monolítica, sem linha onde as duas seções se sobrepõem (NBR 10067; V209 do TQS)."""
+        for s_d, _a, _b in self.ent.degraus:
+            x = self.X(s_d)
+            for f in (self.yt, self.yb):
+                ya, yb_ = f(s_d - 1e-4), f(s_d + 1e-4)
+                if abs(ya - yb_) > 1e-6:
+                    self.d.linha(N_TEXTOS, (x, min(ya, yb_)), (x, max(ya, yb_)))
 
     def X(self, s_m: float) -> float:
         """s (m, ao longo do eixo) em cm de papel na elevação."""
@@ -165,10 +198,10 @@ class _Viga:
                 if vb <= x or va >= b:
                     continue
                 if va > x:
-                    d.linha(N_TEXTOS, (x, H), (va, H))
+                    self._topo(x * E / 100.0, va * E / 100.0)
                 x = max(x, vb)
             if x < b:
-                d.linha(N_TEXTOS, (x, H), (b, H))
+                self._topo(x * E / 100.0, v.s1)
         # as extremidades da viga: a face de fora do pilar extremo (o vão é livre, de face a face) ou a ponta do balanço
         ini = self.X(min([v.s0 for v in ent.vaos] + [a.s0 for a in apoios]))
         fim = self.X(max([v.s1 for v in ent.vaos] + [a.s1 for a in apoios]))
@@ -180,18 +213,19 @@ class _Viga:
                 a, b = self.X(s_a), self.X(s_b)
                 s_m = s_a + 1e-4 if s_a == ent.s_inicio else s_b - 1e-4
                 d.linha(N_TEXTOS, (a, self.yb(s_m)), (b, self.yb(s_m)))
-                d.linha(N_TEXTOS, (a, H), (b, H))
+                self._topo(s_a, s_b)
         ini, fim = min(ini, self.X(ent.s_inicio)), max(fim, self.X(ent.s_fim))
         for i, ap in enumerate(apoios):
             a, b = self.X(ap.s0), self.X(ap.s1)
             if ap.tipo == "pilar":
-                d.linha(N_TEXTOS, (a, H), (b, H))
+                self._topo(ap.s0, ap.s1)
                 # a face do pilar sobe até o topo só na extremidade da viga; no meio (ou antes do balanço) a viga de
                 # largura constante passa sem linha (pedido do Eng. Rodrigo, 18/11/2026)
                 for x, s_lado in ((a, ap.s0 - 1e-4), (b, ap.s1 + 1e-4)):
                     na_ponta = abs(x - ini) < 1e-6 or abs(x - fim) < 1e-6
                     # D-411: a face do pilar sobe até a face de baixo da viga daquele lado
-                    d.linha(N_TEXTOS, (x, -PILAR_ABAIXO), (x, H if na_ponta else self._fundo_lado(s_lado)))
+                    d.linha(N_TEXTOS, (x, -PILAR_ABAIXO), (x, self.yt(0.5 * (ap.s0 + ap.s1)) if na_ponta
+                                                         else self._fundo_lado(s_lado)))
                 self._quebra(a, b, -PILAR_ABAIXO)
                 d.texto(N_TEXTOS, ap.nome, (b + 0.1, -PILAR_ABAIXO), T_APOIO)
             else:
@@ -200,18 +234,28 @@ class _Viga:
         # ponta livre (balanço): a linha de fechamento da extremidade (pedido do Eng. Rodrigo, 18/11/2026)
         for x in (ini, fim):
             if not any(self.X(ap.s0) - 1e-6 <= x <= self.X(ap.s1) + 1e-6 for ap in apoios):
-                d.linha(N_TEXTOS, (x, self.yb(ent.s_inicio if abs(x - ini) < 1e-6 else ent.s_fim - 1e-6)), (x, H))
+                s_x = ent.s_inicio + 1e-6 if abs(x - ini) < 1e-6 else ent.s_fim - 1e-6
+                d.linha(N_TEXTOS, (x, self.yb(s_x)), (x, self.yt(s_x)))
         # D-411: linha contínua onde a seção muda, do topo até a face de baixo da seção mais baixa das duas (o resto
         # fica dentro do apoio) (pedido do Eng. Rodrigo, 18/11/2026)
         for s_m, _b, _h in ent.secoes[1:]:
             x = self.X(s_m)
+            if ent.desniveis:
+                # D-798: com o desnível por trecho, a linha só onde a largura muda (a face lateral do trecho mais
+                # largo), entre o fundo mais alto e o topo mais baixo; com a mesma largura a peça é monolítica
+                if abs(ent.secao(s_m - 1e-4)[0] - ent.secao(s_m + 1e-4)[0]) > 1e-9:
+                    d.linha(N_TEXTOS, (x, max(self.yb(s_m - 1e-4), self.yb(s_m + 1e-4))),
+                            (x, min(self.yt(s_m - 1e-4), self.yt(s_m + 1e-4))))
+                continue
             d.linha(N_TEXTOS, (x, max(self.yb(s_m - 1e-4), self.yb(s_m + 1e-4))), (x, H))
+        self.degraus()
         # projeção de cada viga que se apoia nesta (linha contínua, topos alinhados) com o nome no canto inferior
         # direito (pedido do Eng. Rodrigo, 18/11/2026; exemplo VP2008 do escritório)
         for cg in getattr(self.arm, "apoiadas", []):
             a, b = self.X(cg.s - cg.bw / 2), self.X(cg.s + cg.bw / 2)
-            yb = max(H - cg.h * 100 / E, self.yb(cg.s))
-            d.poli(N_TEXTOS, [(a, H), (a, yb), (b, yb), (b, H)])
+            yt = self.yt(cg.s)
+            yb = max(yt - cg.h * 100 / E, self.yb(cg.s))
+            d.poli(N_TEXTOS, [(a, yt), (a, yb), (b, yb), (b, yt)])
             d.texto(N_TEXTOS, cg.nome, (b + 0.04, yb - T_APOIO - 0.04), T_APOIO)   # junto do vértice, embaixo à direita
         # pilar que nasce na viga (D-410): o trecho de pilar acima da face de cima, espelho do pilar de apoio
         # (quebra no alto e nome à direita, no topo)
@@ -313,7 +357,7 @@ class _Viga:
                 self.d.linha(N_ELEVACAO, (self.X(b.s0), yp), (self.X(b.s1), yp))
             return
         y = (self.yb(0.5 * (b.s0 + b.s1)) + (c + b.phi / 20) / E if b.face == am.INFERIOR
-             else self.H - (c + b.phi / 20) / E)
+             else self.yt_min(b.s0, b.s1) - (c + b.phi / 20) / E)        # D-798: sob o topo mais baixo
         sinal = 1.0 if b.face == am.INFERIOR else -1.0
         x0, x1 = self.X(b.s0), self.X(b.s1)
         pts = _com_pontas(b, [(x0, y + sinal * b.gancho_e / E)] if b.gancho_e else [], [(x0, y), (x1, y)],
@@ -423,7 +467,7 @@ class _Viga:
             with self.d.no_conjunto(*self.chave(e, self.interno_de(e))):
                 for s in [e.s0 + (e.s1 - e.s0) * i / (n - 1) if n > 1 else (e.s0 + e.s1) / 2 for i in range(n)]:
                     x = self.X(s)
-                    self.d.linha(N_ESTRIBOS_GABARITO, (x, self.yb(s) + c), (x, self.H - c))
+                    self.d.linha(N_ESTRIBOS_GABARITO, (x, self.yb(s) + c), (x, self.yt(s) - c))
 
     def faixas_sem_forma(self, desenhado: am.EstriboViga | list | None) -> None:
         """A faixa de cada trecho de estribos que não é o da forma embaixo do corte: o mesmo ferro (mesma marca, conta na
@@ -703,6 +747,8 @@ class _Viga:
         for s in (b.s0, b.s1):
             if s < PONTA_AMARRADA or s > L - PONTA_AMARRADA:
                 continue                                  # amarrada na extremidade da viga
+            if cima and any(abs(s - sd) < PONTA_AMARRADA for sd, _a, _b in self.ent.degraus):
+                continue                                  # D-798: começa no degrau, ancorada pela perna (sem cota)
             for ap in pilares:
                 for f in (ap.s0, ap.s1):
                     if not -1e-6 <= f <= L + 1e-6:
@@ -883,7 +929,13 @@ class _Viga:
                 for xs in getattr(self, "x_simbolos", []):
                     if xi < xs + 0.1 and xs - 0.75 < xi + w:
                         xi = xs + 0.2
-                self.d.texto(N_TEXTOS, t, (xi, self.H + Y_SECAO_TRECHO), T_SECAO)
+                # nem sobre a cota da ponta solta da fila de cima (V209, D-798: o N1 do balanço acaba no trecho alto):
+                # o texto passa para a direita da cota
+                y0 = self.H + Y_SECAO_TRECHO
+                for o in sorted(self.ocupado, key=lambda o: o[0]):
+                    if o[2] < y0 + T_SECAO and o[3] > y0 and xi < o[1] and o[0] < xi + w:
+                        xi = o[1] + 0.1
+                self.d.texto(N_TEXTOS, t, (xi, y0), T_SECAO)
 
     def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
         """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""

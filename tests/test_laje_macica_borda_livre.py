@@ -14,6 +14,10 @@ C30, CA-50, cobrimento da laje 2,5 cm, da viga 3,0 cm.
    (0,10 a 3,90 m): 1ª a 0,15, última a 3,85, (3,85 − 0,15)/0,10 + 1 = 38 barras.
 4. Barras dos cantos do U: 2, ao longo da borda (y = 5,075), ø 5, de −(0,10 − 0,03) = −0,07 a 4,0 + 0,07 = 4,07 m:
    C = 414 cm.
+
+Premissa da entrada: ø 5 c/10 no positivo em y. Desde a D-1030 (#829, 30/11/2026) o padrão só aceita ø 5 a partir de c/15
+(`lajes_phi5_espacamento_minimo`); os oráculos acima fixam esse critério em 0 para manter o ø 5 c/10. Com o padrão,
+`test_u_com_o_criterio_padrao_do_phi5` confere o U com o ø 6,3 c/15 do positivo.
 """
 from __future__ import annotations
 
@@ -44,11 +48,28 @@ def tres_lados(lx=4.0, ly=5.0, h=0.12):
     return proj, ed, cob
 
 
+def _processar(proj, ed, cob, **valores):
+    """Processa a cobertura com os critérios dados no lugar dos efetivos (ø 5 c/10 permitido salvo se dito)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    valores = {"lajes_phi5_espacamento_minimo": 0.0, **valores}
+    original = cr.valor_efetivo
+
+    def valor(chave, *a, **kw):
+        v = original(chave, *a, **kw)
+        return dataclasses.replace(v, valor=valores[chave]) if chave in valores else v
+    cr.valor_efetivo = valor
+    try:
+        return lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
+    finally:
+        cr.valor_efetivo = original
+
+
 @pytest.fixture(scope="module")
 def processada():
     proj, ed, cob = tres_lados()
-    res = lpr.processar_pavimento(proj, ed, cob.id)
-    return proj, ed, cob, res.lajes[cob.lajes[0].id]
+    return proj, ed, cob, _processar(proj, ed, cob)
 
 
 def test_painel_com_borda_livre_sem_negativo(processada):
@@ -85,22 +106,23 @@ def test_barras_nos_cantos_do_u(processada):
 
 def test_retorno_segue_o_criterio():
     """Critério `lajes_borda_livre_retorno` = 3: aba = 3·12 = 36 cm."""
-    import dataclasses
-
-    from estructo import criterios as cr
     proj, ed, cob = tres_lados()
-    original = cr.valor_efetivo
-
-    def valor(chave, *a, **kw):
-        v = original(chave, *a, **kw)
-        return dataclasses.replace(v, valor=3.0) if chave == "lajes_borda_livre_retorno" else v
-    cr.valor_efetivo = valor
-    try:
-        lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
-    finally:
-        cr.valor_efetivo = original
+    lp = _processar(proj, ed, cob, lajes_borda_livre_retorno=3.0)
     u = next(p for p in lp.armacao.posicoes if p.papel == am.PAPEL_U_BORDA_LIVRE)
     assert u.trechos == [0, 36, 7] and u.retornos == (0, 36)
+
+
+def test_u_com_o_criterio_padrao_do_phi5():
+    """Critério padrão da D-1030 (ø 5 só a partir de c/15): o positivo em y sai ø 6,3 c/15 e o U o acompanha. ℓb do
+    ø 6,3 = (6,3/4)·(500/1,15)/3,2582 = 210,2 mm (ℓb do ø 5 do item 2 × 6,3/5) ≥ 25ø = 157,5 mm → aba = máx(24; 21,0)
+    = 24 cm; C = 24 + 7 + 24 = 55 cm, s = 0,15 (≤ 2h = 0,24 e ≤ 0,20)."""
+    proj, ed, cob = tres_lados()
+    lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
+    pos_y = next(c for c in lp.dimensionamento.camadas if c.face == dm.INFERIOR and c.direcao == "y")
+    assert (pos_y.bitola, pos_y.espacamento) == (6.3, pytest.approx(0.15))
+    u = next(p for p in lp.armacao.posicoes if p.papel == am.PAPEL_U_BORDA_LIVRE)
+    assert u.bitola == 6.3 and u.espacamento == pytest.approx(0.15)
+    assert u.trechos == [0, 24, 7] and u.retornos == (0, 24) and u.comprimento_cm == 55
 
 
 def test_planta_negativa_tem_o_detalhe_da_borda_livre(processada):

@@ -116,7 +116,12 @@ class ProcessamentoMixin:
             contexto = rr.Contexto(e, r, getattr(self, "central", None), e.processamento,
                                    getattr(self, "projeto", None))
             return self._abrir_relatorios(rg.ocorrencias(e, r), titulo, duracao, contexto, inicio)
-        return self._abrir_relatorios([], "Relatórios", None, None, inicio)
+        contexto = None
+        if e is not None:                          # sem processamento: o resumo de materiais já vale (R.6)
+            contexto = rr.Contexto(e, None, getattr(self, "central", None), e.processamento,
+                                   getattr(self, "projeto", None))
+            contexto.caminho_base = self.caminho_base_indices()
+        return self._abrir_relatorios([], "Relatórios", None, contexto, inicio)
 
     def caminho_base_indices(self) -> str:
         """Base de índices do escritório (faixa típica): na pasta de bibliotecas, se houver, ou na do usuário."""
@@ -183,6 +188,8 @@ class ProcessamentoMixin:
             v.show()
             self._visualizador_interacao = v
             return v
+        if acao == "precos":
+            return self.editar_precos_materiais()
         if acao == "esforcos":
             janela = self.abrir_visualizador_esforcos()
             if janela is not None and getattr(janela, "dados", None) is not None:
@@ -199,6 +206,24 @@ class ProcessamentoMixin:
             chave, _, elemento_id = alvo.partition("/")
             return self.memorial_do_relatorio(e, chave, elemento_id or None)
         return None
+
+    def editar_precos_materiais(self):
+        """Preços dos materiais pela janela de Relatórios (pedido do Eng. Rodrigo, 29/11/2026): grava os critérios
+        «Custo estimado» com desfazer, como a Central de critérios, e refaz a página aberta."""
+        from estructo_ui.janelas.criterios import SubstituirCriterios
+        from estructo_ui.janelas.precos_materiais import DialogoPrecos
+        janela_rel = getattr(self, "janela_relatorio_global", None)
+        e = getattr(getattr(janela_rel, "contexto", None), "edificio", None) or self._edificio_de_trabalho()
+        if self.projeto is None or e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        dialogo = DialogoPrecos(self.projeto, e, janela_rel or self)
+        self._dialogo_precos = dialogo
+        if dialogo.exec() == dialogo.DialogCode.Accepted:
+            self._configurar(SubstituirCriterios(self.projeto, dialogo.criterios(), self.projeto.norma))
+            if janela_rel is not None and janela_rel.isVisible():
+                janela_rel.ir(janela_rel.endereco, guardar=False)
+        return dialogo
 
     def memorial_do_relatorio(self, e, chave: str, elemento_id: str | None = None, caminho: str | None = None):
         """M.7 (28/11/2026): o memorial de cálculo de um grupo dos Relatórios, ou de um elemento dele, pelo último

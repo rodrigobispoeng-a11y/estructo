@@ -8,6 +8,7 @@ o intereixo de 0,60 m da faixa maciça entre a face da viga e o primeiro cruzame
 import pytest
 
 from estructo.analitico import grelha
+from estructo.modelo import Criterio
 from tools.edificio_teste_tqs import projeto_teste
 
 
@@ -15,6 +16,8 @@ from tools.edificio_teste_tqs import projeto_teste
 def piso2():
     proj = projeto_teste("nunca", parte2=True, horizontais=False)
     ed = proj.edificios[0]
+    # D-1079: oráculo escrito com as linhas da grelha no intereixo até a face (antes da faixa de borda única)
+    proj.criterios.append(Criterio("grelha_nervurada_faixa_borda", 0.0, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 2")
     args = next(x for x in grelha.grelhas_da_transferencia(ed) if x[0] == pav.id)
     g = grelha.carregada(proj, ed, *args)

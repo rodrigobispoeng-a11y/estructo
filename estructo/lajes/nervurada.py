@@ -1257,6 +1257,18 @@ def alinhamento_em_cubeta(nervura, direcao: str, coord: float) -> bool:
     return False
 
 
+def eixos_das_nervuras(nervura, direcao: str, intereixo: float) -> list[float]:
+    """K.3d5m (D-1079): as coordenadas transversais dos eixos das nervuras que correm na `direcao`, tiradas da fôrma
+    (o centro de cada vazio ± meio intereixo), e não das linhas da grelha."""
+    k = 1 if direcao == "x" else 0
+    eixos: list[float] = []
+    for v in getattr(nervura, "vazios", None) or ():
+        for c in (v.centro[k] - intereixo / 2.0, v.centro[k] + intereixo / 2.0):
+            if all(abs(c - e) > 1e-3 for e in eixos):
+                eixos.append(c)
+    return sorted(eixos)
+
+
 def direcao_da_forma(nervura, direcao: str) -> str:
     """A direção da fôrma das nervuras que correm na `direcao` da planta (fôrma girada 90°: trocam)."""
     girada = round(nervura.angulo / 90.0) % 2 == 1
@@ -1341,9 +1353,41 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
         def m_da(f):
             return max(f.m, 0.0) if zona is None else (g.md_zona_max if id(f) in zona else g.md_demais)
 
+        # K.3d5m (D-1079): a linha da grelha entre a face e a nervura de fora (a faixa maciça de borda, D-1058, numa
+        # linha só no meio dela) não é eixo de nervura: o momento, o cortante e a largura dela vão para a nervura de
+        # borda da fôrma, no eixo dela (o detalhamento põe as barras nas nervuras das fôrmas, não nas linhas da grelha)
+        extra_md, extra_v, extra_perfil, extra_larg, coord_de = {}, {}, {}, {}, {}
+        eixos = [e for e in eixos_das_nervuras(nervura, d, sec.intereixo) if f0 + 1e-6 < e < f1 - 1e-6]
+        if eixos:
+            destinos = {}
+            for f in faixas:
+                # só a faixa de borda (até um intereixo do eixo de fora); a linha que cruza uma região maciça declarada
+                # (capitel ou faixa maciça junto do apoio, D-502) segue como está
+                if trechos_macicos(caixas[d], d, f.coord):
+                    continue
+                if eixos[0] - sec.intereixo < f.coord < eixos[0] - 1e-3:
+                    destinos.setdefault(eixos[0], []).append(f)
+                elif eixos[-1] + 1e-3 < f.coord < eixos[-1] + sec.intereixo:
+                    destinos.setdefault(eixos[-1], []).append(f)
+            fora = set()
+            for eixo, grupo in destinos.items():
+                no_eixo = [f for f in faixas if abs(f.coord - eixo) <= 1e-3]
+                dona = no_eixo[0] if no_eixo else max(grupo, key=lambda f: f.largura)
+                coord_de[id(dona)] = eixo
+                for f in grupo:
+                    if f is dona:
+                        continue
+                    fora.add(id(f))
+                    extra_md[id(dona)] = extra_md.get(id(dona), 0.0) + m_da(f) * f.largura
+                    extra_v[id(dona)] = extra_v.get(id(dona), 0.0) + vs.get(round(f.coord, 4), 0.0) * f.largura
+                    extra_larg[id(dona)] = extra_larg.get(id(dona), 0.0) + f.largura
+                    for u, vv in perfis.get(round(f.coord, 4), []):
+                        k_ = round(u, 3)
+                        extra_perfil.setdefault(id(dona), {})[k_] = \
+                            extra_perfil.get(id(dona), {}).get(k_, 0.0) + vv * f.largura
+            faixas = [f for f in faixas if id(f) not in fora]
         # L.10n4 (D-503): o alinhamento da grelha que passa por dentro das cubetas (a linha do pilar sem viga) não é
         # nervura: o momento e o cortante da faixa dele vão metade para cada nervura vizinha
-        extra_md, extra_v, extra_perfil = {}, {}, {}
         reais = [f for f in faixas if not alinhamento_em_cubeta(nervura, d, f.coord)]
         if reais and len(reais) < len(faixas):
             for f in faixas:
@@ -1371,12 +1415,13 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
             v = vs.get(round(f.coord, 4), 0.0) * f.largura + extra_v.get(id(f), 0.0)
             ex = extra_perfil.get(id(f), {})
             perfil = [(u, vv * f.largura + ex.get(round(u, 3), 0.0)) for u, vv in perfis.get(round(f.coord, 4), [])]
-            macicos = trechos_macicos(caixas[d], d, f.coord)
+            coord = coord_de.get(id(f), f.coord)
+            macicos = trechos_macicos(caixas[d], d, coord)
             if macicos and proc is not None:
                 # D-502: dentro da região maciça o cortante é da região; a nervura conta da face dela para fora
                 perfil = [(u, vv) for u, vv in perfil if not _dentro(u, macicos)]
                 v = max((vv for _u, vv in perfil), default=0.0)
-            n = NervuraDim(d, f.coord, f.largura, md, f.combinacao, v, dd, as_c, as_m, arr)
+            n = NervuraDim(d, coord, f.largura + extra_larg.get(id(f), 0.0), md, f.combinacao, v, dd, as_c, as_m, arr)
             n.vrd1 = tl.vrd1(sec.bw, dd, arr.area, par.fck)
             if n.v > n.vrd1 + 1e-9:
                 # fatia 7 (D-501): estribos de cada face até onde V volta a VRd1
@@ -1400,7 +1445,7 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                     n.estribos.append(e)
                     n.avisos += e.avisos
             lista.append(n)
-            res.avisos += [f"nervura em {d}, {'y' if d == 'x' else 'x'} = {f.coord:.2f} m: {a}" for a in n.avisos]
+            res.avisos += [f"nervura em {d}, {'y' if d == 'x' else 'x'} = {coord:.2f} m: {a}" for a in n.avisos]
         if not lista:
             raise ErroNervurada(f"{painel.nome}: nenhuma nervura em {d} na grelha")
         res.nervuras[d] = lista

@@ -39,6 +39,8 @@ def nervurada():
     r = caso_nervurada()
     # D-1056: oráculo escrito antes da mesa da capa (vigas retangulares ao lado da nervurada)
     r[0].criterios.append(Criterio("portico_mesa_capa_nervurada", 0.0, "edifício", r[1].id))
+    # D-1079: oráculo escrito com as linhas da grelha no intereixo até a face (antes da faixa de borda única)
+    r[0].criterios.append(Criterio("grelha_nervurada_faixa_borda", 0.0, "edifício", r[1].id))
     docs, _av = ld.documentos(r[0], r[1])
     pos = next(d for d in docs if d.aplicacao.get("face") == "inferior")
     neg = next(d for d in docs if d.aplicacao.get("face") == "superior")

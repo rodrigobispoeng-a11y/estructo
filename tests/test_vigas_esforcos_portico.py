@@ -9,6 +9,8 @@ da grelha, como antes. Portal do test_fatia_pilar_2: V1 de 5 m entre P1 e P2, ca
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from test_fatia_pilar_2 import caso
 
@@ -52,6 +54,11 @@ def test_criterio_no_portico_le_o_portico(portal_so_portico):
     elu = [c for c in combs if c.finalidade == cb.ELU]          # o pórtico só entra no ELU das vigas
     esperado = lt.esforco_do_solver(snap, res, elu, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1,
                                     eixo=vp.entrada.eixo)
+    # D-1054: o esforço traz também os diagramas do VTN (envoltória como o TQS), com o nome marcado
+    s3, r3 = portico.vtn
+    vtn = lt.esforco_do_solver(s3, r3, elu, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1, eixo=vp.entrada.eixo)
+    esperado = replace(esperado, diagramas=esperado.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)")
+                                                                      for d in vtn.diagramas))
     _mesmos(vp.esforco, esperado)
     assert "portico" in vp.esforco.identificacao
 
@@ -149,6 +156,8 @@ def test_com_acoes_horizontais_o_portico_da_so_o_elu():
     so_elu = [c for c in combs if c.finalidade == cb.ELU]
     esperado = lt.esforco_do_solver(snap, res, so_elu, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1,
                                     eixo=vp.entrada.eixo)
+    esperado = replace(esperado, diagramas=esperado.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)")
+                                                                      for d in esperado.diagramas))   # D-1054
     do_portico = [d for d in vp.esforco.diagramas if d.nome.endswith("(pórtico)")]
     assert [d.nome for d in do_portico] == [f"{d.nome} (pórtico)" for d in esperado.diagramas]
     assert all(d.tipo in (ELU, "caso") for d in esperado.diagramas)

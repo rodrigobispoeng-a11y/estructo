@@ -390,6 +390,27 @@ def vigas_sem_mesa_na_nervurada(monkeypatch):
 
 
 @pytest.fixture
+def trelicada_antes_da_s5d3(monkeypatch):
+    """S.5d3 (D-190): os oráculos da treliçada escritos antes da rodada do TQS usam esta fixture (`pytestmark`), sem
+    mudar o oráculo: os padrões voltam às hipóteses antigas da D-190 (transversais da capa, alma trapezoidal, torção da
+    vigota ÷ 200, ponta da vigota pela regra geral do G12). Valor dado no projeto continua valendo. A regra nova tem o
+    próprio teste (test_grelha_trelicada_s5d3)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+    antigos = {"grelha_trelicada_transversais": 1.0, "grelha_trelicada_alma_retangular": 0.0,
+               "grelha_divisor_torcao_trelicadas": 200.0, "grelha_comprimento_plastificado_trelicada": 0.0}
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave in antigos and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=antigos[chave])
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
 def rho_da_puncao_pela_minima(monkeypatch):
     """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela
     17.3 (D-490). Os testes com eles usam esta fixture, sem mudar o oráculo: o padrão de `puncao_rho_pelas_barras` vira

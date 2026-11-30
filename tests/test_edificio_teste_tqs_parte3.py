@@ -63,3 +63,15 @@ def test_grelha_do_piso_3_resolve_com_as_vigotas():
     soma = sum(v[2] for v in proc.resultados["Permanente"].reacoes.values())
     soma0 = sum(v[2] for v in proc0.resultados["Permanente"].reacoes.values())
     assert soma == pytest.approx(soma0, rel=1e-6) and soma > 0
+
+
+def test_blocos_da_trelicada_s5d3():
+    """S.5d3: com `blocos_trelicada`, a treliçada ganha os blocos de EPS de 1,20 m. Conta à mão: entre as faces das vigas
+    (b 0,15) cabem 5,00 − 0,15 = 4,85 m ≥ 4·1,20 = 4,80 → 4 blocos por fileira; fileiras a cada intereixo de 0,42 m
+    na mesma largura livre: ⌊4,85 / 0,42⌋ = 11 → no máximo 44 por laje; menos onde o pilar-parede P6 corta."""
+    proj = et.projeto_teste(parte2=True, parte3=True, blocos_trelicada=True)
+    p3 = next(p for p in proj.edificios[0].pavimentos if p.nome == "Piso 3")
+    for nome in ("L1", "L2"):
+        laje = next(lj for lj in p3.lajes if lj.nome == nome)
+        assert laje.tipo == "Treliçada" and laje.nervura.forma.comprimento == pytest.approx(1.20)
+        assert 40 <= len(laje.nervura.vazios) <= 44

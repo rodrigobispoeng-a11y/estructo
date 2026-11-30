@@ -27,6 +27,18 @@ feito pelo GitHub, PR com conflito fica de fora), roda a suíte do PR uma vez (�
 mescla todos, na ordem, cada um com o commit que entrou no lote. Lote vermelho: os PRs dele seguem um a um (o caminho
 de sempre, que acha o culpado); não entram em outro lote enquanto não mudarem de commit.
 
+Falhas do lote (30/11/2026, «acelerar o CI» do Eng. Rodrigo): o um a um depois de um lote vermelho custava uma suíte
+inteira por membro (51 h de runner em 29/11). Agora, se o JUnit do lote lista os arquivos que falharam, a fila monta para
+cada membro um ramo `fila/falhas-N` com a main + só aquele PR e roda nele só esses arquivos («fila falhas #N@sha»,
+minutos). Membro com os arquivos verdes é inocente e volta ao próximo lote; vermelho, ou já inocentado uma vez e de novo
+num lote vermelho (falha que só aparece com dois PRs juntos), segue o um a um de sempre. Sem a lista (falha fora dos
+testes, passo serial, Linux hospedado, mais de MAX_ARQUIVOS_FALHAS arquivos): um a um, como antes. A rodada das falhas
+nunca mescla nada: só decide quem volta ao lote.
+
+Pré-teste (30/11/2026, Eng. Rodrigo: «reduzir a incidência de falhas»): com o CI hospedado, o evento do PR `pronto`
+roda no Linux do GitHub só os testes afetados pelo PR com a main atual (tools/ci/afetados.py). PR com o pré-teste
+vermelho não entra no lote (derrubaria os outros); com o pré-teste rodando, espera. Sem pré-teste, segue como antes.
+
 Mescla feita com o GITHUB_TOKEN não dispara outros workflows (regra do GitHub); por isso a fila dispara o CI ela mesma
 (workflow_dispatch é a exceção permitida). Só biblioteca padrão: roda com o Python da máquina do runner.
 
@@ -36,13 +48,16 @@ passar no commit SHA do PR (a API ainda a mostra «em andamento»).
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from pathlib import Path
 
 WORKFLOW = "testes.yml"
 ROTULO_PRONTO = "pronto"
@@ -51,6 +66,13 @@ ROTULO_CONFLITO = "fila-conflito"
 PREFIXO_RODADA_FILA = "fila PR #"
 PREFIXO_LOTE = "fila lote "
 RAMO_LOTE = "fila/lote"
+RAMO_LOTE_EMPILHADO = "fila/lote2"
+SOBRE = " sobre "          # título do lote empilhado: «fila lote <membros> sobre <membros do lote de baixo>»
+PREFIXO_FALHAS = "fila falhas "
+RAMO_FALHAS = "fila/falhas-"
+MAX_ARQUIVOS_FALHAS = 20  # mais do que isso o lote quebrou de modo geral: o um a um acha o culpado
+ESPERA_FALHAS_S = 600      # rodada das falhas recém-disparada pode ainda não aparecer na API
+PRE_TESTE_MAX_S = 3600     # evento do PR «rodando» há mais de 1 h (preso num runner desligado) não segura o PR
 LOTE_MINIMO = 2
 LOTE_MAXIMO = 40  # 28/11: «agrupar o máximo de PRs» (Eng. Rodrigo)
 NA_VEZ_PADRAO = 3
@@ -269,10 +291,27 @@ def lote_ligado() -> bool:
 def _rodadas_do_pr(api: Api, sha: str) -> list[dict]:
     """Rodadas que contam para o estado do CI de um PR. Com o lote ligado, só as disparadas pela fila (o evento do PR
     não roda testes: só chama a fila, que junta o PR ao próximo lote; uma rodada dessas «verde» não testou nada)."""
-    rodadas = api.rodadas(head_sha=sha)
+    # a rodada das falhas roda num ramo próprio (outro sha), mas nunca pode contar como CI do PR: não testou tudo
+    rodadas = [r for r in api.rodadas(head_sha=sha) if not _titulo(r).startswith(PREFIXO_FALHAS)]
     if lote_ligado():
         rodadas = [r for r in rodadas if r.get("event", "workflow_dispatch") == "workflow_dispatch"]
     return rodadas
+
+
+def pre_teste(api: Api, sha: str, ignorar_id: int | None = None) -> str:
+    """Pré-teste do PR (rodada do evento pull_request no commit): «rodando», «verde», «vermelho» ou «nenhum»."""
+    agora = dt.datetime.now(dt.timezone.utc)
+    rodadas = [r for r in api.rodadas(head_sha=sha) if r.get("event") == "pull_request" and r["id"] != ignorar_id
+               and r.get("conclusion") != "action_required"]
+    for r in rodadas:
+        if r.get("status") in STATUS_EM_CURSO:
+            criada = _hora(r.get("created_at"))
+            if criada is None or (agora - criada).total_seconds() < PRE_TESTE_MAX_S:
+                return "rodando"
+    ultima = ultima_concluida(rodadas)
+    if ultima is None:
+        return "nenhum"
+    return "verde" if ultima["conclusion"] == "success" else "vermelho"
 
 
 def pode_mesclar(api: Api, main: str, pr: dict, atras: int) -> bool:
@@ -322,18 +361,149 @@ def _titulo(r: dict) -> str:
 
 
 def lote_em_curso(api: Api, ignorar_id: int | None) -> bool:
-    return any(r["id"] != ignorar_id and _titulo(r).startswith(PREFIXO_LOTE)
-               for status in STATUS_EM_CURSO for r in api.rodadas(status=status))
+    return bool(lotes_em_curso(api, ignorar_id))
+
+
+def lotes_em_curso(api: Api, ignorar_id: int | None) -> list[dict]:
+    vistos: dict[int, dict] = {}
+    for status in STATUS_EM_CURSO:
+        for r in api.rodadas(status=status):
+            if r["id"] != ignorar_id and _titulo(r).startswith(PREFIXO_LOTE):
+                vistos[r["id"]] = r
+    return sorted(vistos.values(), key=lambda r: r["created_at"])
+
+
+def ler_titulo_lote(titulo: str) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """«fila lote #a@x,#b@y sobre #c@z» -> (membros, base). Base = PRs do lote de baixo (lote empilhado)."""
+    texto = titulo[len(PREFIXO_LOTE):] if titulo.startswith(PREFIXO_LOTE) else titulo
+    membros, _, base = texto.partition(SOBRE)
+    return ler_lote(membros), ler_lote(base)
+
+
+def membros_vermelhos(api: Api, ignorar_id: int | None, ultimos: int = 6) -> dict[tuple[int, str], dict]:
+    """Membro (PR, sha do título) -> o lote vermelho mais recente em que ele entrou, se nenhum lote concluído depois o
+    teve verde. Com lotes empilhados, o último lote concluído pode ser o de cima, verde, e esconder o de baixo."""
+    concluidos = sorted((r for r in api.rodadas(status="completed") if r["id"] != ignorar_id
+                         and _titulo(r).startswith(PREFIXO_LOTE) and r.get("conclusion") not in IGNORADAS),
+                        key=lambda r: r["created_at"], reverse=True)[:ultimos]
+    visto: dict[tuple[int, str], dict] = {}
+    for r in concluidos:
+        for m in ler_titulo_lote(_titulo(r))[0]:
+            visto.setdefault(m, r)
+    return {m: r for m, r in visto.items() if r.get("conclusion") != "success"}
 
 
 def ultimo_lote_vermelho(api: Api, ignorar_id: int | None) -> list[tuple[int, str]]:
-    """Membros do último lote concluído, se ele ficou vermelho (não voltam a um lote com o mesmo commit)."""
-    concluidos = [r for r in api.rodadas(status="completed") if r["id"] != ignorar_id
-                  and _titulo(r).startswith(PREFIXO_LOTE) and r.get("conclusion") not in IGNORADAS]
-    ultimo = max(concluidos, key=lambda r: r["created_at"], default=None)
-    if not ultimo or ultimo.get("conclusion") == "success":
-        return []
-    return ler_lote(_titulo(ultimo)[len(PREFIXO_LOTE):])
+    """Membros de lotes vermelhos recentes (não voltam a um lote com o mesmo commit)."""
+    return list(membros_vermelhos(api, ignorar_id))
+
+
+def hospedado() -> bool:
+    """CI no Linux do GitHub (variável CI_HOSPEDADO = 1): runners de sobra, a fila empilha um lote sobre o que roda."""
+    return (os.environ.get("CI_HOSPEDADO") or "").strip() == "1"
+
+
+def montar_lote_empilhado(api: Api, baixo: dict, candidatos: list[dict], log: Relatorio) -> list[tuple[int, str]]:
+    """Lote seguinte sobre a árvore do lote em curso (main + lote de baixo + estes): se os dois passam, a main recebe
+    exatamente a árvore testada, sem esperar o de baixo terminar («pipeline contínuo», Eng. Rodrigo, 30/11/2026)."""
+    api.mover_ramo(RAMO_LOTE_EMPILHADO, baixo["head_sha"])
+    membros = []
+    for pr in candidatos[:LOTE_MAXIMO]:
+        n, sha = pr["number"], pr["head"]["sha"]
+        if api.juntar(RAMO_LOTE_EMPILHADO, sha, f"lote: #{n} {pr['title']}"):
+            membros.append((n, sha))
+        else:
+            log(f"#{n}: conflito com o lote em curso; espera o próximo lote")
+    return membros
+
+
+def arquivos_que_falharam(junit: str | os.PathLike, raiz: str | os.PathLike = ".") -> list[str] | None:
+    """Arquivos de teste com falha ou erro no JUnit do pytest (arquivo ou pasta de arquivos), na ordem; None se não dá
+    para saber (sem o arquivo, nenhuma falha listada, caso que não se acha no disco ou mais de MAX_ARQUIVOS_FALHAS)."""
+    raiz, junit = Path(raiz), Path(junit)
+    # uma pasta = os JUnit das partes do CI hospedado (um por parte, baixados pelo job da fila)
+    xmls = sorted(junit.glob("**/*.xml")) if junit.is_dir() else [junit]
+    casos = []
+    for x in xmls:
+        try:
+            casos += list(ET.parse(x).iter("testcase"))
+        except (OSError, ET.ParseError):
+            return None
+    arquivos: list[str] = []
+    for caso in casos:
+        if caso.find("failure") is None and caso.find("error") is None:
+            continue
+        arq = None
+        nome, classe = caso.get("name") or "", caso.get("classname") or ""
+        if nome.endswith(".py") and (raiz / nome).is_file():          # erro de coleta: o nome é o arquivo
+            arq = nome.replace("\\", "/")
+        else:
+            partes = classe.split(".")
+            for i in range(len(partes), 0, -1):
+                cand = "/".join(partes[:i]) + ".py"
+                if (raiz / cand).is_file():
+                    arq = cand
+                    break
+        if arq is None:
+            return None
+        if arq not in arquivos:
+            arquivos.append(arq)
+    if not arquivos or len(arquivos) > MAX_ARQUIVOS_FALHAS:
+        return None
+    return arquivos
+
+
+def _texto_falhas(n: int, sha: str) -> str:
+    return f"#{n}@{sha[:12]}"
+
+
+def _rodadas_das_falhas(api: Api, n: int, sha: str) -> list[dict]:
+    alvo = PREFIXO_FALHAS + _texto_falhas(n, sha)
+    return [r for r in api.rodadas() if _titulo(r) == alvo]
+
+
+def _hora(texto: str | None) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat((texto or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def situacao_das_falhas(api: Api, n: int, sha: str, lote: dict | None) -> str:
+    """Depois de um lote vermelho, o que as falhas dizem do membro: «rodando», «inocente» ou «um_a_um».
+
+    lote = a rodada do lote vermelho; None quando é a rodada deste job (a mais nova: toda rodada das falhas é de antes).
+    Vale só a rodada das falhas criada depois do lote; inocentado antes e de novo num lote vermelho = um a um."""
+    desde = None if lote is None else lote["created_at"]
+    depois = [r for r in _rodadas_das_falhas(api, n, sha) if desde is not None and r["created_at"] > desde]
+    if any(r.get("status") in STATUS_EM_CURSO for r in depois):
+        return "rodando"
+    concluidas = sorted((r for r in depois if r.get("conclusion") not in IGNORADAS), key=lambda r: r["created_at"])
+    if concluidas:
+        return "inocente" if concluidas[-1]["conclusion"] == "success" else "um_a_um"
+    if lote is not None:
+        # disparo de segundos atrás pode não ter chegado à lista de rodadas: espera um pouco antes do um a um
+        fim = _hora(lote.get("updated_at"))
+        if fim and (dt.datetime.now(dt.timezone.utc) - fim).total_seconds() < ESPERA_FALHAS_S:
+            return "rodando"
+    return "um_a_um"
+
+
+def disparar_falhas(api: Api, main: str, pr: dict, arquivos: list[str], log: Relatorio) -> bool:
+    """Ramo fila/falhas-N = main + só este PR; roda nele só os arquivos que falharam no lote."""
+    n, sha = pr["number"], pr["head"]["sha"]
+    ramo = f"{RAMO_FALHAS}{n}"
+    try:
+        api.mover_ramo(ramo, main)
+        if not api.juntar(ramo, sha, f"falhas do lote: #{n} {pr['title']}"):
+            log(f"#{n}: conflito com a main; segue um a um")
+            return False
+        api.disparar(ramo, {"escopo": "falhas", "falhas": _texto_falhas(n, sha), "testes": ",".join(arquivos)})
+    except ErroApi as e:
+        log(f"#{n}: falhas do lote não disparadas ({e}); segue um a um")
+        return False
+    log(f"#{n}: só os {len(arquivos)} arquivos que falharam no lote, com a main ({ramo})")
+    return True
 
 
 def montar_lote(api: Api, main: str, candidatos: list[dict], log: Relatorio) -> list[tuple[int, str]]:
@@ -347,6 +517,53 @@ def montar_lote(api: Api, main: str, candidatos: list[dict], log: Relatorio) -> 
         else:
             log(f"#{n}: conflito com a main ou com o lote; fica de fora do lote")
     return membros
+
+
+def _lotes_concluidos(api: Api, ignorar_id: int | None, ultimos: int = 6) -> list[dict]:
+    return sorted((r for r in api.rodadas(status="completed") if r["id"] != ignorar_id
+                   and _titulo(r).startswith(PREFIXO_LOTE) and r.get("conclusion") not in IGNORADAS),
+                  key=lambda r: r["created_at"], reverse=True)[:ultimos]
+
+
+def _lotes_empilhados_verdes(api: Api, ignorar_id: int | None) -> list[dict]:
+    return [r for r in _lotes_concluidos(api, ignorar_id)
+            if r.get("conclusion") == "success" and ler_titulo_lote(_titulo(r))[1]]
+
+
+def _membros_empilhados_esperando(api: Api, rodando: list[dict], ignorar_id: int | None) -> list[tuple[int, str]]:
+    """Membros de lote empilhado verde cujo lote de baixo ainda roda: entram com ele, não vão a outro lote."""
+    em_baixo = [m for r in rodando for m in ler_titulo_lote(_titulo(r))[0]]
+    saida = []
+    for r in _lotes_empilhados_verdes(api, ignorar_id):
+        membros, base = ler_titulo_lote(_titulo(r))
+        if any(b in em_baixo for b in base):
+            saida += membros
+    return saida
+
+
+def _mesclar_empilhados_verdes(api: Api, fila: list[dict], ignorar_id: int | None, log: Relatorio,
+                               verde_agora: list[tuple[int, str]] = ()) -> tuple[list[dict], bool]:
+    """Lote empilhado verde cujo lote de baixo já está todo na main: mescla os membros (mesmo commit do lote).
+    verde_agora = o lote deste job, que acabou de passar (a API ainda o mostra em andamento)."""
+    abertos = {p["number"] for p in api.prs_abertos()}
+    mesclou = False
+    concluidos = _lotes_concluidos(api, ignorar_id)
+    for r in _lotes_empilhados_verdes(api, ignorar_id):
+        membros, base = ler_titulo_lote(_titulo(r))
+        # só se o lote de baixo passou e entrou inteiro: a main tem então a árvore testada (de baixo vermelho, os de
+        # cima voltam a um lote novo)
+        baixo_verde = list(verde_agora) == base or any(
+            ler_titulo_lote(_titulo(b))[0] == base and b.get("conclusion") == "success" for b in concluidos)
+        if not baixo_verde or {n for n, _ in base} & abertos:
+            continue
+        for n, sha in membros:
+            pr = next((p for p in fila if p["number"] == n), None)
+            if pr and pr["head"]["sha"].startswith(sha) and _mesclar(api, pr, log, lentos=False):
+                mesclou = True
+                fila = [p for p in fila if p["number"] != n]
+    if mesclou:
+        _disparar_lentos(api, log)
+    return fila, mesclou
 
 
 def _esperar_novo_head(api: Api, numero: int, sha_antigo: str, tentativas: int = 30, pausa: float = 2.0) -> str:
@@ -382,7 +599,10 @@ def _disparar_lentos(api: Api, log: Relatorio) -> None:
 def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | None = None,
             log: Relatorio | None = None, pausa: float = 2.0,
             lote_verde: list[tuple[int, str]] | None = None,
-            lote_vermelho: list[tuple[int, str]] | None = None) -> Relatorio:
+            lote_vermelho: list[tuple[int, str]] | None = None,
+            falhas_do_lote: list[str] | None = None,
+            pre_vermelho: tuple[int, str] | None = None,
+            lote_base: list[tuple[int, str]] | None = None) -> Relatorio:
     """Anda a fila um passo: mescla o que pode e completa a vez (main trazida + CI disparado) até N PRs."""
     log = log or Relatorio()
     fila = na_fila(api.prs_abertos())
@@ -400,7 +620,12 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
                 fila = [p for p in fila if p["number"] != numero]
                 main = api.sha_main()
 
-    # 1b) o lote deste job passou: mescla os membros, na ordem, cada um com o commit que entrou no lote
+    # 1b) o lote deste job passou: mescla os membros, na ordem, cada um com o commit que entrou no lote. Lote empilhado
+    #     espera o de baixo entrar (a árvore testada tinha os dois); quem mescla os dois é a fila do lote de baixo (1c)
+    abertos = {p["number"] for p in api.prs_abertos()}
+    if lote_verde and lote_base and {n for n, _ in lote_base} & abertos:
+        log(f"lote verde empilhado; espera o lote de baixo ({texto_do_lote(lote_base)}) entrar na main")
+        lote_verde = None
     if lote_verde:
         mesclados = 0
         for n, sha in lote_verde:
@@ -415,6 +640,12 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
             _disparar_lentos(api, log)
             main = api.sha_main()
 
+    # 1c) lote empilhado que passou enquanto o de baixo rodava: entra assim que o de baixo inteiro estiver na main
+    if lote_ligado():
+        fila, mesclou = _mesclar_empilhados_verdes(api, fila, rodada_atual, log, verde_agora=lote_verde or [])
+        if mesclou:
+            main = api.sha_main()
+
     # 2) antes de a fila estar na main (CI do próprio PR que a cria), não mexe nos outros ramos: trazer para eles uma
     #    main sem a fila não deixaria disparar o CI da vez
     if not api.tem_arquivo(main, "tools/ci/fila.py"):
@@ -425,15 +656,42 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
     #    um lote vermelho (achar o culpado) e os que deram conflito ao entrar no lote (a fila rotula o conflito).
     um_a_um: set[int] | None = None                       # None = todos (lote desligado ou com menos de 2)
     if lote_ligado():
-        em_curso = lote_em_curso(api, rodada_atual)
+        rodando = lotes_em_curso(api, rodada_atual)
         # o lote que acabou de falhar é a própria rodada (ainda em curso quando a fila roda): vem por --lote-vermelho;
         # sem isso os mesmos commits voltavam ao lote seguinte e o lote falhava de novo (28/11/2026)
-        vermelho = lote_vermelho or ultimo_lote_vermelho(api, rodada_atual)
-        um_a_um = {pr["number"] for pr in fila if _no_lote(vermelho, pr["number"], pr["head"]["sha"])}
+        vermelhos: dict[tuple[int, str], dict | None] = dict(membros_vermelhos(api, rodada_atual))
+        vermelhos.update({m: None for m in (lote_vermelho or [])})
+        # membros de lote em curso, e de lote empilhado verde à espera do de baixo, não entram em outro lote
+        ocupados = [m for r in rodando for m in ler_titulo_lote(_titulo(r))[0]]
+        ocupados += _membros_empilhados_esperando(api, rodando, rodada_atual)
+        um_a_um, esperando = set(), set()
+        for pr in fila:
+            n, sha = pr["number"], pr["head"]["sha"]
+            if _no_lote(ocupados, n, sha):
+                esperando.add(n)
+                continue
+            chave = next((m for m in vermelhos if m[0] == n and sha.startswith(m[1])), None)
+            if chave is None:
+                continue
+            rodada_vermelha = vermelhos[chave]
+            situacao = situacao_das_falhas(api, n, sha, rodada_vermelha)
+            if rodada_vermelha is None:
+                # rodada deste lote: quem ainda não foi inocentado roda só as falhas; quem já foi, um a um
+                ja_inocente = any(r.get("conclusion") == "success" for r in _rodadas_das_falhas(api, n, sha))
+                if falhas_do_lote and not ja_inocente and disparar_falhas(api, main, pr, falhas_do_lote, log):
+                    esperando.add(n)
+                else:
+                    um_a_um.add(n)
+            elif situacao == "rodando":
+                esperando.add(n)
+            elif situacao == "um_a_um":
+                um_a_um.add(n)
+            else:
+                log(f"#{n}: os testes que falharam no lote passam com a main e só ele; volta ao próximo lote")
         candidatos = []
         for pr in fila:
             n, sha = pr["number"], pr["head"]["sha"]
-            if n in um_a_um:
+            if n in um_a_um or n in esperando:
                 continue
             estado = estado_do_ci(_rodadas_do_pr(api, sha), ignorar_id=rodada_atual)
             if estado == "rodando":
@@ -445,11 +703,35 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
                 continue
             if estado == "vermelho" and atras == 0:
                 continue
+            pre = "vermelho" if pre_vermelho == (n, sha) else pre_teste(api, sha, rodada_atual)
+            if pre == "rodando":
+                log(f"#{n}: pré-teste (testes afetados com a main) rodando; espera")
+                continue
+            if pre == "vermelho":
+                log(f"#{n}: pré-teste vermelho (testes afetados com a main); fora do lote até a correção")
+                continue
             candidatos.append(pr)
         # conferir de novo: o laço acima leva minutos (CI de cada PR, mesclagens) e outra fila pode ter disparado um
         # lote nesse meio tempo; sem isso o mesmo lote rodava duas vezes e segurava a fila (29/11/2026)
-        if em_curso or lote_em_curso(api, rodada_atual):
-            log("lote em curso; os prontos esperam o próximo lote")
+        agora = lotes_em_curso(api, rodada_atual)
+        if rodando or agora:
+            baixo = (agora or rodando)[-1]
+            ja_ocupados = [m for r in agora for m in ler_titulo_lote(_titulo(r))[0]]
+            candidatos = [pr for pr in candidatos if not _no_lote(ja_ocupados, pr["number"], pr["head"]["sha"])]
+            # CI hospedado: um lote por cima do que roda (no máximo dois juntos, o de baixo sem lote embaixo dele)
+            if (hospedado() and len(agora or rodando) == 1 and not ler_titulo_lote(_titulo(baixo))[1]
+                    and baixo.get("head_sha") and len(candidatos) >= LOTE_MINIMO):
+                membros = montar_lote_empilhado(api, baixo, candidatos, log)
+                base = ler_titulo_lote(_titulo(baixo))[0]
+                if len(membros) >= LOTE_MINIMO:
+                    api.disparar(RAMO_LOTE_EMPILHADO, {"escopo": "pr", "lote": texto_do_lote(membros),
+                                                      "base": texto_do_lote(base)})
+                    log(f"lote empilhado com {len(membros)} PRs disparado: {texto_do_lote(membros)} sobre "
+                        f"{texto_do_lote(base)}")
+                else:
+                    log("lote empilhado com menos de 2 PRs; esperam o próximo lote")
+            else:
+                log("lote em curso; os prontos esperam o próximo lote")
         elif len(candidatos) >= LOTE_MINIMO:
             membros = montar_lote(api, main, candidatos, log)
             dentro = {n for n, _ in membros}
@@ -535,6 +817,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verde", nargs=2, metavar=("PR", "SHA"))
     p.add_argument("--lote", default="", help="membros do lote que acabou de passar: #N@sha,#M@sha")
     p.add_argument("--lote-vermelho", default="", help="membros do lote que acabou de falhar: #N@sha,#M@sha")
+    p.add_argument("--falhas", default="", help="JUnit do pytest do lote vermelho (arquivos que falharam)")
+    p.add_argument("--pre-vermelho", nargs=2, metavar=("PR", "SHA"), help="pré-teste deste job vermelho")
+    p.add_argument("--lote-base", default="", help="lote de baixo de um lote empilhado: #N@sha,...")
     a = p.parse_args(argv)
     token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
     if not token or not repo:
@@ -542,8 +827,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     rodada = int(os.environ["GITHUB_RUN_ID"]) if os.environ.get("GITHUB_RUN_ID") else None
     verde = (int(a.verde[0]), a.verde[1]) if a.verde and a.verde[0] else None
+    lote_vermelho = ler_lote(a.lote_vermelho)
+    falhas = None
+    # passo serial vermelho: as falhas dele não estão no JUnit; sem a lista inteira, um a um
+    if lote_vermelho and a.falhas and os.environ.get("SERIAL_FALHOU", "") not in ("1", "true"):
+        falhas = arquivos_que_falharam(a.falhas)
+        print(f"falhas do lote: {falhas if falhas is not None else 'sem lista (um a um)'}", flush=True)
     avancar(Api(token, repo), verde=verde, rodada_atual=rodada, lote_verde=ler_lote(a.lote),
-            lote_vermelho=ler_lote(a.lote_vermelho))
+            lote_vermelho=lote_vermelho, falhas_do_lote=falhas,
+            pre_vermelho=(int(a.pre_vermelho[0]), a.pre_vermelho[1]) if a.pre_vermelho and a.pre_vermelho[0] else None,
+            lote_base=ler_lote(a.lote_base))
     return 0
 
 

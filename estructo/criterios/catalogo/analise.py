@@ -190,6 +190,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "principal e × MULAXI no VTN, com envoltória (1 sim, 0 só × MULAXI)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1054; casos VTN do pórtico do TQS)", ("escritório", "edifício"), _GLOBAL),
+    # S.13c (D-1055, 30/11/2026): carga do pilar que nasce em viga na grelha da planta dele pela normal do pórtico
+    # enrijecido, como a «carga estimada nas vigas de transição» do TQS (FRONTEIRA: 7,97 tf); 0 = descida (D-995)
+    DefinicaoCriterio("grelha_transicao_normal_portico", "Grelha: carga do pilar que nasce em viga pela normal do "
+                      "pórtico com a transição enrijecida (1, como o TQS) ou pela descida das grelhas de cima (0, a "
+                      "favor da segurança)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.13c, D-1055; D-995 com 0)", ("escritório", "edifício"), _GRELHA),
     DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
                       "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga); com `portico_vtn`, também a área "
                       "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
@@ -402,6 +409,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mulaxi": ("Análise", "Pilares"),
     "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
+    "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),
     "muros_kv": ("Análise", "Muros", "Fundações"),

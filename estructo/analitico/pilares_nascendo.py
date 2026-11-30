@@ -92,9 +92,47 @@ def centro_da_base(edificio, pilar) -> tuple[float, float] | None:
     return pg.centroide(list(contorno_do_pilar(p, lance)))
 
 
+def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
+    """S.13c (D-1055): {pilar: {caso: kN, compressão positiva}} a normal na base do primeiro lance de cada pilar que
+    nasce em viga, por caso de carga vertical (conjunto ELU_vertical), no pórtico com a viga de transição enrijecida
+    (D-996) ou, sem ele (critério MULETR em 1 ou sem transição), no pórtico principal. É a «carga estimada nas vigas de
+    transição» que o TQS leva à grelha: a do pórtico enrijecido (docs.tqs.com.br, «Pórtico Espacial», id 3150; rodada
+    FRONTEIRA, 29/11/2026: a carga do P7 na V2 do Piso 1 da grelha do TQS é a N do pórtico, 7,97 tf). Cada caso entra
+    com fator 1 (superposição, Soriano, *Análise de Estruturas*, cap. 1); a base do lance é a estação logo acima do nó
+    da viga, com o peso do lance. `portico`: a saída de `pilares_do_modelo.portico_resolvido`; vazio sem pórtico."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos.cargas import ELU
+    if portico is None:
+        return {}
+    alvo = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
+    if not alvo:
+        return {}
+    enr = getattr(portico, "enrijecido", None)
+    snap, resultados = enr if enr is not None else (portico[0], portico[1])
+    casos = [c.id for c in snap.casos if c.conjunto_id == "ELU_vertical" and c.id in resultados]
+    combs = [cm.CombinacaoAnalise(c, ELU, ((c, 1.0),), "S.13c: caso isolado") for c in casos]
+    base: dict[str, dict[str, tuple[float, float]]] = {}
+    for e in cm.esforcos_de_pilares(snap, resultados, combs):
+        if e.pilar not in alvo or e.estacao != "base":
+            continue
+        atual = base.setdefault(e.pilar, {}).get(e.combinacao)
+        if atual is None or e.cota < atual[0] - 1e-9:          # o lance mais baixo (o que nasce na viga)
+            base[e.pilar][e.combinacao] = (e.cota, e.N)
+    return {p: {c: n for c, (_cota, n) in d.items()} for p, d in base.items()}
+
+
+def pela_normal_do_portico(projeto, edificio) -> bool:
+    """S.13c (D-1055): critério `grelha_transicao_normal_portico` (1 = normal do pórtico enrijecido, como o TQS)."""
+    from estructo import criterios as cr
+    return float(cr.valor_efetivo("grelha_transicao_normal_portico", projeto.criterios, edificio.norma,
+                                  edificio=edificio.id).valor) >= 0.5
+
+
 def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, ocorrencia: int,
-             resolver) -> ct.AnalysisSnapshot:
-    """A grelha carregada (`cargas.carregar_grelha`) com a carga de cada pilar que nasce em viga nesta planta."""
+             resolver, normais: dict | None = None) -> ct.AnalysisSnapshot:
+    """A grelha carregada (`cargas.carregar_grelha`) com a carga de cada pilar que nasce em viga nesta planta.
+    S.13c (D-1055): com o critério `grelha_transicao_normal_portico` e `normais` (`normais_do_portico`) com o pilar, a
+    carga é a normal do pórtico enrijecido; sem o pórtico resolvido (grelha avulsa), a descida (D-995), avisada."""
     if next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0):
         return snap                                   # K.9a2: o pilar nasce no nível da planta
     pilares = nascendo_na_planta(edificio, pavimento_id, ocorrencia)
@@ -106,6 +144,7 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
     geo = cg._Geometria(snap)
     casos = {c.id for c in snap.casos}
     novas, diag = [], []
+    pelo_portico = pela_normal_do_portico(projeto, edificio)
     for pilar in pilares:
         c = centro_da_base(edificio, pilar)
         if c is None:
@@ -123,7 +162,18 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
         _d, bid, pos, p3 = min(perto)
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "carga", None, ocorrencia, 1, MOTIVO),)
         partes = []
-        for caso, f in sorted(carga_de_cima(projeto, edificio, pilar, resolver).items()):
+        if pelo_portico and normais and pilar.id in normais:
+            cargas, regra = normais[pilar.id], "normal do pórtico com a transição enrijecida (S.13c, D-1055)"
+            for caso in sorted(casos - set(cargas)):
+                diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-CASO", f"{pilar.nome}: o caso «{caso}» da grelha não "
+                                           "tem normal no pórtico; a parcela fica fora (D-1055)", pilar.id))
+        else:
+            cargas, regra = carga_de_cima(projeto, edificio, pilar, resolver), "descida com a viga indeformável (D-995)"
+            if pelo_portico:
+                diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-DESCIDA", f"{pilar.nome}: sem a normal do pórtico "
+                                           "resolvido, a carga na viga sai da descida das grelhas de cima, a favor da segurança "
+                                           "(o processamento global usa a normal do pórtico, D-1055)", pilar.id))
+        for caso, f in sorted(cargas.items()):
             if abs(f) <= 1e-9:
                 continue
             if caso not in casos:
@@ -137,8 +187,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
                                              (ct.arred(m[0]), ct.arred(m[1]), 0.0), origem))
             partes.append(f"{caso} {f:.1f} kN")
         if partes:
-            diag.append(ct.Diagnostico("aviso", "K4-NASCENDO", f"{pilar.nome}: carga dos pisos de cima na viga, com a "
-                                       f"viga indeformável ({'; '.join(partes)}) (D-995)", pilar.id))
+            diag.append(ct.Diagnostico("aviso", "K4-NASCENDO", f"{pilar.nome}: carga dos pisos de cima na viga, pela "
+                                       f"{regra} ({'; '.join(partes)})", pilar.id))
     if not novas and not diag:
         return snap
     diagnosticos = tuple(sorted(set(snap.diagnosticos) | set(diag),
@@ -147,7 +197,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
                                + tuple(sorted(novas, key=lambda x: x.id)), diagnosticos=diagnosticos))
 
 
-def com_pilares_nascendo(projeto, edificio, snap, pavimento_id: str, ocorrencia: int, carregar_e_resolver):
+def com_pilares_nascendo(projeto, edificio, snap, pavimento_id: str, ocorrencia: int, carregar_e_resolver,
+                         normais: dict | None = None):
     """Atalho de `resolver_grelha`: `carregar_e_resolver(pavimento_id, ocorrencia)` -> (snapshot, resultados) com um
     cache por chamada (cada grelha de cima resolve uma vez, mesmo com vários pilares nascendo)."""
     cache: dict = {}
@@ -156,11 +207,11 @@ def com_pilares_nascendo(projeto, edificio, snap, pavimento_id: str, ocorrencia:
         if (pav_id, k) not in cache:
             cache[(pav_id, k)] = carregar_e_resolver(pav_id, k)
         return cache[(pav_id, k)]
-    return carregar(projeto, edificio, snap, pavimento_id, ocorrencia, resolver)
+    return carregar(projeto, edificio, snap, pavimento_id, ocorrencia, resolver, normais)
 
 
 __all__ = ["carregar", "carga_de_cima", "reacao_na_grelha", "nascendo_na_planta", "centro_da_base",
-           "com_pilares_nascendo"]
+           "com_pilares_nascendo", "normais_do_portico", "pela_normal_do_portico"]
 
 
 # --- pórtico: viga de transição enrijecida (D-996) -------------------------------------------------------------------

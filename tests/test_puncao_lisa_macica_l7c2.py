@@ -60,10 +60,6 @@ def piso1():
     from tools.edificio_teste_tqs import projeto_teste
     proj = projeto_teste(horizontais=False)
     ed = proj.edificios[0]
-    # D-1070 (30/11/2026): estes números são da grelha com o G11 por face nos P7–P9 (antes do nó no centroide,
-    # como o TQS). Fixados nela até a revalidação das faixas e da punção do Piso 1 contra o .GRE do TQS (HANDOFF)
-    from estructo.modelo import Criterio
-    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     res, avisos = pdm.processar_pavimento(proj, ed, pav.id)
     lp = next(iter(lpr.processar_pavimento(proj, ed, pav.id).lajes.values()))
@@ -94,10 +90,12 @@ def test_rho_e_d_pelas_barras_do_negativo_sobre_o_pilar(piso1):
         assert r.rho_x == pytest.approx(tx.rho) and r.rho_y == pytest.approx(ty.rho)
         assert any("negativo sobre o pilar" in a and "D-495" in a for a in pp.avisos)
         assert not any("mínima da Tabela 17.3" in a for a in pp.avisos)
-    # caso do oráculo 3: P8 com d = 15,0 cm → 1,20 m; P7 com d = 14,7 cm → 1,182 m
-    assert (res["P8"].entrada.laje.dx, res["P8"].entrada.laje.dy) == pytest.approx((15.9, 14.1))
-    assert res["P8"].taxas[0].largura == pytest.approx(1.20)
-    assert res["P7"].taxas[0].largura == pytest.approx(1.182)
+    # caso do oráculo 3 na grelha como o TQS (K.3d5b2, D-1071, ok do Eng. Rodrigo em 30/11/2026): negativo dos P7 e
+    # P8 em ϕ 16 nas duas direções (antes ϕ 20 pela grelha antiga). À mão: ct = 20 − 2,5 − 0,8 = 16,7;
+    # dx = 16,7 − 1,6/2 = 15,9; dy = 16,7 − 1,6 − 1,6/2 = 14,3; d = 15,1 cm → 0,30 + 6 · 0,151 = 1,206 m
+    assert (res["P8"].entrada.laje.dx, res["P8"].entrada.laje.dy) == pytest.approx((15.9, 14.3))
+    assert res["P8"].taxas[0].largura == pytest.approx(1.206)
+    assert res["P7"].taxas[0].largura == pytest.approx(1.206)
 
 
 def test_as_barras_contadas_sao_as_do_negativo_sobre_o_pilar(piso1):
@@ -136,13 +134,15 @@ def test_colapso_progressivo_pelas_barras_de_baixo(piso1):
         fk = 10.0 * max(c.fk for c in pp.entrada.carregamentos)              # tf → kN (KN_POR_TF)
         assert col.as_nec == pytest.approx(1.5 * 1.2 * fk / (50.0 / 1.15))
         assert pp.ok == (col.ok and pp.ok)
-    # no Piso 1 a positiva é ø 8 c/10: 12 ø 8 = 6,03186 cm² (oráculo 2), abaixo da necessária: só ela não atende;
-    # a L.7c3 completa com as barras adicionais (tests/test_lajes_colapso_l7c3.py)
+    # no Piso 1, na grelha como o TQS (K.3d5b2, D-1071, ok do Eng. Rodrigo em 30/11/2026; antes ø 8 c/10 nas duas),
+    # a positiva sobre o P8 é ø 10 c/15 em x (2 por face) e ø 8 c/10 em y (3 por face): 4 ø 10 + 6 ø 8 =
+    # 4 · 0,78540 + 6 · 0,50265 = 6,1575 cm² (oráculo 2), abaixo da necessária: só ela não atende; a L.7c3 completa
+    # com as barras adicionais (tests/test_lajes_colapso_l7c3.py)
     p8 = res["P8"]
-    assert (p8.entrada.laje.pos_x, p8.entrada.laje.pos_y) == (calc.Barras(8.0, 10.0), calc.Barras(8.0, 10.0))
+    assert (p8.entrada.laje.pos_x, p8.entrada.laje.pos_y) == (calc.Barras(10.0, 15.0), calc.Barras(8.0, 10.0))
     col = p8.resultado.colapso
-    as_pos = sum(n * A8 for face, n, _phi in col.barras if "adicional" not in face)
-    assert as_pos == pytest.approx(12 * A8) and as_pos < col.as_nec
+    as_pos = sum(n * math.pi * (phi / 10.0) ** 2 / 4.0 for face, n, phi in col.barras if "adicional" not in face)
+    assert as_pos == pytest.approx(6.1575, abs=1e-4) and as_pos < col.as_nec
 
 
 def test_memoria_mostra_as_barras_e_o_colapso(piso1):
@@ -151,7 +151,7 @@ def test_memoria_mostra_as_barras_e_o_colapso(piso1):
     dados = dict(next(s for s in m.secoes if s.titulo == "Dados").blocos[0].pares)
     assert "negativo sobre o pilar" in dados["Taxa de flexão"] and "D-495" in dados["Taxa de flexão"]
     col = next(s for s in m.secoes if s.titulo == "Colapso progressivo")
-    assert any("ø 8 (esquerda)" in f for b in col.blocos for f, _n in getattr(b, "linhas", ()))
+    assert any("ø 10 (esquerda)" in f for b in col.blocos for f, _n in getattr(b, "linhas", ()))   # K.3d5b2
     assert not any("colapso progressivo: conferir" in p for p in m.pendencias)
 
 

@@ -327,8 +327,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   EST-TESTE-VALIDACAO; momento dos P7–P9 no lance 1 de 4–6× para a ordem do TQS
   - [x] K.3d5b Malha que para na face do pilar sem viga como o TQS (sem a linha extra pelo centroide nem a linha que
     corre sobre a face). Feito em 30/11/2026 (D-1071): negativos dos P7–P9 a até 3 % do .GRE em todas as linhas
-  - [ ] K.3d5b2 [validação] Revalidar as faixas L.7c1 (no TQS a faixa vizinha do pilar é a mais armada), a punção
-    L.7c2 (ϕ 16 nos P7–P9) e M1–M3 do CalcPunc na grelha nova, e o arranjo dos textos das faixas estreitas (D-1071)
+  - [x] K.3d5b2 [validação] Revalidar as faixas L.7c1 (no TQS a faixa vizinha do pilar é a mais armada), a punção
+    L.7c2 (ϕ 16 nos P7–P9) e M1–M3 do CalcPunc na grelha nova, e o arranjo dos textos das faixas estreitas (D-1071).
+    Aprovado pelo Eng. Rodrigo em 30/11/2026: aceitar o comportamento do TQS e até três cruzamentos dos textos
+  - [ ] K.3d5d Refino final (depois de todas as validações): homogeneizar as faixas de negativo junto dos pilares sem
+    viga e reorganizar os textos das faixas estreitas, sem sobreposição (decisão do Eng. Rodrigo, 30/11/2026)
   - [ ] K.3d5c O mesmo na nervurada com capitel (Piso 2 da R4; o TQS desse edifício não plastifica capitéis)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm

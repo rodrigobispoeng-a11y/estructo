@@ -287,11 +287,8 @@ def test_modelo_ainda_monta_a_entrada_gravada():
     momentos nulos em ±1e-9). Mudou o modelo (grelha, critérios)? Regerar o oráculo com o app."""
     from test_puncao_do_modelo import caso
     proj, ed, tipo = caso(carga=3.0)
-    # D-1070 (30/11/2026): a entrada gravada no app (M1–M3, 29/11) é a da grelha com o G11 por face no P5 central, sem
-    # viga; o padrão novo (nó no centroide, como o TQS) muda as forças em ~2 %. O oráculo do app só se regrava com o
-    # ok do Eng. Rodrigo (ponto de validação); até lá o teste monta a grelha daquela data
-    from estructo.modelo import Criterio
-    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
+    # K.3d5b2 (30/11/2026, ok do Eng. Rodrigo): oráculo M1–M3 regravado com o CalcPunc fd8ae06 na grelha nova do P5
+    # central sem viga (nó no centroide e malha como o TQS, D-1070 e D-1071); a área de carga nos eixos (D-378) segue
     res, _ = dm.processar_pavimento(proj, ed, tipo.id)
     por_nome = {r.nome: r for r in res}
     for id_ in ("M1-modelo-P5", "M2-modelo-P2", "M3-modelo-P1"):

@@ -78,10 +78,6 @@ def piso1():
     from tools.edificio_teste_tqs import projeto_teste
     proj = projeto_teste(horizontais=False)
     ed = proj.edificios[0]
-    # D-1070 (30/11/2026): estes números são da grelha com o G11 por face nos P7–P9 (antes do nó no centroide,
-    # como o TQS). Fixados nela até a revalidação das faixas e da punção do Piso 1 contra o .GRE do TQS (HANDOFF)
-    from estructo.modelo import Criterio
-    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     res = lpr.processar_pavimento(proj, ed, pav.id)
     (lp,) = res.lajes.values()
@@ -106,10 +102,14 @@ def test_piso1_negativo_sobre_os_pilares_internos(piso1):
                 # a barra passa do momento nulo de al = d mais ℓb,nec de cada lado
                 assert f.de[0] <= f.zona_negativa[0] - f.camada.d - f.lb_nec + 0.02
                 assert f.de[1] >= f.zona_negativa[1] + f.camada.d + f.lb_nec - 0.02
-            # a faixa do pilar é a mais armada da linha
+            # K.3d5b2 (D-1071, ok do Eng. Rodrigo em 30/11/2026): na grelha como o TQS a faixa mais armada não é
+            # sempre a do pilar; no .GRE do Piso 1 o maior negativo fica nas linhas vizinhas (P7: 15,25 kN·m na
+            # x = 5,25 contra 9,31 na x = 4,90, que atravessa o pilar; P8: 10,37 na x = 9,45, duas linhas ao lado).
+            # Fica: uma faixa sobre o pilar e a mais armada da linha a até duas linhas da malha (0,70 m) dela
             sobre = [f for f in fs if f.zona == "pilar"]
             assert len(sobre) == 1
-            assert sobre[0].camada.md == max(f.camada.md for f in fs)
+            maior = max(fs, key=lambda f: f.camada.md)
+            assert maior.t1 >= sobre[0].t0 - 0.70 - 1e-6 and maior.t0 <= sobre[0].t1 + 0.70 + 1e-6, (pil, d)
     # bordas sem viga de continuidade: faixas sem vão ao longo da borda, Md = o maior pico de cada faixa
     for lado in ("y0", "y1", "x0", "x1"):
         fs = sorted((f for f in lp.faixas_pilar if f.zona == "borda" and f.pilar == f"borda {lado}"),
@@ -170,8 +170,10 @@ def test_continuidade_com_ancoragem_d1032():
 def test_textos_das_faixas_estreitas_nao_se_sobrepoem(piso1):
     """Regra de desenho técnico (textos afastados das linhas de ferro e de cota e de outros textos, 20/11 e 22/11/2026):
     as faixas de 35 cm sobre os pilares ficam a 7 mm umas das outras em 1:50. Nenhum texto delas (chamada e largura
-    «(L)» da distribuição) toca outro texto; a grande maioria não cruza linha nenhuma e nenhum cruza mais de uma (a
-    grade das barras representativas cobre a linha dos pilares: não há lugar livre perto para todas)."""
+    «(L)» da distribuição) toca outro texto; a grande maioria não cruza linha nenhuma e nenhum cruza mais de três (a
+    grade das barras representativas cobre a linha dos pilares: não há lugar livre perto para todas). Até três por
+    decisão do Eng. Rodrigo em 30/11/2026 (K.3d5b2, malha da D-1071): fica assim, mesmo com sobreposição, até o refino
+    final, que homogeneíza as faixas junto dos pilares (ROADMAP K.3d5d)."""
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.desenho import ferro_desenho as fd
     from tools.edificio_teste_tqs import projeto_teste
@@ -193,7 +195,7 @@ def test_textos_das_faixas_estreitas_nao_se_sobrepoem(piso1):
         for c in geo[id(f)][1]:
             assert not any(b is not c and ld._caixas_se_tocam(b, c) for b in textos), (f.marca, c)
             cruz.append(sum(1 for p, q in linhas if ld._segmento_corta_caixa(p, q, c)))
-    assert max(cruz) <= 1 and sum(1 for c in cruz if c == 0) >= 0.75 * len(cruz)
+    assert max(cruz) <= 3 and sum(1 for c in cruz if c == 0) >= 0.75 * len(cruz)
 
 
 @pytest.mark.parametrize("opcao, as_min", [(None, 1.50), ("0,67·ρmín (Tabela 19.1)", 1.005)])

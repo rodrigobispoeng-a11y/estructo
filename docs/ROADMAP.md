@@ -1691,7 +1691,9 @@ Dúvidas D-200 a D-219.
   - [x] Q.5h1 núcleo 2D do CSFM (`fundacoes/blocos/csfm.py`): leis da cap. 3 (ηfc eq. 3.1, TCM eq. 3.2/3.3, ρcr eq.
     3.5), Q4 de estado plano com fissuras rotacionais e barras embutidas, carga última por controle de carga; oráculos
     das seções 4.2 (espaçamento de fissuras) e 4.3 (compressão uniaxial, 10 000 kN/m) do livro; hipóteses em D-708
-  - [ ] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
+  - [x] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
+    (30/11: controle por deslocamento, kc2 da Fig. 3.1e (D-708 a) e TCM com ρef pela Fig. 3.3; 3 805 kN na malha de
+    0,20 m e 3 555 kN na de 0,10 m, a 5 %)
   - [ ] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas), depois o 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);

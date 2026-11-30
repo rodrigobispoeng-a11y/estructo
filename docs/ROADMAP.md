@@ -541,6 +541,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     ÷ 200; alma retangular da largura de cima; torção ÷ 100; `--blocos-trelicada` no edifício de teste (sem os blocos o
     PP é o de maciça). Piso 3: flecha 0,90/0,93, M− da vigota de 4,0/6,0 para cerca de 1,05/1,6, M+ da vigota interna
     por volta de 0,95. Resta a faixa maciça de borda e as barras transversais de borda do TQS
+  - [x] S.5d4 Faixa maciça de borda da treliçada como o TQS (D-1057): sem vigota por fora da fileira da ponta; a borda
+    vira linha(s) retangulares largura × espessura (n = ⌈w/(intereixo/2)⌉), torção da vigota, ponta com o divisor
+    próprio; vigota vizinha com a T do intereixo; `--blocos-trelicada` com a arrumação do gerador da ponte. Piso 3:
+    malha da treliçada igual à do TQS; carga nos nós de pilar 0,70 (G); M+ 0,96; flecha 0,89/0,91. Restam as barras
+    transversais de borda e a linha de borda da nervurada
 - [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,

@@ -102,6 +102,8 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_divisor_torcao_trelicadas", "grelha_trelicada_alma_retangular",
                                           "grelha_divisor_plastificacao_trelicada",
                                           "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_transversais",
+                                          "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
+                                          "grelha_divisor_plastificacao_borda_trelicada",   # S.5d4
                                           "grelha_espacamento_trelicada",   # S.5a, S.5d3
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
                                           "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",   # D-1078

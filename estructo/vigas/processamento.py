@@ -46,6 +46,8 @@ class VigaProcessada:
     dimensionamento: dm.ResultadoViga | None = None
     armacao: am.ArmacaoViga | None = None
     flechas: tuple = ()
+    # M.3b (28/11/2026): abertura de fissuras (17.3.3.2) com o momento frequente e a armadura real (`fissuracao`)
+    fissuracao: object = None
     erro: str | None = None
     # D-1013 (T.5N2d): o Estructo não dimensionou a viga (o motivo), mas ela tem a armadura do TQS e sai no detalhe com
     # ela; a Central recebe o erro e nenhum dimensionamento
@@ -67,7 +69,8 @@ class VigaProcessada:
     def resultado_central(self, pavimento_id: str) -> ResultadoVigaEdificio:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
-        return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro)
+        return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
+                                     fissuracao=self.fissuracao)
 
 
 @dataclass
@@ -108,7 +111,12 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 vibrador=float(v("vigas_diametro_vibrador")) / 10.0,
                                 vibrador_todas_as_faces=bool(v("vigas_vibrador_todas_as_faces")),
                                 bitolas_impostas=tuple(sorted((str(k), float(x)) for k, x in
-                                                              (getattr(viga, "bitolas_impostas", None) or {}).items())))
+                                                              (getattr(viga, "bitolas_impostas", None) or {}).items())),
+                                # D-1030: a bitola de flexão por seção, de menor área, como o TQS
+                                bitolas_flexao=(tuple(float(b) for b in v("vigas_bitolas_flexao"))
+                                                if str(v("vigas_bitola_flexao_modo")).startswith("Menor") else ()),
+                                max_barras_flexao=int(round(float(v("vigas_flexao_max_barras")))),
+                                folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")))
 
 
 class _SemCobrimento:
@@ -147,9 +155,10 @@ def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -
 # D-379 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS dimensiona as vigas pelos esforços do pórtico espacial
 # (no edifício-exemplo, `frameBeamsTrnsf` = 1, «transferir esforços do pórtico para as vigas»); a grelha fica para as
 # lajes e as flechas. Critério `vigas_esforcos`; padrão como o TQS (D-373)
-# R1, VGESFS.LST do TQS: as vigas do Tipo saem da «envoltória grelha/pórtico espacial»; conferido no P6 da V5 (Mk−
-# −55,0 kN·m no TQS; Estructo −55,6 pela grelha e −51,4 pelo pórtico na mesma abscissa do vão teórico)
-ESFORCOS_ENVOLTORIA = "Envoltória da grelha e do pórtico (TQS)"
+# R1 da ponte (29/11/2026, Exemplo 3D, V5 do Tipo, vão 2, característico): grelha do TQS sozinha Mk+ +40,4 e −55,8 na
+# face do P6; VGESFS +30,2 e −55,0; pórtico do Estructo +29,6 e −52,1. O VGESFS é o pórtico, não o maior dos dois
+# modelos (o −55,0 perto da grelha era coincidência da face do P6). Padrão: pórtico; a envoltória fica como opção.
+ESFORCOS_ENVOLTORIA = "Envoltória da grelha e do pórtico"
 ESFORCOS_PORTICO, ESFORCOS_GRELHA = "Pórtico espacial", "Grelha do pavimento"
 
 
@@ -200,7 +209,7 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
 
 def envoltoria_grelha_portico(grelha: EsforcoViga, portico: EsforcoViga) -> EsforcoViga:
     """D-379: um esforço com os diagramas da grelha e os do pórtico (nomes com a origem); o dimensionamento toma a
-    envoltória entre eles (`EsforcoViga.envoltoria`), como a «envoltória grelha/pórtico espacial» do TQS."""
+    envoltória entre eles (`EsforcoViga.envoltoria`). Opção do critério, a favor da segurança; o TQS usa o pórtico."""
     diagramas = tuple(replace(d, nome=f"{d.nome} (grelha)") for d in grelha.diagramas) + \
         tuple(replace(d, nome=f"{d.nome} (pórtico)") for d in portico.diagramas)
     return EsforcoViga(grelha.viga_id, grelha.origem, diagramas,
@@ -298,7 +307,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         else:
             vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
                                               ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
-            if pelo_portico is not None:          # D-379: envoltória, como o VGESFS do TQS
+            if pelo_portico is not None:          # D-379: opção envoltória (o padrão é o pórtico, como o TQS)
                 vp.esforco = envoltoria_grelha_portico(vp.esforco, pelo_portico)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
@@ -333,6 +342,22 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         return
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        _fissuracao(projeto, edificio, v, vp)
+
+
+def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:
+    """Passo 6 (ELS, D-287): abertura de fissuras de 17.3.3.2 com o momento da combinação frequente e as barras da
+    armação (`fissuracao.verificar_fissuracao`, testada em test_vigas_v4b2_fissuracao.py); wk,lim da Tabela 13.4 pela
+    CAA do projeto. Conta por seção, sem grelha: vai junto do ELU (serve também ao processamento global)."""
+    from estructo.vigas import els
+    from estructo.vigas import fissuracao as fs
+    caa = getattr(edificio, "caa_projeto", "II")
+    try:
+        vp.fissuracao = fs.verificar_fissuracao(vp.dimensionamento, vp.armacao, vp.esforco,
+                                                fs.ParametrosServico(caa=caa if caa in els.CAA else "II"),
+                                                parametros_armacao(projeto, edificio, viga))
+    except (ValueError, KeyError, ZeroDivisionError) as erro:      # ELS que não fecha não desfaz o ELU
+        vp.avisos.append(f"abertura de fissuras não verificada ({erro})")
 
 
 def _tem_torcao(esforco: EsforcoViga) -> bool:

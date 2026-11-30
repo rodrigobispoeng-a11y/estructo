@@ -332,12 +332,17 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
 TOL_FUNDO = 1e-3        # m: fundos de viga a menos de 1 mm contam como alinhados (PLA-49)
 
 
+TOL_COLINEAR = 5e-4     # m: T.4g, a ponta encostada na face de uma viga fora de esquadro (EST-ENC-CIRCULAR, 0,5 mm)
+
+
 def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO,
-                     tol: float = 1e-6) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
+                     tol: float = 1e-6, tol_colinear: float = TOL_COLINEAR) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
     """Linhas do contorno de cada viga que a planta desenha (pedido do Eng. Rodrigo de 09/11/2026, PLA-49): no encontro
     em L ou T, a linha entre duas vigas some quando as faces inferiores estão alinhadas (mesmo fundo, a menos de
     `tol_fundo`); com fundo diferente (altura ou desnível) a linha fica, mostrando o degrau. Uma aresta perde o
-    trecho que coincide com uma aresta de outra viga de mesmo fundo (colinear e sobreposto)."""
+    trecho que coincide com uma aresta de outra viga de mesmo fundo (colinear a até `tol_colinear` e sobreposto). T.4g:
+    a ponta de uma viga que encosta na face de outra fora de esquadro (V211/V212, 1,9 cm em 4,68 m) fica a até 0,5 mm
+    da face nos 12 cm da ponta; o TQS não desenha essa linha."""
     def lados(aneis):
         return [(r[k], r[(k + 1) % len(r)]) for r in aneis for k in range(len(r))]
     todos = {ident: lados(cs) for ident, cs in contornos.items()}
@@ -357,7 +362,7 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
             for c, d in outros:
                 dc = (c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]
                 dd = (d[0] - a[0]) * u[1] - (d[1] - a[1]) * u[0]
-                if abs(dc) > tol or abs(dd) > tol:
+                if abs(dc) > tol_colinear or abs(dd) > tol_colinear:
                     continue                                   # não é colinear
                 tc = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1]
                 td = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]
@@ -394,6 +399,32 @@ def _alcance(faixa: Sequence[Ponto], p: Ponto, u: Ponto, direcao: Ponto) -> floa
     if abs(u[0] * direcao[1] - u[1] * direcao[0]) < 0.1:
         return 0.0
     return max(0.0, max((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in faixa))
+
+
+def _alcance_faces(faixa: Sequence[Ponto], a2: Ponto, b2: Ponto, p: Ponto, u: Ponto, direcao: Ponto) -> float:
+    """Até onde, a partir de p e na direção u, vai a face de fora do trecho a2→b2 da outra viga: a interseção do raio
+    com as retas das faces longas da faixa dele (as paralelas ao trecho). EST-ENC-CANTOS (TQS V26, 29/11/2026): com a
+    outra viga fora de esquadro (2,7 cm em 6,70 m), a ponta para na face dela no encontro; pelos cantos da faixa inteira
+    (`_alcance`) a ponta ia até o canto do outro extremo da outra viga (2,7 cm além). Trecho quase paralelo: nada."""
+    if abs(u[0] * direcao[1] - u[1] * direcao[0]) < 0.1:
+        return 0.0
+    d = _unitario(a2, b2)
+    melhor = None
+    n = len(faixa)
+    for k in range(n):
+        c, e = faixa[k], faixa[(k + 1) % n]
+        comp = math.dist(c, e)
+        if comp <= pg.TOL or abs((e[0] - c[0]) * d[1] - (e[1] - c[1]) * d[0]) / comp > 0.01:
+            continue                                     # só as faces longas, paralelas ao trecho
+        w = ((e[0] - c[0]) / comp, (e[1] - c[1]) / comp)
+        det = u[0] * w[1] - u[1] * w[0]
+        if abs(det) < 1e-12:
+            continue
+        t = ((c[0] - p[0]) * w[1] - (c[1] - p[1]) * w[0]) / det     # p + t·u na reta da face
+        melhor = t if melhor is None else max(melhor, t)
+    if melhor is None:
+        return _alcance(faixa, p, u, direcao)
+    return max(0.0, melhor)
 
 
 ALCANCE_MAXIMO_APOIO = 1.0      # m: J.15e, até onde a ponta se estica para encostar no apoio (pilar ou viga)
@@ -447,6 +478,14 @@ def encostar_no_apoio(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto, apoio: Seq
     return tuple(saida)
 
 
+def _mais_alta(alt_x, alt_y) -> bool:
+    """A faixa de altura (fundo, topo) de x contém a de y e é maior: x é a viga mais alta do encontro."""
+    (fx, tx), (fy, ty) = alt_x, alt_y
+    x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+    y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+    return x_contem and not y_contem
+
+
 def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                              apoios: dict[str, set[str]] | None = None) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
     """Acabamento dos encontros de vigas sem pilar em planta (pedido do Eng. Rodrigo de 09/11/2026, com o recorte
@@ -455,9 +494,10 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     - canto em L (ponta com ponta) e vértice da própria polilinha: cada trecho se estica até a face de fora do outro,
       e o canto de fora fica fechado (sem o dente de b/2 × b/2);
     - os trechos da mesma viga viram um contorno só (sem linha interna nos vértices);
-    - a viga de prioridade menor perde a parte coberta pela outra: em T, a que chega para na face da que segue; no
-      L, ganha a que contém a outra em altura e, com a mesma altura, a primeira na ordem dos IDs (como no 3D,
-      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) ficam como estão;
+    - a viga de prioridade menor perde a parte coberta pela outra: em qualquer encontro ganha a que contém a outra em
+      altura (a mais alta), como a fôrma do TQS (29/11/2026); com a mesma altura, em T a que chega para na face da
+      que segue, no L e no X ganha a viga de apoio do J.2c e, sem escolha, a primeira na ordem dos IDs (como no 3D,
+      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) seguem a mesma regra da altura igual;
     - a seção dos `pilares` (contornos em planta; a planta passa só os que passam ou morrem no nível) corta as
       vigas: pilar > viga, como no 3D. Viga toda coberta fica com o desenho de antes (o recorte vazio não apaga).
 
@@ -471,7 +511,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             pontas[ident] = [(eixo[0], _unitario(eixo[0], eixo[1])), (eixo[-1], _unitario(eixo[-1], eixo[-2]))]
     esticadas: dict[str, list[tuple[Ponto, ...]]] = {}
     recebe: dict[str, set[str]] = {}            # id → vigas que chegam nela em T (ela ganha)
-    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) em qualquer encontro
+    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) no L e no X (no T, a que segue)
         for outro in ids:
             recebe.setdefault(outro, set()).add(ident)
     originais = {ident: _caixa_de(faixas) for ident, _e, faixas, _alt in vigas}   # pré-filtro (desempenho)
@@ -503,30 +543,38 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                     toca = [j for j, (q, _u) in enumerate(pontas.get(outro, ())) if math.dist(ponta, q) <= TOL_NO]
                     if toca:                                      # L: até a face de fora do trecho que chega
                         j = 0 if toca[0] == 0 else len(faixas2) - 1
-                        alc = _alcance(faixas2[j], ponta, u, pontas[outro][toca[0]][1])
+                        trechos2 = [(c, d) for c, d in zip(eixo2, eixo2[1:]) if math.dist(c, d) > pg.TOL]
+                        if len(trechos2) == len(faixas2):
+                            alc = _alcance_faces(faixas2[j], *trechos2[j], ponta, u, pontas[outro][toca[0]][1])
+                        else:
+                            alc = _alcance(faixas2[j], ponta, u, pontas[outro][toca[0]][1])
                         if primeiro:
                             ini = max(ini, alc)
                         else:
                             fim = max(fim, alc)
                     elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
-                        if ident not in (apoios or {}).get(outro, set()):   # sem escolha contrária (J.2c)
-                            recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
-                            # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        # T como a fôrma do TQS (29/11/2026, edifícios de teste EST-ENC-T sem edição): a mais alta fica
+                        # inteira. A que chega mais alta vai até a face de fora da que segue e a corta; senão, a que
+                        # segue recebe e a que chega para na face dela, sem depender de quem apoia em quem (J.2c). O
+                        # apoio escolhido continua valendo no cálculo (`apoios_da_viga`); só o desenho muda
+                        trechos2 = list(zip(eixo2, eixo2[1:]))
+                        j = next((t for t, (c, d) in enumerate(trechos2)
+                                  if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        if _mais_alta(_alt, _a2):
+                            recebe.setdefault(ident, set()).add(outro)
+                            recebe.get(outro, set()).discard(ident)
                             if j is not None and j < len(faixas2):
-                                encostar.setdefault((k, primeiro), []).append(faixas2[j])
-                        else:                                     # J.2c: a que segue apoia nesta: esta atravessa
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
-                            if j is not None and j < len(faixas2):
-                                alc = _alcance(faixas2[j], ponta, u, _unitario(*trechos2[j]))
+                                alc = _alcance_faces(faixas2[j], *trechos2[j], ponta, u, _unitario(*trechos2[j]))
                                 if primeiro:
                                     ini = max(ini, alc)
                                 else:
                                     fim = max(fim, alc)
+                            continue
+                        recebe.setdefault(outro, set()).add(ident)
+                        recebe.get(ident, set()).discard(outro)
+                        # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
+                        if j is not None and j < len(faixas2):
+                            encostar.setdefault((k, primeiro), []).append(faixas2[j])
             nova = _prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0))
             # J.15e: ponta apoiada em pilar (dentro dele ou a até DISTANCIA_APOIO_PILAR da seção) ou chegando em T
             # numa viga: cada canto da ponta encosta no apoio
@@ -550,17 +598,23 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     caixas = {ident: _caixa_de(cs) for ident, cs in esticadas.items()}
 
     def ganha(x: str, y: str) -> bool:
-        """x corta y no desenho."""
+        """x corta y no desenho. A viga que contém a outra em altura (a mais alta) fica inteira em qualquer encontro,
+        T, L ou X, como a fôrma do TQS (edifícios de teste EST-ENC-T e EST-ENC-CANTOS processados no TQS V26 sem
+        edição, 29/11/2026: no T em que a que chega é mais alta, o TQS a desenha inteira e corta a que segue; no L,
+        o canto fica com a mais alta, sem depender de quem apoia em quem). Com a mesma altura (ou faixas que não se
+        contêm), vale a regra de antes: no T a que segue, no L e no X o apoio do J.2c, depois a ordem dos IDs."""
+        (fx, tx), (fy, ty) = alturas[x], alturas[y]
+        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+        if x_contem != y_contem:
+            return x_contem
         if y in recebe.get(x, set()):
             return True
         if x in recebe.get(y, set()):
             return False
-        (fx, tx), (fy, ty) = alturas[x], alturas[y]
-        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
-        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
         if x_contem and y_contem:
             return posicao[x] < posicao[y]
-        return x_contem
+        return False
 
     def inteiro(c):
         return [(round(x * ESCALA), round(y * ESCALA)) for x, y in c]
@@ -580,11 +634,74 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             resultado = pc.Execute(tipo, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
         except pyclipper.ClipperException:
             continue
-        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for r in resultado]
+        if cortes:
+            resultado = _sem_lascas(resultado)
+        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for f in resultado for r in _sem_fendas(f)]
         aneis = [r for r in aneis if len(r) >= 3 and abs(pg.area_assinada(r)) > 1e-8]
         if aneis:
             saida[ident] = tuple(aneis)
     return saida
+
+
+LASCA_MAXIMA = 1e-3   # m: tira do recorte mais fina que isto (a tolerância de desenho do TQS, D-798) é descartada
+
+
+def _sem_lascas(caminhos):
+    """T.4h (EST-ENC-CANTOS, célula A): a face fora de esquadro de uma viga cruza a ponta reta da outra e o recorte
+    deixa lascas de décimos de milímetro (o triângulo entre x = −0,0596 e −0,0604 ao longo dos 19 cm da ponta) que viram
+    traços que o TQS não desenha. Abertura morfológica (encolhe e cresce de LASCA_MAXIMA/2, cantos em esquadro): some o
+    que é mais fino que LASCA_MAXIMA, o resto volta ao contorno de antes. Só quando houve recorte."""
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA
+    d = LASCA_MAXIMA / 2 * ESCALA
+    of = pyclipper.PyclipperOffset(miter_limit=50.0)
+    of.AddPaths(caminhos, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    menor = of.Execute(-d)
+    if not menor:
+        return []
+    of = pyclipper.PyclipperOffset(miter_limit=50.0)
+    of.AddPaths(menor, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    aberto = of.Execute(d)
+    # volta aos vértices de antes: cada vértice da abertura que fica a até 2 unidades de um vértice original vira ele
+    originais = [q for c in caminhos for q in c]
+    if not originais:
+        return aberto
+
+    def encaixar(p):
+        q = min(originais, key=lambda o: (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2)
+        return q if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= 4 * d * d else p
+    encaixados = [[encaixar(p) for p in c] for c in aberto]
+    if {tuple(p) for c in encaixados for p in c} == {tuple(q) for q in originais}:
+        return caminhos          # nada a tirar: mantém os anéis e a ordem do Clipper
+    return encaixados
+
+
+def _sem_fendas(anel: Sequence) -> list[list]:
+    """Separa a fenda que o Clipper deixa quando o pilar fica dentro da viga, num vértice da polilinha (a ida e a volta
+    pela mesma aresta, A→B … B→A, levando ao furo do pilar): o anel de fora sem a fenda e o furo à parte.
+    EST-ENC-CIRCULAR (TQS V26, 29/11/2026): viga 45/30 sobre pilar 19 × 30 e circular Ø30; o TQS desenha a viga
+    contínua, e a fenda aparecia como um traço atravessado na viga, do pilar até a face. Coordenadas inteiras do
+    Clipper: a comparação é exata."""
+    pilha, saida = [list(anel)], []
+    while pilha:
+        r = pilha.pop()
+        n = len(r)
+        achou = None
+        arestas = {(tuple(r[i]), tuple(r[(i + 1) % n])): i for i in range(n)}
+        for i in range(n):
+            j = arestas.get((tuple(r[(i + 1) % n]), tuple(r[i])))
+            if j is not None and j != i:
+                achou = (min(i, j), max(i, j))
+                break
+        if achou is None:
+            saida.append(r)
+            continue
+        i, j = achou                      # r[i]→r[i+1] e r[j]→r[j+1] = r[i+1]→r[i]
+        r = r[i:] + r[:i]                 # a fenda começa no índice 0: r[0]=A, r[1]=B, r[j]=B, r[j+1]=A
+        j -= i
+        pilha.append([r[0]] + r[j + 2:])  # o anel de fora, sem A→B…B→A
+        pilha.append(r[1:j])              # o furo, de B até antes de voltar a B
+    return [r for r in saida if len(r) >= 3]
 
 
 def _lado_comum(f1, f2) -> bool:

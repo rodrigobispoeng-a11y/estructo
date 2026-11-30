@@ -156,3 +156,17 @@ def test_divisa_entre_lajes_sem_viga_nao_conta():
     n, msgs = _bordas(bordas, com_l2=True)
     assert n == 2
     assert msgs == [], msgs
+
+
+def test_viga_desenhada_em_dois_contornos_esconde_a_borda_inteira():
+    # Guilherme-Anna (FOR0004): a planta parte a viga nos encontros (um contorno por pedaço). A borda de cima da L1
+    # (y = 0, de 0,10 a 3,90) fica sob os dois pedaços da V1 (0,10 a 1,50 e 1,50 a 3,90): nada a conferir ali. Só com o
+    # primeiro contorno, sobrariam 240 cm «só no Estructo».
+    meia_a = ((0.1, -0.1), (1.5, -0.1), (1.5, 0.1), (0.1, 0.1))
+    meia_b = ((1.5, -0.1), (3.9, -0.1), (3.9, 0.1), (1.5, 0.1))
+    figs = [Figura("p1", "Pilar", "P1", (P1,)), Figura("p2", "Pilar", "P2", (P2,)),
+            Figura("v1", "Viga", "V1", (meia_a, meia_b)), Figura("l1", "Laje", "L1", (L1,))]
+    formas = fd.FormasTQS((), (), linhas=tuple(BORDAS), bordas=tuple(BORDAS))
+    saida = []
+    assert fd._bordas_das_lajes(figs, formas, fd.TOLERANCIA_M, {}, saida) == 1
+    assert saida == [], [d.mensagem for d in saida]

@@ -28,6 +28,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.cotas import largura_do_texto_mm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import FONTE_FERRO, FORMATO_LAJE, Ferro
+from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
 from estructo.modelo.elementos import DesenhoPlanta
@@ -492,7 +493,7 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
     from estructo.desenho import ferro_desenho as fd
     mm = escala / 1000.0
     regioes = [o.ferro for o in objetos if o.ferro is not None and o.ferro.vao_chamada == 0.0
-               and o.ferro.meio_chamada is not None]
+               and o.ferro.meio_chamada is not None and not getattr(o.ferro, "faixa_estreita", False)]
     def caixa(q):
         return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
 
@@ -941,6 +942,7 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
 
 
 TITULO_BORDA_LIVRE = "BORDA LIVRE"
+U_CHAMADA_MM = 8.0                   # mm de papel da ponta do U até a base da chamada, fora da laje
 ESCALA_DETALHE_BORDA = 25            # como os croquis dos estribos e o reforço do shaft
 
 
@@ -975,8 +977,11 @@ def _croqui_borda_livre(croquis: dict, lp, pos, marcas: dict) -> None:
         if mu is not None and mu not in croquis[mb][4]:
             croquis[mb][4].append(mu)
         return
+    # L.10n7b (D-507): o U curto da maciça (grampo) tem a aba de cima com comprimento próprio; o negativo da nervurada
+    # segue além do corte (0)
+    topo = u.trechos[1] if u.papel == am.PAPEL_U_BORDA_LIVRE else 0
     croquis[mb] = (lp.painel.h, perna, volta, pos.bitola, [mu] if mu is not None else [], pos.quantidade,
-                   pos.comprimento_cm)
+                   pos.comprimento_cm, topo)
 
 
 def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, x0: float) -> None:
@@ -995,8 +1000,10 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
     objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{ESCALA_DETALHE_BORDA})",
                           (x0, y_topo - (TITULO_MM + 2.2 * ESCALA_MM) * mm), ESCALA_MM))
     topo = y_topo - (TITULO_MM + 2.2 * ESCALA_MM + 6.0) * mm
+    if any(v[7] for v in croquis.values()):  # L.10n7b: o grampo leva a aba de cima cotada: uma linha a mais
+        topo -= 1.6 * alt * mm
     x = x0 + 4.0 * mm
-    for mb, (h, perna, volta, phi, mu, qtd, c_cm) in sorted(croquis.items()):
+    for mb, (h, perna, volta, phi, mu, qtd, c_cm, aba_topo) in sorted(croquis.items()):
         c = (h - perna / 100.0) / 2                                 # cobrimento: perna = h − 2c
         larg = volta / 100.0 + 0.25                                 # o corte mostra o retorno e mais 25 cm de laje
         desc = f"{qtd} N{mb} ø {texto_bitola(phi)} C={c_cm}"
@@ -1007,7 +1014,8 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
         Q = lambda u, v: (xd - u * amp, oy + v * amp)                # u: da face para dentro; v: de baixo para cima
         objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva(
             "Polilinha", [(xd - L, oy + h * amp), Q(0, h), Q(0, 0), (xd - L, oy)])))
-        U = [(xd - L, Q(0, h - c)[1]), Q(c, h - c), Q(c, c), Q(c + volta / 100.0, c)]
+        inicio = Q(c + aba_topo / 100.0, h - c) if aba_topo else (xd - L, Q(0, h - c)[1])
+        U = [inicio, Q(c, h - c), Q(c, c), Q(c + volta / 100.0, c)]
         objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=Primitiva("Polilinha", U)))
         r = max(phi / 1000.0 * amp, 0.4 * mm)
         for v in (h - c - phi / 2000.0 - r / amp, c + phi / 2000.0 + r / amp):
@@ -1021,10 +1029,17 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
         w = largura_do_texto(t, alt) * mm
         xm = (Q(c, 0)[0] + Q(c + volta / 100.0, 0)[0]) / 2
         objetos.append(_texto(N_FERRO, t, (xm - w / 2, oy - af - alt * mm), alt))
+        sobe = 0.0
+        if aba_topo:                    # a aba de cima do grampo, cotada em cima dela, fora do corte
+            t = f"{aba_topo}"
+            w = largura_do_texto(t, alt) * mm
+            xm = (Q(c, 0)[0] + Q(c + aba_topo / 100.0, 0)[0]) / 2
+            objetos.append(_texto(N_FERRO, t, (xm - w / 2, oy + h * amp + af), alt))
+            sobe = 1.6 * alt * mm
         if mu:
             t = ", ".join(f"N{m}" for m in sorted(mu)) + " (U)"
             w = largura_do_texto(t, alt) * mm
-            objetos.append(_texto(N_FERRO, t, (xd - L / 2 - w / 2, oy + h * amp + af), alt))
+            objetos.append(_texto(N_FERRO, t, (xd - L / 2 - w / 2, oy + h * amp + af + sobe), alt))
         objetos.append(_texto(N_FERRO, desc, (xd - L / 2 - w_desc / 2, oy - 2 * af - 2.6 * alt * mm), alt))
         x = xd + 4 * alt * mm + AFASTA_DETALHE_MM * mm
 
@@ -1180,7 +1195,7 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_text
         _colocar_rotulo(objetos, g, escolha, mm)
 
 
-def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
+def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
     """A barra representativa da faixa: trecho reto na planta e as dobras rebatidas (perpendiculares à barra, no
     sentido fixo do TQS), e a faixa de distribuição de face a face cruzando a barra."""
     (xa, ya), (xb, yb) = faixa.eixo
@@ -1242,7 +1257,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
-    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG):
+    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR) or getattr(faixa, "parcial", False):
         # região maciça da nervurada (fatia 8, D-502): a faixa só na largura da região, onde `armar_regioes` a pôs
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
@@ -1259,10 +1274,32 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
               chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
-    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG):
+    if pos.papel == am.PAPEL_U_BORDA_LIVRE:
+        # L.10n7b (D-507): o U curto da borda livre da maciça: a chamada numa linha fora da laje, além da borda, com
+        # linha de chamada até a ponta do U; os comprimentos (perna e abas de poucos cm, que se sobrepunham) só no
+        # detalhe típico «BORDA LIVRE»
+        from estructo.desenho import ferro_desenho as fd
+        mm = escala / 1000.0
+        alt = fd._altura("texto.corrente")
+        (pa_, pb_) = ((xa, ya), (xb, yb))
+        ponta, outra_p = (pb_, pa_) if pos.retornos[1] else (pa_, pb_)
+        if d == "y":
+            acima = ponta[1] > outra_p[1]
+            ey = ponta[1] + U_CHAMADA_MM * mm if acima else ponta[1] - (U_CHAMADA_MM + alt) * mm
+            f.chamada_externa, f.alinhamento_chamada_externa = [ponta[0], ey], 0.5
+        else:
+            esq = ponta[0] < outra_p[0]
+            f.chamada_externa = [ponta[0] - U_CHAMADA_MM * mm if esq else ponta[0] + (U_CHAMADA_MM + alt) * mm,
+                                 ponta[1]]
+            f.angulo_chamada_externa, f.alinhamento_chamada_externa = math.pi / 2, 0.5
+        f.medidas_na_planta = False
+    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR):
         # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
         f.vao_chamada = 0.0
         f.meio_chamada = f.meio_reta = [xa + 0.75 * (xb - xa), ya + 0.75 * (yb - ya)]
+        # L.7c1: a chamada das faixas sobre os pilares é posicionada em conjunto no fim (`_posicionar_chamadas_das_
+        # faixas_estreitas`): as faixas de 35 cm ficam a 7 mm umas das outras em 1:50
+        f.faixa_estreita = pos.papel == dm.NEGATIVA_PILAR
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
         # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
@@ -1462,6 +1499,338 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
         f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
 
 
+def _caixa_do_texto(t, mm):
+    """Retângulo (x0, y0, x1, y1) em m de um texto da planta de lajes (inserção no meio da base, `ferro_desenho`)."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    (px, py), alt = t.pontos[0], float(t.altura_texto)
+    w, h = largura_do_texto(t.texto, alt) * mm, alt * mm
+    ux, uy = math.cos(t.angulo or 0.0), math.sin(t.angulo or 0.0)
+    nx, ny = -uy, ux
+    xs = [px - ux * w / 2, px + ux * w / 2, px - ux * w / 2 + nx * h, px + ux * w / 2 + nx * h]
+    ys = [py - uy * w / 2, py + uy * w / 2, py - uy * w / 2 + ny * h, py + uy * w / 2 + ny * h]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _segmento_corta_caixa(p, q, cx) -> bool:
+    """O segmento p–q passa dentro do retângulo `cx` (Liang–Barsky)."""
+    x0, y0, x1, y1 = cx
+    t0, t1 = 0.0, 1.0
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    for pp, qq in ((-dx, p[0] - x0), (dx, x1 - p[0]), (-dy, p[1] - y0), (dy, y1 - p[1])):
+        if abs(pp) < 1e-15:
+            if qq < 0:
+                return False
+            continue
+        r = qq / pp
+        if pp < 0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return False
+    return True
+
+
+def _caixas_se_tocam(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+FOLGA_CHAMADA_ESTREITA_MM = 0.6
+PASSADAS_FAIXAS_ESTREITAS = 2
+PESO_TEXTO_SOBRE_TEXTO = 20     # texto sobre texto é pior que texto sobre linha (uma linha = 1)
+LINHA_DE_CHAMADA_MAX_MM = 25.0   # linha de chamada mais longa aceita para a chamada fora da barra (1,25 m em 1:50)     # papel livre em volta da chamada das faixas estreitas
+
+
+def _geometria_desenhada(rep, mm):
+    """(segmentos, caixas de texto) de uma `ferro_desenho.Representacao` (eixo, faixa, setas e textos)."""
+    segs, caixas = [], []
+    for pr in list(rep.eixo) + list(rep.faixa):
+        tipo = getattr(pr, "tipo", "")
+        if tipo in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            pts = [tuple(map(float, q)) for q in pr.pontos]
+            segs += [(p, q) for p, q in zip(pts, pts[1:]) if math.dist(p, q) > 1e-12]
+    caixas += [_caixa_do_texto(t, mm) for t in rep.textos if t.texto]
+    return segs, caixas
+
+
+def _cortes(segs, cx) -> int:
+    """Quantos segmentos (array n×4: x0, y0, x1, y1) passam dentro do retângulo `cx` (Liang–Barsky vetorizado)."""
+    import numpy as np
+    if len(segs) == 0:
+        return 0
+    x0, y0, x1, y1 = cx
+    px, py, dx, dy = segs[:, 0], segs[:, 1], segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1]
+    t0 = np.zeros(len(segs))
+    t1 = np.ones(len(segs))
+    ok = np.ones(len(segs), dtype=bool)
+    for pp, qq in ((-dx, px - x0), (dx, x1 - px), (-dy, py - y0), (dy, y1 - py)):
+        par = np.abs(pp) < 1e-15
+        ok &= ~(par & (qq < 0))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            r = np.where(par, 0.0, qq / np.where(par, 1.0, pp))
+        t0 = np.where(~par & (pp < 0), np.maximum(t0, r), t0)
+        t1 = np.where(~par & (pp > 0), np.minimum(t1, r), t1)
+    return int(np.count_nonzero(ok & (t0 <= t1)))
+
+
+def _toques(caixas, cx) -> int:
+    """Quantas caixas (array m×4) tocam o retângulo `cx`."""
+    import numpy as np
+    if len(caixas) == 0:
+        return 0
+    return int(np.count_nonzero((caixas[:, 0] < cx[2]) & (cx[0] < caixas[:, 2]) & (caixas[:, 1] < cx[3])
+                                & (cx[1] < caixas[:, 3])))
+
+
+def _segmento_em_caixas(seg, caixas) -> int:
+    """Quantas caixas (array m×4) o segmento atravessa."""
+    import numpy as np
+    if len(caixas) == 0:
+        return 0
+    (px, py), (qx, qy) = seg
+    dx, dy = qx - px, qy - py
+    t0 = np.zeros(len(caixas))
+    t1 = np.ones(len(caixas))
+    ok = np.ones(len(caixas), dtype=bool)
+    for pp, qq in ((-dx, px - caixas[:, 0]), (dx, caixas[:, 2] - px), (-dy, py - caixas[:, 1]), (dy, caixas[:, 3] - py)):
+        if abs(pp) < 1e-15:
+            ok &= qq >= 0
+            continue
+        r = qq / pp
+        if pp < 0:
+            t0 = np.maximum(t0, r)
+        else:
+            t1 = np.minimum(t1, r)
+    return int(np.count_nonzero(ok & (t0 <= t1)))
+
+
+def _posicionar_chamadas_das_faixas_estreitas(objetos, mm) -> None:
+    """L.7c1 (laje lisa, faixas de 35 cm sobre os pilares, 7 mm em 1:50): cada faixa escolhe em conjunto com as
+    outras, pela regra geral de que o texto fica afastado das linhas de ferro e de cota e dos outros textos (regras de
+    desenho técnico, 20/11 e 22/11/2026; pedido de 29/11/2026: nenhum texto cruzando linha):
+    - a barra representativa: uma das barras da faixa (a atual ou 5 posições entre a primeira e a última);
+    - a chamada: numa linha (1,5 + 2 mm cabem entre duas barras vizinhas) ou em duas, ao longo do trecho reto (até 1/4
+      do texto além da ponta);
+    - a linha da distribuição e a largura «(25)» dela, ao longo do trecho reto.
+    Custo: as linhas que cada texto da faixa cruza (também as dela), os textos que ele toca (peso 20) e os textos dos
+    outros que as linhas dela cruzam. Duas passadas, cada faixa escolhendo com as outras fixas; a geometria de cada
+    opção é a do desenho (`ferro_desenho.representacao`) transladada."""
+    import numpy as np
+
+    from estructo.desenho import ferro_desenho as fd
+    ferros = [o.ferro for o in objetos if o.ferro is not None]
+    alvo = [f for f in ferros if getattr(f, "faixa_estreita", False) and f.faixa and len(f.pontos) >= 2]
+    if not alvo:
+        return
+    escala = mm * 1000.0
+    folga = FOLGA_CHAMADA_ESTREITA_MM * mm
+
+    def inflar(q):
+        return (q[0] - folga, q[1] - folga, q[2] + folga, q[3] + folga)
+
+    def arr(xs, n=4):
+        return np.array(xs, dtype=float).reshape(-1, n)
+
+    def segarr(segs):
+        return arr([[p[0], p[1], q[0], q[1]] for p, q in segs])
+    segs_fixos, caixas_fixas = [], []
+    for o in objetos:
+        pr = o.primitiva
+        if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            pts = [tuple(map(float, q)) for q in pr.pontos]
+            segs_fixos += list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if getattr(pr, "fechada", False) else [])
+        a = o.anotacao
+        if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
+            caixas_fixas.append(_caixa_do_texto(a, mm))
+    for g in ferros:
+        if g in alvo:
+            continue
+        try:
+            sg, cx = _geometria_desenhada(fd.representacao(g, escala, fd.FORMATO_LAJE), mm)
+        except Exception:           # noqa: BLE001 — ferro de outro formato: só o eixo
+            pts = [tuple(map(float, q)) for q in g.pontos]
+            sg, cx = list(zip(pts, pts[1:])), []
+        segs_fixos += sg
+        caixas_fixas += cx
+
+    def partes(f):
+        """(barra, linhas da faixa, caixas da chamada, caixas da largura da faixa) como desenhadas agora."""
+        rep = fd.representacao(f, escala, fd.FORMATO_LAJE)
+        barra = [s_ for pr in rep.eixo if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
+                 for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
+        lin = [s_ for pr in rep.faixa if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
+               for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
+        cham = [inflar(_caixa_do_texto(t, mm)) for t in rep.textos if t.texto and not t.texto.startswith("(")]
+        larg = [inflar(_caixa_do_texto(t, mm)) for t in rep.textos if t.texto and t.texto.startswith("(")]
+        return barra, lin, cham, larg
+    # a largura «(L)» da faixa estreita centrada na linha da distribuição (o recuo da faixa de laje a põe além da ponta
+    # direita, fora da faixa de 35 cm e sobre as barras da vizinha); com a linha junto da ponta da barra, o texto fica
+    # além da ponta, sem cruzar barra nenhuma
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt_f = fd._altura("texto.faixa")
+    for f in alvo:
+        f.recuo_texto_faixa_mm = 0.0
+        largura = math.dist(f.faixa[0], f.faixa[1]) / mm
+        texto = f"({round(math.dist(f.faixa[0], f.faixa[1]) * 100):d})"
+        f.recuo_texto_faixa_mm = (largura - largura_do_texto(texto, alt_f)) / 2 - fd.recuo_texto_faixa_laje_mm(f)
+    estado = {}
+    for f in alvo:
+        b_, l_, c_, w_ = partes(f)
+        estado[id(f)] = (b_ + l_, c_ + w_)
+
+    def configurar(f, v, c, duas, uf, lado=None):
+        if lado is not None:
+            f.lado_texto_faixa = lado
+        (a, b) = _reta(f)
+        horizontal = abs(a[1] - b[1]) < 1e-9
+        f.pontos = [[q[0], v] if horizontal else [v, q[1]] for q in f.pontos]
+        f.meio_chamada = f.meio_reta = [c, v] if horizontal else [v, c]
+        f.vao_chamada = 0.0 if duas else 1e9
+        ini, fim = f.faixa[0], f.faixa[1]
+        f.faixa = [[uf, ini[1]] if horizontal else [ini[0], uf], [uf, fim[1]] if horizontal else [fim[0], uf]] \
+            + list(f.faixa[2:])
+
+    for _passada in range(PASSADAS_FAIXAS_ESTREITAS):
+        for f in alvo:
+            (a, b) = _reta(f)
+            horizontal = abs(a[1] - b[1]) < 1e-9
+            k = 0 if horizontal else 1                  # coordenada ao longo da barra
+            lo, hi = sorted((a[k], b[k]))
+            v0 = a[1 - k]
+            uf0 = f.faixa[0][k]
+            c_ref = (lo + hi) / 2
+            t_a, t_b = sorted((f.faixa[0][1 - k], f.faixa[1][1 - k]))
+            reps = sorted({v0} | ({t_a + (t_b - t_a) * x for x in (0.0, 0.25, 0.5, 0.75, 1.0)} if t_b > t_a + 1e-9
+                                  else set()))
+            # a geometria de referência (v0, c_ref, uf0) com a chamada em uma e em duas linhas
+            base, larg0 = {}, {}
+            lado0 = getattr(f, "lado_texto_faixa", 1.0)
+            for duas in (False, True):
+                configurar(f, v0, c_ref, duas, uf0)
+                base[duas] = partes(f)
+            for lado in (1.0, -1.0):
+                configurar(f, v0, c_ref, False, uf0, lado)
+                larg0[lado] = partes(f)[3]
+            f.lado_texto_faixa = lado0
+            barra0, lin0 = base[False][0], base[False][1]
+
+            def mover_caixa(q, du, dv):
+                d = [0.0, 0.0]
+                d[k], d[1 - k] = du, dv
+                return (q[0] + d[0], q[1] + d[1], q[2] + d[0], q[3] + d[1])
+
+            def mover_seg(sg, du, dv):
+                d = [0.0, 0.0]
+                d[k], d[1 - k] = du, dv
+                return tuple((p[0] + d[0], p[1] + d[1]) for p in sg)
+            r = max(hi - lo, 1.0) + 0.06 * escala
+            zona = (min(a[0], b[0]) - r, min(a[1], b[1]) - r, max(a[0], b[0]) + r, max(a[1], b[1]) + r)
+            outros_s = segs_fixos + [s_ for g in alvo if g is not f for s_ in estado[id(g)][0]]
+            outros_c = caixas_fixas + [q for g in alvo if g is not f for q in estado[id(g)][1]]
+            O = segarr([s_ for s_ in outros_s if _caixas_se_tocam(
+                (min(s_[0][0], s_[1][0]) - 1e-9, min(s_[0][1], s_[1][1]) - 1e-9,
+                 max(s_[0][0], s_[1][0]) + 1e-9, max(s_[0][1], s_[1][1]) + 1e-9), zona)])
+            OB = arr([q for q in outros_c if _caixas_se_tocam(q, zona)])
+
+            def custo(v, c, duas, uf, lado=None):
+                lado = lado0 if lado is None else lado
+                barra = [mover_seg(s_, 0.0, v - v0) for s_ in barra0]
+                lin = [mover_seg(s_, uf - uf0, 0.0) for s_ in lin0]
+                cham = [mover_caixa(q, c - c_ref, v - v0) for q in base[duas][2]]
+                larg = [mover_caixa(q, uf - uf0, 0.0) for q in larg0[lado]]
+                proprias = segarr(barra + lin)
+                todos = np.vstack([O, proprias])
+                cx = cham + larg
+                n = 0
+                for i, q in enumerate(cx):
+                    n += _cortes(todos, q) + PESO_TEXTO_SOBRE_TEXTO * _toques(OB, q)
+                    n += PESO_TEXTO_SOBRE_TEXTO * sum(1 for j, w in enumerate(cx)
+                                                      if j != i and _caixas_se_tocam(q, w))
+                for s_ in barra + lin:
+                    n += _segmento_em_caixas(s_, OB)
+                return n
+            # a chamada pode sair da barra até 0,35 da largura dela (fica pelo menos 15 % sobre a barra); a linha da
+            # distribuição vai de uma ponta à outra da barra
+            w_ch = max((q[2 + k] - q[k] for q in base[False][2]), default=0.0)
+            cs = [lo - 0.35 * w_ch + (hi - lo + 0.7 * w_ch) * n / 32 for n in range(33)]
+            ufs = [lo + 0.01 + (hi - lo - 0.02) * n / 24 for n in range(25)]
+            melhor = None
+            for v in reps:
+                for duas in (False, True):
+                    # a chamada com a faixa onde está, depois a linha da distribuição com essa chamada
+                    cb = min(cs, key=lambda c: (custo(v, c, duas, uf0), abs(c - (lo + 0.75 * (hi - lo)))))
+                    for uf in [uf0] + ufs:
+                        for lado in (1.0, -1.0):
+                            chave = (custo(v, cb, duas, uf, lado), duas, abs(v - v0) > 1e-9, lado < 0,
+                                     abs(uf - lo - 0.12 * (hi - lo)))
+                            if melhor is None or chave < melhor[0]:
+                                melhor = (chave, (v, cb, duas, uf, lado))
+            configurar(f, *melhor[1])
+            b_, l_, c_, w_ = partes(f)
+            estado[id(f)] = (b_ + l_, c_ + w_)
+    _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, partes, inflar, mm)
+
+
+def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, partes, inflar, mm) -> None:
+    """Onde a chamada não achou lugar junto da barra sem cruzar linha nem tocar texto (faixas de 35 cm muito juntas),
+    ela vai para o lugar livre mais perto, numa linha, com linha de chamada até a ponta da barra (como as chamadas de
+    canto da L.10n5, `Ferro.chamada_externa`). A linha de chamada pode cruzar barras, mas não textos."""
+    import numpy as np
+
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt = fd._altura("texto.corrente")
+
+    def arr(xs):
+        return np.array(xs, dtype=float).reshape(-1, 4)
+    for f in alvo:
+        b_, l_, cham, larg = partes(f)
+        outros_s = segs_fixos + [s_ for g in alvo if g is not f for s_ in estado[id(g)][0]] + b_ + l_
+        outros_c = caixas_fixas + [q for g in alvo if g is not f for q in estado[id(g)][1]] + larg
+        O = arr([[p[0], p[1], q[0], q[1]] for p, q in outros_s])
+        OB = arr(outros_c)
+        if all(_cortes(O, q) == 0 and _toques(OB, q) == 0 for q in cham):
+            continue
+        (a, b) = _reta(f)
+        horizontal = abs(a[1] - b[1]) < 1e-9
+        texto = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
+        w, h = largura_do_texto(texto, alt) * mm, alt * mm
+        melhor = None
+        k = 0 if horizontal else 1
+        lo, hi = sorted((a[k], b[k]))
+        v = a[1 - k]
+        for du in np.arange(lo - w - 1.0, hi + w + 1.0, 0.1):
+            for dv in np.arange(-1.5, 1.5001, 0.05):
+                if horizontal:
+                    ex, ey = float(du), float(v + dv)
+                else:
+                    ex, ey = float(v + dv), float(du)
+                alvo_p = min((a, b), key=lambda q: math.dist(q, (ex, ey)))
+                if horizontal:
+                    ax = 0.0 if alvo_p[0] < ex else 1.0
+                    caixa = (ex, ey, ex + w, ey + h) if ax == 0.0 else (ex - w, ey, ex, ey + h)
+                    ini = (ex - 0.5 * mm, ey + h / 2) if ax == 0.0 else (ex + 0.5 * mm, ey + h / 2)
+                else:
+                    ax = 0.0 if alvo_p[1] < ey else 1.0
+                    caixa = (ex - h, ey, ex, ey + w) if ax == 0.0 else (ex - h, ey - w, ex, ey)
+                    ini = (ex - h / 2, ey - 0.5 * mm) if ax == 0.0 else (ex - h / 2, ey + 0.5 * mm)
+                cx = inflar(caixa)
+                if _cortes(O, cx) or _toques(OB, cx) or _segmento_em_caixas((ini, alvo_p), OB):
+                    continue
+                n = math.dist(ini, alvo_p)
+                if n > LINHA_DE_CHAMADA_MAX_MM * mm:
+                    continue
+                if melhor is None or n < melhor[0]:
+                    melhor = (n, [ex, ey], ax)
+        if melhor is None:
+            continue
+        f.chamada_externa = melhor[1]
+        f.angulo_chamada_externa = 0.0 if horizontal else math.pi / 2
+        f.alinhamento_chamada_externa = melhor[2]
+        b_, l_, cham, larg = partes(f)
+        estado[id(f)] = (b_ + l_, cham + larg)
+
+
 def _laje_3d(lp, edificio=None) -> dict:
     """Geometria da laje para o 3D (frente «Detalhe de armadura em 3D», P.4e3d2c): o retângulo dos eixos, a espessura,
     o cobrimento, a direção principal (a camada de baixo, d1 do dimensionamento) e a largura das vigas de cada lado."""
@@ -1607,7 +1976,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 hd = h_dobra
                 if pos.papel == dm.NEGATIVA_BORDA and faixa.lado in ("x1", "y1"):   # negativo: [viga, reta, laje] a partir
                     hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
-                ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave]))
+                ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave], escala))
                 objetos.append(ob)
                 if pos.papel == nv.PAPEL_BORDA_LIVRE:
                     _croqui_borda_livre(croquis_borda, lp, pos, marcas)
@@ -1652,6 +2021,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _afastar_textos_das_faixas_dos_titulos([o.ferro for o in objetos if o.ferro is not None],
                                            [o.anotacao for o in objetos if o.nivel == N_ROTULO and o.anotacao], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
+    _posicionar_chamadas_das_faixas_estreitas(objetos, mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     _posicionar_chamadas_dos_estribos(objetos, escala, processadas)
     _posicionar_chamadas_das_regioes(objetos, escala)
@@ -1686,9 +2056,10 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     return doc
 
 
-def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None) -> tuple[list, list[str]]:
     """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
-    grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário."""
+    grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário. `calculadas`:
+    {id do pavimento: `lajes.processamento.ProcessamentoLajes`}, preenchido para os Relatórios (R.4, 29/11/2026)."""
     from estructo import criterios as cr
     from estructo.lajes import processamento as lpr
     from estructo.desenho.montagem import chave_natural
@@ -1706,6 +2077,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
         except Exception as erro:          # grelha que não monta: o pavimento fica de fora, com aviso
             avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
             continue
+        if calculadas is not None:
+            calculadas[pav.id] = res
         boas = []
         for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
             if not lp.ok:

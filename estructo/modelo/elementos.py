@@ -358,7 +358,7 @@ class Pilar:
     base_articulada_portico: bool = False  # solta os giros em torno de X e de Y na base
     mola_base_horizontal: float | None = None   # kN/m, translação em X e em Y
     mola_base_torcao: float | None = None       # kN·m/rad, giro em torno de Z
-    # S.11h (Eng. Rodrigo, 30/11/2026): giros em torno de X e de Y na base (o .POR do TQS do Mod-Padrão tem 100 tf·m/rad
+    # S.11h (Eng. Rodrigo, 30/11/2026): giros em torno de X e de Y na base (o .POR do TQS do Mod-Padrão tem mola pequena
     # nos pilares das fachadas); None = critério do pórtico; 0 = restrito; a base articulada vale sobre a mola
     mola_base_rotacao: float | None = None      # kN·m/rad
     puncao_obrigatoria: bool = False

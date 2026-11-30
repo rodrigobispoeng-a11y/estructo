@@ -49,3 +49,33 @@ def test_arquivos_gerados_estao_em_dia():
     gravado = json.loads((RAIZ / "docs" / "validacao" / "blocos-d247" / "resultados.json").read_text(encoding="utf-8"))
     atual = [ferr._resultado(cid, b, esf) for cid, _d, b, esf in ferr.casos()]
     assert gravado["resultados"] == json.loads(json.dumps(atual, ensure_ascii=False))
+
+
+def test_ct_b2_h80_b3_conta_os_tirantes_radiais():
+    """Q.5k5: no 2-1-2 (CT-B2, estaca sob o pilar) a treliça elástica leva parte da tração por tirantes das estacas de
+    canto até a central (a 45°). Conta à mão no corte x = −0,30 m (entre as estacas de x = −0,6 e a central): os dois
+    tirantes de borda paralelos a x mais a componente |cos 45°| dos dois radiais que saem das estacas de x = −0,6.
+    TQS V26 (rodada de 29/11, MBT sem γn nem o 1,25 da malha): 7,87 cm²/direção; antes o B3 dava só as linhas de borda
+    (4,80) porque os radiais não entravam na coluna."""
+    import math
+
+    v = _ferramenta()
+    from estructo.fundacoes.blocos import bielas as bi
+    from estructo.fundacoes.blocos import comparacao as cmp
+    from estructo.fundacoes.blocos import reacoes as rc
+    from estructo.fundacoes.blocos.contrato import Carregamento, Esforcos
+    (_cid, _d, b, esf), = [c for c in v.casos() if c[0] == "CT-B2-h80"]
+    carga = Carregamento("ELU", {"P1": Esforcos(**esf)}, com_peso_proprio=False)
+    r2 = rc.rigido_6gl(b, carga)
+    tre = bi.resolver(bi.montar(b, carga, r2, d_linha=v.D_LINHA), b)
+    nos = tre.modelo.nos
+    soma = 0.0
+    for br in tre.barras:
+        if br.barra.tipo != "tirante" or br.forca <= 0:
+            continue
+        (xi, yi, _), (xj, yj, _) = nos[br.barra.i].xyz, nos[br.barra.j].xyz
+        if min(xi, xj) < -0.30 < max(xi, xj):
+            soma += 1e4 * br.as_nec * abs(xj - xi) / math.hypot(xj - xi, yj - yi)
+    b3, _b2 = cmp.armadura_inferior(b, carga, tre, r2, d_linha=v.D_LINHA)
+    assert b3.as_x >= soma - 1e-9 and soma > 4.80 + 1.0
+    assert b3.as_x == pytest.approx(8.37, abs=0.01)

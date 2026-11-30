@@ -856,3 +856,10 @@ def test_testes_afetados_pelo_grafo_de_importacoes(tmp_path):
     assert afetados.escolher(["tests/conftest.py"], tmp_path) is None
     assert afetados.escolher(["requirements-dev.txt"], tmp_path) is None
     assert afetados.escolher(["docs/ROADMAP.md"], tmp_path) == []
+
+
+def test_pr_so_de_documentacao_tambem_chama_a_fila():
+    """30/11/2026: com paths-ignore no pull_request, o #851 (só docs/) não gerava rodada e ninguém o punha na fila."""
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    bloco = texto.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+    assert "paths-ignore" not in bloco

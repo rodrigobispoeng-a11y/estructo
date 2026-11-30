@@ -6,7 +6,7 @@ run-name: "${{ inputs.falhas && format('fila falhas {0}', inputs.falhas) || inpu
 # - push no main: sempre (suíte completa a cada merge feito à mão);
 # - PR: só com o label "pronto" (ao pôr o label e a cada push depois dele). Enquanto o PR não
 #   tem o label, a frente usa a suíte local e pode dar push à vontade sem ocupar a fila;
-# - mudança só em docs/ ou em arquivos .md não dispara o CI (PR só de documentação mescla sem ele);
+# - mudança só em docs/ ou em arquivos .md não dispara o CI na main; no PR dispara o pré-teste e a fila (30/11/2026);
 # - workflow_dispatch: a fila de mesclagem (tools/ci/fila.py, 27/11/2026) dispara o CI do PR na vez («escopo: pr») e,
 #   depois de mesclar, os lentos e seriais na main («escopo: lentos»). Manual: «completa». Depois de um lote vermelho,
 #   «escopo: falhas» roda num ramo fila/falhas-N (main + um PR do lote) só os arquivos que falharam no lote.
@@ -14,9 +14,10 @@ on:
   push:
     branches: [main]
     paths-ignore: ["docs/**", "**/*.md"]
+  # PR só de documentação também dispara (30/11/2026): sem evento, o #851 (só docs/) ficou fora da fila; o pré-teste
+  # dele roda só os testes que citam os arquivos (registros, ROADMAP), em segundos
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
     inputs:
       escopo:

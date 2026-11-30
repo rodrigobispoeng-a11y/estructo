@@ -597,6 +597,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: nó superior no topo do bloco (Blévot) ou abaixo dele, e braço z = d (Blévot) ou 0,85·d (Montoya; o MuroCalc usa 0,85·d)?
 - Proposta (hipótese conservadora até a resposta): nó superior no topo e o menor braço entre os dois (0,85·d), que dá o maior tirante; o outro valor no quadro de comparação.
 - Estado: **DECIDIDA em 28/11/2026 (10h41 Cuiabá)**: o Eng. Rodrigo confirmou a hipótese conservadora acima (cartão do Q.0b; pesquisa no TQS em `docs/blocos/CRITERIOS-TQS-BLOCOS.md`).
+- **Substituída em 30/11/2026 pela D-706**: braço do MBT do TQS (z = d − x/2) como padrão; β·d continua como opção.
 
 ## D-201 — Majoração da carga admissível com vento (aberta, 12/11/2026, Q.0)
 

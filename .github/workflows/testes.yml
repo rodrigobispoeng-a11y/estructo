@@ -1,6 +1,6 @@
 name: testes
 # Rodada disparada pela fila de mesclagem aparece como «fila PR #N» (a fila conta por esse nome que só um PR está na vez).
-run-name: "${{ inputs.lote && format('fila lote {0}', inputs.lote) || inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}"
+run-name: "${{ inputs.falhas && format('fila falhas {0}', inputs.falhas) || inputs.lote && format('fila lote {0}', inputs.lote) || inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}"
 
 # Quando roda (decisão de 13/11/2026, para aliviar os runners do Predator):
 # - push no main: sempre (suíte completa a cada merge feito à mão);
@@ -8,7 +8,8 @@ run-name: "${{ inputs.lote && format('fila lote {0}', inputs.lote) || inputs.pr 
 #   tem o label, a frente usa a suíte local e pode dar push à vontade sem ocupar a fila;
 # - mudança só em docs/ ou em arquivos .md não dispara o CI (PR só de documentação mescla sem ele);
 # - workflow_dispatch: a fila de mesclagem (tools/ci/fila.py, 27/11/2026) dispara o CI do PR na vez («escopo: pr») e,
-#   depois de mesclar, os lentos e seriais na main («escopo: lentos»). Manual: «completa».
+#   depois de mesclar, os lentos e seriais na main («escopo: lentos»). Manual: «completa». Depois de um lote vermelho,
+#   «escopo: falhas» roda num ramo fila/falhas-N (main + um PR do lote) só os arquivos que falharam no lote.
 on:
   push:
     branches: [main]
@@ -19,9 +20,9 @@ on:
   workflow_dispatch:
     inputs:
       escopo:
-        description: "completa (tudo), pr (sem os lentos) ou lentos (só lentos e seriais)"
+        description: "completa (tudo), pr (sem os lentos), lentos (só lentos e seriais) ou falhas (só os arquivos de «testes»)"
         type: choice
-        options: [completa, pr, lentos]
+        options: [completa, pr, lentos, falhas]
         default: completa
       pr:
         description: "número do PR quando a fila dispara o CI dele"
@@ -29,6 +30,14 @@ on:
         default: ""
       lote:
         description: "PRs juntos no ramo fila/lote (#N@sha,...), quando a fila testa vários numa rodada só"
+        type: string
+        default: ""
+      falhas:
+        description: "PR do lote vermelho (#N@sha) testado sozinho com a main no ramo fila/falhas-N"
+        type: string
+        default: ""
+      testes:
+        description: "arquivos de teste que falharam no lote, separados por vírgula (escopo falhas)"
         type: string
         default: ""
 
@@ -57,7 +66,7 @@ jobs:
       vars.CI_HOSPEDADO == '1' && (
       (github.event_name == 'pull_request' && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
        && contains(github.event.pull_request.labels.*.name, 'pronto'))
-      || inputs.escopo == 'pr')
+      || inputs.escopo == 'pr' || inputs.escopo == 'falhas')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -82,8 +91,8 @@ jobs:
     # repositório, de quem tem acesso de escrita); tests/test_fila_ci.py confere em todo job self-hosted.
     if: >-
       always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (
-        (github.event_name != 'pull_request' && inputs.escopo != 'pr')
-        || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || (github.event_name == 'pull_request'
+        (github.event_name != 'pull_request' && inputs.escopo != 'pr' && inputs.escopo != 'falhas')
+        || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || inputs.escopo == 'falhas' || (github.event_name == 'pull_request'
             && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
             && contains(github.event.pull_request.labels.*.name, 'pronto'))))
         || (needs.onde.result != 'skipped' && needs.onde.outputs.alvo != 'linux'))
@@ -122,12 +131,20 @@ jobs:
       # Testes em paralelo (pytest-xdist). No PR, --maxfail=10 (27/11/2026): PR quebrado para cedo e libera o runner
       # (a lista das 10 primeiras falhas basta para a frente corrigir); a main roda tudo para mostrar o estrago inteiro. Os marcados como "serial" (falham com xdist no Windows) rodam depois, num
       # processo só. Lentos: lista em tests/conftest.py; o PR pula, a main roda.
+      # JUnit (30/11/2026): num lote vermelho, a fila lê dele os arquivos que falharam e testa só esses em cada membro
       - name: pytest (PR, sem os lentos)
         if: env.ESCOPO == 'pr'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% --maxfail=10 -m \"not lento and not serial\""
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% --maxfail=10 -m \"not lento and not serial\" --junitxml=\"%RUNNER_TEMP%\\junit-pr.xml\""
       - name: pytest (PR, testes seriais)
+        id: seriais_pr
         if: env.ESCOPO == 'pr'
         run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"serial and not lento\""
+      # Só os arquivos que falharam num lote vermelho, no ramo fila/falhas-N (main + um PR do lote): minutos, não a suíte
+      - name: pytest (falhas do lote)
+        if: env.ESCOPO == 'falhas'
+        env:
+          TESTES: ${{ inputs.testes }}
+        run: "%PY% tools\\ci\\falhas.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\""
       - name: pytest (main, suíte completa)
         if: env.ESCOPO == 'completa'
         run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"not serial\""
@@ -144,7 +161,7 @@ jobs:
       # Fila de mesclagem (tools/ci/fila.py): PR verde que já contém a main é mesclado; os demais entram na vez um
       # de cada vez. Roda ao fim de toda execução, verde ou não, para a fila nunca parar.
       - name: fila de mesclagem
-        if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || inputs.lote != '' || github.ref == 'refs/heads/main')
+        if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || inputs.lote != '' || inputs.falhas != '' || github.ref == 'refs/heads/main')
         # erro da fila nunca deixa vermelho um CI cujos testes passaram
         continue-on-error: true
         env:
@@ -156,7 +173,9 @@ jobs:
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
           LOTE_VERDE: ${{ job.status == 'success' && inputs.lote || '' }}
           LOTE_VERMELHO: ${{ job.status == 'failure' && inputs.lote || '' }}
-        run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE% --lote \"%LOTE_VERDE%\" --lote-vermelho \"%LOTE_VERMELHO%\""
+          # falha no passo serial não está no JUnit: sem a lista inteira, os membros seguem um a um
+          SERIAL_FALHOU: ${{ steps.seriais_pr.outcome == 'failure' && '1' || '' }}
+        run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE% --lote \"%LOTE_VERDE%\" --lote-vermelho \"%LOTE_VERMELHO%\" --falhas \"%RUNNER_TEMP%\\junit-pr.xml\""
 
   # Lote ligado (padrão desde 28/11/2026, pedido do Eng. Rodrigo: «agrupar o máximo de PRs»): o PR com `pronto` não
   # roda a suíte sozinho; o evento dele só chama a fila, que o junta ao próximo lote (uma rodada para vários PRs).
@@ -199,14 +218,15 @@ jobs:
       # uma parte vermelha cancela as outras: o PR já está vermelho e os minutos param de contar
       fail-fast: true
       matrix:
-        # 8 partes (30/11/2026, repositório público: runner hospedado de graça, 4 núcleos e 16 GB, até 20 jobs juntos)
-        parte: [1, 2, 3, 4, 5, 6, 7, 8]
+        # 8 partes (30/11/2026, repositório público: runner hospedado de graça, 4 núcleos e 16 GB, até 20 jobs juntos);
+        # as falhas de um lote (poucos arquivos) rodam numa parte só
+        parte: ${{ fromJSON(inputs.escopo == 'falhas' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     env:
       QT_QPA_PLATFORM: offscreen
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
-      CI_PARTE: ${{ matrix.parte }}/8
+      CI_PARTE: ${{ inputs.escopo != 'falhas' && format('{0}/8', matrix.parte) || '' }}
     steps:
       - uses: actions/checkout@v4
       # bibliotecas do sistema que o Qt (offscreen) e o VTK pedem. Mesa atualizada (noble-updates, 25.2.8 em 27/11/2026):
@@ -245,10 +265,28 @@ jobs:
         run: python -m venv .venv-ci && .venv-ci/bin/python -m pip install -q -r requirements-dev.txt
       - run: echo "$PWD/.venv-ci/bin" >> "$GITHUB_PATH"
       - name: pytest (PR, sem os lentos)
-        run: python -m pytest -q -p no:cacheprovider -n 4 --dist worksteal --maxfail=10 -m "not lento and not serial"
+        if: inputs.escopo != 'falhas'
+        run: python -m pytest -q -p no:cacheprovider -n 4 --dist worksteal --maxfail=10 -m "not lento and not serial" --junitxml=junit-pr.xml
       - name: pytest (PR, testes seriais)
+        id: seriais_pr
+        if: inputs.escopo != 'falhas'
         # parte sem teste serial: pytest sai com 5 (nada coletado), que não é falha
         run: python tools/ci/serial.py -q -p no:cacheprovider -m "serial and not lento"
+      - name: pytest (falhas do lote)
+        if: inputs.escopo == 'falhas'
+        env:
+          TESTES: ${{ inputs.testes }}
+        run: python tools/ci/falhas.py -q -p no:cacheprovider
+      # lote vermelho: o job da fila junta os JUnit das partes e testa só os arquivos que falharam em cada membro; parte
+      # com o serial vermelho não manda o seu (a lista ficaria incompleta e a fila segue o um a um)
+      - name: JUnit para a fila
+        if: failure() && inputs.lote != '' && steps.seriais_pr.outcome != 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-${{ matrix.parte }}
+          path: junit-pr.xml
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Fila de mesclagem depois das partes do CI do PR (tools/ci/fila.py): roda sempre, verde ou não, para a fila nunca parar.
   fila:
@@ -258,6 +296,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: JUnit das partes
+        if: needs.pytest-linux.result == 'failure' && inputs.lote != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: junit-*
+          path: junit
       - name: fila de mesclagem
         continue-on-error: true
         env:
@@ -267,4 +312,4 @@ jobs:
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
           LOTE_VERDE: ${{ needs.pytest-linux.result == 'success' && inputs.lote || '' }}
           LOTE_VERMELHO: ${{ needs.pytest-linux.result == 'failure' && inputs.lote || '' }}
-        run: python3 tools/ci/fila.py --verde "$PR_VERDE" "$SHA_VERDE" --lote "$LOTE_VERDE" --lote-vermelho "$LOTE_VERMELHO"
+        run: python3 tools/ci/fila.py --verde "$PR_VERDE" "$SHA_VERDE" --lote "$LOTE_VERDE" --lote-vermelho "$LOTE_VERMELHO" --falhas junit

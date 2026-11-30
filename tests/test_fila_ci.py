@@ -585,3 +585,159 @@ def test_pr_de_fork_nao_entra_na_fila():
     fork["head"]["repo"] = {"full_name": "outro/estructo"}
     fork["base"]["repo"] = {"full_name": "dono/estructo"}
     assert [p["number"] for p in fila.na_fila([deste, fork])] == [1]
+
+
+# --- falhas do lote (30/11/2026, «acelerar o CI»: o um a um depois de um lote vermelho custava uma suíte por membro) --
+def _junit(tmp_path, casos):
+    """JUnit mínimo do pytest: casos = [(classname, name, "failure"|"error"|None)]."""
+    linhas = ['<?xml version="1.0"?><testsuites><testsuite name="pytest">']
+    for classe, nome, tipo in casos:
+        filho = f"<{tipo} message='x'/>" if tipo else ""
+        linhas.append(f'<testcase classname="{classe}" name="{nome}">{filho}</testcase>')
+    linhas.append("</testsuite></testsuites>")
+    p = tmp_path / "junit.xml"
+    p.write_text("".join(linhas), encoding="utf-8")
+    return p
+
+
+def test_arquivos_que_falharam_pelo_junit(tmp_path):
+    (tmp_path / "tests" / "sub").mkdir(parents=True)
+    for nome in ("tests/test_a.py", "tests/sub/test_b.py", "tests/test_c.py"):
+        (tmp_path / nome).write_text("", encoding="utf-8")
+    j = _junit(tmp_path, [("tests.test_a", "test_1", "failure"), ("tests.sub.test_b.TestX", "test_2", "error"),
+                          ("tests.test_a", "test_3", "failure"), ("tests.test_c", "test_4", None),
+                          ("", "tests/test_c.py", "error")])
+    assert fila.arquivos_que_falharam(j, tmp_path) == ["tests/test_a.py", "tests/sub/test_b.py", "tests/test_c.py"]
+
+
+def test_sem_lista_confiavel_das_falhas_nao_ha_bissecao(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("", encoding="utf-8")
+    assert fila.arquivos_que_falharam(tmp_path / "nao_existe.xml", tmp_path) is None
+    assert fila.arquivos_que_falharam(_junit(tmp_path, [("tests.test_a", "t", None)]), tmp_path) is None
+    assert fila.arquivos_que_falharam(_junit(tmp_path, [("tests.sumiu", "t", "failure")]), tmp_path) is None
+    muitos = [(f"tests.t{i}", "t", "failure") for i in range(fila.MAX_ARQUIVOS_FALHAS + 1)]
+    for i in range(fila.MAX_ARQUIVOS_FALHAS + 1):
+        (tmp_path / "tests" / f"t{i}.py").write_text("", encoding="utf-8")
+    assert fila.arquivos_que_falharam(_junit(tmp_path, muitos), tmp_path) is None
+
+
+def test_junit_das_partes_numa_pasta(tmp_path):
+    (tmp_path / "tests").mkdir()
+    for nome in ("test_a.py", "test_b.py"):
+        (tmp_path / "tests" / nome).write_text("", encoding="utf-8")
+    pasta = tmp_path / "junit"
+    for i, nome in enumerate(("test_a", "test_b")):
+        (pasta / f"junit-{i}").mkdir(parents=True)
+        _junit(tmp_path, [(f"tests.{nome}", "t", "failure")]).replace(pasta / f"junit-{i}" / "junit-pr.xml")
+    assert fila.arquivos_que_falharam(pasta, tmp_path) == ["tests/test_a.py", "tests/test_b.py"]
+
+
+class ApiComFalhas(ApiFalsa):
+    """Rodadas sem filtro (as das falhas) em `recentes`."""
+
+    def __init__(self, *a, recentes=(), **kw):
+        super().__init__(*a, **kw)
+        self.recentes = list(recentes)
+
+    def rodadas(self, head_sha=None, status=None):
+        if head_sha is None and status is None:
+            return list(self.recentes)
+        return super().rodadas(head_sha, status)
+
+
+def test_lote_vermelho_roda_so_as_falhas_em_cada_membro_com_a_main(lote):
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual])
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"),
+             falhas_do_lote=["tests/test_x.py", "tests/test_y.py"])
+    assert ("mover_ramo", "fila/falhas-1", "m1") in api.acoes and ("juntar", "fila/falhas-1", "a") in api.acoes
+    assert ("disparar", "fila/falhas-2", {"escopo": "falhas", "falhas": "#2@b",
+                                          "testes": "tests/test_x.py,tests/test_y.py"}) in api.acoes
+    assert not _tipos(api, "atualizar")                     # nenhum um a um com a suíte inteira
+    assert all(a[2].get("escopo") == "falhas" for a in _tipos(api, "disparar"))
+
+
+def test_sem_a_lista_das_falhas_o_lote_vermelho_segue_um_a_um(lote):
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual])
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"), falhas_do_lote=None)
+    assert ("atualizar", 1, "a") in api.acoes
+    assert not any(a[1].startswith("fila/falhas-") for a in _tipos(api, "disparar"))
+
+
+def test_ramo_antigo_sem_o_escopo_falhas_segue_um_a_um(lote):
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual])
+    api.recusar_disparo = ("fila/falhas-1",)
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"), falhas_do_lote=["tests/test_x.py"])
+    assert ("atualizar", 1, "a") in api.acoes                # o 1 vai um a um
+    assert ("disparar", "fila/falhas-2", {"escopo": "falhas", "falhas": "#2@b", "testes": "tests/test_x.py"}) \
+        in api.acoes
+
+
+def _depois_do_lote(falhas_1, falhas_2, mais=()):
+    vermelho = dict(_rodada(50, "failure", criada="2026-11-30T01:00:00Z", titulo="fila lote #1@a,#2@b"),
+                    updated_at="2026-11-30T01:40:00Z")
+    prs = [_pr(1, "a"), _pr(2, "b")] + [_pr(n, s) for n, s in mais]
+    atras = {"a": 1, "b": 1} | {s: 1 for _, s in mais}
+    return ApiComFalhas(prs, atras=atras, em_curso=[vermelho], recentes=falhas_1 + falhas_2)
+
+
+def _falhas(id_, n, sha, conclusao, status="completed", criada="2026-11-30T01:35:00Z"):
+    return _rodada(id_, conclusao, status=status, criada=criada, titulo=f"fila falhas #{n}@{sha}")
+
+
+def test_inocente_volta_ao_lote_e_culpado_segue_um_a_um(lote):
+    api = _depois_do_lote([_falhas(81, 1, "a", "success")], [_falhas(82, 2, "b", "failure")], mais=[(3, "c")])
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2] == {"escopo": "pr", "lote": "#1@a,#3@c"}
+    assert ("atualizar", 2, "b") in api.acoes and ("atualizar", 1, "a") not in api.acoes
+
+
+def test_falhas_em_andamento_seguram_so_o_membro(lote):
+    api = _depois_do_lote([_falhas(81, 1, "a", None, status="in_progress")], [_falhas(82, 2, "b", "success")],
+                          mais=[(3, "c")])
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2] == {"escopo": "pr", "lote": "#2@b,#3@c"}
+    assert not _tipos(api, "atualizar")
+
+
+def test_falhas_de_um_lote_antigo_nao_inocentam(lote):
+    """Inocentado por um lote anterior e de novo num lote vermelho: falha que só aparece com dois PRs juntos."""
+    antiga = _falhas(81, 1, "a", "success", criada="2026-11-30T00:10:00Z")
+    api = _depois_do_lote([antiga], [_falhas(82, 2, "b", "success")])
+    _avancar(api)
+    assert ("atualizar", 1, "a") in api.acoes
+
+
+def test_inocentado_que_cai_em_outro_lote_vermelho_vai_um_a_um(lote):
+    atual = _rodada(90, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual],
+                       recentes=[_falhas(81, 1, "a", "success")])
+    _avancar(api, rodada_atual=90, lote_vermelho=fila.ler_lote("#1@a,#2@b"), falhas_do_lote=["tests/test_x.py"])
+    assert ("atualizar", 1, "a") in api.acoes
+    assert any(a[1] == "fila/falhas-2" for a in _tipos(api, "disparar"))
+
+
+def test_rodada_das_falhas_nunca_conta_como_ci_do_pr(lote):
+    verde = _falhas(81, 1, "a", "success")
+    api = ApiFalsa([_pr(1, "a")], atras={"a": 0}, rodadas={"a": [verde]})
+    _avancar(api)
+    assert not _tipos(api, "mesclar")
+
+
+def test_falhas_roda_so_arquivos_que_existem(tmp_path):
+    falhas = _carregar("falhas")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("", encoding="utf-8")
+    assert falhas.arquivos_pedidos("tests/test_a.py, tests/novo_de_outro_pr.py,tests/test_a.py,../x.py", tmp_path) \
+        == ["tests/test_a.py"]
+
+
+def test_workflow_falhas_nunca_mescla():
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    assert "options: [completa, pr, lentos, falhas]" in texto
+    assert "format('fila falhas {0}', inputs.falhas)" in texto
+    # PR_VERDE e LOTE_VERDE vêm só de inputs.pr e inputs.lote, que a rodada das falhas não usa
+    assert "inputs.falhas" not in "".join(l for l in texto.splitlines() if "PR_VERDE" in l or "LOTE_VERDE" in l)

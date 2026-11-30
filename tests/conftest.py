@@ -446,3 +446,22 @@ def rho_da_puncao_pela_minima(monkeypatch):
             return dataclasses.replace(v, valor=False)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def nervurada_linhas_no_intereixo(monkeypatch):
+    """K.3d5m2 (D-1079): os oráculos escritos antes da faixa de borda única da nervurada (D-1058) usam esta fixture, sem
+    mudar o oráculo: o padrão de `grelha_nervurada_faixa_borda` volta a 0, linhas no intereixo até a face (valor dado
+    no projeto continua valendo). A faixa de borda tem os próprios testes (test_grelha_bordas_s5d5 e
+    test_nervurada_eixos_da_forma_k3d5m)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_nervurada_faixa_borda" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

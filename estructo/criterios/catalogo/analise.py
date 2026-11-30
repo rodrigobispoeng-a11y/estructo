@@ -373,8 +373,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # S.5d5 (D-1058): faixa de borda da nervurada e transversal de borda da treliçada, como as sondas do TQS V26
     DefinicaoCriterio("grelha_nervurada_faixa_borda", "Grelha: faixa maciça de borda na nervurada, da face ao primeiro "
-                      "vazio, numa linha só (1 = como o TQS; 0 = linhas no intereixo, padrão: o detalhamento da "
-                      "nervurada ainda põe as barras nas linhas da grelha, D-1058)", "Modelo de grelha", 0.0,
+                      "vazio, numa linha só (1 = como o TQS, padrão; 0 = linhas no intereixo até a face; o "
+                      "detalhamento põe as barras nas nervuras das fôrmas, D-1058 e D-1079)", "Modelo de grelha", 1.0,
                       0.0, 1.0, "adimensional", "critério de modelo (S.5d5, D-1058)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_transversal_borda", "Grelha: barra transversal de borda na sobra da treliçada "

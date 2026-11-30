@@ -65,7 +65,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
-              "grelha_distancia_face_viga",
+              "grelha_distancia_face_viga", "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",
               "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
               "grelha_comprimento_plastificado_trelicada",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
@@ -1726,6 +1726,7 @@ class _Gerador:
             for (sa, na, ra), (sb, nb, rb) in zip(pontos, pontos[1:]):
                 if na == nb or sb - sa <= pg.TOL:
                     continue
+                sa, na, sb, nb = self.trechos_rigidos_da_viga(v, r, eixo, sa, na, sb, nb)
                 if mesas and v.id not in mesas and v.id not in avisadas:
                     avisadas.add(v.id)
                     self.aviso("K3-SECAO-T", f"{v.nome}: o pórtico não gerou barra para a viga; seção retangular na "
@@ -1744,6 +1745,40 @@ class _Gerador:
                                                    "trecho_viga")], fj,
                                lib_i=ROTULA_Y if ra and i == 0 else LIVRE,
                                lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE)
+
+    def trechos_rigidos_da_viga(self, v, r, eixo, sa, na, sb, nb):
+        """K.3d5k (D-1078): trecho da viga dentro do pilar rígido do nó do apoio até a face menos 0,3·h (NBR 6118,
+        14.6.2.1, nós de dimensões finitas, como o trecho rígido do pórtico). O .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26)
+        traz a V3 sobre o pilar-parede P6 (200 cm ao longo da viga, h = 50) com barras rígidas (seção 1) de 4,15 a 5,85 m:
+        face 4,00 + 0,3 × 0,50. Sem isso a barra flexível entra 1 m no pilar, a viga cede sobre ele e a carga da laje vai
+        às molas G11 em vez da viga (cortante da V3 no apoio de 6–7 kN contra 43–44 kN do TQS, R4e). Em pilar de 30 cm com
+        viga de 50, a face menos 0,3·h cai no eixo: nada muda. O trecho rígido é elo rígido (sem carga, como a seção 1
+        do TQS); a barra flexível começa onde ele termina."""
+        if self.p("grelha_trecho_rigido_vigas") < 0.5:
+            return sa, na, sb, nb
+        fr = self.p("grelha_trecho_rigido_fracao_h")
+        for lado in (0, 1):
+            no, s_no, s_out = (na, sa, sb) if lado == 0 else (nb, sb, sa)
+            zona = next((z for z in self.zonas.get(v.id, []) if z[3] == no), None)
+            if zona is None:
+                continue
+            s0, s1 = zona[0], zona[1]
+            face = s1 if s_out > s_no else s0
+            _b, h = secao_em(secoes_ao_longo(r), (face + s_out) / 2)
+            ext = abs(face - s_no) - fr * h
+            if ext <= 1e-3 or ext >= abs(s_out - s_no) - pg.TOL:
+                continue
+            s_novo = s_no + (ext if s_out > s_no else -ext)
+            origem = ct.OrigemAnalitica(v.id, v.revisao, "trecho_rigido", None, self.k, 1, "trecho_rigido_viga")
+            novo = self.no(*_ponto_em(eixo, s_novo), ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga"))
+            self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", no, novo), "elo_rigido", no, novo,
+                                                 (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
+                                                 None, None, None, None, (), "", (origem,)))
+            if lado == 0:
+                sa, na = s_novo, novo
+            else:
+                sb, nb = s_novo, novo
+        return sa, na, sb, nb
 
     def mesas_do_portico(self) -> dict[str, list[tuple[float, float, ct.SecaoAnalitica]]]:
         """K.3d7a: seções T das vigas desta ocorrência pela regra do pórtico (P11, NBR 6118, item 14.6.2.2, D-53), para

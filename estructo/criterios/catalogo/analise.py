@@ -203,6 +203,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (alternativa Q3 (a) da especificação do modelo analítico; a outra opção é o P16)",
                       ("escritório", "edifício"), _GLOBAL),
+    # S.11e3e (D-1052, Eng. Rodrigo 30/11/2026): torção dos pilares dividida como no pórtico do TQS (campo da seção dos
+    # pilares no .POR do TQS V26, ELU e ELS)
+    DefinicaoCriterio("portico_divisor_torcao_pilares", "Pórtico: divisor da inércia à torção dos pilares (1 = J cheio)",
+                      "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (como o TQS, D-1052)", ("escritório", "edifício"), _GLOBAL),
     # S.11e3d (D-1050): pilar sem viga no piso preso no plano pela laje, como o pórtico do Modelo IV do TQS (R2 da ponte)
     DefinicaoCriterio("portico_faixa_laje_pilar_solto",
                       "Pórtico: pilar sem viga no piso preso no plano por faixas da laje (1 sim, 0 não)",
@@ -386,6 +391,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
+    "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),
     "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),

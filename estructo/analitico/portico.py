@@ -52,7 +52,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto"):
+                  "portico_faixa_laje_pilar_solto", "portico_divisor_torcao_pilares"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -298,6 +298,10 @@ class _Gerador:
                 f = self.p_pav("inercia_pilares", pav)
                 mods = (("ELS", (1.0, 1.0, 1.0, 1.0)), ("ELU_horizontal", (1.0, f, f, 1.0)),
                         ("ELU_vertical", (self.p("portico_mulaxi"), f, f, 1.0)))
+                # S.11e3e (D-1052, Eng. Rodrigo 30/11/2026): divisor da inércia à torção do pilar de barra única, como o
+                # pórtico do TQS (ELU e ELS); as lâminas do pilar-parede discretizado ficam com o J delas
+                fj_pilar = 1.0 / self.p("portico_divisor_torcao_pilares")
+                mods_barra = tuple((c, (fa, fy, fz, fj_pilar)) for c, (fa, fy, fz, _fj) in mods)
                 comprimento = z1 - (z0 - ajuste_base)
                 laminas = self.laminas(pilar, p, lance)
 
@@ -305,7 +309,8 @@ class _Gerador:
                     o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
                                            inst.indice, 1, "lance_pilar")
                     if not laminas:
-                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], modificadores=mods, trabalho=p.trabalho)
+                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], modificadores=mods_barra,
+                                   trabalho=p.trabalho)
                         return
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,

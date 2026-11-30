@@ -402,10 +402,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # que passa a área); só para as rodadas de validação, decisão do Eng. Rodrigo em 30/11/2026
     DefinicaoCriterio("grelha_trecho_rigido_vigas",
                       "Grelha: trecho rígido da viga dentro do pilar, até a face menos 0,3·h (1 sim, 0 não)",
-                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (K.3d5k, D-1078: barras rígidas da viga sobre o pilar-parede no .GRE do TQS; "
-                      "NBR 6118, 14.6.2.1, nós de dimensões finitas); desligado até a punção e o detalhamento lerem o "
-                      "cortante da viga pelo elo rígido (K.3d5k2)",
+                      "NBR 6118, 14.6.2.1, nós de dimensões finitas); ligado por padrão desde a K.3d5k2",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trecho_rigido_fracao_h",
                       "Grelha: o trecho rígido da viga vai até a face do pilar menos esta fração da altura da viga",

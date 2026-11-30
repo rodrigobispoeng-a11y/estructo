@@ -2317,6 +2317,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     trecho), 3D, planta (seção do trecho com o desnível no círculo; no trecho do título, sob a face de baixo), fôrma do
     TQS, tirante do pilar e aviso na ida ao TQS. V209 do Guilherme-Anna: S1 19/30 com DFS 20, o resto 19/50. Pendente:
     degrau do topo no detalhe da viga (aviso na Central até a fatia seguinte)
+  - [x] T.4g (29/11/2026) Fôrma lida direto do `FOR<nnnn>.DWG` nativo do TQS (`estructo/tqs/formas_dwg.py`), para os
+    edifícios processados no TQS de licença acadêmica, que não exporta DXF: LINE, CIRCLE, TEXT, POLYLINE pelo nível do
+    TQS (o número do `LAYERST.DAT`); sem DXF na pasta, a conferência usa o DWG. Cotas (IPOCOT) não lidas. FOR0004 do
+    edifício de conferência: o DWG dá as mesmas entidades e as mesmas 62 diferenças que o DXF exportado pelo TQS
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

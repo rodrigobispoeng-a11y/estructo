@@ -35,7 +35,8 @@ NUMERO = r"[-+]?\d+(?:\.\d+)?"   # no LDF a vírgula separa coordenadas: decimal
 _PAR = re.compile(rf"({NUMERO})\s*,\s*({NUMERO})")
 _NO = re.compile(rf"^(\d+)\s+({NUMERO})\s*,\s*({NUMERO})$")
 _TOKEN = re.compile(r"'[^']*'|\S+")
-_APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N)(?=\s|$)"
+_APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N|B)(?=\s|$)"
+                         # T.4g: «B» = ponta livre do balanço no LDF da V26 (EST-ENC-T: «10B … 11 B»), lido como «N»
                          # T.1b: «PF b0 b1 b h ang» pilar fictício (5 números) e «DFS x» por nó (viga do patamar)
                          rf"((?:\s+{NUMERO}){{5}}(?=\s|$))?(?:\s+DFS\s+({NUMERO})(?=\s|$))?")
 _INTEIRO = re.compile(r"^\d+$")
@@ -366,7 +367,7 @@ class _Leitor:
             texto = texto[fic.end():]
         for m in _APOIO_VIGA.finditer(texto):
             suf = m.group(2)
-            tipo = "N" if suf == "N" else next((k for k in ("RV", "AV", "CV", "RP", "PF") if suf.startswith(k)), "P")
+            tipo = "N" if suf in ("N", "B") else next((k for k in ("RV", "AV", "CV", "RP", "PF") if suf.startswith(k)), "P")
             ref = "" if tipo in ("N", "PF") else (suf if tipo == "P" else ("P" if tipo == "RP" else "V") + suf[2:])
             if m.group(3) and tipo != "PF":
                 raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")

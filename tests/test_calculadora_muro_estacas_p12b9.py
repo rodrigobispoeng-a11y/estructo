@@ -195,3 +195,46 @@ def test_tela_sondagem_curta_recusa(qtbot):
     c.capacidade_estaca.setCurrentText(cm.CAPACIDADE_SONDAGEM)
     c.L_estaca.setValue(12.0)
     assert not c.calcular() and c.estado.estado == FALHA and "sondagem" in c.erro.text()
+
+
+# ------------------------------------------------- P.12b9a: seção esquemática (pedido do Eng. Rodrigo, RV-845)
+
+
+def test_esquema_da_secao_t1():
+    """Contorno na convenção do motor: face livre em x = a; face do aterro de (a + t_base, h) a (a + t_topo, H)."""
+    from estructo.fundacoes.muros.esquema import esquema
+    e = esquema(cm.DadosMuroIsolado(espessura_topo=0.15, espessura_base=0.25))
+    assert e.concreto == [pytest.approx(p) for p in ((0.0, 0.0), (2.0, 0.0), (2.0, 0.3), (0.55, 0.3), (0.45, 3.0),
+                                                     (0.3, 3.0), (0.3, 0.3), (0.0, 0.3))]
+    cotas = {c.chave: c for c in e.cotas}
+    assert cotas["altura"].texto == "H = 3,00" and cotas["ponta"].texto == "0,30"
+    assert cotas["talao"].texto == "1,45" and cotas["largura_base"].afastamento > cotas["talao"].afastamento
+    assert e.estacas == [] and e.na is None and len(e.sobrecarga) == 5
+
+
+def test_esquema_com_estacas_na_e_solo_a_frente():
+    from estructo.fundacoes.muros.esquema import esquema
+    d = _ma(comprimento=12.0)
+    d.na_acima_do_fundo, d.solo_frente = 1.0, 0.8
+    e = esquema(d)
+    (x0, y0, x1, _), (x2, _, x3, _) = e.estacas
+    assert (x0 + x1) / 2 == pytest.approx(0.30) and (x2 + x3) / 2 == pytest.approx(1.70)   # 0,10 + Ø/2
+    assert -y0 < 12.0 and "L = 12,00 m" in e.texto_estacas                  # cortada, o comprimento real no texto
+    cotas = {c.chave: c for c in e.cotas}
+    assert cotas["estacas_eixos"].texto == "e = 1,40"
+    assert e.na[0][1] == pytest.approx(1.0) and e.frente is not None
+
+
+def test_tela_redesenha_e_destaca_o_campo(qtbot):
+    from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
+    c = CalculadoraMuro()
+    qtbot.addWidget(c)
+    c.show()
+    assert c.esquema.esquema is not None
+    c.H.setValue(4.0)
+    assert {x.chave: x for x in c.esquema.esquema.cotas}["altura"].texto == "H = 4,00"
+    c.B.setFocus()
+    qtbot.waitUntil(lambda: c.esquema.destaque == "largura_base", timeout=2000)
+    c.fundacao.setCurrentIndex(1)
+    assert len(c.esquema.esquema.estacas) == 2
+    c.esquema.grab()                                                     # pinta sem erro

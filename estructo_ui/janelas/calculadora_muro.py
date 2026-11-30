@@ -29,6 +29,7 @@ from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, secao_formulario)
 from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
+from estructo_ui.janelas.secao_esquematica_muro import SecaoEsquematicaMuro
 from estructo_ui.janelas.sondagem_isolada import TabelaSondagem
 
 FUNDACOES = ("Direta (base sobre o solo)", "Estacas em binário")
@@ -230,7 +231,16 @@ class CalculadoraMuro(QWidget):
         self.lado.setContentsMargins(0, 0, 0, 0)
         self.lado.addWidget(self.estado)
         self.divisor = QSplitter()
-        self.divisor.addWidget(rolagem)
+        # P.12b9a (pedido do Eng. Rodrigo, RV-845): a seção esquemática cotada fica fixa em cima da lateral e se
+        # redesenha a cada dado; a cota do campo em edição fica destacada
+        self.esquema = SecaoEsquematicaMuro()
+        lateral = QWidget()
+        lc = QVBoxLayout(lateral)
+        lc.setContentsMargins(0, 0, 0, 0)
+        lc.setSpacing(8)
+        lc.addWidget(self.esquema)
+        lc.addWidget(rolagem, 1)
+        self.divisor.addWidget(lateral)
         self.divisor.addWidget(direita)
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([520, 1080])
@@ -258,8 +268,16 @@ class CalculadoraMuro(QWidget):
         for w in entrada.findChildren(QComboBox):
             w.currentIndexChanged.connect(self._entrada_mudou)
         self.nome.textEdited.connect(self._entrada_mudou)
+        self._campos_do_esquema = {
+            self.H: "altura", self.h: "altura_base", self.B: "largura_base", self.a: "ponta",
+            self.t_topo: "espessura_topo", self.t_base: "espessura_base", self.q: "q", self.na: "na",
+            self.com_na: "na", self.beta: "superficie", self.solo_frente: "frente", self.diametro_estaca: "estacas",
+            self.s_estaca: "estacas", self.L_estaca: "estacas", self.tipo_estaca: "estacas"}
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance().focusChanged.connect(self._foco_mudou)
         self._fundacao_mudou()
         self.calcular()
+        self.atualizar_esquema()
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------- tabelas de etapas e camadas
@@ -405,7 +423,28 @@ class CalculadoraMuro(QWidget):
                 f"{un.formatar_numero(fc.estaca.ponta, 2)} m na sondagem; tração admissível {t(fc.tracao.padm)} "
                 f"({fc.tracao.criterio}). Detalhes na calculadora de estaca.")
 
+    def _foco_mudou(self, _antes, agora) -> None:
+        try:
+            w, chave = agora, None
+            while w is not None and chave is None:          # o editor de texto do QDoubleSpinBox é filho dele
+                chave = self._campos_do_esquema.get(w)
+                w = w.parentWidget()
+            self.esquema.destacar(chave)
+        except RuntimeError:                                 # a janela já foi destruída e o sinal é da aplicação
+            pass
+
+    def atualizar_esquema(self) -> None:
+        """Redesenha a seção esquemática com os dados da lateral, sem validar (o erro aparece no Calcular)."""
+        from estructo.fundacoes.muros.esquema import esquema
+        try:
+            d = self.dados()
+            self.esquema.definir(esquema(d, self.u_pressao, self.q.value()))
+        except (ValueError, ZeroDivisionError) as erro:
+            self.esquema.definir(None, f"Seção indisponível: {erro}")
+
     def _entrada_mudou(self, *_args) -> None:
+        if hasattr(self, "esquema"):
+            self.atualizar_esquema()
         if self.calculo is not None and self.estado.estado == ATUALIZADO:
             self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
 

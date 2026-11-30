@@ -28,3 +28,11 @@ Pendências:
   com Ø40 a 0,30 m da borda fica «Não verificado» no motor (ponta sem estaca sob ela). Comportamentos do motor/detalhe
   do muro, não desta fatia.
 - A calculadora de estaca ainda tem as tabelas da sondagem próprias; pode passar a usar a `TabelaSondagem` comum.
+
+### 29/11/2026 20h50 (Cuiabá) — P.12b9a seção esquemática
+
+Pedido do Eng. Rodrigo no RV-845 («quero ver uma seção transversal do muro esquemática, para facilitar a inserção de
+dados»): `estructo/fundacoes/muros/esquema.py` (geometria sem Qt, na convenção do motor) e
+`estructo_ui/janelas/secao_esquematica_muro.py` (figura fixa em cima da lateral, cotas em corrente por baixo, H e h à
+esquerda, t em cima; q, NA, solo à frente e estacas cortadas; a cota ou o elemento do campo com foco em destaque).
+Capturas `docs/capturas/P12b9a-esquema-direta.png` e `P12b9a-esquema-estacas.png`.

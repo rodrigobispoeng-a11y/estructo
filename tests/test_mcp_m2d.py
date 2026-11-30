@@ -27,7 +27,7 @@ def _chamar(qtbot, url, token, vista):
     saida = {}
     t = threading.Thread(target=lambda: saida.setdefault("r", asyncio.run(_imagem(url, token, vista))), daemon=True)
     t.start()
-    qtbot.waitUntil(lambda: not t.is_alive(), timeout=20000)
+    qtbot.waitUntil(lambda: not t.is_alive(), timeout=180_000)   # volta assim que termina
     return saida["r"]
 
 

@@ -231,27 +231,32 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         for k, sec in zip(uteis, secoes):
             por_secao[sec] = por_secao.get(sec, 0.0) + comps[k]
         b, h = max(por_secao, key=lambda sec: (por_secao[sec], -secoes.index(sec)))
-        nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel,
-                    secoes_trecho=[{"trecho": t, "b": sb, "h": sh} for t, (sb, sh) in enumerate(secoes)
-                                   if (sb, sh) != (b, h)])
-        # T.4a: «DFS d» por trecho no DIMENSOES (achado na FOR0004.DXF do Guilherme-Anna); o Estructo guarda um
-        # desnível por viga: igual em todos os trechos vale para a viga; diferente, o do maior comprimento somado (empate:
-        # o primeiro), com aviso (D-798, hipótese a conferir). O «DFS» do nó, abaixo, vale sobre o do trecho
+        # T.4a e D-798: «DFS d» por trecho no DIMENSOES (achado na FOR0004.DXF do Guilherme-Anna). Igual em todos os
+        # trechos vale para a viga; diferente (V209: DFS 20 só no S1), o do maior comprimento somado (empate: o primeiro)
+        # é o da viga e os outros ficam no "dfs" do trecho em `secoes_trecho`, a viga continua uma só, como no TQS
+        # (recomendação da D-798). O «DFS» do nó, abaixo, vale sobre o do trecho
         dfs_por_secao = list(getattr(v, "dfs_secoes", []) or [])
+        dfs_trechos = [0.0] * len(uteis)
+        dfs_viga = 0.0
         if any(d is not None for d in dfs_por_secao):
             dfs_do = {k: (dfs_por_secao[i] if i < len(dfs_por_secao) else None) or 0.0 for k, i in indice_do.items()}
-            dfs_trechos = [dfs_do.get(k, 0.0) for k in uteis]
+            dfs_trechos = [round(dfs_do.get(k, 0.0), 6) for k in uteis]
             por_dfs: dict[float, float] = {}
             for k, d in zip(uteis, dfs_trechos):
-                por_dfs[round(d, 6)] = por_dfs.get(round(d, 6), 0.0) + comps[k]
-            nova.dfs = max(por_dfs, key=lambda d: (round(por_dfs[d], 6), -[round(x, 6) for x in dfs_trechos].index(d)))
-            if len(por_dfs) > 1:
-                avisos.append(f"{pt.nome} {v.nome}: desnível do topo diferente por trecho "
-                              f"({', '.join(f'{d * 100:g}' for d in dfs_trechos)} cm); fica {nova.dfs * 100:g} cm na "
-                              "viga inteira (D-798)")
+                por_dfs[d] = por_dfs.get(d, 0.0) + comps[k]
+            dfs_viga = max(por_dfs, key=lambda d: (round(por_dfs[d], 6), -dfs_trechos.index(d)))
+        nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel, dfs=dfs_viga)
+        for t, ((sb, sh), d) in enumerate(zip(secoes, dfs_trechos)):
+            if (sb, sh) != (b, h) or abs(d - dfs_viga) > TOL:
+                nova.secoes_trecho.append({"trecho": t, "b": sb, "h": sh} | ({"dfs": d} if abs(d - dfs_viga) > TOL
+                                                                             else {}))
         # T.1b: «DFS x» por nó (viga do patamar, V904): desnível do topo; pontas diferentes viram rampa (dfs_fim)
         dfs_nos = [a.dfs for a in nos_v if a.dfs is not None]
         if dfs_nos:
+            if any("dfs" in t for t in nova.secoes_trecho):       # D-798: o desnível do nó vale sobre o do trecho
+                avisos.append(f"{pt.nome} {v.nome}: desnível nos nós e por trecho; ficam os dos nós")
+                nova.secoes_trecho = [{c: x for c, x in t.items() if c != "dfs"} for t in nova.secoes_trecho
+                                      if (t["b"], t["h"]) != (b, h)]
             nova.dfs = nos_v[0].dfs if nos_v[0].dfs is not None else dfs_nos[0]
             fim = nos_v[-1].dfs if nos_v[-1].dfs is not None else dfs_nos[-1]
             if abs(fim - nova.dfs) > TOL:
@@ -649,12 +654,45 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome}: sapata {nome} com excentricidade ({ex * 100:g}; {ey * 100:g}) cm do TQS, "
                               "aplicada no sistema local; confira (D-790)")
             folga = max(0.0, (nums[_S_CX] - nums[_S_PX]) / 2 * CM_LDF) if nums[_S_PX] > 0 else 0.05
-            pilares = [por_nome[q.nome].id for q in pt.planta.pilares if q.apoio == p.nome and q.nome in por_nome]
+            # T.4b (29/11/2026): a fôrma do TQS desenha o colar (o contorno do elemento FUNDACAO) como topo da sapata;
+            # o «PX» do LDF pode ser de uma seção antiga do pilar (S7 do Guilherme-Anna: PX 12, pilar 19/30, colar
+            # 29/40 → topo 36/47 no Estructo). A folga sai então da seção real dos pilares dentro do colar
+            nascem = [q for q in pt.planta.pilares if q.apoio == p.nome]
+            folga_real = _folga_do_colar(cont, [pt.planta.contorno_pilar(q) for q in nascem], a)
+            if folga_real is not None:
+                g, uniforme = folga_real
+                if not uniforme:
+                    avisos.append(f"{pt.nome}: sapata {nome} com o colar do TQS a distâncias diferentes das faces do "
+                                  f"pilar; importada com a menor, {g * 100:.1f} cm (D-799)")
+                folga = g
+            pilares = [por_nome[q.nome].id for q in nascem if q.nome in por_nome]
             pav.sapatas.append(el.Sapata(
                 nome=nome, tipo=el.TIPOS_SAPATA[0] if len(pilares) <= 1 else el.TIPOS_SAPATA[1],
                 origem=(cx + c * ex - s * ey, cy + s * ex + c * ey), angulo=a,
                 contorno=[(-B / 2, -L / 2), (B / 2, -L / 2), (B / 2, L / 2), (-B / 2, L / 2)],
                 altura=h, altura_borda=h0, desnivel_topo=p.dfs or 0.0, folga=round(folga, 4), pilares=pilares))
+
+
+def _folga_do_colar(colar, pilares, angulo: float) -> tuple[float, bool] | None:
+    """T.4b: a distância do colar do TQS às faces dos pilares que nascem nele, no sistema local da sapata: (a menor das
+    quatro, se as quatro são iguais até 1 mm). None sem pilar ou com pilar fora do colar."""
+    pts = [q for c in pilares for q in c]
+    if not pts or not colar:
+        return None
+    c, s = math.cos(angulo), math.sin(angulo)
+
+    def local(q):
+        return (c * q[0] + s * q[1], -s * q[0] + c * q[1])
+
+    def caixa(qs):
+        xs, ys = zip(*(local(q) for q in qs))
+        return min(xs), max(xs), min(ys), max(ys)
+    a0, a1, b0, b1 = caixa(colar)
+    p0, p1, q0, q1 = caixa(pts)
+    folgas = (p0 - a0, a1 - p1, q0 - b0, b1 - q1)
+    if min(folgas) < -1e-6:
+        return None
+    return round(max(0.0, min(folgas)), 4), max(folgas) - min(folgas) <= 1e-3
 
 
 def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:

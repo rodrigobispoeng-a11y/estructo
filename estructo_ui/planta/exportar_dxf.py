@@ -331,5 +331,21 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     config = pd.config_com_layerst(config, tabela)
     estilo = getattr(vista, "estilo_projeto", None)
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
+    tracos = tracos + tracos_dos_quantitativos(vista, tracos)
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
+
+
+def tracos_dos_quantitativos(vista, tracos) -> list:
+    """Pedido de 28/11/2026: a tabela de fôrmas e concreto por grupo (pilares, vigas, lajes...) ao lado da planta, com
+    os valores tirados do modelo a cada geração. Sem edifício ou pavimento, nada; um erro na conta não derruba a
+    planta (a tabela só fica de fora)."""
+    from estructo.desenho import quantitativos_planta as qp
+    edificio, pav = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    if edificio is None or not pav:
+        return []
+    try:
+        q = qp.quantitativos_do_pavimento(edificio, pav)
+    except Exception:                    # noqa: BLE001 (geometria inválida: a planta sai sem a tabela)
+        return []
+    return qp.tabela_ao_lado(tracos, q, vista.escala_vista)
 

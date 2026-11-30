@@ -280,6 +280,7 @@ def test_cota_mudada_de_lugar_reprova(pilares, tmp_path):
     assert not r.ok and r.cotas_so_app and r.cotas_so_estructo
 
 
+@pytest.mark.usefixtures("area_de_carga_nos_eixos")    # D-378: a entrada gravada no app é da área nos eixos
 def test_modelo_ainda_monta_a_entrada_gravada():
     """M1 a M3: a laje lisa do modelo, processada hoje, monta a mesma `Entrada` que foi ao app (seção, posição, laje,
     d, ρ, armadura e critérios iguais; forças e momentos a 1e-6, em tf e tf·m: a ordem de montagem da grelha muda os

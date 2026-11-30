@@ -58,8 +58,9 @@ class JanelaEscada(QDialog):
         self.resumo.setObjectName("resumoEscada")
         self.resumo.setWordWrap(True)
         col.addWidget(self.resumo)
-        aviso = QLabel("Armação de partida por arranjo: sem verificação até os esforços da escada serem "
-                       "validados.")
+        aviso = QLabel("Escada lisa reta: armação pelo cálculo da escada (o mesmo da calculadora), com as posições "
+                       "da rotina de escadas; ajuste à mão sai do cálculo. Outros tipos: armação de partida por "
+                       "arranjo, sem verificação.")
         aviso.setWordWrap(True)
         col.addWidget(aviso)
         grupo = QGroupBox("Arranjo")
@@ -154,7 +155,11 @@ class JanelaEscada(QDialog):
                 v[nome] = round(float(w.value()), 4)
             else:
                 v[nome] = round(float(w.value()) / 100.0, 4)
-        return el.ParametrosEscada(**v)
+        # ajuste à mão: sai do cálculo (P.12c-escada4); os campos fora da tela ficam os do detalhe
+        atual = self.dados().parametros
+        if all(getattr(atual, k) == valor for k, valor in v.items()):
+            return atual
+        return replace(atual, **v, calculado=False, extensao_negativa=0.0)
 
     def diferencas(self) -> list[str]:
         return [] if self.dados_atuais is None else ea.diferencas(self.vista.doc, self.dados_atuais)
@@ -167,7 +172,8 @@ class JanelaEscada(QDialog):
         try:
             d = self.dados()
             e = d.escada
-            self.setWindowTitle(f"Escada {e.nome} — detalhamento (armação de partida)")
+            origem = "armação pelo cálculo" if d.parametros.calculado else "armação de partida"     # P.12c-escada4
+            self.setWindowTitle(f"Escada {e.nome} — detalhamento ({origem})")
             self.resumo.setText(
                 f"{e.nome}: escada {es.tipo(e).lower()}, largura {un.formatar_numero(100 * e.largura, 0)} cm, "
                 f"espessura {un.formatar_numero(100 * e.espessura, 0)} cm, espelho "
@@ -230,10 +236,14 @@ class JanelaEscada(QDialog):
         return self._refazer(replace(d, parametros=par), "Desenho refeito")
 
     def atualizar(self) -> bool:
-        """Refaz com a escada de hoje do modelo, mantendo o arranjo do detalhe (comando com desfazer)."""
+        """Refaz com a escada de hoje do modelo, mantendo o arranjo ajustado à mão; o calculado vem do cálculo de hoje
+        (comando com desfazer)."""
         if self.dados_atuais is None or not self.desatualizado():
             return False
-        return self._refazer(replace(self.dados_atuais, parametros=self.dados().parametros),
+        par = self.dados().parametros
+        if par.calculado:                     # P.12c-escada4: o arranjo calculado é refeito com a escada de hoje
+            par = self.dados_atuais.parametros
+        return self._refazer(replace(self.dados_atuais, parametros=par),
                              "Detalhamento atualizado com a escada de hoje")
 
     def _ao_mudar_documento(self) -> None:

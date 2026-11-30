@@ -447,3 +447,23 @@ def test_lance_sem_dfs_fica_fora():
     e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
     assert not e.pavimentos[0].escadas
     assert any("LE: escada (LANCE/INC) não importada: contorno sem quatro vértices com DFS" in a for a in avisos)
+
+
+def test_ponta_livre_do_balanco_b_da_v26():
+    """T.4g: o LDF do TQS V26 marca a ponta livre do balanço com «B» (EST-ENC-T: «V4 EIXO 10B 3AV1 … 11 B», com a
+    continuação «-» na linha de baixo). Lida como «N» (sem apoio): VX com 3 nós, ponta livre, pilar PA e ponta livre."""
+    texto = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 150.0, 0.0
+ 3 640.0, 0.0
+  VX EIXO 1B 2PA -
+        3 B
+  PA 2 MOR
+FIM
+DIMENSOES
+  VX S1 19.0/30.0 S2 19.0/50.0 TOR 100.00
+  PA R 19.000/30.000 BASE 9.500000,15.000000
+FIM
+"""
+    (vx,) = ler_ldf(texto, FATOR).vigas
+    assert [(a.tipo, a.ref) for a in vx.nos] == [("N", ""), ("P", "PA"), ("N", "")]

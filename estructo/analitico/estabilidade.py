@@ -512,7 +512,8 @@ def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
     avisos += av
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))
+    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))
     avisos += list(av)
     limite = float(dp.limite_do_projeto(projeto, edificio))
     gamas, _mapa = dp.segunda_ordem_global(snap, resultados, combs, limite)

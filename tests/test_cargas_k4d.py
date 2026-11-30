@@ -28,6 +28,9 @@ from estructo.modelo import pavimento_tipo as pt
 
 from test_cargas_k4a import _caso, _pilares
 
+# D-378: oráculos com a carga da laje no contorno nos eixos (critério «Contorno da laje»)
+pytestmark = pytest.mark.usefixtures("area_de_carga_nos_eixos")
+
 RETA = [(1.0, 0.5), (1.0, 2.0)]
 EM_L = [(0.5, 0.5), (3.0, 0.5), (3.0, 2.0)]
 

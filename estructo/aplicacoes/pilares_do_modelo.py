@@ -133,6 +133,33 @@ def fundacao_do_pilar(edificio, pilar):
     return None
 
 
+def fundacao_no_detalhe(edificio, pilar) -> dict | None:
+    """D-933: {"contorno", "cobrimento"} da sapata ou do bloco sob o pilar no sistema do detalhe
+    (`colocacao.barras_pilar`: x ao longo de b, y ao longo de h, origem no centro da seção do primeiro lance, m),
+    para o 3D virar o gancho do arranque que sairia dela (sapata de divisa). None sem fundação, ou no pilar que a
+    colocação não monta (poligonal, L, U, T, inclinado)."""
+    from estructo.geometria.solidos import retangulo_pilar
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    f = fundacao_do_pilar(edificio, pilar)
+    la = (getattr(pilar, "lances", None) or [None])[0]
+    if f is None or la is None or not getattr(f, "contorno", None) or getattr(la, "poligono", None) or \
+            getattr(la, "abas", None) or getattr(pilar, "inclinado", False) or \
+            getattr(pilar, "forma", "Retangular") not in ("Retangular", "Circular"):
+        return None
+    h = la.b if pilar.forma == "Circular" else la.h
+    q = retangulo_pilar(float(pilar.x), float(pilar.y), float(la.b), float(h), float(pilar.angulo or 0.0),
+                        pilar.insercao)
+    cx, cy = sum(p[0] for p in q) / 4.0, sum(p[1] for p in q) / 4.0
+    ca, sa = math.cos(float(pilar.angulo or 0.0)), math.sin(float(pilar.angulo or 0.0))
+    (ox, oy), af = f.origem, float(getattr(f, "angulo", 0.0) or 0.0)
+    cf, sf = math.cos(af), math.sin(af)
+    contorno = []
+    for u, v in f.contorno:
+        X, Y = ox + u * cf - v * sf - cx, oy + u * sf + v * cf - cy        # planta, relativo ao centro do pilar
+        contorno.append([round(X * ca + Y * sa, 6), round(-X * sa + Y * ca, 6)])
+    return {"contorno": contorno, "cobrimento": float(cobrimento_do_bloco(edificio, f))}
+
+
 def embutimento_de_partida(edificio, pilar) -> float | None:
     """m: altura da fundação menos o cobrimento dela (cabeçalho); None sem fundação embaixo."""
     from estructo.modelo.blocos import cobrimento_do_bloco
@@ -237,15 +264,17 @@ def grampos(arranque: dict | None) -> str:
 
 
 def _viga_no_centro(edificio, pav_id: str, centro):
-    """(viga, h no trecho) da planta `pav_id` cuja faixa (eixo a até b/2) contém o `centro`; None se nenhuma."""
+    """(viga, h no trecho, dfs no trecho) da planta `pav_id` cuja faixa (eixo a até b/2) contém o `centro`; None se
+    nenhuma (D-798: o desnível do topo do trecho)."""
     from estructo.geometria import poligonos as pg
     from estructo.modelo.consistencia_planta import TOL_CONTATO, _trechos
+    from estructo.modelo.elementos import dfs_do_trecho
     pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
     for v in getattr(pav, "vigas", None) or []:
         for i, (a, b) in enumerate(_trechos(v)):
             if pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2.0 + TOL_CONTATO:
                 h = next((float(t["h"]) for t in v.secoes_trecho if t.get("trecho") == i and "h" in t), float(v.h))
-                return v, h
+                return v, h, dfs_do_trecho(v, i)
     return None
 
 
@@ -277,13 +306,13 @@ def tirante_do_pilar(edificio, pilar, lances, fck: float, esforcos=None, alfa_0t
     base = _instancia_na_cota(edificio, lances[0].cota_base)
     achada = _viga_no_centro(edificio, base.pavimento_id, centro) if base is not None else None
     if achada is not None:
-        v, h = achada
-        emb = round(float(v.dfs) + h - cobrimento_do_pilar(edificio, v), 6)
+        v, h, dfs = achada
+        emb = round(dfs + h - cobrimento_do_pilar(edificio, v), 6)
     topo = _instancia_na_cota(edificio, lances[-1].cota_topo)
     acima = _viga_no_centro(edificio, topo.pavimento_id, centro) if topo is not None else None
     if acima is None:
         pend.append("tirante sem viga de cima no topo: a dobra de ancoragem no topo fica sem viga (D-426)")
-    elif abs(float(acima[0].dfs)) > 1e-6:
+    elif abs(acima[2]) > 1e-6:
         pend.append(f"tirante: a viga de cima ({acima[0].nome}) tem desnível no topo; as barras param no nível menos "
                     "o cobrimento (conferir a dobra; D-426)")
     return TiranteArmacao(emb, tr.ancoragem_cm(fck, phi_pe, boa_aderencia=True),
@@ -407,7 +436,8 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
     avisos += av_h
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
+    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
+                                pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
     return saida
@@ -577,6 +607,13 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     def detalhar(nome, membros_n, lances, arranjos, nivel_base, cob, arm):
         docs_ = pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
                                vezes=membros_n, altura_max_cm=_altura_util_cm(), **detalhe)
+        # D-933: as fundações de todos os pilares do detalhe, para o gancho do arranque no 3D ficar dentro delas
+        funds = [f for f in (fundacao_no_detalhe(edificio, por_nome[n]) for n in nome.split("=") if n in por_nome)
+                 if f is not None]
+        if funds:
+            for d in docs_:
+                if (d.aplicacao or {}).get("dados") is not None:
+                    d.aplicacao["dados"]["fundacoes"] = funds
         # as ferramentas de seção do editor gravadas no pilar voltam ao desenho (22/11/2026)
         dono = por_nome.get(nome.split("=")[0])
         if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):

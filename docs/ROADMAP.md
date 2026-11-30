@@ -429,8 +429,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   em y ou z, ou modificadores diferentes, bloqueiam)
 - [x] S.2b2b-4 Molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão (hipótese medida, D-183);
   mola acoplada no núcleo
-- [ ] S.2b2b G11 em barra inclinada e G7 inclinada fora da regra medida (a mola P1 foi feita no S.3f; elástico
-  independente e base do pórtico no S.3d)
+- [x] S.2b2b G11 em barra inclinada e G7 inclinada fora da regra medida (a mola P1 foi feita no S.3f; elástico
+  independente e base do pórtico no S.3d): a ponte mediu no TQS V26 a G7 de 0° a 90° (0°, 5°, 33,44°, 45°, 60°, 90°;
+  pilar 50 × 20): a regra das cordas (D-794) bate a 0,01 % em todos, e sai o aviso K3-G7-EXTRAPOLADA (teste à mão a
+  60°, cordas pelos lados vizinhos). G11 em barra inclinada não ocorre: a malha das lajes só sai em X e Y (G5 sem
+  ângulo); o bloqueio K3-G11-INCLINADA fica para quando a malha girar
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência

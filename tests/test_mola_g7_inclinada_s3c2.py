@@ -64,12 +64,42 @@ def test_g7_viga_a_5_graus_resolve():
     assert sum(x[2] for x in r.reacoes.values()) == pytest.approx(peso, rel=1e-3)
 
 
-def test_g7_viga_a_32_graus_em_pilar_quadrado_avisa_extrapolacao():
-    """Viga a 32° em pilar 20 × 20: as cordas saem pelos lados opostos (tan 32° < 1) e a regra vale, mas o .GRE só tem
-    5°: aviso de hipótese extrapolada até o CT-D1."""
+def test_g7_viga_a_32_graus_em_pilar_quadrado_sem_aviso():
+    """Viga a 32° em pilar 20 × 20: as cordas saem pelos lados opostos (tan 32° < 1) e a regra vale; S.2b2b
+    (30/11/2026): a regra foi medida no TQS V26 de 0° a 90°, sem o aviso de extrapolação."""
     proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
     cob.lajes.clear()
     cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
     s = _gerar(proj, ed, cob)
     assert all(v.mola_regra.coeficientes for v in s.vinculos)
-    assert any(d.codigo == "K3-G7-EXTRAPOLADA" for d in s.diagnosticos)
+    assert not any(d.codigo == "K3-G7-EXTRAPOLADA" for d in s.diagnosticos)
+
+
+def test_g7_viga_a_60_graus_cordas_pelos_lados_vizinhos_conta_a_mao():
+    """S.2b2b: pilar 50 (X) × 20 e viga bw 0,19 a 60° do lado longo, como a estação de 60° medida pela ponte no TQS V26
+    (EST-TESTE-MOLA-G7-ANG, pacote privado). Cordas pelo centroide (D-794): ao longo da viga a reta sai pelos lados
+    longos, Capo = mín(0,50/cos 60°; 0,20/sen 60°) = 0,2309; através dela, Lapo = mín(0,20/cos 60°; 0,50/sen 60°) =
+    0,40; Leqv = mín(1,0·0,19; 0,40) = 0,19. Molas (REDMOL 4, Σ = 1/3,00): giro em torno da viga 4·E·(Capo·Lapo³/12)·Σ/4,
+    flexão 4·E·Leqv·Capo³/12·Σ/4, Z = E·0,50·0,20/3,00; aos eixos globais por K = k_t·t·tᵀ + k_n·n·nᵀ."""
+    proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
+    cob.lajes.clear()
+    for lc in ed.pilares[0].lances:
+        lc.b, lc.h = 0.50, 0.20
+    phi = math.radians(60.0)
+    fim = (3.0 * math.cos(phi), 3.0 * math.sin(phi))
+    _pilar(ed, "P5", fim[0], fim[1], ed.pavimentos[0], ed.pavimentos[0])
+    cob.vigas.append(el.Viga("V60", b=0.19, h=0.50, pontos=[(0.0, 0.0), fim]))
+    s = _gerar(proj, ed, cob)
+    assert not any(d.codigo in ("K3-G7-EXTRAPOLADA", "K3-G7-INCLINADA") for d in s.diagnosticos)
+    (v,) = [v for v in s.vinculos if v.origem[0].elemento_id == ed.pilares[0].id]
+    e = ss.modulos(next(m.fck for m in s.materiais if m.id == v.mola_regra.material_id))[0]
+    k = {(a, b): e * c for a, b, c in v.mola_regra.coeficientes}
+    c, s_ = math.cos(phi), math.sin(phi)
+    capo, lapo, leqv = min(0.50 / c, 0.20 / s_), min(0.20 / c, 0.50 / s_), 0.19
+    assert (capo, lapo) == pytest.approx((0.230940, 0.40), abs=1e-6)
+    k_t = 4 * ECS * (capo * lapo ** 3 / 12) / 3.0 / 4
+    k_n = 4 * ECS * leqv * capo ** 3 / 12 / 3.0 / 4
+    assert k[("RX", "RX")] == pytest.approx(k_t * c * c + k_n * s_ * s_, rel=1e-9)
+    assert k[("RY", "RY")] == pytest.approx(k_t * s_ * s_ + k_n * c * c, rel=1e-9)
+    assert k[("RX", "RY")] == pytest.approx((k_t - k_n) * c * s_, rel=1e-9)
+    assert k[("UZ", "UZ")] == pytest.approx(ECS * 0.50 * 0.20 / 3.0, rel=1e-9)

@@ -558,3 +558,30 @@ def test_lote_pendente_na_concorrencia_conta_como_em_curso(lote):
 def test_pr_na_vez_pendente_conta_nas_vagas():
     api = ApiFalsa([], em_curso=[_rodada(82, None, status="pending", titulo="fila PR #5")])
     assert fila.rodadas_da_fila_em_curso(api, None) == 1
+
+
+def test_pr_de_fork_nunca_roda_nos_runners_do_escritorio():
+    """Repositório público (decisão do Eng. Rodrigo, 30/11/2026): todo job self-hosted de um workflow que reage a
+    pull_request só roda se o PR vem de um ramo deste repositório (PR de fork fica de fora)."""
+    import re
+    pasta = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    guarda = "github.event.pull_request.head.repo.full_name == github.repository"
+    for wf in sorted(pasta.glob("*.yml")):
+        texto = wf.read_text(encoding="utf-8")
+        assert "pull_request_target" not in texto, wf.name
+        if not re.search(r"^\s+pull_request:", texto, re.M):
+            continue
+        jobs = re.split(r"\n(?=  [A-Za-z0-9_-]+:\n)", texto.split("\njobs:\n", 1)[1])
+        for job in jobs:
+            if "self-hosted" in job:
+                assert guarda in job, f"{wf.name}: {job.splitlines()[0].strip()}"
+
+
+def test_pr_de_fork_nao_entra_na_fila():
+    deste = _pr(1, "a")
+    deste["head"]["repo"] = {"full_name": "dono/estructo"}
+    deste["base"]["repo"] = {"full_name": "dono/estructo"}
+    fork = _pr(2, "b")
+    fork["head"]["repo"] = {"full_name": "outro/estructo"}
+    fork["base"]["repo"] = {"full_name": "dono/estructo"}
+    assert [p["number"] for p in fila.na_fila([deste, fork])] == [1]

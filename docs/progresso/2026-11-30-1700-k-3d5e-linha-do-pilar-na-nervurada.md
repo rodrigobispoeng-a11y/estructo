@@ -11,8 +11,9 @@ Frente de validação (R4 da ponte, CT-D4 parte 2), sequência da K.3d5c (#867).
 - Resultado (pórtico, G + Q): P3 lance 2 topo de 5,31 para 0,21 kN·m (TQS 0,97), P13 de 6,44 para 1,29 (0,87).
   Lance 1 do P3 de 4,28 para 5,54 (TQS 8,57).
 - Viga de borda T ao lado da nervurada (mesa = capa): medida e não adotada; muda o dimensionamento do L.10n5 (a
-  nervura da borda livre passa a pedir mais de 2 ϕ 20). K.3d5f [validação].
+  nervura da borda livre passa a pedir mais de 2 ϕ 20). Já está no #868 (D-1056), da frente de estabilidade;
+  conferido por cima desta fatia: L.10n4, L.10n5 e grelha passam (K.3d5f).
 - Teste: `test_linha_do_pilar_na_nervurada_fica_na_parte_macica` (oráculo à mão pelas células dos vazios da fôrma
   ATEX 61/21: linha de y = 3,78 a 6,22).
 
-Pendências: K.3d5f (viga T, validação); K.3d5g (FZ dos internos do Piso 2, lance 1 do P3/P13 com o .GRE do Piso 1).
+Pendências: K.3d5g (FZ dos internos do Piso 2, lance 1 do P3/P13 com o .GRE do Piso 1).

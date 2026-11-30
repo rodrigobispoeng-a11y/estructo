@@ -339,7 +339,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     Aprovado pelo Eng. Rodrigo em 30/11/2026: aceitar o comportamento do TQS
   - [x] K.3d5e Linha do pilar dentro do capitel só na parte maciça da nervurada, como o .GRE (D-1073). Feito em
     30/11/2026: o P3 e o P13 deixam de receber barra de laje no Piso 2 (lance 2 topo do P3 de 5,3 para 0,2 kN·m, TQS 1,0)
-  - [ ] K.3d5f [validação] Viga de borda T ao lado da nervurada (mesa = capa, D-1073): muda o dimensionamento do L.10n5
+  - [x] K.3d5f Viga de borda T ao lado da nervurada (mesa = capa): feita pela frente de estabilidade no #868 (D-1056);
+    conferida junto com a K.3d5c e a K.3d5e em 30/11/2026 (L.10n4, L.10n5 e os testes da grelha passam)
   - [ ] K.3d5g Restante da R4 (D-1072, D-1073): FZ dos internos do Piso 2 6 a 10 % abaixo do TQS; lance 1 do P3 e do
     P13 (Piso 1) com 0,65 do |M| do TQS, pede o .GRE do Piso 1 do EST-CT-D4-P2
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)

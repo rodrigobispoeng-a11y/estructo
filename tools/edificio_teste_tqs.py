@@ -100,6 +100,55 @@ TRELICADAS = {"L1": 0.0, "L2": 90.0}          # painel (x 0–5, y 0–5) com vi
 PAVPLUS = "L5"                                 # painel x 10–15, y 0–5
 
 
+def _blocos_como_ponte(contorno, forma, angulo, vigas, pilares) -> list:
+    """S.5d4: os blocos da treliçada na mesma arrumação do modelo do TQS da rodada S.5d (gerador puro da PONTE,
+    `formas_trelicada.formas`): entre as faces das vigas, ⌊(largura − nervura) / (bloco + nervura)⌋ fileiras com a sobra
+    dividida nas duas bordas (faixa maciça de borda igual dos dois lados); ao longo da vigota, peças do comprimento do
+    bloco a partir da face, a última cortada e descartada se ficar com até 5 cm; a peça que invade pilar é recortada
+    (ou sai). Assim a comparação com o TQS parte da mesma fôrma (o `distribuir` do Estructo encosta a primeira fileira
+    na viga)."""
+    from estructo.modelo.elementos import VazioLaje
+    xs, ys = [q[0] for q in contorno], [q[1] for q in contorno]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+
+    def caixa(poli):
+        return min(q[0] for q in poli), min(q[1] for q in poli), max(q[0] for q in poli), max(q[1] for q in poli)
+    caixas_v = [caixa(f) for f in vigas]
+    # faces das vigas no contorno: a borda de dentro da faixa da viga que passa sobre cada lado
+    fx0 = max([b[2] for b in caixas_v if b[0] <= x0 <= b[2] and b[1] <= ym <= b[3]], default=x0)
+    fx1 = min([b[0] for b in caixas_v if b[0] <= x1 <= b[2] and b[1] <= ym <= b[3]], default=x1)
+    fy0 = max([b[3] for b in caixas_v if b[1] <= y0 <= b[3] and b[0] <= xm <= b[2]], default=y0)
+    fy1 = min([b[1] for b in caixas_v if b[1] <= y1 <= b[3] and b[0] <= xm <= b[2]], default=y1)
+    ao_longo_x = round(angulo / 90.0) % 2 == 0
+    l0, l1, t0, t1 = (fx0, fx1, fy0, fy1) if ao_longo_x else (fy0, fy1, fx0, fx1)
+    larg = max(forma.vazio_inferior_x, forma.vazio_superior_x)
+    ln = forma.intereixo_x - larg
+    k = int((t1 - t0 - ln + 1e-9) // (larg + ln))
+    sobra = (t1 - t0) - k * larg - (k - 1) * ln
+    caixas_p = [caixa(p) for p in pilares]
+    saida = []
+    for i in range(k):
+        a = t0 + sobra / 2 + i * (larg + ln)
+        b = a + larg
+        s = l0
+        while s < l1 - 0.005:
+            ps, pe = s, min(s + forma.comprimento, l1)
+            for px0, py0, px1, py1 in caixas_p:
+                q0, q1, r0, r1 = (px0, px1, py0, py1) if ao_longo_x else (py0, py1, px0, px1)
+                if a < r1 - 1e-6 and r0 < b - 1e-6 and ps < q1 - 1e-6 and q0 < pe - 1e-6:
+                    if q0 <= ps + 1e-6:
+                        ps = max(ps, q1)
+                    else:
+                        pe = min(pe, q0)
+            if pe - ps > 0.05 + 1e-6:
+                c, t = (ps + pe) / 2, (a + b) / 2
+                medida = 0.0 if abs(pe - ps - forma.comprimento) < 1e-6 else round(pe - ps, 6)
+                saida.append(VazioLaje((round(c, 6), round(t, 6)) if ao_longo_x else (round(t, 6), round(c, 6)), medida))
+            s = min(s + forma.comprimento, l1)
+    return saida
+
+
 def _parte3(e, pav, blocos: bool = False) -> None:
     """Piso 3 da parte 3: troca as maciças dos painéis escolhidos por treliçada e PavPlus, com as mesmas cargas. Os
     vazios da PavPlus são distribuídos pelo Estructo fora das vigas e dos pilares, como na parte 2. `blocos` (S.5d3):
@@ -115,8 +164,7 @@ def _parte3(e, pav, blocos: bool = False) -> None:
             # S.5d3: os blocos de enchimento distribuídos (sem eles o peso próprio é o de maciça, D-190); no TQS a
             # treliçada também vai com os blocos (fôrmas, rodada S.5d da PONTE)
             forma = dataclasses.replace(FORMA_TRELICADA, comprimento=1.20)    # EPS 120 cm, como o bloco do TQS
-            vazios = distribuir(laje.contorno, forma, TRELICADAS[laje.nome], CriteriosDistribuicao(afastamento_borda=0.0),
-                                vigas=vigas, pilares=pilares)
+            vazios = _blocos_como_ponte(laje.contorno, forma, TRELICADAS[laje.nome], vigas, pilares)
             laje.tipo, laje.espessura = "Treliçada", CAPA_TRELICADA + FORMA_TRELICADA.altura
             laje.nervura = NervuraLaje(forma, CAPA_TRELICADA, TRELICADAS[laje.nome], 0.0, vazios)
         elif laje.nome == PAVPLUS:

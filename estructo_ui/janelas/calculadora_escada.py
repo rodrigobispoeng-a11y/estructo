@@ -1,7 +1,8 @@
 """P.12c-escada: calculadora de escada lisa isolada (Ferramentas › Calculadora › Escada, botão `calculadora.escada`).
 
 À esquerda, o lance (vão em projeção, largura, h, espelho e piso), as cargas e os materiais; à direita, a geometria
-(α, hm), as cargas, Md e Vd, a armadura principal e a de distribuição e a cortante sem estribos, pelo motor da escada
+(α, hm), as cargas, Md e Vd, a armadura principal, a de distribuição, o negativo de cada ponta (apoiada ou engastada,
+P.12c-escada3) e a cortante sem estribos, pelo motor da escada
 lisa (`aplicacoes.escada_lisa_calculo`, hipóteses do D-891). A tela não calcula: monta a entrada e converte unidades.
 """
 from __future__ import annotations
@@ -10,14 +11,34 @@ import math
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+    QComboBox,
+    QDoubleSpinBox,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QScrollArea,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from estructo import unidades as un
 from estructo.aplicacoes import escada_lisa_calculo as ec
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
-    campo_numero, secao_formulario)
+    ATUALIZADO,
+    DESATUALIZADO,
+    FALHA,
+    CabecalhoFerramenta,
+    FaixaEstado,
+    FaixaInfo,
+    aplicar_estilo,
+    botao_principal,
+    campo_numero,
+    secao_formulario,
+)
 
 _numero = campo_numero
 
@@ -55,11 +76,22 @@ class CalculadoraEscada(QWidget):
         self.t0 = _numero(0.5, 60.0, d.t0, 1, "meses")
         self.t0.setToolTip("Idade da aplicação da carga de longa duração (17.3.2.1.2)")
 
+        def vinculo(dica):
+            c = QComboBox()
+            c.addItem("Apoiada", "apoiado")
+            c.addItem("Engastada", "engastado")
+            c.setToolTip(dica)
+            return c
+        self.vinculo_pe = vinculo("Apoiada (borda sem continuidade): negativo mínimo de borda, Tabela 19.1 (0,67·ρmín), "
+                                  "em 0,15·ℓ da face (19.3.3.2). Engastada (contínua com laje ou viga rígida): negativo "
+                                  "pelo momento de engaste; positivo e flecha do biapoiado mantidos.")
+        self.vinculo_topo = vinculo(self.vinculo_pe.toolTip())
+
         secao = secao_formulario
 
-        nota = QLabel("Lance reto biapoiado nas pontas (com o patamar, se houver), vão em projeção entre os eixos dos "
-                      "apoios, sem continuidade; h medido na perpendicular à rampa; peso próprio pela espessura média "
-                      "h/cos α + e/2. Acidental padrão de escadas com acesso público (NBR 6120).")
+        nota = QLabel("Positivo e flecha pelo lance biapoiado (com o patamar, se houver), vão em projeção entre eixos; "
+                      "negativo das pontas pelo vínculo (Pontas); h na perpendicular à rampa; peso próprio pela "
+                      "espessura média h/cos α + e/2. Acidental de escadas com acesso público (NBR 6120).")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         self.secoes = {
@@ -67,6 +99,7 @@ class CalculadoraEscada(QWidget):
                                          ("Largura", self.largura), ("Espessura h", self.h),
                                          ("Espelho e", self.espelho), ("Piso p", self.piso), (None, nota))),
             "Patamar": secao("Patamar", "▬", (("Comprimento (0 = sem)", self.patamar), ("Posição", self.lado_patamar))),
+            "Pontas": secao("Pontas", "⊓", (("Pé (saída)", self.vinculo_pe), ("Topo (chegada)", self.vinculo_topo))),
             "Cargas": secao("Cargas", "↧", (("Revestimento", self.revestimento), ("Acidental", self.acidental),
                                             ("ψ2 (quase permanente)", self.psi2), ("t0 da flecha", self.t0))),
             "Materiais": secao("Materiais", "▦", (("fck", self.fck), ("Cobrimento", self.cobrimento)))}
@@ -90,7 +123,7 @@ class CalculadoraEscada(QWidget):
         rolagem.setWidget(entrada)
         rolagem.setWidgetResizable(True)
         rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
-        rolagem.setMinimumWidth(400)
+        rolagem.setMinimumWidth(380)
 
         self.resumo = QLabel()
         self.resumo.setWordWrap(True)
@@ -103,6 +136,9 @@ class CalculadoraEscada(QWidget):
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tabela.setWordWrap(True)           # a coluna Verificação quebra em duas linhas quando falta largura
+        self.tabela.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.tabela.horizontalHeader().sectionResized.connect(lambda *_: self.tabela.resizeRowsToContents())
         self.avisos = QListWidget()
         self.avisos.setWordWrap(True)
         direita = QWidget()
@@ -117,7 +153,7 @@ class CalculadoraEscada(QWidget):
         self.divisor.addWidget(rolagem)
         self.divisor.addWidget(direita)
         self.divisor.setStretchFactor(1, 1)
-        self.divisor.setSizes([440, 960])
+        self.divisor.setSizes([380, 1020])
 
         cabecalho = CabecalhoFerramenta("Calculadora de escada lisa")
         cabecalho.adicionar_acao(self.calcular_bt)
@@ -134,7 +170,8 @@ class CalculadoraEscada(QWidget):
         raiz.addWidget(corpo, 1)
         for w in entrada.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
-        self.lado_patamar.currentIndexChanged.connect(self._entrada_mudou)
+        for combo in (self.lado_patamar, self.vinculo_pe, self.vinculo_topo):
+            combo.currentIndexChanged.connect(self._entrada_mudou)
         self.patamar.valueChanged.connect(lambda v: self.lado_patamar.setEnabled(v > 0))
         self.lado_patamar.setEnabled(d.patamar > 0)
         self.calcular()
@@ -145,12 +182,31 @@ class CalculadoraEscada(QWidget):
             self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
 
     def dados(self) -> ec.DadosEscadaLisa:
-        p = lambda w: un.para_interna(w.value(), "pressao", self.u_area)      # noqa: E731
+        p = lambda w: un.para_interna(w.value(), "pressao", self.u_area)
         return ec.DadosEscadaLisa(self.nome.text().strip() or "E1", self.vao.value(), self.largura.value(),
                                   self.h.value(), self.espelho.value(), self.piso.value(), p(self.revestimento),
                                   p(self.acidental), self.fck.value(), self.cobrimento.value(),
                                   patamar=self.patamar.value(), lado_patamar=self.lado_patamar.currentData(),
-                                  psi2=self.psi2.value(), t0=self.t0.value())
+                                  psi2=self.psi2.value(), t0=self.t0.value(),
+                                  vinculo_pe=self.vinculo_pe.currentData(), vinculo_topo=self.vinculo_topo.currentData())
+
+    def _linha_negativo(self, neg, arm):
+        n = un.formatar_numero
+        c = neg.camada
+        if neg.vinculo == "apoiado":
+            sol = "Md = 0"
+        else:
+            md = un.de_interna(c.md, "momento", self.u_mom)
+            sol = f"Md = {n(md, 3)} {self.u_mom}/m → As = {n(c.as_calc, 2)} cm²/m"
+        return (f"Negativo do {neg.ponta} ({neg.vinculo[:-1]}a)", sol, f"As,mín = {n(c.as_min, 2)} cm²/m",
+                f"{arm(c)} · ext. {math.ceil(100 * neg.extensao - 1e-6)} cm", c.ok and not c.avisos)
+
+    def _dica_negativo(self, neg) -> str:
+        n = un.formatar_numero
+        if neg.vinculo == "apoiado":
+            return f"Extensão da face do apoio: {neg.regra_extensao}"
+        return (f"Momento nulo a {n(neg.momento_nulo, 2)} m do eixo; ℓb,nec = {n(100 * neg.ancoragem, 1)} cm. "
+                f"Extensão da face do apoio: {neg.regra_extensao}")
 
     def calcular(self) -> bool:
         try:
@@ -162,7 +218,7 @@ class CalculadoraEscada(QWidget):
         self.erro.setText("")
         self.resultado = r
         n = un.formatar_numero
-        area = lambda v: f"{n(un.de_interna(v, 'pressao', self.u_area), 3)} {self.u_area}"     # noqa: E731
+        area = lambda v: f"{n(un.de_interna(v, 'pressao', self.u_area), 3)} {self.u_area}"
         self.resumo.setText(
             f"<b>{r.dados.nome}</b>: α = {n(math.degrees(r.alfa), 1)}°, hm = {n(100 * r.hm, 1)} cm; peso próprio "
             f"{area(r.peso_proprio)}, carga total {area(r.carga)} (em projeção)"
@@ -184,6 +240,7 @@ class CalculadoraEscada(QWidget):
              r.principal.ok and not r.principal.avisos),
             ("Distribuição (transversal)", "—", f"As,mín = {n(r.distribuicao.as_min, 2)} cm²/m",
              arm(r.distribuicao), r.distribuicao.ok),
+            *(self._linha_negativo(neg, arm) for neg in r.negativos.values()),
             ("Cortante sem estribos (19.4.1)", f"Vd = {n(vd, 3)} {self.u_forca}/m",
              f"VRd1 = {n(v1, 3)} {self.u_forca}/m", "—", r.cortante_ok),
             ("Flecha (17.3.2.1)", f"at = {n(r.flecha.at, 2)} cm" + (" (fissurada)" if r.flecha.fissurada else ""),
@@ -193,9 +250,13 @@ class CalculadoraEscada(QWidget):
         for i, (*valores, ok) in enumerate(linhas):
             for j, v in enumerate((*valores, "Atende" if ok else "Não atende")):
                 item = QTableWidgetItem(v)
-                if j == 2 and i < 2:
-                    item.setToolTip((r.principal, r.distribuicao)[i].regra_min)
+                camadas = (r.principal, r.distribuicao, *(g.camada for g in r.negativos.values()))
+                if j == 2 and i < len(camadas):
+                    item.setToolTip(camadas[i].regra_min)
+                if j == 3 and 2 <= i < len(camadas):
+                    item.setToolTip(self._dica_negativo(list(r.negativos.values())[i - 2]))
                 self.tabela.setItem(i, j, item)
+        self.tabela.resizeRowsToContents()
         self.avisos.clear()
         for a in r.avisos:
             self.avisos.addItem(a)

@@ -13,9 +13,12 @@ comparar. Os arquivos desta pasta saem de `python tools/validacao_blocos_d247.py
 | CT-B1-h60 | 4 estacas, pilar 20 × 80, h = 0,60 | N = 1000 kN, Mx = 50 kN·m | B3 recusado: mecanismo, resíduo 60,7 kN (estudo, 2.1) |
 | CT-B1-h80 | idem, h = 0,80 | idem | B3 resolve: As 10,09 (x) e 7,74 (y) cm²; B2 8,33 e 13,76 |
 | CT-B2-h60 | 5 estacas (uma sob o pilar), pilar 30 × 30, h = 0,60 | N = 1000 kN, My = 50 kN·m | B3 recusado: sem solução só com bielas comprimidas |
-| CT-B2-h80 | idem, h = 0,80 | idem | B3 resolve: As 4,80 (x) e 4,44 (y) cm²; B2 7,51 e 6,80 |
+| CT-B2-h80 | idem, h = 0,80 | idem | B3 resolve: As 8,37 (x) e 7,70 (y) cm² (soma por corte com os tirantes radiais, Q.5k5; TQS 7,87 sem o 1,25); B2 7,51 e 6,80 |
+| CT-B3-h80 | 2 estacas em x, pilar 50 × 30 (x × y), bloco 2,00 × 0,80, h = 0,80 | N = 2100 kN | As em x: B3 18,29; B1 (Blévot) 17,88 (com o 1,15 da eq. 14.67 e a seção «retangular», Q.5k8); Fusco A 19,03; Fusco B 19,40 cm² (leitura do TQS desde 29/11/2026; B2 fora do campo: bloco volumétrico) |
 
-Todos com bloco 1,90 × 1,90 m, estacas Ø 40 cm com eixos em ±0,60 m, fck 25 MPa, d' = 0,062 m, sem peso próprio.
+Os quatro primeiros com bloco 1,90 × 1,90 m, estacas Ø 40 cm com eixos em ±0,60 m; todos com fck 25 MPa, d' = 0,062 m,
+sem peso próprio. B1 e Fusco com as opções padrão dos critérios (seção do pilar «retangular», D-702; ρ do pilar 3 %
+no Fusco A). O CT-B3 entrou no Q.5j2 para conferir a leitura do Fusco A e B (D-703).
 
 ## No TQS V26 (Eng. Rodrigo)
 
@@ -24,6 +27,8 @@ Todos com bloco 1,90 × 1,90 m, estacas Ø 40 cm com eixos em ±0,60 m, fck 25 M
 2. Aplicar a carga de cálculo direto (N e o momento) ou a característica equivalente com γf = 1,0, para não misturar
    combinações.
 3. Rodar com o método de bielas e tirantes do TQS (critério θ ≥ 34°) e, se possível, também com o Blévot (θ ≥ 45°).
+   No CT-B3, rodar também o Fusco A e o Fusco B, com a forma do pilar «quadrado equivalente» (e, se der, a taxa do
+   arranque de 3 % no Fusco A) e anotar a profundidade x que o TQS mostrar.
 4. Ler e anotar, por caso:
    - reações nas estacas;
    - se o TQS aceita o bloco ou o que ele acusa (ângulo, tensões nas bielas, outro aviso);
@@ -36,4 +41,5 @@ Todos com bloco 1,90 × 1,90 m, estacas Ø 40 cm com eixos em ±0,60 m, fck 25 M
 - Se o TQS recusa ou aceita os blocos baixos (h = 0,60), e com qual critério: é a pergunta (c) da D-247, sobre aceitar a
   redistribuição entre os quartos do pilar (Q.5k2).
 - Se a armadura do TQS fica perto do B3 (bielas e tirantes) ou do B2 (CEB-70) nos blocos que fecham (h = 0,80).
+- No CT-B3: se o x e o As do Fusco A e B do TQS batem com a leitura da D-703.
 - Tolerâncias: as do protocolo (`docs/validacao/TOLERANCIAS.md`), aprovadas antes da primeira comparação.

@@ -89,10 +89,37 @@ def test_botao_exportar_ifc_grava_o_edificio_exemplo(qtbot, tmp_path):
     caminho = str(tmp_path / "estrutura.ifc")
     jp.pedir_arquivo_ifc = lambda _s: caminho
     jp.perguntar_armaduras_ifc = lambda: False
+    jp.perguntar_escopo_ifc = lambda _o: "edificio"
     assert jp.exportar_ifc(jp.projeto.edificios[0]) == caminho
     f = ifcopenshell.open(caminho)
     assert f.by_type("IfcColumn") and f.by_type("IfcBeam") and f.by_type("IfcSlab")
     assert len(f.by_type("IfcBuildingStorey")) == len(jp.projeto.edificios[0].pavimentos)
+
+
+def test_botao_exportar_ifc_so_a_planta_atual(qtbot, tmp_path):
+    """BIM.7 na tela: com uma planta aberta a pergunta oferece edifício, planta atual (e seleção, se houver);
+    escolhida a planta, o IFC sai com um andar só, o dela."""
+    from estructo.modelo import arquivo
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    edificio = jp.projeto.edificios[0]
+    pav = next(p for p in edificio.pavimentos if p.vigas)
+    jp.pavimento_atual = pav.id
+    caminho = str(tmp_path / "planta.ifc")
+    vistas = []
+    jp.pedir_arquivo_ifc = lambda s: (vistas.append(s), caminho)[1]
+    jp.perguntar_armaduras_ifc = lambda: False
+    perguntas = []
+    jp.perguntar_escopo_ifc = lambda o: (perguntas.append([k for k, _t in o]), "pavimento")[1]
+    assert jp.exportar_ifc(edificio) == caminho
+    assert perguntas[0][:2] == ["edificio", "pavimento"]
+    assert vistas[0].endswith(f"{edificio.nome}-{pav.nome}.ifc")
+    andares = ifcopenshell.open(caminho).by_type("IfcBuildingStorey")
+    assert [a.Name for a in andares] == [pav.nome]
+    jp.perguntar_escopo_ifc = lambda _o: None                 # cancelar a pergunta não grava nada
+    assert jp.exportar_ifc(edificio, str(tmp_path / "nada.ifc")) is None
 
 
 def test_material_por_classe_fck_caa_e_volume(tmp_path):
@@ -175,6 +202,8 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     barras = f.by_type("IfcReinforcingBar")
     assert barras
     malhas = ler_ifc(str(caminho))
+    escadas = {m.nome for m in malhas if m.classe == "IfcStair"}
+    pilares = {m.nome for m in malhas if m.classe == "IfcColumn"}
     caixas = {}
     for m in malhas:
         if m.classe != "IfcReinforcingBar":
@@ -182,6 +211,10 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     for m in malhas:
         if m.classe == "IfcReinforcingBar":
             dono = m.nome.split()[0]
+            # alavanca (leva as barras das sapatas das pontas), escada (ancoragem nas vigas de apoio) e pilar (o arranque
+            # desce na fundação; conferido à parte em test_posicao_detalhe): fora da caixa
+            if dono.startswith("VA") or dono in escadas or dono in pilares:
+                continue
             lo = np.min([c[0] for c in caixas[dono]], axis=0)
             hi = np.max([c[1] for c in caixas[dono]], axis=0)
             assert (m.vertices.min(axis=0) >= lo - 0.01).all() and (m.vertices.max(axis=0) <= hi + 0.01).all(), m.nome
@@ -200,7 +233,7 @@ def test_cor_por_bitola(tmp_path):
     f = ifcopenshell.open(str(caminho))
     cores = {}
     for b in f.by_type("IfcReinforcingBar"):
-        item = b.Representation.Representations[0].Items[0]
+        item = b.Representation.Representations[0].Items[0].MappingSource.MappedRepresentation.Items[0]
         rgb = item.StyledByItem[0].Styles[0].Styles[0].SurfaceColour
         cores[b.NominalDiameter] = (rgb.Red, rgb.Green, rgb.Blue)
     assert cores[0.005] == pytest.approx(CORES_BITOLA[5.0]) and cores[0.010] == pytest.approx(CORES_BITOLA[10.0])
@@ -249,3 +282,102 @@ def test_estacas_instanciadas_pelo_tipo(monkeypatch):
     assert np.asarray(barras[0].pontos) == pytest.approx(np.array([(13.55, 0.0, -5.6), (13.55, 0.0, -1.1)]))
     assert np.asarray(barras[1].pontos) == pytest.approx(np.array([(14.75, 0.0, -5.6), (14.75, 0.0, -1.1)]))
     assert {b.elemento_id for b in barras} == {"B1"}
+
+
+def test_alavanca_ancorada_na_sapata():
+    """BIM.2e (D-930). Oráculo à mão: detalhe da alavanca com a viga «VA1» de x = 0 a 4,85 (0,25 × 0,7) e a sapata
+    «S2» de x = 3,75 a 5,45, y de −0,7 a 0,7 (centro local (4,6; 0)). No 3D a viga vai de x = 0 a 4,5 (recortada na
+    face) em y de −0,125 a 0,125, z de −1,7 a −1,0, e a sapata S2 tem centro em (4,5; 0) → giro 0, translação
+    (4,5 − 4,6; 0; −1,7) = (−0,1; 0; −1,7)."""
+    from estructo.bim.exportar_ifc import _por_ancora
+    from estructo.colisao.hospedeiro import Prisma as Hosp
+    viga = Hosp("VA1", ((0, -0.125), (4.85, -0.125), (4.85, 0.125), (0, 0.125)), 0.7)
+    sap = Hosp("S2", ((3.75, -0.7), (5.45, -0.7), (5.45, 0.7), (3.75, 0.7)), 0.25)
+    s2 = Prisma("S2:f:1", "S2", "Sapata", "f", 1, ((3.65, -0.7), (5.35, -0.7), (5.35, 0.7), (3.65, 0.7)), z0=-1.7, z1=-1.0)
+    ang, o = _por_ancora([viga, sap], viga, ((0.0, -0.125, -1.7), (4.5, 0.125, -1.0)), {"S2": [s2]}, {"S2": "S2"})
+    assert ang == pytest.approx(0) and o == pytest.approx((-0.1, 0.0, -1.7))
+
+
+def test_viga_em_u_pelo_eixo():
+    """BIM.2e (D-930). Oráculo à mão: eixo da viga em U (0,0) → (0,2) → (4,2) → (4,0), Le = 8 m; detalhe desenvolvido
+    de 8,2 m (x de 0 a 8,2), largura 0,2 (meio em y = 0,1), altura 0,5, base do sólido em z = 3. Uma barra reta de
+    x = 0,1 a 8,1 em y = 0,05 (t = −0,05, à direita do eixo), z = 0,05: começa em s = 0 → (0,05; 0; 3,05), ganha as
+    quinas em s = 2 e 6 (bissetriz à direita: (0,05; 1,95) e (3,95; 1,95)) e termina em s = 8 → (3,95; 0; 3,05).
+    Um estribo em x = 4,1 (s = 4, meio do trecho de cima) fica em x = 2 do mundo."""
+    from estructo.bim.exportar_ifc import _barras_no_eixo
+    from estructo.colisao.barra3d import Barra3D
+    reta = Barra3D("N1#1", ((0.1, 0.05, 0.05), (8.1, 0.05, 0.05)), bitola=10.0, marca=1)
+    estribo = Barra3D("N2#1", ((4.1, 0.03, 0.03), (4.1, 0.17, 0.03), (4.1, 0.17, 0.47), (4.1, 0.03, 0.47)),
+                      bitola=5.0, marca=2, fechada=True)
+    eixo = [(0, 0), (0, 2), (4, 2), (4, 0)]
+    r, e = _barras_no_eixo([reta, estribo], ((0, 0, 0), (8.2, 0.2, 0.5)), eixo, 3.0, "t")
+    assert np.asarray(r.pontos) == pytest.approx(np.array(
+        [(0.05, 0, 3.05), (0.05, 1.95, 3.05), (3.95, 1.95, 3.05), (3.95, 0, 3.05)]), abs=1e-9)
+    assert np.asarray(e.pontos)[:, 0] == pytest.approx(2.0) and e.pontos[0] == e.pontos[-1]
+
+
+def test_barras_iguais_viram_um_tipo(tmp_path):
+    """Otimização (28/11): três estribos iguais (mesma forma, ø5) em x = 0, 0,1 e 0,2 e uma barra diferente → 2
+    IfcReinforcingBarType e 2 sólidos (IfcSweptDiskSolid) no arquivo, cada estribo no seu lugar (oráculo: menor x da
+    malha relida = x do estribo − raio 0,0025)."""
+    from estructo.bim.exportar_ifc import BarraIFC
+    caminho = tmp_path / "tipos.ifc"
+    estribo = ((0.0, 0.0, 3.1), (0.0, 0.3, 3.1), (0.0, 0.3, 3.5), (0.0, 0.0, 3.5), (0.0, 0.0, 3.1))
+    barras = [BarraIFC("V1", "t", "N2", 5.0, tuple((x + dx, y, z) for x, y, z in estribo), f"e{i}", "60A")
+              for i, dx in enumerate((0.0, 0.1, 0.2))]
+    barras.append(BarraIFC("V1", "t", "N1", 10.0, ((0, 0.05, 3.15), (4, 0.05, 3.15)), "l"))
+    exportar_ifc([], caminho, pavimentos=PAV, barras=barras)
+    f = ifcopenshell.open(str(caminho))
+    assert len(f.by_type("IfcReinforcingBar")) == 4
+    assert len(f.by_type("IfcReinforcingBarType")) == 2 and len(f.by_type("IfcSweptDiskSolid")) == 2
+    xs = sorted(round(float(m.vertices[:, 0].min()), 4) for m in ler_ifc(str(caminho)) if m.nome.startswith("V1 N2"))
+    assert xs == pytest.approx([-0.0025, 0.0975, 0.1975], abs=2e-4)
+
+
+def test_exportar_so_um_pavimento_ou_selecao(tmp_path):
+    """BIM.7. Oráculo: exportar só a 1ª planta do edifício-exemplo dá exatamente os sólidos da Cena3D dessa planta (a
+    mesma contagem) e um andar; exportar só um pilar dá os sólidos desse pilar (todas as ocorrências)."""
+    from estructo.bim.exportar_ifc import exportar_edificio
+    from estructo.cena3d import Cena3D
+    from estructo.modelo import arquivo
+    p = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    e = p.edificios[0]
+    cena = Cena3D()
+    cena.carregar(e)
+    pav = next(q.pavimento_id for q in cena.exibidos.values())
+    esperado = sum(1 for q in cena.exibidos.values() if q.pavimento_id == pav)
+    assert exportar_edificio(e, tmp_path / "pav.ifc", p, pavimentos=[pav]) == esperado
+    assert len(ifcopenshell.open(str(tmp_path / "pav.ifc")).by_type("IfcBuildingStorey")) == 1
+    pilar = next(q.elemento_id for q in cena.exibidos.values() if q.tipo == "Pilar")
+    esperado = sum(1 for q in cena.exibidos.values() if q.elemento_id == pilar)
+    assert exportar_edificio(e, tmp_path / "sel.ifc", p, elementos=[pilar]) == esperado
+
+
+def test_escada_armada_em_todos_os_lances_pela_cota_do_pe():
+    """BIM.2f (D-930). Edifício-exemplo completo: E1 no Tipo (cota 3,00, 6 repetições de 2,88) com desnível 2,88 e o
+    detalhe «E1» de um lance. Cálculo manual: pé do lance k = 3,00 + 2,88·(k − 1) − 2,88 = 0,12 + 2,88·(k − 1); as
+    barras do lance k são as do lance 1 transladadas de 2,88·(k − 1) em z (mesmo x, y), e as do lance 1 são as do
+    detalhe com z + 0,12. Antes só o 1º lance tinha barras (a caixa do 3D muda de altura de um lance para outro)."""
+    from estructo.bim.dxf_3d import nomes_dos_elementos
+    from estructo.bim.exportar_ifc import barras_do_edificio
+    from estructo.cena3d import Cena3D
+    from estructo.colisao import colocacao as co
+    from estructo.modelo import arquivo
+    e = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO).edificios[0]
+    cena = Cena3D()
+    cena.carregar(e)
+    escada = next(x for pav in e.pavimentos for x in pav.escadas if x.nome == "E1")
+    barras, avisos = barras_do_edificio(e, list(cena.exibidos.values()), nomes_dos_elementos(e))
+    assert not [a for a in avisos if a.startswith("E1")]
+    doc = next(d for d in e.documentos if d.nome == "E1")
+    locais = co.do_documento(doc).barras
+    da_escada = [b for b in barras if b.elemento_id == escada.id]
+    n = len(da_escada) // 6
+    assert len(da_escada) == 6 * n and n > 0
+    zmin_local = min(min(float(p[2]) for p in b.pontos) for b in locais)
+    lance1 = da_escada[:n]
+    assert min(min(p[2] for p in b.pontos) for b in lance1) == pytest.approx(zmin_local + 0.12, abs=1e-6)
+    for k in range(1, 6):
+        for b1, bk in zip(lance1, da_escada[k * n:(k + 1) * n]):
+            d = np.asarray(bk.pontos, float) - np.asarray(b1.pontos, float)
+            assert d == pytest.approx(np.tile([0.0, 0.0, 2.88 * k], (len(d), 1)), abs=1e-6)

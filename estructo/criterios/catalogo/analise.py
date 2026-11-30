@@ -63,7 +63,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # Fatia 1 de vento e estabilidade (27/11/2026): vento (NBR 6123:2023) e desaprumo (11.3.3.4.1) como casos do
     # pórtico no processamento global. Desligado até a comparação com o TQS (D-368, decisão do Eng. Rodrigo)
     DefinicaoCriterio("analise_acoes_horizontais", "Ações horizontais (vento e desaprumo) no processamento (1 sim, 0 não)",
-                      "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; NBR 6123:2023 (D-368)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; NBR 6123:2023 (D-368)",
                       ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
     # D-366 (Eng. Rodrigo, 27/11/2026): S2 no meio de cada faixa entre pisos, como o TQS; o roteiro do IBRACON toma a
     # cota do piso
@@ -94,6 +94,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",),
                       tipo="escolha", opcoes=("γz > 1,3", "sempre", "nunca")),
+    # S.11e3f (D-1053): matriz geométrica do P-Δ: consistente (como o TQS, R2 da ponte) ou só a «corda» do ADR-0015
+    DefinicaoCriterio("p_delta_matriz_consistente",
+                      "Estabilidade: matriz geométrica consistente no P-Δ (1 sim, como o TQS; 0 só a «corda» N/L)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-1053, ADR-0015)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
     # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
     DefinicaoCriterio("els_fator_modulo",
@@ -163,17 +168,38 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
+    # D-188 (Eng. Rodrigo, cartão de 29/11/2026, «mudar a D-188»): no .POR do TQS a ligação flexível de 0,10 m fica
+    # perpendicular à viga (do nó da viga ao do pilar), e a rotação da viga no plano vertical passa pela TORÇÃO dela,
+    # GJ/L, com J ≈ 1,4·I (ajuste no Mod-Padrão, conferido no edifício de validação; sem regra escrita do TQS). No
+    # Estructo a ligação fica ao longo da viga, então a mesma rigidez entra na flexão vertical: I_ef = fator·I·G/E.
+    # 0 desliga (hipótese 2 antiga: I_ef = I).
+    DefinicaoCriterio("portico_p1_fator_torcao", "Pórtico: J/I da ligação P1 do TQS (rotação da viga pela torção da ligação; 0 = só a flexão)",
+                      "Pórtico espacial", 1.4, 0.0, 10.0, "adimensional",
+                      "critério de modelo (ajuste nos .POR do TQS V22/V26, D-188)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_j_pilar_poligonal", "Pórtico: constante de torção dos pilares poligonais (L, U, polígono), em m⁴",
                       "Pórtico espacial", 1.0e-5, 1.0e-12, 1.0, "inercia",
                       "critério de modelo (torção do pilar poligonal desprezada, CT-D1-0, D-180)",
                       ("escritório", "edifício"), _GLOBAL),
-    DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; 1 desliga)",
+    DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; com `portico_vtn`, o do VTN; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
                       "critério de modelo (P5)", ("escritório", "edifício"), _GLOBAL),
     # D-996 (29/11/2026, rodada FRONTEIRA): envoltória do pórtico normal e do com as vigas de transição enrijecidas,
     # como o TQS («Multiplicador da inércia das vigas de transição», MULETR, docs.tqs.com.br id 3150)
+    # S.11e3g (D-1054, Eng. Rodrigo 30/11/2026): as verticais em dois pórticos como o TQS (casos principais e VTN)
+    DefinicaoCriterio("portico_vtn", "Pórtico: verticais como o TQS: área dos pilares × max(MULAXI, MULETR) no pórtico "
+                      "principal e × MULAXI no VTN, com envoltória (1 sim, 0 só × MULAXI)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1054; casos VTN do pórtico do TQS)", ("escritório", "edifício"), _GLOBAL),
+    # S.13c (D-1055, 30/11/2026): carga do pilar que nasce em viga na grelha da planta dele pela normal do pórtico
+    # enrijecido, como a «carga estimada nas vigas de transição» do TQS (FRONTEIRA: 7,97 tf); 0 = descida (D-995)
+    DefinicaoCriterio("grelha_transicao_normal_portico", "Grelha: carga do pilar que nasce em viga pela normal do "
+                      "pórtico com a transição enrijecida (1, como o TQS) ou pela descida das grelhas de cima (0, a "
+                      "favor da segurança)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.13c, D-1055; D-995 com 0)", ("escritório", "edifício"), _GRELHA),
     DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
-                      "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga)",
+                      "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga); com `portico_vtn`, também a área "
+                      "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
                       "Pórtico espacial", 10.0, 1.0, 100.0, "adimensional",
                       "MULETR = 10 do TQS V26 (FRONTEIRA, D-996)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
@@ -181,6 +207,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
     # K.2b: seção T (P11, POR_INERVG = 0, considera) e diafragma pelas vigas (P16, "inércia lateral fixa = 10", lido como
     # multiplicador até o CT-C; DUVIDAS D-18 e D-53)
+    # S.3c3 (D-1056, 30/11/2026): mesa da viga ao lado de nervurada ou treliçada com a espessura da capa, como o TQS V26
+    DefinicaoCriterio("portico_mesa_capa_nervurada", "Pórtico e grelha: mesa colaborante da viga ao lado de laje "
+                      "nervurada ou treliçada, com a espessura da capa (1 sim, como o TQS; 0 sem mesa)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.3c3, D-1056)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_secao_t", "Pórtico: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P11); largura pelo item 14.6.2.2",
@@ -195,6 +226,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (alternativa Q3 (a) da especificação do modelo analítico; a outra opção é o P16)",
                       ("escritório", "edifício"), _GLOBAL),
+    # S.11e3e (D-1052, Eng. Rodrigo 30/11/2026): torção dos pilares dividida como no pórtico do TQS (campo da seção dos
+    # pilares no .POR do TQS V26, ELU e ELS)
+    DefinicaoCriterio("portico_divisor_torcao_pilares", "Pórtico: divisor da inércia à torção dos pilares (1 = J cheio)",
+                      "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (como o TQS, D-1052)", ("escritório", "edifício"), _GLOBAL),
+    # S.11e3d (D-1050): pilar sem viga no piso preso no plano pela laje, como o pórtico do Modelo IV do TQS (R2 da ponte)
+    DefinicaoCriterio("portico_faixa_laje_pilar_solto",
+                      "Pórtico: pilar sem viga no piso preso no plano por faixas da laje (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1050, como o Modelo IV do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
     # K.3: critérios da grelha do pavimento (Modelo IV), com os padrões do TQS V22 do mapa de calibração
     # (docs/validacao/parametros-calibracao.md, G1, G2 e G7 a G9). Efeito a conferir nos CT-C1 e CT-C3.
     DefinicaoCriterio("grelha_divisor_torcao_lajes", "Grelha: divisor da inércia à torção das barras de laje",
@@ -233,7 +275,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_plastifica_lajes_vigas", "Grelha: plastificar as barras de laje sobre as vigas (1 = sim)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (G12)", ("escritório", "edifício", "pavimento"), _GRELHA),
+                      "critério de modelo (G12; por viga desde a P.12c-laje5, D-892)",
+                      ("escritório", "edifício", "pavimento", "elemento"), _GRELHA),
     DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
@@ -252,6 +295,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "centroide do pilar)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (G11)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1070 (R4 da ponte, 30/11/2026): no .GRE do Piso 1 do EST-TESTE-VALIDACAO (TQS V26) o pilar no meio da laje lisa,
+    # sem viga, tem um nó só no centroide (Z preso, giros do pilar inteiro) e as linhas de laje chegam a ele por barras
+    # rígidas; não há apoio G11 por face
+    DefinicaoCriterio("grelha_pilar_sem_viga_no_centroide",
+                      "Grelha: pilar sem viga na planta (no meio da laje) recebe a laje num nó comum no centroide, "
+                      "como com o G11 desligado (1 sim; 0 segue o G11)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .GRE do TQS V26, D-1070)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_comprimento_plastificado_pilar",
+                      "Grelha: comprimento da ponta plastificada (G13) das barras de laje na face do pilar sem viga, "
+                      "com barras rígidas dentro do pilar (0 = sem ponta)",
+                      "Modelo de grelha", 0.01, 0.0, 1.0, "comprimento",
+                      "critério de modelo (CRITGRE.DAT do TQS V26, barras de comprimento pequeno 0,01 m; .GRE, D-1070)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_plastifica_lajes_pilar",
                       "Grelha: plastificar as barras de laje dentro do pilar sem barras rígidas (1 = sim)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -346,6 +404,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_variavel": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
+    "p_delta_matriz_consistente": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),
@@ -353,7 +412,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
+    "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
+    "grelha_transicao_normal_portico": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),
     "muros_kv": ("Análise", "Muros", "Fundações"),
@@ -364,11 +425,15 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
+    "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
     "portico_j_pilar_poligonal": ("Análise", "Pilares"),
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
     "portico_secao_t": ("Análise", "Vigas"),
+    "portico_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
+    "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
+    "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),
     "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),
@@ -382,6 +447,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
     "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
+    "grelha_pilar_sem_viga_no_centroide": ("Análise", "Lajes", "Pilares"),
+    "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),

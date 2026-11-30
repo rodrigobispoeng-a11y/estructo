@@ -26,6 +26,7 @@ from estructo_ui.navegador import EDITOR_ARMADURAS
 from estructo_ui.navegador import EDITOR_FOLHAS
 from estructo_ui.navegador import EditorEmConstrucao
 from estructo_ui.navegador import LISTA_EMISSAO
+from estructo_ui.navegador import RELATORIOS
 from estructo_ui.navegador import alvo_do_item
 from estructo_ui.navegador import disciplina_do_alvo
 from estructo_ui.navegador import etapa_da_pasta
@@ -79,6 +80,9 @@ class TelaInicialMixin:
         pav = self.pavimento_atual if edificio is not None and any(p.id == self.pavimento_atual
                                                                     for p in edificio.pavimentos) else None
         self.vista_principal.definir_modelo(edificio, pav)
+        if alvo.origem and alvo.origem[0] == "pavimento":   # 29/11/2026: a planta viva, como no modelador
+            e = next((x for x in self.projeto.edificios if x.id == alvo.origem[1]), None)
+            self.vista_principal.definir_planta(e, alvo.origem[2], self.projeto.modelos_vista)
         if edificio is not None:                       # 26/11/2026: o 3D do edifício aberto vira a miniatura dele
             self.pedir_miniatura(("edificio", edificio.id))
         filhos = [item.child(i).data() for i in range(item.rowCount())]
@@ -293,11 +297,26 @@ class TelaInicialMixin:
                     self.ribbon.setCurrentIndex(i)
                     break
 
+    def abrir_editor_no_modelo(self, alvo: Alvo, modelo: str) -> None:
+        """Clique na prévia da planta (Eng. Rodrigo, 29/11/2026: «abrir o modelador em verificação»): abre o modelador
+        no pavimento da prévia e põe a janela da planta no modelo de vista pedido."""
+        if alvo is not None and alvo.origem and alvo.origem[0] == "pavimento":
+            indice = self.barra_topo.pavimento.findData(alvo.origem[2])
+            if indice >= 0:
+                self.barra_topo.pavimento.setCurrentIndex(indice)   # o modelador abre no pavimento da prévia
+        self.abrir_editor(alvo)
+        editor = self.abas_centrais.currentWidget()
+        if isinstance(editor, EditorEmConstrucao) and "Planta" in editor.janelas:
+            editor._trocar_modelo("Planta", modelo)
+
     def abrir_editor(self, alvo: Alvo) -> None:
         """Duplo clique na vista, botão "Abrir no …" ou duplo clique num item: abre o editor numa
         aba da janela (decisão 1a). Os editores ainda não existem (G05A e G10A): a aba avisa."""
         if self.projeto is None or alvo is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if alvo.editor == RELATORIOS:                            # R.1: janela única de relatórios
+            self.mostrar_relatorios(alvo.pagina or "inicio")
             return
         if alvo.editor == LISTA_EMISSAO:                         # D.2O.2: janela, não aba
             self.editar_lista_emissao()
@@ -1305,7 +1324,7 @@ class TelaInicialMixin:
             return None
         proc = self.processamentos_vigas.get(pav.id)
         vp = proc.vigas.get(viga_id) if proc is not None else None
-        if vp is None or not vp.ok:
+        if vp is None or not getattr(vp, "calculada", vp.ok):      # D-1013: viga do TQS sem cálculo, sem relatório
             return None
         v = next((x for x in vp.dimensionamento.furos if x.furo.nome == nome_furo), None)
         return None if v is None else fur.relatorio(v)
@@ -1343,7 +1362,42 @@ class TelaInicialMixin:
             return None
         return self.detalhar_elementos((tipo,))
 
-    def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
+    def _processamentos_do_memorial(self, e) -> dict:
+        """M.1: os resultados do último processamento do edifício que o memorial usa: os pilares, (M.2b) o relatório
+        de estabilidade global calculado nesta sessão, (M.3) as vigas, (M.4) as sapatas e os blocos, (M.6) os muros
+        e as cortinas e (U.15e) o corte esquemático da folha de fôrmas."""
+        pavs = {p.id for p in e.pavimentos}
+        return {"pilares": getattr(self, "processamentos_pilares", {}).get(e.id),
+                "estabilidade": getattr(self, "relatorios_estabilidade", {}).get(e.id),
+                "vigas": {k: v for k, v in getattr(self, "processamentos_vigas", {}).items() if k in pavs},   # M.3
+                "sapatas": getattr(self, "processamentos_sapatas", {}).get(e.id),                            # M.4
+                "blocos": getattr(self, "processamentos_blocos", {}).get(e.id),
+                "muros": self._calculos_em_dia(e, "muros", getattr(self, "_calculos_muro", {})),           # M.6
+                "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {})),
+                "salvos": self._memorias_salvas(e),                                                         # U.15p
+                # U.15e: o corte esquemático da folha de fôrmas, feito na hora do PDF pelo modelo de hoje
+                "corte": lambda e=e: self.corte_para_folha(e, None)}
+
+    def _memorias_salvas(self, e) -> list:
+        """U.15p (D-1040): as memórias do arquivo de resultados do projeto, se o modelo de hoje é o que foi processado;
+        entram só nos grupos sem processamento nesta sessão. Modelo mudado: nenhuma, com o aviso na barra."""
+        from estructo import resultados_salvos as rs
+        dados = getattr(self, "_resultados_salvos", None)
+        if not dados or self.projeto is None:
+            return []
+        ms, aviso = rs.memorias_validas(dados, self.projeto, e)
+        if aviso:
+            self.statusBar().showMessage(aviso, 8000)
+        return ms
+
+    @staticmethod
+    def _calculos_em_dia(e, campo: str, guardados: dict) -> dict:
+        """M.6: {id: resultado} dos muros ou cortinas calculados que não mudaram desde o cálculo (cópia guardada igual
+        ao elemento de hoje); o que mudou fica fora e o memorial usa a memória do detalhe."""
+        atuais = {x.id: x for p in e.pavimentos for x in getattr(p, campo, None) or []}
+        return {i: res for i, (copia, res) in guardados.items() if i in atuais and atuais[i] == copia}
+
+    def memorial_detalhado(self, documento_ids, caminho: str | None = None, nivel: str | None = None) -> list | None:
         """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra
         na lista de emissão nem gera revisão."""
         from datetime import date
@@ -1356,11 +1410,12 @@ class TelaInicialMixin:
             return None
         if caminho is None:
             from PySide6.QtWidgets import QFileDialog
-            caminho, _ = QFileDialog.getSaveFileName(self, "Memorial detalhado", "Memorial detalhado.pdf",
-                                                     "PDF (*.pdf)")
+            nome = f"Memorial {(nivel or 'detalhado').lower()}"
+            caminho, _ = QFileDialog.getSaveFileName(self, nome, f"{nome}.pdf", "PDF (*.pdf)")
             if not caminho:
                 return None
-        avisos = emt.memorial_da_selecao(self.projeto, e, ids, caminho, date.today().strftime("%d/%m/%Y"))
+        avisos = emt.memorial_da_selecao(self.projeto, e, ids, caminho, date.today().strftime("%d/%m/%Y"),
+                                         self._processamentos_do_memorial(e), nivel)
         gravou = not any(a.startswith("Nenhum elemento") for a in avisos)
         self.statusBar().showMessage((f"Memorial detalhado gravado em {caminho}" if gravou else avisos[-1])
                                      + (f"; {len(avisos)} aviso(s)" if gravou and avisos else ""), 8000)

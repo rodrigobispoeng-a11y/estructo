@@ -46,6 +46,15 @@ class ResultadoBloco:
     momento_nao_absorvido: str = "travamento"   # critério D-210 usado ("travamento" ou "recusar")
 
 
+def com_gama_n(carga, gama_n: float):
+    """D-704: o carregamento com os esforços dos pilares multiplicados por γn (o peso próprio também, se houver)."""
+    if gama_n == 1.0:
+        return carga
+    return replace(carga, esforcos={k: v * gama_n for k, v in carga.esforcos.items()},
+                   fator_peso_proprio=carga.fator_peso_proprio * gama_n,
+                   fator_solo=None if carga.fator_solo is None else carga.fator_solo * gama_n)
+
+
 def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
                    solucao: str | None = None) -> ResultadoBloco:
     """`criterios`: `blocos.criterios.ParametrosBlocos` (valores efetivos); sem eles, os do catálogo."""
@@ -71,7 +80,9 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
         if c.finalidade != ELU:
             continue
         quadro = cmp.quadro(bloco, c.carregamento, sem_tracao) if compara else None
-        so_pilares = replace(c.carregamento, com_peso_proprio=False)
+        # D-704: γn (critério blocos_gama_n, padrão 1,2 como o TQS) sobre os esforços de cálculo do dimensionamento;
+        # as reações e a geotecnia (envoltória acima) ficam sem ele
+        so_pilares = com_gama_n(replace(c.carregamento, com_peso_proprio=False), crit.gama_n)
         # Q.6g (D-652, conferir primeiro com a pele): só no bloco com vários pilares e sem depender da treliça (o
         # bloco flexível costuma não ter treliça); a pele é a das faces, pela geometria (Araújo, 2012)
         fend = tuple(fd.conferir(bloco, fd.calcular(bloco, so_pilares), pele.as_face)) if pele is not None else ()

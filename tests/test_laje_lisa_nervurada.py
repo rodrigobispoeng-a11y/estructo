@@ -160,7 +160,11 @@ def test_capitel_sobre_o_pilar_no_processamento(processada):
         assert a > -0.1 and b < (12.1 if d == "x" else 10.1)
         # sobre o pilar o VRd1 não vira aviso (a punção verifica)
         assert not any("VRd1" in av for av in r.avisos)
-        assert r.negativo.as_efetiva >= max(r.negativo.as_necessaria, r.as_nervura_face) - 1e-9
+        # K.3d5c (D-1072, aprovado pelo Eng. Rodrigo em 30/11/2026): com o pilar no centroide, como o TQS, o m− do
+        # capitel deste caso é a faixa do pilar inteira (q·l2·l1²/8 ≈ 11,2 · 5 · 6²/8 = 252 kN·m em 1,60 m ≈ 157
+        # kN·m/m); se a armadura não cabe com barras de laje, a camada avisa
+        exigida = max(r.negativo.as_necessaria, r.as_nervura_face)
+        assert r.negativo.as_efetiva >= exigida - 1e-9 or any("não cabe" in a for a in r.negativo.avisos)
     # a barra desenhada é a da extensão
     pos = [p for p in lp.armacao.posicoes if p.papel == nv.PAPEL_MACICO_NEG]
     assert {p.direcao for p in pos} == {"x", "y"}
@@ -203,6 +207,7 @@ def test_puncao_no_capitel_c_linha_a_mao():
 
 
 @pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculo da regra anterior
+@pytest.mark.usefixtures("rho_da_puncao_pela_minima")      # L.10n7 (D-506): oráculo com a ρ mínima
 def test_capitel_pequeno_para_o_c_linha_e_para_o_c_duas_linhas():
     proj, ed, cob = lisa(cap=0.5)
     res, avisos = pdm.processar_pavimento(proj, ed, cob.id)

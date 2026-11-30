@@ -9,7 +9,8 @@ as horizontais são resolvidas com essa rigidez; o resultado é a soma.
 Por combinação de ELU:
 1. Passo 1: as parcelas verticais da combinação (casos sem carga só horizontal, `desaprumo.horizontais`), lineares,
    combinadas com os fatores; força normal de cada barra N = (−Fx,i + Fx,j)/2 (média das pontas; tração positiva).
-2. Passo 2: cada caso horizontal resolvido com K + KG(N), matriz geométrica «corda» (só P-Δ, `nucleo.rigidez_geometrica`),
+2. Passo 2: cada caso horizontal resolvido com K + KG(N), matriz geométrica consistente da barra, como o TQS (D-1053,
+   critério `p_delta_matriz_consistente`; 0 volta à «corda» só P-Δ do ADR-0015, `nucleo.rigidez_geometrica`),
    na rigidez de ELU do caso (redutores de 15.7.3); linear no caso horizontal, porque o N é o das verticais (fixo).
 3. Resultado = passo 1 + Σ fator·passo 2 (deslocamentos e esforços).
 4. RM2M1 (D-372) = 1 + ΔM/M1: M1 = momento de tombamento das horizontais de cálculo; ΔM = Σ P·u com as cargas verticais
@@ -18,7 +19,8 @@ Por combinação de ELU:
 
 Instabilidade: K + KG não positiva definida, `Instavel` (o Cholesky em banda recusa; na SuperLU o núcleo exige os
 pivôs positivos quando há força normal de compressão, lei da inércia de Sylvester). O trabalho negativo das forças
-nodais horizontais é uma conferência a mais. A P-δ local (dentro da barra) não entra: é a 2ª ordem local dos pilares (G10P).
+nodais horizontais é uma conferência a mais. A P-δ local (dentro da barra) fica com a 2ª ordem local dos pilares (G10P); a matriz consistente leva só a pequena
+parcela da curvatura entre os nós (D-1053).
 """
 from __future__ import annotations
 

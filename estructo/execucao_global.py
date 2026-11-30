@@ -84,6 +84,7 @@ class ResultadoGlobal:
     avisos_detalhes: list = field(default_factory=list)
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
     cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
+    lajes: dict = field(default_factory=dict)            # id do pavimento → ProcessamentoLajes (R.4, idem)
     erros: dict = field(default_factory=dict)            # passo → mensagem
     duracao: dict = field(default_factory=dict)          # passo → segundos
     cancelado: bool = False
@@ -204,7 +205,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             if passo == PORTICO and processos > 1 and VIGAS in passos:
                 avisar(passo, 0, 0, "Pórtico espacial num processo próprio, ao mesmo tempo que as grelhas")
                 inicio_portico = inicio
-                portico_futuro = executor().submit(_portico_no_processo, edificio.id)
+                portico_futuro = _portico_com_grelhas_em_paralelo(executor(), edificio)
                 continue
             if passo == PORTICO:
                 avisar(passo, 0, 0, "Montando e resolvendo o pórtico espacial (casos e combinações)")
@@ -253,6 +254,23 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception as erro:        # noqa: BLE001 (uma planta que não fecha não para as outras)
                         r.erros_vigas[pav.id] = str(erro)
+                if processos > 1 and r.vigas:
+                    # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
+                    # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
+                    refazer = [pid for pid in r.vigas if pv.tem_pilar_nascendo(edificio, pid)]
+                    if refazer:
+                        resultado_portico()
+                    for pid in refazer if portico is not None else ():
+                        checar()
+                        try:
+                            r.vigas[pid] = pv.processar_pavimento(projeto, edificio, pid, servico=False,
+                                                                  portico=portico)
+                            from estructo.protensao import processamento as ppr
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pid])
+                        except Cancelado:
+                            raise
+                        except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
+                            r.erros_vigas[pid] = str(erro)
                 if processos > 1 and r.vigas and pv.esforcos_do_portico(projeto, edificio):
                     # D-379: as grelhas rodaram junto com o pórtico; com ele pronto, o ELU das vigas sai do pórtico
                     avisar(passo, n_pavs, n_pavs, "Vigas pelos esforços do pórtico espacial")
@@ -287,7 +305,8 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == SAPATAS:
                 avisar(passo, 0, 0, "Ações na fundação e cálculo das sapatas")
                 try:
-                    r.sapatas = ps.processar(projeto, edificio, portico=portico, processos=processos)
+                    r.sapatas = ps.processar(projeto, edificio, portico=portico, pilares=r.pilares,
+                                             processos=processos)
                 except Exception as erro:            # noqa: BLE001
                     r.erros[passo] = str(erro)
             elif passo == BLOCOS:
@@ -343,15 +362,60 @@ def _pavimento_no_processo(edificio_id, pavimento_id):
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
 
 
-def _portico_no_processo(edificio_id):
-    """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`)."""
+def _portico_no_processo(edificio_id, prontas=()):
+    """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`). `prontas`
+    (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as pv
     from estructo.analitico import grelha
     projeto = pv._PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
     with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
+        for (pav_id, k, nivel), (snap, res) in prontas:
+            grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
         return pm.portico_resolvido(projeto, edificio, "processamento global")
+
+
+def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
+    """PG.16: uma grelha da transferência (carregada e com os casos resolvidos) num processo de trabalho."""
+    from estructo.analitico import grelha
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    with grelha.mesas_guardadas():
+        return grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel)
+
+
+def _portico_com_grelhas_em_paralelo(ex, edificio):
+    """PG.16 (29/11/2026): as grelhas da transferência ao pórtico, cada uma num processo de trabalho, e depois o pórtico
+    num processo com elas prontas (antes, o processo do pórtico gerava e resolvia todas as grelhas uma a uma: no
+    edifício de teste do TQS, 80 % do tempo dele). As mesmas chamadas, só distribuídas; o resultado é o do serial.
+    Devolve um Future com o resultado de `_portico_no_processo`."""
+    import threading
+    from concurrent.futures import Future
+    from estructo.analitico import grelha
+    lista = grelha.grelhas_da_transferencia(edificio)
+    futs = [ex.submit(_grelha_no_processo, edificio.id, *g) for g in lista]
+    externo: Future = Future()
+
+    def seguir():
+        try:
+            prontas = [(g, f.result()) for g, f in zip(lista, futs)]
+            r = ex.submit(_portico_no_processo, edificio.id, prontas).result()
+        except BaseException as erro:            # noqa: BLE001 (o erro vai para quem espera o pórtico)
+            if not externo.cancelled():
+                try:
+                    externo.set_exception(erro)
+                except Exception:                # noqa: BLE001 (cancelado no meio)
+                    pass
+            return
+        if not externo.cancelled():
+            try:
+                externo.set_result(r)
+            except Exception:                    # noqa: BLE001 (cancelado no meio)
+                pass
+    threading.Thread(target=seguir, name="portico-pg16", daemon=True).start()
+    return externo
 
 
 def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar) -> None:
@@ -367,7 +431,7 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar) -> 
         avisar(DETALHAR, k, len(tipos), f"Detalhando: {dt.ROTULOS[tipo]}")
         try:
             d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
-                            grelhas=grelhas, muros=r.muros, cortinas=r.cortinas)
+                            grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes)
         except Exception as erro:                    # noqa: BLE001 (um tipo que falha não derruba os outros)
             avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
             continue

@@ -1650,7 +1650,7 @@ class JanelaVista3D(QWidget):
         itens, self.erros_ifc = [], {}
         for m in self.modelos_ifc:
             try:
-                itens.append((m, ler_ifc(self._caminho_ifc(m))))
+                itens.append((m, ler_ifc(self._caminho_ifc(m), getattr(self, "georreferencia", None))))
             except ErroLeituraIFC as erro:
                 self.erros_ifc[m.id] = str(erro)
         self.camada_ifc.definir(itens)
@@ -1702,7 +1702,7 @@ class JanelaVista3D(QWidget):
         from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
         from estructo.modelo.modelos_ifc import novo_modelo
         try:
-            ler_ifc(caminho)
+            ler_ifc(caminho, getattr(self, "georreferencia", None))
         except ErroLeituraIFC as erro:
             self.vista.setToolTip(str(erro))
             self.ultimo_erro_ifc = str(erro)
@@ -1831,7 +1831,7 @@ class JanelaVista3D(QWidget):
         if m is None:
             return False
         try:
-            ler_ifc(caminho)
+            ler_ifc(caminho, getattr(self, "georreferencia", None))
         except ErroLeituraIFC as erro:
             self.ultimo_erro_ifc = str(erro)
             return False
@@ -1852,7 +1852,7 @@ class JanelaVista3D(QWidget):
             self.vista.enquadrar(None)
             return
         try:
-            caixa = limites(ler_ifc(self._caminho_ifc(m)))
+            caixa = limites(ler_ifc(self._caminho_ifc(m), getattr(self, "georreferencia", None)))
         except ErroLeituraIFC:
             return
         if caixa is not None:

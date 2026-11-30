@@ -306,6 +306,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                         _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                            palavras=("cubetas", "limpar")))),
             GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
+                                                _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",
+                                                   palavras=("capitel em L", "capitel em cruz", "região maciça")),
                                                 _p("lajes.nervuras", "Inserir nervuras", "nervuras"),
                                                 _p("lajes.copiar_nervuras", "Copiar formas de nervura", "copiar_nervuras"))),
             GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier", palavras=("estacas do radier",)),)),
@@ -478,6 +480,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                        _p("analise.reacoes", "Reações", "reacoes"),
                                        _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",
                                           palavras=("viga isolada", "esforços da viga", "combinação")))),
+            # R.1 (28/11/2026): janela única de relatórios (validação por grupo, resumo estrutural e de materiais)
+            GrupoRibbon("Relatório", (_g("analise.relatorios", "Relatórios", "relatorios",
+                                         palavras=("validar", "conferir", "aproveitamento", "taxa de armadura",
+                                                   "resumo estrutural", "RESDES", "relatório de pilares")),)),
         )),
         AbaRibbon("Estabilidade", (
             GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "estabilidade",
@@ -562,7 +568,12 @@ ETAPAS: tuple[Etapa, ...] = (
                                                     _g("documentacao.lista_emissao", "Lista de emissão", "lista_emissao",
                                                        palavras=("revisão", "status", "emitida")),
                                                     _g("documentacao.memorial", "Memorial de cálculo", "memorial",
-                                                       palavras=("memorial do edifício", "relatório")))),)),
+                                                       palavras=("memorial do edifício", "relatório")))),
+                             # G14V.2: o 3D e as folhas num HTML para cliente e obra
+                             GrupoRibbon("Cliente e obra", (_g("documentacao.gerar_viewer", "Gerar viewer",
+                                                               "gerar_viewer",
+                                                               palavras=("cliente", "obra", "celular", "navegador",
+                                                                         "HTML", "QR")),)))),
     )),
     Etapa(8, "BIM", "vista3d", (
         AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),
@@ -573,6 +584,9 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Coordenação", (GrupoRibbon("Coordenação", (_g("bim.compatibilizacao", "Compatibilização",
                                                                   "compatibilizacao",
                                                                   palavras=("EST × HID", "EST × ARQ", "interferências")),
+                                                               # 28/11/2026: estrutura × IFC das disciplinas
+                                                               _p("bim.interferencias", "Interferências", "interferencia",
+                                                                  palavras=("clash", "conflitos", "tubos", "furos")),
                                                                _g("bim.bcf", "BCF", "bcf",
                                                                   palavras=("conflitos", "coordenação")),
                                                                # 27/11/2026: capturas e anotações entram sozinhas
@@ -585,10 +599,19 @@ ETAPAS: tuple[Etapa, ...] = (
                                            # T.5N2c (24/11/2026): armadura do TQS × armação calculada pelo Estructo
                                            _g("bim.conferir_tqs", "Conferir com o Estructo", "conferir_tqs",
                                               palavras=("TQS", "armadura", "peso de aço", "comparar")),
+                                           # T.7 (29/11/2026): posições conferidas viram ferros do editor
+                                           _p("bim.levar_tqs_editor", "Levar ao editor", "editar_ferro",
+                                              palavras=("TQS", "armadura", "editor", "ferros", "posições",
+                                                        "tabela de ferros")),
                                            # T.12 (26/11/2026): resultados do TQS × do Estructo (vigas, pilares, fundações)
                                            _g("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
                                               palavras=("TQS", "esforços", "reações", "As", "estribos",
                                                         "envoltória", "VGESFS", "RELGER", "LISPIL", "pilares")))),
+                          # T.4d (29/11/2026): a fôrma importada × o FOR<nnnn>.DXF do TQS, em grupo próprio
+                          # (no máximo 3 botões grandes por grupo, test_etapas)
+                          GrupoRibbon("Fôrma", (_g("bim.conferir_forma_tqs", "Conferir a fôrma", "conferir_forma_tqs",
+                                                   palavras=("TQS", "fôrma", "forma", "FOR", "DXF", "cotas", "lajes",
+                                                             "sapatas", "eixos", "conferir")),)),
                           # T.11c (27/11/2026, D-657): ida à V22 pelo DWG de fôrmas e roteiro de lançamento
                           GrupoRibbon("Para o TQS", (_g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
                                                         palavras=("TQS", "exportar", "roteiro", "lançamento",

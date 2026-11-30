@@ -87,7 +87,13 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                          [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
                                          + aberturas[laje.id], r.nome, laje.id)
         diag += avisos
-        cargas += _distribuir(geo, laje, ocorrencia, partes, totais, r.nome, diag)
+        pp = _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, totais, diag)
+        if pp is partes:
+            cargas += _distribuir(geo, laje, ocorrencia, partes, totais, r.nome, diag)
+        else:                                     # D-1072: o PP pelo volume de cada barra, os demais casos uniformes
+            cargas += _distribuir(geo, laje, ocorrencia, partes, {k: v for k, v in totais.items() if k[1] != "PP"},
+                                  r.nome, diag)
+            cargas += _distribuir(geo, laje, ocorrencia, pp, {(laje.id, "PP"): totais[(laje.id, "PP")]}, r.nome, diag)
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag)
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=lambda x: x.id):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
@@ -104,6 +110,64 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
     return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
+
+
+def _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, totais, diag):
+    """K.3d5c (D-1072): na nervurada, o peso próprio vai às barras como no .GRE do TQS, cada barra com o volume da
+    região dela: a laje inteira como maciça (γ·h pela área tributária corrigida, D-59) menos o peso de cada vazio
+    descontado no somatório, (γ − γ do enchimento)·V, repartido entre as barras cuja faixa (a barra com a largura
+    tributária dela, centrada, até um intereixo) cobre a base do vazio, na proporção da área coberta. Assim as faixas maciças (capitel,
+    contorno dos pilares e das vigas) levam o peso de maciça e as nervuras o delas; a carga uniforme equivalente na laje
+    inteira tirava peso de perto dos pilares. Medido no .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26): capitel 0,129 tf/m por
+    barra (0,343 · 0,30 · 2,5 / 2) e nervura 0,092 tf/m. A resultante é o peso próprio do somatório; os casos que não
+    são o PP seguem uniformes. Devolve as frações (barra, fração do PP) para `_distribuir`; sem vazios, as próprias
+    `partes`."""
+    total = totais.get((laje.id, "PP"), 0.0)
+    vazios = s.vazios.get(laje.id) if r.tipo == "Nervurada" else None
+    if not vazios or total <= 0.0 or not partes:
+        return partes
+    gama = som.peso_especifico(projeto, edificio) - float(getattr(r.nervura, "peso_enchimento", 0.0) or 0.0)
+    forma = r.nervura.forma
+    ca, sa = math.cos(math.radians(r.nervura.angulo)), math.sin(math.radians(r.nervura.angulo))
+
+    def faixa(b):
+        # meia largura da faixa da barra: a tributária, até meio intereixo das nervuras da direção dela (a nervura de
+        # borda tem tributária maior de um lado só; a faixa simétrica com ela inteira pegaria vazio do vizinho)
+        (pa, pb, comp) = geo.trecho(b.id)
+        along_x = comp > 0.0 and abs((pb[0] - pa[0]) * ca + (pb[1] - pa[1]) * sa) >= 0.5 * comp
+        e = forma.intereixo_x if along_x else forma.intereixo_y
+        return min(b.largura_tributaria, e) / 2 if e > 0.0 else b.largura_tributaria / 2
+    trechos = {b.id: (geo.trecho(b.id), faixa(b)) for b in barras}
+    caixas = {}
+    for i, ((pa, pb, comp), w) in trechos.items():
+        caixas[i] = (min(pa[0], pb[0]) - w, min(pa[1], pb[1]) - w, max(pa[0], pb[0]) + w, max(pa[1], pb[1]) + w)
+    tirar: dict[str, float] = defaultdict(float)
+    for base, volume in vazios:
+        xs, ys = [q[0] for q in base], [q[1] for q in base]
+        cobre = {}
+        for i, ((pa, pb, comp), w) in trechos.items():
+            c = caixas[i]
+            if comp <= 0.0 or max(xs) <= c[0] or min(xs) >= c[2] or max(ys) <= c[1] or min(ys) >= c[3]:
+                continue
+            tx, ty = (pb[0] - pa[0]) / comp, (pb[1] - pa[1]) / comp
+            local = [((q[0] - pa[0]) * tx + (q[1] - pa[1]) * ty, -(q[0] - pa[0]) * ty + (q[1] - pa[1]) * tx)
+                     for q in base]
+            recorte = _recortar(local, 0.0, -w, comp, w)
+            area = abs(pg.area_assinada(recorte)) if len(recorte) >= 3 else 0.0
+            if area > 1e-9:
+                cobre[i] = area
+        soma = sum(cobre.values())
+        if soma <= 0.0:
+            continue                       # vazio sem barra em volta: o peso dele fica na carga uniforme (hipótese)
+        for i, area in cobre.items():
+            tirar[i] += gama * volume * area / soma
+    macica = total + sum(tirar.values())
+    novas = [(i, (macica * f - tirar.get(i, 0.0)) / total) for i, f in partes]
+    if any(f < 0.0 for _i, f in novas):
+        diag.append(ct.Diagnostico("aviso", "K4-VAZIOS", f"{r.nome}: o peso dos vazios passa o de maciça em alguma "
+                                   "barra; o peso próprio fica uniforme na laje (D-1072)", laje.id))
+        return partes
+    return novas
 
 
 def _sobre_laje(edificio, grelha, ponto) -> bool:

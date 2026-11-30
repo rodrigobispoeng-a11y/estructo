@@ -8,7 +8,8 @@ A memória não calcula: escreve o resultado do motor do CalcPunc (`puncao.do_mo
 3. contorno C (19.5.3.1): τSd ≤ τRd2;
 4. contorno C′ (19.5.3.2): τSd ≤ τRd1, senão armadura;
 5. armadura de punção (19.5.3.3): τSd ≤ τRd3 em C′ e τSd ≤ τRd1 no C″ da última linha;
-6. colapso progressivo (19.5.4), «a conferir» enquanto a positiva da laje lisa não é dimensionada (D-490).
+6. colapso progressivo (19.5.4): pelas barras de baixo que cruzam as faces do pilar na laje lisa maciça (L.7c2,
+   D-495); «a conferir» onde a positiva não é conhecida (D-490).
 Unidades: tf e tf·m na escrita (KN_POR_TF), tensões em MPa, comprimentos em cm.
 """
 from __future__ import annotations
@@ -75,7 +76,11 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
              ("Posição", pm.NOME_POSICAO.get(pp.posicao, pp.posicao)),
              ("Laje", f"h = {_br(lj.h, 1)} cm; cobrimento = {_br(lj.cobrimento, 1)} cm; fck = {_br(lj.fck, 0)} MPa"),
              ("Altura útil", f"d = (dx + dy)/2 = {_br(r.d, 1)} cm"),
-             ("Taxa de flexão", f"ρ = √(ρx·ρy) = {_br(r.rho * 100.0, 3)} %"),
+             ("Taxa de flexão", (f"{pp.taxas[0].texto}; {pp.taxas[1].texto}; " if pp.taxas else "")
+              + f"ρ = √(ρx·ρy) = {_br(r.rho * 100.0, 3)} %"
+              + ((" (barras de cima do capitel na largura do pilar + 3d, 19.5.3.2, D-506)"
+                  if getattr(pp, "origem_taxas", "capitel") in ("capitel", "") else
+                  " (barras do negativo sobre o pilar na largura do pilar + 3d, 19.5.3.2, D-495)") if pp.taxas else "")),
              ("Armadura de punção", f"{e.armadura.tipo}, ø {_br(e.armadura.phi, 1).replace(',0', '')} mm")]
     if pp.angulo:
         import math
@@ -117,9 +122,16 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
     col = r.colapso
     if col is not None:
         if col.verificado:
-            m.secoes.append(me.Secao("Colapso progressivo", [me.Verificacao(
-                "As,ccp", round(col.as_nec, 3), round(col.as_det or 0.0, 3), "cm²",
-                f"{NORMA}, 19.5.4", _sit(col.ok))]))
+            bl = []
+            if col.barras:
+                # L.7c2 (D-495 item 3): as barras de baixo da laje que cruzam cada face do pilar
+                bl.append(me.Formulas([("As,ccp = " + " + ".join(
+                    f"{n} ø {_br(phi, 1).replace(',0', '')} ({face})" for face, n, phi in col.barras)
+                    + f" = {_br(col.as_det or 0.0)} cm²; fyd·As,ccp ≥ 1,5·FSd, FSd = {_tf(col.f_sd)} tf (γf = 1,2)",
+                    f"{NORMA}, 19.5.4")]))
+            bl.append(me.Verificacao("As,ccp", round(col.as_nec, 3), round(col.as_det or 0.0, 3), "cm²",
+                                     f"{NORMA}, 19.5.4", _sit(col.ok)))
+            m.secoes.append(me.Secao("Colapso progressivo", bl))
         else:
             m.secoes.append(me.Secao("Colapso progressivo", [me.Paragrafo(
                 f"As,ccp necessária = {_br(col.as_nec)} cm² na armadura positiva que cruza as faces do pilar "

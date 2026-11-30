@@ -24,6 +24,7 @@ from estructo.vigas.parametros import rho_min_tabela
 PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "positivo secundário", "positivo",
                                                       "negativo de borda")
 NEGATIVA_CONTINUIDADE = "negativo de continuidade"
+NEGATIVA_PILAR = "negativo sobre pilar"       # L.7c1 (D-1031): laje lisa maciça, linha dos pilares internos
 INFERIOR, SUPERIOR = "inferior", "superior"
 
 
@@ -43,6 +44,19 @@ class ParametrosLaje:
     # cm inteiro) e a menor bitola do negativo (mm, 0 = a menor da lista)
     espacamentos: tuple = ()
     bitola_minima_negativo: float = 0.0
+    # D-1030 (comparação de aço com o TQS, 29/11/2026): menor espaçamento das barras de ø5 (m; 0 = o geral). Nos arranjos
+    # permitidos do TQS do edifício de teste (PRJ-0001.INL) o ø5 só entra a c/15 e c/20; abaixo disso vai o ø6,3
+    espacamento_minimo_phi5: float = 0.0
+    # D-1032 (decisão do Eng. Rodrigo, 29/11/2026): fração de ρmín da mínima do negativo de borda sem continuidade;
+    # 1,0 = ρmín como o TQS (critério `lajes_negativo_borda_minima`), 0,67 = o mínimo da Tabela 19.1
+    minima_borda: float = 0.67
+
+
+def _texto_minima_borda(par) -> str:
+    """A origem da mínima do negativo de borda na memória (D-1032)."""
+    if par.minima_borda >= 1.0 - 1e-9:
+        return "ρs ≥ ρmín (como o TQS; a Tabela 19.1 permite 0,67·ρmín na borda sem continuidade, D-1032)"
+    return f"Tabela 19.1: borda sem continuidade, ρs ≥ {par.minima_borda:.2f}·ρmín".replace(".", ",")
 
 
 # série de espaçamentos do escritório (cm): os da prancha 016 (C/10, C/12, C/15, C/20) e, acima de 20 cm (só a
@@ -128,7 +142,10 @@ def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje,
         s_cm = min(math.floor(area_barra(b) / as_nec * 100 + 1e-9), math.floor(s_max * 100 + 1e-9))
         if par.espacamentos:
             s_cm = max((v for v in par.espacamentos if v <= s_cm + 1e-9), default=0)
-        if s_cm >= s_min_cm:
+        # D-1030: o ø5 só a partir do espaçamento mínimo dele (como os arranjos do TQS); abaixo, a bitola seguinte
+        s_min_b = max(s_min_cm, round(par.espacamento_minimo_phi5 * 100)) if abs(b - 5.0) < 1e-9 and b != permitidas[-1] \
+            else s_min_cm
+        if s_cm >= s_min_b:
             return b, s_cm / 100.0, []
     b = permitidas[-1]
     return b, s_min_cm / 100.0, [f"As = {as_nec:.2f} cm²/m não cabe com φ ≤ {phi_max:g} mm e s ≥ {s_min_cm} cm"]
@@ -179,11 +196,13 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
         for lado in ("y0", "y1", "x0", "x1"):
             if painel.apoios[lado].vizinha_id:          # com laje vizinha: negativo de continuidade (fatia 3)
                 continue
+            if painel.apoios[lado].livre:               # L.10n7b (D-507): borda livre, sem negativo de borda (20.2)
+                continue
             direcao = "y" if lado.startswith("y") else "x"      # barras perpendiculares à borda
             phi_n = min(par.bitolas)
             for _ in range(2):
                 n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, mom.negativo.get(lado, 0.0), h, h - c - phi_n / 2000,
-                            0.67 * rho * ac, "Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín", s_principal,
+                            par.minima_borda * rho * ac, _texto_minima_borda(par), s_principal,
                             phi_max, par, lado=lado)
                 if n.bitola == phi_n:
                     break

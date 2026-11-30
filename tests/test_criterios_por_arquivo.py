@@ -15,6 +15,7 @@ ARQUIVO_DO_GRUPO = {
     "Piscinas": "piscinas",   # PS.1 (28/11/2026)
     "Aparência": "modelagem", "Formas": "modelagem", "Modelagem": "modelagem",
     "Detalhamento": "detalhamento", "Emissão do memorial": "emissao",
+    "Custo estimado": "emissao",   # grupo novo de 28/11/2026 (preços do Resumo estrutural)
 }
 
 

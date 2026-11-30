@@ -2103,8 +2103,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     e da cortina de estacas (por trecho: geotecnia, estaca e viga de coroamento) pelo resultado do motor do MuroCalc
   - [x] U.15o (M.7, 28/11/2026) Memorial pela janela de Relatórios: «Memorial de cálculo do grupo» no cabeçalho de cada
     grupo e «Memorial de cálculo» no pilar, na viga e em cada fundação; aviso do grupo não conferido no memorial
-  - [ ] U.15p Guardar o resultado do processamento junto do projeto, para o memorial não depender da sessão aberta
-    (mexe no formato do projeto: recomendação, arquivo de resultados ao lado do projeto com a assinatura do modelo)
+  - [x] U.15p (30/11/2026, D-1040) Resultado do processamento guardado ao lado do projeto («<projeto>.resultados»,
+    JSON gzip com as memórias passo a passo e a assinatura do modelo), para o memorial não depender da sessão aberta;
+    modelo mudado descarta as memórias do edifício; o formato do .estr não muda
   - [x] U.15q (M.8a, 28/11/2026) Fonte do memorial: Liberation Sans embutida (métrica da Arial, SIL OFL 1.1), com as
     letras gregas e os sinais na própria fonte
   - [x] U.15r (M.8b, 28/11/2026) Figuras no memorial e anexo com a auditoria (αb, λ1 e M2 no pilar feitos em U.15b)

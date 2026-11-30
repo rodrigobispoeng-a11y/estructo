@@ -1373,7 +1373,20 @@ class TelaInicialMixin:
                 "sapatas": getattr(self, "processamentos_sapatas", {}).get(e.id),                            # M.4
                 "blocos": getattr(self, "processamentos_blocos", {}).get(e.id),
                 "muros": self._calculos_em_dia(e, "muros", getattr(self, "_calculos_muro", {})),           # M.6
-                "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {}))}
+                "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {})),
+                "salvos": self._memorias_salvas(e)}                                                         # U.15p
+
+    def _memorias_salvas(self, e) -> list:
+        """U.15p (D-1040): as memórias do arquivo de resultados do projeto, se o modelo de hoje é o que foi processado;
+        entram só nos grupos sem processamento nesta sessão. Modelo mudado: nenhuma, com o aviso na barra."""
+        from estructo import resultados_salvos as rs
+        dados = getattr(self, "_resultados_salvos", None)
+        if not dados or self.projeto is None:
+            return []
+        ms, aviso = rs.memorias_validas(dados, self.projeto, e)
+        if aviso:
+            self.statusBar().showMessage(aviso, 8000)
+        return ms
 
     @staticmethod
     def _calculos_em_dia(e, campo: str, guardados: dict) -> dict:

@@ -366,6 +366,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     (y = 4,0 e 6,0; o TQS põe a linha de borda em x = 0,111 e não tem esses apoios); sem eles o G7 do P6 vai a 17,8 kN
     (TQS 18,5). Junto com a faixa de borda única do TQS (`grelha_nervurada_faixa_borda`, #881, D-1058): a posição das
     nervuras para o detalhamento tem de sair das fôrmas, não da grelha
+  - [x] K.3d5m o detalhamento da nervurada põe as barras nos eixos das nervuras das fôrmas: as linhas da grelha entre
+    a face e a nervura de fora (faixa de borda da D-1058) vão para a nervura de borda. Feito em 30/11/2026 (D-1079)
+  - [ ] K.3d5m2 ligar `grelha_nervurada_faixa_borda` por padrão (14 testes da grelha da nervurada escritos para as linhas
+    no intereixo: fixar neles o critério 0 ou refazer os oráculos, com o aval do Eng. Rodrigo)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)

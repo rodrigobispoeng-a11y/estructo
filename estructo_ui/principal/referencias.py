@@ -430,7 +430,7 @@ class ReferenciasExternasMixin:
         self.refazer_plantas_das_folhas(e, folha_ids)
         r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
                        self.projeto.criterios_pranchas, lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                       subpasta)
+                       subpasta, self._processamentos_do_memorial(e))
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp
@@ -553,9 +553,9 @@ class ReferenciasExternasMixin:
         finally:
             vista.deleteLater()
 
-    def corte_para_folha(self, edificio, pavimento_id: str):
+    def corte_para_folha(self, edificio, pavimento_id: str | None):
         """27/11/2026: o corte esquemático do edifício (o dos Dados do edifício) com o pavimento da folha destacado,
-        em mm do modelo."""
+        em mm do modelo. U.15e: sem pavimento (None), o do memorial, sem destaque."""
         from estructo.desenho import planta_folha as plf
         from estructo_ui.corte_esquematico import exportar_dxf
         return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id), 1000.0)

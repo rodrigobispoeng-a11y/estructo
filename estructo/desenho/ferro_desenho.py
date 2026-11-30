@@ -111,6 +111,9 @@ class Ferro:
     # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
     # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
     chamada_so_marca: bool = False
+    # L.10n7b (D-507): o U curto da borda livre da maciça não leva os comprimentos dos trechos na planta (a perna e as
+    # abas, de poucos cm, se sobrepunham); ficam cotados no detalhe típico «BORDA LIVRE»
+    medidas_na_planta: bool = True
     # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o ferro desenhado na elevação é a VISTA de outro,
     # a cópia cotada acima ou abaixo (`vinculo` = id dela). A vista não conta na tabela; mexer numa leva a outra junto
     vinculo: str = ""
@@ -905,6 +908,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         base_reta = af
     saida += [_texto(t, em(y, meio), ang, alt) for t, y in bases if t]
     if f.chamada_so_marca:                  # só a posição, paralela à barra (reforço do shaft, 22/11/2026 13h39)
+        return saida
+    if not getattr(f, "medidas_na_planta", True):
         return saida
     if len(comp) == 1:                      # barra reta: o C= já é o comprimento (prancha 016 do escritório, D-960)
         return saida

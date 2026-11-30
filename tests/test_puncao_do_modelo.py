@@ -43,6 +43,10 @@ def caso(carga=None, viga_no_centro=False):
                                                          Pavimento("Tipo", 3.0, 3.0, "Tipo")])
     proj = Projeto(edificios=[ed])
     proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    # L.7c2 (D-495): os oráculos deste arquivo usam a taxa mínima da Tabela 17.3 e o colapso «a conferir» (D-490);
+    # com a laje lisa sem viga de contorno armada (L.10n7b), o padrão passaria a contar as barras reais. O oráculo não
+    # muda: o projeto fixa «Não» (a contagem pelas barras tem oráculo próprio em test_puncao_lisa_macica_l7c2).
+    proj.criterios.append(Criterio("puncao_rho_pelas_barras", False, "edifício", ed.id))
     fund, tipo = ed.pavimentos
     for i, (x, y) in enumerate([(a, b) for b in (0.0, 6.0, 12.0) for a in (0.0, 6.0, 12.0)], start=1):
         _pilar(ed, f"P{i}", x, y, fund, fund, b=0.40, h=0.30)

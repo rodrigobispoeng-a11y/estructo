@@ -23,6 +23,10 @@ from dataclasses import dataclass, field
 from estructo.desenho import distribuicao as ds
 from estructo.lajes import dimensionamento as dm
 
+# L.10n5 (D-504 item 10) e L.10n7b (D-507): as 2 barras ao longo da borda livre, nos cantos do U (NBR 6118, figura 20.1)
+PAPEL_BORDA_LIVRE = "barras da borda livre"
+PAPEL_U_BORDA_LIVRE = "U da borda livre"
+
 
 
 @dataclass
@@ -138,7 +142,7 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             if apb.vizinha_id:
                 b = min(b, e1 + alem_do_eixo_continuidade(apb, cam.bitola))
             for ap in (apa, apb):
-                if ap.b / 2 - ap.cobrimento < 0.04 - 1e-9:
+                if not ap.livre and ap.b / 2 - ap.cobrimento < 0.04 - 1e-9:
                     arm.avisos.append(f"{cam.papel}: a barra passa menos de 4 cm do eixo da viga {ap.viga} "
                                       "(20.1)")
             # principal a 1/3 do vão livre da outra direção, secundário a 2/3: as chamadas não se cruzam
@@ -210,6 +214,65 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
         arm.posicoes.append(p)
     arm.avisos += avisos_corte_dobra(arm.posicoes)
     return arm
+
+
+def armar_borda_livre(arm: ArmacaoLaje, retorno_h: float = 2.0, fck: float | None = None) -> list:
+    """L.10n7b (D-507): a borda livre da laje maciça (NBR 6118, 20.2 e figura 20.1), como a da lisa nervurada (L.10n5,
+    D-504 itens 9 e 10, pedido do Eng. Rodrigo de 28/11/2026):
+    - U (grampo) perpendicular à borda, por cima e por baixo: perna h − 2c e as duas abas ≥ 2h e ≥ ℓb (9.4.2.4, boa
+      aderência); `retorno_h`·h é o critério `lajes_borda_livre_retorno` (mínimo 2). Bitola e espaçamento: os do
+      positivo perpendicular à borda (hipótese da D-507: o U tem pelo menos a armadura que chega na borda), distribuídos
+      na borda entre as faces das vigas;
+    - as 2 barras dos cantos do U, retas ao longo da borda, com a bitola do U, até o cobrimento nas vigas das pontas
+      (ou na outra borda livre); só na relação, desenhadas no detalhe típico «BORDA LIVRE».
+    Acrescenta as posições em `arm` (marcas novas) e devolve os avisos."""
+    from estructo.concreto import ancoragem as anc
+    painel, par = arm.painel, arm.dimensionamento.parametros
+    h, c = painel.h, par.cobrimento
+    perna = _cm(h - 2 * c)
+    aco = "CA-60" if par.fyk >= 600 else "CA-50"
+    avisos = []
+    for lado, ap in sorted(painel.apoios.items()):
+        if not ap.livre:
+            continue
+        d = "x" if lado.startswith("x") else "y"           # o U é perpendicular à borda
+        outra = "y" if d == "x" else "x"
+        pos_ = next((cam for cam in arm.dimensionamento.camadas if cam.face == dm.INFERIOR and cam.direcao == d), None)
+        if pos_ is None:
+            continue
+        phi, s = pos_.bitola, min(pos_.espacamento, 2 * h, 0.20)          # 20.1
+        lb = anc.lb(fck, phi, aco) / 1000.0 if fck else 0.0
+        aba = _cm(max(max(retorno_h, 2.0) * h, lb))
+        e0, e1 = painel.eixos(d)
+        if lado.endswith("0"):
+            a = e0 + c
+            b, trechos, retornos = a + aba / 100, [perna, aba, 0], (aba, 0)
+        else:
+            b = e1 - c
+            a, trechos, retornos = b - aba / 100, [0, aba, perna], (0, aba)
+        o0, o1 = painel.faces(outra)
+        faixa = _faixa_reta(painel, d, s, o0 + 0.5 * (o1 - o0), a, b, lado)
+        faixa.chave = lado
+        u = PosicaoLaje(len(arm.posicoes) + 1, PAPEL_U_BORDA_LIVRE, dm.SUPERIOR, d, phi, s, trechos, [faixa],
+                        retornos=retornos)
+        arm.posicoes.append(u)
+        # as 2 barras nos cantos do U, na linha da borda (a planta não as desenha)
+        la, lb_ = painel.lados_da_direcao(outra)
+        ea, eb = painel.eixos(outra)
+        apa, apb = painel.apoios[la], painel.apoios[lb_]
+        ca = ea + c if apa.livre else ea - (apa.b / 2 - apa.cobrimento)
+        cb = eb - c if apb.livre else eb + (apb.b / 2 - apb.cobrimento)
+        u_borda = a if lado.endswith("0") else b
+
+        def pt(v, u_=u_borda):
+            return (u_, v) if d == "x" else (v, u_)
+        meio = pt(0.5 * (ca + cb))
+        fx = Faixa([pt(ca), pt(cb)], meio, meio, 2, lado, outra, f"{lado}:borda")   # fora das faixas de esforços
+        arm.posicoes.append(PosicaoLaje(len(arm.posicoes) + 1, PAPEL_BORDA_LIVRE, dm.SUPERIOR, outra, phi, 0.0,
+                                        [0, _cm(cb - ca), 0], [fx]))
+        if any(not q.livre and q.b / 2 - q.cobrimento < 0.04 - 1e-9 for q in (apa, apb)):
+            avisos.append(f"barras da borda livre {lado}: passam menos de 4 cm do eixo da viga (20.1)")
+    return avisos
 
 
 def avisos_corte_dobra(posicoes) -> list:

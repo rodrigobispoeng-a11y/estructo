@@ -124,7 +124,7 @@ FYWD_LAJE_FINA, FYWD_LAJE_ESPESSA = 250.0, 435.0      # MPa, 19.4.2 (h ≤ 15 cm
 MACICO_M_NEG_LIM = 0.04 * 9.80665  # kN·m/m (padrão de `lajes_nervurada_macico_m_neg_lim`: 0,04 tf·m/m do TQS)
 PAPEL_MACICO, PAPEL_MACICO_NEG = "positivo da região maciça", "negativo da região maciça"
 # L.10n5 (D-504 item 10): as 2 barras ao longo da borda livre, nos cantos do U (NBR 6118, figura 20.1: «2ø»)
-PAPEL_BORDA_LIVRE = "barras da borda livre"
+PAPEL_BORDA_LIVRE = am.PAPEL_BORDA_LIVRE
 
 
 class ErroNervurada(ValueError):

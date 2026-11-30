@@ -111,6 +111,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_gama_n", "Blocos: coeficiente adicional γn dos esforços de dimensionamento",
                       "Blocos sobre estacas", 1.2, 1.0, 1.5, "adimensional",
                       "padrão do TQS para elementos especiais; D-704 (decisão de 29/11/2026)", _B_ESC, _BLOCOS),
+    # D-705 (decisão de 29/11/2026): malha uniforme dos blocos fora de grade (D-437) multiplicada como no TQS; nos ensaios
+    # de Blévot (1967) o arranjo só em malha rompeu com ≈ 80 % da carga (Bastos, Blocos de fundação, UNESP, 2023, 8.3)
+    DefinicaoCriterio("blocos_mult_malha", "Blocos: multiplicador da armadura em malha distribuída",
+                      "Blocos sobre estacas", 1.25, 1.0, 1.5, "adimensional",
+                      "padrão do TQS; Blévot (1967): malha ≈ 80 % da ruptura; D-705 (decisão de 29/11/2026)", _B_ESC,
+                      _BLOCOS),
     # Q.5j2 (D-703, hipótese): taxa da armadura do pilar no Fusco A (x pela tabela da Fig. 11.2-c); 3 % = maior x
     DefinicaoCriterio("blocos_taxa_pilar_fusco", "Blocos: taxa da armadura do pilar no método Fusco A",
                       "Blocos sobre estacas", 0.03, 0.01, 0.03, "adimensional",
@@ -146,7 +152,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
-                                   "blocos_taxa_pilar_fusco", "blocos_gama_n",
+                                   "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725

@@ -167,7 +167,7 @@ def _armar(item: BlocoProcessado, contrato, crit) -> None:
         if item.flexivel is not None:
             nec = necessidades_flexivel(item.resultado, contrato, crit, item.flexivel)
         else:
-            nec = ar.necessidades(item.resultado)
+            nec = ar.necessidades(item.resultado, mult_malha=crit.mult_malha)
         item.avisos += list(nec.avisos)
         item.necessidades = nec
         # 2 estacas: arranjo da prancha 007 (D-429); folgas do detalhe pelo critério (D-384)
@@ -227,7 +227,7 @@ def necessidades_flexivel(resultado, contrato, crit, env):
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
     try:
-        base = ar.necessidades(resultado)
+        base = ar.necessidades(resultado, mult_malha=crit.mult_malha)
     except ForaDoDominio:
         base = ar.Necessidades(as_face=_pele_sem_trelica(contrato, crit))
     ux = max(base.as_uniforme_x, base.as_dist_x, 1e4 * env.as_inferior("x")[0])

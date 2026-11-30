@@ -420,6 +420,12 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
     if pontas != (0.0, 0.0):
         ent = dataclasses.replace(ent, pontas=pontas)
     ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
+    if el.tem_desnivel_por_trecho(viga):
+        # D-798: o cálculo usa a seção de cada trecho (D-411); o degrau do topo ainda não entra no desenho nem na
+        # armação: as barras de cima seguem o topo da viga. Fatia seguinte; até lá, aviso
+        ent = dataclasses.replace(ent, avisos=ent.avisos + (
+            f"{viga.nome}: desnível do topo por trecho (D-798); o detalhe desenha o topo alinhado e as barras de cima "
+            "não dobram no degrau. Conferir a armadura de cima no degrau",))
     extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())
     return dataclasses.replace(ent, cortes_extras=extras) if extras else ent
 

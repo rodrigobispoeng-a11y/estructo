@@ -91,6 +91,30 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: abertura do vibrador também na face de baixo", "Vigas: detalhamento", False,
                       0.0, 0.0, "adimensional", "D-540 (padrão: só a face de cima, por onde a agulha entra)", _TODOS,
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    # D-1030 (comparação de aço com o TQS, 29/11/2026): a bitola das barras de flexão escolhida em cada vão e apoio
+    DefinicaoCriterio("vigas_bitolas_flexao",
+                      "Vigas: bitolas das barras de flexão (cada vão e apoio usa a de menor área que resiste)",
+                      "Vigas: detalhamento", (10.0, 12.5, 16.0, 20.0, 25.0), 0.0, 0.0, "adimensional",
+                      "TQS (docs.tqs.com.br id 3761; RELGER do edifício de teste: ø10 a ø16 pela As do trecho, "
+                      "mínimo de 2 barras); D-1030", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="lista",
+                      opcoes=(8.0, 10.0, 12.5, 16.0, 20.0, 25.0)),
+    DefinicaoCriterio("vigas_bitola_flexao_modo",
+                      "Vigas: escolha da bitola das barras de flexão", "Vigas: detalhamento",
+                      "Menor área por seção (TQS)", 0.0, 0.0, "adimensional",
+                      "D-1030: «Ø16 em todas» era o comportamento até 29/11/2026", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Menor área por seção (TQS)", "Ø16 em todas")),
+    DefinicaoCriterio("vigas_flexao_folga_menos_barras",
+                      "Vigas: área a mais aceita para usar menos barras de bitola maior (fração da menor área)",
+                      "Vigas: detalhamento", 0.10, 0.0, 0.50, "adimensional",
+                      "HIPÓTESE da D-1030 (RELGER do edifício de teste: 2 ø12,5 no lugar de 3 ø10, 2 ø16 no de 3 ø12,5)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    DefinicaoCriterio("vigas_flexao_max_barras",
+                      "Vigas: barras de flexão por face, no máximo, antes de subir a bitola (0 = sem limite)",
+                      "Vigas: detalhamento", 4.0, 0.0, 20.0, "adimensional",
+                      "HIPÓTESE da D-1030 (critérios do TQS do edifício de teste: 4 barras nas vigas de 15 cm)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -104,4 +128,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "protensao_massa_cordoalha": ("Vigas", "Armações"),
     "vigas_diametro_vibrador": ("Vigas",),
     "vigas_vibrador_todas_as_faces": ("Vigas",),
+    "vigas_bitolas_flexao": ("Vigas", "Armações"),
+    "vigas_bitola_flexao_modo": ("Vigas", "Armações"),
+    "vigas_flexao_max_barras": ("Vigas", "Armações"),
+    "vigas_flexao_folga_menos_barras": ("Vigas", "Armações"),
 }

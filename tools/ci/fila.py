@@ -190,10 +190,21 @@ def _rotulos(pr: dict) -> set[str]:
     return {r["name"] for r in pr.get("labels", [])}
 
 
+def _de_fork(pr: dict) -> bool:
+    """PR vindo de outro repositório (repositório público, 30/11/2026): nunca entra na fila, que roda nos computadores
+    do escritório. Sem a informação (repositório apagado, API falsa dos testes), conta como deste repositório só se a
+    base também não traz o nome."""
+    cabeca = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    base = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    if cabeca is None and base is None:
+        return False
+    return cabeca != base
+
+
 def na_fila(prs: list[dict]) -> list[dict]:
     """PRs da fila, na ordem: `prioridade` primeiro, depois o número."""
     elegiveis = [p for p in prs if ROTULO_PRONTO in _rotulos(p) and not p.get("draft")
-                 and ROTULO_CONFLITO not in _rotulos(p) and p["base"]["ref"] == "main"]
+                 and ROTULO_CONFLITO not in _rotulos(p) and p["base"]["ref"] == "main" and not _de_fork(p)]
     return sorted(elegiveis, key=lambda p: (ROTULO_PRIORIDADE not in _rotulos(p), p["number"]))
 
 

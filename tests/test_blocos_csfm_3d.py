@@ -117,8 +117,9 @@ def _schlaich_3d(h):
     return cs.calcular(m, passos=40, fator_max=40.0, precisao=0.005, tol=2e-3, max_iter=80, deslocamento=desl)
 
 
+@pytest.mark.lento
 def test_schlaich_em_3d_igual_ao_2d():
-    """Um elemento na espessura e sem Poisson: o 3D refaz o 2D (3 805 kN na malha de 0,20 m) a 1 %."""
+    """Um elemento na espessura e sem Poisson: o 3D refaz o 2D (3 805 kN na malha de 0,20 m) a 1 % (≈ 20 s)."""
     r = _schlaich_3d(0.2)
     assert r.curva[-1][1] < 0.95 * r.reacao_max
     assert r.reacao_max == pytest.approx(ts._carga_ultima(0.2).reacao_max, rel=0.01)
@@ -149,7 +150,8 @@ def test_tirantes_pelas_filas_de_estacas():
 def test_bloco_de_4_estacas_na_faixa_da_analise_limite():
     """Bloco 2,00 × 2,00 × 0,80 m, estacas Ø40 nos cantos de um quadrado de 1,20 m, pilar 40 × 40, C25, CA-50,
     d' = 0,0625 m (d = 0,7375 m), 8 cm² por direção (4 cm² em cada uma das duas filas).
-    - Limite inferior (Blévot, IBRACON v. 2, 14.4.5): biela do nó do pilar (ap/4 do eixo em x e em y) ao centro da
+    - Referência inferior (estimativa de Blévot, IBRACON v. 2, 14.4.5; não é limite rigoroso deste modelo, que não
+      confere os nós nem usa 0,85·fcd): biela do nó do pilar (ap/4 do eixo em x e em y) ao centro da
       estaca; a componente horizontal em x de cada biela é R·(0,60 − 0,10)/z, equilibrada pelo tirante da fila:
       T = R·0,5/z ≤ 4·43,478 = 173,91 kN. Com z ≤ d: P = 4·R ≥ 4·173,91·z/0,5; z = d − x/2 com o banzo sob o pilar,
       x = 2·T/(0,40·15 179) = 0,0573 m (as duas filas empurram o mesmo banzo), z = 0,7375 − 0,0287 = 0,7088 m:

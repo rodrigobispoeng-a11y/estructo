@@ -721,6 +721,7 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
             np.add.at(fint, glb, (wb * sb)[:, None] * bb)
             Kb = (wb * Es_)[:, None, None] * (bb[:, :, None] * bb[:, None, :])
             vals.append(Kb.ravel())
+        assert sum(len(v) for v in vals) == len(pos)    # os termos seguem o padrão montado
         dados = np.bincount(pos, weights=np.concatenate(vals), minlength=len(chaves)) if vals else np.zeros(0)
         K = Kpl + csr_matrix((dados, cc_, indptr), shape=(ndof, ndof))
         return K, fint, kmin

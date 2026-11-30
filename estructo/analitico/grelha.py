@@ -1149,7 +1149,7 @@ class _Gerador:
         for pilar, poli, c in self.pilares:
             if _distancia_poligono(q, poli) <= 1e-6:
                 _vigas, indep, _molas = self.modo_apoio(pilar)
-                if indep and self._macica(laje) and self.no_centroide_sem_viga(pilar, poli):
+                if indep and self._regra_do_centroide(laje, poli) and self.no_centroide_sem_viga(pilar, poli):
                     indep = False
                 if not indep:
                     no = self.no(q[0], q[1], origem_no)
@@ -1192,12 +1192,22 @@ class _Gerador:
     def _pilar_central(self, laje, pilar, poli) -> bool:
         """O pilar recebe esta laje no nó do centroide pela regra D-1070 (G11 ligado, laje maciça, pilar sem viga no
         meio da laje); é o mesmo teste de `apoio_no_pilar`."""
-        return self.modo_apoio(pilar)[1] and self._macica(laje) and self.no_centroide_sem_viga(pilar, poli)
+        return self.modo_apoio(pilar)[1] and self._regra_do_centroide(laje, poli) and self.no_centroide_sem_viga(pilar, poli)
 
-    def _macica(self, laje) -> bool:
-        """D-1070 só na laje lisa maciça (o caso medido, Piso 1 do EST-TESTE-VALIDACAO); a nervurada com capitel segue
-        com o G11 até a comparação com o .GRE do Piso 2 da R4 (o TQS desse edifício não plastifica capitéis)."""
-        return pt.ler(laje, self.pav.id, self.k).tipo == "Maciça"
+    def _regra_do_centroide(self, laje, poli) -> bool:
+        """D-1070 na laje lisa maciça (Piso 1 do EST-TESTE-VALIDACAO) e, K.3d5c (D-1072), na nervurada com o pilar
+        dentro de um capitel (Piso 2 do EST-CT-D4-P2: o .GRE liga as barras do capitel ao nó do centroide, apoiado com
+        as molas à rotação, e plastifica a ponta com I/40 sobre a inércia do capitel). Pilar de nervurada fora de
+        capitel segue com o G11 (caso não medido)."""
+        r = pt.ler(laje, self.pav.id, self.k)
+        if r.tipo == "Maciça":
+            return True
+        n = getattr(r, "nervura", None)
+        if r.tipo != "Nervurada" or n is None or not getattr(n, "capiteis", None):
+            return False
+        c = pg.centroide(poli)
+        return any(len(cap) >= 3 and pg.ponto_no_poligono(c, [tuple(map(float, q)) for q in cap]) == pg.DENTRO
+                   for cap in n.capiteis)
 
     def _cercado_de_laje(self, poli) -> bool:
         """O pilar está no meio da laje: logo fora do meio de cada face (5 cm) há laje desta planta, fora de furo e de

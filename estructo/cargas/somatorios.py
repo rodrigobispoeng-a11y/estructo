@@ -59,6 +59,9 @@ class Somatorio:
     ocorrencia: int
     parcelas: list[Parcela] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    # K.3d5c (D-1072): os vazios descontados do peso próprio de cada nervurada, laje → [(base em planta, volume m³)],
+    # para a grelha tirar o peso de cada vazio das barras em volta dele
+    vazios: dict[str, list[tuple[list[tuple[float, float]], float]]] = field(default_factory=dict)
 
     def total(self, caso: str) -> float:
         return sum((p.total for p in self.parcelas if p.caso == caso), 0.0)
@@ -145,6 +148,8 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             _vazios_trelicada(r, s, list(volumes["Obstaculos"].values())) if r.tipo == "Treliçada" else None
         if vazios is not None:
             v_vazio, n = vazios
+            if r.tipo == "Nervurada":
+                s.vazios[laje.id] = _lista_dos_vazios(r, list(volumes["Obstaculos"].values()))
             v -= v_vazio
             descricao = (f"peso próprio (volume sem os encontros, menos {n} blocos de enchimento)" if r.tipo == "Treliçada"
                          else f"peso próprio (volume sem os encontros, menos {n} vazios da fôrma)")
@@ -342,10 +347,28 @@ def _vazios(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
     if len(dentro) < len(n.vazios):
         s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} vazio(s) com o centro fora do contorno da laje; não "
                         "descontados")
-    livres = [c for c in dentro if not any(pg.se_sobrepoem(_base_do_vazio(n, c), o) for o in obstaculos)]
+    livres = _livres(r, obstaculos)
     if len(livres) < len(dentro):
         s.avisos.append(f"{r.nome}: {len(dentro) - len(livres)} vazio(s) sobre viga ou pilar; não descontados")
     return sum(volume_do_vazio(n.forma, c.medida_x, c.medida_y) for c in livres), len(livres)
+
+
+def _livres(r, obstaculos: list) -> list:
+    """Os vazios da nervurada descontados do peso próprio (`_vazios`): centro dentro do contorno, fora dos furos, e
+    base sem invadir viga ou pilar."""
+    n = r.nervura
+    contorno = [tuple(q) for q in r.contorno]
+    return [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
+            and all(pg.ponto_no_poligono(tuple(c.centro), [tuple(q) for q in f]) == pg.FORA
+                    for f in r.furos if len(f) >= 3)
+            and not any(pg.se_sobrepoem(_base_do_vazio(n, c), o) for o in obstaculos)]
+
+
+def _lista_dos_vazios(r, obstaculos: list) -> list[tuple[list[tuple[float, float]], float]]:
+    """K.3d5c (D-1072): [(base inferior em planta, volume m³)] dos vazios descontados (`_livres`)."""
+    from estructo.modelo.formas_nervura import volume_do_vazio
+    n = r.nervura
+    return [(_base_do_vazio(n, c), volume_do_vazio(n.forma, c.medida_x, c.medida_y)) for c in _livres(r, obstaculos)]
 
 
 def _vazios_trelicada(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:

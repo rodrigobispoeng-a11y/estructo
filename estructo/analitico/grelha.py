@@ -1274,6 +1274,10 @@ class _Gerador:
                 w = b - a
                 if w <= 0.01:                             # vazio encostado na face: sem faixa
                     continue
+                if dv is None and w > nv["intereixo"][d] + pg.TOL:
+                    # K.3d5m2 (D-1079): faixa mais larga que o intereixo (capitel ou região maciça junto da viga, sem
+                    # vazios): as sondas do TQS foram de 0,25 a 0,8 intereixo; ficam as linhas no intereixo (hipótese)
+                    continue
                 # as linhas de nervura dentro da faixa maciça saem (no TQS a 1ª nervura é a do 1º vazio)
                 linhas[d] = [c for c in linhas[d] if not (a - pg.TOL < c < b + pg.TOL)]
                 n = max(1, math.ceil(w / fx - 1e-6)) if math.isfinite(fx) else 1

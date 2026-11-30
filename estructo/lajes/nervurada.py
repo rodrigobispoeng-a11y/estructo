@@ -1361,9 +1361,13 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
         if eixos:
             destinos = {}
             for f in faixas:
-                if f.coord < eixos[0] - 1e-3:
+                # só a faixa de borda (até um intereixo do eixo de fora); a linha que cruza uma região maciça declarada
+                # (capitel ou faixa maciça junto do apoio, D-502) segue como está
+                if trechos_macicos(caixas[d], d, f.coord):
+                    continue
+                if eixos[0] - sec.intereixo < f.coord < eixos[0] - 1e-3:
                     destinos.setdefault(eixos[0], []).append(f)
-                elif f.coord > eixos[-1] + 1e-3:
+                elif eixos[-1] + 1e-3 < f.coord < eixos[-1] + sec.intereixo:
                     destinos.setdefault(eixos[-1], []).append(f)
             fora = set()
             for eixo, grupo in destinos.items():

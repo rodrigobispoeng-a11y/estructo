@@ -31,7 +31,7 @@ canvas{width:100%;height:100%;display:block;touch-action:none;background:linear-
 <main>
 <section id="v3d"><canvas id="c"></canvas>
 <div id="painel"><h4>Pavimentos</h4><div id="pavs"></div><h4>Elementos</h4><div id="tipos"></div>
-<h4>Corte horizontal</h4><input id="corte" type="range" min="0" max="1000" value="1000"><div id="cotacorte" style="font-size:12px;color:var(--sub)"></div></div>
+<label><input id="arestas" type=checkbox checked> Arestas</label><h4>Corte horizontal</h4><input id="corte" type="range" min="0" max="1000" value="1000"><div id="cotacorte" style="font-size:12px;color:var(--sub)"></div></div>
 <div id="vistas"><button data-v="axon">3D</button><button data-v="planta">Planta</button><button data-v="frente">Frente</button><button data-v="lado">Lado</button></div>
 <button id="ocp">Painel</button>
 <div id="info"></div></section>
@@ -56,7 +56,7 @@ if(D.pranchas.length)abrirPrancha(0);
 const b64=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer);};
 const cv=$("#c"),gl=cv.getContext("webgl",{antialias:true,preserveDrawingBuffer:true});
 let min=[1e9,1e9,1e9],max=[-1e9,-1e9,-1e9];
-const pecas=D.pecas.map((p,k)=>{const v=b64(p.v,Float32Array),ix=b64(p.i,Uint32Array),n=ix.length;
+const pecas=D.pecas.map((p,k)=>{const v=b64(p.v,Float32Array),ix=b64(p.i,Uint32Array),n=ix.length,ar=p.a?b64(p.a,Uint32Array):new Uint32Array(0);
  const pos=new Float32Array(n*3),nor=new Float32Array(n*3);
  for(let t=0;t<n;t+=3){const a=ix[t]*3,b=ix[t+1]*3,c=ix[t+2]*3;
   const ux=v[b]-v[a],uy=v[b+1]-v[a+1],uz=v[b+2]-v[a+2],wx=v[c]-v[a],wy=v[c+1]-v[a+1],wz=v[c+2]-v[a+2];
@@ -65,17 +65,20 @@ const pecas=D.pecas.map((p,k)=>{const v=b64(p.v,Float32Array),ix=b64(p.i,Uint32A
  for(let i=0;i<v.length;i+=3)for(let e=0;e<3;e++){min[e]=Math.min(min[e],v[i+e]);max[e]=Math.max(max[e],v[i+e]);}
  const bp=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bp);gl.bufferData(gl.ARRAY_BUFFER,pos,gl.STATIC_DRAW);
  const bn=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bn);gl.bufferData(gl.ARRAY_BUFFER,nor,gl.STATIC_DRAW);
+ const lin=new Float32Array(ar.length*3);for(let q=0;q<ar.length;q++)lin.set([v[ar[q]*3],v[ar[q]*3+1],v[ar[q]*3+2]],q*3);
+ const bl=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bl);gl.bufferData(gl.ARRAY_BUFFER,lin,gl.STATIC_DRAW);
  const idc=[((k+1)&255)/255,(((k+1)>>8)&255)/255,(((k+1)>>16)&255)/255];
- return Object.assign({},p,{bp,bn,n,idc,ok:true});});
+ return Object.assign({},p,{bp,bn,bl,nl:ar.length,n,idc,ok:true});});
 if(!pecas.length){min=[0,0,0];max=[1,1,1];}
 const centro=[0,1,2].map(e=>(min[e]+max[e])/2),raio=Math.max(1,Math.hypot(max[0]-min[0],max[1]-min[1],max[2]-min[2])/2);
 // ---- filtros
 const pavOn={},tipoOn={};
-function caixas(alvo,nomes,mapa){nomes.forEach(n=>{mapa[n]=true;const l=document.createElement("label");l.innerHTML=`<input type=checkbox checked> ${n.replace(/</g,"&lt;")}`;
+function caixas(alvo,nomes,mapa){nomes.forEach(n=>{mapa[n]=true;const l=document.createElement("label");l.innerHTML=`<input type=checkbox checked> ${n.replace(/</g,"&lt;").replace(/([a-zà-ú])([A-Z])/g,(_,a,b)=>a+" "+b.toLowerCase())}`;
  l.firstChild.onchange=e=>{mapa[n]=e.target.checked;desenhar();};alvo.appendChild(l);});}
 caixas($("#pavs"),D.pavimentos.filter(n=>pecas.some(p=>p.pavimento===n)),pavOn);
 caixas($("#tipos"),[...new Set(pecas.map(p=>p.tipo))],tipoOn);
-let zCorte=max[2]+1;
+let zCorte=max[2]+1,arestasOn=true;
+$("#arestas").onchange=e=>{arestasOn=e.target.checked;desenhar();};
 $("#corte").oninput=e=>{const f=e.target.value/1000;zCorte=f>=1?max[2]+1:min[2]+f*(max[2]-min[2]);
  $("#cotacorte").textContent=f>=1?"sem corte":`corte em ${zCorte.toFixed(2).replace(".",",")} m`;desenhar();};
 $("#cotacorte").textContent="sem corte";
@@ -89,6 +92,7 @@ function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShade
 const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
 const L={p:gl.getAttribLocation(pr,"p"),n:gl.getAttribLocation(pr,"n"),m:gl.getUniformLocation(pr,"m"),cor:gl.getUniformLocation(pr,"cor"),olho:gl.getUniformLocation(pr,"olho"),zc:gl.getUniformLocation(pr,"zc"),modo:gl.getUniformLocation(pr,"modo")};
 gl.enableVertexAttribArray(L.p);gl.enableVertexAttribArray(L.n);gl.enable(gl.DEPTH_TEST);
+gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);   // faces um pouco atrás: arestas sem cintilar
 // ---- câmera orbital (Axon do estilo Trimble: az −50°, elevação 23°, campo 49°)
 const rad=Math.PI/180;let cam={az:-50,el:23,dist:raio/Math.tan(24.5*rad)*1.05,alvo:centro.slice()};
 const VISTAS={axon:[-50,23],planta:[-90,89.9],frente:[-90,0],lado:[0,0]};
@@ -107,7 +111,11 @@ function passe(modo){const{M}=matriz();gl.uniformMatrix4fv(L.m,false,M);gl.unifo
  pecas.forEach((p,k)=>{if(!visivel(p))return;let c=modo?p.idc:p.cor;
   if(!modo&&k===sel)c=[Math.min(1,c[0]*1.08),Math.min(1,c[1]*1.04),c[2]*.88];
   gl.uniform3fv(L.cor,c);gl.bindBuffer(gl.ARRAY_BUFFER,p.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
-  gl.bindBuffer(gl.ARRAY_BUFFER,p.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,p.n);});}
+  gl.bindBuffer(gl.ARRAY_BUFFER,p.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,p.n);});
+ if(modo||!arestasOn)return;gl.uniform1f(L.modo,1);   // G14V.4: arestas vivas em cinza escuro, por cima das faces
+ pecas.forEach((p,k)=>{if(!visivel(p)||!p.nl)return;gl.uniform3fv(L.cor,k===sel?[.99,.80,.08]:[.36,.37,.38]);
+  gl.bindBuffer(gl.ARRAY_BUFFER,p.bl);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,p.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.LINES,0,p.nl);});}
 function ajustar(){const r=window.devicePixelRatio||1,w=cv.clientWidth*r|0,h=cv.clientHeight*r|0;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}gl.viewport(0,0,cv.width,cv.height);}
 let pend=false;function desenhar(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;ajustar();gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);passe(0);});}
 function escolher(x,y){ajustar();gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DITHER);passe(1);

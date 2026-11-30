@@ -214,6 +214,14 @@ def nomes_do_detalhe_de_pilar(doc) -> list[str]:
     return [n for n in re.split(r"\s*[=,;]\s*", str(nome)) if n]
 
 
+def _salvas(processamentos, chaves, pavimento_id: str = "") -> list:
+    """U.15p (D-1040): as memórias do arquivo de resultados do projeto (`processamentos["salvos"]`, já conferidas com
+    a assinatura do modelo por `resultados_salvos.memorias_validas`) dos grupos `chaves`; entram só no grupo sem
+    processamento na sessão."""
+    ms = [m for m in (processamentos or {}).get("salvos") or [] if chave_do_grupo(m) in chaves]
+    return [m for m in ms if not pavimento_id or m.pavimento_id == pavimento_id]
+
+
 def memorias_de_pilares(edificio, processamentos, nomes=None, projeto=None) -> list:
     """M.1: as memórias passo a passo dos pilares a partir do processamento (`processamentos["pilares"]`, o
     `pilares.processamento.ProcessamentoPilares` guardado pela janela depois do processamento global); com `nomes`,
@@ -222,7 +230,8 @@ def memorias_de_pilares(edificio, processamentos, nomes=None, projeto=None) -> l
     from estructo.pilares import memoria_pilar as mp
     proc = (processamentos or {}).get("pilares")
     if proc is None:
-        return []
+        ms = _salvas(processamentos, ("pilares",))
+        return ms if nomes is None else [m for m in ms if nome_curto(m) in set(nomes)]
     if nomes is not None:
         nomes = set(nomes)
         from dataclasses import replace
@@ -245,7 +254,8 @@ def memorias_de_vigas(edificio, processamentos, pavimento_id: str = "", viga_ids
     procs = (processamentos or {}).get("vigas") or {}
     if pavimento_id:
         procs = {k: v for k, v in procs.items() if k == pavimento_id}
-    ms = mv.memorias_do_processamento(edificio, procs)
+    ms = (mv.memorias_do_processamento(edificio, procs) if (processamentos or {}).get("vigas")
+          else _salvas(processamentos, ("vigas",), pavimento_id))
     return [m for m in ms if viga_ids is None or m.elemento_id in set(viga_ids)]
 
 
@@ -267,9 +277,10 @@ def memorias_de_lajes(edificio, processamentos, pavimento_id: str = "", projeto=
                 procs[pid] = plj.processar_pavimento(projeto, edificio, pid, proc=g)
             except (ValueError, KeyError):                  # o pavimento que não fecha não derruba o memorial
                 continue
+    sessao = bool((processamentos or {}).get("lajes") or (processamentos or {}).get("vigas"))
     if pavimento_id:
         procs = {k: v for k, v in procs.items() if k == pavimento_id}
-    ms = mlj.memorias_do_processamento(edificio, procs)
+    ms = mlj.memorias_do_processamento(edificio, procs) if sessao else _salvas(processamentos, ("lajes",), pavimento_id)
     if laje_ids is not None:
         ms = [m for m in ms if m.elemento_id in set(laje_ids)]
     return ms
@@ -293,8 +304,12 @@ def memorias_de_fundacoes(edificio, processamentos, pavimento_id: str = "", nome
     ms = []
     if procs.get("sapatas") is not None:
         ms += msp.memorias_do_processamento(edificio, procs["sapatas"], pavimento_id)
+    elif procs.get("salvos"):                          # U.15p: as do arquivo do projeto (a alavanca vai junto)
+        ms += _salvas(procs, ("sapatas",), pavimento_id)
     if procs.get("blocos") is not None:
         ms += mbl.memorias_do_processamento(edificio, procs["blocos"], pavimento_id)
+    elif procs.get("salvos"):
+        ms += _salvas(procs, ("blocos",), pavimento_id)
     if nomes is not None:
         nomes = set(nomes)
         ms = [m for m in ms if nome_curto(m) in nomes or m.elemento_id in nomes]
@@ -307,7 +322,8 @@ def memorias_de_contencoes(edificio, processamentos, pavimento_id: str = "", ids
     from estructo.fundacoes.muros import memoria_muro as mmu
     procs = processamentos or {}
     if not procs.get("muros") and not procs.get("cortinas"):
-        return []
+        ms = _salvas(procs, ("muros", "cortinas"), pavimento_id)
+        return ms if ids is None else [m for m in ms if m.elemento_id in set(ids)]
     return mmu.memorias_dos_resultados(edificio, procs.get("muros"), procs.get("cortinas"), pavimento_id,
                                        None if ids is None else set(ids))
 

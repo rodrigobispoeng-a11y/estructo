@@ -103,3 +103,18 @@ sapata é `<projeto>S<nnn>.DWG` (S901 para a SB1). Nas 27 sapatas do Guilherme-A
 barras paralelas a x). O campo de «cobrimento» do registro é a altura da barra (3 na camada de baixo, 3 + 2ø na de
 cima), não o cobrimento lateral. O texto `$DIMS 0 0 Xsap Ysap altura ExcX ExcY Xpil Ypil H0x H0y` guarda a geometria.
 Conferido com a DIMSAP.LST (D-790).
+
+## Fôrma (T.4g, 29/11/2026)
+
+O `FOR<nnnn>.DWG` da planta é o mesmo R10. Lido por `estructo/tqs/formas_dwg.py`:
+
+- O campo de 2 bytes em +4 da entidade é o NÚMERO do nível do TQS (o do `LAYERST.DAT`). O DXF exportado pelo TQS usa o
+  nome do nível quando tem (VIGAS 1, PILNASC 2, PILARES 3, PILMOR 4, NOMEVIGA 8, NOMEPIL 9, NOMELAJE 10, DIMVIGA 11,
+  DIMPIL 12, DIMLAJE 13, TITEIXOS 29, EIXOS 205, BURACO 206, COTAS 221, SAPATAS 227, INSPIL 242) e o número quando não
+  tem («237»).
+- CIRCLE (tipo 3): x, y, raio. TEXT: o diâmetro gravado como «{» (o DXF do TQS exporta «%%c»); rotação em radianos
+  depois do texto com o bit 0 das opções.
+- POLYLINE (19) com o bit 0 das opções: 1 byte de bandeiras, bit 1 = fechada. VERTEX (20): x, y. SEQEND (17).
+- Cotagem associativa (IPOCOT, tipo 22) não decifrada: no DXF ela vem explodida em LINE e TEXT na camada COTAS.
+- Conferido no FOR0004 do edifício de conferência (fora do repositório): nas camadas que a conferência usa, as mesmas
+  entidades do DXF exportado pelo TQS (só «{» × «%%c» diferia) e as mesmas 62 diferenças na conferência.

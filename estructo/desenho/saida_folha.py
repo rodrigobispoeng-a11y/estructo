@@ -739,11 +739,19 @@ def exportar_pdf_documento(doc, caminho, criterios=None, tabelas=None, margem: f
     """PDF de um documento só (menu Arquivo do editor de armaduras, 23/11/2026): o mesmo DXF da vista na folha
     (`dxf_da_vista`, mm do modelo) levado ao papel na escala do documento (1/escala), numa página do tamanho do
     desenho mais a margem, com as cores e espessuras da folha. Devolve (largura, altura) da página em mm."""
+    dxf = dxf_da_vista(doc, criterios, tabelas)
+    largura, altura = no_papel(dxf, float(doc.escala or 1), margem)
+    _desenhar_pdf(dxf, caminho, largura, altura, f"{doc.nome} (1:{doc.escala})", criterios)
+    return largura, altura
+
+
+def no_papel(dxf, escala: float, margem: float = 0.0) -> tuple[float, float]:
+    """Leva o DXF (mm do modelo) ao papel na escala 1:`escala`, como a folha (o padrão das linhas também), com o canto
+    de baixo à esquerda em (margem, margem). Devolve (largura, altura) em mm de papel, com a margem dos dois lados."""
     from ezdxf import bbox
     from ezdxf.math import Matrix44
-    dxf = dxf_da_vista(doc, criterios, tabelas)
     msp = dxf.modelspace()
-    esc = float(doc.escala or 1)
+    esc = float(escala or 1)
     m = Matrix44.scale(1.0 / esc, 1.0 / esc, 1.0)
     for e in list(msp):
         try:
@@ -761,23 +769,31 @@ def exportar_pdf_documento(doc, caminho, criterios=None, tabelas=None, margem: f
         e.translate(dx, dy, 0.0)
     largura = caixa.size.x + 2.0 * margem
     altura = caixa.size.y + 2.0 * margem
-    _desenhar_pdf(dxf, caminho, largura, altura, f"{doc.nome} (1:{doc.escala})", criterios)
     return largura, altura
 
 
 def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, criterios=None,
                   cinzas: bool = False) -> None:
+    from reportlab.pdfgen.canvas import Canvas
+    k = 1.0 / MM_POR_PONTO
+    c = Canvas(str(caminho), pagesize=(largura * k, altura * k))
+    c.setTitle(titulo)
+    c.setCreator("Estructo")
+    desenhar_no_canvas(c, dxf, criterios, cinzas)
+    c.showPage()
+    c.save()
+
+
+def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
+    """O DXF (mm de papel) desenhado no canvas do reportlab com as cores e espessuras da folha: o mesmo desenho do
+    PDF da folha (U.15e, 30/11/2026: o corte esquemático do memorial sai por aqui, igual ao da prancha)."""
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
-    from reportlab.pdfgen.canvas import Canvas
 
     from estructo.desenho.fonte_romans import registrar_no_ezdxf
     from estructo.modelo.pranchas import CriteriosPranchas
     registrar_no_ezdxf()                   # os textos romans.shx com os traços da Romans do Estructo (16/11/2026)
     k = 1.0 / MM_POR_PONTO
-    c = Canvas(str(caminho), pagesize=(largura * k, altura * k))
-    c.setTitle(titulo)
-    c.setCreator("Estructo")
     c.setLineCap(1)
     c.setLineJoin(1)
     cr = criterios or CriteriosPranchas()
@@ -802,8 +818,6 @@ def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, crit
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     for e, v in trocados:
         e.dxf.ltscale = v
-    c.showPage()
-    c.save()
 
 
 # P.7l2: a planta de fôrmas na folha (PDF). Unidades do DXF da planta ($INSUNITS) → mm do modelo.

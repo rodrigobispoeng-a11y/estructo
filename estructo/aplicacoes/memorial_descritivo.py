@@ -51,7 +51,7 @@ def contagem_de_elementos(edificio) -> list[tuple[str, int]]:
     return [(n, k) for n, k in tipos if k]
 
 
-def descricao_do_edificio(projeto, edificio) -> me.Secao:
+def descricao_do_edificio(projeto, edificio, corte=None) -> me.Secao:
     """Pavimentos de cima para baixo, como no corte esquemático do TQS: cota, pé-direito (até o de baixo) e
     repetições. Altura total = cota da ocorrência mais alta − cota da mais baixa (`Edificio.instancias`)."""
     from estructo.modelo import DESCRICAO_MODELO
@@ -72,12 +72,50 @@ def descricao_do_edificio(projeto, edificio) -> me.Secao:
               for p in sorted(edificio.pavimentos, key=lambda p: p.cota, reverse=True)]
     blocos = [me.ChaveValor(pares),
               me.Tabela(["Pavimento", "Tipo", "Repetições", "Cota (m)", "Pé-direito (m)"], linhas)]
+    corte = corte_da_prancha(projeto, edificio, corte)             # U.15e: o corte da folha de fôrmas
+    if corte is not None:
+        blocos.append(corte)
     contagem = contagem_de_elementos(edificio)
     if contagem:
         blocos.append(me.Tabela(["Elementos lançados", "Quantidade"], [[n, str(k)] for n, k in contagem]))
     blocos.append(me.Paragrafo("Pé-direito medido até o pavimento de baixo; no pavimento que se repete é também a "
                                "distância entre as repetições."))
     return me.Secao("Descrição do edifício", blocos)
+
+
+# U.15e (pedido do Eng. Rodrigo de 30/11/2026: «que o desenho dele [seja] idêntico ao que é enviado à prancha»): o corte
+# esquemático do memorial é o DXF do corte da folha de fôrmas (`estructo_ui.corte_esquematico.exportar_dxf`, em mm do
+# modelo), desenhado no PDF pelo mesmo caminho do PDF da folha. A tela passa o DXF do modelo de hoje; sem ele (só o
+# domínio, sem Qt), o corte guardado num documento do edifício, como a folha o mostra.
+LEGENDA_CORTE = "Corte esquemático (o mesmo desenho da folha de fôrmas)"
+
+
+def _corte_guardado(edificio):
+    """O DXF do corte esquemático guardado no edifício (o da folha de fôrmas, o primeiro posto em folha) e a escala
+    dele na folha; (None, 0) sem corte."""
+    from estructo.desenho import planta_folha as plf
+    cortes = [d for d in getattr(edificio, "documentos", []) if plf.e_corte(d)]
+    if not cortes:
+        return None, 0
+    escalas = {v.documento_id: v.escala for v in getattr(edificio, "vistas_folha", [])}
+    doc = next((d for d in cortes if d.id in escalas), cortes[0])
+    return plf.dxf_do_documento(doc), int(escalas.get(doc.id, 0))
+
+
+def corte_da_prancha(projeto, edificio, dxf=None) -> me.Desenho | None:
+    """O corte esquemático do memorial: `dxf` (o da tela, mm do modelo) ou o guardado no edifício. A escala é a do
+    corte na folha, se ele já está numa; o menor texto impresso, o dos critérios de pranchas (`texto_minimo_corte`)."""
+    from estructo.desenho import planta_folha as plf
+    guardado, escala = _corte_guardado(edificio)
+    dxf = dxf if dxf is not None else guardado
+    if dxf is None:
+        return None
+    from ezdxf import bbox
+    if not bbox.extents(dxf.modelspace(), fast=True).has_data:
+        return None
+    criterios = getattr(projeto, "criterios_pranchas", None)
+    minimo = float(getattr(criterios, "texto_minimo_corte", 2.0) or 2.0)
+    return me.Desenho(LEGENDA_CORTE, plf.texto_do_dxf(dxf), escala, minimo)
 
 
 def _programa() -> str:
@@ -264,14 +302,14 @@ def introducao(projeto, edificio) -> str:
             f"armado de {edificio.nome}{da_obra}. O cálculo segue a {edificio.norma} e as normas listadas adiante.")
 
 
-def secoes_descritivas(projeto, edificio, estabilidade=None) -> list[me.Secao]:
+def secoes_descritivas(projeto, edificio, estabilidade=None, corte=None) -> list[me.Secao]:
     """Dados de entrada e premissas do memorial, na ordem da referência (adaptada para concreto armado): descrição
     do edifício (com o programa), normas, materiais, processo executivo e controle de qualidade (texto do escritório),
     durabilidade, ações, combinações, modelo estrutural, estabilidade global (`estabilidade`: o relatório da S.11,
-    ou None) e critérios."""
+    ou None) e critérios. `corte`: o DXF do corte esquemático da tela (U.15e), ou None para o guardado no edifício."""
     from estructo.aplicacoes.memorias import secoes_gerais
     gerais = {s.titulo: s for s in secoes_gerais(projeto, edificio)}
-    return [descricao_do_edificio(projeto, edificio), gerais["Normas"], materiais(projeto, edificio),
+    return [descricao_do_edificio(projeto, edificio, corte), gerais["Normas"], materiais(projeto, edificio),
             *_texto(projeto, edificio, TEXTO_EXECUCAO, "Estrutura de concreto e processo executivo"),
             *_texto(projeto, edificio, TEXTO_CONTROLE, "Controle de qualidade"),
             gerais["Durabilidade e cobrimentos"], acoes(projeto, edificio), gerais["Coeficientes e combinações"],

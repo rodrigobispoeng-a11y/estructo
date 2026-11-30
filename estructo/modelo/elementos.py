@@ -1170,7 +1170,25 @@ class TrechoPilar:
 
 def trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
     """Lances físicos do pilar, de baixo para cima: um por ocorrência acima da primeira ocorrência da planta em que
-    nasce até a última da planta em que morre (`Edificio.instancias`)."""
+    nasce até a última da planta em que morre (`Edificio.instancias`).
+
+    M.2d3: dentro de `consistencia_planta.memorizado` (a validação e os marcadores de um comando, com o modelo parado)
+    o resultado fica guardado por pilar; a consistência pede os lances do mesmo pilar centenas de vezes."""
+    from estructo.modelo import consistencia_planta as cp
+    memo = cp.memo_atual()
+    if memo is not None:
+        chave = ("trechos_do_pilar", id(edificio), id(pilar), pilar.nasce_pavimento_id, pilar.morre_pavimento_id)
+        par = memo.get(chave)
+        if par is not None and par[0] is edificio and par[1] is pilar:
+            return list(par[2])
+    saida = _trechos_do_pilar(edificio, pilar)
+    if memo is not None:
+        memo[chave] = (edificio, pilar, saida)
+        return list(saida)
+    return saida
+
+
+def _trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
     if not plantas_do_pilar(edificio, pilar):
         return []
     inst = edificio.instancias()

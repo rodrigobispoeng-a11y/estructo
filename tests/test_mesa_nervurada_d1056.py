@@ -1,5 +1,5 @@
 """S.3c (D-1056): viga ao lado de laje nervurada ou treliçada ganha a mesa colaborante com a espessura da CAPA, como a
-grelha do TQS V26 faz na Cobertura nervurada do Mod-Padrão (vigas 14/35 em T com mesa de 4 cm; GREFOR na pasta privada).
+grelha do TQS V26 faz na Cobertura nervurada do Mod-Padrão (conferência na pasta privada).
 
 Conta à mão (mesma viga do `test_mesa_colaborante_de_um_lado_com_bordo_livre`, NBR 6118:2023 14.6.2.2): viga 15 × 50
 de 5 m entre dois pilares (a = ℓ = 5,0), laje só do lado +y até y = 3 (b4 = 2,925): b3 = min(0,1·5,0; 2,925) = 0,50.
@@ -46,8 +46,29 @@ def test_mesa_da_nervurada_com_a_espessura_da_capa():
 
 def test_trelicada_tambem_pela_capa():
     proj, ed, v1 = _caso("Treliçada")
-    (bv,) = portico.gerar(proj, ed).barras_de(v1.id)
-    assert portico.gerar(proj, ed).secoes and _secao(portico.gerar(proj, ed), bv).area == pytest.approx(0.095, rel=1e-12)
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert _secao(s, bv).area == pytest.approx(0.095, rel=1e-12)
+
+
+def test_desnivel_maior_que_a_capa_fica_sem_mesa():
+    """Laje rebaixada 5 cm com capa de 4 cm: a capa não encosta na
+    viga (desnível 0,05 ≥ capa 0,04), então não há mesa desse lado, mesmo a laje tendo 25 cm."""
+    proj, ed, v1 = _caso()
+    ed.pavimentos[1].lajes[0].rebaixo = 0.05
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert _secao(s, bv).forma != "T"
+    avisos = [d for d in s.diagnosticos if d.codigo == "K2-MESA-DESNIVEL"]
+    assert avisos and "capa" in avisos[0].mensagem
+
+
+def test_desnivel_menor_que_a_capa_mantem_a_mesa():
+    proj, ed, v1 = _caso()
+    ed.pavimentos[1].lajes[0].rebaixo = 0.03
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert _secao(s, bv).forma == "T"
 
 
 def test_sem_capa_fica_sem_mesa_com_aviso():

@@ -753,7 +753,7 @@ class _Gerador:
             hf_laje = rl.espessura
             if rl.tipo != "Maciça":
                 # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
-                # V26 (Cobertura do Mod-Padrão, vigas 14/35 em T com mesa de 4 cm, GREFOR na pasta privada)
+                # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
                 capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
                 if self.p("portico_mesa_capa_nervurada") < 0.5:
                     capa = 0.0
@@ -766,7 +766,7 @@ class _Gerador:
             desnivel = abs(r.dfs - rl.rebaixo)
             if desnivel >= hf_laje - pg.TOL:
                 self.aviso("K2-MESA-DESNIVEL", f"{v.nome}: laje {laje.nome} não encosta na viga (desnível do topo ≥ "
-                           "espessura); sem mesa desse lado", v.id)
+                           f"{'capa' if rl.tipo != 'Maciça' else 'espessura'}); sem mesa desse lado", v.id)
                 lados.append(None)
                 continue
             fim = None

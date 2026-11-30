@@ -24,6 +24,7 @@ from estructo.vigas.parametros import rho_min_tabela
 PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "positivo secundário", "positivo",
                                                       "negativo de borda")
 NEGATIVA_CONTINUIDADE = "negativo de continuidade"
+NEGATIVA_PILAR = "negativo sobre pilar"       # L.7c1 (D-1031): laje lisa maciça, linha dos pilares internos
 INFERIOR, SUPERIOR = "inferior", "superior"
 
 
@@ -46,6 +47,16 @@ class ParametrosLaje:
     # D-1030 (comparação de aço com o TQS, 29/11/2026): menor espaçamento das barras de ø5 (m; 0 = o geral). Nos arranjos
     # permitidos do TQS do edifício de teste (PRJ-0001.INL) o ø5 só entra a c/15 e c/20; abaixo disso vai o ø6,3
     espacamento_minimo_phi5: float = 0.0
+    # D-1032 (decisão do Eng. Rodrigo, 29/11/2026): fração de ρmín da mínima do negativo de borda sem continuidade;
+    # 1,0 = ρmín como o TQS (critério `lajes_negativo_borda_minima`), 0,67 = o mínimo da Tabela 19.1
+    minima_borda: float = 0.67
+
+
+def _texto_minima_borda(par) -> str:
+    """A origem da mínima do negativo de borda na memória (D-1032)."""
+    if par.minima_borda >= 1.0 - 1e-9:
+        return "ρs ≥ ρmín (como o TQS; a Tabela 19.1 permite 0,67·ρmín na borda sem continuidade, D-1032)"
+    return f"Tabela 19.1: borda sem continuidade, ρs ≥ {par.minima_borda:.2f}·ρmín".replace(".", ",")
 
 
 # série de espaçamentos do escritório (cm): os da prancha 016 (C/10, C/12, C/15, C/20) e, acima de 20 cm (só a
@@ -189,7 +200,7 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
             phi_n = min(par.bitolas)
             for _ in range(2):
                 n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, mom.negativo.get(lado, 0.0), h, h - c - phi_n / 2000,
-                            0.67 * rho * ac, "Tabela 19.1: borda sem continuidade, ρs ≥ 0,67·ρmín", s_principal,
+                            par.minima_borda * rho * ac, _texto_minima_borda(par), s_principal,
                             phi_max, par, lado=lado)
                 if n.bitola == phi_n:
                     break

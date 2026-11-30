@@ -49,7 +49,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
-                  "portico_secao_t", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
+                  "portico_secao_t", "portico_mesa_capa_nervurada", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
@@ -750,15 +750,23 @@ class _Gerador:
                 lados.append(None)
                 continue
             laje, rl, contorno, vazios = achada
+            hf_laje = rl.espessura
             if rl.tipo != "Maciça":
-                self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} ao lado; mesa colaborante só com laje "
-                           "maciça por enquanto", v.id)
-                lados.append(None)
-                continue
+                # S.3c (D-1056, 30/11/2026): laje nervurada ou treliçada ao lado: a mesa é a capa, como a grelha do TQS
+                # V26 (Cobertura nervurada do Mod-Padrão; conferência na pasta privada)
+                capa = float(getattr(getattr(rl, "nervura", None), "capa", 0.0) or 0.0)
+                if self.p("portico_mesa_capa_nervurada") < 0.5:
+                    capa = 0.0
+                if capa <= pg.TOL:
+                    self.aviso("K2-MESA-TIPO", f"{v.nome}: laje {rl.tipo.lower()} ao lado sem capa (ou "
+                               "critério `portico_mesa_capa_nervurada` desligado); sem mesa colaborante desse lado", v.id)
+                    lados.append(None)
+                    continue
+                hf_laje = capa
             desnivel = abs(r.dfs - rl.rebaixo)
-            if desnivel >= rl.espessura - pg.TOL:
+            if desnivel >= hf_laje - pg.TOL:
                 self.aviso("K2-MESA-DESNIVEL", f"{v.nome}: laje {laje.nome} não encosta na viga (desnível do topo ≥ "
-                           "espessura); sem mesa desse lado", v.id)
+                           f"{'capa' if rl.tipo != 'Maciça' else 'espessura'}); sem mesa desse lado", v.id)
                 lados.append(None)
                 continue
             fim = None
@@ -773,7 +781,7 @@ class _Gerador:
             vizinha = any(pg.distancia_ponto_segmento(q_fim, q0, q1) <= rr.b / 2 + folga + pg.TOL
                           for rr, ee in outras for q0, q1 in zip(ee, ee[1:]))
             distancia = max(0.0, fim - r.b / 2)
-            lados.append((distancia, vizinha, rl.espessura))
+            lados.append((distancia, vizinha, hf_laje))
         com = [x for x in lados if x is not None]
         saida = []
         for x in lados:

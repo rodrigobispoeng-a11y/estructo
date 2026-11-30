@@ -372,6 +372,24 @@ def plastifica_face_ao_eixo(monkeypatch):
 
 
 @pytest.fixture
+def vigas_sem_mesa_na_nervurada(monkeypatch):
+    """D-1056: os oráculos escritos antes da mesa da capa (viga ao lado de nervurada ou treliçada retangular) usam esta
+    fixture (`pytestmark`), sem mudar o oráculo: o padrão de `portico_mesa_capa_nervurada` vira 0 (valor dado no
+    projeto continua valendo). A mesa da capa tem o próprio teste (test_mesa_nervurada_d1056)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "portico_mesa_capa_nervurada" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
 def rho_da_puncao_pela_minima(monkeypatch):
     """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela
     17.3 (D-490). Os testes com eles usam esta fixture, sem mudar o oráculo: o padrão de `puncao_rho_pelas_barras` vira

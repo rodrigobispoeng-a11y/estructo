@@ -89,10 +89,37 @@ def test_botao_exportar_ifc_grava_o_edificio_exemplo(qtbot, tmp_path):
     caminho = str(tmp_path / "estrutura.ifc")
     jp.pedir_arquivo_ifc = lambda _s: caminho
     jp.perguntar_armaduras_ifc = lambda: False
+    jp.perguntar_escopo_ifc = lambda _o: "edificio"
     assert jp.exportar_ifc(jp.projeto.edificios[0]) == caminho
     f = ifcopenshell.open(caminho)
     assert f.by_type("IfcColumn") and f.by_type("IfcBeam") and f.by_type("IfcSlab")
     assert len(f.by_type("IfcBuildingStorey")) == len(jp.projeto.edificios[0].pavimentos)
+
+
+def test_botao_exportar_ifc_so_a_planta_atual(qtbot, tmp_path):
+    """BIM.7 na tela: com uma planta aberta a pergunta oferece edifício, planta atual (e seleção, se houver);
+    escolhida a planta, o IFC sai com um andar só, o dela."""
+    from estructo.modelo import arquivo
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    edificio = jp.projeto.edificios[0]
+    pav = next(p for p in edificio.pavimentos if p.vigas)
+    jp.pavimento_atual = pav.id
+    caminho = str(tmp_path / "planta.ifc")
+    vistas = []
+    jp.pedir_arquivo_ifc = lambda s: (vistas.append(s), caminho)[1]
+    jp.perguntar_armaduras_ifc = lambda: False
+    perguntas = []
+    jp.perguntar_escopo_ifc = lambda o: (perguntas.append([k for k, _t in o]), "pavimento")[1]
+    assert jp.exportar_ifc(edificio) == caminho
+    assert perguntas[0][:2] == ["edificio", "pavimento"]
+    assert vistas[0].endswith(f"{edificio.nome}-{pav.nome}.ifc")
+    andares = ifcopenshell.open(caminho).by_type("IfcBuildingStorey")
+    assert [a.Name for a in andares] == [pav.nome]
+    jp.perguntar_escopo_ifc = lambda _o: None                 # cancelar a pergunta não grava nada
+    assert jp.exportar_ifc(edificio, str(tmp_path / "nada.ifc")) is None
 
 
 def test_material_por_classe_fck_caa_e_volume(tmp_path):
@@ -303,3 +330,22 @@ def test_barras_iguais_viram_um_tipo(tmp_path):
     assert len(f.by_type("IfcReinforcingBarType")) == 2 and len(f.by_type("IfcSweptDiskSolid")) == 2
     xs = sorted(round(float(m.vertices[:, 0].min()), 4) for m in ler_ifc(str(caminho)) if m.nome.startswith("V1 N2"))
     assert xs == pytest.approx([-0.0025, 0.0975, 0.1975], abs=2e-4)
+
+
+def test_exportar_so_um_pavimento_ou_selecao(tmp_path):
+    """BIM.7. Oráculo: exportar só a 1ª planta do edifício-exemplo dá exatamente os sólidos da Cena3D dessa planta (a
+    mesma contagem) e um andar; exportar só um pilar dá os sólidos desse pilar (todas as ocorrências)."""
+    from estructo.bim.exportar_ifc import exportar_edificio
+    from estructo.cena3d import Cena3D
+    from estructo.modelo import arquivo
+    p = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    e = p.edificios[0]
+    cena = Cena3D()
+    cena.carregar(e)
+    pav = next(q.pavimento_id for q in cena.exibidos.values())
+    esperado = sum(1 for q in cena.exibidos.values() if q.pavimento_id == pav)
+    assert exportar_edificio(e, tmp_path / "pav.ifc", p, pavimentos=[pav]) == esperado
+    assert len(ifcopenshell.open(str(tmp_path / "pav.ifc")).by_type("IfcBuildingStorey")) == 1
+    pilar = next(q.elemento_id for q in cena.exibidos.values() if q.tipo == "Pilar")
+    esperado = sum(1 for q in cena.exibidos.values() if q.elemento_id == pilar)
+    assert exportar_edificio(e, tmp_path / "sel.ifc", p, elementos=[pilar]) == esperado

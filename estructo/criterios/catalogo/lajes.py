@@ -257,10 +257,29 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: punção", 0.0, 0.0, 2.0, "adimensional", "19.5.3.2; hipótese conservadora da D-490",
                       _TODOS, ("dimensionamento de lajes",)),
     DefinicaoCriterio("puncao_rho_pelas_barras",
-                      "Punção: ρ e d pelas barras de cima do capitel da nervurada (Não = taxa e bitola acima)",
+                      "Punção: ρ e d pelas barras de cima do capitel da nervurada e do negativo sobre o pilar "
+                      "da laje lisa maciça (Não = taxa e bitola acima)",
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
-                      "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; como o «ρ pelas barras» do CalcPunc (D5)",
+                      "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; L.7c2, D-495; como o «ρ pelas barras» do "
+                      "CalcPunc (D5)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # L.7c3 (29/11/2026, D-495 item 4, D-496): barras de baixo adicionais sobre o pilar da laje lisa maciça
+    DefinicaoCriterio("puncao_colapso_barras",
+                      "Punção: barras de baixo adicionais sobre o pilar interno da laje lisa maciça completando o "
+                      "As,ccp do colapso progressivo, como o TQS (Não = só verifica)",
+                      "Lajes: punção", True, 0.0, 0.0, "adimensional",
+                      "19.5.4 (fyd·As,ccp ≥ 1,5·FSd); decisão do Eng. Rodrigo de 29/11/2026, D-495 item 4; D-496",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("puncao_colapso_bitolas",
+                      "Punção: bitolas das barras contra colapso progressivo (mm); vale a de menor massa que cabe",
+                      "Lajes: punção", (8.0, 10.0, 12.5, 16.0, 20.0), 0.0, 0.0, "adimensional",
+                      "19.5.4 e 18.3.2.2 (espaçamento livre); NBR 7480; D-496", ("escritório", "edifício"),
+                      ("dimensionamento de lajes",), tipo="lista", opcoes=(6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0)),
+    DefinicaoCriterio("puncao_colapso_max_barras",
+                      "Punção: máximo de barras contra colapso por direção (a bitola sobe para não passar; 0 = sem "
+                      "limite, só a menor massa)", "Lajes: punção", 3.0, 0.0, 20.0, "adimensional",
+                      "Eng. Rodrigo, 30/11/2026: «aumente a bitola para diminuir o número de barras»; D-496 item 3",
+                      ("escritório", "edifício"), ("dimensionamento de lajes",)),
     DefinicaoCriterio("puncao_escala",
                       "Punção: escala do detalhe em planta (1:N)", "Lajes: punção", "1:15", 0.0, 0.0, "adimensional",
                       "Eng. Rodrigo, 22/11/2026: 1:15 (o CalcPunc usa 1:25; em 1:15 textos e cotas não cobrem as "
@@ -394,5 +413,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_rho_pelas_barras", "puncao_escala")},
+                               "puncao_rho_pelas_barras", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
+                               "puncao_escala")},
 }

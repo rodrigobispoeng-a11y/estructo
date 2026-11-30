@@ -659,7 +659,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     do FOR0001.POR), registrar as diferenças (edição 1988 × 2023, S2 abaixo de 5 m) e ligar o critério com o ok do
     Eng. Rodrigo
     (28/11: forças batem com o Mod-Padrão atual, 0,6 % no momento de tombamento; rigidez 1,8× pela ligação viga–pilar,
-    D-188, e o Eng. Rodrigo decidiu não mudar ainda; critério segue desligado)
+    D-188, e o Eng. Rodrigo decidiu não mudar ainda; critério segue desligado; 30/11: cargas verticais por piso contra o TQS V26, PP 0,90, G 0,99, Q 0,96,
+    D-1059: falta a escada no modelo e o TQS conta duas vezes a interseção laje–viga)
   - [x] S.11c Parâmetro α (15.5.2) e relatório de estabilidade global por caso e combinação (como o PORALF: CTot, M1,
     M2, γz, FAVt, α), com a árvore de explicação (PLANEJAMENTO 6.5); oráculo IBRACON 12.7.5 e 12.7.6
     - [x] S.11c1 α e relatório por caso de vento no domínio (`analitico/estabilidade.py`: ΔB da barra unitária, (EI)eq,

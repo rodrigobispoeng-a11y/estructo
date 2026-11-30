@@ -1697,7 +1697,9 @@ Dúvidas D-200 a D-219.
   - [x] Q.5h1 núcleo 2D do CSFM (`fundacoes/blocos/csfm.py`): leis da cap. 3 (ηfc eq. 3.1, TCM eq. 3.2/3.3, ρcr eq.
     3.5), Q4 de estado plano com fissuras rotacionais e barras embutidas, carga última por controle de carga; oráculos
     das seções 4.2 (espaçamento de fissuras) e 4.3 (compressão uniaxial, 10 000 kN/m) do livro; hipóteses em D-708
-  - [ ] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
+  - [x] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
+    (30/11: controle por deslocamento, kc2 da Fig. 3.1e (D-708 a) e TCM com ρef pela Fig. 3.3; 3 805 kN na malha de
+    0,20 m e 3 555 kN na de 0,10 m, a 5 %)
   - [ ] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas), depois o 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
@@ -2640,6 +2642,15 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   As,mín ≤ As,máx, monotonicidade de MRd com As), pasta `formal/`, CI separado
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
+- [ ] VI.10 Obras reais já calculadas no TQS × Estructo (pedido do Eng. Rodrigo de 30/11/2026): importar a obra pela
+  Fase T, processar no Estructo e gerar pela ponte TQS um comparativo automático por obra (γz e estabilidade global,
+  reações de apoio, esforços de pilares e vigas, aço por elemento), com faixas de tolerância e as divergências
+  classificadas como na C10. Obra com detalhamento editado à mão (ex.: Guilherme-Anna) vale só para cálculo, não para
+  detalhe. As 2 ou 3 obras iniciais são indicadas pelo Eng. Rodrigo; saídas do TQS e dados das obras só no repositório
+  privado. Complementa a VI.9 (que compara com o projeto executado) usando a rodada do TQS como referência.
+  Objetivo: reduzir a diferença entre os resultados a cada obra. Cada divergência acima da faixa vira fatia de correção
+  na frente dona (critério como o TQS, com dúvida registrada) até cair dentro da tolerância ou ficar explicada e
+  aceita; o comparativo guarda a evolução por obra (diferença antes × depois de cada correção)
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

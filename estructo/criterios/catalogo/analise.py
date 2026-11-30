@@ -277,6 +277,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "centroide do pilar)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (G11)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1070 (R4 da ponte, 30/11/2026): no .GRE do Piso 1 do EST-TESTE-VALIDACAO (TQS V26) o pilar no meio da laje lisa,
+    # sem viga, tem um nó só no centroide (Z preso, giros do pilar inteiro) e as linhas de laje chegam a ele por barras
+    # rígidas; não há apoio G11 por face
+    DefinicaoCriterio("grelha_pilar_sem_viga_no_centroide",
+                      "Grelha: pilar sem viga na planta (no meio da laje) recebe a laje num nó comum no centroide, "
+                      "como com o G11 desligado (1 sim; 0 segue o G11)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (medido no .GRE do TQS V26, D-1070)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_comprimento_plastificado_pilar",
+                      "Grelha: comprimento da ponta plastificada (G13) das barras de laje na face do pilar sem viga, "
+                      "com barras rígidas dentro do pilar (0 = sem ponta)",
+                      "Modelo de grelha", 0.01, 0.0, 1.0, "comprimento",
+                      "critério de modelo (CRITGRE.DAT do TQS V26, barras de comprimento pequeno 0,01 m; .GRE, D-1070)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_plastifica_lajes_pilar",
                       "Grelha: plastificar as barras de laje dentro do pilar sem barras rígidas (1 = sim)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -411,6 +426,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
     "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
+    "grelha_pilar_sem_viga_no_centroide": ("Análise", "Lajes", "Pilares"),
+    "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),

@@ -413,6 +413,8 @@ def test_pilar_dentro_da_laje_sem_linha_ganha_linhas_proprias():
     S.3c-1 e CT-D1-0 (D-186, .GRE do TQS): pilar de 0,20 > 1,5 × 0,12, uma mola por face, sem elo: 4 apoios.
     Largura da linha x = 1,2 longe do pilar: metade dos vãos às vizinhas, 0,15/2 + 0,20/2 = 0,175."""
     proj, ed, cob, _laje = _caso(espacamento=None)
+    # D-1070: no meio da laje e sem viga o padrão é o nó no centroide (test_grelha_pilar_na_laje); aqui, o G11 por face
+    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
     _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
     p5 = ed.pilares[-1]
     s = _gerar(proj, ed, cob)

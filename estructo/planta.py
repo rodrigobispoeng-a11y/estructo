@@ -86,7 +86,8 @@ class Figura:
     faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
     # T.1b (D-411, D-523): viga de seção variável: a seção de cada trecho diferente da viga, como o TQS desenha
     # («14/35» sobre o trecho, sem o nome): (posição, ângulo em graus, âncora, texto), como o título
-    dimensoes_trecho: tuple[tuple[Ponto, float, str, str], ...] = ()
+    # D-411/D-798: (posição, ângulo, âncora, «b/h», desnível do trecho ou None, sob a face de baixo) por trecho
+    dimensoes_trecho: tuple[tuple[Ponto, float, str, str, float | None, bool], ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -270,24 +271,39 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             continue
         faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
         # T.1b (D-411): trecho com seção própria desenhado com a largura dele e com a seção escrita sobre ele
-        por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"])) for t in (getattr(v, "secoes_trecho", None) or [])
-                      if isinstance(t, dict) and "trecho" in t}
+        # D-798: o trecho com desnível do topo próprio leva o desnível dele no círculo depois da seção (5º elemento,
+        # m, positivo para cima como `Figura.desnivel`; None sem círculo)
+        por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"]), float(t.get("dfs", v.dfs)))
+                      for t in (getattr(v, "secoes_trecho", None) or []) if isinstance(t, dict) and "trecho" in t}
         dims_trecho = []
+        inv = bool(getattr(v, "titulo_invertido", False))
+        validos = [i for i, (a, b) in enumerate(zip(pontos, pontos[1:])) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
+        trecho_do_titulo = (validos[0] if ponta_do_titulo(pontos, inv) == 0 else validos[-1]) if validos else -1
         if por_trecho:
             faixas, k = list(faixas), 0
             for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
                 if math.hypot(b[0] - a[0], b[1] - a[1]) <= pg.TOL:
                     continue
-                if i in por_trecho and por_trecho[i] != (float(v.b), float(v.h)) and k < len(faixas):
-                    bt, ht = por_trecho[i]
+                if i in por_trecho and por_trecho[i] != (float(v.b), float(v.h), float(v.dfs)) and k < len(faixas):
+                    bt, ht, dt = por_trecho[i]
                     faixas[k] = faixa_viga(a, b, bt, v.alinhamento, v.excentricidade)
                     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
                     pos, ang, anc = rotulo_da_viga((meio, b), faixa_viga(meio, b, bt, v.alinhamento,
                                                                          v.excentricidade))
-                    dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}"))
+                    abaixo = i == trecho_do_titulo        # D-798: no trecho do título, a seção vai sob a face de baixo
+                    if abaixo:
+                        u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+                        normal = (-u[1], u[0])
+                        fx = faixa_viga(meio, b, bt, v.alinhamento, v.excentricidade)
+                        d = min((q[0] - pos[0]) * normal[0] + (q[1] - pos[1]) * normal[1] for q in fx)
+                        pos = (pos[0] + normal[0] * d, pos[1] + normal[1] * d)
+                    desn = None
+                    if abs(dt - float(v.dfs)) > pg.TOL:
+                        total = _rebaixo_total(pavimento, v) - float(v.dfs) + dt
+                        desn = -total if abs(total) > pg.TOL else None
+                    dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}", desn, abaixo))
                 k += 1
             faixas = tuple(faixas)
-        inv = bool(getattr(v, "titulo_invertido", False))
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos, inv) == 0 else faixas[-1],
                                                  inv)
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs

@@ -2308,6 +2308,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     parte é a regra de desenho do encontro (J.2c: a viga de apoio por cima; o TQS desenha inteira a que segue), a
     decidir pelo Eng. Rodrigo; o resto são degraus de 1 a 3 cm (V213/V203, V208, PAR3, V212 nos pilares circulares),
     a face da V209 (desnível por trecho, D-798) e a V904 (viga do patamar), que a fôrma do TQS não desenha em VIGAS
+  - [x] T.4f (29/11/2026) Desnível do topo por trecho guardado na viga (D-798, recomendação adotada): chave «dfs» do
+    trecho em `Viga.secoes_trecho`, a viga continua uma só como no TQS; pórtico (barra no centroide abaixo do topo do
+    trecho), 3D, planta (seção do trecho com o desnível no círculo; no trecho do título, sob a face de baixo), fôrma do
+    TQS, tirante do pilar e aviso na ida ao TQS. V209 do Guilherme-Anna: S1 19/30 com DFS 20, o resto 19/50. Pendente:
+    degrau do topo no detalhe da viga (aviso na Central até a fatia seguinte)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

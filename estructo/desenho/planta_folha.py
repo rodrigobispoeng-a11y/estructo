@@ -48,11 +48,18 @@ def _texto_dxf(dxf) -> str:
     return base64.b64encode(zlib.compress(s.getvalue().encode("utf-8"), 9)).decode("ascii")
 
 
+texto_do_dxf = _texto_dxf              # U.15e: o mesmo texto guardado, para o desenho da prancha no memorial
+
+
 def dxf_do_documento(doc):
     """O DXF guardado (mm do modelo), um documento ezdxf novo a cada chamada."""
+    return dxf_do_texto((doc.aplicacao or {})["dxf"])
+
+
+def dxf_do_texto(texto: str):
+    """O DXF do texto guardado (`_texto_dxf`), um documento ezdxf novo a cada chamada."""
     import ezdxf
-    texto = zlib.decompress(base64.b64decode((doc.aplicacao or {})["dxf"])).decode("utf-8")
-    return ezdxf.read(io.StringIO(texto))
+    return ezdxf.read(io.StringIO(zlib.decompress(base64.b64decode(texto)).decode("utf-8")))
 
 
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:

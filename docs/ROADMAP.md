@@ -620,8 +620,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       P-Δ na faixa do TQS; o cortante total na base saía 5 % abaixo e a causa provável é a meia faixa de vento abaixo
       do 1º piso, que ficava fora do pórtico: agora vai ao pé dos lances e entra na reação (D-366); paridade do
       cortante a confirmar na próxima rodada da ponte
-    - [ ] S.11e3d Linha interna de pilares mais rígida que no TQS (momento e cortante na base) e MZ na base que o TQS não
-      tem; investigar com os dados da R2 da ponte
+    - [x] S.11e3d Linha interna de pilares mais rígida que no TQS (momento e cortante na base): o pilar sem viga no
+      piso de laje lisa ficava solto no plano; agora a laje o prende por faixas, como o pórtico do TQS (critério
+      `portico_faixa_laje_pilar_solto`, D-1050). Com os pilares do edifício do TQS em C30 como o modelo (D-1051), o γz fica a menos de 0,5 %
+    - [x] S.11e3e MZ na base que o TQS não tem: divisor da torção dos pilares como o TQS (critério
+      `portico_divisor_torcao_pilares` = 100, D-1052 respondida pelo Eng. Rodrigo em 30/11)
+    - [ ] S.11e3f Cortante dos pilares internos (laje lisa) com P-Δ acima do TQS, com o momento P-Δ perto (R2 em C30)
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)
@@ -1335,6 +1339,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       para qualquer lado, forma num seletor único (retangular, circular, L, U, T) e croqui da seção com a borda livre
       (29/11/2026: oráculo à mão do U 80 × 50 e do T 60 × 60; 30 testes; revisor APROVADO; ok visual do Eng. Rodrigo
       29/11 03h17 UTC)
+    - [x] P.12b9 Muro sobre estacas na calculadora de muro (29/11/2026): seção «Fundação» com a base direta ou as
+      estacas em binário (tipo do FundaCalc, Ø, s, L), o mesmo cálculo do muro lançado com estacas (P.6c10, binário e
+      bloco do MuroCalc); capacidade à compressão informada ou pela sondagem com o FundaCalc (o motor da calculadora
+      de estaca, topo no fundo da base), tração pela sondagem a menor entre 70 % da compressão e a do FundaCalc
+      (D-894); forças das estacas em tf na tabela, feixe e estribo do bloco no arranjo; oráculos [C] à mão do binário
+      (Ø40 c/1,5 e Ø30 c/2,0) e da Padm/tração do FundaCalc; 15 testes)
+    - [x] P.12b9a Seção transversal esquemática e cotada do muro na lateral da calculadora (pedido do Eng. Rodrigo de
+      29/11/2026, RV-845): redesenha a cada dado (seção, aterro com β e q, NA, solo à frente, estacas cortadas com Ø,
+      s e L) e destaca a cota do campo em edição (`fundacoes.muros.esquema`, `janelas.secao_esquematica_muro`; 3 testes)
   - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada
@@ -1347,6 +1360,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-estaca2 Armadura e detalhe na calculadora de estaca (28/11/2026): armadura mínima que atende e as
       verificações do FundaCalc (`armadura.armadura_minima`/`verificar`) com a carga de projeto, e o detalhe do DXF do
       FundaCalc (`estacas.detalhe.documento_de_resultado`), em abas; pré-moldada recusada (fabricante); 3 testes
+    - [x] P.12c-estaca3 Curva carga admissível × profundidade da ponta na calculadora de estaca (30/11/2026): aba
+      «Curva» com a `curva_profundidade` do FundaCalc estendida até o fim da sondagem (`calculadora.curva`), por método,
+      estrutural e adotada; ponta adotada, carga de projeto e ponta mínima que a atende (L ≥ mínimo do tipo); trecho
+      abaixo do comprimento mínimo em cinza; tabela dos pontos (oráculo [C] à mão em 4 e 6 m; 6 testes)
     - [x] P.12c-laje Calculadora de laje maciça retangular isolada (28/11/2026): edifício provisório com 4 vigas de
       bordo e a laje, processado pela grelha e pelo dimensionamento das lajes do modelo (`lajes.calculadora`,
       `janelas/calculadora_laje.py`; oráculo [C] viga biapoiada λ = 4 da fatia 1 de lajes; 7 testes)
@@ -1587,6 +1604,8 @@ Dúvidas D-200 a D-219.
     blocos_taxa_pilar_fusco; D-703; captura em docs/capturas/Q.5j2-fusco-a-b.png)
   - [x] Q.5j3 Fusco A e B pela leitura do TQS (rodada do CT-B3 no TQS V26, fórmulas da página id 3870): espraiamento a
     45°, z = d − x/2, x do A pela fórmula do TQS, x ≤ 0,5·h, γn no x (D-703; γn na armadura na D-704)
+  - [x] Q.5j4 γn = 1,2 nos esforços de dimensionamento dos blocos (critério `blocos_gama_n`, D-704 decidida 29/11):
+    treliça, nós, complementares, fendilhamento e bloco flexível; reações, geotecnia e ELS sem γn
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
@@ -2083,7 +2102,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (`aplicacoes/memorial_descritivo.py`, 7 testes)
   - [x] U.15d (M.2b, 28/11/2026) Estabilidade global no memorial: γz e α por caso de vento, maior γz de ELU com a
     classificação pelo limite de nós fixos, maior FAVt, pelo relatório da S.11 calculado na sessão (sem ele, aviso)
-  - [ ] U.15e Corte esquemático do edifício como figura no memorial (junto com as figuras da M.8)
+  - [x] U.15e (29/11/2026, refeito em 30/11/2026 a pedido do Eng. Rodrigo) Corte esquemático do edifício na
+    descrição do edifício do memorial, idêntico ao da folha de fôrmas: o mesmo DXF, desenhado pelo caminho do PDF da
+    folha, na escala da folha quando cabe na página
   - [x] U.15f (M.3a, 28/11/2026) Memória da viga passo a passo pelo processamento do pavimento: dados, flexão por
     seção de cálculo (14.6.4.3, 17.3.5.2.1, 17.3.5.2.4), cortante por trecho (17.4.2, 17.4.1.1.1, 18.3.3.2), torção
     (17.5, 17.7.2.2) e flecha por vão (17.3.2.1, 13.3); no memorial do edifício, do pavimento e da seleção
@@ -2107,8 +2128,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     e da cortina de estacas (por trecho: geotecnia, estaca e viga de coroamento) pelo resultado do motor do MuroCalc
   - [x] U.15o (M.7, 28/11/2026) Memorial pela janela de Relatórios: «Memorial de cálculo do grupo» no cabeçalho de cada
     grupo e «Memorial de cálculo» no pilar, na viga e em cada fundação; aviso do grupo não conferido no memorial
-  - [ ] U.15p Guardar o resultado do processamento junto do projeto, para o memorial não depender da sessão aberta
-    (mexe no formato do projeto: recomendação, arquivo de resultados ao lado do projeto com a assinatura do modelo)
+  - [x] U.15p (30/11/2026, D-1040) Resultado do processamento guardado ao lado do projeto («<projeto>.resultados»,
+    JSON gzip com as memórias passo a passo e a assinatura do modelo), para o memorial não depender da sessão aberta;
+    modelo mudado descarta as memórias do edifício; o formato do .estr não muda
   - [x] U.15q (M.8a, 28/11/2026) Fonte do memorial: Liberation Sans embutida (métrica da Arial, SIL OFL 1.1), com as
     letras gregas e os sinais na própria fonte
   - [x] U.15r (M.8b, 28/11/2026) Figuras no memorial e anexo com a auditoria (αb, λ1 e M2 no pilar feitos em U.15b)
@@ -2313,6 +2335,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     trecho), 3D, planta (seção do trecho com o desnível no círculo; no trecho do título, sob a face de baixo), fôrma do
     TQS, tirante do pilar e aviso na ida ao TQS. V209 do Guilherme-Anna: S1 19/30 com DFS 20, o resto 19/50. Pendente:
     degrau do topo no detalhe da viga (aviso na Central até a fatia seguinte)
+  - [x] T.4g (29/11/2026) Fôrma lida direto do `FOR<nnnn>.DWG` nativo do TQS (`estructo/tqs/formas_dwg.py`), para os
+    edifícios processados no TQS de licença acadêmica, que não exporta DXF: LINE, CIRCLE, TEXT, POLYLINE pelo nível do
+    TQS (o número do `LAYERST.DAT`); sem DXF na pasta, a conferência usa o DWG. Cotas (IPOCOT) não lidas. FOR0004 do
+    edifício de conferência: o DWG dá as mesmas entidades e as mesmas 62 diferenças que o DXF exportado pelo TQS
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524
@@ -2532,9 +2558,13 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   etapa e dimensionamento do muro, trechos e verificações da cortina; tudo em tf)
 - [x] R.1b Emissão avisa grupo não conferido
 - [x] R.5 Resumo estrutural do edifício (modelo RESEST), com consumo, custo estimado e comparação entre edifícios
-- [ ] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); feito
-  tudo menos cordoalhas (#719)
-- [ ] R.7 Relatórios em PDF; exportação da página aberta em PDF A4 feita (#719), falta o relatório completo
+- [x] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); página
+  «Resumo de materiais» na janela de Relatórios com concreto por classe, aço por bitola e pavimento, cordoalhas por tipo e
+  diâmetro (peso + 4 %) e custo estimado com o critério «custo_cordoalha» (29/11/2026)
+- [x] R.7 Relatórios em PDF: relatório completo do edifício (capa com a conferência dos grupos, sumário com as folhas,
+  validação por grupo, resumos estrutural e de materiais, um capítulo por grupo com a página de cada elemento conforme
+  o nível Básico/Intermediário/Completo, anexo das ocorrências), A4 paginado sem cortar linha de tabela, títulos de
+  4 mm; a exportação da página aberta usa a mesma diagramação (29/11/2026)
 
 ## Fase PS — Piscinas de concreto armado (pedido do Eng. Rodrigo de 28/11/2026)
 

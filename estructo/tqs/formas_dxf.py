@@ -90,39 +90,74 @@ class ConferenciaForma:
     notas: list[str] = field(default_factory=list)
 
 
-def ler_formas(caminho: str | Path) -> FormasTQS:
+@dataclass(frozen=True)
+class EntidadeForma:
+    """Entidade da fôrma do TQS, igual para o DXF e para o DWG nativo (T.4g): camada pelo nome, coordenadas em cm."""
+    camada: str
+    tipo: str                                     # "LINE", "POLYLINE", "CIRCLE", "TEXT"
+    pontos: tuple[tuple[float, float], ...] = ()  # LINE: início e fim; POLYLINE: vértices; CIRCLE/TEXT: centro/inserção
+    fechada: bool = False
+    raio: float = 0.0
+    texto: str = ""                               # TEXT, já sem os códigos «%%c» (vira «Ø», como no Estructo)
+    rotacao: float = 0.0                          # graus
+
+
+def _entidades_dxf(caminho) -> list[EntidadeForma]:
     import ezdxf
     doc = ezdxf.readfile(str(caminho))
+    saida = []
+    for e in doc.modelspace():
+        camada, tipo = e.dxf.layer.upper(), e.dxftype()
+        if tipo == "LINE":
+            saida.append(EntidadeForma(camada, tipo, ((e.dxf.start[0], e.dxf.start[1]), (e.dxf.end[0], e.dxf.end[1]))))
+        elif tipo in ("POLYLINE", "LWPOLYLINE"):
+            pts = e.points() if tipo == "LWPOLYLINE" else (v.dxf.location for v in e.vertices)
+            saida.append(EntidadeForma(camada, "POLYLINE", tuple((q[0], q[1]) for q in pts), bool(e.is_closed)))
+        elif tipo == "CIRCLE":
+            c = e.dxf.center
+            saida.append(EntidadeForma(camada, tipo, ((c[0], c[1]),), raio=e.dxf.radius))
+        elif tipo in ("TEXT", "MTEXT"):
+            p = e.dxf.insert
+            saida.append(EntidadeForma(camada, "TEXT", ((p[0], p[1]),), texto=e.plain_text().strip(),
+                                       rotacao=(e.dxf.rotation or 0.0) if tipo == "TEXT" else 0.0))
+    return saida
+
+
+def ler_formas(caminho: str | Path) -> FormasTQS:
+    """A fôrma do TQS pelo `FOR<nnnn>.DXF` ou, T.4g, direto do `FOR<nnnn>.DWG` nativo do TQS (`formas_dwg`)."""
+    if Path(caminho).suffix.upper() == ".DWG":
+        from estructo.tqs.formas_dwg import entidades_dwg
+        return formas_das_entidades(entidades_dwg(caminho))
+    return formas_das_entidades(_entidades_dxf(caminho))
+
+
+def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
     cotas, ilegiveis, insercoes, outras, faces_v, bordas = [], [], [], [], [], []
     cota_aberta, pontos_cota = None, []
 
-    def pontos_de(e, tipo):
-        return [(p[0] * CM, p[1] * CM) for p in (e.points() if tipo == "LWPOLYLINE" else
-                                                 (v.dxf.location for v in e.vertices))]
+    def em_m(pts):
+        return [(p[0] * CM, p[1] * CM) for p in pts]
 
-    for e in doc.modelspace():
-        camada = e.dxf.layer.upper()
-        tipo = e.dxftype()
-        if camada in CAMADAS_PILAR and tipo in ("POLYLINE", "LWPOLYLINE"):
-            pts = pontos_de(e, tipo)
+    for e in entidades:
+        camada, tipo = e.camada, e.tipo
+        if camada in CAMADAS_PILAR and tipo == "POLYLINE":
+            pts = em_m(e.pontos)
             if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
                 pts = pts[:-1]
             if len(pts) >= 3:
                 pilares.append((camada, tuple(pts)))
         elif camada in CAMADAS_PILAR and tipo == "CIRCLE":
-            c = e.dxf.center
-            circulos.append((camada, (c[0] * CM, c[1] * CM), e.dxf.radius * CM))
-        elif camada == "SAPATAS" and tipo in ("POLYLINE", "LWPOLYLINE", "LINE"):
-            pts = ([(e.dxf.start[0] * CM, e.dxf.start[1] * CM), (e.dxf.end[0] * CM, e.dxf.end[1] * CM)]
-                   if tipo == "LINE" else pontos_de(e, tipo))
-            if tipo != "LINE" and e.is_closed and len(pts) > 2:
+            c = e.pontos[0]
+            circulos.append((camada, (c[0] * CM, c[1] * CM), e.raio * CM))
+        elif camada == "SAPATAS" and tipo in ("POLYLINE", "LINE"):
+            pts = em_m(e.pontos)
+            if tipo != "LINE" and e.fechada and len(pts) > 2:
                 pts.append(pts[0])
             sapatas.extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
-        elif camada in CAMADAS_LINHAS and tipo in ("POLYLINE", "LWPOLYLINE", "LINE"):
-            pts = ([(e.dxf.start[0] * CM, e.dxf.start[1] * CM), (e.dxf.end[0] * CM, e.dxf.end[1] * CM)]
-                   if tipo == "LINE" else pontos_de(e, tipo))
-            if tipo != "LINE" and e.is_closed and len(pts) > 2:
+        elif camada in CAMADAS_LINHAS and tipo in ("POLYLINE", "LINE"):
+            pts = em_m(e.pontos)
+            if tipo != "LINE" and e.fechada and len(pts) > 2:
                 pts.append(pts[0])
             novas = [(a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9]
             outras.extend(novas)
@@ -131,29 +166,27 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
             elif camada == "237":
                 bordas.extend(novas)
         elif camada == "INSPIL" and tipo == "LINE":
-            insercoes.append((e.dxf.start[0] * CM, e.dxf.start[1] * CM))
+            insercoes.append(em_m(e.pontos[:1])[0])
         elif camada == "EIXOS" and tipo == "LINE":
-            linhas_eixo.append(((e.dxf.start[0] * CM, e.dxf.start[1] * CM), (e.dxf.end[0] * CM, e.dxf.end[1] * CM)))
+            linhas_eixo.append(tuple(em_m(e.pontos[:2])))
         elif camada == "COTAS" and tipo == "TEXT":
             if cota_aberta is not None:
-                ilegiveis.append(cota_aberta.dxf.text)
+                ilegiveis.append(cota_aberta.texto)
             cota_aberta, pontos_cota = e, []
         elif camada == "COTAS" and tipo == "LINE" and cota_aberta is not None \
-                and math.dist(e.dxf.start, e.dxf.end) <= 1e-9:
-            pontos_cota.append((e.dxf.start[0] * CM, e.dxf.start[1] * CM))
+                and math.dist(e.pontos[0], e.pontos[1]) <= 1e-9:
+            pontos_cota.append(em_m(e.pontos[:1])[0])
             if len(pontos_cota) == 2:
                 cota = _cota(cota_aberta, *pontos_cota)
                 if cota is None:
-                    ilegiveis.append(cota_aberta.dxf.text)
+                    ilegiveis.append(cota_aberta.texto)
                 else:
                     cotas.append(cota)
                 cota_aberta = None
-        if tipo in ("TEXT", "MTEXT") and camada in CAMADAS_TEXTO:
-            texto = e.plain_text().strip()          # «%%c30» do TEXT vira «Ø30», como no Estructo
-            p = e.dxf.insert
-            textos.setdefault(camada, []).append((texto, (p[0] * CM, p[1] * CM)))
+        if tipo == "TEXT" and camada in CAMADAS_TEXTO:
+            textos.setdefault(camada, []).append((e.texto, em_m(e.pontos[:1])[0]))
     if cota_aberta is not None:
-        ilegiveis.append(cota_aberta.dxf.text)
+        ilegiveis.append(cota_aberta.texto)
     eixos = []
     for linha in linhas_eixo:                        # o nome é o TITEIXOS mais perto de uma das pontas
         perto = sorted((min(math.dist(q, linha[0]), math.dist(q, linha[1])), t)
@@ -163,19 +196,19 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
                      tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas))
 
 
-def _cota(texto, a: Ponto, b: Ponto) -> CotaTQS | None:
+def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
     """A cota do TEXT e dos dois pontos medidos, se o valor escrito for a medida na direção do texto."""
     try:
-        valor = float(texto.dxf.text.strip().replace(",", ".")) * CM
+        valor = float(texto.texto.strip().replace(",", ".")) * CM
     except ValueError:
         return None
-    r = math.radians(texto.dxf.rotation or 0.0)
+    r = math.radians(texto.rotacao or 0.0)
     d = (math.cos(r), math.sin(r))
     medida = abs((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1])
     if abs(medida - valor) > TOLERANCIA_TEXTO_COTA:
         return None
-    p = texto.dxf.insert
-    return CotaTQS(texto.dxf.text.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM))
+    p = texto.pontos[0]
+    return CotaTQS(texto.texto.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM))
 
 
 def _mesmo_contorno(a, b, tol: float) -> bool:
@@ -749,14 +782,16 @@ class PlantaConferida:
 
 def arquivo_de_formas(pasta_planta: Path) -> tuple[Path | None, list[str]]:
     """O `FOR<nnnn>.DXF` da planta (o TQS grava um por planta, com o número dela). Com mais de um, o de número
-    maior, com aviso."""
+    maior, com aviso. T.4g: sem DXF (o TQS com licença acadêmica não exporta), o `FOR<nnnn>.DWG` nativo do TQS."""
     import re
-    achados = sorted(f for f in pasta_planta.iterdir() if f.is_file() and re.fullmatch(r"FOR\d+\.DXF", f.name.upper()))
-    if not achados:
-        return None, []
-    avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em DXF; conferida a {achados[-1].name}"] \
-        if len(achados) > 1 else []
-    return achados[-1], avisos
+    for ext in ("DXF", "DWG"):
+        achados = sorted(f for f in pasta_planta.iterdir()
+                         if f.is_file() and re.fullmatch(rf"FOR\d+\.{ext}", f.name.upper()))
+        if achados:
+            avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em {ext}; conferida a {achados[-1].name}"] \
+                if len(achados) > 1 else []
+            return achados[-1], avisos
+    return None, []
 
 
 def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida], list[str]]:
@@ -778,7 +813,7 @@ def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida
         arq, mais = arquivo_de_formas(sub)
         avisos += mais
         if arq is None:
-            item.erro = "sem FOR<nnnn>.DXF na pasta da planta (exporte a fôrma em DXF no TQS)"
+            item.erro = "sem FOR<nnnn>.DXF nem FOR<nnnn>.DWG na pasta da planta"
             continue
         item.arquivo = arq.name
         titulos, ficticias = {}, set()
@@ -787,6 +822,9 @@ def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida
             if ldf is not None:
                 titulos, ficticias = nomes_na_forma(ler_ldf(ldf.read_bytes(), KN_POR_TF, tolerante=True))
             item.conferencia = conferir(edificio, pav.id, ler_formas(arq), titulos=titulos, ficticias=ficticias)
+            if arq.suffix.upper() == ".DWG":
+                item.conferencia.notas.append(f"{arq.name}: fôrma lida do DWG do TQS; as cotas (cotagem associativa "
+                                              "do TQS) não são lidas do DWG e ficam sem conferência")
         except (OSError, ValueError, ImportError) as erro:
             item.erro = f"{arq.name} não lido ({erro})"
         except Exception as erro:  # noqa: BLE001 - DXF corrompido do ezdxf: a planta fica sem conferência, as outras seguem

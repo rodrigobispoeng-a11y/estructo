@@ -139,19 +139,30 @@ def test_forma_do_tqs_confere_o_desnivel_do_trecho():
     assert formas_dxf._desniveis_da_viga(v) == {0, -20}
 
 
-def test_detalhe_avisa_o_degrau_do_topo():
-    """O cálculo da viga usa a seção de cada trecho; o degrau do topo ainda não é desenhado: aviso (fatia seguinte)."""
+def test_detalhe_recebe_o_degrau_do_topo():
+    """T.4f2 (29/11/2026): o degrau vai para a entrada da viga (`VigaEntrada.desniveis`) e o detalhe o desenha; o aviso
+    antigo («o detalhe desenha o topo alinhado») sai. Oráculo do degrau em test_d798_degrau_detalhe.py."""
     from estructo.vigas import entrada as en
     proj, ed, ter, v = _caso_portico(0.20)
     ent = en.entrada_da_viga(ed, ter.id, v.id)
-    assert any("desnível do topo por trecho" in a for a in ent.avisos)
+    assert not any("desnível do topo por trecho" in a for a in ent.avisos)
+    assert [d for _s, _a, d in ent.degraus] == [pytest.approx(0.20)] and ent.desnivel(7.0) == pytest.approx(0.20)
     proj, ed, ter, v = _caso_portico(None)
-    assert not any("desnível do topo por trecho" in a for a in en.entrada_da_viga(ed, ter.id, v.id).avisos)
+    assert en.entrada_da_viga(ed, ter.id, v.id).desniveis == ()
 
 
-def test_ida_ao_tqs_avisa():
+def test_ida_ao_tqs_leva_os_trechos_e_avisa():
+    """T.4f2: a ida leva b, h e DFS de cada trecho (cm) na chave «trechos»; a ponte ainda lança a viga com os da viga
+    e avisa o trecho a alterar à mão no TQS."""
     from estructo.tqs import ida
     proj, ed, ter, v = _caso_portico(0.20)
     avisos: list[str] = []
-    ida._planta(ed, ter, {}, avisos)
-    assert any("V1: desnível do topo por trecho" in a for a in avisos)
+    dados = ida._planta(ed, ter, {}, avisos)
+    (viga,) = dados["vigas"]
+    assert viga["trechos"] == [{"trecho": 0, "b": 20.0, "h": 50.0, "dfs": 0.0},
+                               {"trecho": 1, "b": 20.0, "h": 30.0, "dfs": 20.0}]
+    assert any("V1: seção/desnível por trecho" in a for a in avisos)
+    proj, ed, ter, v = _caso_portico(None)
+    ter.vigas[0].secoes_trecho = []
+    avisos = []
+    assert "trechos" not in ida._planta(ed, ter, {}, avisos)["vigas"][0] and avisos == []

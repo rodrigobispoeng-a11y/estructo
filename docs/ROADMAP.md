@@ -2355,6 +2355,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     (abertura), conferência aceita a face fora de esquadro que cobre a ponta a 1 mm. EST-ENC-CIRCULAR 16 → 0
     diferenças; EST-ENC-CANTOS 18 → 10 (com a regra da mais alta inteira do #840: 6, só a célula C); FOR0004 62 → 32
     (com o #840: 7). Testes em `tests/test_planta_encontros_tqs.py`
+  - [x] T.4f2 (29/11/2026) Degrau do topo no detalhe da viga (D-798), como a V209 do TQS: `VigaEntrada.desniveis`
+    (degrau na face do pilar do lado do trecho alterado); elevação com o topo de cada trecho e a face do degrau, sem
+    linha dentro da peça; barra de cima que passa o degrau é interrompida (`armacao.degraus_do_topo`): o lado baixo
+    segue reto ℓb,nec além do degrau sem a redução As,calc/As,ef (escolha do Eng. Rodrigo em 29/11, EST-ENC-DEGRAU do
+    TQS), o lado alto começa no cobrimento com a perna de ℓb,nec (α = 0,7, As,calc/As,ef real do apoio) até h − 2c − 2φt,
+    com aviso se não couber; a barra reta fica sob o topo mais baixo dela (barra do TQS também); no corte, a barra
+    rebaixada sai Δ abaixo. A ida ao TQS leva b, h e DFS de cada trecho («trechos»); a ponte ainda avisa para alterar
+    o trecho à mão (API a conferir no TQS)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

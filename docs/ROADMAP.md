@@ -359,8 +359,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     30/11/2026 (D-1078): trecho rígido da viga dentro do pilar até a face menos 0,3·h (NBR 6118, 14.6.2.1), como as
     barras de seção 1 do .GRE (4,15–5,85 m); critério `grelha_trecho_rigido_vigas` (0 no padrão até a K.3d5k2).
     G no apoio da V3 (G7 do P6) 9,7 → 15,1 kN (TQS 18,5); molas G11 da parede 12,7 → 9,2 kN (TQS 4,6)
-    - [ ] K.3d5k2 ligar `grelha_trecho_rigido_vigas` por padrão: a punção (cortante das vigas no nó do pilar) e os
-      testes das molas G7 passam a achar a viga pelo elo rígido do apoio
+    - [x] K.3d5k2a a punção desconta o cortante da viga que chega pelo elo rígido do apoio (30/11/2026)
+    - [ ] K.3d5k2 ligar `grelha_trecho_rigido_vigas` por padrão: os testes das molas G7 passam a achar a viga pelo elo
+      rígido do apoio; conferir os diagramas e o detalhamento das vigas sobre pilares largos (trecho sem esforço)
   - [ ] K.3d5l linha de borda da nervurada sobre a face do P6 (x = 0,10): apoios G11 a mais nos cantos da parede
     (y = 4,0 e 6,0; o TQS põe a linha de borda em x = 0,111 e não tem esses apoios); sem eles o G7 do P6 vai a 17,8 kN
     (TQS 18,5). Junto com a faixa de borda única do TQS (`grelha_nervurada_faixa_borda`, #881, D-1058): a posição das

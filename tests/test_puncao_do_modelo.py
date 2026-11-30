@@ -484,3 +484,41 @@ def test_secao_ortogonal_reconhece_u_e_t_e_recusa_o_l():
     assert dm.secao_ortogonal(u) == u and dm._forma_de(u) == "U"
     assert dm.secao_ortogonal(t) == t and dm._forma_de(t) == "T"
     assert dm.secao_ortogonal([(0, 0), (0.6, 0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0, 0.6)]) is None
+
+
+def test_fsd_desconta_o_cortante_da_viga_pelo_trecho_rigido():
+    """K.3d5k2 (D-1078): com o trecho rígido da viga dentro do pilar (`grelha_trecho_rigido_vigas`), a barra da viga
+    nasce a 0,20 − 0,3 × 0,50 = 0,05 m do eixo do pilar 40 × 30, na ponta de um elo rígido sem carga. Oráculo pelo
+    equilíbrio do pilar: as barras de viga que nascem em qualquer nó DENTRO do pilar (procurados pela geometria, não
+    pelo elo) entregam o cortante; FSd = reação total − esse cortante."""
+    from estructo.analitico import combinacoes as cmb
+    proj, ed, tipo = caso(carga=2.0)
+    proj.criterios.append(Criterio("grelha_trecho_rigido_vigas", 1.0, "edifício", ed.id))
+    tipo.vigas.append(el.Viga(*VIGA_X[:1], b=0.20, h=0.50, pontos=VIGA_X[1]))
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    p5.puncao_obrigatoria = True
+    proc = so_peso_proprio(proj, ed, tipo)
+    snap = proc.snapshot
+    nos_pilar = set(dm.nos_do_pilar(snap, p5.id))
+    dentro = {n.id for n in snap.nos if 5.8 - 1e-9 <= n.x <= 6.2 + 1e-9 and 5.85 - 1e-9 <= n.y <= 6.15 + 1e-9}
+    assert any(b.tipo == "elo_rigido" and {b.no_i, b.no_j} & nos_pilar for b in snap.barras)
+    viga = tipo.vigas[0]
+    r_total = sum(proc.resultados["PP"].reacoes[n][2] for n in nos_pilar)
+    v_vigas = 0.0
+    for b in snap.barras:
+        if b.tipo != "grelha_viga" or not any(o.elemento_id == viga.id for o in b.origem):
+            continue
+        for ponta, no in (("i", b.no_i), ("j", b.no_j)):
+            if no not in dentro:
+                continue
+            assert no not in nos_pilar                       # a barra nasce na ponta do elo, não no nó do apoio
+            ests = cmb.estacoes(snap, b.id)
+            est = ests[0] if ponta == "i" else ests[-1]
+            n_, vy, vz, *_ = cmb.esforcos_na_estacao(snap, proc.resultados["PP"], est)
+            ez = proc.resultados["PP"].eixos[b.id]
+            s = (n_, vy, vz)
+            f_no_na_barra = [-c for c in s] if ponta == "i" else list(s)
+            v_vigas += sum(f_no_na_barra[k] * ez[k][2] for k in range(3))
+    assert v_vigas > 0.0 and r_total > v_vigas
+    esf = dm.esforcos_do_pilar(proc, p5.id, (6.0, 6.0), vigas={viga.id})
+    assert esf[0].f == pytest.approx(r_total - v_vigas, rel=1e-6)

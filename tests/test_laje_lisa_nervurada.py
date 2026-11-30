@@ -140,12 +140,7 @@ def lisa(cap=0.8, carga=3.0, lx=6.0, ly=5.0, h=0.30):
 
 @pytest.fixture(scope="module")
 def processada():
-    # K.3d5c (D-1072): o pilar dentro do capitel passa a receber a laje no centroide, como o .GRE do TQS; com ela o m−
-    # do capitel deste caso sobe a 155,7 kN·m/m e não cabe com barras de laje (aviso). Os testes do L.10n4 seguem na
-    # grelha antiga (G11, critério 0) até o ok do Eng. Rodrigo (D-1072)
-    from estructo.modelo import Criterio
     proj, ed, cob = lisa()
-    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     return proj, ed, cob, lp
 
@@ -165,7 +160,11 @@ def test_capitel_sobre_o_pilar_no_processamento(processada):
         assert a > -0.1 and b < (12.1 if d == "x" else 10.1)
         # sobre o pilar o VRd1 não vira aviso (a punção verifica)
         assert not any("VRd1" in av for av in r.avisos)
-        assert r.negativo.as_efetiva >= max(r.negativo.as_necessaria, r.as_nervura_face) - 1e-9
+        # K.3d5c (D-1072, aprovado pelo Eng. Rodrigo em 30/11/2026): com o pilar no centroide, como o TQS, o m− do
+        # capitel deste caso é a faixa do pilar inteira (q·l2·l1²/8 ≈ 11,2 · 5 · 6²/8 = 252 kN·m em 1,60 m ≈ 157
+        # kN·m/m); se a armadura não cabe com barras de laje, a camada avisa
+        exigida = max(r.negativo.as_necessaria, r.as_nervura_face)
+        assert r.negativo.as_efetiva >= exigida - 1e-9 or any("não cabe" in a for a in r.negativo.avisos)
     # a barra desenhada é a da extensão
     pos = [p for p in lp.armacao.posicoes if p.papel == nv.PAPEL_MACICO_NEG]
     assert {p.direcao for p in pos} == {"x", "y"}

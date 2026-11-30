@@ -15,8 +15,8 @@ Frente de validação (R4 da ponte, CT-D4 parte 2), sequência do K.3d5b (#860) 
   0,1–4,0). Tabela na D-1072.
 - Testes: `tests/test_grelha_nervurada_capitel_k3d5c.py` (3, oráculos à mão: peso do vazio pelo prismatoide e
   repartição em quatro barras; apoio no centroide e ponta com 1/64; sem capitel segue o G11).
-- L.10n4: o fixture `processada` de `tests/test_laje_lisa_nervurada.py` fica na grelha antiga (critério 0) até o ok
-  (com a grelha nova o m− do capitel não cabe com barras de laje). K.3d5c2 [validação].
+- L.10n4 (K.3d5c2): com a grelha nova o m− do capitel do caso de teste (155,7 kN·m/m) não cabe com barras de laje;
+  o Eng. Rodrigo aprovou em 30/11 aceitar o comportamento do TQS, e o teste aceita a camada que avisa.
 
-Pendências: K.3d5c2 (validação do L.10n4); K.3d5e (FZ dos internos 6–10 % abaixo, viga de borda T ao lado da
+Pendências: K.3d5e (FZ dos internos 6–10 % abaixo, viga de borda T ao lado da
 nervurada, inércia da nervura, apoio da laje no P3 e no P13); rodada da ponte depois do PR.

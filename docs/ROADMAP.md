@@ -335,7 +335,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.3d5c O mesmo na nervurada com capitel (Piso 2 da R4). Feito em 30/11/2026 (D-1072): nó no centroide do pilar
     dentro do capitel e peso próprio pelo volume de cada barra (vazios tirados das barras em volta); momentos dos P7–P9
     no pórtico de 8–11 para 0,2–3 kN·m (TQS 0,1–4)
-  - [ ] K.3d5c2 [validação] L.10n4 na grelha nova (m− do capitel 155,7 kN·m/m não cabe com barras de laje) (D-1072)
+  - [x] K.3d5c2 [validação] L.10n4 na grelha nova (m− do capitel 155,7 kN·m/m não cabe com barras de laje) (D-1072).
+    Aprovado pelo Eng. Rodrigo em 30/11/2026: aceitar o comportamento do TQS
   - [ ] K.3d5e Restante do Piso 2 da R4 (D-1072): FZ dos pilares internos 6 a 10 % abaixo do TQS; seção T das vigas de
     borda ao lado da nervurada, inércia da nervura do .GRE e apoio da laje nos pilares do meio do lado (P3, P13)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)

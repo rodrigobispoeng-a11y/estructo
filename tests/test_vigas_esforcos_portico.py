@@ -156,8 +156,10 @@ def test_com_acoes_horizontais_o_portico_da_so_o_elu():
     so_elu = [c for c in combs if c.finalidade == cb.ELU]
     esperado = lt.esforco_do_solver(snap, res, so_elu, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1,
                                     eixo=vp.entrada.eixo)
+    s3, r3 = portico.vtn                                                                           # D-1054
+    vtn = lt.esforco_do_solver(s3, r3, so_elu, vp.viga_id, tipo=lt.PORTICO, ocorrencia=1, eixo=vp.entrada.eixo)
     esperado = replace(esperado, diagramas=esperado.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)")
-                                                                      for d in esperado.diagramas))   # D-1054
+                                                                      for d in vtn.diagramas))
     do_portico = [d for d in vp.esforco.diagramas if d.nome.endswith("(pórtico)")]
     assert [d.nome for d in do_portico] == [f"{d.nome} (pórtico)" for d in esperado.diagramas]
     assert all(d.tipo in (ELU, "caso") for d in esperado.diagramas)

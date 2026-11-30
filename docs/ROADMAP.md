@@ -648,15 +648,17 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       TQS, que não dependem da área (MULAXI). Investigado em 30/11: não vem da transferência da grelha (o TQS também
       leva os momentos da laje ao pilar), nem da inércia lateral das vigas; o piso 1 do Estructo gira e anda em Y no
       peso próprio, o do TQS não. Efeito pequeno no pilar-parede; parado até haver caso em que pese
-- [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
+- [x] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)
   - [x] S.12b Vigas dimensionadas pelos esforços do pórtico espacial, como o TQS (`frameBeamsTrnsf`); flechas pela
     grelha (critério `vigas_esforcos`, D-379)
   - [x] S.12d Plastificação das lajes sobre as vigas só na ponta de 0,01 cm junto ao eixo, como o LAJEPLAN do TQS
     (critério `grelha_comprimento_plastificado`, D-377; rodada R2)
-  - [ ] S.12c Conferir de novo contra a R1 (Σ AREA por laje e Mk− das V5/V6 do Tipo; a frente PONTE repete o lado do
-    Estructo depois do lote)
+  - [x] S.12c Conferir de novo contra a R1 (Σ AREA por laje e Mk− das V5/V6 do Tipo; a frente PONTE repete o lado do
+    Estructo depois do lote): com a main de 30/11 (vigas pelo pórtico) e a L3 maciça como na ida, V5 do Tipo vão 2 a
+    −3,7 % (Mk− P6), +2,1 % (Mk+) e −2,5 % (Mk− P10) do TQS; Σ AREA explicada (TQS arredonda a carga a 0,01 tf/m² e não
+    desconta furo); a R1 não trouxe a V6 (números em privado/R1-S12c/)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

@@ -29,7 +29,7 @@ from estructo.modelo import elementos as el
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pontos
 from tests.test_grelha_trelicada_s5a import _barra_x, _caso, _linhas
 
-pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: o toco sobre a viga, face ao eixo
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo", "bordas_antes_da_s5d5")      # D-377: o toco sobre a viga, face ao eixo
 
 FILEIRAS = [(0.26, 0.59), (0.68, 1.01), (1.10, 1.43), (1.52, 1.85)]
 VIGOTAS = [0.635, 1.055, 1.475]

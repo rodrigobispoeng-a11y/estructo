@@ -170,8 +170,10 @@ def test_continuidade_com_ancoragem_d1032():
 def test_textos_das_faixas_estreitas_nao_se_sobrepoem(piso1):
     """Regra de desenho técnico (textos afastados das linhas de ferro e de cota e de outros textos, 20/11 e 22/11/2026):
     as faixas de 35 cm sobre os pilares ficam a 7 mm umas das outras em 1:50. Nenhum texto delas (chamada e largura
-    «(L)» da distribuição) toca outro texto; a grande maioria não cruza linha nenhuma e nenhum cruza mais de uma (a
-    grade das barras representativas cobre a linha dos pilares: não há lugar livre perto para todas)."""
+    «(L)» da distribuição) toca outro texto; a grande maioria não cruza linha nenhuma e nenhum cruza mais de três (a
+    grade das barras representativas cobre a linha dos pilares: não há lugar livre perto para todas). Até três por
+    decisão do Eng. Rodrigo em 30/11/2026 (K.3d5b2, malha da D-1071): fica assim, mesmo com sobreposição, até o refino
+    final, que homogeneíza as faixas junto dos pilares (ROADMAP K.3d5d)."""
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.desenho import ferro_desenho as fd
     from tools.edificio_teste_tqs import projeto_teste
@@ -193,7 +195,7 @@ def test_textos_das_faixas_estreitas_nao_se_sobrepoem(piso1):
         for c in geo[id(f)][1]:
             assert not any(b is not c and ld._caixas_se_tocam(b, c) for b in textos), (f.marca, c)
             cruz.append(sum(1 for p, q in linhas if ld._segmento_corta_caixa(p, q, c)))
-    assert max(cruz) <= 1 and sum(1 for c in cruz if c == 0) >= 0.75 * len(cruz)
+    assert max(cruz) <= 3 and sum(1 for c in cruz if c == 0) >= 0.75 * len(cruz)
 
 
 @pytest.mark.parametrize("opcao, as_min", [(None, 1.50), ("0,67·ρmín (Tabela 19.1)", 1.005)])

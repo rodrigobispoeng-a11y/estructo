@@ -1465,7 +1465,7 @@ class _Gerador:
         """S.3c-1 (D-186): molas do apoio G11 (laje no pilar, apoio independente por barra) como o TQS V22 as grava no
         .GRE do Mod-Padrão (Cobertura e Tipo; hipótese medida, o CT-D1 confirma). A barra de laje para na face; um
         trecho rígido leva da face a um nó a d/2 dentro do pilar (d = corda do pilar na direção da barra); ali, a mola
-        de um pilar fictício de largura b (a largura tributária da barra) e comprimento d, com o lance de cima tomado
+        de um pilar fictício de largura b (a largura tributária da barra; na nervurada, a alma, D-1077) e comprimento d, com o lance de cima tomado
         igual ao de baixo quando o pilar continua (Σ = 2/L; na Cobertura, com lance de cima de 2,3 m, o .GRE usa 2/2,8)
         e só o de baixo no topo do pilar (Σ = 1/L, seis apoios de topo na Cobertura):
         - giro em torno do eixo da barra: 4·E·(d·b³/12)·Σ/div_rot; flexão: 4·E·(b·d³/12)·Σ/div_rot;
@@ -1479,6 +1479,11 @@ class _Gerador:
         coordenada, com b = média das duas larguras (no .GRE as duas eram iguais). Sem lance abaixo, seção que varia,
         barra fora de X e Y ou nó sem uma barra chegando: a mola fica sem fórmula (aviso; o solver bloqueia)."""
         chegada = {}
+        saindo: dict[str, list] = {}
+        for b in self.barras:
+            if b.tipo == "grelha_laje":
+                saindo.setdefault(b.no_i, []).append(b)
+                saindo.setdefault(b.no_j, []).append(b)
         for no, (pilar, poli) in sorted(self._g11_pilar.items()):
             v = self.vinculos.get(ct.id_curto("V", no))
             if v is None or v.mola_regra is None or v.mola_regra.coeficientes:
@@ -1496,7 +1501,7 @@ class _Gerador:
                 lugar = pg.ponto_no_poligono((a[0] + 1e-4 * t[0], a[1] + 1e-4 * t[1]), poli)
                 if lugar != pg.FORA:
                     h = dict(self.secoes[b.secao_id].dimensoes).get("h", 0.0) if b.secao_id in self.secoes else 0.0
-                    (achadas if lugar == pg.DENTRO else rente).append((t, b.largura_tributaria or 0.0, h))
+                    (achadas if lugar == pg.DENTRO else rente).append((t, self._largura_g11(b, no, saindo), h))
             # L.10n5 (D-504, hipótese): laje rente à face do pilar sem viga de contorno; a barra da borda corre SOBRE a
             # face do pilar (não entra nele). Só quando nenhuma barra entra: a mesma mola, com a corda medida ao longo
             # da face (a borda do pilar conta como dentro).
@@ -1541,6 +1546,50 @@ class _Gerador:
                 self.vinculos[v.id] = replace(v, restricoes=(False,) * 6,
                                               mola_regra=replace(v.mola_regra, coeficientes=coef,
                                                                  material_id=self.material))
+
+    def _largura_g11(self, barra, no, saindo) -> float:
+        """K.3d5i (D-1077): largura b do pilar fictício do G11. Na maciça, a largura tributária da barra (D-186). Na
+        nervurada, a alma da nervura da linha: o .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26) dá às barras que chegam aos
+        pilares de borda a seção da nervura (seção 5, b = 0,095 = alma média da fôrma 60 × 60; seção 14, b = 0,0725, na
+        nervura de borda) desde a face da viga, e as molas saem com esse b (E·b·d/L/4 = 6374 e 4898 tf/m), enquanto
+        aqui o trecho entre a face e o primeiro cruzamento de nervuras é maciço (retângulo de largura tributária, mola
+        6 a 8 vezes mais rígida, que puxa a carga para a borda). A barra maciça da face herda a largura da primeira
+        barra em T da mesma linha, a até um intereixo do pilar (bw médio × largura / intereixo, a proporção de
+        `secao_nervura`); sem nervura nesse alcance (capitel, faixa maciça), fica a largura tributária."""
+        def largura_t(b):
+            dims = dict(self.secoes[b.secao_id].dimensoes) if b.secao_id in self.secoes else {}
+            if "bw_inferior" not in dims or not dims.get("intereixo"):
+                return None, 0.0
+            e = dims["intereixo"]
+            return (dims["bw_inferior"] + dims["bw_superior"]) / 2.0 * dims.get("largura", e) / e, e
+        propria, _e = largura_t(barra)
+        if propria is not None:
+            return propria
+        alcance = max((dict(x.dimensoes).get("intereixo", 0.0) for x in self.secoes.values()), default=0.0)
+        a0 = self.nos[no]["xyz"][:2]
+        atual, b = no, barra
+        p1 = self.nos[b.no_j if b.no_i == no else b.no_i]["xyz"][:2]
+        L = math.dist(a0, p1)
+        if alcance <= 0.0 or L <= pg.TOL:
+            return barra.largura_tributaria or 0.0
+        d = ((p1[0] - a0[0]) / L, (p1[1] - a0[1]) / L)
+        while b is not None and math.dist(a0, self.nos[atual]["xyz"][:2]) <= alcance + pg.TOL:
+            larg, _e = largura_t(b)
+            if larg is not None:
+                return larg
+            atual = b.no_j if b.no_i == atual else b.no_i
+            q0 = self.nos[atual]["xyz"][:2]
+            seguinte = None
+            for c in saindo.get(atual, ()):
+                if c is b:
+                    continue
+                q1 = self.nos[c.no_j if c.no_i == atual else c.no_i]["xyz"][:2]
+                Lc = math.dist(q0, q1)
+                if Lc > pg.TOL and ((q1[0] - q0[0]) * d[0] + (q1[1] - q0[1]) * d[1]) / Lc > 1.0 - 1e-6:
+                    seguinte = c
+                    break
+            b = seguinte
+        return barra.largura_tributaria or 0.0
 
     def _coef_g11(self, pilar, t, largura, d) -> tuple:
         if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:

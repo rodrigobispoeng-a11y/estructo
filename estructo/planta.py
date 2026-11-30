@@ -635,7 +635,10 @@ def _sem_lascas(caminhos):
     def encaixar(p):
         q = min(originais, key=lambda o: (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2)
         return q if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= 4 * d * d else p
-    return [[encaixar(p) for p in c] for c in aberto]
+    encaixados = [[encaixar(p) for p in c] for c in aberto]
+    if {tuple(p) for c in encaixados for p in c} == {tuple(q) for q in originais}:
+        return caminhos          # nada a tirar: mantém os anéis e a ordem do Clipper
+    return encaixados
 
 
 def _sem_fendas(anel: Sequence) -> list[list]:

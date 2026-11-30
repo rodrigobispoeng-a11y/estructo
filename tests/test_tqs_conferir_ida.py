@@ -242,3 +242,29 @@ def test_carga_mostrada_com_tres_casas():
     b["plantas"][1]["lajes"][0]["cargas"] = {"G": 0.10}
     assert [d.texto() for d in ci.conferir(a, b).diferencas] == [
         "Cobertura, LC1: carga G (tf/m²) 0,102 no Estructo, 0,1 no TQS"]
+
+
+def test_processado_no_tqs_depois_da_montagem(tmp_path):
+    """1ª rodada na V26 (29/11/2026): o .bat gravou `processado: false`, e o processamento foi feito depois à mão no
+    TQS. Oráculo pelas datas dos arquivos: LDF de planta mais novo que o tqs_edificio.json e sem ERROS.TXT depois
+    dele → processado; LDF antigo, ou ERROS.TXT depois do LDF → não."""
+    import os
+    raiz = tmp_path / "TQS" / "EDIF"
+    (raiz / "Tipo").mkdir(parents=True)
+    arq = tmp_path / "ida" / "tqs_edificio.json"
+    arq.parent.mkdir()
+    arq.write_text("{}", encoding="utf-8")
+    os.utime(arq, (1000, 1000))
+    ldf = raiz / "Tipo" / "Tipo.LDF"
+    ldf.write_text("", encoding="utf-8")
+    os.utime(ldf, (900, 900))
+    assert not ci.processado_no_tqs(arq, raiz)                     # LDF da montagem, antes do json
+    os.utime(ldf, (1200, 1200))
+    assert ci.processado_no_tqs(arq, raiz)
+    erros = raiz / "ERROS.TXT"
+    erros.write_text("erro", encoding="utf-8")
+    os.utime(erros, (1300, 1300))
+    assert not ci.processado_no_tqs(arq, raiz)                     # parou com erro
+    os.utime(erros, (1100, 1100))
+    assert ci.processado_no_tqs(arq, raiz)                         # erro antigo, processado de novo depois
+    assert not ci.processado_no_tqs(arq, tmp_path / "nao-existe")

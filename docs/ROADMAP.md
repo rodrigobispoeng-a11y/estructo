@@ -1496,8 +1496,8 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     momento médio da grelha, do momento nulo + al + ℓb, no comprimento padrão (D-1031)
   - [x] L.7c2 Punção da laje lisa maciça com ρ e d pelas barras do negativo sobre o pilar (19.5.3.2) e o colapso
     progressivo pelas barras de baixo que atravessam o pilar (19.5.4, D-495)
-  - [ ] L.7c3 Armadura contra colapso progressivo na laje lisa maciça: barras de baixo adicionais sobre o pilar
-    completando As,ccp, como o TQS (D-495 item 4)
+  - [x] L.7c3 Armadura contra colapso progressivo na laje lisa maciça: barras de baixo adicionais sobre o pilar
+    completando As,ccp, como o TQS (D-495 item 4; hipóteses na D-496)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)

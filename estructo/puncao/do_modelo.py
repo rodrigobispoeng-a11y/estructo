@@ -675,7 +675,8 @@ def positivo_sobre(posicoes, direcao: str, caixa_pilar):
     j, i = (0, 1) if direcao == "x" else (1, 0)
     melhor = None
     for p in posicoes or ():
-        if p.face != ldm.INFERIOR or p.direcao != direcao or p.por_nervura or p.espacamento <= 0.0:
+        if p.face != ldm.INFERIOR or p.direcao != direcao or p.por_nervura or p.espacamento <= 0.0 \
+                or p.papel == PAPEL_COLAPSO:          # L.7c3: as adicionais contam à parte (`adicionais_sobre`)
             continue
         for f in p.faixas:
             a, b = sorted((float(f.eixo[0][j]), float(f.eixo[-1][j])))
@@ -685,6 +686,29 @@ def positivo_sobre(posicoes, direcao: str, caixa_pilar):
                 if melhor is None or cam.as_por_m < melhor.as_por_m:
                     melhor = cam
     return melhor
+
+
+PAPEL_COLAPSO = "contra colapso progressivo"      # = lajes.colapso.PAPEL (L.7c3, D-496)
+
+
+def chave_colapso(pilar_nome: str, direcao: str) -> str:
+    """A chave da faixa das barras adicionais contra colapso de um pilar (L.7c3)."""
+    return f"ccp:{pilar_nome}:{direcao}"
+
+
+def adicionais_sobre(posicoes, pilar_nome: str) -> tuple:
+    """L.7c3 (D-496): (n, φ mm) das barras de baixo adicionais contra colapso sobre o pilar, em x e em y (None onde
+    não há)."""
+    saida = []
+    for d in ("x", "y"):
+        achou = None
+        for p in posicoes or ():
+            if p.papel == PAPEL_COLAPSO and p.direcao == d:
+                n = sum(f.quantidade for f in p.faixas if f.chave == chave_colapso(pilar_nome, d))
+                if n:
+                    achou = (n, float(p.bitola))
+        saida.append(achou)
+    return tuple(saida)
 
 
 def _laje_processada(projeto, edificio, pav, laje, lajes, proc):
@@ -754,6 +778,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     rho_x = rho_y = None
     taxas = None
     origem, lp_barras, pos_x, pos_y = "", None, None, None
+    adic_x = adic_y = None
     if bool(_crit(projeto, edificio, "puncao_rho_pelas_barras", pav.id)):
         achado = _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c,
                                      phi if tipo == pm.ESTRIBO else None, phi_f, rho_min_tabela(fck), pilar.nome)
@@ -777,6 +802,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
                 caixa_g = _caixa(poli)
                 pos_x = positivo_sobre(lp_barras.armacao.posicoes, "x", caixa_g)
                 pos_y = positivo_sobre(lp_barras.armacao.posicoes, "y", caixa_g)
+                adic_x, adic_y = adicionais_sobre(lp_barras.armacao.posicoes, pilar.nome)
     elif rho <= 0.0:
         rho = rho_min_tabela(fck) * 100.0
         avisos.append(f"ρ da armadura de flexão = mínima da Tabela 17.3 ({_br(rho, 3)} %), hipótese conservadora (D-490)")
@@ -804,7 +830,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     if not esf:
         raise ErroPuncao("o processamento não tem combinação de ELU")
     crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo)
-    lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho_x, rho_y=rho_y, cobrimento=c, pos_x=pos_x, pos_y=pos_y)
+    lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho_x, rho_y=rho_y, cobrimento=c, pos_x=pos_x, pos_y=pos_y,
+                  adic_x=adic_x, adic_y=adic_y)
     entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
                            furos_perto(laje, centro, caixa, (dx + dy) / 200.0, ang), crit,
                            sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga)

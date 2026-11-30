@@ -431,6 +431,14 @@ def encostar_no_apoio(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto, apoio: Seq
     return tuple(saida)
 
 
+def _mais_alta(alt_x, alt_y) -> bool:
+    """A faixa de altura (fundo, topo) de x contém a de y e é maior: x é a viga mais alta do encontro."""
+    (fx, tx), (fy, ty) = alt_x, alt_y
+    x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+    y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+    return x_contem and not y_contem
+
+
 def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                              apoios: dict[str, set[str]] | None = None) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
     """Acabamento dos encontros de vigas sem pilar em planta (pedido do Eng. Rodrigo de 09/11/2026, com o recorte
@@ -439,10 +447,10 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     - canto em L (ponta com ponta) e vértice da própria polilinha: cada trecho se estica até a face de fora do outro,
       e o canto de fora fica fechado (sem o dente de b/2 × b/2);
     - os trechos da mesma viga viram um contorno só (sem linha interna nos vértices);
-    - a viga de prioridade menor perde a parte coberta pela outra: em T, a que chega para na face da que segue (sempre,
-      como a fôrma do TQS, decisão de 29/11/2026; a viga de apoio escolhida no J.2c só ganha no L e no X); no
-      L, ganha a que contém a outra em altura e, com a mesma altura, a primeira na ordem dos IDs (como no 3D,
-      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) ficam como estão;
+    - a viga de prioridade menor perde a parte coberta pela outra: em qualquer encontro ganha a que contém a outra em
+      altura (a mais alta), como a fôrma do TQS (29/11/2026); com a mesma altura, em T a que chega para na face da
+      que segue, no L e no X ganha a viga de apoio do J.2c e, sem escolha, a primeira na ordem dos IDs (como no 3D,
+      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) seguem a mesma regra da altura igual;
     - a seção dos `pilares` (contornos em planta; a planta passa só os que passam ou morrem no nível) corta as
       vigas: pilar > viga, como no 3D. Viga toda coberta fica com o desenho de antes (o recorte vazio não apaga).
 
@@ -494,16 +502,26 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                         else:
                             fim = max(fim, alc)
                     elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
-                        # T: a viga que segue recebe no desenho e a que chega para na face dela, como a fôrma do TQS,
-                        # mesmo quando a que segue se apoia na que chega (decisão do Eng. Rodrigo, 29/11/2026, T.4e2:
-                        # «desenhar o encontro como o TQS»; antes, J.2c, a de apoio atravessava). O apoio escolhido
-                        # continua valendo no cálculo (`apoios_da_viga`); só o desenho muda
-                        recebe.setdefault(outro, set()).add(ident)
-                        recebe.get(ident, set()).discard(outro)
-                        # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
+                        # T como a fôrma do TQS (29/11/2026, edifícios de teste EST-ENC-T sem edição): a mais alta fica
+                        # inteira. A que chega mais alta vai até a face de fora da que segue e a corta; senão, a que
+                        # segue recebe e a que chega para na face dela, sem depender de quem apoia em quem (J.2c). O
+                        # apoio escolhido continua valendo no cálculo (`apoios_da_viga`); só o desenho muda
                         trechos2 = list(zip(eixo2, eixo2[1:]))
                         j = next((t for t, (c, d) in enumerate(trechos2)
                                   if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        if _mais_alta(_alt, _a2):
+                            recebe.setdefault(ident, set()).add(outro)
+                            recebe.get(outro, set()).discard(ident)
+                            if j is not None and j < len(faixas2):
+                                alc = _alcance(faixas2[j], ponta, u, _unitario(*trechos2[j]))
+                                if primeiro:
+                                    ini = max(ini, alc)
+                                else:
+                                    fim = max(fim, alc)
+                            continue
+                        recebe.setdefault(outro, set()).add(ident)
+                        recebe.get(ident, set()).discard(outro)
+                        # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
                         if j is not None and j < len(faixas2):
                             encostar.setdefault((k, primeiro), []).append(faixas2[j])
             nova = _prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0))
@@ -529,17 +547,23 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     caixas = {ident: _caixa_de(cs) for ident, cs in esticadas.items()}
 
     def ganha(x: str, y: str) -> bool:
-        """x corta y no desenho."""
+        """x corta y no desenho. A viga que contém a outra em altura (a mais alta) fica inteira em qualquer encontro,
+        T, L ou X, como a fôrma do TQS (edifícios de teste EST-ENC-T e EST-ENC-CANTOS processados no TQS V26 sem
+        edição, 29/11/2026: no T em que a que chega é mais alta, o TQS a desenha inteira e corta a que segue; no L,
+        o canto fica com a mais alta, sem depender de quem apoia em quem). Com a mesma altura (ou faixas que não se
+        contêm), vale a regra de antes: no T a que segue, no L e no X o apoio do J.2c, depois a ordem dos IDs."""
+        (fx, tx), (fy, ty) = alturas[x], alturas[y]
+        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+        if x_contem != y_contem:
+            return x_contem
         if y in recebe.get(x, set()):
             return True
         if x in recebe.get(y, set()):
             return False
-        (fx, tx), (fy, ty) = alturas[x], alturas[y]
-        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
-        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
         if x_contem and y_contem:
             return posicao[x] < posicao[y]
-        return x_contem
+        return False
 
     def inteiro(c):
         return [(round(x * ESCALA), round(y * ESCALA)) for x, y in c]

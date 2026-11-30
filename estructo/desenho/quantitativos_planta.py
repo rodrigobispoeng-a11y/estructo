@@ -153,6 +153,52 @@ def _laterais_da_viga(viga, comprimento: float, lajes) -> float:
     return max(total - sum(c * fator * min(e, viga.altura) for c, e in encostado), 0.0)
 
 
+def _forma_da_peca(edificio, p, lajes, lajes_do_modelo) -> float:
+    """Fôrma (m²) de uma peça recortada, pelas regras do cabeçalho do módulo."""
+    if p.tipo in ("Pilar", "Sapata", "Bloco", "VigaAlavanca"):
+        return _perimetro(p) * p.altura
+    if p.tipo == "Viga":
+        b = _largura_da_viga(edificio, p.elemento_id) or 0.0
+        comprimento = p.area_base / b if b > 0 else 0.0
+        vizinhas = [q for q in lajes if _toca_em_planta(q.caixa, p.caixa) and q.z1 >= p.z1 - 0.02
+                    and q.z0 <= p.z1]
+        return p.area_base + _laterais_da_viga(p, comprimento, vizinhas)
+    if p.tipo == "Laje":
+        if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
+            return _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))
+        return 0.0
+    if p.tipo == "Escada":
+        return p.area_base
+    return 0.0
+
+
+@dataclass
+class QuantElemento:
+    """Fôrma e concreto de um elemento numa planta (1ª ocorrência), para o resumo de materiais por elemento (R.6b)."""
+    pavimento_id: str
+    elemento_id: str
+    tipo: str                  # Pilar, Viga, Laje…
+    forma: float = 0.0         # m²
+    concreto: float = 0.0      # m³
+
+
+def quantitativos_por_elemento(edificio, recortados=None) -> list[QuantElemento]:
+    """Os mesmos números da planta de fôrmas, separados por elemento (pedido do Eng. Rodrigo, 29/11/2026: «e quanto
+    ao resumo de materiais por elemento?»). A soma por grupo é a de `quantitativos_do_pavimento`."""
+    if recortados is None:
+        recortados = _recortados(edificio)
+    saida: dict = {}
+    for pav in edificio.pavimentos:
+        pecas = [p for p in recortados if p.pavimento_id == pav.id and p.ocorrencia == 1]
+        lajes = [p for p in pecas if p.tipo == "Laje"]
+        lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
+        for p in pecas:
+            q = saida.setdefault((pav.id, p.elemento_id), QuantElemento(pav.id, p.elemento_id, p.tipo))
+            q.concreto += p.volume
+            q.forma += _forma_da_peca(edificio, p, lajes, lajes_do_modelo)
+    return list(saida.values())
+
+
 def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> Quantitativo:
     """Fôrma (m²) e concreto (m³) por grupo de elementos da planta de fôrmas do pavimento (1ª ocorrência)."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
@@ -166,19 +212,7 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> 
     for p in pecas:
         g = GRUPO_DO_TIPO[p.tipo]
         concreto[g] += p.volume
-        if p.tipo in ("Pilar", "Sapata", "Bloco", "VigaAlavanca"):
-            forma[g] += _perimetro(p) * p.altura
-        elif p.tipo == "Viga":
-            b = _largura_da_viga(edificio, p.elemento_id) or 0.0
-            comprimento = p.area_base / b if b > 0 else 0.0
-            vizinhas = [q for q in lajes if _toca_em_planta(q.caixa, p.caixa) and q.z1 >= p.z1 - 0.02
-                        and q.z0 <= p.z1]
-            forma[g] += p.area_base + _laterais_da_viga(p, comprimento, vizinhas)
-        elif p.tipo == "Laje":
-            if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
-                forma[g] += _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))
-        elif p.tipo == "Escada":
-            forma[g] += p.area_base
+        forma[g] += _forma_da_peca(edificio, p, lajes, lajes_do_modelo)
     linhas = [(g, forma[g], concreto[g]) for g in GRUPOS if concreto[g] > 1e-9 or forma[g] > 1e-9]
     return Quantitativo(pav.nome, int(getattr(pav, "repeticoes", 1) or 1), linhas,
                         _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]))

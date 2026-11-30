@@ -108,6 +108,8 @@ def test_apoio_comum_com_plastificacao_contra_metodo_das_forcas():
 
 def test_continuidade_ate_a_barra():
     proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    # oráculo da regra anterior à D-1032 (só a fração do vão, sem ℓb nas pontas)
+    proj.criterios.append(Criterio("lajes_negativo_continuidade_ancoragem", False, "edifício", ed.id))
     res = lp.processar_pavimento(proj, ed, ter.id)
     l1, l2 = (res.lajes[laje.id] for laje in ter.lajes)
     assert l1.erro is None and l2.erro is None

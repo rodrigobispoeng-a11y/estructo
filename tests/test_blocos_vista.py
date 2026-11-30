@@ -151,7 +151,8 @@ def test_aba_de_comparacao_de_metodos():
                                      v.criterios_atuais().d_linha(v.bloco), v.criterios_atuais().secao_pilar_b1)
     assert (a.item(3, 0).text(), a.item(4, 0).text()) == ("Fusco A", "Fusco B")      # Q.5j2
     assert (fa, fb) == cmp.armadura_fusco(v.bloco, replace(c.carregamento, com_peso_proprio=False), v.reacoes_bt,
-                                          v.criterios_atuais().secao_pilar_b1, v.criterios_atuais().taxa_pilar_fusco)
+                                          v.criterios_atuais().secao_pilar_b1, v.criterios_atuais().taxa_pilar_fusco,
+                                          d_linha=v.criterios_atuais().d_linha(v.bloco))
     assert a.item(0, 1).text() == _fmt(b3.as_x, 2) and a.item(1, 2).text() == _fmt(b2.as_y, 2)
     assert b3.as_x > 0 and b2.as_x > 0
     assert v.abas.tabText(v.abas.indexOf(v.aba_cmp)) == "Comparação de métodos"

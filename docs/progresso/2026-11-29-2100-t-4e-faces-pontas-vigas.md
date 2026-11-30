@@ -44,3 +44,11 @@ Guilherme-Anna (cópia da nuvem):
      circulares (6 a 7 cm), V209 × V212 (1 mm).
   3. V209: 9,4 cm da face esquerda (o trecho S1 com DFS 20; D-798, PR #826).
   4. V904 (viga do patamar): o TQS não a desenha na camada VIGAS.
+
+## 29/11/2026 — Encontro em T como o TQS (decisão do Eng. Rodrigo, cartão de 29/11, 18h36 Cuiabá)
+
+`planta.acabamento_dos_encontros`: no T, a viga que segue recebe sempre no desenho e a que chega para na face dela,
+mesmo quando a que segue se apoia na que chega (J.2c dava o encontro à viga de apoio). O apoio escolhido continua no
+cálculo. Guilherme-Anna × FOR0004: diferenças das vigas de 62 para 34 (sobram cantos em L com degrau, V212 nos pilares
+circulares, V209 e V904). Teste `tests/test_planta_encontro_t_como_tqs.py` (áreas à mão). Capturas antes × depois em
+`estructo/importar-tqs/t4e/` da pasta do projeto (edifício do escritório). Espera o ok visual.

@@ -19,6 +19,8 @@ def e1():
     from tools.exemplo_3d import projeto_exemplo
     e = projeto_exemplo().edificios[0]
     pav = next(p for p in e.pavimentos if p.escadas)
+    # oráculo à mão com h = 12 cm; a E1 do modelo tem 17 cm desde a P.12c-escada5 (29/11/2026)
+    pav.escadas[0].espessura = 0.12
     from estructo.aplicacoes import escada_lisa as el      # o arranjo de partida (ø8 C/15) dos oráculos à mão
     return co.do_documento(ea.novo(ea.dados_da_escada(e, pav, pav.escadas[0], el.ParametrosEscada())))
 

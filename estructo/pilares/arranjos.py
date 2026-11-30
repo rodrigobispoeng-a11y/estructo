@@ -190,6 +190,28 @@ def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | N
     return None
 
 
+_AVALIADOS: dict = {}          # PG.22: {impressão dos argumentos de `menor_arranjo`: {arranjo recusado: motivo}}
+_AVALIADOS_MAX = 64
+
+
+def _avaliados(*args) -> dict | None:
+    """O dicionário dos arranjos já recusados com estes argumentos (pela impressão exata do pickle), ou None quando
+    algum não se deixa imprimir. Guarda as últimas `_AVALIADOS_MAX` chamadas diferentes."""
+    import hashlib
+    import pickle
+    try:
+        chave = hashlib.sha256(pickle.dumps(args, protocol=5)).digest()
+    except Exception:          # noqa: BLE001 — argumento sem pickle: sem guardar, como antes
+        return None
+    d = _AVALIADOS.pop(chave, None)
+    if d is None:
+        d = {}
+        while len(_AVALIADOS) >= _AVALIADOS_MAX:
+            _AVALIADOS.pop(next(iter(_AVALIADOS)))
+    _AVALIADOS[chave] = d
+    return d
+
+
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                   fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
@@ -243,19 +265,15 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         k = cat.index(anterior.arranjo)
         pular = cat[:k]
         recusados = [(a, m) for a, m in anterior.recusados if a in pular]
-    for arr in cat:
-        if arr in pular:
-            continue
-        if aceita is not None and (motivo := aceita(arr)) is not None:
-            recusados.append((arr, motivo))
-            continue
+    def avaliar(arr):
+        """("recusa", motivo) ou ("passa", seção armada, ResultadoLance, verificações do detalhamento) do arranjo,
+        sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22)."""
         sec, la = com(arr)
         if secoes is None or metodo == METODO_NM1R:
             try:
                 ss = _secoes_gama_n(la, esforcos, rotacao, metodo, gama_n, kw_lance)
             except ForaDoDominio as erro:        # o N-M-1/r recusa esta armadura
-                recusados.append((arr, f"2ª ordem: {erro}"))
-                continue
+                return "recusa", f"2ª ordem: {erro}"
             nd_arr = max((s.n for s in ss), default=0.0)
         else:
             ss, nd_arr = secoes, nd
@@ -264,31 +282,49 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
                                 aproveitamento=False, fator_vertice=fator_vertice)
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
-            recusados.append((arr, f"{falha.item}: {falha.porque}"))
-            continue
+            return "recusa", f"{falha.item}: {falha.porque}"
         try:
             grupos = _grupos_torcao(sec, ss, torcao)
         except ValueError as erro:
-            recusados.append((arr, str(erro)))
-            continue
+            return "recusa", str(erro)
         if torcao:
             # As,mín das solicitações normais também sem a Asl de torção (17.7.1.2; CONSERVADOR, D-239)
             as_min = next(v for v in det if v.item == "17.3.5.3.1")
             curta = next((sf for sf, _ in grupos if sf.area_aco < as_min.limite - 1e-12), None)
             if curta is not None:
                 as_t, as_m = (f"{v * 1e4:.2f}".replace(".", ",") for v in (curta.area_aco, as_min.limite))
-                razao = f"17.3.5.3.1: As sem a Asl de torção = {as_t} cm² < As,mín = {as_m} cm² (17.7.1.2)"
-                recusados.append((arr, razao))
-                continue
+                return "recusa", f"17.3.5.3.1: As sem a Asl de torção = {as_t} cm² < As,mín = {as_m} cm² (17.7.1.2)"
         memo: dict = {}
         razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
         if razao is not None:
-            recusados.append((arr, razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")))
+            return "recusa", razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")
+        return "passa", sec, _verificar_grupos(grupos, ss, memo), tuple(det)
+
+    # PG.22 (29/11/2026): o motivo de cada arranjo já recusado com os mesmos argumentos fica guardado no processo; os
+    # lances refeitos pela uniformização entre lances (mesma chamada, só com outro filtro `aceita`) não refazem a
+    # conta. Mesmo texto: a mesma função com os mesmos argumentos.
+    guardados = _avaliados(lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm, dmax_agregado_mm,
+                           emenda_traspasse, fator_vertice, torcao, gama_n, saltos_canto, kw_lance)
+    for arr in cat:
+        if arr in pular:
             continue
+        if aceita is not None and (motivo := aceita(arr)) is not None:
+            recusados.append((arr, motivo))
+            continue
+        if guardados is not None and arr in guardados:
+            res = ("recusa", guardados[arr])
+        else:
+            res = avaliar(arr)
+            if res[0] == "recusa" and guardados is not None:
+                guardados[arr] = res[1]       # só o motivo (texto); o que passa é refeito, com objetos novos
+        if res[0] == "recusa":
+            recusados.append((arr, res[1]))
+            continue
+        _, sec, resultado, det = res
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue
-        return Escolha(arr, sec, _verificar_grupos(grupos, ss, memo), tuple(recusados), tuple(det))
+        return Escolha(arr, sec, resultado, tuple(recusados), det)
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")
 
 

@@ -14,7 +14,7 @@ comparar. Os arquivos desta pasta saem de `python tools/validacao_blocos_d247.py
 | CT-B1-h80 | idem, h = 0,80 | idem | B3 resolve: As 10,09 (x) e 7,74 (y) cm²; B2 8,33 e 13,76 |
 | CT-B2-h60 | 5 estacas (uma sob o pilar), pilar 30 × 30, h = 0,60 | N = 1000 kN, My = 50 kN·m | B3 recusado: sem solução só com bielas comprimidas |
 | CT-B2-h80 | idem, h = 0,80 | idem | B3 resolve: As 4,80 (x) e 4,44 (y) cm²; B2 7,51 e 6,80 |
-| CT-B3-h80 | 2 estacas em x, pilar 50 × 30 (x × y), bloco 2,00 × 0,80, h = 0,80 | N = 2100 kN | As em x: B3 18,29; B1 (Blévot) 16,47; Fusco A 27,90; Fusco B 18,79 cm² (B2 fora do campo: bloco volumétrico) |
+| CT-B3-h80 | 2 estacas em x, pilar 50 × 30 (x × y), bloco 2,00 × 0,80, h = 0,80 | N = 2100 kN | As em x: B3 18,29; B1 (Blévot) 16,47; Fusco A 19,03; Fusco B 19,40 cm² (leitura do TQS desde 29/11/2026; B2 fora do campo: bloco volumétrico) |
 
 Os quatro primeiros com bloco 1,90 × 1,90 m, estacas Ø 40 cm com eixos em ±0,60 m; todos com fck 25 MPa, d' = 0,062 m,
 sem peso próprio. B1 e Fusco com as opções padrão dos critérios (seção do pilar «quadrado equivalente»; ρ do pilar 3 %

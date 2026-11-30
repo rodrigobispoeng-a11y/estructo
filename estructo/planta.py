@@ -86,7 +86,8 @@ class Figura:
     faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
     # T.1b (D-411, D-523): viga de seção variável: a seção de cada trecho diferente da viga, como o TQS desenha
     # («14/35» sobre o trecho, sem o nome): (posição, ângulo em graus, âncora, texto), como o título
-    dimensoes_trecho: tuple[tuple[Ponto, float, str, str], ...] = ()
+    # D-411/D-798: (posição, ângulo, âncora, «b/h», desnível do trecho ou None, sob a face de baixo) por trecho
+    dimensoes_trecho: tuple[tuple[Ponto, float, str, str, float | None, bool], ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -270,24 +271,39 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             continue
         faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
         # T.1b (D-411): trecho com seção própria desenhado com a largura dele e com a seção escrita sobre ele
-        por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"])) for t in (getattr(v, "secoes_trecho", None) or [])
-                      if isinstance(t, dict) and "trecho" in t}
+        # D-798: o trecho com desnível do topo próprio leva o desnível dele no círculo depois da seção (5º elemento,
+        # m, positivo para cima como `Figura.desnivel`; None sem círculo)
+        por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"]), float(t.get("dfs", v.dfs)))
+                      for t in (getattr(v, "secoes_trecho", None) or []) if isinstance(t, dict) and "trecho" in t}
         dims_trecho = []
+        inv = bool(getattr(v, "titulo_invertido", False))
+        validos = [i for i, (a, b) in enumerate(zip(pontos, pontos[1:])) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
+        trecho_do_titulo = (validos[0] if ponta_do_titulo(pontos, inv) == 0 else validos[-1]) if validos else -1
         if por_trecho:
             faixas, k = list(faixas), 0
             for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
                 if math.hypot(b[0] - a[0], b[1] - a[1]) <= pg.TOL:
                     continue
-                if i in por_trecho and por_trecho[i] != (float(v.b), float(v.h)) and k < len(faixas):
-                    bt, ht = por_trecho[i]
+                if i in por_trecho and por_trecho[i] != (float(v.b), float(v.h), float(v.dfs)) and k < len(faixas):
+                    bt, ht, dt = por_trecho[i]
                     faixas[k] = faixa_viga(a, b, bt, v.alinhamento, v.excentricidade)
                     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
                     pos, ang, anc = rotulo_da_viga((meio, b), faixa_viga(meio, b, bt, v.alinhamento,
                                                                          v.excentricidade))
-                    dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}"))
+                    abaixo = i == trecho_do_titulo        # D-798: no trecho do título, a seção vai sob a face de baixo
+                    if abaixo:
+                        u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+                        normal = (-u[1], u[0])
+                        fx = faixa_viga(meio, b, bt, v.alinhamento, v.excentricidade)
+                        d = min((q[0] - pos[0]) * normal[0] + (q[1] - pos[1]) * normal[1] for q in fx)
+                        pos = (pos[0] + normal[0] * d, pos[1] + normal[1] * d)
+                    desn = None
+                    if abs(dt - float(v.dfs)) > pg.TOL:
+                        total = _rebaixo_total(pavimento, v) - float(v.dfs) + dt
+                        desn = -total if abs(total) > pg.TOL else None
+                    dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}", desn, abaixo))
                 k += 1
             faixas = tuple(faixas)
-        inv = bool(getattr(v, "titulo_invertido", False))
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos, inv) == 0 else faixas[-1],
                                                  inv)
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
@@ -431,6 +447,14 @@ def encostar_no_apoio(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto, apoio: Seq
     return tuple(saida)
 
 
+def _mais_alta(alt_x, alt_y) -> bool:
+    """A faixa de altura (fundo, topo) de x contém a de y e é maior: x é a viga mais alta do encontro."""
+    (fx, tx), (fy, ty) = alt_x, alt_y
+    x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+    y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+    return x_contem and not y_contem
+
+
 def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                              apoios: dict[str, set[str]] | None = None) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
     """Acabamento dos encontros de vigas sem pilar em planta (pedido do Eng. Rodrigo de 09/11/2026, com o recorte
@@ -439,9 +463,10 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     - canto em L (ponta com ponta) e vértice da própria polilinha: cada trecho se estica até a face de fora do outro,
       e o canto de fora fica fechado (sem o dente de b/2 × b/2);
     - os trechos da mesma viga viram um contorno só (sem linha interna nos vértices);
-    - a viga de prioridade menor perde a parte coberta pela outra: em T, a que chega para na face da que segue; no
-      L, ganha a que contém a outra em altura e, com a mesma altura, a primeira na ordem dos IDs (como no 3D,
-      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) ficam como estão;
+    - a viga de prioridade menor perde a parte coberta pela outra: em qualquer encontro ganha a que contém a outra em
+      altura (a mais alta), como a fôrma do TQS (29/11/2026); com a mesma altura, em T a que chega para na face da
+      que segue, no L e no X ganha a viga de apoio do J.2c e, sem escolha, a primeira na ordem dos IDs (como no 3D,
+      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) seguem a mesma regra da altura igual;
     - a seção dos `pilares` (contornos em planta; a planta passa só os que passam ou morrem no nível) corta as
       vigas: pilar > viga, como no 3D. Viga toda coberta fica com o desenho de antes (o recorte vazio não apaga).
 
@@ -455,7 +480,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             pontas[ident] = [(eixo[0], _unitario(eixo[0], eixo[1])), (eixo[-1], _unitario(eixo[-1], eixo[-2]))]
     esticadas: dict[str, list[tuple[Ponto, ...]]] = {}
     recebe: dict[str, set[str]] = {}            # id → vigas que chegam nela em T (ela ganha)
-    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) em qualquer encontro
+    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) no L e no X (no T, a que segue)
         for outro in ids:
             recebe.setdefault(outro, set()).add(ident)
     originais = {ident: _caixa_de(faixas) for ident, _e, faixas, _alt in vigas}   # pré-filtro (desempenho)
@@ -493,24 +518,28 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                         else:
                             fim = max(fim, alc)
                     elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
-                        if ident not in (apoios or {}).get(outro, set()):   # sem escolha contrária (J.2c)
-                            recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
-                            # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
-                            if j is not None and j < len(faixas2):
-                                encostar.setdefault((k, primeiro), []).append(faixas2[j])
-                        else:                                     # J.2c: a que segue apoia nesta: esta atravessa
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        # T como a fôrma do TQS (29/11/2026, edifícios de teste EST-ENC-T sem edição): a mais alta fica
+                        # inteira. A que chega mais alta vai até a face de fora da que segue e a corta; senão, a que
+                        # segue recebe e a que chega para na face dela, sem depender de quem apoia em quem (J.2c). O
+                        # apoio escolhido continua valendo no cálculo (`apoios_da_viga`); só o desenho muda
+                        trechos2 = list(zip(eixo2, eixo2[1:]))
+                        j = next((t for t, (c, d) in enumerate(trechos2)
+                                  if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        if _mais_alta(_alt, _a2):
+                            recebe.setdefault(ident, set()).add(outro)
+                            recebe.get(outro, set()).discard(ident)
                             if j is not None and j < len(faixas2):
                                 alc = _alcance(faixas2[j], ponta, u, _unitario(*trechos2[j]))
                                 if primeiro:
                                     ini = max(ini, alc)
                                 else:
                                     fim = max(fim, alc)
+                            continue
+                        recebe.setdefault(outro, set()).add(ident)
+                        recebe.get(ident, set()).discard(outro)
+                        # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
+                        if j is not None and j < len(faixas2):
+                            encostar.setdefault((k, primeiro), []).append(faixas2[j])
             nova = _prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0))
             # J.15e: ponta apoiada em pilar (dentro dele ou a até DISTANCIA_APOIO_PILAR da seção) ou chegando em T
             # numa viga: cada canto da ponta encosta no apoio
@@ -534,17 +563,23 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     caixas = {ident: _caixa_de(cs) for ident, cs in esticadas.items()}
 
     def ganha(x: str, y: str) -> bool:
-        """x corta y no desenho."""
+        """x corta y no desenho. A viga que contém a outra em altura (a mais alta) fica inteira em qualquer encontro,
+        T, L ou X, como a fôrma do TQS (edifícios de teste EST-ENC-T e EST-ENC-CANTOS processados no TQS V26 sem
+        edição, 29/11/2026: no T em que a que chega é mais alta, o TQS a desenha inteira e corta a que segue; no L,
+        o canto fica com a mais alta, sem depender de quem apoia em quem). Com a mesma altura (ou faixas que não se
+        contêm), vale a regra de antes: no T a que segue, no L e no X o apoio do J.2c, depois a ordem dos IDs."""
+        (fx, tx), (fy, ty) = alturas[x], alturas[y]
+        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+        if x_contem != y_contem:
+            return x_contem
         if y in recebe.get(x, set()):
             return True
         if x in recebe.get(y, set()):
             return False
-        (fx, tx), (fy, ty) = alturas[x], alturas[y]
-        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
-        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
         if x_contem and y_contem:
             return posicao[x] < posicao[y]
-        return x_contem
+        return False
 
     def inteiro(c):
         return [(round(x * ESCALA), round(y * ESCALA)) for x, y in c]

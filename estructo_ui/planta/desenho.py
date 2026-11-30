@@ -1103,15 +1103,20 @@ class DesenhoPlantaMixin:
             titulo.setData(4, f.elemento_id)
         self.cena.addItem(titulo)
         self._linha_de_chamada(f, titulo)
-        for pos, ang, anc, texto in f.dimensoes_trecho:   # T.1b (D-411): seção do trecho, como o TQS («14/35»)
+        for pos, ang, anc, texto, desnivel, abaixo in f.dimensoes_trecho:   # T.1b (D-411): seção do trecho
             dim_t = TextoCad(texto)
             dim_t.setFont(fonte)
             dim_t.setBrush(QColor(cores[f"dimensao.{f.tipo}"]))
             dim_t.setZValue(Z_ROTULO)
             dim_t.setVisible(self._texto_no_modelo("secoes") and self.parte_visivel(f.tipo, "dimensao"))
-            dx_t = 0.0 if anc == "inicio" else -dim_t.boundingRect().width()
-            dim_t.setTransform(QTransform().rotate(-ang).translate(dx_t, -QFontMetricsF(fonte).ascent()
-                                                                    - FOLGA_TITULO_VIGA))
+            largura_t = dim_t.boundingRect().width()
+            if desnivel is not None:                    # D-798: desnível do trecho no círculo, depois da seção
+                altura_t = dim_t.boundingRect().height()
+                largura_t += 4 + self._circulo_desnivel(dim_t, desnivel, fonte, largura_t + 4, altura_t / 2)
+            dx_t = 0.0 if anc == "inicio" else -largura_t
+            # D-798: no trecho do título, sob a face de baixo (o texto desce a partir da face)
+            dy_t = FOLGA_TITULO_VIGA if abaixo else -QFontMetricsF(fonte).ascent() - FOLGA_TITULO_VIGA
+            dim_t.setTransform(QTransform().rotate(-ang).translate(dx_t, dy_t))
             self._anotacao(dim_t, pl.ALTURA_TEXTO_MM, fonte)
             if self.modo_plotagem:
                 dim_t.espessura_papel = (ESPESSURA_DIMENSAO_MM, pl.ALTURA_TEXTO_MM)

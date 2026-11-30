@@ -13,8 +13,8 @@ Leis (cap. 3.3):
   livro, 3.3.1) e resistência efetiva fcd,ef = kc2·ηfc·αcc·fck/γc (eq. 3.1), ηfc = (30/fck)^(1/3) ≤ 1; a deformação
   de pico acompanha a redução (Fig. 3.1c, kc·εc2);
 - kc2(ε1): o livro só dá o gráfico (Fig. 3.1e), «generalização da proposta do fib Model Code 2010 sem o limite 0,65».
-  HIPÓTESE CONSERVADORA (D-708): kc2 = 1/(1,2 + 55·ε1) ≤ 1, a lei do MC2010 sem o limite 0,65; abaixo de ε1 ≈ 6 ‰ ela
-  fica sob a curva «considered» do livro (menor resistência), acima coincide;
+  D-708 a (decidida pelo Eng. Rodrigo em 30/11/2026): a curva «considered» do livro, digitalizada da Fig. 3.1e
+  (pontos de 1 ‰ a 8 ‰, interpolação linear) e, depois de 8 ‰, a lei do MC2010 sem o limite 0,65, 1/(1,2 + 55·ε1);
 - armadura: bilinear com encruamento (fyd, ftd, εud) e TCM (eq. 3.2 e 3.3, λ = 0,67, τb0 = 2·fctm, τb1 = fctm) para
   ρef ≥ ρcr (eq. 3.5); abaixo de ρcr (modelo de arrancamento, POM, eq. 3.6) usa a barra nua (mais deformável);
 - aderência perfeita (o modelo de ancoragem com elementos de aderência, 3.6.5, fica para depois).
@@ -39,7 +39,10 @@ from estructo.normas import materiais_6118 as mt
 EPS_C2 = 0.002                      # EN 1992-1-1, 3.1.7 (n = 2), parábola-retângulo do livro (3.3.1)
 RIGIDEZ_MIN = 1e-4                # piso dos módulos secantes (fração de Ec) só na matriz de rigidez; as tensões
                                     # seguem σc1 = 0 (3.2), então o equilíbrio convergido não depende dele
-EPS1_ZERO = 1.0e-6                  # ε1 abaixo disto é zero numérico (≈ 1 % de fct/Ec): sem redução kc2 (D-708)
+# kc2(ε1): pontos da curva «considered» da Fig. 3.1e lidos a 400 dpi (D-708 a); 1,0 até 1 ‰; depois de 8 ‰,
+# min(0,603; 1/(1,2 + 55·ε1)) (a lei do MC2010 sem o limite cruza 0,603 em 8,3 ‰: contínua e decrescente)
+KC2_EPS = (0.0, 0.001, 0.002, 0.003, 0.004, 0.005, 0.006, 0.008)
+KC2_VAL = (1.0, 1.0, 0.895, 0.808, 0.738, 0.685, 0.636, 0.603)
 
 
 # --------------------------------------------------------------------------------------------------- materiais
@@ -49,12 +52,17 @@ def eta_fc(fck: float) -> float:
 
 
 def kc2(eps1: float) -> float:
-    """Redução da resistência pela tração transversal (Fig. 3.1e). HIPÓTESE CONSERVADORA (D-708): 1/(1,2 + 55·ε1) ≤ 1
-    (fib MC2010 sem o limite 0,65); ε1 ≤ 0 (compressão biaxial) dá 1; ε1 até EPS1_ZERO é ruído numérico do estado
-    uniaxial e também dá 1."""
-    if eps1 <= EPS1_ZERO:
-        return 1.0
-    return min(1.0, 1.0 / (1.2 + 55.0 * eps1))
+    """Redução da resistência pela tração transversal: curva «considered» da Fig. 3.1e, digitalizada (D-708 a, decidida
+    em 30/11/2026): interpolação linear dos pontos lidos (KC2_EPS, KC2_VAL) até 8 ‰; depois, min(0,603; 1/(1,2 + 55·ε1)),
+    a lei do fib MC2010 sem o limite 0,65. Compressão biaxial (ε1 ≤ 0) dá 1."""
+    return float(_kc2_vet(np.array([eps1]))[0])
+
+
+def _kc2_vet(eps1: np.ndarray) -> np.ndarray:
+    e1 = np.maximum(eps1, 0.0)
+    tabela = np.interp(e1, KC2_EPS, KC2_VAL)
+    cauda = np.minimum(KC2_VAL[-1], 1.0 / (1.2 + 55.0 * e1))
+    return np.where(e1 <= KC2_EPS[-1], tabela, cauda)
 
 
 @dataclass(frozen=True)
@@ -287,6 +295,8 @@ class Resultado:
     sigma_barras: list[float]       # MPa, tensão máxima (na fissura) por barra no último equilíbrio
     kc2_min: float
     motivo: str = ""
+    curva: list = field(default_factory=list)   # controle por deslocamento: (fator, reação em kN)
+    reacao_max: float = 0.0                       # kN, pico da reação no controle por deslocamento
 
 
 def _montar(m: Modelo):
@@ -352,8 +362,8 @@ def _montar(m: Modelo):
 
 
 def _tensao_concreto_vet(c: Concreto, eps3: np.ndarray, eps1: np.ndarray) -> np.ndarray:
-    """Versão vetorizada de Concreto.tensao (mesma lei; kc2 pela hipótese D-708)."""
-    k = np.where(eps1 <= EPS1_ZERO, 1.0, np.minimum(1.0, 1.0 / (1.2 + 55.0 * np.maximum(eps1, 0.0))))
+    """Versão vetorizada de Concreto.tensao (mesma lei; kc2 da Fig. 3.1e digitalizada, D-708 a)."""
+    k = _kc2_vet(eps1)
     r = np.clip(eps3 / (k * EPS_C2), 0.0, 1.0)
     return np.where(eps3 <= 0.0, 0.0, k * c.fcd * (1.0 - (1.0 - r) ** 2)), k
 
@@ -431,11 +441,21 @@ def _tensao_barras_vet(eps, aco: Aco, fct: float, Ec: float, phi, rho, tcm):
     return out
 
 
+QUEDA_PASSOS = 4
+
+
 def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100, fator_max: float = 10.0,
-             precisao: float = 0.002) -> Resultado:
+             precisao: float = 0.002, deslocamento: dict[int, float] | None = None) -> Resultado:
     """Fator de carga último por controle de carga (3.6.7): sobe o fator em passos; um passo que não equilibra é
     dividido ao meio; para quando o passo fica menor que `precisao` (relativo ao último fator equilibrado). Cada passo
-    é resolvido pelo método de Newton com a rigidez secante (3.6.5)."""
+    é resolvido pelo método de Newton com a rigidez secante (3.6.5).
+
+    Com `deslocamento` (gl → deslocamento de referência, m), o controle passa a ser por deslocamento imposto: o fator
+    multiplica esses deslocamentos (as cargas de `m.cargas` ficam fixas, normalmente zero) e o resultado traz a curva
+    reação × fator e a reação máxima (`reacao_max`, kN, soma das reações nos gl impostos, no sentido do deslocamento).
+    Separa o colapso (a reação cai depois do pico) da falha de convergência do controle de carga. Para quando a reação
+    cai abaixo de 85 % do pico por QUEDA_PASSOS passos seguidos (a queda da
+    primeira fissuração se recupera) ou o passo fica menor que `precisao`."""
     elems, segs = _montar(m)
     ndof = 2 * m.n_nos
     c, aco = m.concreto, m.aco
@@ -466,7 +486,10 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     tcmb &= np.array([s.barra.rho_ef is not None for s in segs for _ in s.b], bool)
     rhob = np.where(tcmb, rhob, 0.01)
 
-    fixos = np.array(sorted(m.fixos), int)
+    impostos = dict(deslocamento or {})
+    gl_imp = np.array(sorted(impostos), int)
+    sinal = np.array([math.copysign(1.0, impostos[g]) for g in gl_imp])
+    fixos = np.array(sorted(set(m.fixos) | set(impostos)), int)
     livres = np.setdiff1d(np.arange(ndof), fixos)
     usados = np.zeros(ndof, bool)
     for e in elems:
@@ -475,6 +498,9 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     u_fix = np.zeros(ndof)
     for g, v in m.fixos.items():
         u_fix[g] = v
+    u_imp = np.zeros(ndof)
+    for g, v in impostos.items():
+        u_imp[g] = v
     F = m.cargas
     rc = np.repeat(glc, 8, axis=1).ravel()
     cc = np.tile(glc, (1, 8)).ravel()
@@ -510,10 +536,10 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         """Newton com a rigidez secante e busca linear por bisseção do passo (o resíduo tem de cair a cada
         iteração); sem queda depois de 8 bisseções, não há equilíbrio nesta carga."""
         u = u0.copy()
-        u[fixos] = u_fix[fixos]
-        ref = max(np.linalg.norm(lam * F[livres]), 1e-9)
+        u[fixos] = u_fix[fixos] + lam * u_imp[fixos]
         K, fint, kmin = estado(u)
         res = lam * F[livres] - fint[livres]
+        ref = max(np.linalg.norm(lam * F[livres]), np.linalg.norm(fint[gl_imp]) if len(gl_imp) else 0.0, 1e-9)
         nr = np.linalg.norm(res)
         for _ in range(max_iter):
             if nr <= tol * ref:
@@ -541,7 +567,10 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     u = np.zeros(ndof)
     lam, dlam = 0.0, fator_max / passos
     hist = []
+    curva = []
     kfin = 1.0
+    pico, u_pico, lam_pico = 0.0, u, 0.0
+    abaixo = 0                                          # passos seguidos abaixo de 85 % do pico
     while dlam > precisao * max(lam, dlam) and lam < fator_max - 1e-12:
         tent, kmin = equilibrar(min(lam + dlam, fator_max), u)
         if tent is None:
@@ -550,6 +579,16 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         lam = min(lam + dlam, fator_max)
         u, kfin = tent, kmin
         hist.append(lam)
+        if len(gl_imp):
+            reac = float((sinal * estado(u)[1][gl_imp]).sum())
+            curva.append((lam, reac))
+            if reac > pico:
+                pico, u_pico, lam_pico = reac, u, lam
+            abaixo = abaixo + 1 if reac < 0.85 * pico else 0
+            if abaixo >= QUEDA_PASSOS:                  # a queda da fissuração se recupera; o colapso não
+                break
+    if len(gl_imp):
+        u = u_pico                                      # u, fator e tensões do pico; curva e hist até a parada
     sig_b = []
     for bar in m.barras:
         idx = np.array([k for k, s in enumerate(s_ for s_ in segs for _ in s_.b) if s.barra is bar], int)
@@ -558,4 +597,9 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
             sig_b.append(float(_tensao_barras_vet(eb, aco, fct, Ec, phib[idx], rhob[idx], tcmb[idx]).max()))
         else:
             sig_b.append(0.0)
-    return Resultado(lam, u, hist, sig_b, kfin, "" if lam < fator_max - 1e-12 else "fator máximo atingido sem colapso")
+    motivo = "" if lam < fator_max - 1e-12 else "fator máximo atingido sem colapso"
+    if len(gl_imp):
+        motivo = ("pico da reação" if abaixo >= QUEDA_PASSOS else
+                  motivo or "passo menor que a precisão sem queda da reação (falha de convergência)")
+        lam = lam_pico
+    return Resultado(lam, u, hist, sig_b, kfin, motivo, curva, pico)

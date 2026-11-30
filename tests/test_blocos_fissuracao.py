@@ -49,7 +49,7 @@ def test_tracao_frequente_da_trelica():
     tg θ mínima 1, d' = c + φ/2 = 0,05 + 0,05 = 0,10 m com φ de 100 mm só para fixar d = 1,00 m): cada tirante de lado
     = N·(2e − ap)/(16·d) = 1500·(2·1,5 − 0,4)/16 = 243,75 kN. A combinação ELU não entra."""
     from dataclasses import replace
-    crit = replace(parametros(), beta=1.0, tg_min=1.0, phi_d_linha=100.0)
+    crit = replace(parametros(), beta=1.0, tg_min=1.0, phi_d_linha=100.0, braco="β·d")   # Blévot, β·d (D-706)
     b = bloco_quatro()
     freq = Combinacao("FREQ1", FREQUENTE, (), so_n(1500), False)
     elu = Combinacao("ELU1", ELU, (), so_n(3000), False)
@@ -75,7 +75,7 @@ def _armacao_faixas(n, phi=16.0):
 
 def _crit_blevot():
     from dataclasses import replace
-    return replace(parametros(), beta=1.0, tg_min=1.0, phi_d_linha=100.0)
+    return replace(parametros(), beta=1.0, tg_min=1.0, phi_d_linha=100.0, braco="β·d")   # Blévot, β·d (D-706)
 
 
 def test_armacao_adotada_a_mao():

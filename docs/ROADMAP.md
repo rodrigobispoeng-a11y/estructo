@@ -1575,6 +1575,8 @@ Dúvidas D-200 a D-219.
     contra 7,87 do TQS sem o 1,25); multiplicador 1,25 da malha na D-705
   - [x] Q.5k6 multiplicador 1,25 da malha uniforme dos blocos fora de grade (critério `blocos_mult_malha`, D-705
     decidida 29/11; Blévot 1967, malha ≈ 80 % da ruptura)
+  - [ ] Q.5k7 [validação] braço da treliça como o MBT do TQS (z = d − x/2, x pela tensão do pilar a 45°; critério
+    `blocos_braco_bielas`, D-706): CT-B1/B2/B3 a 2 % do TQS (o fyk em kgf do TQS); aguarda o Eng. Rodrigo
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);

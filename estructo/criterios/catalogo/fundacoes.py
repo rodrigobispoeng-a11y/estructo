@@ -117,6 +117,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Blocos sobre estacas", 1.25, 1.0, 1.5, "adimensional",
                       "padrão do TQS; Blévot (1967): malha ≈ 80 % da ruptura; D-705 (decisão de 29/11/2026)", _B_ESC,
                       _BLOCOS),
+    # D-706 (30/11/2026): braço da treliça; «TQS» = z = d − x/2 do MBT do TQS (rodada da ponte), «β·d» = D-202
+    DefinicaoCriterio("blocos_braco_bielas", "Blocos: braço da treliça (nó superior)", "Blocos sobre estacas", "TQS",
+                      0.0, 0.0, "adimensional", "MBT do TQS (z = d − x/2) ou β·d da D-202; D-706", _B_ESC, _BLOCOS,
+                      tipo="escolha", opcoes=("TQS", "β·d")),
     # Q.5j2 (D-703, hipótese): taxa da armadura do pilar no Fusco A (x pela tabela da Fig. 11.2-c); 3 % = maior x
     DefinicaoCriterio("blocos_taxa_pilar_fusco", "Blocos: taxa da armadura do pilar no método Fusco A",
                       "Blocos sobre estacas", 0.03, 0.01, 0.03, "adimensional",
@@ -152,7 +156,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
-                                   "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha",
+                                   "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha", "blocos_braco_bielas",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725

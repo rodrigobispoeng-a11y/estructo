@@ -111,3 +111,26 @@ def test_combinacao_majorada_pelo_gama_z_fica_na_envoltoria_do_vtn():
     # isostático: o momento na base é o do vento majorado, 0,84·1,1·10·3 (o VTN só muda as verticais)
     base = min(ext, key=lambda e: e.cota)
     assert max(abs(base.Mx), abs(base.My)) == pytest.approx(0.84 * 1.1 * 10.0 * 3.0, rel=1e-6)
+
+
+def test_fundacao_toma_as_combinacoes_do_vtn_menos_as_do_p_delta():
+    """S.11e3g2: as ações na fundação também saem do VTN, com o nome marcado; no pilar isostático a normal na base é
+    1,4·P nos dois pórticos (à mão) e o momento do vento majorado pelo γz é 0,84·1,1·F·H; a do P-Δ fica de fora."""
+    s, _ = _snap()
+    r = cm.resolver_casos(s)
+    s2 = vt.portico_vtn(s)
+    vtn = (s2, vt.resolver_vtn(s, r, s2, ss.resolver_snapshot))
+    c1 = cm.CombinacaoAnalise("ELU1", cb.ELU, (("PP", 1.4),))
+    c2 = cm.CombinacaoAnalise("ELU2", cb.ELU, (("PP", 1.4), ("V", 0.84)))
+    c3 = cm.CombinacaoAnalise("ELU3", cb.ELU, (("PP", 1.4), ("V", 0.84)))
+    mapa = {"ELU2": (cm.CombinacaoAnalise("ELU2", cb.ELU, (("PP", 1.4), ("V", 0.84 * 1.1))), 1.1579),
+            "ELU3": (cm.CombinacaoAnalise("ELU3", cb.ELU, (("PP", 1.4), ("ELU3|V P-Δ", 0.84))), 1.2)}
+    cv, mv, fora = pm.combinacoes_do_vtn(vtn, [c1, c2, c3], mapa)
+    assert [c.nome for c in cv] == ["ELU1 (VTN)", "ELU2 (VTN)"] and fora == ["ELU3"]
+    assert set(mv) == {"ELU2 (VTN)"} and mv["ELU2 (VTN)"][0].nome == "ELU2 (VTN)"
+    acoes = cm.acoes_na_fundacao(s2, vtn[1], cv, mv)
+    (e1,) = acoes["ELU1 (VTN)"].values()
+    (e2,) = acoes["ELU2 (VTN)"].values()
+    assert e1.N == pytest.approx(1.4 * P, rel=1e-6)
+    assert max(abs(e2.Mx), abs(e2.My)) == pytest.approx(0.84 * 1.1 * 10.0 * H, rel=1e-6)
+    assert pm.combinacoes_do_vtn(None, [c1], {}) == ([], {}, [])

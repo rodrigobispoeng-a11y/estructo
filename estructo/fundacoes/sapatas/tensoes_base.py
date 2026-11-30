@@ -115,7 +115,8 @@ def tensoes_das_sapatas(projeto, edificio, portico=None) -> tuple[list[TensaoSap
         from estructo.aplicacoes import pilares_do_modelo as pm
         portico = pm.portico_resolvido(projeto, edificio, "sapatas")
     snap, resultados, combs, _av = portico
-    por_sapata = sp.combinacoes_das_sapatas(edificio, snap, resultados, combs)
+    por_sapata = sp.combinacoes_das_sapatas(edificio, snap, resultados, combs,
+                                            vtn=getattr(portico, "vtn", None))     # S.11e3g2 (D-1054)
     saida, avisos = [], []
     for pav in edificio.pavimentos:
         em_alavanca = {i for va in getattr(pav, "vigas_alavanca", []) or [] for i in (va.sapata_divisa, va.equilibrio)}

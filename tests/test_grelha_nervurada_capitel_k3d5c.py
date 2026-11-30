@@ -116,3 +116,27 @@ def test_linha_do_pilar_na_nervurada_fica_na_parte_macica():
     assert ys[0] == pytest.approx(3.78) and ys[-1] == pytest.approx(6.22)
     p2 = next(p for p in ed.pilares if p.nome == "P2")
     assert [v.origem[0].motivo for v in s.vinculos if v.origem[0].elemento_id == p2.id] == ["apoio_viga_grelha"]
+
+
+# --- K.3d5g (D-1074) -------------------------------------------------------------------------------------------------
+
+
+def test_linha_sobre_a_face_do_pilar_de_borda_apoia_nele():
+    """.GRE do Piso 1 do EST-CT-D4-P2 (TQS V26): a linha x = 10,15, sobre a face do P3 30 × 30 da borda, apoia no pilar
+    (G11 em (10,15; 0)), como a que o atravessa. Caso da grelha do pavimento (laje 4,00 × 2,50, malha 0,35 a partir de
+    0, V1 20 × 50 no eixo y = 0, faixa de y = −0,10 a 0,10) com o P5 40 × 40 em (1,9; 0): faces x = 1,70 e 2,10 e
+    y = −0,20 e 0,20. A linha x = 2,10 (6 · 0,35) corre sobre a face; ela para no canto (2,10; 0,20) e ganha o apoio do
+    P5 ali, em vez de seguir colada à face até a viga (y = 0,10). A x = 1,75 (5 · 0,35), que atravessa o pilar, para
+    na face y = 0,20 como antes."""
+    from tests.test_grelha_pavimento import _caso as caso_pav
+    from tests.test_grelha_pavimento import _pilar
+    proj, ed, cob, _laje = caso_pav(espacamento=0.35)
+    p5 = _pilar(ed, "P5", 1.9, 0.0, ed.pavimentos[0], ed.pavimentos[0], b=0.40, h=0.40)
+    s = grelha.gerar(proj, ed, cob.id, 1)
+    assert s.erros == []
+    apoios = sorted((round(s.no(v.no).x, 6), round(s.no(v.no).y, 6)) for v in s.vinculos
+                    if v.origem[0].elemento_id == p5.id and v.origem[0].motivo == "apoio_laje_grelha")
+    assert (2.1, 0.2) in apoios and (1.75, 0.2) in apoios
+    ys = [y for b in s.barras if b.tipo == "grelha_laje" for (x0, y0), (x1, y1) in [_pontos(s, b)]
+          if abs(x0 - 2.1) < 1e-6 and abs(x1 - 2.1) < 1e-6 for y in (y0, y1)]
+    assert min(ys) == pytest.approx(0.2)

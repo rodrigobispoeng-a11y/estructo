@@ -712,6 +712,15 @@ class _Gerador:
             regiao = (contorno, obstaculos)
             # K.3d5b (D-1070): o pilar sem viga no meio da laje maciça corta também a linha que corre sobre a face
             centrais = [poli for pilar, poli, _c in self.pilares if self._pilar_central(laje, pilar, poli)]
+            # K.3d5g (D-1074): a linha sobre a face do pilar que apoia viga e sai da largura dela também para nele (borda
+            # incluída), como no
+            # .GRE do Piso 1 do EST-CT-D4-P2 (a x = 10,15, sobre a face do P3 de borda, apoia no pilar pelo G11 em
+            # (10,15; 0)); o pilar sem viga segue a D-1070/D-1071 (`centrais`; com o critério 0, o G11 por face)
+            com_viga = {no for zonas in self.zonas.values() for _a, _b, _s, no in zonas}
+            de_viga = {v.origem[0].elemento_id for v in self.vinculos.values() if v.no in com_viga}
+            faixas_v = [poli for _v, _r, _e, fx in self.faixas for poli in fx]
+            colados = centrais + [poli for pilar, poli, _c in self.pilares if pilar.id in de_viga and any(
+                all(pg.ponto_no_poligono(q, f) == pg.FORA for f in faixas_v) for q in poli)]   # sai da viga
             fj = 1.0 / self.p("grelha_divisor_torcao_lajes")
             xs = [q[0] for q in contorno]
             ys = [q[1] for q in contorno]
@@ -744,7 +753,7 @@ class _Gerador:
                 for c in linhas[direcao]:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
                         *_reta(direcao, c), _intervalos(*_reta(direcao, c), self.regiao_da_linha(regiao, direcao, c),
-                                                        centrais), lados,
+                                                        colados), lados,
                         self.dmin if direcao in malha else 0.0)
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
                     if (direcao, c) in limites:
@@ -755,7 +764,7 @@ class _Gerador:
                     cx, cy = pg.centroide(contorno)
                     c = round(cx if direcao == "y" else cy, 9)
                     linhas[direcao] = sorted(linhas[direcao] + [c])
-                    trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao, centrais)
+                    trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao, colados)
             antes = len(self.barras)
             suprimidos = self.cruzamentos_junto_ao_pilar(linhas, centrais)
             # K.3d5b (D-1071): o pilar sem viga no meio da laje não corta a largura tributária das linhas vizinhas (no

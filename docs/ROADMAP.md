@@ -341,8 +341,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     30/11/2026: o P3 e o P13 deixam de receber barra de laje no Piso 2 (lance 2 topo do P3 de 5,3 para 0,2 kN·m, TQS 1,0)
   - [x] K.3d5f Viga de borda T ao lado da nervurada (mesa = capa): feita pela frente de estabilidade no #868 (D-1056);
     conferida junto com a K.3d5c e a K.3d5e em 30/11/2026 (L.10n4, L.10n5 e os testes da grelha passam)
-  - [ ] K.3d5g Restante da R4 (D-1072, D-1073): FZ dos internos do Piso 2 6 a 10 % abaixo do TQS; lance 1 do P3 e do
-    P13 (Piso 1) com 0,65 do |M| do TQS, pede o .GRE do Piso 1 do EST-CT-D4-P2
+  - [x] K.3d5g Linha sobre a face do pilar de borda apoia nele, como o .GRE do Piso 1 (D-1074). Feito em 30/11/2026:
+    lance 1 do P3 e do P13 de 0,65 para 1,1 do |M| do TQS (topo 9,6 e 9,5 contra 8,6 e 8,5)
+  - [ ] K.3d5h FZ dos pilares internos do Piso 2 da R4 6 a 10 % abaixo do TQS (D-1072)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)

@@ -496,6 +496,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     unidirecional com vigotas em x (L1) e em y (L2) e PavPlus Impacto 10+10 (L5); grelha do Piso 3 resolve, linhas de
     vigota e equilíbrio conferidos à mão (`tests/test_edificio_teste_tqs_parte3.py`); a rodada no TQS é da frente PONTE
   - S.5d Comparação com o TQS no piso do CT-D4 (esforços e flechas das vigotas, reações nas vigas)
+    (30/11, rodada parcial da PONTE: PavPlus L5 com M+ 0,94/0,97, M− 1,02/1,05 e flecha 0,93, inércia da nervura
+    igual; maciças 0,96 a 1,07; total de carga nas vigas igual, mas o TQS leva mais carga direto aos nós de pilar e as
+    vigas ficam entre 0,88 e 1,36; viga ao lado da PavPlus em T pela capa confirma a D-1056 (inércia 1,06 do TQS com
+    a mesa, 0,68 sem). Falta: a treliçada L1/L2 entrou maciça no TQS porque a API não grava o enchimento; aguarda o
+    lançamento da TR12 no Modelador e nova rodada)
 - [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,

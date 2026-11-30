@@ -167,7 +167,7 @@ def _armar(item: BlocoProcessado, contrato, crit) -> None:
         if item.flexivel is not None:
             nec = necessidades_flexivel(item.resultado, contrato, crit, item.flexivel)
         else:
-            nec = ar.necessidades(item.resultado)
+            nec = ar.necessidades(item.resultado, mult_malha=crit.mult_malha)
         item.avisos += list(nec.avisos)
         item.necessidades = nec
         # 2 estacas: arranjo da prancha 007 (D-429); folgas do detalhe pelo critério (D-384)
@@ -200,9 +200,11 @@ def calcular_flexivel(item: BlocoProcessado, contrato, crit) -> None:
     estacas, estacas numa linha ou inclinadas): fica a treliça, com o motivo em `erro_flexivel` só se o critério pede
     «sempre pelo sólido»; no automático vira aviso."""
     from estructo.fundacoes.blocos import flexivel as fl
+    from estructo.fundacoes.blocos.calculo import com_gama_n
     from estructo.fundacoes.blocos.cargas import ELU
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
-    cargas = [c.carregamento for c in item.combinacoes if c.finalidade == ELU]
+    # D-704: o sólido do bloco flexível também dimensiona com γn (critério blocos_gama_n), como a treliça
+    cargas = [com_gama_n(c.carregamento, crit.gama_n) for c in item.combinacoes if c.finalidade == ELU]
     if not cargas:
         return
     try:
@@ -225,7 +227,7 @@ def necessidades_flexivel(resultado, contrato, crit, env):
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
     try:
-        base = ar.necessidades(resultado)
+        base = ar.necessidades(resultado, mult_malha=crit.mult_malha)
     except ForaDoDominio:
         base = ar.Necessidades(as_face=_pele_sem_trelica(contrato, crit))
     ux = max(base.as_uniforme_x, base.as_dist_x, 1e4 * env.as_inferior("x")[0])

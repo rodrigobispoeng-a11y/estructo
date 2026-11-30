@@ -186,6 +186,10 @@ TESTES_SERIAIS = {
     # andando porque não usa temporizador. Suspeita: cota de objetos USER/temporizadores do Windows esgotada pelas
     # janelas dos testes anteriores. Sozinho e no Linux passa; até achar o vazamento, roda num processo próprio.
     "tests/test_miniaturas_modelo.py",
+    # 29–30/11/2026 (lote das 20h12 UTC e #831): no fim de um processo longo do xdist no Windows faltou memória para a
+    # imagem de 1200 × 1200 da vista do sólido (numpy _ArrayMemoryError de 5 a 11 MiB); o PR não mexe nos blocos.
+    # Sozinho passa; roda num processo próprio, como as miniaturas.
+    "tests/test_blocos_topologia.py::test_aba_topologia_na_janela_do_solido",
 }
 
 

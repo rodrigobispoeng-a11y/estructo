@@ -88,6 +88,7 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         espacamentos=dm.SERIE_ESCRITORIO if str(_crit(projeto, edificio, "lajes_espacamentos", pavimento.id))
         == "Série do escritório" else (),
         bitola_minima_negativo=float(_crit(projeto, edificio, "lajes_negativo_bitola_minima", pavimento.id)),
+        espacamento_minimo_phi5=float(_crit(projeto, edificio, "lajes_phi5_espacamento_minimo", pavimento.id)),
         minima_borda=1.0 if str(_crit(projeto, edificio, "lajes_negativo_borda_minima", pavimento.id)).startswith("ρmín")
         else 0.67)
 
@@ -151,7 +152,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
             continue
         try:
-            lp.painel = pn.painel(edificio, pav, pt.ler(laje, pav.id, ocorrencia), cob_viga, lam)
+            # L.10n7b (D-507): o lado sem viga nenhuma é borda livre (20.2), como na lisa nervurada (D-504)
+            lp.painel = pn.painel(edificio, pav, pt.ler(laje, pav.id, ocorrencia), cob_viga, lam,
+                                  cobrimento_borda=par.cobrimento)
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
@@ -161,6 +164,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                                                                     pav.id)),
                                   negativo_borda_ancoragem=bool(_crit(projeto, edificio,
                                                                       "lajes_negativo_continuidade_ancoragem", pav.id)))
+            # L.10n7b (D-507): U e 2 barras de canto na borda livre (20.2, figura 20.1)
+            lp.armacao.avisos += am.armar_borda_livre(lp.armacao, nervuradas[8], par.fck)
             # L.7c1 (D-1031): laje lisa maciça, negativo sobre os pilares internos sem viga
             internos = ls.pilares_internos(edificio, pav, lp.painel)
             if internos:

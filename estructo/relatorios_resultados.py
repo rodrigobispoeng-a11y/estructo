@@ -138,6 +138,13 @@ def barra_de_acoes(*itens: tuple[str, str, str]) -> str:
     return f"<p style='margin:4px 0 8px 0'>{sep.join(links)}</p>"
 
 
+def barra_do_memorial(chave: str, elemento_id: str = "") -> str:
+    """M.7: o atalho «Memorial de cálculo» do elemento (a janela pergunta onde gravar o PDF)."""
+    alvo = f"{chave}/{elemento_id}" if elemento_id else chave
+    rotulo = "Memorial de cálculo deste elemento" if elemento_id else "Memorial de cálculo do grupo"
+    return barra_de_acoes(("memorial", alvo, rotulo))
+
+
 def selo(situacao: str) -> str:
     return f'<span style="color:{COR_SITUACAO[situacao]}; font-weight:600">{ROTULO_SITUACAO[situacao]}</span>'
 
@@ -284,6 +291,8 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append((f"{partes[0].capitalize()} {el.nome if el else partes[1]}", endereco))
     elif partes[0] == "resumo":
         t.append(("Resumo estrutural", endereco))
+    elif partes[0] == "materiais":                     # R.6
+        t.append(("Resumo de materiais", endereco))
     elif partes[0] == "comparar":
         t.append(("Resumo estrutural", "resumo"))
         t.append(("Comparar edifícios", endereco))
@@ -305,9 +314,15 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         caminho = getattr(ctx, "caminho_base", "") or ""
         return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []), precos,
                                  bi.ler(caminho) if caminho else [], caminho)
+    if partes[0] == "materiais":                       # R.6 (o consumo não depende do processamento)
+        from estructo.resumo_materiais import pagina_materiais
+        return pagina_materiais(ctx)
     if ctx.resultado is None:
+        materiais = ("<p><a href='estructo:materiais'>Resumo de materiais</a> (concreto, fôrmas, aço, cordoalhas e "
+                     "custo estimado; não depende do processamento)</p>" if getattr(ctx, "edificio", None) is not None
+                     else "")
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
-                       "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>")
+                       "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>" + materiais)
     if partes[0] == "grupo" and len(partes) > 1:
         if partes[1] == rgp.PILARES:
             return pagina_pilares(ctx)
@@ -373,9 +388,12 @@ def pagina_inicio(ctx: Contexto) -> str:
     corpo.append(_tabela(["Relatório", "Conteúdo"], [
         ['<a href="estructo:resumo">Resumo estrutural</a>',
          'Pavimentos, materiais, durabilidade e cobrimentos, coeficientes das combinações e a situação dos grupos'],
-        ['<span style="color:#9AA3AF">Resumo de materiais</span>',
-         '<span style="color:#9AA3AF">Aço por bitola, concreto, fôrma e cordoalhas por pavimento (em construção, '
-         'R.6)</span>']], ["left", "left"]))
+        ['<a href="estructo:materiais">Resumo de materiais</a>',
+         'Concreto por classe, fôrmas, aço por bitola e cordoalhas de protensão por pavimento, com o custo '
+         'estimado'],
+        ['<a href="acao:pdf_completo/">Relatório completo em PDF</a>',                        # R.7
+         'Capa, sumário, os grupos com a página de cada elemento, os resumos e as ocorrências num PDF A4']],
+        ["left", "left"]))
     return _pagina("".join(corpo))
 
 
@@ -390,6 +408,7 @@ def _cabecalho_grupo(ctx: Contexto, g) -> str:
         acao = f'<a href="acao:desmarcar/{g.chave}">Desfazer o aceite</a>'
     else:
         acao = f'<a href="acao:conferir/{g.chave}">Marcar o grupo como conferido</a>'
+    acao += f' &nbsp;|&nbsp; <a href="acao:memorial/{g.chave}">Memorial de cálculo do grupo</a>'      # M.7
     erros = "".join(f'<p style="color:{COR["erro"]}; margin:2px 0">✗ {escape(x)}</p>' for x in g.erros)
     return (f"<h1>{g.titulo}</h1><p class='sub'>{' · '.join(partes)}</p>{erros}"
             f"<table cellspacing='0' cellpadding='6' width='100%' style='border:1px solid {COR['borda']}'>"
@@ -490,7 +509,8 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
              f"<p class='sub'>{len(lances)} lance(s) · {selo(el.situacao)}"
              + (f" · {escape('; '.join(el.motivos))}" if el.motivos else "") + "</p>",
              barra_de_acoes(("3d", pilar_id, "Ver em 3D com as vigas que chegam"),
-                            ("esforcos", pilar_id, "Diagramas N, M e V no pórtico")),
+                            ("esforcos", pilar_id, "Diagramas N, M e V no pórtico"),
+                            ("memorial", f"pilares/{pilar_id}", "Memorial de cálculo")),
              "<h2>Armadura longitudinal</h2>",
              _tabela([("Lance", 1, 2), ("Pavimento", 1, 2), ("Seção (cm)", 1, 2), ("Armadura", 4, 1), ("ν", 1, 2),
                       (f"σd ({up})", 1, 2), ("λx / λy", 1, 2), ("2ª ordem local", 1, 2), ("Situação", 1, 2)],
@@ -715,7 +735,8 @@ def pagina_viga(ctx: Contexto, viga_id: str) -> str:
              f"<p class='sub'>{escape(el.local or '')} · {escape(r.secao)} cm · {_n(r.comprimento, 2)} m · "
              f"{len(r.vaos)} vão(s) · {selo(el.situacao)}</p>",
              barra_de_acoes(("3d", viga_id, "Ver em 3D com os apoios"), ("diagramas", viga_id, "Diagramas da viga"),
-                            ("esforcos", viga_id, "Diagramas no pórtico"))]
+                            ("esforcos", viga_id, "Diagramas no pórtico"),
+                            ("memorial", f"vigas/{viga_id}", "Memorial de cálculo"))]
     if r.erro:
         corpo.append(f"<p style='color:{COR['erro']}'>Sem dimensionamento: {escape(r.erro)}</p>")
         return _pagina("".join(corpo))
@@ -803,8 +824,9 @@ def pagina_fundacoes(ctx: Contexto, chave: str) -> str:
     linhas = []
     for el in g.elementos:
         v = el.valores
-        ver = (f"<a href='acao:3d/{el.elemento_id}' style='color:{COR['destaque']}; text-decoration:none'>3D</a>"
-               if el.elemento_id else "")
+        ver = (f"<a href='acao:3d/{el.elemento_id}' style='color:{COR['destaque']}; text-decoration:none'>3D</a> · "
+               f"<a href='acao:memorial/{chave}/{el.elemento_id}' style='color:{COR['destaque']}; "
+               "text-decoration:none'>Memorial</a>" if el.elemento_id else "")             # M.7
         if not v or len(v) < 12:
             linhas.append([escape(el.nome)] + ["—"] * (10 if chave == rgp.SAPATAS else 9) + [selo(el.situacao), ver])
             continue
@@ -947,26 +969,30 @@ def _reais(v: float) -> str:
     return "R$ " + _n(v, 0)
 
 
-def custo_html(concreto: float, forma: float, aco: float, area: float, precos) -> str:
-    """Custo estimado (pedido do Eng. Rodrigo, 28/11/2026, sugestão aceita): volume, fôrma e aço vezes os preços dos
-    critérios «Custo estimado»; rosca com a parte de cada material e o custo por m² de pavimento."""
+def custo_html(concreto: float, forma: float, aco: float, area: float, precos, cordoalha: float = 0.0,
+               ancoragens: tuple[int, int] = (0, 0)) -> str:
+    """Custo estimado (pedido do Eng. Rodrigo, 28/11/2026, sugestão aceita): volume, fôrma e aço (e as cordoalhas de
+    protensão, R.6) vezes os preços dos critérios «Custo estimado»; rosca com a parte de cada material e o custo por m²
+    de pavimento."""
     from estructo.consumo import COR_CUSTO, custo
-    c = custo(concreto, forma, aco, precos)
+    c = custo(concreto, forma, aco, precos, cordoalha, *ancoragens)
     total = sum(c.values())
     if total <= 0:
         return ""
     unit = {"Concreto": f"{_reais(precos.concreto)}/m³", "Fôrmas": f"{_reais(precos.forma)}/m²",
-            "Aço": f"{_reais(precos.aco)}/kg"}
+            "Aço": f"{_reais(precos.aco)}/kg", "Cordoalhas": f"{_reais(precos.cordoalha)}/kg",
+            "Ancoragens": f"{ancoragens[0]} × {_reais(precos.ancoragem_ativa)} + {ancoragens[1]} × "
+                          f"{_reais(precos.ancoragem_passiva)}"}
     linhas = [[f"<span style='color:{COR_CUSTO[m]}'>■</span> {m}", unit[m], _reais(v), _pct(v / total)]
               for m, v in c.items()]
     linhas.append(["<b>Total</b>", "", f"<b>{_reais(total)}</b>", "100 %"])
     linhas.append(["Por m² de pavimento", "", f"<b>{_reais(total / area)}/m²</b>" if area > 0 else "—", ""])
     tabela = _tabela(["Material", "Preço", "Custo", "Parte"], linhas, ["left", "right", "right", "right"])
-    return ("<h3>Custo estimado da estrutura</h3>"
-            f"<table cellspacing='0' width='100%'><tr><td width='150' valign='middle'>"
+    return ("<h3>Custo estimado da estrutura</h3>" + barra_de_acoes(("precos", "", "Cadastrar os preços dos materiais"))
+            + f"<table cellspacing='0' width='100%'><tr><td width='150' valign='middle'>"
             f"{rosca([(v, COR_CUSTO[m]) for m, v in c.items()])}</td><td valign='top'>{tabela}</td></tr></table>"
             + _notas("Preços nos critérios «Custo estimado» (escritório ou edifício); os de fábrica são hipótese de "
-                     "partida, a trocar pela cotação. O aço só conta os detalhes já gerados."))
+                     "partida, a trocar pela cotação. O aço e as cordoalhas só contam os detalhes já gerados."))
 
 
 def bitolas_html(aco_por_bitola: dict) -> str:
@@ -1001,6 +1027,9 @@ def _consumo_html(e, precos=None) -> str:
                ("Taxa de fôrmas (m²/m²)", _n(c.forma / area, 2) if area else "—"),
                ("Taxa de aço (kg/m²)", _n(c.aco / area, 1) if area and c.aco > 0 else "—"),
                ("Taxa de aço (kg/m³)", _n(c.aco / c.concreto, 1) if c.aco > 0 else "—")]
+    if c.cordoalha > 0:                                # R.6: só com viga protendida detalhada
+        indices += [("Cordoalhas de protensão (kg)", _n(c.cordoalha, 0)),
+                    ("Taxa de cordoalhas (kg/m²)", _n(c.cordoalha / area, 2) if area else "—")]
     linhas_kv = "".join(f"<tr bgcolor='{COR['linha_alt'] if k % 2 else COR['linha']}'>"
                         f"<td style='padding:4px 10px; color:{COR['secundario']}'>{t}</td>"
                         f"<td style='padding:4px 10px' align='right'>{v}</td></tr>" for k, (t, v) in enumerate(indices))
@@ -1051,5 +1080,5 @@ def _consumo_html(e, precos=None) -> str:
     else:
         saida.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
     if precos is not None:
-        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos))
+        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens))
     return "".join(saida)

@@ -7,6 +7,9 @@ do resumo estrutural do TQS (privado/REF-RESUMO), sem copiar o leiaute.
   vezes o multiplicador do detalhe (elementos igualados) e as repetições do pavimento. Sem detalhe, sem aço: o
   número diz «detalhado até agora». O detalhe de pilar vale a prumada inteira e fica na linha «Pilares (prumadas)».
 - Taxas como as do TQS: divididas pela área do pavimento (projeção em planta das peças) e pelo volume de concreto.
+- Cordoalhas de protensão (R.6, 29/11/2026): as linhas da tabela de protensão gravadas no detalhe da viga protendida
+  (`aplicacao["protensao"]["tabela"]`, `protensao.tabela.LinhaCabo`), vezes o multiplicador do detalhe e as repetições;
+  peso = comprimento total × massa linear, com os 4 % do resumo de protensão do TQS (`protensao.tabela.resumo`).
 """
 from __future__ import annotations
 
@@ -29,6 +32,11 @@ class ConsumoPavimento:
     forma: dict = field(default_factory=dict)      # grupo → m²
     aco: dict = field(default_factory=dict)        # grupo → kg
     tipo: str = ""                                 # tipo do pavimento (Tipo, Térreo, Cobertura…)
+    aco_por_bitola: dict = field(default_factory=dict)   # bitola (texto, «6.3») → kg
+    aco_grupo_bitola: dict = field(default_factory=dict)  # grupo → {bitola → kg} (tabela por piso, como o RESDES)
+    cordoalha: float = 0.0                         # kg de cordoalhas (peso + 4 %), todas as repetições
+    fck: float = 0.0                               # MPa, vigas, lajes e fundações da planta (`fck_do_pavimento`)
+    fck_pilares: float = 0.0                       # MPa, pilares que nascem na planta
 
     @property
     def concreto_total(self) -> float:
@@ -49,6 +57,27 @@ class Consumo:
     aco_prumadas: float = 0.0              # kg dos detalhes de pilar (prumada inteira, sem pavimento)
     aco_por_grupo: dict = field(default_factory=dict)
     aco_por_bitola: dict = field(default_factory=dict)   # bitola em mm (texto, «6.3») → kg
+    cordoalhas: list = field(default_factory=list)       # LinhaCordoalha, por tipo e diâmetro
+
+    @property
+    def cordoalha(self) -> float:
+        """kg de cordoalhas para a compra (peso + 4 %)."""
+        return sum(c.peso_acrescido for c in self.cordoalhas)
+
+    @property
+    def ancoragens(self) -> tuple[int, int]:
+        """(ativas, passivas) do edifício."""
+        return sum(c.ativas for c in self.cordoalhas), sum(c.passivas for c in self.cordoalhas)
+
+    def concreto_por_fck(self) -> dict:
+        """fck (MPa) → m³. Pilares com o fck dos pilares da planta; o resto com o da planta (hipótese: a viga
+        protendida isolada, com o fck dos protendidos, conta com o da planta)."""
+        saida: dict = {}
+        for p in self.pavimentos:
+            for g, v in p.concreto.items():
+                f = p.fck_pilares if g == "Pilares" else p.fck
+                saida[f] = saida.get(f, 0.0) + v
+        return dict(sorted(saida.items()))
 
     @property
     def area(self) -> float:
@@ -99,6 +128,45 @@ def _bitolas_do_documento(doc) -> dict:
     return saida
 
 
+@dataclass
+class LinhaCordoalha:
+    """Uma linha do resumo de cordoalhas do edifício: um tipo e um diâmetro."""
+    tipo: str                  # «CP190 RB · monocordoalha não aderente»
+    diametro: float            # mm
+    massa_linear: float        # kgf/m
+    comprimento: float = 0.0   # m, todas as cordoalhas
+    ativas: int = 0
+    passivas: int = 0
+
+    @property
+    def peso(self) -> float:   # kg
+        return self.comprimento * self.massa_linear
+
+    @property
+    def peso_acrescido(self) -> float:   # kg, com os 4 % do resumo de protensão
+        from estructo.protensao.tabela import ACRESCIMO_PESO
+        return self.peso * (1.0 + ACRESCIMO_PESO)
+
+
+TIPO_CORDOALHA = "CP190 RB · monocordoalha não aderente"   # o aço e o tipo da tabela de protensão (W.6)
+
+
+def _cordoalhas_do_documento(doc) -> list:
+    """As linhas da tabela de protensão do detalhe (viga protendida), com o multiplicador (vigas iguais)."""
+    info = (getattr(doc, "aplicacao", None) or {}).get("protensao") or {}
+    if not info.get("tabela"):
+        return []
+    from estructo.desenho.relacao_prancha import _multiplicador
+    from estructo.protensao.tabela import linhas_de_dicts
+    try:
+        linhas = linhas_de_dicts(info["tabela"])
+        m = _multiplicador(doc)
+    except (TypeError, ValueError):          # tabela gravada por versão antiga: não entra
+        return []
+    tipo = info.get("tipo_cordoalha") or TIPO_CORDOALHA
+    return [(tipo, l, m) for l in linhas]
+
+
 def ordenar_bitolas(bitolas) -> list[str]:
     return sorted(bitolas, key=lambda b: float(b))
 
@@ -109,6 +177,9 @@ class Precos:
     concreto: float          # R$/m³
     forma: float             # R$/m²
     aco: float               # R$/kg
+    cordoalha: float = 0.0   # R$/kg de cordoalha (peso + 4 %), como o «Aço de protensão» dos preços do TQS
+    ancoragem_ativa: float = 0.0     # R$ por ancoragem ativa (unidade, como no TQS)
+    ancoragem_passiva: float = 0.0   # R$ por ancoragem passiva
 
 
 def precos_do_projeto(projeto, edificio) -> Precos:
@@ -117,15 +188,24 @@ def precos_do_projeto(projeto, edificio) -> Precos:
     sob = getattr(projeto, "criterios", ()) or ()
     norma = getattr(edificio, "norma", "")
     v = lambda k: float(cr.valor_efetivo(k, sob, norma, edificio=getattr(edificio, "id", None)).valor)  # noqa: E731
-    return Precos(v("custo_concreto"), v("custo_forma"), v("custo_aco"))
+    return Precos(v("custo_concreto"), v("custo_forma"), v("custo_aco"), v("custo_cordoalha"),
+                  v("custo_ancoragem_ativa"), v("custo_ancoragem_passiva"))
 
 
-def custo(concreto: float, forma: float, aco: float, precos: Precos) -> dict:
-    """R$ por material: volume × preço do m³, área × preço do m², peso × preço do kg."""
-    return {"Concreto": concreto * precos.concreto, "Fôrmas": forma * precos.forma, "Aço": aco * precos.aco}
+def custo(concreto: float, forma: float, aco: float, precos: Precos, cordoalha: float = 0.0, ativas: int = 0,
+          passivas: int = 0) -> dict:
+    """R$ por material: volume × preço do m³, área × preço do m², peso × preço do kg; com protensão, as cordoalhas
+    (kg com os 4 %) e as ancoragens (por unidade, ativas e passivas, como nos preços cadastrados do TQS)."""
+    saida = {"Concreto": concreto * precos.concreto, "Fôrmas": forma * precos.forma, "Aço": aco * precos.aco}
+    if cordoalha > 0:
+        saida["Cordoalhas"] = cordoalha * precos.cordoalha
+    if ativas or passivas:
+        saida["Ancoragens"] = ativas * precos.ancoragem_ativa + passivas * precos.ancoragem_passiva
+    return saida
 
 
-COR_CUSTO = {"Concreto": "#9BB3CF", "Fôrmas": "#C08A2E", "Aço": "#3B6EA8"}
+COR_CUSTO = {"Concreto": "#9BB3CF", "Fôrmas": "#C08A2E", "Aço": "#3B6EA8", "Cordoalhas": "#1E7F78",
+             "Ancoragens": "#7A4FB0"}
 
 
 def consumo_do_edificio(edificio) -> Consumo:
@@ -136,11 +216,23 @@ def consumo_do_edificio(edificio) -> Consumo:
         q = quant[pav.id]
         n = q.repeticoes
         por_id[pav.id] = ConsumoPavimento(pav.nome, n, q.area * n, {g: c * n for g, _f, c in q.linhas},
-                                          {g: f * n for g, f, _c in q.linhas}, tipo=getattr(pav, "tipo", ""))
+                                          {g: f * n for g, f, _c in q.linhas}, tipo=getattr(pav, "tipo", ""),
+                                          fck=_fck(edificio, pav, False), fck_pilares=_fck(edificio, pav, True))
     aco_grupo: dict = {}
     bitolas: dict = {}
     prumadas = 0.0
+    cordoalhas: dict = {}
     for doc in getattr(edificio, "documentos", ()):
+        pav = por_id.get(getattr(doc, "pavimento_id", "") or "")
+        for tipo, l, m in _cordoalhas_do_documento(doc):
+            vezes = m * (pav.repeticoes if pav is not None else 1)
+            c = cordoalhas.setdefault((tipo, l.diametro, l.massa_linear),
+                                      LinhaCordoalha(tipo, l.diametro, l.massa_linear))
+            c.comprimento += l.total * vezes
+            c.ativas += l.ativas * vezes
+            c.passivas += l.passivas * vezes
+            if pav is not None:
+                pav.cordoalha += LinhaCordoalha(tipo, l.diametro, l.massa_linear, l.total * vezes).peso_acrescido
         g = GRUPO_DO_DOCUMENTO.get(getattr(doc, "tipo", ""))
         if g is None:
             continue
@@ -158,4 +250,103 @@ def consumo_do_edificio(edificio) -> Consumo:
         aco_grupo[g] = aco_grupo.get(g, 0.0) + peso
         for b, kg in _bitolas_do_documento(doc).items():
             bitolas[b] = bitolas.get(b, 0.0) + kg * vezes
-    return Consumo([por_id[p.id] for p in pavs], prumadas, aco_grupo, bitolas)
+            if pav is not None:
+                pav.aco_por_bitola[b] = pav.aco_por_bitola.get(b, 0.0) + kg * vezes
+                gb = pav.aco_grupo_bitola.setdefault(g, {})
+                gb[b] = gb.get(b, 0.0) + kg * vezes
+    return Consumo([por_id[p.id] for p in pavs], prumadas, aco_grupo, bitolas,
+                   [cordoalhas[k] for k in sorted(cordoalhas, key=lambda k: (k[0], k[1]))])
+
+
+def _fck(edificio, pav, pilares: bool) -> float:
+    try:
+        return float(edificio.fck_do_pavimento(pav, pilares=pilares))
+    except (AttributeError, TypeError, ValueError):     # modelo sem fck (teste ou edifício antigo)
+        return 0.0
+
+
+# ------------------------------------------------------------------------------------------------ por elemento (R.6b)
+@dataclass
+class ConsumoElemento:
+    """Materiais de um elemento (pedido do Eng. Rodrigo, 29/11/2026: «e quanto ao resumo de materiais por
+    elemento?»), com todas as repetições do pavimento. Pilar: a prumada inteira (soma dos lances)."""
+    grupo: str
+    nome: str
+    pavimento: str             # nome do pavimento; «Prumada» nos pilares
+    concreto: float = 0.0      # m³
+    forma: float = 0.0         # m²
+    aco: float = 0.0           # kg (detalhes gerados, com as perdas)
+    cordoalha: float = 0.0     # kg (peso + 4 %)
+    detalhado: bool = False    # algum detalhe do elemento entrou
+
+    @property
+    def taxa(self) -> float | None:   # kg/m³
+        return self.aco / self.concreto if self.aco > 0 and self.concreto > 0 else None
+
+
+def _nomes_do_modelo(edificio) -> dict:
+    """id → nome de todo elemento do modelo (pilares, vigas, lajes, fundações, contenções…)."""
+    saida: dict = {}
+    for dono in [edificio, *edificio.pavimentos]:
+        for valor in vars(dono).values():
+            if isinstance(valor, list):
+                for x in valor:
+                    i, n = getattr(x, "id", None), getattr(x, "nome", None)
+                    if isinstance(i, str) and isinstance(n, str):
+                        saida.setdefault(i, n)
+    return saida
+
+
+def consumo_por_elemento(edificio) -> list[ConsumoElemento]:
+    """Concreto e fôrma de cada elemento (`quantitativos_planta.quantitativos_por_elemento`, vezes as repetições);
+    aço e cordoalhas dos detalhes pelo nome do elemento (o detalhe igualado «V1=V2» reparte o peso em partes iguais
+    entre os membros). Detalhe sem elemento com esse nome no modelo fica numa linha própria, só com o aço."""
+    nomes = _nomes_do_modelo(edificio)
+    pavs = {p.id: p for p in edificio.pavimentos}
+    ordem = {p.id: k for k, p in enumerate(sorted(edificio.pavimentos, key=lambda p: -p.cota))}
+    linhas: dict = {}
+    for q in qp.quantitativos_por_elemento(edificio):
+        g = qp.GRUPO_DO_TIPO[q.tipo]
+        pav = pavs[q.pavimento_id]
+        n = int(getattr(pav, "repeticoes", 1) or 1)
+        nome = nomes.get(q.elemento_id, q.elemento_id)
+        chave = (g, "", nome) if g == "Pilares" else (g, q.pavimento_id, nome)
+        el = linhas.setdefault(chave, ConsumoElemento(g, nome, "Prumada" if g == "Pilares" else pav.nome))
+        el.concreto += q.concreto * n
+        el.forma += q.forma * n
+    for doc in getattr(edificio, "documentos", ()):
+        g = GRUPO_DO_DOCUMENTO.get(getattr(doc, "tipo", ""))
+        if g is None:
+            continue
+        aco = _peso_do_documento(doc)
+        cord = sum(LinhaCordoalha(t, l.diametro, l.massa_linear, l.total * m).peso_acrescido
+                   for t, l, m in _cordoalhas_do_documento(doc))
+        if aco <= 0 and cord <= 0:
+            continue
+        pav = pavs.get(getattr(doc, "pavimento_id", "") or "")
+        n = int(getattr(pav, "repeticoes", 1) or 1) if pav is not None else 1
+        from estructo.desenho.relacao_ferros import nome_do_elemento
+        membros = [x.strip() for x in (nome_do_elemento(doc) or "").split("=") if x.strip()] or ["(sem nome)"]
+        for nome in membros:
+            if g == "Pilares":
+                chave = (g, "", nome)
+            else:
+                chave = (g, pav.id if pav is not None else "", nome)
+            el = linhas.get(chave)
+            if el is None:
+                el = linhas.setdefault(chave, ConsumoElemento(g, nome, pav.nome if pav is not None else
+                                                              ("Prumada" if g == "Pilares" else "—")))
+            el.aco += aco * n / len(membros)
+            el.cordoalha += cord * n / len(membros)
+            el.detalhado = True
+
+    def chave_ordem(item):
+        (g, pav_id, nome), _el = item
+        return (qp.GRUPOS.index(g) if g in qp.GRUPOS else 99, ordem.get(pav_id, -1), _natural(nome))
+    return [el for _k, el in sorted(linhas.items(), key=chave_ordem)]
+
+
+def _natural(nome: str) -> tuple:
+    """«V2» antes de «V10»."""
+    import re
+    return tuple(int(t) if t.isdigit() else t for t in re.split(r"(\d+)", nome))

@@ -343,7 +343,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     conferida junto com a K.3d5c e a K.3d5e em 30/11/2026 (L.10n4, L.10n5 e os testes da grelha passam)
   - [x] K.3d5g Linha sobre a face do pilar de borda apoia nele, como o .GRE do Piso 1 (D-1074). Feito em 30/11/2026:
     lance 1 do P3 e do P13 de 0,65 para 1,1 do |M| do TQS (topo 9,6 e 9,5 contra 8,6 e 8,5)
-  - [ ] K.3d5h FZ dos pilares internos do Piso 2 da R4 6 a 10 % abaixo do TQS (D-1072)
+  - [x] K.3d5h FZ dos pilares internos do Piso 2 da R4 6 a 10 % abaixo do TQS (D-1072). Feito em 30/11/2026 (D-1076):
+    a causa é a carga, não a rigidez. O TQS reparte as cargas de área pela largura das seções, que em volta do capitel
+    se sobrepõem (erro conhecido do TQS, Eng. Rodrigo). Critério de validação `grelha_carga_capitel_tqs` (0 no projeto):
+    G do P7/P8/P9 72,5/66,6/69,2 kN contra 75,4/63,8/70,9 do TQS (antes 64,3/59,4/61,2)
+  - [ ] K.3d5i Pilares de canto e de borda do Piso 2 da R4 com FZ acima do TQS (G: P1 7,2 contra 6,0; P2 21,0 contra
+    17,3): no .GRE as faixas junto das vigas levam menos carga (seções estreitas) e o G11 do canto fica no eixo da viga
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)

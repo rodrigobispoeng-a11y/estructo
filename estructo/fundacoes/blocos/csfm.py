@@ -13,8 +13,8 @@ Leis (cap. 3.3):
   livro, 3.3.1) e resistência efetiva fcd,ef = kc2·ηfc·αcc·fck/γc (eq. 3.1), ηfc = (30/fck)^(1/3) ≤ 1; a deformação
   de pico acompanha a redução (Fig. 3.1c, kc·εc2);
 - kc2(ε1): o livro só dá o gráfico (Fig. 3.1e), «generalização da proposta do fib Model Code 2010 sem o limite 0,65».
-  HIPÓTESE CONSERVADORA (D-708): kc2 = 1/(1,2 + 55·ε1) ≤ 1, a lei do MC2010 sem o limite 0,65; abaixo de ε1 ≈ 6 ‰ ela
-  fica sob a curva «considered» do livro (menor resistência), acima coincide;
+  D-708 a (decidida pelo Eng. Rodrigo em 30/11/2026): a curva «considered» do livro, digitalizada da Fig. 3.1e
+  (pontos de 1 ‰ a 8 ‰, interpolação linear) e, depois de 8 ‰, a lei do MC2010 sem o limite 0,65, 1/(1,2 + 55·ε1);
 - armadura: bilinear com encruamento (fyd, ftd, εud) e TCM (eq. 3.2 e 3.3, λ = 0,67, τb0 = 2·fctm, τb1 = fctm) para
   ρef ≥ ρcr (eq. 3.5); abaixo de ρcr (modelo de arrancamento, POM, eq. 3.6) usa a barra nua (mais deformável);
 - aderência perfeita (o modelo de ancoragem com elementos de aderência, 3.6.5, fica para depois).
@@ -39,7 +39,10 @@ from estructo.normas import materiais_6118 as mt
 EPS_C2 = 0.002                      # EN 1992-1-1, 3.1.7 (n = 2), parábola-retângulo do livro (3.3.1)
 RIGIDEZ_MIN = 1e-4                # piso dos módulos secantes (fração de Ec) só na matriz de rigidez; as tensões
                                     # seguem σc1 = 0 (3.2), então o equilíbrio convergido não depende dele
-EPS1_ZERO = 1.0e-6                  # ε1 abaixo disto é zero numérico (≈ 1 % de fct/Ec): sem redução kc2 (D-708)
+# kc2(ε1): pontos da curva «considered» da Fig. 3.1e lidos a 400 dpi (D-708 a); 1,0 até 1 ‰; depois de 8 ‰,
+# min(0,603; 1/(1,2 + 55·ε1)) (a lei do MC2010 sem o limite cruza 0,603 em 8,3 ‰: contínua e decrescente)
+KC2_EPS = (0.0, 0.001, 0.002, 0.003, 0.004, 0.005, 0.006, 0.008)
+KC2_VAL = (1.0, 1.0, 0.895, 0.808, 0.738, 0.685, 0.636, 0.603)
 
 
 # --------------------------------------------------------------------------------------------------- materiais
@@ -49,12 +52,17 @@ def eta_fc(fck: float) -> float:
 
 
 def kc2(eps1: float) -> float:
-    """Redução da resistência pela tração transversal (Fig. 3.1e). HIPÓTESE CONSERVADORA (D-708): 1/(1,2 + 55·ε1) ≤ 1
-    (fib MC2010 sem o limite 0,65); ε1 ≤ 0 (compressão biaxial) dá 1; ε1 até EPS1_ZERO é ruído numérico do estado
-    uniaxial e também dá 1."""
-    if eps1 <= EPS1_ZERO:
-        return 1.0
-    return min(1.0, 1.0 / (1.2 + 55.0 * eps1))
+    """Redução da resistência pela tração transversal: curva «considered» da Fig. 3.1e, digitalizada (D-708 a, decidida
+    em 30/11/2026): interpolação linear dos pontos lidos (KC2_EPS, KC2_VAL) até 8 ‰; depois, min(0,603; 1/(1,2 + 55·ε1)),
+    a lei do fib MC2010 sem o limite 0,65. Compressão biaxial (ε1 ≤ 0) dá 1."""
+    return float(_kc2_vet(np.array([eps1]))[0])
+
+
+def _kc2_vet(eps1: np.ndarray) -> np.ndarray:
+    e1 = np.maximum(eps1, 0.0)
+    tabela = np.interp(e1, KC2_EPS, KC2_VAL)
+    cauda = np.minimum(KC2_VAL[-1], 1.0 / (1.2 + 55.0 * e1))
+    return np.where(e1 <= KC2_EPS[-1], tabela, cauda)
 
 
 @dataclass(frozen=True)
@@ -354,8 +362,8 @@ def _montar(m: Modelo):
 
 
 def _tensao_concreto_vet(c: Concreto, eps3: np.ndarray, eps1: np.ndarray) -> np.ndarray:
-    """Versão vetorizada de Concreto.tensao (mesma lei; kc2 pela hipótese D-708)."""
-    k = np.where(eps1 <= EPS1_ZERO, 1.0, np.minimum(1.0, 1.0 / (1.2 + 55.0 * np.maximum(eps1, 0.0))))
+    """Versão vetorizada de Concreto.tensao (mesma lei; kc2 da Fig. 3.1e digitalizada, D-708 a)."""
+    k = _kc2_vet(eps1)
     r = np.clip(eps3 / (k * EPS_C2), 0.0, 1.0)
     return np.where(eps3 <= 0.0, 0.0, k * c.fcd * (1.0 - (1.0 - r) ** 2)), k
 

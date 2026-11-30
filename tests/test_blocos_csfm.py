@@ -32,13 +32,25 @@ def test_eta_fc_eq_3_1():
     assert cs.eta_fc(90.0) == pytest.approx(0.6934, abs=1e-4)       # (1/3)^(1/3)
 
 
-def test_kc2_hipotese_d708():
-    """1/(1,2 + 55·ε1) ≤ 1 (fib MC2010 sem o limite 0,65); compressão biaxial = 1."""
+def test_kc2_curva_do_livro_d708():
+    """D-708 a (decidida 30/11/2026): curva «considered» da Fig. 3.1e. Oráculo: os pontos lidos do gráfico a 400 dpi
+    (ε1 → kc2: 2 ‰ 0,895; 3 ‰ 0,808; 4 ‰ 0,738; 5 ‰ 0,685; 6 ‰ 0,636; 8 ‰ 0,603), com a tolerância da leitura (0,01);
+    1,0 até 1 ‰ e na compressão biaxial; depois de 8 ‰ a lei do MC2010 sem o limite, 1/(1,2 + 55·ε1), que cruza 0,603
+    em ε1 = (1/0,603 − 1,2)/55 = 8,33 ‰. A curva é contínua e não cresce."""
     assert cs.kc2(-0.001) == 1.0
     assert cs.kc2(0.0) == 1.0
-    assert cs.kc2(0.002) == pytest.approx(1 / 1.31)                 # 0,7634
-    assert cs.kc2(0.010) == pytest.approx(1 / 1.75)                 # 0,5714
-    assert cs.kc2(0.020) == pytest.approx(1 / 2.3)
+    assert cs.kc2(0.001) == 1.0
+    for eps1, lido in ((0.002, 0.895), (0.003, 0.808), (0.004, 0.738), (0.005, 0.685), (0.006, 0.636), (0.008, 0.603)):
+        assert cs.kc2(eps1) == pytest.approx(lido, abs=0.01)
+    assert cs.kc2(0.020) == pytest.approx(1 / 2.3)                  # 1,2 + 55·0,020 = 2,3
+    assert cs.kc2(0.0082) == pytest.approx(0.603)                    # 1/(1,2 + 0,451) = 0,6057 > 0,603
+    g = np.linspace(0.0, 0.03, 3001)
+    k = [cs.kc2(v) for v in g]
+    assert all(b <= a + 1e-12 for a, b in zip(k, k[1:]))
+    assert max(abs(b - a) for a, b in zip(k, k[1:])) < 0.0015          # maior inclinação: 0,105 por ‰ (1 a 2 ‰)
+    e = np.array([-0.001, 0.0, 0.0005, 0.002, 0.004, 0.02])
+    _s, k = cs._tensao_concreto_vet(cs.Concreto(30.0), np.full_like(e, 0.01), e)
+    assert k == pytest.approx([cs.kc2(v) for v in e])
 
 
 def test_rho_cr_eq_3_5_cerca_de_0_6():
@@ -92,8 +104,7 @@ def test_concreto_parabola_retangulo():
     assert c.fcd == pytest.approx(20.0)
     assert c.tensao(0.001, 0.0) == pytest.approx(20.0 * 0.75)          # 1 − (1 − 0,5)² = 0,75
     assert c.tensao(0.0035, 0.0) == pytest.approx(20.0)
-    k = 1 / (1.2 + 55 * 0.004)
-    assert c.tensao(0.01, 0.004) == pytest.approx(20.0 * k)
+    assert c.tensao(0.01, 0.004) == pytest.approx(20.0 * cs.kc2(0.004))
 
 
 def _parede_compressao(fck=30.0):

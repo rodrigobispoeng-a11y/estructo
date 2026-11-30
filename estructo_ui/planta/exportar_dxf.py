@@ -19,7 +19,7 @@ from estructo.desenho import planta_dxf as pd
 
 # só da edição: não vão para o desenho
 FORA = {"grip", "brilho", "caixa_selecao", "previa", "previa_faixa", "previa_ia", "previa_ia_apagados", "leitura",
-        "marcador", "ponto_fixo", "centro_pilar"}
+        "marcador", "ponto_fixo", "centro_pilar", "falha_cortina"}   # P.6h9c: o veredito só na tela
 # papel do item filho de uma figura → parte do esquema (o objeto é o tipo da figura)
 PARTE_DO_PAPEL = {"linhas_viga": "face", "linhas_laje": "contorno", "linhas_muro": "base", "linhas_cubeta": "interno",
                   "linhas_bloco": "estacas", "linhas_cortina": "estacas", "linhas_sondagem": "contorno", "linhas_sapata": "contorno", "linhas_escada": "degraus", "direcao_vigotas": "direcao",
@@ -161,7 +161,7 @@ class _Leitor:
             tipo_f = f.tipo if f is not None else "Texto"
             if papel in ("desnivel", "circulo_desnivel"):
                 return tipo_f, "dimensao", "dimensao", "dimensao"
-            if tipo_f not in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem"):
+            if tipo_f not in ("Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem"):
                 return "Texto", "texto", "texto", "texto"
             parte = "titulo" if item is raiz else "dimensao"
             return tipo_f, parte, parte, parte
@@ -331,5 +331,21 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     config = pd.config_com_layerst(config, tabela)
     estilo = getattr(vista, "estilo_projeto", None)
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
+    tracos = tracos + tracos_dos_quantitativos(vista, tracos)
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
+
+
+def tracos_dos_quantitativos(vista, tracos) -> list:
+    """Pedido de 28/11/2026: a tabela de fôrmas e concreto por grupo (pilares, vigas, lajes...) ao lado da planta, com
+    os valores tirados do modelo a cada geração. Sem edifício ou pavimento, nada; um erro na conta não derruba a
+    planta (a tabela só fica de fora)."""
+    from estructo.desenho import quantitativos_planta as qp
+    edificio, pav = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    if edificio is None or not pav:
+        return []
+    try:
+        q = qp.quantitativos_do_pavimento(edificio, pav)
+    except Exception:                    # noqa: BLE001 (geometria inválida: a planta sai sem a tabela)
+        return []
+    return qp.tabela_ao_lado(tracos, q, vista.escala_vista)
 

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import cargas as cg
+from estructo.fundacoes.blocos import edicao_trelica as et
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo_ui.blocos.visualizador import VisualizadorBloco
 from estructo_ui.ferramenta_isolada import aplicar_estilo, botao_principal
@@ -30,7 +31,7 @@ class JanelaBlocoDoModelo(QWidget):
     em kN} para preencher a tabela (testes, e o Q.4d quando houver). No contrato, o pilar leva o nome (P1…) como id."""
 
     def __init__(self, edificio, pavimento_id: str, bloco, criterios=None, esforcos: dict | None = None,
-                 parent: QWidget | None = None, coeficientes=None) -> None:
+                 parent: QWidget | None = None, coeficientes=None, executar_dominio=None) -> None:
         super().__init__(parent)
         from estructo.modelo.blocos import para_contrato
         self.setWindowTitle(f"Bloco {bloco.nome} — cálculo")
@@ -39,14 +40,21 @@ class JanelaBlocoDoModelo(QWidget):
         # os mesmos do processamento; sem projeto, os padrões do gerador
         self.coef, self.psi_variavel = coeficientes if coeficientes is not None else (cg.Coeficientes(), None)
         nomes = {p.id: p.nome for p in edificio.pilares}
-        original = para_contrato(edificio, pavimento_id, bloco)
+        # Q.4d (D-700): solo sobre o topo com o γ dos critérios do bloco (os mesmos do processamento)
+        from estructo.fundacoes.blocos.criterios import parametros as _parametros
+        gama_solo = (criterios if criterios is not None else _parametros(elemento=bloco.id)).gama_solo
+        original = para_contrato(edificio, pavimento_id, bloco, gama_solo)
         contrato = original
         # no visualizador, o pilar aparece pelo nome (P1, P2…), não pelo id interno; os esforços vão pelo mesmo nome
         rotulos = [nomes.get(p.id, p.id) for p in contrato.pilares]
         if len(set(rotulos)) == len(rotulos):
             contrato = replace(contrato, pilares=tuple(replace(p, id=r) for p, r in zip(contrato.pilares, rotulos)))
-        self.contrato = contrato
         self._chave = dict(zip((p.id for p in original.pilares), (p.id for p in contrato.pilares)))
+        # Q.8b4: a edição da treliça guarda o id interno do pilar; na tela ela usa o nome, como os nós
+        contrato = replace(contrato, edicao_trelica=et.traduzir(contrato.edicao_trelica, self._chave))
+        self.contrato = contrato
+        self.edificio, self.bloco_id = edificio, bloco.id
+        self.executar_dominio = executar_dominio
         self.criterios = criterios
         self.visualizador: VisualizadorBloco | None = None
         self.linhas = [(p.id, p.id, caso) for p in self.contrato.pilares for caso in CASOS]
@@ -72,8 +80,7 @@ class JanelaBlocoDoModelo(QWidget):
                 item = QTableWidgetItem(texto)
                 item.setData(Qt.ItemDataRole.UserRole, (texto, getattr(e, campo) if e else 0.0))   # valor exato (kN)
                 self.tabela.setItem(i, j, item)
-        nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y (eixos do bloco). Os "
-                      "esforços do processamento do edifício entram aqui no Q.4d.")
+        nota = QLabel("Convenção: N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y (eixos do bloco).")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         col.addWidget(self.tabela, 1)
@@ -106,6 +113,30 @@ class JanelaBlocoDoModelo(QWidget):
         self.tabela.itemChanged.connect(self._entrada_mudou)
         if esforcos:
             self.calcular()
+
+    def persistir_edicao(self, pedido: str, dado):
+        """Q.8b4: a edição da treliça pelo comando de domínio (`editar_trelica_bloco`, `remover_edicao_trelica`,
+        `limpar_edicao_trelica`), no desfazer da janela principal. Devolve a lista guardada no modelo, com os nomes da
+        tela, ou None se o comando foi recusado (o motivo vai à barra de estado ou sobe como ValueError)."""
+        from estructo.modelo import comandos_modelador as cmd
+        from estructo.modelo.comandos import ComandoRecusado
+        volta = {v: k for k, v in self._chave.items()}
+        try:
+            if pedido == "acrescentar":
+                e = et.traduzir((dado,), volta)[0]
+                dif = cmd.editar_trelica_bloco(self.edificio, self.bloco_id, e.acao, e.de, e.para, e.tipo)
+            elif pedido == "remover":
+                dif = cmd.remover_edicao_trelica(self.edificio, self.bloco_id, dado)
+            else:
+                dif = cmd.limpar_edicao_trelica(self.edificio, self.bloco_id)
+        except ComandoRecusado as recusa:
+            raise ValueError(str(recusa)) from recusa
+        if not self.executar_dominio(dif):
+            return None
+        bloco = next(b for pav in self.edificio.pavimentos for b in pav.blocos if b.id == self.bloco_id)
+        nova = et.traduzir(bloco.edicao_trelica, self._chave)
+        self.contrato = replace(self.contrato, edicao_trelica=nova)
+        return nova
 
     def _entrada_mudou(self, *_args) -> None:
         if self.visualizador is not None:
@@ -150,7 +181,8 @@ class JanelaBlocoDoModelo(QWidget):
             contexto = self.visualizador.contexto()
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
-        self.visualizador = VisualizadorBloco(self.contrato, combs, criterios=self.criterios)
+        self.visualizador = VisualizadorBloco(self.contrato, combs, criterios=self.criterios,
+                                              persistir_edicao=self.persistir_edicao if self.executar_dominio else None)
         if contexto is not None:
             self.visualizador.aplicar_contexto(contexto)
         self._layout_area.addWidget(self.visualizador)

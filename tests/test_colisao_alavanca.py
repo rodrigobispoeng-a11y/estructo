@@ -55,7 +55,7 @@ def test_barras_da_viga_e_da_sapata_de_divisa_no_lugar():
     u, z = (8.4 - dl / 10) / 100, (73.4 - dl / 10) / 100
     assert [x for p in b["N1#1"].pontos for x in p] == pytest.approx(
         [0.058, -u, z + 0.008 - 0.66, 0.058, -u, z, 4.242, -u, z, 4.242, -u, z + 0.008 - 0.66])
-    assert [x for p in b["N5#1"].pontos for x in p][:3] == pytest.approx([0.070, -0.096, 0.0745])
+    assert [x for p in b["N5#1"].pontos for x in p][:3] == pytest.approx([0.115, -0.096, 0.0745])   # D-550, opção A
     assert b["N5#1"].pontos[2][1:] == pytest.approx((0.096, 0.746)) and b["N5#1"].fechada
     assert b["N2#1"].pontos[1][0] == pytest.approx(0.0968) and b["N2#1"].pontos[1][2] == pytest.approx(
         0.0865 + dl / 1000)

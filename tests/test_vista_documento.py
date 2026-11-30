@@ -296,7 +296,11 @@ def test_ferramenta_linha_pelos_cliques_enter_e_volta_ao_selecionar(vista, qtbot
 def test_ferramenta_de_edicao_pede_selecao_e_botao_direito_e_esc(vista, qtbot):
     avisos = []
     vista.comandoRecusado.connect(avisos.append)
-    assert not vista.iniciar_ferramenta("Mover") and "Selecione" in avisos[-1]
+    # sem seleção, o Mover pede os objetos antes (pedido do Eng. Rodrigo, 24/11/2026 22h39: «a ordem de utilização de
+    # um comando não importa»; antes recusava com «Selecione os objetos antes do comando»); Esc desiste
+    assert vista.iniciar_ferramenta("Mover") and vista._escolha is not None
+    qtbot.keyClick(vista, Qt.Key.Key_Escape)
+    assert vista.ferramenta is None and vista._escolha is None
     vista.selecionar(["C"])
     assert vista.iniciar_ferramenta("Mover")
     vista.clicar_ponto((4.0, 0.5))
@@ -347,7 +351,8 @@ def test_ferro_aparece_pelo_eixo_com_snap_grips_e_mover(qtbot):
     ref = dv.referencias_do_documento(doc)
     assert (1.0, 0.0) in [tuple(p) for p in ref.pontos]
     v.selecionar(["F"])
-    assert v.vertices_do_grip() == ("F", [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5)])
+    # os vértices e o meio do corpo (o grip que leva a barra na perpendicular, pedido de 26/11/2026)
+    assert v.vertices_do_grip() == ("F", [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5), (0.5, 0.0)])
     v.comando_documento(cd.mover, ["F"], 1.0, 0.0)
     assert doc.objetos[0].ferro.pontos[0] == (1.0, 0.0)
     v.desfazer()

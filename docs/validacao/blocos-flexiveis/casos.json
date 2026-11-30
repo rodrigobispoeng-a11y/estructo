@@ -408,7 +408,7 @@
      }
     }
    },
-   "modulo_kPa": 26838405.31775314,
+   "modulo_kPa": 26838405.317753144,
    "nu": 0.2,
    "malha_passo_m": 0.1,
    "secoes": [
@@ -570,7 +570,7 @@
      }
     }
    },
-   "modulo_kPa": 26838405.31775314,
+   "modulo_kPa": 26838405.317753144,
    "nu": 0.2,
    "malha_passo_m": 0.1,
    "secoes": [
@@ -732,7 +732,7 @@
      }
     }
    },
-   "modulo_kPa": 26838405.31775314,
+   "modulo_kPa": 26838405.317753144,
    "nu": 0.2,
    "malha_passo_m": 0.1,
    "secoes": [
@@ -925,7 +925,7 @@
      }
     }
    },
-   "modulo_kPa": 26838405.31775314,
+   "modulo_kPa": 26838405.317753144,
    "nu": 0.2,
    "malha_passo_m": 0.2,
    "secoes": [
@@ -1721,7 +1721,7 @@
      }
     }
    },
-   "modulo_kPa": 29402916.522005092,
+   "modulo_kPa": 29402916.522005096,
    "nu": 0.2,
    "malha_passo_m": 0.2,
    "secoes": [
@@ -1865,7 +1865,7 @@
      }
     }
    },
-   "modulo_kPa": 26838405.31775314,
+   "modulo_kPa": 26838405.317753144,
    "nu": 0.2,
    "malha_passo_m": 0.1,
    "secoes": [
@@ -1882,6 +1882,559 @@
     {
      "eixo": "x",
      "posicao_m": 0.15,
+     "faixa_m": null
+    }
+   ],
+   "referencia": null
+  },
+  {
+   "id": "VF-09",
+   "descricao": "3 pilares em linha, 8 estacas 4 × 2, bloco de 0,70 m (flexível), cargas desiguais e momento",
+   "bloco": {
+    "id": "VF-09",
+    "contorno_m": [
+     [
+      -2.75,
+      -0.95
+     ],
+     [
+      2.75,
+      -0.95
+     ],
+     [
+      2.75,
+      0.95
+     ],
+     [
+      -2.75,
+      0.95
+     ]
+    ],
+    "altura_m": 0.7,
+    "fck_MPa": 30.0,
+    "fyk_MPa": 500.0,
+    "cobrimento_m": 0.05,
+    "embutimento_m": 0.0,
+    "gama_kN_m3": 25.0,
+    "estacas": [
+     {
+      "id": "E1",
+      "x": -2.4,
+      "y": -0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E2",
+      "x": -0.8,
+      "y": -0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E3",
+      "x": 0.8,
+      "y": -0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E4",
+      "x": 2.4,
+      "y": -0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E5",
+      "x": -2.4,
+      "y": 0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E6",
+      "x": -0.8,
+      "y": 0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E7",
+      "x": 0.8,
+      "y": 0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E8",
+      "x": 2.4,
+      "y": 0.6,
+      "diametro_m": 0.4,
+      "secao_m": null,
+      "k_axial_kN_m": 300000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     }
+    ],
+    "pilares": [
+     {
+      "id": "P1",
+      "x": -1.6,
+      "y": 0.0,
+      "contorno_m": [
+       [
+        -1.8,
+        -0.125
+       ],
+       [
+        -1.4000000000000001,
+        -0.125
+       ],
+       [
+        -1.4000000000000001,
+        0.125
+       ],
+       [
+        -1.8,
+        0.125
+       ]
+      ]
+     },
+     {
+      "id": "P2",
+      "x": 0.0,
+      "y": 0.0,
+      "contorno_m": [
+       [
+        -0.2,
+        -0.125
+       ],
+       [
+        0.2,
+        -0.125
+       ],
+       [
+        0.2,
+        0.125
+       ],
+       [
+        -0.2,
+        0.125
+       ]
+      ]
+     },
+     {
+      "id": "P3",
+      "x": 1.6,
+      "y": 0.0,
+      "contorno_m": [
+       [
+        1.4000000000000001,
+        -0.125
+       ],
+       [
+        1.8,
+        -0.125
+       ],
+       [
+        1.8,
+        0.125
+       ],
+       [
+        1.4000000000000001,
+        0.125
+       ]
+      ]
+     }
+    ]
+   },
+   "carga": {
+    "nome": "ELU",
+    "peso_proprio": true,
+    "fator_peso_proprio": 1.0,
+    "pilares": {
+     "P1": {
+      "N": 900.0,
+      "Vx": 0.0,
+      "Vy": 0.0,
+      "Mx": 0.0,
+      "My": 0.0,
+      "T": 0.0
+     },
+     "P2": {
+      "N": 1600.0,
+      "Vx": 0.0,
+      "Vy": 0.0,
+      "Mx": 0.0,
+      "My": 120.0,
+      "T": 0.0
+     },
+     "P3": {
+      "N": 600.0,
+      "Vx": 0.0,
+      "Vy": 0.0,
+      "Mx": 40.0,
+      "My": 0.0,
+      "T": 0.0
+     }
+    }
+   },
+   "modulo_kPa": 26838405.317753144,
+   "nu": 0.2,
+   "malha_passo_m": 0.1,
+   "secoes": [
+    {
+     "eixo": "x",
+     "posicao_m": -0.8,
+     "faixa_m": null
+    },
+    {
+     "eixo": "x",
+     "posicao_m": 0.0,
+     "faixa_m": null
+    },
+    {
+     "eixo": "x",
+     "posicao_m": 0.8,
+     "faixa_m": null
+    },
+    {
+     "eixo": "x",
+     "posicao_m": 1.25,
+     "faixa_m": null
+    }
+   ],
+   "referencia": null
+  },
+  {
+   "id": "VF-10",
+   "descricao": "4 pilares 30 × 60 em retângulo, 12 estacas 4 × 3, vento em x (Vx e My em todos)",
+   "bloco": {
+    "id": "VF-10",
+    "contorno_m": [
+     [
+      -2.7,
+      -1.95
+     ],
+     [
+      2.7,
+      -1.95
+     ],
+     [
+      2.7,
+      1.95
+     ],
+     [
+      -2.7,
+      1.95
+     ]
+    ],
+    "altura_m": 1.0,
+    "fck_MPa": 35.0,
+    "fyk_MPa": 500.0,
+    "cobrimento_m": 0.05,
+    "embutimento_m": 0.0,
+    "gama_kN_m3": 25.0,
+    "estacas": [
+     {
+      "id": "E1",
+      "x": -2.25,
+      "y": -1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E2",
+      "x": -0.75,
+      "y": -1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E3",
+      "x": 0.75,
+      "y": -1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E4",
+      "x": 2.25,
+      "y": -1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E5",
+      "x": -2.25,
+      "y": 0.0,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E6",
+      "x": -0.75,
+      "y": 0.0,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E7",
+      "x": 0.75,
+      "y": 0.0,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E8",
+      "x": 2.25,
+      "y": 0.0,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E9",
+      "x": -2.25,
+      "y": 1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E10",
+      "x": -0.75,
+      "y": 1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E11",
+      "x": 0.75,
+      "y": 1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     },
+     {
+      "id": "E12",
+      "x": 2.25,
+      "y": 1.5,
+      "diametro_m": 0.5,
+      "secao_m": null,
+      "k_axial_kN_m": 400000.0,
+      "k_rotacao_kNm_rad": null,
+      "k_transversal_kN_m": null
+     }
+    ],
+    "pilares": [
+     {
+      "id": "P1",
+      "x": -1.5,
+      "y": -0.75,
+      "contorno_m": [
+       [
+        -1.65,
+        -1.05
+       ],
+       [
+        -1.35,
+        -1.05
+       ],
+       [
+        -1.35,
+        -0.45
+       ],
+       [
+        -1.65,
+        -0.45
+       ]
+      ]
+     },
+     {
+      "id": "P2",
+      "x": 1.5,
+      "y": -0.75,
+      "contorno_m": [
+       [
+        1.35,
+        -1.05
+       ],
+       [
+        1.65,
+        -1.05
+       ],
+       [
+        1.65,
+        -0.45
+       ],
+       [
+        1.35,
+        -0.45
+       ]
+      ]
+     },
+     {
+      "id": "P3",
+      "x": 1.5,
+      "y": 0.75,
+      "contorno_m": [
+       [
+        1.35,
+        0.45
+       ],
+       [
+        1.65,
+        0.45
+       ],
+       [
+        1.65,
+        1.05
+       ],
+       [
+        1.35,
+        1.05
+       ]
+      ]
+     },
+     {
+      "id": "P4",
+      "x": -1.5,
+      "y": 0.75,
+      "contorno_m": [
+       [
+        -1.65,
+        0.45
+       ],
+       [
+        -1.35,
+        0.45
+       ],
+       [
+        -1.35,
+        1.05
+       ],
+       [
+        -1.65,
+        1.05
+       ]
+      ]
+     }
+    ]
+   },
+   "carga": {
+    "nome": "ELU",
+    "peso_proprio": true,
+    "fator_peso_proprio": 1.0,
+    "pilares": {
+     "P1": {
+      "N": 1400.0,
+      "Vx": 40.0,
+      "Vy": 0.0,
+      "Mx": 0.0,
+      "My": 90.0,
+      "T": 0.0
+     },
+     "P2": {
+      "N": 1800.0,
+      "Vx": 40.0,
+      "Vy": 0.0,
+      "Mx": 0.0,
+      "My": 90.0,
+      "T": 0.0
+     },
+     "P3": {
+      "N": 1700.0,
+      "Vx": 40.0,
+      "Vy": 0.0,
+      "Mx": 0.0,
+      "My": 90.0,
+      "T": 0.0
+     },
+     "P4": {
+      "N": 1300.0,
+      "Vx": 40.0,
+      "Vy": 0.0,
+      "Mx": 0.0,
+      "My": 90.0,
+      "T": 0.0
+     }
+    }
+   },
+   "modulo_kPa": 29402916.522005096,
+   "nu": 0.2,
+   "malha_passo_m": 0.2,
+   "secoes": [
+    {
+     "eixo": "x",
+     "posicao_m": 0.0,
+     "faixa_m": null
+    },
+    {
+     "eixo": "y",
+     "posicao_m": 0.0,
+     "faixa_m": null
+    },
+    {
+     "eixo": "x",
+     "posicao_m": -0.75,
+     "faixa_m": null
+    },
+    {
+     "eixo": "y",
+     "posicao_m": -0.75,
      "faixa_m": null
     }
    ],

@@ -801,7 +801,7 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
-    if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades"):   # 20/11/2026: pilar Em T tirante pela barra
+    if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades", "pilar_mola_base"):   # 20/11/2026: pilar Em T tirante pela barra
         from PySide6.QtWidgets import QApplication
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]
@@ -816,10 +816,12 @@ def criar(nome: str):
         campos["forma"].definir_valor("Em T")
         campos["trabalho"].definir_valor("Só tração (tirante)")
         x, y = 4.2, 2.6
-        if nome == "pilar_em_t_propriedades":
+        if nome in ("pilar_em_t_propriedades", "pilar_mola_base"):
             planta.ponto_escolhido((x, y))
             planta.cancelar()
             janela._selecionar_do_3d({e.pilares[-1].id})
+        if nome == "pilar_mola_base":           # S.11h: grupo Pórtico do pilar com a mola de giro da base
+            janela.inspector.focar_grupos(["Pórtico"])
         planta.enquadrar()
         for _ in range(5):
             planta.zoom_em(planta.canvas.mapFromScene(x, y), 1.25)
@@ -893,7 +895,9 @@ def criar(nome: str):
                    (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
         nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
                                faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
-        doc = bdz.documento(bl, arb.armar(bl, nec, arb.Parametros()))
+        # D-384: folgas ligadas por padrão (23/11/2026); ESTRUCTO_BLOCO_FOLGAS=0 mostra o modelo do escritório
+        doc = bdz.documento(bl, arb.armar(bl, nec, arb.Parametros(
+            folgas_3d=os.environ.get("ESTRUCTO_BLOCO_FOLGAS", "1") == "1")))
         ed = JanelaDocumentoProjeto(doc)
         ed.resize(1500, 950)
         ed.show()
@@ -956,6 +960,93 @@ def criar(nome: str):
         pos = tuple(a + 1.6 * (p - a) for p, a in zip(cam.posicao, cam.alvo))
         tela.vista.cena.camera = _rep(cam, posicao=pos)
         tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
+    if nome.startswith("armaduras_3d_viga"):     # frente «Detalhe de armadura em 3D» (23/11/2026): viga CA realista
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import viga_desenho as _vd
+        from estructo.colisao import colocacao as _co
+        from estructo.vigas import armacao as _am
+        from estructo.vigas import dimensionamento as _dm
+        from estructo.vigas.esforcos import DIGITADO, EsforcoViga
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from tests.test_vigas_v6_armacao import _dois_vaos, _par, _viga
+        caso = os.environ.get("ESTRUCTO_VIGA_3D", "continua")
+        if caso == "6ramos":
+            from tests.test_vigas_ramos_estribos import _caso as _c6
+            res, arm = _c6(120.0)
+        elif caso == "torcao":
+            from tests.test_vigas_torcao_detalhe import _caso as _ct
+            res, arm = _ct()
+        else:
+            res = _dm.dimensionar_viga(_viga([0.0, 5.0, 10.0]), EsforcoViga("V1", DIGITADO, (_dois_vaos(24.0, 5.0),)),
+                                       _par())
+            arm = _am.armar_viga(res)
+        c = _co.do_documento(_vd.documento(res, arm, "V1"))
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="V1", contatos=c.contatos, pecas=c.pecas, nos=c.nos)
+        tela.resize(1500, 900)
+        tela.show()
+        if os.environ.get("ESTRUCTO_3D_COR") == "bitola":
+            tela.cor.setCurrentIndex(tela.cor.findData("bitola"))
+        if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":
+            tela.grupos_vista["concreto"][0].setChecked(False)
+        acao = os.environ.get("ESTRUCTO_3D_ACAO", "")
+        if acao == "secao":
+            tela.criar_secao(float(os.environ.get("ESTRUCTO_3D_POS", "2.5")), float(os.environ.get("ESTRUCTO_3D_ESP", "0.04")))
+        elif acao == "elevacao":
+            tela.elevacao()
+            tela.vista.enquadrar()
+        elif acao == "no":
+            tela.modo.setCurrentIndex(tela.modo.findData("nos"))
+            tela.escolha_no.setCurrentIndex(int(os.environ.get("ESTRUCTO_3D_NO", "1")))
+        else:
+            tela.vista.vista_padrao("iso")
+            tela.vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")         # "x,y,z;dx,dy,dz": câmera perto de um ponto
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a,
+                                          posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
+    if nome == "armaduras_3d_cortina":                 # P.6h8e: o trecho da cortina atirantada (caso C12) montado no 3D
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import detalhar as _dtl
+        from estructo.colisao import colocacao as _co
+        from estructo.modelo import comandos as _cm
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_cortina_p6h8 import _caso_com_lajes
+        _proj, ed, _c = _caso_com_lajes()
+        _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        parte = os.environ.get("ESTRUCTO_3D_DOC", "ESTACAS")
+        doc = next(d for d in ed.documentos if parte in d.nome)
+        c = _co.do_documento(doc, inicio=float(os.environ.get("ESTRUCTO_3D_INICIO", "0")))
+
+        def _deslocar(x0, doc=doc):
+            k = _co.do_documento(doc, inicio=x0)
+            return k.barras, k.hospedeiros, k.contatos, k.pecas
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=doc.nome, contatos=c.contatos, pecas=c.pecas,
+                                 nos=c.nos, janela=c.janela, deslocar=_deslocar)
+        tela.resize(1600, 950)
+        tela.show()
+        if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":
+            tela.grupos_vista["concreto"][0].setChecked(False)
+        if os.environ.get("ESTRUCTO_3D_ACAO") == "colisao":
+            tela.ir_para_colisao()
+        else:
+            tela.vista.vista_padrao("iso")
+            tela.vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a,
+                                          posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
         return tela
     if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
@@ -1091,6 +1182,50 @@ def criar(nome: str):
         if nome == "armaduras_3d_ir":
             tela.ir_para_colisao()
         return tela
+    if nome in ("d798_v209_planta", "d798_v209_3d"):   # D-798: V209 do Guilherme-Anna com o desnível do S1
+        # a pasta do TQS não vai para o repositório: ESTRUCTO_PASTA_TQS aponta a cópia de trabalho
+        from estructo.geometria import recorte_malha as rm
+        from estructo.modelo import Obra, Projeto
+        from estructo.tqs import edificio_pasta as ep
+        from estructo_ui.janela_principal import JanelaPrincipal
+        recortar = rm.recortar_solido
+
+        def _recortar(p, cortadores):         # pendência antiga do Guilherme-Anna (escada E1 não recorta no 3D)
+            try:
+                return recortar(p, cortadores)
+            except ValueError:
+                return p
+        rm.recortar_solido = _recortar
+        e, _avisos = ep.importar(ep.ler_pasta(os.environ["ESTRUCTO_PASTA_TQS"]), 25.0)
+        alvo = next(p for p in e.pavimentos if p.nome == "02-TERREO")
+        if nome == "d798_v209_3d":
+            from estructo.cena3d import Camera
+            from estructo_ui.vista3d.janela import JanelaVista3D
+            janela = JanelaVista3D(e, alvo.id, False)
+            janela.resize(1400, 850)
+            vista = janela.vista
+            z = next(i.cota for i in e.instancias() if i.pavimento_id == alvo.id)
+            vista.cena.definir_modo("isolado", alvo.id)
+            vista.cena.camera = Camera((1.0, 17.26, z - 0.3), (3.6, 19.9, z + 0.9), (0.0, 0.0, 1.0), False)
+            vista.renderer.definir_camera(vista.cena.camera)
+            vista.desenhar()
+            return janela
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        janela.definir_projeto(Projeto(obra=Obra("Guilherme-Anna (conferência)", autores=["Eng. Rodrigo"]),
+                                       edificios=[e]))
+        janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+        combo = janela.barra_topo.pavimento
+        combo.setCurrentIndex(combo.findData(alvo.id))
+        janela.definir_arranjo("Planta")
+        janela.abrir_editor(janela.vista_principal.alvo)
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        janela.show()
+        from PySide6.QtWidgets import QApplication as _App
+        _App.instance().processEvents()
+        planta.enquadrar(caixa=(-0.6, 14.8, 11.4, 19.6))
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "vista3d_secao":                  # I.6c: caixa de corte com as seções cheias e hachuradas
         from estructo.cena3d import Camera
         janela = criar("exemplo_3d")
@@ -1130,6 +1265,58 @@ def criar(nome: str):
         caixa.abas.setCurrentIndex(1)
         janela.hide()
         return caixa
+    if nome.startswith("vista3d_trimble"):       # VIS-T1: janela no layout do Trimble Connect, edifício-modelo
+        import os as _os
+        from estructo.modelo import arquivo
+        from estructo_ui.vista3d.janela import JanelaVista3D
+        origem = _os.environ.get("ESTRUCTO_EDIFICIO") or "exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO
+        projeto = arquivo.abrir(origem)
+        janela = JanelaVista3D(projeto.edificios[0])
+        janela.resize(1568, 698)
+        v = janela.vista
+        janela.vista_padrao(None)
+        caso = nome.removeprefix("vista3d_trimble").lstrip("_")
+        if caso == "selecao":
+            pilar = projeto.edificios[0].pilares[len(projeto.edificios[0].pilares) // 2]
+            v.selecionar([pilar.id])
+        elif caso == "frontal":
+            janela.vista_padrao((0, -1, 0))
+        elif caso == "corte":                    # seção cheia (pedido de 27/11: sólida, não casca como no Trimble)
+            c = v.cena.caixa()
+            v.ajustar_caixa_corte(((c[0] + c[3]) / 2, c[1] + 0.35 * (c[4] - c[1]), c[2] - 0.5),
+                                  (c[3] + 0.5, c[4] + 0.5, c[2] + 0.62 * (c[5] - c[2])))
+            cam = v.renderer.ren.GetActiveCamera()
+            cam.SetFocalPoint((c[0] + c[3]) / 2, c[1] + 0.6 * (c[4] - c[1]), c[2] + 0.45 * (c[5] - c[2]))
+            cam.Dolly(2.6)
+            v.renderer.ren.ResetCameraClippingRange()
+        elif caso in ("corte_livre", "caixas"):  # 28/11/2026: caixa de corte livre, girada 30° em planta
+            import math as _m
+            c = v.cena.caixa()
+            a = _m.radians(30.0)
+            eixos = ((_m.cos(a), _m.sin(a), 0.0), (-_m.sin(a), _m.cos(a), 0.0), (0.0, 0.0, 1.0))
+            cx, cy = (c[0] + c[3]) / 2, (c[1] + c[4]) / 2
+            cu, cv = cx * eixos[0][0] + cy * eixos[0][1], cx * eixos[1][0] + cy * eixos[1][1]
+            lu, lv = 0.32 * (c[3] - c[0]), 0.30 * (c[4] - c[1])
+            v.ajustar_caixa_corte((cu - lu, cv - lv, c[2] - 0.5), (cu + lu, cv + lv, c[2] + 0.55 * (c[5] - c[2])),
+                                  livre=True, eixos=eixos)
+            if caso == "caixas":                 # painel «Caixas de corte» com duas caixas salvas
+                janela.salvar_caixa("Centro girado 30°")
+                janela.caixas_corte[-1].na_prancha = True
+                v.ajustar_caixa_corte((c[0] - 0.5, c[1] - 0.5, c[2] - 0.5), (c[3] + 0.5, c[4] + 0.5, c[2] + 3.5))
+                janela.salvar_caixa("Térreo inteiro")
+                janela.caixas_corte[-1].na_prancha = False
+                janela.caixas.montar()
+                janela.acoes_trilho["caixas"].trigger()
+                janela.ligar_caixa(janela.caixas_corte[0].id)
+                janela.caixas.lista.setCurrentRow(0)
+            if _os.environ.get("ESTRUCTO_CAIXA_TOPO"):
+                janela.vista_padrao((0, 0, 1))
+            cam = v.renderer.ren.GetActiveCamera()
+            cam.SetFocalPoint(cx, cy, c[2] + 0.3 * (c[5] - c[2]))
+            cam.Dolly(1.7)
+            v.renderer.ren.ResetCameraClippingRange()
+        v.desenhar()
+        return janela
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
         janela = criar("vista3d")
         e = janela.projeto.edificios[0]
@@ -1588,6 +1775,27 @@ def main() -> None:
         # Q.8a e U.12a: vistas 3D (bloco, interação do pilar) desenhadas fora da tela pelo VTK, coladas na posição
         from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
         from PySide6.QtGui import QPainter as _Pintor
+        from estructo_ui.vista3d.widget import Vista3D as _V3
+        for v3 in ([tela] if isinstance(tela, _V3) else []) + tela.findChildren(_V3):
+            # 23/11/2026: a vista 3D comum (ferros em 3D) também, pelo quadro fora da tela do VTK
+            if v3.na_tela or not v3.isVisibleTo(tela) and v3 is not tela:
+                continue
+            from estructo_ui.blocos.vista3d_bloco import Vista3DBloco as _B
+            # 28/11/2026: a vista no estilo do Trimble sai com o antisserrilhado da tela (MSAA 8, Vista3D na tela), para
+            # a comparação lado a lado mostrar as arestas como o Eng. Rodrigo as vê
+            v3.janela.SetMultiSamples(8 if getattr(v3.renderer, "aparencia_trimble", False) else 0)
+            quadro = _B.imagem(type("J", (), {"janela": v3.janela})(), v3.width(), v3.height())
+            pintor = _Pintor(imagem)
+            pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), quadro)
+            # 28/11/2026: barras flutuantes por cima do VTK (janela nativa própria, como a barra da seleção no estilo
+            # do Trimble) entram por cima do quadro, na posição em que aparecem
+            from PySide6.QtCore import Qt as _Qt
+            from PySide6.QtWidgets import QWidget as _W
+            for filho in v3.findChildren(_W):
+                if filho.testAttribute(_Qt.WidgetAttribute.WA_NativeWindow) and filho.isVisible() \
+                        and filho.objectName().startswith("tc_"):
+                    pintor.drawPixmap(filho.mapTo(tela, filho.rect().topLeft()), filho.grab())
+            pintor.end()
         for v3 in tela.findChildren(Vista3DBloco):
             if not v3.isVisibleTo(tela):              # U.12f2: vista 3D em aba escondida não entra na captura
                 continue

@@ -53,22 +53,25 @@ def janela(qtbot):
 
 def test_calcular_e_abrir_no_editor(janela):
     """Sem cálculo: armadura de partida. Depois de Calcular sapata (ELU1 = 1,4·714,3 ≈ 1000 kN): Armaduras › Sapata
-    abre com 20 Ø 10 c/ 9,9 cm. Mudou a sapata (h1): o cálculo deixa de valer e volta a de partida."""
+    abre com 13 Ø 12,5 c/ 15,7 cm do motor do SapataCalc (até a revisão de 23/11/2026, 20 Ø 10 c/ 9,9 cm do porte
+    P.6i3d). Mudou a sapata (h1): o cálculo deixa de valer e volta a de partida."""
     j, ed, fund, s = janela
     j._selecionar_do_3d(frozenset({s.id}))
     assert j.armadura_calculada_da_sapata(s) is None
     w = j.calcular_sapata_selecionada({("P1", "G"): Esforcos(N=714.3)})
     assert w is not None and w.resultado.erro is None
-    arm = j.armadura_calculada_da_sapata(s)
-    assert arm["x"].n == 20 and arm["y"].n == 20
+    # revisão de 23/11/2026 (item 1 da fila de otimização, aprovado pelo Eng. Rodrigo): o cálculo da janela é o do
+    # motor do SapataCalc, e a armadura guardada é a envoltória dele (a mesma do processamento global)
+    arm = j.armadura_calculada_da_sapata(s)["malhas"]
+    assert arm["inferior_x"].n == 13 and arm["inferior_y"].n == 13
     w.calcular()                                         # recalcular atualiza pelo sinal
-    assert j.armadura_calculada_da_sapata(s)["x"].n == 20
+    assert j.armadura_calculada_da_sapata(s)["malhas"]["inferior_x"].n == 13
     j._selecao_3d = [s.id]
     assert j.abrir_sapata()
     ed_sap = j._janela_sapata
     m = ed_sap.dados().malhas["inferior_x"]
-    assert (m.phi, m.n) == (10.0, 20) and m.s == pytest.approx(S, abs=1e-4)
-    assert "dimensionada" in ed_sap.windowTitle() and "não dimensionada" not in ed_sap.windowTitle()
+    assert (m.phi, m.n) == (12.5, 13) and m.s == pytest.approx(1.8875 / 12, abs=1e-4)   # espaçamento do SapataCalc
+    assert "armaduras do SapataCalc" in ed_sap.windowTitle() and "não dimensionada" not in ed_sap.windowTitle()
     ed_sap.close()
     p1 = next(p for p in ed.pilares if p.id == "P1")
     p1.lances[0].b = 0.50                                # seção do pilar mudou: o cálculo deixa de valer

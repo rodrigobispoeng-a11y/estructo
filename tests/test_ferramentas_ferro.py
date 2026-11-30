@@ -38,8 +38,12 @@ def test_ferro_reto_vertical_com_ganchos():
 def test_estribo_por_dois_cantos_em_qualquer_ordem():
     doc = dd.DocumentoDesenho()
     _, o = _usar(doc, "Estribo", [(0.2, 0.5), (0.0, 0.0)], bitola=5.0, aco="60A")
+    # desde 24/11/2026 (pedido do Eng. Rodrigo) a ferramenta grava o croqui padrão do escritório no retângulo dos dois
+    # cantos, com o C do estribo real de 20 × 50 declarado
     ref = tf.estribo_retangular(0.2, 0.5, 5.0, "60A")
-    assert _r(o.ferro.pontos) == _r(ref.pontos)
+    xs, ys = [p[0] for p in o.ferro.pontos], [p[1] for p in o.ferro.pontos]
+    assert min(xs) >= -0.02 and max(xs) <= 0.22 and min(ys) >= -0.02 and max(ys) <= 0.7   # ponta do gancho
+    assert o.ferro.esquematico and o.ferro.comprimento_cm == 137 + 2 * 10   # C do estribo real: 20×40 dá 137; 10 cm a mais de altura somam 20
     assert o.ferro.uso == "estribo" and o.ferro.tipo == "estribo"
 
 
@@ -88,8 +92,10 @@ def test_faixa_no_ferro_selecionado():
     _, o = _usar(doc, "Estribo", [(0, 0), (0.2, 0.5)], bitola=5.0, aco="60A")
     _, o = _usar(doc, "Faixa", [(5.0, 0.0), (5.0, 1.44)], selecionados=[o.id], espacamento=0.18)
     assert fdz.quantidade_total(o.ferro) == 9
-    with pytest.raises(cd.ComandoRecusado):
-        fdoc.nova("Faixa").clicar(doc, [], (0, 0))          # sem seleção
+    # sem seleção: faixa vazia, como uma cota (pedido do Eng. Rodrigo, 23/11/2026 12h35; antes recusava)
+    vazia = fdoc.nova("Faixa")
+    vazia.clicar(doc, [], (0, 0))
+    assert cd.pontas_da_faixa_vazia(vazia.clicar(doc, [], (1, 0)).criados[0].objeto) == ((0, 0), (1, 0))
     doc.objetos.append(dd.ObjetoDesenho(primitiva=__import__("estructo.desenho.detalhes_tipicos",
                                                              fromlist=["Primitiva"]).Primitiva("Linha", [(0, 0), (1, 0)])))
     fx = fdoc.nova("Faixa")
@@ -118,4 +124,4 @@ def test_bitola_de_ferro_com_ganchos_nao_se_troca():
     assert next(x for x in doc.objetos if x.id == s.id).ferro.bitola == 20.0
     _, e = _usar(doc, "Estribo", [(2, 0), (2.2, 0.5)], bitola=5.0, aco="60A")
     _, g = _usar(doc, "Grampo", [(3, 0), (3.3, 0)], bitola=6.3)
-    assert e.ferro.ganchos_no_eixo and g.ferro.ganchos_no_eixo
+    assert e.ferro.esquematico and g.ferro.ganchos_no_eixo   # o estribo é o croqui padrão, com o C declarado

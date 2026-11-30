@@ -19,7 +19,8 @@ def _ids(e):
     return {p.nome: p.id for p in e.pavimentos}
 
 
-def _pilar(e, nasce="Fundação", morre="Tipo") -> el.Pilar:
+def _pilar(e, nasce="Fundação", morre="Cobertura") -> el.Pilar:
+    """D-590: o pilar nasce no nível de `nasce` e chega ao de `morre`; cada lance fica na planta a que chega."""
     ids = _ids(e)
     p = el.Pilar("P1", nasce_pavimento_id=ids[nasce], morre_pavimento_id=ids[morre])
     el.sincronizar_lances(e, p)
@@ -36,26 +37,26 @@ def _problemas(e, caminho):
 def test_um_lance_por_planta_entre_nasce_e_morre():
     e = _edificio()
     p = _pilar(e)
-    assert [lc.pavimento_id for lc in p.lances] == [_ids(e)[n] for n in ("Fundação", "Térreo", "Tipo")]
-    p.lances[1].b = 0.30                        # térreo mais largo
-    p.morre_pavimento_id = _ids(e)["Térreo"]    # passa a morrer no térreo
+    assert [lc.pavimento_id for lc in p.lances] == [_ids(e)[n] for n in ("Térreo", "Tipo", "Cobertura")]
+    p.lances[1].b = 0.30                        # lance que chega ao tipo mais largo
+    p.morre_pavimento_id = _ids(e)["Tipo"]      # passa a morrer no tipo
     el.sincronizar_lances(e, p)
-    assert [lc.pavimento_id for lc in p.lances] == [_ids(e)["Fundação"], _ids(e)["Térreo"]]
+    assert [lc.pavimento_id for lc in p.lances] == [_ids(e)["Térreo"], _ids(e)["Tipo"]]
     assert p.lances[1].b == 0.30                # quem fica mantém a seção
     p.morre_pavimento_id = _ids(e)["Cobertura"]
     el.sincronizar_lances(e, p)
-    assert len(p.lances) == 4 and (p.lances[3].b, p.lances[3].h) == (0.30, 0.40)   # copia a de baixo
+    assert len(p.lances) == 3 and (p.lances[2].b, p.lances[2].h) == (0.30, 0.40)   # copia a de baixo
 
 
 def test_escopo_todas_as_plantas_com_a_mesma_secao_ou_so_a_atual():
     e = _edificio()
-    p = _pilar(e)                                # 3 plantas, todas 20×40
-    p.lances[0].h = 0.60                         # fundação diferente: 20×60
+    p = _pilar(e, morre="Tipo")                  # 2 plantas (térreo e tipo), todas 20×40
+    p.lances[0].h = 0.60                         # lance que chega ao térreo diferente: 20×60
     alteradas = el.alterar_secao(p, _ids(e)["Tipo"], b=0.25, escopo="todas")
-    assert alteradas == [_ids(e)["Térreo"], _ids(e)["Tipo"]]            # só as que eram 20×40
-    assert [(lc.b, lc.h) for lc in p.lances] == [(0.20, 0.60), (0.25, 0.40), (0.25, 0.40)]
+    assert alteradas == [_ids(e)["Tipo"]]                               # só as que eram 20×40
+    assert [(lc.b, lc.h) for lc in p.lances] == [(0.20, 0.60), (0.25, 0.40)]
     el.alterar_secao(p, _ids(e)["Tipo"], h=0.50, escopo="atual")
-    assert [(lc.b, lc.h) for lc in p.lances] == [(0.20, 0.60), (0.25, 0.40), (0.25, 0.50)]
+    assert [(lc.b, lc.h) for lc in p.lances] == [(0.20, 0.60), (0.25, 0.50)]
     with pytest.raises(KeyError):
         el.alterar_secao(p, _ids(e)["Cobertura"], b=0.3)                # o pilar não chega lá
     with pytest.raises(ValueError):
@@ -70,8 +71,8 @@ def test_validacao_do_pilar():
     assert _problemas(e, "pilares") == []
     p.morre_pavimento_id = _ids(e)["Fundação"]
     p.nasce_pavimento_id = _ids(e)["Tipo"]
-    assert any("morre abaixo" in x.mensagem for x in _problemas(e, "pilares"))
-    p.nasce_pavimento_id, p.morre_pavimento_id = _ids(e)["Fundação"], _ids(e)["Tipo"]
+    assert any("abaixo" in x.mensagem for x in _problemas(e, "pilares"))
+    p.nasce_pavimento_id, p.morre_pavimento_id = _ids(e)["Fundação"], _ids(e)["Cobertura"]
     p.lances[0].b = 0.0
     p.vinculo = "Elástico contínuo"
     p.fck = 52.0                                  # perfil 2014: sem expressão entre C50 e C55 (D-03)
@@ -124,7 +125,7 @@ def test_duplicar_edificio_religa_as_plantas_do_pilar():
     pc = copia.pilares[0]
     assert pc.id != e.pilares[0].id and copia.pavimentos[2].vigas[0].id != e.pavimentos[2].vigas[0].id
     assert {pc.nasce_pavimento_id, pc.morre_pavimento_id, *(lc.pavimento_id for lc in pc.lances)} <= ids_copia
-    assert el.plantas_do_pilar(copia, pc) == copia.pavimentos[:3]
+    assert el.plantas_do_pilar(copia, pc) == copia.pavimentos[1:]
 
 
 def test_template_nao_leva_elementos(tmp_path):

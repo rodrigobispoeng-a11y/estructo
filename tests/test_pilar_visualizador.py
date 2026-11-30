@@ -122,16 +122,14 @@ def test_superficie_3d_envoltoria_e_combinacao():
     # a curva Mx-My da envoltória (1 ator) vira 3 cortes com preenchimento e contorno (6): + 5
     assert v3.ren.GetViewProps().GetNumberOfItems() == n_env + 5
     v3.imagem(320, 240)
-    # rótulos do cubo só em ASCII (o vtkVectorText descarta o "−" tipográfico e "−Mx" sairia "Mx")
+    # cubo de navegação: o modelo único das janelas 3D (26/11/2026), com os eixos do diagrama nas faces
     from estructo_ui.pilares.superficie3d import CUBO_FACES
-    assert all(t.isascii() for _, t in CUBO_FACES) and len({t for _, t in CUBO_FACES}) == 6
-    cubo_ator = v3.ren_cubo.GetViewProps().GetItemAsObject(0)
-    assert cubo_ator.GetYMinusFaceText() == "-Mx" and cubo_ator.GetXPlusFaceText() == "+My"
-    cam, cubo = v3.ren.GetActiveCamera(), v3.ren_cubo.GetActiveCamera()
+    cubo = v3.cubo_navegacao
+    assert cubo.desenho.rotulos == CUBO_FACES and len(set(CUBO_FACES.values())) == 6
+    assert CUBO_FACES[(0, -1, 0)] == "−Mx" and CUBO_FACES[(1, 0, 0)] == "+My"
+    cam = v3.ren.GetActiveCamera()
     d1 = np.subtract(cam.GetPosition(), cam.GetFocalPoint())
-    d2 = np.subtract(cubo.GetPosition(), cubo.GetFocalPoint())
-    assert np.allclose(d1 / np.linalg.norm(d1), d2 / np.linalg.norm(d2), atol=1e-9)
-
+    assert np.allclose(cubo.base()[2], d1 / np.linalg.norm(d1), atol=1e-9)
 
 def _atores(v3):
     props = v3.ren.GetViewProps()
@@ -146,7 +144,7 @@ def _atores(v3):
 
 def test_malha_da_superficie_e_fundo_seguem_o_tema():
     """Pedido do Eng. Rodrigo (14/11 16h58): linhas da malha da superfície em cinza médio no tema claro e cinza claro
-    no escuro (antes eram brancas); no escuro o fundo da vista acompanha o tema. O cubo segue o ViewCube do AutoCAD (referência do Eng. Rodrigo): cinza, sem o anel de bússola (15/11)."""
+    no escuro (antes eram brancas); no escuro o fundo da vista acompanha o tema. O cubo é o modelo único das janelas 3D (26/11)."""
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     from estructo_ui.pilares.superficie3d import COR_MALHA
@@ -167,6 +165,6 @@ def test_malha_da_superficie_e_fundo_seguem_o_tema():
             assert sup(v3).GetProperty().GetEdgeColor() == pytest.approx(cor)
             fundo = v3.ren.GetBackground()
             assert (sum(fundo) > 2.9) if tema == "claro" else (sum(fundo) < 0.6)
-            assert v3.ren_cubo.GetViewProps().GetNumberOfItems() == 1          # só o cubo (15/11: sem o anel)
+            assert v3.cubo_navegacao.ren_cubo.GetViewProps().GetNumberOfItems() == 1    # só a imagem do cubo
     finally:
         definir_tema("claro")

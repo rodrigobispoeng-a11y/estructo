@@ -20,6 +20,20 @@ def _criar(doc, nome, pontos, **op):
     return doc.objetos[-1].id
 
 
+def _estribo_real(doc, p0, p1, bitola, aco):
+    """O estribo real (eixo com os ganchos de 135°) entre dois cantos: desde 24/11/2026 a ferramenta Estribo grava o
+    croqui padrão do escritório; os grips do estribo real continuam valendo para o que já está no desenho."""
+    from estructo.desenho import tipos_ferro as tf
+    (x0, y0), (x1, y1) = p0, p1
+    xa, ya = min(x0, x1), min(y0, y1)
+    e = tf.estribo_retangular(abs(x1 - x0), abs(y1 - y0), bitola, aco)
+    f = fdz.Ferro(pontos=[(x + xa, y + ya) for x, y in e.pontos], bitola=e.bitola, aco=e.aco, uso="estribo",
+                  pino=e.pino, tipo="estribo", ganchos_no_eixo=True, pontas_gancho=[1, 1])
+    o = dd.ObjetoDesenho(1, ferro=f)
+    doc.objetos.append(o)
+    return o.id
+
+
 def _ferro(doc, ident):
     return next(o for o in doc.objetos if o.id == ident).ferro
 
@@ -55,7 +69,7 @@ def test_gancho_semicircular_e_estribo():
     depois = _ferro(doc, i).pontos
     assert _r(depois[:3]) == _r([(x - 0.5, y) for x, y in antes[:3]]) and depois[3] == antes[3]
     # estribo: os dois ganchos nascem no mesmo canto; mover um dos cantos leva os dois ganchos e as duas cópias dele
-    e = _criar(doc, "Estribo", [(0, 0), (0.2, 0.5)], bitola=5.0, aco="60A")
+    e = _estribo_real(doc, (0, 0), (0.2, 0.5), 5.0, "60A")
     f = _ferro(doc, e)
     n = len(f.pontos)
     assert f.pontas_gancho == [1, 1] and fdz.grupo_do_vertice(f, 1) == [0, 1, n - 2, n - 1]
@@ -77,7 +91,7 @@ def test_gancho_semicircular_e_estribo():
 
 def test_pontas_da_faixa():
     doc = dd.DocumentoDesenho()
-    e = _criar(doc, "Estribo", [(0, 0), (0.2, 0.5)], bitola=5.0, aco="60A")
+    e = _estribo_real(doc, (0, 0), (0.2, 0.5), 5.0, "60A")
     cd.aplicar(doc, cd.editar_ferro(doc, e, faixa=[(1.0, 0.0), (1.0, 1.44), 0.18]))
     f = _ferro(doc, e)
     n = len(f.pontos)
@@ -127,7 +141,7 @@ def test_estribo_canto_vizinho_ao_fecho_mantem_os_ganchos():
     # estribo ø5 CA-60 com ganchos de 135°: puxar o canto de cima à direita (índice 2) gira o lado de cima; o gancho
     # do início gira junto e as duas dobras do fecho continuam de 135° com a ponta de 5 cm
     doc = dd.DocumentoDesenho()
-    e = _criar(doc, "Estribo", [(0, 0), (0.2, 0.5)], bitola=5.0, aco="60A")
+    e = _estribo_real(doc, (0, 0), (0.2, 0.5), 5.0, "60A")
     f = _ferro(doc, e)
     n = len(f.pontos)
     x, y = f.pontos[2]

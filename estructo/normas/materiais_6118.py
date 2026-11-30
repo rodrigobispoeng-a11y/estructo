@@ -22,6 +22,9 @@ FCK_MINIMO, FCK_MAXIMO = 20.0, 90.0     # 8.2.1: classes C20 a C90 (NBR 8953, gr
 # as faixas são fck ≤ 50 MPa e fck > 50 MPa, sem intervalo indefinido.
 FAIXA_INDEFINIDA = (50.0, 55.0)
 PERFIL_2014 = "NBR 6118:2014"
+# Perfil padrão dos projetos (CLAUDE.md: NBR 6118:2023 com a Emenda 1:2026). Os motores portados que não recebem o perfil
+# do edifício usam este (D-570, D-571: a 2023 também acima de C50, decisão do Eng. Rodrigo de 23/11/2026).
+NORMA_PADRAO = "NBR 6118:2023"
 
 
 def perfil_2014(norma: str) -> bool:
@@ -57,10 +60,20 @@ def modulo_tangente_inicial(fck: float, agregado: str = AGREGADO_PADRAO) -> floa
     fck ≤ 50 MPa: Eci = αE · 5600 · √fck
     fck > 50 MPa (2014: C55 a C90): Eci = 21,5·10³ · αE · (fck/10 + 1,25)^(1/3)
     """
-    alfa_e = ALFA_E[agregado]
+    return eci(fck, ALFA_E[agregado])
+
+
+def eci(fck: float, alfa_e: float = 1.0) -> float:
+    """Eci (MPa) com αE numérico, NBR 6118 8.2.8: αE·5600·√fck (fck ≤ 50) ou 21,5·10³·αE·(fck/10 + 1,25)^(1/3).
+    Ponto único para os motores portados que guardam o αE como número (revisão de otimização, item 5)."""
     if fck <= 50.0:
         return alfa_e * 5600.0 * math.sqrt(fck)
     return 21.5e3 * alfa_e * (fck / 10.0 + 1.25) ** (1.0 / 3.0)
+
+
+def ecs(fck: float, alfa_e: float = 1.0) -> float:
+    """Ecs = αi·Eci (MPa), NBR 6118 8.2.8, com αE numérico."""
+    return alfa_i(fck) * eci(fck, alfa_e)
 
 
 def alfa_i(fck: float) -> float:

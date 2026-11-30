@@ -14,13 +14,19 @@ from __future__ import annotations
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSplitter,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+                               QListWidget, QListWidgetItem, QPushButton, QSlider, QSplitter, QVBoxLayout, QWidget)
+
+from estructo.cena3d import CaixaCorte, PlanoCorte
 
 from estructo.colisao import cena as cn
 from estructo.colisao import ocorrencias as oc
 from estructo.colisao import propostas as pr
+from estructo.colisao import propriedades as pp
 from estructo_ui.vista3d.widget import Vista3D
+
+COR_CONCRETO_ESCURO = (0.30, 0.32, 0.35)     # 27/11/2026: concreto no fundo escuro (o cinza claro virava névoa)
+COR_SELECAO_ESCURO = (1.0, 1.0, 1.0)          # seleção no fundo escuro: branca, longe de todas as cores das bitolas
 
 CLASSES = (("", "Todas as classes"), ("C1", "C1 Interpenetração"), ("C2", "C2 Espaçamento"),
            ("C3", "C3 Cobrimento"), ("C4", "C4 Concretagem"), ("C5", "C5 Fora do concreto"),
@@ -37,13 +43,22 @@ class JanelaArmaduras3D(QWidget):
     barrasSelecionadas = Signal(list)       # IDs das barras escolhidas no 3D
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
 
-    def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=()) -> None:
+    def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=(),
+                 pecas=(), nos=(), janela=None, deslocar=None) -> None:
         super().__init__(parent, Qt.WindowType.Window)
+        # P.6h8e (Eng. Rodrigo, 28/11/2026: «mostrar um trecho da cortina com armaduras de cada vez ... como uma caixa
+        # deslizante»): `janela` = {total, comprimento, passo, inicio} e `deslocar(inicio)` → (barras, hospedeiros,
+        # contatos, pecas) do pedaço novo
+        self.janela_cortina = dict(janela) if janela else None
+        self._deslocar = deslocar
         self.setObjectName("janelaArmaduras3d")
         self.setWindowTitle(f"Estructo • Ferros em 3D{' • ' + titulo if titulo else ''}")
         self._aplicar = aplicar
         self.motivo_sem_aceitar = ""          # P.4e3a: desenho de aplicação, corrigido nos dados dela
         self.sessao = pr.SessaoColisao(list(barras), list(hospedeiros), tuple(contatos))
+        self.pecas = list(pecas)              # W.8: sólidos só de vista (ancoragens da protendida), fora da colisão
+        self.nos = list(nos)                  # (nome, mínimo, máximo) das caixas dos nós
+        self.secoes: list[tuple[str, int, float]] = []      # (nome, eixo, posição m) das seções criadas
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         divisor = QSplitter(Qt.Orientation.Horizontal, self)
@@ -52,11 +67,18 @@ class JanelaArmaduras3D(QWidget):
         for acao in (self.vista.acao_em_janela, self.vista.separador_em_janela, self.vista.acao_menu_em_janela):
             acao.setVisible(False)
         self.vista.elementoClicado.connect(self._clicado)
+        if hasattr(self.vista.renderer, "definir_realista"):   # aço com brilho e luz de estúdio (23/11/2026)
+            self.vista.renderer.definir_realista(True)
+            # 27/11/2026 (Eng. Rodrigo): o clique e a pré-seleção atravessam o concreto translúcido até a barra
+            self.vista.renderer.tipos_sem_escolha = frozenset({cn.TIPO_HOSPEDEIRO})
+            self.vista.ligar_preselecao(True)
         divisor.addWidget(self.vista)
 
         painel = QWidget(divisor)
         painel.setObjectName("menuAvisosColisao")
         coluna = QVBoxLayout(painel)
+        coluna.addWidget(self._painel_visualizacao())
+        coluna.addWidget(self._painel_propriedades())
         titulo_lista = QLabel("Avisos de colisão")
         titulo_lista.setObjectName("tituloAvisosColisao")
         titulo_lista.setStyleSheet("font-weight:600;")
@@ -125,7 +147,7 @@ class JanelaArmaduras3D(QWidget):
     def _carregar(self, enquadrar: bool = False) -> None:
         pend = self.sessao.pendentes()
         marcados = [(k, i) for k, (i, _p) in enumerate(pend) if self._mostra(i)]
-        solidos = cn.solidos(self.sessao.barras, self.sessao.hospedeiros)
+        solidos = self.solidos_da_vista()
         for k, item in marcados:                     # o marcador guarda o índice em pendentes()
             m = cn.solidos((), (), [item])[0]
             solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))
@@ -147,8 +169,349 @@ class JanelaArmaduras3D(QWidget):
         else:
             self.vista.desenhar()
 
-    def recarregar(self, barras, hospedeiros=None, contatos=None) -> None:
+    # --- propriedades da barra escolhida (Eng. Rodrigo, 27/11/2026) -------------------------------------------------
+    def _painel_propriedades(self) -> QWidget:
+        caixa = QGroupBox("Propriedades da barra")
+        caixa.setObjectName("propriedadesBarra3d")
+        linha = QVBoxLayout(caixa)
+        self.propriedades = QLabel()
+        self.propriedades.setObjectName("textoPropriedadesBarra3d")
+        self.propriedades.setWordWrap(True)
+        self.propriedades.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        linha.addWidget(self.propriedades)
+        self._mostrar_propriedades([])
+        return caixa
+
+    def _mostrar_propriedades(self, ids) -> None:
+        por_id = {b.id: b for b in self.sessao.barras}
+        barras = [por_id[i] for i in ids if i in por_id]
+        if not barras:
+            self.propriedades.setText("<i>Clique numa barra para ver as propriedades dela "
+                                      "(Ctrl + clique soma à seleção).</i>")
+            return
+        if len({(b.marca, b.elemento) for b in barras}) == 1 and barras[0].marca is not None or len(barras) == 1:
+            # uma posição (a barra clicada, ou a distribuição toda que o editor devolve): as propriedades da barra
+            # clicada e, havendo várias, a quantidade e os totais
+            b = next((x for x in barras if x.id == getattr(self, "_clicada", None)), barras[0])
+            linhas = list(pp.propriedades(b))
+            if len(barras) > 1:
+                n, comp, kg = pp.resumo(barras)
+                linhas += [("Selecionadas", str(n)), ("Comprimento total", f"{comp:.3f} m".replace(".", ",")),
+                           ("Peso total", f"{kg:.2f} kg".replace(".", ","))]
+            linhas.append(("Iguais na vista", str(pp.iguais(b, self.sessao.barras))))
+        else:
+            n, comp, kg = pp.resumo(barras)
+            posicoes = sorted({b.marca for b in barras if b.marca is not None})
+            linhas = [("Barras", str(n)),
+                      ("Posições", ", ".join(f"N{m}" for m in posicoes) or "—"),
+                      ("Comprimento total", f"{comp:.3f} m".replace(".", ",")),
+                      ("Peso total", f"{kg:.2f} kg".replace(".", ","))]
+        self.propriedades.setText("<table cellspacing='0' cellpadding='2'>" + "".join(
+            f"<tr><td style='color:#666;padding-right:10px'>{r}</td><td><b>{v}</b></td></tr>" for r, v in linhas)
+            + "</table>")
+
+    # --- visualização (frente «Detalhe de armadura em 3D», pedidos do Eng. Rodrigo de 23/11/2026) -----------------
+    def _fundo_mudou(self, escuro: bool) -> None:
+        """No escuro, o concreto translúcido claro virava névoa sobre as barras: concreto escuro e seleção branca
+        (o azul da seleção se confundia com o ø6,3)."""
+        self.vista.renderer.cor_selecao = COR_SELECAO_ESCURO if escuro else None
+        self.vista.renderer.definir_selecao(self.vista.renderer.selecao)
+        self.vista.definir_fundo_escuro(escuro)
+        self._carregar()
+
+    def _cor_mudou(self, _i=None) -> None:
+        self.fundo_escuro.setChecked(self.cor.currentData() == "bitola")
+        self._carregar()
+
+    def _painel_visualizacao(self) -> QWidget:
+        caixa = QGroupBox("Visualização")
+        caixa.setObjectName("visualizacaoArmaduras3d")
+        g = QGridLayout(caixa)
+        g.addWidget(QLabel("Modo"), 0, 0)
+        self.modo = QComboBox()
+        self.modo.setObjectName("modoVista3d")
+        for chave, texto in (("completa", "Completa"), ("parcial", "Parcial (caixa no terço do meio)"),
+                             ("nos", "Nós")):
+            self.modo.addItem(texto, chave)
+        self.modo.setItemData(2, "Os nós (apoios) do elemento, um de cada vez", Qt.ItemDataRole.ToolTipRole)
+        self.modo.currentIndexChanged.connect(self._modo_mudou)
+        g.addWidget(self.modo, 0, 1, 1, 2)
+        self.escolha_no = QComboBox()
+        self.escolha_no.setObjectName("noVista3d")
+        for nome, _a, _b in self.nos:
+            self.escolha_no.addItem(nome)
+        self.escolha_no.currentIndexChanged.connect(lambda _i: self._modo_mudou())
+        self.escolha_no.setVisible(False)
+        g.addWidget(self.escolha_no, 1, 1, 1, 2)
+        if not self.nos:
+            self.modo.model().item(2).setEnabled(False)
+        g.addWidget(QLabel("Cor"), 2, 0)
+        self.cor = QComboBox()
+        self.cor.setObjectName("corVista3d")
+        self.cor.addItem("Realista (aço)", "aco")
+        self.cor.addItem("Por bitola", "bitola")
+        self.cor.currentIndexChanged.connect(self._cor_mudou)
+        g.addWidget(self.cor, 2, 1, 1, 2)
+        self.legenda = QLabel("")
+        self.legenda.setObjectName("legendaBitolas")
+        self.legenda.setWordWrap(True)
+        self.legenda.setVisible(False)
+        g.addWidget(self.legenda, 3, 0, 1, 2)
+        # 27/11/2026 (Eng. Rodrigo: «contraste maior ao ver as barras coloridas»): fundo escuro, ligado sozinho ao
+        # passar para a cor por bitola (as cores vivas saltam no escuro, como a tela dos editores); desligável
+        self.fundo_escuro = QCheckBox("Fundo escuro")
+        self.fundo_escuro.setObjectName("fundoEscuroVista3d")
+        self.fundo_escuro.toggled.connect(self._fundo_mudou)
+        g.addWidget(self.fundo_escuro, 3, 2)
+        # visível e transparência por grupo
+        self.grupos_vista: dict[str, tuple[QCheckBox, QSlider]] = {}
+        tem_ativa = any(b.uso == "cordoalha" for b in self.sessao.barras) or bool(self.pecas)
+        linha = 4
+        for chave, texto, opac in (("concreto", "Concreto", 25), ("passiva", "Armadura", 100),
+                                   ("ativa", "Armadura ativa", 100)):
+            if chave == "ativa" and not tem_ativa:
+                continue
+            ver = QCheckBox(texto)
+            ver.setObjectName(f"ver_{chave}")
+            ver.setChecked(True)
+            ver.toggled.connect(lambda _l: self._carregar())
+            barra = QSlider(Qt.Orientation.Horizontal)
+            barra.setObjectName(f"opacidade_{chave}")
+            barra.setRange(5, 100)
+            barra.setValue(opac)
+            barra.setToolTip("Opacidade (%)")
+            barra.valueChanged.connect(lambda _v: self._carregar())
+            g.addWidget(ver, linha, 0)
+            g.addWidget(barra, linha, 1, 1, 2)
+            self.grupos_vista[chave] = (ver, barra)
+            linha += 1
+        # seções, elevação e caixa de vista
+        self.pos_secao = QDoubleSpinBox()
+        self.pos_secao.setObjectName("posicaoSecao3d")
+        self.pos_secao.setDecimals(2)
+        self.pos_secao.setSuffix(" m")
+        self.pos_secao.setRange(-1e4, 1e4)
+        self.pos_secao.setToolTip("Posição da seção ao longo do eixo do elemento")
+        nova = QPushButton("Criar seção")
+        nova.setObjectName("criarSecao3d")
+        nova.setToolTip("Corta uma fatia do elemento na posição dada e olha de frente para ela")
+        nova.clicked.connect(lambda: self.criar_secao(self.pos_secao.value()))
+        g.addWidget(nova, linha, 0)
+        g.addWidget(self.pos_secao, linha, 1, 1, 2)
+        linha += 1
+        self.lista_secoes = QComboBox()
+        self.lista_secoes.setObjectName("secoes3d")
+        self.lista_secoes.setPlaceholderText("Seções criadas")
+        self.lista_secoes.activated.connect(lambda k: self.ir_para_secao(k))
+        g.addWidget(self.lista_secoes, linha, 0, 1, 3)
+        linha += 1
+        elev = QPushButton("Elevação")
+        elev.setObjectName("elevacao3d")
+        elev.setToolTip("Corta no meio da largura e olha de frente, na projeção ortogonal")
+        elev.clicked.connect(self.elevacao)
+        self.botao_caixa = QPushButton("Caixa de vista")
+        self.botao_caixa.setObjectName("caixaVista3d")
+        self.botao_caixa.setCheckable(True)
+        self.botao_caixa.setToolTip("Caixa em volta do elemento; arraste as faces para mostrar só o trecho de dentro")
+        self.botao_caixa.toggled.connect(self.caixa_de_vista)
+        iso = QPushButton("Isométrica")
+        iso.setObjectName("isometrica3d")
+        iso.clicked.connect(self.isometrica)
+        g.addWidget(elev, linha, 0)
+        g.addWidget(self.botao_caixa, linha, 1)
+        g.addWidget(iso, linha, 2)
+        linha += 1
+        self.botao_enquadrar = QPushButton("Enquadrar")         # Eng. Rodrigo, 23/11/2026
+        self.botao_enquadrar.setObjectName("enquadrar3d")
+        self.botao_enquadrar.setToolTip("Enquadra o que está visível, sem mudar a direção da vista")
+        self.botao_enquadrar.clicked.connect(self.enquadrar)
+        g.addWidget(self.botao_enquadrar, linha, 0, 1, 3)
+        linha += 1
+        if self.janela_cortina and self._deslocar is not None:
+            self._caixa_deslizante(g, linha)
+        return caixa
+
+    def _caixa_deslizante(self, g: QGridLayout, linha: int) -> None:
+        """A caixa deslizante da cortina: o pedaço de `comprimento` m anda ao longo dela no passo das estacas; ao soltar
+        a barra, as peças do pedaço novo entram e são verificadas de novo."""
+        j = self.janela_cortina
+        passos = max(0, int(round((j["total"] - j["comprimento"]) / j["passo"])))
+        self.deslizante = QSlider(Qt.Orientation.Horizontal)
+        self.deslizante.setObjectName("caixaDeslizanteCortina")
+        self.deslizante.setRange(0, passos)
+        self.deslizante.setValue(int(round(j["inicio"] / j["passo"])))
+        self.deslizante.setToolTip(f"Desloca o trecho de {j['comprimento']:.2f} m ao longo da cortina, no espaçamento "
+                                   "das estacas".replace(".", ","))
+        self.rotulo_janela = QLabel("")
+        self.rotulo_janela.setObjectName("rotuloCaixaDeslizante")
+        self._rotular_janela(self.deslizante.value())
+        self.deslizante.valueChanged.connect(self._rotular_janela)
+        self.deslizante.sliderReleased.connect(self._deslocar_agora)
+        self.deslizante.valueChanged.connect(lambda _v: None if self.deslizante.isSliderDown()
+                                             else self._deslocar_agora())
+        g.addWidget(QLabel("Trecho"), linha, 0)
+        g.addWidget(self.deslizante, linha, 1, 1, 2)
+        g.addWidget(self.rotulo_janela, linha + 1, 0, 1, 3)
+        self.deslizante.setEnabled(passos > 0)
+
+    def _inicio_do_valor(self, v: int) -> float:
+        j = self.janela_cortina
+        return min(v * j["passo"], j["total"] - j["comprimento"])
+
+    def _rotular_janela(self, v: int) -> None:
+        j = self.janela_cortina
+        x0 = self._inicio_do_valor(v)
+        texto = f"De {x0:.2f} a {x0 + j['comprimento']:.2f} m, de {j['total']:.2f} m da cortina"
+        self.rotulo_janela.setText(texto.replace(".", ","))
+
+    def _deslocar_agora(self) -> None:
+        x0 = self._inicio_do_valor(self.deslizante.value())
+        if abs(x0 - self.janela_cortina["inicio"]) < 1e-9:
+            return
+        self.janela_cortina["inicio"] = x0
+        barras, hosp, contatos, pecas = self._deslocar(x0)
+        self.recarregar(barras, hosp, contatos, pecas)
+        self.vista.enquadrar()
+
+    def enquadrar(self) -> None:
+        self.vista.enquadrar()
+
+    def _visivel(self, chave: str) -> bool:
+        par = self.grupos_vista.get(chave)
+        return par is None or par[0].isChecked()
+
+    def _opacidade(self, chave: str, padrao: float) -> float:
+        par = self.grupos_vista.get(chave)
+        return padrao if par is None else par[1].value() / 100.0
+
+    def solidos_da_vista(self) -> list:
+        """Os sólidos com os grupos ligados (concreto, armadura, armadura ativa), a cor escolhida e a opacidade de
+        cada grupo."""
+        barras = self.sessao.barras
+        ativas = {b.id for b in barras if b.uso == "cordoalha"}
+        por_bitola = self.cor.currentData() == "bitola"
+        if hasattr(self.vista.renderer, "definir_cores_vivas"):
+            self.vista.renderer.definir_cores_vivas(por_bitola)
+        saida = []
+        op_p, op_a = self._opacidade("passiva", 1.0), self._opacidade("ativa", 1.0)
+        for b, x in zip(barras, cn.solidos(barras)):
+            if b.id in ativas:
+                if not self._visivel("ativa"):
+                    continue
+                from estructo.protensao.ancoragem_3d import COR_CAPA     # W.8a: capa de PEAD azul do VigaCalc
+                saida.append(replace(x, cor=cn.cor_da_bitola(b.bitola) if por_bitola else COR_CAPA, opacidade=op_a))
+                continue
+            if not self._visivel("passiva"):
+                continue
+            saida.append(replace(x, cor=cn.cor_da_bitola(b.bitola) if por_bitola else cn.COR_ACO, opacidade=op_p))
+        if self._visivel("concreto"):
+            op_c = self._opacidade("concreto", cn.OPACIDADE_HOSPEDEIRO)
+            escuro = self.fundo_escuro.isChecked()
+            saida += [replace(x, opacidade=op_c, **({"cor": COR_CONCRETO_ESCURO} if escuro and x.cor == cn.COR_HOSPEDEIRO
+                                                   else {})) for x in cn.solidos((), self.sessao.hospedeiros)]
+        if self._visivel("ativa"):
+            saida += [replace(x, opacidade=min(x.opacidade, op_a)) for x in self.pecas]
+        self.legenda.setVisible(por_bitola)
+        if por_bitola:
+            self.legenda.setText("  ".join(
+                f"<span style='color:rgb({int(c[0] * 255)},{int(c[1] * 255)},{int(c[2] * 255)})'>■</span>"
+                f" ø{phi:g}".replace(".", ",") for phi, c in cn.legenda_bitolas(barras)))
+        return saida
+
+    def _eixos(self) -> tuple[int, tuple, tuple]:
+        """(eixo principal, mínimo, máximo) da caixa das barras: o eixo mais longo é o do elemento."""
+        pts = [p for b in self.sessao.barras for p in b.pontos] or [(0.0, 0.0, 0.0)]
+        mn = tuple(min(p[i] for p in pts) for i in range(3))
+        mx = tuple(max(p[i] for p in pts) for i in range(3))
+        i = max(range(3), key=lambda k: mx[k] - mn[k])
+        return i, mn, mx
+
+    def _modo_mudou(self) -> None:
+        modo = self.modo.currentData()
+        self.escolha_no.setVisible(modo == "nos")
+        i, mn, mx = self._eixos()
+        folga = 0.05
+        if modo == "parcial":
+            a = [c - folga for c in mn]
+            b = [c + folga for c in mx]
+            t = (mx[i] - mn[i]) / 3.0
+            a[i], b[i] = mn[i] + t, mx[i] - t
+            self.vista.ajustar_caixa_corte(tuple(a), tuple(b))
+        elif modo == "nos" and self.nos:
+            _nome, a, b = self.nos[max(0, self.escolha_no.currentIndex())]
+            self.vista.ajustar_caixa_corte(a, b)
+            self.vista.enquadrar()
+        else:
+            self.mostrar_tudo()
+
+    def criar_secao(self, posicao: float, espessura: float = 0.04) -> str:
+        """Seção numa posição (m) do eixo do elemento: uma fatia de `espessura` vista de frente, na ortogonal."""
+        i, _mn, _mx = self._eixos()
+        nome = f"S{len(self.secoes) + 1}"
+        self.secoes.append((nome, i, float(posicao)))
+        self.lista_secoes.addItem(f"{nome}: {'XYZ'[i]} = {posicao:.2f} m".replace(".", ","))
+        self.lista_secoes.setCurrentIndex(len(self.secoes) - 1)
+        self.ir_para_secao(len(self.secoes) - 1, espessura)
+        return nome
+
+    def ir_para_secao(self, k: int, espessura: float = 0.04) -> None:
+        if not (0 <= k < len(self.secoes)):
+            return
+        _nome, i, x = self.secoes[k]
+        _i, mn, mx = self._eixos()
+        a = [c - 0.1 for c in mn]
+        b = [c + 0.1 for c in mx]
+        a[i], b[i] = x - espessura / 2.0, x + espessura / 2.0
+        self.vista.ajustar_caixa_corte(tuple(a), tuple(b))
+        self.vista.vista_padrao(("direita", "tras", "topo")[i])
+        self._enquadrar_caixa(tuple(a), tuple(b), i)
+
+    def _enquadrar_caixa(self, a, b, i: int) -> None:
+        """Câmera ortogonal olhando ao longo do eixo `i`, enquadrando a caixa (a, b) com 20 % de folga."""
+        from dataclasses import replace as _rep
+        cam = self.vista.cena.camera
+        alvo = tuple((a[k] + b[k]) / 2.0 for k in range(3))
+        d = [0.0, 0.0, 0.0]
+        d[i] = 1.0
+        dist = 3.0 * max(b[k] - a[k] for k in range(3))
+        lados = [b[k] - a[k] for k in range(3) if k != i]
+        pos = tuple(alvo[k] + dist * d[k] for k in range(3))
+        cima = (0.0, 1.0, 0.0) if i == 2 else (0.0, 0.0, 1.0)
+        cam = _rep(cam, alvo=alvo, posicao=pos, cima=cima, ortogonal=True, escala_ortogonal=1.2 * max(lados))
+        self.vista.cena.camera = cam
+        self.vista.renderer.definir_camera(cam)
+        self.vista.desenhar()
+
+    def elevacao(self) -> None:
+        """Corte no meio da largura (o lado de trás fica) e a vista de frente, ortogonal."""
+        i, mn, mx = self._eixos()
+        self.botao_caixa.blockSignals(True)
+        self.botao_caixa.setChecked(False)
+        self.botao_caixa.blockSignals(False)
+        if self.vista.caixa_corte.isChecked():
+            self.vista.caixa_corte.setChecked(False)
+        meio = tuple((mn[k] + mx[k]) / 2.0 for k in range(3))
+        if i == 1:                                     # elemento ao longo de Y: olha de +X, fica o lado −X
+            self.vista.cena.cortar(PlanoCorte(meio, (-1.0, 0.0, 0.0)))
+            self.vista.vista_padrao("direita")
+        else:                                          # ao longo de X ou de Z: olha de −Y, fica o lado +Y
+            self.vista.cena.cortar(PlanoCorte(meio, (0.0, 1.0, 0.0)))
+            self.vista.vista_padrao("frente")
+
+    def caixa_de_vista(self, ligada: bool) -> None:
+        self.vista.definir_caixa_corte(ligada)
+        if ligada and not self.vista.caixa_corte.isChecked():
+            self.vista.caixa_corte.blockSignals(True)
+            self.vista.caixa_corte.setChecked(True)
+            self.vista.caixa_corte.blockSignals(False)
+
+    def isometrica(self) -> None:
+        self.vista.vista_padrao("iso")
+
+    def recarregar(self, barras, hospedeiros=None, contatos=None, pecas=None) -> None:
         """Barras novas (o documento mudou): verifica de novo; os recusados continuam recusados."""
+        if pecas is not None:
+            self.pecas = list(pecas)
         recusados = set(self.sessao.recusados)
         hosp = self.sessao.hospedeiros if hospedeiros is None else list(hospedeiros)
         cont = self.sessao.contatos if contatos is None else tuple(contatos)
@@ -202,6 +565,7 @@ class JanelaArmaduras3D(QWidget):
         self.vista.renderer.definir_camera(camera)
         self.vista.ajustar_caixa_corte(caixa.minimo, caixa.maximo)
         self.vista.selecionar(cn.barras_do_item(item))
+        self._mostrar_propriedades(list(cn.barras_do_item(item)))
         self.barrasSelecionadas.emit(list(cn.barras_do_item(item)))
 
     def mostrar_tudo(self) -> None:
@@ -244,15 +608,19 @@ class JanelaArmaduras3D(QWidget):
             return
         if ident.startswith(cn.PREFIXO_HOSPEDEIRO):
             ident = ""
+        self._clicada = ident or None
         atuais = set(self.vista.cena.selecao) if aditivo else set()
         ids = sorted(atuais ^ {ident}) if ident else ([] if not aditivo else sorted(atuais))
         self.vista.selecionar(ids)
+        self._mostrar_propriedades(ids)
         self.barrasSelecionadas.emit(ids)
 
     def selecionar_barras(self, ids) -> None:
         """Seleção vinda do 2D: destaca as barras com esses IDs (os que não são barra ficam de fora)."""
         barras = {b.id for b in self.sessao.barras}
-        self.vista.selecionar([i for i in ids if i in barras])
+        escolhidas = [i for i in ids if i in barras]
+        self.vista.selecionar(escolhidas)
+        self._mostrar_propriedades(escolhidas)
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         self.vista.fechar()

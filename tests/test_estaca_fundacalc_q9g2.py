@@ -94,3 +94,14 @@ def test_estacas_do_modelo_um_detalhe_por_grupo_com_os_criterios():
     textos = {o.anotacao.texto for o in docs[0].objetos if o.anotacao is not None}
     assert f"x{n}" in textos and "-12,00m" in textos            # D-255: 12 m sem comprimento na estaca
     assert docs[0].pavimento_id == pav.id
+
+
+def test_estribo_de_5_mm_vai_como_ca60():
+    """Estaca ø30 do Mod-Padrão importado do TQS (24/11/2026): o estribo helicoidal ø5 só existe em CA-60 (NBR 7480);
+    com o aço da estaca (50A) o detalhe era recusado na validação («ø 5.0 não é bitola nominal do 50A»)."""
+    from estructo.desenho import ferros
+    doc, _r, _a = de.documento(de.Estaca(0.30, 12.0), 1)
+    fs = [o.ferro for o in doc.objetos if o.ferro is not None]
+    assert any(abs(f.bitola - 5.0) < 1e-9 for f in fs)
+    assert all(any(abs(f.bitola - b) < 1e-6 for b in ferros.BITOLAS[f.aco]) for f in fs)
+    assert {f.aco for f in fs if abs(f.bitola - 5.0) < 1e-9} == {"60A"}

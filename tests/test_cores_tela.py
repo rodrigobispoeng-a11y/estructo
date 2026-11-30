@@ -50,3 +50,39 @@ def test_muro_de_arrimo_pela_referencia_de_16_11():
     assert ct.texto_da_cota_na_tela("17x12 N6 C/12") == ct.VERDE
     assert ct.texto_da_cota_na_tela("250") == 0
     assert ct.aci_na_tela("viga", "Estribos na seção", "linha") == ct.MAGENTA      # a viga não muda
+
+
+def test_contorno_da_viga_branco_e_traco_da_faixa_verde():
+    """Eng. Rodrigo, 23/11/2026 12h42: o gabarito (a forma do elemento) branco na tela; a impressão não muda. Na viga o
+    contorno está no nível «Contorno, cotas e textos», que antes saía verde pelo «cotas» do nome. O traço de chamada
+    da faixa nesse nível, que passa pela ponta (2; 0) da faixa, segue verde; o que não passa, não."""
+    assert ct.aci_na_tela("viga", "Contorno, cotas e textos", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("viga", "Contorno, cotas e textos", "cota") == ct.VERDE
+    assert ct.traco_de_faixa([(2.0, -0.1), (2.0, 0.1)], [(2.0, 0.0)], 0.025)
+    assert not ct.traco_de_faixa([(2.1, -0.1), (2.1, 0.1)], [(2.0, 0.0)], 0.025)
+
+
+def test_tique_da_cota_cruza_a_linha():
+    """O tique a 45° (0,15 de lado) cruzando a linha de cota em (1; 2) e a chamada vertical que a atravessa: verdes."""
+    assert ct.traco_de_cota([(0.95, 1.95), (1.05, 2.05)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
+    assert ct.traco_de_cota([(1.0, 1.8), (1.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
+    assert not ct.traco_de_cota([(3.0, 1.8), (3.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
+
+
+def test_sapatas_e_blocos_ferro_ciano_em_tudo():
+    """Eng. Rodrigo, 24/11/2026: nas sapatas e nos blocos o ferro sai ciano em tudo (planta, cortes A e B, estribo do
+    corte e croquis); nas vigas e nos pilares o estribo na seção continua magenta."""
+    for nivel in ("Armaduras", "Ferro do estribo no corte", "Barras em planta", "Armaduras: 2º U da pele"):
+        assert ct.aci_na_tela("bloco", nivel, "linha") == ct.CIANO, nivel
+    assert ct.aci_na_tela("bloco", "Armaduras", "ferro") == ct.CIANO
+    assert ct.aci_na_tela("sapata", "Barras na planta e no corte", "linha") == ct.CIANO
+    assert ct.aci_na_tela("sapata", "Ferros", "ferro") == ct.CIANO
+    assert ct.aci_na_tela("pilar", "Estribos e grampos na seção", "linha") == ct.MAGENTA
+
+
+def test_pilar_no_corte_da_sapata_branco():
+    """Eng. Rodrigo, 24/11/2026: o pilar nos cortes da sapata (e da viga alavanca) sai branco, a mesma cor da forma; na
+    planta segue laranja."""
+    assert ct.aci_na_tela("sapata", "Pilar no corte", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("alavanca", "Pilar no corte", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("sapata", "Pilares", "linha") == ct.LARANJA

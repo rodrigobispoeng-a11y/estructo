@@ -1,5 +1,8 @@
 """Nasce / morre pelo esquema dos pavimentos (pedido de 10/11/2026): o clique num andar escolhe a planta em que o pilar
-nasce e o seguinte a planta em que morre; os lances acompanham (um por planta do trecho); um Ctrl+Z desfaz."""
+nasce e o seguinte a planta em que morre; os lances acompanham (um por planta do trecho); um Ctrl+Z desfaz.
+
+Convenção do TQS (D-590, 27/11/2026): o clique escolhe a planta da linha de nível mais próxima; o pilar nasce no nível
+do Nasce e morre no nível do Morre, onde o último lance chega; cada lance fica na planta a que chega."""
 from PySide6.QtCore import QPointF
 
 from estructo.modelo.elementos import plantas_do_pilar
@@ -14,7 +17,8 @@ def _clicar_no_andar(janela_nm, pavimento_id):
     esquema = janela_nm.esquema
     esquema.resize(400, 600)
     a = next(a for a in esquema.geometria().andares if a.pavimento_id == pavimento_id)
-    janela_nm.clicar_andar(esquema.andar_no_ponto(QPointF(a.retangulo.center())))
+    # logo acima da linha do nível, onde fica o nome dele
+    janela_nm.clicar_andar(esquema.andar_no_ponto(QPointF(a.retangulo.center().x(), a.retangulo.bottom() - 2)))
 
 
 def test_nasce_morre_pelo_esquema_com_desfazer(janela_planta):  # noqa: F811
@@ -25,13 +29,15 @@ def test_nasce_morre_pelo_esquema_com_desfazer(janela_planta):  # noqa: F811
     assert len(plantas) >= 3
     antes = (p1.nasce_pavimento_id, p1.morre_pavimento_id, len(p1.lances))
     janela._selecionar_do_3d(frozenset({p1.id, p2.id}))
-    nasce, morre = plantas[1].id, plantas[-2].id          # do 2º piso de baixo ao penúltimo
+    nasce, morre = plantas[1].id, plantas[-1].id          # do 2º piso de baixo ao último
 
     def escolher(j):
         assert j.esquema.edificio is ed
-        _clicar_no_andar(j, nasce)                         # 1º clique: nasce; a vez passa ao morre
+        _clicar_no_andar(j, plantas[1].id)                 # o nível do 2º piso: nasce nele; a vez passa ao morre
         assert j.opcao_morre.isChecked()
-        _clicar_no_andar(j, morre)
+        assert j.nasce.currentData() == nasce
+        _clicar_no_andar(j, plantas[-1].id)                # o nível do último piso: o pilar chega nele
+        assert j.morre.currentData() == morre
         assert j.escolha() == (nasce, morre)
         n = len(j.esquema.plantas_do_trecho())
         assert n == len(plantas) - 2 and j.botoes.button(j.botoes.StandardButton.Ok).isEnabled()
@@ -58,7 +64,7 @@ def test_morre_abaixo_de_nasce_nao_aceita(janela_planta):  # noqa: F811
         j._colocar(j.nasce, plantas[-1].id)
         j._colocar(j.morre, plantas[0].id)
         assert not j.botoes.button(j.botoes.StandardButton.Ok).isEnabled()
-        assert "abaixo" in j.aviso.text()
+        assert "acima" in j.aviso.text()
         return False                                       # cancelado
     assert not janela.nascer_morrer(invertido)
     janela._selecionar_do_3d(frozenset())

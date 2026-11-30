@@ -75,7 +75,8 @@ def test_barra_agrupada(vista):
     assert vis == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor", "", "Estilos de visualização…"]
     assert [a.text() for a in vista.corte.menu().actions()] == [       # planos pré-definidos desde 10/11/2026
         "Plano de corte em Z", "Plano de corte em X", "Plano de corte em Y", "Plano de corte livre",
-        "Concluir plano (Enter)", "Excluir plano (Delete no ícone)", "Caixa de corte", "Corte da planta"]
+        "Concluir plano (Enter)", "Excluir plano (Delete no ícone)", "Caixa de corte",
+        "Caixa de corte livre (2 cliques)", "Corte da planta"]                  # caixa livre: 28/11/2026
 
 
 def test_diferenca_desfazer_e_refazer_atualizam_so_o_lote(vista):
@@ -183,7 +184,7 @@ def test_configuracao_que_muda_cota_remonta_o_3d_sem_mexer_na_camera(qtbot):
     from estructo_ui.desfazer import AlterarValor
     janela, e = _janela_com_edificio(qtbot)
     vista = janela.vista_principal.vista3d
-    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[-1]
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
     viga = tipo.vigas[0]
     z1 = max(p.z1 for p in vista.cena.por_elemento[viga.id])
     cam = vista.renderer.camera()
@@ -260,18 +261,23 @@ def test_clique_no_3d_seleciona_na_arvore_e_no_inspector_e_ctrl_soma(qtbot):
     pilar = e.pilares[0]
     tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
     viga = tipo.vigas[0]
+    from estructo.cena3d import elemento_da_chave
     with qtbot.waitSignal(vista.elementoClicado) as sinal:
         vista.clicar(*_tela(vista, (1.0, 2.0, 0.0)))
-    assert sinal.args == [pilar.id, False]
+    # 28/11/2026 (Eng. Rodrigo, «uma repetição, como o Trimble»): o pilar tem um lance por pavimento e o clique escolhe
+    # o lance visto (a peça); a árvore e o inspector recebem o pilar
+    lance = sinal.args[0]
+    assert elemento_da_chave(lance) == pilar.id and lance != pilar.id and sinal.args[1] is False
     assert _selecionados_na_arvore(janela) == ["pilar"]
-    assert vista.cena.selecao == {pilar.id}
+    assert vista.cena.selecao == {lance}
     assert janela.inspector.objetos and janela.inspector.objetos[0].pilar is pilar
     assert vista.cena.edificio is e and vista.isVisibleTo(janela.vista_principal)     # a vista não troca
     vista.clicar(*_tela(vista, (4.03, 1.5, 0.0)), True)                                 # Ctrl + clique na viga
     assert _selecionados_na_arvore(janela) == ["pilar", "viga"]
-    assert vista.cena.selecao == {pilar.id, viga.id}
+    assert {elemento_da_chave(k) for k in vista.cena.selecao} == {pilar.id, viga.id} and lance in vista.cena.selecao
     vista.clicar(*_tela(vista, (1.0, 2.0, 0.0)), True)                                  # Ctrl de novo tira
-    assert _selecionados_na_arvore(janela) == ["viga"] and vista.cena.selecao == {viga.id}
+    assert _selecionados_na_arvore(janela) == ["viga"]
+    assert {elemento_da_chave(k) for k in vista.cena.selecao} == {viga.id}
     # laje não tem nó na árvore: fica selecionada no 3D e o inspector mostra as propriedades dela (J.3)
     laje = e.pavimentos[0].lajes[0]
     vista.clicar(*_tela(vista, (4.6, 3.6, 0.0)))
@@ -328,7 +334,7 @@ def test_plano_e_caixa_de_corte_da_barra(qtbot):
     from estructo.cena3d import CaixaCorte, PlanoCorte
     janela, e = _janela_com_edificio(qtbot)
     vista = janela.vista_principal.vista3d
-    terreo, tipo = sorted(e.pavimentos, key=lambda p: p.cota)
+    terreo, tipo, _cob = sorted(e.pavimentos, key=lambda p: p.cota)
     vista.definir_pavimento(tipo.id)
     vista.plano_corte.setChecked(True)
     # forma do tipo (cota 3,00): vigas com topo em 3,00 − dfs 0,10 = 2,90 na 1ª ocorrência; corte em 2,91, normal para

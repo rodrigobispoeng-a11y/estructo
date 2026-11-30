@@ -92,7 +92,7 @@ def test_grips_do_corte_editam_pontas_e_profundidade(qtbot):
     grips = {g.data(2): (g.pos().x(), g.pos().y()) for g in planta.grips_corte}
     assert grips["a"] == (5.0, -2.0) and grips["b"] == (5.0, 12.0)
     assert grips["profundidade"][0] == pytest.approx(3.0) and grips["profundidade"][1] == pytest.approx(5.0)
-    planta.ortogonal = False
+    planta.snaps_ligados = planta.snaps_ligados - {"Ortogonal"}
     # arrasto da ponta b até (5; 10): pela geometria, sem depender do snap
     planta._arrasto_corte = (corte, "b")
     alvo = [(5.0, 10.0)]                                 # o ponto do modelo que o cursor dá (sem o arredondamento do pixel)
@@ -287,3 +287,60 @@ def test_na_plotagem_so_o_simbolo_e_a_letra_do_corte(qtbot):
     assert {"seta_corte", "titulo_corte"} <= tipos()
     planta.definir_estado_plotagem("modelador")
     assert {"linha_corte", "escopo_corte"} <= tipos()
+
+
+
+@pytest.mark.parametrize("ortho, pontas, alca, cursor, esperado", [
+    (True, ((5.0, -2.0), (5.0, 12.0)), "b", (5.7, 14.0), (5.0, 14.0)),    # vertical esticado: x fica
+    (True, ((5.0, -2.0), (5.0, 12.0)), "a", (4.6, 1.0), (5.0, 1.0)),      # vertical encurtado pela outra ponta
+    (True, ((-2.0, 3.0), (12.0, 3.0)), "b", (9.0, 2.4), (9.0, 3.0)),      # horizontal encurtado: y fica
+    (True, ((1.0, 1.0), (4.0, 5.0)), "b", (6.0, 7.5), (1.0, 7.5)),        # inclinado: 90° a partir da ponta fixa
+    (False, ((5.0, -2.0), (5.0, 12.0)), "b", (5.7, 14.0), (5.7, 14.0)),   # ortogonal desligado: alça livre
+])
+def test_grip_da_ponta_do_corte_segue_o_ortogonal(qtbot, ortho, pontas, alca, cursor, esperado):
+    """Pedido de 23/11/2026: com o ortogonal ligado, esticar ou encurtar um corte horizontal ou vertical mantém o
+    alinhamento (e a ponta de um corte inclinado trava em 0°/90°); desligado, a alça move livremente."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.botao_corte.setChecked(True)
+    planta.ponto_escolhido(pontas[0])
+    planta.ponto_escolhido(pontas[1])
+    corte = tipo.cortes[0]
+    planta.snaps_ligados = (planta.snaps_ligados | {"Ortogonal"}) if ortho else (planta.snaps_ligados - {"Ortogonal"})
+    planta._arrasto_corte = (corte, alca)
+    planta.resolver_ponto = lambda pos: (cursor, None)
+    planta.soltar_grip_corte(_pixel(planta, *cursor))
+    novo = tipo.cortes[0]
+    assert getattr(novo, alca) == pytest.approx(esperado)
+    outra = "b" if alca == "a" else "a"
+    assert getattr(novo, outra) == pytest.approx(getattr(corte, outra))
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+def test_secao_rebatida_sem_linha_no_encontro_e_borda_de_1px(qtbot):
+    """Pedido de 23/11/2026 10h23: a seção rebatida (laje + viga) é uma peça só, sem a linha no encontro da laje com a
+    viga; as partes são preenchidas sem borda e o contorno da união tem 1 px."""
+    from estructo import corte_rebatido as cr
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.botao_corte.setChecked(True)
+    planta.ponto_escolhido((2.0, -1.0))                  # corte local atravessando a viga V1 (y = 0) e a laje
+    planta.ponto_escolhido((2.0, 3.0))
+    corte = tipo.cortes[0]
+    partes = [i for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte.id]
+    assert len(partes) >= 2                               # viga e laje cortadas
+    assert all(i.pen().style() == Qt.PenStyle.NoPen for i in partes)
+    (borda,) = [i for i in planta.cena.items() if i.data(1) == "borda_corte" and i.data(2) == corte.id]
+    assert borda.pen().widthF() == pytest.approx(1.0) and borda.pen().isCosmetic()
+    # as partes que se tocam viram um contorno só: tantos anéis quanto peças desconectadas
+    secoes = cr.secoes_do_pavimento(ed, tipo.id, corte.a, corte.b, "local")
+    assert len(borda.path().toSubpathPolygons()) < len(secoes)
+    # 10h23: preenchimento em cinza médio (ACI 252), mais claro que a laje (ACI 250); na plotagem, ACI 254
+    from estructo.desenho.esquema_plotagem import cor_aci
+    assert all(i.brush().color().name().upper() == cor_aci(252, planta.fundo_e_escuro()).upper() for i in partes)
+    assert planta.esquema().propriedades("Corte", "secao", "formas").hachura_nivel == 254
+    # 10h24: na ponta interrompida da laje, o contorno segue a linha de interrupção (4 vértices a mais por ponta)
+    interrompidas = sum(x.interrompida_inicio + x.interrompida_fim for x in secoes)
+    assert interrompidas
+    assert sum(len(i.path().toSubpathPolygons()[0]) - 1 for i in partes) == 4 * len(secoes) + 4 * interrompidas
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

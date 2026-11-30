@@ -37,12 +37,13 @@ def documentos(edificio, pavimento, criterios=()) -> tuple[list, list[str]]:
     lista = estacas(edificio, pavimento, criterios)
     diametros = [round(e.diametro, 4) for e, _ in lista]
     docs, avisos = [], []
+    disponiveis = tuple(float(b) for b in _valor("bitolas_disponiveis", criterios, edificio))   # otimização, item 6
     for est, nomes in lista:
         nome = f"Estacas Ø{est.diametro * 100:g}"
         if diametros.count(round(est.diametro, 4)) > 1:
             nome += f" L={est.comprimento:g} m"
         try:
-            doc, _res, _ra = de.documento(est, len(nomes), nome)
+            doc, _res, _ra = de.documento(est, len(nomes), nome, disponiveis=disponiveis)
         except (ValueError, KeyError, ZeroDivisionError) as erro:
             avisos.append(f"{nome}: {erro}")
             continue

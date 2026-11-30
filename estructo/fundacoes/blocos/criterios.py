@@ -7,7 +7,7 @@ tipos de critério do P.8a.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo import criterios as cr
 
@@ -31,8 +31,20 @@ class ParametrosBlocos:
     solucao_trelica: str                # "elástica" ou "mínimo aço"
     tirantes: str                       # "contorno", "delaunay" ou "todas"
     momento_nao_absorvido: str = "travamento"   # D-210: "travamento" ou "recusar"
+    folgas_3d: bool = True              # D-384: folgas do detalhe (Eng. Rodrigo, 23/11/2026: ligada como padrão)
     tg_altura: float = 0.57             # D-247: tg θ alvo das bielas na altura automática (provisório)
     estacas_bloco_maior: float = 4.0    # D-253: acima disto, desenho de bloco maior (pranchas 006/007)
+    bitolas_disponiveis: tuple | None = None   # bitolas do escritório (P.8a; otimização, item 6); None = todas
+    embutimento_min: float = 0.05       # m, aviso (D-653)
+    altura_min: float = 0.40            # m, aviso (D-653)
+    flexivel: str = "automático (D-211)"   # Q.7, D-650: "automático (D-211)", "só bielas e tirantes", "sempre pelo sólido"
+    estacas_comprimento: float = 12.0   # m, D-255: comprimento da estaca sem comprimento (rigidez axial do flexível)
+    gama_solo: float = 18.0             # kN/m³, Q.4d (D-700): solo sobre o topo do bloco
+    secao_pilar_b1: str = "retangular"  # Q.5j1/Q.5k8 (D-702): padrão do TQS; "quadrado equivalente", "nenhuma"
+    taxa_pilar_fusco: float = 0.03      # Q.5j2 (D-703): ρ do pilar no Fusco A (Fig. 11.2-c), 1 % a 3 %
+    gama_n: float = 1.2                 # D-704: γn sobre os esforços do dimensionamento do bloco (padrão do TQS)
+    braco: str = "TQS"                  # D-706: "TQS" (z = d − x/2 do MBT) ou "β·d" (D-202)
+    mult_malha: float = 1.25            # D-705: multiplicador da malha uniforme vinda da treliça (padrão do TQS)
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -61,12 +73,29 @@ class ParametrosBlocos:
     def trelica(self, bloco) -> dict:
         """Argumentos de `bielas.montar` (β, d', tirantes, tg θ mínima, momento não absorvido)."""
         return dict(beta=self.beta, d_linha=self.d_linha(bloco), tirantes=self.tirantes, tg_min=self.tg_min,
-                    momento_nao_absorvido=self.momento_nao_absorvido)
+                    momento_nao_absorvido=self.momento_nao_absorvido, braco=self.braco)
 
     def complementares(self) -> dict:
         """Argumentos de `complementares.calcular` (distribuição, cimento e pele)."""
         return dict(fracao_distribuicao=self.fracao_distribuicao, consumo_cimento=self.consumo_cimento,
                     phi_pele=self.phi_pele, wk_pele=self.wk_pele)
+
+    def armacao(self):
+        """`armacao.Parametros` com as bitolas do motor restritas às disponíveis do escritório (otimização, item 6)."""
+        from estructo.desenho import ferros
+        from estructo.fundacoes.blocos import armacao as ar
+        base = ar.Parametros(folgas_3d=bool(self.folgas_3d))
+        return replace(base, bitolas=ferros.filtrar(base.bitolas, self.bitolas_disponiveis))
+
+    def usa_flexivel(self, bloco) -> bool:
+        """Q.7 (D-650): o bloco vai ao modelo sólido? Automático: quando a D-211 o classifica como flexível
+        (`comparacao.rigido`)."""
+        if self.flexivel.startswith("só"):
+            return False
+        if self.flexivel.startswith("sempre"):
+            return True
+        from estructo.fundacoes.blocos.comparacao import rigido
+        return not rigido(bloco)
 
     def ancoragem(self) -> dict:
         """Argumentos de `nos.verificar` (bitola do tirante, mm)."""
@@ -81,7 +110,12 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "phi_d_linha": "blocos_phi_d_linha", "metodo_reacoes": "blocos_metodo_reacoes",
            "estacas_sem_tracao": "blocos_estacas_sem_tracao", "solucao_trelica": "blocos_solucao_trelica",
            "tirantes": "blocos_tirantes", "momento_nao_absorvido": "blocos_momento_nao_absorvido",
-           "tg_altura": "blocos_tg_altura", "estacas_bloco_maior": "blocos_estacas_bloco_maior"}
+           "tg_altura": "blocos_tg_altura", "estacas_bloco_maior": "blocos_estacas_bloco_maior",
+           "folgas_3d": "blocos_folgas_3d", "embutimento_min": "blocos_embutimento_min",
+           "altura_min": "blocos_altura_min", "flexivel": "blocos_flexivel",
+           "estacas_comprimento": "estacas_comprimento", "gama_solo": "blocos_gama_solo",
+           "secao_pilar_b1": "blocos_secao_pilar_b1", "taxa_pilar_fusco": "blocos_taxa_pilar_fusco",
+           "gama_n": "blocos_gama_n", "mult_malha": "blocos_mult_malha", "braco": "blocos_braco_bielas"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,
@@ -89,4 +123,5 @@ def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | No
     """Valores efetivos para um bloco (`elemento` = id do bloco)."""
     v = {campo: cr.valor_efetivo(chave, sobrescritas, norma, edificio=edificio, elemento=elemento).valor
          for campo, chave in _CAMPOS.items()}
+    v["bitolas_disponiveis"] = tuple(float(b) for b in cr.valor_efetivo("bitolas_disponiveis", sobrescritas, norma).valor)
     return ParametrosBlocos(**v)

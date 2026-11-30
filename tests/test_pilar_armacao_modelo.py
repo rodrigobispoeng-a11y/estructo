@@ -105,6 +105,7 @@ def _modelo(n=600.0):
     fund, ter, _cob = ed.pavimentos
     p = _pilar(ed, "P1", 0.0, 0.0, 0.30, 0.14, fund, ter)
     p.cobrimento, p.fck = 0.025, 25.0
+    fund, ter = ter, _cob          # D-590: cada lance fica na planta a que chega (0–3 m no Térreo, 3–6 m na Cobertura)
     es = [EsforcoPilar(p.id, pav.id, est, cota, "C1", "ELU", "Estructo", N=n)
           for pav, cotas in ((fund, (0.0, 3.0)), (ter, (3.0, 6.0))) for est, cota in zip(("base", "topo"), cotas)]
     return ed, p, fund, ter, es
@@ -218,17 +219,18 @@ def test_pavimento_tipo_le_a_ocorrencia():
     from estructo.modelo import pavimento_tipo as pt
     _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo", 2),
                           Pavimento("Cobertura", 9.0, 3.0, "Cobertura")])
-    fund, tipo, _cob = ed.pavimentos
+    fund, tipo, cob_ = ed.pavimentos
     p = _pilar(ed, "P1", 0.0, 0.0, 0.30, 0.14, fund, tipo)
     p.cobrimento, p.fck = 0.025, 25.0
-    trechos = ((fund.id, 0.0, 3.0), (f"{tipo.id}#1", 3.0, 6.0), (f"{tipo.id}#2", 6.0, 9.0))
+    # D-590: cada lance fica na ocorrência a que chega
+    trechos = ((f"{tipo.id}#1", 0.0, 3.0), (f"{tipo.id}#2", 3.0, 6.0), (cob_.id, 6.0, 9.0))
     es = [EsforcoPilar(p.id, lid, est, cota, "C1", "ELU", "Estructo", N=600.0)
           for lid, c0, c1 in trechos for est, cota in (("base", c0), ("topo", c1))]
     ok = _resultado([(600.0, 0.0, 0.0)])
     res = {(p.id, lid): ok for lid, _, _ in trechos}
     lances, cob = am.lances_de_armacao(ed, p, res, es)
     assert [la.nivel for la in lances] == ["Tipo 1", "Tipo 2", "Cobertura"] and cob == 0.025
-    p.excecoes = {pt.chave(tipo.id, 2): {"b": 0.40}}                # exceção como o `definir_na_ocorrencia` grava
+    p.excecoes = {pt.chave(cob_.id, 1): {"b": 0.40}}                # exceção no lance 6–9 m (o da Cobertura)
     arm = am.armar_pilar_do_modelo(ed, p, res, es, prolongamento_topo=0.80)
     assert [(x.medidas_cm, x.lances) for x in arm.posicoes if x.tipo == "estribo"] == [
         ((25.0, 9.0), ["Tipo 1", "Tipo 2"]), ((35.0, 9.0), ["Cobertura"])]
@@ -266,6 +268,7 @@ def _modelo_em_l(canto="Canto 1"):
     _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     p = _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund, forma="Em L", canto_abas=canto)
+    fund = ed.pavimentos[1]                 # D-590: o lance fica na planta a que chega (Cobertura)
     for lc in p.lances:
         el.definir_abas(p, lc, [(0.6, 0.2), (0.6, 0.2)])
     p.cobrimento, p.fck = 0.025, 25.0
@@ -339,6 +342,7 @@ def test_pilar_em_u_do_modelo_a_mao():
     _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     p = _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund, forma="Em U")
+    fund = ed.pavimentos[1]                 # D-590: o lance fica na planta a que chega (Cobertura)
     for lc in p.lances:
         el.definir_abas(p, lc, [(0.8, 0.2), (0.5, 0.2), (0.5, 0.2)])
     p.cobrimento, p.fck = 0.025, 25.0

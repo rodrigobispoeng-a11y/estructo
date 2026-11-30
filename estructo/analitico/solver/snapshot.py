@@ -22,7 +22,8 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+import pickle
+from dataclasses import dataclass, field, replace
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
@@ -55,8 +56,8 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "vinculo_restricoes": ("resolve", "GL globais presos"),
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
-    "vinculo_mola_regra": ("bloqueia", "mola de pilar fictício sem fórmula conferida (G11 ligado; G7 em viga inclinada, "
-                           "pilar assimétrico, seção variando ou sem lance abaixo; D-183)"),
+    "vinculo_mola_regra": ("bloqueia", "mola de pilar fictício sem fórmula conferida (G11 sem barra entrando no pilar; G7 "
+                           "com o eixo da viga fora do pilar, seção variando ou sem lance abaixo; D-183, D-375)"),
     "vinculo_mola_medida": ("aviso", "molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão "
                             "(E do material × coeficiente; hipótese medida, D-183, a confirmar no CT-D1)"),
     "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2 sem o trecho flexível medido (S.3f, D-188)"),
@@ -102,6 +103,9 @@ class ResultadoSnapshot:
     # e, S.7b2, solo_x, solo_y, solo_z do apoio elástico)
     cascas: dict[str, tuple[float, ...]] = field(default_factory=dict)
     eixos_cascas: dict[str, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)   # casca → e1, e2, e3
+    # S.11e2: barra → força normal da matriz geométrica P-Δ com que o caso foi resolvido (`resolver_snapshot(normais=)`);
+    # `combinacoes.esforcos_na_estacao` usa para pôr o binário N·Δ ao longo da barra
+    normais: dict[str, float] = field(default_factory=dict)
 
 
 class MecanismoLocalizado(nu.Mecanismo):
@@ -288,6 +292,18 @@ def _gauss(parciais, x0: float, x1: float) -> tuple:
     return tuple(saida)
 
 
+def _propriedades_ligacao_p1(mola: ct.MolaLigacao, base: dict) -> dict:
+    """S.13d2 (D-997): propriedades da barra única de ligação P1, do nó do pilar ao nó da viga. Ponto único para a
+    rigidez da ligação: a flexão vertical (iy local) é a do P1; área, flexão lateral (iz) e torção (jt) são as da viga.
+    D-188 (decisão de 29/11/2026): no TQS a ligação é perpendicular à viga e a rotação vertical da viga passa pela
+    torção dela, G·J/L com J = fator·I; aqui a ligação está ao longo da viga, então a mesma rigidez entra como
+    E·I_ef/L, I_ef = fator·I·G/E. Fator 0: I_ef = I (hipótese 2 antiga)."""
+    iy = mola.inercia
+    if mola.fator_torcao > 0.0:
+        iy = mola.fator_torcao * mola.inercia * base["g"] / base["e"]
+    return dict(base, iy=iy, q=(0.0, 0.0, 0.0))
+
+
 def _trecho_p1(m: ct.MolaLigacao) -> bool:
     """Mola de ligação com o trecho flexível P1 medido (S.3f): o solver a modela como trecho de barra."""
     return m.comprimento > 0.0 and m.inercia > 0.0
@@ -445,6 +461,24 @@ class _Montado:
     avisos: tuple
 
 
+# L.6m2 (28/11/2026, desempenho da grelha não linear): os eixos locais só dependem do v_ref e das pontas; na grelha de
+# Branson a mesma barra volta em cada iteração com outra inércia. Guardados pelos bytes exatos da entrada (o mesmo float
+# bit a bit, com o sinal do zero), com a mesma conta de `vista.eixos_locais`.
+_MEMORIA_EIXOS: dict = {}
+MEMORIA_EIXOS_MAX = 20000
+
+
+def _eixos_locais(b, a, c):
+    chave = pickle.dumps((b.v_ref, a, c), protocol=pickle.HIGHEST_PROTOCOL)
+    e = _MEMORIA_EIXOS.get(chave)
+    if e is None:
+        e = vista.eixos_locais(b, a, c)
+        if len(_MEMORIA_EIXOS) >= MEMORIA_EIXOS_MAX:
+            _MEMORIA_EIXOS.clear()
+        _MEMORIA_EIXOS[chave] = e
+    return e
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
@@ -475,13 +509,14 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
+    ligacoes_p1: dict = {}                             # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo)
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
         pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
         a = tuple(pi[k] + oi[k] for k in range(3))
         c = tuple(pj[k] + oj[k] for k in range(3))
-        x, y, z = vista.eixos_locais(b, a, c)
+        x, y, z = _eixos_locais(b, a, c)
         if x == (0.0, 0.0, 0.0):
             raise Bloqueado([_erro("S2-BARRA-NULA", f"barra {b.id} sem comprimento deformável")])
         eixos[b.id] = (x, y, z)
@@ -506,30 +541,40 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                                                                                           0.0, math.inf),
                                          **base))
             continue
-        # S.3f (P1, D-188): o trecho deformável vira até três elementos em série, com nós internos que só o núcleo vê:
-        # 0 a li com a inércia do trecho P1 da ponta i, li a L − lj com a da viga e L − lj a L com a da ponta j
+        # S.13d2 (D-997, decisão do Eng. Rodrigo em 29/11/2026; .POR do TQS V26 lido no S.11b e rodada FRONTEIRA): a
+        # ligação P1 é UMA barra de `comprimento` m entre o nó do pilar e um nó próprio da viga, ao longo do eixo da viga,
+        # com a inércia P1 na flexão vertical; a viga é contínua no nó dela. As barras da mesma viga dos dois lados de
+        # um apoio intermediário dividem a ligação (antes, D-188, cada lado tinha o seu trecho flexível em série, e a
+        # continuidade da viga passava por dois trechos flexíveis). O trecho deformável da viga não muda: o nó da viga
+        # fica a `comprimento` do nó do pilar e o offset da ponta é recontado para a ponta física continuar a mesma.
         L = math.dist(a, c)
-        cortes = [0.0] + ([li] if li else []) + ([L - lj] if lj else []) + [L]
-        inercias = ([b.mola_i.inercia] if li else []) + [iy] + ([b.mola_j.inercia] if lj else [])
-        nos_el = [indice[b.no_i]]
-        for t in cortes[1:-1]:
-            nos_el.append(len(pontos))
-            pontos.append(tuple(a[k] + (c[k] - a[k]) * t / L for k in range(3)))
-        nos_el.append(indice[b.no_j])
-        partes[b.id] = (len(elementos), len(elementos) + len(inercias) - 1)
-        for m, iy_m in enumerate(inercias):
-            x0, x1 = cortes[m], cortes[m + 1]
-            ultimo = m == len(inercias) - 1
-            # mesma tolerância da checagem de capacidades (posição até L + 1e-9, o JSON arredonda a 9 casas)
-            proprias = tuple((x - x0, f, mm) for x, f, mm in pontuais.get(b.id, ())
-                             if (x0 <= x < x1) or (ultimo and x0 <= x <= x1 + 1e-9))
-            proprias += tuple((x - x0, f, mm) for x, f, mm in _gauss(parciais.get(b.id, ()), x0, x1))
-            elementos.append(nu.Elemento(nos_el[m], nos_el[m + 1], iy=iy_m,
-                                         lib_i=tuple(b.liberacoes_i) if m == 0 else nu.SEM,
-                                         lib_j=tuple(b.liberacoes_j) if ultimo else nu.SEM,
-                                         offset_i=tuple(oi) if m == 0 else (0.0, 0.0, 0.0),
-                                         offset_j=tuple(oj) if ultimo else (0.0, 0.0, 0.0),
-                                         pontuais=proprias, **base))
+        tx = tuple((c[k] - a[k]) / L for k in range(3))
+        pontas = []
+        for no, o, mola, lm, sentido in ((b.no_i, oi, b.mola_i, li, 1.0), (b.no_j, oj, b.mola_j, lj, -1.0)):
+            if not lm:
+                pontas.append((indice[no], tuple(o)))
+                continue
+            org = b.origem[0] if b.origem else None
+            chave = (no, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+            if chave not in ligacoes_p1:
+                # do nó do pilar para dentro da barra que cria a ligação (a outra barra da mesma viga, do outro lado do
+                # apoio, liga no mesmo nó da viga pelo offset recontado)
+                t = tuple(sentido * x for x in tx)
+                p = pontos[indice[no]]
+                k_viga = len(pontos)
+                pontos.append(tuple(p[k] + lm * t[k] for k in range(3)))
+                ligacoes_p1[chave] = (k_viga, lm, t)
+                # D-997 (hipótese 2 da D-188 mantida): só a flexão vertical é a do P1; área, flexão lateral e torção
+                # da ligação são as da viga (×10 nelas mudou o N do P7 da FRONTEIRA em menos de 0,1 tf)
+                elementos.append(nu.Elemento(indice[no], k_viga, **_propriedades_ligacao_p1(mola, base)))
+            k_viga, lm0, t = ligacoes_p1[chave]
+            pontas.append((k_viga, tuple(o[k] - lm0 * t[k] for k in range(3))))
+        partes[b.id] = (len(elementos), len(elementos))
+        elementos.append(nu.Elemento(pontas[0][0], pontas[1][0], iy=iy, lib_i=tuple(b.liberacoes_i),
+                                     lib_j=tuple(b.liberacoes_j), offset_i=pontas[0][1], offset_j=pontas[1][1],
+                                     pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0,
+                                                                                      math.inf),
+                                     **base))
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]
@@ -584,10 +629,21 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
 
 
 def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                      metodo: str = "auto") -> ResultadoSnapshot:
+                      metodo: str = "auto", normais: dict[str, float] | None = None) -> ResultadoSnapshot:
     """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
-    `nucleo.Mecanismo` se a estrutura é hipostática."""
+    `nucleo.Mecanismo` se a estrutura é hipostática. `normais`: força normal por barra (kN, tração positiva) para a
+    matriz geométrica P-Δ (S.11e, ADR-0015; `p_delta`), a mesma em todos os trechos da barra."""
     m = _montar(snap, caso, agregado)
+    if normais:
+        # S.11e3f (D-1053): matriz geométrica consistente ou «corda» pelo critério levado no snapshot (sem o parâmetro,
+        # snapshot antigo: a «corda» do ADR-0015)
+        consistente = any(x.chave == "p_delta_matriz_consistente" and float(x.valor) >= 0.5 for x in snap.parametros)
+        els = m.problema.elementos
+        for bid, n in normais.items():
+            if bid in m.partes and n:
+                a, b = m.partes[bid]
+                for k in range(a, b + 1):
+                    els[k] = replace(els[k], n_geo=float(n), kg_consistente=consistente)
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:
@@ -605,7 +661,8 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
                            girados.get(b.id)) for b in barras},
         {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
-        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)})
+        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)},
+        {b: float(n) for b, n in (normais or {}).items() if n and b in m.partes})
 
 
 @dataclass(frozen=True)

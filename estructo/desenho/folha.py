@@ -14,7 +14,7 @@ Comandos (diferença e desfazer, como os elementos): `documento_no_projeto`, `in
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.modelo.emissao import FORMATOS_FOLHA, VistaFolha
 
@@ -49,6 +49,13 @@ def e_armadura(conteudo: str) -> bool:
 
 
 def papel_da_folha(folha, criterios=None) -> Papel:
+    area = tuple(getattr(folha, "area_corte", ()) or ())
+    if len(area) == 2:                 # 27/11/2026: a área do corte ajustada nesta folha (até A4)
+        from dataclasses import replace
+
+        from estructo.modelo.pranchas import CriteriosPranchas
+        criterios = replace(criterios or CriteriosPranchas(), largura_corte=float(area[0]),
+                            altura_corte=float(area[1]))
     return papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
 
 
@@ -65,7 +72,10 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
-    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), _reservas(moldura, carimbo, c, e_armadura(conteudo)))
+    reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo))
+    if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
+        reservas = {k: r for k, r in reservas.items() if k == "notas"}
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
 
 
 def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
@@ -126,13 +136,47 @@ def na_folha(doc, criterios=None):
     c = criterios or CriteriosPranchas()
     tirar_tabela = not c.relacao_por_elemento
     tirar_notas = not c.notas_dos_detalhes
+    from estructo.desenho.tarja_igualado import N_TARJA_FORA     # a tarja «Desenho fora do projeto» nunca vai à folha
     objetos = [o for o in getattr(doc, "objetos", [])
-               if not (tirar_tabela and o.tabela is not None) and not (tirar_notas and _nivel_de_notas(doc, o.nivel))]
+               if not (tirar_tabela and o.tabela is not None) and not (tirar_notas and _nivel_de_notas(doc, o.nivel))
+               and o.nivel != N_TARJA_FORA]
     if len(objetos) == len(getattr(doc, "objetos", [])):
         return doc
     saida = copy.copy(doc)
     saida.objetos = objetos
     return saida
+
+
+LARGURA_LETRA = 0.8        # largura média da letra Romans com o espaço, em alturas (como `ferramentas_ferro`)
+
+
+def caixa_ocupada(doc, criterios=None):
+    """A caixa (m) que o documento ocupa na folha: a dos objetos (`documento.caixa`) mais o comprimento dos textos
+    horizontais além da direita e a altura deles acima, e o comprimento dos textos em pé acima (27/11/2026: o título «ARMAÇÃO DAS ESTACAS…» e as notas do detalhe
+    do FundaCalc passavam da caixa, que conta só o ponto de inserção do texto, e a vista seguinte caía em cima). O canto
+    de baixo à esquerda não muda: a origem da vista (`_referencia`) é a mesma."""
+    import math as _m
+
+    from estructo.desenho import documento as dd
+    d = na_folha(doc, criterios)
+    c = dd.caixa(d)
+    if c is None:
+        return None
+    x1, y1 = c[2], c[3]
+    k = getattr(doc, "escala", 50) / 1000.0
+    for o in d.visiveis():
+        a = o.anotacao
+        if a is None or a.tipo != "Texto" or not a.texto or not a.pontos:
+            continue
+        alt = (a.altura_texto or 2.5) * k
+        larg = LARGURA_LETRA * alt * max(len(linha) for linha in a.texto.splitlines() or [""])
+        x, y = a.pontos[0]
+        sen = _m.sin(a.angulo or 0.0)
+        if abs(sen) < 1e-6:
+            x1, y1 = max(x1, x + larg), max(y1, y + alt)
+        elif sen > 1.0 - 1e-6:              # em pé, lido de baixo para cima (as notas em pé do detalhe do FundaCalc)
+            y1 = max(y1, y + larg)
+    return (c[0], c[1], x1, y1)
 
 
 def _referencia(doc) -> tuple[float, float]:
@@ -155,7 +199,7 @@ def do_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
 def caixa_no_papel(vista: VistaFolha, doc) -> Retangulo | None:
     """O retângulo (mm) que a vista ocupa: o recorte, ou a caixa do documento, levado ao papel."""
     from estructo.desenho import documento as dd
-    r = tuple(vista.recorte) if vista.recorte else dd.caixa(na_folha(doc))
+    r = tuple(vista.recorte) if vista.recorte else caixa_ocupada(doc)
     if r is None:
         return None
     a, b = para_papel(vista, (r[0], r[1])), para_papel(vista, (r[2], r[3]))
@@ -201,14 +245,28 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
         if r is None:
             continue
         invadidos = onde_cai(r, p)
+        if getattr(docs[v.documento_id], "tipo", "") == "detalhe_tipico" and _dentro(r, (p.reservas or {}).get(
+                "detalhes_tipicos", (0.0, 0.0, -1.0, -1.0))):
+            invadidos = [i for i in invadidos if i != NOMES_RESERVAS["detalhes_tipicos"]]   # o lugar dele (25/11)
+        if getattr(docs[v.documento_id], "tipo", "") == "corte_esquematico" and _dentro(r, (p.reservas or {}).get(
+                "corte", (0.0, 0.0, -1.0, -1.0))):
+            invadidos = [i for i in invadidos if i != NOMES_RESERVAS["corte"]]              # o lugar dele (27/11)
+        aplic = getattr(docs[v.documento_id], "aplicacao", None) or {}
+        if _da_perspectiva(docs[v.documento_id]):       # 28/11/2026: pelas imagens e molduras, não pela caixa
+            partes = _partes(v, docs[v.documento_id])
+            invadidos = [i for i in invadidos if i == "fora da moldura"
+                         or any(i in onde_cai(x, p) for x in partes)]
+        if aplic.get("tipo") == "perspectiva_nota" or aplic.get("coluna_das_notas") \
+                or _da_perspectiva(docs[v.documento_id]):
+            invadidos = [i for i in invadidos if i != NOMES_RESERVAS["notas"]]              # o lugar dela (G.10)
         if invadidos:
             saida.append(f"{v.nome or 'Vista'} na folha {folha.titulo}: {', '.join(invadidos)}.")
         if relacao is not None and _cruza(r, relacao):
             saida.append(f"{v.nome or 'Vista'} sobrepõe a relação do aço na folha {folha.titulo}.")
-        for nome, outra in caixas:
-            if _cruza(r, outra):
+        for nome, outra, w in caixas:
+            if _cruza(r, outra) and _sobrepoe(v, docs[v.documento_id], w, docs[w.documento_id]):
                 saida.append(f"{v.nome or 'Vista'} sobrepõe {nome} na folha {folha.titulo}.")
-        caixas.append((v.nome or "vista", r))
+        caixas.append((v.nome or "vista", r, v))
     return saida
 
 
@@ -322,18 +380,23 @@ def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if folha is None or doc is None:
         raise cm.ComandoRecusado("folha ou documento que não existe")
+    # pedido do Eng. Rodrigo (26/11/2026 22h16 Cuiabá): o mesmo desenho não entra duas vezes nas folhas
+    ja = next((v for v in edificio.vistas_folha if v.documento_id == documento_id), None)
+    if ja is not None:
+        onde = next((f.titulo for f in edificio.folhas if f.id == ja.folha_id), "outra folha")
+        raise cm.ComandoRecusado(f"{doc.nome} já está na folha {onde}")
     escala = int(escala or doc.escala)
     origem = _referencia(doc)
     if posicao is None:
         from estructo.desenho import documento as dd
-        c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+        c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
         largura, altura = (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
         posicao = lugar_livre(edificio, folha, largura, altura, criterios)
         if posicao is None:
             raise cm.ComandoRecusado(f"{doc.nome} a 1:{escala} não cabe na folha {folha.titulo}")
     vista = VistaFolha(folha_id, documento_id, escala, (float(posicao[0]), float(posicao[1])), origem,
                        nome=f"{doc.nome} 1:{escala}")
-    return cm.criar(edificio, vista)
+    return _sem_tarja_fora(edificio, documento_id, cm.criar(edificio, vista))
 
 
 def mover_vista(edificio, vista_id: str, dx: float, dy: float):
@@ -359,7 +422,398 @@ def alterar_vista(edificio, vista_id: str, **campos):
     return cm.alterar(edificio, vista_id, **campos)
 
 
-def apagar_vista(edificio, vista_id: str):
-    from estructo.modelo import comandos as cm
-    return cm.apagar(edificio, [vista_id])
+def apagar_vista(edificio, vista_id: str, fora_do_projeto: bool = True):
+    """Tira a vista da folha. Pedido de 25/11/2026: o detalhe de armadura que fica sem nenhuma vista (fora da
+    emissão, confirmado pelo usuário) ganha a tarja «Desenho fora do projeto», na mesma diferença (um Ctrl+Z volta
+    os dois). O detalhe típico, que é só uma cópia da biblioteca, não ganha tarja."""
+    import copy
 
+    from estructo.desenho import tarja_igualado as tj
+    from estructo.modelo import comandos as cm
+    dif = cm.apagar(edificio, [vista_id])
+    v = cm.localizar(edificio, vista_id)[3]
+    doc = next((d for d in edificio.documentos if d.id == v.documento_id), None)
+    outras = [x for x in edificio.vistas_folha if x.documento_id == v.documento_id and x.id != vista_id]
+    if not fora_do_projeto or doc is None or outras or doc.tipo == "detalhe_tipico" or tj.fora_do_projeto(doc):
+        return dif
+    novo = copy.deepcopy(doc)
+    if not tj.tarjar_fora(novo):
+        return dif
+    marca = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos, folha_de_origem=v.folha_id)
+    return cm.Diferenca(f"Tirar {v.nome or 'a vista'} da folha (desenho fora do projeto)", edificio.id,
+                        alterados=marca.alterados, apagados=dif.apagados)
+
+
+def _sem_tarja_fora(edificio, documento_id: str, dif):
+    """A vista nova do documento que estava fora do projeto: a tarja sai na mesma diferença (25/11/2026)."""
+    import copy
+
+    from estructo.desenho import tarja_igualado as tj
+    from estructo.modelo import comandos as cm
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None or not tj.fora_do_projeto(doc):
+        return dif
+    novo = copy.deepcopy(doc)
+    tj.tirar_tarja_fora(novo)
+    tira = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos, folha_de_origem="")
+    return cm.Diferenca(dif.descricao, edificio.id, criados=dif.criados, alterados=tira.alterados)
+
+
+def voltar_para_folha(edificio, documento_id: str, criterios=None):
+    """Botão direito no desenho fora do projeto (⛔) da árvore, pedido de 25/11/2026: o desenho volta para a folha de
+    onde saiu e a folha é reorganizada pela regra da montagem (ordem natural da numeração, `montagem.redistribuir`),
+    de modo que ele cai na sequência em que estava. A tarja sai e a folha de origem é esquecida. Uma diferença só (um
+    Ctrl+Z desfaz tudo). Recusa sem folha de origem, com a folha apagada ou quando ele não cabe mais nela."""
+    from estructo.desenho import montagem as mt
+    from estructo.modelo import comandos as cm
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None or not doc.folha_de_origem:
+        raise cm.ComandoRecusado("o desenho não tem folha de origem (use «Pôr em folha nova»)")
+    folha = next((f for f in edificio.folhas if f.id == doc.folha_de_origem), None)
+    if folha is None:
+        raise cm.ComandoRecusado(f"a folha de origem de {doc.nome} não existe mais (use «Pôr em folha nova»)")
+    ins = inserir_vista(edificio, folha.id, documento_id, posicao=(0.0, 0.0), criterios=criterios)
+    vista = next(e.objeto for e in ins.criados if e.tipo == "VistaFolha")
+    cm.aplicar(edificio, ins)
+    try:
+        r = mt.redistribuir(edificio, folha.id, criterios)
+    finally:
+        cm.reverter(edificio, ins)
+    if vista.id in r.nao_couberam:
+        raise cm.ComandoRecusado(f"{doc.nome} não cabe mais na folha {folha.titulo} (use «Pôr em folha nova»)")
+    final = next((e.depois for e in r.diferenca.alterados if e.id == vista.id), vista)
+    criados = tuple(cm.Entrada(e.id, e.tipo, e.pavimento_id, e.indice, final if e.id == vista.id else e.objeto)
+                    for e in ins.criados)
+    outros = tuple(e for e in r.diferenca.alterados if e.id != vista.id)
+    return cm.Diferenca(f"Voltar {doc.nome} para a folha {folha.titulo}", edificio.id, criados=criados,
+                        alterados=ins.alterados + outros)
+
+
+def folha_nova_para(edificio, documento_id: str, criterios=None):
+    """«Pôr em folha nova» (pedido de 25/11/2026): a folha que recebe o desenho fora do projeto. O conteúdo vem da
+    categoria do desenho (vigas → «Armação de vigas»...), o nome do padrão de nomenclatura dos critérios
+    (`emissao.titulo_sugerido`) e o formato do primeiro da lista de preferência do conteúdo em que o desenho cabe
+    (`emissao.formatos_preferidos`; nenhum cabe → o primeiro, e a inserção recusa). Pavimento: o do desenho (vazio
+    nas pastas do edifício). Não muda o edifício: a tela põe a folha e depois a vista."""
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import documento as dd
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None:
+        raise cm.ComandoRecusado("documento que não existe")
+    pasta = ad.pasta_efetiva(doc)
+    conteudo = CONTEUDO_DA_PASTA.get(pasta, "Detalhes")
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or doc.pavimento_id not in nomes else doc.pavimento_id
+    escritorio = getattr(criterios, "modelo_carimbo", "") == "Escritório"
+    titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio, pav, criterios)
+    c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
+    largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
+    formatos = em.formatos_preferidos(conteudo, criterios)
+    for formato in formatos:
+        folha = em.Folha(titulo, conteudo, formato, pav)
+        if lugar_livre(edificio, folha, largura, altura, criterios) is not None:
+            return folha
+    return em.Folha(titulo, conteudo, formatos[0], pav)
+
+
+# a categoria do desenho na árvore → o conteúdo da folha nova
+CONTEUDO_DA_PASTA = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
+                     "fundacoes": "Armação de fundações", "contencoes": "Armação de fundações",
+                     "escadas": "Escadas e reservatórios", "desenhos": "Detalhes"}
+
+
+
+# --- alinhamento ao mover (pedido de 25/11/2026) ---------------------------------------------------------------------
+@dataclass
+class Alinhamento:
+    """O ajuste (mm de papel) que encosta o retângulo movido no alinhamento dos vizinhos e as linhas auxiliares a
+    mostrar: (x0, y0, x1, y1) de cada guia, cobrindo o retângulo e o vizinho alinhado."""
+    dx: float = 0.0
+    dy: float = 0.0
+    guias: list = field(default_factory=list)
+
+
+def alinhar(r: Retangulo, outros, tolerancia: float) -> Alinhamento:
+    """Alinhamento do retângulo `r` (o desenho sendo movido) com os `outros` desenhos da folha, como as guias
+    inteligentes dos programas de desenho. Em x, as bordas esquerda e direita e o centro de `r` contra as mesmas
+    referências de cada vizinho (alinhado com o desenho acima ou abaixo); em y, a base, o topo e o centro (alinhado
+    com o desenho à esquerda ou à direita). Em cada direção vale o par mais próximo dentro da `tolerancia` (mm);
+    o ajuste é a diferença. Sem par dentro da tolerância, a direção não muda."""
+    def refs(a, b):
+        return (a, (a + b) / 2.0, b)
+
+    def melhor(proprias, de_outro):
+        achado = None
+        for o in outros:
+            for k, alvo in enumerate(de_outro(o)):
+                for j, p in enumerate(proprias):
+                    d = alvo - p
+                    if abs(d) <= tolerancia + 1e-9 and (achado is None or abs(d) < abs(achado[0]) - 1e-9):
+                        achado = (d, alvo, o)
+        return achado
+
+    ax = melhor(refs(r[0], r[2]), lambda o: refs(o[0], o[2]))
+    ay = melhor(refs(r[1], r[3]), lambda o: refs(o[1], o[3]))
+    dx = ax[0] if ax else 0.0
+    dy = ay[0] if ay else 0.0
+    guias = []
+    if ax:                       # guia vertical em x = alvo, do vizinho até o retângulo já ajustado
+        _, x, o = ax
+        guias.append((x, min(o[1], r[1] + dy), x, max(o[3], r[3] + dy)))
+    if ay:                       # guia horizontal em y = alvo
+        _, y, o = ay
+        guias.append((min(o[0], r[0] + dx), y, max(o[2], r[2] + dx), y))
+    return Alinhamento(dx, dy, guias)
+
+
+# --- detalhe típico na folha (pedido de 25/11/2026) ------------------------------------------------------------------
+def lugar_no_pe(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float] | None:
+    """Canto inferior esquerdo (mm) do lugar do detalhe típico, no pé da folha (pedido de 25/11/2026): na área
+    reservada aos detalhes típicos, se a folha tem uma e o detalhe cabe nela; senão, na área útil, varrendo de BAIXO
+    para cima e da esquerda para a direita (fora do carimbo, das reservas e da relação do aço). Sempre com o
+    afastamento da moldura e o espaçamento dos critérios entre as vistas. None se não couber."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    p = papel_da_folha(folha, c)
+    a = c.afastamento_moldura
+    docs = {d.id: d for d in edificio.documentos}
+    ocupados = []
+    for v in vistas_da_folha(edificio, folha.id):
+        r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
+        if r is not None:
+            ocupados.append((r[0] - c.espacamento_horizontal, r[1] - c.espacamento_vertical,
+                             r[2] + c.espacamento_horizontal, r[3] + c.espacamento_vertical))
+    relacao = caixa_da_relacao(edificio, folha, c)
+    if relacao is not None:
+        ocupados.append((relacao[0] - c.espacamento_horizontal, relacao[1] - c.espacamento_vertical,
+                         relacao[2] + c.espacamento_horizontal, relacao[3] + c.espacamento_vertical))
+    reserva = (p.reservas or {}).get("detalhes_tipicos")
+
+    def varrer(x0, y0, x1, y1, valido):
+        y = y0
+        while y + altura <= y1 + 1e-9:
+            x = x0
+            while x + largura <= x1 + 1e-9:
+                r = (x, y, x + largura, y + altura)
+                if valido(r) and not any(_cruza(r, o) for o in ocupados):
+                    return (x, y)
+                x += 5.0
+            y += 5.0
+        return None
+    if reserva is not None:
+        pos = varrer(reserva[0] + a, reserva[1] + a, reserva[2] - a, reserva[3], lambda r: True)
+        if pos is not None:
+            return pos
+    m = p.moldura
+    return varrer(m[0] + a, m[1] + a, m[2] - a, m[3] - a, lambda r: cabe(r, p))
+
+
+FOLGA_FORA_MM = 20.0     # afastamento do detalhe que não coube, posto do lado de fora, à direita do papel
+
+
+def vistas_impressas(edificio, folha, criterios=None) -> list[VistaFolha]:
+    """As vistas que saem na emissão (DXF e PDF), na relação do aço e na escala do carimbo: todas menos as que
+    ficaram inteiras do lado de fora do papel (pedido de 25/11/2026: o detalhe típico sem lugar fica fora da folha e
+    não sai)."""
+    p = papel_da_folha(folha, criterios)
+    docs = {d.id: d for d in edificio.documentos}
+    saida = []
+    for v in vistas_da_folha(edificio, folha.id):
+        r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
+        if r is None or _cruza(r, (0.0, 0.0, p.largura, p.altura)):
+            saida.append(v)
+    return saida
+
+
+def fora_do_papel(edificio, folha, criterios=None) -> list[VistaFolha]:
+    impressas = {v.id for v in vistas_impressas(edificio, folha, criterios)}
+    return [v for v in vistas_da_folha(edificio, folha.id) if v.id not in impressas]
+
+
+def _lugar_fora(edificio, folha, largura: float, altura: float, criterios=None) -> tuple[float, float]:
+    """Do lado de fora, à direita do papel, de cima para baixo depois dos que já estão lá."""
+    p = papel_da_folha(folha, criterios)
+    docs = {d.id: d for d in edificio.documentos}
+    x = p.largura + FOLGA_FORA_MM
+    y = p.altura - altura
+    for v in fora_do_papel(edificio, folha, criterios):
+        r = caixa_no_papel(v, docs[v.documento_id]) if v.documento_id in docs else None
+        if r is not None and r[0] >= p.largura:
+            y = min(y, r[1] - FOLGA_FORA_MM - altura)
+    return (x, y)
+
+
+def adicionar_detalhes_tipicos(edificio, folha_id: str, detalhes, criterios=None):
+    """«Adicionar detalhe típico» com os detalhes escolhidos na biblioteca (pedido de 25/11/2026): cada um vira um
+    documento do projeto (uma cópia com id próprio) e entra como um detalhe da prancha, na escala dele, nesta ordem
+    de lugar: a faixa livre do pé da folha (`lugar_no_pe`); senão, onde couber na folha (`lugar_livre`); senão, do
+    lado de fora do papel, à direita (não sai na emissão nem no PDF). Uma diferença só (um Ctrl+Z desfaz tudo).
+    Devolve (diferença, ids dos documentos que ficaram fora)."""
+    import dataclasses
+
+    from estructo.desenho import documento as dd
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.emissao import _novo_id
+    folha = next((f for f in edificio.folhas if f.id == folha_id), None)
+    if folha is None:
+        raise cm.ComandoRecusado("folha que não existe")
+    feitas, fora = [], []
+    try:
+        for detalhe in detalhes:
+            doc = dataclasses.replace(dd.de_detalhe(detalhe), id=_novo_id())
+            criar_doc = documento_no_projeto(edificio, doc)
+            cm.aplicar(edificio, criar_doc)
+            feitas.append(criar_doc)
+            c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
+            largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
+            posicao = (lugar_no_pe(edificio, folha, largura, altura, criterios)
+                       or lugar_livre(edificio, folha, largura, altura, criterios))
+            if posicao is None:
+                posicao = _lugar_fora(edificio, folha, largura, altura, criterios)
+                fora.append(doc.id)
+            criar_vista = inserir_vista(edificio, folha_id, doc.id, posicao=posicao, criterios=criterios)
+            cm.aplicar(edificio, criar_vista)
+            feitas.append(criar_vista)
+    finally:
+        for dif in reversed(feitas):
+            cm.reverter(edificio, dif)
+    nomes = ", ".join(d.nome for d in detalhes)
+    return cm._juntar(f"Adicionar detalhe típico {nomes}", edificio, feitas), fora
+
+
+def adicionar_detalhe_tipico(edificio, folha_id: str, detalhe, criterios=None):
+    """Um detalhe só (a diferença de `adicionar_detalhes_tipicos`)."""
+    return adicionar_detalhes_tipicos(edificio, folha_id, [detalhe], criterios)[0]
+
+
+def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None, documento_id: str = "",
+                         ignorar=()) -> list[str]:
+    """Pedido de 25/11/2026: o detalhe de armadura nunca fica fora da prancha, sobre outro desenho ou sobre o
+    carimbo. Devolve o que a vista (ou a vista nova do `documento_id`) invadiria em `posicao` (mm de papel); vazio =
+    pode. O detalhe típico ainda pode ficar inteiro do lado de fora do papel (não sai na emissão); no papel, segue a
+    mesma regra, a não ser na área reservada aos detalhes típicos, que é o lugar dele."""
+    import copy
+    docs = {d.id: d for d in edificio.documentos}
+    v = next((x for x in edificio.vistas_folha if x.id == vista_id), None)
+    if v is None:
+        doc = docs.get(documento_id)
+        if doc is None:
+            return []
+        v = VistaFolha(folha.id, doc.id, doc.escala, tuple(posicao), _referencia(doc), nome=doc.nome)
+    else:
+        v = copy.copy(v)
+        v.posicao = tuple(posicao)
+    doc = docs.get(v.documento_id)
+    r = caixa_no_papel(v, doc) if doc is not None else None
+    if r is None:
+        return []
+    p = papel_da_folha(folha, criterios)
+    tipico = getattr(doc, "tipo", "") == "detalhe_tipico"
+    if tipico and not _cruza(r, (0.0, 0.0, p.largura, p.altura)):
+        return []
+    saida = []
+    if not _dentro(r, p.moldura):
+        saida.append("fora da prancha")
+    partes = _partes(v, doc)                # a perspectiva pelas imagens e molduras (28/11/2026); o resto, a caixa
+    if any(_cruza(x, p.carimbo) for x in partes):
+        saida.append("sobre o carimbo")
+    aplic = getattr(doc, "aplicacao", None) or {}
+    # G.10: a NOTA é das notas; G.10b2: a perspectiva isolada do pavimento mora na coluna das notas, acima da NOTA;
+    # 28/11/2026: os detalhes ampliados das perspectivas também podem ir para o vazio da coluna das notas
+    nota = aplic.get("tipo") == "perspectiva_nota" or bool(aplic.get("coluna_das_notas")) or _da_perspectiva(doc)
+    corte = getattr(doc, "tipo", "") == "corte_esquematico"          # 27/11/2026: o corte é do lugar dele
+    for k, area in (p.reservas or {}).items():
+        if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \
+                and not (corte and k == "corte" and _dentro(r, area)):
+            saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
+    relacao = caixa_da_relacao(edificio, folha, criterios)
+    if relacao is not None and any(_cruza(x, relacao) for x in partes):
+        saida.append("sobre a relação do aço")
+    for outra in vistas_da_folha(edificio, folha.id):
+        if outra.id == v.id or outra.id in ignorar or outra.documento_id not in docs:
+            continue
+        o = caixa_no_papel(outra, docs[outra.documento_id])
+        if o is None or not _cruza(r, o):
+            continue
+        if not _sobrepoe(v, doc, outra, docs[outra.documento_id]):
+            continue
+        saida.append(f"sobre {outra.nome or 'outro desenho'}")
+    return saida
+
+
+TIPOS_DA_PERSPECTIVA = ("perspectiva", "perspectiva_titulo")      # perspectivas_folha.TIPO_APLICACAO, TIPO_TITULO
+
+
+def _da_perspectiva(doc) -> bool:
+    return (getattr(doc, "aplicacao", None) or {}).get("tipo") in TIPOS_DA_PERSPECTIVA
+
+
+def _sobrepoe(v, doc, outra, doc_outra) -> bool:
+    """As caixas das duas vistas já se cruzam: é sobreposição de verdade? Entre perspectivas da mesma folha
+    (28/11/2026), só se as imagens gerais se cruzam: as chamadas e os detalhes ampliados de uma passam pela caixa
+    envolvente da outra, como na prancha 001. Perspectiva com outro desenho: pelas partes dela (imagens e molduras
+    dos detalhes), não pela caixa envolvente."""
+    a, b = _da_perspectiva(doc), _da_perspectiva(doc_outra)
+    if a and b:
+        return any(_cruza(x, y) for x in _caixas_de_perspectiva(v, doc)
+                   for y in _caixas_de_perspectiva(outra, doc_outra))
+    if a or b:
+        return any(_cruza(x, y) for x in _partes(v, doc) for y in _partes(outra, doc_outra))
+    return True
+
+
+def _partes(vista, doc) -> list[tuple]:
+    """No papel: o que a vista ocupa de fato. Perspectiva: cada imagem (a dos detalhes ampliados com a folga da
+    moldura); título e demais desenhos: a caixa envolvente."""
+    figs = (doc.aplicacao or {}).get("dados", {}).get("figuras", []) if _da_perspectiva(doc) else []
+    if not figs:
+        c = caixa_no_papel(vista, doc)
+        return [c] if c is not None else []
+    from estructo.desenho.perspectivas_detalhes import FOLGA_MOLDURA_MM
+    saida = []
+    for f in figs:
+        a, b = para_papel(vista, f["caixa"][:2]), para_papel(vista, f["caixa"][2:])
+        g = FOLGA_MOLDURA_MM if f.get("recorte") else 0.0
+        saida.append((min(a[0], b[0]) - g, min(a[1], b[1]) - g, max(a[0], b[0]) + g, max(a[1], b[1]) + g))
+    return saida
+
+
+def _caixas_de_perspectiva(vista, doc) -> list[tuple]:
+    """No papel: as caixas das imagens gerais da perspectiva (sem os detalhes ampliados); o título, a caixa dele."""
+    figs = [f for f in (doc.aplicacao or {}).get("dados", {}).get("figuras", []) if not f.get("recorte")]
+    if not figs:
+        c = caixa_no_papel(vista, doc)
+        return [c] if c is not None else []
+    saida = []
+    for f in figs:
+        a, b = para_papel(vista, f["caixa"][:2]), para_papel(vista, f["caixa"][2:])
+        saida.append((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])))
+    return saida
+
+
+def conflitos_da_folha(edificio, folha, criterios=None) -> list[str]:
+    """Pedido de 25/11/2026: os conflitos que TRAVAM salvar e emitir a folha: desenho fora da prancha, sobre outro
+    desenho, sobre o carimbo, sobre uma área reservada ou sobre a relação do aço (`conflitos_da_posicao` de cada
+    vista onde ela está). O detalhe típico inteiro do lado de fora do papel não é conflito: ele só não sai. Cada
+    sobreposição entre duas vistas aparece uma vez."""
+    saida, vistos = [], set()
+    nomes = {v.id: v.nome or "Vista" for v in vistas_da_folha(edificio, folha.id)}
+    for v in vistas_da_folha(edificio, folha.id):
+        ignorar = {i for i in vistos}
+        problemas = conflitos_da_posicao(edificio, folha, v.id, v.posicao, criterios, ignorar=ignorar)
+        if problemas:
+            saida.append(f"{nomes[v.id]}: {', '.join(problemas)}.")
+        vistos.add(v.id)
+    return saida
+
+
+def vistas_em_conflito(edificio, folha, criterios=None) -> set:
+    """Os ids das vistas com algum conflito (a tela as desenha em vermelho)."""
+    ids = set()
+    vistas = vistas_da_folha(edificio, folha.id)
+    for v in vistas:
+        if conflitos_da_posicao(edificio, folha, v.id, v.posicao, criterios):
+            ids.add(v.id)
+    return ids

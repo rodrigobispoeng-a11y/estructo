@@ -13,15 +13,19 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
-from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
-from estructo.modelo.anotacoes import Anotacao
+from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
+from estructo.modelo.anotacoes import construir_anotacao
+from estructo.modelo.modelos_ifc import ModeloIFC
+from estructo.modelo.caixas_corte import construir_caixa
+from estructo.modelo.vistas_salvas import construir_vista_salva
+from estructo.modelo.organizador import construir_grupo
 from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
-from estructo.modelo.elementos import ImpactoPilar
+from estructo.modelo.elementos import AlinhamentoAlvenaria, ImpactoPilar
 from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
 from estructo.modelo.casos_carga import CasoCarga
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
@@ -29,6 +33,7 @@ from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
 from estructo.modelo.muros import construir_muro
 from estructo.modelo.cortinas import construir_cortina
+from estructo.modelo.piscinas import construir_parede, construir_piscina
 from estructo.modelo.sondagens import construir_sondagem
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
@@ -87,6 +92,10 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                       for j, x in enumerate(pavimento.get("muros", []))],
             "cortinas": [construir_cortina(x, construtor(f"cortinas[{j}]"))        # P.6h1
                          for j, x in enumerate(pavimento.get("cortinas", []))],
+            "paredes": [construir_parede(x, construtor(f"paredes[{j}]"))            # PS.3
+                        for j, x in enumerate(pavimento.get("paredes", []))],
+            "piscinas": [construir_piscina(x, construtor(f"piscinas[{j}]"))         # PS.3
+                         for j, x in enumerate(pavimento.get("piscinas", []))],
             "sondagens": [construir_sondagem(x, construtor(f"sondagens[{j}]"))     # P.17f
                           for j, x in enumerate(pavimento.get("sondagens", []))],
             "sapatas": [construir_sapata(x, construtor(f"sapatas[{j}]"))          # P.6i1
@@ -104,7 +113,17 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
-                                  for j, n in enumerate(pavimento.get("niveis_auxiliares", []))]}
+                                  for j, n in enumerate(pavimento.get("niveis_auxiliares", []))],
+            "alinhamentos_alvenaria": [_construir(AlinhamentoAlvenaria, _pontos_em_tuplas(x),        # D-724
+                                                  f"{caminho}.alinhamentos_alvenaria[{j}]")
+                                       for j, x in enumerate(pavimento.get("alinhamentos_alvenaria", []))]}
+
+
+def _pontos_em_tuplas(dados: Any) -> Any:
+    """Pontos (listas no JSON) viram tuplas; o que não for par fica para a validação."""
+    if isinstance(dados, dict) and isinstance(dados.get("pontos"), list):
+        dados = {**dados, "pontos": [tuple(p) if isinstance(p, list) else p for p in dados["pontos"]]}
+    return dados
 
 
 def _corte_do_arquivo(dados: Any) -> Any:
@@ -148,6 +167,15 @@ def _folha(dados: Any, caminho: str):
     return _construir(Folha, dados, caminho)
 
 
+def _pilares_no_topo(e: dict[str, Any]) -> list:
+    """D-590: pilares de arquivo anterior a 27/11/2026 (sem `lances_no_topo`) com o lance passado para a planta de cima."""
+    pilares = e.get("pilares", [])
+    if e.get("lances_no_topo") is True or not isinstance(pilares, list):
+        return pilares
+    from estructo.modelo.elementos import converter_lances_antigos
+    return converter_lances_antigos(converter_altura_antiga(e.get("pavimentos", [])), pilares)
+
+
 def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
@@ -170,15 +198,32 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 **e,
                 "pavimentos": [_construir(Pavimento, _com_vigas(p, f"edificios[{i}].pavimentos[{k}]"),
                                           f"edificios[{i}].pavimentos[{k}]")
-                               for k, p in enumerate(e.get("pavimentos", []))],
+                               for k, p in enumerate(converter_altura_antiga(e.get("pavimentos", [])))],
                 "pilares": [construir_pilar(pl, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].pilares[{k}].{cam}"))
-                            for k, pl in enumerate(e.get("pilares", []))],
+                            for k, pl in enumerate(_pilares_no_topo(e))],
+                "lances_no_topo": True,
                 "corpos": [_construir(Corpo, c, f"edificios[{i}].corpos[{k}]")
                            for k, c in enumerate(e.get("corpos", []))],
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")
                            for k, j in enumerate(e.get("juntas", []))],
-                "anotacoes": [_construir(Anotacao, a, f"edificios[{i}].anotacoes[{k}]")
+                "anotacoes": [construir_anotacao(
+                                  a, lambda c, d, cam, i=i, k=k: _construir(
+                                      c, d, f"edificios[{i}].anotacoes[{k}]" + (f".{cam}" if cam else "")))
                               for k, a in enumerate(e.get("anotacoes", []))],
+                "modelos_ifc": [_construir(ModeloIFC, m, f"edificios[{i}].modelos_ifc[{k}]")
+                                for k, m in enumerate(e.get("modelos_ifc", []))],
+                "vistas_salvas": [construir_vista_salva(
+                                      v, lambda c, d, cam, i=i, k=k: _construir(
+                                          c, d, f"edificios[{i}].vistas_salvas[{k}]" + (f".{cam}" if cam else "")))
+                                  for k, v in enumerate(e.get("vistas_salvas", []))],
+                "grupos_3d": [construir_grupo(
+                                  g, lambda c, d, cam, i=i, k=k: _construir(
+                                      c, d, f"edificios[{i}].grupos_3d[{k}]" + (f".{cam}" if cam else "")))
+                              for k, g in enumerate(e.get("grupos_3d", []))],
+                "caixas_corte": [construir_caixa(
+                                     c, lambda cl, d, cam, i=i, k=k: _construir(
+                                         cl, d, f"edificios[{i}].caixas_corte[{k}]" + (f".{cam}" if cam else "")))
+                                 for k, c in enumerate(e.get("caixas_corte", []))],
                 "folhas": [_folha(f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
                 # P.7a (D-262): documentos de desenho e vistas nas folhas
@@ -212,6 +257,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                                        for i, t in enumerate(bruto["padroes_titulo"])]
         if "criterios_pranchas" in bruto:      # arquivos anteriores ao D.2O.3 ficam com os iniciais
             bruto["criterios_pranchas"] = _construir(CriteriosPranchas, bruto["criterios_pranchas"], "criterios_pranchas")
+            # 25/11/2026: o código antigo do padrão ganha a fase (EST-PE-TER-09); o código que o usuário mudou fica
+            if bruto["criterios_pranchas"].modelo_codigo == "{disciplina}-{pavimento}-{numero:02d}":
+                bruto["criterios_pranchas"].modelo_codigo = CriteriosPranchas().modelo_codigo
         if "modelos_vista" in bruto:           # arquivos anteriores ao D.2M ficam com os iniciais
             bruto["modelos_vista"] = [_construir(ModeloVista, m, f"modelos_vista[{i}]")
                                       for i, m in enumerate(bruto["modelos_vista"])]
@@ -242,8 +290,34 @@ def salvar(projeto: Projeto, caminho: str | os.PathLike) -> Path:
                                      delete=False) as temporario:
         temporario.write(texto)
         nome_temporario = temporario.name
-    os.replace(nome_temporario, destino)
+    try:
+        substituir(nome_temporario, destino)
+    except BaseException:
+        Path(nome_temporario).unlink(missing_ok=True)
+        raise
     return destino
+
+
+TENTATIVAS_SUBSTITUIR = 8
+ESPERA_SUBSTITUIR_S = 0.25
+
+
+def substituir(origem, destino, tentativas: int = TENTATIVAS_SUBSTITUIR, espera_s: float = ESPERA_SUBSTITUIR_S,
+               dormir=None) -> None:
+    """`os.replace` que tenta de novo quando o Windows recusa por o destino estar aberto em outro programa (OneDrive
+    sincronizando, antivírus lendo, explorador gerando miniatura): «acesso negado» ou «arquivo em uso» passam em
+    décimos de segundo. Estabilidade, 28/11/2026: o salvamento automático falhava em silêncio nesses instantes.
+    Depois de `tentativas` (cerca de 2 s no total), levanta o último erro."""
+    import time
+    dormir = dormir or time.sleep
+    for n in range(tentativas):
+        try:
+            os.replace(origem, destino)
+            return
+        except PermissionError:
+            if n == tentativas - 1:
+                raise
+            dormir(espera_s * (1 + n // 2))
 
 
 def abrir(caminho: str | os.PathLike) -> Projeto:

@@ -27,6 +27,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo",
            # áreas reservadas da folha (pedido de 14/11/2026)
            "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
+           "texto_minimo_corte",  # pedido de 27/11/2026 12h50: menor texto impresso do corte
            "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras",
            "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
            "cor_ferro", "cor_hachura_pilar",
@@ -45,11 +46,17 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            # P.7p: emissão (nuvem de revisão e pasta por emissão)
            "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao",
            # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)
-           "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf"}
+           "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
+           # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
+           "tarja_nao_liberado", "camada_nao_liberado"}
+# pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
+NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
+# G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
+PERSPECTIVAS = {"estilo_perspectiva"}
 
 
 def test_todos_os_itens_do_doc05():
-    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | NOMENCLATURA | PERSPECTIVAS
     assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS      # cada um tem campo na janela
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 

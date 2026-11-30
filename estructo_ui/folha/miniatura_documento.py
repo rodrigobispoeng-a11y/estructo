@@ -1,6 +1,6 @@
 """Miniatura do desenho de um detalhe (P.7i, DOC-15): as linhas, círculos e arcos do documento e o eixo dos ferros,
-encolhidos para caber no quadrado da pasta. Sem textos, cotas e tabelas (não se leem nesse tamanho). As barras em
-azul, como na folha; o resto no traço do tema. Guardada por documento e revisão do histórico (H.4)."""
+encolhidos para caber no quadrado da pasta. Sem textos, cotas e tabelas (não se leem nesse tamanho). Com as cores
+da prévia principal (fundo preto e a paleta da tela, 23/11/2026). Guardada por documento e revisão do histórico (H.4)."""
 from __future__ import annotations
 
 import math
@@ -30,6 +30,26 @@ def _geometria(doc):
             yield g, o.ferro is not None or "barra" in (doc.nivel(o.nivel).nome.lower() if doc.nivel(o.nivel) else "")
 
 
+FUNDO_PREVIA = "#000000"
+
+
+def _geometria_com_cor(doc):
+    """(primitiva, cor da tela, é ferro): a cor ACI que a prévia dá pelo tipo do detalhe, o nível e o objeto."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho.cores_tela import aci_na_tela
+    from estructo.desenho.esquema_plotagem import cor_aci
+    tipo = (doc.aplicacao or {}).get("tipo", "") if isinstance(doc.aplicacao, dict) else ""
+    for o in doc.visiveis():
+        if o.tabela is not None or o.anotacao is not None:
+            continue
+        g = dd.geometria(o)
+        if g is None:
+            continue
+        n = doc.nivel(o.nivel)
+        aci = aci_na_tela(tipo, n.nome if n else "", "ferro" if o.ferro is not None else "linha")
+        yield g, (cor_aci(aci, True) if aci else AZUL_FERRO if o.ferro is not None else "#FFFFFF"), o.ferro is not None
+
+
 def miniatura_do_documento(doc, tamanho: int = 72, escuro: bool = False) -> QPixmap:
     chave = _chave(doc, tamanho, escuro)
     if chave in _CACHE:
@@ -37,7 +57,9 @@ def miniatura_do_documento(doc, tamanho: int = 72, escuro: bool = False) -> QPix
     from estructo.desenho import documento as dd
     imagem = QPixmap(tamanho * 2, tamanho * 2)
     imagem.setDevicePixelRatio(2)
-    imagem.fill(QColor(CORES.fundo_vista_escuro if escuro else CORES.fundo_vista))
+    # pedido do Eng. Rodrigo (23/11/2026 19h51): as miniaturas com as cores da prévia principal (fundo preto e a
+    # paleta de tela dos editores, `cores_tela`)
+    imagem.fill(QColor(FUNDO_PREVIA))
     p = QPainter(imagem)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     t = float(tamanho)
@@ -55,10 +77,8 @@ def miniatura_do_documento(doc, tamanho: int = 72, escuro: bool = False) -> QPix
 
         def q(x, y):                                     # y do desenho para cima, da tela para baixo
             return QPointF(ox + (x - x0) * k, t - oy - (y - y0) * k)
-        traco = QPen(QColor(CORES.texto_vista_escuro if escuro else CORES.texto_secundario), 0.8)
-        ferro = QPen(QColor(AZUL_FERRO), 0.9)
-        for g, e_ferro in _geometria(doc):
-            p.setPen(ferro if e_ferro else traco)
+        for g, cor, e_ferro in _geometria_com_cor(doc):
+            p.setPen(QPen(QColor(cor), 0.9 if e_ferro else 0.8))
             if g.tipo == "Círculo":
                 c, r = g.pontos[0], g.raio * k
                 p.drawEllipse(q(*c), r, r)

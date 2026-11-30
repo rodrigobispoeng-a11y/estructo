@@ -31,6 +31,8 @@ from PySide6.QtWidgets import (
 )
 
 from estructo import execucao_global as eg
+from estructo_ui import coleta_lixo
+from estructo_ui.janelas.em_segundo_plano import PILHA
 
 SIMBOLO = {"espera": "○", "rodando": "✱", "ok": "✓", "erro": "✗", "pulado": "–"}
 CHAVE_FECHAR = "processamento/fechar_ao_terminar"
@@ -42,15 +44,20 @@ class LinhaDoCalculo(QThread):
     pronto = Signal(object)             # eg.ResultadoGlobal
     falhou = Signal(str)
 
-    def __init__(self, projeto, edificio, grupos, processos: int = 1, pai=None) -> None:
+    def __init__(self, projeto, edificio, grupos, processos: int = 1, pai=None, detalhar: bool = False) -> None:
         super().__init__(pai)
         self.projeto, self.edificio, self.grupos, self.processos = projeto, edificio, tuple(grupos), processos
+        self.detalhar = detalhar
         self.pedido_cancelar = False
+        # pilha folgada como em `em_segundo_plano`: cópias profundas e grelhas são recursivas e a pilha padrão de uma
+        # linha secundária no Windows é de 1 MB (estouro = queda sem mensagem)
+        self.setStackSize(PILHA)
 
     def run(self) -> None:
         try:
             r = eg.executar(self.projeto, self.edificio, self.grupos, aviso=self.andamento.emit,
-                            cancelar=lambda: self.pedido_cancelar, processos=self.processos)
+                            cancelar=lambda: self.pedido_cancelar, processos=self.processos,
+                            detalhar=self.detalhar)
         except Exception as erro:   # noqa: BLE001 (erro inesperado não pode matar o programa sem aviso)
             self.falhou.emit(f"{type(erro).__name__}: {erro}")
             return
@@ -59,7 +66,8 @@ class LinhaDoCalculo(QThread):
 
 class JanelaAndamento(QDialog):
     def __init__(self, projeto, edificio, grupos, pai: QWidget | None = None, processos: int = 1,
-                 titulo: str = "Processamento global", configuracoes: QSettings | None = None) -> None:
+                 titulo: str = "Processamento global", configuracoes: QSettings | None = None,
+                 detalhar: bool = False) -> None:
         super().__init__(pai)
         self.setObjectName("janelaAndamento")
         self.setWindowTitle(f"{titulo} — {edificio.nome}")
@@ -68,7 +76,7 @@ class JanelaAndamento(QDialog):
         self.configuracoes = configuracoes if configuracoes is not None else QSettings()
         self.resultado: eg.ResultadoGlobal | None = None
         self.erro_inesperado = ""
-        self.passos = eg.passos_do_plano(edificio, grupos)
+        self.passos = eg.passos_do_plano(edificio, grupos, detalhar)
         self._estado = {p: "espera" for p in self.passos}
         self._inicio = time.monotonic()
         self._fim: float | None = None
@@ -136,7 +144,8 @@ class JanelaAndamento(QDialog):
         self.relogio = QTimer(self)
         self.relogio.setInterval(500)
         self.relogio.timeout.connect(self._atualizar_tempo)
-        self.linha = LinhaDoCalculo(projeto, edificio, grupos, processos, self)
+        self.relogio.timeout.connect(coleta_lixo.coletar_se_preciso)
+        self.linha = LinhaDoCalculo(projeto, edificio, grupos, processos, self, detalhar=detalhar)
         self.linha.andamento.connect(self._ao_andar)
         self.linha.pronto.connect(self._ao_terminar)
         self.linha.falhou.connect(self._ao_falhar)
@@ -147,13 +156,19 @@ class JanelaAndamento(QDialog):
         if not self.passos:
             self._ao_terminar(eg.ResultadoGlobal(()))
             return
-        self.registro.addItem("Processamento global iniciado: " + ", ".join(eg.TITULOS[p] for p in self.passos))
+        n = self.linha.processos
+        self.registro.addItem("Processamento global iniciado: " + ", ".join(eg.TITULOS[p] for p in self.passos)
+                              + f" ({n} processador{'es' if n > 1 else ''})")
         self.relogio.start()
         self.linha.start()
 
     def exec(self) -> int:
+        # estabilidade (28/11/2026): com o cálculo na outra linha, a coleta automática do Python não pode rodar lá
+        # (desfaria ciclos com objetos do Qt fora da linha deles e o programa cai); ela fica parada durante o
+        # processamento e o relógio da janela coleta aqui, na linha da interface (`estructo_ui.coleta_lixo`)
         QTimer.singleShot(0, self.iniciar)
-        return super().exec()
+        with coleta_lixo.sem_coleta_automatica():
+            return super().exec()
 
     def executar_aqui(self) -> int:
         """O mesmo processamento na linha atual, sem laço de eventos próprio (testes: `exec` trocado por este nas

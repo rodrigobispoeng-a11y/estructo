@@ -84,3 +84,23 @@ def test_concavo_invariante_a_rotacao_e_ao_sentido():
 def test_lados_cruzados_recusados():
     with pytest.raises(sec.SecaoInvalida):
         sec.j_integracao_numerica([(0.0, 0.0), (2.0, 2.0), (2.0, 0.0), (0.0, 1.0)])
+
+
+def test_j_guardado_por_poligono_igual_bit_a_bit(monkeypatch):
+    """Desempenho do global (28/11/2026): o J do mesmo polígono volta guardado, idêntico à conta original (float.hex),
+    sem refazer a malha; outro polígono ou outro número de triângulos refaz."""
+    trapezio = [(0.0, 0.0), (0.50, 0.0), (0.40, 0.30), (0.10, 0.30)]
+    sec._J_CALCULADOS.clear()
+    original = sec._j_integracao_numerica(trapezio)
+    contas = []
+    conta_original = sec._j_integracao_numerica
+    monkeypatch.setattr(sec, "_j_integracao_numerica", lambda v, t=4000: contas.append(t) or conta_original(v, t))
+    assert sec.j_integracao_numerica(trapezio).hex() == original.hex()
+    assert sec.j_integracao_numerica([list(q) for q in trapezio]).hex() == original.hex()   # lista ou tupla: mesma chave
+    assert contas == [4000]
+    sec.j_integracao_numerica(trapezio, triangulos=1000)
+    sec.j_integracao_numerica([(x + 1.0, y) for x, y in trapezio])
+    assert contas == [4000, 1000, 4000]
+    with pytest.raises(sec.SecaoInvalida):                       # polígono inválido não fica guardado
+        sec.j_integracao_numerica([(0.0, 0.0), (1.0, 0.0)])
+    assert len(sec._J_CALCULADOS) == 3

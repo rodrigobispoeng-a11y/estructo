@@ -58,7 +58,14 @@ def catalogo_tqs(janela) -> tuple[list[en.ItemEnchimento], list[str]]:
 
     itens, avisos = en.catalogo_tqs(ler, base, _criterio(janela, "lajes_enchimento_fabricantes_meia"))
     avisos = [f"{a} em {pasta}" if a.endswith("não encontrado") else a for a in avisos]
-    return itens, avisos
+    # o bloco padrão do escritório (40 × 100, D-449) vem primeiro: é o escolhido ao abrir a janela
+    try:
+        escritorio = en.itens_do_escritorio(float(_criterio(janela, "lajes_enchimento_bloco_largura")),
+                                            float(_criterio(janela, "lajes_enchimento_bloco_comprimento")), base,
+                                            float(_criterio(janela, "lajes_enchimento_nervura_vigota")))
+    except ValueError as erro:
+        escritorio, avisos = [], [*avisos, str(erro)]
+    return escritorio + itens, avisos
 
 
 def abrir_catalogo(janela) -> bool:

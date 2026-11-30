@@ -20,8 +20,10 @@ from PySide6.QtWidgets import (
     QScrollArea, QSlider, QSplitter, QVBoxLayout, QWidget)
 
 from estructo.analitico import vista as va
+from estructo.analitico.visualizador_esforcos import direcao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.widget import Vista3D
+from estructo_ui.tema.qt import pintar
 
 # camadas: chave → (rótulo, cor RGB 0–1). Cores na linha do visualizador do TQS: laje azul, viga amarela, apoio laranja
 CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
@@ -38,6 +40,10 @@ CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
     "muros": ("Cascas do muro", (0.40, 0.78, 0.74)),
 }
 LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma", "muros"})
+# cubo dos apoios elásticos no visualizador de esforços, como no TQS V26 (cor medida nos pilares da grelha, captura
+# 01: ~(205, 158, 100); pedido do Eng. Rodrigo, 28/11/2026 10h17: «cubos com transparência como no TQS»)
+COR_CUBO_MOLA_TQS = (235 / 255, 208 / 255, 165 / 255)   # bege claro (pedido de 28/11 10h33)
+OPACIDADE_CUBO_MOLA_TQS = 0.45
 COR_APOIO_MURO = (0.40, 0.78, 0.74)     # S.7a: apoio no topo do muro não integrado, na cor das cascas do muro
 OPACIDADE_MURO = 0.35
 SOLIDOS = (("Sólido desligado", "desligado"), ("Sólido transparente", "transparente"), ("Sólido normal", "normal"))
@@ -58,6 +64,14 @@ class OpcoesVista:
     caso: str | None = None
     ocultos: set = field(default_factory=set)       # elementos físicos ocultos na vista analítica
     nomes: set = field(default_factory=lambda: set(NOMES_PADRAO))   # tipos com o nome do elemento nas barras
+    tipos_apoio: set | None = None   # só estes tipos de vínculo (engaste, articulado, mola, apoio_z, ...); None = todos
+    direcoes: set | None = None      # só barras nestas direções (X, Y, Z, outras); None = todas
+    molas_em_cubo: bool = False      # visualizador de esforços: mola como cubo bege translúcido (TQS)
+
+
+def _cubos_tqs(ator):
+    ator.GetProperty().SetOpacity(OPACIDADE_CUBO_MOLA_TQS)
+    return ator
 
 
 def tamanho_base(cena: va.CenaAnalitica) -> float:
@@ -69,7 +83,8 @@ def tamanho_base(cena: va.CenaAnalitica) -> float:
     return max(0.05, 0.012 * d)
 
 
-def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | None = None) -> dict[str, list]:
+def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | None = None,
+           cores_nomes: dict[str, tuple] | None = None) -> dict[str, list]:
     """Atores VTK por camada (só as ligadas). Linhas sem iluminação; vínculos como cubos (apoio) ou esferas (mola);
     setas como linha e cone. Sem Qt: serve à captura e aos testes."""
     from vtkmodules.vtkCommonCore import vtkPoints
@@ -135,7 +150,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
             saida["muros"] = [faces, linhas(arestas, CAMADAS["muros"][1], 1.0)]
     for tipo in ("laje", "viga", "pilar", "rigido", "elo"):
         if tipo in opcoes.camadas:
-            seg = [(t.a, t.b) for t in cena.tracos if t.tipo == tipo and t.elemento_id not in ocultos]
+            seg = [(t.a, t.b) for t in cena.tracos if t.tipo == tipo and t.elemento_id not in ocultos
+                   and (opcoes.direcoes is None or direcao(t.a, t.b) in opcoes.direcoes)]
             if seg:
                 saida[tipo] = [linhas(seg, CAMADAS[tipo][1], 2.5 if tipo in ("viga", "pilar") else 1.5)]
     if "nos" in opcoes.camadas and cena.marcas:
@@ -152,6 +168,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         for ap in cena.apoios:
             if ap.elemento_id in ocultos:
                 continue
+            if opcoes.tipos_apoio is not None and ap.tipo not in opcoes.tipos_apoio:
+                continue
             if ap.tipo == "apoio_muro":                 # S.7a: placa sob a peça apoiada no muro não integrado
                 f = vtkCubeSource()
                 f.SetXLength(lado)
@@ -159,6 +177,12 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
                 f.SetZLength(lado * 0.25)
                 f.SetCenter(ap.p[0], ap.p[1], ap.p[2] - lado * 0.125)
                 muro.append(f)
+            elif ap.tipo == "mola" and opcoes.molas_em_cubo:
+                f = vtkCubeSource()
+                for setar in (f.SetXLength, f.SetYLength, f.SetZLength):
+                    setar(lado * 1.3)
+                f.SetCenter(*ap.p)
+                esferas.append(f)
             elif ap.tipo == "mola":
                 f = vtkSphereSource()
                 f.SetRadius(lado * 0.6)
@@ -174,7 +198,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
                 f.SetCenter(*ap.p)
                 cubos.append(f)
         saida["apoios"] = ([solidos(cubos, CAMADAS["apoios"][1])] if cubos else []) + \
-            ([solidos(esferas, (0.95, 0.75, 0.35))] if esferas else []) + \
+            ([_cubos_tqs(solidos(esferas, COR_CUBO_MOLA_TQS)) if opcoes.molas_em_cubo
+              else solidos(esferas, (0.95, 0.75, 0.35))] if esferas else []) + \
             ([solidos(muro, COR_APOIO_MURO)] if muro else [])
     elemento_da_barra = {t.barra_id: t.elemento_id for t in cena.tracos}
     elemento_da_barra.update({p.casca_id: p.elemento_id for p in cena.paineis})
@@ -208,14 +233,14 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         saida["diafragma"] = [a]
     if nomes and opcoes.nomes:
         saida.update(atores_de_nomes(va.rotulos(cena, nomes, tuple(t for t, _r in NOMES if t in opcoes.nomes),
-                                                frozenset(ocultos)), opcoes.texto))
+                                                frozenset(ocultos)), opcoes.texto, cores_nomes))
     for lista in saida.values():
         for a in lista:
             a.PickableOff()
     return saida
 
 
-def atores_de_nomes(rotulos, tamanho: int) -> dict[str, list]:
+def atores_de_nomes(rotulos, tamanho: int, cores: dict[str, tuple] | None = None) -> dict[str, list]:
     """Um ator por tipo: os nomes no ponto 3D, sempre de frente e do mesmo tamanho na tela; a colocação do VTK tira
     os que se sobrepõem (aproximando a câmera eles voltam)."""
     from vtkmodules.vtkCommonCore import vtkPoints, vtkStringArray
@@ -243,7 +268,7 @@ def atores_de_nomes(rotulos, tamanho: int) -> dict[str, list]:
         hier.SetLabelArrayName("nome")
         tp = hier.GetTextProperty()
         tp.SetFontSize(int(tamanho))
-        tp.SetColor(*CAMADAS[tipo][1])
+        tp.SetColor(*(cores or {}).get(tipo, CAMADAS[tipo][1]))
         tp.BoldOn()
         tp.ShadowOn()
         tp.SetJustificationToCentered()
@@ -269,6 +294,7 @@ class VistaAnalitica3D(Vista3D):
         self._atores_analiticos: dict[str, list] = {}
         self._rotulo = None
         self.nomes_elementos: dict[str, str] = {}     # elemento físico → nome (K.5c)
+        self.cores_nomes: dict[str, tuple] | None = None   # cor do nome por tipo (None: a da camada)
         self.renderer.cor_transparente = COR_VOLUMETRIA
 
     def aplicar(self, diferenca) -> set[str]:
@@ -295,7 +321,7 @@ class VistaAnalitica3D(Vista3D):
             ren.RemoveActor(self._rotulo)
             self._rotulo = None
         if self.cena_analitica is not None:
-            self._atores_analiticos = atores(self.cena_analitica, self.opcoes, self.nomes_elementos)
+            self._atores_analiticos = atores(self.cena_analitica, self.opcoes, self.nomes_elementos, self.cores_nomes)
             for lista in self._atores_analiticos.values():
                 for a in lista:
                     ren.AddActor(a)
@@ -358,11 +384,10 @@ class JanelaModeloAnalitico(QWidget):
         divisao = QSplitter(Qt.Orientation.Horizontal, self)
         lado = QWidget()
         col = QVBoxLayout(lado)
-        aviso = QLabel("Geometria analítica ainda não validada (K.7). Esforços, diagramas e isocurvas entram "
-                       "com o solver (G04).")
+        aviso = QLabel("Modelo analítico ainda não validado contra o TQS: use para conferência.")
         aviso.setWordWrap(True)
         aviso.setObjectName("avisoAnalitico")
-        aviso.setStyleSheet(f"background: {CORES.ambar}; color: #1A1A1A; padding: 6px; border-radius: 3px;")
+        pintar(aviso, lambda: f"background: {CORES.ambar}; color: #1A1A1A; padding: 6px; border-radius: 3px;")
         col.addWidget(aviso)
 
         self.modelo = QComboBox()
@@ -378,7 +403,7 @@ class JanelaModeloAnalitico(QWidget):
         col.addWidget(self.atualizar)
         self.velho = QLabel("O modelo físico mudou depois desta geração: clique em Atualizar.")
         self.velho.setWordWrap(True)
-        self.velho.setStyleSheet(f"color: {CORES.ambar};")
+        pintar(self.velho, lambda: f"color: {CORES.ambar};")
         self.velho.setVisible(False)
         col.addWidget(self.velho)
 

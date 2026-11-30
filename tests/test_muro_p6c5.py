@@ -123,13 +123,12 @@ def test_detalhe_gravado_fica_desatualizado_e_atualiza(janela_planta):
     janela._aplicar_propriedades({"altura": 3.2})                            # o muro mudou no painel
     assert m.altura == pytest.approx(3.2)
     janela._ao_clicar_no_3d(m.id, False)
+    # pedido do Eng. Rodrigo (23/11/2026): o detalhe gravado abre no editor de armaduras comum (lá, «Refazer pelo
+    # cálculo» o atualiza), não mais na janela do muro
+    abertos = []
+    janela.abrir_documento_do_projeto = lambda e, ident: abertos.append(ident)
     assert janela.abrir_muro()
-    w = janela._janela_muro
-    assert w.vista.doc.id == gravado.id and w.desatualizado() and "muro" in w.diferencas()
-    assert "DESATUALIZADO" in w.estado.text() and w.atualizar_bt.isEnabled()
-    assert w.atualizar() and not w.desatualizado() and w.dados().muro.altura == pytest.approx(3.2)
-    assert w.vista.desfazer() is not False and w.desatualizado()             # o desfazer volta o detalhe de antes
-    w.close()
+    assert abertos == [gravado.id]
 
 
 def test_trecho_e_escala_refazem_o_desenho(janela_planta):

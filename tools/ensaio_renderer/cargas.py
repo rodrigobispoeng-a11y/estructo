@@ -99,7 +99,9 @@ def sintetico(nome: str) -> Malha:
 def edificio_modelo():
     from estructo.modelo import Edificio, Pavimento
     from estructo.modelo.elementos import Laje, Pilar, Viga, sincronizar_lances
-    pavs = [Pavimento(f"Pavimento {k}", 3.0 * k, 3.0, "Tipo") for k in range(10)]
+    # D-590: o lance fica na planta a que chega; a planta 10 (30 m, sem vigas nem lajes) recebe o último lance e mantém
+    # a carga do ensaio (30 pilares × 10 lances de 0 a 30 m)
+    pavs = [Pavimento(f"Pavimento {k}", 3.0 * k, 3.0, "Tipo") for k in range(11)]
     e = Edificio("Ensaio", "Residencial", pavimentos=pavs)
     xs, ys = [5.0 * i for i in range(6)], [5.0 * j for j in range(5)]
     for i, x in enumerate(xs):
@@ -109,7 +111,7 @@ def edificio_modelo():
             for lc in p.lances:
                 lc.b, lc.h = 0.25, 0.50
             e.pilares.append(p)
-    for pav in pavs[1:]:
+    for pav in pavs[1:10]:
         for y in ys:
             pav.vigas.append(Viga("VX", b=0.15, h=0.50, pontos=[(xs[0], y), (xs[-1], y)]))
         for x in xs:

@@ -42,7 +42,12 @@ def _montar():
         hist.executar(fl.documento_no_projeto(ed, d))
     hist.executar(fl.inserir_vista(ed, folha.id, s2.id))           # S2 entra primeiro na folha
     hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
-    hist.executar(fl.inserir_vista(ed, folha.id, s1.id, escala=25))  # S1 duas vezes: conta uma
+    # S1 duas vezes: conta uma. Desde 26/11/2026 o comando recusa o desenho repetido; a vista dupla fica só como num
+    # arquivo antigo, posta direto na lista
+    import dataclasses
+    from estructo.modelo.emissao import _novo_id
+    v = next(x for x in ed.vistas_folha if x.documento_id == s1.id)
+    ed.vistas_folha.append(dataclasses.replace(v, id=_novo_id(), escala=25))
     return ed, folha
 
 

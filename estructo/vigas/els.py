@@ -9,9 +9,10 @@ As decisões D19 a D24 citadas são as do app (seção 6 do PLANEJAMENTO.md do F
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 
+from estructo.concreto import ancoragem as anc
+from estructo.normas import materiais_6118 as mt
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 
@@ -39,7 +40,8 @@ LIMITES_FLECHA = {
     500: ("ℓ/500 ≤ 10 mm (alvenaria, caixilhos e revestimentos)", 1.0),
 }
 # coeficiente de aderência η1 da barra tracionada (9.3.2.1)
-ETA1 = {"CA-50": 2.25, "CA-60": 1.4}
+# CA-60 com 1,0 (liso), a hipótese conservadora de `concreto.ancoragem` (D-572); o app usava 1,4 (entalhado)
+ETA1 = {a: anc.ETA1[a] for a in ("CA-50", "CA-60")}
 # carga uniforme: a = β·Ma·ℓ²/EI, com Ma o momento do vão (ou do engaste no balanço) (D23)
 BETA = {
     "biapoiado": (5.0 / 48.0, "5/48", "biapoiada: a = 5·p·ℓ⁴/(384·EI), Ma = p·ℓ²/8"),
@@ -66,11 +68,8 @@ class Modulo:
 def modulo(fck: float, agregado: str) -> Modulo:
     """Módulos de elasticidade inicial e secante do concreto (8.2.8)."""
     a_e = AGREGADOS[agregado][0]
-    if fck <= 50.0:
-        eci = a_e * 5600.0 * math.sqrt(fck)
-    else:
-        eci = 21.5e3 * a_e * (fck / 10.0 + 1.25) ** (1.0 / 3.0)
-    ai = min(0.8 + 0.2 * fck / 80.0, 1.0)
+    eci = mt.eci(fck, a_e)                       # `normas.materiais_6118` (otimização, item 5)
+    ai = mt.alfa_i(fck)
     return Modulo(a_e, eci, ai, ai * eci)
 
 

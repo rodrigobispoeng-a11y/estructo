@@ -1,0 +1,432 @@
+"""Visualizador de esforços e deslocamentos em 3D, pórtico e grelha (dado puro, sem Qt). kN, m, rad internos.
+
+Pedido do Eng. Rodrigo (27/11/2026, thread «TQS vs ESTRUCTO»): o visualizador do pórtico espacial e da grelha com a
+aparência e a fluidez do TQS. Referência: docs.tqs.com.br, «Visualizador de Esforços e Deslocamentos» (id 396712721,
+reformulado na V24), consultado em 27/11/2026 e parafraseado: uma janela só para pórtico e grelha; barra de seleção
+com caso ou combinação, pavimento inicial e final e o resultado (esforço, deslocamento, reação); diagramas sobre as
+barras com gradiente de cores e legenda, zoom e discretização; por padrão só máximos, mínimos e pontos especiais com
+valor, e «mostrar todos» liga o resto.
+
+Daqui saem, para uma combinação (ou um caso como combinação de fator 1, ou uma envoltória do `visualizador_grelha`):
+- o diagrama de uma grandeza em cada barra, em 3D: a estação sobre o eixo da barra (`combinacoes.ponto_da_estacao`), o
+  valor e a direção em que o diagrama se desenha (um eixo local da barra);
+- a deformada: o ponto deslocado de cada estação, com o deslocamento global (translações) do S.4b;
+- os extremos e a escala de cores (azul no mínimo, vermelho no máximo, como a legenda do TQS).
+
+Grandezas nos eixos locais da barra (convenção do solver, `ResultadoSnapshot.eixos`): esforços na estação
+(N, Vy, Vz, T, My, Mz) de `combinacoes.esforcos_na_estacao`. O diagrama de My e de Vz se desenha na direção do eixo
+local z e o de Mz e de Vy na do eixo local y, ou seja, no plano em que o esforço flete a barra; N e T, que não têm
+plano próprio, na direção de z. Esta convenção de desenho é hipótese do Estructo (o docs.tqs não fixa a direção):
+registrada na D-695. Nenhum valor aqui foi comparado com o TQS: a tela mostra o aviso até o caso comparativo (K.7).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.analitico import combinacoes as cm
+from estructo.analitico import contrato as ct
+from estructo.analitico import visualizador_grelha as vg
+
+# chave → (rótulo como no TQS, índice em (N, Vy, Vz, T, My, Mz), eixo local do desenho 1 = y, 2 = z, grandeza física)
+GRANDEZAS: dict[str, tuple[str, int, int, str]] = {
+    "N": ("Força normal (Fx)", 0, 2, "forca"),
+    "Vy": ("Força cortante (Fy)", 1, 1, "forca"),
+    "Vz": ("Força cortante (Fz)", 2, 2, "forca"),
+    "T": ("Momento torçor (Mx)", 3, 2, "momento"),
+    "My": ("Momento fletor (My)", 4, 2, "momento"),
+    "Mz": ("Momento fletor (Mz)", 5, 1, "momento"),
+    "D": ("Deslocamentos", -1, 0, "comprimento"),
+}
+AVISO = "Resultados do solver do Estructo: ainda não comparados com o TQS (K.7, CT-D4)."
+
+
+@dataclass(frozen=True)
+class PontoDiagrama:
+    t: float                                  # m, do início do trecho deformável
+    base: tuple[float, float, float]          # ponto da estação sobre o eixo da barra (global)
+    valor: float                              # kN, kN·m ou m (no deslocamento, o módulo da translação)
+    direcao: tuple[float, float, float]       # unitário: para onde o diagrama cresce (no deslocamento, a translação/|u|)
+
+
+@dataclass(frozen=True)
+class Diagrama3D:
+    barra_id: str
+    tipo: str                                 # "pilar", "viga", "laje" (o tipo da barra no visualizador)
+    elemento_id: str
+    pontos: tuple[PontoDiagrama, ...]
+
+    def desenho(self, escala: float) -> list[tuple[float, float, float]]:
+        """A linha do diagrama: base + valor·escala·direção em cada estação (no deslocamento, a deformada)."""
+        return [tuple(p.base[k] + p.valor * escala * p.direcao[k] for k in range(3)) for p in self.pontos]
+
+
+@dataclass
+class Cena3D:
+    combinacao: str
+    grandeza: str
+    diagramas: dict[str, Diagrama3D] = field(default_factory=dict)
+    maximo: float = 0.0
+    minimo: float = 0.0
+
+    def extremos(self) -> tuple[tuple[str, PontoDiagrama] | None, tuple[str, PontoDiagrama] | None]:
+        todos = [(b, p) for b, d in self.diagramas.items() for p in d.pontos]
+        if not todos:
+            return None, None
+        return max(todos, key=lambda x: x[1].valor), min(todos, key=lambda x: x[1].valor)
+
+    def escala_automatica(self, diagonal: float, fracao: float = 0.06) -> float:
+        """Escala em que o maior valor absoluto vira `fracao` da diagonal do modelo (o «zoom dos diagramas» 1×)."""
+        m = max(abs(self.maximo), abs(self.minimo))
+        return 0.0 if m <= 0.0 else fracao * diagonal / m
+
+
+def tipo_da_barra(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> str:
+    """Grelha: o tipo do snapshot; pórtico: pilar se a barra for vertical (mais de 45° com o plano), senão viga."""
+    if b.tipo in vg.TIPO_DA_BARRA:
+        return vg.TIPO_DA_BARRA[b.tipo]
+    ni, nj = nos[b.no_i], nos[b.no_j]
+    dz = abs(nj.z - ni.z)
+    dh = math.hypot(nj.x - ni.x, nj.y - ni.y)
+    return "pilar" if dz > dh else "viga"
+
+
+class _Avaliador(vg._Avaliador):
+    """O do visualizador de grelha, com as seis componentes locais e as três translações globais."""
+
+    def componente(self, c, est, k: int) -> float:
+        if isinstance(c, vg.Envoltoria):
+            vals = [self.componente(x, est, k) for x in c.combinacoes]
+            return (max if c.modo == vg.MAXIMOS else min)(vals) if vals else 0.0
+        self._valida(c)
+        return sum(f * float(self._caso(caso, est, False)[k]) for caso, f in c.parcelas)
+
+    def translacao(self, c, est) -> tuple[float, float, float]:
+        """Translação global (m). Na envoltória, a da combinação de maior módulo na estação."""
+        if isinstance(c, vg.Envoltoria):
+            vs = [self.translacao(x, est) for x in c.combinacoes] or [(0.0, 0.0, 0.0)]
+            return (max if c.modo == vg.MAXIMOS else min)(vs, key=lambda u: math.hypot(*u))
+        self._valida(c)
+        tot = [0.0, 0.0, 0.0]
+        for caso, f in c.parcelas:
+            u = self._global(caso, est)
+            for k in range(3):
+                tot[k] += f * u[k]
+        return tuple(tot)
+
+    def _global(self, caso: str, est) -> tuple[float, float, float]:
+        """A translação do caso na estação, dos eixos locais (`deslocamento_na_estacao`) para os globais. Barra que o
+        cálculo na estação recusa (trecho P1, girada aos eixos principais): interpolação linear dos nós."""
+        chave = ("g", caso, est)
+        if chave not in self._desl:
+            r = self.resultados[caso]
+            try:
+                ul = self._caso(caso, est, True)
+                e = r.eixos[est.barra]
+                self._desl[chave] = tuple(sum(float(ul[i]) * e[i][k] for i in range(3)) for k in range(3))
+            except ValueError:
+                b = next(x for x in self.snap.barras if x.id == est.barra)
+                ui = r.deslocamentos.get(b.no_i, (0.0,) * 6)
+                uj = r.deslocamentos.get(b.no_j, (0.0,) * 6)
+                L = cm._comprimento(self.snap, b) or 1.0
+                s = min(1.0, max(0.0, est.x / L))
+                self._desl[chave] = tuple(ui[k] + s * (uj[k] - ui[k]) for k in range(3))
+        return self._desl[chave]
+
+
+# filtro «barras numa direção» (pedido de 27/11/2026 18h58): X, Y global, vertical (Z) ou as outras. Uma barra é da
+# direção se o ângulo entre ela e o eixo global for de até TOLERANCIA_DIRECAO graus (hipótese do Estructo, D-695 item 6).
+DIRECOES: dict[str, str] = {"X": "Direção X", "Y": "Direção Y", "Z": "Verticais", "outras": "Inclinadas e outras"}
+TOLERANCIA_DIRECAO = 5.0
+
+
+def direcao(a, b, tolerancia: float = TOLERANCIA_DIRECAO) -> str:
+    """A direção da barra de `a` a `b` (pontos globais): "X", "Y", "Z" ou "outras" (o cosseno diretor com o eixo
+    global, em módulo, de pelo menos cos(tolerância))."""
+    d = [float(b[k]) - float(a[k]) for k in range(3)]
+    n = math.sqrt(sum(x * x for x in d))
+    if n == 0.0:
+        return "outras"
+    limite = math.cos(math.radians(tolerancia))
+    for k, nome in ((2, "Z"), (0, "X"), (1, "Y")):
+        if abs(d[k]) / n >= limite:
+            return nome
+    return "outras"
+
+
+def _unitario(v) -> tuple[float, float, float]:
+    n = math.sqrt(sum(x * x for x in v))
+    return (0.0, 0.0, 1.0) if n == 0.0 else tuple(x / n for x in v)
+
+
+def _direcao_do_desenho(tipo: str, eixo_local) -> tuple[float, float, float]:
+    """Para onde o diagrama cresce. Como no TQS V26 (pedido do Eng. Rodrigo, 28/11/2026 10h30: «as linhas no diagrama
+    são sempre verticais»): em viga e laje o diagrama fica no plano vertical da barra, crescendo em ±Z global (o
+    sinal do eixo local do esforço; eixo local horizontal, +Z); no pilar, no eixo local (horizontal)."""
+    u = _unitario(eixo_local)
+    if tipo == "pilar":
+        return u
+    return (0.0, 0.0, -1.0 if u[2] < -1e-9 else 1.0)
+
+
+def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int = 4,
+         tipos=("pilar", "viga", "laje"), barras: set[str] | None = None, direcoes=None) -> Cena3D:
+    """Os diagramas 3D de `grandeza` nas barras dos `tipos` pedidos (e, se dado, só nas `barras`: o filtro do
+    pavimento inicial e final e a cerca) e, se dadas, só nas `direcoes` (chaves de DIRECOES). `c`: combinação, caso
+    (`vg.combinacao_do_caso`) ou `vg.Envoltoria`."""
+    if grandeza not in GRANDEZAS:
+        raise ValueError(f"grandeza desconhecida: {grandeza} (use {', '.join(GRANDEZAS)})")
+    _rot, k, eixo, _fis = GRANDEZAS[grandeza]
+    nos = {n.id: n for n in snap.nos}
+    sc = Cena3D(c.nome, grandeza)
+    av = _Avaliador(snap, resultados)
+    algum = next(iter(resultados.values()), None)
+    for b in snap.barras:
+        if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):
+            continue
+        tipo = tipo_da_barra(b, nos)
+        if tipo not in tipos:
+            continue
+        if direcoes is not None:
+            ni, nj = nos[b.no_i], nos[b.no_j]
+            if direcao((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) not in direcoes:
+                continue
+        eixos = algum.eixos.get(b.id) if algum is not None else None
+        if eixos is None:
+            continue
+        el = next((o.elemento_id for o in b.origem if o.papel == "barra"), b.origem[0].elemento_id if b.origem else "")
+        pts = []
+        for est in cm.estacoes(snap, b.id, divisoes):
+            base = tuple(float(x) for x in cm.ponto_da_estacao(snap, est))
+            if k < 0:
+                u = av.translacao(c, est)
+                pts.append(PontoDiagrama(est.x, base, math.sqrt(sum(x * x for x in u)), _unitario(u)))
+            else:
+                pts.append(PontoDiagrama(est.x, base, av.componente(c, est, k), _direcao_do_desenho(tipo, eixos[eixo])))
+        sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(pts))
+    vals = [p.valor for d in sc.diagramas.values() for p in d.pontos]
+    sc.maximo, sc.minimo = (max(vals), min(vals)) if vals else (0.0, 0.0)
+    return sc
+
+
+def barras_entre_pavimentos(snap: ct.AnalysisSnapshot, z_inicial: float, z_final: float,
+                            tolerancia: float = 0.01) -> set[str]:
+    """As barras com as duas pontas entre as cotas (m) do pavimento inicial e do final, inclusive: o filtro «Piso
+    inicial / Piso final» do TQS. Um lance de pilar entra se estiver entre os dois pisos."""
+    z0, z1 = min(z_inicial, z_final) - tolerancia, max(z_inicial, z_final) + tolerancia
+    nos = {n.id: n for n in snap.nos}
+    return {b.id for b in snap.barras if z0 <= nos[b.no_i].z <= z1 and z0 <= nos[b.no_j].z <= z1}
+
+
+# Paleta do visualizador de esforços do TQS V26, medida na legenda da captura «43-portico-elu2-myz-gradiente»
+# (Mod-Padrão, 28/11/2026). A cor depende do valor normalizado POR SINAL: positivo ÷ máximo, negativo ÷ |mínimo|
+# (o zero fica sempre entre o verde e o azul-petróleo, seja qual for a assimetria). (limite inferior, RGB 0–255)
+PALETA_TQS = ((0.85, (143, 17, 41)), (0.70, (143, 19, 19)), (0.55, (142, 54, 18)), (0.42, (141, 106, 16)),
+              (0.27, (142, 129, 17)), (0.12, (54, 142, 19)), (0.0, (15, 144, 44)), (-0.20, (16, 120, 143)),
+              (-0.45, (16, 73, 142)), (-0.60, (14, 25, 141)), (-0.75, (16, 23, 140)), (-0.90, (15, 20, 140)),
+              (float("-inf"), (16, 18, 139)))
+N_FAIXAS = 14                 # faixas da legenda do TQS (15 rótulos nas divisas)
+BRILHO_CENA = 240             # na cena o TQS acende a cor da faixa: o maior canal vai a 240
+# Barra de laje sem esforço (malha da grelha): azul-ardósia escuro (pedidos de 28/11 10h32 e 11h00). Ajustado lado a
+# lado com a captura 01 do TQS V26 (grelha My) e a do Eng. Rodrigo: linhas da malha com cor dominante
+# ~(48–64, 96, 144) e média ~(50, 117, 147); no Estructo, malha a 1,5 px, (66, 100, 138) dá dominante
+# (48, 96–112, 144) e média (52, 112, 161).
+COR_ZERO_LAJE = (66 / 255, 100 / 255, 138 / 255)
+
+
+def normalizado_por_sinal(valor: float, minimo: float, maximo: float) -> float:
+    """Valor em −1…1: positivo dividido pelo máximo, negativo pelo |mínimo| (0 quando o lado não existe)."""
+    if valor >= 0.0:
+        return min(1.0, valor / maximo) if maximo > 0.0 else 0.0
+    return max(-1.0, valor / -minimo) if minimo < 0.0 else 0.0
+
+
+def cor_da_paleta(s: float) -> tuple[float, float, float]:
+    """Cor (0–1) da legenda do TQS para o valor normalizado por sinal `s`."""
+    for limite, rgb in PALETA_TQS:
+        if s >= limite:
+            return tuple(c / 255.0 for c in rgb)
+    return tuple(c / 255.0 for c in PALETA_TQS[-1][1])
+
+
+@dataclass(frozen=True)
+class LegendaTQS:
+    """Legenda em faixas como a do TQS: `rotulos` do máximo ao mínimo (N_FAIXAS + 1, nas divisas) e a cor de cada
+    faixa, na ordem dos rótulos (a de cima é a do máximo)."""
+    rotulos: tuple[float, ...]
+    cores: tuple[tuple[float, float, float], ...]
+    minimo: float
+    maximo: float
+
+    def faixa(self, valor: float) -> int:
+        """Índice da faixa (0 = a do máximo) que contém o valor."""
+        if self.maximo <= self.minimo:
+            return N_FAIXAS - 1
+        passo = (self.maximo - self.minimo) / N_FAIXAS
+        return min(N_FAIXAS - 1, max(0, int((self.maximo - valor) / passo)))
+
+
+def legenda_tqs(minimo: float, maximo: float) -> LegendaTQS:
+    """As 14 faixas lineares entre o máximo e o mínimo; cada faixa tem a cor do seu valor médio na paleta do TQS.
+    Faixa nula (máximo = mínimo): todas na cor do zero."""
+    if maximo <= minimo:
+        return LegendaTQS((maximo,) * (N_FAIXAS + 1), (cor_da_paleta(0.0),) * N_FAIXAS, minimo, maximo)
+    passo = (maximo - minimo) / N_FAIXAS
+    rotulos = tuple(maximo - k * passo for k in range(N_FAIXAS + 1))
+    cores = tuple(cor_da_paleta(normalizado_por_sinal(maximo - (k + 0.5) * passo, minimo, maximo))
+                  for k in range(N_FAIXAS))
+    return LegendaTQS(rotulos, cores, minimo, maximo)
+
+
+def acender(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    """A cor da faixa como o TQS a pinta na cena: mesma matiz, o maior canal em BRILHO_CENA."""
+    m = max(rgb)
+    k = (BRILHO_CENA / 255.0) / m if m > 0 else 1.0
+    return tuple(min(1.0, c * k) for c in rgb)
+
+
+def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | None = None,
+            laje: bool = False) -> tuple[float, float, float]:
+    """Cor do valor no diagrama 3D. A legenda do TQS é em degraus, mas na cena a cor corre contínua: barras quase
+    nulas de viga e pilar saem verde-água (0, 240, 176 na captura 43), entre o verde e o azul-petróleo das faixas
+    vizinhas, e os diagramas das vigas na captura 01 passam do amarelo ao verde sem degrau. Interpolação linear entre
+    os centros das faixas, com as cores acesas; fora dos centros extremos vale a cor da faixa da ponta.
+    `laje`: barras de laje da grelha. No TQS a malha sem esforço é azul-ardósia escuro, enquanto as vigas quase nulas
+    da mesma tela são verde-água vivo (captura 01 e a do Eng. Rodrigo de 28/11 10h32): o zero vai ancorado em
+    COR_ZERO_LAJE e a cor corre dele até os centros das faixas vizinhas."""
+    leg = legenda or legenda_tqs(minimo, maximo)
+    if leg.maximo <= leg.minimo:
+        return COR_ZERO_LAJE if laje else acender(leg.cores[0])
+    passo = (leg.maximo - leg.minimo) / N_FAIXAS
+    ancoras = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]    # x = 0 no centro da faixa do máximo
+    if laje and leg.minimo < 0.0 < leg.maximo:
+        ancoras.append((leg.maximo / passo - 0.5, COR_ZERO_LAJE))
+        ancoras.sort(key=lambda a: a[0])
+    x = (leg.maximo - valor) / passo - 0.5
+    if x <= ancoras[0][0]:
+        return ancoras[0][1]
+    for (xa, a), (xb, b) in zip(ancoras, ancoras[1:]):
+        if x <= xb:
+            f = (x - xa) / (xb - xa) if xb > xa else 1.0
+            return tuple(ca + f * (cb - ca) for ca, cb in zip(a, b))
+    return ancoras[-1][1]
+
+
+# --- outras escalas de cores (pedido do Eng. Rodrigo, 28/11/2026: «Adicione outros estilos de visualização das curvas
+# (escalas de cores)»). A «TQS» continua a padrão (legenda em 14 faixas, cor contínua na cena, `cor_tqs`); as demais
+# correm contínuas entre as paradas abaixo, do mínimo (t = 0) ao máximo (t = 1), com a mesma legenda em 14 faixas e as
+# mesmas isolinhas. Paradas em RGB 0–255: viridis e inferno são as escalas perceptualmente uniformes do matplotlib
+# (domínio público, CC0), em 5 paradas; a divergente é azul–branco–vermelho com o branco no zero (normalizada por sinal,
+# como a do TQS), para ler subida e descida.
+ESCALAS: dict[str, tuple[str, tuple[tuple[int, int, int], ...] | None]] = {
+    "tqs": ("TQS", None),
+    "arco_iris": ("Arco-íris", ((0, 0, 255), (0, 255, 255), (0, 255, 0), (255, 255, 0), (255, 0, 0))),
+    "viridis": ("Viridis", ((68, 1, 84), (59, 82, 139), (33, 145, 140), (94, 201, 98), (253, 231, 37))),
+    "termica": ("Térmica", ((0, 0, 4), (87, 16, 110), (188, 55, 84), (249, 142, 9), (252, 255, 164))),
+    "divergente": ("Divergente", ((33, 102, 172), (103, 169, 207), (247, 247, 247), (239, 138, 98), (178, 24, 43))),
+    "cinza": ("Cinza", ((30, 30, 30), (235, 235, 235))),
+}
+ESCALA_PADRAO = "tqs"
+# isolinhas: escuras nas escalas claras; claras nas que começam no escuro (viridis, térmica, cinza), para não sumirem
+COR_ISOLINHA = {"viridis": (0.85, 0.85, 0.85), "termica": (0.85, 0.85, 0.85), "cinza": (0.95, 0.75, 0.2)}
+COR_ISOLINHA_PADRAO = (0.08, 0.08, 0.08)
+
+
+def posicao_na_escala(nome: str, valor: float, minimo: float, maximo: float) -> float:
+    """t em 0…1: linear do mínimo ao máximo; na divergente, o zero no meio (normalizado por sinal)."""
+    if nome == "divergente":
+        return (normalizado_por_sinal(valor, minimo, maximo) + 1.0) / 2.0
+    if maximo <= minimo:
+        return 0.5
+    return min(1.0, max(0.0, (valor - minimo) / (maximo - minimo)))
+
+
+def cor_na_escala(nome: str, t: float) -> tuple[float, float, float]:
+    """Cor (0–1) em t, interpolada linearmente entre as paradas igualmente espaçadas da escala."""
+    paradas = ESCALAS[nome][1]
+    if not paradas:
+        raise ValueError(f"a escala {nome} não tem paradas (use `cor_tqs`)")
+    t = min(1.0, max(0.0, t)) * (len(paradas) - 1)
+    k = min(int(t), len(paradas) - 2)
+    f = t - k
+    return tuple((a + f * (b - a)) / 255.0 for a, b in zip(paradas[k], paradas[k + 1]))
+
+
+def cor_escala(nome: str, valor: float, minimo: float, maximo: float,
+               legenda: LegendaTQS | None = None) -> tuple[float, float, float]:
+    """A cor do valor na cena, na escala escolhida (a «TQS» é a `cor_tqs`)."""
+    if nome == "tqs" or nome not in ESCALAS:
+        return cor_tqs(valor, minimo, maximo, legenda)
+    return cor_na_escala(nome, posicao_na_escala(nome, valor, minimo, maximo))
+
+
+def legenda_escala(nome: str, minimo: float, maximo: float) -> LegendaTQS:
+    """As 14 faixas da legenda (mesmos rótulos da do TQS); cada faixa com a cor do seu valor médio na escala."""
+    if nome == "tqs" or nome not in ESCALAS:
+        return legenda_tqs(minimo, maximo)
+    base = legenda_tqs(minimo, maximo)
+    if maximo <= minimo:
+        return LegendaTQS(base.rotulos, (cor_escala(nome, maximo, minimo, maximo),) * N_FAIXAS, minimo, maximo)
+    passo = (maximo - minimo) / N_FAIXAS
+    cores = tuple(cor_escala(nome, maximo - (k + 0.5) * passo, minimo, maximo) for k in range(N_FAIXAS))
+    return LegendaTQS(base.rotulos, cores, minimo, maximo)
+
+
+# --- isocurvas nas lajes (TQS V26, captura 04: «Mostrar isocurvas» no visualizador da grelha) ---------------------------
+def campo_das_lajes(c: Cena3D, casas: int = 4) -> tuple[list[tuple[float, float, float, float]], list[tuple[int, int, int]]]:
+    """O campo do resultado nas lajes para as isocurvas: (nós (x, y, z, valor), triângulos).
+
+    HIPÓTESE (D-728): o valor no nó da grelha é a média dos valores das pontas das barras de laje da cena que chegam a
+    ele (com o filtro de direção do visualizador, só as de X ou só as de Y). Os triângulos são os de Delaunay em planta
+    dos nós de cada cota, guardados os de três arestas sobre barras de laje e os de duas cuja terceira aresta é a
+    diagonal de um quadrilátero da malha (o canto oposto existe, ligado por barras): cada quadrado vira dois triângulos e
+    as aberturas, as reentrâncias e o lado de fora da laje ficam de fora. Interpolação linear no triângulo: a isocurva de um campo linear sai reta, no lugar exato."""
+    def chave(p):
+        return tuple(round(float(q), casas) for q in p)
+    soma: dict[tuple, list[float]] = {}
+    arestas: set[frozenset] = set()
+    for d in c.diagramas.values():
+        if d.tipo != "laje" or len(d.pontos) < 2:
+            continue
+        a, b = d.pontos[0], d.pontos[-1]
+        ka, kb = chave(a.base), chave(b.base)
+        for k, p in ((ka, a), (kb, b)):
+            s = soma.setdefault(k, [0.0, 0])
+            s[0] += p.valor
+            s[1] += 1
+        if ka != kb:
+            arestas.add(frozenset((ka, kb)))
+    vizinhos: dict[tuple, set] = {}
+    for e in arestas:
+        a, b = tuple(e)
+        vizinhos.setdefault(a, set()).add(b)
+        vizinhos.setdefault(b, set()).add(a)
+    chaves = sorted(soma)
+    nos = [(k[0], k[1], k[2], soma[k][0] / soma[k][1]) for k in chaves]
+    indice = {k: i for i, k in enumerate(chaves)}
+    tri: list[tuple[int, int, int]] = []
+    por_cota: dict[float, list[tuple]] = {}
+    for k in chaves:
+        por_cota.setdefault(k[2], []).append(k)
+    from scipy.spatial import Delaunay
+    for ks in por_cota.values():
+        if len(ks) < 3:
+            continue
+        try:
+            dl = Delaunay([(k[0], k[1]) for k in ks])
+        except Exception:                      # pontos colineares: sem área, sem isocurva
+            continue
+        for s in dl.simplices:
+            v = [ks[int(i)] for i in s]
+            livres = [i for i in range(3) if frozenset((v[i], v[(i + 1) % 3])) not in arestas]
+            if len(livres) == 1:
+                # a aresta livre tem de ser a diagonal de um quadrilátero da malha: o canto oposto ao terceiro
+                # vértice existe (ligado por barras às duas pontas); na reentrância ele falta
+                p, q = v[livres[0]], v[(livres[0] + 1) % 3]
+                r = v[(livres[0] + 2) % 3]
+                if not (vizinhos.get(p, set()) & vizinhos.get(q, set())) - {r}:
+                    continue
+            elif livres:
+                continue
+            tri.append(tuple(indice[q] for q in v))
+    return nos, tri

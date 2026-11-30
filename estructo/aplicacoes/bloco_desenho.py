@@ -24,7 +24,9 @@ Níveis pelas camadas do modelo (os nomes COTAS e VIGAS vêm da tabela de conver
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
+from functools import wraps
 from dataclasses import asdict
 
 from estructo.aplicacoes import sapata_desenho as sd
@@ -66,13 +68,20 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
 # Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
-NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
+NOME_MM, TITULO_MM, TEXTO_MM = TITULO_DETALHE_MM, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 AFASTA_BB_T = 3.5                                  # a mais entre o corte A-A e o B-B, em t (BE25, 21/11/2026)
 VAO = 4.0                                         # t entre as vistas
 # toco do pilar no corte, mm de papel, medido nas pranchas 005, 006 e 007 (todos os cortes): lados de 6,0, interrupção
 # em zigue-zague de 4,2 a 7,8 (de 35 % a 65 % da largura) e o eixo do pilar até 7,2
 TOCO_MM, QUEBRA_MM, EIXO_PILAR_MM = 6.0, 1.8, 7.2
 
+
+
+def aco_da_bitola(phi: float) -> str:
+    """50A, ou 60A na bitola que só existe em CA-60 (o ø5 das malhas do TQS nos blocos B6 e B9 do Mod-Padrão, NBR 7480),
+    como a tabela de ferros do bloco (`ArmacaoBloco.posicoes`)."""
+    from estructo.desenho.ferros import BITOLAS
+    return "50A" if any(abs(phi - b) < 1e-6 for b in BITOLAS["50A"]) else "60A"
 
 def _u(reto: float, perna: float, para_cima: bool) -> list:
     """Eixo do U (m) com a base em y = 0 e a ponta esquerda em x = 0."""
@@ -95,6 +104,16 @@ def _caixa_bloco(bloco: Bloco) -> tuple:
     xs = [p[0] for p in bloco.contorno]
     ys = [p[1] for p in bloco.contorno]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def _da_peca(fn):
+    """O que o método desenha é do conjunto da peça (1º argumento depois de self, «N<marca>»): o ferro como conjunto
+    (pedido do Eng. Rodrigo de 23/11/2026)."""
+    @wraps(fn)
+    def g(self, peca, *a, **k):
+        with self.f.no_conjunto(f"N{peca.marca}" if getattr(peca, "marca", None) is not None else None):
+            return fn(self, peca, *a, **k)
+    return g
 
 
 class _Desenho:
@@ -142,7 +161,8 @@ class _Desenho:
         for barra in barras:
             if barra.marca in inferiores:
                 a, b = barra.pontos[1], barra.pontos[2]
-                self.f.prim(N_BARRA_PLANTA, "Linha", [(a[0], a[1]), (b[0], b[1])])
+                with self.f.no_conjunto(f"N{barra.marca}"):
+                    self.f.prim(N_BARRA_PLANTA, "Linha", [(a[0], a[1]), (b[0], b[1])])
 
     def _faixa(self, peca: ar.Peca, eixo: str, fora: float, x0, y0, x1, y1) -> list:
         """[início, fim, s, n] da faixa na planta: barras paralelas a y distribuídas em x (acima da forma); paralelas
@@ -280,9 +300,10 @@ class _Desenho:
     def _corte_em(self, eixo: str) -> float:
         """Coordenada do corte: a linha com mais estacas e, entre elas, a mais perto do pilar (o corte mostra as
         estacas, como o modelo; o B1 de 5 estacas em 2-1-2 das referências de 22/11/2026 corta pela linha de baixo e
-        pela coluna da direita, com 2 estacas cada, e não pelo meio, com 1)."""
-        p = self.b.pilares[0]
-        ref = p.y if eixo == "x" else p.x
+        pela coluna da direita, com 2 estacas cada, e não pelo meio, com 1). Com vários pilares, a referência é o
+        centro deles (Q.7b, 27/11/2026: o B-B do bloco de dois pilares ia para a linha da ponta, sob o título PLANTA)."""
+        ps = self.b.pilares
+        ref = sum((p.y if eixo == "x" else p.x) for p in ps) / len(ps)
         conta: dict = {}
         for e in self.b.estacas:
             k = round(e.y if eixo == "x" else e.x, 6)
@@ -308,8 +329,10 @@ class _Desenho:
         zi = emb + inf.bitola / 2000
         zs = h - c - sup.bitola / 2000
         ri, rs = inf.trechos[0] / 100, sup.trechos[0] / 100
-        f.prim(N_FERRO, "Polilinha", [(u0 + c, zi + ri), (u0 + c, zi), (u1 - c, zi), (u1 - c, zi + ri)])
-        f.prim(N_FERRO, "Polilinha", [(u0 + c, zs - rs), (u0 + c, zs), (u1 - c, zs), (u1 - c, zs - rs)])
+        with f.no_conjunto(f"N{inf.marca}"):            # cada barra no corte é do conjunto dela (23/11/2026)
+            f.prim(N_FERRO, "Polilinha", [(u0 + c, zi + ri), (u0 + c, zi), (u1 - c, zi), (u1 - c, zi + ri)])
+        with f.no_conjunto(f"N{sup.marca}"):
+            f.prim(N_FERRO, "Polilinha", [(u0 + c, zs - rs), (u0 + c, zs), (u1 - c, zs), (u1 - c, zs - rs)])
         # barras da outra direção cortadas tangentes ao U em vista, sem o círculo sobrepor a linha do ferro (regra das
         # sapatas, 20/11/2026; pranchas 006/007): por cima da inferior e por baixo da superior
         pi_, ps_ = self.pecas[f"inferior {outra}"], self.pecas[f"superior {outra}"]
@@ -319,8 +342,9 @@ class _Desenho:
             # as das pontas por dentro das pernas do U, tangentes a elas (sem sobrepor a linha do ferro)
             dentro = max(inf.bitola, sup.bitola) / 2000 + self._r(peca.bitola)
             passo = (u1 - u0 - 2 * (c + dentro)) / (n - 1) if n > 1 else 0.0
-            for i in range(n):
-                self._ponto(u0 + c + dentro + i * passo, z, peca.bitola)
+            with f.no_conjunto(f"N{peca.marca}"):
+                for i in range(n):
+                    self._ponto(u0 + c + dentro + i * passo, z, peca.bitola)
         if self.maior:
             self._faixas_cortadas(outra)
         if "arranque" not in self.pecas:
@@ -335,9 +359,10 @@ class _Desenho:
         passo = (zb - za) / (n - 1) if n > 1 else 0.0
         # pele cortada por fora das pernas das malhas, tangente a elas (como as pranchas 006/007, BE21 e BE25)
         du = max(inf.bitola, sup.bitola) / 2000 + self._r(pele.bitola)
-        for i in range(n):
-            for u in (u0 + c - du, u1 - c + du):
-                self._ponto(u, za + i * passo, pele.bitola)
+        with f.no_conjunto(f"N{pele.marca}"):
+            for i in range(n):
+                for u in (u0 + c - du, u1 - c + du):
+                    self._ponto(u, za + i * passo, pele.bitola)
         self.faixa_pele = [(u0 - 1.4 * t, za), (u0 - 1.4 * t, zb), (pele.espacamento_cm or 1) / 100.0, n]
         # cotas: altura e embutimento à direita
         f.cota((u1, 0.0), (u1, emb), (1.0, 0.0), 1.6 * t, emb)
@@ -367,6 +392,7 @@ class _Desenho:
             if not pts:
                 continue
             peca = faixas[i]
+            f.conjunto = f"N{peca.marca}"             # as barras do grupo, o leque e a marca (23/11/2026)
             # faixa em duas camadas (uma marca por camada, Q.9f5): as duas marcas na mesma altura, contada do topo
             # do tirante inteiro, a da camada de baixo à esquerda e a da de cima à direita (cada leque legível)
             ztopo = max(z for j, q in enumerate(faixas) if q.posicao == peca.posicao for _u, z in grupos[j])
@@ -379,6 +405,7 @@ class _Desenho:
             for u, z in pts:
                 f.prim(N_COTA, "Linha", [(ur, zr), (u, z + max(peca.bitola / 2000, 0.2 * t))])
             f.texto(N_COTA, f"N{peca.marca}", (ur, zr + 0.4 * t))
+        f.conjunto = ""
         duas = [(i, faixas[i]) for i, pts in grupos.items() if pts and faixas[i].camada == 2]
         if duas:
             self._nota_espacamento(*duas[0], grupos)
@@ -439,13 +466,14 @@ class _Desenho:
         self.f.prim(N_CIRCULO, "Círculo", [(u, z)], raio=r)
 
     # ------------------------------------------------------------------ dobras
+    @_da_peca
     def ferro_u(self, peca: ar.Peca, faixa, para_cima: bool, quantidade: int = 1, grupos: int = 1) -> list:
         f, t = self.f, self.t
         n0 = len(f.objetos)
         perna, reto = peca.trechos[0] / 100, peca.trechos[1] / 100
         pts = _u(reto, perna, para_cima)
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
-            pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa, quantidade=quantidade,
+            pontos=pts, bitola=peca.bitola, aco=aco_da_bitola(peca.bitola), marca=peca.marca, faixa=faixa, quantidade=quantidade,
             grupos=grupos, comprimento_cm=peca.comprimento_cm)))
         s = 1.0 if para_cima else -1.0
         # a medida do trecho reto vai por dentro do U; a chamada do ferro sai do lado de fora (`representacao`)
@@ -454,6 +482,7 @@ class _Desenho:
             f.texto(N_COTA, str(peca.trechos[0]), (u, s * perna / 2), angulo=math.pi / 2)
         return f.objetos[n0:]
 
+    @_da_peca
     def segundo_u_da_pele(self, pele: ar.Peca) -> list:
         """Bloco maior (pranchas 006/007, Q.9f2): o croqui da pele mostra o anel inteiro, com o 2º U da camada (o da
         face oposta, pernas para baixo) por cima do U da peça, deslocado 1,2 mm de papel para a esquerda para as duas
@@ -471,15 +500,17 @@ class _Desenho:
                                       (reto + dx, altura - perna)])
         return f.objetos[n0:]
 
+    @_da_peca
     def ferro_reto(self, peca: ar.Peca) -> list:
         f = self.f
         n0 = len(f.objetos)
         L = peca.comprimento_cm / 100
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
-            pontos=[(0.0, 0.0), (0.0, L)], bitola=peca.bitola, aco="50A", marca=peca.marca,
+            pontos=[(0.0, 0.0), (0.0, L)], bitola=peca.bitola, aco=aco_da_bitola(peca.bitola), marca=peca.marca,
             quantidade=peca.quantidade, tipo="reto", comprimento_cm=peca.comprimento_cm)))
         return f.objetos[n0:]
 
+    @_da_peca
     def estribo(self, peca: ar.Peca, b_cm: float, h_cm: float, faixa=None, inclinar: str = "topo") -> list:
         """Dobra do estribo no modelo das pranchas 005 e 006 do escritório: retângulo de medidas externas b × h com o
         lado do fecho inclinado (`inclinar` "topo": o lado de cima sobe 2,8 mm de papel no canto esquerdo, como o N1;
@@ -614,8 +645,9 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
     caixa_bb = f.caixa(f.objetos[n_bb:])
     f.texto(N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     xb = d.faixa_pele[0][0] + caixa_bb[0] - cx[0]
-    f.texto(N_COTA, _texto_faixa_pele(d.pecas["pele"]),
-            (xb - 0.6 * t, (caixa_bb[1] + caixa_bb[3]) / 2), angulo=math.pi / 2)
+    with f.no_conjunto(f"N{d.pecas['pele'].marca}"):     # o texto da faixa da pele (23/11/2026)
+        f.texto(N_COTA, _texto_faixa_pele(d.pecas["pele"]),
+                (xb - 0.6 * t, (caixa_bb[1] + caixa_bb[3]) / 2), angulo=math.pi / 2)
 
     pele = d.pecas["pele"]
     novos = d.ferro_u(pele, faixa_pele, para_cima=True, grupos=pele.grupos)

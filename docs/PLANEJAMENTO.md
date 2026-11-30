@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.19 • 16/11/2026 • Documento único e evolutivo**
+**Versão 0.20 • 26/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; a importação de edifício detalhado do TQS, com **[v0.19]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; a importação de edifício detalhado do TQS, com **[v0.19]**; o plano de validação independente do TQS, com **[v0.20]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -865,7 +865,7 @@ elemento, detalhe, prancha e memorial.
 padrão de cada tipo de elemento no edifício-modelo e fluxo de emissão (13.6, G11A: folhas, lista de emissão,
 revisões). Não depende do G04 a G10.
 
-**Fontes aceitas** (CLAUDE.md: só formatos textuais documentados e DXF; nada de decifrar arquivo proprietário):
+**Fontes aceitas** (CLAUDE.md; desde 22/11/2026 o binário do TQS pode ser lido onde o texto não cobre, conferido contra o texto):
 - **LDF** das plantas (arquivo textual de fôrmas do Modelador Estrutural), já lido para o Mod-Padrão (K.7a, K.7b, D-98).
   É o caminho principal da geometria, porque traz nós, eixos, seções e situações exatas.
 - **DXF da planta de fôrmas** (F_2_2), lido pelas camadas do `LAYERST.DAT` de fôrmas (VIGAS, PILARES, NOMEPIL, EIXOS...)
@@ -1099,6 +1099,10 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - [v0.13] Lajes maciças: faixas, dimensionamento e detalhamento com esforços importados do TQS (11.6, G10L, D-130).
 - Federação IFC, medições e vistas salvas.
 - [v0.19] Importação de edifício detalhado do TQS (13.8, G11T, ROADMAP fase T), depois da edição e da emissão.
+- [futuro, 24/11/2026] Caminho inverso: exportar para o TQS um edifício montado no Estructo (no mínimo pavimentos e
+  elementos lançados no Modelador Estrutural do TQS), pela ponte Python com o TQS do Eng. Rodrigo (ROADMAP T.11).
+  Pausado por ele em 24/11/2026; nada implementado. Ao retomar: estudo de viabilidade com o código da ponte; gravar na
+  pasta do TQS só com liberação explícita dele.
 - [v0.10] Servidor MCP de leitura e modelagem (10.1), depois do G05A e do ADR.
 - [v0.11] Objetos de volumetria (15.4): sólidos, transformações e objetos paramétricos; booleanas depois do kernel
   geométrico e IFC depois do perfil IFC (G03).
@@ -1186,6 +1190,15 @@ Além disso: testes analíticos, patch tests de superfícies, equilíbrio e inva
 ### 19.4 Casos calibradores CT-C [v0.5]
 Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isolam **um parâmetro de calibração por vez** (seção 6.1): viga–pilar com e sem flexibilização da ligação; pilar com MULAXI padrão e 1,0; grelha com divisor de torção variado; laje apoiada em pilar com as opções de apoio; redutores ELU/ELS. Cada CT-C documenta o efeito do parâmetro no TQS e a reprodução no Estructo. Sem isso, diferenças em edifícios ficam indistinguíveis entre erro e idealização.
 
+### 19.5 Validação independente do TQS [v0.20, aprovado em 26/11/2026]
+Pedido do Eng. Rodrigo (26/11/2026): o programa não pode ficar "viciado" nos critérios e hipóteses do TQS. A comparação com o TQS prova a concordância com aqueles critérios, não a regra geral. O TQS continua sendo o baseline de aceite (19.1), mas nenhuma verificação do Estructo fica com um oráculo só. O plano completo está em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md` e propõe:
+
+- **Princípios:** cada verificação validada concorda com pelo menos duas naturezas de oráculo (norma à mão, matemática exata, bibliografia/ensaio, programa independente, propriedade, projeto executado), uma delas norma, solução fechada ou bibliografia; regra que só se justifica pelo TQS vira critério configurável, não regra do motor; oráculo commitado antes de rodar o código; motor portado de app da família e fontes ligadas ao TQS (Kimura, manuais) não contam como independentes.
+- **Camadas C1 a C10:** norma com testes de fronteira; soluções analíticas; exemplos publicados com classes de fonte A/B/C/P (as notas de aula do Bastos, hoje oráculo em cerca de 15 testes, passam a classe C e ganham fonte A ao lado); outros programas (FTOOL, OpenSees, CAST, GEO5, SAP2000 se houver); varredura pairwise dos critérios de modelagem e dimensionamento, com 3-wise nos grupos que interagem e o mesmo conjunto rodado no TQS; testes de propriedade (Hypothesis) e relações metamórficas; testes de mutação; verificação formal seletiva em Lean 4 (piloto de 5 a 10 lemas); rastreabilidade de cada resultado ao item e ao critério; edifícios reais executados, olhando as divergências.
+- **Matriz de casos por elemento** (análise, vigas, pilares, lajes e punção, sapatas, blocos e estacas, muros), invariantes por elemento, níveis de maturidade N0 a N4 e o gate **G-VI**: elemento só entra em versão para projeto com tudo em N3 e o ELU em N4.
+- Maior lacuna levantada em 26/11: pilares sem exemplo de livro de flexo-compressão normal e oblíqua.
+- Fase VI do ROADMAP; o item VI.0 é ponto de validação do Eng. Rodrigo.
+
 ## 20. Riscos e decisões pendentes
 
 ### 20.1 Riscos
@@ -1223,7 +1236,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | ID | Decisão | Recomendação |
 |---|---|---|
 | D-01 | Começar como complemento do TQS ou substituí-lo desde o início | **Decidido em 05/11/2026: complemento primeiro (R1); análise própria a partir do R3** |
-| D-02 | Público | **Revisto em 07/11/2026: uso comercial** (antes: uso próprio e depois código aberto, 05/11/2026) |
+| D-02 | Público | **Revisto em 22/11/2026: uso interno do escritório**, mantidas as regras de licença de dependências para não fechar a porta a uma venda (antes: uso comercial, 07/11/2026; uso próprio e depois código aberto, 05/11/2026) |
 | D-07 | Licença | **Revisto em 07/11/2026: proprietária, uso comercial** (arquivo `LICENSE`); a GPL-3.0 de 05/11/2026 foi abandonada, e com ela o LibreDWG |
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03. **Revisto em 14/11/2026 (Eng. Rodrigo, ADR-0013): exportação só em DXF e PDF; sem DWG** |
@@ -1316,5 +1329,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.17 | 13/11/2026 | Regra geral: tudo o que é configurável é critério, em categorias e grupos (7.2, ROADMAP P.8) |
 | 0.18 | 13/11/2026 | Memorial único: resumo por elemento como padrão e detalhado por seleção, juntando os memoriais dos apps (7.4, ROADMAP P.9) |
 | 0.19 | 16/11/2026 | Importação de edifício detalhado do TQS: entrega RT (2), seção 13.8, gate G11T, backlog, riscos R13 a R16, decisão D-10, ROADMAP fase T; título automático e cotagem automática (entre eixos de pilares e acumulada) das plantas de fôrmas e de locação (13.4, ROADMAP G.16 e G.17) |
+| 0.20 | 26/11/2026 | Validação independente do TQS (19.5, `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`, ROADMAP fase VI, gate G-VI proposto): camadas C1 a C10, classes de fonte, pairwise de critérios, propriedades invariantes, mutação e piloto em Lean 4 |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

@@ -8,6 +8,7 @@ NBR 6118:2023 com a Emenda 1:2026. Sem Qt. Unidades: m e m².
 A NOTA manda majorar os esforços solicitantes finais. Como não diz se a 2ª ordem local entra antes ou depois, a busca
 do arranjo verifica a envoltória das duas leituras: N e Md,tot finais × γn e a 2ª ordem com a entrada × γn
 (CONSERVADOR, D-300). Cortantes, torção e o N do Vc também são majorados.
+Matriz normativa (VI.2): NBR 6118:2023, item 13.2.3.
 """
 from __future__ import annotations
 

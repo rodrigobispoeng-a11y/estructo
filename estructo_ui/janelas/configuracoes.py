@@ -12,10 +12,11 @@ from estructo.unidades import GRANDEZAS, PERFIS, unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.preferencias import (
-    IDIOMAS, INTERVALOS_RECUPERACAO, INTERVALOS_SALVAMENTO, TEMAS, VERSOES_SALVAMENTO, Preferencias,
+    IDIOMAS, INTERVALOS_RECUPERACAO, INTERVALOS_SALVAMENTO, PROCESSOS_GLOBAL, TEMAS, VERSOES_SALVAMENTO, Preferencias,
     pasta_recuperacao_padrao,
 )
-from estructo_ui.tema import CORES
+from estructo_ui.tema import CORES, TAMANHOS_TEXTO
+from estructo_ui.tema.qt import pintar
 
 ROTULOS_GRANDEZA = {
     "comprimento": "Comprimento (vãos, cotas)", "dimensao_secao": "Dimensão de seção",
@@ -66,17 +67,32 @@ class JanelaConfiguracoes(QDialog):
         self.tabela_unidades.verticalHeader().hide()
         self.tabela_unidades.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tabela_unidades.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # IU.6: a coluna da unidade na largura do título (antes cortava «Unidade na tela»)
+        self.tabela_unidades.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tabela_unidades.setMaximumHeight(260)
         f.addRow(self.tabela_unidades)
         f.addRow("Idioma dos rótulos", self.idioma)
         f.addRow("Tema", self.tema)
+        # IU.3 (pedido de 28/11/2026): tamanho do texto de toda a interface, aplicado ao confirmar
+        self.tamanho_texto = QComboBox()
+        self.tamanho_texto.setObjectName("tamanhoTexto")
+        for nome, (base, _titulo, _aba) in TAMANHOS_TEXTO.items():
+            self.tamanho_texto.addItem(f"{nome} ({base} pt)", nome)
+        self.tamanho_texto.setCurrentIndex(max(self.tamanho_texto.findData(preferencias.tamanho_texto), 0))
+        self.tamanho_texto.setToolTip("Tamanho das letras do ribbon, da árvore, das propriedades, das dicas e das "
+                                      "janelas. Os desenhos não mudam.")
+        f.addRow("Tamanho do texto", self.tamanho_texto)
         self.vista_escura = QCheckBox("Fundo escuro nas vistas (como no CAD)")
         self.vista_escura.setChecked(preferencias.vista_escura)
         f.addRow(self.vista_escura)
-        nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). Outros idiomas e o "
-                      "tema escuro entram depois.")
+        self.ocultar_em_construcao = QCheckBox("Ocultar no ribbon os comandos ainda em construção")
+        self.ocultar_em_construcao.setChecked(preferencias.ocultar_em_construcao)
+        self.ocultar_em_construcao.setToolTip("Desmarcado, eles aparecem em cinza, com a dica «em construção».")
+        f.addRow(self.ocultar_em_construcao)
+        nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). O tema escuro fica na "
+                      "aba Ver.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         f.addRow(nota)
         # J.23 (pedido de 11/11/2026 22h32): salvamento automático incremental
         self.salvamento = QCheckBox("Salvar o projeto automaticamente, guardando versões numeradas")
@@ -100,11 +116,25 @@ class JanelaConfiguracoes(QDialog):
                            "Obra.0001.estr, Obra.0002.estr… na pasta Obra_versoes, ao lado do projeto; as versões mais velhas "
                            "saem.")
         nota_salv.setWordWrap(True)
-        nota_salv.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota_salv, lambda: f"color:{CORES.texto_secundario};")
         f.addRow(nota_salv)
         for w in (self.intervalo_salvamento, self.versoes):
             self.salvamento.toggled.connect(w.setEnabled)
             w.setEnabled(preferencias.salvamento_automatico)
+        # Processos do global (Eng. Rodrigo, 24/11/2026): automático pela memória livre ou um número fixo
+        self.processos_global = QComboBox()
+        self.processos_global.setObjectName("processosGlobal")
+        for n in PROCESSOS_GLOBAL:
+            self.processos_global.addItem("Automático (pela memória livre)" if n == 0 else
+                                          f"{n} processo" if n == 1 else f"{n} processos", n)
+        self.processos_global.setCurrentIndex(max(self.processos_global.findData(preferencias.processos_global), 0))
+        f.addRow("Processos do global", self.processos_global)
+        nota_proc = QLabel("Automático: processadores menos um, até 6, limitados pela memória livre. Um número fixo é "
+                           "usado sempre, sem olhar a memória; cada processo roda na prioridade ociosa (só usa o "
+                           "processador que os outros programas deixam livre).")
+        nota_proc.setWordWrap(True)
+        pintar(nota_proc, lambda: f"color:{CORES.texto_secundario};")
+        f.addRow(nota_proc)
         self.abas.addTab(geral, "Geral")
 
         # Pastas e recuperação
@@ -179,7 +209,7 @@ class JanelaConfiguracoes(QDialog):
         self.perfil.currentIndexChanged.connect(lambda *_: self._mostrar_unidades())
         self._mostrar_unidades()
         for sinal in (self.perfil.activated, self.intervalo.activated, self.intervalo_salvamento.activated,
-                      self.versoes.activated):
+                      self.versoes.activated, self.processos_global.activated):
             sinal.connect(lambda *_: self._atualizar())
         self.recuperacao.toggled.connect(lambda *_: self._atualizar())
         self.salvamento.toggled.connect(lambda *_: self._atualizar())
@@ -225,7 +255,9 @@ class JanelaConfiguracoes(QDialog):
                             self.pasta_recuperacao.text().strip(), self.vista_escura.isChecked(),
                             self.salvamento.isChecked(), int(self.intervalo_salvamento.currentData()),
                             int(self.versoes.currentData()), self.ia_ao_abrir.isChecked(),
-                            str(self.ia_nivel.currentData()))
+                            str(self.ia_nivel.currentData()), int(self.processos_global.currentData()),
+                            ocultar_em_construcao=self.ocultar_em_construcao.isChecked(),
+                            tamanho_texto=str(self.tamanho_texto.currentData()))
 
     def atalhos(self) -> dict[str, str]:
         return {c.id: _normalizar(self.tabela_atalhos.item(r, 2).text()) for r, c in enumerate(self.comandos)}

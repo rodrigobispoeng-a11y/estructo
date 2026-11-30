@@ -81,7 +81,10 @@ def test_croqui_do_estribo_120_graus_e_o_angulo_do_p13():
 
 
 def test_texto_da_faixa_em_duas_linhas_como_no_p7():
-    # P7 lance 4: «N2 4XN3» a −0,06 da linha da faixa e «17 ø 6.3 C/18» a +0,24
+    # P7 lance 4 do modelo: «N2 4XN3» a −0,06 da linha da faixa e «17 ø 6.3 C/18» a +0,24 (0,3 entre as bases).
+    # Mudado a pedido do Eng. Rodrigo (22/11/2026, 20h57: «verifique os espaçamentos dos textos em relação às linhas de
+    # ferro e linhas de cota da faixa para não ficarem tão próximas»): 1,2 mm livres de cada lado, letras de 0,2 →
+    # bases a −0,12 e +0,32, 0,44 entre elas
     ls, arm = _p7()
     doc = pdt.documentos("P7", ls, arm, nivel_base="FUND", cobrimento=0.025, modelo=pdt.MODELO_LANCE,
                          escala_elevacao=50, aco_estribo="CA-50")[1]
@@ -89,7 +92,7 @@ def test_texto_da_faixa_em_duas_linhas_como_no_p7():
     xa = {x[4][0] for x in t if x[1] in ("N2", "4XN3")}
     xb = max(x[4][0] for x in t if x[1] == "C/18")          # o da faixa é o mais à direita (o outro é do croqui)
     assert len(xa) == 1
-    assert xb - xa.pop() == pytest.approx(pdt.FAIXA_B - pdt.FAIXA_A) == pytest.approx(0.3)
+    assert xb - xa.pop() == pytest.approx(pdt.FAIXA_B - pdt.FAIXA_A) == pytest.approx(0.44)
 
 
 def test_camadas_cores_hachura_solida_e_simbolo_de_diametro_no_dxf():
@@ -207,3 +210,22 @@ def test_lance_isolado_numera_cada_lance_e_a_prumada_numera_o_pilar():
     (doc,) = pdt.documentos("P26", ls, arm, nivel_base="TOPO_FUN", cobrimento=0.025, aco_estribo="CA-60")
     assert _marcas(doc) == sorted(p.numero for p in arm.posicoes)          # a numeração do pilar inteiro
     assert arm.posicoes[0].tipo == "arranque" and arm.posicoes[0].numero == 1
+
+
+@pytest.mark.parametrize("modelo", pdt.MODELOS)
+def test_titulo_alinhado_a_esquerda_e_afastado_da_moldura(modelo):
+    """Pedido do Eng. Rodrigo (23/11/2026): título alinhado à esquerda e afastado da linha de cima da moldura.
+    Oráculo à mão: base do título 0,3 à direita da esquerda da moldura; letras de 0,4 com 0,4 livres até a linha de
+    cima, então a linha fica 0,4 + 0,4 = 0,8 acima da base do título."""
+    ls, arm = _p7()
+    d = pdt.documentos("P7", ls, arm, nivel_base="FUND", cobrimento=0.025, modelo=modelo, escala_elevacao=50,
+                       aco_estribo="CA-50")[0]
+    m = d.escala / 100.0
+    tit = next(t for t in _textos(d) if t[0] == pdt.N_TITULO)
+    molduras = [o for o in d.objetos if o.primitiva is not None and o.nivel == pdt.N_INDICACAO
+                and len(o.primitiva.pontos) == 5]
+    mold = max(molduras, key=lambda o: abs(o.primitiva.pontos[2][0] - o.primitiva.pontos[0][0]))
+    xs = [p[0] / m for p in mold.primitiva.pontos]
+    ys = [p[1] / m for p in mold.primitiva.pontos]
+    assert tit[4][0] - min(xs) == pytest.approx(0.3)
+    assert max(ys) - tit[4][1] == pytest.approx(0.8)

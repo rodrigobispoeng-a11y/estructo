@@ -78,7 +78,7 @@ def test_secoes_por_planta(janela_planta):  # noqa: F811
     janela.comandos_modelador.pedir_secoes = responder
     janela._selecionar_do_3d(frozenset({p1.id}))
     janela.registro.executar("pilares.secoes_por_planta")
-    assert [l[1] for l in vistos] == ["Fundação", "Térreo", "Tipo"]
+    assert [l[1] for l in vistos] == ["Térreo", "Tipo", "Cobertura"]      # D-590: planta a que cada lance chega
     lance = next(l for l in p1.lances if l.pavimento_id == terreo.id)
     assert (lance.b, lance.h) == (0.25, 0.50)
     assert [(l.b, l.h) for l in p1.lances if l.pavimento_id != terreo.id] == [(0.2, 0.4), (0.2, 0.4)]

@@ -2,7 +2,7 @@
 
 Caso: «Fundação» na cota 0 e «Térreo» na cota 3,00 (pé-direito 3,00 m); pilares P1 em (0; 0) e P2 em (5; 0), 50 × 20
 (50 cm na direção x, a da viga), que nascem na fundação; viga V1 20 × 50 de (0; 0) a (5; 0), sem peso próprio, com
-30 kN/m permanentes lançados. Concreto C30, CA-50, pórtico espacial com os critérios padrão.
+30 kN/m permanentes lançados. Concreto C30, CA-50, pórtico espacial com os critérios padrão, sem as ações horizontais (D-368).
 
 Oráculos à mão (sem o código):
 - equilíbrio do pórtico na ELU1 = 1,4·G (NBR 8681, permanentes desfavoráveis em grupo): N no topo de cada pilar =
@@ -27,7 +27,7 @@ import math
 
 import pytest
 
-from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
 from test_grelha_pavimento import _pilar
@@ -52,13 +52,23 @@ def caso():
     v = el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (L, 0.0)], sem_peso_proprio=True)
     v.cargas.append(el.CargaAplicada(valor=Q, descricao="parede"))
     ter.vigas.append(v)
+    # D-368: o vento e o desaprumo vêm ligados no padrão desde 29/11/2026; os oráculos à mão deste caso são só com as
+    # cargas verticais (ELU1 = 1,4·G), então o caso desliga as ações horizontais
+    proj.criterios.append(Criterio("analise_acoes_horizontais", 0.0, "edifício", ed.id))
+    # D-188 (29/11/2026): o arranjo 6 φ12,5 que `test_verificar_secao_pilar` e `test_grampo_editor_pilar` tomam como
+    # dado (oráculos à mão sobre essas barras) sai do pórtico com a ligação P1 só à flexão; o caso fixa esse pórtico
+    proj.criterios.append(Criterio("portico_p1_fator_torcao", 0.0, "edifício", ed.id))
     return proj, ed
 
 
 @pytest.fixture(scope="module")
 def processado():
+    from estructo.modelo import Criterio
     from estructo.pilares import processamento as pp
     proj, ed = caso()
+    # D-982 (29/11/2026): o oráculo à mão abaixo é da envoltória mínima com os pontos sobre a elipse (o padrão de
+    # antes); o octógono circunscrito tem o próprio teste (test_pilar_envoltoria_octogono_pg19)
+    proj.criterios.append(Criterio("pilares_envoltoria_minima_pontos", "Elipse com 24 pontos"))
     return proj, ed, pp.processar(proj, ed)
 
 
@@ -165,9 +175,10 @@ def test_detalhe_dimensionado_editado_verificado_na_folha_e_emitido(processado, 
     assert doc.aplicacao["titulo"] == "P1=P2 Lance 1" and doc.multiplicador == 2
     pos = doc.aplicacao["dados"]["armacao"]["posicoes"]
     arr = proc.ordenados()[0].lances[0].resultado.escolha.arranjo
-    assert [p["tipo"] for p in pos][:2] == ["longitudinal", "estribo"] and [p["numero"] for p in pos] == list(
+    # D-581 (pedido do Eng. Rodrigo de 26/11/2026 23h07): o pilar sem fundação lançada ganha o arranque, N1
+    assert [p["tipo"] for p in pos][:3] == ["arranque", "longitudinal", "estribo"] and [p["numero"] for p in pos] == list(
         range(1, len(pos) + 1))
-    assert (pos[0]["quantidade"], pos[0]["bitola_mm"]) == (arr.n_barras, arr.bitola_mm)     # por pilar; «(X2)» na tabela
+    assert (pos[1]["quantidade"], pos[1]["bitola_mm"]) == (arr.n_barras, arr.bitola_mm)     # por pilar; «(X2)» na tabela
     hist.executar(vf.alterar_detalhe(ed, doc.id, objetos=list(doc.objetos)))
     assert doc.verificacao == vf.EDITADA
     hist.executar(vf.verificar(ed, doc.id))

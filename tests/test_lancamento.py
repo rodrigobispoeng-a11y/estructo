@@ -113,7 +113,11 @@ def test_viga_por_cliques_poligonal_u_e_conclusao(janela_planta, qtbot):
     planta.ponto_escolhido((50.0, 40.0))
     planta.ponto_escolhido((55.0, 40.0))
     planta.concluir_viga()
-    assert tipo.vigas[-1].alinhamento == "Face inferior"
+    # 22/11/2026 21h25: lançada pela face inferior, o eixo e os pontos de vinculação ficam no CG. Oráculo: a face
+    # inferior é a da direita do sentido 50→55 (y = 40), a viga fica à esquerda (+y), o CG em y = 40 + b/2
+    v = tipo.vigas[-1]
+    assert v.alinhamento == "Eixo" and v.excentricidade == 0.0
+    assert v.pontos == [(50.0, 40.0 + v.b / 2), (55.0, 40.0 + v.b / 2)]
     planta.ponto_escolhido((60.0, 40.0))
     planta.cancelar()                                       # 21/11/2026: um Esc só larga os pontos e sai do comando
     assert planta.pontos_viga == [] and planta.comando is None and not janela.barra_opcoes.ativo

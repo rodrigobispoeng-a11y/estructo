@@ -34,6 +34,7 @@ def _balanco():
     ter.vigas.clear()
     ter.lajes.clear()
     p0 = el.Pilar("P0", id="P0", x=-0.4, y=0.7, nasce_pavimento_id="FUN", morre_pavimento_id="TER")
+    el.converter_pilar_antigo(ed, p0)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p0)
     ed.pilares.append(p0)
     e.apoios = [A("P0", "Pilar", "Início"), A("P1", "Pilar", "Fim")]
@@ -67,9 +68,10 @@ def test_viga_no_portico_e_fora_das_pontas():
     offs = {o.id: o for o in s.offsets}
     assert offs[b.offset_i].vetor == pytest.approx((0.0, 0.0, -0.243496), abs=1e-6)
     assert offs[b.offset_j].vetor == offs[b.offset_i].vetor
-    # P0 ganha nó na cota do pé da viga: o lance da Fundação vira duas barras (o do Térreo segue até 3,00)
+    # P0 ganha nó na cota do pé da viga: o lance que chega ao Térreo vira duas barras e os de cima seguem até o último
+    # Tipo (D-590: o pilar que chega ao Tipo, pavimento que se repete, passa por todas as repetições, como no TQS)
     p0 = [x for x in s.barras if x.origem[0].elemento_id == "P0" and x.origem[0].motivo == "lance_pilar"]
-    assert sorted(round(s.no(x.no_j).z, 4) for x in p0) == [-2.8125, 0.0, 3.0]
+    assert sorted(round(s.no(x.no_j).z, 4) for x in p0) == [-2.8125, 0.0, 3.0, 5.88, 8.76, 11.64]
     elos = [x for x in s.barras if x.tipo == "elo_rigido" and x.origem[0].motivo == "apoio_escada_pilar"]
     assert len(elos) == 2
 
@@ -115,9 +117,12 @@ def test_com_patamar_salto_e_equilibrio():
     for p_ in ed.pavimentos:                     # só a escada e os dois pilares
         p_.vigas.clear()
         p_.lajes.clear()
+    # D-590: os pilares sobem da Fundação (0,00) a 6,00, acima do Tipo: o lance de cima chega a uma planta própria
+    from estructo.modelo import Pavimento
+    topo = Pavimento("Cobertura", 6.0, 3.0, "Cobertura")
+    ed.pavimentos.append(topo)
     for pid in ("PA", "PB"):
-        p = el.Pilar(pid, id=pid, x=0.0, y=0.0, nasce_pavimento_id=ed.pavimentos[0].id,
-                     morre_pavimento_id=ed.pavimentos[-1].id)
+        p = el.Pilar(pid, id=pid, x=0.0, y=0.0, nasce_pavimento_id=ed.pavimentos[0].id, morre_pavimento_id=topo.id)
         el.sincronizar_lances(ed, p)
         ed.pilares.append(p)
     e1.apoios = [A("PA", "Pilar", "Início"), A("PB", "Pilar", "Fim")]

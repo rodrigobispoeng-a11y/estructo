@@ -43,7 +43,7 @@ def test_global_resolve_o_portico_uma_vez_e_da_o_mesmo_resultado(monkeypatch):
     from estructo.pilares import processamento as pp
     proj, ed = _caso()
     sozinho_pil = pp.processar(proj, ed)
-    sozinho_sap = ps.processar(proj, ed)
+    sozinho_sap = ps.processar(proj, ed, pilares=sozinho_pil)       # U.15j: o Ø do arranque vem dos pilares
     chamadas = []
     original = pm.portico_resolvido
     monkeypatch.setattr(pm, "portico_resolvido", lambda *a, **k: chamadas.append(1) or original(*a, **k))
@@ -97,7 +97,7 @@ def test_janela_de_andamento_nao_trava_a_tela(qtbot, monkeypatch, tmp_path):
                                                                   ja.QDialog.exec(self))[1])
     proj, ed = _caso()
 
-    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1):
+    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1, detalhar=False):
         passos = eg.passos_do_plano(edificio, grupos)
         for p in passos:
             for k in range(5):
@@ -130,7 +130,7 @@ def test_cancelar_na_janela(qtbot, monkeypatch, tmp_path):
     from estructo_ui.janelas import andamento as ja
     proj, ed = _caso()
 
-    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1):
+    def lento(projeto, edificio, grupos, aviso=None, cancelar=None, processos=1, detalhar=False):
         r = eg.ResultadoGlobal(eg.passos_do_plano(edificio, grupos))
         for k in range(200):
             if cancelar():
@@ -237,3 +237,105 @@ def test_grelha_que_nao_fecha_aparece_no_andamento(monkeypatch):
     fim = next(a for a in vistos if a.passo == eg.VIGAS and a.estado == "erro")
     esperado = "; ".join(f"{p.nome} (mecanismo (teste))" for p in ed.pavimentos if p.vigas)
     assert fim.texto == f"grelha não resolvida em {esperado}" and not r.ok
+
+
+def test_janela_de_andamento_sai_de_vez_depois_do_global(qtbot, monkeypatch):
+    """«Ao inserir um furo na viga, o programa travava e fechava» (Eng. Rodrigo, 24/11/2026): o Inserir furo roda o
+    global duas vezes (refazer o detalhe e verificar o furo); cada janela de andamento ficava filha da principal sem
+    referência do Python, com a linha do cálculo dentro, e a memória se corrompia (reproduzido fora dos testes:
+    «malloc(): unaligned tcache chunk»). Depois do global, nenhuma janela de andamento fica pendurada na principal e a
+    linha do cálculo já terminou."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento as ja
+    linhas = []
+    original = ja.JanelaAndamento.executar_aqui
+    monkeypatch.setattr(ja.JanelaAndamento, "exec", lambda self: linhas.append(self.linha) or original(self))
+    proj, ed = _caso()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    for _ in range(2):
+        assert j.processar_global((eg.VIGAS,), "Verificar furo", ed) is not None
+    assert j.findChildren(ja.JanelaAndamento) == []
+    assert len(linhas) == 2 and not any(linha.isRunning() for linha in linhas)
+
+
+def test_grelhas_dos_pavimentos_em_paralelo_dao_o_mesmo_resultado():
+    """PG.8 (28/11/2026): com 3 processos, a grelha e as vigas de cada planta vão aos processos de trabalho; esforços,
+    dimensionamento, armação e flechas de cada viga iguais aos do serial (repr exato dos floats; as `marcas` da armação
+    são chaveadas por id() do objeto, que muda de processo para processo, e saem da comparação as chaves)."""
+    import re
+
+    def texto(x):
+        return re.sub(r"\b\d{12,}: ", "", repr(x))
+    proj, ed = _caso()
+    grupos = eg.DIMENSIONAR["vigas"]
+    serie = eg.executar(proj, ed, grupos)
+    andamentos = []
+    paralelo = eg.executar(proj, ed, grupos, processos=3, aviso=andamentos.append)
+    assert serie.ok and paralelo.ok, (paralelo.erros, paralelo.erros_vigas)
+    assert len(serie.vigas) == 2 and list(paralelo.vigas) == list(serie.vigas)
+    for pid, proc in serie.vigas.items():
+        outro = paralelo.vigas[pid]
+        assert proc.vigas.keys() == outro.vigas.keys()
+        for vid, vp in proc.vigas.items():
+            wp = outro.vigas[vid]
+            assert vp.flechas
+            for campo in ("esforco", "dimensionamento", "armacao", "flechas", "avisos", "erro"):
+                assert texto(getattr(wp, campo)) == texto(getattr(vp, campo)), (vid, campo)
+            # as marcas voltam do processo de trabalho ligadas às peças recriadas (N de cada peça igual ao serial)
+            assert [wp.armacao.marca(q) for _l, q in wp.armacao._pecas_com_lugar()] == [
+                vp.armacao.marca(q) for _l, q in vp.armacao._pecas_com_lugar()]
+    assert any("pavimentos em paralelo" in a.texto for a in andamentos)
+
+
+def test_marcas_da_armacao_sobrevivem_ao_pickle_e_a_copia():
+    """PG.8: a armação das vigas copiada (pickle entre processos, deepcopy) mantém o N de cada peça e a ordem das marcas."""
+    import copy
+    import pickle
+
+    from estructo.vigas import processamento as pv
+    proj, ed = _caso()
+    pav = next(p for p in ed.pavimentos if p.vigas)
+    proc = pv.processar_pavimento(proj, ed, pav.id, servico=False)
+    arms = [vp.armacao for vp in proc.vigas.values() if vp.armacao is not None]
+    assert arms
+    for arm in arms:
+        numeros = [arm.marca(q) for _l, q in arm._pecas_com_lugar()]
+        for outra in (pickle.loads(pickle.dumps(arm)), copy.deepcopy(arm)):
+            assert [outra.marca(q) for _l, q in outra._pecas_com_lugar()] == numeros
+            assert list(outra.marcas.values()) == list(arm.marcas.values())
+            assert outra.posicoes() == arm.posicoes()
+
+
+@pytest.mark.parametrize("processos", [1, 3])
+def test_flechas_desligadas_nos_criterios_saem_do_global_com_aviso(processos, monkeypatch):
+    """PG.12 (Eng. Rodrigo, 29/11/2026: «algumas coisas poderiam ser opcionais, por exemplo: grelha não linear»): com
+    `grelha_nl_flechas` em «Não calcular», a grelha não linear das flechas não roda (nem a serial nem a paralela), o ELU
+    das vigas fica igual ao do cálculo completo e cada viga leva o aviso de que a flecha não foi calculada."""
+    import re
+
+    from estructo.modelo import Criterio
+    from estructo.vigas import processamento as vp
+
+    def texto(x):
+        # o hash do snapshot muda com a lista de critérios (o critério novo entra nele)
+        return re.sub(r"snapshot [0-9a-f]{12}", "snapshot", re.sub(r"\b\d{12,}: ", "", repr(x)))
+    proj, ed = _caso()
+    grupos = eg.DIMENSIONAR["vigas"]
+    completo = eg.executar(proj, ed, grupos)
+    # mantém os critérios do caso (o vento desligado do oráculo vertical, D-368) e acrescenta o das flechas
+    proj.criterios.append(Criterio("grelha_nl_flechas", vp.SEM_FLECHAS, "edifício", ed.id))
+    chamadas = []
+    monkeypatch.setattr(vp, "flechas_do_pavimento", lambda *a, **k: chamadas.append(1) or {})
+    monkeypatch.setattr(vp, "_flechas_do_pavimento_no_processo", lambda *a, **k: chamadas.append(1) or {})
+    rapido = eg.executar(proj, ed, grupos, processos=processos)
+    assert rapido.ok and not chamadas
+    assert list(rapido.vigas) == list(completo.vigas)
+    for pid, proc in completo.vigas.items():
+        for vid, vc in proc.vigas.items():
+            vr = rapido.vigas[pid].vigas[vid]
+            assert vc.flechas and vr.flechas == ()
+            for campo in ("esforco", "dimensionamento", "armacao", "erro"):
+                assert texto(getattr(vr, campo)) == texto(getattr(vc, campo)), (vid, campo)
+            assert vr.avisos == [a for a in vc.avisos if not a.startswith("flecha")] + [vp.AVISO_SEM_FLECHAS]

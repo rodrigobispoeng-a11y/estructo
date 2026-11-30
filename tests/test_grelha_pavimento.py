@@ -14,12 +14,15 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+
 TOL = 1e-9
 GL_GRELHA = (False, False, True, True, True, False)
 
 
 def _pilar(ed, nome, x, y, nasce, morre, b=0.20, h=0.20, **kw):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = b, h
@@ -410,6 +413,8 @@ def test_pilar_dentro_da_laje_sem_linha_ganha_linhas_proprias():
     S.3c-1 e CT-D1-0 (D-186, .GRE do TQS): pilar de 0,20 > 1,5 × 0,12, uma mola por face, sem elo: 4 apoios.
     Largura da linha x = 1,2 longe do pilar: metade dos vãos às vizinhas, 0,15/2 + 0,20/2 = 0,175."""
     proj, ed, cob, _laje = _caso(espacamento=None)
+    # D-1070: no meio da laje e sem viga o padrão é o nó no centroide (test_grelha_pilar_na_laje); aqui, o G11 por face
+    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
     _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
     p5 = ed.pilares[-1]
     s = _gerar(proj, ed, cob)

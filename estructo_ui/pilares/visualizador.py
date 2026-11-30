@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget)
 
 from estructo.pilares import vista as vp
+from estructo import unidades as un
 from estructo.unidades import KN_POR_TF
 from estructo_ui.pilares.curvas import nova_mx_my, nova_n_m
 from estructo_ui.pilares import mapas_cores
@@ -24,6 +25,7 @@ from estructo_ui.pilares.secao_tensoes import DeformadaGrafico, SecaoTensoes
 from estructo_ui.pilares.superficie3d import Vista3DInteracao
 from estructo_ui.ferramenta_isolada import BarraContexto, BotaoCamadas, FaixaAviso
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da superfície"),
            ("pontos", "Combinações"), ("setas", "Setas da 2ª ordem"), ("plano", "Plano Mx-My no N escolhido"),
@@ -31,7 +33,7 @@ CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da sup
 MODOS_3D = (("envoltoria", "Envoltória (cores por N)"), ("combinacao", "Combinação (planos de corte)"))
 UNIDADES = {"tf": (1.0 / KN_POR_TF, "tf", "tf·m"), "kN": (1.0, "kN", "kN·m")}
 AVISO_TQS = "Resultado ainda não validado."
-DETALHE_TQS = "A validação é o item U.8 do roteiro e faz parte do gate G10P; até lá, o resultado não é declarado validado."
+DETALHE_TQS = "Resultado ainda não validado contra o TQS: use para conferência."
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -41,7 +43,7 @@ def _fmt(v: float, casas: int = 2) -> str:
 
 
 class VisualizadorInteracao(QWidget):
-    def __init__(self, secao, solicitacoes, titulo: str = "Pilar", unidade: str = "tf", parent=None,
+    def __init__(self, secao, solicitacoes, titulo: str = "Pilar", unidade: str | None = None, parent=None,
                  aviso_exemplo: str = "", deformadas: dict | None = None, mapa_cores: int | None = None) -> None:
         """`solicitacoes` = [(nome, N, Mx1, My1, Mx, My), ...] em kN e kN·m no sistema do núcleo. `mapa_cores`: índice
         do critério `pilares_mapa_cores_tensoes` (sem ele, o valor efetivo do critério)."""
@@ -64,6 +66,8 @@ class VisualizadorInteracao(QWidget):
         self.unidade = QComboBox()
         for u in UNIDADES:
             self.unidade.addItem(u, u)
+        if unidade not in UNIDADES:                  # item 11 da revisão de otimização: abre na unidade do projeto
+            unidade = un.unidade_de_apresentacao("forca") if un.unidade_de_apresentacao("forca") in UNIDADES else "tf"
         self.unidade.setCurrentIndex(list(UNIDADES).index(unidade))
         self.unidade.setToolTip("Unidade dos esforços nesta janela")
         self.situacao = QLabel()
@@ -149,6 +153,14 @@ class VisualizadorInteracao(QWidget):
         self.abas.addTab(self.tabela, "Combinações")
         self.abas.addTab(self.secao_elu, "Seção no ELU")
         self.abas.addTab(self.deformada, "Método geral")
+        # «Análise de uma seção» como no TQS (pedido do Eng. Rodrigo, 22/11/2026): N, M, 1/r e tensão em serviço
+        from estructo_ui.pilares.analise_abas import DiagramaNM1rAba, TensaoServicoAba
+        self.nm1r = DiagramaNM1rAba(secao)
+        self.servico = TensaoServicoAba(secao, mapa_cores=int(mapa_cores))
+        self.mapa_cores.currentIndexChanged.connect(lambda _k: self.servico.grafico.trocar_mapa(
+            int(self.mapa_cores.currentData())))
+        self.abas.addTab(self.nm1r, "Diagrama N, M, 1/r")
+        self.abas.addTab(self.servico, "Tensão nas armaduras (ELS)")
         baixo = QWidget()
         cb = QVBoxLayout(baixo)
         cb.setContentsMargins(0, 0, 0, 0)
@@ -227,11 +239,13 @@ class VisualizadorInteracao(QWidget):
             self.situacao.setText(f"Aproveitamento {_fmt(p.aproveitamento, 3)} com N constante: {estado}.")
         else:
             self.situacao.setText("N fora dos limites resistentes da seção: FORA da superfície.")
-        self.situacao.setStyleSheet(f"color:{CORES.verde_ok if p.ok else CORES.vermelho}; font-weight:600;")
+        pintar(self.situacao, lambda: f"color:{CORES.verde_ok if p.ok else CORES.vermelho}; font-weight:600;")
         self._preencher_tabela(f, un_f, un_m)
         self.secao_elu.mostrar(self.cena_secao(k), f"Seção no ELU de {p.nome}: N = {_fmt(p.n * f, 1)} {un_f}, "
                                f"Mx,tot = {_fmt(p.mx * f)} e My,tot = {_fmt(p.my * f)} {un_m}")
         self.deformada.mostrar(self.deformadas.get(p.nome), f, un_m)
+        self.nm1r.definir(p.n, f, un_f, un_m)
+        self.servico.definir_unidade(f, un_f, un_m)
 
     def cena_secao(self, k: int):
         """Tensões na seção no plano de equilíbrio do ELU com Md,tot (None fora da superfície); por combinação."""

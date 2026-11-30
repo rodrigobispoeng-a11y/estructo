@@ -22,7 +22,7 @@ Seção da vigota (D-446), NBR 6118:2023:
 - adicional reta do comprimento da vigota (Ltot) com uma dobra de 10φ arredondada ao cm em cada ponta (DE e DD da
   prancha 016 do escritório: φ5 → 5, φ6,3 → 6, φ8 → 8, φ10 → 10 cm; C = Ltot + DE + DD);
 - cortante, 13.2.4.2 (intereixo ≤ 65 cm: nervura verificada como laje) e 19.4.1: VRd1 = τRd·k·(1,2 + 40·ρ1)·bw·d,
-  τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc, k = |1,6 − d| ≥ 1, ρ1 = As/(bw·d) ≤ 0,02; V por vigota = v·intereixo.
+  τRd = 0,25·fctd, fctd = 0,7·fct,m/γc (8.2.5; D-571), k = |1,6 − d| ≥ 1, ρ1 = As/(bw·d) ≤ 0,02; V por vigota = v·intereixo.
 
 Vigota (D-447): apoio de b/2 em cada viga (LapE e LapD; o exemplo L_3_10 do TQS tem 10 cm em vigas de 20); Liv = vão
 livre entre faces; tipos por laje com o mesmo comprimento e a mesma armação (VT + número da laje + A, B, C...).
@@ -52,10 +52,13 @@ class ErroTrelicada(ValueError):
     pass
 
 
-# kg/m das treliças: TR12645 pelo resumo da prancha 016 do escritório (376,96 m de treliça → 335 kgf, sem perdas:
-# 0,8874 a 0,8900 kg/m); as demais pelos fios (banzo superior, dois inferiores e duas diagonais com passo de 20 cm),
-# marcadas como estimativa até o catálogo do fabricante entrar nos critérios (D-449).
-MASSA_TRELICA = {"TR12645": 0.888}
+# kg/m das treliças pelo catálogo do fabricante: «Manual Técnico de Lajes Treliçadas», Belgo (ArcelorMittal), tabela
+# «Especificações do Produto» (Treliças Belgo padronizadas), enviado pelo Eng. Rodrigo em 22/11/2026 (D-449). Fora do
+# catálogo, pelos fios (estimativa, com aviso na D-449). A prancha 016 do escritório dá 0,888 para a TR12645
+# (376,96 m → 335 kgf); o catálogo, 0,886 (334 kgf): vale o catálogo.
+MASSA_TRELICA = {"TR08644": 0.735, "TR08645": 0.825, "TR12645": 0.886, "TR12646": 1.016, "TR16745": 1.032,
+                 "TR16746": 1.168, "TR20745": 1.111, "TR20756": 1.446, "TR25856": 1.686, "TR25858": 2.024,
+                 "TR30856": 1.823, "TR30858": 2.168}
 PASSO_DIAGONAL = 0.20
 LARGURA_BANZOS = 0.08
 
@@ -100,12 +103,13 @@ def _fio(algarismo: str) -> float:
 
 
 def trelica_do_nome(nome: str) -> Trelica:
-    """«TR08644» ou «TR 08644» (NBR 14862): altura 8 cm, superior 6, diagonal 4,2, inferior 4,2 mm."""
-    m = re.fullmatch(r"\s*TR\s*(\d{2})(\d)(\d)(\d)\s*", nome.upper())
+    """«TR08644», «TR 08644» ou «TR 8644» (NBR 14862; a última como no catálogo Belgo): altura 8 cm, superior 6,
+    diagonal 4,2, inferior 4,2 mm."""
+    m = re.fullmatch(r"\s*TR\s*(\d{1,2})(\d)(\d)(\d)\s*", nome.upper())
     if not m:
         raise ErroTrelicada(f"treliça {nome!r}: use a designação TR hh s d i (ex.: TR08644)")
     hh, s, d, i = m.groups()
-    return Trelica(f"TR{hh}{s}{d}{i}", int(hh) / 100.0, _fio(s), _fio(d), _fio(i))
+    return Trelica(f"TR{int(hh):02d}{s}{d}{i}", int(hh) / 100.0, _fio(s), _fio(d), _fio(i))
 
 
 def escolher_trelica(nomes, altura_enchimento: float) -> Trelica:
@@ -130,8 +134,11 @@ def distancia_a(l: float, continuas: int) -> float:
 
 
 def fctd(fck: float) -> float:
-    """MPa: fctk,inf/γc = 0,7·0,3·fck^(2/3)/γc (8.2.5)."""
-    return 0.7 * 0.3 * fck ** (2.0 / 3.0) / GAMA_C
+    """MPa: fctk,inf/γc = 0,7·fct,m/γc (8.2.5), com o fct,m da NBR 6118:2023 também acima de 50 MPa
+    (`concreto.ancoragem.fctm`). D-571 (revisão de 23/11/2026): antes usava 0,3·fck^(2/3) para qualquer fck, o que em
+    C55 e C60 superestimava τRd (3 % e 5,6 %), contra a segurança."""
+    from estructo.concreto.ancoragem import fctm
+    return 0.7 * fctm(fck) / GAMA_C
 
 
 def vrd1(bw: float, d: float, as_cm2: float, fck: float) -> float:
@@ -507,7 +514,7 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
                                     f"(compressão embaixo, bw = {sec.bw_inferior * 100:g} cm)")
             as_calc = float(r.as_calc) / sec.intereixo
         cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, fator * rho * ac, regra, s_max=s_max)
-        cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par)
+        cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par, dm.SUPERIOR)
         if cam.bitola == phi:
             break
         phi = cam.bitola

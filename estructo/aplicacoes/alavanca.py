@@ -239,7 +239,7 @@ class Geometria:
       sobem isso na viga inteira, e a altura útil cai o mesmo;
     - `ponta`: x (da face da ponta) onde começam o fundo, a pele e a costura, por dentro das pernas do topo com folga
       livre max(2 cm; ø_l; 1,2·dmax) (NBR 6118:2023 18.3.2.2): c + ø_l + folga;
-    - `dentro`: o 1º e o último estribo entram ø_l, por dentro das pernas do topo.
+    - `dentro`: o 1º e o último estribo entram além da dobra do gancho do topo (D-550, antes ø_l).
     No modo SapataCalc, tudo zero e `ponta` = c."""
     apoio: float = 0.0
     ponta: float = 0.0
@@ -261,8 +261,16 @@ def geometria(d: AlavancaDados, d2=None, compativel_sapatacalc: bool | None = No
         segunda += [f.phi for f in d2.faixas.values()]
         t2 = ((ms["inferior_x"].phi if "inferior_x" in ms else 0.0) + max(segunda or [0.0])) / 10
     pl = d.phi_l / 10
+    # D-550 (opção A do Eng. Rodrigo, 23/11/2026): o 1º e o último estribo saem da dobra do gancho do topo, para a
+    # ponta do gancho de 135° do estribo não entrar nela: eixo do estribo além do fim do arco da dobra (eixo da perna
+    # c + ø_l/2 mais o raio no eixo r = D/2 + ø_l/2, D da Tabela 9.2 da NBR 6118:2023) com o raio do envolvente do
+    # estribo (1,15·øt/2, D-150). `dentro` conta a partir de c + øt/2.
+    from estructo.desenho.barra import pino_minimo
+    r = ((pino_minimo(d.phi_l, d.aco, "longitudinal") or 5.0 * d.phi_l) + d.phi_l) / 20.0
+    x0 = c + d.phi_t / 20.0 + max(pl, pl / 2.0 + r + 1.15 * d.phi_t / 20.0 - d.phi_t / 20.0)
+    dentro = math.ceil(x0 * 2.0 - 1e-9) / 2.0 - c - d.phi_t / 20.0     # posição do 1º estribo arredondada a 0,5 cm
     # folga livre horizontal max(2 cm; ø; 1,2·dmax) (NBR 6118:2023 18.3.2.2), dmax 19 mm (brita 1, D-151)
-    return Geometria(max(t1, t2), c + pl + max(2.0, pl, 1.2 * DMAX_CM), pl, True)
+    return Geometria(max(t1, t2), c + pl + max(2.0, pl, 1.2 * DMAX_CM), dentro, True)
 
 
 def costura_nos_vaos(base: float, altura: float, n_pele: int, nf: int, zmin: float) -> list | None:

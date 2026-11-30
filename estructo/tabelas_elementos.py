@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from estructo.geometria.poligonos import area, comprimento
+from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 
 TABELAS = ("pilares", "vigas", "lajes")
@@ -61,7 +62,7 @@ def linhas(edificio, pavimento_id: str, tabela: str) -> list[Linha]:
         nomes = {p.id: p.nome for p in edificio.pavimentos}
         saida = []
         for pilar in edificio.pilares:
-            lance = pilar.lance(pavimento_id)
+            lance = el.lance_no_nivel(edificio, pilar, pavimento_id, preferir="chega")    # D-590
             if lance is None:
                 continue
             h = lance.b if pilar.forma == "Circular" else lance.h      # K.2e1: no circular, b = h = Ø (D-81)

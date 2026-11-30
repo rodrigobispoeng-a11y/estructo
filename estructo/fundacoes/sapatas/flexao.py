@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from estructo.concreto import ancoragem as anc
 from estructo.fundacoes.sapatas import contato as ct
 from estructo.vigas import parametros as pm
 
@@ -70,13 +71,12 @@ class Materiais:
 
     @property
     def fctm(self) -> float:    # MPa, 8.2.5
-        return 0.3 * self.fck ** (2 / 3) if self.fck <= 50 else 2.12 * math.log(1 + 0.1 * (self.fck + 8))
+        return anc.fctm(self.fck)
 
     def fctd(self, fck_max: float | None = None) -> float:
         """fctk,inf/γc = 0,7·fctm/γc (MPa), 8.2.5; `fck_max` limita o fck (19.4.1: até 60 MPa)."""
         fck = self.fck if fck_max is None else min(self.fck, fck_max)
-        fctm = 0.3 * fck ** (2 / 3) if fck <= 50 else 2.12 * math.log(1 + 0.1 * (fck + 8))
-        return 0.7 * fctm / self.gama_c
+        return anc.fctd(fck, self.gama_c)
 
     def rho_min(self, d_h: float = 0.8) -> float:
         """Taxa mínima de flexão (As/Ac): Tabela 17.3 no domínio dela (CA-50, γc = 1,4, γs = 1,15); fora, pelo

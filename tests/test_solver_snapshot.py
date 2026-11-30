@@ -85,18 +85,22 @@ def _engastado(s):
     return replace(s, vinculos=tuple(replace(v, restricoes=(True,) * 6, molas=()) for v in s.vinculos))
 
 
-def _pilar_isolado(angulo=0.0):
-    """Pilar 20×60 de 0 a 3 m engastado na base (o teste prende os seis GL, `_engastado`), topo livre."""
+def _pilar_isolado(angulo=0.0, vtn=True):
+    """Pilar 20×60 de 0 a 3 m engastado na base (o teste prende os seis GL, `_engastado`), topo livre. `vtn=False`:
+    critério `portico_vtn` desligado (área × MULAXI nas verticais, como antes da D-1054)."""
     ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
     fund = ed.pavimentos[0]
     p = el.Pilar("P1", x=0.0, y=0.0, angulo=angulo, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id,
                  vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.60
     ed.pilares.append(p)
+    if not vtn:
+        proj.criterios.append(Criterio("portico_vtn", 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     assert s.erros == [] and len(s.barras) == 1
     return _engastado(s)
@@ -132,14 +136,21 @@ def test_pilar_em_balanco_eixos_locais(angulo, direcao, inercia):
 
 def test_modificadores_do_conjunto():
     """Peso próprio do pilar no ELU_vertical: A × fA (MULAXI = 3). Encurtamento do topo sob carga axial uniforme
-    w = 25 · 0,12 = 3 kN/m: δ = wL²/(2 · E · 3A) = 3 · 9 / (2 · E · 0,36)."""
-    s = _pilar_isolado()
+    w = 25 · 0,12 = 3 kN/m: δ = wL²/(2 · E · 3A) = 3 · 9 / (2 · E · 0,36). Com o critério `portico_vtn` (D-1054) o
+    pórtico principal usa max(MULAXI, MULETR) = 10: δ = wL²/(2 · E · 10A)."""
+    s = _pilar_isolado(vtn=False)
     b = s.barras[0]
     s = replace(s, casos=(ct.CasoAnalise("PP", "ELU_vertical", "teste"),),
                 cargas=(ct.CargaBarra("Q1", "PP", b.id, (0.0, 0.0, -3.0), ()),))
     r = ss.resolver_snapshot(s, "PP")
     topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
     assert r.deslocamentos[topo][2] == pytest.approx(-3.0 * 9.0 / (2 * E_POR * 3 * 0.12), rel=1e-9)
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = replace(s, casos=(ct.CasoAnalise("PP", "ELU_vertical", "teste"),),
+                cargas=(ct.CargaBarra("Q1", "PP", b.id, (0.0, 0.0, -3.0), ()),))
+    r = ss.resolver_snapshot(s, "PP")
+    assert r.deslocamentos[topo][2] == pytest.approx(-3.0 * 9.0 / (2 * E_POR * 10 * 0.12), rel=1e-9)
 
 
 def test_grelha_com_laje_equilibrio():
@@ -159,13 +170,17 @@ def test_grelha_com_laje_equilibrio():
 
 
 def test_capacidades_bloqueiam_molas_g7():
-    """Mola sem fórmula medida (viga a 32° num pilar 20 × 40 no G7, D-183; o G7 e o G11 retos têm fórmula desde o S.2b2b-4 e o
-    S.3c-1): sem resultado."""
+    """Mola sem fórmula (eixo da viga fora do pilar circular no G7, D-794; a L e a viga inclinada têm fórmula desde a
+    D-375, o G7 e o G11 retos desde o S.2b2b-4 e o S.3c-1): sem resultado."""
     proj, ed, cob, laje = _caso(vigas=(), plastifica=False)
     cob.lajes.clear()
-    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
-    for lc in ed.pilares[0].lances:         # 20 × 40: a 32° a corda sai pelo lado vizinho, fora da regra medida
-        lc.b, lc.h = 0.20, 0.40
+    # D-375: a L com viga inclinada ganhou a regra das cordas; sem fórmula continua o eixo da viga fora do pilar
+    # circular (Ø 0,40, eixo em y = 0,21; o apoio vem da largura da viga, D-794)
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.21), (4.0, 0.21)]))
+    p1 = ed.pilares[0]
+    p1.forma = "Circular"
+    for lc in p1.lances:
+        lc.b = lc.h = 0.40
     s = _gerar(proj, ed, cob)
     s = replace(s, casos=(ct.CasoAnalise("PP", "grelha"),))
     with pytest.raises(ss.Bloqueado) as erro:
@@ -226,6 +241,7 @@ def _pilar_de_canto():
     fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
     p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
                  vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     p.lances[0].b, p.lances[0].h = 0.20, 0.60
     p.lances[1].b, p.lances[1].h = 0.20, 0.40
@@ -292,6 +308,7 @@ def _portico_canto_com_diafragma():
     for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
         p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
                      vinculo="Elástico contínuo")
+        el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
         el.sincronizar_lances(ed, p)
         p.lances[0].b, p.lances[0].h = 0.20, 0.60
         p.lances[1].b, p.lances[1].h = 0.20, (0.40 if i == 1 else 0.60)

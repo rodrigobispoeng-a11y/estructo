@@ -131,3 +131,55 @@ def test_recorte_local_igual_ao_do_edificio_inteiro():
             parcial = recortar_encontros(prismas, somente)
             assert set(parcial) == set(somente) & set(completo), ident
             assert all(parcial[k] == completo[k] for k in parcial), ident
+
+
+def test_estaca_cortada_na_face_de_baixo_do_bloco():
+    # Pedido do Eng. Rodrigo (27/11/2026): elementos cortados na face, sem geometria sobreposta (o IFC mostrava a
+    # estaca entrando 5 cm no bloco). Manual: bloco de -1,60 a -1,00; estaca de -2,55 a -1,55, dentro do bloco em
+    # planta → a estaca termina na face de baixo do bloco (z1 = -1,60), com a mesma planta; o bloco não muda.
+    bloco = _p("B1:0", "Bloco", _ret(-0.5, -0.5, 0.5, 0.5), -1.60, -1.00)
+    estaca = _p("B1:0:E1", "Estaca", _ret(-0.2, -0.2, 0.2, 0.2), -2.55, -1.55)
+    out = recortar_encontros([bloco, estaca])
+    (e,) = [p for p in out["B1"] if p.tipo == "Estaca"]
+    (b,) = [p for p in out["B1"] if p.tipo == "Bloco"]
+    assert e.z0 == pytest.approx(-2.55) and e.z1 == pytest.approx(-1.60)
+    assert e.contorno == estaca.contorno and b == bloco
+
+
+def test_estaca_abaixo_do_bloco_fica_inteira():
+    bloco = _p("B1:0", "Bloco", _ret(-0.5, -0.5, 0.5, 0.5), -1.60, -1.00)
+    estaca = _p("B1:0:E1", "Estaca", _ret(-0.2, -0.2, 0.2, 0.2), -2.60, -1.60)     # encosta na face, não entra
+    out = recortar_encontros([bloco, estaca])
+    assert estaca in out["B1"]
+
+
+def test_estaca_circular_tambem_e_cortada():
+    # a planta circular (48 lados, como a do edifício-modelo) passa pelo Clipper em µm: a área em comum fica uns
+    # 1e-8 m² abaixo da área da estaca e o corte não pode depender disso
+    import math
+    circulo = tuple((13.4 + 0.2 * math.cos(2 * math.pi * k / 48), 0.2 * math.sin(2 * math.pi * k / 48))
+                    for k in range(48))
+    bloco = _p("B1:0", "Bloco", _ret(13.05, -0.35, 14.95, 0.35), -1.60, -1.00)
+    estaca = _p("B1:0:E1", "Estaca", circulo, -2.55, -1.55)
+    (e,) = [p for p in recortar_encontros([bloco, estaca])["B1"] if p.tipo == "Estaca"]
+    assert e.z1 == pytest.approx(-1.60)
+
+
+def test_vigas_em_cotas_diferentes_a_mais_alta_fica_inteira():
+    # Decisão do Eng. Rodrigo (27/11/2026): duas vigas que se cruzam com faixas de cota que só se sobrepõem em parte:
+    # a mais alta fica inteira e a outra é cortada na face dela, só no trecho de cota em comum.
+    # Manual: V1 normal 15 × 40 (z 19,88..20,28), de x 0 a 4, y -0,075..0,075; V2 invertida 15 × 60 (z 20,18..20,78),
+    # de y -2 a 2, x 1,925..2,075. Em comum em planta: 0,15 × 0,15 = 0,0225 m², em cota 20,18..20,28.
+    # V1 fica com: fora da V2, 2 pedaços cheios (0,0..1,925 e 2,075..4,0); dentro da V2, só abaixo dela (19,88..20,18).
+    v1 = _p("V1:0", "Viga", _ret(0.0, -0.075, 4.0, 0.075), 19.88, 20.28)
+    v2 = _p("V2:0", "Viga", _ret(1.925, -2.0, 2.075, 2.0), 20.18, 20.78)
+    out = recortar_encontros([v1, v2])
+    assert out["V2"] == [v2]
+    cheios = [p for p in out["V1"] if p.z1 == pytest.approx(20.28)]
+    baixo = [p for p in out["V1"] if p.z1 == pytest.approx(20.18)]
+    assert sorted(round(pg.area(p.contorno), 6) for p in cheios) == [round(1.925 * 0.15, 6)] * 2
+    (b,) = baixo
+    assert b.z0 == pytest.approx(19.88) and pg.area(b.contorno) == pytest.approx(0.0225)
+    # volume conservado sem sobreposição: 4,0 × 0,15 × 0,40 − 0,0225 × 0,10 = 0,24 − 0,00225
+    assert sum(p.volume for p in out["V1"]) == pytest.approx(0.24 - 0.00225)
+    assert len({p.id for p in out["V1"]}) == 3

@@ -17,6 +17,9 @@ ARQUIVO_LFF = PASTA_FONTES / "romans.lff"
 NOME_NA_TELA = "Romans"          # família da tela que se desenha com estes traços
 
 
+PONTO_ALTO = {"·": 0.4, "⋅": 0.4}     # caractere → altura do ponto (fração das maiúsculas)
+
+
 @lru_cache(maxsize=1)
 def _glifos():
     from ezdxf.fonts import lff
@@ -34,10 +37,15 @@ def _tracos(texto: str) -> tuple[tuple[tuple[tuple[float, float], ...], ...], fl
         if ch == " ":
             x += g.space_width
             continue
+        dy = 0.0
+        if g.font.get(codigo) is None and ch in PONTO_ALTO:
+            # «tf·m/m» (pedido do Eng. Rodrigo, 23/11/2026: o ponto do meio saía «?»): o ponto final levado à meia
+            # altura das maiúsculas, como o ponto de multiplicação
+            codigo, dy = ord("."), PONTO_ALTO[ch] * g.font_measurements.cap_height
         if g.font.get(codigo) is None:
             codigo = ord("?")
         for pl in g.font.get(codigo).polylines:
-            polis.append(tuple(((x + p[0]) * k, p[1] * k) for p in pl))
+            polis.append(tuple(((x + p[0]) * k, (p[1] + dy) * k) for p in pl))
         x += g.get_advance_width(codigo)
     if texto and texto[-1] != " ":
         x -= g.font.letter_spacing                 # sem o espaço depois da última letra

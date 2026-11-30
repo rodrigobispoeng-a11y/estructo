@@ -100,7 +100,8 @@ def test_miniatura_desenha_o_detalhe_com_o_ferro_azul(qtbot):
     imagem = figura.toImage()
     cores = {imagem.pixelColor(x, y).name().upper() for x in range(0, imagem.width(), 2)
              for y in range(0, imagem.height(), 2)}
-    assert AZUL_FERRO.upper() in cores and len(cores) > 3
+    # 23/11/2026 19h51: as cores da prévia (fundo preto, paleta da tela) no lugar do azul da folha
+    assert "#000000" in cores and len(cores) > 3 and AZUL_FERRO
     assert miniatura_do_documento(doc, 72) is figura                       # guardada
     doc.revisao += 1
     assert miniatura_do_documento(doc, 72) is not figura                   # o histórico mudou: desenha de novo
@@ -135,19 +136,11 @@ def test_pasta_mostra_os_detalhes_e_o_duplo_clique_abre_a_sapata(janela):
                 for k in range(lista.topLevelItem(i).childCount())
                 if lista.topLevelItem(i).child(k).data(0, 0x0100) is detalhes[1])
     assert not item.icon(0).isNull()
+    abertos = []
+    janela.abrir_documento_do_projeto = lambda ed, ident: abertos.append((ed.id, ident))
     lista.itemDoubleClicked.emit(item, 0)                                  # DOC-16
-    jan = janela._janela_detalhe
-    assert isinstance(jan, JanelaSapata) and jan.vista.doc.id == sapata.id and jan.vista.doc is not sapata
-    assert jan.gravar_no_projeto() is True and "nada mudou" in jan.mensagem.text()
-    jan.nome.setText("S2A")
-    jan.aplicar()
-    assert jan.gravar_no_projeto()
-    assert next(d for d in e.documentos if d.id == sapata.id).nome == "S2A"       # o nome da sapata
-    nomes = [p.titulo for p in (lista.topLevelItem(i).child(k).data(0, 0x0100) for i in range(lista.topLevelItemCount())
-                                for k in range(lista.topLevelItem(i).childCount())) if isinstance(p, Produto) and p.alvo.ref]
-    assert nomes == ["S1", "S2A"]                                         # a pasta se refaz
-    janela.pilha_desfazer.undo()
-    assert next(d for d in e.documentos if d.id == sapata.id).nome == "S2"
+    # pedido do Eng. Rodrigo (23/11/2026): a sapata abre no editor de armaduras comum, não mais na janela da aplicação
+    assert abertos == [(e.id, sapata.id)]
 
 
 def test_sapata_nova_grava_no_pavimento_de_trabalho(janela):
@@ -219,3 +212,23 @@ def test_soltar_o_detalhe_na_folha_cria_a_vista_centrada(qtbot):
     v = ed.vistas_folha[-1]
     assert v.posicao == pytest.approx((round(ponto.x() - 20.0, 1), round(ponto.y() - 10.0, 1)), abs=0.06)
     assert isinstance(hist.desfazer_pilha[-1], cm.Diferenca)
+
+
+def test_miniatura_com_as_cores_da_previa(qtbot):
+    """Pedido do Eng. Rodrigo (23/11/2026 19h51): a miniatura com as cores da prévia principal: fundo preto e o ferro
+    na cor de tela dele (ciano na viga, `cores_tela`)."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho.cores_tela import aci_na_tela
+    from estructo.desenho.esquema_plotagem import cor_aci
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo_ui.folha.miniatura_documento import miniatura_do_documento
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(220, "Armaduras")])
+    doc.aplicacao = {"tipo": "viga"}
+    doc.objetos.append(dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.5), (4.0, 0.5)], marca=1), id="F"))
+    imagem = miniatura_do_documento(doc, 72).toImage()
+    assert imagem.pixelColor(20, 20).name() == "#000000"
+    cores = {imagem.pixelColor(x, y).name() for x in range(imagem.width()) for y in range(imagem.height())}
+    from PySide6.QtGui import QColor
+    alvo = QColor(cor_aci(aci_na_tela("viga", "Armaduras", "ferro"), True))
+    assert any(max(abs(QColor(c).red() - alvo.red()), abs(QColor(c).green() - alvo.green()),
+                   abs(QColor(c).blue() - alvo.blue())) <= 40 for c in cores)       # o traço suavizado

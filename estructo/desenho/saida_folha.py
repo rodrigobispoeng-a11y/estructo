@@ -324,14 +324,21 @@ def cor_da_hachura(entity, criterios=None) -> str | None:
     return c.cor_hachura_pilar_pdf if _e_hachura_do_pilar(entity, c.camada_hachura_pilar) else None
 
 
-def dxf_da_vista(doc, criterios=None, tabelas=None):
+def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None):
     """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
     barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
     (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
     from estructo.desenho import dxf_documento as dx
+    from estructo.desenho import planta_folha as plf
+    if plf.e_desenho_da_tela(doc):              # 27/11/2026: a planta de fôrmas e o corte esquemático, prontos
+        return plf.dxf_do_documento(doc)
     no_papel = fl.na_folha(doc, criterios)
     origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
     _cores_da_folha(origem, no_papel, criterios, tabelas)
+    from estructo.desenho import perspectivas_folha as pf
+    if pf.e_perspectiva(no_papel):              # G.10: a moldura da figura vira a imagem renderizada
+        pf.imagens_no_dxf(origem, no_papel, edificio, no_papel.escala, por_imagens=imagens, dpi=dpi,
+                          criterios=criterios)
     return origem
 
 
@@ -354,7 +361,7 @@ def colorida(entity, camada_ferro: str, camada_hachura: str = "HACHURA") -> bool
 def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
     from ezdxf.addons.importer import Importer
 
-    origem = dxf_da_vista(doc, criterios, tabelas)
+    origem = dxf_da_vista(doc, criterios, tabelas, imagens=False)      # a IMAGE vai direto no papel (G.10)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
     imp = Importer(origem, dxf)
@@ -483,6 +490,9 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         elif e.texto:
             t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
+    from estructo.desenho import tarja_liberacao as tl
+    if tl.vai_na_folha(folha, c):            # 25/11/2026: a tarja «projeto não liberado» sobre o carimbo
+        tl.inserir_no_dxf(dxf, p, c)
     relacao = rp.desenho(edificio, folha, criterios)
     if relacao is not None:
         for l in relacao.linhas:
@@ -492,7 +502,8 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
                                                                          "style": ESTILO_ROMANS})
             e.set_placement(t.pontos[0], align=TextEntityAlignment.CENTER)
     docs = {d.id: d for d in edificio.documentos}
-    for k, v in enumerate(fl.vistas_da_folha(edificio, folha.id), 1):
+    # 25/11/2026: a vista inteira do lado de fora do papel não sai (o detalhe típico que não coube)
+    for k, v in enumerate(fl.vistas_impressas(edificio, folha, criterios), 1):
         doc = docs.get(v.documento_id)
         if doc is None:
             continue
@@ -504,6 +515,12 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
             from ezdxf import xclip
             x0, y0, x1, y1 = (c * 1000.0 for c in v.recorte)     # m do documento → unidades do bloco (mm)
             xclip.XClip(ins).set_block_clipping_path([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+        from estructo.desenho import perspectivas_folha as pf
+        if pf.e_perspectiva(doc):               # G.10: as imagens das perspectivas no papel, no lugar das molduras
+            kp = 1000.0 / v.escala
+            pf.imagens_no_dxf(dxf, doc, edificio, v.escala, kp, v.posicao[0] - v.origem[0] * kp,
+                              v.posicao[1] - v.origem[1] * kp, msp=msp, tirar_molduras=False, camada=moldura,
+                              criterios=criterios)
     _desenhar_nuvens(msp, dxf, nuvens_da_revisao(edificio, folha, c), c)        # P.7p
     if c.camadas_do_escritorio:
         _sem_camadas_vazias(dxf)
@@ -538,7 +555,12 @@ def camadas_da_folha(c) -> tuple[str, str, str]:
 
 
 def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
+    from pathlib import Path
+
+    from estructo.desenho import perspectivas_folha as pf
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+    caminho = Path(caminho)
+    pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
     dxf.saveas(str(caminho))
     return dxf
 
@@ -565,6 +587,7 @@ class _FundoReportLab(BackendInterface):
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self.camada_estribos_gabarito, self.cor_estribos_gabarito = "ESTRIBOGAB", "#C0C0C0"
         self.camada_enchimentos, self.cor_enchimentos = "BLOCOEPS", "#C0C0C0"
+        self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
         self._e_ferro = False
@@ -580,10 +603,12 @@ class _FundoReportLab(BackendInterface):
     def enter_entity(self, entity, properties) -> None:
         # só as barras (camada do ferro) e a hachura do pilar saem com cor; o resto em preto (pedido de 14/11/2026)
         camada = (properties.layer or "").upper()
+        self._e_imagem = entity.dxftype() == "IMAGE"     # G.10: a borda da imagem não sai (IMAGEFRAME 0)
         self._e_ferro = camada == self.camada_ferro
         self._camada = camada
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
-        self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
+        self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
+            entity, self.camada_ferro) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
         if _e_hachura_de_solo(entity):
@@ -635,6 +660,8 @@ class _FundoReportLab(BackendInterface):
         self.c.line(start.x * self.k, start.y * self.k, end.x * self.k, end.y * self.k)
 
     def draw_solid_lines(self, lines, properties) -> None:
+        if getattr(self, "_e_imagem", False):
+            return
         self._caneta(properties)
         for a, b in lines:
             self.c.line(a.x * self.k, a.y * self.k, b.x * self.k, b.y * self.k)
@@ -674,7 +701,17 @@ class _FundoReportLab(BackendInterface):
         self.c.drawPath(cam, stroke=0, fill=1)
 
     def draw_image(self, image_data, properties) -> None:
-        pass                                                # a folha não tem imagens
+        """G.10: a imagem da perspectiva (pixels RGBA do ezdxf e a matriz pixel → mundo, y do pixel para baixo)."""
+        from PIL import Image
+        from reportlab.lib.utils import ImageReader
+        img = image_data.image
+        altura_px, largura_px = img.shape[0], img.shape[1]
+        m = image_data.transform
+        a = m.transform((0.0, float(altura_px), 0.0))           # canto de baixo, à esquerda
+        b = m.transform((float(largura_px), 0.0, 0.0))          # canto de cima, à direita
+        x0, y0, x1, y1 = min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y)
+        pil = Image.fromarray(img).convert("RGB")
+        self.c.drawImage(ImageReader(pil), x0 * self.k, y0 * self.k, (x1 - x0) * self.k, (y1 - y0) * self.k)
 
 
 def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
@@ -691,18 +728,72 @@ def _e_cinza(cor: str) -> bool:
 
 
 def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> None:
+    p = fl.papel_da_folha(folha, criterios)
+    _desenhar_pdf(dxf, caminho, p.largura, p.altura, f"{folha.titulo} ({folha.formato})", criterios, cinzas)
+
+
+MARGEM_PDF_DOCUMENTO = 10.0        # mm de papel em volta do desenho no PDF do documento
+
+
+def exportar_pdf_documento(doc, caminho, criterios=None, tabelas=None, margem: float = MARGEM_PDF_DOCUMENTO):
+    """PDF de um documento só (menu Arquivo do editor de armaduras, 23/11/2026): o mesmo DXF da vista na folha
+    (`dxf_da_vista`, mm do modelo) levado ao papel na escala do documento (1/escala), numa página do tamanho do
+    desenho mais a margem, com as cores e espessuras da folha. Devolve (largura, altura) da página em mm."""
+    dxf = dxf_da_vista(doc, criterios, tabelas)
+    largura, altura = no_papel(dxf, float(doc.escala or 1), margem)
+    _desenhar_pdf(dxf, caminho, largura, altura, f"{doc.nome} (1:{doc.escala})", criterios)
+    return largura, altura
+
+
+def no_papel(dxf, escala: float, margem: float = 0.0) -> tuple[float, float]:
+    """Leva o DXF (mm do modelo) ao papel na escala 1:`escala`, como a folha (o padrão das linhas também), com o canto
+    de baixo à esquerda em (margem, margem). Devolve (largura, altura) em mm de papel, com a margem dos dois lados."""
+    from ezdxf import bbox
+    from ezdxf.math import Matrix44
+    msp = dxf.modelspace()
+    esc = float(escala or 1)
+    m = Matrix44.scale(1.0 / esc, 1.0 / esc, 1.0)
+    for e in list(msp):
+        try:
+            e.transform(m)
+        except (NotImplementedError, AttributeError):        # o que não se transforma não vai para o papel
+            msp.delete_entity(e)
+            continue
+        if e.dxf.hasattr("ltscale"):
+            e.dxf.ltscale = e.dxf.ltscale / esc               # o padrão da linha no papel, como na folha
+    caixa = bbox.extents(msp)
+    if not caixa.has_data:
+        raise ValueError("o desenho está vazio")
+    dx, dy = margem - caixa.extmin.x, margem - caixa.extmin.y
+    for e in msp:
+        e.translate(dx, dy, 0.0)
+    largura = caixa.size.x + 2.0 * margem
+    altura = caixa.size.y + 2.0 * margem
+    return largura, altura
+
+
+def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, criterios=None,
+                  cinzas: bool = False) -> None:
+    from reportlab.pdfgen.canvas import Canvas
+    k = 1.0 / MM_POR_PONTO
+    c = Canvas(str(caminho), pagesize=(largura * k, altura * k))
+    c.setTitle(titulo)
+    c.setCreator("Estructo")
+    desenhar_no_canvas(c, dxf, criterios, cinzas)
+    c.showPage()
+    c.save()
+
+
+def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
+    """O DXF (mm de papel) desenhado no canvas do reportlab com as cores e espessuras da folha: o mesmo desenho do
+    PDF da folha (U.15e, 30/11/2026: o corte esquemático do memorial sai por aqui, igual ao da prancha)."""
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
-    from reportlab.pdfgen.canvas import Canvas
 
     from estructo.desenho.fonte_romans import registrar_no_ezdxf
     from estructo.modelo.pranchas import CriteriosPranchas
     registrar_no_ezdxf()                   # os textos romans.shx com os traços da Romans do Estructo (16/11/2026)
-    p = fl.papel_da_folha(folha, criterios)
     k = 1.0 / MM_POR_PONTO
-    c = Canvas(str(caminho), pagesize=(p.largura * k, p.altura * k))
-    c.setTitle(f"{folha.titulo} ({folha.formato})")
-    c.setCreator("Estructo")
     c.setLineCap(1)
     c.setLineJoin(1)
     cr = criterios or CriteriosPranchas()
@@ -712,6 +803,7 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
+    fundo.camada_nao_liberado = cr.camada_nao_liberado
     config = Configuration(color_policy=ColorPolicy.COLOR)
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o
@@ -726,8 +818,6 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(dxf.modelspace(), finalize=True)
     for e, v in trocados:
         e.dxf.ltscale = v
-    c.showPage()
-    c.save()
 
 
 # P.7l2: a planta de fôrmas na folha (PDF). Unidades do DXF da planta ($INSUNITS) → mm do modelo.

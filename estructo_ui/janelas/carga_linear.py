@@ -12,11 +12,12 @@ from estructo.unidades import de_interna, formatar_numero, ler_numero, para_inte
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.janelas.carga_pontual import rotulo_do_caso
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class JanelaCargaLinear(QDialog):
     def __init__(self, edificio=None, perfil: str = "TQS", pai: QWidget | None = None, titulo: str = "Carga linear",
-                 onde: str = "", anterior=None) -> None:
+                 onde: str = "", anterior=None, editando: bool = False) -> None:
         super().__init__(pai)
         self.setObjectName("janelaCargaLinear")
         self.setWindowTitle(titulo)
@@ -49,7 +50,7 @@ class JanelaCargaLinear(QDialog):
         form.addRow("Descrição", self.descricao)
         coluna.addLayout(form)
         self.conta = QLabel()
-        self.conta.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.conta, lambda: f"color:{CORES.texto_secundario};")
         self.conta.setWordWrap(True)
         coluna.addWidget(self.conta)
         self.barra = BarraAplicarCancelar()
@@ -67,6 +68,8 @@ class JanelaCargaLinear(QDialog):
                 self.valor.setText(formatar_numero(de_interna(anterior.valor, "forca_por_comprimento", self.unidade), 3))
                 self.natureza.setCurrentText(anterior.natureza)
         self._encher_casos(getattr(anterior, "caso", "") if anterior is not None else "")
+        if editando and anterior is not None:            # 23/11/2026: edição da carga lançada: a descrição dela
+            self.descricao.setText(getattr(anterior, "descricao", "") or "")
         self.tipo.currentIndexChanged.connect(self._trocou)
         self.natureza.currentTextChanged.connect(lambda *_: self._encher_casos())
         self.altura.textEdited.connect(lambda *_: setattr(self, "_altura_digitada", True))

@@ -14,6 +14,10 @@ from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
+from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
+from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
+from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
+from estructo.modelo.organizador import GrupoOrganizador, validar_grupos
 from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
@@ -21,9 +25,11 @@ from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
+from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
+from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
 from estructo.modelo.sondagens import Sondagem   # noqa: F401 (reexportado; P.17f)
 from estructo.modelo.casos_carga import CasoCarga   # noqa: F401 (reexportado; D-460)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
@@ -40,7 +46,7 @@ ERRO, AVISO = "erro", "aviso"
 # De baixo para cima. Tipos novos pedidos pelo Eng. Rodrigo em 08/11/2026.
 TIPOS_PAVIMENTO = ("Fundação", "Subsolo", "Garagem", "Térreo", "Sobressolo", "Primeiro", "Mezanino", "Tipo", "Penthouse", "Ático",
                    "Barrilete", "Casa de Máquinas", "Reservatório", "Cobertura", "Outro")
-FUNDACAO_PADRAO = (-1.0, 1.0)   # m: cota e altura do pavimento Fundação criado com o edifício
+FUNDACAO_PADRAO = (-1.0, 1.0)   # m: cota da Fundação criada com o edifício e a distância dela ao pavimento de cima
 # Uso do edifício: lista fechada (pedido do Eng. Rodrigo, 07/11/2026). Alimenta a auditoria
 # (estructo.auditoria): uso × cargas declaradas, vento etc. Classes de uso conforme NBR 6120.
 USOS_EDIFICIO = ("Residencial", "Comercial (lojas)", "Escritórios", "Garagem e estacionamento", "Hoteleiro",
@@ -159,13 +165,20 @@ class NivelAuxiliar:
 class Pavimento:
     nome: str = ""
     cota: float = 0.0          # m, cota estrutural do piso
-    altura: float = 3.0        # m, até o pavimento de cima
+    # m, pé-direito: distância ATÉ O PAVIMENTO DE BAIXO, como no TQS (pedido do Eng. Rodrigo, 26/11/2026: a planta de
+    # fôrmas é uma vista inferior, então o pé-direito do térreo é a distância da fundação ao térreo e o da fundação,
+    # que não tem pavimento abaixo, é zero). No pavimento que se repete é também a distância entre as repetições.
+    # Antes de 26/11/2026 o campo era `altura`, até o pavimento de cima; `arquivo_provisorio` converte os arquivos antigos.
+    pe_direito: float = 3.0
     tipo: str = "Tipo"
     repeticoes: int = 1        # ocorrências iguais (pavimento tipo)
     id: str = field(default_factory=novo_id)
     # fck diferenciado por planta (MPa); None = o do edifício
     fck: float | None = None           # vigas e lajes
     fck_pilares: float | None = None
+    # pavimento com elementos protendidos (lajes protendidas; pedido do Eng. Rodrigo, 23/11/2026): vigas e lajes da
+    # planta inteira recebem o fck dos protendidos do edifício (`Edificio.fck_protendidos`)
+    protendido: bool = False
     vigas: list[Viga] = field(default_factory=list)   # vigas desta planta (D.2K)
     lajes: list[Laje] = field(default_factory=list)   # lajes desta planta (H.1)
     aberturas: list[Abertura] = field(default_factory=list)   # aberturas nas lajes desta planta (H.1)
@@ -181,11 +194,29 @@ class Pavimento:
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
     cortinas: list[CortinaEstacas] = field(default_factory=list)   # P.6h1: cortinas de estacas desta planta
+    paredes: list[Parede] = field(default_factory=list)   # PS.3: paredes de concreto (piscinas, reservatórios)
+    piscinas: list[Piscina] = field(default_factory=list)   # PS.3: piscinas (paredes + lajes de fundo)
     sondagens: list[Sondagem] = field(default_factory=list)   # P.17f: sondagens SPT lançadas nesta planta
     cargas_pontuais: list[CargaPontual] = field(default_factory=list)   # D-461: cargas concentradas desta planta
     cargas_cobertura: list[CargaCobertura] = field(default_factory=list)   # D-464: retângulos de cobertura
     impactos_pilar: list[ImpactoPilar] = field(default_factory=list)       # D-465: impacto de veículo no pilar
     cargas_reservatorio: list[CargaReservatorio] = field(default_factory=list)   # D-470: caixas d'água circulares
+    # D-724: paredes indicadas na verificação das flechas (sem carga, só alinhamento)
+    alinhamentos_alvenaria: list[AlinhamentoAlvenaria] = field(default_factory=list)
+    # T.5N3c: armação das lajes lida dos desenhos ARP/ARN do TQS (`tqs.armadura_lajes.ler_planta`), {face: dados};
+    # vazio = a armação das lajes do Estructo
+    armadura_lajes_tqs: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def altura(self):
+        """O campo antigo (até o pavimento de cima) saiu em 26/11/2026: ler ou gravar falha alto, para nenhum código
+        trocar a convenção em silêncio. Use `pe_direito` (até o de baixo) ou `Edificio.instancias()` (altura de cada
+        ocorrência até a de cima)."""
+        raise AttributeError("Pavimento.altura saiu (26/11/2026): use pe_direito, até o pavimento de baixo")
+
+    @altura.setter
+    def altura(self, _valor):
+        raise AttributeError("Pavimento.altura saiu (26/11/2026): use pe_direito, até o pavimento de baixo")
 
 
 def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:
@@ -222,7 +253,8 @@ class InstanciaPavimento:
     nome: str
     indice: int        # 1..repeticoes
     cota: float        # m
-    altura: float      # m
+    altura: float      # m, até a ocorrência de cima (pelas cotas); na mais alta, o pé-direito dela (hipótese)
+    pe_direito: float = 0.0   # m, até a ocorrência de baixo (0 na mais baixa)
 
 
 @dataclass
@@ -240,6 +272,9 @@ class Edificio:
     fck: float = 30.0                  # vigas e lajes
     fck_pilares: float = 30.0
     fck_fundacoes: float = 30.0
+    # fck dos elementos marcados como protendidos (vigas e vigas-faixa protendidas; pedido do Eng. Rodrigo, 23/11/2026):
+    # só eles; padrão C35, a classe mínima do concreto protendido na CAA II (NBR 6118:2023, tabela 7.1)
+    fck_protendidos: float = 35.0
     # Durabilidade do edifício (NBR 6118 seções 6 e 7): copiada da região do projeto ao criar
     caa: str = "II"
     controle_rigoroso: bool = False
@@ -251,6 +286,13 @@ class Edificio:
     pilares: list[Pilar] = field(default_factory=list)   # pilares do edifício, com seção por planta (D.2K)
     anotacoes: list[Anotacao] = field(default_factory=list)   # anotações e compatibilização (D.2O, ANO-01/04)
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
+    # IFC das outras disciplinas para a compatibilização (27/11/2026): caminho e estilo de cada um, mesma origem
+    modelos_ifc: list[ModeloIFC] = field(default_factory=list)
+    # Vistas salvas da vista 3D (28/11/2026, como as do Trimble Connect): câmera, corte, visibilidade e marcações
+    vistas_salvas: list[VistaSalva] = field(default_factory=list)
+    # Organizador da vista 3D (28/11/2026, como o do Trimble Connect): grupos manuais ou por regra, com cor e olho
+    grupos_3d: list[GrupoOrganizador] = field(default_factory=list)
+    caixas_corte: list[CaixaSalva] = field(default_factory=list)      # caixas de corte salvas da vista 3D
     # P.7a (D-262): documentos de desenho do detalhamento (estructo.desenho.documento.DocumentoDesenho) gravados no
     # projeto, e as vistas deles nas folhas (emissao.VistaFolha); documentação, fora da assinatura do modelo
     documentos: list = field(default_factory=list)
@@ -260,6 +302,9 @@ class Edificio:
     # D-460 (22/11/2026): casos de carga criados pelo usuário; os padrões Permanente e Variável não se gravam
     casos_carga: list[CasoCarga] = field(default_factory=list)
     processamento: RegistroProcessamento = field(default_factory=RegistroProcessamento)   # último global (D.2P)
+    # D-590 (27/11/2026): o lance do pilar fica na planta de CIMA (onde chega), como no TQS; arquivo sem o campo é
+    # anterior e abre convertido (`elementos.converter_lances_antigos`)
+    lances_no_topo: bool = True
     # cortes do edifício (pedido de 09/11/2026): linha e letra em todas as plantas; a posição define o corte do
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
     cortes: list[CortePlanta] = field(default_factory=list)
@@ -276,6 +321,9 @@ class Edificio:
     # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
     # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
     estilos_anotacao: dict = field(default_factory=dict)
+    # 22/11/2026 21h05/21h07: hachuras do usuário (cor, escala, borda... sobre os padrões originais do CAD), como
+    # dicionários de `estructo.desenho.biblioteca_hachuras.Predefinida`; vão junto no template de edifício
+    hachuras: list = field(default_factory=list)
     # variantes (pedido de 21/11/2026): cópia para teste ou alteração pontual, ligada ao principal pelo id; só o
     # principal emite. Vazio = edifício principal (estructo.modelo.variantes)
     variante_de: str = ""
@@ -290,19 +338,35 @@ class Edificio:
         return caa_de_projeto(self.caa, self.caa_nota_a, self.caa_nota_b)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
+        if not pilares and getattr(pavimento, "protendido", False):
+            return float(self.fck_protendidos)
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
         return proprio if proprio is not None else (self.fck_pilares if pilares else self.fck)
+
+    def fck_protendido(self, pavimento: "Pavimento") -> float:
+        """fck de um elemento protendido (viga marcada no modelador), em qualquer planta: o dos protendidos do edifício.
+        Na planta marcada «Protendido», vigas e lajes todas já recebem esse fck (`fck_do_pavimento`). D-530, decidida
+        pelo Eng. Rodrigo em 23/11/2026."""
+        return float(self.fck_protendidos)
 
     def instancias(self) -> list[InstanciaPavimento]:
         """Pavimentos expandidos pelas repetições, de baixo para cima.
 
-        A repetição k (1..n) de um pavimento com cota c e altura h fica na cota c + (k-1)·h."""
-        resultado = []
+        A repetição k (1..n) de um pavimento com cota c e pé-direito h fica na cota c + (k-1)·h. A `altura` de cada
+        ocorrência (o lance que sobe dela) vai até a ocorrência de cima, pelas cotas; a mais alta, sem ocorrência acima,
+        fica com o pé-direito dela (hipótese; o pilar padrão morre na penúltima planta). `pe_direito` da ocorrência é a
+        distância até a de baixo (convenção do TQS, 26/11/2026)."""
+        cotas = []
         for pav in sorted(self.pavimentos, key=lambda p: p.cota):
             n = pav.repeticoes if isinstance(pav.repeticoes, int) and pav.repeticoes >= 1 else 1
             for k in range(1, n + 1):
                 nome = pav.nome if n == 1 else f"{pav.nome} {k}"
-                resultado.append(InstanciaPavimento(pav.id, nome, k, pav.cota + (k - 1) * pav.altura, pav.altura))
+                cotas.append((pav, nome, k, pav.cota + (k - 1) * pav.pe_direito))
+        resultado = []
+        for j, (pav, nome, k, z) in enumerate(cotas):
+            acima = cotas[j + 1][3] - z if j + 1 < len(cotas) else pav.pe_direito
+            abaixo = z - cotas[j - 1][3] if j > 0 else 0.0
+            resultado.append(InstanciaPavimento(pav.id, nome, k, z, acima, abaixo))
         return resultado
 
     def instancias_de(self, pavimento_id: str) -> list[InstanciaPavimento]:
@@ -310,11 +374,20 @@ class Edificio:
         return [i for i in self.instancias() if i.pavimento_id == pavimento_id]
 
     def encadear_cotas(self) -> None:
-        """Recalcula as cotas de baixo para cima: cota seguinte = cota + altura × repetições.
-        A cota do pavimento mais baixo fica como está."""
+        """Recalcula as cotas de baixo para cima pelo pé-direito (até o pavimento de baixo, convenção do TQS):
+        cota = cota da última repetição do de baixo + pé-direito. A cota do pavimento mais baixo fica como está."""
         ordenados = sorted(self.pavimentos, key=lambda p: p.cota)
-        for anterior, atual in zip(ordenados, ordenados[1:]):
-            atual.cota = round(anterior.cota + anterior.altura * max(anterior.repeticoes, 1), 9)
+        # o que se repete guarda a distância da primeira repetição até o de baixo (`cotas_encadeadas`)
+        primeiros = [None] + [b.cota - (a.cota + a.pe_direito * (max(a.repeticoes, 1) - 1))
+                              for a, b in zip(ordenados, ordenados[1:])]
+        for k, (anterior, atual) in enumerate(zip(ordenados, ordenados[1:]), start=1):
+            ultima = anterior.cota + anterior.pe_direito * (max(anterior.repeticoes, 1) - 1)
+            primeiro = primeiros[k] if max(atual.repeticoes, 1) > 1 and primeiros[k] > 0 else atual.pe_direito
+            atual.cota = round(ultima + primeiro, 9)
+        from estructo.modelo import pilar_inclinado          # D-576: o corte do inclinado depende das cotas
+        for p in getattr(self, "pilares", []):
+            if getattr(p, "inclinado", False):
+                pilar_inclinado.atualizar(self, p)
 
 
 # --- nomes e ordem dos pavimentos (pedido do Eng. Rodrigo, 09/11/2026) -------------------------
@@ -381,6 +454,21 @@ SIGLAS_PAVIMENTO = {"Fundação": "FUN", "Garagem": "GAR", "Térreo": "TER", "Me
                     "Cobertura": "COB"}
 
 
+# Iniciais do nome do nível nos detalhes (pedido do Eng. Rodrigo, 26/11/2026 23h16 Cuiabá: «FUN, TER, SUP, TIP, COB»):
+# as três primeiras letras da primeira palavra do nome, em maiúsculas e sem acento, e o número da ocorrência colado
+# («Tipo 3» → TIP3, «1º Subsolo» → SUB1), para dois níveis não ficarem com o mesmo rótulo. Critério
+# `detalhamento_nome_nivel`.
+def iniciais_do_nivel(nome: str) -> str:
+    import unicodedata
+    texto = str(nome or "").replace("º", "").replace("ª", "").replace("°", "")     # ordinais: «1º Subsolo»
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().upper()
+    palavras = re.findall(r"[A-Z]+", texto)
+    numeros = re.findall(r"\d+", texto)
+    if not palavras:
+        return texto.strip()
+    return palavras[0][:3] + "".join(numeros)
+
+
 def siglas_das_ocorrencias(tipos: list[str]) -> list[str]:
     """Sigla de cada ocorrência, de baixo para cima (lista de tipos, uma entrada por ocorrência).
 
@@ -439,19 +527,70 @@ def problemas_ordem_pavimentos(edificio: "Edificio") -> list[tuple[int, str]]:
     return problemas
 
 
-def cotas_encadeadas(alturas: list[float], repeticoes: list[int], indice_ancora: int,
-                     cota_ancora: float) -> list[float]:
+def pes_direitos_de_alturas(cotas: list[float], alturas: list[float], repeticoes: list[int]) -> list[float]:
+    """Pé-direito (até o pavimento de BAIXO, convenção do TQS, 26/11/2026) de pavimentos dados de baixo para cima com a
+    `altura` antiga (até o de CIMA). O mais baixo fica com zero; o que se repete guarda a altura, que é a distância
+    entre as repetições nas duas convenções; os demais, a distância da última repetição do de baixo até ele (pelas
+    cotas; distância não positiva, dado inválido, fica com a altura e a validação acusa)."""
+    saida = []
+    for k, (z, h, r) in enumerate(zip(cotas, alturas, repeticoes)):
+        if max(r, 1) > 1:
+            saida.append(float(h))
+        elif k == 0:
+            saida.append(0.0)
+        else:
+            ultima = cotas[k - 1] + alturas[k - 1] * (max(repeticoes[k - 1], 1) - 1)
+            gap = round(z - ultima, 9)
+            saida.append(gap if gap > 0 else float(h))
+    return saida
+
+
+def converter_altura_antiga(pavimentos: list) -> list:
+    """Pavimentos gravados antes de 26/11/2026 (campo `altura`, até o pavimento de CIMA) → `pe_direito`, até o de
+    BAIXO (`pes_direitos_de_alturas`). Dicionários já no formato novo ficam como estão; com cota, altura ou
+    repetições inválidas, a altura passa como está e a validação acusa."""
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    def rep(p):
+        r = p.get("repeticoes", 1)
+        return r if isinstance(r, int) and not isinstance(r, bool) and r >= 1 else 1
+    antigos = [p for p in pavimentos if isinstance(p, dict) and "altura" in p and "pe_direito" not in p]
+    if not antigos:
+        return pavimentos
+    validos = sorted((p for p in antigos if num(p.get("cota")) and num(p.get("altura"))), key=lambda p: p["cota"])
+    pes = pes_direitos_de_alturas([p["cota"] for p in validos], [p["altura"] for p in validos],
+                                  [rep(p) for p in validos])
+    novo = {id(p): pd for p, pd in zip(validos, pes)}
+    saida = []
+    for p in pavimentos:
+        if isinstance(p, dict) and "altura" in p and "pe_direito" not in p:
+            q = {k: v for k, v in p.items() if k != "altura"}
+            q["pe_direito"] = novo.get(id(p), p["altura"])
+            saida.append(q)
+        else:
+            saida.append(p)
+    return saida
+
+
+def cotas_encadeadas(pes_direitos: list[float], repeticoes: list[int], indice_ancora: int,
+                     cota_ancora: float, primeiros: list[float | None] | None = None) -> list[float]:
     """Cotas dos pavimentos, de baixo para cima, definidas pelo pé-direito (pedido de 08/11/2026).
 
-    O pavimento i começa onde o i−1 termina: cota_i = cota_(i−1) + altura_(i−1) × repetições_(i−1).
+    Pé-direito = distância até o pavimento de baixo, como no TQS (26/11/2026); o do mais baixo não entra (a fundação
+    tem zero). O pavimento i fica a pé-direito_i acima da última repetição do i−1:
+    cota_i = cota_(i−1) + pé-direito_(i−1) × (repetições_(i−1) − 1) + pé-direito_i.
+    O pavimento que se repete pode ter a primeira repetição a uma distância diferente do pé-direito dele (o tipo com
+    pé-direito 2,88 m sobre o térreo a 3,00 m, como os pisos do TQS): `primeiros[i]`, quando dado, é essa distância.
     O pavimento `indice_ancora` fica na `cota_ancora` e todo o edifício se desloca junto: mudar uma cota
     move o Z global sem mudar nenhum pé-direito."""
-    n = len(alturas)
-    if len(repeticoes) != n or not 0 <= indice_ancora < n:
+    n = len(pes_direitos)
+    if len(repeticoes) != n or not 0 <= indice_ancora < n or (primeiros is not None and len(primeiros) != n):
         raise ValueError("listas de tamanhos diferentes ou âncora fora da lista")
     relativas = [0.0]
-    for h, r in zip(alturas[:-1], repeticoes[:-1]):
-        relativas.append(relativas[-1] + h * max(r, 1))
+    for k in range(1, n):
+        ultima = relativas[-1] + pes_direitos[k - 1] * (max(repeticoes[k - 1], 1) - 1)
+        primeiro = primeiros[k] if primeiros is not None and repeticoes[k] > 1 else None
+        relativas.append(ultima + (primeiro if primeiro is not None and primeiro > 0 else pes_direitos[k]))
     deslocamento = cota_ancora - relativas[indice_ancora]
     return [round(z + deslocamento, 9) for z in relativas]
 
@@ -567,7 +706,8 @@ class Projeto:
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
                                          *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
-                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio)
+                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio,
+                                         *p.alinhamentos_alvenaria)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -645,15 +785,20 @@ def _problemas_das_referencias_de_nivel(pav: Pavimento, b: str) -> list[Problema
     return p
 
 
-def validar(projeto: Projeto) -> list[Problema]:
-    """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
+def validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
+    """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa.
+
+    `documentos=False` pula a conferência interna de cada documento de desenho (`desenho.documento.validar`), que só
+    depende do próprio documento. O `Historico` usa assim na recusa de um comando que não mexe em documento: os erros
+    dos documentos são os mesmos antes e depois e não mudam a recusa (revisão de 23/11/2026, item 2 da fila de
+    otimização: 97 % do tempo de cada comando no edifício-modelo ia nessa conferência)."""
     from estructo.modelo import consistencia_planta as cp
     memo = cp.memo_atual()
     with cp.memorizado({} if memo is None else memo):   # J.7: a mesma consistência é pedida mais de uma vez aqui
-        return _validar(projeto)
+        return _validar(projeto, documentos)
 
 
-def _validar(projeto: Projeto) -> list[Problema]:
+def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
     p: list[Problema] = []
     if not projeto.obra.nome.strip():
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))
@@ -722,7 +867,8 @@ def _validar(projeto: Projeto) -> list[Problema]:
         if e.caa not in _CAAS:
             p.append(Problema(ERRO, f"{base}.caa", f"{e.nome}: classe de agressividade desconhecida ({e.caa})."))
         fcks = [("fck", "vigas e lajes", e.fck), ("fck_pilares", "pilares", e.fck_pilares),
-                ("fck_fundacoes", "fundações", e.fck_fundacoes)]
+                ("fck_fundacoes", "fundações", e.fck_fundacoes),
+                ("fck_protendidos", "elementos protendidos", e.fck_protendidos)]
         fcks += [(f"pavimentos[{k}].fck", f"vigas e lajes de {pv.nome}", pv.fck) for k, pv in enumerate(e.pavimentos)
                  if pv.fck is not None]
         fcks += [(f"pavimentos[{k}].fck_pilares", f"pilares de {pv.nome}", pv.fck_pilares)
@@ -772,8 +918,14 @@ def _validar(projeto: Projeto) -> list[Problema]:
             elif pav.nome in nomes:
                 p.append(Problema(ERRO, f"{b}.nome", f"Nome de pavimento repetido: {pav.nome}."))
             nomes.add(pav.nome)
-            if not _finito(pav.altura) or pav.altura <= 0:
-                p.append(Problema(ERRO, f"{b}.altura", f"{pav.nome}: altura deve ser maior que zero."))
+            # pé-direito até o pavimento de baixo (26/11/2026): zero só no mais baixo, que não tem pavimento abaixo
+            mais_baixo = all(not _finito(q.cota) or q.cota >= pav.cota for q in e.pavimentos) if _finito(pav.cota) else False
+            if not _finito(pav.pe_direito) or pav.pe_direito < 0 or (pav.pe_direito <= 0 and not mais_baixo):
+                p.append(Problema(ERRO, f"{b}.pe_direito", f"{pav.nome}: pé-direito deve ser maior que zero "
+                                                           "(só o pavimento mais baixo tem zero)."))
+            elif pav.pe_direito <= 0 and isinstance(pav.repeticoes, int) and pav.repeticoes > 1:
+                p.append(Problema(ERRO, f"{b}.pe_direito", f"{pav.nome}: pavimento que se repete precisa de "
+                                                           "pé-direito maior que zero."))
             p += _problemas_de_cortes(pav.cortes, b, pav.nome, ("local", "completo"),
                                       {c.titulo for c in e.cortes})
             if not _finito(pav.cota):
@@ -828,6 +980,14 @@ def _validar(projeto: Projeto) -> list[Problema]:
             if isinstance(anotacao.pavimento_id, str) and anotacao.pavimento_id and anotacao.pavimento_id not in ids_pavimentos:
                 p.append(Problema(AVISO, f"{ba}.pavimento_id",
                                   f"{e.nome}: anotação {anotacao.titulo} cita uma planta que não existe mais."))
+        for k, modelo in enumerate(getattr(e, "modelos_ifc", [])):
+            p.extend(Problema(ERRO, f"{base}.modelos_ifc[{k}]", f"{e.nome}: {m}") for m in validar_modelo_ifc(modelo))
+        p.extend(Problema(ERRO, f"{base}.vistas_salvas", f"{e.nome}: {m}")
+                 for m in validar_vistas(getattr(e, "vistas_salvas", [])))
+        p.extend(Problema(ERRO, f"{base}.grupos_3d", f"{e.nome}: {m}")
+                 for m in validar_grupos(getattr(e, "grupos_3d", [])))
+        p.extend(Problema(ERRO, f"{base}.caixas_corte", f"{e.nome}: {m}")
+                 for m in validar_caixas(getattr(e, "caixas_corte", [])))
         for k, folha in enumerate(e.folhas):
             bf = f"{base}.folhas[{k}]"
             p.extend(Problema(ERRO, bf, f"{e.nome}: {m}") for m in validar_folha(folha))
@@ -836,7 +996,7 @@ def _validar(projeto: Projeto) -> list[Problema]:
                                   f"{e.nome}: a folha {folha.titulo} é de uma planta que não existe mais."))
         ids_folhas = {f.id for f in e.folhas}
         ids_documentos = {getattr(d, "id", None) for d in e.documentos}
-        for k, d in enumerate(e.documentos):           # P.7a: documentos de desenho do projeto (D-262)
+        for k, d in enumerate(e.documentos if documentos else ()):   # P.7a: documentos do projeto (D-262)
             from estructo.desenho.documento import validar as validar_documento
             p.extend(Problema(ERRO, f"{base}.documentos[{k}]", f"{e.nome}: documento {getattr(d, 'nome', '')}: {m}")
                      for m in validar_documento(d))
@@ -931,6 +1091,15 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 p.extend(validar_niveis(e, cortina, pav.id, bc))
                 if cortina.nome and nomes_cortinas.count(cortina.nome) > 1:
                     p.append(Problema(ERRO, f"{bc}.nome", f"{pav.nome}: nome de cortina repetido ({cortina.nome})."))
+            from estructo.modelo.piscinas import validar_parede, validar_piscina
+            nomes_par = [x.nome for x in pav.paredes]
+            for j, par in enumerate(pav.paredes):                # PS.3
+                bp = f"{base}.pavimentos[{k}].paredes[{j}]"
+                p.extend(validar_parede(par, bp))
+                if par.nome and nomes_par.count(par.nome) > 1:
+                    p.append(Problema(ERRO, f"{bp}.nome", f"{pav.nome}: nome de parede repetido ({par.nome})."))
+            for j, pis in enumerate(pav.piscinas):               # PS.3
+                p.extend(validar_piscina(pis, pav, f"{base}.pavimentos[{k}].piscinas[{j}]"))
             from estructo.modelo.sondagens import validar_sondagem
             nomes_sond = [x.nome for x in pav.sondagens]
             for j, sond in enumerate(pav.sondagens):             # P.17f
@@ -983,16 +1152,18 @@ def _validar(projeto: Projeto) -> list[Problema]:
         from estructo.modelo.elementos import validar_eixos
         p.extend(validar_eixos(e, base))
         p.extend(validar_excecoes(e, base))
-        ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.altura)
+        ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.pe_direito)
                             and isinstance(x.repeticoes, int)), key=lambda x: x.cota)
         for baixo, cima in zip(ordenados, ordenados[1:]):
-            topo = baixo.cota + baixo.altura * max(baixo.repeticoes, 1)
-            if topo > cima.cota + 1e-6:
-                p.append(Problema(ERRO, base, f"{baixo.nome} invade {cima.nome}: termina na cota "
-                                              f"{topo:.3f} m, acima de {cima.cota:.3f} m."))
-            elif topo < cima.cota - 1e-6:
-                p.append(Problema(AVISO, base, f"Vão entre {baixo.nome} (termina em {topo:.3f} m) e "
-                                               f"{cima.nome} ({cima.cota:.3f} m)."))
+            # pé-direito até o de baixo (26/11/2026): o de cima fica a pé-direito dele acima da última repetição do de baixo
+            ultima = baixo.cota + baixo.pe_direito * (max(baixo.repeticoes, 1) - 1)
+            esperado = ultima + cima.pe_direito
+            if ultima > cima.cota - 1e-6:
+                p.append(Problema(ERRO, base, f"{baixo.nome} invade {cima.nome}: a última repetição fica na cota "
+                                              f"{ultima:.3f} m, não abaixo de {cima.cota:.3f} m."))
+            elif abs(esperado - cima.cota) > 1e-6 and max(cima.repeticoes, 1) == 1:
+                p.append(Problema(AVISO, base, f"{cima.nome}: pé-direito {cima.pe_direito:.3f} m não confere com a "
+                                               f"distância até {baixo.nome} ({cima.cota - ultima:.3f} m)."))
     from estructo.normas.materiais_6118 import fck_em_faixa_indefinida as _faixa_mat
     for i, m in enumerate(projeto.materiais):
         b = f"materiais[{i}]"
@@ -1158,7 +1329,12 @@ def garantir_fundacao(edificio: Edificio) -> Pavimento | None:
     nome, n = "Fundação", 2
     while nome in nomes:
         nome, n = f"Fundação {n}", n + 1
-    pav = Pavimento(nome, cota, altura, "Fundação")
+    pav = Pavimento(nome, cota, 0.0, "Fundação")      # pé-direito zero: não há pavimento abaixo (26/11/2026)
+    # o mais baixo de antes passa a ter a fundação abaixo: o pé-direito dele é a distância até ela (o que se repete
+    # guarda o dele, que é também a distância entre as repetições)
+    for q in edificio.pavimentos:
+        if _finito(q.cota) and cotas and q.cota == min(cotas) and (q.repeticoes or 1) <= 1:
+            q.pe_direito = altura
     edificio.pavimentos.insert(0, pav)
     return pav
 

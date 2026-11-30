@@ -126,18 +126,22 @@ class Medicao:
         raise ValueError(f"modo de medição '{self.modo}' desconhecido")
 
     def texto(self) -> str:
-        """Rótulo na vista, em cm e graus, com vírgula decimal (como o resto do modelador)."""
+        """Rótulo na vista, com vírgula decimal (como o resto do modelador): comprimentos na unidade de medição do
+        projeto (m, cm ou mm; cm por padrão, pedido de 27/11/2026) e ângulos em graus."""
+        from estructo import unidades as un
         v = self.valor()
+        u = un.unidade_de_apresentacao("medicao")
+        casas = un.casas_de_apresentacao("medicao", un.CASAS_MEDICAO.get(u, 1))
 
         def cm(m: float) -> str:
-            return f"{m * 100:.1f}".replace(".", ",")
+            return f"{un.de_interna(m, 'medicao', u):.{casas}f}".replace(".", ",")     # sem ponto de milhar
         if self.modo == "Distância":
             if self.como.startswith("ortogonal"):
-                return f"{cm(v['distancia'])} cm (eixo {self.como[-1]})"
+                return f"{cm(v['distancia'])} {u} (eixo {self.como[-1]})"
             # J.21: sem o "⟂", que a fonte do VTK não tem (saía em branco na vista)
-            return f"{cm(v['distancia'])} cm" + (" (perp.)" if self.perpendicular else "")
+            return f"{cm(v['distancia'])} {u}" + (" (perp.)" if self.perpendicular else "")
         if self.modo == "Ponto único":
-            return f"X {cm(v['x'])} cm | Y {cm(v['y'])} cm | Z {cm(v['z'])} cm"
+            return f"X {cm(v['x'])} {u} | Y {cm(v['y'])} {u} | Z {cm(v['z'])} {u}"
         if self.modo == "Ângulo":
             return f"{v['angulo']:.2f}°".replace(".", ",")
         if v["porcentagem"] is None:

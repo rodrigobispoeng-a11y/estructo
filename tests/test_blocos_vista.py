@@ -13,6 +13,16 @@ from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, Esforcos, Es
 from estructo.fundacoes.blocos.reacoes import nokkentved
 
 
+@pytest.fixture(autouse=True)
+def _tela_em_kn():
+    """Os oráculos destes testes estão em kN: a tela no perfil SI (item 11 da revisão de otimização, 27/11/2026, a tela
+    segue a unidade do projeto; o perfil TQS, em tf, tem teste próprio em test_otimizacao_item11_unidades.py)."""
+    from estructo import unidades as un
+    un.definir_apresentacao(un.PERFIS["SI"])
+    yield
+    un.definir_apresentacao()
+
+
 def bloco():
     a = 0.75
     est = tuple(Estaca(f"E{i}", x, y, 0.4, adm_compressao=900.0)
@@ -117,6 +127,8 @@ def test_aba_de_comparacao_de_metodos():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
+    from dataclasses import replace
+
     from estructo.fundacoes.blocos import comparacao as cmp
     from estructo_ui.blocos.visualizador import _fmt, exemplo, linhas_quadro
     v = exemplo()
@@ -132,8 +144,15 @@ def test_aba_de_comparacao_de_metodos():
     assert [tuple(t.item(k, j).text() for j in range(7)) for k in range(t.rowCount())] == linhas_quadro(q)
     assert "R3:" in v.notas_cmp.text() and "rigidez" in v.notas_cmp.text()
     a = v.tab_cmp_as
-    assert a.rowCount() == 2 and a.item(0, 0).text().startswith("B3") and a.item(1, 0).text() == "B2 — CEB-70"
-    b3, b2 = v.armaduras
+    assert a.rowCount() == 5 and a.item(0, 0).text().startswith("B3") and a.item(1, 0).text() == "B2 — CEB-70"
+    b3, b2, b1, fa, fb = v.armaduras
+    assert a.item(2, 0).text() == "B1 — Blévot (IBRACON)"          # Q.5j1
+    assert b1 == cmp.armadura_blevot(v.bloco, replace(c.carregamento, com_peso_proprio=False), v.reacoes_bt,
+                                     v.criterios_atuais().d_linha(v.bloco), v.criterios_atuais().secao_pilar_b1)
+    assert (a.item(3, 0).text(), a.item(4, 0).text()) == ("Fusco A", "Fusco B")      # Q.5j2
+    assert (fa, fb) == cmp.armadura_fusco(v.bloco, replace(c.carregamento, com_peso_proprio=False), v.reacoes_bt,
+                                          v.criterios_atuais().secao_pilar_b1, v.criterios_atuais().taxa_pilar_fusco,
+                                          d_linha=v.criterios_atuais().d_linha(v.bloco))
     assert a.item(0, 1).text() == _fmt(b3.as_x, 2) and a.item(1, 2).text() == _fmt(b2.as_y, 2)
     assert b3.as_x > 0 and b2.as_x > 0
     assert v.abas.tabText(v.abas.indexOf(v.aba_cmp)) == "Comparação de métodos"
@@ -168,7 +187,7 @@ def test_comparacao_de_armaduras_na_base_da_trelica():
     so_pilares = replace(c.carregamento, com_peso_proprio=False)
     crit = v.criterios_atuais()
     r = ceb70.calcular(v.bloco, so_pilares, reacoes=crit.reacoes()(v.bloco, so_pilares), d_linha=crit.d_linha(v.bloco))
-    _b3, b2 = v.armaduras
+    _b3, b2, *_outros = v.armaduras
     assert b2.as_x == pytest.approx(r.as_x) and b2.as_y == pytest.approx(r.as_y)
     com_pp = ceb70.calcular(v.bloco, c.carregamento, d_linha=crit.d_linha(v.bloco))
     assert abs(com_pp.as_x - r.as_x) > 1e-3          # o teste distingue as duas bases
@@ -204,3 +223,36 @@ def test_planta_pinta_o_aproveitamento_da_envoltoria():
     v.camadas["aproveitamento"].setChecked(False)
     e1 = v.envoltoria.estacas[0].id
     assert "R/adm" not in p.texto_estaca(e1) and p.cor_estaca(e1).alpha() == 120
+
+
+def test_botao_do_csfm_no_quadro_de_armaduras():
+    """Q.5h3: o botão «Calcular CSFM 2D» fica desligado fora de 2 estacas; com 2 estacas acrescenta a linha do CSFM
+    (a do domínio, `comparacao.armadura_csfm`, com o λu do B1 e do B3) e não duplica ao clicar de novo."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from dataclasses import replace
+
+    from estructo.fundacoes.blocos import cargas as cg
+    from estructo.fundacoes.blocos import comparacao as cmp
+    from estructo.fundacoes.blocos.contrato import Bloco, Esforcos, Estaca, PilarNoBloco, retangulo
+    from estructo_ui.blocos.visualizador import VisualizadorBloco, exemplo
+    assert not exemplo().botao_csfm.isEnabled()
+    b = Bloco("B2", ((-1.0, -0.35), (1.0, -0.35), (1.0, 0.35), (-1.0, 0.35)), 0.8,
+              (Estaca("E1", -0.6, 0.0, 0.4), Estaca("E2", 0.6, 0.0, 0.4)),
+              (PilarNoBloco("P1", 0, 0, retangulo(0.3, 0.3)),), fck=25.0)
+    combs, _ = cg.gerar([cg.CasoCarga("G", cg.PERMANENTE, {"P1": Esforcos(N=500.0)})], finalidades=(cg.ELU,))
+    v = VisualizadorBloco(b, combs)
+    app.processEvents()
+    assert v.botao_csfm.isEnabled()
+    n = v.tab_cmp_as.rowCount()
+    v.botao_csfm.click()
+    v.botao_csfm.click()
+    assert v.tab_cmp_as.rowCount() == n + 1
+    linha = v.armaduras[-1]
+    so_pilares = replace(v.combinacao_atual().carregamento, com_peso_proprio=False)
+    refs = tuple(a for a in v.armaduras[:-1] if a.metodo.startswith(("B1", "B3")))
+    assert linha == cmp.armadura_csfm(v.bloco, so_pilares, v.reacoes_bt, v.criterios_atuais().d_linha(v.bloco),
+                                      referencias=refs)
+    assert v.tab_cmp_as.item(n, 0).text() == cmp.NOME_CSFM and linha.as_x > 0
+    assert sum("λu" in t for t in linha.notas) == 2

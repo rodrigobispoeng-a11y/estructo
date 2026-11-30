@@ -12,8 +12,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QHBoxLayout, QHeaderView, QLabel, QListWidget, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
-    QVBoxLayout, QWidget)
+    QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem,
+    QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import cargas as cg
@@ -46,15 +46,37 @@ def _situacao(atende) -> str:
     return "não verificado" if atende is None else ("atende" if atende else "NÃO ATENDE")
 
 
+def _texto_modelo(modelo) -> str:
+    """Fatia «placa sobre molas»: o modelo de contato numa linha (kv em tf/m³ na tela)."""
+    if modelo is None:
+        return ""
+    tipo, d = modelo
+    if tipo == "placa":
+        kv = d.get("kv")
+        u = un.unidade_de_apresentacao("peso_especifico")          # kv (kN/m³) tem a dimensão do peso específico
+        faixa = (f"kv de {un.formatar_grandeza(kv[0], 'peso_especifico', 0)} a "
+                 f"{un.formatar_grandeza(kv[1], 'peso_especifico', 0)} {u}, " if kv else "")
+        return (f"\nModelo de contato: placa sobre molas (sapata flexível, NBR 6118:2023, 22.6.1; {faixa}"
+                f"recalque pela sondagem {d.get('furo', '')}, a mais próxima da base).")   # D-750
+    if tipo == "rígida":
+        return "\nModelo de contato: base rígida (sapata rígida, NBR 6118:2023, 22.6.1)."
+    motivo = d.get("motivo")
+    return "\nModelo de contato: base rígida" + (f" (sapata flexível sem molas: {motivo})." if motivo else ".")
+
+
 class JanelaSapataDoModelo(QWidget):
     """Sapata do modelo + esforços por pilar e caso → cálculo e resumo. `esforcos`: {(id do pilar, caso): Esforcos em
     kN} para preencher a tabela (testes, e o processamento quando entregar). `gama_c` e `gama_reaterro` em kN/m³.
     `calculado(ResultadoSapata)` sai a cada cálculo (P.6i3d5c: a malha inferior vai para o editor da sapata)."""
     calculado = Signal(object)
+    # sapatas especiais, fatia 1 (27/11/2026): «Centrar a base na resultante» da associada; sai com os campos do comando
+    # `alterar` (`modelo.sapatas.campos_na_resultante`) e quem abriu a janela executa (desfazer) e chama `trocar_sapata`
+    base_na_resultante = Signal(dict)
 
     def __init__(self, edificio, pavimento_id: str, sapata, gama_c: float = 25.0, gama_reaterro: float = 18.0,
                  esforcos: dict | None = None, parent: QWidget | None = None, coeficientes=None,
-                 onde_editar: str = "no painel de propriedades da sapata", embutida: bool = False) -> None:
+                 onde_editar: str = "no painel de propriedades da sapata", embutida: bool = False,
+                 modelo_contato: str | None = None) -> None:
         """`embutida`: a calculadora de sapata (P.12b1) põe a seção dos esforços na lateral dela e o painel de
         resultado à direita; aqui fica só o que não é deslocado (P.12d4, padrão visual das ferramentas isoladas)."""
         super().__init__(parent)
@@ -62,6 +84,7 @@ class JanelaSapataDoModelo(QWidget):
         self.resize(1400, 860)
         self.edificio, self.pavimento_id, self.sapata = edificio, pavimento_id, sapata
         self.gama_c, self.gama_reaterro = gama_c, gama_reaterro
+        self.modelo_contato = modelo_contato          # critério `sapatas_modelo_contato` (None: o automático)
         self.coef, self.psi_variavel = coeficientes if coeficientes is not None else (cg.Coeficientes(), None)
         self.resultado: sk.ResultadoSapata | None = None
         nomes = {p.id: p.nome for p in edificio.pilares}
@@ -103,6 +126,14 @@ class JanelaSapataDoModelo(QWidget):
         self.calcular_bt = botao_principal("Calcular")
         self.calcular_bt.setDefault(True)
         self.calcular_bt.clicked.connect(self.calcular)
+        self.centrar_bt = QPushButton("Centrar a base na resultante")
+        self.centrar_bt.setObjectName("centrarBaseSapata")
+        self.centrar_bt.setToolTip("Associada: a base passa a ter o centro na resultante das cargas da combinação "
+                                   "característica de maior N total (pressão uniforme no solo; Bowles, 9-3). Na "
+                                   "associada de divisa, a base continua na divisa e o comprimento sai do cálculo; a "
+                                   "largura fica a atual. Ctrl+Z desfaz.")
+        self.centrar_bt.setVisible(sapata.tipo == "Associada")
+        self.centrar_bt.clicked.connect(self.centrar_na_resultante)
         self.erro = QLabel()
         self.erro.setWordWrap(True)
         self.erro.setObjectName("textoErro")
@@ -148,6 +179,7 @@ class JanelaSapataDoModelo(QWidget):
         raiz.setSpacing(0)
         if not embutida:
             cab_ = CabecalhoFerramenta(f"Sapata {sapata.nome} — cálculo")
+            cab_.adicionar_acao(self.centrar_bt)
             cab_.adicionar_acao(self.calcular_bt)
             raiz.addWidget(cab_)
             corpo = QWidget()
@@ -222,12 +254,43 @@ class JanelaSapataDoModelo(QWidget):
                 self.faixa_estado.definir(FALHA, f"Sem resultado: {str(erro).rstrip('.')}.")
             return False
         self.erro.setText("\n".join(f"⚠ {a}" for a in avisos))
+        # revisão de 23/11/2026 (item 1 da fila de otimização): pelo motor do SapataCalc, o mesmo do processamento
+        # global e do detalhe (antes a isolada caía no porte P.6i3d e podia mostrar outra armadura)
         r = sk.calcular_sapata(self.edificio, self.pavimento_id, self.sapata, sc.combinacoes_dos_casos(combs, casos),
-                               self.gama_c, self.gama_reaterro)
+                               self.gama_c, self.gama_reaterro, pelo_motor=True, modelo_contato=self.modelo_contato)
         self.resultado = r
         self._mostrar(r)
         self.calculado.emit(r)
         return True
+
+    def cargas_da_resultante(self) -> dict:
+        """{id do pilar: N (kN)} da combinação característica de maior N total, gerada dos esforços da tabela."""
+        casos = self.casos()
+        if not casos:
+            raise ValueError("informe os esforços de ao menos um caso de carga")
+        combs, _avisos = cg.gerar(casos, self.coef, finalidades=(cg.CARACTERISTICA,))
+        combs = sc.combinacoes_dos_casos(combs, casos)
+        if not combs:
+            raise ValueError("sem combinação característica com esses esforços")
+        maior = max(combs, key=lambda c: sum(e.N for e in c.esforcos.values()))
+        return {pid: float(e.N) for pid, e in maior.esforcos.items()}
+
+    def centrar_na_resultante(self) -> dict | None:
+        """Os campos da base centrada na resultante (sai em `base_na_resultante`); None com o motivo na tela."""
+        from estructo.modelo import sapatas as sp
+        try:
+            campos = sp.campos_na_resultante(self.edificio, self.pavimento_id, self.sapata, self.cargas_da_resultante())
+        except ValueError as erro:
+            self.erro.setText(f"⚠ {erro}")
+            return None
+        self.erro.setText("")
+        self.base_na_resultante.emit(campos)
+        return campos
+
+    def trocar_sapata(self, sapata) -> None:
+        """A sapata alterada no modelo (o comando troca o objeto): recalcula com ela."""
+        self.sapata = sapata
+        self.calcular()
 
     def _mostrar(self, r: sk.ResultadoSapata) -> None:
         if r.erro:
@@ -253,7 +316,8 @@ class JanelaSapataDoModelo(QWidget):
                 partes.append(f"{rotulo}: {arr.n} Ø {un.formatar_numero(arr.phi, 1)} c/ "
                               f"{un.formatar_numero(100 * arr.s, 1)} cm ({comb})" if arr is not None
                               else f"{rotulo}: sem arranjo")
-            self.armadura.setText("Armadura inferior adotada (envoltória): " + "; ".join(partes) + ".")
+            self.armadura.setText("Armadura inferior adotada (envoltória): " + "; ".join(partes) + "."
+                                  + _texto_modelo(sk.modelo_de_contato(r)))
         linhas = sk.linhas_do_resultado(r)
         self.resumo.setRowCount(len(linhas))
         from estructo_ui import tema

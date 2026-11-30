@@ -42,7 +42,10 @@ def test_editar_desenhar_e_salvar_na_biblioteca(qtbot, tmp_path):
 
 def test_recusa_avisa_e_fechar_pergunta_com_mudanca(qtbot, tmp_path):
     j, ed = _editor(qtbot, tmp_path)
-    assert not ed.usar("Mover") and "Selecione" in ed.mensagem.text() and ed.botao_selecionar.isChecked()
+    # pedido de 24/11 22h40: sem seleção, o comando pede o objeto em vez de recusar; Esc volta ao Selecionar
+    assert ed.usar("Mover") and ed.vista._escolha is not None
+    ed.vista.ativar_selecionar()
+    assert ed.vista._escolha is None
     ed.vista.selecionar([ed.vista.doc.objetos[0].id])
     ed.vista.setFocus()
     ed.vista.comando(cd.apagar)
@@ -188,7 +191,8 @@ def test_ferros_no_editor_opcoes_faixa_editar_e_salvar(qtbot, tmp_path):
 
 def test_editar_ferro_pede_um_ferro(qtbot, tmp_path):
     _j, ed = _editor(qtbot, tmp_path)
-    assert not ed.editar_ferro() and "ferro" in ed.mensagem.text()
+    # pedido de 24/11 22h40: sem seleção, o botão pede o ferro (clique) em vez de recusar
+    assert ed.editar_ferro() and ed.vista._escolha is not None and ed.vista._escolha[2]
 
 
 def test_janela_do_ferro_valores(qtbot):
@@ -223,6 +227,12 @@ def test_linha_em_ferro_no_editor(qtbot, tmp_path):
     assert next(o for o in ed.vista.doc.objetos if o.id == linha.id).primitiva is not None
 
 
+def _marca_dois(ed):
+    from estructo.desenho import comandos_documento as cd
+    o = [x for x in ed.vista.doc.objetos if x.ferro is not None][-1]
+    assert ed.vista.comando_documento(cd.editar_forma_ferro, o.id, marca=2)
+
+
 def test_renumerar_ferros_no_editor(qtbot, tmp_path):
     # P.3f: dois retos iguais desenhados com marcas 1 e 2 viram N1 e N1; a prévia lista só o que muda; Ctrl+Z volta
     from estructo_ui.janelas.renumerar_ferros import JanelaRenumerarFerros
@@ -232,6 +242,8 @@ def test_renumerar_ferros_no_editor(qtbot, tmp_path):
         ed.usar("Ferro reto")
         ed.vista.clicar_ponto((0.0, y))
         ed.vista.clicar_ponto((1.0, y))
+    # a marca automática (22/11/2026) já dá N1 ao ferro igual: a marca 2 entra à mão, como num desenho antigo
+    _marca_dois(ed)
     assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 2]
     vistos = {}
 
@@ -256,7 +268,7 @@ def test_tabela_e_resumo_pelos_botoes_do_editor(qtbot, tmp_path):
     assert ed.usar("Tabela de ferros")
     ed.vista.clicar_ponto((8.0, 2.0))
     o = ed.vista.doc.objetos[-1]
-    assert o.tabela is not None and o.tabela.tipo == "ferros" and tuple(o.tabela.origem) == (8.0, 2.0)
+    assert o.tabela is not None and o.tabela.tipo == "tabela_resumo" and tuple(o.tabela.origem) == (8.0, 2.0)
     assert ed.usar("Resumo de aço")
     ed.vista.clicar_ponto((8.0, 0.0))
     assert ed.vista.doc.objetos[-1].tabela.tipo == "resumo"
@@ -273,6 +285,7 @@ def test_conferencia_continua_lista_e_seleciona(qtbot, tmp_path):
     assert ed.usar("Ferro reto")
     ed.vista.clicar_ponto((10.0, 1.0))
     ed.vista.clicar_ponto((11.0, 1.0))                   # mesmo ferro com a marca seguinte: aviso MESMA-FORMA
+    _marca_dois(ed)
     ids = [o.id for o in ed.vista.doc.objetos if o.ferro is not None]
     assert ed.conferencia.count() == 1
     item = ed.conferencia.item(0)

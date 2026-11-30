@@ -20,6 +20,8 @@ Códigos (estáveis):
 - SAP-12 erro: associada (motor do SapataCalc, Q.9g4): bielas, pressão de contato do pilar, ancoragem, arranque,
   fendilhamento, geometria da trapezoidal ou tração local no pilar não atende (flexão, cortante e punção usam SAP-04, SAP-06 e SAP-07).
 - SAP-13 aviso: associada: item estrutural não verificado pelo SapataCalc (com o motivo dele).
+- SAP-14 aviso: sapata flexível calculada na base rígida porque faltam as molas da placa (sem sondagem no edifício, sem
+  Df ou sondagem que não dá E e ν abaixo de Df); com o motivo do SapataCalc.
 """
 from __future__ import annotations
 
@@ -93,6 +95,9 @@ def avisos_de_sapata(nome: str, ident: str, pavimento_id, ponto, r) -> list[av.A
     if pun_nv:
         saida.append(aviso("SAP-08", av.AVISO, f"punção não verificada: {pun_nv[0]}."))
     if r.motor is not None:
+        if r.motor.get("sem_molas"):
+            saida.append(aviso("SAP-14", av.AVISO, "sapata flexível calculada na base rígida (a placa sobre molas pede "
+                               f"a sondagem e Df): {r.motor['sem_molas']}."))
         saida += _avisos_do_motor(r.motor["verificacoes"], aviso)
     return saida
 

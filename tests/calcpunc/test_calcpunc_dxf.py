@@ -115,7 +115,8 @@ def test_textos_e_alturas_do_desenho():
     msp = ler(exportar_dxf.dxf_bytes([des])).modelspace()
     textos = {t.dxf.text: t for t in msp.query("TEXT")}
     assert "24 N1 %%c8 C=102" in textos
-    assert textos["ARMADURA DE PUNÇÃO – P1"].dxf.height == pytest.approx(1.6 * 5.0)
+    # título de 4 mm em todo detalhe de armadura (Eng. Rodrigo, 27/11/2026): 2 × o texto de 2 mm
+    assert textos["ARMADURA DE PUNÇÃO – P1"].dxf.height == pytest.approx(2.0 * 5.0)
     assert textos["P1"].dxf.layer == dt.PILAR
     circulos = [c for c in msp.query("CIRCLE") if c.dxf.layer == dt.ARMADURA]
     assert len(circulos) == 24 * 4                     # uma perna por alinhamento e linha

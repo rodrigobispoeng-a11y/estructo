@@ -103,16 +103,17 @@ def test_refazer_invalida(ctx):
 def test_pilar_encurtado_e_apagado_com_propagacao(ctx):
     proj, e, h, tipo = ctx
     p1 = e.pilares[0]
-    h.executar(cmd.alterar(e, p1.id, morre_pavimento_id=_pav(e, "Térreo").id))
-    # oráculo: antes Fundação, Térreo e Tipo; depois Fundação e Térreo → as três
-    # (o topo do lance do Térreo é 3,00, a cota do Tipo: a V1 continua apoiada em P1)
-    assert list(h.invalidacoes[-1].plantas) == _ids_plantas(e, "Fundação", "Térreo", "Tipo")
+    h.executar(cmd.alterar(e, p1.id, morre_pavimento_id=_pav(e, "Tipo").id))
+    # D-590: o pilar chega à planta Tipo (topo 3,00): a V1 continua apoiada em P1.
+    # oráculo: antes Fundação, Térreo, Tipo e Cobertura; depois Fundação, Térreo e Tipo → as quatro
+    assert list(h.invalidacoes[-1].plantas) == _ids_plantas(e, "Fundação", "Térreo", "Tipo", "Cobertura")
 
 
 def test_apagar_com_propagacao_marca_as_plantas(ctx):
     proj, e, h, tipo = ctx
     h.executar(cmd.apagar(e, [e.pilares[1].id], propagar=True))   # V1 perde o apoio em P2
-    assert list(h.invalidacoes[-1].plantas) == _ids_plantas(e, "Fundação", "Térreo", "Tipo")
+    # D-590: P2 tem lances que chegam ao Térreo, ao Tipo e à Cobertura
+    assert list(h.invalidacoes[-1].plantas) == _ids_plantas(e, "Fundação", "Térreo", "Tipo", "Cobertura")
 
 
 def test_excecao_de_ocorrencia_invalida(ctx):
@@ -128,7 +129,7 @@ def test_janela_do_edificio_marca_as_folhas(qapp, ctx):
     from estructo_ui.janelas.edificio import SubstituirEdificio
     proj, e, h, tipo = ctx
     novo = copy.deepcopy(e)
-    _pav(novo, "Tipo").altura = 3.00                # pé-direito: muda a forma (D-16)
+    _pav(novo, "Tipo").pe_direito = 3.00            # pé-direito: muda a forma (D-16)
     _pav(novo, "Cobertura").cota = 27.0
     comando = SubstituirEdificio(proj, e, novo)
     comando.redo()

@@ -48,10 +48,29 @@ def test_momento_negativo_entre_pilares(r6):
     lx = d - math.sqrt(d * d - 2 * abs(M) / (scd * b))
     As = abs(M) / (500 / 1.15 * 1000 * (d - lx / 2))
     assert s.armadura.As == pytest.approx(As, rel=1e-3)          # mesma tolerância do M
-    sup = r6.direcoes["x"].superior
+    # D-650 a) (Eng. Rodrigo, 27/11/2026): |M| < Md,mín = 0,8·(2,2·0,9²/6)·1,3·2,8965·1000 = 894,7 kN·m (17.3.5.2.1):
+    # a seção não fissura, sem armadura superior de flexão (fica a pele)
+    assert abs(M) < 894.7
+    assert r6.direcoes["x"].superior is None and r6.direcoes["x"].as_sup == 0.0
+
+
+def test_momento_negativo_acima_do_md_min():
+    """O mesmo corte com 4000 kN em cada pilar: M = 2·R3·1,60 − 4000·1,60 − 103,95·1,05, |M| > 894,7 kN·m (Md,mín à
+    mão, acima): armadura superior pelo momento, As à mão como no teste anterior."""
+    r = fl.calcular(_b6(), Carregamento("c", {"P1": Esforcos(N=4000.0), "P2": Esforcos(N=4000.0)}))
+    R3 = r.solido.reacoes["E3"][2]
+    M = 2 * R3 * 1.60 - 4000.0 * 1.60 - 103.95 * 1.05
+    assert M < -894.7
+    s = next(s for s in r.secoes if s.eixo == "x" and abs(s.posicao - 0.20) < 1e-6)
+    assert s.M == pytest.approx(M, rel=1e-3)
+    d = 0.9 - 0.05 - 0.01
+    scd = 0.85 * 30 / 1.4 * 1000
+    lx = d - math.sqrt(d * d - 2 * abs(M) / (scd * 2.2))
+    As = abs(M) / (500 / 1.15 * 1000 * (d - lx / 2))
+    sup = r.direcoes["x"].superior
     assert sup is not None and sup.M <= M + 1e-6           # o maior negativo é o do meio (x = 0)
-    assert r6.direcoes["x"].as_sup >= As * (1 - 1e-3)
-    assert any("armadura superior" in a for a in r6.avisos)
+    assert r.direcoes["x"].as_sup >= As * (1 - 1e-3)
+    assert any("armadura superior" in a for a in r.avisos)
 
 
 def test_cortante_com_c_ate_o_pilar_seguinte(r6):

@@ -7,7 +7,7 @@ projeto; a distribuição automática que os usa vem no G11A. OK grava numa alte
 from __future__ import annotations
 
 import copy
-from dataclasses import fields
+from dataclasses import fields, replace
 
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QUndoCommand
@@ -23,6 +23,7 @@ from estructo.modelo.pranchas import (
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 ROTULOS = {
     "formato": "Formato da prancha", "largura_selo": "Largura do selo", "altura_selo": "Altura do selo",
@@ -42,7 +43,8 @@ ROTULOS = {
     "disciplina_codigo": "Disciplina no código", "modelo_codigo": "Modelo do código da folha",
     "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
     "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
-    "altura_corte": "Altura do corte", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
+    "altura_corte": "Altura do corte",
+    "texto_minimo_corte": "Menor texto impresso do corte (escolhe a escala)", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
     "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
     "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
@@ -73,6 +75,8 @@ ROTULOS = {
     "camada_enchimentos": "Camada dos blocos de enchimento",
     "cor_enchimentos": "Cor dos blocos de enchimento (DXF, ACI)",
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
+    "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
+    "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
@@ -88,10 +92,11 @@ GRUPOS = (
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
     ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
                  "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
-    ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao")),
+    ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
+                 "camada_nao_liberado")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
     ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
-                                   "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
+                                   "altura_corte", "texto_minimo_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
                                    "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
                                    "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
     ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar",
@@ -131,10 +136,9 @@ class JanelaCriteriosPranchas(QDialog):
         self._original = copy.deepcopy(projeto.criterios_pranchas)
         self.campos: dict[str, QWidget] = {}
         coluna = QVBoxLayout(self)
-        aviso = QLabel("Selo 180 × 120 mm pelo padrão provisório do escritório; margens e espaçamentos ainda são valores iniciais do Estructo (DUVIDAS D-14). A "
-                       "distribuição automática que usa estes critérios entra no G11A.")
+        aviso = QLabel("Selo 180 × 120 mm pelo padrão provisório do escritório; margens e espaçamentos ainda são valores iniciais do Estructo.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         grade = QGridLayout()
         tipos = {f.name: f.type for f in fields(CriteriosPranchas)}
@@ -173,7 +177,8 @@ class JanelaCriteriosPranchas(QDialog):
         elif tipo == "str":
             campo = QLineEdit(valor)
             if chave == "modelo_codigo":
-                campo.setToolTip("Campos: {disciplina}, {pavimento} (sigla), {numero}, {total} e {formato}; "
+                campo.setToolTip("Campos: {disciplina}, {fase} (EP, PB, PE, LO), {pavimento} (sigla), {numero}, {total} e "
+                                 "{formato}; "
                                  "{numero:02d} escreve o número com dois dígitos.")
             campo.textChanged.connect(lambda *_: self._atualizar())
         elif tipo == "int":
@@ -212,7 +217,7 @@ class JanelaCriteriosPranchas(QDialog):
                 valores[chave] = campo.text()
             else:
                 valores[chave] = round(campo.value(), 1)
-        return CriteriosPranchas(**valores)
+        return replace(self._original, **valores)     # os campos de outras janelas (nomenclatura) ficam
 
     def alterado(self) -> bool:
         return self.criterios() != self._original

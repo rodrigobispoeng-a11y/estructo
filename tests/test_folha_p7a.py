@@ -31,7 +31,8 @@ def _projeto():
     from tests.test_elementos_fisicos import _edificio
     projeto = Projeto(obra=Obra("Obra", autores=["A"]))
     ed = adicionar_edificio(projeto, _edificio())
-    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1"))
+    # liberada para obra: a tarja «projeto não liberado» (25/11/2026) tem teste próprio e não entra nestas saídas
+    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1", fase="Liberado para obra"))
     return projeto, ed, ed.folhas[0], cm.Historico(projeto)
 
 

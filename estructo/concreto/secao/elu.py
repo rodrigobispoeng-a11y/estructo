@@ -20,7 +20,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from estructo.concreto.secao.geometria import SecaoConcreto
-from estructo.concreto.secao.integracao import PlanoDeformacao, resultantes
+from estructo.concreto.secao.integracao import PlanoDeformacao, memoria, resultantes, resultantes_varios
 
 EPS_SU = 10e-3          # alongamento último convencional do aço (17.2.2, pivô A)
 
@@ -41,6 +41,16 @@ class _Faixa:
 
 
 def _faixa(secao: SecaoConcreto, theta: float) -> _Faixa:
+    """Faixa da seção na direção θ, guardada na seção (`_ruina`): a mesma direção serve a todos os t e N."""
+    mem = memoria(secao)
+    chave = ("faixa", theta)
+    f = mem.get(chave)
+    if f is None:
+        f = mem[chave] = _faixa_calculada(secao, theta)
+    return f
+
+
+def _faixa_calculada(secao: SecaoConcreto, theta: float) -> _Faixa:
     c, s = math.cos(theta), math.sin(theta)
     v = secao.extremos()
     z = v[:, 0] * c + v[:, 1] * s
@@ -114,8 +124,39 @@ class PontoRuina:
     dominio: str
 
 
+_MEMORIA_MAX = 100_000     # entradas por seção (≈ 25 MB no pior caso); passou disso, a memória recomeça
+
+
+def _ruina(secao: SecaoConcreto, theta: float, t: float) -> tuple[float, float, float]:
+    """`resultantes` do plano de ruína (θ, t), guardado na seção: o dimensionamento dos pilares integra os mesmos
+    planos muitas vezes (as amostras de t de uma direção servem a todo N; a direção achada é recalculada no fim).
+    Mesmo valor que a conta direta (desempenho, 24/11/2026)."""
+    mem = memoria(secao)
+    chave = ("ruina", theta, t)
+    r = mem.get(chave)
+    if r is None:
+        if len(mem) > _MEMORIA_MAX:
+            mem.clear()
+        r = mem[chave] = resultantes(secao, plano_de_ruina(secao, theta, t))
+    return r
+
+
+def _ruinas(secao: SecaoConcreto, theta: float, ts) -> None:
+    """Põe na memória da seção as `resultantes` dos planos de ruína (θ, t) de todos os `ts` que faltam, numa conta só
+    (`integracao.resultantes_varios`, mesmo valor de `_ruina`, bit a bit). ES.4 (28/11/2026): as amostras de t de uma
+    direção saem juntas, em vez de uma integração por amostra."""
+    mem = memoria(secao)
+    falta = [t for t in ts if ("ruina", theta, t) not in mem]
+    if len(falta) < 2:
+        return
+    if len(mem) + len(falta) > _MEMORIA_MAX:
+        mem.clear()
+    for t, r in zip(falta, resultantes_varios(secao, [plano_de_ruina(secao, theta, t) for t in falta])):
+        mem[("ruina", theta, t)] = r
+
+
 def _ponto(secao, theta, t) -> PontoRuina:
-    r = _R(*resultantes(secao, plano_de_ruina(secao, theta, t)))
+    r = _R(*_ruina(secao, theta, t))
     return PontoRuina(theta, t, r.n, r.mx, r.my, dominio(secao, theta, t))
 
 
@@ -124,7 +165,7 @@ def superficie_interacao(secao: SecaoConcreto, n_theta: int = 72, n_t: int = 61)
     out = np.empty((n_theta, n_t, 3))
     for i, th in enumerate(np.linspace(0.0, 2.0 * math.pi, n_theta, endpoint=False)):
         for j, t in enumerate(np.linspace(0.0, 3.0, n_t)):
-            r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
+            r = _R(*_ruina(secao, th, t))
             out[i, j] = (r.n, r.mx, r.my)
     return out
 
@@ -133,18 +174,28 @@ def limites_normal(secao: SecaoConcreto) -> tuple[float, float]:
     """(N mínimo, N máximo) resistentes: tração uniforme de 10‰ e compressão uniforme εc2 (t = 0 e t = 3).
     HIPÓTESE CONSERVADORA: com armadura assimétrica, N(t) no pivô C pode ter pico antes de t = 3 (até ~1 % acima
     de N(3) nos casos conferidos); esse excesso é desprezado aqui e nas curvas (D-224)."""
-    return (resultantes(secao, plano_de_ruina(secao, 0.0, 0.0))[0], resultantes(secao, plano_de_ruina(secao, 0.0, 3.0))[0])
+    return (_ruina(secao, 0.0, 0.0)[0], _ruina(secao, 0.0, 3.0)[0])
 
 
 def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: int = 13) -> float | None:
     """Parâmetro t do plano de ruína na direção θ com N = n_alvo (primeira troca de sinal a partir de t = 3,
-    o lado mais comprimido; N cresce com t salvo pequenas oscilações do aço acima do pivô C)."""
+    o lado mais comprimido; N cresce com t salvo pequenas oscilações do aço acima do pivô C). Guardado na seção
+    (`_ruina`): a mesma direção e o mesmo N voltam no fim de cada busca de direção."""
+    mem = memoria(secao)
+    chave = ("t", theta, n_alvo, amostras)
+    if chave not in mem:
+        mem[chave] = _t_para_normal_calculado(secao, theta, n_alvo, amostras)
+    return mem[chave]
+
+
+def _t_para_normal_calculado(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: int) -> float | None:
     ts = np.linspace(0.0, 3.0, amostras)
-    ns = [None] * amostras                 # avaliadas só até a primeira troca de sinal (a busca vem de t = 3)
+    ns = [None] * amostras                 # a busca vem de t = 3 até a primeira troca de sinal
+    _ruinas(secao, theta, [float(t) for t in ts])      # ES.4: as amostras numa conta só (mesmos valores)
 
     def n_em(k):
         if ns[k] is None:
-            ns[k] = resultantes(secao, plano_de_ruina(secao, theta, float(ts[k])))[0] - n_alvo
+            ns[k] = _ruina(secao, theta, float(ts[k]))[0] - n_alvo
         return ns[k]
 
     if abs(n_em(amostras - 1)) < 1e-9:
@@ -153,7 +204,7 @@ def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: 
         if n_em(k - 1) * n_em(k) <= 0.0:
             if ns[k - 1] == 0.0:
                 return float(ts[k - 1])
-            return brentq(lambda t: resultantes(secao, plano_de_ruina(secao, theta, t))[0] - n_alvo,
+            return brentq(lambda t: _ruina(secao, theta, t)[0] - n_alvo,
                           ts[k - 1], ts[k], xtol=1e-12)
     return None
 
@@ -186,7 +237,7 @@ def _varredura(secao: SecaoConcreto, n: float, n_theta: int = 24):
         t = _t_para_normal(secao, float(th), n)
         if t is None:
             raise ForaDaCurva("N fora dos limites resistentes em alguma direção")
-        r = _R(*resultantes(secao, plano_de_ruina(secao, float(th), t)))
+        r = _R(*_ruina(secao, float(th), t))
         ms.append((r.mx, r.my))
     return ths, np.array(ms)
 
@@ -201,7 +252,7 @@ def _theta_para_direcao(secao: SecaoConcreto, n: float, beta: float, centro: tup
 
     def dif(th):
         t = _t_para_normal(secao, th, n)
-        r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
+        r = _R(*_ruina(secao, th, t))
         return math.remainder(_direcao(r.mx - cmx, r.my - cmy) - beta, 2.0 * math.pi)
 
     giro = sum(math.remainder(ang[k + 1] - ang[k], 2.0 * math.pi) for k in range(m))
@@ -233,7 +284,7 @@ def _razao_ao_contorno(secao: SecaoConcreto, n: float, mx: float, my: float) -> 
         th, t = _theta_para_direcao(secao, n, _direcao(mx - c[0], my - c[1]), centro=(c[0], c[1]), varredura=v)
     except ForaDaCurva:                          # curva degenerada junto de N máximo: tratado como fora (conservador)
         return math.inf
-    r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
+    r = _R(*_ruina(secao, th, t))
     return dm / math.hypot(r.mx - c[0], r.my - c[1])
 
 
@@ -277,28 +328,34 @@ def aproveitamento_n_constante(secao: SecaoConcreto, n: float, mx: float, my: fl
 def aproveitamentos_n_constante(secao: SecaoConcreto, n: float, momentos) -> list[float]:
     """`aproveitamento_n_constante` para vários (Mx, My) no mesmo N, com uma só varredura da curva Mx-My (U.9c:
     envoltória mínima e seções do lance). Mesmos valores que as chamadas isoladas."""
+    return list(aproveitamentos_em_ordem(secao, n, momentos))
+
+
+def aproveitamentos_em_ordem(secao: SecaoConcreto, n: float, momentos):
+    """Os mesmos valores de `aproveitamentos_n_constante`, um a um e na ordem dos momentos (PG.18: a busca do
+    arranjo para no primeiro que não passa, sem calcular os momentos seguintes do mesmo N)."""
     momentos = list(momentos)
     n_min, n_max = limites_normal(secao)
     if not n_min < n < n_max:
-        return [math.inf] * len(momentos)
+        yield from [math.inf] * len(momentos)
+        return
     try:
         v = _varredura(secao, n)
     except ForaDaCurva:
-        return [math.inf] * len(momentos)
-    out = []
+        yield from [math.inf] * len(momentos)
+        return
     for mx, my in momentos:
         m = math.hypot(mx, my)
         try:
             th, t = _theta_para_direcao(secao, n, _direcao(mx, my) if m > 0.0 else 0.0, varredura=v)
         except ForaDaCurva:
-            out.append(math.inf)
+            yield math.inf
             continue
         if m == 0.0:
-            out.append(0.0)
+            yield 0.0
             continue
-        r = _R(*resultantes(secao, plano_de_ruina(secao, th, t)))
-        out.append(m / math.hypot(r.mx, r.my))
-    return out
+        r = _R(*_ruina(secao, th, t))
+        yield m / math.hypot(r.mx, r.my)
 
 
 def dentro_da_superficie(secao: SecaoConcreto, n: float, mx: float, my: float) -> bool:

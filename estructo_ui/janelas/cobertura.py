@@ -12,9 +12,10 @@ from estructo.unidades import de_interna, formatar_numero, ler_numero, para_inte
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.janelas.carga_pontual import rotulo_do_caso
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 NOTA = ("O retângulo é a projeção horizontal da cobertura. Sobre laje, a cobertura se apoia em pontaletes e a carga fica "
-        "na laje; fora de laje, vai às vigas e aos pilares mais próximos, por área de influência (D-464).")
+        "na laje; fora de laje, vai às vigas e aos pilares mais próximos, por área de influência.")
 
 
 class JanelaCobertura(QDialog):
@@ -61,11 +62,11 @@ class JanelaCobertura(QDialog):
         coluna.addLayout(form)
         self.fonte = QLabel()
         self.fonte.setWordWrap(True)
-        self.fonte.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.fonte, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.fonte)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

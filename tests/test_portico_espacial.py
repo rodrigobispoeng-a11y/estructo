@@ -26,6 +26,7 @@ def _projeto(pavimentos):
 
 def _pilar(ed, nome, x, y, b, h, nasce, morre, **kw):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = b, h
@@ -91,7 +92,9 @@ def test_secoes_eixos_locais_e_modificadores():
     """Pilar b = 0,40 em y local (= x global, ângulo 0) e h = 0,20 em z local: A = 0,08 m²; Iy = b·h³/12 =
     0,40 × 0,008 / 12 = 2,6667e-4; Iz = h·b³/12 = 0,20 × 0,064 / 12 = 1,0667e-3. Viga 15 × 50: Iy = 0,15 × 0,125 / 12
     = 1,5625e-3; Iz = 0,50 × 0,003375 / 12 = 1,40625e-4. Modificadores (padrões do mapa de calibração): pilar ELU
-    vertical (MULAXI 3; 0,8; 0,8; 1), ELU horizontal (1; 0,8; 0,8; 1), ELS (1; 1; 1; 1); viga (1; 0,4; 0,4; 1/100)
+    vertical (área × max(MULAXI 3, MULETR 10) = 10 desde a D-1054, decisão do Eng. Rodrigo em 30/11/2026, VTN do TQS;
+    × 3 com o critério `portico_vtn` desligado; 0,8; 0,8; 1/100), ELU horizontal (1; 0,8; 0,8; 1/100), ELS (1; 1; 1; 1/100) (torção do pilar
+    dividida por 100 como o TQS desde 30/11/2026, D-1052, decisão do Eng. Rodrigo); viga (1; 0,4; 0,4; 1/100)
     nos dois ELU e (1; 1; 1; 1/100) no ELS."""
     proj, ed, p1, _p2, v1 = _portico_simples()
     s = portico.gerar(proj, ed)
@@ -102,8 +105,8 @@ def test_secoes_eixos_locais_e_modificadores():
     assert (sv.area, sv.iy, sv.iz) == pytest.approx((0.075, 0.15 * 0.5 ** 3 / 12, 0.50 * 0.15 ** 3 / 12))
     assert bp.v_ref == pytest.approx((0.0, 1.0, 0.0))         # z local do pilar na direção de h (ADR-0009, D)
     assert bv.v_ref == pytest.approx((0.0, 0.0, 1.0))         # z local da viga para cima
-    assert dict(bp.modificadores) == {"ELU_vertical": (3.0, 0.8, 0.8, 1.0), "ELU_horizontal": (1.0, 0.8, 0.8, 1.0),
-                                      "ELS": (1.0, 1.0, 1.0, 1.0)}
+    assert dict(bp.modificadores) == {"ELU_vertical": (10.0, 0.8, 0.8, 0.01), "ELU_horizontal": (1.0, 0.8, 0.8, 0.01),
+                                      "ELS": (1.0, 1.0, 1.0, 0.01)}
     esperado = {"ELU_vertical": (1.0, 0.4, 0.4, 0.01), "ELU_horizontal": (1.0, 0.4, 0.4, 0.01),
                 "ELS": (1.0, 1.0, 1.0, 0.01)}
     mods = dict(bv.modificadores)
@@ -113,6 +116,7 @@ def test_secoes_eixos_locais_e_modificadores():
 def test_criterios_mulaxi_e_divisor_da_viga():
     proj, ed, p1, _p2, v1 = _portico_simples()
     proj.criterios.append(Criterio("portico_mulaxi", 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("portico_vtn", 0.0, "edifício", ed.id))     # D-1054: só o MULAXI
     v1.divisor_torcao = 5.0                                      # a viga marcada usa o divisor dela
     s = portico.gerar(proj, ed)
     assert dict(s.barras_de(p1.id)[0].modificadores)["ELU_vertical"][0] == 1.0
@@ -188,8 +192,10 @@ def test_pavimento_tipo_repetido_e_rebaixo_da_base():
     """Fundação (0 a 1,5 m) e tipo com 3 repetições de 3 m (1,5; 4,5; 7,5); pilar com rebaixo de 0,5 m na base e
     viga no tipo. Nós do pilar: −0,5 (base), 0 (planta da fundação, nó próprio do ajuste), 1,5; 4,5; 7,5 e o topo
     10,5 = 6 nós por pilar → 12; barras de pilar: 5 por pilar → 10; vigas: uma por ocorrência → 3."""
-    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3)])
-    fund, tipo = ed.pavimentos
+    # D-590: o lance do último tipo (7,5 → 10,5) chega a uma planta própria, a Cobertura em 10,5, sem elementos
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3),
+                         Pavimento("Cobertura", 10.5, 3.0, "Cobertura")])
+    fund, tipo, _cob = ed.pavimentos
     p1 = _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, tipo, rebaixo_base=0.5)
     _pilar(ed, "P2", 5.0, 0.0, 0.40, 0.20, fund, tipo)
     tipo.vigas.append(el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)]))
@@ -481,6 +487,7 @@ def test_sem_secao_t_e_diafragma():
 # --- K.2c: pilar poligonal e canto em L face a face ---------------------------------------------------------------
 def _pilar_poligonal(ed, nome, x, y, vertices, nasce, morre):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, forma="Poligonal")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.poligono = list(vertices)

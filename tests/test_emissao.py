@@ -192,3 +192,18 @@ def test_folha_emitida_nao_volta_a_mao(qtbot):
     j.trocar_status("Aguardando emissão")
     assert [f.status for f in j.folhas] == ["Emitida", "Aguardando emissão"]
     assert "1 folha(s) já emitida(s) mantida(s)" in j.resumo.text()
+
+
+def test_abrir_folha_na_lista_de_emissao(qtbot):
+    """Pedido de 23/11/2026: botão «Abrir folha» na lista (uma folha escolhida); fecha a lista e marca a folha."""
+    p = _projeto([Folha("A"), Folha("B")])
+    j = JanelaListaEmissao(p, p.edificios[0])
+    qtbot.addWidget(j)
+    assert not j.botao_abrir.isEnabled()
+    j.tabela.selectAll()
+    assert not j.botao_abrir.isEnabled()            # duas escolhidas: não abre
+    j.tabela.clearSelection()
+    j.tabela.selectRow(1)
+    assert j.botao_abrir.isEnabled()
+    j.botao_abrir.click()
+    assert j.folha_para_abrir == j._visiveis[1].id and j.result() == j.DialogCode.Accepted

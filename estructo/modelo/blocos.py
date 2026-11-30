@@ -93,15 +93,29 @@ def cobrimento_do_bloco(edificio, bloco) -> float:
     return c.valor / 1000.0
 
 
-def para_contrato(edificio, pavimento_id: str, bloco):
+def altura_do_solo(bloco) -> float:
+    """Q.4d (D-700): solo sobre o topo do bloco, m. `altura_solo` do modelo; None = o desnível do topo abaixo da planta
+    (hipótese: o terreno na cota da planta da fundação); nunca negativa."""
+    h = getattr(bloco, "altura_solo", None)
+    if h is None:
+        h = float(getattr(bloco, "desnivel_topo", 0.0) or 0.0)
+    return max(0.0, float(h))
+
+
+def para_contrato(edificio, pavimento_id: str, bloco, gama_solo: float = 0.0):
     """`contrato.Bloco` do bloco do modelo. As estacas são as mesmas instâncias (o modelo guarda o `contrato.Estaca`);
-    o contorno vai em coordenadas locais; fck, fyk e cobrimento pelos padrões do edifício quando None."""
+    o contorno vai em coordenadas locais; fck, fyk e cobrimento pelos padrões do edifício quando None. `gama_solo`
+    (kN/m³, critério `blocos_gama_solo`): com ele, o solo sobre o topo entra no contrato (Q.4d, D-700); 0 = sem solo
+    (desenho)."""
     from estructo.fundacoes.blocos.contrato import Bloco
     fck = float(bloco.fck) if bloco.fck is not None else float(edificio.fck_fundacoes)
     fyk = float(bloco.fyk) if bloco.fyk is not None else FYK_PADRAO
+    from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+    edicao = tuple(EdicaoBarra.de_dict(e) for e in (getattr(bloco, "edicao_trelica", None) or ()))
     return Bloco(bloco.id, tuple(tuple(p) for p in bloco.contorno), float(bloco.altura), tuple(bloco.estacas),
                  pilares_no_bloco(edificio, pavimento_id, bloco), float(bloco.embutimento), fck, fyk,
-                 cobrimento_do_bloco(edificio, bloco))
+                 cobrimento_do_bloco(edificio, bloco), edicao_trelica=edicao,
+                 solo=float(gama_solo) * altura_do_solo(bloco))
 
 
 def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
@@ -132,6 +146,10 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
                                                         "do bloco."))
     if not _finito(bloco.desnivel_topo):
         p.append(Problema(ERRO, f"{base}.desnivel_topo", f"{nome}: desnível do topo inválido."))
+    h_solo = getattr(bloco, "altura_solo", None)
+    if h_solo is not None and not (_finito(h_solo) and h_solo >= 0.0):
+        p.append(Problema(ERRO, f"{base}.altura_solo", f"{nome}: altura de solo sobre o bloco deve ser zero ou "
+                                                        "positiva."))
     for campo, rotulo in (("fck", "fck"), ("fyk", "fyk"), ("cobrimento", "cobrimento")):
         valor = getattr(bloco, campo)
         if valor is not None and not _positivo(valor):
@@ -328,7 +346,13 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
                          pilares=[p.id for p in pilares], embutimento=embutimento)
     locais = [[para_local(bloco, q) for q in s] for s in secoes]
     pts = arranjo.coordenadas(diametro, fator)
-    contorno = [tuple(q) for q in ar.contorno(pts, diametro, folga)]
+    if arranjo.tipo == ar.LIVRE:                     # Q.9j: posições do usuário, contorno pela D-483
+        erros = ar.problemas_livre(pts, diametro)
+        if erros:
+            raise ValueError(erros[0])
+        contorno = [tuple(q) for q in ar.contorno_livre(pts, diametro, folga, arranjo.contorno)]
+    else:
+        contorno = [tuple(q) for q in ar.contorno(pts, diametro, folga)]
     if any(pg.ponto_no_poligono(q, contorno) == pg.FORA for s in locais for q in s):
         xs = [q[0] for q in contorno] + [q[0] + k * folga for sec in locais for q in sec for k in (-1, 1)]
         ys = [q[1] for q in contorno] + [q[1] + k * folga for sec in locais for q in sec for k in (-1, 1)]
@@ -344,6 +368,7 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
         bloco.altura = altura_automatica(bloco.estacas, locais, bloco.contorno, d_linha, crit.beta,
                                          max(crit.tg_altura, crit.tg_min))
     bloco.arranjo, bloco.espacamento_d, bloco.folga_borda = arranjo.nome, float(fator), float(folga)
+    bloco.forma_contorno = arranjo.contorno if arranjo.tipo == ar.LIVRE else ""
     bloco.altura_automatica = altura is None
     if bloco.altura <= embutimento:
         raise ValueError("altura do bloco deve passar do embutimento das estacas")
@@ -358,6 +383,13 @@ def _distancia_ao_segmento(p, a, b) -> float:
 
 
 def parametros_do_bloco(bloco) -> dict:
+    """As escolhas da janela (`_parametros_do_bloco`) e a altura de solo sobre o bloco (Q.4d; None = pelo DFS)."""
+    v = _parametros_do_bloco(bloco)
+    v["altura_solo"] = getattr(bloco, "altura_solo", None)
+    return v
+
+
+def _parametros_do_bloco(bloco) -> dict:
     """Q.2b3: as escolhas da janela de lançamento que reproduzem um bloco lançado (para editá-lo): as guardadas no
     lançamento; num bloco sem elas (arquivo antigo), inferidas: número de estacas,
     arranjo do catálogo cujas posições coincidem com as do bloco (senão o primeiro do número), diâmetro, espaçamento em
@@ -365,25 +397,38 @@ def parametros_do_bloco(bloco) -> dict:
     vale com o contorno do arranjo, sem o alargamento da D-245). Altura do bloco antigo: a dele (informada)."""
     from estructo.fundacoes.blocos import arranjos as ar
     n = len(bloco.estacas)
+    if bloco.arranjo == ar.NOME_LIVRE and bloco.folga_borda is not None and bloco.estacas:
+        # Q.9j: o bloco livre volta com as posições dele
+        return {"n": ar.NOME_LIVRE, "arranjo": ar.NOME_LIVRE, "diametro": float(bloco.estacas[0].diametro),
+                "espacamento": float(bloco.espacamento_d if bloco.espacamento_d is not None else ar.ESPACAMENTO_MIN_D),
+                "folga": float(bloco.folga_borda), "estacas": [(float(e.x), float(e.y)) for e in bloco.estacas],
+                "contorno": bloco.forma_contorno or ar.CONTORNO_POLIGONAL,
+                "altura": None if bloco.altura_automatica else float(bloco.altura)}
     if bloco.arranjo and bloco.espacamento_d is not None and bloco.folga_borda is not None and bloco.estacas:
         # as escolhas guardadas no lançamento (a inferência abaixo erra a folga quando o contorno foi alargado pelas
         # seções dos pilares, D-245)
         return {"n": n, "arranjo": bloco.arranjo, "diametro": float(bloco.estacas[0].diametro),
                 "espacamento": float(bloco.espacamento_d), "folga": float(bloco.folga_borda),
                 "altura": None if bloco.altura_automatica else float(bloco.altura)}
-    if n not in ar.CATALOGO:
-        raise ValueError(f"o catálogo de arranjos não tem bloco de {n} estacas")
+    if not bloco.estacas:
+        raise ValueError(f"{bloco.nome}: bloco sem estacas")
     d = float(bloco.estacas[0].diametro)
     pts = [(float(k.x), float(k.y)) for k in bloco.estacas]
     menor = min((math.dist(a, b) for i, a in enumerate(pts) for b in pts[i + 1:]), default=None)
     fator = menor / d if menor else ar.ESPACAMENTO_MIN_D
     ctn = list(bloco.contorno)
     folga = min(_distancia_ao_segmento(q, ctn[i], ctn[(i + 1) % len(ctn)]) for q in pts for i in range(len(ctn))) - d / 2
-    nome = ar.CATALOGO[n][0].nome
     alvo = sorted((round(x, 6), round(y, 6)) for x, y in pts)
-    for a in ar.CATALOGO[n]:
-        if sorted((round(x, 6), round(y, 6)) for x, y in a.coordenadas(d, fator)) == alvo:
-            nome = a.nome
-            break
+    nome = next((a.nome for a in ar.CATALOGO.get(n, ())
+                 if sorted((round(x, 6), round(y, 6)) for x, y in a.coordenadas(d, fator)) == alvo), None)
+    if nome is None:
+        # Q.9j: posições fora do catálogo (estaca inserida, bloco importado) editam como bloco livre, sem perdê-las;
+        # contorno retangular se o do bloco for o retângulo das estacas, senão o poligonal
+        retangulo = len(ctn) == 4 and {(round(x, 6), round(y, 6)) for x, y in ctn} == {
+            (round(x, 6), round(y, 6)) for x, y in ar.contorno_livre(pts, d, max(folga, 0.0), ar.CONTORNO_RETANGULAR)}
+        return {"n": ar.NOME_LIVRE, "arranjo": ar.NOME_LIVRE, "diametro": d, "espacamento": round(fator, 4),
+                "folga": round(max(folga, 0.0), 4), "estacas": pts,
+                "contorno": ar.CONTORNO_RETANGULAR if retangulo else ar.CONTORNO_POLIGONAL,
+                "altura": float(bloco.altura)}
     return {"n": n, "arranjo": nome, "diametro": d, "espacamento": round(fator, 4), "folga": round(max(folga, 0.0), 4),
             "altura": float(bloco.altura)}

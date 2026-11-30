@@ -42,8 +42,12 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "armadura_fundacao": ("armaduras", "Armadura de fundação"),
     "armadura_muro": ("armaduras", "Armadura de muro"),
     "armadura_escada": ("armaduras", "Armadura de escada"),      # P.6g2
+    "armadura_piscina": ("armaduras", "Armadura de piscina"),    # PS.5b
+    "forma_piscina": ("formas", "Fôrma de piscina"),            # PS.5i: planta de fôrmas cotada, com níveis
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
+    "perspectiva": ("formas", "Perspectiva"),                # G.10: as perspectivas da estrutura (imagens)
+    "corte_esquematico": ("formas", "Corte esquemático"),    # 27/11/2026: o corte do edifício na folha de fôrmas
 }
 NIVEL_PADRAO = 1                   # o nível vai à cor e à pena (1 a 255, como o índice ACI; D-136)
 NIVEL_MIN, NIVEL_MAX = 1, 255
@@ -76,6 +80,19 @@ class ObjetoDesenho:
     id: str = field(default_factory=_novo_id)
     ferro: Any = None
     tabela: Any = None             # relacao_ferros.TabelaFerros (P.3g2)
+    # o ferro como CONJUNTO (pedido do Eng. Rodrigo, 23/11/2026): desenho na elevação, croqui, barras no corte, textos e
+    # faixa de uma posição levam a mesma chave («N1»); apagar um deles apaga os outros (`comandos_documento.apagar_
+    # conjunto`). Mais de uma chave separadas por «|» (a chamada «3 ø 16» de uma camada do corte com N1 e N4): o objeto
+    # só sai quando todas as posições dele saem. "" = solto
+    conjunto: str = ""
+
+
+def posicao_travada(o: ObjetoDesenho, travadas) -> bool:
+    """T.7: o objeto é de uma posição (N) travada: o ferro pela marca, os textos e faixas pelo conjunto («N3|N4»)."""
+    if o.ferro is not None and o.ferro.marca in travadas:
+        return True
+    chaves = {k for k in (o.conjunto or "").split("|") if k}
+    return any(k == f"N{n}" for k in chaves for n in travadas)
 
 
 def geometria(o: ObjetoDesenho):
@@ -115,6 +132,21 @@ class DocumentoDesenho:
     # Detalhar elementos (P.15a): o cálculo refeito daria outro desenho, mas o detalhe foi editado ou verificado e não foi
     # sobrescrito; fica marcado até ser refeito pelo cálculo ou gerado de novo igual
     desatualizado: bool = False
+    # menu Arquivo do editor de armaduras (Eng. Rodrigo, 23/11/2026): a pasta da árvore escolhida ao salvar; vazio = a
+    # pasta do tipo (`arvore_detalhes.PASTA_DO_TIPO`)
+    pasta: str = ""
+    # pedido de 25/11/2026: a folha de onde o detalhe foi tirado (tarja «Desenho fora do projeto»), para o botão direito
+    # «Voltar para a folha de origem» na árvore; vazio quando o detalhe está numa folha ou nunca esteve
+    folha_de_origem: str = ""
+    # BIM.8 (28/11/2026): onde o detalhe fica no modelo, gravado ao gerar (`bim.posicao_detalhe`): {"elementos":
+    # [{"id", "x", "y", "angulo" (rad), "z" (m, acima da cota da ocorrência da planta)}]}, um por elemento do detalhe
+    # (os igualados «S4=S7» levam todos); vazio = detalhe desenhado à mão ou de antes, o IFC encaixa pela caixa (D-930)
+    posicao_modelo: dict = field(default_factory=dict)
+    # T.7 (29/11/2026): o detalhe com a armadura importada do TQS levado ao editor (`tqs.editor.levar_ao_editor`):
+    # {"tipo": "viga"..., "elemento": id, "face": "", "posicoes": [N conferidas], "travadas": [N divergentes]}.
+    # As posições conferidas viram ferros livres do editor (origem "tqs"); as divergentes (T.6b) continuam travadas
+    # (`editaveis` não as entrega). Vazio = detalhe do cálculo do Estructo ou do TQS ainda travado inteiro
+    tqs_editor: dict = field(default_factory=dict)
 
     @property
     def tabela_camadas(self) -> str:
@@ -130,9 +162,10 @@ class DocumentoDesenho:
         return [o for o in self.objetos if o.nivel in ligados]
 
     def editaveis(self) -> list[ObjetoDesenho]:
-        """Os que a seleção pode pegar: nível visível e não travado."""
+        """Os que a seleção pode pegar: nível visível e não travado, fora das posições travadas do TQS (T.7)."""
         livres = {n.numero for n in self.niveis if n.visivel and not n.travado}
-        return [o for o in self.objetos if o.nivel in livres]
+        travadas = set((self.tqs_editor or {}).get("travadas") or ())
+        return [o for o in self.objetos if o.nivel in livres and not (travadas and posicao_travada(o, travadas))]
 
 
 # --- validação ------------------------------------------------------------------------------------------------------
@@ -170,6 +203,14 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
         erros.append("multiplicador do documento (elementos iguais) deve ser inteiro positivo")
     if not isinstance(doc.pavimento_id, str):
         erros.append("pavimento do documento deve ser texto")
+    if not isinstance(doc.pasta, str):
+        erros.append("pasta do documento deve ser texto")
+    if not isinstance(doc.folha_de_origem, str):
+        erros.append("folha de origem do documento deve ser texto")
+    te = doc.tqs_editor
+    if not isinstance(te, dict) or (te and not all(
+            isinstance(te.get(k), list) and all(_inteiro(n) and n >= 1 for n in te[k]) for k in ("posicoes", "travadas"))):
+        erros.append("detalhe do TQS no editor: posições e travadas são listas de N")
     if doc.verificacao not in ESTADOS_VERIFICACAO:
         erros.append(f"verificação do documento: uma de {', '.join(ESTADOS_VERIFICACAO)}")
     if not isinstance(doc.aplicacao, dict):
@@ -188,6 +229,8 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
     for o in conferir:
         if o.nivel not in validos:
             erros.append(f"objeto {o.id}: nível {o.nivel} não existe")
+        if not isinstance(o.conjunto, str):
+            erros.append(f"objeto {o.id}: conjunto do ferro deve ser texto")
         if sum(x is not None for x in (o.primitiva, o.anotacao, o.ferro, o.tabela)) != 1:
             erros.append(f"objeto {o.id}: uma primitiva, uma anotação, um ferro ou uma tabela, um só "
                          "(não as duas nem nenhuma)")

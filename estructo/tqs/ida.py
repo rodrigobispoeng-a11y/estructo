@@ -1,0 +1,427 @@
+"""T.11b: pacote de ida Estructo → TQS. Sem Qt e sem o pacote `TQS`.
+
+O edifício do Estructo vira um dicionário neutro (gravado em JSON) que o script de montagem
+(`tools/tqs_ponte/montar_no_tqs.py`, T.11c) lê no Python de 32 bits da ponte do escritório e lança no Modelador
+Estrutural pelo pacote `TQS` (`docs/inventario/TQS-PONTE-PYTHON.md`). Esta fatia não grava nada no TQS.
+
+Regras (T.11a; dúvidas D-656 a D-658):
+- Unidades do Modelador do TQS na borda: coordenadas, seções, rebaixos e trechos em cm; pé-direito em m (como o
+  `TQSBuild.FloorsPlan.CreateAbove`); forças em tf, momentos em tf·m, cargas lineares em tf/m e por área em tf/m²,
+  com 1 tf = 9,80665 kN (D-17, `estructo.unidades.KN_POR_TF`); ângulos em graus.
+- Plantas de baixo para cima, com o pé-direito até a de baixo (convenção do TQS e do Estructo desde 26/11/2026) e as
+  repetições do pavimento tipo. Classe do piso (`ICLxxx` do TQSBuild) pelo tipo do pavimento (tabela `CLASSES`).
+- Pilar: seção do lance na planta a que ele chega (D-590, a mesma convenção do TQS); retangular e circular pelo centro,
+  b, h e ângulo; as outras formas pelo polígono, com aviso (o lançamento delas fica para depois da sonda, D-657).
+- Viga: eixo pelo centroide da seção (`solidos.eixo_no_centroide`), para não depender da convenção de sinal da
+  excentricidade do TQS; viga inclinada (rampa) sai com aviso.
+- Laje: ponto interno (o `CreateSlab` do TQS acha o contorno pelas vigas e pilares em volta) e o contorno, para os
+  contornos auxiliares onde não houver viga; carga por área da laje inteira somada por caso; carga numa região e
+  carga linear sobre a laje (parede) saem como cargas da planta.
+- Casos: o permanente e o variável padrão viram «G» e «Q»; os do usuário levam o nome e a natureza.
+- Fundações (blocos, sapatas), muros, cortinas, escadas e demais elementos: fora desta fatia, com aviso contado.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from estructo.geometria import poligonos as pg
+from estructo.geometria import solidos
+from estructo.modelo.casos_carga import caso_da_carga, padrao
+from estructo.modelo.elementos import NATUREZAS_CARGA, tem_desnivel_por_trecho
+from estructo.unidades import KN_POR_TF
+
+FORMATO = "estructo-ida-tqs"
+VERSAO = 1
+CM = 100.0          # cm por m
+
+# ICLxxx do TQSBuild (1 Fundação, 2 Subsolo, 3 Térreo, 4 Mezanino, 6 Primeiro, 7 Tipo, 8 Cobertura, 9 Ático);
+# Garagem como Subsolo, Sobressolo como Primeiro, Penthouse e Outro como Tipo, Barrilete, Casa de Máquinas e
+# Reservatório como Ático: hipótese (D-658), o TQS só usa a classe para títulos e critérios por classe
+CLASSES = {"Fundação": 1, "Subsolo": 2, "Garagem": 2, "Térreo": 3, "Mezanino": 4, "Sobressolo": 6, "Primeiro": 6,
+           "Tipo": 7, "Penthouse": 7, "Outro": 7, "Cobertura": 8, "Ático": 9, "Barrilete": 9, "Casa de Máquinas": 9,
+           "Reservatório": 9}
+CLASSE_PADRAO = 7
+
+UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf", "momento": "tf·m",
+            "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
+
+FORA_DA_FATIA = ("blocos", "sapatas", "vigas_alavanca", "muros", "cortinas", "escadas", "cargas_cobertura",
+                 "impactos_pilar", "cargas_reservatorio", "aberturas", "furos_viga", "alinhamentos_alvenaria")
+
+
+def _cm(v: float) -> float:
+    return round(float(v) * CM, 4)
+
+
+def _xy(p) -> list[float]:
+    return [_cm(p[0]), _cm(p[1])]
+
+
+def _tf(v: float) -> float:
+    return round(float(v) / KN_POR_TF, 6)
+
+
+def nome_do_caso(edificio, carga) -> str:
+    """«G», «Q» ou o nome do caso do usuário (D-460); id desconhecido cai no padrão da natureza."""
+    caso = caso_da_carga(edificio, carga)
+    if not caso.id:
+        return "G" if caso.natureza == NATUREZAS_CARGA[0] else "Q"
+    return caso.nome
+
+
+class _Parcela:
+    """Parcela de uma carga pontual (D-462) no formato que `caso_da_carga` lê."""
+    def __init__(self, caso: str, natureza: str):
+        self.caso, self.natureza = caso, natureza
+
+
+def ponto_interno(poligono) -> tuple[float, float]:
+    """Ponto no interior do polígono simples: o centroide quando ele cai dentro; senão, o meio do maior intervalo
+    interno de uma horizontal (meia altura, depois quartos e oitavos)."""
+    pts = [tuple(map(float, p)) for p in poligono]
+    c = pg.centroide(pts)
+    if pg.ponto_no_poligono(c, pts) == pg.DENTRO:
+        return c
+    ys = [p[1] for p in pts]
+    y0, y1 = min(ys), max(ys)
+    for frac in (0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875):
+        y = y0 + frac * (y1 - y0)
+        xs = sorted(x1 + (y - a) * (x2 - x1) / (b - a)
+                    for (x1, a), (x2, b) in zip(pts, pts[1:] + pts[:1]) if (a > y) != (b > y))
+        pares = [(xs[k], xs[k + 1]) for k in range(0, len(xs) - 1, 2)]
+        if pares:
+            xa, xb = max(pares, key=lambda par: par[1] - par[0])
+            p = ((xa + xb) / 2, y)
+            if pg.ponto_no_poligono(p, pts) == pg.DENTRO:
+                return p
+    raise ValueError("polígono sem interior")
+
+
+def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+    vigas = []
+    nome_viga = {v.id: v.nome for v in pav.vigas}
+    for v in pav.vigas:
+        eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
+        if v.dfs_fim is not None:
+            avisos.append(f"{pav.nome}, {v.nome}: viga inclinada sai horizontal, com o DFS do início")
+        # D-798 (T.4f2): seção e DFS de cada trecho vão na chave «trechos» (um por segmento do eixo, cm); a ponte
+        # lança a viga com a seção e o DFS da viga e avisa os trechos a alterar à mão («Alterar trecho» do TQS) até a
+        # API do trecho ser conferida no TQS (D-798)
+        trechos = []
+        if tem_desnivel_por_trecho(v) or getattr(v, "secoes_trecho", None):
+            from estructo.modelo.elementos import dfs_do_trecho
+            por = {t["trecho"]: t for t in v.secoes_trecho or [] if isinstance(t, dict) and "trecho" in t}
+            for i in range(max(len(v.pontos) - 1, 1)):
+                t = por.get(i, {})
+                trechos.append({"trecho": i, "b": _cm(float(t.get("b", v.b))), "h": _cm(float(t.get("h", v.h))),
+                                "dfs": _cm(dfs_do_trecho(v, i))})
+            avisos.append(f"{pav.nome}, {v.nome}: seção/desnível por trecho vai na ida, mas a ponte lança a viga "
+                          f"com {_cm(v.b):g}/{_cm(v.h):g} e DFS {_cm(v.dfs):g} cm; alterar os trechos no TQS")
+        cargas = []
+        for c in v.cargas:
+            cargas.append({"caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
+                           "trecho": None if c.trecho is None else [_cm(c.trecho[0]), _cm(c.trecho[1])]})
+        vigas.append({"nome": v.nome, "pontos": [_xy(p) for p in eixo], "b": _cm(v.b), "h": _cm(v.h),
+                      "dfs": _cm(v.dfs), "nivel_auxiliar": v.nivel_auxiliar, "trabalho": v.trabalho,
+                      "sem_peso_proprio": v.sem_peso_proprio, "cargas": cargas,
+                      # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
+                      "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
+                      **({"trechos": trechos} if trechos else {})})
+    lajes, cargas_planta = [], []
+    for laje in pav.lajes:
+        if len(laje.contorno) < 3:
+            avisos.append(f"{pav.nome}, {laje.nome}: laje sem contorno fica fora")
+            continue
+        nervura = _nervura(laje) if laje.tipo == "Nervurada" and laje.nervura is not None else None
+        if nervura is not None:
+            _vazios_fora_dos_pilares(edificio, pav, laje, nervura, avisos)
+        if laje.tipo == "Treliçada" and laje.nervura is not None:
+            nervura = _trelicada(edificio, pav, laje, avisos)           # blocos já recortados nos pilares
+        if laje.tipo != "Maciça" and nervura is None:
+            avisos.append(f"{pav.nome}, {laje.nome}: laje {laje.tipo.lower()} sai como maciça de {_cm(laje.espessura):g} cm")
+        por_caso: dict[str, float] = {}
+        for c in laje.cargas:
+            caso = nome_do_caso(edificio, c)
+            if c.regiao:
+                cargas_planta.append({"tipo": "area", "caso": caso, "valor": _tf(c.valor),
+                                      "poligono": [_xy(p) for p in c.regiao]})
+            else:
+                por_caso[caso] = round(por_caso.get(caso, 0.0) + _tf(c.valor), 6)
+        for c in laje.cargas_lineares:
+            cargas_planta.append({"tipo": "linear", "caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
+                                  "pontos": [_xy(p) for p in c.pontos]})
+        lajes.append({"nome": laje.nome, "tipo": laje.tipo, "ponto": _xy(ponto_interno(laje.contorno)),
+                      "contorno": [_xy(p) for p in laje.contorno], "espessura": _cm(laje.espessura),
+                      "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso,
+                      # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
+                      "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
+                      **({"nervura": nervura} if nervura is not None else {})})
+    for c in pav.cargas_pontuais:
+        for natureza, valores in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
+            if not any(abs(x) > 0 for x in valores):
+                continue
+            nome = nome_do_caso(edificio, _Parcela(c.caso(natureza), natureza))
+            cargas_planta.append({"tipo": "concentrada", "caso": nome, "nome": c.nome, "ponto": _xy(c.ponto),
+                                  "fx": _tf(valores[0]), "fy": _tf(valores[1]), "fz": _tf(valores[2]),
+                                  "mx": _tf(valores[3]), "my": _tf(valores[4])})
+    for lista in FORA_DA_FATIA:
+        n = len(getattr(pav, lista, ()) or ())
+        if n:
+            avisos.append(f"{pav.nome}: {n} {lista.replace('_', ' ')} fora desta fatia da ida")
+    return {"nome": pav.nome, "tipo": pav.tipo, "classe": CLASSES.get(pav.tipo, CLASSE_PADRAO),
+            "pe_direito": round(float(pav.pe_direito), 4), "repeticoes": int(pav.repeticoes),
+            "cota": round(float(pav.cota), 4),
+            "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
+            "vigas": vigas, "lajes": lajes, "cargas": cargas_planta}
+
+
+def _nervura(laje) -> dict[str, Any]:
+    """Nervura da laje nas medidas do NERV do TQS (cm), o inverso de `importar_ldf._nervura` (D-99): por direção do
+    TQS, nervura embaixo LN, vazio médio DN e nervura em cima LS. As medidas X do TQS (ao longo de x) são das
+    nervuras que correm em y, os campos `_y` da fôrma; as Y, dos campos `_x`. Intereixo e = DN + (LN + LS)/2,
+    LN = e − vazio embaixo, LS = e − vazio em cima. Capa e altura em cm, enchimento em tf/m³ (hipótese da D-99), ângulo
+    da fôrma em graus. Vazios pelo centro com as larguras médias (inteiro: DN de cada direção) e capitéis (polígonos)."""
+    n = laje.nervura
+    f = n.forma
+
+    def direcao(e, inf, sup):
+        if not e > 0:
+            return [0.0, 0.0, 0.0]
+        ln, ls = e - inf, e - sup
+        return [_cm(ln), _cm(e - (ln + ls) / 2), _cm(ls)]
+    x = direcao(f.intereixo_y, f.vazio_inferior_y, f.vazio_superior_y)
+    y = direcao(f.intereixo_x, f.vazio_inferior_x, f.vazio_superior_x)
+    vazios = [{"centro": _xy(v.centro), "dx": _cm(v.medida_x) if v.medida_x else x[1],
+               "dy": _cm(v.medida_y) if v.medida_y else y[1]} for v in n.vazios]
+    return {"capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": round(float(n.angulo), 6),
+            "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "x": x, "y": y, "forma": f.nome,
+            "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3]}
+
+
+# S.5d (rodada de 30/11/2026, EST-CT-D4-P3-TREL): enchimentos de laje treliçada do ENCHTRE.DAT do modelo-padrão do
+# TQS V26 conferidos na rodada, por (fabricante, bloco, altura, largura, comprimento) em cm. O TQS tira o peso do
+# enchimento do catálogo (o do Estructo é ignorado) e a laje só é discretizada em grelha com as fôrmas (VNERV) lançadas.
+ENCHIMENTOS_TRELICADA_TQS = (
+    ("EPS LEV Unidirecional", "H12/33/120", 12.0, 33.0, 120.0),
+)
+
+
+def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
+    """Laje treliçada unidirecional nas medidas do TQS (cm), S.5d. Na referência lançada à mão no TQS (rodada de
+    30/11/2026) a vigota é a nervura de largura LNX = intereixo − largura do bloco, DNX = largura do bloco, LSX = 0 e a
+    direção transversal zerada; o enchimento vem do ENCHTRE.DAT (escolhido pela altura e pela largura do bloco, que no
+    Estructo é o vazio de cima) e cada bloco é uma fôrma (VNERV) com as medidas em eixos da laje: `dx` ao longo da
+    vigota (comprimento do bloco, a última peça cortada) e `dy` a largura. Os blocos saem em fileiras ao longo da
+    vigota, com a sobra dividida nas duas bordas, no vão entre as faces das vigas do contorno; a peça que invade pilar é
+    recortada. Só vigota a 0° ou 90° e contorno retangular nesta fatia: fora disso, sai como maciça, com aviso."""
+    n = laje.nervura
+    f = n.forma
+    e, larg = f.intereixo_x, f.vazio_superior_x                               # m
+    ang = float(n.angulo) % 180.0                                              # graus (NervuraLaje)
+    ang = 0 if min(ang, 180.0 - ang) < 1e-6 else 90 if abs(ang - 90.0) < 1e-6 else None
+    if ang is None:
+        avisos.append(f"{pav.nome}, {laje.nome}: treliçada com vigota a {float(n.angulo):g}° (só 0° ou 90° nesta "
+                      f"fatia da ponte)")
+        return None
+    xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    if abs(abs(pg.area(laje.contorno)) - (x1 - x0) * (y1 - y0)) > 1e-4:
+        avisos.append(f"{pav.nome}, {laje.nome}: treliçada de contorno não retangular (só retângulo nesta fatia da "
+                      f"ponte)")
+        return None
+    cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
+                if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)
+    if cat is None or not e > larg:
+        avisos.append(f"{pav.nome}, {laje.nome}: treliçada h {_cm(f.altura):g} com bloco de {_cm(larg):g} cm sem "
+                      f"enchimento conferido no ENCHTRE.DAT do TQS")
+        return None
+    fab, bloco, _, larg_cm, comp_cm = cat
+    # vão livre: o retângulo da laje recuado de meia largura da viga que corre em cada lado
+    tol = 1e-3
+    recuo = [0.0, 0.0, 0.0, 0.0]                                                  # x0, y0, x1, y1
+    for v in pav.vigas:
+        for a, b in zip(v.pontos, v.pontos[1:]):
+            if abs(a[1] - b[1]) < tol and min(a[0], b[0]) < x1 - tol and max(a[0], b[0]) > x0 + tol:
+                for k, yy in ((1, y0), (3, y1)):
+                    if abs(a[1] - yy) < tol:
+                        recuo[k] = max(recuo[k], v.b / 2)
+            if abs(a[0] - b[0]) < tol and min(a[1], b[1]) < y1 - tol and max(a[1], b[1]) > y0 + tol:
+                for k, xx in ((0, x0), (2, x1)):
+                    if abs(a[0] - xx) < tol:
+                        recuo[k] = max(recuo[k], v.b / 2)
+    vao = (_cm(x0 + recuo[0]), _cm(y0 + recuo[1]), _cm(x1 - recuo[2]), _cm(y1 - recuo[3]))
+    pilares = []
+    for p in edificio.pilares:
+        for lc in p.lances:
+            if lc.pavimento_id == pav.id:
+                c = solidos.contorno_do_pilar(p, lc)
+                pilares.append((_cm(min(q[0] for q in c)), _cm(min(q[1] for q in c)),
+                                _cm(max(q[0] for q in c)), _cm(max(q[1] for q in c))))
+    ln = round(_cm(e) - larg_cm, 4)
+    vazios = [{"centro": [round(cx, 4), round(cy, 4)], "dx": round(sl, 4), "dy": round(st, 4)}
+              for cx, cy, sl, st in _blocos_trelicada(vao, ang, comp_cm, larg_cm, ln, pilares)]
+    return {"trelicada": True, "capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": float(ang),
+            "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "intereixo": _cm(e),
+            "catalogo_tqs": [fab, bloco], "x": [ln, larg_cm, 0.0], "y": [0.0, 0.0, 0.0], "forma": f.nome,
+            "vazios": vazios, "capiteis": []}
+
+
+def _blocos_trelicada(vao, ang, comp, larg, ln, pilares) -> list[tuple[float, float, float, float]]:
+    """Blocos (cx, cy, medida ao longo da vigota, largura), cm, globais. Fileiras de largura `larg` com nervura `ln`
+    entre elas e a sobra dividida nas duas bordas; peças de `comp` ao longo da vigota, a última cortada; a peça que
+    invade pilar é recortada pela face e descartada se ficar com 5 cm ou menos (rodada S.5d, 30/11/2026)."""
+    x0, y0, x1, y1 = vao
+    l0, l1, t0, t1 = (x0, x1, y0, y1) if ang == 0 else (y0, y1, x0, x1)
+
+    def cruza(a0, a1, b0, b1):
+        return a0 < b1 - 1e-6 and b0 < a1 - 1e-6
+    k = int((t1 - t0 - ln) // (larg + ln))
+    sobra = (t1 - t0) - k * larg - (k - 1) * ln
+    saida = []
+    for i in range(k):
+        a = t0 + sobra / 2 + i * (larg + ln)
+        b = a + larg
+        s = l0
+        while s < l1 - 0.5:
+            fim = min(s + comp, l1)
+            ps, pe = s, fim
+            for px0, py0, px1, py1 in pilares:
+                q0, q1, r0, r1 = (px0, px1, py0, py1) if ang == 0 else (py0, py1, px0, px1)
+                if cruza(a, b, r0, r1) and cruza(ps, pe, q0, q1):
+                    if q0 <= ps + 1e-6:
+                        ps = max(ps, q1)
+                    else:
+                        pe = min(pe, q0)
+            if pe - ps > 5.0:
+                c, t = (ps + pe) / 2, (a + b) / 2
+                saida.append((c, t, pe - ps, larg) if ang == 0 else (t, c, pe - ps, larg))
+            s = fim
+    return saida
+
+
+def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[str]) -> None:
+    """O TQS recusa fôrma que invade pilar («Esta forma está em posição inválida», e o FXEXTME para; rodada da parte 2,
+    29/11/2026: dois vazios de 50,5 cm invadiam o P10 em 0,25 cm). O vazio que toca a seção de um pilar do pavimento
+    (retângulo envolvente da seção, conservador para seção girada ou circular) sai da ida, com aviso."""
+    caixas = []
+    for p in edificio.pilares:
+        for lc in p.lances:
+            if lc.pavimento_id == pav.id:
+                c = solidos.contorno_do_pilar(p, lc)
+                caixas.append((p.nome, min(q[0] for q in c), min(q[1] for q in c),
+                               max(q[0] for q in c), max(q[1] for q in c)))
+    tol = 1e-6
+    ficam = []
+    for v in nervura["vazios"]:
+        cx, cy = v["centro"][0] / 100.0, v["centro"][1] / 100.0                 # cm → m
+        mx, my = v["dx"] / 200.0, v["dy"] / 200.0                                 # meia medida, cm → m
+        toca = [n for n, x0, y0, x1, y1 in caixas
+                if cx - mx < x1 - tol and cx + mx > x0 + tol and cy - my < y1 - tol and cy + my > y0 + tol]
+        if toca:
+            avisos.append(f"{pav.nome}, {laje.nome}: vazio em ({cx:g}; {cy:g}) toca o pilar {toca[0]} e fica fora "
+                          f"(o TQS recusa fôrma sobre pilar)")
+        else:
+            ficam.append(v)
+    nervura["vazios"] = ficam
+
+
+def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+    lances = []
+    for lc in pilar.lances:
+        planta = nomes.get(lc.pavimento_id, "")
+        if pilar.forma in ("Retangular", "Circular") and not lc.poligono:
+            b = lc.b
+            h = lc.b if pilar.forma == "Circular" else lc.h
+            cantos = solidos.retangulo_pilar(pilar.x, pilar.y, b, h, pilar.angulo, pilar.insercao)
+            centro = (sum(q[0] for q in cantos) / 4, sum(q[1] for q in cantos) / 4)
+            lances.append({"planta": planta, "secao": "C" if pilar.forma == "Circular" else "R",
+                           "b": _cm(b), "h": _cm(h), "angulo": round(math.degrees(pilar.angulo), 6),
+                           "centro": _xy(centro)})
+        else:
+            contorno = solidos.contorno_do_pilar(pilar, lc)
+            avisos.append(f"{pilar.nome} ({planta}): seção {pilar.forma.lower()} sai como polígono")
+            lances.append({"planta": planta, "secao": "P", "poligono": [_xy(p) for p in contorno],
+                           "centro": _xy(pg.centroide(contorno))})
+    if pilar.inclinado:
+        avisos.append(f"{pilar.nome}: pilar inclinado sai vertical, com a seção de cada lance")
+    return {"nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
+            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
+            "trabalho": pilar.trabalho, "lances": lances}
+
+
+def analise(projeto, edificio) -> dict[str, Any]:
+    """Tipos de análise que o TQS precisa repetir (rodadas de validação, pedido do Eng. Rodrigo em 29/11/2026): ações
+    horizontais (critério `analise_acoes_horizontais`, D-368), vento do edifício (NBR 6123, com o Ca de cada caso) e o
+    critério do P-Δ (`p_delta_aplicar`, ADR-0015)."""
+    from estructo import criterios as cr
+    from estructo.analitico import vento as av
+    horizontais = av.ligado(projeto, edificio)
+    v = edificio.vento
+    vento = None
+    if horizontais and v.informado:
+        vento = {"v0": v.v0, "s1": v.s1, "categoria": v.categoria, "classe": v.classe, "s3": v.s3,
+                 "excentricidade": v.excentricidade,
+                 "casos": [{"angulo": round(math.degrees(c.angulo), 6), "ca": c.ca,
+                            "cota_inicial": c.cota_inicial} for c in v.casos]}
+    modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    return {"acoes_horizontais": horizontais, "vento": vento, "p_delta": modo}
+
+
+def pacote(edificio, projeto=None) -> dict[str, Any]:
+    """O pacote de ida do edifício (dicionário pronto para JSON).
+
+    O TQS sempre divide a laje nas vigas que a cruzam; o Estructo deixa uma laje lançada sobre uma viga que já a
+    cruzava ficar inteira (D-510, hipótese 3: a cobertura do edifício-exemplo). Decisão do Eng. Rodrigo (cartão,
+    28/11/2026, 1ª rodada na V26): a ida divide essas lajes pela regra do próprio Estructo (`dividir_pelas_vigas`, D-510
+    hipótese 2: a parte do título fica com o nome; as outras levam o próximo título livre e as mesmas propriedades),
+    numa CÓPIA do edifício: o modelo do usuário não muda."""
+    avisos: list[str] = []
+    edificio = _com_lajes_divididas(edificio, avisos)
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    casos = [{"nome": "G", "natureza": padrao(NATUREZAS_CARGA[0]).natureza},
+             {"nome": "Q", "natureza": padrao(NATUREZAS_CARGA[1]).natureza}]
+    casos += [{"nome": c.nome, "natureza": c.natureza} for c in getattr(edificio, "casos_carga", ()) or ()]
+    plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
+    pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    return {"formato": FORMATO, "versao": VERSAO, "unidades": dict(UNIDADES),
+            "edificio": {"nome": edificio.nome, "modelo_estrutural": edificio.modelo_estrutural,
+                         "fck_vigas_lajes": edificio.fck, "fck_pilares": edificio.fck_pilares,
+                         "fck_fundacoes": edificio.fck_fundacoes, "caa": edificio.caa},
+            "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos,
+            **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
+
+
+def _com_lajes_divididas(edificio, avisos: list[str]):
+    """Cópia do edifício com as lajes cruzadas por viga já divididas (D-510); sem laje cruzada, o próprio edifício."""
+    import copy
+
+    from estructo.modelo.contorno_lajes import dividir_pelas_vigas
+    copia = None
+    for k, pav in enumerate(edificio.pavimentos):
+        if not pav.vigas or not pav.lajes:
+            continue
+        teste = copy.deepcopy(pav)
+        antes = {lj.id: lj.nome for lj in teste.lajes}
+        if not dividir_pelas_vigas(edificio, teste, [v.id for v in teste.vigas]):
+            continue
+        if copia is None:
+            copia = copy.deepcopy(edificio)
+        copia.pavimentos[k] = teste
+        divididas = sorted(nome for i, nome in antes.items()
+                           if next(lj for lj in teste.lajes if lj.id == i).contorno
+                           != next(lj for lj in pav.lajes if lj.id == i).contorno)
+        novas = sorted(lj.nome for lj in teste.lajes if lj.id not in antes)
+        avisos.append(f"{pav.nome}: laje(s) {', '.join(divididas)} cruzada(s) por viga sai(em) dividida(s), como o TQS "
+                      f"faz; partes novas {', '.join(novas)} (D-510)")
+    return edificio if copia is None else copia
+
+
+def gravar(edificio, caminho, projeto=None) -> dict[str, Any]:
+    """Grava o pacote em JSON (UTF-8) e devolve o dicionário. Nunca grava na pasta do TQS: quem chama escolhe o
+    arquivo; a montagem no TQS é outra etapa (T.11c). Com o projeto, leva também os tipos de análise (`analise`)."""
+    dados = pacote(edificio, projeto)
+    Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    return dados

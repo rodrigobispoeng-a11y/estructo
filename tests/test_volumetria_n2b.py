@@ -28,7 +28,7 @@ def ed():
 
 
 def _cotas(e):
-    return {p.nome: (p.cota, p.altura, p.repeticoes) for p in e.pavimentos}
+    return {p.nome: (p.cota, p.pe_direito, p.repeticoes) for p in e.pavimentos}
 
 
 def test_edificio_do_oraculo(ed):

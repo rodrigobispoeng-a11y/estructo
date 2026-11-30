@@ -22,7 +22,8 @@ def _montar():
     from tests.test_elementos_fisicos import _edificio
     projeto = Projeto(obra=Obra("Obra", autores=["A"]))
     ed = adicionar_edificio(projeto, _edificio())
-    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1"))
+    # liberada para obra: a tarja «projeto não liberado» (25/11/2026) tem teste próprio e não entra na cena destes
+    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1", fase="Liberado para obra"))
     hist = cm.Historico(projeto)
     s1 = _doc("S1")
     hist.executar(fl.documento_no_projeto(ed, s1))
@@ -41,6 +42,7 @@ def aba(qtbot):
     qtbot.addWidget(a)
     a.resize(1200, 800)
     a.show()
+    a.vista.confirmar_exclusao = lambda _texto: True     # 25/11/2026: a exclusão pede confirmação
     a.hist, a.s1, a.ed = hist, s1, ed
     return a
 
@@ -54,7 +56,7 @@ def test_inserir_selecionar_arrastar_escala_e_apagar(aba, qtbot):
     assert vista.vista_em(QPointF(45.0, 574.0)) == v.id and vista.vista_em(QPointF(400.0, 300.0)) == ""
     # arrastar: pressionar dentro, mover, soltar
     vista.pressionar(QPointF(45.0, 574.0), QPointF(100, 100))
-    vista.arrastar(QPointF(145.0, 524.0), QPointF(300, 200))
+    vista.arrastar_vista(QPointF(145.0, 524.0), QPointF(300, 200))
     vista.soltar(QPointF(145.0, 524.0))
     assert vista.vistas()[0].posicao == pytest.approx((135.0, 504.0))
     aba.hist.desfazer()
@@ -83,7 +85,7 @@ def test_desenha_carimbo_reservas_e_documento(aba):
     aba.inserir_documento()
     textos = {i.text() for i in aba.vista.cena.items() if isinstance(i, QGraphicsSimpleTextItem)}
     # P.7m5: no carimbo do escritório a folha sai como «001» (número da folha com três dígitos, referência 004)
-    assert {"EST-GER-01", "001", "Notas (reservado)", "S1 1:50"} <= textos
+    assert {"EST-LO-GER-01", "001", "Notas (reservado)", "S1 1:50"} <= textos
     from PySide6.QtWidgets import QGraphicsItemGroup
     grupos = [i for i in aba.vista.cena.items() if isinstance(i, QGraphicsItemGroup)]
     r = grupos[0].sceneBoundingRect()                     # P.7c2: o DXF da vista; a linha de (0, 0) a (2, 1) m a 1:50

@@ -62,6 +62,10 @@ class ResultadoPilar:
     dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
     localizados: object = None      # pilar_parede.DispensaLocalizados do pilar-parede do modelo (U.11a2)
     faixas: tuple = ()              # pilar_parede.DemandaFaixa verificadas no arranjo (U.11b2b2)
+    # R.1 (28/11/2026, relatório de pilares): λx = ℓe,x/ix e λy = ℓe,y/iy do lance (15.8.2, os mesmos ℓe e a mesma seção
+    # bruta da análise de 2ª ordem, `secoes_lance.analisar_lance_pilar_padrao`) e o método de 2ª ordem local usado
+    esbeltez: tuple = ()            # (λx, λy)
+    metodo: str = ""                # chave de `METODOS_2A_ORDEM`
 
     @property
     def pendencias(self) -> list[str]:
@@ -158,10 +162,46 @@ def calcular(d: DadosPilar) -> ResultadoPilar:
     return dimensionar_lance(d, lance, esf)
 
 
+METODO_GERAL = "geral"
+# rótulos do relatório de pilares (R.1): o pilar-padrão da 15.8.3.3 na seção retangular (método escolhido nos critérios)
+# e o método geral da 15.8.3.2 nas seções L, U, vazada e circular (D-302)
+METODOS_2A_ORDEM = {"curvatura": "Pilar-padrão com curvatura aproximada (15.8.3.3.2)",
+                    "kappa_iterativo": "Pilar-padrão com rigidez κ aproximada (15.8.3.3.3)",
+                    "kappa_direto": "Pilar-padrão com rigidez κ aproximada, cálculo direto (15.8.3.3.3)",
+                    "nm1r": "Pilar-padrão acoplado ao diagrama N-M-1/r (15.8.3.3.4)",
+                    METODO_GERAL: "Método geral (15.8.3.2)"}
+
+
+def esbeltez_do_lance(lance) -> tuple[float, float]:
+    """(λx, λy) = (ℓe,x/ix, ℓe,y/iy), i = √(I/A) da seção bruta (NBR 6118:2023, 15.8.2), com os pares da análise do
+    lance (`secoes_lance.analisar_lance_pilar_padrao`: ℓe,x com Ixx, ℓe,y com Iyy)."""
+    from estructo.pilares.secoes_lance import _propriedades
+    a, ixx, iyy, _hy, _hx = _propriedades(lance.secao)
+    return lance.le_x / math.sqrt(ixx / a), lance.le_y / math.sqrt(iyy / a)
+
+
 def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
     """O mesmo cálculo com o lance (`contrato.LancePilar`, seção sem rotação) e os `EsforcoPilar` dados, já nos eixos
     da seção (U.10b2i: lances do modelo, várias combinações). De `d` saem a forma, as dimensões, o fck, o cobrimento,
-    o estribo, o método e as opções; os esforços de `d` não entram."""
+    o estribo, o método e as opções; os esforços de `d` não entram. O resultado leva λx, λy e o método de 2ª ordem
+    usado (relatório de pilares, R.1)."""
+    from dataclasses import replace
+
+    if d.forma == "circular":
+        r, metodo = _calcular_circular(d, lance, esf), METODO_GERAL
+    elif d.forma != "retangular":
+        r, metodo = _calcular_poligonal(d, lance, esf), METODO_GERAL
+    else:
+        r, metodo = _calcular_retangular(d, lance, esf), d.metodo
+    try:
+        esb = esbeltez_do_lance(lance)
+    except (AttributeError, ValueError, ZeroDivisionError):
+        esb = ()
+    return replace(r, esbeltez=esb, metodo=metodo)
+
+
+def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
+    """Seção retangular: arranjo pelo pilar-padrão (`arranjos.menor_arranjo`) com o método de `d`."""
     from dataclasses import replace
 
     from estructo.pilares.arranjos import menor_arranjo
@@ -174,19 +214,15 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
         solicitacoes_transversais,
     )
 
-    if d.forma == "circular":
-        return _calcular_circular(d, lance, esf)
-    if d.forma != "retangular":
-        return _calcular_poligonal(d, lance, esf)
     dim = verificar_dimensoes(min(d.b, d.h), d.b * d.h)         # 13.2.3: recusa abaixo de 14 cm ou de 360 cm²
     g = dim.gama_n
     o = d.opcoes
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
-    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
+    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None, anterior=None):
         escolha = menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
                                 torcao=torcao, gama_n=g, aceita=d.restricao, aceita_secao=d.restricao_secao,
-                                **o.kw_arranjo())
+                                anterior=anterior, **o.kw_arranjo())
         # γn também nas cortantes, na torção e no N do Vc (os momentos das seções já vêm majorados)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
@@ -212,7 +248,7 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
             a_e, (ex, ey) = _exigida(t)
             a_u, (lx, ly) = torcao.get(k, (0.0, (0.0, 0.0)))
             torcao[k] = (max(a_e, a_u), (max(lx, ex), max(ly, ey)))
-        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao)
+        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao, anterior=escolha)   # PG.20
     phi_l = escolha.arranjo.bitola_max_mm         # d e φt ≥ φℓ/4 com a maior; s ≤ 12φℓ com a menor (U.10b2b)
     estribo = estribo_18_4_3(phi_l, min(d.b, d.h), phi_t_mm=phi_t, phi_long_min_mm=escolha.arranjo.bitola_min_mm)
     # cortante em x: plano x-z, altura b, largura h, momento My; em y: plano y-z, altura h, largura b, momento Mx.
@@ -345,7 +381,10 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
         escolha = menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
                                           estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
                                           fator_vertice=o.fator_vertice, gama_n=g, catalogo=cat, circular=True,
-                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao)
+                                          m1d_min_coef=o.m1d_min_coef, aceita=d.restricao, aceita_secao=d.restricao_secao,
+                                          pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d,
+                                                         "altera_mb_tqs": o.altera_mb_tqs}
+                                                        if o.circular_curvatura else None))
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo

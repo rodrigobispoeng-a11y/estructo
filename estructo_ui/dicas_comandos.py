@@ -6,6 +6,7 @@ from __future__ import annotations
 
 ESC = "Esc cancela."
 DICAS = {
+    "comando.modificar": "Encerra o comando em andamento e volta ao Selecionar.",
     "colocar.viga.entre_pilares": "Selecione os dois pilares (Shift soma) e tecle Enter: a viga liga os eixos deles. "
                                   "Esc cancela.",
     "desenho.cota_parametrica": "Liga e desliga a cota paramétrica: ligada, a cota que pega um vértice de pilar ou de "
@@ -69,6 +70,8 @@ DICAS = {
                                   "Enter ou o botão direito; a janela pede o tipo e as dimensões. " + ESC,
     "fundacoes.sapata": "Defina a sapata na janela (tipo, abas ou B × L, lado da divisa, h1/h0) e Aplique; depois "
                         "selecione o pilar (ou os pilares da associada) e tecle Enter ou o botão direito. " + ESC,
+    "fundacoes.sapata_corrida": "Defina a parede (largura e carga), o solo e a altura na janela e Aplique; depois clique "
+                                "os pontos do eixo da parede e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.viga_alavanca": "Defina a seção na janela e Aplique; depois selecione a sapata de divisa e o equilíbrio "
                                "(outra sapata ou um pilar) e tecle Enter ou o botão direito. " + ESC,
     "fundacoes.calcular_bloco": "Selecione um bloco na planta: a janela pede os esforços por pilar e abre o "
@@ -80,7 +83,8 @@ DICAS = {
     "geotecnia.cortina_estacas": "Clique os pontos do eixo das estacas (solo contido à esquerda do sentido); Enter ou o "
                                  "botão direito concluem, U desfaz o ponto. Tipologia, Ø e espaçamento no painel. " + ESC,
     "geotecnia.verificar": "Selecione um muro de arrimo na planta: a janela calcula a estabilidade e o "
-                           "dimensionamento em cada etapa, com o arranjo adotado e os avisos.",
+                           "dimensionamento em cada etapa, com o arranjo adotado e os avisos. Com uma cortina de "
+                           "estacas: a ficha, a armadura das estacas e as verificações por trecho.",
     "fundacoes.calcular_sapata": "Selecione uma sapata na planta: a janela pede os esforços por pilar e mostra o "
                                  "solo, a flexão, o cortante, a punção e os avisos.",
     "modelagem.laje": "Clique dentro de um vazio fechado por vigas e confirme (Enter); depois clique onde vai o título. "
@@ -106,14 +110,29 @@ DICAS = {
 
 def dica(comando, extras: dict[str, str] | None = None) -> str:
     """A dica do comando: a escrita para ele, a das anotações (`extras`) ou a geral pelo tipo."""
-    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id)
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    from estructo_ui.dicas_em_construcao import DICAS_EM_CONSTRUCAO, DICAS_ETAPAS, DICAS_GERAIS
+    texto = (DICAS.get(comando.id) or (extras or {}).get(comando.id) or DICAS_BOTOES.get(comando.id)
+             or DICAS_GERAIS.get(comando.id) or DICAS_ETAPAS.get(comando.id) or DICAS_EM_CONSTRUCAO.get(comando.id))
     if texto:
         return texto
+    # IU.5: comando sem explicação própria (o teste test_ajuda_f1_iu5 barra comando novo sem ela)
     onde = f" (em {comando.caminho})" if getattr(comando, "caminho", "") else ""
     if comando.id.startswith("etapa."):
         return f"Vai para a etapa {comando.rotulo}: a ribbon mostra as abas dela."
-    if any(p in comando.id for p in ("processar", "dimensionar", "detalhar", "regerar", "verificar")):
-        return f"Executa {comando.rotulo.lower()}{onde} no edifício aberto; o andamento e os avisos aparecem na barra " \
-               "de estado e em Ocorrências."
-    return f"Abre {comando.rotulo}{onde}: preencha ou confira os campos e confirme com OK (Esc ou Cancelar fecha sem " \
-           "mudar nada)."
+    return f"{comando.rotulo}{onde}."
+
+
+def dica_rica(comando, atalho: str = "", extras: dict[str, str] | None = None) -> str:
+    """Dica do botão (pedido do Eng. Rodrigo, 27/11/2026, «aprimore os ícones, botões e explicações»): o nome em
+    negrito com o atalho, o que o comando faz e onde ele mora (etapa › aba › grupo), como no Revit e no Office."""
+    from html import escape
+
+    from estructo_ui.tema import CORES
+    cinza = CORES.texto_secundario
+    rotulo = escape(comando.rotulo.replace("\n", " "))
+    tecla = f" <span style='color:{cinza}'>({escape(atalho)})</span>" if atalho else ""
+    caminho = getattr(comando, "caminho", "")
+    onde = f"<br><span style='color:{cinza}'>{escape(caminho)}</span>" if caminho else ""
+    return (f"<p style='white-space:pre-wrap; max-width:360px'><b>{rotulo}</b>{tecla}<br>"
+            f"{escape(dica(comando, extras))}{onde}</p>")

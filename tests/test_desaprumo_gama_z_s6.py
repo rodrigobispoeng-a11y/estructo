@@ -65,9 +65,10 @@ def test_parametros_do_edificio():
                                                   Pavimento("Tipo", 3.0, 3.0, "Tipo"),
                                                   Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
     f, t, c = ed.pavimentos
-    ed.pilares += [el.Pilar("P1", nasce_pavimento_id=f.id, morre_pavimento_id=t.id),      # vai até a Cobertura
-                   el.Pilar("P2", nasce_pavimento_id=f.id, morre_pavimento_id=t.id),
-                   el.Pilar("P3", nasce_pavimento_id=t.id, morre_pavimento_id=t.id)]      # nasce no Tipo: não conta
+    # D-590: morre = planta a que o último lance chega
+    ed.pilares += [el.Pilar("P1", nasce_pavimento_id=f.id, morre_pavimento_id=c.id),      # vai até a Cobertura
+                   el.Pilar("P2", nasce_pavimento_id=f.id, morre_pavimento_id=c.id),
+                   el.Pilar("P3", nasce_pavimento_id=t.id, morre_pavimento_id=c.id)]      # nasce no Tipo: não conta
     assert dp.parametros_do_edificio(ed) == (6.0, 2)
 
 
@@ -126,13 +127,19 @@ def test_nao_aplicavel_e_acima_de_1_3():
     assert g.valor is None and any("S6-GAMA-Z-INSTAVEL" in a for a in g.avisos)
 
 
-def test_pavimentos_e_conjunto_misto_de_servico_recusado():
+def test_pavimentos_e_conjunto_misto_de_servico_no_modelo_iv():
+    """A combinação de serviço com os dois conjuntos do Modelo IV (ELU_vertical e ELU_horizontal) era recusada; desde a
+    D-374 (29/11/2026, com o vento ligado no padrão, D-368) ela soma os dois, como a de ELU (D-191), com o aviso.
+    Oráculo: a reação combinada é 1,0·R(Permanente) + 1,0·R(Desaprumo 0°), componente a componente."""
     s, _mapa = _caso(100.0)
     r = cm.resolver_casos(s)
     c = cm.CombinacaoAnalise("ELU1", cb.ELU, (("Permanente", 1.4), ("Desaprumo 0°", 1.4)))
     assert any("S6-GAMA-Z-PAVIMENTOS" in a for a in dp.gama_z(s, r, c, pavimentos=2).avisos)
-    with pytest.raises(ValueError, match="conjuntos de rigidez"):
-        cm.combinar(r, cm.CombinacaoAnalise("CAR", cb.CARACTERISTICA, (("Permanente", 1.0), ("Desaprumo 0°", 1.0))))
+    car = cm.combinar(r, cm.CombinacaoAnalise("CAR", cb.CARACTERISTICA, (("Permanente", 1.0), ("Desaprumo 0°", 1.0))))
+    assert any(a.startswith("G06-MODELO-IV") for a in car.avisos)
+    for no, v in car.reacoes.items():
+        esperado = [a + b for a, b in zip(r["Permanente"].reacoes[no], r["Desaprumo 0°"].reacoes[no])]
+        assert v == pytest.approx(esperado, abs=1e-9)
 
 
 def test_balanco_isolado_e_criterio_das_prumadas():
@@ -144,8 +151,8 @@ def test_balanco_isolado_e_criterio_das_prumadas():
     ed = Edificio("E", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Tipo", 3.0, 3.0, "Tipo"),
                                                   Pavimento("Cobertura", 9.0, 3.0, "Cobertura")])
-    f, t, _c = ed.pavimentos
-    ed.pilares += [el.Pilar(f"P{k}", nasce_pavimento_id=f.id, morre_pavimento_id=t.id) for k in range(4)]
+    f, t, c = ed.pavimentos
+    ed.pilares += [el.Pilar(f"P{k}", nasce_pavimento_id=f.id, morre_pavimento_id=c.id) for k in range(4)]   # D-590
     t.vigas.append(el.Viga("V1", pontos=[(0.0, 0.0), (4.0, 0.0)]))
     proj = Projeto(edificios=[ed])
     th, texto = dp.theta_do_projeto(proj, ed)

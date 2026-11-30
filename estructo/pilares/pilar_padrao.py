@@ -4,6 +4,7 @@ Momento total máximo no lance, por direção, a partir do momento de 1ª ordem 
 método recusa, com a razão, o caso fora do domínio de validade da norma (D-220): λ ≤ 90, seção constante e
 armadura simétrica e constante; o κ aproximado exige ainda seção retangular. Unidades: kN, m, kN·m; fcd, como
 tensão de cálculo, em kPa (como no núcleo de seção).
+Matriz normativa (VI.2): NBR 6118:2023, itens 15.8.3.3.2 e 15.8.3.3.3.
 """
 from __future__ import annotations
 

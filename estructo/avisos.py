@@ -22,6 +22,7 @@ GRAVIDADES = (ERRO_GRAVE, ERRO, AVISO)          # em ordem: a lista da Central s
 CONSISTENCIA, ANALISE, LAJES, VIGAS, PILARES, FUNDACOES, ESCADAS, MUROS = (
     "consistência", "análise", "lajes", "vigas", "pilares", "fundações", "escadas", "muros")
 SAPATAS = "sapatas"                              # P.6i3d5a: fundações em sapata (os blocos são FUNDACOES)
+TQS = "importação do TQS"                        # T.6b: armadura importada × tabela de ferros do TQS
 
 
 @dataclass(frozen=True)
@@ -183,11 +184,14 @@ def _cm(v: float) -> str:
 
 # --- P.13c: a Central montada pelo Processar ------------------------------------------------------------------------
 ENCHIMENTOS = "enchimentos"
+DETALHES = "detalhes"           # conferência adotada × calculada dos detalhes editados (22/11/2026)
 # frentes que só olham o modelo (entram sempre) e frentes que dependem do resultado do cálculo (entram quando o
 # processamento traz o resultado delas). Função por caminho: a frente que ainda não chegou à main fica de fora.
 FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia"),
                      (ESCADAS, "estructo.avisos", "avisos_das_escadas"),
-                     (ENCHIMENTOS, "estructo.modelo.enchimentos", "avisos_de_enchimentos"))
+                     (ENCHIMENTOS, "estructo.modelo.enchimentos", "avisos_de_enchimentos"),
+                     (DETALHES, "estructo.aplicacoes.conferencia_armadura", "avisos_de_detalhes"),
+                     (TQS, "estructo.tqs.conferencia", "avisos_da_tabela"))
 FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (PILARES, "estructo.pilares.avisos", "avisos_de_pilares"),
                          (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),

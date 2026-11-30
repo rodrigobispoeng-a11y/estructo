@@ -30,7 +30,7 @@ def _modelo(forma="Retangular", b=0.20, h=0.50, abas=None, canto="Canto 1", angu
         for lc in p.lances:
             el.definir_abas(p, lc, abas)
     p.angulo = angulo
-    return ed, p, fund
+    return ed, p, ed.pavimentos[1]          # D-590: o lance (0–3 m) fica na planta a que chega, a Cobertura
 
 
 def _esforcos(pid, planta, n=600.0, mx=0.0, my=0.0, vx=0.0, vy=0.0, comb="C1"):
@@ -119,7 +119,7 @@ def test_pilar_em_l_do_modelo_com_duas_combinacoes_e_avisos():
     assert r.escolha.arranjo == esperado.escolha.arranjo
     assert {v.secao.combinacao for v in r.escolha.resultado.verificadas} == {"C1", "C2"}
     linhas = avisos_de_pilares(None, ed, {**res, (p.id, fund.id + "#2"): ValueError("teste")})
-    assert any("P1 (Fundação #2): lance não dimensionado (teste)" in a.mensagem for a in linhas)
+    assert any("P1 (Cobertura #2): lance não dimensionado (teste)" in a.mensagem for a in linhas)   # D-590: a planta do lance
 
 
 def test_esforcos_da_analise_entram_pela_chave_do_lance():
@@ -132,6 +132,7 @@ def test_esforcos_da_analise_entram_pela_chave_do_lance():
     proj, ed2 = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed2.pavimentos[0]
     p = _pilar(ed2, "P1", 0.0, 0.0, 0.20, 0.50, fund, fund)
+    fund = ed2.pavimentos[1]                # D-590: o lance fica na planta a que chega (Cobertura)
     snap = cargas.carregar_portico(proj, ed2, portico.gerar(proj, ed2))
     rs = {"PP": ss.resolver_snapshot(snap, "PP")}
     es = cbn.esforcos_de_pilares(snap, rs, [cbn.CombinacaoAnalise("ELU1", "ELU", (("PP", 1.4),))])
@@ -143,25 +144,27 @@ def test_esforcos_da_analise_entram_pela_chave_do_lance():
 
 
 def test_ocorrencia_do_tipo_com_excecao_usa_a_secao_dela():
-    """Pavimento tipo com 2 repetições e a ocorrência 2 do pilar com 40 × 80 (exceção). À mão, peso próprio × 1,4 na
-    base de cada lance do tipo (só o próprio lance e os de cima): #2 = 1,4·25·0,32·3 = 33,6 kN; o lance #2 sai
-    dimensionado com a seção 40 × 80 (menor dimensão 0,40 m, Ac = 0,32 m²) e o #1 com 20 × 50."""
+    """Pavimento tipo com 2 repetições e o lance de cima do pilar (6–9 m) com 40 × 80 (exceção). À mão, peso próprio
+    × 1,4 na base de cada lance (só o próprio lance e os de cima): 6–9 m = 1,4·25·0,32·3 = 33,6 kN; esse lance sai
+    dimensionado com a seção 40 × 80 (menor dimensão 0,40 m, Ac = 0,32 m²) e o de 3–6 m com 20 × 50. D-590: os lances
+    ficam na ocorrência a que chegam (3–6 m no Tipo#2, 6–9 m na Cobertura)."""
     from estructo.analitico import cargas, portico
     from estructo.analitico import combinacoes as cbn
     from estructo.analitico.solver import snapshot as ss
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo"),
                          Pavimento("Cobertura", 9.0, 3.0, "Cobertura")])
     ed.pavimentos[1].repeticoes = 2
-    fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
+    fund, tipo, cob = ed.pavimentos
     p = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, tipo)
-    p.excecoes = {f"{tipo.id}#2": {"b": 0.40, "h": 0.80}}
+    # D-590: cada lance fica na ocorrência a que chega: 0–3 m no Tipo#1, 3–6 m no Tipo#2 e 6–9 m na Cobertura
+    p.excecoes = {f"{cob.id}#1": {"b": 0.40, "h": 0.80}}
     snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     rs = {"PP": ss.resolver_snapshot(snap, "PP")}
     es = cbn.esforcos_de_pilares(snap, rs, [cbn.CombinacaoAnalise("ELU1", "ELU", (("PP", 1.4),))])
-    base2 = next(e for e in es if e.lance == f"{tipo.id}#2" and e.estacao == "base")
+    base2 = next(e for e in es if e.lance == cob.id and e.estacao == "base")
     assert base2.N == pytest.approx(1.4 * 25.0 * 0.32 * 3.0, rel=1e-6)
     res = dm.dimensionar_pilares(ed, es)
-    r1, r2 = res[(p.id, f"{tipo.id}#1")], res[(p.id, f"{tipo.id}#2")]
+    r1, r2 = res[(p.id, f"{tipo.id}#2")], res[(p.id, cob.id)]
     assert r2.dimensoes.b_min == pytest.approx(0.40)
     assert r2.taxa == pytest.approx(r2.escolha.arranjo.area / 0.32)
     assert r1.dimensoes.b_min == pytest.approx(0.20) and r1.taxa == pytest.approx(r1.escolha.arranjo.area / 0.10)
@@ -194,6 +197,7 @@ def test_processar_pilares_leva_os_resultados_a_central():
     fund = ed.pavimentos[0]
     p1 = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, fund)
     p2 = _pilar(ed, "P2", 5.0, 0.0, 0.12, 0.30, fund, fund)
+    fund = ed.pavimentos[1]                 # D-590: o lance fica na planta a que chega (Cobertura)
     snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     rs = {"PP": ss.resolver_snapshot(snap, "PP")}
     combs = [cbn.CombinacaoAnalise("ELU1", "ELU", (("PP", 1.4),)),

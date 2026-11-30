@@ -82,7 +82,7 @@ def edificio_modelo():
     xs, ys = [5.0 * i for i in range(5)], [5.0 * j for j in range(3)]
     for i, x in enumerate(xs):
         for j, y in enumerate(ys):
-            p = Pilar(f"P{i}{j}", x=x, y=y, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[-2].id)
+            p = Pilar(f"P{i}{j}", x=x, y=y, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[-1].id)   # D-590: chega ao nível 6 (18 m)
             sincronizar_lances(e, p)
             for lc in p.lances:
                 lc.b, lc.h = 0.25, 0.50

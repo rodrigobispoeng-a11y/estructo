@@ -19,6 +19,7 @@ from estructo.cargas import biblioteca as bc
 from estructo.unidades import formatar_numero, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Descrição", "Valor", "Unidade", "Aplicação", "Natureza")
 TODAS = "Todas as tabelas"
@@ -71,7 +72,7 @@ class JanelaTabelaCargas(QDialog):
         coluna.addWidget(self.origem)
         self.avisos = QLabel()
         self.avisos.setWordWrap(True)
-        self.avisos.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.avisos, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.avisos)
         botoes = QHBoxLayout()
         self.botao_importar = QPushButton("Importar tabela de cargas…")
@@ -133,7 +134,7 @@ class JanelaTabelaCargas(QDialog):
         if b is None:
             self.resumo.setText("Nenhuma tabela de cargas importada. Use \"Importar tabela de cargas\" com o "
                                 "arquivo do escritório. O arquivo da "
-                                "NBR 6120 não vem com o Estructo (DUVIDAS D-09).")
+                                "NBR 6120 não vem com o Estructo.")
             self.avisos.setText("")
         else:
             nome = Path(b.arquivo).name if b.arquivo else "(sem arquivo)"

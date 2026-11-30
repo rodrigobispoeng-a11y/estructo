@@ -31,6 +31,7 @@ from typing import Iterable, Sequence
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
+from estructo.modelo.elementos import recebe_no_x  # noqa: F401  (D-991, reexportada para a planta)
 from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
                                         retangulo_pilar)
 
@@ -83,6 +84,10 @@ class Figura:
     # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem: faces com tom ("clara" ou "escura", luz de cima e da
     # esquerda) e hachura de concreto. Chanfrada: os quatro planos inclinados e a plataforma; reta: o contorno todo
     faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
+    # T.1b (D-411, D-523): viga de seção variável: a seção de cada trecho diferente da viga, como o TQS desenha
+    # («14/35» sobre o trecho, sem o nome): (posição, ângulo em graus, âncora, texto), como o título
+    # D-411/D-798: (posição, ângulo, âncora, «b/h», desnível do trecho ou None, sob a face de baixo) por trecho
+    dimensoes_trecho: tuple[tuple[Ponto, float, str, str, float | None, bool], ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -143,36 +148,41 @@ def vizinhos_do_pavimento(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_
     return saida
 
 
-def situacao_do_pilar(edificio, pilar, pavimento_id: str) -> tuple[str, object] | None:
-    """(situação, pavimento do lance mostrado) do pilar na planta; None se ele não toca o nível dela."""
-    from estructo.modelo.elementos import plantas_do_pilar
-    plantas = plantas_do_pilar(edificio, pilar)
-    ids = [p.id for p in plantas]
-    ordem = [p.id for p in _ordenados(edificio)]
-    if pavimento_id not in ordem:
+def situacao_do_pilar(edificio, pilar, pavimento_id: str) -> tuple[str, object, int] | None:
+    """(situação, planta dona do lance mostrado, ocorrência dele) do pilar na planta (na ocorrência 1); None se ele não
+    toca o nível dela. Como no TQS (D-590, 26/11/2026), o lance mostrado é o que CHEGA à planta (guardado nela); no
+    pilar que nasce no nível, o que sobe."""
+    from estructo.modelo.elementos import lances_no_nivel
+    por_id = {p.id: p for p in edificio.pavimentos}
+    if pavimento_id not in por_id:
         return None
-    i = ordem.index(pavimento_id)
-    sobe = pavimento_id in ids
-    chega = i > 0 and ordem[i - 1] in ids
-    if sobe:
-        return ("passa" if chega else "nasce"), plantas[ids.index(pavimento_id)]
-    if chega:
-        return "morre", plantas[ids.index(ordem[i - 1])]
+    chega, sobe = lances_no_nivel(edificio, pilar, pavimento_id)
+    if chega is not None:
+        return ("passa" if sobe is not None else "morre"), por_id[pavimento_id], chega.topo.indice
+    if sobe is not None:
+        return "nasce", por_id[sobe.topo.pavimento_id], sobe.topo.indice
     return None
 
 
-def _lance_que_chega(edificio, pilar, pavimento_id: str):
-    """(pilar resolvido, lance) do pavimento de baixo, na última ocorrência dele; None se não houver."""
+def _lance_resolvido(pilar, trecho):
     from estructo.modelo import pavimento_tipo as pt
-    ordem = _ordenados(edificio)
-    ids = [p.id for p in ordem]
-    i = ids.index(pavimento_id)
-    if i == 0:
+    if trecho is None:
         return None
-    baixo = ordem[i - 1]
-    p = pt.ler(pilar, baixo.id, max(int(baixo.repeticoes), 1))
-    lance = p.lance(baixo.id)
+    p = pt.ler(pilar, trecho.topo.pavimento_id, trecho.topo.indice)
+    lance = p.lance(trecho.topo.pavimento_id)
     return None if lance is None else (p, lance)
+
+
+def _lance_que_chega(edificio, pilar, pavimento_id: str):
+    """(pilar resolvido, lance) do lance que chega à planta (o dela, D-590); None se não houver."""
+    from estructo.modelo.elementos import lances_no_nivel
+    return _lance_resolvido(pilar, lances_no_nivel(edificio, pilar, pavimento_id)[0])
+
+
+def _lance_que_sobe(edificio, pilar, pavimento_id: str):
+    """(pilar resolvido, lance) do lance que sobe da planta (o da planta de cima, D-590); None se não houver."""
+    from estructo.modelo.elementos import lances_no_nivel
+    return _lance_resolvido(pilar, lances_no_nivel(edificio, pilar, pavimento_id)[1])
 
 
 def _dimensao_pilar(pilar, lance) -> str:
@@ -193,38 +203,45 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         sit = situacao_do_pilar(edificio, pilar, pavimento.id)
         if sit is None:
             continue
-        situacao, planta = sit
-        indice = 1 if situacao != "morre" else max(int(planta.repeticoes), 1)   # o lance que chega é o último
+        situacao, planta, indice = sit
         p = pt.ler(pilar, planta.id, indice)
         lance = p.lance(planta.id)
         if lance is None:
             continue
-        base = _anti_horario(contorno_do_pilar(p, lance))
+        # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
+        topo = situacao != "nasce"
+        base = _anti_horario(contorno_do_pilar(p, lance, topo=topo))
+        ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
         dimensao = _dimensao_pilar(pilar, lance)
         abaixo, superior = (), ""
         if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
-            de_baixo = _lance_que_chega(edificio, pilar, pavimento.id)
-            if de_baixo is not None:
-                pb, lb = de_baixo
-                outra = _anti_horario(contorno_do_pilar(pb, lb))
+            de_cima = _lance_que_sobe(edificio, pilar, pavimento.id)
+            if de_cima is not None:
+                pc, lc_ = de_cima
+                outra = _anti_horario(contorno_do_pilar(pc, lc_))           # a base do de cima, no nível da planta
                 if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
-                    abaixo, superior = outra, f"{dimensao} (sup)"
-                    dimensao = _dimensao_pilar(pb, lb)
+                    # o de cima hachurado por cima, o que chega (o da planta) cinza embaixo
+                    abaixo, base, p = base, outra, pc
+                    superior = f"{_dimensao_pilar(pc, lc_)} (sup)"
         pontos = base + abaixo
         posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
+        if situacao == "nasce" and getattr(p, "inclinado", False) and getattr(p, "estiramento", None):
+            # D-576: o inclinado nasce sobre outro pilar (seções sobrepostas): o título vai ao lado, no alto à direita,
+            # para não cair sobre o título do pilar de baixo
+            posicao = (max(q[0] for q in pontos), max(q[1] for q in pontos))
         desl = pilar.deslocamento_titulo
         campo = "deslocamento_titulo"
         if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
             desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
-        saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
+        saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             # alinhado ao rótulo da fundação (23h37): sem linha de chamada
                             posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
                             campo_titulo=campo,
                             deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
-                            ponto_fixo=(p.x, p.y) if p.insercao != "Centro" else None))
+                            ponto_fixo=(ix, iy) if p.insercao != "Centro" else None))
     return saida
 
 
@@ -253,7 +270,40 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         if not trechos:
             continue
         faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
+        # T.1b (D-411): trecho com seção própria desenhado com a largura dele e com a seção escrita sobre ele
+        # D-798: o trecho com desnível do topo próprio leva o desnível dele no círculo depois da seção (5º elemento,
+        # m, positivo para cima como `Figura.desnivel`; None sem círculo)
+        por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"]), float(t.get("dfs", v.dfs)))
+                      for t in (getattr(v, "secoes_trecho", None) or []) if isinstance(t, dict) and "trecho" in t}
+        dims_trecho = []
         inv = bool(getattr(v, "titulo_invertido", False))
+        validos = [i for i, (a, b) in enumerate(zip(pontos, pontos[1:])) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
+        trecho_do_titulo = (validos[0] if ponta_do_titulo(pontos, inv) == 0 else validos[-1]) if validos else -1
+        if por_trecho:
+            faixas, k = list(faixas), 0
+            for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
+                if math.hypot(b[0] - a[0], b[1] - a[1]) <= pg.TOL:
+                    continue
+                if i in por_trecho and por_trecho[i] != (float(v.b), float(v.h), float(v.dfs)) and k < len(faixas):
+                    bt, ht, dt = por_trecho[i]
+                    faixas[k] = faixa_viga(a, b, bt, v.alinhamento, v.excentricidade)
+                    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                    pos, ang, anc = rotulo_da_viga((meio, b), faixa_viga(meio, b, bt, v.alinhamento,
+                                                                         v.excentricidade))
+                    abaixo = i == trecho_do_titulo        # D-798: no trecho do título, a seção vai sob a face de baixo
+                    if abaixo:
+                        u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+                        normal = (-u[1], u[0])
+                        fx = faixa_viga(meio, b, bt, v.alinhamento, v.excentricidade)
+                        d = min((q[0] - pos[0]) * normal[0] + (q[1] - pos[1]) * normal[1] for q in fx)
+                        pos = (pos[0] + normal[0] * d, pos[1] + normal[1] * d)
+                    desn = None
+                    if abs(dt - float(v.dfs)) > pg.TOL:
+                        total = _rebaixo_total(pavimento, v) - float(v.dfs) + dt
+                        desn = -total if abs(total) > pg.TOL else None
+                    dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}", desn, abaixo))
+                k += 1
+            faixas = tuple(faixas)
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos, inv) == 0 else faixas[-1],
                                                  inv)
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
@@ -267,7 +317,8 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None,
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
-                            eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade)))
+                            eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade),
+                            dimensoes_trecho=tuple(dims_trecho)))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
@@ -281,12 +332,17 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
 TOL_FUNDO = 1e-3        # m: fundos de viga a menos de 1 mm contam como alinhados (PLA-49)
 
 
+TOL_COLINEAR = 5e-4     # m: T.4g, a ponta encostada na face de uma viga fora de esquadro (EST-ENC-CIRCULAR, 0,5 mm)
+
+
 def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO,
-                     tol: float = 1e-6) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
+                     tol: float = 1e-6, tol_colinear: float = TOL_COLINEAR) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
     """Linhas do contorno de cada viga que a planta desenha (pedido do Eng. Rodrigo de 09/11/2026, PLA-49): no encontro
     em L ou T, a linha entre duas vigas some quando as faces inferiores estão alinhadas (mesmo fundo, a menos de
     `tol_fundo`); com fundo diferente (altura ou desnível) a linha fica, mostrando o degrau. Uma aresta perde o
-    trecho que coincide com uma aresta de outra viga de mesmo fundo (colinear e sobreposto)."""
+    trecho que coincide com uma aresta de outra viga de mesmo fundo (colinear a até `tol_colinear` e sobreposto). T.4g:
+    a ponta de uma viga que encosta na face de outra fora de esquadro (V211/V212, 1,9 cm em 4,68 m) fica a até 0,5 mm
+    da face nos 12 cm da ponta; o TQS não desenha essa linha."""
     def lados(aneis):
         return [(r[k], r[(k + 1) % len(r)]) for r in aneis for k in range(len(r))]
     todos = {ident: lados(cs) for ident, cs in contornos.items()}
@@ -306,7 +362,7 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
             for c, d in outros:
                 dc = (c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]
                 dd = (d[0] - a[0]) * u[1] - (d[1] - a[1]) * u[0]
-                if abs(dc) > tol or abs(dd) > tol:
+                if abs(dc) > tol_colinear or abs(dd) > tol_colinear:
                     continue                                   # não é colinear
                 tc = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1]
                 td = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]
@@ -343,6 +399,32 @@ def _alcance(faixa: Sequence[Ponto], p: Ponto, u: Ponto, direcao: Ponto) -> floa
     if abs(u[0] * direcao[1] - u[1] * direcao[0]) < 0.1:
         return 0.0
     return max(0.0, max((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in faixa))
+
+
+def _alcance_faces(faixa: Sequence[Ponto], a2: Ponto, b2: Ponto, p: Ponto, u: Ponto, direcao: Ponto) -> float:
+    """Até onde, a partir de p e na direção u, vai a face de fora do trecho a2→b2 da outra viga: a interseção do raio
+    com as retas das faces longas da faixa dele (as paralelas ao trecho). EST-ENC-CANTOS (TQS V26, 29/11/2026): com a
+    outra viga fora de esquadro (2,7 cm em 6,70 m), a ponta para na face dela no encontro; pelos cantos da faixa inteira
+    (`_alcance`) a ponta ia até o canto do outro extremo da outra viga (2,7 cm além). Trecho quase paralelo: nada."""
+    if abs(u[0] * direcao[1] - u[1] * direcao[0]) < 0.1:
+        return 0.0
+    d = _unitario(a2, b2)
+    melhor = None
+    n = len(faixa)
+    for k in range(n):
+        c, e = faixa[k], faixa[(k + 1) % n]
+        comp = math.dist(c, e)
+        if comp <= pg.TOL or abs((e[0] - c[0]) * d[1] - (e[1] - c[1]) * d[0]) / comp > 0.01:
+            continue                                     # só as faces longas, paralelas ao trecho
+        w = ((e[0] - c[0]) / comp, (e[1] - c[1]) / comp)
+        det = u[0] * w[1] - u[1] * w[0]
+        if abs(det) < 1e-12:
+            continue
+        t = ((c[0] - p[0]) * w[1] - (c[1] - p[1]) * w[0]) / det     # p + t·u na reta da face
+        melhor = t if melhor is None else max(melhor, t)
+    if melhor is None:
+        return _alcance(faixa, p, u, direcao)
+    return max(0.0, melhor)
 
 
 ALCANCE_MAXIMO_APOIO = 1.0      # m: J.15e, até onde a ponta se estica para encostar no apoio (pilar ou viga)
@@ -396,6 +478,14 @@ def encostar_no_apoio(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto, apoio: Seq
     return tuple(saida)
 
 
+def _mais_alta(alt_x, alt_y) -> bool:
+    """A faixa de altura (fundo, topo) de x contém a de y e é maior: x é a viga mais alta do encontro."""
+    (fx, tx), (fy, ty) = alt_x, alt_y
+    x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+    y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+    return x_contem and not y_contem
+
+
 def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                              apoios: dict[str, set[str]] | None = None) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
     """Acabamento dos encontros de vigas sem pilar em planta (pedido do Eng. Rodrigo de 09/11/2026, com o recorte
@@ -404,9 +494,10 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     - canto em L (ponta com ponta) e vértice da própria polilinha: cada trecho se estica até a face de fora do outro,
       e o canto de fora fica fechado (sem o dente de b/2 × b/2);
     - os trechos da mesma viga viram um contorno só (sem linha interna nos vértices);
-    - a viga de prioridade menor perde a parte coberta pela outra: em T, a que chega para na face da que segue; no
-      L, ganha a que contém a outra em altura e, com a mesma altura, a primeira na ordem dos IDs (como no 3D,
-      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) ficam como estão;
+    - a viga de prioridade menor perde a parte coberta pela outra: em qualquer encontro ganha a que contém a outra em
+      altura (a mais alta), como a fôrma do TQS (29/11/2026); com a mesma altura, em T a que chega para na face da
+      que segue, no L e no X ganha a viga de apoio do J.2c e, sem escolha, a primeira na ordem dos IDs (como no 3D,
+      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) seguem a mesma regra da altura igual;
     - a seção dos `pilares` (contornos em planta; a planta passa só os que passam ou morrem no nível) corta as
       vigas: pilar > viga, como no 3D. Viga toda coberta fica com o desenho de antes (o recorte vazio não apaga).
 
@@ -420,7 +511,7 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             pontas[ident] = [(eixo[0], _unitario(eixo[0], eixo[1])), (eixo[-1], _unitario(eixo[-1], eixo[-2]))]
     esticadas: dict[str, list[tuple[Ponto, ...]]] = {}
     recebe: dict[str, set[str]] = {}            # id → vigas que chegam nela em T (ela ganha)
-    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) em qualquer encontro
+    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) no L e no X (no T, a que segue)
         for outro in ids:
             recebe.setdefault(outro, set()).add(ident)
     originais = {ident: _caixa_de(faixas) for ident, _e, faixas, _alt in vigas}   # pré-filtro (desempenho)
@@ -452,30 +543,38 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                     toca = [j for j, (q, _u) in enumerate(pontas.get(outro, ())) if math.dist(ponta, q) <= TOL_NO]
                     if toca:                                      # L: até a face de fora do trecho que chega
                         j = 0 if toca[0] == 0 else len(faixas2) - 1
-                        alc = _alcance(faixas2[j], ponta, u, pontas[outro][toca[0]][1])
+                        trechos2 = [(c, d) for c, d in zip(eixo2, eixo2[1:]) if math.dist(c, d) > pg.TOL]
+                        if len(trechos2) == len(faixas2):
+                            alc = _alcance_faces(faixas2[j], *trechos2[j], ponta, u, pontas[outro][toca[0]][1])
+                        else:
+                            alc = _alcance(faixas2[j], ponta, u, pontas[outro][toca[0]][1])
                         if primeiro:
                             ini = max(ini, alc)
                         else:
                             fim = max(fim, alc)
                     elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
-                        if ident not in (apoios or {}).get(outro, set()):   # sem escolha contrária (J.2c)
-                            recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
-                            # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        # T como a fôrma do TQS (29/11/2026, edifícios de teste EST-ENC-T sem edição): a mais alta fica
+                        # inteira. A que chega mais alta vai até a face de fora da que segue e a corta; senão, a que
+                        # segue recebe e a que chega para na face dela, sem depender de quem apoia em quem (J.2c). O
+                        # apoio escolhido continua valendo no cálculo (`apoios_da_viga`); só o desenho muda
+                        trechos2 = list(zip(eixo2, eixo2[1:]))
+                        j = next((t for t, (c, d) in enumerate(trechos2)
+                                  if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                        if _mais_alta(_alt, _a2):
+                            recebe.setdefault(ident, set()).add(outro)
+                            recebe.get(outro, set()).discard(ident)
                             if j is not None and j < len(faixas2):
-                                encostar.setdefault((k, primeiro), []).append(faixas2[j])
-                        else:                                     # J.2c: a que segue apoia nesta: esta atravessa
-                            trechos2 = list(zip(eixo2, eixo2[1:]))
-                            j = next((t for t, (c, d) in enumerate(trechos2)
-                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
-                            if j is not None and j < len(faixas2):
-                                alc = _alcance(faixas2[j], ponta, u, _unitario(*trechos2[j]))
+                                alc = _alcance_faces(faixas2[j], *trechos2[j], ponta, u, _unitario(*trechos2[j]))
                                 if primeiro:
                                     ini = max(ini, alc)
                                 else:
                                     fim = max(fim, alc)
+                            continue
+                        recebe.setdefault(outro, set()).add(ident)
+                        recebe.get(ident, set()).discard(outro)
+                        # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
+                        if j is not None and j < len(faixas2):
+                            encostar.setdefault((k, primeiro), []).append(faixas2[j])
             nova = _prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0))
             # J.15e: ponta apoiada em pilar (dentro dele ou a até DISTANCIA_APOIO_PILAR da seção) ou chegando em T
             # numa viga: cada canto da ponta encosta no apoio
@@ -499,17 +598,23 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     caixas = {ident: _caixa_de(cs) for ident, cs in esticadas.items()}
 
     def ganha(x: str, y: str) -> bool:
-        """x corta y no desenho."""
+        """x corta y no desenho. A viga que contém a outra em altura (a mais alta) fica inteira em qualquer encontro,
+        T, L ou X, como a fôrma do TQS (edifícios de teste EST-ENC-T e EST-ENC-CANTOS processados no TQS V26 sem
+        edição, 29/11/2026: no T em que a que chega é mais alta, o TQS a desenha inteira e corta a que segue; no L,
+        o canto fica com a mais alta, sem depender de quem apoia em quem). Com a mesma altura (ou faixas que não se
+        contêm), vale a regra de antes: no T a que segue, no L e no X o apoio do J.2c, depois a ordem dos IDs."""
+        (fx, tx), (fy, ty) = alturas[x], alturas[y]
+        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+        if x_contem != y_contem:
+            return x_contem
         if y in recebe.get(x, set()):
             return True
         if x in recebe.get(y, set()):
             return False
-        (fx, tx), (fy, ty) = alturas[x], alturas[y]
-        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
-        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
         if x_contem and y_contem:
             return posicao[x] < posicao[y]
-        return x_contem
+        return False
 
     def inteiro(c):
         return [(round(x * ESCALA), round(y * ESCALA)) for x, y in c]
@@ -529,11 +634,74 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             resultado = pc.Execute(tipo, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
         except pyclipper.ClipperException:
             continue
-        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for r in resultado]
+        if cortes:
+            resultado = _sem_lascas(resultado)
+        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for f in resultado for r in _sem_fendas(f)]
         aneis = [r for r in aneis if len(r) >= 3 and abs(pg.area_assinada(r)) > 1e-8]
         if aneis:
             saida[ident] = tuple(aneis)
     return saida
+
+
+LASCA_MAXIMA = 1e-3   # m: tira do recorte mais fina que isto (a tolerância de desenho do TQS, D-798) é descartada
+
+
+def _sem_lascas(caminhos):
+    """T.4h (EST-ENC-CANTOS, célula A): a face fora de esquadro de uma viga cruza a ponta reta da outra e o recorte
+    deixa lascas de décimos de milímetro (o triângulo entre x = −0,0596 e −0,0604 ao longo dos 19 cm da ponta) que viram
+    traços que o TQS não desenha. Abertura morfológica (encolhe e cresce de LASCA_MAXIMA/2, cantos em esquadro): some o
+    que é mais fino que LASCA_MAXIMA, o resto volta ao contorno de antes. Só quando houve recorte."""
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA
+    d = LASCA_MAXIMA / 2 * ESCALA
+    of = pyclipper.PyclipperOffset(miter_limit=50.0)
+    of.AddPaths(caminhos, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    menor = of.Execute(-d)
+    if not menor:
+        return []
+    of = pyclipper.PyclipperOffset(miter_limit=50.0)
+    of.AddPaths(menor, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    aberto = of.Execute(d)
+    # volta aos vértices de antes: cada vértice da abertura que fica a até 2 unidades de um vértice original vira ele
+    originais = [q for c in caminhos for q in c]
+    if not originais:
+        return aberto
+
+    def encaixar(p):
+        q = min(originais, key=lambda o: (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2)
+        return q if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= 4 * d * d else p
+    encaixados = [[encaixar(p) for p in c] for c in aberto]
+    if {tuple(p) for c in encaixados for p in c} == {tuple(q) for q in originais}:
+        return caminhos          # nada a tirar: mantém os anéis e a ordem do Clipper
+    return encaixados
+
+
+def _sem_fendas(anel: Sequence) -> list[list]:
+    """Separa a fenda que o Clipper deixa quando o pilar fica dentro da viga, num vértice da polilinha (a ida e a volta
+    pela mesma aresta, A→B … B→A, levando ao furo do pilar): o anel de fora sem a fenda e o furo à parte.
+    EST-ENC-CIRCULAR (TQS V26, 29/11/2026): viga 45/30 sobre pilar 19 × 30 e circular Ø30; o TQS desenha a viga
+    contínua, e a fenda aparecia como um traço atravessado na viga, do pilar até a face. Coordenadas inteiras do
+    Clipper: a comparação é exata."""
+    pilha, saida = [list(anel)], []
+    while pilha:
+        r = pilha.pop()
+        n = len(r)
+        achou = None
+        arestas = {(tuple(r[i]), tuple(r[(i + 1) % n])): i for i in range(n)}
+        for i in range(n):
+            j = arestas.get((tuple(r[(i + 1) % n]), tuple(r[i])))
+            if j is not None and j != i:
+                achou = (min(i, j), max(i, j))
+                break
+        if achou is None:
+            saida.append(r)
+            continue
+        i, j = achou                      # r[i]→r[i+1] e r[j]→r[j+1] = r[i+1]→r[i]
+        r = r[i:] + r[:i]                 # a fenda começa no índice 0: r[0]=A, r[1]=B, r[j]=B, r[j+1]=A
+        j -= i
+        pilha.append([r[0]] + r[j + 2:])  # o anel de fora, sem A→B…B→A
+        pilha.append(r[1:j])              # o furo, de B até antes de voltar a B
+    return [r for r in saida if len(r) >= 3]
 
 
 def _lado_comum(f1, f2) -> bool:
@@ -839,6 +1007,38 @@ def _figuras_muros(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+def _figuras_paredes(pavimento, camada: str) -> list[Figura]:
+    """PS.3b: parede de concreto (piscina) em planta, como a viga: a projeção (união dos trechos ± t/2,
+    `piscinas.planta_da_parede`; o anel fechado tem o vazio da piscina como furo), título e dimensão "t/H" (cm) no
+    início de leitura e o desnível do topo (−dfs). Parede inválida não desenha (a validação acusa)."""
+    from estructo.modelo import piscinas as ps
+    saida = []
+    for par in getattr(pavimento, "paredes", []):
+        try:
+            if ps.validar_parede(par, "parede"):
+                continue
+            contornos, furos = ps.planta_da_parede(par)
+            pontos = tuple((float(x), float(y)) for x, y in par.pontos)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        contornos = tuple(_anti_horario(c) for c in contornos if pg.area(c) > pg.TOL_AREA)
+        if not contornos:
+            continue
+        k = ponta_do_titulo(pontos)
+        a, b = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
+        L = math.dist(a, b)
+        h = float(par.espessura) / 2
+        nx, ny = -(b[1] - a[1]) / L * h, (b[0] - a[0]) / L * h
+        faixa = ((a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny))
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixa)
+        dfs = float(par.dfs)
+        saida.append(Figura(par.id, "Parede", par.nome, contornos, furos=tuple(furos), camada=camada, eixo=pontos,
+                            titulo=par.nome, dimensao=f"{_cm(par.espessura)}/{_cm(ps.altura_na_piscina(par, pavimento))}",
+                            desnivel=-dfs if abs(dfs) > pg.TOL else None, posicao_rotulo=posicao,
+                            angulo_rotulo=angulo, ancora_rotulo=ancora))
+    return saida
+
+
 SEGMENTOS_CIRCULO_ESTACA = 32
 
 
@@ -950,9 +1150,23 @@ def capiteis_do_pavimento(edificio, pavimento_id: str) -> list[tuple[str, tuple[
             contorno = tuple((float(x), float(y)) for x, y in capitel)
             if len(contorno) < 3 or pg.area(_anti_horario(contorno)) <= pg.TOL_AREA:
                 continue
-            saida.append((f"{laje.id}#capitel:{k}", _anti_horario(contorno), pg.centroide(contorno),
+            saida.append((f"{laje.id}#capitel:{k}", _anti_horario(contorno), _ponto_do_rotulo_do_capitel(contorno),
                           f"CAPITEL h={_cm(laje.espessura)}"))
     return saida
+
+
+def _ponto_do_rotulo_do_capitel(contorno) -> Ponto:
+    """L.10n6 (D-505): o centroide do capitel em L cai no canto de dentro (o texto ficava sobre o contorno); no capitel
+    não retangular, o meio da maior faixa dele. Retangular ou de lado inclinado: o centroide."""
+    from estructo.lajes import nervurada as nv
+    try:
+        faixas = nv.retangulos_do_capitel(contorno, "x")
+    except nv.ErroNervurada:
+        return pg.centroide(contorno)
+    if len(faixas) <= 1:
+        return pg.centroide(contorno)
+    x0, y0, x1, y1 = max(faixas, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+    return ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
 
 
 LADOS_ESTACA = 32          # Q.2b2: lados do polígono que desenha a estaca em planta (círculo inteiro)
@@ -1107,6 +1321,10 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
         # pedido de 21/11/2026 22h58: título; dimensão em planta "B/L"; "HF=altura/H0=borda" (H0 só na trapezoidal)
         lx = max(q[0] for q in s.contorno) - min(q[0] for q in s.contorno)
         ly = max(q[1] for q in s.contorno) - min(q[1] for q in s.contorno)
+        if getattr(s, "eixo_parede", None):          # corrida em L (27/11/2026): largura/comprimento do eixo
+            from estructo.fundacoes.sapatas.processamento import largura_da_corrida
+            lx = largura_da_corrida(s)
+            ly = sum(math.dist(a, b) for a, b in zip(s.eixo_parede, s.eixo_parede[1:]))
         alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if plat is not None else "")
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
                             dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,
@@ -1143,6 +1361,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
                                                                                                          "ativo")
     saida += _figuras_muros(pavimento, "ativo")         # P.6c2
+    saida += _figuras_paredes(pavimento, "ativo")       # PS.3b
     saida += _figuras_cortinas(pavimento, "ativo")      # P.6h1
     saida += _figuras_sondagens(pavimento, "ativo")     # P.17f
     saida += _figuras_blocos(pavimento, "ativo", diametros_das_estacas(edificio))   # Q.2b2
@@ -1152,6 +1371,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares
                                                  if f.contornos and f.situacao in ("passa", "morre")])
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
+    _receber_no_x(pavimento.vigas, pilares, escolhidos)                     # D-991: X sem escolha, a mais alta recebe
     # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)
     from estructo.modelo import consistencia_planta as cp
     secoes = [(f.contornos[0], cp._caixa(f.contornos[0])) for f in pilares if f.contornos and f.contornos[0]]
@@ -1174,6 +1394,27 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
              for f in vigas]
     vigas = [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos)) for f in vigas]
     return saida + vigas + pilares
+
+
+def _receber_no_x(vigas_pav, pilares: Sequence[Figura], escolhidos: dict[str, set[str]]) -> None:
+    """D-991: no cruzamento em X fora de pilar, sem escolha entre as duas vigas, a viga que `recebe_no_x` aponta entra
+    como apoio da outra em `escolhidos` (o símbolo, os vãos e a marca «*» seguem dela). Vigas iguais ficam como estão."""
+    lista = [v for v in vigas_pav if len(v.pontos) >= 2]
+    caixas = [_caixa_eixo(v.pontos) for v in lista]
+    for i, a in enumerate(lista):
+        for j in range(i + 1, len(lista)):
+            b = lista[j]
+            if not _caixas_tocam(caixas[i], caixas[j]):
+                continue
+            if b.id in escolhidos.get(a.id, ()) or a.id in escolhidos.get(b.id, ()):
+                continue
+            achado = ponto_de_encontro(a.pontos, b.pontos)
+            if achado is None or achado[1] != "X" or _no_pilar(achado[0], pilares):
+                continue
+            quem = recebe_no_x(a, b)
+            if quem is not None:
+                apoiada, recebe = (b, a) if quem == a.id else (a, b)
+                escolhidos.setdefault(apoiada.id, set()).add(recebe.id)
 
 
 def ponto_de_encontro(a: Sequence[Ponto], b: Sequence[Ponto], tol: float = 1e-3) -> tuple[Ponto, str] | None:

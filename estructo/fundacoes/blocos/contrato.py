@@ -226,6 +226,12 @@ class Bloco:
     fyk: float = 500.0                          # MPa
     cobrimento: float = 0.05                    # m (NBR 6118, 7.4; o valor vem dos critérios do edifício)
     gama: float = GAMA_CONCRETO_ARMADO          # kN/m³
+    # Q.5e: edição da treliça do B3 (`edicao_trelica.EdicaoBarra`, na ordem); vazio = a treliça automática
+    edicao_trelica: tuple = ()
+    # Q.4d (D-700): pressão do solo sobre o topo do bloco, kPa (γ do solo × altura de solo acima do topo), carga
+    # permanente que anda com o peso próprio (mesmo fator da combinação), uniforme em planta sobre o contorno todo
+    # (inclusive sob os pilares: a favor da segurança, diferença de A_pilares·γs·hs)
+    solo: float = 0.0
 
     def __post_init__(self):
         if self.altura <= 0:
@@ -241,6 +247,13 @@ class Bloco:
     @property
     def z_cabeca(self) -> float:
         return self.embutimento
+
+    @property
+    def peso_por_volume(self) -> float:
+        """kN/m³ do peso próprio com o solo sobre o topo (D-700): γ + solo/h. Uniforme em planta, a resultante e o
+        ponto de aplicação são os do peso do bloco somado ao solo; no sólido 3D o solo vira força de volume (a mesma
+        resultante, aplicada na altura toda em vez do topo; hipótese da D-700)."""
+        return self.gama + self.solo / self.altura
 
 
 def area_centroide(poligono) -> tuple[float, float, float]:
@@ -261,9 +274,10 @@ def area_centroide(poligono) -> tuple[float, float, float]:
 
 
 def peso_proprio(bloco: Bloco) -> tuple[float, float, float]:
-    """(W, x, y): peso do bloco prismático (γ·A·h) e o ponto em planta onde ele age (centroide do contorno)."""
+    """(W, x, y): peso do bloco prismático (γ·A·h) com o solo sobre o topo (D-700) e o ponto em planta onde ele age
+    (centroide do contorno)."""
     a, cx, cy = area_centroide(bloco.contorno)
-    return bloco.gama * a * bloco.altura, cx, cy
+    return bloco.peso_por_volume * a * bloco.altura, cx, cy
 
 
 @dataclass(frozen=True)
@@ -273,6 +287,18 @@ class Carregamento:
     esforcos: dict = field(default_factory=dict)   # id do pilar -> Esforcos
     com_peso_proprio: bool = True
     fator_peso_proprio: float = 1.0                 # γ do peso próprio nesta combinação
+    # Q.4d (D-700, D-206): γ do solo sobre o bloco; None = o do peso próprio. Na combinação das permanentes favoráveis
+    # (tração nas estacas) o solo sai (0), hipótese conservadora da D-206
+    fator_solo: float | None = None
+
+
+def fator_do_peso(bloco: Bloco, carga: Carregamento) -> float:
+    """Fator que multiplica o peso por volume do bloco com o solo (`peso_por_volume`) nesta combinação:
+    (γ_c·f_pp + q_s·f_solo)/(γ_c + q_s), q_s = solo/h. Sem solo, ou com o solo no mesmo fator, é o `fator_peso_proprio`."""
+    fpp = carga.fator_peso_proprio
+    fs = fpp if carga.fator_solo is None else carga.fator_solo
+    qs = bloco.solo / bloco.altura
+    return (bloco.gama * fpp + qs * fs) / (bloco.gama + qs)
 
 
 # ------------------------------------------------------------------------------------- serialização (P.7, editor)
@@ -290,4 +316,9 @@ def bloco_de_dict(d: dict) -> Bloco:
     est = tuple(Estaca(**{**e, "secao": pts(e["secao"]) if e.get("secao") else None}) for e in d["estacas"])
     pil = tuple(PilarNoBloco(p["id"], p["x"], p["y"], pts(p["poligono"]), p.get("rotacao", 0.0)) for p in d["pilares"])
     resto = {k: v for k, v in d.items() if k not in ("id", "contorno", "altura", "estacas", "pilares", "nome")}
+    if resto.get("edicao_trelica"):
+        from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+        resto["edicao_trelica"] = tuple(EdicaoBarra.de_dict(e) for e in resto["edicao_trelica"])
+    else:
+        resto.pop("edicao_trelica", None)
     return Bloco(d["id"], pts(d["contorno"]), d["altura"], est, pil, **resto)

@@ -46,7 +46,7 @@ def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: di
         plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
         pilar = el.Pilar(nome="previa")
         pilar.nasce_pavimento_id = plantas[0].id                   # como o pilar novo (janelas.elementos.novo_pilar)
-        pilar.morre_pavimento_id = (plantas[-2] if len(plantas) > 1 else plantas[0]).id
+        pilar.morre_pavimento_id = plantas[-1].id                   # chega ao nível mais alto (D-590)
         el.sincronizar_lances(edificio, pilar)
         pilar.x, pilar.y = float(pontos[0][0]), float(pontos[0][1])
         pilar.angulo = opcoes.get("angulo") or 0.0

@@ -87,3 +87,20 @@ def test_eixo_da_normal_no_limite_de_30_graus():
     assert md.eixo_da_normal((0.0, math.sin(math.radians(29.0)), math.cos(math.radians(29.0)))) == "Z"
     assert md.eixo_da_normal((0.0, math.sin(math.radians(31.0)), math.cos(math.radians(31.0)))) is None
     assert md.eixo_da_normal((0.0, -1.0, 0.0)) == "Y"
+
+
+def test_unidade_da_medicao_configuravel_cm_por_padrao():
+    # pedido de 27/11/2026: m, cm ou mm nas unidades do projeto, cm por padrão; casas que dão o milímetro
+    from estructo import unidades as un
+    from estructo.geometria.medicao3d import Medicao
+    m = Medicao("Distância", ((0.0, 0.0, 0.0), (17.477, 0.0, 0.0)))
+    try:
+        assert un.unidade_de_apresentacao("medicao") == "cm"
+        assert m.texto() == "1747,7 cm"
+        for unidade, esperado in (("mm", "17477 mm"), ("m", "17,477 m")):
+            un.definir_apresentacao(un.tabela_de_unidades("TQS", {"medicao": unidade}))
+            assert m.texto() == esperado
+        un.definir_apresentacao(un.tabela_de_unidades("TQS", {"medicao": "mm"}), {"medicao": 1})
+        assert m.texto() == "17477,0 mm"                           # casas escolhidas no projeto valem
+    finally:
+        un.definir_apresentacao()

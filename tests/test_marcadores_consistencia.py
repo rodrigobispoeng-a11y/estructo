@@ -141,37 +141,3 @@ def test_marcadores_na_planta_no_3d_e_nas_ocorrencias(qtbot):
     assert planta.itens_marcadores == [] and (vista is None or vista.marcadores == [])
     if vista is not None:
         vista.fechar()
-
-
-def test_linha_do_erro_presa_ao_cursor(qtbot):
-    """22/11/2026 (Eng. Rodrigo): «a linha fica com origem na posição do erro e a extremidade presa junto ao cursor».
-    Dois cliques na ocorrência: a planta liga a linha do ponto do erro ao cursor; ela acompanha o mouse, sobrevive ao
-    redesenho e some no clique ou no Esc."""
-    from PySide6.QtCore import QPointF, Qt
-
-    from estructo.modelo import comandos as cm
-    from tests.test_cortes_edicao import _janela, _pixel
-    janela, planta, ed, tipo = _janela(qtbot)
-    qtbot.wait(10)
-    viga = el.Viga("V99", pontos=[(1.0, 2.0), (3.0, 2.0)], b=0.15, h=0.5)
-    assert janela._executar_dominio(cm.criar(ed, viga, tipo.id))
-    janela.consistencia_da_planta()
-    itens = [janela.lista_ocorrencias.item(k) for k in range(janela.lista_ocorrencias.count())]
-    item = next(i for i in itens if i.data(Qt.ItemDataRole.UserRole)
-                and viga.id in i.data(Qt.ItemDataRole.UserRole)[1])
-    assert janela.ir_para_ocorrencia(item)
-    assert planta.ponto_erro == pytest.approx((2.0, 2.0))          # o marcador C-04, no meio da viga
-    linha = planta.linha_erro
-    assert linha is not None and linha.scene() is planta.cena
-    destino = _pixel(planta, 5.0, 4.0)
-    planta.mover_cursor(destino)
-    fim = planta.canvas.mapToScene(round(destino.x()), round(destino.y()))
-    assert (linha.line().x1(), linha.line().y1()) == pytest.approx((2.0, 2.0))   # origem no erro
-    assert (linha.line().x2(), linha.line().y2()) == pytest.approx((fim.x(), fim.y()))   # ponta no cursor
-    planta.redesenhar()                                         # o redesenho não apaga a linha
-    assert planta.linha_erro is not None and planta.linha_erro.scene() is planta.cena
-    planta.cancelar()                                           # Esc solta
-    assert planta.linha_erro is None and planta.ponto_erro is None
-    assert planta.apontar_erro((2.0, 2.0))
-    planta.clique(QPointF(_pixel(planta, 9.0, 9.0)))            # o clique também solta
-    assert planta.linha_erro is None

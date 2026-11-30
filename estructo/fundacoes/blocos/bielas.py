@@ -3,7 +3,7 @@
 B1 — Blévot e Frémy (1967), fórmulas fechadas para 2, 3 e 4 estacas com um pilar centrado (como apresentadas na
 literatura brasileira; o oráculo de bibliografia robusta com página é o Q.5a2, D-208). Nó superior a ap/4
 do centro do pilar (cada metade ou quarto do pilar leva a sua parcela), nó inferior na altura útil d:
-  2 estacas:  tg θ = d/(e/2 − ap/4);            tirante  R = Nd·(2e − ap)/(8d)
+  2 estacas:  tg θ = d/(e/2 − ap/4);            tirante  R = 1,15·Nd·(2e − ap)/(8d) (IBRACON eq. 14.67)
   3 estacas:  tg θ = d/(e·√3/3 − 0,3·ap);       radial   R' = Nd·(e·√3 − 0,9·ap)/(9d); nos lados R = R'·√3/3
   4 estacas:  tg θ = d/(e·√2/2 − ap·√2/4);      nos lados R = Nd·(2e − ap)/(16d) (diagonal R·√2)
 Tensões nas bielas (Blévot): junto ao pilar Nd/(Ap·sen²θ); junto à estaca Nd/(n·Ae·sen²θ). Limites da NBR 6118:2023,
@@ -44,10 +44,11 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.linalg import null_space
-from scipy.optimize import linprog, minimize
+from scipy.optimize import linprog, minimize, nnls
 from scipy.spatial import ConvexHull, Delaunay
 
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
+from estructo.normas import materiais_6118 as mt
 from estructo.fundacoes.blocos.geometria import dividir_secao, integrais, recortar
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio, ResultadoReacoes, rigido_6gl
 
@@ -71,7 +72,7 @@ def limites_nos(fck: float, gama_c: float = GAMA_C) -> dict:
 
 def modulo_ecs(fck: float) -> float:
     """Ecs em kPa (NBR 6118:2023, 8.2.8, agregado granítico αE = 1,0): Eci = 5600·√fck; αi = 0,8 + 0,2·fck/80 ≤ 1."""
-    return min(1.0, 0.8 + 0.2 * fck / 80.0) * 5600.0 * math.sqrt(fck) * 1000.0
+    return mt.ecs(fck) * 1000.0                     # `normas.materiais_6118` (otimização, item 5)
 
 
 # ----------------------------------------------------------------------------------------------------- B1 Blévot
@@ -88,19 +89,31 @@ class ResultadoBlevot:
     avisos: tuple[str, ...] = ()
 
 
-def blevot(n: int, Nd: float, e: float, ap: float, d: float, Ap: float, Ae: float, fck: float) -> ResultadoBlevot:
+FATOR_BLEVOT_2 = 1.15     # IBRACON v. 2 (2023), eq. 14.67, p. 398: ajuste de Blévot e Frémy (1967) aos ensaios
+
+
+def blevot(n: int, Nd: float, e: float, ap: float, d: float, Ap: float, Ae: float, fck: float,
+           ap_y: float | None = None, fator_2: float = FATOR_BLEVOT_2) -> ResultadoBlevot:
     """B1 para n = 2, 3 ou 4 estacas (fórmulas no cabeçalho); e = distância entre eixos de estacas vizinhas,
-    ap = lado do pilar quadrado equivalente, Ap e Ae áreas do pilar e de uma estaca."""
+    ap = lado do pilar na direção do tirante, Ap e Ae áreas do pilar e de uma estaca.
+
+    Q.5k8 (rodada F4 a F7 da ponte TQS de 30/11/2026, conferida na listagem):
+    - 2 estacas: o tirante leva o fator 1,15 de Blévot e Frémy (IBRACON v. 2, 2023, eq. 14.67, p. 398; o exemplo
+      numérico da p. 408 do mesmo livro o omite: passar `fator_2=1.0` para reproduzi-lo). O TQS aplica o 1,15.
+    - 4 estacas, pilar retangular: `ap_y` é o lado na outra direção; a biela vai do ponto (ap/4, ap_y/4) do pilar ao
+      centro da estaca, tg θ = d/√((e/2 − ap/4)² + (e/2 − ap_y/4)²) (o TQS dá um θ só para as duas direções); o tirante
+      do lado paralelo a ap continua Nd·(2e − ap)/(16d). Com ap_y = ap é a eq. 14.88."""
     if n == 2:
         horiz = e / 2 - ap / 4
-        radial = Nd * (2 * e - ap) / (8 * d)
+        radial = fator_2 * Nd * (2 * e - ap) / (8 * d)
         lado = radial
     elif n == 3:
         horiz = e * math.sqrt(3) / 3 - 0.3 * ap
         radial = Nd * (e * math.sqrt(3) - 0.9 * ap) / (9 * d)
         lado = radial * math.sqrt(3) / 3
     elif n == 4:
-        horiz = e * math.sqrt(2) / 2 - ap * math.sqrt(2) / 4
+        apy = ap if ap_y is None else ap_y
+        horiz = math.hypot(e / 2 - ap / 4, e / 2 - apy / 4)
         lado = Nd * (2 * e - ap) / (16 * d)
         radial = lado * math.sqrt(2)
     else:
@@ -329,9 +342,72 @@ def d_linha_padrao(bloco: Bloco, phi: float = 0.025) -> float:
     return max(bloco.cobrimento, bloco.embutimento) + phi / 2
 
 
+BRACOS = ("β·d", "TQS")             # D-706: braço da treliça (β·d da D-202 ou z = d − x/2 do MBT do TQS)
+PASSO_X_TQS = 1e-5                  # m (0,001 cm, o passo do TQS)
+
+
+def _forca_equivalente(bloco: Bloco, carga: Carregamento, pid: str, e) -> float:
+    """FEq − PP do TQS (BLOCO.LST: «FEq = força normal máxima na estaca mais solicitada × número de estacas»; o MBT e a
+    tensão no pilar do Blévot usam FEq − PP): n·Rmáx do bloco rígido só com os esforços do pilar `pid`. Nunca menor
+    que N. Bloco que tomba sem as estacas tracionadas fica com N (a treliça acusa depois).
+
+    Só no caso que o oráculo do TQS cobre: um pilar, centrado no centroide das estacas (tolerância de 1 mm). Com vários
+    pilares ou pilar excêntrico, a excentricidade da própria normal inflaria o n·Rmáx (pilar sobre um par de estacas
+    num bloco de 4 daria 2N): fica N até a rodada do TQS desses casos (D-709)."""
+    if len(bloco.pilares) != 1 or not bloco.estacas:
+        return e.N
+    p = bloco.pilares[0]
+    cx = sum(est.x for est in bloco.estacas) / len(bloco.estacas)
+    cy = sum(est.y for est in bloco.estacas) / len(bloco.estacas)
+    if math.hypot(p.x - cx, p.y - cy) > 1e-3:
+        return e.N
+    so_pilar = Carregamento(carga.nome, {pid: e}, com_peso_proprio=False)
+    try:
+        rmax = max(r.normal for r in rigido_6gl(bloco, so_pilar).estacas)
+    except ForaDoDominio:
+        return e.N
+    return max(e.N, len(bloco.estacas) * rmax)
+
+
+def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float]:
+    """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
+    INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
+    a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
+    nó: Nd / [(a + 2x)(b + 2x)·sen²θ] ≤ 0,85·αv2·fcd, αv2 = 1 − fck/250 (NBR 6118:2023, 22.3.2), θ = atan(z/c) e c a
+    maior distância em planta do centro de uma estaca ao ponto a ap/4 do eixo do pilar. Nd já vem de cálculo (com γn,
+    D-704). Vale o maior x entre os pilares (o menor braço).
+
+    Com momento (Q.5k8, rodadas F0 a F2 da ponte de 30/11/2026): no lugar de Nd entra a força equivalente do TQS sem o
+    peso próprio, FEq − PP = n·Rmáx, com Rmáx a maior reação de estaca do bloco rígido (`reacoes.rigido_6gl`) só com
+    os esforços desse pilar (N, cortantes e momentos). Sem momento, n·Rmáx = Nd."""
+    fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
+    lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
+    x_max = 0.5 * bloco.altura
+    pior = 0.0
+    for p in bloco.pilares:
+        e = carga.esforcos.get(p.id)
+        if e is None or e.N <= 0:
+            continue
+        n_eq = _forca_equivalente(bloco, carga, p.id, e)
+        xs = [q[0] for q in p.contorno()]
+        ys = [q[1] for q in p.contorno()]
+        a, b = max(xs) - min(xs), max(ys) - min(ys)
+        c = max((math.hypot(max(abs(est.x - p.x) - a / 4, 0.0), max(abs(est.y - p.y) - b / 4, 0.0))
+                 for est in bloco.estacas), default=0.0)
+        x = 0.0
+        while x < x_max:
+            z = d - x / 2
+            sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
+            if n_eq / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
+                break
+            x += PASSO_X_TQS
+        pior = max(pior, min(x, x_max))
+    return pior, d - pior / 2
+
+
 def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: float = 0.85,
            d_linha: float | None = None, tirantes: str = "contorno", tg_min: float = TG_MIN,
-           arranques: dict | None = None, momento_nao_absorvido: str = "travamento") -> ModeloBT:
+           arranques: dict | None = None, momento_nao_absorvido: str = "travamento", braco: str = "β·d") -> ModeloBT:
     """B3, passos 1 a 3 do cabeçalho. `reacoes` deve vir do mesmo carregamento sem o peso próprio (o peso próprio vai
     direto às estacas e não passa pelas bielas, D-206). `arranques`: id do pilar → `ArranquePilar` no sistema do bloco
     (`arranque.no_bloco`); com a combinação `carga.nome`, a parte tracionada do pilar vem das barras (Q.5d3)."""
@@ -339,7 +415,10 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         raise ValueError("a treliça usa só as cargas dos pilares: passe o carregamento sem o peso próprio")
     dl = d_linha_padrao(bloco) if d_linha is None else d_linha
     d = bloco.altura - dl
-    z_top = dl + beta * d
+    if braco not in BRACOS:
+        raise ValueError(f"braço da treliça {braco!r} ({' ou '.join(BRACOS)})")
+    # D-202: z = β·d; D-706: z = d − x/2 como o MBT do TQS
+    z_top = dl + (beta * d if braco == "β·d" else braco_tqs(bloco, carga, d)[1])
     avisos = list(reacoes.avisos)
     for r in reacoes.estacas:                            # Q.5d2b: momento da cabeça engastada por binário (D-252)
         e_ = next(e for e in bloco.estacas if e.id == r.id)
@@ -579,7 +658,11 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         barras += [Barra(k, j, "tirante") for j in range(n_sup, n_princ)]
         barras += [Barra(k, k2, "tirante") for k2, _ in arr[a + 1:]]
     barras += [Barra(k, j, "suspensao") for k, j in susp] + [Barra(i, k, "arranque") for k, i in arr]
-    return ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
+    modelo = ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
+    if bloco.edicao_trelica:                                   # Q.5e: barras ligadas, desligadas e acrescentadas
+        from estructo.fundacoes.blocos import edicao_trelica
+        modelo = edicao_trelica.aplicar(modelo, bloco.edicao_trelica)
+    return modelo
 
 
 def braco_interno(est, w) -> float:
@@ -855,11 +938,15 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
         H = Z.T @ (w[:, None] * Z)
         g = Z.T @ (w * t0)
         if bi.size:
-            res = minimize(lambda y: 0.5 * y @ H @ y + g @ y, y, jac=lambda y: H @ y + g, method="SLSQP",
-                           constraints=[{"type": "ineq", "fun": lambda y: lim - A @ y, "jac": lambda y: -A}],
-                           options={"ftol": 1e-14, "maxiter": 1000})
-            y = _voltar_ao_viavel(res.x, A, lim)
-            convergiu = bool(res.success)
+            exato = _qp_por_distancia_minima(H, g, A, lim)
+            if exato is not None:
+                y, convergiu = _voltar_ao_viavel(exato, A, lim), True
+            else:                                                # H não fatorável: o caminho antigo (SLSQP)
+                res = minimize(lambda y: 0.5 * y @ H @ y + g @ y, y, jac=lambda y: H @ y + g, method="SLSQP",
+                               constraints=[{"type": "ineq", "fun": lambda y: lim - A @ y, "jac": lambda y: -A}],
+                               options={"ftol": 1e-14, "maxiter": 1000})
+                y = _voltar_ao_viavel(res.x, A, lim)
+                convergiu = bool(res.success)
         else:
             y = np.linalg.solve(H, -g)
         t = t0 + Z @ y
@@ -869,6 +956,38 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
             break
         As = novo
     return t0 + Z @ y, convergiu
+
+
+def _qp_por_distancia_minima(H, g, A, lim) -> np.ndarray | None:
+    """Mínimo exato de ½·yᵀHy + gᵀy com A·y ≤ lim (H simétrica positiva definida), pela distância mínima (LDP) e
+    mínimos quadrados não negativos: Lawson e Hanson, «Solving Least Squares Problems» (1974), cap. 23. Com H = L·Lᵀ
+    e u = Lᵀy + L⁻¹g, o problema vira min ½|u|² com G·u ≥ h (G = −A·L⁻ᵀ, h = −lim − A·L⁻ᵀ·L⁻¹g); o NNLS de
+    [Gᵀ; hᵀ]·v ≈ (0, …, 0, 1) dá u = −r[:n]/r[n], r = resíduo. Diferente do SLSQP, não depende do ponto de partida
+    (no Windows o SLSQP parava antes do mínimo e o bloco simétrico de 4 estacas saía com tirantes de 398,8 a 410,2 kN,
+    24/11/2026). Devolve None se H não for fatorável ou o NNLS não achar solução (aí fica o SLSQP)."""
+    escala = max(float(np.abs(g).max(initial=0.0)), float(np.abs(lim).max(initial=0.0)), 1.0)
+    g, lim = g / escala, lim / escala                           # forças da ordem de 1: a tolerância do NNLS é absoluta
+    try:
+        L = np.linalg.cholesky(H)
+    except np.linalg.LinAlgError:
+        return None
+    Li = np.linalg.solve(L, np.eye(len(H)))                     # L⁻¹
+    c = Li @ g
+    G = -A @ Li.T
+    h = -lim - A @ (Li.T @ c)
+    n = G.shape[1]
+    E = np.vstack([G.T, h[None, :]])
+    f = np.zeros(n + 1)
+    f[n] = 1.0
+    try:
+        v, _ = nnls(E, f, maxiter=50 * (E.shape[1] + 10))
+    except RuntimeError:
+        return None
+    r = E @ v - f
+    if abs(r[n]) < 1e-12:                                       # restrições incompatíveis (não ocorre: há ponto viável)
+        return None
+    u = -r[:n] / r[n]
+    return escala * (Li.T @ (u - c))
 
 
 def _voltar_ao_viavel(y, A, lim) -> np.ndarray:

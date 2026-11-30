@@ -63,7 +63,7 @@ def test_id_repetido_e_erro():
 
 
 @pytest.mark.parametrize("mexer,caminho", [
-    (lambda p: setattr(p.edificios[0].pavimentos[1], "altura", 0.0), "edificios[0].pavimentos[1].altura"),
+    (lambda p: setattr(p.edificios[0].pavimentos[1], "pe_direito", 0.0), "edificios[0].pavimentos[1].pe_direito"),
     (lambda p: setattr(p.edificios[0].pavimentos[2], "cota", 3.0), "edificios[0].pavimentos[2].cota"),
     (lambda p: setattr(p.edificios[0].pavimentos[2], "nome", "Tipo"), "edificios[0].pavimentos[2].nome"),
     (lambda p: setattr(p.edificios[0].pavimentos[0], "tipo", "Galpão"), "edificios[0].pavimentos[0].tipo"),
@@ -112,7 +112,7 @@ def test_arquivo_estranho_e_recusado(tmp_path):
     with pytest.raises(ArquivoInvalido, match="versão de formato 99"):
         de_dicionario(dados)
     dados = para_dicionario(projeto_exemplo())
-    dados["projeto"]["edificios"][0]["pavimentos"][0]["pe_direito"] = 3
+    dados["projeto"]["edificios"][0]["pavimentos"][0]["pe_direito_livre"] = 3
     with pytest.raises(ArquivoInvalido, match="campos desconhecidos"):
         de_dicionario(dados)
     ruim = tmp_path / "ruim.json"

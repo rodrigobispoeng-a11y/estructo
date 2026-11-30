@@ -13,6 +13,8 @@ com o M0 do Vc calculado com γf = 1,0 e o maior Md ao longo da estaca.
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.concreto import ancoragem as anc
+
 from . import calculo as calc
 from . import parametros as pm
 
@@ -285,7 +287,7 @@ def vrd_concreto_simples(nd: float, ac: float, fck: float, gama_c: float) -> flo
     flexo-compressão (σcmd = Nd/A). τwd = (4/3)·Vd/A: máximo elástico da seção circular (hipótese;
     a NBR 6118 não dá a expressão de τwd), logo VRd = τwRd·(3/4)·A."""
     gc = max(gama_c, 1.2 * 1.4)
-    fctd = 0.7 * 0.3 * fck ** (2 / 3) / gc
+    fctd = anc.fctd(fck, gc)
     fator = min(1 + 3 * max(nd, 0.0) / ac / 1000 / fck, 2.0)
     return 0.30 * fctd * fator * 1000 * ac * 3 / 4
 
@@ -299,7 +301,7 @@ def comprimento_por_tensoes(res: calc.Resultado, wk, par: pm.Parametros,
     tipo = par.tipos[res.estaca.tipo]
     geo = res.geometria
     fck = res.estrutural.fck
-    sig_t = 0.7 * 0.3 * fck ** (2 / 3) / (res.estrutural.gama_c * gama_f)
+    sig_t = anc.fctd(fck, res.estrutural.gama_c * gama_f)
     w_mod = math.pi * geo.d ** 3 / 32 if geo.forma == "circular" else geo.d ** 3 / 6
     falhas = []
     for i, no in enumerate(wk.nos):
@@ -327,7 +329,7 @@ def _secao_cisalhamento(nd: float, md: float, d_m: float, bw: float, d_util: flo
     a compressão na borda tracionada, calculado com γf = 1,0 (Nk = Nd/γf): M0 = Nk·W/A = Nk·D/8
     no círculo; MSd,máx é o maior momento de cálculo no trecho (`msd_max`).
     Flexo-tração: Vc = Vc0 com a linha neutra cortando a seção (Md da própria seção), 0 fora."""
-    fctd = 0.7 * 0.3 * fck ** (2 / 3) / gama_c
+    fctd = anc.fctd(fck, gama_c)
     vc0 = 0.6 * fctd * 1000 * bw * d_util
     vrd2 = 0.27 * (1 - fck / 250) * fck / gama_c * 1000 * bw * d_util
     if nd >= 0:
@@ -548,7 +550,7 @@ N_BARRAS_MAX = 40
 
 
 def armadura_minima(res: calc.Resultado, base: Armadura, par: pm.Parametros,
-                    cargas: Cargas | None = None, wk=None) -> Armadura | None:
+                    cargas: Cargas | None = None, wk=None, bitolas=None) -> Armadura | None:
     """O arranjo com menos barras (a partir de 6) que atende às verificações que dependem das
     barras e, com esse número, a menor bitola, até a armadura máxima de 4 % Ac; prefere-se
     6 φ 20 a 17 φ 10, mais trabalhoso de montar. Cobrimento, agregado e comprimento vêm de
@@ -573,7 +575,7 @@ def armadura_minima(res: calc.Resultado, base: Armadura, par: pm.Parametros,
 
     for n in range(6, N_BARRAS_MAX + 1):
         candidatos = []
-        for phi in sorted(BITOLAS_LONGITUDINAIS):
+        for phi in sorted(bitolas if bitolas is not None else BITOLAS_LONGITUDINAIS):
             phi_t, s = ESTRIBOS[phi]
             a = replace(base, n_barras=n, phi_l_mm=phi, phi_t_mm=phi_t, s_cm=s)
             if a.as_cm2 <= 0.04 * ac + 1e-9:

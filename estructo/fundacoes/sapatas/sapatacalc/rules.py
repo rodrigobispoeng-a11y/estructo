@@ -8,7 +8,11 @@ e ajusta a formatação (Em. 1, p. 13-14) e em 22.1 só reescreve a simbologia d
 numeração das cláusulas igual). NBR 8681:2025.
 Unidades: MPa nas resistências, m e kN nos esforços.
 """
-from math import log, sqrt, pi
+import contextvars as _cv
+from math import sqrt, pi
+
+from estructo.concreto import ancoragem as _anc
+from estructo.normas import materiais_6118 as _mt
 
 # Tabela 17.3: taxa mínima de armadura de flexão (%) por fck (MPa)
 RHO_MIN = ((20, .150), (25, .150), (30, .150), (35, .164), (40, .179), (45, .194), (50, .208),
@@ -19,6 +23,27 @@ RHO_MIN = ((20, .150), (25, .150), (30, .150), (35, .164), (40, .179), (45, .194
 TABELA_K = ((.5, .45), (1., .60), (2., .70), (3., .80))
 
 BITOLAS = (8., 10., 12.5, 16., 20., 25., 32.)      # mm
+# Estructo (revisão de otimização, item 6): as bitolas disponíveis do escritório restringem as do app dentro de
+# `with bitolas_permitidas(lista):` (o adaptador `sapatas.calculo`); fora dele, todas as BITOLAS, como no app.
+_PERMITIDAS = _cv.ContextVar("estructo_sapatas_bitolas", default=None)
+
+
+class bitolas_permitidas:
+    def __init__(self, lista):
+        self.lista = lista
+
+    def __enter__(self):
+        self._tok = _PERMITIDAS.set(self.lista)
+        return self
+
+    def __exit__(self, *exc):
+        _PERMITIDAS.reset(self._tok)
+
+
+def bitolas():
+    """As BITOLAS do app restritas às permitidas (`ferros.filtrar`)."""
+    from estructo.desenho import ferros
+    return ferros.filtrar(BITOLAS, _PERMITIDAS.get())
 ESPACAMENTO_MAX = .20     # m; 20.1: s ≤ 2h e ≤ 20 cm na armadura principal de lajes
 DMAX_AGREGADO = .019      # m; brita 1, para o espaçamento livre mínimo (18.3.2.2)
 NU_CONCRETO = .2          # 8.2.9
@@ -67,7 +92,7 @@ FSG_ANALITICO, GAMMA_M_ANALITICO = 3., 2.15      # NBR 6122, Tabela 1
 GAMMA_M_DESLIZAMENTO = 1.4                      # NBR 6122, 6.2.1.1.2
 ETA1_NERVURADA = 2.25           # Tabela 8.2 (CA-50)
 # 9.3.2.1: «η1 conforme a Tabela 8.2»; Tabela 8.2 (8.3.2, p. 29): CA-25 1,00; CA-50 2,25; CA-60 1,00
-ETA1 = {250.: 1.0, 500.: 2.25, 600.: 1.0}
+ETA1 = {f: _anc.ETA1[a] for a, f in _anc.FYK.items()}   # `concreto.ancoragem` (D-572: CA-60 entalhado)
 CATEGORIA_ACO = {250.: 'CA-25', 500.: 'CA-50', 600.: 'CA-60'}
 # Tabela 9.1: diâmetro do pino de dobramento dos ganchos, em Ø: (Ø < 20 mm, Ø ≥ 20 mm)
 PINO_GANCHO = {250.: (4., 5.), 500.: (5., 8.), 600.: (6., None)}
@@ -187,7 +212,7 @@ def x_d_limite(fck):
 
 def fctm(fck):
     """8.2.5, p. 23 (MPa): fct,m = 0,3·fck^(2/3) (fck ≤ 50) ou 2,12·ln[1 + 0,1·(fck + 8)] (fck > 50)."""
-    return .3*fck**(2/3) if fck <= 50 else 2.12*log(1+.1*(fck+8))
+    return _anc.fctm(fck)                # ponto único, `concreto.ancoragem` (otimização, item 5)
 
 
 def fctd(fck, gamma_c):
@@ -197,8 +222,7 @@ def fctd(fck, gamma_c):
 
 def ecs(fck, alpha_e=1.):
     """Módulo secante (8.2.8), MPa."""
-    eci = alpha_e*5600*sqrt(fck) if fck <= 50 else 21.5e3*alpha_e*(fck/10+1.25)**(1/3)
-    return min(1., .8+.2*fck/80)*eci
+    return _mt.ecs(fck, alpha_e)         # ponto único, `normas.materiais_6118` (otimização, item 5)
 
 
 def area_barra(phi_mm):
@@ -213,8 +237,7 @@ def alfa_v2(fck):
 
 def fbd(fck, gamma_c, phi_mm, boa_aderencia=True, eta_1=ETA1_NERVURADA):
     """9.3.2.1 (MPa): η1 pela Tabela 8.2 (eta1(fyk): 1,00 CA-25, 2,25 CA-50, 1,00 CA-60), η2 = 1 (boa aderência) ou 0,7, η3 = 1 (Ø < 32 mm) ou (132 − Ø)/100."""
-    eta3 = 1. if phi_mm < 32 else (132-phi_mm)/100
-    return eta_1*(1. if boa_aderencia else .7)*eta3*fctd(fck, gamma_c)
+    return _anc.fbd_eta1(fck, phi_mm, eta_1, boa_aderencia, gamma_c)
 
 
 def lb_basico(phi_mm, fyd_mpa, fbd_mpa):

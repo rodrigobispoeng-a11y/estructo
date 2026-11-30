@@ -35,7 +35,7 @@ def modos_fissurados(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto
     """Os `n_modos` modos de menor frequência com a rigidez fissurada de Branson da combinação `c` (S.4c: armadura
     informada por barra, ou a taxa mínima dos critérios com aviso) e a massa das cargas da mesma combinação. Padrão da
     vibração (D-365). Os avisos da grelha não linear seguem no resultado."""
-    nl = eg.resolver(snap, c, projeto, edificio, armaduras)
+    nl = eg.resolver_pelo_criterio(snap, c, projeto, edificio, armaduras)
     r = ss.modos_snapshot(nl.snapshot, c.nome, n_modos, denso_ate=denso_ate)
     extras = tuple(ct.Diagnostico("aviso", a.split(":", 1)[0], a, "") for a in nl.avisos)
     return replace(r, avisos=tuple(r.avisos) + extras)

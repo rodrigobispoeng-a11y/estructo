@@ -34,7 +34,8 @@ BUSCA_CM = 15.0              # maior deslocamento de uma vista entre as duas fol
 # camadas comparadas na aplicação de sapata (níveis de `sapata_desenho`; os croquis são os ferros do N220, de cantos
 # vivos no formato da família, D-157 c)
 CAMADAS_SAPATACALC = ("SAP-ARMADURA", "SAP-ARMADURA-SUP", "SAP-FORMA", "SAP-PILAR", "SAP-MAGRO", "SAP-TEXTOS")
-NIVEIS_SAPATA = (239, 211, 212, 220, 221, 224, 253, 225, 254, 227)   # 212: arranques tracejados (20/11/2026)
+NIVEIS_SAPATA = (239, 211, 212, 220, 221, 224, 253, 225, 254, 227, 250)   # 212: arranques tracejados (20/11/2026);
+# 250: o pilar no corte (24/11/2026, branco na tela), a camada SAP-PILAR do app
 
 
 @dataclass

@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from estructo.desenho import documento as dd
+from estructo.desenho import padroes_hachura as ph
 
 FAIXA = " - faixa"               # sufixo da camada da linha da faixa de distribuição de um ferro (sai preta)
 APLICACAO = "ESTRUCTO"
@@ -76,9 +77,6 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     return None
 
 
-PADROES_DXF = {"Diagonal": ("ANSI31", 0.0), "Diagonal invertida": ("ANSI31", 90.0), "Cruzada": ("NET", 0.0),
-               "Cruzada diagonal": ("ANSI37", 0.0), "Horizontal": ("LINE", 0.0), "Vertical": ("LINE", 90.0),
-               "Pontilhada": ("DOTS", 0.0)}
 FONTE_ROMANS = "romans.shx"
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
@@ -216,10 +214,26 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                                  dxfattribs={**atrib_texto, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
                 e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)
                 novas.append(e)
+            elif a.tipo == "Chamada" and len(a.pontos) == 2 and math.dist(*a.pontos) > 1e-9:
+                # texto com chamada e TAG do ferro (23/11/2026): a linha, o patamar, a seta cheia na ponta e o texto;
+                # na TAG do ferro (estilo «ferro») as linhas do texto centradas umas nas outras
+                for prim_ in chamada_no_papel(a, doc.escala):
+                    prim(prim_)
+                    if prim_.fechada and (getattr(a, "terminacao", "") or "Seta cheia") == "Seta cheia":
+                        novas.append(msp.add_solid([pt(q) for q in prim_.pontos], dxfattribs=atrib))  # seta cheia
+                for texto_, (x_, y_), alinhar in textos_da_chamada(a, doc.escala):
+                    e = msp.add_text(texto_, height=a.altura_texto * papel,
+                                     dxfattribs={**atrib_texto, "style": ESTILO_ROMANS})
+                    e.set_placement(pt((x_, y_)), align={"esquerda": TextEntityAlignment.LEFT,
+                                                         "direita": TextEntityAlignment.RIGHT,
+                                                         "centro": TextEntityAlignment.CENTER}[alinhar])
+                    novas.append(e)
             elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
                 p1, p2, pos = (pt(q) for q in a.pontos)
+                # P.6h8d: a medida em cm, como as cotas do Estructo (`cotas.ParametrosCota`: cm, sem casas); o estilo
+                # EZDXF supõe o desenho em m (DIMLFAC 100) e o documento sai em mm: 4,50 m saía «450000»
                 sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel, "dimtxsty": ESTILO_ROMANS,
-                         "dimexo": papel, "dimexe": papel}
+                         "dimexo": papel, "dimexe": papel, "dimlfac": 100.0 / k, "dimdec": 0}
                 txt = a.texto or "<>"
                 if a.tipo == "Cota alinhada":
                     dist = _distancia_assinada(p1, p2, pos)
@@ -230,21 +244,32 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                     dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
                                              text=txt, dxfattribs=atrib, override=sobre)
                 dim.render()
+                if not txt.strip() and dim.dimension.dxf.get("text_midpoint") is None:
+                    # P.6h8d: cota sem texto (a do modelo que não vale para o projeto): o ezdxf não grava o ponto do
+                    # texto e a cópia da cota (bloco da vista na folha) falha sem ele
+                    dim.dimension.dxf.text_midpoint = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, 0.0)
                 novas.append(dim.dimension)
             elif a.tipo == "Hachura" and len(a.pontos) >= 3:
+                if getattr(a, "fundo_hachura", ""):   # 22/11/2026 21h03: o fundo sólido, por baixo do padrão
+                    fundo = msp.add_hatch(color=256, dxfattribs=atrib)
+                    fundo.rgb = tuple(int(a.fundo_hachura[i:i + 2], 16) for i in (1, 3, 5))
+                    fundo.transparency = 1.0 - max(0.0, min(1.0, float(a.opacidade_fundo)))
+                    fundo.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
+                    fundo.set_solid_fill(rgb=fundo.rgb)
+                    novas.append(fundo)
                 h = msp.add_hatch(color=256, dxfattribs=atrib)
                 if a.cor:                        # cor própria da hachura (#RRGGBB); vazia = a da camada
                     h.rgb = tuple(int(a.cor[i:i + 2], 16) for i in (1, 3, 5))
                 h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
-                if a.padrao_hachura == "Terra":   # Q.9g2: EARTH a 45°, 0,5 mm de papel × escala (a do FundaCalc)
-                    h.set_pattern_fill("EARTH", scale=0.0005 * doc.escala * k, angle=45.0)
-                elif a.padrao_hachura == "Solo":  # 16/11/2026: o aterro do muro, EARTH a 45° três vezes maior
-                    h.set_pattern_fill("EARTH", scale=0.0015 * doc.escala * k, angle=45.0)
-                elif a.padrao_hachura in PADROES_DXF:
-                    # 16/11/2026: antes todo padrão saía sólido (a seção do muro, «Pontilhada», ficava cheia no PDF);
-                    # os padrões ISO do ezdxf estão em mm, então a escala 1 de papel é escala × unidades por mm
-                    nome, angulo = PADROES_DXF[a.padrao_hachura]
-                    h.set_pattern_fill(nome, scale=doc.escala * k / 1000.0, angle=angulo)
+                if a.padrao_hachura in ph.PADROES_CAD and a.padrao_hachura != "Sólida":
+                    # 22/11/2026 20h49: todos os padrões pela tabela do CAD (`padroes_hachura`), os mesmos da tela;
+                    # Terra (Q.9g2) e Solo (muro) com as escalas de antes; os ISO do ezdxf estão em mm
+                    nome, angulo, fator = ph.PADROES_CAD[a.padrao_hachura]
+                    h.set_pattern_fill(nome, scale=fator * getattr(a, "escala_hachura", 1.0) * doc.escala * k / 1000.0,
+                                       angle=angulo + getattr(a, "angulo_hachura", 0.0))
+                borda = _borda_da_hachura(msp, a, atrib, [pt(q) for q in a.pontos])
+                if borda is not None:
+                    novas.append(borda)
                 novas.append(h)
             else:
                 novas.append(msp.add_point(pt(a.pontos[0]) if a.pontos else (0.0, 0.0), dxfattribs=atrib))
@@ -255,6 +280,80 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
     if caminho is not None:
         dxf.saveas(str(Path(caminho)))
     return dxf, rel
+
+
+TIPOS_DE_LINHA_BORDA = {"Tracejada": "DASHED", "Pontilhada": "DOT", "Traço-ponto": "DASHDOT"}
+
+
+# texto com chamada e TAG do ferro no DXF (23/11/2026): a mesma geometria da tela (`anotacoes.CHAMADA_MM`), em mm de
+# papel; a altura da linha de texto (1,6 × a altura das letras) é a usual da Romans
+SETA_CHAMADA_MM, MEIA_LARGURA_SETA_MM, PATAMAR_MM, FOLGA_MM = 2.5, 0.6, 2.0, 1.0
+ENTRELINHA = 1.6
+
+
+def chamada_no_papel(a, escala: int) -> list:
+    """As primitivas (m) da chamada `a`: a linha da ponta à quebra, o patamar horizontal e a seta cheia na ponta."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    mm = escala / 1000.0
+    (ax, ay), (bx, by) = (tuple(map(float, q)) for q in a.pontos)
+    lado = 1.0 if bx >= ax else -1.0
+    prims = [Primitiva("Linha", [(bx + lado * PATAMAR_MM * mm, by), (bx, by)])]
+    comp = math.dist((ax, ay), (bx, by))
+    ux, uy = (ax - bx) / comp, (ay - by) / comp           # da quebra para a ponta
+    term = getattr(a, "terminacao", "Seta cheia") or "Seta cheia"
+    inicio = (ax, ay)
+    if term in ("Seta cheia", "Seta vazada"):
+        c, w = SETA_CHAMADA_MM * mm, MEIA_LARGURA_SETA_MM * mm
+        base = (ax - ux * c, ay - uy * c)
+        prims.append(Primitiva("Polilinha", [(ax, ay), (base[0] - uy * w, base[1] + ux * w),
+                                             (base[0] + uy * w, base[1] - ux * w)], fechada=True))
+        if c < comp:
+            inicio = base
+    elif term == "Círculo":
+        prims.append(Primitiva("Círculo", [(ax, ay)], raio=1.0 * mm))
+    prims.insert(0, Primitiva("Linha", [inicio, (bx, by)]))
+    return prims
+
+
+def textos_da_chamada(a, escala: int) -> list:
+    """[(linha de texto, (x, y) em m, alinhamento)] da chamada `a`: o texto depois do patamar, as linhas em volta da
+    altura do patamar; na TAG do ferro (estilo «ferro») cada linha centrada na mais larga."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = escala / 1000.0
+    (ax, _ay), (bx, by) = (tuple(map(float, q)) for q in a.pontos)
+    lado = 1.0 if bx >= ax else -1.0
+    linhas = (a.texto or "").split("\n")
+    h = a.altura_texto * mm
+    alt = ENTRELINHA * h
+    x0 = bx + lado * (PATAMAR_MM + FOLGA_MM) * mm
+    centrar = getattr(a, "estilo", "") == "ferro"
+    if centrar:
+        largura = max(largura_do_texto(t, a.altura_texto) for t in linhas) * mm
+        x, alinhar = x0 + lado * largura / 2, "centro"
+    else:
+        x, alinhar = x0, ("esquerda" if lado > 0 else "direita")
+    n = len(linhas)
+    return [(t, (x, by + (n - 1) / 2 * alt - i * alt - h / 2), alinhar) for i, t in enumerate(linhas)]
+
+
+def _borda_da_hachura(msp, a, atrib, pontos):
+    """22/11/2026 21h04: a borda da hachura personalizada (cor, espessura ou estilo próprios) sai como polilinha
+    fechada; a borda padrão (contínua, fina, na cor das linhas) e «Sem borda» não geram linha, como antes."""
+    estilo = getattr(a, "borda_hachura", "Contínua")
+    espessura = float(getattr(a, "espessura_borda_hachura", 0.0) or 0.0)
+    cor = getattr(a, "cor_borda", "")
+    if estilo == "Sem borda" or (estilo == "Contínua" and espessura <= 0 and not cor):
+        return None
+    from ezdxf.lldxf.const import VALID_DXF_LINEWEIGHTS
+    linha = msp.add_lwpolyline(pontos, close=True, dxfattribs=dict(atrib))
+    tinta = cor or a.cor
+    if tinta:
+        linha.rgb = tuple(int(tinta[i:i + 2], 16) for i in (1, 3, 5))
+    if espessura > 0:
+        linha.dxf.lineweight = min(VALID_DXF_LINEWEIGHTS, key=lambda v: abs(v - espessura * 100))
+    if estilo in TIPOS_DE_LINHA_BORDA and TIPOS_DE_LINHA_BORDA[estilo] in msp.doc.linetypes:
+        linha.dxf.linetype = TIPOS_DE_LINHA_BORDA[estilo]
+    return linha
 
 
 def _orientacao(pontos) -> str:

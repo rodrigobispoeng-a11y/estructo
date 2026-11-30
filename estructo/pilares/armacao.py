@@ -188,6 +188,21 @@ class LanceArmacao:
     # canto de baixo à esquerda da seção (m) num referencial comum aos lances do pilar (fatia 5 de pilares,
     # 20/11/2026): a redução, o aumento, a rotação (b e h trocados) e o deslocamento da seção entre lances
     origem: tuple = (0.0, 0.0)
+    # «Adicionar grampo» do editor (Eng. Rodrigo, 22/11/2026): o id do lance no modelo, grampo em toda barra que não é
+    # de canto e os grampos pedidos à mão, (("x" | "y", k), ...) com k a abscissa (em pé) ou a ordenada (deitado) da
+    # barra intermediária, de 1 a nx − 2 ou ny − 2 (`indices_de_grampos`)
+    lance_id: str = field(default="", compare=False)    # pilares iguais (P1=P2) continuam iguais
+    grampos_todas: bool = False
+    grampos_extra: tuple = ()
+    # estribos internos escolhidos pelas barras no editor, como o «Inserir estribo fechado» do TQS V26 (28/11/2026):
+    # (("fechado", i0, j0, i1, j1), ...) com i ao longo de b e j ao longo de h, de 0 a nx − 1 e ny − 1; o estribo
+    # envolve as barras de i0..i1 × j0..j1
+    estribos_extra: tuple = ()
+
+    def __post_init__(self) -> None:
+        # do JSON as listas voltam como listas: tuplas, para comparar e para o hash
+        object.__setattr__(self, "grampos_extra", tuple(tuple(p) for p in self.grampos_extra))
+        object.__setattr__(self, "estribos_extra", tuple(tuple(p) for p in self.estribos_extra))
 
     @property
     def altura(self) -> float:
@@ -280,6 +295,8 @@ class ArmacaoPilar:
     # fatia 7 (tirante): perna horizontal da dobra no topo da viga de cima (cm; 0 = sem dobra) e se é tirante
     gancho_topo_cm: int = 0
     tirante: bool = False
+    # armação importada do TQS: os grampos também seguem dentro da fundação («3 N3 N4» do P1 do Mod-Padrão)
+    grampos_fundacao: bool = False
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
@@ -365,10 +382,12 @@ def traspasse_compressao_cm(fck: float, bitola_mm: float, aco: str = "CA-50", *,
 
 
 def traspasse_tracao_cm(fck: float, bitola_mm: float, aco: str = "CA-50", *, n_phi: int = TRASPASSE_N_PHI,
-                        alfa_0t: float = ALFA_0T, gama_c: float = anc.GAMA_C, gama_s: float = anc.GAMA_S) -> int:
-    """cm: máx(ℓ0t da 9.5.2.2.1 = α0t·ℓb,nec ≥ máx(0,3·α0t·ℓb; 15φ; 200 mm); n·φ), de 5 em 5 cm para cima."""
-    lb = anc.lb(fck, bitola_mm, aco, True, gama_c, gama_s)
-    lb_nec = anc.lb_nec(fck, bitola_mm, 1.0, 1.0, aco, True, gama_c, gama_s)
+                        alfa_0t: float = ALFA_0T, gama_c: float = anc.GAMA_C, gama_s: float = anc.GAMA_S,
+                        boa_aderencia: bool = True) -> int:
+    """cm: máx(ℓ0t da 9.5.2.2.1 = α0t·ℓb,nec ≥ máx(0,3·α0t·ℓb; 15φ; 200 mm); n·φ), de 5 em 5 cm para cima.
+    `boa_aderencia` (9.3.1): a barra do pilar é vertical (boa); o editor de armaduras passa a região da barra."""
+    lb = anc.lb(fck, bitola_mm, aco, boa_aderencia, gama_c, gama_s)
+    lb_nec = anc.lb_nec(fck, bitola_mm, 1.0, 1.0, aco, boa_aderencia, gama_c, gama_s)
     l0t = max(alfa_0t * lb_nec, 0.3 * alfa_0t * lb, 15.0 * bitola_mm, 200.0)
     return _para_cima(max(l0t, n_phi * bitola_mm) / 10.0)
 
@@ -406,6 +425,25 @@ def _comprimento_grampo_cm(largura: float, bitola_mm: float, aco_ferro: str) -> 
     return math.ceil(br.comprimento(tf.grampo(largura, bitola_mm, aco_ferro, 135)) * 100.0 - 1e-6)
 
 
+def medidas_estribo_extra(la: LanceArmacao, cobrimento: float, extra) -> tuple[float, float]:
+    """Medidas externas (m) do estribo interno que envolve as barras i0..i1 × j0..j1 do lance retangular: a distância
+    entre os eixos das barras extremas mais uma bitola (as barras encostam por dentro) e duas bitolas do estribo,
+    como o estribo principal (b − 2c quando envolve a face toda; o TQS V26 dá 24 × 15 no P1 20 × 50 de 6 ø 10 com
+    estribo ø 5 envolvendo as barras do meio e da direita: 21,5 + 1 + 1 = 23,5 ≈ 24)."""
+    _tipo, i0, j0, i1, j1 = extra
+    nx, ny = la.arranjo
+    if not (0 <= i0 < i1 <= nx - 1 and 0 <= j0 < j1 <= ny - 1):
+        raise ValueError(f"estribo interno fora do arranjo {nx} × {ny}: {extra}")
+    phi, phi_c, phi_t = la.bitola_mm / 1000.0, la.bitola_dos_cantos_mm / 1000.0, la.estribo_mm / 1000.0
+    d = cobrimento + phi_t + phi_c / 2.0          # eixo das barras de canto (`ArranjoRetangular`)
+    xs = [d + i * (la.b - 2.0 * d) / (nx - 1) for i in range(nx)]
+    ys = [d + j * (la.h - 2.0 * d) / (ny - 1) for j in range(ny)]
+    larg, alt = la.b - 2.0 * cobrimento, la.h - 2.0 * cobrimento
+    w = min(larg, xs[i1] - xs[i0] + max(phi, phi_c) + 2.0 * phi_t)
+    z = min(alt, ys[j1] - ys[j0] + max(phi, phi_c) + 2.0 * phi_t)
+    return w, z
+
+
 def eh_parede_retangular(la: LanceArmacao) -> bool:
     """Pilar-parede retangular (14.4.2.4): a maior dimensão da seção maior que 5 vezes a menor."""
     return la.forma == "retangular" and max(la.b, la.h) > 5.0 * min(la.b, la.h) + 1e-9
@@ -425,7 +463,35 @@ def grampos_em_toda_barra(la: LanceArmacao, cobrimento: float) -> list[float]:
     14 × 2 barras): um grampo em cada barra que não é de canto, atravessando a seção, sem contar com a contenção dos
     20φt da 18.2.4 (que vale só para o grampo que envolve o estribo)."""
     nx, ny = la.arranjo
-    return [la.h - 2.0 * cobrimento] * max(0, nx - 2) + [la.b - 2.0 * cobrimento] * max(0, ny - 2)
+    inclinados = []
+    if any(len(p) == 5 for p in la.grampos_extra):
+        from estructo.pilares.arranjos import ArranjoRetangular
+        barras = ArranjoRetangular(nx, ny, la.bitola_mm, la.bitola_canto_mm if la.mista else None).barras(
+            la.b, la.h, cobrimento=cobrimento, estribo_mm=la.estribo_mm)
+        ax, ay = max(abs(bb.x) for bb in barras), max(abs(bb.y) for bb in barras)
+        xs = sorted({round(bb.x, 6) for bb in barras if abs(abs(bb.y) - ay) < 1e-6})
+        ys = sorted({round(bb.y, 6) for bb in barras if abs(abs(bb.x) - ax) < 1e-6})
+        inclinados = [m for _a, _b, m in grampos_inclinados(la, xs, ys)]
+    return [la.h - 2.0 * cobrimento] * max(0, nx - 2) + [la.b - 2.0 * cobrimento] * max(0, ny - 2) + inclinados
+
+
+def indices_de_grampos(la: LanceArmacao, em_pe: set, deitados: set) -> tuple[set, set]:
+    """Os grampos do cálculo (índices k das abscissas `em_pe` e das ordenadas `deitados`, 1 a nx − 2 e 1 a ny − 2) com
+    os do editor (`grampos_todas`, `grampos_extra`): (em pé, deitados), sem repetir."""
+    nx, ny = la.arranjo
+    em_pe, deitados = set(em_pe), set(deitados)
+    if la.grampos_todas:
+        em_pe |= set(range(1, nx - 1))
+        deitados |= set(range(1, ny - 1))
+    for par in la.grampos_extra:
+        if len(par) != 2:
+            continue                       # inclinado («d», `grampos_inclinados`)
+        eixo, k = par[0], int(par[1])
+        if eixo == "x" and 1 <= k <= nx - 2:
+            em_pe.add(k)
+        elif eixo == "y" and 1 <= k <= ny - 2:
+            deitados.add(k)
+    return em_pe, deitados
 
 
 def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
@@ -445,7 +511,32 @@ def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
     em_pe = {round(barras[i].x, 6) for i in sem if abs(abs(barras[i].y) - ay) < 1e-6 and abs(abs(barras[i].x) - ax) > 1e-6}
     deitados = {round(barras[i].y, 6) for i in sem if abs(abs(barras[i].x) - ax) < 1e-6
                 and abs(abs(barras[i].y) - ay) > 1e-6}
-    return [la.h - 2.0 * cobrimento] * len(em_pe) + [la.b - 2.0 * cobrimento] * len(deitados)
+    # em índices (a k-ésima abscissa ou ordenada das barras) para juntar os grampos do editor
+    xs = sorted({round(bb.x, 6) for bb in barras if abs(abs(bb.y) - ay) < 1e-6})
+    ys = sorted({round(bb.y, 6) for bb in barras if abs(abs(bb.x) - ax) < 1e-6})
+    em_pe, deitados = indices_de_grampos(la, {xs.index(x) for x in em_pe}, {ys.index(y) for y in deitados})
+    inclinados = [m for _a, _b, m in grampos_inclinados(la, xs, ys)]
+    return [la.h - 2.0 * cobrimento] * len(em_pe) + [la.b - 2.0 * cobrimento] * len(deitados) + inclinados
+
+
+def grampos_inclinados(la: LanceArmacao, xs, ys) -> list[tuple]:
+    """Os grampos inclinados do editor (Eng. Rodrigo, 22/11/2026): («d», ix_a, iy_a, ix_b, iy_b), as duas barras pelos
+    índices da abscissa (`xs`, a das faces de cima e de baixo, cantos nas pontas) e da ordenada (`ys`); [(a, b, medida
+    externa m)]. Medida como a do grampo reto, h − 2c = distância entre os eixos + φ + 2φt (o grampo envolve as barras
+    e o estribo): distância + φ + 2φt, arredondada ao cm de cima (HIPÓTESE, D-513)."""
+    out = []
+    for par in la.grampos_extra:
+        if len(par) != 5 or par[0] != "d":
+            continue
+        ia, ja, ib, jb = (int(k) for k in par[1:])
+        if not all(0 <= i < len(xs) for i in (ia, ib)) or not all(0 <= j < len(ys) for j in (ja, jb)):
+            continue
+        a, b = (xs[ia], ys[ja]), (xs[ib], ys[jb])
+        if math.dist(a, b) < 1e-6:
+            continue
+        medida = math.dist(a, b) + la.bitola_mm / 1000.0 + 2.0 * la.estribo_mm / 1000.0
+        out.append((a, b, math.ceil(medida * 100.0 - 1e-6) / 100.0))          # cm inteiro, para cima
+    return out
 
 
 def grampos_por_caixa(la: LanceArmacao, cobrimento: float) -> list[float]:
@@ -831,6 +922,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         else:
             estribos = [(_comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t]),
                          (round(larg * 100.0, 1), round(alt * 100.0, 1)))]
+            # os estribos internos do editor (TQS V26, 28/11/2026): uma posição por medida, na mesma camada
+            for extra in (la.estribos_extra if la.arranjo is not None else ()):
+                w, z = medidas_estribo_extra(la, cobrimento, extra)
+                estribos.append((_comprimento_estribo_cm(w, z, la.estribo_mm, aco_ferro[aco_t]),
+                                 (round(w * 100.0, 1), round(z * 100.0, 1))))
         s_cm = la.s_estribo * 100.0
         # emendas neste lance: a do pé (seção igual) e a do topo (esperas do lance de cima, seção que diminui)
         aqui = [j for j in (i, i + 1) if j in de_baixo and ((j == i) != (j in reduz))]

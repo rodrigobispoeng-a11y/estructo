@@ -54,6 +54,17 @@ class Cores:
     linha_alternada: str = "#F6F8FA"
     principal_texto: str = "#FFFFFF"       # texto do botão principal
     principal_desabilitado: str = "#9CC9C5"
+    # Q.8b9: vistas do bloco (planta, cortes e 3D do visualizador), antes escritas à mão nos módulos
+    bloco_concreto: str = "#ECEEF1"        # bloco na planta e nos cortes
+    bloco_pilar: str = "#96989C"           # pilar (com transparência na planta)
+    bloco_estaca: str = "#D2C8B4"          # estaca sem a camada de aproveitamento
+    bloco_rotulo_fundo: str = "#FFFFFF"    # caixa dos rótulos de força (clara também no escuro: texto na cor da força)
+    # regra 14 (28/11/2026): o concreto (195/195/190) e o fundo #EEEEEE do Trimble; pilar e estaca um pouco mais escuros
+    bloco_3d_concreto: str = "#C3C3BE"
+    bloco_3d_pilar: str = "#999995"
+    bloco_3d_estaca: str = "#ADADAA"
+    bloco_3d_fundo_topo: str = "#EEEEEE"   # degradê do fundo do 3D (no claro, chapado: topo = base)
+    bloco_3d_fundo_base: str = "#EEEEEE"
 
 
 @dataclass(frozen=True)
@@ -87,9 +98,18 @@ CORES_ESCURO = Cores(
     ambar_fundo="#3B3222", vermelho="#EF6461", vermelho_fundo="#3D2629", verde_ok="#66BB6A",
     ambiente_texto="#AFC0D4", ribbon_aba_hover="#2F3E50", hover_botao="#2C4A4F", linha_alternada="#2E3C4C",
     principal_texto="#FFFFFF", principal_desabilitado="#3E5E63",
+    bloco_concreto="#2F3B48", bloco_pilar="#6B7480", bloco_estaca="#6E6656", bloco_rotulo_fundo="#E6EAEF",
+    bloco_3d_concreto="#8A9199", bloco_3d_pilar="#6F757D", bloco_3d_estaca="#857F70",
+    bloco_3d_fundo_topo="#1C232C", bloco_3d_fundo_base="#10151B",
 )
 TEMAS = {"claro": Cores(), "escuro": CORES_ESCURO}
 _tema_atual = ["claro"]
+
+
+def rgb(hexa: str) -> tuple[float, float, float]:
+    """«#RRGGBB» → (r, g, b) de 0 a 1, para o VTK."""
+    h = hexa.lstrip("#")
+    return tuple(int(h[k:k + 2], 16) / 255 for k in (0, 2, 4))
 
 
 def tema_atual() -> str:
@@ -106,6 +126,27 @@ def definir_tema(nome: str) -> None:
         object.__setattr__(CORES, f.name, getattr(origem, f.name))
     _tema_atual[0] = nome
 TIPOGRAFIA = Tipografia()
+# IU.3 (pedido de 28/11/2026, «tamanho de texto»): tamanho do texto da interface nas Configurações, por usuário.
+# (base, títulos, abas do ribbon) em pt; o Pequeno é o tamanho de antes (9 pt) e o padrão das telas de teste.
+TAMANHOS_TEXTO: dict[str, tuple[int, int, int]] = {"Pequeno": (9, 11, 10), "Médio": (10, 12, 11),
+                                                   "Grande": (11, 13, 12)}
+TAMANHO_TEXTO_PADRAO = "Médio"
+
+
+def tamanho_texto_atual() -> str:
+    atual = (TIPOGRAFIA.tamanho_base_pt, TIPOGRAFIA.tamanho_titulo_pt, TIPOGRAFIA.tamanho_aba_ribbon_pt)
+    return next((n for n, v in TAMANHOS_TEXTO.items() if v == atual), "Pequeno")
+
+
+def definir_tamanho_texto(nome: str) -> None:
+    """Troca os tamanhos de TIPOGRAFIA no lugar, como `definir_tema` faz com as cores; as telas abertas são
+    reaplicadas por `estructo_ui.tema.qt.aplicar_tema`."""
+    if nome not in TAMANHOS_TEXTO:
+        raise ValueError(f"tamanho de texto desconhecido: {nome}")
+    base, titulo, aba = TAMANHOS_TEXTO[nome]
+    object.__setattr__(TIPOGRAFIA, "tamanho_base_pt", base)
+    object.__setattr__(TIPOGRAFIA, "tamanho_titulo_pt", titulo)
+    object.__setattr__(TIPOGRAFIA, "tamanho_aba_ribbon_pt", aba)
 ESPACOS = Espacos()
 
 PASTA_ICONES = Path(__file__).parent / "icones"
@@ -131,11 +172,16 @@ def folha_de_estilo() -> str:
     """Folha de estilo Qt (QSS) do tema atual (claro ou escuro), gerada só a partir dos tokens."""
     c, t, e = CORES, TIPOGRAFIA, ESPACOS
     icones = PASTA_ICONES.as_posix()
+    # 27/11/2026 (pedido do Eng. Rodrigo, «aprimore ícones, botões, listas suspensas, ajudas»): setas, marca de
+    # seleção e ponto de opção desenhados no tema, no lugar dos do Fusion
+    ctl = (PASTA_ICONES.parent / "controles").as_posix()
+    tom = "escuro" if _tema_atual[0] == "escuro" else "claro"
     return f"""
 * {{ font-family: "{t.familia}"; font-size: {t.tamanho_base_pt}pt; color: {c.texto}; }}
 QMainWindow, QDialog {{ background: {c.fundo_janela}; }}
 QWidget#barraTitulo {{ background: {c.marinho}; }}
 QWidget#barraTitulo QLabel {{ color: {c.marinho_texto}; }}
+QLabel#rotuloSelecao {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; }}
 QLabel#tituloObra {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; color: {c.marinho_texto}; }}
 QLabel#ambiente {{ color: {c.ambiente_texto}; }}
 QWidget#barraTitulo QToolButton#botaoVersao {{ color: {c.ambiente_texto}; }}
@@ -177,10 +223,13 @@ QTabWidget#ribbon > QTabBar::tab {{ background: {c.ribbon_abas}; padding: 6px 16
 QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-weight: 700;
     border-bottom: 3px solid {c.petroleo_aba}; }}
 QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ background: {c.ribbon_aba_hover}; }}
-QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; }}
+QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; font-size: {t.tamanho_base_pt - 1}pt; }}
+QFrame#separadorGrupoRibbon {{ color: {c.borda}; }}
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {e.raio_px}px; padding: 2px 4px; }}
 QToolButton:hover {{ background: {c.hover_botao}; border-color: {c.selecao_lista}; }}
-QToolButton:pressed, QToolButton:checked {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
+QToolButton:pressed {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
+QToolButton:checked {{ background: {c.hover_botao}; border-color: {c.petroleo}; }}
+QToolButton:checked:hover {{ background: {c.selecao_lista}; }}
 QToolButton:disabled {{ color: {c.texto_desabilitado}; }}
 
 QDockWidget {{ titlebar-close-icon: none; }}
@@ -224,6 +273,8 @@ QFrame[aviso="ambar"] {{ background: {c.ambar_fundo}; border: 1px solid {c.ambar
 QFrame[aviso="erro"] {{ background: {c.vermelho_fundo}; border: 1px solid {c.vermelho}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="info"] {{ background: {c.hover_botao}; border: 1px solid {c.petroleo}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="ok"] {{ background: {c.fundo_painel}; border: 1px solid {c.verde_ok}; border-radius: {e.raio_px}px; }}
+QToolButton#botaoLicenca[aviso="erro"] {{ color: {c.vermelho}; font-weight: 600; }}
+QToolButton#botaoLicenca[aviso="ambar"] {{ color: {c.ambar}; font-weight: 600; }}
 
 QFrame#topoFerramenta {{ background: {c.fundo_painel}; border: none; border-bottom: 1px solid {c.borda}; }}
 QLabel#tituloFerramenta {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 700; }}
@@ -246,4 +297,56 @@ QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px; font-w
 QScrollBar:vertical {{ width: 10px; background: transparent; }}
 QScrollBar::handle:vertical {{ background: {c.borda_forte}; border-radius: 4px; min-height: 24px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar:horizontal {{ height: 10px; background: transparent; }}
+QScrollBar::handle:horizontal {{ background: {c.borda_forte}; border-radius: 4px; min-width: 24px; }}
+QScrollBar::handle:hover {{ background: {c.texto_secundario}; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
+QComboBox {{ padding-right: 22px; }}
+QComboBox:hover {{ border-color: {c.petroleo}; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none; }}
+QComboBox::down-arrow {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 12px; height: 12px; }}
+QComboBox::down-arrow:on {{ image: url("{ctl}/chevron_cima_{tom}.svg"); }}
+QComboBox QAbstractItemView {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; padding: 2px;
+    outline: 0; selection-background-color: {c.selecao_lista}; selection-color: {c.selecao_lista_texto}; }}
+QComboBox QAbstractItemView::item {{ min-height: 22px; padding: 0 6px; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: 18px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right;
+    width: 16px; border: none; border-left: 1px solid {c.borda}; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 16px; border: none; border-left: 1px solid {c.borda}; }}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover,
+QDoubleSpinBox::down-button:hover {{ background: {c.hover_botao}; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url("{ctl}/chevron_cima_{tom}.svg"); width: 9px; height: 9px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 9px; height: 9px; }}
+
+QCheckBox, QRadioButton {{ spacing: 6px; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 14px; height: 14px; }}
+QCheckBox::indicator:checked {{ image: url("{ctl}/marca.svg"); }}
+QCheckBox::indicator:hover {{ border-color: {c.petroleo}; }}
+QCheckBox::indicator:checked:disabled {{ background: {c.texto_desabilitado}; border-color: {c.texto_desabilitado}; }}
+QRadioButton::indicator:unchecked {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; border-radius: 7px; }}
+QRadioButton::indicator:checked {{ background: {c.petroleo}; border: 1px solid {c.petroleo}; border-radius: 7px;
+    image: url("{ctl}/ponto_radio.svg"); }}
+QRadioButton::indicator:hover {{ border-color: {c.petroleo}; }}
+
+QMenu {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; padding: 4px 0; }}
+QMenu::item {{ padding: 5px 24px 5px 10px; border: 1px solid transparent; margin: 0 4px; border-radius: {e.raio_px}px; }}
+QMenu::item:selected {{ background: {c.hover_botao}; border-color: {c.selecao_lista}; color: {c.texto}; }}
+QMenu::item:disabled {{ color: {c.texto_desabilitado}; }}
+QMenu::icon {{ padding-left: 8px; }}
+QMenu::separator {{ height: 1px; background: {c.borda}; margin: 4px 10px; }}
+QMenu::section {{ color: {c.texto_secundario}; font-weight: 600; padding: 6px 10px 2px 10px; }}
+QMenu::indicator:checked {{ image: url("{ctl}/marca_menu.svg"); width: 14px; height: 14px; padding-left: 6px; }}
+QMenu::right-arrow {{ image: url("{ctl}/chevron_direita_{tom}.svg"); width: 10px; height: 10px; padding-right: 6px; }}
+
+QToolTip {{ background: {c.fundo_campo}; color: {c.texto}; border: 1px solid {c.borda_forte};
+    border-left: 3px solid {c.petroleo}; padding: 6px 8px; }}
+
+QToolButton[popupMode="1"] {{ padding-right: 14px; }}
+QToolButton::menu-button {{ border: none; width: 14px; }}
+QToolButton::menu-button:hover {{ background: {c.selecao_lista}; border-radius: {e.raio_px}px; }}
+QToolButton::menu-arrow, QToolButton::menu-indicator {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 10px;
+    height: 10px; }}
+QToolButton::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: bottom right; }}
 """

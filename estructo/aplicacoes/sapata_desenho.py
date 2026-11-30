@@ -25,8 +25,10 @@ Os valores das cotas saem escritos em cm.
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import math
+from contextlib import contextmanager
 
 from estructo.aplicacoes import sapata as sp
 from estructo.desenho import documento as dd
@@ -41,6 +43,9 @@ N_FORMA, N_PILAR, N_BARRA, N_BARRA_SUP = 253, 254, 239, 211
 N_FERRO, N_COTA, N_TITULO, N_TABELA, N_NOTAS = 220, 221, 222, 219, 1
 N_SECAO, N_BARRA_CORTE, N_CORTE, N_MAGRO = 225, 224, 226, 227
 N_ARRANQUE = 212
+# o pilar nos cortes, branco na tela como a forma (Eng. Rodrigo, 24/11/2026); a planta segue laranja. A palavra «pilar»
+# mantém a camada do pilar no DXF
+N_PILAR_CORTE = 250
 NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta e no corte"),
           (N_BARRA_SUP, "Barras superiores e arranques (ocultas)"), (N_FERRO, "Ferros"),
           (N_COTA, "Distribuição e cotas"), (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"),
@@ -48,7 +53,8 @@ NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta 
           (N_MAGRO, "Lastro de concreto magro"),
           # pedido do Eng. Rodrigo (20/11/2026): arranques tracejados como na prancha 006 do escritório (traço de
           # 7 mm e vão de 3 mm no papel, o ESTILO_TQS_0001; camada FERROLONG pela palavra «arranque»)
-          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"))
+          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"),
+          (N_PILAR_CORTE, "Pilar no corte"))
 COR_PILAR = "#808080"           # cinza do pilar em planta (ACI 8 no DXF do SapataCalc)
 PASSO_MAGRO_MM = 1.2             # linhas do magro a cada 1,2 mm de papel (6 cm em 1:50 no DXF do SapataCalc)
 MAGRO_PADRAO = 0.05               # m, lastro sob a sapata, só no desenho (SapataCalc)
@@ -58,7 +64,7 @@ TEXTO_MM = 2.0                    # corpo (PADRAO-DESENHO-ARMACAO 4.1)
 TITULO_MM = 2.5
 # formato da família (DXF de referência do SapataCalc, 12/11/2026, D-149): nome da sapata 4,8 mm, títulos dos cortes
 # 2,8 mm, letras das marcas 2,4 mm (24, 14 e 12 em 1:50)
-NOME_MM = 4.8
+NOME_MM = TITULO_DETALHE_MM       # título do detalhe, 4 mm (Eng. Rodrigo, 27/11/2026; antes 4,8)
 TITULO_CORTE_MM = 2.8
 LETRA_CORTE_MM = 2.4
 FORMATO = "familia"
@@ -86,6 +92,32 @@ def quebrar(texto: str, n: int = NOTA_MAX) -> list[str]:
     return linhas + ([atual] if atual else [])
 
 
+class _Objetos(list):
+    """A lista de objetos da folha: o objeto novo sem conjunto entra no conjunto corrente da folha (o ferro como
+    conjunto, pedido do Eng. Rodrigo de 23/11/2026: a barra, o croqui, os círculos do corte e os textos saem juntos)."""
+
+    def __init__(self, itens=(), folha=None):
+        super().__init__(itens)                     # como list(itens): `dataclasses.asdict` refaz a lista assim
+        self.folha = folha
+
+    def append(self, o):
+        if self.folha is not None and self.folha.conjunto and isinstance(o, dd.ObjetoDesenho) and not o.conjunto:
+            o.conjunto = self.folha.conjunto
+        super().append(o)
+
+    # o documento fica com esta lista (objetos acrescentados depois de criado o documento, como a tabela, entram nele):
+    # copiada ou serializada, vira uma lista comum, sem a folha
+    def __deepcopy__(self, memo):
+        import copy
+        return [copy.deepcopy(o, memo) for o in self]
+
+    def __copy__(self):
+        return list(self)
+
+    def __reduce__(self):
+        return (list, (list(self),))
+
+
 class _Folha:
     """Os objetos do documento em montagem e a caixa ocupada (m)."""
 
@@ -93,7 +125,18 @@ class _Folha:
         self.escala = escala
         self.mm = escala / 1000.0
         self.t = T_MM * self.mm
-        self.objetos: list = []
+        self.conjunto = ""
+        self.objetos: list = _Objetos(folha=self)
+
+    @contextmanager
+    def no_conjunto(self, *chaves):
+        """Os objetos criados dentro do bloco são do conjunto das posições dadas («N1»); sem chave, soltos."""
+        from estructo.desenho.comandos_documento import chave_conjunto
+        antes, self.conjunto = self.conjunto, chave_conjunto(*chaves)
+        try:
+            yield
+        finally:
+            self.conjunto = antes
 
     def prim(self, nivel, tipo, pontos, fechada=False, raio=0.0):
         self.objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=Primitiva(tipo, [tuple(p) for p in pontos],
@@ -187,18 +230,19 @@ def _faixas_pilares(d: sp.SapataDados, eixo_distribuicao: str) -> list:
     return [(min(q[k] for q in c) * 100, max(q[k] for q in c) * 100) for _, c in d.pilares]
 
 
-def representativa(pos: sp.Posicao, d: sp.SapataDados, folga_cota: float = 0.0) -> int:
+def representativa(pos: sp.Posicao, d: sp.SapataDados, folga_cota: float = 0.0, folga_nome: float = 0.0) -> int:
     """Índice da barra desenhada na planta: a mais perto de meio balanço do lado negativo (positivo na malha superior),
     fora dos pilares com 1 cm de folga (SapataCalc). `folga_cota` (cm): fora também da faixa da cota do pilar (à
     esquerda dele nas barras paralelas a y, acima nas paralelas a x), para a barra não cair sobre a linha de cota
-    (regras de desenho técnico, Eng. Rodrigo, 20/11/2026)."""
+    (regras de desenho técnico, Eng. Rodrigo, 20/11/2026). `folga_nome` (cm): fora também do nome do pilar, escrito
+    abaixo dele na associada (barras paralelas a x; sapatas especiais, fatia 1, 27/11/2026: texto nunca sobre linha)."""
     meia = (d.L if pos.direcao == "x" else d.B) * 50
     alvo = (-0.5 if pos.face == "inferior" else 0.5) * meia
     if pos.pilar is not None:                      # faixa sob pilar: a última barra (SapataCalc)
         alvo = max(pos.coordenadas)
     faixas = _faixas_pilares(d, "y" if pos.direcao == "x" else "x")
     ordem = sorted(range(len(pos.coordenadas)), key=lambda i: abs(pos.coordenadas[i] - alvo))
-    antes, depois = (folga_cota, 0.0) if pos.direcao == "y" else (0.0, folga_cota)
+    antes, depois = (folga_cota, 0.0) if pos.direcao == "y" else (folga_nome, folga_cota)
     return next((i for i in ordem if not any(a - 1.0 - antes < pos.coordenadas[i] < b + 1.0 + depois
                                              for a, b in faixas)), ordem[0])
 
@@ -242,7 +286,9 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
             f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, min(ys) - 1.0 * t))
     faixas, pilha = {}, {"x": 0, "y": 0}
     for pos in arm.posicoes:
-        i = representativa(pos, d, 0.0 if arm.compativel_sapatacalc else 1.8 * t * 100)
+        f.conjunto = pos.nome                      # a barra na planta e a linha até a faixa (23/11/2026)
+        i = representativa(pos, d, 0.0 if arm.compativel_sapatacalc else 1.8 * t * 100,
+                           0.0 if arm.compativel_sapatacalc or len(d.pilares) < 2 else 2.2 * t * 100)
         dd_ = pos.coordenadas[i] / 100
         meia_reta, cb = pos.reta / 200, pos.centro / 100
         if e_porta_estribos(pos):
@@ -261,6 +307,7 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
         _ponto_cheio(f, _ponto(pos, e, dd_), 0.15 * t)
         c0, c1 = min(pos.coordenadas) / 100, max(pos.coordenadas) / 100
         faixas[pos.nome] = [_ponto(pos, e, c0), _ponto(pos, e, c1), _espacamento_escrito(pos), pos.quantidade]
+    f.conjunto = ""
     _estribos_planta(f, arm)
     return faixas
 
@@ -279,6 +326,7 @@ def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
     e a chamada curta "3 N5" junto ao estribo mais afastado do centro, no quadrante +x +y quando houver."""
     t = f.t
     for est in arm.estribos:
+        f.conjunto = est.nome                      # o traço, os pontos e a chamada do estribo (23/11/2026)
         r = max(est.phi / 2000, 0.1 * t)
         tracos = [tuple(v / 100 for v in q) for q in est.tracos]
         for x0, y0, x1, y1 in tracos:
@@ -305,6 +353,7 @@ def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
             xc -= 0.25 * t
         f.prim(N_COTA, "Linha", [(xm, ym + r), (xc, ytopo + 0.5 * t)])
         f.texto(N_COTA, rot, (xc, ytopo + 1.1 * t))
+    f.conjunto = ""
 
 
 def _u_local(pos: sp.Posicao) -> list:
@@ -454,6 +503,17 @@ def corte_xy(d: sp.SapataDados) -> tuple:
     return ((y0 + y1) / 2, (x0 + x1) / 2)
 
 
+def corte_no_meio(d: sp.SapataDados) -> float | None:
+    """x (m) do corte transversal no meio do vão da associada (pedido do Eng. Rodrigo, 27/11/2026: «dois cortes: um
+    no pilar e outro no meio»): o meio do vão livre entre as faces dos dois primeiros pilares em x. None com um pilar
+    só ou sem vão livre entre eles."""
+    if len(d.pilares) < 2:
+        return None
+    caixas = sorted((_caixa(c) for _, c in d.pilares), key=lambda q: (q[0] + q[1]) / 2)
+    a, b = caixas[0][1], caixas[1][0]
+    return (a + b) / 2 if b - a > 1e-6 else None
+
+
 def intervalo_corte(contorno, eixo: str, v: float) -> tuple | None:
     """Trecho (u0, u1) do pilar cortado pela reta do corte: eixo "x" corta em y = v (u = x); "y", em x = v (u = y)."""
     us = []
@@ -580,7 +640,8 @@ def _cotas_planta(f: _Folha, d: sp.SapataDados, compativel: bool = True) -> None
         if not compativel and d.h0 is None and _cotas_pilar(f, d.pilares[k][1]):
             continue
         f.cota((x0, y1), (x1, y1), (0.0, 1.0), 1.0 * t, x1 - x0)
-        f.cota((x0, y0), (x0, y1), (-1.0, 0.0), 1.0 * t, y1 - y0)
+        if not d.parede:          # corrida: a parede corre a base inteira, o comprimento já está na cota total
+            f.cota((x0, y0), (x0, y1), (-1.0, 0.0), 1.0 * t, y1 - y0)
     for eixo, meia, lado in (("x", bx, (0.0, 1.0)), ("y", ly, (-1.0, 0.0))):
         k0, k1 = (0, 1) if eixo == "x" else (2, 3)
         vs = sorted({-meia, meia, *[v for _, c in d.pilares for v in _caixa(c)[k0:k1 + 1]]})
@@ -633,8 +694,10 @@ def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple, letras: tuple = ("
     if not d.compativel_sapatacalc:
         for p, u in (((x0, yc), (-1.0, 0.0)), ((x1, yc), (1.0, 0.0))):
             simbolo_corte(f, p, u, (0.0, 1.0), letras[0])           # A-A: olha para +y
-        for p, u in (((xc, y0), (0.0, -1.0)), ((xc, y1), (0.0, 1.0))):
-            simbolo_corte(f, p, u, (-1.0, 0.0), letras[1])          # B-B: olha para −x
+        transversais = [(xc, letras[1])] + ([(corte_no_meio(d), letras[2])] if len(letras) > 2 else [])
+        for xv, letra in transversais:
+            for p, u in (((xv, y0), (0.0, -1.0)), ((xv, y1), (0.0, 1.0))):
+                simbolo_corte(f, p, u, (-1.0, 0.0), letra)          # B-B (e C-C no meio): olha para −x
         return
     L, k = 1.6 * t, 0.8 * t
     for xa, xb, xe in ((x0 - L, x0, x0 - L), (x1, x1 + L, x1 + L)):
@@ -647,13 +710,13 @@ def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple, letras: tuple = ("
         f.texto(N_CORTE, letras[1], (xc + k + 0.3 * t, ye), altura_mm=LETRA_CORTE_MM, alinhar="esquerda")
 
 
-def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
+def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: float | None = None) -> list:
     """O corte em coordenadas locais (u ao longo do corte, z para cima, base da sapata em z = 0). Devolve os objetos
-    criados, para o arranjo levá-los ao lugar."""
+    criados, para o arranjo levá-los ao lugar. `plano`: a posição do corte (m; padrão, pelo pilar, `corte_xy`)."""
     d, t = arm.dados, f.t
     n0 = len(f.objetos)
     yc, xc = corte_xy(d)
-    v = yc if eixo == "x" else xc
+    v = (yc if eixo == "x" else xc) if plano is None else plano
     S = d.B if eixo == "x" else d.L
     x0, x1, y0, y1 = plataforma(d) if d.h0 is not None else (-d.B / 2, d.B / 2, -d.L / 2, d.L / 2)
     p0, p1 = (x0, x1) if eixo == "x" else (y0, y1)
@@ -679,6 +742,8 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             ini = max(ini, u1)
         if b - ini > 1e-9:
             livres.append((ini, b))
+        if d.parede:          # parede de alvenaria: outro material, a junta com o topo da sapata aparece
+            livres = [(a, b)]
         for u0, u1 in livres:
             f.prim(N_SECAO, "Linha", [(u0, h), (u1, h)])
     if magro > 1e-9:
@@ -710,18 +775,35 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             vistos, us = vista_alem(cn, eixo, v)
             for u0, u1 in _menos(vistos, trechos):
                 vistas.append((u0, u1))
-                f.prim(N_PILAR, "Linha", [(u0, topo), (u1, topo)])
+                if not trechos:
+                    # pilar só em vista (corte C-C no meio do vão, 27/11/2026): o toco com a linha de interrupção
+                    m = u1 - u0
+                    f.prim(N_PILAR_CORTE, "Polilinha", [
+                        (u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
+                        (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
+                else:
+                    f.prim(N_PILAR_CORTE, "Linha", [(u0, topo), (u1, topo)])
                 for u in us:
                     if u0 - 1e-9 <= u <= u1 + 1e-9 and not any(abs(u - a) < 1e-9 or abs(u - b) < 1e-9
                                                                 for a, b in trechos):
-                        f.prim(N_PILAR, "Linha", [(u, h), (u, topo)])
+                        f.prim(N_PILAR_CORTE, "Linha", [(u, h), (u, topo)])
     for k, (u0, u1) in enumerate(trechos):
         topo = h + toco
         m = u1 - u0
-        f.prim(N_PILAR, "Linha", [(u0, h), (u0, topo)])
-        f.prim(N_PILAR, "Linha", [(u1, h), (u1, topo)])
-        f.prim(N_PILAR, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
-                                      (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
+        f.prim(N_PILAR_CORTE, "Linha", [(u0, h), (u0, topo)])
+        f.prim(N_PILAR_CORTE, "Linha", [(u1, h), (u1, topo)])
+        ex = min(0.15 * m, 2.0 * t)              # a linha de interrupção passa pouco das faces (parede longa)
+        mz = min(m / 2, 0.40)                    # o zigue-zague no meio, com largura limitada
+        um = (u0 + u1) / 2
+        if m <= 0.80 + 1e-9:
+            zz = [(u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t), (u0 + 0.53 * m, topo - 0.6 * t),
+                  (u0 + 0.6 * m, topo)]
+        else:
+            zz = [(um - 0.2 * mz, topo), (um - 0.06 * mz, topo + 0.6 * t), (um + 0.06 * mz, topo - 0.6 * t),
+                  (um + 0.2 * mz, topo)]
+        f.prim(N_PILAR_CORTE, "Polilinha", [(u0 - ex, topo)] + zz + [(u1 + ex, topo)])
+        if d.parede:                             # parede de alvenaria: sem arranques nem chamada
+            continue
         o = min(0.04, 0.25 * m)                 # arranques ocultos: do toco até sobre a malha, gancho para fora
         # o gancho do arranque passa acima do círculo das barras cortadas (maior que o ø fora do modo SapataCalc),
         # com ~0,6 mm de vão no papel para as linhas não se tocarem
@@ -844,6 +926,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 topos_inf += [(u / 100, zq + rq + 0.12 * t, rq) for u in q.coordenadas]
 
     for pos in arm.posicoes:
+        f.conjunto = pos.nome                      # a barra no corte e os círculos dela (23/11/2026)
         z = z_eixo = nivel_z[(pos.face, pos.direcao)]
         if pos.direcao == eixo and pos.face in z_linha:
             z = z_linha[pos.face]           # a ponta das pernas não muda (o comprimento é o da barra)
@@ -898,6 +981,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     # estribos (SapataCalc): no plano do corte (os dois ramos a menos de 2 cm dele), o estribo inteiro; atravessados
     # pelo corte, um ramo vertical
     for est in arm.estribos:
+        f.conjunto = est.nome
         for (x0, y0, x1, y1), hh in zip(est.tracos, est.alturas):
             pa, pb, ua, ub = ((y0, y1, x0, x1) if eixo == "x" else (x0, x1, y0, y1))
             pa, pb, ua, ub, hh = pa / 100, pb / 100, ua / 100, ub / 100, hh / 100
@@ -906,6 +990,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 f.prim(N_BARRA, "Polilinha", [(a, c), (b, c), (b, c + hh), (a, c + hh)], fechada=True)
             elif min(pa, pb) - 1e-6 <= v <= max(pa, pb) + 1e-6 and abs(ub - ua) <= 0.01:
                 f.prim(N_BARRA, "Linha", [(ua, c), (ua, c + hh)])
+    f.conjunto = ""
 
     zs = ([-magro] if magro > 1e-9 else []) + [0.0, hb] + ([h] if d.h0 is not None else [])
     for a, b in zip(zs, zs[1:]):
@@ -946,19 +1031,26 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     vao = VAO * t
     faixas = _planta(f, arm)
     _cotas_planta(f, d, arm.compativel_sapatacalc)
-    _marcas_corte(f, d, f.caixa(), letras)
+    meio = None if arm.compativel_sapatacalc else corte_no_meio(d)
+    if meio is not None and len(letras) < 3:
+        letras = (*letras, chr(ord(letras[1]) + 1))
+    _marcas_corte(f, d, f.caixa(), letras if meio is not None else letras[:2])
     planta = f.caixa()
 
-    # CORTE B-B girado à direita da planta; u = y fica alinhado com a planta
-    bb = _corte(f, arm, "y", magro)
-    _girar_90(bb)
-    cx = f.caixa(bb)
-    _transladar(bb, planta[2] + vao - cx[0], 0.0)
-    _titulo_corte(f, bb, f"CORTE {letras[1]}-{letras[1]}")
-    direita = f.caixa()[2]
+    # CORTE B-B girado à direita da planta; u = y fica alinhado com a planta. Na associada, o C-C no meio do vão ao
+    # lado (pedido do Eng. Rodrigo, 27/11/2026)
+    direita = planta[2]
+    for plano, letra in [(None, letras[1])] + ([(meio, letras[2])] if meio is not None else []):
+        bb = _corte(f, arm, "y", magro, plano)
+        _girar_90(bb)
+        cx = f.caixa(bb)
+        _transladar(bb, direita + vao - cx[0], 0.0)
+        _titulo_corte(f, bb, f"CORTE {letra}-{letra}")
+        direita = f.caixa()[2]
     for pos in _por_direcao(arm, "y"):
         n0 = len(f.objetos)
-        _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=True)
+        with f.no_conjunto(pos.nome):
+            _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=True)
         novos = f.objetos[n0:]
         cx = f.caixa(novos)
         _mover_croqui(novos, direita + vao - cx[0], -(cx[1] + cx[3]) / 2)
@@ -974,7 +1066,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     baixo = f.caixa(f.objetos[n_baixo:])[1]
     for pos in _por_direcao(arm, "x"):
         n0 = len(f.objetos)
-        _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=False)
+        with f.no_conjunto(pos.nome):
+            _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=False)
         novos = f.objetos[n0:]
         cx = f.caixa(novos)
         _mover_croqui(novos, -(cx[0] + cx[2]) / 2, baixo - vao - cx[3])
@@ -984,7 +1077,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     xe = f.caixa(f.objetos[n_baixo:])[0]
     for est in arm.estribos:
         n0 = len(f.objetos)
-        _croqui_estribo(f, est, d.aco, arm.compativel_sapatacalc)
+        with f.no_conjunto(est.nome):
+            _croqui_estribo(f, est, d.aco, arm.compativel_sapatacalc)
         novos = f.objetos[n0:]
         cx = f.caixa(novos)
         _mover_croqui(novos, xe - cx[0], baixo - vao - cx[3])
@@ -1060,6 +1154,8 @@ def refazer(doc: dd.DocumentoDesenho, d: sp.SapataDados, escala: int | None = No
     apagados = tuple(cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in gerados)
     restam = len(doc.objetos) - len(apagados)
     criados = tuple(cd.EntradaDocumento(o.id, restam + i, o) for i, o in enumerate(novo_doc.objetos))
+    if doc.aplicacao.get("exigido"):        # conferência (22/11/2026): a exigência do cálculo fica com o detalhe
+        novo_doc.aplicacao["exigido"] = copy.deepcopy(doc.aplicacao["exigido"])
     numeros = {n.numero for n in doc.niveis}
     niveis = copy.deepcopy(doc.niveis) + [n for n in novo_doc.niveis if n.numero not in numeros]
     props = (("niveis", copy.deepcopy(doc.niveis), niveis), ("escala", doc.escala, novo_doc.escala),

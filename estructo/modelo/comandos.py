@@ -42,8 +42,11 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
           "CortinaEstacas": "cortinas",  # P.6h1: cortinas de estacas
+          "Parede": "paredes",           # PS.3: paredes de concreto
+          "Piscina": "piscinas",         # PS.3: piscinas (paredes + lajes de fundo)
           "Sondagem": "sondagens",       # P.17f: sondagens SPT
           "CargaPontual": "cargas_pontuais",   # D-461: cargas concentradas da planta
+          "AlinhamentoAlvenaria": "alinhamentos_alvenaria",   # D-724: paredes indicadas nas flechas
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares
@@ -148,9 +151,12 @@ def aplicar(edificio, dif: Diferenca) -> None:
     # P.6c7d e K.10a: o vínculo de nível é vivo; o que volta pelo desfazer (ou chega pelo refazer) é recalculado com as
     # cotas atuais dos pavimentos, que podem ter mudado depois da ação (Dados do edifício, fora deste histórico)
     from estructo.modelo.niveis import NIVEIS_DO_TIPO, sincronizar_elemento
+    from estructo.modelo import pilar_inclinado
     for e in (*dif.alterados, *dif.criados):
         if e.tipo in NIVEIS_DO_TIPO:
             sincronizar_elemento(edificio, localizar(edificio, e.id)[3], e.pavimento_id)
+        if e.tipo == "Pilar":                          # D-576: cortes do inclinado pelas pontas e níveis atuais
+            pilar_inclinado.atualizar(edificio, localizar(edificio, e.id)[3])
 
 
 def reverter(edificio, dif: Diferenca) -> None:
@@ -244,11 +250,14 @@ FORA_DA_COPIA = {
     "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel",
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
-    "BlocoEstacas": {"origem", "angulo", "pilares"},   # Q.2b: posição e pilares são do lugar, não passam adiante
+    # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
+    "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica"},
     "Sapata": {"origem", "angulo", "pilares"},         # P.6i1: como o bloco
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
     "CortinaEstacas": {"pontos", "lado_contido"},       # P.6h1: como o muro
+    "Parede": {"pontos"},                               # PS.3: o lugar da parede é da planta
+    "Piscina": {"paredes", "lajes", "escadas", "enchimentos"},   # PS.3: os elementos são do lugar
     "Sondagem": {"x", "y", "nspt", "camadas", "nivel_agua", "seco", "fonte", "cota_boca"},   # P.17f: o furo é do lugar
 }
 
@@ -408,6 +417,18 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
                 lc.poligono = list(novo)
                 lc.abas = None                         # L/U que vira poligonal deixa de ter abas
         depois.forma = "Poligonal"
+    elif tipo == "DesenhoPlanta" and obj.tipo == "Hachura":
+        # 22/11/2026 21h01: os vértices da hachura são grips; os do meio dos lados (índice n + k) inserem um vértice
+        # novo depois do vértice k
+        n = len(obj.pontos)
+        if 0 <= indice < n:
+            depois.pontos[indice] = (px, py)
+        elif n <= indice < 2 * n:
+            depois.pontos.insert(indice - n + 1, (px, py))
+        else:
+            raise ComandoRecusado("vértice inexistente")
+        if pg.problemas_poligono(depois.pontos) or abs(pg.area_assinada(depois.pontos)) <= pg.TOL:
+            raise ComandoRecusado("a hachura ficaria com lados cruzados ou sem área")
     elif tipo == "DesenhoPlanta" and obj.tipo.startswith("Cota "):
         _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
         from estructo.desenho.cotas import MEDIDOS_COTA
@@ -586,7 +607,7 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
-        if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: anda dentro da laje, não a laje
+        if "#cubeta:" in ident or "#justaposta:" in ident or "#carga:" in ident:   # P.14: anda dentro do dono
             continue
         tipo, _, _, obj = localizar(edificio, ident)
         if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
@@ -684,7 +705,9 @@ def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
 
 
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
+    from estructo.modelo import cargas_internas as ci
     from estructo.modelo import enchimentos as en
+    internas, ids = ci.separar(ids)                # 23/11/2026: paredes e regiões de carga andam dentro da laje
     cubetas, ids = en.separar(ids)                 # P.14: cubetas da nervurada (vazios da laje) andam na laje
     alterados = []
     todos, so_linha = grupo_de_mover(edificio, ids) if ids else ([], set())
@@ -698,7 +721,68 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
             _excecoes_junto(depois, lambda o: _transladar(o, dx, dy))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
+    alterados += ci.entradas_mover(edificio, internas, dx, dy, fora=[e.id for e in alterados])
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+def lancar_pilar_inclinado(edificio, pilar, inicial_id: str, final_id: str, base, topo) -> Diferenca:
+    """Pilar inclinado (Eng. Rodrigo, 27/11/2026): a base no ponto `base` da planta inicial e o topo no ponto `topo` da
+    planta final; o pilar nasce na inicial e morre na final (D-590: o último lance chega ao nível dela e fica guardado
+    nela). Parâmetros serializáveis (PLANEJAMENTO 10.1): IDs das plantas e pontos (m)."""
+    from estructo.modelo import pilar_inclinado as pi
+    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    ids = [p.id for p in ordem]
+    if inicial_id not in ids or final_id not in ids:
+        raise ComandoRecusado("pavimento inicial ou final inexistente")
+    i, j = ids.index(inicial_id), ids.index(final_id)
+    if j <= i:
+        raise ComandoRecusado("o pavimento final tem que ficar acima do inicial")
+    novo = copy.deepcopy(pilar)
+    novo.inclinado = True
+    novo.x, novo.y = float(base[0]), float(base[1])
+    novo.topo_dx, novo.topo_dy = float(topo[0]) - novo.x, float(topo[1]) - novo.y
+    novo.nasce_pavimento_id, novo.morre_pavimento_id = inicial_id, final_id    # D-590: morre na planta final
+    novo.nasce_em = _apoio_da_base_inclinada(edificio, ordem, i, novo.x, novo.y, novo.nasce_em)
+    el.sincronizar_lances(edificio, novo)
+    if not pi.eh_inclinado(novo):
+        novo.inclinado = False                       # pontas no mesmo lugar: pilar vertical comum
+    return criar(edificio, novo)
+
+
+def _apoio_da_base_inclinada(edificio, ordem, i: int, x: float, y: float, padrao: str) -> str:
+    """«Nasce em» do pilar inclinado pelo ponto da base (D-576): sobre outro pilar (que chega da planta de baixo ou
+    continua) → «Pilar, sapata, bloco, tubulão ou cortina» (pedido de 27/11/2026: nasce em outro pilar); sobre viga →
+    «Viga»; na planta mais baixa ou de fundação, o padrão."""
+    from estructo.modelo.consistencia_planta import _secoes
+    pav = ordem[i]
+    if i == 0 or pav.tipo == "Fundação":
+        return padrao
+    secoes = list(_secoes(edificio, ordem[i - 1]).values()) + list(_secoes(edificio, pav).values())
+    if any(pg.ponto_no_poligono((x, y), list(sec)) != pg.FORA for sec in secoes):
+        return el.APOIOS_PILAR[3]
+    if any(pg.distancia_ponto_segmento((x, y), tuple(a), tuple(b)) <= v.b / 2 + 1e-6
+           for v in pav.vigas for a, b in zip(v.pontos, v.pontos[1:])):
+        return el.APOIOS_PILAR[1]
+    return padrao
+
+
+def mover_ponta_pilar(edificio, ident: str, ponta: str, dx: float, dy: float) -> Diferenca:
+    """Ajuste de uma ponta do pilar inclinado, independente da outra (Eng. Rodrigo, 27/11/2026): `ponta` "base" (na
+    planta em que nasce) ou "topo" (na planta final); o pilar se refaz pela nova posição."""
+    from estructo.modelo import pilar_inclinado as pi
+    tipo, pav_id, _, obj = localizar(edificio, ident)
+    if tipo != "Pilar":
+        raise ComandoRecusado("só o pilar tem pontas")
+    depois = copy.deepcopy(obj)
+    if not depois.inclinado:
+        depois.inclinado, depois.topo_dx, depois.topo_dy = True, 0.0, 0.0
+    try:
+        pi.mover_ponta(depois, ponta, float(dx), float(dy))
+    except ValueError as erro:
+        raise ComandoRecusado(str(erro)) from None
+    pi.atualizar(edificio, depois)
+    return Diferenca(f"Ajustar a ponta de {obj.nome}", edificio.id,
+                     alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 
 
 def _na_caixa(p, caixa) -> bool:
@@ -1359,6 +1443,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.x, obj.y = ponto((obj.x, obj.y))
     elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
+        obj.topo_dx, obj.topo_dy = vetor((obj.topo_dx, obj.topo_dy))          # D-576: o topo do inclinado
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         obj.insercao = _CANTO_ESPELHADO.get(obj.insercao, obj.insercao)
         for lc in obj.lances:
@@ -1512,6 +1597,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.x, obj.y = ponto((obj.x, obj.y))
     elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
+        obj.topo_dx, obj.topo_dy = vetor((obj.topo_dx, obj.topo_dy))          # D-576: o topo do inclinado
         if girar_secao:
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
             for lc in obj.lances:
@@ -1848,7 +1934,9 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes
     (alterados) e as aberturas de uma laje apagada são apagadas junto."""
+    from estructo.modelo import cargas_internas as ci
     from estructo.modelo import enchimentos as en
+    internas, ids = ci.separar(ids)                # 23/11/2026: a carga sai do dono; o dono fica
     cubetas, alvo = en.separar(ids)                # P.14: a cubeta sai da laje; a laje fica
     if propagar:
         for ident in list(alvo):
@@ -1873,8 +1961,20 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
         elif isinstance(depois, (el.BlocoEstacas, el.Sapata)):   # Q.2b, P.6i1: o pilar apagado sai da fundação
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    # revisão PS.3b, B9: a parede, a laje, a escada ou o enchimento apagado sai da piscina que o agrupa (a piscina
+    # fica, com o que sobrou; a validação acusa se ela ficar sem parede ou sem fundo)
+    for pav in edificio.pavimentos:
+        for pis in getattr(pav, "piscinas", None) or []:
+            listas = ("paredes", "lajes", "escadas", "enchimentos")
+            if pis.id in conjunto or not any(set(getattr(pis, n)) & conjunto for n in listas):
+                continue
+            depois = copy.deepcopy(pis)
+            for n in listas:
+                setattr(depois, n, [i for i in getattr(pis, n) if i not in conjunto])
+            alterados.append(Entrada(pis.id, "Piscina", pav.id, antes=copy.deepcopy(pis), depois=depois))
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
-    n = len(apagados) + sum(1 for _ in cubetas)
+    alterados += ci.entradas_apagar(edificio, internas, fora=list(conjunto) + [e.id for e in alterados])
+    n = len(apagados) + len(cubetas) + len(internas)
     return Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
 
 
@@ -1888,14 +1988,23 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:", "C-09:", "C-10:", "C-11:")   # K.10f: escadas
 
 
-def _erros(projeto) -> Counter:
+def _erros(projeto, documentos: bool = True) -> Counter:
     """Erros contados pela chave estável (IDs, quando o problema tem; senão a mensagem). O caminho tem índices, que
-    mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1)."""
+    mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1). `documentos`: ver
+    `mexe_em_documento`."""
     from estructo.modelo import ERRO, validar
-    erros = [p for p in validar(projeto) if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
+    erros = [p for p in validar(projeto, documentos)
+             if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
     contagem = Counter(p.chave or p.mensagem for p in erros)
     contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
     return contagem
+
+
+def mexe_em_documento(dif: Diferenca) -> bool:
+    """Revisão de 23/11/2026 (item 2 da fila de otimização): a diferença cria, altera ou apaga documento de desenho?
+    Se não, a conferência interna dos documentos (que só depende de cada documento) dá o mesmo antes e depois e fica
+    fora da recusa do comando; as relações entre vistas e documentos continuam conferidas sempre."""
+    return any(e.tipo == "DocumentoDesenho" for e in (*dif.criados, *dif.alterados, *dif.apagados))
 
 
 def _estado(edificio, ident: str):
@@ -1997,10 +2106,11 @@ class Historico:
             localizar(edificio, e.id)
         instantaneo = _instantaneo(edificio)
         estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
+        docs = mexe_em_documento(dif)
         try:
-            antes = _erros(self.projeto)
+            antes = _erros(self.projeto, docs)
             aplicar(edificio, dif)
-            depois = _erros(self.projeto)
+            depois = _erros(self.projeto, docs)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
             _restaurar(edificio, instantaneo)
@@ -2074,10 +2184,11 @@ class Historico:
                 raise ComandoRecusado(f"“{dif.descricao}” mexe em elementos alterados depois em outro pavimento; "
                                       "desfaça lá primeiro")
             instantaneo = _instantaneo(edificio)
-            erros_antes = _erros(self.projeto)
+            docs = mexe_em_documento(dif)
+            erros_antes = _erros(self.projeto, docs)
             try:
                 reverter(edificio, dif) if desfazendo else aplicar(edificio, dif)
-                erros_depois = _erros(self.projeto)
+                erros_depois = _erros(self.projeto, docs)
             except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
                 _restaurar(edificio, instantaneo)
                 raise ComandoRecusado(f"“{dif.descricao}” não volta ({type(erro).__name__}: {erro})") from erro
@@ -2127,6 +2238,35 @@ class Historico:
                 _restaurar(e, inst)
             self.desfazer_pilha, self.chaves_desfazer, self.refazer_pilha, self.chaves_refazer = pilhas
             self._desfeito_em, self._mudancas = desfeito_em, mudancas
+
+
+def diferenca_entre(antes, depois, descricao: str) -> Diferenca:
+    """M.2c3 (pedido composto): a diferença que leva o edifício `antes` ao `depois` (uma cópia profunda dele, mexida
+    por vários planejadores em sequência). Elemento pelo ID: só no depois = criado (na posição final); só no antes =
+    apagado (na posição original); nos dois com campos diferentes = alterado. As plantas são as mesmas nos dois.
+    Só as listas de `LISTAS` entram (o mesmo alcance da `Diferenca`): um planejador que mexesse noutro campo do
+    edifício ou da planta perderia a mudança aqui."""
+    pares = [(t, "", getattr(antes, LISTAS[t]), getattr(depois, LISTAS[t])) for t in DO_EDIFICIO]
+    plantas = {p.id: p for p in depois.pavimentos}
+    if set(plantas) != {p.id for p in antes.pavimentos}:
+        raise ComandoRecusado("as plantas do edifício mudaram no meio do pedido")
+    for pav in antes.pavimentos:
+        pares += [(t, pav.id, getattr(pav, lista), getattr(plantas[pav.id], lista))
+                  for t, lista in LISTAS.items() if t not in DO_EDIFICIO]
+    criados, alterados, apagados = [], [], []
+    for tipo, pav_id, lista_antes, lista_depois in pares:
+        de_antes = {x.id: (k, x) for k, x in enumerate(lista_antes)}
+        de_depois = {x.id: (k, x) for k, x in enumerate(lista_depois)}
+        for ident, (k, x) in de_antes.items():
+            if ident not in de_depois:
+                apagados.append(Entrada(ident, tipo, pav_id, k, objeto=x))
+            elif x != de_depois[ident][1]:
+                alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(x),
+                                         depois=copy.deepcopy(de_depois[ident][1])))
+        criados += [Entrada(ident, tipo, pav_id, k, objeto=copy.deepcopy(x))
+                    for ident, (k, x) in de_depois.items() if ident not in de_antes]
+    return Diferenca(descricao, antes.id, criados=tuple(criados), alterados=tuple(alterados),
+                     apagados=tuple(apagados))
 
 
 def _containers(edificio) -> list[list]:
@@ -2180,9 +2320,9 @@ def pavimento_acima(edificio, pavimento_id: str):
     return ordem[i + 1] if i + 1 < len(ordem) else None
 
 
-def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferenca:
-    """Copia os elementos dos grupos escolhidos da planta `pavimento_id` para a planta imediatamente acima, nas
-    mesmas coordenadas (pedido de 11/11/2026 19h14). Relações entre copiados passam às cópias (apoios das vigas,
+def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id: str | None = None) -> Diferenca:
+    """Copia os elementos dos grupos escolhidos da planta `pavimento_id` para a planta `destino_id` (sem ela, a
+    imediatamente acima), nas mesmas coordenadas (pedido de 11/11/2026 19h14). Relações entre copiados passam às cópias (apoios das vigas,
     contorno das lajes, laje da abertura, viga do furo, âncoras das cotas); os pilares não entram (são do edifício e
     continuam pelo nasce/morre, pedido de 11/11/2026 20h52). Furo cuja viga não vai junto fica de fora. O nome repetido na planta de cima ganha "'"."""
     grupos = [g for g in grupos if g in GRUPOS_COPIAR_PLANTA]
@@ -2192,9 +2332,17 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
         p.id == pavimento_id for p in edificio.pavimentos) else None
     if origem is None:
         raise ComandoRecusado(f"planta {pavimento_id or 'vazia'} não existe")
-    destino = pavimento_acima(edificio, pavimento_id)
-    if destino is None:
-        raise ComandoRecusado(f"{origem.nome} é a última planta: não há planta acima para receber a cópia")
+    if destino_id is None:
+        destino = pavimento_acima(edificio, pavimento_id)
+        if destino is None:
+            raise ComandoRecusado(f"{origem.nome} é a última planta: não há planta acima para receber a cópia")
+    else:
+        # 23/11/2026 (Eng. Rodrigo): o pavimento de destino é escolhido na janela (o de cima continua o padrão)
+        destino = next((p for p in edificio.pavimentos if p.id == destino_id), None)
+        if destino is None:
+            raise ComandoRecusado(f"planta de destino {destino_id or 'vazia'} não existe")
+        if destino.id == origem.id:
+            raise ComandoRecusado("o destino da cópia tem de ser outra planta")
     tipos = {t for g in grupos for t in GRUPOS_COPIAR_PLANTA[g]}
     criados = []
     ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "Escada", "DesenhoPlanta",
@@ -2207,7 +2355,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
     # (o que sobe da planta de cima e o que morre nela; a âncora tem de existir lá)
     from estructo.desenho.cotas import mapa_de_ancoras
     pilares_no_destino = {p.id for p in edificio.pilares
-                          if destino.id in {x.id for x in el.plantas_do_pilar(edificio, p)}}
+                          if any(t is not None for t in el.lances_no_nivel(edificio, p, destino.id))}
     no_destino = set(mapa_de_ancoras(edificio, destino)) if any(
         d.ancoras for t, d in objetos if t == "DesenhoPlanta") else set()
     for tipo, obj in objetos:

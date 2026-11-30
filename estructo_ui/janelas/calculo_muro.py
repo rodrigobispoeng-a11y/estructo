@@ -31,7 +31,8 @@ from estructo.fundacoes.muros import estabilidade as es
 
 CABECALHO = ("Etapa", "Parte", "Verificação", "Valor", "Limite", "Situação")
 # verificação do motor (prefixo) → (grandeza, casas, sufixo); grandeza "" = número puro; None = sem valor na tabela
-FORMATOS = (("FS ", "", 2, ""), ("Excentricidade", "", 3, ""), ("Tensão na base", "pressao", None, ""),
+FORMATOS = (("Estacas — distância", "m", 2, ""), ("Estacas — espaçamento", "m", 2, ""), ("Estacas", "forca", None, ""),
+            ("FS ", "", 2, ""), ("Excentricidade", "", 3, ""), ("Tensão na base", "pressao", None, ""),
             ("Flexão", "area_secao", 2, "/m"), ("Face livre", "area_secao", 2, "/m"),
             ("Armadura de distribuição", "area_secao", 2, "/m"),
             ("Cortante", "forca_por_comprimento", None, ""), ("Fissuração", "mm", 3, ""))
@@ -54,8 +55,8 @@ def texto_valor(valor, verificacao: str) -> str:
     grandeza, casas, sufixo = fmt
     if grandeza == "":
         return un.formatar_numero(valor, casas)
-    if grandeza == "mm":
-        return f"{un.formatar_numero(valor, casas)} mm"
+    if grandeza in ("mm", "m"):
+        return f"{un.formatar_numero(valor, casas)} {grandeza}"
     unidade = "cm²" if grandeza == "area_secao" else un.unidade_de_apresentacao(grandeza)
     casas = un.casas_de_apresentacao(grandeza, 2) if casas is None else casas
     return f"{un.formatar_numero(un.de_interna(valor, grandeza, unidade), casas)} {unidade}{sufixo}"
@@ -77,6 +78,12 @@ def texto_arranjo(arranjo) -> str:
         if b is not None:
             partes.append(f"{rotulo} Ø {un.formatar_numero(b.diametro, 1)} c/ "
                           f"{un.formatar_numero(100 * b.espacamento, 1)} cm")
+    if getattr(arranjo, "feixe_estaca", None):      # P.6c10: bloco sobre estacas
+        partes.append(f"U em feixe de {arranjo.feixe_estaca} barras sobre cada estaca")
+    b = getattr(arranjo, "estribo_bloco", None)
+    if b is not None:
+        partes.append(f"estribo do bloco Ø {un.formatar_numero(b.diametro, 1)} c/ "
+                      f"{un.formatar_numero(100 * b.espacamento, 1)} cm entre as estacas")
     return "; ".join(partes)
 
 
@@ -84,8 +91,13 @@ class JanelaCalculoMuro(QWidget):
     """Cálculo do muro do modelo. `calculado(ResultadoMuro)` sai a cada cálculo (o arranjo vai para o detalhamento)."""
     calculado = Signal(object)
 
-    def __init__(self, projeto, edificio, pavimento_id: str, muro, parent: QWidget | None = None) -> None:
+    def __init__(self, projeto, edificio, pavimento_id: str, muro, parent: QWidget | None = None,
+                 nota: str | None = None, calculo=None) -> None:
+        """`nota`: o texto de onde mudar os dados (P.12b3: a calculadora isolada diz «à esquerda»). `calculo`:
+        (projeto, edifício, muro) → ResultadoMuro no lugar do `central.calcular_muro` (P.12b9: a calculadora junta a
+        tração pela sondagem do FundaCalc); None = o do muro lançado."""
         super().__init__(parent)
+        self._calculo = calculo or mc.calcular_muro
         self.setObjectName("janelaCalculoMuro")
         self.setWindowTitle(f"Muro {muro.nome} — cálculo")
         self.resize(1300, 820)
@@ -122,9 +134,10 @@ class JanelaCalculoMuro(QWidget):
         baixo.addLayout(esq, 1)
         baixo.addLayout(dir_, 1)
         col.addLayout(baixo, 2)
-        nota = QLabel("Os dados do cálculo são os do muro (painel de propriedades: seção, solo e empuxo, solo de "
-                      "fundação, aterro, etapas e camadas). Mude-os lá e clique em Recalcular. O tooltip de cada linha "
-                      "traz a memória do motor (kN, m, kPa) e a fonte.")
+        nota = QLabel(nota or (
+            "Os dados do cálculo são os do muro (painel de propriedades: seção, solo e empuxo, solo de "
+            "fundação, aterro, etapas e camadas). Mude-os lá e clique em Recalcular. O tooltip de cada linha "
+            "traz a memória do motor (kN, m, kPa) e a fonte."))
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         col.addWidget(nota)
@@ -138,7 +151,7 @@ class JanelaCalculoMuro(QWidget):
         self.calcular()
 
     def calcular(self) -> mc.ResultadoMuro:
-        r = mc.calcular_muro(self.projeto, self.edificio, self.muro)
+        r = self._calculo(self.projeto, self.edificio, self.muro)
         self.resultado = r
         self._mostrar(r)
         self.calculado.emit(r)
@@ -146,8 +159,13 @@ class JanelaCalculoMuro(QWidget):
 
     def _mostrar(self, r: mc.ResultadoMuro) -> None:
         m = self.muro
-        sigma = (f"σadm = {texto_valor(m.tensao_admissivel, 'Tensão na base')}" if m.tensao_admissivel
-                 else "σadm não informada")
+        e = getattr(m, "estacas", None)
+        if e is not None:
+            sigma = (f"estacas {e.tipo.lower()} Ø {un.formatar_numero(100 * e.diametro, 0)} cm c/ "
+                     f"{un.formatar_numero(e.espacamento, 2)} m, L = {un.formatar_numero(e.comprimento, 2)} m")
+        else:
+            sigma = (f"σadm = {texto_valor(m.tensao_admissivel, 'Tensão na base')}" if m.tensao_admissivel
+                     else "σadm não informada")
         self.resumo.setText(
             f"{m.nome}: H = {un.formatar_numero(m.altura, 2)} m, B = {un.formatar_numero(m.largura_base, 2)} m, "
             f"t = {un.formatar_numero(100 * m.espessura_topo, 1)}/{un.formatar_numero(100 * m.espessura_base, 1)} cm, "

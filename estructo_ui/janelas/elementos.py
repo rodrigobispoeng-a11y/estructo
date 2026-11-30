@@ -12,6 +12,7 @@ from dataclasses import fields
 from typing import Any
 
 from estructo.modelo import Edificio, Pavimento
+from estructo.desenho import padroes_hachura as _ph
 from estructo.modelo import elementos as el
 from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
@@ -72,6 +73,11 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("trabalho", "Trabalha em", "Modelo", ESCOLHA, opcoes=_opcoes(el.TRABALHO_PILAR)),
         Propriedade("recebe_vento", "Recebe vento", "Modelo", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("inclinado", "Inclinado", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+        # D-576: deslocamento do topo em relação à base (o pilar inclinado; as pontas também se ajustam na planta)
+        Propriedade("topo_dx", "Inclinado: deslocamento do topo em x", "Modelo", NUMERO, grandeza="comprimento",
+                    casas=3),
+        Propriedade("topo_dy", "Inclinado: deslocamento do topo em y", "Modelo", NUMERO, grandeza="comprimento",
+                    casas=3),
         Propriedade("verificar_interferencias", "Verificar interferências", "Modelo", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("pilar_parede", "Pilar-parede", "Modelo", ESCOLHA, opcoes=_opcoes(el.PILAR_PAREDE)),
         Propriedade("nao_linearidade", "Não linearidade física", "Modelo", ESCOLHA,
@@ -91,6 +97,8 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
                     grandeza="forca_por_comprimento", minimo=0.0, obrigatorio=False),
         Propriedade("mola_base_torcao", "Mola da base em torno de Z (por rad)", "Pórtico", NUMERO, grandeza="momento",
                     minimo=0.0, obrigatorio=False),
+        Propriedade("mola_base_rotacao", "Mola da base em torno de X e Y (por rad)", "Pórtico", NUMERO,
+                    grandeza="momento", minimo=0.0, obrigatorio=False),
         Propriedade("detalhar", "Detalhar", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("cobrimento", "Cobrimento diferenciado", "Detalhamento", NUMERO, grandeza="dimensao_secao",
                     minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
@@ -129,7 +137,7 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("dfs_fim", "DFS no fim (rampa)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
                 obrigatorio=False, ajuda="Desnível do topo no ponto final da viga, mesma convenção do DFS. Em branco, "
                 "a viga é horizontal; preenchido, a viga é inclinada (rampa) e o detalhe sai inclinado, em verdadeira "
-                "grandeza. A força normal da rampa não é considerada (D-417)."),
+                "grandeza. A força normal da rampa não é considerada."),
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
     Propriedade("excentricidade", "Excentricidade", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
     Propriedade("mesa", "Mesa colaborante", "Modelo", ESCOLHA, opcoes=_opcoes(el.MESA_COLABORANTE)),
@@ -152,7 +160,9 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("retracao", "Retração equivalente", "Temperatura e retração", ESCOLHA, opcoes=SIM_NAO),
     Propriedade("detalhar", "Detalhar", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.DETALHAR_VIGA)),
     Propriedade("trava_pilares", "Trava pilares (pé-direito duplo)", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
-    Propriedade("protendida", "Protendida", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("protensao", "Protensão", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.PROTENSAO_VIGA),
+                ajuda="Viga protendida ou viga faixa protendida: a viga abre no editor de armaduras como protendida, "
+                "com a aba «Protensão» e a elevação dos cabos (pós-tração, monocordoalha engraxada)."),
     Propriedade("cobrimento", "Cobrimento diferenciado", "Detalhamento", NUMERO, grandeza="dimensao_secao",
                 minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
     Propriedade("ambiente", "Exposição", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.AMBIENTES)),
@@ -268,7 +278,13 @@ class AtributosPilar(_NaOcorrencia):
             return getattr(lance, chave) if lance else None
         if chave == "planta_secao":
             lance = self._lance()
-            return self._nome_planta(lance.pavimento_id) if lance else "—"
+            if lance is None:
+                return "—"
+            # convenção do TQS (D-590): o lance da planta X é o que chega a ela, de baixo
+            abaixo = el.planta_vizinha(self.edificio, lance.pavimento_id, -1)
+            if not abaixo:
+                return self._nome_planta(lance.pavimento_id)
+            return f"de {self._nome_planta(abaixo)} a {self._nome_planta(lance.pavimento_id)}"
         if chave == "plantas":
             n = len(self.pilar.lances)
             return f"{n} planta{'s' if n != 1 else ''}" if n else "nenhuma (defina nasce e morre)"
@@ -323,6 +339,9 @@ class AtributosPilar(_NaOcorrencia):
                     el.definir_abas(self.pilar, lc, None)
             if chave in ("nasce_pavimento_id", "morre_pavimento_id"):
                 el.sincronizar_lances(self.edificio, self.pilar)
+            elif chave in ("inclinado", "topo_dx", "topo_dy"):     # D-576: os cortes nas plantas se refazem
+                from estructo.modelo import pilar_inclinado
+                pilar_inclinado.atualizar(self.edificio, self.pilar)
 
 
 AJUDA_REBAIXO = ("Rebaixo da laje em relação ao nível do pavimento. <b>Positivo</b>: a face de cima fica "
@@ -496,10 +515,10 @@ AJUDA_POSICAO_DEGRAUS = ("Só no balanço: quanto o topo da viga passa acima do 
                          "degrau (na vertical), ela é aumentada e o painel avisa.")
 
 
-AJUDA_ESPESSURA_ESCADA = ("K.10o (padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
+AJUDA_ESPESSURA_ESCADA = ("(padrão 12 cm). <b>Lisa</b>: do vértice do encontro da pisada com o espelho até a "
                           "face inferior, na perpendicular à laje. <b>Plissada</b>: a da laje dobrada. <b>Espinha de "
                           "peixe e balanço</b>: a do degrau (placa; com espelho o degrau é maciço).")
-AJUDA_PATAMAR = ("K.10n: patamar no meio do lance (todos os tipos; na espinha e no balanço a viga fica reta sob "
+AJUDA_PATAMAR = ("Patamar no meio do lance (todos os tipos; na espinha e no balanço a viga fica reta sob "
                  "ele). <b>Altura</b> do piso acabado de partida até o "
                  "topo do patamar, no topo de um degrau (múltiplo do espelho); 0 = sem patamar. <b>Comprimento</b> ao "
                  "longo da linha de subida (os pisos ficam com o resto) e <b>espessura</b> da laje dele.")
@@ -548,7 +567,7 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("piso", "Piso", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=2),
     Propriedade("ajuste_piso", "Piso de ajuste", "Degraus", ESCOLHA, opcoes=_opcoes(el.AJUSTES_PISO),
-                ajuda="K.10l: a sobra da linha de subida (L − (n − 2) × piso) vai para este piso; os outros ficam com o "
+                ajuda="A sobra da linha de subida (L − (n − 2) × piso) vai para este piso; os outros ficam com o "
                       "piso informado."),
     Propriedade("piso_ajuste", "Piso de ajuste: largura", "Degraus", CALCULADO, calcular=lambda o: o.get("piso_ajuste")),
     Propriedade("espelhos", "Espelhos", "Degraus", CALCULADO, calcular=lambda o: o.get("espelhos")),
@@ -701,19 +720,19 @@ AJUDA_SECAO_MURO = ("Seção em L do muro (convenção do MuroCalc). <b>H</b> al
 
 AJUDA_INTEGRADO_MURO = ("Sim: o muro entra no pórtico e na grelha do edifício e recebe os esforços das vigas, pilares e "
                         "lajes apoiados nele (contenção de subsolo, garagem). Não: o muro é dimensionado isolado, sem "
-                        "afetar o pórtico (D-270).")
+                        "afetar o pórtico.")
 
 # P.6c7: solo e empuxo do muro, sobreposição do edifício (Dados do edifício › Empuxo); vazio = o do edifício
 AJUDA_EMPUXO_MURO = ("Solo do aterro e sobrecarga deste muro. <b>Vazio</b> = o valor do edifício (Dados do edifício, aba "
                      "Empuxo); preencha só o que difere. O empuxo é um caso permanente e a sobrecarga um caso variável, "
-                     "montados pela Análise (D-193).")
-AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro (P.6c8): <b>σadm</b> do solo sob a base e o "
+                     "montados pela Análise.")
+AJUDA_FUNDACAO_MURO = ("Solo de fundação, para a estabilidade do muro: <b>σadm</b> do solo sob a base e o "
                        "<b>φ'</b> do solo de fundação, com o atrito na base tg(2/3·φ') (Das, cap. 8, como o MuroCalc). "
                        "Sem padrão no edifício: vazio = a informar, e o dimensionamento recusa o muro.")
-AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (P.6c8, motor do MuroCalc): <b>β</b> do "
+AJUDA_ATERRO_MURO = ("Para a estabilidade e o dimensionamento do muro (motor do MuroCalc): <b>β</b> do "
                      "terrapleno (0 = horizontal; até o φ' do aterro); <b>solo à frente</b>, do fundo da base, com os "
                      "parâmetros do aterro; <b>passivo</b> desse solo no deslizamento (reduzido por 2,0); "
-                     "<b>drenagem eficaz</b> (padrão Sim, D-279): sem ela o aterro é calculado saturado; "
+                     "<b>drenagem eficaz</b> (padrão Sim): sem ela o aterro é calculado saturado; "
                      "<b>camadas</b> do aterro, de cima para baixo (vazio = homogêneo).")
 METODO_DO_EDIFICIO = ""      # o "Do edifício" da escolha do método (None no domínio)
 FUNDACAO_DIRETA, FUNDACAO_ESTACAS = "Direta", "Estacas"
@@ -727,7 +746,7 @@ CAMPOS_ESTACA = dict(estaca_tipo="tipo", estaca_diametro="diametro", estaca_espa
 # P.6c7b: etapas construtivas (D-193 item 5); a tabela abre no botão "Etapas…" (estructo_ui/janelas/etapas_muro.py)
 AJUDA_ETAPAS_MURO = ("Etapas da obra deste muro. Por padrão a laje trava o topo; marque a etapa em que ela ainda não "
                      "trava (cortina em balanço antes da laje): a Análise calcula essa etapa com o muro em balanço e "
-                     "usa a envoltória (D-193). Sem etapas, vale uma etapa única, travada.")
+                     "usa a envoltória. Sem etapas, vale uma etapa única, travada.")
 ACAO_ETAPAS_MURO = "etapas_muro"
 BOTOES_ETAPAS_MURO = ((ACAO_ETAPAS_MURO, "", "Etapas…"),)   # ícone vazio: o botão mostra o texto
 ACAO_CAMADAS_MURO = "camadas_muro"                               # P.6c8c2: a tabela abre em janelas/camadas_muro.py
@@ -908,7 +927,32 @@ AJUDA_CORTINA = ("Cortina de estacas moldadas in loco com viga de coroamento (co
                  "Dp), com a secundária (armada, Ø D) e a primária (Ø Dp). Em cada trecho o espaçamento real é o "
                  "comprimento dividido pelo número de vãos, com estaca nas pontas. <b>H</b>: altura da escavação, do "
                  "topo do terreno contido ao fundo.")
-AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc, D-112)."
+# P.6h6 (D-683): o furo das camadas do solo da cortina
+ACAO_SONDAGEM_CORTINA = "sondagem_cortina"
+BOTOES_SONDAGEM_CORTINA = ((ACAO_SONDAGEM_CORTINA, "", "Escolher a sondagem…"),)
+AJUDA_SONDAGEM_CORTINA = ("Camadas do solo pela sondagem SPT do modelo: γ por Godoy (1972) e φ' = √(20·N) + 15° por "
+                          "Teixeira (1996) nas areias e siltes arenosos; as argilas, os siltes argilosos e as camadas sem "
+                          "NSPT usam o γ, φ' e c' do empuxo da cortina. Sem escolha, vale o furo mais próximo da linha. "
+                          "O NA é o da cortina; sem ele, o do furo (furo sem NA e não seco: na superfície). Sem "
+                          "sondagem no modelo, o solo homogêneo do empuxo.")
+# P.6h8 (D-686): as linhas de tirantes da cortina; a tabela abre em janelas/tirantes_cortina.py
+ACAO_TIRANTES_CORTINA = "tirantes_cortina"
+BOTOES_TIRANTES_CORTINA = ((ACAO_TIRANTES_CORTINA, "", "Tirantes…"),)
+AJUDA_TIRANTES_CORTINA = ("Linhas de tirantes da cortina (NBR 5629:2018), uma por nível: profundidade abaixo do topo do "
+                          "terreno contido, inclinação, espaçamento, trechos livre e ancorado, aço e pré-carga. As fases "
+                          "da escavação saem no cálculo: escava até a folga abaixo de cada linha (critério), instala e "
+                          "desce. Sem linhas, a cortina é em balanço. Com lajes de subsolo travando, na fase final "
+                          "ficam as lajes e só os tirantes permanentes.")
+# P.6h9: a janela de análise da cortina (diagramas de empuxo, esforços, deslocamento e reações por fase)
+ACAO_ANALISE_CORTINA = "analise_cortina"
+BOTOES_ANALISE_CORTINA = ((ACAO_ANALISE_CORTINA, "", "Análise…"),)
+AJUDA_ANALISE_CORTINA = ("Abre a janela de análise da cortina, no estilo do visualizador do pórtico: só a cortina, com "
+                         "os diagramas de empuxo, momento, cortante e deslocamento de cada fase (ou a envoltória das "
+                         "fases), os apoios com as reações e a tabela dos valores. Resultados do motor do MuroCalc, por "
+                         "estaca e característicos. A situação mostra se a cortina passa (todas as verificações do "
+                         "motor atendem), passa com ressalvas (aviso ou verificação não feita) ou não passa, pelo último "
+                         "cálculo desta sessão; muda a cortina, calcule de novo.")
+AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc)."
 DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("tipologia", "Tipologia", "Estacas", ESCOLHA,
@@ -934,9 +978,17 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     *_propriedades_nivel("nivel_topo", "Topo"),
     *_propriedades_nivel("nivel_escavacao", "Fundo da escavação"),
     Propriedade("integrado", "Integrada ao pórtico", "Análise", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_INTEGRADO_MURO),
+    Propriedade("resumo_analise", "Situação (passa?)", "Análise", CALCULADO,
+                calcular=lambda o: o.get("resumo_analise"), ajuda=AJUDA_ANALISE_CORTINA,
+                botoes=BOTOES_ANALISE_CORTINA),
+    Propriedade("resumo_tirantes", "Linhas de tirantes", "Tirantes", CALCULADO,
+                calcular=lambda o: o.get("resumo_tirantes"), ajuda=AJUDA_TIRANTES_CORTINA,
+                botoes=BOTOES_TIRANTES_CORTINA),
     Propriedade("metodo", "Método do empuxo", "Solo e empuxo", ESCOLHA,
                 opcoes=(("Do edifício", METODO_DO_EDIFICIO), ("Rankine", "Rankine"), ("Coulomb", "Coulomb")),
                 ajuda=AJUDA_EMPUXO_MURO),
+    Propriedade("sondagem_furo", "Sondagem (camadas do solo)", "Solo e empuxo", CALCULADO,
+                calcular=lambda o: o.get("sondagem_furo"), ajuda=AJUDA_SONDAGEM_CORTINA, botoes=BOTOES_SONDAGEM_CORTINA),
     _sobreposicao("gama", "γ (peso específico natural)", "peso_especifico", minimo_inclusivo=False),
     _sobreposicao("gama_sat", "γsat (peso específico saturado)", "peso_especifico", minimo_inclusivo=False),
     _sobreposicao("phi", "φ' (ângulo de atrito efetivo)", "angulo", casas=1, maximo=_ANGULO_MAXIMO),
@@ -946,7 +998,7 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     _sobreposicao("nivel_agua_escavado", "NA do lado escavado (cota)", "comprimento", casas=3, minimo=None),
     Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
 ))
-CALCULADOS_CORTINA = ("estacas", "comprimento")
+CALCULADOS_CORTINA = ("estacas", "comprimento", "sondagem_furo", "resumo_tirantes", "resumo_analise")
 
 
 class AtributosCortina(_ComNiveis):
@@ -976,6 +1028,21 @@ class AtributosCortina(_ComNiveis):
         try:
             if chave == "comprimento":
                 return f"{cortinas_mod.comprimento(c):.2f} m".replace(".", ",")
+            if chave == "sondagem_furo":
+                return self._texto_sondagem()
+            if chave == "resumo_analise":                               # P.6h9; P.6h9c: o veredito
+                from estructo_ui.janelas import veredito_cortina as jvr
+                v = jvr.ultimo(c)
+                if v is None:
+                    return "Não calculada (Análise… calcula)"
+                n = f" ({len(v.falhas)} de {v.total})" if v.falhas else ""
+                return f"{v.rotulo}{n}"
+            if chave == "resumo_tirantes":                              # P.6h8 (D-686)
+                n = len(c.linhas_tirante)
+                if not n:
+                    return "Nenhuma (em balanço)"
+                zs = "; ".join(f"{x.z:.2f}".replace(".", ",") for x in sorted(c.linhas_tirante, key=lambda x: x.z))
+                return f"{n} linha{'s' if n > 1 else ''} (z = {zs} m)"
             if chave == "estacas":
                 if cortinas_mod.validar_cortina(c, "cortina"):
                     return "—"
@@ -991,6 +1058,18 @@ class AtributosCortina(_ComNiveis):
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
+
+    def _texto_sondagem(self) -> str:
+        from estructo.fundacoes.cortinas.sondagem import furo_da_cortina
+        if self.edificio is None:
+            return "—"
+        try:
+            achado = furo_da_cortina(self.edificio, self.obj)
+        except ValueError:
+            return "Sondagem escolhida não existe mais"
+        if achado is None:
+            return "Nenhuma (solo homogêneo do empuxo)"
+        return f"{achado[0].nome} ({'escolhida' if self.obj.sondagem else 'a mais próxima'})"
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
         campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in CALCULADOS_CORTINA})
@@ -1132,7 +1211,7 @@ class AtributosCubeta:
 
 # P.6i3b: sapata e viga alavanca no painel. A base muda por B e L (o modo "dimensões" da janela, com o lado da divisa
 # mantido); tipo, abas e lado ficam na janela do lançamento (dois cliques). Tudo pelo comando `alterar`.
-AJUDA_FOLGA_SAPATA = ("Da face dos pilares à borda da plataforma do topo, na sapata chanfrada (D-277: padrão 5 cm, o "
+AJUDA_FOLGA_SAPATA = ("Da face dos pilares à borda da plataforma do topo, na sapata chanfrada (padrão 5 cm, o "
                       "mínimo construtivo).")
 DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -1157,7 +1236,7 @@ DESCRICAO_SAPATA = DescricaoObjeto("Sapata", "sapata", (
                       "verificada (aviso SAP-03)."),
     Propriedade("profundidade", "Df (profundidade de apoio)", "Solo", NUMERO, grandeza="comprimento", minimo=0.0,
                 casas=3, obrigatorio=False,
-                ajuda="Do terreno à base da sapata: dá o reaterro sobre as abas na pressão no solo (D-278)."),
+                ajuda="Do terreno à base da sapata: dá o reaterro sobre as abas na pressão no solo."),
     Propriedade("volume", "Volume de concreto", "Quantidades", CALCULADO, calcular=lambda o: o.get("volume")),
 ))
 CALCULADOS_SAPATA = ("tipo", "pilares", "volume")
@@ -1321,6 +1400,70 @@ DESCRICOES_DESENHO = {
         Propriedade("forma_tag", "Forma", "Caixa", ESCOLHA, opcoes=_opcoes(el.FORMAS_TAG)),
         _MARGEM, _BORDA, _ESPESSURA_BORDA)),
 }
+# 22/11/2026 21h01 e 21h03 (Eng. Rodrigo): hachura «totalmente personalizável» (padrão, cor, transparência, escala,
+# ângulo, vértices) e com fundo sólido de cor e transparência próprias. Cores em #RRGGBB (o botão abre a paleta);
+# vértices «x;y | x;y | ...» em m (acrescentar ou apagar um par muda o polígono)
+ACAO_COR_HACHURA, ACAO_FUNDO_HACHURA = "cor_hachura", "fundo_hachura"
+DESCRICOES_DESENHO["Hachura"] = DescricaoObjeto("Hachura", "hachura", (
+    _NOME,
+    Propriedade("padrao_hachura", "Padrão", "Padrão", ESCOLHA, opcoes=tuple(
+        (_ph.rotulo(n), n) for n in _ph.ORDEM if n in el.PADROES_HACHURA)),
+    Propriedade("escala_hachura", "Escala do padrão", "Padrão", NUMERO, grandeza="adimensional", minimo=0.0,
+                minimo_inclusivo=False, casas=2),
+    Propriedade("angulo_hachura", "Ângulo do padrão", "Padrão", NUMERO, grandeza="angulo", casas=1),
+    Propriedade("cor", "Cor das linhas (vazio = da layer)", "Linhas", TEXTO, obrigatorio=False,
+                botoes=((ACAO_COR_HACHURA, "cor", "Escolher a cor"),)),
+    Propriedade("transparencia", "Transparência das linhas (%)", "Linhas", NUMERO, grandeza="adimensional",
+                minimo=0.0, maximo=100.0, casas=0),
+    Propriedade("fundo_hachura", "Cor do fundo sólido (vazio = sem fundo)", "Fundo", TEXTO, obrigatorio=False,
+                botoes=((ACAO_FUNDO_HACHURA, "cor", "Escolher a cor do fundo"),)),
+    Propriedade("transparencia_fundo", "Transparência do fundo (%)", "Fundo", NUMERO, grandeza="adimensional",
+                minimo=0.0, maximo=100.0, casas=0),
+    Propriedade("borda_hachura", "Estilo da borda", "Borda", ESCOLHA, opcoes=_opcoes(el.ESTILOS_BORDA)),
+    Propriedade("espessura_borda_hachura", "Espessura da borda (mm no papel; 0 = fina)", "Borda", NUMERO,
+                grandeza="adimensional", minimo=0.0, maximo=2.0, casas=2),
+    Propriedade("cor_borda", "Cor da borda (vazio = a das linhas)", "Borda", TEXTO, obrigatorio=False,
+                botoes=(("cor_borda_hachura", "cor", "Escolher a cor da borda"),)),
+    Propriedade("vertices", "Vértices (x;y em m, separados por |)", "Contorno", TEXTO),
+))
+ACAO_COR_BORDA_HACHURA = "cor_borda_hachura"
+
+
+def descricao_hachura(nomes=()) -> DescricaoObjeto:
+    """A hachura no painel com a escolha de uma das hachuras do usuário (21h05), que copia a aparência dela."""
+    base = DESCRICOES_DESENHO["Hachura"]
+    escolha = Propriedade("predefinida", "Aplicar uma das minhas hachuras", "Padrão", ESCOLHA,
+                          opcoes=(("—", ""), *((n, n) for n in nomes)), obrigatorio=False)
+    return DescricaoObjeto(base.tipo, base.icone, (base.propriedades[0], escolha, *base.propriedades[1:]))
+
+
+def _cor_valida(valor) -> bool:
+    import re
+    return isinstance(valor, str) and (valor == "" or re.fullmatch(r"#[0-9A-Fa-f]{6}", valor.strip()) is not None)
+
+
+def _texto_dos_vertices(pontos) -> str:
+    return SEPARADOR_LINHAS.join(f"{x:.3f};{y:.3f}".replace(".", ",") for x, y in pontos)
+
+
+def _vertices_do_texto(texto: str):
+    """«x;y | x;y | ...» → pontos; None se algum par não se lê ou se o polígono não é simples."""
+    from estructo.geometria import poligonos as pg
+    from estructo.unidades import ler_numero
+    pontos = []
+    try:
+        for par in str(texto).split("|"):
+            if not par.strip():
+                continue
+            x, y = par.split(";")
+            pontos.append((ler_numero(x), ler_numero(y)))
+    except (TypeError, ValueError):
+        return None
+    if pg.problemas_poligono(pontos) or abs(pg.area_assinada(pontos)) <= pg.TOL:
+        return None
+    return pontos
+
+
 # cotas (11/11/2026): o texto vazio é a medida; "<>" no texto é trocado por ela. Tamanho, fonte e símbolo vêm do
 # estilo de cota do projeto (Desenho › Cotas › Estilo de cota)
 _TEXTO_COTA = Propriedade("texto", "Texto (vazio = medida; <> = medida)", "Cota", TEXTO, obrigatorio=False)
@@ -1361,24 +1504,58 @@ class AtributosEixo:
 class AtributosDesenho:
     tipo_titulo = "Desenho"
 
-    def __init__(self, desenho: el.DesenhoPlanta, pavimento: Pavimento | None = None) -> None:
+    def __init__(self, desenho: el.DesenhoPlanta, pavimento: Pavimento | None = None, hachuras=()) -> None:
         self.desenho, self.pavimento = desenho, pavimento
+        self.hachuras = tuple(hachuras)                  # hachuras do usuário (biblioteca_hachuras.Predefinida)
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.desenhos] if self.pavimento else [self.desenho.nome]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        d = self.desenho
         if chave == "texto":
-            return self.desenho.texto.replace("\n", SEPARADOR_LINHAS)
-        return getattr(self.desenho, chave, padrao)
+            return d.texto.replace("\n", SEPARADOR_LINHAS)
+        if chave == "transparencia":                     # hachura (22/11/2026): em % no painel, opacidade no modelo
+            return round((1.0 - d.opacidade) * 100.0, 4)
+        if chave == "transparencia_fundo":
+            return round((1.0 - d.opacidade_fundo) * 100.0, 4)
+        if chave == "angulo_hachura":                    # graus no modelo; a grandeza "angulo" do painel é rad
+            return math.radians(d.angulo_hachura)
+        if chave == "vertices":
+            return _texto_dos_vertices(d.pontos)
+        if chave == "predefinida":
+            return ""
+        return getattr(d, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
     def __setitem__(self, chave: str, valor: Any) -> None:
+        d = self.desenho
         if chave == "texto" and isinstance(valor, str):
             valor = valor.replace(SEPARADOR_LINHAS, "\n")
-        setattr(self.desenho, chave, valor)
+        elif chave == "transparencia":
+            chave, valor = "opacidade", round(1.0 - min(max(float(valor), 0.0), 100.0) / 100.0, 6)
+        elif chave == "transparencia_fundo":
+            chave, valor = "opacidade_fundo", round(1.0 - min(max(float(valor), 0.0), 100.0) / 100.0, 6)
+        elif chave == "angulo_hachura":
+            valor = round(math.degrees(float(valor)), 6)
+        elif chave == "predefinida":
+            from estructo.desenho import biblioteca_hachuras as bh
+            p = next((x for x in self.hachuras if x.nome == valor), None)
+            if p is not None:
+                bh.aplicar(d, p)
+            return
+        elif chave in ("cor", "fundo_hachura", "cor_borda") and d.tipo == "Hachura":
+            if not _cor_valida(valor):
+                return                                   # cor que não se lê: fica a anterior
+            valor = valor.strip().upper()
+        elif chave == "vertices":
+            pontos = valor if isinstance(valor, list) else _vertices_do_texto(valor)
+            if pontos is None:
+                return                                   # polígono inválido: fica o anterior
+            chave, valor = "pontos", [tuple(q) for q in pontos]
+        setattr(d, chave, valor)
 
 
 class AtributosLaje(_NaOcorrencia):
@@ -1491,8 +1668,8 @@ class AtributosViga(_NaOcorrencia):
 
 # --- criação por dados (o lançamento gráfico entra no G05A) ----------------------------------
 def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) -> el.Pilar:
-    """Pilar com seção padrão, nascendo na planta mais baixa e morrendo na penúltima (a de cima é
-    a cobertura que ele sustenta); com uma planta só, nasce e morre nela."""
+    """Pilar com seção padrão, nascendo na planta mais baixa e chegando à mais alta (D-590: cada lance fica na planta a
+    que chega, como no TQS); com uma planta só, nasce e morre nela."""
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Pilar"), [p.nome for p in edificio.pilares]))
     if edificio.pilares:                 # 10/11/2026 (C-01): o pilar do painel nasce 1 m à direita das seções, sem encostar
@@ -1507,7 +1684,7 @@ def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) ->
         pilar.x = max(xs) + 1.0          # a seção padrão (20 × 40) tem meia diagonal bem menor que 1 m
     if plantas:
         pilar.nasce_pavimento_id = plantas[0].id
-        pilar.morre_pavimento_id = (plantas[-2] if len(plantas) > 1 else plantas[0]).id
+        pilar.morre_pavimento_id = plantas[-1].id       # chega ao nível mais alto (D-590)
         el.sincronizar_lances(edificio, pilar)
     return pilar
 
@@ -1515,3 +1692,120 @@ def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) ->
 def nova_viga(pavimento: Pavimento, padroes: list[PadraoTitulo] | None = None) -> el.Viga:
     """Viga com seção padrão; a numeração segue a do TQS por planta (V1, V2…)."""
     return el.Viga(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Viga"), [v.nome for v in pavimento.vigas]))
+
+
+# --- PS.3b: parede de concreto e piscina (pedido do Eng. Rodrigo, 28/11/2026) ----------------------------------------
+AJUDA_ALTURA_PAREDE = ("Do topo da parede à <b>face inferior</b> da laje de fundo em que ela se apoia (a parede inclui "
+                       "a espessura da laje, como a viga inclui a da laje). <b>Na piscina</b>, a parede acompanha a "
+                       "laje de fundo que está embaixo dela, trecho a trecho, e esta altura não vale: lance o perímetro "
+                       "e as divisórias e dê o nível do fundo pelo rebaixo das lajes.")
+AJUDA_PISCINA = ("A piscina é o conjunto calculado junto: as paredes e as lajes de fundo (o desnível é o rebaixo da "
+                 "laje), as escadas e os enchimentos (objetos de volumetria com peso específico, como bancos). Use "
+                 "<b>Criar piscina</b> com a seleção. O solo herda o empuxo do edifício; um campo vazio herda.")
+AJUDA_ELEVADA = ("Piscina sobre a estrutura (cobertura, pavimento). O fundo e as paredes são calculados em cascas "
+                 "apoiadas nos eixos das vigas e nos pilares do pavimento que passam embaixo do fundo, sem solo; as "
+                 "reações (peso próprio e água) vão às vigas e aos pilares do edifício como cargas, e o fundo sai da "
+                 "grelha do pavimento.")
+AJUDA_BORDA_INFINITA = ("Parede por cima da qual a água verte para a calha. Ela separa o nível do tanque (no topo "
+                        "dela, menos a folga) do da calha (no extravasor da calha). Sem a marca, uma parede com água "
+                        "dos dois lados (prainha, banco) fica submersa e não define o nível.")
+DESCRICAO_PAREDE = DescricaoObjeto("Parede de concreto", "parede_piscina", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("piscina", "Piscina", "Identificação", CALCULADO, calcular=lambda o: o.get("piscina")),
+    _medida("espessura", "Espessura"),
+    Propriedade("altura", "Altura (topo à face inferior da laje)", "Seção", NUMERO, grandeza="comprimento", minimo=0.0,
+                minimo_inclusivo=False, casas=3, ajuda=AJUDA_ALTURA_PAREDE),
+    Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("comprimento", "Comprimento da linha média", "Seção", CALCULADO, calcular=lambda o: o.get("comprimento")),
+    Propriedade("borda_infinita", "Borda infinita (vertedouro para a calha)", "Água", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_BORDA_INFINITA),
+    Propriedade("fck", "fck diferenciado", "Detalhamento", NUMERO, grandeza="resistencia", minimo=20.0,
+                obrigatorio=False),
+))
+CALCULADOS_PAREDE = ("piscina", "comprimento")
+
+
+class AtributosParede:
+    """PS.3b: adaptador do painel da parede; aplica pelo comando de domínio `alterar` (diferença e desfazer)."""
+    tipo_titulo = "Parede"
+    dominio = True
+    lista = "paredes"
+
+    def __init__(self, parede, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = parede, pavimento, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.paredes] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        p = self.obj
+        if chave == "piscina":
+            dona = [x.nome for x in (self.pavimento.piscinas if self.pavimento else []) if p.id in x.paredes]
+            return ", ".join(dona) or "Nenhuma (use Criar piscina)"
+        if chave == "comprimento":
+            L = sum(math.dist(a, b) for a, b in zip(p.pontos, p.pontos[1:]))
+            return f"{L:.2f} m".replace(".", ",")
+        return getattr(p, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in CALCULADOS_PAREDE}
+
+
+def _herda(chave: str, rotulo: str, grandeza: str, casas: int = 2, **k) -> Propriedade:
+    return Propriedade(chave, rotulo, "Solo (vazio = o do edifício)", NUMERO, grandeza=grandeza, casas=casas,
+                       obrigatorio=False, ajuda=AJUDA_PISCINA, **k)
+
+
+DESCRICAO_PISCINA = DescricaoObjeto("Piscina", "piscina", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("composicao", "Elementos", "Identificação", CALCULADO, calcular=lambda o: o.get("composicao"),
+                ajuda=AJUDA_PISCINA),
+    Propriedade("elevada", "Elevada (sobre vigas e pilares)", "Identificação", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_ELEVADA),
+    Propriedade("folga_agua", "Folga do extravasor (água abaixo do topo)", "Água", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, casas=1),
+    Propriedade("desnivel_terreno", "Terreno abaixo da planta", "Solo (vazio = o do edifício)", NUMERO,
+                grandeza="comprimento", casas=3),
+    _herda("nivel_agua_externo", "Nível do lençol (cota)", "comprimento", casas=3),
+    _herda("gama", "γ (peso específico natural)", "peso_especifico", minimo=0.0, minimo_inclusivo=False),
+    _herda("gama_sat", "γsat (peso específico saturado)", "peso_especifico", minimo=0.0, minimo_inclusivo=False),
+    _herda("phi", "φ' (ângulo de atrito efetivo)", "angulo", casas=1, minimo=0.0, maximo=_ANGULO_MAXIMO),
+    _herda("sobrecarga", "q (sobrecarga no terreno)", "pressao", minimo=0.0),
+    Propriedade("tensao_admissivel", "σadm do solo de fundação", "Solo de fundação", NUMERO, grandeza="pressao",
+                minimo=0.0, minimo_inclusivo=False),
+    Propriedade("kv", "kv em kN/m³ (vazio = Bowles, 40·FS·σadm)", "Solo de fundação", NUMERO, grandeza="adimensional",
+                minimo=0.0, minimo_inclusivo=False, casas=0, obrigatorio=False),
+    Propriedade("fck", "fck diferenciado", "Detalhamento", NUMERO, grandeza="resistencia", minimo=20.0,
+                obrigatorio=False),
+))
+CALCULADOS_PISCINA = ("composicao",)
+
+
+class AtributosPiscina:
+    """PS.3b: adaptador do painel da piscina; aplica pelo comando de domínio `alterar`."""
+    tipo_titulo = "Piscina"
+    dominio = True
+    lista = "piscinas"
+
+    def __init__(self, piscina, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = piscina, pavimento, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.piscinas] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        p = self.obj
+        if chave == "composicao":
+            return (f"{len(p.paredes)} parede(s), {len(p.lajes)} laje(s), {len(p.escadas)} escada(s), "
+                    f"{len(p.enchimentos)} enchimento(s)")
+        return getattr(p, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in CALCULADOS_PISCINA}

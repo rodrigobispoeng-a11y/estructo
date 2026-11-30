@@ -20,6 +20,7 @@ import estructo.unidades as u
 from estructo.modelo import Projeto
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 ROTULO_PERFIL = {"TQS": "Técnico (força em tf)", "SI": "SI (força em kN)"}
 
@@ -103,7 +104,7 @@ class JanelaUnidades(QDialog):
         nota = QLabel("Os valores ficam guardados nas unidades internas (kN, m, MPa); aqui muda só como "
                       "aparecem nas janelas, tabelas e na barra de estado deste projeto.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

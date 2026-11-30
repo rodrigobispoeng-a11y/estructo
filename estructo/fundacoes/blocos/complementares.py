@@ -192,8 +192,7 @@ def calcular(res: ResultadoBT, bloco: Bloco, fracao_distribuicao: float = FRACAO
     if linha:
         avisos.append("estacas numa única linha: armaduras laterais e superior obrigatórias (22.7.4.1.5), com a "
                       "armadura de pele de Araújo (2012) como quantidade (D-241)")
-    pel = pl.calcular(area_centroide(bloco.contorno)[0], bloco.altura, bloco.fck, consumo_cimento, fyd, phi_pele,
-                      bloco.cobrimento, wk_pele)
+    pel = pele_do_bloco(bloco, consumo_cimento, phi_pele, wk_pele)
     avisos.extend(pel.avisos)
     cont = contato(bloco, carga) if carga is not None else ()
     for c in cont:
@@ -202,3 +201,10 @@ def calcular(res: ResultadoBT, bloco: Bloco, fracao_distribuicao: float = FRACAO
             avisos.append(f"pilar {c.pilar}: pressão de contato {c.sigma_max:.0f} kPa > {c.limite:.0f} kPa (21.2.1)")
     return Complementares(tx, ty, fracao_distribuicao * tx / fyd, fracao_distribuicao * ty / fyd, esp, susp, linha,
                           cont, pel, tuple(avisos))
+
+
+def pele_do_bloco(bloco: Bloco, consumo_cimento: float = CONSUMO_CIMENTO, phi_pele: float = PHI_PELE,
+                  wk_pele: float = WK_PELE) -> pl.ArmaduraPele:
+    """A pele das faces (Araújo, 2012) só pela geometria e pelo concreto: não depende da treliça (Q.6g usa sem ela)."""
+    return pl.calcular(area_centroide(bloco.contorno)[0], bloco.altura, bloco.fck, consumo_cimento,
+                       bloco.fyk / GAMA_S * 1000.0, phi_pele, bloco.cobrimento, wk_pele)

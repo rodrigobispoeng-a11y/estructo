@@ -26,6 +26,7 @@ def _caso():
     fund, tipo = ed.pavimentos
     for nome, (x, y) in {"P1": (0.0, 0.0), "P2": (4.0, 0.0), "P3": (0.0, 3.0), "P4": (4.0, 3.0)}.items():
         p = el.Pilar(nome, id=nome, x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id)
+        el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
         el.sincronizar_lances(ed, p)
         for lc in p.lances:
             lc.b, lc.h = 0.20, 0.20
@@ -122,6 +123,7 @@ def _caso_dois_pavimentos():
     fund, tipo, cob = ed.pavimentos
     for nome, (x, y) in {"P1": (0.0, 0.0), "P3": (0.0, 3.0)}.items():
         p = el.Pilar(nome, id=nome, x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id)
+        el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
         el.sincronizar_lances(ed, p)
         for lc in p.lances:
             lc.b, lc.h = 0.20, 0.20

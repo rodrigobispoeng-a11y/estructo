@@ -201,3 +201,58 @@ def test_comprimento_apoiado_na_viga_de_face():
     fora = [(1.0, 0.05), (3.0, 0.05), (3.0, 2.0), (1.0, 2.0)]
     assert comprimento_apoiado(dentro, faixas) == pytest.approx(2.0)
     assert comprimento_apoiado(fora, faixas) == 0.0
+
+
+# --- D-510 (pedido do Eng. Rodrigo, 22/11/2026 19h57 Cuiabá): viga que cruza a laje a divide em duas lajes ---------
+# Oráculo à mão: L1 = [0; 4,5] × [0; 5] (22,5 m², título no centroide (2,25; 2,5)); a viga nova em y = 2,5 de x = 0 a
+# x = 4,5 deixa dois painéis de 4,5 × 2,5 = 11,25 m². O título cai sobre a viga, logo na primeira parte achada; a outra
+# vira laje nova com o próximo título livre do pavimento (L1..L7 em uso → L8) e as mesmas propriedades.
+def _nova_viga(ed, tipo, pontos):
+    return Viga(nome="V99", b=0.14, h=0.40, pontos=pontos)
+
+
+def test_viga_que_cruza_a_laje_a_divide_em_duas_lajes():
+    projeto, ed, tipo, hist = _modelo()
+    l1 = _laje(tipo, "L1")
+    l1.espessura, l1.rebaixo = 0.14, 0.02
+    hist.executar(ajustar_lajes(ed, cm.criar(ed, _nova_viga(ed, tipo, [(0.0, 2.5), (4.5, 2.5)]), tipo.id)))
+    l8 = _laje(tipo, "L8")
+    assert abs(pg.area(_laje(tipo, "L1").contorno)) == pytest.approx(11.25)
+    assert abs(pg.area(l8.contorno)) == pytest.approx(11.25)
+    assert (l8.espessura, l8.rebaixo, l8.tipo) == (0.14, 0.02, l1.tipo) and l8.id != l1.id
+    from estructo.geometria.encontros import area_em_comum
+    assert area_em_comum(_laje(tipo, "L1").contorno, l8.contorno) == pytest.approx(0.0, abs=1e-9)
+    hist.desfazer()                                       # um Ctrl+Z: viga sai e a laje volta inteira
+    assert [lj.nome for lj in tipo.lajes if lj.nome == "L8"] == []
+    assert abs(pg.area(_laje(tipo, "L1").contorno)) == pytest.approx(22.5)
+
+
+def test_laje_que_ja_cruzava_uma_viga_nao_se_divide_por_outra_viga():
+    """A laje única lançada sobre uma viga que já existia (a da cobertura do exemplo base) fica como está quando
+    outra viga entra fora dela."""
+    projeto, ed, tipo, hist = _modelo()
+    cobertura = _pav(ed, "Cobertura")
+    antes = {lj.id: list(lj.contorno) for lj in cobertura.lajes}
+    hist.executar(ajustar_lajes(ed, cm.criar(ed, _nova_viga(ed, cobertura, [(0.0, 1.0), (1.0, 1.0)]), cobertura.id)))
+    assert {lj.id: list(lj.contorno) for lj in cobertura.lajes} == antes
+
+
+def test_abertura_vai_para_a_parte_que_a_contem():
+    from estructo.modelo import Abertura
+    projeto, ed, tipo, hist = _modelo()
+    l1 = _laje(tipo, "L1")
+    ab = Abertura("A9", laje_id=l1.id, contorno=[(1.0, 3.5), (2.0, 3.5), (2.0, 4.5), (1.0, 4.5)])
+    tipo.aberturas.append(ab)
+    hist.executar(ajustar_lajes(ed, cm.criar(ed, _nova_viga(ed, tipo, [(0.0, 2.5), (4.5, 2.5)]), tipo.id)))
+    dona = next(lj for lj in tipo.lajes if lj.id == ab.laje_id)
+    assert pg.contido_estritamente(ab.contorno, dona.contorno) and dona.nome != "L1"
+
+
+def test_viga_que_corta_o_furo_nao_divide_a_laje():
+    """L6 = [4,5; 9,5] × [0; 5] tem o furo [6,5; 7,5] × [2,0; 3,2]: a viga em y = 2,5 passa dentro dele, então a laje
+    fica inteira (hipótese conservadora da D-510) e a L1, sem furo, se divide."""
+    projeto, ed, tipo, hist = _modelo()
+    antes = list(_laje(tipo, "L6").contorno)
+    hist.executar(ajustar_lajes(ed, cm.criar(ed, _nova_viga(ed, tipo, [(0.0, 2.5), (9.5, 2.5)]), tipo.id)))
+    assert list(_laje(tipo, "L6").contorno) == antes and _laje(tipo, "L6").furos
+    assert abs(pg.area(_laje(tipo, "L1").contorno)) == pytest.approx(11.25)

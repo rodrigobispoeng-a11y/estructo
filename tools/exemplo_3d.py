@@ -69,15 +69,15 @@ def edificio_exemplo() -> Edificio:
             canto = i in (0, len(XS) - 1) and j in (0, len(YS) - 1)
             fachada = (j in (0, len(YS) - 1)) and not canto
             centro = (i, j) in NUCLEO
-            morre = cobertura if centro else tipo        # último lance: chega à planta de cima
+            morre = reservatorio if centro else cobertura    # D-590: planta a que chega o último lance
             p = Pilar(f"P{n}", x=x, y=y, nasce_pavimento_id=fundacao.id, morre_pavimento_id=morre.id,
                       angulo=math.pi / 2 if fachada else 0.0)
             sincronizar_lances(e, p)
             b, h = (0.30, 0.60) if centro else (0.20, 0.40) if canto else (0.20, 0.50)
             for lc in p.lances:
                 lc.b, lc.h = b, h
-                if centro and lc.pavimento_id == cobertura.id:
-                    lc.b, lc.h = 0.25, 0.50          # seção reduzida no topo
+                if centro and lc.pavimento_id == reservatorio.id:
+                    lc.b, lc.h = 0.25, 0.50          # seção reduzida no topo (lance que chega ao reservatório)
             e.pilares.append(p)
 
     def vigas_da_malha(pav, b, h, prefixo=1):
@@ -147,6 +147,10 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
     que os testes usam."""
     tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
     cobertura = next(p for p in e.pavimentos if p.nome == "Cobertura")
+    # D-510 (Eng. Rodrigo, 22/11/2026 19h57): a viga invertida V20 divide as lajes da cobertura que ela cruza; no arquivo
+    # de exemplo elas saem divididas, como se a viga tivesse sido lançada no modelador (a base dos testes não muda)
+    from estructo.modelo.contorno_lajes import dividir_pelas_vigas
+    dividir_pelas_vigas(e, cobertura, [v.id for v in cobertura.vigas if v.nome == "V20"])
     folga = 2.0
     for nome, x in zip("ABCD", XS):
         e.eixos.append(Eixo(nome, pontos=[(x, YS[0] - folga), (x, YS[-1] + 1.5 + folga)], orientacao="Vertical",
@@ -228,6 +232,7 @@ def completar_recursos_recentes(e):
     v_topo = next(v for v in tipo.vigas if v.nome == "V7")
     campos = esc.parametros_por_dois_pontos(e, tipo.id, pe, topo)
     escada = Escada("E1", **campos)
+    escada.espessura = 0.17             # P.12c-escada5 (Eng. Rodrigo, 29/11/2026): com 12 cm a flecha não atende
     escada.apoios = [ApoioEscada(v_pe.id, "Viga", "Início", "Articulada"),
                      ApoioEscada(v_topo.id, "Viga", "Fim", "Articulada")]
     tipo.escadas.append(escada)
@@ -239,10 +244,14 @@ def completar_recursos_recentes(e):
 
 
 def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
+    from estructo.modelo.biblioteca_materiais import materiais_do_projeto
     e = completar_modelo_de_teste(edificio_exemplo())
+    edificios = [completar_recursos_recentes(e) if recursos_recentes else e]
+    # IU.10 (29/11/2026): o modelo abre com os materiais cadastrados (a biblioteca padrão e os fck do edifício);
+    # antes a janela Materiais abria vazia
     return Projeto(obra=Obra("Edifício Exemplo 3D", cliente="Exemplo (sem cliente)", cidade="São Paulo", uf="SP",
                              autores=["Eng. Rodrigo de Almeida Bispo"]),
-                   edificios=[completar_recursos_recentes(e) if recursos_recentes else e])
+                   edificios=edificios, materiais=materiais_do_projeto(edificios))
 
 
 def projeto_com_pranchas(dimensionar_pilares: bool = False) -> Projeto:

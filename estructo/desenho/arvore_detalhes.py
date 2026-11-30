@@ -16,8 +16,9 @@ from estructo.desenho.montagem import chave_natural
 PASTA_DO_TIPO = {
     "armadura_viga": "vigas", "armadura_laje": "lajes", "puncao": "lajes",
     "armadura_pilar": "pilares", "armadura_fundacao": "fundacoes", "armadura_muro": "contencoes",
-    "armadura_escada": "escadas",
+    "armadura_escada": "escadas", "armadura_piscina": "contencoes", "forma_piscina": "contencoes",      # PS.5b: a piscina fica em Geotecnia
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
+    "perspectiva": "desenhos", "corte_esquematico": "desenhos",
 }
 PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes")      # o resto é pasta do pavimento
 SEM_PAVIMENTO = "edificio"                                         # a seção Desenhos do edifício
@@ -32,11 +33,29 @@ class Detalhe:
     em_folha: bool          # já tem vista em alguma folha
     verificacao: str = "Gerada"     # P.7j: o estado do ciclo de verificação do documento
     desatualizado: bool = False     # P.15a: editado ou verificado que o cálculo refeito daria diferente
+    fora_do_projeto: bool = False   # 25/11/2026: tirado da folha de propósito (tarja «Desenho fora do projeto»)
+
+
+# Eng. Rodrigo (23/11/2026): os detalhes de armadura de arrimos e contenções ficam SEMPRE na pasta Contenções, qualquer que
+# seja o tipo gravado (o detalhe do muro nasce como armadura de fundação) ou a pasta escolhida ao salvar
+APLICACOES_DE_CONTENCAO = frozenset({"muro", "cortina", "contencao"})
+
+
+def e_contencao(doc) -> bool:
+    ap = getattr(doc, "aplicacao", None)
+    return doc.tipo == "armadura_muro" or (isinstance(ap, dict) and ap.get("tipo") in APLICACOES_DE_CONTENCAO)
+
+
+def pasta_efetiva(doc) -> str:
+    """A pasta da árvore do documento: Contenções para arrimos e contenções; senão a escolhida ao salvar ou a do tipo."""
+    if e_contencao(doc):
+        return "contencoes"
+    return getattr(doc, "pasta", "") or PASTA_DO_TIPO.get(doc.tipo, "desenhos")
 
 
 def pasta_do_documento(doc, pavimentos_ids=()) -> tuple[str, str]:
     """(pasta, pavimento_id): onde o documento aparece. Pasta do edifício: pavimento_id vazio."""
-    pasta = PASTA_DO_TIPO.get(doc.tipo, "desenhos")
+    pasta = pasta_efetiva(doc)
     if pasta in PASTAS_DO_EDIFICIO:
         return pasta, ""
     if doc.pavimento_id and doc.pavimento_id in pavimentos_ids:
@@ -57,7 +76,8 @@ def detalhes_da_pasta(edificio, pasta: str, pavimento_id: str = "") -> list[Deta
             continue
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append(Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(d.pavimento_id, ""),
-                             d.id in com_vista, d.verificacao, d.desatualizado))
+                             d.id in com_vista, d.verificacao, d.desatualizado,
+                             _fora(d)))
     return sorted(saida, key=lambda x: (chave_natural(x.nome), x.documento_id))
 
 
@@ -76,7 +96,7 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
     saida = []
     for d in edificio.documentos:
         pav = d.pavimento_id if d.pavimento_id in nomes else ""
-        categoria = PASTA_DO_TIPO.get(d.tipo, "desenhos")
+        categoria = pasta_efetiva(d)
         if (pavimento_id is not TODOS and pav != pavimento_id) or (pasta is not TODOS and categoria != pasta):
             continue
         if so_livres and d.id in com_vista:
@@ -84,7 +104,8 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
                       Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
-                              d.id in com_vista, d.verificacao, d.desatualizado)))
+                              d.id in com_vista, d.verificacao, d.desatualizado,
+                             _fora(d))))
     saida.sort(key=lambda x: x[:4])
     return [x[-1] for x in saida]
 
@@ -119,7 +140,8 @@ def titulo_da_continuacao(titulo: str, n: int) -> str:
 def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None, max_folhas: int = 20):
     """Puxar detalhes (DOC-18) criando as folhas de continuação: o que não cabe na folha vai para uma folha nova com o
     mesmo conteúdo, formato e pavimento («Det. armadura pilares 2», «… 3»), até caber tudo. O detalhe maior que uma
-    folha vazia fica em `nao_couberam` (não gera folha). Não muda o edifício: devolve as folhas novas e uma diferença
+    folha vazia vai para uma folha de continuação no formato maior seguinte (A1 → A0; P.6h3b); maior que a A0 fica em
+    `nao_couberam` (não gera folha). Não muda o edifício: devolve as folhas novas e uma diferença
     única das vistas, para a tela pôr as folhas e executar a diferença no desfazer (MCP: os mesmos dois passos)."""
     import copy
 
@@ -138,14 +160,21 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
             resto = list(r.nao_couberam)
             if not resto or len(novas) >= max_folhas:
                 break
+            formato = folha.formato
             if novas and r.diferenca.vazia:          # nem a folha vazia recebeu nada: maiores que a folha
                 vazia = novas.pop()
                 edificio.folhas.remove(vazia)
-                break
+                titulos.discard(vazia.titulo)
+                # P.6h3b (pedido do Eng. Rodrigo, 27/11/2026: «se preciso, crie mais pranchas ou coloque em A0»): o
+                # detalhe maior que a folha vazia vai para uma folha de continuação no formato maior seguinte
+                maiores = em.FORMATOS_FOLHA[:em.FORMATOS_FOLHA.index(vazia.formato)]
+                if not maiores:
+                    break
+                formato = maiores[-1]
             n = len(novas) + 2
             while titulo_da_continuacao(folha.titulo, n) in titulos:
                 n += 1
-            nova = em.Folha(titulo_da_continuacao(folha.titulo, n), folha.conteudo, folha.formato, folha.pavimento_id)
+            nova = em.Folha(titulo_da_continuacao(folha.titulo, n), folha.conteudo, formato, folha.pavimento_id)
             titulos.add(nova.titulo)
             edificio.folhas.append(nova)
             novas.append(nova)
@@ -160,3 +189,9 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
                        alterados=tuple(e for d in feitas for e in d.alterados),
                        apagados=tuple(e for d in feitas for e in d.apagados))
     return ResultadoPuxar([copy.deepcopy(f) for f in novas], dif, resto, reduzidos)
+
+
+def _fora(d) -> bool:
+    """O documento tirado da folha de propósito (tarja «Desenho fora do projeto», `tarja_igualado.N_TARJA_FORA`)."""
+    from estructo.desenho.tarja_igualado import fora_do_projeto
+    return fora_do_projeto(d)

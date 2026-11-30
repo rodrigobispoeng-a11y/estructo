@@ -279,7 +279,7 @@ class DialogoPropriedadesFaixa(QDialog):
         esforcos = grupo("Esforços (ELU)", [
             ("Momento fletor Md", f"{_n(sinal * _m(r.md), 3)} {um}/m"),
             ("Md / 1,4 (como o TQS mostra)", f"{_n(sinal * _m(r.md) / 1.4, 3)} {um}/m"),
-            ("Momento ponderado", "sim (M̄ das faixas, D-444)" if r.zona == "demais" else "não (pico)"),
+            ("Momento ponderado", "sim (M̄ das faixas)" if r.zona == "demais" else "não (pico)"),
             ("Pico da grelha", f"{_n(sinal * _m(pk.m), 3)} {um}/m" if pk else "—"),
             ("Barra / ponto", f"{pk.barra_id} ({_n(pk.ponto[0])}; {_n(pk.ponto[1])}) m" if pk else "—"),
             ("Combinação", r.combinacao or "—")])

@@ -24,8 +24,10 @@ P.6c3a (D-270): o arranjo das armaduras vem do dimensionamento (P.6c8), não do 
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import math
+from functools import wraps
 
 from estructo.aplicacoes import muro as am
 from estructo.aplicacoes import sapata_desenho as sd
@@ -291,32 +293,35 @@ def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
     _terreno(f, d)
     # barras de perfil pelo eixo com o raio de dobra e os pontos das corridas em corte
     for p in det.posicoes:
-        if p.corrida:
-            r = max(p.phi / 2000, 0.13 * t)
-            for x, y in p.linhas:
-                f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
-        else:
-            _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
+        with f.no_conjunto(p.N):
+            if p.corrida:
+                r = max(p.phi / 2000, 0.13 * t)
+                for x, y in p.linhas:
+                    f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
+            else:
+                _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
     # rótulos em leque, uma coluna de cada lado: ordenados por y, afastados de 2,5 alturas de texto e acima do piso (P.6c5c)
     colunas = {True: [], False: []}
     for p in det.posicoes:
         anc = _ancora(p)
         colunas[p.papel not in LADO_ESQUERDO].append(dict(
-            y=sum(q[1] for q in anc) / len(anc), rotulo=p.rotulo, anc=anc,
+            y=sum(q[1] for q in anc) / len(anc), rotulo=p.rotulo, anc=anc, N=p.N,
             raio=max(p.phi / 2000, 0.13 * t) if p.corrida else 0.0))
     # piso: o pé do texto (meia altura abaixo do centro) no fundo da seção, mais um quarto de altura de folga
     piso = (-float(m.dente_altura) if m.dente else 0.0) + 0.75 * TEXTO_MM * f.mm
     for direita, itens in colunas.items():
         x = B + 6.0 * t if direita else -14.0 * t
         for it in empilhar_rotulos(itens, 2.5 * TEXTO_MM * f.mm, piso):
-            _leque(f, it["rotulo"], (x, it["ylab"]), it["anc"], it["raio"], direita)
+            with f.no_conjunto(it["N"]):
+                _leque(f, it["rotulo"], (x, it["ylab"]), it["anc"], it["raio"], direita)
     # cota da distribuição da face livre "28x15 N8 C/15" (MuroCalc): n × s na vertical, à esquerda da face
     for p in det.posicoes:
         if p.papel == "dist_fuste_livre" and len(p.linhas) > 1:
             ys = sorted(q[1] for q in p.linhas)
             s_cm = int(round(p.espacamento * 100))
             xd = p.linhas[0][0]
-            f.cota((xd, ys[0]), (xd, ys[-1]), (-1.0, 0.0), 3.0 * t, ys[-1] - ys[0])
+            with f.no_conjunto(p.N):
+                f.cota((xd, ys[0]), (xd, ys[-1]), (-1.0, 0.0), 3.0 * t, ys[-1] - ys[0])
             f.objetos[-1].anotacao.texto = f"{len(ys)}x{s_cm} {p.N} C/{s_cm}"
     _cotas(f, d)
     # níveis à direita das colunas de rótulos; o do topo cai sobre a linha do aterro
@@ -475,6 +480,11 @@ def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: lis
                    extra: float = 0.0) -> None:
     """A faixa de distribuição dos corridos: a linha de cota pelos pontos, por fora da face, com a descrição.
     `juntas`: as camadas do mesmo N na base (de cima e de baixo), numa faixa só, por baixo (pedido do Rodrigo, 16/11)."""
+    with f.no_conjunto(*dict.fromkeys(g.N for g in (juntas or [p]))):
+        _faixa_corrida_(f, d, p, juntas, extra)
+
+
+def _faixa_corrida_(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: list | None, extra: float) -> None:
     t = f.t
     grupo = juntas or [p]
     pts = [tuple(q) for g in grupo for q in g.linhas]
@@ -576,17 +586,20 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
     _estacas_secao(f, d, N_SECAO)
     base: dict = {}                                  # corridos horizontais (base) por N: uma faixa só, por baixo
     for p in det.posicoes:
-        if p.corrida:
-            r = max(p.phi / 2000, 0.13 * t)
-            for x, y in p.linhas:
-                f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
-            xs, ys = zip(*p.linhas)
-            if len(p.linhas) > 1 and (max(xs) - min(xs)) > (max(ys) - min(ys)):
-                base.setdefault((p.phi, p.espacamento), []).append(p)   # mesma bitola e passo: uma faixa só
+        with f.no_conjunto(p.N):                     # o ferro como conjunto (23/11/2026)
+            if p.corrida:
+                r = max(p.phi / 2000, 0.13 * t)
+                for x, y in p.linhas:
+                    f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
+                xs, ys = zip(*p.linhas)
+                if len(p.linhas) > 1 and (max(xs) - min(xs)) > (max(ys) - min(ys)):
+                    base.setdefault((p.phi, p.espacamento), []).append(p)   # mesma bitola e passo: uma faixa só
+                else:
+                    _faixa_corrida(f, d, p)
+            elif p.papel == "dente":
+                _prim_ferro(f.objetos, _ferro(d, [p], _retangulo_dente(p)), N_BARRA)
             else:
-                _faixa_corrida(f, d, p)
-        else:
-            _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
+                _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
     for k, grupo in enumerate(base.values()):
         _faixa_corrida(f, d, grupo[0], juntas=grupo, extra=3.0 * t * k)
     secao = f.caixa(f.objetos[n0:])
@@ -607,6 +620,11 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
         p = g[0]
         xs, ys = zip(*p.perfil)
         objs = _ficha(f, d, g)
+        if p.papel == "dente":
+            # junto do dente, alinhado com ele (pedido do Eng. Rodrigo, 23/11/2026: «o estribo fica posicionado próximo
+            # ao desenho, alinhado»): à direita da chamada dos corridos do dente, o retângulo na altura do estribo
+            sd._mover_croqui(objs, _x_croqui_dente(f, d, det), min(ys))
+            continue
         cx = f.caixa(objs)
         fer = next(o.ferro for o in objs if o.ferro is not None)
         fx, fy = zip(*fer.pontos)
@@ -632,8 +650,9 @@ def _corridos(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho, x: float, y:
         s = sd.texto_cm(p.espacamento).replace(".", ",")
         texto = f"{p.N} ø {am._bitola(p.phi)} C/{s} C=CORR"
         w = max(_largura(f, texto) + 4.0 * t, 20.0 * t)
-        f.prim(N_FERRO, "Linha", [(x, y), (x + w, y)])
-        f.texto(N_COTA, texto, (x + w / 2, y + 1.0 * t))
+        with f.no_conjunto(p.N):
+            f.prim(N_FERRO, "Linha", [(x, y), (x + w, y)])
+            f.texto(N_COTA, texto, (x + w / 2, y + 1.0 * t))
         y -= 4.0 * t
     return y
 
@@ -644,12 +663,24 @@ def _ferros_da_relacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho, ori
         p = g[0]
         if p.corrida:
             fer = _ferro(d, g, [origem, (origem[0] + p.comprimento, origem[1])], so_relacao=True)
-            f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=fer))
+            with f.no_conjunto(p.N):
+                f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=fer))
 
 
 # ---------------------------------------------------------------- fichas
 
 
+def _do_grupo(fn):
+    """O que a função desenha é do conjunto do N do grupo (3º argumento, «N6»): o ferro como conjunto (pedido do
+    Eng. Rodrigo de 23/11/2026: a barra, o croqui, os círculos e os textos saem juntos)."""
+    @wraps(fn)
+    def g(f, d, grupo, *a, **k):
+        with f.no_conjunto(grupo[0].N):
+            return fn(f, d, grupo, *a, **k)
+    return g
+
+
+@_do_grupo
 def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
     """O croqui do N com as pernas cotadas (D-42), na origem (canto de baixo à esquerda da caixa em 0,0); devolve os
     objetos criados, para o arranjo levá-los ao lugar."""
@@ -664,6 +695,8 @@ def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
     if p.papel == "bloco_estribo":
         return _ficha_estribo(f, d, grupo, x1 - x0, y1 - y0)
+    if p.papel == "dente":
+        return _ficha_estribo_viga(f, d, grupo, x1 - x0, y1 - y0)
     pts = [(x - x0, y - y0) for x, y in p.perfil]
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, pts)))
     cx, cy = (x1 - x0) / 2, (y1 - y0) / 2
@@ -686,6 +719,58 @@ def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
     return f.objetos[n0:]
 
 
+def _retangulo_dente(p: am.PosicaoMuro) -> list:
+    """O estribo do dente na seção como o estribo no corte de vigas (`viga_desenho.corte`, pedido do Eng. Rodrigo de
+    23/11/2026): o retângulo fechado com os cantos no raio de dobra, sem os ganchos; começa no meio do lado de cima."""
+    xs, ys = zip(*p.perfil)
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    xm = (x0 + x1) / 2
+    return [(xm, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1), (xm, y1)]
+
+
+def _x_croqui_dente(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> float:
+    """x do canto de baixo à esquerda do croqui do estribo do dente: depois do texto dos corridos do dente
+    («3x2 ø 8», `_chamada_viga`) e da altura do croqui (texto girado à esquerda dele)."""
+    m, mm = d.muro, f.mm
+    x = float(m.dente_posicao) + float(m.dente_largura) + ROT_DX_MM * mm
+    dist = next((q for q in det.posicoes if q.papel == "dist_dente"), None)
+    if dist is not None and len(dist.linhas) > 1:
+        n = len(dist.linhas) // 2
+        primeira, ultima = f"{n}x2", f"ø {am._bitola(dist.phi)}"
+        x += T_ROT_MM * mm * (len(primeira) + 1) + _largura(f, ultima, T_ROT_MM)   # como `_chamada_viga` os põe
+    return x + 2.0 * mm + 1.5 * f.t                  # 2 mm de folga e a altura do croqui, girada, à esquerda dele
+
+
+@_do_grupo
+def _ficha_estribo_viga(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H: float) -> list:
+    """Croqui do estribo do dente idêntico ao do estribo padrão de vigas (pedido do Eng. Rodrigo, 23/11/2026;
+    `viga_desenho._pontos_forma` e `forma_estribo`): o retângulo em verdadeira grandeza com o gancho em cima à esquerda
+    (ponta curta para dentro e lado de cima repetido inclinado, do canto de cima à direita até passar do canto da
+    esquerda), a altura girada à esquerda e a largura paralela ao lado inclinado, por cima dele; medidas externas em cm
+    (eixo + Ø), como nas vigas. As medidas do gancho são as do croqui da viga em papel: wg = mín(W; 4 mm),
+    g = mín(0,35·wg; 1,4 mm)."""
+    t, p, mm = f.t, grupo[0], f.mm
+    n0 = len(f.objetos)
+    wg = min(W, 4.0 * mm)
+    g = min(0.35 * wg, 1.4 * mm)
+    pts = [(g, H), (0.0, H), (0.0, 0.0), (W, 0.0), (W, H), (0.065 * wg, H + 0.35 * wg), (-0.06 * wg, H + 0.2 * mm)]
+    fe = _ferro(d, grupo, pts, esquematico=True)
+    # chamada na horizontal embaixo do croqui, em duas linhas com a quebra depois do espaçamento (pedido de 23/11/2026)
+    fe.chamada = [W / 2, -1.0 * t]
+    fe.chamada_quebra_no_comprimento = True
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=fe))
+    fi = p.phi / 1000.0
+    ww, hh = str(int(math.floor((W + fi) * 100 + 0.5))), str(int(math.floor((H + fi) * 100 + 0.5)))
+    f.texto(N_COTA, hh, (-1.0 * mm - 0.5 * t, H / 2), angulo=math.pi / 2)
+    xa, ya, xb, yb = W, H, 0.065 * wg, H + 0.35 * wg
+    ang = math.atan2(ya - yb, xa - xb)
+    nx, ny = -math.sin(ang), math.cos(ang)
+    f.texto(N_COTA, ww, ((xa + xb) / 2 + (0.6 * mm + 0.5 * t) * nx, (ya + yb) / 2 + (0.6 * mm + 0.5 * t) * ny),
+            angulo=ang)
+    return f.objetos[n0:]
+
+
+@_do_grupo
 def _ficha_estribo(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H: float) -> list:
     """Croqui do estribo fechado do bloco no formato do Eng. Rodrigo (17/11/2026 03h04 UTC), o mesmo do estribo do pilar
     (`pilar_detalhe.croqui_estribo`): o lado esquerdo desenhado como perna inclinada saindo do canto de baixo a 120°
@@ -777,11 +862,13 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     esquerda = bloco[0]
     y1 += 2.0 * t                                    # acima do texto das cotas de cima (Romans)
     # a escala embaixo do título do trecho (pedido de 16/11/2026)
-    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
-    f.texto(N_TITULO, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm", (esquerda, y1 + 3.3 * t),
+    # subtítulo e escala sem o traço do título (Eng. Rodrigo, 27/11/2026: «não ficam em negrito»)
+    f.texto(N_COTA, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_COTA, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm", (esquerda, y1 + 3.3 * t),
             alinhar="esquerda")
     f.texto(N_TITULO, f"MURO DE ARRIMO EM {d.muro.tipologia} H={sd.texto_cm(float(d.muro.altura))}",
-            (esquerda, y1 + 5.1 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+            (esquerda, y1 + 5.1 * t + (TITULO_DETALHE_MM - TEXTO_MM) * f.mm), altura_mm=TITULO_DETALHE_MM,
+            alinhar="esquerda")                     # título de 4 mm de todo detalhe (Eng. Rodrigo, 27/11/2026)
     doc.aplicacao = {"tipo": "muro", "dados": am.para_dict(d), "trecho": trecho, "escala": escala_pedida,
                      "perdas": perdas, "formato": "", "objetos": [o.id for o in doc.objetos]}
     return doc

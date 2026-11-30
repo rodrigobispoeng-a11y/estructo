@@ -18,6 +18,7 @@ Conferência contínua: cada aviso aponta os objetos do documento.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 
@@ -43,7 +44,8 @@ def _ferros(doc) -> list:
     """(id, ferro) dos ferros que formam barra, na ordem do documento."""
     saida = []
     for o in doc.objetos:
-        if o.ferro is not None and not fdz.validar_ferro(o.ferro):
+        # a vista do ferro na elevação (`vinculo`) não conta: conta a cópia cotada a que ela se liga (22/11/2026)
+        if o.ferro is not None and not o.ferro.vinculo and not fdz.validar_ferro(o.ferro):
             saida.append((o.id, o.ferro))
     return saida
 
@@ -89,11 +91,11 @@ def tabela(doc, elemento: str = "") -> list[fe.LinhaTabela]:
     return fe.tabela_ferros(posicoes(doc, elemento))
 
 
-def resumo(doc, elemento: str = "", perdas: float = fe.PERDAS_PADRAO) -> fe.Resumo:
+def resumo(doc, elemento: str = "", perdas: float = fe.PERDAS_PADRAO, vezes: int = 1) -> fe.Resumo:
     """Resumo de aço (7.2) ferro a ferro: cada ferro entra no seu aço e na sua bitola, com a sua quantidade e o seu
     comprimento, mesmo numa marca com ferros diferentes (D-146); assim o peso é sempre o do desenho."""
     linhas = [fe.Posicao(elemento=f"{elemento}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
-                         quantidade=fdz.quantidade_total(f), comprimento_cm=_comprimento_cm(f))
+                         quantidade=fdz.quantidade_total(f) * vezes, comprimento_cm=_comprimento_cm(f))
               for k, (_, f) in enumerate(_ferros(doc))]
     return fe.resumo_aco(linhas, perdas)
 
@@ -138,15 +140,18 @@ def conferir(doc) -> list[Aviso]:
             # editado que se afasta disso deixou o número velho (P.6c4)
             b = real
             eixo = br.comprimento(b, "eixo") * 100
+            # o C das peças soma as medidas externas dos trechos (convenção do escritório e do TQS): com pino grande
+            # (ø ≥ 20, 8ø da Tabela 9.1) passa do eixo em mais de 1 cm por dobra, então o teto é o das externas
+            externas = br.comprimento(b, "externas") * 100
             folga = len(br._trechos(b.pontos, b.fechada)) + 1.0
-            if not (-0.5 <= f.comprimento_cm - eixo <= folga + 0.5):
+            if not (-0.5 <= f.comprimento_cm - eixo and f.comprimento_cm - max(eixo, externas) <= folga + 0.5):
                 avisos.append(Aviso("COMPRIMENTO-DECLARADO", f"N{f.marca}: C declarado de {f.comprimento_cm} cm não "
                                     f"confere com o eixo desenhado ({eixo:.1f} cm); refaça o desenho da aplicação", (i,)))
     return avisos
 
 
 # --- a tabela como objeto do documento (P.3g2) ----------------------------------------------------------------------
-TIPOS_TABELA = ("ferros", "resumo")
+TIPOS_TABELA = ("ferros", "resumo", "tabela_resumo")   # tabela_resumo: a tabela e, embaixo, o resumo (23/11/2026)
 
 
 @dataclass
@@ -170,7 +175,7 @@ def validar_tabela(t) -> list[str]:
         return ["tabela inválida"]
     erros = []
     if t.tipo not in TIPOS_TABELA:
-        erros.append(f"tipo de tabela desconhecido ({t.tipo}); ferros ou resumo")
+        erros.append(f"tipo de tabela desconhecido ({t.tipo}); ferros, resumo ou tabela_resumo")
     if not (isinstance(t.origem, (tuple, list)) and len(t.origem) == 2 and all(_numero(c) for c in t.origem)):
         erros.append("origem da tabela deve ser um ponto (x, y)")
     if not isinstance(t.elemento, str):
@@ -194,13 +199,35 @@ def tabela_de_dict(dados, caminho: str = "tabela") -> TabelaFerros:
     return t
 
 
+def nome_do_elemento(doc) -> str:
+    """O nome do elemento do detalhe: o do documento ou, sem ele, o texto do título («V4»)."""
+    nome = (getattr(doc, "nome", "") or "").strip()
+    if nome:
+        return nome
+    from estructo.desenho.comandos_documento import titulo_do_detalhe
+    tit = titulo_do_detalhe(doc)
+    return (tit.anotacao.texto or "").strip() if tit is not None else ""
+
+
 def desenho_do_objeto(t: TabelaFerros, doc, escala: float) -> DesenhoTabela:
     """O desenho da tabela com os ferros do documento de agora, no modelo do escritório (`tabela_aco`, pedido do Eng.
     Rodrigo de 14/11/2026 para todos os elementos; vale para os dois formatos)."""
     from estructo.desenho import tabela_aco as ta
+    # multiplicador do detalhe (pedido do Eng. Rodrigo, 23/11/2026): «a tabela de quantitativo sai multiplicada»; como
+    # a relação da prancha (P.7n), as quantidades e os comprimentos totais vezes N e «(xN)» no nome
+    m = getattr(doc, "multiplicador", 1)
+    m = m if isinstance(m, int) and m > 1 else 1
+    # o nome do elemento sempre na tabela (pedido do Eng. Rodrigo, 24/11/2026: saía só «(x2)»): o da tabela ou, sem
+    # ele, o do detalhe
+    elemento = (t.elemento or "").strip() or nome_do_elemento(doc)
+    nome = elemento + (f" (x{m})" if m > 1 else "")
+    linhas = [dataclasses.replace(x, quantidade=x.quantidade * m, comprimento_total_cm=x.comprimento_total_cm * m)
+              for x in tabela(doc, elemento)]
     if t.tipo == "resumo":
-        return ta.desenho_resumo(resumo(doc, t.elemento, t.perdas), tuple(t.origem), escala)
-    return ta.desenho_tabela([(t.elemento, tabela(doc, t.elemento))], tuple(t.origem), escala)
+        return ta.desenho_resumo(resumo(doc, elemento, t.perdas, m), tuple(t.origem), escala)
+    if t.tipo == "tabela_resumo":                 # pedido do Eng. Rodrigo (23/11/2026): «tabela + resumo»
+        return ta.desenho([(nome, linhas)], resumo(doc, elemento, t.perdas, m), tuple(t.origem), escala)
+    return ta.desenho_tabela([(nome, linhas)], tuple(t.origem), escala)
 
 
 def caixa_do_objeto(t: TabelaFerros, doc, escala: float) -> tuple[float, float, float, float]:

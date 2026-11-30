@@ -26,7 +26,8 @@ Oráculo à mão: bloco de 6 estacas na geometria do B10 (390 × 240 cm, estacas
   ⌈240 − 6 − 1,26⌉ = 233; pernas 1,4·37,668·1,25 = 65,92 menos (233/2 − 0,625 − (75 + 30) = 10,875) = 55,04 → 55
   (≤ 164 da altura); «3x13»;
 - gaiola y (N5): largura 390 − 7,26 = 382,74; As = máx(5; 1,5 × 3,8274 = 5,74) = 5,74; ø10 C/25: ⌊382,74/25⌋ + 1 = 16,
-  12,57 ≥ 5,74; reto ⌊232,74⌋ = 232; pernas ⌈(172 − 2·1,0 + 40)/2⌉ = 105.
+  12,57 ≥ 5,74; reto ⌊232,74⌋ = 232; pernas ⌈(172 + 40)/2⌉ = 106, iguais às da gaiola x (Eng. Rodrigo, 22/11/2026:
+  «mantenha o comprimento dos tirantes iguais nas duas direções»; o B10 do escritório tinha 105, H − 2·ø_x).
 """
 import pytest
 
@@ -58,7 +59,7 @@ def test_armacao_no_arranjo_do_b10():
         ("faixa y", 4, 12.5, 13, None, (55, 233, 55)),
         ("faixa y", 4, 12.5, 13, None, (55, 233, 55)),
         ("faixa y", 4, 12.5, 13, None, (55, 233, 55)),
-        ("gaiola y", 5, 10.0, 16, 25, (105, 232, 105)),
+        ("gaiola y", 5, 10.0, 16, 25, (106, 232, 106)),
     ]
 
 
@@ -89,7 +90,7 @@ def test_desenho_do_b10():
     assert {"B10", "(ESCALA 1:25)", "PLANTA", "CORTE  A - A", "CORTE  B - B"} <= textos
     cotas = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
     assert {"90", "60"} <= set(cotas)      # B-B: vão livre entre as faces das estacas e o diâmetro, como o B10
-    assert {"384", "130", "383", "122", "382", "106", "233", "55", "232", "105"} <= textos    # medidas dos croquis
+    assert {"384", "130", "383", "122", "382", "106", "233", "55", "232"} <= textos    # medidas dos croquis
     ferros_ = [o.ferro for o in doc.objetos if o.ferro is not None]
     assert any(f.marca == 2 and f.grupos == 2 and f.quantidade == 20 for f in ferros_)
     assert any(f.marca == 4 and f.grupos == 3 and f.quantidade == 39 for f in ferros_)

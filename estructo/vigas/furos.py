@@ -320,3 +320,42 @@ def armar(res, verif: tuple[VerifFuro, ...]) -> tuple[VerifFuro, ...]:
             v = replace(v, armadura=arm)
         saida.append(v)
     return tuple(saida)
+
+
+def relatorio(v: VerifFuro) -> tuple[bool, list[str]]:
+    """«Verificar furo» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): (atende, linhas). Atende quando
+    dispensa a verificação (13.2.5.1) ou quando a seção remanescente (modelo de dois banzos) resiste aos esforços
+    solicitantes do trecho do furo."""
+    f = v.furo
+    forma = f"Ø{_n(f.largura * CM)}" if f.circular else f"{_n(f.largura * CM)} × {_n(f.altura * CM)}"
+    linhas = [f"Furo {f.nome} ({forma} cm) em s = {_n(f.s, 2)} m, h = {_n(v.h, 0)} cm, zona {v.zona}"]
+    linhas += [f"{'✓' if ok else '✗'} {c}: {val}" for c, val, ok in v.condicoes()]
+    if v.zona == COMPRIMIDA:
+        linhas.append("Atenção: furo na zona comprimida da seção; prefira a zona tracionada.")
+    if not v.d_ok:
+        linhas.append("Atenção: o furo interrompe ou fica junto da armadura longitudinal; mova o furo.")
+    if v.dispensa:
+        linhas.append("Dispensa a verificação da seção com o furo (13.2.5.1): ATENDE.")
+        return True, linhas
+    if not v.ok_borda:
+        linhas.append("NÃO ATENDE: o furo está perto demais da face da viga; mova o furo.")
+        return False, linhas
+    a = v.armadura
+    if a is None:
+        linhas.append("NÃO ATENDE: seção com o furo não verificada.")
+        return False, linhas
+    linhas += [
+        f"Esforços no trecho do furo (ELU): Md = {_n(a.md / CM, 2)} kN·m, Vd = {_n(a.vd, 1)} kN",
+        f"Banzos: superior {_n(a.hs)} cm, inferior {_n(a.hi)} cm, braço z = {_n(a.z)} cm, N = {_n(a.n, 1)} kN",
+        f"{'✓' if a.sigma_comprimido <= a.sigma_lim + 1e-9 else '✗'} banzo comprimido: σ = "
+        f"{_n(a.sigma_comprimido)} ≤ αc·ηc·fcd = {_n(a.sigma_lim)} MPa",
+        f"{'✓' if a.v_sup <= a.vrd2_sup + 1e-9 else '✗'} cortante do banzo de cima: {_n(a.v_sup)} ≤ VRd2 = "
+        f"{_n(a.vrd2_sup)} kN",
+        f"{'✓' if a.v_inf <= a.vrd2_inf + 1e-9 else '✗'} cortante do banzo de baixo: {_n(a.v_inf)} ≤ VRd2 = "
+        f"{_n(a.vrd2_inf)} kN",
+        f"Armadura do banzo tracionado: As = {_n(a.as_tracionado, 2)} cm²; estribos: {_n(a.asw_sup, 2)} cm²/m em "
+        f"cima e {_n(a.asw_inf, 2)} cm²/m embaixo; suspensão {_n(a.asw_suspensao, 2)} cm² de cada lado",
+        *a.avisos,
+        "Seção remanescente: ATENDE aos esforços solicitantes." if a.ok else
+        "Seção remanescente: NÃO ATENDE aos esforços solicitantes; mova ou reduza o furo."]
+    return a.ok, linhas

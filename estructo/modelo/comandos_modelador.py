@@ -39,6 +39,18 @@ def intersecao_de_retas(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> Ponto | None:
     return (a[0] + t * ux, a[1] + t * uy)
 
 
+def levar_eixo_ao_cg(viga) -> None:
+    """Viga lançada pela face (pedido do Eng. Rodrigo, 22/11/2026 21h25 Cuiabá): «o eixo da viga deve se manter no CG
+    e não no ponto de inserção; os pontos de vinculação da viga também ficam no CG». A face só serve para lançar: a
+    polilinha guardada passa a ser a do centroide (`eixo_no_centroide`, a mesma esquadria das faces) e o alinhamento
+    volta a «Eixo», sem excentricidade. As faces não se movem. Vale para a viga nova, antes de criá-la."""
+    from estructo.geometria.solidos import eixo_no_centroide
+    if viga.alinhamento == "Eixo" and abs(viga.excentricidade) <= pg.TOL:
+        return
+    viga.pontos = [tuple(p) for p in eixo_no_centroide(viga.pontos, viga.b, viga.alinhamento, viga.excentricidade)]
+    viga.alinhamento, viga.excentricidade = "Eixo", 0.0
+
+
 def _trecho_mais_perto(pontos: list[Ponto], p: Ponto) -> tuple[int, Ponto, Ponto]:
     trechos = [(k, a, b) for k, (a, b) in enumerate(zip(pontos, pontos[1:])) if math.dist(a, b) > pg.TOL]
     if not trechos:
@@ -314,6 +326,64 @@ def inserir_estaca(edificio, bloco_id: str, ponto: Ponto, espacamento_min: float
                      alterados=alterar(edificio, bloco_id, estacas=estacas, arranjo="").alterados)
 
 
+def _no_do_bloco(bloco, ref: str) -> bool:
+    """`ref` cita uma estaca ou um pilar do bloco, ou um nó derivado deles (`<pilar>.k`, `S.<nó>`, `A.<nó>`,
+    `<estaca>.M…`), na convenção de nomes de `bielas.montar`."""
+    base = ref[2:] if ref[:2] in ("S.", "A.") else ref
+    donos = [e.id for e in bloco.estacas] + list(bloco.pilares)
+    return any(base == d or base.startswith(d + ".") for d in donos)
+
+
+def editar_trelica_bloco(edificio, bloco_id: str, acao: str, de: str, para: str, tipo: str = "") -> Diferenca:
+    """Q.5e: liga, desliga ou acrescenta barras da treliça (B3) do bloco. A operação entra no fim da lista
+    `edicao_trelica` do bloco e vale em todas as combinações (`blocos.edicao_trelica`); os extremos são ids de estaca,
+    de pilar (todos os nós dele no topo) ou de um nó da treliça. Desfazer tira a operação."""
+    from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+    tipo_el, _p, _i, bloco = localizar(edificio, bloco_id)
+    if tipo_el != "BlocoEstacas":
+        raise ComandoRecusado("escolha um bloco sobre estacas")
+    try:
+        e = EdicaoBarra(str(acao), str(de).strip(), str(para).strip(), str(tipo or ""))
+    except ValueError as erro:
+        raise ComandoRecusado(str(erro)) from erro
+    fora = [r for r in (e.de, e.para) if not _no_do_bloco(bloco, r)]
+    if fora:
+        raise ComandoRecusado(f"{bloco.nome}: {', '.join(fora)} não é estaca, pilar nem nó da treliça deste bloco")
+    lista = [dict(x) for x in bloco.edicao_trelica] + [e.para_dict()]
+    return Diferenca(f"Treliça de {bloco.nome}: {e.descricao()}", edificio.id,
+                     alterados=alterar(edificio, bloco_id, edicao_trelica=lista).alterados)
+
+
+def remover_edicao_trelica(edificio, bloco_id: str, indice: int) -> Diferenca:
+    """Q.8b4: tira a edição de posição `indice` (0 = a primeira) da lista do bloco; as outras continuam na ordem.
+    Desfazer põe a edição de volta no mesmo lugar."""
+    tipo_el, _p, _i, bloco = localizar(edificio, bloco_id)
+    if tipo_el != "BlocoEstacas":
+        raise ComandoRecusado("escolha um bloco sobre estacas")
+    lista = [dict(x) for x in bloco.edicao_trelica]
+    try:
+        k = int(indice)
+    except (TypeError, ValueError) as erro:
+        raise ComandoRecusado(f"{bloco.nome}: diga a posição da edição a remover") from erro
+    if not 0 <= k < len(lista):
+        raise ComandoRecusado(f"{bloco.nome}: não há a edição {k + 1} da treliça (são {len(lista)})")
+    from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+    tirada = EdicaoBarra.de_dict(lista.pop(k))
+    return Diferenca(f"Treliça de {bloco.nome}: remover «{tirada.descricao()}»", edificio.id,
+                     alterados=alterar(edificio, bloco_id, edicao_trelica=lista).alterados)
+
+
+def limpar_edicao_trelica(edificio, bloco_id: str) -> Diferenca:
+    """Q.5e: volta à treliça automática do bloco (apaga todas as edições)."""
+    tipo_el, _p, _i, bloco = localizar(edificio, bloco_id)
+    if tipo_el != "BlocoEstacas":
+        raise ComandoRecusado("escolha um bloco sobre estacas")
+    if not bloco.edicao_trelica:
+        raise ComandoRecusado(f"{bloco.nome}: a treliça já é a automática")
+    return Diferenca(f"Treliça de {bloco.nome}: voltar à automática", edificio.id,
+                     alterados=alterar(edificio, bloco_id, edicao_trelica=[]).alterados)
+
+
 def sapatas_do_sapatacalc(edificio, pavimento_id: str, dados: dict) -> Diferenca:
     """Fundações › Importar de outros programas: o projeto do SapataCalc (JSON do app da família, `schema_version` 4)
     vira uma sapata na planta, sob os pilares do modelo com os mesmos nomes dos pilares do app (`columns[].id`), que
@@ -431,6 +501,39 @@ def inserir_capitel(edificio, laje_id: str, canto_a: Ponto, canto_b: Ponto) -> D
     depois.nervura.vazios, saem = _vazios_fora(laje, capitel)
     depois.nervura.capiteis.append(capitel)
     return Diferenca(f"Capitel em {laje.nome} ({saem} enchimento(s) a menos)", edificio.id,
+                     alterados=(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
+
+
+def inserir_capitel_poligonal(edificio, laje_id: str, pontos) -> Diferenca:
+    """L.10n6 (D-505), Lajes › Capitel poligonal: região maciça de lados paralelos aos eixos da planta (L, T, U, cruz),
+    pelos vértices na ordem. Os vazios com pegada sobre o capitel saem (maciço). Pode encostar no contorno da laje,
+    não sair dele. Recusa lado inclinado (o capitel acompanha as nervuras) e polígono que se cruza."""
+    import copy
+    from estructo.modelo.comandos import Entrada
+    from estructo.modelo.consultas_planta import AREA_MINIMA_INTERFERENCIA, area_comum
+    pts = [(round(float(p[0]), 6), round(float(p[1]), 6)) for p in pontos]
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts = pts[:-1]
+    pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]
+    # tira os vértices no meio de um lado reto (três pontos alinhados)
+    limpos = [p for i, p in enumerate(pts)
+              if abs(pg._vetorial(pts[i - 1], p, pts[(i + 1) % len(pts)])) > 1e-9] if len(pts) >= 3 else pts
+    if len(limpos) < 4:
+        raise ComandoRecusado("o capitel poligonal precisa de quatro vértices ou mais")
+    if any(abs(a[0] - b[0]) > 1e-4 and abs(a[1] - b[1]) > 1e-4 for a, b in zip(limpos, limpos[1:] + limpos[:1])):
+        raise ComandoRecusado("o capitel: os lados acompanham as nervuras (paralelos aos eixos x e y)")
+    if pg.problemas_poligono(limpos):
+        raise ComandoRecusado("o capitel: polígono inválido (lados que se cruzam)")
+    capitel = limpos if pg.area_assinada(limpos) > 0 else list(reversed(limpos))
+    if any(math.dist(a, b) < 1e-3 for a, b in zip(capitel, capitel[1:] + capitel[:1])):
+        raise ComandoRecusado("o capitel: lado com menos de 1 mm")
+    pav_id, laje, depois = _laje_nervurada_com(edificio, laje_id, capitel, "o capitel")
+    if pg.area(capitel) - area_comum(capitel, laje.contorno) > AREA_MINIMA_INTERFERENCIA or any(
+            len(f) >= 3 and area_comum(capitel, f) > AREA_MINIMA_INTERFERENCIA for f in laje.furos):
+        raise ComandoRecusado(f"o capitel: fica fora da {laje.nome} (laje não convexa ou furo)")
+    depois.nervura.vazios, saem = _vazios_fora(laje, capitel)
+    depois.nervura.capiteis.append(capitel)
+    return Diferenca(f"Capitel poligonal em {laje.nome} ({saem} enchimento(s) a menos)", edificio.id,
                      alterados=(Entrada(laje_id, "Laje", pav_id, antes=copy.deepcopy(laje), depois=depois),))
 
 

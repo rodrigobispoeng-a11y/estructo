@@ -22,6 +22,7 @@ from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.ferramenta_isolada import (
     BarraContexto, CabecalhoFerramenta, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
 from estructo_ui.janelas.sapata import _spin
+from estructo_ui.textos_tela import sem_codigos
 
 
 def _form(secao: SecaoRecolhivel) -> QFormLayout:
@@ -413,7 +414,7 @@ class JanelaAlavanca(QDialog):
         d, s2 = self.dados()
         erros = av.validar(d) + ([f"{s2.nome}: {e}" for e in sp.validar(s2)] if s2 is not None else [])
         if erros:
-            self.mensagem.setText("Dados inválidos, o desenho não mudou: " + "; ".join(erros))
+            self.mensagem.setText("Dados inválidos, o desenho não mudou: " + "; ".join(map(sem_codigos, erros)))
             return False
         app = self.vista.doc.aplicacao
         escala, magro = self.escala.currentData(), self.magro.value() / 100

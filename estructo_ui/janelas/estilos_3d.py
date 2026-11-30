@@ -33,6 +33,7 @@ from estructo.estilo3d import (
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d import hachura
+from estructo_ui.tema.qt import pintar
 
 TRANSPARENCIA_MAX = int(round((1.0 - OPACIDADE_MINIMA) * 100))     # %
 
@@ -170,7 +171,7 @@ class JanelaEstilos3D(QDialog):
         self.erros = QLabel()
         self.erros.setObjectName("errosEstilos3D")
         self.erros.setWordWrap(True)
-        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erros, lambda: f"color:{CORES.vermelho};")
         coluna.addWidget(self.erros)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
@@ -418,7 +419,7 @@ class JanelaEstilos3D(QDialog):
         self.previa = QLabel()
         self.previa.setObjectName("previaHachura")
         self.previa.setFixedSize(128, 128)
-        self.previa.setStyleSheet(f"border:1px solid {CORES.borda};")
+        pintar(self.previa, lambda: f"border:1px solid {CORES.borda};")
         col.addWidget(self.previa, 0, Qt.AlignmentFlag.AlignTop)
         self.hachura.currentIndexChanged.connect(lambda *_: self._guardar_corte())
         self.espacamento.valueChanged.connect(lambda *_: self._guardar_corte())

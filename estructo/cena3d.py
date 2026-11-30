@@ -37,16 +37,44 @@ class PlanoCorte:
 
 @dataclass(frozen=True)
 class CaixaCorte:
-    """Caixa de corte alinhada aos eixos (I.4): fica só o que está dentro; equivale a seis planos com a normal para
-    dentro."""
+    """Caixa de corte (I.4): fica só o que está dentro; equivale a seis planos com a normal para dentro. Alinhada aos
+    eixos globais (`eixos` None) ou livre (pedido do Eng. Rodrigo de 28/11/2026 15h06 Cuiabá, «caixas de corte de
+    forma livre»): `eixos` = três vetores unitários ortogonais (u, v, w) e `minimo`/`maximo` as coordenadas nesses
+    eixos (a coordenada de um ponto p no eixo e é p·e)."""
     minimo: Vetor
     maximo: Vetor
+    eixos: tuple | None = None
 
     def __post_init__(self) -> None:
         if any(self.minimo[i] >= self.maximo[i] for i in range(3)):
             raise ValueError("caixa de corte vazia: mínimo precisa ser menor que máximo nos três eixos")
+        if self.eixos is not None:
+            e = self.eixos
+            if len(e) != 3 or any(abs(math.sqrt(sum(c * c for c in v)) - 1.0) > 1e-6 for v in e) or any(
+                    abs(sum(e[i][k] * e[j][k] for k in range(3))) > 1e-6 for i in range(3) for j in range(i + 1, 3)):
+                raise ValueError("caixa de corte livre: os eixos precisam ser unitários e ortogonais")
+
+    @property
+    def livre(self) -> bool:
+        return self.eixos is not None
+
+    def cantos(self) -> tuple[Vetor, ...]:
+        """Os 8 cantos em coordenadas globais, índice = i + 2j + 4k (i, j, k: 0 no mínimo e 1 no máximo de u, v, w)."""
+        e = self.eixos or ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        saida = []
+        for k in (self.minimo[2], self.maximo[2]):
+            for j in (self.minimo[1], self.maximo[1]):
+                for i in (self.minimo[0], self.maximo[0]):
+                    saida.append(tuple(i * e[0][c] + j * e[1][c] + k * e[2][c] for c in range(3)))
+        return tuple(saida)
 
     def planos(self) -> tuple[PlanoCorte, ...]:
+        if self.eixos is not None:
+            saida = []
+            for i, e in enumerate(self.eixos):
+                saida.append(PlanoCorte(tuple(self.minimo[i] * c for c in e), tuple(e)))
+                saida.append(PlanoCorte(tuple(self.maximo[i] * c for c in e), tuple(-c for c in e)))
+            return tuple(saida)
         saida = []
         for i in range(3):
             n = [0.0, 0.0, 0.0]
@@ -56,6 +84,42 @@ class CaixaCorte:
             n[i] = -1.0
             saida.append(PlanoCorte(self.maximo, tuple(n)))
         return tuple(saida)
+
+
+def _sub(a, b):
+    return tuple(a[i] - b[i] for i in range(3))
+
+
+def _esc(a, b) -> float:
+    return sum(a[i] * b[i] for i in range(3))
+
+
+def _unit(v):
+    n = math.sqrt(_esc(v, v))
+    if n < 1e-12:
+        raise ValueError("caixa de corte livre degenerada")
+    return tuple(c / n for c in v)
+
+
+def caixa_dos_cantos(cantos) -> CaixaCorte:
+    """A caixa livre a partir dos 8 cantos do manipulador do VTK (`vtkBoxRepresentation.GetPolyData`, ordem 0 = mín.,
+    1 = +u, 3 = +v, 4 = +w, 6 = máx.). Os eixos saem das arestas por Gram-Schmidt (a ortogonalidade é refeita contra
+    o arredondamento das transformações); mínimo e máximo são as projeções dos cantos 0 e 6 nesses eixos."""
+    p = [tuple(float(c) for c in q) for q in cantos]
+    if len(p) != 8:
+        raise ValueError("a caixa precisa dos 8 cantos")
+    u = _unit(_sub(p[1], p[0]))
+    a = _sub(p[3], p[0])
+    v = _unit(tuple(a[i] - _esc(a, u) * u[i] for i in range(3)))
+    w = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    if _esc(w, _sub(p[4], p[0])) < 0:                 # o manipulador espelhado: mantém o triedro do VTK
+        w = tuple(-c for c in w)
+    eixos = (u, v, w)
+    minimo = tuple(_esc(p[0], e) for e in eixos)
+    maximo = tuple(_esc(p[6], e) for e in eixos)
+    lo = tuple(min(minimo[i], maximo[i]) for i in range(3))
+    hi = tuple(max(minimo[i], maximo[i]) for i in range(3))
+    return CaixaCorte(lo, hi, eixos)
 
 
 @dataclass(frozen=True)
@@ -71,6 +135,35 @@ class RegiaoCorte:
 
 
 Corte = PlanoCorte | CaixaCorte | RegiaoCorte
+
+
+# Peça (decisão do Eng. Rodrigo, 28/11/2026, «uma repetição, como o Trimble»): o clique na vista 3D escolhe só a
+# ocorrência do elemento naquele pavimento (a laje de um dos 6 Tipos, um lance do pilar), como um objeto do IFC. A
+# chave da peça é «<elemento>@<planta>#<ocorrência>»; a do elemento continua valendo para todas as peças dele. Seleção,
+# ocultar, isolar, cor e transparência aceitam as duas.
+SEPARADOR_PECA = "@"
+
+
+def peca_de(p) -> str:
+    return f"{p.elemento_id}{SEPARADOR_PECA}{p.pavimento_id}#{p.ocorrencia}"
+
+
+def elemento_da_chave(chave: str) -> str:
+    """O elemento de uma chave (peça ou elemento)."""
+    return chave.rsplit(SEPARADOR_PECA, 1)[0] if SEPARADOR_PECA in chave else chave
+
+
+def na_chave(p, conjunto) -> bool:
+    """O prisma pertence a algum item do conjunto (pelo elemento ou pela peça)."""
+    return bool(conjunto) and (p.elemento_id in conjunto or peca_de(p) in conjunto)
+
+
+def valor_da_chave(p, dicionario, padrao=None):
+    """Valor da peça; sem ele, o do elemento (cor, opacidade)."""
+    if not dicionario:
+        return padrao
+    v = dicionario.get(peca_de(p))
+    return v if v is not None else dicionario.get(p.elemento_id, padrao)
 
 
 def planos_do_corte(corte: Corte | None) -> tuple[PlanoCorte, ...]:
@@ -117,6 +210,11 @@ MODOS = {"isolado": "Pavimento isolado", "vizinhos": "Vizinhos esmaecidos", "edi
 NORMAL, ESMAECIDO, OCULTO = "normal", "esmaecido", "oculto"
 OPACIDADE_TRANSPARENTE = 0.35        # padrão do botão Transparência (I.4)
 SOLIDO_NORMAL, SOLIDO_TRANSPARENTE, SOLIDO_DESLIGADO = "normal", "transparente", "desligado"   # K.5
+# Modo fantasma e transparência de todos os modelos (fatia 2 do 3D estilo Trimble, 28/11/2026): com o fantasma ligado,
+# o que está oculto (ocultar, isolar) aparece quase invisível, sem escolha pelo clique, como no Trimble Connect; a
+# transparência dos modelos multiplica a opacidade de tudo (estrutura e IFC das disciplinas), de 0 a 100 %
+OPACIDADE_FANTASMA = 0.08
+OPACIDADE_MODELOS_MINIMA = 0.05
 
 # Vistas padrão: direção do alvo para a câmera, vetor "cima" e se a projeção é ortogonal
 VISTAS_PADRAO: dict[str, tuple[Vetor, Vetor, bool]] = {
@@ -195,6 +293,14 @@ class RendererNulo:
         self.estados = dict(estados)
         self.chamadas.append(("estados", ",".join(f"{k}={v}" for k, v in sorted(estados.items()))))
 
+    def definir_fantasma(self, ligado: bool) -> None:
+        self.fantasma = ligado
+        self.chamadas.append(("fantasma", str(ligado)))
+
+    def definir_opacidade_modelos(self, opacidade: float) -> None:
+        self.opacidade_modelos = opacidade
+        self.chamadas.append(("opacidade_modelos", f"{opacidade:g}"))
+
 
 class Cena3D:
     def __init__(self, renderer: Renderer | None = None) -> None:
@@ -217,6 +323,11 @@ class Cena3D:
         self.pavimento_ativo: str | None = None
         self.solido = SOLIDO_NORMAL                         # K.5: sólido sob a vista analítica
         self.opacidade_solido = OPACIDADE_TRANSPARENTE
+        self.fantasma = False                               # ocultos quase invisíveis em vez de sumir
+        self.opacidade_modelos = 1.0                        # fator de opacidade de todos os modelos (1 = opacos)
+        # organizador (28/11/2026): cor e olho dos grupos, à parte do ocultar e da cor da seleção
+        self.cores_grupos: dict[str, Cor] = {}
+        self.ocultos_grupos: frozenset[str] = frozenset()
 
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
@@ -227,9 +338,10 @@ class Cena3D:
         if edificio is not self.edificio:          # outro edifício: ocultar, isolar, transparência e cor não passam
             self.ocultos, self.isolados, self.transparentes = frozenset(), None, frozenset()
             self.opacidades = {}
-            if self.cores:
-                self.cores = {}
+            if self.cores or self.cores_grupos:
+                self.cores, self.cores_grupos = {}, {}
                 self.renderer.definir_cores({})
+            self.ocultos_grupos = frozenset()
         self.edificio = edificio
         self.por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)   # N.2
         self._atualizar_exibidos()
@@ -284,7 +396,7 @@ class Cena3D:
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
         self._atualizar_exibidos(vizinhos(self.prismas(), antigos + novos_prismas))
         self._limpar_selecao_inexistente()
-        isolamento_saiu = self.isolados is not None and not self.isolados & self.por_elemento.keys()
+        isolamento_saiu = self.isolados is not None and not any(self.existe(i) for i in self.isolados)
         if isolamento_saiu:
             self.isolados = None                 # o último isolado foi apagado: a vista não fica vazia
         if (isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes
@@ -322,6 +434,93 @@ class Cena3D:
     def prismas(self) -> list[Prisma]:
         return [p for lista in self.por_elemento.values() for p in lista]
 
+    # --- peças (28/11/2026) ----------------------------------------------------------------
+    def prismas_de(self, chave: str) -> list[Prisma]:
+        """Prismas do elemento ou só os da peça."""
+        if chave in self.por_elemento:
+            return self.por_elemento[chave]
+        elemento = elemento_da_chave(chave)
+        if elemento == chave:
+            return []
+        return [p for p in self.por_elemento.get(elemento, ()) if peca_de(p) == chave]
+
+    def _prismas_do_escopo(self, elemento_id: str, faixa_z: tuple[float, float] | None = None) -> list[Prisma]:
+        """Os prismas do elemento que definem o escopo: os da faixa de cotas (o lance do pilar) ou, fora do pilar, só
+        a primeira ocorrência (a viga do pavimento tipo repetido aparece uma vez)."""
+        prismas = list(self.por_elemento.get(elemento_id, ()))
+        if faixa_z is not None:
+            zb, zt = faixa_z
+            return [p for p in prismas if p.z1 > zb + 1e-6 and p.z0 < zt - 1e-6]
+        if prismas and prismas[0].tipo != "Pilar":
+            primeira = min(p.ocorrencia for p in prismas)
+            prismas = [p for p in prismas if p.ocorrencia == primeira]
+        return prismas
+
+    def vizinhos(self, elemento_id: str, folga: float = 0.02, excluir_tipos: Iterable[str] = (),
+                 faixa_z: tuple[float, float] | None = None) -> list[str]:
+        """Os elementos que tocam este (caixas envolventes que se encostam, com a `folga` em m): as vigas que chegam no
+        pilar, os pilares e as vigas que apoiam a viga, o pilar sobre a sapata. Para o «ver em 3D» dos relatórios
+        (pedido do Eng. Rodrigo, 28/11/2026: o pilar em 3D com as vigas chegando nele em transparência)."""
+        caixa = self.caixa(self._prismas_do_escopo(elemento_id, faixa_z))
+        if caixa is None:
+            return []
+        x0, y0, z0, x1, y1, z1 = caixa
+        excluir = frozenset(excluir_tipos)
+        saida = []
+        for outro, prismas in self.por_elemento.items():
+            if outro == elemento_id or any(p.tipo in excluir for p in prismas):
+                continue
+            for p in prismas:
+                a = p.caixa
+                if (a[0] <= x1 + folga and a[3] >= x0 - folga and a[1] <= y1 + folga and a[4] >= y0 - folga
+                        and a[2] <= z1 + folga and a[5] >= z0 - folga):
+                    saida.append(outro)
+                    break
+        return saida
+
+    def caixa_de_escopo(self, elemento_id: str, margem: float = 1.0,
+                        faixa_z: tuple[float, float] | None = None) -> tuple[Vetor, Vetor] | None:
+        """A caixa de escopo do «ver em 3D» (pedido do Eng. Rodrigo, 28/11/2026: «mostre os elementos como uma caixa
+        de escopo, mais próximo dos nós»): a caixa do elemento (do lance, com `faixa_z`) com `margem` m em volta; os
+        vizinhos aparecem só no trecho junto aos nós."""
+        caixa = self.caixa(self._prismas_do_escopo(elemento_id, faixa_z))
+        if caixa is None:
+            return None
+        return (tuple(caixa[i] - margem for i in range(3)), tuple(caixa[i + 3] + margem for i in range(3)))
+
+    def focar(self, elemento_id: str, opacidade: float = 0.35, margem: float | None = 1.0,
+              faixa_z: tuple[float, float] | None = None) -> list[str]:
+        """Isola o elemento com os vizinhos, os vizinhos transparentes, recorta pela caixa de escopo (`margem` None
+        não recorta) e seleciona o elemento; devolve os vizinhos. As lajes ficam de fora (cobrem o pilar e as vigas
+        na vista; o pedido fala das vigas que chegam)."""
+        viz = self.vizinhos(elemento_id, excluir_tipos=("Laje",), faixa_z=faixa_z)
+        self.isolar([elemento_id, *viz])
+        self.definir_transparencia(self.transparentes & frozenset(self.por_elemento), False)
+        if viz:
+            self.definir_transparencia(viz, True, max(OPACIDADE_MINIMA, opacidade))
+        escopo = self.caixa_de_escopo(elemento_id, margem, faixa_z) if margem is not None else None
+        self.cortar(CaixaCorte(*escopo) if escopo is not None else None)
+        self.selecionar([elemento_id])
+        return viz
+
+    def existe(self, chave: str) -> bool:
+        return bool(self.prismas_de(chave))
+
+    def pecas_de(self, elemento_id: str) -> list[str]:
+        """Peças do elemento, na ordem dos prismas."""
+        return list(dict.fromkeys(peca_de(p) for p in self.por_elemento.get(elemento_id, ())))
+
+    def chave_escolhida(self, peca: str | None) -> str | None:
+        """O que o clique escolhe: a peça, se o elemento tem mais de uma; senão o próprio elemento (a maioria)."""
+        if not peca:
+            return peca
+        elemento = elemento_da_chave(peca)
+        return peca if len(self.pecas_de(elemento)) > 1 else elemento
+
+    def _escondido(self, chave: str, escondidos: frozenset[str]) -> bool:
+        return chave in escondidos or elemento_da_chave(chave) in escondidos or (
+            chave in self.por_elemento and all(peca_de(p) in escondidos for p in self.por_elemento[chave]))
+
     # --- modos (pavimento isolado, vizinhos esmaecidos, edifício) -------------------------------
     def estados_pavimentos(self) -> dict[str, str]:
         if self.edificio is None:
@@ -352,18 +551,28 @@ class Cena3D:
         estados = self.estados_pavimentos()
         escondidos = self.escondidos()
         return [p for p in self.prismas() if estados.get(p.pavimento_id, NORMAL) != OCULTO
-                and p.elemento_id not in escondidos]
+                and not na_chave(p, escondidos)]
 
     # --- ocultar, isolar, transparência (I.4) --------------------------------------------------
     def escondidos(self) -> frozenset[str]:
         """Elementos fora do desenho: os ocultos e, com isolamento, todos os que não estão isolados."""
-        fora = set(self.ocultos)
+        fora = set(self.ocultos) | set(self.ocultos_grupos)
         if self.isolados is not None:
-            fora |= set(self.por_elemento) - self.isolados
-        return frozenset(i for i in fora if i in self.por_elemento)
+            pecas_isoladas: dict[str, set[str]] = {}
+            for i in self.isolados:
+                if i not in self.por_elemento:
+                    pecas_isoladas.setdefault(elemento_da_chave(i), set()).add(i)
+            for e in self.por_elemento:
+                if e in self.isolados:
+                    continue
+                if e in pecas_isoladas:              # isolada só uma peça: as outras do elemento saem
+                    fora |= set(self.pecas_de(e)) - pecas_isoladas[e]
+                else:
+                    fora.add(e)
+        return frozenset(i for i in fora if self.existe(i))
 
     def _avisar_visibilidade(self) -> None:
-        transparentes = frozenset(i for i in self.transparentes if i in self.por_elemento)
+        transparentes = frozenset(i for i in self.transparentes if self.existe(i))
         opacidades = {i: self.opacidade(i) for i in transparentes}
         escondidos_render = self.escondidos()
         if self.solido == SOLIDO_DESLIGADO:              # K.5: a vista analítica desliga o sólido físico
@@ -373,17 +582,24 @@ class Cena3D:
             opacidades = {i: self.opacidade_solido for i in transparentes}
         self.renderer.definir_visibilidade(escondidos_render, transparentes, opacidades)
         escondidos = self.escondidos()
-        if self.selecao & escondidos:                    # o que sai do desenho sai da seleção
-            self.selecionar(self.selecao - escondidos)
+        saem = {i for i in self.selecao if self._escondido(i, escondidos)}
+        if saem:                                         # o que sai do desenho sai da seleção
+            self.selecionar(self.selecao - saem)
 
     def ocultar(self, ids: Iterable[str]) -> frozenset[str]:
         self.ocultos = self.ocultos | frozenset(ids)
         self._avisar_visibilidade()
         return self.escondidos()
 
+    def mostrar(self, ids: Iterable[str]) -> frozenset[str]:
+        """G.2: tira estes elementos do ocultar (o olho do painel Modelos); o isolamento não muda."""
+        self.ocultos = self.ocultos - frozenset(ids)
+        self._avisar_visibilidade()
+        return self.escondidos()
+
     def isolar(self, ids: Iterable[str]) -> frozenset[str]:
         """Mostra só estes elementos (os ocultos continuam ocultos); lista vazia não isola nada."""
-        ids = frozenset(i for i in ids if i in self.por_elemento)
+        ids = frozenset(i for i in ids if self.existe(i))
         self.isolados = ids or None
         self._avisar_visibilidade()
         return self.escondidos()
@@ -413,8 +629,25 @@ class Cena3D:
                 novas[i] = tuple(float(c) for c in cor)
         self.cores = novas
         # todas as cores vão ao renderer, inclusive de elemento apagado: se ele voltar pelo desfazer, volta pintado
-        self.renderer.definir_cores(dict(novas))
+        self.renderer.definir_cores(self.cores_efetivas())
         return self.cores
+
+    def cores_efetivas(self) -> dict[str, Cor]:
+        """As cores dos grupos do organizador com as cores próprias por cima: a cor dada a um elemento vence a do grupo
+        das peças dele (a peça vence o elemento na busca, por isso as peças do grupo pintadas pelo usuário saem)."""
+        grupos = {c: v for c, v in self.cores_grupos.items()
+                  if c not in self.cores and elemento_da_chave(c) not in self.cores}
+        return grupos | dict(self.cores)
+
+    def definir_grupos(self, cores: dict[str, Cor], ocultos: Iterable[str]) -> None:
+        """Organizador: cor das chaves dos grupos visíveis com cor e as chaves dos grupos com o olho fechado."""
+        cores, ocultos = dict(cores), frozenset(ocultos)
+        if cores != self.cores_grupos:
+            self.cores_grupos = cores
+            self.renderer.definir_cores(self.cores_efetivas())
+        if ocultos != self.ocultos_grupos:
+            self.ocultos_grupos = ocultos
+            self._avisar_visibilidade()
 
     def definir_solido(self, modo: str, opacidade: float | None = None) -> None:
         """K.5: sólido físico sob a vista analítica: normal, transparente (com a opacidade) ou desligado. Não mexe no
@@ -427,6 +660,26 @@ class Cena3D:
             self.opacidade_solido = float(opacidade)
         self.solido = modo
         self._avisar_visibilidade()
+
+    def definir_fantasma(self, ligado: bool) -> None:
+        """Modo fantasma: os escondidos (ocultar, isolar) ficam desenhados quase transparentes, fora da escolha."""
+        self.fantasma = bool(ligado)
+        definir = getattr(self.renderer, "definir_fantasma", None)
+        if definir is not None:
+            definir(self.fantasma)
+
+    def definir_opacidade_modelos(self, opacidade: float) -> float:
+        """Opacidade de todos os modelos (o «Ajustar transparência» do Trimble): 1 = opacos; de 0,05 a 1."""
+        opacidade = min(1.0, max(OPACIDADE_MODELOS_MINIMA, float(opacidade)))
+        self.opacidade_modelos = opacidade
+        definir = getattr(self.renderer, "definir_opacidade_modelos", None)
+        if definir is not None:
+            definir(opacidade)
+        return opacidade
+
+    def fantasmas(self) -> frozenset[str]:
+        """O que aparece como fantasma: os escondidos que existem, com o modo ligado."""
+        return self.escondidos() if self.fantasma else frozenset()
 
     def opacidade(self, elemento_id: str) -> float:
         """Opacidade do elemento transparente (1 = opaco); sem valor próprio, a padrão da transparência."""
@@ -452,12 +705,12 @@ class Cena3D:
         """Seleciona elementos (IDs do modelo); IDs sem sólido na cena ou escondidos (ocultos, fora do isolamento)
         são ignorados (D-27)."""
         escondidos = self.escondidos()
-        self.selecao = frozenset(i for i in ids if i in self.por_elemento and i not in escondidos)
+        self.selecao = frozenset(i for i in ids if self.existe(i) and not self._escondido(i, escondidos))
         self.renderer.definir_selecao(self.selecao)
         return self.selecao
 
     def _limpar_selecao_inexistente(self) -> None:
-        restante = frozenset(i for i in self.selecao if i in self.por_elemento)
+        restante = frozenset(i for i in self.selecao if self.existe(i))
         if restante != self.selecao:
             self.selecionar(restante)
 
@@ -476,7 +729,7 @@ class Cena3D:
         saida = []
         for p in self.prismas():
             x0, y0, z0, x1, y1, z1 = p.caixa
-            if isinstance(self.corte, CaixaCorte):
+            if isinstance(self.corte, CaixaCorte) and not self.corte.livre:
                 lo, hi = self.corte.minimo, self.corte.maximo
                 if all(a <= hi[i] + 1e-9 and b >= lo[i] - 1e-9 for i, (a, b) in enumerate(((x0, x1), (y0, y1),
                                                                                             (z0, z1)))):
@@ -496,12 +749,13 @@ class Cena3D:
         return (min(c[0] for c in caixas), min(c[1] for c in caixas), min(c[2] for c in caixas),
                 max(c[3] for c in caixas), max(c[4] for c in caixas), max(c[5] for c in caixas))
 
-    def enquadrar(self, ids: Iterable[str] | None = None) -> Camera:
-        """Alvo no centro da caixa (do modelo ou dos elementos dados); a câmera recua na direção atual
-        até 1,5 diagonal (3 × o raio da esfera envolvente), que cabe na vista com campo de visão ≥ 39°;
-        na ortogonal, a escala passa a 1,1 diagonal."""
-        prismas = self.mostrados() if ids is None else [p for i in ids for p in self.por_elemento.get(i, [])]
-        caixa = self.caixa(prismas)
+    def enquadrar(self, ids: Iterable[str] | None = None, caixa: tuple[float, ...] | None = None) -> Camera:
+        """Alvo no centro da caixa (do modelo, dos elementos dados ou a `caixa` (x0, y0, z0, x1, y1, z1) dada, como a
+        de escopo); a câmera recua na direção atual até 1,5 diagonal (3 × o raio da esfera envolvente), que cabe na
+        vista com campo de visão ≥ 39°; na ortogonal, a escala passa a 1,1 diagonal."""
+        if caixa is None:
+            prismas = self.mostrados() if ids is None else [p for i in ids for p in self.prismas_de(i)]
+            caixa = self.caixa(prismas)
         if caixa is None:
             return self.camera
         x0, y0, z0, x1, y1, z1 = caixa

@@ -38,7 +38,7 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
     textos do ferro: `cores_do_ferro`)."""
     n = (nome_nivel or "").strip().lower()
     tipo = (tipo_aplicacao or "").lower()
-    if "igualado" in n:
+    if "igualado" in n or "fora do projeto" in n:
         return VERMELHO                                 # a tarja «Elemento IGUALADO» (21/11/2026)
     if objeto == "hachura":
         if tipo == "muro" and _tem(n, "terreno", "aterro"):
@@ -82,12 +82,20 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
             return VERDE
         return BRANCO
     # linhas e polilinhas
+    if _tem(n, "contorno"):
+        # o gabarito, a forma do elemento, branco na tela (Eng. Rodrigo, 23/11/2026 12h42; antes saía verde pelo nome
+        # «Contorno, cotas e textos» da viga); os traços da faixa nesse nível, verdes: `cor_da_linha_no_contorno`
+        return BRANCO
     if _tem(n, "lastro", "magro"):
         return VERMELHO                                 # o lastro sob a sapata (S2)
     if _tem(n, "cota", "distribui"):
         return VERDE
+    if _tem(n, "costela"):
+        return CIANO                                    # a 2ª linha da armadura lateral, ciano e tracejada (22/11/2026)
     if _tem(n, "gabarito"):
         return CINZA_SOLO                               # os estribos dentro da viga, cinza (18/11/2026)
+    if tipo in ("sapata", "bloco") and _tem(n, "estribo", "ferro", "barra", "armadura"):
+        return CIANO                                    # sapatas e blocos: ferro ciano em tudo, cortes inclusive (24/11/2026)
     if _tem(n, "estribo", "grampo") or _tem(n, "na seção", "na secao") and tipo != "muro":
         return MAGENTA                                  # no muro, a barra dentro da forma fica ciano
     if _tem(n, "eixo") and not _tem(n, "estaca"):
@@ -96,6 +104,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
         return BRANCO
     if _tem(n, "armadura", "ferro", "barra"):
         return CIANO
+    if _tem(n, "pilar no corte"):
+        return BRANCO                                   # o pilar no corte, branco como a forma (24/11/2026)
     if _tem(n, "pilar") and tipo not in ("pilar", "pilar_lance"):
         return LARANJA                                  # o pilar na planta da fundação (B10 e S2)
     return BRANCO
@@ -115,16 +125,73 @@ def cores_do_ferro(tipo_aplicacao: str, nome_nivel: str) -> tuple[int, int, int]
 
 def pontilhado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> bool:
     """O contorno da seção do pilar no detalhe do pilar sai pontilhado (P4 Lance 1, 16/11/2026)."""
+    if objeto == "linha" and (tipo_aplicacao or "").lower() == "escada" and \
+            "projeção dos degraus" in (nome_nivel or "").lower():
+        return True                                     # D-543: degraus atrás da viga do balanço (23/11/2026)
     return (tipo_aplicacao or "").lower() in ("pilar", "pilar_lance") and objeto == "linha" and \
         "pilar" in (nome_nivel or "").lower()
 
 
-def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool) -> bool:
+def tracejado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> bool:
+    """A costela da armadura lateral da viga sai tracejada na tela, como na plotagem (pedido de 22/11/2026)."""
+    return objeto == "linha" and "costela" in (nome_nivel or "").lower()
+
+
+def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool, inserida: bool = False) -> bool:
     """Objetos que a tela dos editores e a prévia não mostram, porque só saem na emissão da prancha: a tabela de
     ferros, o resumo e as notas ao lado do detalhe (pedido do Eng. Rodrigo de 16/11/2026, captura da S3, estendido
     no mesmo dia a todos os detalhes). Continuam no documento: a prancha usa as tabelas com «Relação por elemento»
     e as notas com «Notas de cada detalhe» (`folha.na_folha`). Vale para o detalhe de um elemento (com aplicação);
-    no desenho livre, a tabela que o usuário insere pelo botão do editor continua na tela."""
+    no desenho livre, a tabela que o usuário insere pelo botão do editor continua na tela. A tabela que o usuário
+    insere no detalhe de um elemento (`inserida`, fora dos objetos gerados pela aplicação) também aparece na tela, para
+    ser vista e movida (pedido do Eng. Rodrigo, 23/11/2026)."""
     if not (tipo_aplicacao or "").strip():
         return False
+    if e_tabela and inserida:
+        return False
     return e_tabela or (nome_nivel or "").strip().lower().startswith("nota")
+
+
+def traco_de_faixa(pontos, pontas_das_faixas, tolerancia: float) -> bool:
+    """A linha (pontos, m) passa por uma ponta de faixa de distribuição (o traço de chamada da faixa, que fica verde
+    mesmo no nível do contorno)."""
+    import math
+    pts = [tuple(map(float, q)) for q in pontos]
+    for a, b in zip(pts, pts[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        m2 = dx * dx + dy * dy
+        for p in pontas_das_faixas:
+            t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
+            if math.dist(p, (a[0] + t * dx, a[1] + t * dy)) <= tolerancia:
+                return True
+    return False
+
+
+def _cruzam(a, b, c, d, tol: float) -> bool:
+    """Os trechos ab e cd se tocam (com tolerância)."""
+    import math
+
+    def dist(p, q, r):
+        dx, dy = r[0] - q[0], r[1] - q[1]
+        m2 = dx * dx + dy * dy
+        t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / m2))
+        return math.dist(p, (q[0] + t * dx, q[1] + t * dy))
+
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    if lado(a, b, c) * lado(a, b, d) < 0 and lado(c, d, a) * lado(c, d, b) < 0:
+        return True
+    return min(dist(a, c, d), dist(b, c, d), dist(c, a, b), dist(d, a, b)) <= tol
+
+
+def traco_de_cota(pontos, linhas_de_cota, tolerancia: float) -> bool:
+    """A linha (tique ou chamada) cruza ou toca uma linha de cota (`linhas_de_cota`: listas de pontos): no nível do
+    contorno, ela é parte da cota e fica verde."""
+    pts = [tuple(map(float, q)) for q in pontos]
+    for linha in linhas_de_cota:
+        qs = [tuple(map(float, q)) for q in linha]
+        for a, b in zip(pts, pts[1:]):
+            for c, d in zip(qs, qs[1:]):
+                if _cruzam(a, b, c, d, tolerancia):
+                    return True
+    return False

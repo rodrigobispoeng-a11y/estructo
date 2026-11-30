@@ -36,6 +36,7 @@ Unidades do ADR-0001: kN, m, rad, t (= kN·s²/m), s.
 from __future__ import annotations
 
 import math
+import pickle
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -50,6 +51,11 @@ from estructo.unidades import G_PADRAO
 SEM = (False,) * 6
 METODOS = ("auto", "banda", "superlu")
 MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardware de referência de 16 GB, ADR-0009)
+# ADR-0009 (SuperLU «quando a banda ficar larga demais»): medido no processamento global do edifício-modelo (22/11/2026),
+# grelha do Tipo com 4.572 GL: Cholesky em banda (RCM) 2,3 s, SuperLU (MMD) 0,034 s, mesma solução (3e-11 relativo).
+# A grelha é uma malha 2D: a banda depois do RCM cresce com a raiz do número de nós e o custo n·b² da banda passa o da
+# LU esparsa já com poucas centenas de GL. Acima desta meia banda o "auto" usa a SuperLU.
+BANDA_LARGA = 64
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
@@ -85,6 +91,10 @@ class Elemento:
     q: tuple[float, float, float] = (0.0, 0.0, 0.0)          # kN/m, global, no trecho deformável
     # cargas concentradas: (a em m a partir do início do trecho deformável, força global kN, momento global kN·m)
     pontuais: tuple[tuple[float, tuple[float, float, float], tuple[float, float, float]], ...] = ()
+    # S.11e (ADR-0015): força normal da barra para a matriz geométrica P-Δ (kN, tração positiva); 0 = linear
+    n_geo: float = 0.0
+    # S.11e3f (D-1053): matriz geométrica consistente (com os termos de giro) no lugar da «corda»
+    kg_consistente: bool = False
 
 
 @dataclass
@@ -139,6 +149,36 @@ def rigidez_local(el: Elemento, L: float) -> np.ndarray:
     return k
 
 
+def rigidez_geometrica(n: float, L: float, consistente: bool = False) -> np.ndarray:
+    """ADR-0015: matriz geométrica da barra. N de tração positiva; compressão reduz a rigidez lateral.
+
+    «Corda» (texto original do ADR-0015; no projeto, só com `p_delta_matriz_consistente` = 0): só o termo P-Δ (McGuire, Gallagher e Ziemian, Matrix Structural Analysis, 2.ª ed.,
+    cap. 9, a parcela N/L): (N/L)·[[1, −1], [−1, 1]] nas translações transversais locais (uy e uz) das pontas.
+
+    Consistente (S.11e3f, D-1053, padrão do critério, como o TQS): a matriz geométrica da barra com as funções de forma cúbicas (mesma referência,
+    cap. 9; Przemieniecki, Theory of Matrix Structural Analysis, cap. 15), em cada plano de flexão, na ordem
+    (u_i, θ_i, u_j, θ_j): (N/L)·[[6/5, L/10, −6/5, L/10], [L/10, 2L²/15, −L/10, −L²/30],
+    [−6/5, −L/10, 6/5, −L/10], [L/10, −L²/30, −L/10, 2L²/15]]. No plano x-z o giro θy tem o sinal trocado em relação a
+    duz/dx (mesma convenção de `rigidez_local`)."""
+    kg = np.zeros((12, 12))
+    s = n / L
+    if not consistente:
+        for a, b in ((1, 7), (2, 8)):
+            kg[a, a] = kg[b, b] = s
+            kg[a, b] = kg[b, a] = -s
+        return kg
+    base = s * np.array([[6 / 5, L / 10, -6 / 5, L / 10], [L / 10, 2 * L * L / 15, -L / 10, -L * L / 30],
+                         [-6 / 5, -L / 10, 6 / 5, -L / 10], [L / 10, -L * L / 30, -L / 10, 2 * L * L / 15]])
+    for u, r, sinal in ((1, 5, 1.0), (2, 4, -1.0)):
+        sg = np.diag([1.0, sinal, 1.0, sinal])
+        m = sg @ base @ sg
+        idx = (u, r, u + 6, r + 6)
+        for a in range(4):
+            for b in range(4):
+                kg[idx[a], idx[b]] += m[a, b]
+    return kg
+
+
 def eixos(xi, xj, v_ref) -> np.ndarray:
     """Linhas: x, y, z locais (ADR-0009, seção D)."""
     x = np.asarray(xj, float) - np.asarray(xi, float)
@@ -151,7 +191,9 @@ def eixos(xi, xj, v_ref) -> np.ndarray:
     if np.linalg.norm(z) <= 1e-9 * max(np.linalg.norm(v), 1e-300):
         raise ValueError("v_ref paralelo ao eixo da barra")
     z /= np.linalg.norm(z)
-    return np.vstack([x, np.cross(z, x), z])
+    # y = z × x escrito à mão (o np.cross genérico custava ~1/10 da montagem da grelha; mesmo resultado)
+    y = np.array([z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]])
+    return np.vstack([x, y, z])
 
 
 def _engastamento(qx, qy, qz, L) -> np.ndarray:
@@ -194,19 +236,53 @@ def _offset(oi, oj) -> np.ndarray:
     return t
 
 
+# L.6m2 (28/11/2026, desempenho da grelha não linear, cartão ao Eng. Rodrigo): na grelha de Branson só a inércia muda
+# entre as iterações, mas o elemento com a inércia nova não acha o `_Dados` guardado (ES.5) e refazia também os eixos, a
+# rotação, as cargas nodais equivalentes e o offset, que não dependem da rigidez. Esses ficam guardados à parte, pelo
+# conteúdo exato do que eles usam (nós, offsets, v_ref, cargas), com as mesmas contas de antes (mesmo resultado bit a
+# bit). As matrizes guardadas são só lidas (nada nelas muda em lugar).
+_MEMORIA_GEOMETRIA: dict = {}
+MEMORIA_GEOMETRIA_MAX = 20000
+
+
+def _geometria(el: Elemento, nos):
+    """(L, rot 12 × 12, cargas nodais equivalentes locais 12, T nós → pontas, GL globais e os índices de linha e
+    coluna da montagem) do elemento."""
+    chave = pickle.dumps((el.i, el.j, el.v_ref, el.offset_i, el.offset_j, el.q, el.pontuais, tuple(nos[el.i]),
+                          tuple(nos[el.j])), protocol=pickle.HIGHEST_PROTOCOL)
+    g = _MEMORIA_GEOMETRIA.get(chave)
+    if g is not None:
+        return g
+    a = np.asarray(nos[el.i], float) + np.asarray(el.offset_i, float)
+    b = np.asarray(nos[el.j], float) + np.asarray(el.offset_j, float)
+    L = float(np.linalg.norm(b - a))
+    r = eixos(a, b, el.v_ref)
+    rot = np.zeros((12, 12))                    # kron(I4, r) sem o np.kron genérico (desempenho)
+    for k0 in (0, 3, 6, 9):
+        rot[k0:k0 + 3, k0:k0 + 3] = r
+    f = _engastamento(*(r @ np.asarray(el.q, float)), L)
+    for a_p, f_p, m_p in el.pontuais:
+        f = f + _concentrada(a_p, r @ np.asarray(f_p, float), r @ np.asarray(m_p, float), L)
+    t = rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
+    gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
+    linhas, colunas = np.repeat(gl, 12), np.tile(gl, 12)       # índices da montagem (`_montar`)
+    for m in (rot, f, t, linhas, colunas):
+        m.setflags(write=False)
+    g = (L, rot, f, t, gl, linhas, colunas)
+    if len(_MEMORIA_GEOMETRIA) >= MEMORIA_GEOMETRIA_MAX:
+        _MEMORIA_GEOMETRIA.clear()
+    _MEMORIA_GEOMETRIA[chave] = g
+    return g
+
+
 class _Dados:
     """Matrizes de um elemento: k condensada, carga equivalente condensada e o que recupera os GL liberados."""
 
     def __init__(self, el: Elemento, nos) -> None:
-        a = np.asarray(nos[el.i], float) + np.asarray(el.offset_i, float)
-        b = np.asarray(nos[el.j], float) + np.asarray(el.offset_j, float)
-        self.L = float(np.linalg.norm(b - a))
-        r = eixos(a, b, el.v_ref)
-        self.rot = np.kron(np.eye(4), r)
+        self.L, self.rot, f, t, self.gl, self.linhas, self.colunas = _geometria(el, nos)
         k = rigidez_local(el, self.L)
-        f = _engastamento(*(r @ np.asarray(el.q, float)), self.L)
-        for a_p, f_p, m_p in el.pontuais:
-            f = f + _concentrada(a_p, r @ np.asarray(f_p, float), r @ np.asarray(m_p, float), self.L)
+        if el.n_geo:
+            k = k + rigidez_geometrica(el.n_geo, self.L, el.kg_consistente)
         lib = np.array(list(el.lib_i) + list(el.lib_j), dtype=bool)
         self.c, self.m = np.flatnonzero(lib), np.flatnonzero(~lib)
         self.k, self.f = k, f
@@ -224,8 +300,15 @@ class _Dados:
             self.kc, self.fc = kc, fc
         else:
             self.kc, self.fc = k, f
-        self.t = self.rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
-        self.gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
+        self.t = t
+
+    def globais(self) -> tuple[np.ndarray, np.ndarray]:
+        """(Tᵀ·kc·T, Tᵀ·fc): a rigidez e a carga do elemento nos GL dos nós, feitas uma vez (ES.4/ES.5, 28/11/2026:
+        o elemento igual volta em cada iteração da grelha não linear)."""
+        g = self.__dict__.get("_globais")
+        if g is None:
+            g = self._globais = (self.t.T @ self.kc @ self.t, self.t.T @ self.fc)
+        return g
 
     def locais(self, u_nos: np.ndarray) -> np.ndarray:
         """Deslocamentos locais das pontas, com os GL liberados recuperados da condensação."""
@@ -275,18 +358,41 @@ def massa_local(el: Elemento, d: _Dados) -> np.ndarray:
     return m
 
 
+# ES.5 (28/11/2026, otimização geral pedida pelo Eng. Rodrigo): as matrizes de cada elemento ficam guardadas pelo
+# conteúdo exato do elemento e das coordenadas dos dois nós (bytes do pickle: o mesmo float bit a bit, com o sinal do
+# zero; a força normal da matriz geométrica do P-Δ, S.11e, faz parte do conteúdo). Na grelha não linear de Branson
+# (flecha de cada viga, ~22 iterações da grelha inteira) só ~12 de ~2 600 elementos mudam de uma iteração para a outra; os outros reaproveitam as matrizes, que são as mesmas contas. O
+# `_Dados` não muda depois de criado (`locais` devolve vetor novo). Passou do limite, a memória recomeça.
+_MEMORIA_ELEMENTOS: dict = {}
+MEMORIA_ELEMENTOS_MAX = 6000
+
+
+def _dados_do_elemento(el: Elemento, nos) -> _Dados:
+    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
+                          el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, tuple(nos[el.i]),
+                          tuple(nos[el.j])),
+                         protocol=pickle.HIGHEST_PROTOCOL)
+    d = _MEMORIA_ELEMENTOS.get(chave)
+    if d is None:
+        d = _Dados(el, nos)
+        if len(_MEMORIA_ELEMENTOS) >= MEMORIA_ELEMENTOS_MAX:
+            _MEMORIA_ELEMENTOS.clear()
+        _MEMORIA_ELEMENTOS[chave] = d
+    return d
+
+
 def _montar(p: Problema):
     """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres."""
     n = len(p.nos)
-    dados = [_Dados(el, p.nos) for el in p.elementos]
+    dados = [_dados_do_elemento(el, p.nos) for el in p.elementos]
     linhas, colunas, valores = [], [], []
     F = np.zeros(6 * n)
     for d in dados:
-        kg = d.t.T @ d.kc @ d.t
-        linhas.append(np.repeat(d.gl, 12))
-        colunas.append(np.tile(d.gl, 12))
+        kg, fg = d.globais()
+        linhas.append(d.linhas)
+        colunas.append(d.colunas)
         valores.append(kg.ravel())
-        np.add.at(F, d.gl, d.t.T @ d.fc)
+        np.add.at(F, d.gl, fg)
     cascas = [_casca._Local(c, p.nos) for c in p.cascas]
     for c in cascas:
         kg = c.t.T @ c.k @ c.t
@@ -343,7 +449,7 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     if livre.any():
         kl = Kr[livre][:, livre].tocsr()
         try:
-            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
+            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo, any(el.n_geo < 0.0 for el in p.elementos))
         except Mecanismo as erro:             # K.2e4: onde está o mecanismo, nos GL do problema
             if not erro.gls:
                 erro.gls = tuple(int(ind[np.flatnonzero(livre)[k]]) for k in gls_sem_rigidez(kl))
@@ -505,7 +611,10 @@ def gls_sem_rigidez(kl) -> tuple[int, ...]:
     return tuple(sorted(gls))
 
 
-def _resolver_sistema(kl, f, metodo: str):
+def _resolver_sistema(kl, f, metodo: str, positiva: bool = False):
+    """`positiva` (S.11e, P-Δ com rigidez geométrica): exige também os pivôs da LU positivos. Com pivô na diagonal e a
+    matriz simétrica, o número de pivôs negativos é o de autovalores negativos (lei da inércia de Sylvester): K + KG
+    indefinida = instabilidade na 2ª ordem. O Cholesky em banda já recusa a matriz não positiva definida."""
     if not np.all(np.isfinite(kl.data)):
         raise Mecanismo("rigidez não finita")
     diag = kl.diagonal()
@@ -515,7 +624,7 @@ def _resolver_sistema(kl, f, metodo: str):
         perm = reverse_cuthill_mckee(kl, symmetric_mode=True)
         kp = kl[perm][:, perm].tocoo()
         meia_banda = int(np.max(np.abs(kp.row - kp.col))) if kp.nnz else 0
-        if metodo == "banda" or kl.shape[0] * (meia_banda + 1) * 8 <= MEMORIA_BANDA:
+        if metodo == "banda" or (meia_banda <= BANDA_LARGA and kl.shape[0] * (meia_banda + 1) * 8 <= MEMORIA_BANDA):
             sup = kp.row <= kp.col
             ab = np.zeros((meia_banda + 1, kl.shape[0]))
             ab[meia_banda + kp.row[sup] - kp.col[sup], kp.col[sup]] = kp.data[sup]
@@ -530,6 +639,8 @@ def _resolver_sistema(kl, f, metodo: str):
             _conferir(kl, saida, f)
             return saida, "banda"
     lu = _lu_simetrica(kl)
+    if positiva and np.any(lu.U.diagonal() <= 0.0):
+        raise Mecanismo("matriz de rigidez com a geométrica não positiva definida (instabilidade na 2ª ordem)")
     _conferir_pivos(lu.U.diagonal(), diag[np.argsort(lu.perm_c)])
     x = lu.solve(f)
     _conferir(kl, x, f)

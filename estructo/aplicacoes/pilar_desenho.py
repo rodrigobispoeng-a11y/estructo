@@ -26,6 +26,7 @@ INDICACAO na prancha-modelo: a ligação fica com o Emitir.
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 
 from estructo.aplicacoes import sapata_desenho as sd
@@ -34,6 +35,20 @@ from estructo.desenho import ferro_desenho as fd
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
 from estructo.desenho.ferros import texto_bitola
+from contextvars import ContextVar
+
+# critério `detalhamento_nome_nivel` (pedido de 26/11/2026): o nome do nível escrito no detalhe; o nome completo continua
+# sendo a chave dos lances (`LanceArmacao.nivel`), só o texto muda
+NOME_COMPLETO, INICIAIS = "Nome completo", "Iniciais (FUN, TER, TIP, COB)"
+NOME_DO_NIVEL: ContextVar[str] = ContextVar("nome_do_nivel", default=NOME_COMPLETO)
+
+
+def rotulo_do_nivel(nome: str) -> str:
+    """O texto do nível no detalhe pelo critério em vigor (`NOME_DO_NIVEL`)."""
+    if NOME_DO_NIVEL.get() == INICIAIS:
+        from estructo.modelo import iniciais_do_nivel
+        return iniciais_do_nivel(nome)
+    return nome
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_NIVEL, N_PILAR, N_VISTAS = 224, 227, 228, 235
@@ -42,7 +57,7 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
           (N_VISTAS, "Textos e escalas"))
 ESCALA = 50
 K_SECAO = 2.0                          # 1:25 dentro do documento em 1:50
-TITULO_MM, NIVEL_MM, PE_DIREITO_MM, ESCALA_MM, TEXTO_MM = 4.0, 3.0, 2.5, 3.0, 2.0
+TITULO_MM, NIVEL_MM, PE_DIREITO_MM, ESCALA_MM, TEXTO_MM = TITULO_DETALHE_MM, 3.0, 2.5, 3.0, 2.0
 # posições na coluna, em mm de papel a partir do canto esquerdo das seções (prancha-modelo, D-311)
 X_NIVEL_MM = 66.8                      # setas do pé-direito e marca do nível
 X_BARRA_MM = 85.0                      # barras da elevação (mais perto da cota do pé-direito, pedido de 15/11/2026 14h16)
@@ -330,7 +345,8 @@ class _Pilar:
         f.prim(N_NIVEL, "Linha", [(xn - self.x(4.0), y), (x1, y)])
         # sem a marca em V no nível: as setas do pé-direito já chegam na linha e a marca ficava sobreposta a elas
         # (pedido de 15/11/2026 13h56 Cuiabá: «setas sobrepostas e setas sobrando»)
-        f.texto(N_NIVEL, nome, (xn - self.x(4.0), y + self.x(2.4)), altura_mm=NIVEL_MM, alinhar="direita")
+        f.texto(N_NIVEL, rotulo_do_nivel(nome), (xn - self.x(4.0), y + self.x(2.4)), altura_mm=NIVEL_MM,
+                alinhar="direita")
 
     def pe_direito(self, y0: float, y1: float, valor_cm: int) -> None:
         f, xn, s = self.f, self.x(X_NIVEL_MM), self.x(1.0)
@@ -631,8 +647,37 @@ def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cob
                         # fatia 7 (tirante): a dobra no topo da viga de cima
                         "gancho_topo_cm": getattr(arm, "gancho_topo_cm", 0),
                         "tirante": bool(getattr(arm, "tirante", False)),
+                        # D-420: os estribos (e, do TQS, os grampos) dentro da fundação, somados no 1º lance; sem eles
+                        # o 3D punha os estribos todos no lance e recusava os grampos (Eng. Rodrigo, 24/11/2026)
+                        "estribos_fundacao": int(getattr(arm, "estribos_fundacao", 0) or 0),
+                        "grampos_fundacao": bool(getattr(arm, "grampos_fundacao", False)),
                         # U.13e3b (frente Pilares): engarrafamento na seção que diminui, quando a armação o tiver
                         "engarrafamentos": [asdict(e) for e in getattr(arm, "engarrafamentos", ())]}}
+
+
+def _estribos_fundacao(a: dict, lances) -> int:
+    """Os estribos dentro da fundação (D-420). Documento gravado antes de 24/11/2026 não os tem: o modelo sempre os
+    põe com arranque (`pilares_do_modelo`, estribos_fundacao=True), menos no tirante; refaz pela mesma conta."""
+    if "estribos_fundacao" in a:
+        return int(a["estribos_fundacao"])
+    from estructo.pilares import armacao as ar
+    if a.get("embutimento_arranque") is None or a.get("tirante") or not lances:
+        return 0
+    la = lances[0]
+    s_cm = la.s_estribo * 100.0
+    n = ar.estribos_na_fundacao(a["embutimento_arranque"], s_cm)
+    # documento anterior à D-420 (19/11/2026): a quantidade do 1º lance ainda não tinha os da fundação; ela cobre só o
+    # lance (⌈altura/s⌉ camadas, o mínimo da faixa única do lance). Tirar n dela deixava o lance com camadas a menos e o
+    # 3D recusava os grampos («grampos do lance Térreo diferentes da armação», D-930)
+    p_est = next((p for p in a.get("posicoes", ()) if p.get("tipo") == "estribo" and la.nivel in p.get("lances", ())),
+                 None)
+    if p_est is not None and n:
+        q = int(p_est["quantidades"][list(p_est["lances"]).index(la.nivel)])
+        if p_est.get("aberto"):
+            q //= 2                         # pilar-parede (fatia 6): 2 estribos em U por camada
+        if q - n < math.ceil(la.altura * 100.0 / s_cm - 1e-9):
+            return 0
+    return n
 
 
 def de_dados(dados: dict) -> dict:
@@ -653,6 +698,7 @@ def de_dados(dados: dict) -> dict:
         tuple(ar.EmendaPilar(**e) for e in a["emendas"]), tuple(a["pendencias"]), a["embutimento_arranque"],
         a["gancho_arranque_cm"],
         gancho_topo_cm=int(a.get("gancho_topo_cm", 0)), tirante=bool(a.get("tirante", False)),
+        estribos_fundacao=_estribos_fundacao(a, lances), grampos_fundacao=bool(a.get("grampos_fundacao", False)),
         **({"engarrafamentos": tuple(ar.Engarrafamento(**e) for e in a["engarrafamentos"])}
            if a.get("engarrafamentos") else {}))
     return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

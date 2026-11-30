@@ -253,3 +253,20 @@ def test_pivos_da_superlu_na_coluna_certa():
     r1, r2 = nu.resolver(p, metodo="banda"), nu.resolver(p, metodo="superlu")
     # contraste de rigidez 10⁶: as duas fatorações concordam até o condicionamento (≈ 1e-9 relativo)
     assert np.allclose(r1.deslocamentos, r2.deslocamentos, rtol=1e-6, atol=1e-12)
+
+
+def test_auto_usa_a_superlu_quando_a_banda_e_larga():
+    """Desempenho do processamento global (22/11/2026, ADR-0009: SuperLU «quando a banda ficar larga demais»): uma
+    grelha em malha 2D tem banda larga depois do RCM e o "auto" passa à SuperLU; o pórtico pequeno segue na banda. As
+    duas soluções coincidem (oráculo: o outro método do ADR, mesmo sistema)."""
+    pequeno = nu.Problema([(0, 0, 0), (L, 0, 0)], [_el(0, 1)], restricoes={0: PRESO}, cargas={1: (0, 0, -1.0, 0, 0, 0)})
+    assert nu.resolver(pequeno).metodo == "banda"
+    n = 30                                                   # malha 30 × 30 de barras no plano (grelha)
+    nos = [(i * 0.5, j * 0.5, 0.0) for j in range(n + 1) for i in range(n + 1)]
+    els = [_el(j * (n + 1) + i, j * (n + 1) + i + 1, q=(0, 0, -1.0)) for j in range(n + 1) for i in range(n)]
+    els += [_el(j * (n + 1) + i, (j + 1) * (n + 1) + i, v_ref=(1.0, 0.0, 0.0)) for j in range(n) for i in range(n + 1)]
+    cantos = (0, n, n * (n + 1), (n + 1) ** 2 - 1)
+    p = nu.Problema(nos, els, restricoes={k: PRESO for k in cantos})
+    r = nu.resolver(p)
+    assert r.metodo == "superlu"
+    assert np.allclose(r.deslocamentos, nu.resolver(p, metodo="banda").deslocamentos, rtol=1e-9, atol=1e-14)

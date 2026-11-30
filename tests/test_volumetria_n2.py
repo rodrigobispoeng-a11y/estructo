@@ -62,7 +62,7 @@ def test_criar_caixa_pela_planta_painel_3d_e_desfazer(qtbot):
         solido = solidos[0]
         assert solido.tipo == "Volumetria" and solido.opacidade == pytest.approx(0.4)
         assert (solido.z0, solido.z1) == pytest.approx((tipo.cota, tipo.cota + 2.5))
-        assert solidos[-1].z0 == pytest.approx(tipo.cota + (tipo.repeticoes - 1) * tipo.altura)
+        assert solidos[-1].z0 == pytest.approx(tipo.cota + (tipo.repeticoes - 1) * tipo.pe_direito)
     # desfazer o painel (uma ação) e a criação
     janela.pilha_desfazer.undo()
     assert obj.altura == 1.0 and obj.material == "Genérico"

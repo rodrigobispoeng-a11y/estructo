@@ -28,6 +28,11 @@ def _fundo(traco: QColor | None = PRETO):
             entidade, _ = self.entity_stack[-1]
             return sf.colorida(entidade, self.camada_ferro)
 
+        def draw_solid_lines(self, lines, properties):
+            if self.entity_stack and self.entity_stack[-1][0].dxftype() == "IMAGE":
+                return                           # G.10: sem a borda da imagem da perspectiva
+            super().draw_solid_lines(lines, properties)
+
         def _get_pen(self, properties):
             caneta = super()._get_pen(properties)
             if traco is None:                    # tela do CAD: traço fino de 1 px em qualquer zoom, como no CAD
@@ -50,24 +55,29 @@ def _fundo(traco: QColor | None = PRETO):
     return Fundo
 
 
-def dxf_da_vista(doc, criterios=None):
+DPI_TELA_PERSPECTIVA = 120     # G.10: a imagem da perspectiva na tela (a emissão usa a resolução do estilo)
+
+
+def dxf_da_vista(doc, criterios=None, edificio=None):
     from estructo.desenho import saida_folha as sf
-    chave = (doc.id, doc.revisao, len(doc.objetos), repr(criterios))
+    chave = (doc.id, doc.revisao, len(doc.objetos), repr(criterios), id(edificio),
+             hash((doc.aplicacao or {}).get("dxf", "")))        # 27/11/2026: a planta refeita troca o DXF guardado
     if chave not in _CACHE:
         if len(_CACHE) > 200:
             _CACHE.clear()
-        _CACHE[chave] = sf.dxf_da_vista(doc, criterios)
+        _CACHE[chave] = sf.dxf_da_vista(doc, criterios, edificio=edificio, dpi=DPI_TELA_PERSPECTIVA)
     return _CACHE[chave]
 
 
-def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO) -> QGraphicsItemGroup | None:
+def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
+                       edificio=None) -> QGraphicsItemGroup | None:
     """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar.
     `traco` None: as cores das camadas sobre fundo preto (a cor 7 sai branca), só para a tela dos editores."""
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 
     from estructo.modelo.pranchas import CriteriosPranchas
-    dxf = dxf_da_vista(doc, criterios)
+    dxf = dxf_da_vista(doc, criterios) if edificio is None else dxf_da_vista(doc, criterios, edificio)
     temporaria = QGraphicsScene()
     fundo = _fundo(traco)(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro
@@ -76,7 +86,31 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO) -> QGr
         Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(
         dxf.modelspace(), finalize=True)
-    itens = [i for i in temporaria.items() if i.parentItem() is None]
+    # pedido de 25/11/2026 (seção transversal sem os ferros em corte): `items()` vem de cima para baixo; o grupo
+    # empilha na ordem em que recebe, então a lista vai de baixo para cima, para a hachura cheia (a primeira do DXF)
+    # ficar embaixo das barras e do estribo, como no DXF e no PDF
+    itens = [i for i in temporaria.items(Qt.SortOrder.AscendingOrder) if i.parentItem() is None]
+    if not itens:
+        return None
+    grupo = QGraphicsItemGroup()
+    for item in itens:
+        temporaria.removeItem(item)
+        grupo.addToGroup(item)
+    return grupo
+
+
+def grupo_da_tarja() -> QGraphicsItemGroup | None:
+    """A tarja «projeto não liberado» (25/11/2026) nas cores do desenho, em mm do desenho (canto na origem)."""
+    from ezdxf.addons.drawing import Frontend, RenderContext
+    from ezdxf.addons.drawing.config import ColorPolicy, Configuration
+    from ezdxf.addons.drawing.pyqt import PyQtBackend
+
+    from estructo.desenho import tarja_liberacao as tl
+    dxf = tl.desenho()
+    temporaria = QGraphicsScene()
+    Frontend(RenderContext(dxf), PyQtBackend(temporaria), config=Configuration(color_policy=ColorPolicy.COLOR)
+             ).draw_layout(dxf.modelspace(), finalize=True)
+    itens = [i for i in temporaria.items(Qt.SortOrder.AscendingOrder) if i.parentItem() is None]
     if not itens:
         return None
     grupo = QGraphicsItemGroup()
@@ -100,7 +134,7 @@ def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, cr
 
     largura, altura = max(int(largura), 16), max(int(altura), 16)
     fundo = QColor(FUNDO_CAD)
-    chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura)
+    chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura, "nitida")
     if chave in _PREVIAS:
         return _PREVIAS[chave]
     chave_cena = chave[:4] + (id(criterios),)
@@ -118,11 +152,17 @@ def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, cr
         _CENAS[chave_cena] = (vista, caixa)
     vista, caixa = _CENAS[chave_cena]
     cena = vista.cena
-    imagem = QPixmap(largura * 2, altura * 2)
-    imagem.setDevicePixelRatio(2)
+    # nitidez como a do TQS (Eng. Rodrigo, 23/11/2026 12h40): a imagem na densidade real da tela (antes 2x fixo, que a
+    # tela de 125 %/150 % reduzia e borrava) e o traço sem suavização, um pixel cheio na cor da camada
+    from PySide6.QtGui import QGuiApplication
+    tela = QGuiApplication.primaryScreen()
+    dpr = max(1.0, float(tela.devicePixelRatio()) if tela is not None else 1.0)
+    imagem = QPixmap(round(largura * dpr), round(altura * dpr))
+    imagem.setDevicePixelRatio(dpr)
     imagem.fill(fundo)
     pintor = QPainter(imagem)
-    pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pintor.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
     margem = 0.02 * min(largura, altura)
     k = min((largura - 2 * margem) / max(caixa.width(), 1e-9), (altura - 2 * margem) / max(caixa.height(), 1e-9))
     w, h = caixa.width() * k, caixa.height() * k

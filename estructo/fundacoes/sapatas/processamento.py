@@ -16,6 +16,7 @@ O formato de dados segue `docs/fatias/FORMATO-DADOS-ELEMENTO.md` (seção «Sapa
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from estructo.desenho.montagem import chave_natural
@@ -75,10 +76,38 @@ class AlavancaProcessada:
 
 
 @dataclass
+class CorridaProcessada:
+    """Sapata corrida sob parede (fatia 3 das sapatas especiais, 27/11/2026): `corrida.ResultadoCorrida` por metro,
+    com a carga linear da própria sapata (D-622); `erro` quando o cálculo não fecha."""
+    sapata_id: str
+    nome: str
+    pavimento_id: str
+    resultado: object = None
+    erro_calculo: str | None = None
+    pilar_nome: str = ""
+    nk: float | None = None          # kN, maior ΣN característico do pilar-parede (a tabela)
+    carga_paredes: float | None = None   # kN/m, a das paredes do pavimento de cima (sem carga informada)
+    dados: object = None             # corrida.DadosCorrida que entrou no cálculo (memorial, U.15k)
+
+    @property
+    def erro(self) -> str | None:
+        if self.erro_calculo:
+            return self.erro_calculo
+        if self.resultado is not None and self.resultado.falhas:
+            return "; ".join(self.resultado.falhas)
+        return None
+
+    @property
+    def ok(self) -> bool:
+        return self.resultado is not None and self.erro is None
+
+
+@dataclass
 class ProcessamentoSapatas:
     sapatas: dict[str, SapataProcessada]
     avisos: list[str] = field(default_factory=list)
     alavancas: dict[str, AlavancaProcessada] = field(default_factory=dict)
+    corridas: dict[str, CorridaProcessada] = field(default_factory=dict)
 
     def ordenadas(self) -> list[SapataProcessada]:
         return sorted(self.sapatas.values(), key=lambda s: chave_natural(s.nome))
@@ -99,13 +128,31 @@ def gamas(projeto, edificio, sapata=None) -> tuple[float, float]:
     return v("peso_especifico_concreto_armado"), v("sapatas_gama_reaterro")
 
 
-def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list]:
+def modelo_contato(projeto, edificio, sapata=None) -> str:
+    """O critério `sapatas_modelo_contato` (`motor.MODELOS_CONTATO`) da sapata."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+    return str(valor_efetivo("sapatas_modelo_contato", crit, edificio.norma, edificio=edificio.id,
+                             elemento=getattr(sapata, "id", None)).valor)
+
+
+def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
+                            avisos: list | None = None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
-    combinações ELU e característica (as que o motor verifica)."""
+    combinações ELU e característica (as que o motor verifica). `segunda_ordem`: o mapa da 2ª ordem global (S.11e4,
+    D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ. `vtn` (S.11e3g2, D-1054): (snapshot, resultados)
+    do VTN, cujas combinações entram também, marcadas «(VTN)», para a envoltória como o TQS."""
     from estructo.analitico import combinacoes as cm
+    from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import cargas as sc
     uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis)
+    acoes = cm.acoes_na_fundacao(snap, resultados, uteis, segunda_ordem)
+    if vtn is not None:
+        cv, mv, fora = pm.combinacoes_do_vtn(vtn, uteis, segunda_ordem)
+        acoes.update(cm.acoes_na_fundacao(vtn[0], vtn[1], cv, mv))
+        uteis = uteis + cv
+        if fora and avisos is not None:
+            avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     saida = {}
     for pav in edificio.pavimentos:
@@ -118,27 +165,180 @@ def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list
     return saida
 
 
-def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
+def cargas_por_metro(edificio, pavimento_id: str, sapata, combinacoes) -> tuple[tuple, tuple]:
+    """Corrida sob pilar-parede: ([(q, m)] característicos, [(qd, md)] de cálculo) por metro de base, das ações do
+    pilar no sistema local (`cargas.acoes_da_sapata`). Momento transversal no centro da base, positivo comprimindo
+    +x: M = My + N·cx + Vx·h (convenção de `blocos.contrato`). Ao longo do comprimento ℓ, a excentricidade
+    ey = |−Mx + N·cy + Vy·h|/N vira o metro mais carregado da sapata rígida, q = N/ℓ·(1 + 6·ey/ℓ) e m na mesma
+    proporção (hipótese conservadora D-622)."""
+    from estructo.fundacoes.sapatas import cargas as sc
+    ys = [y for _x, y in sapata.contorno]
+    ell = max(ys) - min(ys)
+    h = float(sapata.altura)
+    k, d = [], []
+    for c in combinacoes:
+        N = M = Mlong = 0.0
+        for a in sc.acoes_da_sapata(edificio, pavimento_id, sapata, c.esforcos):
+            e = a.esforcos
+            N += e.N
+            M += e.My + e.N * a.x + e.Vx * h
+            Mlong += -e.Mx + e.N * a.y + e.Vy * h
+        if N <= 0:
+            continue
+        fator = (1 + 6 * abs(Mlong) / N / ell) / ell
+        alvo = k if c.finalidade == "característica" else d if c.finalidade == "ELU" else None
+        if alvo is not None:
+            alvo.append((N * fator, M * fator))
+    return tuple(k), tuple(d)
+
+
+def largura_da_corrida(sapata) -> float:
+    """B (m): o lado no x local da reta; na corrida em L, a ponta reta do primeiro trecho (os dois vértices mais
+    perto do início do eixo)."""
+    eixo = getattr(sapata, "eixo_parede", None)
+    if eixo:
+        a, b = sorted(sapata.contorno, key=lambda q: math.dist(q, eixo[0]))[:2]
+        return math.dist(a, b)
+    xs = [x for x, _y in sapata.contorno]
+    return max(xs) - min(xs)
+
+
+def calcular_corrida(projeto, edificio, pavimento_id: str, sapata, combinacoes=None) -> CorridaProcessada:
+    """A corrida pelo cálculo por metro (`fundacoes.sapatas.corrida`): B da base lançada (lado no x local), h1, a
+    parede (largura) da sapata, σadm e Df dela (Df ausente = h, sem reaterro), fck e fyk dela ou do edifício, γ dos
+    critérios e o cobrimento em contato com o solo. Sob parede, a carga linear da sapata (D-622); sob pilar-parede,
+    as `combinacoes` do pórtico por metro (`cargas_por_metro`). A falha de pressão diz a largura mínima."""
+    from estructo.fundacoes.sapatas import calculo as sk
+    from estructo.fundacoes.sapatas import corrida as cr
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    nomes = {p.id: p.nome for p in edificio.pilares}
+    item = CorridaProcessada(sapata.id, sapata.nome, pavimento_id,
+                             pilar_nome=", ".join(nomes.get(i, i) for i in sapata.pilares))
+    try:
+        if sapata.tensao_admissivel is None:
+            raise ValueError("sem a tensão admissível do solo")
+        cargas_k = cargas_d = None
+        if sapata.pilares:
+            cargas_k, cargas_d = cargas_por_metro(edificio, pavimento_id, sapata, combinacoes or [])
+            if not cargas_k or not cargas_d:
+                raise ValueError("sem ações do pórtico no pilar-parede")
+            item.nk = max(sum(e.N for e in c.esforcos.values()) for c in combinacoes
+                          if c.finalidade == "característica")
+        q = sapata.carga_linear
+        if not sapata.pilares and q is None:          # Eng. Rodrigo (27/11/2026): a das paredes de cima
+            from estructo.modelo import sapatas as sm
+            cargas = [sm.carga_das_paredes_acima(edificio, pavimento_id, a, b, sapata.largura_parede)
+                      for a, b in sm.trechos_da_corrida(sapata)]
+            if any(c is None for c in cargas):
+                raise ValueError("sem parede no pavimento de cima sobre o eixo da corrida (informe a carga)")
+            q = item.carga_paredes = max(cargas)
+        B = largura_da_corrida(sapata)
+        gc, gr = gamas(projeto, edificio, sapata)
+        h = float(sapata.altura)
+        dados = cr.DadosCorrida(
+            q=float(q or 0.0), bw=float(sapata.largura_parede), h=h,
+            sigma_adm=float(sapata.tensao_admissivel),
+            profundidade=float(sapata.profundidade) if sapata.profundidade is not None else h,
+            fck=float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes),
+            fyk=float(sapata.fyk) if sapata.fyk is not None else 500.0,
+            cobrimento=cobrimento_do_bloco(edificio, sapata), phi=float(sk.PHI_PADRAO), gama_c=gc, gama_solo=gr,
+            B=B, cargas_k=cargas_k, cargas_d=cargas_d)
+        item.dados = dados
+        item.resultado = cr.calcular(dados)
+        if any("σadm" in f or "tração" in f for f in item.resultado.falhas):
+            try:
+                minima = max(cr.largura_minima(dados), dados.bw)
+                item.resultado.falhas.append(f"largura mínima B = {minima * 100:.0f} cm")
+            except ValueError:
+                pass
+    except (ValueError, ZeroDivisionError) as erro:
+        item.erro_calculo = str(erro)
+    return item
+
+
+def bitola_do_arranque(pilares, ids) -> float | None:
+    """U.15j (28/11/2026): Ø (mm) das barras longitudinais que nascem na sapata, do processamento dos pilares
+    (`pilares.processamento.ProcessamentoPilares`): o maior Ø do lance mais baixo de cada pilar `ids` (com as barras
+    de canto, U.10b2b), o maior entre os pilares (a favor da segurança: ℓb cresce com Ø). None sem o processamento
+    ou sem lance dimensionado de algum pilar (o arranque fica NÃO VERIFICADO, como antes)."""
+    if pilares is None or not ids:
+        return None
+    maior = None
+    for pid in ids:
+        pp = (getattr(pilares, "pilares", None) or {}).get(pid)
+        lances = [la for la in (pp.lances if pp is not None else []) if la.resultado is not None]
+        if not lances:
+            return None
+        arr = min(lances, key=lambda la: la.cota_base).resultado.escolha.arranjo
+        phi = max(float(arr.bitola_mm), float(arr.bitola_canto_mm or 0.0))
+        maior = phi if maior is None else max(maior, phi)
+    return maior
+
+
+_PROJETO_DO_PROCESSO = None
+
+
+def _iniciar_processo(projeto) -> None:
+    global _PROJETO_DO_PROCESSO
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()               # prioridade ociosa (D-980), um fio de álgebra (D-560)
+    _PROJETO_DO_PROCESSO = projeto
+
+
+def _sapata_no_processo(edificio_id, pavimento_id, sapata_id, combinacoes, gc, gr, bitolas, modelo_contato=None,
+                        phi_pilar_mm=None):
+    """PG.4: uma sapata isolada num processo de trabalho, a mesma chamada do serial."""
+    from estructo.fundacoes.sapatas import calculo as sk
+    edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    s = next(x for x in pav.sapatas if x.id == sapata_id)
+    return sk.calcular_sapata(edificio, pavimento_id, s, combinacoes, gc, gr, pelo_motor=True, bitolas=bitolas,
+                              modelo_contato=modelo_contato, phi_pilar_mm=phi_pilar_mm)
+
+
+def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1) -> ProcessamentoSapatas:
     """Dimensionamento › Sapatas › Dimensionar: o pórtico do edifício e o cálculo de todas as sapatas lançadas (as da
-    viga alavanca ficam com a alavanca e não entram aqui)."""
+    viga alavanca ficam com a alavanca e não entram aqui). `processos` > 1 (PG.4, processamento global): as isoladas
+    em paralelo, cada uma com a mesma chamada do serial (mesmo resultado); corridas e alavancas seguem no serial.
+    `pilares`: o processamento dos pilares, que dá o Ø do arranque (`bitola_do_arranque`); sem ele, o arranque
+    fica NÃO VERIFICADO."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import calculo as sk
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
-    snap, resultados, combs, avisos = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
+    portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
+    snap, resultados, combs, avisos = portico
     avisos = list(avisos)
-    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs)
+    mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
+    avisos += av
+    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa,
+                                         vtn=getattr(portico, "vtn", None), avisos=avisos)
+    from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
-    sapatas, alavancas_proc = {}, {}
+    from estructo.fundacoes.sapatas.sapatacalc import rules
+    disponiveis = ferros.bitolas_disponiveis(projeto, edificio.norma)   # otimização, item 6
+    sapatas, alavancas_proc, corridas = {}, {}, {}
+    tarefas: list = []                             # PG.4: (item, argumentos) das isoladas que vão aos processos
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
         em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
         for s in getattr(pav, "sapatas", []) or []:
             if s.id in em_alavanca:
                 continue
+            if s.tipo == "Corrida":
+                corridas[s.id] = calcular_corrida(projeto, edificio, pav.id, s, por_sapata.get(s.id, []))
+                continue
             item = SapataProcessada(s.id, s.nome, pav.id, por_sapata.get(s.id, []))
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
-                item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr, pelo_motor=True)
+                mc = modelo_contato(projeto, edificio, s)
+                phi_p = bitola_do_arranque(pilares, s.pilares if isinstance(s.pilares, list) else [])
+                if processos > 1:
+                    tarefas.append((item, (edificio.id, pav.id, s.id, item.combinacoes, gc, gr, disponiveis, mc,
+                                            phi_p)))
+                else:
+                    item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr,
+                                                        pelo_motor=True, bitolas=disponiveis, modelo_contato=mc,
+                                                        phi_pilar_mm=phi_p)
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item
@@ -148,8 +348,10 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
             try:
                 s1 = next(s for s in pav.sapatas if s.id == va.sapata_divisa)
                 gc, gr = gamas(projeto, edificio, s1)
-                item.calculo = ma.calcular(edificio, pav, va, por_sapata.get(va.sapata_divisa, []),
-                                           por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO)
+                with rules.bitolas_permitidas(disponiveis):
+                    item.calculo = ma.calcular(edificio, pav, va, por_sapata.get(va.sapata_divisa, []),
+                                               por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO,
+                                               bitola_do_arranque(pilares, list(s1.pilares or [])))
                 res = item.calculo["resultado"]
                 ruins = ma.falhas(res)
                 if ruins:
@@ -158,7 +360,41 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
                 item.dados_s2 = ma.armadura_sapata2(res, item.calculo["dados_s2"])
             except (ValueError, KeyError, StopIteration, ZeroDivisionError) as erro:
                 item.erro, item.dados, item.dados_s2 = str(erro), None, None
-    return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc)
+    if len(tarefas) > 1:
+        _em_paralelo(projeto, tarefas, processos)
+    else:
+        for item, args in tarefas:
+            item.resultado = _sapata_serial(edificio, args)
+    return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc, corridas)
+
+
+def _sapata_serial(edificio, args):
+    from estructo.fundacoes.sapatas import calculo as sk
+    _eid, pav_id, sid, combs, gc, gr, bitolas, mc, phi_p = args
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    s = next(x for x in pav.sapatas if x.id == sid)
+    return sk.calcular_sapata(edificio, pav_id, s, combs, gc, gr, pelo_motor=True, bitolas=bitolas, modelo_contato=mc,
+                              phi_pilar_mm=phi_p)
+
+
+def _em_paralelo(projeto, tarefas, processos: int) -> None:
+    """As isoladas em `processos` processos de trabalho (prioridade ociosa, D-980). Uma exceção de uma
+    sapata sobe como no serial; o cancelamento encerra os processos sem esperar a fila (ES.6)."""
+    from concurrent.futures import ProcessPoolExecutor
+    from estructo import processos_trabalho as pt
+    pt.limitar_fios_de_algebra()
+    ex = ProcessPoolExecutor(min(processos, len(tarefas)), initializer=_iniciar_processo, initargs=(projeto,))
+    completo = False
+    try:
+        futuros = [(item, ex.submit(_sapata_no_processo, *args)) for item, args in tarefas]
+        for item, f in futuros:
+            item.resultado = f.result()
+        completo = True
+    finally:
+        if completo:
+            ex.shutdown(wait=True)
+        else:
+            pt.encerrar_processos(ex)
 
 
 # --- tabela de resultados (tela «Resultados de sapatas») -------------------------------------------------------------
@@ -177,10 +413,40 @@ def _malha(env, chave) -> str:
     return f"{m.n} ø{m.phi:g} c/{m.s * 100:.1f}".replace(".0", "").replace(".", ",")
 
 
-def linha(edificio, s: SapataProcessada) -> tuple:
-    """Uma linha da tabela: Nk em kN (número; a tela converte), o resto em texto."""
+def _linha_corrida(sap, s: CorridaProcessada) -> tuple:
+    """A corrida na tabela: «parede bw» no lugar dos pilares, q (kN/m) no lugar de Nk, a principal transversal em x
+    e a distribuição em y; sem punção."""
+    from estructo.modelo import sapatas as sm
+    comp = sum(math.dist(a, b) for a, b in sm.trechos_da_corrida(sap)) if not sap.pilares else None
+    ys = [y for _x, y in sap.contorno]
+    comp = comp if comp is not None else max(ys) - min(ys)
+    dim = f"{largura_da_corrida(sap) * 100:g} × {comp * 100:g} × {float(sap.altura) * 100:g}"
+    if getattr(sap, "eixo_parede", None):
+        dim += " (L)"
+    parede = f"parede {float(sap.largura_parede) * 100:g} cm"
+    if sap.pilares:
+        parede = f"pilar-parede {s.pilar_nome}" if getattr(s, "pilar_nome", "") else "pilar-parede"
+    r = s.resultado
+    if r is None:
+        return (s.nome, parede, dim, sap.carga_linear if sap.carga_linear is not None else s.carga_paredes, "", "", "", "", "", "", "", f"Erro: {s.erro}")
+    from estructo.fundacoes.sapatas import calculo as sk
+    phi = f"{float(sk.PHI_PADRAO):g}"
+    fmt = lambda v: f"{v * 100:.1f}".replace(".0", "").replace(".", ",")      # noqa: E731
+    falhas = " ".join(r.falhas)
+    situacao = "OK" if s.ok else "Não atende: " + s.erro
+    carga = float(sap.carga_linear) if sap.carga_linear is not None else (s.nk if sap.pilares else s.carga_paredes)
+    return (s.nome, parede, dim, carga, f"{r.sigma:.0f} / {float(sap.tensao_admissivel):.0f}",
+            f"ø{phi} c/{fmt(r.s_principal)}", f"{r.n_dist} ø{phi} c/{fmt(r.s_dist)}",
+            _estado("pressão" not in falhas), _estado("flexão" not in falhas), _estado("cortante" not in falhas),
+            "Não se aplica", situacao)
+
+
+def linha(edificio, s) -> tuple:
+    """Uma linha da tabela: Nk em kN (número; a tela converte), o resto em texto. Na corrida, q em kN/m."""
     pav = next(p for p in edificio.pavimentos if p.id == s.pavimento_id)
     sap = next(x for x in pav.sapatas if x.id == s.sapata_id)
+    if isinstance(s, CorridaProcessada):
+        return _linha_corrida(sap, s)
     nomes = {p.id: p.nome for p in edificio.pilares}
     pilares = ", ".join(nomes.get(i, i) for i in sap.pilares)
     xs = [x for x, _y in sap.contorno]
@@ -204,8 +470,9 @@ def linha(edificio, s: SapataProcessada) -> tuple:
 
 
 def linhas(edificio, proc: ProcessamentoSapatas) -> list[tuple]:
-    return [linha(edificio, s) for s in proc.ordenadas()]
+    itens = list(proc.sapatas.values()) + list(getattr(proc, "corridas", {}).values())
+    return [linha(edificio, s) for s in sorted(itens, key=lambda s: chave_natural(s.nome))]
 
 
-__all__ = ["COLUNAS", "AlavancaProcessada", "ProcessamentoSapatas", "SapataProcessada", "combinacoes_das_sapatas", "gamas", "linha",
+__all__ = ["COLUNAS", "AlavancaProcessada", "CorridaProcessada", "calcular_corrida", "cargas_por_metro", "ProcessamentoSapatas", "SapataProcessada", "combinacoes_das_sapatas", "gamas", "linha",
            "linhas", "processar"]

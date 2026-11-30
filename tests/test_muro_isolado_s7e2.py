@@ -27,6 +27,7 @@ def _muro(nome="M1", pts=((0.0, 0.0), (4.0, 0.0)), lado="Direito"):
 
 def _pilar(ed, pid, x, y):
     p = el.Pilar(pid, id=pid, x=x, y=y, nasce_pavimento_id="SUB", morre_pavimento_id="SUB")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b = lc.h = 0.20

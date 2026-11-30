@@ -43,7 +43,7 @@ def test_dois_cliques_fecham_o_desnivel_da_planta_de_baixo():
 
 def test_planta_que_se_repete_desce_a_altura_dela():
     _proj, ed, tipo = caso_k9a2()
-    tipo.repeticoes, tipo.altura = 2, 2.88
+    tipo.repeticoes, tipo.pe_direito = 2, 2.88
     campos = esc.parametros_por_dois_pontos(ed, tipo.id, (0.0, 0.0), (4.5, 0.0))
     assert campos["desnivel_inicio"] == pytest.approx(2.88)
     assert campos["espelho"] == pytest.approx(0.18, rel=1e-12) and campos["piso"] == pytest.approx(0.30, rel=1e-12)

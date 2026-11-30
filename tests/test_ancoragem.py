@@ -16,11 +16,12 @@ def test_fck25_ca50_phi20_a_mao():
 
 
 def test_coeficientes():
-    """η2 = 0,7 na má aderência; η3 = (132 − 40)/100 = 0,92 com φ 40; CA-60 com η1 = 1,00 (tabela 8.2 da 2023);
+    """η2 = 0,7 na má aderência; η3 = (132 − 40)/100 = 0,92 com φ 40; CA-60 com η1 = 1,40 (tabela 8.2 da 2023, barra
+    entalhada: o CA-60 do escritório, Eng. Rodrigo em 24/11/2026, D-572; antes 1,00, liso);
     ℓb ≥ 25φ: fck 50, CA-25, φ 10: fbd = 1,0·0,7·0,3·50^(2/3)/1,4 = 2,0359; ℓb = 2,5·217,39/2,0359 = 267,0 ≥ 250."""
     assert an.fbd(25, 20, boa_aderencia=False) == pytest.approx(0.7 * 2.8856, abs=1e-4)
     assert an.fbd(25, 40) == pytest.approx(0.92 * 2.8856, abs=1e-4)
-    assert an.fbd(25, 8, "CA-60") == pytest.approx(1.2825, abs=1e-4)
+    assert an.fbd(25, 8, "CA-60") == pytest.approx(1.4 * 1.2825, abs=1e-4)   # 1,2825 = fbd com η1 = 1
     assert an.lb(50, 10, "CA-25") == pytest.approx(267.0, abs=0.1)
     assert an.lb(90, 10) == pytest.approx(250.0)            # fck > 50: a fórmula dá menos que 25φ
     with pytest.raises(ValueError):

@@ -1559,7 +1559,7 @@ def _malha_transversal_unica(faixas, S, h, cover, mat, h_borda=None, phi0=None, 
     q_fx = [(fx['req_m'], fx['pilar']) for fx in faixas if fx.get('req_m') is not None]
     q_req, gov = max(q_fx+[(q_min, 'mínima')])
     util = max(S-2*cover-(phi_fixo or phi0)/1000, 1e-3)
-    bitolas = [phi_fixo] if phi_fixo else [phi0]+[b for b in rules.BITOLAS if b > phi0+1e-9]
+    bitolas = [phi_fixo] if phi_fixo else [phi0]+[b for b in rules.bitolas() if b > phi0+1e-9]
     escolha = None
     for phi in bitolas:
         ab = rules.area_barra(phi)
@@ -1649,7 +1649,7 @@ def _registrar(det, arm, face, eixo, a, largura, h, cover, mat, B, L, nota, por_
     if not fixo:
         # Ø automático (não escolhido no detalhamento): passa à bitola seguinte enquanto o espaçamento ficar
         # abaixo de 10 cm, como na malha transversal da associada, sem passar de h/8 (20.1) (auditoria EST-07)
-        for prox in (b for b in rules.BITOLAS if b > phi+1e-9):
+        for prox in (b for b in rules.bitolas() if b > phi+1e-9):
             if arr['s'] >= S_MIN_TRANSVERSAL-1e-9 or prox/1000 > h/8+1e-9:
                 break
             arr = dz.arranjo(req, largura, h, cover, prox)
@@ -1678,7 +1678,7 @@ def opcoes_arranjo(a, cover):
         return []
     req = a['req']*1e-4
     return [dict(dz.arranjo(req, a['largura'], a['h_arr'], cover, phi), largura=a['largura'])
-            for phi in rules.BITOLAS]
+            for phi in rules.bitolas()]
 
 
 def _publico(a):

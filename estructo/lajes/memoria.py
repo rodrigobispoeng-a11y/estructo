@@ -71,6 +71,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         return [ItemMemoria(lp.nome, [lp.erro or "laje sem dimensionamento"], ok=False)]
     if getattr(lp, "trelicada", None) is not None:
         return memoria_trelicada(lp)
+    if getattr(lp, "nervurada", None) is not None:
+        return memoria_nervurada(lp)
     fmt = _Fmt()
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     cob = dim.parametros.cobrimento
@@ -115,6 +117,24 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                                  "separadas)" if hom.separar else "o detalhamento usa a armadura do máximo na laje inteira")
             else:
                 it.linhas.append("sem momento positivo na grelha nesta direção: só a armadura mínima")
+        elif cam.papel == dm.NEGATIVA_PILAR:
+            # L.7c1 (D-1031): faixa do negativo sobre um pilar interno da laje lisa maciça
+            fp = next((f for f in getattr(lp, "faixas_pilar", ()) if f.camada is cam), None)
+            eixo = "y" if cam.direcao == "x" else "x"
+            if fp is None:
+                it.titulo = f"{cam.papel.capitalize()}: barras em {cam.direcao}"
+            else:
+                it.titulo = (f"{cam.papel.capitalize()} {fp.pilar}: barras em {cam.direcao}, faixa {eixo} = "
+                             f"{_n(fp.t0)} a {_n(fp.t1)} m ({'sobre o pilar' if fp.zona == 'pilar' else 'lateral'})")
+                if fp.alinhamentos:
+                    it.linhas.append(f"picos de m− a até meia dimensão do pilar + uma malha do eixo dele: "
+                                     + _faixas_txt(fp.alinhamentos, eixo))
+                it.linhas.append(f"Md da faixa = o maior pico dos seus alinhamentos = {fmt.m(cam.md)} (uma faixa "
+                                 "por arranjo, largura mínima pelo critério; hipótese da D-1031)")
+                it.linhas.append(f"m− médio da faixa > 0 de {_n(fp.zona_negativa[0])} a {_n(fp.zona_negativa[1])} m; "
+                                 f"barra de {_n(fp.de[0])} a {_n(fp.de[1])} m: momento nulo + al = d "
+                                 f"(18.3.2.3.1) + ℓb,nec = {_n(fp.lb_nec * 100, 0)} cm (9.4.2.5) de cada lado, "
+                                 "no comprimento padrão (D-441)")
         elif cam.papel == dm.NEGATIVA_CONTINUIDADE:
             eixo = "y" if cam.direcao == "x" else "x"
             ap = pa.apoios[cam.lado]
@@ -202,6 +222,144 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
         saida.append(it)
     return saida
+
+
+def memoria_nervurada(lp) -> list[ItemMemoria]:
+    """Fatia 6 (22/11/2026, D-500): memória da nervurada: seção T de cada direção, cada nervura com o pico da grelha, o
+    Md da nervura, As calculada e mínima, o arranjo adotado e o cortante; os negativos da capa como na treliçada."""
+    fmt = _Fmt()
+    nd, pa, mom = lp.nervurada, lp.painel, lp.momentos
+    par = lp.dimensionamento.parametros
+    saida = [ItemMemoria(f"{lp.nome}: dados da nervurada", [
+        f"vãos entre eixos {_n(pa.vao_x)} m (x) × {_n(pa.vao_y)} m (y); fck = {_n(par.fck, 0)} MPa, "
+        f"c = {_n(par.cobrimento * 100, 1)} cm; barras de {nd.ordem[0]} embaixo (menor vão)",
+        *[f"nervuras em {d}: seção T (NBR 6118:2023 14.6.2.2) bw = {_n(s.bw * 100, 1)} cm (a menor), "
+          f"bf = {_n(s.bf * 100, 1)} cm, hf = {_n(s.hf * 100, 0)} cm, h = {_n(s.h * 100, 0)} cm, intereixo "
+          f"{_n(s.intereixo * 100, 1)} cm" for d, s in sorted(nd.secoes.items())],
+        f"esforços: grelha do pavimento com as linhas nas nervuras (K.3d8b); Md da nervura = m·b da linha "
+        f"(b = largura tributária); agrupamento %M1/%M2 (D-444); {mom.barras} barras"])]
+    for d in nd.ordem:
+        outra = "y" if d == "x" else "x"
+        for n in nd.nervuras[d]:
+            a = n.arranjo
+            det = n.arranjo_detalhado
+            it = ItemMemoria(f"Nervura em {d}, {outra} = {_n(n.coord)} m", ok=n.ok, papel="nervura", direcao=d)
+            it.linhas += [
+                f"Md = {fmt.m(n.md, False)} (b = {_n(n.largura)} m, {n.combinacao})",
+                f"d = {_n(n.d * 100, 2)} cm",
+                f"As,calc = {_n(n.as_calc, 3)} cm² (17.2, seção T), As,mín = {_n(n.as_min, 3)} cm² (17.3.5.2.1)",
+                f"adotado {a.n} ø{a.phi:g}" + (" uma sobre a outra (18.3.2.2)" if a.empilhadas else "")
+                + f" = {_n(a.area, 3)} cm² " + ("OK" if a.area >= n.as_necessaria - 1e-9 else "INSUFICIENTE")
+                + (f"; detalhado {det.n} ø{det.phi:g} com a faixa vizinha (D-500)" if det is not None else ""),
+                f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(n.v)} kN ≤ VRd1 = {_n(n.vrd1)} kN "
+                + ("OK" if n.v <= n.vrd1 + 1e-9 else "NÃO ATENDE: estribos (19.4.2)")]
+            for e in n.estribos:
+                it.linhas += _estribo_txt(e, pa, d)
+            it.linhas += [f"aviso: {x}" for x in n.avisos]
+            saida.append(it)
+    for cam in lp.dimensionamento.camadas:
+        s = nd.secoes[cam.direcao]
+        it = ItemMemoria(f"{cam.papel.capitalize()} {cam.lado}: barras em {cam.direcao}, na capa", ok=cam.ok,
+                         papel=cam.papel, direcao=cam.direcao, lado=cam.lado)
+        it.linhas.append(f"seção resistente: nervura com a mesa tracionada, {_n(s.bw_inferior * 100, 1)} × "
+                         f"{_n(s.h * 100, 0)} cm por intereixo (D-500); As por metro = As da nervura / intereixo")
+        it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
+        saida.append(it)
+    for reg in getattr(nd, "regioes", ()) or ():
+        saida.append(_regiao_txt(reg, fmt, par))
+    md = getattr(nd, "mesa_dim", None)
+    if md is not None:
+        from estructo.lajes import nervurada as nv
+        it = ItemMemoria("Armadura de mesa (tela soldada)", ok=md.ok, papel="mesa")
+        it.linhas += [
+            f"placa quadrada de lado = intereixo = {_n(md.lado * 100, 0)} cm, simplesmente apoiada nas nervuras "
+            "(conservador, D-500 item 11)",
+            f"pd = 1,4·(25·hf + cargas) = {_n(md.pd, 2)} kN/m² (hf = {_n(md.hf * 100, 1)} cm)",
+            f"Md = β·pd·l² = {_n(nv.BETA_MESA, 4)} × {_n(md.pd, 2)} × {_n(md.lado, 2)}² = {_n(md.md, 3)} kN·m/m "
+            "(Timoshenko §30, ν = 0,2)",
+            f"d = hf/2 = {_n(md.d * 100, 1)} cm; CA-60; As = {_n(md.as_calc, 2)} cm²/m (17.2.2)",
+            f"As,mín = 0,67·ρmín·b·hf = {_n(md.as_min, 2)} cm²/m (Tabela 19.1)",
+            f"tela sugerida (menor quadrada que atende): {md.sugerida or '—'}"
+            + (f" ({_n(nv.area_tela(md.sugerida), 2)} cm²/m)" if md.sugerida else ""),
+            f"tela adotada: {md.tela or '—'}"]
+        it.linhas += [f"aviso: {x}" for x in md.avisos]
+        saida.append(it)
+    return saida
+
+
+def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
+    """Fatia 8 (D-502): a região maciça (capitel) dentro da nervurada; L.10n4 (D-503): sobre o pilar."""
+    x0, y0, x1, y1 = reg.caixa
+    faixa = getattr(reg, "faixa", "")
+    it = ItemMemoria(f"Região maciça {reg.indice + 1}{f', faixa {faixa}' if faixa else ''}: x = {_n(x0)} a {_n(x1)} m, "
+                     f"y = {_n(y0)} a {_n(y1)} m", ok=reg.ok, papel="região maciça")
+    if faixa:
+        it.linhas.append(
+            f"capitel não retangular (L.10n6, D-505): cortado em faixas ao longo das barras em {faixa[0]}; esta é a "
+            f"faixa {faixa[1:]}, com a armadura distribuída na largura dela até a face das cubetas")
+    it.linhas.append(f"seção contínua 100 × {_n(reg.h * 100, 0)} cm por metro (como as faixas do TQS sobre área "
+                     "maciça); esforços: envoltória de ELU das estações da grelha dentro da região (D-502)")
+    for d, r in sorted(reg.direcoes.items()):
+        it.linhas += [
+            f"barras em {d}: m+ = {fmt.m(r.m_pos)} ({r.combinacao or '—'}), d = {_n(r.d * 100, 1)} cm; "
+            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m (Tabela 19.1: ρs ≥ 0,67·ρmín)",
+            f"barras das nervuras que atravessam: {_n(r.as_nervuras)} cm²/m"
+            + (f"; complementar ø{r.complementar.bitola:g} c/{round(r.complementar.espacamento * 100)} = "
+               f"{_n(r.complementar.as_efetiva)} cm²/m (falta {_n(r.complementar.as_calc)} cm²/m), "
+               f"ℓb,nec = {_n(r.lb_nec * 100, 0)} cm ≤ {_n(r.ancoragem_disponivel * 100, 0)} cm (9.4.2.5)"
+               if r.complementar else "; sem complementar")
+            + f": As,ef = {_n(r.as_efetiva)} cm²/m " + ("OK" if r.as_efetiva >= r.as_necessaria - 1e-9
+                                                        else "INSUFICIENTE"),
+            f"m− = {fmt.m(r.m_neg)}: " + (
+                "junto do apoio vale o negativo de borda" if r.encosta else
+                "um negativo por pilar (abaixo)" if r.negativos_pilar else
+                f"negativo ø{r.negativo.bitola:g} c/{round(r.negativo.espacamento * 100)} = "
+                f"{_n(r.negativo.as_efetiva)} cm²/m (As,nec = {_n(r.negativo.as_necessaria)} cm²/m, ρs ≥ ρmín) "
+                + ("OK" if r.negativo.ok else "INSUFICIENTE") if r.negativo else
+                "abaixo do limite do critério, sem negativo"),
+            (f"cortante: sobre o pilar {r.sobre_pilar}, verificado pela punção (19.5; D-503)" if r.sobre_pilar else
+             f"cortante (19.4.1, bw = 1 m): VSd = {_n(r.v)} kN/m ≤ VRd1 = {_n(r.vrd1)} kN/m "
+             + ("OK" if r.v <= r.vrd1 + 1e-9 else "NÃO ATENDE"))]
+        if r.negativo is not None and r.negativo_de is not None:
+            it.linhas += [
+                ("sobre o pilar (L.10n4, D-503)" if r.sobre_pilar else
+                 "faixa do capitel do pilar, fora dele (L.10n6, D-505; cortante pelo VRd1 fora do C′)")
+                + ": m− = momento da faixa na largura da região, médio por metro (como o "
+                f"TQS); nervura na face da região: Md = {_n(r.md_nervura_face)} kN·m, compressão embaixo (bw), "
+                f"pede {_n(r.as_nervura_face)} cm²/m",
+                f"negativo de {_n(r.negativo_de[0])} a {_n(r.negativo_de[1])} m: zona de m− da faixa mais al = d "
+                "(18.3.2.3.1) e ℓb,nec (9.4.2.5) de cada lado"]
+        if r.negativos_pilar:
+            it.linhas.append("faixa maciça com pilares sem viga (L.10n5, D-504): cortante pelo VRd1 só fora dos capitéis "
+                             "equivalentes; sobre cada pilar, a punção (19.5)")
+        for np_ in r.negativos_pilar:
+            c = np_.caixa
+            it.linhas.append(
+                f"sobre o {np_.pilar}: capitel equivalente x = {_n(c[0])} a {_n(c[2])} m, y = {_n(c[1])} a "
+                f"{_n(c[3])} m; m− = {fmt.m(np_.m_neg)} (momento da faixa médio na largura); negativo "
+                f"ø{np_.negativo.bitola:g} c/{round(np_.negativo.espacamento * 100)} = "
+                f"{_n(np_.negativo.as_efetiva)} cm²/m (As,nec = {_n(np_.negativo.as_necessaria)} cm²/m) "
+                + ("OK" if np_.negativo.ok else "INSUFICIENTE")
+                + f", de {_n(np_.de[0])} a {_n(np_.de[1])} m (momento nulo + al + ℓb,nec)"
+                + (f"; nervura na face: Md = {_n(np_.md_nervura_face)} kN·m, pede {_n(np_.as_nervura_face)} cm²/m"
+                   if np_.md_nervura_face > 1e-9 else ""))
+        it.linhas += [f"aviso: {a}" for a in r.avisos]
+    return it
+
+
+def _estribo_txt(e, painel, d: str) -> list[str]:
+    """Fatia 7 (D-501): a memória dos estribos de uma nervura junto de um apoio."""
+    lado = painel.lados_da_direcao(d)[0 if e.lado == "a" else 1]
+    forma = "1 ramo (grampo)" if e.ramos == 1 else f"{e.ramos} ramos (fechado)"
+    return [
+        f"estribos junto de {lado}: V > VRd1 de {_n(e.inicio)} a {_n(e.fim)} m (L = {_n(e.comprimento_regiao)} m); "
+        f"VSd = {_n(e.vsd)} kN; modelo I (19.4.2 → 17.4.2.2): VRd2 = {_n(e.vrd2)} kN "
+        + ("OK" if e.vsd <= e.vrd2 + 1e-9 else "NÃO ATENDE") + f", Vc = {_n(e.vc)} kN",
+        f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
+        f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
+        f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
+        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.quantidade} estribos; C = {e.comprimento_cm} cm "
+        + ("OK" if e.ok else "NÃO ATENDE")]
 
 
 def _editadas_txt(regs, fmt: _Fmt, eixo: str) -> list[str]:

@@ -48,7 +48,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from estructo.fundacoes.blocos.bielas import d_linha_padrao
-from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
+from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, fator_do_peso
 from estructo.fundacoes.blocos.geometria import integrais, recortar
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio, ResultadoReacoes, rigido_6gl
 
@@ -169,7 +169,7 @@ def _peso_alem(bloco: Bloco, carga: Carregamento, u, s: float) -> tuple[float, f
     if i.a <= 0:
         return 0.0, 0.0
     cx, cy = i.centroide
-    w = bloco.gama * bloco.altura * i.a * carga.fator_peso_proprio
+    w = bloco.peso_por_volume * bloco.altura * i.a * fator_do_peso(bloco, carga)
     return w, w * (u[0] * cx + u[1] * cy - s)
 
 

@@ -10,6 +10,7 @@ Notas de aula conferidas no PDF baixado do site do autor (wwwp.feb.unesp.br/pbas
   - item 3, p. 8: boa aderência (9.3.1) — inclinação > 45°; horizontais com h < 60 cm a no
     máximo 30 cm acima da face inferior; h ≥ 60 cm a no mínimo 30 cm abaixo da face superior.
   - item 4, p. 9: fbd = η1·η2·η3·fctd; η1 = 1,0 (CA-25 e CA-60), 2,25 (CA-50) (Tab. 8.2);
+    o CA-60 do escritório é entalhado: η1 = 1,4 (Tab. 8.2, superfície entalhada; Eng. Rodrigo em 24/11/2026, D-572);
     η2 = 1,0 (boa) / 0,7 (má); η3 = 1,0 (Ø < 32) ou (132 − Ø)/100.
   - item 5.1, p. 10-11: ℓb = (Ø/4)·(fyd/fbd) ≥ 25Ø (Eq. 3); ℓb,nec = α·ℓb·As,calc/As,ef ≥ ℓb,mín
     (Eq. 4), α = 1,0 sem gancho / 0,7 com gancho e cobrimento no plano normal ≥ 3Ø; ℓb,mín =
@@ -161,7 +162,7 @@ def test_coeficientes_eta_bastos_p9():
     assert A.eta3(40.) == pytest.approx(0.92)
     f = D.fctd(30., 1.4)
     assert A.fbd(30., 1.4, 500., 10.) == pytest.approx(2.25 * f)
-    assert A.fbd(30., 1.4, 600., 10.) == pytest.approx(1.0 * f)
+    assert A.fbd(30., 1.4, 600., 10.) == pytest.approx(1.4 * f)      # CA-60 entalhado (D-572)
     assert A.fbd(30., 1.4, 250., 10.) == pytest.approx(1.0 * f)
     assert A.fbd(30., 1.4, 500., 10., boa=False) == pytest.approx(0.7 * 2.25 * f)
     # [M-B]

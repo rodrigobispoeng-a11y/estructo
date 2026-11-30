@@ -18,12 +18,13 @@ COMANDOS_PONTO_MODELADOR = {
     "pilares_janela": ("PilaresJanela", "", 2),           # Colocar pilar › Vários em janela: dois cantos
     "estaca": ("InserirEstaca", "", 1),                   # Fundações › Inserir estacas: o ponto dentro do bloco
     "capitel": ("Capitel", "", 2),                        # Lajes › Capitéis: dois cantos dentro da nervurada
+    "capitel_poligono": ("CapitelPoligonal", "", 10 ** 6),  # Lajes › Capitel poligonal (L.10n6): vértices e Enter
     "nervura_linha": ("InserirNervura", "", 2),           # Lajes › Inserir nervuras: início e fim da nervura
     "copiar_nervura": ("CopiarNervura", "", 2),           # Lajes › Copiar formas de nervura: origem e destino
     "radier": ("Radier", "", 2),                          # Lajes › Radier: dois cantos na planta de fundação
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
-COMANDOS_POLIGONO_MODELADOR = ("inercia",)
+COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -41,6 +42,8 @@ DICAS = {
     "estaca": ("Inserir estacas", "clique dentro do bloco onde vai a estaca (o diâmetro é o das estacas dele)"),
     "capitel": ("Capitéis", "clique dois cantos opostos do capitel dentro da laje nervurada; os enchimentos debaixo "
                 "dele saem"),
+    "capitel_poligono": ("Capitel poligonal", "clique os vértices do capitel (lados paralelos às nervuras: L, T, U, "
+                         "cruz) dentro da laje nervurada e Enter; os enchimentos debaixo dele saem"),
     "nervura_linha": ("Inserir nervuras", "clique o início e o fim da nervura dentro da laje nervurada; os "
                       "enchimentos que a linha atravessa saem"),
     "copiar_nervura": ("Copiar formas de nervura", "clique a laje de origem e depois a de destino; o destino fica com "
@@ -51,6 +54,7 @@ DICAS = {
 COMANDO_DO_PONTO = {"inercia": "ver.inercia", "chamada_detalhe": "ver.chamada", "mover_face": "vigas.mover_face",
                     "articular": "vigas.articular", "ligacao_pilar": "vigas.ligacao_pilar",
                     "pilares_janela": "colocar.pilar.janela", "estaca": "fundacoes.estacas", "capitel": "lajes.capiteis",
+                    "capitel_poligono": "lajes.capitel_poligonal",
                     "nervura_linha": "lajes.nervuras", "copiar_nervura": "lajes.copiar_nervuras",
                     "radier": "lajes.radier"}
 
@@ -85,10 +89,19 @@ class ComandosModelador:
         r.definir_acao("fundacoes.estacas", lambda: self.iniciar_ponto("estaca"))
         r.definir_acao("fundacoes.cota", self.cota_fundacao)
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
+        r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
+        r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
+        r.definir_acao("bim.levar_tqs_editor", self.levar_tqs_editor)      # T.7 (29/11/2026)
+        r.definir_acao("bim.conferir_forma_tqs", self.conferir_forma_tqs)   # T.4d (29/11/2026)
+        r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
+        r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
+        r.definir_acao("bim.trazer_tqs", self.trazer_do_tqs)                     # T.11f (27/11/2026)
+        r.definir_acao("bim.comparar_tqs", self.comparar_tqs)      # T.12a (26/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
         r.definir_acao("lajes.furo_capa", lambda: j.iniciar_abertura("Furo em laje"))
         r.definir_acao("lajes.capiteis", lambda: self.iniciar_ponto("capitel"))
+        r.definir_acao("lajes.capitel_poligonal", lambda: self.iniciar_ponto("capitel_poligono"))
         r.definir_acao("lajes.nervuras", lambda: self.iniciar_ponto("nervura_linha"))
         r.definir_acao("lajes.copiar_nervuras", lambda: self.iniciar_ponto("copiar_nervura"))
         r.definir_acao("lajes.radier", lambda: self.iniciar_ponto("radier"))
@@ -131,7 +144,7 @@ class ComandosModelador:
             return self.pilares_nos_cruzamentos((x0, y0, x1, y1))
         if tipo == "InserirEstaca":
             return self.inserir_estaca(planta, tuple(pontos[0]))
-        if tipo in ("Capitel", "InserirNervura", "CopiarNervura", "Radier"):
+        if tipo in ("Capitel", "CapitelPoligonal", "InserirNervura", "CopiarNervura", "Radier"):
             return self.comando_de_laje(planta, tipo, [tuple(p) for p in pontos])
         if tipo in ("MoverFace", "ArticularExtremo", "LigacaoPilar"):
             return self.comando_de_viga(planta, tipo, [tuple(p) for p in pontos])
@@ -200,6 +213,18 @@ class ComandosModelador:
                    if len(lj.contorno) >= 3 and pg.ponto_no_poligono(ponto, lj.contorno) != pg.FORA]
         return min(achadas, key=lambda x: x[0])[1] if achadas else None
 
+    @staticmethod
+    def ponto_dentro(pontos):
+        """Um ponto dentro do polígono clicado (o centroide de um L pode cair fora dele): o meio da primeira faixa do
+        capitel poligonal; lado inclinado, o centroide (o comando de domínio recusa)."""
+        from estructo.geometria import poligonos as pg
+        from estructo.lajes import nervurada as nv
+        try:
+            x0, y0, x1, y1 = nv.retangulos_do_capitel(pontos, "x")[0]
+        except (nv.ErroNervurada, IndexError):
+            return pg.centroide([tuple(p) for p in pontos])
+        return (x0 + x1) / 2, (y0 + y1) / 2
+
     def comando_de_laje(self, planta, tipo: str, pontos) -> bool:
         from estructo import criterios as cr
         from estructo.modelo import comandos_modelador as cmd
@@ -208,8 +233,8 @@ class ComandosModelador:
         pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
         if pav is None:
             return False
-        rotulo = {"Capitel": "Capitéis", "InserirNervura": "Inserir nervuras", "CopiarNervura": "Copiar formas de nervura",
-                  "Radier": "Radier"}[tipo]
+        rotulo = {"Capitel": "Capitéis", "CapitelPoligonal": "Capitel poligonal", "InserirNervura": "Inserir nervuras",
+                  "CopiarNervura": "Copiar formas de nervura", "Radier": "Radier"}[tipo]
         if tipo == "Radier":
             esp = cr.valor_efetivo("modelagem_radier_espessura", self.j.projeto.criterios, e.norma, edificio=e.id).valor
             padroes = self.j.projeto.padroes_titulo if self.j.projeto else []
@@ -218,12 +243,16 @@ class ComandosModelador:
         # capitel e nervura: a laje que contém o meio dos dois cliques (um canto no eixo serve a quatro lajes)
         ref = pontos[0] if tipo == "CopiarNervura" else ((pontos[0][0] + pontos[1][0]) / 2,
                                                          (pontos[0][1] + pontos[1][1]) / 2)
+        if tipo == "CapitelPoligonal":
+            ref = self.ponto_dentro(pontos)
         laje = self.laje_no_ponto(pav, ref)
         if laje is None:
             self.avisar(f"{rotulo}: o primeiro clique precisa ser numa laje")
             return False
         if tipo == "Capitel":
             return self.executar(rotulo, lambda: cmd.inserir_capitel(e, laje.id, pontos[0], pontos[1]))
+        if tipo == "CapitelPoligonal":
+            return self.executar(rotulo, lambda: cmd.inserir_capitel_poligonal(e, laje.id, pontos))
         if tipo == "InserirNervura":
             return self.executar(rotulo, lambda: cmd.inserir_nervura(e, laje.id, pontos[0], pontos[1]))
         destino = self.laje_no_ponto(pav, pontos[1])
@@ -392,6 +421,7 @@ class ComandosModelador:
                         for lance in pilar.lances:
                             lance.b, lance.h = op["b"], op["h"]
                     if op:
+                        from estructo.modelo import elementos as el
                         pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
                         el.definir_forma(pilar, op["forma"])
                         pilar.trabalho = op["trabalho"]
@@ -495,6 +525,7 @@ class ComandosModelador:
         """Fundações › Importar de outros programas: por ora o projeto do SapataCalc (app da família). A sapata vai
         para a planta em que os pilares de mesmo nome nascem."""
         import json
+
         from estructo.modelo import comandos_modelador as cmd
         e = self.j._edificio_de_trabalho()
         if e is None:
@@ -512,6 +543,392 @@ class ComandosModelador:
         pilar = next((p for p in e.pilares if nomes and p.nome == nomes[0]), None)
         pav_id = pilar.nasce_pavimento_id if pilar is not None else self.j.pavimento_atual
         return self.executar("Importar", lambda: cmd.sapatas_do_sapatacalc(e, pav_id, dados))
+
+    # --- TQS › Importar do TQS (T.1, pedido de 22/11/2026) -----------------------------------------------------------
+    def pedir_importacao_tqs(self, fck: float):
+        """Gancho dos testes: (EdificioPasta conferido, nome, fck) ou None se cancelado."""
+        from estructo_ui.janelas.importar_tqs import DialogoImportarTQS
+        dialogo = DialogoImportarTQS(fck, pai=self.j)
+        return dialogo.resultado() if dialogo.exec() else None
+
+    def importar_tqs(self) -> bool:
+        """Cria no projeto um edifício novo com as plantas, os pilares, as vigas, as lajes, as escadas e as cargas de
+        um edifício do TQS (pasta). Ctrl+Z na aba Projeto (configurações) desfaz, como criar edifício."""
+        from datetime import date
+
+        from estructo.tqs.edificio_pasta import importar
+        from estructo_ui.janelas.edificio import AdicionarEdificio
+        j = self.j
+        if j.projeto is None:
+            self.avisar("Importar do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        e_atual = j._edificio_de_trabalho()
+        pedido = self.pedir_importacao_tqs(e_atual.fck if e_atual is not None else 30.0)
+        if pedido is None:
+            return False
+        lido, nome, fck = pedido
+        nomes = {e.nome for e in j.projeto.edificios}
+        base, n = nome, 2
+        while nome in nomes:
+            nome, n = f"{base} ({n})", n + 1
+        try:
+            edificio, avisos = importar(lido, fck, nome)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"Importar do TQS: {erro}")
+            return False
+        j._configurar(AdicionarEdificio(j.projeto, edificio, data=date.today().strftime("%d/%m/%Y")))
+        novo = j.projeto.edificios[-1]
+        pavs = sorted(novo.pavimentos, key=lambda p: p.cota)
+        alvo = next((p for p in pavs if p.tipo != "Fundação"), pavs[0] if pavs else None)
+        if alvo is not None:
+            from estructo_ui.navegador import alvo_do_item
+            j.abrir_editor(alvo_do_item(("pavimento", novo.id, alvo.id), j._rotulos))
+            indice = j.barra_topo.pavimento.findData(alvo.id)
+            if indice >= 0:
+                j.barra_topo.pavimento.setCurrentIndex(indice)
+        self.avisar(f"{novo.nome} importado do TQS ({len(novo.pavimentos)} plantas)", 6000)
+        self.mostrar_consulta(f"Importar do TQS: {novo.nome}", resumo_importacao(novo, avisos),
+                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS.")
+        return True
+
+    def conferir_tqs(self) -> bool:
+        """TQS › Conferir com o Estructo (T.5N2c): o peso de aço de cada detalhe com armadura importada do TQS, ao lado
+        do da armação calculada pelo Estructo, por bitola (`tqs.conferencia`); com os processamentos que o global já
+        fez."""
+        from estructo.tqs.conferencia import conferir, linhas_da_conferencia
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir com o Estructo: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        confs, avisos = conferir(j.projeto, e, pilares=j.processamentos_pilares.get(e.id),
+                                 sapatas=j.processamentos_sapatas.get(e.id), blocos=j.processamentos_blocos.get(e.id))
+        if not confs:
+            self.avisar("Conferir com o Estructo: nenhum detalhe com armadura importada do TQS", 6000)
+            return False
+        nota = ("Peso de aço sem perdas, pelos ferros dos dois detalhes (o do TQS e o que o Estructo faria). Sem o "
+                "processamento global, pilares e fundações do Estructo saem com a armação de partida.")
+        linhas = linhas_da_conferencia(confs) + [("Aviso", a) for a in avisos]
+        self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
+        return True
+
+    def levar_tqs_editor(self) -> bool:
+        """TQS › Levar ao editor (T.7): as posições do TQS conferidas com a tabela de ferros dele viram ferros do editor
+        em todos os detalhes do edifício (`tqs.editor.levar_ao_editor`, um desfazer); o relatório por detalhe."""
+        from estructo.modelo import comandos as cm
+        from estructo.tqs.editor import levar_ao_editor
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Levar ao editor: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        try:
+            res = levar_ao_editor(e)
+        except cm.ComandoRecusado as erro:
+            self.avisar(str(erro), 8000)
+            return False
+        if not j._executar_dominio(res.diferenca):
+            return False
+        nota = (f"{res.detalhes} detalhe(s), {res.posicoes} posição(ões) no editor com origem «importado do TQS»; "
+                f"{res.travadas} travada(s) por divergir da tabela de ferros do TQS (Central de avisos, TQS-TAB). "
+                "O Processar não refaz esses detalhes; «Refazer pelo cálculo» ou «Liberar armadura do TQS» tiram a "
+                "marca.")
+        self.mostrar_consulta(f"Levar ao editor: {e.nome}", res.linhas, nota)
+        return True
+
+    def janela_conferir_forma(self, conferir, pasta: str, ir_para):
+        """Gancho dos testes: abre a janela da conferência da fôrma (os testes trocam por uma que não bloqueia)."""
+        from estructo_ui.janelas.conferir_forma_tqs import JanelaConferirForma
+        janela = JanelaConferirForma(conferir, pasta, ir_para, self.j)
+        if pasta:
+            janela.executar()
+        janela.exec()
+        return janela
+
+    def conferir_forma_tqs(self) -> bool:
+        """TQS › Conferir a fôrma (T.4d): cada planta importada do TQS contra o `FOR<nnnn>.DXF` da pasta dela
+        (`tqs.formas_dxf.conferir_edificio`): pilares, vigas, lajes, sapatas, eixos e cotas, com o relatório por planta.
+        Começa na pasta da última importação ou comparação. Só lê a pasta do TQS."""
+        from estructo.tqs.formas_dxf import conferir_edificio
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir a fôrma: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        conf = configuracoes_do_usuario()
+
+        def conferir(pasta):
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            return conferir_edificio(e, pasta)
+
+        def ir_para(pav_id, diferenca):
+            if diferenca.elemento_id:
+                return j.ir_para_aviso(pav_id, diferenca.elemento_id)
+            if diferenca.posicao is not None:
+                from estructo.modelo.consistencia_planta import Marcador
+                return j._apontar_erro(Marcador("TQS-FOR", "aviso", diferenca.mensagem, pav_id,
+                                                tuple(diferenca.posicao), ()))
+            return False
+
+        self.janela_conferir_forma(conferir, str(conf.value("tqs/pasta_resultados", "") or ""), ir_para)
+        return True
+
+    def escolher_pasta_ida(self) -> str:
+        """Gancho dos testes: a pasta onde a pasta nova da ida é criada."""
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self.j, "Enviar ao TQS: onde criar a pasta (fora do TQS)")
+
+    def enviar_ao_tqs(self, pasta: str | None = None) -> str | None:
+        """TQS › Enviar ao TQS (T.11c; caminho escolhido pelo Eng. Rodrigo em 27/11/2026, D-657): numa pasta NOVA
+        `EST-<edifício>-<AAAAMMDD-HHMM>` (D-656) dentro da escolhida, grava o pacote de ida (`ida.json`), o roteiro de
+        lançamento (`roteiro.txt`) e o DXF de fôrmas de cada planta (referência para o Modelador da V22, que não
+        converte DWG em elementos). Nunca grava por cima de pasta existente. Devolve a pasta criada."""
+        import datetime
+        import re
+        from pathlib import Path
+        from estructo.tqs import ida
+        from estructo.tqs.ida_roteiro import roteiro
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Enviar ao TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return None
+        if pasta is None:
+            pasta = self.escolher_pasta_ida()
+            if not pasta:
+                return None
+        nome = re.sub(r"[^\w.-]+", "_", e.nome).strip("_") or "edificio"
+        destino = Path(pasta) / f"EST-{nome}-{datetime.datetime.now():%Y%m%d-%H%M}"
+        if destino.exists():
+            self.avisar(f"Enviar ao TQS: a pasta {destino} já existe; nada foi gravado", 8000)
+            return None
+        destino.mkdir(parents=True)
+        dados = ida.gravar(e, destino / "ida.json", j.projeto)
+        (destino / "roteiro.txt").write_text(roteiro(dados), encoding="utf-8")
+        # T.11e (27/11/2026): o script de montagem na V26 vai junto, para rodar ali mesmo no Python do TQS
+        script = Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte" / "montar_no_tqs.py"
+        if script.is_file():
+            import shutil
+            shutil.copyfile(script, destino / script.name)
+            from estructo.tqs.ida_roteiro import script_bat
+            (destino / "MONTAR-NO-TQS.bat").write_bytes(script_bat().encode("ascii"))
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        configuracoes_do_usuario().setValue("tqs/ultima_ida", str(destino))     # T.11f: o «Trazer do TQS» a acha
+        planta = j._planta_de_trabalho()
+        dxfs, falhas = 0, []
+        if planta is not None and getattr(planta, "edificio", None) is e:
+            from estructo.desenho import config_dwg as cd
+            from estructo.desenho import esquema_plotagem as ep
+            from estructo_ui.planta import exportar_dxf as ex
+            from estructo_ui import preferencias as pref
+            try:
+                config = cd.do_edificio(e.config_dwg, ep.do_edificio(e.esquema_plotagem))
+            except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
+                config = cd.padrao()
+            tabela = pref.ler_tabelas_camadas(j.configuracoes).get("formas")
+            ativo = planta.pavimento_ativo
+            try:
+                for k, pav in enumerate(e.pavimentos, 1):
+                    planta.definir_pavimento(pav.id)
+                    nome_pav = re.sub(r"[^\w.-]+", "_", pav.nome)
+                    arq = destino / f"{k:02d}-{nome_pav}-formas.dxf"
+                    try:
+                        ex.exportar_planta_formas(planta, str(arq), config, tabela)
+                        dxfs += 1
+                    except Exception as erro:          # uma planta que falha não derruba as outras
+                        falhas.append(f"{pav.nome}: {erro}")
+            finally:
+                planta.definir_pavimento(ativo)
+        else:
+            falhas.append("abra a planta do edifício para gravar também os DXF de fôrmas")
+        resumo = f"{dxfs} DXF, roteiro e pacote"
+        if falhas:
+            resumo += "; " + "; ".join(falhas)
+        self.avisar(f"Enviar ao TQS: {destino} ({resumo})", 10000)
+        return str(destino)
+    def conferir_montagem_tqs(self) -> bool:
+        """TQS › Conferir a montagem (T.11d): lê a pasta do edifício que foi montado no TQS (a mesma janela do Importar
+        do TQS, para conferir cotas e repetições) e compara as plantas, os pilares, as vigas e as lajes com o edifício
+        de trabalho, pelo pacote de ida dos dois (`tqs.conferir_ida`, 1 mm). Não cria edifício nem grava nada."""
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir a montagem: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        pedido = self.pedir_importacao_tqs(e.fck)
+        if pedido is None:
+            return False
+        lido, _nome, fck = pedido
+        res = self._conferir_montagem(e, lido, fck)
+        return res is not None and res.confere
+
+    def _conferir_montagem(self, e, lido, fck):
+        """A conferência de um edifício do TQS já lido (`EdificioPasta`) contra `e`, mostrada na janela de consulta."""
+        from estructo.tqs import ida
+        from estructo.tqs.conferir_ida import conferir, linhas
+        from estructo.tqs.edificio_pasta import importar
+        try:
+            montado, avisos_leitura = importar(lido, fck)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"Conferir a montagem: {erro}")
+            return None
+        res = conferir(ida.pacote(e), ida.pacote(montado))
+        nota = (f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. Os dois edifícios em cm, pelo centro do "
+                "pilar e pelo eixo da viga no centroide da seção; tolerância de 1 mm (item 1).")
+        self.mostrar_consulta(f"Conferir a montagem no TQS: {e.nome}",
+                              linhas(res) + [("Leitura", a) for a in avisos_leitura], nota)
+        return res
+
+    def escolher_pasta_trazer(self) -> str:
+        """Gancho dos testes: a pasta da ida (a que o «Enviar ao TQS» criou)."""
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self.j, "Trazer do TQS: a pasta EST-… do «Enviar ao TQS»")
+
+    def trazer_do_tqs(self, pasta_ida: str | None = None) -> bool:
+        """TQS › Trazer do TQS (T.11f, pedido de 27/11/2026: «o mínimo esforço»): pela pasta da ida (a última enviada,
+        sem perguntar), acha o edifício que o script montou e processou no TQS (`tqs_edificio.json`), confere a
+        montagem e abre o «Comparar resultados» já nessa pasta. Só lê a pasta do TQS."""
+        import json
+        from pathlib import Path
+        from estructo.tqs.edificio_pasta import ler_pasta
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Trazer do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        conf = configuracoes_do_usuario()
+        if pasta_ida is None:
+            pasta_ida = str(conf.value("tqs/ultima_ida", "") or "")
+            if not (Path(pasta_ida) / "tqs_edificio.json").is_file():
+                pasta_ida = self.escolher_pasta_trazer()
+                if not pasta_ida:
+                    return False
+        arq = Path(pasta_ida) / "tqs_edificio.json"
+        if not arq.is_file():
+            self.avisar(f"Trazer do TQS: {arq} não existe; monte o edifício no TQS pelo MONTAR-NO-TQS.bat dessa pasta",
+                        10000)
+            return False
+        montado = json.loads(arq.read_text(encoding="utf-8"))
+        pasta_tqs = montado.get("pasta", "")
+        try:
+            lido = ler_pasta(pasta_tqs)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"Trazer do TQS: {erro}")
+            return False
+        faltam = [p.nome for p in lido.plantas if p.cota is None or p.altura is None]
+        if faltam:
+            self.avisar(f"Trazer do TQS: sem as listagens de pisos de {', '.join(faltam)}; processe o edifício no TQS "
+                        "e traga de novo", 10000)
+            return False
+        if self._conferir_montagem(e, lido, e.fck) is None:
+            return False
+        conf.setValue("tqs/pasta_resultados", pasta_tqs)
+        from estructo.tqs.conferir_ida import processado_no_tqs
+        if not montado.get("processado") and not processado_no_tqs(arq, pasta_tqs):
+            self.avisar("Trazer do TQS: o edifício foi montado sem processar; processe no TQS para comparar os "
+                        "resultados", 10000)
+            return True
+        # o Estructo também precisa do processamento dele: se faltar, roda o global (vigas, pilares e fundações) antes
+        if j.processamentos_pilares.get(e.id) is None or not any(p.id in j.processamentos_vigas for p in e.pavimentos):
+            grupos = ("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")    # DIMENSIONAR, juntos
+            if j.processar_global(grupos, "Processamento global para comparar com o TQS", e) is None:
+                return True
+        self.comparar_tqs()
+        return True
+
+    def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None,
+                            comparar_fundacoes=None, comparar_equilibrio=None):
+        """Gancho dos testes: abre a janela da comparação (os testes trocam por uma que não bloqueia)."""
+        from estructo_ui.janelas.comparar_tqs import JanelaCompararTQS
+        janela = JanelaCompararTQS(comparar, pavimentos, pasta, pavimento_atual, self.j,
+                                   comparar_pilares=comparar_pilares, comparar_fundacoes=comparar_fundacoes,
+                                   comparar_equilibrio=comparar_equilibrio)
+        if pasta:
+            janela.executar()
+        janela.exec()
+        return janela
+
+    def comparar_tqs(self) -> bool:
+        """TQS › Comparar resultados (T.12a): esforços, reações, flexão e cisalhamento das vigas da planta do TQS (listagens
+        VGESFS e RELGER) ao lado das do Estructo, com as hipóteses dos dois; pilares por lance (T.12c: SELEC, LISPIL,
+        CARPIL) e blocos (T.12d: BLOCO.LST, PORLID.TXT); soma das reações por caso (T.12e: FORnnnn.Lst). Usa o processamento das vigas já feito
+        pelo global (cálculo nunca na linha da interface); a pasta do TQS só é lida."""
+        from estructo import __version__
+        from estructo.tqs import comparar_vigas as cv
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Comparar resultados: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        conf = configuracoes_do_usuario()
+
+        def comparar(pasta, planta, pav_id):
+            if not pasta or not planta:
+                raise ValueError("escolha a pasta do edifício do TQS e a planta")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            proc = j.processamentos_vigas.get(pav_id)
+            if proc is None:
+                raise ValueError("o pavimento ainda não foi processado no Estructo: rode o Processamento global "
+                                 "(Dimensionar) e compare de novo")
+            esforcos, relger, avisos = cv.ler_planta(pasta, planta)
+            tev, av_tev = cv.ler_tev_planta(pasta, planta)
+            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev)
+            return comps, avisos + av_tev + mais
+
+        def comparar_pilares(pasta):
+            """T.12c: pilares do edifício inteiro, lance a lance (SELEC, LISPIL e CARPIL do TQS)."""
+            from estructo.tqs import comparar_pilares as cp
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            proc = j.processamentos_pilares.get(e.id)
+            if proc is None:
+                raise ValueError("os pilares ainda não foram processados no Estructo: rode o Processamento global "
+                                 "(Dimensionar) e compare de novo")
+            selec, lispil, carpil, avisos = cp.ler_pilares(pasta)
+            estructo = cp.lances_do_estructo(proc)
+            if proc.portico is None:
+                avisos.append("o processamento dos pilares não guardou o pórtico: o N das verticais do Estructo "
+                              "fica em branco (rode o Processamento global de novo)")
+            comps, mais = cp.comparar_edificio(selec, lispil, carpil, estructo, versao_estructo=str(__version__))
+            return comps, avisos + mais
+
+        def comparar_fundacoes(pasta):
+            """T.12d: blocos sobre estacas do edifício (BLOCO.LST e PORLID.TXT do TQS)."""
+            from estructo.tqs import comparar_fundacoes as cf
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            proc = j.processamentos_blocos.get(e.id)
+            if proc is None:
+                raise ValueError("as fundações ainda não foram processadas no Estructo: rode o Processamento global "
+                                 "(Dimensionar) e compare de novo")
+            blocos, cargas, avisos = cf.ler_fundacoes(pasta)
+            comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(proc))
+            return comps, avisos + mais
+
+        def comparar_equilibrio(pasta):
+            """T.12e: soma das reações por caso do pórtico (FORnnnn.Lst do TQS × pórtico do Estructo)."""
+            from estructo.tqs import comparar_cargas as cc
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            proc = j.processamentos_pilares.get(e.id)
+            if proc is None or proc.portico is None:
+                raise ValueError("o pórtico ainda não foi processado no Estructo: rode o Processamento global "
+                                 "(Dimensionar) e compare de novo")
+            somas, avisos = cc.ler_pasta(pasta)
+            return cc.comparar(somas, cc.somas_do_estructo(proc.portico)), avisos
+
+        pavs = [(p.id, p.nome) for p in sorted(e.pavimentos, key=lambda p: p.cota)]
+        self.janela_comparar_tqs(comparar, pavs, str(conf.value("tqs/pasta_resultados", "") or ""), j.pavimento_atual,
+                                 comparar_pilares, comparar_fundacoes, comparar_equilibrio)
+        return True
 
     # --- Ver › Consultar --------------------------------------------------------------------------------------------
     def area_e_cg(self) -> bool:
@@ -615,6 +1032,7 @@ class ComandosModelador:
     def visibilidade(self) -> bool:
         """Visibilidade e filtros: as categorias e os textos das vistas abertas (sessão; o projeto não muda)."""
         import copy
+
         from estructo.vistas import ELEMENTOS_VISIVEIS, ModeloVista
         from estructo_ui.janelas.consultas import TEXTOS_VISIVEIS
         plantas, vistas = self._vistas()
@@ -703,3 +1121,21 @@ class ComandosModelador:
 def cm_nome(edificio, ident: str) -> str:
     from estructo.modelo import comandos as cm
     return getattr(cm.localizar(edificio, ident)[3], "nome", ident)
+
+
+def resumo_importacao(edificio, avisos: list[str]) -> list[tuple[str, str]]:
+    """Relatório da importação do TQS (rótulo, valor) para a janela de consulta: uma linha por planta com as
+    contagens, o total de pilares e os avisos numerados (T.1)."""
+    linhas = []
+    for p in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        pilares = sum(1 for x in edificio.pilares if x.nasce_pavimento_id == p.id)
+        cargas = (sum(len(v.cargas) for v in p.vigas) + sum(len(lj.cargas) + len(lj.cargas_lineares) for lj in p.lajes)
+                  + len(p.cargas_pontuais))
+        rep = f" × {p.repeticoes}" if p.repeticoes > 1 else ""
+        blocos = f", {len(p.blocos)} blocos" if p.blocos else ""        # T.1c
+        linhas.append((f"{p.nome} ({p.tipo}, cota {p.cota:.2f} m, pé-direito {p.pe_direito:.2f} m{rep})",
+                       f"{len(p.vigas)} vigas, {len(p.lajes)} lajes, {len(p.escadas)} escadas, {pilares} pilares "
+                       f"nascendo{blocos}, {cargas} cargas"))
+    linhas.append(("Total", f"{len(edificio.pilares)} pilares"))
+    linhas += [(f"Aviso {k}", a) for k, a in enumerate(avisos, start=1)]
+    return linhas

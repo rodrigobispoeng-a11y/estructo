@@ -8,7 +8,7 @@
    "E4": 518.05
   },
   "soma_reacoes_kN": 2072.2,
-  "residuo": 6.338492548358783e-13,
+  "residuo": 8.054205310825745e-13,
   "secoes": [
    {
     "eixo": "x",
@@ -52,7 +52,7 @@
    "E4": 312.5
   },
   "soma_reacoes_kN": 2000.0,
-  "residuo": 1.9005438911659674e-10,
+  "residuo": 1.8838534882573293e-10,
   "secoes": [
    {
     "eixo": "x",
@@ -85,7 +85,32 @@
    "E3": 562.5,
    "E4": 312.5
   },
-  "diferenca_max_pct": 0.0
+  "diferenca_max_pct": 0.0,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 437.5,
+     "E2": 687.5,
+     "E3": 562.5,
+     "E4": 312.5
+    },
+    "diferenca_max_pct_do_maior_R5": 0.0,
+    "estaca": "E2",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 437.5,
+     "E2": 687.5,
+     "E3": 562.5,
+     "E4": 312.5
+    },
+    "diferenca_max_pct_do_maior_R5": 0.0,
+    "estaca": "E2",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {}
  },
  {
   "id": "VF-03a",
@@ -98,7 +123,7 @@
    "E6": 252.16
   },
   "soma_reacoes_kN": 3000.0,
-  "residuo": 3.649297218557913e-13,
+  "residuo": 1.613206441683546e-13,
   "secoes": [
    {
     "eixo": "x",
@@ -162,7 +187,7 @@
    "E6": 488.47
   },
   "soma_reacoes_kN": 3000.0,
-  "residuo": 9.082531315675798e-12,
+  "residuo": 1.4757537630546287e-11,
   "secoes": [
    {
     "eixo": "x",
@@ -213,7 +238,36 @@
    }
   ],
   "sigma1_max_fundo_MPa": 3.861,
-  "sigma3_min_MPa": -34.633
+  "sigma3_min_MPa": -34.633,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 492.28,
+     "E2": 515.45,
+     "E3": 492.28,
+     "E4": 492.28,
+     "E5": 515.45,
+     "E6": 492.28
+    },
+    "diferenca_max_pct_do_maior_R5": 1.45,
+    "estaca": "E2",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 489.8,
+     "E2": 520.4,
+     "E3": 489.8,
+     "E4": 489.8,
+     "E5": 520.4,
+     "E6": 489.8
+    },
+    "diferenca_max_pct_do_maior_R5": 0.51,
+    "estaca": "E5",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {}
  },
  {
   "id": "VF-03c",
@@ -226,7 +280,7 @@
    "E6": 496.04
   },
   "soma_reacoes_kN": 3000.0,
-  "residuo": 2.7374091903759418e-11,
+  "residuo": 4.5418414472677884e-11,
   "secoes": [
    {
     "eixo": "x",
@@ -277,7 +331,36 @@
    }
   ],
   "sigma1_max_fundo_MPa": 3.855,
-  "sigma3_min_MPa": -34.703
+  "sigma3_min_MPa": -34.703,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 497.4,
+     "E2": 505.21,
+     "E3": 497.4,
+     "E4": 497.4,
+     "E5": 505.21,
+     "E6": 497.4
+    },
+    "diferenca_max_pct_do_maior_R5": 0.54,
+    "estaca": "E2",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 496.55,
+     "E2": 506.91,
+     "E3": 496.55,
+     "E4": 496.55,
+     "E5": 506.91,
+     "E6": 496.55
+    },
+    "diferenca_max_pct_do_maior_R5": 0.2,
+    "estaca": "E5",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {}
  },
  {
   "id": "VF-04",
@@ -290,7 +373,7 @@
    "E6": 555.63
   },
   "soma_reacoes_kN": 3227.7,
-  "residuo": 5.385435214445333e-13,
+  "residuo": 5.529485178371111e-13,
   "secoes": [
    {
     "eixo": "x",
@@ -331,6 +414,35 @@
   ],
   "sigma1_max_fundo_MPa": 2.627,
   "sigma3_min_MPa": -12.201,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 554.27,
+     "E2": 505.31,
+     "E3": 554.27,
+     "E4": 554.27,
+     "E5": 505.31,
+     "E6": 554.27
+    },
+    "diferenca_max_pct_do_maior_R5": 0.49,
+    "estaca": "E2",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 554.58,
+     "E2": 504.7,
+     "E3": 554.58,
+     "E4": 554.58,
+     "E5": 504.7,
+     "E6": 554.58
+    },
+    "diferenca_max_pct_do_maior_R5": 0.38,
+    "estaca": "E5",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {},
   "dimensionamento": {
    "d_m": 0.84,
    "As_inf_cm2": {
@@ -338,23 +450,23 @@
     "y": 62.1
    },
    "As_sup_cm2": {
-    "x": 29.7,
-    "y": 62.1
+    "x": 0.0,
+    "y": 0.0
    },
    "M_inf_kNm": {
     "x": 0.0,
     "y": 603.6
    },
    "M_sup_kNm": {
-    "x": -790.8,
-    "y": -4.7
+    "x": null,
+    "y": null
    },
    "cortante": [
     {
      "pilar": "P1",
      "lado": "+x",
      "posicao_m": -1.18,
-     "V_faixa_kN": 333.4,
+     "V_faixa_kN": 334.5,
      "b2_m": 1.24,
      "Tm_kN": 588.6,
      "VRd1_kN": 476.8
@@ -381,7 +493,7 @@
      "pilar": "P2",
      "lado": "−x",
      "posicao_m": 1.18,
-     "V_faixa_kN": 333.4,
+     "V_faixa_kN": 334.5,
      "b2_m": 1.24,
      "Tm_kN": 588.6,
      "VRd1_kN": 476.8
@@ -418,7 +530,7 @@
      "elemento": "P1",
      "contorno": "C′",
      "u_m": 2.296,
-     "FSd_kN": 387.4,
+     "FSd_kN": 387.3,
      "tau_MPa": 0.201,
      "limite_MPa": 0.327
     },
@@ -434,7 +546,7 @@
      "elemento": "P2",
      "contorno": "C′",
      "u_m": 2.296,
-     "FSd_kN": 387.4,
+     "FSd_kN": 387.3,
      "tau_MPa": 0.201,
      "limite_MPa": 0.327
     },
@@ -488,8 +600,6 @@
     }
    ],
    "avisos": [
-    "direção x: momento negativo -790,8 kN·m em x = 0,00 m, armadura superior (CEB-70, 3.2)",
-    "direção y: momento negativo -4,7 kN·m em y = -0,80 m, armadura superior (CEB-70, 3.2)",
     "cortante P1 +y: V = 682,8 kN > mín(Tm, VRd1) = 430,6 kN; aumentar a altura",
     "cortante P1 −y: V = 682,8 kN > mín(Tm, VRd1) = 430,6 kN; aumentar a altura",
     "cortante P2 +y: V = 682,8 kN > mín(Tm, VRd1) = 430,6 kN; aumentar a altura",
@@ -513,7 +623,7 @@
    "E5": 2042.11
   },
   "soma_reacoes_kN": 11234.8,
-  "residuo": 4.333232739924428e-14,
+  "residuo": 1.5344147100641978e-13,
   "secoes": [
    {
     "eixo": "x",
@@ -547,7 +657,15 @@
    "E4": 2031.2,
    "E5": 2031.2
   },
-  "diferenca_max_pct": 1.43
+  "diferenca_max_pct": 1.43,
+  "outros_modelos": {
+   "R3": null,
+   "R4": null
+  },
+  "outros_modelos_motivos": {
+   "R3": "grelha sobre molas com estacas articuladas (E1 engastada; use o R2)",
+   "R4": "placa sobre molas com estacas articuladas (E1 engastada; use o R2)"
+  }
  },
  {
   "id": "VF-06",
@@ -563,7 +681,7 @@
    "E9": 1026.61
   },
   "soma_reacoes_kN": 11234.8,
-  "residuo": 6.624451576772692e-14,
+  "residuo": 7.637163240246523e-14,
   "secoes": [
    {
     "eixo": "x",
@@ -601,7 +719,15 @@
    "E8": 1329.2,
    "E9": 1018.6
   },
-  "diferenca_max_pct": 2.18
+  "diferenca_max_pct": 2.18,
+  "outros_modelos": {
+   "R3": null,
+   "R4": null
+  },
+  "outros_modelos_motivos": {
+   "R3": "grelha sobre molas com estacas articuladas (E1 engastada; use o R2)",
+   "R4": "placa sobre molas com estacas articuladas (E1 engastada; use o R2)"
+  }
  },
  {
   "id": "VF-07",
@@ -617,7 +743,7 @@
    "E9": 587.18
   },
   "soma_reacoes_kN": 5529.2,
-  "residuo": 5.662994086575114e-12,
+  "residuo": 1.626071921142223e-11,
   "secoes": [
    {
     "eixo": "x",
@@ -655,6 +781,41 @@
   ],
   "sigma1_max_fundo_MPa": 2.923,
   "sigma3_min_MPa": -46.661,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 586.36,
+     "E2": 626.75,
+     "E3": 646.91,
+     "E4": 610.31,
+     "E5": 640.37,
+     "E6": 651.82,
+     "E7": 577.19,
+     "E8": 597.04,
+     "E9": 592.46
+    },
+    "diferenca_max_pct_do_maior_R5": 1.01,
+    "estaca": "E5",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 584.65,
+     "E2": 623.22,
+     "E3": 647.92,
+     "E4": 614.2,
+     "E5": 643.05,
+     "E6": 653.7,
+     "E7": 577.25,
+     "E8": 593.38,
+     "E9": 591.82
+    },
+    "diferenca_max_pct_do_maior_R5": 0.71,
+    "estaca": "E9",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {},
   "dimensionamento": {
    "d_m": 1.14,
    "As_inf_cm2": {
@@ -662,23 +823,23 @@
     "y": 82.66
    },
    "As_sup_cm2": {
-    "x": 82.66,
-    "y": 82.66
+    "x": 0.0,
+    "y": 0.0
    },
    "M_inf_kNm": {
-    "x": 989.7,
-    "y": 1842.4
+    "x": 990.0,
+    "y": 1842.2
    },
    "M_sup_kNm": {
-    "x": -7.7,
-    "y": -7.7
+    "x": null,
+    "y": null
    },
    "cortante": [
     {
      "pilar": "P1",
      "lado": "+x",
      "posicao_m": -0.6,
-     "V_faixa_kN": 1110.9,
+     "V_faixa_kN": 1113.3,
      "b2_m": 1.94,
      "Tm_kN": 1951.1,
      "VRd1_kN": 1126.1
@@ -687,7 +848,7 @@
      "pilar": "P1",
      "lado": "−x",
      "posicao_m": -0.9,
-     "V_faixa_kN": 1403.2,
+     "V_faixa_kN": 1404.7,
      "b2_m": 1.94,
      "Tm_kN": 1540.4,
      "VRd1_kN": 1126.1
@@ -696,7 +857,7 @@
      "pilar": "P1",
      "lado": "+y",
      "posicao_m": 0.7,
-     "V_faixa_kN": 921.8,
+     "V_faixa_kN": 916.7,
      "b2_m": 1.44,
      "Tm_kN": 1391.5,
      "VRd1_kN": 835.9
@@ -705,7 +866,7 @@
      "pilar": "P2",
      "lado": "+x",
      "posicao_m": 1.2,
-     "V_faixa_kN": 1229.2,
+     "V_faixa_kN": 1229.9,
      "b2_m": 1.54,
      "Tm_kN": 647.3,
      "VRd1_kN": 894.0
@@ -714,7 +875,7 @@
      "pilar": "P2",
      "lado": "−x",
      "posicao_m": 0.6,
-     "V_faixa_kN": 492.9,
+     "V_faixa_kN": 491.5,
      "b2_m": 1.54,
      "Tm_kN": 1548.8,
      "VRd1_kN": 894.0
@@ -723,7 +884,7 @@
      "pilar": "P2",
      "lado": "−y",
      "posicao_m": -1.17,
-     "V_faixa_kN": 842.5,
+     "V_faixa_kN": 843.4,
      "b2_m": 1.74,
      "Tm_kN": 715.2,
      "VRd1_kN": 1010.1
@@ -742,7 +903,7 @@
      "elemento": "P1",
      "contorno": "C′",
      "u_m": 4.855,
-     "FSd_kN": 2222.0,
+     "FSd_kN": 2221.8,
      "tau_MPa": 0.43,
      "limite_MPa": 0.336
     },
@@ -766,7 +927,7 @@
      "elemento": "E1",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 580.3,
+     "FSd_kN": 580.4,
      "tau_MPa": 0.324,
      "limite_MPa": 5.805
     },
@@ -774,7 +935,7 @@
      "elemento": "E2",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 622.8,
+     "FSd_kN": 622.5,
      "tau_MPa": 0.348,
      "limite_MPa": 5.805
     },
@@ -782,7 +943,7 @@
      "elemento": "E3",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 648.6,
+     "FSd_kN": 648.8,
      "tau_MPa": 0.362,
      "limite_MPa": 5.805
     },
@@ -790,7 +951,7 @@
      "elemento": "E4",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 615.9,
+     "FSd_kN": 616.2,
      "tau_MPa": 0.344,
      "limite_MPa": 5.805
     },
@@ -798,7 +959,7 @@
      "elemento": "E5",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 647.2,
+     "FSd_kN": 647.0,
      "tau_MPa": 0.361,
      "limite_MPa": 5.805
     },
@@ -806,7 +967,7 @@
      "elemento": "E6",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 655.8,
+     "FSd_kN": 656.0,
      "tau_MPa": 0.366,
      "limite_MPa": 5.805
     },
@@ -814,7 +975,7 @@
      "elemento": "E7",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 578.0,
+     "FSd_kN": 578.2,
      "tau_MPa": 0.323,
      "limite_MPa": 5.805
     },
@@ -822,7 +983,7 @@
      "elemento": "E8",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 593.4,
+     "FSd_kN": 593.0,
      "tau_MPa": 0.331,
      "limite_MPa": 5.805
     },
@@ -830,18 +991,16 @@
      "elemento": "E9",
      "contorno": "C",
      "u_m": 1.571,
-     "FSd_kN": 587.1,
+     "FSd_kN": 587.2,
      "tau_MPa": 0.328,
      "limite_MPa": 5.805
     }
    ],
    "avisos": [
-    "direção x: momento negativo -7,7 kN·m em x = -1,75 m, armadura superior (CEB-70, 3.2)",
-    "direção y: momento negativo -7,7 kN·m em y = 1,75 m, armadura superior (CEB-70, 3.2)",
-    "cortante P1 −x: V = 1403,2 kN > mín(Tm, VRd1) = 1126,1 kN; aumentar a altura",
-    "cortante P1 +y: V = 921,8 kN > mín(Tm, VRd1) = 835,9 kN; aumentar a altura",
-    "cortante P2 +x: V = 1229,2 kN > mín(Tm, VRd1) = 647,3 kN; aumentar a altura",
-    "cortante P2 −y: V = 842,5 kN > mín(Tm, VRd1) = 715,2 kN; aumentar a altura",
+    "cortante P1 −x: V = 1404,7 kN > mín(Tm, VRd1) = 1126,1 kN; aumentar a altura",
+    "cortante P1 +y: V = 916,7 kN > mín(Tm, VRd1) = 835,9 kN; aumentar a altura",
+    "cortante P2 +x: V = 1229,9 kN > mín(Tm, VRd1) = 647,3 kN; aumentar a altura",
+    "cortante P2 −y: V = 843,4 kN > mín(Tm, VRd1) = 715,2 kN; aumentar a altura",
     "punção P1 C′: τSd = 0,430 MPa > 0,336 MPa"
    ]
   }
@@ -856,7 +1015,7 @@
    "E5": 592.51
   },
   "soma_reacoes_kN": 2614.0,
-  "residuo": 1.7549689494217488e-12,
+  "residuo": 4.7852791282246876e-12,
   "secoes": [
    {
     "eixo": "y",
@@ -894,6 +1053,33 @@
   ],
   "sigma1_max_fundo_MPa": 3.484,
   "sigma3_min_MPa": -128.332,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 446.79,
+     "E2": 446.79,
+     "E3": 532.73,
+     "E4": 593.85,
+     "E5": 593.85
+    },
+    "diferenca_max_pct_do_maior_R5": 0.9,
+    "estaca": "E3",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 446.48,
+     "E2": 446.48,
+     "E3": 533.98,
+     "E4": 593.53,
+     "E5": 593.53
+    },
+    "diferenca_max_pct_do_maior_R5": 0.69,
+    "estaca": "E3",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {},
   "dimensionamento": {
    "d_m": 0.94,
    "As_inf_cm2": {
@@ -901,16 +1087,16 @@
     "y": 28.5
    },
    "As_sup_cm2": {
-    "x": 36.0,
-    "y": 28.5
+    "x": 0.0,
+    "y": 0.0
    },
    "M_inf_kNm": {
     "x": 449.1,
     "y": 804.4
    },
    "M_sup_kNm": {
-    "x": -0.7,
-    "y": -0.5
+    "x": null,
+    "y": null
    },
    "cortante": [
     {
@@ -1001,8 +1187,6 @@
     }
    ],
    "avisos": [
-    "direção x: momento negativo -0,7 kN·m em x = -0,80 m, armadura superior (CEB-70, 3.2)",
-    "direção y: momento negativo -0,5 kN·m em y = -1,05 m, armadura superior (CEB-70, 3.2)",
     "cortante P1 +x: V = 866,6 kN > mín(Tm, VRd1) = 533,4 kN; aumentar a altura",
     "cortante P1 −x: V = 866,6 kN > mín(Tm, VRd1) = 533,4 kN; aumentar a altura",
     "cortante P1 +y: V = 758,8 kN > mín(Tm, VRd1) = 533,4 kN; aumentar a altura",
@@ -1011,6 +1195,814 @@
     "estaca E2: R = 445,5 kN > Rm = 420,1 kN (CEB-70, 6.4)",
     "estaca E4: R = 592,6 kN > Rm = 420,1 kN (CEB-70, 6.4)",
     "estaca E5: R = 592,6 kN > Rm = 420,1 kN (CEB-70, 6.4)"
+   ]
+  }
+ },
+ {
+  "id": "VF-09",
+  "reacoes_kN": {
+   "E1": 335.24,
+   "E2": 543.9,
+   "E3": 523.09,
+   "E4": 272.54,
+   "E5": 323.21,
+   "E6": 529.54,
+   "E7": 503.99,
+   "E8": 251.36
+  },
+  "soma_reacoes_kN": 3282.87,
+  "residuo": 6.987409559289149e-12,
+  "secoes": [
+   {
+    "eixo": "x",
+    "posicao_m": -0.8,
+    "faixa_m": null,
+    "N_kN": -0.59,
+    "V_kN": -229.98,
+    "M_kNm": 319.19,
+    "T_kN": 705.33,
+    "z_T_m": 0.143,
+    "z_C_m": 0.582
+   },
+   {
+    "eixo": "x",
+    "posicao_m": 0.0,
+    "faixa_m": null,
+    "N_kN": 293.7,
+    "V_kN": -317.91,
+    "M_kNm": 729.39,
+    "T_kN": 1708.49,
+    "z_T_m": 0.119,
+    "z_C_m": 0.588
+   },
+   {
+    "eixo": "x",
+    "posicao_m": 0.8,
+    "faixa_m": null,
+    "N_kN": -0.58,
+    "V_kN": 372.35,
+    "M_kNm": 341.42,
+    "T_kN": 751.79,
+    "z_T_m": 0.14,
+    "z_C_m": 0.582
+   },
+   {
+    "eixo": "x",
+    "posicao_m": 1.25,
+    "faixa_m": null,
+    "N_kN": -0.46,
+    "V_kN": -125.97,
+    "M_kNm": 354.93,
+    "T_kN": 754.52,
+    "z_T_m": 0.111,
+    "z_C_m": 0.582
+   }
+  ],
+  "sigma1_max_fundo_MPa": 6.054,
+  "sigma3_min_MPa": -51.811,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 338.27,
+     "E2": 541.35,
+     "E3": 520.16,
+     "E4": 274.98,
+     "E5": 325.63,
+     "E6": 526.66,
+     "E7": 501.39,
+     "E8": 254.41
+    },
+    "diferenca_max_pct_do_maior_R5": 0.56,
+    "estaca": "E8",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 333.99,
+     "E2": 545.87,
+     "E3": 524.23,
+     "E4": 270.68,
+     "E5": 321.18,
+     "E6": 531.12,
+     "E7": 505.58,
+     "E8": 250.22
+    },
+    "diferenca_max_pct_do_maior_R5": 0.37,
+    "estaca": "E5",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {},
+  "dimensionamento": {
+   "d_m": 0.6399999999999999,
+   "As_inf_cm2": {
+    "x": 30.4,
+    "y": 57.75
+   },
+   "As_sup_cm2": {
+    "x": 0.0,
+    "y": 0.0
+   },
+   "M_inf_kNm": {
+    "x": 820.5,
+    "y": 762.7
+   },
+   "M_sup_kNm": {
+    "x": null,
+    "y": null
+   },
+   "cortante": [
+    {
+     "pilar": "P1",
+     "lado": "+x",
+     "posicao_m": -1.08,
+     "V_faixa_kN": 123.1,
+     "b2_m": 0.89,
+     "Tm_kN": 422.5,
+     "VRd1_kN": 268.1
+    },
+    {
+     "pilar": "P1",
+     "lado": "−x",
+     "posicao_m": -2.12,
+     "V_faixa_kN": 312.1,
+     "b2_m": 0.89,
+     "Tm_kN": 277.3,
+     "VRd1_kN": 268.1
+    },
+    {
+     "pilar": "P1",
+     "lado": "+y",
+     "posicao_m": 0.125,
+     "V_faixa_kN": 383.9,
+     "b2_m": 1.04,
+     "Tm_kN": 517.4,
+     "VRd1_kN": 305.0
+    },
+    {
+     "pilar": "P1",
+     "lado": "−y",
+     "posicao_m": -0.125,
+     "V_faixa_kN": 387.5,
+     "b2_m": 1.04,
+     "Tm_kN": 517.4,
+     "VRd1_kN": 305.0
+    },
+    {
+     "pilar": "P2",
+     "lado": "+x",
+     "posicao_m": 0.52,
+     "V_faixa_kN": 473.8,
+     "b2_m": 0.89,
+     "Tm_kN": 422.5,
+     "VRd1_kN": 268.1
+    },
+    {
+     "pilar": "P2",
+     "lado": "−x",
+     "posicao_m": -0.52,
+     "V_faixa_kN": 364.8,
+     "b2_m": 0.89,
+     "Tm_kN": 422.5,
+     "VRd1_kN": 268.1
+    },
+    {
+     "pilar": "P2",
+     "lado": "+y",
+     "posicao_m": 0.125,
+     "V_faixa_kN": 666.3,
+     "b2_m": 1.04,
+     "Tm_kN": 517.4,
+     "VRd1_kN": 305.0
+    },
+    {
+     "pilar": "P2",
+     "lado": "−y",
+     "posicao_m": -0.125,
+     "V_faixa_kN": 669.4,
+     "b2_m": 1.04,
+     "Tm_kN": 517.4,
+     "VRd1_kN": 305.0
+    },
+    {
+     "pilar": "P3",
+     "lado": "+x",
+     "posicao_m": 2.12,
+     "V_faixa_kN": 240.4,
+     "b2_m": 0.89,
+     "Tm_kN": 277.3,
+     "VRd1_kN": 268.1
+    },
+    {
+     "pilar": "P3",
+     "lado": "−x",
+     "posicao_m": 1.08,
+     "V_faixa_kN": 19.1,
+     "b2_m": 0.89,
+     "Tm_kN": 422.5,
+     "VRd1_kN": 268.1
+    },
+    {
+     "pilar": "P3",
+     "lado": "+y",
+     "posicao_m": 0.125,
+     "V_faixa_kN": 236.4,
+     "b2_m": 1.04,
+     "Tm_kN": 517.4,
+     "VRd1_kN": 305.0
+    },
+    {
+     "pilar": "P3",
+     "lado": "−y",
+     "posicao_m": -0.125,
+     "V_faixa_kN": 293.7,
+     "b2_m": 1.04,
+     "Tm_kN": 517.4,
+     "VRd1_kN": 305.0
+    }
+   ],
+   "puncao": [
+    {
+     "elemento": "P1",
+     "contorno": "C",
+     "u_m": 1.3,
+     "FSd_kN": 900.0,
+     "tau_MPa": 1.082,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "P1",
+     "contorno": "C′",
+     "u_m": 2.04,
+     "FSd_kN": 241.5,
+     "tau_MPa": 0.185,
+     "limite_MPa": 0.37
+    },
+    {
+     "elemento": "P2",
+     "contorno": "C",
+     "u_m": 1.3,
+     "FSd_kN": 1600.0,
+     "tau_MPa": 1.923,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "P2",
+     "contorno": "C′",
+     "u_m": 4.08,
+     "FSd_kN": 1600.0,
+     "tau_MPa": 0.635,
+     "limite_MPa": 0.37
+    },
+    {
+     "elemento": "P3",
+     "contorno": "C",
+     "u_m": 1.3,
+     "FSd_kN": 600.0,
+     "tau_MPa": 0.721,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "P3",
+     "contorno": "C′",
+     "u_m": 2.04,
+     "FSd_kN": 76.1,
+     "tau_MPa": 0.088,
+     "limite_MPa": 0.37
+    },
+    {
+     "elemento": "E1",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 335.3,
+     "tau_MPa": 0.417,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "E2",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 543.9,
+     "tau_MPa": 0.676,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "E3",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 523.1,
+     "tau_MPa": 0.65,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "E4",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 272.6,
+     "tau_MPa": 0.339,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "E5",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 323.2,
+     "tau_MPa": 0.402,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "E6",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 529.5,
+     "tau_MPa": 0.658,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "E7",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 504.0,
+     "tau_MPa": 0.627,
+     "limite_MPa": 5.091
+    },
+    {
+     "elemento": "E8",
+     "contorno": "C",
+     "u_m": 1.257,
+     "FSd_kN": 251.4,
+     "tau_MPa": 0.313,
+     "limite_MPa": 5.091
+    }
+   ],
+   "avisos": [
+    "cortante P1 −x: V = 312,1 kN > mín(Tm, VRd1) = 268,1 kN; aumentar a altura",
+    "cortante P1 +y: V = 383,9 kN > mín(Tm, VRd1) = 305,0 kN; aumentar a altura",
+    "cortante P1 −y: V = 387,5 kN > mín(Tm, VRd1) = 305,0 kN; aumentar a altura",
+    "cortante P2 +x: V = 473,8 kN > mín(Tm, VRd1) = 268,1 kN; aumentar a altura",
+    "cortante P2 −x: V = 364,8 kN > mín(Tm, VRd1) = 268,1 kN; aumentar a altura",
+    "cortante P2 +y: V = 666,3 kN > mín(Tm, VRd1) = 305,0 kN; aumentar a altura",
+    "cortante P2 −y: V = 669,4 kN > mín(Tm, VRd1) = 305,0 kN; aumentar a altura",
+    "punção P2 C′: τSd = 0,635 MPa > 0,370 MPa",
+    "estaca E1: R = 335,3 kN > Rm = 244,0 kN (CEB-70, 6.4)",
+    "estaca E2: R = 543,9 kN > Rm = 244,0 kN (CEB-70, 6.4)",
+    "estaca E3: R = 523,1 kN > Rm = 244,0 kN (CEB-70, 6.4)",
+    "estaca E4: R = 272,6 kN > Rm = 244,0 kN (CEB-70, 6.4)",
+    "estaca E5: R = 323,2 kN > Rm = 244,0 kN (CEB-70, 6.4)",
+    "estaca E6: R = 529,5 kN > Rm = 244,0 kN (CEB-70, 6.4)",
+    "estaca E7: R = 504,0 kN > Rm = 244,0 kN (CEB-70, 6.4)",
+    "estaca E8: R = 251,4 kN > Rm = 244,0 kN (CEB-70, 6.4)"
+   ]
+  }
+ },
+ {
+  "id": "VF-10",
+  "reacoes_kN": {
+   "E1": 439.94,
+   "E2": 533.11,
+   "E3": 608.5,
+   "E4": 665.83,
+   "E5": 457.28,
+   "E6": 551.12,
+   "E7": 629.97,
+   "E8": 693.39,
+   "E9": 415.05,
+   "E10": 507.99,
+   "E11": 583.38,
+   "E12": 640.95
+  },
+  "soma_reacoes_kN": 6726.5,
+  "residuo": 2.3825328775305074e-11,
+  "secoes": [
+   {
+    "eixo": "x",
+    "posicao_m": 0.0,
+    "faixa_m": null,
+    "N_kN": -0.16,
+    "V_kN": 58.77,
+    "M_kNm": 1.3,
+    "T_kN": 84.66,
+    "z_T_m": 0.464,
+    "z_C_m": 0.482
+   },
+   {
+    "eixo": "y",
+    "posicao_m": 0.0,
+    "faixa_m": null,
+    "N_kN": -0.29,
+    "V_kN": 49.91,
+    "M_kNm": 851.45,
+    "T_kN": 1370.71,
+    "z_T_m": 0.204,
+    "z_C_m": 0.81
+   },
+   {
+    "eixo": "x",
+    "posicao_m": -0.75,
+    "faixa_m": null,
+    "N_kN": -20.16,
+    "V_kN": 785.72,
+    "M_kNm": 104.04,
+    "T_kN": 314.26,
+    "z_T_m": 0.239,
+    "z_C_m": 0.567
+   },
+   {
+    "eixo": "y",
+    "posicao_m": -0.75,
+    "faixa_m": null,
+    "N_kN": 366.02,
+    "V_kN": -485.66,
+    "M_kNm": 1102.06,
+    "T_kN": 1806.64,
+    "z_T_m": 0.161,
+    "z_C_m": 0.845
+   }
+  ],
+  "sigma1_max_fundo_MPa": 2.264,
+  "sigma3_min_MPa": -19.086,
+  "outros_modelos": {
+   "R3": {
+    "reacoes_kN": {
+     "E1": 438.64,
+     "E2": 536.91,
+     "E3": 612.38,
+     "E4": 665.14,
+     "E5": 452.28,
+     "E6": 551.13,
+     "E7": 629.77,
+     "E8": 687.19,
+     "E9": 413.75,
+     "E10": 511.8,
+     "E11": 587.27,
+     "E12": 640.25
+    },
+    "diferenca_max_pct_do_maior_R5": 0.89,
+    "estaca": "E8",
+    "convergiu": true
+   },
+   "R4": {
+    "reacoes_kN": {
+     "E1": 440.18,
+     "E2": 533.55,
+     "E3": 609.06,
+     "E4": 666.58,
+     "E5": 456.39,
+     "E6": 550.67,
+     "E7": 629.16,
+     "E8": 691.53,
+     "E9": 415.26,
+     "E10": 508.47,
+     "E11": 583.98,
+     "E12": 641.66
+    },
+    "diferenca_max_pct_do_maior_R5": 0.27,
+    "estaca": "E8",
+    "convergiu": true
+   }
+  },
+  "outros_modelos_motivos": {},
+  "dimensionamento": {
+   "d_m": 0.94,
+   "As_inf_cm2": {
+    "x": 63.96,
+    "y": 88.56
+   },
+   "As_sup_cm2": {
+    "x": 0.0,
+    "y": 0.0
+   },
+   "M_inf_kNm": {
+    "x": 1126.3,
+    "y": 1247.8
+   },
+   "M_sup_kNm": {
+    "x": null,
+    "y": null
+   },
+   "cortante": [
+    {
+     "pilar": "P1",
+     "lado": "+x",
+     "posicao_m": -1.35,
+     "V_faixa_kN": 737.5,
+     "b2_m": 1.54,
+     "Tm_kN": 789.6,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P1",
+     "lado": "−x",
+     "posicao_m": -1.65,
+     "V_faixa_kN": 590.4,
+     "b2_m": 1.54,
+     "Tm_kN": 1192.2,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P1",
+     "lado": "+y",
+     "posicao_m": -0.45,
+     "V_faixa_kN": 411.3,
+     "b2_m": 1.24,
+     "Tm_kN": 1039.3,
+     "VRd1_kN": 593.9
+    },
+    {
+     "pilar": "P1",
+     "lado": "−y",
+     "posicao_m": -1.05,
+     "V_faixa_kN": 635.9,
+     "b2_m": 1.24,
+     "Tm_kN": 746.3,
+     "VRd1_kN": 593.9
+    },
+    {
+     "pilar": "P2",
+     "lado": "+x",
+     "posicao_m": 1.65,
+     "V_faixa_kN": 906.0,
+     "b2_m": 1.54,
+     "Tm_kN": 1192.2,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P2",
+     "lado": "−x",
+     "posicao_m": 1.35,
+     "V_faixa_kN": 801.4,
+     "b2_m": 1.54,
+     "Tm_kN": 789.6,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P2",
+     "lado": "+y",
+     "posicao_m": -0.45,
+     "V_faixa_kN": 531.8,
+     "b2_m": 1.24,
+     "Tm_kN": 1039.3,
+     "VRd1_kN": 593.9
+    },
+    {
+     "pilar": "P2",
+     "lado": "−y",
+     "posicao_m": -1.05,
+     "V_faixa_kN": 813.4,
+     "b2_m": 1.24,
+     "Tm_kN": 746.3,
+     "VRd1_kN": 593.9
+    },
+    {
+     "pilar": "P3",
+     "lado": "+x",
+     "posicao_m": 1.65,
+     "V_faixa_kN": 865.6,
+     "b2_m": 1.54,
+     "Tm_kN": 1192.2,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P3",
+     "lado": "−x",
+     "posicao_m": 1.35,
+     "V_faixa_kN": 758.9,
+     "b2_m": 1.54,
+     "Tm_kN": 789.6,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P3",
+     "lado": "+y",
+     "posicao_m": 1.05,
+     "V_faixa_kN": 777.0,
+     "b2_m": 1.24,
+     "Tm_kN": 746.3,
+     "VRd1_kN": 593.9
+    },
+    {
+     "pilar": "P3",
+     "lado": "−y",
+     "posicao_m": 0.45,
+     "V_faixa_kN": 488.8,
+     "b2_m": 1.24,
+     "Tm_kN": 1039.3,
+     "VRd1_kN": 593.9
+    },
+    {
+     "pilar": "P4",
+     "lado": "+x",
+     "posicao_m": -1.35,
+     "V_faixa_kN": 695.0,
+     "b2_m": 1.54,
+     "Tm_kN": 789.6,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P4",
+     "lado": "−x",
+     "posicao_m": -1.65,
+     "V_faixa_kN": 550.0,
+     "b2_m": 1.54,
+     "Tm_kN": 1192.2,
+     "VRd1_kN": 737.5
+    },
+    {
+     "pilar": "P4",
+     "lado": "+y",
+     "posicao_m": 1.05,
+     "V_faixa_kN": 599.4,
+     "b2_m": 1.24,
+     "Tm_kN": 746.3,
+     "VRd1_kN": 593.9
+    },
+    {
+     "pilar": "P4",
+     "lado": "−y",
+     "posicao_m": 0.45,
+     "V_faixa_kN": 368.3,
+     "b2_m": 1.24,
+     "Tm_kN": 1039.3,
+     "VRd1_kN": 593.9
+    }
+   ],
+   "puncao": [
+    {
+     "elemento": "P1",
+     "contorno": "C",
+     "u_m": 1.8,
+     "FSd_kN": 1400.0,
+     "tau_MPa": 0.827,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "P1",
+     "contorno": "C′",
+     "u_m": 5.904,
+     "FSd_kN": 1400.0,
+     "tau_MPa": 0.258,
+     "limite_MPa": 0.347
+    },
+    {
+     "elemento": "P2",
+     "contorno": "C",
+     "u_m": 1.8,
+     "FSd_kN": 1800.0,
+     "tau_MPa": 1.064,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "P2",
+     "contorno": "C′",
+     "u_m": 5.904,
+     "FSd_kN": 1800.0,
+     "tau_MPa": 0.33,
+     "limite_MPa": 0.347
+    },
+    {
+     "elemento": "P3",
+     "contorno": "C",
+     "u_m": 1.8,
+     "FSd_kN": 1700.0,
+     "tau_MPa": 1.005,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "P3",
+     "contorno": "C′",
+     "u_m": 5.904,
+     "FSd_kN": 1700.0,
+     "tau_MPa": 0.312,
+     "limite_MPa": 0.347
+    },
+    {
+     "elemento": "P4",
+     "contorno": "C",
+     "u_m": 1.8,
+     "FSd_kN": 1300.0,
+     "tau_MPa": 0.768,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "P4",
+     "contorno": "C′",
+     "u_m": 5.904,
+     "FSd_kN": 1300.0,
+     "tau_MPa": 0.24,
+     "limite_MPa": 0.347
+    },
+    {
+     "elemento": "E1",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 440.0,
+     "tau_MPa": 0.298,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E2",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 533.1,
+     "tau_MPa": 0.361,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E3",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 608.5,
+     "tau_MPa": 0.412,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E4",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 665.9,
+     "tau_MPa": 0.451,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E5",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 457.3,
+     "tau_MPa": 0.31,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E6",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 551.1,
+     "tau_MPa": 0.373,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E7",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 629.9,
+     "tau_MPa": 0.427,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E8",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 693.4,
+     "tau_MPa": 0.47,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E9",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 415.1,
+     "tau_MPa": 0.281,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E10",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 508.0,
+     "tau_MPa": 0.344,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E11",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 583.4,
+     "tau_MPa": 0.395,
+     "limite_MPa": 5.805
+    },
+    {
+     "elemento": "E12",
+     "contorno": "C",
+     "u_m": 1.571,
+     "FSd_kN": 641.0,
+     "tau_MPa": 0.434,
+     "limite_MPa": 5.805
+    }
+   ],
+   "avisos": [
+    "cortante P1 −y: V = 635,9 kN > mín(Tm, VRd1) = 593,9 kN; aumentar a altura",
+    "cortante P2 +x: V = 906,0 kN > mín(Tm, VRd1) = 737,5 kN; aumentar a altura",
+    "cortante P2 −x: V = 801,4 kN > mín(Tm, VRd1) = 737,5 kN; aumentar a altura",
+    "cortante P2 −y: V = 813,4 kN > mín(Tm, VRd1) = 593,9 kN; aumentar a altura",
+    "cortante P3 +x: V = 865,6 kN > mín(Tm, VRd1) = 737,5 kN; aumentar a altura",
+    "cortante P3 −x: V = 758,9 kN > mín(Tm, VRd1) = 737,5 kN; aumentar a altura",
+    "cortante P3 +y: V = 777,0 kN > mín(Tm, VRd1) = 593,9 kN; aumentar a altura",
+    "cortante P4 +y: V = 599,4 kN > mín(Tm, VRd1) = 593,9 kN; aumentar a altura",
+    "estaca E2: R = 533,1 kN > Rm = 520,5 kN (CEB-70, 6.4)",
+    "estaca E3: R = 608,5 kN > Rm = 520,5 kN (CEB-70, 6.4)",
+    "estaca E4: R = 665,9 kN > Rm = 520,5 kN (CEB-70, 6.4)",
+    "estaca E8: R = 693,4 kN > Rm = 520,5 kN (CEB-70, 6.4)",
+    "estaca E11: R = 583,4 kN > Rm = 520,5 kN (CEB-70, 6.4)",
+    "estaca E12: R = 641,0 kN > Rm = 520,5 kN (CEB-70, 6.4)"
    ]
   }
  }

@@ -85,7 +85,7 @@ class JanelaDetalhesTipicos(QDialog):
     fôrmas). `redefinir(detalhe)`, depois de salvar no editor, oferece trocar o conteúdo dos já inseridos (P.2c)."""
 
     def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None,
-                 redefinir=None) -> None:
+                 redefinir=None, varios: bool = False) -> None:
         super().__init__(parent)
         self.setWindowTitle("Detalhes típicos")
         self.setObjectName("janelaDetalhesTipicos")
@@ -95,6 +95,9 @@ class JanelaDetalhesTipicos(QDialog):
         self.criar_da_selecao = criar_da_selecao
         self.redefinir = redefinir           # P.2c: redefinir(detalhe) → mensagem (ou None) sobre os já inseridos
         self.escolhido: dt.DetalheTipico | None = None
+        # pedido de 25/11/2026: na folha da emissão escolhem-se vários detalhes de uma vez (Ctrl/Shift) e o OK os insere
+        self.varios = varios
+        self.escolhidos: list[dt.DetalheTipico] = []
         coluna = QVBoxLayout(self)
         linha = QHBoxLayout()
         coluna.addLayout(linha, 1)
@@ -122,6 +125,8 @@ class JanelaDetalhesTipicos(QDialog):
         meio.addWidget(QLabel("Detalhes"))
         self.detalhes = QListWidget()
         self.detalhes.setObjectName("listaDetalhes")
+        if varios:
+            self.detalhes.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         self.detalhes.currentRowChanged.connect(lambda _r: self._mostrar())
         self.detalhes.itemDoubleClicked.connect(lambda _i: self.inserir())
         meio.addWidget(self.detalhes, 1)
@@ -197,6 +202,9 @@ class JanelaDetalhesTipicos(QDialog):
         self.pode_inserir = pode_inserir
         if not pode_inserir:
             self.botao_inserir.setToolTip("Para inserir, abra a planta no modo fôrmas (Ctrl+P)")
+        if varios:
+            self.botao_inserir.setText("OK")
+            self.botao_inserir.setToolTip("Insere na folha os detalhes escolhidos (Ctrl ou Shift para vários)")
         self.botao_inserir.clicked.connect(self.inserir)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
@@ -507,5 +515,10 @@ class JanelaDetalhesTipicos(QDialog):
         if d is None or not self.pode_inserir:
             return False
         self.escolhido = d
+        if self.varios:
+            ids = [i.data(Qt.ItemDataRole.UserRole) for i in self.detalhes.selectedItems()] or [d.id]
+            self.escolhidos = [x for i in ids for x in self.biblioteca.detalhes if x.id == i]
+        else:
+            self.escolhidos = [d]
         self.accept()
         return True

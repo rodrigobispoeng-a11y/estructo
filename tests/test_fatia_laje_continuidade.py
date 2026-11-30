@@ -31,11 +31,16 @@ from estructo.vigas import processamento as vp
 
 from test_grelha_pavimento import _pilar
 
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
 
-def caso_duas(l=3.0, ly=12.0, hv=3.0, h=0.10, peso_vigas=False, carga=None):
+
+def caso_duas(l=3.0, ly=12.0, hv=3.0, h=0.10, peso_vigas=False, carga=None, tqs=True):
+    from test_fatia_laje import padrao_tqs
     ed = Edificio("Duas lajes", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                            Pavimento("Térreo", 3.0, 3.0, "Tipo")])
     proj = Projeto(edificios=[ed])
+    if tqs:
+        padrao_tqs(proj, ed)
     fund, ter = ed.pavimentos
     xs = [0.0, l, 2 * l]
     for i, (x, y) in enumerate(((x, y) for x in xs for y in (0.0, ly)), start=1):
@@ -103,6 +108,8 @@ def test_apoio_comum_com_plastificacao_contra_metodo_das_forcas():
 
 def test_continuidade_ate_a_barra():
     proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    # oráculo da regra anterior à D-1032 (só a fração do vão, sem ℓb nas pontas)
+    proj.criterios.append(Criterio("lajes_negativo_continuidade_ancoragem", False, "edifício", ed.id))
     res = lp.processar_pavimento(proj, ed, ter.id)
     l1, l2 = (res.lajes[laje.id] for laje in ter.lajes)
     assert l1.erro is None and l2.erro is None

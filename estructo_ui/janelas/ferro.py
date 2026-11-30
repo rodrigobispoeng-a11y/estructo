@@ -80,6 +80,16 @@ class JanelaFerro(QDialog):
             self.lado.addItem("À direita do sentido", -1)
             self.lado.setCurrentIndex(max(self.lado.findData(valores.get("lado", 1)), 0))
             form.addRow("Lado dos ganchos", self.lado)
+            # a caixa «Traspasse» da faixa do editor do TQS (28/11/2026): o do «Quebrar ferro»; 0 = automático (40φ)
+            self.traspasse = QDoubleSpinBox()
+            self.traspasse.setObjectName("traspasseFerro")
+            self.traspasse.setLocale(LOCAL_BR)
+            self.traspasse.setRange(0.0, 500.0)
+            self.traspasse.setDecimals(0)
+            self.traspasse.setSuffix(" cm")
+            self.traspasse.setSpecialValueText("automático (40φ)")
+            self.traspasse.setValue(float(valores.get("traspasse_cm") or 0.0))
+            form.addRow("Traspasse do Quebrar", self.traspasse)
         if edicao and ganchos_no_eixo:          # os ganchos dependem deles: desenhar de novo para trocar (P.3d3)
             for w in (self.aco, self.bitola, self.pino):
                 w.setEnabled(False)
@@ -107,4 +117,5 @@ class JanelaFerro(QDialog):
         if not self.edicao:
             v.update({k: c.currentData() for k, c in self.ganchos.items()})
             v["lado"] = self.lado.currentData()
+            v["traspasse_cm"] = self.traspasse.value() or None
         return v

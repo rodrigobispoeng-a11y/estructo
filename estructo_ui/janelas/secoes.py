@@ -19,6 +19,7 @@ from estructo.modelo import ERRO, Projeto, Secao, validar
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 PROPRIEDADES = (  # chave, rótulo, grandeza
     ("area", "Área A", "area_secao"),
@@ -174,7 +175,7 @@ class JanelaSecoes(QDialog):
             self.campos_override[chave] = override
             grade.addWidget(override, r, 2)
             origem = QLabel()
-            origem.setStyleSheet(f"color:{CORES.texto_secundario};")
+            pintar(origem, lambda: f"color:{CORES.texto_secundario};")
             self.rotulos_origem[chave] = origem
             grade.addWidget(origem, r, 3)
             override.valorAlterado.connect(lambda *_: self._ao_editar())
@@ -183,7 +184,7 @@ class JanelaSecoes(QDialog):
         direita.addWidget(grupo_prop)
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)
-        self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.pendencias, lambda: f"color:{CORES.texto_secundario};")
         direita.addWidget(self.pendencias)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

@@ -10,6 +10,8 @@ O solo de cada trecho é o da camada que contém o ponto médio do trecho.
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.normas import materiais_6118 as mt
+
 from . import parametros as pm
 
 TOL = 1e-9
@@ -967,7 +969,7 @@ def fck_concreto(estaca: Estaca, par: pm.Parametros) -> float:
 
 def modulo_concreto(fck: float, par: pm.Parametros) -> float:
     """Ecs (MPa), NBR 6118, 8.2.8: Eci = αE·5600·√fck; αi = 0,8 + 0,2·fck/80 ≤ 1,0."""
-    return min(0.8 + 0.2 * fck / 80, 1.0) * par.alfa_e * 5600 * math.sqrt(fck)
+    return mt.ecs(fck, par.alfa_e)            # `normas.materiais_6118` (otimização, item 5)
 
 
 def verificar_geometria_minima(estaca: Estaca, geo: Geometria, par: pm.Parametros) -> None:

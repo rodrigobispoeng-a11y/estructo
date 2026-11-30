@@ -27,9 +27,13 @@ N5 U de baixo: y = x = c + Ø/2 = 0,038, ramos até 0,25 − 0,038 = 0,212; r = 
 ramos 0,174 − 0,048 = 0,126 → 13; arcos 0,1508 → 305; n = ⌊(10 − 0,076)/0,15⌋ + 1 = 67.
 N6 U de cima: y = 0,25 − 0,03 − 0,00625 = 0,21375; x = 0,03 + 0,016 + 0,00625 = 0,05225; ramo até 0,03 + 0,008 + 0,048
 = 0,086; r = 0,0375: 2,6955 − 0,075 = 2,6205 → 263; ramos 0,09025 → 10; arcos 0,1178 → 295; n = 100.
-N7 estribo do dente: x de 2,585 a 2,7365, y de −0,365 a 0,1945; r = 0,015 + 0,005 = 0,020; ganchos de 0,10 (máx(10Ø;
-7 cm)), fecho de 2Ø; retos 8, 5, 52, 12, 52, 5, 8 (142) + 6 arcos de 0,0314 → 161; estações a meio passo do U de baixo:
-67 menos a última (10,01 > 9,965) = 66.
+N7 estribo do dente: x de 2,585 a 2,7365, y de −0,365 a 0,1945; r = 0,015 + 0,005 = 0,020. Forma do estribo padrão de
+vigas (pedido do Eng. Rodrigo, 23/11/2026; antes: fecho com 2 ganchos a 90° de 0,10 no meio do lado de cima, retos 8, 5,
+52, 12, 52, 5, 8 → 161): dois ganchos a 135° no canto de cima à esquerda, ponta reta máx(5Ø; 5 cm) = 0,05 (9.4.6.1);
+tangentes T90 = 0,020 e T135 = 0,020·tan 67,5° = 0,048284. Retos: gancho 0,05 → 5; esquerdo 0,5595 − 0,048284 − 0,020
+= 0,491216 → 50; fundo 0,1515 − 0,040 = 0,1115 → 12; direito 0,5595 − 0,040 = 0,5195 → 52; topo 0,1515 − 0,020 −
+0,048284 = 0,083216 → 9; gancho → 5 (133); arcos 3·0,020·π/2 + 2·0,020·3π/4 = 0,188496 → 152; estações a meio passo do
+U de baixo: 67 menos a última (10,01 > 9,965) = 66.
 N8 distribuição (corrida, de c a L − c): 9,94 → 994; fuste ⌊(4,392 − 0,25)/0,15⌋ + 1 = 28 por face; base x0 = 0,0625,
 ⌊(2,80 − 0,125)/0,15⌋ + 1 = 18 por face; dente 3 por face.
 """
@@ -71,7 +75,7 @@ def test_posicoes_do_exemplo_lint():
         ("fuste_livre_arranque", "N4", 50, 8.0, 110, [87, 19], "L"),
         ("base_inferior", "N5", 67, 16.0, 305, [13, 263, 13], "U"),
         ("base_superior", "N6", 100, 12.5, 295, [10, 263, 10], "U"),
-        ("dente", "N7", 66, 10.0, 161, [8, 5, 52, 12, 52, 5, 8], "estribo"),
+        ("dente", "N7", 66, 10.0, 152, [5, 50, 12, 52, 9, 5], "estribo"),
         ("dist_fuste_terra", "N8", 28, 8.0, 994, [994], "reta"),
         ("dist_fuste_livre", "N8", 28, 8.0, 994, [994], "reta"),
         ("dist_base_inferior", "N8", 18, 8.0, 994, [994], "reta"),

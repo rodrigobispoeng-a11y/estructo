@@ -1,12 +1,30 @@
 """Configuração comum dos testes."""
 import os
+import zlib
 
 # Pedido do Eng. Rodrigo (09/11/2026): no Windows os testes não abrem janelas na tela. A plataforma
 # "offscreen" do Qt desenha em memória; para ver as janelas, rode com QT_QPA_PLATFORM=windows.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# D-560: nos testes, os processos de trabalho do global ficam na prioridade normal (abaixo do normal eles perdem para
+# os outros testes em paralelo e a suíte para; ver `estructo.processos_trabalho.VARIAVEL_PRIORIDADE_NORMAL`).
+os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
+
+# VI.1 (plano de validação independente, camada C6): perfis do Hypothesis. «padrao» na suíte de todo dia e no CI do PR
+# (200 exemplos por propriedade, sorteio derivado do próprio teste: mesma entrada em toda máquina e toda rodada, sem
+# banco de exemplos); «longa» na rodada noturna do Predator (tools/validacao/rodada_longa.cmd e o workflow
+# validacao-longa), com 20 000 exemplos e a semente fixa passada por --hypothesis-seed. Sem prazo por exemplo
+# (deadline): no Windows com testes em paralelo o tempo varia e o prazo daria falha falsa. Trocar o perfil:
+# ESTRUCTO_HIPOTESE_PERFIL=longa ou --hypothesis-profile=longa.
+from hypothesis import HealthCheck, settings as _hip  # noqa: E402
+
+_hip.register_profile("padrao", max_examples=200, derandomize=True, database=None, deadline=None,
+                      print_blob=True)
+_hip.register_profile("longa", max_examples=20_000, derandomize=False, database=None, deadline=None,
+                      print_blob=True, suppress_health_check=[HealthCheck.too_slow])
+_hip.load_profile(os.environ.get("ESTRUCTO_HIPOTESE_PERFIL", "padrao"))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -16,6 +34,35 @@ def tema_do_aplicativo(qapp):
     em test_rotulos_inteiros não encurtava no Windows porque nenhum teste anterior do processo tinha aplicado o tema)."""
     from estructo_ui.tema.qt import aplicar_tema
     aplicar_tema(qapp, "claro")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def coleta_de_lixo_como_no_programa(qapp):
+    """Como o app.py (estabilidade, 28/11/2026): a coleta de lixo do Python só na linha da interface
+    (`estructo_ui.coleta_lixo`). Sem isto, um teste que calcula numa linha própria podia destruir lá objetos do Qt
+    soltos por testes anteriores e o processo caía (violação de acesso em pyside6.abi3.dll no Predator)."""
+    from estructo_ui import coleta_lixo
+    coleta_lixo.instalar(qapp)
+
+
+@pytest.fixture(autouse=True)
+def coletar_ao_fim_do_teste():
+    """Fora do laço de eventos o temporizador do coletor não roda: ao fim de cada teste, a coleta (só das gerações
+    que passaram do limiar, como faria a automática) acontece aqui, na linha principal."""
+    yield
+    from estructo_ui import coleta_lixo
+    coleta_lixo.coletar_se_preciso()
+
+
+@pytest.fixture(autouse=True)
+def volta_ao_tema_claro(request):
+    """Cada teste começa no tema claro: o teste que troca o tema e não volta (o tema é global, `tema.definir_tema`)
+    não contamina o seguinte (28/11/2026: test_grade_tema_escuro caiu na suíte completa, passando sozinho)."""
+    yield
+    from estructo_ui.tema import tema_atual
+    if tema_atual() != "claro":
+        from estructo_ui.tema.qt import aplicar_tema
+        aplicar_tema(request.getfixturevalue("qapp"), "claro")
 
 
 @pytest.fixture(autouse=True)
@@ -102,6 +149,19 @@ TESTES_LENTOS = {
     "tests/test_pilar_calculadora.py::test_estribo_do_lance_na_calculadora",
     "tests/test_pilar_bitolas_mistas.py::test_calculadora_escolhe_canto_maior_mais_leve",   # ~85 s (U.10b2b)
     "tests/test_vista3d_widget.py::test_trocar_arranjo_modelo_e_fechar_aba_finalizam_a_vista_vtk",
+    # 27/11/2026 (CI mais rápido): passaram de 20 s na medição da suíte do PR (Linux, -n 3)
+    "tests/test_muro_p6c8d2.py::test_janela_guarda_o_calculo_para_o_detalhamento",           # ~51 s
+    "tests/test_colisao_pilar.py::test_pilar_circular_em_3d",                                  # ~34 s
+    "tests/test_muro_p6c9a.py::test_fuste_no_engaste_pela_estatica",                           # ~31 s
+    "tests/test_andamento_global.py::test_global_resolve_o_portico_uma_vez_e_da_o_mesmo_resultado",  # ~30 s
+    "tests/cortina_motor/test_cortina_motor_desempenho_cortina.py::"
+    "test_edicao_com_armadura_automatica_roda_a_cadeia_uma_vez",                               # ~27 s
+    "tests/test_colisao_pilar.py::test_engarrafamento_circular",                               # ~23 s
+    "tests/test_muro_motor_predimensionamento.py::test_b_nao_diminui_com_h_muro",              # ~23 s
+    "tests/test_muro_p6c5.py::test_detalhe_gravado_fica_desatualizado_e_atualiza",             # ~22 s
+    "tests/test_aceite_g05a.py::test_cenario_da_5_3_sem_divergencia",                          # ~22 s
+    "tests/test_lances_editor_pilar.py::test_copiar_lance_no_editor",                          # ~21 s
+    "tests/test_muro_p6c9b.py::test_talao_com_gama_por_caso_e_o_pior_das_escolhas",            # ~21 s
 }
 
 
@@ -113,11 +173,34 @@ TESTES_SERIAIS = {
     # 20/11/2026 (PR #545): com -n 3 no Windows, o selectRow da tabela de pilares não chegou à seleção da janela em
     # duas rodadas seguidas (passa num processo só e no Linux); o PR não mexe na tela
     "tests/test_tabelas_painel.py::test_selecao_cruzada_com_a_arvore_e_o_painel",
+    # 27/11/2026 (CI no Linux em partes): segfault em TextoCad.paint no fim de test_arrasto_do_grip_mostra_a_cota_auxiliar
+    # e de test_valor_digitado_na_ponta_da_faixa_de_estribos quando rodam depois de certa sequência de testes no mesmo
+    # processo (reproduzido no Linux, -n 2 e num processo só; sozinhos passam). Defeito de vida dos itens da prévia,
+    # em aberto no editor de armaduras; até a correção o arquivo roda num processo próprio.
+    "tests/test_editor_capturas_ordem_25_11.py",
+    # 29/11/2026 (#731, #734): sob carga o worker do xdist cai neste teste (o HTTP local roda num thread e o coletor
+    # de lixo pode apagar ali objetos Qt deixados por outro teste do mesmo processo, como no test_mcp_m2b); sozinho passa
+    "tests/test_mcp_m2c.py::test_ponte_stdio_para_o_http_local",
+    # 29/11/2026 (lotes do Windows, #742): no fim de um processo longo do xdist nenhum QTimer da janela dispara mais (a
+    # miniatura fica pedida com a interface livre e a mensagem de 10 s da barra não sai em 20 s); qWait continua
+    # andando porque não usa temporizador. Suspeita: cota de objetos USER/temporizadores do Windows esgotada pelas
+    # janelas dos testes anteriores. Sozinho e no Linux passa; até achar o vazamento, roda num processo próprio.
+    "tests/test_miniaturas_modelo.py",
+    # 29–30/11/2026 (lote das 20h12 UTC e #831): no fim de um processo longo do xdist no Windows faltou memória para a
+    # imagem de 1200 × 1200 da vista do sólido (numpy _ArrayMemoryError de 5 a 11 MiB); o PR não mexe nos blocos.
+    # Sozinho passa; roda num processo próprio, como as miniaturas.
+    "tests/test_blocos_topologia.py::test_aba_topologia_na_janela_do_solido",
 }
 
 
 def _na_lista(nodeid: str, lista) -> bool:
     return any(nodeid == item or nodeid.startswith(item + "::") for item in lista)
+
+
+def parte_do_teste(nodeid: str, partes: int) -> int:
+    """Parte (0 a partes-1) em que o teste roda quando o CI divide a suíte em jobs paralelos (27/11/2026). Pelo nome
+    do teste, para dar sempre a mesma parte em toda máquina e em todo processo do xdist."""
+    return zlib.crc32(nodeid.encode()) % partes
 
 
 def pytest_collection_modifyitems(config, items):
@@ -126,6 +209,14 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.lento)
         if _na_lista(item.nodeid, TESTES_SERIAIS):
             item.add_marker(pytest.mark.serial)
+    # CI_PARTE="i/N" (CI no Linux, 27/11/2026): este job roda só a parte i (1 a N) da suíte.
+    parte = os.environ.get("CI_PARTE", "").strip()
+    if parte:
+        i, n = (int(x) for x in parte.split("/"))
+        fora = [item for item in items if parte_do_teste(item.nodeid, n) != i - 1]
+        if fora:
+            config.hook.pytest_deselected(items=fora)
+            items[:] = [item for item in items if parte_do_teste(item.nodeid, n) == i - 1]
 
 
 # P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o
@@ -203,3 +294,155 @@ def tracao_sem_padrao_219():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(EST, 'FRACAO_TRACAO_PADRAO', None)
         yield
+
+
+@pytest.fixture(autouse=True)
+def miniaturas_do_modelo_isoladas(tmp_path, monkeypatch):
+    """26/11/2026: as miniaturas estáticas do modelo nunca vão para a pasta real do usuário nos testes."""
+    monkeypatch.setattr("estructo_ui.principal.miniaturas_modelo.PASTA_BASE", tmp_path / "miniaturas")
+
+
+@pytest.fixture(autouse=True)
+def mouse_solto_ao_fim():
+    """27/11/2026: um teste que aperta o botão do mouse e não o solta na mesma janela deixa o Qt achando que o botão
+    continua apertado (`QApplication.mouseButtons()`); `mcp_sessao.interface_ocupada()` lê isso como «o engenheiro está
+    arrastando» e as miniaturas do modelo e as propostas da IA esperam para sempre nos testes seguintes do processo
+    (test_miniaturas_modelo e test_mcp_m2b no CI). Deixam assim os testes de dois cliques que abrem outra janela (o
+    segundo clique é solto nela): test_navegador, test_titulo_e_dimensao, test_cargas_editaveis_23_11. Ao fim de cada
+    teste, o botão que ficou apertado é solto."""
+    yield
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QWidget
+    # 29/11/2026: menu (popup) ou diálogo modal que um teste deixa aberto dá o mesmo efeito
+    # («há um menu aberto» / «há uma janela de diálogo aberta»): as miniaturas esperavam para sempre nos lotes do CI.
+    for _ in range(10):
+        aberto = QApplication.activePopupWidget() or QApplication.activeModalWidget()
+        if aberto is None:
+            break
+        aberto.close()
+        QApplication.processEvents()
+    botoes = QApplication.mouseButtons()
+    if botoes == Qt.MouseButton.NoButton:
+        return
+    from PySide6.QtTest import QTest
+    alvo = QWidget()
+    alvo.show()
+    for botao in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+        if botoes & botao:
+            QTest.mouseRelease(alvo, botao)
+    alvo.close()
+    alvo.deleteLater()
+
+
+@pytest.fixture
+def area_de_carga_nos_eixos(monkeypatch):
+    """D-378: os oráculos à mão escritos antes da regra do TQS tomam a carga distribuída da laje no contorno nos eixos
+    das vigas (critério `cargas_area_laje` = «Contorno da laje»). Os módulos com esses oráculos usam esta fixture
+    (`pytestmark`), sem mudar o oráculo; a regra entre as faces tem o próprio teste (test_cargas_area_entre_faces)."""
+    from estructo.cargas import somatorios as som
+    monkeypatch.setattr(som, "area_entre_faces", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def vigas_pela_grelha(monkeypatch):
+    """D-379: os oráculos e as geometrias de armadura escritos antes da troca tomam os esforços das vigas da grelha do
+    pavimento (critério `vigas_esforcos` = «Grelha do pavimento»). Os módulos com eles usam esta fixture (`pytestmark`);
+    as vigas pelo pórtico têm o próprio teste (test_vigas_esforcos_portico)."""
+    from estructo.vigas import processamento as pv
+    monkeypatch.setattr(pv, "esforcos_do_portico", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def plastifica_face_ao_eixo(monkeypatch):
+    """D-377: os oráculos escritos antes da regra do TQS plastificam o trecho todo da barra de laje da face ao eixo da
+    viga (G12). Os módulos com eles usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_comprimento_plastificado` vira 1 m (maior que meia viga = da face ao eixo); valor dado no projeto continua
+    valendo. A ponta de 0,01 cm do TQS tem o próprio teste (test_grelha_plastificacao_d377)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_comprimento_plastificado" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=1.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def vigas_sem_mesa_na_nervurada(monkeypatch):
+    """D-1056: os oráculos escritos antes da mesa da capa (viga ao lado de nervurada ou treliçada retangular) usam esta
+    fixture (`pytestmark`), sem mudar o oráculo: o padrão de `portico_mesa_capa_nervurada` vira 0 (valor dado no
+    projeto continua valendo). A mesa da capa tem o próprio teste (test_mesa_nervurada_d1056)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "portico_mesa_capa_nervurada" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def trelicada_antes_da_s5d3(monkeypatch):
+    """S.5d3 (D-190): os oráculos da treliçada escritos antes da rodada do TQS usam esta fixture (`pytestmark`), sem
+    mudar o oráculo: os padrões voltam às hipóteses antigas da D-190 (transversais da capa, alma trapezoidal, torção da
+    vigota ÷ 200, ponta da vigota pela regra geral do G12). Valor dado no projeto continua valendo. A regra nova tem o
+    próprio teste (test_grelha_trelicada_s5d3)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+    antigos = {"grelha_trelicada_transversais": 1.0, "grelha_trelicada_alma_retangular": 0.0,
+               "grelha_divisor_torcao_trelicadas": 200.0, "grelha_comprimento_plastificado_trelicada": 0.0}
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave in antigos and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=antigos[chave])
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def bordas_antes_da_s5d5(monkeypatch):
+    """S.5d5 (D-1058): os oráculos da treliçada escritos antes das sondas de borda do TQS usam esta fixture
+    (`pytestmark`), sem mudar o oráculo: sem a transversal de borda da treliçada e com a faixa de borda dividida a
+    cada meio intereixo (f = 0,5 da S.5d4). Valor dado no projeto continua valendo. A regra nova tem o próprio teste
+    (test_grelha_bordas_s5d5)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+    antigos = {"grelha_trelicada_transversal_borda": 0.0, "grelha_trelicada_largura_faixa_borda": 0.5}
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave in antigos and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=antigos[chave])
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def rho_da_puncao_pela_minima(monkeypatch):
+    """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela
+    17.3 (D-490). Os testes com eles usam esta fixture, sem mudar o oráculo: o padrão de `puncao_rho_pelas_barras` vira
+    «Não» (valor dado no projeto continua valendo)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "puncao_rho_pelas_barras" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=False)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

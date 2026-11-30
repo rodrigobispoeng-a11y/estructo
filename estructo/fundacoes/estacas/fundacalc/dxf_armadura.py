@@ -30,16 +30,30 @@ ESCALAS = (25, 50, 75)  # escalas de impressão oferecidas (1/25, 1/50, 1/75)
 ESCALA_PADRAO = 50
 ALT_TEXTO = 2.5        # alturas em mm de papel
 ALT_TITULO = 4.0
+Y_TOPO_ARMADURA = -45.0     # mm de papel: o topo da armadura (arranque) na elevação; o nível do fundo do bloco/viga fica
+                            # `arranque` abaixo (Estructo, P.6h3: a cortina alinha o corte típico por esse nível)
 ALT_COTA = 2.2         # texto das cotas, igual aos demais textos de 2,2 mm
 D_SECAO = 40.0         # diâmetro da seção transversal desenhada (mm de papel)
 ARRANQUE_PHI = 40      # arranque para o bloco: 40·φl
 X_ALTURA = 80.0        # cm: altura vencida pela diagonal do enrijecedor
 X_PERNA = 20.0         # cm: pernas do enrijecedor soldadas nas barras
+X_L_MIN = 400.0        # cm: estaca mais curta que isso fica sem enrijecedor em X (regra do escritório, Eng.
+                       # Rodrigo em 24/11/2026)
 CONE = 100.0          # cm: cone (afunilamento) da ponta da armadura (hélice contínua)
 PHI_ANEL = 8.0         # mm: estribo final N4 (anel na ponta do cone)
 COTA = "FUNDACALC"     # estilo de cota
 ESTILO = "Standard"     # estilo de texto padrão do AutoCAD
 FERRO = "FERRO"        # layer das barras (cor 160 do AutoCAD)
+APP_CONJUNTO = "ESTRUCTO"   # XDATA: o conjunto do ferro («N1») de cada entidade
+
+
+def conjunto_da(e) -> str:
+    """A chave do conjunto gravada na entidade (`_Folha.conjunto`), ou ""."""
+    try:
+        return str(e.get_xdata(APP_CONJUNTO)[0].value) if e.has_xdata(APP_CONJUNTO) else ""
+    except Exception:  # noqa: BLE001 — entidade sem suporte a XDATA
+        return ""
+
 TEXTO = "TEXTARM"      # textos e linhas das tabelas (cor 50)
 TITULOS = "TÍTULOS"    # títulos (cor 124)
 ALERTA = "ALERTA"      # tarja «VERIFICAR DIMENSIONAMENTO!» sobre a tabela de aço (cor 1, vermelho)
@@ -122,7 +136,7 @@ def detalhe(res: calc.Resultado, ra: arm.ResultadoArmadura) -> Detalhe:
     r_ponta = round(0.6 * r_bar, 1)
     n_est = int((comp - cone) // a.s_cm) + 1 if a.s_cm > 0 else 0  # fora do bloco
     c_est = round(2 * math.pi * r_est)
-    n_x = 0 if comp < 150 else max(1 if comp < 300 else 2, round(comp / 450))
+    n_x = 0 if comp < 150 or L < X_L_MIN else max(1 if comp < 300 else 2, round(comp / 450))
     c_x = round(2 * X_PERNA + math.hypot(X_ALTURA, 2 * r_bar))
     util, vao = total - cone, X_ALTURA + 2 * X_PERNA
     lo, hi = arranque + 50 + vao / 2, util - vao / 2
@@ -199,31 +213,56 @@ class _Folha:
             # linhas e texto da cota na cor da layer COTAS (3) também dentro do bloco da cota
             "dimclrd": CAMADAS["COTAS"], "dimclre": CAMADAS["COTAS"], "dimclrt": CAMADAS["COTAS"]})
         self.msp = self.doc.modelspace()
+        # o ferro como conjunto (pedido do Eng. Rodrigo de 23/11/2026): a entidade desenhada com `conjunto` ligado
+        # («N1») leva a chave no XDATA do app ESTRUCTO; o Estructo lê a chave ao importar o detalhe (`conjunto_da`)
+        self.conjunto = ""
+        self.doc.appids.add(APP_CONJUNTO)
+
+    def _x(self, e):
+        if self.conjunto:
+            e.set_xdata(APP_CONJUNTO, [(1000, self.conjunto)])
+        return e
 
     # As coordenadas recebidas são em mm de papel; no arquivo, em cm (× k).
     def _p(self, p):
         return (p[0] * self.k, p[1] * self.k)
 
     def linha(self, p1, p2, camada="CONTORNO") -> None:
-        self.msp.add_line(self._p(p1), self._p(p2), dxfattribs={"layer": camada})
+        self._x(self.msp.add_line(self._p(p1), self._p(p2), dxfattribs={"layer": camada}))
 
     def poli(self, pontos, camada="CONTORNO", fechada=False) -> None:
-        self.msp.add_lwpolyline([self._p(p) for p in pontos], close=fechada,
-                                dxfattribs={"layer": camada})
+        self._x(self.msp.add_lwpolyline([self._p(p) for p in pontos], close=fechada,
+                                        dxfattribs={"layer": camada}))
 
     def circulo(self, c, r, camada="CONTORNO") -> None:
-        self.msp.add_circle(self._p(c), r * self.k, dxfattribs={"layer": camada})
+        self._x(self.msp.add_circle(self._p(c), r * self.k, dxfattribs={"layer": camada}))
 
     def ponto_cheio(self, c, r, camada=FERRO) -> None:
-        h = self.msp.add_hatch(color=256, dxfattribs={"layer": camada})
+        h = self._x(self.msp.add_hatch(color=256, dxfattribs={"layer": camada}))
         h.paths.add_edge_path().add_arc(self._p(c), r * self.k, 0, 360)
         self.circulo(c, r, camada)
 
     def texto(self, s, p, alt=ALT_TEXTO, alinh=TextEntityAlignment.LEFT, rot=0.0,
               camada=TEXTO) -> None:
-        t = self.msp.add_text(s, height=alt * self.k, rotation=rot,
-                              dxfattribs={"layer": camada, "style": ESTILO})
+        t = self._x(self.msp.add_text(s, height=alt * self.k, rotation=rot,
+                                      dxfattribs={"layer": camada, "style": ESTILO}))
         t.set_placement(self._p(p), align=alinh)
+        if alinh != TextEntityAlignment.LEFT:
+            # o ezdxf grava insert = ponto de alinhamento; o AutoCAD usa o ponto de alinhamento, mas quem lê só o
+            # insert (o importador de detalhes do Estructo) punha todo texto como alinhado à esquerda. Grava o insert
+            # (início da linha de base) pela largura da fonte Romans (pedido do Eng. Rodrigo de 27/11/2026)
+            from estructo.desenho.fonte_romans import largura_do_texto
+            h = alt * self.k
+            w = largura_do_texto(s, h)
+            nome = alinh.name
+            fx = 0.0 if nome.endswith("LEFT") else (1.0 if nome.endswith("RIGHT") else 0.5)
+            fy = 0.0 if nome.startswith(("BOTTOM", "LEFT", "CENTER", "RIGHT")) else (
+                1.0 if nome.startswith("TOP") else 0.5)
+            ang = math.radians(rot)
+            dxw, dyh = -fx * w, -fy * h
+            x0, y0 = self._p(p)
+            t.dxf.insert = (x0 + dxw * math.cos(ang) - dyh * math.sin(ang),
+                            y0 + dxw * math.sin(ang) + dyh * math.cos(ang))
 
     def cota(self, p1, p2, base, texto, vertical=False, camada="COTAS", pos_texto=None) -> None:
         """Cota linear; `pos_texto` (mm de papel) tira o texto de entre as linhas de chamada."""
@@ -233,6 +272,7 @@ class _Folha:
                                       angle=90 if vertical else 0, text=texto,
                                       location=self._p(pos_texto) if pos_texto else None,
                                       dimstyle=COTA, dxfattribs={"layer": camada})
+        self._x(dim.dimension)
         dim.render()
 
     def hachura(self, pontos, padrao="EARTH", escala=0.5, angulo=45.0,
@@ -243,24 +283,37 @@ class _Folha:
         h.set_pattern_fill(padrao, color=256, angle=angulo, scale=escala * self.k)
         h.paths.add_polyline_path([self._p(p) for p in pontos], is_closed=True)
 
-    def nivel(self, x, y, rotulo: str, x_texto: float, cota_m: float) -> None:
+    def nivel(self, x, y, rotulo: str, x_texto: float, cota_m: float, abaixo: bool = False) -> None:
         """Linha de nível tracejada de x_texto a x; o rótulo em duas linhas fica sobre um traço
         que termina no lado de cima do triângulo, com o vértice tocando o nível, e o valor do
-        nível (m) logo depois do triângulo."""
+        nível (m) logo depois do triângulo. `abaixo`: o mesmo espelhado sob a linha (para um nível
+        logo abaixo de outro, como a ponta da estaca 5 cm abaixo do término da armadura, D-780)."""
         self.linha((x_texto, y), (x, y), "EIXOS")
         xt = x_texto + 25                 # triângulo depois do texto, como na referência
-        self.poli([(x_texto, y + 2.2), (xt + 1.6, y + 2.2), (xt, y), (xt - 1.6, y + 2.2)],
+        sg = -1.0 if abaixo else 1.0
+        self.poli([(x_texto, y + sg * 2.2), (xt + 1.6, y + sg * 2.2), (xt, y), (xt - 1.6, y + sg * 2.2)],
                   TEXTO)
         linhas = rotulo.split("\n")
         for k, s in enumerate(linhas):
-            self.texto(s, (x_texto, y + 3 + (len(linhas) - 1 - k) * 3.6), 2.2)
+            # base a 2,0 mm acima do traço (y + 2,2): o texto não encosta no traço nem na linha
+            # de nível (pedido do Eng. Rodrigo de 27/11/2026)
+            if abaixo:
+                self.texto(s, (x_texto, y - 6.4 - k * 3.6), 2.2)
+            else:
+                self.texto(s, (x_texto, y + 4.2 + (len(linhas) - 1 - k) * 3.6), 2.2)
         valor = f"{cota_m:+.2f}".replace(".", ",").replace("-0,00", "+0,00")
-        self.texto(f"{valor}m", (xt + 2.6, y + 0.8), 2.2, TextEntityAlignment.BOTTOM_LEFT)
+        if abaixo:
+            self.texto(f"{valor}m", (xt + 2.6, y - 0.8), 2.2, TextEntityAlignment.TOP_LEFT)
+        else:
+            self.texto(f"{valor}m", (xt + 2.6, y + 0.8), 2.2, TextEntityAlignment.BOTTOM_LEFT)
 
     def bytes(self) -> bytes:
         saida = io.StringIO()
         self.doc.write(saida)
         return saida.getvalue().encode(self.doc.output_encoding)
+
+
+ALTURA_ROTULO_NIVEL = 11.0          # mm no papel: do nível ao topo do rótulo de duas linhas (4,2 + 3,6 + 2,2)
 
 
 def volume_concreto(res: calc.Resultado) -> float:
@@ -273,13 +326,18 @@ def volume_concreto(res: calc.Resultado) -> float:
 
 def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros,
               qtd_estacas: int = 1, obra: str = "", escala: int = ESCALA_PADRAO,
-              com_tabelas: bool = True) -> bytes:
+              com_tabelas: bool = True, apoio: str = "BLOCO",
+              cota_topo: float = 0.0, titulos: bool = True) -> bytes:
     """DXF da armação da estaca verificada em `ra` (resultado de armadura.verificar), com a
     disposição da prancha de referência: níveis, seção e estribo à esquerda; elevação com
     hachura de solo; chamadas, enrijecedor e observações à direita; ponta e anéis embaixo.
 
     Estructo (Q.9g2): `com_tabelas=False` deixa de fora a tabela e o resumo de aço (no Estructo a tabela de ferros é
-    a geral da folha, pelo módulo único `desenho.tabela_aco`); o resto do desenho não muda."""
+    a geral da folha, pelo módulo único `desenho.tabela_aco`); o resto do desenho não muda.
+
+    Estructo (P.6h3, cortina de estacas): `titulos=False` deixa de fora o cabeçalho («ARMAÇÃO DAS ESTACAS…», a linha do
+    FundaCalc e o bloco «ESTACAS Ø / ESCALA / x»); quem chama põe o título no padrão dos outros detalhes da prancha
+    (pedido do Eng. Rodrigo, 27/11/2026: «compatibilize os tamanhos de texto dos títulos»)."""
     if not ra.aplicavel:
         raise ValueError(ra.motivo or "Estaca sem armadura a detalhar.")
     qtd_estacas = max(int(qtd_estacas), 1)
@@ -298,7 +356,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     meia = dt.d / 2 * fx
     xc = 150.0
     xe, xd = xc - meia, xc + meia
-    y_ct = -45.0                          # topo da armadura (arranque)
+    y_ct = Y_TOPO_ARMADURA                # topo da armadura (arranque)
     y0 = y_ct - dt.arranque * fy          # fundo do bloco
     y_cb = y0 - dt.comp * fy              # término da armadura
     y_cone = y_cb + dt.cone * fy          # início do cone
@@ -309,14 +367,15 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
 
     # ------------------------------------------------------------ título
     nome_tipo = pm.NOME_TIPO[res.estaca.tipo].upper()
-    f.texto(f"ARMAÇÃO DAS ESTACAS TIPO {nome_tipo}", (xc, 14), ALT_TITULO, A.MIDDLE_CENTER,
-            camada=TITULOS)
-    info = f"FundaCalc v{pm.VERSAO} - {date.today():%d/%m/%Y}"
-    f.texto((f"OBRA: {obra.upper()} - " if obra.strip() else "") + info, (xc, 8.5), 2.0,
-            A.MIDDLE_CENTER)
-    f.texto(f"ESTACAS Ø{_n(dt.d)}", (xe - solo, -18), 4.0, A.MIDDLE_LEFT, camada=TITULOS)
-    f.texto(f"ESCALA 1/{escala}", (xe - solo, -23), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
-    f.texto(f"x{qtd_estacas}", (xe - solo, -27.5), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
+    if titulos:
+        f.texto(f"ARMAÇÃO DAS ESTACAS TIPO {nome_tipo}", (xc, 14), ALT_TITULO, A.MIDDLE_CENTER,
+                camada=TITULOS)
+        info = f"FundaCalc v{pm.VERSAO} - {date.today():%d/%m/%Y}"
+        f.texto((f"OBRA: {obra.upper()} - " if obra.strip() else "") + info, (xc, 8.5), 2.0,
+                A.MIDDLE_CENTER)
+        f.texto(f"ESTACAS Ø{_n(dt.d)}", (xe - solo, -18), 4.0, A.MIDDLE_LEFT, camada=TITULOS)
+        f.texto(f"ESCALA 1/{escala}", (xe - solo, -23), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
+        f.texto(f"x{qtd_estacas}", (xe - solo, -27.5), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
 
     # ------------------------------------------------------------ fuste, solo e níveis
     if interrompe:                        # trecho longo de concreto simples interrompido
@@ -344,23 +403,29 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     # em xe - solo - 24: largura do bloco + folga para o texto da barra
     largura_esq = max(27.0 + 14, 14 + max(dt.d * fx / 2 + 3, 13))   # 14: valor do nível
     x_niv = xe - solo - 31 - largura_esq
-    f.nivel(xd + solo + 8, y0, "NÍVEL FUNDO\nDO BLOCO", x_niv, 0.0)
+    rotulo_topo = "NÍVEL FUNDO\nDO BLOCO" if apoio == "BLOCO" else f"NÍVEL FUNDO\nDA {apoio}"
+    f.nivel(xd + solo + 8, y0, rotulo_topo, x_niv, cota_topo)
     if resto > 1e-6:
-        f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, -dt.comp / 100)
-    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, -dt.L / 100)
+        f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, cota_topo - dt.comp / 100)
+    # ponta logo abaixo do término (armadura até o cobrimento da ponta, D-780): o rótulo da ponta vai sob a linha
+    ponta_abaixo = resto > 1e-6 and y_cb - y_pb < ALTURA_ROTULO_NIVEL
+    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100, abaixo=ponta_abaixo)
 
     # ------------------------------------------------------------ armação na elevação
     xs = sorted({round(dt.r_bar * math.cos(2 * math.pi * i / a.n_barras - math.pi / 2), 4)
                  for i in range(a.n_barras)})
+    f.conjunto = "N2"
     for x in xs:
         pts = [(xc + x * fx, y_ct), (xc + x * fx, y_cone)]
         if dt.cone:
             pts.append((xc + x * dt.r_ponta / dt.r_bar * fx, y_cb))
         f.poli(pts, FERRO)
     # estribos em escala, do fundo do bloco para baixo (nenhum no trecho embutido no bloco)
+    f.conjunto = "N1"
     for k in range(dt.n_estribos):
         y = y0 - k * a.s_cm * fy
         f.linha((xc - dt.r_est * fx, y), (xc + dt.r_est * fx, y), FERRO)
+    f.conjunto = "N3"
     # enrijecedores em X, com pontos de solda nas barras externas
     xl, xr = xc + xs[0] * fx, xc + xs[-1] * fx
     h, pe = X_ALTURA / 2 * fy, X_PERNA * fy
@@ -373,13 +438,16 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
             f.ponto_cheio((xl, y), r_solda)
             f.ponto_cheio((xr, y), r_solda)
     # cone: estribos N5 (comprimento variável) no mesmo espaçamento e o estribo final N4
+    f.conjunto = "N5"
     for z in dt.z_cone:
         r = dt.r_est_em(z)
         f.linha((xc - r * fx, y0 - z * fy), (xc + r * fx, y0 - z * fy), FERRO)
     z_n5 = dt.z_cone[len(dt.z_cone) // 2] if dt.z_cone else dt.comp - dt.cone / 2
     y_n5, y_n4 = y0 - z_n5 * fy, y_cb + 0.6
+    f.conjunto = "N4"
     if dt.cone:
         f.linha((xc - dt.r_ponta * fx, y_n4), (xc + dt.r_ponta * fx, y_n4), FERRO)
+    f.conjunto = ""
     # espaçadores tipo rolete nos níveis dos enrijecedores
     r_esp = a.cobrimento_cm / 2 * fx
     niveis_esp = [y_ct - yx * fy for yx in dt.y_x] or [(y0 + y_cone) / 2]
@@ -406,12 +474,22 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     if dt.z_cone:
         faixas.append((y_cone, y_cb, f"N5 {len(dt.z_cone)} C/{_n(a.s_cm)}", 2.2))
     for ya, yb, txt, alt in faixas:
+        f.conjunto = txt.split()[0]
         f.linha((x2, ya), (x2, yb), "COTAS_N1")
         for y in (ya, yb):
             f.linha((x2 - 0.8, y - 0.8), (x2 + 0.8, y + 0.8), "COTAS_N1")
             f.linha((x2 - 1.5, y), (x2 + 1.5, y), "COTAS_N1")
-        f.texto(txt, (x2 - 0.8, (ya + yb) / 2), alt, A.BOTTOM_CENTER, 90, "COTAS_N1")
+        from estructo.desenho.fonte_romans import largura_do_texto
+        if largura_do_texto(txt, alt) > abs(ya - yb) - 2.0:
+            # faixa curta (cone): «N5 13» à esquerda da linha e «C/7,5» à direita, para não passar dos tiques
+            # da faixa nem encostar no comprimento da barra N2 (27/11/2026)
+            l1, l2 = txt.rsplit(" ", 1)
+            f.texto(l1, (x2 - 0.8, (ya + yb) / 2), alt, A.BOTTOM_CENTER, 90, "COTAS_N1")
+            f.texto(l2, (x2 + 0.8, (ya + yb) / 2), alt, A.TOP_CENTER, 90, "COTAS_N1")
+        else:
+            f.texto(txt, (x2 - 0.8, (ya + yb) / 2), alt, A.BOTTOM_CENTER, 90, "COTAS_N1")
     # barra N2 fora do gabarito: texto da posição sobre a barra e trechos ao lado
+    f.conjunto = "N2"
     x3 = x2 - 11
     dobra = (dt.r_bar - dt.r_ponta) * fx if dt.cone else 0.0
     f.poli([(x3, y_ct), (x3, y_cone), (x3 + dobra, y_cb)], FERRO)
@@ -424,17 +502,22 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     for y, dxk in ((y_ct, 0.0), (y_cone, 0.0), (y_cb, dobra)):
         f.linha((x3 + dxk - 1.2, y), (x3 + dxk + 1.2, y), "COTAS")
     # à direita: arranque para o bloco
+    f.conjunto = ""
     xa = xd + solo + 3
     f.cota((xd, y_ct), (xd, y0), (xa, 0), _n(dt.arranque), vertical=True)
-    f.texto("ARRANQUE", (xa + 4.5, (y_ct + y0) / 2), 2.2, A.MIDDLE_CENTER, 90)
-    f.texto(f"40Ø = {_n(dt.arranque)}", (xa + 7.5, (y_ct + y0) / 2), 2.2, A.MIDDLE_CENTER, 90)
+    # os dois textos começam 1,5 mm acima do nível do fundo do apoio, para não cruzar a linha de nível quando
+    # o arranque é mais curto que o texto (27/11/2026)
+    f.texto("ARRANQUE", (xa + 4.5, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
+    f.texto(f"40Ø = {_n(dt.arranque)}", (xa + 7.5, y0 + 1.5), 2.2, A.MIDDLE_LEFT, 90)
 
     # ------------------------------------------------------------ chamadas à direita
     x_ch = xd + solo + 4
 
     def chamada(p, y_txt, txt):
+        f.conjunto = txt
         f.linha(p, (x_ch, y_txt), TEXTO)
         f.texto(txt, (x_ch + 0.6, y_txt), 2.2, A.MIDDLE_LEFT)
+        f.conjunto = ""
 
     for yx in dt.y_x:
         ym = y_ct - yx * fy
@@ -466,39 +549,57 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     topo = y0 - 4
     rotulos = sorted([y_cb] * (resto > 1e-6) + [y_pb], reverse=True)
     for y_rot in rotulos:
-        if topo - alto < y_rot + 11 and topo > y_rot - 3:
-            topo = y_rot - 4
+        sob = ALTURA_ROTULO_NIVEL if (ponta_abaixo and y_rot == y_pb) else 0.0   # rótulo da ponta sob a linha
+        if topo - alto < y_rot + 11 and topo > y_rot - 3 - sob:
+            topo = y_rot - 4 - sob
     cx, cy = x_niv + 14, topo - 10 - ds / 2
     f.circulo((cx, cy), ds / 2)
+    f.conjunto = "N1"
     f.circulo((cx, cy), dt.r_est * sc, FERRO)
     rb = max(a.phi_l_mm / 20 * sc, 0.45)
+    f.conjunto = "N2"
     for i in range(a.n_barras):
         ang = 2 * math.pi * i / a.n_barras - math.pi / 2
         f.ponto_cheio((cx + dt.r_bar * sc * math.cos(ang), cy + dt.r_bar * sc * math.sin(ang)),
                       rb)
+    f.conjunto = ""
     xa_, xb_ = cx - ds / 2, cx + ds / 2
     xia, xib = cx - dt.r_est * sc, cx + dt.r_est * sc
-    # cobrimentos com o texto do lado de fora, para não encostar no diâmetro interno
+    # cobrimentos: a cota sem texto e o valor escrito fora das linhas de chamada, à esquerda
+    # e à direita, para não sobrepor o diâmetro interno em nenhuma escala (pedido do Eng.
+    # Rodrigo de 27/11/2026: «4,5» sobre o «50» na seção ø60 a 1:50)
     y_c = cy + ds / 2 + 3
-    f.cota((xa_, cy), (xia, cy), (0, y_c), _n(a.cobrimento_cm), pos_texto=(xa_ - 3, y_c + 1.6))
     f.cota((xia, cy), (xib, cy), (0, y_c), _n(round(2 * dt.r_est)))
-    f.cota((xib, cy), (xb_, cy), (0, y_c), _n(a.cobrimento_cm), pos_texto=(xb_ + 3, y_c + 1.6))
-    f.cota((xa_, cy), (xb_, cy), (0, cy + ds / 2 + 8), _n(dt.d))
-    # legenda da armadura longitudinal: a barra vista na seção (ponto cheio) e o texto ao lado
+    for x0, x1 in ((xa_, xia), (xib, xb_)):   # cotas de cobrimento sem texto, no estilo COTA
+        f.linha((x0, y_c), (x1, y_c), "COTAS")
+        for x in (x0, x1):
+            f.linha((x, cy + 0.8), (x, y_c + 1.0), "COTAS")              # dimexo / dimexe
+            f.linha((x - 0.75, y_c - 0.75), (x + 0.75, y_c + 0.75), "COTAS")  # tique 1,5 mm
+    f.texto(_n(a.cobrimento_cm), (xa_ - 2.0, y_c + 0.8), ALT_COTA, A.BOTTOM_RIGHT, camada="COTAS")
+    f.texto(_n(a.cobrimento_cm), (xb_ + 2.0, y_c + 0.8), ALT_COTA, A.BOTTOM_LEFT, camada="COTAS")
+    f.cota((xa_, cy), (xb_, cy), (0, cy + ds / 2 + 9), _n(dt.d))
+    # legenda da armadura longitudinal: a barra vista na seção (ponto cheio) colada ao texto,
+    # o conjunto centrado sob a seção (o ponto ficava solto, longe do texto: pedido do Eng.
+    # Rodrigo de 27/11/2026); largura do texto pela fonte Romans (≈ 0,75·h por caractere)
     rot_n2 = f"{a.n_barras} N2 Ø {phi_l}"
-    x_n2 = cx - (len(rot_n2) * 2.2 * 0.9 + 2 * rb + 1.5) / 2
+    larg = len(rot_n2) * 2.2 * 0.75 + 2 * rb + 1.0
+    x_n2 = cx - larg / 2
+    f.conjunto = "N2"
     f.ponto_cheio((x_n2 + rb, cy - ds / 2 - 3.5), rb)
-    f.texto(rot_n2, (x_n2 + 2 * rb + 1.5, cy - ds / 2 - 3.5), 2.2, A.MIDDLE_LEFT)
+    f.texto(rot_n2, (x_n2 + 2 * rb + 1.0, cy - ds / 2 - 3.5), 2.2, A.MIDDLE_LEFT)
     ce = cy - ds / 2 - 7 - re_s
+    f.conjunto = "N1"
     f.circulo((cx, ce), re_s, FERRO)
     f.texto(f"{dt.n_estribos} N1 Ø {phi_t}", (cx, ce - re_s - 3), 2.2, A.MIDDLE_CENTER)
     f.texto(f"C/{_n(a.s_cm)} C={_n(dt.c_estribo)}", (cx, ce - re_s - 6.5), 2.2,
             A.MIDDLE_CENTER)
+    f.conjunto = ""
 
     # ------------------------------------------------------------ enrijecedor e notas à direita
     xr0 = x_ch + 16
     y_en = y_esp - 12
     if dt.n_x:
+        f.conjunto = "N3"
         f.texto("ENRIJECEDOR", (xr0 + 20, y_en), 2.2, A.MIDDLE_CENTER)
         f.texto(f"Ø{phi_l}-{aco} SOLDADO", (xr0 + 20, y_en - 3.5), 2.2, A.MIDDLE_CENTER)
         f.texto("NA ARMAÇÃO PRINCIPAL", (xr0 + 20, y_en - 7), 2.2, A.MIDDLE_CENTER)
@@ -510,14 +611,20 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
         f.poli([(ex + w, ey + hh + pe), (ex + w, ey + hh), (ex, ey - hh), (ex, ey - hh - pe)],
                FERRO)
         f.texto(_n(X_PERNA), (ex - 1, ey + hh + pe / 2), 2.0, A.BOTTOM_CENTER, 90)
-        f.texto(_n(X_PERNA), (ex + w + 1, ey - hh - pe / 2), 2.0, A.TOP_CENTER, 90)
-        ang = math.degrees(math.atan2(2 * hh, w))
+        # textos afastados 1 mm dos ferros (pedido do Eng. Rodrigo de 27/11/2026): a perna da
+        # direita com o pé do texto a 1 mm + altura do texto da barra; a diagonal com o texto
+        # deslocado na normal à barra, do lado de cima
+        f.texto(_n(X_PERNA), (ex + w + 1 + 2.0, ey - hh - pe / 2), 2.0, A.BOTTOM_CENTER, 90)
+        ang_r = math.atan2(2 * hh, w)
+        ang = math.degrees(ang_r)
+        px, py = ex + w * 0.75, ey - hh + 0.75 * 2 * hh
         f.texto(_n(round(math.hypot(X_ALTURA, 2 * dt.r_bar))),
-                (ex + w * 0.75 + 0.8, ey + hh * 0.5), 2.0, A.BOTTOM_CENTER, ang)
+                (px - 1.0 * math.sin(ang_r), py + 1.0 * math.cos(ang_r)), 2.0, A.BOTTOM_CENTER, ang)
         f.texto(f"{dt.n_x}x2 N3 Ø {phi_l}", (xr0 + 13, ey - hh - pe - 3.5), 2.2,
                 A.MIDDLE_CENTER)
         f.texto(f"C={_n(dt.c_x)}", (xr0 + 13, ey - hh - pe - 7), 2.2, A.MIDDLE_CENTER)
         y_not = ey - hh - pe - 15
+        f.conjunto = ""
     else:
         y_not = y_en
     notas = [f"CONCRETO fck > {_n(ra.fck)} MPa"]
@@ -529,7 +636,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     notas += ["", "ESTRIBOS NORMAIS OU HELICOIDAIS", "AMARRADOS NA ARMADURA",
               "LONGITUDINAL.  PERMITIDO", "FECHAMENTO DO ESTRIBO POR", "TRASPASSE SOLDADO",
               "", f"COBRIMENTO NOMINAL {_n(a.cobrimento_cm)} cm",
-              f"ARRANQUE 40Ø = {_n(dt.arranque)} cm NO BLOCO",
+              f"ARRANQUE 40Ø = {_n(dt.arranque)} cm " + ("NO BLOCO" if apoio == "BLOCO" else f"NA {apoio}"),
                             "COTAS EM cm, SEM GANCHOS E TRASPASSES"]
     for k, s in enumerate(notas):
         if s:
@@ -541,14 +648,16 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.circulo((xc, yp), ds / 2)
     if dt.cone:
         dp = 2 * dt.r_ponta * sc
+        f.conjunto = "N2"                     # a gaiola na ponta: as barras N2 cortadas
         f.circulo((xc, yp), dp / 2, FERRO)
         for i in range(a.n_barras):
             ang = 2 * math.pi * i / a.n_barras - math.pi / 2
             f.ponto_cheio((xc + dt.r_ponta * sc * math.cos(ang),
                            yp + dt.r_ponta * sc * math.sin(ang)), rb)
-        f.cota((xc - dp / 2, yp), (xc + dp / 2, yp), (0, yp - ds / 2 - 3),
+        f.conjunto = ""
+        f.cota((xc - dp / 2, yp), (xc + dp / 2, yp), (0, yp - ds / 2 - 4.5),
                _n(round(2 * dt.r_ponta)))
-        f.cota((xc - ds / 2, yp), (xc + ds / 2, yp), (0, yp - ds / 2 - 8), _n(dt.d))
+        f.cota((xc - ds / 2, yp), (xc + ds / 2, yp), (0, yp - ds / 2 - 10), _n(dt.d))
         # estribo final N4 (por dentro das barras) e estribos N5 do cone, no diâmetro real
         xk = xc + ds / 2
         detalhes = [("4", [_r_anel(dt.r_ponta, a)], f"1 N4 Ø {_n(PHI_ANEL)}")]
@@ -556,6 +665,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
             detalhes.append(("5", [dt.r_est_em(dt.z_cone[0])], f"{len(dt.z_cone)} N5 Ø {phi_t}"))
         for n, raios, rotulo in detalhes:
             p, rk = por[n], raios[0] * sc
+            f.conjunto = f"N{n}"
             xk += max(rk + 6, 13)
             for r in raios:
                 f.circulo((xk, yp), r * sc, FERRO)
@@ -563,6 +673,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
             f.texto("C=VAR" if p.variavel else f"C={_n(p.unit_cm)}", (xk, yp - rk - 6.5), 2.2,
                     A.MIDDLE_CENTER)
             xk += max(rk, 13)
+            f.conjunto = ""
     else:
         f.cota((xc - ds / 2, yp), (xc + ds / 2, yp), (0, yp - ds / 2 - 4), _n(dt.d))
 

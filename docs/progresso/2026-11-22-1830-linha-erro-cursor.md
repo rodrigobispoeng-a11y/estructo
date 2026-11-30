@@ -9,3 +9,5 @@ ponta no cursor, acompanhando o mouse. A linha sobrevive ao redesenho e some no 
 (`planta/vista.py`: `apontar_erro`, `ponto_do_erro`, `soltar_erro`; janela principal: `_apontar_erro`).
 
 Testes: `tests/test_marcadores_consistencia.py::test_linha_do_erro_presa_ao_cursor`.
+
+30/11/2026: conflito com a main resolvido. A linha elástica do erro já entrou na main pela consistência (#579, 23/11); deste PR fica só o aviso da Central com ponto ligando a mesma linha (`ir_para_aviso`), com teste em `tests/test_consistencia_linha_elastica_23_11.py`.

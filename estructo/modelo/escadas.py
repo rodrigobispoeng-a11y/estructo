@@ -482,9 +482,9 @@ def desnivel_da_planta_abaixo(edificio, pavimento_id: str) -> float:
     if pav is None:
         raise ValueError(f"planta {pavimento_id} não existe")
     if isinstance(pav.repeticoes, int) and pav.repeticoes > 1:
-        return float(pav.altura)
+        return float(pav.pe_direito)
     abaixo = [i.cota for i in edificio.instancias() if i.cota < pav.cota - 1e-9]
-    return float(pav.cota - max(abaixo)) if abaixo else float(pav.altura)
+    return float(pav.cota - max(abaixo)) if abaixo else float(pav.pe_direito)
 
 
 def parametros_por_dois_pontos(edificio, pavimento_id: str, pe, topo, espelho_alvo: float = ESPELHO_ALVO) -> dict:

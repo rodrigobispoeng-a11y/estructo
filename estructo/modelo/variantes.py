@@ -80,12 +80,13 @@ def tornar_principal(projeto, variante) -> None:
 # --- comparação ---------------------------------------------------------------------------------------------------
 
 def _sem_ids(valor):
-    """O conteúdo sem os ids (novos na cópia) e sem as referências por id: o que fica é o que se vê no projeto."""
+    """O conteúdo sem os ids (novos na cópia) e sem as referências por id: o que fica é o que se vê no projeto. As vigas
+    do contorno da laje também são ids (a laje dividida por viga, D-510, as preenche)."""
     if dataclasses.is_dataclass(valor) and not isinstance(valor, type):
         valor = {f.name: getattr(valor, f.name) for f in dataclasses.fields(valor)}
     if isinstance(valor, dict):
         return {k: _sem_ids(v) for k, v in valor.items()
-                if not (k == "id" or k.endswith("_id") or k.endswith("_ids") or k in ("alvo", "religar"))}
+                if not (k == "id" or k.endswith("_id") or k.endswith("_ids") or k in ("alvo", "religar", "vigas_contorno"))}
     if isinstance(valor, (list, tuple)):
         return [_sem_ids(v) for v in valor]
     if isinstance(valor, float):
@@ -121,7 +122,8 @@ def _comparar_lista(rotulo: str, a, b, saida: list[str], onde: str = "") -> None
 ROTULOS = {"b": "a largura b", "h": "a altura h", "x": "a posição x", "y": "a posição y", "angulo": "o ângulo",
            "pontos": "a geometria", "espessura": "a espessura", "lances": "as seções", "cargas": "as cargas",
            "fck": "o fck", "fck_pilares": "o fck dos pilares", "fck_fundacoes": "o fck das fundações",
-           "cota": "a cota", "altura": "o pé-direito", "tipo": "o tipo", "repeticoes": "as repetições",
+           "fck_protendidos": "o fck dos protendidos", "protendido": "a marca de protendido",
+           "cota": "a cota", "pe_direito": "o pé-direito", "altura": "a altura", "tipo": "o tipo", "repeticoes": "as repetições",
            "uso": "o uso", "fundacao": "a fundação", "modelo_estrutural": "o modelo estrutural", "norma": "a norma",
            "caa": "a CAA", "controle_rigoroso": "o controle rigoroso", "cobrimentos_usuario": "os cobrimentos",
            "vento": "o vento", "empuxo": "o empuxo"}
@@ -129,9 +131,9 @@ ROTULOS = {"b": "a largura b", "h": "a altura h", "x": "a posição x", "y": "a 
 LISTAS_DO_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Abertura"), ("escadas", "Escada"),
                        ("blocos", "Bloco"), ("sapatas", "Sapata"), ("vigas_alavanca", "Viga alavanca"),
                        ("muros", "Muro"), ("cortinas", "Cortina de estacas"), ("sondagens", "Sondagem"), ("furos_viga", "Furo em viga"))
-CAMPOS_DO_EDIFICIO = ("uso", "fundacao", "modelo_estrutural", "norma", "fck", "fck_pilares", "fck_fundacoes", "caa",
+CAMPOS_DO_EDIFICIO = ("uso", "fundacao", "modelo_estrutural", "norma", "fck", "fck_pilares", "fck_fundacoes", "fck_protendidos", "caa",
                       "controle_rigoroso", "cobrimentos_usuario", "vento", "empuxo")
-CAMPOS_DO_PAVIMENTO = ("cota", "altura", "tipo", "repeticoes", "fck", "fck_pilares")
+CAMPOS_DO_PAVIMENTO = ("cota", "pe_direito", "tipo", "repeticoes", "fck", "fck_pilares", "protendido")
 
 
 def comparar(projeto, principal, variante) -> list[str]:

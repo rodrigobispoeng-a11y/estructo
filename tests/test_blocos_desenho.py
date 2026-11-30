@@ -16,7 +16,7 @@ from tests.test_blocos_armacao import NEC, _b4
 
 def _doc():
     b = _b4()
-    return b, bd.documento(b, ar.armar(b, NEC), estribo_lados_cm=(44, 14))
+    return b, bd.documento(b, ar.armar(b, NEC, ar.Parametros(folgas_3d=False)), estribo_lados_cm=(44, 14))
 
 
 def test_chamadas_e_faixas_do_modelo():
@@ -52,7 +52,7 @@ def test_faixas_na_planta_fora_da_forma():
 def test_tabela_geral_sai_dos_ferros():
     b, doc = _doc()
     pos = {p.marca: (p.quantidade, p.comprimento_cm, p.bitola_mm) for p in rf.posicoes(doc, "B4")}
-    esperado = {p.marca: (p.quantidade, p.comprimento_cm, p.bitola_mm) for p in ar.armar(b, NEC).posicoes()}
+    esperado = {p.marca: (p.quantidade, p.comprimento_cm, p.bitola_mm) for p in ar.armar(b, NEC, ar.Parametros(folgas_3d=False)).posicoes()}
     assert pos == esperado
     assert dd.validar(doc) == []
     assert {o.nivel for o in doc.objetos} <= {n for n, _ in bd.NIVEIS}
@@ -86,7 +86,7 @@ def test_aplicacao_grava_os_dados_do_bloco():
     b, doc = _doc()
     app = json.loads(json.dumps(doc.aplicacao))
     assert app["dados"]["nome"] == "B4" and bloco_de_dict(app["dados"]) == b
-    assert [p["marca"] for p in app["pecas"]] == [p.marca for p in ar.armar(b, NEC).pecas]
+    assert [p["marca"] for p in app["pecas"]] == [p.marca for p in ar.armar(b, NEC, ar.Parametros(folgas_3d=False)).pecas]
     assert app["folgas_3d"] is False
     doc3 = bd.documento(b, ar.armar(b, NEC, ar.Parametros(folgas_3d=True)))      # D-384: o 3D sabe como foi gerada
     assert doc3.aplicacao["folgas_3d"] is True
@@ -153,7 +153,7 @@ def test_bloco_maior_desenha_as_barras_inferiores_em_planta():
     a +0,630 (reto de 127 cm externo menos um ø: 1,26 m) e as seis paralelas a x em y = −0,630 + k·1,26/5. Com o
     limite padrão (4) o B4 de 4 estacas fica no arranjo da 005, sem as linhas."""
     b = _b4()
-    arm = ar.armar(b, NEC)
+    arm = ar.armar(b, NEC, ar.Parametros(folgas_3d=False))
     padrao = bd.documento(b, arm, estribo_lados_cm=(44, 14))
     assert not [o for o in padrao.objetos if o.nivel == bd.N_BARRA_PLANTA]
     doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
@@ -180,7 +180,7 @@ def test_bloco_maior_pele_em_anel_de_dois_u():
     de baixo ao topo do de cima, na medida nominal como o reto: 1,35 − 2·0,03 = 1,29 m (regra lida na 006: lado de
     240 com reto de 384 em 390, folga 3, anel de 234). O 2º U é só desenho: a tabela continua com 2x3 N1."""
     b = _b4()
-    arm = ar.armar(b, NEC)
+    arm = ar.armar(b, NEC, ar.Parametros(folgas_3d=False))
     padrao = bd.documento(b, arm, estribo_lados_cm=(44, 14))
     assert not [o for o in padrao.objetos if o.nivel == bd.N_ANEL_PELE]
     doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=3)
@@ -204,7 +204,7 @@ def test_bloco_maior_faixas_cortadas_sem_chamada_em_uma_camada():
     padrão do BE25 em todos os blocos); a marca fica para a faixa em duas camadas (B8 da 006)."""
     b = _b4()
     nec = ar.Necessidades(as_dist_x=6.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 3.0),))
-    arm = ar.armar(b, nec)
+    arm = ar.armar(b, nec, ar.Parametros(folgas_3d=False))
     doc = bd.documento(b, arm, estacas_bloco_maior=3)
     assert not [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"
                 and o.anotacao.texto == "N3"]
@@ -227,7 +227,7 @@ def test_toco_do_pilar_no_corte_como_as_pranchas():
     (× 25 = 0,15 m) e o eixo do pilar sobe 0,72 cm (0,18 m) a partir do topo do bloco, no arranjo da 005 e no de bloco
     maior (medido com ezdxf na polilinha do toco e no eixo tracejado, camada TEXTARM)."""
     b = _b4()
-    arm = ar.armar(b, NEC)
+    arm = ar.armar(b, NEC, ar.Parametros(folgas_3d=False))
     for limite in (4, 3):
         doc = bd.documento(b, arm, estribo_lados_cm=(44, 14), estacas_bloco_maior=limite)
         verticais = [o.primitiva.pontos for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"
@@ -262,7 +262,7 @@ def test_bloco_maior_nota_de_espacamento_na_faixa_em_duas_camadas():
     b = _b4()
 
     def montar(as_cm2):
-        arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, as_cm2),)))
+        arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, as_cm2),)), ar.Parametros(folgas_3d=False))
         doc = bd.documento(b, arm, estacas_bloco_maior=3)
         return arm, [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     arm, t = montar(50.0)

@@ -178,11 +178,20 @@ def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> 
 from estructo.colisao import hospedeiro as hp  # noqa: E402
 
 DMAX_PADRAO = 19.0             # mm, dimensão máxima do agregado graúdo (brita 1): D-151, dado do projeto
+# P.4e3d2d (D-553): enchimento da laje nervurada ou treliçada (EPS, lajota, cubeta): não é concreto (a barra dentro dele
+# está fora do concreto), mas a face do concreto encostada nele não é face externa para o cobrimento
+ENCHIMENTO = "enchimento"
+PRE_MOLDADO = "pre_moldado"    # P.4e3d2d: base da vigota treliçada (concreto de fábrica)
+
+
+def _concreto(hospedeiros) -> list:
+    return [h for h in hospedeiros if getattr(h, "papel", "") != ENCHIMENTO]
 
 
 def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """C5: trecho do eixo da barra fora da união dos hospedeiros (grave). Uma por barra, no maior trecho de fora."""
     saida = []
+    hospedeiros = _concreto(hospedeiros)
     for b in barras:
         pior = None
         for c in b3.capsulas(b, erro_corda, envolvente=False):
@@ -237,8 +246,9 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
     dos hospedeiros (faces de todos, sem os furos), não só às faces do hospedeiro onde o trecho está."""
     # a superfície externa é a borda da união: as faces de TODOS os hospedeiros, cada uma sem os furos dos vizinhos
     todas = []
+    vizinhos, hospedeiros = list(hospedeiros), _concreto(hospedeiros)
     for h in hospedeiros:
-        for f in hp.faces(h, hospedeiros):
+        for f in hp.faces(h, vizinhos):
             borda = f.borda()
             pts = [f.para_3d(q) for q in f.poligono]
             todas.append((f, borda, tuple(min(p[k] for p in pts) for k in range(3))
@@ -283,6 +293,10 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                             u = _eixo(c)
                             un = abs(sum(u[k] * f.normal[k] for k in range(3)))
                             fator = math.sqrt(max(0.0, 1.0 - un * un))
+                            if b.papel == "cordoalha" and un > 0.99:
+                                # W.8: a ponta da cordoalha de protensão chega à face da ancoragem (placa na face,
+                                # nicho grauteado depois); o cobrimento da face de topo não vale para ela
+                                continue
                         cob = d - c.raio * fator
                         if na_ponta and d > 1e-9 and _na_aresta(pf, ps, f.normal, d):
                             # P.4e3b: o mais perto da ponta plana é uma aresta da face (canto reentrante entre dois
@@ -290,19 +304,23 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                             cob = max(cob, _ponta_a_arestas(ps, _eixo(c), c.raio, borda, d + c.raio))
                         sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
                         _guardar(menor, envm, h.id, cob, cob - extra * fator, ps, sentido)
+        # P.4e3d2d (D-553 item 1): a barra de uma peça pré-moldada (dentro dela) vale com o cobrimento de fábrica; a
+        # barra com cobrimento aceito próprio (lajes com revestimento por cima, Eng. Rodrigo 24/11/2026) vale com ele
+        pm = [h.cobrimento for h in hospedeiros if getattr(h, "papel", "") == PRE_MOLDADO and h.id in menor]
         for h in hospedeiros:
             if h.id not in menor:
                 continue
+            nominal = min([h.cobrimento, *pm, *([b.cobrimento_aceito] if b.cobrimento_aceito is not None else [])])
             cob, ponto, sentido = menor[h.id]
-            if cob < h.cobrimento - TOL:
+            if cob < nominal - TOL:
                 sev, valor, nota = "grave", cob, "."
-            elif envm[h.id][0] < h.cobrimento - TOL:
+            elif envm[h.id][0] < nominal - TOL:
                 (valor, ponto, sentido), sev, nota = envm[h.id], "leve", " (com o diâmetro envolvente)."
             else:
                 continue
-            saida.append(Ocorrencia("C3", sev, (b.id, h.id), ponto, valor, h.cobrimento,
+            saida.append(Ocorrencia("C3", sev, (b.id, h.id), ponto, valor, nominal,
                                     f"{b.id} em {h.id}: cobrimento {valor * 1000:.1f} mm < "
-                                    f"{h.cobrimento * 1000:.0f} mm{nota}", b.id, sentido))
+                                    f"{nominal * 1000:.0f} mm{nota}", b.id, sentido))
     return saida
 
 
@@ -399,6 +417,8 @@ def espacamentos(barras, contatos=(), dmax_mm: float = DMAX_PADRAO, erro_corda: 
             continue
         d, p, q = dist.segmentos(ci.a, ci.b, cj.a, cj.b)
         a, b = por_id[ci.barra], por_id[cj.barra]
+        if a.sem_c2 and b.sem_c2:              # armaduras de laje entre si (Eng. Rodrigo, 24/11/2026, D-553 item 11)
+            continue
         livre = d - (a.bitola + b.bitola) / 2000.0
         if livre < -TOL:
             continue
@@ -419,13 +439,19 @@ def espacamentos(barras, contatos=(), dmax_mm: float = DMAX_PADRAO, erro_corda: 
     return sorted(pior.values(), key=lambda o: (o.distancia - o.limite, o.ids))
 
 
+TIRANTE = "tirante"          # papel da barra do tirante no 3D da cortina (P.6h8e)
+
+
 def verificar(barras, hospedeiros=(), contatos=(), dmax_mm: float = DMAX_PADRAO,
               erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """Todas as classes (C1 a C5), graves primeiro. Os nós viga–pilar saem de `nos_viga_pilar`."""
     oc = interpenetracoes(barras, contatos, erro_corda) + espacamentos(barras, contatos, dmax_mm, erro_corda)
     if hospedeiros:
-        oc += fora_do_concreto(barras, hospedeiros, erro_corda) + cobrimentos(barras, hospedeiros, erro_corda)
-        oc += concretagem(barras, hospedeiros)
+        # o tirante (cortina atirantada) atravessa o solo até o bulbo e a cópia de uma peça já verificada (as estacas
+        # iguais da cortina, P.6h8e) só entram no choque com as barras (C1/C2)
+        no_concreto = [b for b in barras if b.papel != TIRANTE and not b.so_choque]
+        oc += fora_do_concreto(no_concreto, hospedeiros, erro_corda) + cobrimentos(no_concreto, hospedeiros, erro_corda)
+        oc += concretagem(no_concreto, hospedeiros)
     ordem = {"grave": 0, "media": 1, "leve": 2}
     return sorted(oc, key=lambda o: (ordem[o.severidade], o.classe, o.ids))
 
@@ -460,7 +486,7 @@ def concretagem(barras, hospedeiros, vibrador: float = VIBRADOR) -> list[Ocorren
     saida = []
     cos1 = math.cos(math.radians(1.0))
     for h in hospedeiros:
-        if not _horizontal(h):
+        if not _horizontal(h) or getattr(h, "papel", "") in ("laje", ENCHIMENTO, PRE_MOLDADO):  # lajes: D-152
             continue
         ih, iv = _eixos_secao(h)
         w = h.base[2]

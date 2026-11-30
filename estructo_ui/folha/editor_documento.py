@@ -17,12 +17,14 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
+    QComboBox,
     QLabel,
     QPushButton,
     QVBoxLayout,
 )
 
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.folha.arquivo_editor import ArquivoEditor
 from estructo_ui.folha.edicao_documento import EdicaoDocumento
 
 
@@ -53,17 +55,32 @@ def pavimento_dos_elementos(edificio, ids) -> str | None:
     return None
 
 
-class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
+def _para_frente(janela) -> None:
+    """Traz a janela para a frente e lhe dá o foco: restaura se estiver minimizada, sobe acima das irmãs e ativa."""
+    if janela.isMinimized():
+        janela.showNormal()
+    janela.raise_()
+    janela.activateWindow()
+
+
+class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     TITULO_CONFIRMAR = "Detalhe do elemento"
 
-    def __init__(self, doc, parent=None, projeto=None, edificio=None) -> None:
+    def __init__(self, doc, parent=None, projeto=None, edificio=None, rascunho: bool = False) -> None:
         super().__init__(parent)
         self.projeto, self.edificio = projeto, edificio
+        # menu Arquivo (23/11/2026): o desenho novo fica em rascunho, fora do projeto, até ser salvo com pavimento e pasta
+        self.rascunho = rascunho
         self.setObjectName("janelaDocumentoProjeto")
-        self.setWindowTitle(f"{doc.nome} — documento do projeto")
+        self.setWindowTitle(f"{doc.nome} — " + ("rascunho (não salvo)" if rascunho else "documento do projeto"))
         self.resize(1280, 800)
+        # Eng. Rodrigo, 23/11/2026: o editor de armaduras abre maximizado, como uma janela completa (mais área útil)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
         self.original = doc
         coluna = QVBoxLayout(self)
+        self.montar_menu_arquivo(coluna)                              # Arquivo: Novo, Abrir... (23/11/2026)
         estado = getattr(doc, "verificacao", "Gerada")
         cadeado = "🔒 " if estado == "Verificada" else ""
         self.estado = QLabel(f"{cadeado}{doc.nome}, escala 1:{doc.escala} • {estado}. As folhas que mostram este "
@@ -74,7 +91,31 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         coluna.addWidget(self.estado)
         self.vista = VistaDocumento(copy.deepcopy(doc))
         self.vista.setObjectName("vistaDocumentoProjeto")
-        self.montar_edicao(coluna, QHBoxLayout())                     # P.3h: níveis, ferramentas, ferros, conferência
+        self.vista.edificio_perspectiva = edificio        # 28/11/2026: a imagem da perspectiva no fundo do editor
+        self.vista.redesenhar()
+        topo = QHBoxLayout()
+        self.montar_edicao(coluna, topo)                              # P.3h: níveis, ferramentas, ferros, conferência
+        # os níveis travados ao abrir (pedido de 23/11/2026) são estado do editor, não edição: a comparação parte deles
+        self._niveis_ao_abrir = copy.deepcopy(self.vista.doc.niveis)
+        # Eng. Rodrigo, 22/11/2026: na mesma janela, um seletor troca a planta do pavimento (positivas, negativas,
+        # montagem da treliçada, punção/cisalhamento) sem abrir outro desenho; o que foi editado é gravado antes
+        self.trocar_planta_pedido = None
+        self.seletor_planta = None
+        plantas = []
+        if edificio is not None:
+            from estructo.lajes.visualizar import plantas_do_pavimento
+            plantas = plantas_do_pavimento(edificio, doc)
+        if len(plantas) > 1:
+            self.seletor_planta = QComboBox()
+            self.seletor_planta.setObjectName("seletorPlanta")
+            self.seletor_planta.setToolTip("Outra planta do mesmo pavimento, nesta janela (grava o que foi editado)")
+            for rot, ident in plantas:
+                self.seletor_planta.addItem(rot, ident)
+            self.seletor_planta.setCurrentIndex(max(0, self.seletor_planta.findData(doc.id)))
+            self.seletor_planta.activated.connect(lambda _i: self.trocar_planta())
+            topo.insertWidget(0, self.seletor_planta)
+            topo.insertWidget(0, QLabel("Planta"))
+        self.montar_seletor_detalhe(topo)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.verificar_pedido = False
         self.botao_verificar = QPushButton("Salvar e verificar")
@@ -90,6 +131,16 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         # Eng. Rodrigo, 21/11/2026: por padrão nada é igualado; o botão junta os blocos, sapatas ou pilares com a mesma
         # geometria e armação (até 5 por grupo) e os igualados ganham a tarja «Elemento IGUALADO»
         self.igualar_pedido = False
+        self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
+        self.juntar_pedido = None              # «Juntar ferros»/«Agrupar» na viga: a edição (quem abriu refaz)
+        self.grampo_pedido = None              # «Adicionar grampo» no pilar: (pilar, lance, pedido)
+        self.furo_pedido = None
+        self.corte_pedido = None
+        self.protensao_pedido = None           # aba «Protensão»: ação do editor de cabos; quem abriu grava e refaz
+        self.diagramas_pedido = False          # «Diagramas» da aba Protensão
+        self.copiar_lance_pedido = None        # «Copiar lance»: (pilar, lance de destino, campos); quem abriu refaz
+        self.alojamento_pedido = None          # «Escolher alojamento»: (pilar, lance, arranjo); quem abriu refaz               # «Adicionar corte»: {"s", "nome"}; quem abriu grava na viga e refaz
+        self.furo_editado_pedido = None        # «Editar furo»: (id do furo, campos); quem abriu altera e refaz                # furo desenhado na elevação: (FuroViga, pavimento_id); quem abriu cria
         self.botao_igualar = QPushButton("Igualar elementos similares")
         self.botao_igualar.setObjectName("igualarSimilares")
         self.botao_igualar.setToolTip("Iguala os elementos deste tipo com a mesma geometria e a mesma armação (até 5 "
@@ -142,14 +193,191 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
 
     def campos_alterados(self) -> dict:
         """P.3h: o que a edição mudou no documento (objetos e níveis), para o comando de domínio da janela principal."""
-        return {c: getattr(self.vista.doc, c) for c in ("objetos", "niveis")
-                if getattr(self.vista.doc, c) != getattr(self.original, c)}
+        antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
+                 "multiplicador": getattr(self.original, "multiplicador", 1),   # multiplicador: 23/11/2026
+                 "escala": self.original.escala}                     # escala do detalhe (23/11/2026 19h26)
+        if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
+            return {}
+        campos = {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
+        if "objetos" in campos and "niveis" not in campos:
+            # revisão de 27/11/2026: o nível «Desenho do usuário» nasce no editor (estado de abertura, fora da
+            # comparação); o desenhado nele ia gravado sem o nível e o modelo recusava («nível 255 não existe»)
+            existentes = {n.numero for n in self.original.niveis}
+            usados = {o.nivel for o in campos["objetos"]}
+            novos = [copy.deepcopy(n) for n in self.vista.doc.niveis if n.numero in usados - existentes]
+            for n in novos:
+                n.travado = False
+            if novos:
+                campos["niveis"] = copy.deepcopy(self.original.niveis) + novos
+        return campos
 
     def reject(self) -> None:
         """Cancelar com edição feita pergunta antes de descartar (P.3h: a janela agora edita de verdade)."""
+        if self.rascunho:                                        # o rascunho fecha como o Arquivo > Fechar
+            self.arquivo_fechar()
+            return
         if self.alterado() and not self.confirmar("Descartar as mudanças feitas no detalhe?"):
             return
         super().reject()
+
+    def accept(self) -> None:
+        """O rascunho com desenho só entra no projeto com pavimento e pasta (menu Arquivo, 23/11/2026): OK, «Salvar e
+        verificar» e os botões que fecham pedem o destino antes."""
+        if (getattr(self, "rascunho", False) and self.salvar_pedido is None and self.salvar_como_pedido is None
+                and not self.descartar_pedido and self.alterado()):
+            destino = self.perguntar_destino("Salvar desenho")
+            if destino is None:
+                return
+            self.salvar_pedido = destino
+        super().accept()
+
+    def trocar_planta(self) -> None:
+        """Pede à janela principal a outra planta (grava a edição desta e reabre o editor com a escolhida)."""
+        ident = self.seletor_planta.currentData()
+        if ident == self.original.id:
+            return
+        novo = next((d for d in getattr(self.edificio, "documentos", ()) if d.id == ident), None)
+        gravar = getattr(self, "gravar_para_trocar", None)
+        if (gravar is not None and novo is not None and novo.tipo == self.vista.doc.tipo
+                and not getattr(self, "rascunho", False)):
+            # na mesma janela, sem fechar (pedido do Eng. Rodrigo, 23/11/2026 19h41: «parece que a janela é fechada e
+            # outra aberta»): quem abriu grava a edição desta planta e a outra entra no lugar, com o mesmo zoom
+            if not gravar(self):
+                self.seletor_planta.setCurrentIndex(max(0, self.seletor_planta.findData(self.original.id)))
+                return
+            novo = next(d for d in self.edificio.documentos if d.id == ident)
+            self.trocar_documento(novo)
+            return
+        self.trocar_planta_pedido = ident
+        self.vista_ao_trocar = self.estado_da_janela()
+        self.accept()
+
+    # --- Eng. Rodrigo, 24/11/2026 22h47: lista dos detalhes da pasta (as vigas do pavimento, os pilares...) com ▲/▼,
+    # como o seletor de pavimentos, para trocar o detalhe em edição; com edição feita, pergunta se salva -------------
+    def detalhes_da_pasta_no_editor(self) -> list:
+        """(nome, id) dos detalhes da mesma pasta da árvore e do mesmo tipo do detalhe aberto, em ordem natural."""
+        from estructo.desenho import arvore_detalhes as ad
+        ed = self.edificio
+        if ed is None or getattr(self, "rascunho", False):
+            return []
+        ids = {p.id for p in ed.pavimentos}
+        pasta, pav = ad.pasta_do_documento(self.original, ids)
+        tipos = {d.id: d.tipo for d in ed.documentos}
+        return [(d.nome, d.documento_id) for d in ad.detalhes_da_pasta(ed, pasta, pav)
+                if tipos.get(d.documento_id) == self.original.tipo]
+
+    def montar_seletor_detalhe(self, topo: QHBoxLayout) -> None:
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QToolButton
+
+        from estructo_ui.tema.qt import icone
+        self.seletor_detalhe = None
+        self.botoes_detalhe = {}
+        if len(self.detalhes_da_pasta_no_editor()) < 2:
+            return
+        combo = QComboBox()
+        combo.setObjectName("seletorDetalhe")
+        combo.setMinimumWidth(120)
+        combo.setToolTip("Outro detalhe da mesma pasta, nesta janela (pergunta se salva o que foi editado)")
+        combo.activated.connect(lambda _i: self.trocar_detalhe(combo.currentData()))
+        self.seletor_detalhe = combo
+        self._listar_detalhes()
+        widgets = [QLabel("Detalhe"), combo]
+        for passo, nome_icone, dica in ((-1, "pavimento_acima", "Detalhe anterior da lista"),
+                                        (1, "pavimento_abaixo", "Próximo detalhe da lista")):
+            botao = QToolButton()
+            botao.setObjectName(f"detalhe_{'anterior' if passo < 0 else 'proximo'}")
+            botao.setIcon(icone(nome_icone))
+            botao.setIconSize(QSize(18, 18))
+            botao.setAutoRaise(True)
+            botao.setToolTip(dica)
+            botao.clicked.connect(lambda _=False, p=passo: self.navegar_detalhe(p))
+            self.botoes_detalhe[passo] = botao
+            widgets.append(botao)
+        for k, w in enumerate(widgets):
+            topo.insertWidget(k, w)
+
+    def _listar_detalhes(self) -> None:
+        combo = getattr(self, "seletor_detalhe", None)
+        if combo is None:
+            return
+        combo.blockSignals(True)
+        combo.clear()
+        for nome, ident in self.detalhes_da_pasta_no_editor():
+            combo.addItem(nome, ident)
+        combo.setCurrentIndex(max(0, combo.findData(self.original.id)))
+        combo.blockSignals(False)
+
+    def perguntar_salvar_alteracoes(self, nome: str):
+        """«sim», «nao» ou None (cancelar). Gancho dos testes."""
+        from PySide6.QtWidgets import QMessageBox
+        b = QMessageBox.StandardButton
+        r = QMessageBox.question(self, "Trocar de detalhe", f"Salvar as alterações feitas em {nome}?",
+                                 b.Yes | b.No | b.Cancel, b.Yes)
+        return {b.Yes: "sim", b.No: "nao"}.get(r)
+
+    def navegar_detalhe(self, passo: int) -> bool:
+        lista = [i for _n, i in self.detalhes_da_pasta_no_editor()]
+        if self.original.id not in lista:
+            return False
+        k = lista.index(self.original.id) + passo
+        if not 0 <= k < len(lista):
+            self.mensagem.setText("Já está no " + ("primeiro" if passo < 0 else "último") + " detalhe da pasta")
+            return False
+        return self.trocar_detalhe(lista[k])
+
+    def trocar_detalhe(self, ident) -> bool:
+        """O detalhe `ident` entra nesta janela no lugar do atual; com edição feita, pergunta se salva antes."""
+        if ident is None or ident == self.original.id:
+            return False
+        if self.edificio is None or not any(d.id == ident for d in self.edificio.documentos):
+            return False
+        if self.alterado():
+            resposta = self.perguntar_salvar_alteracoes(self.original.nome)
+            gravar = getattr(self, "gravar_para_trocar", None)
+            if resposta is None or (resposta == "sim" and (gravar is None or not gravar(self))):
+                self._listar_detalhes()                       # desistiu: fica no detalhe atual
+                return False
+        novo = next(d for d in self.edificio.documentos if d.id == ident)
+        self.trocar_documento(novo)
+        self.vista.enquadrar()                                # outro elemento: enquadra o desenho todo
+        return True
+
+    def trocar_documento(self, doc) -> None:
+        """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
+        vista = self.vista.estado_da_vista()
+        self.original = doc
+        self.vista.abrir(copy.deepcopy(doc))
+        if hasattr(self, "preparar_documento_no_editor"):
+            self.preparar_documento_no_editor()           # níveis travados como ao abrir (revisão de 27/11/2026)
+        self._niveis_ao_abrir = copy.deepcopy(self.vista.doc.niveis)
+        self.setWindowTitle(f"{doc.nome} — documento do projeto")
+        estado = getattr(doc, "verificacao", "Gerada")
+        cadeado = "🔒 " if estado == "Verificada" else ""
+        self.estado.setText(f"{cadeado}{doc.nome}, escala 1:{doc.escala} • {estado}. As folhas que mostram este "
+                            f"documento mudam junto ao gravar.")
+        self.botao_verificar.setEnabled(estado != "Verificada")
+        self.vista.restaurar_vista(vista)
+        for refazer in ("_listar_niveis", "_conferir", "_mostrar_escala_do_detalhe", "_listar_detalhes"):
+            if hasattr(self, refazer):
+                getattr(self, refazer)()
+        self.vista.documentoMudou.emit()
+
+    def estado_da_janela(self) -> tuple:
+        """Geometria, maximizada e zoom/centro do desenho: a outra planta abre onde esta estava, como a troca de nível
+        no modelador (pedido do Eng. Rodrigo, 23/11/2026 19h41)."""
+        return (self.saveGeometry(), self.isMaximized(), self.vista.estado_da_vista())
+
+    def continuar_de(self, estado) -> None:
+        """Abre como a janela anterior estava (`estado_da_janela`): o tamanho e o lugar já, o zoom e o centro assim
+        que o desenho aparece (o enquadramento inicial não roda)."""
+        from PySide6.QtCore import QTimer
+        geometria, maximizada, vista = estado
+        self.restoreGeometry(geometria)
+        if maximizada:
+            self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
+        self.vista.restaurar_vista(vista)
+        QTimer.singleShot(0, lambda: self.vista.restaurar_vista(vista))
 
     def salvar_e_verificar(self) -> None:
         self.verificar_pedido = True
@@ -220,7 +448,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         from estructo.colisao import colocacao as co
         from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
         if self.janela_3d is not None and self.janela_3d.isVisible():
-            self.janela_3d.raise_()
+            _para_frente(self.janela_3d)
             return self.janela_3d
         try:
             self.colocacao = co.do_documento(self.vista.doc)
@@ -228,8 +456,12 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
             self.vista.comandoRecusado.emit(f"Ferros em 3D: {erro}")
             return None
         c = self.colocacao
+        # filha desta janela (Qt.Window): o editor abre modal (exec) e uma janela sem pai fica bloqueada atrás dele,
+        # sem receber clique (Eng. Rodrigo, 24/11/2026: «a janela de ferros em 3D não está abrindo»)
         j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
-                              aplicar=self._aplicar_proposta, contatos=c.contatos)
+                              aplicar=self._aplicar_proposta, parent=self, contatos=c.contatos, pecas=c.pecas,
+                              nos=getattr(c, "nos", ()), janela=getattr(c, "janela", None),
+                              deslocar=self._deslocar_3d if getattr(c, "janela", None) else None)
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
                                     "dados da aplicação")
@@ -239,8 +471,18 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.janela_3d = j
         j.show()
+        # Eng. Rodrigo, 24/11/2026 («ao abrir a janela com o 3D ela fica atrás de outras janelas»): a montagem do 3D
+        # leva alguns segundos e o Windows não deixa uma janela nova roubar o foco; o show() sozinho a deixava atrás
+        _para_frente(j)
         self._selecao_para_3d(list(self.vista.selecionados))
         return j
+
+    def _deslocar_3d(self, inicio: float):
+        """P.6h8e: a caixa deslizante da cortina andou; a colocação do pedaço novo (as ligações com o desenho também)."""
+        from estructo.colisao import colocacao as co
+        self.colocacao = co.do_documento(self.vista.doc, inicio=inicio)
+        c = self.colocacao
+        return c.barras, c.hospedeiros, c.contatos, c.pecas
 
     def _janela_3d_fechada(self, *_):
         self.janela_3d = None
@@ -252,12 +494,13 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
     def _documento_mudou_3d(self):
         if self.janela_3d is not None and self.janela_3d.isVisible():
             from estructo.colisao import colocacao as co
+            inicio = (getattr(self.janela_3d, "janela_cortina", None) or {}).get("inicio")
             try:
-                self.colocacao = co.do_documento(self.vista.doc)
+                self.colocacao = co.do_documento(self.vista.doc, inicio=inicio)
             except ValueError:
                 return
             c = self.colocacao
-            self.janela_3d.recarregar(c.barras, c.hospedeiros, c.contatos)
+            self.janela_3d.recarregar(c.barras, c.hospedeiros, c.contatos, c.pecas)
 
     def _aplicar_proposta(self, proposta) -> None:
         from estructo.colisao import cena as cn

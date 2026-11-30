@@ -178,7 +178,7 @@ class _Avaliador:
 
     def _valida(self, c) -> None:
         if c.nome not in self._validas:
-            cm.combinar(self.resultados, c)              # mesmas recusas da superposição
+            cm.conferir(self.resultados, c)              # mesmas recusas da superposição (PG.2: sem somar)
             self._validas.add(c.nome)
 
     def _caso(self, caso: str, est, w: bool):

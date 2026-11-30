@@ -390,6 +390,25 @@ def desenhar_linhas(spec: str) -> QImage:
     return img
 
 
+def imagem_do_recurso(texto: str, ctx) -> QImage | None:
+    """Os gráficos das páginas (`barra:`, `pilha:`, `rosca:`, `croqui:<pilar>/<lance>`…), desenhados aqui a partir do
+    texto do recurso; None para o que não é gráfico dos relatórios. Serve à janela e ao PDF (R.7)."""
+    if texto.startswith("croqui:"):
+        # croqui:<pilar>/<lance> ou croqui:<pilar>/<lance>/<lado em px> (o da página do lance é maior)
+        pilar_id, _, resto = texto[len("croqui:"):].partition("/")
+        n, _, lado = resto.partition("/")
+        la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx is not None else None
+        if la is not None:
+            return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
+        return None
+    for prefixo, funcao in (("pilha:", desenhar_pilha), ("regua:", desenhar_regua), ("dispersao:", desenhar_dispersao),
+                            ("linhas:", desenhar_linhas), ("rosca:", desenhar_rosca), ("radar:", desenhar_radar),
+                            ("desvio:", desenhar_desvio), ("barra:", desenhar_barra)):
+        if texto.startswith(prefixo):
+            return funcao(texto[len(prefixo):])
+    return None
+
+
 class NavegadorRelatorios(QTextBrowser):
     """As páginas dos relatórios com o croqui dos lances como recurso `croqui:<pilar>/<lance>`."""
 
@@ -400,29 +419,10 @@ class NavegadorRelatorios(QTextBrowser):
         self.setObjectName("navegadorRelatorios")
 
     def loadResource(self, tipo, url: QUrl):  # noqa: N802 (nome do Qt)
-        texto = url.toString()
-        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("croqui:"):
-            # croqui:<pilar>/<lance> ou croqui:<pilar>/<lance>/<lado em px> (o da página do lance é maior)
-            pilar_id, _, resto = texto[len("croqui:"):].partition("/")
-            n, _, lado = resto.partition("/")
-            ctx = self.janela.contexto
-            la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx else None
-            if la is not None:
-                return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
-        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("pilha:"):
-            return desenhar_pilha(texto[len("pilha:"):])
-        for prefixo, funcao in (("regua:", desenhar_regua), ("dispersao:", desenhar_dispersao),
-                                ("linhas:", desenhar_linhas)):
-            if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith(prefixo):
-                return funcao(texto[len(prefixo):])
-        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("rosca:"):
-            return desenhar_rosca(texto[len("rosca:"):])
-        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("radar:"):
-            return desenhar_radar(texto[len("radar:"):])
-        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("desvio:"):
-            return desenhar_desvio(texto[len("desvio:"):])
-        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("barra:"):
-            return desenhar_barra(texto[len("barra:"):])
+        if tipo == QTextDocument.ResourceType.ImageResource:
+            img = imagem_do_recurso(url.toString(), self.janela.contexto)
+            if img is not None:
+                return img
         return super().loadResource(tipo, url)
 
 
@@ -450,6 +450,12 @@ class JanelaRelatorioGlobal(QDialog):
         self.abas.addTab(self._montar_relatorios(), "Relatórios")
         self.abas.addTab(self._montar_ocorrencias(titulo, duracao), "Ocorrências")
         rodape = QHBoxLayout()
+        self.botao_pdf = QPushButton("Relatório completo em PDF…")      # R.7
+        self.botao_pdf.setObjectName("relatorioCompletoPdf")
+        self.botao_pdf.setToolTip("Capa, sumário, os grupos com as páginas dos elementos e as ocorrências num PDF A4")
+        self.botao_pdf.setEnabled(contexto is not None and getattr(contexto, "edificio", None) is not None)
+        self.botao_pdf.clicked.connect(self.pedir_relatorio_completo)
+        rodape.addWidget(self.botao_pdf)
         rodape.addStretch(1)
         self.botao_fechar = QPushButton("Fechar")
         self.botao_fechar.clicked.connect(self.accept)
@@ -528,6 +534,8 @@ class JanelaRelatorioGlobal(QDialog):
                 self.guardar_na_base()
             elif acao == "pdf":
                 self.pedir_pdf()
+            elif acao == "pdf_completo":                # R.7
+                self.pedir_relatorio_completo()
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
 
@@ -579,43 +587,27 @@ class JanelaRelatorioGlobal(QDialog):
         self.ir(self.endereco, guardar=False)
         return len(lista)
 
-    LARGURA_PDF = 1150        # px da página na tela que cabem na largura útil do A4
-
     def exportar_pdf(self, caminho: str) -> int:
-        """A página aberta (resumo, comparação…) em PDF A4, como na tela: o documento é diagramado na largura da janela
-        e reduzido para caber na página (imprimir direto no A4 espremia as tabelas e os gráficos de largura fixa).
-        Devolve o número de páginas."""
-        from PySide6.QtCore import QMarginsF
-        from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
-        escritor = QPdfWriter(caminho)
-        escritor.setResolution(300)
-        escritor.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
-                                           QMarginsF(12, 12, 12, 12), QPageLayout.Unit.Millimeter))
-        escritor.setTitle("Estructo — relatório")
-        util = escritor.pageLayout().paintRectPixels(escritor.resolution())
-        doc = self.navegador.document()
-        largura_antes = doc.textWidth()
-        doc.setTextWidth(self.LARGURA_PDF)
-        escala = util.width() / self.LARGURA_PDF
-        altura_pagina = util.height() / escala
-        total = doc.size().height()
-        p = QPainter(escritor)
-        paginas, y = 0, 0.0
+        """A página aberta (resumo, comparação…) em PDF A4, como na tela, com cabeçalho e rodapé (R.7: paginada sem
+        cortar linha de tabela). Devolve o número de folhas."""
+        from estructo_ui import relatorio_pdf as rp
+        ctx = self.contexto
+        trilha = rr.trilha(self.endereco, ctx) if ctx is not None else [("Relatórios", None)]
+        nome = getattr(getattr(ctx, "edificio", None), "nome", "") or "Edifício"
+        r = rp.exportar(caminho, ctx, [("1", self.navegador.toHtml() if ctx is None else rr.pagina(self.endereco, ctx))],
+                        titulo=trilha[-1][0], edificio=nome, rodape=self._rodape_pdf(), recurso=imagem_do_recurso)
+        return r.folhas
+
+    @staticmethod
+    def _rodape_pdf() -> str:
+        from datetime import date
+
+        from estructo import versao
         try:
-            while y < total:
-                if paginas:
-                    escritor.newPage()
-                p.save()
-                p.scale(escala, escala)
-                p.translate(0, -y)
-                doc.drawContents(p, QRectF(0, y, self.LARGURA_PDF, altura_pagina))
-                p.restore()
-                paginas += 1
-                y += altura_pagina
-        finally:
-            p.end()
-            doc.setTextWidth(largura_antes)
-        return paginas
+            v = versao.atual().numero
+        except Exception:                           # noqa: BLE001 (sem git nem versão empacotada: só a data)
+            v = ""
+        return f"Estructo {v} · {date.today().strftime('%d/%m/%Y')}".replace("  ", " ")
 
     def pedir_pdf(self) -> None:
         from PySide6.QtWidgets import QFileDialog
@@ -623,6 +615,38 @@ class JanelaRelatorioGlobal(QDialog):
         caminho, _f = QFileDialog.getSaveFileName(self, "Exportar PDF", nome + ".pdf", "PDF (*.pdf)")
         if caminho:
             self.exportar_pdf(caminho)
+
+    def exportar_relatorio_completo(self, caminho: str, opcoes=None) -> int:
+        """R.7: capa, sumário, um capítulo por grupo (com as páginas dos elementos conforme o nível) e o anexo das
+        ocorrências, num PDF. Devolve o número de folhas."""
+        from datetime import date
+
+        from estructo_ui import relatorio_pdf as rp
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            r = rp.exportar_relatorio_completo(caminho, self.contexto, opcoes, data=date.today().strftime("%d/%m/%Y"),
+                                               versao=self._rodape_pdf().split(" · ")[0].replace("Estructo", "").strip(),
+                                               recurso=imagem_do_recurso)
+        finally:
+            QApplication.restoreOverrideCursor()
+        return r.folhas
+
+    def pedir_relatorio_completo(self) -> None:
+        from datetime import date
+
+        from PySide6.QtWidgets import QFileDialog
+
+        from estructo import relatorio_completo as rc
+        if self.contexto is None:
+            return
+        dialogo = DialogoRelatorioCompleto(self, self.contexto)
+        if dialogo.exec() != QDialog.DialogCode.Accepted:
+            return
+        nome = rc.nome_do_arquivo(self.contexto.edificio, date.today().isoformat())
+        caminho, _f = QFileDialog.getSaveFileName(self, "Relatório completo em PDF", nome, "PDF (*.pdf)")
+        if caminho:
+            self.exportar_relatorio_completo(caminho, dialogo.opcoes())
 
     def texto_da_pagina(self) -> str:
         return self.navegador.toPlainText()
@@ -743,6 +767,70 @@ class DialogoComparar(QDialog):
     def escolhidos(self) -> list[tuple[object, str]]:
         return [self.lista.item(k).data(Qt.ItemDataRole.UserRole) for k in range(self.lista.count())
                 if self.lista.item(k).checkState() == Qt.CheckState.Checked]
+
+
+class DialogoRelatorioCompleto(QDialog):
+    """R.7: o que entra no relatório completo em PDF (nível de detalhe, grupos, resumos e o anexo)."""
+
+    def __init__(self, pai, contexto) -> None:
+        from PySide6.QtWidgets import QCheckBox, QDialogButtonBox, QFormLayout
+        from estructo import relatorio_completo as rc
+        super().__init__(pai)
+        self.setObjectName("dialogoRelatorioCompleto")
+        self.setWindowTitle("Relatório completo em PDF")
+        self.contexto = contexto
+        col = QVBoxLayout(self)
+        form = QFormLayout()
+        self.nivel = QComboBox()
+        self.nivel.setObjectName("nivelRelatorio")
+        dicas = {rc.BASICO: "as páginas dos grupos, sem uma página por elemento",
+                 rc.INTERMEDIARIO: "uma página por pilar, viga, laje, muro e cortina",
+                 rc.COMPLETO: "também cada lance dos pilares, com o arranjo e o passo a passo"}
+        for n in rc.NIVEIS:
+            self.nivel.addItem(n, n)
+            self.nivel.setItemData(self.nivel.count() - 1, dicas[n], Qt.ItemDataRole.ToolTipRole)
+        self.nivel.setCurrentIndex(rc.NIVEIS.index(rc.INTERMEDIARIO))
+        self.dica = QLabel(dicas[rc.INTERMEDIARIO])
+        self.dica.setStyleSheet(f"color: {rr.COR['secundario']}")
+        self.nivel.currentIndexChanged.connect(lambda _i: self.dica.setText(dicas[self.nivel.currentData()]))
+        form.addRow("Nível de detalhe", self.nivel)
+        form.addRow("", self.dica)
+        col.addLayout(form)
+        col.addWidget(QLabel("Grupos"))
+        self.grupos = QListWidget()
+        self.grupos.setObjectName("gruposRelatorio")
+        for g in contexto.grupos:
+            item = QListWidgetItem(f"{g.titulo}  ({len(g.elementos)})")
+            item.setData(Qt.ItemDataRole.UserRole, g.chave)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.grupos.addItem(item)
+        self.grupos.setMaximumHeight(max(60, 22 * max(1, len(contexto.grupos)) + 8))
+        col.addWidget(self.grupos)
+        tem = contexto.resultado is not None
+        self.resumo = QCheckBox("Resumo estrutural")
+        self.resumo.setChecked(tem)
+        self.resumo.setEnabled(tem)
+        self.materiais = QCheckBox("Resumo de materiais")
+        self.materiais.setChecked(True)
+        self.ocorrencias = QCheckBox("Anexo: ocorrências do processamento")
+        self.ocorrencias.setChecked(tem)
+        self.ocorrencias.setEnabled(tem)
+        for c in (self.resumo, self.materiais, self.ocorrencias):
+            col.addWidget(c)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Gerar PDF…")
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        col.addWidget(botoes)
+
+    def opcoes(self):
+        from estructo import relatorio_completo as rc
+        marcados = {self.grupos.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.grupos.count())
+                    if self.grupos.item(i).checkState() == Qt.CheckState.Checked}
+        return rc.Opcoes(nivel=self.nivel.currentData(), grupos=marcados, resumo=self.resumo.isChecked(),
+                         materiais=self.materiais.isChecked(), ocorrencias=self.ocorrencias.isChecked())
 
 
 class _SemResultado:

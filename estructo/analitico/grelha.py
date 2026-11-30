@@ -202,8 +202,10 @@ class _Gerador:
             # S.11b (D-1090, medido no .GRE da escada do Mod-Padrão no TQS V26: os 4 apoios do patamar a meia altura nos
             # pilares que o atravessam têm Z = E·A/2,80 e os giros com Σ = 2/2,80): no nível auxiliar que corta o lance
             # do pilar, o TQS usa as molas da planta, com os pés-direitos dela, e não os meios lances
-            self.aviso("K3-MOLA-NIVEL-AUX", f"{pilar.nome}: o nível auxiliar corta o lance; molas com os lances da "
-                       "planta, como o TQS (D-1090)", pilar.id)
+            if pilar.id not in getattr(self, "_avisos_nivel_aux", set()):
+                self._avisos_nivel_aux = getattr(self, "_avisos_nivel_aux", set()) | {pilar.id}
+                self.aviso("K3-MOLA-NIVEL-AUX", f"{pilar.nome}: o nível auxiliar corta o lance; molas com os lances "
+                           "da planta, como o TQS (D-1090; G11 por extensão, hipótese)", pilar.id)
             z, nivel = self.z, self.nivel
             self.z, self.nivel = self.inst.cota, 0
             try:

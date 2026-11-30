@@ -42,3 +42,24 @@ def test_planta_nao_muda():
     proj, ed, tipo = _caso()
     g = grelha.gerar(proj, ed, tipo.id)
     assert "K3-MOLA-NIVEL-AUX" not in {d.codigo for d in g.diagnosticos}
+
+
+def test_tipo_repetido_como_o_medido():
+    """O caso medido no TQS: Tipo repetido (pé-direito 3,00, pilares de 0 a 9) com o patamar a meia altura. Regra D1-4 da
+    D-183: Σ = 2/h = 2/3,00 e Z = A/h = 0,04/3,00 (lance de cima tomado igual ao de baixo).
+    - giro em X (flexão da VE1): 4 · 0,20 · 0,008/12 · (2/3)/4 = 8,8889e-5 m³;
+    - giro em Y: 4 · 1,3333e-4 · (2/3)/4 = 8,8889e-5 m³; Z: 0,013333 m.
+    O aviso sai uma vez por pilar."""
+    from test_nivel_auxiliar_k9a2 import _caso_dois_pavimentos
+    from estructo.modelo import NivelAuxiliar
+    proj, ed, tipo = _caso_dois_pavimentos()
+    tipo.niveis_auxiliares = [NivelAuxiliar(1, 1.50)]
+    g = grelha.gerar(proj, ed, tipo.id, 1, nivel=1)
+    assert len(g.vinculos) == 2
+    for v in g.vinculos:
+        d = _diagonal(v)
+        assert d["RX"] == pytest.approx(4 * 0.20 * 0.20 ** 3 / 12 * (2 / 3.0) / 4, rel=1e-9)
+        assert d["RY"] == pytest.approx(4 * (0.20 ** 4 / 12) * (2 / 3.0) / 4, rel=1e-9)
+        assert d["UZ"] == pytest.approx(0.04 / 3.0, rel=1e-9)
+    avisos = [x for x in g.diagnosticos if x.codigo == "K3-MOLA-NIVEL-AUX"]
+    assert len(avisos) == len({x.elemento_id for x in avisos}) == 2

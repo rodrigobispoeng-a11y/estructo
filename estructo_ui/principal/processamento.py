@@ -332,7 +332,8 @@ class ProcessamentoMixin:
 
         from estructo import resultados_salvos as rs
         edificios = [e] if e is not None else list(self.projeto.edificios if self.projeto else [])
-        por_edificio = {ed.id: {k: v for k, v in self._processamentos_do_memorial(ed).items() if k != "salvos"}
+        por_edificio = {ed.id: {k: v for k, v in self._processamentos_do_memorial(ed).items()
+                                if k not in ("salvos", "corte")}
                         for ed in edificios}
         por_edificio = {k: v for k, v in por_edificio.items() if any(v.values())}
         if not por_edificio:

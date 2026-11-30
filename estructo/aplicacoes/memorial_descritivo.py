@@ -51,7 +51,7 @@ def contagem_de_elementos(edificio) -> list[tuple[str, int]]:
     return [(n, k) for n, k in tipos if k]
 
 
-def descricao_do_edificio(projeto, edificio) -> me.Secao:
+def descricao_do_edificio(projeto, edificio, corte=None) -> me.Secao:
     """Pavimentos de cima para baixo, como no corte esquemático do TQS: cota, pé-direito (até o de baixo) e
     repetições. Altura total = cota da ocorrência mais alta − cota da mais baixa (`Edificio.instancias`)."""
     from estructo.modelo import DESCRICAO_MODELO
@@ -72,7 +72,7 @@ def descricao_do_edificio(projeto, edificio) -> me.Secao:
               for p in sorted(edificio.pavimentos, key=lambda p: p.cota, reverse=True)]
     blocos = [me.ChaveValor(pares),
               me.Tabela(["Pavimento", "Tipo", "Repetições", "Cota (m)", "Pé-direito (m)"], linhas)]
-    corte = corte_esquematico(edificio)
+    corte = corte_da_prancha(projeto, edificio, corte)             # U.15e: o corte da folha de fôrmas
     if corte is not None:
         blocos.append(corte)
     contagem = contagem_de_elementos(edificio)
@@ -83,115 +83,39 @@ def descricao_do_edificio(projeto, edificio) -> me.Secao:
     return me.Secao("Descrição do edifício", blocos)
 
 
-# U.15e (29/11/2026): corte esquemático como figura do memorial, no traçado do corte dos Dados do edifício
-# (`estructo_ui/corte_esquematico.py`, modelo do Eng. Rodrigo e corte do TQS), em metros: três vãos com quatro pilares
-# de 0,50 m, laje de 0,40 m, o ático, o barrilete, a casa de máquinas e o reservatório reduzidos ao vão central; a
-# fundação sob a base pelo tipo do edifício. É um esquema dos dados: as cotas são as do modelo, a largura não é a real.
-CORTE_PILARES = {"normal": ((0.0, 0.5), (4.5, 5.0), (13.0, 13.5), (17.5, 18.0)),
-                 "reduzido": ((4.5, 5.0), (13.0, 13.5))}
-CORTE_LAJE = 0.40              # m, espessura desenhada da laje
-CORTE_BASE = 1.0               # m, base desenhada sem o pavimento Fundação (a do corte da tela)
-CORTE_TEXTO_MM = 1.55          # mm por caractere a 8 pt (estimativa da largura do texto, para a caixa da figura)
-CORTE_FAIXA_MIN_MM = 4.5       # faixa mais baixa que isto: só a 1ª e a última repetição de cada pavimento têm texto
-CORTE_TEXTO_MIN_MM = 3.0       # distância mínima no papel entre os textos de dois níveis (8 pt ≈ 2,8 mm)
-CORTE_REDUZIDOS =("Ático", "Barrilete", "Reservatório", "Casa de Máquinas")
+# U.15e (pedido do Eng. Rodrigo de 30/11/2026: «que o desenho dele [seja] idêntico ao que é enviado à prancha»): o corte
+# esquemático do memorial é o DXF do corte da folha de fôrmas (`estructo_ui.corte_esquematico.exportar_dxf`, em mm do
+# modelo), desenhado no PDF pelo mesmo caminho do PDF da folha. A tela passa o DXF do modelo de hoje; sem ele (só o
+# domínio, sem Qt), o corte guardado num documento do edifício, como a folha o mostra.
+LEGENDA_CORTE = "Corte esquemático (o mesmo desenho da folha de fôrmas)"
 
 
-def _forma_do_corte(k: int, tipo: str) -> str:
-    if k == 0 and tipo == "Fundação":
-        return "fundacao"
-    return "reduzido" if tipo in CORTE_REDUZIDOS else "normal"
+def _corte_guardado(edificio):
+    """O DXF do corte esquemático guardado no edifício (o da folha de fôrmas, o primeiro posto em folha) e a escala
+    dele na folha; (None, 0) sem corte."""
+    from estructo.desenho import planta_folha as plf
+    cortes = [d for d in getattr(edificio, "documentos", []) if plf.e_corte(d)]
+    if not cortes:
+        return None, 0
+    escalas = {v.documento_id: v.escala for v in getattr(edificio, "vistas_folha", [])}
+    doc = next((d for d in cortes if d.id in escalas), cortes[0])
+    return plf.dxf_do_documento(doc), int(escalas.get(doc.id, 0))
 
 
-def _pecas_da_fundacao(tipo: str, y: float) -> list[list[tuple[float, float]]]:
-    """Sob a base (cota `y`): sapata com rodapé e faces inclinadas até o colarinho, bloco com duas estacas ou o
-    radier, nos eixos dos quatro pilares; «Não definido» não desenha (como `estructo_ui.corte_esquematico._fundacao`)."""
-    eixos = [(a + b) / 2 for a, b in CORTE_PILARES["normal"]]
-    if tipo == "Radier":
-        return [[(0.0, y), (18.0, y), (18.0, y - 0.4), (0.0, y - 0.4)]]
-    pecas = []
-    for cx in eixos:
-        if tipo == "Sapatas":
-            m, c = 1.6, 0.30
-            pecas.append([(cx - c, y), (cx + c, y), (cx + m, y - 0.4), (cx + m, y - 0.6), (cx - m, y - 0.6),
-                          (cx - m, y - 0.4)])
-        elif tipo == "Blocos sobre estacas":
-            m = 1.1
-            pecas.append([(cx - m, y), (cx + m, y), (cx + m, y - 0.6), (cx - m, y - 0.6)])
-            for dx in (-0.6, 0.6):
-                pecas.append([(cx + dx - 0.2, y - 0.6), (cx + dx + 0.2, y - 0.6), (cx + dx + 0.2, y - 2.1),
-                              (cx + dx - 0.2, y - 2.1)])
-    return pecas
-
-
-def corte_esquematico(edificio) -> me.Figura | None:
-    """O corte esquemático das ocorrências (`Edificio.instancias`, de baixo para cima): a laje de cada uma na cota dela,
-    os pilares entre ela e a de baixo, à esquerda o nome, à direita o nível e, no vão central, o pé-direito (até o
-    pavimento de baixo). Com faixa mais baixa que `CORTE_FAIXA_MIN_MM` no papel, só a primeira e a última repetição de
-    cada pavimento levam texto. None sem pavimento."""
-    inst = edificio.instancias()
-    if not inst:
+def corte_da_prancha(projeto, edificio, dxf=None) -> me.Desenho | None:
+    """O corte esquemático do memorial: `dxf` (o da tela, mm do modelo) ou o guardado no edifício. A escala é a do
+    corte na folha, se ele já está numa; o menor texto impresso, o dos critérios de pranchas (`texto_minimo_corte`)."""
+    from estructo.desenho import planta_folha as plf
+    guardado, escala = _corte_guardado(edificio)
+    dxf = dxf if dxf is not None else guardado
+    if dxf is None:
         return None
-    tipos = {p.id: p.tipo for p in edificio.pavimentos}
-    repet = {p.id: max(p.repeticoes if isinstance(p.repeticoes, int) else 1, 1) for p in edificio.pavimentos}
-    formas = [_forma_do_corte(k, tipos.get(i.pavimento_id, "Tipo")) for k, i in enumerate(inst)]
-    poligonos, linhas, textos = [], [], []
-    if formas[0] == "fundacao":
-        base = inst[0].cota
-    else:
-        base = inst[0].cota - CORTE_LAJE - CORTE_BASE
-        for a, b in CORTE_PILARES["normal"]:
-            linhas += [(a, base, a, inst[0].cota - CORTE_LAJE), (b, base, b, inst[0].cota - CORTE_LAJE)]
-    linhas.append((0.0, base, 18.0, base))                      # a base, no alinhamento dos pavimentos
-    poligonos += _pecas_da_fundacao(edificio.fundacao, base)
-    for k, (i, forma) in enumerate(zip(inst, formas)):
-        if forma == "fundacao":
-            continue
-        pil = CORTE_PILARES[forma]
-        x0, x1 = pil[0][0], pil[-1][1]
-        poligonos.append([(x0, i.cota - CORTE_LAJE), (x1, i.cota - CORTE_LAJE), (x1, i.cota), (x0, i.cota)])
-        if k > 0:
-            for a, b in pil:
-                linhas += [(a, inst[k - 1].cota, a, i.cota - CORTE_LAJE), (b, inst[k - 1].cota, b, i.cota - CORTE_LAJE)]
-    topo = inst[-1].cota
-    fundo = min(base - 2.1, min(y for p in poligonos for _x, y in p))
-    altura_m = topo - fundo
-    n_nome = max(len(i.nome) for i in inst)
-    n_nivel = max(len(_nivel(i.cota)) for i in inst)
-    largura_mm = min(180.0, max(90.0, 6.0 * len(inst))) if altura_m > 18.0 else 140.0
-    escala = largura_mm / max(altura_m, 18.0)
-    for _ in range(6):                  # a caixa com os textos fora do desenho muda a escala: ponto fixo
-        esq = (n_nome * CORTE_TEXTO_MM + 2.0) / escala
-        dir_ = (n_nivel * CORTE_TEXTO_MM + 2.0) / escala + 0.5
-        escala = largura_mm / max(altura_m, 18.0 + esq + dir_)
-    # a faixa da fundação (até o térreo, em geral 1 m) não conta: ali o texto só se afasta (CORTE_TEXTO_MIN_MM)
-    faixas = [i.cota - inst[k - 1].cota for k, i in enumerate(inst) if k > 0 and formas[k - 1] != "fundacao"]
-    todos = not faixas or min(faixas) * escala >= CORTE_FAIXA_MIN_MM
-    quais = [k for k, i in enumerate(inst)
-             if todos or k in (0, len(inst) - 1) or i.indice in (1, repet.get(i.pavimento_id, 1))]
-    marcados: list[int] = []            # de baixo para cima, sem dois textos a menos de CORTE_TEXTO_MIN_MM; o topo fica
-    for k in quais:
-        if marcados and (inst[k].cota - inst[marcados[-1]].cota) * escala < CORTE_TEXTO_MIN_MM:
-            if k != len(inst) - 1:
-                continue
-            marcados.pop()
-        marcados.append(k)
-    x_esq = min(0.0, min(x for p in poligonos for x, _y in p)) - 0.5      # fora das sapatas e dos blocos
-    x_dir = max(18.0, max(x for p in poligonos for x, _y in p)) + 0.5
-    for k in marcados:
-        i = inst[k]
-        textos.append((x_esq, i.cota, i.nome, "esquerda"))
-        textos.append((x_dir, i.cota, _nivel(i.cota), "direita"))
-        if todos and k > 0 and (i.cota - inst[k - 1].cota) * escala >= CORTE_FAIXA_MIN_MM:
-            # o pé-direito no vão central só onde a faixa é larga (todos estão na tabela dos pavimentos)
-            textos.append((6.0, (inst[k - 1].cota + i.cota) / 2, f"h = {_br(i.cota - inst[k - 1].cota)} m", "direita"))
-    extensao = [(x_esq + 0.5 - esq, fundo), (x_dir - 0.5 + dir_, topo)]
-    return me.Figura(f"Corte esquemático: {len(inst)} pavimentos, níveis e pé-direito em m (esquema; a largura não é "
-                     f"a real)", poligonos, [], linhas, textos, largura_mm, extensao)
-
-
-def _nivel(cota: float) -> str:
-    return ("+" if cota > 1e-9 else "") + _br(cota)
+    from ezdxf import bbox
+    if not bbox.extents(dxf.modelspace(), fast=True).has_data:
+        return None
+    criterios = getattr(projeto, "criterios_pranchas", None)
+    minimo = float(getattr(criterios, "texto_minimo_corte", 2.0) or 2.0)
+    return me.Desenho(LEGENDA_CORTE, plf.texto_do_dxf(dxf), escala, minimo)
 
 
 def _programa() -> str:
@@ -378,14 +302,14 @@ def introducao(projeto, edificio) -> str:
             f"armado de {edificio.nome}{da_obra}. O cálculo segue a {edificio.norma} e as normas listadas adiante.")
 
 
-def secoes_descritivas(projeto, edificio, estabilidade=None) -> list[me.Secao]:
+def secoes_descritivas(projeto, edificio, estabilidade=None, corte=None) -> list[me.Secao]:
     """Dados de entrada e premissas do memorial, na ordem da referência (adaptada para concreto armado): descrição
     do edifício (com o programa), normas, materiais, processo executivo e controle de qualidade (texto do escritório),
     durabilidade, ações, combinações, modelo estrutural, estabilidade global (`estabilidade`: o relatório da S.11,
-    ou None) e critérios."""
+    ou None) e critérios. `corte`: o DXF do corte esquemático da tela (U.15e), ou None para o guardado no edifício."""
     from estructo.aplicacoes.memorias import secoes_gerais
     gerais = {s.titulo: s for s in secoes_gerais(projeto, edificio)}
-    return [descricao_do_edificio(projeto, edificio), gerais["Normas"], materiais(projeto, edificio),
+    return [descricao_do_edificio(projeto, edificio, corte), gerais["Normas"], materiais(projeto, edificio),
             *_texto(projeto, edificio, TEXTO_EXECUCAO, "Estrutura de concreto e processo executivo"),
             *_texto(projeto, edificio, TEXTO_CONTROLE, "Controle de qualidade"),
             gerais["Durabilidade e cobrimentos"], acoes(projeto, edificio), gerais["Coeficientes e combinações"],

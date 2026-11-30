@@ -1364,8 +1364,8 @@ class TelaInicialMixin:
 
     def _processamentos_do_memorial(self, e) -> dict:
         """M.1: os resultados do último processamento do edifício que o memorial usa: os pilares, (M.2b) o relatório
-        de estabilidade global calculado nesta sessão, (M.3) as vigas, (M.4) as sapatas e os blocos e (M.6) os muros
-        e as cortinas."""
+        de estabilidade global calculado nesta sessão, (M.3) as vigas, (M.4) as sapatas e os blocos, (M.6) os muros
+        e as cortinas e (U.15e) o corte esquemático da folha de fôrmas."""
         pavs = {p.id for p in e.pavimentos}
         return {"pilares": getattr(self, "processamentos_pilares", {}).get(e.id),
                 "estabilidade": getattr(self, "relatorios_estabilidade", {}).get(e.id),
@@ -1374,7 +1374,9 @@ class TelaInicialMixin:
                 "blocos": getattr(self, "processamentos_blocos", {}).get(e.id),
                 "muros": self._calculos_em_dia(e, "muros", getattr(self, "_calculos_muro", {})),           # M.6
                 "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {})),
-                "salvos": self._memorias_salvas(e)}                                                         # U.15p
+                "salvos": self._memorias_salvas(e),                                                         # U.15p
+                # U.15e: o corte esquemático da folha de fôrmas, feito na hora do PDF pelo modelo de hoje
+                "corte": lambda e=e: self.corte_para_folha(e, None)}
 
     def _memorias_salvas(self, e) -> list:
         """U.15p (D-1040): as memórias do arquivo de resultados do projeto, se o modelo de hoje é o que foi processado;

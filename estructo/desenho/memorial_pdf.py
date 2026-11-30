@@ -170,7 +170,58 @@ def _bloco(b, est, largura) -> list:
         return [_verificacoes([b], est, largura), Spacer(1, 6)]
     if isinstance(b, me.Figura):
         return _figura(b, est)
+    if isinstance(b, me.Desenho):
+        return _desenho(b, est, largura)
     return []
+
+
+ALTURA_DESENHO_MM = 200.0          # altura máxima do desenho da prancha numa página A4 do memorial
+
+
+def escala_no_memorial(largura_mm: float, altura_mm: float, menor_texto_mm, escala_da_folha: int,
+                       largura_pagina_mm: float, texto_minimo: float, altura_pagina_mm: float = ALTURA_DESENHO_MM) -> int:
+    """U.15e: a escala 1:N do desenho da prancha no memorial. A da folha, se ele cabe na página; senão a regra da folha
+    (`planta_folha.escala_do_corte`: o menor texto com pelo menos `texto_minimo` mm, a menor escala que cabe) e, se nem
+    assim cabe, a menor escala da lista que cabe (o texto fica menor que o mínimo)."""
+    from estructo.desenho import planta_folha as plf
+    if escala_da_folha and largura_mm / escala_da_folha <= largura_pagina_mm + 1e-6 and \
+            altura_mm / escala_da_folha <= altura_pagina_mm + 1e-6:
+        return int(escala_da_folha)
+    n, cabe = plf.escala_do_corte(largura_mm, altura_mm, largura_pagina_mm, altura_pagina_mm, menor_texto_mm,
+                                  texto_minimo)
+    return n if cabe else plf.escala_que_cabe(largura_mm, altura_mm, largura_pagina_mm, altura_pagina_mm)
+
+
+def _desenho(b, est, largura) -> list:
+    """U.15e: o desenho da prancha (o corte esquemático) com o desenho do PDF da folha (`saida_folha`), na escala da
+    folha quando cabe; a legenda diz a escala."""
+    from ezdxf import bbox
+    from reportlab.platypus import Flowable, Paragraph, Spacer
+
+    from estructo.desenho import planta_folha as plf
+    from estructo.desenho import saida_folha as sf
+    if not b.dxf:
+        return []
+    dxf = plf.dxf_do_texto(b.dxf)
+    caixa = bbox.extents(dxf.modelspace(), fast=True)
+    if not caixa.has_data:
+        return []
+    n = escala_no_memorial(caixa.size.x, caixa.size.y, plf.menor_texto_mm(dxf), b.escala, largura / MM,
+                           b.texto_minimo)
+    w, h = sf.no_papel(dxf, n)
+    criterios = est.get("criterios_pranchas")
+
+    class _Dxf(Flowable):
+        def wrap(self, *_a):
+            return w * MM, h * MM
+
+        def draw(self):
+            sf.desenhar_no_canvas(self.canv, dxf, criterios)
+
+    f = _Dxf()
+    f.hAlign = "CENTER"
+    return [Spacer(1, 4), f, Paragraph(f"<i>{_e(b.legenda)}, escala 1:{n}</i>",
+                                       est["nota"].clone("legenda", alignment=1)), Spacer(1, 6)]
 
 
 def _figura(f, est) -> list:
@@ -183,7 +234,6 @@ def _figura(f, est) -> list:
         [(l[0], l[1]) for l in f.linhas] + [(l[2], l[3]) for l in f.linhas]
     if not pts:
         return []
-    pts += [tuple(p) for p in getattr(f, "extensao", None) or []]
     x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
     y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
     escala = f.largura_mm * MM / max(x1 - x0, y1 - y0, 1e-9)
@@ -211,8 +261,6 @@ def _figura(f, est) -> list:
             d.add(String(px, py - 11, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
         elif ancora == "acima":
             d.add(String(px, py + 4, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
-        elif ancora == "esquerda":                   # U.15e: o nome do pavimento, terminando no ponto
-            d.add(String(px - 4, py - 3, texto, fontName=fonte, fontSize=8, textAnchor="end"))
         else:
             d.add(String(px + 4, py - 3, texto, fontName=fonte, fontSize=8, textAnchor="start"))
     d.hAlign = "CENTER"
@@ -511,9 +559,10 @@ def _numeradas(nivel: str) -> list[str]:
 
 
 def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO, agrupamento: str = POR_TIPO,
-              secoes=None, avisos=(), estabilidade=None) -> None:
+              secoes=None, avisos=(), estabilidade=None, corte=None) -> None:
     """Grava o memorial em `caminho`. `folha`: o item «Memorial de cálculo» da lista de emissão (título, código e
-    revisões, já com a revisão desta emissão); `secoes`: as seções do detalhado (None = todas).
+    revisões, já com a revisão desta emissão); `secoes`: as seções do detalhado (None = todas); `corte`: o DXF do corte
+    esquemático da tela (U.15e; None = o guardado no edifício).
 
     P.9c (ordem do `PADRAO-MEMORIAL-PDF`, seção 6): capa; sumário; objeto (M.2: introdução do escritório ou gerada
     do modelo); síntese com a conclusão condicionada; dados de entrada e premissas do edifício, uma vez, na ordem da
@@ -527,6 +576,7 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     from estructo.desenho import carimbo as cb
     nivel = nivel_valido(nivel)
     est = _estilos()
+    est["criterios_pranchas"] = getattr(projeto, "criterios_pranchas", None)     # U.15e: o corte como na folha
     dados = cb.dados_do_carimbo(projeto, edificio, folha)
     e, d, s, i = (v * MM for v in MARGENS)
     largura = A4[0] - e - d
@@ -593,7 +643,7 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     corpo.append(Paragraph(f"<b>{rotulo}</b> Ver {_e(num['Conclusão condicionada e pendências'])}.", est["corpo"]))
     corpo.append(h1("Dados de entrada e premissas"))
     k = titulos.index("Dados de entrada e premissas") + 1
-    for j, sec in enumerate(md.secoes_descritivas(projeto, edificio, estabilidade), 1):
+    for j, sec in enumerate(md.secoes_descritivas(projeto, edificio, estabilidade, corte), 1):
         corpo.append(Paragraph(f"{k}.{j} {_e(sec.titulo)}", est["h2"]))
         for b in sec.blocos:
             corpo += _bloco(b, est, largura)

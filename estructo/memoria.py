@@ -99,20 +99,31 @@ class Verificacao:
 class Figura:
     """Desenho do elemento no memorial (U.15r), em metros no sistema do elemento; o PDF desenha em escala, com o lado
     maior em `largura_mm`, monocromático. `poligonos`: contornos fechados [(x, y), ...]; `circulos`: (x, y, raio, cheio)
-    (barras); `linhas`: (x1, y1, x2, y2); `textos`: (x, y, texto[, âncora]); `extensao`: pontos (x, y) que não se
-    desenham mas entram na caixa da figura (U.15e: o espaço dos nomes e das cotas do corte esquemático)."""
+    (barras); `linhas`: (x1, y1, x2, y2); `textos`: (x, y, texto)."""
     legenda: str
     poligonos: list = field(default_factory=list)
     circulos: list = field(default_factory=list)
     linhas: list = field(default_factory=list)
     textos: list = field(default_factory=list)
     largura_mm: float = 60.0
-    extensao: list = field(default_factory=list)
     tipo: str = "figura"
 
 
+@dataclass
+class Desenho:
+    """Um desenho da prancha no memorial (U.15e, pedido do Eng. Rodrigo de 30/11/2026: o corte esquemático idêntico ao
+    que vai para a folha). `dxf`: o texto do DXF do desenho como ele entra na folha (mm do modelo); o PDF o desenha
+    pelo mesmo caminho do PDF da folha (`saida_folha.desenhar_no_canvas`), na escala `escala` da folha quando cabe na
+    página. `texto_minimo`: a menor altura de texto impressa (mm) que a escala escolhida respeita, como na folha."""
+    legenda: str
+    dxf: str = ""
+    escala: int = 0                    # 1:N da folha (0: o desenho ainda não está em folha nenhuma)
+    texto_minimo: float = 2.0
+    tipo: str = "desenho"
+
+
 TIPOS_BLOCO = {"paragrafo": Paragrafo, "aviso": Aviso, "chave_valor": ChaveValor, "formulas": Formulas,
-               "tabela": Tabela, "verificacao": Verificacao, "figura": Figura}
+               "tabela": Tabela, "verificacao": Verificacao, "figura": Figura, "desenho": Desenho}
 
 
 @dataclass

@@ -39,6 +39,7 @@ DISTANCIA_DESNIVEL_LAJE = 1.50    # m: o desnível («-17») abaixo do nome da l
 DISTANCIA_ESPESSURA_LAJE = 0.50   # m: «h=14» logo abaixo do nome da laje (20 cm no FOR0014)
 TOLERANCIA_TEXTO_COTA = 0.0005  # m: o valor da cota escrito com uma casa em cm
 TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direção da cota
+SENO_MAXIMO_COBERTURA = 0.02    # T.4g: linha que cobre outra (o desvio de posição é conferido a `tol` no trecho comum)
 CAMADAS_LINHAS = ("VIGAS", "237", "BURACO")   # faces das vigas, bordas livres e furos (FOR0014 do CalcPunc)
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
@@ -413,20 +414,30 @@ def _arestas_da_figura(f) -> list[Segmento]:
 
 
 def _trechos_descobertos(a: Ponto, b: Ponto, outras, tol: float) -> list[Segmento]:
-    """Os trechos de `a`–`b` que nenhuma linha de `outras` cobre: linha paralela (seno até `TOLERANCIA_PARALELO`) a
-    até `tol` da reta de `a`–`b`, projetada sobre ela; vãos de até `tol` entre as cobertas contam como cobertos."""
+    """Os trechos de `a`–`b` que nenhuma linha de `outras` cobre: linha quase paralela (seno até
+    `SENO_MAXIMO_COBERTURA`) que, no trecho em que se projeta sobre `a`–`b`, fica a até `tol` da reta dele nas duas
+    pontas desse trecho; vãos de até `tol` entre as cobertas contam como cobertos. T.4g (EST-ENC-CANTOS): a face de uma
+    viga 2,7 cm fora de esquadro em 6,70 m (seno 0,004) cobre os 9,5 cm da ponta da outra viga a menos de 0,4 mm; o
+    desvio conta no trecho comparado, não nas pontas distantes da linha inteira."""
     comp = math.dist(a, b)
     u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
     cobertos = []
     for c, d in outras:
         lc = math.dist(c, d)
-        if lc <= 1e-9 or abs(u[0] * (d[1] - c[1]) - u[1] * (d[0] - c[0])) / lc > TOLERANCIA_PARALELO:
+        if lc <= 1e-9 or abs(u[0] * (d[1] - c[1]) - u[1] * (d[0] - c[0])) / lc > SENO_MAXIMO_COBERTURA:
             continue
-        if any(abs(u[0] * (q[1] - a[1]) - u[1] * (q[0] - a[0])) > tol for q in (c, d)):
+        (tc, oc), (td, od) = sorted((u[0] * (q[0] - a[0]) + u[1] * (q[1] - a[1]),
+                                     u[0] * (q[1] - a[1]) - u[1] * (q[0] - a[0])) for q in (c, d))
+        t0, t1 = max(tc, 0.0), min(td, comp)
+        if td - tc <= 1e-12 or t1 < t0 - tol:
             continue
-        t0, t1 = sorted(u[0] * (q[0] - a[0]) + u[1] * (q[1] - a[1]) for q in (c, d))
-        if t1 > -tol and t0 < comp + tol:
-            cobertos.append((max(t0, 0.0), min(t1, comp)))
+
+        def desvio(t):
+            return abs(oc + (od - oc) * (min(max(t, tc), td) - tc) / (td - tc))
+        if desvio(t0) > tol or desvio(t1) > tol:
+            continue
+        if td > -tol and tc < comp + tol:
+            cobertos.append((t0, t1))
     vaos, fim = [], 0.0
     for t0, t1 in sorted(cobertos):
         if t0 - fim > tol:

@@ -2345,6 +2345,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     edifícios processados no TQS de licença acadêmica, que não exporta DXF: LINE, CIRCLE, TEXT, POLYLINE pelo nível do
     TQS (o número do `LAYERST.DAT`); sem DXF na pasta, a conferência usa o DWG. Cotas (IPOCOT) não lidas. FOR0004 do
     edifício de conferência: o DWG dá as mesmas entidades e as mesmas 62 diferenças que o DXF exportado pelo TQS
+  - [x] T.4h (30/11/2026) Encontros de vigas como o TQS pelos edifícios de teste EST-ENC-… (TQS V26.8.42, sem edição à
+    mão): viga fora de esquadro para na linha da face da outra (alcance pelas faces paralelas), viga mais larga que o
+    pilar sem traço atravessado (fenda do recorte vira anel e furo), lascas de menos de 1 mm do recorte somem
+    (abertura), conferência aceita a face fora de esquadro que cobre a ponta a 1 mm. EST-ENC-CIRCULAR 16 → 0
+    diferenças; EST-ENC-CANTOS 18 → 10 (com a regra da mais alta inteira do #840: 6, só a célula C); FOR0004 62 → 32
+    (com o #840: 7). Testes em `tests/test_planta_encontros_tqs.py`
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

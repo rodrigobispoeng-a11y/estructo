@@ -200,9 +200,11 @@ def calcular_flexivel(item: BlocoProcessado, contrato, crit) -> None:
     estacas, estacas numa linha ou inclinadas): fica a treliça, com o motivo em `erro_flexivel` só se o critério pede
     «sempre pelo sólido»; no automático vira aviso."""
     from estructo.fundacoes.blocos import flexivel as fl
+    from estructo.fundacoes.blocos.calculo import com_gama_n
     from estructo.fundacoes.blocos.cargas import ELU
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
-    cargas = [c.carregamento for c in item.combinacoes if c.finalidade == ELU]
+    # D-704: o sólido do bloco flexível também dimensiona com γn (critério blocos_gama_n), como a treliça
+    cargas = [com_gama_n(c.carregamento, crit.gama_n) for c in item.combinacoes if c.finalidade == ELU]
     if not cargas:
         return
     try:

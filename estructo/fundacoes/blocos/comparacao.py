@@ -147,17 +147,19 @@ def armadura_inferior(bloco: Bloco, carga: Carregamento, trelica=None, reacoes: 
     falhou, motivo genérico); `reacoes` e `d_linha` vão ao CEB-70. Para comparar só o modelo de flexão, passe a
     mesma base do B3: `carga` só com as cargas dos pilares (sem o peso próprio, como a treliça) e as reações dela.
     Com o peso próprio, o CEB-70 o deduz além de S1 (item 3.2) e a coluna B2 deixa de ter a base do B3."""
-    from estructo.fundacoes.blocos.armacao import linhas_tirantes
+    from estructo.fundacoes.blocos.armacao import linhas_tirantes, secoes_uniformes
     if trelica is None:
         b3 = ArmaduraMetodo("B3 — bielas e tirantes", None, None, "a treliça não foi resolvida nesta combinação")
     else:
+        # Q.5k5: por direção, a maior soma das componentes das áreas dos tirantes que atravessam um corte (a mesma
+        # conta da malha uniforme, D-437; equilíbrio da seção da treliça). Os tirantes fora de x e de y (os radiais
+        # da estaca central no 2-1-2) entram pela componente; antes ficavam fora e o B3 saía abaixo do TQS no CT-B2.
         linhas = linhas_tirantes(trelica)
-        soma = {d: sum(a for (dd, _p), a in linhas.items() if dd == d) for d in ("x", "y", "diagonal")}
-        notas = (f"soma das {sum(1 for d, _ in linhas if d != 'diagonal')} linhas de tirantes (a maior área de cada "
-                 "linha)",)
-        if soma["diagonal"] > 0:
-            notas += (f"tirantes fora de x e de y: {soma['diagonal']:.2f} cm² (o maior deles) não entram nas colunas",)
-        b3 = ArmaduraMetodo(f"B3 — bielas e tirantes ({trelica.solucao})", soma["x"], soma["y"], notas=notas)
+        as_x, as_y = secoes_uniformes(trelica)
+        notas = ("maior soma por corte das componentes dos tirantes (As·|cos θ|), como a malha uniforme (D-437)",)
+        if any(d == "diagonal" for d, _p in linhas):
+            notas += ("inclui a componente dos tirantes fora de x e de y",)
+        b3 = ArmaduraMetodo(f"B3 — bielas e tirantes ({trelica.solucao})", float(as_x), float(as_y), notas=notas)
     try:
         r = ceb70.calcular(bloco, carga, reacoes=reacoes, d_linha=d_linha)
         notas = ["seção S1 na largura do bloco; inclui a regra de 1/5 (item 3.2)"]

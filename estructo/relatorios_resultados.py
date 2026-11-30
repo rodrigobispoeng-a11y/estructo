@@ -390,7 +390,10 @@ def pagina_inicio(ctx: Contexto) -> str:
          'Pavimentos, materiais, durabilidade e cobrimentos, coeficientes das combinações e a situação dos grupos'],
         ['<a href="estructo:materiais">Resumo de materiais</a>',
          'Concreto por classe, fôrmas, aço por bitola e cordoalhas de protensão por pavimento, com o custo '
-         'estimado']], ["left", "left"]))
+         'estimado'],
+        ['<a href="acao:pdf_completo/">Relatório completo em PDF</a>',                        # R.7
+         'Capa, sumário, os grupos com a página de cada elemento, os resumos e as ocorrências num PDF A4']],
+        ["left", "left"]))
     return _pagina("".join(corpo))
 
 

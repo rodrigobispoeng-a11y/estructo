@@ -28,6 +28,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.cotas import largura_do_texto_mm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import FONTE_FERRO, FORMATO_LAJE, Ferro
+from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
 from estructo.modelo.elementos import DesenhoPlanta
@@ -941,6 +942,7 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
 
 
 TITULO_BORDA_LIVRE = "BORDA LIVRE"
+U_CHAMADA_MM = 8.0                   # mm de papel da ponta do U até a base da chamada, fora da laje
 ESCALA_DETALHE_BORDA = 25            # como os croquis dos estribos e o reforço do shaft
 
 
@@ -975,8 +977,11 @@ def _croqui_borda_livre(croquis: dict, lp, pos, marcas: dict) -> None:
         if mu is not None and mu not in croquis[mb][4]:
             croquis[mb][4].append(mu)
         return
+    # L.10n7b (D-507): o U curto da maciça (grampo) tem a aba de cima com comprimento próprio; o negativo da nervurada
+    # segue além do corte (0)
+    topo = u.trechos[1] if u.papel == am.PAPEL_U_BORDA_LIVRE else 0
     croquis[mb] = (lp.painel.h, perna, volta, pos.bitola, [mu] if mu is not None else [], pos.quantidade,
-                   pos.comprimento_cm)
+                   pos.comprimento_cm, topo)
 
 
 def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, x0: float) -> None:
@@ -995,8 +1000,10 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
     objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{ESCALA_DETALHE_BORDA})",
                           (x0, y_topo - (TITULO_MM + 2.2 * ESCALA_MM) * mm), ESCALA_MM))
     topo = y_topo - (TITULO_MM + 2.2 * ESCALA_MM + 6.0) * mm
+    if any(v[7] for v in croquis.values()):  # L.10n7b: o grampo leva a aba de cima cotada: uma linha a mais
+        topo -= 1.6 * alt * mm
     x = x0 + 4.0 * mm
-    for mb, (h, perna, volta, phi, mu, qtd, c_cm) in sorted(croquis.items()):
+    for mb, (h, perna, volta, phi, mu, qtd, c_cm, aba_topo) in sorted(croquis.items()):
         c = (h - perna / 100.0) / 2                                 # cobrimento: perna = h − 2c
         larg = volta / 100.0 + 0.25                                 # o corte mostra o retorno e mais 25 cm de laje
         desc = f"{qtd} N{mb} ø {texto_bitola(phi)} C={c_cm}"
@@ -1007,7 +1014,8 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
         Q = lambda u, v: (xd - u * amp, oy + v * amp)                # u: da face para dentro; v: de baixo para cima
         objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva(
             "Polilinha", [(xd - L, oy + h * amp), Q(0, h), Q(0, 0), (xd - L, oy)])))
-        U = [(xd - L, Q(0, h - c)[1]), Q(c, h - c), Q(c, c), Q(c + volta / 100.0, c)]
+        inicio = Q(c + aba_topo / 100.0, h - c) if aba_topo else (xd - L, Q(0, h - c)[1])
+        U = [inicio, Q(c, h - c), Q(c, c), Q(c + volta / 100.0, c)]
         objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=Primitiva("Polilinha", U)))
         r = max(phi / 1000.0 * amp, 0.4 * mm)
         for v in (h - c - phi / 2000.0 - r / amp, c + phi / 2000.0 + r / amp):
@@ -1021,10 +1029,17 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
         w = largura_do_texto(t, alt) * mm
         xm = (Q(c, 0)[0] + Q(c + volta / 100.0, 0)[0]) / 2
         objetos.append(_texto(N_FERRO, t, (xm - w / 2, oy - af - alt * mm), alt))
+        sobe = 0.0
+        if aba_topo:                    # a aba de cima do grampo, cotada em cima dela, fora do corte
+            t = f"{aba_topo}"
+            w = largura_do_texto(t, alt) * mm
+            xm = (Q(c, 0)[0] + Q(c + aba_topo / 100.0, 0)[0]) / 2
+            objetos.append(_texto(N_FERRO, t, (xm - w / 2, oy + h * amp + af), alt))
+            sobe = 1.6 * alt * mm
         if mu:
             t = ", ".join(f"N{m}" for m in sorted(mu)) + " (U)"
             w = largura_do_texto(t, alt) * mm
-            objetos.append(_texto(N_FERRO, t, (xd - L / 2 - w / 2, oy + h * amp + af), alt))
+            objetos.append(_texto(N_FERRO, t, (xd - L / 2 - w / 2, oy + h * amp + af + sobe), alt))
         objetos.append(_texto(N_FERRO, desc, (xd - L / 2 - w_desc / 2, oy - 2 * af - 2.6 * alt * mm), alt))
         x = xd + 4 * alt * mm + AFASTA_DETALHE_MM * mm
 
@@ -1180,7 +1195,7 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_text
         _colocar_rotulo(objetos, g, escolha, mm)
 
 
-def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
+def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
     """A barra representativa da faixa: trecho reto na planta e as dobras rebatidas (perpendiculares à barra, no
     sentido fixo do TQS), e a faixa de distribuição de face a face cruzando a barra."""
     (xa, ya), (xb, yb) = faixa.eixo
@@ -1259,6 +1274,25 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1,
               chamada_uma_linha=CHAMADA_LAJE_UMA_LINHA)
+    if pos.papel == am.PAPEL_U_BORDA_LIVRE:
+        # L.10n7b (D-507): o U curto da borda livre da maciça: a chamada numa linha fora da laje, além da borda, com
+        # linha de chamada até a ponta do U; os comprimentos (perna e abas de poucos cm, que se sobrepunham) só no
+        # detalhe típico «BORDA LIVRE»
+        from estructo.desenho import ferro_desenho as fd
+        mm = escala / 1000.0
+        alt = fd._altura("texto.corrente")
+        (pa_, pb_) = ((xa, ya), (xb, yb))
+        ponta, outra_p = (pb_, pa_) if pos.retornos[1] else (pa_, pb_)
+        if d == "y":
+            acima = ponta[1] > outra_p[1]
+            ey = ponta[1] + U_CHAMADA_MM * mm if acima else ponta[1] - (U_CHAMADA_MM + alt) * mm
+            f.chamada_externa, f.alinhamento_chamada_externa = [ponta[0], ey], 0.5
+        else:
+            esq = ponta[0] < outra_p[0]
+            f.chamada_externa = [ponta[0] - U_CHAMADA_MM * mm if esq else ponta[0] + (U_CHAMADA_MM + alt) * mm,
+                                 ponta[1]]
+            f.angulo_chamada_externa, f.alinhamento_chamada_externa = math.pi / 2, 0.5
+        f.medidas_na_planta = False
     if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR):
         # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
         f.vao_chamada = 0.0
@@ -1942,7 +1976,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 hd = h_dobra
                 if pos.papel == dm.NEGATIVA_BORDA and faixa.lado in ("x1", "y1"):   # negativo: [viga, reta, laje] a partir
                     hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
-                ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave]))
+                ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave], escala))
                 objetos.append(ob)
                 if pos.papel == nv.PAPEL_BORDA_LIVRE:
                     _croqui_borda_livre(croquis_borda, lp, pos, marcas)

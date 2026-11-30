@@ -106,6 +106,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Blocos sobre estacas", "quadrado equivalente", 0.0, 0.0, "adimensional",
                       "IBRACON, Estruturas de concreto armado v. 2 (2023), 14.4.3 a 14.4.5; opções do TQS; D-702",
                       _B_ESC, _BLOCOS, tipo="escolha", opcoes=("quadrado equivalente", "retangular", "nenhuma")),
+    # D-704 (Eng. Rodrigo, 29/11/2026): coeficiente adicional γn dos blocos sobre estacas, como o TQS («elementos
+    # especiais»), sobre os esforços de cálculo do dimensionamento (treliça, nós, complementares e fendilhamento)
+    DefinicaoCriterio("blocos_gama_n", "Blocos: coeficiente adicional γn dos esforços de dimensionamento",
+                      "Blocos sobre estacas", 1.2, 1.0, 1.5, "adimensional",
+                      "padrão do TQS para elementos especiais; D-704 (decisão de 29/11/2026)", _B_ESC, _BLOCOS),
     # Q.5j2 (D-703, hipótese): taxa da armadura do pilar no Fusco A (x pela tabela da Fig. 11.2-c); 3 % = maior x
     DefinicaoCriterio("blocos_taxa_pilar_fusco", "Blocos: taxa da armadura do pilar no método Fusco A",
                       "Blocos sobre estacas", 0.03, 0.01, 0.03, "adimensional",
@@ -141,7 +146,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
-                                   "blocos_taxa_pilar_fusco",
+                                   "blocos_taxa_pilar_fusco", "blocos_gama_n",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725

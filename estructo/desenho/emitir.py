@@ -201,7 +201,7 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     caminho = pasta / nome_do_arquivo(projeto, edificio, folha, "pdf", criterios)
     try:
         mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, o["nivel"], o["agrupamento"], o["secoes"], avisos,
-                     (processamentos or {}).get("estabilidade"))
+                     (processamentos or {}).get("estabilidade"), corte=_corte(processamentos))
     except (OSError, ValueError) as erro:
         resultado.avisos.append(f"{folha.titulo} (PDF): {erro}")
         return False
@@ -299,7 +299,7 @@ def _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos,
     nivel = mp.nivel_valido(nivel or o["nivel"])
     nivel = mp.INTERMEDIARIO if nivel == mp.BASICO else nivel
     mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel, o["agrupamento"], o["secoes"], avisos,
-                 (processamentos or {}).get("estabilidade"))
+                 (processamentos or {}).get("estabilidade"), corte=_corte(processamentos))
     return avisos
 
 
@@ -315,3 +315,10 @@ def memorial_do_relatorio(projeto, edificio, chave: str, caminho, processamentos
         alvo = "Elemento" if elemento_id else f"Grupo {TITULOS.get(chave, chave)}"
         return [f"Nenhum elemento com memória de cálculo ({alvo} sem resultado do processamento nesta sessão)."]
     return _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos, nivel, [])
+
+
+def _corte(processamentos):
+    """U.15e: o DXF do corte esquemático que a tela passa (`processamentos["corte"]`, o DXF ou uma função que o faz);
+    None sem ele (o memorial usa o corte guardado no edifício)."""
+    corte = (processamentos or {}).get("corte")
+    return corte() if callable(corte) else corte

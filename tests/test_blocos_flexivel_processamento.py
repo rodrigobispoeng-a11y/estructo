@@ -107,7 +107,7 @@ def _edificio(altura: float, criterios=()):
 @pytest.fixture(scope="module")
 def flexivel_processado():
     from estructo.fundacoes.blocos import processamento as pb
-    proj, ed, b = _edificio(H_FLEX)
+    proj, ed, b = _edificio(H_FLEX, (("blocos_gama_n", 1.0),))   # oráculos à mão sem o γn da D-704
     return proj, ed, b, pb.processar(proj, ed)
 
 

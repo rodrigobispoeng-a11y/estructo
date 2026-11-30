@@ -9,6 +9,8 @@ Nd = 1200 kN cada; T = 0,25·Nd·(1 − a/b) (Mörsch; Leonhardt e Mönnig, vol.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from estructo.fundacoes.blocos import fendilhamento as fd
@@ -85,7 +87,8 @@ def test_central_avisa_quando_a_pele_nao_cobre():
     from estructo.fundacoes.blocos.cargas import ELU, Combinacao
     elu = Combinacao("ELU1", ELU, (), Carregamento("ELU1", {"P1": Esforcos(N=1200.0), "P2": Esforcos(N=1200.0)}),
                      False)
-    r = calcular_bloco(_bloco(0.60), [elu])
+    from estructo.fundacoes.blocos.criterios import parametros
+    r = calcular_bloco(_bloco(0.60), [elu], replace(parametros(), gama_n=1.0))   # oráculo sem γn (D-704)
     (c,) = r.combinacoes
     # a treliça deste bloco largo de dois pilares não fecha (vai para o sólido do Q.7); o fendilhamento não depende dela
     assert len(c.fendilhamento) == 4 and all(f.faces == 0 and not f.coberto for f in c.fendilhamento)

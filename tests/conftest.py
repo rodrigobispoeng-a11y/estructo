@@ -465,3 +465,21 @@ def nervurada_linhas_no_intereixo(monkeypatch):
             return dataclasses.replace(v, valor=0.0)
         return v
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
+def vigas_sem_trecho_rigido(monkeypatch):
+    """K.3d5k2 (D-1078): os oráculos escritos com a barra da viga chegando ao nó do pilar usam esta fixture, sem mudar o
+    oráculo: o padrão de `grelha_trecho_rigido_vigas` volta a 0 (valor dado no projeto continua valendo). O trecho
+    rígido tem os próprios testes (test_grelha_trecho_rigido_k3d5k e test_puncao_do_modelo)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_trecho_rigido_vigas" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=0.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

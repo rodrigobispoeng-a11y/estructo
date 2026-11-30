@@ -629,7 +629,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       o TQS usa a matriz geométrica consistente; agora é o padrão (critério `p_delta_matriz_consistente`, D-1053
       respondida pelo Eng. Rodrigo em 30/11)
     - [ ] S.11e3g Resíduo do cortante P-Δ dos pilares internos da R2 (também no cálculo independente do .POR com a
-      consistente): conferir as normais do passo 1 contra as do TQS
+      consistente): conferir as normais do passo 1 contra as do TQS. Achado: o TQS usa a área dos pilares × 10 nos
+      casos verticais (D-1054, aguarda o Eng. Rodrigo)
+    - [ ] S.11e3h Momento e deslocamento lateral dos pilares de borda só com as cargas verticais (P6 da R2) acima do
+      TQS, que não dependem da área (MULAXI)
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)

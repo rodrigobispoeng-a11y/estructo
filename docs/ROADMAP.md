@@ -520,14 +520,16 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     (30/11, rodada parcial da PONTE: PavPlus L5 com M+ 0,94/0,97, M− 1,02/1,05 e flecha 0,93, inércia da nervura
     igual; maciças 0,96 a 1,07; total de carga nas vigas igual, mas o TQS leva mais carga direto aos nós de pilar e as
     vigas ficam entre 0,88 e 1,36; viga ao lado da PavPlus em T pela capa confirma a D-1056 (inércia 1,06 do TQS com
-    a mesa, 0,68 sem). Falta: a treliçada L1/L2 entrou maciça no TQS porque a API não grava o enchimento; aguarda o
-    lançamento da TR12 no Modelador e nova rodada)
+    a mesa, 0,68 sem). A treliçada foi lançada pela API com as fôrmas na segunda rodada: ver S.5d3)
   - [x] S.5d2 Carga da laje direto no pilar (achado da S.5d): o TQS mantém a linha da malha a 2,5 cm da face da viga e
     ela chega ao pilar; a distância mínima ao contorno deixa de valer na face paralela de viga (critério
     `grelha_distancia_face_viga`, padrão 0; D-192). Malha das maciças do Piso 3 igual à do TQS; carga direto nos nós
     de pilar de 0,18 para 0,56 do TQS. Resta a linha de borda da nervurada (a do Estructo fica 1,43 vez mais longe da viga que a do TQS)
-  - [ ] S.5d3 Treliçada no TQS (rodada com a TR12 lançada pela API, 30/11): conferir PP da treliçada na grelha, I÷200 nas
-    pontas das vigotas no TQS (o Estructo divide as transversais) e a alma da vigota (LNX)
+  - [x] S.5d3 Treliçada como o TQS (rodada com a treliçada EPS lançada pela API, 30/11; D-190 respondida): só as
+    vigotas, sem transversal interna; ponta da vigota sobre a viga e na face do pilar com barra de 0,01 m e flexão
+    ÷ 200; alma retangular da largura de cima; torção ÷ 100; `--blocos-trelicada` no edifício de teste (sem os blocos o
+    PP é o de maciça). Piso 3: flecha 0,90/0,93, M− da vigota de 4,0/6,0 para cerca de 1,05/1,6, M+ da vigota interna
+    por volta de 0,95. Resta a faixa maciça de borda e as barras transversais de borda do TQS
 - [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,
@@ -1710,7 +1712,18 @@ Dúvidas D-200 a D-219.
   - [x] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
     (30/11: controle por deslocamento, kc2 da Fig. 3.1e (D-708 a) e TCM com ρef pela Fig. 3.3; 3 805 kN na malha de
     0,20 m e 3 555 kN na de 0,10 m, a 5 %)
-  - [ ] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas), depois o 3D
+  - [x] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas): 2 estacas, um pilar
+    (qualquer forma, centrado ou não), botão «Calcular CSFM 2D», As necessária e λu com a As do B1 e do B3 (30/11)
+  - [x] Q.5h4 CSFM 3D: núcleo H8 (fissuras rotacionais em 3D, barras no espaço, D-711) e o bloco inteiro
+    (`csfm_bloco.modelo_3d`, qualquer número de estacas verticais, um pilar de qualquer forma), com a busca da As (30/11)
+  - [ ] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
+    proporcional), ρef automático pela Fig. 3.3 (a comparação com ensaios passou para o Q.5h6)
+  - [ ] Q.5h6 conferência do CSFM contra ensaios de blocos de 2 e 4 estacas (Delalibera 2006, Mautoni, Blévot e Frémy
+    1967; Miguel 2000 é de 3 estacas: entra se o 3D ganhar 3 estacas), materiais medidos e sem coeficientes
+    - [x] Q.5h6a roteiro (`csfm_ensaios.py`, `tools/csfm_ensaios.py`) e parada do controle por deslocamento que não toma
+      a queda da fissuração por pico
+    - [ ] Q.5h6b tabela dos ensaios publicados (espera os PDFs em `privado/LIVROS/`), rodada 2D e 3D, quadro
+      Pu,ensaio/Pu,CSFM ao lado de Blévot e teste com os ensaios
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)

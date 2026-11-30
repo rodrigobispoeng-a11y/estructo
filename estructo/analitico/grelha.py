@@ -28,6 +28,7 @@ pórtico, trecho maciço da nervurada em 4 nervuras e capitéis (NERVURA.DAT), l
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from collections import defaultdict
 from dataclasses import replace
@@ -65,7 +66,9 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_distancia_face_viga",
-              "grelha_precisao_nos")
+              "grelha_precisao_nos", "grelha_trelicada_alma_retangular", "grelha_divisor_plastificacao_trelicada",
+              "grelha_comprimento_plastificado_trelicada",
+              "grelha_trelicada_transversais")
 
 
 class _Gerador:
@@ -734,6 +737,7 @@ class _Gerador:
                           else _linhas_de(min(v), max(v), self._nerv["origem"][d], self._nerv["intereixo"][d])
                           if d in self._nerv["intereixo"]
                           else _linhas_de(min(v), max(v), self.o[k], self._nerv["espacamento"])
+                          if self._nerv["espacamento"] > 0.0 else []
                           for d, v, k in (("y", xs, 0), ("x", ys, 1))}
                 malha = {d for d in ("y", "x") if d not in self._nerv["intereixo"]}
             limites = {}                     # S.5: nervura transversal da abertura, linha só no comprimento dela
@@ -766,7 +770,9 @@ class _Gerador:
                         lo, hi = limites[(direcao, c)]
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
                                                if min(b, hi) - max(a, lo) > pg.TOL]
-                if not any(trechos[direcao].values()):       # laje menor que a malha: uma linha pelo centroide
+                sem_transversal = self._nerv is not None and direcao not in self._nerv["intereixo"] and \
+                    self._nerv.get("espacamento", 1.0) <= 0.0
+                if not any(trechos[direcao].values()) and not sem_transversal:   # laje menor que a malha: pelo centroide
                     cx, cy = pg.centroide(contorno)
                     c = round(cx if direcao == "y" else cy, 9)
                     linhas[direcao] = sorted(linhas[direcao] + [c])
@@ -909,20 +915,20 @@ class _Gerador:
         # K.3d5b (D-1071): a ponta plastificada junto da face do pilar sem viga é uma barra própria de
         # `grelha_comprimento_plastificado_pilar` (0,01 m), como no .GRE do TQS V26 (seção 7, I/40); a inércia
         # equivalente na barra inteira (D-1070) amolecia a barra toda e não só a ponta
-        cp = self.c_ponta_no_pilar()
-        if cp > 0.0:
-            if apoio_a == "pilar" and na in self._face_pilar and params[1] - params[0] > cp + pg.TOL:
-                params.insert(1, params[0] + cp)
-            if apoio_b == "pilar" and nb in self._face_pilar and params[-1] - params[-2] > cp + pg.TOL:
-                params.insert(len(params) - 1, params[-1] - cp)
+        # S.5d3: na treliçada, a vigota que chega à face do pilar (com viga, G11) também tem a ponta plastificada
+        cpa, cpb = (self.c_ponta(direcao, no) if apoio == "pilar" else 0.0 for apoio, no in ((apoio_a, na), (apoio_b, nb)))
+        if cpa > 0.0 and params[1] - params[0] > cpa + pg.TOL:
+            params.insert(1, params[0] + cpa)
+        if cpb > 0.0 and params[-1] - params[-2] > cpb + pg.TOL:
+            params.insert(len(params) - 1, params[-1] - cpb)
         meio = params[1:-1]
         ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
         nos = [ponto(t0) if toco_a else na, *(ponto(t) for t in meio), ponto(t1) if toco_b else nb]
         larguras, secoes = [], []
         # D-1070: barra que chega à face do pilar sem viga (nó comum no centroide, elo rígido G14) com a ponta
         # plastificada G13 de `grelha_comprimento_plastificado_pilar` junto da face
-        na_face = {i for i, (apoio, no_f) in ((0, (apoio_a, nos[0])), (len(nos) - 2, (apoio_b, nos[-1])))
-                   if apoio == "pilar" and no_f in self._face_pilar}
+        na_face = {i: c_p for i, (apoio, no_f, c_p) in ((0, (apoio_a, nos[0], cpa)), (len(nos) - 2, (apoio_b, nos[-1], cpb)))
+                   if apoio == "pilar" and c_p > 0.0}
         for i_barra, ((sa, a), (sb, b)) in enumerate(zip(zip(params, nos), zip(params[1:], nos[1:]))):
             tm = (max(sa, t0) + min(sb, t1)) / 2           # meio da parte dentro da laje (fora da faixa da viga)
             m = (p0[0] + tm * d[0], p0[1] + tm * d[1])
@@ -931,10 +937,13 @@ class _Gerador:
             secao, fj_barra, fi_barra = self.secao_da_laje(r, m, direcao, largura, fj)
             secoes.append((secao, fj_barra, fi_barra))
             if i_barra in na_face:
-                fi_barra = self.ponta_plastificada_no_pilar(self.nos[a]["xyz"], self.nos[b]["xyz"], fi_barra)
+                fi_barra = self.ponta_plastificada_no_pilar(self.nos[a]["xyz"], self.nos[b]["xyz"], fi_barra,
+                                                            self.divisor_da_ponta(direcao), na_face[i_barra])
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}")
             self.barra("grelha_laje", a, b, secao, self.material, [origem], fj_barra, largura=largura, fi=fi_barra)
-        fi = 1.0 / self.p("grelha_divisor_plastificacao")
+        fi = 1.0 / self.divisor_da_ponta(direcao)
+        cp = self.p("grelha_comprimento_plastificado_trelicada") if self.ponta_de_vigota(direcao) else \
+            self.p("grelha_comprimento_plastificado")
         for toco, (ext, no_ext), (face, no_face), largura, (secao, fj_barra, _fi) in (
                 (toco_a, (ta, na), (params[0], nos[0]), larguras[0], secoes[0]),
                 (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1], secoes[-1])):
@@ -946,7 +955,6 @@ class _Gerador:
                 # deixaria a matriz mal condicionada: o trecho fica numa barra só com a inércia equivalente pelas
                 # flexibilidades em série sob momento constante, L/(E·I_eq) = (L − c)/(E·I·f) + c/(E·I·f_p)
                 # (Ghali, Neville e Brown, *Structural Analysis*, 6.ª ed., cap. 6, flexibilidade de membros)
-                cp = self.p("grelha_comprimento_plastificado")
                 trecho = abs(face - ext)
                 fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                 self.barra("grelha_laje", no_ext, no_face, secao, self.material, [origem], fj_barra,
@@ -1003,9 +1011,9 @@ class _Gerador:
     def trelicada(self, laje, r, nervurada: bool = False) -> dict | None:
         """S.5a1 (D-190): malha da treliçada unidirecional. Uma linha por vigota, no intereixo da fôrma do catálogo
         (K.3d3a), a primeira a meio intereixo do bordo do contorno (hipótese: faixas de um intereixo cobrindo a laje);
-        a vigota é a T da nervura da fôrma com a capa, com o divisor de torção da treliçada (NERVURA.DAT do TQS). Na
-        transversal, só a capa (retângulo largura × capa, sem nervura de travamento; hipótese D-190), no espaçamento
-        do critério `grelha_espacamento_trelicada`. None, com erro, sem fôrma, com fôrma bidirecional (S.5b) ou girada
+        a vigota é a T da nervura da fôrma com a capa, com o divisor de torção da treliçada. Na transversal, nada (S.5d3,
+        como o TQS V26) ou, com `grelha_trelicada_transversais`, só a capa (retângulo largura × capa, sem nervura de
+        travamento; hipótese antiga da D-190), no espaçamento do critério `grelha_espacamento_trelicada`. None, com erro, sem fôrma, com fôrma bidirecional (S.5b) ou girada
         fora dos eixos da planta.
         T.1b (D-792, hipótese): `nervurada` = laje nervurada de fôrma unidirecional (a do TQS importada, D-521), na
         mesma malha: nervura no lugar da vigota, com o divisor de torção das nervuras; com os vazios, as nervuras a meio
@@ -1028,9 +1036,17 @@ class _Gerador:
         dv = "y" if round(n.angulo / 90.0) % 2 == 1 else "x"        # direção das barras de vigota na planta
         e = n.forma.intereixo_x
         perp = [float(q[1] if dv == "x" else q[0]) for q in r.contorno]
+        forma_secao = n.forma
+        if not nervurada and self.p("grelha_trelicada_alma_retangular") >= 0.5:
+            # S.5d3 (D-190, 30/11/2026): no .GRE do TQS V26 (Piso 3 do CT-D4 com a treliçada EPS) a vigota é a T com a
+            # alma retangular de largura LNX = intereixo − largura do bloco (a de cima), não o trapézio da fôrma
+            forma_secao = dataclasses.replace(n.forma, vazio_inferior_x=n.forma.vazio_superior_x)
         dados = {"trelicada": dv, "intereixo": {dv: e}, "origem": {dv: min(perp) + e / 2}, "bases": [],
-                 "secoes": {dv: fn.secao_da_nervura(n.forma, "x", n.capa)}, "capa": n.capa,
-                 "espacamento": self.p("grelha_espacamento_trelicada"),
+                 "secoes": {dv: fn.secao_da_nervura(forma_secao, "x", n.capa)}, "capa": n.capa,
+                 # S.5d3 (D-190): no .GRE do TQS V26 a treliçada sem nervura de travamento não tem barra transversal
+                 # interna (só as vigotas); `grelha_trelicada_transversais` 1 volta às linhas da capa (hipótese antiga)
+                 "espacamento": self.p("grelha_espacamento_trelicada")
+                 if nervurada or self.p("grelha_trelicada_transversais") >= 0.5 else 0.0,
                  "capiteis": [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3],
                  "posicoes": {}, "nervuras": [],
                  "divisor": "grelha_divisor_torcao_nervuras" if nervurada else "grelha_divisor_torcao_trelicadas"}
@@ -1133,6 +1149,24 @@ class _Gerador:
         self.barra("grelha_laje", no_face, centro, self.secao(largura, r.espessura), self.material, [origem], fj,
                    largura=largura, fi=fi)
 
+    def vigota(self, direcao) -> bool:
+        """A linha da `direcao` é de vigota de laje treliçada (não a nervurada unidirecional, T.1b)."""
+        nv = self._nerv
+        return nv is not None and nv.get("trelicada") == direcao and nv.get("divisor") == "grelha_divisor_torcao_trelicadas"
+
+    def ponta_de_vigota(self, direcao) -> bool:
+        """A linha tem a ponta plastificada da treliçada (S.5d3): vigota, com `grelha_comprimento_plastificado_trelicada`
+        maior que zero (0 = a regra geral do G12 e nenhuma ponta na face do pilar, como antes da S.5d3)."""
+        return self.vigota(direcao) and self.p("grelha_comprimento_plastificado_trelicada") > 0.0
+
+    def divisor_da_ponta(self, direcao) -> float:
+        """Divisor da inércia à flexão da ponta plastificada da linha. S.5d3 (D-190, 30/11/2026): na treliçada, as barras
+        na direção das vigotas (vigotas e faixa maciça de borda) têm nas duas pontas, sobre a viga e na face do pilar,
+        o divisor especial da treliçada (NERVURA.DAT do TQS, 200) numa barra de 0,01 m, como no .GRE do TQS V26 (Piso 3
+        do CT-D4): a vigota fica quase biapoiada. Nas outras, o divisor de plastificação (G12/G13)."""
+        return self.p("grelha_divisor_plastificacao_trelicada") if self.ponta_de_vigota(direcao) else \
+            self.p("grelha_divisor_plastificacao")
+
     def c_ponta_no_pilar(self) -> float:
         """Comprimento da ponta plastificada na face do pilar (D-1070): zero sem as barras rígidas (G14) ou sem a
         plastificação (G13)."""
@@ -1140,20 +1174,28 @@ class _Gerador:
             return 0.0
         return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
 
-    def ponta_plastificada_no_pilar(self, pa, pb, fi_barra) -> float:
+    def c_ponta(self, direcao, no_face) -> float:
+        """Comprimento da ponta plastificada da linha que chega ao pilar pelo nó `no_face`: a do pilar sem viga (D-1070)
+        ou, na vigota da treliçada que apoia na face do pilar (S.5d3), a da treliçada; 0 nas outras."""
+        if no_face in self._face_pilar:
+            return self.c_ponta_no_pilar()
+        return self.p("grelha_comprimento_plastificado_trelicada") if self.ponta_de_vigota(direcao) else 0.0
+
+    def ponta_plastificada_no_pilar(self, pa, pb, fi_barra, divisor: float | None = None,
+                                    c: float | None = None) -> float:
         """D-1070 (.GRE do Piso 1 do EST-TESTE-VALIDACAO, TQS V26): na face do pilar sem viga o TQS põe uma barra de
         0,01 m (CRITGRE, «barras de comprimento pequeno») com a inércia à flexão dividida pelo divisor de plastificação
         (40, G13) antes das barras rígidas até o centroide. Aqui a ponta entra na última barra da linha pela inércia
         equivalente das flexibilidades em série sob momento constante, L/(E·I_eq) = (L − c)/(E·I·f) + c/(E·I·f_p)
         (Ghali, Neville e Brown, *Structural Analysis*, 6.ª ed., cap. 6), como a ponta sobre a viga (D-377). Só com as
         barras rígidas (G14) e a plastificação (G13) ligadas; sem o G14 a barra dentro do pilar já é plastificada."""
-        c = self.c_ponta_no_pilar()
+        c = self.c_ponta_no_pilar() if c is None else c
         if c <= 0.0:
             return fi_barra
         L = math.dist(pa[:2], pb[:2])
         if L <= pg.TOL:
             return fi_barra
-        fp = fi_barra / self.p("grelha_divisor_plastificacao")
+        fp = fi_barra / (self.p("grelha_divisor_plastificacao") if divisor is None else divisor)
         if c >= L - pg.TOL:
             return fp
         return L / ((L - c) / fi_barra + c / fp)

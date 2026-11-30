@@ -1452,6 +1452,7 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
+    banda = (fd.AFASTAMENTO_TEXTO_LAJE_MM + 2.6 * alt) * mm       # duas linhas de texto e o afastamento
     for f in ferros:
         if f.meio_chamada is not None or f.meio_reta is not None:   # continuidade em duas linhas: posição própria
             continue
@@ -1467,7 +1468,9 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
             if (abs(c[1] - d[1]) < 1e-9) == horizontal:
                 continue
             c_lo, c_hi = sorted((c[1 - k], d[1 - k]))
-            if c_lo - 1e-9 <= a[1 - k] <= c_hi + 1e-9 and lo < c[k] < hi:
+            # L.7c3 (30/11/2026): também a barra que termina perto, dentro da faixa do texto (a barra contra colapso
+            # sobre o pilar chega a 8 cm do positivo vizinho e passava por cima da chamada dele)
+            if c_lo - banda <= a[1 - k] <= c_hi + banda and lo < c[k] < hi:
                 cruz.append(c[k])
         if not cruz:
             continue

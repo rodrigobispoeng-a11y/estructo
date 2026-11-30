@@ -10,7 +10,9 @@ Regra adotada (D-496):
    (o objetivo do Eng. Rodrigo: não sobrar aço).
 2. Barras retas nas duas direções, dentro da largura do pilar, com nx e ny diferindo no máximo de uma (a que sobra vai
    para a face mais larga; empate, x); N = nx + ny o menor que completa a falta: Σ n·(faces cruzadas)·As,φ ≥ falta.
-3. Bitola: a da lista do critério que dá a menor massa de aço (Σ n·As,φ·C); empate, menos barras.
+3. Bitola: a da lista do critério que dá a menor massa de aço (Σ n·As,φ·C); empate, menos barras. Com o critério
+   `puncao_colapso_max_barras` (padrão 3, pedido de 30/11/2026), só as bitolas com no máximo esse número de barras por
+   direção (a bitola sobe para diminuir o número de barras).
 4. Cabem na face: as barras que já cruzam mais as adicionais, n·φmáx + (n − 1)·ah ≤ largura da face, com
    ah = máx(20 mm; φ; 1,2·dmáx) (18.3.2.2, como as vigas; dmáx = 19 mm, brita 1, hipótese).
 5. Comprimento: o pilar mais, de cada lado, o C′ (2d da face, 19.5.4: a barra ancorada além do contorno C′) e ℓb
@@ -67,14 +69,17 @@ def comprimento_cm(largura_pilar_m: float, d_m: float, phi_mm: float, fck: float
 
 def barras_contra_colapso(falta: float, bx: float, by: float, faces_x: int, faces_y: int, existentes_x: tuple,
                           existentes_y: tuple, d: float, fck: float, bitolas, aco: str = "CA-50",
-                          dmax_mm: float = DMAX_MM) -> SolucaoColapso | None:
-    """A solução de menor massa (itens 2 a 5), ou None se nada falta ou nenhuma bitola cabe.
+                          dmax_mm: float = DMAX_MM, max_por_direcao: int = 0) -> SolucaoColapso | None:
+    """A solução de menor massa (itens 2 a 5), ou None se nada falta ou nenhuma bitola cabe. `max_por_direcao` > 0
+    (critério `puncao_colapso_max_barras`, pedido do Eng. Rodrigo de 30/11/2026: «aumente a bitola para diminuir o
+    número de barras»): as bitolas que pedem mais barras que isso numa direção ficam de fora (se nenhuma atende, vale
+    a de menos barras).
 
     falta: cm²; bx, by: dimensões do pilar (m); faces_x: faces cruzadas por uma barra em x (2 no pilar interno);
     existentes_x: (n, φ mm) das barras de baixo em x que já cruzam cada face; d: m (média de dx e dy)."""
     if falta <= 1e-9:
         return None
-    melhor = None
+    melhor, candidatas = None, []
     for phi in sorted(float(b) for b in bitolas):
         a = area(phi)
         for n in range(2 if faces_x and faces_y else 1, 200):
@@ -97,8 +102,14 @@ def barras_contra_colapso(falta: float, bx: float, by: float, faces_x: int, face
         cx, cy = comprimento_cm(bx, d, phi, fck, aco), comprimento_cm(by, d, phi, fck, aco)
         massa = (nx * cx + ny * cy) / 100.0 * a / 1e4 * DENSIDADE_ACO
         sol = SolucaoColapso(phi, nx, ny, cx, cy, soma, massa)
+        candidatas.append(sol)
         if melhor is None or (round(sol.massa, 6), sol.nx + sol.ny) < (round(melhor.massa, 6), melhor.nx + melhor.ny):
             melhor = sol
+    if max_por_direcao > 0 and candidatas:
+        dentro = [c for c in candidatas if max(c.nx, c.ny) <= max_por_direcao]
+        if dentro:
+            return min(dentro, key=lambda c: (round(c.massa, 6), c.nx + c.ny))
+        return min(candidatas, key=lambda c: (max(c.nx, c.ny), round(c.massa, 6)))
     return melhor
 
 

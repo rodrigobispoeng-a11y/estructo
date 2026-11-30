@@ -13,10 +13,12 @@ O que mudou:
   As,ccp e na memória como «…, adicional». `positivo_sobre` ignora as adicionais.
 - Planta positiva (`aplicacoes.laje_desenho`): chamada em duas linhas sem «C/», afastada 1,5 mm da face do pilar;
   `Ferro.sem_espacamento`.
-- Critérios novos `puncao_colapso_barras` e `puncao_colapso_bitolas`.
+- Critérios novos `puncao_colapso_barras`, `puncao_colapso_bitolas` e `puncao_colapso_max_barras` (padrão 3, pedido
+  do Eng. Rodrigo de 30/11/2026: bitola maior para diminuir o número de barras).
 - Testes: `tests/test_lajes_colapso_l7c3.py` (oráculos à mão de ℓb, comprimentos e massas; Piso 1 do edifício de
   teste); `tests/test_puncao_lisa_macica_l7c2.py` passa a separar a positiva das adicionais.
 
-Resultado: P7, P8 e P9 do Piso 1 passam a atender o colapso com 12, 11 e 13 ø8 C=144 adicionais (36 barras, ≈ 20,5 kg no
-pavimento), sem barra sobrando. Tempo do processamento de lajes do Piso 1: +0,15 s.
+Resultado: P7, P8 e P9 do Piso 1 passam a atender o colapso com 3 + 2 ø12,5 C=174 adicionais cada (15 barras, ≈ 25,1 kg
+no pavimento; sem o limite de barras seriam 36 ø8 C=144, ≈ 20,5 kg), sem barra sobrando. As chamadas de ferro que
+terminam perto de outra chamada também se afastam dela (`_afastar_chamadas_das_barras`). Tempo do processamento de lajes do Piso 1: +0,15 s.
 Pendências: ok visual do Eng. Rodrigo na planta positiva.

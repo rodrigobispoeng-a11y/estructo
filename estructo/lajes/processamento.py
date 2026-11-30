@@ -207,7 +207,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
     _pelas_faixas(res, malha)
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
-        _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id))
+        _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
+                 int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
     return res
 
 
@@ -215,7 +216,7 @@ def _br2(v: float) -> str:
     return f"{v:.2f}".replace(".", ",")
 
 
-def _colapso(res, projeto, edificio, pav, proc, bitolas) -> None:
+def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) -> None:
     """L.7c3 (D-495 item 4, D-496): nos pilares internos da laje lisa maciça com o negativo sobre o pilar (L.7c1), a
     punção (`puncao.do_modelo`) diz o As,ccp que falta além da positiva que cruza (19.5.4); as barras de baixo
     adicionais completam só essa falta (`lajes.colapso`)."""
@@ -246,7 +247,7 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas) -> None:
             sol = cl.barras_contra_colapso(
                 col.as_nec - col.as_det, bx, by, len(verticais), len(horizontais),
                 (max(verticais, default=0), lj.pos_x.phi), (max(horizontais, default=0), lj.pos_y.phi),
-                (lj.dx + lj.dy) / 200.0, lj.fck, bitolas)
+                (lj.dx + lj.dy) / 200.0, lj.fck, bitolas, max_por_direcao=max_barras)
             if sol is None:
                 lp.avisos.append(f"{nome}: as barras contra colapso progressivo não cabem na largura do pilar "
                                  f"(faltam {_br2(col.as_nec - col.as_det)} cm² de As,ccp; 19.5.4, D-496)")

@@ -67,6 +67,21 @@ def test_face_estreita_recusa_a_bitola_que_nao_cabe():
     assert s.massa == pytest.approx(7.251, abs=1e-2)
 
 
+@pytest.mark.norma("NBR 6118", "19.5.4")
+def test_maximo_de_tres_barras_por_direcao_sobe_a_bitola():
+    """Pedido do Eng. Rodrigo (30/11/2026): «aumente a bitola para diminuir o número de barras». No caso 1 (P7),
+    com no máximo 3 barras por direção: ø8 (6 + 6) e ø10 (4 + 4) ficam de fora; ø12,5 (3 + 2, 8,333 kg), ø16 (2 + 1,
+    9,281 kg) e ø20 (1 + 1, 10,999 kg) entram; vale a menor massa, ø12,5 3 + 2 C=173 (As = 5·2,45437 = 12,27 cm²).
+    Sem bitola dentro do limite, vale a de menos barras."""
+    s = cl.barras_contra_colapso(11.97, 0.30, 0.30, 2, 2, (3, 8.0), (3, 8.0), 0.147, 30.0, BITOLAS,
+                                 max_por_direcao=3)
+    assert (s.bitola, s.nx, s.ny, s.cx) == (12.5, 3, 2, 173)
+    assert s.area == pytest.approx(12.272, abs=1e-3)
+    s = cl.barras_contra_colapso(11.97, 0.30, 0.30, 2, 2, (3, 8.0), (3, 8.0), 0.147, 30.0, (8.0, 10.0),
+                                 max_por_direcao=3)
+    assert (s.bitola, s.nx, s.ny) == (10.0, 4, 4)
+
+
 def test_nada_falta_nenhuma_barra():
     assert cl.barras_contra_colapso(0.0, 0.30, 0.30, 2, 2, (3, 8.0), (3, 8.0), 0.147, 30.0, BITOLAS) is None
     assert cl.barras_contra_colapso(-1.0, 0.30, 0.30, 2, 2, (3, 8.0), (3, 8.0), 0.147, 30.0, BITOLAS) is None

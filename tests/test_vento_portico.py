@@ -82,6 +82,25 @@ def test_cargas_nodais_somam_a_forca_e_passam_no_centro_mais_e():
     assert dp.horizontais(s, [k.id for k in s.casos]) >= {"Vento 0° +e", "Vento 90° -e"}
 
 
+def test_meia_faixa_de_baixo_no_pe_dos_lances_e_na_reacao():
+    """S.11e3c (29/11/2026, ponte R2): a meia faixa entre a base (cota 0) e o 1º piso vai ao pé dos lances, como o
+    TQS (D-366: cada faixa às duas pontas do lance), e entra no cortante da base. Oráculo à mão: faixas de 3 m com
+    F = q·Ca·ℓ1·3; pé dos lances = F/2; Σ das reações em X = −(F/2 + F/2 + F/2 + F/2) = −2·F (as duas faixas inteiras)."""
+    from estructo.analitico import combinacoes as cm
+    proj, ed = _modelo()
+    snap = portico.gerar(proj, ed)
+    casos, _ = vt.casos_do_edificio(proj, ed)
+    s, avisos = vt.com_vento(snap, ed, casos)
+    assert avisos == []
+    nos = {n.id: n for n in s.nos}
+    f_faixa = _q() * 1.2 * 2.7 * 3.0
+    pe = [c for c in s.cargas_nodais if c.caso == "Vento 0° +e" and abs(nos[c.no].z) < 1e-6]
+    assert len(pe) == 4
+    assert sum(c.forca[0] for c in pe) == pytest.approx(f_faixa / 2, rel=1e-6)
+    r = cm.resolver_casos(s)["Vento 0° +e"]
+    assert sum(v[0] for v in r.reacoes.values()) == pytest.approx(-2 * f_faixa, rel=1e-6)
+
+
 def test_sem_excentricidade_um_caso_por_direcao_e_sem_v0_nenhum():
     proj, ed = _modelo()
     ed.vento.excentricidade = 0.0

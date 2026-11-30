@@ -44,6 +44,9 @@ class ParametrosLaje:
     # cm inteiro) e a menor bitola do negativo (mm, 0 = a menor da lista)
     espacamentos: tuple = ()
     bitola_minima_negativo: float = 0.0
+    # D-1030 (comparação de aço com o TQS, 29/11/2026): menor espaçamento das barras de ø5 (m; 0 = o geral). Nos arranjos
+    # permitidos do TQS do edifício de teste (PRJ-0001.INL) o ø5 só entra a c/15 e c/20; abaixo disso vai o ø6,3
+    espacamento_minimo_phi5: float = 0.0
     # D-1032 (decisão do Eng. Rodrigo, 29/11/2026): fração de ρmín da mínima do negativo de borda sem continuidade;
     # 1,0 = ρmín como o TQS (critério `lajes_negativo_borda_minima`), 0,67 = o mínimo da Tabela 19.1
     minima_borda: float = 0.67
@@ -139,7 +142,10 @@ def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje,
         s_cm = min(math.floor(area_barra(b) / as_nec * 100 + 1e-9), math.floor(s_max * 100 + 1e-9))
         if par.espacamentos:
             s_cm = max((v for v in par.espacamentos if v <= s_cm + 1e-9), default=0)
-        if s_cm >= s_min_cm:
+        # D-1030: o ø5 só a partir do espaçamento mínimo dele (como os arranjos do TQS); abaixo, a bitola seguinte
+        s_min_b = max(s_min_cm, round(par.espacamento_minimo_phi5 * 100)) if abs(b - 5.0) < 1e-9 and b != permitidas[-1] \
+            else s_min_cm
+        if s_cm >= s_min_b:
             return b, s_cm / 100.0, []
     b = permitidas[-1]
     return b, s_min_cm / 100.0, [f"As = {as_nec:.2f} cm²/m não cabe com φ ≤ {phi_max:g} mm e s ≥ {s_min_cm} cm"]

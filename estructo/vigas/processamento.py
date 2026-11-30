@@ -111,7 +111,12 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 vibrador=float(v("vigas_diametro_vibrador")) / 10.0,
                                 vibrador_todas_as_faces=bool(v("vigas_vibrador_todas_as_faces")),
                                 bitolas_impostas=tuple(sorted((str(k), float(x)) for k, x in
-                                                              (getattr(viga, "bitolas_impostas", None) or {}).items())))
+                                                              (getattr(viga, "bitolas_impostas", None) or {}).items())),
+                                # D-1030: a bitola de flexão por seção, de menor área, como o TQS
+                                bitolas_flexao=(tuple(float(b) for b in v("vigas_bitolas_flexao"))
+                                                if str(v("vigas_bitola_flexao_modo")).startswith("Menor") else ()),
+                                max_barras_flexao=int(round(float(v("vigas_flexao_max_barras")))),
+                                folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")))
 
 
 class _SemCobrimento:

@@ -2,7 +2,9 @@
 
 À esquerda, a estaca (tipo, diâmetro, topo, ponta, fck, armadura, carga de projeto) e a sondagem (camadas e SPT); à
 direita, a capacidade pelos métodos do FundaCalc (Aoki-Velloso, Décourt-Quaresma e Teixeira: Rp, Rl, R, Padm), a carga
-estrutural, a carga admissível adotada, o que governa e os avisos do app. A tela não calcula: monta a entrada
+estrutural, a carga admissível adotada, o que governa e os avisos do app. A aba «Curva» (P.12c-estaca3) traz a carga
+admissível de cada método × profundidade da ponta até o fim da sondagem, com a ponta adotada, a carga de projeto e a
+ponta mínima que a atende. A tela não calcula: monta a entrada
 (`fundacoes.estacas.calculadora`) e converte unidades na borda (forças na unidade do projeto).
 """
 from __future__ import annotations
@@ -29,6 +31,7 @@ class CalculadoraEstaca(QWidget):
         self.setWindowTitle("Calculadora de estaca")
         self.resize(1600, 950)
         self.resultado: calc.Resultado | None = None
+        self.curva: ce.CurvaCapacidade | None = None
         self.u_forca = un.unidade_de_apresentacao("forca")
         d = ce.DadosEstacaIsolada()
 
@@ -153,6 +156,7 @@ class CalculadoraEstaca(QWidget):
         self.documento = None
         self.abas = QTabWidget()
         self.abas.addTab(capacidade, "Capacidade")
+        self.abas.addTab(self._painel_curva(), "Curva")
         self.abas.addTab(aba_arm, "Armadura")
         self.abas.addTab(self.aba_detalhe, "Detalhe")
         direita = QWidget()
@@ -252,7 +256,8 @@ class CalculadoraEstaca(QWidget):
 
     def calcular(self) -> bool:
         try:
-            r = ce.calcular(self.dados())
+            dados = self.dados()
+            r = ce.calcular(dados)
         except ValueError as erro:                 # inclui calc.ErroEntrada
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
@@ -288,6 +293,7 @@ class CalculadoraEstaca(QWidget):
         texto = ("NÃO ATENDE: a carga de projeto passa da carga admissível" if r.atende is False else
                   f"Padm = {self._f(r.padm_final)}" + (" (atende à carga de projeto)" if r.atende else ""))
         self._armar(r)
+        self._mostrar_curva(dados)
         self.estado.definir(ATUALIZADO, texto, nao_atende=r.atende is False)
         return True
 
@@ -326,3 +332,138 @@ class CalculadoraEstaca(QWidget):
         self.vista = VistaDocumento(self.documento)
         self._lugar_detalhe.addWidget(self.vista)
         self.vista.enquadrar()
+
+    # ------------------------------------------------------------------------------------------------- curva
+    def _painel_curva(self) -> QWidget:
+        """P.12c-estaca3: gráfico (pyqtgraph) com a profundidade para baixo, como no FundaCalc, e a tabela dos pontos."""
+        import pyqtgraph as pg
+
+        from estructo_ui.pilares import curvas  # noqa: F401 (tema do pyqtgraph)
+        w = QWidget()
+        col = QVBoxLayout(w)
+        self.texto_curva = QLabel()
+        self.texto_curva.setObjectName("textoCurvaEstaca")
+        self.texto_curva.setWordWrap(True)
+        self.texto_curva.setTextFormat(Qt.TextFormat.RichText)
+        col.addWidget(self.texto_curva)
+        self.grafico_curva = pg.PlotWidget()
+        self.grafico_curva.setObjectName("graficoCurvaEstaca")
+        self.grafico_curva.showGrid(x=True, y=True, alpha=0.18)
+        self.grafico_curva.setMenuEnabled(False)
+        self.grafico_curva.getPlotItem().hideButtons()
+        self.grafico_curva.invertY(True)
+        self.grafico_curva.setLabel("left", "Profundidade da ponta (m)")
+        self.grafico_curva.setLabel("bottom", f"Carga admissível ({self.u_forca})")
+        self.tabela_curva = QTableWidget(0, 7)
+        self.tabela_curva.setObjectName("tabelaCurvaEstaca")
+        self.tabela_curva.setHorizontalHeaderLabels(
+            ("Ponta (m)", "L (m)", "Aoki", "Décourt", "Teixeira", "Estrutural", "Adotada"))
+        for j, dica in enumerate(("", "comprimento a partir do topo", "Aoki-Velloso", "Décourt-Quaresma", "Teixeira",
+                                  "carga estrutural (NBR 6122/6118)", "carga admissível adotada")):
+            if dica:
+                self.tabela_curva.horizontalHeaderItem(j).setToolTip(dica)
+        self.tabela_curva.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela_curva.verticalHeader().setVisible(False)
+        self.tabela_curva.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tabela_curva.horizontalHeader().setMinimumSectionSize(58)
+        divisor = QSplitter()
+        divisor.addWidget(self.grafico_curva)
+        divisor.addWidget(self.tabela_curva)
+        divisor.setStretchFactor(0, 3)
+        divisor.setStretchFactor(1, 2)
+        divisor.setSizes([500, 580])
+        col.addWidget(divisor, 1)
+        nota = QLabel("Cada ponto é o cálculo do FundaCalc com a ponta naquela cota do SPT (a partir de 1 m de fuste). "
+                      "Trecho cinza: comprimento abaixo do mínimo do tipo, só para representar a estaca inteira. "
+                      "Sem SPT abaixo da ponta, Décourt-Quaresma e Teixeira usam as leituras disponíveis.")
+        nota.setWordWrap(True)
+        nota.setObjectName("notaCurvaEstaca")
+        col.addWidget(nota)
+        return w
+
+    def _mostrar_curva(self, dados: ce.DadosEstacaIsolada) -> None:
+        import pyqtgraph as pg
+        from PySide6.QtGui import QBrush, QColor
+
+        from estructo_ui.tema import CORES
+        g = self.grafico_curva
+        g.clear()
+        self.tabela_curva.setRowCount(0)
+        self.curva = None
+        try:
+            c = ce.curva(dados)
+        except ValueError as erro:
+            self.texto_curva.setText(f"<span style='color:{CORES.vermelho}'>Curva indisponível: {erro}</span>")
+            return
+        self.curva = c
+        if g.plotItem.legend is None:
+            g.addLegend(offset=(10, -10))          # embaixo à esquerda: a curva desce para a direita
+        else:
+            g.plotItem.legend.clear()
+
+        def k(v):
+            return un.de_interna(v, "forca", self.u_forca)
+
+        z = [p.ponta for p in c.pontos]
+        series = [("Aoki-Velloso", [p.aoki for p in c.pontos], "#2F6DB5", Qt.PenStyle.SolidLine, 1.8),
+                  ("Décourt-Quaresma", [p.decourt for p in c.pontos], "#B4865C", Qt.PenStyle.SolidLine, 1.8)]
+        if all(p.teixeira is not None for p in c.pontos):
+            series.append(("Teixeira", [p.teixeira for p in c.pontos], CORES.verde_ok, Qt.PenStyle.SolidLine, 1.8))
+        series += [("Estrutural", [p.estrutural for p in c.pontos], CORES.texto_secundario, Qt.PenStyle.DashLine, 1.4),
+                   ("Adotada", [p.admissivel for p in c.pontos], CORES.petroleo, Qt.PenStyle.SolidLine, 3.2)]
+        zmin_ok = c.topo + c.comprimento_minimo
+        if any(c.curto(p) for p in c.pontos):
+            faixa = pg.LinearRegionItem((c.topo, zmin_ok), orientation="horizontal", movable=False,
+                                        brush=QBrush(QColor(0, 0, 0, 18)), pen=pg.mkPen(None))
+            faixa.setZValue(-20)
+            g.addItem(faixa)
+        for nome, v, cor, estilo, largura in series:
+            g.plot([k(x) for x in v], z, name=nome, pen=pg.mkPen(cor, width=largura, style=estilo),
+                   symbol="o", symbolSize=5 if nome != "Adotada" else 7, symbolBrush=cor, symbolPen=pg.mkPen(cor))
+        vermelho = pg.mkPen(CORES.vermelho, width=2.0, style=Qt.PenStyle.DashLine)
+        g.addItem(pg.InfiniteLine(c.ponta_adotada, angle=0, pen=vermelho,
+                                  label=f"ponta adotada {un.formatar_numero(c.ponta_adotada, 2)} m",
+                                  labelOpts={"position": 0.92, "color": CORES.vermelho, "anchors": [(1, 1), (1, 1)]}))
+        if c.carga_projeto is not None:
+            g.addItem(pg.InfiniteLine(k(c.carga_projeto), angle=90,
+                                      pen=pg.mkPen(CORES.ambar, width=2.0, style=Qt.PenStyle.DashLine),
+                                      label="carga de projeto",
+                                      labelOpts={"position": 0.06, "color": CORES.ambar, "anchors": [(1, 0), (1, 0)]}))
+            if c.ponta_minima is not None:
+                p = next(p for p in c.pontos if p.ponta == c.ponta_minima)
+                g.plot([k(p.admissivel)], [p.ponta], pen=None, symbol="star", symbolSize=16,
+                       symbolBrush=CORES.ambar, symbolPen=pg.mkPen(CORES.texto))
+        g.setYRange(c.topo, c.fim_sondagem, padding=0.03)
+        g.setXRange(0, max(k(max(p.aoki, p.decourt, p.teixeira or 0.0, p.estrutural, c.carga_projeto or 0.0))
+                           for p in c.pontos), padding=0.05)
+
+        self.tabela_curva.setRowCount(len(c.pontos))
+        cinza = QColor(CORES.texto_desabilitado)
+        casas = un.casas_de_apresentacao("forca", 2)
+        for i, p in enumerate(c.pontos):
+            textos = (un.formatar_numero(p.ponta, 2), un.formatar_numero(p.ponta - c.topo, 2),
+                      *("—" if v is None else un.formatar_numero(k(v), casas)
+                        for v in (p.aoki, p.decourt, p.teixeira, p.estrutural, p.admissivel)))
+            for j, t in enumerate(textos):
+                item = QTableWidgetItem(t)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if c.curto(p):
+                    item.setForeground(cinza)
+                if abs(p.ponta - c.ponta_adotada) < 1e-6 or p.ponta == c.ponta_minima:
+                    f = item.font()
+                    f.setBold(True)
+                    item.setFont(f)
+                self.tabela_curva.setItem(i, j, item)
+        txt = (f"Curva de {un.formatar_numero(c.pontos[0].ponta, 2)} a {un.formatar_numero(c.pontos[-1].ponta, 2)} m "
+               + (" (fim da sondagem)" if abs(c.pontos[-1].ponta - c.fim_sondagem) < 1e-6 else
+                  f" (a sondagem vai a {un.formatar_numero(c.fim_sondagem, 2)} m; abaixo o FundaCalc recusa a ponta)")
+               + f"; comprimento mínimo do tipo {un.formatar_numero(c.comprimento_minimo, 2)} m.")
+        if c.carga_projeto is not None:
+            if c.ponta_minima is None:
+                txt += (f" <b><span style='color:{CORES.vermelho}'>Nenhuma ponta até o fim da sondagem atende à carga "
+                        f"de projeto de {self._f(c.carga_projeto)}.</span></b>")
+            else:
+                txt += (f" <b>Carga de projeto {self._f(c.carga_projeto)}: ponta mínima a "
+                        f"{un.formatar_numero(c.ponta_minima, 2)} m</b> (L = "
+                        f"{un.formatar_numero(c.ponta_minima - c.topo, 2)} m).")
+        self.texto_curva.setText(txt)

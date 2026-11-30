@@ -17,7 +17,9 @@ on:
   # PR só de documentação também dispara (30/11/2026): sem evento, o #851 (só docs/) ficou fora da fila; o pré-teste
   # dele roda só os testes que citam os arquivos (registros, ROADMAP), em segundos
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    # unlabeled (30/11/2026): tirar o `fila-conflito` devolve o PR à fila sozinho (o #885 ficou parado com o conflito
+    # resolvido e o rótulo tirado, sem evento que chamasse a fila); tirar outro rótulo não roda nada
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
     inputs:
       escopo:
@@ -50,7 +52,8 @@ on:
 # execução em curso termina (senão, com merges frequentes, o main nunca fica verde);
 # só a pendente mais antiga é trocada pela mais nova.
 concurrency:
-  group: testes-${{ github.ref }}-${{ inputs.escopo || 'evento' }}
+  # rótulo tirado que não é o `fila-conflito`: grupo próprio, para a rodada vazia não cancelar o pré-teste em curso
+  group: testes-${{ github.ref }}-${{ inputs.escopo || (github.event.action == 'unlabeled' && github.event.label.name != 'fila-conflito' && github.run_id) || 'evento' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # A fila mescla, traz a main para o ramo, rotula e dispara o CI com o GITHUB_TOKEN.
@@ -70,7 +73,7 @@ jobs:
     if: >-
       vars.CI_HOSPEDADO == '1' && (
       (github.event_name == 'pull_request' && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
-       && contains(github.event.pull_request.labels.*.name, 'pronto'))
+       && contains(github.event.pull_request.labels.*.name, 'pronto') && (github.event.action != 'unlabeled' || github.event.label.name == 'fila-conflito'))
       || inputs.escopo == 'pr' || inputs.escopo == 'falhas')
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -99,7 +102,7 @@ jobs:
         (github.event_name != 'pull_request' && inputs.escopo != 'pr' && inputs.escopo != 'falhas')
         || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || inputs.escopo == 'falhas' || (github.event_name == 'pull_request'
             && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
-            && contains(github.event.pull_request.labels.*.name, 'pronto'))))
+            && contains(github.event.pull_request.labels.*.name, 'pronto') && (github.event.action != 'unlabeled' || github.event.label.name == 'fila-conflito'))))
         || (needs.onde.result != 'skipped' && needs.onde.outputs.alvo != 'linux'))
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.
@@ -198,7 +201,7 @@ jobs:
       vars.CI_HOSPEDADO == '1' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
-      && contains(github.event.pull_request.labels.*.name, 'pronto')
+      && contains(github.event.pull_request.labels.*.name, 'pronto') && (github.event.action != 'unlabeled' || github.event.label.name == 'fila-conflito')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -260,7 +263,7 @@ jobs:
     if: >-
       always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
       && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
-      && contains(github.event.pull_request.labels.*.name, 'pronto')
+      && contains(github.event.pull_request.labels.*.name, 'pronto') && (github.event.action != 'unlabeled' || github.event.label.name == 'fila-conflito')
     runs-on: ${{ vars.CI_HOSPEDADO == '1' && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted", "Windows", "X64"]') }}
     timeout-minutes: 15
     steps:

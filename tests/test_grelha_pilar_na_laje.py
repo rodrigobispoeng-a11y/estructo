@@ -159,7 +159,7 @@ def test_padrao_pilar_sem_viga_no_meio_da_laje_apoia_no_centroide():
     (v,) = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]
     assert v.no == centro.id and v.restricoes == (False, False, True, False, False, False)
     k = 4.0 * (0.20 ** 4 / 12.0) * (1.0 / 3.0) / 4.0
-    assert dict(((a, b), x) for a, b, x in v.mola_regra.coeficientes) == {("RX", "RX"): pytest.approx(k, rel=1e-9),
+    assert {(a, b): x for a, b, x in v.mola_regra.coeficientes} == {("RX", "RX"): pytest.approx(k, rel=1e-9),
                                                                            ("RY", "RY"): pytest.approx(k, rel=1e-9)}
     for x, y in FACES:
         (no,) = _no_em(s, x, y)
@@ -206,7 +206,7 @@ def test_momento_levado_ao_pilar_e_o_da_mola_do_centroide():
     resultado, I = 0,20⁴/12, Σ = 1/3) e θ do solver; a força é a reação em Z."""
     from estructo.analitico import cargas, portico, transferencia as tr
     from estructo.analitico.solver import snapshot as ss
-    proj, ed, cob, laje, p5 = _p5()
+    proj, ed, cob, _laje, p5 = _p5()
     g = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
     r = ss.resolver_snapshot(g, "PP")
     (centro,) = _no_em(g, 1.2, 1.2)

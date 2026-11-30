@@ -14,7 +14,9 @@ def test_trecho_com_secao_propria():
     e = Edificio("T", pavimentos=[pav])
     (f,) = [x for x in pl.figuras_da_planta(e, pav.id) if x.tipo == "Viga"]
     assert f.rotulo == "V2 14/50"
-    (pos, ang, anc, texto), = f.dimensoes_trecho
+    (pos, ang, anc, texto, desnivel, abaixo), = f.dimensoes_trecho
+    assert not abaixo
+    assert desnivel is None
     assert texto == "20/35" and ang == pytest.approx(0.0) and anc == "inicio"
     # no meio do trecho (4,50 m) mais a folga do título, sobre a face de cima (y = b/2 = 0,10)
     assert pos[0] == pytest.approx(4.5, abs=0.3) and pos[1] == pytest.approx(0.10)

@@ -83,7 +83,7 @@ def _resultado(cid, b, esf):
         saida["B3"] = {"resolveu": False, "motivo_trelica": str(erro)}
     b3, b2 = cmp.armadura_inferior(b, carga, tre, r2, d_linha=D_LINHA)
     b1 = cmp.armadura_blevot(b, carga, r2, d_linha=D_LINHA)
-    fa, fb = cmp.armadura_fusco(b, carga, r2)
+    fa, fb = cmp.armadura_fusco(b, carga, r2, d_linha=D_LINHA)
     for nome, a in (("B3", b3), ("B2", b2), ("B1", b1), ("Fusco A", fa), ("Fusco B", fb)):
         saida.setdefault(nome, {}).update({"As_x_cm2": None if a.as_x is None else round(float(a.as_x), 2),
                                            "As_y_cm2": None if a.as_y is None else round(float(a.as_y), 2),

@@ -294,16 +294,21 @@ def armadura_blevot(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReac
 
 # --------------------------------------------------------------------------------- Q.5j2: Fusco A e Fusco B (TQS)
 def armadura_fusco(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoes | None = None,
-                   secao: str = "quadrado equivalente", rho: float = 0.03) -> tuple[ArmaduraMetodo, ArmaduraMetodo]:
+                   secao: str = "quadrado equivalente", rho: float = 0.03, leitura: str = "TQS",
+                   d_linha: float | None = None) -> tuple[ArmaduraMetodo, ArmaduraMetodo]:
     """(Fusco A, Fusco B): tirante do bloco de duas estacas por Fusco, *Técnica de armar as estruturas de concreto*,
     2ª ed. (2013), cap. 11 (`fusco.calcular`; o TQS aplica os dois só a 2 estacas, docs.tqs.com.br id 3870). A e B
     diferem na profundidade x (A: tabela da Fig. 11.2-c com a taxa ρ do pilar; B: 0,20·fcd na área ampliada).
-    `secao`: a mesma opção do B1 (D-702), só no ap do ponto convencional (D-703)."""
+    `secao`: a mesma opção do B1 (D-702), só no ap do ponto convencional (D-703). `leitura`: «TQS» (padrão, fórmulas
+    da página id 3870 conferidas na rodada do CT-B3; d = h − d', `d_linha` como no B1) ou «livro» (D-703)."""
+    from estructo.fundacoes.blocos import bielas as bt
     from estructo.fundacoes.blocos import fusco as fu
     from estructo.fundacoes.blocos.contrato import area_centroide
     nomes = ("Fusco A", "Fusco B")
     if secao not in SECOES_PILAR:
         raise ValueError(f"seção do pilar no Fusco: {secao!r} (opções: {', '.join(SECOES_PILAR)})")
+    if leitura not in fu.LEITURAS:
+        raise ValueError(f"leitura do Fusco: {leitura!r} (opções: {', '.join(fu.LEITURAS)})")
     est = bloco.estacas
 
     def fora(motivo):
@@ -338,27 +343,45 @@ def armadura_fusco(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReaco
         a_est = est[0].diametro
     reac = reacoes if reacoes is not None else rc.rigido_6gl(bloco, carga)
     normais = tuple(r.normal for r in reac.estacas)
+    d_util = bloco.altura - (bt.d_linha_padrao(bloco) if d_linha is None else d_linha)
+    bxs, bys = [q[0] for q in bloco.contorno], [q[1] for q in bloco.contorno]
+    blx, bly = max(bxs) - min(bxs), max(bys) - min(bys)
+    lados = (lx, ly, blx, bly) if direcao == "x" else (ly, lx, bly, blx)
     saida = []
     for nome, var in zip(nomes, ("A", "B")):
         try:
             r = fu.calcular(var, normais, e, ap, max(lx, ly), min(lx, ly), bloco.altura, a_est, area_est, a_real,
-                            bloco.fck, bloco.fyk, rho)
+                            bloco.fck, bloco.fyk, rho, leitura=leitura, d=d_util, lados=lados)
         except ValueError as erro:
             saida.append(ArmaduraMetodo(nome, None, None, str(erro)))
             continue
         f = lambda v, k=2: f"{v:.{k}f}".replace(".", ",")
-        notas = [f"x = {f(100 * r.x, 1)} cm" + (f" (tabela da Fig. 11.2-c, ρ = {f(100 * rho, 1)} %)" if var == "A"
-                                                  else " (0,20·fcd na área ampliada)")
-                 + f"; z = h − x − d' = {f(100 * r.z, 1)} cm; d' = 0,15·a_est",
-                 f"tirante Rs = R·c/z = {f(r.tirante, 1)} kN (c = {f(100 * r.c[0], 1)} cm)"]
+        if leitura == "TQS":
+            notas = [f"x = {f(100 * r.x, 1)} cm" + (f" (fórmula do TQS, ρ = {f(100 * rho, 1)} %, θ1 ≤ arctg 2)"
+                                                      if var == "A" else " (γn·Nd a 0,20·fcd, espraiamento a 45°)")
+                     + f"; z = d − x/2 = {f(100 * r.z, 1)} cm (leitura do TQS)",
+                     f"tirante Rs = R·c/z = {f(r.tirante, 1)} kN (c = {f(100 * r.c[0], 1)} cm); As sem γn = 1,2 "
+                     "(D-704)"]
+            if not math.degrees(math.atan(fu.TG_FAIXA_TQS[0])) - 1e-9 <= r.teta <= \
+                    math.degrees(math.atan(fu.TG_FAIXA_TQS[1])) + 1e-9:
+                notas.append(f"θ = {f(r.teta, 1)}° fora de 33,7° a 63,4°: NÃO ATENDE")
+            else:
+                notas.append(f"θ = {f(r.teta, 1)}°")
+        else:
+            notas = [f"x = {f(100 * r.x, 1)} cm" + (f" (tabela da Fig. 11.2-c, ρ = {f(100 * rho, 1)} %)"
+                                                      if var == "A" else " (0,20·fcd na área ampliada)")
+                     + f"; z = h − x − d' = {f(100 * r.z, 1)} cm; d' = 0,15·a_est",
+                     f"tirante Rs = R·c/z = {f(r.tirante, 1)} kN (c = {f(100 * r.c[0], 1)} cm)"]
         if max(normais) - min(normais) > 1e-6 * max(abs(sum(normais)), 1.0):
             notas.append("com momento: vale o maior Rs das duas estacas (D-703)")
-        if r.c[0] > r.c_max + 1e-9:
+        if leitura == "livro" and r.c[0] > r.c_max + 1e-9:
             notas.append(f"c = {f(r.c[0])} m > 1,5·h = {f(r.c_max)} m (Fig. 11.1-b): NÃO ATENDE")
         for onde, sig, lim in (("plano x", r.sigma_x, r.limite_x), ("estaca", r.sigma_estaca, r.limite_estaca),
                                ("pilar", r.sigma_pilar, r.limite_pilar)):
-            if onde == "plano x" and var == "B":
-                continue                                     # no B, x sai desta condição
+            if onde == "plano x" and var == "B" and leitura == "livro":
+                continue                                     # no B do livro, x sai desta condição
+            if onde == "pilar" and leitura == "TQS":
+                continue                                     # o TQS não verifica o pilar no Fusco
             notas.append(f"{onde}: σ/limite = {f(sig / lim)}" + ("" if sig <= lim * (1 + 1e-9) else " (NÃO ATENDE)"))
         notas.append(f"seção do pilar: {secao} (ap do ponto convencional; D-702, D-703)")
         saida.append(ArmaduraMetodo(nome, r.area if direcao == "x" else None, r.area if direcao == "y" else None,

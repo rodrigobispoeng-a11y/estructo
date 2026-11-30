@@ -2639,7 +2639,10 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   reações de apoio, esforços de pilares e vigas, aço por elemento), com faixas de tolerância e as divergências
   classificadas como na C10. Obra com detalhamento editado à mão (ex.: Guilherme-Anna) vale só para cálculo, não para
   detalhe. As 2 ou 3 obras iniciais são indicadas pelo Eng. Rodrigo; saídas do TQS e dados das obras só no repositório
-  privado. Complementa a VI.9 (que compara com o projeto executado) usando a rodada do TQS como referência
+  privado. Complementa a VI.9 (que compara com o projeto executado) usando a rodada do TQS como referência.
+  Objetivo: reduzir a diferença entre os resultados a cada obra. Cada divergência acima da faixa vira fatia de correção
+  na frente dona (critério como o TQS, com dúvida registrada) até cair dentro da tolerância ou ficar explicada e
+  aceita; o comparativo guarda a evolução por obra (diferença antes × depois de cada correção)
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

@@ -139,7 +139,7 @@ def _cliente_http(url, token):
     return streamable_http_client(url, http_client=create_mcp_http_client(headers={"Authorization": f"Bearer {token}"}))
 
 
-def medir_com_tela(repeticoes: int) -> tuple[dict, dict]:
+def medir_com_tela(repeticoes: int, perfil: str = "") -> tuple[dict, dict]:
     from PySide6.QtWidgets import QApplication
     from tools.exemplo_3d import edificio_exemplo
 
@@ -164,6 +164,20 @@ def medir_com_tela(repeticoes: int) -> tuple[dict, dict]:
     def fabrica():
         return _cliente_http(url, token)
 
+    perfilador = None
+    if perfil:                             # o que roda no thread da interface em cada chamada (cProfile)
+        import cProfile
+        perfilador = cProfile.Profile()
+        original = janela.sessao_ia.despachar._rodar
+
+        def rodar_com_perfil(caixa):
+            perfilador.enable()
+            try:
+                original(caixa)
+            finally:
+                perfilador.disable()
+        janela.sessao_ia.despachar._rodar = rodar_com_perfil
+
     saida: dict = {}
 
     def rodar():
@@ -178,6 +192,13 @@ def medir_com_tela(repeticoes: int) -> tuple[dict, dict]:
         app.processEvents()
         t.join(0.001)
     janela.sessao_ia.desligar()
+    if perfilador is not None:
+        import io
+        import pstats
+        texto = io.StringIO()
+        pstats.Stats(perfilador, stream=texto).sort_stats("cumulative").print_stats(60)
+        Path(perfil).write_text(texto.getvalue(), encoding="utf-8")
+        print(f"\nPerfil do thread da interface em {perfil}", flush=True)
     janela.hide()                          # sem close: o close pergunta se descarta as alterações da medida
     if "erro" in saida:
         raise saida["erro"]
@@ -195,6 +216,7 @@ def tabela(titulo: str, medidas: dict) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repeticoes", type=int, default=50)
+    ap.add_argument("--perfil", default="", help="arquivo .txt para o cProfile do thread da interface (com tela)")
     ap.add_argument("--so-sem-tela", action="store_true", help="sem a medida com a JanelaPrincipal")
     a = ap.parse_args(argv)
     import logging
@@ -206,7 +228,7 @@ def main(argv=None) -> int:
     resultado["http_sem_tela"], resultado["erros_http_sem_tela"] = medir_http_sem_tela(a.repeticoes)
     print(tabela("\nHTTP sem tela (HTTP 127.0.0.1, sem Qt), ms:", resultado["http_sem_tela"]), flush=True)
     if not a.so_sem_tela:
-        resultado["com_tela"], resultado["erros_com_tela"] = medir_com_tela(a.repeticoes)
+        resultado["com_tela"], resultado["erros_com_tela"] = medir_com_tela(a.repeticoes, a.perfil)
         print(tabela("\nCom tela (HTTP 127.0.0.1 → thread da interface), ms:", resultado["com_tela"]), flush=True)
     for chave in ("erros_sem_tela", "erros_http_sem_tela", "erros_com_tela"):
         if resultado.get(chave):

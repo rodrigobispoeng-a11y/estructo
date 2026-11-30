@@ -1339,6 +1339,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       para qualquer lado, forma num seletor único (retangular, circular, L, U, T) e croqui da seção com a borda livre
       (29/11/2026: oráculo à mão do U 80 × 50 e do T 60 × 60; 30 testes; revisor APROVADO; ok visual do Eng. Rodrigo
       29/11 03h17 UTC)
+    - [x] P.12b9 Muro sobre estacas na calculadora de muro (29/11/2026): seção «Fundação» com a base direta ou as
+      estacas em binário (tipo do FundaCalc, Ø, s, L), o mesmo cálculo do muro lançado com estacas (P.6c10, binário e
+      bloco do MuroCalc); capacidade à compressão informada ou pela sondagem com o FundaCalc (o motor da calculadora
+      de estaca, topo no fundo da base), tração pela sondagem a menor entre 70 % da compressão e a do FundaCalc
+      (D-894); forças das estacas em tf na tabela, feixe e estribo do bloco no arranjo; oráculos [C] à mão do binário
+      (Ø40 c/1,5 e Ø30 c/2,0) e da Padm/tração do FundaCalc; 15 testes)
+    - [x] P.12b9a Seção transversal esquemática e cotada do muro na lateral da calculadora (pedido do Eng. Rodrigo de
+      29/11/2026, RV-845): redesenha a cada dado (seção, aterro com β e q, NA, solo à frente, estacas cortadas com Ø,
+      s e L) e destaca a cota do campo em edição (`fundacoes.muros.esquema`, `janelas.secao_esquematica_muro`; 3 testes)
   - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada

@@ -18,11 +18,14 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
   excentricidade; ações horizontais ligadas.
 - Parte 2 (`--parte2`): Piso 2 em laje lisa nervurada (fôrma de teste 60 × 60 h 25, capa 5) com capitéis nos pilares
   internos, um furo e um shaft.
-- Partes seguintes: treliçadas e PavPlus no Piso 3, blocos (D-247).
+- Parte 3 (`--parte3`, S.5): no Piso 3, painéis de 5 × 5 m em treliçada unidirecional (vigotas em x no L1 e em y no
+  L2; TR12, enchimento de 12 cm no intereixo de 42 cm, capa de 4 cm) e em PavPlus (L5: fôrma Impacto 10+10 com capa
+  de 10 cm, a nervurada do catálogo do fabricante, S.5c); os outros painéis continuam maciços.
+- Partes seguintes: treliçada bidirecional (S.5b, se o TQS trouxer), blocos (D-247).
 
 Nada aqui é projeto: são dados de entrada de teste.
 
-Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991] [--parte2]
+Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991] [--parte2] [--parte3]
      [--sem-horizontais]   (rodada só vertical: sem vento e sem desaprumo, nos dois programas)
 """
 from __future__ import annotations
@@ -84,7 +87,34 @@ def _nervurada(e, pav) -> Laje:
     return _cargas(laje)
 
 
-def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False) -> Edificio:
+# parte 3 (S.5): fôrmas de teste. Treliçada: vigota com enchimento de 12 cm no intereixo de 42 cm (sapata da vigota de
+# 12 cm, nervura de 9 cm acima dela), capa de 4 cm (h = 16 cm). PavPlus: fôrma Impacto 10+10 (cubeta 61 × 61, h 10;
+# manual do sistema PavPlus da Impacto, item 4.4, na pasta privada REF-LAJES) com capa de 10 cm (h = 20 cm).
+FORMA_TRELICADA = FormaNervura("TR12 h 12 i 42", "teste", "unidirecional", 0.12, 0.42, 0.30, 0.33)
+CAPA_TRELICADA = 0.04
+FORMA_PAVPLUS = FormaNervura("Impacto 10", "Impacto", "bidirecional", 0.10, 0.61, 0.485, 0.455, 0.61, 0.485, 0.455)
+CAPA_PAVPLUS = 0.10
+TRELICADAS = {"L1": 0.0, "L2": 90.0}          # painel (x 0–5, y 0–5) com vigotas em x; (x 0–5, y 5–10) em y
+PAVPLUS = "L5"                                 # painel x 10–15, y 0–5
+
+
+def _parte3(e, pav) -> None:
+    """Piso 3 da parte 3: troca as maciças dos painéis escolhidos por treliçada e PavPlus, com as mesmas cargas. Os
+    vazios da PavPlus são distribuídos pelo Estructo fora das vigas e dos pilares, como na parte 2."""
+    vigas = [faixa_viga(v.pontos[0], v.pontos[-1], v.b) for v in pav.vigas]
+    pilares = [contorno_do_pilar(p, lc) for p in e.pilares for lc in p.lances if lc.pavimento_id == pav.id]
+    for laje in pav.lajes:
+        if laje.nome in TRELICADAS:
+            laje.tipo, laje.espessura = "Treliçada", CAPA_TRELICADA + FORMA_TRELICADA.altura
+            laje.nervura = NervuraLaje(FORMA_TRELICADA, CAPA_TRELICADA, TRELICADAS[laje.nome], 0.0)
+        elif laje.nome == PAVPLUS:
+            vazios = distribuir(laje.contorno, FORMA_PAVPLUS, 0.0, CriteriosDistribuicao(afastamento_borda=0.05),
+                                vigas=vigas, pilares=pilares)
+            laje.tipo, laje.espessura = "Nervurada", CAPA_PAVPLUS + FORMA_PAVPLUS.altura
+            laje.nervura = NervuraLaje(FORMA_PAVPLUS, CAPA_PAVPLUS, 0.0, 0.0, vazios)
+
+
+def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False, parte3: bool = False) -> Edificio:
     """`l_u`: P1 em L e P5 em U (rodada do CT-D6); sem ele, P1 e P5 são retangulares como os outros. `d991`: o X
     da V9 com a V5 sem apoio escolhido (a ponte aplica a D-991 no TQS; o Estructo ainda não)."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
@@ -159,6 +189,9 @@ def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False) 
                 pav.lajes.append(_cargas(Laje(f"L{k}", contorno=_retangulo(x0, y0, x1, y1), espessura=0.12)))
                 k += 1
 
+    if parte3:
+        _parte3(e, p3)
+
     e.vento.v0, e.vento.origem_v0 = 30.0, "valor de teste (CT-D4)"
     e.vento.s1, e.vento.s3, e.vento.categoria, e.vento.classe = 1.0, 1.0, "IV", "A"
     e.vento.excentricidade = 0.0
@@ -168,11 +201,11 @@ def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False) 
 
 
 def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False, parte2: bool = False,
-                  horizontais: bool = True) -> Projeto:
+                  horizontais: bool = True, parte3: bool = False) -> Projeto:
     """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U;
     `horizontais` False: critério `analise_acoes_horizontais` = 0 (sem vento e sem desaprumo, D-368; rodada só vertical
     pedida pela frente da grelha em 29/11/2026)."""
-    e = edificio_teste(l_u, d991, parte2)
+    e = edificio_teste(l_u, d991, parte2, parte3)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0 if horizontais else 0.0, "edifício", e.id))
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
@@ -183,7 +216,7 @@ def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     destino = Path(args[0]) if args else DESTINO
     proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv, "--d991" in argv,
-                         "--parte2" in argv, "--sem-horizontais" not in argv)
+                         "--parte2" in argv, "--sem-horizontais" not in argv, "--parte3" in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

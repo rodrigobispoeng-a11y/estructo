@@ -432,8 +432,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   em y ou z, ou modificadores diferentes, bloqueiam)
 - [x] S.2b2b-4 Molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão (hipótese medida, D-183);
   mola acoplada no núcleo
-- [ ] S.2b2b G11 em barra inclinada e G7 inclinada fora da regra medida (a mola P1 foi feita no S.3f; elástico
-  independente e base do pórtico no S.3d)
+- [x] S.2b2b G11 em barra inclinada e G7 inclinada fora da regra medida (a mola P1 foi feita no S.3f; elástico
+  independente e base do pórtico no S.3d): a ponte mediu no TQS V26 a G7 de 0° a 90° (0°, 5°, 33,44°, 45°, 60°, 90°;
+  pilar 50 × 20): a regra das cordas (D-794) bate a 0,01 % em todos, e sai o aviso K3-G7-EXTRAPOLADA (teste à mão a
+  60°, cordas pelos lados vizinhos). G11 em barra inclinada não ocorre: a malha das lajes só sai em X e Y (G5 sem
+  ângulo); o bloqueio K3-G11-INCLINADA fica para quando a malha girar
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência
@@ -489,6 +492,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     do pilar; oráculo do fabricante: inércia de maciça de 15 cm (1,72·10⁻⁴ m⁴ por nervura de 0,61 m) e peso próprio de
     352 kg/m². Na grelha segue a nervurada (K.3d8b) com as fôrmas desse catálogo; conferir no CT-D4. A protensão da
     laje entra com a Fase W/G13 (avisar a frente de vigas e protensão)
+  - [x] S.5d1 Parte 3 do edifício de teste do CT-D4 (`tools/edificio_teste_tqs.py --parte3`): no Piso 3, treliçada
+    unidirecional com vigotas em x (L1) e em y (L2) e PavPlus Impacto 10+10 (L5); grelha do Piso 3 resolve, linhas de
+    vigota e equilíbrio conferidos à mão (`tests/test_edificio_teste_tqs_parte3.py`); a rodada no TQS é da frente PONTE
   - S.5d Comparação com o TQS no piso do CT-D4 (esforços e flechas das vigotas, reações nas vigas)
 - [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
@@ -651,16 +657,22 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       TQS, que não dependem da área (MULAXI). Investigado em 30/11: não vem da transferência da grelha (o TQS também
       leva os momentos da laje ao pilar), nem da inércia lateral das vigas; o piso 1 do Estructo gira e anda em Y no
       peso próprio, o do TQS não. Efeito pequeno no pilar-parede; parado até haver caso em que pese
-- [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
+- [x] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)
   - [x] S.12b Vigas dimensionadas pelos esforços do pórtico espacial, como o TQS (`frameBeamsTrnsf`); flechas pela
     grelha (critério `vigas_esforcos`, D-379)
   - [x] S.12d Plastificação das lajes sobre as vigas só na ponta de 0,01 cm junto ao eixo, como o LAJEPLAN do TQS
     (critério `grelha_comprimento_plastificado`, D-377; rodada R2)
-  - [ ] S.12c Conferir de novo contra a R1 (Σ AREA por laje e Mk− das V5/V6 do Tipo; a frente PONTE repete o lado do
-    Estructo depois do lote)
+  - [x] S.12c Conferir de novo contra a R1 (Σ AREA por laje e Mk− das V5/V6 do Tipo; a frente PONTE repete o lado do
+    Estructo depois do lote): com a main de 30/11 (vigas pelo pórtico) e a L3 maciça como na ida, V5 do Tipo vão 2 a
+    −3,7 % (Mk− P6), +2,1 % (Mk+) e −2,5 % (Mk− P10) do TQS; Σ AREA explicada (TQS arredonda a carga a 0,01 tf/m² e não
+    desconta furo); a R1 não trouxe a V6 (números em privado/R1-S12c/)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
+  - 30/11/2026: a rodada R3 da ponte (Mod-Padrão copiado no TQS V26, vigas pela grelha) fecha o Tipo (Σ R máx das
+    vigas 0,999; Mk ±7 %): os ≈ 3× vinham do .GRE do V22 com o Tipo repetido. Falta a Cobertura nervurada (Mk+ das
+    vigas 0,62 e PP da grelha +16 % contra o V22): pedida à frente PONTE a listagem da grelha da Cobertura no V26
+    (soma das reações por caso e PP por laje); números em privado/
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [x] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria. VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008" (ADR-0008 aceito; D-160 a D-163 pelas hipóteses do ADR)

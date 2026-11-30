@@ -158,14 +158,69 @@ def test_pdf_so_ferro_e_hachura_do_pilar_em_cor(tmp_path):
     assert all(_mesma(c, b"0 0 0") for c in outras)
 
 
-def _conteudo_pdf(caminho) -> bytes:
-    """Os fluxos de conteúdo do reportlab (ASCII85 + Flate) decodificados."""
+def _fluxo(bruto: bytes) -> bytes | None:
     import base64
     import zlib
+    bruto = bruto.strip()
+    try:
+        return zlib.decompress(base64.a85decode(bruto[:-2] if bruto.endswith(b"~>") else bruto))
+    except (ValueError, zlib.error):  # M.8: o arquivo da fonte embutida (só Flate, binário) não é conteúdo de página
+        return None
+
+
+def _mapas_das_fontes(pdf: bytes) -> dict[bytes, dict[int, str]]:
+    """M.8 (fonte TrueType embutida): {nome do recurso (/F2+0): {código: caractere}} pelos ToUnicode do reportlab."""
+    import zlib
+    fluxos = {m.group(1): m.group(2) for m in re.finditer(rb"(\d+) 0 obj\s*<<(?:(?!endobj).)*?>>\s*stream\r?\n(.*?)endstream", pdf, re.DOTALL)}
+    mapas = {}
+    for m in re.finditer(rb"/Name /(\S+) /Subtype /TrueType.*?/ToUnicode (\d+) 0 R", pdf, re.DOTALL):
+        try:                                      # o ToUnicode do reportlab vem só com Flate
+            cmap = zlib.decompress(fluxos.get(m.group(2), b"").strip())
+        except zlib.error:
+            cmap = b""
+        mapa = {}
+        for bloco in re.findall(rb"beginbfchar(.*?)endbfchar", cmap, re.DOTALL):
+            for cod, uni in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", bloco):
+                mapa[int(cod, 16)] = bytes.fromhex(uni.decode()).decode("utf-16-be")
+        for bloco in re.findall(rb"beginbfrange(.*?)endbfrange", cmap, re.DOTALL):
+            for a, b, uni in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", bloco):
+                for k in range(int(a, 16), int(b, 16) + 1):
+                    mapa[k] = chr(int(uni, 16) + k - int(a, 16))
+        mapas[m.group(1)] = mapa
+    return mapas
+
+
+def _literal(s: bytes) -> bytes:
+    """Os bytes de uma string literal do PDF (escapes \\ooo, \\(, \\), \\\\)."""
+    return re.sub(rb"\\([0-7]{1,3}|.)", lambda m: bytes([int(m.group(1), 8)]) if m.group(1)[:1].isdigit()
+                  else m.group(1), s)
+
+
+def _conteudo_pdf(caminho) -> bytes:
+    """Os fluxos de conteúdo do reportlab (ASCII85 + Flate) decodificados. Com a fonte TrueType embutida (M.8), o texto
+    de cada string volta aos caracteres pelo ToUnicode da fonte e sai em cp1252 (o que não cabe vira «?»)."""
+    pdf = caminho.read_bytes()
+    mapas = _mapas_das_fontes(pdf)
     saida = b""
-    for bruto in re.findall(rb"stream\r?\n(.*?)endstream", caminho.read_bytes(), re.S):
-        bruto = bruto.strip()
-        saida += zlib.decompress(base64.a85decode(bruto[:-2] if bruto.endswith(b"~>") else bruto))
+    for bruto in re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.DOTALL):
+        texto = _fluxo(bruto)
+        if texto is None or b"BT" not in texto and b"cm" not in texto:
+            continue
+        if not mapas:
+            saida += texto
+            continue
+        fonte = [None]
+
+        def troca(m, fonte=fonte):
+            if m.group(1) is not None:
+                fonte[0] = m.group(1)
+                return m.group(0)
+            mapa = mapas.get(fonte[0])
+            if mapa is None:
+                return m.group(0)
+            cars = "".join(mapa.get(c, chr(c)) for c in _literal(m.group(2)))
+            return b"(" + cars.encode("cp1252", errors="replace") + b")"
+        saida += re.sub(rb"/(\S+) [\d.]+ Tf|\(((?:\\.|[^\\)])*)\)", troca, texto, flags=re.DOTALL)
     return saida
 
 

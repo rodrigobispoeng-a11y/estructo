@@ -424,10 +424,16 @@ def test_acabamento_do_canto_em_l_sem_pilar():
 
 
 def test_acabamento_do_t_e_da_polilinha():
-    """T: a B chega no meio da A (eixo (−2,0)–(4,0)); mesmo mais alta (1 m contra 50 cm), para na face da A, y = 0,10.
-    Polilinha em U (0,3)–(0,0)–(4,0)–(4,3), 20 cm: um contorno só de 8 vértices; área = 2 × 3,10 × 0,20 + 4,20 × 0,20
+    """T: a B chega no meio da A (eixo (−2,0)–(4,0)). Mais alta (1 m contra 50 cm), a B fica inteira até a face de fora
+    da A, y = −0,10, e a A sai em dois pedaços, como a fôrma do TQS (decisão do Eng. Rodrigo de 29/11/2026, «desenhar o
+    encontro como o TQS», conferida nos edifícios de teste EST-ENC-T do TQS V26 sem edição; antes, a B parava na face da
+    A, y = 0,10). Com a mesma altura, a B para na face da A. Polilinha em U (0,3)–(0,0)–(4,0)–(4,3), 20 cm: um contorno só de 8 vértices; área = 2 × 3,10 × 0,20 + 4,20 × 0,20
     − 2 × 0,20 × 0,20 (cantos contados duas vezes) = 1,24 + 0,84 − 0,08 = 2,00 m²."""
     r = pl.acabamento_dos_encontros([_viga("A", [(-2, 0), (4, 0)]), _viga("B", [(0, 0), (0, 3)], alturas=(-1.0, 0.0))])
+    assert sorted(_caixa(c) for c in r["A"]) == [pytest.approx((-2.0, -0.1, -0.1, 0.1)),
+                                                  pytest.approx((0.1, -0.1, 4.0, 0.1))]
+    assert _cantos(r["B"][0]) == _cantos([(-0.1, -0.1), (0.1, -0.1), (0.1, 3.0), (-0.1, 3.0)])
+    r = pl.acabamento_dos_encontros([_viga("A", [(-2, 0), (4, 0)]), _viga("B", [(0, 0), (0, 3)])])
     assert _cantos(r["A"][0]) == _cantos([(-2, -0.1), (4, -0.1), (4, 0.1), (-2, 0.1)])
     assert _cantos(r["B"][0]) == _cantos([(-0.1, 0.1), (0.1, 0.1), (0.1, 3.0), (-0.1, 3.0)])
     u = pl.acabamento_dos_encontros([_viga("U", [(0, 3), (0, 0), (4, 0), (4, 3)])])["U"]

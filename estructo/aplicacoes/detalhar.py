@@ -52,6 +52,9 @@ class Contexto:
     # as flechas, que o detalhe não usa; None = todos, com o ELS (o Detalhar elementos e o global)
     pavimentos: frozenset | None = None
     detalhe: str | None = None            # e, nos pilares, só o detalhe deste nome (o pilar ou o grupo dele)
+    # R.4 (relatório de lajes, 29/11/2026): id do pavimento → `lajes.processamento.ProcessamentoLajes` que o detalhe
+    # das lajes calculou (os Relatórios leem dele; None = não guardar)
+    lajes: dict | None = None
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
@@ -110,7 +113,7 @@ class Resultado:
 
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
-          andamento=None, cortinas=None, pavimentos=None, detalhe=None) -> tuple[list, list[str]]:
+          andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -124,8 +127,9 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     vez e guardado no mesmo dicionário (lajes e punção da mesma planta usam a mesma grelha). `muros`: {id do muro:
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
     antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe). `pavimentos` e `detalhe`
-    restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`)."""
-    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe)
+    restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`). `lajes`: dicionário onde o
+    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes)."""
+    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -423,10 +427,11 @@ def _vigas(projeto, edificio, grelhas=None, pavimentos=None):
     return vm.documentos(projeto, edificio, grelhas, pavimentos, servico=pavimentos is None)
 
 
-def _lajes(projeto, edificio, grelhas=None, pavimentos=None):
-    """Fatia 1 de lajes (21/11/2026): plantas positiva e negativa das lajes maciças de cada pavimento pela grelha dele."""
+def _lajes(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None):
+    """Fatia 1 de lajes (21/11/2026): plantas positiva e negativa das lajes maciças de cada pavimento pela grelha dele.
+    `calculadas`: {id do pavimento: ProcessamentoLajes} preenchido com o que o detalhe calculou (R.4)."""
     from estructo.aplicacoes import laje_desenho as ld
-    return ld.documentos(projeto, edificio, grelhas, pavimentos)
+    return ld.documentos(projeto, edificio, grelhas, pavimentos, calculadas=calculadas)
 
 
 def _puncao(projeto, edificio, grelhas=None, pavimentos=None):
@@ -556,7 +561,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
     _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},
-         lambda c: _lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
+         lambda c: _lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos, c.lajes)),
     _det("puncao", "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)", {("puncao", "puncao")},
          lambda c: _puncao(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
 )}
@@ -680,7 +685,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     apagados = []
     for k, d in existentes.items():
         if k not in vistos and (k[0], k[1]) in pedidos:
-            if _dividido(k, docs):
+            # T.7: o detalhe do TQS levado ao editor não sai pelo cálculo (trava de cálculo); fica sem elemento
+            if not getattr(d, "tqs_editor", None) and _dividido(k, docs):
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
             else:
@@ -753,6 +759,7 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     for c in CAMPOS_DO_DESENHO:
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
     depois.verificacao, depois.desatualizado = vf.GERADA, False
+    depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
     return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
                         alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
                                               depois=depois),))

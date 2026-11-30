@@ -203,6 +203,7 @@ def test_puncao_no_capitel_c_linha_a_mao():
 
 
 @pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculo da regra anterior
+@pytest.mark.usefixtures("rho_da_puncao_pela_minima")      # L.10n7 (D-506): oráculo com a ρ mínima
 def test_capitel_pequeno_para_o_c_linha_e_para_o_c_duas_linhas():
     proj, ed, cob = lisa(cap=0.5)
     res, avisos = pdm.processar_pavimento(proj, ed, cob.id)

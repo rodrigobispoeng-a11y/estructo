@@ -92,3 +92,46 @@ def documento(r: calc.Resultado, ra, nome: str = "E1", par: pm.Parametros | None
     """O detalhe da estaca, o mesmo DXF do FundaCalc que o modelo usa (`estacas.detalhe.documento_de_resultado`)."""
     from estructo.fundacoes.estacas import detalhe as dt
     return dt.documento_de_resultado(r, ra, par or pm.Parametros(), 1, nome)
+
+
+@dataclass
+class CurvaCapacidade:
+    """P.12c-estaca3: carga admissível × profundidade da ponta (`fundacalc.calculo.curva_profundidade`), do topo
+    + 1 m de fuste ao fim da sondagem, com a ponta adotada incluída. kN e m."""
+    pontos: list                        # calc.PontoCurva, ordenados pela ponta
+    topo: float
+    ponta_adotada: float
+    fim_sondagem: float
+    comprimento_minimo: float           # m, mínimo do tipo (parâmetros do FundaCalc, `comp_min_m`)
+    carga_projeto: float | None
+    ponta_minima: float | None          # a menor ponta com L ≥ mínimo e admissível ≥ carga; None sem carga ou se nada atende
+
+    def curto(self, p) -> bool:
+        """Ponto com comprimento abaixo do mínimo do tipo: está na curva só para representar a estaca inteira."""
+        return p.ponta - self.topo < self.comprimento_minimo - calc.TOL
+
+
+def curva(d: DadosEstacaIsolada, par: pm.Parametros | None = None) -> CurvaCapacidade:
+    """A curva do FundaCalc estendida até o fim da sondagem (o menor entre a última leitura do SPT e a base da
+    última camada), para o engenheiro ver até onde a estaca pode ir; a ponta adotada entra como ponto próprio. Nos
+    pontos sem SPT abaixo da ponta, Décourt-Quaresma e Teixeira usam as leituras disponíveis (aviso do FundaCalc)."""
+    d.validar()
+    par = par or pm.Parametros()
+    camadas = [calc.Camada(float(c.topo), float(c.base), c.solo) for c in d.camadas]
+    leituras = [calc.LeituraSPT(float(z), float(n)) for z, n in d.spt]
+    fim = min(max(z for z, _n in d.spt), max(c.base for c in d.camadas))
+
+    def estaca(ponta):
+        return calc.Estaca(d.tipo, 100.0 * d.diametro, float(ponta), topo=float(d.topo),
+                           as_cm2=1e4 * float(d.armadura), fck=None if d.fck is None else float(d.fck))
+
+    pontos = calc.curva_profundidade(estaca(fim), camadas, leituras, par, nivel_agua=d.nivel_agua)
+    if not any(abs(p.ponta - d.ponta) < 1e-6 for p in pontos):
+        adotada = calc.curva_profundidade(estaca(d.ponta), camadas, leituras, par, nivel_agua=d.nivel_agua)
+        pontos = sorted([*pontos, *adotada[-1:]], key=lambda p: p.ponta)
+    c = CurvaCapacidade(pontos, float(d.topo), float(d.ponta), float(fim),
+                        float(par.tipos[d.tipo]["comp_min_m"]), d.carga_projeto, None)
+    if d.carga_projeto is not None:
+        c.ponta_minima = next((p.ponta for p in pontos
+                               if not c.curto(p) and p.admissivel >= d.carga_projeto - calc.TOL), None)
+    return c

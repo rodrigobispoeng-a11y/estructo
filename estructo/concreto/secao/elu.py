@@ -328,28 +328,34 @@ def aproveitamento_n_constante(secao: SecaoConcreto, n: float, mx: float, my: fl
 def aproveitamentos_n_constante(secao: SecaoConcreto, n: float, momentos) -> list[float]:
     """`aproveitamento_n_constante` para vários (Mx, My) no mesmo N, com uma só varredura da curva Mx-My (U.9c:
     envoltória mínima e seções do lance). Mesmos valores que as chamadas isoladas."""
+    return list(aproveitamentos_em_ordem(secao, n, momentos))
+
+
+def aproveitamentos_em_ordem(secao: SecaoConcreto, n: float, momentos):
+    """Os mesmos valores de `aproveitamentos_n_constante`, um a um e na ordem dos momentos (PG.18: a busca do
+    arranjo para no primeiro que não passa, sem calcular os momentos seguintes do mesmo N)."""
     momentos = list(momentos)
     n_min, n_max = limites_normal(secao)
     if not n_min < n < n_max:
-        return [math.inf] * len(momentos)
+        yield from [math.inf] * len(momentos)
+        return
     try:
         v = _varredura(secao, n)
     except ForaDaCurva:
-        return [math.inf] * len(momentos)
-    out = []
+        yield from [math.inf] * len(momentos)
+        return
     for mx, my in momentos:
         m = math.hypot(mx, my)
         try:
             th, t = _theta_para_direcao(secao, n, _direcao(mx, my) if m > 0.0 else 0.0, varredura=v)
         except ForaDaCurva:
-            out.append(math.inf)
+            yield math.inf
             continue
         if m == 0.0:
-            out.append(0.0)
+            yield 0.0
             continue
         r = _R(*_ruina(secao, th, t))
-        out.append(m / math.hypot(r.mx, r.my))
-    return out
+        yield m / math.hypot(r.mx, r.my)
 
 
 def dentro_da_superficie(secao: SecaoConcreto, n: float, mx: float, my: float) -> bool:

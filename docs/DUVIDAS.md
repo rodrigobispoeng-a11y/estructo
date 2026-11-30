@@ -597,6 +597,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: nó superior no topo do bloco (Blévot) ou abaixo dele, e braço z = d (Blévot) ou 0,85·d (Montoya; o MuroCalc usa 0,85·d)?
 - Proposta (hipótese conservadora até a resposta): nó superior no topo e o menor braço entre os dois (0,85·d), que dá o maior tirante; o outro valor no quadro de comparação.
 - Estado: **DECIDIDA em 28/11/2026 (10h41 Cuiabá)**: o Eng. Rodrigo confirmou a hipótese conservadora acima (cartão do Q.0b; pesquisa no TQS em `docs/blocos/CRITERIOS-TQS-BLOCOS.md`).
+- **Substituída em 30/11/2026 pela D-706**: braço do MBT do TQS (z = d − x/2) como padrão; β·d continua como opção.
 
 ## D-201 — Majoração da carga admissível com vento (aberta, 12/11/2026, Q.0)
 
@@ -612,6 +613,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta (hipótese conservadora até a resposta): ligar o nó do pilar a uma estaca só quando a biela respeita a 22.3.1; aviso fora de 45° a 55° no método de Blévot; o 34° do TQS vira critério de paridade depois da resposta.
 - Achado (12/11/2026): a documentação do TQS (id 3870) usa θ > 45° no Blévot e θ > 34° no Fusco A e B e no modelo de
   bielas e tirantes do Ibracon. Os 34° são desses métodos.
+- Achado (29/11/2026, Q.5j2): o livro que o TQS cita responde a referência. Fusco, *Técnica de armar*, 2ª ed. (2013),
+  p. 345 e Fig. 11.1-a: bielas não mais abatidas que arctg 2/3 (≈ 33,7°) **em relação à horizontal**; logo os 34° do
+  TQS são medidos da horizontal (o Fusco A e B do Estructo verificam c ≤ 1,5·h, a mesma condição, D-703).
 - Estado: **DECIDIDA em 28/11/2026 (10h41 Cuiabá)**: o Eng. Rodrigo confirmou a hipótese conservadora acima (cartão do Q.0b; pesquisa no TQS em `docs/blocos/CRITERIOS-TQS-BLOCOS.md`).
 
 ## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)

@@ -18,9 +18,11 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
     assert "gama_c" in cr.da_categoria("Vigas") and "gama_c" in cr.da_categoria("Pilares")
     assert cr.da_categoria("Pilares") == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes",
                                           "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
-                                          "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
+                                          "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",   # S.3g; D-188
                                           "portico_mulaxi",                           # K.2: pórtico
                                           "portico_transicao_multiplicador",          # D-996: MULETR
+                                          "portico_divisor_torcao_pilares",           # S.11e3e (D-1052)
+                                          "portico_faixa_laje_pilar_solto",           # S.11e3d (D-1050)
                                           "grelha_apoio_elastico_independente",       # K.3: grelha
                                           "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
                                           "grelha_lance_fundacao",   # S.3g
@@ -31,6 +33,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_lance_superior_nao_excede",        # U.10b2n (D-228)
                                           "pilares_mesma_distribuicao_lances", "pilares_uniformizar_lances",  # PG.13
                                           "pilares_circular_segunda_ordem",  # PG.14
+                                          "pilares_envoltoria_minima_pontos",  # PG.19
                                           "pilares_selecao_bitolas_lances",
                                           "pilares_porcentagem_admissivel_lances", "pilares_engarrafamento_inclinacao",
                                           "pilares_juntar_arranque", "pilares_juntar_arranque_bitola_min",
@@ -69,12 +72,14 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "muros_base_engastada",   # S.7b3
                                           "muros_empuxo_repouso_travado",   # S.7c
                                           "portico_p1_comprimento",
-                                          "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
+                                          "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",   # S.3g; D-188
                                           "portico_mulaxi",   # D-261
                                           "portico_transicao_multiplicador",   # D-996: MULETR
                                           "portico_divisor_torcao_vigas",   # K.2
                                           "portico_secao_t", "portico_diafragma_fator_iz",   # K.2b
                                           "portico_diafragma_mestre_escravo",   # K.2d
+                                          "portico_divisor_torcao_pilares",     # S.11e3e (D-1052)
+                                          "portico_faixa_laje_pilar_solto",     # S.11e3d (D-1050)
                                           "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
                                           "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol",  # K.3
                                           "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
@@ -124,7 +129,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (47)" and textos[3] == "Pilares (56)"   # MULETR da transição (D-996); φ por elemento (L.6l, D-828); idade t0 da flecha diferida (L.6d, D-822); nome dos níveis (26/11); fretagem: φ, γp e mínimo de grampos (D-536, 27/11); uniformizar entre lances e 2ª ordem do circular (PG.13, PG.14, 29/11); arranque sem fundação: modo e valor fixo (D-581, 26/11); vibrador: diâmetro e todas as faces (D-522, 23/11); tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11); protensão: ponta e massa da cordoalha (D-533) e 15 parâmetros do cálculo (23/11)
+    assert textos[2] == "Vigas (52)" and textos[3] == "Pilares (60)"   # divisor da torção dos pilares (S.11e3e, D-1052); faixa da laje no pilar solto (S.11e3d, D-1050); bitola de flexão das vigas: lista, modo, máximo de barras e folga (D-1030, 29/11); fator de torção P1 (D-188); pontos da envoltória mínima (PG.19, D-982); MULETR da transição (D-996); φ por elemento (L.6l, D-828); idade t0 da flecha diferida (L.6d, D-822); nome dos níveis (26/11); fretagem: φ, γp e mínimo de grampos (D-536, 27/11); uniformizar entre lances e 2ª ordem do circular (PG.13, PG.14, 29/11); arranque sem fundação: modo e valor fixo (D-581, 26/11); vibrador: diâmetro e todas as faces (D-522, 23/11); tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11); protensão: ponta e massa da cordoalha (D-533) e 15 parâmetros do cálculo (23/11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

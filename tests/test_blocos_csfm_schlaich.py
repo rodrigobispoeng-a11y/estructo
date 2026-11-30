@@ -5,6 +5,18 @@ Oráculo: carga última do livro com aderência perfeita (modelo 4) = 3 626 kN. 
 dele (IDEA StatiCa Detail); a geometria das barras foi lida das figuras (notas na pasta do projeto, fora do
 repositório: blocos-csfm/Q5H2-NOTAS.md), por isso a tolerância é de 5 %, não a de 1 % dos casos analíticos de test_blocos_csfm.py.
 
+Enrijecimento à tração (TCM, padrão do livro): ρef de cada linha de barras pela Fig. 3.3, feito à mão abaixo
+(`RHO_EF`). Øc,eff = Ø·√(ft/fct) (eq. 3.4), ft = ftk = 540 MPa, fct = 0,3·25,5^(2/3) = 2,599 MPa:
+√(540/2,599) = 14,414; Øc,eff = 0,183 m (#4), 0,229 m (#5), 0,320 m (#7), todos ≥ 0,4/2: a faixa ativada pega a
+espessura toda (0,4 m) e a altura da faixa sai da simetria com as linhas vizinhas (Fig. 3.3b):
+- #7 (2 × 387 = 774 mm² por linha), linhas a mais de 100 mm umas das outras (sem redistribuição, Fig. 3.3 passo iv):
+  z = 0,04: da face (0) ao meio até 0,19 (0,115) → 0,115 m, ρef = 774/(115·400) = 1,683 %;
+  z = 0,19: 0,115 a 0,255 → 0,140 m, 1,382 %; z = 0,32: 0,255 a 0,39 → 0,135 m, 1,433 %;
+  z = 0,46: 0,39 a 0,46 + 0,160 → 0,230 m, 0,841 %. As diagonais levam a taxa da linha em que terminam.
+- #5 (2 × 199 = 398 mm²), 7 linhas a ~80 mm (mesmo grupo, ρef igual, passo iv): faixa total 0,49 + 0,229 = 0,719 m,
+  0,1027 m por linha, ρef = 398/(102,7·400) = 0,968 %.
+- #4 (258 mm²) a 0,30 m: faixa 0,183 m, ρef = 0,352 % < ρcr = 0,625 % (eq. 3.5): barra nua (D-708 c, sem POM).
+
 A carga entra por deslocamento imposto da placa de carga (controle por deslocamento, 3.6.7 do livro): com o
 controle de carga o Newton secante deixava de equilibrar antes do colapso na malha de 0,10 m (2 300 kN)."""
 from __future__ import annotations
@@ -21,6 +33,10 @@ CARGA_LIVRO = 3626.0  # kN, seção 5.2, modelo 4
 # Bitolas americanas da Fig. 5.3 (#4, #5, #7), em m² e m; duas faces por linha.
 AREA = {4: 129e-6, 5: 199e-6, 7: 387e-6}
 DIAM = {4: 0.0127, 5: 0.0159, 7: 0.0222}
+
+
+# ρef por (bitola, cota z da linha) — ver o cabeçalho; None = barra nua
+RHO_EF = {(7, 0.04): 0.01683, (7, 0.19): 0.01382, (7, 0.32): 0.01433, (7, 0.46): 0.00841, 5: 0.00968, 4: None}
 
 
 def _grade(chaves, h):
@@ -50,8 +66,9 @@ def _viga_schlaich(h: float):
             elif 0.25 < x < 1.75 and 0.5 < y < 2.0:           # abertura
                 m.ativo[i, j] = False
 
-    def barra(p0, p1, n):
-        m.barras.append(cs.Barra(p0, p1, 2 * AREA[n], DIAM[n]))
+    def barra(p0, p1, n, z=None):
+        rho = RHO_EF[(n, z)] if n == 7 else RHO_EF[n]
+        m.barras.append(cs.Barra(p0, p1, 2 * AREA[n], DIAM[n], rho))
 
     for x in (0.40, 0.70, 1.01, 1.30, 1.61):
         barra((x, 2.05), (x, 4.65), 4)
@@ -61,12 +78,12 @@ def _viga_schlaich(h: float):
         barra((-0.2, z), (4.25, z), 5)
     for z in (1.86, 1.56, 1.26, 0.96, 0.65):
         barra((1.80, z), (4.25, z), 4)
-    barra((-0.2, 0.46), (7.2, 0.46), 7)
-    barra((-0.2, 0.04), (7.2, 0.04), 7)
+    barra((-0.2, 0.46), (7.2, 0.46), 7, 0.46)
+    barra((-0.2, 0.04), (7.2, 0.04), 7, 0.04)
     for z0, zb in ((4.17, 0.32), (3.97, 0.19)):              # diagonais a 45° que viram tirante
         xb = -0.2 + (z0 - zb)
-        barra((-0.2, z0), (xb, zb), 7)
-        barra((xb, zb), (7.2, zb), 7)
+        barra((-0.2, z0), (xb, zb), 7, zb)
+        barra((xb, zb), (7.2, zb), 7, zb)
     for n in m.nos_na_reta(-0.25, -0.1, 0.25, -0.1) + m.nos_na_reta(6.75, -0.1, 7.25, -0.1):
         m.fixos[2 * n + 1] = 0.0
     m.fixos[2 * m.no_mais_proximo(0.0, -0.1)] = 0.0
@@ -81,12 +98,12 @@ def _carga_ultima(h: float):
 
 def test_schlaich_malha_020():
     r = _carga_ultima(0.2)
-    assert r.motivo == "pico da reação"
+    assert r.curva[-1][1] < 0.95 * r.reacao_max                       # passou do pico (ramo descendente)
     assert r.reacao_max == pytest.approx(CARGA_LIVRO, rel=0.05)
 
 
 @pytest.mark.lento
 def test_schlaich_malha_010():
     r = _carga_ultima(0.1)
-    assert r.motivo == "pico da reação"
+    assert r.curva[-1][1] < 0.95 * r.reacao_max                       # passou do pico (ramo descendente)
     assert r.reacao_max == pytest.approx(CARGA_LIVRO, rel=0.05)

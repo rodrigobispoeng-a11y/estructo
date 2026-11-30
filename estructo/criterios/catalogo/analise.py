@@ -374,6 +374,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1076 (K.3d5h): cargas de área em volta do capitel da nervurada como o .GRE do TQS V26 (pela largura das seções,
     # que passa a área); só para as rodadas de validação, decisão do Eng. Rodrigo em 30/11/2026
+    DefinicaoCriterio("grelha_trecho_rigido_vigas",
+                      "Grelha: trecho rígido da viga dentro do pilar, até a face menos 0,3·h (1 sim, 0 não)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (K.3d5k, D-1078: barras rígidas da viga sobre o pilar-parede no .GRE do TQS; "
+                      "NBR 6118, 14.6.2.1, nós de dimensões finitas); desligado até a punção e o detalhamento lerem o "
+                      "cortante da viga pelo elo rígido (K.3d5k2)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trecho_rigido_fracao_h",
+                      "Grelha: o trecho rígido da viga vai até a face do pilar menos esta fração da altura da viga",
+                      "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",
+                      "critério de modelo (NBR 6118, 14.6.2.1; 0,15 m = 0,3 × 0,50 no .GRE do Piso 2 do EST-CT-D4-P2)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_carga_capitel_tqs",
                       "Grelha: cargas da nervurada repartidas como o TQS, só para validar (1 = sim)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
@@ -488,6 +500,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
+    "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
+    "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_origem_x": ("Análise", "Lajes"),
     "grelha_origem_y": ("Análise", "Lajes"),

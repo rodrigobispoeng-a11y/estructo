@@ -355,6 +355,16 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     x = 17,5, de ponta a ponta) e elas levam só 20 % da carga de G e 54 % do PP: 22 kN de G a menos no piso. Feito em
     30/11/2026 (D-1077, «Copiar o TQS por critério»): dentro do critério de validação `grelha_carga_capitel_tqs`, só
     G e Q. G (TQS / agora): P2 17,3/17,8; P3 14,3/14,8; P4 16,2/17,6; P7 75,4/73,2; P9 70,9/68,1; P10 19,9/20,0
+  - [x] K.3d5k V3 sobre o pilar-parede P6 com cortante no apoio de 6–7 kN contra 43–44 kN do TQS (R4e). Feito em
+    30/11/2026 (D-1078): trecho rígido da viga dentro do pilar até a face menos 0,3·h (NBR 6118, 14.6.2.1), como as
+    barras de seção 1 do .GRE (4,15–5,85 m); critério `grelha_trecho_rigido_vigas` (0 no padrão até a K.3d5k2).
+    G no apoio da V3 (G7 do P6) 9,7 → 15,1 kN (TQS 18,5); molas G11 da parede 12,7 → 9,2 kN (TQS 4,6)
+    - [ ] K.3d5k2 ligar `grelha_trecho_rigido_vigas` por padrão: a punção (cortante das vigas no nó do pilar) e os
+      testes das molas G7 passam a achar a viga pelo elo rígido do apoio
+  - [ ] K.3d5l linha de borda da nervurada sobre a face do P6 (x = 0,10): apoios G11 a mais nos cantos da parede
+    (y = 4,0 e 6,0; o TQS põe a linha de borda em x = 0,111 e não tem esses apoios); sem eles o G7 do P6 vai a 17,8 kN
+    (TQS 18,5). Junto com a faixa de borda única do TQS (`grelha_nervurada_faixa_borda`, #881, D-1058): a posição das
+    nervuras para o detalhamento tem de sair das fôrmas, não da grelha
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)

@@ -622,7 +622,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       cortante a confirmar na próxima rodada da ponte
     - [x] S.11e3d Linha interna de pilares mais rígida que no TQS (momento e cortante na base): o pilar sem viga no
       piso de laje lisa ficava solto no plano; agora a laje o prende por faixas, como o pórtico do TQS (critério
-      `portico_faixa_laje_pilar_solto`, D-1050). Classe do concreto do edifício da R2 a conferir (D-1051)
+      `portico_faixa_laje_pilar_solto`, D-1050). Com os pilares do edifício do TQS em C30 como o modelo (D-1051), o γz fica a menos de 0,5 %
     - [ ] S.11e3e MZ na base que o TQS não tem: divisor da torção dos pilares como o TQS (D-1052, aguarda o Eng.
       Rodrigo)
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente

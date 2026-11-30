@@ -154,37 +154,184 @@ def as_necessaria(sec: Secao2Estacas, Nd: float, fck: float, fyk: float, h_malha
     fyd = fyk / 1.15 * 1000.0                           # kN/m² (NBR 6118:2023, 12.4.1)
     d = sec.altura - sec.d_linha
     a = max(abs(e - min(max(e, sec.pilar[0]), sec.pilar[1])) for e in sec.estacas)
+    return buscar_as(lambda As: carga_ultima(sec, As, fck, fyk, h_malha, **kw).Pu, Nd,
+                     max(Nd * a / (2 * d * fyd), 1e-5))
+
+
+def buscar_as(pu, Nd: float, palpite: float, tol: float = TOL_AS) -> AsNecessaria:
+    """Busca da menor As com pu(As) ≥ Nd a partir do palpite: dobra até passar, desce à metade se o palpite já passa,
+    e divide o intervalo ao meio até `tol`. pu(As) é a carga última (kN) do modelo com a As (m²)."""
     n = 0
 
-    def pu(As):
+    def avalia(As):
         nonlocal n
         n += 1
-        return carga_ultima(sec, As, fck, fyk, h_malha, **kw).Pu
+        return pu(As)
 
-    hi = max(Nd * a / (2 * d * fyd), 1e-5)
-    p_hi = pu(hi)
+    hi = palpite
+    p_hi = avalia(hi)
     lo, p_lo = 0.0, 0.0
     while p_hi < Nd:
         lo, p_lo = hi, p_hi
         hi *= 2
-        p_hi = pu(hi)
+        p_hi = avalia(hi)
         if p_hi < (1 + GANHO_MIN) * p_lo:
             return AsNecessaria(None, max(p_hi, p_lo), n)
     if lo == 0.0:                                       # o palpite já passou: desce até achar uma As que não passa
         while True:
             t = hi / 2
-            p_t = pu(t)
+            p_t = avalia(t)
             if p_t < Nd:
                 lo, p_lo = t, p_t
                 break
             hi, p_hi = t, p_t
             if hi < 1e-6:
                 return AsNecessaria(hi, p_hi, n)
-    while hi - lo > TOL_AS * hi:
+    while hi - lo > tol * hi:
         mid = (lo + hi) / 2
-        p_mid = pu(mid)
+        p_mid = avalia(mid)
         if p_mid >= Nd:
             hi, p_hi = mid, p_mid
         else:
             lo, p_lo = mid, p_mid
     return AsNecessaria(hi, p_hi, n)
+
+
+# ------------------------------------------------------------------------------------------ Q.5h4: bloco em 3D
+@dataclass(frozen=True)
+class Tirante3D:
+    """Linha de tirante do modelo 3D: reta na cota d', ao longo de x ou de y, na coordenada `pos` da outra direção
+    (a linha das estacas), com a fração `fracao` da As da direção."""
+    direcao: str
+    pos: float
+    fracao: float
+
+
+def tirantes_3d(bloco: Bloco, tol: float = 1e-3) -> tuple[Tirante3D, ...]:
+    """Uma linha por fila de estacas em cada direção (estacas com a mesma y formam uma fila em x, e vice-versa), com a
+    As da direção repartida por igual entre as filas de 2 ou mais estacas (no bloco de 4 estacas, os dois tirantes por
+    direção do Blévot, IBRACON v. 2, 14.4.5)."""
+    out = []
+    for direcao, k_fila in (("x", 1), ("y", 0)):
+        filas: list[list] = []
+        for e in bloco.estacas:
+            c = (e.x, e.y)[k_fila]
+            for f in filas:
+                if abs(f[0] - c) <= tol:
+                    f.append(c)
+                    break
+            else:
+                filas.append([c])
+        filas = [f for f in filas if len(f) >= 2]
+        for f in filas:
+            out.append(Tirante3D(direcao, sum(f) / len(f), 1.0 / len(filas)))
+    return tuple(out)
+
+
+def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float,
+              phi: float = PHI_TIRANTE) -> tuple[cs.Modelo3D, dict[int, float]]:
+    """Bloco inteiro em H8: concreto no contorno do bloco (centro do elemento dentro do polígono), tocos das estacas
+    com seção quadrada de mesma área (lado Ø·√π/2, D-251) e altura Ø, toco do pilar na forma dele (centro do elemento
+    dentro do contorno) com altura igual à maior dimensão em planta, placas de aço de 0,10 m nas pontas. Tirantes
+    pelas filas de estacas (`tirantes_3d`) na cota d', de face a face menos o cobrimento, com TCM e ρef na faixa da
+    largura da estaca × min(Øc,eff; 2·d'). Carga por deslocamento imposto (z) na placa do pilar. As em m² por direção."""
+    from estructo.fundacoes.blocos.bielas import _dentro
+    if len(bloco.pilares) != 1:
+        raise ForaDoDominioCSFM("o CSFM 3D desta fatia resolve um pilar só")
+    if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
+        raise ForaDoDominioCSFM("o CSFM 3D supõe estacas verticais")
+    c = cs.Concreto(bloco.fck)
+    a = cs.Aco(fyk=bloco.fyk, ftk=1.08 * bloco.fyk)
+    H = bloco.altura
+    cont = bloco.contorno
+    pil = bloco.pilares[0].contorno()
+    D = max(e.diametro for e in bloco.estacas)
+    lq = {e.id: e.diametro * math.sqrt(math.pi) / 2 for e in bloco.estacas}
+    hs = D
+    px, py = [p[0] for p in pil], [p[1] for p in pil]
+    hp = max(max(px) - min(px), max(py) - min(py), 0.2)
+    kx = [p[0] for p in cont] + px + [e.x + s * lq[e.id] / 2 for e in bloco.estacas for s in (-1, 1)]
+    ky = [p[1] for p in cont] + py + [e.y + s * lq[e.id] / 2 for e in bloco.estacas for s in (-1, 1)]
+    tir = tirantes_3d(bloco)
+    kx += [t.pos for t in tir if t.direcao == "y"]
+    ky += [t.pos for t in tir if t.direcao == "x"]
+    xs, ys = _grade(kx, h_malha), _grade(ky, h_malha)
+    zs = np.r_[-hs - PLACA, _grade([-hs, 0.0, d_linha, H, H + hp], h_malha), H + hp + PLACA]
+    m = cs.Modelo3D(xs, ys, zs, c, a)
+    xm, ym, zm = (xs[:-1] + xs[1:]) / 2, (ys[:-1] + ys[1:]) / 2, (zs[:-1] + zs[1:]) / 2
+    m.ativo[:] = False
+    for i, x in enumerate(xm):
+        for j, y in enumerate(ym):
+            no_bloco = _dentro(cont, x, y)
+            na_estaca = any(abs(x - e.x) < lq[e.id] / 2 and abs(y - e.y) < lq[e.id] / 2 for e in bloco.estacas)
+            no_pilar = _dentro(pil, x, y, tol=0.0)
+            for k, z in enumerate(zm):
+                if 0.0 < z < H:
+                    m.ativo[i, j, k] = no_bloco
+                elif z < 0.0:
+                    m.ativo[i, j, k] = na_estaca
+                    m.material[i, j, k] = 1 if z < -hs else 0
+                else:
+                    m.ativo[i, j, k] = no_pilar
+                    m.material[i, j, k] = 1 if z > H + hp else 0
+    if not m.ativo[:, :, -1].any():
+        raise ForaDoDominioCSFM("o pilar não cobre nenhum elemento da malha (malha grossa demais)")
+    faixa = min(phi * math.sqrt(a.ftk / c.fct), 2 * d_linha)
+    sx, sy = [p[0] for p in cont], [p[1] for p in cont]
+    cob = bloco.cobrimento
+    for t in tir:
+        As = (as_x if t.direcao == "x" else as_y) * t.fracao
+        if As <= 0:
+            continue
+        rho = As / (D * faixa)
+        if t.direcao == "x":
+            p0, p1 = (min(sx) + cob, t.pos, d_linha), (max(sx) - cob, t.pos, d_linha)
+        else:
+            p0, p1 = (t.pos, min(sy) + cob, d_linha), (t.pos, max(sy) - cob, d_linha)
+        m.barras.append(cs.Barra(p0, p1, As, phi, rho))
+    zb, zt = zs[0], zs[-1]
+    base = []
+    for e in bloco.estacas:
+        nos = m.nos_na_caixa((e.x - lq[e.id] / 2, e.y - lq[e.id] / 2, zb), (e.x + lq[e.id] / 2, e.y + lq[e.id] / 2, zb))
+        base += nos
+        for n in nos:
+            m.fixos[3 * n + 2] = 0.0
+    # sem movimento de corpo rígido: x e y presos num nó da base, x noutro nó afastado em y (ou y, se em x)
+    n0 = base[0]
+    m.fixos[3 * n0] = m.fixos[3 * n0 + 1] = 0.0
+    x0, y0, _ = m.coord(n0)
+    n1 = max(base, key=lambda n: math.hypot(m.coord(n)[0] - x0, m.coord(n)[1] - y0))
+    x1, y1, _ = m.coord(n1)
+    m.fixos[3 * n1 + (0 if abs(y1 - y0) >= abs(x1 - x0) else 1)] = 0.0
+    topo = [n for n in m.nos_na_caixa((min(px), min(py), zt), (max(px), max(py), zt))
+            if _no_de_elemento_ativo(m, n, len(zs) - 2)]
+    return m, {3 * n + 2: -DESLOC_PASSO for n in topo}
+
+
+def _no_de_elemento_ativo(m: cs.Modelo3D, n: int, k: int) -> bool:
+    """O nó n (no plano zs[k + 1]) pertence a algum elemento ativo da camada k."""
+    x, y, _ = m.coord(n)
+    i, j = int(np.argmin(abs(m.xs - x))), int(np.argmin(abs(m.ys - y)))
+    return any(m.ativo[ii, jj, k] for ii in (i - 1, i) for jj in (j - 1, j)
+               if 0 <= ii < m.ativo.shape[0] and 0 <= jj < m.ativo.shape[1])
+
+
+def carga_ultima_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float) -> CargaUltima:
+    m, desl = modelo_3d(bloco, as_x, as_y, d_linha, h_malha)
+    r = cs.calcular(m, passos=80, fator_max=80.0, precisao=0.005, tol=2e-3, max_iter=80, deslocamento=desl)
+    return CargaUltima(r.reacao_max, r)
+
+
+def as_necessaria_3d(bloco: Bloco, Nd: float, d_linha: float, h_malha: float, razao_xy: float = 1.0,
+                     palpite: float | None = None, tol: float = 0.05) -> AsNecessaria:
+    """Menor As em x (m²) com carga última ≥ Nd, com As em y = As em x / razao_xy (a razão vem de fora: a do B3 no
+    quadro). Palpite padrão: Blévot de 4 estacas com o braço d e a biela no centro da estaca. Tolerância de 5 % (cada
+    carga última no 3D leva dezenas de segundos)."""
+    if palpite is None:
+        fyd = bloco.fyk / 1.15 * 1000.0
+        d = bloco.altura - d_linha
+        n = len(bloco.estacas)
+        pil = bloco.pilares[0]
+        a = max(abs(e.x - pil.x) + abs(e.y - pil.y) for e in bloco.estacas) / 2
+        palpite = max(Nd / n * a / d / fyd * 2, 1e-5)
+    return buscar_as(lambda As: carga_ultima_3d(bloco, As, As / razao_xy, d_linha, h_malha).Pu, Nd, palpite, tol)

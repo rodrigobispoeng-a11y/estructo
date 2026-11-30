@@ -347,8 +347,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     a causa é a carga, não a rigidez. O TQS reparte as cargas de área pela largura das seções, que em volta do capitel
     se sobrepõem (erro conhecido do TQS, Eng. Rodrigo). Critério de validação `grelha_carga_capitel_tqs` (0 no projeto):
     G do P7/P8/P9 72,5/66,6/69,2 kN contra 75,4/63,8/70,9 do TQS (antes 64,3/59,4/61,2)
-  - [ ] K.3d5i Pilares de canto e de borda do Piso 2 da R4 com FZ acima do TQS (G: P1 7,2 contra 6,0; P2 21,0 contra
-    17,3): no .GRE as faixas junto das vigas levam menos carga (seções estreitas) e o G11 do canto fica no eixo da viga
+  - [x] K.3d5i Pilares de canto e de borda do Piso 2 da R4 com FZ acima do TQS (G: P1 7,2 contra 6,0; P2 21,0 contra
+    17,3). Feito em 30/11/2026 (D-1077): a mola G11 do pilar de borda na nervurada usava a faixa maciça entre a face da
+    viga e o primeiro cruzamento (b = 0,60, 6 a 8 vezes mais rígida); o TQS usa a alma da nervura (b = 0,095). G do
+    P2/P7/P9 20,0/76,5/73,4 kN (TQS 17,3/75,4/70,9; antes 21,0/72,5/69,2, critério do capitel ligado)
+  - [x] K.3d5j O TQS parte em duas (b 0,0475 cada) as nervuras alinhadas com a borda do furo e do shaft (y = 2,0 e 2,6,
+    x = 17,5, de ponta a ponta) e elas levam só 20 % da carga de G e 54 % do PP: 22 kN de G a menos no piso. Feito em
+    30/11/2026 (D-1077, «Copiar o TQS por critério»): dentro do critério de validação `grelha_carga_capitel_tqs`, só
+    G e Q. G (TQS / agora): P2 17,3/17,8; P3 14,3/14,8; P4 16,2/17,6; P7 75,4/73,2; P9 70,9/68,1; P10 19,9/20,0
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)
@@ -525,6 +531,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     ÷ 200; alma retangular da largura de cima; torção ÷ 100; `--blocos-trelicada` no edifício de teste (sem os blocos o
     PP é o de maciça). Piso 3: flecha 0,90/0,93, M− da vigota de 4,0/6,0 para cerca de 1,05/1,6, M+ da vigota interna
     por volta de 0,95. Resta a faixa maciça de borda e as barras transversais de borda do TQS
+  - [x] S.5d4 Faixa maciça de borda da treliçada como o TQS (D-1057): sem vigota por fora da fileira da ponta; a borda
+    vira linha(s) retangulares largura × espessura (n = ⌈w/(intereixo/2)⌉), torção da vigota, ponta com o divisor
+    próprio; vigota vizinha com a T do intereixo; `--blocos-trelicada` com a arrumação do gerador da ponte. Piso 3:
+    malha da treliçada igual à do TQS; carga nos nós de pilar 0,70 (G); M+ 0,96; flecha 0,89/0,91. Restam as barras
+    transversais de borda e a linha de borda da nervurada
 - [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,

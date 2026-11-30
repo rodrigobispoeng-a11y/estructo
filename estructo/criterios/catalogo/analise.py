@@ -358,6 +358,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "travamento (0 = só as vigotas, como o TQS; 1 = capa a cada `grelha_espacamento_trelicada`)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional", "critério de modelo (S.5d3, D-190)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # S.5d4 (D-1057): faixa maciça de borda da treliçada com blocos, como no .GRE do TQS V26
+    DefinicaoCriterio("grelha_trelicada_faixa_borda", "Grelha: faixa maciça de borda na treliçada com blocos, da face da "
+                      "viga à primeira fileira (1 = sim, como o TQS; 0 = vigota encostada por fora da fileira)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (S.5d4, D-1057)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_largura_faixa_borda", "Grelha: largura máxima de cada linha da faixa maciça de "
+                      "borda da treliçada, em fração do intereixo", "Modelo de grelha", 0.5, 0.05, 5.0, "adimensional",
+                      "critério de modelo (S.5d4, D-1057: hipótese que reproduz as duas rodadas do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_divisor_plastificacao_borda_trelicada", "Grelha: divisor da inércia à flexão da ponta da "
+                      "faixa maciça de borda da treliçada (sobre a viga e na face do pilar)", "Modelo de grelha", 20.0,
+                      1.0, 1000.0, "adimensional", "critério de modelo (S.5d4, D-1057: I/20 no .GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
                       "critério de modelo (hipótese: o da malha da maciça, a conferir no CT-D4; D-190)",
@@ -374,9 +387,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1076 (K.3d5h): cargas de área em volta do capitel da nervurada como o .GRE do TQS V26 (pela largura das seções,
     # que passa a área); só para as rodadas de validação, decisão do Eng. Rodrigo em 30/11/2026
-    DefinicaoCriterio("grelha_carga_capitel_tqs", "Grelha: cargas em volta do capitel da nervurada como o TQS (1 = sim)",
+    DefinicaoCriterio("grelha_carga_capitel_tqs",
+                      "Grelha: cargas da nervurada repartidas como o TQS, só para validar (1 = sim)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de validação (D-1076): repartição do TQS, que põe mais carga em volta do capitel",
+                      "critério de validação (D-1076, D-1077): repartição do TQS, com mais carga em volta do capitel e "
+                      "menos nas nervuras que ele parte na borda dos furos",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
@@ -482,6 +497,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_alma_retangular": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao_trelicada": ("Análise", "Lajes"),
     "grelha_comprimento_plastificado_trelicada": ("Análise", "Lajes"),
+    "grelha_trelicada_faixa_borda": ("Análise", "Lajes"),
+    "grelha_trelicada_largura_faixa_borda": ("Análise", "Lajes"),
+    "grelha_divisor_plastificacao_borda_trelicada": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),

@@ -642,7 +642,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.11e3g2 Envoltória do VTN nas cargas das fundações (sapatas, blocos e o mapa de tensões na base), com as
       combinações marcadas «(VTN)»; recalques ficam no pórtico principal (caso 1 do TQS)
     - [ ] S.11e3h Momento e deslocamento lateral dos pilares de borda só com as cargas verticais (P6 da R2) acima do
-      TQS, que não dependem da área (MULAXI)
+      TQS, que não dependem da área (MULAXI). Investigado em 30/11: não vem da transferência da grelha (o TQS também
+      leva os momentos da laje ao pilar), nem da inércia lateral das vigas; o piso 1 do Estructo gira e anda em Y no
+      peso próprio, o do TQS não. Efeito pequeno no pilar-parede; parado até haver caso em que pese
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)

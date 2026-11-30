@@ -35,7 +35,8 @@ from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import recebe_no_x, plantas_do_pilar, secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.elementos import (recebe_no_x, plantas_do_pilar, trecho_em, trechos_ao_longo,
+                                       trechos_do_pilar)
 
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
@@ -51,7 +52,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_secao_t", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
-                  "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal"):
+                  "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
+                  "portico_faixa_laje_pilar_solto", "portico_divisor_torcao_pilares"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -297,6 +299,10 @@ class _Gerador:
                 f = self.p_pav("inercia_pilares", pav)
                 mods = (("ELS", (1.0, 1.0, 1.0, 1.0)), ("ELU_horizontal", (1.0, f, f, 1.0)),
                         ("ELU_vertical", (self.p("portico_mulaxi"), f, f, 1.0)))
+                # S.11e3e (D-1052, Eng. Rodrigo 30/11/2026): divisor da inércia à torção do pilar de barra única, como o
+                # pórtico do TQS (ELU e ELS); as lâminas do pilar-parede discretizado ficam com o J delas
+                fj_pilar = 1.0 / self.p("portico_divisor_torcao_pilares")
+                mods_barra = tuple((c, (fa, fy, fz, fj_pilar)) for c, (fa, fy, fz, _fj) in mods)
                 comprimento = z1 - (z0 - ajuste_base)
                 laminas = self.laminas(pilar, p, lance)
 
@@ -304,7 +310,8 @@ class _Gerador:
                     o = ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
                                            inst.indice, 1, "lance_pilar")
                     if not laminas:
-                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], modificadores=mods, trabalho=p.trabalho)
+                        self.barra("portico", ni, nj, v_ref, secao, mat, [o], modificadores=mods_barra,
+                                   trabalho=p.trabalho)
                         return
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
@@ -663,15 +670,17 @@ class _Gerador:
 
     def viga_no_trecho(self, v, r, sa, sb):
         """D-411: a viga lida com a seção (b, h) do meio da barra entre sa e sb; a mudança de seção dentro da barra
-        (fora de um apoio) fica com a seção do meio e avisa (hipótese: o degrau no meio do vão sem nó no pórtico)."""
-        secoes = secoes_ao_longo(r)
-        if len(secoes) == 1:
+        (fora de um apoio) fica com a seção do meio e avisa (hipótese: o degrau no meio do vão sem nó no pórtico).
+        D-798: o desnível do topo do trecho (`dfs` dele) vem junto; a barra fica no centroide da seção do trecho, abaixo
+        do topo dele, ligada aos nós por offset rígido como a mudança de altura."""
+        trechos = trechos_ao_longo(r)
+        if len(trechos) == 1:
             return r
-        if any(sa + pg.TOL < m < sb - pg.TOL for m, _b, _h in secoes[1:]):
-            self.aviso("K2-SECAO-TRECHO", f"{v.nome}: mudança de seção fora de apoio; o pórtico usa a seção do meio "
-                       "da barra (D-411)", v.id)
-        b, h = secao_em(secoes, (sa + sb) / 2)
-        return replace(r, b=b, h=h)
+        if any(sa + pg.TOL < m < sb - pg.TOL for m, *_resto in trechos[1:]):
+            self.aviso("K2-SECAO-TRECHO", f"{v.nome}: mudança de seção ou de desnível do topo fora de apoio; o pórtico "
+                       "usa a do meio da barra (D-411, D-798)", v.id)
+        b, h, dfs = trecho_em(trechos, (sa + sb) / 2)
+        return replace(r, b=b, h=h, dfs=dfs)
 
     def secao_da_barra(self, pav, v, r, eixo, sa, sb, fundidas, k):
         """Seção da barra de viga entre as abscissas sa e sb: retangular, ou com a mesa colaborante das lajes de cada
@@ -883,6 +892,115 @@ class _Gerador:
         return s, ident
 
     # --- encontros de vigas: elo rígido quando os nós não coincidem ----------------------------------------------
+    def faixas_de_laje(self) -> None:
+        """S.11e3d (D-1050): pilar sem viga no piso (laje lisa ou laje sem viga até o pilar) fica preso no plano do
+        piso por faixas da laje, como no pórtico do Modelo IV do TQS (no R2 da ponte, 30/11: os pilares internos do
+        1º piso, só com laje, ligados por barras fictícias de laje rígidas no plano). Sem elas o nó do pilar fica solto
+        no plano e a linha de pilares vira um pilar de dois andares, mais rígido no pé.
+
+        Regra (hipótese D-1050, a mais próxima do TQS sem copiar números dele): na ocorrência de planta com laje, o nó
+        do pilar a que nenhuma barra de outro elemento chega e que está na laje ganha até duas faixas até os nós de
+        pilar já presos da mesma planta (o mais perto e, se houver, o mais perto numa direção a mais de 45° da
+        primeira), com o caminho sobre a laje (nove pontos do segmento, todos em laje); depois de ligado, ele também serve de apoio aos seguintes (ordem por
+        x e y). Planta só com pilares soltos: o primeiro é a semente. Seção da faixa: o painel da laje no plano, largura
+        igual ao comprimento da faixa e espessura da laje (A = L·h, Iz = h·L³/12, flexão no plano do piso); fora do
+        plano nada (Iy = J = 0: a flexão da laje é da grelha, não do pórtico). Com o diafragma por nó mestre ligado
+        (Q3 (a)) os nós já ficam no plano do mestre e não há faixa."""
+        if self.p("portico_faixa_laje_pilar_solto") < 0.5 or self.p("portico_diafragma_mestre_escravo") >= 0.5:
+            return
+        pavs = {p.id: p for p in self.ed.pavimentos}
+        apoiados = {v.no for v in self.vinculos}
+        por_no: dict[str, set[str]] = defaultdict(set)
+        for b in self.barras:                             # todas as origens: o elo guarda as dos dois elementos
+            for n in (b.no_i, b.no_j):
+                por_no[n] |= {o.elemento_id for o in b.origem}
+        for c in self.cascas:                             # S.7d: muro integrado (casca) também prende o nó
+            for n in c.nos:
+                por_no[n] |= {o.elemento_id for o in c.origem}
+        rot = (False,) * 6
+        mods = tuple((c, (1.0, 1.0, 1.0, 1.0)) for c in ("ELS", "ELU_horizontal", "ELU_vertical"))
+        for inst in self.instancias:
+            pav = pavs[inst.pavimento_id]
+            lajes = []
+            for laje in sorted(pav.lajes, key=lambda x: x.id):
+                r = pt.ler(laje, pav.id, inst.indice)
+                if len(r.contorno) < 3 or getattr(r, "nivel_auxiliar", 0):
+                    continue                              # K.9a2: o patamar no nível auxiliar não é o piso
+                vazios = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
+                vazios += [[tuple(map(float, q)) for q in ra.contorno] for ra in (pt.ler(a, pav.id, inst.indice)
+                                                                                     for a in pav.aberturas)
+                           if ra.laje_id == laje.id and len(ra.contorno) >= 3]
+                lajes.append((laje, float(r.espessura), [tuple(map(float, q)) for q in r.contorno], vazios))
+            if not lajes:
+                continue
+
+            def na_laje(ponto):
+                for laje, h, contorno, vazios in lajes:
+                    if pg.ponto_no_poligono(ponto, contorno) != pg.FORA and not any(
+                            pg.ponto_no_poligono(ponto, v) == pg.DENTRO for v in vazios):
+                        return laje, h
+                return None
+
+            nivel = self.pilares_no_nivel.get((pav.id, inst.indice), [])
+            soltos, presos = [], []
+            for pilar, no, poligono in nivel:
+                if no in apoiados or no not in self.nos:
+                    continue
+                if getattr(pilar, "nasce_em", "") == "Laje" and getattr(pilar, "nasce_pavimento_id", "") == pav.id:
+                    continue                              # Q5: nascer na laje fica com o aviso/erro de antes, sem faixa
+                if por_no[no] - {pilar.id}:
+                    presos.append(no)
+                    continue
+                pontos = [self.xyz(no)[:2]] + [tuple(map(float, q)) for q in (poligono or ())]
+                if any(na_laje(q) for q in pontos):
+                    soltos.append((pilar, no))
+            if not soltos:
+                continue
+            soltos.sort(key=lambda t: (self.xyz(t[1])[0], self.xyz(t[1])[1]))
+            if not presos:
+                presos.append(soltos.pop(0)[1])           # planta só de laje lisa: o primeiro pilar é a semente
+            for pilar, no in soltos:
+                x0 = self.xyz(no)
+                cands = []
+                for m in presos:
+                    xm = self.xyz(m)
+                    # caminho pela laje: 9 pontos internos do segmento, todos em laje (fora de furo e abertura); a seção
+                    # usa a laje do meio
+                    pontos = [(x0[0] + (xm[0] - x0[0]) * k / 10, x0[1] + (xm[1] - x0[1]) * k / 10) for k in range(1, 10)]
+                    achados = [na_laje(q) for q in pontos]
+                    achou = achados[4] if all(achados) else None
+                    d = math.hypot(xm[0] - x0[0], xm[1] - x0[1])
+                    if achou and d > pg.TOL:
+                        cands.append((round(d, 6), xm[1], xm[0], m, achou))
+                cands.sort(key=lambda c: c[:3])
+                escolhidos = cands[:1]
+                if cands:
+                    xa = self.xyz(cands[0][3])
+                    u = ((xa[0] - x0[0]) / cands[0][0], (xa[1] - x0[1]) / cands[0][0])
+                    for c in cands[1:]:
+                        xm = self.xyz(c[3])
+                        if abs(u[0] * (xm[0] - x0[0]) + u[1] * (xm[1] - x0[1])) / c[0] < math.cos(math.radians(45)):
+                            escolhidos.append(c)
+                            break
+                if not escolhidos:
+                    self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga e sem caminho pela laje até outro "
+                               "pilar; fica solto no plano do piso", pilar.id)
+                    continue
+                for d, _y, _x, m, (laje, h) in escolhidos:
+                    secao = ct.id_curto("S", "faixa_laje", ct.arred(d), ct.arred(h))
+                    if secao not in self.secoes:
+                        self.secoes[secao] = ct.SecaoAnalitica(secao, "Faixa de laje", d * h, 0.0, h * d ** 3 / 12.0,
+                                                               0.0, 0.0, 0.0, True, (("b", ct.arred(d)),
+                                                                                     ("h", ct.arred(h))))
+                    a, b = sorted((no, m), key=lambda q: self.xyz(q))
+                    origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, inst.indice, 1,
+                                                "faixa_laje_pilar_solto")
+                    self.barra("portico", a, b, (0.0, 0.0, 1.0), secao, self.material(self.ed.fck_do_pavimento(pav)),
+                               [origem], lib_i=rot, lib_j=rot, modificadores=mods)
+                presos.append(no)
+                self.aviso("S11-FAIXA-LAJE", f"{pav.nome}: {pilar.nome} sem viga, preso no plano do piso por "
+                           f"{len(escolhidos)} faixa(s) da laje (hipótese D-1050, como o TQS)", pilar.id)
+
     def diafragmas(self) -> None:
         """Q3 (a), D-61: por ocorrência de planta com laje, nó mestre no centroide das lajes (na cota da planta) e os nós
         das vigas e dos pilares da planta como escravos em UX, UY e RZ. Um corpo só (as juntas ainda não separam)."""
@@ -1266,7 +1384,10 @@ class _Gerador:
                 n = pai[n]
             return n
         usados = set()
-        arestas = [(b.no_i, b.no_j) for b in self.barras]
+        # S.11e3d (D-1050): a faixa da laje só prende no plano (sem rigidez vertical) e não é caminho até um apoio
+        faixas = [b for b in self.barras if b.origem and b.origem[0].motivo == "faixa_laje_pilar_solto"]
+        usados |= {n for b in faixas for n in (b.no_i, b.no_j)}
+        arestas = [(b.no_i, b.no_j) for b in self.barras if not (b.origem and b.origem[0].motivo == "faixa_laje_pilar_solto")]
         arestas += [(c.nos[k], c.nos[(k + 1) % 4]) for c in self.cascas for k in range(4)]   # S.7b3
         for a, b in arestas:
             usados |= {a, b}
@@ -1282,7 +1403,8 @@ class _Gerador:
             for o in b.origem:
                 grupos[raiz(b.no_i if hasattr(b, "no_i") else b.nos[0])].add(o.elemento_id)
         nomes = {p.id: p.nome for p in self.ed.pilares} | {v.id: v.nome for p in self.ed.pavimentos for v in p.vigas} \
-            | {m.id: m.nome for p in self.ed.pavimentos for m in (getattr(p, "muros", ()) or ())}
+            | {m.id: m.nome for p in self.ed.pavimentos for m in (getattr(p, "muros", ()) or ())} \
+            | {la.id: la.nome for p in self.ed.pavimentos for la in p.lajes}
         for r, elementos in sorted(grupos.items()):
             if r not in apoiados:
                 lista = sorted(nomes.get(e, e) for e in elementos)
@@ -1304,6 +1426,7 @@ class _Gerador:
         self.pilares_nos_muros()
         self.escadas_em_balanco()
         self.elos_de_encontro()
+        self.faixas_de_laje()
         self.diafragmas()
         self.conferir_nascimentos()
         self.conferir_conectividade()

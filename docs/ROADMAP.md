@@ -321,7 +321,13 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.3d4 Folga entre a ponta da laje e a face da viga como critério (`grelha_folga_laje_viga`, padrão 2 cm), na grelha e na vizinha da mesa T do pórtico
 - [x] K.3d3a Estrutura do catálogo de fôrmas de laje nervurada e treliçada e seção T da nervura, sem fôrmas de fabricante até o Eng. Rodrigo mandar a lista (D-95)
 - [x] K.3d3b Leitura dos catálogos de lajes do TQS da instalação do usuário (FABNER.DAT e ENCHTRE.DAT), com conferência da inércia (D-96)
-- [ ] K.3d5 Revisar G13 com G14 (os dois ligados no padrão do TQS; divisor próprio do G13), conferindo num .GRE de laje lisa com pilar no meio (D-97)
+- [x] K.3d5 Revisar G13 com G14 (os dois ligados no padrão do TQS; divisor próprio do G13), conferindo num .GRE de laje lisa com pilar no meio (D-97).
+  Feito em 30/11/2026 pela R4 da ponte (D-1070): pilar sem viga no meio da laje lisa maciça vai ao nó no centroide com
+  barras rígidas (G14) e ponta plastificada de 0,01 m com I/40 (G13) na face, como o .GRE do Piso 1 do
+  EST-TESTE-VALIDACAO; momento dos P7–P9 no lance 1 de 4–6× para a ordem do TQS
+  - [ ] K.3d5b Malha que para na face do pilar sem viga como o TQS (sem a linha extra pelo centroide nem a linha que
+    corre sobre a face) e revalidação das faixas L.7c1 e da punção L.7c2 do Piso 1, hoje fixadas na grelha antiga
+  - [ ] K.3d5c O mesmo na nervurada com capitel (Piso 2 da R4; o TQS desse edifício não plastifica capitéis)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)
@@ -634,7 +640,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.11e3g2 Envoltória do VTN nas cargas das fundações (sapatas, blocos e o mapa de tensões na base), com as
       combinações marcadas «(VTN)»; recalques ficam no pórtico principal (caso 1 do TQS)
     - [ ] S.11e3h Momento e deslocamento lateral dos pilares de borda só com as cargas verticais (P6 da R2) acima do
-      TQS, que não dependem da área (MULAXI)
+      TQS, que não dependem da área (MULAXI). Investigado em 30/11: não vem da transferência da grelha (o TQS também
+      leva os momentos da laje ao pilar), nem da inércia lateral das vigas; o piso 1 do Estructo gira e anda em Y no
+      peso próprio, o do TQS não. Efeito pequeno no pilar-parede; parado até haver caso em que pese
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)

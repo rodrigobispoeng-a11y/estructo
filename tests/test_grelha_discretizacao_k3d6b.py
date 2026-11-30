@@ -44,9 +44,10 @@ def test_origem_da_malha():
 
 
 def test_distancia_minima_ao_contorno_e_a_face_da_viga():
-    xs, _ys = _linhas(_gerar(*_com(grelha_origem_x=0.13)))
+    # a face da viga só conta com `grelha_distancia_face_viga` = 1 (S.5d: no TQS ela não conta; hipótese da D-192 aqui)
+    xs, _ys = _linhas(_gerar(*_com(grelha_origem_x=0.13, grelha_distancia_face_viga=1.0)))
     assert xs == [1.13, 2.13, 3.13]                      # 0,13 a 3 cm da face 0,10: sai
-    xs, _ys = _linhas(_gerar(*_com(grelha_origem_x=0.13, grelha_distancia_contorno=0.02)))
+    xs, _ys = _linhas(_gerar(*_com(grelha_origem_x=0.13, grelha_distancia_contorno=0.02, grelha_distancia_face_viga=1.0)))
     assert xs == [0.13, 1.13, 2.13, 3.13]                # com 2 cm, fica
     s = _gerar(*_com(grelha_origem_x=0.13))
     assert {p.chave: p.valor for p in s.parametros}["grelha_distancia_contorno"] == 0.05

@@ -374,6 +374,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "paralela de viga (0 = sem limite)", "Modelo de grelha", 0.05, 0.0, 0.30, "comprimento",
                       "critério de modelo (distância mínima ao contorno 5 cm, D-97)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_distancia_face_viga", "Grelha: a distância mínima da barra de laje vale também na face "
+                      "paralela de viga (0 = não, como o TQS; 1 = sim)", "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.5d, D-192: no TQS V26 a linha a 2,5 cm da face da viga fica)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_precisao_nos", "Grelha: precisão para igualar nós (0 = só coincidentes)",
                       "Modelo de grelha", 0.002, 0.0, 0.02, "comprimento",
                       "critério de modelo (precisão 2 mm, D-97)",
@@ -459,6 +463,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_origem_x": ("Análise", "Lajes"),
     "grelha_origem_y": ("Análise", "Lajes"),
     "grelha_distancia_contorno": ("Análise", "Lajes"),
+    "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_precisao_nos": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),

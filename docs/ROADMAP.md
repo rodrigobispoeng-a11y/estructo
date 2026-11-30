@@ -507,6 +507,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     vigas ficam entre 0,88 e 1,36; viga ao lado da PavPlus em T pela capa confirma a D-1056 (inércia 1,06 do TQS com
     a mesa, 0,68 sem). Falta: a treliçada L1/L2 entrou maciça no TQS porque a API não grava o enchimento; aguarda o
     lançamento da TR12 no Modelador e nova rodada)
+  - [x] S.5d2 Carga da laje direto no pilar (achado da S.5d): o TQS mantém a linha da malha a 2,5 cm da face da viga e
+    ela chega ao pilar; a distância mínima ao contorno deixa de valer na face paralela de viga (critério
+    `grelha_distancia_face_viga`, padrão 0; D-192). Malha das maciças do Piso 3 igual à do TQS; carga direto nos nós
+    de pilar de 0,18 para 0,56 do TQS. Resta a linha de borda da nervurada (TQS 0,255 da viga, Estructo 0,365)
+  - S.5d3 Treliçada no TQS (rodada com a TR12 lançada pela API, 30/11): conferir PP da treliçada na grelha, I÷200 nas
+    pontas das vigotas no TQS (o Estructo divide as transversais) e a alma da vigota (LNX)
 - [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,

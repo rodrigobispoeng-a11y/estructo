@@ -64,6 +64,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
+              "grelha_distancia_face_viga",
               "grelha_precisao_nos")
 
 
@@ -737,14 +738,19 @@ class _Gerador:
             trechos, cortados = {}, {}
             for direcao in ("y", "x"):
                 # K.3d6b: as linhas da malha (não as nervuras, que são físicas) perdem o trecho a menos de `dmin` de
-                # um lado paralelo do contorno ou de uma faixa de viga (CRITGRE, D-97); a linha sobre o lado fica
+                # um lado paralelo do contorno (CRITGRE, D-97); a linha sobre o lado fica. S.5d (D-192, 30/11/2026): a
+                # face paralela de viga só conta com `grelha_distancia_face_viga` (padrão 0): no TQS V26 (Piso 3 do
+                # CT-D4, maciça de 35 cm de malha) a linha a 2,5 cm da face da viga existe e chega ao pilar
+                # A face só quase paralela (T.1b3, D-796) continua contando: é ela que evita as barras de milímetros
                 lados = [contorno] + [poli for _v, _r, _e, fx in self.faixas for poli in fx] + \
                     [poli for _m, _l, fx in self._muros_laje for poli in fx]
+                so_inclinados = () if self.p("grelha_distancia_face_viga") >= 0.5 else \
+                    tuple(id(poli) for _v, _r, _e, fx in self.faixas for poli in fx)
                 trechos[direcao], cortados[direcao] = {}, {}
                 for c in linhas[direcao]:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
                         *_reta(direcao, c), _intervalos(*_reta(direcao, c), regiao, centrais), lados,
-                        self.dmin if direcao in malha else 0.0)
+                        self.dmin if direcao in malha else 0.0, so_inclinados)
                     if (direcao, c) in limites:
                         lo, hi = limites[(direcao, c)]
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
@@ -1785,11 +1791,13 @@ def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
     return [(a, b) for a, b in saida if b - a > pg.TOL]
 
 
-def _longe_dos_lados(p0, d, trechos, polis, dmin) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[list[tuple[float, float]],
+                                                                         list[tuple[float, float]]]:
     """K.3d6b (CRITGRE, distância mínima de barra ao contorno 5 cm, D-97, D-192): tira dos trechos a projeção dos lados
     paralelos à reta a uma distância entre zero (exclusive: a linha sobre o lado é a do bordo, K.3c) e `dmin`
-    (exclusive). Furos e aberturas ficam fora da regra. Hipótese (D-192): a regra vale também para a face da viga;
-    o trecho sai, as vizinhas absorvem a largura. Devolve os trechos e os vãos cortados (as linhas cruzadas não
+    (exclusive). Furos e aberturas ficam fora da regra. A face de viga conta (D-192: o trecho sai, as vizinhas absorvem
+    a largura), mas os polígonos de `so_inclinados` (ids; S.5d: as faces de viga com `grelha_distancia_face_viga` 0)
+    contam só quando o lado é quase paralelo, não exatamente paralelo (T.1b3). Devolve os trechos e os vãos cortados (as linhas cruzadas não
     criam nó no meio deles)."""
     cortados: list[tuple[float, float]] = []
     if dmin <= 0.0 or not trechos:
@@ -1806,6 +1814,8 @@ def _longe_dos_lados(p0, d, trechos, polis, dmin) -> tuple[list[tuple[float, flo
             da = (a[0] - p0[0]) * d[1] - (a[1] - p0[1]) * d[0]
             db = (b[0] - p0[0]) * d[1] - (b[1] - p0[1]) * d[0]
             if abs(u[0] * d[1] - u[1] * d[0]) <= INCLINACAO_TOLERADA * L or abs(tb - ta) <= pg.TOL:
+                if id(poli) in so_inclinados:
+                    continue
                 dist = abs(da)
                 if not pg.TOL < dist < dmin - 1e-12:
                     continue

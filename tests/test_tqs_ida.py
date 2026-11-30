@@ -187,7 +187,8 @@ def test_ida_leva_os_tipos_de_analise_do_projeto():
     e = edificio_exemplo()
     proj = Projeto(obra=Obra("x"), edificios=[e])
     assert "analise" not in ida.pacote(e)
-    assert ida.pacote(e, proj)["analise"] == {"acoes_horizontais": False, "vento": None, "p_delta": "γz > 1,3"}
+    # D-368 (decisão do Eng. Rodrigo, 29/11/2026 09h57): ações horizontais LIGADAS no padrão; sem vento informado
+    assert ida.pacote(e, proj)["analise"] == {"acoes_horizontais": True, "vento": None, "p_delta": "γz > 1,3"}
     e.vento.v0, e.vento.categoria, e.vento.classe = 30.0, "IV", "A"
     e.vento.casos = [CasoVento(math.radians(90.0), ca=1.3), CasoVento(0.0, ca=1.2)]
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))

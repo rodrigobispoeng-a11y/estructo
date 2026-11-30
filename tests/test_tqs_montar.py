@@ -105,7 +105,7 @@ class _Gravador:
         if self._nome.endswith("ColumnNumSections"):                      # 1 + seções criadas até aqui
             return 1 + sum(1 for c in self._log if c[0].endswith("ColumnCreateSection") and len(c) == 2)
         return self if self._nome.endswith(("GetFloor", "GetLoad", "CreateColumn", "ColumnCreateSection",
-                                            "ColumnGetSection")) else 0   # objetos; o resto, istat 0
+                                            "ColumnGetSection", "CreateSlabMould")) else 0   # objetos; o resto, 0
 
 
 def test_montador_chama_o_pacote_tqs(tmp_path):
@@ -496,6 +496,7 @@ def test_lote_com_vigas_pela_grelha_desliga_a_transferencia_do_portico(tmp_path)
     E.TaskFolder.FOLDER_FRAMES = 0
     mt.processar(E, "EST-T", None, vigas_grelha=True)
     assert tarefas[-1]["frameBeamsTrnsf"] == 0 and tarefas[-1]["gridDraw"] == 1
+    assert tarefas[-1]["gridBeamsTrnsf"] == 1                       # sem ela as vigas ficam sem esforço (29/11/2026)
     tarefas.clear()
     mt.processar(E, "EST-T")
     assert tarefas[-1]["frameBeamsTrnsf"] == 1
@@ -572,3 +573,72 @@ def test_vazio_que_toca_pilar_fica_fora_da_ida():
     n = pac["plantas"][1]["lajes"][0]["nervura"]
     assert [v["centro"] for v in n["vazios"]] == [[1900.0, 470.0]]
     assert any("toca o pilar P10" in a for a in pac["avisos"])
+
+
+def test_trelicada_vai_ao_tqs_com_enchimento_e_blocos():
+    """S.5d (rodada de 30/11/2026, EST-CT-D4-P3-TREL, L1 do Piso 3): treliçada TR12 h 12, intereixo 42, bloco de 33,
+    vigota a 0°, painel de 5 × 5 m com vigas 15 de borda e o P6 parede 20 × 200 centrado em (0; 5).
+    Oráculo à mão: vão livre de 7,5 a 492,5 cm nas duas direções (485 cm). Nervura LNX = 42 − 33 = 9. Fileiras
+    k = ⌊(485 − 9)/(33 + 9)⌋ = 11; sobra 485 − 11·33 − 10·9 = 32, borda 16 cm. Ao longo da vigota 485 = 4 × 120 + 5:
+    4 peças por fileira (a de 5 cm sai), 44 blocos — o número que o TQS processou. O P6 ocupa x de −10 a 10 e y de
+    400 a 600: as fileiras 10 (y 401,5–434,5) e 11 (443,5–476,5) têm a 1ª peça recortada de 7,5–127,5 para 10–127,5
+    (117,5 cm, centro x 68,75) — os «2 de 118 × 33» do LDF do TQS."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje, Pilar, Viga, sincronizar_lances
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Piso 3", 3.0, 3.0, "Tipo")
+    e = Edificio("N", pavimentos=[fund, tipo])
+    p = Pilar("P6", x=0.0, y=5.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id)
+    sincronizar_lances(e, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 2.00
+    e.pilares.append(p)
+    for nome, a, b in (("V1", (0, 0), (5, 0)), ("V2", (0, 5), (5, 5)), ("V3", (0, 0), (0, 5)), ("V4", (5, 0), (5, 5))):
+        tipo.vigas.append(Viga(nome, b=0.15, h=0.50, pontos=[a, b]))
+    forma = FormaNervura("TR12 h 12 i 42", "teste", "unidirecional", 0.12, 0.42, 0.30, 0.33)
+    laje = Laje("L1", tipo="Treliçada", contorno=[(0, 0), (5, 0), (5, 5), (0, 5)], espessura=0.16)
+    laje.nervura = NervuraLaje(forma, 0.04, 0.0, 0.0)
+    tipo.lajes.append(laje)
+    pac = json.loads(json.dumps(ida.pacote(e)))
+    n = pac["plantas"][1]["lajes"][0]["nervura"]
+    assert n["trelicada"] and n["catalogo_tqs"] == ["EPS LEV Unidirecional", "H12/33/120"]
+    assert n["x"] == pytest.approx([9.0, 33.0, 0.0]) and n["y"] == [0.0, 0.0, 0.0]
+    assert (n["capa"], n["altura"], n["intereixo"], n["angulo"]) == (4.0, 12.0, 42.0, 0.0)
+    assert len(n["vazios"]) == 44
+    assert sorted({v["centro"][1] for v in n["vazios"]})[:2] == pytest.approx([40.0, 82.0])
+    cortados = [v for v in n["vazios"] if v["dx"] != 120.0]
+    assert [(v["centro"], v["dx"], v["dy"]) for v in cortados] == [([68.75, 418.0], 117.5, 33.0),
+                                                                   ([68.75, 460.0], 117.5, 33.0)]
+    assert not any("sai como maciça" in a for a in pac["avisos"])
+    ops, _ = mt.plano(pac)
+    log: list = []
+    M = SimpleNamespace(Model=lambda: _Gravador(log, "mod"), Polygon=lambda mod: _Gravador(log, "pol"),
+                        SLABTYPE_MACICA=0, SLABTYPE_NERVUR=1, SLABTYPE_TRELIC=2, TPLOAD_CARLAJ=1)
+    mt.Montador(None, M, log=lambda s: None).modelo([op for op in ops if op[0] == "laje"])
+    geo = "mod.floors.GetFloor.current.floorSlabData.slabGeometry"
+    assert (f"{geo}.type", "=", 2) in log
+    assert (f"{geo}.mouldManufacturer", "=", "EPS LEV Unidirecional") in log
+    assert not any(c[0].endswith("LoadManufacturer") for c in log)          # só procura no FABNER (nervuradas)
+    assert (f"{geo}.bottomSpacingX", "=", 9.0) in log and (f"{geo}.averageSizeY", "=", 0.0) in log
+    assert (f"{geo}.latticeJoistWidth", "=", 13.0) in log
+    moldes = [c for c in log if len(c) == 2 and c[0].endswith("create.CreateSlabMould")]
+    assert len(moldes) == 44
+    tamanhos = [c[2] for c in log if len(c) == 3 and c[0].endswith("CreateSlabMould.averageSizeX")]
+    assert sorted(tamanhos)[:2] == [117.5, 117.5] and len(tamanhos) == 44
+    assert not any(c[0].endswith("DistributeSlabMould") for c in log)
+
+
+def test_trelicada_sem_enchimento_conferido_sai_como_macica():
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    laje = Laje("L1", tipo="Treliçada", contorno=[(0, 0), (4, 0), (4, 4), (0, 4)], espessura=0.20)
+    laje.nervura = NervuraLaje(FormaNervura("TR16", "teste", "unidirecional", 0.16, 0.50, 0.38, 0.40), 0.04, 0.0)
+    tipo.lajes.append(laje)
+    pac = ida.pacote(Edificio("N", pavimentos=[fund, tipo]))
+    assert "nervura" not in pac["plantas"][1]["lajes"][0]
+    assert any("sem enchimento conferido" in a for a in pac["avisos"])
+    assert any("treliçada sai como maciça" in a for a in pac["avisos"])

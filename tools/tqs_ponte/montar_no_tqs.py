@@ -284,7 +284,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "laje":
             linhas.append(f"  {op[1]}: laje {op[2]} h = {op[6]:g} cm pelo ponto ({op[5][0]:g}; {op[5][1]:g}), "
                           f"G {op[8]:g} Q {op[9]:g} tf/m²"
-                          + (f", nervurada com {len(op[10]['vazios'])} fôrmas" if op[10] else ""))
+                          + (f", {'treliçada' if op[10].get('trelicada') else 'nervurada'} com "
+                             f"{len(op[10]['vazios'])} fôrmas" if op[10] else ""))
         elif tipo == "furo":
             linhas.append(f"  {op[1]}: furo na laje {op[2]} com {len(op[3])} vértices")
         elif tipo == "capitel":
@@ -458,6 +459,9 @@ class Montador:
         """Geometria da nervurada (TQSModel.SlabGeometry): medidas do NERV por direção (LN, DN, LS, cm; ida._nervura),
         capa, altura e enchimento. Bidirecional = SLABTYPE_NERVUR; numa direção só, a outra fica zerada."""
         M = self.M
+        if n.get("trelicada"):
+            self._trelicada(geo, n)
+            return
         geo.type = M.SLABTYPE_NERVUR
         # Sem fôrma do catálogo o TQS ignora a altura e a nervura de cima (HN 0 e LS 0 no LDF, «laje nervurada com
         # dados incompletos» no FXFORMAS; rodada da parte 2, 29/11/2026). Como no exemplo oficial TSTMODEL2, carrega
@@ -475,11 +479,39 @@ class Montador:
         geo.bottomSpacingX, geo.averageSizeX, geo.topSpacingX = lnx, dnx, lsx
         geo.bottomSpacingY, geo.averageSizeY, geo.topSpacingY = lny, dny, lsy
 
+    def _trelicada(self, geo, n: dict) -> None:
+        """Laje treliçada (S.5d, rodada de 30/11/2026, campos conferidos contra uma treliçada lançada à mão no TQS V26):
+        SLABTYPE_TRELIC; o enchimento é gravado direto em mouldManufacturer/mouldID, porque LoadManufacturer só procura
+        no FABNER.DAT (nervuradas) e o da treliçada está no ENCHTRE.DAT; LNX = intereixo − largura do bloco, DNX =
+        largura, LSX 0, direção Y zerada; linha TRELICADA «1 0 3 13 3 0» da referência (nervura transversal a cada 1,
+        largura 0, capa inferior 3, vigota 13 × 3, sem minipainel; hipótese: 13 × 3 é a sapata da vigota)."""
+        M = self.M
+        geo.type = M.SLABTYPE_TRELIC
+        geo.mouldManufacturer, geo.mouldID = n["catalogo_tqs"]
+        geo.thickness = n["capa"] + n["altura"]
+        geo.ribbedTopping, geo.ribHeight, geo.ribbedFill = n["capa"], n["altura"], n["enchimento"]
+        (lnx, dnx, lsx), (lny, dny, lsy) = n["x"], n["y"]
+        geo.bottomSpacingX, geo.averageSizeX, geo.topSpacingX = lnx, dnx, lsx
+        geo.bottomSpacingY, geo.averageSizeY, geo.topSpacingY = lny, dny, lsy
+        geo.latticeTraverseRibEvery, geo.latticeTraverseWidth = 1, 0.0
+        geo.ribbedBottomTopping = 3.0
+        geo.latticeJoistWidth, geo.latticeJoistHeight, geo.latticeMiniPanel = 13.0, 3.0, 0
+        self.log(f"  treliçada: enchimento «{n['catalogo_tqs'][1]}» ({n['catalogo_tqs'][0]}) do ENCHTRE.DAT, "
+                 f"vigota {lnx:g} cm a cada {n['intereixo']:g}")
+
     def _formas(self, f, laje, n: dict) -> None:
         """Uma fôrma (VNERV) por vazio do Estructo, pelo centro, com as larguras médias (hipótese a conferir no LDF:
         slabMouldBasePoint 0 = pelo centro; tamanho = vazio médio DN)."""
         dl = f.current.floorSlabData
         dl.slabMouldBasePoint = 0
+        if n.get("trelicada"):
+            # S.5d: CreateSlabMould ignora slabMouldXSize/YSize e toma o DNX/DNY da laje; na treliçada DNY = 0, a fôrma
+            # sai com largura 0 e some do LDF. O tamanho vai na própria fôrma (eixos da laje: X ao longo da vigota).
+            # Nunca DistributeSlabMould (entrou em laço na sonda, 30/11/2026).
+            for v in n["vazios"]:
+                fm = f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
+                fm.averageSizeX, fm.averageSizeY = v["dx"], v["dy"]
+            return
         dl.slabMouldXSpace, dl.slabMouldYSpace = n["x"][0], n["y"][0]
         for v in n["vazios"]:
             dl.slabMouldXSize, dl.slabMouldYSize = v["dx"], v["dy"]
@@ -587,7 +619,8 @@ class Montador:
                 laje = f.create.CreateSlab(ponto[0], ponto[1], float(nerv["angulo"]) if nerv else 0.0)
                 if nerv:
                     self._formas(f, laje, nerv)
-                self.log(f"{pl}: laje {nome}" + (f" nervurada, {len(nerv['vazios'])} fôrmas" if nerv else ""))
+                self.log(f"{pl}: laje {nome}" + (f" {'treliçada' if nerv.get('trelicada') else 'nervurada'}, "
+                                                  f"{len(nerv['vazios'])} fôrmas" if nerv else ""))
             elif tipo == "furo":
                 _, pl, nome, pontos = op
                 f = piso(pl)
@@ -651,14 +684,18 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
     montado (1ª rodada na V26, 28/11/2026: o arquivo foi parar em «Reservatório»); por isso entra antes na raiz do
     edifício novo. Devolve o texto do ERROS.TXT que o gerenciador gravou nesta rodada, ou None se não houve erro.
     `vigas_grelha` (T.12b2): as vigas ficam com os esforços da grelha, só verticais (frameBeamsTrnsf=0: sem a
-    transferência dos esforços do pórtico para as vigas; conferir no cabeçalho do VGESFS.LST)."""
+    transferência dos esforços do pórtico para as vigas, e gridBeamsTrnsf=1: com a da grelha; conferir no cabeçalho do
+    VGESFS.LST)."""
     import time
     desde = time.time() - 1.0
     if pasta_tqs:
         os.chdir(pasta_tqs)
     job = TQSExec.Job()
     job.EnterTask(TQSExec.TaskFolder(nome, TQSExec.TaskFolder.FOLDER_FRAMES))
-    job.EnterTask(TQSExec.TaskGlobalProc(**{**PROCESSAMENTO, **({"frameBeamsTrnsf": 0} if vigas_grelha else {})}))
+    # achado da ponte (29/11/2026): só frameBeamsTrnsf=0 deixa as vigas como contínuas, sem esforço nenhum; os esforços
+    # da grelha só chegam às vigas com gridBeamsTrnsf=1
+    grelha = {"frameBeamsTrnsf": 0, "gridBeamsTrnsf": 1} if vigas_grelha else {}
+    job.EnterTask(TQSExec.TaskGlobalProc(**{**PROCESSAMENTO, **grelha}))
     job.Execute()
     return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
 

@@ -138,6 +138,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         nervura = _nervura(laje) if laje.tipo == "Nervurada" and laje.nervura is not None else None
         if nervura is not None:
             _vazios_fora_dos_pilares(edificio, pav, laje, nervura, avisos)
+        if laje.tipo == "Treliçada" and laje.nervura is not None:
+            nervura = _trelicada(edificio, pav, laje, avisos)           # blocos já recortados nos pilares
         if laje.tipo != "Maciça" and nervura is None:
             avisos.append(f"{pav.nome}, {laje.nome}: laje {laje.tipo.lower()} sai como maciça de {_cm(laje.espessura):g} cm")
         por_caso: dict[str, float] = {}
@@ -197,6 +199,107 @@ def _nervura(laje) -> dict[str, Any]:
     return {"capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": round(float(n.angulo), 6),
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "x": x, "y": y, "forma": f.nome,
             "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3]}
+
+
+# S.5d (rodada de 30/11/2026, EST-CT-D4-P3-TREL): enchimentos de laje treliçada do ENCHTRE.DAT do modelo-padrão do
+# TQS V26 conferidos na rodada, por (fabricante, bloco, altura, largura, comprimento) em cm. O TQS tira o peso do
+# enchimento do catálogo (o do Estructo é ignorado) e a laje só é discretizada em grelha com as fôrmas (VNERV) lançadas.
+ENCHIMENTOS_TRELICADA_TQS = (
+    ("EPS LEV Unidirecional", "H12/33/120", 12.0, 33.0, 120.0),
+)
+
+
+def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
+    """Laje treliçada unidirecional nas medidas do TQS (cm), S.5d. Na referência lançada à mão no TQS (rodada de
+    30/11/2026) a vigota é a nervura de largura LNX = intereixo − largura do bloco, DNX = largura do bloco, LSX = 0 e a
+    direção transversal zerada; o enchimento vem do ENCHTRE.DAT (escolhido pela altura e pela largura do bloco, que no
+    Estructo é o vazio de cima) e cada bloco é uma fôrma (VNERV) com as medidas em eixos da laje: `dx` ao longo da
+    vigota (comprimento do bloco, a última peça cortada) e `dy` a largura. Os blocos saem em fileiras ao longo da
+    vigota, com a sobra dividida nas duas bordas, no vão entre as faces das vigas do contorno; a peça que invade pilar é
+    recortada. Só vigota a 0° ou 90° e contorno retangular nesta fatia: fora disso, sai como maciça, com aviso."""
+    n = laje.nervura
+    f = n.forma
+    e, larg = f.intereixo_x, f.vazio_superior_x                               # m
+    ang = float(n.angulo) % 180.0                                              # graus (NervuraLaje)
+    ang = 0 if min(ang, 180.0 - ang) < 1e-6 else 90 if abs(ang - 90.0) < 1e-6 else None
+    if ang is None:
+        avisos.append(f"{pav.nome}, {laje.nome}: treliçada com vigota a {float(n.angulo):g}° (só 0° ou 90° nesta "
+                      f"fatia da ponte)")
+        return None
+    xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    if abs(abs(pg.area(laje.contorno)) - (x1 - x0) * (y1 - y0)) > 1e-4:
+        avisos.append(f"{pav.nome}, {laje.nome}: treliçada de contorno não retangular (só retângulo nesta fatia da "
+                      f"ponte)")
+        return None
+    cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
+                if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)
+    if cat is None or not e > larg:
+        avisos.append(f"{pav.nome}, {laje.nome}: treliçada h {_cm(f.altura):g} com bloco de {_cm(larg):g} cm sem "
+                      f"enchimento conferido no ENCHTRE.DAT do TQS")
+        return None
+    fab, bloco, _, larg_cm, comp_cm = cat
+    # vão livre: o retângulo da laje recuado de meia largura da viga que corre em cada lado
+    tol = 1e-3
+    recuo = [0.0, 0.0, 0.0, 0.0]                                                  # x0, y0, x1, y1
+    for v in pav.vigas:
+        for a, b in zip(v.pontos, v.pontos[1:]):
+            if abs(a[1] - b[1]) < tol and min(a[0], b[0]) < x1 - tol and max(a[0], b[0]) > x0 + tol:
+                for k, yy in ((1, y0), (3, y1)):
+                    if abs(a[1] - yy) < tol:
+                        recuo[k] = max(recuo[k], v.b / 2)
+            if abs(a[0] - b[0]) < tol and min(a[1], b[1]) < y1 - tol and max(a[1], b[1]) > y0 + tol:
+                for k, xx in ((0, x0), (2, x1)):
+                    if abs(a[0] - xx) < tol:
+                        recuo[k] = max(recuo[k], v.b / 2)
+    vao = (_cm(x0 + recuo[0]), _cm(y0 + recuo[1]), _cm(x1 - recuo[2]), _cm(y1 - recuo[3]))
+    pilares = []
+    for p in edificio.pilares:
+        for lc in p.lances:
+            if lc.pavimento_id == pav.id:
+                c = solidos.contorno_do_pilar(p, lc)
+                pilares.append((_cm(min(q[0] for q in c)), _cm(min(q[1] for q in c)),
+                                _cm(max(q[0] for q in c)), _cm(max(q[1] for q in c))))
+    ln = round(_cm(e) - larg_cm, 4)
+    vazios = [{"centro": [round(cx, 4), round(cy, 4)], "dx": round(sl, 4), "dy": round(st, 4)}
+              for cx, cy, sl, st in _blocos_trelicada(vao, ang, comp_cm, larg_cm, ln, pilares)]
+    return {"trelicada": True, "capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": float(ang),
+            "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "intereixo": _cm(e),
+            "catalogo_tqs": [fab, bloco], "x": [ln, larg_cm, 0.0], "y": [0.0, 0.0, 0.0], "forma": f.nome,
+            "vazios": vazios, "capiteis": []}
+
+
+def _blocos_trelicada(vao, ang, comp, larg, ln, pilares) -> list[tuple[float, float, float, float]]:
+    """Blocos (cx, cy, medida ao longo da vigota, largura), cm, globais. Fileiras de largura `larg` com nervura `ln`
+    entre elas e a sobra dividida nas duas bordas; peças de `comp` ao longo da vigota, a última cortada; a peça que
+    invade pilar é recortada pela face e descartada se ficar com 5 cm ou menos (rodada S.5d, 30/11/2026)."""
+    x0, y0, x1, y1 = vao
+    l0, l1, t0, t1 = (x0, x1, y0, y1) if ang == 0 else (y0, y1, x0, x1)
+
+    def cruza(a0, a1, b0, b1):
+        return a0 < b1 - 1e-6 and b0 < a1 - 1e-6
+    k = int((t1 - t0 - ln) // (larg + ln))
+    sobra = (t1 - t0) - k * larg - (k - 1) * ln
+    saida = []
+    for i in range(k):
+        a = t0 + sobra / 2 + i * (larg + ln)
+        b = a + larg
+        s = l0
+        while s < l1 - 0.5:
+            fim = min(s + comp, l1)
+            ps, pe = s, fim
+            for px0, py0, px1, py1 in pilares:
+                q0, q1, r0, r1 = (px0, px1, py0, py1) if ang == 0 else (py0, py1, px0, px1)
+                if cruza(a, b, r0, r1) and cruza(ps, pe, q0, q1):
+                    if q0 <= ps + 1e-6:
+                        ps = max(ps, q1)
+                    else:
+                        pe = min(pe, q0)
+            if pe - ps > 5.0:
+                c, t = (ps + pe) / 2, (a + b) / 2
+                saida.append((c, t, pe - ps, larg) if ang == 0 else (t, c, pe - ps, larg))
+            s = fim
+    return saida
 
 
 def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[str]) -> None:

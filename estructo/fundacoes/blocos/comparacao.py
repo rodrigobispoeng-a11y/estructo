@@ -516,6 +516,9 @@ def armadura_csfm(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoe
         return ArmaduraMetodo(NOME_CSFM, None, None, "pilar sem compressão nesta combinação")
     notas = []
     momento = esf.My if sec.eixo == "x" else esf.Mx
+    normal = esf.Mx if sec.eixo == "x" else esf.My
+    if abs(normal) > 1e-9:
+        notas.append("o momento normal à seção (fora do plano das estacas) não entra no CSFM 2D")
     if abs(momento) > 1e-9:
         reac = reacoes if reacoes is not None else rc.rigido_6gl(bloco, carga)
         nd = 2 * max(r.normal for r in reac.estacas)

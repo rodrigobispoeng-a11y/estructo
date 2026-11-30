@@ -9,7 +9,8 @@ Oráculo independente: a faixa da análise limite (teoremas estático e cinemát
 - Limite superior (o tirante no máximo em ftd = 540/1,15 = 469,57 MPa; braço no máximo d; a biela não chega mais
   perto do pilar que a borda interna da estaca: a ≥ 0,60 − 0,20 − 0,15 = 0,25 m): T = 4·46,957 = 187,83 kN;
   P = 2·187,83·0,7375/0,25 = 1 108,2 kN.
-A carga última do CSFM tem de cair nessa faixa; o valor medido (≈ 840 a 890 kN, malhas de 0,05 a 0,10 m) fica no
+O banzo do limite inferior fica em 0,85·fcd sem as reduções do CSFM (ηfc, kc2); não pesa aqui (x = 1,6 cm, tensões
+nos nós de 5,4 MPa no pilar e 1,9 MPa na estaca). A carga última do CSFM tem de cair nessa faixa; o valor medido (≈ 840 a 890 kN, malhas de 0,05 a 0,10 m) fica no
 registro de progresso, não no teste."""
 from __future__ import annotations
 

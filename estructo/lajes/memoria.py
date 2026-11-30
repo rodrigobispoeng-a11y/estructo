@@ -117,6 +117,24 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                                  "separadas)" if hom.separar else "o detalhamento usa a armadura do máximo na laje inteira")
             else:
                 it.linhas.append("sem momento positivo na grelha nesta direção: só a armadura mínima")
+        elif cam.papel == dm.NEGATIVA_PILAR:
+            # L.7c1 (D-1031): faixa do negativo sobre um pilar interno da laje lisa maciça
+            fp = next((f for f in getattr(lp, "faixas_pilar", ()) if f.camada is cam), None)
+            eixo = "y" if cam.direcao == "x" else "x"
+            if fp is None:
+                it.titulo = f"{cam.papel.capitalize()}: barras em {cam.direcao}"
+            else:
+                it.titulo = (f"{cam.papel.capitalize()} {fp.pilar}: barras em {cam.direcao}, faixa {eixo} = "
+                             f"{_n(fp.t0)} a {_n(fp.t1)} m ({'sobre o pilar' if fp.zona == 'pilar' else 'lateral'})")
+                if fp.alinhamentos:
+                    it.linhas.append(f"picos de m− a até meia dimensão do pilar + uma malha do eixo dele: "
+                                     + _faixas_txt(fp.alinhamentos, eixo))
+                it.linhas.append(f"Md da faixa = o maior pico dos seus alinhamentos = {fmt.m(cam.md)} (uma faixa "
+                                 "por arranjo, largura mínima pelo critério; hipótese da D-1031)")
+                it.linhas.append(f"m− médio da faixa > 0 de {_n(fp.zona_negativa[0])} a {_n(fp.zona_negativa[1])} m; "
+                                 f"barra de {_n(fp.de[0])} a {_n(fp.de[1])} m: momento nulo + al = d "
+                                 f"(18.3.2.3.1) + ℓb,nec = {_n(fp.lb_nec * 100, 0)} cm (9.4.2.5) de cada lado, "
+                                 "no comprimento padrão (D-441)")
         elif cam.papel == dm.NEGATIVA_CONTINUIDADE:
             eixo = "y" if cam.direcao == "x" else "x"
             ap = pa.apoios[cam.lado]

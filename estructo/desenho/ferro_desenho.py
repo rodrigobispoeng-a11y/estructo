@@ -70,6 +70,7 @@ class Ferro:
     # planta de lajes (21/11/2026): recuo extra (mm de papel) da largura da faixa «(680)» escrita junto da ponta
     # direita, para ela sair de cima da faixa de outra barra que cruza ali
     recuo_texto_faixa_mm: float = 0.0
+    lado_texto_faixa: float = 1.0   # planta de lajes: −1 põe a largura «(L)» do outro lado da linha da faixa (L.7c1)
     # planta de lajes (22/11/2026): ponto do trecho reto em que a chamada se centra (None = no meio do trecho), para
     # ela sair do cruzamento com a barra da outra direção
     meio_chamada: list | None = None
@@ -1073,8 +1074,9 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         ponta = max((fx.inicio, fx.fim), key=lambda p: p[0] * lx[0] + p[1] * lx[1])
         # recuo além da seta: a faixa do título da viga ao lado da face (2 mm de texto + folga)
         recuo = (recuo_texto_faixa_laje_mm(f) + largura_do_texto(texto, alt) / 2) * mm
-        meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_LAJE_MM * mm,
-                ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_LAJE_MM * mm)
+        afs = AFASTAMENTO_TEXTO_LAJE_MM if getattr(f, "lado_texto_faixa", 1.0) >= 0 else -(AFASTAMENTO_TEXTO_LAJE_MM + alt)
+        meio = (ponta[0] - lx[0] * recuo + nrm[0] * afs * mm,
+                ponta[1] - lx[1] * recuo + nrm[1] * afs * mm)
         if not e_estribo(f):
             textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:

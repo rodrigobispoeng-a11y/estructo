@@ -3,8 +3,8 @@ edifícios escolhidos»).
 
 Oráculo à mão, com o edifício de `test_quantitativos_planta._edificio` (valores conferidos lá):
 - concreto 0,270 (pilar) + 0,33950 (viga) + 2,35656 (laje) = 2,96606 m³; área 20,407 m²;
-  fôrmas 3,600 + 4,365 + 19,638 = 27,603 m².
-- espessura média = 2,96606 / 20,407 · 100 = 14,5345 cm; taxa de fôrmas = 27,603 / 20,407 = 1,35262 m²/m².
+  fôrmas 3,600 + 4,947 + 19,638 = 28,185 m² (viga de borda com a face externa cheia, D-747).
+- espessura média = 2,96606 / 20,407 · 100 = 14,5345 cm; taxa de fôrmas = 28,185 / 20,407 = 1,38114 m²/m².
 - Edifício B = o mesmo com o Tipo repetido 2 vezes: área 40,814 m² (+100 %), espessura igual (0 %).
 - Aço: A tem um detalhe de viga de 100 kg (100 / 0,3395 = 294,551 kg/m³); B tem 150 kg × 2 repetições = 300 kg sobre
   0,679 m³ = 441,826 kg/m³ (+50 %).
@@ -35,8 +35,8 @@ def _dois(monkeypatch):
 
 def test_indices_contra_a_conta_a_mao(monkeypatch):
     a, b = _dois(monkeypatch)
-    assert a.area == pytest.approx(20.407) and a.concreto == pytest.approx(2.96606) and a.forma == pytest.approx(27.603)
-    assert a.espessura == pytest.approx(14.5345, abs=1e-4) and a.taxa_forma == pytest.approx(1.35262, abs=1e-5)
+    assert a.area == pytest.approx(20.407) and a.concreto == pytest.approx(2.96606) and a.forma == pytest.approx(28.185)
+    assert a.espessura == pytest.approx(14.5345, abs=1e-4) and a.taxa_forma == pytest.approx(1.38114, abs=1e-5)
     assert a.taxa_do_grupo("Vigas") == pytest.approx(294.551, abs=1e-3)
     assert a.espessura_do_grupo("Lajes") == pytest.approx(2.35656 / 20.407 * 100)
     assert b.area == pytest.approx(40.814) and b.espessura == pytest.approx(a.espessura)
@@ -117,21 +117,21 @@ def test_janela_desenha_radar_e_desvio(qtbot):
 
 
 def test_custo_estimado_e_aco_por_bitola(monkeypatch):
-    """Custo à mão (preços 650 R$/m³, 120 R$/m², 11 R$/kg): A = 2,96606·650 + 27,603·120 + 100·11
-    = 1.927,939 + 3.312,36 + 1.100 = 6.340,299 R$ → / 20,407 m² = 310,693 R$/m². Bitolas: φ8 30 kg e φ10 70 kg
+    """Custo à mão (preços 650 R$/m³, 120 R$/m², 11 R$/kg): A = 2,96606·650 + 28,185·120 + 100·11
+    = 1.927,939 + 3.382,20 + 1.100 = 6.410,139 R$ → / 20,407 m² = 314,115 R$/m². Bitolas: φ8 30 kg e φ10 70 kg
     (B: × 2 repetições) → 30 % e 70 %."""
     from estructo.consumo import Precos, custo
     monkeypatch.setattr(co, "_bitolas_do_documento", lambda d: {"8": 0.3 * d.peso, "10": 0.7 * d.peso})
     a, b = _dois(monkeypatch)
     p = Precos(650.0, 120.0, 11.0)
     c = custo(a.concreto, a.forma, a.aco, p)
-    assert sum(c.values()) == pytest.approx(6340.299, abs=1e-3)
-    assert sum(ce.custo_por_m2(a, p).values()) == pytest.approx(310.693, abs=1e-3)
+    assert sum(c.values()) == pytest.approx(6410.139, abs=1e-3)
+    assert sum(ce.custo_por_m2(a, p).values()) == pytest.approx(314.115, abs=1e-3)
     assert b.aco_por_bitola == {"8": pytest.approx(90.0), "10": pytest.approx(210.0)}
     html = ce.pagina_comparacao([a, b], p)
-    assert "Custo estimado por m² de pavimento" in html and "R$ 311" in html and "φ 10" in html and "70 %" in html
+    assert "Custo estimado por m² de pavimento" in html and "R$ 314" in html and "φ 10" in html and "70 %" in html
     r = rr.custo_html(a.concreto, a.forma, a.aco, a.area, p)
-    assert "rosca:132/" in r and "R$ 6.340" in r and "R$ 311/m²" in r
+    assert "rosca:132/" in r and "R$ 6.410" in r and "R$ 314/m²" in r
     assert "φ 8" in rr.bitolas_html(a.aco_por_bitola)
 
 

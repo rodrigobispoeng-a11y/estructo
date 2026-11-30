@@ -33,7 +33,7 @@ def _carga(N, **m):
 def test_exemplo_a_do_ibracon_duas_estacas():
     fd = 1.4 * 1.1 * 694.0                                           # p. 407: 1068,76 kN
     b = _bloco(((-0.60, 0.0), (0.60, 0.0)))
-    r = armadura_blevot(b, _carga(fd), d_linha=0.637 - 0.537)
+    r = armadura_blevot(b, _carga(fd), d_linha=0.637 - 0.537, fator_2=1.0)   # p. 408 sem o 1,15 da eq. 14.67
     assert r.as_y is None and r.motivo == ""
     assert r.as_x == pytest.approx(497.56 / FYD, abs=0.001)          # Zd impresso / fyd
     assert round(r.as_x, 1) == 11.4                                  # As impresso
@@ -50,12 +50,13 @@ def test_quatro_estacas_dois_tirantes_por_direcao():
 
 
 def test_secao_do_pilar_retangular_quadrado_equivalente_e_nenhuma():
-    # pilar 20 × 60 (x × y), 2 estacas em x a 1,20 m, d = 0,60, Fd = 1000 kN; tirante Nd·(2ℓ − ap)/(8d) (eq. 14.69)
+    # pilar 20 × 60 (x × y), 2 estacas em x a 1,20 m, d = 0,60, Fd = 1000 kN; tirante Nd·(2ℓ − ap)/(8d) (equilíbrio,
+    # sem o 1,15 da eq. 14.67: fator_2 = 1,0; o 1,15 está em test_blocos_tqs_feq_blevot.py)
     b = _bloco(((-0.60, 0.0), (0.60, 0.0)), bx=0.20, by=0.60, h=0.70)
     zd = lambda ap: 1000.0 * (2 * 1.2 - ap) / (8 * 0.60)
-    ret = armadura_blevot(b, _carga(1000.0), d_linha=0.10, secao="retangular")
-    qe = armadura_blevot(b, _carga(1000.0), d_linha=0.10, secao="quadrado equivalente")
-    nen = armadura_blevot(b, _carga(1000.0), d_linha=0.10, secao="nenhuma")
+    ret = armadura_blevot(b, _carga(1000.0), d_linha=0.10, secao="retangular", fator_2=1.0)
+    qe = armadura_blevot(b, _carga(1000.0), d_linha=0.10, secao="quadrado equivalente", fator_2=1.0)
+    nen = armadura_blevot(b, _carga(1000.0), d_linha=0.10, secao="nenhuma", fator_2=1.0)
     assert ret.as_x == pytest.approx(zd(0.20) / FYD)                 # dimensão do pilar na direção do tirante
     assert qe.as_x == pytest.approx(zd(math.sqrt(0.20 * 0.60)) / FYD)   # lado do quadrado de mesma área (0,3464)
     assert nen.as_x == pytest.approx(zd(0.0) / FYD)                  # carga pontual: 1000·2,4/4,8 = 500 kN
@@ -65,7 +66,7 @@ def test_secao_do_pilar_retangular_quadrado_equivalente_e_nenhuma():
 def test_momento_usa_a_estaca_mais_carregada():
     # 2 estacas em x a 1,20 m, N = 1000, My = 120 → R = 500 ± 120/1,2 = 600 e 400; Nd = 2·600 = 1200 kN
     b = _bloco(((-0.60, 0.0), (0.60, 0.0)), h=0.70)
-    r = armadura_blevot(b, _carga(1000.0, My=120.0), d_linha=0.10, secao="nenhuma")
+    r = armadura_blevot(b, _carga(1000.0, My=120.0), d_linha=0.10, secao="nenhuma", fator_2=1.0)
     assert r.as_x == pytest.approx(1200.0 * 2.4 / (8 * 0.60) / FYD)
     assert any("Rmáx" in n for n in r.notas)
 
@@ -100,5 +101,6 @@ def test_tres_estacas_lado_em_x_e_os_outros_nas_notas():
     assert any("fora de x e de y" in n and "(2)" in n for n in r.notas)
 
 
-def test_criterio_padrao_quadrado_equivalente():
-    assert cb.parametros().secao_pilar_b1 == "quadrado equivalente"
+def test_criterio_padrao_retangular_como_o_tqs():
+    # Q.5k8 (D-702 respondida): o INB padrão do TQS V26 usa a seção «retangular»
+    assert cb.parametros().secao_pilar_b1 == "retangular"

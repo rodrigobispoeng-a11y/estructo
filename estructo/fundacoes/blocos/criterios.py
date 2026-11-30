@@ -40,7 +40,7 @@ class ParametrosBlocos:
     flexivel: str = "automático (D-211)"   # Q.7, D-650: "automático (D-211)", "só bielas e tirantes", "sempre pelo sólido"
     estacas_comprimento: float = 12.0   # m, D-255: comprimento da estaca sem comprimento (rigidez axial do flexível)
     gama_solo: float = 18.0             # kN/m³, Q.4d (D-700): solo sobre o topo do bloco
-    secao_pilar_b1: str = "quadrado equivalente"   # Q.5j1 (D-702): "quadrado equivalente", "retangular", "nenhuma"
+    secao_pilar_b1: str = "retangular"  # Q.5j1/Q.5k8 (D-702): padrão do TQS; "quadrado equivalente", "nenhuma"
     taxa_pilar_fusco: float = 0.03      # Q.5j2 (D-703): ρ do pilar no Fusco A (Fig. 11.2-c), 1 % a 3 %
     gama_n: float = 1.2                 # D-704: γn sobre os esforços do dimensionamento do bloco (padrão do TQS)
     braco: str = "TQS"                  # D-706: "TQS" (z = d − x/2 do MBT) ou "β·d" (D-202)

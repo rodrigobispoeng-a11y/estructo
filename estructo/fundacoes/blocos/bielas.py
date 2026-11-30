@@ -3,7 +3,7 @@
 B1 — Blévot e Frémy (1967), fórmulas fechadas para 2, 3 e 4 estacas com um pilar centrado (como apresentadas na
 literatura brasileira; o oráculo de bibliografia robusta com página é o Q.5a2, D-208). Nó superior a ap/4
 do centro do pilar (cada metade ou quarto do pilar leva a sua parcela), nó inferior na altura útil d:
-  2 estacas:  tg θ = d/(e/2 − ap/4);            tirante  R = Nd·(2e − ap)/(8d)
+  2 estacas:  tg θ = d/(e/2 − ap/4);            tirante  R = 1,15·Nd·(2e − ap)/(8d) (IBRACON eq. 14.67)
   3 estacas:  tg θ = d/(e·√3/3 − 0,3·ap);       radial   R' = Nd·(e·√3 − 0,9·ap)/(9d); nos lados R = R'·√3/3
   4 estacas:  tg θ = d/(e·√2/2 − ap·√2/4);      nos lados R = Nd·(2e − ap)/(16d) (diagonal R·√2)
 Tensões nas bielas (Blévot): junto ao pilar Nd/(Ap·sen²θ); junto à estaca Nd/(n·Ae·sen²θ). Limites da NBR 6118:2023,
@@ -89,19 +89,31 @@ class ResultadoBlevot:
     avisos: tuple[str, ...] = ()
 
 
-def blevot(n: int, Nd: float, e: float, ap: float, d: float, Ap: float, Ae: float, fck: float) -> ResultadoBlevot:
+FATOR_BLEVOT_2 = 1.15     # IBRACON v. 2 (2023), eq. 14.67, p. 398: ajuste de Blévot e Frémy (1967) aos ensaios
+
+
+def blevot(n: int, Nd: float, e: float, ap: float, d: float, Ap: float, Ae: float, fck: float,
+           ap_y: float | None = None, fator_2: float = FATOR_BLEVOT_2) -> ResultadoBlevot:
     """B1 para n = 2, 3 ou 4 estacas (fórmulas no cabeçalho); e = distância entre eixos de estacas vizinhas,
-    ap = lado do pilar quadrado equivalente, Ap e Ae áreas do pilar e de uma estaca."""
+    ap = lado do pilar na direção do tirante, Ap e Ae áreas do pilar e de uma estaca.
+
+    Q.5k8 (rodada F4 a F7 da ponte TQS de 30/11/2026, conferida na listagem):
+    - 2 estacas: o tirante leva o fator 1,15 de Blévot e Frémy (IBRACON v. 2, 2023, eq. 14.67, p. 398; o exemplo
+      numérico da p. 408 do mesmo livro o omite: passar `fator_2=1.0` para reproduzi-lo). O TQS aplica o 1,15.
+    - 4 estacas, pilar retangular: `ap_y` é o lado na outra direção; a biela vai do ponto (ap/4, ap_y/4) do pilar ao
+      centro da estaca, tg θ = d/√((e/2 − ap/4)² + (e/2 − ap_y/4)²) (o TQS dá um θ só para as duas direções); o tirante
+      do lado paralelo a ap continua Nd·(2e − ap)/(16d). Com ap_y = ap é a eq. 14.88."""
     if n == 2:
         horiz = e / 2 - ap / 4
-        radial = Nd * (2 * e - ap) / (8 * d)
+        radial = fator_2 * Nd * (2 * e - ap) / (8 * d)
         lado = radial
     elif n == 3:
         horiz = e * math.sqrt(3) / 3 - 0.3 * ap
         radial = Nd * (e * math.sqrt(3) - 0.9 * ap) / (9 * d)
         lado = radial * math.sqrt(3) / 3
     elif n == 4:
-        horiz = e * math.sqrt(2) / 2 - ap * math.sqrt(2) / 4
+        apy = ap if ap_y is None else ap_y
+        horiz = math.hypot(e / 2 - ap / 4, e / 2 - apy / 4)
         lado = Nd * (2 * e - ap) / (16 * d)
         radial = lado * math.sqrt(2)
     else:
@@ -334,14 +346,40 @@ BRACOS = ("β·d", "TQS")             # D-706: braço da treliça (β·d da D-20
 PASSO_X_TQS = 1e-5                  # m (0,001 cm, o passo do TQS)
 
 
+def _forca_equivalente(bloco: Bloco, carga: Carregamento, pid: str, e) -> float:
+    """FEq − PP do TQS (BLOCO.LST: «FEq = força normal máxima na estaca mais solicitada × número de estacas»; o MBT e a
+    tensão no pilar do Blévot usam FEq − PP): n·Rmáx do bloco rígido só com os esforços do pilar `pid`. Nunca menor
+    que N. Bloco que tomba sem as estacas tracionadas fica com N (a treliça acusa depois).
+
+    Só no caso que o oráculo do TQS cobre: um pilar, centrado no centroide das estacas (tolerância de 1 mm). Com vários
+    pilares ou pilar excêntrico, a excentricidade da própria normal inflaria o n·Rmáx (pilar sobre um par de estacas
+    num bloco de 4 daria 2N): fica N até a rodada do TQS desses casos (D-709)."""
+    if len(bloco.pilares) != 1 or not bloco.estacas:
+        return e.N
+    p = bloco.pilares[0]
+    cx = sum(est.x for est in bloco.estacas) / len(bloco.estacas)
+    cy = sum(est.y for est in bloco.estacas) / len(bloco.estacas)
+    if math.hypot(p.x - cx, p.y - cy) > 1e-3:
+        return e.N
+    so_pilar = Carregamento(carga.nome, {pid: e}, com_peso_proprio=False)
+    try:
+        rmax = max(r.normal for r in rigido_6gl(bloco, so_pilar).estacas)
+    except ForaDoDominio:
+        return e.N
+    return max(e.N, len(bloco.estacas) * rmax)
+
+
 def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float]:
     """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
     INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
     a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
     nó: Nd / [(a + 2x)(b + 2x)·sen²θ] ≤ 0,85·αv2·fcd, αv2 = 1 − fck/250 (NBR 6118:2023, 22.3.2), θ = atan(z/c) e c a
     maior distância em planta do centro de uma estaca ao ponto a ap/4 do eixo do pilar. Nd já vem de cálculo (com γn,
-    D-704). Vale o maior x entre os pilares (o menor braço). O TQS usa uma «força equivalente» que inclui o momento; aqui
-    só a normal (diferença de 0,2 % no braço nos casos da D-247)."""
+    D-704). Vale o maior x entre os pilares (o menor braço).
+
+    Com momento (Q.5k8, rodadas F0 a F2 da ponte de 30/11/2026): no lugar de Nd entra a força equivalente do TQS sem o
+    peso próprio, FEq − PP = n·Rmáx, com Rmáx a maior reação de estaca do bloco rígido (`reacoes.rigido_6gl`) só com
+    os esforços desse pilar (N, cortantes e momentos). Sem momento, n·Rmáx = Nd."""
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
     lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
     x_max = 0.5 * bloco.altura
@@ -350,6 +388,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float
         e = carga.esforcos.get(p.id)
         if e is None or e.N <= 0:
             continue
+        n_eq = _forca_equivalente(bloco, carga, p.id, e)
         xs = [q[0] for q in p.contorno()]
         ys = [q[1] for q in p.contorno()]
         a, b = max(xs) - min(xs), max(ys) - min(ys)
@@ -359,7 +398,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float) -> tuple[float, float
         while x < x_max:
             z = d - x / 2
             sen2 = math.sin(math.atan2(z, c)) ** 2 if c > 1e-9 else 1.0
-            if e.N / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
+            if n_eq / ((a + 2 * x) * (b + 2 * x) * sen2) <= lim:
                 break
             x += PASSO_X_TQS
         pior = max(pior, min(x, x_max))

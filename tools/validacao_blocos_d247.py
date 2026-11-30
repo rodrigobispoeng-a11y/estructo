@@ -11,7 +11,7 @@ fck 25 MPa, d' = 0,062 m (como no estudo), esforços já de cálculo (ELU), sem 
 
 Saída em `docs/validacao/blocos-d247/`: `casos.json` (entrada em kN e m) e `resultados.json` (o que o Estructo dá
 hoje: reações R1 e R2, a treliça B3 resolvida ou o motivo da recusa, as armaduras do B3, do B2, do B1 (Blévot) e do
-Fusco A e B por direção, com as opções padrão dos critérios: seção do pilar «quadrado equivalente», ρ do pilar 3 %).
+Fusco A e B por direção, com as opções padrão dos critérios: seção do pilar «retangular», D-702, ρ do pilar 3 %).
 Uso: `python tools/validacao_blocos_d247.py`.
 """
 from __future__ import annotations

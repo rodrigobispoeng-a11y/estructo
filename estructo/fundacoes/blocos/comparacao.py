@@ -184,10 +184,9 @@ SECOES_PILAR = ("quadrado equivalente", "retangular", "nenhuma")
 
 
 def _lado_pilar(bloco: Bloco, secao: str) -> tuple[float, float, float]:
-    """(ap na direção x, ap na direção y, área do pilar). D-702 (hipótese): «quadrado equivalente» é o quadrado de
-    mesma área (√A); «retangular» usa a dimensão do pilar na direção do tirante; «nenhuma» é a carga pontual
-    (ap = 0, o maior tirante). A eq. 14.75/14.87 do IBRACON (maior entre √(ax² + ay²), 1,5·ax e 1,5·ay) dá ap maior
-    que o lado do pilar quadrado do próprio exemplo da p. 405 (ap = 40 cm) e fica fora até a resposta da D-702."""
+    """(ap na direção x, ap na direção y, área do pilar). D-702 (confirmada na rodada F4 a F7 do TQS V26, 30/11/2026,
+    pelos θ e As do CT-B3 nas três opções): «quadrado equivalente» é o quadrado de mesma área (√A); «retangular» usa a
+    dimensão do pilar na direção do tirante; «nenhuma» é a carga pontual (ap = 0, o maior tirante)."""
     from estructo.fundacoes.blocos.contrato import area_centroide
     pts = bloco.pilares[0].contorno()
     area = area_centroide(pts)[0]
@@ -200,14 +199,18 @@ def _lado_pilar(bloco: Bloco, secao: str) -> tuple[float, float, float]:
 
 
 def armadura_blevot(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoes | None = None,
-                    d_linha: float | None = None, secao: str = "quadrado equivalente") -> ArmaduraMetodo:
+                    d_linha: float | None = None, secao: str = "retangular",
+                    fator_2: float | None = None) -> ArmaduraMetodo:
     """B1: armadura dos tirantes pelo modelo clássico de Blévot e Frémy (1967) como no IBRACON, *Estruturas de concreto
     armado*, v. 2 (2023), 14.4.3 a 14.4.5 (eq. 14.67 a 14.94), via `bielas.blevot`: um pilar no centro de 2, 3 ou 4
     estacas verticais em arranjo regular (linha, triângulo equilátero, quadrado com lados em x e y). As = Zd/fyd
     por tirante; no bloco de 4 estacas, dois tirantes por direção.
 
-    Com momento, o modelo centrado recebe Nd = n·Rmáx (a estaca mais carregada vale para todas; hipótese
-    conservadora, D-702). θ fora de 45° a 55° não esconde a coluna: sai a nota «NÃO ATENDE», como o critério do TQS."""
+    Com momento, o modelo centrado recebe Nd = n·Rmáx (a estaca mais carregada vale para todas), a força equivalente
+    FEq do TQS (D-702, confirmada na listagem do TQS V26). Nas 2 estacas o tirante leva o fator 1,15 da eq. 14.67
+    (`fator_2`; None = 1,15; 1,0 reproduz o equilíbrio puro e o exemplo numérico da p. 408). Seção do pilar padrão
+    «retangular», o padrão do TQS e do critério `blocos_secao_pilar_b1` (D-702). θ fora de 45° a 55° não esconde a
+    coluna: sai a nota «NÃO ATENDE», como o critério do TQS."""
     from estructo.fundacoes.blocos import bielas as bt
     nome = "B1 — Blévot (IBRACON)"
     if secao not in SECOES_PILAR:
@@ -249,8 +252,7 @@ def armadura_blevot(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReac
     nd = n * max(normais)
     notas = []
     if max(normais) - min(normais) > 1e-6 * max(abs(nd), 1.0):
-        notas.append(f"com momento: Nd = {n}·Rmáx (a estaca mais carregada vale para todas; hipótese conservadora, "
-                     "D-702)")
+        notas.append(f"com momento: Nd = {n}·Rmáx (a estaca mais carregada vale para todas; FEq do TQS, D-702)")
     dl = bt.d_linha_padrao(bloco) if d_linha is None else d_linha
     d = bloco.altura - dl
     apx, apy, area_p = _lado_pilar(bloco, secao)
@@ -267,7 +269,11 @@ def armadura_blevot(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReac
         ap = (apx if e_ == "x" else apy) if e_ else min(apx, apy)       # 3 estacas, lado inclinado: o menor lado
         if n == 3 and secao == "retangular":
             ap = min(apx, apy)                               # D-702: o menor lado do pilar (maior tirante)
-        r = bt.blevot(n, nd, ell, ap, d, area_p, ae, bloco.fck)
+        ap_y = None
+        if n == 4 and e_:
+            ap_y = apy if e_ == "x" else apx                 # Q.5k8: θ pela diagonal do pilar retangular (TQS)
+        r = bt.blevot(n, nd, ell, ap, d, area_p, ae, bloco.fck, ap_y=ap_y,
+                      fator_2=bt.FATOR_BLEVOT_2 if fator_2 is None else fator_2)
         resultados.append(r)
         area = r.tirante_lado / fyd
         if e_ is None:

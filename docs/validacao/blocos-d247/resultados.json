@@ -29,8 +29,8 @@
     "motivo": ""
    },
    "B1": {
-    "As_x_cm2": 11.58,
-    "As_y_cm2": 11.58,
+    "As_x_cm2": 12.74,
+    "As_y_cm2": 9.26,
     "motivo": ""
    },
    "Fusco A": {
@@ -119,8 +119,8 @@
     "motivo": ""
    },
    "B1": {
-    "As_x_cm2": 8.44,
-    "As_y_cm2": 8.44,
+    "As_x_cm2": 9.28,
+    "As_y_cm2": 6.75,
     "motivo": ""
    },
    "Fusco A": {
@@ -205,7 +205,7 @@
     "motivo": "c < ht/2 em todas as direções (c máx. = 0,35 m, ht = 0,80 m): bloco volumétrico, fora do campo do CEB-70"
    },
    "B1": {
-    "As_x_cm2": 16.47,
+    "As_x_cm2": 17.88,
     "As_y_cm2": null,
     "motivo": ""
    },

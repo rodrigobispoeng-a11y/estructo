@@ -207,6 +207,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
     # K.2b: seção T (P11, POR_INERVG = 0, considera) e diafragma pelas vigas (P16, "inércia lateral fixa = 10", lido como
     # multiplicador até o CT-C; DUVIDAS D-18 e D-53)
+    # S.3c3 (D-1056, 30/11/2026): mesa da viga ao lado de nervurada ou treliçada com a espessura da capa, como o TQS V26
+    DefinicaoCriterio("portico_mesa_capa_nervurada", "Pórtico e grelha: mesa colaborante da viga ao lado de laje "
+                      "nervurada ou treliçada, com a espessura da capa (1 sim, como o TQS; 0 sem mesa)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.3c3, D-1056)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_secao_t", "Pórtico: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (P11); largura pelo item 14.6.2.2",
@@ -424,6 +429,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_j_pilar_poligonal": ("Análise", "Pilares"),
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
     "portico_secao_t": ("Análise", "Vigas"),
+    "portico_mesa_capa_nervurada": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),

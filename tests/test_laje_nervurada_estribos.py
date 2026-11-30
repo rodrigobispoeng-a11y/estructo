@@ -22,6 +22,8 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
 from tests.test_fatia_laje_nervurada import caso
 
+pytestmark = pytest.mark.usefixtures("vigas_sem_mesa_na_nervurada")      # D-1056: oráculos sem a mesa da capa
+
 SEC = nv.SecaoNervura("x", 0.09, 0.09, 0.26, 0.05, 0.61, 0.61, 0.0)
 
 

@@ -38,6 +38,8 @@ from estructo.modelo.formas_nervura import FormaNervura
 from estructo.vigas import processamento as vp
 from tests.test_grelha_pavimento import _pilar
 
+pytestmark = pytest.mark.usefixtures("vigas_sem_mesa_na_nervurada")      # D-1056: oráculos sem a mesa da capa
+
 FORMA = FormaNervura("ATEX 61/21", "Atex", "bidirecional", 0.21, 0.61, 0.52, 0.45, 0.61, 0.52, 0.45)
 
 

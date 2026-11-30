@@ -93,3 +93,26 @@ def test_pilar_de_nervurada_sem_capitel_segue_com_g11():
     s = grelha.gerar(proj, ed, cob.id, 1)
     p5 = next(p for p in ed.pilares if p.nome == "P5")
     assert len([v for v in s.vinculos if v.origem[0].elemento_id == p5.id]) > 1
+
+
+# --- K.3d5e (D-1073) -------------------------------------------------------------------------------------------------
+# Laje lisa nervurada do L.10n4 (`lisa()`): fôrma ATEX 61/21 (intereixo 0,61, vazio 0,52 embaixo), vazio de referência
+# em (0,51; 0,425); nervuras em x = 0,51 + 0,305 + k·0,61 (…, 5,695, 6,305, …) e y = 0,73 + k·0,61 (…, 3,78, 4,39,
+# 5,00, 5,61, 6,22, …). Capitel de 6 ± 0,8 por 5 ± 0,8 (sem vazios embaixo); P5 20 × 20 em (6; 5); vigas 20 × 60 no
+# contorno 12 × 10.
+
+
+def test_linha_do_pilar_na_nervurada_fica_na_parte_macica():
+    """Nenhuma nervura passa pelo P5 (x = 5,695 e 6,305 ficam fora da face 5,90–6,10): a linha x = 6,0 entra pelo
+    pilar. Ela passa pelos centros dos vazios da coluna x = 6,0 (0,51 + 9 · 0,61), que ficam em y = 3,475 e 6,525
+    (0,425 + 5 · 0,61 e + 10 · 0,61); as células deles, com meio intereixo em volta, vão de 3,17 a 3,78 e de 6,22 a
+    6,83. Como no .GRE do TQS (linhas do capitel até as nervuras antes do primeiro vazio), a linha vai só de
+    y = 3,78 a 6,22: não atravessa os vazios como nervura até a viga V1, e o P2 (6; 0) fica só com o apoio da viga."""
+    from tests.test_laje_lisa_nervurada import lisa
+    proj, ed, cob = lisa()
+    s = grelha.gerar(proj, ed, cob.id, 1)
+    ys = sorted({y for b in s.barras for (x0, y0), (x1, y1) in [_pontos(s, b)]
+                 if abs(x0 - 6.0) < 1e-6 and abs(x1 - 6.0) < 1e-6 for y in (y0, y1)})
+    assert ys[0] == pytest.approx(3.78) and ys[-1] == pytest.approx(6.22)
+    p2 = next(p for p in ed.pilares if p.nome == "P2")
+    assert [v.origem[0].motivo for v in s.vinculos if v.origem[0].elemento_id == p2.id] == ["apoio_viga_grelha"]

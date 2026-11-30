@@ -743,8 +743,10 @@ class _Gerador:
                 trechos[direcao], cortados[direcao] = {}, {}
                 for c in linhas[direcao]:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
-                        *_reta(direcao, c), _intervalos(*_reta(direcao, c), regiao, centrais), lados,
+                        *_reta(direcao, c), _intervalos(*_reta(direcao, c), self.regiao_da_linha(regiao, direcao, c),
+                                                        centrais), lados,
                         self.dmin if direcao in malha else 0.0)
+                    trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
                     if (direcao, c) in limites:
                         lo, hi = limites[(direcao, c)]
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
@@ -772,12 +774,60 @@ class _Gerador:
                 self.erro("K3-LAJE-SEM-BARRA", f"{laje.nome}: nenhuma barra da malha cabe na laje (carga perdida)",
                           laje.id)
 
+    def regiao_da_linha(self, regiao, direcao, c):
+        """K.3d5e (D-1073): na nervurada bidirecional, a linha que não cai numa nervura, pedida por um pilar dentro de um
+        capitel (`linhas_dos_pilares`), só existe na parte maciça: para na célula do primeiro vazio (o vazio com meio intereixo em volta, até as
+        nervuras vizinhas). No .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26) as linhas x = 9,4, 10,0 e 10,6 do capitel do P8
+        vão de y = 3,2 a 6,8 (da nervura antes do primeiro vazio à depois do último); as nervuras x = 9,7 e 10,3 vão até a
+        viga. Sem isso a linha do pilar atravessava os vazios como nervura até a viga de borda e apoiava no P3."""
+        nv = self._nerv
+        if not nv or not nv.get("bases") or direcao not in nv.get("intereixo", {}) or nv.get("trelicada"):
+            return regiao
+        if (direcao, c) not in getattr(self, "_linha_do_pilar", {}):
+            return regiao                       # só a linha de pilar dentro de capitel (o caso medido)
+        e, o = nv["intereixo"][direcao], nv["origem"][direcao]
+        if e <= 0.0 or abs((c - o) / e - round((c - o) / e)) < 1e-6:
+            return regiao                                              # linha numa nervura
+        ex, ey = (nv["intereixo"].get("y", e), nv["intereixo"].get("x", e))
+        celulas = []
+        for x0, x1, y0, y1 in nv["bases"]:
+            if (direcao == "y" and x0 < c < x1) or (direcao == "x" and y0 < c < y1):
+                mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+                celulas.append([(mx - ex / 2, my - ey / 2), (mx + ex / 2, my - ey / 2), (mx + ex / 2, my + ey / 2),
+                                (mx - ex / 2, my + ey / 2)])
+        return (regiao[0], regiao[1] + celulas) if celulas else regiao
+
+    def trechos_do_pilar(self, direcao, c, trechos):
+        """K.3d5e (D-1073): da linha da nervurada fora das nervuras (`regiao_da_linha`) fica só o trecho maciço que toca
+        o pilar que a pediu (`linhas_dos_pilares`); os pedaços maciços soltos (entre a viga e o primeiro vazio) não
+        existem no .GRE. Linha que nenhum pilar pediu (a do centroide da laje pequena) fica inteira."""
+        nv = self._nerv
+        if not nv or not nv.get("bases") or direcao not in nv.get("intereixo", {}) or nv.get("trelicada"):
+            return trechos
+        e, o = nv["intereixo"][direcao], nv["origem"][direcao]
+        if e <= 0.0 or abs((c - o) / e - round((c - o) / e)) < 1e-6:
+            return trechos
+        polis = getattr(self, "_linha_do_pilar", {}).get((direcao, c))
+        if not polis:
+            return trechos
+        k = 0 if direcao == "y" else 1
+        saida = []
+        for t0, t1 in trechos:
+            for poli in polis:
+                lo, hi = min(q[k] for q in poli), max(q[k] for q in poli)
+                a, b = min(q[1 - k] for q in poli), max(q[1 - k] for q in poli)
+                if lo - pg.TOL <= c <= hi + pg.TOL and t0 <= b + pg.TOL and t1 >= a - pg.TOL:
+                    saida.append((t0, t1))
+                    break
+        return saida
+
     def linhas_dos_pilares(self, contorno, linhas, centrais=()) -> None:
         """Pilar sem viga dentro da laje que nenhuma linha atravessa: linha pelo centroide em cada direção, para a laje
         apoiar nele (G11). As vizinhas dividem a largura com ela (regra das larguras). K.3d5b (D-1070): no pilar sem
         viga no meio da laje maciça (`centrais`), a linha que corre sobre a face conta como linha que o atravessa (ela
         para no pilar e chega ao centroide por barras rígidas), como no .GRE do TQS V26; não se põe a linha extra."""
         com_viga = {no for zonas in self.zonas.values() for _a, _b, _s, no in zonas}
+        self._linha_do_pilar = {}                      # (direção, c) → pilares que pediram a linha (D-1073)
         for pilar, poli, c in self.pilares:
             if any(v.origem[0].elemento_id == pilar.id for v in self.vinculos.values() if v.no in com_viga):
                 continue
@@ -788,6 +838,8 @@ class _Gerador:
                 folga = -pg.TOL if any(poli is p for p in centrais) else pg.TOL
                 if not any(lo + folga < x < hi - folga for x in linhas[direcao]):
                     linhas[direcao] = sorted(linhas[direcao] + [round(c[k], 9)])
+                    if self._nerv and any(poli is p for p in centrais):    # D-1073: só o medido (no capitel)
+                        self._linha_do_pilar.setdefault((direcao, round(c[k], 9)), []).append(poli)
 
     def cruzamentos_junto_ao_pilar(self, linhas, centrais) -> set[tuple[str, float, float]]:
         """K.3d5b (D-1071, hipótese): no .GRE do Piso 1 do EST-TESTE-VALIDACAO (TQS V26) a linha y = 4,90 que entra no

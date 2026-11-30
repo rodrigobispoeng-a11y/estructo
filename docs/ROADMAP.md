@@ -620,8 +620,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       P-Δ na faixa do TQS; o cortante total na base saía 5 % abaixo e a causa provável é a meia faixa de vento abaixo
       do 1º piso, que ficava fora do pórtico: agora vai ao pé dos lances e entra na reação (D-366); paridade do
       cortante a confirmar na próxima rodada da ponte
-    - [ ] S.11e3d Linha interna de pilares mais rígida que no TQS (momento e cortante na base) e MZ na base que o TQS não
-      tem; investigar com os dados da R2 da ponte
+    - [x] S.11e3d Linha interna de pilares mais rígida que no TQS (momento e cortante na base): o pilar sem viga no
+      piso de laje lisa ficava solto no plano; agora a laje o prende por faixas, como o pórtico do TQS (critério
+      `portico_faixa_laje_pilar_solto`, D-1050). Com os pilares do edifício do TQS em C30 como o modelo (D-1051), o γz fica a menos de 0,5 %
+    - [x] S.11e3e MZ na base que o TQS não tem: divisor da torção dos pilares como o TQS (critério
+      `portico_divisor_torcao_pilares` = 100, D-1052 respondida pelo Eng. Rodrigo em 30/11)
+    - [ ] S.11e3f Cortante dos pilares internos (laje lisa) com P-Δ acima do TQS, com o momento P-Δ perto (R2 em C30)
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)

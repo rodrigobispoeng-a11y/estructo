@@ -599,11 +599,43 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
             resultado = pc.Execute(tipo, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
         except pyclipper.ClipperException:
             continue
+        if cortes:
+            resultado = _sem_lascas(resultado)
         aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for f in resultado for r in _sem_fendas(f)]
         aneis = [r for r in aneis if len(r) >= 3 and abs(pg.area_assinada(r)) > 1e-8]
         if aneis:
             saida[ident] = tuple(aneis)
     return saida
+
+
+LASCA_MAXIMA = 1e-3   # m: tira do recorte mais fina que isto (a tolerância de desenho do TQS, D-798) é descartada
+
+
+def _sem_lascas(caminhos):
+    """T.4h (EST-ENC-CANTOS, célula A): a face fora de esquadro de uma viga cruza a ponta reta da outra e o recorte
+    deixa lascas de décimos de milímetro (o triângulo entre x = −0,0596 e −0,0604 ao longo dos 19 cm da ponta) que viram
+    traços que o TQS não desenha. Abertura morfológica (encolhe e cresce de LASCA_MAXIMA/2, cantos em esquadro): some o
+    que é mais fino que LASCA_MAXIMA, o resto volta ao contorno de antes. Só quando houve recorte."""
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA
+    d = LASCA_MAXIMA / 2 * ESCALA
+    of = pyclipper.PyclipperOffset(miter_limit=50.0)
+    of.AddPaths(caminhos, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    menor = of.Execute(-d)
+    if not menor:
+        return []
+    of = pyclipper.PyclipperOffset(miter_limit=50.0)
+    of.AddPaths(menor, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    aberto = of.Execute(d)
+    # volta aos vértices de antes: cada vértice da abertura que fica a até 2 unidades de um vértice original vira ele
+    originais = [q for c in caminhos for q in c]
+    if not originais:
+        return aberto
+
+    def encaixar(p):
+        q = min(originais, key=lambda o: (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2)
+        return q if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= 4 * d * d else p
+    return [[encaixar(p) for p in c] for c in aberto]
 
 
 def _sem_fendas(anel: Sequence) -> list[list]:

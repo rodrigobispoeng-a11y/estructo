@@ -94,6 +94,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",),
                       tipo="escolha", opcoes=("γz > 1,3", "sempre", "nunca")),
+    # S.11e3f (D-1053): matriz geométrica do P-Δ: consistente (como o TQS, R2 da ponte) ou só a «corda» do ADR-0015
+    DefinicaoCriterio("p_delta_matriz_consistente",
+                      "Estabilidade: matriz geométrica consistente no P-Δ (1 sim, como o TQS; 0 só a «corda» N/L)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-1053, ADR-0015)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
     # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
     DefinicaoCriterio("els_fator_modulo",
@@ -366,6 +371,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_variavel": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
+    "p_delta_matriz_consistente": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),

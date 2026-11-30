@@ -635,12 +635,15 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     matriz geométrica P-Δ (S.11e, ADR-0015; `p_delta`), a mesma em todos os trechos da barra."""
     m = _montar(snap, caso, agregado)
     if normais:
+        # S.11e3f (D-1053): matriz geométrica consistente ou «corda» pelo critério levado no snapshot (sem o parâmetro,
+        # snapshot antigo: a «corda» do ADR-0015)
+        consistente = any(x.chave == "p_delta_matriz_consistente" and float(x.valor) >= 0.5 for x in snap.parametros)
         els = m.problema.elementos
         for bid, n in normais.items():
             if bid in m.partes and n:
                 a, b = m.partes[bid]
                 for k in range(a, b + 1):
-                    els[k] = replace(els[k], n_geo=float(n))
+                    els[k] = replace(els[k], n_geo=float(n), kg_consistente=consistente)
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:

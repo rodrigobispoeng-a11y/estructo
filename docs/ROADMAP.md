@@ -663,6 +663,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     −3,7 % (Mk− P6), +2,1 % (Mk+) e −2,5 % (Mk− P10) do TQS; Σ AREA explicada (TQS arredonda a carga a 0,01 tf/m² e não
     desconta furo); a R1 não trouxe a V6 (números em privado/R1-S12c/)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
+  - 30/11/2026: a rodada R3 da ponte (Mod-Padrão copiado no TQS V26, vigas pela grelha) fecha o Tipo (Σ R máx das
+    vigas 0,999; Mk ±7 %): os ≈ 3× vinham do .GRE do V22 com o Tipo repetido. Falta a Cobertura nervurada (Mk+ das
+    vigas 0,62 e PP da grelha +16 % contra o V22): pedida à frente PONTE a listagem da grelha da Cobertura no V26
+    (soma das reações por caso e PP por laje); números em privado/
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [x] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria. VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008" (ADR-0008 aceito; D-160 a D-163 pelas hipóteses do ADR)

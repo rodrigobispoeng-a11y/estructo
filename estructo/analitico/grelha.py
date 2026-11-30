@@ -743,7 +743,7 @@ class _Gerador:
                 linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
                 limites[(d_nerv, c)] = (min(q[k1] for q in rr), max(q[k1] for q in rr))
             self.linhas_dos_pilares(contorno, linhas, centrais)
-            self.linhas_dos_capiteis(linhas)
+            self.linhas_dos_capiteis(linhas, centrais)
             trechos, cortados = {}, {}
             for direcao in ("y", "x"):
                 # K.3d6b: as linhas da malha (não as nervuras, que são físicas) perdem o trecho a menos de `dmin` de
@@ -836,7 +836,7 @@ class _Gerador:
                     saida.append((t0, t1))
         return saida
 
-    def linhas_dos_capiteis(self, linhas) -> None:
+    def linhas_dos_capiteis(self, linhas, centrais=()) -> None:
         """K.3d5h (D-1075): na nervurada bidirecional com capitel, as «divisões adicionais para discretizar capitéis» do
         LAJEPLAN do TQS (critério `grelha_capitel_divisoes_adicionais`, 1 no padrão): n linhas igualmente espaçadas
         entre cada par de nervuras vizinhas cuja célula (de nervura a nervura) encosta no capitel. Cada linha só existe
@@ -845,7 +845,9 @@ class _Gerador:
         x e de 3,8 a 6,2 em y, nervuras a cada 0,60 m em x = 8,5 + 0,6·i e y = 3,2 + 0,6·j: linhas x = 8,8, 9,4, …,
         11,2 de y = 3,2 a 6,8 e y = 3,5, 4,1, …, 6,5 de x = 8,5 a 11,5 (a y = 3,5 é retângulo maciço, fora do capitel).
         Sem elas a faixa maciça em volta do capitel ficava mais flexível e os pilares internos recebiam 7 a 15 % menos
-        carga vertical que no TQS."""
+        carga vertical que no TQS. Só no capitel com pilar sem viga dentro (`centrais`), o caso medido: a região maciça
+        no meio da laje apoiada em vigas (D-502) segue como antes, porque o dimensionamento das nervuras dela conta uma
+        nervura por intereixo."""
         self._linha_do_capitel = {}
         nv = self._nerv
         n = int(round(self.p("grelha_capitel_divisoes_adicionais")))
@@ -856,6 +858,8 @@ class _Gerador:
             if not e > 0.0 or o is None:
                 continue
             for cap in nv["capiteis"]:
+                if not any(pg.ponto_no_poligono(pg.centroide(poli), cap) != pg.FORA for poli in centrais):
+                    continue          # só o capitel de pilar sem viga (o medido); a região maciça entre vigas fica
                 lo, hi = min(q[k] for q in cap), max(q[k] for q in cap)
                 a, b = min(q[1 - k] for q in cap), max(q[1 - k] for q in cap)
                 for i in range(math.floor((lo - o) / e) - 1, math.ceil((hi - o) / e) + 1):

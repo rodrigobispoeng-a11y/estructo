@@ -19,6 +19,8 @@ from test_mola_g7_s2b2b4 import ECS, _molas, _vinculo
 
 from estructo.modelo import elementos as el
 
+pytestmark = pytest.mark.usefixtures("vigas_sem_trecho_rigido")    # D-1078: barra da viga no nó do pilar
+
 
 def _sem_laje(vigas=()):
     proj, ed, cob, _laje = _caso(plastifica=False, vigas=vigas)

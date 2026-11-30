@@ -1,0 +1,39 @@
+"""K.3d5k2 (D-1078): a comparação de vigas com o TQS lê o vão entre as pontas do trecho rígido da viga dentro do pilar.
+
+Com `grelha_trecho_rigido_vigas`, o diagrama da viga não tem estações entre a ponta do elo rígido (face − 0,3·h) e o
+eixo do apoio. O TQS mede o vão entre os eixos efetivos de apoio (DEPEV), que no .GRE são as mesmas pontas (barras de
+seção 1). Antes, o comparador lia o cortante no eixo do pilar, interpolado no meio do buraco (Vk de 6 a 12 kN contra
+36 a 44 do TQS, R4e e R4f da ponte).
+
+Oráculo à mão: pilar-parede de s = 4,00 a 6,00 (eixo 5,00), viga de h = 0,50 → pontas em 4,00 + 0,15 = 4,15 e
+6,00 − 0,15 = 5,85. Diagrama ELU com V = −40 kN até 4,15 e +30 kN a partir de 5,85: a reação é o salto entre as pontas,
+30 − (−40) = 70 kN; ÷ γf 1,4 = 50 kN. O vão 1 (eixo do apoio de 0,00 a 0,20, sem trecho rígido: estação no eixo 0,10)
+vai de 0,10 a 4,15.
+"""
+from types import SimpleNamespace
+
+import pytest
+
+from estructo.tqs import comparar_vigas as cv
+from estructo.vigas.esforcos import ELU, SOLVER, DiagramaViga, EsforcoViga
+
+P1 = SimpleNamespace(nome="P1", s0=0.0, s1=0.20)
+P6 = SimpleNamespace(nome="P6", s0=4.0, s1=6.0)
+P8 = SimpleNamespace(nome="P8", s0=9.80, s1=10.0)
+XS = (0.10, 2.0, 4.15, 5.85, 8.0, 9.90)
+D = DiagramaViga("ELU1", ELU, XS, (0.0, 20.0, -30.0, -25.0, 15.0, 0.0), (30.0, 0.0, -40.0, 30.0, 0.0, -25.0))
+
+
+def test_pontas_do_trecho_rigido():
+    assert cv._pontas_rigidas(XS, P6) == (4.15, 5.85)
+    assert cv._pontas_rigidas(XS, P1) is None             # estação no eixo: sem trecho rígido
+    vao1 = SimpleNamespace(apoio_esq=P1, apoio_dir=P6, s0=0.0, s1=5.0)
+    vao2 = SimpleNamespace(apoio_esq=P6, apoio_dir=P8, s0=5.0, s1=9.9)
+    assert cv._trecho_eixo(vao1, XS) == pytest.approx((0.10, 4.15))
+    assert cv._trecho_eixo(vao2, XS) == pytest.approx((5.85, 9.90))
+    assert cv._trecho_eixo(vao1) == pytest.approx((0.10, 5.0))   # sem o diagrama: eixo a eixo, como antes
+
+
+def test_reacao_pelo_salto_entre_as_pontas():
+    vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[P6]), esforco=EsforcoViga("v", SOLVER, (D,)))
+    assert cv._reacoes_estructo(vp, 1.4)["P6"] == pytest.approx((50.0, 50.0))

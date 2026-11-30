@@ -28,6 +28,8 @@ from estructo.modelo import elementos as el
 from test_grelha_pavimento import _caso, _gerar
 from test_mola_g7_s2b2b4 import ECS, _molas, _vinculo
 
+pytestmark = pytest.mark.usefixtures("vigas_sem_trecho_rigido")    # D-1078: barra da viga no nó do pilar
+
 L_POLIGONO = [(-0.25, -0.20), (0.25, -0.20), (0.25, 0.0), (-0.05, 0.0), (-0.05, 0.20), (-0.25, 0.20)]
 
 

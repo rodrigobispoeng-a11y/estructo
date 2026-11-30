@@ -5,8 +5,8 @@ números na pasta privada):
 - treliçada: na sobra ao longo da vigota (da ponta das fileiras de blocos à face da viga), uma barra transversal no meio
   dela, de viga a viga, largura = sobra, altura = espessura − 0,03 (hipótese da D-1058: a seção do TQS é mais baixa que
   a laje), torção da vigota, ponta de 0,01 m com a flexão ÷ 20 (o mesmo divisor da faixa de borda);
-- nervurada (critério `grelha_nervurada_faixa_borda`, padrão 0 até o detalhamento deixar de usar as linhas da grelha
-  como nervuras): uma linha só no meio da faixa maciça da face ao primeiro vazio, b = w, retângulo b × espessura,
+- nervurada (critério `grelha_nervurada_faixa_borda`, padrão 1 desde a K.3d5m2, D-1079, quando o detalhamento
+  passou a tirar as nervuras das fôrmas): uma linha só no meio da faixa maciça da face ao primeiro vazio, b = w, retângulo b × espessura,
   torção das nervuras; as linhas de nervura dentro da faixa saem.
 
 Treliçada: o caso do `test_grelha_trelicada_s5d4` (laje 3,00 × 2,40, vigas 20 × 50: faces x = 0,10 e 2,90, y = 0,10 e
@@ -122,10 +122,18 @@ def test_capa_na_sobra_sai():
     assert 2.7 in linhas and 2.8 not in linhas and 2.45 in linhas
 
 
-def test_nervurada_sem_faixa_por_padrao():
+def test_nervurada_sem_faixa_com_o_criterio_0():
     proj, ed, cob, _laje = caso_nervurada()
+    proj.criterios.append(Criterio("grelha_nervurada_faixa_borda", 0.0, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     assert _linhas(s, "y") == [0.65, 1.3, 1.95]
+
+
+def test_nervurada_com_a_faixa_de_borda_por_padrao():
+    """K.3d5m2 (D-1079): o detalhamento tira as nervuras das fôrmas; a faixa de borda passa a ser o padrão."""
+    proj, ed, cob, _laje = caso_nervurada()
+    s = _gerar(proj, ed, cob)
+    assert _linhas(s, "y") == pytest.approx([0.3875, 1.3, 2.2125])
 
 
 def test_nervurada_com_a_faixa_de_borda():

@@ -160,11 +160,30 @@ def _inverter_vao(v: VaoEsforcosTQS, numero: int) -> VaoEsforcosTQS:
                           tuple(-q for q in reversed(v.q_min)), tuple(reversed(v.m_min)), tuple(reversed(v.m_max)))
 
 
-def _trecho_eixo(vao) -> tuple[float, float]:
-    """Vão do Estructo entre eixos dos apoios (ponta livre no balanço)."""
+def _pontas_rigidas(xs, apoio) -> tuple[float, float] | None:
+    """K.3d5k2 (D-1078): com o trecho rígido da viga dentro do pilar (`grelha_trecho_rigido_vigas`), o diagrama não
+    tem estações entre as pontas dos elos (face − 0,3·h) e o eixo do apoio. As pontas (esquerda, direita) dentro do
+    apoio, ou None quando há estação no eixo (sem trecho rígido)."""
+    if apoio is None or not xs:
+        return None
+    c, tol = 0.5 * (apoio.s0 + apoio.s1), 1e-6
+    i = bisect.bisect_left(xs, c - tol)
+    if i < len(xs) and xs[i] <= c + tol:
+        return None
+    esq = xs[i - 1] if i > 0 else None
+    dir_ = xs[i] if i < len(xs) else None
+    if esq is None or dir_ is None or esq < apoio.s0 - tol or dir_ > apoio.s1 + tol:
+        return None
+    return esq, dir_
+
+
+def _trecho_eixo(vao, xs=()) -> tuple[float, float]:
+    """Vão do Estructo entre eixos dos apoios (ponta livre no balanço). Com o trecho rígido da viga no pilar, entre as
+    pontas dele, como os eixos efetivos de apoio do TQS (DEPEV, barras rígidas do .GRE até a face − 0,3·h)."""
     a = 0.5 * (vao.apoio_esq.s0 + vao.apoio_esq.s1) if vao.apoio_esq is not None else vao.s0
     b = 0.5 * (vao.apoio_dir.s0 + vao.apoio_dir.s1) if vao.apoio_dir is not None else vao.s1
-    return a, b
+    pa, pb = _pontas_rigidas(xs, vao.apoio_esq), _pontas_rigidas(xs, vao.apoio_dir)
+    return (pa[1] if pa else a), (pb[0] if pb else b)
 
 
 def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
@@ -180,6 +199,11 @@ def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
             # o eixo da viga pode começar ou terminar dentro do pilar extremo: o centro vai para a ponta do diagrama
             # e, fora dele, o cortante é zero
             cc = min(max(c, d.x[0]), d.x[-1])
+            pontas = _pontas_rigidas(d.x, a)
+            if pontas is not None:            # K.3d5k2: o trecho rígido não leva carga, o salto é entre as pontas
+                dir_, esq = d.valor("v", pontas[1], "dir"), d.valor("v", pontas[0], "esq")
+                vals.append((dir_ - esq) / gama_f)
+                continue
             dir_ = d.valor("v", cc + eps, "dir") if cc + eps <= d.x[-1] else 0.0
             esq = d.valor("v", cc - eps, "esq") if cc - eps >= d.x[0] else 0.0
             vals.append((dir_ - esq) / gama_f)
@@ -252,9 +276,10 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
         c.linhas.append(Linha(tqs.nome, vao, grupo, grandeza, un, t, e, txt_t, txt_e, sit, crit))
 
     for k, (vt, ve) in enumerate(zip(vaos_tqs, vaos_est), start=1):
-        a, b = _trecho_eixo(ve)
+        a, b = _trecho_eixo(ve, list(env.x) if env is not None else ())
         lin(k, "Geometria", "Vão (eixo a eixo)", "m", vt.comprimento, b - a,
-            crit="TQS entre eixos efetivos de apoio (DEPEV); Estructo entre eixos dos apoios")
+            crit="TQS entre eixos efetivos de apoio (DEPEV); Estructo entre eixos dos apoios ou, com o trecho rígido "
+                 "da viga no pilar, entre as pontas dele")
         bh = ent.secao(0.5 * (a + b))
         lin(k, "Geometria", "b × h", "m", None, None, txt_t=f"{vt.b:.2f} × {vt.h:.2f}",
             txt_e=f"{bh[0]:.2f} × {bh[1]:.2f}")

@@ -234,6 +234,8 @@ def test_fsd_desconta_o_cortante_das_vigas_no_no_do_pilar():
     pela soma direta das reações."""
     from estructo.analitico import combinacoes as cmb
     proj, ed, tipo = caso(carga=2.0)
+    # a barra da viga chega ao nó do pilar (sem o trecho rígido da K.3d5k, que tem o próprio teste abaixo)
+    proj.criterios.append(Criterio("grelha_trecho_rigido_vigas", 0.0, "edifício", ed.id))
     tipo.vigas.append(el.Viga(*VIGA_X[:1], b=0.20, h=0.50, pontos=VIGA_X[1]))
     p5 = next(p for p in ed.pilares if p.nome == "P5")
     p5.puncao_obrigatoria = True

@@ -248,6 +248,15 @@ class VisualizadorBloco(QWidget):
         esq.addWidget(self.tab_cmp_reacoes, 1)
         dir_.addWidget(QLabel("<b>Armadura inferior principal, só com as cargas dos pilares (cm²)</b>"))
         dir_.addWidget(self.tab_cmp_as, 1)
+        # Q.5h3: o CSFM 2D leva alguns segundos (busca em As): só calcula quando pedido
+        self.botao_csfm = QPushButton("Calcular CSFM 2D")
+        self.botao_csfm.setObjectName("botaoCsfm2d")
+        self.botao_csfm.setToolTip("Campos de tensão compatíveis (Kaufmann et al. 2020) na seção pelo eixo das 2 "
+                                   "estacas: a As que leva a carga de cálculo e o λu com a As do B1 e do B3")
+        self.botao_csfm.clicked.connect(self._calcular_csfm)
+        self.botao_csfm.setEnabled(False)
+        self._contexto_csfm = None
+        dir_.addWidget(self.botao_csfm, 0, Qt.AlignmentFlag.AlignLeft)
         dir_.addWidget(self.notas_cmp)
         cl.addLayout(esq, 3)
         cl.addLayout(dir_, 2)
@@ -343,6 +352,8 @@ class VisualizadorBloco(QWidget):
             self.tab_cmp_reacoes.setRowCount(0)
             self.tab_cmp_as.setRowCount(0)
             self.notas_cmp.setText("")
+            self.botao_csfm.setEnabled(False)
+            self._contexto_csfm = None
             return
         self.atualizar()
 
@@ -749,6 +760,8 @@ class VisualizadorBloco(QWidget):
         except (cmp.rc.ForaDoDominio, ValueError, RuntimeError) as erro:
             fa, fb = (cmp.ArmaduraMetodo(n, None, None, str(erro)) for n in ("Fusco A", "Fusco B"))
         self.armaduras = (*self.armaduras, b1, fa, fb)
+        self._contexto_csfm = (so_pilares, crit.d_linha(self.bloco))
+        self.botao_csfm.setEnabled(len(self.bloco.estacas) == 2)
         linhas = linhas_quadro(self.quadro)
         t = self.tab_cmp_reacoes
         t.setRowCount(len(linhas))
@@ -758,6 +771,17 @@ class VisualizadorBloco(QWidget):
                 if j > 0:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(k, j, item)
+        self._preencher_tabela_armaduras()
+        notas = [f"{nome}: {m}" for nome, m in self.quadro.motivos.items()] + list(self.quadro.avisos)
+        if self.reacoes_bt is None:
+            notas.insert(0, "As reações do método escolhido falharam: o B2 usa o R2 interno do CEB-70 (base diferente).")
+        if c.finalidade != cg.ELU:
+            notas.insert(0, "Combinação de serviço: as armaduras dimensionam com as combinações ELU.")
+        notas.append(f"Método das reações escolhido: {METODOS[self.metodo.currentIndex()][0]}. O quadro só compara: "
+                     "a reação e a armadura de projeto continuam as do critério.")
+        self.notas_cmp.setText("\n".join(notas))
+
+    def _preencher_tabela_armaduras(self) -> None:
         t = self.tab_cmp_as
         t.setRowCount(len(self.armaduras))
         for k, a in enumerate(self.armaduras):
@@ -771,14 +795,24 @@ class VisualizadorBloco(QWidget):
                 if j == 3:
                     item.setToolTip(obs)
                 t.setItem(k, j, item)
-        notas = [f"{nome}: {m}" for nome, m in self.quadro.motivos.items()] + list(self.quadro.avisos)
-        if self.reacoes_bt is None:
-            notas.insert(0, "As reações do método escolhido falharam: o B2 usa o R2 interno do CEB-70 (base diferente).")
-        if c.finalidade != cg.ELU:
-            notas.insert(0, "Combinação de serviço: as armaduras dimensionam com as combinações ELU.")
-        notas.append(f"Método das reações escolhido: {METODOS[self.metodo.currentIndex()][0]}. O quadro só compara: "
-                     "a reação e a armadura de projeto continuam as do critério.")
-        self.notas_cmp.setText("\n".join(notas))
+
+    def _calcular_csfm(self) -> None:
+        """Q.5h3: acrescenta (ou troca) a linha do CSFM 2D no quadro de armaduras."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QApplication
+        if self._contexto_csfm is None:
+            return
+        so_pilares, dl = self._contexto_csfm
+        refs = tuple(a for a in self.armaduras if a.metodo.startswith(("B1", "B3")))
+        QApplication.setOverrideCursor(QCursor(Qt.CursorShape.WaitCursor))
+        try:
+            linha = cmp.armadura_csfm(self.bloco, so_pilares, self.reacoes_bt, dl, referencias=refs)
+        except (cmp.rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+            linha = cmp.ArmaduraMetodo(cmp.NOME_CSFM, None, None, str(erro))
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.armaduras = tuple(a for a in self.armaduras if a.metodo != cmp.NOME_CSFM) + (linha,)
+        self._preencher_tabela_armaduras()
 
     def _preencher_barras(self) -> None:
         t = self.tab_barras

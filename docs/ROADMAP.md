@@ -343,7 +343,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     conferida junto com a K.3d5c e a K.3d5e em 30/11/2026 (L.10n4, L.10n5 e os testes da grelha passam)
   - [x] K.3d5g Linha sobre a face do pilar de borda apoia nele, como o .GRE do Piso 1 (D-1074). Feito em 30/11/2026:
     lance 1 do P3 e do P13 de 0,65 para 1,1 do |M| do TQS (topo 9,6 e 9,5 contra 8,6 e 8,5)
-  - [ ] K.3d5h FZ dos pilares internos do Piso 2 da R4 6 a 10 % abaixo do TQS (D-1072)
+  - [x] K.3d5h FZ dos pilares internos do Piso 2 da R4 6 a 10 % abaixo do TQS (D-1072). Feito em 30/11/2026 (D-1076):
+    a causa é a carga, não a rigidez. O TQS reparte as cargas de área pela largura das seções, que em volta do capitel
+    se sobrepõem (erro conhecido do TQS, Eng. Rodrigo). Critério de validação `grelha_carga_capitel_tqs` (0 no projeto):
+    G do P7/P8/P9 72,5/66,6/69,2 kN contra 75,4/63,8/70,9 do TQS (antes 64,3/59,4/61,2)
+  - [ ] K.3d5i Pilares de canto e de borda do Piso 2 da R4 com FZ acima do TQS (G: P1 7,2 contra 6,0; P2 21,0 contra
+    17,3): no .GRE as faixas junto das vigas levam menos carga (seções estreitas) e o G11 do canto fica no eixo da viga
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)
@@ -1702,7 +1707,12 @@ Dúvidas D-200 a D-219.
   - [x] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
     (30/11: controle por deslocamento, kc2 da Fig. 3.1e (D-708 a) e TCM com ρef pela Fig. 3.3; 3 805 kN na malha de
     0,20 m e 3 555 kN na de 0,10 m, a 5 %)
-  - [ ] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas), depois o 3D
+  - [x] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas): 2 estacas, um pilar
+    (qualquer forma, centrado ou não), botão «Calcular CSFM 2D», As necessária e λu com a As do B1 e do B3 (30/11)
+  - [x] Q.5h4 CSFM 3D: núcleo H8 (fissuras rotacionais em 3D, barras no espaço, D-711) e o bloco inteiro
+    (`csfm_bloco.modelo_3d`, qualquer número de estacas verticais, um pilar de qualquer forma), com a busca da As (30/11)
+  - [ ] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
+    proporcional), ρef automático pela Fig. 3.3; comparar com ensaios de blocos de 2, 3 e 4 estacas
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)

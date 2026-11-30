@@ -104,6 +104,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_comprimento_plastificado_trelicada", "grelha_trelicada_transversais",
                                           "grelha_espacamento_trelicada",   # S.5a, S.5d3
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
+                                          "grelha_carga_capitel_tqs",   # D-1076
                                           "grelha_barra_maxima",   # K.3d6a
                                           "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
                                           "grelha_distancia_face_viga",   # S.5d2

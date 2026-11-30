@@ -230,6 +230,8 @@ class Modelo:
         if self.cargas is None:
             self.cargas = np.zeros(2 * self.n_nos)
 
+    ndim = 2
+
     @property
     def n_nos(self) -> int:
         return len(self.xs) * len(self.ys)
@@ -361,6 +363,184 @@ def _montar(m: Modelo):
     return elems, segs
 
 
+# ------------------------------------------------------------------------------------------------ Q.5h4: 3D
+@dataclass
+class Modelo3D:
+    """Malha estruturada de hexaedros H8 (linhas xs, ys, zs); `ativo[i, j, k]` e `material[i, j, k]` como no 2D
+    (0 = concreto, 1 = placa de aço elástica). As barras são retas no espaço (`Barra` com pontos (x, y, z))."""
+    xs: np.ndarray
+    ys: np.ndarray
+    zs: np.ndarray
+    concreto: Concreto
+    aco: Aco
+    ativo: np.ndarray | None = None
+    material: np.ndarray | None = None
+    barras: list[Barra] = field(default_factory=list)
+    E_placa: float = 210000.0       # MPa
+    fixos: dict[int, float] = field(default_factory=dict)
+    cargas: np.ndarray | None = None
+
+    ndim = 3
+
+    def __post_init__(self):
+        self.xs, self.ys, self.zs = (np.asarray(v, float) for v in (self.xs, self.ys, self.zs))
+        forma = (len(self.xs) - 1, len(self.ys) - 1, len(self.zs) - 1)
+        if self.ativo is None:
+            self.ativo = np.ones(forma, bool)
+        if self.material is None:
+            self.material = np.zeros(forma, int)
+        if self.cargas is None:
+            self.cargas = np.zeros(3 * self.n_nos)
+
+    @property
+    def n_nos(self) -> int:
+        return len(self.xs) * len(self.ys) * len(self.zs)
+
+    def no(self, i: int, j: int, k: int) -> int:
+        return (i * len(self.ys) + j) * len(self.zs) + k
+
+    def coord(self, n: int) -> tuple[float, float, float]:
+        nz, ny = len(self.zs), len(self.ys)
+        return float(self.xs[n // (ny * nz)]), float(self.ys[(n // nz) % ny]), float(self.zs[n % nz])
+
+    def no_mais_proximo(self, x: float, y: float, z: float) -> int:
+        return self.no(int(np.argmin(abs(self.xs - x))), int(np.argmin(abs(self.ys - y))),
+                       int(np.argmin(abs(self.zs - z))))
+
+    def nos_na_caixa(self, p0, p1, tol=1e-9) -> list[int]:
+        """Nós da malha dentro da caixa de cantos p0 e p1 (inclusive as faces)."""
+        dentro = [np.nonzero((a >= min(u, v) - tol) & (a <= max(u, v) + tol))[0]
+                  for a, u, v in zip((self.xs, self.ys, self.zs), p0, p1)]
+        return [self.no(i, j, k) for i in dentro[0] for j in dentro[1] for k in dentro[2]]
+
+
+_H8 = np.array([(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)],
+               float)
+
+
+def _dN3(xi, eta, ze):
+    """Derivadas das funções de forma do H8 em (ξ, η, ζ): matriz 3 × 8."""
+    a = _H8
+    return np.array([a[:, 0] * (1 + a[:, 1] * eta) * (1 + a[:, 2] * ze),
+                     a[:, 1] * (1 + a[:, 0] * xi) * (1 + a[:, 2] * ze),
+                     a[:, 2] * (1 + a[:, 0] * xi) * (1 + a[:, 1] * eta)]) / 8
+
+
+def _nos_h8(m: Modelo3D, i, j, k):
+    return [m.no(i + (1 if a > 0 else 0), j + (1 if b > 0 else 0), k + (1 if c_ > 0 else 0)) for a, b, c_ in _H8]
+
+
+def _montar_3d(m: Modelo3D):
+    """Elementos H8 (2 × 2 × 2 pontos de Gauss; ε = (εx, εy, εz, γyz, γxz, γxy)) e segmentos das barras embutidas,
+    cortados nos planos da malha, com 2 pontos de Gauss por segmento (aderência perfeita, como o 2D)."""
+    elems: list[_Elem] = []
+    for i, j, k in zip(*np.nonzero(m.ativo)):
+        a, b, c_ = m.xs[i + 1] - m.xs[i], m.ys[j + 1] - m.ys[j], m.zs[k + 1] - m.zs[k]
+        Bs, w = [], []
+        for xi in _G:
+            for et in _G:
+                for ze in _G:
+                    d = _dN3(xi, et, ze) * np.array([[2 / a], [2 / b], [2 / c_]])
+                    B = np.zeros((6, 24))
+                    B[0, 0::3], B[1, 1::3], B[2, 2::3] = d[0], d[1], d[2]
+                    B[3, 1::3], B[3, 2::3] = d[2], d[1]
+                    B[4, 0::3], B[4, 2::3] = d[2], d[0]
+                    B[5, 0::3], B[5, 1::3] = d[1], d[0]
+                    Bs.append(B)
+                    w.append(a * b * c_ / 8)
+        nos = _nos_h8(m, i, j, k)
+        gl = np.array([[3 * n, 3 * n + 1, 3 * n + 2] for n in nos]).ravel()
+        elems.append(_Elem(gl, Bs, w, bool(m.material[i, j, k] == 1)))
+    segs: list[_Seg] = []
+    for bar in m.barras:
+        p0, p1 = np.array(bar.p0, float), np.array(bar.p1, float)
+        L = float(np.linalg.norm(p1 - p0))
+        tvec = (p1 - p0) / L
+        cortes = {0.0, 1.0}
+        for arr, kk in ((m.xs, 0), (m.ys, 1), (m.zs, 2)):
+            if abs(p1[kk] - p0[kk]) > 1e-12:
+                for cc in arr:
+                    t_ = (cc - p0[kk]) / (p1[kk] - p0[kk])
+                    if 0.0 < t_ < 1.0:
+                        cortes.add(float(t_))
+        cortes = sorted(cortes)
+        for s0, s1 in zip(cortes[:-1], cortes[1:]):
+            if s1 - s0 < 1e-9:
+                continue
+            mid = p0 + (p1 - p0) * (s0 + s1) / 2
+            idx = [int(np.clip(np.searchsorted(arr, mid[kk]) - 1, 0, len(arr) - 2))
+                   for kk, arr in enumerate((m.xs, m.ys, m.zs))]
+            i, j, k = idx
+            if not m.ativo[i, j, k]:
+                raise ValueError(f"barra fora do concreto em ({mid[0]:.3f}, {mid[1]:.3f}, {mid[2]:.3f})")
+            lados = np.array([m.xs[i + 1] - m.xs[i], m.ys[j + 1] - m.ys[j], m.zs[k + 1] - m.zs[k]])
+            orig = np.array([m.xs[i], m.ys[j], m.zs[k]])
+            bs, ws = [], []
+            lseg = (s1 - s0) * L
+            for g in _G:
+                pt = p0 + (p1 - p0) * ((s0 + s1) / 2 + g * (s1 - s0) / 2)
+                nat = 2 * (pt - orig) / lados - 1
+                d = _dN3(*nat) * (2 / lados)[:, None]          # ∂N/∂x, ∂N/∂y, ∂N/∂z (3 × 8)
+                dt = tvec @ d                                  # derivada ao longo da barra
+                bvec = np.zeros(24)
+                for kk in range(3):
+                    bvec[kk::3] = tvec[kk] * dt
+                bs.append(bvec)
+                ws.append(lseg / 2)
+            nos = _nos_h8(m, i, j, k)
+            gl = np.array([[3 * n, 3 * n + 1, 3 * n + 2] for n in nos]).ravel()
+            segs.append(_Seg(gl, bs, ws, bar))
+    return elems, segs
+
+
+def _concreto_vet_3d(eps: np.ndarray, c: Concreto, Ec: float):
+    """3D da lei do 2D (`_concreto_vet`): direções principais de ε (fissuras rotacionais); a tração principal não
+    resiste (σ = 0); cada compressão principal pela parábola-retângulo com o kc2 da maior tração principal ε1 (Fig.
+    3.1e; o livro só traz o 2D, a extensão ao 3D é a hipótese desta fatia, D-711); matriz secante nas direções
+    principais (módulos σi/εi e (σi − σj)/(2(εi − εj))) girada para x, y, z, com o piso RIGIDEZ_MIN·Ec."""
+    n = len(eps)
+    E = np.empty((n, 3, 3))
+    E[:, 0, 0], E[:, 1, 1], E[:, 2, 2] = eps[:, 0], eps[:, 1], eps[:, 2]
+    E[:, 1, 2] = E[:, 2, 1] = eps[:, 3] / 2
+    E[:, 0, 2] = E[:, 2, 0] = eps[:, 4] / 2
+    E[:, 0, 1] = E[:, 1, 0] = eps[:, 5] / 2
+    ev, Q = np.linalg.eigh(E)                           # ε principais em ordem crescente; colunas de Q
+    e1 = np.maximum(ev[:, 2], 0.0)                      # maior tração principal
+    s_c, k = _tensao_concreto_vet(c, -ev, np.repeat(e1[:, None], 3, axis=1))
+    sp = np.where(ev < 0.0, -s_c, 0.0)                  # σ principais (MPa), tração = 0
+    k = k[:, 0]
+    er = RIGIDEZ_MIN * Ec
+    with np.errstate(divide="ignore", invalid="ignore"):
+        Ei = np.where(np.abs(ev) > 1e-14, sp / ev, np.where(ev <= 0.0, Ec, er))
+    Ei = np.maximum(Ei, er)
+    pares = ((1, 2), (0, 2), (0, 1))                    # γ23, γ13, γ12 (ordem de Voigt yz, xz, xy)
+    G = np.empty((n, 3))
+    for q, (a, b) in enumerate(pares):
+        de = ev[:, a] - ev[:, b]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            G[:, q] = np.where(np.abs(de) > 1e-14, (sp[:, a] - sp[:, b]) / (2 * de),
+                               0.5 * np.minimum(Ei[:, a], Ei[:, b]))
+    G = np.maximum(G, er)
+    # T: ε' (Voigt, γ de engenharia) = T·ε, com ε'_ij = Σ Q_ai Q_bj ε_ab
+    T = np.empty((n, 6, 6))
+    for r in range(3):
+        q = Q[:, :, r]
+        T[:, r] = np.stack([q[:, 0] ** 2, q[:, 1] ** 2, q[:, 2] ** 2, q[:, 1] * q[:, 2], q[:, 0] * q[:, 2],
+                            q[:, 0] * q[:, 1]], axis=1)
+    for r, (a, b) in enumerate(pares):
+        qa, qb = Q[:, :, a], Q[:, :, b]
+        T[:, 3 + r] = np.stack([2 * qa[:, 0] * qb[:, 0], 2 * qa[:, 1] * qb[:, 1], 2 * qa[:, 2] * qb[:, 2],
+                                qa[:, 1] * qb[:, 2] + qa[:, 2] * qb[:, 1], qa[:, 0] * qb[:, 2] + qa[:, 2] * qb[:, 0],
+                                qa[:, 0] * qb[:, 1] + qa[:, 1] * qb[:, 0]], axis=1)
+    Dp = np.zeros((n, 6, 6))
+    for r in range(3):
+        Dp[:, r, r] = Ei[:, r]
+        Dp[:, 3 + r, 3 + r] = G[:, r]
+    D = T.transpose(0, 2, 1) @ Dp @ T
+    sig = np.einsum("nji,nj->ni", T[:, :3, :], sp)      # σ = Tᵀ·σ' (σ' só com as normais principais)
+    return sig, D, k
+
+
 def _tensao_concreto_vet(c: Concreto, eps3: np.ndarray, eps1: np.ndarray) -> np.ndarray:
     """Versão vetorizada de Concreto.tensao (mesma lei; kc2 da Fig. 3.1e digitalizada, D-708 a)."""
     k = _kc2_vet(eps1)
@@ -456,30 +636,37 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     Separa o colapso (a reação cai depois do pico) da falha de convergência do controle de carga. Para quando a reação
     cai abaixo de 85 % do pico por QUEDA_PASSOS passos seguidos (a queda da
     primeira fissuração se recupera) ou o passo fica menor que `precisao`."""
-    elems, segs = _montar(m)
-    ndof = 2 * m.n_nos
+    elems, segs = _montar(m) if m.ndim == 2 else _montar_3d(m)
+    ndof = m.ndim * m.n_nos
     c, aco = m.concreto, m.aco
     Ec, fct = c.E, c.fct
     # pontos de Gauss do concreto
     con = [e for e in elems if not e.placa]
-    Bc = np.array([B for e in con for B in e.Bs]).reshape(-1, 3, 8)
+    ns, ne = (3, 8) if m.ndim == 2 else (6, 24)          # componentes de ε e gl por elemento (Q4 ou H8)
+    npg = 4 if m.ndim == 2 else 8                       # pontos de Gauss por elemento
+    Bc = np.array([B for e in con for B in e.Bs]).reshape(-1, ns, ne)
     wc = 1000.0 * np.array([w for e in con for w in e.w])          # MPa·m³ → kN·m
-    glc = np.repeat(np.array([e.gl for e in con]).reshape(-1, 8), 4, axis=0)
-    # placas elásticas (ν = 0,3): rigidez constante
+    glc = np.repeat(np.array([e.gl for e in con]).reshape(-1, ne), npg, axis=0)
+    concreto_vet = _concreto_vet if m.ndim == 2 else _concreto_vet_3d
+    # placas elásticas (ν = 0,3): rigidez constante (estado plano de tensão no 2D; isótropo no 3D)
     nu = 0.3
-    Dpl = m.E_placa / (1 - nu * nu) * np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]])
+    if m.ndim == 2:
+        Dpl = m.E_placa / (1 - nu * nu) * np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]])
+    else:
+        lm, mu = m.E_placa * nu / ((1 + nu) * (1 - 2 * nu)), m.E_placa / (2 * (1 + nu))
+        Dpl = np.diag([2 * mu] * 3 + [mu] * 3) + np.pad(np.full((3, 3), lm), ((0, 3), (0, 3)))
     rp, cp, vp = [], [], []
     for e in elems:
         if e.placa:
             Ke = sum(1000.0 * w * (B.T @ Dpl @ B) for B, w in zip(e.Bs, e.w))
-            rp.append(np.repeat(e.gl, 8)); cp.append(np.tile(e.gl, 8)); vp.append(Ke.ravel())
+            rp.append(np.repeat(e.gl, ne)); cp.append(np.tile(e.gl, ne)); vp.append(Ke.ravel())
     Kpl = (coo_matrix((np.concatenate(vp), (np.concatenate(rp), np.concatenate(cp))), shape=(ndof, ndof)).tocsr()
            if vp else coo_matrix((ndof, ndof)).tocsr())
     # pontos das barras
     rcr = rho_cr(fct, aco.fyd, aco.Es / Ec)
-    bb = np.array([b for s in segs for b in s.b]).reshape(-1, 8)
+    bb = np.array([b for s in segs for b in s.b]).reshape(-1, ne)
     wb = 1000.0 * np.array([s.barra.As * w for s in segs for w in s.w])
-    glb = np.array([s.gl for s in segs for _ in s.b]).reshape(-1, 8)
+    glb = np.array([s.gl for s in segs for _ in s.b]).reshape(-1, ne)
     phib = np.array([s.barra.phi for s in segs for _ in s.b])
     rhob = np.array([s.barra.rho_ef if s.barra.rho_ef is not None else 0.0 for s in segs for _ in s.b])
     tcmb = rhob >= rcr
@@ -502,22 +689,28 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     for g, v in impostos.items():
         u_imp[g] = v
     F = m.cargas
-    rc = np.repeat(glc, 8, axis=1).ravel()
-    cc = np.tile(glc, (1, 8)).ravel()
-    rb = np.repeat(glb, 8, axis=1).ravel()
-    cb = np.tile(glb, (1, 8)).ravel()
+    # padrão da matriz montado uma vez: a rigidez de cada ponto de Gauss soma no seu elemento e cada termo cai na
+    # posição fixa do CSR (np.bincount), sem reordenar a matriz a cada iteração
+    gle = glc[::npg]                                    # gl por elemento de concreto
+    linhas = np.concatenate([np.repeat(gle, ne, axis=1).ravel(), np.repeat(glb, ne, axis=1).ravel()])
+    colunas = np.concatenate([np.tile(gle, (1, ne)).ravel(), np.tile(glb, (1, ne)).ravel()])
+    chaves, pos = np.unique(linhas.astype(np.int64) * ndof + colunas, return_inverse=True)
+    cr, cc_ = np.divmod(chaves, ndof)
+    indptr = np.searchsorted(cr, np.arange(ndof + 1))
+    from scipy.sparse import csr_matrix
+    BcT = Bc.transpose(0, 2, 1)
 
     def estado(u):
         fint = Kpl @ u
         kmin = 1.0
-        vals, rows, cols = [], [], []
+        vals = []
         if len(Bc):
             eps = np.einsum("nij,nj->ni", Bc, u[glc])
-            sig, D, k = _concreto_vet(eps, c, Ec)
+            sig, D, k = concreto_vet(eps, c, Ec)
             kmin = float(k.min())
             np.add.at(fint, glc, wc[:, None] * np.einsum("nji,nj->ni", Bc, sig))
-            Kg = wc[:, None, None] * np.einsum("nji,njk,nkl->nil", Bc, D, Bc)
-            vals.append(Kg.ravel()); rows.append(rc); cols.append(cc)
+            Kg = (wc[:, None, None] * BcT) @ D @ Bc
+            vals.append(Kg.reshape(-1, npg, ne, ne).sum(axis=1).ravel())
         if len(bb):
             eb = np.einsum("nj,nj->n", bb, u[glb])
             sb = _tensao_barras_vet(eb, aco, fct, Ec, phib, rhob, tcmb)
@@ -526,10 +719,11 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
                    - _tensao_barras_vet(eb - dlt, aco, fct, Ec, phib, rhob, tcmb)) / (2 * dlt)   # não converge)
             Es_ = np.maximum(Es_, 1e-4 * aco.Es)
             np.add.at(fint, glb, (wb * sb)[:, None] * bb)
-            Kb = (wb * Es_)[:, None, None] * np.einsum("ni,nj->nij", bb, bb)
-            vals.append(Kb.ravel()); rows.append(rb); cols.append(cb)
-        K = Kpl + coo_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
-                             shape=(ndof, ndof)).tocsr()
+            Kb = (wb * Es_)[:, None, None] * (bb[:, :, None] * bb[:, None, :])
+            vals.append(Kb.ravel())
+        assert sum(len(v) for v in vals) == len(pos)    # os termos seguem o padrão montado
+        dados = np.bincount(pos, weights=np.concatenate(vals), minlength=len(chaves)) if vals else np.zeros(0)
+        K = Kpl + csr_matrix((dados, cc_, indptr), shape=(ndof, ndof))
         return K, fint, kmin
 
     def equilibrar(lam, u0):

@@ -10,6 +10,8 @@ conferência, fora do repositório), em cm:
   polilinha fechada de 5) e o título na camada «73» (nível do `LAYERST.DAT` da fôrma; FOR0002 do edifício de
   conferência);
 - T.4c: eixos de locação: EIXOS (linha) e TITEIXOS (nome junto de uma ponta);
+- T.4e: faces das vigas: VIGAS (polilinhas de 2 pontos, interrompidas nos pilares; FOR0014 do CalcPunc); bordas livres
+  das lajes: 237; furos: BURACO. Cada linha de um lado precisa de linha paralela do outro a até a tolerância;
 - T.4c: cotas: COTAS. Cada cota é escrita em ordem: linha de cota, chamadas, traços, o TEXT do valor (rotação = direção
   da medida) e dois LINE de comprimento zero, os pontos medidos. A cota só é usada se o valor escrito for a distância
   entre os dois pontos na direção do texto (até 0,5 mm: o TQS escreve com uma casa em cm); 39/39 no FOR0002.
@@ -33,6 +35,7 @@ DISTANCIA_PAREAMENTO = 0.50     # m: centro de um contorno diferente que ainda �
 CM = 0.01
 CAMADA_TITULO_SAPATA = "73"     # T.4b: o título da sapata na fôrma do TQS (FOR0002 do edifício de conferência)
 DISTANCIA_TITULO_SAPATA = 1.0   # m: o título fica fora da base, junto de um canto (até 30 cm no FOR0002)
+DISTANCIA_DESNIVEL_LAJE = 1.50    # m: o desnível («-17») abaixo do nome da laje (55 cm no FOR0004, 1,07 m no FOR0006)
 DISTANCIA_ESPESSURA_LAJE = 0.50   # m: «h=14» logo abaixo do nome da laje (20 cm no FOR0014)
 TOLERANCIA_TEXTO_COTA = 0.0005  # m: o valor da cota escrito com uma casa em cm
 TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direção da cota
@@ -66,6 +69,8 @@ class FormasTQS:
     cotas_ilegiveis: tuple[str, ...] = ()                                 # T.4c: texto ≠ medida, ou sem os pontos
     insercoes: tuple[Ponto, ...] = ()                                     # T.4c: INSPIL (ponto de inserção), m
     linhas: tuple[Segmento, ...] = ()           # T.4c: faces das vigas (VIGAS), bordas (237) e furos (BURACO), m
+    faces_vigas: tuple[Segmento, ...] = ()      # T.4e: só as faces das vigas (VIGAS), m
+    bordas: tuple[Segmento, ...] = ()           # T.4e: só as bordas livres das lajes (237), m
 
 
 @dataclass(frozen=True)
@@ -85,87 +90,125 @@ class ConferenciaForma:
     notas: list[str] = field(default_factory=list)
 
 
-def ler_formas(caminho: str | Path) -> FormasTQS:
+@dataclass(frozen=True)
+class EntidadeForma:
+    """Entidade da fôrma do TQS, igual para o DXF e para o DWG nativo (T.4g): camada pelo nome, coordenadas em cm."""
+    camada: str
+    tipo: str                                     # "LINE", "POLYLINE", "CIRCLE", "TEXT"
+    pontos: tuple[tuple[float, float], ...] = ()  # LINE: início e fim; POLYLINE: vértices; CIRCLE/TEXT: centro/inserção
+    fechada: bool = False
+    raio: float = 0.0
+    texto: str = ""                               # TEXT, já sem os códigos «%%c» (vira «Ø», como no Estructo)
+    rotacao: float = 0.0                          # graus
+
+
+def _entidades_dxf(caminho) -> list[EntidadeForma]:
     import ezdxf
     doc = ezdxf.readfile(str(caminho))
+    saida = []
+    for e in doc.modelspace():
+        camada, tipo = e.dxf.layer.upper(), e.dxftype()
+        if tipo == "LINE":
+            saida.append(EntidadeForma(camada, tipo, ((e.dxf.start[0], e.dxf.start[1]), (e.dxf.end[0], e.dxf.end[1]))))
+        elif tipo in ("POLYLINE", "LWPOLYLINE"):
+            pts = e.points() if tipo == "LWPOLYLINE" else (v.dxf.location for v in e.vertices)
+            saida.append(EntidadeForma(camada, "POLYLINE", tuple((q[0], q[1]) for q in pts), bool(e.is_closed)))
+        elif tipo == "CIRCLE":
+            c = e.dxf.center
+            saida.append(EntidadeForma(camada, tipo, ((c[0], c[1]),), raio=e.dxf.radius))
+        elif tipo in ("TEXT", "MTEXT"):
+            p = e.dxf.insert
+            saida.append(EntidadeForma(camada, "TEXT", ((p[0], p[1]),), texto=e.plain_text().strip(),
+                                       rotacao=(e.dxf.rotation or 0.0) if tipo == "TEXT" else 0.0))
+    return saida
+
+
+def ler_formas(caminho: str | Path) -> FormasTQS:
+    """A fôrma do TQS pelo `FOR<nnnn>.DXF` ou, T.4g, direto do `FOR<nnnn>.DWG` nativo do TQS (`formas_dwg`)."""
+    if Path(caminho).suffix.upper() == ".DWG":
+        from estructo.tqs.formas_dwg import entidades_dwg
+        return formas_das_entidades(entidades_dwg(caminho))
+    return formas_das_entidades(_entidades_dxf(caminho))
+
+
+def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
-    cotas, ilegiveis, insercoes, outras = [], [], [], []
+    cotas, ilegiveis, insercoes, outras, faces_v, bordas = [], [], [], [], [], []
     cota_aberta, pontos_cota = None, []
 
-    def pontos_de(e, tipo):
-        return [(p[0] * CM, p[1] * CM) for p in (e.points() if tipo == "LWPOLYLINE" else
-                                                 (v.dxf.location for v in e.vertices))]
+    def em_m(pts):
+        return [(p[0] * CM, p[1] * CM) for p in pts]
 
-    for e in doc.modelspace():
-        camada = e.dxf.layer.upper()
-        tipo = e.dxftype()
-        if camada in CAMADAS_PILAR and tipo in ("POLYLINE", "LWPOLYLINE"):
-            pts = pontos_de(e, tipo)
+    for e in entidades:
+        camada, tipo = e.camada, e.tipo
+        if camada in CAMADAS_PILAR and tipo == "POLYLINE":
+            pts = em_m(e.pontos)
             if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
                 pts = pts[:-1]
             if len(pts) >= 3:
                 pilares.append((camada, tuple(pts)))
         elif camada in CAMADAS_PILAR and tipo == "CIRCLE":
-            c = e.dxf.center
-            circulos.append((camada, (c[0] * CM, c[1] * CM), e.dxf.radius * CM))
-        elif camada == "SAPATAS" and tipo in ("POLYLINE", "LWPOLYLINE", "LINE"):
-            pts = ([(e.dxf.start[0] * CM, e.dxf.start[1] * CM), (e.dxf.end[0] * CM, e.dxf.end[1] * CM)]
-                   if tipo == "LINE" else pontos_de(e, tipo))
-            if tipo != "LINE" and e.is_closed and len(pts) > 2:
+            c = e.pontos[0]
+            circulos.append((camada, (c[0] * CM, c[1] * CM), e.raio * CM))
+        elif camada == "SAPATAS" and tipo in ("POLYLINE", "LINE"):
+            pts = em_m(e.pontos)
+            if tipo != "LINE" and e.fechada and len(pts) > 2:
                 pts.append(pts[0])
             sapatas.extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
-        elif camada in CAMADAS_LINHAS and tipo in ("POLYLINE", "LWPOLYLINE", "LINE"):
-            pts = ([(e.dxf.start[0] * CM, e.dxf.start[1] * CM), (e.dxf.end[0] * CM, e.dxf.end[1] * CM)]
-                   if tipo == "LINE" else pontos_de(e, tipo))
-            if tipo != "LINE" and e.is_closed and len(pts) > 2:
+        elif camada in CAMADAS_LINHAS and tipo in ("POLYLINE", "LINE"):
+            pts = em_m(e.pontos)
+            if tipo != "LINE" and e.fechada and len(pts) > 2:
                 pts.append(pts[0])
-            outras.extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
+            novas = [(a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9]
+            outras.extend(novas)
+            if camada == "VIGAS":
+                faces_v.extend(novas)
+            elif camada == "237":
+                bordas.extend(novas)
         elif camada == "INSPIL" and tipo == "LINE":
-            insercoes.append((e.dxf.start[0] * CM, e.dxf.start[1] * CM))
+            insercoes.append(em_m(e.pontos[:1])[0])
         elif camada == "EIXOS" and tipo == "LINE":
-            linhas_eixo.append(((e.dxf.start[0] * CM, e.dxf.start[1] * CM), (e.dxf.end[0] * CM, e.dxf.end[1] * CM)))
+            linhas_eixo.append(tuple(em_m(e.pontos[:2])))
         elif camada == "COTAS" and tipo == "TEXT":
             if cota_aberta is not None:
-                ilegiveis.append(cota_aberta.dxf.text)
+                ilegiveis.append(cota_aberta.texto)
             cota_aberta, pontos_cota = e, []
         elif camada == "COTAS" and tipo == "LINE" and cota_aberta is not None \
-                and math.dist(e.dxf.start, e.dxf.end) <= 1e-9:
-            pontos_cota.append((e.dxf.start[0] * CM, e.dxf.start[1] * CM))
+                and math.dist(e.pontos[0], e.pontos[1]) <= 1e-9:
+            pontos_cota.append(em_m(e.pontos[:1])[0])
             if len(pontos_cota) == 2:
                 cota = _cota(cota_aberta, *pontos_cota)
                 if cota is None:
-                    ilegiveis.append(cota_aberta.dxf.text)
+                    ilegiveis.append(cota_aberta.texto)
                 else:
                     cotas.append(cota)
                 cota_aberta = None
-        if tipo in ("TEXT", "MTEXT") and camada in CAMADAS_TEXTO:
-            texto = e.plain_text().strip()          # «%%c30» do TEXT vira «Ø30», como no Estructo
-            p = e.dxf.insert
-            textos.setdefault(camada, []).append((texto, (p[0] * CM, p[1] * CM)))
+        if tipo == "TEXT" and camada in CAMADAS_TEXTO:
+            textos.setdefault(camada, []).append((e.texto, em_m(e.pontos[:1])[0]))
     if cota_aberta is not None:
-        ilegiveis.append(cota_aberta.dxf.text)
+        ilegiveis.append(cota_aberta.texto)
     eixos = []
     for linha in linhas_eixo:                        # o nome é o TITEIXOS mais perto de uma das pontas
         perto = sorted((min(math.dist(q, linha[0]), math.dist(q, linha[1])), t)
                        for t, q in textos.get("TITEIXOS", []))
         eixos.append((perto[0][1] if perto and perto[0][0] <= 1.0 else "", linha))
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
-                     tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras))
+                     tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas))
 
 
-def _cota(texto, a: Ponto, b: Ponto) -> CotaTQS | None:
+def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
     """A cota do TEXT e dos dois pontos medidos, se o valor escrito for a medida na direção do texto."""
     try:
-        valor = float(texto.dxf.text.strip().replace(",", ".")) * CM
+        valor = float(texto.texto.strip().replace(",", ".")) * CM
     except ValueError:
         return None
-    r = math.radians(texto.dxf.rotation or 0.0)
+    r = math.radians(texto.rotacao or 0.0)
     d = (math.cos(r), math.sin(r))
     medida = abs((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1])
     if abs(medida - valor) > TOLERANCIA_TEXTO_COTA:
         return None
-    p = texto.dxf.insert
-    return CotaTQS(texto.dxf.text.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM))
+    p = texto.pontos[0]
+    return CotaTQS(texto.texto.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM))
 
 
 def _mesmo_contorno(a, b, tol: float) -> bool:
@@ -193,8 +236,10 @@ def _desnivel_cm(texto: str) -> int | None:
 
 
 def _desniveis_da_viga(viga) -> set[int]:
-    """Desníveis da viga como a fôrma do TQS escreve (cm, positivo para cima): `dfs` e, na rampa, `dfs_fim`."""
-    return {round(-d * 100) for d in (viga.dfs, viga.dfs_fim) if d is not None}
+    """Desníveis da viga como a fôrma do TQS escreve (cm, positivo para cima): `dfs`, na rampa `dfs_fim` e o «dfs» de
+    cada trecho de `secoes_trecho` (D-798)."""
+    por_trecho = [t["dfs"] for t in (getattr(viga, "secoes_trecho", None) or []) if isinstance(t, dict) and "dfs" in t]
+    return {round(-d * 100) for d in (viga.dfs, viga.dfs_fim, *por_trecho) if d is not None}
 
 
 def _texto_desniveis(viga) -> str:
@@ -231,7 +276,9 @@ def conferir(edificio, pavimento_id: str, formas: FormasTQS, tol: float = TOLERA
     conf.conferidos["pilares"] = sum(f.tipo == "Pilar" for f in figs)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     conf.conferidos["vigas"] = sum(len(getattr(v, "pontos", []) or []) >= 2 for v in pav.vigas)
-    conf.conferidos["lajes"] = _lajes(figs, formas, titulos, saida)
+    conf.conferidos["faces de vigas"] = _faces_das_vigas(figs, formas, tol, titulos, saida)
+    conf.conferidos["bordas de lajes"] = _bordas_das_lajes(figs, formas, tol, titulos, saida)
+    conf.conferidos["lajes"] = _lajes(figs, formas, titulos, saida, edificio, pav)
     conf.conferidos["sapatas"] = _sapatas(pav, figs, formas, tol, saida)
     conf.conferidos["cotas"] = _cotas(edificio, pav, figs, formas, tol, saida, conf.notas)
     ids = {(titulos.get(f.nome, f.nome)): f.elemento_id for f in figs if f.nome}
@@ -352,18 +399,179 @@ def _pilares_e_vigas(edificio, pavimento_id, figs, formas: FormasTQS, tol, titul
     return saida
 
 
+# --- T.4e: faces e pontas das vigas ----------------------------------------------------------------------------
+def _arestas_da_figura(f) -> list[Segmento]:
+    """As linhas que a planta do Estructo desenha para a viga: `arestas` (sem as do encontro com a viga de mesmo
+    fundo, PLA-49) ou, sem elas, as arestas dos contornos."""
+    if f.arestas is not None:
+        return [(tuple(a), tuple(b)) for a, b in f.arestas if math.dist(a, b) > 1e-9]
+    saida = []
+    for c in f.contornos:
+        pts = [tuple(q) for q in c]
+        saida += [(a, b) for a, b in zip(pts, pts[1:] + pts[:1]) if math.dist(a, b) > 1e-9]
+    return saida
+
+
+def _trechos_descobertos(a: Ponto, b: Ponto, outras, tol: float) -> list[Segmento]:
+    """Os trechos de `a`–`b` que nenhuma linha de `outras` cobre: linha paralela (seno até `TOLERANCIA_PARALELO`) a
+    até `tol` da reta de `a`–`b`, projetada sobre ela; vãos de até `tol` entre as cobertas contam como cobertos."""
+    comp = math.dist(a, b)
+    u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+    cobertos = []
+    for c, d in outras:
+        lc = math.dist(c, d)
+        if lc <= 1e-9 or abs(u[0] * (d[1] - c[1]) - u[1] * (d[0] - c[0])) / lc > TOLERANCIA_PARALELO:
+            continue
+        if any(abs(u[0] * (q[1] - a[1]) - u[1] * (q[0] - a[0])) > tol for q in (c, d)):
+            continue
+        t0, t1 = sorted(u[0] * (q[0] - a[0]) + u[1] * (q[1] - a[1]) for q in (c, d))
+        if t1 > -tol and t0 < comp + tol:
+            cobertos.append((max(t0, 0.0), min(t1, comp)))
+    vaos, fim = [], 0.0
+    for t0, t1 in sorted(cobertos):
+        if t0 - fim > tol:
+            vaos.append((fim, t0))
+        fim = max(fim, t1)
+    if comp - fim > tol:
+        vaos.append((fim, comp))
+    return [((a[0] + u[0] * t0, a[1] + u[1] * t0), (a[0] + u[0] * t1, a[1] + u[1] * t1)) for t0, t1 in vaos]
+
+
+def _no_pilar(p: Ponto, q: Ponto, pilares, tol: float) -> bool:
+    """Trecho dentro de um contorno (pilar, viga) ou sobre a borda dele: a face de viga que o TQS desenha na camada
+    do pilar, ou a borda da laje escondida pela viga."""
+    from estructo.geometria import poligonos as pg
+    m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+    for c in pilares:
+        if pg.ponto_no_poligono(m, c) != pg.FORA or _distancia_polilinha(m, list(c) + [c[0]]) <= tol:
+            return True
+    return False
+
+
+def _faces_das_vigas(figs, formas: FormasTQS, tol, titulos, saida: list[Diferenca]) -> int:
+    """T.4e: as linhas das vigas da planta do Estructo × a camada VIGAS da fôrma do TQS, nos dois sentidos. Cada trecho
+    de mais de `tol` que só um dos dois desenha é uma diferença da viga mais próxima, com o comprimento: é assim que
+    aparece a ponta da viga que termina antes ou depois da do TQS (a viga do LDF que para no eixo da viga do canto, e o
+    TQS desenha até a face de fora dela). Trechos dentro ou sobre a face de um pilar não contam (o TQS desenha o
+    pilar por cima). Fôrma sem a camada VIGAS: nada a conferir (0)."""
+    vigas = [f for f in figs if f.tipo == "Viga"]
+    tqs = list(formas.faces_vigas)
+    if not vigas or not tqs:
+        return 0
+    pilares = [tuple(tuple(q) for q in c) for f in figs if f.tipo == "Pilar" for c in f.contornos]
+    nossas = [(f, s) for f in vigas for s in _arestas_da_figura(f)]
+    linhas_est = [s for _f, s in nossas]
+
+    def mais_perto(m):
+        return min(vigas, key=lambda f: min(pg_dist(m, c) for c in f.contornos)).nome
+
+    def pg_dist(m, c):
+        return _distancia_polilinha(m, [tuple(q) for q in c] + [tuple(c[0])])
+
+    def anotar(nome, p, q, so_no):
+        comp = math.dist(p, q) * 100
+        m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        outro = "TQS" if so_no == "Estructo" else "Estructo"
+        nome_tela = titulos.get(nome, nome)
+        saida.append(Diferenca("viga", nome_tela, f"{nome_tela}: {comp:.1f} cm de face da viga só no {so_no}, sem a "
+                               f"linha no {outro} (de ({p[0]:.3f}; {p[1]:.3f}) a ({q[0]:.3f}; {q[1]:.3f}) m; "
+                               f"tolerância provisória {tol * 1000:g} mm)", m))
+
+    for f, (a, b) in nossas:
+        for p, q in _trechos_descobertos(a, b, tqs, tol):
+            if not _no_pilar(p, q, pilares, tol):
+                anotar(f.nome, p, q, "Estructo")
+    for a, b in tqs:
+        for p, q in _trechos_descobertos(a, b, linhas_est, tol):
+            if not _no_pilar(p, q, pilares, tol):
+                anotar(mais_perto(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)), p, q, "TQS")
+    return len(vigas)
+
+
+def _bordas_das_lajes(figs, formas: FormasTQS, tol, titulos, saida: list[Diferenca]) -> int:
+    """T.4e: contorno das lajes. Só a borda livre aparece na fôrma (a que passa sob uma viga ou um pilar fica
+    escondida, e a divisa entre duas lajes sem viga não é desenhada; cada trecho conta pelo ponto do meio): cada trecho
+    do contorno da laje do Estructo fora das vigas e dos pilares tem de estar numa linha da camada 237 do TQS (ou numa face de viga, a laje que encosta na viga sem passar sob ela, ou no BURACO, o furo), e
+    cada linha 237 do TQS, fora das vigas e dos pilares, num contorno de laje do Estructo. Fôrma sem nenhuma linha
+    (VIGAS, 237, BURACO): nada a conferir (0)."""
+    lajes = [f for f in figs if f.tipo == "Laje" and f.contornos and not f.sem_contorno]
+    cobre = [tuple(tuple(q) for q in c) for f in figs if f.tipo in ("Pilar", "Viga") for c in f.contornos]
+    nossas = []
+    for f in lajes:
+        for c in (*f.contornos, *f.furos):
+            pts = [tuple(q) for q in c]
+            nossas += [(f, (a, b)) for a, b in zip(pts, pts[1:] + pts[:1]) if math.dist(a, b) > 1e-9]
+    referencia = list(formas.linhas)             # 237, faces das vigas e o BURACO (furo da laje)
+    if not lajes or not referencia:
+        return 0
+
+    def anotar(f, p, q, so_no):
+        comp = math.dist(p, q) * 100
+        m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        outro = "TQS" if so_no == "Estructo" else "Estructo"
+        nome = titulos.get(f.nome, f.nome) if f is not None else ""
+        saida.append(Diferenca("laje", nome, f"{nome + ': ' if nome else ''}{comp:.1f} cm de borda livre de laje só no "
+                               f"{so_no}, sem a linha no {outro} (de ({p[0]:.3f}; {p[1]:.3f}) a ({q[0]:.3f}; "
+                               f"{q[1]:.3f}) m; tolerância provisória {tol * 1000:g} mm)", m))
+
+    from estructo.geometria import poligonos as pg
+
+    def divisa(f, p, q):
+        m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        return any(g is not f and pg.ponto_no_poligono(m, c) == pg.BORDA for g in lajes for c in g.contornos)
+
+    for f, (a, b) in nossas:
+        for p, q in _trechos_descobertos(a, b, referencia, tol):
+            if not _no_pilar(p, q, cobre, tol) and not divisa(f, p, q):
+                anotar(f, p, q, "Estructo")
+    linhas_est = [s for _f, s in nossas]
+    for a, b in formas.bordas:
+        for p, q in _trechos_descobertos(a, b, linhas_est, tol):
+            if not _no_pilar(p, q, cobre, tol):
+                m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+                perto = min(lajes, key=lambda f: _distancia_polilinha(m, [tuple(x) for x in f.contornos[0]]
+                                                                      + [tuple(f.contornos[0][0])]))
+                anotar(perto, p, q, "TQS")
+    return len(lajes)
+
+
 # --- T.4b: lajes e sapatas -----------------------------------------------------------------------------------------
-def _lajes(figs, formas: FormasTQS, titulos, saida: list[Diferenca]) -> int:
+def _lajes(figs, formas: FormasTQS, titulos, saida: list[Diferenca], edificio=None, pav=None) -> int:
     """Nome e espessura de cada laje: o NOMELAJE do TQS é o título de uma laje do Estructo (pelo título do LDF), o
     «h=..» logo abaixo dele é a espessura dela, e o nome, se cair dentro de uma laje do Estructo, cai dentro dessa.
-    Laje do Estructo sem nome na fôrma do TQS também é diferença (só se a fôrma tiver nomes de laje)."""
+    Laje do Estructo sem nome na fôrma do TQS também é diferença (só se a fôrma tiver nomes de laje).
+    Desnível do topo («-17» abaixo do nome = 17 cm abaixo; `Laje.rebaixo` positivo para baixo): cada DIMLAJE numérico
+    é do nome mais próximo acima dele (até 30 cm para o lado e `DISTANCIA_DESNIVEL_LAJE` abaixo: no FOR0006 do
+    Guilherme-Anna o «-127» da L402 está 1,07 m abaixo); laje rebaixada no Estructo sem número na fôrma também sai.
+    Nome de escada lançada em qualquer planta do edifício não é diferença (a E1 do Térreo aparece também no Subsolo)."""
     from estructo.geometria import poligonos as pg
     lajes = [f for f in figs if f.tipo == "Laje"]
     por_nome = {titulos.get(f.nome, f.nome): f for f in lajes}
     nomes = formas.textos.get("NOMELAJE", [])
     dims = formas.textos.get("DIMLAJE", [])
-    for nome, p in nomes:
+    escadas = {x.nome for p in (edificio.pavimentos if edificio is not None else ()) for x in getattr(p, "escadas", [])}
+    modelo = {titulos.get(x.nome, x.nome): x for x in (pav.lajes if pav is not None else ())}
+    desniveis: dict[int, list[int]] = {}
+    for t, q in dims:
+        d = _desnivel_cm(t.replace(" ", ""))
+        acima = [(p[1] - q[1], k) for k, (_n, p) in enumerate(nomes)
+                 if d is not None and p[1] > q[1] and abs(p[0] - q[0]) <= 0.30 and p[1] - q[1] <= DISTANCIA_DESNIVEL_LAJE]
+        if acima:
+            desniveis.setdefault(min(acima)[1], []).append(d)
+    for k, (nome, p) in enumerate(nomes):
         f = por_nome.get(nome)
+        if f is None and nome in escadas:
+            continue
+        laje = modelo.get(nome)
+        if f is not None and laje is not None:
+            no_modelo = round(-float(getattr(laje, "rebaixo", 0.0) or 0.0) * 100)
+            no_tqs = desniveis.get(k, [])
+            if any(d != no_modelo for d in no_tqs):
+                saida.append(Diferenca("laje", nome, f"{nome}: desnível {no_modelo:g} cm no Estructo × "
+                                       f"{', '.join(f'{d:g}' for d in no_tqs)} cm no TQS", p))
+            elif not no_tqs and no_modelo != 0:
+                saida.append(Diferenca("laje", nome, f"{nome}: desnível {no_modelo:g} cm no Estructo sem indicação "
+                                       "na fôrma do TQS", p))
         if f is None:
             saida.append(Diferenca("laje", nome, f"{nome}: laje da fôrma do TQS que não está na planta do Estructo",
                                    p))
@@ -574,14 +782,16 @@ class PlantaConferida:
 
 def arquivo_de_formas(pasta_planta: Path) -> tuple[Path | None, list[str]]:
     """O `FOR<nnnn>.DXF` da planta (o TQS grava um por planta, com o número dela). Com mais de um, o de número
-    maior, com aviso."""
+    maior, com aviso. T.4g: sem DXF (o TQS com licença acadêmica não exporta), o `FOR<nnnn>.DWG` nativo do TQS."""
     import re
-    achados = sorted(f for f in pasta_planta.iterdir() if f.is_file() and re.fullmatch(r"FOR\d+\.DXF", f.name.upper()))
-    if not achados:
-        return None, []
-    avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em DXF; conferida a {achados[-1].name}"] \
-        if len(achados) > 1 else []
-    return achados[-1], avisos
+    for ext in ("DXF", "DWG"):
+        achados = sorted(f for f in pasta_planta.iterdir()
+                         if f.is_file() and re.fullmatch(rf"FOR\d+\.{ext}", f.name.upper()))
+        if achados:
+            avisos = [f"{pasta_planta.name}: {len(achados)} fôrmas em {ext}; conferida a {achados[-1].name}"] \
+                if len(achados) > 1 else []
+            return achados[-1], avisos
+    return None, []
 
 
 def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida], list[str]]:
@@ -603,7 +813,7 @@ def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida
         arq, mais = arquivo_de_formas(sub)
         avisos += mais
         if arq is None:
-            item.erro = "sem FOR<nnnn>.DXF na pasta da planta (exporte a fôrma em DXF no TQS)"
+            item.erro = "sem FOR<nnnn>.DXF nem FOR<nnnn>.DWG na pasta da planta"
             continue
         item.arquivo = arq.name
         titulos, ficticias = {}, set()
@@ -612,6 +822,9 @@ def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida
             if ldf is not None:
                 titulos, ficticias = nomes_na_forma(ler_ldf(ldf.read_bytes(), KN_POR_TF, tolerante=True))
             item.conferencia = conferir(edificio, pav.id, ler_formas(arq), titulos=titulos, ficticias=ficticias)
+            if arq.suffix.upper() == ".DWG":
+                item.conferencia.notas.append(f"{arq.name}: fôrma lida do DWG do TQS; as cotas (cotagem associativa "
+                                              "do TQS) não são lidas do DWG e ficam sem conferência")
         except (OSError, ValueError, ImportError) as erro:
             item.erro = f"{arq.name} não lido ({erro})"
         except Exception as erro:  # noqa: BLE001 - DXF corrompido do ezdxf: a planta fica sem conferência, as outras seguem

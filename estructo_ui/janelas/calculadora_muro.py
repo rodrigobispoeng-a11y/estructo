@@ -5,6 +5,9 @@
 verificações por etapa, hipóteses e avisos MUR), sobre o edifício provisório da calculadora. «Abrir no editor de
 armaduras» leva o arranjo calculado ao editor do muro (P.6c5), sem gravar nada no projeto. A tela não calcula: monta a
 entrada e converte unidades na borda (pressões na unidade do projeto; ângulos em graus na tela, rad no domínio).
+
+P.12b9: a seção «Fundação» escolhe a base direta ou as estacas em binário (tipo do FundaCalc, Ø, espaçamento, L e as
+capacidades admissíveis por estaca, informadas ou pela sondagem com o FundaCalc). Com estacas, σadm não entra.
 """
 from __future__ import annotations
 
@@ -17,13 +20,19 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.fundacoes.muros import calculadora as cm
+from estructo.fundacoes.estacas.fundacalc import parametros as pm
 from estructo.fundacoes.muros import estabilidade as es
+from estructo.modelo.muros import ALTURA_BLOCO_ESTACAS
 from estructo.modelo.empuxo import METODOS_EMPUXO
 from estructo.modelo.muros import SITUACOES_ETAPA, TIPOLOGIAS_MURO
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, secao_formulario)
 from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
+from estructo_ui.janelas.secao_esquematica_muro import SecaoEsquematicaMuro
+from estructo_ui.janelas.sondagem_isolada import TabelaSondagem
+
+FUNDACOES = ("Direta (base sobre o solo)", "Estacas em binário")
 
 NOTA = ("Os dados do cálculo são os da lateral, à esquerda. Mude-os lá e clique em Calcular (F5). O tooltip de cada "
         "linha traz a memória do motor (kN, m, kPa) e a fonte. Nada aqui entra no projeto.")
@@ -96,6 +105,55 @@ class CalculadoraMuro(QWidget):
         self.solo_frente = _numero(0.0, 15.0, 0.0, 2, "m")
         self.passivo = QCheckBox("Empuxo passivo à frente no deslizamento (reduzido por 2,0)")
 
+        # P.12b9: fundação direta ou estacas em binário (motor do MuroCalc; capacidade pela sondagem com o FundaCalc)
+        self.u_forca = un.unidade_de_apresentacao("forca")
+        e = cm.EstacasIsoladas()
+        self.fundacao = QComboBox()
+        self.fundacao.setObjectName("fundacaoMuro")
+        self.fundacao.addItems(FUNDACOES)
+        self.tipo_estaca = QComboBox()
+        for chave in cm.TIPOS_ESTACA:
+            self.tipo_estaca.addItem(pm.NOME_TIPO[chave], chave)
+        self.diametro_estaca = _numero(0.10, 1.5, e.diametro, 2, "m")
+        self.s_estaca = _numero(0.30, 10.0, e.espacamento, 2, "m")
+        self.s_estaca.setToolTip("Espaçamento das estacas ao longo do muro (as duas linhas iguais)")
+        self.L_estaca = _numero(1.0, 60.0, e.comprimento, 2, "m")
+        self.capacidade_estaca = QComboBox()
+        self.capacidade_estaca.addItems(cm.CAPACIDADES)
+        forca = lambda v: _numero(0.0, 1e5, un.de_interna(v, "forca", self.u_forca), 2, self.u_forca)  # noqa: E731
+        self.com_compressao = QCheckBox("Compressão admissível por estaca")
+        self.compressao = forca(300.0)
+        _opcional(self.com_compressao, self.compressao, True)
+        self.com_horizontal = QCheckBox("Horizontal admissível por estaca")
+        self.horizontal = forca(30.0)
+        _opcional(self.com_horizontal, self.horizontal, False)
+        self.arrasamento = _numero(0.0, 60.0, e.arrasamento, 2, "m")
+        self.arrasamento.setToolTip("Profundidade, na sondagem, do fundo da base (o topo da estaca)")
+        self.com_na_sond = QCheckBox("Nível d'água na sondagem")
+        self.na_sond = _numero(0.0, 80.0, 2.0, 2, "m")
+        _opcional(self.com_na_sond, self.na_sond, False)
+        self.sondagem = TabelaSondagem(e.camadas, e.spt)
+        self.sondagem.mudou.connect(self._entrada_mudou)
+        self.capacidade_txt = self._nota("")
+        self.capacidade_txt.setObjectName("capacidadeEstacaMuro")
+        self.sondagem_painel = QWidget()
+        sp = QVBoxLayout(self.sondagem_painel)
+        sp.setContentsMargins(0, 0, 0, 0)
+        sp.addWidget(secao_formulario("Sondagem (FundaCalc)", "≋", (
+            ("Arrasamento (fundo da base)", self.arrasamento), (None, self.com_na_sond),
+            ("Profundidade do NA", self.na_sond), (None, self.sondagem))))
+        self.estacas_painel = QWidget()
+        ep = QVBoxLayout(self.estacas_painel)
+        ep.setContentsMargins(0, 0, 0, 0)
+        ep.addWidget(secao_formulario("Estacas", "⦿", (
+            ("Tipo", self.tipo_estaca), ("Ø", self.diametro_estaca), ("Espaçamento s", self.s_estaca),
+            ("Comprimento L", self.L_estaca), ("Capacidade", self.capacidade_estaca), (None, self.com_compressao),
+            ("Compressão", self.compressao), (None, self.com_horizontal), ("Horizontal", self.horizontal),
+            (None, self.capacidade_txt))))
+        ep.addWidget(self.sondagem_painel)
+        self.fundacao.currentIndexChanged.connect(self._fundacao_mudou)
+        self.capacidade_estaca.currentIndexChanged.connect(self._fundacao_mudou)
+
         # P.12b7: etapas construtivas e camadas do aterro (célula vazia = herda / o critério)
         self.etapas = self._tabela("tabelaEtapasMuro", (
             "Etapa", "Aterro (m)", "q", "NA (m)", "Situação"))
@@ -122,6 +180,13 @@ class CalculadoraMuro(QWidget):
             "Solo de fundação": secao("Solo de fundação", "▤", (
                 ("σadm", self.sigma), ("φ' da base", self.phi_base), ("Solo à frente (do fundo)", self.solo_frente),
                 (None, self.passivo))),
+            "Fundação": secao("Fundação", "⦿", (
+                ("Tipo de fundação", self.fundacao), (None, self.estacas_painel),
+                (None, self._nota("Estacas: duas linhas a 0,10 m + Ø/2 das bordas da base, bloco sobre o binário "
+                                  "(motor do MuroCalc); σadm não entra. Pela sondagem, a compressão admissível é a "
+                                  "do FundaCalc (calculadora de estaca), com o topo da estaca no fundo da base; a "
+                                  "tração, a menor entre 70 % da compressão e a do FundaCalc. Ao ligar as estacas, h "
+                                  "menor que 40 cm passa a 40 cm (o bloco inicial do MuroCalc).")))),
             "Etapas construtivas": secao("Etapas construtivas", "⇡", (
                 (None, self.etapas), (None, self._botoes("etapa", self._linha_etapa, self.etapas)),
                 (None, self._nota(f"Aterro acima do topo da base; q em {self.u_pressao}; NA medido do fundo da base. "
@@ -166,7 +231,16 @@ class CalculadoraMuro(QWidget):
         self.lado.setContentsMargins(0, 0, 0, 0)
         self.lado.addWidget(self.estado)
         self.divisor = QSplitter()
-        self.divisor.addWidget(rolagem)
+        # P.12b9a (pedido do Eng. Rodrigo, RV-845): a seção esquemática cotada fica fixa em cima da lateral e se
+        # redesenha a cada dado; a cota do campo em edição fica destacada
+        self.esquema = SecaoEsquematicaMuro()
+        lateral = QWidget()
+        lc = QVBoxLayout(lateral)
+        lc.setContentsMargins(0, 0, 0, 0)
+        lc.setSpacing(8)
+        lc.addWidget(self.esquema)
+        lc.addWidget(rolagem, 1)
+        self.divisor.addWidget(lateral)
         self.divisor.addWidget(direita)
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([520, 1080])
@@ -194,7 +268,16 @@ class CalculadoraMuro(QWidget):
         for w in entrada.findChildren(QComboBox):
             w.currentIndexChanged.connect(self._entrada_mudou)
         self.nome.textEdited.connect(self._entrada_mudou)
+        self._campos_do_esquema = {
+            self.H: "altura", self.h: "altura_base", self.B: "largura_base", self.a: "ponta",
+            self.t_topo: "espessura_topo", self.t_base: "espessura_base", self.q: "q", self.na: "na",
+            self.com_na: "na", self.beta: "superficie", self.solo_frente: "frente", self.diametro_estaca: "estacas",
+            self.s_estaca: "estacas", self.L_estaca: "estacas", self.tipo_estaca: "estacas"}
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance().focusChanged.connect(self._foco_mudou)
+        self._fundacao_mudou()
         self.calcular()
+        self.atualizar_esquema()
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------- tabelas de etapas e camadas
@@ -303,7 +386,65 @@ class CalculadoraMuro(QWidget):
                 self._celula(self.camadas, i, 5)))
         return saida
 
+    @property
+    def com_estacas(self) -> bool:
+        return self.fundacao.currentIndex() == 1
+
+    def _fundacao_mudou(self, *_args) -> None:
+        estacas, sond = self.com_estacas, self.capacidade_estaca.currentText() == cm.CAPACIDADE_SONDAGEM
+        self.estacas_painel.setEnabled(estacas)
+        self.estacas_painel.setVisible(estacas)
+        self.sondagem_painel.setVisible(sond)
+        self.com_compressao.setEnabled(not sond)                 # pela sondagem a compressão é a do FundaCalc
+        self.compressao.setEnabled(not sond and self.com_compressao.isChecked())
+        self.sigma.setEnabled(not estacas)
+        if estacas and self.h.value() < ALTURA_BLOCO_ESTACAS - 1e-9:
+            self.h.setValue(ALTURA_BLOCO_ESTACAS)          # o bloco do MuroCalc começa com 40 cm (D-148 do app)
+
+    def _estacas(self) -> cm.EstacasIsoladas | None:
+        if not self.com_estacas:
+            return None
+        f = lambda w: un.para_interna(w.value(), "forca", self.u_forca)      # noqa: E731
+        camadas, spt = self.sondagem.dados()
+        return cm.EstacasIsoladas(
+            tipo=self.tipo_estaca.currentData(), diametro=self.diametro_estaca.value(),
+            espacamento=self.s_estaca.value(), comprimento=self.L_estaca.value(),
+            capacidade=self.capacidade_estaca.currentText(),
+            compressao=f(self.compressao) if self.com_compressao.isChecked() else None,
+            horizontal=f(self.horizontal) if self.com_horizontal.isChecked() else None,
+            arrasamento=self.arrasamento.value(), nivel_agua=self.na_sond.value() if self.com_na_sond.isChecked()
+            else None, camadas=camadas, spt=spt)
+
+    def _texto_capacidade(self, fc) -> str:
+        if fc is None:
+            return ""
+        t = lambda v: f"{un.formatar_numero(un.de_interna(v, 'forca', self.u_forca), 2)} {self.u_forca}"  # noqa: E731
+        return (f"FundaCalc: Padm = {t(fc.padm_final)} por estaca ({fc.governante}), ponta a "
+                f"{un.formatar_numero(fc.estaca.ponta, 2)} m na sondagem; tração admissível {t(fc.tracao.padm)} "
+                f"({fc.tracao.criterio}). Detalhes na calculadora de estaca.")
+
+    def _foco_mudou(self, _antes, agora) -> None:
+        try:
+            w, chave = agora, None
+            while w is not None and chave is None:          # o editor de texto do QDoubleSpinBox é filho dele
+                chave = self._campos_do_esquema.get(w)
+                w = w.parentWidget()
+            self.esquema.destacar(chave)
+        except RuntimeError:                                 # a janela já foi destruída e o sinal é da aplicação
+            pass
+
+    def atualizar_esquema(self) -> None:
+        """Redesenha a seção esquemática com os dados da lateral, sem validar (o erro aparece no Calcular)."""
+        from estructo.fundacoes.muros.esquema import esquema
+        try:
+            d = self.dados()
+            self.esquema.definir(esquema(d, self.u_pressao, self.q.value()))
+        except (ValueError, ZeroDivisionError) as erro:
+            self.esquema.definir(None, f"Seção indisponível: {erro}")
+
     def _entrada_mudou(self, *_args) -> None:
+        if hasattr(self, "esquema"):
+            self.atualizar_esquema()
         if self.calculo is not None and self.estado.estado == ATUALIZADO:
             self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
 
@@ -324,25 +465,35 @@ class CalculadoraMuro(QWidget):
             na_acima_do_fundo=self.na.value() if self.com_na.isChecked() else None,
             drenagem_eficaz=self.drenagem.isChecked(), tensao_admissivel=p(self.sigma),
             atrito_base=math.radians(self.phi_base.value()), solo_frente=self.solo_frente.value(),
-            passivo=self.passivo.isChecked(), etapas=self._etapas(), camadas=self._camadas())
+            passivo=self.passivo.isChecked(), etapas=self._etapas(), camadas=self._camadas(),
+            estacas=self._estacas())
 
     def calcular(self) -> bool:
         """Refaz o muro provisório com os dados da lateral e calcula (o mesmo motor do muro lançado)."""
         from estructo.modelo import Projeto
         try:
-            ed, pav_id, muro = cm.modelo(self.dados())
+            d = self.dados()
+            fc = cm.capacidade(d)
+            ed, pav_id, muro = cm.modelo(d, fc)
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
+            self.capacidade_txt.setText("")
             return False
         self.erro.setText("")
+        self.capacidade_txt.setText(self._texto_capacidade(fc))
+        if fc is not None:                     # o campo desabilitado mostra a Padm usada, não o valor informado antigo
+            self.compressao.blockSignals(True)
+            self.compressao.setValue(un.de_interna(fc.padm_final, "forca", self.u_forca))
+            self.compressao.blockSignals(False)
         self.modelo = (ed, pav_id, muro)
         if self.calculo is not None:
             self.calculo.hide()
             self.calculo.setParent(None)
             self.calculo.deleteLater()
         projeto = Projeto(edificios=[ed], criterios=list(self.criterios))
-        self.calculo = JanelaCalculoMuro(projeto, ed, pav_id, muro, parent=self, nota=NOTA)
+        self.calculo = JanelaCalculoMuro(projeto, ed, pav_id, muro, parent=self, nota=NOTA,
+                                         calculo=lambda p, e, m: cm.resultado(p, e, m, fc))
         self.calculo.recalcular_bt.hide()                  # o Calcular do cabeçalho refaz o muro e calcula
         self.lado.addWidget(self.calculo, 1)
         r = self.calculo.resultado

@@ -94,9 +94,19 @@ def _bit(v: float) -> str:
     return f"{v:g}"
 
 
-def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS]) -> list[Divergencia]:
+def c_do_estribo_aceito(bitola_mm: float, c_estructo: int, c_tqs: int) -> bool:
+    """D-1010 (Eng. Rodrigo, 29/11/2026: «aceitar a diferença de C»): o estribo importado do TQS usa o C do Estructo, com
+    as pontas a 135° da NBR 6118 (9.4.6.1; D-524 item 1), e não o C= do TQS. A diferença confere com ressalva quando o C
+    do Estructo não passa do do TQS e a diferença cabe nas duas pontas retas mínimas (2 × 5ø, 9.4.6.1), em cm."""
+    dif = c_tqs - c_estructo
+    return 0 <= dif <= max(TOLERANCIA_CM, 2 * 5 * bitola_mm / 10.0) + 1e-9
+
+
+def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS], estribos=()) -> list[Divergencia]:
     """Divergências entre as posições do detalhe do Estructo (`ferros.Posicao`, quantidade por elemento, sem o
-    multiplicador do igualado) e as da tabela do TQS do elemento."""
+    multiplicador do igualado) e as da tabela do TQS do elemento. Nas marcas de `estribos`, o C do Estructo menor pela
+    ponta do estribo confere com ressalva (D-1010, `c_do_estribo_aceito`)."""
+    estribos = set(estribos)
     saida = []
     est = {p.marca: p for p in do_estructo}
     tqs = {p.pos: p for p in do_tqs}
@@ -117,7 +127,8 @@ def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS]) -> list
             dif.append(f"ø{_bit(e.bitola_mm)} × ø{_bit(t.bitola)}")
         if qtd != t.quantidade:
             dif.append(f"{qtd} × {t.quantidade} barras")
-        if abs(e.comprimento_cm - t.unitario) > TOLERANCIA_CM:
+        if abs(e.comprimento_cm - t.unitario) > TOLERANCIA_CM and not (
+                n in estribos and c_do_estribo_aceito(e.bitola_mm, e.comprimento_cm, t.unitario)):
             dif.append(f"C={e.comprimento_cm} × C={t.unitario}")
         if dif:
             saida.append(Divergencia(elemento, n, f"N{n}: " + ", ".join(dif) + " (Estructo × TQS)"))

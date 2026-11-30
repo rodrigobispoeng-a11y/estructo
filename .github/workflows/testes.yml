@@ -78,8 +78,10 @@ jobs:
     # 27/11/2026: o CI do PR foi para os runners Linux do GitHub (job pytest-linux); este job, no Windows do escritório,
     # fica com a main (suíte completa a cada push e os lentos depois de um merge da fila).
     # main (push, completa, lentos) sempre aqui; PR quando o job «onde» escolheu o Predator (ou falhou: na dúvida, aqui)
+    # Repositório público (30/11/2026): PR de fork nunca roda nos computadores do escritório (só PR de ramo deste
+    # repositório, de quem tem acesso de escrita); tests/test_fila_ci.py confere em todo job self-hosted.
     if: >-
-      always() && (
+      always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (
         (github.event_name != 'pull_request' && inputs.escopo != 'pr')
         || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || (github.event_name == 'pull_request'
             && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
@@ -163,7 +165,8 @@ jobs:
   # suíte em cada PR e desligava o fila-pr (28/11/2026).
   fila-pr:
     if: >-
-      github.event_name == 'pull_request' && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
+      github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
       && contains(github.event.pull_request.labels.*.name, 'pronto')
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 15
@@ -196,13 +199,14 @@ jobs:
       # uma parte vermelha cancela as outras: o PR já está vermelho e os minutos param de contar
       fail-fast: true
       matrix:
-        parte: [1, 2, 3, 4]
+        # 8 partes (30/11/2026, repositório público: runner hospedado de graça, 4 núcleos e 16 GB, até 20 jobs juntos)
+        parte: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       QT_QPA_PLATFORM: offscreen
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
-      CI_PARTE: ${{ matrix.parte }}/4
+      CI_PARTE: ${{ matrix.parte }}/8
     steps:
       - uses: actions/checkout@v4
       # bibliotecas do sistema que o Qt (offscreen) e o VTK pedem. Mesa atualizada (noble-updates, 25.2.8 em 27/11/2026):
@@ -241,7 +245,7 @@ jobs:
         run: python -m venv .venv-ci && .venv-ci/bin/python -m pip install -q -r requirements-dev.txt
       - run: echo "$PWD/.venv-ci/bin" >> "$GITHUB_PATH"
       - name: pytest (PR, sem os lentos)
-        run: python -m pytest -q -p no:cacheprovider -n 2 --dist worksteal --maxfail=10 -m "not lento and not serial"
+        run: python -m pytest -q -p no:cacheprovider -n 4 --dist worksteal --maxfail=10 -m "not lento and not serial"
       - name: pytest (PR, testes seriais)
         # parte sem teste serial: pytest sai com 5 (nada coletado), que não é falha
         run: python tools/ci/serial.py -q -p no:cacheprovider -m "serial and not lento"

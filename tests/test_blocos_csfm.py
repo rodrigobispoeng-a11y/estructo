@@ -141,6 +141,28 @@ def test_tirante_com_tcm_rompe_em_as_ftd():
     assert max(r.sigma_barras) == pytest.approx(540 / 1.15, rel=0.01)
 
 
+def test_tirante_por_deslocamento_imposto():
+    """O mesmo tirante, puxado por deslocamento imposto do topo (controle por deslocamento): a reação máxima é a mesma
+    carga última As·ftd = 357,0 kN e, depois do patamar, a reação fica no patamar (não há colapso antes do fator
+    máximo)."""
+    c = cs.Concreto(30.0, gama_c=1.5, alfa_cc=1.0, Ec=EC_41, fctm=FCT_41)
+    m = cs.Modelo(np.linspace(0, 0.4, 5), np.linspace(0, 2.0, 11), 0.2, c, cs.Aco(gama_s=1.15))
+    m.material[:, 0] = 1
+    m.material[:, -1] = 1
+    a22 = math.pi * 0.011 ** 2
+    for x in (0.1, 0.3):
+        m.barras.append(cs.Barra((x, 0.0), (x, 2.0), a22, 0.022, 0.0191))
+    for n in m.nos_na_reta(0, 0, 0.4, 0):
+        m.fixos[2 * n + 1] = 0.0
+    m.fixos[2 * m.no(0, 0)] = 0.0
+    desl = {2 * n + 1: 0.002 for n in m.nos_na_reta(0, 2.0, 0.4, 2.0)}  # 2 mm por passo; εud = 50 ‰ em 2 m = 100 mm
+    r = cs.calcular(m, passos=40, fator_max=40.0, deslocamento=desl)
+    assert r.reacao_max == pytest.approx(2 * a22 * 1000 * 540 / 1.15, rel=0.01)
+    assert r.curva[0][1] > 0
+    assert r.motivo == "fator máximo atingido sem colapso"
+    assert all(b[1] >= a[1] * (1 - 1e-3) for a, b in zip(r.curva, r.curva[1:]))  # resíduo de 0,1 %
+
+
 def test_inicio_do_tcm_regularizado_d708():
     """HIPÓTESE D-708 b: reta da origem ao ponto da eq. 3.3 com εm = fct/Ec. Ø22, ρef 1,91 %: σ0 = τb0·sr/Ø =
     5,8·8,6021 = 49,89 MPa; σ1 = 200000·2,9/32800 + 49,89 = 17,68 + 49,89 = 67,57 MPa."""

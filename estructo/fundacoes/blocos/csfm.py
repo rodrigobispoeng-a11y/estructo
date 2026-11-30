@@ -287,6 +287,8 @@ class Resultado:
     sigma_barras: list[float]       # MPa, tensão máxima (na fissura) por barra no último equilíbrio
     kc2_min: float
     motivo: str = ""
+    curva: list = field(default_factory=list)   # controle por deslocamento: (fator, reação em kN)
+    reacao_max: float = 0.0                       # kN, pico da reação no controle por deslocamento
 
 
 def _montar(m: Modelo):
@@ -431,11 +433,21 @@ def _tensao_barras_vet(eps, aco: Aco, fct: float, Ec: float, phi, rho, tcm):
     return out
 
 
+QUEDA_PASSOS = 4
+
+
 def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100, fator_max: float = 10.0,
-             precisao: float = 0.002) -> Resultado:
+             precisao: float = 0.002, deslocamento: dict[int, float] | None = None) -> Resultado:
     """Fator de carga último por controle de carga (3.6.7): sobe o fator em passos; um passo que não equilibra é
     dividido ao meio; para quando o passo fica menor que `precisao` (relativo ao último fator equilibrado). Cada passo
-    é resolvido pelo método de Newton com a rigidez secante (3.6.5)."""
+    é resolvido pelo método de Newton com a rigidez secante (3.6.5).
+
+    Com `deslocamento` (gl → deslocamento de referência, m), o controle passa a ser por deslocamento imposto: o fator
+    multiplica esses deslocamentos (as cargas de `m.cargas` ficam fixas, normalmente zero) e o resultado traz a curva
+    reação × fator e a reação máxima (`reacao_max`, kN, soma das reações nos gl impostos, no sentido do deslocamento).
+    Separa o colapso (a reação cai depois do pico) da falha de convergência do controle de carga. Para quando a reação
+    cai abaixo de 85 % do pico por QUEDA_PASSOS passos seguidos (a queda da
+    primeira fissuração se recupera) ou o passo fica menor que `precisao`."""
     elems, segs = _montar(m)
     ndof = 2 * m.n_nos
     c, aco = m.concreto, m.aco
@@ -466,7 +478,10 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     tcmb &= np.array([s.barra.rho_ef is not None for s in segs for _ in s.b], bool)
     rhob = np.where(tcmb, rhob, 0.01)
 
-    fixos = np.array(sorted(m.fixos), int)
+    impostos = dict(deslocamento or {})
+    gl_imp = np.array(sorted(impostos), int)
+    sinal = np.array([math.copysign(1.0, impostos[g]) for g in gl_imp])
+    fixos = np.array(sorted(set(m.fixos) | set(impostos)), int)
     livres = np.setdiff1d(np.arange(ndof), fixos)
     usados = np.zeros(ndof, bool)
     for e in elems:
@@ -475,6 +490,9 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     u_fix = np.zeros(ndof)
     for g, v in m.fixos.items():
         u_fix[g] = v
+    u_imp = np.zeros(ndof)
+    for g, v in impostos.items():
+        u_imp[g] = v
     F = m.cargas
     rc = np.repeat(glc, 8, axis=1).ravel()
     cc = np.tile(glc, (1, 8)).ravel()
@@ -510,10 +528,10 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         """Newton com a rigidez secante e busca linear por bisseção do passo (o resíduo tem de cair a cada
         iteração); sem queda depois de 8 bisseções, não há equilíbrio nesta carga."""
         u = u0.copy()
-        u[fixos] = u_fix[fixos]
-        ref = max(np.linalg.norm(lam * F[livres]), 1e-9)
+        u[fixos] = u_fix[fixos] + lam * u_imp[fixos]
         K, fint, kmin = estado(u)
         res = lam * F[livres] - fint[livres]
+        ref = max(np.linalg.norm(lam * F[livres]), np.linalg.norm(fint[gl_imp]) if len(gl_imp) else 0.0, 1e-9)
         nr = np.linalg.norm(res)
         for _ in range(max_iter):
             if nr <= tol * ref:
@@ -541,7 +559,10 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     u = np.zeros(ndof)
     lam, dlam = 0.0, fator_max / passos
     hist = []
+    curva = []
     kfin = 1.0
+    pico, u_pico = 0.0, u
+    abaixo = 0                                          # passos seguidos abaixo de 85 % do pico
     while dlam > precisao * max(lam, dlam) and lam < fator_max - 1e-12:
         tent, kmin = equilibrar(min(lam + dlam, fator_max), u)
         if tent is None:
@@ -550,6 +571,16 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         lam = min(lam + dlam, fator_max)
         u, kfin = tent, kmin
         hist.append(lam)
+        if len(gl_imp):
+            reac = float((sinal * estado(u)[1][gl_imp]).sum())
+            curva.append((lam, reac))
+            if reac > pico:
+                pico, u_pico = reac, u
+            abaixo = abaixo + 1 if reac < 0.85 * pico else 0
+            if abaixo >= QUEDA_PASSOS:                  # a queda da fissuração se recupera; o colapso não
+                break
+    if len(gl_imp):
+        u = u_pico
     sig_b = []
     for bar in m.barras:
         idx = np.array([k for k, s in enumerate(s_ for s_ in segs for _ in s_.b) if s.barra is bar], int)
@@ -558,4 +589,7 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
             sig_b.append(float(_tensao_barras_vet(eb, aco, fct, Ec, phib[idx], rhob[idx], tcmb[idx]).max()))
         else:
             sig_b.append(0.0)
-    return Resultado(lam, u, hist, sig_b, kfin, "" if lam < fator_max - 1e-12 else "fator máximo atingido sem colapso")
+    motivo = "" if lam < fator_max - 1e-12 else "fator máximo atingido sem colapso"
+    if len(gl_imp):
+        motivo = "pico da reação" if abaixo >= QUEDA_PASSOS else (motivo or "sem queda depois do pico")
+    return Resultado(lam, u, hist, sig_b, kfin, motivo, curva, pico)

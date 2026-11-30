@@ -31,6 +31,7 @@ from estructo.desenho.ferro_desenho import FONTE_FERRO, FORMATO_LAJE, Ferro
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
+from estructo.lajes.colapso import PAPEL as PAPEL_COLAPSO
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA, N_ROTULO = 253, 254, 220, 221, 222, 223, 224
@@ -493,7 +494,8 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
     from estructo.desenho import ferro_desenho as fd
     mm = escala / 1000.0
     regioes = [o.ferro for o in objetos if o.ferro is not None and o.ferro.vao_chamada == 0.0
-               and o.ferro.meio_chamada is not None and not getattr(o.ferro, "faixa_estreita", False)]
+               and o.ferro.meio_chamada is not None and not getattr(o.ferro, "faixa_estreita", False)
+               and not o.ferro.sem_espacamento]           # L.7c3: a chamada das barras contra colapso tem lugar fixo
     def caixa(q):
         return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
 
@@ -1257,7 +1259,7 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
     if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
-    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR) or getattr(faixa, "parcial", False):
+    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR, PAPEL_COLAPSO) or getattr(faixa, "parcial", False):
         # região maciça da nervurada (fatia 8, D-502): a faixa só na largura da região, onde `armar_regioes` a pôs
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
@@ -1293,13 +1295,15 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
                                  ponta[1]]
             f.angulo_chamada_externa, f.alinhamento_chamada_externa = math.pi / 2, 0.5
         f.medidas_na_planta = False
-    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR):
+    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR, PAPEL_COLAPSO):
         # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
         f.vao_chamada = 0.0
         f.meio_chamada = f.meio_reta = [xa + 0.75 * (xb - xa), ya + 0.75 * (yb - ya)]
         # L.7c1: a chamada das faixas sobre os pilares é posicionada em conjunto no fim (`_posicionar_chamadas_das_
         # faixas_estreitas`): as faixas de 35 cm ficam a 7 mm umas das outras em 1:50
         f.faixa_estreita = pos.papel == dm.NEGATIVA_PILAR
+        if pos.papel == PAPEL_COLAPSO:
+            _chamada_do_colapso(f, faixa, d)
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
         # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
@@ -1316,6 +1320,40 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         # em nenhum pedaço livre do trecho, ela volta para cá (`_afastar_chamadas_das_barras`; P.12c-laje4, 29/11/2026)
         f.chamada_duas_linhas = (f.meio_chamada, f.meio_reta, f.vao_chamada)
     return f
+
+
+def _chamada_do_colapso(f, faixa, d: str) -> None:
+    """L.7c3 (D-496): barras contra colapso sobre o pilar. Barra representativa no eixo do pilar; chamada em duas
+    linhas («6 N3 ø 8» / «C=144», sem o espaçamento) começando a AFASTA_PILAR_COLAPSO_MM da face do pilar: a da barra
+    em x acima dela, à direita do pilar; a da barra em y à esquerda dela, abaixo do pilar (o nome do pilar fica à direita,
+    embaixo). A largura da faixa ao lado da barra, fora dela (`recuo_texto_faixa_mm`)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    f.sem_espacamento = True
+    f.faixa_estreita = False
+    k = 0 if d == "x" else 1
+    (xa, ya), (xb, yb) = faixa.eixo
+    meio = ((xa + xb) / 2, (ya + yb) / 2)
+    mm = E / 1000.0
+    cham = fd.texto_chamada(f, formato=FORMATO_LAJE)
+    alt = fd._altura("texto.corrente")
+    w = max(largura_do_texto(cham[:cham.find(" C=")], alt), largura_do_texto(cham[cham.find(" C=") + 1:], alt)) * mm
+    b_pilar = getattr(faixa, "largura_pilar", 0.30)
+    desloc = b_pilar / 2 + AFASTA_PILAR_COLAPSO_MM * mm + w / 2
+    sg = 1.0 if d == "x" else -1.0
+    c = [meio[0], meio[1]]
+    c[k] += sg * desloc
+    f.meio_chamada = f.meio_reta = c
+    f.vao_chamada = 0.0
+    if f.faixa is not None:
+        larg = math.dist(f.faixa[0], f.faixa[1]) / mm
+        # o texto «(L)» ao lado da barra, não sobre ela (textos afastados das linhas de ferro): começa a
+        # AFASTAMENTO_TEXTO_LAJE_MM da barra, à esquerda na faixa da barra em y e abaixo na da barra em x
+        f.recuo_texto_faixa_mm = 0.0
+        f.recuo_texto_faixa_mm = larg / 2 + fd.AFASTAMENTO_TEXTO_LAJE_MM - fd.recuo_texto_faixa_laje_mm(f)
+
+
+AFASTA_PILAR_COLAPSO_MM = 1.5
 
 
 def _largura_viga_comum(painel, pos, faixa) -> float:
@@ -1450,6 +1488,7 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
+    banda = (fd.AFASTAMENTO_TEXTO_LAJE_MM + 2.6 * alt) * mm       # duas linhas de texto e o afastamento
     for f in ferros:
         if f.meio_chamada is not None or f.meio_reta is not None:   # continuidade em duas linhas: posição própria
             continue
@@ -1465,7 +1504,9 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
             if (abs(c[1] - d[1]) < 1e-9) == horizontal:
                 continue
             c_lo, c_hi = sorted((c[1 - k], d[1 - k]))
-            if c_lo - 1e-9 <= a[1 - k] <= c_hi + 1e-9 and lo < c[k] < hi:
+            # L.7c3 (30/11/2026): também a barra que termina perto, dentro da faixa do texto (a barra contra colapso
+            # sobre o pilar chega a 8 cm do positivo vizinho e passava por cima da chamada dele)
+            if c_lo - banda <= a[1 - k] <= c_hi + banda and lo < c[k] < hi:
                 cruz.append(c[k])
         if not cruz:
             continue

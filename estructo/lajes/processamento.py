@@ -8,6 +8,8 @@ negativos saem pelo mesmo `armacao.armar` da maciça.
 """
 from __future__ import annotations
 
+import dataclasses
+
 from dataclasses import dataclass, field
 
 from estructo import criterios as cr
@@ -209,7 +211,67 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao,
                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
     _pelas_faixas(res, malha)
+    if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
+        _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
+                 int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
     return res
+
+
+def _br2(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) -> None:
+    """L.7c3 (D-495 item 4, D-496): nos pilares internos da laje lisa maciça com o negativo sobre o pilar (L.7c1), a
+    punção (`puncao.do_modelo`) diz o As,ccp que falta além da positiva que cruza (19.5.4); as barras de baixo
+    adicionais completam só essa falta (`lajes.colapso`)."""
+    from estructo.lajes import colapso as cl
+    from estructo.puncao import do_modelo as pdm
+    for lp in res.lajes.values():
+        if lp.erro is not None or lp.armacao is None:
+            continue
+        nomes = sorted({f.pilar for f in lp.faixas_pilar if f.camada.papel == dm.NEGATIVA_PILAR})
+        novas, sols = [], []
+        for nome in nomes:
+            pilar = next((p for p in edificio.pilares if p.nome == nome), None)
+            if pilar is None:
+                continue
+            try:
+                pp = pdm.puncao_do_pilar(projeto, edificio, pav.id, pilar, proc, lajes=res)
+            except pdm.ErroPuncao:
+                continue
+            if pp.laje_id != lp.laje_id:
+                continue
+            col, lj = pp.resultado.colapso, pp.entrada.laje
+            if col is None or not col.verificado or col.ok or lj.pos_x is None or lj.pos_y is None:
+                continue
+            verticais = [n for (face, n, _phi), (vert, _l) in zip(col.barras, col.faces) if vert]
+            horizontais = [n for (face, n, _phi), (vert, _l) in zip(col.barras, col.faces) if not vert]
+            caixa = pdm._caixa(pdm.secao_do_pilar(edificio, pav, pilar)[0])
+            bx, by = caixa[1] - caixa[0], caixa[3] - caixa[2]
+            sol = cl.barras_contra_colapso(
+                col.as_nec - col.as_det, bx, by, len(verticais), len(horizontais),
+                (max(verticais, default=0), lj.pos_x.phi), (max(horizontais, default=0), lj.pos_y.phi),
+                (lj.dx + lj.dy) / 200.0, lj.fck, bitolas, max_por_direcao=max_barras)
+            if sol is None:
+                lp.avisos.append(f"{nome}: as barras contra colapso progressivo não cabem na largura do pilar "
+                                 f"(faltam {_br2(col.as_nec - col.as_det)} cm² de As,ccp; 19.5.4, D-496)")
+                continue
+            sols.append((nome, sol, caixa))
+            lp.avisos.append(f"{nome}: barras de baixo contra colapso progressivo (19.5.4, D-496): {sol.texto}, para "
+                             f"os {_br2(col.as_nec - col.as_det)} cm² de As,ccp que a positiva não dá")
+        # D-496 item 6: na mesma bitola, o maior comprimento para todos (uma posição só; diferença de 1 a 2 cm)
+        cmax = {}
+        for _n, sol, _c in sols:
+            cmax[sol.bitola] = max(cmax.get(sol.bitola, 0), sol.cx, sol.cy)
+        p = lp.painel
+        for nome, sol, caixa in sols:
+            sol = dataclasses.replace(sol, cx=cmax[sol.bitola], cy=cmax[sol.bitola])
+            novas += cl.posicoes(sol, nome, caixa, (p.faces("x")[0], p.faces("x")[1], p.faces("y")[0],
+                                                    p.faces("y")[1]))
+        for pos in novas:
+            pos.marca = len(lp.armacao.posicoes) + 1
+            lp.armacao.posicoes.append(pos)
 
 
 def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais, dobra,

@@ -18,6 +18,7 @@ Oráculos (cálculo à mão, sem o código):
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import pytest
 
@@ -109,3 +110,43 @@ def test_queda_da_fissuracao_nao_e_o_pico():
     assert p.resultado.curva[1][1] < 0.85 * p.resultado.curva[0][1]     # a queda da fissuração existe neste caso
     assert max(p.resultado.sigma_barras) >= 500.0 * 0.99                # no pico o tirante escoa
     assert inferior < p.Pu_csfm < superior
+
+
+TABELA_DELALIBERA = Path(__file__).resolve().parents[1] / "docs" / "blocos" / "ensaios" / "delalibera-2006.csv"
+
+
+def test_tabela_delalibera_confere_com_a_tese():
+    """Dados de ensaio (oráculo independente: Delalibera 2006, tese EESC-USP, tab. 4.1, 4.3, 5.1, 5.16 a 5.28, 5.40, 5.42 e 5.44).
+    Conferência à mão de uma linha: B35P25E25e0, 5 Ø20 com Ø efetivo 20,88 mm → 5·π·2,088²/4 = 17,12 cm²;
+    fct = 0,9·3,2 = 2,88 MPa; Ec = (0,8 + 0,2·40,6/80)·30 203 = 0,9015·30 203 = 27 228 MPa; d' = 35 − 25 = 10 cm."""
+    ens = {e.id: e for e in ce.ler_tabela(TABELA_DELALIBERA)}
+    assert len(ens) == 10
+    e = ens["B35P25E25e0"]
+    assert e.As == pytest.approx(17.12e-4, abs=0.01e-4)
+    assert e.fct == pytest.approx(2.88) and e.Ec == pytest.approx(27230.0, abs=10.0)
+    assert (e.L, e.B, e.H, e.e, e.D, e.d_linha) == pytest.approx((1.175, 0.25, 0.35, 0.625, 0.25, 0.10))
+    assert e.Pu == pytest.approx(1820.84) and e.estaca_quadrada
+    assert ens["B45P50E25e0"].ax == pytest.approx(0.50) and ens["B45P50E25e0"].Pu == pytest.approx(4174.94)
+
+
+@pytest.mark.lento
+def test_csfm_2d_contra_os_ensaios_de_delalibera():
+    """≈ 20 s. Os 10 blocos de 2 estacas sem excentricidade de Delalibera (2006), todos rompidos pela biela: o CSFM 2D
+    (malha H/10, materiais medidos) tem de ficar do lado da segurança em cada um, Pu,ensaio/Pu,CSFM ≥ 0,95 (critério
+    desta conferência, D-712). Medido em 30/11/2026: razões de 1,00 a 1,82, média 1,35, CV 0,19."""
+    razoes = []
+    for en in ce.ler_tabela(TABELA_DELALIBERA):
+        p = ce.prever(en, min(max(en.H / 10, 0.04), 0.10), "2D")
+        assert max(p.resultado.sigma_barras) < en.fy                       # o tirante não escoa (tese, cap. 5)
+        razoes.append(p.razao_csfm)
+    assert min(razoes) >= 0.95
+
+
+@pytest.mark.lento
+def test_bloco_plano_de_delalibera_igual_no_2d_e_no_3d():
+    """≈ 2 min. O B35P25E25e0 é plano (largura do bloco = estaca = pilar = 25 cm): sem Poisson, o 3D tem de dar a carga
+    do 2D (mesma malha de 0,05 m) a 5 %. Com o tirante numa linha só no eixo da fila o 3D dava 1 042 kN contra 1 579 do
+    2D (D-711); com o tirante espalhado na largura da estaca, 1 585 kN."""
+    en = next(e for e in ce.ler_tabela(TABELA_DELALIBERA) if e.id == "B35P25E25e0")
+    p2, p3 = ce.prever(en, 0.05, "2D"), ce.prever(en, 0.05, "3D")
+    assert p3.Pu_csfm == pytest.approx(p2.Pu_csfm, rel=0.05)

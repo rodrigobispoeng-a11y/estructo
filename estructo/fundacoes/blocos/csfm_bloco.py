@@ -285,11 +285,19 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
         if As <= 0:
             continue
         rho = As / (D * faixa)
-        if t.direcao == "x":
-            p0, p1 = (min(sx) + cob, t.pos, d_linha), (max(sx) - cob, t.pos, d_linha)
-        else:
-            p0, p1 = (t.pos, min(sy) + cob, d_linha), (t.pos, max(sy) - cob, d_linha)
-        m.barras.append(cs.Barra(p0, p1, As, phi, rho))
+        # Q.5h6b: o tirante da fila se espalha em linhas na largura da estaca (menos o cobrimento), uma por passo da
+        # malha: uma linha só no eixo puxa uma fileira de nós, abre deformação transversal em volta e o kc2 da maior
+        # tração (D-711) derruba a biela (bloco B35P25E25e0 de Delalibera 2006: 1 042 kN com uma linha, 1 585 com
+        # cinco, 1 579 no 2D)
+        w = max(max(lq.values()) - 2 * cob, 0.0)
+        n = 1 if w <= 1e-9 else max(2, round(w / h_malha) + 1)
+        offs = [0.0] if n == 1 else list(np.linspace(-w / 2, w / 2, n))
+        for o in offs:
+            if t.direcao == "x":
+                p0, p1 = (min(sx) + cob, t.pos + o, d_linha), (max(sx) - cob, t.pos + o, d_linha)
+            else:
+                p0, p1 = (t.pos + o, min(sy) + cob, d_linha), (t.pos + o, max(sy) - cob, d_linha)
+            m.barras.append(cs.Barra(p0, p1, As / n, phi, rho))
     zb, zt = zs[0], zs[-1]
     base = []
     for e in bloco.estacas:

@@ -329,6 +329,104 @@ def ancoragem(rotulo: str, fck: float, phi: float, fyk: float, boa: bool, as_cal
 # ---------------------------------------------------------------- peças
 
 
+DEGRAU_MINIMO = 0.01            # m: degrau do topo a partir do qual a barra de cima é interrompida (D-798)
+
+
+def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, fim: float, avisos: list,
+                    comprimentos: list, ancoragens: list, as_calc=None) -> list[BarraViga]:
+    """D-798 (fatia T.4f2): barra de cima que atravessa um degrau do topo (desnível por trecho) é interrompida nele,
+    como no TQS (V209 do Guilherme-Anna: o N1 do balanço rebaixado passa reto pelo P18 e o N2 do vão começa no degrau
+    com a perna para baixo). Medidas: s em m, pernas em cm.
+
+    - As,calc/As,ef (9.4.2.5) da perna do lado alto: `as_calc(s)` dá a As exigida (cm²) na seção do apoio onde está
+      o degrau; As,ef = a das barras de cima (principais e de canto) que passam o degrau. Sem apoio ou sem cálculo, 1 (Eng. Rodrigo,
+      29/11/2026: detalhe enxuto, sem aço além do necessário).
+    - Lado baixo (o topo rebaixado): a barra segue reta para dentro do trecho alto, ℓb,nec além da face do degrau
+      (9.4.2.5, α = 1, mínimo máx(0,3ℓb; 10φ; 10 cm)), com a aderência da posição dela no trecho alto (9.3.1: a barra
+      fica Δ abaixo do topo dele); se a barra já passava disso, para ali (o trecho alto tem a barra dele). SEM a
+      redução As,calc/As,ef (HIPÓTESE CONSERVADORA, D-798, 29/11/2026): no degrau a barra baixa trabalha com a tensão
+      toda, com o braço do trecho baixo, e a barra do trecho alto só fica efetiva depois da ancoragem dela; sem aℓ,
+      como no traspasse (a barra não para pelo diagrama, passa a força à do trecho alto). EST-ENC-DEGRAU no TQS V26:
+      a barra baixa vai reta pelo pilar, 87,5 cm além do degrau na V1 (Ø16) e 75,5 cm na V2 (Ø20).
+    - Lado alto: a barra começa no cobrimento da face do degrau com uma perna para baixo que faz toda a ancoragem:
+      ℓb,nec com gancho (α = 0,7; As,calc = As,ef; 9.4.2.5) e no mínimo a perna a 90° (9.4.2.3), limitada a
+      h − 2c − 2φt do trecho alto; porta-estribos com a perna mínima (construtivo).
+    - HIPÓTESE CONSERVADORA (D-798): sem trecho reto além do degrau (o pilar não entra na ancoragem da perna) e a barra
+      do lado alto sai mesmo quando só passava do degrau por uma ancoragem; degrau menor que 1 cm não interrompe.
+    Barra de baixo e pele não mudam (o fundo de cada trecho é o da seção dele, D-411)."""
+    degraus = [g for g in getattr(ent, "degraus", []) if abs(g[2] - g[1]) >= DEGRAU_MINIMO - 1e-9]
+    if not degraus:
+        return barras
+    c = pv.cobrimento * CM
+    crit = pv.crit
+    for s_d, d_esq, d_dir in degraus:
+        baixo_esq = d_esq > d_dir                     # o topo rebaixado fica à esquerda (V209: o balanço)
+        delta = abs(d_esq - d_dir) * CM               # cm
+        h_alto = ent.secao(s_d + 1e-4 if baixo_esq else s_d - 1e-4)[1] * CM
+        perna_max = math.floor(h_alto - 2 * c - 2 * phit / 10.0 + 1e-6)
+        passam = [b for b in barras if b.face == SUPERIOR and b.s0 < s_d - 1e-6 and b.s1 > s_d + 1e-6]
+        as_ef = sum(b.qtd * pm.area_barra(b.phi) for b in passam if b.papel in (PRINCIPAL, CANTO))
+        exigida = as_calc(s_d) if as_calc is not None else None
+        razao = 1.0 if exigida is None or as_ef <= 0.0 else min(1.0, max(0.0, exigida / as_ef))
+        novas: list[BarraViga] = []
+        for b in barras:
+            if b.face != SUPERIOR or not (b.s0 < s_d - 1e-6 and b.s1 > s_d + 1e-6):
+                novas.append(b)
+                continue
+            y_baixo = h_alto - delta - c - phit / 10.0 - b.phi / 20.0      # barra baixa no trecho alto, da face inferior
+            l_b = math.ceil(anc.lb_nec(pv.fck, b.phi, 1.0, 1.0, ACO_ANCORAGEM[pv.fyk], boa_aderencia(y_baixo, h_alto),
+                                       crit.gama_c, crit.gama_s) / 10.0 - 1e-6)
+            if b.papel == PORTA:
+                perna = perna_minima(b.phi, pv.fyk)
+            else:
+                an = ancoragem(f"{b.qtd} Ø{_b(b.phi)} superior no degrau do topo em s = {_n(s_d, 2)} m", pv.fck,
+                               b.phi, pv.fyk, boa_aderencia(h_alto - c - b.phi / 20.0, h_alto), razao, 1.0, 0.0,
+                               perna_max, crit)
+                perna = an.perna
+                if perna > perna_max:
+                    if not any(a_.startswith(an.rotulo) for a_ in avisos):
+                        avisos.append(f"{an.rotulo}: a perna de ℓb,nec = {_n(an.lb_nec, 1)} cm não cabe no trecho "
+                                      f"alto (h − 2c − 2φt = {perna_max} cm); ficou {perna_max} cm. Conferir a "
+                                      "ancoragem.")
+                    perna = perna_max
+            sufixo = " (degrau do topo)"
+            if baixo_esq:
+                fim_baixo = min(fim, s_d + l_b / CM)
+                baixa = dataclasses.replace(b, s1=fim_baixo, gancho_d=0.0, ponta_d=0.0, descricao=b.descricao + sufixo)
+                alta = dataclasses.replace(b, s0=s_d + c / CM, gancho_e=float(perna), ponta_e=0.0,
+                                           descricao=b.descricao + sufixo)
+            else:
+                ini_baixo = max(ini, s_d - l_b / CM)
+                baixa = dataclasses.replace(b, s0=ini_baixo, gancho_e=0.0, ponta_e=0.0, descricao=b.descricao + sufixo)
+                alta = dataclasses.replace(b, s1=s_d - c / CM, gancho_d=float(perna), ponta_d=0.0,
+                                           descricao=b.descricao + sufixo)
+            novas.append(baixa)
+            if alta.s1 - alta.s0 > 0.01:
+                novas.append(alta)
+            comprimentos.append((f"{b.qtd} Ø{_b(b.phi)} superior no degrau de {_n(delta, 0)} cm em s = {_n(s_d, 3)} m",
+                                 f"lado baixo até s = {_n(baixa.s1 if baixo_esq else baixa.s0, 3)} m; lado alto de "
+                                 f"{_n(alta.s0, 3)} a {_n(alta.s1, 3)} m",
+                                 f"reta ℓb,nec = {l_b} cm além do degrau (As,calc/As,ef = 1, 9.4.2.5); "
+                                 f"perna {perna:g} cm no lado alto "
+                                 f"({'perna mínima, 9.4.2.3' if b.papel == PORTA else 'ℓb,nec com gancho, 9.4.2.5'}; "
+                                 "D-798)"))
+        barras = novas
+    # os pedaços baixos iguais (dois negativos que passavam o degrau viram a mesma barra reta até ℓb além dele) saem
+    # numa peça só, com as quantidades somadas (V209: os longos do P18 e do P19 no balanço rebaixado)
+    saida: list[BarraViga] = []
+    for b in barras:
+        igual = next((o for o in saida if "(degrau do topo)" in b.descricao and "(degrau do topo)" in o.descricao
+                      and (o.face, o.phi, o.papel, o.gancho_e, o.gancho_d) == (b.face, b.phi, b.papel, b.gancho_e,
+                                                                              b.gancho_d)
+                      and abs(o.s0 - b.s0) < 1e-6 and abs(o.s1 - b.s1) < 1e-6), None)
+        if igual is None:
+            saida.append(b)
+        else:
+            saida[saida.index(igual)] = dataclasses.replace(igual, qtd=igual.qtd + b.qtd,
+                                                            mrd_barra=min(igual.mrd_barra, b.mrd_barra))
+    return saida
+
+
 @dataclass(frozen=True)
 class BarraViga:
     face: str                         # INFERIOR, SUPERIOR ou PELE
@@ -1436,6 +1534,13 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             break
 
     avisos += cobertura(barras, res, par)
+    def as_no_degrau(s_d: float) -> float | None:
+        """As exigida (cm²) na seção de cálculo do apoio onde fica o degrau (flexão + ΔAsl de torção, D-408)."""
+        ap = next((a for a in apoios if a.s0 - 1e-3 <= s_d <= a.s1 + 1e-3), None)
+        sf = flex.get(f"Apoio {ap.nome}") if ap is not None else None
+        return None if sf is None else sf.resultado.as_adotada + delta_torcao(sf)
+
+    barras = degraus_do_topo(barras, ent, pv, phit, ini, fim, avisos, comprimentos, ancoragens, as_no_degrau)
 
     # estribos de cada vão
     estribos = []
@@ -1980,8 +2085,25 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
             bw, h = (v * CM for v in _secao_do_corte(ent, x, rotulo))
         pecas: list[BarraNoCorte] = []
         avisos: list[str] = []
+        rebaixadas = []
+        if getattr(ent, "degraus", None):
+            # D-798: barra de cima que passa reta pelo degrau fica sob o topo mais baixo; no corte do trecho alto ela
+            # sai Δ abaixo das outras, num arranjo próprio
+            def _abaixo(b_) -> float:
+                pts = [b_.s0 + 1e-4, b_.s1 - 1e-4] + [sd for sd, _a, _b in ent.degraus if b_.s0 < sd < b_.s1]
+                return (max(ent.desnivel(p_) for p_ in pts) - ent.desnivel(x)) * CM
+            rebaixadas = [(b, _abaixo(b)) for b in arm.barras if b.face == SUPERIOR
+                          and b.s0 - 1e-6 <= x <= b.s1 + 1e-6 and _abaixo(b) > 0.5]
+            for b, delta in rebaixadas:
+                try:
+                    arr_r = dt.arranjar(b.qtd, b.phi, bw, c, pv.phi_estribo, par.brita, par.vibrador_na(SUPERIOR))
+                except dt.ErroDetalhamento:
+                    continue
+                for px, prof in _posicoes_no_corte(arr_r)[:b.qtd]:
+                    pecas.append(BarraNoCorte(arm.marca(b), round(px, 3), round(h - prof - delta, 3), b.phi))
         for face in (INFERIOR, SUPERIOR):
-            aqui = [b for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
+            aqui = [b for b in arm.barras if b.face == face and b.s0 - 1e-6 <= x <= b.s1 + 1e-6
+                    and not any(b is r for r, _d in rebaixadas)]
             por_papel = {p: sorted((b for b in aqui if b.papel == p), key=lambda b: -(b.s1 - b.s0))
                          for p in (PRINCIPAL, COMPRIMIDA, PORTA, CANTO)}
             dob = [d for d in arm.dobradas if _dobrada_na_face(d, face, x)]

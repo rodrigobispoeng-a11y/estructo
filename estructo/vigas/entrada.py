@@ -119,6 +119,30 @@ class VigaEntrada:
     # face de fora da V213, V204 até a da V220; o Estructo parava no eixo, 6 cm antes, e as barras do TQS passavam da
     # viga, Eng. Rodrigo, 29/11/2026)
     pontas: tuple = (0.0, 0.0)
+    # D-798 (fatia T.4f2, 29/11/2026): ((s de início, dfs em m, positivo para baixo), ...) ao longo do eixo quando o
+    # desnível do topo muda por trecho (V209 do Guilherme-Anna: S1 19/30 com DFS 20 no balanço); vazio = topo alinhado.
+    # A mudança fica na face do pilar do lado do trecho alterado, como a da seção (D-411)
+    desniveis: tuple = ()
+
+    def desnivel(self, s: float) -> float:
+        """m (≥ 0) do topo em s abaixo do topo mais alto da viga (D-798); 0 com o topo alinhado."""
+        if not self.desniveis:
+            return 0.0
+        d = self.desniveis[0][1]
+        for s0, dd in self.desniveis:
+            if s >= s0 - 1e-9:
+                d = dd
+        return d - min(dd for _s, dd in self.desniveis)
+
+    @property
+    def degraus(self) -> list[tuple[float, float, float]]:
+        """D-798: [(s, desnível à esquerda, desnível à direita), ...] (m, relativos ao topo mais alto) onde o topo
+        muda."""
+        if not self.desniveis:
+            return []
+        base = min(dd for _s, dd in self.desniveis)
+        return [(s1, d0 - base, d1 - base) for (_s0, d0), (s1, d1) in zip(self.desniveis, self.desniveis[1:])
+                if abs(d1 - d0) > 1e-9]
 
     def secao(self, s: float) -> tuple[float, float]:
         """(b, h) em m na abscissa s (na mudança, a seção que começa ali)."""
@@ -338,7 +362,8 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
                    vigas: Sequence[tuple[str, Ponto, float, float]] = (),
                    furos: Sequence[FuroNaViga] = (), protendida: bool = False,
                    secoes: Sequence[tuple[float, float, float]] = (),
-                   continuam: Sequence[str] = ()) -> VigaEntrada:
+                   continuam: Sequence[str] = (),
+                   desniveis: Sequence[tuple[float, float]] = (), dfs: float = 0.0) -> VigaEntrada:
     """Entrada da viga pela geometria (sem o edifício): usada pelo adaptador do modelo e pelos testes."""
     if len(eixo) < 2 or sum(_comprimentos(eixo)) <= TOL:
         raise ErroEntradaViga(f"{nome}: eixo sem comprimento.")
@@ -373,9 +398,24 @@ def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[P
         if not any(a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3 for a in apoios):
             avisos.append(f"mudança de seção em s = {s0:.2f} m fora de apoio: a flexão do vão é calculada com a "
                           "menor seção dele (hipótese conservadora, D-411); os estribos, por trecho.")
+    # D-798: o degrau do topo num apoio vai para a face do pilar do lado do trecho alterado, como a seção (o trecho
+    # alterado é o de desnível diferente do da viga, `dfs`); V209: o balanço rebaixado acaba na face esquerda do P18
+    lista_d: list[tuple[float, float]] = []
+    for k, (s0, dd) in enumerate(desniveis):
+        if lista_d and abs(dd - lista_d[-1][1]) < 1e-9:
+            continue
+        if lista_d:
+            a = next((a for a in apoios if a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3), None)
+            if a is not None:
+                volta = abs(dd - dfs) < 1e-9 and abs(lista_d[-1][1] - dfs) > 1e-9
+                s0 = a.s0 if volta else a.s1
+            else:
+                avisos.append(f"degrau do topo em s = {s0:.2f} m fora de apoio (D-798).")
+        lista_d.append((float(s0), float(dd)))
     return VigaEntrada(viga_id, nome, b, h, comprimento, tuple(apoios), tuple(vaos), tuple(furos), protendida,
                        tuple(avisos), tuple(tuple(p) for p in eixo),
-                       tuple(tuple(x) for x in secoes) if len(secoes) > 1 else ())
+                       tuple(tuple(x) for x in secoes) if len(secoes) > 1 else (),
+                       desniveis=tuple(lista_d) if len(lista_d) > 1 else ())
 
 
 # ---------------------------------------------------------------- adaptador do modelo
@@ -410,22 +450,17 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
         if f.viga_id == viga_id:
             furos.append(FuroNaViga(f.nome, f.posicao, f.largura, f.altura_efetiva(), f.profundidade_topo(viga.h),
                                     f.formato == "Circular"))
-    from estructo.modelo.elementos import secoes_ao_longo
+    from estructo.modelo.elementos import secoes_ao_longo, trechos_ao_longo
+    desniveis = [(s, d) for s, _b, _h, d in trechos_ao_longo(viga)] if el.tem_desnivel_por_trecho(viga) else []
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
                          furos, el.viga_protendida(viga), secoes_ao_longo(viga),
-                         _pilares_que_continuam(edificio, pavimento_id, figuras))
+                         _pilares_que_continuam(edificio, pavimento_id, figuras), desniveis, float(viga.dfs))
     pontas = pontas_nas_vigas([tuple(p) for p in viga.pontos], ent,
                               [(tuple(map(tuple, v.pontos)), v.b) for v in pavimento.vigas
                                if v.id != viga_id and len(v.pontos) > 1])
     if pontas != (0.0, 0.0):
         ent = dataclasses.replace(ent, pontas=pontas)
     ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
-    if el.tem_desnivel_por_trecho(viga):
-        # D-798: o cálculo usa a seção de cada trecho (D-411); o degrau do topo ainda não entra no desenho nem na
-        # armação: as barras de cima seguem o topo da viga. Fatia seguinte; até lá, aviso
-        ent = dataclasses.replace(ent, avisos=ent.avisos + (
-            f"{viga.nome}: desnível do topo por trecho (D-798); o detalhe desenha o topo alinhado e as barras de cima "
-            "não dobram no degrau. Conferir a armadura de cima no degrau",))
     extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())
     return dataclasses.replace(ent, cortes_extras=extras) if extras else ent
 
@@ -489,7 +524,8 @@ def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
     return dataclasses.replace(
         ent, comprimento=comprimento, apoios=apoios, vaos=tuple(vaos_da_viga(comprimento, list(apoios))),
         furos=tuple(dataclasses.replace(f, s=f.s * k) for f in ent.furos),
-        secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes), inclinacao=alfa, avisos=ent.avisos + (aviso,),
+        secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes),
+        desniveis=tuple((s0 * k, d) for s0, d in ent.desniveis), inclinacao=alfa, avisos=ent.avisos + (aviso,),
         pontas=tuple(p * k for p in ent.pontas))
 
 

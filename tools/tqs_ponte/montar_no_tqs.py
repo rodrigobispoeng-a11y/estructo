@@ -203,6 +203,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 avisos.append(f"{p['nome']}, {v['nome']}: carga em trecho de viga não lançada; lance à mão")
             ops.append(("viga", p["nome"], v["nome"], num, tit, tuple(tuple(x) for x in v["pontos"]), v["b"], v["h"],
                         v.get("dfs", 0.0), g, q))
+            # D-798 (T.4f2): seção e DFS por trecho ainda não pela API (a conferir no TQS); a viga sai com os da viga
+            for t in v.get("trechos", ()):
+                if (t["b"], t["h"], t["dfs"]) != (v["b"], v["h"], v.get("dfs", 0.0)):
+                    avisos.append(f"{p['nome']}, {v['nome']}: trecho {t['trecho'] + 1} com {t['b']:g}/{t['h']:g} e "
+                                  f"DFS {t['dfs']:g}; altere o trecho à mão no TQS")
         for x, y, recebe, apoia in cruzamentos(p["vigas"], p["nome"], avisos, pilares_da_planta(dados, p["nome"])):
             ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
         for lj in p["lajes"]:

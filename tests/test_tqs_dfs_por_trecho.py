@@ -27,13 +27,15 @@ def test_dfs_igual_em_todos_os_trechos_vira_o_da_viga():
     assert "DFS" not in planta.vigas[0].extras
 
 
-def test_dfs_em_parte_dos_trechos_fica_o_predominante_com_aviso():
-    """Como a V209: DFS 20 só no S1. O Estructo guarda um desnível por viga; os dois trechos têm 2 m, empate → o do
-    primeiro (D-798, hipótese a conferir), com aviso."""
+def test_dfs_em_parte_dos_trechos_fica_no_trecho():
+    """Como a V209: DFS 20 só no S1. D-798 (recomendação adotada em 29/11/2026): os dois trechos têm 2 m, empate → o
+    desnível e a seção do primeiro ficam na viga (19/30, DFS 20) e o S2 guarda os dele em `secoes_trecho` (19/50, DFS 0);
+    a viga continua uma só, sem aviso de desnível."""
     planta, v, avisos = _importar("  VA S1 19.0/30.0 DFS 20.00 S2 19.0/50.0\n")
     assert planta.vigas[0].dfs_secoes == [pytest.approx(0.20), None]
     assert v.dfs == pytest.approx(0.20)
-    assert any("VA: desnível do topo diferente por trecho" in a for a in avisos)
+    assert v.secoes_trecho == [{"trecho": 1, "b": 0.19, "h": 0.50, "dfs": 0.0}]
+    assert not any("desnível" in a for a in avisos)
 
 
 def test_dfs_do_no_vale_sobre_o_do_trecho():

@@ -236,8 +236,10 @@ def _desnivel_cm(texto: str) -> int | None:
 
 
 def _desniveis_da_viga(viga) -> set[int]:
-    """Desníveis da viga como a fôrma do TQS escreve (cm, positivo para cima): `dfs` e, na rampa, `dfs_fim`."""
-    return {round(-d * 100) for d in (viga.dfs, viga.dfs_fim) if d is not None}
+    """Desníveis da viga como a fôrma do TQS escreve (cm, positivo para cima): `dfs`, na rampa `dfs_fim` e o «dfs» de
+    cada trecho de `secoes_trecho` (D-798)."""
+    por_trecho = [t["dfs"] for t in (getattr(viga, "secoes_trecho", None) or []) if isinstance(t, dict) and "dfs" in t]
+    return {round(-d * 100) for d in (viga.dfs, viga.dfs_fim, *por_trecho) if d is not None}
 
 
 def _texto_desniveis(viga) -> str:

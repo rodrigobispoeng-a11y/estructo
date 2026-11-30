@@ -30,7 +30,7 @@ from typing import Any
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
-from estructo.modelo.elementos import NATUREZAS_CARGA
+from estructo.modelo.elementos import NATUREZAS_CARGA, tem_desnivel_por_trecho
 from estructo.unidades import KN_POR_TF
 
 FORMATO = "estructo-ida-tqs"
@@ -107,6 +107,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
         if v.dfs_fim is not None:
             avisos.append(f"{pav.nome}, {v.nome}: viga inclinada sai horizontal, com o DFS do início")
+        if tem_desnivel_por_trecho(v):                   # D-798: a ida manda uma seção e um DFS por viga
+            avisos.append(f"{pav.nome}, {v.nome}: desnível do topo por trecho sai com o DFS da viga "
+                          f"({_cm(v.dfs):g} cm) em todos os trechos")
         cargas = []
         for c in v.cargas:
             cargas.append({"caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),

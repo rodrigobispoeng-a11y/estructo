@@ -78,8 +78,10 @@ jobs:
     # 27/11/2026: o CI do PR foi para os runners Linux do GitHub (job pytest-linux); este job, no Windows do escritório,
     # fica com a main (suíte completa a cada push e os lentos depois de um merge da fila).
     # main (push, completa, lentos) sempre aqui; PR quando o job «onde» escolheu o Predator (ou falhou: na dúvida, aqui)
+    # Repositório público (30/11/2026): PR de fork nunca roda nos computadores do escritório (só PR de ramo deste
+    # repositório, de quem tem acesso de escrita); tests/test_fila_ci.py confere em todo job self-hosted.
     if: >-
-      always() && (
+      always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (
         (github.event_name != 'pull_request' && inputs.escopo != 'pr')
         || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || (github.event_name == 'pull_request'
             && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
@@ -163,7 +165,8 @@ jobs:
   # suíte em cada PR e desligava o fila-pr (28/11/2026).
   fila-pr:
     if: >-
-      github.event_name == 'pull_request' && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
+      github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
       && contains(github.event.pull_request.labels.*.name, 'pronto')
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 15

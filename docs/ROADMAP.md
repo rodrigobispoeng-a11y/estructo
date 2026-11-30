@@ -625,7 +625,15 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       `portico_faixa_laje_pilar_solto`, D-1050). Com os pilares do edifício do TQS em C30 como o modelo (D-1051), o γz fica a menos de 0,5 %
     - [x] S.11e3e MZ na base que o TQS não tem: divisor da torção dos pilares como o TQS (critério
       `portico_divisor_torcao_pilares` = 100, D-1052 respondida pelo Eng. Rodrigo em 30/11)
-    - [ ] S.11e3f Cortante dos pilares internos (laje lisa) com P-Δ acima do TQS, com o momento P-Δ perto (R2 em C30)
+    - [x] S.11e3f Cortante dos pilares internos (laje lisa) com P-Δ acima do TQS, com o momento P-Δ perto (R2 em C30):
+      o TQS usa a matriz geométrica consistente; agora é o padrão (critério `p_delta_matriz_consistente`, D-1053
+      respondida pelo Eng. Rodrigo em 30/11)
+    - [x] S.11e3g Resíduo do cortante P-Δ dos pilares internos da R2: normais do passo 1 contra as do TQS. O TQS usa a
+      área dos pilares × max(MULAXI, MULETR) nas verticais e um segundo pórtico (VTN) com × MULAXI, com envoltória
+      (critério `portico_vtn`, D-1054 respondida pelo Eng. Rodrigo em 30/11)
+    - [ ] S.11e3g2 Envoltória do VTN nas cargas das fundações (sapatas e blocos)
+    - [ ] S.11e3h Momento e deslocamento lateral dos pilares de borda só com as cargas verticais (P6 da R2) acima do
+      TQS, que não dependem da área (MULAXI)
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
   - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
     do LDF (critério `cargas_area_laje`, D-378)

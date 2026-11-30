@@ -94,6 +94,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Análise global", "γz > 1,3", 0.0, 0.0, "adimensional", "15.7.2 e 15.7.3 (ADR-0015)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",),
                       tipo="escolha", opcoes=("γz > 1,3", "sempre", "nunca")),
+    # S.11e3f (D-1053): matriz geométrica do P-Δ: consistente (como o TQS, R2 da ponte) ou só a «corda» do ADR-0015
+    DefinicaoCriterio("p_delta_matriz_consistente",
+                      "Estabilidade: matriz geométrica consistente no P-Δ (1 sim, como o TQS; 0 só a «corda» N/L)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-1053, ADR-0015)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # S.11d: deslocamentos horizontais de serviço pelo vento (13.3): E = fator·Ecs no pórtico de inércia bruta;
     # padrão 1 (Ecs, IBRACON 12.7.7), hipótese conservadora da D-371 diante do 1,1·Ecs do pórtico de ELU (D-261)
     DefinicaoCriterio("els_fator_modulo",
@@ -175,13 +180,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0e-5, 1.0e-12, 1.0, "inercia",
                       "critério de modelo (torção do pilar poligonal desprezada, CT-D1-0, D-180)",
                       ("escritório", "edifício"), _GLOBAL),
-    DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; 1 desliga)",
+    DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; com `portico_vtn`, o do VTN; 1 desliga)",
                       "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
                       "critério de modelo (P5)", ("escritório", "edifício"), _GLOBAL),
     # D-996 (29/11/2026, rodada FRONTEIRA): envoltória do pórtico normal e do com as vigas de transição enrijecidas,
     # como o TQS («Multiplicador da inércia das vigas de transição», MULETR, docs.tqs.com.br id 3150)
+    # S.11e3g (D-1054, Eng. Rodrigo 30/11/2026): as verticais em dois pórticos como o TQS (casos principais e VTN)
+    DefinicaoCriterio("portico_vtn", "Pórtico: verticais como o TQS: área dos pilares × max(MULAXI, MULETR) no pórtico "
+                      "principal e × MULAXI no VTN, com envoltória (1 sim, 0 só × MULAXI)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-1054; casos VTN do pórtico do TQS)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_transicao_multiplicador", "Pórtico: multiplicador da inércia à flexão das vigas de "
-                      "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga)",
+                      "transição no segundo pórtico das cargas verticais (envoltória; 1 desliga); com `portico_vtn`, também a área "
+                      "dos pilares nas verticais do pórtico principal (max com o MULAXI)",
                       "Pórtico espacial", 10.0, 1.0, 100.0, "adimensional",
                       "MULETR = 10 do TQS V26 (FRONTEIRA, D-996)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
@@ -366,6 +377,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "favt_deslocamento_variavel": ("Análise",),
     "els_fator_modulo": ("Análise",),
     "p_delta_aplicar": ("Análise",),
+    "p_delta_matriz_consistente": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),
@@ -373,6 +385,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido": ("Análise", "Vigas"),
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
+    "portico_vtn": ("Análise", "Pilares", "Vigas"),
     "portico_transicao_multiplicador": ("Análise", "Vigas", "Pilares"),
     "portico_fator_modulo": ("Análise",),
     "muros_malha_tamanho": ("Análise", "Muros"),

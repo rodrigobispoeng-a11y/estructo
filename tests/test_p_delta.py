@@ -18,6 +18,17 @@ Oráculos à mão:
    No balanço com as cargas no topo e sem deslocamento das verticais, o P-Δ é exato e igual ao γz: com
    θ = ΔM1/M1 = 560·L²/(3EI) = 0,17783, u = u1/(1 − θ) e RM2M1 = 1 + θ/(1 − θ) = 1/(1 − θ) = γz = 1,2163.
    O momento na base, das forças da barra, é o da posição deformada: 0,84·F·L + N·u.
+
+3. Matriz geométrica consistente (S.11e3f, D-1053; McGuire, Gallagher e Ziemian, cap. 9; Przemieniecki, cap. 15), por
+   plano, na ordem (u_i, θ_i, u_j, θ_j): (N/L)·[[6/5, L/10, −6/5, L/10], [L/10, 2L²/15, −L/10, −L²/30], ...].
+   Mesmo balanço do oráculo 1 (EI = 12 000 kN·m², L = 3 m, P = 500 kN, H = 10 kN), topo livre (u, θ):
+   k_uu = 12EI/L³ − (6/5)·P/L = 5333,33 − 200 = 5133,33 kN/m; k_θθ = 4EI/L − 2PL/15 = 16 000 − 200 = 15 800 kN·m;
+   k_uθ = 6EI/L² − P/10 = 8000 − 50 = 7950 kN; u = H·k_θθ/(k_uu·k_θθ − k_uθ²) = 158 000/(81 106 667 − 63 202 500)
+   = 0,0088248 m. Conferência pela solução exata da viga-coluna (Timoshenko e Gere, Theory of Elastic Stability,
+   2.ª ed., cap. 1, viga-coluna com força lateral): k = √(P/EI) = 0,204124 1/m, kL = 0,612372,
+   u = H·(tan kL − kL)/(P·k) = 0,0088264 m; a matriz
+   consistente fica a 0,02 % da exata, a «corda» (0,0085714) a 2,9 %. Tolerâncias: 10⁻⁶ contra a conta à mão, 10⁻³
+   contra a exata, fixadas antes de rodar.
 """
 import math
 
@@ -30,12 +41,13 @@ from estructo.fundacoes.blocos import cargas as cb
 from test_estabilidade_favt import COMB, EI, L, _a_mao, _modelo
 
 
-def _balanco(P, H):
+def _balanco(P, H, consistente=False, direcao=0):
     e, i = 30e6, 4e-4
-    el = nu.Elemento(1, 0, e, e / 2.4, 0.12, i, i, 1e-3, v_ref=(1.0, 0.0, 0.0), n_geo=-P)
-    p = nu.Problema([(0.0, 0.0, 0.0), (0.0, 0.0, 3.0)], [el], restricoes={0: (True,) * 6},
-                    cargas={1: (H, 0.0, 0.0, 0.0, 0.0, 0.0)})
-    return nu.resolver(p).deslocamentos[1][0]
+    el = nu.Elemento(1, 0, e, e / 2.4, 0.12, i, i, 1e-3, v_ref=(1.0, 0.0, 0.0), n_geo=-P, kg_consistente=consistente)
+    carga = [0.0] * 6
+    carga[direcao] = H
+    p = nu.Problema([(0.0, 0.0, 0.0), (0.0, 0.0, 3.0)], [el], restricoes={0: (True,) * 6}, cargas={1: tuple(carga)})
+    return nu.resolver(p).deslocamentos[1][direcao]
 
 
 def test_nucleo_balanco_a_mao():
@@ -50,6 +62,41 @@ def test_nucleo_rigidez_geometrica():
     assert kg.shape == (12, 12) and (kg == kg.T).all()
     assert kg[1, 1] == kg[2, 2] == pytest.approx(-20.0) and kg[1, 7] == pytest.approx(20.0)
     assert not kg[0].any() and not kg[3:6].any()             # axial e rotações sem termo
+
+
+@pytest.mark.parametrize("direcao", [0, 1])
+def test_nucleo_balanco_consistente_a_mao(direcao):
+    """Oráculo 3, nos dois planos de flexão do pilar (força em X e em Y)."""
+    u_mao = 10.0 * 15800.0 / (5133.3333333 * 15800.0 - 7950.0 ** 2)
+    assert _balanco(500.0, 10.0, True, direcao) == pytest.approx(u_mao, rel=1e-6)
+    k = math.sqrt(500.0 / 12000.0)
+    assert _balanco(500.0, 10.0, True, direcao) == pytest.approx(10.0 * (math.tan(3 * k) - 3 * k) / (500.0 * k),
+                                                                   rel=1e-3)
+    assert _balanco(0.0, 10.0, True, direcao) == pytest.approx(0.0075, rel=1e-9)
+
+
+def test_nucleo_rigidez_geometrica_consistente():
+    L, n = 3.0, -60.0
+    kg = nu.rigidez_geometrica(n, L, consistente=True)
+    assert (kg == kg.T).all() and not kg[0].any() and not kg[3].any()
+    s = n / L
+    assert kg[1, 1] == kg[2, 2] == pytest.approx(1.2 * s) and kg[1, 7] == pytest.approx(-1.2 * s)
+    assert kg[5, 5] == kg[4, 4] == pytest.approx(s * 2 * L * L / 15) and kg[5, 11] == pytest.approx(-s * L * L / 30)
+    # acoplamento translação-giro: plano x-y com +L/10, plano x-z com o sinal de θy trocado
+    assert kg[1, 5] == pytest.approx(s * L / 10) and kg[2, 4] == pytest.approx(-s * L / 10)
+    # corpo rígido: translação lateral pura não gera força
+    for u, r, sinal in ((1, 5, 1.0), (2, 4, -1.0)):
+        v = [0.0] * 12
+        v[u] = v[u + 6] = 1.0
+        assert abs(kg @ v).max() < 1e-12
+        # giro rígido (u_j = L·θ, θ_i = θ_j = θ): dá o mesmo binário da «corda», (N/L)·L nas translações, e zero nos
+        # giros (a parcela de giro só aparece com curvatura)
+        v = [0.0] * 12
+        v[u + 6] = L
+        v[r] = v[r + 6] = sinal
+        f = kg @ v
+        assert f[u] == pytest.approx(-n) and f[u + 6] == pytest.approx(n)
+        assert abs(f[r]) < 1e-9 and abs(f[r + 6]) < 1e-9
 
 
 @pytest.mark.norma("NBR 6118", "15.7.3")
@@ -72,6 +119,24 @@ def test_dois_passos_no_pilar():
     # o momento na base sai da posição deformada: 0,84·F·L + N·u
     [esf] = res.esforcos.values()
     assert max(abs(esf[k]) for k in (4, 5, 10, 11)) == pytest.approx(25.2 + 560.0 * u, rel=1e-6)
+
+
+def test_dois_passos_no_pilar_com_a_matriz_consistente_e_o_padrao():
+    """Oráculo 3 no pilar do oráculo 2 (EI = 9447,1 kN·m², N = −560 kN, H = 8,4 kN), pelo snapshot, e o padrão do
+    critério `p_delta_matriz_consistente` (D-1053) é a consistente."""
+    from test_estabilidade_favt import _pilar_isolado
+    assert {x.chave: x.valor for x in _pilar_isolado().parametros}["p_delta_matriz_consistente"] == 1.0
+    s, r = _modelo(P=400.0, M=0.0, F=10.0, consistente=True)
+    res = pd.resolver_combinacao(s, r, COMB)
+    kuu = 12 * EI / L ** 3 - 1.2 * 560.0 / L
+    ktt = 4 * EI / L - 2 * 560.0 * L / 15
+    kut = 6 * EI / L ** 2 - 560.0 / 10
+    u = 8.4 * ktt / (kuu * ktt - kut ** 2)
+    topo = max(s.nos, key=lambda n: n.z).id
+    assert res.deslocamentos[topo][0] == pytest.approx(u, rel=1e-9)
+    assert res.rm2m1 == pytest.approx(1 + 560.0 * u / 25.2, rel=1e-9)
+    # a consistente deixa o pilar mais flexível que a «corda» (oráculo 3: mais perto da exata)
+    assert u > 8.4 / (3 * EI / L ** 3 - 560.0 / L)
 
 
 def test_sem_verticais_e_linear():

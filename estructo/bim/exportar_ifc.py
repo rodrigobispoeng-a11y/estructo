@@ -445,6 +445,10 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             barras += b_est
             avisos += av_est
             continue
+        # BIM.8: o detalhe que sabe onde fica no modelo (gravado ao gerar, ou o sistema local do elemento hoje) não
+        # precisa do encaixe pela caixa
+        if _pela_posicao(doc, edificio, solidos, barras, avisos, feitos):
+            continue
         eid = por_nome.get(nome.strip().upper()) or next(
             (por_nome[t] for t in nome.upper().replace("-", " ").split() if t in por_nome), None)
         if eid is None or eid in feitos or eid not in solidos:
@@ -515,6 +519,73 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
                           "diferente da do detalhe)")
         feitos.add(eid)
     return barras, avisos
+
+
+def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feitos: set) -> bool:
+    """BIM.8: as barras do documento pela posição dele no modelo (`posicao_detalhe`), em cada ocorrência de cada
+    elemento do detalhe. A gravada no documento vale; se o elemento saiu do lugar depois do detalhe, aviso (as barras
+    ficam onde o detalhe as pôs: refazer o detalhe). Sem posição (tipo sem sistema local): False, segue pela caixa."""
+    from estructo.bim import posicao_detalhe as pd
+    from estructo.colisao import colocacao as co
+    atual = pd.posicao_analitica(edificio, doc)
+    gravada = getattr(doc, "posicao_modelo", None) or atual
+    if not gravada.get("elementos"):
+        return False
+    nome = str(getattr(doc, "nome", "") or "")
+    if atual and pd.mudou(gravada, atual):
+        avisos.append(f"{nome}: o elemento mudou de lugar depois do detalhe (refaça o detalhe)")
+    try:
+        c = co.do_documento(doc)
+    except Exception as erro:              # documento sem os dados da armação: segue sem as barras dele
+        avisos.append(f"{nome}: sem armadura 3D ({erro})")
+        return True
+    if not c.barras:
+        return True
+    tipo = (getattr(doc, "aplicacao", None) or {}).get("tipo")
+    altura = None
+    if tipo == "escada":
+        local = _caixa_hospedeiros(c.hospedeiros)
+        altura = float(local[1][2]) if local is not None else None
+    for p in gravada["elementos"]:
+        eid = p["id"]
+        if eid in feitos or eid not in solidos:
+            continue
+        if p.get("cota") == "edificio":
+            # BIM.8b (pilar): o detalhe já está na cota do edifício e cobre todos os lances; vai uma vez, e cada
+            # barra vai para o andar do lance onde fica o seu pé (o sólido do 3D cujo z0 ≤ z do pé < z1)
+            if p.get("excentrico"):
+                avisos.append(f"{nome}: lances de {eid[:8]} com eixos diferentes no modelo; barras pelo eixo do lance "
+                              "de baixo (o detalhe centra os lances, D-388)")
+            lances = sorted((q for q in solidos[eid] if q.tipo != "Estaca"), key=lambda q: q.z0)
+            for b in barras_da_colocacao(c.barras, "", (p["x"], p["y"], p["z"]), p["angulo"]):
+                pe = min(q[2] for q in b.pontos)
+                dono = next((q for q in lances if q.z0 - 1e-6 <= pe < q.z1 - 1e-6), None) or \
+                    min(lances, key=lambda q: min(abs(pe - q.z0), abs(pe - q.z1)))
+                barras.append(BarraIFC(eid, dono.pavimento_id, b.posicao, b.bitola, b.pontos, f"{eid}:{b.chave}",
+                                       b.aco))
+            feitos.add(eid)
+            continue
+        ocorrencias = sorted({(q.pavimento_id, q.ocorrencia) for q in solidos[eid] if q.tipo != "Estaca"},
+                             key=lambda k: min(q.z0 for q in solidos[eid] if (q.pavimento_id, q.ocorrencia) == k))
+        colocadas = 0
+        for pav, oc in ocorrencias:
+            inst = next((i for i in edificio.instancias_de(pav) if i.indice == oc), None)
+            if inst is None:
+                continue
+            if tipo == "escada" and (altura is None or _pe_da_escada(edificio, pav, oc, eid, altura) is None):
+                continue                   # lance de outra altura: o detalhe não serve (não inventar)
+            origem = (p["x"], p["y"], float(inst.cota) + p["z"])
+            for b in barras_da_colocacao(c.barras, pav, origem, p["angulo"]):
+                barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos, f"{pav}#{oc}:{b.chave}",
+                                       b.aco))
+            colocadas += 1
+        if not colocadas:
+            avisos.append(f"{nome}: nenhuma ocorrência de {eid[:8]} com a geometria do detalhe")
+        elif colocadas < len(ocorrencias):
+            avisos.append(f"{nome}: barras em {colocadas} de {len(ocorrencias)} ocorrências (as outras têm geometria "
+                          "diferente da do detalhe)")
+        feitos.add(eid)
+    return True
 
 
 def _pe_da_escada(edificio, pavimento_id: str, ocorrencia: int, escada_id: str, altura_detalhe: float,

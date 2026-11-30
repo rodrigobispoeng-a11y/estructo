@@ -53,7 +53,8 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
                   "portico_p1_fator_inercia", "portico_p1_fator_torcao", "portico_j_pilar_poligonal",
-                  "portico_faixa_laje_pilar_solto", "portico_divisor_torcao_pilares"):
+                  "portico_faixa_laje_pilar_solto", "portico_divisor_torcao_pilares", "p_delta_matriz_consistente",
+                  "portico_vtn", "portico_transicao_multiplicador"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -297,8 +298,13 @@ class _Gerador:
                 ang = p.angulo
                 v_ref = (-math.sin(ang), math.cos(ang), 0.0)   # z local = direção de h (ADR-0009, seção D)
                 f = self.p_pav("inercia_pilares", pav)
+                # S.11e3g (D-1054): com o VTN ligado, a área nas verticais do pórtico principal é × max(MULAXI, MULETR),
+                # como o TQS; o VTN (`analitico.vtn`) refaz as verticais com × MULAXI para a envoltória
+                fa = self.p("portico_mulaxi")
+                if self.p("portico_vtn") >= 0.5:
+                    fa = max(fa, self.p("portico_transicao_multiplicador"))
                 mods = (("ELS", (1.0, 1.0, 1.0, 1.0)), ("ELU_horizontal", (1.0, f, f, 1.0)),
-                        ("ELU_vertical", (self.p("portico_mulaxi"), f, f, 1.0)))
+                        ("ELU_vertical", (fa, f, f, 1.0)))
                 # S.11e3e (D-1052, Eng. Rodrigo 30/11/2026): divisor da inércia à torção do pilar de barra única, como o
                 # pórtico do TQS (ELU e ELS); as lâminas do pilar-parede discretizado ficam com o J delas
                 fj_pilar = 1.0 / self.p("portico_divisor_torcao_pilares")

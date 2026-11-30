@@ -159,7 +159,7 @@ def test_viga_de_transicao_pela_envoltoria_dos_dois_porticos():
     eixo = ((0.0, 0.0), (6.0, 0.0))
     e = pv.esforco_do_portico(ed, piso.id, va.id, port, eixo=eixo)
     enr = [d for d in e.diagramas if d.nome.endswith("(transição enrijecida)")]
-    normais = [d for d in e.diagramas if not d.nome.endswith("(transição enrijecida)")]
+    normais = [d for d in e.diagramas if not d.nome.endswith(("(transição enrijecida)", "(VTN)"))]
     assert enr and len(enr) == len(normais)
     assert max(max(d.m) for d in enr) > max(max(d.m) for d in normais)
     # sem o segundo pórtico (multiplicador 1), só os diagramas do elástico

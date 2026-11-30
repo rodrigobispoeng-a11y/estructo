@@ -93,6 +93,8 @@ class Elemento:
     pontuais: tuple[tuple[float, tuple[float, float, float], tuple[float, float, float]], ...] = ()
     # S.11e (ADR-0015): força normal da barra para a matriz geométrica P-Δ (kN, tração positiva); 0 = linear
     n_geo: float = 0.0
+    # S.11e3f (D-1053): matriz geométrica consistente (com os termos de giro) no lugar da «corda»
+    kg_consistente: bool = False
 
 
 @dataclass
@@ -147,15 +149,33 @@ def rigidez_local(el: Elemento, L: float) -> np.ndarray:
     return k
 
 
-def rigidez_geometrica(n: float, L: float) -> np.ndarray:
-    """ADR-0015: matriz geométrica «corda» da barra, só o termo P-Δ (McGuire, Gallagher e Ziemian, Matrix Structural
-    Analysis, 2.ª ed., cap. 9, a parcela N/L): (N/L)·[[1, −1], [−1, 1]] nas translações transversais locais (uy e uz)
-    das pontas. N de tração positiva; compressão reduz a rigidez lateral."""
+def rigidez_geometrica(n: float, L: float, consistente: bool = False) -> np.ndarray:
+    """ADR-0015: matriz geométrica da barra. N de tração positiva; compressão reduz a rigidez lateral.
+
+    «Corda» (texto original do ADR-0015; no projeto, só com `p_delta_matriz_consistente` = 0): só o termo P-Δ (McGuire, Gallagher e Ziemian, Matrix Structural Analysis, 2.ª ed.,
+    cap. 9, a parcela N/L): (N/L)·[[1, −1], [−1, 1]] nas translações transversais locais (uy e uz) das pontas.
+
+    Consistente (S.11e3f, D-1053, padrão do critério, como o TQS): a matriz geométrica da barra com as funções de forma cúbicas (mesma referência,
+    cap. 9; Przemieniecki, Theory of Matrix Structural Analysis, cap. 15), em cada plano de flexão, na ordem
+    (u_i, θ_i, u_j, θ_j): (N/L)·[[6/5, L/10, −6/5, L/10], [L/10, 2L²/15, −L/10, −L²/30],
+    [−6/5, −L/10, 6/5, −L/10], [L/10, −L²/30, −L/10, 2L²/15]]. No plano x-z o giro θy tem o sinal trocado em relação a
+    duz/dx (mesma convenção de `rigidez_local`)."""
     kg = np.zeros((12, 12))
     s = n / L
-    for a, b in ((1, 7), (2, 8)):
-        kg[a, a] = kg[b, b] = s
-        kg[a, b] = kg[b, a] = -s
+    if not consistente:
+        for a, b in ((1, 7), (2, 8)):
+            kg[a, a] = kg[b, b] = s
+            kg[a, b] = kg[b, a] = -s
+        return kg
+    base = s * np.array([[6 / 5, L / 10, -6 / 5, L / 10], [L / 10, 2 * L * L / 15, -L / 10, -L * L / 30],
+                         [-6 / 5, -L / 10, 6 / 5, -L / 10], [L / 10, -L * L / 30, -L / 10, 2 * L * L / 15]])
+    for u, r, sinal in ((1, 5, 1.0), (2, 4, -1.0)):
+        sg = np.diag([1.0, sinal, 1.0, sinal])
+        m = sg @ base @ sg
+        idx = (u, r, u + 6, r + 6)
+        for a in range(4):
+            for b in range(4):
+                kg[idx[a], idx[b]] += m[a, b]
     return kg
 
 
@@ -262,7 +282,7 @@ class _Dados:
         self.L, self.rot, f, t, self.gl, self.linhas, self.colunas = _geometria(el, nos)
         k = rigidez_local(el, self.L)
         if el.n_geo:
-            k = k + rigidez_geometrica(el.n_geo, self.L)
+            k = k + rigidez_geometrica(el.n_geo, self.L, el.kg_consistente)
         lib = np.array(list(el.lib_i) + list(el.lib_j), dtype=bool)
         self.c, self.m = np.flatnonzero(lib), np.flatnonzero(~lib)
         self.k, self.f = k, f
@@ -349,7 +369,8 @@ MEMORIA_ELEMENTOS_MAX = 6000
 
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
-                          el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, tuple(nos[el.i]), tuple(nos[el.j])),
+                          el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, tuple(nos[el.i]),
+                          tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
     d = _MEMORIA_ELEMENTOS.get(chave)
     if d is None:

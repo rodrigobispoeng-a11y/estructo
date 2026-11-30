@@ -203,6 +203,7 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     assert barras
     malhas = ler_ifc(str(caminho))
     escadas = {m.nome for m in malhas if m.classe == "IfcStair"}
+    pilares = {m.nome for m in malhas if m.classe == "IfcColumn"}
     caixas = {}
     for m in malhas:
         if m.classe != "IfcReinforcingBar":
@@ -210,8 +211,9 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     for m in malhas:
         if m.classe == "IfcReinforcingBar":
             dono = m.nome.split()[0]
-            # alavanca (leva as barras das sapatas das pontas) e escada (ancoragem nas vigas de apoio): fora da caixa
-            if dono.startswith("VA") or dono in escadas:
+            # alavanca (leva as barras das sapatas das pontas), escada (ancoragem nas vigas de apoio) e pilar (o arranque
+            # desce na fundação; conferido à parte em test_posicao_detalhe): fora da caixa
+            if dono.startswith("VA") or dono in escadas or dono in pilares:
                 continue
             lo = np.min([c[0] for c in caixas[dono]], axis=0)
             hi = np.max([c[1] for c in caixas[dono]], axis=0)

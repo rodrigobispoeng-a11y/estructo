@@ -61,3 +61,10 @@ Oráculos:
   P-Δ (casos horizontais resolvidos com K + KG, chave própria por combinação) pelo mesmo critério; o 0,95·γz não se
   aplica a elas. D-373: o deslocamento das verticais fica de 1ª ordem (como o TQS).
 - Fica para a S.11e3: a comparação com o RM2M1 do PORALF no Mod-Padrão (CT-11).
+
+## Alteração (S.11e3f, 30/11/2026, D-1053, aprovada pelo Eng. Rodrigo no cartão «Consistente, como o TQS»)
+
+- A matriz geométrica padrão passa a ser a consistente da barra (funções de forma cúbicas, McGuire, Gallagher e Ziemian,
+  cap. 9; Przemieniecki, cap. 15), como o TQS usa no P-Δ. A «corda» N/L do texto acima continua disponível pelo critério
+  `p_delta_matriz_consistente` = 0. O oráculo 1 continua valendo para a «corda»; a consistente tem o seu (balanço com a
+  matriz condensada à mão, conferido pela solução exata da viga-coluna) em `tests/test_p_delta.py`.

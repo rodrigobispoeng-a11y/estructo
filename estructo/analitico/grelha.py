@@ -196,7 +196,21 @@ class _Gerador:
         aviso K3-MOLA-SECAO-VARIA na Central."""
         abaixo = acima = None
         base = topo = None
-        for pr in solidos.solidos_do_pilar(self.ed, pilar):
+        prismas = solidos.solidos_do_pilar(self.ed, pilar)
+        if self.nivel and not any(abs(pr.z0 - self.z) <= pg.TOL or abs(pr.z1 - self.z) <= pg.TOL for pr in prismas) \
+                and any(pr.z0 + pg.TOL < self.z < pr.z1 - pg.TOL for pr in prismas):
+            # S.11b (D-1090, medido no .GRE da escada do Mod-Padrão no TQS V26: os 4 apoios do patamar a meia altura nos
+            # pilares que o atravessam têm Z = E·A/2,80 e os giros com Σ = 2/2,80): no nível auxiliar que corta o lance
+            # do pilar, o TQS usa as molas da planta, com os pés-direitos dela, e não os meios lances
+            self.aviso("K3-MOLA-NIVEL-AUX", f"{pilar.nome}: o nível auxiliar corta o lance; molas com os lances da "
+                       "planta, como o TQS (D-1090)", pilar.id)
+            z, nivel = self.z, self.nivel
+            self.z, self.nivel = self.inst.cota, 0
+            try:
+                return self.lances(pilar, fundacao)
+            finally:
+                self.z, self.nivel = z, nivel
+        for pr in prismas:
             if abs(pr.z1 - self.z) <= pg.TOL:
                 abaixo, base = pr.z1 - pr.z0, pr.contorno
             elif abs(pr.z0 - self.z) <= pg.TOL:

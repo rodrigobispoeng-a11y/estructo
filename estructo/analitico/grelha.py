@@ -61,7 +61,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_comprimento_plastificado_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
-              "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
+              "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_capitel_divisoes_adicionais", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
               "grelha_precisao_nos")
@@ -743,6 +743,7 @@ class _Gerador:
                 linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
                 limites[(d_nerv, c)] = (min(q[k1] for q in rr), max(q[k1] for q in rr))
             self.linhas_dos_pilares(contorno, linhas, centrais)
+            self.linhas_dos_capiteis(linhas)
             trechos, cortados = {}, {}
             for direcao in ("y", "x"):
                 # K.3d6b: as linhas da malha (não as nervuras, que são físicas) perdem o trecho a menos de `dmin` de
@@ -792,8 +793,9 @@ class _Gerador:
         nv = self._nerv
         if not nv or not nv.get("bases") or direcao not in nv.get("intereixo", {}) or nv.get("trelicada"):
             return regiao
-        if (direcao, c) not in getattr(self, "_linha_do_pilar", {}):
-            return regiao                       # só a linha de pilar dentro de capitel (o caso medido)
+        if (direcao, c) not in getattr(self, "_linha_do_pilar", {}) and \
+                (direcao, c) not in getattr(self, "_linha_do_capitel", {}):
+            return regiao                       # só a linha de pilar dentro de capitel e as do capitel (K.3d5h)
         e, o = nv["intereixo"][direcao], nv["origem"][direcao]
         if e <= 0.0 or abs((c - o) / e - round((c - o) / e)) < 1e-6:
             return regiao                                              # linha numa nervura
@@ -816,8 +818,9 @@ class _Gerador:
         e, o = nv["intereixo"][direcao], nv["origem"][direcao]
         if e <= 0.0 or abs((c - o) / e - round((c - o) / e)) < 1e-6:
             return trechos
-        polis = getattr(self, "_linha_do_pilar", {}).get((direcao, c))
-        if not polis:
+        polis = getattr(self, "_linha_do_pilar", {}).get((direcao, c)) or []
+        faixas = getattr(self, "_linha_do_capitel", {}).get((direcao, c)) or []      # K.3d5h: a do capitel
+        if not polis and not faixas:
             return trechos
         k = 0 if direcao == "y" else 1
         saida = []
@@ -828,7 +831,44 @@ class _Gerador:
                 if lo - pg.TOL <= c <= hi + pg.TOL and t0 <= b + pg.TOL and t1 >= a - pg.TOL:
                     saida.append((t0, t1))
                     break
+            else:
+                if any(t0 < b - pg.TOL and t1 > a + pg.TOL for a, b in faixas):
+                    saida.append((t0, t1))
         return saida
+
+    def linhas_dos_capiteis(self, linhas) -> None:
+        """K.3d5h (D-1075): na nervurada bidirecional com capitel, as «divisões adicionais para discretizar capitéis» do
+        LAJEPLAN do TQS (critério `grelha_capitel_divisoes_adicionais`, 1 no padrão): n linhas igualmente espaçadas
+        entre cada par de nervuras vizinhas cuja célula (de nervura a nervura) encosta no capitel. Cada linha só existe
+        na parte maciça (`regiao_da_linha`, da nervura antes do primeiro vazio à depois do último) e no trecho que passa
+        pelo capitel (`trechos_do_pilar`). No .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26), capitel do P8 de 8,8 a 11,2 em
+        x e de 3,8 a 6,2 em y, nervuras a cada 0,60 m em x = 8,5 + 0,6·i e y = 3,2 + 0,6·j: linhas x = 8,8, 9,4, …,
+        11,2 de y = 3,2 a 6,8 e y = 3,5, 4,1, …, 6,5 de x = 8,5 a 11,5 (a y = 3,5 é retângulo maciço, fora do capitel).
+        Sem elas a faixa maciça em volta do capitel ficava mais flexível e os pilares internos recebiam 7 a 15 % menos
+        carga vertical que no TQS."""
+        self._linha_do_capitel = {}
+        nv = self._nerv
+        n = int(round(self.p("grelha_capitel_divisoes_adicionais")))
+        if not nv or n <= 0 or not nv.get("bases") or not nv.get("capiteis") or nv.get("trelicada"):
+            return
+        for direcao, k in (("y", 0), ("x", 1)):
+            e, o = nv["intereixo"].get(direcao, 0.0), nv["origem"].get(direcao)
+            if not e > 0.0 or o is None:
+                continue
+            for cap in nv["capiteis"]:
+                lo, hi = min(q[k] for q in cap), max(q[k] for q in cap)
+                a, b = min(q[1 - k] for q in cap), max(q[1 - k] for q in cap)
+                for i in range(math.floor((lo - o) / e) - 1, math.ceil((hi - o) / e) + 1):
+                    if o + (i + 1) * e < lo - pg.TOL or o + i * e > hi + pg.TOL:
+                        continue                                  # célula que não encosta no capitel
+                    for j in range(1, n + 1):
+                        c = round(o + (i + j / (n + 1)) * e, 9)
+                        perto = next((x for x in linhas[direcao] if abs(x - c) < 1e-6), None)
+                        if perto is None:
+                            linhas[direcao] = sorted(linhas[direcao] + [c])
+                        else:
+                            c = perto
+                        self._linha_do_capitel.setdefault((direcao, c), []).append((a, b))
 
     def linhas_dos_pilares(self, contorno, linhas, centrais=()) -> None:
         """Pilar sem viga dentro da laje que nenhuma linha atravessa: linha pelo centroide em cada direção, para a laje

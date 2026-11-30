@@ -356,6 +356,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 6.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor de torção das barras internas e de bordo do "
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d5h (D-1075): «Divisões adicionais p/discret capitéis» do LAJEPLAN.DAT do TQS (1 no EST-CT-D4-P2): linhas entre
+    # as nervuras na parte maciça em volta do capitel
+    DefinicaoCriterio("grelha_capitel_divisoes_adicionais", "Grelha: divisões adicionais entre as nervuras no capitel",
+                      "Modelo de grelha", 1.0, 0.0, 10.0, "adimensional",
+                      "critério de modelo (LAJEPLAN do TQS, divisões adicionais para discretizar capitéis)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
     DefinicaoCriterio("grelha_barra_maxima", "Grelha: comprimento máximo das barras de viga e de laje (0 = sem limite)",
@@ -455,6 +461,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_espacamento_trelicada": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
+    "grelha_capitel_divisoes_adicionais": ("Análise", "Lajes"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_origem_x": ("Análise", "Lajes"),
     "grelha_origem_y": ("Análise", "Lajes"),

@@ -140,3 +140,45 @@ def test_linha_sobre_a_face_do_pilar_de_borda_apoia_nele():
     ys = [y for b in s.barras if b.tipo == "grelha_laje" for (x0, y0), (x1, y1) in [_pontos(s, b)]
           if abs(x0 - 2.1) < 1e-6 and abs(x1 - 2.1) < 1e-6 for y in (y0, y1)]
     assert min(ys) == pytest.approx(0.2)
+
+
+# --- K.3d5h (D-1075) -------------------------------------------------------------------------------------------------
+
+
+def _extensoes(s, direcao, c):
+    """(mínimo, máximo) da coordenada ao longo da linha de laje x = c (direção "y") ou y = c (direção "x")."""
+    k = 0 if direcao == "y" else 1
+    v = [p[1 - k] for b in s.barras if b.tipo == "grelha_laje" for p0, p1 in [_pontos(s, b)]
+         if abs(p0[k] - c) < 1e-6 and abs(p1[k] - c) < 1e-6 for p in (p0, p1)]
+    return (min(v), max(v)) if v else None
+
+
+def test_divisoes_adicionais_do_capitel():
+    """«Divisões adicionais p/discret capitéis» = 1 (LAJEPLAN do EST-CT-D4-P2): uma linha a meio caminho entre cada
+    par de nervuras cuja célula encosta no capitel, só na parte maciça. Laje do L.10n4 (`lisa()`), capitel de 5,2 a
+    6,8 em x e de 4,2 a 5,8 em y; nervuras x = 0,815 + 0,61·k e y = 0,73 + 0,61·k.
+    - Em x: as células de nervura a nervura que encostam em [5,2; 6,8] são 5,085–5,695, 5,695–6,305 e 6,305–6,915
+      (a 4,475–5,085 acaba antes de 5,2 e a 6,915–7,525 começa depois de 6,8): linhas x = 5,39, 6,00 e 6,61, que são
+      as colunas de vazios 0,51 + 8, 9 e 10 · 0,61. Nas três os vazios mais perto ficam em y = 3,475 e 6,525
+      (os de y = 4,085 a 5,915 tocariam o capitel e não existem): células de 3,17 a 3,78 e de 6,22 a 6,83, linha de
+      y = 3,78 a 6,22.
+    - Em y: as células 3,78–4,39, 4,39–5,00, 5,00–5,61 e 5,61–6,22 (a 3,17–3,78 acaba antes de 4,2 e a 6,22–6,83
+      começa depois de 5,8): linhas y = 4,085, 4,695, 5,305 e 5,915 (linhas de vazios 0,425 + 6 a 9 · 0,61). Nelas os
+      vazios mais perto são os de x = 4,78 (base de 4,52 a 5,04, fora do capitel) e 7,22 (6,96 a 7,48): células até
+      5,085 e desde 6,915, linha de x = 5,085 a 6,915.
+    - Com o critério em 0 só fica a linha do pilar (x = 6,0, D-1073) e nenhuma das outras."""
+    from estructo.modelo import Criterio
+    from tests.test_laje_lisa_nervurada import lisa
+    proj, ed, cob = lisa()
+    s = grelha.gerar(proj, ed, cob.id, 1)
+    assert s.erros == []
+    for x in (5.39, 6.0, 6.61):
+        assert _extensoes(s, "y", x) == pytest.approx((3.78, 6.22)), x
+    for y in (4.085, 4.695, 5.305, 5.915):
+        assert _extensoes(s, "x", y) == pytest.approx((5.085, 6.915)), y
+    for x in (4.78, 7.22):
+        assert _extensoes(s, "y", x) is None, x
+    proj.criterios += [Criterio("grelha_capitel_divisoes_adicionais", 0.0, "edifício", ed.id)]
+    s = grelha.gerar(proj, ed, cob.id, 1)
+    assert _extensoes(s, "y", 6.0) == pytest.approx((3.78, 6.22))
+    assert all(_extensoes(s, d, c) is None for d, c in (("y", 5.39), ("y", 6.61), ("x", 4.085), ("x", 5.915)))

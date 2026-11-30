@@ -229,7 +229,8 @@ def tirantes_3d(bloco: Bloco, tol: float = 1e-3) -> tuple[Tirante3D, ...]:
 
 
 def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float,
-              phi: float = PHI_TIRANTE) -> tuple[cs.Modelo3D, dict[int, float]]:
+              phi: float = PHI_TIRANTE, concreto: cs.Concreto | None = None,
+              aco: cs.Aco | None = None) -> tuple[cs.Modelo3D, dict[int, float]]:
     """Bloco inteiro em H8: concreto no contorno do bloco (centro do elemento dentro do polígono), tocos das estacas
     com seção quadrada de mesma área (lado Ø·√π/2, D-251) e altura Ø, toco do pilar na forma dele (centro do elemento
     dentro do contorno) com altura igual à maior dimensão em planta, placas de aço de 0,10 m nas pontas. Tirantes
@@ -240,8 +241,8 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
         raise ForaDoDominioCSFM("o CSFM 3D desta fatia resolve um pilar só")
     if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
         raise ForaDoDominioCSFM("o CSFM 3D supõe estacas verticais")
-    c = cs.Concreto(bloco.fck)
-    a = cs.Aco(fyk=bloco.fyk, ftk=1.08 * bloco.fyk)
+    c = concreto or cs.Concreto(bloco.fck)
+    a = aco or cs.Aco(fyk=bloco.fyk, ftk=1.08 * bloco.fyk)
     H = bloco.altura
     cont = bloco.contorno
     pil = bloco.pilares[0].contorno()
@@ -316,8 +317,8 @@ def _no_de_elemento_ativo(m: cs.Modelo3D, n: int, k: int) -> bool:
                if 0 <= ii < m.ativo.shape[0] and 0 <= jj < m.ativo.shape[1])
 
 
-def carga_ultima_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float) -> CargaUltima:
-    m, desl = modelo_3d(bloco, as_x, as_y, d_linha, h_malha)
+def carga_ultima_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float, **kw) -> CargaUltima:
+    m, desl = modelo_3d(bloco, as_x, as_y, d_linha, h_malha, **kw)
     r = cs.calcular(m, passos=80, fator_max=80.0, precisao=0.005, tol=2e-3, max_iter=80, deslocamento=desl)
     return CargaUltima(r.reacao_max, r)
 

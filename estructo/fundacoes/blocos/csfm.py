@@ -634,8 +634,8 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     multiplica esses deslocamentos (as cargas de `m.cargas` ficam fixas, normalmente zero) e o resultado traz a curva
     reação × fator e a reação máxima (`reacao_max`, kN, soma das reações nos gl impostos, no sentido do deslocamento).
     Separa o colapso (a reação cai depois do pico) da falha de convergência do controle de carga. Para quando a reação
-    cai abaixo de 85 % do pico por QUEDA_PASSOS passos seguidos (a queda da
-    primeira fissuração se recupera) ou o passo fica menor que `precisao`."""
+    cai abaixo de 85 % do pico por QUEDA_PASSOS passos seguidos sem voltar a subir (a queda da primeira fissuração se
+    recupera) ou o passo fica menor que `precisao`."""
     elems, segs = _montar(m) if m.ndim == 2 else _montar_3d(m)
     ndof = m.ndim * m.n_nos
     c, aco = m.concreto, m.aco
@@ -778,8 +778,11 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
             curva.append((lam, reac))
             if reac > pico:
                 pico, u_pico, lam_pico = reac, u, lam
-            abaixo = abaixo + 1 if reac < 0.85 * pico else 0
-            if abaixo >= QUEDA_PASSOS:                  # a queda da fissuração se recupera; o colapso não
+            # conta só a queda que não se recupera: na fissuração a reação cai e volta a subir (com pouca armadura, a
+            # queda do primeiro passo elástico passa de 15 % por vários passos); no colapso ela só desce
+            subindo = len(curva) > 1 and reac > curva[-2][1]
+            abaixo = abaixo + 1 if reac < 0.85 * pico and not subindo else 0
+            if abaixo >= QUEDA_PASSOS:
                 break
     if len(gl_imp):
         u = u_pico                                      # u, fator e tensões do pico; curva e hist até a parada

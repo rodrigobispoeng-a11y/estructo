@@ -712,6 +712,8 @@ class _Gerador:
             obstaculos = vazios + [poli for _v, _r, _e, fx in self.faixas for poli in fx] + \
                 [poli for _p, poli, _c in self.pilares] + [poli for _m, _l, fx in self._muros_laje for poli in fx]
             regiao = (contorno, obstaculos)
+            # K.3d5b (D-1070): o pilar sem viga no meio da laje maciça corta também a linha que corre sobre a face
+            centrais = [poli for pilar, poli, _c in self.pilares if self._pilar_central(laje, pilar, poli)]
             fj = 1.0 / self.p("grelha_divisor_torcao_lajes")
             xs = [q[0] for q in contorno]
             ys = [q[1] for q in contorno]
@@ -733,7 +735,7 @@ class _Gerador:
                 c = round((min(q[k0] for q in rr) + max(q[k0] for q in rr)) / 2, 9)
                 linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
                 limites[(d_nerv, c)] = (min(q[k1] for q in rr), max(q[k1] for q in rr))
-            self.linhas_dos_pilares(contorno, linhas)
+            self.linhas_dos_pilares(contorno, linhas, centrais)
             trechos, cortados = {}, {}
             for direcao in ("y", "x"):
                 # K.3d6b: as linhas da malha (não as nervuras, que são físicas) perdem o trecho a menos de `dmin` de
@@ -743,7 +745,7 @@ class _Gerador:
                 trechos[direcao], cortados[direcao] = {}, {}
                 for c in linhas[direcao]:
                     trechos[direcao][c], cortados[direcao][c] = _longe_dos_lados(
-                        *_reta(direcao, c), _intervalos(*_reta(direcao, c), regiao), lados,
+                        *_reta(direcao, c), _intervalos(*_reta(direcao, c), regiao, centrais), lados,
                         self.dmin if direcao in malha else 0.0)
                     if (direcao, c) in limites:
                         lo, hi = limites[(direcao, c)]
@@ -753,23 +755,30 @@ class _Gerador:
                     cx, cy = pg.centroide(contorno)
                     c = round(cx if direcao == "y" else cy, 9)
                     linhas[direcao] = sorted(linhas[direcao] + [c])
-                    trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao)
+                    trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao, centrais)
             antes = len(self.barras)
+            suprimidos = self.cruzamentos_junto_ao_pilar(linhas, centrais)
+            # K.3d5b (D-1071): o pilar sem viga no meio da laje não corta a largura tributária das linhas vizinhas (no
+            # .GRE do TQS V26 todas as barras da laje lisa do Piso 1 têm a largura da malha, 35 cm, mesmo junto do P8)
+            regiao_largura = (contorno, [o for o in obstaculos if not any(o is p for p in centrais)])
             for direcao, outra in (("y", "x"), ("x", "y")):
                 for c in linhas[direcao]:
                     # a linha cruzada que perdeu, pela distância mínima, o trecho que passa aqui não cria nó
                     cruzam = [c2 for c2 in linhas[outra]
-                              if not any(a + pg.TOL < c < b - pg.TOL for a, b in cortados[outra].get(c2, ()))]
+                              if not any(a + pg.TOL < c < b - pg.TOL for a, b in cortados[outra].get(c2, ()))
+                              and (direcao, c, c2) not in suprimidos]
                     for t0, t1 in trechos[direcao][c]:
-                        self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, cruzam, regiao, fj, direcao,
+                        self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, cruzam, regiao_largura, fj, direcao,
                                            linhas[direcao], c)
             if len(self.barras) == antes:
                 self.erro("K3-LAJE-SEM-BARRA", f"{laje.nome}: nenhuma barra da malha cabe na laje (carga perdida)",
                           laje.id)
 
-    def linhas_dos_pilares(self, contorno, linhas) -> None:
+    def linhas_dos_pilares(self, contorno, linhas, centrais=()) -> None:
         """Pilar sem viga dentro da laje que nenhuma linha atravessa: linha pelo centroide em cada direção, para a laje
-        apoiar nele (G11). As vizinhas dividem a largura com ela (regra das larguras)."""
+        apoiar nele (G11). As vizinhas dividem a largura com ela (regra das larguras). K.3d5b (D-1070): no pilar sem
+        viga no meio da laje maciça (`centrais`), a linha que corre sobre a face conta como linha que o atravessa (ela
+        para no pilar e chega ao centroide por barras rígidas), como no .GRE do TQS V26; não se põe a linha extra."""
         com_viga = {no for zonas in self.zonas.values() for _a, _b, _s, no in zonas}
         for pilar, poli, c in self.pilares:
             if any(v.origem[0].elemento_id == pilar.id for v in self.vinculos.values() if v.no in com_viga):
@@ -778,8 +787,29 @@ class _Gerador:
                 continue
             for direcao, k in (("y", 0), ("x", 1)):
                 lo, hi = min(q[k] for q in poli), max(q[k] for q in poli)
-                if not any(lo + pg.TOL < x < hi - pg.TOL for x in linhas[direcao]):
+                folga = -pg.TOL if any(poli is p for p in centrais) else pg.TOL
+                if not any(lo + folga < x < hi - folga for x in linhas[direcao]):
                     linhas[direcao] = sorted(linhas[direcao] + [round(c[k], 9)])
+
+    def cruzamentos_junto_ao_pilar(self, linhas, centrais) -> set[tuple[str, float, float]]:
+        """K.3d5b (D-1071, hipótese): no .GRE do Piso 1 do EST-TESTE-VALIDACAO (TQS V26) a linha y = 4,90 que entra no
+        P8 (face em x = 9,85) não tem nó no cruzamento com a linha x = 9,80, 5 cm antes da face: vai de 9,45 a 9,84 e
+        à ponta de 0,01 m, e a x = 9,80 passa direto de 4,55 a 5,25. No P7 a linha x = 5,25, a 10 cm da face, guarda o
+        nó. Aqui: a linha que atravessa um pilar de `centrais` não cria nó nos cruzamentos que ficam fora do pilar a até
+        `grelha_distancia_contorno` (5 cm) da face, nem a linha cruzada nesse ponto. Devolve (direção, c, c2)."""
+        dmin = self.dmin
+        saida: set[tuple[str, float, float]] = set()
+        if dmin <= 0.0:
+            return saida
+        for direcao, outra in (("y", "x"), ("x", "y")):
+            for c in linhas[direcao]:
+                p0, d = _reta(direcao, c)
+                for poli in centrais:
+                    for t0, t1 in _dentro(p0, d, poli, borda=True):
+                        for c2 in linhas[outra]:
+                            if t0 - dmin - pg.TOL <= c2 < t0 - pg.TOL or t1 + pg.TOL < c2 <= t1 + dmin + pg.TOL:
+                                saida |= {(direcao, c, c2), (outra, c2, c)}
+        return saida
 
     def plastifica_na_viga(self, viga_id: str) -> bool:
         """G12 na viga `viga_id`: o valor efetivo de `grelha_plastifica_lajes_vigas` no elemento (P.12c-laje5,
@@ -811,6 +841,15 @@ class _Gerador:
         meio = sorted(meio + [t for t, ext, apoio in ((t0, ta, apoio_a), (t1, tb, apoio_b))
                               if apoio == "muro" and abs(t - ext) > pg.TOL])
         params = _divididos([t0 if toco_a else ta, *meio, t1 if toco_b else tb], self.p("grelha_barra_maxima"))
+        # K.3d5b (D-1071): a ponta plastificada junto da face do pilar sem viga é uma barra própria de
+        # `grelha_comprimento_plastificado_pilar` (0,01 m), como no .GRE do TQS V26 (seção 7, I/40); a inércia
+        # equivalente na barra inteira (D-1070) amolecia a barra toda e não só a ponta
+        cp = self.c_ponta_no_pilar()
+        if cp > 0.0:
+            if apoio_a == "pilar" and na in self._face_pilar and params[1] - params[0] > cp + pg.TOL:
+                params.insert(1, params[0] + cp)
+            if apoio_b == "pilar" and nb in self._face_pilar and params[-1] - params[-2] > cp + pg.TOL:
+                params.insert(len(params) - 1, params[-1] - cp)
         meio = params[1:-1]
         ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
         nos = [ponto(t0) if toco_a else na, *(ponto(t) for t in meio), ponto(t1) if toco_b else nb]
@@ -1029,6 +1068,13 @@ class _Gerador:
         self.barra("grelha_laje", no_face, centro, self.secao(largura, r.espessura), self.material, [origem], fj,
                    largura=largura, fi=fi)
 
+    def c_ponta_no_pilar(self) -> float:
+        """Comprimento da ponta plastificada na face do pilar (D-1070): zero sem as barras rígidas (G14) ou sem a
+        plastificação (G13)."""
+        if self.p("grelha_barras_rigidas_pilar") < 0.5 or self.p("grelha_plastifica_lajes_pilar") < 0.5:
+            return 0.0
+        return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
+
     def ponta_plastificada_no_pilar(self, pa, pb, fi_barra) -> float:
         """D-1070 (.GRE do Piso 1 do EST-TESTE-VALIDACAO, TQS V26): na face do pilar sem viga o TQS põe uma barra de
         0,01 m (CRITGRE, «barras de comprimento pequeno») com a inércia à flexão dividida pelo divisor de plastificação
@@ -1036,9 +1082,8 @@ class _Gerador:
         equivalente das flexibilidades em série sob momento constante, L/(E·I_eq) = (L − c)/(E·I·f) + c/(E·I·f_p)
         (Ghali, Neville e Brown, *Structural Analysis*, 6.ª ed., cap. 6), como a ponta sobre a viga (D-377). Só com as
         barras rígidas (G14) e a plastificação (G13) ligadas; sem o G14 a barra dentro do pilar já é plastificada."""
-        c = self.p("grelha_comprimento_plastificado_pilar")
-        if (c <= 0.0 or self.p("grelha_barras_rigidas_pilar") < 0.5
-                or self.p("grelha_plastifica_lajes_pilar") < 0.5):
+        c = self.c_ponta_no_pilar()
+        if c <= 0.0:
             return fi_barra
         L = math.dist(pa[:2], pb[:2])
         if L <= pg.TOL:
@@ -1145,6 +1190,11 @@ class _Gerador:
                                       for _v, r, eixo in self.vigas for a, b in zip(eixo, eixo[1:])
                                       if math.dist(a, b) > pg.TOL) and self._cercado_de_laje(poli)
         return cache[pilar.id]
+
+    def _pilar_central(self, laje, pilar, poli) -> bool:
+        """O pilar recebe esta laje no nó do centroide pela regra D-1070 (G11 ligado, laje maciça, pilar sem viga no
+        meio da laje); é o mesmo teste de `apoio_no_pilar`."""
+        return self.modo_apoio(pilar)[1] and self._macica(laje) and self.no_centroide_sem_viga(pilar, poli)
 
     def _macica(self, laje) -> bool:
         """D-1070 só na laje lisa maciça (o caso medido, Piso 1 do EST-TESTE-VALIDACAO); a nervurada com capitel segue
@@ -1692,12 +1742,13 @@ def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
     return saida
 
 
-def _intervalos(p0, d, regiao) -> list[tuple[float, float]]:
-    """Trechos da reta dentro da laje (com o contorno), fora dos furos, aberturas, vigas e pilares (só o interior)."""
+def _intervalos(p0, d, regiao, colados=()) -> list[tuple[float, float]]:
+    """Trechos da reta dentro da laje (com o contorno), fora dos furos, aberturas, vigas e pilares (só o interior; dos
+    obstáculos em `colados`, também a borda: K.3d5b, a linha sobre a face do pilar sem viga para nele, D-1070)."""
     contorno, obstaculos = regiao
     trechos = _dentro(p0, d, contorno, borda=True)
     for poli in obstaculos:
-        for c0, c1 in _dentro(p0, d, poli, borda=False):
+        for c0, c1 in _dentro(p0, d, poli, borda=any(poli is p for p in colados)):
             novos = []
             for t0, t1 in trechos:
                 if c1 <= t0 or c0 >= t1:

@@ -136,3 +136,27 @@ def test_forca_equivalente_fora_do_dominio_fica_n(monkeypatch):
     b = _bloco(CANTOS + ((0.0, 0.0),), (0.30, 0.30))
     c = _carga(65.61, my_tfm=3.64)
     assert bi._forca_equivalente(b, c, "P1", c.esforcos["P1"]) == c.esforcos["P1"].N
+
+
+# ------------------------------------------------------------- D-709: pilar envolvente do TQS (rodada H4, 30/11/2026)
+@pytest.mark.parametrize("n, feq, ap_x, ap_y, theta_tqs, as_tqs", [
+    (4, 87.6, 0.80, 0.40, 48.0, 6.0),     # G1: 2 pilares 20 × 40 em x = ±0,30 → envolvente 80 × 40 centrado
+    (4, 94.2, 0.70, 0.30, 46.5, 6.7),     # G2: 30 × 30 em x = +0,20 → envolvente 70 × 30 centrado
+    (2, 128.5, 0.60, None, 57.7, 18.1),   # G3: 2 estacas, 30 × 30 em x = +0,15 → envolvente 60 centrado
+])
+def test_blevot_do_tqs_com_pilar_envolvente(n, feq, ap_x, ap_y, theta_tqs, as_tqs):
+    """O TQS V26 leva vários pilares ou pilar excêntrico a um pilar fictício envolvente centrado nas estacas, com
+    FEq = n·Rmáx do bloco rígido (EST-TESTE-BLOCOS-4, BLOCO.LST da rodada H4). Ex. G3: c = 0,60 − 0,60/4 = 0,45 m,
+    θ = atan(0,711/0,45) = 57,67°; Zd = 1,15·(128,5·16,475)·(2,4 − 0,6)/(8·0,711) = 770,3 kN → 18,06 cm². No bloco de 4
+    estacas o As da listagem é o da direção com o menor lado do envolvente (G1: 1443,2·(2,4 − 0,4)/(16·0,711) =
+    253,7 kN → 5,95 cm²). O Estructo não usa esse artifício no dimensionamento (B3 com os pilares reais, D-709); o
+    teste só fixa a leitura do TQS para o quadro de comparação."""
+    nd = feq * GF_GN * G
+    if n == 2:
+        r = bi.blevot(2, nd, 1.20, ap_x, D_B5, 0.15, math.pi * 0.2 ** 2, FCK_TQS)
+        as_calc = r.tirante_lado / FYD_TQS
+    else:
+        r = bi.blevot(4, nd, 1.20, ap_y, D_B5, ap_x * ap_y, math.pi * 0.2 ** 2, FCK_TQS, ap_y=ap_x)
+        as_calc = r.tirante_lado / FYD_TQS
+    assert r.theta == pytest.approx(theta_tqs, abs=0.05)
+    assert as_calc == pytest.approx(as_tqs, abs=0.05)

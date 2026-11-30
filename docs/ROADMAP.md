@@ -325,8 +325,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   Feito em 30/11/2026 pela R4 da ponte (D-1070): pilar sem viga no meio da laje lisa maciça vai ao nó no centroide com
   barras rígidas (G14) e ponta plastificada de 0,01 m com I/40 (G13) na face, como o .GRE do Piso 1 do
   EST-TESTE-VALIDACAO; momento dos P7–P9 no lance 1 de 4–6× para a ordem do TQS
-  - [ ] K.3d5b Malha que para na face do pilar sem viga como o TQS (sem a linha extra pelo centroide nem a linha que
-    corre sobre a face) e revalidação das faixas L.7c1 e da punção L.7c2 do Piso 1, hoje fixadas na grelha antiga
+  - [x] K.3d5b Malha que para na face do pilar sem viga como o TQS (sem a linha extra pelo centroide nem a linha que
+    corre sobre a face). Feito em 30/11/2026 (D-1071): negativos dos P7–P9 a até 3 % do .GRE em todas as linhas
+  - [ ] K.3d5b2 [validação] Revalidar as faixas L.7c1 (no TQS a faixa vizinha do pilar é a mais armada), a punção
+    L.7c2 (ϕ 16 nos P7–P9) e M1–M3 do CalcPunc na grelha nova, e o arranjo dos textos das faixas estreitas (D-1071)
   - [ ] K.3d5c O mesmo na nervurada com capitel (Piso 2 da R4; o TQS desse edifício não plastifica capitéis)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm

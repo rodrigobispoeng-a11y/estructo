@@ -483,3 +483,58 @@ def quadro_armaduras(bloco: Bloco, carga: Carregamento, solido) -> tuple[Armadur
     if motivo:
         b3 = replace(b3, motivo=motivo)
     return b3, b2, armadura_integrada(bloco, solido)
+
+
+# ------------------------------------------------------------------------------- Q.5h3: CSFM 2D (Kaufmann et al.)
+NOME_CSFM = "CSFM 2D (Kaufmann et al. 2020)"
+
+
+def malha_csfm(bloco: Bloco) -> float:
+    """Passo da malha do CSFM 2D: h/10 entre 4 e 10 cm. A carga última cai de 4 a 7 % a cada malha com metade do
+    passo (estudo do Q.5h3, como o livro avisa no cap. 6): o quadro mostra a malha usada."""
+    return min(0.10, max(0.04, bloco.altura / 10))
+
+
+def armadura_csfm(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoes | None = None,
+                  d_linha: float | None = None, h_malha: float | None = None,
+                  referencias: tuple[ArmaduraMetodo, ...] = ()) -> ArmaduraMetodo:
+    """Q.5h3: As do tirante pelo CSFM 2D na seção pelo eixo das 2 estacas (`csfm_bloco`): a menor As cuja carga
+    última passa a carga de cálculo do pilar. Pilar de qualquer forma, centrado ou não, entra pela projeção no eixo.
+    Com momento no plano da seção, a carga é a FEq = 2·Rmáx (D-702, como o B1). Nas notas, o λu (carga última do
+    CSFM / carga de cálculo) com a As de cada método de `referencias` na mesma direção."""
+    from estructo.fundacoes.blocos import bielas as bt
+    from estructo.fundacoes.blocos import csfm_bloco as cb
+    dl = bt.d_linha_padrao(bloco) if d_linha is None else d_linha
+    h = malha_csfm(bloco) if h_malha is None else h_malha
+    try:
+        sec = cb.secao(bloco, dl)
+    except cb.ForaDoDominioCSFM as erro:
+        return ArmaduraMetodo(NOME_CSFM, None, None, str(erro))
+    pil = bloco.pilares[0]
+    esf = carga.esforcos.get(pil.id)
+    if esf is None or esf.N <= 0:
+        return ArmaduraMetodo(NOME_CSFM, None, None, "pilar sem compressão nesta combinação")
+    notas = []
+    momento = esf.My if sec.eixo == "x" else esf.Mx
+    if abs(momento) > 1e-9:
+        reac = reacoes if reacoes is not None else rc.rigido_6gl(bloco, carga)
+        nd = 2 * max(r.normal for r in reac.estacas)
+        notas.append("com momento: Nd = 2·Rmáx (FEq, D-702, como o B1)")
+    else:
+        nd = esf.N
+    r = cb.as_necessaria(sec, nd, bloco.fck, bloco.fyk, h)
+    notas.append(f"seção pelo eixo das estacas ({sec.eixo}), espessura {sec.espessura:.2f} m, malha {h:.2f} m "
+                 "(a carga última cai de 4 a 7 % a cada malha com metade do passo)")
+    for ref in referencias:
+        as_ref = ref.as_x if sec.eixo == "x" else ref.as_y
+        if as_ref:
+            pu = cb.carga_ultima(sec, 1e-4 * as_ref, bloco.fck, bloco.fyk, h).Pu
+            notas.append(f"λu com a As do {ref.metodo.split(' — ')[0]} ({as_ref:.2f} cm²) = {pu / nd:.2f}")
+    notas = [t.replace(".", ",") for t in notas]
+    if r.As is None:
+        return ArmaduraMetodo(NOME_CSFM, None, None,
+                              f"o concreto rompe antes: carga última máxima {r.Pu:.0f} kN < Nd = {nd:.0f} kN"
+                              .replace(".", ","), tuple(notas))
+    as_cm2 = 1e4 * r.As
+    return ArmaduraMetodo(NOME_CSFM, as_cm2 if sec.eixo == "x" else None, as_cm2 if sec.eixo == "y" else None,
+                          notas=tuple(notas))

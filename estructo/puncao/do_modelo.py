@@ -469,6 +469,12 @@ def _barras_de_viga_no_pilar(snap, nos: set[str], vigas: frozenset[str]) -> list
     """(barra, deslocamento da ponta nas 12 forças: 0 = i, 6 = j) das barras de grelha das vigas dadas que nascem num
     nó do pilar."""
     saida = []
+    # K.3d5k2 (D-1078): com o trecho rígido da viga dentro do pilar (`grelha_trecho_rigido_vigas`), a barra da viga
+    # nasce na ponta do elo rígido que sai do nó do pilar; o elo não leva carga, então a força que a barra entrega
+    # nessa ponta é a que chega ao nó do pilar (equilíbrio do corpo rígido)
+    nos = set(nos) | {o for b in snap.barras if b.tipo == "elo_rigido"
+                      and any(x.motivo == "trecho_rigido_viga" for x in b.origem)
+                      for n, o in ((b.no_i, b.no_j), (b.no_j, b.no_i)) if n in nos}
     for b in snap.barras:
         if b.tipo != "grelha_viga" or not any(o.elemento_id in vigas for o in b.origem):
             continue

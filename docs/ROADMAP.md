@@ -1347,6 +1347,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-estaca2 Armadura e detalhe na calculadora de estaca (28/11/2026): armadura mínima que atende e as
       verificações do FundaCalc (`armadura.armadura_minima`/`verificar`) com a carga de projeto, e o detalhe do DXF do
       FundaCalc (`estacas.detalhe.documento_de_resultado`), em abas; pré-moldada recusada (fabricante); 3 testes
+    - [x] P.12c-estaca3 Curva carga admissível × profundidade da ponta na calculadora de estaca (30/11/2026): aba
+      «Curva» com a `curva_profundidade` do FundaCalc estendida até o fim da sondagem (`calculadora.curva`), por método,
+      estrutural e adotada; ponta adotada, carga de projeto e ponta mínima que a atende (L ≥ mínimo do tipo); trecho
+      abaixo do comprimento mínimo em cinza; tabela dos pontos (oráculo [C] à mão em 4 e 6 m; 6 testes)
     - [x] P.12c-laje Calculadora de laje maciça retangular isolada (28/11/2026): edifício provisório com 4 vigas de
       bordo e a laje, processado pela grelha e pelo dimensionamento das lajes do modelo (`lajes.calculadora`,
       `janelas/calculadora_laje.py`; oráculo [C] viga biapoiada λ = 4 da fatia 1 de lajes; 7 testes)
@@ -2308,6 +2312,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     parte é a regra de desenho do encontro (J.2c: a viga de apoio por cima; o TQS desenha inteira a que segue), a
     decidir pelo Eng. Rodrigo; o resto são degraus de 1 a 3 cm (V213/V203, V208, PAR3, V212 nos pilares circulares),
     a face da V209 (desnível por trecho, D-798) e a V904 (viga do patamar), que a fôrma do TQS não desenha em VIGAS
+  - [x] T.4f (29/11/2026) Desnível do topo por trecho guardado na viga (D-798, recomendação adotada): chave «dfs» do
+    trecho em `Viga.secoes_trecho`, a viga continua uma só como no TQS; pórtico (barra no centroide abaixo do topo do
+    trecho), 3D, planta (seção do trecho com o desnível no círculo; no trecho do título, sob a face de baixo), fôrma do
+    TQS, tirante do pilar e aviso na ida ao TQS. V209 do Guilherme-Anna: S1 19/30 com DFS 20, o resto 19/50. Pendente:
+    degrau do topo no detalhe da viga (aviso na Central até a fatia seguinte)
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524

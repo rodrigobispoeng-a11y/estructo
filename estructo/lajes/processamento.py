@@ -86,6 +86,7 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         espacamentos=dm.SERIE_ESCRITORIO if str(_crit(projeto, edificio, "lajes_espacamentos", pavimento.id))
         == "Série do escritório" else (),
         bitola_minima_negativo=float(_crit(projeto, edificio, "lajes_negativo_bitola_minima", pavimento.id)),
+        espacamento_minimo_phi5=float(_crit(projeto, edificio, "lajes_phi5_espacamento_minimo", pavimento.id)),
         minima_borda=1.0 if str(_crit(projeto, edificio, "lajes_negativo_borda_minima", pavimento.id)).startswith("ρmín")
         else 0.67)
 

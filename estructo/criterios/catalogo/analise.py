@@ -387,9 +387,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1076 (K.3d5h): cargas de área em volta do capitel da nervurada como o .GRE do TQS V26 (pela largura das seções,
     # que passa a área); só para as rodadas de validação, decisão do Eng. Rodrigo em 30/11/2026
-    DefinicaoCriterio("grelha_carga_capitel_tqs", "Grelha: cargas em volta do capitel da nervurada como o TQS (1 = sim)",
+    DefinicaoCriterio("grelha_carga_capitel_tqs",
+                      "Grelha: cargas da nervurada repartidas como o TQS, só para validar (1 = sim)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
-                      "critério de validação (D-1076): repartição do TQS, que põe mais carga em volta do capitel",
+                      "critério de validação (D-1076, D-1077): repartição do TQS, com mais carga em volta do capitel e "
+                      "menos nas nervuras que ele parte na borda dos furos",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga

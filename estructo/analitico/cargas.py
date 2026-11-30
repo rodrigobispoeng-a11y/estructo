@@ -90,6 +90,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         pp = _sem_o_peso_dos_vazios(projeto, edificio, geo, laje, r, barras, partes, s, totais, diag)
         if _como_o_tqs(projeto, edificio, laje, r):           # D-1076: só nas rodadas de validação
             fatores = _fatores_do_capitel_tqs(geo, r, barras, s.vazios.get(laje.id) or [])
+            for i, f in _fatores_das_nervuras_partidas_tqs(geo, r, barras, s.vazios.get(laje.id) or []).items():
+                fatores[i] = fatores.get(i, 1.0) * f                                         # D-1077 (K.3d5j)
             if pp is partes:                       # sem vazios: o PP fica como estava, separado dos outros casos
                 pp = list(partes)
             partes = [(i, f * fatores.get(i, 1.0)) for i, f in partes]
@@ -118,7 +120,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
 
 
 def _como_o_tqs(projeto, edificio, laje, r) -> bool:
-    if r.tipo != "Nervurada" or not getattr(getattr(r, "nervura", None), "capiteis", None):
+    if r.tipo != "Nervurada" or getattr(r, "nervura", None) is None:
         return False
     from estructo import criterios as cr
     return cr.valor_efetivo("grelha_carga_capitel_tqs", projeto.criterios, edificio.norma, edificio=edificio.id,
@@ -195,6 +197,54 @@ def _fatores_do_capitel_tqs(geo, r, barras, vazios) -> dict[str, float]:
             extra += (f_cap - 1.0) * a_cap + (f_faixa - 1.0) * max(0.0, a_bloco - a_cap)
         if extra > 1e-12 and total > 1e-12:
             fatores[b.id] = 1.0 + extra / total
+    return fatores
+
+
+# D-1077 (K.3d5j): carga de G e Q que o TQS V26 deixa numa nervura partida em duas, sobre a de uma nervura inteira.
+# Medido no FOR0004M.GRE do Piso 2 do EST-CT-D4-P2: duas meias nervuras (seção 7, b = 0,0475) com 0,059 kN/m de G cada,
+# 0,118 no par, contra 0,588 kN/m de uma nervura (0,20 tf/m² × intereixo/2). Valor medido, não deduzido de regra.
+FATOR_NERVURA_PARTIDA_TQS = 0.118 / 0.588
+
+
+def _fatores_das_nervuras_partidas_tqs(geo, r, barras, vazios) -> dict[str, float]:
+    """D-1077 (K.3d5j; critério `grelha_carga_capitel_tqs`, só para validar contra o TQS; decisão pela recomendação,
+    30/11/2026, Eng. Rodrigo fora): quando a borda de um furo da nervurada cai sobre o eixo de uma nervura, o TQS leva
+    essa linha de ponta a ponta da laje e troca a nervura por duas meias nervuras a ±bw/4 do eixo, que recebem só 20 %
+    da carga de área (FATOR_NERVURA_PARTIDA_TQS). No Piso 2 do EST-CT-D4-P2: furo de 2,0 a 2,6 (y = 2,0 e 2,6) e shaft
+    com x = 17,5, 22 kN de G a menos no piso. Aqui, cada barra de laje sobre essa linha (na direção dela) recebe o
+    fator. O eixo de nervura é achado pelos vazios: a meia nervura (intereixo − vão do vazio)/2 depois da face dele.
+    Só nas cargas de área que não são o PP (D-1076)."""
+    n = r.nervura
+    forma = n.forma
+    if abs(math.sin(math.radians(n.angulo))) > 1e-9:
+        return {}
+    eixos = {0: set(), 1: set()}            # 0: linhas x = c (barras em y); 1: linhas y = c (barras em x)
+    for base, _vol in vazios:
+        xs, ys = [q[0] for q in base], [q[1] for q in base]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        mx, my = (forma.intereixo_x - (x1 - x0)) / 2, (forma.intereixo_y - (y1 - y0)) / 2
+        eixos[0].update((round(x0 - mx, 3), round(x1 + mx, 3)))
+        eixos[1].update((round(y0 - my, 3), round(y1 + my, 3)))
+    linhas = {0: set(), 1: set()}
+    for furo in r.furos:
+        if len(furo) < 3:
+            continue
+        xs, ys = [float(q[0]) for q in furo], [float(q[1]) for q in furo]
+        for k, valores in ((0, (min(xs), max(xs))), (1, (min(ys), max(ys)))):
+            for c in valores:
+                if any(abs(c - e) <= 1e-3 for e in eixos[k]):
+                    linhas[k].add(c)
+    if not linhas[0] and not linhas[1]:
+        return {}
+    fatores = {}
+    for b in barras:
+        pa, pb, comp = geo.trecho(b.id)
+        if comp <= 0.0:
+            continue
+        if abs(pa[0] - pb[0]) <= 1e-6 and any(abs(pa[0] - c) <= 1e-3 for c in linhas[0]):
+            fatores[b.id] = FATOR_NERVURA_PARTIDA_TQS
+        elif abs(pa[1] - pb[1]) <= 1e-6 and any(abs(pa[1] - c) <= 1e-3 for c in linhas[1]):
+            fatores[b.id] = FATOR_NERVURA_PARTIDA_TQS
     return fatores
 
 

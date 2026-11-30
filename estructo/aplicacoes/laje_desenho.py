@@ -1292,7 +1292,7 @@ def _chamada_do_colapso(f, faixa, d: str) -> None:
     """L.7c3 (D-496): barras contra colapso sobre o pilar. Barra representativa no eixo do pilar; chamada em duas
     linhas («6 N3 ø 8» / «C=144», sem o espaçamento) começando a AFASTA_PILAR_COLAPSO_MM da face do pilar: a da barra
     em x acima dela, à direita do pilar; a da barra em y à esquerda dela, abaixo do pilar (o nome do pilar fica à direita,
-    embaixo). A largura da faixa centrada na linha dela (`recuo_texto_faixa_mm`)."""
+    embaixo). A largura da faixa ao lado da barra, fora dela (`recuo_texto_faixa_mm`)."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     f.sem_espacamento = True
@@ -1313,8 +1313,10 @@ def _chamada_do_colapso(f, faixa, d: str) -> None:
     f.vao_chamada = 0.0
     if f.faixa is not None:
         larg = math.dist(f.faixa[0], f.faixa[1]) / mm
-        tx = f"({round(math.dist(f.faixa[0], f.faixa[1]) * 100):d})"
-        f.recuo_texto_faixa_mm = larg / 2 - fd.recuo_texto_faixa_laje_mm(f) - largura_do_texto(tx, fd._altura("texto.faixa")) / 2
+        # o texto «(L)» ao lado da barra, não sobre ela (textos afastados das linhas de ferro): começa a
+        # AFASTAMENTO_TEXTO_LAJE_MM da barra, à esquerda na faixa da barra em y e abaixo na da barra em x
+        f.recuo_texto_faixa_mm = 0.0
+        f.recuo_texto_faixa_mm = larg / 2 + fd.AFASTAMENTO_TEXTO_LAJE_MM - fd.recuo_texto_faixa_laje_mm(f)
 
 
 AFASTA_PILAR_COLAPSO_MM = 1.5

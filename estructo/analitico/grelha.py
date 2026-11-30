@@ -740,7 +740,7 @@ class _Gerador:
                 # K.3d6b: as linhas da malha (não as nervuras, que são físicas) perdem o trecho a menos de `dmin` de
                 # um lado paralelo do contorno (CRITGRE, D-97); a linha sobre o lado fica. S.5d (D-192, 30/11/2026): a
                 # face paralela de viga só conta com `grelha_distancia_face_viga` (padrão 0): no TQS V26 (Piso 3 do
-                # CT-D4, maciça de 35 cm de malha) a linha a 2,5 cm da face da viga existe e chega ao pilar
+                # CT-D4, maciça de 35 cm de malha) a linha a 2,5 cm da face da viga existe e chega ao pilar.
                 # A face só quase paralela (T.1b3, D-796) continua contando: é ela que evita as barras de milímetros
                 lados = [contorno] + [poli for _v, _r, _e, fx in self.faixas for poli in fx] + \
                     [poli for _m, _l, fx in self._muros_laje for poli in fx]
@@ -1795,9 +1795,9 @@ def _longe_dos_lados(p0, d, trechos, polis, dmin, so_inclinados=()) -> tuple[lis
                                                                          list[tuple[float, float]]]:
     """K.3d6b (CRITGRE, distância mínima de barra ao contorno 5 cm, D-97, D-192): tira dos trechos a projeção dos lados
     paralelos à reta a uma distância entre zero (exclusive: a linha sobre o lado é a do bordo, K.3c) e `dmin`
-    (exclusive). Furos e aberturas ficam fora da regra. A face de viga conta (D-192: o trecho sai, as vizinhas absorvem
-    a largura), mas os polígonos de `so_inclinados` (ids; S.5d: as faces de viga com `grelha_distancia_face_viga` 0)
-    contam só quando o lado é quase paralelo, não exatamente paralelo (T.1b3). Devolve os trechos e os vãos cortados (as linhas cruzadas não
+    (exclusive). Furos e aberturas ficam fora da regra. A face de viga conta (D-192: o trecho sai, as vizinhas
+    absorvem a largura), mas os polígonos de `so_inclinados` (ids; S.5d: as faces de viga com
+    `grelha_distancia_face_viga` 0) contam só quando o lado é quase paralelo, não exatamente paralelo (T.1b3). Devolve os trechos e os vãos cortados (as linhas cruzadas não
     criam nó no meio deles)."""
     cortados: list[tuple[float, float]] = []
     if dmin <= 0.0 or not trechos:

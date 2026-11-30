@@ -10,4 +10,4 @@
 - Efeito no Piso 3 (razões; números em privado/tqs-rodadas-30-11/S5d-CT-D4-P3): malha das maciças igual à do TQS;
   carga direto nos nós de pilar de 0,18 para 0,56; V5 de 1,11 para 1,04 e V6 de 1,24 para 1,11 (G); flecha da L1
   de 1,07 para 1,01.
-- Pendências: linha de borda da nervurada (TQS 0,255 da viga, Estructo 0,365); S.5d3 (treliçada).
+- Pendências: linha de borda da nervurada (a do Estructo 1,43 vez mais longe da viga); S.5d3 (treliçada).

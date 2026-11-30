@@ -42,6 +42,7 @@ class ParametrosBlocos:
     gama_solo: float = 18.0             # kN/m³, Q.4d (D-700): solo sobre o topo do bloco
     secao_pilar_b1: str = "quadrado equivalente"   # Q.5j1 (D-702): "quadrado equivalente", "retangular", "nenhuma"
     taxa_pilar_fusco: float = 0.03      # Q.5j2 (D-703): ρ do pilar no Fusco A (Fig. 11.2-c), 1 % a 3 %
+    gama_n: float = 1.2                 # D-704: γn sobre os esforços do dimensionamento do bloco (padrão do TQS)
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -111,7 +112,8 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "folgas_3d": "blocos_folgas_3d", "embutimento_min": "blocos_embutimento_min",
            "altura_min": "blocos_altura_min", "flexivel": "blocos_flexivel",
            "estacas_comprimento": "estacas_comprimento", "gama_solo": "blocos_gama_solo",
-           "secao_pilar_b1": "blocos_secao_pilar_b1", "taxa_pilar_fusco": "blocos_taxa_pilar_fusco"}
+           "secao_pilar_b1": "blocos_secao_pilar_b1", "taxa_pilar_fusco": "blocos_taxa_pilar_fusco",
+           "gama_n": "blocos_gama_n"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

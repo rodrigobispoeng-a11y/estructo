@@ -41,7 +41,7 @@ A_10 = math.pi * 1.0 ** 2 / 4
 def _caso():
     from estructo.fundacoes.blocos import arranjos as ar
     from estructo.modelo import blocos as mb
-    proj, ed = caso()
+    proj, ed = caso((("blocos_gama_n", 1.0),))   # oráculos à mão sem o γn da D-704
     fund = ed.pavimentos[0]
     fund.sapatas.clear()
     for i, p in enumerate(ed.pilares, start=1):

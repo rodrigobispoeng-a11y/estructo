@@ -312,7 +312,7 @@ class _Gerador:
         d_t = min(a_t / cos_phi, a_n / sin_phi if sin_phi > 1e-12 else math.inf)
         d_n = min(a_n / cos_phi, a_t / sin_phi if sin_phi > 1e-12 else math.inf)
         k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
-        k_n = 4.0 * _leqv(lepmol, r.b, d_n) * d_t ** 3 / 12.0 * soma / redmol   # Leqv com a largura / cos φ: hipótese
+        k_n = 4.0 * _leqv(lepmol, r.b, d_n) * d_t ** 3 / 12.0 * soma / redmol   # Leqv = mín(bw; Lapo), medido de 0° a 90° (S.2b2b)
         k_z = a_t * a_n / abaixo
         c, s_ = t
         coef = (("RX", "RX", k_t * c * c + k_n * s_ * s_), ("RY", "RY", k_t * s_ * s_ + k_n * c * c),

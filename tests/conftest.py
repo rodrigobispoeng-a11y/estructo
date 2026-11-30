@@ -411,6 +411,26 @@ def trelicada_antes_da_s5d3(monkeypatch):
 
 
 @pytest.fixture
+def bordas_antes_da_s5d5(monkeypatch):
+    """S.5d5 (D-1058): os oráculos da treliçada escritos antes das sondas de borda do TQS usam esta fixture
+    (`pytestmark`), sem mudar o oráculo: sem a transversal de borda da treliçada e com a faixa de borda dividida a
+    cada meio intereixo (f = 0,5 da S.5d4). Valor dado no projeto continua valendo. A regra nova tem o próprio teste
+    (test_grelha_bordas_s5d5)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+    antigos = {"grelha_trelicada_transversal_borda": 0.0, "grelha_trelicada_largura_faixa_borda": 0.5}
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave in antigos and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=antigos[chave])
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
+
+
+@pytest.fixture
 def rho_da_puncao_pela_minima(monkeypatch):
     """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela
     17.3 (D-490). Os testes com eles usam esta fixture, sem mudar o oráculo: o padrão de `puncao_rho_pelas_barras` vira

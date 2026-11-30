@@ -137,6 +137,16 @@ class ParametrosArmacao:
     # «Impor bitola» (TQS V26, 28/11/2026): ((rótulo da seção, φ mm), ...) — a φ das barras de flexão daquela seção
     # («Vão k» o positivo, «Apoio X» o negativo) no lugar da `phi_long`; n pela As e pelo MRd do arranjo real, como sempre
     bitolas_impostas: tuple[tuple[str, float], ...] = ()
+    # escolha da bitola de flexão por seção (D-1030, comparação de aço com o TQS, 29/11/2026): vazio = todas as barras de
+    # flexão com a φ `phi_long` (16 mm, o comportamento até aqui); com bitolas, cada vão e cada apoio escolhe entre elas a
+    # bitola × número de barras de menor área que resiste (As e MRd do arranjo real, mínimo de 2 barras), empate com a
+    # maior φ, uma bitola por seção, como o TQS (docs.tqs.com.br id 3761, «Flexão» das vigas; RELGER.LST do edifício de
+    # teste: ø10 a ø16 escolhidas pela As do trecho); `max_barras_flexao` (0 = sem limite): passando dele, a bitola sobe
+    # (HIPÓTESE da D-1030: no TQS, no máximo 4 barras por face nas vigas de 15 cm); `folga_bitola_flexao`: entre as de área
+    # até essa fração acima da menor, a de menos barras (HIPÓTESE da D-1030, RELGER: 2 ø12,5 no lugar de 3 ø10)
+    bitolas_flexao: tuple[float, ...] = ()
+    max_barras_flexao: int = 0
+    folga_bitola_flexao: float = 0.10
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -1003,6 +1013,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             perto = [v for v in vaos if v.s0 - 1e-6 <= sf.s <= v.s1 + 1e-6][:1]
         return max([0.0] + [torcao_vao(v) for v in perto])
 
+    automaticas: dict[str, float] = {}               # D-1030: rótulo da seção → φ escolhida (`bitolas_flexao`)
+
     def armadura(sf: SecaoFlexao, positivo: bool, bh: tuple[float, float] | None = None, ramos: int = 2
                  ) -> tuple[int, dt.Arranjo, float, float]:
         """(n, arranjo, MRd, φ): n barras pela As do V.5 e, se o arranjo real (camadas a mais baixam o d) não resiste a
@@ -1029,6 +1041,32 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         if imposta:
             # φ imposta pelo engenheiro: a quantidade sai da As e do MRd com ela; com 4 ou 6 ramos, n ≥ ramos (D-412)
             return com(float(imposta), ramos if ramos > 2 and par.barra_nos_vertices else 2)
+        if par.bitolas_flexao:
+            # D-1030: a bitola × n de menor área entre as `bitolas_flexao` que resiste (As + ΔAsl e MRd do arranjo real),
+            # no mínimo 2 barras (n ≥ ramos, todas na 1ª camada, com 4 ou 6 ramos, D-412), no máximo
+            # `max_barras_flexao` barras na face quando alguma bitola cabe nesse limite; empate: a maior φ
+            vertices = ramos > 2 and par.barra_nos_vertices
+            escolhas = []
+            for phi_ in sorted(x for x in par.bitolas_flexao if any(abs(x - y) < 1e-9 for y in par.bitolas)):
+                try:
+                    nb, arr, m_rd, _f = com(phi_, ramos if vertices else 2)
+                except dt.ErroDetalhamento:
+                    continue
+                if vertices and not (arr.por_camada and arr.por_camada[0] >= ramos):
+                    continue
+                if not sf.resultado.armadura_dupla and m_rd < abs(sf.md) * (1 - 1e-9):
+                    continue                          # não resiste nem com o dobro das barras
+                demais = bool(par.max_barras_flexao) and nb > par.max_barras_flexao
+                escolhas.append((demais, round(nb * pm.area_barra(phi_), 6), -phi_, (nb, arr, m_rd, phi_)))
+            if escolhas:
+                # menos barras (bitola maior) quando a área fica até `folga_bitola_flexao` acima da menor: 2 ø12,5 no
+                # lugar de 3 ø10, 2 ø16 no lugar de 3 ø12,5 (RELGER do edifício de teste, D-1030)
+                melhor = min(escolhas, key=lambda o: o[:3])
+                perto = [o for o in escolhas if o[0] == melhor[0]
+                         and o[1] <= melhor[1] * (1.0 + par.folga_bitola_flexao) + 1e-9]
+                escolhida = min(perto, key=lambda o: (o[3][0], o[1]))[3]
+                automaticas[sf.rotulo] = escolhida[3]
+                return escolhida
         if ramos <= 2 or not par.barra_nos_vertices:
             return com(phi, 2)
         opcoes = []
@@ -1333,7 +1371,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     # ali (17.2.2) chegar ao momento, no trecho descoberto mais ℓb para cada lado (18.3.2.3.1); nas pontas da viga, gancho calculado no
     # apoio extremo (As,calc = As,ef, a favor da segurança) ou o mínimo na ponta livre
     cap_fn = capacidade(res, par)
-    impostas = dict(par.bitolas_impostas)
+    impostas = {**automaticas, **dict(par.bitolas_impostas)}       # D-1030: o reforço segue a φ escolhida da seção
 
     def phi_do_reforco(face: str, x: float) -> float:
         """D-726 (decisão do Eng. Rodrigo, 28/11/2026: seguir a bitola imposta): o reforço usa a φ imposta da seção do
@@ -1343,6 +1381,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             return phi
         v = next((v for v in vaos if v.s0 - 1e-6 <= x <= v.s1 + 1e-6), None)
         if face == INFERIOR:
+            if v is None:                             # sobre o apoio: o vão mais perto (D-1030)
+                v = min(vaos, key=lambda w: min(abs(x - w.s0), abs(x - w.s1)), default=None)
             return impostas.get(f"Vão {v.indice}", phi) if v is not None else phi
         if v is not None and f"Vão {v.indice} (negativo)" in impostas:
             return impostas[f"Vão {v.indice} (negativo)"]

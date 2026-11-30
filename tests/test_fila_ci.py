@@ -511,7 +511,7 @@ def test_workflow_compara_fila_lote_por_format():
     import re
     texto = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
     assert not re.search(r"(?<!')vars\.FILA_LOTE\s*[!=]=", texto)
-    assert texto.count("format('{0}', vars.FILA_LOTE)") == 3
+    assert texto.count("format('{0}', vars.FILA_LOTE)") == 4   # onde, pytest, pré-teste e fila-pr
 
 
 def test_lote_que_acabou_de_falhar_nao_volta_ao_lote_seguinte(lote):
@@ -544,3 +544,322 @@ def test_verde_um_a_um_entra_mesmo_depois_de_um_lote_mesclado():
     api = ApiFalsa([_pr(11, "s11")], atras={"s11": 13}, arquivos={11: {"b.py"}}, arquivos_main={"a.py"})
     _avancar(api, verde=(11, "s11"))
     assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")
+
+
+def test_lote_pendente_na_concorrencia_conta_como_em_curso(lote):
+    """29/11/2026, 16h23–16h27 UTC: três filas terminaram quase juntas e cada uma disparou um lote. O primeiro ficou
+    «pending» (esperando o grupo de concorrência do ramo fila/lote), e a busca só olhava «queued» e «in_progress»."""
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1},
+                   em_curso=[_rodada(81, None, status="pending", titulo="fila lote #3@c,#4@d")])
+    _avancar(api)
+    assert not [a for a in _tipos(api, "disparar") if "lote" in a[2]]
+
+
+def test_pr_na_vez_pendente_conta_nas_vagas():
+    api = ApiFalsa([], em_curso=[_rodada(82, None, status="pending", titulo="fila PR #5")])
+    assert fila.rodadas_da_fila_em_curso(api, None) == 1
+
+
+def test_pr_de_fork_nunca_roda_nos_runners_do_escritorio():
+    """Repositório público (decisão do Eng. Rodrigo, 30/11/2026): todo job self-hosted de um workflow que reage a
+    pull_request só roda se o PR vem de um ramo deste repositório (PR de fork fica de fora)."""
+    import re
+    pasta = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    guarda = "github.event.pull_request.head.repo.full_name == github.repository"
+    for wf in sorted(pasta.glob("*.yml")):
+        texto = wf.read_text(encoding="utf-8")
+        assert "pull_request_target" not in texto, wf.name
+        if not re.search(r"^\s+pull_request:", texto, re.M):
+            continue
+        jobs = re.split(r"\n(?=  [A-Za-z0-9_-]+:\n)", texto.split("\njobs:\n", 1)[1])
+        for job in jobs:
+            if "self-hosted" in job:
+                assert guarda in job, f"{wf.name}: {job.splitlines()[0].strip()}"
+
+
+def test_pr_de_fork_nao_entra_na_fila():
+    deste = _pr(1, "a")
+    deste["head"]["repo"] = {"full_name": "dono/estructo"}
+    deste["base"]["repo"] = {"full_name": "dono/estructo"}
+    fork = _pr(2, "b")
+    fork["head"]["repo"] = {"full_name": "outro/estructo"}
+    fork["base"]["repo"] = {"full_name": "dono/estructo"}
+    assert [p["number"] for p in fila.na_fila([deste, fork])] == [1]
+
+
+# --- falhas do lote (30/11/2026, «acelerar o CI»: o um a um depois de um lote vermelho custava uma suíte por membro) --
+def _junit(tmp_path, casos):
+    """JUnit mínimo do pytest: casos = [(classname, name, "failure"|"error"|None)]."""
+    linhas = ['<?xml version="1.0"?><testsuites><testsuite name="pytest">']
+    for classe, nome, tipo in casos:
+        filho = f"<{tipo} message='x'/>" if tipo else ""
+        linhas.append(f'<testcase classname="{classe}" name="{nome}">{filho}</testcase>')
+    linhas.append("</testsuite></testsuites>")
+    p = tmp_path / "junit.xml"
+    p.write_text("".join(linhas), encoding="utf-8")
+    return p
+
+
+def test_arquivos_que_falharam_pelo_junit(tmp_path):
+    (tmp_path / "tests" / "sub").mkdir(parents=True)
+    for nome in ("tests/test_a.py", "tests/sub/test_b.py", "tests/test_c.py"):
+        (tmp_path / nome).write_text("", encoding="utf-8")
+    j = _junit(tmp_path, [("tests.test_a", "test_1", "failure"), ("tests.sub.test_b.TestX", "test_2", "error"),
+                          ("tests.test_a", "test_3", "failure"), ("tests.test_c", "test_4", None),
+                          ("", "tests/test_c.py", "error")])
+    assert fila.arquivos_que_falharam(j, tmp_path) == ["tests/test_a.py", "tests/sub/test_b.py", "tests/test_c.py"]
+
+
+def test_sem_lista_confiavel_das_falhas_nao_ha_bissecao(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("", encoding="utf-8")
+    assert fila.arquivos_que_falharam(tmp_path / "nao_existe.xml", tmp_path) is None
+    assert fila.arquivos_que_falharam(_junit(tmp_path, [("tests.test_a", "t", None)]), tmp_path) is None
+    assert fila.arquivos_que_falharam(_junit(tmp_path, [("tests.sumiu", "t", "failure")]), tmp_path) is None
+    muitos = [(f"tests.t{i}", "t", "failure") for i in range(fila.MAX_ARQUIVOS_FALHAS + 1)]
+    for i in range(fila.MAX_ARQUIVOS_FALHAS + 1):
+        (tmp_path / "tests" / f"t{i}.py").write_text("", encoding="utf-8")
+    assert fila.arquivos_que_falharam(_junit(tmp_path, muitos), tmp_path) is None
+
+
+def test_junit_das_partes_numa_pasta(tmp_path):
+    (tmp_path / "tests").mkdir()
+    for nome in ("test_a.py", "test_b.py"):
+        (tmp_path / "tests" / nome).write_text("", encoding="utf-8")
+    pasta = tmp_path / "junit"
+    for i, nome in enumerate(("test_a", "test_b")):
+        (pasta / f"junit-{i}").mkdir(parents=True)
+        _junit(tmp_path, [(f"tests.{nome}", "t", "failure")]).replace(pasta / f"junit-{i}" / "junit-pr.xml")
+    assert fila.arquivos_que_falharam(pasta, tmp_path) == ["tests/test_a.py", "tests/test_b.py"]
+
+
+class ApiComFalhas(ApiFalsa):
+    """Rodadas sem filtro (as das falhas) em `recentes`."""
+
+    def __init__(self, *a, recentes=(), **kw):
+        super().__init__(*a, **kw)
+        self.recentes = list(recentes)
+
+    def rodadas(self, head_sha=None, status=None):
+        if head_sha is None and status is None:
+            return list(self.recentes)
+        return super().rodadas(head_sha, status)
+
+
+def test_lote_vermelho_roda_so_as_falhas_em_cada_membro_com_a_main(lote):
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual])
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"),
+             falhas_do_lote=["tests/test_x.py", "tests/test_y.py"])
+    assert ("mover_ramo", "fila/falhas-1", "m1") in api.acoes and ("juntar", "fila/falhas-1", "a") in api.acoes
+    assert ("disparar", "fila/falhas-2", {"escopo": "falhas", "falhas": "#2@b",
+                                          "testes": "tests/test_x.py,tests/test_y.py"}) in api.acoes
+    assert not _tipos(api, "atualizar")                     # nenhum um a um com a suíte inteira
+    assert all(a[2].get("escopo") == "falhas" for a in _tipos(api, "disparar"))
+
+
+def test_sem_a_lista_das_falhas_o_lote_vermelho_segue_um_a_um(lote):
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual])
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"), falhas_do_lote=None)
+    assert ("atualizar", 1, "a") in api.acoes
+    assert not any(a[1].startswith("fila/falhas-") for a in _tipos(api, "disparar"))
+
+
+def test_ramo_antigo_sem_o_escopo_falhas_segue_um_a_um(lote):
+    atual = _rodada(70, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual])
+    api.recusar_disparo = ("fila/falhas-1",)
+    _avancar(api, rodada_atual=70, lote_vermelho=fila.ler_lote("#1@a,#2@b"), falhas_do_lote=["tests/test_x.py"])
+    assert ("atualizar", 1, "a") in api.acoes                # o 1 vai um a um
+    assert ("disparar", "fila/falhas-2", {"escopo": "falhas", "falhas": "#2@b", "testes": "tests/test_x.py"}) \
+        in api.acoes
+
+
+def _depois_do_lote(falhas_1, falhas_2, mais=()):
+    vermelho = dict(_rodada(50, "failure", criada="2026-11-30T01:00:00Z", titulo="fila lote #1@a,#2@b"),
+                    updated_at="2026-11-30T01:40:00Z")
+    prs = [_pr(1, "a"), _pr(2, "b")] + [_pr(n, s) for n, s in mais]
+    atras = {"a": 1, "b": 1} | {s: 1 for _, s in mais}
+    return ApiComFalhas(prs, atras=atras, em_curso=[vermelho], recentes=falhas_1 + falhas_2)
+
+
+def _falhas(id_, n, sha, conclusao, status="completed", criada="2026-11-30T01:35:00Z"):
+    return _rodada(id_, conclusao, status=status, criada=criada, titulo=f"fila falhas #{n}@{sha}")
+
+
+def test_inocente_volta_ao_lote_e_culpado_segue_um_a_um(lote):
+    api = _depois_do_lote([_falhas(81, 1, "a", "success")], [_falhas(82, 2, "b", "failure")], mais=[(3, "c")])
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2] == {"escopo": "pr", "lote": "#1@a,#3@c"}
+    assert ("atualizar", 2, "b") in api.acoes and ("atualizar", 1, "a") not in api.acoes
+
+
+def test_falhas_em_andamento_seguram_so_o_membro(lote):
+    api = _depois_do_lote([_falhas(81, 1, "a", None, status="in_progress")], [_falhas(82, 2, "b", "success")],
+                          mais=[(3, "c")])
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2] == {"escopo": "pr", "lote": "#2@b,#3@c"}
+    assert not _tipos(api, "atualizar")
+
+
+def test_falhas_de_um_lote_antigo_nao_inocentam(lote):
+    """Inocentado por um lote anterior e de novo num lote vermelho: falha que só aparece com dois PRs juntos."""
+    antiga = _falhas(81, 1, "a", "success", criada="2026-11-30T00:10:00Z")
+    api = _depois_do_lote([antiga], [_falhas(82, 2, "b", "success")])
+    _avancar(api)
+    assert ("atualizar", 1, "a") in api.acoes
+
+
+def test_inocentado_que_cai_em_outro_lote_vermelho_vai_um_a_um(lote):
+    atual = _rodada(90, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiComFalhas([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1}, em_curso=[atual],
+                       recentes=[_falhas(81, 1, "a", "success")])
+    _avancar(api, rodada_atual=90, lote_vermelho=fila.ler_lote("#1@a,#2@b"), falhas_do_lote=["tests/test_x.py"])
+    assert ("atualizar", 1, "a") in api.acoes
+    assert any(a[1] == "fila/falhas-2" for a in _tipos(api, "disparar"))
+
+
+def test_rodada_das_falhas_nunca_conta_como_ci_do_pr(lote):
+    verde = _falhas(81, 1, "a", "success")
+    api = ApiFalsa([_pr(1, "a")], atras={"a": 0}, rodadas={"a": [verde]})
+    _avancar(api)
+    assert not _tipos(api, "mesclar")
+
+
+def test_falhas_roda_so_arquivos_que_existem(tmp_path):
+    falhas = _carregar("falhas")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("", encoding="utf-8")
+    assert falhas.arquivos_pedidos("tests/test_a.py, tests/novo_de_outro_pr.py,tests/test_a.py,../x.py", tmp_path) \
+        == ["tests/test_a.py"]
+
+
+def test_workflow_falhas_nunca_mescla():
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    assert "options: [completa, pr, lentos, falhas]" in texto
+    assert "format('fila falhas {0}', inputs.falhas)" in texto
+    # PR_VERDE e LOTE_VERDE vêm só de inputs.pr e inputs.lote, que a rodada das falhas não usa
+    assert "inputs.falhas" not in "".join(l for l in texto.splitlines() if "PR_VERDE" in l or "LOTE_VERDE" in l)
+
+
+# --- pré-teste e lote empilhado (30/11/2026, Eng. Rodrigo: «pipeline contínuo de PRs sendo mesclados à main») -------
+def _evento(id_, conclusao, status="completed", criada="2026-11-30T04:00:00Z"):
+    return dict(_rodada(id_, conclusao, status=status, criada=criada), event="pull_request")
+
+
+def test_pre_teste_vermelho_ou_rodando_fica_fora_do_lote(lote):
+    agora = fila.dt.datetime.now(fila.dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   rodadas={"b": [_evento(20, "failure")], "c": [_evento(21, None, status="in_progress", criada=agora)],
+                            "d": [_evento(22, "success")]})
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#4@d"
+    assert not _tipos(api, "atualizar")                      # nem um a um: o vermelho espera a correção da frente
+
+
+def test_pre_teste_vermelho_deste_job_conta_mesmo_com_a_rodada_em_andamento(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c")], atras={s: 1 for s in "abc"})
+    _avancar(api, rodada_atual=99, pre_vermelho=(2, "b"))
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#3@c"
+
+
+def test_pre_teste_preso_ha_mais_de_uma_hora_nao_segura_o_pr(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1},
+                   rodadas={"b": [_evento(21, None, status="queued", criada="2026-11-29T01:00:00Z")]})
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#2@b"
+
+
+def _lote_rodando(titulo="fila lote #1@a,#2@b", id_=60):
+    return dict(_rodada(id_, None, status="in_progress", titulo=titulo), head_sha="arvore-do-lote")
+
+
+def test_com_ci_hospedado_o_proximo_lote_vai_por_cima_do_que_roda(lote, monkeypatch):
+    monkeypatch.setenv("CI_HOSPEDADO", "1")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   em_curso=[_lote_rodando()])
+    _avancar(api)
+    assert ("mover_ramo", "fila/lote2", "arvore-do-lote") in api.acoes
+    assert [a[2] for a in _tipos(api, "juntar")] == ["c", "d"]       # os do lote de baixo não entram de novo
+    assert _tipos(api, "disparar") == [("disparar", "fila/lote2", {"escopo": "pr", "lote": "#3@c,#4@d",
+                                                                   "base": "#1@a,#2@b"})]
+
+
+def test_sem_ci_hospedado_ou_com_dois_lotes_rodando_nao_empilha(lote, monkeypatch):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   em_curso=[_lote_rodando()])
+    _avancar(api)
+    assert not _tipos(api, "disparar") and not _tipos(api, "juntar")
+    monkeypatch.setenv("CI_HOSPEDADO", "1")
+    api = ApiFalsa([_pr(n, s) for n, s in zip(range(1, 7), "abcdef")], atras={s: 1 for s in "abcdef"},
+                   em_curso=[_lote_rodando(), _lote_rodando("fila lote #3@c,#4@d sobre #1@a,#2@b", 61)])
+    _avancar(api)
+    assert not _tipos(api, "disparar") and not _tipos(api, "juntar")
+
+
+def test_lote_empilhado_verde_espera_o_de_baixo(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   em_curso=[_lote_rodando()])
+    _avancar(api, rodada_atual=61, lote_verde=[(3, "c"), (4, "d")], lote_base=[(1, "a"), (2, "b")])
+    assert not _tipos(api, "mesclar")
+
+
+def test_lote_de_baixo_verde_mescla_tambem_o_empilhado_que_ja_passou(lote):
+    cima = _rodada(61, "success", titulo="fila lote #3@c,#4@d sobre #1@a,#2@b", criada="2026-11-30T04:20:00Z")
+    baixo = _rodada(60, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    baixo_concluido = dict(baixo, status="completed", conclusion="success")
+
+    class Api(ApiFalsa):
+        def rodadas(self, head_sha=None, status=None):
+            if status == "completed":
+                return [cima, baixo_concluido]           # a própria rodada do lote de baixo, vista já concluída
+            return super().rodadas(head_sha, status)
+
+    api = Api([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"})
+    _avancar(api, rodada_atual=60, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[1] for a in _tipos(api, "mesclar")] == [1, 2, 3, 4]
+
+
+def test_lote_de_baixo_vermelho_o_empilhado_verde_nao_mescla_e_volta_a_um_lote(lote):
+    cima = _rodada(61, "success", titulo="fila lote #3@c,#4@d sobre #1@a,#2@b", criada="2026-11-30T04:20:00Z")
+    baixo = _rodada(60, "failure", titulo="fila lote #1@a,#2@b", criada="2026-11-30T04:00:00Z")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={s: 1 for s in "abcd"},
+                   em_curso=[cima, baixo])
+    _avancar(api)
+    assert not _tipos(api, "mesclar")
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#3@c,#4@d"     # o 1 e o 2 seguem pelas falhas/um a um
+
+
+def test_lote_vermelho_escondido_por_um_empilhado_verde_continua_vermelho(lote):
+    cima = _rodada(61, "success", titulo="fila lote #3@c,#4@d sobre #1@a,#2@b", criada="2026-11-30T04:20:00Z")
+    baixo = _rodada(60, "failure", titulo="fila lote #1@a,#2@b", criada="2026-11-30T04:00:00Z")
+    assert set(fila.membros_vermelhos(ApiFalsa([], em_curso=[cima, baixo]), None)) == {(1, "a"), (2, "b")}
+
+
+def test_testes_afetados_pelo_grafo_de_importacoes(tmp_path):
+    """tools/ci/afetados.py: teste que importa (direta ou indiretamente) o módulo mudado entra; configuração = tudo."""
+    afetados = _carregar("afetados")
+    (tmp_path / "estructo" / "sub").mkdir(parents=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "estructo" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "estructo" / "sub" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "estructo" / "sub" / "base.py").write_text("X = 1\n", encoding="utf-8")
+    (tmp_path / "estructo" / "sub" / "meio.py").write_text("from .base import X\n", encoding="utf-8")
+    (tmp_path / "estructo" / "sub" / "tabela.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "estructo" / "solto.py").write_text("Y = 2\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_meio.py").write_text("from estructo.sub.meio import X\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_solto.py").write_text("def f():\n    import estructo.solto\n", encoding="utf-8")
+    assert afetados.escolher(["estructo/sub/base.py"], tmp_path) == ["tests/test_meio.py"]
+    assert afetados.escolher(["estructo/solto.py"], tmp_path) == ["tests/test_solto.py"]
+    assert afetados.escolher(["estructo/sub/tabela.json"], tmp_path) == ["tests/test_meio.py"]
+    assert afetados.escolher(["tests/conftest.py"], tmp_path) is None
+    assert afetados.escolher(["requirements-dev.txt"], tmp_path) is None
+    assert afetados.escolher(["docs/ROADMAP.md"], tmp_path) == []
+
+
+def test_pr_so_de_documentacao_tambem_chama_a_fila():
+    """30/11/2026: com paths-ignore no pull_request, o #851 (só docs/) não gerava rodada e ninguém o punha na fila."""
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    bloco = texto.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+    assert "paths-ignore" not in bloco

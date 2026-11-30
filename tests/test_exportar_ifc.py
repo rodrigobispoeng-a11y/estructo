@@ -105,7 +105,7 @@ def test_botao_exportar_ifc_so_a_planta_atual(qtbot, tmp_path):
     qtbot.addWidget(jp)
     jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
     edificio = jp.projeto.edificios[0]
-    pav = next(p for p in edificio.pavimentos if p.pilares or p.vigas)
+    pav = next(p for p in edificio.pavimentos if p.vigas)
     jp.pavimento_atual = pav.id
     caminho = str(tmp_path / "planta.ifc")
     vistas = []

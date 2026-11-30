@@ -375,6 +375,8 @@ def test_elementos_detalhados_com_erro(qtbot):
     qtbot.addWidget(a)
     a.propriedades.atualizar()
     assert sorted(a.propriedades.elementos) == ["S1  (com erro)", "S2", "V1  (com erro)"]
+    # pedido de 28/11/2026: o erro de verificação leva ao relatório do elemento; o conflito na folha não tem link
+    assert pr.com_erro_ids == {"V1": "viga-x"} and a.propriedades.links_erro == {"V1": "elemento/viga-x"}
 
 
 def test_liberar_para_obra_entra_como_revisao():

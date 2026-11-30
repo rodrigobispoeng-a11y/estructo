@@ -102,10 +102,30 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       _B_ESC, _BLOCOS, tipo="escolha",
                       opcoes=("automático (D-211)", "só bielas e tirantes", "sempre pelo sólido")),
     # Q.5j1 (D-702, hipótese): seção do pilar no B1 (Blévot), opções do TQS (docs.tqs.com.br, id 3870)
-    DefinicaoCriterio("blocos_secao_pilar_b1", "Blocos: seção do pilar no método de Blévot (B1)",
+    DefinicaoCriterio("blocos_secao_pilar_b1", "Blocos: seção do pilar nos métodos de Blévot (B1) e Fusco",
                       "Blocos sobre estacas", "quadrado equivalente", 0.0, 0.0, "adimensional",
                       "IBRACON, Estruturas de concreto armado v. 2 (2023), 14.4.3 a 14.4.5; opções do TQS; D-702",
                       _B_ESC, _BLOCOS, tipo="escolha", opcoes=("quadrado equivalente", "retangular", "nenhuma")),
+    # D-704 (Eng. Rodrigo, 29/11/2026): coeficiente adicional γn dos blocos sobre estacas, como o TQS («elementos
+    # especiais»), sobre os esforços de cálculo do dimensionamento (treliça, nós, complementares e fendilhamento)
+    DefinicaoCriterio("blocos_gama_n", "Blocos: coeficiente adicional γn dos esforços de dimensionamento",
+                      "Blocos sobre estacas", 1.2, 1.0, 1.5, "adimensional",
+                      "padrão do TQS para elementos especiais; D-704 (decisão de 29/11/2026)", _B_ESC, _BLOCOS),
+    # D-705 (decisão de 29/11/2026): malha uniforme dos blocos fora de grade (D-437) multiplicada como no TQS; nos ensaios
+    # de Blévot (1967) o arranjo só em malha rompeu com ≈ 80 % da carga (Bastos, Blocos de fundação, UNESP, 2023, 8.3)
+    DefinicaoCriterio("blocos_mult_malha", "Blocos: multiplicador da armadura em malha distribuída",
+                      "Blocos sobre estacas", 1.25, 1.0, 1.5, "adimensional",
+                      "padrão do TQS; Blévot (1967): malha ≈ 80 % da ruptura; D-705 (decisão de 29/11/2026)", _B_ESC,
+                      _BLOCOS),
+    # D-706 (30/11/2026): braço da treliça; «TQS» = z = d − x/2 do MBT do TQS (rodada da ponte), «β·d» = D-202
+    DefinicaoCriterio("blocos_braco_bielas", "Blocos: braço da treliça (nó superior)", "Blocos sobre estacas", "TQS",
+                      0.0, 0.0, "adimensional", "MBT do TQS (z = d − x/2) ou β·d da D-202; D-706", _B_ESC, _BLOCOS,
+                      tipo="escolha", opcoes=("TQS", "β·d")),
+    # Q.5j2 (D-703, hipótese): taxa da armadura do pilar no Fusco A (x pela tabela da Fig. 11.2-c); 3 % = maior x
+    DefinicaoCriterio("blocos_taxa_pilar_fusco", "Blocos: taxa da armadura do pilar no método Fusco A",
+                      "Blocos sobre estacas", 0.03, 0.01, 0.03, "adimensional",
+                      "Fusco, Técnica de armar as estruturas de concreto, 2ª ed. (2013), Fig. 11.2-c, p. 350; D-703",
+                      _B_ESC, _BLOCOS),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
@@ -136,6 +156,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
+                                   "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_mult_malha", "blocos_braco_bielas",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
     "fundacoes_distorcao_limite": ("Fundações",),                      # D-725

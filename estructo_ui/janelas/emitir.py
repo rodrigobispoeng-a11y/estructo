@@ -24,6 +24,19 @@ class JanelaEmitir(QDialog):
         self.resize(860, 520)
         self.projeto, self.edificio = projeto, edificio
         coluna = QVBoxLayout(self)
+        # R.1b: grupos sem aceite do engenheiro no último processamento; avisa, não bloqueia (cartão de 28/11/2026)
+        from estructo import resultados_grupos as rgp
+        texto = rgp.aviso_de_emissao(getattr(edificio, "processamento", None))
+        self.aviso_conferencia = QLabel(
+            f"⚠ {texto} <a href='relatorios'>Abrir os Relatórios</a>" if texto else "")
+        self.aviso_conferencia.setObjectName("avisoNaoConferidos")
+        self.aviso_conferencia.setWordWrap(True)
+        self.aviso_conferencia.setTextFormat(Qt.TextFormat.RichText)
+        self.aviso_conferencia.setStyleSheet("color: #B26A00; padding: 6px 8px; background: #FFF6E5; "
+                                             "border: 1px solid #F0D29A; border-radius: 4px;")
+        self.aviso_conferencia.linkActivated.connect(self._abrir_relatorios)
+        self.aviso_conferencia.setVisible(bool(texto))
+        coluna.addWidget(self.aviso_conferencia)
         coluna.addWidget(QLabel("Folhas a emitir (as que não estão emitidas em dia vêm marcadas):"))
         self.tabela = QTableWidget(len(edificio.folhas), len(COLUNAS))
         self.tabela.setObjectName("tabelaEmitir")
@@ -98,12 +111,31 @@ class JanelaEmitir(QDialog):
             sinal.connect(lambda *_: self._atualizar_ok())
         self._atualizar_ok()
 
+    def pedido_da_ia(self, folha_ids, formatos, cliente: str) -> None:
+        """M.4b (D-872): a IA pediu a emissão; a janela abre com as folhas e os formatos dela marcados e um aviso no
+        topo. Só o engenheiro emite (o botão Emitir)."""
+        ids = set(folha_ids)
+        self._marcar(lambda f: f.id in ids)
+        self.dxf.setChecked("dxf" in formatos)
+        self.pdf.setChecked("pdf" in formatos)
+        aviso = QLabel(f"Pedido da IA ({cliente}): confira as folhas, os formatos e a pasta; nada é emitido sem o "
+                       "seu Emitir.")
+        aviso.setObjectName("pedidoIA")
+        aviso.setWordWrap(True)
+        aviso.setStyleSheet(f"color: {VERMELHO}; font-weight: bold;")
+        self.layout().insertWidget(0, aviso)
+
     def _marcar(self, criterio) -> None:
         folhas = {f.id: f for f in self.edificio.folhas}
         for r in range(self.tabela.rowCount()):
             item = self.tabela.item(r, 0)
             f = folhas.get(item.data(Qt.ItemDataRole.UserRole))
             item.setCheckState(Qt.CheckState.Checked if f is not None and criterio(f) else Qt.CheckState.Unchecked)
+
+    def _abrir_relatorios(self, _link: str = "") -> None:
+        principal = self.parent()
+        if principal is not None and hasattr(principal, "mostrar_relatorios"):
+            principal.mostrar_relatorios()
 
     def _escolher_pasta(self) -> None:
         pasta = QFileDialog.getExistingDirectory(self, "Pasta da emissão", self.pasta.text())

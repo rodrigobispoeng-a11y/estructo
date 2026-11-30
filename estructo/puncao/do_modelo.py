@@ -75,6 +75,8 @@ class PuncaoPilar:
     avisos: list[str] = field(default_factory=list)
     erros_capitel: list[str] = field(default_factory=list)     # L.10n4: C″ fora do capitel da nervurada
     angulo: float = 0.0                  # rad, giro do sistema do pilar em relação ao global (P.6d7, D-492)
+    taxas: tuple | None = None           # L.10n7 (D-506): (ρx, ρy) TaxaFlexao pelas barras do capitel
+    origem_taxas: str = ""               # L.7c2 (D-495): "capitel" ou "negativo sobre o pilar" (laje lisa maciça)
 
     @property
     def erros(self) -> list[str]:
@@ -242,20 +244,43 @@ def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float],
 
 
 def capiteis(laje) -> list:
-    """Caixas (x0, x1, y0, y1) dos capitéis (regiões maciças) da laje nervurada; [] nas demais (L.10n4, D-503)."""
+    """Contornos dos capitéis (regiões maciças) da laje nervurada; [] nas demais (L.10n4, D-503; L.10n6: o capitel
+    pode ser não retangular, D-505)."""
     if getattr(laje, "nervura", None) is None:
         return []
-    return [_caixa(c) for c in (getattr(laje.nervura, "capiteis", None) or ()) if len(c) >= 3]
+    return [[(float(q[0]), float(q[1])) for q in c] for c in (getattr(laje.nervura, "capiteis", None) or ())
+            if len(c) >= 3]
 
 
 def _no_capitel(pavimento, ponto) -> bool:
     for laje in pavimento.lajes:
         if laje.nervura is None or len(laje.contorno) < 3:
             continue
-        if any(x0 - 1e-9 <= ponto[0] <= x1 + 1e-9 and y0 - 1e-9 <= ponto[1] <= y1 + 1e-9
-               for x0, x1, y0, y1 in capiteis(laje)):
+        if any(pg.ponto_no_poligono(tuple(ponto), c) != pg.FORA for c in capiteis(laje)):
             return True
     return False
+
+
+def alcance_no_poligono(poligono, origem, direcao) -> float:
+    """L.10n6 (D-505): distância (m) da `origem` (dentro ou na borda do polígono) até a borda dele, andando na
+    `direcao` unitária: o menor t > 0 em que a semirreta cruza um lado e sai. Fora do polígono: 0."""
+    ox, oy = origem
+    dx, dy = direcao
+    ts = []
+    for (ax, ay), (bx, by) in zip(poligono, list(poligono[1:]) + list(poligono[:1])):
+        ex, ey = bx - ax, by - ay
+        den = dx * ey - dy * ex
+        if abs(den) <= 1e-12:
+            continue
+        t = ((ax - ox) * ey - (ay - oy) * ex) / den
+        w = ((ax - ox) * dy - (ay - oy) * dx) / den
+        if t > 1e-9 and -1e-9 <= w <= 1 + 1e-9:
+            ts.append(t)
+    for t in sorted(ts):
+        # sai do polígono logo depois do cruzamento (e não só encosta num vértice ou volta a entrar)
+        if pg.ponto_no_poligono((ox + dx * (t + 1e-4), oy + dy * (t + 1e-4)), poligono) == pg.FORA:
+            return t
+    return 0.0
 
 
 def _em_nervurada(pavimento, ponto) -> bool:
@@ -286,7 +311,7 @@ def laje_do_pilar(pavimento, poli):
     c = pg.centroide(poli)
     tocam = []
     for laje in sorted(pavimento.lajes, key=lambda x: x.nome):
-        if any(x0 - 1e-9 <= c[0] <= x1 + 1e-9 and y0 - 1e-9 <= c[1] <= y1 + 1e-9 for x0, x1, y0, y1 in capiteis(laje)):
+        if any(pg.ponto_no_poligono(c, cap) != pg.FORA for cap in capiteis(laje)):
             return laje
         if laje.tipo != "Maciça" or laje.nervura is not None or len(laje.contorno) < 3:
             continue
@@ -519,7 +544,186 @@ def alturas_uteis(h_cm: float, c_cm: float, phi_flexao_mm: float, phi_t_mm: floa
     return h_cm - c_cm - f / 2.0, h_cm - c_cm - f - f / 2.0
 
 
-def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> PuncaoPilar:
+# --- L.10n7 (D-506): ρ pelas barras do capitel ------------------------------------------------------------------------
+@dataclass
+class TaxaFlexao:
+    """A taxa de uma direção das barras de cima (19.5.3.2) contada nas barras do capitel (L.10n7, D-506)."""
+    direcao: str
+    bitola: float            # mm, a maior das barras contadas (0 = sem barras: ρ mínima)
+    barras: int              # barras dentro da faixa de referência
+    area: float              # cm², das barras contadas
+    largura: float           # m, da faixa de referência (pilar + 3d de cada lado, até a borda da laje)
+    d: float                 # cm
+    rho: float               # adimensional
+
+    @property
+    def texto(self) -> str:
+        if not self.barras:
+            return f"ρ{self.direcao} = mínima da Tabela 17.3 = {_br(self.rho * 100.0, 3)} % (sem barra de cima sobre o pilar)"
+        return (f"ρ{self.direcao} = {self.barras} ø {_br(self.bitola, 1).replace(',0', '')} "
+                f"({_br(self.area, 2)} cm²) / ({_br(self.largura * 100.0, 1)} × {_br(self.d, 2)}) = "
+                f"{_br(self.rho * 100.0, 3)} %")
+
+
+def faixa_de_referencia(p0: float, p1: float, d_m: float, lim0: float, lim1: float) -> tuple[float, float]:
+    """19.5.3.2: a largura das taxas é a dimensão do pilar mais 3d de cada lado; junto da borda vale a distância até
+    ela, quando menor que 3d. Coordenadas em m, na direção transversal às barras."""
+    return max(lim0, p0 - 3.0 * d_m), min(lim1, p1 + 3.0 * d_m)
+
+
+def barras_da_faixa_dentro(faixa, direcao: str, b0: float, b1: float) -> int:
+    """Quantas barras da `faixa` (armacao.Faixa: 1ª e última barra em `inicio` e `fim`, `quantidade` igualmente
+    espaçadas) ficam em [b0, b1], na coordenada transversal às barras da `direcao`."""
+    i = 1 if direcao == "x" else 0
+    c0, c1, n = float(faixa.inicio[i]), float(faixa.fim[i]), int(faixa.quantidade)
+    if n <= 0:
+        return 0
+    pos = [c0] if n == 1 else [c0 + k * (c1 - c0) / (n - 1) for k in range(n)]
+    return sum(1 for t in pos if b0 - 1e-6 <= t <= b1 + 1e-6)
+
+
+def barras_de_cima_sobre(posicoes, direcao: str, u0: float, u1: float) -> list:
+    """(PosicaoLaje, Faixa) das barras de cima distribuídas por espaçamento, na `direcao`, com o trecho reto cobrindo
+    [u0, u1] (ao longo delas). Ficam de fora as barras por nervura e as 2 barras dos cantos do U da borda livre (barras
+    construtivas da figura 20.1): conservador (D-506)."""
+    from estructo.lajes import dimensionamento as ldm
+    from estructo.lajes import nervurada as nv
+    j = 0 if direcao == "x" else 1
+    saida = []
+    for p in posicoes or ():
+        if (p.face != ldm.SUPERIOR or p.direcao != direcao or p.por_nervura or p.papel == nv.PAPEL_BORDA_LIVRE
+                or p.espacamento <= 0.0):
+            continue
+        for f in p.faixas:
+            a, b = sorted((float(f.eixo[0][j]), float(f.eixo[-1][j])))
+            if a <= u0 + 1e-6 and b >= u1 - 1e-6:
+                saida.append((p, f))
+    return saida
+
+
+def taxa_na_direcao(posicoes, direcao: str, caixa_pilar, d_m: float, limites, d_de_phi, rho_min: float
+                    ) -> TaxaFlexao:
+    """L.10n7 (D-506): ρ da `direcao` pelas barras de cima que passam sobre o pilar (trecho reto cobrindo a face do
+    pilar mais 3d dos dois lados) e caem na faixa de referência (19.5.3.2); ρ = ΣAs/(largura·d), a largura inteira
+    mesmo onde a faixa sai do capitel (lá as barras das nervuras não contam: conservador). `caixa_pilar` = (x0, x1,
+    y0, y1) m; `limites` = (x0, x1, y0, y1) m da laje; `d_de_phi(φ) -> d` (cm) da direção; sem barra: `rho_min`."""
+    x0, x1, y0, y1 = caixa_pilar
+    lx0, lx1, ly0, ly1 = limites
+    (u0, u1), (p0, p1), (l0, l1) = ((x0, x1), (y0, y1), (ly0, ly1)) if direcao == "x" else \
+        ((y0, y1), (x0, x1), (lx0, lx1))
+    b0, b1 = faixa_de_referencia(p0, p1, d_m, l0, l1)
+    sobre = barras_de_cima_sobre(posicoes, direcao, u0 - 3.0 * d_m, u1 + 3.0 * d_m)
+    n, area, phi = 0, 0.0, 0.0
+    for p, f in sobre:
+        k = barras_da_faixa_dentro(f, direcao, b0, b1)
+        if k:
+            n += k
+            area += k * pm.area_barra(p.bitola)
+            phi = max(phi, float(p.bitola))
+    if not n:
+        return TaxaFlexao(direcao, 0.0, 0, 0.0, b1 - b0, d_de_phi(None), rho_min)
+    d = d_de_phi(phi)
+    return TaxaFlexao(direcao, phi, n, area, b1 - b0, d, area / ((b1 - b0) * 100.0 * d))
+
+
+def taxas_do_capitel(posicoes, caixa_pilar, limites, h_cm: float, c_cm: float, phi_t_mm: float | None,
+                     phi_padrao_mm: float, rho_min: float) -> tuple[TaxaFlexao, TaxaFlexao]:
+    """(ρx, ρy) pelas barras do capitel (L.10n7, D-506). Alturas úteis pela regra do CalcPunc (`alturas_uteis`: estribo
+    entre a face e as barras, camada externa em x) com a bitola REAL de cada direção (revisão da D-490):
+    dx = h − c − φt − φx/2, dy = h − c − φt − φx − φy/2; sem barra numa direção, a bitola dos critérios. A faixa de
+    referência usa o d médio; duas passadas (a 1ª com a bitola dos critérios)."""
+    ct = c_cm + (phi_t_mm / 10.0 if phi_t_mm else 0.0)
+    phis = {"x": phi_padrao_mm, "y": phi_padrao_mm}
+
+    def ds(px, py):
+        return h_cm - ct - px / 20.0, h_cm - ct - px / 10.0 - py / 20.0
+
+    taxas = {}
+    for _ in range(2):
+        dx, dy = ds(phis["x"], phis["y"])
+        d_m = (dx + dy) / 200.0
+        taxas = {"x": taxa_na_direcao(posicoes, "x", caixa_pilar, d_m, limites,
+                                      lambda f, ph=phis: ds(f or ph["x"], ph["y"])[0], rho_min),
+                 "y": taxa_na_direcao(posicoes, "y", caixa_pilar, d_m, limites,
+                                      lambda f, ph=phis: ds(ph["x"], f or ph["y"])[1], rho_min)}
+        novas = {k: (t.bitola or phi_padrao_mm) for k, t in taxas.items()}
+        if novas == phis:
+            break
+        phis = novas
+    # a bitola de y entra no dx só pela camada de cima; refaz o d de cada direção com as bitolas finais
+    dx, dy = ds(phis["x"], phis["y"])
+    tx, ty = taxas["x"], taxas["y"]
+    if tx.barras:
+        tx.rho, tx.d = tx.area / (tx.largura * 100.0 * dx), dx
+    else:
+        tx.d = dx
+    if ty.barras:
+        ty.rho, ty.d = ty.area / (ty.largura * 100.0 * dy), dy
+    else:
+        ty.d = dy
+    return tx, ty
+
+
+def positivo_sobre(posicoes, direcao: str, caixa_pilar):
+    """L.7c2 (D-495 item 3): a camada de baixo (`calc.Barras`, φ mm e s cm) da `direcao` que atravessa o pilar, para o
+    colapso progressivo (19.5.4: As,ccp = barras de baixo que cruzam as faces do pilar). Conta a barra distribuída por
+    espaçamento com o trecho reto cobrindo o pilar na direção dela e a distribuição cobrindo a face transversal;
+    com mais de uma, a de menor As/m (conservador). None se nenhuma atravessa (o colapso fica «a conferir»)."""
+    from estructo.lajes import dimensionamento as ldm
+    x0, x1, y0, y1 = caixa_pilar
+    (u0, u1), (p0, p1) = ((x0, x1), (y0, y1)) if direcao == "x" else ((y0, y1), (x0, x1))
+    j, i = (0, 1) if direcao == "x" else (1, 0)
+    melhor = None
+    for p in posicoes or ():
+        if p.face != ldm.INFERIOR or p.direcao != direcao or p.por_nervura or p.espacamento <= 0.0:
+            continue
+        for f in p.faixas:
+            a, b = sorted((float(f.eixo[0][j]), float(f.eixo[-1][j])))
+            c0, c1 = sorted((float(f.inicio[i]), float(f.fim[i])))
+            if a <= u0 + 1e-6 and b >= u1 - 1e-6 and c0 <= p0 + 1e-6 and c1 >= p1 - 1e-6:
+                cam = calc.Barras(float(p.bitola), round(float(p.espacamento) * 100.0, 6))
+                if melhor is None or cam.as_por_m < melhor.as_por_m:
+                    melhor = cam
+    return melhor
+
+
+def _laje_processada(projeto, edificio, pav, laje, lajes, proc):
+    if lajes is None or laje.id not in lajes.lajes:
+        from estructo.lajes import processamento as lpr
+        lajes = lpr.processar_pavimento(projeto, edificio, pav.id, proc=proc, lajes=[laje.id])
+    lp = lajes.lajes.get(laje.id)
+    if lp is None or lp.erro is not None or lp.armacao is None:
+        return None
+    return lp
+
+
+def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, phi_t, phi_f, rho_min, pilar_nome
+                        ) -> tuple[tuple[TaxaFlexao, TaxaFlexao], str, object] | None:
+    """As taxas do pilar pelas barras dimensionadas: num capitel da nervurada (L.10n7, D-506) ou num pilar interno da
+    laje lisa maciça com o negativo sobre ele (L.7c1, D-1031; L.7c2, D-495). (taxas, origem, laje processada); None
+    nos outros casos ou se a laje não se armou (aí valem os critérios, D-490)."""
+    cx, cy = pg.centroide(poli)
+    if any(pg.ponto_no_poligono((cx, cy), cap) != pg.FORA for cap in capiteis(laje)):
+        origem = "capitel"
+    elif getattr(laje, "nervura", None) is None and laje.tipo == "Maciça":
+        origem = "negativo sobre o pilar"
+    else:
+        return None
+    lp = _laje_processada(projeto, edificio, pav, laje, lajes, proc)
+    if lp is None:
+        return None
+    if origem != "capitel":
+        from estructo.lajes import dimensionamento as ldm
+        # só o pilar interno que recebeu o negativo da L.7c1; os outros seguem os critérios (sem mudança)
+        if not any(f.pilar == pilar_nome and f.camada.papel == ldm.NEGATIVA_PILAR for f in lp.faixas_pilar):
+            return None
+    xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
+    caixa = _caixa(poli)
+    return (taxas_do_capitel(lp.armacao.posicoes, caixa, (min(xs), max(xs), min(ys), max(ys)), h, c, phi_t, phi_f,
+                             rho_min), origem, lp)
+
+
+def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None) -> PuncaoPilar:
     """Monta a entrada, calcula e detalha. ErroPuncao quando o pilar não entra nesta fatia."""
     from estructo.lajes.processamento import cobrimento_da_laje
     from estructo.vigas.parametros import rho_min_tabela
@@ -547,9 +751,37 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     c = round(cobrimento_da_laje(edificio) * 100.0, 6)
     dx, dy = alturas_uteis(h, c, phi_f, phi if tipo == pm.ESTRIBO else None)
     avisos = []
-    if rho <= 0.0:
+    rho_x = rho_y = None
+    taxas = None
+    origem, lp_barras, pos_x, pos_y = "", None, None, None
+    if bool(_crit(projeto, edificio, "puncao_rho_pelas_barras", pav.id)):
+        achado = _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c,
+                                     phi if tipo == pm.ESTRIBO else None, phi_f, rho_min_tabela(fck), pilar.nome)
+        if achado is not None:
+            taxas, origem, lp_barras = achado
+    if taxas is not None:
+        # L.10n7 (D-506) e L.7c2 (D-495): ρ e d pelas barras de cima sobre o pilar, como foram armadas
+        tx, ty = taxas
+        dx, dy = round(tx.d, 6), round(ty.d, 6)
+        rho_x, rho_y = tx.rho * 100.0, ty.rho * 100.0
+        if ang:
+            # pilar girado: as barras são globais; nas duas direções do pilar, a menor (conservador, D-506 item 5)
+            rho_x = rho_y = min(rho_x, rho_y)
+        if origem == "capitel":
+            avisos.append(f"{pilar.nome}: taxas pelas barras do capitel (19.5.3.2, D-506): {tx.texto}; {ty.texto}")
+        else:
+            avisos.append(f"{pilar.nome}: taxas pelas barras do negativo sobre o pilar (19.5.3.2, D-495): "
+                          f"{tx.texto}; {ty.texto}")
+            if not ang:
+                # L.7c2 (D-495 item 3): colapso progressivo (19.5.4) pelas barras de baixo que atravessam o pilar
+                caixa_g = _caixa(poli)
+                pos_x = positivo_sobre(lp_barras.armacao.posicoes, "x", caixa_g)
+                pos_y = positivo_sobre(lp_barras.armacao.posicoes, "y", caixa_g)
+    elif rho <= 0.0:
         rho = rho_min_tabela(fck) * 100.0
         avisos.append(f"ρ da armadura de flexão = mínima da Tabela 17.3 ({_br(rho, 3)} %), hipótese conservadora (D-490)")
+    rho_x = rho if rho_x is None else rho_x
+    rho_y = rho if rho_y is None else rho_y
     caixa = _caixa(poli_l)
     pos = posicao(pav, caixa, (dx + dy) / 200.0, ang, centro)
     if ang:
@@ -572,11 +804,12 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     if not esf:
         raise ErroPuncao("o processamento não tem combinação de ELU")
     crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo)
-    lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho, rho_y=rho, cobrimento=c)
+    lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho_x, rho_y=rho_y, cobrimento=c, pos_x=pos_x, pos_y=pos_y)
     entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
                            furos_perto(laje, centro, caixa, (dx + dy) / 200.0, ang), crit,
                            sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga)
-    res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang)
+    res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang,
+                      taxas=taxas, origem_taxas=origem)
     res.resultado = calc.calcular(entrada)
     res.detalhamento = dt.detalhar(res.resultado)
     res.erros_capitel = contorno_fora_do_capitel(laje, caixa, res.resultado)
@@ -596,7 +829,7 @@ def contorno_fora_do_capitel(laje, caixa_pilar, resultado) -> list[str]:
         return []
     x0, x1, y0, y1 = caixa_pilar
     cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-    cap = next((c for c in caps if c[0] - 1e-9 <= cx <= c[1] + 1e-9 and c[2] - 1e-9 <= cy <= c[3] + 1e-9), None)
+    cap = next((c for c in caps if pg.ponto_no_poligono((cx, cy), c) != pg.FORA), None)
     if cap is None:
         return []
     a = resultado.armadura
@@ -604,7 +837,12 @@ def contorno_fora_do_capitel(laje, caixa_pilar, resultado) -> list[str]:
         return []
     r = (a.distancia_linha(a.n_linhas) + 2.0 * resultado.d) / 100.0           # m, da face do pilar
     livres = resultado.entrada.pilar.livres
-    folgas = {pm.ESQUERDA: x0 - cap[0], pm.DIREITA: cap[1] - x1, pm.INFERIOR: y0 - cap[2], pm.SUPERIOR: cap[3] - y1}
+    # L.10n6 (D-505): a folga de cada face é medida do meio dela, para fora, até a borda do capitel (que pode não ser
+    # retangular); no capitel retangular dá a distância entre os lados
+    folgas = {pm.ESQUERDA: alcance_no_poligono(cap, (x0, cy), (-1.0, 0.0)),
+              pm.DIREITA: alcance_no_poligono(cap, (x1, cy), (1.0, 0.0)),
+              pm.INFERIOR: alcance_no_poligono(cap, (cx, y0), (0.0, -1.0)),
+              pm.SUPERIOR: alcance_no_poligono(cap, (cx, y1), (0.0, 1.0))}
     curtas = [f"{nome} ({folga * 100:.0f} cm)" for nome, folga in folgas.items()
               if nome not in livres and folga < r - 1e-6]
     if not curtas:
@@ -636,9 +874,23 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, proc=None) -> tupl
     if proc is None:
         proc = vp.resolver_grelha(projeto, edificio, pavimento_id)
     saida, avisos = [], []
+    # L.10n7 (D-506): as lajes nervuradas com capitel armadas uma vez só, para o ρ pelas barras do capitel
+    # L.7c2 (D-495): e as maciças com pilar candidato sem viga (laje lisa), para o ρ pelo negativo sobre o pilar
+    lajes = None
+    if bool(_crit(projeto, edificio, "puncao_rho_pelas_barras", pav.id)):
+        ids = [laje.id for laje in pav.lajes if capiteis(laje)]
+        for p in candidatos:
+            secao = secao_do_pilar(edificio, pav, p)
+            laje = laje_do_pilar(pav, secao[0]) if secao is not None else None
+            if laje is not None and laje.id not in ids and not vigas_no_pilar(pav, secao[0]) \
+                    and getattr(laje, "nervura", None) is None:
+                ids.append(laje.id)
+        if ids:
+            from estructo.lajes import processamento as lpr
+            lajes = lpr.processar_pavimento(projeto, edificio, pavimento_id, proc=proc, lajes=ids)
     for p in candidatos:
         try:
-            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc))
+            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc, lajes))
         except ErroPuncao as erro:
             avisos.append(f"{pav.nome}: {erro}")
     return saida, avisos

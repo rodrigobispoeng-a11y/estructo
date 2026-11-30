@@ -139,3 +139,22 @@ def test_tres_d_do_b1_sem_ocorrencia_grave():
     arm = ar.armar_bloco(_b1(), NEC)
     barras, hosp, cont = barras_bloco(_b1(), list(arm.pecas))
     assert [o for o in oc.verificar(barras, hosp, cont) if o.severidade == "grave"] == []
+
+
+def test_multiplicador_da_malha_d705():
+    """D-705 (decisão de 29/11/2026, padrão do TQS): a malha uniforme vinda da treliça sai multiplicada por 1,25
+    (Blévot, 1967: a armadura só em malha rompeu com ≈ 80 % da carga; 1/0,8 = 1,25). Oráculo: As,malha(1,25) =
+    1,25 × As,malha(1,0) nas duas direções; a distribuição e as faces não mudam. B1 do escritório com Nd = 3000 kN."""
+    from estructo.fundacoes.blocos import calculo as cl
+    from estructo.fundacoes.blocos.cargas import ELU, Combinacao
+    from estructo.fundacoes.blocos.contrato import Carregamento, Esforcos
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo.criterios.catalogo import fundacoes
+    assert parametros().mult_malha == 1.25
+    assert [d.padrao for d in fundacoes.CRITERIOS if d.chave == "blocos_mult_malha"] == [1.25]
+    comb = Combinacao("U1", ELU, (), Carregamento("U1", {"P1": Esforcos(N=3000.0)}, com_peso_proprio=False), False)
+    r = cl.calcular_bloco(_b1(), [comb])
+    n1, n2 = ar.necessidades(r), ar.necessidades(r, mult_malha=1.25)
+    assert n1.as_uniforme_x > 0 and n1.as_uniforme_y > 0
+    assert (n2.as_uniforme_x, n2.as_uniforme_y) == pytest.approx((1.25 * n1.as_uniforme_x, 1.25 * n1.as_uniforme_y))
+    assert (n2.as_dist_x, n2.as_dist_y, n2.as_face) == (n1.as_dist_x, n1.as_dist_y, n1.as_face)

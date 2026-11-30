@@ -42,7 +42,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import APOIOS_PILAR, secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.elementos import APOIOS_PILAR, recebe_no_x, secao_em, secoes_ao_longo, trechos_do_pilar
 
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
@@ -59,7 +59,7 @@ SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da mal
 CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
@@ -656,8 +656,9 @@ class _Gerador:
                             apoiada = True
                         elif v.id in getattr(dados[outra.id][1], "apoios", []):
                             apoiada = False
-                        else:                     # a ponta sobre o meio da outra apoia (T), D-30
-                            apoiada = forma == "T" and ponta_de == v.id
+                        else:                     # a ponta sobre o meio da outra apoia (T), D-30; X: D-991
+                            apoiada = (forma == "T" and ponta_de == v.id) or (
+                                forma == "X" and recebe_no_x(r, dados[outra.id][1]) == outra.id)
                         engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         nos.append((v, s, eixo))
@@ -779,15 +780,30 @@ class _Gerador:
                 if not any(lo + pg.TOL < x < hi - pg.TOL for x in linhas[direcao]):
                     linhas[direcao] = sorted(linhas[direcao] + [round(c[k], 9)])
 
+    def plastifica_na_viga(self, viga_id: str) -> bool:
+        """G12 na viga `viga_id`: o valor efetivo de `grelha_plastifica_lajes_vigas` no elemento (P.12c-laje5,
+        D-892); a sobrescrita por viga vai aos parâmetros do snapshot, o valor do edifício/pavimento já está lá."""
+        cache = self.__dict__.setdefault("_plastifica_viga", {})
+        if viga_id not in cache:
+            v = cr.valor_efetivo("grelha_plastifica_lajes_vigas", self.projeto.criterios, self.ed.norma,
+                                 edificio=self.ed.id, pavimento=self.pav.id, elemento=viga_id)
+            if v.escopo == "elemento":
+                nome = f"grelha_plastifica_lajes_vigas@{viga_id}"
+                self.par.setdefault(nome, ct.Parametro(nome, float(v.valor), "elemento"))
+            cache[viga_id] = float(v.valor) >= 0.5
+        return cache[viga_id]
+
     def linha_de_laje(self, laje, r, p0, d, t0, t1, cruzam, regiao, fj, direcao, paralelas, c) -> None:
         origem_no = ct.OrigemAnalitica(laje.id, laje.revisao, "no", None, self.k, 1, "laje")
         ta, na, apoio_a = self.ponta(laje, p0, d, t0, -1, origem_no)
+        viga_a = self._viga_da_ponta
         tb, nb, apoio_b = self.ponta(laje, p0, d, t1, +1, origem_no)
+        viga_b = self._viga_da_ponta
         # G12 (D-55): a barra que chega a uma viga ganha nó na face; o trecho da face ao eixo, sobre a viga, tem a
         # inércia à flexão dividida (plastificação do negativo). O comprimento é o da faixa da viga, não o da malha.
-        plastifica = self.p("grelha_plastifica_lajes_vigas") >= 0.5
-        toco_a = plastifica and apoio_a == "viga" and t0 - ta > pg.TOL
-        toco_b = plastifica and apoio_b == "viga" and tb - t1 > pg.TOL
+        # P.12c-laje5 (D-892): o critério vale também por viga (escopo «elemento», alvo = a viga do apoio).
+        toco_a = apoio_a == "viga" and t0 - ta > pg.TOL and self.plastifica_na_viga(viga_a)
+        toco_b = apoio_b == "viga" and tb - t1 > pg.TOL and self.plastifica_na_viga(viga_b)
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
         # S.7d: a linha que apoia no muro ganha nó na borda da laje (onde as linhas cruzadas da borda chegam) e segue
         # até a linha do meio do topo, sem plastificação
@@ -814,8 +830,16 @@ class _Gerador:
             if toco:
                 origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1,
                                             f"malha_{direcao}_plastificada")
+                # D-377: só a ponta de `grelha_comprimento_plastificado` junto ao eixo da viga tem a inércia dividida
+                # (cpsljp do TQS, 0,01 cm); o resto do trecho até a face tem a inércia da laje. Uma barra de 0,1 mm
+                # deixaria a matriz mal condicionada: o trecho fica numa barra só com a inércia equivalente pelas
+                # flexibilidades em série sob momento constante, L/(E·I_eq) = (L − c)/(E·I·f) + c/(E·I·f_p)
+                # (Ghali, Neville e Brown, *Structural Analysis*, 6.ª ed., cap. 6, flexibilidade de membros)
+                cp = self.p("grelha_comprimento_plastificado")
+                trecho = abs(face - ext)
+                fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
                 self.barra("grelha_laje", no_ext, no_face, secao, self.material, [origem], fj_barra,
-                           largura=largura, fi=fi)
+                           largura=largura, fi=fi_toco)
         for apoio, no_face, largura in ((apoio_a, nos[0], larguras[0]), (apoio_b, nos[-1], larguras[-1])):
             if apoio == "pilar" and no_face in self._face_pilar:
                 self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj)
@@ -1003,6 +1027,7 @@ class _Gerador:
         Devolve (parâmetro, nó, "viga" | "muro" | "pilar" | "livre")."""
         q = (p0[0] + t * d[0], p0[1] + t * d[1])
         melhor = None
+        self._viga_da_ponta = None
         for v, r, eixo in self.vigas:
             alcance = r.b / 2 + self.p("grelha_folga_laje_viga")
             for a, b in zip(eixo, eixo[1:]):
@@ -1024,6 +1049,7 @@ class _Gerador:
             s = _abscissa(eixo, (x, y))
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
+            self._viga_da_ponta = v.id
             return corte, (zona if zona is not None else self.no(x, y, origem_no)), "viga"
         for m, linha, _f in getattr(self, "_muros_laje", ()):        # S.7d: apoio no topo do muro
             alcance = float(m.espessura_topo) / 2.0 + self.p("grelha_folga_laje_viga")
@@ -1714,14 +1740,90 @@ def mesas_guardadas():
             _MESAS.guardados = None
 
 
+def _chave_criterios(projeto) -> tuple:
+    # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
+    return tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios)
+
+
 def _portico_das_mesas(projeto, edificio):
     from estructo.analitico import portico
     guardados = getattr(_MESAS, "guardados", None)
     if guardados is None:
         return portico.gerar(projeto, edificio)
-    # os critérios pelo que vale no cálculo (chave, valor, escopo, alvo); o id muda a cada `Criterio` criado
-    chave = (id(edificio), tuple((c.chave, repr(c.valor), c.escopo, c.alvo) for c in projeto.criterios))
+    chave = (id(edificio), _chave_criterios(projeto))
     item = guardados.get(chave)
     if item is None or item[0] is not edificio:
         item = guardados[chave] = (edificio, portico.gerar(projeto, edificio))
     return item[1]
+
+
+# --- PG.16 (29/11/2026): cada grelha gerada, carregada e resolvida uma vez por processamento global -----------------
+# A transferência das lajes ao pórtico (`transferencia.transferir_edificio`) e as vigas de cada planta
+# (`vigas.processamento.resolver_grelha`) geravam, carregavam e resolviam a mesma grelha cada uma (no edifício de teste
+# do TQS, 80 % do tempo do pórtico). Dentro de `mesas_guardadas()` a grelha carregada e o resultado de cada caso saem
+# uma vez e são só lidos (snapshots e resultados imutáveis). Fora do contexto, como antes. Com processos, as grelhas da
+# transferência são calculadas nos processos de trabalho e entregues ao processo do pórtico (`guardar_grelha`).
+
+def carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> ct.AnalysisSnapshot:
+    """`cargas.carregar_grelha(projeto, edificio, gerar(...), pavimento_id, ocorrencia)`, guardada no contexto."""
+    from estructo.analitico import cargas
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
+                                      pavimento_id, ocorrencia)
+    chave = ("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)
+    item = guardados.get(chave)
+    if item is None or item[0] is not edificio:
+        snap = cargas.carregar_grelha(projeto, edificio, gerar(projeto, edificio, pavimento_id, ocorrencia, nivel),
+                                      pavimento_id, ocorrencia)
+        item = guardados[chave] = (edificio, snap)
+    return item[1]
+
+
+def resolvido(snap, caso: str, **kw):
+    """`snapshot.resolver_snapshot(snap, caso, **kw)`, guardado no contexto (a exceção não se guarda: refaz e sobe)."""
+    from estructo.analitico.solver import snapshot as ss
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return ss.resolver_snapshot(snap, caso, **kw)
+    chave = ("resolvido", id(snap), caso, tuple(sorted(kw.items())))
+    item = guardados.get(chave)
+    if item is None or item[0] is not snap:
+        item = guardados[chave] = (snap, ss.resolver_snapshot(snap, caso, **kw))
+    return item[1]
+
+
+def guardar_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int, snap, resultados: dict) -> None:
+    """Põe no contexto a grelha carregada e os casos resolvidos (com os argumentos padrão) vindos de outro processo."""
+    guardados = getattr(_MESAS, "guardados", None)
+    if guardados is None:
+        return
+    guardados[("grelha", id(edificio), _chave_criterios(projeto), pavimento_id, ocorrencia, nivel)] = (edificio, snap)
+    for caso, r in resultados.items():
+        guardados[("resolvido", id(snap), caso, ())] = (snap, r)
+
+
+def grelhas_da_transferencia(edificio) -> list[tuple[str, int, int]]:
+    """(planta, ocorrência, nível) das grelhas que a transferência ao pórtico gera, na ordem dela."""
+    out = []
+    for inst in edificio.instancias():
+        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+        if not (pav.lajes or getattr(pav, "escadas", None)):
+            continue
+        for nivel in niveis_da_planta(edificio, pav.id, inst.indice):
+            out.append((pav.id, inst.indice, nivel))
+    return out
+
+
+def resolver_grelha_completa(projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int) -> tuple:
+    """(grelha carregada, {caso: resultado}) de uma grelha da transferência, para o processo de trabalho (PG.16).
+    Caso que não resolve fica de fora (o processo do pórtico refaz e o erro sobe lá, como no serial)."""
+    snap = carregada(projeto, edificio, pavimento_id, ocorrencia, nivel)
+    res = {}
+    if not snap.erros:
+        for c in snap.casos:
+            try:
+                res[c.id] = resolvido(snap, c.id)
+            except Exception:                    # noqa: BLE001 (refeito e levantado no processo do pórtico)
+                pass
+    return snap, res

@@ -7,15 +7,17 @@ repositório: blocos-csfm/Q5H2-NOTAS.md), por isso a tolerância é de 5 %, não
 
 Enrijecimento à tração (TCM, padrão do livro): ρef de cada linha de barras pela Fig. 3.3, feito à mão abaixo
 (`RHO_EF`). Øc,eff = Ø·√(ft/fct) (eq. 3.4), ft = ftk = 540 MPa, fct = 0,3·25,5^(2/3) = 2,599 MPa:
-√(540/2,599) = 14,414; Øc,eff = 0,183 m (#4), 0,229 m (#5), 0,320 m (#7), todos ≥ 0,4/2: a faixa ativada pega a
-espessura toda (0,4 m) e a altura da faixa sai da simetria com as linhas vizinhas (Fig. 3.3b):
+√(540/2,599) = 14,414; Øc,eff = 0,183 m (#4), 0,229 m (#5), 0,320 m (#7); #5 e #7 passam de 0,4/2: a faixa ativada
+pega a espessura toda (0,4 m) e a altura da faixa sai da simetria com as linhas vizinhas (Fig. 3.3b):
 - #7 (2 × 387 = 774 mm² por linha), linhas a mais de 100 mm umas das outras (sem redistribuição, Fig. 3.3 passo iv):
   z = 0,04: da face (0) ao meio até 0,19 (0,115) → 0,115 m, ρef = 774/(115·400) = 1,683 %;
   z = 0,19: 0,115 a 0,255 → 0,140 m, 1,382 %; z = 0,32: 0,255 a 0,39 → 0,135 m, 1,433 %;
   z = 0,46: 0,39 a 0,46 + 0,160 → 0,230 m, 0,841 %. As diagonais levam a taxa da linha em que terminam.
 - #5 (2 × 199 = 398 mm²), 7 linhas a ~80 mm (mesmo grupo, ρef igual, passo iv): faixa total 0,49 + 0,229 = 0,719 m,
-  0,1027 m por linha, ρef = 398/(102,7·400) = 0,968 %.
-- #4 (258 mm²) a 0,30 m: faixa 0,183 m, ρef = 0,352 % < ρcr = 0,625 % (eq. 3.5): barra nua (D-708 c, sem POM).
+  0,1027 m por linha, ρef = 398/(102,7·400) = 0,968 % (conta das verticais, x de 1,80 a 2,29; usada também nas
+  horizontais, z de 2,06 a 2,54, que dariam 0,982 %).
+- #4 (258 mm²) a 0,30 m: faixa 0,183 m (Øc,eff < 0,4/2: na espessura seria ainda menor), ρef ≥ 0,352 %, e até
+  0,385 % com a faixa reduzida, < ρcr = 0,625 % (eq. 3.5): barra nua (D-708 c, sem POM).
 
 A carga entra por deslocamento imposto da placa de carga (controle por deslocamento, 3.6.7 do livro): com o
 controle de carga o Newton secante deixava de equilibrar antes do colapso na malha de 0,10 m (2 300 kN)."""

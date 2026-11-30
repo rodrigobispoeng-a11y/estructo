@@ -552,6 +552,27 @@ def esforcos_do_vtn(vtn, combs, mapa, avisos: list) -> list:
     return [_replace(e, combinacao=f"{e.combinacao} (VTN)") for e in todos]
 
 
+def combinacoes_do_vtn(vtn, combs, mapa) -> tuple[list, dict, list[str]]:
+    """S.11e3g2 (D-1054): as combinações para a envoltória do VTN nas fundações: (combinações com o nome marcado
+    «(VTN)», o mapa de 2ª ordem pelo γz com os mesmos nomes, nomes deixados de fora). A combinação de 2ª ordem pelo P-Δ
+    fica de fora (casos só do pórtico principal, como no TQS); sem VTN, tudo vazio."""
+    from dataclasses import replace as _replace
+    if vtn is None:
+        return [], {}, []
+    _s2, r2 = vtn
+    saida, novo, fora = [], {}, []
+    for c in combs:
+        par = (mapa or {}).get(c.nome)
+        if par is not None and par[0] is not None and any(k not in r2 for k, _f in par[0].parcelas):
+            fora.append(c.nome)
+            continue
+        nome = f"{c.nome} (VTN)"
+        saida.append(_replace(c, nome=nome))
+        if par is not None:
+            novo[nome] = (_replace(par[0], nome=nome) if par[0] is not None else None, par[1])
+    return saida, novo, fora
+
+
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):
     """S.11e2/S.11e4 (ADR-0015): a 2ª ordem global do dimensionamento (pilares e fundações), pelo γz (0,95·γz até 1,3,
     15.7.2) ou pelo P-Δ, critério `p_delta_aplicar`. Devolve (mapa {combinação: (combinação, γz ou RM2M1)}, resultados

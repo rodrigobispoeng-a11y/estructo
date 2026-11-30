@@ -136,14 +136,23 @@ def modelo_contato(projeto, edificio, sapata=None) -> str:
                              elemento=getattr(sapata, "id", None)).valor)
 
 
-def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None) -> dict[str, list]:
+def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
+                            avisos: list | None = None) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
     combinações ELU e característica (as que o motor verifica). `segunda_ordem`: o mapa da 2ª ordem global (S.11e4,
-    D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ."""
+    D-374), as de ELU com γz ou P-Δ; `resultados` com os casos do P-Δ. `vtn` (S.11e3g2, D-1054): (snapshot, resultados)
+    do VTN, cujas combinações entram também, marcadas «(VTN)», para a envoltória como o TQS."""
     from estructo.analitico import combinacoes as cm
+    from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import cargas as sc
     uteis = [c for c in combs if c.finalidade in sc.NATUREZA]
     acoes = cm.acoes_na_fundacao(snap, resultados, uteis, segunda_ordem)
+    if vtn is not None:
+        cv, mv, fora = pm.combinacoes_do_vtn(vtn, uteis, segunda_ordem)
+        acoes.update(cm.acoes_na_fundacao(vtn[0], vtn[1], cv, mv))
+        uteis = uteis + cv
+        if fora and avisos is not None:
+            avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     saida = {}
     for pav in edificio.pavimentos:
@@ -299,12 +308,10 @@ def processar(projeto, edificio, portico=None, pilares=None, processos: int = 1)
     portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
     snap, resultados, combs, avisos = portico
     avisos = list(avisos)
-    if getattr(portico, "vtn", None) is not None:      # D-1054: hipótese até a S.11e3g2
-        avisos.append("fundações pelo pórtico principal (área dos pilares × max(MULAXI, MULETR)), ainda sem a "
-                      "envoltória do VTN (D-1054, S.11e3g2)")
     mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
     avisos += av
-    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa)
+    por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs, mapa,
+                                         vtn=getattr(portico, "vtn", None), avisos=avisos)
     from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules

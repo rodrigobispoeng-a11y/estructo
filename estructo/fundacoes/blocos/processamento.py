@@ -406,14 +406,20 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
     portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "blocos")
     snap, resultados, combs, avisos = portico
     avisos = list(avisos)
-    if getattr(portico, "vtn", None) is not None:      # D-1054: hipótese até a S.11e3g2
-        avisos.append("fundações pelo pórtico principal (área dos pilares × max(MULAXI, MULETR)), ainda sem a "
-                      "envoltória do VTN (D-1054, S.11e3g2)")
     uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
     freq = [c for c in combs if c.finalidade == "frequente"]
     mapa, resultados, av = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)   # S.11e4, D-374
     avisos += av
     acoes = cm.acoes_na_fundacao(snap, resultados, uteis + freq, mapa)
+    vtn = getattr(portico, "vtn", None)
+    if vtn is not None:
+        # S.11e3g2 (D-1054): a envoltória com o VTN (área dos pilares × MULAXI nas verticais), como o TQS
+        cv, mv, fora = pm.combinacoes_do_vtn(vtn, uteis + freq, mapa)
+        acoes.update(cm.acoes_na_fundacao(vtn[0], vtn[1], cv, mv))
+        uteis = uteis + [c for c in cv if c.finalidade != "frequente"]
+        freq = freq + [c for c in cv if c.finalidade == "frequente"]
+        if fora:
+            avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
     wk_lim = fs.wk_limite(getattr(edificio, "caa_projeto", None))
     tipos = tipos_dos_casos(snap)
     crit_proj = getattr(projeto, "criterios", ()) or ()

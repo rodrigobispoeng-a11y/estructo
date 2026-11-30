@@ -631,7 +631,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.11e3g Resíduo do cortante P-Δ dos pilares internos da R2: normais do passo 1 contra as do TQS. O TQS usa a
       área dos pilares × max(MULAXI, MULETR) nas verticais e um segundo pórtico (VTN) com × MULAXI, com envoltória
       (critério `portico_vtn`, D-1054 respondida pelo Eng. Rodrigo em 30/11)
-    - [ ] S.11e3g2 Envoltória do VTN nas cargas das fundações (sapatas e blocos)
+    - [x] S.11e3g2 Envoltória do VTN nas cargas das fundações (sapatas, blocos e o mapa de tensões na base), com as
+      combinações marcadas «(VTN)»; recalques ficam no pórtico principal (caso 1 do TQS)
     - [ ] S.11e3h Momento e deslocamento lateral dos pilares de borda só com as cargas verticais (P6 da R2) acima do
       TQS, que não dependem da área (MULAXI)
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente

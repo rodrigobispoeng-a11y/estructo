@@ -22,7 +22,7 @@
 
 **Pendências**
 
-- CANTOS célula C: o TQS não estica o canto em L da V8 quando a V9 (12/80) chega no mesmo nó. As pernas terminam no nó, e sobra um recorte vazio de 9 × 15 cm no canto. Não copiado: espera a decisão do Eng. Rodrigo.
+- CANTOS célula C: o TQS não estica o canto em L da V8 quando a V9 (12/80) chega no mesmo nó (as pernas param no nó e fica um vazio de 9 × 15 cm). DECIDIDO pelo Eng. Rodrigo (30/11 00h24 UTC): não copiar; o Estructo mantém o canto cheio e as 6 diferenças da célula C ficam aceitas.
 - FOR0004:
   - V209: desnível, no #826.
   - V904: fictícia, espera o EST-ENC-FICTICIA-MAO.

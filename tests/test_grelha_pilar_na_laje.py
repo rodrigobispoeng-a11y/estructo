@@ -168,22 +168,27 @@ def test_padrao_pilar_sem_viga_no_meio_da_laje_apoia_no_centroide():
 
 
 def test_ponta_plastificada_de_1_cm_na_face_do_pilar_sem_viga():
-    """D-1070: com `grelha_comprimento_plastificado_pilar` = 0,01 m (o padrão, valor do TQS V26), a última barra de cada linha antes da face leva a ponta com I/40 (G13) pela inércia equivalente em
-    série, L/I_eq = (L − c)/I + c/(I/40). Na linha x = 1,2 a última barra vai de y = 1,05 a 1,10 (L = 0,05; ver
-    test_g11_desligado_sem_g14_plastifica_g13): f = 0,05 / (0,04 + 0,01 · 40) = 0,05 / 0,44 = 0,113636. A torção
-    (G1, 1/6) não muda."""
+    """K.3d5b (D-1071, substitui a inércia equivalente da D-1070 pela barra própria, como o .GRE do TQS V26): com
+    `grelha_comprimento_plastificado_pilar` = 0,01 m (o padrão), a linha x = 1,2 ganha um nó 1 cm antes da face, em
+    (1,2; 1,09), e a barra de 1 cm até a face (1,2; 1,10) tem a flexão dividida por 40 (G13): fatores (1; 1/40; 1/40)
+    e a torção do G1 (1/6). O cruzamento com a linha y = 1,05 fica a 5 cm da face e não cria nó (D-1071): a barra
+    anterior vai de y = 0,70 a 1,09, inteira (fatores 1)."""
     proj, ed, cob, _laje, _p = _p5()
     s = _gerar(proj, ed, cob)
     (face,) = _no_em(s, 1.2, 1.1)
-    (antes,) = [n for n in _no_em(s, 1.2, 1.05)]
-    (b,) = [b for b in s.barras if {b.no_i, b.no_j} == {face.id, antes.id}]
-    ((_c, fatores),) = b.modificadores
-    assert fatores == pytest.approx((1.0, 0.05 / 0.44, 0.05 / 0.44, 1 / 6))
-    # sem ponta (critério 0): a barra fica inteira
+    (ponta,) = _no_em(s, 1.2, 1.09)
+    (antes,) = _no_em(s, 1.2, 0.70)
+    assert not _no_em(s, 1.2, 1.05)
+    (b,) = [b for b in s.barras if {b.no_i, b.no_j} == {face.id, ponta.id}]
+    assert b.modificadores[0][1] == pytest.approx((1.0, 1 / 40, 1 / 40, 1 / 6))
+    (b,) = [b for b in s.barras if {b.no_i, b.no_j} == {ponta.id, antes.id}]
+    assert b.modificadores[0][1] == pytest.approx((1.0, 1.0, 1.0, 1 / 6))
+    # sem ponta (critério 0): a barra de 0,70 à face fica inteira, sem nó em 1,09
     proj, ed, cob, _laje, _p = _p5(("grelha_comprimento_plastificado_pilar", 0.0))
     s = _gerar(proj, ed, cob)
     (face,) = _no_em(s, 1.2, 1.1)
-    (antes,) = _no_em(s, 1.2, 1.05)
+    assert not _no_em(s, 1.2, 1.09)
+    (antes,) = _no_em(s, 1.2, 0.70)
     (b,) = [b for b in s.barras if {b.no_i, b.no_j} == {face.id, antes.id}]
     assert b.modificadores[0][1] == pytest.approx((1.0, 1.0, 1.0, 1 / 6))
 
@@ -226,3 +231,53 @@ def test_momento_levado_ao_pilar_e_o_da_mola_do_centroide():
     assert abs(ry) > 1e-6                                  # o P5 fora do meio da laje gira: o teste não é trivial
     assert m[0] == pytest.approx(k * rx, rel=1e-5, abs=1e-6)
     assert m[1] == pytest.approx(k * ry, rel=1e-5, abs=1e-6)
+
+
+def test_linha_sobre_a_face_do_pilar_sem_viga_para_no_pilar_como_o_tqs():
+    """K.3d5b (D-1070; .GRE do Piso 1 do EST-TESTE-VALIDACAO no TQS V26, P8 30 × 30 em (10; 5) com a linha x = 10,15
+    sobre a face): a linha da malha que corre sobre a face do pilar sem viga no meio da laje conta como linha que o
+    atravessa. Ela para nos cantos do pilar e chega ao centroide por barras rígidas, e o gerador não põe a linha extra
+    pelo centroide nessa direção. Caso à mão: P5 20 × 20 em (1,5; 1,2), malha de 35 cm (linhas x = 1,40 e 1,75; y =
+    1,05 e 1,40). Em x, a linha 1,40 corre sobre a face esquerda (x de 1,40 a 1,60): não há linha x = 1,5, e a linha
+    x = 1,40 vai até (1,40; 1,10) e recomeça em (1,40; 1,30). Em y nenhuma linha passa pelo pilar (y de 1,10 a 1,30):
+    a linha y = 1,2 pelo centroide continua, com faces em (1,40; 1,2) e (1,60; 1,2). Quatro elos rígidos ao centroide."""
+    proj, ed, cob, _laje = _caso(espacamento=None)
+    _pilar(ed, "P5", 1.5, 1.2, ed.pavimentos[0], ed.pavimentos[0])
+    s = _gerar(proj, ed, cob)
+    _sem_achado(s)
+    (centro,) = _no_em(s, 1.5, 1.2)
+    assert not [n for n in s.nos if abs(n.x - 1.5) < 1e-6 and n.id != centro.id]
+    elos = _dentro_do_pilar(s, centro)
+    assert {b.tipo for b in elos} == {"elo_rigido"}
+    outros = {(round(s.no(n).x, 6), round(s.no(n).y, 6)) for b in elos for n in (b.no_i, b.no_j) if n != centro.id}
+    assert outros == {(1.4, 1.1), (1.4, 1.3), (1.4, 1.2), (1.6, 1.2)}
+    (a,), (b,) = _no_em(s, 1.4, 1.1), _no_em(s, 1.4, 1.3)
+    assert not [x for x in s.barras if {x.no_i, x.no_j} == {a.id, b.id}]
+    assert not _no_em(s, 1.4, 1.2)[0].id in {w.no for w in s.vinculos}
+    # sem a regra (critério 0, G11 por face): a linha x = 1,5 pelo centroide volta e a x = 1,40 corre inteira na face
+    proj, ed, cob, _laje = _caso(espacamento=None)
+    _pilar(ed, "P5", 1.5, 1.2, ed.pavimentos[0], ed.pavimentos[0])
+    proj.criterios.append(Criterio("grelha_pilar_sem_viga_no_centroide", 0.0, "edifício", ed.id))
+    s = _gerar(proj, ed, cob)
+    assert _no_em(s, 1.5, 1.1) and _no_em(s, 1.5, 1.3)
+    assert not _no_em(s, 1.4, 1.1)
+
+
+def test_vizinha_do_pilar_sem_viga_tem_a_largura_da_malha_e_nao_cruza_junto_da_face():
+    """K.3d5b (D-1071; .GRE do Piso 1 do EST-TESTE-VALIDACAO no TQS V26: todas as barras da laje lisa têm a largura
+    da malha, 35 cm, e a linha y = 4,90 não tem nó no cruzamento com x = 9,80, 5 cm antes da face do P8). No caso do
+    P5 (1,2; 1,2), 20 × 20: a linha x = 1,05 passa 5 cm à esquerda da face x = 1,10. A barra dela de y = 1,05 a 1,40
+    (meio em 1,225, ao lado do pilar) tem a largura da malha, a mesma seção da barra de 0,35 a 0,70, longe do pilar
+    (antes, 0,175 + 0,05 = 0,225 m). O cruzamento dela com a linha y = 1,2, que entra no pilar pela face x = 1,10, fica
+    a 5 cm da face: sem nó em (1,05; 1,2), e a linha y = 1,2 vai de x = 0,70 a 1,09 e à ponta."""
+    proj, ed, cob, _laje, _p = _p5()
+    s = _gerar(proj, ed, cob)
+    _sem_achado(s)
+    assert not _no_em(s, 1.05, 1.2)
+    (a,), (b,) = _no_em(s, 1.05, 1.05), _no_em(s, 1.05, 1.40)
+    (junto,) = [x for x in s.barras if {x.no_i, x.no_j} == {a.id, b.id}]
+    (a,), (b,) = _no_em(s, 1.05, 0.35), _no_em(s, 1.05, 0.70)
+    (longe,) = [x for x in s.barras if {x.no_i, x.no_j} == {a.id, b.id}]
+    assert junto.secao_id == longe.secao_id
+    (a,), (b,) = _no_em(s, 0.70, 1.2), _no_em(s, 1.09, 1.2)
+    assert [x for x in s.barras if {x.no_i, x.no_j} == {a.id, b.id}]

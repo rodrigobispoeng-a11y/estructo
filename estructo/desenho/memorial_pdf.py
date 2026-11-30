@@ -7,7 +7,8 @@ o que entra vem dos critérios de emissão do memorial (P.9e). Segue o `PADRAO-M
 - cabeçalho e rodapé em todas as folhas: «ESTRUTURAS | MEMORIAL DE CÁLCULO | <edifício>» e «<código> · Rev. NN ·
   data» com «X / Y»;
 - situação por extenso; dado ausente por extenso.
-Diferença provisória: Helvetica (a métrica da Arial, sem embutir a fonte) em vez da Arial incorporada.
+Fonte (M.8, 28/11/2026): Liberation Sans embutida (a métrica da Arial, SIL OFL 1.1, em `desenho/fontes/`), com as
+letras gregas e os sinais do passo a passo na própria fonte; sem os arquivos, cai na Helvetica com a Symbol.
 
 Estrutura (P.9c, ordem do padrão, seção 6): capa, sumário, objeto, síntese com a conclusão condicionada, dados de
 entrada e premissas do edifício (uma vez), no «Detalhado» a memória por elemento com as seções escolhidas nos
@@ -15,13 +16,30 @@ critérios, conclusão e pendências para liberação com a assinatura, e observ
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from estructo import memoria as me
 
 MM = 72.0 / 25.4
 MARGENS = (25.0, 20.0, 22.0, 23.0)          # esquerda, direita, superior, inferior (mm)
 COR_TEXTO, COR_SECUNDARIA, COR_FIO, COR_CABECALHO = "#222222", "#444444", "#D8D8D8", "#F0F0F0"
 POR_TIPO, POR_PAVIMENTO = "Por tipo de elemento", "Por pavimento"
-RESUMIDO, DETALHADO = "Resumido", "Detalhado"
+# Níveis de informação (pedido do Eng. Rodrigo, 28/11/2026: «uma opção que permita escolher o nível de informações:
+# básico, intermediário, completo»). Básico: síntese, premissas e conclusão, sem a memória por elemento (o antigo
+# «Resumido»). Intermediário: a memória por elemento enxuta (sem repetição; disposições construtivas que atendem numa
+# linha; seções em tabela; o passo que não atende abre com a conta). Completo: o passo a passo inteiro (o antigo
+# «Detalhado»).
+BASICO, INTERMEDIARIO, COMPLETO = "Básico", "Intermediário", "Completo"
+ANEXO_AUDITORIA = "Anexo A — Auditoria do processamento"
+NIVEIS = (BASICO, INTERMEDIARIO, COMPLETO)
+RESUMIDO, DETALHADO = BASICO, COMPLETO               # nomes antigos (P.9c), mesmos níveis
+_NIVEIS_ANTIGOS = {"Resumido": BASICO, "Detalhado": COMPLETO}
+
+
+def nivel_valido(nivel: str) -> str:
+    """O nível pelo nome atual; os nomes antigos («Resumido», «Detalhado») de arquivos e critérios gravados antes."""
+    nivel = _NIVEIS_ANTIGOS.get(nivel, nivel)
+    return nivel if nivel in NIVEIS else INTERMEDIARIO
 
 
 def grupos(memorias, agrupamento: str, edificio) -> list[tuple[str, list]]:
@@ -30,7 +48,7 @@ def grupos(memorias, agrupamento: str, edificio) -> list[tuple[str, list]]:
     if agrupamento == POR_PAVIMENTO:
         ordem = [p.id for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)] + [""]
         nomes = {p.id: p.nome for p in edificio.pavimentos}
-        chave = lambda m: m.pavimento_id if m.pavimento_id in nomes else ""   # noqa: E731
+        chave = lambda m: m.pavimento_id if m.pavimento_id in nomes else ""
         saida = []
         for pid in ordem:
             ms = [m for m in memorias if chave(m) == pid]
@@ -43,21 +61,50 @@ def grupos(memorias, agrupamento: str, edificio) -> list[tuple[str, list]]:
     return list(saida.items())
 
 
+PASTA_FONTES = __import__("pathlib").Path(__file__).parent / "fontes"
+_FONTES = {"LiberationSans": "LiberationSans-Regular.ttf", "LiberationSans-Bold": "LiberationSans-Bold.ttf",
+           "LiberationSans-Italic": "LiberationSans-Italic.ttf",
+           "LiberationSans-BoldItalic": "LiberationSans-BoldItalic.ttf"}
+_REGISTRADAS: list[bool] = []
+
+
+def fontes() -> tuple[str, str]:
+    """(normal, negrito) do memorial: a Liberation Sans embutida quando os arquivos estão no pacote (registrada uma
+    vez, com a família para o <b> e o <i> dos parágrafos); senão a Helvetica das 14 fontes-base."""
+    if not _REGISTRADAS:
+        try:
+            from reportlab.lib.fonts import addMapping
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            for nome, arquivo in _FONTES.items():
+                pdfmetrics.registerFont(TTFont(nome, str(PASTA_FONTES / arquivo)))
+            for negrito, italico, nome in ((0, 0, "LiberationSans"), (1, 0, "LiberationSans-Bold"),
+                                           (0, 1, "LiberationSans-Italic"), (1, 1, "LiberationSans-BoldItalic")):
+                addMapping("LiberationSans", negrito, italico, nome)
+            _REGISTRADAS.append(True)
+        except Exception:                     # noqa: BLE001 (sem a fonte, o memorial sai na Helvetica)
+            _REGISTRADAS.append(False)
+    return ("LiberationSans", "LiberationSans-Bold") if _REGISTRADAS[0] else ("Helvetica", "Helvetica-Bold")
+
+
 def _estilos():
     from reportlab.lib.colors import HexColor
     from reportlab.lib.enums import TA_JUSTIFY
     from reportlab.lib.styles import ParagraphStyle
-    base = ParagraphStyle("corpo", fontName="Helvetica", fontSize=12, leading=16, alignment=TA_JUSTIFY,
+    normal, negrito = fontes()
+    base = ParagraphStyle("corpo", fontName=normal, fontSize=12, leading=16, alignment=TA_JUSTIFY,
                           textColor=HexColor(COR_TEXTO))
     return {
         "corpo": base,
         "celula": ParagraphStyle("celula", parent=base, fontSize=10, leading=12, alignment=1),
-        "h1": ParagraphStyle("h1", parent=base, fontName="Helvetica-Bold", fontSize=14, leading=18, spaceBefore=12,
+        "h1": ParagraphStyle("h1", parent=base, fontName=negrito, fontSize=14, leading=18, spaceBefore=12,
                              spaceAfter=6, alignment=0, keepWithNext=1),
-        "h2": ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=16, spaceBefore=8,
+        "h2": ParagraphStyle("h2", parent=base, fontName=negrito, fontSize=12, leading=16, spaceBefore=8,
                              spaceAfter=4, alignment=0, keepWithNext=1),
+        "h3": ParagraphStyle("h3", parent=base, fontName=negrito, spaceBefore=4, alignment=0,
+                             keepWithNext=1),
         "nota": ParagraphStyle("nota", parent=base, fontSize=10, leading=13, textColor=HexColor(COR_SECUNDARIA)),
-        "capa": ParagraphStyle("capa", parent=base, fontName="Helvetica-Bold", fontSize=22, leading=28, alignment=0),
+        "capa": ParagraphStyle("capa", parent=base, fontName=negrito, fontSize=22, leading=28, alignment=0),
         "referencia": ParagraphStyle("referencia", parent=base, textColor=HexColor("#000000"), spaceAfter=14,
                                      alignment=0),
         "topo": ParagraphStyle("topo", parent=base, fontSize=10, leading=13, alignment=0,
@@ -65,13 +112,21 @@ def _estilos():
     }
 
 
-# Helvetica (provisória) não tem estes glifos: troca pelo equivalente legível até a fonte embutida do padrão
-_SEM_GLIFO = str.maketrans({"ℓ": "l", "≤": "<=", "≥": ">=", "⌀": "Ø"})
+# Helvetica (sem a fonte embutida) não tem estes glifos: troca pelo equivalente legível; a Liberation Sans só não tem
+# o ⌀ e o ≅
+_SEM_GLIFO = str.maketrans({"ℓ": "l", "⌀": "Ø", "Δ": "D"})
+_SEM_GLIFO_LIBERATION = str.maketrans({"⌀": "Ø", "≅": "≈"})
+# M.1 (28/11/2026): letras gregas e sinais de comparação do passo a passo na Symbol, uma das 14 fontes-base do PDF
+# (sem embutir; o texto latino continua em Helvetica e legível nos testes)
+_SIMBOLOS = set("αβγδεζηθικλμνξπρστυφχψωΓΘΛΞΠΣΦΨΩ≤≥→≠≈∞√")
 
 
 def _e(texto) -> str:
     from xml.sax.saxutils import escape
-    return escape(str(texto).translate(_SEM_GLIFO))
+    if fontes()[0] == "LiberationSans":                 # M.8: os símbolos na própria fonte embutida
+        return escape(str(texto).translate(_SEM_GLIFO_LIBERATION))
+    t = escape(str(texto).translate(_SEM_GLIFO))
+    return "".join(f'<font face="Symbol">{c}</font>' if c in _SIMBOLOS else c for c in t)
 
 
 def _tabela(colunas, linhas, est, larguras=None, total=None, esquerda=False):
@@ -112,9 +167,316 @@ def _bloco(b, est, largura) -> list:
     if isinstance(b, me.Tabela):
         return [_tabela(b.colunas, b.linhas, est, total=b.total), Spacer(1, 6)]
     if isinstance(b, me.Verificacao):
-        r = me.resumo([me.Memoria("", "", "", secoes=[me.Secao("", [b])])])
-        return [_tabela(r.colunas[1:], [l[1:] for l in r.linhas], est), Spacer(1, 6)]
+        return [_verificacoes([b], est, largura), Spacer(1, 6)]
+    if isinstance(b, me.Figura):
+        return _figura(b, est)
     return []
+
+
+def _figura(f, est) -> list:
+    """U.15r: a figura em escala, com o lado maior em `largura_mm`, centrada; contornos e estribo em traço fino, barras
+    cheias, cotas na fonte do memorial; monocromática (padrão da família). A legenda vai embaixo, em itálico."""
+    from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, String
+    from reportlab.lib.colors import black, white
+    from reportlab.platypus import Paragraph, Spacer
+    pts = [p for pol in f.poligonos for p in pol] + [(c[0], c[1]) for c in f.circulos] + \
+        [(l[0], l[1]) for l in f.linhas] + [(l[2], l[3]) for l in f.linhas]
+    if not pts:
+        return []
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    escala = f.largura_mm * MM / max(x1 - x0, y1 - y0, 1e-9)
+    folga = 16.0                                     # espaço das cotas
+    w, h = (x1 - x0) * escala + 2 * folga, (y1 - y0) * escala + 2 * folga
+    fonte = fontes()[0]
+
+    def xy(x, y):
+        return folga + (x - x0) * escala, folga + (y - y0) * escala
+
+    d = Drawing(w, h)
+    for k, pol in enumerate(f.poligonos):
+        d.add(Polygon([v for p in pol for v in xy(*p)], strokeColor=black, strokeWidth=0.8,
+                      fillColor=None if k == 0 else white))
+    for a, b, c, e in f.linhas:
+        d.add(Line(*xy(a, b), *xy(c, e), strokeColor=black, strokeWidth=0.4))
+    for x, y, r, cheio in f.circulos:
+        d.add(Circle(*xy(x, y), max(r * escala, 1.2), strokeColor=black, strokeWidth=0.4,
+                     fillColor=black if cheio else None))
+    for t in f.textos:          # (x, y, texto[, «abaixo»/«acima»/«direita»]); sem a âncora: cota embaixo (y no
+        x, y, texto = t[:3]     # mínimo) ou à direita
+        px, py = xy(x, y)
+        ancora = t[3] if len(t) > 3 else ("abaixo" if abs(y - y0) < 1e-9 else "direita")
+        if ancora == "abaixo":
+            d.add(String(px, py - 11, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
+        elif ancora == "acima":
+            d.add(String(px, py + 4, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
+        else:
+            d.add(String(px + 4, py - 3, texto, fontName=fonte, fontSize=8, textAnchor="start"))
+    d.hAlign = "CENTER"
+    return [Spacer(1, 4), d, Paragraph(f"<i>{_e(f.legenda)}</i>", est["nota"].clone("legenda", alignment=1)),
+            Spacer(1, 6)]
+
+
+def _calculo(v) -> str:
+    """O passo com os números: o da memória ou, nas memórias sem ele, solicitante / resistente = razão."""
+    if v.calculo:
+        return v.calculo
+    if v.solicitante is None or v.resistente is None:
+        return v.observacao or "—"
+    u = f" {v.unidade}" if v.unidade else ""
+    r = v.razao
+    return (f"{v.solicitante:.2f}{u} / {v.resistente:.2f}{u}".replace(".", ",")
+            + ("" if r is None else f" = {r:.2f}".replace(".", ",")))
+
+
+def _verificacoes(vs, est, largura):
+    """M.1 (passo a passo no estilo do CYPE 3D): «Verificação | Condição | Cálculo | Situação», uma linha por passo.
+    O passo que não atende sai em negrito, com fundo cinza e moldura (monocromático, padrão da família), para ser
+    achado na hora."""
+    from reportlab.lib.colors import HexColor
+    from reportlab.platypus import Paragraph, Table, TableStyle
+    cel = est["celula"].clone("passo", alignment=0, fontSize=9, leading=11)
+    cab = est["celula"].clone("passo_cab", fontSize=9, leading=11)
+
+    def p(t, negrito=False, estilo=cel):
+        return Paragraph(f"<b>{_e(t)}</b>" if negrito else _e(t), estilo)
+    dados = [[p(c, True, cab) for c in ("Verificação", "Condição", "Cálculo", "Situação")]]
+    estilo = [("BACKGROUND", (0, 0), (-1, 0), HexColor(COR_CABECALHO)),
+              ("LINEBELOW", (0, 0), (-1, 0), 0.6, HexColor(COR_SECUNDARIA)),
+              ("LINEBELOW", (0, 1), (-1, -1), 0.5, HexColor(COR_FIO)),
+              ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+    for k, v in enumerate(vs, 1):
+        falha = v.situacao == me.NAO_ATENDE
+        nome = v.nome + (f" ({v.combinacao})" if v.combinacao and v.combinacao not in v.nome else "")
+        condicao = v.expressao or "—"
+        ref = me.limpar(v.referencia)
+        dados.append([p(nome, falha), None,
+                      p(_calculo(v), falha), p(v.situacao, True)])
+        if ref:
+            dados[-1][1] = Paragraph(f"{'<b>' if falha else ''}{_e(condicao)}{'</b>' if falha else ''}"
+                                     f"<br/><font size=7>{_e(ref)}</font>", cel)
+        if falha:
+            estilo += [("BACKGROUND", (0, k), (-1, k), HexColor(COR_CABECALHO)),
+                       ("BOX", (0, k), (-1, k), 1.2, HexColor(COR_TEXTO))]
+    t = Table(dados, colWidths=[largura * 0.22, largura * 0.27, largura * 0.37, largura * 0.14], repeatRows=1)
+    t.setStyle(TableStyle(estilo))
+    return t
+
+
+def _verificacoes_curtas(vs, est, largura):
+    """Intermediário: «Verificação | Cálculo | Situação» (a condição com símbolos sai só no passo que não atende,
+    junto da conta; o item da norma fica sob o nome)."""
+    from reportlab.lib.colors import HexColor
+    from reportlab.platypus import Paragraph, Table, TableStyle
+    cel = est["celula"].clone("passo_curto", alignment=0, fontSize=9, leading=11)
+    cab = est["celula"].clone("passo_curto_cab", fontSize=9, leading=11)
+    dados = [[Paragraph(f"<b>{t}</b>", cab) for t in ("Verificação", "Cálculo", "Situação")]]
+    estilo = [("BACKGROUND", (0, 0), (-1, 0), HexColor(COR_CABECALHO)),
+              ("LINEBELOW", (0, 0), (-1, 0), 0.6, HexColor(COR_SECUNDARIA)),
+              ("LINEBELOW", (0, 1), (-1, -1), 0.5, HexColor(COR_FIO)),
+              ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+    for k, v in enumerate(vs, 1):
+        falha = v.situacao == me.NAO_ATENDE
+        b0, b1 = ("<b>", "</b>") if falha else ("", "")
+        nome = v.nome + (f" ({v.combinacao})" if v.combinacao and v.combinacao not in v.nome else "")
+        ref = me.limpar(v.referencia)
+        conta = _e(_calculo(v)) + (f"<br/>Condição: {_e(v.expressao)}" if falha and v.expressao else "")
+        dados.append([Paragraph(f"{b0}{_e(nome)}{b1}" + (f"<br/><font size=7>{_e(ref)}</font>" if ref else ""), cel),
+                      Paragraph(f"{b0}{conta}{b1}", cel), Paragraph(f"<b>{_e(v.situacao)}</b>", cel)])
+        if falha:
+            estilo += [("BACKGROUND", (0, k), (-1, k), HexColor(COR_CABECALHO)),
+                       ("BOX", (0, k), (-1, k), 1.2, HexColor(COR_TEXTO))]
+    t = Table(dados, colWidths=[largura * 0.32, largura * 0.52, largura * 0.16], repeatRows=1)
+    t.setStyle(TableStyle(estilo))
+    return t
+
+
+def _enxuto(blocos) -> list:
+    """Intermediário: sem os blocos marcados só para o Completo, sem os passos de pouco peso que atendem
+    (`Verificacao.detalhe`) e com as disposições construtivas que atendem numa linha só (com os itens da norma)."""
+    saida, construtivas = [], []
+    for b in blocos:
+        if getattr(b, "completo", False):
+            continue
+        if isinstance(b, me.Verificacao) and b.situacao == me.ATENDE:
+            if b.detalhe:
+                continue
+            if b.construtiva:
+                construtivas.append(b)
+                continue
+        saida.append(b)
+    if construtivas:
+        itens = []
+        for v in construtivas:
+            r = me.limpar(v.referencia).replace("NBR 6118:2023", "").strip(" ,")
+            if r and r not in itens:
+                itens.append(r)
+        nomes = "; ".join(dict.fromkeys(v.nome.lower() for v in construtivas))
+        saida.append(me.Verificacao("Disposições construtivas", None, None, "", "NBR 6118:2023 " + ", ".join(itens),
+                                    me.ATENDE, calculo=f"atendem: {nomes}", construtiva=True))
+    return saida
+
+
+def _blocos_da_secao(blocos, est, largura, nivel: str = COMPLETO) -> list:
+    """Os blocos de uma seção, com as verificações seguidas numa tabela só."""
+    from reportlab.platypus import Spacer
+    if nivel == INTERMEDIARIO:
+        blocos = _enxuto(blocos)
+    tabela = _verificacoes_curtas if nivel == INTERMEDIARIO else _verificacoes
+    saida, junto = [], []
+    for b in list(blocos) + [None]:
+        if isinstance(b, me.Verificacao):
+            junto.append(b)
+            continue
+        if junto:
+            saida += [tabela(junto, est, largura), Spacer(1, 6)]
+            junto = []
+        if b is not None:
+            saida += _bloco(b, est, largura)
+    return saida
+
+
+def _sufixo(titulo: str) -> str:
+    """«Térreo: dimensões mínimas (13.2.3)» → «dimensões mínimas (13.2.3)»."""
+    return titulo.split(": ", 1)[1] if ": " in titulo else titulo
+
+
+def _pior(sec) -> str:
+    vs = [b for b in sec.blocos if isinstance(b, me.Verificacao)]
+    return max((v.situacao for v in vs), key=me.SITUACOES.index, default="—") if vs else "—"
+
+
+def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura) -> list:
+    """A memória de um elemento no nível pedido. A numeração conta todas as seções da memória (as que o nível ou os
+    critérios escondem também), para o número do passo que não atende ser o mesmo em qualquer nível.
+
+    Intermediário: seção igual a uma anterior do mesmo elemento (ex.: as dimensões mínimas de lances com a mesma
+    seção) vira uma linha no fim do elemento, «4.1.10 e 4.1.18 (…): iguais a 4.1.2»; as seções com `resumo` de mesmas colunas (dados dos lances, flexão e flecha das vigas)
+    viram uma tabela no lugar da primeira delas; o texto explicativo que se repete sai só na primeira vez."""
+    from reportlab.platypus import Paragraph
+    numeradas = [(f"{prefixo}.{k}", sec) for k, sec in enumerate(m.secoes, 1)
+                 if escolhidas is None or sec.titulo in escolhidas or _passo_a_passo(sec)]
+    if nivel != INTERMEDIARIO:
+        saida: list = []
+        for numero, sec in numeradas:
+            saida.append(Paragraph(f"{numero} {_e(sec.titulo)}", est["h3"]))
+            saida += _blocos_da_secao(sec.blocos, est, largura, nivel)
+        return saida
+    numeradas = [(n, s) for n, s in numeradas if not s.completo]
+    grupos: dict[tuple, list] = {}
+    for numero, sec in numeradas:
+        if sec.resumo:
+            grupos.setdefault(tuple(sec.resumo[0]), []).append((numero, sec))
+    saida = []
+    vistos: dict[str, str] = {}
+    iguais: dict[str, list[str]] = {}          # item que se repete → os itens iguais a ele
+    textos: set[str] = set()
+    for numero, sec in numeradas:
+        if sec.resumo:
+            grupo = grupos[tuple(sec.resumo[0])]
+            if grupo[0][0] == numero:
+                saida += _tabela_do_grupo(grupo, est, largura)
+                # U.15r: as figuras das seções do grupo (ex.: a seção de cada lance), cada desenho diferente uma vez
+                # com os lances (o começo do título da seção) que têm aquele desenho
+                figuras: dict[str, tuple[me.Figura, list[str]]] = {}
+                for _n, s in grupo:
+                    for b in s.blocos:
+                        if isinstance(b, me.Figura):
+                            _f, quais = figuras.setdefault(repr((b.poligonos, b.circulos, b.linhas)), (b, []))
+                            quais.append(s.titulo.split(": ", 1)[0])
+                for b, quais in figuras.values():
+                    rot = quais[0] if len(quais) == 1 else ", ".join(quais[:-1]) + f" e {quais[-1]}"
+                    saida += _figura(replace(b, legenda=f"{b.legenda}; {'lance' if len(quais) == 1 else 'lances'} {rot}"), est)
+            continue
+        assinatura = _sufixo(sec.titulo) + repr(sec.blocos)
+        if assinatura in vistos:
+            iguais.setdefault(vistos[assinatura], []).append(numero)
+            continue
+        vistos[assinatura] = numero
+        blocos = []
+        for b in sec.blocos:                # o texto explicativo que se repete de lance a lance sai só na 1ª vez
+            if isinstance(b, me.Paragrafo):
+                if b.texto in textos:
+                    continue
+                textos.add(b.texto)
+            blocos.append(b)
+        saida.append(Paragraph(f"{numero} {_e(sec.titulo)}", est["h3"]))
+        saida += _blocos_da_secao(blocos, est, largura, nivel)
+    titulos = dict(numeradas)
+    for alvo, numeros in iguais.items():       # uma linha por passo repetido, no fim do elemento
+        lista = numeros[0] if len(numeros) == 1 else ", ".join(numeros[:-1]) + f" e {numeros[-1]}"
+        verbo = "igual" if len(numeros) == 1 else "iguais"
+        saida.append(Paragraph(f"{lista} ({_e(_sufixo(titulos[alvo].titulo))}, demais lances): {verbo} a {alvo}.",
+                               est["corpo"]))
+    return saida
+
+
+def _faixa(numeros: list[str]) -> str:
+    """«4.1.2 a 4.1.4» quando seguidos; senão «4.1.1, 4.1.9 e 4.1.17»."""
+    finais = [int(n.rsplit(".", 1)[1]) for n in numeros]
+    if len(numeros) == 1:
+        return numeros[0]
+    if finais == list(range(finais[0], finais[0] + len(finais))):
+        return f"{numeros[0]} a {numeros[-1]}"
+    if len(numeros) == 2:
+        return f"{numeros[0]} e {numeros[1]}"
+    return f"{numeros[0]} … {numeros[-1]}"          # os números de cada linha estão na coluna «Item»
+
+
+def _larguras(cabecalho, linhas, largura) -> list[float]:
+    """Larguras pelas palavras mais longas de cada coluna (um número ou «ATENDE» não quebra); a sobra vai para as
+    colunas de texto (as de mais de 14 caracteres)."""
+    natural = []
+    for j, c in enumerate(cabecalho):
+        textos = [str(c), *[str(lin[j]) for lin in linhas]]
+        palavra = max(len(w) for t in textos for w in t.split() or [""])
+        frase = max((len(str(lin[j])) for lin in linhas), default=0)          # só o conteúdo, sem o cabeçalho
+        curta = frase if frase <= 14 else 0                                 # «-1,00 a 0,00» numa linha só
+        natural.append((max(palavra, curta, 5) * 5.6 + 14, frase))
+    minimos = [n for n, _f in natural]
+    sobra = largura - sum(minimos)
+    if sobra <= 0:
+        return [largura * n / sum(minimos) for n in minimos]
+    longas = [f if f > 14 else 0 for _n, f in natural] if any(f > 14 for _n, f in natural) else [1] * len(natural)
+    return [n + sobra * peso / sum(longas) for n, peso in zip(minimos, longas, strict=True)]
+
+
+def _tabela_do_grupo(grupo, est, largura) -> list:
+    """Seções com `resumo` de mesmas colunas (dados dos lances, flexão e flecha das vigas) numa tabela, com o item na
+    primeira coluna; os passos delas que não atendem abrem embaixo com a conta."""
+    from reportlab.platypus import Paragraph, Spacer
+    cols = grupo[0][1].resumo[0]
+    titulo = _sufixo(grupo[0][1].titulo)
+    saida = [Paragraph(f"{_faixa([n for n, _s in grupo])} {_e(titulo[:1].upper() + titulo[1:])}", est["h3"])]
+    tem_verif = any(isinstance(b, me.Verificacao) for _n, s in grupo for b in s.blocos)
+    linhas = [[n, *sec.resumo[1], *([_pior(sec)] if tem_verif else [])] for n, sec in grupo]
+    cabecalho = ["Item", *cols, *(["Situação"] if tem_verif else [])]
+    saida += [_tabela(cabecalho, linhas, est, _larguras(cabecalho, linhas, largura)), Spacer(1, 6)]
+    falhas = [me.Verificacao(**{**v.__dict__, "nome": f"{n} {v.nome}"}) for n, sec in grupo
+              for v in sec.blocos if isinstance(v, me.Verificacao) and v.situacao == me.NAO_ATENDE]
+    if falhas:
+        saida += [_verificacoes_curtas(falhas, est, largura), Spacer(1, 6)]
+    return saida
+
+
+def _passo_a_passo(sec) -> bool:
+    """Seção que o critério «seções de cada elemento» (P.9e) não lista, como as do passo a passo do M.1 («Térreo:
+    flexão composta oblíqua (17.2)»): sai sempre; o critério só escolhe entre as seções que ele conhece."""
+    from estructo.criterios.catalogo.emissao import SECOES_MEMORIAL
+    return sec.titulo not in SECOES_MEMORIAL
+
+
+def falhas_com_numero(grupos_, numero_memoria: str | None) -> list[str]:
+    """M.1: «a indicação exatamente do passo que não atende» (Eng. Rodrigo, 28/11/2026): cada passo NÃO ATENDE com
+    o elemento, o número da subseção do memorial detalhado (quando há) e a conta com os números."""
+    saida, i = [], 0
+    for _nome, ms in grupos_:
+        for m in ms:
+            i += 1
+            for k, titulo, v in m.falhas():
+                onde = f"item {numero_memoria}.{i}.{k}, " if numero_memoria else ""
+                saida.append(f"{m.elemento}, {onde}{titulo}: {v.nome} — {_calculo(v)} ({me.limpar(v.referencia)})")
+    return saida
 
 
 def _pagina(cabecalho: str, rodape: str):
@@ -123,7 +485,7 @@ def _pagina(cabecalho: str, rodape: str):
         w, h = doc.pagesize
         e, d, s, i = (v * MM for v in MARGENS)
         c.saveState()
-        c.setFont("Helvetica", 8)
+        c.setFont(fontes()[0], 8)
         c.setFillColor(HexColor(COR_SECUNDARIA))
         c.drawString(e, h - s + 10, cabecalho)
         c.drawString(e, i - 16, rodape)
@@ -140,25 +502,27 @@ def _numeradas(nivel: str) -> list[str]:
     """Os títulos de primeiro nível na ordem do padrão (seção 6), sem a seção que não se aplica (renumeradas)."""
     titulos = ["Objeto, escopo e documentos", "Síntese dos resultados e condições de uso",
                "Dados de entrada e premissas"]
-    if nivel == DETALHADO:
+    if nivel_valido(nivel) != BASICO:
         titulos.append("Memória por elemento")
     return titulos + ["Conclusão condicionada e pendências", "Observações e referências"]
 
 
 def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO, agrupamento: str = POR_TIPO,
-              secoes=None, avisos=()) -> None:
+              secoes=None, avisos=(), estabilidade=None) -> None:
     """Grava o memorial em `caminho`. `folha`: o item «Memorial de cálculo» da lista de emissão (título, código e
     revisões, já com a revisão desta emissão); `secoes`: as seções do detalhado (None = todas).
 
-    P.9c (ordem do `PADRAO-MEMORIAL-PDF`, seção 6, só a parte de cálculo; a parte descritiva espera a D-267): capa;
-    sumário; objeto; síntese com a conclusão condicionada; dados de entrada e premissas do edifício, uma vez
-    (`aplicacoes.memorias.secoes_gerais`); no detalhado, a memória por elemento; conclusão e pendências para
+    P.9c (ordem do `PADRAO-MEMORIAL-PDF`, seção 6): capa; sumário; objeto (M.2: introdução do escritório ou gerada
+    do modelo); síntese com a conclusão condicionada; dados de entrada e premissas do edifício, uma vez, na ordem da
+    referência do escritório (M.2, D-267: `aplicacoes.memorial_descritivo.secoes_descritivas`); no detalhado, a memória por elemento; conclusão e pendências para
     liberação com a assinatura; observações e referências em folha nova."""
     from reportlab.lib.pagesizes import A4
     from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
+    from estructo.aplicacoes import memorial_descritivo as md
     from estructo.aplicacoes import memorias as mm
     from estructo.desenho import carimbo as cb
+    nivel = nivel_valido(nivel)
     est = _estilos()
     dados = cb.dados_do_carimbo(projeto, edificio, folha)
     e, d, s, i = (v * MM for v in MARGENS)
@@ -168,6 +532,8 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     rodape = f"{dados['codigo']} · Rev. {rev} · {folha.data_emissao or me.NAO_INFORMADO}"
     titulos = _numeradas(nivel)
     num = {t: f"{k + 1}. {t}" for k, t in enumerate(titulos)}
+    titulos.append(ANEXO_AUDITORIA)                   # U.15r3: o anexo vai no sumário, sem número de seção
+    num[ANEXO_AUDITORIA] = ANEXO_AUDITORIA
     grupos_ = grupos(memorias, agrupamento, edificio)
     rotulo, texto_conclusao, pendencias = mm.conclusao(memorias, avisos)
 
@@ -202,50 +568,63 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
                 PageBreak()]
 
     corpo: list = [h1("Objeto, escopo e documentos"),
-                   Paragraph(f"Memória de cálculo dos elementos detalhados do edifício {_e(edificio.nome)}: "
-                             f"{len(memorias)} elemento(s), agrupados {agrupamento.lower()}. O memorial junta, num "
-                             "documento só, a memória que cada motor do programa entrega; a parte descritiva do "
-                             "projeto fica para o modelo do escritório.", est["corpo"]),
-                   Paragraph("Formato provisório: a disposição deste documento segue o padrão editorial da família "
-                             "EstructoCalc até o modelo do escritório.", est["nota"]),
+                   *[Paragraph(_e(t), est["corpo"]) for t in md.introducao(projeto, edificio).split("\n") if t.strip()],
+                   Paragraph(f"Escopo: {len(memorias)} elemento(s) detalhado(s), agrupados {agrupamento.lower()}. "
+                             "Os dados de entrada e as premissas vêm uma vez para o edifício todo; a memória de cada "
+                             "elemento é a que o motor do programa entrega, passo a passo.", est["corpo"]),
                    h1("Síntese dos resultados e condições de uso")]
+    numero_memoria = (str(titulos.index("Memória por elemento") + 1) if "Memória por elemento" in titulos
+                      else None)
     for nome, ms in grupos_:
         corpo.append(Paragraph(_e(nome), est["h2"]))
-        r = me.resumo(ms)
-        corpo += [_tabela(r.colunas, r.linhas, est), Spacer(1, 6)]
+        r = me.sintese(ms)
+        corpo += [_tabela(r.colunas, r.linhas, est, [largura * f for f in (0.18, 0.18, 0.36, 0.1, 0.18)]),
+                  Spacer(1, 6)]
     if not memorias:
         corpo.append(Paragraph("Nenhum elemento detalhado no edifício.", est["corpo"]))
-    corpo.append(Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]))
+    falhas = falhas_com_numero(grupos_, numero_memoria)
+    if falhas:
+        corpo.append(Paragraph("Passos que não atendem", est["h2"]))
+        corpo += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in falhas]
+    # a conclusão sai uma vez, na seção dela (níveis do memorial, 28/11/2026: era repetida aqui)
+    corpo.append(Paragraph(f"<b>{rotulo}</b> Ver {_e(num['Conclusão condicionada e pendências'])}.", est["corpo"]))
     corpo.append(h1("Dados de entrada e premissas"))
     k = titulos.index("Dados de entrada e premissas") + 1
-    for j, sec in enumerate(mm.secoes_gerais(projeto, edificio), 1):
+    for j, sec in enumerate(md.secoes_descritivas(projeto, edificio, estabilidade), 1):
         corpo.append(Paragraph(f"{k}.{j} {_e(sec.titulo)}", est["h2"]))
         for b in sec.blocos:
             corpo += _bloco(b, est, largura)
-    if nivel == DETALHADO:
+    if nivel != BASICO:
         corpo.append(h1("Memória por elemento"))
         escolhidas = set(secoes) if secoes is not None else None
+        n_el = 0                         # (não usar «i»: é a margem inferior, lida no montar)
         for nome, ms in grupos_:
             for m in ms:
-                corpo.append(Paragraph(f"{_e(m.elemento)} — {m.situacao}", est["h2"]))
-                for sec in m.secoes:
-                    if escolhidas is not None and sec.titulo not in escolhidas:
-                        continue
-                    corpo.append(Paragraph(f"<b>{_e(sec.titulo)}</b>", est["corpo"]))
-                    for b in sec.blocos:
-                        corpo += _bloco(b, est, largura)
+                n_el += 1
+                corpo.append(Paragraph(f"{numero_memoria}.{n_el} {_e(m.elemento)} — {m.situacao}", est["h2"]))
+                # M.1: a numeração conta todas as seções, mesmo as que os critérios ou o nível escondem, para o número
+                # do passo que não atende (síntese e pendências) ser o mesmo em qualquer seleção e nível
+                corpo += _secoes_do_elemento(m, f"{numero_memoria}.{n_el}", nivel, escolhidas, est, largura)
                 if (escolhidas is None or "Hipóteses e pendências" in escolhidas) and (m.hipoteses or m.pendencias):
                     corpo.append(Paragraph("<b>Hipóteses e pendências</b>", est["corpo"]))
                     corpo += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in (*m.hipoteses, *m.pendencias)]
     corpo += [h1("Conclusão condicionada e pendências"),
               Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]),
               Paragraph("Pendências para liberação", est["h2"])]
+    pendencias = [f"Não atende: {x}" for x in falhas] + list(pendencias)
     corpo += [Paragraph(f"• {_e(x)}", est["corpo"]) for x in pendencias or ["Nenhuma."]]
     autores = dados["autores"]
     corpo += [Spacer(1, 40), _assinatura(autores, est, largura), PageBreak(),
               h1("Observações e referências")]
-    corpo += [Paragraph(f"{_e(edificio.norma if n == 'NBR 6118' else n)}: {_e(a)}.", est["referencia"])
-              for n, a in mm.NORMAS_DO_MEMORIAL]
+    # as normas estão em «Dados de entrada e premissas» (níveis do memorial, 28/11/2026: eram listadas duas vezes)
+    corpo += [Paragraph(f"Normas de referência: ver {k}.2. Documento gerado pelo Estructo a partir do modelo do "
+                        f"edifício, no nível {_e(nivel.lower())} de informação; um elemento sem verificação calculada "
+                        "aparece como NÃO VERIFICADO.", est["corpo"])]
+    corpo += [PageBreak(), h1(ANEXO_AUDITORIA)]
+    for j, sec in enumerate(mm.auditoria_do_memorial(getattr(edificio, "processamento", None), memorias), 1):
+        corpo.append(Paragraph(f"A.{j} {_e(sec.titulo)}", est["h2"]))
+        for b in sec.blocos:
+            corpo += _bloco(b, est, largura)
 
     def montar(total, paginas):
         from reportlab.platypus import SimpleDocTemplate as _Base

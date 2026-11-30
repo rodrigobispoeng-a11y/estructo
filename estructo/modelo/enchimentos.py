@@ -1307,9 +1307,12 @@ def avisos_de_enchimentos(projeto, edificio, resultados=None) -> list:
             pecas = []
             for k, v in enumerate(n.vazios):
                 try:
-                    pecas.append((k, v, contorno_da_cubeta(n.forma, n.angulo, v, "pegada")))
+                    c = contorno_da_cubeta(n.forma, n.angulo, v, "pegada")
                 except (TypeError, ValueError):
                     continue
+                if pyclipper.Area(_int(c)) == 0:
+                    continue        # T.1b: vazio contínuo da unidirecional (fôrma sem comprimento): faixa, não peça
+                pecas.append((k, v, c))
             caixas = {k: (min(x for x, _ in c), min(y for _, y in c), max(x for x, _ in c), max(y for _, y in c))
                       for k, _v, c in pecas}
             sobrepostas: set[int] = set()

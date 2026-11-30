@@ -232,6 +232,7 @@ def completar_recursos_recentes(e):
     v_topo = next(v for v in tipo.vigas if v.nome == "V7")
     campos = esc.parametros_por_dois_pontos(e, tipo.id, pe, topo)
     escada = Escada("E1", **campos)
+    escada.espessura = 0.17             # P.12c-escada5 (Eng. Rodrigo, 29/11/2026): com 12 cm a flecha não atende
     escada.apoios = [ApoioEscada(v_pe.id, "Viga", "Início", "Articulada"),
                      ApoioEscada(v_topo.id, "Viga", "Fim", "Articulada")]
     tipo.escadas.append(escada)
@@ -243,10 +244,14 @@ def completar_recursos_recentes(e):
 
 
 def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
+    from estructo.modelo.biblioteca_materiais import materiais_do_projeto
     e = completar_modelo_de_teste(edificio_exemplo())
+    edificios = [completar_recursos_recentes(e) if recursos_recentes else e]
+    # IU.10 (29/11/2026): o modelo abre com os materiais cadastrados (a biblioteca padrão e os fck do edifício);
+    # antes a janela Materiais abria vazia
     return Projeto(obra=Obra("Edifício Exemplo 3D", cliente="Exemplo (sem cliente)", cidade="São Paulo", uf="SP",
                              autores=["Eng. Rodrigo de Almeida Bispo"]),
-                   edificios=[completar_recursos_recentes(e) if recursos_recentes else e])
+                   edificios=edificios, materiais=materiais_do_projeto(edificios))
 
 
 def projeto_com_pranchas(dimensionar_pilares: bool = False) -> Projeto:

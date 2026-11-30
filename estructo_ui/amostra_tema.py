@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo_ui.tema import CORES, icones_disponiveis, tokens
-from estructo_ui.tema.qt import aplicar_tema, icone
+from estructo_ui.tema.qt import aplicar_tema, icone, pintar
 
 
 def _faixa_aviso(tipo: str, nome_icone: str, texto: str) -> QFrame:
@@ -54,7 +54,7 @@ class AmostraTema(QWidget):
         caixa_tipo.addWidget(titulo)
         caixa_tipo.addWidget(QLabel("Texto normal: Viga V12, pavimento Tipo 03"))
         secundario = QLabel("Texto secundário: grupo do ribbon")
-        secundario.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(secundario, lambda: f"color:{CORES.texto_secundario};")
         caixa_tipo.addWidget(secundario)
         coluna.addWidget(tipo)
 
@@ -173,7 +173,7 @@ class AmostraTema(QWidget):
             rotulo.setToolTip(nome)
             grade_icones.addWidget(rotulo, i // 13 * 2, i % 13, alignment=Qt.AlignmentFlag.AlignCenter)
             texto = QLabel(nome)
-            texto.setStyleSheet(f"color:{CORES.texto_secundario}; font-size:7pt;")
+            pintar(texto, lambda: f"color:{CORES.texto_secundario}; font-size:7pt;")
             grade_icones.addWidget(texto, i // 13 * 2 + 1, i % 13, alignment=Qt.AlignmentFlag.AlignCenter)
         coluna.addWidget(grupo_icones)
 

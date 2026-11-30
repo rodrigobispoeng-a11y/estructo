@@ -312,11 +312,12 @@ def modelos_do_muro(projeto, edificio, muro) -> list[ModeloDoMuro]:
         brutos.append((f"{me_.nome} (modelo da etapa)", me_.snap, efetivas[k], frozenset(me_.travadas)))
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     exc = cm.excepcionais_do_projeto(projeto, edificio)                 # D-471
+    pares = cm.pares_do_projeto(projeto, edificio)                      # D-376
     saida = []
     for nome, sn, etapa, travadas in brutos:
         try:
             ids = [c.id for c in sn.casos]
-            combs, _avisos = cm.combinacoes(sn.casos, coef, psi, excepcional=exc)       # D-469: tipo e ψ do caso do usuário
+            combs, _avisos = cm.combinacoes(sn.casos, coef, psi, excepcional=exc, pares_que_somam=pares)       # D-469: tipo e ψ do caso do usuário
             combs += combinacoes_por_grupo(ids, coef, psi)
             res = cm.resolver_casos(sn)
         except Exception as erro:                       # Bloqueado, Mecanismo, caso sem tipo: vira mensagem do cálculo

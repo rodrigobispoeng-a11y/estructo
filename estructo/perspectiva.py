@@ -121,7 +121,7 @@ GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Contenções")
 GRUPO_DO_TIPO = {
     "Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Enchimento": "Lajes", "Cubeta": "Lajes",
     "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações",
-    "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções",
+    "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções", "Parede": "Contenções",
 }
 # cores amostradas da prancha 001 do escritório (PDF, 150 dpi): topo do concreto #D4D4BF, faces laterais #9F9F9F e
 # #828282, arestas #8A8A61; estacas e blocos em amarelo-claro

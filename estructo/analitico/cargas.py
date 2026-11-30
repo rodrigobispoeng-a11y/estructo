@@ -101,6 +101,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
         concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
+        concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
+                                            diag)                                                          # D-834
     return _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
 
 
@@ -225,6 +227,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
     momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag)                    # D-467
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
+    momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
     momentos += impactos
     cargas += escada
@@ -822,6 +825,43 @@ def _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
     cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
                                   lambda pav, k: _parcelas_dos_reservatorios(edificio, pav, k, avisos))
     return _juntar_cobertura(cargas, "carga_reservatorio", "RS") if cargas else []
+
+
+# --- piscina elevada (D-834) -------------------------------------------------------------------------------------------
+# As reações das cascas da piscina (`piscinas.cargas_edificio`) viram cargas concentradas nos nós de apoio, no eixo da
+# viga ou no centro do pilar: quem recebe, como a carga pontual (D-461).
+def _parcelas_das_piscinas(projeto, edificio, pav, diag) -> list:
+    from estructo.piscinas.cargas_edificio import parcelas
+    avisos: list = []
+    saida = parcelas(projeto, edificio, pav, avisos)
+    diag += [ct.Diagnostico("aviso", "K4-PISCINA-ELEVADA", a, "") for a in avisos]
+    return saida
+
+
+def _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
+    if not any(getattr(p, "elevada", False) for p in getattr(pav, "piscinas", ()) or ()):
+        return []
+    lista = _parcelas_das_piscinas(projeto, edificio, pav, diag)
+    if not lista:
+        return []
+    avisos: list = []
+    cargas = _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, avisos, lista, False)
+    diag += [d for d in avisos if d.codigo == "K4-SEM-BARRA"][:1]
+    return _juntar_cobertura(cargas, "carga_piscina", "PI")
+
+
+def _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag) -> list:
+    if not any(getattr(p, "elevada", False) for pav in edificio.pavimentos for p in getattr(pav, "piscinas", ()) or ()):
+        return []
+    avisos: list = []
+    cache: dict = {}
+
+    def lista_de(pav, _k):
+        if pav.id not in cache:
+            cache[pav.id] = _parcelas_das_piscinas(projeto, edificio, pav, avisos)
+        return cache[pav.id]
+    cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos, lista_de)
+    return _juntar_cobertura(cargas, "carga_piscina", "PI") if cargas else []
 
 
 # --- impacto de veículo em pilar de estacionamento (D-465) -------------------------------------------------------------

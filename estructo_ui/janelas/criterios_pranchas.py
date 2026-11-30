@@ -23,6 +23,7 @@ from estructo.modelo.pranchas import (
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 ROTULOS = {
     "formato": "Formato da prancha", "largura_selo": "Largura do selo", "altura_selo": "Altura do selo",
@@ -137,7 +138,7 @@ class JanelaCriteriosPranchas(QDialog):
         coluna = QVBoxLayout(self)
         aviso = QLabel("Selo 180 × 120 mm pelo padrão provisório do escritório; margens e espaçamentos ainda são valores iniciais do Estructo.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         grade = QGridLayout()
         tipos = {f.name: f.type for f in fields(CriteriosPranchas)}

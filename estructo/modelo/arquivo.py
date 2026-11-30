@@ -336,7 +336,7 @@ def _trocar_atomicamente(destino: Path, escrever: Callable[[Path], None]) -> Pat
     try:
         temporario.unlink()                         # o SQLite cria o arquivo do zero
         escrever(temporario)
-        os.replace(temporario, destino)
+        provisorio.substituir(temporario, destino)     # tenta de novo se o OneDrive segura o arquivo (28/11/2026)
     except BaseException:
         for resto in (temporario, Path(f"{temporario}-journal")):
             resto.unlink(missing_ok=True)

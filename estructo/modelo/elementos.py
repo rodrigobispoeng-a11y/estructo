@@ -151,6 +151,19 @@ class CargaPontual:
 
 
 @dataclass
+class AlinhamentoAlvenaria:
+    """Parede indicada na verificação das flechas (pedido do Eng. Rodrigo, 28/11/2026: «Habilite a opção de indicar os
+    alinhamentos de alvenaria»; D-724, item 5): um alinhamento em planta (m) sobre o qual a flecha relativa e a
+    distorção se verificam contra a linha das paredes da Tabela 13.3 da NBR 6118:2023. Sem carga e sem rigidez: não
+    entra na análise (a parede com peso se lança como carga linear, D-463, e já vira alinhamento sozinha)."""
+    nome: str = "Parede 1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    descricao: str = ""
+    revisao: int = 0
+
+
+@dataclass
 class CargaCobertura:
     """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-464): carga de cobertura (telhado) lançada como um
     retângulo em planta sobre a região que a cobertura ocupa (PLANEJAMENTO 4.4, MOD-15). O peso vem da composição do
@@ -439,12 +452,17 @@ class Viga:
     apoios: list[str] = field(default_factory=list)
     # variação de seção por trecho do eixo (pedido do Eng. Rodrigo, 18/11/2026; como o «Alterar trecho» do TQS,
     # docs.tqs.com.br id 3778; D-411): {"trecho": i, "b": m, "h": m} vale no trecho i (pontos[i] → pontos[i+1]);
-    # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga).
+    # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga), salvo a
+    # chave opcional "dfs" (m, positivo para baixo, como `dfs`): o desnível do topo só nesse trecho (D-798, «DFS» por
+    # trecho do LDF do TQS, V209 do Guilherme-Anna); sem ela, o `dfs` da viga
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
     # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
     # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
     edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
+    # «Impor bitola» do editor (janela «Imposição de bitolas» do TQS V26, 28/11/2026): φ (mm) imposta por seção da
+    # flexão, pelo rótulo dela («Vão 1», «Apoio P2»); a viga se reprocessa com ela. Vazio = a bitola do cálculo
+    bitolas_impostas: dict[str, float] = field(default_factory=dict)
     # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
     # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
     cortes_extras: list[dict[str, Any]] = field(default_factory=list)
@@ -667,6 +685,9 @@ class BlocoEstacas:
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    # Q.4d (D-700): altura de solo sobre o topo do bloco, m; None = o desnível do topo abaixo da planta (o terreno na
+    # cota da planta da fundação)
+    altura_solo: float | None = None
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
@@ -675,6 +696,9 @@ class BlocoEstacas:
     # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
     # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
     edicao_trelica: list[dict[str, str]] = field(default_factory=list)
+    # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): {"inferior" | "superior":
+    # {"bitola", "quantidade", "espacamento"}} impostos no corte A-A; vazio = a do dimensionamento
+    armadura_editor: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -1870,9 +1894,12 @@ def validar_viga(viga: Viga, base: str) -> list:
                          ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
+    for rot, phi in (viga.bitolas_impostas or {}).items():
+        if not (isinstance(rot, str) and isinstance(phi, (int, float)) and not isinstance(phi, bool) and phi > 0):
+            p.append(Problema(ERRO, f"{base}.bitolas_impostas", f"{nome}: bitola imposta inválida ({rot}: {phi})."))
     for k, e in enumerate(viga.edicoes_armadura or []):
         estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
-                                                                 "armadura_lateral")
+                                                                 "mover_fronteira_estribo", "armadura_lateral")
         duplicar = (isinstance(e, dict) and e.get("modo") in ("duplicar", "apagar") and e.get("face")   # 23 e 24/11
                     and isinstance(e.get("a"), (list, tuple)) and len(e["a"]) == 3)
         duplicar = duplicar or (isinstance(e, dict) and e.get("modo") == "inserir" and e.get("face")     # 24/11/2026
@@ -1932,7 +1959,61 @@ def problemas_das_secoes_trecho(viga: Viga, base: str, nome: str) -> list:
         vistos.add(k)
         if not (_positivo(t.get("b")) and _positivo(t.get("h"))):
             p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com largura ou altura inválida."))
+        if "dfs" in t and not _finito(t.get("dfs")):
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com desnível do topo inválido."))
+    if getattr(viga, "dfs_fim", None) is not None and tem_desnivel_por_trecho(viga):
+        p.append(Problema(ERRO, f"{base}.secoes_trecho", f"{nome}: viga inclinada (DFS no fim) com desnível por "
+                          "trecho; use um dos dois (D-798)."))
     return p
+
+
+def _dfs_dos_trechos(viga) -> dict[int, float]:
+    """D-798: {trecho: desnível do topo (m, positivo para baixo)} dos trechos com "dfs" próprio."""
+    saida = {}
+    for t in getattr(viga, "secoes_trecho", None) or []:
+        if isinstance(t, dict) and "trecho" in t and "dfs" in t and _finito(t["dfs"]):
+            saida[t["trecho"]] = float(t["dfs"])
+    return saida
+
+
+def dfs_do_trecho(viga, i: int) -> float:
+    """D-798: desnível do topo (m, positivo para baixo) no trecho i do eixo (pontos[i] → pontos[i+1]): o "dfs" da
+    entrada do trecho em `secoes_trecho`, ou o `dfs` da viga."""
+    return _dfs_dos_trechos(viga).get(i, float(viga.dfs))
+
+
+def tem_desnivel_por_trecho(viga) -> bool:
+    """D-798: algum trecho com desnível do topo diferente do da viga."""
+    return any(abs(d - float(viga.dfs)) > 1e-9 for d in _dfs_dos_trechos(viga).values())
+
+
+def trechos_ao_longo(viga) -> list[tuple[float, float, float, float]]:
+    """D-411 e D-798: [(s de início, b, h, dfs), ...] ao longo do eixo (m), um por mudança de seção ou de desnível do
+    topo; o primeiro começa em s = 0. Sem `secoes_trecho`, [(0, b, h, dfs)]."""
+    import math
+    por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"])) for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    dfs = _dfs_dos_trechos(viga)
+    saida: list[tuple[float, float, float, float]] = []
+    s = 0.0
+    pontos = list(getattr(viga, "pontos", []) or [])
+    for i in range(max(len(pontos) - 1, 1)):
+        b, h = por_trecho.get(i, (float(viga.b), float(viga.h)))
+        d = dfs.get(i, float(viga.dfs))
+        if not saida or any(abs(x - y) > 1e-9 for x, y in zip(saida[-1][1:], (b, h, d))):
+            saida.append((s, b, h, d))
+        if i + 1 < len(pontos):
+            s += math.dist(pontos[i], pontos[i + 1])
+    return saida
+
+
+def trecho_em(trechos: list[tuple[float, float, float, float]], s: float) -> tuple[float, float, float]:
+    """(b, h, dfs) na abscissa s pela lista de `trechos_ao_longo` (na mudança vale o trecho que começa ali)."""
+    b, h, d = trechos[0][1:]
+    for s0, bb, hh, dd in trechos:
+        if s >= s0 - 1e-9:
+            b, h, d = bb, hh, dd
+    return b, h, d
 
 
 def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
@@ -1951,6 +2032,20 @@ def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
         if i + 1 < len(pontos):
             s += math.dist(pontos[i], pontos[i + 1])
     return saida
+
+
+def recebe_no_x(a, b) -> str | None:
+    """Id da viga que recebe a outra num cruzamento em X sem apoio escolhido (D-991, decisão do Eng. Rodrigo em
+    29/11/2026, a mesma regra que a ponte aplica no TQS): a mais alta recebe; com a mesma altura, a de maior b·h³ (maior
+    rigidez à flexão, I = b·h³/12); iguais, None (encontro indefinido, com aviso). A escolha do usuário (`Viga.apoios`,
+    J.2c) e o encontro em T valem antes desta regra; quem chama cuida disso."""
+    ha, hb = float(a.h), float(b.h)
+    if abs(ha - hb) > 1e-9:
+        return a.id if ha > hb else b.id
+    ia, ib = float(a.b) * ha ** 3, float(b.b) * hb ** 3
+    if abs(ia - ib) > 1e-12:
+        return a.id if ia > ib else b.id
+    return None
 
 
 def secao_em(secoes: list[tuple[float, float, float]], s: float) -> tuple[float, float]:

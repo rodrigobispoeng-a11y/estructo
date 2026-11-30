@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from estructo.analitico import estabilidade as es
 from estructo.unidades import KN_POR_TF
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 UNIDADES = (("tf e tf·m", 1.0 / KN_POR_TF, "tf", "tf·m"), ("kN e kN·m", 1.0, "kN", "kN·m"))
 COLUNAS_CASOS = ("Caso", "Âng.", "CTot", "CHor", "M1", "M2", "γz", "α", "α1", "Situação")
@@ -260,7 +261,7 @@ class JanelaEstabilidadeGlobal(QDialog):
         self.avisos = QLabel()
         self.avisos.setObjectName("avisosEstabilidade")
         self.avisos.setWordWrap(True)
-        self.avisos.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.avisos, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.avisos)
 
         rodape = QHBoxLayout()

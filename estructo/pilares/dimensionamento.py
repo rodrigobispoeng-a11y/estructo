@@ -227,6 +227,20 @@ def _dimensionar_no_processo(pilar, lance_id, esforcos, opcoes, metodo):
         return exc
 
 
+def _uniformizar_no_processo(pilar, lances, esforcos, opcoes, metodo):
+    """PG.13: a uniformização entre os lances de UM pilar num processo de trabalho, a mesma chamada do serial
+    (`lances` [(chave, resultado)] de cima para baixo; `esforcos` e `opcoes` por chave)."""
+    from estructo.pilares.uniformizacao import uniformizar
+
+    def dimensionar(k, aceita):
+        try:
+            return dimensionar_lance_do_modelo(_EDIFICIO_DO_PROCESSO, pilar, k[1], esforcos[k], opcoes=opcoes[k],
+                                               metodo=metodo, restricao=aceita)
+        except ValueError as exc:
+            return exc
+    return uniformizar(lances, lambda k: opcoes[k].criterio_lances(), dimensionar)
+
+
 def _pesado(pilar) -> bool:
     """O lance vai pelo método da seção poligonal (circular, em L, U, T, poligonal), bem mais demorado (PG.5)."""
     return getattr(pilar, "forma", "Retangular") != "Retangular"
@@ -239,8 +253,8 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
     U.10b2n: depois do lance a lance, a uniformização entre os lances de cada pilar (`uniformizacao.uniformizar`, de
     cima para baixo pela cota da base), com os critérios do lance de baixo de cada par (D-228).
     `processos` > 1: o lance a lance (a primeira passada, cada lance independente) roda em paralelo em tantos
-    processos; o resultado é o mesmo do serial (as mesmas chamadas, só em outro processo). A uniformização segue
-    serial. Desempenho do dimensionamento do edifício-modelo.
+    processos; o resultado é o mesmo do serial (as mesmas chamadas, só em outro processo). A uniformização de cada
+    pilar também vai aos processos (PG.13), com os lances do pilar em ordem. Desempenho do dimensionamento do edifício-modelo.
     `andamento(feitos, total)`: chamado a cada lance pronto da primeira passada (janela de andamento do processamento
     global, 22/11/2026); a exceção que ele levantar (cancelamento) interrompe o dimensionamento."""
     from estructo.pilares.uniformizacao import uniformizar
@@ -260,6 +274,7 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
         except ValueError as exc:                                 # SemArranjo, EsbeltezExcessiva, dimensões, forma
             return exc
     chaves = sorted(por)
+    uniformizados: set = set()          # PG.13: pilares já uniformizados nos processos
 
     def avisar(feitos):
         if andamento is not None:
@@ -288,6 +303,16 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
             for f in as_completed(fut):
                 saida[fut[f]] = f.result()
                 avisar(len(saida))
+            # PG.13: a uniformização de cada pilar também nos processos (os pilares são independentes entre si; os
+            # lances de um pilar seguem em ordem dentro do processo, como no serial)
+            futu = []
+            for pid, lances in _lances_por_pilar(por, saida, cota_base(por)).items():
+                if len(lances) > 1 and _uniformiza(lances, ops):
+                    uniformizados.add(pid)
+                    futu.append(ex.submit(_uniformizar_no_processo, pilares[pid], lances,
+                                          {k: por[k] for k, _r in lances}, {k: ops[k] for k, _r in lances}, metodo))
+            for f in futu:
+                saida.update(f.result())
             completo = True
         finally:
             if completo:
@@ -302,17 +327,34 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
         for k in chaves:
             saida[k] = dimensionar(*k)
             avisar(len(saida))
-    cota = {k: min((e.cota for e in es if e.estacao == "base"), default=0.0) for k, es in por.items()}
-    for pid in {k[0] for k in por}:
-        lances = sorted(((k, saida[k]) for k in por if k[0] == pid), key=lambda kr: -cota[kr[0]])
-        if len(lances) > 1:
+    for pid, lances in _lances_por_pilar(por, saida, cota_base(por)).items():
+        if len(lances) > 1 and pid not in uniformizados and opcoes_de(*lances[-1][0]).uniformizar_lances:
             saida.update(uniformizar(lances, lambda k: opcoes_de(*k).criterio_lances(),
                                      lambda k, aceita: dimensionar(*k, restricao=aceita)))
     return saida
 
 
+def cota_base(por: dict) -> dict:
+    """{(pilar, lance): cota da base do lance} pelos esforços (estação "base")."""
+    return {k: min((e.cota for e in es if e.estacao == "base"), default=0.0) for k, es in por.items()}
+
+
+def _lances_por_pilar(por: dict, saida: dict, cota: dict) -> dict:
+    """{pilar: [(chave, resultado)] de cima para baixo}, na ordem dos pilares de `por`."""
+    lances: dict = {}
+    for k in por:
+        lances.setdefault(k[0], []).append((k, saida[k]))
+    return {pid: sorted(ls, key=lambda kr: -cota[kr[0]]) for pid, ls in lances.items()}
+
+
+def _uniformiza(lances, ops) -> bool:
+    """Todas as opções do pilar lidas (senão o serial, que dá o erro como antes) e a uniformização ligada nas do lance
+    de baixo (PG.13)."""
+    return all(k in ops for k, _r in lances) and ops[lances[-1][0]].uniformizar_lances
+
+
 def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,
-                      metodo: str = METODO_CURVATURA, processos: int = 1, andamento=None) -> dict:
+                      metodo: str = METODO_CURVATURA, processos: int = 1, andamento=None, extras=()) -> dict:
     """Passo dos pilares no processamento (U.10b2j): os `EsforcoPilar` das combinações de ELU do pórtico
     (`analitico.combinacoes.esforcos_de_pilares`, com a 2ª ordem global de `segunda_ordem`, S.6) e o
     `dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar (edifício, planta, elemento).
@@ -322,7 +364,9 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     from estructo.fundacoes.blocos.cargas import ELU
     from estructo.pilares.opcoes import opcoes_dos_criterios
     elu = [c for c in combinacoes if c.finalidade == ELU]
-    esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem)
+    # D-996: `extras` são esforços de outro modelo (o pórtico com a viga de transição enrijecida) que entram na
+    # envoltória do dimensionamento junto com os deste
+    esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem) + list(extras)
     criterios = getattr(projeto, "criterios", ()) or ()
 
     def opcoes(pilar, planta):

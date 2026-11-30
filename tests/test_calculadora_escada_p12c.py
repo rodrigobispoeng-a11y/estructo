@@ -61,7 +61,7 @@ def test_tela_e_botao(qtbot):
     assert j.registro.implementado("calculadora.escada")
     j.registro.executar("calculadora.escada")
     c = j._calculadora_escada
-    assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() == 4 and not c.estado.nao_atende
+    assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() == 6 and not c.estado.nao_atende
     assert c.resultado.md == pytest.approx(15.317258, rel=1e-3)
     c.h.setValue(0.14)
     assert c.estado.estado == DESATUALIZADO and c.calcular()
@@ -72,6 +72,12 @@ def test_tela_e_botao(qtbot):
     c.h.setValue(0.12)
     assert c.calcular() and not c.resultado.flecha_ok
     assert c.estado.estado == ATUALIZADO and c.estado.nao_atende and c.estado.simbolo.text() == "✕"
+    # P.12c-escada3: vínculo das pontas
+    c.vinculo_pe.setCurrentIndex(c.vinculo_pe.findData("engastado"))
+    assert c.estado.estado == DESATUALIZADO and c.calcular()
+    assert c.resultado.negativos["pé"].vinculo == "engastado" and c.resultado.negativos["topo"].vinculo == "apoiado"
+    assert "engastada" in c.tabela.item(2, 0).text() and "apoiada" in c.tabela.item(3, 0).text()
+    assert "Momento nulo a" in c.tabela.item(2, 3).toolTip() and "ext." in c.tabela.item(2, 3).text()
     c.vao.setValue(15.0)
     assert not c.calcular() and "⚠" in c.erro.text()
     c.close()

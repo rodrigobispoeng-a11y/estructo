@@ -25,9 +25,11 @@ from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
+from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
+from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
 from estructo.modelo.sondagens import Sondagem   # noqa: F401 (reexportado; P.17f)
 from estructo.modelo.casos_carga import CasoCarga   # noqa: F401 (reexportado; D-460)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
@@ -192,11 +194,15 @@ class Pavimento:
     sapatas: list[Sapata] = field(default_factory=list)   # P.6i1: sapatas desta planta
     vigas_alavanca: list[VigaAlavanca] = field(default_factory=list)   # P.6i1: vigas alavanca das sapatas de divisa
     cortinas: list[CortinaEstacas] = field(default_factory=list)   # P.6h1: cortinas de estacas desta planta
+    paredes: list[Parede] = field(default_factory=list)   # PS.3: paredes de concreto (piscinas, reservatórios)
+    piscinas: list[Piscina] = field(default_factory=list)   # PS.3: piscinas (paredes + lajes de fundo)
     sondagens: list[Sondagem] = field(default_factory=list)   # P.17f: sondagens SPT lançadas nesta planta
     cargas_pontuais: list[CargaPontual] = field(default_factory=list)   # D-461: cargas concentradas desta planta
     cargas_cobertura: list[CargaCobertura] = field(default_factory=list)   # D-464: retângulos de cobertura
     impactos_pilar: list[ImpactoPilar] = field(default_factory=list)       # D-465: impacto de veículo no pilar
     cargas_reservatorio: list[CargaReservatorio] = field(default_factory=list)   # D-470: caixas d'água circulares
+    # D-724: paredes indicadas na verificação das flechas (sem carga, só alinhamento)
+    alinhamentos_alvenaria: list[AlinhamentoAlvenaria] = field(default_factory=list)
     # T.5N3c: armação das lajes lida dos desenhos ARP/ARN do TQS (`tqs.armadura_lajes.ler_planta`), {face: dados};
     # vazio = a armação das lajes do Estructo
     armadura_lajes_tqs: dict[str, Any] = field(default_factory=dict)
@@ -700,7 +706,8 @@ class Projeto:
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
                                          *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
-                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio)
+                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio,
+                                         *p.alinhamentos_alvenaria)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -1084,6 +1091,15 @@ def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
                 p.extend(validar_niveis(e, cortina, pav.id, bc))
                 if cortina.nome and nomes_cortinas.count(cortina.nome) > 1:
                     p.append(Problema(ERRO, f"{bc}.nome", f"{pav.nome}: nome de cortina repetido ({cortina.nome})."))
+            from estructo.modelo.piscinas import validar_parede, validar_piscina
+            nomes_par = [x.nome for x in pav.paredes]
+            for j, par in enumerate(pav.paredes):                # PS.3
+                bp = f"{base}.pavimentos[{k}].paredes[{j}]"
+                p.extend(validar_parede(par, bp))
+                if par.nome and nomes_par.count(par.nome) > 1:
+                    p.append(Problema(ERRO, f"{bp}.nome", f"{pav.nome}: nome de parede repetido ({par.nome})."))
+            for j, pis in enumerate(pav.piscinas):               # PS.3
+                p.extend(validar_piscina(pis, pav, f"{base}.pavimentos[{k}].piscinas[{j}]"))
             from estructo.modelo.sondagens import validar_sondagem
             nomes_sond = [x.nome for x in pav.sondagens]
             for j, sond in enumerate(pav.sondagens):             # P.17f

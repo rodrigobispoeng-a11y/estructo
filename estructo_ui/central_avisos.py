@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QTre
 
 from estructo import avisos as av
 from estructo_ui.tema.qt import icone
+from estructo_ui.textos_tela import sem_codigos
 
 TODOS = "__todos__"
 COLUNAS = ("Gravidade", "Código", "Mensagem", "Origem", "Planta")
@@ -110,10 +111,11 @@ class PainelCentral(QWidget):
     def _preencher(self) -> None:
         self.lista.clear()
         for a in self.visiveis():
-            item = QTreeWidgetItem([ROTULO_GRAVIDADE[a.gravidade], a.codigo, a.mensagem, a.origem.capitalize(),
+            mensagem = sem_codigos(a.mensagem)          # IU.8: o código da dúvida fica na memória, não na lista
+            item = QTreeWidgetItem([ROTULO_GRAVIDADE[a.gravidade], a.codigo, mensagem, a.origem.capitalize(),
                                     self.plantas.get(a.pavimento_id, a.pavimento_id or "")])
             item.setIcon(0, icone(ICONE_GRAVIDADE[a.gravidade]))
-            item.setToolTip(2, a.mensagem + ("\nDois cliques: vai ao elemento" if a.elemento_id else ""))
+            item.setToolTip(2, mensagem + ("\nDois cliques: vai ao elemento" if a.elemento_id else ""))
             item.setData(0, Qt.ItemDataRole.UserRole, a.chave)
             item.setData(1, Qt.ItemDataRole.UserRole, (a.pavimento_id or "", a.elemento_id or ""))
             self.lista.addTopLevelItem(item)

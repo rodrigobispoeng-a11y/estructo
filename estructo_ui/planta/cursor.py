@@ -129,7 +129,7 @@ class CursorSnapsMixin:
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
-        if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje", "escada", "pilar_inclinado"):
+        if self.comando in ("viga", "muro", "parede", "corte_piscina", "corrida", "cortina", "bordo", "abertura", "laje", "escada", "pilar_inclinado"):
             return [tuple(p) for p in self.pontos_viga]
         if self.comando in ("linha", "polilinha", "hachura"):      # 22/11/2026: a hachura também (snap e C)
             return list(self.cliques_forma)
@@ -158,7 +158,7 @@ class CursorSnapsMixin:
         ja_fechada = math.dist(primeiro, ultimo) <= 1e-9
         if ja_fechada:          # revisor m1: já clicou no primeiro; só conclui
             pontos = pontos[:-1]
-            if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje"):
+            if self.comando in ("viga", "muro", "parede", "corrida", "cortina", "bordo", "abertura", "laje"):
                 self.pontos_viga.pop()
             else:
                 self.cliques_forma.pop()
@@ -168,7 +168,7 @@ class CursorSnapsMixin:
         if self.comando == "bordo":
             self.pontos_viga.append(primeiro)
             return self.concluir_viga()
-        if self.comando in ("viga", "muro", "corrida", "cortina"):
+        if self.comando in ("viga", "muro", "parede", "corrida", "cortina"):
             # revisor M1: o domínio não aceita viga em anel (nem muro, P.6c1); o trecho de fechamento vira uma viga própria
             if not self.concluir_viga():
                 return False
@@ -719,10 +719,13 @@ class CursorSnapsMixin:
                 self.elementoLancado.emit("Escada", pontos)
                 self.ativar_selecionar()                # comando concluído volta ao Selecionar (regra de 11/11/2026)
                 return
-        elif self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
+        elif self.comando in ("viga", "muro", "parede", "corte_piscina", "corrida", "cortina", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
+            if self.comando == "corte_piscina" and len(self.pontos_viga) == 2:   # o corte: dois cliques e conclui
+                self.concluir_viga()
+                return
             if self.comando == "viga" and self.modo_viga == "cadeia" and len(self.pontos_viga) == 2:
                 a, b = self.pontos_viga                 # P.16b: em cadeia, o trecho vira viga e o fim é o próximo início
                 self.pontos_viga = [b]

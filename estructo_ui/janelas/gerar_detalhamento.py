@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from estructo.desenho.gerar_folhas import CATEGORIAS
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class JanelaGerarDetalhamento(QDialog):
@@ -25,7 +26,7 @@ class JanelaGerarDetalhamento(QDialog):
                        "Nomenclatura das folhas; o que não couber vai para as folhas de continuação. O desenho tirado "
                        "da folha de propósito (fora do projeto) não entra.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         linha = QHBoxLayout()
         caixa = QGroupBox("O que gerar")
@@ -55,7 +56,7 @@ class JanelaGerarDetalhamento(QDialog):
         lp.addLayout(_botoes_todos(self, "pavimentos", lambda v: self._todos_pavimentos(v)))
         nota = QLabel("Pilares, fundações e contenções são do edifício e saem sempre.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         lp.addWidget(nota)
         linha.addWidget(caixa_pav, 1)
         coluna.addLayout(linha, 1)

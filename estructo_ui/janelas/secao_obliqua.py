@@ -38,6 +38,7 @@ from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
 BITOLAS_L = (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)
@@ -324,7 +325,7 @@ class JanelaSecaoObliqua(QDialog):
                       "(2ª ordem; hipótese da D-223) e a reta secante até o ponto B, em MRd/γf3: "
                       "(EI)sec = (MRd/γf3)/(1/r)B e κ = (EI)sec/(Ac·h²·fcd).")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         col.addWidget(nota)
         self.diagrama = None
         return w
@@ -455,7 +456,7 @@ class JanelaSecaoObliqua(QDialog):
                       "Esforços de serviço (combinação frequente para a fissuração, 11.8.3); a tensão da barra é a σsi "
                       "da 17.3.3.2. Mx > 0 comprime o lado −y, como na solicitação de cálculo.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         col.addWidget(nota)
         self.servico = None
         return w

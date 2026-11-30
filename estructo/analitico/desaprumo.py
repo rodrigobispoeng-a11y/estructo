@@ -49,24 +49,89 @@ GAMA_Z_LIMITE = 1.3                                      # 15.7.2: majoração p
 M1_MINIMO = 1e-9                                         # kN·m
 
 
-def theta1(altura: float, balanco_isolado: bool = False) -> float:
-    """θ1 = 1/(100·√H) entre 1/300 e 1/200; pilar isolado em balanço: 1/200 (11.3.3.4.1)."""
+def theta1(altura: float, balanco_isolado: bool = False, minimo: bool = True) -> float:
+    """θ1 = 1/(100·√H) entre 1/300 e 1/200; pilar isolado em balanço: 1/200 (11.3.3.4.1). `minimo` False: sem o
+    θ1,mín, que o item só exige quando o desaprumo é considerado sozinho (S.11e3, D-376)."""
     if not altura > 0.0:
         raise ValueError("a altura do edifício deve ser maior que zero")
     if balanco_isolado:
         return THETA1_MAX
-    return min(max(1.0 / (100.0 * math.sqrt(altura)), THETA1_MIN), THETA1_MAX)
+    t = 1.0 / (100.0 * math.sqrt(altura))
+    return min(max(t, THETA1_MIN) if minimo else t, THETA1_MAX)
 
 
-def theta_a(altura: float, prumadas: int, balanco_isolado: bool = False) -> float:
+def theta_a(altura: float, prumadas: int, balanco_isolado: bool = False, minimo: bool = True) -> float:
     """θa = θ1·√((1 + 1/n)/2) (11.3.3.4.1). Com n = 1 (sem a redução), θa = θ1: é o caso das lajes lisas ou cogumelo
     predominantes (a norma não reduz) e o padrão conservador do critério `analise_desaprumo_reducao_prumadas`."""
     if prumadas < 1:
         raise ValueError("o número de prumadas deve ser pelo menos 1")
-    return theta1(altura, balanco_isolado) * math.sqrt((1.0 + 1.0 / prumadas) / 2.0)
+    return theta1(altura, balanco_isolado, minimo) * math.sqrt((1.0 + 1.0 / prumadas) / 2.0)
 
 
-def theta_do_projeto(projeto, edificio) -> tuple[float, str]:
+# S.11e3 (D-376): regra de 30 % de 11.3.3.4.1 entre o vento e o desaprumo de cada direção
+FRACAO_VENTO_DESAPRUMO = 0.3
+
+
+def regime_vento_desaprumo(m1_vento: float, m1_desaprumo: float) -> str:
+    """11.3.3.4.1: «vento» quando 30 % do vento é maior que o desaprumo (só o vento); «desaprumo» quando o vento é
+    menor que 30 % do desaprumo (só o desaprumo, com θ1,mín); «combinados» entre os dois (sem θ1,mín). As ações são
+    comparadas pelo momento de tombamento característico na base."""
+    if FRACAO_VENTO_DESAPRUMO * abs(m1_vento) > abs(m1_desaprumo):
+        return "vento"
+    if abs(m1_vento) < FRACAO_VENTO_DESAPRUMO * abs(m1_desaprumo):
+        return "desaprumo"
+    return "combinados"
+
+
+def momento_de_tombamento(snap: ct.AnalysisSnapshot, caso: str, direcao: float, z0: float) -> float:
+    """Σ Fh·(z − z0) das cargas horizontais do caso na direção (graus), kN·m: distribuída pela resultante no centro do
+    trecho, concentrada no ponto, nodal no nó."""
+    cx, cy = math.cos(math.radians(direcao)), math.sin(math.radians(direcao))
+    barras = {b.id: b for b in snap.barras}
+    m = 0.0
+    for x in snap.cargas:
+        if x.caso == caso and x.barra_id in barras:
+            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id])
+            L = math.dist(pi, pj)
+            a, b = x.trecho if x.trecho else (0.0, L)
+            zc = pi[2] + (pj[2] - pi[2]) * (a + b) / 2.0 / L
+            m += (x.q[0] * cx + x.q[1] * cy) * (b - a) * (zc - z0)
+    for x in snap.cargas_concentradas:
+        if x.caso == caso and x.barra_id in barras:
+            (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[x.barra_id])
+            L = math.dist(pi, pj)
+            m += (x.forca[0] * cx + x.forca[1] * cy) * (pi[2] + (pj[2] - pi[2]) * x.posicao / L - z0)
+    for x in snap.cargas_nodais:
+        if x.caso == caso:
+            m += (x.forca[0] * cx + x.forca[1] * cy) * (snap.no(x.no).z - z0)
+    return m
+
+
+def com_desaprumo_pelo_vento(snap: ct.AnalysisSnapshot, theta: float, theta_sem_minimo: float, momentos_vento,
+                             z0: float, direcoes=DIRECOES) -> tuple[ct.AnalysisSnapshot, list[str]]:
+    """O desaprumo de cada direção pela regra de 30 % (D-376): `momentos_vento` = {direção em graus: [M1 dos casos de
+    vento da direção, kN·m]}; cada desaprumo é comparado com o vento do mesmo sentido (sem ele, o do mesmo eixo). O desaprumo é medido com
+    θ1 sem o mínimo; «vento»: a direção fica sem desaprumo; «desaprumo»: θ com o mínimo (`theta`); «combinados»:
+    `theta_sem_minimo`. Devolve o snapshot e um aviso DESAPRUMO-30 por direção."""
+    medido, _ = com_desaprumo(snap, theta_sem_minimo, direcoes)
+    avisos = []
+    for d in direcoes:
+        mig = momento_de_tombamento(medido, nome_do_caso(d), d, z0)
+        # mesma direção e sentido (11.3.3.4.1); sem vento nesse sentido, o do sentido oposto no mesmo eixo
+        ventos = [abs(m) for e, ms in momentos_vento.items() if round(e - d) % 360 == 0 for m in ms] or \
+            [abs(m) for e, ms in momentos_vento.items() if round(e - d) % 180 == 0 for m in ms]
+        m1 = max(ventos, default=0.0)
+        reg = regime_vento_desaprumo(m1, mig)
+        texto = {"vento": "só o vento", "desaprumo": "só o desaprumo, θ1 com o mínimo de 1/300",
+                 "combinados": "vento e desaprumo combinados, θ1 sem o mínimo"}[reg]
+        avisos.append(f"DESAPRUMO-30: {d:g}°: vento M1 = {m1:.1f} kN·m, desaprumo M = {mig:.1f} kN·m "
+                      f"(θ1 sem o mínimo): {texto} (11.3.3.4.1)")
+        if reg != "vento":
+            snap, _ = com_desaprumo(snap, theta if reg == "desaprumo" else theta_sem_minimo, (d,))
+    return snap, avisos
+
+
+def theta_do_projeto(projeto, edificio, minimo: bool = True) -> tuple[float, str]:
     """θa do edifício pelos critérios e a explicação. Sem a redução por prumadas (padrão, D-191): θa = θ1, conservador e
     obrigatório com lajes lisas ou cogumelo predominantes. Com a redução ligada, n é a contagem do edifício
     (`parametros_do_edificio`), que pode ser maior que a do pórtico plano da norma (contra a segurança; D-191). Edifício
@@ -77,7 +142,7 @@ def theta_do_projeto(projeto, edificio) -> tuple[float, str]:
                              edificio=edificio.id).valor >= 0.5
     balanco = len(edificio.pilares) == 1 and not any(p.vigas for p in edificio.pavimentos)
     n_usado = n if reduz else 1
-    th = theta_a(altura, n_usado, balanco)
+    th = theta_a(altura, n_usado, balanco, minimo)
     return th, (f"θa = {th:.6g} rad (11.3.3.4.1): H = {altura:g} m, " +
                 ("pilar isolado em balanço (θ1 = 1/200), " if balanco else "") +
                 (f"n = {n} prumadas contínuas (redução ligada)" if reduz else "sem a redução por prumadas (θa = θ1)"))
@@ -90,7 +155,9 @@ def parametros_do_edificio(edificio) -> tuple[float, int]:
     pavs = sorted(edificio.pavimentos, key=lambda p: p.cota)
     if not pavs:
         raise ValueError("edifício sem pavimentos")
-    altura = pavs[-1].cota - pavs[0].cota if len(pavs) > 1 else pavs[0].pe_direito
+    # S.11e3: a cota mais alta pelas instâncias (o pavimento repetido no topo sobe com as repetições)
+    cotas = [i.cota for i in edificio.instancias()]
+    altura = max(cotas) - min(cotas) if len(pavs) > 1 else pavs[0].pe_direito
     n = sum(1 for p in edificio.pilares
             if p.nasce_pavimento_id == pavs[0].id and p.morre_pavimento_id == pavs[-1].id)   # da base ao topo (D-590)
     return altura, max(n, 1)
@@ -144,8 +211,11 @@ class GamaZ:
     avisos: tuple[str, ...]
 
 
-def _pontas(snap, b):
-    offs = {o.id: o.vetor for o in snap.offsets}
+def _pontas(snap, b, offs=None):
+    """Pontas da barra (ponto com o offset, nó, vetor do offset). `offs` ({id: vetor}) pronto evita refazer o mapa dos
+    offsets a cada barra (PG.15: no γz, 3,5 milhões de chamadas no edifício de teste do TQS)."""
+    if offs is None:
+        offs = {o.id: o.vetor for o in snap.offsets}
     out = []
     for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
         n = snap.no(no)
@@ -168,6 +238,14 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     cu = deslocamentos if deslocamentos is not None else c
     rc = cm.combinar(resultados, cu)
     barras = {b.id: b for b in snap.barras}
+    offs = {o.id: o.vetor for o in snap.offsets}
+    pontas: dict = {}
+
+    def pontas_de(bid):          # PG.15: as mesmas pontas de `_pontas`, uma vez por barra
+        r = pontas.get(bid)
+        if r is None:
+            r = pontas[bid] = _pontas(snap, barras[bid], offs)
+        return r
     fatores = dict(c.parcelas)
     z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
     termos = []                                      # (fator, ponto i, ponto j, uI, uJ, a, b, F ou q, concentrada?)
@@ -181,7 +259,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     hx = sum(f * v[0] for f, _n, v in nodais)
     hy = sum(f * v[1] for f, _n, v in nodais)
     for f, bid, trecho, v, conc in termos:
-        (pi, _ni, _oi), (pj, _nj, _oj) = _pontas(snap, barras[bid])
+        (pi, _ni, _oi), (pj, _nj, _oj) = pontas_de(bid)
         L = math.dist(pi, pj)
         comp = 1.0 if conc else ((trecho[1] - trecho[0]) if trecho else L)
         hx += f * v[0] * comp
@@ -198,17 +276,26 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     eixos_de = next(iter(resultados.values())).eixos
     lineares: set[str] = set()
 
+    ja: dict = {}             # PG.15: (barra, x, lado) → o mesmo valor do S.4b (cada caso de carga da barra repete os
+    #                           pontos de Gauss); a barra que passa a linear não consulta mais, como na conta direta
+
     def u_na(bid, x, lado, ui, uj, L):
         """Deslocamento horizontal na direção d no ponto x da barra (S.4b; linear se recusado)."""
         if bid not in lineares:
+            chave = (bid, x, lado)
+            r = ja.get(chave)
+            if r is not None:
+                return r
             try:
                 loc = cm.deslocamento_combinado(snap, resultados, cu, cm.Estacao(bid, x, lado))
                 e = eixos_de[bid]
                 g = [sum(loc[k] * e[k][j] for k in range(3)) for j in range(2)]
-                return g[0] * d[0] + g[1] * d[1]
+                r = ja[chave] = g[0] * d[0] + g[1] * d[1]
+                return r
             except ValueError:
                 lineares.add(bid)
-        return sum((ui[k] + (uj[k] - ui[k]) * x / L) * d[k] for k in range(2))
+        # o mesmo que sum(... for k in range(2)): 0 + termo 0 + termo 1, na mesma ordem (PG.15)
+        return 0 + (ui[0] + (uj[0] - ui[0]) * x / L) * d[0] + (ui[1] + (uj[1] - ui[1]) * x / L) * d[1]
 
     cortes_da_barra: dict[str, list[float]] = {}
     for x in snap.cargas_concentradas:
@@ -218,11 +305,14 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         if x.caso in fatores and x.trecho is not None:
             cortes_da_barra.setdefault(x.barra_id, []).extend(x.trecho)
     gauss = ((-math.sqrt(3 / 5), 5 / 9), (0.0, 8 / 9), (math.sqrt(3 / 5), 5 / 9))
+    da_barra: dict = {}
     for f, bid, trecho, v, conc in termos:
-        (pi, ni, oi), (pj, nj, oj) = _pontas(snap, barras[bid])
-        L = math.dist(pi, pj)
-        ui = _deslocamento(rc.deslocamentos[ni], oi)
-        uj = _deslocamento(rc.deslocamentos[nj], oj)
+        r = da_barra.get(bid)
+        if r is None:            # PG.15: pontas, comprimento e deslocamentos das pontas, uma vez por barra (mesmos valores)
+            (pi, ni, oi), (pj, nj, oj) = pontas_de(bid)
+            r = da_barra[bid] = (pi, pj, math.dist(pi, pj), _deslocamento(rc.deslocamentos[ni], oi),
+                                 _deslocamento(rc.deslocamentos[nj], oj))
+        pi, pj, L, ui, uj = r
         a, b = trecho if trecho else (0.0, L)
         horiz = v[0] * d[0] + v[1] * d[1]
         vert = -v[2]
@@ -236,7 +326,10 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
             pontos = sorted({a, b, *(t for t in cortes_da_barra.get(bid, ()) if a < t < b)})
             for x0, x1 in zip(pontos, pontos[1:]):
                 meio, meia = (x0 + x1) / 2, (x1 - x0) / 2
-                dm += f * vert * meia * sum(w * u_na(bid, meio + g * meia, "dir", ui, uj, L) for g, w in gauss)
+                (g0, w0), (g1, w1), (g2, w2) = gauss       # a soma de `sum` sobre os 3 pontos, na mesma ordem (PG.15)
+                dm += f * vert * meia * (0 + w0 * u_na(bid, meio + g0 * meia, "dir", ui, uj, L)
+                                         + w1 * u_na(bid, meio + g1 * meia, "dir", ui, uj, L)
+                                         + w2 * u_na(bid, meio + g2 * meia, "dir", ui, uj, L))
     for f, no, v in nodais:     # força nodal: no ponto do nó, com o deslocamento dele (o momento de transporte da
         # transferência não entra no ΔM: é constante, não gira com o deslocamento horizontal, hipótese do γz)
         n = snap.no(no)
@@ -321,4 +414,5 @@ def segunda_ordem_global(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Res
 
 
 __all__ = ["theta_do_projeto", "limite_do_projeto", "segunda_ordem_global", "theta1", "theta_a", "parametros_do_edificio", "nome_do_caso", "com_desaprumo", "GamaZ", "gama_z",
-           "horizontais", "fator_global", "majorada", "DIRECOES", "GAMA_Z_LIMITE"]
+           "horizontais", "fator_global", "majorada", "DIRECOES", "GAMA_Z_LIMITE", "FRACAO_VENTO_DESAPRUMO",
+           "regime_vento_desaprumo", "momento_de_tombamento", "com_desaprumo_pelo_vento"]

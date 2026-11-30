@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
@@ -207,13 +207,14 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         comps = [math.dist(planta.nos[a.no], planta.nos[b.no]) for a, b in zip(todos_nos, todos_nos[1:])]
         uteis = [k for k, c in enumerate(comps) if c >= TRECHO_MINIMO]
         if len(v.secoes) == len(comps):
-            secao_do = {k: v.secoes[k] for k in range(len(comps))}
+            indice_do = {k: k for k in range(len(comps))}
         elif len(v.secoes) == len(uteis):
-            secao_do = dict(zip(uteis, v.secoes))
+            indice_do = dict(zip(uteis, range(len(uteis))))
         else:
             avisos.append(f"{pt.nome} {v.nome}: {len(v.secoes)} seções para {len(comps)} trechos; "
                           "a última seção vale para o resto")
-            secao_do = {k: v.secoes[min(k, len(v.secoes) - 1)] for k in range(len(comps))}
+            indice_do = {k: min(k, len(v.secoes) - 1) for k in range(len(comps))}
+        secao_do = {k: v.secoes[i] for k, i in indice_do.items()}
         # trechos com menos de 1 cm saem do eixo (o nó de cada um se funde ao vizinho)
         if comps and len(uteis) < len(comps):
             nulos = len(comps) - len(uteis)
@@ -230,12 +231,32 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         for k, sec in zip(uteis, secoes):
             por_secao[sec] = por_secao.get(sec, 0.0) + comps[k]
         b, h = max(por_secao, key=lambda sec: (por_secao[sec], -secoes.index(sec)))
-        nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel,
-                    secoes_trecho=[{"trecho": t, "b": sb, "h": sh} for t, (sb, sh) in enumerate(secoes)
-                                   if (sb, sh) != (b, h)])
+        # T.4a e D-798: «DFS d» por trecho no DIMENSOES (achado na FOR0004.DXF do Guilherme-Anna). Igual em todos os
+        # trechos vale para a viga; diferente (V209: DFS 20 só no S1), o do maior comprimento somado (empate: o primeiro)
+        # é o da viga e os outros ficam no "dfs" do trecho em `secoes_trecho`, a viga continua uma só, como no TQS
+        # (recomendação da D-798). O «DFS» do nó, abaixo, vale sobre o do trecho
+        dfs_por_secao = list(getattr(v, "dfs_secoes", []) or [])
+        dfs_trechos = [0.0] * len(uteis)
+        dfs_viga = 0.0
+        if any(d is not None for d in dfs_por_secao):
+            dfs_do = {k: (dfs_por_secao[i] if i < len(dfs_por_secao) else None) or 0.0 for k, i in indice_do.items()}
+            dfs_trechos = [round(dfs_do.get(k, 0.0), 6) for k in uteis]
+            por_dfs: dict[float, float] = {}
+            for k, d in zip(uteis, dfs_trechos):
+                por_dfs[d] = por_dfs.get(d, 0.0) + comps[k]
+            dfs_viga = max(por_dfs, key=lambda d: (round(por_dfs[d], 6), -dfs_trechos.index(d)))
+        nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel, dfs=dfs_viga)
+        for t, ((sb, sh), d) in enumerate(zip(secoes, dfs_trechos)):
+            if (sb, sh) != (b, h) or abs(d - dfs_viga) > TOL:
+                nova.secoes_trecho.append({"trecho": t, "b": sb, "h": sh} | ({"dfs": d} if abs(d - dfs_viga) > TOL
+                                                                             else {}))
         # T.1b: «DFS x» por nó (viga do patamar, V904): desnível do topo; pontas diferentes viram rampa (dfs_fim)
         dfs_nos = [a.dfs for a in nos_v if a.dfs is not None]
         if dfs_nos:
+            if any("dfs" in t for t in nova.secoes_trecho):       # D-798: o desnível do nó vale sobre o do trecho
+                avisos.append(f"{pt.nome} {v.nome}: desnível nos nós e por trecho; ficam os dos nós")
+                nova.secoes_trecho = [{c: x for c, x in t.items() if c != "dfs"} for t in nova.secoes_trecho
+                                      if (t["b"], t["h"]) != (b, h)]
             nova.dfs = nos_v[0].dfs if nos_v[0].dfs is not None else dfs_nos[0]
             fim = nos_v[-1].dfs if nos_v[-1].dfs is not None else dfs_nos[-1]
             if abs(fim - nova.dfs) > TOL:
@@ -345,7 +366,8 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if nivel < 0:
             avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
-        nova = Laje(laje.nome, tipo="Nervurada" if laje.nervura else "Maciça",
+        trelicada = laje.nervura is not None and laje.nervura.trelicada is not None
+        nova = Laje(laje.nome, tipo="Treliçada" if trelicada else ("Nervurada" if laje.nervura else "Maciça"),
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,
                     nivel_auxiliar=nivel)
         if laje.nervura:
@@ -390,9 +412,21 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
         # T.1 (D-521): nervura numa direção só (o NERV com as medidas da outra zeradas) = fôrma unidirecional, que no
         # Estructo tem as nervuras correndo em x da fôrma: medidas X do NERV (nervuras correndo em y) giram a fôrma 90°
         if medidas["x"][0] > 0:
-            angulo += 90.0
+            if n.trelicada is None:
+                angulo += 90.0
             medidas["y"] = medidas["x"]
+        elif n.trelicada is not None:
+            angulo += 90.0
+        # T.1b (D-792): na treliçada do TQS o contrário: as medidas X do NERV são o vão entre vigotas que correm em x
+        # da laje (Guilherme-Anna: o VNERV com ESY = DNX = 40 empilhado a cada 49 cm na direção y da laje; as contagens
+        # de vigotas da TREFER.LST conferem)
         forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "unidirecional", n.altura, *medidas["y"], 0.0, 0.0, 0.0)
+        if n.trelicada is not None:
+            # T.1b (D-792, hipótese): treliçada do TQS; o bloco «H<altura>/<largura>/<comprimento>» (cm) dá o comprimento
+            # da peça de enchimento ao longo da vigota; o catálogo e o bloco ficam no nome da fôrma
+            m = re.fullmatch(r"\s*H?\s*[\d.]+\s*/\s*[\d.]+\s*/\s*([\d.]+)\s*", n.trelicada[1])
+            forma = replace(forma, nome=f"LDF {laje.nome} {n.trelicada[1]}", fabricante=n.trelicada[0],
+                            comprimento=float(m.group(1)) / 100.0 if m else 0.0)
     else:
         forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"])
     proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
@@ -402,10 +436,15 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
     for k, v in proprios:
         usados.add(k)
         dx, dy = v.dx, v.dy
-        if round((v.angulo - angulo) / 90.0) % 2:                    # vazio girado de 90° em relação à fôrma
-            dx, dy = dy, dx
+        if n.trelicada is None and round((v.angulo - angulo) / 90.0) % 2:     # vazio girado de 90° em relação à fôrma
+            dx, dy = dy, dx                     # (treliçada, D-792: ESX é sempre o comprimento do bloco, ESY a largura)
         mx, my = (0.0 if abs(d - m) <= 1e-3 else d for d, m in zip((dx, dy), medias))   # inteiro: 0
-        if forma.tipo == "unidirecional":
+        if forma.tipo == "unidirecional" and forma.comprimento > 0:
+            # T.1b (D-792): treliçada: o bloco inteiro (ESX = comprimento, ESY = vão entre vigotas) ou cortado em
+            # qualquer das duas medidas (Guilherme-Anna: 56 × 40, 100 × 12,9 junto da borda)
+            mx = 0.0 if abs(dx - forma.comprimento) <= 1e-3 else dx
+            my = 0.0 if abs(dy - forma.vazio_inferior_x) <= 1e-3 else dy
+        elif forma.tipo == "unidirecional":
             mx = my = 0.0      # T.1 (D-521): faixa contínua entre nervuras, vazio inteiro (sem bloco recortado)
         vazios.append(VazioLaje(tuple(v.centro), mx, my))
     capiteis = []
@@ -615,12 +654,45 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome}: sapata {nome} com excentricidade ({ex * 100:g}; {ey * 100:g}) cm do TQS, "
                               "aplicada no sistema local; confira (D-790)")
             folga = max(0.0, (nums[_S_CX] - nums[_S_PX]) / 2 * CM_LDF) if nums[_S_PX] > 0 else 0.05
-            pilares = [por_nome[q.nome].id for q in pt.planta.pilares if q.apoio == p.nome and q.nome in por_nome]
+            # T.4b (29/11/2026): a fôrma do TQS desenha o colar (o contorno do elemento FUNDACAO) como topo da sapata;
+            # o «PX» do LDF pode ser de uma seção antiga do pilar (S7 do Guilherme-Anna: PX 12, pilar 19/30, colar
+            # 29/40 → topo 36/47 no Estructo). A folga sai então da seção real dos pilares dentro do colar
+            nascem = [q for q in pt.planta.pilares if q.apoio == p.nome]
+            folga_real = _folga_do_colar(cont, [pt.planta.contorno_pilar(q) for q in nascem], a)
+            if folga_real is not None:
+                g, uniforme = folga_real
+                if not uniforme:
+                    avisos.append(f"{pt.nome}: sapata {nome} com o colar do TQS a distâncias diferentes das faces do "
+                                  f"pilar; importada com a menor, {g * 100:.1f} cm (D-799)")
+                folga = g
+            pilares = [por_nome[q.nome].id for q in nascem if q.nome in por_nome]
             pav.sapatas.append(el.Sapata(
                 nome=nome, tipo=el.TIPOS_SAPATA[0] if len(pilares) <= 1 else el.TIPOS_SAPATA[1],
                 origem=(cx + c * ex - s * ey, cy + s * ex + c * ey), angulo=a,
                 contorno=[(-B / 2, -L / 2), (B / 2, -L / 2), (B / 2, L / 2), (-B / 2, L / 2)],
                 altura=h, altura_borda=h0, desnivel_topo=p.dfs or 0.0, folga=round(folga, 4), pilares=pilares))
+
+
+def _folga_do_colar(colar, pilares, angulo: float) -> tuple[float, bool] | None:
+    """T.4b: a distância do colar do TQS às faces dos pilares que nascem nele, no sistema local da sapata: (a menor das
+    quatro, se as quatro são iguais até 1 mm). None sem pilar ou com pilar fora do colar."""
+    pts = [q for c in pilares for q in c]
+    if not pts or not colar:
+        return None
+    c, s = math.cos(angulo), math.sin(angulo)
+
+    def local(q):
+        return (c * q[0] + s * q[1], -s * q[0] + c * q[1])
+
+    def caixa(qs):
+        xs, ys = zip(*(local(q) for q in qs))
+        return min(xs), max(xs), min(ys), max(ys)
+    a0, a1, b0, b1 = caixa(colar)
+    p0, p1, q0, q1 = caixa(pts)
+    folgas = (p0 - a0, a1 - p1, q0 - b0, b1 - q1)
+    if min(folgas) < -1e-6:
+        return None
+    return round(max(0.0, min(folgas)), 4), max(folgas) - min(folgas) <= 1e-3
 
 
 def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:

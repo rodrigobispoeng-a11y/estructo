@@ -218,11 +218,11 @@ def test_p12b6_tela_l_e_abertura(qtbot):
     qtbot.addWidget(c)
     c.b.setValue(0.60)
     c.h.setValue(0.60)
-    c.em_l.setChecked(True)
+    c.forma.setCurrentText("Em L")
     c._linha_furo()
     d = c.dados()
     assert d.tx == pytest.approx(0.20) and d.ty == pytest.approx(0.20) and d.orientacao == "NE"
     assert len(d.furos) == 1 and all(a == pytest.approx(b) for a, b in zip(d.furos[0], (0.60, 0.0, 0.20, 0.20)))
     assert c.calcular() and c.resultado.entrada.pilar.em_l and len(c.resultado.entrada.furos) == 1
-    c.circular.setChecked(True)
-    assert not c.em_l.isChecked() and c.dados().tx is None
+    c.forma.setCurrentText("Circular")
+    assert c.dados().tx is None and c.dados().diametro is not None and c.posicao.currentData() == "interno"

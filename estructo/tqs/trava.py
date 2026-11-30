@@ -57,7 +57,7 @@ def elemento_do_detalhe(edificio, doc) -> tuple[str, Any, Any, str] | None:
             if s is not None:
                 return "sapata", s, p, ""
         return None
-    if doc.tipo == "armadura_laje" and pav is not None:
+    if doc.tipo == "armadura_laje" and pav is not None and ap.get("tipo") != "piscina":   # fundo da piscina: não é do TQS
         return "laje", pav, pav, ap.get("face", "")
     return None
 

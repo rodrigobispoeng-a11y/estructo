@@ -134,3 +134,21 @@ def test_miniatura_espera_o_menu_aberto_fechar(qtbot):
     menu.close()
     _espera_miniatura(qtbot, j, mm.chave_pavimento(e.id, pav.id))
     j.close()
+
+
+def test_pedido_parado_na_fila_nao_segura_os_seguintes(qtbot):
+    """29/11/2026 (lotes do CI): com um pedido já na fila sem desenho agendado, o pedido seguinte esperava para sempre
+    (só o primeiro da fila agendava). Agora qualquer pedido religa o desenho, e o pedido sem edifício é descartado."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, e = _modelo()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    j.definir_projeto(p)
+    qtbot.wait(1000)                                               # o que a abertura pediu já foi desenhado
+    j._miniaturas_pedidas.append(("edificio", "nao-existe"))       # pedido parado, sem temporizador
+    pav = e.pavimentos[0]
+    j.pedir_miniatura(("pavimento", e.id, pav.id))
+    _espera_miniatura(qtbot, j, mm.chave_pavimento(e.id, pav.id))
+    assert j._miniaturas_pedidas == []
+    j.close()

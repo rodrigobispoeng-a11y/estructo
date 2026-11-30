@@ -59,6 +59,29 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: lances seguidos com as mesmas barras ficam com a mesma distribuição nas faces",
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "critério de detalhamento (D-419)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    # PG.13 (Eng. Rodrigo, 29/11/2026: «veja tudo que é possível desligar no processamento global»): sem a
+    # uniformização, cada lance fica com o arranjo do lance a lance (estudo rápido)
+    DefinicaoCriterio("pilares_uniformizar_lances",
+                      "Pilares: uniformizar a armadura longitudinal entre lances (desligado = estudo rápido, cada "
+                      "lance com o seu arranjo)", "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-228; PG.13)", ("escritório", "edifício"),
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # PG.14 (29/11/2026, opção do estudo rápido): a 2ª ordem do pilar circular pelo pilar-padrão com curvatura
+    # aproximada (como os retangulares) em vez do método geral; λ > 90 segue pelo método geral (15.8.3.2)
+    DefinicaoCriterio("pilares_circular_segunda_ordem",
+                      "Pilares circulares: 2ª ordem local", "Pilares: armadura longitudinal", "Método geral",
+                      0.0, 0.0, "adimensional",
+                      "15.8.3.2 (método geral); 15.8.3.3.2 (curvatura aproximada, λ ≤ 90, mais rápido); D-981",
+                      ("escritório", "edifício"), ("dimensionamento de pilares",), tipo="escolha",
+                      opcoes=("Método geral", "Curvatura aproximada (λ ≤ 90)")),
+    # PG.19 (29/11/2026, opção do estudo rápido): a envoltória mínima de 1ª ordem (11.3.3.4.3) do pilar retangular
+    # verificada nos 8 vértices do octógono circunscrito à elipse, em vez de 24 pontos sobre ela (D-982)
+    DefinicaoCriterio("pilares_envoltoria_minima_pontos",
+                      "Pilares retangulares: pontos da envoltória mínima", "Pilares: armadura longitudinal",
+                      "Octógono circunscrito (8 pontos)", 0.0, 0.0, "adimensional",
+                      "11.3.3.4.3; octógono circunscrito (8 pontos, mais rápido, a favor da segurança): D-982",
+                      ("escritório", "edifício"), ("dimensionamento de pilares",), tipo="escolha",
+                      opcoes=("Elipse com 24 pontos", "Octógono circunscrito (8 pontos)")),
     DefinicaoCriterio("pilares_selecao_bitolas_lances",
                       "Pilares: seleção das bitolas entre lances",
                       "Pilares: armadura longitudinal", "Por lance", 0.0, 0.0, "adimensional",
@@ -217,6 +240,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_bitolas_mistas_saltos": ("Pilares",),
     "pilares_lance_superior_nao_excede": ("Pilares",),
     "pilares_mesma_distribuicao_lances": ("Pilares",),
+    "pilares_uniformizar_lances": ("Pilares",),
+    "pilares_circular_segunda_ordem": ("Pilares",),
+    "pilares_envoltoria_minima_pontos": ("Pilares",),
     "pilares_selecao_bitolas_lances": ("Pilares",),
     "pilares_porcentagem_admissivel_lances": ("Pilares",),
     "pilares_engarrafamento_inclinacao": ("Pilares",),

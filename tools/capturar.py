@@ -1180,6 +1180,50 @@ def criar(nome: str):
         if nome == "armaduras_3d_ir":
             tela.ir_para_colisao()
         return tela
+    if nome in ("d798_v209_planta", "d798_v209_3d"):   # D-798: V209 do Guilherme-Anna com o desnível do S1
+        # a pasta do TQS não vai para o repositório: ESTRUCTO_PASTA_TQS aponta a cópia de trabalho
+        from estructo.geometria import recorte_malha as rm
+        from estructo.modelo import Obra, Projeto
+        from estructo.tqs import edificio_pasta as ep
+        from estructo_ui.janela_principal import JanelaPrincipal
+        recortar = rm.recortar_solido
+
+        def _recortar(p, cortadores):         # pendência antiga do Guilherme-Anna (escada E1 não recorta no 3D)
+            try:
+                return recortar(p, cortadores)
+            except ValueError:
+                return p
+        rm.recortar_solido = _recortar
+        e, _avisos = ep.importar(ep.ler_pasta(os.environ["ESTRUCTO_PASTA_TQS"]), 25.0)
+        alvo = next(p for p in e.pavimentos if p.nome == "02-TERREO")
+        if nome == "d798_v209_3d":
+            from estructo.cena3d import Camera
+            from estructo_ui.vista3d.janela import JanelaVista3D
+            janela = JanelaVista3D(e, alvo.id, False)
+            janela.resize(1400, 850)
+            vista = janela.vista
+            z = next(i.cota for i in e.instancias() if i.pavimento_id == alvo.id)
+            vista.cena.definir_modo("isolado", alvo.id)
+            vista.cena.camera = Camera((1.0, 17.26, z - 0.3), (3.6, 19.9, z + 0.9), (0.0, 0.0, 1.0), False)
+            vista.renderer.definir_camera(vista.cena.camera)
+            vista.desenhar()
+            return janela
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        janela.definir_projeto(Projeto(obra=Obra("Guilherme-Anna (conferência)", autores=["Eng. Rodrigo"]),
+                                       edificios=[e]))
+        janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+        combo = janela.barra_topo.pavimento
+        combo.setCurrentIndex(combo.findData(alvo.id))
+        janela.definir_arranjo("Planta")
+        janela.abrir_editor(janela.vista_principal.alvo)
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        janela.show()
+        from PySide6.QtWidgets import QApplication as _App
+        _App.instance().processEvents()
+        planta.enquadrar(caixa=(-0.6, 14.8, 11.4, 19.6))
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "vista3d_secao":                  # I.6c: caixa de corte com as seções cheias e hachuradas
         from estructo.cena3d import Camera
         janela = criar("exemplo_3d")

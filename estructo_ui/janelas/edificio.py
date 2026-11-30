@@ -43,6 +43,8 @@ from estructo.unidades import de_interna, formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.tema import CORES
 from estructo.modelo.obra import UFS, formatar_documento, juntar, problema_documento, registro_crea, separar
+from estructo_ui.tema.qt import pintar
+from estructo_ui.textos_tela import sem_codigos
 
 FCK_DO_EDIFICIO = "Do edifício"
 OPCOES_FCK_PLANTA = (FCK_DO_EDIFICIO, *(f"C{f:g}" for f in CLASSES_FCK))
@@ -301,7 +303,7 @@ class DialogoDuplicarEdificio(QDialog):
         nota = QLabel("A variante fica dentro do edifício na árvore, com nome -V1, -V2…, e não emite pranchas. "
                       "«Tornar principal» troca os papéis quando o teste vencer.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         caixa.addWidget(self.opcao_novo)
         self.opcao_variante.toggled.connect(self.descricao.setEnabled)
@@ -348,7 +350,7 @@ class DialogoCompararVariante(QDialog):
         nota = QLabel("Os elementos são casados pelo nome. A diferença de resultados aparece quando houver cálculo "
                       "processado nos dois.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.accept)
@@ -413,7 +415,7 @@ class DialogoRenomearEdificio(QDialog):
         nota = QLabel("Nome padrão: E + ano + nº do projeto, uso do edifício, cliente e revisão "
                       "(ex.: E2026012-RES-ALFA-R0).")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
@@ -512,7 +514,7 @@ class ListaPessoas(QWidget):
         linha.addWidget(self.botao_adicionar)
         linha.addWidget(self.botao_remover)
         self.aviso = QLabel("")
-        self.aviso.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.aviso, lambda: f"color:{CORES.vermelho};")
         linha.addWidget(self.aviso, 1)
         caixa.addLayout(linha)
         for item in itens:
@@ -545,7 +547,7 @@ class ListaPessoas(QWidget):
             return
         erros = [f"{self._texto(k, 0) or k + 1}: {m}" for k in range(self.tabela.rowCount())
                  if (m := problema_documento(self._texto(k, 1)))]
-        self.aviso.setText("; ".join(erros))
+        self.aviso.setText(sem_codigos("; ".join(erros)))
 
     def valores(self) -> list[str]:
         saida = []
@@ -602,7 +604,7 @@ class JanelaEdificio(QDialog):
                       "vários pavimentos sem vento). A norma vale para este edifício; o perfil 2014 serve para "
                       "validar contra programas de referência que usam a edição 2014.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         formulario.addRow(nota)
         # pedido do Eng. Rodrigo (21/11/2026): os dados do «Novo projeto» (obra, cliente, autores e local) também aqui,
         # para alterar em qualquer fase; são do projeto (todos os edifícios) e voltam pelo `obra()` no OK
@@ -662,7 +664,7 @@ class JanelaEdificio(QDialog):
             caixa_modelo.addWidget(explicacao)
         nota = QLabel("A escolha fica gravada no edifício e vale no próximo Processar.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa_modelo.addWidget(nota)
         caixa.addWidget(grupo_modelo)
         grupo_cj = QGroupBox("Corpos e juntas (modelos independentes)")
@@ -697,7 +699,7 @@ class JanelaEdificio(QDialog):
                          "pórtico e as suas grelhas.")
         nota_cj.setObjectName("notaCorposJuntas")
         nota_cj.setWordWrap(True)
-        nota_cj.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota_cj, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota_cj)
         caixa.addStretch(1)
         self.abas.addTab(aba_modelo, "Modelo")
@@ -726,7 +728,7 @@ class JanelaEdificio(QDialog):
         self.instancias = QLabel()
         self.instancias.setObjectName("quadroInstancias")
         self.instancias.setWordWrap(True)
-        self.instancias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.instancias, lambda: f"color:{CORES.texto_secundario};")
         caixa_pav.addWidget(self.instancias)
         self.abas.addTab(aba_pav, "Pavimentos")
 
@@ -750,7 +752,7 @@ class JanelaEdificio(QDialog):
             form_mat.addRow(rotulo, caixa_fck)
         self.nota_fck = QLabel()
         self.nota_fck.setWordWrap(True)
-        self.nota_fck.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.nota_fck, lambda: f"color:{CORES.texto_secundario};")
         form_mat.addRow(self.nota_fck)
         self.abas.addTab(aba_mat, "Materiais")
 
@@ -771,7 +773,7 @@ class JanelaEdificio(QDialog):
         self.motivo_controle = QLabel(dur.AVISO_CONTROLE_2023)
         self.motivo_controle.setObjectName("motivoControle")
         self.motivo_controle.setWordWrap(True)
-        self.motivo_controle.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.motivo_controle, lambda: f"color:{CORES.texto_secundario};")
         form_caa.addRow("", self.motivo_controle)
         # pedido de 21/11/2026 (D-432): notas a e b da tabela 6.1, uma classe mais branda no projeto
         self.nota_a = QCheckBox("Ambiente interno seco ou concreto revestido com argamassa e pintura "
@@ -847,14 +849,14 @@ class JanelaEdificio(QDialog):
                       "criado. Mudar o padrão depois não muda este edifício. Para alterar, use Critérios "
                       "(escopo edifício).")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa_cri.addWidget(nota)
         self.abas.addTab(aba_cri, "Critérios")
         self._preencher_criterios()
 
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)
-        self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.pendencias, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
         linha_tpl = QHBoxLayout()
         self.botao_carregar_template = QPushButton("Criar com base em template…")
@@ -1021,7 +1023,7 @@ class JanelaEdificio(QDialog):
         self.v0.setValue(vento.v0)
         self.origem_v0 = QLabel(vento.origem_v0 or "")
         self.origem_v0.setWordWrap(True)
-        self.origem_v0.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.origem_v0, lambda: f"color:{CORES.texto_secundario};")
         self.sugestao_v0 = QLabel("Clique no mapa no local da obra.")
         self.sugestao_v0.setObjectName("sugestaoV0")
         self.sugestao_v0.setWordWrap(True)
@@ -1062,7 +1064,7 @@ class JanelaEdificio(QDialog):
                       "A sugestão do mapa é a maior das duas isopletas vizinhas (hipótese conservadora) e só vale "
                       "depois de “Usar a sugestão”.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         lado.addWidget(nota)
         lado.addWidget(self._montar_casos_vento(vento))
         lado.addStretch(1)
@@ -1143,7 +1145,7 @@ class JanelaEdificio(QDialog):
                       "0 ≤ φ' < 50°, c' ≥ 0, 0 ≤ δ ≤ φ', q ≥ 0.")
         nota.setObjectName("notaEmpuxo")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         caixa.addStretch(1)
         self.abas.addTab(aba, "Empuxo")
@@ -1207,7 +1209,7 @@ class JanelaEdificio(QDialog):
                               "no edifício todo.")
         self.nota_ca.setObjectName("notaCa")
         self.nota_ca.setWordWrap(True)
-        self.nota_ca.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.nota_ca, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(self.nota_ca)
         inserir.clicked.connect(self.inserir_caso_vento)
         apagar.clicked.connect(lambda: self._remover_selecionada(self.tabela_vento))
@@ -1649,9 +1651,10 @@ class JanelaEdificio(QDialog):
         problemas = [p for p in validar(Projeto(edificios=[e], regioes=[], criterios=criterios))
                      if p.caminho.startswith("edificios[0]")
                      and p.caminho != "edificios[0].nome"]
-        erros = [p.mensagem for p in problemas if p.severidade == ERRO]
-        avisos = [p.mensagem for p in problemas if p.severidade == AVISO]
-        erros[0:0] = problemas_fundacao(e)
+        # IU.8: a tela de entrada mostra o texto sem o código da dúvida (o código fica na memória de cálculo)
+        erros = [sem_codigos(p.mensagem) for p in problemas if p.severidade == ERRO]
+        avisos = [sem_codigos(p.mensagem) for p in problemas if p.severidade == AVISO]
+        erros[0:0] = [sem_codigos(m) for m in problemas_fundacao(e)]
         if not self.nome.text().strip():
             erros.insert(0, "Edifício sem nome.")
         if erros:

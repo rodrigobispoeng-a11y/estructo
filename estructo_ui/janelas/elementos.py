@@ -1690,3 +1690,120 @@ def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) ->
 def nova_viga(pavimento: Pavimento, padroes: list[PadraoTitulo] | None = None) -> el.Viga:
     """Viga com seção padrão; a numeração segue a do TQS por planta (V1, V2…)."""
     return el.Viga(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Viga"), [v.nome for v in pavimento.vigas]))
+
+
+# --- PS.3b: parede de concreto e piscina (pedido do Eng. Rodrigo, 28/11/2026) ----------------------------------------
+AJUDA_ALTURA_PAREDE = ("Do topo da parede à <b>face inferior</b> da laje de fundo em que ela se apoia (a parede inclui "
+                       "a espessura da laje, como a viga inclui a da laje). <b>Na piscina</b>, a parede acompanha a "
+                       "laje de fundo que está embaixo dela, trecho a trecho, e esta altura não vale: lance o perímetro "
+                       "e as divisórias e dê o nível do fundo pelo rebaixo das lajes.")
+AJUDA_PISCINA = ("A piscina é o conjunto calculado junto: as paredes e as lajes de fundo (o desnível é o rebaixo da "
+                 "laje), as escadas e os enchimentos (objetos de volumetria com peso específico, como bancos). Use "
+                 "<b>Criar piscina</b> com a seleção. O solo herda o empuxo do edifício; um campo vazio herda.")
+AJUDA_ELEVADA = ("Piscina sobre a estrutura (cobertura, pavimento). O fundo e as paredes são calculados em cascas "
+                 "apoiadas nos eixos das vigas e nos pilares do pavimento que passam embaixo do fundo, sem solo; as "
+                 "reações (peso próprio e água) vão às vigas e aos pilares do edifício como cargas, e o fundo sai da "
+                 "grelha do pavimento.")
+AJUDA_BORDA_INFINITA = ("Parede por cima da qual a água verte para a calha. Ela separa o nível do tanque (no topo "
+                        "dela, menos a folga) do da calha (no extravasor da calha). Sem a marca, uma parede com água "
+                        "dos dois lados (prainha, banco) fica submersa e não define o nível.")
+DESCRICAO_PAREDE = DescricaoObjeto("Parede de concreto", "parede_piscina", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("piscina", "Piscina", "Identificação", CALCULADO, calcular=lambda o: o.get("piscina")),
+    _medida("espessura", "Espessura"),
+    Propriedade("altura", "Altura (topo à face inferior da laje)", "Seção", NUMERO, grandeza="comprimento", minimo=0.0,
+                minimo_inclusivo=False, casas=3, ajuda=AJUDA_ALTURA_PAREDE),
+    Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("comprimento", "Comprimento da linha média", "Seção", CALCULADO, calcular=lambda o: o.get("comprimento")),
+    Propriedade("borda_infinita", "Borda infinita (vertedouro para a calha)", "Água", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_BORDA_INFINITA),
+    Propriedade("fck", "fck diferenciado", "Detalhamento", NUMERO, grandeza="resistencia", minimo=20.0,
+                obrigatorio=False),
+))
+CALCULADOS_PAREDE = ("piscina", "comprimento")
+
+
+class AtributosParede:
+    """PS.3b: adaptador do painel da parede; aplica pelo comando de domínio `alterar` (diferença e desfazer)."""
+    tipo_titulo = "Parede"
+    dominio = True
+    lista = "paredes"
+
+    def __init__(self, parede, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = parede, pavimento, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.paredes] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        p = self.obj
+        if chave == "piscina":
+            dona = [x.nome for x in (self.pavimento.piscinas if self.pavimento else []) if p.id in x.paredes]
+            return ", ".join(dona) or "Nenhuma (use Criar piscina)"
+        if chave == "comprimento":
+            L = sum(math.dist(a, b) for a, b in zip(p.pontos, p.pontos[1:]))
+            return f"{L:.2f} m".replace(".", ",")
+        return getattr(p, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in CALCULADOS_PAREDE}
+
+
+def _herda(chave: str, rotulo: str, grandeza: str, casas: int = 2, **k) -> Propriedade:
+    return Propriedade(chave, rotulo, "Solo (vazio = o do edifício)", NUMERO, grandeza=grandeza, casas=casas,
+                       obrigatorio=False, ajuda=AJUDA_PISCINA, **k)
+
+
+DESCRICAO_PISCINA = DescricaoObjeto("Piscina", "piscina", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("composicao", "Elementos", "Identificação", CALCULADO, calcular=lambda o: o.get("composicao"),
+                ajuda=AJUDA_PISCINA),
+    Propriedade("elevada", "Elevada (sobre vigas e pilares)", "Identificação", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_ELEVADA),
+    Propriedade("folga_agua", "Folga do extravasor (água abaixo do topo)", "Água", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, casas=1),
+    Propriedade("desnivel_terreno", "Terreno abaixo da planta", "Solo (vazio = o do edifício)", NUMERO,
+                grandeza="comprimento", casas=3),
+    _herda("nivel_agua_externo", "Nível do lençol (cota)", "comprimento", casas=3),
+    _herda("gama", "γ (peso específico natural)", "peso_especifico", minimo=0.0, minimo_inclusivo=False),
+    _herda("gama_sat", "γsat (peso específico saturado)", "peso_especifico", minimo=0.0, minimo_inclusivo=False),
+    _herda("phi", "φ' (ângulo de atrito efetivo)", "angulo", casas=1, minimo=0.0, maximo=_ANGULO_MAXIMO),
+    _herda("sobrecarga", "q (sobrecarga no terreno)", "pressao", minimo=0.0),
+    Propriedade("tensao_admissivel", "σadm do solo de fundação", "Solo de fundação", NUMERO, grandeza="pressao",
+                minimo=0.0, minimo_inclusivo=False),
+    Propriedade("kv", "kv em kN/m³ (vazio = Bowles, 40·FS·σadm)", "Solo de fundação", NUMERO, grandeza="adimensional",
+                minimo=0.0, minimo_inclusivo=False, casas=0, obrigatorio=False),
+    Propriedade("fck", "fck diferenciado", "Detalhamento", NUMERO, grandeza="resistencia", minimo=20.0,
+                obrigatorio=False),
+))
+CALCULADOS_PISCINA = ("composicao",)
+
+
+class AtributosPiscina:
+    """PS.3b: adaptador do painel da piscina; aplica pelo comando de domínio `alterar`."""
+    tipo_titulo = "Piscina"
+    dominio = True
+    lista = "piscinas"
+
+    def __init__(self, piscina, pavimento: Pavimento | None = None, edificio: Edificio | None = None) -> None:
+        self.obj, self.pavimento, self.edificio = piscina, pavimento, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.piscinas] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        p = self.obj
+        if chave == "composicao":
+            return (f"{len(p.paredes)} parede(s), {len(p.lajes)} laje(s), {len(p.escadas)} escada(s), "
+                    f"{len(p.enchimentos)} enchimento(s)")
+        return getattr(p, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in CALCULADOS_PISCINA}

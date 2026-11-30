@@ -13,6 +13,7 @@ from estructo.modelo.emissao import CONTEUDO_MEMORIAL, CONTEUDOS_FOLHA, formatos
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 CONTEUDOS = tuple(c for c in CONTEUDOS_FOLHA if c != CONTEUDO_MEMORIAL)
 COL_CONTEUDO, COL_NOME, COL_FORMATOS = range(3)
@@ -35,7 +36,7 @@ class JanelaNomenclaturaFolhas(QDialog):
                        "pavimento; vazio fica o nome de sempre. Formatos em ordem de preferência, separados por "
                        "vírgula (ex.: A0, A1): a folha nova usa o primeiro em que o desenho cabe.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         self.tabela = QTableWidget(len(CONTEUDOS), 3)
         self.tabela.setObjectName("tabelaNomenclatura")

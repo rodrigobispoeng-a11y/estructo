@@ -67,10 +67,13 @@ def test_g7_em_viga_y_e_pilar_que_atravessa_a_planta():
 
 
 def test_pilar_que_nasce_em_planta_elevada_continua_sem_formula():
-    """P3 nascendo no Tipo (sobre outro pilar ou em desnível): o 1,0 m só foi medido na planta mais baixa; bloqueia."""
+    """P3 nascendo no Tipo (sobre outro pilar ou em desnível): o 1,0 m só foi medido na planta mais baixa; bloqueia.
+    T.1b3 (D-794 item 4): o vinculado no solo em planta elevada ganhou a regra medida; o «Pilar, sapata, …» sem pilar
+    embaixo continua sem fórmula."""
     proj, ed = _edificio_com_tipo()
     fund, tipo, _cob = ed.pavimentos
     p3 = _pilar(ed, "P3", 0.0, 0.0, tipo, tipo)
+    p3.nasce_em = el.APOIOS_PILAR[3]
     _pilar(ed, "P4", 4.0, 0.0, fund, tipo)
     tipo.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
     s = grelha.gerar(proj, ed, tipo.id)

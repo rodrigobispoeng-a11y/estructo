@@ -21,6 +21,7 @@ from estructo.modelo import elementos as el
 from estructo.modelo.escadas import validar_apoios_escada
 from estructo_ui.entrada import BarraAplicarCancelar, CampoEscolha
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Elemento", "Tipo", "Extremo", "Ligação")
 ESCOLHER = 2                       # K.10c: código do done() de «Escolher na planta»
@@ -107,11 +108,11 @@ class JanelaApoiosEscada(QDialog):
         coluna.addLayout(botoes)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.erros = QLabel()
         self.erros.setObjectName("errosApoiosEscada")
-        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erros, lambda: f"color:{CORES.vermelho};")
         self.erros.setWordWrap(True)
         coluna.addWidget(self.erros)
         self.barra = BarraAplicarCancelar()

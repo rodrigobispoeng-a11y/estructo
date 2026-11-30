@@ -10,6 +10,7 @@ from estructo.modelo import elementos as el
 from estructo.unidades import de_interna, formatar_numero, ler_numero, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 NOTA = ("NBR 6120:2019, Tabela 14: forças a 1,0 m do piso, reduzidas linearmente até zero a 10 m da via. Fx na "
         "direção do tráfego, Fy perpendicular, não simultâneas. Ação excepcional: entra só nas combinações "
@@ -48,7 +49,7 @@ class JanelaImpacto(QDialog):
         coluna.addLayout(form)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

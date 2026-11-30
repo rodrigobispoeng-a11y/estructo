@@ -525,9 +525,36 @@ def test_lote_que_acabou_de_falhar_nao_volta_ao_lote_seguinte(lote):
     assert ("atualizar", 1, "a") in api.acoes                       # os do lote vermelho seguem um a um
 
 
+def test_lote_disparado_por_outra_fila_durante_o_laco_nao_e_disparado_de_novo(lote):
+    """29/11/2026: duas filas quase juntas (02h21 UTC) dispararam o mesmo lote duas vezes; a segunda rodada ficou 40 min
+    num runner e a fila parou com «lote em curso». A conferência é refeita logo antes de montar o lote."""
+    class ApiComOutraFila(ApiFalsa):
+        def atras_da_main(self, main, sha):
+            if not self.em_curso:                        # outra fila dispara o lote enquanto esta percorre os PRs
+                self.em_curso.append(_rodada(80, None, status="queued", titulo="fila lote #1@a,#2@b"))
+            return super().atras_da_main(main, sha)
+    api = ApiComOutraFila([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1})
+    _avancar(api)
+    assert not [a for a in _tipos(api, "disparar") if "lote" in a[2]]
+
+
 def test_verde_um_a_um_entra_mesmo_depois_de_um_lote_mesclado():
     """28/11/2026: o #696 passou um a um, mas um lote de 7 PRs tinha entrado na main; com MAX_ATRAS = 5 ele voltava
     para a vez e nunca mesclava. Sem arquivo em comum, um lote inteiro na frente não segura o verde."""
     api = ApiFalsa([_pr(11, "s11")], atras={"s11": 13}, arquivos={11: {"b.py"}}, arquivos_main={"a.py"})
     _avancar(api, verde=(11, "s11"))
     assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")
+
+
+def test_lote_pendente_na_concorrencia_conta_como_em_curso(lote):
+    """29/11/2026, 16h23–16h27 UTC: três filas terminaram quase juntas e cada uma disparou um lote. O primeiro ficou
+    «pending» (esperando o grupo de concorrência do ramo fila/lote), e a busca só olhava «queued» e «in_progress»."""
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 1, "b": 1},
+                   em_curso=[_rodada(81, None, status="pending", titulo="fila lote #3@c,#4@d")])
+    _avancar(api)
+    assert not [a for a in _tipos(api, "disparar") if "lote" in a[2]]
+
+
+def test_pr_na_vez_pendente_conta_nas_vagas():
+    api = ApiFalsa([], em_curso=[_rodada(82, None, status="pending", titulo="fila PR #5")])
+    assert fila.rodadas_da_fila_em_curso(api, None) == 1

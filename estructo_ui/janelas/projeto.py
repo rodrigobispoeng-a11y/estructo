@@ -15,6 +15,7 @@ from estructo.unidades import PERFIS, unidade_de_apresentacao
 from estructo_ui.adaptador import Atributos, lista_para_texto, texto_para_lista
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.tema.qt import icone
+from estructo_ui.textos_tela import sem_codigos
 
 # o perfil interno "TQS" (tf) aparece como «Técnico» (pedido de 21/11/2026: nenhuma referência ao TQS na tela)
 NOME_PERFIL = {"TQS": "Técnico"}
@@ -167,5 +168,5 @@ class AssistenteNovoProjeto(QWizard):
                else "Tudo certo para criar o projeto."))
         self.pendencias.clear()
         for p in problemas:
-            item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
+            item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             self.pendencias.addItem(item)

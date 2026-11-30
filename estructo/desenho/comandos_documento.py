@@ -259,6 +259,12 @@ def chave_conjunto(*chaves) -> str:
 _MARCA_NO_TEXTO = re.compile(r"(?<![A-Za-z0-9])N(\d+)(?![0-9])")
 
 
+def _planta_de_laje(doc) -> bool:
+    """Planta de armação de laje: a das lajes e a do fundo da piscina, detalhado como laje (PS.5d, 28/11/2026)."""
+    a = doc.aplicacao or {}
+    return a.get("tipo") == "laje" or a.get("formato") == "laje"
+
+
 def chaves_efetivas(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho, gerados=None) -> frozenset:
     """As posições do objeto: as gravadas em `conjunto` ou, no objeto que o gerador desenhou sem gravá-las (sapata,
     bloco, pilar, laje, muro, escada e documentos antigos), as deduzidas: o ferro pela marca e o texto de armação pelas
@@ -269,7 +275,7 @@ def chaves_efetivas(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho, gerados=None)
         return ch
     if gerados is None:
         gerados = set((doc.aplicacao or {}).get("objetos") or ())
-    if o.id not in gerados or (doc.aplicacao or {}).get("tipo") == "laje":
+    if o.id not in gerados or _planta_de_laje(doc):
         return frozenset()                   # laje: cada faixa é um ferro com a chamada e a faixa nele (N1 em 6 painéis)
     if o.ferro is not None:
         return frozenset({f"N{int(o.ferro.marca)}"}) if o.ferro.marca else frozenset()
@@ -525,6 +531,63 @@ def apagar_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDo
         if marcas:
             descricao = f"Apagar {', '.join(marcas)} ({len(saem)} objetos)"
     return DiferencaDocumento(descricao, doc.id, apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in saem))
+
+
+def _mapa_compacto(doc: dd.DocumentoDesenho) -> dict[int, int]:
+    """As marcas que mudam para fechar os buracos da numeração (1, 2, 3... na ordem das marcas que restam)."""
+    marcas = sorted({int(o.ferro.marca) for o in doc.objetos if o.ferro is not None and o.ferro.marca})
+    return {m: k for k, m in enumerate(marcas, start=1) if m != k}
+
+
+def _trocar_chave(chave: str, mapa: dict[int, int]) -> str:
+    base, _, resto = chave.partition("~")
+    m = re.fullmatch(r"N(\d+)", base)
+    if not m or int(m.group(1)) not in mapa:
+        return chave
+    return f"N{mapa[int(m.group(1))]}" + (f"~{resto}" if resto else "")
+
+
+def com_marcas_compactas(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> DiferencaDocumento:
+    """A diferença `dif` e, no mesmo passo de desfazer, a renumeração que fecha os buracos que ela deixa, como o
+    editor do TQS V26 faz ao apagar ou juntar ferros (N3 vira N2 na árvore, no texto e no corte; levantamento de
+    28/11/2026, editor-vigas-tqs-v26/NOTAS.md). Mudam a marca do ferro, o «N<k>» dos textos de armação e as chaves
+    do conjunto."""
+    depois_doc = copy.deepcopy(doc)
+    aplicar(depois_doc, dif)
+    mapa = _mapa_compacto(depois_doc)
+    if not mapa:
+        return dif
+    gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
+    trocados: dict[str, dd.ObjetoDesenho] = {}
+    for o in depois_doc.objetos:
+        chaves = chaves_efetivas(depois_doc, o, gerados)
+        olds = {int(k.partition("~")[0][1:]) for k in chaves if re.fullmatch(r"N\d+", k.partition("~")[0])}
+        if not (olds & set(mapa)) and not (o.ferro is not None and o.ferro.marca in mapa):
+            continue
+        novo = copy.deepcopy(o)
+        if novo.ferro is not None and novo.ferro.marca in mapa:
+            novo.ferro.marca = mapa[novo.ferro.marca]
+        if novo.anotacao is not None and novo.anotacao.texto:
+            novo.anotacao.texto = _MARCA_NO_TEXTO.sub(
+                lambda m: f"N{mapa.get(int(m.group(1)), int(m.group(1)))}", novo.anotacao.texto)
+        if novo.conjunto:
+            novo.conjunto = chave_conjunto(*(_trocar_chave(k, mapa) for k in novo.conjunto.split(SEPARADOR_CONJUNTO)))
+        if novo != o:
+            trocados[o.id] = novo
+    if not trocados:
+        return dif
+    criados = tuple(replace(e, objeto=trocados.pop(e.id)) if e.id in trocados else e for e in dif.criados)
+    alterados = [replace(e, depois=trocados.pop(e.id)) if e.id in trocados else e for e in dif.alterados]
+    originais = {o.id: o for o in doc.objetos}
+    alterados += [EntradaDocumento(k, antes=copy.deepcopy(originais[k]), depois=v) for k, v in trocados.items()
+                  if k in originais]
+    return replace(dif, criados=criados, alterados=tuple(alterados),
+                   descricao=dif.descricao + " e renumerar")
+
+
+def apagar_e_renumerar(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
+    """Delete do editor de armaduras: `apagar_conjunto` e a numeração fechada (TQS), num passo só de desfazer."""
+    return com_marcas_compactas(doc, apagar_conjunto(doc, ids))
 
 
 def _conjuntos_novos(objetos) -> None:
@@ -1095,7 +1158,7 @@ def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
     dono = next((o for o in doc.objetos if o.id == proprio), None)
     ch_dono = chaves_do_conjunto(dono) if dono is not None else frozenset()
     marca = int(dono.ferro.marca) if dono is not None and dono.ferro is not None and dono.ferro.marca else None
-    if not ch_dono and (doc.aplicacao or {}).get("tipo") == "laje":
+    if not ch_dono and _planta_de_laje(doc):
         return []                       # na laje a chamada é do próprio ferro; o texto solto é o nome da laje (varredura 24/11)
     textos = []                                          # (objeto, início, fim ao longo, base na perpendicular)
     for o in doc.objetos:

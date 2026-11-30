@@ -15,10 +15,13 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.modelo import AGREGADOS, ERRO, TIPOS_MATERIAL, Material, Projeto, validar
+from estructo.modelo.biblioteca_materiais import BIBLIOTECA_PADRAO, aco, concreto
 from estructo.normas import materiais_6118 as n
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
+from estructo_ui.textos_tela import sem_codigos
 
 COLUNAS_MATERIAIS = [
     Coluna("nome", "Nome", obrigatorio=True),
@@ -28,20 +31,6 @@ COLUNAS_MATERIAIS = [
     Coluna("modulo", "Módulo E", grandeza="resistencia", casas=0, minimo=1.0),
     Coluna("peso_especifico", "γ", grandeza="peso_especifico", casas=3, minimo=0.001, obrigatorio=True),
 ]
-
-
-def concreto(fck: float) -> Material:
-    return Material(f"C{fck:g}", "concreto", float(fck), None, n.PESO_ESPECIFICO_CONCRETO_ARMADO,
-                    origens={"peso_especifico": "NBR 6118 8.2.2 (concreto armado)"})
-
-
-def aco(categoria: str) -> Material:
-    return Material(categoria, "aço passivo", n.CATEGORIAS_ACO[categoria], None, n.PESO_ESPECIFICO_ACO,
-                    agregado="", origens={"resistencia": f"{categoria} (NBR 7480)",
-                                          "peso_especifico": "NBR 6118 8.3.3"})
-
-
-BIBLIOTECA_PADRAO = (concreto(25), concreto(30), concreto(35), concreto(40), aco("CA-50"), aco("CA-60"))
 
 
 def valores_efetivos(material: Material, norma: str) -> list[n.ValorNormativo]:
@@ -111,7 +100,7 @@ class JanelaMateriais(QDialog):
         self.orientacao.setWordWrap(True)
         coluna.addWidget(self.orientacao)
         nota_modulo = QLabel("Módulo E em branco: vale o da norma.")
-        nota_modulo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota_modulo, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota_modulo)
 
         botoes = QHBoxLayout()
@@ -126,7 +115,7 @@ class JanelaMateriais(QDialog):
         coluna.addLayout(botoes)
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)
-        self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.pendencias, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
         self.barra = BarraAplicarCancelar([self.tabela])
         self.barra.botao_aplicar.setText("OK")
@@ -220,7 +209,7 @@ class JanelaMateriais(QDialog):
                 unidade = unidade_de_apresentacao("peso_especifico", self.projeto.perfil_unidades)
                 valor = de_interna(v.valor, "peso_especifico", unidade)
             casas = 3 if unidade in ("", "kN/m³", "tf/m³") or valor < 10 else 1
-            itens = (v.nome, formatar_numero(valor, casas), unidade, v.origem)
+            itens = (v.nome, formatar_numero(valor, casas), unidade, sem_codigos(v.origem))
             for k, texto in enumerate(itens):
                 item = QTableWidgetItem(texto)
                 if k == 1:

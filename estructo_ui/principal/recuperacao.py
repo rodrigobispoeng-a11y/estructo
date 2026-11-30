@@ -142,3 +142,75 @@ class RecuperacaoMixin:
         self.statusBar().showMessage(f"Cópia de recuperação aberta; salve para gravar em {destino}", 10000)
         self.lista_comandos.addItem(f"Recuperado de {copia.name}: alterações não salvas; Ctrl+S grava em {destino}")
         return True
+
+    # --- versões anteriores (salvamento automático) ---------------------------------------------
+    def abrir_versoes_anteriores(self, aceitar=None, confirmar=None) -> int:
+        """Ferramentas › Versões anteriores. `aceitar(janela) -> bool` e `confirmar(texto) -> bool` substituem o exec
+        e a pergunta (testes). Devolve a escolha (0 = fechou)."""
+        from estructo_ui import versoes as ver
+        from estructo_ui.janelas.versoes import JanelaVersoes
+        if self.projeto is None or not self.caminho_projeto:
+            self.statusBar().showMessage("Versões anteriores: salve o projeto primeiro (as versões ficam ao lado do "
+                                         "arquivo)", 6000)
+            return 0
+        janela = JanelaVersoes(str(self.caminho_projeto), ver.versoes(self.caminho_projeto), self,
+                               quantas=self.preferencias.versoes_salvamento)
+        self.janela_versoes = janela
+        if not (aceitar(janela) if aceitar is not None else bool(janela.exec())):
+            return 0
+        versao = janela.versao_escolhida()
+        if janela.escolha == janela.ABRIR_PASTA:
+            pasta = ver.pasta_versoes(self.caminho_projeto)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(pasta if pasta.is_dir() else pasta.parent)))
+        elif janela.escolha == janela.ABRIR_COPIA and versao is not None:
+            self.abrir_versao_como_copia(versao)
+        elif janela.escolha == janela.RESTAURAR and versao is not None:
+            self.restaurar_versao(versao, confirmar=confirmar)
+        return janela.escolha
+
+    def abrir_versao_como_copia(self, versao) -> bool:
+        """A versão abre como projeto sem arquivo: Salvar pede o nome e o original não muda."""
+        from estructo_ui import recentes as rec
+        if not self.abrir_projeto(str(versao)):
+            return False
+        rec.remover(self.configuracoes, str(versao))
+        self.caminho_projeto = None
+        self._alteracoes_fora_das_pilhas = True
+        self.atualizar_estado_do_projeto()
+        self.statusBar().showMessage(f"Versão {Path(versao).name} aberta como cópia: Salvar pede um nome novo", 10000)
+        return True
+
+    def restaurar_versao(self, versao, confirmar=None) -> bool:
+        """Troca o arquivo do projeto pela versão escolhida. O arquivo atual vira versão nova antes (nada se perde) e
+        alterações não salvas entram na pergunta de sempre (Salvar, Descartar, Cancelar)."""
+        import shutil
+        from estructo_ui import versoes as ver
+        original = str(self.caminho_projeto)
+        texto = (f"Restaurar {Path(versao).name} sobre {Path(original).name}?\n\nO arquivo atual fica guardado como "
+                 "versão nova antes da troca.")
+        ok = (confirmar(texto) if confirmar is not None else QMessageBox.question(
+            self, "Restaurar versão", texto) == QMessageBox.StandardButton.Yes)
+        if not ok or not self.pode_descartar_alteracoes():
+            return False
+        import tempfile
+        try:
+            # a versão escolhida vai antes para um temporário: guardar a atual pode podar as versões mais velhas
+            with tempfile.NamedTemporaryFile(dir=Path(original).parent, suffix=".tmp", delete=False) as t:
+                temporario = Path(t.name)
+            shutil.copy2(versao, temporario)
+            guardada = ver.guardar_versao(original, max(self.preferencias.versoes_salvamento, 1))
+            from estructo.modelo.arquivo_provisorio import substituir
+            substituir(temporario, original)
+        except OSError as erro:
+            QMessageBox.critical(self, "Não foi possível restaurar", f"{versao}\n\n{erro}")
+            return False
+        finally:
+            if "temporario" in locals():
+                temporario.unlink(missing_ok=True)
+        self._limpar_pilhas()
+        self._alteracoes_fora_das_pilhas = False
+        if not self.abrir_projeto(original):
+            return False
+        self.statusBar().showMessage(f"Restaurado {Path(versao).name}; o anterior ficou em {Path(guardada).name}"
+                                     if guardada else f"Restaurado {Path(versao).name}", 10000)
+        return True

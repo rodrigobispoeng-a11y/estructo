@@ -19,6 +19,7 @@ from estructo.desenho.ferros import BITOLAS
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.janelas.conferencia_armadura import TabelaConferencia
 from estructo_ui.janelas.esquema_sapata import EsquemaSapata
+from estructo_ui.textos_tela import sem_codigos
 from estructo_ui.ferramenta_isolada import (
     BarraContexto, CabecalhoFerramenta, FaixaAviso, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
 
@@ -594,7 +595,7 @@ class JanelaSapata(QDialog):
         d = self.dados()
         erros = sp.validar(d)
         if erros:
-            self.mensagem.setText("Dados inválidos, o desenho não mudou: " + "; ".join(erros))
+            self.mensagem.setText("Dados inválidos, o desenho não mudou: " + "; ".join(map(sem_codigos, erros)))
             return False
         app = self.vista.doc.aplicacao
         escala, magro = self.escala.currentData(), self.magro.value() / 100

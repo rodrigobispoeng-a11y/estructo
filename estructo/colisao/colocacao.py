@@ -734,12 +734,34 @@ def _barras_duas_estacas(bloco, por: dict, nova, grupos_id: dict, contatos: set,
         contatos |= {frozenset((i, j)) for i in ids[p_] for j in ids[q_]}
 
 
+def pecas_de_documento_antigo(dicts) -> list:
+    """Peças do bloco gravadas no documento, aceitando documentos de versões anteriores: campos que a `Peca` não tem
+    mais são ignorados, e o estribo do fendilhamento sob o pilar (D-666, com `centro`), retirado na D-698 (Q.6g5: só
+    erro grave na Central, sem armadura detalhada), não entra no 3D."""
+    from dataclasses import fields
+
+    from estructo.fundacoes.blocos import armacao as ar
+    nomes = {f.name for f in fields(ar.Peca)}
+    saida = []
+    for p in dicts:
+        if p.get("centro") is not None:
+            continue
+        dados = {k: v for k, v in p.items() if k in nomes}
+        for k in ("trechos", "variaveis", "lados"):
+            if k in dados and dados[k] is not None:
+                dados[k] = tuple(dados[k])
+        if dados.get("linha") is not None:
+            dados["linha"] = tuple(dados["linha"])
+        saida.append(ar.Peca(**dados))
+    return saida
+
+
 def _bloco(doc) -> Colocacao:
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos.contrato import bloco_de_dict
     app = doc.aplicacao
     bloco = bloco_de_dict(app["dados"])
-    pecas = [ar.Peca(**{**p, "trechos": tuple(p["trechos"])}) for p in app["pecas"]]
+    pecas = pecas_de_documento_antigo(app["pecas"])
     barras, hosp, contatos = barras_bloco(bloco, pecas, bool(app.get("folgas_3d", False)))
     marcas = _objetos_por_marca(doc)
     grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
@@ -891,6 +913,72 @@ def _sinal(v: float) -> float:
     return 1.0 if v >= 0.0 else -1.0
 
 
+def _dist_segmento(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    dx, dy = bx - ax, by - ay
+    n2 = dx * dx + dy * dy
+    t = 0.0 if n2 < 1e-18 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / n2))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _dentro_com_cobrimento(px: float, py: float, contorno, cob: float) -> bool:
+    """O ponto está dentro do polígono e a pelo menos `cob` de todos os lados (planta, m)."""
+    dentro = False
+    n = len(contorno)
+    for k in range(n):
+        (x1, y1), (x2, y2) = contorno[k], contorno[(k + 1) % n]
+        if (y1 > py) != (y2 > py) and px < x1 + (py - y1) * (x2 - x1) / (y2 - y1):
+            dentro = not dentro
+        if _dist_segmento(px, py, x1, y1, x2, y2) < cob - 1e-9:
+            return False
+    return dentro
+
+
+def _dist_segmentos(a, b, c, d) -> float:
+    """Menor distância (planta) entre os segmentos ab e cd."""
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    if lado(a, b, c) * lado(a, b, d) < 0.0 and lado(c, d, a) * lado(c, d, b) < 0.0:
+        return 0.0
+    return min(_dist_segmento(*c, *a, *b), _dist_segmento(*d, *a, *b), _dist_segmento(*a, *c, *d),
+               _dist_segmento(*b, *c, *d))
+
+
+def _gancho_na_fundacao(x: float, y: float, gx: float, gy: float, phi: float, outras, fundacoes,
+                        ganchos=()) -> tuple:
+    """D-933 (29/11/2026, achado do IFC na D-930): a direção do gancho do arranque. A de sempre é para fora
+    (D-388); quando a ponta sairia de alguma fundação do detalhe (sapata de divisa: a face da sapata rente à do
+    pilar), vira PARALELO à face que cruzaria (Eng. Rodrigo, 29/11/2026), se a ponta fica dentro de todas, com o
+    cobrimento delas, e o gancho não passa por outra barra do arranque; sem lugar, as outras direções.
+    `outras`: (x, y) das outras barras; `fundacoes`: (contorno, cobrimento) no sistema do detalhe; `ganchos`: os
+    ((x0, y0), (x1, y1), φ) já postos, na mesma cota (não podem se cruzar). Sem fundação gravada (documento antigo),
+    para fora."""
+    if not fundacoes:
+        return gx, gy
+    g = math.hypot(gx, gy)
+    d = g / math.sqrt(2.0)
+    # Eng. Rodrigo (29/11/2026, cartão da D-933): na divisa o gancho corre PARALELO à face da fundação que ele
+    # cruzaria: zera a componente que sai e mantém o sentido da outra (o de canto segue ao longo da divisa, para o seu
+    # lado; o do meio da face, para um dos lados livres). Só sem lugar (barra no caminho) volta às outras direções
+    def _sn(v):
+        return 1.0 if v > 1e-12 else -1.0 if v < -1e-12 else 0.0
+    sx, sy = _sn(gx), _sn(gy)
+    candidatos = [(gx, gy)]
+    candidatos += [(0.0, sy * g)] if sy else [(0.0, g), (0.0, -g)]
+    candidatos += [(sx * g, 0.0)] if sx else [(g, 0.0), (-g, 0.0)]
+    candidatos += [(0.0, -sy * g), (-sx * g, 0.0)] if sx and sy else []
+    candidatos += [(ux * d, uy * d) for ux in (1.0, -1.0) for uy in (1.0, -1.0)]
+    candidatos += [(-gx, gy), (gx, -gy), (-gx, -gy)]
+
+    def serve(cx, cy):
+        if not all(_dentro_com_cobrimento(x + cx, y + cy, ct, cb) for ct, cb in fundacoes):
+            return False
+        # a outra barra em pé não pode ficar no caminho do gancho (eixos a mais de um φ, com 1 mm de folga)
+        if not all(_dist_segmento(ox, oy, x, y, x + cx, y + cy) >= phi + 1e-3 for ox, oy in outras):
+            return False
+        return all(_dist_segmentos((x, y), (x + cx, y + cy), p0, p1) >= (phi + f) / 2.0 + 1e-3 for p0, p1, f in ganchos)
+    return next((cd for cd in candidatos if serve(*cd)), (gx, gy))
+
+
 def _estribos_do_lance(lo: float, hi: float, q: int, s: float, pe=None, topo=None) -> list:
     """Cotas (m) das `q` camadas de estribo de um lance entre `lo` e `hi` (eixos), D-388: o adensamento da emenda no pé
     (`pe` = (n, s_e)) de `lo` para cima e o do topo (`topo`, seção que diminui) de `hi` para baixo, a s_e; o resto a s
@@ -1000,6 +1088,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         return next((p for p in arm.posicoes if p.tipo == "arranque" and abs(p.bitola_mm - phi) < 1e-9), p_arr)
     emb = arm.embutimento_arranque
     g = arm.gancho_arranque_cm / 100.0
+    # D-933: as fundações dos pilares do detalhe (`pilares_do_modelo.fundacao_no_detalhe`), no sistema dele
+    fundacoes = [(tuple(tuple(p) for p in f["contorno"]), float(f["cobrimento"])) for f in dados.get("fundacoes") or ()]
     contador: dict = {}
     barras: list = []
     contatos: set = set()
@@ -1106,6 +1196,7 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             pe_ = la.cota_base - (e_.descida_cm / 100.0 if e_ is not None and e_.no_lance_de_baixo else 0.0)
             return p_l, pe_, pe_ + p_l.comprimento_cm / 100.0
         pos_l = assentadas(la, nx, ny)
+        postos: list = []          # D-933: os ganchos do arranque já postos (não se cruzam)
         eixos = []                  # intermediárias (x, y, face_x, eixo sem o gancho): os grampos as seguem na rampa
         phis_l = bitolas(la, len(pos_l))
         fim = None
@@ -1137,6 +1228,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                     gx, gy = 0.0, _sinal(y) * g
                 else:
                     gx, gy = _sinal(x) * g, 0.0
+                gx, gy = _gancho_na_fundacao(x, y, gx, gy, phis_l[k] / 1000.0,
+                                             [(q[0], q[1]) for j, q in enumerate(pos_l) if j != k], fundacoes,
+                                             postos)
+                postos.append(((x, y), (x + gx, y + gy), phis_l[k] / 1000.0))
                 pts = [(x + gx, y + gy, pe)] + corpo
             else:
                 pts = corpo
@@ -1639,10 +1734,13 @@ def _direcao(b) -> str:
 
 def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set]:
     """Tela soldada da capa no 3D (P.4e3d2d; D-553): fios de ø a s nas duas direções (catálogo Q, `TELAS_Q`), de face
-    a face das vigas, o primeiro a s/2 da face. Treliçada: a camada de baixo (transversal às vigotas) apoiada nos banzos
-    superiores, a outra por cima dela. Nervurada (armadura de mesa): logo abaixo da camada de baixo dos negativos,
-    encostada nela (d da tela ≥ hf/2 do dimensionamento da mesa: a favor da segurança); sem negativos, no meio da capa.
-    Fios soldados entre si, sobre os banzos e encostados nos negativos: contato declarado."""
+    a face das vigas, o primeiro a s/2 da face. Treliçada (D-961, 28/11/2026): a camada de baixo (transversal às
+    vigotas) apoiada nos banzos superiores e a outra por cima dela; os negativos paralelos às vigotas deitam nos fios
+    de baixo, entre os de cima (`_negativos_na_tela`), e os que cruzam as vigotas ficam nos banzos, ao lado dos fios
+    de baixo: a camada de cima passa por cima do mais alto dos dois. Nervurada (armadura de mesa): logo abaixo da
+    camada de baixo dos negativos, encostada nela (d da tela ≥ hf/2 do dimensionamento da mesa: a favor da
+    segurança); sem negativos, no meio da capa. Fios soldados entre si, sobre os banzos e encostados nos negativos:
+    contato declarado."""
     from estructo.lajes.nervurada import TELAS_Q
     if l["tela"] not in TELAS_Q:
         return [], set()
@@ -1654,21 +1752,21 @@ def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set
     vig = l.get("vigotas") or ()
     d_vig = vig[0]["d"] if vig else "x"
     baixo = "y" if d_vig == "x" else "x"                # os fios de baixo cruzam as vigotas
-    # treliçada com negativos: a tela vai por cima dos negativos (eles ficam no topo do banzo superior;
-    # Eng. Rodrigo, 24/11/2026: a tela pode ficar com 1,3 cm, D-553 item 10)
-    sobre = list(negativos) if vig else []
-    if sobre:
-        z0 = max(max(p[2] for p in b.pontos) + b.bitola / 2000.0 for b in sobre) + phi / 2.0
-    elif vig:
+    # treliçada (D-961): a camada de baixo nos banzos superiores; a de cima encostada nela ou, onde um negativo que
+    # cruza as vigotas (no banzo, ao lado dos fios de baixo) é mais grosso que o fio, por cima dele
+    sobre = [b for b in negativos if _direcao(b) == baixo] if vig else []
+    z1 = None
+    if vig:
         z_bs = max(b.pontos[0][2] + b.bitola / 2000.0 for b in vigotas if ".BS#" in b.id)
         z0 = z_bs + phi / 2.0
+        z1 = max([z0 + phi] + [max(p[2] for p in b.pontos) + b.bitola / 2000.0 + phi / 2.0 for b in sobre])
     elif negativos:
         fundo = min(max(p[2] for p in b.pontos) - b.bitola / 2000.0 for b in negativos)
         z0 = fundo - phi - phi / 2.0
     else:
         z0 = -l["capa"] / 2.0 - phi / 2.0
     barras, ids = [], {"baixo": [], "cima": []}
-    for camada, d, z in (("baixo", baixo, z0), ("cima", "y" if baixo == "x" else "x", z0 + phi)):
+    for camada, d, z in (("baixo", baixo, z0), ("cima", "y" if baixo == "x" else "x", z0 + phi if z1 is None else z1)):
         ua, ub = fx if d == "x" else fy
         ta, tb = fy if d == "x" else fx
         n = max(int(math.floor((tb - ta) / s + 1e-9)), 1)
@@ -1679,14 +1777,47 @@ def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set
                                      elemento=l["nome"], uso="longitudinal", papel="longitudinal"))
             ids[camada].append(bid)
     contatos = {frozenset((a, b)) for a in ids["baixo"] for b in ids["cima"]}
-    if sobre:
-        contatos |= {frozenset((a, b.id)) for a in ids["baixo"] for b in sobre}
-    elif vig:
+    if vig:
         bss = [b.id for b in vigotas if ".BS#" in b.id]
         contatos |= {frozenset((a, b)) for a in ids["baixo"] for b in bss}
+        contatos |= {frozenset((a, b.id)) for a in ids["cima"] for b in sobre}
     else:
         contatos |= {frozenset((a, b.id)) for a in ids["cima"] for b in negativos}
     return barras, contatos
+
+
+def _negativos_na_tela(negs: list, tela: list, d_vig: str) -> tuple[list, set]:
+    """Treliçada (D-961, 28/11/2026): os negativos paralelos às vigotas deitam nos fios de baixo da tela (os que
+    cruzam as vigotas, apoiados nos banzos superiores), no nível dos fios de cima, que correm paralelos a eles: eixo a
+    ø_tela + ø/2 acima do topo dos banzos. Onde um negativo cairia sobre um fio de cima, ele se desloca de lado até
+    encostar no fio ((ø + ø_tela)/2 entre eixos), como na obra, amarrado ao lado dele. Devolve os negativos
+    recolocados e os contatos (fios de baixo e fio de cima encostado)."""
+    baixo = [b for b in tela if _direcao(b) != d_vig]
+    cima = [b for b in tela if _direcao(b) == d_vig]
+    if not baixo:
+        return negs, set()
+    k = 1 if d_vig == "x" else 0                        # a coordenada transversal dos negativos
+    topo_baixo = max(b.pontos[0][2] + b.bitola / 2000.0 for b in baixo)
+    fios = [(b.pontos[0][k], b.bitola / 1000.0, b.id) for b in cima]
+    saida, contatos = [], set()
+    for b in negs:
+        if _direcao(b) != d_vig:
+            saida.append(b)
+            continue
+        phi = b.bitola / 1000.0
+        dz = topo_baixo + phi / 2.0 - min(p[2] for p in b.pontos[1:-1] or b.pontos)
+        t = b.pontos[0][k]
+        dt = 0.0
+        for tf, pf, fid in fios:
+            folga = (phi + pf) / 2.0
+            if abs(t - tf) < folga - 1e-9:
+                dt = (tf + folga if t >= tf else tf - folga) - t
+                contatos.add(frozenset((b.id, fid)))
+                break
+        pts = tuple((p[0], p[1] + dt, p[2] + dz) if k == 1 else (p[0] + dt, p[1], p[2] + dz) for p in b.pontos)
+        saida.append(replace(b, pontos=pts))
+        contatos |= {frozenset((b.id, f.id)) for f in baixo}
+    return saida, contatos
 
 
 def _na_nervura(f, laje, d, phi, c) -> list:
@@ -1901,7 +2032,8 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         negs = [b for b in barras if b.elemento == l["nome"] and b.id.startswith("N")]
         if vb and negs:
             # treliçada (Eng. Rodrigo, 24/11/2026, D-553 item 10): os negativos na altura do topo dos banzos
-            # superiores (os que cruzam as vigotas apoiados neles); a tela por cima dos negativos
+            # superiores (os que cruzam as vigotas apoiados neles); com tela, os paralelos às vigotas sobem para os
+            # fios de baixo dela (D-961, `_negativos_na_tela`)
             bss = [b for b in vb if ".BS#" in b.id]
             topo = max(b.pontos[0][2] + b.bitola / 2000.0 for b in bss)
             d_vig = l["vigotas"][0]["d"]
@@ -1915,6 +2047,11 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
             negs = list(novas.values())
             contatos |= {frozenset((b.id, a.id)) for b in negs if _direcao(b) != d_vig for a in bss}
         tb, tc = barras_tela(l, vb, negs) if l.get("tela") else ([], set())
+        if vb and negs and tb:
+            novos, cn = _negativos_na_tela(negs, tb, l["vigotas"][0]["d"])
+            trocar = {b.id: b for b in novos}
+            barras = [trocar.get(b.id, b) for b in barras]
+            tc |= cn
         barras += tb
         contatos |= tc
     # cobrimento aceito (Eng. Rodrigo, 24/11/2026: sempre há revestimento por cima da laje; D-553 itens 10 e 11)

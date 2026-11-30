@@ -155,3 +155,24 @@ def test_enviar_ao_tqs_nunca_grava_por_cima(qtbot, tmp_path, monkeypatch):
     (tmp_path / "EST-Ida-20261127-1200").mkdir()
     assert janela.comandos_modelador.enviar_ao_tqs(str(tmp_path)) is None
     assert list((tmp_path / "EST-Ida-20261127-1200").iterdir()) == []
+
+
+def test_laje_cruzada_por_viga_sai_dividida_como_no_tqs():
+    """1ª rodada na V26 (28/11/2026): a V20 (y = 7,50 m) cruza as lajes L2, L4 e L6 da Cobertura do edifício-exemplo
+    (y de 5,00 a 10,50 m); no TQS só a parte acima dela virou laje. Decisão do Eng. Rodrigo (cartão): a ida divide pela
+    regra D-510. Oráculo geométrico: cada laje cruzada vira uma parte acima (y > 750 cm) e outra abaixo (500 < y < 750)
+    da V20, com a mesma espessura; o modelo do usuário fica com as 6 lajes."""
+    from pathlib import Path
+
+    from estructo.modelo import arquivo
+    e = arquivo.abrir(Path(__file__).resolve().parents[1] / "exemplos" / "Edificio-exemplo-3D.estr").edificios[0]
+    pac = ida.pacote(e)
+    cob = next(p for p in pac["plantas"] if p["nome"] == "Cobertura")
+    lajes = {lj["nome"]: lj for lj in cob["lajes"]}
+    assert len(lajes) == 9
+    for de_cima, de_baixo in (("L2", "L7"), ("L4", "L8"), ("L6", "L9")):
+        assert lajes[de_cima]["ponto"][1] > 750 and 500 < lajes[de_baixo]["ponto"][1] < 750
+        assert lajes[de_cima]["ponto"][0] == lajes[de_baixo]["ponto"][0]
+        assert lajes[de_baixo]["espessura"] == lajes[de_cima]["espessura"] == 10.0
+    assert any("D-510" in a and "L2, L4, L6" in a for a in pac["avisos"])
+    assert len(next(p for p in e.pavimentos if p.nome == "Cobertura").lajes) == 6

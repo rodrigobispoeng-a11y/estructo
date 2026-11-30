@@ -20,6 +20,7 @@ from estructo.modelo import Edificio
 from estructo.modelo.elementos import Pilar, plantas_do_pilar
 from estructo_ui.corte_esquematico import CorteEsquematico
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class EsquemaNasceMorre(CorteEsquematico):
@@ -192,5 +193,5 @@ class JanelaNasceMorre(QDialog):
             texto += (f" {', '.join(repetidas)} vale para todas as repetições: o pilar não nasce nem morre numa "
                       "repetição só.")
         self.aviso.setText(texto)
-        self.aviso.setStyleSheet("" if ok else f"color: {CORES.vermelho};")
+        pintar(self.aviso, lambda: "" if ok else f"color: {CORES.vermelho};")
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)

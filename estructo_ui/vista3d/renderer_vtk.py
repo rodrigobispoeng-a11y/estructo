@@ -221,10 +221,16 @@ class RendererVTK:
         self.cores_vivas = False                 # metal colorido (por bitola): menos brilho branco, mais cor
         self.cor_selecao: tuple | None = None    # None = COR_SELECAO; a janela da armadura troca no fundo escuro
         self.escondidos: frozenset[str] = frozenset()
+        # quem entra no lote transparente além do estado do pavimento (o visualizador de esforços restringe a grelha a
+        # uma ocorrência do pavimento, 28/11/2026); None = todos
+        self.filtro_transparente = None
         self.transparentes: frozenset[str] = frozenset()
         self.cores: dict[str, tuple] = {}
         self.opacidades: dict[str, float] = {}
         self.cor_transparente: tuple | None = None     # K.5c: cor única dos transparentes (volumetria do pórtico)
+        # 28/11/2026 (visualizador de esforços): arestas da volumetria transparente numa cor e opacidade próprias
+        self.cor_aresta_transparente: tuple | None = None
+        self.opacidade_aresta_transparente: float = 1.0
         self.fantasma = False                    # fatia 2 (28/11/2026): escondidos desenhados quase invisíveis
         self.opacidade_modelos = 1.0             # fatia 2: fator de opacidade de todos os elementos
         self.estilo = EstiloVisualizacao()
@@ -994,9 +1000,10 @@ class RendererVTK:
 
     def _montar_transparente(self) -> None:
         """Elementos transparentes dos pavimentos normais, num lote só (no esmaecido ficam no lote do pavimento)."""
+        filtro = self.filtro_transparente or (lambda _p: True)
         todos = [p for lote in self.lotes.values() for p in lote.prismas.values()
                  if self._transparente(p) and not na_chave(p, self.escondidos)
-                 and self.estados.get(p.pavimento_id, NORMAL) == NORMAL]
+                 and self.estados.get(p.pavimento_id, NORMAL) == NORMAL and filtro(p)]
         # modo fantasma (fatia 2, 28/11/2026): os escondidos dos pavimentos normais entram no contexto, fora do clique
         fora = TIPOS_FORA_DO_TRIMBLE if self.aparencia_trimble else ()
         fantasmas = ([p for lote in self.lotes.values() for p in lote.prismas.values()
@@ -1011,6 +1018,9 @@ class RendererVTK:
             self._montar(lote, COR_PADRAO, prismas=prismas)
             if lote.solido is not None:
                 lote.linhas.GetProperty().SetColor(*COR_ARESTA_ESMAECIDA)
+                if lote is self.lote_transparente and self.cor_aresta_transparente is not None:
+                    lote.linhas.GetProperty().SetColor(*self.cor_aresta_transparente)
+                    lote.linhas.GetProperty().SetOpacity(self.opacidade_aresta_transparente)
                 if lote is self.lote_contexto:
                     lote.solido.PickableOff()
                     if fantasmas:               # fantasma do Trimble: só um vulto, com a aresta também apagada

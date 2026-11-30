@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from estructo import versao
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Data", "Atualização", "PR")
 
@@ -37,7 +38,7 @@ class JanelaSobre(QDialog):
         coluna = QVBoxLayout(self)
         titulo = QLabel(f"ESTRUCTO {atual.numero}")
         titulo.setObjectName("tituloSobre")
-        titulo.setStyleSheet(f"font-size:18pt; font-weight:600; color:{CORES.petroleo};")
+        pintar(titulo, lambda: f"font-size:18pt; font-weight:600; color:{CORES.petroleo};")
         coluna.addWidget(titulo)
         form = QFormLayout()
         self.rotulo_versao = QLabel(atual.numero)
@@ -57,7 +58,7 @@ class JanelaSobre(QDialog):
         explicacao = QLabel(f"O número sobe a cada atualização publicada ({versao.SERIE}.N, com N contando as "
                             "atualizações desde o início). Os projetos salvos guardam a versão que os gravou.")
         explicacao.setWordWrap(True)
-        explicacao.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(explicacao, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(explicacao)
         cabecalho = QLabel(f"Novidades desde a {desde}" if desde else "Novidades (últimas atualizações)")
         cabecalho.setStyleSheet("font-weight:600; margin-top:6px;")

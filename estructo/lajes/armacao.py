@@ -35,6 +35,7 @@ class Faixa:
     lado: str = ""
     direcao: str = ""          # das barras (posições iguais em direções diferentes dividem a marca)
     chave: str = ""            # a faixa de esforços de origem: "x"/"y" (positivos) ou o lado (negativos; fatia 4)
+    parcial: bool = False      # L.7c1 (D-1031): distribuída só de `inicio` a `fim`, não de face a face
 
 
 @dataclass
@@ -50,6 +51,9 @@ class PosicaoLaje:
     # fatia 6 de lajes (nervurada, 22/11/2026, D-500): barras em cada nervura (0 = maciça, distribuída por espaçamento);
     # a faixa conta as nervuras e a chamada leva «C/NERV» (TQS)
     por_nervura: int = 0
+    # L.10n5 (D-504, pedido de 28/11/2026): na borda livre o ferro de cima dobra para baixo (a dobra de `trechos`) e
+    # volta para dentro; cm do retorno em cada ponta (0 = sem retorno)
+    retornos: tuple = (0, 0)
 
     @property
     def nome(self) -> str:
@@ -57,7 +61,7 @@ class PosicaoLaje:
 
     @property
     def comprimento_cm(self) -> int:
-        return int(sum(self.trechos))
+        return int(sum(self.trechos) + sum(self.retornos))
 
     @property
     def quantidade(self) -> int:
@@ -111,7 +115,8 @@ def submultiplo_usina(c_cm: int, minimo_cm: int = 100, barra_cm: int = 1200) -> 
 
 def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_submultiplo: bool = True,
           negativo_minimo_cm: int = 100, negativo_dobra_viga_cm: int = 15,
-          negativo_dobra_no_vao: bool = True) -> ArmacaoLaje:
+          negativo_dobra_no_vao: bool = True, negativo_borda_fracao: float = 0.15,
+          negativo_borda_ancoragem: bool = False) -> ArmacaoLaje:
     painel, par = dim.painel, dim.parametros
     h, c = painel.h, par.cobrimento
     arm = ArmacaoLaje(painel, dim)
@@ -158,12 +163,19 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
         else:                                         # negativo de borda: lado
             lado = cam.lado
             ap = painel.apoios[lado]
-            menor = painel.lx
+            # além da face: `negativo_borda_fracao` × lx (0,15 na regra antiga; critério `lajes_negativo_borda_fracao`)
+            # e, com `negativo_borda_ancoragem` (D-1032, como o ARN0006 do TQS), + ℓb,nec da barra (9.4.2.5)
+            alem = negativo_borda_fracao * painel.lx
+            if negativo_borda_ancoragem:
+                from estructo.concreto import ancoragem as anc
+                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+                alem += anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
+                                   True) / 1000.0
             if lado in ("x0", "y0"):
                 a = e0 - (ap.b / 2 - ap.cobrimento)
-                b = e0 + ap.b / 2 + 0.15 * menor
+                b = e0 + ap.b / 2 + alem
             else:
-                a = e1 - ap.b / 2 - 0.15 * menor
+                a = e1 - ap.b / 2 - alem
                 b = e1 + (ap.b / 2 - ap.cobrimento)
             reta = _cm(b - a)
             # a dobra que entra na viga fica com pelo menos `negativo_dobra_viga_cm` (critério do escritório, Eng.
@@ -212,7 +224,7 @@ def avisos_corte_dobra(posicoes) -> list:
 
 def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_submultiplo: bool = True,
                        negativo_minimo_cm: int = 100, fracao_vao: float = 0.25,
-                       dobra_no_vao: bool = True) -> PosicaoLaje:
+                       dobra_no_vao: bool = True, ancoragem: float = 0.0) -> PosicaoLaje:
     """A barra do negativo de continuidade sobre a viga do lado `lado_a` de `pa` (com `pb` do outro lado), fatia 3
     (22/11/2026):
     - reta da face da viga até `fracao_vao` × o maior dos menores vãos das duas lajes além de cada face (critério
@@ -220,12 +232,14 @@ def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_sub
       a NBR 6118:2023 19.3.3.3 remete ao diagrama, hipótese da D-443);
     - as duas pontas dobradas para baixo, até o cobrimento de baixo de cada laje (h − 2c);
       treliçada e nervurada (`dobra_no_vao` falso, Eng. Rodrigo, 24/11/2026, D-553 item 2): as duas pontas retas;
+    - com `ancoragem` (critério `lajes_negativo_continuidade_ancoragem`, D-1032): + ℓb,nec em cada ponta (9.4.2.5);
     - C submúltiplo de 1200 cm (D-441): a reta cresce igualmente para os dois lados;
     - distribuída no vão livre do lado, como o negativo de borda."""
     d = cam.direcao
     e = {"x0": pa.x0, "x1": pa.x1, "y0": pa.y0, "y1": pa.y1}[lado_a]
     b = pa.apoios[lado_a].b
-    ext = fracao_vao * max(pa.lx, pb.lx)
+    # D-1032: `ancoragem` (m) = ℓb,nec somado a cada ponta além da fração do vão, como o TQS (KL3)
+    ext = fracao_vao * max(pa.lx, pb.lx) + ancoragem
     menor, maior = (pa, pb) if lado_a in ("x1", "y1") else (pb, pa)       # a laje de coordenada menor primeiro
     d0, d1 = (_cm(menor.h - 2 * cobrimento), _cm(maior.h - 2 * cobrimento)) if dobra_no_vao else (0, 0)
     a, z = e - b / 2 - ext, e + b / 2 + ext

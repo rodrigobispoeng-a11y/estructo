@@ -11,38 +11,14 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHeaderView, QLabel, QListWidget, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from estructo import unidades as un
+from estructo.vigas import processamento as vp
 
-COLUNAS = ("Viga", "Seção", "Md", "As calc. (cm²)", "As adot. (cm²)", "VSd", "Estribos", "Flecha / limite (cm)",
-           "Situação")
-
-
-def _f(v: float, casas: int = 2) -> str:
-    return un.formatar_numero(v, casas)
+COLUNAS = vp.COLUNAS_RESULTADOS
 
 
 def linhas(proc, nomes_pav: dict | None = None) -> list[tuple[str, ...]]:
-    """As linhas da tabela (sem Qt, para o teste)."""
-    um, uf = un.unidade_de_apresentacao("momento"), un.unidade_de_apresentacao("forca")
-    saida = []
-    for vp in sorted(proc.vigas.values(), key=lambda v: v.nome):
-        if not vp.ok:
-            saida.append((vp.nome, "—", "", "", "", "", "", "", f"Não dimensionada: {vp.erro}"))
-            continue
-        r = vp.dimensionamento
-        fl = {f.indice: f for f in vp.flechas}
-        for sf in sorted(r.flexao, key=lambda s: s.s):
-            rf = sf.resultado
-            tr = next((t for t in r.cortante if sf.rotulo == f"Vão {t.vao}"), None)
-            vsd = f"{_f(un.de_interna(tr.vsd, 'forca', uf))} {uf}" if tr else ""
-            est = tr.estribos.texto() if tr else ""
-            flecha = ""
-            if tr and tr.vao in fl:
-                f = fl[tr.vao]
-                flecha = f"{_f(f.a_verif * 100)} / {_f(f.lim * 100)}"
-            ok = rf.ok and (tr is None or tr.cortante.ok) and (not flecha or fl[tr.vao].ok)
-            saida.append((vp.nome, sf.rotulo, f"{_f(un.de_interna(sf.md, 'momento', um))} {um}", _f(rf.as_calc),
-                          _f(rf.as_adotada), vsd, est, flecha, "OK" if ok else "Verificar"))
-    return saida
+    """As linhas da tabela na unidade de apresentação do projeto (sem Qt; o texto é `vigas.processamento`, M.3c)."""
+    return vp.linhas_resultados(proc, un.unidade_de_apresentacao("momento"), un.unidade_de_apresentacao("forca"))
 
 
 class JanelaResultadosVigas(QDialog):

@@ -17,6 +17,10 @@ class RegistroProcessamento:
     formas: dict[str, str] = field(default_factory=dict)   # pavimento_id (ou "edificio") → assinatura
     # P.13c: a Central de avisos e erros do último processamento (`estructo.avisos.Central.para_dicionario`)
     avisos: dict[str, list] = field(default_factory=dict)
+    # R.1 (28/11/2026): assinatura de cada grupo do último processamento e o aceite do engenheiro por grupo
+    # ({grupo: {"assinatura", "data", "responsavel", "situacao"}}; `estructo.resultados_grupos`)
+    grupos_processados: dict[str, str] = field(default_factory=dict)
+    conferencias: dict[str, dict] = field(default_factory=dict)
 
     @property
     def existe(self) -> bool:
@@ -39,4 +43,11 @@ def validar_registro(r: RegistroProcessamento) -> list[str]:
         Central.de_dicionario(r.avisos)
     except (ValueError, KeyError, TypeError):
         erros.append("avisos da Central do último processamento inválidos.")
+    if not isinstance(r.grupos_processados, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in r.grupos_processados.items()):
+        erros.append("assinaturas dos grupos do último processamento inválidas.")
+    if not isinstance(r.conferencias, dict) or not all(
+            isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("assinatura"), str)
+            for k, v in r.conferencias.items()):
+        erros.append("conferências dos grupos inválidas.")
     return erros

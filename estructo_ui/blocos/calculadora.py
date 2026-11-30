@@ -63,6 +63,10 @@ class CalculadoraBloco(QWidget):
         self.adm_t = _numero(0.0, 1e5, 150.0, 0, "kN")
         self.altura = _numero(0.3, 5.0, 1.10, 2, "m")
         self.embutimento = _numero(0.0, 0.3, 0.05, 2, "m")
+        # Q.4d (D-700): solo sobre o topo do bloco; o γ vem dos critérios (blocos_gama_solo)
+        self.altura_solo = _numero(0.0, 10.0, 0.0, 2, "m")
+        self.altura_solo.setToolTip("Altura de solo sobre o topo do bloco: entra com o peso próprio (γ do critério "
+                                    "«Blocos: peso específico do solo sobre o bloco»)")
         self.bx = _numero(0.1, 5.0, 0.60, 2, "m")
         self.by = _numero(0.1, 5.0, 0.40, 2, "m")
         self.fck = _numero(20.0, 90.0, 25.0, 0, "MPa")
@@ -79,7 +83,8 @@ class CalculadoraBloco(QWidget):
         for titulo, linhas in (("Geometria", (("Quantidade", self.n), ("Arranjo", self.arranjo),
                                               ("Diâmetro", self.diametro),
                                               ("Espaçamento entre eixos", self.fator), ("Altura h", self.altura),
-                                              ("Embutimento das estacas", self.embutimento))),
+                                              ("Embutimento das estacas", self.embutimento),
+                                              ("Solo sobre o bloco", self.altura_solo))),
                                ("Pilar e materiais", (("Pilar bx", self.bx), ("Pilar by", self.by),
                                                       ("fck", self.fck), ("Cobrimento", self.cobrimento))),
                                ("Capacidades das estacas", (("Admissível à compressão", self.adm_c),
@@ -161,7 +166,8 @@ class CalculadoraBloco(QWidget):
         self.n.setCurrentIndex(list(ar.CATALOGO).index(4))
         self._arranjos()
         # P.12d1: qualquer edição que afeta o cálculo deixa o resultado na tela como desatualizado
-        for w in (self.diametro, self.fator, self.adm_c, self.adm_t, self.altura, self.embutimento, self.bx, self.by,
+        for w in (self.diametro, self.fator, self.adm_c, self.adm_t, self.altura, self.embutimento, self.altura_solo,
+                  self.bx, self.by,
                   self.fck, self.cobrimento):
             w.valueChanged.connect(self._entrada_mudou)
         self.n.currentIndexChanged.connect(self._entrada_mudou)
@@ -196,6 +202,11 @@ class CalculadoraBloco(QWidget):
         return saida
 
     def bloco(self):
+        from dataclasses import replace
+        b = self._bloco_sem_solo()
+        return replace(b, solo=parametros(elemento=b.id).gama_solo * self.altura_solo.value())
+
+    def _bloco_sem_solo(self):
         return ar.bloco_padrao(self.arranjo.currentData(), self.diametro.value(), self.altura.value(), self.bx.value(),
                                self.by.value(), fator=self.fator.value(), folga=parametros().folga_borda,
                                embutimento=self.embutimento.value(), fck=self.fck.value(),

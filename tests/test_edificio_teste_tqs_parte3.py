@@ -75,3 +75,18 @@ def test_blocos_da_trelicada_s5d3():
         laje = next(lj for lj in p3.lajes if lj.nome == nome)
         assert laje.tipo == "Treliçada" and laje.nervura.forma.comprimento == pytest.approx(1.20)
         assert 40 <= len(laje.nervura.vazios) <= 44
+
+
+def test_blocos_da_trelicada_como_o_tqs_s5d4():
+    """S.5d4: os blocos na arrumação do modelo do TQS da rodada S.5d (gerador puro da PONTE). Conta à mão na L1 (vigotas
+    em x, faces das vigas em 0,075 e 4,925): ⌊(4,85 − 0,09)/(0,33 + 0,09)⌋ = 11 fileiras; sobra 4,85 − 11·0,33 −
+    10·0,09 = 0,32 → 0,16 em cada borda: primeira fileira de 0,235 a 0,565 (centro 0,40), última de 4,435 a 4,765
+    (centro 4,60). Ao longo da vigota, 4 peças de 1,20 a partir de 0,075 (a quinta, de 0,05, sai)."""
+    proj = et.projeto_teste(parte2=True, parte3=True, blocos_trelicada=True)
+    p3 = next(p for p in proj.edificios[0].pavimentos if p.nome == "Piso 3")
+    laje = next(lj for lj in p3.lajes if lj.nome == "L1")
+    fileiras = sorted({round(v.centro[1], 6) for v in laje.nervura.vazios})
+    assert len(fileiras) == 11
+    assert fileiras[0] == pytest.approx(0.40) and fileiras[-1] == pytest.approx(4.60)
+    inteiras = sorted({round(v.centro[0], 6) for v in laje.nervura.vazios if not v.medida_x})
+    assert inteiras == pytest.approx([0.675, 1.875, 3.075, 4.275])

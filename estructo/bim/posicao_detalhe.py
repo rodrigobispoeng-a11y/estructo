@@ -6,13 +6,17 @@ sem ambiguidade (D-930):
   `altura`), como nos contratos dos elementos (`modelo.elementos.Sapata` e `BlocoEstacas`);
 - escada: x local ao longo da subida com x = 0 no pé (`pontos[0]`), y local de 0 (lado direito da subida) à largura,
   z = 0 no pé do lance (cota da ocorrência − desnível + deslocamento do concreto, `geometria.solidos.solidos_da_escada`).
-Os outros tipos (pilar, viga, muro, alavanca, estacas) continuam encaixados pela caixa no IFC (`bim.exportar_ifc`).
+- pilar (BIM.8b): x local ao longo de b, y ao longo de h, o eixo do lance na origem e z na COTA DO EDIFÍCIO
+  (`colocacao.barras_pilar`, lances centrados, D-388): origem no centro da seção do lance de baixo, ângulo do pilar,
+  z = 0 e `"cota": "edificio"` (as barras vão uma vez, não por ocorrência da planta). Só retangular e circular; o
+  pilar poligonal, em L/U/T ou inclinado fica sem posição (a colocação 3D não monta esses, D-930).
+Os outros tipos (viga, muro, alavanca, estacas) continuam encaixados pela caixa no IFC (`bim.exportar_ifc`).
 Sem Qt."""
 from __future__ import annotations
 
 import math
 
-TIPOS = ("sapata", "bloco", "escada")
+TIPOS = ("sapata", "bloco", "escada", "pilar")
 
 
 def _elementos_por_nome(edificio) -> dict:
@@ -25,9 +29,29 @@ def _elementos_por_nome(edificio) -> dict:
     return saida
 
 
-def posicao_do_elemento(tipo: str, el) -> dict | None:
-    """{"id", "x", "y", "angulo", "z"} do elemento (z acima da cota da ocorrência da planta), ou None."""
+def centro_do_lance(pilar, lance) -> tuple[float, float] | None:
+    """Centro da seção do lance em planta (o eixo do detalhe, D-388): o do retângulo b × h pela inserção e pelo
+    ângulo, ou o do quadrado b × b do circular (`geometria.solidos._contorno_vertical`); None nas outras formas."""
+    from estructo.geometria.solidos import retangulo_pilar
+    if lance is None or lance.poligono or getattr(lance, "abas", None) or getattr(pilar, "inclinado", False) or \
+            getattr(pilar, "forma", "Retangular") not in ("Retangular", "Circular"):
+        return None
+    h = lance.b if pilar.forma == "Circular" else lance.h
+    q = retangulo_pilar(float(pilar.x), float(pilar.y), float(lance.b), float(h), float(pilar.angulo or 0.0),
+                        pilar.insercao)
+    return sum(c[0] for c in q) / 4, sum(c[1] for c in q) / 4
+
+
+def posicao_do_elemento(tipo: str, el, lance=None) -> dict | None:
+    """{"id", "x", "y", "angulo", "z"} do elemento (z acima da cota da ocorrência da planta; no pilar, a cota do
+    edifício, com `"cota": "edificio"`), ou None. `lance`: o lance de baixo do pilar (padrão: o primeiro da lista)."""
     try:
+        if tipo == "pilar":
+            centro = centro_do_lance(el, lance if lance is not None else (el.lances[0] if el.lances else None))
+            if centro is None:
+                return None
+            return {"id": el.id, "x": centro[0], "y": centro[1], "angulo": float(el.angulo or 0.0), "z": 0.0,
+                    "cota": "edificio"}
         if tipo in ("sapata", "bloco"):
             x, y = (float(v) for v in el.origem)
             z = -float(el.desnivel_topo or 0.0) - float(el.altura)
@@ -53,6 +77,8 @@ def posicao_analitica(edificio, doc) -> dict:
     tipo = ap.get("tipo")
     if tipo not in TIPOS:
         return {}
+    if tipo == "pilar":
+        return _posicao_dos_pilares(edificio, doc)
     por_nome = _elementos_por_nome(edificio)
     if tipo == "escada" and ap.get("escada_id"):
         alvos = [el for pav in edificio.pavimentos for el in getattr(pav, "escadas", None) or ()
@@ -61,6 +87,39 @@ def posicao_analitica(edificio, doc) -> dict:
         alvos = [por_nome[(tipo, n.strip().upper())][1] for n in str(doc.nome or "").split("=")
                  if (tipo, n.strip().upper()) in por_nome]
     elementos = [p for p in (posicao_do_elemento(tipo, el) for el in alvos) if p is not None]
+    return {"elementos": elementos} if elementos else {}
+
+
+def _posicao_dos_pilares(edificio, doc) -> dict:
+    """«P1=P4=P9 Lances 1 - 6» → os pilares P1, P4 e P9, cada um pelo centro do lance de baixo (`trechos_do_pilar`).
+    Grava também as seções (b, h) e as cotas dos lances, para `mudou` avisar o pilar alterado depois do detalhe, e
+    marca `"excentrico"` quando os lances não têm o mesmo eixo (o detalhe os centra, D-388)."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.elementos import trechos_do_pilar
+    nomes = str(doc.nome or "").split()[0].split("=") if str(doc.nome or "").split() else []
+    por_nome = {str(p.nome).strip().upper(): p for p in getattr(edificio, "pilares", ()) or ()}
+    elementos = []
+    for n in nomes:
+        p = por_nome.get(n.strip().upper())
+        if p is None:
+            continue
+        lances = []
+        for t in trechos_do_pilar(edificio, p):
+            r = pt.ler(p, t.topo.pavimento_id, t.topo.indice)
+            la = r.lance(t.topo.pavimento_id)
+            if la is not None:
+                lances.append((r, la, t))
+        if not lances:
+            continue
+        pos = posicao_do_elemento("pilar", lances[0][0], lances[0][1])
+        if pos is None:
+            continue
+        centros = [centro_do_lance(r, la) for r, la, _t in lances]
+        pos["lances"] = [[round(float(t.z0), 4), round(float(t.z1), 4), round(float(la.b), 4), round(float(la.h), 4)]
+                         for _r, la, t in lances]
+        if any(c is None or math.dist(c, (pos["x"], pos["y"])) > 0.005 for c in centros):
+            pos["excentrico"] = True
+        elementos.append(pos)
     return {"elementos": elementos} if elementos else {}
 
 
@@ -78,5 +137,10 @@ def mudou(gravada: dict, atual: dict, tolerancia: float = 0.005) -> bool:
     b = {p["id"]: p for p in (atual or {}).get("elementos", ())}
     if set(a) != set(b):
         return True
+    if any(a[k].get("lances") is not None and b[k].get("lances") is not None and (
+            len(a[k]["lances"]) != len(b[k]["lances"]) or any(
+                abs(u - v) > tolerancia for la, lb in zip(a[k]["lances"], b[k]["lances"]) for u, v in zip(la, lb)))
+           for k in a):
+        return True                # pilar: lance a mais ou a menos, seção ou cota diferente
     return any(abs(a[k][c] - b[k][c]) > tolerancia for k in a for c in ("x", "y", "z")) or \
         any(abs(math.remainder(a[k]["angulo"] - b[k]["angulo"], 2 * math.pi)) > 1e-3 for k in a)

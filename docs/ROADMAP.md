@@ -1694,7 +1694,9 @@ Dúvidas D-200 a D-219.
   - [x] Q.5h2 viga-parede de Schlaich (seção 5.2 do livro, modelo 4 com aderência perfeita, 3 626 kN) como oráculo
     (30/11: controle por deslocamento, kc2 da Fig. 3.1e (D-708 a) e TCM com ρef pela Fig. 3.3; 3 805 kN na malha de
     0,20 m e 3 555 kN na de 0,10 m, a 5 %)
-  - [ ] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas), depois o 3D
+  - [x] Q.5h3 CSFM no quadro de comparação dos blocos (seção vertical pelo eixo das estacas): 2 estacas, um pilar
+    (qualquer forma, centrado ou não), botão «Calcular CSFM 2D», As necessária e λu com a As do B1 e do B3 (30/11)
+  - [ ] Q.5h4 CSFM 3D (blocos de 3 ou mais estacas; vários pilares) e ρef automático pela Fig. 3.3
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)

@@ -1442,6 +1442,17 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       Salvar como ação principal e prévia × documento salvo
     - [x] P.12d4 Demais calculadoras no mesmo padrão (pedido de 15/11): sapata (armadura calculada em destaque,
       estado Atualizado/Desatualizado/Falha), viga, seção oblíqua e viga alavanca; indicador `CartaoIndicador` comum
+  - [ ] P.12e Novas calculadoras isoladas (pedido do Eng. Rodrigo de 30/11/2026), no padrão do P.12d e com o botão
+    ligado por `definir_acao("calculadora.<elemento>", ...)`; abertas, depois das frentes de validação
+    - [ ] P.12e1 Consolo curto com aparelho de apoio de neoprene: consolo de concreto (NBR 6118, 22.5) com a reação
+      vertical e horizontal do apoio, e o aparelho de elastômero fretado (dimensões, tensões, distorção, rotação e
+      deslizamento); motor novo com oráculo [L] ou [C]; norma do neoprene e hipóteses registradas em dúvida da faixa
+      da frente antes do motor
+    - [ ] P.12e2 Furos em vigas: seção, esforços na seção do furo e o furo (retangular ou circular, posição) pelo
+      MESMO motor do V.6c4 (13.2.5.1, dispensa e modelo de dois banzos) e o reforço do V.6c4b2 quando existir
+    - [ ] P.12e3 Conversor de unidades: força, momento, pressão/tensão, peso específico, comprimento, área de aço e
+      carga distribuída (kN, tf, kgf, MPa, kgf/cm², tf/m², cm²/m etc.), com as conversões no domínio e teste
+      dimensional
 - [ ] P.9 Memorial único do edifício (pedido do Eng. Rodrigo de 13/11/2026, PLANEJAMENTO 7.4 [v0.18]): junta os
   memoriais dos apps da família (FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved) num só; por padrão,
   resumo das verificações por elemento; detalhado exportável para os elementos escolhidos

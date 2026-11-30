@@ -194,7 +194,12 @@ def _lado_pilar(bloco: Bloco, secao: str) -> tuple[float, float, float]:
         return 0.0, 0.0, area
     if secao == "retangular":
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
-        return max(xs) - min(xs), max(ys) - min(ys), area
+        ax, ay = max(xs) - min(xs), max(ys) - min(ys)
+        if area >= 0.99 * ax * ay:
+            return ax, ay, area
+        # D-710 (hipótese conservadora): pilar que não é retângulo (L, U, circular, polígono) não tem «lado na direção
+        # do tirante»; os lados do retângulo envolvente dariam ap maior que o real e tirante menor. Usa o quadrado
+        # equivalente (√A), menor que o envolvente, até a rodada do TQS com pilar não retangular.
     return math.sqrt(area), math.sqrt(area), area
 
 

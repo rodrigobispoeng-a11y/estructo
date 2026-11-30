@@ -8,6 +8,7 @@ Oráculos:
   escrito em cada teste.
 """
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -104,3 +105,16 @@ def test_tres_estacas_lado_em_x_e_os_outros_nas_notas():
 def test_criterio_padrao_retangular_como_o_tqs():
     # Q.5k8 (D-702 respondida): o INB padrão do TQS V26 usa a seção «retangular»
     assert cb.parametros().secao_pilar_b1 == "retangular"
+
+
+def test_retangular_em_pilar_nao_retangular_usa_o_quadrado_equivalente():
+    """D-710: pilar em L de 0,60 × 0,60 com abas de 0,20 (A = 0,60·0,20 + 0,40·0,20 = 0,20 m²): o envolvente daria
+    ap = 0,60; fica √0,20 = 0,4472 m, como o «quadrado equivalente»."""
+    from estructo.fundacoes.blocos.comparacao import _lado_pilar
+    b = _bloco(((-0.60, 0.0), (0.60, 0.0)))
+    em_l = ((-0.3, -0.3), (0.3, -0.3), (0.3, -0.1), (-0.1, -0.1), (-0.1, 0.3), (-0.3, 0.3))
+    b = replace(b, pilares=(PilarNoBloco("P1", 0.0, 0.0, em_l),))
+    ax, ay, a = _lado_pilar(b, "retangular")
+    assert a == pytest.approx(0.20)
+    assert ax == pytest.approx(math.sqrt(0.20)) and ay == pytest.approx(math.sqrt(0.20))
+    assert _lado_pilar(_bloco(((-0.60, 0.0), (0.60, 0.0)), bx=0.5, by=0.3), "retangular")[:2] == pytest.approx((0.5, 0.3))

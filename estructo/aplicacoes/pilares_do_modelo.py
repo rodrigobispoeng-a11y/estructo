@@ -440,13 +440,27 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
     saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
+    saida.vtn = _vtn(snap, resultados)
     return saida
 
 
 class PorticoResolvido(tuple):
     """(snapshot, resultados, combinações, avisos), como antes, e `enrijecido`: (snapshot, resultados) do pórtico com
-    as vigas de transição enrijecidas (D-996) ou None."""
+    as vigas de transição enrijecidas (D-996) ou None; `vtn`: (snapshot, resultados) do pórtico com a área dos pilares
+    × MULAXI nas verticais (D-1054) ou None."""
     enrijecido = None
+    vtn = None
+
+
+def _vtn(snap, resultados):
+    """D-1054: o VTN do TQS (verticais com a área dos pilares × MULAXI) resolvido; None com o critério `portico_vtn`
+    desligado ou sem diferença entre os fatores."""
+    from estructo.analitico import vtn as vt
+    from estructo.analitico.solver import snapshot as ss
+    s2 = vt.portico_vtn(snap)
+    if s2 is None:
+        return None
+    return s2, vt.resolver_vtn(snap, resultados, s2, ss.resolver_snapshot)
 
 
 def _enrijecido(projeto, edificio, snap, resultados):
@@ -480,6 +494,7 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)
     avisos += av
     extras = esforcos_da_transicao(edificio, getattr(portico, "enrijecido", None), combs, mapa, avisos)
+    extras += esforcos_do_vtn(getattr(portico, "vtn", None), combs, mapa, avisos)
     res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos, andamento=andamento,
                             extras=extras)
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa) + extras
@@ -506,6 +521,35 @@ def esforcos_da_transicao(edificio, enrijecido, combs, mapa, avisos: list) -> li
         avisos.append(f"pilares de transição sem o pórtico enrijecido ({str(erro)[:120]}; D-996)")
         return []
     return [_replace(e, combinacao=f"{e.combinacao} (transição enrijecida)") for e in todos if e.pilar in alvo]
+
+
+def esforcos_do_vtn(vtn, combs, mapa, avisos: list) -> list:
+    """D-1054: os esforços de ELU de todos os pilares no VTN (verticais com a área × MULAXI), na envoltória do
+    dimensionamento com o nome da combinação marcado, como o TQS. A combinação de 2ª ordem pelo P-Δ (casos que só o
+    pórtico principal tem) fica fora: no TQS o P-Δ também só usa os casos principais."""
+    from dataclasses import replace as _replace
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos.cargas import ELU
+    if vtn is None:
+        return []
+    s2, r2 = vtn
+    elu = [c for c in combs if c.finalidade == ELU]
+    so, fora = {}, []
+    for c in elu:
+        par = (mapa or {}).get(c.nome)
+        if par is not None and par[0] is not None and any(k not in r2 for k, _f in par[0].parcelas):
+            fora.append(c.nome)
+            continue
+        if par is not None:
+            so[c.nome] = par
+    if fora:
+        avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")
+    try:
+        todos = cm.esforcos_de_pilares(s2, r2, [c for c in elu if c.nome not in fora], so)
+    except (KeyError, ValueError) as erro:
+        avisos.append(f"pilares sem a envoltória do VTN ({str(erro)[:120]}; D-1054)")
+        return []
+    return [_replace(e, combinacao=f"{e.combinacao} (VTN)") for e in todos]
 
 
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):

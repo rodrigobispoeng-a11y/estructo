@@ -85,8 +85,9 @@ def _engastado(s):
     return replace(s, vinculos=tuple(replace(v, restricoes=(True,) * 6, molas=()) for v in s.vinculos))
 
 
-def _pilar_isolado(angulo=0.0):
-    """Pilar 20×60 de 0 a 3 m engastado na base (o teste prende os seis GL, `_engastado`), topo livre."""
+def _pilar_isolado(angulo=0.0, vtn=True):
+    """Pilar 20×60 de 0 a 3 m engastado na base (o teste prende os seis GL, `_engastado`), topo livre. `vtn=False`:
+    critério `portico_vtn` desligado (área × MULAXI nas verticais, como antes da D-1054)."""
     ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
@@ -98,6 +99,8 @@ def _pilar_isolado(angulo=0.0):
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.60
     ed.pilares.append(p)
+    if not vtn:
+        proj.criterios.append(Criterio("portico_vtn", 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     assert s.erros == [] and len(s.barras) == 1
     return _engastado(s)
@@ -133,14 +136,21 @@ def test_pilar_em_balanco_eixos_locais(angulo, direcao, inercia):
 
 def test_modificadores_do_conjunto():
     """Peso próprio do pilar no ELU_vertical: A × fA (MULAXI = 3). Encurtamento do topo sob carga axial uniforme
-    w = 25 · 0,12 = 3 kN/m: δ = wL²/(2 · E · 3A) = 3 · 9 / (2 · E · 0,36)."""
-    s = _pilar_isolado()
+    w = 25 · 0,12 = 3 kN/m: δ = wL²/(2 · E · 3A) = 3 · 9 / (2 · E · 0,36). Com o critério `portico_vtn` (D-1054) o
+    pórtico principal usa max(MULAXI, MULETR) = 10: δ = wL²/(2 · E · 10A)."""
+    s = _pilar_isolado(vtn=False)
     b = s.barras[0]
     s = replace(s, casos=(ct.CasoAnalise("PP", "ELU_vertical", "teste"),),
                 cargas=(ct.CargaBarra("Q1", "PP", b.id, (0.0, 0.0, -3.0), ()),))
     r = ss.resolver_snapshot(s, "PP")
     topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
     assert r.deslocamentos[topo][2] == pytest.approx(-3.0 * 9.0 / (2 * E_POR * 3 * 0.12), rel=1e-9)
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = replace(s, casos=(ct.CasoAnalise("PP", "ELU_vertical", "teste"),),
+                cargas=(ct.CargaBarra("Q1", "PP", b.id, (0.0, 0.0, -3.0), ()),))
+    r = ss.resolver_snapshot(s, "PP")
+    assert r.deslocamentos[topo][2] == pytest.approx(-3.0 * 9.0 / (2 * E_POR * 10 * 0.12), rel=1e-9)
 
 
 def test_grelha_com_laje_equilibrio():

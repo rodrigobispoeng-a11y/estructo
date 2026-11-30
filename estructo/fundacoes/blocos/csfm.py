@@ -34,6 +34,8 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 
+from estructo.normas import materiais_6118 as mt
+
 EPS_C2 = 0.002                      # EN 1992-1-1, 3.1.7 (n = 2), parábola-retângulo do livro (3.3.1)
 RIGIDEZ_MIN = 1e-4                # piso dos módulos secantes (fração de Ec) só na matriz de rigidez; as tensões
                                     # seguem σc1 = 0 (3.2), então o equilíbrio convergido não depende dele
@@ -72,12 +74,11 @@ class Concreto:
     def E(self) -> float:
         if self.Ec is not None:
             return self.Ec
-        eci = 5600.0 * math.sqrt(self.fck)                  # NBR 6118:2023, 8.2.8 (fck ≤ 50)
-        return min(1.0, 0.8 + 0.2 * self.fck / 80.0) * eci
+        return mt.ecs(self.fck)                             # NBR 6118:2023, 8.2.8 (granito, αE = 1,0)
 
     @property
     def fct(self) -> float:
-        return self.fctm if self.fctm is not None else 0.3 * self.fck ** (2.0 / 3.0)
+        return self.fctm if self.fctm is not None else mt.resistencia_tracao_media(self.fck, "NBR 6118:2023")
 
     def tensao(self, eps3: float, eps1: float) -> float:
         """σc3 (MPa, compressão positiva) para a deformação de compressão eps3 (> 0 encurta) e a principal de tração

@@ -244,8 +244,11 @@ def test_mestre_com_barra_vinculo_ou_escravo():
 def test_grelha_com_malha_sobre_a_face_do_pilar_usa_o_apoio_g11():
     """Achado do K.6, corrigido no K.3d1 (D-91): P2 de 100 × 100 em (4, 0), faces em x = 3,5 e y = 0,5; malha de
     35 cm. A linha x = 3,5 corre sobre a face do pilar de y = 0,1 (face da V1) a 0,5; a linha y = 0,35 chega à face
-    em (3,5; 0,35). Oráculo à mão: um só nó em (3,5; 0,35), com o vínculo G11 do P2, onde chegam a barra em X (que
-    termina na face) e as duas barras em Y (que passam por ele): 3 barras. Antes eram dois nós soltos entre si."""
+    em (3,5; 0,35). Oráculo à mão: um só nó em (3,5; 0,35), com o vínculo G11 do P2. Antes eram dois nós soltos entre
+    si. K.3d5g (D-1074, aprovado pelo Eng. Rodrigo em 30/11/2026, «como o TQS»): a linha x = 3,5 sobre a face do P2, que
+    apoia a V1 e sai da largura dela, para no pilar como no .GRE do Piso 1 do EST-CT-D4-P2: vai até o canto (3,5; 0,5),
+    que ganha o G11 do P2, e não corre mais colada à face de 0,1 a 0,5. No (3,5; 0,35) só chega a barra em X (que
+    termina na face): 1 barra (eram 3, com as duas em Y da linha colada)."""
     from tests.test_cargas_k4b2 import _caso, _grelha, _pilares
     proj, ed, tipo, _laje = _caso()
     _pilares(ed)
@@ -259,7 +262,12 @@ def test_grelha_com_malha_sobre_a_face_do_pilar_usa_o_apoio_g11():
     (vinc,) = [v for v in g.vinculos if v.no == nos[0].id]
     assert vinc.origem[0].elemento_id == p2.id and vinc.origem[0].motivo == "apoio_laje_grelha"
     chegam = sorted(b.origem[0].motivo for b in g.barras if nos[0].id in (b.no_i, b.no_j))
-    assert chegam == ["malha_x", "malha_y", "malha_y"]
+    assert chegam == ["malha_x"]
+    (canto,) = [n for n in g.nos if abs(n.x - 3.5) < 1e-9 and abs(n.y - 0.5) < 1e-9]
+    (vc,) = [v for v in g.vinculos if v.no == canto.id]
+    assert vc.origem[0].elemento_id == p2.id and vc.origem[0].motivo == "apoio_laje_grelha"
+    assert not [b for b in g.barras if b.origem[0].motivo == "malha_y" and canto.id in (b.no_i, b.no_j)
+                and min(g.no(b.no_i).y, g.no(b.no_j).y) < 0.5 - 1e-9]       # nada colado à face abaixo do canto
 
 
 def test_edificio_exemplo_sem_achado_k6():

@@ -706,7 +706,7 @@ class ComandosModelador:
             self.avisar(f"Enviar ao TQS: a pasta {destino} já existe; nada foi gravado", 8000)
             return None
         destino.mkdir(parents=True)
-        dados = ida.gravar(e, destino / "ida.json")
+        dados = ida.gravar(e, destino / "ida.json", j.projeto)
         (destino / "roteiro.txt").write_text(roteiro(dados), encoding="utf-8")
         # T.11e (27/11/2026): o script de montagem na V26 vai junto, para rodar ali mesmo no Python do TQS
         script = Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte" / "montar_no_tqs.py"
@@ -827,7 +827,8 @@ class ComandosModelador:
         if self._conferir_montagem(e, lido, e.fck) is None:
             return False
         conf.setValue("tqs/pasta_resultados", pasta_tqs)
-        if not montado.get("processado"):
+        from estructo.tqs.conferir_ida import processado_no_tqs
+        if not montado.get("processado") and not processado_no_tqs(arq, pasta_tqs):
             self.avisar("Trazer do TQS: o edifício foi montado sem processar; processe no TQS para comparar os "
                         "resultados", 10000)
             return True

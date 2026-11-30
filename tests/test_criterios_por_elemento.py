@@ -103,6 +103,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
                                           "grelha_barra_maxima",   # K.3d6a
                                           "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
+                                          "grelha_distancia_face_viga",   # S.5d2
                                           "grelha_precisao_nos"]   # K.3d6b
     assert cr.da_categoria("Plotagem") == []
     with pytest.raises(ValueError):

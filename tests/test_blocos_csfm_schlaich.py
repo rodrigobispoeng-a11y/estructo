@@ -2,8 +2,8 @@
 Konstantinovic, Gehri, Thoma: «Compatible Stress Field Method», 2020, seção 5.2, Figs. 5.1 e 5.3, Tabela 5.1).
 
 Oráculo: carga última do livro com aderência perfeita (modelo 4) = 3 626 kN. O livro resolve a viga com o programa
-dele (IDEA StatiCa Detail); a geometria das barras foi lida das figuras (notas na pasta do projeto, blocos-csfm/
-Q5H2-NOTAS.md), por isso a tolerância é de 5 %, não a de 1 % dos casos analíticos de test_blocos_csfm.py.
+dele (IDEA StatiCa Detail); a geometria das barras foi lida das figuras (notas na pasta do projeto, fora do
+repositório: blocos-csfm/Q5H2-NOTAS.md), por isso a tolerância é de 5 %, não a de 1 % dos casos analíticos de test_blocos_csfm.py.
 
 A carga entra por deslocamento imposto da placa de carga (controle por deslocamento, 3.6.7 do livro): com o
 controle de carga o Newton secante deixava de equilibrar antes do colapso na malha de 0,10 m (2 300 kN)."""

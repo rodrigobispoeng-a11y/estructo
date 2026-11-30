@@ -561,7 +561,7 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     hist = []
     curva = []
     kfin = 1.0
-    pico, u_pico = 0.0, u
+    pico, u_pico, lam_pico = 0.0, u, 0.0
     abaixo = 0                                          # passos seguidos abaixo de 85 % do pico
     while dlam > precisao * max(lam, dlam) and lam < fator_max - 1e-12:
         tent, kmin = equilibrar(min(lam + dlam, fator_max), u)
@@ -575,12 +575,12 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
             reac = float((sinal * estado(u)[1][gl_imp]).sum())
             curva.append((lam, reac))
             if reac > pico:
-                pico, u_pico = reac, u
+                pico, u_pico, lam_pico = reac, u, lam
             abaixo = abaixo + 1 if reac < 0.85 * pico else 0
             if abaixo >= QUEDA_PASSOS:                  # a queda da fissuração se recupera; o colapso não
                 break
     if len(gl_imp):
-        u = u_pico
+        u = u_pico                                      # u, fator e tensões do pico; curva e hist até a parada
     sig_b = []
     for bar in m.barras:
         idx = np.array([k for k, s in enumerate(s_ for s_ in segs for _ in s_.b) if s.barra is bar], int)
@@ -591,5 +591,7 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
             sig_b.append(0.0)
     motivo = "" if lam < fator_max - 1e-12 else "fator máximo atingido sem colapso"
     if len(gl_imp):
-        motivo = "pico da reação" if abaixo >= QUEDA_PASSOS else (motivo or "sem queda depois do pico")
+        motivo = ("pico da reação" if abaixo >= QUEDA_PASSOS else
+                  motivo or "passo menor que a precisão sem queda da reação (falha de convergência)")
+        lam = lam_pico
     return Resultado(lam, u, hist, sig_b, kfin, motivo, curva, pico)

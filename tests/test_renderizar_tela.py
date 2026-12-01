@@ -89,6 +89,17 @@ def test_ferros_em_3d_renderiza_barras_coloridas_e_concreto_translucido(qtbot, m
     op_vista = {round(s.opacidade, 6) for s in solidos if s.tipo == cn.TIPO_HOSPEDEIRO and s.opacidade < 1}
     op_render = {round(m.material.opacidade, 6) for m in malhas if m.material is not None and m.material.opacidade < 1}
     assert op_vista == op_render
+    # corte vertical pelo meio do pilar: a face cortada do concreto translúcido sai com a cor do corte e a
+    # transparência da peça, para os ferros de dentro continuarem à vista (P39, Predator, 01/12/2026)
+    from estructo.cena3d import CaixaCorte
+    from estructo_ui.vista3d.renderizar import COR_CORTE_PADRAO
+    todos = np.concatenate([m.vertices for m in malhas])
+    lo, hi = todos.min(axis=0), todos.max(axis=0)
+    meio = float((lo[1] + hi[1]) / 2)
+    caixa = CaixaCorte(tuple(lo - 1.0), (float(hi[0]) + 1.0, meio, float(hi[2]) + 1.0))
+    faces = [m for m in malhas_dos_prismas(solidos, caixa)
+             if m.material is not None and tuple(m.material.cor) == tuple(_linear(COR_CORTE_PADRAO))]
+    assert faces and {round(m.material.opacidade, 6) for m in faces} & op_vista
     # sRGB → linear: 0,5 → ((0,5 + 0,055) / 1,055)^2,4 = 0,21404
     assert _linear((0.5, 0.0, 1.0)) == pytest.approx((0.21404, 0.0, 1.0), abs=1e-5)
     d = j.renderizar()
@@ -198,3 +209,58 @@ def test_variante_ativada_na_linha_da_tela(janela, qtbot, monkeypatch):
     d.iniciar()
     qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
     assert linhas == [threading.main_thread()] and d.imagem is not None
+
+
+def test_render_com_caixa_de_corte(janela):
+    # Eng. Rodrigo, 01/12/2026: «permita renderizar com caixa de corte»; «a caixa não deve aparecer no render». As
+    # malhas do render ficam dentro da caixa ligada na vista, com a face cortada fechada (sólidos inteiros fora dela
+    # somem); sem caixa, nada muda
+    from estructo.cena3d import CaixaCorte
+    from estructo_ui.vista3d.renderizar import malhas_dos_prismas
+    inteiro = malhas_dos_prismas(janela.vista.cena.mostrados())
+    todos = np.concatenate([m.vertices for m in inteiro])
+    lo, hi = todos.min(axis=0), todos.max(axis=0)
+    meio = (lo + hi) / 2
+    caixa = CaixaCorte(tuple(lo - 1.0), (float(hi[0]) + 1.0, float(meio[1]), float(hi[2]) + 1.0))   # metade em y
+    janela.vista.renderer.definir_corte(caixa)
+    d = janela.renderizar()
+    assert d.corte is caixa
+    cortado = malhas_dos_prismas(d.prismas, d.corte)
+    v = np.concatenate([m.vertices for m in cortado])
+    assert v[:, 1].max() == pytest.approx(meio[1], abs=1e-6) and v[:, 1].min() == pytest.approx(lo[1], abs=1e-6)
+    # a tampa: faces no plano do corte com a normal para fora (+y, o lado tirado)
+    tampa = 0
+    for m in cortado:
+        p = np.asarray(m.vertices)[np.asarray(m.triangulos)]
+        no_plano = np.all(np.abs(p[:, :, 1] - meio[1]) < 1e-6, axis=1)
+        nrm = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        tampa += int((no_plano & (nrm[:, 1] > 0)).sum())
+    assert tampa > 0
+    # cor própria da face cortada (Eng. Rodrigo, 01/12/2026: «sim, quero cor própria»): as tampas do concreto viram
+    # uma malha só, fosca, com a cor escolhida; sem cor, ficam com a peça
+    from PySide6.QtWidgets import QDoubleSpinBox, QPushButton
+
+    from estructo_ui.vista3d.renderizar import COR_CORTE_PADRAO, _linear
+    alvo = tuple(_linear(COR_CORTE_PADRAO))
+    faces = [m for m in cortado if m.material is not None and tuple(m.material.cor) == alvo]
+    assert len(faces) == 1
+    pf = np.asarray(faces[0].vertices)[np.asarray(faces[0].triangulos)]
+    assert np.all(np.abs(pf[:, :, 1] - meio[1]) < 1e-6)
+    sem_cor = malhas_dos_prismas(d.prismas, d.corte, None)
+    assert not [m for m in sem_cor if m.material is not None and tuple(m.material.cor) == alvo]
+    assert d.findChild(QPushButton, "renderCorCorte") is not None
+    d.escolher_cor_corte((1.0, 0.0, 0.0))
+    assert d.cor_corte == (1.0, 0.0, 0.0)
+    # espessura das arestas por peça: a face cortada grossa, o concreto normal (os ferros finos, no teste dos ferros)
+    from estructo_ui.vista3d.renderizar import ARESTAS_PADRAO
+    assert faces[0].aresta == ARESTAS_PADRAO["corte"] and ARESTAS_PADRAO["corte"] > 1.0
+    assert all(m.aresta == ARESTAS_PADRAO["concreto"] for m in cortado if m is not faces[0])
+    assert d.findChild(QDoubleSpinBox, "render_aresta_corte") is not None
+    d.arestas["corte"].setValue(4.5)
+    finas = malhas_dos_prismas(d.prismas, d.corte, d.cor_corte, {k: c.value() for k, c in d.arestas.items()})
+    assert max(m.aresta for m in finas) == 4.5
+    janela.vista.renderer.definir_corte(None)
+    d2 = janela.renderizar()
+    assert d2.findChild(QDoubleSpinBox, "render_aresta_corte") is None
+    assert d2.findChild(QDoubleSpinBox, "render_aresta_ferro") is not None
+    assert d2.corte is None and d2.findChild(QPushButton, "renderCorCorte") is None

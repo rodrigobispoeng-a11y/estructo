@@ -165,6 +165,44 @@ def test_contorno_marca_silhueta_e_dobra():
     assert (m[:4] == 0).all()                             # vazio sem traço
 
 
+def test_espessura_do_traco_por_peca():
+    # Eng. Rodrigo, 01/12/2026: «ferro com aresta fina, concreto em corte com aresta grossa». Traço vertical de 1 px
+    # na coluna 5 (11 × 11), à direita da peça grossa (colunas 0 a 4, espessura 3): a dobra é marcada de um lado só,
+    # então a peça grossa vale no vizinho e o traço vira um quadrado de lado 2·3 − 1 = 5 px, colunas 3 a 7
+    traco = np.zeros((11, 11))
+    traco[:, 5] = 1.0
+    e = np.ones((11, 11))
+    e[:, :5] = 3.0
+    g = rt.engrossar(traco, e)
+    assert (g[5, 3:8] == 1.0).all() and g[5, 2] == 0.0 and g[5, 8] == 0.0
+    # peça fina (0,5): o traço de 1 px fica com a metade da força; 0 apaga
+    e = np.full((11, 11), 0.5)
+    assert rt.engrossar(traco, e)[5, 5] == pytest.approx(0.5) and rt.engrossar(traco, e)[5, 4] == 0.0
+    assert rt.engrossar(traco, np.zeros((11, 11))).max() == 0.0
+
+
+def test_aresta_de_cada_malha_no_render(monkeypatch):
+    # o passe do contorno lê o índice da malha vista em cada pixel e dá a ela a espessura MalhaRender.aresta
+    pytest.importorskip("mitsuba")
+
+    def cubo(x):
+        v = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], float)
+        return v + [x, 0, 0], np.array([[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6],
+                                        [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]])
+    vistos = []
+    real = rt.arestas
+    monkeypatch.setattr(rt, "arestas", lambda a, semente=0, espessura=None: (vistos.append((np.array(a), espessura)),
+                                                                            real(a, semente, espessura))[1])
+    cam = rt.CameraRender(posicao=(1.5, -6.0, 4.0), alvo=(1.5, 0.5, 0.5), cima=(0.0, 0.0, 1.0), campo_visao=40.0)
+    rt.renderizar([rt.MalhaRender(*cubo(0.0), aresta=3.0), rt.MalhaRender(*cubo(2.0), aresta=0.0)], cam,
+                  rt.OpcoesRender(largura=80, altura=50, amostras=2, passadas=1, preset="externo_branco", motor="cpu"))
+    aov, esp = vistos[0]
+    assert esp is not None and aov.shape[-1] == 4
+    cheio = aov[..., 0] > 0
+    assert set(np.unique(esp[cheio])) == {0.0, 3.0}
+    assert esp[cheio][:, None].shape[0] > 50 and (esp[:, :40][cheio[:, :40]] == 3.0).all()
+
+
 def test_relevo_com_forca(tmp_path):
     from PIL import Image
     # normal (0,6; 0; 0,8) → RGB (0,8; 0,5; 0,9)·255; com força 0,5: x = 0,3, z = √(1 − 0,09) = 0,95394
@@ -371,8 +409,8 @@ def test_contorno_sem_pontos_na_laje_vista_de_raspao(monkeypatch):
     cam = rt.CameraRender(posicao=(0.0, -25.0, 4.0), alvo=(0.0, 0.0, 0.0), cima=(0.0, 0.0, 1.0), campo_visao=30.0)
     aovs, mascaras = [], []
     real = rt.arestas
-    monkeypatch.setattr(rt, "arestas", lambda a, semente=0: (aovs.append(np.array(a)), mascaras.append(real(a, semente)),
-                                                             mascaras[-1])[2])
+    monkeypatch.setattr(rt, "arestas", lambda a, semente=0, **kw: (aovs.append(np.array(a)),
+                                                                    mascaras.append(real(a, semente)), mascaras[-1])[2])
     rt.renderizar([rt.MalhaRender(v, t)], cam, rt.OpcoesRender(largura=320, altura=180, amostras=2, passadas=1,
                                                                preset="externo_branco", motor="cpu"))
     cheio = aovs[0][..., 0] > 0

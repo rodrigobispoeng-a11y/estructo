@@ -115,3 +115,38 @@ def test_faulthandler_escreve_no_arquivo_das_quedas_nativas(tmp_path):
     texto = (pasta / rf.NATIVAS).read_text(encoding="utf-8")
     assert "sessão iniciada" in texto and ("Segmentation fault" in texto or "access violation" in texto.lower()
                                             or "Fatal Python error" in texto)
+
+
+def test_garantir_saidas_sem_console(tmp_path, monkeypatch):
+    """Queda de 01/12/2026: pelo atalho (pythonw.exe) sys.stdout/stderr valem None e o import do Dr.Jit derruba o
+    programa ao escrever um aviso. O app.py dá um destino às saídas antes de tudo; o registro as passa ao arquivo."""
+    import sys
+
+    from estructo_ui import registro_falhas as rf
+    monkeypatch.setattr(rf, "_SUBSTITUTAS", {})
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert rf.garantir_saidas() == ["stdout", "stderr"]
+    assert sys.stdout is not None and sys.stderr is not None
+    print("aviso", file=sys.stderr)                         # não falha
+    destino = tmp_path / rf.SAIDA
+    assert rf.garantir_saidas(destino) == ["stdout", "stderr"]
+    print("jitc_llvm_init(): aviso do Dr.Jit", file=sys.stderr)
+    sys.stderr.flush()
+    assert "aviso do Dr.Jit" in destino.read_text(encoding="utf-8")
+    sys.stdout.close()
+    sys.stderr.close()
+
+
+def test_garantir_saidas_respeita_console(monkeypatch):
+    """Com console (python.exe), as saídas do processo não são trocadas."""
+    import io
+    import sys
+
+    from estructo_ui import registro_falhas as rf
+    monkeypatch.setattr(rf, "_SUBSTITUTAS", {})
+    out, err = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    assert rf.garantir_saidas("qualquer.log") == []
+    assert sys.stdout is out and sys.stderr is err

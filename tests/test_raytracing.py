@@ -71,7 +71,7 @@ def test_fundos_dos_presets():
 def test_revelar_preset_compoe_sobre_o_fundo():
     branco, preto = rt.PRESETS["externo_branco"], rt.PRESETS["externo_preto"]
     import dataclasses
-    p = dataclasses.replace(branco, exposicao=("fixa", 0.0))
+    p = dataclasses.replace(branco, exposicao=("fixa", 0.0), halo=0.0, contorno=0.0)
     # pixel 0: vazio (alfa 0) → o fundo; pixel 1: cheio, cor 1 → sRGB(ACES(1)); pixel 2: meia cobertura com a cor
     # 1 pré-multiplicada (0,5) → metade da cor do edifício + metade do fundo
     hdr = np.array([[[0, 0, 0, 0], [1, 1, 1, 1], [0.5, 0.5, 0.5, 0.5]]], float)
@@ -80,7 +80,7 @@ def test_revelar_preset_compoe_sobre_o_fundo():
     assert img[0, 0].tolist() == [255] * 3
     assert int(img[0, 1, 0]) == round(cheio * 255)
     assert int(img[0, 2, 0]) == round((0.5 * cheio + 0.5) * 255)
-    q = dataclasses.replace(preto, exposicao=("fixa", 0.0))
+    q = dataclasses.replace(preto, exposicao=("fixa", 0.0), halo=0.0, contorno=0.0)
     assert rt.revelar_preset(hdr, q)[0, 0].tolist() == [0, 0, 0]
     assert int(rt.revelar_preset(hdr, q)[0, 2, 0]) == round(0.5 * cheio * 255)
 
@@ -116,3 +116,65 @@ def test_todos_os_presets_renderizam(nome, tmp_path):
     esperado = {"branco": [255] * 3, "preto": [0] * 3}.get(rt.PRESETS[nome].fundo)
     if esperado is not None and rt.PRESETS[nome].chao is None:
         assert canto == esperado
+
+
+def test_luz_de_area_pela_irradiancia():
+    pytest.importorskip("mitsuba")
+    rt.variante()
+    cam = rt.CameraRender(posicao=(0.0, -50.0, 0.0), alvo=(0.0, 0.0, 0.0))
+    # caixa de 0 a (3, 4, 0): diagonal 5 m; D = 3·5 = 15 m; meio lado a = 0,2·5 = 1 m; E = 2 →
+    # L = 2·15² / (4·1²) = 112,5; azimute relativo 0 e elevação 0: a luz fica do lado da câmera, em (1,5; −13; 0)
+    d = rt._luz_area(cam, (0, 0, 0), (3, 4, 0), 0.0, 0.0, 2.0, (1.0, 0.5, 0.0), 0.2)
+    assert d["emitter"]["radiance"]["value"] == pytest.approx([112.5, 56.25, 0.0])
+    m = np.array(d["to_world"].matrix, dtype=float)
+    assert m[:3, 3].tolist() == pytest.approx([1.5, -13.0, 0.0], abs=1e-6)
+
+
+def test_ajustes_dos_efeitos_e_da_luz():
+    o = rt.OpcoesRender(preset="externo_branco", contorno=2.0, halo=0.1, sombra_macia=0.0, luz_dourada=1.0,
+                        azul_sombra=2.0, intensidade_sol=0.5, azimute_sol=-30.0, elevacao_sol=20.0)
+    base, p = rt.PRESETS["externo_branco"], rt.preset_ajustado(o)
+    assert p.contorno == 1.0 and p.halo == 0.1 and p.tamanho_sol == 0.0       # contorno limitado a 1
+    assert p.cor_sol == pytest.approx(rt.COR_LUZ_DOURADA)
+    assert p.ceu == pytest.approx(tuple(2 * c for c in base.ceu))
+    assert p.sol == pytest.approx((-30.0, 20.0, 0.5 * base.sol[2]))
+    # meio-termo da luz dourada: média da branca e da dourada
+    m = rt.preset_ajustado(rt.OpcoesRender(preset="externo_preto", luz_dourada=0.5)).cor_sol
+    assert m == pytest.approx(tuple((a + b) / 2 for a, b in zip(rt.COR_LUZ_BRANCA, rt.COR_LUZ_DOURADA)))
+    assert rt.preset_ajustado(rt.OpcoesRender(preset="externo_preto")) is rt.PRESETS["externo_preto"]
+
+
+def test_halo_so_nas_partes_claras():
+    escuro = np.full((20, 20, 3), 0.5)                   # abaixo do limiar: nada muda
+    assert rt.halo(escuro, 1.0) == pytest.approx(escuro)
+    s = np.zeros((41, 41, 3))
+    s[20, 20] = 1.0                                       # ponto claro: o halo clareia a vizinhança e não passa de 1
+    h = rt.halo(s, 1.0)
+    assert h[20, 22, 0] > 0 and h.max() <= 1.0 and h[0, 0, 0] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_contorno_marca_silhueta_e_dobra():
+    # passe de profundidade e normal: metade de cima vazia; embaixo duas faces (normais X e Y) divididas na coluna 5
+    aov = np.zeros((10, 10, 4))
+    aov[5:, :, 0] = 10.0
+    aov[5:, :5, 1] = 1.0
+    aov[5:, 5:, 2] = 1.0
+    m = rt.arestas(aov)
+    assert (m[5, 1:-1] > 0).all()                         # silhueta: a 1ª linha cheia
+    assert (m[6:-1, 5] > 0).all() and (m[6:-1, 2] == 0).all()   # dobra na coluna 5; face lisa sem traço
+    assert (m[:4] == 0).all()                             # vazio sem traço
+
+
+def test_relevo_com_forca(tmp_path):
+    from PIL import Image
+    # normal (0,6; 0; 0,8) → RGB (0,8; 0,5; 0,9)·255; com força 0,5: x = 0,3, z = √(1 − 0,09) = 0,95394
+    px = np.round(np.array([0.8, 0.5, 0.9]) * 255).astype(np.uint8)
+    Image.fromarray(np.tile(px, (2, 2, 1))).save(tmp_path / "n.png")
+    out = rt.normal_com_forca(tmp_path / "n.png", tmp_path / "m.png", 0.5)
+    n = np.asarray(Image.open(out), dtype=float)[0, 0] / 255 * 2 - 1
+    x0 = px[0] / 255 * 2 - 1
+    assert n[0] == pytest.approx(0.5 * x0, abs=0.01) and n[2] == pytest.approx(np.sqrt(1 - (0.5 * x0) ** 2), abs=0.01)
+    p = rt.preset_ajustado(rt.OpcoesRender(preset="interno_branco", relevo=2.0))
+    base = rt.PRESETS["interno_branco"]
+    assert p.concreto.forca_relevo == pytest.approx(2 * base.concreto.forca_relevo)
+    assert p.piso.forca_relevo == pytest.approx(2 * base.piso.forca_relevo)

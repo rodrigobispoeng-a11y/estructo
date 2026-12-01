@@ -42,7 +42,8 @@ class Material:
     especular: float = 0.35
     contraste: float = 1.0                 # relevo da textura (menor que 1: concreto liso de fôrma, só os poros)
     cor_propria: float = 0.15              # quanto da cor original da textura fica
-    relevo: bool = True                    # usa o mapa de normais da textura
+    relevo: bool = True                    # usa o mapa de normais da textura (bump)
+    forca_relevo: float = 1.0              # profundidade do relevo: < 1 mais raso, > 1 mais fundo
     repeticao: float = REPETICAO_TEXTURA   # m
     rugosidade_textura: bool = True        # rugosidade pela textura (senão o valor fixo)
     opacidade: float = 1.0                 # menor que 1: translúcido (concreto dos Ferros em 3D)
@@ -68,6 +69,12 @@ class Preset:
     ceu: tuple = (1.0, 1.0, 1.0)           # radiância do céu uniforme (encoberto, estúdio e sol_camera)
     sol: tuple = (0.0, 50.0, 3.0)          # luz principal presa à câmera: (azimute relativo, elevação, intensidade)
     cor_sol: tuple = (1.0, 0.95, 0.86)     # cor da luz principal (multiplica a intensidade)
+    tamanho_sol: float = 0.0               # 0 = sol (raios paralelos, sombra dura); > 0 = luz de área de meio lado
+                                           # tamanho × diagonal do edifício (sombra macia)
+    halo: float = 0.0                      # força do halo de brilho (bloom) em volta das partes claras (0 = sem)
+    contorno: float = 0.0                  # força do contorno das arestas, estilo esboço (0 = sem)
+    extras: tuple = ()                     # luzes de área a mais, presas à câmera: (azimute relativo, elevação,
+                                           # irradiância, cor, tamanho)
 
 
 LUZ_ENCOBERTO = (1.0, 1.0, 1.0)             # radiância do céu encoberto (o fundo estoura em branco na exposição fixa)
@@ -87,26 +94,35 @@ PRESETS = {
                           chao=Material(cor=(0.80, 0.80, 0.80), rugosidade=0.95, especular=0.2),
                           exposicao=("alto", 1.8)),
     # interno de céu encoberto (referência do térreo de concreto aparente com piso polido e fundo estourado)
+    # (01/12, Eng. Rodrigo: «superfície mais rugosa e com menos brilho»: concreto com o relevo dos poros e mais
+    # contraste; piso fosco, sem o espelhamento polido; mapa de relevo (bump) de concreto novo, sem polir)
     "interno_branco": Preset("Interno, estúdio branco", "encoberto", "ceu",
-                             Material(cor=(0.46, 0.47, 0.48), textura=_textura("concreto_granular"), contraste=0.35,
-                                      cor_propria=0.0, relevo=False, repeticao=3.0, rugosidade_textura=False),
+                             Material(cor=(0.46, 0.47, 0.48), textura=_textura("concreto_granular"), contraste=0.6,
+                                      cor_propria=0.0, relevo=True, forca_relevo=1.6, repeticao=3.0,
+                                      rugosidade=0.95, especular=0.25, rugosidade_textura=False),
                              piso=Material(cor=(0.40, 0.41, 0.42), textura=_textura("concreto_desgastado"),
-                                           contraste=0.6, cor_propria=0.0, relevo=False, repeticao=3.0, rugosidade=0.22,
-                                           especular=0.6, rugosidade_textura=False),
+                                           contraste=0.8, cor_propria=0.0, relevo=True, forca_relevo=1.3, repeticao=3.0,
+                                           rugosidade=0.6,
+                                           especular=0.3, rugosidade_textura=False),
                              chao=Material(cor=(0.85, 0.85, 0.85), rugosidade=1.0, especular=0.0),
                              exposicao=("fixa", 0.35), folga_chao=0.02, ceu=LUZ_ENCOBERTO),
-    # externo com fundo escuro em degradê (referência TRADE CENTER): concreto bege, sol quente pela esquerda e céu frio
-    # que deixa a face na sombra azul-acinzentada e o interior escuro; sem chão. (O painel de estúdio macio da 1ª
-    # versão deixava tudo igual; a comparação em 4 ângulos pediu a sombra nítida do sol.)
-    "externo_escuro": Preset("Externo, fundo escuro", "sol_camera", "degrade_escuro",
+    # externo com fundo escuro em degradê (referência TRADE CENTER): concreto bege; luz principal quente de área (sombra
+    # macia) pela esquerda, preenchimento frio do lado oposto, luz de recorte alta por trás e rebatimento quente baixo
+    # (Eng. Rodrigo, 01/12: «sombras mais suaves ... fontes de luz vindo de diferentes direções»); céu frio fraco
+    "externo_escuro": Preset("Externo, fundo escuro", "estudio", "degrade_escuro",
                              Material(cor=(0.74, 0.66, 0.56), rugosidade=0.6, especular=0.4),
-                             exposicao=("fixa", -0.6), ceu=(0.12, 0.16, 0.26), sol=(-60.0, 45.0, 3.5),
-                             cor_sol=(1.0, 0.86, 0.70)),
-    # externo de fundo branco (referência Enscape em modo branco): concreto quase branco, sol quente de lado e céu
-    # azul forte, que deixa as sombras e os vãos azulados; sem chão
+                             exposicao=("fixa", -0.6), ceu=(0.09, 0.12, 0.18), sol=(-60.0, 45.0, 3.5),
+                             cor_sol=(1.0, 0.86, 0.70), tamanho_sol=0.15,
+                             extras=((120.0, 20.0, 1.6, (0.75, 0.85, 1.0), 0.5),     # preenchimento frio
+                                     (170.0, 55.0, 1.0, (1.0, 0.97, 0.92), 0.3),     # recorte por trás
+                                     (-150.0, 10.0, 0.5, (1.0, 0.86, 0.70), 0.5))),  # rebatimento quente
+    # externo de fundo branco (referência Enscape em modo branco): concreto quase branco, sol de fim de tarde (golden
+    # hour, dourado, mais baixo) como luz de área de sombra macia, céu azul forte que deixa as sombras e os vãos
+    # azulados, halo de brilho nas partes claras e contorno das arestas estilo esboço (Eng. Rodrigo, 01/12); sem chão
     "externo_branco": Preset("Externo, fundo branco", "sol_camera", "branco",
                              Material(cor=(0.72, 0.72, 0.73), rugosidade=0.55, especular=0.35),
-                             exposicao=("fixa", -0.2), ceu=(0.16, 0.19, 0.34), sol=(40.0, 55.0, 4.5)),
+                             exposicao=("fixa", -0.2), ceu=(0.11, 0.14, 0.38), sol=(40.0, 40.0, 3.2),
+                             cor_sol=(1.0, 0.84, 0.66), tamanho_sol=0.10, contorno=0.5, halo=0.35),
     # externo de fundo preto (referência de maquete cinza): concreto cinza neutro, sol branco forte pela esquerda e
     # sombras azul-ardósia; sem chão
     "externo_preto": Preset("Externo, fundo preto", "sol_camera", "preto",
@@ -144,6 +160,16 @@ class OpcoesRender:
     turbidez: float = TURBIDEZ
     superamostragem: int = 1                # renderiza em k× a resolução e reduz (nitidez sem serrilhado)
     exposicao: float = 0.0                  # EV somado ao do preset
+    # ajustes (Eng. Rodrigo, 01/12: «deixe a intensidade desses efeitos configuráveis ... intensidade da luz do sol,
+    # posição do sol, suavidade da sombra»); None = o do preset. Nos presets de luz presa à câmera, azimute_sol é o
+    # relativo à câmera (0 = atrás do observador); no céu físico, o azimute do mundo
+    intensidade_sol: float = 1.0            # multiplica a luz principal
+    contorno: float | None = None           # força do traço das arestas, 0 a 1
+    halo: float | None = None               # força do halo de brilho, 0 a 1
+    sombra_macia: float | None = None       # meio lado da luz principal / diagonal (0 = sol de sombra dura)
+    luz_dourada: float | None = None        # 0 = luz branca; 1 = fim de tarde (golden hour)
+    azul_sombra: float = 1.0                # multiplica o céu frio que azula a sombra
+    relevo: float = 1.0                     # multiplica a profundidade do relevo (bump) do concreto e do piso
 
 
 # --- geometria ---------------------------------------------------------------------------------------------------
@@ -207,7 +233,7 @@ def fundo(tipo: str, altura: int, largura: int) -> np.ndarray | None:
     raise ValueError(f"fundo desconhecido: {tipo}")
 
 
-def revelar_preset(hdr, preset: "Preset", exposicao: float = 0.0) -> np.ndarray:
+def revelar_preset(hdr, preset: "Preset", exposicao: float = 0.0, contorno=None) -> np.ndarray:
     """HDR RGBA (H, W, 4) do filme do Mitsuba → RGB de 8 bits pelo preset: exposição («fixa»: 2^ev; «alto»: o 90º
     percentil da luminância do edifício vai a x), ACES, sRGB e o edifício sobre o fundo do preset pela cobertura
     (canal alfa; composição «over» de Porter e Duff, SIGGRAPH 1984)."""
@@ -230,7 +256,68 @@ def revelar_preset(hdr, preset: "Preset", exposicao: float = 0.0) -> np.ndarray:
     f = fundo(preset.fundo, *rgb.shape[:2])
     if f is not None:
         s = s * alfa + f * (1.0 - alfa)
+    if preset.halo > 0:
+        s = halo(s, preset.halo)
+    if contorno is not None and preset.contorno > 0:
+        c = (preset.contorno * np.asarray(contorno, dtype=np.float64))[..., None]
+        s = s * (1.0 - c) + COR_CONTORNO * c
     return np.round(np.clip(s, 0.0, 1.0) * 255.0).astype(np.uint8)
+
+
+COR_CONTORNO = 0.22             # cinza do traço (sRGB 0 a 1)
+LIMIAR_NORMAL = 0.25            # 1 − cos do ângulo entre normais vizinhas (≈ 41°) que vira aresta
+LIMIAR_PROFUNDIDADE = 0.004     # variação da inclinação da profundidade, relativa à profundidade, que vira aresta
+
+
+def arestas(aov, semente: int = 0) -> np.ndarray:
+    """Máscara (H, W) de 0 a 1 do contorno, pelo passe de profundidade e normal (canais: d, nx, ny, nz):
+    silhueta (pixel com geometria vizinho de pixel vazio), dobra (normais vizinhas com 1 − n·n' > LIMIAR_NORMAL) e
+    degrau de profundidade (laplaciano da profundidade / profundidade > LIMIAR_PROFUNDIDADE: o plano tem laplaciano
+    nulo na projeção, a quina não). O traço tem 1 px na resolução renderizada e intensidade variável suave (0,65 a 1), para o
+    aspecto de esboço à mão (hipótese de aparência, pela referência Enscape do Eng. Rodrigo)."""
+    a = np.asarray(aov, dtype=np.float64)
+    z, n = a[..., 0], a[..., 1:4]
+    cheio = z > 0
+    nn = np.linalg.norm(n, axis=-1, keepdims=True)
+    n = n / np.where(nn > 1e-9, nn, 1.0)
+    m = np.zeros(z.shape, dtype=bool)
+    for eixo in (0, 1):
+        for passo in (1, -1):
+            cv = np.roll(cheio, passo, eixo)
+            m |= cheio & ~cv
+        # dobra marcada de um lado só (traço de 1 px)
+        nv, cv = np.roll(n, 1, eixo), np.roll(cheio, 1, eixo)
+        m |= cheio & cv & (1.0 - (n * nv).sum(-1) > LIMIAR_NORMAL)
+    lap = np.zeros_like(z)
+    for eixo in (0, 1):
+        lap += np.abs(np.roll(z, 1, eixo) + np.roll(z, -1, eixo) - 2 * z)
+    viz = cheio & np.roll(cheio, 1, 0) & np.roll(cheio, -1, 0) & np.roll(cheio, 1, 1) & np.roll(cheio, -1, 1)
+    m |= viz & (lap / np.where(z > 0, z, 1.0) > LIMIAR_PROFUNDIDADE)
+    m[0, :] = m[-1, :] = m[:, 0] = m[:, -1] = False
+    mf = m.astype(np.float64)
+    gerador = np.random.default_rng(semente)
+    ruido = gerador.random((max(2, z.shape[0] // 24), max(2, z.shape[1] // 24)))
+    from PIL import Image
+    ruido = np.asarray(Image.fromarray((ruido * 255).astype(np.uint8)).resize((z.shape[1], z.shape[0]),
+                                                                            Image.BICUBIC), dtype=np.float64) / 255
+    return np.clip(mf * (0.65 + 0.35 * ruido), 0.0, 1.0)
+
+
+LIMIAR_HALO = 0.70              # brilho (sRGB 0 a 1) a partir do qual a parte clara irradia o halo
+RAIO_HALO = 0.012               # desvio-padrão do desfoque gaussiano, em fração do maior lado da imagem
+
+
+def halo(s, forca: float) -> np.ndarray:
+    """Halo de brilho (bloom) das câmeras e dos renderizadores em tempo real: a parte acima de LIMIAR_HALO, desfocada
+    por um gaussiano de desvio RAIO_HALO × maior lado, somada de volta × forca (soma em tela: 1 − (1 − a)(1 − b), que
+    não passa de 1)."""
+    from PIL import Image, ImageFilter
+    s = np.asarray(s, dtype=np.float64)
+    claro = np.clip((s - LIMIAR_HALO) / (1.0 - LIMIAR_HALO), 0.0, 1.0)
+    raio = max(1.0, RAIO_HALO * max(s.shape[:2]))
+    im = Image.fromarray(np.round(claro * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(raio))
+    b = forca * np.asarray(im, dtype=np.float64) / 255.0
+    return 1.0 - (1.0 - s) * (1.0 - b)
 
 
 def reduzir(img: np.ndarray, fator: int) -> np.ndarray:
@@ -259,6 +346,22 @@ def textura_clara(pasta, destino, albedo=(0.42, 0.42, 0.40), cor_propria: float 
     destino = Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(np.round(srgb(saida) * 255).astype(np.uint8)).save(destino, quality=92)
+    return destino
+
+
+def normal_com_forca(origem, destino, forca: float) -> Path:
+    """Mapa de normais (tangente, OpenGL, RGB = (n + 1)/2) com o relevo `forca` vezes mais fundo: as componentes
+    tangentes x, y vezes forca e z recalculado para o vetor unitário, z = √(1 − x² − y²) (com x² + y² limitado a 0,98)."""
+    from PIL import Image
+    n = np.asarray(Image.open(origem).convert("RGB"), dtype=np.float64) / 255.0 * 2.0 - 1.0
+    xy = n[..., :2] * float(forca)
+    r2 = (xy ** 2).sum(-1, keepdims=True)
+    xy = np.where(r2 > 0.98, xy * np.sqrt(0.98 / np.maximum(r2, 1e-12)), xy)
+    z = np.sqrt(np.clip(1.0 - (xy ** 2).sum(-1, keepdims=True), 0.0, 1.0))
+    saida = np.concatenate([xy, z], axis=-1)
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.round((saida + 1.0) / 2.0 * 255.0).astype(np.uint8)).save(destino)
     return destino
 
 
@@ -315,8 +418,13 @@ def _bsdf_opaco(material: Material, cache: Path):
     if material.rugosidade_textura and (pasta / "rugosidade.png").exists():
         base["roughness"] = {"type": "bitmap", "filename": str(pasta / "rugosidade.png"), "raw": True}
     if material.relevo and (pasta / "normal.png").exists():
-        return {"type": "normalmap", "normalmap": {"type": "bitmap", "filename": str(pasta / "normal.png"),
-                                                  "raw": True}, "bsdf": base}
+        normal = pasta / "normal.png"
+        if abs(material.forca_relevo - 1.0) > 1e-9:
+            normal = cache / f"{pasta.name}-normal-{material.forca_relevo:.2f}.png"
+            if not normal.exists():
+                normal_com_forca(pasta / "normal.png", normal, material.forca_relevo)
+        return {"type": "normalmap", "normalmap": {"type": "bitmap", "filename": str(normal), "raw": True},
+                "bsdf": base}
     return base
 
 
@@ -330,6 +438,62 @@ def direcao_relativa(camera: CameraRender, azimute_relativo: float, elevacao: fl
     return np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
 
 
+DISTANCIA_LUZ = 3.0             # luzes de área a 3 diagonais do centro do edifício
+
+
+def _luz_area(camera, lo, hi, azimute, elevacao, irradiancia, cor, tamanho) -> dict:
+    """Painel quadrado emissor (Lambertiano) virado para o centro do edifício, a D = DISTANCIA_LUZ × diagonal, de meio
+    lado a = tamanho × diagonal. A radiância sai da irradiância pedida no centro: E = L·A/D² para a fonte pequena
+    vista de frente (ângulo sólido A/D²), A = (2a)², logo L = E·D²/(4a²)."""
+    import mitsuba as mi
+    ctr = (np.asarray(lo, float) + np.asarray(hi, float)) / 2.0
+    dg = float(np.linalg.norm(np.asarray(hi, float) - np.asarray(lo, float))) or 1.0
+    dist, a = DISTANCIA_LUZ * dg, max(float(tamanho), 1e-3) * dg
+    u = direcao_relativa(camera, azimute, elevacao)
+    pos = ctr + dist * u
+    cima = [0.0, 0.0, 1.0] if abs(u[2]) < 0.99 else [1.0, 0.0, 0.0]
+    radiancia = irradiancia * dist ** 2 / (4.0 * a * a)
+    return {"type": "rectangle",
+            "to_world": mi.ScalarTransform4f().look_at(origin=[float(c) for c in pos],
+                                                       target=[float(c) for c in ctr], up=cima)
+            @ mi.ScalarTransform4f().scale([a, a, 1.0]),
+            "emitter": {"type": "area", "radiance": {"type": "rgb", "value": [radiancia * c for c in cor]}}}
+
+
+COR_LUZ_BRANCA = (1.0, 0.97, 0.94)
+COR_LUZ_DOURADA = (1.0, 0.76, 0.50)     # sol baixo de fim de tarde (hipótese de aparência)
+
+
+def preset_ajustado(opcoes: "OpcoesRender") -> Preset:
+    """O preset das opções com os ajustes aplicados (os que não são None ou 1)."""
+    import dataclasses
+    pr = preset(opcoes.preset)
+    mudar = {}
+    if opcoes.contorno is not None:
+        mudar["contorno"] = float(np.clip(opcoes.contorno, 0.0, 1.0))
+    if opcoes.halo is not None:
+        mudar["halo"] = float(np.clip(opcoes.halo, 0.0, 1.0))
+    if opcoes.sombra_macia is not None:
+        mudar["tamanho_sol"] = max(0.0, float(opcoes.sombra_macia))
+    if opcoes.luz_dourada is not None:
+        t = float(np.clip(opcoes.luz_dourada, 0.0, 1.0))
+        mudar["cor_sol"] = tuple((1 - t) * a + t * b for a, b in zip(COR_LUZ_BRANCA, COR_LUZ_DOURADA))
+    if opcoes.relevo != 1.0:
+        k = max(0.0, float(opcoes.relevo))
+        mudar["concreto"] = dataclasses.replace(pr.concreto, forca_relevo=pr.concreto.forca_relevo * k)
+        if pr.piso is not None:
+            mudar["piso"] = dataclasses.replace(pr.piso, forca_relevo=pr.piso.forca_relevo * k)
+    if opcoes.azul_sombra != 1.0:
+        mudar["ceu"] = tuple(max(0.0, float(opcoes.azul_sombra)) * c for c in pr.ceu)
+    az, el, e = pr.sol
+    if pr.luz != "sol":
+        az = az if opcoes.azimute_sol is None else float(opcoes.azimute_sol)
+        el = el if opcoes.elevacao_sol is None else float(opcoes.elevacao_sol)
+    if (az, el, e * opcoes.intensidade_sol) != pr.sol:
+        mudar["sol"] = (az, el, e * max(0.0, float(opcoes.intensidade_sol)))
+    return dataclasses.replace(pr, **mudar) if mudar else pr
+
+
 def preset(nome: str) -> Preset:
     try:
         return PRESETS[nome]
@@ -341,7 +505,7 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
     """O dicionário de cena do Mitsuba (já com a variante escolhida), com a luz, os materiais e o chão do preset."""
     import mitsuba as mi
     import tempfile
-    pr = preset(opcoes.preset)
+    pr = preset_ajustado(opcoes)
     cache = Path(cache) if cache is not None else Path(tempfile.gettempdir()) / "estructo-render"
     k = max(1, int(opcoes.superamostragem))
     d = {"type": "scene",
@@ -369,29 +533,25 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
         # céu físico: o «para cima» do sunsky é o +Z do mundo e a direção do sol vai em coordenadas do mundo
         sol = direcao_sol(AZIMUTE_SOL if opcoes.azimute_sol is None else opcoes.azimute_sol,
                           ELEVACAO_SOL if opcoes.elevacao_sol is None else opcoes.elevacao_sol)
-        d["ceu"] = {"type": "sunsky", "sun_direction": [float(c) for c in sol], "turbidity": float(opcoes.turbidez)}
+        d["ceu"] = {"type": "sunsky", "sun_direction": [float(c) for c in sol], "turbidity": float(opcoes.turbidez),
+                    "sun_scale": max(0.0, float(opcoes.intensidade_sol)), "sky_scale": max(0.0, float(opcoes.azul_sombra))}
     elif pr.luz == "encoberto":
         d["ceu"] = {"type": "constant", "radiance": {"type": "rgb", "value": list(pr.ceu)}}
-    elif pr.luz == "sol_camera":
-        # sol direcional (irradiância constante, raios paralelos) preso à câmera + céu uniforme frio que azula a sombra
+    elif pr.luz in ("sol_camera", "estudio"):
+        # luz principal presa à câmera (sol de raios paralelos ou luz de área macia), luzes de área a mais vindas de
+        # outras direções (preenchimento e recorte, como num estúdio) e céu uniforme frio que azula a sombra
+        d["ceu"] = {"type": "constant", "radiance": {"type": "rgb", "value": list(pr.ceu)}}
         az, el, e = pr.sol
-        s = direcao_relativa(camera, az, el)
-        cor = pr.cor_sol
-        d["sol"] = {"type": "directional", "direction": [float(-c) for c in s],
-                    "irradiance": {"type": "rgb", "value": [e * c for c in cor]}}
-        d["ceu"] = {"type": "constant", "radiance": {"type": "rgb", "value": list(pr.ceu)}}
-    elif pr.luz == "estudio":
-        # painel retangular grande (luz principal macia) preso à câmera + céu uniforme frio de preenchimento
-        d["ceu"] = {"type": "constant", "radiance": {"type": "rgb", "value": list(pr.ceu)}}
+        if pr.tamanho_sol <= 0.0:
+            s_ = direcao_relativa(camera, az, el)
+            d["sol"] = {"type": "directional", "direction": [float(-c) for c in s_],
+                        "irradiance": {"type": "rgb", "value": [e * c for c in pr.cor_sol]}}
+            luzes = list(pr.extras)
+        else:
+            luzes = [(az, el, e, pr.cor_sol, pr.tamanho_sol), *pr.extras]
         if lo is not None:
-            ctr, dg = (lo + hi) / 2.0, float(np.linalg.norm(hi - lo))
-            az, el, e = pr.sol
-            kp = ctr + 2.2 * dg * direcao_relativa(camera, az, el)
-            d["chave"] = {"type": "rectangle",
-                          "to_world": mi.ScalarTransform4f().look_at(origin=[float(c) for c in kp],
-                                                                     target=[float(c) for c in ctr], up=[0, 0, 1])
-                          @ mi.ScalarTransform4f().scale([0.9 * dg, 0.9 * dg, 1.0]),
-                          "emitter": {"type": "area", "radiance": {"type": "rgb", "value": [e * c for c in pr.cor_sol]}}}
+            for k, luz in enumerate(luzes):
+                d[f"luz{k}"] = _luz_area(camera, lo, hi, *luz)
     else:
         raise ValueError(f"luz desconhecida: {pr.luz}")
     if pr.chao is not None and lo is not None:
@@ -411,7 +571,7 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
     (antes da exposição, da curva e do fundo), na resolução renderizada."""
     import mitsuba as mi
     variante()
-    pr = preset(opcoes.preset)
+    pr = preset_ajustado(opcoes)
     sc = mi.load_dict(cena(malhas, camera, opcoes, cache))
     total = max(1, int(opcoes.passadas))
     por_passada = max(1, math.ceil(opcoes.amostras / total))
@@ -425,4 +585,10 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
             andamento(k + 1, total)
     if hdr:
         return soma / total
-    return reduzir(revelar_preset(soma / total, pr, opcoes.exposicao), max(1, int(opcoes.superamostragem)))
+    linhas = None
+    if pr.contorno > 0:
+        # passe de profundidade e normal (integrador aov) na mesma câmera, para o contorno das arestas
+        d = cena(malhas, camera, opcoes, cache)
+        d["integrator"] = {"type": "aov", "aovs": "dd:depth,nn:sh_normal"}
+        linhas = arestas(np.array(mi.render(mi.load_dict(d), spp=4), dtype=np.float64))
+    return reduzir(revelar_preset(soma / total, pr, opcoes.exposicao, linhas), max(1, int(opcoes.superamostragem)))

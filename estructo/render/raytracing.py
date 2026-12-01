@@ -686,7 +686,6 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
 # são 265 milhões de caminhos, ~12 GB: o Windows mata o programa sem mensagem (queda do Eng. Rodrigo em 01/12/2026).
 # Cada passada fica com no máximo LIMITE_CAMINHOS (~0,75 GB); imagem maior que isso vai em faixas horizontais.
 LIMITE_CAMINHOS = 1 << 24
-AMOSTRAS_AOV = 4
 AMOSTRAS_GUIAS = 32            # albedo e normal do removedor de ruído (o passe AOV é barato: sem rebatimentos)
 
 
@@ -766,10 +765,15 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
         return media
     linhas = None
     if pr.contorno > 0:
-        # passe de profundidade e normal (integrador aov) na mesma câmera, para o contorno das arestas
+        # passe de profundidade e normal (integrador aov) na mesma câmera, para o contorno das arestas: uma amostra
+        # no centro de cada pixel (amostrador estratificado sem sorteio) e filtro caixa. Com 4 amostras sorteadas, a
+        # profundidade média de cada pixel tinha ruído e o laplaciano dela marcava pontos pretos de «degrau» pela laje
+        # vista de raspão (laje do topo no Rascunho, Predator, 01/12/2026)
         d = cena(malhas, camera, opcoes, cache)
         d["integrator"] = {"type": "aov", "aovs": "dd:depth,nn:sh_normal"}
-        _, _, faixas_aov = plano_de_passadas(largura, altura, AMOSTRAS_AOV, 1)
-        linhas = arestas(np.concatenate([np.array(mi.render(sc, spp=AMOSTRAS_AOV), dtype=np.float64)
+        d["sensor"]["film"]["rfilter"] = {"type": "box"}
+        d["sensor"]["sampler"] = {"type": "stratified", "sample_count": 1, "jitter": False}
+        _, _, faixas_aov = plano_de_passadas(largura, altura, 1, 1)
+        linhas = arestas(np.concatenate([np.array(mi.render(sc, spp=1), dtype=np.float64)
                                          for sc in _cenas_em_faixas(mi, d, faixas_aov)], axis=0))
     return reduzir(revelar_preset(media, pr, opcoes.exposicao, linhas), max(1, int(opcoes.superamostragem)))

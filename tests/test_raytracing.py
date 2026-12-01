@@ -359,3 +359,28 @@ def test_com_removedor_filtro_caixa_e_guias_limpas(monkeypatch):
     rt.renderizar([rt.MalhaRender(tri, np.array([[0, 1, 2]]))], cam,
                   rt.OpcoesRender(largura=8, altura=6, amostras=2, passadas=1, preset="externo_sol"))
     assert filtros == ["box", "box"] and amostras == [2, rt.AMOSTRAS_GUIAS] and guias == [(6, 8, 6)]
+
+
+def test_contorno_sem_pontos_na_laje_vista_de_raspao(monkeypatch):
+    # laje plana 20 × 20 m vista de raspão (câmera a 4 m de altura e 25 m de distância): o contorno só pode marcar a
+    # silhueta. Com 4 amostras sorteadas no passe de profundidade marcava milhares de pontos pela laje (Predator,
+    # 01/12/2026); com uma amostra no centro do pixel, nenhum
+    pytest.importorskip("mitsuba")
+    v = np.array([[-10, -10, 0], [10, -10, 0], [10, 10, 0], [-10, 10, 0]], float)
+    t = np.array([[0, 1, 2], [0, 2, 3]])
+    cam = rt.CameraRender(posicao=(0.0, -25.0, 4.0), alvo=(0.0, 0.0, 0.0), cima=(0.0, 0.0, 1.0), campo_visao=30.0)
+    aovs, mascaras = [], []
+    real = rt.arestas
+    monkeypatch.setattr(rt, "arestas", lambda a, semente=0: (aovs.append(np.array(a)), mascaras.append(real(a, semente)),
+                                                             mascaras[-1])[2])
+    rt.renderizar([rt.MalhaRender(v, t)], cam, rt.OpcoesRender(largura=320, altura=180, amostras=2, passadas=1,
+                                                               preset="externo_branco", motor="cpu"))
+    cheio = aovs[0][..., 0] > 0
+    interior = cheio.copy()
+    for eixo in (0, 1):
+        for passo in (1, -1):
+            interior &= np.roll(cheio, passo, eixo)
+    for eixo in (0, 1):                      # a 2 px da silhueta
+        for passo in (1, -1):
+            interior &= np.roll(interior, passo, eixo)
+    assert interior.sum() > 5000 and int((mascaras[0][interior] > 0).sum()) == 0

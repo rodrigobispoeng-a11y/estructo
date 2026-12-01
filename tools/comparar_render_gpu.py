@@ -25,7 +25,9 @@ CASOS = (
 
 
 def main() -> None:
-    saida = Path(sys.argv[1]) if len(sys.argv) > 1 else RAIZ / "docs" / "capturas"
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    casos = [c for c in CASOS if not ("--sem-processador" in sys.argv and c[1] == "cpu")]
+    saida = Path(args[0]) if args else RAIZ / "docs" / "capturas"
     saida.mkdir(parents=True, exist_ok=True)
     from PIL import Image, ImageDraw, ImageFont
     from PySide6.QtWidgets import QApplication
@@ -47,7 +49,7 @@ def main() -> None:
     print("placa NVIDIA:", rt.ha_placa_nvidia(), "| variante auto:", rt.escolher_variante("auto"))
     linhas = []
     imagens = []
-    for rotulo, motor, ruido, spp, k in CASOS:
+    for rotulo, motor, ruido, spp, k in casos:
         op = rt.OpcoesRender(largura=1920, altura=1080, amostras=spp, passadas=8, preset="externo_branco",
                              superamostragem=k, motor=motor, remover_ruido=ruido)
         cam = camera_do_vtk(j.vista.renderer.camera(), op.largura, op.altura)
@@ -76,14 +78,15 @@ def main() -> None:
         d.text((x + 10, y + 8), linha, fill="black", font=fonte)
         folha.paste(im.resize((w, h), Image.LANCZOS), (x, y + 40))
     folha.save(saida / "render-gpu-comparacao.png")
-    # recorte 1:1 do centro (o ruído aparece no tamanho real)
-    rec = Image.new("RGB", (3 * 640, 400 + 40), "white")
+    # recorte 1:1 do alto do edifício (o ruído aparece no tamanho real): Rascunho sem e com removedor, Boa com
+    escolhidos = [i for i, c in enumerate(casos) if c[1] == "gpu" and (c[3] == 64 or c[2])][:3]
+    rec = Image.new("RGB", (len(escolhidos) * 640, 400 + 40), "white")
     d = ImageDraw.Draw(rec)
-    for i, n in enumerate((0, 1, 2)):
+    for i, n in enumerate(escolhidos):
         im = imagens[n][1]
-        cx, cy = im.width // 2, im.height // 2
+        cx, cy = im.width // 2, im.height // 3
         rec.paste(im.crop((cx - 320, cy - 200, cx + 320, cy + 200)), (i * 640, 40))
-        d.text((i * 640 + 10, 8), CASOS[n][0], fill="black", font=fonte)
+        d.text((i * 640 + 10, 8), casos[n][0], fill="black", font=fonte)
     rec.save(saida / "render-gpu-recorte-1para1.png")
     (saida / "render-gpu-tempos.txt").write_text("\n".join(linhas) + "\n", encoding="utf-8")
     j.close()

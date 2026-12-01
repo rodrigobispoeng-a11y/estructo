@@ -380,6 +380,16 @@ class JanelaArmaduras3D(QWidget):
         self.botao_enquadrar.clicked.connect(self.enquadrar)
         g.addWidget(self.botao_enquadrar, linha, 0, 1, 3)
         linha += 1
+        self.botao_renderizar = QPushButton("Renderizar…")       # ray tracing (30/11/2026)
+        self.botao_renderizar.setObjectName("renderizar3d")
+        from estructo_ui.tema.qt import icone
+        self.botao_renderizar.setIcon(icone("renderizar"))
+        self.botao_renderizar.setToolTip("Renderizar: imagem foto-realista da vista atual por ray tracing (luz e "
+                                         "sombras reais, concreto translúcido como na vista), com presets de estilo; "
+                                         "grava em PNG")
+        self.botao_renderizar.clicked.connect(self.renderizar)
+        g.addWidget(self.botao_renderizar, linha, 0, 1, 3)
+        linha += 1
         if self.janela_cortina and self._deslocar is not None:
             self._caixa_deslizante(g, linha)
         return caixa
@@ -514,6 +524,15 @@ class JanelaArmaduras3D(QWidget):
         if hasattr(self.vista.renderer, "definir_detalhe_bim"):
             self.vista.renderer.definir_detalhe_bim(bim)
         self._carregar()
+
+    def renderizar(self):
+        """A janela «Renderizar» com os sólidos e a câmera desta vista (ray tracing, 30/11/2026)."""
+        from estructo_ui.vista3d.renderizar import DialogoRenderizar
+        d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera())
+        d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        d.show()
+        self.dialogo_render = d
+        return d
 
     def camadas_da_sombra(self, solidos) -> list:
         """Sombra no chão do Detalhe BIM: os sólidos projetados pelo sol no plano da cota mais baixa (estructo.geometria

@@ -1,0 +1,221 @@
+"""Janela «Renderizar» (ray tracing, 30/11/2026): escolhe o preset, o tamanho e a qualidade, renderiza a vista atual
+fora da linha da tela (QThread, com andamento e Cancelar) e grava o PNG. O cálculo fica em estructo.render.raytracing.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox,
+                               QProgressBar, QPushButton, QVBoxLayout)
+
+from estructo.render import raytracing as rt
+
+TAMANHOS = (("HD (1280 × 720)", 1280, 720), ("Full HD (1920 × 1080)", 1920, 1080),
+            ("2K (2560 × 1440)", 2560, 1440), ("4K (3840 × 2160)", 3840, 2160),
+            ("Quadrado (1600 × 1600)", 1600, 1600))
+# (rótulo, amostras por pixel, superamostragem): mais amostras = menos ruído; 2× = bordas mais nítidas
+QUALIDADES = (("Rascunho (rápido, com ruído)", 64, 1), ("Boa", 256, 2), ("Alta (lenta)", 512, 2))
+
+
+def _linear(cor) -> tuple:
+    """Cor da tela (sRGB, 0 a 1) → albedo linear do render (IEC 61966-2-1)."""
+    c = np.clip(np.asarray(cor, dtype=np.float64)[:3], 0.0, 1.0)
+    return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).tolist())
+
+
+def malhas_dos_prismas(prismas) -> list:
+    """As malhas do render pelos sólidos mostrados. Edifício: a laje mais baixa com o papel «piso» (piso polido do
+    preset interno) e o resto «concreto», com o material do preset. Ferros em 3D: cada barra com a cor dela (aço
+    colorido, como na vista) e o concreto translúcido com a opacidade da vista; os marcadores de colisão ficam de
+    fora."""
+    from estructo_ui.vista3d.malha import malha_de_prismas
+    prismas = [p for p in prismas if p.tipo != "Colisão"]
+    lajes = [p for p in prismas if p.tipo == "Laje"]
+    z_piso = min((p.z1 for p in lajes), default=None)
+    grupos: dict = {}
+    for p in prismas:
+        cor, op = getattr(p, "cor", None), float(getattr(p, "opacidade", 1.0))
+        if p.tipo == "Ferro" and cor is not None:
+            chave = ("cor", rt.Material(cor=_linear(cor), rugosidade=0.35, metalico=0.2, especular=0.5,
+                                        opacidade=op))
+        elif cor is not None and op < 1.0:
+            chave = ("cor", rt.Material(cor=_linear(cor), rugosidade=0.8, especular=0.3, opacidade=op))
+        elif p.tipo == "Laje" and z_piso is not None and abs(p.z1 - z_piso) < 1e-3:
+            chave = ("papel", "piso")
+        else:
+            chave = ("papel", "concreto")
+        grupos.setdefault(chave, []).append(p)
+    saida = []
+    for (modo, valor), lista in grupos.items():
+        m = malha_de_prismas(lista)
+        if modo == "cor":
+            saida.append(rt.MalhaRender(np.asarray(m.pontos), np.asarray(m.triangulos), material=valor))
+        else:
+            saida.append(rt.MalhaRender(np.asarray(m.pontos), np.asarray(m.triangulos), papel=valor))
+    return saida
+
+
+def camera_do_vtk(camera, largura: int, altura: int) -> rt.CameraRender:
+    """A câmera da vista (estructo.cena3d.Camera) para o render. O ângulo do VTK é o vertical, como o do render. A
+    projeção ortogonal vira perspectiva estreita (10°) recuada até ver a mesma altura (escala_ortogonal)."""
+    if not camera.ortogonal:
+        return rt.CameraRender(posicao=tuple(camera.posicao), alvo=tuple(camera.alvo), cima=tuple(camera.cima),
+                               campo_visao=math.degrees(camera.campo_visao))
+    alvo, pos = np.asarray(camera.alvo, float), np.asarray(camera.posicao, float)
+    d = pos - alvo
+    d /= max(np.linalg.norm(d), 1e-9)
+    fov = 10.0
+    dist = 0.5 * camera.escala_ortogonal / math.tan(math.radians(fov / 2))
+    return rt.CameraRender(posicao=tuple(alvo + dist * d), alvo=tuple(alvo), cima=tuple(camera.cima), campo_visao=fov)
+
+
+class _Trabalho(QThread):
+    andamento = Signal(int, int)
+    pronto = Signal(object)          # np.ndarray (H, W, 3) ou None (cancelado)
+    falhou = Signal(str)
+
+    def __init__(self, malhas, camera, opcoes) -> None:
+        super().__init__()
+        self.malhas, self.camera, self.opcoes = malhas, camera, opcoes
+        self.cancelar = False
+
+    def run(self) -> None:
+        try:
+            img = rt.renderizar(self.malhas, self.camera, self.opcoes, andamento=self.andamento.emit,
+                                cancelado=lambda: self.cancelar)
+        except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
+            self.falhou.emit(str(e))
+            return
+        self.pronto.emit(img)
+
+
+class DialogoRenderizar(QDialog):
+    def __init__(self, pai, prismas, camera) -> None:
+        super().__init__(pai)
+        self.setObjectName("dialogoRenderizar")
+        self.setWindowTitle("Renderizar (ray tracing)")
+        self.prismas, self.camera_vista = list(prismas), camera
+        self.imagem: np.ndarray | None = None
+        self.trabalho: _Trabalho | None = None
+        col = QVBoxLayout(self)
+        form = QFormLayout()
+        self.preset = QComboBox()
+        self.preset.setObjectName("renderPreset")
+        for chave, p in rt.PRESETS.items():
+            self.preset.addItem(p.rotulo, chave)
+        self.preset.setToolTip("Estilo do render: luz, fundo e materiais (cada um feito por uma imagem de referência)")
+        self.tamanho = QComboBox()
+        self.tamanho.setObjectName("renderTamanho")
+        for rotulo, w, h in TAMANHOS:
+            self.tamanho.addItem(rotulo, (w, h))
+        self.tamanho.setCurrentIndex(1)
+        self.tamanho.setToolTip("Tamanho da imagem em pixels")
+        self.qualidade = QComboBox()
+        self.qualidade.setObjectName("renderQualidade")
+        for rotulo, spp, k in QUALIDADES:
+            self.qualidade.addItem(rotulo, (spp, k))
+        self.qualidade.setCurrentIndex(1)
+        self.qualidade.setToolTip("Amostras por pixel e superamostragem: mais qualidade, menos ruído e mais tempo")
+        form.addRow("Preset", self.preset)
+        form.addRow("Tamanho", self.tamanho)
+        form.addRow("Qualidade", self.qualidade)
+        col.addLayout(form)
+        self.previa = QLabel("A vista atual é renderizada com luz e sombras reais (pode levar alguns minutos).")
+        self.previa.setObjectName("renderPrevia")
+        self.previa.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.previa.setMinimumSize(480, 270)
+        col.addWidget(self.previa, 1)
+        self.barra = QProgressBar()
+        self.barra.setObjectName("renderAndamento")
+        self.barra.hide()
+        col.addWidget(self.barra)
+        botoes = QHBoxLayout()
+        botoes.addStretch(1)
+        self.b_render = QPushButton("Renderizar")
+        self.b_render.setObjectName("renderIniciar")
+        self.b_render.setToolTip("Renderiza a vista atual com o preset escolhido")
+        self.b_render.clicked.connect(self.iniciar)
+        self.b_cancelar = QPushButton("Cancelar")
+        self.b_cancelar.setObjectName("renderCancelar")
+        self.b_cancelar.setToolTip("Para o render na próxima passada")
+        self.b_cancelar.setEnabled(False)
+        self.b_cancelar.clicked.connect(self.cancelar)
+        self.b_salvar = QPushButton("Salvar PNG…")
+        self.b_salvar.setObjectName("renderSalvar")
+        self.b_salvar.setToolTip("Grava a imagem renderizada em PNG")
+        self.b_salvar.setEnabled(False)
+        self.b_salvar.clicked.connect(self.salvar)
+        for b in (self.b_render, self.b_cancelar, self.b_salvar):
+            botoes.addWidget(b)
+        col.addLayout(botoes)
+
+    def opcoes(self) -> rt.OpcoesRender:
+        w, h = self.tamanho.currentData()
+        spp, k = self.qualidade.currentData()
+        return rt.OpcoesRender(largura=w, altura=h, amostras=spp, passadas=8, preset=self.preset.currentData(),
+                               superamostragem=k)
+
+    def iniciar(self) -> None:
+        if self.trabalho is not None:
+            return
+        op = self.opcoes()
+        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas), camera_do_vtk(self.camera_vista, op.largura,
+                                                                                    op.altura), op)
+        self.trabalho.andamento.connect(self._andamento)
+        self.trabalho.pronto.connect(self._pronto)
+        self.trabalho.falhou.connect(self._falhou)
+        self.trabalho.finished.connect(self._terminou)
+        self.barra.setRange(0, op.passadas)
+        self.barra.setValue(0)
+        self.barra.show()
+        self.b_render.setEnabled(False)
+        self.b_cancelar.setEnabled(True)
+        self.trabalho.start()
+
+    def cancelar(self) -> None:
+        if self.trabalho is not None:
+            self.trabalho.cancelar = True
+
+    def _andamento(self, feitas: int, total: int) -> None:
+        self.barra.setRange(0, total)
+        self.barra.setValue(feitas)
+
+    def _pronto(self, img) -> None:
+        if img is None:
+            self.previa.setText("Render cancelado.")
+            return
+        self.imagem = np.ascontiguousarray(img)
+        h, w = self.imagem.shape[:2]
+        q = QImage(self.imagem.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+        self.previa.setPixmap(QPixmap.fromImage(q).scaled(self.previa.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                                          Qt.TransformationMode.SmoothTransformation))
+        self.b_salvar.setEnabled(True)
+
+    def _falhou(self, msg: str) -> None:
+        QMessageBox.warning(self, "Renderizar", f"O render falhou: {msg}")
+
+    def _terminou(self) -> None:
+        self.trabalho = None
+        self.barra.hide()
+        self.b_render.setEnabled(True)
+        self.b_cancelar.setEnabled(False)
+
+    def salvar(self, caminho: str | None = None) -> str | None:
+        if self.imagem is None:
+            return None
+        if not caminho:
+            caminho, _ = QFileDialog.getSaveFileName(self, "Salvar render", "render.png", "PNG (*.png)")
+        if not caminho:
+            return None
+        from PIL import Image
+        Image.fromarray(self.imagem).save(caminho)
+        return caminho
+
+    def closeEvent(self, ev) -> None:
+        if self.trabalho is not None:
+            self.trabalho.cancelar = True
+            self.trabalho.wait()
+        super().closeEvent(ev)

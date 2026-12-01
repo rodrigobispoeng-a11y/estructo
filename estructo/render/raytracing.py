@@ -434,8 +434,9 @@ def optix_funciona(preset_nome: str = "externo_branco", tempo: float = 300.0) ->
     if getattr(sys, "frozen", False):          # instalador (PyInstaller): o app.py atende o argumento da sonda
         cmd = [sys.executable, SONDA_OPTIX, preset_nome]
     else:
-        cmd = [sys.executable, "-c", "import sys; from estructo.render.raytracing import _sonda_optix; "
-               f"sys.exit(_sonda_optix({preset_nome!r}))"]
+        codigo = ("import sys; from estructo.render.raytracing import _sonda_optix; "
+                  f"sys.exit(_sonda_optix({preset_nome!r}))")
+        cmd = [sys.executable, "-c", codigo]
     try:
         r = subprocess.run(cmd, cwd=str(Path(__file__).resolve().parents[2]), capture_output=True, timeout=tempo,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)

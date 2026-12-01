@@ -272,6 +272,12 @@ class DialogoRenderizar(QDialog):
     def iniciar(self) -> None:
         if self.trabalho is not None:
             return
+        import importlib.util
+        if importlib.util.find_spec("mitsuba") is None or importlib.util.find_spec("drjit") is None:
+            # ambiente sem o Mitsuba (requirements.txt ainda não instalado neste computador)
+            self._falhou("O Mitsuba 3 não está instalado neste computador. Feche o Estructo e abra de novo pelo "
+                         "«Abrir Estructo», que instala as dependências novas.")
+            return
         op = self.opcoes()
         self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas), camera_do_vtk(self.camera_vista, op.largura,
                                                                                     op.altura), op)
@@ -279,7 +285,7 @@ class DialogoRenderizar(QDialog):
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.falhou.connect(self._falhou)
         self.trabalho.finished.connect(self._terminou)
-        self.barra.setRange(0, op.passadas)
+        self.barra.setRange(0, 1000)
         self.barra.setValue(0)
         self.barra.show()
         self.b_render.setEnabled(False)

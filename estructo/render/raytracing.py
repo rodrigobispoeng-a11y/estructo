@@ -368,8 +368,13 @@ def normal_com_forca(origem, destino, forca: float) -> Path:
 # --- Mitsuba -----------------------------------------------------------------------------------------------------
 def variante() -> str:
     """A variante do Mitsuba: a LLVM (vetorizada, todos os núcleos) se a biblioteca do LLVM existir, senão a escalar."""
+    import drjit as dr
     import mitsuba as mi
     for v in ("llvm_ad_rgb", "scalar_rgb"):
+        # o set_variant da LLVM passa mesmo sem a biblioteca na máquina (Windows sem LLVM instalado) e só falha no
+        # primeiro render: perguntar ao Dr.Jit se o motor LLVM existe antes de escolher
+        if v.startswith("llvm") and not dr.has_backend(dr.JitBackend.LLVM):
+            continue
         try:
             mi.set_variant(v)
             return v
@@ -564,6 +569,41 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
     return d
 
 
+# Memória: o Mitsuba (Dr.Jit, modo de frente de onda) cria de uma vez um caminho por amostra da passada, cerca de 45
+# bytes por amostra medidos no edifício-exemplo (01/12/2026). Full HD com superamostragem 2× e 32 amostras numa passada
+# são 265 milhões de caminhos, ~12 GB: o Windows mata o programa sem mensagem (queda do Eng. Rodrigo em 01/12/2026).
+# Cada passada fica com no máximo LIMITE_CAMINHOS (~0,75 GB); imagem maior que isso vai em faixas horizontais.
+LIMITE_CAMINHOS = 1 << 24
+AMOSTRAS_AOV = 4
+
+
+def plano_de_passadas(largura: int, altura: int, amostras: int, passadas: int,
+                      limite: int | None = None) -> tuple[int, int, list[tuple[int, int]]]:
+    """(amostras por passada, número de passadas, faixas (linha inicial, altura)) para que cada render do Mitsuba
+    tenha no máximo `limite` caminhos (pixels da faixa × amostras da passada). Mais passadas, nunca menos amostras:
+    o total de amostras por pixel fica igual ou maior que o pedido."""
+    limite = LIMITE_CAMINHOS if limite is None else limite
+    pixels = max(1, largura * altura)
+    por = max(1, math.ceil(max(1, amostras) / max(1, passadas)))
+    por = max(1, min(por, limite // pixels))
+    total = max(1, math.ceil(max(1, amostras) / por))
+    linhas = max(1, min(altura, limite // (max(1, largura) * por)))
+    faixas = [(y, min(linhas, altura - y)) for y in range(0, altura, linhas)]
+    return por, total, faixas
+
+
+def _cenas_em_faixas(mi, d: dict, faixas) -> list:
+    """Uma cena por faixa horizontal do filme (recorte do hdrfilm); uma faixa só = a imagem inteira."""
+    if len(faixas) == 1:
+        return [mi.load_dict(d)]
+    filme = d["sensor"]["film"]
+    cenas = []
+    for y, h in faixas:
+        f = dict(filme, crop_offset_x=0, crop_offset_y=int(y), crop_width=int(filme["width"]), crop_height=int(h))
+        cenas.append(mi.load_dict(dict(d, sensor=dict(d["sensor"], film=f))))
+    return cenas
+
+
 def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None, andamento=None,
                cancelado=None, hdr: bool = False):
     """Imagem RGB de 8 bits (H, W, 3), ou None se `cancelado()` ficou verdadeiro entre duas passadas.
@@ -572,17 +612,22 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
     import mitsuba as mi
     variante()
     pr = preset_ajustado(opcoes)
-    sc = mi.load_dict(cena(malhas, camera, opcoes, cache))
-    total = max(1, int(opcoes.passadas))
-    por_passada = max(1, math.ceil(opcoes.amostras / total))
+    d = cena(malhas, camera, opcoes, cache)
+    filme = d["sensor"]["film"]
+    largura, altura = int(filme["width"]), int(filme["height"])
+    por_passada, total, faixas = plano_de_passadas(largura, altura, opcoes.amostras, opcoes.passadas)
+    cenas = _cenas_em_faixas(mi, d, faixas)
     soma = None
     for k in range(total):
-        if cancelado is not None and cancelado():
-            return None
-        img = np.array(mi.render(sc, spp=por_passada, seed=k), dtype=np.float64)
+        partes = []
+        for i, sc in enumerate(cenas):
+            if cancelado is not None and cancelado():
+                return None
+            partes.append(np.array(mi.render(sc, spp=por_passada, seed=k), dtype=np.float64))
+            if andamento is not None:
+                andamento(k * len(cenas) + i + 1, total * len(cenas))
+        img = np.concatenate(partes, axis=0)
         soma = img if soma is None else soma + img
-        if andamento is not None:
-            andamento(k + 1, total)
     if hdr:
         return soma / total
     linhas = None
@@ -590,5 +635,7 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
         # passe de profundidade e normal (integrador aov) na mesma câmera, para o contorno das arestas
         d = cena(malhas, camera, opcoes, cache)
         d["integrator"] = {"type": "aov", "aovs": "dd:depth,nn:sh_normal"}
-        linhas = arestas(np.array(mi.render(mi.load_dict(d), spp=4), dtype=np.float64))
+        _, _, faixas_aov = plano_de_passadas(largura, altura, AMOSTRAS_AOV, 1)
+        linhas = arestas(np.concatenate([np.array(mi.render(sc, spp=AMOSTRAS_AOV), dtype=np.float64)
+                                         for sc in _cenas_em_faixas(mi, d, faixas_aov)], axis=0))
     return reduzir(revelar_preset(soma / total, pr, opcoes.exposicao, linhas), max(1, int(opcoes.superamostragem)))

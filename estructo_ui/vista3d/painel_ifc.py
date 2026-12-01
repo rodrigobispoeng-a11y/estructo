@@ -8,8 +8,19 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QSlider, QWidget)
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSlider,
+    QWidget,
+)
 
 from estructo.modelo.anotacoes import DESCRICAO_DISCIPLINA, DISCIPLINAS
 from estructo.modelo.modelos_ifc import COR_DISCIPLINA, ModeloIFC
@@ -24,6 +35,12 @@ def amostra(cor: str) -> QIcon:
     p = QPixmap(14, 14)
     p.fill(QColor(cor) if cor else QColor("#BBBBBB"))
     return QIcon(p)
+
+
+def _botao_sempre_ativo(barra: BarraAplicarCancelar) -> None:
+    """Diálogo de escolha (sem campos acompanhados): o botão principal responde já com os valores sugeridos."""
+    barra.botao_aplicar.setEnabled(True)
+    barra.motivo.setText("")
 
 
 class DialogoDisciplinaIFC(QDialog):
@@ -42,6 +59,7 @@ class DialogoDisciplinaIFC(QDialog):
         form.addRow("Disciplina", self.disciplina)
         barra = BarraAplicarCancelar()
         barra.botao_aplicar.setText("Carregar")
+        _botao_sempre_ativo(barra)         # 01/12/2026: sem campo acompanhado a barra nascia em «Nada alterado»
         barra.aplicar.connect(self.accept)
         barra.cancelar.connect(self.reject)
         form.addRow(barra)
@@ -107,6 +125,7 @@ class DialogoEstiloIFC(QDialog):
         form.addRow("", self.visivel)
         barra = BarraAplicarCancelar()
         barra.botao_aplicar.setText("OK")
+        _botao_sempre_ativo(barra)
         barra.aplicar.connect(self.accept)
         barra.cancelar.connect(self.reject)
         form.addRow(barra)

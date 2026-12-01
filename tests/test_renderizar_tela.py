@@ -89,6 +89,17 @@ def test_ferros_em_3d_renderiza_barras_coloridas_e_concreto_translucido(qtbot, m
     op_vista = {round(s.opacidade, 6) for s in solidos if s.tipo == cn.TIPO_HOSPEDEIRO and s.opacidade < 1}
     op_render = {round(m.material.opacidade, 6) for m in malhas if m.material is not None and m.material.opacidade < 1}
     assert op_vista == op_render
+    # corte vertical pelo meio do pilar: a face cortada do concreto translúcido sai com a cor do corte e a
+    # transparência da peça, para os ferros de dentro continuarem à vista (P39, Predator, 01/12/2026)
+    from estructo.cena3d import CaixaCorte
+    from estructo_ui.vista3d.renderizar import COR_CORTE_PADRAO
+    todos = np.concatenate([m.vertices for m in malhas])
+    lo, hi = todos.min(axis=0), todos.max(axis=0)
+    meio = float((lo[1] + hi[1]) / 2)
+    caixa = CaixaCorte(tuple(lo - 1.0), (float(hi[0]) + 1.0, meio, float(hi[2]) + 1.0))
+    faces = [m for m in malhas_dos_prismas(solidos, caixa)
+             if m.material is not None and tuple(m.material.cor) == tuple(_linear(COR_CORTE_PADRAO))]
+    assert faces and {round(m.material.opacidade, 6) for m in faces} & op_vista
     # sRGB → linear: 0,5 → ((0,5 + 0,055) / 1,055)^2,4 = 0,21404
     assert _linear((0.5, 0.0, 1.0)) == pytest.approx((0.21404, 0.0, 1.0), abs=1e-5)
     d = j.renderizar()

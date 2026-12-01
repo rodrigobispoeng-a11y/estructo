@@ -94,7 +94,7 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
             chave = ("papel", "concreto")
         grupos.setdefault(chave, []).append(p)
     saida = []
-    corte_v, corte_t, corte_n = [], [], 0
+    cortes: dict = {}             # opacidade da peça → (vértices, triângulos, contagem) da face cortada
     for (modo, valor), lista in grupos.items():
         ferro = modo == "cor" and valor.metalico > 0
         if planos:
@@ -109,9 +109,12 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
                 if not rc.dentro_da_caixa(v, planos):
                     v, t, tampa = rc.recortar(v, t, planos, com_tampa=True)
                     if cor_corte is not None and not ferro and tampa.any():
-                        corte_v.append(v)
-                        corte_t.append(t[tampa] + corte_n)
-                        corte_n += len(v)
+                        # a face cortada da peça translúcida segue a transparência dela (os ferros por trás
+                        # continuam à vista: P39 cortado na vertical, Predator, 01/12/2026)
+                        cv, ct, cn = cortes.setdefault(valor.opacidade if modo == "cor" else 1.0, ([], [], [0]))
+                        cv.append(v)
+                        ct.append(t[tampa] + cn[0])
+                        cn[0] += len(v)
                         t = t[~tampa]
                 if len(t):
                     vs.append(v)
@@ -128,9 +131,10 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
             saida.append(rt.MalhaRender(v, t, material=valor, aresta=a))
         else:
             saida.append(rt.MalhaRender(v, t, papel=valor, aresta=a))
-    if corte_t:
-        saida.append(rt.MalhaRender(np.concatenate(corte_v), np.concatenate(corte_t),
-                                    material=rt.Material(cor=_linear(cor_corte), rugosidade=0.9, especular=0.2),
+    for op, (cv, ct, _n) in sorted(cortes.items()):
+        saida.append(rt.MalhaRender(np.concatenate(cv), np.concatenate(ct),
+                                    material=rt.Material(cor=_linear(cor_corte), rugosidade=0.9, especular=0.2,
+                                                         opacidade=op),
                                     aresta=esp["corte"]))
     return saida
 

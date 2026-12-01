@@ -4,8 +4,8 @@ tracing»). Sem Qt e sem VTK.
 Motor: Mitsuba 3 (BSD-3-Clause, Wenzel Jakob et al., EPFL; dependência drjit, BSD-3-Clause), path tracing com o
 integrador `path` (Kajiya, «The Rendering Equation», SIGGRAPH 1986), céu físico com sol `sunsky` (modelo de Hosek e
 Wilkie, «An Analytic Model for Full Spectral Sky-Dome Radiance», ACM TOG 31(4), 2012) e material `principled`
-(Burley, «Physically-Based Shading at Disney», SIGGRAPH 2012). A variante LLVM (vetorizada) exige a biblioteca do LLVM
-na máquina; sem ela usa a escalar, mais lenta.
+(Burley, «Physically-Based Shading at Disney», SIGGRAPH 2012). Com placa NVIDIA, a variante CUDA (OptiX) e o removedor de
+ruído do OptiX; sem ela, a LLVM (vetorizada), que exige a biblioteca do LLVM na máquina; sem LLVM, a escalar, mais lenta.
 
 A imagem sai em passadas (cada uma com a sua semente): a média das passadas é a imagem com o total de amostras, o que
 permite mostrar o andamento e cancelar entre uma passada e outra. Depois, exposição automática e o tone mapping ACES na
@@ -170,6 +170,8 @@ class OpcoesRender:
     luz_dourada: float | None = None        # 0 = luz branca; 1 = fim de tarde (golden hour)
     azul_sombra: float = 1.0                # multiplica o céu frio que azula a sombra
     relevo: float = 1.0                     # multiplica a profundidade do relevo (bump) do concreto e do piso
+    motor: str = "auto"                     # MOTORES: "auto" | "gpu" | "cpu"
+    remover_ruido: bool = True              # denoiser do OptiX (só com a placa NVIDIA; no processador é ignorado)
 
 
 # --- geometria ---------------------------------------------------------------------------------------------------
@@ -366,21 +368,129 @@ def normal_com_forca(origem, destino, forca: float) -> Path:
 
 
 # --- Mitsuba -----------------------------------------------------------------------------------------------------
-def variante() -> str:
-    """A variante do Mitsuba: a LLVM (vetorizada, todos os núcleos) se a biblioteca do LLVM existir, senão a escalar."""
+# Motores (Eng. Rodrigo, 01/12/2026, cartão «Os dois, NVIDIA primeiro»): a placa NVIDIA pela variante CUDA do Mitsuba,
+# que traça os raios no OptiX (NVIDIA, vem com o driver da placa: nada a mais no instalador); sem placa NVIDIA, a LLVM
+# (vetorizada, todos os núcleos do processador); sem a biblioteca do LLVM, a escalar (um núcleo, lenta).
+MOTORES = {"auto": "Automático (placa NVIDIA se houver)", "gpu": "Placa de vídeo NVIDIA", "cpu": "Processador"}
+NOMES_VARIANTE = {"cuda_ad_rgb": "placa de vídeo NVIDIA (OptiX)", "llvm_ad_rgb": "processador (todos os núcleos)",
+                  "scalar_rgb": "processador (um núcleo, lento)"}
+
+
+def variantes_candidatas(motor: str = "auto") -> tuple[str, ...]:
+    """A ordem de tentativa das variantes: «gpu» e «auto» começam pela placa NVIDIA; «cpu» nunca usa a placa. Pedir a
+    placa numa máquina sem NVIDIA cai no processador (o render sai do mesmo jeito, só mais lento)."""
+    cpu = ("llvm_ad_rgb", "scalar_rgb")
+    return cpu if motor == "cpu" else ("cuda_ad_rgb",) + cpu
+
+
+def _backend_existe(v: str) -> bool:
+    """O set_variant da CUDA e da LLVM passa mesmo sem o motor na máquina (sem placa NVIDIA, sem LLVM instalado no
+    Windows) e só falha no primeiro render: perguntar ao Dr.Jit se o motor existe antes de escolher."""
     import drjit as dr
+    if v.startswith("cuda"):
+        return bool(dr.has_backend(dr.JitBackend.CUDA))
+    if v.startswith("llvm"):
+        return bool(dr.has_backend(dr.JitBackend.LLVM))
+    return True
+
+
+def escolher_variante(motor: str = "auto") -> str:
+    """A variante que `variante(motor)` vai usar, sem trocar a do Mitsuba (para a tela mostrar o motor)."""
     import mitsuba as mi
-    for v in ("llvm_ad_rgb", "scalar_rgb"):
-        # o set_variant da LLVM passa mesmo sem a biblioteca na máquina (Windows sem LLVM instalado) e só falha no
-        # primeiro render: perguntar ao Dr.Jit se o motor LLVM existe antes de escolher
-        if v.startswith("llvm") and not dr.has_backend(dr.JitBackend.LLVM):
+    existentes = set(mi.variants())
+    for v in variantes_candidatas(motor):
+        if v in existentes and _backend_existe(v):
+            return v
+    raise RuntimeError("Mitsuba sem variante RGB disponível")
+
+
+# Sonda do OptiX: com driver da NVIDIA antigo o compilador do OptiX (dentro do driver) não compila os núcleos do Dr.Jit
+# 1.5 («unimplemented PTX intrinsics») e o Dr.Jit encerra o processo sem exceção (Predator, RTX 3070, driver 546.01,
+# 01/12/2026). Por isso a placa só é usada depois de um render pequeno do mesmo preset, com o removedor de ruído,
+# rodar num processo à parte; o resultado fica guardado até o programa fechar.
+SONDA_OPTIX = "--estructo-sondar-optix"
+_SONDAS: dict = {}
+
+
+def _sonda_optix(preset_nome: str = "externo_branco") -> int:
+    """Roda no processo filho: render 8 × 8 do preset na variante CUDA e o removedor de ruído. 0 = funcionou."""
+    import mitsuba as mi
+    mi.set_variant("cuda_ad_rgb")
+    tri = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
+    cam = CameraRender(posicao=(3.0, -4.0, 3.0), alvo=(0.3, 0.3, 0.3))
+    op = OpcoesRender(largura=8, altura=8, amostras=2, passadas=1, preset=preset_nome, motor="gpu",
+                      remover_ruido=True)
+    img = renderizar([MalhaRender(tri, np.array([[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]))], cam, op,
+                     _sem_sonda=True)
+    return 0 if img is not None and img.shape == (8, 8, 3) else 1
+
+
+def optix_funciona(preset_nome: str = "externo_branco", tempo: float = 300.0) -> bool:
+    """Verdadeiro se a sonda do OptiX rodou sem erro num processo à parte (guardado por preset)."""
+    import subprocess
+    import sys
+    if preset_nome in _SONDAS:
+        return _SONDAS[preset_nome]
+    if getattr(sys, "frozen", False):          # instalador (PyInstaller): o app.py atende o argumento da sonda
+        cmd = [sys.executable, SONDA_OPTIX, preset_nome]
+    else:
+        codigo = ("import sys; from estructo.render.raytracing import _sonda_optix; "
+                  f"sys.exit(_sonda_optix({preset_nome!r}))")
+        cmd = [sys.executable, "-c", codigo]
+    try:
+        r = subprocess.run(cmd, cwd=str(Path(__file__).resolve().parents[2]), capture_output=True, timeout=tempo,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+        ok = r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    _SONDAS[preset_nome] = ok
+    return ok
+
+
+def variante(motor: str = "auto", preset_nome: str | None = None) -> str:
+    """Escolhe e ativa a variante do Mitsuba: placa NVIDIA (CUDA/OptiX), senão LLVM, senão a escalar. Com
+    `preset_nome`, a placa só entra se a sonda do OptiX daquele preset funcionar."""
+    import mitsuba as mi
+    for v in variantes_candidatas(motor):
+        if not _backend_existe(v):
+            continue
+        if v.startswith("cuda") and preset_nome is not None and not optix_funciona(preset_nome):
             continue
         try:
             mi.set_variant(v)
             return v
-        except Exception:                      # noqa: BLE001 — sem LLVM na máquina
+        except Exception:                      # noqa: BLE001 — variante sem suporte nesta máquina
             continue
     raise RuntimeError("Mitsuba sem variante RGB disponível")
+
+
+def ha_placa_nvidia() -> bool:
+    """Verdadeiro se o Dr.Jit acha o motor CUDA (placa NVIDIA com driver)."""
+    try:
+        return _backend_existe("cuda_ad_rgb")
+    except Exception:                          # noqa: BLE001 — sem Mitsuba/Dr.Jit
+        return False
+
+
+# Removedor de ruído: o denoiser do OptiX (NVIDIA, rede neural treinada para path tracing; Chaitanya et al.,
+# «Interactive Reconstruction of Monte Carlo Image Sequences using a Recurrent Denoising Autoencoder», ACM TOG 36(4),
+# 2017), pela classe mi.OptixDenoiser do Mitsuba. Só roda na variante CUDA. Usa como guias o albedo e a normal da
+# superfície (passe AOV), que preservam as arestas e a textura do concreto; a normal vai no referencial da câmera.
+def remover_ruido(rgba, guias, para_camera) -> np.ndarray:
+    """A imagem linear (H, W, 4) sem o ruído do path tracing. `guias` (H, W, 6): albedo (3) e normal no mundo (3);
+    `para_camera`: a transformação mundo → câmera (inversa do to_world do sensor). O alfa passa sem mudança."""
+    import mitsuba as mi
+    img = np.ascontiguousarray(np.asarray(rgba, dtype=np.float32))
+    g = np.asarray(guias, dtype=np.float32)
+    h, w = img.shape[:2]
+    den = mi.OptixDenoiser(input_size=mi.ScalarVector2u(w, h), albedo=True, normals=True, temporal=False)
+    saida = den(mi.TensorXf(np.ascontiguousarray(img[..., :3])),
+                albedo=mi.TensorXf(np.ascontiguousarray(g[..., 0:3])),
+                normals=mi.TensorXf(np.ascontiguousarray(g[..., 3:6])), to_sensor=para_camera)
+    out = img.copy()
+    # a rede às vezes devolve valor negativo ou NaN num pixel isolado de borda (pontos pretos no Predator, 01/12/2026)
+    out[..., :3] = np.maximum(np.nan_to_num(np.asarray(saida, dtype=np.float32)[..., :3], nan=0.0), 0.0)
+    return out
 
 
 def _malha_mi(nome, v, t, uv=None, n=None):
@@ -388,12 +498,15 @@ def _malha_mi(nome, v, t, uv=None, n=None):
     m = mi.Mesh(nome, vertex_count=len(v), face_count=len(t), has_vertex_normals=n is not None,
                 has_vertex_texcoords=uv is not None)
     p = mi.traverse(m)
-    p["vertex_positions"] = mi.Float(np.ascontiguousarray(v, dtype=np.float32).ravel())
-    p["faces"] = mi.UInt32(np.ascontiguousarray(t, dtype=np.uint32).ravel())
+    # o tipo do próprio parâmetro: na variante escalar o mi.Float é um float do Python (não aceita vetor) e o buffer
+    # é drjit.scalar.ArrayXf; nas vetorizadas, o Float do motor (queda no Windows sem LLVM, 01/12/2026)
+    real, inteiro = type(p["vertex_positions"]), type(p["faces"])
+    p["vertex_positions"] = real(np.ascontiguousarray(v, dtype=np.float32).ravel())
+    p["faces"] = inteiro(np.ascontiguousarray(t, dtype=np.uint32).ravel())
     if uv is not None:
-        p["vertex_texcoords"] = mi.Float(np.ascontiguousarray(uv, dtype=np.float32).ravel())
+        p["vertex_texcoords"] = real(np.ascontiguousarray(uv, dtype=np.float32).ravel())
     if n is not None:
-        p["vertex_normals"] = mi.Float(np.ascontiguousarray(n, dtype=np.float32).ravel())
+        p["vertex_normals"] = real(np.ascontiguousarray(n, dtype=np.float32).ravel())
     p.update()
     return m
 
@@ -574,7 +687,7 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
 # são 265 milhões de caminhos, ~12 GB: o Windows mata o programa sem mensagem (queda do Eng. Rodrigo em 01/12/2026).
 # Cada passada fica com no máximo LIMITE_CAMINHOS (~0,75 GB); imagem maior que isso vai em faixas horizontais.
 LIMITE_CAMINHOS = 1 << 24
-AMOSTRAS_AOV = 4
+AMOSTRAS_GUIAS = 32            # albedo e normal do removedor de ruído (o passe AOV é barato: sem rebatimentos)
 
 
 def plano_de_passadas(largura: int, altura: int, amostras: int, passadas: int,
@@ -605,14 +718,29 @@ def _cenas_em_faixas(mi, d: dict, faixas) -> list:
 
 
 def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None, andamento=None,
-               cancelado=None, hdr: bool = False):
+               cancelado=None, hdr: bool = False, informar=None, _sem_sonda: bool = False,
+               variante_pronta: str | None = None):
     """Imagem RGB de 8 bits (H, W, 3), ou None se `cancelado()` ficou verdadeiro entre duas passadas.
-    `andamento(feitas, total)` é chamado depois de cada passada. Com `hdr`, devolve a imagem linear RGBA do filme
+    `andamento(feitas, total)` é chamado depois de cada passada; `informar(variante)` diz o motor escolhido. Com `hdr`, devolve a imagem linear RGBA do filme
     (antes da exposição, da curva e do fundo), na resolução renderizada."""
     import mitsuba as mi
-    variante()
+    # `variante_pronta`: a tela já escolheu e ativou a variante na linha principal (o primeiro import do Dr.Jit numa
+    # linha secundária, junto do gancho de import do shiboken, derrubou o Estructo sem mensagem no Predator em
+    # 01/12/2026: «Fatal Python error: Aborted» no import do drjit dentro do QThread)
+    if variante_pronta is not None:
+        usada = variante_pronta
+    else:
+        usada = mi.variant() if _sem_sonda else variante(opcoes.motor, opcoes.preset)
+    if informar is not None:
+        informar(usada)
     pr = preset_ajustado(opcoes)
+    tirar_ruido = opcoes.remover_ruido and usada.startswith("cuda")
     d = cena(malhas, camera, opcoes, cache)
+    if tirar_ruido:
+        # o filtro tenda espalha cada amostra nos pixels vizinhos e deixa o ruído correlacionado entre pixels, que o
+        # removedor (treinado com ruído independente por pixel) quase não tira: medido no Predator em 01/12/2026, só
+        # 18 % menos erro. Com o removedor, filtro caixa (cada amostra no seu pixel), como recomenda o Mitsuba.
+        d["sensor"]["film"]["rfilter"] = {"type": "box"}
     filme = d["sensor"]["film"]
     largura, altura = int(filme["width"]), int(filme["height"])
     por_passada, total, faixas = plano_de_passadas(largura, altura, opcoes.amostras, opcoes.passadas)
@@ -628,14 +756,32 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
                 andamento(k * len(cenas) + i + 1, total * len(cenas))
         img = np.concatenate(partes, axis=0)
         soma = img if soma is None else soma + img
+    media = soma / total
+    if tirar_ruido:
+        # guias do removedor de ruído: albedo e normal (integrador aov) na mesma câmera, com amostras bastantes para
+        # que a textura do concreto chegue limpa (guia granulada faz o removedor guardar o granulado como detalhe)
+        d = cena(malhas, camera, opcoes, cache)
+        d["integrator"] = {"type": "aov", "aovs": "al:albedo,nn:sh_normal"}
+        d["sensor"]["film"]["rfilter"] = {"type": "box"}
+        _, _, faixas_aov = plano_de_passadas(largura, altura, AMOSTRAS_GUIAS, 1)
+        cenas_aov = _cenas_em_faixas(mi, d, faixas_aov)
+        guias = np.concatenate([np.array(mi.render(sc, spp=AMOSTRAS_GUIAS), dtype=np.float64) for sc in cenas_aov],
+                               axis=0)
+        para_camera = cenas_aov[0].sensors()[0].world_transform().inverse()
+        media = remover_ruido(media, guias, para_camera).astype(np.float64)
     if hdr:
-        return soma / total
+        return media
     linhas = None
     if pr.contorno > 0:
-        # passe de profundidade e normal (integrador aov) na mesma câmera, para o contorno das arestas
+        # passe de profundidade e normal (integrador aov) na mesma câmera, para o contorno das arestas: uma amostra
+        # no centro de cada pixel (amostrador estratificado sem sorteio) e filtro caixa. Com 4 amostras sorteadas, a
+        # profundidade média de cada pixel tinha ruído e o laplaciano dela marcava pontos pretos de «degrau» pela laje
+        # vista de raspão (laje do topo no Rascunho, Predator, 01/12/2026)
         d = cena(malhas, camera, opcoes, cache)
         d["integrator"] = {"type": "aov", "aovs": "dd:depth,nn:sh_normal"}
-        _, _, faixas_aov = plano_de_passadas(largura, altura, AMOSTRAS_AOV, 1)
-        linhas = arestas(np.concatenate([np.array(mi.render(sc, spp=AMOSTRAS_AOV), dtype=np.float64)
+        d["sensor"]["film"]["rfilter"] = {"type": "box"}
+        d["sensor"]["sampler"] = {"type": "stratified", "sample_count": 1, "jitter": False}
+        _, _, faixas_aov = plano_de_passadas(largura, altura, 1, 1)
+        linhas = arestas(np.concatenate([np.array(mi.render(sc, spp=1), dtype=np.float64)
                                          for sc in _cenas_em_faixas(mi, d, faixas_aov)], axis=0))
-    return reduzir(revelar_preset(soma / total, pr, opcoes.exposicao, linhas), max(1, int(opcoes.superamostragem)))
+    return reduzir(revelar_preset(media, pr, opcoes.exposicao, linhas), max(1, int(opcoes.superamostragem)))

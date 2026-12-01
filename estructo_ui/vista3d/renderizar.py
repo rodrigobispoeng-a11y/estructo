@@ -8,8 +8,9 @@ import math
 import numpy as np
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QAction, QImage, QPixmap
-from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QGroupBox, QHBoxLayout, QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider,
+                               QVBoxLayout, QWidget)
 
 from estructo.render import raytracing as rt
 
@@ -102,16 +103,18 @@ class _Trabalho(QThread):
     andamento = Signal(int, int)
     pronto = Signal(object)          # np.ndarray (H, W, 3) ou None (cancelado)
     falhou = Signal(str)
+    motor_usado = Signal(str)        # a variante do Mitsuba que rodou
 
-    def __init__(self, malhas, camera, opcoes) -> None:
+    def __init__(self, malhas, camera, opcoes, variante: str | None = None) -> None:
         super().__init__()
-        self.malhas, self.camera, self.opcoes = malhas, camera, opcoes
+        self.malhas, self.camera, self.opcoes, self.variante = malhas, camera, opcoes, variante
         self.cancelar = False
 
     def run(self) -> None:
         try:
             img = rt.renderizar(self.malhas, self.camera, self.opcoes, andamento=self.andamento.emit,
-                                cancelado=lambda: self.cancelar)
+                                cancelado=lambda: self.cancelar, informar=self.motor_usado.emit,
+                                variante_pronta=self.variante)
         except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
             self.falhou.emit(str(e))
             return
@@ -148,9 +151,27 @@ class DialogoRenderizar(QDialog):
             self.qualidade.addItem(rotulo, (spp, k))
         self.qualidade.setCurrentIndex(1)
         self.qualidade.setToolTip("Amostras por pixel e superamostragem: mais qualidade, menos ruído e mais tempo")
+        # motor (Eng. Rodrigo, 01/12: «Os dois, NVIDIA primeiro»): placa NVIDIA (OptiX) se houver, senão o processador
+        self.motor = QComboBox()
+        self.motor.setObjectName("renderMotor")
+        for chave, rotulo in rt.MOTORES.items():
+            self.motor.addItem(rotulo, chave)
+        self.motor.setToolTip("Onde o render roda: a placa NVIDIA é muitas vezes mais rápida que o processador")
+        self.ruido = QCheckBox("Remover ruído (OptiX, placa NVIDIA)")
+        self.ruido.setObjectName("renderRemoverRuido")
+        self.ruido.setChecked(True)
+        self.ruido.setToolTip("Limpa o granulado do ray tracing com o removedor de ruído da NVIDIA, guiado pela cor e "
+                              "pela normal das superfícies (só com a placa NVIDIA)")
+        self.rotulo_motor = QLabel()
+        self.rotulo_motor.setObjectName("renderMotorUsado")
+        self.motor.currentIndexChanged.connect(lambda _i: self._atualizar_motor())
         form.addRow("Preset", self.preset)
         form.addRow("Tamanho", self.tamanho)
         form.addRow("Qualidade", self.qualidade)
+        form.addRow("Motor", self.motor)
+        form.addRow("", self.ruido)
+        form.addRow("", self.rotulo_motor)
+        self._atualizar_motor()
         col.addLayout(form)
         caixa = QGroupBox("Luz e efeitos")
         caixa.setObjectName("renderAjustes")
@@ -255,6 +276,34 @@ class DialogoRenderizar(QDialog):
         deslizante.setValue(i)
         deslizante.blockSignals(False)
 
+    def _atualizar_motor(self) -> None:
+        """Mostra em que motor o render vai rodar; o removedor de ruído só fica ativo com a placa NVIDIA."""
+        try:
+            v = rt.escolher_variante(self.motor.currentData())
+        except Exception:                      # noqa: BLE001 — sem Mitsuba neste computador
+            v = None
+        gpu = bool(v and v.startswith("cuda"))
+        self.ruido.setEnabled(gpu)
+        if v is None:
+            self.rotulo_motor.setText("Mitsuba 3 não instalado")
+        elif self.motor.currentData() == "gpu" and not gpu:
+            self.rotulo_motor.setText(f"Sem placa NVIDIA: roda no {rt.NOMES_VARIANTE.get(v, v)}")
+        else:
+            # sem a placa (Eng. Rodrigo, 01/12: «Processador, com aviso do tempo»)
+            self.rotulo_motor.setText(f"Roda na {rt.NOMES_VARIANTE[v]}" if gpu
+                                      else f"Roda no {rt.NOMES_VARIANTE.get(v, v)}: lento, a qualidade Boa pode "
+                                           "levar mais de uma hora (use o Rascunho)")
+
+    def _motor_usado(self, v: str) -> None:
+        """Depois de escolher o motor: avisa se a placa NVIDIA existe mas o OptiX não rodou (driver antigo)."""
+        if not v.startswith("cuda") and self.motor.currentData() != "cpu" and rt.ha_placa_nvidia():
+            self.rotulo_motor.setText(f"A placa NVIDIA não rodou o OptiX (atualize o driver da NVIDIA): rodou no "
+                                      f"{rt.NOMES_VARIANTE.get(v, v)}")
+        elif v.startswith("cuda"):
+            self.rotulo_motor.setText(f"Rodou na {rt.NOMES_VARIANTE[v]}")
+        else:
+            self.rotulo_motor.setText(f"Rodou no {rt.NOMES_VARIANTE.get(v, v)}")
+
     def valores_do_preset(self) -> None:
         for chave, v in valores_do_preset(self.preset.currentData()).items():
             self.ajustes[chave].setValue(v)
@@ -267,7 +316,8 @@ class DialogoRenderizar(QDialog):
         if not self._luz_dourada_mexida:
             a["luz_dourada"] = None        # a cor do preset exata (a escala branca–dourada só a aproxima)
         return rt.OpcoesRender(largura=w, altura=h, amostras=spp, passadas=8, preset=self.preset.currentData(),
-                               superamostragem=k, **a)
+                               superamostragem=k, motor=self.motor.currentData(),
+                               remover_ruido=self.ruido.isChecked() and self.ruido.isEnabled(), **a)
 
     def iniciar(self) -> None:
         if self.trabalho is not None:
@@ -279,11 +329,22 @@ class DialogoRenderizar(QDialog):
                          "«Abrir Estructo», que instala as dependências novas.")
             return
         op = self.opcoes()
+        # o Mitsuba e o Dr.Jit são carregados e a variante é ativada AQUI, na linha da tela: o primeiro import do
+        # Dr.Jit dentro do QThread derrubou o Estructo sem mensagem (queda nativa no Predator, 01/12/2026). Na
+        # primeira vez, a placa NVIDIA é testada num processo à parte (alguns segundos)
+        self.previa.setText("Preparando o motor do render…")
+        QApplication.processEvents()
+        try:
+            v = rt.variante(op.motor, op.preset)
+        except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
+            self._falhou(str(e))
+            return
         self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas), camera_do_vtk(self.camera_vista, op.largura,
-                                                                                    op.altura), op)
+                                                                                    op.altura), op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.falhou.connect(self._falhou)
+        self.trabalho.motor_usado.connect(self._motor_usado)
         self.trabalho.finished.connect(self._terminou)
         self.barra.setRange(0, 1000)
         self.barra.setValue(0)

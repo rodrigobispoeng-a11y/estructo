@@ -182,3 +182,19 @@ def test_sem_mitsuba_avisa_e_nao_renderiza(janela, monkeypatch):
     monkeypatch.setattr(importlib.util, "find_spec", lambda n, *a: None if n == "mitsuba" else real(n, *a))
     d.iniciar()
     assert d.trabalho is None and len(avisos) == 1 and "Abrir Estructo" in avisos[0]
+
+
+def test_variante_ativada_na_linha_da_tela(janela, qtbot, monkeypatch):
+    # o primeiro import do Dr.Jit num QThread derrubou o Estructo (queda nativa no Predator, 01/12/2026): a variante é
+    # escolhida e ativada na linha principal, e o trabalho em segundo plano só renderiza
+    import threading
+
+    from estructo.render import raytracing as rt
+    linhas = []
+    real = rt.variante
+    monkeypatch.setattr(rt, "variante", lambda *a, **k: (linhas.append(threading.current_thread()), real("cpu"))[1])
+    d = janela.renderizar()
+    monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=16, altura=16, amostras=1, passadas=1))
+    d.iniciar()
+    qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
+    assert linhas == [threading.main_thread()] and d.imagem is not None

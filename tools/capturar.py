@@ -1759,6 +1759,16 @@ def main() -> None:
     from estructo_ui.janelas.insercao import JanelaInsercao
     JanelaInsercao.exec = lambda self: 1          # MOD-17: nas capturas a janela de inserção aceita os valores lembrados
     tela = criar(nome)
+    estilo_3d = os.environ.get("ESTRUCTO_3D_ESTILO")      # 30/11/2026: «bim» liga o estilo Detalhe BIM da janela 3D
+    if estilo_3d and hasattr(tela, "estilo") and hasattr(tela.estilo, "findData"):
+        tela.estilo.setCurrentIndex(tela.estilo.findData(estilo_3d))
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")           # "x,y,z;dx,dy,dz": câmera perto de um ponto
+        if alvo:
+            from dataclasses import replace as _rep
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
     tela.show()
     for _ in range(5):
         app.processEvents()

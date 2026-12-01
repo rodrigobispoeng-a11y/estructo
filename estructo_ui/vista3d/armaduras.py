@@ -27,6 +27,18 @@ from estructo_ui.vista3d.widget import Vista3D
 
 COR_CONCRETO_ESCURO = (0.30, 0.32, 0.35)     # 27/11/2026: concreto no fundo escuro (o cinza claro virava névoa)
 COR_SELECAO_ESCURO = (1.0, 1.0, 1.0)          # seleção no fundo escuro: branca, longe de todas as cores das bitolas
+# estilo «Detalhe BIM» (Eng. Rodrigo, 30/11/2026, imagens de BIM de referência): ferros em cores vivas pela função,
+# concreto claro frio, translúcido ou opaco peça a peça, e sombra no chão pelo sol. O estilo «Padrão» continua o de antes.
+ESTILOS = (("padrao", "Padrão"), ("bim", "Detalhe BIM"))
+COR_LONGITUDINAL_BIM = (0.86, 0.24, 0.22)      # vermelho vivo
+COR_ESTRIBO_BIM = (0.00, 0.56, 0.58)           # verde-azulado
+COR_CONCRETO_BIM = (0.86, 0.89, 0.92)          # concreto translúcido: cinza-claro frio
+COR_CONCRETO_OPACO_BIM = (0.80, 0.81, 0.82)    # peça opaca: cinza-concreto claro
+COR_SOMBRA_BIM = (0.74, 0.75, 0.77)            # sombra das peças opacas e dos ferros sobre o fundo branco
+COR_SOMBRA_TRANSLUCIDA_BIM = (0.90, 0.91, 0.92)    # sombra do concreto translúcido: mais clara (passa luz)
+# chão da sombra: na cota mais baixa quando há fundação (ela se apoia no terreno); sem fundação (viga, laje, pilar
+# solto) o elemento fica no ar, 0,50 m acima do chão, para a sombra não cair dentro dele (hipótese de aparência)
+FOLGA_CHAO_BIM = 0.50
 
 CLASSES = (("", "Todas as classes"), ("C1", "C1 Interpenetração"), ("C2", "C2 Espaçamento"),
            ("C3", "C3 Cobrimento"), ("C4", "C4 Concretagem"), ("C5", "C5 Fora do concreto"),
@@ -152,6 +164,8 @@ class JanelaArmaduras3D(QWidget):
             m = cn.solidos((), (), [item])[0]
             solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))
         self.vista.cena.carregar_solidos(solidos)
+        if hasattr(self.vista.renderer, "definir_sombra"):
+            self.vista.renderer.definir_sombra(self.camadas_da_sombra(solidos) if self.detalhe_bim() else ())
         elementos = sorted({b.elemento for b in self.sessao.barras if b.elemento})
         atual = self.filtro_elemento.currentData()
         self.filtro_elemento.blockSignals(True)
@@ -220,13 +234,18 @@ class JanelaArmaduras3D(QWidget):
         self._carregar()
 
     def _cor_mudou(self, _i=None) -> None:
-        self.fundo_escuro.setChecked(self.cor.currentData() == "bitola")
+        # no Detalhe BIM o fundo fica claro (o estilo é o fundo branco da referência)
+        self.fundo_escuro.setChecked(self.cor.currentData() == "bitola" and not self.detalhe_bim())
         self._carregar()
 
     def _painel_visualizacao(self) -> QWidget:
         caixa = QGroupBox("Visualização")
         caixa.setObjectName("visualizacaoArmaduras3d")
-        g = QGridLayout(caixa)
+        externo = QVBoxLayout(caixa)
+        topo = QGridLayout()                  # estilo e peças opacas, acima do resto
+        g = QGridLayout()
+        externo.addLayout(topo)
+        externo.addLayout(g)
         g.addWidget(QLabel("Modo"), 0, 0)
         self.modo = QComboBox()
         self.modo.setObjectName("modoVista3d")
@@ -245,6 +264,15 @@ class JanelaArmaduras3D(QWidget):
         g.addWidget(self.escolha_no, 1, 1, 1, 2)
         if not self.nos:
             self.modo.model().item(2).setEnabled(False)
+        rotulo_estilo = QLabel("Estilo")
+        self.estilo = QComboBox()
+        self.estilo.setObjectName("estiloVista3d")
+        for chave, texto in ESTILOS:
+            self.estilo.addItem(texto, chave)
+        self.estilo.setToolTip("Estilo: Padrão (o de sempre) ou Detalhe BIM (fundo branco, ferros em cores vivas pela "
+                               "função, concreto translúcido ou opaco peça a peça e sombra no chão). Volta a qualquer "
+                               "momento.")
+        self.estilo.currentIndexChanged.connect(self._estilo_mudou)
         g.addWidget(QLabel("Cor"), 2, 0)
         self.cor = QComboBox()
         self.cor.setObjectName("corVista3d")
@@ -252,6 +280,9 @@ class JanelaArmaduras3D(QWidget):
         self.cor.addItem("Por bitola", "bitola")
         self.cor.currentIndexChanged.connect(self._cor_mudou)
         g.addWidget(self.cor, 2, 1, 1, 2)
+        self.cor.insertItem(1, "Pela função", "funcao")
+        self.cor.setItemData(1, "Longitudinal em vermelho, estribos e transversais em verde-azulado",
+                             Qt.ItemDataRole.ToolTipRole)
         self.legenda = QLabel("")
         self.legenda.setObjectName("legendaBitolas")
         self.legenda.setWordWrap(True)
@@ -263,6 +294,28 @@ class JanelaArmaduras3D(QWidget):
         self.fundo_escuro.setObjectName("fundoEscuroVista3d")
         self.fundo_escuro.toggled.connect(self._fundo_mudou)
         g.addWidget(self.fundo_escuro, 3, 2)
+        # o estilo fica na primeira linha da grade, acima do modo
+        topo.addWidget(rotulo_estilo, 0, 0)
+        topo.addWidget(self.estilo, 0, 1)
+        topo.setColumnStretch(1, 1)
+        # Detalhe BIM: cada peça de concreto translúcida ou opaca (fundações opacas de início, como na referência)
+        self.opacas = QListWidget()
+        self.opacas.setObjectName("pecasOpacas3d")
+        self.opacas.setToolTip("Peças de concreto opacas no estilo Detalhe BIM (as outras ficam translúcidas, com a "
+                               "opacidade da barra do concreto)")
+        for h in self.sessao.hospedeiros:
+            item = QListWidgetItem(h.id)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if getattr(h, "papel", "") == "fundacao"
+                               else Qt.CheckState.Unchecked)
+            self.opacas.addItem(item)
+        self.opacas.itemChanged.connect(lambda _i: self._carregar())
+        self.opacas.setMaximumHeight(90)
+        self.rotulo_opacas = QLabel("Peças opacas")
+        topo.addWidget(self.rotulo_opacas, 1, 0)
+        topo.addWidget(self.opacas, 1, 1)
+        self.rotulo_opacas.setVisible(False)
+        self.opacas.setVisible(False)
         # visível e transparência por grupo
         self.grupos_vista: dict[str, tuple[QCheckBox, QSlider]] = {}
         tem_ativa = any(b.uso == "cordoalha" for b in self.sessao.barras) or bool(self.pecas)
@@ -403,12 +456,23 @@ class JanelaArmaduras3D(QWidget):
                 continue
             if not self._visivel("passiva"):
                 continue
-            saida.append(replace(x, cor=cn.cor_da_bitola(b.bitola) if por_bitola else cn.COR_ACO, opacidade=op_p))
+            saida.append(replace(x, cor=self._cor_da_barra(b), opacidade=op_p))
         if self._visivel("concreto"):
             op_c = self._opacidade("concreto", cn.OPACIDADE_HOSPEDEIRO)
             escuro = self.fundo_escuro.isChecked()
-            saida += [replace(x, opacidade=op_c, **({"cor": COR_CONCRETO_ESCURO} if escuro and x.cor == cn.COR_HOSPEDEIRO
-                                                   else {})) for x in cn.solidos((), self.sessao.hospedeiros)]
+            if self.detalhe_bim():
+                opacas = self.pecas_opacas()
+                for h, x in zip(self.sessao.hospedeiros, cn.solidos((), self.sessao.hospedeiros)):
+                    if x.cor != cn.COR_HOSPEDEIRO:                  # enchimento e pré-moldado: cor e opacidade próprias
+                        saida.append(x)
+                    elif h.id in opacas:
+                        saida.append(replace(x, opacidade=1.0, cor=COR_CONCRETO_OPACO_BIM))
+                    else:
+                        saida.append(replace(x, opacidade=min(op_c, 0.999), cor=COR_CONCRETO_BIM))
+            else:
+                saida += [replace(x, opacidade=op_c, **({"cor": COR_CONCRETO_ESCURO}
+                                                        if escuro and x.cor == cn.COR_HOSPEDEIRO else {}))
+                          for x in cn.solidos((), self.sessao.hospedeiros)]
         if self._visivel("ativa"):
             saida += [replace(x, opacidade=min(x.opacidade, op_a)) for x in self.pecas]
         self.legenda.setVisible(por_bitola)
@@ -417,6 +481,65 @@ class JanelaArmaduras3D(QWidget):
                 f"<span style='color:rgb({int(c[0] * 255)},{int(c[1] * 255)},{int(c[2] * 255)})'>■</span>"
                 f" ø{phi:g}".replace(".", ",") for phi, c in cn.legenda_bitolas(barras)))
         return saida
+
+    # --- estilo «Detalhe BIM» (Eng. Rodrigo, 30/11/2026) ------------------------------------------------------------
+    def detalhe_bim(self) -> bool:
+        return self.estilo.currentData() == "bim"
+
+    def pecas_opacas(self) -> set[str]:
+        return {self.opacas.item(k).text() for k in range(self.opacas.count())
+                if self.opacas.item(k).checkState() == Qt.CheckState.Checked}
+
+    def _cor_da_barra(self, b) -> tuple:
+        modo = self.cor.currentData()
+        if modo == "bitola":
+            return cn.cor_da_bitola(b.bitola)
+        if modo == "funcao":
+            return COR_LONGITUDINAL_BIM if b.papel == "longitudinal" else COR_ESTRIBO_BIM
+        return cn.COR_ACO
+
+    def _estilo_mudou(self, _i=None) -> None:
+        bim = self.detalhe_bim()
+        self.rotulo_opacas.setVisible(bim)
+        self.opacas.setVisible(bim)
+        # o Detalhe BIM chega com os ferros pela função e o fundo claro; voltar ao Padrão devolve a cor realista
+        self.cor.blockSignals(True)
+        self.cor.setCurrentIndex(self.cor.findData("funcao" if bim else "aco"))
+        self.cor.blockSignals(False)
+        self.fundo_escuro.blockSignals(True)
+        self.fundo_escuro.setChecked(False)
+        self.fundo_escuro.blockSignals(False)
+        self.vista.renderer.cor_selecao = None
+        self.vista.definir_fundo_escuro(False)
+        if hasattr(self.vista.renderer, "definir_detalhe_bim"):
+            self.vista.renderer.definir_detalhe_bim(bim)
+        self._carregar()
+
+    def camadas_da_sombra(self, solidos) -> list:
+        """Sombra no chão do Detalhe BIM: os sólidos projetados pelo sol no plano da cota mais baixa (estructo.geometria
+        .sombra); o concreto translúcido numa camada mais clara por baixo, os opacos e os ferros por cima."""
+        import numpy as np
+        from estructo.geometria.sombra import direcao_sol, projetar
+        malhas = [x for x in solidos if getattr(x, "vertices", ()) and not x.id.startswith(cn.PREFIXO_COLISAO)]
+        if not malhas:
+            return []
+        z0 = min(x.z0 for x in malhas)
+        if not any(getattr(h, "papel", "") == "fundacao" for h in self.sessao.hospedeiros):
+            z0 -= FOLGA_CHAO_BIM
+        sol = direcao_sol()
+        camadas = []
+        for translucida, cor in ((True, COR_SOMBRA_TRANSLUCIDA_BIM), (False, COR_SOMBRA_BIM)):
+            vs, ts, n = [], [], 0
+            for x in malhas:
+                if (x.opacidade < 1.0) != translucida:
+                    continue
+                v = projetar(x.vertices, sol, z0)
+                vs.append(v)
+                ts.append(np.asarray(x.triangulos, dtype=np.int64) + n)
+                n += len(v)
+            if vs:
+                camadas.append((np.vstack(vs), np.vstack(ts), cor))
+        return camadas
 
     def _eixos(self) -> tuple[int, tuple, tuple]:
         """(eixo principal, mínimo, máximo) da caixa das barras: o eixo mais longo é o do elemento."""

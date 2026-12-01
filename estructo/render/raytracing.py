@@ -15,6 +15,8 @@ Coordenadas em m, Z para cima.
 from __future__ import annotations
 
 import math
+import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -470,6 +472,11 @@ def optix_funciona(preset_nome: str = "externo_branco", tempo: float = 300.0) ->
         r = subprocess.run(cmd, cwd=str(Path(__file__).resolve().parents[2]), capture_output=True, timeout=tempo,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
         ok = r.returncode == 0
+        if not ok:
+            # o motivo vai para o registro (saida-do-programa.log, pelo app.py): a sonda também falha por erro que não
+            # é do OptiX (textura em caminho com acento, 01/12/2026)
+            print(f"Sonda do OptiX ({preset_nome}) falhou, código {r.returncode}:\n"
+                  f"{r.stderr.decode('utf-8', 'replace')[-4000:]}", file=sys.stderr)
     except (OSError, subprocess.SubprocessError):
         ok = False
     _SONDAS[preset_nome] = ok
@@ -540,6 +547,62 @@ def _malha_mi(nome, v, t, uv=None, n=None):
     return m
 
 
+def _nome_curto(caminho: str) -> str | None:
+    """O nome curto 8.3 do Windows (só letras ASCII) de um caminho que existe; None fora do Windows ou sem nome curto."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetShortPathNameW.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    k32.GetShortPathNameW.restype = wintypes.DWORD
+    buf = ctypes.create_unicode_buffer(1024)
+    n = k32.GetShortPathNameW(str(caminho), buf, len(buf))
+    return buf.value if 0 < n < len(buf) else None
+
+
+def pasta_ascii(pasta: Path) -> Path:
+    """Uma pasta de trabalho do render com caminho só ASCII (criada): o Mitsuba não abre arquivo em caminho com acento
+    (pasta «.PROGRAMAÇÃO» do Eng. Rodrigo, Predator, 01/12/2026: «No such file or directory» na textura). Tenta a
+    própria pasta, o nome curto dela e, por fim, uma pasta comum do sistema."""
+    import tempfile
+    candidatas = [Path(pasta), Path(tempfile.gettempdir()) / "estructo-render"]
+    if sys.platform == "win32":
+        candidatas.append(Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Estructo" / "render")
+    for c in candidatas:
+        try:
+            c.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        if str(c).isascii():
+            return c
+        curto = _nome_curto(str(c))
+        if curto and curto.isascii():
+            return Path(curto)
+    return Path(pasta)
+
+
+def arquivo_para_mitsuba(arquivo: Path, cache: Path) -> str:
+    """O caminho de um arquivo para o Mitsuba: ele mesmo, se ASCII; senão o nome curto do Windows; senão uma cópia
+    na pasta de trabalho ASCII (refeita quando o original muda)."""
+    s = str(arquivo)
+    if s.isascii():
+        return s
+    curto = _nome_curto(s)
+    if curto and curto.isascii():
+        return curto
+    import hashlib
+    import shutil
+    destino = pasta_ascii(cache) / (hashlib.sha1(s.encode("utf-8")).hexdigest()[:12] + "-" +
+                                    (arquivo.name if arquivo.name.isascii() else "arquivo" + arquivo.suffix))
+    try:
+        if not destino.exists() or destino.stat().st_mtime < Path(arquivo).stat().st_mtime:
+            shutil.copyfile(arquivo, destino)
+    except OSError:
+        return s
+    return str(destino)
+
+
 def _bsdf(material: Material, cache: Path):
     """O material principled; com textura, a cor clareada (textura_clara) e, se pedido, a rugosidade e o relevo.
     Translúcido (opacidade < 1): a máscara de opacidade do Mitsuba (`mask`), que deixa passar 1 − opacidade da luz."""
@@ -561,16 +624,18 @@ def _bsdf_opaco(material: Material, cache: Path):
     clara = cache / f"{pasta.name}-{chave}.jpg"
     if not clara.exists():
         textura_clara(pasta, clara, material.cor, material.cor_propria, material.contraste)
-    base["base_color"] = {"type": "bitmap", "filename": str(clara)}
+    base["base_color"] = {"type": "bitmap", "filename": arquivo_para_mitsuba(clara, cache)}
     if material.rugosidade_textura and (pasta / "rugosidade.png").exists():
-        base["roughness"] = {"type": "bitmap", "filename": str(pasta / "rugosidade.png"), "raw": True}
+        base["roughness"] = {"type": "bitmap", "filename": arquivo_para_mitsuba(pasta / "rugosidade.png", cache),
+                             "raw": True}
     if material.relevo and (pasta / "normal.png").exists():
         normal = pasta / "normal.png"
         if abs(material.forca_relevo - 1.0) > 1e-9:
             normal = cache / f"{pasta.name}-normal-{material.forca_relevo:.2f}.png"
             if not normal.exists():
                 normal_com_forca(pasta / "normal.png", normal, material.forca_relevo)
-        return {"type": "normalmap", "normalmap": {"type": "bitmap", "filename": str(normal), "raw": True},
+        return {"type": "normalmap", "normalmap": {"type": "bitmap", "filename": arquivo_para_mitsuba(normal, cache),
+                                                   "raw": True},
                 "bsdf": base}
     return base
 
@@ -653,7 +718,7 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
     import mitsuba as mi
     import tempfile
     pr = preset_ajustado(opcoes)
-    cache = Path(cache) if cache is not None else Path(tempfile.gettempdir()) / "estructo-render"
+    cache = pasta_ascii(Path(cache) if cache is not None else Path(tempfile.gettempdir()) / "estructo-render")
     k = max(1, int(opcoes.superamostragem))
     d = {"type": "scene",
          "integrator": {"type": "path", "max_depth": PROFUNDIDADE, "hide_emitters": pr.fundo != "ceu"},

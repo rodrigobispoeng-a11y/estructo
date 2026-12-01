@@ -392,8 +392,8 @@ class DialogoRenderizar(QDialog):
     def _motor_usado(self, v: str) -> None:
         """Depois de escolher o motor: avisa se a placa NVIDIA existe mas o OptiX não rodou (driver antigo)."""
         if not v.startswith("cuda") and self.motor.currentData() != "cpu" and rt.ha_placa_nvidia():
-            self.rotulo_motor.setText(f"A placa NVIDIA não rodou o OptiX (atualize o driver da NVIDIA): rodou no "
-                                      f"{rt.NOMES_VARIANTE.get(v, v)}")
+            self.rotulo_motor.setText(f"A placa NVIDIA não rodou o teste do OptiX (o motivo fica no registro; "
+                                      f"pode ser o driver): rodou no {rt.NOMES_VARIANTE.get(v, v)}")
         elif v.startswith("cuda"):
             self.rotulo_motor.setText(f"Rodou na {rt.NOMES_VARIANTE[v]}")
         else:

@@ -203,6 +203,37 @@ def test_aresta_de_cada_malha_no_render(monkeypatch):
     assert esp[cheio][:, None].shape[0] > 50 and (esp[:, :40][cheio[:, :40]] == 3.0).all()
 
 
+def test_texturas_em_caminho_com_acento(tmp_path):
+    # o Mitsuba não abre arquivo em caminho com acento: a pasta do Eng. Rodrigo é «.PROGRAMAÇÃO» e o render falhava
+    # com «No such file or directory» na textura (Predator, 01/12/2026). Todo arquivo passado ao Mitsuba fica ASCII
+    import shutil
+    from pathlib import Path
+    pasta = tmp_path / ".PROGRAMAÇÃO" / "concreto_granular"
+    shutil.copytree(rt.PASTA_TEXTURAS / "concreto_granular", pasta)
+    cache = tmp_path / "cache ção"
+    d = rt._bsdf(rt.Material(textura=str(pasta), relevo=True, rugosidade_textura=True, forca_relevo=1.0), cache)
+    nomes = []
+
+    def coletar(x):
+        if isinstance(x, dict):
+            if "filename" in x:
+                nomes.append(x["filename"])
+            for v in x.values():
+                coletar(v)
+    coletar(d)
+    assert len(nomes) == 3                                 # cor clareada, rugosidade e relevo
+    assert all(n.isascii() and Path(n).exists() for n in nomes)
+    assert str(rt.pasta_ascii(cache)).isascii()
+    # o render com a textura do caminho com acento sai (antes: erro do parser do Mitsuba)
+    pytest.importorskip("mitsuba")
+    v = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    img = rt.renderizar([rt.MalhaRender(v, np.array([[0, 1, 2], [0, 2, 3]]),
+                                        material=rt.Material(textura=str(pasta)))],
+                        rt.CameraRender(posicao=(0.5, -3.0, 2.0), alvo=(0.5, 0.5, 0.0)),
+                        rt.OpcoesRender(largura=16, altura=12, amostras=2, passadas=1, motor="cpu"), cache=cache)
+    assert img.shape == (12, 16, 3)
+
+
 def test_relevo_com_forca(tmp_path):
     from PIL import Image
     # normal (0,6; 0; 0,8) → RGB (0,8; 0,5; 0,9)·255; com força 0,5: x = 0,3, z = √(1 − 0,09) = 0,95394

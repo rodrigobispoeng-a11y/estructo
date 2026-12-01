@@ -178,3 +178,43 @@ def test_relevo_com_forca(tmp_path):
     base = rt.PRESETS["interno_branco"]
     assert p.concreto.forca_relevo == pytest.approx(2 * base.concreto.forca_relevo)
     assert p.piso.forca_relevo == pytest.approx(2 * base.piso.forca_relevo)
+
+
+def test_plano_de_passadas_limita_a_memoria():
+    """Queda de 01/12/2026: Full HD «Boa» (1920 × 1080, 2×, 256 amostras em 8 passadas) pedia 3840·2160·32 =
+    265 420 800 caminhos numa passada só. Com o limite 2^24 = 16 777 216: 16 777 216 // 8 294 400 = 2 amostras por
+    passada, 256 / 2 = 128 passadas, imagem inteira numa faixa (2 · 8 294 400 = 16 588 800 ≤ 2^24)."""
+    por, total, faixas = rt.plano_de_passadas(3840, 2160, 256, 8)
+    assert (por, total, faixas) == (2, 128, [(0, 2160)])
+    # 4K 2× (7680 × 4320 = 33 177 600 pixels > 2^24): 1 amostra por passada, faixas de 16 777 216 // 7680 = 2184 linhas
+    por, total, faixas = rt.plano_de_passadas(7680, 4320, 512, 8)
+    assert (por, total) == (1, 512) and faixas == [(0, 2184), (2184, 2136)]
+    # imagem pequena: o plano pedido fica como está
+    assert rt.plano_de_passadas(100, 100, 64, 8) == (8, 8, [(0, 100)])
+    # nenhuma passada passa do limite e as faixas cobrem a altura toda
+    for w, h, a, p in ((1920, 1080, 64, 8), (2560, 1440, 512, 8), (1600, 1600, 256, 8)):
+        for k in (1, 2):
+            por, total, faixas = rt.plano_de_passadas(k * w, k * h, a, p)
+            assert max(n for _, n in faixas) * k * w * por <= rt.LIMITE_CAMINHOS and por * total >= a
+            assert sum(n for _, n in faixas) == k * h
+
+
+def test_render_em_faixas_igual_ao_inteiro(monkeypatch):
+    """Com o limite baixo, a imagem sai em faixas do filme e tem que ser a mesma imagem (mesma média por região,
+    dentro do ruído de Monte Carlo) que a renderizada de uma vez."""
+    pytest.importorskip("mitsuba")
+    cubo = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], float)
+    tri = np.array([[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5],
+                    [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]])
+    cam = rt.CameraRender(posicao=(3, -4, 2.5), alvo=(0.5, 0.5, 0.5), campo_visao=35)
+    op = rt.OpcoesRender(largura=48, altura=40, amostras=64, passadas=1, preset="externo_preto", superamostragem=1)
+    inteira = rt.renderizar([rt.MalhaRender(cubo, tri)], cam, op, hdr=True)
+    chamadas = []
+    monkeypatch.setattr(rt, "LIMITE_CAMINHOS", 48 * 12 * 16)       # 16 amostras por passada, faixas de 12 linhas
+    em_faixas = rt.renderizar([rt.MalhaRender(cubo, tri)], cam, op, hdr=True,
+                              andamento=lambda f, t: chamadas.append((f, t)))
+    assert em_faixas.shape == inteira.shape == (40, 48, 4)
+    assert chamadas[-1] == (16, 16)                                  # 4 passadas × 4 faixas (12, 12, 12, 4 linhas)
+    for y in (0, 12, 24, 36):
+        a, b = inteira[y:y + 4, :, :3].mean(), em_faixas[y:y + 4, :, :3].mean()
+        assert b == pytest.approx(a, rel=0.08, abs=0.01)

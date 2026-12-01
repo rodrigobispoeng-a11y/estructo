@@ -168,3 +168,17 @@ def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monke
     assert len(ed.documentos) == antes
     for janela in list(jp.janelas_3d):
         janela.close()
+
+
+def test_sem_mitsuba_avisa_e_nao_renderiza(janela, monkeypatch):
+    """Computador sem o Mitsuba instalado: aviso com o que fazer, sem abrir linha de render."""
+    import importlib.util
+
+    from PySide6.QtWidgets import QMessageBox
+    d = janela.renderizar()
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(a[2]))
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n, *a: None if n == "mitsuba" else real(n, *a))
+    d.iniciar()
+    assert d.trabalho is None and len(avisos) == 1 and "Abrir Estructo" in avisos[0]

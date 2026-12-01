@@ -1204,6 +1204,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
         janela.autor_anotacao = autores[0] if autores else ""
         janela.anotacaoCriada.connect(lambda a, img, e=edificio: self.anotacao_da_vista_3d(e, a, img))
+        janela.enviar_render = lambda jpeg, w, h, e=edificio: self.render_para_folha(e, jpeg, w, h)
         # IFC das disciplinas (27/11/2026): os do edifício abrem juntos, na mesma origem; mudar grava no projeto
         import os
         janela.pasta_base = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
@@ -1243,6 +1244,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             caminho = Path(self.caminho_projeto)
             return caminho.with_name(f"{caminho.stem}-capturas")
         return Path(tempfile.gettempdir()) / "estructo-capturas"
+
+    def render_para_folha(self, edificio, jpeg: bytes, largura: int, altura: int) -> str:
+        """O render da vista 3D vai para a folha de perspectivas (01/12/2026), num passo do desfazer. Devolve o aviso;
+        levanta ValueError com o motivo da recusa (sem a folha ou sem lugar)."""
+        from estructo.desenho import perspectivas_folha as pf
+        dif = pf.enviar_render(edificio, jpeg, largura, altura, self.projeto.criterios_pranchas)
+        if not self._executar_dominio(dif):
+            raise ValueError("A imagem não entrou na folha.")
+        aviso = dif.descricao
+        self.statusBar().showMessage(aviso, 6000)
+        return aviso
 
     def anotacao_da_vista_3d(self, edificio, anotacao, imagem) -> None:
         """Grava a captura da vista 3D (PNG) e acrescenta a anotação ao edifício numa alteração."""

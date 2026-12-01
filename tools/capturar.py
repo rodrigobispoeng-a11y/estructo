@@ -1315,6 +1315,15 @@ def criar(nome: str):
             cam.SetFocalPoint(cx, cy, c[2] + 0.3 * (c[5] - c[2]))
             cam.Dolly(1.7)
             v.renderer.ren.ResetCameraClippingRange()
+        if _os.environ.get("ESTRUCTO_3D_SOMBRA"):    # 30/11/2026: prévia da sombra do sol no visualizador (pergunta)
+            from estructo.geometria.sombra import direcao_sol, projetar
+            from estructo_ui.vista3d.malha import malha_de_prismas
+            prismas = list(v.cena.mostrados())
+            m = malha_de_prismas(prismas)
+            z0 = min(p.z0 for p in prismas)
+            cor = tuple(float(x) for x in _os.environ["ESTRUCTO_3D_SOMBRA"].split(",")) \
+                if "," in _os.environ["ESTRUCTO_3D_SOMBRA"] else (0.70, 0.70, 0.70)
+            v.renderer.definir_sombra([(projetar(m.pontos, direcao_sol(), z0), m.triangulos, cor)])
         v.desenhar()
         return janela
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
@@ -1759,6 +1768,16 @@ def main() -> None:
     from estructo_ui.janelas.insercao import JanelaInsercao
     JanelaInsercao.exec = lambda self: 1          # MOD-17: nas capturas a janela de inserção aceita os valores lembrados
     tela = criar(nome)
+    estilo_3d = os.environ.get("ESTRUCTO_3D_ESTILO")      # 30/11/2026: «bim» liga o estilo Detalhe BIM da janela 3D
+    if estilo_3d and hasattr(tela, "estilo") and hasattr(tela.estilo, "findData"):
+        tela.estilo.setCurrentIndex(tela.estilo.findData(estilo_3d))
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")           # "x,y,z;dx,dy,dz": câmera perto de um ponto
+        if alvo:
+            from dataclasses import replace as _rep
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
     tela.show()
     for _ in range(5):
         app.processEvents()

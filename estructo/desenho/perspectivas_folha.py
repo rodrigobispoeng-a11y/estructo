@@ -423,6 +423,8 @@ def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspec
                       altura_mm: float) -> str | None:
     """O PNG da figura para largura × altura mm de papel na resolução do estilo (guardado enquanto o modelo, a
     figura e o estilo não mudam). None sem renderizador."""
+    if figura.imagem:                               # render pronto (ray tracing): a imagem guardada no projeto
+        return arquivo_da_imagem(figura.imagem)
     funcao = pv.renderizador()
     if funcao is None or edificio is None:
         return None
@@ -445,6 +447,80 @@ def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspec
         f.write(dados)
     _IMAGENS[chave] = caminho
     return caminho
+
+
+def arquivo_da_imagem(imagem_b64: str) -> str:
+    """O arquivo (JPEG) da imagem guardada em base64, na pasta temporária, um por conteúdo."""
+    import base64
+    chave = hashlib.sha1(imagem_b64.encode()).hexdigest()
+    caminho = os.path.join(_pasta(), f"render-{chave[:16]}.jpg")
+    if not os.path.exists(caminho):
+        with open(caminho, "wb") as f:
+            f.write(base64.b64decode(imagem_b64))
+    return caminho
+
+
+# --- render enviado à folha (01/12/2026) ----------------------------------------------------------------------------
+LARGURA_RENDER_MM = 180.0       # largura da imagem na folha; não cabendo, diminui de 10 em 10 % até LARGURA_MINIMA
+LARGURA_MINIMA_RENDER_MM = 60.0
+ESCALA_RENDER = 50              # escala só de montagem (a imagem não tem escala impressa)
+NOME_RENDER = "Perspectiva renderizada"
+
+
+def documento_do_render(jpeg: bytes, largura_px: int, altura_px: int, largura_mm: float = LARGURA_RENDER_MM,
+                        nome: str = NOME_RENDER, escala: int = ESCALA_RENDER) -> dd.DocumentoDesenho:
+    """Documento de uma figura com a imagem pronta do ray tracing: a moldura no tamanho da imagem (largura_mm de
+    papel, a altura pela proporção dos pixels) e a imagem guardada na figura."""
+    import base64
+    if largura_px <= 0 or altura_px <= 0 or not jpeg:
+        raise ValueError("imagem vazia")
+    m = escala / 1000.0
+    w = largura_mm * m
+    h = w * altura_px / largura_px
+    doc = dd.DocumentoDesenho(tipo="perspectiva", nome=nome, escala=escala,
+                              niveis=[dd.NivelDesenho(NIVEL_MOLDURA, NOME_NIVEL_MOLDURA)])
+    o = dd.ObjetoDesenho(NIVEL_MOLDURA, primitiva=pd.retangulo((0.0, 0.0, w, h)))
+    doc.objetos.append(o)
+    fig = pv.Perspectiva(caixa=(0.0, 0.0, w, h), imagem=base64.b64encode(jpeg).decode("ascii"))
+    doc.aplicacao = {"tipo": TIPO_APLICACAO, "objetos": [o.id],
+                     "dados": {"estilo": pv.EstiloPerspectiva().para_dict(), "figuras": [asdict(fig)],
+                               "pavimentos": []}}
+    return doc
+
+
+def folha_de_perspectivas(edificio):
+    """A folha «Perspectivas» ainda não emitida mais recente (ou, sem ela, a mais recente); None sem nenhuma."""
+    folhas = [f for f in edificio.folhas if f.conteudo == "Perspectivas"]
+    abertas = [f for f in folhas if getattr(f, "revisao", -1) < 0]
+    return (abertas or folhas or [None])[-1]
+
+
+def enviar_render(edificio, jpeg: bytes, largura_px: int, altura_px: int, criterios=None, nome: str = NOME_RENDER):
+    """O render vai para a folha de perspectivas (a 001 do escritório) no primeiro lugar livre: o documento novo e a
+    vista na folha, numa diferença só (um passo do desfazer). Recusa sem a folha ou sem lugar."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    folha = folha_de_perspectivas(edificio)
+    if folha is None:
+        raise cm.ComandoRecusado("Não há folha de perspectivas: gere-a em Documentação › Folhas › Gerar "
+                                 "detalhamento › Perspectivas.")
+    largura = LARGURA_RENDER_MM
+    while largura >= LARGURA_MINIMA_RENDER_MM - 1e-9:
+        pos = fl.lugar_livre(edificio, folha, largura, largura * altura_px / largura_px, criterios)
+        if pos is not None:
+            break
+        largura *= 0.9
+    else:
+        raise cm.ComandoRecusado(f"A folha {folha.titulo} não tem lugar livre para a imagem.")
+    doc = documento_do_render(jpeg, largura_px, altura_px, largura, nome)
+    d1 = fl.documento_no_projeto(edificio, doc)
+    cm.aplicar(edificio, d1)
+    try:
+        d2 = fl.inserir_vista(edificio, folha.id, doc.id, posicao=pos, criterios=criterios)
+    finally:
+        cm.reverter(edificio, d1)
+    return cm.Diferenca(f"Render na folha {folha.titulo}", edificio.id, criados=d1.criados + d2.criados,
+                        alterados=d1.alterados + d2.alterados, apagados=d1.apagados + d2.apagados)
 
 
 def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0, dx: float = 0.0,

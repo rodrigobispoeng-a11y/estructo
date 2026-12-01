@@ -1,0 +1,170 @@
+"""Janela «Renderizar» da vista 3D (ray tracing, 30/11/2026): botão com ícone e dica, câmera da vista passada ao
+render, render fora da linha da tela até o PNG gravado, e cancelar."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+pytest.importorskip("mitsuba")
+
+
+@pytest.fixture
+def janela(qtbot):
+    from estructo.modelo import arquivo
+    from estructo_ui.vista3d.janela import JanelaVista3D
+    projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    j = JanelaVista3D(projeto.edificios[0], selecao_propria=True)
+    qtbot.addWidget(j)
+    j.resize(1000, 700)
+    j.show()
+    qtbot.waitExposed(j)
+    j.vista_padrao(None)
+    j.vista.desenhar_agora()
+    return j
+
+
+def test_botao_renderizar_com_icone_e_dica(janela):
+    b = janela.botoes["renderizar"]
+    assert b.toolTip().startswith("Renderizar") and not b.icon().isNull()
+
+
+def test_camera_da_vista_vai_para_o_render():
+    from estructo.cena3d import Camera
+    from estructo_ui.vista3d.renderizar import camera_do_vtk
+    c = camera_do_vtk(Camera(alvo=(1, 2, 3), posicao=(11, 2, 3), campo_visao=math.radians(30)), 800, 600)
+    assert c.posicao == (11, 2, 3) and c.alvo == (1, 2, 3) and c.campo_visao == pytest.approx(30.0)
+    # ortogonal com 20 m visíveis: perspectiva de 10° recuada a 10 / tan 5° = 114,30 m, na mesma direção
+    o = camera_do_vtk(Camera(alvo=(0, 0, 0), posicao=(5, 0, 0), ortogonal=True, escala_ortogonal=20.0), 800, 600)
+    assert o.campo_visao == 10.0 and o.posicao[0] == pytest.approx(10 / math.tan(math.radians(5)), rel=1e-9)
+
+
+def test_renderiza_e_grava_png(janela, qtbot, tmp_path, monkeypatch):
+    from estructo.render import raytracing as rt
+    d = janela.renderizar()
+    assert d.preset.count() == len(rt.PRESETS)
+    d.preset.setCurrentIndex(d.preset.findData("externo_branco"))
+    monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=64, altura=36, amostras=4, passadas=2,
+                                                              preset="externo_branco"))
+    d.iniciar()
+    qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
+    assert d.imagem is not None and d.imagem.shape == (36, 64, 3) and d.b_salvar.isEnabled()
+    # o edifício aparece (pixels mais escuros que o fundo branco) e o canto fica no fundo
+    assert d.imagem[0, 0].tolist() == [255, 255, 255] and int(d.imagem.min()) < 200
+    from PIL import Image
+    caminho = d.salvar(str(tmp_path / "r.png"))
+    assert np.asarray(Image.open(caminho)).shape == (36, 64, 3)
+
+
+def test_cancelar_render(janela, qtbot, monkeypatch):
+    from estructo.render import raytracing as rt
+    d = janela.renderizar()
+    monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=32, altura=32, amostras=4, passadas=4))
+    d.iniciar()
+    d.cancelar()
+    qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
+    assert d.imagem is None and not d.b_cancelar.isEnabled() and d.b_render.isEnabled()
+
+
+def test_ferros_em_3d_renderiza_barras_coloridas_e_concreto_translucido(qtbot, monkeypatch):
+    from estructo.colisao import cena as cn
+    from estructo.render import raytracing as rt
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    from estructo_ui.vista3d.renderizar import _linear, malhas_dos_prismas
+    from tests.test_pilar_desenho import _doc
+    ed = JanelaDocumentoProjeto(_doc()[2])
+    qtbot.addWidget(ed)
+    j = ed.abrir_3d()
+    qtbot.addWidget(j)
+    j.estilo.setCurrentIndex(j.estilo.findData("bim"))
+    b = j.botao_renderizar
+    assert b.toolTip().startswith("Renderizar") and not b.icon().isNull()
+    solidos = list(j.vista.cena.mostrados())
+    malhas = malhas_dos_prismas(solidos)
+    # cada cor de barra da vista vira um material (albedo linear da cor da tela); o concreto translúcido mantém a
+    # opacidade da vista
+    cores_barras = {_linear(s.cor) for s in solidos if s.tipo == cn.TIPO_BARRA}
+    assert cores_barras <= {m.material.cor for m in malhas if m.material is not None}
+    op_vista = {round(s.opacidade, 6) for s in solidos if s.tipo == cn.TIPO_HOSPEDEIRO and s.opacidade < 1}
+    op_render = {round(m.material.opacidade, 6) for m in malhas if m.material is not None and m.material.opacidade < 1}
+    assert op_vista == op_render
+    # sRGB → linear: 0,5 → ((0,5 + 0,055) / 1,055)^2,4 = 0,21404
+    assert _linear((0.5, 0.0, 1.0)) == pytest.approx((0.21404, 0.0, 1.0), abs=1e-5)
+    d = j.renderizar()
+    monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=48, altura=48, amostras=4, passadas=1))
+    d.iniciar()
+    qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
+    assert d.imagem is not None and d.imagem.shape == (48, 48, 3)
+
+
+def test_ajustes_da_luz_e_dos_efeitos(janela):
+    from estructo.render import raytracing as rt
+    d = janela.renderizar()
+    d.preset.setCurrentIndex(d.preset.findData("externo_branco"))
+    base = rt.PRESETS["externo_branco"]
+    # os ajustes ficam no menu Configurações, escondidos até serem pedidos
+    assert d.caixa_ajustes.isHidden() and d.acao_ajustes.isCheckable()
+    d.acao_ajustes.setChecked(True)
+    assert not d.caixa_ajustes.isHidden()
+    d.acao_ajustes.setChecked(False)
+    assert d.caixa_ajustes.isHidden()
+    # sem mexer: os ajustes reproduzem o preset
+    assert rt.preset_ajustado(d.opcoes()) == base
+    assert d.ajustes["contorno"].value() == pytest.approx(base.contorno)
+    d.ajustes["intensidade_sol"].setValue(2.0)
+    d.ajustes["elevacao_sol"].setValue(20.0)
+    d.ajustes["sombra_macia"].setValue(0.3)
+    d.ajustes["halo"].setValue(0.0)
+    p = rt.preset_ajustado(d.opcoes())
+    assert p.sol == pytest.approx((base.sol[0], 20.0, 2 * base.sol[2])) and p.tamanho_sol == pytest.approx(0.3)
+    assert p.halo == 0.0
+    assert all(not x.toolTip() == "" for x in d.ajustes.values())
+    d.valores_do_preset()
+    assert rt.preset_ajustado(d.opcoes()) == base
+    # deslizante ligado ao campo nos dois sentidos, sem mudar o valor do preset ao acompanhar
+    s, c = d.deslizantes["halo"], d.ajustes["halo"]
+    assert set(d.deslizantes) == set(d.ajustes)
+    assert s.value() == round(base.halo / 0.05)
+    assert d.deslizantes["exposicao"].value() == 30          # 0 EV no meio de −3 a +3
+    s.setValue(s.maximum())
+    assert c.value() == pytest.approx(1.0)
+    c.setValue(0.2)
+    assert s.value() == 4
+    d.deslizantes["azimute_sol"].setValue(0)
+    assert d.ajustes["azimute_sol"].value() == pytest.approx(-180.0)
+
+
+def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monkeypatch):
+    """O botão manda a imagem pela janela principal: entra na folha de perspectivas, e Ctrl+Z tira."""
+    import io
+
+    from PIL import Image
+
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo import arquivo
+    from estructo.modelo import comandos as cm
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.definir_projeto(arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO))
+    ed = jp.projeto.edificios[0]
+    j = jp.abrir_vista3d_em_janela(ed)
+    d = j.renderizar()
+    assert not d.b_folha.isHidden() and not d.b_folha.isEnabled()      # com a janela principal; sem imagem ainda                         # sem imagem ainda
+    d.imagem = np.full((90, 160, 3), 200, np.uint8)
+    d._pronto(d.imagem)
+    # sem a folha de perspectivas: recusa com o motivo, nada muda
+    monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.warning", lambda *a: None)
+    antes = len(ed.documentos)
+    assert d.enviar_para_folha() is None and len(ed.documentos) == antes
+    r = gf.gerar(ed, {gf.PERSPECTIVAS})
+    ed.folhas.extend(r.novas)
+    cm.aplicar(ed, r.diferenca)
+    antes = len(ed.documentos)
+    assert d.enviar_para_folha().startswith("Render na folha")
+    assert len(ed.documentos) == antes + 1
+    jp.pilha_desfazer.undo()
+    assert len(ed.documentos) == antes
+    for janela in list(jp.janelas_3d):
+        janela.close()

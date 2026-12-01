@@ -1009,6 +1009,18 @@ class JanelaVista3D(QWidget):
         self.resize(1400, 860)
 
     # --- barra do alto ------------------------------------------------------------------------------------------
+    def renderizar(self):
+        """Abre a janela «Renderizar» com o que está visível e a câmera atual (ray tracing, 30/11/2026)."""
+        from estructo_ui.vista3d.renderizar import DialogoRenderizar
+        # render na folha de perspectivas (01/12/2026): `enviar_render(jpeg, largura, altura)` é posto por quem abriu a
+        # janela (grava no projeto com desfazer e devolve o aviso, ou levanta ValueError)
+        d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera(),
+                              enviar=getattr(self, "enviar_render", None))
+        d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        d.show()
+        self.dialogo_render = d
+        return d
+
     def _montar_barra_superior(self) -> QToolBar:
         v = self.vista
         barra = QToolBar()
@@ -1066,6 +1078,8 @@ class JanelaVista3D(QWidget):
         add(_botao(barra, "marcacao", "marcacao", "Marcação: nuvem de revisão, seta, linha, texto com chamada e "
                    "desenho; a captura vira anotação na aba BIM / Compatibilização")).clicked.connect(
             lambda: self.marcar(True))
+        add(_botao(barra, "renderizar", "renderizar", "Renderizar: imagem foto-realista da vista atual por ray tracing "
+                   "(luz e sombras reais), com presets de estilo; grava em PNG")).clicked.connect(self.renderizar)
         barra.addSeparator()
         menu_vistas = QMenu(barra)
         for chave, rotulo, direcao in VISTAS_PADRAO:

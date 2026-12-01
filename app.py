@@ -8,6 +8,10 @@ from PySide6.QtWidgets import QApplication
 
 
 def main() -> int:
+    # o atalho abre pelo pythonw.exe, sem console (stdout/stderr None): sem destino, o Dr.Jit derruba o processo ao
+    # escrever um aviso no import (queda do «Renderizar», 01/12/2026). Antes de tudo, inclusive da sonda do OptiX
+    from estructo_ui.registro_falhas import garantir_saidas
+    garantir_saidas()
     from estructo.render.raytracing import SONDA_OPTIX
     if len(sys.argv) > 2 and sys.argv[1] == SONDA_OPTIX:
         # processo filho da sonda do OptiX (render na placa NVIDIA): roda sem abrir a janela

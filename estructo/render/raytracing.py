@@ -98,10 +98,10 @@ PRESETS = {
     # contraste; piso fosco, sem o espelhamento polido; mapa de relevo (bump) de concreto novo, sem polir)
     "interno_branco": Preset("Interno, estúdio branco", "encoberto", "ceu",
                              Material(cor=(0.46, 0.47, 0.48), textura=_textura("concreto_granular"), contraste=0.6,
-                                      cor_propria=0.0, relevo=True, forca_relevo=1.6, repeticao=3.0,
+                                      cor_propria=0.0, relevo=True, forca_relevo=1.0, repeticao=3.0,
                                       rugosidade=0.95, especular=0.25, rugosidade_textura=False),
                              piso=Material(cor=(0.40, 0.41, 0.42), textura=_textura("concreto_desgastado"),
-                                           contraste=0.8, cor_propria=0.0, relevo=True, forca_relevo=1.3, repeticao=3.0,
+                                           contraste=0.8, cor_propria=0.0, relevo=True, forca_relevo=0.8, repeticao=3.0,
                                            rugosidade=0.6,
                                            especular=0.3, rugosidade_textura=False),
                              chao=Material(cor=(0.85, 0.85, 0.85), rugosidade=1.0, especular=0.0),
@@ -121,7 +121,7 @@ PRESETS = {
     # azulados, halo de brilho nas partes claras e contorno das arestas estilo esboço (Eng. Rodrigo, 01/12); sem chão
     "externo_branco": Preset("Externo, fundo branco", "sol_camera", "branco",
                              Material(cor=(0.72, 0.72, 0.73), rugosidade=0.55, especular=0.35),
-                             exposicao=("fixa", -0.2), ceu=(0.11, 0.14, 0.38), sol=(40.0, 40.0, 3.2),
+                             exposicao=("fixa", -0.2), ceu=(0.13, 0.15, 0.32), sol=(40.0, 40.0, 3.2),
                              cor_sol=(1.0, 0.84, 0.66), tamanho_sol=0.10, contorno=0.5, halo=0.35),
     # externo de fundo preto (referência de maquete cinza): concreto cinza neutro, sol branco forte pela esquerda e
     # sombras azul-ardósia; sem chão

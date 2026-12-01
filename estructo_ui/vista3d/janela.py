@@ -2115,8 +2115,9 @@ class JanelaVista3D(QWidget):
 
     def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         super().resizeEvent(evento)
-        if self.barra_selecao.isVisible():
-            self.barra_selecao.posicionar()
+        barra = getattr(self, "barra_selecao", None)    # o Windows manda o resize antes de a barra existir
+        if barra is not None and barra.isVisible():
+            barra.posicionar()
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         if self.camada_ifc is not None:

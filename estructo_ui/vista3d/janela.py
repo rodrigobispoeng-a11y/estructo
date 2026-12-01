@@ -1012,7 +1012,10 @@ class JanelaVista3D(QWidget):
     def renderizar(self):
         """Abre a janela «Renderizar» com o que está visível e a câmera atual (ray tracing, 30/11/2026)."""
         from estructo_ui.vista3d.renderizar import DialogoRenderizar
-        d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera())
+        # render na folha de perspectivas (01/12/2026): `enviar_render(jpeg, largura, altura)` é posto por quem abriu a
+        # janela (grava no projeto com desfazer e devolve o aviso, ou levanta ValueError)
+        d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera(),
+                              enviar=getattr(self, "enviar_render", None))
         d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         d.show()
         self.dialogo_render = d

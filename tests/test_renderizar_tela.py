@@ -96,3 +96,58 @@ def test_ferros_em_3d_renderiza_barras_coloridas_e_concreto_translucido(qtbot, m
     d.iniciar()
     qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
     assert d.imagem is not None and d.imagem.shape == (48, 48, 3)
+
+
+def test_ajustes_da_luz_e_dos_efeitos(janela):
+    from estructo.render import raytracing as rt
+    d = janela.renderizar()
+    d.preset.setCurrentIndex(d.preset.findData("externo_branco"))
+    base = rt.PRESETS["externo_branco"]
+    # sem mexer: os ajustes reproduzem o preset
+    assert rt.preset_ajustado(d.opcoes()) == base
+    assert d.ajustes["contorno"].value() == pytest.approx(base.contorno)
+    d.ajustes["intensidade_sol"].setValue(2.0)
+    d.ajustes["elevacao_sol"].setValue(20.0)
+    d.ajustes["sombra_macia"].setValue(0.3)
+    d.ajustes["halo"].setValue(0.0)
+    p = rt.preset_ajustado(d.opcoes())
+    assert p.sol == pytest.approx((base.sol[0], 20.0, 2 * base.sol[2])) and p.tamanho_sol == pytest.approx(0.3)
+    assert p.halo == 0.0
+    assert all(not x.toolTip() == "" for x in d.ajustes.values())
+    d.valores_do_preset()
+    assert rt.preset_ajustado(d.opcoes()) == base
+
+
+def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monkeypatch):
+    """O botão manda a imagem pela janela principal: entra na folha de perspectivas, e Ctrl+Z tira."""
+    import io
+
+    from PIL import Image
+
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo import arquivo
+    from estructo.modelo import comandos as cm
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.definir_projeto(arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO))
+    ed = jp.projeto.edificios[0]
+    j = jp.abrir_vista3d_em_janela(ed)
+    d = j.renderizar()
+    assert not d.b_folha.isHidden() and not d.b_folha.isEnabled()      # com a janela principal; sem imagem ainda                         # sem imagem ainda
+    d.imagem = np.full((90, 160, 3), 200, np.uint8)
+    d._pronto(d.imagem)
+    # sem a folha de perspectivas: recusa com o motivo, nada muda
+    monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.warning", lambda *a: None)
+    antes = len(ed.documentos)
+    assert d.enviar_para_folha() is None and len(ed.documentos) == antes
+    r = gf.gerar(ed, {gf.PERSPECTIVAS})
+    ed.folhas.extend(r.novas)
+    cm.aplicar(ed, r.diferenca)
+    antes = len(ed.documentos)
+    assert d.enviar_para_folha().startswith("Render na folha")
+    assert len(ed.documentos) == antes + 1
+    jp.pilha_desfazer.undo()
+    assert len(ed.documentos) == antes
+    for janela in list(jp.janelas_3d):
+        janela.close()

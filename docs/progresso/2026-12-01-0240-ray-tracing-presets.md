@@ -20,9 +20,23 @@ objetivo».
 - O teste do render pequeno compara o chão ao sol e na sombra na imagem linear (`hdr=True`), mesmo oráculo (1,5×):
   a exposição do preset satura o chão ao sol na imagem de 8 bits.
 
+## Segunda rodada (01/12, pedidos do Eng. Rodrigo)
+- Externo escuro: luz principal de área (sombra macia) e três luzes extras presas à câmera (preenchimento frio,
+  contraluz e rebatimento quente), como em estúdio.
+- Externo branco: aresta em traço de croqui (silhueta, quina pela normal e degrau de profundidade num passe AOV do
+  Mitsuba), sombra macia, luz de fim de tarde (dourada), sombra azulada (céu frio) e halo (brilho acima de 0,70
+  desfocado e somado em «screen»).
+- Interno branco: concreto rugoso e fosco, com mapa de relevo que imita concreto novo sem polimento (força do relevo
+  regulável; normal escalada em xy e renormalizada).
+- Janela «Renderizar»: grupo «Luz e efeitos» (intensidade, azimute e elevação do sol, suavidade da sombra, luz
+  dourada, azul da sombra, relevo do concreto, halo, contorno, exposição) e botão «Valores do preset».
+- Botão «Enviar para a folha de perspectivas»: põe o render (JPEG) na última folha «Perspectivas» aberta da emissão
+  (folha 001), num espaço livre, por comando de domínio com desfazer (`perspectivas_folha.enviar_render`).
+
 ## Testes
 `tests/test_raytracing.py` (fundos à mão, composição, luz presa à câmera, todos os presets) e
-`tests/test_renderizar_tela.py` (botões, câmera da vista, render até o PNG, cancelar, Ferros em 3D); rodados com
+`tests/test_render_na_folha.py` (tamanho, recusa sem folha, imagem no DXF, desfazer),
+`tests/test_renderizar_tela.py` (botões, ajustes, envio à folha pela janela principal, câmera da vista, render até o PNG, cancelar, Ferros em 3D); rodados com
 `test_armaduras_3d_estilo_bim.py` e `test_navegacao_tela.py`.
 
 ## Pendências

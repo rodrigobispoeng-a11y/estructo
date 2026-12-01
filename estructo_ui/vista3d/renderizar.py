@@ -8,8 +8,8 @@ import math
 import numpy as np
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox,
-                               QProgressBar, QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+                               QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout)
 
 from estructo.render import raytracing as rt
 
@@ -18,6 +18,32 @@ TAMANHOS = (("HD (1280 × 720)", 1280, 720), ("Full HD (1920 × 1080)", 1920, 10
             ("Quadrado (1600 × 1600)", 1600, 1600))
 # (rótulo, amostras por pixel, superamostragem): mais amostras = menos ruído; 2× = bordas mais nítidas
 QUALIDADES = (("Rascunho (rápido, com ruído)", 64, 1), ("Boa", 256, 2), ("Alta (lenta)", 512, 2))
+# ajustes (Eng. Rodrigo, 01/12): (chave, rótulo, mínimo, máximo, passo, casas, dica)
+AJUSTES = (
+    ("intensidade_sol", "Intensidade do sol", 0.0, 3.0, 0.1, 2, "Multiplica a luz principal (1 = a do preset)"),
+    ("azimute_sol", "Posição do sol (azimute)", -180.0, 180.0, 5.0, 0,
+     "Graus a partir da câmera, anti-horário visto de cima (0 = atrás de quem olha; no céu físico, o do mundo)"),
+    ("elevacao_sol", "Altura do sol (elevação)", 2.0, 89.0, 1.0, 0, "Graus acima do horizonte"),
+    ("sombra_macia", "Suavidade da sombra", 0.0, 0.5, 0.02, 2,
+     "Tamanho da fonte de luz: 0 = sol de sombra dura; maior = sombra mais macia"),
+    ("luz_dourada", "Luz dourada", 0.0, 1.0, 0.05, 2, "Cor da luz principal: 0 = branca; 1 = fim de tarde"),
+    ("azul_sombra", "Azul da sombra", 0.0, 3.0, 0.1, 2, "Intensidade do céu frio que azula as sombras"),
+    ("relevo", "Relevo do concreto", 0.0, 3.0, 0.1, 2,
+     "Profundidade da rugosidade (mapa de relevo) do concreto e do piso: 0 = liso; 1 = a do preset"),
+    ("halo", "Halo de brilho", 0.0, 1.0, 0.05, 2, "Brilho que se espalha em volta das partes claras (bloom)"),
+    ("contorno", "Contorno das arestas", 0.0, 1.0, 0.05, 2, "Traço das arestas estilo esboço"),
+    ("exposicao", "Exposição (EV)", -3.0, 3.0, 0.1, 1, "Clareia (+) ou escurece (−) a imagem toda"),
+)
+
+
+def valores_do_preset(nome: str) -> dict:
+    """Os valores dos ajustes que reproduzem o preset sem mudança."""
+    pr = rt.PRESETS[nome]
+    az, el = (rt.AZIMUTE_SOL, rt.ELEVACAO_SOL) if pr.luz == "sol" else pr.sol[:2]
+    b, d = np.asarray(rt.COR_LUZ_BRANCA), np.asarray(rt.COR_LUZ_DOURADA)
+    t = float(np.clip(np.dot(np.asarray(pr.cor_sol) - b, d - b) / np.dot(d - b, d - b), 0.0, 1.0))
+    return {"intensidade_sol": 1.0, "azimute_sol": az, "elevacao_sol": el, "sombra_macia": pr.tamanho_sol,
+            "luz_dourada": t, "azul_sombra": 1.0, "relevo": 1.0, "halo": pr.halo, "contorno": pr.contorno, "exposicao": 0.0}
 
 
 def _linear(cor) -> tuple:
@@ -93,8 +119,11 @@ class _Trabalho(QThread):
 
 
 class DialogoRenderizar(QDialog):
-    def __init__(self, pai, prismas, camera) -> None:
+    def __init__(self, pai, prismas, camera, enviar=None) -> None:
+        """`enviar(jpeg, largura_px, altura_px)`: leva a imagem à folha de perspectivas (quem abriu a janela grava no
+        projeto, com desfazer); devolve o aviso ou levanta ValueError com o motivo. Sem ele, o botão não aparece."""
         super().__init__(pai)
+        self._enviar = enviar
         self.setObjectName("dialogoRenderizar")
         self.setWindowTitle("Renderizar (ray tracing)")
         self.prismas, self.camera_vista = list(prismas), camera
@@ -123,6 +152,29 @@ class DialogoRenderizar(QDialog):
         form.addRow("Tamanho", self.tamanho)
         form.addRow("Qualidade", self.qualidade)
         col.addLayout(form)
+        caixa = QGroupBox("Luz e efeitos")
+        caixa.setObjectName("renderAjustes")
+        f2 = QFormLayout(caixa)
+        self.ajustes: dict[str, QDoubleSpinBox] = {}
+        self._luz_dourada_mexida = False
+        for chave, rotulo, lo, hi, passo, casas, dica in AJUSTES:
+            c = QDoubleSpinBox()
+            c.setObjectName(f"render_{chave}")
+            c.setRange(lo, hi)
+            c.setSingleStep(passo)
+            c.setDecimals(casas)
+            c.setToolTip(dica)
+            f2.addRow(rotulo, c)
+            self.ajustes[chave] = c
+        self.ajustes["luz_dourada"].valueChanged.connect(lambda _v: setattr(self, "_luz_dourada_mexida", True))
+        padrao = QPushButton("Valores do preset")
+        padrao.setObjectName("renderPadrao")
+        padrao.setToolTip("Volta os ajustes aos valores do preset escolhido")
+        padrao.clicked.connect(self.valores_do_preset)
+        f2.addRow(padrao)
+        col.addWidget(caixa)
+        self.preset.currentIndexChanged.connect(lambda _i: self.valores_do_preset())
+        self.valores_do_preset()
         self.previa = QLabel("A vista atual é renderizada com luz e sombras reais (pode levar alguns minutos).")
         self.previa.setObjectName("renderPrevia")
         self.previa.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -148,15 +200,30 @@ class DialogoRenderizar(QDialog):
         self.b_salvar.setToolTip("Grava a imagem renderizada em PNG")
         self.b_salvar.setEnabled(False)
         self.b_salvar.clicked.connect(self.salvar)
-        for b in (self.b_render, self.b_cancelar, self.b_salvar):
+        self.b_folha = QPushButton("Enviar para a folha de perspectivas")
+        self.b_folha.setObjectName("renderFolha")
+        self.b_folha.setToolTip("Põe a imagem renderizada na folha «Perspectivas da estrutura» da emissão (a 001), no "
+                                "primeiro lugar livre; desfaz com Ctrl+Z")
+        self.b_folha.setEnabled(False)
+        self.b_folha.setVisible(enviar is not None)
+        self.b_folha.clicked.connect(self.enviar_para_folha)
+        for b in (self.b_render, self.b_cancelar, self.b_salvar, self.b_folha):
             botoes.addWidget(b)
         col.addLayout(botoes)
+
+    def valores_do_preset(self) -> None:
+        for chave, v in valores_do_preset(self.preset.currentData()).items():
+            self.ajustes[chave].setValue(v)
+        self._luz_dourada_mexida = False
 
     def opcoes(self) -> rt.OpcoesRender:
         w, h = self.tamanho.currentData()
         spp, k = self.qualidade.currentData()
+        a = {c: x.value() for c, x in self.ajustes.items()}
+        if not self._luz_dourada_mexida:
+            a["luz_dourada"] = None        # a cor do preset exata (a escala branca–dourada só a aproxima)
         return rt.OpcoesRender(largura=w, altura=h, amostras=spp, passadas=8, preset=self.preset.currentData(),
-                               superamostragem=k)
+                               superamostragem=k, **a)
 
     def iniciar(self) -> None:
         if self.trabalho is not None:
@@ -193,6 +260,29 @@ class DialogoRenderizar(QDialog):
         self.previa.setPixmap(QPixmap.fromImage(q).scaled(self.previa.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                                           Qt.TransformationMode.SmoothTransformation))
         self.b_salvar.setEnabled(True)
+        self.b_folha.setEnabled(True)
+
+    def jpeg(self) -> bytes:
+        """A imagem em JPEG (qualidade 92): é a que mora no projeto, na folha."""
+        import io
+
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.fromarray(self.imagem).save(buf, "JPEG", quality=92)
+        return buf.getvalue()
+
+    def enviar_para_folha(self) -> str | None:
+        if self.imagem is None or self._enviar is None:
+            return None
+        h, w = self.imagem.shape[:2]
+        try:
+            aviso = self._enviar(self.jpeg(), w, h)
+        except ValueError as e:
+            QMessageBox.warning(self, "Enviar para a folha", str(e))
+            return None
+        self.previa.setToolTip(aviso or "")
+        self.b_folha.setText("Enviada à folha de perspectivas")
+        return aviso
 
     def _falhou(self, msg: str) -> None:
         QMessageBox.warning(self, "Renderizar", f"O render falhou: {msg}")

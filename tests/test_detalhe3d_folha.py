@@ -19,6 +19,7 @@ from estructo.desenho import perspectivas_folha as pf
 from estructo.desenho import saida_folha as sf
 from estructo.modelo import comandos as cm
 from tests.test_folha_p7a import _doc, _projeto
+from tests.test_perspectivas_folha import renderizador_falso  # noqa: F401
 
 
 def _jpeg(w=1500, h=600):
@@ -67,3 +68,20 @@ def test_enviar_ao_lado_do_2d_e_desfazer(tmp_path):
     assert any((tmp_path / n).read_bytes() == _jpeg() for n in defs if (tmp_path / n).exists())
     hist.desfazer()
     assert (len(ed.documentos), len(ed.vistas_folha)) == antes
+
+
+def test_vista_do_modelo_na_folha_de_perspectivas(renderizador_falso):  # noqa: F811
+    from tests.test_perspectivas_folha import _gerar
+    from tests.test_perspectivas_folha import _projeto as _projeto_persp
+    projeto, ed = _projeto_persp()
+    with pytest.raises(cm.ComandoRecusado):                                # sem a folha de perspectivas
+        d3.enviar_vista_3d(ed, _jpeg(), 1500, 600, 12.0, "Edifício")
+    folha = _gerar(projeto, ed).novas[0]
+    dif = d3.enviar_vista_3d(ed, _jpeg(), 1500, 600, 12.0, "Edifício")
+    cm.aplicar(ed, dif)
+    nova = ed.vistas_folha[-1]
+    # 12 000/75 = 160 mm ≤ 180 → tenta 1:75; a folha de perspectivas já cheia de figuras empurra para a escala
+    # seguinte que tem lugar (sem passar de 60 mm de largura: 12 000/200 = 60)
+    assert nova.folha_id == folha.id and nova.escala in [e for e in d3.ESCALAS if 75 <= e <= 200]
+    assert fl.conflitos_da_folha(ed, folha) == []
+    cm.reverter(ed, dif)

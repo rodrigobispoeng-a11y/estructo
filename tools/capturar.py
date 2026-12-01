@@ -1778,6 +1778,8 @@ def main() -> None:
             tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
             tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
+    elif estilo_3d == "bim" and hasattr(tela, "definir_detalhe_bim"):     # janela 3D única (01/12/2026)
+        tela.definir_detalhe_bim(True)
     tela.show()
     for _ in range(5):
         app.processEvents()

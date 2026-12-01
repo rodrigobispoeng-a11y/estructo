@@ -118,11 +118,28 @@ def enviar_detalhe_3d(edificio, documento_id: str, jpeg: bytes, largura_px: int,
                       nome: str, criterios=None):
     """A diferença que põe o detalhe 3D na folha do detalhe 2D `documento_id` (documento novo + vista, um passo do
     desfazer). Recusa sem a folha ou sem lugar."""
-    from estructo.desenho import folha as fl
     from estructo.modelo import comandos as cm
     folha = folha_do_documento(edificio, documento_id)
     if folha is None:
         raise cm.ComandoRecusado("o detalhe 2D ainda não está em nenhuma prancha: ponha-o numa folha primeiro")
+    return na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios)
+
+
+def enviar_vista_3d(edificio, jpeg: bytes, largura_px: int, altura_px: int, largura_m: float, nome: str,
+                    criterios=None):
+    """A vista 3D do modelo (ou da compatibilização) na folha de perspectivas, com título e escala gráfica."""
+    from estructo.modelo import comandos as cm
+    folha = pf.folha_de_perspectivas(edificio)
+    if folha is None:
+        raise cm.ComandoRecusado("não há folha de perspectivas: gere-a em Documentação › Folhas › Gerar "
+                                 "detalhamento › Perspectivas")
+    return na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios)
+
+
+def na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios=None):
+    """Documento novo + vista na `folha`, no primeiro lugar livre, numa diferença só."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
     e0 = escala_que_cabe(largura_m)
     pos = None
     for e in [x for x in ESCALAS if x >= e0]:

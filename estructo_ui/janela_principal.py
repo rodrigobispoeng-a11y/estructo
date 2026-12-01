@@ -1205,6 +1205,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.autor_anotacao = autores[0] if autores else ""
         janela.anotacaoCriada.connect(lambda a, img, e=edificio: self.anotacao_da_vista_3d(e, a, img))
         janela.enviar_render = lambda jpeg, w, h, e=edificio: self.render_para_folha(e, jpeg, w, h)
+        # janela 3D única (01/12/2026): «Enviar à prancha» leva a vista à folha de perspectivas com título e escala
+        janela.enviar_prancha = lambda jpeg, w, h, lm, nome, e=edificio: self.vista_3d_para_folha(e, jpeg, w, h, lm,
+                                                                                                    nome)
         # IFC das disciplinas (27/11/2026): os do edifício abrem juntos, na mesma origem; mudar grava no projeto
         import os
         janela.pasta_base = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
@@ -1244,6 +1247,21 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             caminho = Path(self.caminho_projeto)
             return caminho.with_name(f"{caminho.stem}-capturas")
         return Path(tempfile.gettempdir()) / "estructo-capturas"
+
+    def vista_3d_para_folha(self, edificio, jpeg: bytes, largura: int, altura: int, largura_m: float,
+                            nome: str) -> str:
+        """A vista 3D (Detalhe BIM ou não) na folha de perspectivas, com título e escala gráfica (01/12/2026)."""
+        from estructo.desenho import detalhe3d_folha as d3
+        from estructo.modelo import comandos as cm
+        try:
+            dif = d3.enviar_vista_3d(edificio, jpeg, largura, altura, largura_m, nome,
+                                     self.projeto.criterios_pranchas)
+        except cm.ComandoRecusado as recusa:
+            raise ValueError(str(recusa)) from recusa
+        if not self._executar_dominio(dif):
+            raise ValueError("a vista não entrou na folha")
+        self.statusBar().showMessage(dif.descricao, 6000)
+        return dif.descricao
 
     def render_para_folha(self, edificio, jpeg: bytes, largura: int, altura: int) -> str:
         """O render da vista 3D vai para a folha de perspectivas (01/12/2026), num passo do desfazer. Devolve o aviso;

@@ -112,9 +112,9 @@ def test_enviar_a_prancha_em_alta_resolucao(janela):
     def receber(jpeg, w, h, largura_m, nome):
         recebido.update(jpeg=jpeg, w=w, h=h, largura_m=largura_m, nome=nome)
         return "Detalhe 3D na folha X"
-    janela.enviar_detalhe = None                                                 # aberta fora do editor da prancha
-    assert janela.enviar_a_prancha() is None and "editor da prancha" in janela.proposta.text()
-    janela.enviar_detalhe = receber
+    janela.enviar_prancha = None                                                 # aberta fora do editor da prancha
+    assert janela.enviar_a_prancha() is None and "Enviar à prancha" in janela.proposta.text()
+    janela.enviar_prancha = receber
     tw, th = janela.vista.renderer.janela.GetSize()
     assert janela.enviar_a_prancha() == "Detalhe 3D na folha X"
     assert (recebido["w"], recebido["h"]) == (3 * tw, 3 * th) and recebido["jpeg"][:2] == b"\xff\xd8"

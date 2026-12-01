@@ -15,7 +15,8 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QListWidget, QListWidgetItem, QPushButton, QSlider, QSplitter, QVBoxLayout, QWidget)
+                               QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSlider, QVBoxLayout,
+                               QWidget)
 
 from estructo.cena3d import CaixaCorte, PlanoCorte
 
@@ -23,7 +24,7 @@ from estructo.colisao import cena as cn
 from estructo.colisao import ocorrencias as oc
 from estructo.colisao import propostas as pr
 from estructo.colisao import propriedades as pp
-from estructo_ui.vista3d.widget import Vista3D
+from estructo_ui.vista3d.janela import JanelaVista3D
 
 COR_CONCRETO_ESCURO = (0.30, 0.32, 0.35)     # 27/11/2026: concreto no fundo escuro (o cinza claro virava névoa)
 COR_SELECAO_ESCURO = (1.0, 1.0, 1.0)          # seleção no fundo escuro: branca, longe de todas as cores das bitolas
@@ -51,37 +52,23 @@ def _rotulo(item) -> str:
     return f"{item.classe} ({item.severidade}): {item.mensagem}"
 
 
-def _renderers(janela) -> list:
-    rs = janela.GetRenderers()
-    rs.InitTraversal()
-    return [rs.GetNextItem() for _ in range(rs.GetNumberOfItems())]
-
-
-def _qimage(vtk_img):
-    """vtkImageData RGB → QImage (linha de cima primeiro)."""
-    import numpy as np
-    from PySide6.QtGui import QImage
-    from vtkmodules.util.numpy_support import vtk_to_numpy
-    w, h, _ = vtk_img.GetDimensions()
-    arr = vtk_to_numpy(vtk_img.GetPointData().GetScalars())
-    n = arr.shape[1] if arr.ndim > 1 else 1
-    arr = np.ascontiguousarray(arr.reshape(h, w, n)[::-1, :, :3])
-    return QImage(arr.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
-
-
-class JanelaArmaduras3D(QWidget):
+class JanelaArmaduras3D(JanelaVista3D):
+    """Os ferros em 3D na janela 3D única (01/12/2026): a mesma barra do alto (câmera, seleção, medir, corte,
+    renderizar, Detalhe BIM, enviar à prancha, vistas, transparência...) e, no trilho, os painéis «Ferros» (visualização
+    e propriedades da barra) e «Avisos de colisão»; os painéis do edifício não aparecem."""
     barrasSelecionadas = Signal(list)       # IDs das barras escolhidas no 3D
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
 
     def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=(),
                  pecas=(), nos=(), janela=None, deslocar=None) -> None:
-        super().__init__(parent, Qt.WindowType.Window)
+        super().__init__(None, contexto="armaduras", parent=parent)
         # P.6h8e (Eng. Rodrigo, 28/11/2026: «mostrar um trecho da cortina com armaduras de cada vez ... como uma caixa
         # deslizante»): `janela` = {total, comprimento, passo, inicio} e `deslocar(inicio)` → (barras, hospedeiros,
         # contatos, pecas) do pedaço novo
         self.janela_cortina = dict(janela) if janela else None
         self._deslocar = deslocar
         self.setObjectName("janelaArmaduras3d")
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)   # quem abre decide (o editor liga)
         self.setWindowTitle(f"Estructo • Ferros em 3D{' • ' + titulo if titulo else ''}")
         self._aplicar = aplicar
         self.motivo_sem_aceitar = ""          # P.4e3a: desenho de aplicação, corrigido nos dados dela
@@ -89,26 +76,28 @@ class JanelaArmaduras3D(QWidget):
         self.pecas = list(pecas)              # W.8: sólidos só de vista (ancoragens da protendida), fora da colisão
         self.nos = list(nos)                  # (nome, mínimo, máximo) das caixas dos nós
         self.secoes: list[tuple[str, int, float]] = []      # (nome, eixo, posição m) das seções criadas
-        linha = QHBoxLayout(self)
-        linha.setContentsMargins(0, 0, 0, 0)
-        divisor = QSplitter(Qt.Orientation.Horizontal, self)
-        linha.addWidget(divisor)
-        self.vista = Vista3D(self)
-        for acao in (self.vista.acao_em_janela, self.vista.separador_em_janela, self.vista.acao_menu_em_janela):
-            acao.setVisible(False)
         self.vista.elementoClicado.connect(self._clicado)
         if hasattr(self.vista.renderer, "definir_realista"):   # aço com brilho e luz de estúdio (23/11/2026)
             self.vista.renderer.definir_realista(True)
             # 27/11/2026 (Eng. Rodrigo): o clique e a pré-seleção atravessam o concreto translúcido até a barra
             self.vista.renderer.tipos_sem_escolha = frozenset({cn.TIPO_HOSPEDEIRO})
             self.vista.ligar_preselecao(True)
-        divisor.addWidget(self.vista)
-
-        painel = QWidget(divisor)
+        # painel «Ferros»: visualização e propriedades da barra; painel «Avisos de colisão»: a lista e as propostas
+        ferros = QWidget()
+        ferros.setObjectName("painelFerros3d")
+        cf = QVBoxLayout(ferros)
+        cf.addWidget(self._painel_visualizacao())
+        cf.addWidget(self._painel_propriedades())
+        cf.addStretch(1)
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setWidget(ferros)
+        self.adicionar_painel("ferros", "camadas", "Ferros: estilo, cores, transparência do concreto e da armadura, "
+                              "seções e propriedades da barra", rolagem)
+        painel = QWidget()
         painel.setObjectName("menuAvisosColisao")
         coluna = QVBoxLayout(painel)
-        coluna.addWidget(self._painel_visualizacao())
-        coluna.addWidget(self._painel_propriedades())
         titulo_lista = QLabel("Avisos de colisão")
         titulo_lista.setObjectName("tituloAvisosColisao")
         titulo_lista.setStyleSheet("font-weight:600;")
@@ -164,8 +153,10 @@ class JanelaArmaduras3D(QWidget):
         self.botao_mostrar.setToolTip("Tira a caixa de corte e enquadra todas as barras")
         self.botao_mostrar.clicked.connect(self.mostrar_tudo)
         coluna.addWidget(self.botao_mostrar)
-        divisor.addWidget(painel)
-        divisor.setSizes([900, 340])
+        self.adicionar_painel("colisoes", "medir", "Avisos de colisão: lista por classe e elemento, ir para colisão, "
+                              "aceitar, recusar e desfazer", painel)
+        self.abrir_painel("ferros")
+        self.divisor.setSizes([360, 880, 0])
         self._visiveis: list[int] = []        # índice em sessao.pendentes() de cada linha da lista
         self._carregar(enquadrar=True)
         self.resize(1240, 780)
@@ -343,17 +334,11 @@ class JanelaArmaduras3D(QWidget):
         self.ver_cotas = QCheckBox("Cotas")
         self.ver_cotas.setObjectName("cotasBim3d")
         self.ver_cotas.setToolTip("Cotas das peças de concreto (cm), presas ao modelo")
-        self.botao_prancha = QPushButton("Enviar à prancha")
-        self.botao_prancha.setObjectName("enviarPrancha3d")
-        self.botao_prancha.setToolTip("Leva esta vista, em alta resolução, à prancha do detalhe 2D, ao lado dele, com "
-                                      "título e escala gráfica (desfazer pelo editor)")
-        self.botao_prancha.clicked.connect(self.enviar_a_prancha)
         for c in (self.ver_chamadas, self.ver_cotas):
             c.setChecked(True)
             c.toggled.connect(lambda _l: self._anotacoes_bim())
             anot.addWidget(c)
         anot.addStretch(1)
-        anot.addWidget(self.botao_prancha)
         self.linha_anotacoes = QWidget()
         self.linha_anotacoes.setLayout(anot)
         anot.setContentsMargins(0, 0, 0, 0)
@@ -423,15 +408,6 @@ class JanelaArmaduras3D(QWidget):
         self.botao_enquadrar.clicked.connect(self.enquadrar)
         g.addWidget(self.botao_enquadrar, linha, 0, 1, 3)
         linha += 1
-        self.botao_renderizar = QPushButton("Renderizar…")       # ray tracing (30/11/2026)
-        self.botao_renderizar.setObjectName("renderizar3d")
-        from estructo_ui.tema.qt import icone
-        self.botao_renderizar.setIcon(icone("renderizar"))
-        self.botao_renderizar.setToolTip("Renderizar: imagem foto-realista da vista atual por ray tracing (luz e "
-                                         "sombras reais, concreto translúcido como na vista), com presets de estilo; "
-                                         "grava em PNG")
-        self.botao_renderizar.clicked.connect(self.renderizar)
-        g.addWidget(self.botao_renderizar, linha, 0, 1, 3)
         linha += 1
         if self.janela_cortina and self._deslocar is not None:
             self._caixa_deslizante(g, linha)
@@ -556,6 +532,11 @@ class JanelaArmaduras3D(QWidget):
         self.rotulo_opacas.setVisible(bim)
         self.opacas.setVisible(bim)
         self.linha_anotacoes.setVisible(bim)
+        b = self.botoes["detalhe_bim"]
+        if b.isChecked() != bim:
+            b.blockSignals(True)
+            b.setChecked(bim)
+            b.blockSignals(False)
         # o Detalhe BIM chega com os ferros pela função e o fundo claro; voltar ao Padrão devolve a cor realista
         self.cor.blockSignals(True)
         self.cor.setCurrentIndex(self.cor.findData("funcao" if bim else "aco"))
@@ -569,19 +550,10 @@ class JanelaArmaduras3D(QWidget):
             self.vista.renderer.definir_detalhe_bim(bim)
         self._carregar()
 
-    def renderizar(self):
-        """A janela «Renderizar» com os sólidos e a câmera desta vista (ray tracing, 30/11/2026)."""
-        from estructo_ui.vista3d.renderizar import DialogoRenderizar
-        d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera())
-        d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        d.show()
-        self.dialogo_render = d
-        return d
-
     def _anotacoes_bim(self) -> None:
         """Chamadas e cotas do Detalhe BIM (estructo.colisao.anotacoes3d), por cima da vista; fora do estilo, nada."""
         from estructo.colisao import anotacoes3d as an
-        if getattr(self, "camada_bim", None) is None:
+        if self.camada_bim is None:
             if not hasattr(self.vista.renderer, "ren"):
                 return
             from estructo_ui.vista3d.anotacoes_bim import CamadaAnotacoesBIM
@@ -599,96 +571,27 @@ class JanelaArmaduras3D(QWidget):
                                 an.cotas(pecas) if self.ver_cotas.isChecked() else [], caixa)
         self.vista.desenhar()
 
-    # --- detalhe 3D na prancha (01/12/2026) --------------------------------------------------------------------------
-    enviar_detalhe = None       # (jpeg, largura px, altura px, largura da vista em m, nome) → aviso; quem abre liga
+    # --- janela 3D única (01/12/2026): o botão «Detalhe BIM» da barra do alto e o combo Estilo andam juntos -------
+    def _aplicar_detalhe_bim(self, ligado: bool) -> None:
+        k = self.estilo.findData("bim" if ligado else "padrao")
+        if self.estilo.currentIndex() != k:
+            self.estilo.setCurrentIndex(k)             # _estilo_mudou faz o resto
 
     def imagem_alta(self, fator: int = 3):
-        """A vista em projeção paralela, `fator` vezes a resolução da tela (traços e textos das anotações na mesma
-        proporção): (QImage, largura da vista em m no plano da câmera)."""
-        from vtkmodules.vtkFiltersHybrid import vtkRenderLargeImage
-        ren = self.vista.renderer
-        cam = ren.ren.GetActiveCamera()
-        paralela = bool(cam.GetParallelProjection())
-        if not paralela:                   # escala gráfica só vale na projeção paralela: mantém o enquadramento
-            import math
-            d = cam.GetDistance()
-            cam.SetParallelScale(d * math.tan(math.radians(cam.GetViewAngle()) / 2))
-            cam.ParallelProjectionOn()
-        camada = getattr(self, "camada_bim", None)
-        try:
-            ren.janela.Render()
-            w, h = ren.janela.GetSize()
-            linhas, textos = camada.tracos() if camada is not None else ([], [])
-            if camada is not None:             # as anotações saem por cima, pintadas na imagem grande (sem ladrilhos)
-                camada.oculta = True
-            # só o modelo: o cubo de navegação e outras camadas (renderers à parte) se repetiriam em cada ladrilho
-            outros = [r for r in _renderers(ren.janela) if r is not ren.ren and r.GetDraw()]
-            for r in outros:
-                r.DrawOff()
-            grande = vtkRenderLargeImage()
-            grande.SetInput(ren.ren)
-            grande.SetMagnification(int(fator))
-            grande.Update()
-            img = _qimage(grande.GetOutput())
-            largura_m = 2.0 * cam.GetParallelScale() * w / max(h, 1)
-            if linhas or textos:
-                from estructo_ui.vista3d.anotacoes_bim import pintar
-                pintar(img, linhas, textos, float(img.width()) / max(w, 1), h)
-        finally:
-            for r in locals().get("outros", ()):
-                r.DrawOn()
-            if camada is not None:
-                camada.oculta = False
-            if not paralela:
-                cam.ParallelProjectionOff()
-            ren.janela.Render()
-        return img, largura_m
+        from estructo_ui.vista3d.estilo_bim import imagem_alta
+        return imagem_alta(self.vista, self.camada_bim, fator)
 
-    def enviar_a_prancha(self) -> str | None:
-        from PySide6.QtCore import QBuffer, QIODevice
-        if self.enviar_detalhe is None:
-            self._aviso("Enviar à prancha: abra os ferros em 3D pelo detalhe do elemento (editor da prancha).")
-            return None
-        img, largura_m = self.imagem_alta()
-        buf = QBuffer()
-        buf.open(QIODevice.OpenModeFlag.WriteOnly)
-        img.save(buf, "JPG", 92)
-        try:
-            aviso = self.enviar_detalhe(bytes(buf.data()), img.width(), img.height(), largura_m,
-                                        self.windowTitle().split(" • ")[-1])
-        except ValueError as erro:
-            aviso = f"Enviar à prancha: {erro}"
-        self._aviso(aviso)
-        return aviso
-
-    def _aviso(self, texto: str) -> None:
+    def aviso(self, texto: str) -> None:
+        super().aviso(texto)
         self.proposta.setText(texto)
 
     def camadas_da_sombra(self, solidos) -> list:
-        """Sombra no chão do Detalhe BIM: os sólidos projetados pelo sol no plano da cota mais baixa (estructo.geometria
-        .sombra); o concreto translúcido numa camada mais clara por baixo, os opacos e os ferros por cima."""
-        import numpy as np
-        from estructo.geometria.sombra import direcao_sol, projetar
+        """Sombra no chão do Detalhe BIM (estilo_bim.camadas_da_sombra), sem os marcadores de colisão: na cota mais
+        baixa com fundação; sem ela, FOLGA_CHAO_BIM abaixo do elemento."""
+        from estructo_ui.vista3d import estilo_bim as eb
         malhas = [x for x in solidos if getattr(x, "vertices", ()) and not x.id.startswith(cn.PREFIXO_COLISAO)]
-        if not malhas:
-            return []
-        z0 = min(x.z0 for x in malhas)
-        if not any(getattr(h, "papel", "") == "fundacao" for h in self.sessao.hospedeiros):
-            z0 -= FOLGA_CHAO_BIM
-        sol = direcao_sol()
-        camadas = []
-        for translucida, cor in ((True, COR_SOMBRA_TRANSLUCIDA_BIM), (False, COR_SOMBRA_BIM)):
-            vs, ts, n = [], [], 0
-            for x in malhas:
-                if (x.opacidade < 1.0) != translucida:
-                    continue
-                v = projetar(x.vertices, sol, z0)
-                vs.append(v)
-                ts.append(np.asarray(x.triangulos, dtype=np.int64) + n)
-                n += len(v)
-            if vs:
-                camadas.append((np.vstack(vs), np.vstack(ts), cor))
-        return camadas
+        tem_fundacao = any(getattr(h, "papel", "") == "fundacao" for h in self.sessao.hospedeiros)
+        return eb.camadas_da_sombra(malhas, folga=0.0 if tem_fundacao else FOLGA_CHAO_BIM)
 
     def _eixos(self) -> tuple[int, tuple, tuple]:
         """(eixo principal, mínimo, máximo) da caixa das barras: o eixo mais longo é o do elemento."""
@@ -894,6 +797,3 @@ class JanelaArmaduras3D(QWidget):
         self.vista.selecionar(escolhidas)
         self._mostrar_propriedades(escolhidas)
 
-    def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
-        self.vista.fechar()
-        super().closeEvent(evento)

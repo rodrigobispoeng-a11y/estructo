@@ -14,7 +14,9 @@ sys.path.insert(0, str(RAIZ))
 
 # (rótulo, motor, removedor de ruído, amostras, superamostragem)
 CASOS = (
-    ("1 Processador, Boa (antes)", "cpu", False, 256, 2),
+    # no Windows sem LLVM o processador roda na escalar (um núcleo): 16 amostras sem superamostragem; a «Boa» leva
+    # cerca de 64 vezes esse tempo (16× as amostras e 4× os pixels)
+    ("1 Processador, 16 amostras (antes)", "cpu", False, 16, 1),
     ("2 Placa NVIDIA, Boa, sem remover ruído", "gpu", False, 256, 2),
     ("3 Placa NVIDIA, Boa, com remover ruído", "gpu", True, 256, 2),
     ("4 Placa NVIDIA, Rascunho, sem remover ruído", "gpu", False, 64, 1),
@@ -56,6 +58,8 @@ def main() -> None:
         nome = "render-gpu-" + rotulo.split()[0] + ".png"
         Image.fromarray(img).save(saida / nome)
         linha = f"{rotulo}: {dt:.1f} s ({usada[0]}, {spp} amostras, {k}x)"
+        if motor == "cpu":
+            linha += f"; Boa estimada em {dt * (256 / spp) * 4 / 60:.0f} min"
         print(linha, flush=True)
         linhas.append(linha)
         imagens.append((linha, Image.fromarray(img)))

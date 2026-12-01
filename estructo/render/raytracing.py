@@ -404,11 +404,56 @@ def escolher_variante(motor: str = "auto") -> str:
     raise RuntimeError("Mitsuba sem variante RGB disponível")
 
 
-def variante(motor: str = "auto") -> str:
-    """Escolhe e ativa a variante do Mitsuba: placa NVIDIA (CUDA/OptiX), senão LLVM, senão a escalar."""
+# Sonda do OptiX: com driver da NVIDIA antigo o compilador do OptiX (dentro do driver) não compila os núcleos do Dr.Jit
+# 1.5 («unimplemented PTX intrinsics») e o Dr.Jit encerra o processo sem exceção (Predator, RTX 3070, driver 546.01,
+# 01/12/2026). Por isso a placa só é usada depois de um render pequeno do mesmo preset, com o removedor de ruído,
+# rodar num processo à parte; o resultado fica guardado até o programa fechar.
+SONDA_OPTIX = "--estructo-sondar-optix"
+_SONDAS: dict = {}
+
+
+def _sonda_optix(preset_nome: str = "externo_branco") -> int:
+    """Roda no processo filho: render 8 × 8 do preset na variante CUDA e o removedor de ruído. 0 = funcionou."""
+    import mitsuba as mi
+    mi.set_variant("cuda_ad_rgb")
+    tri = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
+    cam = CameraRender(posicao=(3.0, -4.0, 3.0), alvo=(0.3, 0.3, 0.3))
+    op = OpcoesRender(largura=8, altura=8, amostras=2, passadas=1, preset=preset_nome, motor="gpu",
+                      remover_ruido=True)
+    img = renderizar([MalhaRender(tri, np.array([[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]))], cam, op,
+                     _sem_sonda=True)
+    return 0 if img is not None and img.shape == (8, 8, 3) else 1
+
+
+def optix_funciona(preset_nome: str = "externo_branco", tempo: float = 300.0) -> bool:
+    """Verdadeiro se a sonda do OptiX rodou sem erro num processo à parte (guardado por preset)."""
+    import subprocess
+    import sys
+    if preset_nome in _SONDAS:
+        return _SONDAS[preset_nome]
+    if getattr(sys, "frozen", False):          # instalador (PyInstaller): o app.py atende o argumento da sonda
+        cmd = [sys.executable, SONDA_OPTIX, preset_nome]
+    else:
+        cmd = [sys.executable, "-c", "import sys; from estructo.render.raytracing import _sonda_optix; "
+               f"sys.exit(_sonda_optix({preset_nome!r}))"]
+    try:
+        r = subprocess.run(cmd, cwd=str(Path(__file__).resolve().parents[2]), capture_output=True, timeout=tempo,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+        ok = r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    _SONDAS[preset_nome] = ok
+    return ok
+
+
+def variante(motor: str = "auto", preset_nome: str | None = None) -> str:
+    """Escolhe e ativa a variante do Mitsuba: placa NVIDIA (CUDA/OptiX), senão LLVM, senão a escalar. Com
+    `preset_nome`, a placa só entra se a sonda do OptiX daquele preset funcionar."""
     import mitsuba as mi
     for v in variantes_candidatas(motor):
         if not _backend_existe(v):
+            continue
+        if v.startswith("cuda") and preset_nome is not None and not optix_funciona(preset_nome):
             continue
         try:
             mi.set_variant(v)
@@ -451,12 +496,15 @@ def _malha_mi(nome, v, t, uv=None, n=None):
     m = mi.Mesh(nome, vertex_count=len(v), face_count=len(t), has_vertex_normals=n is not None,
                 has_vertex_texcoords=uv is not None)
     p = mi.traverse(m)
-    p["vertex_positions"] = mi.Float(np.ascontiguousarray(v, dtype=np.float32).ravel())
-    p["faces"] = mi.UInt32(np.ascontiguousarray(t, dtype=np.uint32).ravel())
+    # o tipo do próprio parâmetro: na variante escalar o mi.Float é um float do Python (não aceita vetor) e o buffer
+    # é drjit.scalar.ArrayXf; nas vetorizadas, o Float do motor (queda no Windows sem LLVM, 01/12/2026)
+    real, inteiro = type(p["vertex_positions"]), type(p["faces"])
+    p["vertex_positions"] = real(np.ascontiguousarray(v, dtype=np.float32).ravel())
+    p["faces"] = inteiro(np.ascontiguousarray(t, dtype=np.uint32).ravel())
     if uv is not None:
-        p["vertex_texcoords"] = mi.Float(np.ascontiguousarray(uv, dtype=np.float32).ravel())
+        p["vertex_texcoords"] = real(np.ascontiguousarray(uv, dtype=np.float32).ravel())
     if n is not None:
-        p["vertex_normals"] = mi.Float(np.ascontiguousarray(n, dtype=np.float32).ravel())
+        p["vertex_normals"] = real(np.ascontiguousarray(n, dtype=np.float32).ravel())
     p.update()
     return m
 
@@ -668,12 +716,12 @@ def _cenas_em_faixas(mi, d: dict, faixas) -> list:
 
 
 def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None, andamento=None,
-               cancelado=None, hdr: bool = False, informar=None):
+               cancelado=None, hdr: bool = False, informar=None, _sem_sonda: bool = False):
     """Imagem RGB de 8 bits (H, W, 3), ou None se `cancelado()` ficou verdadeiro entre duas passadas.
     `andamento(feitas, total)` é chamado depois de cada passada; `informar(variante)` diz o motor escolhido. Com `hdr`, devolve a imagem linear RGBA do filme
     (antes da exposição, da curva e do fundo), na resolução renderizada."""
     import mitsuba as mi
-    usada = variante(opcoes.motor)
+    usada = mi.variant() if _sem_sonda else variante(opcoes.motor, opcoes.preset)
     if informar is not None:
         informar(usada)
     pr = preset_ajustado(opcoes)

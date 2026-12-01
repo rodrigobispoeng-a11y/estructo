@@ -102,6 +102,7 @@ class _Trabalho(QThread):
     andamento = Signal(int, int)
     pronto = Signal(object)          # np.ndarray (H, W, 3) ou None (cancelado)
     falhou = Signal(str)
+    motor_usado = Signal(str)        # a variante do Mitsuba que rodou
 
     def __init__(self, malhas, camera, opcoes) -> None:
         super().__init__()
@@ -111,7 +112,7 @@ class _Trabalho(QThread):
     def run(self) -> None:
         try:
             img = rt.renderizar(self.malhas, self.camera, self.opcoes, andamento=self.andamento.emit,
-                                cancelado=lambda: self.cancelar)
+                                cancelado=lambda: self.cancelar, informar=self.motor_usado.emit)
         except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
             self.falhou.emit(str(e))
             return
@@ -289,6 +290,16 @@ class DialogoRenderizar(QDialog):
             self.rotulo_motor.setText(f"Roda na {rt.NOMES_VARIANTE[v]}" if gpu
                                       else f"Roda no {rt.NOMES_VARIANTE.get(v, v)}")
 
+    def _motor_usado(self, v: str) -> None:
+        """Depois de escolher o motor: avisa se a placa NVIDIA existe mas o OptiX não rodou (driver antigo)."""
+        if not v.startswith("cuda") and self.motor.currentData() != "cpu" and rt.ha_placa_nvidia():
+            self.rotulo_motor.setText(f"A placa NVIDIA não rodou o OptiX (atualize o driver da NVIDIA): rodou no "
+                                      f"{rt.NOMES_VARIANTE.get(v, v)}")
+        elif v.startswith("cuda"):
+            self.rotulo_motor.setText(f"Rodou na {rt.NOMES_VARIANTE[v]}")
+        else:
+            self.rotulo_motor.setText(f"Rodou no {rt.NOMES_VARIANTE.get(v, v)}")
+
     def valores_do_preset(self) -> None:
         for chave, v in valores_do_preset(self.preset.currentData()).items():
             self.ajustes[chave].setValue(v)
@@ -319,6 +330,7 @@ class DialogoRenderizar(QDialog):
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.falhou.connect(self._falhou)
+        self.trabalho.motor_usado.connect(self._motor_usado)
         self.trabalho.finished.connect(self._terminou)
         self.barra.setRange(0, 1000)
         self.barra.setValue(0)

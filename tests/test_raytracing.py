@@ -282,3 +282,39 @@ def test_sem_placa_nao_chama_o_removedor(monkeypatch):
                         rt.OpcoesRender(largura=8, altura=8, amostras=2, passadas=1, motor="cpu", remover_ruido=True),
                         informar=usadas.append)
     assert img.shape == (8, 8, 3) and not usadas[0].startswith("cuda")
+
+
+def test_render_na_variante_escalar(monkeypatch):
+    # Windows sem LLVM e sem placa (queda no Predator, 01/12/2026): na escalar o mi.Float não aceita vetor
+    pytest.importorskip("mitsuba")
+    import drjit as dr
+    monkeypatch.setattr(dr, "has_backend", lambda b: False)
+    tri = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    cam = rt.CameraRender(posicao=(0, -5, 3), alvo=(0, 0, 0))
+    usadas = []
+    img = rt.renderizar([rt.MalhaRender(tri, np.array([[0, 1, 2]]))], cam,
+                        rt.OpcoesRender(largura=6, altura=4, amostras=1, passadas=1), informar=usadas.append)
+    assert usadas == ["scalar_rgb"] and img.shape == (4, 6, 3)
+
+
+def test_placa_sem_optix_cai_no_processador(monkeypatch):
+    # driver antigo: a sonda do OptiX falha no processo à parte e o render vai para o processador
+    pytest.importorskip("mitsuba")
+    import drjit as dr
+    monkeypatch.setattr(dr, "has_backend", lambda b: True)
+    monkeypatch.setattr(rt, "_SONDAS", {"externo_branco": False})
+    assert rt.variante("auto", "externo_branco") == "llvm_ad_rgb"
+    monkeypatch.setattr(rt, "_SONDAS", {"externo_branco": True})
+    import mitsuba as mi
+    monkeypatch.setattr(mi, "set_variant", lambda v: None)
+    assert rt.variante("auto", "externo_branco") == "cuda_ad_rgb"
+
+
+def test_sonda_em_processo_a_parte_sem_placa(monkeypatch):
+    # sem placa NVIDIA na nuvem: o processo filho falha e a resposta é «não», sem derrubar este processo
+    pytest.importorskip("mitsuba")
+    monkeypatch.setattr(rt, "_SONDAS", {})
+    import drjit as dr
+    if dr.has_backend(dr.JitBackend.CUDA):
+        pytest.skip("máquina com placa NVIDIA")
+    assert rt.optix_funciona("externo_branco", tempo=120) is False and rt._SONDAS == {"externo_branco": False}

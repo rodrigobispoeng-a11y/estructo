@@ -8,6 +8,11 @@ from PySide6.QtWidgets import QApplication
 
 
 def main() -> int:
+    from estructo.render.raytracing import SONDA_OPTIX
+    if len(sys.argv) > 2 and sys.argv[1] == SONDA_OPTIX:
+        # processo filho da sonda do OptiX (render na placa NVIDIA): roda sem abrir a janela
+        from estructo.render.raytracing import _sonda_optix
+        return _sonda_optix(sys.argv[2])
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")

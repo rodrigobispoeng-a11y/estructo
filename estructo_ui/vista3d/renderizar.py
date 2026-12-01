@@ -287,8 +287,10 @@ class DialogoRenderizar(QDialog):
         elif self.motor.currentData() == "gpu" and not gpu:
             self.rotulo_motor.setText(f"Sem placa NVIDIA: roda no {rt.NOMES_VARIANTE.get(v, v)}")
         else:
+            # sem a placa (Eng. Rodrigo, 01/12: «Processador, com aviso do tempo»)
             self.rotulo_motor.setText(f"Roda na {rt.NOMES_VARIANTE[v]}" if gpu
-                                      else f"Roda no {rt.NOMES_VARIANTE.get(v, v)}")
+                                      else f"Roda no {rt.NOMES_VARIANTE.get(v, v)}: lento, a qualidade Boa pode "
+                                           "levar mais de uma hora (use o Rascunho)")
 
     def _motor_usado(self, v: str) -> None:
         """Depois de escolher o motor: avisa se a placa NVIDIA existe mas o OptiX não rodou (driver antigo)."""

@@ -251,6 +251,7 @@ def test_remover_ruido_passa_guias_e_mantem_alfa(monkeypatch):
     # dublê do OptixDenoiser (a nuvem não tem placa NVIDIA): confere tamanho, guias e referencial da câmera
     pytest.importorskip("mitsuba")
     import mitsuba as mi
+    rt.variante("cpu")
     chamadas = {}
 
     class Denoiser:
@@ -275,6 +276,7 @@ def test_remover_ruido_passa_guias_e_mantem_alfa(monkeypatch):
 def test_remover_ruido_sem_negativo_nem_nan(monkeypatch):
     pytest.importorskip("mitsuba")
     import mitsuba as mi
+    rt.variante("cpu")
 
     class Denoiser:
         def __init__(self, **k):

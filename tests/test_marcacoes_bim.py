@@ -93,6 +93,14 @@ def _meio(vista):
     return largura / 2, altura / 2
 
 
+def test_janela_abre_na_selecao_sem_marcacao_ligada(janela):
+    """Eng. Rodrigo, 01/12/2026: «ao clicar na tela automaticamente é inserida a nuvem de revisão ... clicar na tela
+    ativa o botão de seleção (função padrão)». A janela nasce na seleção, com a marcação desligada."""
+    assert janela.vista.modo_marcacao is None and janela.barra_marcacao.isHidden()
+    assert janela.botoes["selecao"].isChecked()
+    assert janela.barra_marcacao.acoes["Nuvem"].isChecked()      # a Nuvem fica escolhida para quando entrar
+
+
 def test_barra_de_marcacao_toma_o_lugar_da_barra_do_alto(janela):
     janela.botoes["marcacao"].click()
     assert janela.barra_marcacao.isVisible() and not janela.barra.isVisible()

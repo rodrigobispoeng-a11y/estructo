@@ -260,6 +260,7 @@ class RendererVTK:
         self._contorno_selecao = None
         self._brilho_selecao = None
         self.detalhe_bim = False                 # estilo «Detalhe BIM» (30/11/2026): cores vivas e sombra no chão
+        self.fundo_bim = ((1.0, 1.0, 1.0), None)  # 01/12/2026: branco liso por padrão; o painel Detalhe BIM troca
         self._atores_sombra: list = []
         self.definir_aparencia_trimble(True)
 
@@ -814,7 +815,8 @@ class RendererVTK:
         return self.fundos_do_tema[1 if self.escuro else 0], None
 
     def _aplicar_fundo(self) -> None:
-        pe, topo = FUNDO_BIM if self.detalhe_bim and not self.escuro else self.cores_do_fundo()
+        bim = getattr(self, "fundo_bim", None) or FUNDO_BIM     # cor escolhida no painel Detalhe BIM (01/12/2026)
+        pe, topo = bim if self.detalhe_bim and not self.escuro else self.cores_do_fundo()
         self.ren.SetBackground(*pe)
         if topo is None:
             self.ren.GradientBackgroundOff()

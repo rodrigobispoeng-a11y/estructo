@@ -107,13 +107,17 @@ class BarraMarcacao(QToolBar):
         espaco2 = QWidget()
         espaco2.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.addWidget(espaco2)
-        self.escolher("Nuvem")
+        # Eng. Rodrigo, 01/12/2026: «ao clicar na tela automaticamente é inserida a nuvem de revisão ... clicar na
+        # tela ativa o botão de seleção (função padrão)». A barra nasce escondida: só marca a Nuvem no botão, sem ligar
+        # a marcação na vista (ela liga ao entrar em Marcação, `JanelaVista3D.marcar`)
+        self.escolher("Nuvem", ligar=False)
         self.definir_cor(COR_MARCACAO)
 
-    def escolher(self, tipo: str) -> None:
+    def escolher(self, tipo: str, ligar: bool = True) -> None:
         self.acoes[tipo].setChecked(True)
         self.ferramenta.setIcon(self.acoes[tipo].icon())
-        self.vista.definir_modo_marcacao(tipo)
+        if ligar:
+            self.vista.definir_modo_marcacao(tipo)
 
     def definir_cor(self, cor: str) -> None:
         self.vista.cor_marcacao = cor

@@ -35,6 +35,7 @@ VERSAO_FORMATO = 1
 EXTENSAO = ".estructo-detalhes.json"
 TIPOS_PRIMITIVA = ("Linha", "Polilinha", "Círculo", "Arco")
 ESCALA_PADRAO = 20
+CATEGORIA_BIM = "Detalhes BIM (do modelo)"      # igual a detalhe3d_folha.CATEGORIA_BIM
 CATEGORIAS_PADRAO = ("Vigas", "Pilares", "Lajes", "Fundações", "Escadas", "Gerais")
 
 
@@ -238,12 +239,17 @@ def de_dict(dados: dict[str, Any], caminho: str = "detalhe") -> DetalheTipico:
 def gravar(biblioteca: BibliotecaDetalhes, caminho: str | Path) -> None:
     """Grava a biblioteca de forma atômica (arquivo temporário e troca)."""
     for d in biblioteca.detalhes:
+        if (d.parametros or {}).get("detalhe_bim"):
+            continue
         erros = validar_detalhe(d)
         if erros:
             raise ValueError("; ".join(erros))
     caminho = Path(caminho)
-    conteudo = {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "categorias": list(biblioteca.categorias),
-                "detalhes": [para_dict(d) for d in biblioteca.detalhes]}
+    # os detalhes BIM do modelo (01/12/2026) aparecem na lista mas moram no projeto, não na biblioteca do escritório
+    proprios = [d for d in biblioteca.detalhes if not (d.parametros or {}).get("detalhe_bim")]
+    conteudo = {"formato": FORMATO, "versao_formato": VERSAO_FORMATO,
+                "categorias": [c for c in biblioteca.categorias if c != CATEGORIA_BIM],
+                "detalhes": [para_dict(d) for d in proprios]}
     caminho.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=caminho.parent, suffix=".tmp")
     try:

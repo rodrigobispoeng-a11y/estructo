@@ -108,7 +108,9 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
     com_vista = {v.documento_id for v in edificio.vistas_folha}
     from estructo.desenho.tarja_igualado import fora_do_projeto
     # 25/11/2026: o desenho tirado da folha de propósito (fora do projeto) não volta sozinho pela montagem
-    docs = [d for d in edificio.documentos if d.id not in com_vista
+    from estructo.desenho.detalhe3d_folha import e_detalhe_bim_salvo
+    # 01/12/2026: o detalhe BIM salvo no modelo é a matriz da lista de detalhes típicos; na folha entra uma cópia
+    docs = [d for d in edificio.documentos if d.id not in com_vista and not e_detalhe_bim_salvo(d)
             and (documento_ids is None and not fora_do_projeto(d) or documento_ids is not None and d.id in documento_ids)]
     otimizar = c.ordenacao == ORDENACOES[1]
     if otimizar:

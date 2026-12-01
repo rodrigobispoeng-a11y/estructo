@@ -78,7 +78,7 @@ def test_ferros_em_3d_renderiza_barras_coloridas_e_concreto_translucido(qtbot, m
     j = ed.abrir_3d()
     qtbot.addWidget(j)
     j.estilo.setCurrentIndex(j.estilo.findData("bim"))
-    b = j.botao_renderizar
+    b = j.botoes["renderizar"]                 # janela 3D única: o botão da barra do alto
     assert b.toolTip().startswith("Renderizar") and not b.icon().isNull()
     solidos = list(j.vista.cena.mostrados())
     malhas = malhas_dos_prismas(solidos)

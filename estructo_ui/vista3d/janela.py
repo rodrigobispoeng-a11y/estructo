@@ -881,15 +881,24 @@ class JanelaVista3D(QWidget):
     vistasSalvasAlteradas = Signal(object)      # lista de VistaSalva (cópia; o projeto aplica com desfazer)
     caixasCorteAlteradas = Signal(object)       # lista de CaixaSalva (cópia; o projeto aplica com desfazer)
 
+    # janela 3D única (Eng. Rodrigo, 01/12/2026: «a mesma janela que abre o 3D no modelador é a janela que abre na
+    # compatibilização BIM e que abre a armadura 3D; dependendo do contexto, algumas opções não estarão disponíveis»)
+    CONTEXTOS = ("modelo", "compatibilizacao", "armaduras")
+    # o que só existe com o edifício (painéis do trilho e botões da barra): fora dele, escondidos
+    SO_COM_EDIFICIO = ("modelos", "camadas", "vistas", "organizador", "caixas")
+    BOTOES_SO_COM_EDIFICIO = ("marcacao", "ifc_disciplinas", "configuracoes")
+
     def __init__(self, edificio, pavimento_id: str | None = None, fundo_escuro: bool = False,
-                 selecao_propria: bool = False) -> None:
+                 selecao_propria: bool = False, contexto: str = "modelo", parent=None) -> None:
         """`selecao_propria`: o clique no 3D seleciona nesta janela (sem a janela principal, que normalmente recebe
-        o clique e devolve a seleção do projeto)."""
-        super().__init__(None, Qt.WindowType.Window)
+        o clique e devolve a seleção do projeto). `contexto`: modelo, compatibilizacao ou armaduras (sem edifício:
+        os ferros em 3D põem os sólidos e os painéis deles)."""
+        super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("janelaVista3d")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.edificio = edificio
-        self.setWindowTitle(f"Estructo • 3D • {edificio.nome}")
+        self.contexto = contexto
+        self.setWindowTitle(f"Estructo • 3D • {edificio.nome}" if edificio is not None else "Estructo • 3D")
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
@@ -962,6 +971,7 @@ class JanelaVista3D(QWidget):
         self.caixas = PainelCaixas(self)
         self.paineis.addWidget(self.caixas)
         v.caixaLivreCriada.connect(self._caixa_livre_criada)
+        self.indices_paineis = {chave: k for k, chave in enumerate(self.SO_COM_EDIFICIO)}
         self.divisor.addWidget(self.paineis)
         self.divisor.addWidget(v)
         self.propriedades = PainelPropriedades(self)
@@ -991,6 +1001,7 @@ class JanelaVista3D(QWidget):
             acao.triggered.connect(lambda marcado, i=k: self._abrir_painel(i, marcado))
             grupo_trilho.addAction(acao)
             self.acoes_trilho[chave] = acao
+        self.grupo_trilho = grupo_trilho
         self.acoes_trilho["modelos"].setChecked(True)
 
         self.barra_selecao = BarraSelecao(self)
@@ -1002,11 +1013,146 @@ class JanelaVista3D(QWidget):
             v.areaEscolhida.connect(self._area_propria)
         self._atalhos()
 
-        v.carregar(edificio, pavimento_id, modo="edificio")
-        self.modelos.montar()
-        self.camadas.montar()
+        if edificio is not None:
+            v.carregar(edificio, pavimento_id, modo="edificio")
+            self.modelos.montar()
+            self.camadas.montar()
+        else:                                     # sem edifício: os painéis e botões dele saem
+            for chave in self.SO_COM_EDIFICIO:
+                self.acoes_trilho[chave].setVisible(False)
+                self.acoes_trilho[chave].setChecked(False)
+            for chave in self.BOTOES_SO_COM_EDIFICIO:
+                if chave in self.acoes_barra:
+                    self.acoes_barra[chave].setVisible(False)
+            self.paineis.setVisible(False)
+        # 01/12/2026: painel Detalhe BIM (escala, texto, fundo, sombra, travar vista, tags, cotas, títulos, salvar)
+        from estructo_ui.vista3d.editor_detalhe_bim import EditorDetalheBIM
+        self.editor_bim = EditorDetalheBIM(self)
+        self.adicionar_painel("detalhe_bim", "chamada_detalhe", "Detalhe BIM: escala, textos, fundo e sombra; trave a "
+                              "vista e insira tags, cotas, título e descrição; salve no modelo", self.editor_bim)
         self.mostrar_propriedades(False)
         self.resize(1400, 860)
+
+    # --- painéis do contexto (01/12/2026) ------------------------------------------------------------------------
+    def adicionar_painel(self, chave: str, nome_icone: str, dica: str, widget) -> QAction:
+        """Painel a mais no trilho da esquerda (os ferros em 3D põem Visualização e Avisos de colisão)."""
+        k = self.paineis.addWidget(widget)
+        self.indices_paineis[chave] = k
+        acao = self.trilho.addAction(icone(nome_icone), dica)
+        acao.setObjectName(f"tc_trilho_{chave}")
+        acao.setCheckable(True)
+        acao.triggered.connect(lambda marcado, i=k: self._abrir_painel(i, marcado))
+        self.grupo_trilho.addAction(acao)
+        self.acoes_trilho[chave] = acao
+        return acao
+
+    def abrir_painel(self, chave: str) -> None:
+        self.acoes_trilho[chave].setChecked(True)
+        self._abrir_painel(self.indices_paineis[chave], True)
+
+    # --- estilo «Detalhe BIM» em todas as janelas 3D (01/12/2026) ------------------------------------------------
+    def detalhe_bim(self) -> bool:
+        return self.botoes["detalhe_bim"].isChecked()
+
+    def definir_detalhe_bim(self, ligado: bool) -> None:
+        """Liga ou desliga o estilo (fundo branco, sol, cores vivas, sombra no chão); volta ao estilo de antes."""
+        b = self.botoes["detalhe_bim"]
+        if b.isChecked() != bool(ligado):
+            b.blockSignals(True)
+            b.setChecked(bool(ligado))
+            b.blockSignals(False)
+        self._aplicar_detalhe_bim(bool(ligado))
+
+    def _aplicar_detalhe_bim(self, ligado: bool) -> None:
+        """Modelo e compatibilização: o estilo do renderer e a sombra dos sólidos mostrados (as janelas com sólidos
+        próprios, como os ferros em 3D, trocam esta parte)."""
+        self._projecao_do_detalhe_bim(ligado)
+        r = self.vista.renderer
+        if hasattr(r, "definir_detalhe_bim"):
+            if ligado:
+                r.definir_fundo_escuro(False)
+            r.definir_detalhe_bim(ligado)
+        self.atualizar_sombra_bim()
+        self._editor_bim_estilo(ligado)
+
+    def _editor_bim_estilo(self, ligado: bool) -> None:
+        editor = getattr(self, "editor_bim", None)
+        if editor is not None:
+            editor.estilo_ligado(ligado)
+        else:
+            self.vista.desenhar()
+
+    sombra_bim = True          # caixa «Sombra no chão» do painel Detalhe BIM
+
+    def atualizar_sombra_bim(self) -> None:
+        from estructo_ui.vista3d import estilo_bim as eb
+        r = self.vista.renderer
+        if hasattr(r, "definir_sombra"):
+            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados())
+                             if self.detalhe_bim() and self.sombra_bim else ())
+        self.vista.desenhar()
+
+    # --- ganchos das tags do Detalhe BIM (os ferros em 3D trocam: a descrição da posição) ------------------------
+    salvar_detalhe_bim = None  # (documento, id do salvo que ele refaz ou None) → aviso; quem abre a janela liga
+
+    def texto_da_tag(self, ident: str) -> str:
+        """Texto sugerido para a tag da peça clicada (o usuário pode trocar por texto livre)."""
+        return ident
+
+    def ancora_da_tag(self, ident: str):
+        """Ponto 3D da ponta da tag na peça `ident`; None = o ponto clicado."""
+        return None
+
+    def pedir_texto(self, sugerido: str) -> str | None:
+        """O texto da tag (descrição sugerida ou texto livre); os testes trocam por uma função."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, "Tag", "Texto da tag (descrição do ferro ou texto livre):",
+                                         text=sugerido)
+        return texto.strip() if ok and texto.strip() else None
+
+    _projecao_antes_bim = None
+
+    def _projecao_do_detalhe_bim(self, ligado: bool) -> None:
+        """O Detalhe BIM abre em projeção ortogonal por padrão (Eng. Rodrigo, 01/12/2026); o botão Projeção ainda
+        volta à perspectiva, e desligar o estilo devolve a projeção que havia antes."""
+        proj = self.botoes["projecao"]
+        if ligado:
+            if self._projecao_antes_bim is None:
+                self._projecao_antes_bim = proj.isChecked()
+            proj.setChecked(True)
+        elif self._projecao_antes_bim is not None:
+            proj.setChecked(self._projecao_antes_bim)
+            self._projecao_antes_bim = None
+
+    # --- enviar à prancha da emissão (01/12/2026) ----------------------------------------------------------------
+    enviar_prancha = None      # (jpeg, largura px, altura px, largura da vista m, nome) → aviso; quem abre a janela liga
+    camada_bim = None          # chamadas e cotas do Detalhe BIM (ferros em 3D)
+
+    def enviar_a_prancha(self) -> str | None:
+        """A vista em alta resolução vai para a prancha (no modelo, a folha de perspectivas; nos ferros, ao lado do
+        detalhe 2D), com título e escala gráfica, num passo do desfazer."""
+        from estructo_ui.vista3d import estilo_bim as eb
+        if self.enviar_prancha is None:
+            self.aviso("Enviar à prancha: abra esta vista pelo projeto (modelador ou editor do detalhe).")
+            return None
+        ed = self.editor_bim
+        ed.garantir_camada()
+        escala = ed.escala_atual() if self.detalhe_bim() else None
+        img, largura_m, anotacoes = eb.imagem_alta(self.vista, self.camada_bim, escala=escala)
+        nome = ed.titulo.text().strip() or self.windowTitle().split(" • ")[-1]
+        opcoes = {"escala": escala, "anotacoes": anotacoes, "subtitulo": ed.subtitulo.text(),
+                  "descricao": ed.descricao.toPlainText(), "altura_texto_mm": ed.altura_mm(),
+                  "titulo": ed.titulo.text().strip() or None}
+        try:
+            aviso = self.enviar_prancha(eb.jpeg(img), img.width(), img.height(), largura_m, nome, **opcoes)
+        except ValueError as erro:
+            aviso = f"Enviar à prancha: {erro}"
+        self.aviso(aviso)
+        return aviso
+
+    def aviso(self, texto: str) -> None:
+        self.setToolTip(texto)
+        self.ultimo_aviso = texto
 
     # --- barra do alto ------------------------------------------------------------------------------------------
     def renderizar(self):
@@ -1029,8 +1175,10 @@ class JanelaVista3D(QWidget):
         barra.setMovable(False)
         self.botoes: dict[str, QToolButton] = {}
 
+        self.acoes_barra: dict[str, QAction] = {}       # a ação de cada botão (esconder no contexto, 01/12/2026)
+
         def add(b: QToolButton) -> QToolButton:
-            barra.addWidget(b)
+            self.acoes_barra[b.objectName()[3:]] = barra.addWidget(b)
             self.botoes[b.objectName()[3:]] = b
             return b
 
@@ -1080,6 +1228,25 @@ class JanelaVista3D(QWidget):
             lambda: self.marcar(True))
         add(_botao(barra, "renderizar", "renderizar", "Renderizar: imagem foto-realista da vista atual por ray tracing "
                    "(luz e sombras reais), com presets de estilo; grava em PNG")).clicked.connect(self.renderizar)
+        # 01/12/2026: estilo Detalhe BIM e envio à prancha em todas as janelas 3D (modelo, compatibilização, ferros)
+        bim = QToolButton(barra)
+        bim.setObjectName("tc_detalhe_bim")
+        bim.setText("Detalhe BIM")
+        bim.setCheckable(True)
+        bim.setToolTip("Estilo Detalhe BIM: fundo branco, cores vivas, peças translúcidas ou opacas e sombra pelo sol; "
+                       "desmarcado volta ao estilo de antes")
+        bim.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        bim.setAutoRaise(True)
+        bim.toggled.connect(self._aplicar_detalhe_bim)
+        add(bim)
+        prancha = QToolButton(barra)
+        prancha.setObjectName("tc_enviar_prancha")
+        prancha.setText("Enviar à prancha")
+        prancha.setToolTip("Leva a vista, em alta resolução, à prancha da emissão, com título e escala gráfica")
+        prancha.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        prancha.setAutoRaise(True)
+        prancha.clicked.connect(self.enviar_a_prancha)
+        add(prancha)
         barra.addSeparator()
         menu_vistas = QMenu(barra)
         for chave, rotulo, direcao in VISTAS_PADRAO:
@@ -1905,6 +2072,8 @@ class JanelaVista3D(QWidget):
         self.mostrar_propriedades(not self.propriedades.isVisible())
 
     def _selecao_mudou(self, ids) -> None:
+        if self.edificio is None:                       # ferros em 3D: a seleção é das barras (painel próprio)
+            return
         if ids and self.selecao_ifc is not None:       # escolher a estrutura tira a escolha do IFC
             self.selecao_ifc = None
             if self.camada_ifc is not None:
@@ -1914,6 +2083,8 @@ class JanelaVista3D(QWidget):
             self.propriedades.mostrar(ids)
 
     def _visibilidade_mudou(self) -> None:
+        if self.edificio is None:
+            return
         self.modelos.atualizar_olhos()
         self.camadas.atualizar_olhos()
 

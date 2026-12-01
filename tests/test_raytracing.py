@@ -218,3 +218,67 @@ def test_render_em_faixas_igual_ao_inteiro(monkeypatch):
     for y in (0, 12, 24, 36):
         a, b = inteira[y:y + 4, :, :3].mean(), em_faixas[y:y + 4, :, :3].mean()
         assert b == pytest.approx(a, rel=0.08, abs=0.01)
+
+
+# --- placa NVIDIA (01/12/2026, cartão «Os dois, NVIDIA primeiro») ---------------------------------------------------
+def test_ordem_dos_motores():
+    # auto e gpu tentam a placa primeiro; cpu nunca a usa
+    assert rt.variantes_candidatas("auto") == ("cuda_ad_rgb", "llvm_ad_rgb", "scalar_rgb")
+    assert rt.variantes_candidatas("gpu") == ("cuda_ad_rgb", "llvm_ad_rgb", "scalar_rgb")
+    assert rt.variantes_candidatas("cpu") == ("llvm_ad_rgb", "scalar_rgb")
+
+
+@pytest.mark.parametrize("cuda, llvm, motor, esperado", [
+    (True, True, "auto", "cuda_ad_rgb"),
+    (True, True, "cpu", "llvm_ad_rgb"),
+    (False, True, "gpu", "llvm_ad_rgb"),      # pediu a placa sem NVIDIA: cai no processador
+    (False, False, "auto", "scalar_rgb"),     # Windows sem LLVM (queda de 01/12, #891)
+    (True, False, "cpu", "scalar_rgb"),
+])
+def test_escolha_da_variante(monkeypatch, cuda, llvm, motor, esperado):
+    pytest.importorskip("mitsuba")
+    import drjit as dr
+    import mitsuba as mi
+    monkeypatch.setattr(dr, "has_backend", lambda b: {dr.JitBackend.CUDA: cuda, dr.JitBackend.LLVM: llvm}[b])
+    ativadas = []
+    monkeypatch.setattr(mi, "set_variant", lambda v: ativadas.append(v))
+    assert rt.escolher_variante(motor) == esperado
+    assert ativadas == []                      # escolher não troca a variante
+    assert rt.variante(motor) == esperado and ativadas == [esperado]
+
+
+def test_remover_ruido_passa_guias_e_mantem_alfa(monkeypatch):
+    # dublê do OptixDenoiser (a nuvem não tem placa NVIDIA): confere tamanho, guias e referencial da câmera
+    pytest.importorskip("mitsuba")
+    import mitsuba as mi
+    chamadas = {}
+
+    class Denoiser:
+        def __init__(self, input_size, albedo, normals, temporal):
+            chamadas["init"] = (int(input_size[0]), int(input_size[1]), albedo, normals, temporal)
+
+        def __call__(self, ruidosa, albedo, normals, to_sensor):
+            chamadas["guias"] = (np.array(albedo), np.array(normals), to_sensor)
+            return mi.TensorXf(np.full(np.array(ruidosa).shape, 0.5, dtype=np.float32))
+
+    monkeypatch.setattr(mi, "OptixDenoiser", Denoiser, raising=False)
+    monkeypatch.setattr(mi, "TensorXf", lambda a: np.asarray(a), raising=False)
+    rgba = np.random.default_rng(1).random((3, 5, 4))
+    guias = np.concatenate([np.full((3, 5, 3), 0.2), np.tile([0.0, 0.0, 1.0], (3, 5, 1))], axis=-1)
+    out = rt.remover_ruido(rgba, guias, "T")
+    assert chamadas["init"] == (5, 3, True, True, False)     # input_size = (largura, altura)
+    al, nn, t = chamadas["guias"]
+    assert al.shape == (3, 5, 3) and np.allclose(al, 0.2) and np.allclose(nn[..., 2], 1.0) and t == "T"
+    assert np.allclose(out[..., :3], 0.5) and np.allclose(out[..., 3], rgba[..., 3])
+
+
+def test_sem_placa_nao_chama_o_removedor(monkeypatch):
+    pytest.importorskip("mitsuba")
+    monkeypatch.setattr(rt, "remover_ruido", lambda *a: (_ for _ in ()).throw(AssertionError("chamou")))
+    tri = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    cam = rt.CameraRender(posicao=(0, -5, 3), alvo=(0, 0, 0))
+    usadas = []
+    img = rt.renderizar([rt.MalhaRender(tri, np.array([[0, 1, 2]]))], cam,
+                        rt.OpcoesRender(largura=8, altura=8, amostras=2, passadas=1, motor="cpu", remover_ruido=True),
+                        informar=usadas.append)
+    assert img.shape == (8, 8, 3) and not usadas[0].startswith("cuda")

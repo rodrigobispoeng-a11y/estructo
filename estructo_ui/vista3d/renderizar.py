@@ -8,8 +8,8 @@ import math
 import numpy as np
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QAction, QImage, QPixmap
-from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+                               QHBoxLayout, QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 from estructo.render import raytracing as rt
 
@@ -148,9 +148,27 @@ class DialogoRenderizar(QDialog):
             self.qualidade.addItem(rotulo, (spp, k))
         self.qualidade.setCurrentIndex(1)
         self.qualidade.setToolTip("Amostras por pixel e superamostragem: mais qualidade, menos ruído e mais tempo")
+        # motor (Eng. Rodrigo, 01/12: «Os dois, NVIDIA primeiro»): placa NVIDIA (OptiX) se houver, senão o processador
+        self.motor = QComboBox()
+        self.motor.setObjectName("renderMotor")
+        for chave, rotulo in rt.MOTORES.items():
+            self.motor.addItem(rotulo, chave)
+        self.motor.setToolTip("Onde o render roda: a placa NVIDIA é muitas vezes mais rápida que o processador")
+        self.ruido = QCheckBox("Remover ruído (OptiX, placa NVIDIA)")
+        self.ruido.setObjectName("renderRemoverRuido")
+        self.ruido.setChecked(True)
+        self.ruido.setToolTip("Limpa o granulado do ray tracing com o removedor de ruído da NVIDIA, guiado pela cor e "
+                              "pela normal das superfícies (só com a placa NVIDIA)")
+        self.rotulo_motor = QLabel()
+        self.rotulo_motor.setObjectName("renderMotorUsado")
+        self.motor.currentIndexChanged.connect(lambda _i: self._atualizar_motor())
         form.addRow("Preset", self.preset)
         form.addRow("Tamanho", self.tamanho)
         form.addRow("Qualidade", self.qualidade)
+        form.addRow("Motor", self.motor)
+        form.addRow("", self.ruido)
+        form.addRow("", self.rotulo_motor)
+        self._atualizar_motor()
         col.addLayout(form)
         caixa = QGroupBox("Luz e efeitos")
         caixa.setObjectName("renderAjustes")
@@ -255,6 +273,22 @@ class DialogoRenderizar(QDialog):
         deslizante.setValue(i)
         deslizante.blockSignals(False)
 
+    def _atualizar_motor(self) -> None:
+        """Mostra em que motor o render vai rodar; o removedor de ruído só fica ativo com a placa NVIDIA."""
+        try:
+            v = rt.escolher_variante(self.motor.currentData())
+        except Exception:                      # noqa: BLE001 — sem Mitsuba neste computador
+            v = None
+        gpu = bool(v and v.startswith("cuda"))
+        self.ruido.setEnabled(gpu)
+        if v is None:
+            self.rotulo_motor.setText("Mitsuba 3 não instalado")
+        elif self.motor.currentData() == "gpu" and not gpu:
+            self.rotulo_motor.setText(f"Sem placa NVIDIA: roda no {rt.NOMES_VARIANTE.get(v, v)}")
+        else:
+            self.rotulo_motor.setText(f"Roda na {rt.NOMES_VARIANTE[v]}" if gpu
+                                      else f"Roda no {rt.NOMES_VARIANTE.get(v, v)}")
+
     def valores_do_preset(self) -> None:
         for chave, v in valores_do_preset(self.preset.currentData()).items():
             self.ajustes[chave].setValue(v)
@@ -267,7 +301,8 @@ class DialogoRenderizar(QDialog):
         if not self._luz_dourada_mexida:
             a["luz_dourada"] = None        # a cor do preset exata (a escala branca–dourada só a aproxima)
         return rt.OpcoesRender(largura=w, altura=h, amostras=spp, passadas=8, preset=self.preset.currentData(),
-                               superamostragem=k, **a)
+                               superamostragem=k, motor=self.motor.currentData(),
+                               remover_ruido=self.ruido.isChecked() and self.ruido.isEnabled(), **a)
 
     def iniciar(self) -> None:
         if self.trabalho is not None:

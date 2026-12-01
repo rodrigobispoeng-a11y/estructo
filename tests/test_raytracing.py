@@ -318,3 +318,23 @@ def test_sonda_em_processo_a_parte_sem_placa(monkeypatch):
     if dr.has_backend(dr.JitBackend.CUDA):
         pytest.skip("máquina com placa NVIDIA")
     assert rt.optix_funciona("externo_branco", tempo=120) is False and rt._SONDAS == {"externo_branco": False}
+
+
+def test_com_removedor_filtro_caixa_e_guias_limpas(monkeypatch):
+    # ruído correlacionado pelo filtro tenda o removedor quase não tira (Predator, 01/12/2026: só 18 % menos erro);
+    # com o removedor o filme usa o filtro caixa, e as guias saem com AMOSTRAS_GUIAS amostras
+    pytest.importorskip("mitsuba")
+    import mitsuba as mi
+    real = rt.variante
+    monkeypatch.setattr(rt, "variante", lambda motor, preset=None: (real("cpu"), "cuda_ad_rgb")[1])
+    filtros, amostras, guias = [], [], []
+    carregar, render = mi.load_dict, mi.render
+    monkeypatch.setattr(mi, "load_dict", lambda d, **k: (
+        filtros.append(d["sensor"]["film"]["rfilter"]["type"]) if "sensor" in d else None, carregar(d, **k))[1])
+    monkeypatch.setattr(mi, "render", lambda sc, spp, seed=0: (amostras.append(spp), render(sc, spp=spp, seed=seed))[1])
+    monkeypatch.setattr(rt, "remover_ruido", lambda rgba, g, t: (guias.append(g.shape), rgba)[1])
+    tri = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    cam = rt.CameraRender(posicao=(0, -5, 3), alvo=(0, 0, 0))
+    rt.renderizar([rt.MalhaRender(tri, np.array([[0, 1, 2]]))], cam,
+                  rt.OpcoesRender(largura=8, altura=6, amostras=2, passadas=1, preset="externo_sol"))
+    assert filtros == ["box", "box"] and amostras == [2, rt.AMOSTRAS_GUIAS] and guias == [(6, 8, 6)]

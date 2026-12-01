@@ -686,6 +686,7 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
 # Cada passada fica com no máximo LIMITE_CAMINHOS (~0,75 GB); imagem maior que isso vai em faixas horizontais.
 LIMITE_CAMINHOS = 1 << 24
 AMOSTRAS_AOV = 4
+AMOSTRAS_GUIAS = 32            # albedo e normal do removedor de ruído (o passe AOV é barato: sem rebatimentos)
 
 
 def plano_de_passadas(largura: int, altura: int, amostras: int, passadas: int,
@@ -725,7 +726,13 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
     if informar is not None:
         informar(usada)
     pr = preset_ajustado(opcoes)
+    tirar_ruido = opcoes.remover_ruido and usada.startswith("cuda")
     d = cena(malhas, camera, opcoes, cache)
+    if tirar_ruido:
+        # o filtro tenda espalha cada amostra nos pixels vizinhos e deixa o ruído correlacionado entre pixels, que o
+        # removedor (treinado com ruído independente por pixel) quase não tira: medido no Predator em 01/12/2026, só
+        # 18 % menos erro. Com o removedor, filtro caixa (cada amostra no seu pixel), como recomenda o Mitsuba.
+        d["sensor"]["film"]["rfilter"] = {"type": "box"}
     filme = d["sensor"]["film"]
     largura, altura = int(filme["width"]), int(filme["height"])
     por_passada, total, faixas = plano_de_passadas(largura, altura, opcoes.amostras, opcoes.passadas)
@@ -742,13 +749,15 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
         img = np.concatenate(partes, axis=0)
         soma = img if soma is None else soma + img
     media = soma / total
-    if opcoes.remover_ruido and usada.startswith("cuda"):
-        # guias do removedor de ruído: albedo e normal (integrador aov) na mesma câmera
+    if tirar_ruido:
+        # guias do removedor de ruído: albedo e normal (integrador aov) na mesma câmera, com amostras bastantes para
+        # que a textura do concreto chegue limpa (guia granulada faz o removedor guardar o granulado como detalhe)
         d = cena(malhas, camera, opcoes, cache)
         d["integrator"] = {"type": "aov", "aovs": "al:albedo,nn:sh_normal"}
-        _, _, faixas_aov = plano_de_passadas(largura, altura, AMOSTRAS_AOV, 1)
+        d["sensor"]["film"]["rfilter"] = {"type": "box"}
+        _, _, faixas_aov = plano_de_passadas(largura, altura, AMOSTRAS_GUIAS, 1)
         cenas_aov = _cenas_em_faixas(mi, d, faixas_aov)
-        guias = np.concatenate([np.array(mi.render(sc, spp=AMOSTRAS_AOV), dtype=np.float64) for sc in cenas_aov],
+        guias = np.concatenate([np.array(mi.render(sc, spp=AMOSTRAS_GUIAS), dtype=np.float64) for sc in cenas_aov],
                                axis=0)
         para_camera = cenas_aov[0].sensors()[0].world_transform().inverse()
         media = remover_ruido(media, guias, para_camera).astype(np.float64)

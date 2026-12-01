@@ -8,8 +8,9 @@ import math
 import numpy as np
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QAction, QImage, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QGroupBox, QHBoxLayout, QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider,
+                               QVBoxLayout, QWidget)
 
 from estructo.render import raytracing as rt
 
@@ -104,15 +105,16 @@ class _Trabalho(QThread):
     falhou = Signal(str)
     motor_usado = Signal(str)        # a variante do Mitsuba que rodou
 
-    def __init__(self, malhas, camera, opcoes) -> None:
+    def __init__(self, malhas, camera, opcoes, variante: str | None = None) -> None:
         super().__init__()
-        self.malhas, self.camera, self.opcoes = malhas, camera, opcoes
+        self.malhas, self.camera, self.opcoes, self.variante = malhas, camera, opcoes, variante
         self.cancelar = False
 
     def run(self) -> None:
         try:
             img = rt.renderizar(self.malhas, self.camera, self.opcoes, andamento=self.andamento.emit,
-                                cancelado=lambda: self.cancelar, informar=self.motor_usado.emit)
+                                cancelado=lambda: self.cancelar, informar=self.motor_usado.emit,
+                                variante_pronta=self.variante)
         except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
             self.falhou.emit(str(e))
             return
@@ -327,8 +329,18 @@ class DialogoRenderizar(QDialog):
                          "«Abrir Estructo», que instala as dependências novas.")
             return
         op = self.opcoes()
+        # o Mitsuba e o Dr.Jit são carregados e a variante é ativada AQUI, na linha da tela: o primeiro import do
+        # Dr.Jit dentro do QThread derrubou o Estructo sem mensagem (queda nativa no Predator, 01/12/2026). Na
+        # primeira vez, a placa NVIDIA é testada num processo à parte (alguns segundos)
+        self.previa.setText("Preparando o motor do render…")
+        QApplication.processEvents()
+        try:
+            v = rt.variante(op.motor, op.preset)
+        except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
+            self._falhou(str(e))
+            return
         self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas), camera_do_vtk(self.camera_vista, op.largura,
-                                                                                    op.altura), op)
+                                                                                    op.altura), op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.falhou.connect(self._falhou)

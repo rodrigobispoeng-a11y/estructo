@@ -718,12 +718,19 @@ def _cenas_em_faixas(mi, d: dict, faixas) -> list:
 
 
 def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None, andamento=None,
-               cancelado=None, hdr: bool = False, informar=None, _sem_sonda: bool = False):
+               cancelado=None, hdr: bool = False, informar=None, _sem_sonda: bool = False,
+               variante_pronta: str | None = None):
     """Imagem RGB de 8 bits (H, W, 3), ou None se `cancelado()` ficou verdadeiro entre duas passadas.
     `andamento(feitas, total)` é chamado depois de cada passada; `informar(variante)` diz o motor escolhido. Com `hdr`, devolve a imagem linear RGBA do filme
     (antes da exposição, da curva e do fundo), na resolução renderizada."""
     import mitsuba as mi
-    usada = mi.variant() if _sem_sonda else variante(opcoes.motor, opcoes.preset)
+    # `variante_pronta`: a tela já escolheu e ativou a variante na linha principal (o primeiro import do Dr.Jit numa
+    # linha secundária, junto do gancho de import do shiboken, derrubou o Estructo sem mensagem no Predator em
+    # 01/12/2026: «Fatal Python error: Aborted» no import do drjit dentro do QThread)
+    if variante_pronta is not None:
+        usada = variante_pronta
+    else:
+        usada = mi.variant() if _sem_sonda else variante(opcoes.motor, opcoes.preset)
     if informar is not None:
         informar(usada)
     pr = preset_ajustado(opcoes)

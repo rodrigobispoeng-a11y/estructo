@@ -1,0 +1,69 @@
+"""Detalhe 3D na prancha ao lado do 2D (estilo «Detalhe BIM», Eng. Rodrigo, 01/12/2026). Oráculos à mão:
+
+- vista de 4,48 m de largura: 4480/25 = 179,2 mm ≤ 180 → 1:25; 2,0 m → 2000/15 = 133 mm, 2000/10 = 200 → 1:15;
+- a imagem tem a largura da vista (4,48 m) e a altura pela proporção (1500 × 600 px → 4,48 × 0,4 = 1,792 m);
+- barra da escala gráfica: maior passo ≤ 40 % de 4,48 = 1,792 → 1,0 m; título «DETALHE 3D - V1» com 4 mm;
+- na folha A1 dos testes P.7a com o detalhe 2D (2 × 1 m a 1:50 em (35, 554)), o 3D entra na mesma folha, sem cruzar
+  nada e dentro do papel; desfazer tira o documento e a vista; a imagem sai no DXF com os mesmos bytes.
+"""
+from __future__ import annotations
+
+import base64
+import io
+
+import pytest
+
+from estructo.desenho import detalhe3d_folha as d3
+from estructo.desenho import folha as fl
+from estructo.desenho import perspectivas_folha as pf
+from estructo.desenho import saida_folha as sf
+from estructo.modelo import comandos as cm
+from tests.test_folha_p7a import _doc, _projeto
+
+
+def _jpeg(w=1500, h=600):
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (250, 250, 252)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def test_escala_e_barra():
+    assert d3.escala_que_cabe(4.48) == 25 and d3.escala_que_cabe(2.0) == 15
+    assert d3.comprimento_da_barra(4.48) == 1.0 and d3.comprimento_da_barra(0.6) == 0.2
+
+
+def test_documento_do_detalhe():
+    jpeg = _jpeg()
+    doc = d3.documento_do_detalhe(jpeg, 1500, 600, 4.48, "V1")
+    assert doc.escala == 25 and pf.e_perspectiva(doc)
+    f = pf.figuras(doc)[0]
+    assert f.caixa == pytest.approx((0.0, 0.0, 4.48, 1.792))
+    assert base64.b64decode(f.imagem) == jpeg
+    textos = [(o.anotacao.texto, o.anotacao.altura_texto) for o in doc.objetos if o.anotacao is not None]
+    assert ("DETALHE 3D - V1", 4.0) in textos
+    assert ("1 m", 2.0) in [(t, a) for t, a in textos] and d3.NOTA_ESCALA in [t for t, _a in textos]
+    c = fl.caixa_ocupada(doc)
+    assert c[1] < 0.0 and c[3] == pytest.approx(1.792)            # título e escala abaixo da imagem
+    with pytest.raises(ValueError):
+        d3.documento_do_detalhe(b"", 1, 1, 1.0, "V1")
+
+
+def test_enviar_ao_lado_do_2d_e_desfazer(tmp_path):
+    projeto, ed, folha, hist = _projeto()
+    s1 = _doc("V1")
+    with pytest.raises(cm.ComandoRecusado):
+        d3.enviar_detalhe_3d(ed, s1.id, _jpeg(), 1500, 600, 4.48, "V1")      # o 2D ainda não está na folha
+    hist.executar(fl.documento_no_projeto(ed, s1))
+    hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
+    antes = (len(ed.documentos), len(ed.vistas_folha))
+    hist.executar(d3.enviar_detalhe_3d(ed, s1.id, _jpeg(), 1500, 600, 4.48, "V1"))
+    assert (len(ed.documentos), len(ed.vistas_folha)) == (antes[0] + 1, antes[1] + 1)
+    nova = ed.vistas_folha[-1]
+    assert nova.folha_id == folha.id and nova.escala == 25
+    assert fl.conflitos_da_folha(ed, folha) == [] and fl.fora_do_papel(ed, folha) == []
+    dxf = sf.exportar_dxf(projeto, ed, folha, tmp_path / "F.dxf")
+    defs = [d.dxf.filename for d in dxf.objects.query("IMAGEDEF")]
+    assert any((tmp_path / n).read_bytes() == _jpeg() for n in defs if (tmp_path / n).exists())
+    hist.desfazer()
+    assert (len(ed.documentos), len(ed.vistas_folha)) == antes

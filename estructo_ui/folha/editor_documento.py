@@ -462,6 +462,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                               aplicar=self._aplicar_proposta, parent=self, contatos=c.contatos, pecas=c.pecas,
                               nos=getattr(c, "nos", ()), janela=getattr(c, "janela", None),
                               deslocar=self._deslocar_3d if getattr(c, "janela", None) else None)
+        j.enviar_detalhe = getattr(self, "enviar_detalhe_3d", None)     # Detalhe BIM → prancha (01/12/2026)
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
                                     "dados da aplicação")

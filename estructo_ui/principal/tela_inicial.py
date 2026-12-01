@@ -784,6 +784,21 @@ class TelaInicialMixin:
         for v in [v for v in edificio.vistas_folha if v.documento_id == documento_id and int(v.escala) == int(antes)]:
             self._executar_dominio(fo.alterar_vista(edificio, v.id, escala=int(depois)))
 
+    def detalhe_3d_para_folha(self, edificio, documento_id, jpeg, largura, altura, largura_m, nome) -> str:
+        """O detalhe 3D (estilo Detalhe BIM) na folha do detalhe 2D, num passo do desfazer (01/12/2026). Levanta
+        ValueError com o motivo da recusa."""
+        from estructo.desenho import detalhe3d_folha as d3
+        from estructo.modelo import comandos as cm
+        try:
+            dif = d3.enviar_detalhe_3d(edificio, documento_id, jpeg, largura, altura, largura_m, nome,
+                                       self.projeto.criterios_pranchas)
+        except cm.ComandoRecusado as recusa:
+            raise ValueError(str(recusa)) from recusa
+        if not self._executar_dominio(dif):
+            raise ValueError("o detalhe 3D não entrou na folha")
+        self.statusBar().showMessage(dif.descricao, 6000)
+        return dif.descricao
+
     def abrir_documento_do_projeto(self, edificio, documento_id: str, continuar=None):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
         no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham."""
@@ -804,6 +819,9 @@ class TelaInicialMixin:
             janela.continuar_de(continuar)
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
         janela.aplicar_no_modelo = lambda j: self.aplicar_no_editor(edificio, j)
+        # Detalhe BIM (01/12/2026): os ferros em 3D vão para a prancha do detalhe 2D, ao lado dele
+        janela.enviar_detalhe_3d = lambda jpeg, w, h, lm, nome, d=doc.id: self.detalhe_3d_para_folha(
+            edificio, d, jpeg, w, h, lm, nome)
         if not janela.exec():
             return janela
         doc = getattr(janela, "original", doc)    # a planta trocada na mesma janela é a que fica (23/11/2026)

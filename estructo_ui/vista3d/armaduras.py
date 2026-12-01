@@ -51,6 +51,24 @@ def _rotulo(item) -> str:
     return f"{item.classe} ({item.severidade}): {item.mensagem}"
 
 
+def _renderers(janela) -> list:
+    rs = janela.GetRenderers()
+    rs.InitTraversal()
+    return [rs.GetNextItem() for _ in range(rs.GetNumberOfItems())]
+
+
+def _qimage(vtk_img):
+    """vtkImageData RGB → QImage (linha de cima primeiro)."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    w, h, _ = vtk_img.GetDimensions()
+    arr = vtk_to_numpy(vtk_img.GetPointData().GetScalars())
+    n = arr.shape[1] if arr.ndim > 1 else 1
+    arr = np.ascontiguousarray(arr.reshape(h, w, n)[::-1, :, :3])
+    return QImage(arr.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+
+
 class JanelaArmaduras3D(QWidget):
     barrasSelecionadas = Signal(list)       # IDs das barras escolhidas no 3D
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
@@ -166,6 +184,7 @@ class JanelaArmaduras3D(QWidget):
         self.vista.cena.carregar_solidos(solidos)
         if hasattr(self.vista.renderer, "definir_sombra"):
             self.vista.renderer.definir_sombra(self.camadas_da_sombra(solidos) if self.detalhe_bim() else ())
+        self._anotacoes_bim()
         elementos = sorted({b.elemento for b in self.sessao.barras if b.elemento})
         atual = self.filtro_elemento.currentData()
         self.filtro_elemento.blockSignals(True)
@@ -316,6 +335,30 @@ class JanelaArmaduras3D(QWidget):
         topo.addWidget(self.opacas, 1, 1)
         self.rotulo_opacas.setVisible(False)
         self.opacas.setVisible(False)
+        # chamadas «ø@esp» e cotas presas ao modelo (01/12/2026), em Romans; só no Detalhe BIM, ligadas de início
+        anot = QHBoxLayout()
+        self.ver_chamadas = QCheckBox("Chamadas")
+        self.ver_chamadas.setObjectName("chamadasBim3d")
+        self.ver_chamadas.setToolTip("Chamadas das posições (quantidade, N, bitola e espaçamento: «40 N3 ø6,3 c/15»)")
+        self.ver_cotas = QCheckBox("Cotas")
+        self.ver_cotas.setObjectName("cotasBim3d")
+        self.ver_cotas.setToolTip("Cotas das peças de concreto (cm), presas ao modelo")
+        self.botao_prancha = QPushButton("Enviar à prancha")
+        self.botao_prancha.setObjectName("enviarPrancha3d")
+        self.botao_prancha.setToolTip("Leva esta vista, em alta resolução, à prancha do detalhe 2D, ao lado dele, com "
+                                      "título e escala gráfica (desfazer pelo editor)")
+        self.botao_prancha.clicked.connect(self.enviar_a_prancha)
+        for c in (self.ver_chamadas, self.ver_cotas):
+            c.setChecked(True)
+            c.toggled.connect(lambda _l: self._anotacoes_bim())
+            anot.addWidget(c)
+        anot.addStretch(1)
+        anot.addWidget(self.botao_prancha)
+        self.linha_anotacoes = QWidget()
+        self.linha_anotacoes.setLayout(anot)
+        anot.setContentsMargins(0, 0, 0, 0)
+        topo.addWidget(self.linha_anotacoes, 2, 0, 1, 2)
+        self.linha_anotacoes.setVisible(False)
         # visível e transparência por grupo
         self.grupos_vista: dict[str, tuple[QCheckBox, QSlider]] = {}
         tem_ativa = any(b.uso == "cordoalha" for b in self.sessao.barras) or bool(self.pecas)
@@ -512,6 +555,7 @@ class JanelaArmaduras3D(QWidget):
         bim = self.detalhe_bim()
         self.rotulo_opacas.setVisible(bim)
         self.opacas.setVisible(bim)
+        self.linha_anotacoes.setVisible(bim)
         # o Detalhe BIM chega com os ferros pela função e o fundo claro; voltar ao Padrão devolve a cor realista
         self.cor.blockSignals(True)
         self.cor.setCurrentIndex(self.cor.findData("funcao" if bim else "aco"))
@@ -533,6 +577,92 @@ class JanelaArmaduras3D(QWidget):
         d.show()
         self.dialogo_render = d
         return d
+
+    def _anotacoes_bim(self) -> None:
+        """Chamadas e cotas do Detalhe BIM (estructo.colisao.anotacoes3d), por cima da vista; fora do estilo, nada."""
+        from estructo.colisao import anotacoes3d as an
+        if getattr(self, "camada_bim", None) is None:
+            if not hasattr(self.vista.renderer, "ren"):
+                return
+            from estructo_ui.vista3d.anotacoes_bim import CamadaAnotacoesBIM
+            self.camada_bim = CamadaAnotacoesBIM(self.vista.renderer)
+        bim = self.detalhe_bim()
+        barras = self.sessao.barras if bim and self._visivel("passiva") else []
+        pecas = self.sessao.hospedeiros if bim and self._visivel("concreto") else []
+        pts = [p for b in self.sessao.barras for p in b.pontos]
+        for h in self.sessao.hospedeiros:
+            if hasattr(h, "contorno"):
+                pts += [h.global_((u, v, w)) for u, v in h.contorno for w in (0.0, h.comprimento)]
+        caixa = (tuple(min(p[k] for p in pts) for k in range(3)), tuple(max(p[k] for p in pts) for k in range(3))) \
+            if pts else None
+        self.camada_bim.definir(an.chamadas(barras) if self.ver_chamadas.isChecked() else [],
+                                an.cotas(pecas) if self.ver_cotas.isChecked() else [], caixa)
+        self.vista.desenhar()
+
+    # --- detalhe 3D na prancha (01/12/2026) --------------------------------------------------------------------------
+    enviar_detalhe = None       # (jpeg, largura px, altura px, largura da vista em m, nome) → aviso; quem abre liga
+
+    def imagem_alta(self, fator: int = 3):
+        """A vista em projeção paralela, `fator` vezes a resolução da tela (traços e textos das anotações na mesma
+        proporção): (QImage, largura da vista em m no plano da câmera)."""
+        from vtkmodules.vtkFiltersHybrid import vtkRenderLargeImage
+        ren = self.vista.renderer
+        cam = ren.ren.GetActiveCamera()
+        paralela = bool(cam.GetParallelProjection())
+        if not paralela:                   # escala gráfica só vale na projeção paralela: mantém o enquadramento
+            import math
+            d = cam.GetDistance()
+            cam.SetParallelScale(d * math.tan(math.radians(cam.GetViewAngle()) / 2))
+            cam.ParallelProjectionOn()
+        camada = getattr(self, "camada_bim", None)
+        try:
+            ren.janela.Render()
+            w, h = ren.janela.GetSize()
+            linhas, textos = camada.tracos() if camada is not None else ([], [])
+            if camada is not None:             # as anotações saem por cima, pintadas na imagem grande (sem ladrilhos)
+                camada.oculta = True
+            # só o modelo: o cubo de navegação e outras camadas (renderers à parte) se repetiriam em cada ladrilho
+            outros = [r for r in _renderers(ren.janela) if r is not ren.ren and r.GetDraw()]
+            for r in outros:
+                r.DrawOff()
+            grande = vtkRenderLargeImage()
+            grande.SetInput(ren.ren)
+            grande.SetMagnification(int(fator))
+            grande.Update()
+            img = _qimage(grande.GetOutput())
+            largura_m = 2.0 * cam.GetParallelScale() * w / max(h, 1)
+            if linhas or textos:
+                from estructo_ui.vista3d.anotacoes_bim import pintar
+                pintar(img, linhas, textos, float(img.width()) / max(w, 1), h)
+        finally:
+            for r in locals().get("outros", ()):
+                r.DrawOn()
+            if camada is not None:
+                camada.oculta = False
+            if not paralela:
+                cam.ParallelProjectionOff()
+            ren.janela.Render()
+        return img, largura_m
+
+    def enviar_a_prancha(self) -> str | None:
+        from PySide6.QtCore import QBuffer, QIODevice
+        if self.enviar_detalhe is None:
+            self._aviso("Enviar à prancha: abra os ferros em 3D pelo detalhe do elemento (editor da prancha).")
+            return None
+        img, largura_m = self.imagem_alta()
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        img.save(buf, "JPG", 92)
+        try:
+            aviso = self.enviar_detalhe(bytes(buf.data()), img.width(), img.height(), largura_m,
+                                        self.windowTitle().split(" • ")[-1])
+        except ValueError as erro:
+            aviso = f"Enviar à prancha: {erro}"
+        self._aviso(aviso)
+        return aviso
+
+    def _aviso(self, texto: str) -> None:
+        self.proposta.setText(texto)
 
     def camadas_da_sombra(self, solidos) -> list:
         """Sombra no chão do Detalhe BIM: os sólidos projetados pelo sol no plano da cota mais baixa (estructo.geometria

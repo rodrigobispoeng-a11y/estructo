@@ -85,3 +85,38 @@ def test_sombra_no_chao_da_fundacao_pela_projecao(janela):
     esperado = projetar([topo], direcao_sol(), z0)[0]
     v, _t, _c = camadas[0]                             # o concreto translúcido, a camada de baixo
     assert np.min(np.linalg.norm(v - esperado, axis=1)) < 1e-9
+
+
+# --- chamadas, cotas e envio à prancha (01/12/2026) -----------------------------------------------------------------
+def test_chamadas_e_cotas_so_no_detalhe_bim(janela):
+    from estructo.colisao import anotacoes3d as an
+    assert janela.linha_anotacoes.isHidden() and not janela.camada_bim._atores      # Padrão: nada por cima
+    janela.estilo.setCurrentIndex(janela.estilo.findData("bim"))
+    janela.vista.renderer.janela.Render()
+    camada = janela.camada_bim
+    assert [c.texto for c in camada.chamadas] == [c.texto for c in an.chamadas(janela.sessao.barras)]
+    assert len(camada.cotas) == 3 * sum(1 for h in janela.sessao.hospedeiros if hasattr(h, "contorno"))
+    assert len(camada._atores) == 2                                              # linhas e textos (Romans)
+    janela.ver_chamadas.setChecked(False)
+    janela.ver_cotas.setChecked(False)
+    assert not camada.chamadas and not camada.cotas and not camada._atores
+    janela.ver_chamadas.setChecked(True)
+    janela.estilo.setCurrentIndex(janela.estilo.findData("padrao"))              # volta: some de novo
+    assert not camada.chamadas and not camada._atores
+
+
+def test_enviar_a_prancha_em_alta_resolucao(janela):
+    janela.estilo.setCurrentIndex(janela.estilo.findData("bim"))
+    recebido = {}
+
+    def receber(jpeg, w, h, largura_m, nome):
+        recebido.update(jpeg=jpeg, w=w, h=h, largura_m=largura_m, nome=nome)
+        return "Detalhe 3D na folha X"
+    janela.enviar_detalhe = None                                                 # aberta fora do editor da prancha
+    assert janela.enviar_a_prancha() is None and "editor da prancha" in janela.proposta.text()
+    janela.enviar_detalhe = receber
+    tw, th = janela.vista.renderer.janela.GetSize()
+    assert janela.enviar_a_prancha() == "Detalhe 3D na folha X"
+    assert (recebido["w"], recebido["h"]) == (3 * tw, 3 * th) and recebido["jpeg"][:2] == b"\xff\xd8"
+    assert recebido["largura_m"] > 0
+    assert not janela.vista.renderer.ren.GetActiveCamera().GetParallelProjection()   # a câmera volta como estava

@@ -1315,6 +1315,15 @@ def criar(nome: str):
             cam.SetFocalPoint(cx, cy, c[2] + 0.3 * (c[5] - c[2]))
             cam.Dolly(1.7)
             v.renderer.ren.ResetCameraClippingRange()
+        if _os.environ.get("ESTRUCTO_3D_SOMBRA"):    # 30/11/2026: prévia da sombra do sol no visualizador (pergunta)
+            from estructo.geometria.sombra import direcao_sol, projetar
+            from estructo_ui.vista3d.malha import malha_de_prismas
+            prismas = list(v.cena.mostrados())
+            m = malha_de_prismas(prismas)
+            z0 = min(p.z0 for p in prismas)
+            cor = tuple(float(x) for x in _os.environ["ESTRUCTO_3D_SOMBRA"].split(",")) \
+                if "," in _os.environ["ESTRUCTO_3D_SOMBRA"] else (0.70, 0.70, 0.70)
+            v.renderer.definir_sombra([(projetar(m.pontos, direcao_sol(), z0), m.triangulos, cor)])
         v.desenhar()
         return janela
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes

@@ -1,4 +1,4 @@
-# 01/12/2026 — Ray tracing: presets de estilo e botão «Renderizar»
+## 01/12/2026 — Ray tracing: presets de estilo e botão «Renderizar»
 
 Pedidos do Eng. Rodrigo (30/11/2026, noite): concreto PBR, fundo branco e mais nitidez; depois um preset por imagem de
 referência: interno de estúdio branco, externo de fundo escuro (TRADE CENTER), externo de fundo branco (Enscape) e

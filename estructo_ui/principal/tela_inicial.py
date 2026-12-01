@@ -406,7 +406,7 @@ class TelaInicialMixin:
                        salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
                        criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas),
                        sair_e_salvar=self.sair_e_salvar_folha,
-                       escolher_detalhe=self.escolher_detalhe_tipico,
+                       escolher_detalhe=lambda e=edificio: self.escolher_detalhe_tipico(e),
                        alterar_criterios=self.alterar_criterios_pranchas,
                        caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.registro = registro
@@ -431,12 +431,23 @@ class TelaInicialMixin:
         self._configurar(SubstituirCriteriosPranchas(self.projeto, criterios))
         return True
 
-    def escolher_detalhe_tipico(self):
+    def escolher_detalhe_tipico(self, edificio=None):
         """Pedido de 25/11/2026: a biblioteca de detalhes típicos do escritório para a folha (gancho dos testes);
-        devolve a lista dos escolhidos (vazia se nada)."""
+        devolve a lista dos escolhidos (vazia se nada). 01/12/2026: com os detalhes BIM salvos no modelo numa
+        categoria especial."""
+        import base64
+
+        from estructo.desenho import detalhe3d_folha as d3
+        from estructo.desenho import perspectivas_folha as pf
         from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos
+        do_modelo = d3.como_detalhes_tipicos(edificio) if edificio is not None else []
+        imagens = {}
+        for d in (d3.detalhes_bim(edificio) if edificio is not None else []):
+            figs = pf.figuras(d)
+            if figs and figs[0].imagem:
+                imagens[d.id] = base64.b64decode(figs[0].imagem)
         janela = JanelaDetalhesTipicos(self.caminho_detalhes_tipicos(), None, pode_inserir=True, parent=self,
-                                       varios=True)
+                                       varios=True, do_modelo=do_modelo, imagens_do_modelo=imagens)
         janela.exec()
         return janela.escolhidos
 
@@ -784,20 +795,35 @@ class TelaInicialMixin:
         for v in [v for v in edificio.vistas_folha if v.documento_id == documento_id and int(v.escala) == int(antes)]:
             self._executar_dominio(fo.alterar_vista(edificio, v.id, escala=int(depois)))
 
-    def detalhe_3d_para_folha(self, edificio, documento_id, jpeg, largura, altura, largura_m, nome) -> str:
+    def detalhe_3d_para_folha(self, edificio, documento_id, jpeg, largura, altura, largura_m, nome, **opcoes) -> str:
         """O detalhe 3D (estilo Detalhe BIM) na folha do detalhe 2D, num passo do desfazer (01/12/2026). Levanta
         ValueError com o motivo da recusa."""
         from estructo.desenho import detalhe3d_folha as d3
         from estructo.modelo import comandos as cm
         try:
             dif = d3.enviar_detalhe_3d(edificio, documento_id, jpeg, largura, altura, largura_m, nome,
-                                       self.projeto.criterios_pranchas)
+                                       self.projeto.criterios_pranchas, **opcoes)
         except cm.ComandoRecusado as recusa:
             raise ValueError(str(recusa)) from recusa
         if not self._executar_dominio(dif):
             raise ValueError("o detalhe 3D não entrou na folha")
         self.statusBar().showMessage(dif.descricao, 6000)
         return dif.descricao
+
+    def salvar_detalhe_bim(self, edificio, doc, substituir=None) -> str:
+        """O Detalhe BIM guardado no modelo (01/12/2026), num passo do desfazer: fica na lista dos detalhes típicos
+        da prancha, categoria «Detalhes BIM (do modelo)». Levanta ValueError com o motivo da recusa."""
+        from estructo.desenho import detalhe3d_folha as d3
+        from estructo.modelo import comandos as cm
+        try:
+            dif = d3.salvar_no_modelo(edificio, doc, substituir)
+        except cm.ComandoRecusado as recusa:
+            raise ValueError(str(recusa)) from recusa
+        if not self._executar_dominio(dif):
+            raise ValueError("o detalhe não foi salvo")
+        aviso = f"Detalhe BIM «{doc.nome}» salvo no modelo (prancha: Detalhes típicos › {d3.CATEGORIA_BIM})"
+        self.statusBar().showMessage(aviso, 6000)
+        return aviso
 
     def abrir_documento_do_projeto(self, edificio, documento_id: str, continuar=None):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
@@ -820,8 +846,9 @@ class TelaInicialMixin:
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
         janela.aplicar_no_modelo = lambda j: self.aplicar_no_editor(edificio, j)
         # Detalhe BIM (01/12/2026): os ferros em 3D vão para a prancha do detalhe 2D, ao lado dele
-        janela.enviar_detalhe_3d = lambda jpeg, w, h, lm, nome, d=doc.id: self.detalhe_3d_para_folha(
-            edificio, d, jpeg, w, h, lm, nome)
+        janela.enviar_detalhe_3d = lambda jpeg, w, h, lm, nome, d=doc.id, **op: self.detalhe_3d_para_folha(
+            edificio, d, jpeg, w, h, lm, nome, **op)
+        janela.salvar_detalhe_bim = lambda d, substituir=None: self.salvar_detalhe_bim(edificio, d, substituir)
         if not janela.exec():
             return janela
         doc = getattr(janela, "original", doc)    # a planta trocada na mesma janela é a que fica (23/11/2026)

@@ -940,6 +940,49 @@ def criar(nome: str):
         tela.vista.vista_padrao("iso")
         tela.vista.enquadrar()
         return tela
+    if nome == "detalhe_bim_travado":             # 01/12/2026: painel Detalhe BIM, vista travada com tags, cota e título
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_pilar_desenho import _doc as _doc_pilar
+        from PySide6.QtWidgets import QApplication as _QApp
+        ed = JanelaDocumentoProjeto(_doc_pilar()[2])
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        _QApp.processEvents()
+        tela.definir_detalhe_bim(True)
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        tela.show()
+        _QApp.processEvents()
+        tela.abrir_painel("detalhe_bim")
+        e = tela.editor_bim
+        e.escala.setCurrentIndex(e.escala.findData(int(os.environ.get("ESTRUCTO_BIM_ESCALA", "50"))))
+        e.botao_travar.setChecked(True)
+        r = tela.vista.renderer
+        r.janela.Render()
+        barras = tela.sessao.barras
+        long_ = next(b for b in barras if b.papel != "estribo")
+        estr = next(b for b in barras if b.papel == "estribo" and b.pontos[0][2] > 1.0)
+        w, h = r.janela.GetSize()
+        for b, dx, dy in ((long_, 0.22, 0.10), (estr, -0.20, 0.06)):
+            ax, ay = r.ponto_na_tela(tela.ancora_da_tag(b.id))
+            e.inserir_tag((b.id, tela.ancora_da_tag(b.id), ""), ax + dx * w, ay + dy * h, texto=tela.texto_da_tag(b.id))
+        hs = [x for x in tela.sessao.hospedeiros if hasattr(x, "contorno")]
+        lance = next(x for x in hs if "fund" not in x.id)
+        g = lance.global_
+        us = [p[0] for p in lance.contorno]
+        vs = [p[1] for p in lance.contorno]
+        a, b = g((min(us), min(vs), 0.0)), g((min(us), min(vs), lance.comprimento))
+        u = lance.base[0]
+        e.inserir_cota(a, b, tuple(a[k] - 0.35 * u[k] for k in range(3)))
+        e.titulo.setText("Detalhe 3D - Pilar P39")
+        e.subtitulo.setText("Arranque e lances")
+        e.descricao.setPlainText("Concreto translúcido; fundação opaca")
+        tela.vista.desenhar()
+        return tela
     if nome == "armaduras_3d_pilar":              # P.4e3d: pilar P39 da prancha (3 lances, arranque) em 3D, do editor
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))

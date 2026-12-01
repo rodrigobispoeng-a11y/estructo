@@ -662,7 +662,11 @@ def adicionar_detalhes_tipicos(edificio, folha_id: str, detalhes, criterios=None
     feitas, fora = [], []
     try:
         for detalhe in detalhes:
-            doc = dataclasses.replace(dd.de_detalhe(detalhe), id=_novo_id())
+            if (getattr(detalhe, "parametros", None) or {}).get("detalhe_bim"):     # detalhe BIM salvo (01/12/2026)
+                from estructo.desenho.detalhe3d_folha import copia_para_folha
+                doc = copia_para_folha(edificio, detalhe.parametros["detalhe_bim"])
+            else:
+                doc = dataclasses.replace(dd.de_detalhe(detalhe), id=_novo_id())
             criar_doc = documento_no_projeto(edificio, doc)
             cm.aplicar(edificio, criar_doc)
             feitas.append(criar_doc)

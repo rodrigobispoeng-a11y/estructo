@@ -174,8 +174,8 @@ class JanelaArmaduras3D(JanelaVista3D):
             solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))
         self.vista.cena.carregar_solidos(solidos)
         if hasattr(self.vista.renderer, "definir_sombra"):
-            self.vista.renderer.definir_sombra(self.camadas_da_sombra(solidos) if self.detalhe_bim() else ())
-        self._anotacoes_bim()
+            self.vista.renderer.definir_sombra(self.camadas_da_sombra(solidos)
+                                               if self.detalhe_bim() and self.sombra_bim else ())
         elementos = sorted({b.elemento for b in self.sessao.barras if b.elemento})
         atual = self.filtro_elemento.currentData()
         self.filtro_elemento.blockSignals(True)
@@ -321,29 +321,24 @@ class JanelaArmaduras3D(JanelaVista3D):
             self.opacas.addItem(item)
         self.opacas.itemChanged.connect(lambda _i: self._carregar())
         self.opacas.setMaximumHeight(90)
+        self.opacas.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self.opacas.itemSelectionChanged.connect(self._peca_escolhida)
         self.rotulo_opacas = QLabel("Peças opacas")
         topo.addWidget(self.rotulo_opacas, 1, 0)
         topo.addWidget(self.opacas, 1, 1)
-        self.rotulo_opacas.setVisible(False)
-        self.opacas.setVisible(False)
-        # chamadas «ø@esp» e cotas presas ao modelo (01/12/2026), em Romans; só no Detalhe BIM, ligadas de início
-        anot = QHBoxLayout()
-        self.ver_chamadas = QCheckBox("Chamadas")
-        self.ver_chamadas.setObjectName("chamadasBim3d")
-        self.ver_chamadas.setToolTip("Chamadas das posições (quantidade, N, bitola e espaçamento: «40 N3 ø6,3 c/15»)")
-        self.ver_cotas = QCheckBox("Cotas")
-        self.ver_cotas.setObjectName("cotasBim3d")
-        self.ver_cotas.setToolTip("Cotas das peças de concreto (cm), presas ao modelo")
-        for c in (self.ver_chamadas, self.ver_cotas):
-            c.setChecked(True)
-            c.toggled.connect(lambda _l: self._anotacoes_bim())
-            anot.addWidget(c)
-        anot.addStretch(1)
-        self.linha_anotacoes = QWidget()
-        self.linha_anotacoes.setLayout(anot)
-        anot.setContentsMargins(0, 0, 0, 0)
-        topo.addWidget(self.linha_anotacoes, 2, 0, 1, 2)
-        self.linha_anotacoes.setVisible(False)
+        self.rotulo_opacas.setText("Peças")
+        self.opacas.setVisible(True)
+        # transparência livre de cada peça (Eng. Rodrigo, 01/12/2026): escolha a peça na lista e ajuste a barra
+        self.opacidade_pecas: dict[str, float] = {}
+        self.rotulo_op_peca = QLabel("Opacidade da peça")
+        self.op_peca = QSlider(Qt.Orientation.Horizontal)
+        self.op_peca.setObjectName("opacidadePeca3d")
+        self.op_peca.setRange(5, 100)
+        self.op_peca.setToolTip("Opacidade das peças escolhidas na lista (5 % a 100 %), em qualquer estilo")
+        self.op_peca.setEnabled(False)
+        self.op_peca.valueChanged.connect(self._opacidade_peca_mudou)
+        topo.addWidget(self.rotulo_op_peca, 2, 0)
+        topo.addWidget(self.op_peca, 2, 1)
         # visível e transparência por grupo
         self.grupos_vista: dict[str, tuple[QCheckBox, QSlider]] = {}
         tem_ativa = any(b.uso == "cordoalha" for b in self.sessao.barras) or bool(self.pecas)
@@ -494,14 +489,17 @@ class JanelaArmaduras3D(JanelaVista3D):
                 for h, x in zip(self.sessao.hospedeiros, cn.solidos((), self.sessao.hospedeiros)):
                     if x.cor != cn.COR_HOSPEDEIRO:                  # enchimento e pré-moldado: cor e opacidade próprias
                         saida.append(x)
+                    elif h.id in self.opacidade_pecas:
+                        saida.append(replace(x, opacidade=self._op_peca(h.id), cor=COR_CONCRETO_OPACO_BIM
+                                             if self._op_peca(h.id) >= 1.0 else COR_CONCRETO_BIM))
                     elif h.id in opacas:
                         saida.append(replace(x, opacidade=1.0, cor=COR_CONCRETO_OPACO_BIM))
                     else:
                         saida.append(replace(x, opacidade=min(op_c, 0.999), cor=COR_CONCRETO_BIM))
             else:
-                saida += [replace(x, opacidade=op_c, **({"cor": COR_CONCRETO_ESCURO}
-                                                        if escuro and x.cor == cn.COR_HOSPEDEIRO else {}))
-                          for x in cn.solidos((), self.sessao.hospedeiros)]
+                saida += [replace(x, opacidade=self._op_peca(h.id) if h.id in self.opacidade_pecas else op_c,
+                                  **({"cor": COR_CONCRETO_ESCURO} if escuro and x.cor == cn.COR_HOSPEDEIRO else {}))
+                          for h, x in zip(self.sessao.hospedeiros, cn.solidos((), self.sessao.hospedeiros))]
         if self._visivel("ativa"):
             saida += [replace(x, opacidade=min(x.opacidade, op_a)) for x in self.pecas]
         self.legenda.setVisible(por_bitola)
@@ -529,14 +527,17 @@ class JanelaArmaduras3D(JanelaVista3D):
 
     def _estilo_mudou(self, _i=None) -> None:
         bim = self.detalhe_bim()
-        self.rotulo_opacas.setVisible(bim)
-        self.opacas.setVisible(bim)
-        self.linha_anotacoes.setVisible(bim)
+        self.rotulo_opacas.setVisible(True)
+        self.opacas.setVisible(True)
+        self.rotulo_opacas.setText("Peças opacas" if bim else "Peças")
         b = self.botoes["detalhe_bim"]
         if b.isChecked() != bim:
             b.blockSignals(True)
             b.setChecked(bim)
             b.blockSignals(False)
+        self._projecao_do_detalhe_bim(bim)
+        if hasattr(self, "editor_bim"):
+            self.editor_bim.estilo_ligado(bim)
         # o Detalhe BIM chega com os ferros pela função e o fundo claro; voltar ao Padrão devolve a cor realista
         self.cor.blockSignals(True)
         self.cor.setCurrentIndex(self.cor.findData("funcao" if bim else "aco"))
@@ -550,36 +551,43 @@ class JanelaArmaduras3D(JanelaVista3D):
             self.vista.renderer.definir_detalhe_bim(bim)
         self._carregar()
 
-    def _anotacoes_bim(self) -> None:
-        """Chamadas e cotas do Detalhe BIM (estructo.colisao.anotacoes3d), por cima da vista; fora do estilo, nada."""
+    # --- transparência por peça (01/12/2026) ----------------------------------------------------------------------
+    def _op_peca(self, ident: str) -> float:
+        v = self.opacidade_pecas[ident]
+        return 1.0 if v >= 1.0 else min(v, 0.999)
+
+    def _peca_escolhida(self) -> None:
+        ids = [i.text() for i in self.opacas.selectedItems()]
+        self.op_peca.setEnabled(bool(ids))
+        if ids:
+            self.op_peca.blockSignals(True)
+            self.op_peca.setValue(int(round(100 * self.opacidade_pecas.get(ids[0], cn.OPACIDADE_HOSPEDEIRO))))
+            self.op_peca.blockSignals(False)
+
+    def definir_opacidade_peca(self, ids, opacidade: float) -> None:
+        for i in ids:
+            self.opacidade_pecas[i] = max(0.05, min(1.0, float(opacidade)))
+        self._carregar()
+
+    def _opacidade_peca_mudou(self, valor: int) -> None:
+        self.definir_opacidade_peca([i.text() for i in self.opacas.selectedItems()], valor / 100.0)
+
+    # --- tags do painel Detalhe BIM (01/12/2026): numa barra, a descrição da posição e a âncora no meio do maior reto -
+    def texto_da_tag(self, ident: str) -> str:
         from estructo.colisao import anotacoes3d as an
-        if self.camada_bim is None:
-            if not hasattr(self.vista.renderer, "ren"):
-                return
-            from estructo_ui.vista3d.anotacoes_bim import CamadaAnotacoesBIM
-            self.camada_bim = CamadaAnotacoesBIM(self.vista.renderer)
-        bim = self.detalhe_bim()
-        barras = self.sessao.barras if bim and self._visivel("passiva") else []
-        pecas = self.sessao.hospedeiros if bim and self._visivel("concreto") else []
-        pts = [p for b in self.sessao.barras for p in b.pontos]
-        for h in self.sessao.hospedeiros:
-            if hasattr(h, "contorno"):
-                pts += [h.global_((u, v, w)) for u, v in h.contorno for w in (0.0, h.comprimento)]
-        caixa = (tuple(min(p[k] for p in pts) for k in range(3)), tuple(max(p[k] for p in pts) for k in range(3))) \
-            if pts else None
-        self.camada_bim.definir(an.chamadas(barras) if self.ver_chamadas.isChecked() else [],
-                                an.cotas(pecas) if self.ver_cotas.isChecked() else [], caixa)
-        self.vista.desenhar()
+        c = an.chamada_da_barra(self.sessao.barras, ident)
+        return c.texto if c is not None else ident
+
+    def ancora_da_tag(self, ident: str):
+        from estructo.colisao import anotacoes3d as an
+        c = an.chamada_da_barra(self.sessao.barras, ident)
+        return c.ancora if c is not None else None
 
     # --- janela 3D única (01/12/2026): o botão «Detalhe BIM» da barra do alto e o combo Estilo andam juntos -------
     def _aplicar_detalhe_bim(self, ligado: bool) -> None:
         k = self.estilo.findData("bim" if ligado else "padrao")
         if self.estilo.currentIndex() != k:
             self.estilo.setCurrentIndex(k)             # _estilo_mudou faz o resto
-
-    def imagem_alta(self, fator: int = 3):
-        from estructo_ui.vista3d.estilo_bim import imagem_alta
-        return imagem_alta(self.vista, self.camada_bim, fator)
 
     def aviso(self, texto: str) -> None:
         super().aviso(texto)

@@ -1025,6 +1025,11 @@ class JanelaVista3D(QWidget):
                 if chave in self.acoes_barra:
                     self.acoes_barra[chave].setVisible(False)
             self.paineis.setVisible(False)
+        # 01/12/2026: painel Detalhe BIM (escala, texto, fundo, sombra, travar vista, tags, cotas, títulos, salvar)
+        from estructo_ui.vista3d.editor_detalhe_bim import EditorDetalheBIM
+        self.editor_bim = EditorDetalheBIM(self)
+        self.adicionar_painel("detalhe_bim", "chamada_detalhe", "Detalhe BIM: escala, textos, fundo e sombra; trave a "
+                              "vista e insira tags, cotas, título e descrição; salve no modelo", self.editor_bim)
         self.mostrar_propriedades(False)
         self.resize(1400, 860)
 
@@ -1061,14 +1066,63 @@ class JanelaVista3D(QWidget):
     def _aplicar_detalhe_bim(self, ligado: bool) -> None:
         """Modelo e compatibilização: o estilo do renderer e a sombra dos sólidos mostrados (as janelas com sólidos
         próprios, como os ferros em 3D, trocam esta parte)."""
-        from estructo_ui.vista3d import estilo_bim as eb
+        self._projecao_do_detalhe_bim(ligado)
         r = self.vista.renderer
         if hasattr(r, "definir_detalhe_bim"):
             if ligado:
                 r.definir_fundo_escuro(False)
             r.definir_detalhe_bim(ligado)
-            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados()) if ligado else ())
+        self.atualizar_sombra_bim()
+        self._editor_bim_estilo(ligado)
+
+    def _editor_bim_estilo(self, ligado: bool) -> None:
+        editor = getattr(self, "editor_bim", None)
+        if editor is not None:
+            editor.estilo_ligado(ligado)
+        else:
+            self.vista.desenhar()
+
+    sombra_bim = True          # caixa «Sombra no chão» do painel Detalhe BIM
+
+    def atualizar_sombra_bim(self) -> None:
+        from estructo_ui.vista3d import estilo_bim as eb
+        r = self.vista.renderer
+        if hasattr(r, "definir_sombra"):
+            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados())
+                             if self.detalhe_bim() and self.sombra_bim else ())
         self.vista.desenhar()
+
+    # --- ganchos das tags do Detalhe BIM (os ferros em 3D trocam: a descrição da posição) ------------------------
+    salvar_detalhe_bim = None  # (documento, id do salvo que ele refaz ou None) → aviso; quem abre a janela liga
+
+    def texto_da_tag(self, ident: str) -> str:
+        """Texto sugerido para a tag da peça clicada (o usuário pode trocar por texto livre)."""
+        return ident
+
+    def ancora_da_tag(self, ident: str):
+        """Ponto 3D da ponta da tag na peça `ident`; None = o ponto clicado."""
+        return None
+
+    def pedir_texto(self, sugerido: str) -> str | None:
+        """O texto da tag (descrição sugerida ou texto livre); os testes trocam por uma função."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, "Tag", "Texto da tag (descrição do ferro ou texto livre):",
+                                         text=sugerido)
+        return texto.strip() if ok and texto.strip() else None
+
+    _projecao_antes_bim = None
+
+    def _projecao_do_detalhe_bim(self, ligado: bool) -> None:
+        """O Detalhe BIM abre em projeção ortogonal por padrão (Eng. Rodrigo, 01/12/2026); o botão Projeção ainda
+        volta à perspectiva, e desligar o estilo devolve a projeção que havia antes."""
+        proj = self.botoes["projecao"]
+        if ligado:
+            if self._projecao_antes_bim is None:
+                self._projecao_antes_bim = proj.isChecked()
+            proj.setChecked(True)
+        elif self._projecao_antes_bim is not None:
+            proj.setChecked(self._projecao_antes_bim)
+            self._projecao_antes_bim = None
 
     # --- enviar à prancha da emissão (01/12/2026) ----------------------------------------------------------------
     enviar_prancha = None      # (jpeg, largura px, altura px, largura da vista m, nome) → aviso; quem abre a janela liga
@@ -1081,10 +1135,16 @@ class JanelaVista3D(QWidget):
         if self.enviar_prancha is None:
             self.aviso("Enviar à prancha: abra esta vista pelo projeto (modelador ou editor do detalhe).")
             return None
-        img, largura_m = eb.imagem_alta(self.vista, self.camada_bim)
-        nome = self.windowTitle().split(" • ")[-1]
+        ed = self.editor_bim
+        ed.garantir_camada()
+        escala = ed.escala_atual() if self.detalhe_bim() else None
+        img, largura_m, anotacoes = eb.imagem_alta(self.vista, self.camada_bim, escala=escala)
+        nome = ed.titulo.text().strip() or self.windowTitle().split(" • ")[-1]
+        opcoes = {"escala": escala, "anotacoes": anotacoes, "subtitulo": ed.subtitulo.text(),
+                  "descricao": ed.descricao.toPlainText(), "altura_texto_mm": ed.altura_mm(),
+                  "titulo": ed.titulo.text().strip() or None}
         try:
-            aviso = self.enviar_prancha(eb.jpeg(img), img.width(), img.height(), largura_m, nome)
+            aviso = self.enviar_prancha(eb.jpeg(img), img.width(), img.height(), largura_m, nome, **opcoes)
         except ValueError as erro:
             aviso = f"Enviar à prancha: {erro}"
         self.aviso(aviso)

@@ -8,6 +8,12 @@ vai para a prancha ao lado do 2D, em alta resolução no PDF, com título e esca
 - O documento é uma figura de perspectiva (`perspectivas_folha`): a moldura vira a imagem no DXF e no PDF, com os bytes
   da captura (sem recompressão); abaixo, o título (4 mm, regra de 27/11/2026 para os títulos dos detalhes) sublinhado e
   a escala gráfica.
+- Anotações (Eng. Rodrigo, 01/12/2026: «as cotas e textos permanecem em tamanho fixo do tamanho configurado impresso»;
+  «o detalhe deve ficar em alta resolução quando plotado em PDF e não como uma imagem»): tags, cotas, título, subtítulo
+  e descrição saem como linhas e textos VETORIAIS do documento, com a altura em mm de papel; só o 3D sombreado é imagem
+  (a janela a captura com 300 dpi ou mais no tamanho impresso).
+- Detalhe BIM salvo no modelo: documento com `aplicacao["detalhe_bim"]` (o estado para reabrir e editar) e fora da
+  montagem automática; na prancha entra como detalhe típico da categoria `CATEGORIA_BIM`, numa cópia.
 - Vai para a folha em que está o detalhe 2D do elemento, no primeiro lugar livre (com os critérios de distribuição em
   linhas, logo à direita do último detalhe), numa diferença só (um passo do desfazer). Sem lugar, tenta a escala
   seguinte, até a imagem ficar com `LARGURA_MIN_MM`; recusa se o detalhe 2D não estiver em nenhuma folha.
@@ -31,6 +37,10 @@ ALTURA_BARRA_MM = 1.5
 NIVEL_TITULO = 2
 NIVEL_ESCALA = 3
 NOTA_ESCALA = "ESCALA GRÁFICA (NO PLANO DA VISTA)"
+NIVEL_ANOTACOES = 4
+ALTURA_SUBTITULO_MM = 2.5
+DPI_MINIMO = 300.0
+from estructo.desenho.detalhes_tipicos import CATEGORIA_BIM  # noqa: E402
 PASSOS_BARRA = (0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0)
 
 
@@ -64,29 +74,51 @@ def _num(v: float) -> str:
 
 
 def documento_do_detalhe(jpeg: bytes, largura_px: int, altura_px: int, largura_m: float, nome: str,
-                         escala: int | None = None) -> dd.DocumentoDesenho:
-    """O documento: imagem em escala verdadeira (largura_m × proporção), título e escala gráfica abaixo dela."""
+                         escala: int | None = None, anotacoes=(), subtitulo: str = "", descricao: str = "",
+                         altura_texto_mm: float = ALTURA_TEXTO_MM, titulo: str | None = None,
+                         estado: dict | None = None) -> dd.DocumentoDesenho:
+    """O documento: imagem em escala verdadeira (largura_m × proporção), as anotações vetoriais por cima e, abaixo,
+    título, subtítulo, descrição e escala gráfica.
+
+    `anotacoes`: [{"linhas": [[(x, y), ...]], "texto": str, "origem": (x, y), "angulo": rad}] em m do documento, a
+    partir do canto de baixo à esquerda da imagem; o texto sai com `altura_texto_mm` de papel."""
     if largura_px <= 0 or altura_px <= 0 or not jpeg or largura_m <= 0:
         raise ValueError("imagem vazia")
+    from estructo.desenho import fonte_romans as fr
     e = int(escala or escala_que_cabe(largura_m))
     m = e / 1000.0                                   # m de documento por mm de papel
     w, h = largura_m, largura_m * altura_px / largura_px
-    doc = dd.DocumentoDesenho(tipo="perspectiva", nome=f"Detalhe 3D {nome}".strip(), escala=e,
+    doc = dd.DocumentoDesenho(tipo="perspectiva", nome=(titulo or f"Detalhe 3D {nome}").strip(), escala=e,
                               niveis=[dd.NivelDesenho(pf.NIVEL_MOLDURA, pf.NOME_NIVEL_MOLDURA),
                                       dd.NivelDesenho(NIVEL_TITULO, "Título"),
-                                      dd.NivelDesenho(NIVEL_ESCALA, "Escala gráfica")])
+                                      dd.NivelDesenho(NIVEL_ESCALA, "Escala gráfica"),
+                                      dd.NivelDesenho(NIVEL_ANOTACOES, "Cotas e chamadas")])
     moldura = dd.ObjetoDesenho(pf.NIVEL_MOLDURA, primitiva=pd.retangulo((0.0, 0.0, w, h)))
     doc.objetos.append(moldura)
+    for a in anotacoes:                              # vetoriais, por cima da imagem
+        for poli in a.get("linhas", ()):
+            if len(poli) >= 2:
+                doc.objetos.append(_linha(poli, NIVEL_ANOTACOES))
+        if a.get("texto"):
+            t = _txt(a["texto"], *a["origem"], altura_texto_mm, NIVEL_ANOTACOES)
+            t.anotacao.angulo = float(a.get("angulo", 0.0))
+            doc.objetos.append(t)
     # título 4 mm, sublinhado, 4 mm abaixo da imagem
-    titulo = f"DETALHE 3D - {nome}".strip(" -").upper()
-    from estructo.desenho import fonte_romans as fr
+    titulo = (titulo or f"DETALHE 3D - {nome}".strip(" -")).upper()
     y_t = -(4.0 + ALTURA_TITULO_MM) * m
     doc.objetos.append(_txt(titulo, 0.0, y_t, ALTURA_TITULO_MM, NIVEL_TITULO))
     larg_t = fr.largura_do_texto(titulo, ALTURA_TITULO_MM) * m
     doc.objetos.append(_linha([(0.0, y_t - 1.2 * m), (larg_t, y_t - 1.2 * m)], NIVEL_TITULO))
+    y = y_t - 1.2 * m
+    if subtitulo.strip():
+        y -= (2.0 + ALTURA_SUBTITULO_MM) * m
+        doc.objetos.append(_txt(subtitulo.strip(), 0.0, y, ALTURA_SUBTITULO_MM, NIVEL_ESCALA))   # traço fino
+    for linha in [x.strip() for x in descricao.splitlines() if x.strip()]:
+        y -= (1.6 * ALTURA_TEXTO_MM) * m
+        doc.objetos.append(_txt(linha, 0.0, y, ALTURA_TEXTO_MM, NIVEL_ESCALA))
     # escala gráfica: barra de 0 a L em 4 divisões (as alternadas cheias pela diagonal dupla), números por cima
     L = comprimento_da_barra(largura_m)
-    y_b = y_t - 1.2 * m - 7.0 * m
+    y_b = y - 7.0 * m
     hb = ALTURA_BARRA_MM * m
     n = 4
     for i in range(n):
@@ -105,7 +137,70 @@ def documento_do_detalhe(jpeg: bytes, largura_px: int, altura_px: int, largura_m
     doc.aplicacao = {"tipo": pf.TIPO_APLICACAO, "objetos": [moldura.id], "detalhe_3d": True,
                      "dados": {"estilo": pv.EstiloPerspectiva().para_dict(), "figuras": [asdict(fig)],
                                "pavimentos": []}}
+    if estado is not None:
+        doc.aplicacao["detalhe_bim"] = dict(estado)
     return doc
+
+
+def fator_de_captura(largura_tela_px: int, largura_m: float, escala: int, dpi: float = DPI_MINIMO,
+                     minimo: int = 3, maximo: int = 8) -> int:
+    """Quantas vezes a tela a captura precisa para ter `dpi` no tamanho impresso (largura_m a 1:escala)."""
+    import math
+    mm = largura_m * 1000.0 / escala
+    return max(minimo, min(maximo, math.ceil(dpi * mm / 25.4 / max(largura_tela_px, 1))))
+
+
+def px_por_mm(largura_tela_px: int, largura_m: float, escala: int) -> float:
+    """Pixels da tela por mm de papel: o texto de h mm aparece na tela com h × px_por_mm (o que se vê é o que sai)."""
+    return largura_tela_px / (largura_m * 1000.0 / escala)
+
+
+# --- Detalhe BIM salvo no modelo ------------------------------------------------------------------------------------
+def e_detalhe_bim_salvo(doc) -> bool:
+    return bool((getattr(doc, "aplicacao", None) or {}).get("detalhe_bim"))
+
+
+def detalhes_bim(edificio) -> list:
+    return [d for d in edificio.documentos if e_detalhe_bim_salvo(d)]
+
+
+def salvar_no_modelo(edificio, doc, substituir: str | None = None):
+    """A diferença que guarda o detalhe BIM no modelo (sem folha); `substituir`: o id do salvo que ele refaz (a
+    edição troca o conteúdo e mantém o id)."""
+    from dataclasses import fields
+
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    if not e_detalhe_bim_salvo(doc):
+        raise cm.ComandoRecusado("o documento não é um detalhe BIM")
+    if substituir and any(d.id == substituir for d in edificio.documentos):
+        campos = {f.name: getattr(doc, f.name) for f in fields(doc) if f.name not in ("id", "revisao")}
+        return cm.alterar(edificio, substituir, **campos)
+    return fl.documento_no_projeto(edificio, doc)
+
+
+def como_detalhes_tipicos(edificio) -> list:
+    """Os detalhes BIM salvos como itens da biblioteca de detalhes típicos, na categoria `CATEGORIA_BIM`."""
+    from estructo.desenho import detalhes_tipicos as dt
+    return [dt.DetalheTipico(nome=d.nome, categoria=CATEGORIA_BIM, escala=d.escala,
+                             descricao=(d.aplicacao["detalhe_bim"].get("descricao") or ""),
+                             parametros={"detalhe_bim": d.id}, id=d.id) for d in detalhes_bim(edificio)]
+
+
+def copia_para_folha(edificio, documento_id: str):
+    """Uma cópia do detalhe BIM salvo, com id próprio, para entrar numa folha (o salvo continua na lista)."""
+    import copy
+
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.emissao import _novo_id
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None:
+        raise cm.ComandoRecusado("o detalhe BIM não está mais no modelo")
+    novo = copy.deepcopy(doc)
+    novo.id = _novo_id()
+    novo.aplicacao.pop("detalhe_bim", None)
+    novo.aplicacao["origem_bim"] = doc.id
+    return novo
 
 
 def folha_do_documento(edificio, documento_id: str):
@@ -115,37 +210,41 @@ def folha_do_documento(edificio, documento_id: str):
 
 
 def enviar_detalhe_3d(edificio, documento_id: str, jpeg: bytes, largura_px: int, altura_px: int, largura_m: float,
-                      nome: str, criterios=None):
+                      nome: str, criterios=None, **opcoes):
     """A diferença que põe o detalhe 3D na folha do detalhe 2D `documento_id` (documento novo + vista, um passo do
     desfazer). Recusa sem a folha ou sem lugar."""
     from estructo.modelo import comandos as cm
     folha = folha_do_documento(edificio, documento_id)
     if folha is None:
         raise cm.ComandoRecusado("o detalhe 2D ainda não está em nenhuma prancha: ponha-o numa folha primeiro")
-    return na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios)
+    return na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios, **opcoes)
 
 
 def enviar_vista_3d(edificio, jpeg: bytes, largura_px: int, altura_px: int, largura_m: float, nome: str,
-                    criterios=None):
+                    criterios=None, **opcoes):
     """A vista 3D do modelo (ou da compatibilização) na folha de perspectivas, com título e escala gráfica."""
     from estructo.modelo import comandos as cm
     folha = pf.folha_de_perspectivas(edificio)
     if folha is None:
         raise cm.ComandoRecusado("não há folha de perspectivas: gere-a em Documentação › Folhas › Gerar "
                                  "detalhamento › Perspectivas")
-    return na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios)
+    return na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios, **opcoes)
 
 
-def na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios=None):
-    """Documento novo + vista na `folha`, no primeiro lugar livre, numa diferença só."""
+def na_folha(edificio, folha, jpeg, largura_px, altura_px, largura_m, nome, criterios=None, **opcoes):
+    """Documento novo + vista na `folha`, no primeiro lugar livre, numa diferença só. `opcoes` vão para
+    `documento_do_detalhe`; com `escala` dada (a do painel Detalhe BIM, em que as anotações foram traçadas), só ela
+    vale; sem, tenta a que cabe e as seguintes."""
     from estructo.desenho import folha as fl
     from estructo.modelo import comandos as cm
+    escala = opcoes.pop("escala", None)
     e0 = escala_que_cabe(largura_m)
+    escalas = [int(escala)] if escala else [x for x in ESCALAS if x >= e0]
     pos = None
-    for e in [x for x in ESCALAS if x >= e0]:
-        if largura_m * 1000.0 / e < LARGURA_MIN_MM - 1e-9:
+    for e in escalas:
+        if not escala and largura_m * 1000.0 / e < LARGURA_MIN_MM - 1e-9:
             break
-        doc = documento_do_detalhe(jpeg, largura_px, altura_px, largura_m, nome, e)
+        doc = documento_do_detalhe(jpeg, largura_px, altura_px, largura_m, nome, e, **opcoes)
         c = fl.caixa_ocupada(doc)
         pos = fl.lugar_livre(edificio, folha, (c[2] - c[0]) * 1000.0 / e, (c[3] - c[1]) * 1000.0 / e, criterios)
         if pos is not None:

@@ -90,3 +90,27 @@ def test_cota_na_tela_texto_legivel_e_afastado():
     assert abs(tique[1][0] - tique[0][0]) == pytest.approx(abs(tique[1][1] - tique[0][1]))   # 45°
     v = an.cota_na_tela((0.0, 0.0), (0.0, -100.0), [], 20.0, 10.0)
     assert v.angulo == pytest.approx(math.pi / 2)
+
+
+def test_chamada_manual_da_barra_clicada():
+    """Só manual (Eng. Rodrigo, 01/12/2026): o texto é o do grupo todo e a âncora é a barra clicada."""
+    est = [_estribo(0.15 * i, k=i) for i in range(5)]
+    c = an.chamada_da_barra(est, "E1", posicao=(0.2, -0.5, 0.9))
+    assert c.texto == "5 N3 ø6,3 c/15" and c.ancora[0] == pytest.approx(0.15) and c.posicao == (0.2, -0.5, 0.9)
+    assert an.chamada_da_barra(est, "nada") is None
+    # na tela: texto à direita do ponto quando o ponto está à direita da âncora, e à esquerda no contrário
+    d = an.chamada_na_tela((100.0, 100.0), (150.0, 140.0), 60.0, 10.0)
+    assert d.linha == ((100.0, 100.0), (150.0, 140.0), (210.0, 140.0)) and d.texto_origem == pytest.approx((150, 144))
+    e = an.chamada_na_tela((100.0, 100.0), (50.0, 60.0), 60.0, 10.0)
+    assert e.linha[-1] == (-10.0, 60.0) and e.texto_origem[0] == pytest.approx(-10.0)
+    assert an.caixa_do_texto(d, 60.0, 10.0) == pytest.approx((150.0, 138.0, 210.0, 156.0))
+
+
+def test_cota_manual_de_tres_cliques():
+    """a = (0,0,0), b = (0,0,3); a linha passa por p = (0,0,5 + 1 em x): o afastamento perpendicular é (1, 0, 0) (a parte
+    ao longo de a→b não conta) e o texto é 300 cm."""
+    c = an.cota_manual((0.0, 0.0, 0.0), (0.0, 0.0, 3.0), (1.0, 0.0, 5.0))
+    assert c.texto == "300" and c.deslocamento == pytest.approx((1.0, 0.0, 0.0))
+    assert c.linha[1] == pytest.approx((1.0, 0.0, 3.0))
+    assert an.cota_manual((1.0, 1.0, 1.0), (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)) is None
+    assert an.cota_manual((0, 0, 0), (0.125, 0, 0), (0, 1, 0)).texto == "12,5"

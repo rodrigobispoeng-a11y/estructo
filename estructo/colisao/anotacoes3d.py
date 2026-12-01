@@ -32,6 +32,7 @@ class Chamada3D:
     ancora: tuple                   # (x, y, z) m, no eixo da barra
     elemento: str = ""
     marca: int | None = None
+    posicao: tuple | None = None    # (x, y, z) m: onde o usuário pôs o texto (chamada manual); None = automática
 
 
 @dataclass(frozen=True)
@@ -144,6 +145,17 @@ def chamadas(barras) -> list[Chamada3D]:
     return saida
 
 
+def chamada_da_barra(barras, barra_id: str, posicao=None) -> Chamada3D | None:
+    """Chamada manual (Eng. Rodrigo, 01/12/2026: «só manual»): a posição da barra clicada, com o texto do grupo todo
+    («28 N2 ø5 c/12») e a âncora no meio do maior reto da barra clicada; `posicao` = onde vai o texto."""
+    b = next((x for x in barras if x.id == barra_id), None)
+    if b is None:
+        return None
+    grupo = [x for x in barras if _chave(x) == _chave(b)]
+    return Chamada3D(texto_da_chamada(grupo), _meio_do_maior_reto(b), b.elemento or "", b.marca,
+                     tuple(posicao) if posicao is not None else None)
+
+
 # --- cotas ---------------------------------------------------------------------------------------------------------
 def cotas_da_peca(h) -> list[Cota3D]:
     """As três medidas do prisma `h` (colisao.hospedeiro.Prisma): comprimento (eixo w) e as medidas u e v da seção, nas
@@ -170,6 +182,19 @@ def cotas(hospedeiros) -> list[Cota3D]:
         if hasattr(h, "contorno") and hasattr(h, "comprimento"):
             saida += cotas_da_peca(h)
     return saida
+
+
+def cota_manual(a, b, p, texto: str | None = None) -> Cota3D | None:
+    """Cota de três cliques (Detalhe BIM, Eng. Rodrigo 01/12/2026): mede de `a` a `b`; a linha de cota passa por `p`
+    (o afastamento é a parte de p − a perpendicular a a→b). None se a = b."""
+    ab = tuple(b[k] - a[k] for k in range(3))
+    n2 = sum(c * c for c in ab)
+    if n2 < 1e-12:
+        return None
+    ap = tuple(p[k] - a[k] for k in range(3))
+    t = sum(ap[k] * ab[k] for k in range(3)) / n2
+    d = tuple(ap[k] - t * ab[k] for k in range(3))
+    return Cota3D(tuple(a), tuple(b), d, texto if texto is not None else texto_cm(math.sqrt(n2)))
 
 
 # --- tela (px, y para cima) ----------------------------------------------------------------------------------------
@@ -214,6 +239,22 @@ def dispor_chamadas(ancoras, larguras, caixa, altura: float, folga: float = 12.0
             base = (xa, y + 0.4 * altura)
             saida[i] = ChamadaNaTela(base, ((ax, ay), (perto, y), (longe, y)))
     return saida  # type: ignore[return-value]
+
+
+def chamada_na_tela(ancora, posicao, largura: float, altura: float) -> ChamadaNaTela:
+    """Chamada manual na tela: a linha vai da âncora ao ponto escolhido e o sublinhado segue dele para o lado oposto ao
+    da âncora (o texto nunca passa por cima da linha de chamada), com o texto `0,4 · altura` acima do sublinhado."""
+    ax, ay = ancora
+    px, py = posicao
+    fim = px + largura if px >= ax else px - largura
+    xa = min(px, fim)
+    return ChamadaNaTela((xa, py + 0.4 * altura), ((ax, ay), (px, py), (fim, py)))
+
+
+def caixa_do_texto(c: ChamadaNaTela, largura: float, altura: float) -> tuple[float, float, float, float]:
+    """Retângulo (px) do texto com o sublinhado, para escolher a chamada pelo clique."""
+    x0, y0 = c.texto_origem
+    return (x0, c.linha[-1][1] - 0.2 * altura, x0 + largura, y0 + 1.2 * altura)
 
 
 @dataclass(frozen=True)

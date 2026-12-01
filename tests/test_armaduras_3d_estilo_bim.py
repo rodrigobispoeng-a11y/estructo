@@ -36,7 +36,7 @@ def test_padrao_continua_o_de_antes(janela):
     assert {s.cor for s in _ferros(janela).values()} == {cn.COR_ACO}
     assert all(s.opacidade == pytest.approx(cn.OPACIDADE_HOSPEDEIRO) for s in _concreto(janela).values())
     assert not janela.vista.renderer._atores_sombra and not janela.vista.renderer.detalhe_bim
-    assert janela.opacas.isHidden() and ar.ESTILOS[0] == ("padrao", "Padrão")
+    assert ar.ESTILOS[0] == ("padrao", "Padrão")
 
 
 def test_detalhe_bim_e_volta_ao_padrao(janela):
@@ -54,10 +54,9 @@ def test_detalhe_bim_e_volta_ao_padrao(janela):
     assert concreto["P39-TER"].opacidade == pytest.approx(cn.OPACIDADE_HOSPEDEIRO)
     assert concreto["P39-TER"].cor == ar.COR_CONCRETO_BIM
     r = janela.vista.renderer
-    from estructo_ui.vista3d.renderer_vtk import FUNDO_BIM
     assert r.detalhe_bim and len(r._atores_sombra) == 2
-    assert list(r.ren.GetBackground()) == pytest.approx(list(FUNDO_BIM[0]))
-    assert list(r.ren.GetBackground2()) == pytest.approx(list(FUNDO_BIM[1]))
+    # fundo branco liso por padrão (Eng. Rodrigo, 01/12/2026: «deixar o fundo branco»)
+    assert list(r.ren.GetBackground()) == pytest.approx([1.0, 1.0, 1.0]) and not r.ren.GetGradientBackground()
     # o lance do térreo opaco: sai do translúcido
     for k in range(janela.opacas.count()):
         if janela.opacas.item(k).text() == "P39-TER":
@@ -67,7 +66,7 @@ def test_detalhe_bim_e_volta_ao_padrao(janela):
     janela.estilo.setCurrentIndex(janela.estilo.findData("padrao"))
     assert {s.cor for s in _ferros(janela).values()} == {cn.COR_ACO}
     assert all(s.opacidade == pytest.approx(cn.OPACIDADE_HOSPEDEIRO) for s in _concreto(janela).values())
-    assert not r._atores_sombra and not r.detalhe_bim and not janela.opacas.isVisibleTo(janela)
+    assert not r._atores_sombra and not r.detalhe_bim
 
 
 def test_sombra_no_chao_da_fundacao_pela_projecao(janela):
@@ -87,36 +86,22 @@ def test_sombra_no_chao_da_fundacao_pela_projecao(janela):
     assert np.min(np.linalg.norm(v - esperado, axis=1)) < 1e-9
 
 
-# --- chamadas, cotas e envio à prancha (01/12/2026) -----------------------------------------------------------------
-def test_chamadas_e_cotas_so_no_detalhe_bim(janela):
-    from estructo.colisao import anotacoes3d as an
-    assert janela.linha_anotacoes.isHidden() and not janela.camada_bim._atores      # Padrão: nada por cima
-    janela.estilo.setCurrentIndex(janela.estilo.findData("bim"))
-    janela.vista.renderer.janela.Render()
-    camada = janela.camada_bim
-    assert [c.texto for c in camada.chamadas] == [c.texto for c in an.chamadas(janela.sessao.barras)]
-    assert len(camada.cotas) == 3 * sum(1 for h in janela.sessao.hospedeiros if hasattr(h, "contorno"))
-    assert len(camada._atores) == 2                                              # linhas e textos (Romans)
-    janela.ver_chamadas.setChecked(False)
-    janela.ver_cotas.setChecked(False)
-    assert not camada.chamadas and not camada.cotas and not camada._atores
-    janela.ver_chamadas.setChecked(True)
-    janela.estilo.setCurrentIndex(janela.estilo.findData("padrao"))              # volta: some de novo
-    assert not camada.chamadas and not camada._atores
-
-
+# --- envio à prancha (01/12/2026) -------------------------------------------------------------------------------------
 def test_enviar_a_prancha_em_alta_resolucao(janela):
+    """A imagem tem pelo menos 300 dpi no tamanho impresso (e no mínimo 3 × a tela); as anotações vão à parte."""
+    import math
     janela.estilo.setCurrentIndex(janela.estilo.findData("bim"))
     recebido = {}
 
-    def receber(jpeg, w, h, largura_m, nome):
-        recebido.update(jpeg=jpeg, w=w, h=h, largura_m=largura_m, nome=nome)
+    def receber(jpeg, w, h, largura_m, nome, **opcoes):
+        recebido.update(jpeg=jpeg, w=w, h=h, largura_m=largura_m, nome=nome, **opcoes)
         return "Detalhe 3D na folha X"
     janela.enviar_prancha = None                                                 # aberta fora do editor da prancha
     assert janela.enviar_a_prancha() is None and "Enviar à prancha" in janela.proposta.text()
     janela.enviar_prancha = receber
     tw, th = janela.vista.renderer.janela.GetSize()
     assert janela.enviar_a_prancha() == "Detalhe 3D na folha X"
-    assert (recebido["w"], recebido["h"]) == (3 * tw, 3 * th) and recebido["jpeg"][:2] == b"\xff\xd8"
-    assert recebido["largura_m"] > 0
-    assert not janela.vista.renderer.ren.GetActiveCamera().GetParallelProjection()   # a câmera volta como estava
+    assert recebido["w"] % tw == 0 and recebido["w"] // tw >= 3 and recebido["h"] == recebido["w"] // tw * th
+    mm = recebido["largura_m"] * 1000.0 / recebido["escala"]                     # largura impressa
+    assert recebido["w"] / (mm / 25.4) >= 300.0 - 1e-6 or recebido["w"] // tw == 8
+    assert recebido["jpeg"][:2] == b"\xff\xd8" and recebido["anotacoes"] == [] and math.isfinite(mm)

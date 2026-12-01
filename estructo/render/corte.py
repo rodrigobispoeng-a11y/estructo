@@ -77,9 +77,11 @@ def _tampa(segmentos, ponto, n):
     return np.asarray(tris, float).reshape(-1, 3, 3)
 
 
-def recortar_plano(tri, ponto, normal, tampar: bool = True):
-    """Triângulos (M, 3, 3) recortados pelo semiespaço n·(x − ponto) ≥ 0, com a tampa se `tampar`."""
+def recortar_plano(tri, ponto, normal, tampar: bool = True, marcas=None):
+    """Triângulos (M, 3, 3) recortados pelo semiespaço n·(x − ponto) ≥ 0, com a tampa se `tampar`. Com `marcas`
+    (M,) booleanas (verdadeiro = triângulo de tampa), devolve (triângulos, marcas) com as da saída."""
     tri = np.asarray(tri, float).reshape(-1, 3, 3)
+    mc = np.zeros(len(tri), bool) if marcas is None else np.asarray(marcas, bool)
     n = np.asarray(normal, float)
     n = n / np.linalg.norm(n)
     o = np.asarray(ponto, float)
@@ -88,6 +90,7 @@ def recortar_plano(tri, ponto, normal, tampar: bool = True):
     todos = dentro.all(axis=1)
     nenhum = (~dentro).all(axis=1)
     saida = [tri[todos]]
+    saida_m = [mc[todos]]
     segmentos = []
     for k in np.nonzero(~todos & ~nenhum)[0]:
         p, dd = tri[k], d[k]
@@ -103,25 +106,32 @@ def recortar_plano(tri, ponto, normal, tampar: bool = True):
                 cruz.append(x)
         for j in range(1, len(poli) - 1):
             saida.append(np.array([[poli[0], poli[j], poli[j + 1]]]))
+            saida_m.append(mc[k:k + 1])
         if len(cruz) == 2:
             segmentos.append(cruz)
-    out = np.concatenate(saida, axis=0) if saida else np.zeros((0, 3, 3))
+    out = np.concatenate(saida, axis=0)
+    om = np.concatenate(saida_m)
     if tampar and segmentos:
-        out = np.concatenate([out, _tampa(segmentos, o, n)], axis=0)
-    return out
+        tampa = _tampa(segmentos, o, n)
+        out = np.concatenate([out, tampa], axis=0)
+        om = np.concatenate([om, np.ones(len(tampa), bool)])
+    return out if marcas is None else (out, om)
 
 
-def recortar(vertices, triangulos, planos, tampar: bool = True):
+def recortar(vertices, triangulos, planos, tampar: bool = True, com_tampa: bool = False):
     """A malha (vértices, triângulos) recortada por todos os planos (cada um com .ponto e .normal), com as tampas.
-    Devolve (vértices, triângulos) com os vértices repetidos por triângulo; malha vazia se nada sobra."""
+    Devolve (vértices, triângulos) com os vértices repetidos por triângulo; malha vazia se nada sobra. Com
+    `com_tampa`, devolve também a máscara dos triângulos que são face cortada (para a cor do corte)."""
     v = np.asarray(vertices, float).reshape(-1, 3)
     t = np.asarray(triangulos, np.int64).reshape(-1, 3)
     tri = v[t]
+    mc = np.zeros(len(tri), bool)
     for pl in planos:
         if len(tri) == 0:
             break
-        tri = recortar_plano(tri, pl.ponto, pl.normal, tampar)
-    return tri.reshape(-1, 3), np.arange(len(tri) * 3, dtype=np.int64).reshape(-1, 3)
+        tri, mc = recortar_plano(tri, pl.ponto, pl.normal, tampar, marcas=mc)
+    vv, tt = tri.reshape(-1, 3), np.arange(len(tri) * 3, dtype=np.int64).reshape(-1, 3)
+    return (vv, tt, mc) if com_tampa else (vv, tt)
 
 
 def fora_da_caixa(vertices, planos) -> bool:

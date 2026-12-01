@@ -225,5 +225,21 @@ def test_render_com_caixa_de_corte(janela):
         nrm = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
         tampa += int((no_plano & (nrm[:, 1] > 0)).sum())
     assert tampa > 0
+    # cor própria da face cortada (Eng. Rodrigo, 01/12/2026: «sim, quero cor própria»): as tampas do concreto viram
+    # uma malha só, fosca, com a cor escolhida; sem cor, ficam com a peça
+    from PySide6.QtWidgets import QPushButton
+
+    from estructo_ui.vista3d.renderizar import COR_CORTE_PADRAO, _linear
+    alvo = tuple(_linear(COR_CORTE_PADRAO))
+    faces = [m for m in cortado if m.material is not None and tuple(m.material.cor) == alvo]
+    assert len(faces) == 1
+    pf = np.asarray(faces[0].vertices)[np.asarray(faces[0].triangulos)]
+    assert np.all(np.abs(pf[:, :, 1] - meio[1]) < 1e-6)
+    sem_cor = malhas_dos_prismas(d.prismas, d.corte, None)
+    assert not [m for m in sem_cor if m.material is not None and tuple(m.material.cor) == alvo]
+    assert d.findChild(QPushButton, "renderCorCorte") is not None
+    d.escolher_cor_corte((1.0, 0.0, 0.0))
+    assert d.cor_corte == (1.0, 0.0, 0.0)
     janela.vista.renderer.definir_corte(None)
-    assert janela.renderizar().corte is None
+    d2 = janela.renderizar()
+    assert d2.corte is None and d2.findChild(QPushButton, "renderCorCorte") is None

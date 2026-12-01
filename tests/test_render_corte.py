@@ -77,3 +77,13 @@ def test_caixa_de_corte_seis_planos():
     assert rc.fora_da_caixa(_caixa(5, 5, 5, 6, 6, 6)[0], caixa.planos())
     assert rc.dentro_da_caixa(_caixa(0.6, 0.6, 0.1, 0.9, 0.9, 0.5)[0], caixa.planos())
     assert not rc.dentro_da_caixa(v, caixa.planos()) and not rc.fora_da_caixa(v, caixa.planos())
+
+
+def test_marca_a_face_cortada():
+    # cubo 0–2 na caixa de seis planos: as tampas são as 4 faces laterais (x = 0,5 e 1,5; y = 0,5 e 1,5) e o topo
+    # z = 1, área 4·(1·1) + 1 = 5; o fundo z = 0 é face original (não cortada)
+    v, t = _caixa(0, 0, 0, 2, 2, 2)
+    vv, tt, tampa = rc.recortar(v, t, CaixaCorte((0.5, 0.5, -1.0), (1.5, 1.5, 1.0)).planos(), com_tampa=True)
+    p = vv[tt]
+    area = 0.5 * np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1)
+    assert area[tampa].sum() == pytest.approx(5.0) and area[~tampa].sum() == pytest.approx(1.0)

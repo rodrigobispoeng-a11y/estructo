@@ -53,12 +53,18 @@ def _linear(cor) -> tuple:
     return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).tolist())
 
 
-def malhas_dos_prismas(prismas, corte=None) -> list:
+# cor própria da face cortada do concreto (Eng. Rodrigo, 01/12/2026: «sim, quero cor própria»): o verde-água do
+# contorno do corte da vista 3D (estilo Trimble), para o corte do render casar com o da tela; muda na janela
+COR_CORTE_PADRAO = (0.459, 0.788, 0.698)
+
+
+def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO) -> list:
     """As malhas do render pelos sólidos mostrados. Edifício: a laje mais baixa com o papel «piso» (piso polido do
     preset interno) e o resto «concreto», com o material do preset. Ferros em 3D: cada barra com a cor dela (aço
     colorido, como na vista) e o concreto translúcido com a opacidade da vista; os marcadores de colisão ficam de
     fora. Com `corte` (o da vista: plano, caixa ou região), cada sólido é recortado e a face cortada fechada
-    (`estructo.render.corte`); a caixa em si não entra no render (Eng. Rodrigo, 01/12/2026)."""
+    (`estructo.render.corte`); a caixa em si não entra no render (Eng. Rodrigo, 01/12/2026). A face cortada do
+    concreto sai com `cor_corte` (sRGB, fosca; None = a cor da peça); a dos ferros fica com a cor da barra."""
     from estructo.cena3d import planos_do_corte
     from estructo.render import corte as rc
     from estructo_ui.vista3d.malha import malha_de_prismas
@@ -80,7 +86,9 @@ def malhas_dos_prismas(prismas, corte=None) -> list:
             chave = ("papel", "concreto")
         grupos.setdefault(chave, []).append(p)
     saida = []
+    corte_v, corte_t, corte_n = [], [], 0
     for (modo, valor), lista in grupos.items():
+        ferro = modo == "cor" and valor.metalico > 0
         if planos:
             # um sólido por vez: a tampa de cada um fecha só a seção dele (sólidos que se encostam ou se cruzam, como
             # a viga no pilar, não viram um contorno só)
@@ -91,7 +99,12 @@ def malhas_dos_prismas(prismas, corte=None) -> list:
                 if len(t) == 0 or rc.fora_da_caixa(v, planos):
                     continue
                 if not rc.dentro_da_caixa(v, planos):
-                    v, t = rc.recortar(v, t, planos)
+                    v, t, tampa = rc.recortar(v, t, planos, com_tampa=True)
+                    if cor_corte is not None and not ferro and tampa.any():
+                        corte_v.append(v)
+                        corte_t.append(t[tampa] + corte_n)
+                        corte_n += len(v)
+                        t = t[~tampa]
                 if len(t):
                     vs.append(v)
                     ts.append(t + n)
@@ -106,6 +119,9 @@ def malhas_dos_prismas(prismas, corte=None) -> list:
             saida.append(rt.MalhaRender(v, t, material=valor))
         else:
             saida.append(rt.MalhaRender(v, t, papel=valor))
+    if corte_t:
+        saida.append(rt.MalhaRender(np.concatenate(corte_v), np.concatenate(corte_t),
+                                    material=rt.Material(cor=_linear(cor_corte), rugosidade=0.9, especular=0.2)))
     return saida
 
 
@@ -155,6 +171,7 @@ class DialogoRenderizar(QDialog):
         self.setWindowTitle("Renderizar (ray tracing)")
         self.prismas, self.camera_vista = list(prismas), camera
         self.corte = corte                 # o corte da vista (plano, caixa ou região): o render recorta as peças
+        self.cor_corte = COR_CORTE_PADRAO
         self.imagem: np.ndarray | None = None
         self.trabalho: _Trabalho | None = None
         col = QVBoxLayout(self)
@@ -194,6 +211,14 @@ class DialogoRenderizar(QDialog):
         form.addRow("Tamanho", self.tamanho)
         form.addRow("Qualidade", self.qualidade)
         form.addRow("Motor", self.motor)
+        if corte is not None:
+            # cor própria da face cortada (Eng. Rodrigo, 01/12/2026); só aparece com a caixa ou o plano de corte
+            self.b_cor_corte = QPushButton()
+            self.b_cor_corte.setObjectName("renderCorCorte")
+            self.b_cor_corte.setToolTip("Cor da face cortada do concreto pela caixa de corte")
+            self.b_cor_corte.clicked.connect(self.escolher_cor_corte)
+            self._mostrar_cor_corte()
+            form.addRow("Cor do corte", self.b_cor_corte)
         form.addRow("", self.ruido)
         form.addRow("", self.rotulo_motor)
         self._atualizar_motor()
@@ -301,6 +326,22 @@ class DialogoRenderizar(QDialog):
         deslizante.setValue(i)
         deslizante.blockSignals(False)
 
+    def _mostrar_cor_corte(self) -> None:
+        r, g, b = (round(255 * c) for c in self.cor_corte)
+        self.b_cor_corte.setStyleSheet(f"background-color: rgb({r}, {g}, {b}); min-width: 60px;")
+
+    def escolher_cor_corte(self, cor=None) -> None:
+        """A cor da face cortada: `cor` (sRGB 0 a 1) ou a do seletor de cores."""
+        if cor is None:
+            from PySide6.QtGui import QColor
+            from PySide6.QtWidgets import QColorDialog
+            q = QColorDialog.getColor(QColor.fromRgbF(*self.cor_corte), self, "Cor do corte")
+            if not q.isValid():
+                return
+            cor = (q.redF(), q.greenF(), q.blueF())
+        self.cor_corte = tuple(float(c) for c in cor)
+        self._mostrar_cor_corte()
+
     def _atualizar_motor(self) -> None:
         """Mostra em que motor o render vai rodar; o removedor de ruído só fica ativo com a placa NVIDIA."""
         try:
@@ -365,7 +406,7 @@ class DialogoRenderizar(QDialog):
             self._falhou(str(e))
             return
         camera = camera_do_vtk(self.camera_vista, op.largura, op.altura)
-        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas, self.corte), camera, op, variante=v)
+        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas, self.corte, self.cor_corte), camera, op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.falhou.connect(self._falhou)

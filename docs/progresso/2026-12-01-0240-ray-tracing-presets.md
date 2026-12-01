@@ -28,7 +28,7 @@ objetivo».
   desfocado e somado em «screen»).
 - Interno branco: concreto rugoso e fosco, com mapa de relevo que imita concreto novo sem polimento (força do relevo
   regulável; normal escalada em xy e renormalizada).
-- Janela «Renderizar»: grupo «Luz e efeitos» (intensidade, azimute e elevação do sol, suavidade da sombra, luz
+- Janela «Renderizar»: menu «Configurações» que mostra o painel avançado «Luz e efeitos» (Ctrl+L), cada ajuste com controle deslizante e campo (intensidade, azimute e elevação do sol, suavidade da sombra, luz
   dourada, azul da sombra, relevo do concreto, halo, contorno, exposição) e botão «Valores do preset».
 - Botão «Enviar para a folha de perspectivas»: põe o render (JPEG) na última folha «Perspectivas» aberta da emissão
   (folha 001), num espaço livre, por comando de domínio com desfazer (`perspectivas_folha.enviar_render`).

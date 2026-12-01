@@ -7,9 +7,9 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QAction, QImage, QPixmap
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout)
+                               QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 from estructo.render import raytracing as rt
 
@@ -156,6 +156,7 @@ class DialogoRenderizar(QDialog):
         caixa.setObjectName("renderAjustes")
         f2 = QFormLayout(caixa)
         self.ajustes: dict[str, QDoubleSpinBox] = {}
+        self.deslizantes: dict[str, QSlider] = {}
         self._luz_dourada_mexida = False
         for chave, rotulo, lo, hi, passo, casas, dica in AJUSTES:
             c = QDoubleSpinBox()
@@ -164,8 +165,23 @@ class DialogoRenderizar(QDialog):
             c.setSingleStep(passo)
             c.setDecimals(casas)
             c.setToolTip(dica)
-            f2.addRow(rotulo, c)
+            c.setFixedWidth(80)
+            # controle deslizante (Eng. Rodrigo, 01/12): um passo do campo = um passo do deslizante
+            d = QSlider(Qt.Horizontal)
+            d.setObjectName(f"render_{chave}_deslizante")
+            d.setRange(0, round((hi - lo) / passo))
+            d.setToolTip(dica)
+            d.valueChanged.connect(lambda i, c=c, lo=lo, passo=passo: c.setValue(lo + i * passo))
+            c.valueChanged.connect(lambda v, d=d, lo=lo, passo=passo: self._mover(d, round((v - lo) / passo)))
+            linha = QWidget()
+            h = QHBoxLayout(linha)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.addWidget(d, 1)
+            h.addWidget(c)
+            f2.addRow(rotulo, linha)
             self.ajustes[chave] = c
+            self.deslizantes[chave] = d
+            self._mover(d, round((c.value() - lo) / passo))      # o campo já nasce com valor (0)
         self.ajustes["luz_dourada"].valueChanged.connect(lambda _v: setattr(self, "_luz_dourada_mexida", True))
         padrao = QPushButton("Valores do preset")
         padrao.setObjectName("renderPadrao")
@@ -173,6 +189,27 @@ class DialogoRenderizar(QDialog):
         padrao.clicked.connect(self.valores_do_preset)
         f2.addRow(padrao)
         col.addWidget(caixa)
+        self.caixa_ajustes = caixa
+        # menu das configurações avançadas (Eng. Rodrigo, 01/12): «Luz e efeitos» fica escondido até ser pedido
+        self.menu = QMenuBar(self)
+        self.menu.setObjectName("renderMenu")
+        conf = self.menu.addMenu("&Configurações")
+        self.acao_ajustes = QAction("&Luz e efeitos (avançado)", self)
+        self.acao_ajustes.setObjectName("renderMostrarAjustes")
+        self.acao_ajustes.setCheckable(True)
+        self.acao_ajustes.setShortcut("Ctrl+L")
+        self.acao_ajustes.setToolTip("Mostra ou esconde os ajustes de sol, sombra, cor da luz, relevo, halo, "
+                                     "contorno e exposição")
+        self.acao_ajustes.toggled.connect(caixa.setVisible)
+        conf.addAction(self.acao_ajustes)
+        acao_padrao = QAction("&Valores do preset", self)
+        acao_padrao.setObjectName("renderMenuPadrao")
+        acao_padrao.setToolTip("Volta os ajustes aos valores do preset escolhido")
+        acao_padrao.triggered.connect(self.valores_do_preset)
+        conf.addAction(acao_padrao)
+        conf.setToolTipsVisible(True)
+        col.setMenuBar(self.menu)
+        caixa.hide()
         self.preset.currentIndexChanged.connect(lambda _i: self.valores_do_preset())
         self.valores_do_preset()
         self.previa = QLabel("A vista atual é renderizada com luz e sombras reais (pode levar alguns minutos).")
@@ -210,6 +247,13 @@ class DialogoRenderizar(QDialog):
         for b in (self.b_render, self.b_cancelar, self.b_salvar, self.b_folha):
             botoes.addWidget(b)
         col.addLayout(botoes)
+
+    @staticmethod
+    def _mover(deslizante: QSlider, i: int) -> None:
+        """Acompanha o campo sem devolver o valor arredondado a ele."""
+        deslizante.blockSignals(True)
+        deslizante.setValue(i)
+        deslizante.blockSignals(False)
 
     def valores_do_preset(self) -> None:
         for chave, v in valores_do_preset(self.preset.currentData()).items():

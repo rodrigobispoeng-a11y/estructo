@@ -103,6 +103,12 @@ def test_ajustes_da_luz_e_dos_efeitos(janela):
     d = janela.renderizar()
     d.preset.setCurrentIndex(d.preset.findData("externo_branco"))
     base = rt.PRESETS["externo_branco"]
+    # os ajustes ficam no menu Configurações, escondidos até serem pedidos
+    assert d.caixa_ajustes.isHidden() and d.acao_ajustes.isCheckable()
+    d.acao_ajustes.setChecked(True)
+    assert not d.caixa_ajustes.isHidden()
+    d.acao_ajustes.setChecked(False)
+    assert d.caixa_ajustes.isHidden()
     # sem mexer: os ajustes reproduzem o preset
     assert rt.preset_ajustado(d.opcoes()) == base
     assert d.ajustes["contorno"].value() == pytest.approx(base.contorno)
@@ -116,6 +122,17 @@ def test_ajustes_da_luz_e_dos_efeitos(janela):
     assert all(not x.toolTip() == "" for x in d.ajustes.values())
     d.valores_do_preset()
     assert rt.preset_ajustado(d.opcoes()) == base
+    # deslizante ligado ao campo nos dois sentidos, sem mudar o valor do preset ao acompanhar
+    s, c = d.deslizantes["halo"], d.ajustes["halo"]
+    assert set(d.deslizantes) == set(d.ajustes)
+    assert s.value() == round(base.halo / 0.05)
+    assert d.deslizantes["exposicao"].value() == 30          # 0 EV no meio de −3 a +3
+    s.setValue(s.maximum())
+    assert c.value() == pytest.approx(1.0)
+    c.setValue(0.2)
+    assert s.value() == 4
+    d.deslizantes["azimute_sol"].setValue(0)
+    assert d.ajustes["azimute_sol"].value() == pytest.approx(-180.0)
 
 
 def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monkeypatch):

@@ -1,4 +1,4 @@
-2 Placa NVIDIA, Boa, sem remover ruído: 41.1 s (cuda_ad_rgb, 256 amostras, 2x)
-3 Placa NVIDIA, Boa, com remover ruído: 47.5 s (cuda_ad_rgb, 256 amostras, 2x)
+2 Placa NVIDIA, Boa, sem remover ruído: 41.8 s (cuda_ad_rgb, 256 amostras, 2x)
+3 Placa NVIDIA, Boa, com remover ruído: 47.2 s (cuda_ad_rgb, 256 amostras, 2x)
 4 Placa NVIDIA, Rascunho, sem remover ruído: 2.7 s (cuda_ad_rgb, 64 amostras, 1x)
-5 Placa NVIDIA, Rascunho, com remover ruído: 3.3 s (cuda_ad_rgb, 64 amostras, 1x)
+5 Placa NVIDIA, Rascunho, com remover ruído: 2.6 s (cuda_ad_rgb, 64 amostras, 1x)

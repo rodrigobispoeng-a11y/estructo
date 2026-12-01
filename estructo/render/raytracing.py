@@ -138,6 +138,7 @@ class MalhaRender:
     triangulos: np.ndarray                  # (M, 3) índices
     material: Material | None = None        # None = o do preset pelo papel
     papel: str = "concreto"                 # concreto | piso | aco
+    aresta: float = 1.0                     # espessura do traço do contorno desta malha (1 = normal, 0 = sem)
 
 
 @dataclass(frozen=True)
@@ -271,7 +272,7 @@ LIMIAR_NORMAL = 0.25            # 1 − cos do ângulo entre normais vizinhas (�
 LIMIAR_PROFUNDIDADE = 0.004     # variação da inclinação da profundidade, relativa à profundidade, que vira aresta
 
 
-def arestas(aov, semente: int = 0) -> np.ndarray:
+def arestas(aov, semente: int = 0, espessura=None) -> np.ndarray:
     """Máscara (H, W) de 0 a 1 do contorno, pelo passe de profundidade e normal (canais: d, nx, ny, nz):
     silhueta (pixel com geometria vizinho de pixel vazio), dobra (normais vizinhas com 1 − n·n' > LIMIAR_NORMAL) e
     degrau de profundidade (laplaciano da profundidade / profundidade > LIMIAR_PROFUNDIDADE: o plano tem laplaciano
@@ -302,7 +303,35 @@ def arestas(aov, semente: int = 0) -> np.ndarray:
     from PIL import Image
     ruido = np.asarray(Image.fromarray((ruido * 255).astype(np.uint8)).resize((z.shape[1], z.shape[0]),
                                                                             Image.BICUBIC), dtype=np.float64) / 255
-    return np.clip(mf * (0.65 + 0.35 * ruido), 0.0, 1.0)
+    mf = mf * (0.65 + 0.35 * ruido)
+    if espessura is not None:
+        mf = engrossar(mf, np.where(cheio, np.asarray(espessura, dtype=np.float64), 1.0))
+    return np.clip(mf, 0.0, 1.0)
+
+
+def engrossar(traco, espessura) -> np.ndarray:
+    """O traço (H, W) com a espessura de cada peça (Eng. Rodrigo, 01/12/2026: «ferro com aresta fina, concreto em corte
+    com aresta grossa»). `espessura` (H, W) é a da peça vista em cada pixel: até 1, o traço de 1 px fica mais claro
+    (× espessura; 0 apaga); acima de 1, a peça grossa vale também nos pixels vizinhos (a dobra entre duas peças é
+    marcada de um lado só) e o traço é dilatado num quadrado de lado 2·round(e) − 1 px."""
+    from PIL import Image, ImageFilter
+    t = np.asarray(traco, dtype=np.float64)
+    e = np.asarray(espessura, dtype=np.float64)
+    grossa = np.where(e > 1.0, e, 0.0)
+    viz = np.zeros_like(grossa)
+    for eixo in (0, 1):
+        for passo in (1, -1):
+            viz = np.maximum(viz, np.roll(grossa, passo, eixo))
+    e = np.maximum(e, viz)
+    saida = t * np.clip(e, 0.0, 1.0)
+    for k in sorted({int(np.rint(x)) for x in np.unique(e[(t > 0) & (e > 1.0)])}):
+        lado = 2 * k - 1
+        if lado <= 1:
+            continue
+        sel = np.where((np.round(e) == k) & (t > 0), t, 0.0)
+        im = Image.fromarray(np.round(sel * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(lado))
+        saida = np.maximum(saida, np.asarray(im, dtype=np.float64) / 255.0)
+    return saida
 
 
 LIMIAR_HALO = 0.70              # brilho (sRGB 0 a 1) a partir do qual a parte clara irradia o halo
@@ -705,6 +734,25 @@ def plano_de_passadas(largura: int, altura: int, amostras: int, passadas: int,
     return por, total, faixas
 
 
+def _espessura_por_pixel(mi, sc, indice, por_id: dict) -> np.ndarray:
+    """A espessura do traço (MalhaRender.aresta, pelo nome m<i> da malha) da peça vista em cada pixel, pelo canal
+    shape_index do integrador aov. Nas variantes JIT (cuda, llvm) o índice é o do registro de objetos do Dr.Jit, que
+    cresce a cada cena carregada (ShapePtr da malha); na escalar, a posição em scene.shapes() + 1. Vazio = 0."""
+    import drjit as dr
+    tabela = {}
+    for k, sh in enumerate(sc.shapes()):
+        try:
+            chave = int(dr.reinterpret_array(mi.UInt32, mi.ShapePtr(sh))[0])
+        except (TypeError, AttributeError):
+            chave = k + 1
+        tabela[chave] = por_id.get(sh.id(), 1.0)
+    idx = np.round(np.asarray(indice, dtype=np.float64)).astype(np.int64)
+    saida = np.ones(idx.shape)
+    for chave, e in tabela.items():
+        saida[idx == chave] = e
+    return saida
+
+
 def _cenas_em_faixas(mi, d: dict, faixas) -> list:
     """Uma cena por faixa horizontal do filme (recorte do hdrfilm); uma faixa só = a imagem inteira."""
     if len(faixas) == 1:
@@ -778,10 +826,18 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
         # profundidade média de cada pixel tinha ruído e o laplaciano dela marcava pontos pretos de «degrau» pela laje
         # vista de raspão (laje do topo no Rascunho, Predator, 01/12/2026)
         d = cena(malhas, camera, opcoes, cache)
-        d["integrator"] = {"type": "aov", "aovs": "dd:depth,nn:sh_normal"}
+        # A espessura do traço de cada peça (MalhaRender.aresta) vem do índice da malha vista em cada pixel
+        d["integrator"] = {"type": "aov", "aovs": "dd:depth,nn:sh_normal,si:shape_index"}
         d["sensor"]["film"]["rfilter"] = {"type": "box"}
         d["sensor"]["sampler"] = {"type": "stratified", "sample_count": 1, "jitter": False}
         _, _, faixas_aov = plano_de_passadas(largura, altura, 1, 1)
-        linhas = arestas(np.concatenate([np.array(mi.render(sc, spp=1), dtype=np.float64)
-                                         for sc in _cenas_em_faixas(mi, d, faixas_aov)], axis=0))
+        por_id = {f"m{i}": float(getattr(m, "aresta", 1.0)) for i, m in enumerate(malhas)}
+        partes, esps = [], []
+        for sc in _cenas_em_faixas(mi, d, faixas_aov):
+            a = np.array(mi.render(sc, spp=1), dtype=np.float64)
+            partes.append(a[..., :4])
+            esps.append(_espessura_por_pixel(mi, sc, a[..., 4], por_id))
+        aov = np.concatenate(partes, axis=0)
+        esp = None if all(v == 1.0 for v in por_id.values()) else np.concatenate(esps, axis=0)
+        linhas = arestas(aov, espessura=esp)
     return reduzir(revelar_preset(media, pr, opcoes.exposicao, linhas), max(1, int(opcoes.superamostragem)))

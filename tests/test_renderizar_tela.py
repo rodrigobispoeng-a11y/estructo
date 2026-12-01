@@ -227,7 +227,7 @@ def test_render_com_caixa_de_corte(janela):
     assert tampa > 0
     # cor própria da face cortada (Eng. Rodrigo, 01/12/2026: «sim, quero cor própria»): as tampas do concreto viram
     # uma malha só, fosca, com a cor escolhida; sem cor, ficam com a peça
-    from PySide6.QtWidgets import QPushButton
+    from PySide6.QtWidgets import QDoubleSpinBox, QPushButton
 
     from estructo_ui.vista3d.renderizar import COR_CORTE_PADRAO, _linear
     alvo = tuple(_linear(COR_CORTE_PADRAO))
@@ -240,6 +240,16 @@ def test_render_com_caixa_de_corte(janela):
     assert d.findChild(QPushButton, "renderCorCorte") is not None
     d.escolher_cor_corte((1.0, 0.0, 0.0))
     assert d.cor_corte == (1.0, 0.0, 0.0)
+    # espessura das arestas por peça: a face cortada grossa, o concreto normal (os ferros finos, no teste dos ferros)
+    from estructo_ui.vista3d.renderizar import ARESTAS_PADRAO
+    assert faces[0].aresta == ARESTAS_PADRAO["corte"] and ARESTAS_PADRAO["corte"] > 1.0
+    assert all(m.aresta == ARESTAS_PADRAO["concreto"] for m in cortado if m is not faces[0])
+    assert d.findChild(QDoubleSpinBox, "render_aresta_corte") is not None
+    d.arestas["corte"].setValue(4.5)
+    finas = malhas_dos_prismas(d.prismas, d.corte, d.cor_corte, {k: c.value() for k, c in d.arestas.items()})
+    assert max(m.aresta for m in finas) == 4.5
     janela.vista.renderer.definir_corte(None)
     d2 = janela.renderizar()
+    assert d2.findChild(QDoubleSpinBox, "render_aresta_corte") is None
+    assert d2.findChild(QDoubleSpinBox, "render_aresta_ferro") is not None
     assert d2.corte is None and d2.findChild(QPushButton, "renderCorCorte") is None

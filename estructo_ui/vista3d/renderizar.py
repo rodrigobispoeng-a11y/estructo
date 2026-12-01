@@ -58,13 +58,21 @@ def _linear(cor) -> tuple:
 COR_CORTE_PADRAO = (0.459, 0.788, 0.698)
 
 
-def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO) -> list:
+# espessura do traço das arestas por tipo de peça, em vezes o traço normal (Eng. Rodrigo, 01/12/2026: «ferro com aresta
+# fina, concreto em corte com aresta grossa»); vale nos presets com contorno das arestas
+ARESTAS_PADRAO = {"ferro": 0.5, "concreto": 1.0, "corte": 3.0}
+ARESTAS_ROTULOS = (("ferro", "Aresta dos ferros"), ("concreto", "Aresta do concreto"), ("corte", "Aresta do corte"))
+
+
+def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=None) -> list:
     """As malhas do render pelos sólidos mostrados. Edifício: a laje mais baixa com o papel «piso» (piso polido do
     preset interno) e o resto «concreto», com o material do preset. Ferros em 3D: cada barra com a cor dela (aço
     colorido, como na vista) e o concreto translúcido com a opacidade da vista; os marcadores de colisão ficam de
     fora. Com `corte` (o da vista: plano, caixa ou região), cada sólido é recortado e a face cortada fechada
     (`estructo.render.corte`); a caixa em si não entra no render (Eng. Rodrigo, 01/12/2026). A face cortada do
-    concreto sai com `cor_corte` (sRGB, fosca; None = a cor da peça); a dos ferros fica com a cor da barra."""
+    concreto sai com `cor_corte` (sRGB, fosca; None = a cor da peça); a dos ferros fica com a cor da barra. `arestas`
+    ({"ferro", "concreto", "corte"}: espessura do traço, ARESTAS_PADRAO) dá a aresta de cada malha."""
+    esp = dict(ARESTAS_PADRAO, **(arestas or {}))
     from estructo.cena3d import planos_do_corte
     from estructo.render import corte as rc
     from estructo_ui.vista3d.malha import malha_de_prismas
@@ -115,13 +123,15 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO) -> list:
         else:
             m = malha_de_prismas(lista)
             v, t = np.asarray(m.pontos), np.asarray(m.triangulos)
+        a = esp["ferro"] if ferro else esp["concreto"]
         if modo == "cor":
-            saida.append(rt.MalhaRender(v, t, material=valor))
+            saida.append(rt.MalhaRender(v, t, material=valor, aresta=a))
         else:
-            saida.append(rt.MalhaRender(v, t, papel=valor))
+            saida.append(rt.MalhaRender(v, t, papel=valor, aresta=a))
     if corte_t:
         saida.append(rt.MalhaRender(np.concatenate(corte_v), np.concatenate(corte_t),
-                                    material=rt.Material(cor=_linear(cor_corte), rugosidade=0.9, especular=0.2)))
+                                    material=rt.Material(cor=_linear(cor_corte), rugosidade=0.9, especular=0.2),
+                                    aresta=esp["corte"]))
     return saida
 
 
@@ -254,6 +264,21 @@ class DialogoRenderizar(QDialog):
             self.deslizantes[chave] = d
             self._mover(d, round((c.value() - lo) / passo))      # o campo já nasce com valor (0)
         self.ajustes["luz_dourada"].valueChanged.connect(lambda _v: setattr(self, "_luz_dourada_mexida", True))
+        self.arestas: dict[str, QDoubleSpinBox] = {}
+        for chave, rotulo in ARESTAS_ROTULOS:
+            if chave == "corte" and corte is None:
+                continue
+            c = QDoubleSpinBox()
+            c.setObjectName(f"render_aresta_{chave}")
+            c.setRange(0.0, 5.0)
+            c.setSingleStep(0.5)
+            c.setDecimals(1)
+            c.setValue(ARESTAS_PADRAO[chave])
+            c.setFixedWidth(80)
+            c.setToolTip("Espessura do traço das arestas, em vezes o traço normal (0 = sem traço; vale com o "
+                         "contorno das arestas ligado)")
+            f2.addRow(rotulo, c)
+            self.arestas[chave] = c
         padrao = QPushButton("Valores do preset")
         padrao.setObjectName("renderPadrao")
         padrao.setToolTip("Volta os ajustes aos valores do preset escolhido")
@@ -406,7 +431,8 @@ class DialogoRenderizar(QDialog):
             self._falhou(str(e))
             return
         camera = camera_do_vtk(self.camera_vista, op.largura, op.altura)
-        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas, self.corte, self.cor_corte), camera, op, variante=v)
+        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas, self.corte, self.cor_corte,
+                                                       {k: c.value() for k, c in self.arestas.items()}), camera, op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.falhou.connect(self._falhou)

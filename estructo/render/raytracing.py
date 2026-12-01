@@ -487,7 +487,8 @@ def remover_ruido(rgba, guias, para_camera) -> np.ndarray:
                 albedo=mi.TensorXf(np.ascontiguousarray(g[..., 0:3])),
                 normals=mi.TensorXf(np.ascontiguousarray(g[..., 3:6])), to_sensor=para_camera)
     out = img.copy()
-    out[..., :3] = np.asarray(saida, dtype=np.float32)[..., :3]
+    # a rede às vezes devolve valor negativo ou NaN num pixel isolado de borda (pontos pretos no Predator, 01/12/2026)
+    out[..., :3] = np.maximum(np.nan_to_num(np.asarray(saida, dtype=np.float32)[..., :3], nan=0.0), 0.0)
     return out
 
 

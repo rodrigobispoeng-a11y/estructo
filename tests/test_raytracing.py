@@ -272,6 +272,25 @@ def test_remover_ruido_passa_guias_e_mantem_alfa(monkeypatch):
     assert np.allclose(out[..., :3], 0.5) and np.allclose(out[..., 3], rgba[..., 3])
 
 
+def test_remover_ruido_sem_negativo_nem_nan(monkeypatch):
+    pytest.importorskip("mitsuba")
+    import mitsuba as mi
+
+    class Denoiser:
+        def __init__(self, **k):
+            pass
+
+        def __call__(self, ruidosa, **k):
+            a = np.full(np.array(ruidosa).shape, 0.4, dtype=np.float32)
+            a[0, 0] = (-0.2, np.nan, 0.1)
+            return a
+
+    monkeypatch.setattr(mi, "OptixDenoiser", Denoiser, raising=False)
+    monkeypatch.setattr(mi, "TensorXf", lambda a: np.asarray(a), raising=False)
+    out = rt.remover_ruido(np.ones((2, 2, 4)), np.ones((2, 2, 6)), None)
+    assert out[0, 0, :3].tolist() == pytest.approx([0.0, 0.0, 0.1]) and np.allclose(out[1, 1, :3], 0.4)
+
+
 def test_sem_placa_nao_chama_o_removedor(monkeypatch):
     pytest.importorskip("mitsuba")
     monkeypatch.setattr(rt, "remover_ruido", lambda *a: (_ for _ in ()).throw(AssertionError("chamou")))

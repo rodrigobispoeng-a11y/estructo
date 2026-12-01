@@ -1160,8 +1160,10 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d.renderizar import DialogoRenderizar
         # render na folha de perspectivas (01/12/2026): `enviar_render(jpeg, largura, altura)` é posto por quem abriu a
         # janela (grava no projeto com desfazer e devolve o aviso, ou levanta ValueError)
+        # com a caixa (ou o plano) de corte ligado, o render recorta as peças como a vista (01/12/2026)
         d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera(),
-                              enviar=getattr(self, "enviar_render", None))
+                              enviar=getattr(self, "enviar_render", None),
+                              corte=getattr(self.vista.renderer, "corte", None))
         d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         d.show()
         self.dialogo_render = d

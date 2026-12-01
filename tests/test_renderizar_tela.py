@@ -198,3 +198,32 @@ def test_variante_ativada_na_linha_da_tela(janela, qtbot, monkeypatch):
     d.iniciar()
     qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
     assert linhas == [threading.main_thread()] and d.imagem is not None
+
+
+def test_render_com_caixa_de_corte(janela):
+    # Eng. Rodrigo, 01/12/2026: «permita renderizar com caixa de corte»; «a caixa não deve aparecer no render». As
+    # malhas do render ficam dentro da caixa ligada na vista, com a face cortada fechada (sólidos inteiros fora dela
+    # somem); sem caixa, nada muda
+    from estructo.cena3d import CaixaCorte
+    from estructo_ui.vista3d.renderizar import malhas_dos_prismas
+    inteiro = malhas_dos_prismas(janela.vista.cena.mostrados())
+    todos = np.concatenate([m.vertices for m in inteiro])
+    lo, hi = todos.min(axis=0), todos.max(axis=0)
+    meio = (lo + hi) / 2
+    caixa = CaixaCorte(tuple(lo - 1.0), (float(hi[0]) + 1.0, float(meio[1]), float(hi[2]) + 1.0))   # metade em y
+    janela.vista.renderer.definir_corte(caixa)
+    d = janela.renderizar()
+    assert d.corte is caixa
+    cortado = malhas_dos_prismas(d.prismas, d.corte)
+    v = np.concatenate([m.vertices for m in cortado])
+    assert v[:, 1].max() == pytest.approx(meio[1], abs=1e-6) and v[:, 1].min() == pytest.approx(lo[1], abs=1e-6)
+    # a tampa: faces no plano do corte com a normal para fora (+y, o lado tirado)
+    tampa = 0
+    for m in cortado:
+        p = np.asarray(m.vertices)[np.asarray(m.triangulos)]
+        no_plano = np.all(np.abs(p[:, :, 1] - meio[1]) < 1e-6, axis=1)
+        nrm = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        tampa += int((no_plano & (nrm[:, 1] > 0)).sum())
+    assert tampa > 0
+    janela.vista.renderer.definir_corte(None)
+    assert janela.renderizar().corte is None

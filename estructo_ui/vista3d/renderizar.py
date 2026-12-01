@@ -53,12 +53,16 @@ def _linear(cor) -> tuple:
     return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).tolist())
 
 
-def malhas_dos_prismas(prismas) -> list:
+def malhas_dos_prismas(prismas, corte=None) -> list:
     """As malhas do render pelos sólidos mostrados. Edifício: a laje mais baixa com o papel «piso» (piso polido do
     preset interno) e o resto «concreto», com o material do preset. Ferros em 3D: cada barra com a cor dela (aço
     colorido, como na vista) e o concreto translúcido com a opacidade da vista; os marcadores de colisão ficam de
-    fora."""
+    fora. Com `corte` (o da vista: plano, caixa ou região), cada sólido é recortado e a face cortada fechada
+    (`estructo.render.corte`); a caixa em si não entra no render (Eng. Rodrigo, 01/12/2026)."""
+    from estructo.cena3d import planos_do_corte
+    from estructo.render import corte as rc
     from estructo_ui.vista3d.malha import malha_de_prismas
+    planos = planos_do_corte(corte)
     prismas = [p for p in prismas if p.tipo != "Colisão"]
     lajes = [p for p in prismas if p.tipo == "Laje"]
     z_piso = min((p.z1 for p in lajes), default=None)
@@ -77,11 +81,31 @@ def malhas_dos_prismas(prismas) -> list:
         grupos.setdefault(chave, []).append(p)
     saida = []
     for (modo, valor), lista in grupos.items():
-        m = malha_de_prismas(lista)
-        if modo == "cor":
-            saida.append(rt.MalhaRender(np.asarray(m.pontos), np.asarray(m.triangulos), material=valor))
+        if planos:
+            # um sólido por vez: a tampa de cada um fecha só a seção dele (sólidos que se encostam ou se cruzam, como
+            # a viga no pilar, não viram um contorno só)
+            vs, ts, n = [], [], 0
+            for p in lista:
+                m = malha_de_prismas([p])
+                v, t = np.asarray(m.pontos, float), np.asarray(m.triangulos)
+                if len(t) == 0 or rc.fora_da_caixa(v, planos):
+                    continue
+                if not rc.dentro_da_caixa(v, planos):
+                    v, t = rc.recortar(v, t, planos)
+                if len(t):
+                    vs.append(v)
+                    ts.append(t + n)
+                    n += len(v)
+            if not ts:
+                continue
+            v, t = np.concatenate(vs), np.concatenate(ts)
         else:
-            saida.append(rt.MalhaRender(np.asarray(m.pontos), np.asarray(m.triangulos), papel=valor))
+            m = malha_de_prismas(lista)
+            v, t = np.asarray(m.pontos), np.asarray(m.triangulos)
+        if modo == "cor":
+            saida.append(rt.MalhaRender(v, t, material=valor))
+        else:
+            saida.append(rt.MalhaRender(v, t, papel=valor))
     return saida
 
 
@@ -122,7 +146,7 @@ class _Trabalho(QThread):
 
 
 class DialogoRenderizar(QDialog):
-    def __init__(self, pai, prismas, camera, enviar=None) -> None:
+    def __init__(self, pai, prismas, camera, enviar=None, corte=None) -> None:
         """`enviar(jpeg, largura_px, altura_px)`: leva a imagem à folha de perspectivas (quem abriu a janela grava no
         projeto, com desfazer); devolve o aviso ou levanta ValueError com o motivo. Sem ele, o botão não aparece."""
         super().__init__(pai)
@@ -130,6 +154,7 @@ class DialogoRenderizar(QDialog):
         self.setObjectName("dialogoRenderizar")
         self.setWindowTitle("Renderizar (ray tracing)")
         self.prismas, self.camera_vista = list(prismas), camera
+        self.corte = corte                 # o corte da vista (plano, caixa ou região): o render recorta as peças
         self.imagem: np.ndarray | None = None
         self.trabalho: _Trabalho | None = None
         col = QVBoxLayout(self)
@@ -339,8 +364,8 @@ class DialogoRenderizar(QDialog):
         except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
             self._falhou(str(e))
             return
-        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas), camera_do_vtk(self.camera_vista, op.largura,
-                                                                                    op.altura), op, variante=v)
+        camera = camera_do_vtk(self.camera_vista, op.largura, op.altura)
+        self.trabalho = _Trabalho(malhas_dos_prismas(self.prismas, self.corte), camera, op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
         self.trabalho.falhou.connect(self._falhou)

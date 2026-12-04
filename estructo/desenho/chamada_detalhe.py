@@ -30,6 +30,13 @@ APLICACAO = "detalhe_ampliado"
 TIPOS = {"formas": "ampliado_formas", "armaduras": "ampliado_armaduras"}
 NIVEL_LIMITE, NIVEL_TITULO, NIVEL_ESCALA, NIVEL_ANOTACOES = 1, 124, 7, 3
 NOME_NIVEL_LIMITE = "Limite do detalhe"
+# linha de interrupção do ampliado (pedido do Eng. Rodrigo, 04/12/2026 19h37 Cuiabá: «linhas de interrupção cinza
+# médio»): NBR 8403, linha de ruptura longa = contínua estreita com zigue-zague, posto onde o desenho cruza o limite
+COR_RUPTURA = 8                       # ACI 8, cinza médio
+CAMADA_RUPTURA = "INTERRUPCAO"        # camada própria: a folha (PDF e tela) deixa esta com a cor dela
+ZIGUE_MM = (4.0, 2.5)                 # largura e altura (para cada lado) do zigue-zague, mm de papel
+JUNTAR_CRUZAMENTOS_MM = 15.0          # cruzamentos mais perto que isto (mm de papel) ganham um zigue-zague só
+MARGEM_RUPTURA_MM = 1.0               # o zigue-zague não começa no canto
 ALTURA_TITULO_MM = 4.0                 # regra de 27/11/2026 (titulos.TITULO_DETALHE_MM): «DET. A - …» e a letra
 ALTURA_ESCALA_MM = 2.5                 # «1:25» embaixo da linha do título e o número da folha no círculo
 ALTURA_CHAMADA_MM = 2.0                # «VER FOLHA …» (não usado no padrão do escritório; reservado)
@@ -299,7 +306,79 @@ def _textos_na_escala(dxf, fator: float) -> None:
             e.dxf.ltscale = e.dxf.ltscale * fator
 
 
-def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas=None) -> None:
+def cruzamentos_do_limite(segmentos, reg_mm) -> dict[str, list[float]]:
+    """Onde o desenho cruza cada lado do limite (mm do modelo): {"baixo"|"direita"|"cima"|"esquerda": [posição ao
+    longo do lado]}. Só conta o segmento que atravessa o lado (uma ponta dentro, a outra fora, ou cruzando a reta do
+    lado dentro do trecho); o que corre por cima do lado não conta."""
+    x0, y0, x1, y1 = reg_mm
+    saida = {"baixo": [], "direita": [], "cima": [], "esquerda": []}
+    for (ax, ay), (bx, by) in segmentos:
+        for lado, horizontal, c, lo, hi in (("baixo", True, y0, x0, x1), ("cima", True, y1, x0, x1),
+                                            ("esquerda", False, x0, y0, y1), ("direita", False, x1, y0, y1)):
+            pa, pb = (ay, by) if horizontal else (ax, bx)           # coordenada perpendicular ao lado
+            if (pa - c) * (pb - c) >= 0 or pa == pb:
+                continue
+            t = (c - pa) / (pb - pa)
+            q = (ax + t * (bx - ax)) if horizontal else (ay + t * (by - ay))
+            if lo < q < hi:
+                saida[lado].append(q)
+    return saida
+
+
+def _grupos(valores, juntar) -> list[tuple[float, float]]:
+    grupos = []
+    for v in sorted(valores):
+        if grupos and v - grupos[-1][1] <= juntar:
+            grupos[-1] = (grupos[-1][0], v)
+        else:
+            grupos.append((v, v))
+    return grupos
+
+
+def linha_de_ruptura(reg_mm, cruzamentos, k: float) -> list[tuple[float, float]]:
+    """O contorno fechado do ampliado (mm do modelo, k = mm do modelo por mm de papel): os quatro lados retos, com um
+    zigue-zague (NBR 8403, ruptura longa) no meio de cada grupo de cruzamentos do desenho com o lado. Volta anti-
+    horária a partir do canto de baixo à esquerda."""
+    x0, y0, x1, y1 = reg_mm
+    w, h = ZIGUE_MM[0] * k, ZIGUE_MM[1] * k
+    margem = MARGEM_RUPTURA_MM * k + w / 2
+    # lado: (início, fim, ponto(s), normal para fora, sentido)
+    lados = (("baixo", x0, x1, lambda s: (s, y0), (0.0, -1.0), 1), ("direita", y0, y1, lambda s: (x1, s), (1.0, 0.0), 1),
+             ("cima", x1, x0, lambda s: (s, y1), (0.0, 1.0), -1), ("esquerda", y1, y0, lambda s: (x0, s), (-1.0, 0.0), -1))
+    pts = []
+    for nome, ini, fim, ponto, (nx, ny), sentido in lados:
+        pts.append(ponto(ini))
+        centros = []
+        for a, b in _grupos(cruzamentos.get(nome, []), JUNTAR_CRUZAMENTOS_MM * k):
+            m = min(max((a + b) / 2, min(ini, fim) + margem), max(ini, fim) - margem)
+            if not centros or abs(m - centros[-1]) >= w * 1.5:
+                centros.append(m)
+        for m in sorted(centros, reverse=sentido < 0):
+            for desl, alt in ((-w / 2, 0.0), (-w / 6, h), (w / 6, -h), (w / 2, 0.0)):
+                x, y = ponto(m + sentido * desl)
+                pts.append((x + nx * alt, y + ny * alt))
+    return pts
+
+
+def ruptura_no_dxf(destino, doc, segmentos, criterios=None) -> None:
+    """Troca o retângulo do limite (objeto gerado) pela linha de interrupção cinza médio com zigue-zague onde o
+    desenho do original (`segmentos`, mm do modelo) atravessa o limite."""
+    from estructo.desenho import dxf_documento as dx
+    ident = next(iter((doc.aplicacao or {}).get("objetos") or []), None)
+    msp = destino.modelspace()
+    for e in list(msp):
+        x = dx._ler_xdata(e) if e.dxftype() in ("LWPOLYLINE", "POLYLINE") else None
+        if ident and x and x[-1] == ident:
+            msp.delete_entity(e)
+    if CAMADA_RUPTURA not in destino.layers:
+        destino.layers.add(CAMADA_RUPTURA, color=COR_RUPTURA)
+    reg = tuple(v * 1000.0 for v in regiao(doc))
+    pts = linha_de_ruptura(reg, cruzamentos_do_limite(segmentos, reg), float(doc.escala))
+    msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": CAMADA_RUPTURA, "color": COR_RUPTURA,
+                                                    "linetype": "CONTINUOUS"})
+
+
+def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas=None) -> list:
     """O traçado do original (o DXF dele na folha, mm do modelo) num bloco inserido em `destino` com o XCLIP da
     região: o CAD, a tela e o PDF mostram só o que cai dentro do limite."""
     from ezdxf import xclip
@@ -314,6 +393,7 @@ def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas
         k += 1
         nome = f"AMPLIADO_{original.id}_{k}"[:250]
     bloco = destino.blocks.new(nome)
+    segmentos = _obstaculos(fonte.modelspace())[0]
     imp = Importer(fonte, destino)
     imp.import_entities(fonte.modelspace(), target_layout=bloco)
     imp.import_tables("*")
@@ -327,6 +407,7 @@ def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas
     for e in [x for x in msp if x is not ins]:
         msp.unlink_entity(e)
         msp.add_entity(e)
+    return segmentos
 
 
 def recortes_importados(fonte_layout, alvo_layout) -> None:
@@ -368,11 +449,13 @@ def marcas_no_dxf(destino, doc, edificio, criterios=None) -> None:
     k = float(doc.escala)                               # mm do modelo por mm de papel
     w, h = HEXAGONO_MM[0] * k, HEXAGONO_MM[1] * k
     dx, dy = AFASTAMENTO_HEXAGONO_MM[0] * k, AFASTAMENTO_HEXAGONO_MM[1] * k
+    tipo_retangulo = tipo_de_linha(destino, getattr(criterios, "linha_regiao_chamada", "Tracejada"))
     for a in chamadas:
         x0, y0, x1, y1 = (v * 1000.0 for v in regiao(a))
         segmentos += [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
         msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True,
-                           dxfattribs={"layer": camada, "linetype": "CONTINUOUS"})
+                           dxfattribs={"layer": camada, "linetype": tipo_retangulo,
+                                       "ltscale": k / _ltscale_global(destino)})
         # (canto da região, centro do hexágono, ponta do hexágono de onde sai a linha)
         candidatos = []
         for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
@@ -410,6 +493,36 @@ def marcas_no_dxf(destino, doc, edificio, criterios=None) -> None:
         for texto, alt, base_y in rotulos:
             t = msp.add_text(texto, height=alt * k, dxfattribs={"layer": camada, "style": sf.ESTILO_ROMANS})
             t.dxf.insert = (cx - fr.largura_do_texto(texto, alt) * k / 2, base_y)
+
+
+def tipo_de_linha(destino, nome: str) -> str:
+    """O tipo de linha do DXF pelo nome dos critérios (Contínua, Tracejada, Traço-ponto), criado se faltar; padrão em
+    mm de papel (ltscale da entidade × $LTSCALE global = escala da vista, como os ESTILO_TQS; no PDF ele volta a 1)."""
+    from estructo.desenho import saida_folha as sf
+    t = sf.LINHAS_DXF.get(nome, "DASHED")
+    if t == "CONTINUOUS":
+        return t
+    # nome próprio: a planta da tela já traz um DASHED do CAD com outro padrão (em polegadas)
+    proprio = f"CHAMADA_{t}"
+    if proprio not in destino.linetypes:
+        total, *padrao = sf.PADROES_LINHA_MM[t]
+        destino.linetypes.add(proprio, pattern=[total, *padrao])
+    return proprio
+
+
+def _ltscale_global(dxf) -> float:
+    return float(dxf.header.get("$LTSCALE", 1.0) or 1.0)
+
+
+def ltscale_na_folha(origem, bloco) -> None:
+    """O retângulo tracejado da chamada leva o $LTSCALE global da vista (a planta da tela tem 500) para o próprio
+    ltscale ao entrar no bloco da folha, cujo $LTSCALE é 1: o traço continua com 2,5 mm de papel no CAD e na tela."""
+    g = _ltscale_global(origem)
+    if g == 1.0:
+        return
+    for e in bloco:
+        if e.dxf.get("linetype", "").upper().startswith("CHAMADA_"):
+            e.dxf.ltscale = e.dxf.get("ltscale", 1.0) * g
 
 
 def _cruzam(a, b, c, d) -> bool:

@@ -341,8 +341,9 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
     if ch.e_ampliado(doc):                      # 04/12/2026: o traçado vivo do original, recortado na região
         original = next((d for d in getattr(edificio, "documentos", []) if d.id == ch.origem_id(doc)), None)
         if original is not None:
-            ch.recorte_no_dxf(origem, original, ch.regiao(doc), doc.escala / float(original.escala), criterios,
-                              tabelas)
+            segs = ch.recorte_no_dxf(origem, original, ch.regiao(doc), doc.escala / float(original.escala),
+                                     criterios, tabelas)
+            ch.ruptura_no_dxf(origem, doc, segs, criterios)  # pedido de 04/12/2026 19h37: interrupção cinza médio
         ch.folha_no_titulo(origem, doc, edificio)
         return origem
     ch.marcas_no_dxf(origem, doc, edificio, criterios)
@@ -366,6 +367,8 @@ def _e_hachura_do_pilar(entity, camada_hachura: str = "HACHURA") -> bool:
 def colorida(entity, camada_ferro: str, camada_hachura: str = "HACHURA") -> bool:
     """Sai com a cor dela no PDF e na tela: a barra (camada do ferro) e a hachura do pilar."""
     camada = (entity.dxf.get("layer", "") or "").upper()
+    if camada == "INTERRUPCAO":                  # 04/12/2026: a linha de interrupção do ampliado, cinza médio
+        return True
     return camada == camada_ferro.upper() or _e_hachura_do_pilar(entity, camada_hachura)
 
 
@@ -383,6 +386,7 @@ def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None, edificio=
     from estructo.desenho import chamada_detalhe as ch
     if ch.e_ampliado(doc):                       # 04/12/2026: o recorte do original não vem com o Importer
         ch.recortes_importados(origem.modelspace(), bloco)
+    ch.ltscale_na_folha(origem, bloco)          # o $LTSCALE da planta (500) não vem para a folha (que tem 1)
     return nome
 
 
@@ -827,7 +831,8 @@ def desenhar_no_canvas(c, dxf, criterios=None, cinzas: bool = False) -> None:
     trocados = []
     for bloco in dxf.blocks:
         for e in bloco:
-            if (e.dxf.get("linetype", "").upper().startswith("ESTILO_TQS") or e.dxf.get("linetype", "") == LINHA_TRACEJADA) \
+            if (e.dxf.get("linetype", "").upper().startswith(("ESTILO_TQS", "CHAMADA_"))
+                    or e.dxf.get("linetype", "") == LINHA_TRACEJADA) \
                     and e.dxf.get("ltscale", 1.0) != 1.0:
                 trocados.append((e, e.dxf.ltscale))
                 e.dxf.ltscale = 1.0

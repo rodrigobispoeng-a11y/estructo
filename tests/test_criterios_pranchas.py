@@ -29,6 +29,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
            "texto_minimo_corte",  # pedido de 27/11/2026 12h50: menor texto impresso do corte
            "ampliacao_chamada",   # pedido de 04/12/2026: escala da chamada de detalhe (1:50 → 1:25)
+           "linha_regiao_chamada",   # pedido de 04/12/2026 19h38: retângulo da região tracejado, configurável
            "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras",
            "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
            "cor_ferro", "cor_hachura_pilar",

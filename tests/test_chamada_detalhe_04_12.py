@@ -170,6 +170,9 @@ def test_marca_no_original_e_na_emissao():
     retangulos = [e for e in dxf.modelspace() if e.dxftype() == "LWPOLYLINE" and
                   [tuple(p[:2]) for p in e.get_points()] == [(1000, 500), (2000, 500), (2000, 1000), (1000, 1000)]]
     assert len(retangulos) == 1
+    # tracejado pelo critério (pedido de 04/12/2026 19h38), padrão de papel levado ao modelo pela escala 1:50
+    assert retangulos[0].dxf.linetype == "CHAMADA_DASHED" and retangulos[0].dxf.ltscale == pytest.approx(50.0)
+    assert dxf.linetypes.get("CHAMADA_DASHED").pattern_tags.tags[2].value == pytest.approx(4.0)     # 2,5 + 1,5 mm
     hexagonos = [e for e in dxf.modelspace() if e.dxftype() == "LWPOLYLINE" and len(e) == 6]
     assert len(hexagonos) == 1
     setas = [e for e in dxf.modelspace() if e.dxftype() == "SOLID"]
@@ -257,3 +260,60 @@ def test_primitivas_do_recorte_para_os_snaps():
     prims = ch.primitivas_do_recorte(doc, (1.0, 0.5, 2.0, 1.0))
     assert len(prims) == 1 and prims[0].tipo == "Linha"
     assert prims[0].pontos == [pytest.approx((0.0, 0.0)), pytest.approx((4.0, 2.0))]
+
+
+def test_cruzamentos_e_linha_de_ruptura_a_mao():
+    """Linha de interrupção (pedido de 04/12/2026 19h37: «linhas de interrupção cinza médio»; NBR 8403 ruptura longa).
+    Limite 100 × 100 mm do modelo; a reta y = 50 atravessa só o lado direito (a ponta em x = 0 encosta no lado
+    esquerdo e não conta); a reta x = 50 de y = −10 a 10 atravessa o de baixo; a que corre sobre o lado não conta.
+    Com k = 1: zigue-zague de 4 de largura e 2,5 para cada lado, centrado em 50: no lado de baixo (para a direita,
+    normal para baixo) os pontos (48, 0), (50 − 4/6, −2,5), (50 + 4/6, 2,5), (52, 0)."""
+    segs = [((0.0, 50.0), (200.0, 50.0)), ((50.0, -10.0), (50.0, 10.0)), ((0.0, 0.0), (100.0, 0.0))]
+    cr = ch.cruzamentos_do_limite(segs, (0.0, 0.0, 100.0, 100.0))
+    assert cr == {"baixo": [50.0], "direita": [50.0], "cima": [], "esquerda": []}
+    pts = ch.linha_de_ruptura((0.0, 0.0, 100.0, 100.0), {"baixo": [50.0]}, 1.0)
+    esperado = [(0, 0), (48, 0), (50 - 4 / 6, -2.5), (50 + 4 / 6, 2.5), (52, 0), (100, 0), (100, 100), (0, 100)]
+    assert pts == [pytest.approx(p) for p in esperado]
+    # no lado de cima (volta para a esquerda, normal para cima) o zigue-zague sobe primeiro: (52, 100), (50,67; 102,5)
+    pts = ch.linha_de_ruptura((0.0, 0.0, 100.0, 100.0), {"cima": [50.0]}, 1.0)
+    assert pts[3:7] == [pytest.approx(p) for p in [(52, 100), (50 + 4 / 6, 102.5), (50 - 4 / 6, 97.5), (48, 100)]]
+    # dois cruzamentos a 10 (≤ 15 mm de papel) ganham um zigue-zague só, no meio deles
+    pts = ch.linha_de_ruptura((0.0, 0.0, 100.0, 100.0), {"baixo": [40.0, 50.0]}, 1.0)
+    assert len(pts) == 8 and pts[1] == pytest.approx((43.0, 0.0))
+
+
+def test_ampliado_com_linha_de_interrupcao_cinza():
+    """Região (1,5; 0,5)–(2,5; 1,0) m: a diagonal y = x/2 do original atravessa o lado esquerdo em y = 0,75 m e o de
+    cima em x = 2,0 m. A 1:25 (k = 25): zigue-zague de 100 × 62,5 mm do modelo; no lado esquerdo (descendo, normal
+    para fora = −x) os pontos (1500, 800), (1437,5; 766,67), (1562,5; 733,33), (1500, 700)."""
+    from estructo.desenho import saida_folha as sf
+    _, ed, hist, doc, v = _projeto()
+    hist.executar(ch.criar_chamada(ed, v.id, (1.5, 0.5, 2.5, 1.0)))
+    amp = ed.documentos[-1]
+    dxf = sf.dxf_da_vista(amp, edificio=ed)
+    polis = [e for e in dxf.modelspace() if e.dxftype() == "LWPOLYLINE"]
+    retangulo = [(1500, 500), (2500, 500), (2500, 1000), (1500, 1000)]
+    assert not any([tuple(round(c, 6) for c in p[:2]) for p in e.get_points()] == retangulo for e in polis)
+    cinzas = [e for e in polis if e.dxf.color == ch.COR_RUPTURA]
+    assert len(cinzas) == 1 and cinzas[0].closed and len(cinzas[0]) == 12
+    assert cinzas[0].dxf.layer == ch.CAMADA_RUPTURA and sf.colorida(cinzas[0], "FERRO")   # sai cinza no PDF e na tela
+    pts = [tuple(p[:2]) for p in cinzas[0].get_points()]
+    for p in [(1500, 800), (1437.5, 750 + 50 / 3), (1562.5, 750 - 50 / 3), (1500, 700), (2050, 1000), (1950, 1000)]:
+        assert any(q == pytest.approx(p) for q in pts), p
+
+
+def test_ltscale_do_tracejado_com_ltscale_global():
+    """A planta da tela vem com $LTSCALE 500 (1:50 em cm, como o TQS): o retângulo a 1:50 leva 50/500 = 0,1 na vista
+    (padrão de 4 mm × 0,1 × 500 = 200 mm do modelo = 4 mm de papel) e, no bloco da folha ($LTSCALE 1), 0,1 × 500 = 50."""
+    import ezdxf
+    origem = ezdxf.new()
+    origem.header["$LTSCALE"] = 500.0
+    t = ch.tipo_de_linha(origem, "Tracejada")
+    e = origem.modelspace().add_lwpolyline([(0, 0), (1000, 0)], dxfattribs={"linetype": t,
+                                                                           "ltscale": 50 / ch._ltscale_global(origem)})
+    assert e.dxf.ltscale == pytest.approx(0.1)
+    folha = ezdxf.new()
+    bloco = folha.blocks.new("VISTA")
+    bloco.add_lwpolyline([(0, 0), (1000, 0)], dxfattribs={"linetype": "CHAMADA_DASHED", "ltscale": 0.1})
+    ch.ltscale_na_folha(origem, bloco)
+    assert next(iter(bloco)).dxf.ltscale == pytest.approx(50.0)

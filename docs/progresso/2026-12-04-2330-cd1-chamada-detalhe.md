@@ -19,3 +19,8 @@
   desviando, número da folha) e `tests/test_chamada_detalhe_tela_04_12.py` (botão, dois cliques, menu, Esc, descrição).
 - Pendências: CD.2 tag inteligente (reconhece pilar, viga, laje ou ferro clicado e insere a descrição, como a tag do
   Detalhe BIM); D-1100 a confirmar no ok visual.
+- 2ª rodada (04/12/2026 19h37–19h38 Cuiabá, marcações do Eng. Rodrigo): o limite do ampliado virou linha de
+  interrupção cinza médio (ACI 8, camada INTERRUPCAO, NBR 8403 ruptura longa) com zigue-zague no meio de cada grupo
+  de linhas do original que atravessa o lado; o retângulo da região na planta saiu tracejado, com o tipo de linha no
+  critério `linha_regiao_chamada` (Contínua, Tracejada, Traço-ponto; padrão Tracejada). O padrão do tracejado é de
+  papel e leva em conta o $LTSCALE 500 da planta da tela.

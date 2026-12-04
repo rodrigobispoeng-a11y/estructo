@@ -126,6 +126,8 @@ class CriteriosPranchas:
     # chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026 18h58 Cuiabá): o ampliado sai na escala do desenho
     # dividida por isto, «o dobro do tamanho da escala definida no desenho» (1:50 → 1:25), configurável
     ampliacao_chamada: float = 2.0
+    # o retângulo da região no desenho de origem (pedido de 04/12/2026 19h38 Cuiabá: «tracejadas, configurável»)
+    linha_regiao_chamada: str = "Tracejada"
     reservar_detalhes_tipicos: bool = True
     altura_detalhes_tipicos: float = 100.0  # mm
     # pranchas de armadura (conteúdo «Armação de …», pedido do Eng. Rodrigo de 14/11/2026 04h13–04h15 UTC): a tabela
@@ -209,7 +211,8 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
                          ("modelo_carimbo", MODELOS_CARIMBO),
                          ("ordenacao", ORDENACOES), ("tipo_relacao", TIPOS_RELACAO),
                          ("apresentacao_resumo", APRESENTACOES_RESUMO),
-                         ("linha_estribos_gabarito", LINHAS_ESTRIBOS_GABARITO)):
+                         ("linha_estribos_gabarito", LINHAS_ESTRIBOS_GABARITO),
+                         ("linha_regiao_chamada", LINHAS_ESTRIBOS_GABARITO)):
         if getattr(c, campo) not in lista:
             erros.append((campo, f"{campo.replace('_', ' ')} desconhecido ({getattr(c, campo)})."))
     if not isinstance(c.numero_inicial, int) or isinstance(c.numero_inicial, bool) or c.numero_inicial < 1:

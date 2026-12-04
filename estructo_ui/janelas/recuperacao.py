@@ -125,6 +125,13 @@ class JanelaRecuperacao(QDialog):
         candidato = (c.original if c else "") or (self.interrompida.projeto if self.interrompida else "")
         return candidato if candidato and Path(candidato).is_file() else ""
 
+    def showEvent(self, evento) -> None:  # noqa: N802 (API do Qt)
+        # sempre em primeiro plano ao aparecer (03/12/2026): fora da tela de carregamento e com o foco
+        from estructo_ui.splash import fechar_telas_de_carregamento, trazer_para_frente
+        fechar_telas_de_carregamento()
+        super().showEvent(evento)
+        trazer_para_frente(self)
+
     def _escolher(self, escolha: int) -> None:
         self.escolha = escolha
         self.accept()

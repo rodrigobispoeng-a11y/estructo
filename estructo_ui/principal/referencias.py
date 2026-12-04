@@ -427,10 +427,14 @@ class ReferenciasExternasMixin:
         else:
             subpasta = False
         data = data or datetime.date.today().strftime("%d/%m/%Y")
-        self.refazer_plantas_das_folhas(e, folha_ids)
-        r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
-                       self.projeto.criterios_pranchas, lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                       subpasta, self._processamentos_do_memorial(e))
+        from estructo_ui.janelas.andamento_passos import andamento
+        with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
+            a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
+            self.refazer_plantas_das_folhas(e, folha_ids)
+            r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
+                           self.projeto.criterios_pranchas,
+                           lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
+                           subpasta, self._processamentos_do_memorial(e), aviso=a.avisar)
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp
@@ -492,9 +496,11 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
-        r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                     planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
-                     corte=lambda pav, e=e: self.corte_para_folha(e, pav))
+        from estructo_ui.janelas.andamento_passos import andamento
+        with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
+            r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
+                         planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
+                         corte=lambda pav, e=e: self.corte_para_folha(e, pav), aviso=a.avisar)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
             trocar = {f.id: f for f in r.alteradas}

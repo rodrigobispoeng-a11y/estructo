@@ -167,6 +167,12 @@ def em_mm(dxf, fator: float):
             e.transform(m)
         except (NotImplementedError, AttributeError):
             e.destroy()
+            continue
+        # 04/12/2026 (lentidão da folha de fôrmas): a escala do tipo de linha acompanha o desenho. Sem isso, a linha
+        # de nível pontilhada do corte esquemático (DOT a 0,02, feita para metros) virava ~29 mil pontos em mm, que a
+        # tela desenhava um a um (293 mil itens na folha, 2 s por passo de zoom) e o papel mostrava quase cheia
+        if e.dxf.hasattr("ltscale"):
+            e.dxf.ltscale = e.dxf.ltscale * fator
     dxf.header["$INSUNITS"] = 4
     return dxf
 

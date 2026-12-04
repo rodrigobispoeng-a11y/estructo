@@ -2782,6 +2782,21 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
 - [x] IU.10b Prévia da planta do pavimento na janela principal como a planta do modelador (zoom e arrasto), não
   imagem estática (pedido de 29/11/2026)
 
+### IU.F Interface fluida (pedido do Eng. Rodrigo, 04/12/2026: «a interface do Estructo deve ser extremamente fluida»; tudo que demora mostra andamento)
+
+Regra: otimização só com resultado igual à main (teste contra a conta original); o que muda o desenho vai com captura
+antes/depois para o ok visual.
+
+- [x] IU.F1 Folha de fôrmas: zoom e arraste fluidos. A linha de nível pontilhada do corte esquemático virava ~29 mil
+  traços (293 mil itens na folha, 2 s por passo de zoom, 23 s para abrir): escala do tipo de linha levada a mm e os
+  traços de uma linha num caminho só do Qt; triangulação das lajes com furos sem testar os pares mais longos (abrir o
+  projeto)
+- [ ] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
+  Perspectivas, emissão), com teste que barra comando lento sem andamento
+- [ ] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
+  tirar da linha da interface o que passar de 100 ms
+- [ ] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 
 Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e edifício-modelo, floats em hexadecimal).

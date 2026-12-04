@@ -11,7 +11,9 @@
 - Abrir o projeto: a malha 3D das lajes com furos gastava 3,8 s na ponte até o furo; os pares passam a ser testados do
   mais curto para o mais longo (mesmo par escolhido, teste contra a varredura completa original em 1.185 casos, 785
   deles do edifício-modelo).
-- Muda o desenho: o pontilhado das linhas de nível passa a aparecer pontilhado na folha e no PDF (ok visual pedido).
+- Muda o desenho: a pedido do Eng. Rodrigo (04/12, «deixe as linhas tracejadas, como na referência»), as linhas de
+  nível do corte passam a tracejadas (tipo NIVEL, traço e vão de 0,8 da altura do texto: 1,6 mm com o texto de 2 mm
+  impressos), na folha e no PDF. Antes: DOT, quase cheio no papel.
   Folhas já geradas guardam o corte antigo até «Gerar detalhamento» ou a emissão refazer o corte; ficam rápidas mesmo
   assim (traços num caminho só).
 - Teste: `tests/test_fluidez_folha_04_12.py`. Captura: `docs/capturas/iu-f1-corte-antes-depois.png`.

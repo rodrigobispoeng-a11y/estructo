@@ -119,3 +119,23 @@ def test_linha_tracejada_vira_um_item_na_tela(qapp):
     subcaminhos = filhos[0].path().toSubpathPolygons()
     assert len(subcaminhos) == 100
     assert sum(abs(p.last().x() - p.first().x()) for p in subcaminhos) == pytest.approx(500.0, abs=1e-6)
+
+
+def test_linha_de_nivel_do_corte_tracejada_na_altura_do_texto(qapp):
+    """Pedido de 04/12/2026 («deixe as linhas tracejadas, como na referência»): as linhas de nível do corte saem com o
+    tipo NIVEL (traço 0,8 e vão 0,8) e a escala do tipo de linha igual à altura dos textos do corte; levadas a mm, a
+    escala acompanha (× 1000). Edifício de dois pavimentos montado à mão."""
+    from estructo.desenho import planta_folha as plf
+    from estructo.modelo import Edificio, Pavimento
+    from estructo_ui import corte_esquematico as ce
+    e = Edificio(nome="E")
+    e.pavimentos = [Pavimento(nome="Térreo", cota=0.0), Pavimento(nome="Cobertura", cota=3.0)]
+    dxf = ce.exportar_dxf(e, None)
+    nivel = [x for x in dxf.modelspace().query("LINE") if x.dxf.get("linetype") == ce.TIPO_LINHA_NIVEL]
+    assert nivel
+    altura_texto = min(t.dxf.height for t in dxf.modelspace().query("TEXT"))
+    assert all(x.dxf.ltscale == pytest.approx(altura_texto, rel=0.35) for x in nivel)
+    assert [t for t in dxf.linetypes if t.dxf.name == ce.TIPO_LINHA_NIVEL]
+    antes = nivel[0].dxf.ltscale
+    plf.em_mm(dxf, 1000.0)
+    assert nivel[0].dxf.ltscale == pytest.approx(antes * 1000.0)

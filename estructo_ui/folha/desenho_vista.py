@@ -75,8 +75,10 @@ DPI_TELA_PERSPECTIVA = 120     # G.10: a imagem da perspectiva na tela (a emiss√
 
 def chave_do_documento(doc, criterios=None, edificio=None) -> tuple:
     """O que muda o desenho do documento na folha (o mesmo crit√©rio do cache do DXF)."""
+    from estructo.desenho import chamada_detalhe as ch
     return (doc.id, doc.revisao, len(doc.objetos), repr(criterios), id(edificio),
-            hash((doc.aplicacao or {}).get("dxf", "")))        # 27/11/2026: a planta refeita troca o DXF guardado
+            hash((doc.aplicacao or {}).get("dxf", "")),        # 27/11/2026: a planta refeita troca o DXF guardado
+            ch.assinatura(doc, edificio))                      # 04/12/2026: o original do ampliado e as chamadas
 
 
 def dxf_da_vista(doc, criterios=None, edificio=None):

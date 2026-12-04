@@ -30,9 +30,13 @@ APLICACAO = "detalhe_ampliado"
 TIPOS = {"formas": "ampliado_formas", "armaduras": "ampliado_armaduras"}
 NIVEL_LIMITE, NIVEL_TITULO, NIVEL_ESCALA, NIVEL_ANOTACOES = 1, 124, 7, 3
 NOME_NIVEL_LIMITE = "Limite do detalhe"
-ALTURA_TITULO_MM = 4.0                 # regra de 27/11/2026 (titulos.TITULO_DETALHE_MM)
-ALTURA_ESCALA_MM = 2.0                 # «ESCALA 1:N», como o texto da escala dos detalhes
-ALTURA_CHAMADA_MM = 2.5                # «DETALHE n» no original
+ALTURA_TITULO_MM = 4.0                 # regra de 27/11/2026 (titulos.TITULO_DETALHE_MM): «DET. A - …» e a letra
+ALTURA_ESCALA_MM = 2.5                 # «1:25» embaixo da linha do título e o número da folha no círculo
+ALTURA_CHAMADA_MM = 2.0                # «VER FOLHA …» (não usado no padrão do escritório; reservado)
+RAIO_TITULO_MM = 6.0                   # o círculo do título (letra em cima, número da folha embaixo)
+HEXAGONO_MM = (13.0, 10.0)             # largura (pontas à esquerda e à direita) × altura do hexágono da planta
+AFASTAMENTO_HEXAGONO_MM = (9.0, 7.0)   # do canto da região ao hexágono (linha de chamada inclinada)
+SETA_MM = (3.0, 1.0)                   # comprimento × largura da ponta da linha de chamada
 AFASTAMENTO_MM = 1.5                   # texto × linha (regra de 22/11/2026: texto nunca colado na linha)
 TAMANHO_MINIMO_MM = 5.0                # menor lado da região, mm de papel na escala do original
 AMPLIACAO_PADRAO = 2.0
@@ -55,6 +59,26 @@ def regiao(doc) -> tuple[float, float, float, float]:
 
 def numero(doc) -> int:
     return int(doc.aplicacao.get("numero", 0))
+
+
+def letra(n: int) -> str:
+    """A, B, …, Z, AA, AB… (a identificação do detalhe, padrão do escritório: «DET. A»)."""
+    saida = ""
+    n = int(n)
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        saida = chr(65 + r) + saida
+    return saida or "A"
+
+
+def descricao(doc) -> str:
+    return str((doc.aplicacao or {}).get("descricao", "")) if e_ampliado(doc) else ""
+
+
+def numero_da_folha(edificio, folha_id: str) -> str:
+    """O número da folha como no carimbo (a ordem na lista de emissão, três algarismos: «006»); "" sem folha."""
+    k = next((i for i, f in enumerate(getattr(edificio, "folhas", []), 1) if f.id == folha_id), None)
+    return f"{k:03d}" if k is not None else ""
 
 
 def ampliados_de(edificio, documento_id: str) -> list:
@@ -86,12 +110,22 @@ def _retangulo(r) -> dt.Primitiva:
     return dt.Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)
 
 
-def titulo(n: int) -> str:
-    return f"DETALHE {n}"
+def titulo(n: int, desc: str = "") -> str:
+    """«DET. A - DESCRIÇÃO» (pedido do Eng. Rodrigo, 04/12/2026 19h16 Cuiabá); sem descrição, «DET. A»."""
+    d = " ".join(str(desc or "").split()).upper()
+    return f"DET. {letra(n)}" + (f" - {d}" if d else "")
 
 
-def documento_ampliado(original, reg, escala: int, n: int) -> dd.DocumentoDesenho:
-    """O documento do ampliado da região `reg` (m do original) do documento `original`, na escala 1:`escala`."""
+def _centrado(texto, cx, base, altura_mm, m, nivel):
+    from estructo.desenho import fonte_romans as fr
+    return _txt(texto, cx - fr.largura_do_texto(texto, altura_mm) * m / 2, base, altura_mm, nivel)
+
+
+def documento_ampliado(original, reg, escala: int, n: int, desc: str = "", folha: str = "") -> dd.DocumentoDesenho:
+    """O documento do ampliado da região `reg` (m do original) do documento `original`, na escala 1:`escala`: o limite
+    da região e, embaixo à esquerda, o título do escritório (imagem do Eng. Rodrigo de 04/12/2026): círculo cortado
+    ao meio pela linha do título, com a letra em cima e o número da folha (`folha`, «006») embaixo; à direita, sobre a
+    linha, «DET. A - DESCRIÇÃO» (4 mm) e, embaixo dela, «1:25». A folha se acerta na saída (`folha_no_titulo`)."""
     from estructo.desenho import fonte_romans as fr
     x0, y0, x1, y1 = (float(v) for v in reg)
     if not (x1 > x0 and y1 > y0):
@@ -99,21 +133,25 @@ def documento_ampliado(original, reg, escala: int, n: int) -> dd.DocumentoDesenh
     tabela = dd.TIPOS_DOCUMENTO.get(original.tipo, ("formas", ""))[0]
     m = escala / 1000.0                                # m do documento por mm de papel
     doc = dd.DocumentoDesenho(
-        tipo=TIPOS.get(tabela, TIPOS["formas"]), nome=f"{titulo(n).capitalize()} ({original.nome})", escala=int(escala),
+        tipo=TIPOS.get(tabela, TIPOS["formas"]), nome=f"Det. {letra(n)} ({original.nome})", escala=int(escala),
         pavimento_id=getattr(original, "pavimento_id", ""),
         niveis=[dd.NivelDesenho(NIVEL_LIMITE, NOME_NIVEL_LIMITE), dd.NivelDesenho(NIVEL_TITULO, "Título"),
                 dd.NivelDesenho(NIVEL_ESCALA, "Textos"), dd.NivelDesenho(NIVEL_ANOTACOES, "Cotas e notas")])
     limite = dd.ObjetoDesenho(NIVEL_LIMITE, primitiva=_retangulo((x0, y0, x1, y1)))
-    rotulo = titulo(n)
-    y_t = y0 - (4.0 + ALTURA_TITULO_MM) * m
-    t = _txt(rotulo, x0, y_t, ALTURA_TITULO_MM, NIVEL_TITULO)
-    larg = fr.largura_do_texto(rotulo, ALTURA_TITULO_MM) * m
-    sub = dd.ObjetoDesenho(NIVEL_TITULO, primitiva=dt.Primitiva("Polilinha", [(x0, y_t - 1.2 * m),
-                                                                               (x0 + larg, y_t - 1.2 * m)]))
-    e = _txt(f"ESCALA 1:{int(escala)}", x0, y_t - (1.2 + 2.0 + ALTURA_ESCALA_MM) * m, ALTURA_ESCALA_MM, NIVEL_ESCALA)
-    doc.objetos = [limite, t, sub, e]
+    r = RAIO_TITULO_MM * m
+    cx, cy = x0 + r, y0 - 5.0 * m - r
+    circulo = dd.ObjetoDesenho(NIVEL_ESCALA, primitiva=dt.Primitiva("Círculo", [(cx, cy)], raio=r))
+    rotulo = titulo(n, desc)
+    xt = cx + r + 1.5 * m
+    fim = xt + fr.largura_do_texto(rotulo, ALTURA_TITULO_MM) * m + 2.0 * m
+    linha = dd.ObjetoDesenho(NIVEL_ESCALA, primitiva=dt.Primitiva("Polilinha", [(cx - r, cy), (fim, cy)]))
+    a = _centrado(letra(n), cx, cy + 1.2 * m, ALTURA_TITULO_MM, m, NIVEL_TITULO)
+    f = _centrado(folha or "000", cx, cy - 1.2 * m - ALTURA_ESCALA_MM * m, ALTURA_ESCALA_MM, m, NIVEL_ESCALA)
+    t = _txt(rotulo, xt, cy + 1.2 * m, ALTURA_TITULO_MM, NIVEL_TITULO)
+    e = _txt(f"1:{int(escala)}", xt, cy - 1.2 * m - ALTURA_ESCALA_MM * m, ALTURA_ESCALA_MM, NIVEL_ESCALA)
+    doc.objetos = [limite, circulo, linha, a, f, t, e]
     doc.aplicacao = {"tipo": APLICACAO, "origem": original.id, "regiao": [x0, y0, x1, y1], "numero": int(n),
-                     "objetos": [o.id for o in doc.objetos]}
+                     "descricao": str(desc or ""), "objetos": [o.id for o in doc.objetos], "texto_folha": f.id}
     return doc
 
 
@@ -173,10 +211,11 @@ def regiao_do_papel(vista, doc, canto_a, canto_b) -> tuple[float, float, float, 
     return r
 
 
-def criar_chamada(edificio, vista_id: str, reg, escala: int | None = None, criterios=None):
+def criar_chamada(edificio, vista_id: str, reg, escala: int | None = None, criterios=None, desc: str = ""):
     """A chamada de detalhe: o documento ampliado da região `reg` (m do documento da vista) e a vista dele na mesma
-    folha, no lugar livre mais perto da região. Uma diferença só (um Ctrl+Z desfaz os dois). Recusa região pequena
-    (menos de `TAMANHO_MINIMO_MM` de papel), desenho que é ele mesmo um ampliado, perspectiva e falta de lugar."""
+    folha, no lugar livre mais perto da região; sem lugar, fora do papel à direita (em conflito até ser movido).
+    Uma diferença só (um Ctrl+Z desfaz os dois). Recusa região pequena (menos de `TAMANHO_MINIMO_MM` de papel),
+    desenho que é ele mesmo um ampliado e perspectiva."""
     from estructo.desenho import folha as fl
     from estructo.desenho import perspectivas_folha as pf
     from estructo.modelo import comandos as cm
@@ -198,20 +237,27 @@ def criar_chamada(edificio, vista_id: str, reg, escala: int | None = None, crite
     escala = int(escala or escala_ampliada(v.escala, getattr(c, "ampliacao_chamada", AMPLIACAO_PADRAO)))
     if not 1 <= escala <= dd.ESCALA_MAX:
         raise cm.ComandoRecusado(f"escala 1:{escala} fora de 1:1 a 1:{dd.ESCALA_MAX}")
-    doc = documento_ampliado(original, (x0, y0, x1, y1), escala, proximo_numero(edificio))
+    doc = documento_ampliado(original, (x0, y0, x1, y1), escala, proximo_numero(edificio), desc,
+                             numero_da_folha(edificio, folha.id))
     caixa = fl.caixa_ocupada(doc)
     largura, altura = (caixa[2] - caixa[0]) * 1000.0 / escala, (caixa[3] - caixa[1]) * 1000.0 / escala
     centro = fl.para_papel(v, ((x0 + x1) / 2, (y0 + y1) / 2))
     pos = lugar_perto(edificio, folha, largura, altura, centro, c)
-    if pos is None:
-        raise cm.ComandoRecusado(f"o {titulo(doc.aplicacao['numero']).lower()} a 1:{escala} não cabe na folha "
-                                 f"{folha.titulo} (escolha outra escala ou libere espaço)")
+    fora = pos is None
+    if fora:
+        # sem lugar livre: fica fora do papel, à direita, em conflito (vermelho, trava a emissão) até o engenheiro
+        # movê-lo, trocar a escala ou liberar espaço; recusar faria perder o retângulo desenhado
+        p = fl.papel_da_folha(folha, c)
+        pos = (p.largura + c.espacamento_horizontal, max(p.moldura[3] - altura, 0.0))
     cria_doc = fl.documento_no_projeto(edificio, doc)
     vista = VistaFolha(folha.id, doc.id, escala, (float(pos[0]), float(pos[1])), (caixa[0], caixa[1]),
                        nome=f"{doc.nome} 1:{escala}")
     cria_vista = cm.criar(edificio, vista)
-    return cm.Diferenca(f"Chamada de {titulo(doc.aplicacao['numero']).lower()}", edificio.id,
-                        criados=cria_doc.criados + cria_vista.criados)
+    texto = f"Chamada do det. {letra(doc.aplicacao['numero'])}" + (FORA_DA_FOLHA if fora else "")
+    return cm.Diferenca(texto, edificio.id, criados=cria_doc.criados + cria_vista.criados)
+
+
+FORA_DA_FOLHA = " (sem lugar livre: fora da folha, à direita)"
 
 
 def avisos(edificio) -> list[str]:
@@ -295,35 +341,133 @@ def recortes_importados(fonte_layout, alvo_layout) -> None:
             xclip.XClip(b).set_block_clipping_path(list(c.get_block_clipping_path().vertices))
 
 
-def marcas_no_dxf(destino, doc, edificio, criterios=None) -> None:
-    """No original, cada chamada dele: o retângulo da região em linha estreita contínua e «DETALHE n» acima do canto
-    esquerdo (mm do modelo, altura de papel × N do original); «VER FOLHA …» embaixo quando o ampliado está em outra
-    folha que a do original."""
-    from ezdxf.enums import TextEntityAlignment
+def hexagono(cx: float, cy: float, w: float, h: float) -> list[tuple[float, float]]:
+    """O hexágono da chamada (pontas à esquerda e à direita, lados de cima e de baixo horizontais)."""
+    q = w / 4.0
+    return [(cx - w / 2, cy), (cx - q, cy + h / 2), (cx + q, cy + h / 2), (cx + w / 2, cy), (cx + q, cy - h / 2),
+            (cx - q, cy - h / 2)]
 
+
+def marcas_no_dxf(destino, doc, edificio, criterios=None) -> None:
+    """No original, cada chamada dele, no padrão do escritório (imagem do Eng. Rodrigo de 04/12/2026 19h14 Cuiabá): o
+    retângulo da região em linha estreita contínua; a linha de chamada inclinada, com seta cheia no canto do
+    retângulo, até o hexágono cortado ao meio, com a letra do detalhe em cima e o número da folha em que o detalhe
+    está embaixo («A» / «006»). O hexágono vai para o primeiro canto (acima à direita, acima à esquerda, abaixo à
+    direita, abaixo à esquerda) em que ele e a linha não tocam linha nem texto do desenho (regra de 22/11/2026).
+    mm do modelo, medidas de papel × N do original."""
+    from estructo.desenho import fonte_romans as fr
     from estructo.desenho import saida_folha as sf
     chamadas = ampliados_de(edificio, doc.id) if edificio is not None else []
     if not chamadas:
         return
     msp = destino.modelspace()
+    segmentos, caixas = _obstaculos(msp)
     camada = _camada_das_marcas(destino, criterios)
     if sf.ESTILO_ROMANS not in destino.styles:
         destino.styles.add(sf.ESTILO_ROMANS, font="romans.shx")
     k = float(doc.escala)                               # mm do modelo por mm de papel
-    titulos = {f.id: f.titulo for f in getattr(edificio, "folhas", [])}
-    folha_original = _folha_de(edificio, doc.id)
+    w, h = HEXAGONO_MM[0] * k, HEXAGONO_MM[1] * k
+    dx, dy = AFASTAMENTO_HEXAGONO_MM[0] * k, AFASTAMENTO_HEXAGONO_MM[1] * k
     for a in chamadas:
         x0, y0, x1, y1 = (v * 1000.0 for v in regiao(a))
+        segmentos += [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
         msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True,
                            dxfattribs={"layer": camada, "linetype": "CONTINUOUS"})
-        t = msp.add_text(titulo(numero(a)), height=ALTURA_CHAMADA_MM * k,
-                         dxfattribs={"layer": camada, "style": sf.ESTILO_ROMANS})
-        t.set_placement((x0, y1 + AFASTAMENTO_MM * k), align=TextEntityAlignment.BOTTOM_LEFT)
-        folha_amp = _folha_de(edificio, a.id)
-        if folha_amp and folha_amp != folha_original and titulos.get(folha_amp):
-            v = msp.add_text(f"VER FOLHA {titulos[folha_amp]}", height=ALTURA_ESCALA_MM * k,
-                             dxfattribs={"layer": camada, "style": sf.ESTILO_ROMANS})
-            v.set_placement((x0, y0 - AFASTAMENTO_MM * k), align=TextEntityAlignment.TOP_LEFT)
+        # (canto da região, centro do hexágono, ponta do hexágono de onde sai a linha)
+        candidatos = []
+        for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+            canto = (x1 if sx > 0 else x0, y1 if sy > 0 else y0)
+            centro = (canto[0] + sx * (dx + w / 2), canto[1] + sy * (dy + h / 2))
+            ponta = (centro[0] - sx * w / 2, centro[1])
+            candidatos.append((canto, centro, ponta))
+        folga = 0.5 * k
+
+        def livre(c):
+            canto, centro, ponta = c
+            r = (centro[0] - w / 2 - folga, centro[1] - h / 2 - folga, centro[0] + w / 2 + folga,
+                 centro[1] + h / 2 + folga)
+            linha_ok = not any(_cruzam(ponta, canto, p, q) for p, q in segmentos if canto not in (p, q))
+            return linha_ok and not any(segmento_toca(p, q, r) for p, q in segmentos) and \
+                not any(_caixas_cruzam(r, b) for b in caixas)
+        canto, centro, ponta = next((c for c in candidatos if livre(c)), candidatos[0])
+        cx, cy = centro
+        caixas.append((cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2))
+        segmentos.append((ponta, canto))
+        msp.add_lwpolyline(hexagono(cx, cy, w, h), close=True, dxfattribs={"layer": camada})
+        msp.add_line((cx - w / 2, cy), (cx + w / 2, cy), dxfattribs={"layer": camada})
+        # a linha de chamada até a base da seta, e a seta cheia com a ponta no canto
+        import math as _m
+        comp, larg = SETA_MM[0] * k, SETA_MM[1] * k
+        ang = _m.atan2(canto[1] - ponta[1], canto[0] - ponta[0])
+        base = (canto[0] - comp * _m.cos(ang), canto[1] - comp * _m.sin(ang))
+        nx, ny = -_m.sin(ang) * larg / 2, _m.cos(ang) * larg / 2
+        msp.add_line(ponta, base, dxfattribs={"layer": camada})
+        msp.add_solid([canto, (base[0] + nx, base[1] + ny), (base[0] - nx, base[1] - ny)],
+                      dxfattribs={"layer": camada})
+        rotulos = ((letra(numero(a)), ALTURA_TITULO_MM, cy + (h / 2 - ALTURA_TITULO_MM * k) / 2),
+                   (numero_da_folha(edificio, _folha_de(edificio, a.id)) or "---", ALTURA_ESCALA_MM,
+                    cy - h / 2 + (h / 2 - ALTURA_ESCALA_MM * k) / 2))
+        for texto, alt, base_y in rotulos:
+            t = msp.add_text(texto, height=alt * k, dxfattribs={"layer": camada, "style": sf.ESTILO_ROMANS})
+            t.dxf.insert = (cx - fr.largura_do_texto(texto, alt) * k / 2, base_y)
+
+
+def _cruzam(a, b, c, d) -> bool:
+    """Os segmentos ab e cd se cruzam (sem contar encostar na ponta)."""
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    d1, d2, d3, d4 = lado(c, d, a), lado(c, d, b), lado(a, b, c), lado(a, b, d)
+    return d1 * d2 < 0 and d3 * d4 < 0
+
+
+def folha_no_titulo(dxf, doc, edificio) -> None:
+    """O número da folha no círculo do título do ampliado, o da folha em que ele está agora (a folha pode mudar de
+    ordem ou o detalhe de folha depois de criado): troca o texto gravado no DXF da saída."""
+    from estructo.desenho import dxf_documento as dx
+    ident = (doc.aplicacao or {}).get("texto_folha")
+    num = numero_da_folha(edificio, _folha_de(edificio, doc.id)) if edificio is not None else ""
+    if not ident or not num:
+        return
+    from estructo.desenho import fonte_romans as fr
+    for e in dxf.modelspace():
+        if e.dxftype() != "TEXT":
+            continue
+        x = dx._ler_xdata(e)
+        if x and x[-1] == ident and e.dxf.text != num:
+            meio = e.dxf.insert[0] + fr.largura_do_texto(e.dxf.text, e.dxf.height)
+            meio = e.dxf.insert[0] + (meio - e.dxf.insert[0]) / 2
+            e.dxf.text = num
+            e.dxf.insert = (meio - fr.largura_do_texto(num, e.dxf.height) / 2, e.dxf.insert[1])
+
+
+def _obstaculos(msp) -> tuple[list, list]:
+    """Segmentos (linhas, polilinhas, círculos aproximados) e caixas dos textos do desenho, mm do modelo."""
+    from ezdxf import disassemble
+
+    from estructo.desenho import fonte_romans as fr
+    segs, caixas = [], []
+    for e in disassemble.recursive_decompose(msp):
+        t = e.dxftype()
+        try:
+            if t == "LINE":
+                segs.append(((e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)))
+            elif t == "LWPOLYLINE":
+                pts = [(p[0], p[1]) for p in e.get_points("xy")]
+                segs += list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if e.closed and len(pts) > 2 else [])
+            elif t in ("CIRCLE", "ARC"):
+                c, r = e.dxf.center, e.dxf.radius
+                caixas.append((c.x - r, c.y - r, c.x + r, c.y + r))
+            elif t == "TEXT" and e.dxf.text.strip():
+                h = e.dxf.height
+                x, y = e.dxf.insert.x, e.dxf.insert.y
+                w = fr.largura_do_texto(e.dxf.text, h)
+                if abs(e.dxf.get("rotation", 0.0)) % 180 > 45:
+                    caixas.append((x - h, y, x, y + w))
+                else:
+                    caixas.append((x, y, x + w, y + h))
+        except (AttributeError, ValueError, TypeError):
+            continue
+    return segs, caixas
 
 
 def _camada_das_marcas(destino, criterios) -> str:
@@ -334,3 +478,110 @@ def _camada_das_marcas(destino, criterios) -> str:
     if nome not in destino.layers:
         destino.layers.add(nome, color=getattr(c, "cor_textos", 7) or 7)
     return nome
+
+
+def alterar_chamada(edificio, vista_id: str, escala: int | None = None, desc: str | None = None):
+    """A escala ou a descrição do ampliado na folha: o título refeito («DET. A - DESCRIÇÃO», «1:N»; os mesmos
+    objetos, textos com a mesma altura impressa) e, com escala nova, a vista acompanha, centrada onde estava; as
+    anotações do engenheiro ficam como estão (a altura delas é de papel). Uma diferença só."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    v = cm.localizar(edificio, vista_id)[3]
+    doc = next((d for d in edificio.documentos if d.id == v.documento_id), None)
+    if doc is None or not e_ampliado(doc):
+        raise cm.ComandoRecusado("a vista não é de um detalhe ampliado")
+    escala = int(escala if escala is not None else doc.escala)
+    if not 1 <= escala <= dd.ESCALA_MAX:
+        raise cm.ComandoRecusado(f"escala 1:{escala} fora de 1:1 a 1:{dd.ESCALA_MAX}")
+    desc = descricao(doc) if desc is None else str(desc)
+    novo = documento_ampliado(doc, regiao(doc), escala, numero(doc), desc,
+                              numero_da_folha(edificio, v.folha_id))
+    gerados = list(doc.aplicacao.get("objetos", []))
+    trocas = dict(zip(gerados, novo.objetos))
+    objetos = []
+    for o in doc.objetos:
+        n = trocas.get(o.id)
+        if n is not None:
+            n.id = o.id
+            objetos.append(n)
+        else:
+            objetos.append(o)
+    aplicacao = dict(doc.aplicacao)
+    aplicacao["descricao"] = desc
+    aplicacao["texto_folha"] = next((o.id for o, n in zip(doc.objetos, objetos) if n.id == doc.aplicacao.get(
+        "texto_folha")), doc.aplicacao.get("texto_folha"))
+    dif_doc = cm.alterar(edificio, doc.id, escala=escala, objetos=objetos, aplicacao=aplicacao)
+    if escala == v.escala:
+        return cm.Diferenca(f"Det. {letra(numero(doc))}: {desc or 'sem descrição'}", edificio.id,
+                            alterados=dif_doc.alterados)
+    dif_vista = fl.alterar_vista(edificio, vista_id, escala=escala)
+    return cm.Diferenca(f"Escala 1:{escala}", edificio.id, alterados=dif_doc.alterados + dif_vista.alterados)
+
+
+def trocar_escala(edificio, vista_id: str, escala: int):
+    return alterar_chamada(edificio, vista_id, escala=escala)
+
+
+def primitivas_do_recorte(original, reg, criterios=None) -> list:
+    """O traçado do original que toca a região, como primitivas (m do documento): linhas, polilinhas, círculos e arcos
+    (também os de dentro de blocos). O editor do ampliado usa para os snaps (cotar os elementos do original); os
+    textos, as hachuras e as cotas do original não dão snap."""
+    from ezdxf import disassemble
+
+    from estructo.desenho import saida_folha as sf
+    x0, y0, x1, y1 = (float(v) for v in reg)
+
+    def toca(pts, fechada=False):
+        lados = list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if fechada else [])
+        return any(segmento_toca(a, b, (x0, y0, x1, y1)) for a, b in lados)
+    fonte = sf.dxf_da_vista(original, criterios, imagens=False)
+    saida = []
+    for e in disassemble.recursive_decompose(fonte.modelspace()):
+        t = e.dxftype()
+        try:
+            if t == "LINE":
+                pts = [(e.dxf.start.x / 1000.0, e.dxf.start.y / 1000.0), (e.dxf.end.x / 1000.0, e.dxf.end.y / 1000.0)]
+                if toca(pts):
+                    saida.append(dt.Primitiva("Linha", pts))
+            elif t == "LWPOLYLINE":
+                pts = [(p[0] / 1000.0, p[1] / 1000.0) for p in e.get_points("xy")]
+                if len(pts) >= 2 and toca(pts, bool(e.closed)):
+                    saida.append(dt.Primitiva("Polilinha", pts, fechada=bool(e.closed)))
+            elif t == "CIRCLE":
+                c, r = e.dxf.center, e.dxf.radius / 1000.0
+                cx, cy = c.x / 1000.0, c.y / 1000.0
+                if _caixas_cruzam((cx - r, cy - r, cx + r, cy + r), (x0, y0, x1, y1)):
+                    saida.append(dt.Primitiva("Círculo", [(cx, cy)], raio=r))
+            elif t == "ARC":
+                c, r = e.dxf.center, e.dxf.radius / 1000.0
+                cx, cy = c.x / 1000.0, c.y / 1000.0
+                if _caixas_cruzam((cx - r, cy - r, cx + r, cy + r), (x0, y0, x1, y1)):
+                    a0 = math.radians(e.dxf.start_angle)
+                    varre = math.radians((e.dxf.end_angle - e.dxf.start_angle) % 360.0) or 2 * math.pi
+                    saida.append(dt.Primitiva("Arco", [(cx, cy)], raio=r, inicio=a0, varredura=varre))
+        except (AttributeError, ValueError, TypeError):
+            continue
+    return saida
+
+
+def _caixas_cruzam(a, b) -> bool:
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def segmento_toca(a, b, r) -> bool:
+    """O segmento ab tem algum ponto dentro do retângulo r (x0, y0, x1, y1): recorte de Liang–Barsky."""
+    t0, t1 = 0.0, 1.0
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    for p, q in ((-dx, a[0] - r[0]), (dx, r[2] - a[0]), (-dy, a[1] - r[1]), (dy, r[3] - a[1])):
+        if abs(p) < 1e-15:
+            if q < 0:
+                return False
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True

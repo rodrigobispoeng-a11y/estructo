@@ -343,6 +343,7 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
         if original is not None:
             ch.recorte_no_dxf(origem, original, ch.regiao(doc), doc.escala / float(original.escala), criterios,
                               tabelas)
+        ch.folha_no_titulo(origem, doc, edificio)
         return origem
     ch.marcas_no_dxf(origem, doc, edificio, criterios)
     from estructo.desenho import perspectivas_folha as pf

@@ -4,7 +4,12 @@ Oráculos à mão:
 - escala do ampliado com a ampliação 2 (critério): 1:50 → 1:25; 1:75 → 37,5, a usual abaixo é 1:25; 1:100 → 1:50;
   1:20 → 1:10; ampliação 4 em 1:50 → 12,5 → 1:10;
 - região de (1,0; 0,5) a (2,0; 1,0) m a 1:25: 1000 × 500 mm do modelo / 25 = 40 × 20 mm de papel;
-- o título «DETALHE 1» (4 mm) fica 4 + 4 = 8 mm de papel abaixo da região: y = 0,5 − 8 × 25/1000 = 0,30 m;
+- título do escritório (imagens do Eng. Rodrigo de 04/12/2026 19h14–19h17): a 1:25, 1 mm = 0,025 m; círculo de raio
+  6 mm = 0,15 m com o centro 5 mm + raio abaixo da região: (1,0 + 0,15; 0,5 − 0,125 − 0,15) = (1,15; 0,225);
+  «DET. A - PILAR P6» (4 mm) a 1,5 mm à direita do círculo e 1,2 mm acima da linha: (1,3375; 0,255);
+  «1:25» (2,5 mm) com a base 1,2 + 2,5 mm abaixo da linha: y = 0,225 − 0,0925 = 0,1325;
+- hexágono da planta (13 × 10 mm, a 9 × 7 mm do canto) a 1:50: canto de cima à direita (2000, 1000) mm →
+  centro (2000 + 450 + 325; 1000 + 350 + 250) = (2775, 1600); letra de 4 mm = 200 e folha de 2,5 mm = 125 mm do modelo;
 - texto de 2,5 mm do original a 1:50 (125 mm do modelo) vale 62,5 mm do modelo no ampliado a 1:25 (2,5 mm impressos);
 - vista do original 1:50 na posição (100, 300) mm com origem (0, 0): a região de 1 m de lado cai entre 100 + 20 = 120 e
   140 mm; o retângulo desenhado de (120, 310) a (140, 320) mm volta a (1,0; 0,5)–(2,0; 1,0) m
@@ -61,17 +66,23 @@ def test_regiao_do_papel_volta_ao_documento():
 
 
 def test_documento_ampliado_limite_titulo_e_escala():
-    a = ch.documento_ampliado(_original(), (1.0, 0.5, 2.0, 1.0), 25, 1)
+    a = ch.documento_ampliado(_original(), (1.0, 0.5, 2.0, 1.0), 25, 1, "pilar  p6", "006")
     assert a.tipo == "ampliado_armaduras" and a.escala == 25 and ch.e_ampliado(a) and ch.numero(a) == 1
     assert not any(o.ferro is not None for o in a.objetos)                   # nada de ferro em duplicidade
     limite = a.objetos[0].primitiva
     assert limite.fechada and limite.pontos == [(1.0, 0.5), (2.0, 0.5), (2.0, 1.0), (1.0, 1.0)]
+    circ = next(o.primitiva for o in a.objetos if o.primitiva is not None and o.primitiva.tipo == "Círculo")
+    assert circ.pontos[0] == pytest.approx((1.15, 0.225)) and circ.raio == pytest.approx(0.15)
     textos = {o.anotacao.texto: o for o in a.objetos if o.anotacao is not None}
-    t = textos["DETALHE 1"]
+    t = textos["DET. A - PILAR P6"]
     assert t.nivel == ch.NIVEL_TITULO and t.anotacao.altura_texto == 4.0
-    assert t.anotacao.pontos[0] == pytest.approx((1.0, 0.30))
-    assert textos["ESCALA 1:25"].nivel == ch.NIVEL_ESCALA and textos["ESCALA 1:25"].anotacao.altura_texto == 2.0
+    assert t.anotacao.pontos[0] == pytest.approx((1.3375, 0.255))
+    e = textos["1:25"]
+    assert e.nivel == ch.NIVEL_ESCALA and e.anotacao.altura_texto == 2.5
+    assert e.anotacao.pontos[0][1] == pytest.approx(0.1325)
+    assert textos["A"].nivel == ch.NIVEL_TITULO and textos["006"].nivel == ch.NIVEL_ESCALA
     assert dd.validar(a) == []
+    assert ch.titulo(1) == "DET. A" and ch.letra(26) == "Z" and ch.letra(27) == "AA"
 
 
 def test_criar_chamada_um_desfazer_e_mesma_folha():
@@ -81,7 +92,7 @@ def test_criar_chamada_um_desfazer_e_mesma_folha():
     amp = ed.documentos[-1]
     va = ed.vistas_folha[-1]
     assert ch.origem_id(amp) == doc.id and va.documento_id == amp.id and va.folha_id == v.folha_id
-    assert va.escala == 25 and amp.nome == "Detalhe 1 (L1)"
+    assert va.escala == 25 and amp.nome == "Det. A (L1)"
     assert fl.problemas_da_folha(ed, ed.folhas[0]) == []                 # lugar livre: sem sobrepor nada
     caixa = fl.caixa_no_papel(va, amp)
     assert caixa[2] - caixa[0] == pytest.approx(40.0)                     # 1 m a 1:25
@@ -101,8 +112,12 @@ def test_criar_chamada_recusas():
     va = ed.vistas_folha[-1]
     with pytest.raises(cm.ComandoRecusado, match="já é um detalhe ampliado"):
         ch.criar_chamada(ed, va.id, (1.0, 0.5, 2.0, 1.0))
-    with pytest.raises(cm.ComandoRecusado, match="não cabe"):
-        ch.criar_chamada(ed, v.id, (0.0, 0.0, 4.0, 2.0), escala=1)
+    # sem lugar (4 m a 1:1 = 4000 mm): fica fora do papel, à direita, e a folha acusa o conflito
+    dif = ch.criar_chamada(ed, v.id, (0.0, 0.0, 4.0, 2.0), escala=1)
+    assert dif.descricao.endswith(ch.FORA_DA_FOLHA)
+    hist.executar(dif)
+    assert ed.vistas_folha[-1].posicao[0] == pytest.approx(841.0 + 20.0)       # A1 + espaçamento dos critérios
+    assert ed.vistas_folha[-1].id in fl.vistas_em_conflito(ed, ed.folhas[0])
 
 
 def test_dxf_do_ampliado_recorta_o_original_e_mantem_o_texto_impresso():
@@ -132,23 +147,113 @@ def test_dxf_do_ampliado_recorta_o_original_e_mantem_o_texto_impresso():
     assert ch.assinatura(amp, ed) != ()
 
 
+def _textos(dxf, layout=None):
+    return [e for e in (layout if layout is not None else dxf.modelspace()) if e.dxftype() == "TEXT"]
+
+
+def _so_uma_linha_acima_a_direita(ed, hist, doc):
+    # o original só com um traço curto dentro da região e um traço em y = 1,6 m de x = 2,3 a 3,3 m, que passa no
+    # hexágono de cima à direita (y de 1350 a 1850 mm, x de 2450 a 3100): o hexágono vai para cima à esquerda,
+    # centro (1000 − 450 − 325; 1600) = (225, 1600)
+    objetos = [dd.ObjetoDesenho(primitiva=dt.Primitiva("Linha", [(1.2, 0.6), (1.4, 0.6)])),
+               dd.ObjetoDesenho(primitiva=dt.Primitiva("Linha", [(2.3, 1.6), (3.3, 1.6)]))]
+    hist.executar(cm.alterar(ed, doc.id, objetos=objetos))
+
+
 def test_marca_no_original_e_na_emissao():
-    import ezdxf  # noqa: F401
     from ezdxf import xclip
 
     from estructo.desenho import saida_folha as sf
     projeto, ed, hist, doc, v = _projeto()
     hist.executar(ch.criar_chamada(ed, v.id, (1.0, 0.5, 2.0, 1.0)))
     dxf = sf.dxf_da_vista(doc, edificio=ed)
-    marcas = [e for e in dxf.modelspace() if e.dxftype() == "TEXT" and e.dxf.text == "DETALHE 1"]
-    assert len(marcas) == 1 and marcas[0].dxf.height == pytest.approx(125.0)        # 2,5 mm a 1:50
-    assert marcas[0].dxf.insert[1] > 1000.0                                          # acima da região, afastado
     retangulos = [e for e in dxf.modelspace() if e.dxftype() == "LWPOLYLINE" and
                   [tuple(p[:2]) for p in e.get_points()] == [(1000, 500), (2000, 500), (2000, 1000), (1000, 1000)]]
     assert len(retangulos) == 1
+    hexagonos = [e for e in dxf.modelspace() if e.dxftype() == "LWPOLYLINE" and len(e) == 6]
+    assert len(hexagonos) == 1
+    setas = [e for e in dxf.modelspace() if e.dxftype() == "SOLID"]
+    assert len(setas) == 1 and (2000.0, 1000.0) in [tuple(round(c, 6) for c in p)[:2] for p in setas[0].vertices()]
+    textos = {t.dxf.text: t for t in _textos(dxf)}
+    assert textos["A"].dxf.height == pytest.approx(200.0) and textos["001"].dxf.height == pytest.approx(125.0)
     # a folha emitida leva a planta com a marca e o ampliado recortado
     folha = sf.dxf_da_folha(projeto, ed, ed.folhas[0])
-    textos = [e.dxf.text for b in folha.blocks for e in b if e.dxftype() == "TEXT"]
-    assert "DETALHE 1" in textos and "ESCALA 1:25" in textos
+    # só os blocos das vistas: o carimbo também escreve «001» (número da folha)
+    textos = [e.dxf.text for b in folha.blocks if b.name.upper().startswith("VISTA") for e in b
+              if e.dxftype() == "TEXT"]
+    assert "DET. A" in textos and "1:25" in textos and textos.count("001") == 2
     recortados = [e for b in folha.blocks for e in b if e.dxftype() == "INSERT" and xclip.XClip(e).has_clipping_path]
     assert len(recortados) == 1
+
+
+def test_hexagono_desvia_das_linhas():
+    from estructo.desenho import saida_folha as sf
+    _, ed, hist, doc, v = _projeto()
+    _so_uma_linha_acima_a_direita(ed, hist, doc)
+    hist.executar(ch.criar_chamada(ed, v.id, (1.0, 0.5, 2.0, 1.0)))
+    doc = next(d for d in ed.documentos if d.id == doc.id)
+    dxf = sf.dxf_da_vista(doc, edificio=ed)
+    hexa = next(e for e in dxf.modelspace() if e.dxftype() == "LWPOLYLINE" and len(e) == 6)
+    xs = [p[0] for p in hexa.get_points()]
+    ys = [p[1] for p in hexa.get_points()]
+    assert (min(xs) + max(xs)) / 2 == pytest.approx(225.0) and (min(ys) + max(ys)) / 2 == pytest.approx(1600.0)
+
+
+def test_numero_da_folha_segue_a_folha_do_ampliado():
+    from estructo.desenho import saida_folha as sf
+    _, ed, hist, doc, v = _projeto()
+    hist.executar(ch.criar_chamada(ed, v.id, (1.0, 0.5, 2.0, 1.0)))
+    amp = ed.documentos[-1]
+    ed.folhas.insert(0, Folha("Outra", "Armação de lajes", "A1"))       # a folha do detalhe passa a ser a 002
+    assert "002" in [t.dxf.text for t in _textos(sf.dxf_da_vista(amp, edificio=ed))]
+    assert "002" in [t.dxf.text for t in _textos(sf.dxf_da_vista(doc, edificio=ed))]
+
+
+def test_descricao_editada():
+    _, ed, hist, doc, v = _projeto()
+    hist.executar(ch.criar_chamada(ed, v.id, (1.0, 0.5, 2.0, 1.0), desc="pilar p6"))
+    va = ed.vistas_folha[-1]
+    amp = ed.documentos[-1]
+    assert any(o.anotacao is not None and o.anotacao.texto == "DET. A - PILAR P6" for o in amp.objetos)
+    hist.executar(ch.alterar_chamada(ed, va.id, desc="encontro V2 x V5"))
+    amp = ed.documentos[-1]
+    assert ch.descricao(amp) == "encontro V2 x V5"
+    assert any(o.anotacao is not None and o.anotacao.texto == "DET. A - ENCONTRO V2 X V5" for o in amp.objetos)
+    assert next(x for x in ed.vistas_folha if x.id == va.id).escala == 25
+
+
+def test_trocar_escala_do_ampliado_refaz_o_titulo_e_mantem_as_anotacoes():
+    _, ed, hist, doc, v = _projeto()
+    hist.executar(ch.criar_chamada(ed, v.id, (1.0, 0.5, 2.0, 1.0)))
+    amp, va = ed.documentos[-1], ed.vistas_folha[-1]
+    nota = dd.ObjetoDesenho(ch.NIVEL_ANOTACOES, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(1.1, 0.6)],
+                                                                         texto="VER NOTA 3", altura_texto=2.5))
+    hist.executar(cm.alterar(ed, amp.id, objetos=list(amp.objetos) + [nota]))
+    hist.executar(ch.trocar_escala(ed, va.id, 20))
+    amp = next(d for d in ed.documentos if d.id == amp.id)
+    textos = {o.anotacao.texto: o.anotacao for o in amp.objetos if o.anotacao is not None}
+    assert amp.escala == 20 and "1:20" in textos and "1:25" not in textos
+    # a 1:20: centro do círculo 0,5 − (5 + 6) × 0,020 = 0,28; o título 1,2 mm acima: 0,304
+    assert textos["DET. A"].pontos[0][1] == pytest.approx(0.304)
+    assert textos["VER NOTA 3"].altura_texto == 2.5
+    assert next(x for x in ed.vistas_folha if x.id == va.id).escala == 20
+    hist.desfazer()
+    assert next(d for d in ed.documentos if d.id == amp.id).escala == 25
+
+
+def test_aviso_quando_o_original_sai_do_projeto():
+    _, ed, hist, doc, v = _projeto()
+    hist.executar(ch.criar_chamada(ed, v.id, (1.0, 0.5, 2.0, 1.0)))
+    ed.vistas_folha.remove(v)
+    ed.documentos.remove(doc)
+    assert any("desenho de origem" in a for a in fl.problemas_da_folha(ed, ed.folhas[0]))
+    assert ch.avisos(ed)
+
+
+def test_primitivas_do_recorte_para_os_snaps():
+    # o original tem a diagonal (0,0)–(4,2) e o retângulo 4 × 2; a região (1,0; 0,5)–(2,0; 1,0) toca a diagonal
+    # (em x = 1..2 ela vai de y = 0,5 a 1,0) e não toca o retângulo (as arestas ficam em x = 0 e 4, y = 0 e 2)
+    _, ed, hist, doc, v = _projeto()
+    prims = ch.primitivas_do_recorte(doc, (1.0, 0.5, 2.0, 1.0))
+    assert len(prims) == 1 and prims[0].tipo == "Linha"
+    assert prims[0].pontos == [pytest.approx((0.0, 0.0)), pytest.approx((4.0, 2.0))]

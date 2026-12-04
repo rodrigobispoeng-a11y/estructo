@@ -2797,6 +2797,17 @@ antes/depois para o ok visual.
   tirar da linha da interface o que passar de 100 ms
 - [ ] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
 
+### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
+
+- [x] CD.1 Chamada de detalhe na folha: dois cliques (botão «Chamada de detalhe» ou menu da vista) marcam a região da
+  planta de fôrmas ou do detalhe de armadura; o ampliado (2× por critério `ampliacao_chamada`, escala usual) entra na
+  mesma folha no lugar livre mais perto, vinculado ao original (recorte vivo por XCLIP, textos com a altura impressa
+  do original, D-1100); marca na planta no padrão do escritório (retângulo, linha de chamada com seta, hexágono com a
+  letra e o número da folha do detalhe) e título «DET. A - [DESCRIÇÃO]» com círculo letra/folha e «1:N»; descrição
+  pedida ao criar e editável pelo menu; editor do ampliado mostra o original ao fundo com snap
+- [ ] CD.2 Tag inteligente no editor do ampliado: clicar num pilar, viga, laje ou ferro e inserir a descrição dele
+  (como a tag do Detalhe BIM da vista 3D)
+
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 
 Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e edifício-modelo, floats em hexadecimal).

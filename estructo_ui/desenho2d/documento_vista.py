@@ -332,6 +332,10 @@ class VistaDocumento(VistaDesenho2D):
                 max(c[3] for c in caixas))
 
     def _referencias_com_linhas(self):
+        fundo = getattr(self, "_snaps_do_fundo", [])     # 04/12/2026: o original no fundo do ampliado
+        if fundo:
+            return self.referencias_temporarias(referencias_dos_objetos([*self.doc.visiveis(), *fundo],
+                                                                        self.doc.escala))
         return self.referencias_temporarias(referencias_do_documento(self.doc))
 
     # --- referências de snap: refeitas só quando o cursor precisa delas (P.1e3) --------------------------------------
@@ -607,6 +611,7 @@ class VistaDocumento(VistaDesenho2D):
             if o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
                 self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
         self._imagens_da_perspectiva()
+        self._fundo_do_ampliado()
         self._depois_de_desenhar(antes)
 
     edificio_perspectiva = None          # o edifício do documento da perspectiva (o editor da folha põe)
@@ -645,6 +650,58 @@ class VistaDocumento(VistaDesenho2D):
                 item.setOpacity(0.4)         # no fundo preto do editor, as chamadas brancas continuam legíveis
             self.cena.addItem(item)
             self._itens_imagem.append(item)
+
+    OPACIDADE_FUNDO_AMPLIADO = 0.55     # o traçado do original no editor do ampliado: visível, mas atrás
+
+    def _fundo_do_ampliado(self) -> None:
+        """Chamada de detalhe (04/12/2026): no editor do detalhe ampliado, o traçado vivo do original recortado na
+        região fica no fundo, nas cores do CAD e esmaecido, sem seleção; os traços dele dão snap (`_snaps_do_fundo`),
+        para cotar e chamar os elementos do original. As anotações do ampliado ficam por cima."""
+        from estructo.desenho import chamada_detalhe as ch
+        for item in getattr(self, "_itens_fundo", []):
+            if item.scene() is self.cena:
+                self.cena.removeItem(item)
+        self._itens_fundo = []
+        self._snaps_do_fundo = []
+        ed = self.edificio_perspectiva
+        if ed is None or not ch.e_ampliado(self.doc):
+            return
+        original = next((d for d in ed.documentos if d.id == ch.origem_id(self.doc)), None)
+        if original is None:
+            return
+        criterios = getattr(self, "criterios", None)
+        try:
+            import ezdxf
+            from ezdxf.addons.drawing import Frontend, RenderContext
+            from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
+            from PySide6.QtGui import QTransform
+            from PySide6.QtWidgets import QGraphicsScene
+
+            from estructo_ui.folha.desenho_vista import _fundo
+            dxf = ezdxf.new("R2018", setup=True)
+            ch.recorte_no_dxf(dxf, original, ch.regiao(self.doc), self.doc.escala / float(original.escala), criterios)
+            temporaria = QGraphicsScene()
+            Frontend(RenderContext(dxf), _fundo(None)(temporaria),
+                     config=Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
+                     ).draw_layout(dxf.modelspace(), finalize=True)
+            itens = [i for i in temporaria.items(Qt.SortOrder.AscendingOrder) if i.parentItem() is None]
+            self._snaps_do_fundo = [dd.ObjetoDesenho(primitiva=p)
+                                    for p in ch.primitivas_do_recorte(original, ch.regiao(self.doc), criterios)]
+        except Exception:  # noqa: BLE001 (sem o fundo, o editor continua com as anotações)
+            return
+        if not itens:
+            return
+        from PySide6.QtWidgets import QGraphicsItemGroup
+        grupo = QGraphicsItemGroup()
+        for item in itens:
+            temporaria.removeItem(item)
+            grupo.addToGroup(item)
+        grupo.setTransform(QTransform(0.001, 0.0, 0.0, 0.001, 0.0, 0.0))     # mm do modelo → m do documento
+        grupo.setZValue(-1000.0)
+        grupo.setOpacity(self.OPACIDADE_FUNDO_AMPLIADO)
+        grupo.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.cena.addItem(grupo)
+        self._itens_fundo = [grupo]
 
     def _atualizar(self, ids) -> None:
         """P.1e3: refaz só os itens dos objetos `ids` (criados, alterados, apagados ou com a seleção trocada), para a
@@ -1605,8 +1662,13 @@ class VistaDocumento(VistaDesenho2D):
         r = self.raio_snap_px / self._escala
         perto = [k for k in self.indice.consultar((cursor[0] - r, cursor[1] - r, cursor[0] + r, cursor[1] + r))
                  if k not in sem and k in self._visiveis]
-        return self.referencias_temporarias(referencias_dos_objetos((self._visiveis[k] for k in perto),
-                                                                    self.doc.escala))
+        objetos = [self._visiveis[k] for k in perto]
+        janela = (cursor[0] - r, cursor[1] - r, cursor[0] + r, cursor[1] + r)
+        for o in getattr(self, "_snaps_do_fundo", []):       # 04/12/2026: o original no fundo do ampliado
+            c = caixa_do_snap(o)
+            if c is not None and c[0] <= janela[2] and janela[0] <= c[2] and c[1] <= janela[3] and janela[1] <= c[3]:
+                objetos.append(o)
+        return self.referencias_temporarias(referencias_dos_objetos(objetos, self.doc.escala))
 
     def _base_do_grip(self):
         """(id, vértice vizinho) do grip arrastado: o vértice vizinho é a base do Ortogonal e da Perpendicular, como a

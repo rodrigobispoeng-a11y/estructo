@@ -49,6 +49,10 @@ def _pintar(item, cor: QColor) -> None:
 
 class _CanvasFolha(CanvasDesenho2D):
     def mousePressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.button() == Qt.MouseButton.LeftButton and self.dona.em_chamada():    # 04/12/2026
+            self.dona.clique_chamada(self.mapToScene(evento.position().toPoint()))
+            evento.accept()
+            return
         if evento.button() == Qt.MouseButton.LeftButton and self.dona.movendo():
             self.dona.colocar(self.mapToScene(evento.position().toPoint()))
             evento.accept()
@@ -61,6 +65,8 @@ class _CanvasFolha(CanvasDesenho2D):
         super().mousePressEvent(evento)
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        if self.dona.em_chamada() and self._arrasto is None:
+            self.dona.esticar_chamada(self.mapToScene(evento.position().toPoint()))
         if self.dona.movendo() and self._arrasto is None:
             self.dona.seguir(self.mapToScene(evento.position().toPoint()))
         if self.dona.arrastando():
@@ -111,12 +117,20 @@ class _CanvasFolha(CanvasDesenho2D):
             evento.ignore()
 
     def contextMenuEvent(self, evento) -> None:  # noqa: N802
+        if self.dona.em_chamada():                   # botão direito no meio da chamada: cancela (como o Esc)
+            self.dona.cancelar_chamada()
+            evento.accept()
+            return
         menu = self.dona.menu_da_vista(self.mapToScene(evento.pos()))
         if menu is not None:
             menu.exec(evento.globalPos())
         evento.accept()
 
     def keyPressEvent(self, evento) -> None:  # noqa: N802
+        if evento.key() == Qt.Key.Key_Escape and self.dona.em_chamada():
+            self.dona.cancelar_chamada()
+            evento.accept()
+            return
         if evento.key() == Qt.Key.Key_Escape and self.dona.movendo():
             self.dona.cancelar_movimento()
             evento.accept()
@@ -140,6 +154,7 @@ class VistaFolha(VistaDesenho2D):
     abrirDocumento = Signal(str)          # id do documento da vista que levou duplo clique
     selecaoMudou = Signal(str)            # id da vista selecionada ("" = nenhuma)
     folhaMudou = Signal()                 # a folha foi redesenhada (avisos novos)
+    mensagem = Signal(str)                # a dica do comando em curso (chamada de detalhe); "" = nenhuma
     modo_plotagem = True                  # papel: sem grade e sem os eixos da origem
     grade_ligada = False
 
@@ -163,6 +178,7 @@ class VistaFolha(VistaDesenho2D):
         self._grupos: dict = {}            # desenho de cada documento já convertido para o Qt (reaproveitado)
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
         self._movimento = None             # «Mover» ou «Copiar» do menu: (vista_id, ponto base, copiar)
+        self._chamada = None               # 04/12/2026, chamada de detalhe em curso: [vista_id, 1º canto, retângulo]
         self._deslocamento = (0.0, 0.0)
         self.redesenhar()
 
@@ -206,7 +222,12 @@ class VistaFolha(VistaDesenho2D):
                 item.setParentItem(None)
             if item.scene() is self.cena:
                 self.cena.removeItem(item)
+        borracha = (getattr(self, "_chamada", None) or [None, None, None])[2]
+        if borracha is not None and borracha.scene() is self.cena:     # o retângulo da chamada em curso fica
+            self.cena.removeItem(borracha)
         self.cena.clear()
+        if borracha is not None:
+            self.cena.addItem(borracha)
         self.itens_vista = {}
         self.itens_nome = {}
         folha = self.folha
@@ -629,11 +650,145 @@ class VistaFolha(VistaDesenho2D):
         if endereco:                     # pedido de 28/11/2026: do elemento com erro ao relatório de verificação
             menu.addAction("Ver a verificação (com erro)", lambda: abrir_relatorio_do_elemento(self.canvas, endereco))
         menu.addSeparator()
+        if self.aceita_chamada(vista):   # pedido de 04/12/2026: retângulo na região → detalhe ampliado
+            menu.addAction("Criar chamada de detalhe", lambda: self.comecar_chamada(vista))
+            menu.addSeparator()
+        if self.e_ampliado(vista):       # 04/12/2026: «DET. A - [DESCRIÇÃO]», a descrição é do usuário
+            menu.addAction("Editar descrição do detalhe…", lambda: self.editar_descricao(vista))
+            menu.addSeparator()
         menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
         menu.addAction("Copiar", lambda: self.comecar_movimento(vista, ponto, copiar=True))
         menu.addSeparator()
         menu.addAction("Excluir", lambda: self.apagar_selecionada())
         return menu
+
+    # --- chamada de detalhe (pedido do Eng. Rodrigo, 04/12/2026 18h58–19h04 Cuiabá) ----------------------------------
+    # dois cliques nos cantos opostos da região, dentro do desenho; o detalhe ampliado entra na mesma folha, no lugar
+    # livre mais perto, e fica selecionado (Esc ou botão direito cancelam; o comando volta ao Selecionar)
+    def aceita_chamada(self, vista_id: str) -> bool:
+        from estructo.desenho import chamada_detalhe as ch
+        from estructo.desenho import perspectivas_folha as pf
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = self._documentos().get(v.documento_id) if v is not None else None
+        return doc is not None and not ch.e_ampliado(doc) and not pf.e_perspectiva(doc) and not pf.e_titulo(doc)
+
+    def em_chamada(self) -> bool:
+        return self._chamada is not None
+
+    def comecar_chamada(self, vista_id: str = "") -> bool:
+        vista_id = vista_id or self.selecionada
+        if not vista_id or not self.aceita_chamada(vista_id):
+            self.avisar("Escolha na folha o desenho da chamada (planta de fôrmas ou detalhe de armadura).")
+            return False
+        self.cancelar_caixa()
+        self._chamada = [vista_id, None, None]
+        self.canvas.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        self.canvas.setFocus()
+        self.mensagem.emit("Chamada de detalhe: clique no primeiro canto da região (Esc cancela).")
+        return True
+
+    def clique_chamada(self, ponto: QPointF) -> bool:
+        vista_id, inicio, item = self._chamada
+        if inicio is None:
+            if self.vista_em(ponto) != vista_id and not self._dentro_da_vista(vista_id, ponto):
+                self.mensagem.emit("Chamada de detalhe: o canto tem de ficar dentro do desenho escolhido.")
+                return False
+            item = QGraphicsRectItem(QRectF(ponto, ponto))
+            caneta = QPen(QColor(COR_SELECAO), 0)
+            caneta.setStyle(Qt.PenStyle.DashLine)
+            item.setPen(caneta)
+            item.setZValue(30)
+            self.cena.addItem(item)
+            self._chamada = [vista_id, QPointF(ponto), item]
+            self.mensagem.emit("Chamada de detalhe: clique no canto oposto.")
+            return False
+        return self.concluir_chamada(inicio, ponto)
+
+    def _dentro_da_vista(self, vista_id: str, ponto: QPointF) -> bool:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = self._documentos().get(v.documento_id) if v is not None else None
+        c = fl.caixa_no_papel(v, doc) if doc is not None else None
+        return c is not None and c[0] <= ponto.x() <= c[2] and c[1] <= ponto.y() <= c[3]
+
+    def esticar_chamada(self, ponto: QPointF) -> None:
+        _, inicio, item = self._chamada
+        if inicio is not None and item is not None:
+            item.setRect(QRectF(inicio, ponto).normalized())
+
+    def cancelar_chamada(self) -> None:
+        if self._chamada is not None and self._chamada[2] is not None and self._chamada[2].scene() is self.cena:
+            self.cena.removeItem(self._chamada[2])
+        self._chamada = None
+        self.canvas.viewport().unsetCursor()
+        self.mensagem.emit("")
+
+    def concluir_chamada(self, inicio: QPointF, fim: QPointF, escala: int | None = None) -> bool:
+        """A região (dois cantos, mm de papel) vira a chamada (`chamada_detalhe.criar_chamada`); recusa → aviso."""
+        from estructo.desenho import chamada_detalhe as ch
+        from estructo.modelo import comandos as cm
+        vista_id = self._chamada[0] if self._chamada else self.selecionada
+        self.cancelar_chamada()
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = self._documentos().get(v.documento_id) if v is not None else None
+        if doc is None:
+            return False
+        reg = ch.regiao_do_papel(v, doc, (inicio.x(), inicio.y()), (fim.x(), fim.y()))
+        desc = self.pedir_descricao("")           # o título sai «DET. A - [DESCRIÇÃO]»; Cancelar desiste da chamada
+        if desc is None:
+            return False
+        try:
+            dif = ch.criar_chamada(self.edificio, vista_id, reg, escala=escala, criterios=self.criterios, desc=desc)
+        except (cm.ComandoRecusado, ValueError) as erro:
+            self.avisar(f"Chamada de detalhe não criada: {erro}.")
+            return False
+        ok = bool(self.executar(dif))
+        self.redesenhar()
+        if ok:
+            nova = next((e.id for e in dif.criados if e.tipo == "VistaFolha"), "")
+            self.selecionar_vista(nova)
+            if dif.descricao.endswith(ch.FORA_DA_FOLHA):
+                self.avisar("O detalhe ampliado não coube na folha e ficou fora dela, à direita, em vermelho. Mova-o "
+                            "para um lugar livre, troque a escala ou leve-o para outra folha antes de emitir.")
+        return ok
+
+    def e_ampliado(self, vista_id: str) -> bool:
+        from estructo.desenho import chamada_detalhe as ch
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = self._documentos().get(v.documento_id) if v is not None else None
+        return doc is not None and ch.e_ampliado(doc)
+
+    def pedir_descricao(self, atual: str) -> str | None:
+        """Gancho dos testes: a [DESCRIÇÃO] do título «DET. A - [DESCRIÇÃO]»; None = cancelado."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, "Chamada de detalhe",
+                                         "Descrição do detalhe (título «DET. A - DESCRIÇÃO»; pode ficar vazia):",
+                                         text=atual)
+        return texto.strip() if ok else None
+
+    def editar_descricao(self, vista_id: str) -> bool:
+        """Troca a descrição do ampliado: o título é refeito, as anotações do usuário ficam."""
+        from estructo.desenho import chamada_detalhe as ch
+        from estructo.modelo import comandos as cm
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = self._documentos().get(v.documento_id) if v is not None else None
+        if doc is None or not ch.e_ampliado(doc):
+            return False
+        desc = self.pedir_descricao(ch.descricao(doc))
+        if desc is None or desc == ch.descricao(doc):
+            return False
+        try:
+            dif = ch.alterar_chamada(self.edificio, vista_id, desc=desc)
+        except (cm.ComandoRecusado, ValueError) as erro:
+            self.avisar(f"Descrição não alterada: {erro}.")
+            return False
+        ok = bool(self.executar(dif))
+        self.redesenhar()
+        return ok
+
+    def avisar(self, texto: str) -> None:
+        """Gancho dos testes: o aviso de recusa."""
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(self, "Chamada de detalhe", texto)
 
     def verificacao_da_vista(self, vista_id: str) -> str:
         """`elemento/<id>` do detalhe da vista quando ele tem erro de verificação; "" sem erro."""
@@ -830,6 +985,13 @@ class AbaFolha(QWidget):
                                      "reservada aos detalhes típicos (pé da folha) quando couber")
         self.botao_tipico.setVisible(escolher_detalhe is not None)
         linha.addWidget(self.botao_tipico)
+        # pedido do Eng. Rodrigo (04/12/2026): retângulo numa região do desenho escolhido → detalhe ampliado vivo
+        self.botao_chamada = QPushButton("Chamada de detalhe")
+        self.botao_chamada.setObjectName("chamadaDetalhe")
+        self.botao_chamada.setToolTip("Marca uma região do desenho escolhido com um retângulo (dois cliques) e cria o "
+                                      "detalhe ampliado dela nesta folha, ligado ao original, na escala dos critérios "
+                                      "(1:50 → 1:25); no editor do detalhe entram cotas, notas e hachuras")
+        linha.addWidget(self.botao_chamada)
         linha = barra.linha_saida
         linha.addWidget(QLabel("Escala da vista 1:"))
         self.escala = QComboBox()
@@ -879,6 +1041,12 @@ class AbaFolha(QWidget):
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         coluna.addWidget(self.vista, 1)
+        self.dica = QLabel()                   # a dica do comando em curso (chamada de detalhe)
+        self.dica.setObjectName("dicaComandoFolha")
+        self.dica.setStyleSheet("padding:3px 8px; font-weight:600;")
+        self.dica.setVisible(False)
+        coluna.addWidget(self.dica)
+        self.vista.mensagem.connect(lambda t: (self.dica.setText(t), self.dica.setVisible(bool(t))))
         self.avisos = QLabel()
         self.avisos.setObjectName("avisosFolha")
         self.avisos.setWordWrap(True)
@@ -889,6 +1057,7 @@ class AbaFolha(QWidget):
         self.puxar.clicked.connect(self._pedir_detalhes)
         self.redistribuir.clicked.connect(lambda: self.redistribuir_folha())
         self.botao_tipico.clicked.connect(lambda: self.adicionar_detalhe_tipico())
+        self.botao_chamada.clicked.connect(lambda: self.vista.comecar_chamada())
         self.botao_salvar.clicked.connect(lambda: self.salvar_folha())
         self.botao_sair.clicked.connect(lambda: self.sair_e_salvar())
         enquadrar.clicked.connect(self.vista.enquadrar)
@@ -1330,8 +1499,12 @@ class AbaFolha(QWidget):
             return False
         dif = fl.alterar_vista(self.vista.edificio, vista_id, escala=n)
         doc = next((d for d in self.vista.edificio.documentos if d.id == v.documento_id), None)
+        from estructo.desenho import chamada_detalhe as ch
         from estructo.desenho import perspectivas_folha as pf
-        if doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
+        if doc is not None and ch.e_ampliado(doc):
+            # 04/12/2026: o ampliado troca de escala com o título e a «ESCALA 1:N» (textos com a altura impressa)
+            dif = ch.trocar_escala(self.vista.edificio, vista_id, n)
+        elif doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
             # 28/11/2026: a perspectiva troca de escala com o documento (textos com a mesma altura impressa)
             dif = pf.trocar_escala(self.vista.edificio, vista_id, n)
         elif doc is not None and plf.e_planta(doc) and self.refazer_planta is not None:

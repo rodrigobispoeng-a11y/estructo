@@ -58,10 +58,15 @@ def _fundo(traco: QColor | None = PRETO):
 DPI_TELA_PERSPECTIVA = 120     # G.10: a imagem da perspectiva na tela (a emissão usa a resolução do estilo)
 
 
+def chave_do_documento(doc, criterios=None, edificio=None) -> tuple:
+    """O que muda o desenho do documento na folha (o mesmo critério do cache do DXF)."""
+    return (doc.id, doc.revisao, len(doc.objetos), repr(criterios), id(edificio),
+            hash((doc.aplicacao or {}).get("dxf", "")))        # 27/11/2026: a planta refeita troca o DXF guardado
+
+
 def dxf_da_vista(doc, criterios=None, edificio=None):
     from estructo.desenho import saida_folha as sf
-    chave = (doc.id, doc.revisao, len(doc.objetos), repr(criterios), id(edificio),
-             hash((doc.aplicacao or {}).get("dxf", "")))        # 27/11/2026: a planta refeita troca o DXF guardado
+    chave = chave_do_documento(doc, criterios, edificio)
     if chave not in _CACHE:
         if len(_CACHE) > 200:
             _CACHE.clear()

@@ -50,11 +50,13 @@ def _numeros(valor):
     return valor
 
 
-def _sem_revisao(dados: dict) -> dict:
+def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     """Tira o campo `revisao` e o deslocamento do título (anotação) dos elementos do conteúdo do hash.
-    Outros campos chamados `revisao` (ex.: a das folhas emitidas) continuam."""
+    Outros campos chamados `revisao` (ex.: a das folhas emitidas) continuam. `copiar=False`: `dados` é de uso único
+    (o `calcular_hash` acabou de montar) e é mudado no lugar, sem a cópia."""
     import copy
-    dados = copy.deepcopy(dados)
+    if copiar:
+        dados = copy.deepcopy(dados)
     e = dados["edificio"]
     elementos = list(e.get("pilares", []))
     for pav in e.get("pavimentos", []):
@@ -85,7 +87,16 @@ def conteudo(projeto, edificio) -> dict:
 
 
 def calcular_hash(projeto, edificio) -> str:
-    texto = json.dumps(_sem_revisao(conteudo(projeto, edificio)), sort_keys=True, ensure_ascii=False,
+    # IU.F6 (04/12/2026, interface fluida): o hash é o mesmo, sem a documentação no caminho. Os campos de
+    # `FORA_DA_ASSINATURA` (documentos, folhas, desenhos...) saem do conteúdo do hash de qualquer jeito; aqui eles já
+    # nem são convertidos (numa cópia rasa do edifício, vazios), e o conteúdo montado agora é mudado no lugar. No
+    # edifício do Eng. Rodrigo a Deformada passava ~8 s só nisto, na linha da interface.
+    import copy
+    leve = copy.copy(edificio)
+    for chave in FORA_DA_ASSINATURA:
+        if hasattr(leve, chave):
+            setattr(leve, chave, None)
+    texto = json.dumps(_sem_revisao(conteudo(projeto, leve), copiar=False), sort_keys=True, ensure_ascii=False,
                        separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 

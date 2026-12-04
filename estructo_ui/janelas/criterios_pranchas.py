@@ -44,7 +44,7 @@ ROTULOS = {
     "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
     "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
     "altura_corte": "Altura do corte",
-    "texto_minimo_corte": "Menor texto impresso do corte (escolhe a escala)", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
+    "texto_minimo_corte": "Texto impresso do corte", "escala_corte": "Escala inicial do corte (1:N)", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
     "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
     "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
@@ -96,7 +96,7 @@ GRUPOS = (
                  "camada_nao_liberado")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
     ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
-                                   "altura_corte", "texto_minimo_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
+                                   "altura_corte", "texto_minimo_corte", "escala_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
                                    "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
                                    "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
     ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar",
@@ -186,6 +186,9 @@ class JanelaCriteriosPranchas(QDialog):
             if chave.startswith("cor_"):                 # cor do CAD (ACI 1 a 255)
                 campo.setRange(1, 255)
                 campo.setPrefix("ACI ")
+            elif chave == "escala_corte":                # 04/12/2026: escala 1:N
+                campo.setRange(10, 5000)
+                campo.setPrefix("1:")
             else:
                 campo.setRange(1, 999)
                 campo.setPrefix("N")

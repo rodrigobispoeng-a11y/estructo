@@ -89,7 +89,7 @@ def test_menu_do_botao_direito(aba, qtbot):
     v = vista.vistas()[0]
     assert vista.selecionada == v.id
     acoes = {a.text(): a for a in menu.actions() if a.text()}
-    assert list(acoes) == ["Abrir no editor", "Mover", "Excluir"]     # sem Copiar (04/12/2026)
+    assert list(acoes) == ["Abrir no editor", "Mover", "Escala…", "Excluir"]     # sem Copiar (04/12/2026)
     with qtbot.waitSignal(vista.abrirDocumento) as sinal:
         acoes["Abrir no editor"].trigger()
     assert sinal.args == [aba.s1.id]

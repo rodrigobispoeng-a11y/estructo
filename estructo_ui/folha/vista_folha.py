@@ -163,6 +163,7 @@ class VistaFolha(VistaDesenho2D):
         self._grupos: dict = {}            # desenho de cada documento já convertido para o Qt (reaproveitado)
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
         self._movimento = None             # «Mover» do menu: (vista_id, ponto base, _)
+        self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
         self._deslocamento = (0.0, 0.0)
         self.redesenhar()
 
@@ -630,9 +631,27 @@ class VistaFolha(VistaDesenho2D):
             menu.addAction("Ver a verificação (com erro)", lambda: abrir_relatorio_do_elemento(self.canvas, endereco))
         menu.addSeparator()
         menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
+        if self.trocar_escala_da_vista is not None:     # 04/12/2026: escala livre pelo botão direito
+            menu.addAction("Escala…", lambda: self.pedir_escala(vista))
         menu.addSeparator()
         menu.addAction("Excluir", lambda: self.apagar_selecionada())
         return menu
+
+    def perguntar_escala(self, atual: int) -> int | None:
+        """Gancho dos testes: o N da escala 1:N, livre (pedido de 04/12/2026 18h56 Cuiabá)."""
+        from PySide6.QtWidgets import QInputDialog
+        n, ok = QInputDialog.getInt(self.canvas, "Escala do desenho", "Escala 1:", int(atual), 1, 5000, 5)
+        return int(n) if ok else None
+
+    def pedir_escala(self, vista_id: str) -> bool:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        if v is None or self.trocar_escala_da_vista is None:
+            return False
+        n = self.perguntar_escala(v.escala)
+        if n is None or n == v.escala:
+            return False
+        self.selecionar_vista(vista_id)
+        return bool(self.trocar_escala_da_vista(str(n)))
 
     def verificacao_da_vista(self, vista_id: str) -> str:
         """`elemento/<id>` do detalhe da vista quando ele tem erro de verificação; "" sem erro."""
@@ -760,6 +779,9 @@ class AbaFolha(QWidget):
         # 27/11/2026: `refazer_planta(doc, escala) -> dxf` refaz a planta de fôrmas na escala nova (a janela
         # principal, pela vista da planta); sem ele, trocar a escala só amplia o desenho guardado
         self.refazer_planta = None
+        # 04/12/2026: `refazer_corte(doc, escala) -> dxf` refaz o corte esquemático na escala nova com os textos na
+        # mesma altura impressa (pedido do Eng. Rodrigo, 18h56 Cuiabá)
+        self.refazer_corte = None
         # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
         # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
         self._alterar_criterios = alterar_criterios
@@ -862,6 +884,7 @@ class AbaFolha(QWidget):
         barra.travar_larguras()
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
+        self.vista.trocar_escala_da_vista = self.trocar_escala
         coluna.addWidget(self.vista, 1)
         self.avisos = QLabel()
         self.avisos.setObjectName("avisosFolha")
@@ -1318,6 +1341,14 @@ class AbaFolha(QWidget):
         if doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
             # 28/11/2026: a perspectiva troca de escala com o documento (textos com a mesma altura impressa)
             dif = pf.trocar_escala(self.vista.edificio, vista_id, n)
+        elif doc is not None and plf.e_corte(doc) and self.refazer_corte is not None:
+            # 04/12/2026: o corte é refeito na escala nova; o desenho muda de tamanho e os textos não
+            try:
+                dxf = self.refazer_corte(doc, n)
+            except (ValueError, KeyError):
+                dxf = None
+            if dxf is not None:
+                dif = plf.trocar_escala(self.vista.edificio, vista_id, n, dxf)
         elif doc is not None and plf.e_planta(doc) and self.refazer_planta is not None:
             # pedido de 27/11/2026 12h50: a planta é refeita na escala nova e os textos crescem na proporção
             try:

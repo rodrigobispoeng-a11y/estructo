@@ -64,8 +64,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
     Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
-    `escala`, a planta feita nessa escala) e `corte(pavimento_id) ->
-    dxf em mm` são da tela (o traçado sai da vista da planta e do corte esquemático); com elas, cada folha de fôrmas
+    `escala`, a planta feita nessa escala) e `corte(pavimento_id, escala) ->
+    dxf em mm` (com `escala`, os textos com a altura impressa fixa; 04/12/2026) são da tela (o traçado sai da vista da planta e do corte esquemático); com elas, cada folha de fôrmas
     escolhida (nova ou já existente) recebe a planta e o corte como desenhos, se ainda não os tem (`planta_folha`)."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho.folha import CONTEUDO_DA_PASTA
@@ -174,7 +174,40 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
 
     # o corte primeiro: a área reservada dele pode crescer, e a planta vai para o que sobra
     area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
-    if corte is not None and plf.TIPO_CORTE not in tem and area is not None:
+    if corte is not None and plf.TIPO_CORTE not in tem and area is not None and _corte_com_escala(corte):
+        # 04/12/2026: o corte feito em cada escala tem os textos com `texto_minimo_corte` impressos; começa na
+        # `escala_corte` (1:250, ~60 % do que saía); não cabendo, a área reservada cresce até A4 e, só passando
+        # de A4, o corte vai à escala seguinte da lista
+        a = c.afastamento_moldura / 2
+        lw, lh = area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a
+        n0 = int(getattr(c, "escala_corte", 250))
+        candidatas = [n0] + [x for x in plf.ESCALAS_CORTE if x > n0]
+        n = n0
+        dxf = corte(pavimento.id, n)
+        cx = dd.caixa(plf.documento(plf.TIPO_CORTE, "", dxf, n, pavimento.id))
+        w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
+        cabe = w_mm / n <= lw + 1e-6 and h_mm / n <= lh + 1e-6
+        if not cabe:
+            # não cabe: a área reservada cresce (como no pedido de 27/11/2026 12h59), até uma folha A4, na escala
+            # inicial; passando de A4, na seguinte da lista em que caiba
+            for n in candidatas:
+                dxf = corte(pavimento.id, n)
+                cx = dd.caixa(plf.documento(plf.TIPO_CORTE, "", dxf, n, pavimento.id))
+                w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
+                dims = (max(area[2] - area[0], w_mm / n + 2 * a), max(area[3] - area[1], h_mm / n + 2 * a))
+                if plf.cabe_em_a4(*dims):
+                    break
+            folha.area_corte = (round(dims[0], 1), round(dims[1], 1))
+            area = fl.papel_da_folha(folha, c).reservas["corte"]
+            lw, lh = area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a
+            r.resumo.append(f"Corte esquemático — {pavimento.nome}: área reservada ajustada a "
+                            f"{folha.area_corte[0]:g} × {folha.area_corte[1]:g} mm, em 1:{n}")
+        doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, n, pavimento.id)
+        pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a + (lh - h_mm / n) / 2)     # centrado na área
+        if por(doc, [(n, pos)]) is None:
+            r.nao_couberam.append(doc.nome)
+    elif corte is not None and plf.TIPO_CORTE not in tem and area is not None:
+        # o desenho de textos fixos no modelo (sem escala): a escala é escolhida pelo menor texto (27/11/2026)
         dxf = corte(pavimento.id)
         doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, 100, pavimento.id)
         cx = dd.caixa(doc)
@@ -221,6 +254,15 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
     return difs
+
+
+def _corte_com_escala(corte) -> bool:
+    """`corte(pavimento_id, escala)` refaz o corte na escala, com os textos de altura impressa fixa (04/12/2026)."""
+    import inspect
+    try:
+        return "escala" in inspect.signature(corte).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):

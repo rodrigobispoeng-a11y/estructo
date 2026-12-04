@@ -19,6 +19,7 @@ PASTA_DO_TIPO = {
     "armadura_escada": "escadas", "armadura_piscina": "contencoes", "forma_piscina": "contencoes",      # PS.5b: a piscina fica em Geotecnia
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
     "perspectiva": "desenhos", "corte_esquematico": "desenhos",
+    "ampliado_formas": "desenhos", "ampliado_armaduras": "desenhos",      # chamada de detalhe (04/12/2026)
 }
 PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes")      # o resto é pasta do pavimento
 SEM_PAVIMENTO = "edificio"                                         # a seção Desenhos do edifício

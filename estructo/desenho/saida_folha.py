@@ -328,13 +328,23 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
     """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
     barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
     (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
+    from estructo.desenho import chamada_detalhe as ch
     from estructo.desenho import dxf_documento as dx
     from estructo.desenho import planta_folha as plf
     if plf.e_desenho_da_tela(doc):              # 27/11/2026: a planta de fôrmas e o corte esquemático, prontos
-        return plf.dxf_do_documento(doc)
+        origem = plf.dxf_do_documento(doc)
+        ch.marcas_no_dxf(origem, doc, edificio, criterios)      # 04/12/2026: as chamadas de detalhe da planta
+        return origem
     no_papel = fl.na_folha(doc, criterios)
     origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
     _cores_da_folha(origem, no_papel, criterios, tabelas)
+    if ch.e_ampliado(doc):                      # 04/12/2026: o traçado vivo do original, recortado na região
+        original = next((d for d in getattr(edificio, "documentos", []) if d.id == ch.origem_id(doc)), None)
+        if original is not None:
+            ch.recorte_no_dxf(origem, original, ch.regiao(doc), doc.escala / float(original.escala), criterios,
+                              tabelas)
+        return origem
+    ch.marcas_no_dxf(origem, doc, edificio, criterios)
     from estructo.desenho import perspectivas_folha as pf
     if pf.e_perspectiva(no_papel):              # G.10: a moldura da figura vira a imagem renderizada
         pf.imagens_no_dxf(origem, no_papel, edificio, no_papel.escala, por_imagens=imagens, dpi=dpi,
@@ -358,15 +368,20 @@ def colorida(entity, camada_ferro: str, camada_hachura: str = "HACHURA") -> bool
     return camada == camada_ferro.upper() or _e_hachura_do_pilar(entity, camada_hachura)
 
 
-def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
+def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None, edificio=None) -> str:
     from ezdxf.addons.importer import Importer
 
-    origem = dxf_da_vista(doc, criterios, tabelas, imagens=False)      # a IMAGE vai direto no papel (G.10)
+    from estructo.desenho import perspectivas_folha as pf
+    # a IMAGE vai direto no papel (G.10); o edifício só para as chamadas de detalhe (04/12/2026)
+    origem = dxf_da_vista(doc, criterios, tabelas, edificio=None if pf.e_perspectiva(doc) else edificio, imagens=False)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
     imp = Importer(origem, dxf)
     imp.import_entities(origem.modelspace(), target_layout=bloco)
     imp.finalize()
+    from estructo.desenho import chamada_detalhe as ch
+    if ch.e_ampliado(doc):                       # 04/12/2026: o recorte do original não vem com o Importer
+        ch.recortes_importados(origem.modelspace(), bloco)
     return nome
 
 
@@ -507,7 +522,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         doc = docs.get(v.documento_id)
         if doc is None:
             continue
-        nome = _bloco_da_vista(dxf, v, doc, k, tabelas, criterios)
+        nome = _bloco_da_vista(dxf, v, doc, k, tabelas, criterios, edificio)
         s = 1.0 / v.escala                                  # mm do modelo → mm de papel
         ins = msp.add_blockref(nome, (v.posicao[0] - v.origem[0] * 1000.0 * s, v.posicao[1] - v.origem[1] * 1000.0 * s),
                                dxfattribs={"xscale": s, "yscale": s, "layer": moldura})

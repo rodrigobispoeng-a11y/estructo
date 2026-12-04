@@ -696,6 +696,7 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
 # --- exportação em DXF (pedido do Eng. Rodrigo, 26/11/2026 22h49) ----------------------------------------------------
 # O corte é desenhado pela mesma função `desenhar` da tela, com um pintor que grava as entidades no DXF em vez de pintar:
 # o arquivo sai igual à tela. Unidades do DXF: metros, com o y de cada linha de nível na cota dele.
+TIPO_LINHA_NIVEL = "NIVEL"          # traço 0,8 e vão 0,8 da altura do texto (ltscale = altura do texto)
 LARGURA_DXF = 1000.0               # px da tela virtual usada no DXF (o x e o y em metros saem da cota dos níveis)
 CAMADAS_DXF = {"CORTE-ESTRUTURA": 7, "CORTE-COTAS": 8, "CORTE-TEXTOS": 2, "CORTE-HACHURA": 8, "CORTE-TERRENO": 8}
 
@@ -743,7 +744,10 @@ class _PintorDxf:
     def drawLine(self, a: QPointF, b: QPointF) -> None:  # noqa: N802
         atributos = {"layer": self.camada}
         if getattr(self, "tracejada", False):
-            atributos.update(linetype="DOT", ltscale=0.02)
+            # 04/12/2026 (Eng. Rodrigo: «deixe as linhas tracejadas, como na referência»): linha de nível tracejada,
+            # traço e vão proporcionais à altura dos textos do corte (o desenho todo vai à folha na mesma escala:
+            # com o texto de 2 mm impressos, traço e vão de 1,6 mm). Antes: DOT a 0,02, quase cheio no papel
+            atributos.update(linetype=TIPO_LINHA_NIVEL, ltscale=self.fontMetrics().capHeight() / self.k)
         self.msp.add_line(self._m(a), self._m(b), dxfattribs=atributos)
 
     def drawRect(self, r: QRectF) -> None:  # noqa: N802
@@ -841,6 +845,8 @@ def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = 
         doc.styles.new("Romans", dxfattribs={"font": FONTE_ROMANS})
     for nome, cor in CAMADAS_DXF.items():
         doc.layers.add(nome, color=cor)
+    if TIPO_LINHA_NIVEL not in doc.linetypes:
+        doc.linetypes.add(TIPO_LINHA_NIVEL, pattern=[1.6, 0.8, -0.8], description="Nivel __ __ __")
     desenhar(_PintorDxf(doc.modelspace(), para_metros, k), g, fonte, LARGURA_DXF)
     if caminho is None:
         return doc

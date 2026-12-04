@@ -2042,6 +2042,9 @@ class Historico:
         self.invalidacoes: list = []          # H.4b: uma por comando confirmado, desfeito ou refeito
         self._simulando = False
         self._mudancas = 0                    # J.22: toda mudança do modelo (executar, desfazer, refazer)
+        # IU.F3 (04/12/2026): conta as mudanças que mexem em documento de desenho (executar, desfazer, refazer); a
+        # janela guarda a conferência dos documentos enquanto este número não muda
+        self.geracao_documentos = 0
         self._desfeito_em: dict[int, int] = {}   # id(dif) → `_mudancas` quando foi desfeita
         self._origens: dict[int, str] = {}       # M.2 (ADR-0008, 6): id(dif) → "usuario" ou "IA: <cliente>"
 
@@ -2107,6 +2110,8 @@ class Historico:
         instantaneo = _instantaneo(edificio)
         estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
         docs = mexe_em_documento(dif)
+        if docs:
+            self.geracao_documentos += 1
         try:
             antes = _erros(self.projeto, docs)
             aplicar(edificio, dif)
@@ -2200,6 +2205,8 @@ class Historico:
             reverter(edificio, dif) if desfazendo else aplicar(edificio, dif)
         del origem[k]
         self._mudancas += 1                 # refazer em ordem só se nada mudou desde que a ação foi desfeita
+        if mexe_em_documento(dif):
+            self.geracao_documentos += 1
         if desfazendo:
             self._desfeito_em[id(dif)] = self._mudancas
         c = chaves_origem.pop(k)

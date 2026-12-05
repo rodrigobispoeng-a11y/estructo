@@ -1066,6 +1066,8 @@ class VistaDocumento(VistaDesenho2D):
         except cd.ComandoRecusado as erro:
             self.comandoRecusado.emit(str(erro))
             return False
+        if hasattr(ferramenta, "edificio") and ferramenta.edificio is None:   # CD.2: a tag inteligente acha o
+            ferramenta.edificio = self.edificio_perspectiva                    # original e os elementos do modelo
         if hasattr(ferramenta, "preparar"):              # ferro pela face: as faces do elemento e o cobrimento
             ferramenta.preparar(self.doc)
         self.ferramenta = ferramenta

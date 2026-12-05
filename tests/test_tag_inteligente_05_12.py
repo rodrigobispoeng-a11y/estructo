@@ -1,0 +1,166 @@
+"""Tag inteligente (CD.2, pedido do Eng. Rodrigo de 04/12/2026 19h17–19h24 Cuiabá): clicar no pilar, na viga, na laje ou
+no ferro insere a descrição dele, como a tag do Detalhe BIM da vista 3D.
+
+Oráculos à mão:
+- modelo `test_elementos_fisicos._modelo` (pavimento Tipo): P1 no ponto (0; 0), seção do lance 20 × 40 cm, que a planta
+  escreve «20/40»; V1 de (0; 0) a (6; 0), seção padrão 14 × 40 cm, «14/40»; L1 com o contorno em L de (0; 0) a (6; 6),
+  h = 12 cm, «h=12», e um furo quadrado de (1; 1) a (2; 2).
+  · (0; 0) cai no P1 e no começo da V1 e da L1: vale o de cima, o pilar → «P1 20/40»;
+  · (1,5; 0) cai no eixo da V1, a 1,5 m do P1 (a seção dele tem no máximo 0,4 m) → «V1 14/40»;
+  · (2,5; 2,5) cai na L1, fora do furo → «L1 h=12»; (1,5; 1,5) cai no furo → nada; (10; 10) fora de tudo → nada.
+- ferro N1 reto de (0,5; 0,5) a (3,5; 0,5), ø 10, 2 barras, desenho 1:50: o clique aceita até 3 mm de papel
+  = 0,15 m do eixo; (2,0; 0,52) está a 0,02 m → N1, com a ponta da seta no eixo, (2,0; 0,5); a chamada do escritório
+  é «quantidade N marca ø bitola C=comprimento»: 2 barras, 3,00 m = 300 cm → «2 N1 ø 10 C=300».
+- ampliado da região (1,0; 0,0)–(3,0; 1,0) do mesmo desenho: (2,0; 0,52) está dentro e acha o N1 do original;
+  (3,4; 0,5) está sobre o ferro, mas fora da região (x > 3,0) → nada.
+"""
+from __future__ import annotations
+
+import pytest
+
+from estructo.desenho import chamada_detalhe as ch
+from estructo.desenho import comandos_documento as cdoc
+from estructo.desenho import detalhes_tipicos as dt
+from estructo.desenho import documento as dd
+from estructo.desenho import ferramentas_documento as fd
+from estructo.desenho import folha as fl
+from estructo.desenho import tag_inteligente as ti
+from estructo.desenho.ferro_desenho import Ferro
+from estructo.modelo import Obra, Projeto, adicionar_edificio
+from estructo.modelo import comandos as cm
+from estructo.modelo.emissao import Folha
+
+
+def _modelo():
+    from tests.test_elementos_fisicos import _modelo as m
+    from tests.test_elementos_fisicos import _pav
+    e = m()
+    return e, _pav(e, "Tipo")
+
+
+def _doc_ferro(tipo="armadura_viga"):
+    n1 = dd.ObjetoDesenho(ferro=Ferro(pontos=[(0.5, 0.5), (3.5, 0.5)], bitola=10.0, marca=1, quantidade=2),
+                          conjunto="N1")
+    forma = dd.ObjetoDesenho(primitiva=dt.Primitiva("Polilinha", [(0.0, 0.0), (4.0, 0.0), (4.0, 1.0), (0.0, 1.0)],
+                                                    fechada=True))
+    return dd.DocumentoDesenho(tipo=tipo, nome="V1", escala=50, objetos=[forma, n1])
+
+
+def _planta(pavimento_id):
+    import ezdxf
+
+    from estructo.desenho import planta_folha as plf
+    dxf = ezdxf.new("R2018")
+    dxf.modelspace().add_line((0.0, 0.0), (6000.0, 6000.0))
+    return plf.documento(plf.TIPO_PLANTA, "Planta de fôrmas — Tipo", dxf, 50, pavimento_id)
+
+
+def _projeto(doc, edificio=None):
+    projeto = Projeto(obra=Obra("Obra", autores=["A"]))
+    if edificio is None:
+        from tests.test_elementos_fisicos import _edificio
+        edificio = _edificio()
+    ed = adicionar_edificio(projeto, edificio)
+    ed.folhas.append(Folha("Detalhes", "Armação", "A1", fase="Liberado para obra"))
+    hist = cm.Historico(projeto)
+    hist.executar(fl.documento_no_projeto(ed, doc))
+    hist.executar(fl.inserir_vista(ed, ed.folhas[0].id, doc.id, posicao=(100.0, 300.0)))
+    return ed, hist, ed.vistas_folha[0]
+
+
+@pytest.mark.parametrize("ponto, tipo, texto", [((0.0, 0.0), "Pilar", "P1 20/40"), ((1.5, 0.0), "Viga", "V1 14/40"),
+                                                ((2.5, 2.5), "Laje", "L1 h=12")])
+def test_planta_reconhece_pilar_viga_e_laje(ponto, tipo, texto):
+    e, tipo_pav = _modelo()
+    r = ti.reconhecer(_planta(tipo_pav.id), ponto, e)
+    assert r is not None and (r.tipo, r.texto) == (tipo, texto)
+    assert r.ponta == pytest.approx(ponto) and r.elemento_id and r.conjunto == ""
+
+
+@pytest.mark.parametrize("ponto", [(1.5, 1.5), (10.0, 10.0)])
+def test_planta_furo_e_vazio_nada(ponto):
+    e, tipo_pav = _modelo()
+    assert ti.reconhecer(_planta(tipo_pav.id), ponto, e) is None
+
+
+def test_ferro_do_proprio_desenho():
+    r = ti.reconhecer(_doc_ferro(), (2.0, 0.52))
+    assert (r.tipo, r.texto, r.conjunto) == ("Ferro", "2 N1 ø 10 C=300", "N1")
+    assert r.ponta == pytest.approx((2.0, 0.5))
+    assert ti.reconhecer(_doc_ferro(), (2.0, 0.8)) is None       # 0,3 m do eixo, longe da forma: sem elemento
+
+
+def test_ampliado_acha_o_ferro_do_original_so_na_regiao():
+    doc = _doc_ferro()
+    ed, hist, v = _projeto(doc)
+    hist.executar(ch.criar_chamada(ed, v.id, (1.0, 0.0, 3.0, 1.0)))
+    amp = ed.documentos[-1]
+    assert ch.e_ampliado(amp) and not any(o.ferro is not None for o in amp.objetos)
+    r = ti.reconhecer(amp, (2.0, 0.52), ed)
+    assert (r.tipo, r.texto) == ("Ferro", "2 N1 ø 10 C=300")
+    assert r.conjunto == ""                         # o ferro mora no original: a tag do ampliado não entra no conjunto
+    assert ti.reconhecer(amp, (3.4, 0.5), ed) is None
+
+
+def test_ampliado_da_planta_acha_o_elemento():
+    e, tipo_pav = _modelo()
+    planta = _planta(tipo_pav.id)
+    ed, hist, v = _projeto(planta, e)
+    hist.executar(ch.criar_chamada(ed, v.id, (-0.5, -0.5, 2.0, 1.0)))
+    amp = ed.documentos[-1]
+    assert ti.reconhecer(amp, (1.5, 0.0), ed).texto == "V1 14/40"
+    assert ti.reconhecer(amp, (0.0, 0.0), ed).texto == "P1 20/40"
+    assert ti.reconhecer(amp, (2.5, 2.5), ed) is None              # L1 existe ali, mas fora da região
+
+
+def test_detalhe_do_elemento_pelo_traco():
+    e, tipo_pav = _modelo()
+    v1 = next(x for x in tipo_pav.vigas if x.nome == "V1")
+    doc = _doc_ferro()
+    doc.pavimento_id = tipo_pav.id
+    doc.posicao_modelo = {"elementos": [{"id": v1.id, "x": 3.0, "y": 0.0, "angulo": 0.0, "z": 0.0}]}
+    r = ti.reconhecer(doc, (4.0, 0.3), e)                          # no traço da forma (lado x = 4)
+    assert (r.tipo, r.texto, r.elemento_id) == ("Viga", "V1 14/40", v1.id)
+    assert ti.reconhecer(doc, (2.0, 0.8), e) is None               # no meio, sem traço nem ferro perto
+    assert ti.reconhecer(doc, (2.0, 0.52), e).tipo == "Ferro"      # o ferro vem antes do elemento
+
+
+def test_ferramenta_dois_cliques_cria_a_chamada():
+    e, tipo_pav = _modelo()
+    doc = _planta(tipo_pav.id)
+    f = fd.nova(ti.NOME, edificio=e)
+    assert f.pedido.startswith("Clique no pilar")
+    with pytest.raises(cdoc.ComandoRecusado):
+        f.clicar(doc, [], (10.0, 10.0))
+    assert not f.pontos
+    assert f.clicar(doc, [], (1.5, 0.0)) is None and f.pedido == "Onde vai a descrição"
+    with pytest.raises(cdoc.ComandoRecusado):                        # o texto não pode ficar na ponta
+        f.clicar(doc, [], (1.5, 0.0))
+    dif = f.clicar(doc, [], (2.5, -1.0))
+    assert f.terminou
+    tag = dif.criados[0].objeto.anotacao
+    assert tag.tipo == "Chamada" and tag.texto == "V1 14/40"
+    assert tag.pontos == [pytest.approx((1.5, 0.0)), pytest.approx((2.5, -1.0))]
+
+
+def test_ferramenta_tag_de_ferro_vai_ao_conjunto():
+    doc = _doc_ferro()
+    f = fd.nova(ti.NOME)
+    f.clicar(doc, [], (2.0, 0.52))
+    dif = f.clicar(doc, [], (2.5, 1.5))
+    o = dif.criados[0].objeto
+    assert o.conjunto == "N1" and o.anotacao.estilo == "ferro" and o.anotacao.texto == "2 N1 ø 10 C=300"
+
+
+def test_editor_tem_o_botao_e_passa_o_edificio(qtbot):
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    from estructo_ui.folha.edicao_documento import FERRAMENTA_DO_ID, ribbon_do_editor
+    assert FERRAMENTA_DO_ID["tag_inteligente"] == ti.NOME
+    r = ribbon_do_editor(tipo_documento="ampliado_formas")
+    assert "editor.tag_inteligente" in r.botoes
+    e, tipo_pav = _modelo()
+    v = VistaDocumento(_planta(tipo_pav.id))
+    qtbot.addWidget(v)
+    v.edificio_perspectiva = e
+    assert v.iniciar_ferramenta(ti.NOME)
+    assert v.ferramenta.edificio is e

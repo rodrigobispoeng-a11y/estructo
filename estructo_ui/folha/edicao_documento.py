@@ -50,7 +50,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "mover_fronteira": "Mover fronteira", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "mover_ferro": "Mover ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "tag_inteligente": "Tag inteligente", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "mover_fronteira": "Mover fronteira", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "mover_ferro": "Mover ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
                     "ferro_reto": "Ferro reto", "estribo": "Estribo",
@@ -68,7 +68,7 @@ FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()
 # as que perguntam o texto antes do primeiro clique
 PEDEM_TEXTO = ("Nota", "Título")
 # desenho à mão: no editor de armaduras vai ao nível «Desenho do usuário»
-DESENHO_A_MAO = (*BOTOES_DESENHO, "Hachura", "Texto com chamada", "Tag", "Nota", "Título", "Nuvem de revisão",
+DESENHO_A_MAO = (*BOTOES_DESENHO, "Hachura", "Texto com chamada", "Tag", "Tag inteligente", "Nota", "Título", "Nuvem de revisão",
                  "Nível em planta", "Nível em vista", "Inclinação", "Cota linear", "Cota alinhada", "Cota contínua",
                  "Cota angular", "Comprimento de arco", "Cota de raio", "Cota de diâmetro", "Hachura por contorno",
                  "Hachura retangular", "Eixo horizontal", "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono")
@@ -192,7 +192,10 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                   p("hachura_contorno", "Por contorno", "hachura"),
                                   p("hachura_retangulo", "Retangular", "hachura_retangulo"))),
         GrupoRibbon("Anotações", (g("texto", "Texto", "texto"), g("chamada", "Texto com chamada", "chamada"),
-                                  g("tag", "Tag", "tag"), p("nota", "Nota", "nota"), p("titulo", "Título", "titulo_planta"),
+                                  g("tag", "Tag", "tag"),
+                                  # CD.2 (Eng. Rodrigo, 04/12/2026): reconhece o pilar, a viga, a laje ou o ferro clicado
+                                  g("tag_inteligente", "Tag inteligente", "tag_inteligente"),
+                                  p("nota", "Nota", "nota"), p("titulo", "Título", "titulo_planta"),
                                   p("nuvem", "Nuvem", "nuvem"))),
         GrupoRibbon("Símbolos", (p("nivel_planta", "Nível em planta", "nivel"),
                                  p("nivel_vista", "Nível em vista", "nivel_vista"),

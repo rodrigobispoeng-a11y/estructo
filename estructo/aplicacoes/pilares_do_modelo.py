@@ -429,10 +429,13 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
     if snap.erros:
         raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    falha = None
     try:
         snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
     except Exception as erro:              # grelha que não transfere: segue o pórtico com as cargas diretas, avisado
-        avisos.append(f"{quem} sem a transferência das grelhas ({str(erro)[:120]})")
+        falha = str(erro)
+        avisos.append(f"{quem} sem a transferência das grelhas ({falha[:120]})")
+    transferido = (snap, falha)
     from estructo.analitico import vento
     snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
     avisos += av_h
@@ -441,6 +444,7 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
+    saida.transferido = transferido
     if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
         saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
         saida.vtn = _vtn(snap, resultados)
@@ -450,9 +454,12 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
 class PorticoResolvido(tuple):
     """(snapshot, resultados, combinações, avisos), como antes, e `enrijecido`: (snapshot, resultados) do pórtico com
     as vigas de transição enrijecidas (D-996) ou None; `vtn`: (snapshot, resultados) do pórtico com a área dos pilares
-    × MULAXI nas verticais (D-1054) ou None."""
+    × MULAXI nas verticais (D-1054) ou None; `transferido` (IU.F13): (snapshot carregado e com a transferência das
+    grelhas, antes das ações horizontais; texto do erro da transferência ou None), o ponto de partida da estabilidade
+    global."""
     enrijecido = None
     vtn = None
+    transferido = None
 
 
 def _vtn(snap, resultados):

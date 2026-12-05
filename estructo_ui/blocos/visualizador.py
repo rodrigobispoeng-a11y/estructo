@@ -256,7 +256,19 @@ class VisualizadorBloco(QWidget):
         self.botao_csfm.clicked.connect(self._calcular_csfm)
         self.botao_csfm.setEnabled(False)
         self._contexto_csfm = None
-        dir_.addWidget(self.botao_csfm, 0, Qt.AlignmentFlag.AlignLeft)
+        # Q.5h5: o CSFM 3D do bloco inteiro leva minutos: só quando pedido, fora da linha da interface, com andamento
+        self.botao_csfm_3d = QPushButton("Calcular CSFM 3D")
+        self.botao_csfm_3d.setObjectName("botaoCsfm3d")
+        self.botao_csfm_3d.setToolTip("Campos de tensão compatíveis em 3D (Kaufmann et al. 2020; hipótese da D-711) "
+                                      "no bloco inteiro, todos os pilares com as cargas da combinação: a As que leva "
+                                      "a carga de cálculo e o λu com a As do B1 e do B3. Leva alguns minutos.")
+        self.botao_csfm_3d.clicked.connect(self._calcular_csfm_3d)
+        self.botao_csfm_3d.setEnabled(False)
+        botoes_csfm = QHBoxLayout()
+        botoes_csfm.addWidget(self.botao_csfm)
+        botoes_csfm.addWidget(self.botao_csfm_3d)
+        botoes_csfm.addStretch(1)
+        dir_.addLayout(botoes_csfm)
         dir_.addWidget(self.notas_cmp)
         cl.addLayout(esq, 3)
         cl.addLayout(dir_, 2)
@@ -353,6 +365,7 @@ class VisualizadorBloco(QWidget):
             self.tab_cmp_as.setRowCount(0)
             self.notas_cmp.setText("")
             self.botao_csfm.setEnabled(False)
+            self.botao_csfm_3d.setEnabled(False)
             self._contexto_csfm = None
             return
         self.atualizar()
@@ -762,6 +775,8 @@ class VisualizadorBloco(QWidget):
         self.armaduras = (*self.armaduras, b1, fa, fb)
         self._contexto_csfm = (so_pilares, crit.d_linha(self.bloco))
         self.botao_csfm.setEnabled(len(self.bloco.estacas) == 2)
+        self.botao_csfm_3d.setEnabled(len(self.bloco.estacas) >= 2
+                                      and all(abs(e.inclinacao) < 1e-9 for e in self.bloco.estacas))
         linhas = linhas_quadro(self.quadro)
         t = self.tab_cmp_reacoes
         t.setRowCount(len(linhas))
@@ -812,6 +827,23 @@ class VisualizadorBloco(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         self.armaduras = tuple(a for a in self.armaduras if a.metodo != cmp.NOME_CSFM) + (linha,)
+        self._preencher_tabela_armaduras()
+
+    def _calcular_csfm_3d(self) -> None:
+        """Q.5h5: acrescenta (ou troca) a linha do CSFM 3D no quadro de armaduras; o cálculo roda em outra linha, com a
+        janela de andamento mostrando cada carga última."""
+        from estructo_ui.janelas.em_segundo_plano import executar
+        if self._contexto_csfm is None:
+            return
+        so_pilares, dl = self._contexto_csfm
+        refs = tuple(a for a in self.armaduras if a.metodo.startswith(("B1", "B3")))
+        bloco = self.bloco
+        try:
+            linha = executar(lambda aviso: cmp.armadura_csfm_3d(bloco, so_pilares, dl, referencias=refs, aviso=aviso),
+                             "CSFM 3D: montando o modelo…", self, "CSFM 3D do bloco", com_aviso=True)
+        except (cmp.rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+            linha = cmp.ArmaduraMetodo(cmp.NOME_CSFM_3D, None, None, str(erro))
+        self.armaduras = tuple(a for a in self.armaduras if a.metodo != cmp.NOME_CSFM_3D) + (linha,)
         self._preencher_tabela_armaduras()
 
     def _preencher_barras(self) -> None:

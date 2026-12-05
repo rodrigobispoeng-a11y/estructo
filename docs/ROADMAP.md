@@ -1750,8 +1750,10 @@ Dúvidas D-200 a D-219.
     (qualquer forma, centrado ou não), botão «Calcular CSFM 2D», As necessária e λu com a As do B1 e do B3 (30/11)
   - [x] Q.5h4 CSFM 3D: núcleo H8 (fissuras rotacionais em 3D, barras no espaço, D-711) e o bloco inteiro
     (`csfm_bloco.modelo_3d`, qualquer número de estacas verticais, um pilar de qualquer forma), com a busca da As (30/11)
-  - [ ] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
-    proporcional), ρef automático pela Fig. 3.3 (a comparação com ensaios passou para o Q.5h6)
+  - [x] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
+    proporcional), ρef automático pela Fig. 3.3 (a comparação com ensaios passou para o Q.5h6) (05/12: controle pelo
+    deslocamento generalizado com P incógnita, momentos na placa do pilar, botão «Calcular CSFM 3D» com andamento,
+    `csfm.rho_ef_linhas` e D-713)
   - [ ] Q.5h6 conferência do CSFM contra ensaios de blocos de 2 e 4 estacas (Delalibera 2006, Mautoni, Blévot e Frémy
     1967; Miguel 2000 é de 3 estacas: entra se o 3D ganhar 3 estacas), materiais medidos e sem coeficientes
     - [x] Q.5h6a roteiro (`csfm_ensaios.py`, `tools/csfm_ensaios.py`) e parada do controle por deslocamento que não toma

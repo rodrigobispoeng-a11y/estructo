@@ -513,6 +513,29 @@ class JanelaArmaduras3D(JanelaVista3D):
     def detalhe_bim(self) -> bool:
         return self.estilo.currentData() == "bim"
 
+    def estado_da_janela(self) -> dict:
+        """Cor dos ferros, peças opacas e opacidade de cada peça (para reabrir o detalhe 3D, 05/12/2026)."""
+        return {"cor": self.cor.currentData(), "opacas": sorted(self.pecas_opacas()),
+                "opacidade_pecas": dict(self.opacidade_pecas)}
+
+    def aplicar_estado_da_janela(self, estado: dict) -> None:
+        if not estado:
+            return
+        self.opacas.blockSignals(True)
+        for k in range(self.opacas.count()):
+            it = self.opacas.item(k)
+            if "opacas" in estado:
+                it.setCheckState(Qt.CheckState.Checked if it.text() in estado["opacas"] else Qt.CheckState.Unchecked)
+        self.opacas.blockSignals(False)
+        ids = {self.opacas.item(k).text() for k in range(self.opacas.count())}
+        self.opacidade_pecas.update({k: float(v) for k, v in (estado.get("opacidade_pecas") or {}).items()
+                                     if k in ids})
+        i = self.cor.findData(estado.get("cor"))
+        if i >= 0 and i != self.cor.currentIndex():
+            self.cor.setCurrentIndex(i)              # recarrega
+        else:
+            self._carregar()
+
     def pecas_opacas(self) -> set[str]:
         return {self.opacas.item(k).text() for k in range(self.opacas.count())
                 if self.opacas.item(k).checkState() == Qt.CheckState.Checked}

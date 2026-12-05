@@ -13,7 +13,8 @@ from estructo.desenho import fonte_romans as fr
 
 COR_TEXTO = (0.13, 0.14, 0.16)
 COR_LINHA = (0.25, 0.27, 0.30)
-COR_ESCOLHIDA = (0.0, 0.47, 0.84)       # tag escolhida (para arrastar ou apagar com Delete)
+COR_ESCOLHIDA = (0.0, 0.47, 0.84)       # tag ou cota escolhida (para arrastar ou apagar com Delete)
+LADO_GRIP_PX = 10.0                     # grips da escolhida (05/12/2026), quadrados como os das marcações 3D
 ALTURA_TEXTO_PX = 11.0                  # sem a vista travada: altura das maiúsculas na tela
 LARGURA_TEXTO = 1.4
 LARGURA_LINHA = 1.0
@@ -42,11 +43,20 @@ class CamadaAnotacoesBIM:
         self.altura_px = ALTURA_TEXTO_PX
         self.escala: int | None = None          # com escala: a altura na tela é a impressa (altura_mm de papel)
         self.altura_mm = 2.5
-        self.escolhida: int | None = None       # índice da tag escolhida (desenhada em azul)
+        self.escolha: tuple | None = None       # ("tag" | "cota", índice) escolhido (azul, com grips; 05/12/2026)
         self.caixas: list = []                  # retângulo (px) do texto de cada tag, para o clique
         self.oculta = False                     # captura para a prancha: as anotações saem vetoriais, fora da imagem
         self._atores: list = []
         self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self.atualizar())
+
+    @property
+    def escolhida(self) -> int | None:
+        """Índice da tag escolhida (compatível com o código de antes dos grips)."""
+        return self.escolha[1] if self.escolha is not None and self.escolha[0] == "tag" else None
+
+    @escolhida.setter
+    def escolhida(self, i: int | None) -> None:
+        self.escolha = None if i is None else ("tag", i)
 
     def definir(self, chamadas=(), cotas=()) -> None:
         self.chamadas, self.cotas = list(chamadas), list(cotas)
@@ -94,15 +104,57 @@ class CamadaAnotacoesBIM:
         return saida
 
     def tracos(self) -> tuple[list, list, list, list]:
-        """(linhas, letras, linhas escolhidas, letras escolhidas): polilinhas na tela (px)."""
+        """(linhas, letras, linhas escolhidas, letras escolhidas): polilinhas na tela (px); os grips da escolhida
+        entram nas linhas escolhidas."""
         linhas, letras, el, et = [], [], [], []
         self._h = self.altura_na_tela()
         for tipo, i, polis, texto, origem, ang in self.itens():
-            escolhida = tipo == "tag" and i == self.escolhida
+            escolhida = (tipo, i) == self.escolha
             (el if escolhida else linhas).extend(polis)
             p, _w = fr.tracos_do_texto(texto, self._h)
             (et if escolhida else letras).extend(an.girar_tracos(p, origem, ang))
+        m = LADO_GRIP_PX / 2
+        for _nome, (x, y) in self.grips():
+            el.append([(x - m, y - m), (x + m, y - m), (x + m, y + m), (x - m, y + m), (x - m, y - m)])
         return linhas, letras, el, et
+
+    # --- grips (pedido do Eng. Rodrigo de 05/12/2026: «faça grips de ajuste») ----------------------------------------
+    def grips(self) -> list[tuple[str, tuple]]:
+        """[(nome, (x, y) px)] da escolhida: na tag, «ponta» (onde a linha toca a peça) e «texto» (o cotovelo); na
+        cota, «a» e «b» (os pontos medidos) e «linha» (o meio da linha de cota, que muda o afastamento)."""
+        if self.escolha is None:
+            return []
+        tipo, i = self.escolha
+        tela = self.renderer.ponto_na_tela
+        if tipo == "tag" and i < len(self.chamadas) and self.chamadas[i].posicao is not None:
+            c = self.chamadas[i]
+            return [("ponta", tuple(tela(c.ancora))), ("texto", tuple(tela(c.posicao)))]
+        if tipo == "cota" and i < len(self.cotas):
+            c = self.cotas[i]
+            la, lb = (tuple(tela(p)) for p in c.linha)
+            return [("a", tuple(tela(c.a))), ("b", tuple(tela(c.b))),
+                    ("linha", ((la[0] + lb[0]) / 2, (la[1] + lb[1]) / 2))]
+        return []
+
+    def grip_em(self, x: float, y: float, raio: float = LADO_GRIP_PX * 0.8) -> str | None:
+        """O grip da escolhida sob o pixel (o mais perto, até `raio` px), ou None."""
+        perto = [(abs(gx - x) + abs(gy - y), nome) for nome, (gx, gy) in self.grips()
+                 if abs(gx - x) <= raio and abs(gy - y) <= raio]
+        return min(perto)[1] if perto else None
+
+    def cota_em(self, x: float, y: float, folga: float = 5.0) -> int | None:
+        """Índice da cota cuja linha (ou texto) passa pelo pixel, ou None."""
+        import math
+        tela = self.renderer.ponto_na_tela
+        for k, c in enumerate(self.cotas):
+            (ax, ay), (bx, by) = (tela(p) for p in c.linha)
+            dx, dy = bx - ax, by - ay
+            n2 = dx * dx + dy * dy
+            t = 0.0 if n2 < 1e-9 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / n2))
+            # o texto fica até ~1,5 altura ao lado da linha: conta como a linha
+            if math.hypot(x - (ax + t * dx), y - (ay + t * dy)) <= max(folga, 1.5 * self.altura_na_tela()):
+                return k
+        return None
 
     def atualizar(self) -> None:
         self._limpar()

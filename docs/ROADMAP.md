@@ -2650,6 +2650,7 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
     - [x] G.10b3 Detalhes ampliados em moldura tracejada ligados ao ponto da figura geral
     - [x] G.10b4 QR code do modelo 3D e instruções
     - [x] G.10b5 Estilo único tela × prancha: invertido pelo Eng. Rodrigo (28/11/2026), a prancha usa o estilo Trimble da tela (padrão)
+    - [x] G.10b6 Reabrir o detalhe 3D da prancha (Detalhe BIM enviado, cópia de salvo ou salvo nos Detalhes típicos) na janela 3D única com o mesmo estado, editar e «Atualizar na prancha» no mesmo lugar (05/12/2026)
 - [ ] G.11 (G11A) Relatório de compatibilização exportado das anotações escolhidas e relatórios por disciplina (ANO-03, ANO-04); anotações entram na auditoria final (ANO-02, PLANEJAMENTO 7.5)
 - [ ] G.12 (G10) Memorial de cálculo gerado do modelo e editável, com dados, capturas e informações do projeto (MEM-01, PLANEJAMENTO 7.4)
 - [ ] G.13 (15.2) Aba BIM com sobreposição e manipulação de plantas e IFC de várias disciplinas (BIM-01)

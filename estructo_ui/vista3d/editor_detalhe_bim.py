@@ -9,6 +9,9 @@ configurado impresso»; «na prancha ele entra como detalhe típico em uma categ
   ferramentas. Tag: 1º clique na peça (texto sugerido pela janela: nos ferros, a descrição da posição; senão o nome
   da peça; ou texto livre), 2º clique onde vai o texto. Cota: três cliques (início, fim, por onde passa a linha).
   Clicar no texto de uma tag escolhe e arrasta; Delete apaga a escolhida.
+- Grips (Eng. Rodrigo, 05/12/2026: «faça grips de ajuste»): a tag escolhida mostra a ponta (onde a linha toca a peça,
+  arrastada pousa na face sob o cursor) e o texto; a cota escolhida (clique na linha) mostra os dois pontos medidos e o
+  meio da linha (o afastamento). Esc solta a escolha, Delete apaga, Ctrl+Z desfaz (inserir, apagar e arrastar).
 - Salvar no modelo: documento do projeto com o estado (câmera, escala, textos, tags e cotas) para reabrir e editar;
   fica na lista dos detalhes típicos da prancha, na categoria «Detalhes BIM (do modelo)».
 """
@@ -44,7 +47,9 @@ class EditorDetalheBIM(QWidget):
         self.travada = False
         self.ferramenta: str | None = None
         self._pontos: list = []
-        self._arrasto: int | None = None
+        self._arrasto: tuple | None = None        # (tipo, índice, grip) que o botão esquerdo arrasta
+        self._antes_do_arrasto = None
+        self.historico: list[tuple[list, list]] = []      # (tags, cotas) antes de cada mudança: o Ctrl+Z volta uma
         self._observadores: list = []
         self.salvo_id: str | None = None           # o detalhe salvo que esta edição refaz
 
@@ -101,7 +106,7 @@ class EditorDetalheBIM(QWidget):
         self.botao_cota.setToolTip("Cota: clique no início, no fim e por onde passa a linha de cota")
         self.botao_apagar = QPushButton("Apagar")
         self.botao_apagar.setObjectName("apagarAnotacaoBim")
-        self.botao_apagar.setToolTip("Apaga a tag escolhida (ou a última cota)")
+        self.botao_apagar.setToolTip("Apaga a tag ou a cota escolhida (Delete); sem escolha, a última cota")
         for b, f in ((self.botao_tag, "tag"), (self.botao_cota, "cota")):
             b.setCheckable(True)
             b.toggled.connect(lambda m, f=f: self.escolher_ferramenta(f if m else None))
@@ -136,6 +141,53 @@ class EditorDetalheBIM(QWidget):
         col.addWidget(self.mensagem)
         col.addStretch(1)
         self._ferramentas_ligadas()
+        self._criar_atalhos()
+
+    # --- atalhos (só ligam com a vista travada e algo a fazer, para não disputar a tecla com as marcações) -----------
+    def _criar_atalhos(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QKeySequence, QShortcut
+        dono = getattr(self.janela, "vista", None) or self
+        self.atalhos = {}
+        for nome, tecla, acao in (("apagar", QKeySequence(Qt.Key.Key_Delete), self.apagar),
+                                  ("desfazer", QKeySequence(QKeySequence.StandardKey.Undo), self.desfazer),
+                                  ("soltar", QKeySequence(Qt.Key.Key_Escape), lambda: self.escolher(None))):
+            a = QShortcut(tecla, dono)
+            a.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            a.activated.connect(acao)
+            a.setEnabled(False)
+            self.atalhos[nome] = a
+
+    def _ligar_atalhos(self) -> None:
+        if not hasattr(self, "atalhos"):
+            return
+        c = self.camada
+        escolha = self.travada and self.ferramenta is None and c is not None and c.escolha is not None
+        self.atalhos["apagar"].setEnabled(escolha)
+        self.atalhos["soltar"].setEnabled(escolha)
+        self.atalhos["desfazer"].setEnabled(self.travada and bool(self.historico))
+
+    def _guardar(self) -> None:
+        """O estado antes de uma mudança, para o Ctrl+Z."""
+        self.historico.append((list(self.tags), list(self.cotas)))
+        del self.historico[:-50]
+        self._ligar_atalhos()
+
+    def desfazer(self) -> bool:
+        if not self.historico:
+            return False
+        self.tags, self.cotas = (list(x) for x in self.historico.pop())
+        self.escolher(None)
+        self._aviso("Desfeito")
+        return True
+
+    def escolher(self, escolha: tuple | None) -> None:
+        """Escolhe ("tag" | "cota", índice) ou solta (None): a escolhida fica azul, com os grips."""
+        c = self.garantir_camada()
+        if c is not None:
+            c.escolha = escolha
+        self._ligar_atalhos()
+        self._redesenhar()
 
     # --- estado ---------------------------------------------------------------------------------------------------
     def escala_atual(self) -> int:
@@ -218,6 +270,11 @@ class EditorDetalheBIM(QWidget):
         if not self.travada:
             self.escolher_ferramenta(None)
         self._ferramentas_ligadas()
+        if not self.travada and self.camada is not None:
+            self.camada.escolha = None
+        elif hasattr(self.janela.vista, "desselecionar_marcacao"):
+            self.janela.vista.desselecionar_marcacao()     # Delete/Esc/Ctrl+Z passam a ser do Detalhe BIM
+        self._ligar_atalhos()
         self._aviso("Vista travada: insira tags e cotas" if self.travada else "")
 
     def _ferramentas_ligadas(self) -> None:
@@ -243,7 +300,7 @@ class EditorDetalheBIM(QWidget):
             elif ev == "MouseMoveEvent":
                 self.moveu(x, y)
             elif ev == "LeftButtonReleaseEvent":
-                self._arrasto = None
+                self.soltou()
             obj.GetCommand(tags[ev]).SetAbortFlag(1)      # a câmera fica parada
         for ev in EVENTOS_DA_CAMERA:
             tags[ev] = estilo.AddObserver(ev, tratar, 20.0)
@@ -258,6 +315,10 @@ class EditorDetalheBIM(QWidget):
                 b.blockSignals(True)
                 b.setChecked(f == nome)
                 b.blockSignals(False)
+        if f is not None and self.camada is not None and self.camada.escolha is not None:
+            self.camada.escolha = None
+            self._redesenhar()
+        self._ligar_atalhos()
         self._aviso({"tag": "Tag: clique na peça", "cota": "Cota: clique no início"}.get(f, ""))
 
     def _ponto(self, x: float, y: float) -> tuple:
@@ -276,16 +337,59 @@ class EditorDetalheBIM(QWidget):
             self._clique_cota(x, y)
         else:
             c = self.garantir_camada()
-            i = c.chamada_em(x, y) if c is not None else None
-            c.escolhida = i
-            self._arrasto = i
-            self.janela.vista.desenhar()
+            if c is None:
+                return
+            grip = c.grip_em(x, y) if c.escolha is not None else None
+            if grip is not None:                          # grip da escolhida
+                self._arrasto = (*c.escolha, grip)
+            elif (i := c.chamada_em(x, y)) is not None:   # texto da tag: escolhe e arrasta o texto
+                self.escolher(("tag", i))
+                self._arrasto = ("tag", i, "texto")
+            elif (k := c.cota_em(x, y)) is not None:      # linha da cota: escolhe e arrasta a linha
+                self.escolher(("cota", k))
+                self._arrasto = ("cota", k, "linha")
+            else:
+                self._arrasto = None
+                self.escolher(None)
+            self._antes_do_arrasto = (list(self.tags), list(self.cotas)) if self._arrasto else None
 
     def moveu(self, x: float, y: float) -> None:
-        if self._arrasto is not None and self._arrasto < len(self.tags):
-            t = self.tags[self._arrasto]
-            self.tags[self._arrasto] = replace(t, posicao=self.camada.ponto_no_plano(x, y, t.posicao))
-            self._redesenhar()
+        if self._arrasto is None:
+            return
+        tipo, i, grip = self._arrasto
+        if tipo == "tag" and i < len(self.tags):
+            t = self.tags[i]
+            if grip == "ponta":                           # pousa na face sob o cursor (ou no plano da ponta)
+                self.tags[i] = replace(t, ancora=self._ponto_arrastado(x, y, t.ancora))
+            else:
+                self.tags[i] = replace(t, posicao=self.camada.ponto_no_plano(x, y, t.posicao or t.ancora))
+        elif tipo == "cota" and i < len(self.cotas):
+            c = self.cotas[i]
+            meio = tuple((c.linha[0][k] + c.linha[1][k]) / 2 for k in range(3))
+            if grip == "linha":
+                nova = an.cota_manual(c.a, c.b, self.camada.ponto_no_plano(x, y, meio))
+            else:
+                a, b = (self._ponto_arrastado(x, y, c.a), c.b) if grip == "a" else (c.a, self._ponto_arrastado(x, y, c.b))
+                nova = an.cota_manual(a, b, meio)         # a linha continua passando pelo mesmo lugar
+            if nova is not None:
+                self.cotas[i] = replace(nova, peca=c.peca)
+        self._redesenhar()
+
+    def soltou(self) -> None:
+        if self._arrasto is not None and self._antes_do_arrasto is not None and \
+                self._antes_do_arrasto != (self.tags, self.cotas):
+            self.historico.append(self._antes_do_arrasto)
+            del self.historico[:-50]
+        self._arrasto = self._antes_do_arrasto = None
+        self._ligar_atalhos()
+
+    def _ponto_arrastado(self, x: float, y: float, referencia) -> tuple:
+        """Grip de ponto da peça: na face sob o cursor; no vazio, no plano da tela que passa pelo ponto de antes."""
+        r = self._r()
+        achado = r.ponto_na_superficie(int(round(x)), int(round(y))) if hasattr(r, "ponto_na_superficie") else None
+        if achado is not None:
+            return tuple(float(c) for c in achado[0])
+        return self.camada.ponto_no_plano(x, y, tuple(referencia))
 
     def _clique_tag(self, x: float, y: float) -> None:
         if not self._pontos:
@@ -311,6 +415,7 @@ class EditorDetalheBIM(QWidget):
             else ""
         t = an.Chamada3D(texto, tuple(ancora), ident, None, self.camada.ponto_no_plano(x, y, tuple(ancora)),
                          vinculo=vinculo)
+        self._guardar()
         self.tags.append(t)
         self._redesenhar()
         self._aviso(f"Tag «{texto}» inserida")
@@ -328,19 +433,23 @@ class EditorDetalheBIM(QWidget):
         c = an.cota_manual(a, b, p)
         if c is None:
             return None
+        self._guardar()
         self.cotas.append(c)
         self._redesenhar()
         self._aviso(f"Cota {c.texto} inserida")
         return c
 
     def apagar(self) -> None:
+        """Apaga a tag ou a cota escolhida; sem escolha, a última cota."""
         c = self.camada
-        if c is not None and c.escolhida is not None and c.escolhida < len(self.tags):
-            del self.tags[c.escolhida]
-            c.escolhida = None
+        escolha = c.escolha if c is not None else None
+        if escolha is not None and escolha[1] < len(self.tags if escolha[0] == "tag" else self.cotas):
+            self._guardar()
+            del (self.tags if escolha[0] == "tag" else self.cotas)[escolha[1]]
         elif self.cotas:
+            self._guardar()
             self.cotas.pop()
-        self._redesenhar()
+        self.escolher(None)
 
     # --- salvar e reabrir -----------------------------------------------------------------------------------------
     def estado(self) -> dict:
@@ -350,13 +459,18 @@ class EditorDetalheBIM(QWidget):
                 "sombra": self.sombra.isChecked(), "titulo": self.titulo.text().strip(),
                 "subtitulo": self.subtitulo.text().strip(), "descricao": self.descricao.toPlainText().strip(),
                 "tags": [asdict(t) for t in self.tags], "cotas": [asdict(c) for c in self.cotas],
-                "contexto": self.janela.contexto}
+                "contexto": self.janela.contexto, "origem": getattr(self.janela, "documento_origem", None),
+                "janela": self.janela.estado_da_janela()}
 
-    def restaurar(self, estado: dict, salvo_id: str | None = None) -> None:
-        """Reabre um detalhe salvo para editar: estilo, câmera, textos, tags e cotas (a vista volta travada)."""
+    def restaurar(self, estado: dict, salvo_id: str | None = None, alvo: str | None = None) -> None:
+        """Reabre um detalhe salvo (ou enviado à prancha) para editar: estilo, corte e visibilidade, câmera, textos,
+        tags e cotas (a vista volta travada). `alvo`: o documento da folha que o envio refaz no lugar (05/12/2026)."""
         from estructo.cena3d import Camera
         self.salvo_id = salvo_id
+        if hasattr(self.janela, "definir_alvo_prancha"):
+            self.janela.definir_alvo_prancha(alvo, salvo=salvo_id is not None)
         self.janela.definir_detalhe_bim(True)
+        self.janela.aplicar_estado_da_janela(estado.get("janela") or {})
         self.escala.setCurrentIndex(max(0, self.escala.findData(int(estado.get("escala", ESCALA_PADRAO)))))
         self.altura.setValue(float(estado.get("altura_texto_mm", ALTURA_TEXTO_PADRAO_MM)))
         self.fundo.setCurrentIndex(max(0, self.fundo.findText(estado.get("fundo", "Branco"))))
@@ -369,6 +483,9 @@ class EditorDetalheBIM(QWidget):
         self.cotas = [an.Cota3D(**{k: tuple(v) if isinstance(v, list) else v for k, v in c.items()})
                       for c in estado.get("cotas", [])]
         self.tags, _ = self._tags_vivas()                  # reabre com a descrição atual dos elementos
+        self.historico = []
+        if self.camada is not None:
+            self.camada.escolha = None
         cam = estado.get("camera")
         if cam and hasattr(self._r(), "definir_camera"):
             self._r().definir_camera(Camera(**{k: tuple(v) if isinstance(v, list) else v for k, v in cam.items()}))

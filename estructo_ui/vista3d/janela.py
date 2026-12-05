@@ -1143,25 +1143,63 @@ class JanelaVista3D(QWidget):
     enviar_prancha = None      # (jpeg, largura px, altura px, largura da vista m, nome) → aviso; quem abre a janela liga
     camada_bim = None          # chamadas e cotas do Detalhe BIM (ferros em 3D)
 
+    # reabrir o detalhe 3D da prancha (05/12/2026): quem reabre liga `alvo_prancha` (o documento da folha que o envio
+    # atualiza no lugar) e `atualizar_prancha(alvo, jpeg, largura px, altura px, largura m, nome, **opções)` → aviso
+    alvo_prancha: str | None = None
+    refaz_salvo = False                      # reaberto de um detalhe salvo no modelo: o envio refaz o salvo e as cópias
+    atualizar_prancha = None
+    documento_origem: str | None = None      # nos ferros: o detalhe 2D de onde a janela abriu (para reabrir)
+
+    def estado_da_janela(self) -> dict:
+        """O que a janela mostra além da câmera (corte, visibilidade, transparência), para reabrir o detalhe 3D."""
+        try:
+            return self.vista.estado_3d(self.ifc_ocultos())
+        except Exception:                          # vista sem cena de edifício (ferros): só a câmera
+            return {}
+
+    def aplicar_estado_da_janela(self, estado: dict) -> None:
+        if estado and self.contexto != "armaduras":
+            self.aplicar_estado({}, estado)
+
+    def definir_alvo_prancha(self, alvo: str | None, salvo: bool = False) -> None:
+        """O envio passa a refazer o detalhe que está na prancha (o botão diz «Atualizar na prancha")."""
+        self.alvo_prancha = alvo
+        self.refaz_salvo = bool(salvo)
+        b = self.botoes.get("enviar_prancha")
+        if b is not None:
+            atualiza = bool(alvo or salvo)
+            b.setText("Atualizar na prancha" if atualiza else "Enviar à prancha")
+            b.setToolTip("Refaz o detalhe 3D reaberto, no mesmo lugar da prancha (um passo do desfazer)" if atualiza
+                         else "Leva a vista, em alta resolução, à prancha da emissão, com título e escala gráfica")
+
     def enviar_a_prancha(self) -> str | None:
         """A vista em alta resolução vai para a prancha (no modelo, a folha de perspectivas; nos ferros, ao lado do
-        detalhe 2D), com título e escala gráfica, num passo do desfazer."""
+        detalhe 2D), com título e escala gráfica, num passo do desfazer. Reaberto da prancha (05/12/2026): refaz o
+        mesmo detalhe no lugar (o salvo no modelo e as cópias dele nas folhas, ou o enviado)."""
         from estructo_ui.vista3d import estilo_bim as eb
-        if self.enviar_prancha is None:
+        ed = self.editor_bim
+        if ed.salvo_id is not None and self.refaz_salvo:
+            doc = ed.salvar()                     # o salvo e todas as cópias nas folhas
+            return self.ultimo_aviso if doc is not None else None
+        alvo = self.alvo_prancha if self.atualizar_prancha is not None else None
+        if self.enviar_prancha is None and alvo is None:
             self.aviso("Enviar à prancha: abra esta vista pelo projeto (modelador ou editor do detalhe).")
             return None
-        ed = self.editor_bim
         ed.garantir_camada()
         escala = ed.escala_atual() if self.detalhe_bim() else None
         img, largura_m, anotacoes = eb.imagem_alta(self.vista, self.camada_bim, escala=escala)
         nome = ed.titulo.text().strip() or self.windowTitle().split(" • ")[-1]
         opcoes = {"escala": escala, "anotacoes": anotacoes, "subtitulo": ed.subtitulo.text(),
                   "descricao": ed.descricao.toPlainText(), "altura_texto_mm": ed.altura_mm(),
-                  "titulo": ed.titulo.text().strip() or None}
+                  "titulo": ed.titulo.text().strip() or None, "estado_janela": ed.estado()}
         try:
-            aviso = self.enviar_prancha(eb.jpeg(img), img.width(), img.height(), largura_m, nome, **opcoes)
+            if alvo is not None:
+                aviso = self.atualizar_prancha(alvo, eb.jpeg(img), img.width(), img.height(), largura_m, nome,
+                                               **opcoes)
+            else:
+                aviso = self.enviar_prancha(eb.jpeg(img), img.width(), img.height(), largura_m, nome, **opcoes)
         except ValueError as erro:
-            aviso = f"Enviar à prancha: {erro}"
+            aviso = f"{'Atualizar na' if alvo else 'Enviar à'} prancha: {erro}"
         self.aviso(aviso)
         return aviso
 

@@ -41,6 +41,7 @@ NIVEL_ANOTACOES = 4
 ALTURA_SUBTITULO_MM = 2.5
 DPI_MINIMO = 300.0
 from estructo.desenho.detalhes_tipicos import CATEGORIA_BIM  # noqa: E402
+CHAVE_ESTADO = "estado_bim"      # o estado da janela 3D guardado no detalhe enviado à prancha (para reabrir)
 PASSOS_BARRA = (0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0)
 
 
@@ -76,7 +77,7 @@ def _num(v: float) -> str:
 def documento_do_detalhe(jpeg: bytes, largura_px: int, altura_px: int, largura_m: float, nome: str,
                          escala: int | None = None, anotacoes=(), subtitulo: str = "", descricao: str = "",
                          altura_texto_mm: float = ALTURA_TEXTO_MM, titulo: str | None = None,
-                         estado: dict | None = None) -> dd.DocumentoDesenho:
+                         estado: dict | None = None, estado_janela: dict | None = None) -> dd.DocumentoDesenho:
     """O documento: imagem em escala verdadeira (largura_m × proporção), as anotações vetoriais por cima e, abaixo,
     título, subtítulo, descrição e escala gráfica.
 
@@ -140,6 +141,8 @@ def documento_do_detalhe(jpeg: bytes, largura_px: int, altura_px: int, largura_m
                                "pavimentos": []}}
     if estado is not None:
         doc.aplicacao["detalhe_bim"] = dict(estado)
+    elif estado_janela is not None:                  # enviado à prancha: o estado para reabrir (05/12/2026)
+        doc.aplicacao[CHAVE_ESTADO] = dict(estado_janela)
     return doc
 
 
@@ -167,17 +170,94 @@ def detalhes_bim(edificio) -> list:
 
 def salvar_no_modelo(edificio, doc, substituir: str | None = None):
     """A diferença que guarda o detalhe BIM no modelo (sem folha); `substituir`: o id do salvo que ele refaz (a
-    edição troca o conteúdo e mantém o id)."""
-    from dataclasses import fields
-
+    edição troca o conteúdo e mantém o id; as cópias dele que estão nas folhas acompanham, no mesmo passo do desfazer,
+    pedido de 05/12/2026)."""
     from estructo.desenho import folha as fl
     from estructo.modelo import comandos as cm
     if not e_detalhe_bim_salvo(doc):
         raise cm.ComandoRecusado("o documento não é um detalhe BIM")
     if substituir and any(d.id == substituir for d in edificio.documentos):
-        campos = {f.name: getattr(doc, f.name) for f in fields(doc) if f.name not in ("id", "revisao")}
-        return cm.alterar(edificio, substituir, **campos)
+        difs = [cm.alterar(edificio, substituir, **_campos(doc))]
+        for copia in [d for d in edificio.documentos if (d.aplicacao or {}).get("origem_bim") == substituir]:
+            difs += _trocar_conteudo(edificio, copia, doc)
+        return _juntar(f"Detalhe BIM «{doc.nome}» refeito", edificio.id, difs)
     return fl.documento_no_projeto(edificio, doc)
+
+
+# --- reabrir e atualizar (pedido de 05/12/2026: reabrir o detalhe 3D salvo, editar e reenviar no mesmo lugar) --------
+def _campos(doc) -> dict:
+    from dataclasses import fields
+    return {f.name: getattr(doc, f.name) for f in fields(doc) if f.name not in ("id", "revisao")}
+
+
+def _juntar(descricao: str, edificio_id: str, difs):
+    from estructo.modelo import comandos as cm
+    return cm.Diferenca(descricao, edificio_id, criados=tuple(e for d in difs for e in d.criados),
+                        alterados=tuple(e for d in difs for e in d.alterados),
+                        apagados=tuple(e for d in difs for e in d.apagados))
+
+
+def _trocar_conteudo(edificio, alvo, novo) -> list:
+    """As diferenças que põem o conteúdo de `novo` no documento `alvo` da folha: o id, a origem (cópia de um salvo) e
+    o lugar ficam; a vista acompanha a escala nova (o canto de inserção fica parado)."""
+    import copy
+
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    campos = _campos(novo)
+    aplicacao = copy.deepcopy(novo.aplicacao or {})
+    aplicacao.pop("detalhe_bim", None)
+    if (alvo.aplicacao or {}).get("origem_bim"):
+        aplicacao["origem_bim"] = alvo.aplicacao["origem_bim"]
+        aplicacao.pop(CHAVE_ESTADO, None)            # a cópia reabre pelo salvo
+    campos["aplicacao"] = aplicacao
+    difs = [cm.alterar(edificio, alvo.id, **campos)]
+    for v in [v for v in edificio.vistas_folha if v.documento_id == alvo.id]:
+        nome = v.nome
+        if nome == f"{alvo.nome} 1:{v.escala}":                     # o nome padrão acompanha o título e a escala
+            nome = f"{novo.nome} 1:{novo.escala}"
+        elif nome.endswith(f"1:{v.escala}"):
+            nome = nome[: -len(f"1:{v.escala}")] + f"1:{novo.escala}"
+        if v.escala != novo.escala or nome != v.nome:
+            difs.append(fl.alterar_vista(edificio, v.id, escala=int(novo.escala), posicao=v.posicao, nome=nome))
+    return difs
+
+
+def estado_para_reabrir(edificio, documento_id: str):
+    """(estado da janela 3D, id do detalhe salvo ou None, id do documento da folha ou None) para reabrir e editar o
+    detalhe 3D `documento_id`: o salvo no modelo (Detalhes BIM), a cópia dele na folha (reabre o salvo) ou o enviado à
+    prancha (o estado guardado nele). None se o documento não é um detalhe 3D que se reabre (os enviados antes de
+    05/12/2026 não guardavam o estado)."""
+    docs = {d.id: d for d in edificio.documentos}
+    doc = docs.get(documento_id)
+    if doc is None:
+        return None
+    ap = doc.aplicacao or {}
+    if ap.get("detalhe_bim"):
+        return dict(ap["detalhe_bim"]), doc.id, None
+    salvo = docs.get(ap.get("origem_bim") or "")
+    if salvo is not None and e_detalhe_bim_salvo(salvo):
+        return dict(salvo.aplicacao["detalhe_bim"]), salvo.id, doc.id
+    if ap.get(CHAVE_ESTADO):
+        return dict(ap[CHAVE_ESTADO]), None, doc.id
+    return None
+
+
+def e_reabrivel(edificio, documento_id: str) -> bool:
+    return estado_para_reabrir(edificio, documento_id) is not None
+
+
+def atualizar_na_prancha(edificio, documento_id: str, novo):
+    """A diferença que troca o detalhe 3D da folha `documento_id` pelo `novo` (reenviado da janela 3D), no mesmo lugar
+    e com o mesmo id, num passo do desfazer."""
+    from estructo.modelo import comandos as cm
+    alvo = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if alvo is None:
+        raise cm.ComandoRecusado("o detalhe 3D não está mais na prancha")
+    if not pf.e_perspectiva(novo):
+        raise cm.ComandoRecusado("o documento não é um detalhe 3D")
+    return _juntar(f"Detalhe 3D «{novo.nome}» atualizado na prancha", edificio.id,
+                   _trocar_conteudo(edificio, alvo, novo))
 
 
 def como_detalhes_tipicos(edificio) -> list:

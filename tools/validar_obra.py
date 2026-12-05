@@ -1,0 +1,194 @@
+"""VI.10: validação por obra real já calculada no TQS, da importação ao comparativo, sem tela.
+
+Faz o caminho que o Eng. Rodrigo faria no programa:
+1. «TQS › Importar do TQS» (`tqs.edificio_pasta.ler_pasta` + `importar`), com o fck das vigas lido do RELGER do TQS e o
+   dos pilares do SELEC (para a diferença de material não virar divergência; os dois ficam no relatório);
+2. Processamento global (pórtico, grelhas e vigas, pilares, fundações: `execucao_global.executar`);
+3. «TQS › Comparar resultados» de todas as plantas (vigas), pilares, blocos e equilíbrio, e o aço por elemento
+   (`tqs.conferencia`: detalhe do TQS × armação calculada pelo Estructo);
+4. o relatório consolidado e a evolução contra a rodada anterior da mesma obra (`tqs.obra_real`).
+
+Uso (na pasta do repositório; a pasta do TQS só é lida):
+    python tools/validar_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-1] [--sem-aco]
+       [--processos N]
+Grava em <saída>: relatorio.md, relatorio.json e historico/<data-hora>.json (a evolução usa o último do histórico).
+Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+GRUPOS = ("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")
+
+
+def _log(texto: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {texto}", flush=True)
+
+
+def _fck_do_tqs(pasta) -> tuple[float | None, float | None]:
+    """(fck das vigas pelo RELGER da 1ª planta com resultados, fck dos pilares pelo SELEC), em MPa."""
+    from estructo.tqs import comparar_vigas as cv
+    from estructo.tqs import resultados_pilares as rp
+    fck_v = fck_p = None
+    for planta in cv.plantas_com_resultados(pasta):
+        _e, relger, _a = cv.ler_planta(pasta, planta)
+        if relger is not None and relger.fck_kgf_cm2:
+            fck_v = relger.fck_kgf_cm2 / 10.0
+            break
+    sel = rp.arquivo(pasta, "PILAR", "SELEC.LST")
+    if sel is not None:
+        lances = [la for ls in rp.ler_selec(rp.ler_texto(sel)).values() for la in ls]
+        fcks = sorted({la.fck_mpa for la in lances if la.fck_mpa})
+        if fcks:
+            fck_p = fcks[0]
+    return fck_v, fck_p
+
+
+def _pavimento(edificio, planta: str):
+    from estructo.tqs import normalizar_nome
+    alvo = normalizar_nome(planta)
+    return next((p for p in edificio.pavimentos if normalizar_nome(p.nome) == alvo), None)
+
+
+def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
+    """{área: [ComparacaoViga]}, avisos e o texto da estabilidade."""
+    from estructo.tqs import comparar_cargas as cc
+    from estructo.tqs import comparar_fundacoes as cf
+    from estructo.tqs import comparar_pilares as cp
+    from estructo.tqs import comparar_vigas as cv
+    from estructo.tqs import obra_real as ob
+    areas: dict[str, list] = {a: [] for a in ob.AREAS}
+    avisos: list[str] = []
+    estab = ob.estabilidade((), ler_ok=False)
+    if r.pilares is not None and r.pilares.portico is not None:
+        try:
+            somas, av = cc.ler_pasta(pasta)
+            avisos += av
+            areas["Equilíbrio"] = cc.comparar(somas, cc.somas_do_estructo(r.pilares.portico))
+            estab = ob.estabilidade(somas)
+        except ValueError as ex:
+            avisos.append(f"Equilíbrio: {ex}")
+    else:
+        avisos.append("Equilíbrio e pilares: o pórtico do Estructo não foi resolvido")
+    for planta in cv.plantas_com_resultados(pasta):
+        pav = _pavimento(edificio, planta)
+        proc = r.vigas.get(pav.id) if pav is not None else None
+        if proc is None:
+            avisos.append(f"Vigas {planta}: sem pavimento processado no Estructo"
+                          + (f" ({r.erros_vigas[pav.id]})" if pav is not None and pav.id in r.erros_vigas else ""))
+            continue
+        esforcos, relger, av = cv.ler_planta(pasta, planta)
+        tev, av_tev = cv.ler_tev_planta(pasta, planta)
+        comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev)
+        for c in comps:
+            c.nome = f"{planta} · {c.nome}"
+        areas["Vigas"] += comps
+        avisos += [f"Vigas {planta}: {a}" for a in av + av_tev + mais]
+    if r.pilares is not None:
+        try:
+            selec, lispil, carpil, av = cp.ler_pilares(pasta)
+            comps, mais = cp.comparar_edificio(selec, lispil, carpil, cp.lances_do_estructo(r.pilares),
+                                               versao_estructo=versao)
+            areas["Pilares"] = comps
+            avisos += [f"Pilares: {a}" for a in av + mais]
+        except ValueError as ex:
+            avisos.append(f"Pilares: {ex}")
+    if r.blocos is not None and cf.tem_resultados_de_fundacoes(pasta):
+        blocos, cargas, av = cf.ler_fundacoes(pasta)
+        comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(r.blocos))
+        areas["Fundações"] = comps
+        avisos += [f"Fundações: {a}" for a in av + mais]
+    elif any(getattr(p, "sapatas", None) for p in edificio.pavimentos):
+        avisos.append("Fundações: obra em sapatas; a comparação de sapatas com o TQS ainda não existe (carga no pé "
+                      "dos pilares entra pelo N do lance 1 dos pilares)")
+    return areas, avisos, estab
+
+
+def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, processos: int = 0) -> dict:
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+
+    from estructo import __version__
+    from estructo import execucao_global as eg
+    from estructo.modelo import Obra, Projeto
+    from estructo.tqs import conferencia as cfr
+    from estructo.tqs import edificio_pasta as ep
+    from estructo.tqs import obra_real as ob
+
+    destino = Path(saida)
+    (destino / "historico").mkdir(parents=True, exist_ok=True)
+    tempos: dict[str, float] = {}
+    versao = str(__version__)
+
+    _log(f"importando {pasta_tqs}")
+    t = time.perf_counter()
+    fck_v, fck_p = _fck_do_tqs(pasta_tqs)
+    lido = ep.ler_pasta(pasta_tqs)
+    edificio, avisos_imp = ep.importar(lido, fck_v or 25.0)
+    if fck_p:
+        edificio.fck_pilares = fck_p
+    tempos["importar"] = time.perf_counter() - t
+    projeto = Projeto(obra=Obra(f"VI.10: {rotulo or edificio.nome}", autores=["Eng. Rodrigo"]), edificios=[edificio])
+
+    _log("processamento global")
+    t = time.perf_counter()
+    n = processos or eg.processos_disponiveis()
+    r = eg.executar(projeto, edificio, GRUPOS, aviso=lambda a: a.estado != "rodando" and _log(f"  {a.passo}: {a.texto}"),
+                    processos=n)
+    tempos["processar"] = time.perf_counter() - t
+
+    _log("comparando")
+    t = time.perf_counter()
+    areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
+    tempos["comparar"] = time.perf_counter() - t
+    if aco:
+        _log("aço por elemento (detalhe do TQS × armação do Estructo)")
+        t = time.perf_counter()
+        confs, av = cfr.conferir(projeto, edificio, pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos)
+        areas["Aço por elemento"] = ob.comparacoes_do_aco(confs)
+        avisos += [f"Aço: {a}" for a in av]
+        tempos["aco"] = time.perf_counter() - t
+
+    erros = [f"Processamento {k}: {v}" for k, v in r.erros.items()]
+    erros += [f"Grelha {k}: {v}" for k, v in r.erros_vigas.items()]
+    medidas = {"Máquina": f"{platform.node()} ({os.cpu_count()} processadores lógicos, {n} processos)",
+               "fck adotado (lido do TQS)": f"vigas/lajes {fck_v or '25 (padrão: RELGER sem fck)'} MPa, "
+                                            f"pilares {fck_p or 'igual'} MPa",
+               "Tempos": ", ".join(f"{k} {v:.0f} s" for k, v in tempos.items())}
+    rel = ob.consolidar(rotulo or edificio.nome, areas, estab, [*erros, *avisos, *(f"Importação: {a}" for a in
+                                                                                  avisos_imp)],
+                        versao, time.strftime("%d/%m/%Y %H:%M"), medidas)
+    historico = sorted((destino / "historico").glob("*.json"))
+    evol = ob.evolucao(json.loads(historico[-1].read_text(encoding="utf-8")), rel) if historico else None
+    texto = ob.relatorio_md(rel, evol)
+    (destino / "relatorio.md").write_text(texto, encoding="utf-8")
+    (destino / "relatorio.json").write_text(ob.para_json(rel), encoding="utf-8")
+    (destino / "historico" / f"{time.strftime('%Y%m%d-%H%M%S')}.json").write_text(ob.para_json(rel), encoding="utf-8")
+    _log(f"gravado em {destino}: {rel.dentro} dentro, {rel.fora} fora")
+    return {"dentro": rel.dentro, "fora": rel.fora, "tempos": tempos,
+            "resumo": [(g.area, g.grupo, g.dentro, g.fora) for g in rel.resumo]}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("pasta_tqs")
+    ap.add_argument("saida")
+    ap.add_argument("--rotulo", default="")
+    ap.add_argument("--sem-aco", action="store_true")
+    ap.add_argument("--processos", type=int, default=0)
+    a = ap.parse_args(argv)
+    n = validar(a.pasta_tqs, a.saida, a.rotulo, not a.sem_aco, a.processos)
+    print(json.dumps(n, ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

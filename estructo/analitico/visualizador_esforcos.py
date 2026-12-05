@@ -94,12 +94,28 @@ def tipo_da_barra(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> str:
 class _Avaliador(vg._Avaliador):
     """O do visualizador de grelha, com as seis componentes locais e as três translações globais."""
 
+    def __init__(self, snap, resultados) -> None:
+        super().__init__(snap, resultados)
+        self._na_estacao: dict = {}
+        self._translacoes: dict = {}
+
     def componente(self, c, est, k: int) -> float:
         if isinstance(c, vg.Envoltoria):
             vals = [self.componente(x, est, k) for x in c.combinacoes]
             return (max if c.modo == vg.MAXIMOS else min)(vals) if vals else 0.0
         self._valida(c)
-        return sum(f * float(self._caso(caso, est, False)[k]) for caso, f in c.parcelas)
+        # IU.F7 (05/12/2026): os esforços dos casos na estação num dicionário só (sem refazer a chave (caso, estação)
+        # para cada parcela de cada combinação); mesma soma, na mesma ordem
+        casos = self._na_estacao.get(est)
+        if casos is None:
+            casos = self._na_estacao[est] = {}
+        termos = []
+        for caso, f in c.parcelas:
+            e = casos.get(caso)
+            if e is None:
+                e = casos[caso] = self._caso(caso, est, False)
+            termos.append(f * float(e[k]))
+        return sum(termos)             # sum() e não «+=»: desde o Python 3.12 o sum() de floats é compensado
 
     def translacao(self, c, est) -> tuple[float, float, float]:
         """Translação global (m). Na envoltória, a da combinação de maior módulo na estação."""
@@ -108,8 +124,13 @@ class _Avaliador(vg._Avaliador):
             return (max if c.modo == vg.MAXIMOS else min)(vs, key=lambda u: math.hypot(*u))
         self._valida(c)
         tot = [0.0, 0.0, 0.0]
+        casos = self._translacoes.get(est)              # IU.F7: as dos casos na estação num dicionário só
+        if casos is None:
+            casos = self._translacoes[est] = {}
         for caso, f in c.parcelas:
-            u = self._global(caso, est)
+            u = casos.get(caso)
+            if u is None:
+                u = casos[caso] = self._global(caso, est)
             for k in range(3):
                 tot[k] += f * u[k]
         return tuple(tot)
@@ -169,8 +190,14 @@ def _direcao_do_desenho(tipo: str, eixo_local) -> tuple[float, float, float]:
     return (0.0, 0.0, -1.0 if u[2] < -1e-9 else 1.0)
 
 
+def avaliador(snap: ct.AnalysisSnapshot, resultados) -> _Avaliador:
+    """O avaliador que guarda os esforços dos casos nas estações, para reusar entre cenas dos mesmos resultados."""
+    return _Avaliador(snap, resultados)
+
+
 def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int = 4,
-         tipos=("pilar", "viga", "laje"), barras: set[str] | None = None, direcoes=None) -> Cena3D:
+         tipos=("pilar", "viga", "laje"), barras: set[str] | None = None, direcoes=None,
+         avaliador: "_Avaliador | None" = None) -> Cena3D:
     """Os diagramas 3D de `grandeza` nas barras dos `tipos` pedidos (e, se dado, só nas `barras`: o filtro do
     pavimento inicial e final e a cerca) e, se dadas, só nas `direcoes` (chaves de DIRECOES). `c`: combinação, caso
     (`vg.combinacao_do_caso`) ou `vg.Envoltoria`."""
@@ -179,7 +206,9 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
     _rot, k, eixo, _fis = GRANDEZAS[grandeza]
     nos = {n.id: n for n in snap.nos}
     sc = Cena3D(c.nome, grandeza)
-    av = _Avaliador(snap, resultados)
+    # IU.F7: a tela passa o mesmo `avaliador` (de `avaliador(snap, resultados)`) a cada troca de combinação ou de
+    # grandeza: os esforços dos casos nas estações já calculados não se refazem
+    av = avaliador if avaliador is not None else _Avaliador(snap, resultados)
     algum = next(iter(resultados.values()), None)
     for b in snap.barras:
         if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):

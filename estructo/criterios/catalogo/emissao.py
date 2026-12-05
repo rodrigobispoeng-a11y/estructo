@@ -80,7 +80,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Carbono incorporado", 331.2, 0.0, 5000.0, "adimensional",
                       "ICE v3.0, C40/50 25 % escória, 0,138 kgCO2e/kg × 2400 kg/m³ (hipótese, D-1130)",
                       ("escritório", "edifício"), ()),
-    DefinicaoCriterio("carbono_aco", "Carbono incorporado: aço CA-50/CA-60 (kgCO2e/kg)", "Carbono incorporado",
+    DefinicaoCriterio("carbono_aco", "Carbono incorporado: aço das armaduras passivas (kgCO2e/kg)", "Carbono incorporado",
                       1.99, 0.0, 100.0, "adimensional",
                       "ICE v3.0, média mundial worldsteel 2018 (hipótese, D-1130)", ("escritório", "edifício"), ()),
     DefinicaoCriterio("carbono_cordoalha", "Carbono incorporado: cordoalha de protensão (kgCO2e/kg)",

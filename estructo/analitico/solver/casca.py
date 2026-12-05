@@ -211,6 +211,28 @@ class _Local:
                 "solo_x": solo[0], "solo_y": solo[1], "solo_z": solo[2], "eixos": tuple(self.r.ravel())}
 
 
+# IU.F14 (05/12/2026, desempenho): a matriz local de cada casca guardada pelo conteúdo (os dados da casca e as
+# coordenadas dos quatro nós, em pickle: a mesma entrada byte a byte dá a mesma conta). Cada resolução do pórtico
+# (casos, desaprumo, vento, γz, grelhas) montava de novo as mesmas cascas, duas vezes (conferência e montagem). O
+# `_Local` não muda depois de criado (`forcas` e `esforcos` devolvem vetor novo). Passou do limite, recomeça.
+_MEMORIA_LOCAIS: dict = {}
+MEMORIA_LOCAIS_MAX = 4000
+
+
+def local(c: Casca, nos) -> _Local:
+    """`_Local(c, nos)` guardado pelo conteúdo (mesma conta, mesmo resultado)."""
+    import pickle
+    chave = pickle.dumps((c.nos, c.e, c.nu, c.t, c.pressao, c.carga, c.f_membrana, c.f_flexao, c.kh, c.kv,
+                          tuple(tuple(nos[k]) for k in c.nos)), protocol=pickle.HIGHEST_PROTOCOL)
+    loc = _MEMORIA_LOCAIS.get(chave)
+    if loc is None:
+        loc = _Local(c, nos)
+        if len(_MEMORIA_LOCAIS) >= MEMORIA_LOCAIS_MAX:
+            _MEMORIA_LOCAIS.clear()
+        _MEMORIA_LOCAIS[chave] = loc
+    return loc
+
+
 # solo_x, solo_y, solo_z: força por área que o apoio elástico (Winkler) faz na casca, eixos locais (S.7b2); solo_z > 0
 # é compressão do solo sob a base (w < 0)
 ESFORCOS = ("nx", "ny", "nxy", "mx", "my", "mxy", "qx", "qy", "solo_x", "solo_y", "solo_z")

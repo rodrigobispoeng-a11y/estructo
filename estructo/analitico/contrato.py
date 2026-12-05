@@ -353,8 +353,66 @@ def _canonico_chave(k: Any) -> Any:
     return asdict(k) if hasattr(type(k), "__dataclass_fields__") else k
 
 
+# IU.F14 (05/12/2026): o texto de cada tupla de elementos guardado. `replace(snapshot, casos=...)` (desaprumo, vento,
+# casos do pórtico, grelhas) reaproveita as mesmas tuplas de nós, barras, cascas...; os elementos são dataclasses
+# congeladas, então o pedaço de texto de uma tupla não muda. O texto inteiro é o mesmo de antes: o `json.dumps` de um
+# dict com `sort_keys` e separadores compactos é «{"chave":valor,...}» com as chaves em ordem, e cada valor é o
+# `json.dumps` do pedaço com os mesmos parâmetros (teste contra `_texto_canonico_original`).
+_PEDACOS: dict = {}                  # (campo, id da tupla) → (tupla, texto), do mais antigo ao mais novo
+_PEDACOS_MAXIMO = 64
+_FORA_DO_TEXTO = ("hash", "revisao_origem")
+_CAMPOS_SNAPSHOT: tuple = ()
+
+
+def _json(dados) -> str:
+    return json.dumps(dados, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _pedaco(nome: str, valor) -> str:
+    chave = (nome, id(valor))
+    guardado = _PEDACOS.get(chave) if type(valor) is tuple else None
+    if guardado is not None and guardado[0] is valor:
+        return guardado[1]
+    dados = _canonico_direto(valor)
+    if nome == "barras":
+        for b in dados or ():                     # D-188: ligação sem o fator de torção, o mesmo texto de antes
+            for m in (b.get("mola_i"), b.get("mola_j")):
+                if isinstance(m, dict) and not m.get("fator_torcao"):
+                    m.pop("fator_torcao", None)
+    elif nome == "casos":
+        for c in dados or ():                     # D-469: caso sem tipo nem ψ próprios, o mesmo texto de antes
+            if not c.get("tipo"):
+                c.pop("tipo", None)
+            if c.get("psi") is None:
+                c.pop("psi", None)
+    texto = _json(dados)
+    if type(valor) is tuple and len(valor) > 8:   # tupla pequena: refazer custa menos que guardar
+        _PEDACOS.pop(chave, None)
+        _PEDACOS[chave] = (valor, texto)
+        while len(_PEDACOS) > _PEDACOS_MAXIMO:
+            _PEDACOS.pop(next(iter(_PEDACOS)))
+    return texto
+
+
 def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     """JSON canônico sem o hash, sem a revisão de origem e sem as revisões dos elementos (seção 9)."""
+    global _CAMPOS_SNAPSHOT
+    if type(snapshot) is not AnalysisSnapshot:
+        return _texto_canonico_direto(snapshot)
+    if not _CAMPOS_SNAPSHOT:
+        from dataclasses import fields
+        _CAMPOS_SNAPSHOT = tuple(sorted(f.name for f in fields(AnalysisSnapshot) if f.name not in _FORA_DO_TEXTO))
+    partes = []
+    for nome in _CAMPOS_SNAPSHOT:
+        valor = getattr(snapshot, nome)
+        if nome == "cargas_nodais" and not valor:
+            continue                              # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
+        partes.append(f"{_json(nome)}:{_pedaco(nome, valor)}")
+    return "{" + ",".join(partes) + "}"
+
+
+def _texto_canonico_direto(snapshot) -> str:
+    """O texto do PG.16 numa passada, sem os pedaços guardados."""
     dados = _canonico_direto(snapshot)
     dados.pop("hash", None)
     dados.pop("revisao_origem", None)

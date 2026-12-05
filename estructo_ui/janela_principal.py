@@ -5284,6 +5284,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("desenho.eixos_pilares", self.eixos_pelos_pilares)          # 21/11/2026
         r.definir_acao("desenho.titulo_automatico", self.titulo_automatico)        # G.16 (05/12/2026)
+        r.definir_acao("desenho.cotar_automaticamente", self.cotar_automaticamente)   # G.17c (05/12/2026)
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
         r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))

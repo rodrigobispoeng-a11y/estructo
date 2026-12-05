@@ -1036,6 +1036,18 @@ def desvincular_titulo(edificio, id: str, vincular: bool = False):   # noqa: A00
     return tp.revincular(edificio, id) if vincular else tp.desvincular(edificio, id)
 
 
+@registrar("cotar_automaticamente", MODELAGEM, "G.17: cotagem automática das plantas de fôrmas (faces dos pilares, "
+           "eixos, acumulada, total, aberturas) na escala 1:`denominador`; mantém as cotas editadas e não devolve as "
+           "apagadas. Sem `pavimento_ids`, todas as plantas.")
+def cotar_automaticamente(edificio, pavimento_ids: list[str] | None = None, denominador: float = 50.0):
+    from estructo.desenho import cotagem_automatica as ca
+    from estructo.modelo.comandos import ComandoRecusado
+    if not denominador > 0:
+        raise ComandoRecusado("denominador da escala deve ser positivo")
+    ids = list(pavimento_ids) if pavimento_ids else [p.id for p in edificio.pavimentos]
+    return ca.cotar(edificio, ids, float(denominador) / 1000.0)
+
+
 # --- M.2c2: espelhar, matriz, dividir e unir vigas, volumetria e paramétricos ---------------------------------------
 def _ponto(nome: str, valor) -> tuple[float, float]:
     return _pontos(nome, [valor], 1)[0]

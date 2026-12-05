@@ -2696,17 +2696,23 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   teste com planta sintética (soma das parciais igual à acumulada) e captura
   - Reforçado pelo Eng. Rodrigo em 05/12/2026 (PLANEJAMENTO 13.4, [v0.21]): a cotagem automática das plantas de fôrmas
     entra nas automatizações do Estructo. Quebra, na ordem:
-  - [ ] G.17a Cadeias de eixos: parcial entre eixos de pilares e acumulada a partir do eixo de origem, nas duas
+  - [x] G.17a Cadeias de eixos: parcial entre eixos de pilares e acumulada a partir do eixo de origem, nas duas
     direções, por cima das cotas paramétricas do J.12 (presas aos vértices, acompanham mudança de seção e movimento).
     Aceite: planta sintética com 4 × 3 pilares, soma das parciais igual à acumulada nos dois sentidos, cotas sem
     sobreposição com elementos e textos, mover um pilar atualiza as duas cadeias
-  - [ ] G.17b Cotas dos elementos: faces dos pilares aos eixos, larguras de vigas, furos e aberturas de laje e
+  - [x] G.17b Cotas dos elementos: faces dos pilares aos eixos, larguras de vigas, furos e aberturas de laje e
     dimensões totais do contorno; o que cotar, distâncias das linhas e lados nos critérios (categoria Desenho de
     fôrmas). Aceite: teste com oráculo à mão das distâncias numa planta sintética com pilar excêntrico ao eixo e furo
-  - [ ] G.17c Comando «Cotar automaticamente» (pavimento atual ou todos) com regeneração que preserva o que o usuário
+  - [x] G.17c Comando «Cotar automaticamente» (pavimento atual ou todos) com regeneração que preserva o que o usuário
     fez: cota movida ou editada à mão fica travada e não é refeita; cota automática apagada fica lembrada e não volta;
     um passo de desfazer por comando, nome estável para o MCP. Aceite: teste de regeneração (mover, apagar, regenerar,
     desfazer) e captura de uma planta do edifício-modelo cotada, lado a lado com uma planta de fôrmas do escritório
+  - Feito em 05/12/2026 (D-1123, hipótese): faces dos pilares vistos da linha de cota, com o eixo de locação entre as
+    faces do pilar excêntrico (face ao eixo); eixos (de locação ou alinhamentos), acumulada, total e vazios (aberturas e
+    furos de laje). Critérios na categoria Formas (= «Desenho de fôrmas»)
+  - [ ] G.17d Larguras de vigas (cota da largura junto da viga) e captura lado a lado com uma planta de fôrmas do
+    escritório: aguarda o ok visual do Eng. Rodrigo nas capturas G.17 (hoje a largura está no título da viga, b/h, como
+    no TQS; a pasta compartilhada não tem planta de fôrmas com malha de pilares para o lado a lado)
 - [x] G.18 (G11A, pedido do Eng. Rodrigo de 05/12/2026, PLANEJAMENTO 13.4 [v0.21]) Títulos de fôrma automáticos em
   todos os pavimentos: o usuário insere um título numa planta de fôrmas e o Estructo cria o mesmo título, na mesma
   posição em planta (mesmas coordenadas X, Y do modelo), em todas as outras plantas de fôrmas; cada um pode ser apagado

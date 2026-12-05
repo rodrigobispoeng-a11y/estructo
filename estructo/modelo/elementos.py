@@ -996,6 +996,10 @@ class DesenhoPlanta:
     # se ela foi desvinculada do grupo (fica onde está e com o texto dela; mudar o grupo não a mexe)
     grupo_titulo: str = ""
     desvinculado: bool = False
+    # G.17c (05/12/2026): cota feita pela cotagem automática (a chave estável dela; "" = cota do usuário) e se o
+    # usuário a moveu ou editou (travada: «Cotar automaticamente» não a refaz)
+    cota_auto: str = ""
+    cota_travada: bool = False
     revisao: int = 0
 
 
@@ -1020,6 +1024,17 @@ class GrupoTitulosPlanta:
     estilo_anotacao: str = ""
     apagados: list[str] = field(default_factory=list)   # pavimentos onde a instância foi apagada
     automatico: bool = False             # G.16: o título automático do canto superior esquerdo
+    revisao: int = 0
+
+
+@dataclass
+class CotagemPlanta:
+    """G.17c (05/12/2026): registro da cotagem automática de uma planta: as cotas automáticas que o usuário apagou
+    (chaves de `DesenhoPlanta.cota_auto`), que «Cotar automaticamente» não devolve."""
+    nome: str = "Cotagem automática"
+    id: str = field(default_factory=_novo_id)
+    pavimento_id: str = ""
+    apagadas: list[str] = field(default_factory=list)
     revisao: int = 0
 
 
@@ -1424,6 +1439,9 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         for d in pav.desenhos:
             if getattr(d, "grupo_titulo", ""):
                 d.grupo_titulo = grupos.get(d.grupo_titulo, "")
+    for c in getattr(edificio, "cotagens", ()):        # G.17c: o registro da cotagem vai com a planta nova
+        c.id = _novo_id()
+        c.pavimento_id = mapa_pavimentos.get(c.pavimento_id, "")
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),

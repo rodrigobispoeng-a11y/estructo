@@ -341,7 +341,8 @@ FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elemen
                          # G.18 (05/12/2026): os títulos replicados, em test_titulos_planta_g18 (o retrato da planta
                          # não lista os desenhos)
                          "criar_titulo_em_todos", "criar_titulo_automatico", "apagar_titulo_em_todos",
-                         "desvincular_titulo"}
+                         "desvincular_titulo",
+                         "cotar_automaticamente"}       # G.17: em test_cotagem_automatica_g17
 
 
 DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
@@ -362,7 +363,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "criar_muro", "criar_escada", "criar_sapata_corrida", "criar_viga_alavanca",
                               "criar_cortina", "redefinir_detalhes", "manter_armadura_tqs",
                               "criar_titulo_em_todos", "criar_titulo_automatico", "apagar_titulo_em_todos",
-                              "desvincular_titulo"}
+                              "desvincular_titulo",
+                         "cotar_automaticamente"}       # G.17: em test_cotagem_automatica_g17
 
 
 @pytest.fixture

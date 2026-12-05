@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from estructo.criterios.base import DefinicaoCriterio
 
+# G.17: o que a cotagem automática pode cotar (estructo.desenho.cotagem_automatica.ESPECIES)
+COTAR_PADRAO = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas")
+
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pilares_mapa_cores_superficie",
                       "Visualizador do pilar: mapa de cores da superfície de interação 3D (por N)", "Aparência",
@@ -47,11 +50,25 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # Lajes › Radier: espessura inicial da laje do radier (hipótese D-392, item 8; o usuário ajusta no painel)
     DefinicaoCriterio("modelagem_radier_espessura", "Radier: espessura inicial da laje", "Modelagem", 0.40, 0.10,
                       3.0, "comprimento", "critério de modelagem (hipótese D-392)", ("escritório", "edifício"), ()),
+    # G.17 (pedido do Eng. Rodrigo, 05/12/2026): cotagem automática das plantas de fôrmas (hipótese D-1123)
+    DefinicaoCriterio("formas_cotagem_cotar", "Cotagem automática: o que cotar", "Formas", COTAR_PADRAO, 0.0, 0.0,
+                      "adimensional", "critério de desenho de fôrmas (hipótese D-1123)", ("escritório", "edifício"), (),
+                      tipo="lista", opcoes=COTAR_PADRAO),
+    DefinicaoCriterio("formas_cotagem_afastamento",
+                      "Cotagem automática: da 1ª linha de cota ao desenho, em mm de papel", "Formas", 12.0, 2.0, 40.0,
+                      "adimensional", "critério de desenho de fôrmas (hipótese D-1123)", ("escritório", "edifício"),
+                      ()),
+    DefinicaoCriterio("formas_cotagem_passo", "Cotagem automática: entre as linhas de cota, em mm de papel", "Formas",
+                      7.0, 3.0, 30.0, "adimensional", "critério de desenho de fôrmas (hipótese D-1123)",
+                      ("escritório", "edifício"), ()),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
+    "formas_cotagem_cotar": ("Formas",),                        # G.17
+    "formas_cotagem_afastamento": ("Formas",),
+    "formas_cotagem_passo": ("Formas",),
     "modelagem_retificar_tolerancia": ("Modelagem", "Vigas"),
     "modelagem_radier_espessura": ("Modelagem", "Lajes"),
     "pilares_mapa_cores_tensoes": ("Pilares", "Aparência"),

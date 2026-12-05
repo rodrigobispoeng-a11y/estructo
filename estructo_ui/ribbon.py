@@ -385,7 +385,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("desenho.cota_parametrica", "Cota paramétrica", "cota_parametrica",
                                      palavras=("associativa", "amarrada", "vértice", "cotagem")),
                                   _p("desenho.estilo_cota", "Estilo de cota", "estilo_cota",
-                                     palavras=("dimension style", "texto da cota", "seta", "tick", "precisão")))),
+                                     palavras=("dimension style", "texto da cota", "seta", "tick", "precisão")),
+                                  # G.17 (05/12/2026): cotagem automática da planta de fôrmas
+                                  _p("desenho.cotar_automaticamente", "Cotar automaticamente", "cotar_automaticamente",
+                                     palavras=("CTA", "cotagem automática", "eixos", "acumulada", "fôrmas")))),
             # pedidos de 10/11/2026 05h00 e 05h01
             GrupoRibbon("Chamadas", (_p("desenho.chamada", "Texto com chamada", "chamada",
                                         palavras=("TC", "leader", "seta", "multilinha", "linha de chamada")),

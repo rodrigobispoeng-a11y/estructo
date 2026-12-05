@@ -25,7 +25,7 @@ from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
-from estructo.modelo.elementos import construir_grupo_titulos
+from estructo.modelo.elementos import CotagemPlanta, construir_grupo_titulos
 from estructo.modelo.elementos import AlinhamentoAlvenaria, ImpactoPilar
 from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
 from estructo.modelo.casos_carga import CasoCarga
@@ -240,6 +240,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "grupos_titulos": [construir_grupo_titulos(x, lambda c, d, cam, i=i, k=k: _construir(
                                        c, d, f"edificios[{i}].grupos_titulos[{k}]"))
                                    for k, x in enumerate(e.get("grupos_titulos", []))],
+                # G.17c: arquivo anterior sem o campo abre sem registro de cotagem
+                "cotagens": [_construir(CotagemPlanta, x, f"edificios[{i}].cotagens[{k}]")
+                             for k, x in enumerate(e.get("cotagens", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),

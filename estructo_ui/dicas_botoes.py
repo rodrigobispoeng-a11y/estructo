@@ -137,6 +137,8 @@ DICAS_BOTOES = {
                              "acumulada. Um Ctrl+Z desfaz tudo.",
     "desenho.titulo_automatico": "Põe o título de fôrma no canto superior esquerdo de todas as plantas, na mesma "
                                  "posição, com o nome de cada pavimento. Apagar numa planta não mexe nas outras.",
+    "desenho.cotar_automaticamente": "Cota a planta de fôrmas: faces dos pilares, eixos, acumulada, total e "
+                                     "aberturas. Repetir atualiza sem desfazer o que você editou ou apagou. " + CTRL_Z,
     # --- Cargas -------------------------------------------------------------------------------------------------------
     "modelagem.carga_distribuida": "Cargas por área da laje escolhida (ou lineares da viga escolhida). " + CTRL_Z,
     "cargas.ler": "Somatório das cargas do edifício por pavimento e por tipo, para conferência.",

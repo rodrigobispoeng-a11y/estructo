@@ -26,7 +26,7 @@ from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
-from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, CotagemPlanta, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
 from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
@@ -311,6 +311,8 @@ class Edificio:
     eixos: list[Eixo] = field(default_factory=list)      # J.3i: eixos de locação, em todas as plantas (desenho)
     # G.18 (05/12/2026): títulos de fôrma replicados em todas as plantas (as instâncias ficam nos desenhos de cada uma)
     grupos_titulos: list[GrupoTitulosPlanta] = field(default_factory=list)
+    # G.17c (05/12/2026): registro da cotagem automática por planta (as cotas automáticas apagadas pelo usuário)
+    cotagens: list[CotagemPlanta] = field(default_factory=list)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -706,6 +708,7 @@ class Projeto:
             ids.extend(pl.id for pl in e.pilares if isinstance(pl.id, str))
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
+            ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,

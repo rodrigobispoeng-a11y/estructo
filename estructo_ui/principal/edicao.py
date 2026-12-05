@@ -459,6 +459,53 @@ class EdicaoPlantaMixin:
             return False
         return self._executar_dominio(dif)
 
+    def perguntar_escopo_cotagem(self) -> str | None:
+        """G.17c: «Esta planta», «Todas as plantas» ou None (cancelado); gancho dos testes."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Question, "Cotar automaticamente",
+                            "Cotar só esta planta ou todas as plantas do edifício?\nAs cotas editadas à mão ficam como "
+                            "estão e as apagadas não voltam.", QMessageBox.StandardButton.Cancel, self)
+        esta = caixa.addButton("Esta planta", QMessageBox.ButtonRole.AcceptRole)
+        todas = caixa.addButton("Todas as plantas", QMessageBox.ButtonRole.AcceptRole)
+        caixa.setDefaultButton(esta)
+        caixa.exec()
+        return {esta: "Esta planta", todas: "Todas as plantas"}.get(caixa.clickedButton())
+
+    def cotar_automaticamente(self) -> bool:
+        """G.17c: cotas entre eixos dos pilares, acumulada, faces, aberturas e totais na planta aberta (ou em todas),
+        na escala da vista e pelos critérios «Cotagem automática» (Formas). Repetir o comando atualiza as cotas sem
+        desfazer o que o usuário editou ou apagou; um Ctrl+Z desfaz tudo."""
+        from estructo import criterios as cr
+        from estructo.desenho import cotagem_automatica as ca
+        from estructo.modelo import comandos as cm
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta is not None else None
+        if e is None or not planta.pavimento_ativo:
+            self.statusBar().showMessage("Abra uma planta para cotar automaticamente", 4000)
+            return False
+        escopo = self.perguntar_escopo_cotagem()
+        if escopo is None:
+            return False
+        ids = [p.id for p in e.pavimentos] if escopo == "Todas as plantas" else [planta.pavimento_ativo]
+
+        def valor(chave):
+            return cr.valor_efetivo(chave, self.projeto.criterios, e.norma, edificio=e.id).valor
+        try:
+            dif = ca.cotar(e, ids, planta.denominador() / 1000.0, tuple(valor("formas_cotagem_cotar")),
+                           float(valor("formas_cotagem_afastamento")), float(valor("formas_cotagem_passo")))
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Cotar automaticamente: {recusa}", 6000)
+            return False
+        if dif.vazia:
+            self.statusBar().showMessage("Cotar automaticamente: as cotas já estão em dia", 5000)
+            return True
+        ok = self._executar_dominio(dif)
+        if ok:
+            n = sum(1 for x in dif.criados if x.tipo == "DesenhoPlanta")
+            self.statusBar().showMessage(f"Cotar automaticamente: {n} cota(s) nova(s), {len(dif.apagados)} "
+                                         "refeita(s) ou retirada(s); Ctrl+Z desfaz", 6000)
+        return ok
+
     def perguntar_furo(self, furo, viga):
         """Janela "Dados de furos em vigas" (gancho dos testes); cancelada: None."""
         from estructo_ui.janelas.furo_viga import JanelaFuroViga

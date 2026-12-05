@@ -343,11 +343,27 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
     if figuras is None:
         from estructo.planta import figuras_da_planta
         figuras = figuras_da_planta(edificio, pavimento.id)
+    from estructo.geometria.poligonos import centroide
     for f in figuras:
         if f.tipo == "Pilar" and f.camada == "ativo" and f.contornos:
             n = len(f.contornos[0])
             for k, q in enumerate(f.contornos[0]):
                 mapa[f"{f.elemento_id}|n{n}v{k}"] = (float(q[0]), float(q[1]))
+            # G.17a (05/12/2026): o centro da seção, para a cadeia entre os eixos dos pilares
+            try:
+                c = centroide(f.contornos[0])
+            except ValueError:                        # seção sem área (a validação acusa)
+                continue
+            mapa[f"{f.elemento_id}|n{n}c"] = (float(c[0]), float(c[1]))
+    for ab in getattr(pavimento, "aberturas", None) or ():   # G.17b: vértices das aberturas (shafts e furos)
+        n = len(ab.contorno)
+        for k, q in enumerate(ab.contorno):
+            mapa[f"{ab.id}|n{n}a{k}"] = (float(q[0]), float(q[1]))
+    for laje in pavimento.lajes:                         # G.17b: vértices dos furos das lajes ("<id>|n<N>h<j>v<k>")
+        for j, furo in enumerate(getattr(laje, "furos", None) or ()):
+            n = len(furo)
+            for k, q in enumerate(furo):
+                mapa[f"{laje.id}|n{n}h{j}v{k}"] = (float(q[0]), float(q[1]))
     for viga in pavimento.vigas:
         v = pt.ler(viga, pavimento.id, 1)
         pontos = [(float(x), float(y)) for x, y in v.pontos]

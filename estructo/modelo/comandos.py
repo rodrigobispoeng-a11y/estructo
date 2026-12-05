@@ -52,8 +52,9 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
           "VistaFolha": "vistas_folha",       # P.7a: vistas dos documentos nas folhas
-          "GrupoTitulosPlanta": "grupos_titulos"}   # G.18: títulos replicados em todas as plantas
-DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta")   # tipos guardados no edifício, não no pavimento
+          "GrupoTitulosPlanta": "grupos_titulos",   # G.18: títulos replicados em todas as plantas
+          "CotagemPlanta": "cotagens"}              # G.17c: registro da cotagem automática por planta
+DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -647,7 +648,8 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 
 # Pedido de 11/11/2026 19h20: no modo fôrmas (Ctrl+P), a edição de anotação é livre; só a modelagem fica restrita.
 TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, linhas, símbolos, legendas; eixos de locação
-                            "DocumentoDesenho", "VistaFolha"})  # P.7c: documentos e folhas são documentação
+                            "DocumentoDesenho", "VistaFolha",   # P.7c: documentos e folhas são documentação
+                            "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
                              "deslocamento_titulo_nascimento",        # 21/11/2026 23h37
                              "deslocamento_texto", "angulo_texto",    # títulos dos elementos e texto do furo
@@ -2135,8 +2137,10 @@ class Historico:
         try:
             antes = _erros(self.projeto, docs)
             aplicar(edificio, dif)
+            from estructo.desenho.cotagem_automatica import completar_diferenca as completar_cotas
             from estructo.modelo.titulos_planta import completar_diferenca
             completa = completar_diferenca(edificio, dif)   # G.18: o grupo acompanha a instância (mesma diferença)
+            completa = completar_cotas(edificio, completa)  # G.17c: cota automática editada trava; apagada fica lembrada
             for e in completa.alterados:                    # J.22: o estado de antes do que a propagação mexeu
                 if e.id not in estado_antes:
                     estado_antes[e.id] = {f.name: copy.deepcopy(getattr(e.antes, f.name)) for f in fields(e.antes)

@@ -89,7 +89,8 @@ def test_menu_do_botao_direito(aba, qtbot):
     v = vista.vistas()[0]
     assert vista.selecionada == v.id
     acoes = {a.text(): a for a in menu.actions() if a.text()}
-    assert list(acoes) == ["Abrir no editor", "Mover", "Copiar", "Excluir"]
+    # 04/12/2026: o desenho de armadura aceita a chamada de detalhe ampliado
+    assert list(acoes) == ["Abrir no editor", "Criar chamada de detalhe", "Mover", "Copiar", "Excluir"]
     with qtbot.waitSignal(vista.abrirDocumento) as sinal:
         acoes["Abrir no editor"].trigger()
     assert sinal.args == [aba.s1.id]
@@ -100,7 +101,7 @@ def test_menu_do_botao_direito(aba, qtbot):
     assert vista.colocar(QPointF(145.0, 524.0)) and not vista.movendo()
     assert vista.vistas()[0].posicao == pytest.approx((135.0, 504.0))
     # Copiar: a original fica, a cópia entra deslocada e escolhida
-    vista.menu_da_vista(QPointF(145.0, 524.0)).actions()[3].trigger()     # Copiar
+    vista.menu_da_vista(QPointF(145.0, 524.0)).actions()[5].trigger()     # Copiar (após a chamada de detalhe e o separador)
     assert vista.colocar(QPointF(245.0, 524.0))
     posicoes = sorted(x.posicao for x in vista.vistas())
     assert posicoes == [pytest.approx((135.0, 504.0)), pytest.approx((235.0, 504.0))]

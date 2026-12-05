@@ -2814,7 +2814,9 @@ antes/depois para o ok visual.
 - [x] CD.2b Tag inteligente comum a todos os editores (pedido de 05/12/2026 03h08 UTC): no modelador (aba Desenho ›
   Chamadas, pilar/viga/laje do pavimento) e na vista 3D (a tag do sólido sugere a descrição do elemento); viga e laje
   com a dimensão na 2ª linha (03h09)
-- [ ] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto)
+- [x] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto): o editor troca o
+  retângulo do limite pela mesma linha da folha (`chamada_detalhe.contorno_de_interrupcao`), cinza médio, sem seleção;
+  some com o nível do limite; sem o original no projeto volta o retângulo (05/12/2026)
 - [ ] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)

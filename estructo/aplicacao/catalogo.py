@@ -1351,7 +1351,9 @@ def _processamentos_validos(projeto, edificio) -> dict:
            "«Detalhar elementos»: gera ou refaz os detalhes de armação dos tipos pedidos (pilares, blocos, sapatas, "
            "escadas, vigas, lajes, punção, muros, cortinas), com a armação do último `processar` desta sessão quando o "
            "modelo não mudou depois dele (senão, a de partida). Detalhe editado ou verificado não é sobrescrito; "
-           "detalhe que está em folha emitida não é refeito pela IA, fica marcado como desatualizado (D-871).",
+           "detalhe que está em folha emitida não é refeito pela IA, fica marcado como desatualizado (D-871). Detalhe "
+           "com armadura do TQS cuja fôrma mudou depois da importação não é refeito nem criado: fica marcado (T.9); "
+           "veja manter_armadura_tqs.",
            desfaz=True)
 def detalhar_elementos(edificio, tipos: list[str] | None = None):
     from estructo.aplicacoes import detalhar as dt
@@ -1367,6 +1369,24 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
     if res.refeitos_emitidos:                       # D-871: a IA não refaz detalhe de folha emitida
         res = dt.sem_refazer(res, list(res.refeitos_emitidos))
     return res.diferenca
+
+
+@registrar("manter_armadura_tqs", MODELAGEM,
+           "T.9: confirma que a armadura importada do TQS dos detalhes vale na fôrma nova (a fôrma mudou depois da "
+           "importação): grava a fôrma de agora e tira a marca de desatualizado; o próximo detalhar_elementos põe a "
+           "armadura do TQS na fôrma nova. Só detalhes que existem; o detalhe novo com a fôrma alterada (apagado ou "
+           "grupo de iguais que se dividiu) não é criado pelo detalhar_elementos e só se confirma na tela, como as "
+           "plantas de armação de lajes.", desfaz=True)
+def manter_armadura_tqs(edificio, documento_ids: list[str]):
+    from estructo.modelo.comandos import ComandoRecusado
+    from estructo.tqs import forma_importada as fi
+    faltam = sorted(set(documento_ids or []) - {d.id for d in edificio.documentos})
+    if faltam:
+        raise ComandoRecusado(f"detalhes que não existem: {', '.join(faltam)} (os pendentes se confirmam na tela)")
+    dif, lajes = fi.confirmar(edificio, list(documento_ids or []))
+    if lajes:
+        raise ComandoRecusado("armação de lajes do TQS: confirme a fôrma nova na tela (Detalhar elementos)")
+    return dif
 
 
 # --- M.4b: emitir folhas (D-872) ----------------------------------------------------------------------------------

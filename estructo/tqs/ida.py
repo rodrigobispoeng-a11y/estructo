@@ -235,10 +235,12 @@ def _retangular(contorno) -> bool:
     return abs(abs(pg.area_assinada(list(contorno))) - (x1 - x0) * (y1 - y0)) <= TOL_RETANGULO * max(x1 - x0, y1 - y0)
 
 
-def _pilares_no_local(edificio, ids, origem, angulo: float):
+def _pilares_no_local(edificio, ids, origem, angulo: float, avisos: list[str] | None = None, rotulo: str = ""):
     """Nomes, caixa (no sistema local do elemento) e seção do «pilar» da fundação no TQS dos pilares que nascem nele, no
-    lance mais baixo. Seção: com um pilar só, a dele (circular «C» pelo diâmetro, retangular «R» por b, h e o ângulo
-    do pilar; outras formas pela caixa); com vários, a caixa no ângulo do elemento (pilar fictício)."""
+    lance mais baixo. O `FoundationData` não tem ângulo: a sapata ou o bloco gira com a seção do «pilar» da fundação,
+    então o ângulo da seção é sempre o do elemento. Seção: a caixa dos pilares no sistema local (exata para um pilar
+    retangular alinhado com o elemento a menos de 90°); pilar circular só sai circular com o elemento a 0° (o TQS não
+    gira seção circular); os demais casos saem pela caixa, com aviso (D-1116)."""
     por_id = {p.id: p for p in edificio.pilares}
     pils, pts = [], []
     for i in ids:
@@ -250,13 +252,23 @@ def _pilares_no_local(edificio, ids, origem, angulo: float):
     if not pts:
         return [], None, None
     caixa = _caixa(pts)
-    secao = ("R", _cm(caixa[2] - caixa[0]), _cm(caixa[3] - caixa[1]), round(math.degrees(angulo), 6))
-    if len(pils) == 1 and not pils[0].lances[0].poligono and not pils[0].inclinado:
+    graus = round(math.degrees(angulo), 6)
+    secao = ("R", _cm(caixa[2] - caixa[0]), _cm(caixa[3] - caixa[1]), graus)
+    if len(pils) == 1:
         pil, lc = pils[0], pils[0].lances[0]
-        if pil.forma == "Circular":
-            secao = ("C", _cm(lc.b), _cm(lc.b), 0.0)
-        elif pil.forma == "Retangular":
-            secao = ("R", _cm(lc.b), _cm(lc.h), round(math.degrees(pil.angulo), 6))
+        simples = not lc.poligono and not pil.inclinado
+        if simples and pil.forma == "Circular":
+            if abs(math.sin(angulo)) < 1e-9 and math.cos(angulo) > 0:
+                secao = ("C", _cm(lc.b), _cm(lc.b), 0.0)
+            else:
+                secao = ("R", _cm(lc.b), _cm(lc.b), graus)
+                if avisos is not None:
+                    avisos.append(f"{rotulo}: pilar {pil.nome} circular vai como quadrado {_cm(lc.b):g} × "
+                                  f"{_cm(lc.b):g} no «pilar» da fundação, para a fundação girar {graus:g}° (D-1116)")
+        elif not (simples and pil.forma == "Retangular" and abs(math.sin(2 * (pil.angulo - angulo))) < 1e-9):
+            if avisos is not None:
+                avisos.append(f"{rotulo}: pilar {pil.nome} não alinhado com o elemento vai pela caixa "
+                              f"{secao[1]:g} × {secao[2]:g} no «pilar» da fundação (D-1116)")
     return [p.nome for p in pils], caixa, secao
 
 
@@ -264,8 +276,8 @@ def _so_no_estructo(pav, el, campos: dict[str, Any], avisos: list[str]) -> None:
     """Aviso dos dados próprios do elemento que o TQS não guarda por fundação (ficam só no Estructo)."""
     ficam = [nome for nome, valor in campos.items() if valor not in (None, {}, [], "")]
     if ficam:
-        avisos.append(f"{pav.nome}, {el}: {', '.join(ficam)} ficam só no Estructo (o TQS usa os critérios "
-                      "gerais das fundações)")
+        avisos.append(f"{pav.nome}, {el}: {', '.join(ficam)} {'ficam' if len(ficam) > 1 else 'fica'} só no Estructo "
+                      "(o TQS usa os critérios gerais das fundações)")
 
 
 def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
@@ -283,7 +295,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             avisos.append(f"{pav.nome}, sapata {s.nome}: base não retangular fica fora da ida (o TQS só lança base "
                           "retangular)")
             continue
-        nomes, caixa, secao = _pilares_no_local(edificio, s.pilares, s.origem, s.angulo)
+        nomes, caixa, secao = _pilares_no_local(edificio, s.pilares, s.origem, s.angulo, avisos,
+                                                f"{pav.nome}, sapata {s.nome}")
         if caixa is None:
             avisos.append(f"{pav.nome}, sapata {s.nome}: sem a seção dos pilares; fica fora da ida")
             continue
@@ -312,7 +325,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
             continue
-        nomes, caixa, secao = _pilares_no_local(edificio, b.pilares, b.origem, b.angulo)
+        nomes, caixa, secao = _pilares_no_local(edificio, b.pilares, b.origem, b.angulo, avisos,
+                                                f"{pav.nome}, bloco {b.nome}")
         if caixa is None or len(b.contorno) < 3:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem a seção dos pilares ou sem contorno; fica fora da ida")
             continue
@@ -323,6 +337,10 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         if not _retangular(b.contorno):
             avisos.append(f"{pav.nome}, bloco {b.nome}: contorno não retangular vai pela caixa envolvente "
                           f"{_cm(bx1 - bx0):g} × {_cm(by1 - by0):g} cm (D-1117)")
+        desloc = math.hypot(pil_c[0] - blo_c[0], pil_c[1] - blo_c[1])
+        if desloc > TOL_CENTRO:
+            avisos.append(f"{pav.nome}, bloco {b.nome}: contorno com o centro a {_cm(desloc):g} cm do centro dos "
+                          "pilares; o TQS centra a caixa do bloco no pilar (D-1117)")
         # o TQS põe o pilar no centro do estaqueamento do formato dele: o que importa é o centro das estacas
         cg = (sum(e.x for e in b.estacas) / len(b.estacas), sum(e.y for e in b.estacas) / len(b.estacas))
         dist = math.hypot(pil_c[0] - cg[0], pil_c[1] - cg[1])
@@ -680,6 +698,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
     for p in pilares:
         if p["nome"] in em_fundacao and p["nasce_em"] != APOIOS_PILAR[3]:
+            if p["nasce_em"] != APOIOS_PILAR[0]:
+                avisos.append(f"{p['nome']}: nasce em «{p['nasce_em']}» no Estructo, mas está sobre fundação; vai "
+                              "nascendo na fundação")
             p["nasce_em"] = APOIOS_PILAR[3]
     return {"formato": FORMATO, "versao": VERSAO, "unidades": dict(UNIDADES),
             "edificio": {"nome": edificio.nome, "modelo_estrutural": edificio.modelo_estrutural,

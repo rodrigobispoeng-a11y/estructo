@@ -76,7 +76,8 @@ def test_bloco_vai_com_caixa_estacas_e_distancia_a_face():
     assert b["dim"] == [pytest.approx(160.0), pytest.approx(60.0)]
     assert (b["estacas"], b["diametro"], b["embutimento"], b["comprimento"]) == (2, 30.0, 5.0, 800.0)
     assert b["espacamento"] == [pytest.approx(90.0), 0.0]
-    assert b["secao"] == ["C", 30.0, 30.0, 0.0]
+    # bloco girado 90° sob pilar circular: o TQS não gira seção circular → quadrado 30 × 30 a 90°, com aviso
+    assert b["secao"] == ["R", 30.0, 30.0, pytest.approx(90.0)]
     assert b["face"] == pytest.approx(30.0)
     assert b["altura"] == 60.0
 
@@ -116,7 +117,7 @@ def test_plano_leva_os_dados_do_foundationdata_depois_dos_pilares():
                            "footingTopYDim": pytest.approx(50.0), "footingTopXExc": pytest.approx(10.0),
                            "footingTopYExc": pytest.approx(0.0), "footingHeight": 50.0, "footingXBaseBoard": 25.0,
                            "footingYBaseBoard": 25.0}
-    assert b[5] == ("C", 30.0, 30.0, 0.0)                 # P2 circular vai circular
+    assert b[5] == ("R", 30.0, 30.0, pytest.approx(90.0))  # P2 circular sob bloco girado: quadrado no ângulo do bloco
     dados = dict(b[9])
     assert (dados["pileCapPiles"], dados["pileCapDiameter"], dados["pileCapPileHeight"]) == (2, 30.0, 800.0)
     assert dados["pileCapPileXDist"] == pytest.approx(90.0) and dados["pileCapPileFaceDist"] == pytest.approx(30.0)
@@ -190,21 +191,31 @@ def test_bloco_de_uma_estaca_e_dados_que_ficam_so_no_estructo():
     b = d["plantas"][0]["fundacoes"][1]
     assert (b["estacas"], b["espacamento"], b["face"], b["comprimento"]) == (1, [0.0, 0.0], 35.0, 0.0)
     assert any("bloco B1: comprimento das estacas não informado" in a for a in d["avisos"])
-    assert any("bloco B1: fck C40 ficam só no Estructo" in a for a in d["avisos"])
-    assert any("sapata S1: tensão admissível ficam só no Estructo" in a for a in d["avisos"])
+    assert any("bloco B1: fck C40 fica só no Estructo" in a for a in d["avisos"])
+    assert any("sapata S1: tensão admissível fica só no Estructo" in a for a in d["avisos"])
     ops, _ = mt.plano(d)
     assert dict(next(op for op in ops if op[0] == "fundacao" and op[2] == "B1")[9])["pileCapPileHeight"] == 0.0
 
 
 def test_sapata_girada_e_associada():
-    """S1 girada de 90° sob o P1 (20 × 40, ângulo 0): no sistema local o pilar fica 40 × 20, topo 50 × 30; a seção do
-    «pilar» da fundação continua a do P1 (20 × 40 a 0°). Associada S9 com P1 e P2: pilar fictício na envoltória."""
+    """S1 girada de 90° sob o P1 (20 × 40, ângulo 0): no sistema local o pilar fica 40 × 20, topo 50 × 30. O
+    `FoundationData` não tem ângulo; a fundação gira com a seção do «pilar» dela, então a seção vai 40 × 20 a 90° (o
+    mesmo retângulo do P1 em planta) e a base e o topo ficam no sistema da sapata. Associada S9 com P1 e P2: pilar
+    fictício na envoltória. Bloco a 0° sob pilar circular: seção circular."""
     e = _edificio()
     s1 = e.pavimentos[0].sapatas[0]
     s1.angulo, s1.origem = math.pi / 2, (1.10, 2.20)
     d = ida.pacote(e)
     s = d["plantas"][0]["fundacoes"][0]
-    assert s["topo"] == [pytest.approx(50.0), pytest.approx(30.0)] and s["secao"] == ["R", 20.0, 40.0, 0.0]
+    assert s["topo"] == [pytest.approx(50.0), pytest.approx(30.0)]
+    assert s["secao"] == ["R", pytest.approx(40.0), pytest.approx(20.0), pytest.approx(90.0)]
+    assert not [a for a in d["avisos"] if "sapata S1: pilar" in a]          # retangular alinhado a 90°: sem aviso
+    e.pavimentos[0].blocos[0].angulo = 0.0
+    e.pavimentos[0].blocos[0].contorno = [(-0.30, -0.80), (0.30, -0.80), (0.30, 0.80), (-0.30, 0.80)]
+    assert ida.pacote(e)["plantas"][0]["fundacoes"][1]["secao"] == ["C", 30.0, 30.0, 0.0]
+    e.pilares[0].angulo = math.radians(30.0)
+    assert any("sapata S1: pilar P1 não alinhado" in a for a in ida.pacote(e)["avisos"])
+    e.pilares[0].angulo = 0.0
     assert s["centro"] == [pytest.approx(110.0), pytest.approx(220.0)]
     e.pavimentos[0].sapatas.append(Sapata("S9", tipo="Associada", origem=(3.0, 1.0),
                                           contorno=[(-3, -2), (3, -2), (3, 2), (-3, 2)], pilares=[p.id for p in e.pilares]))
@@ -214,3 +225,25 @@ def test_sapata_girada_e_associada():
     assert any("sapata S9: associada vai com um pilar fictício" in a for a in d["avisos"])
     ops, _ = mt.plano(d)
     assert next(op for op in ops if op[0] == "fundacao" and op[2] == "S9")[6] == 1
+
+
+def test_contorno_do_bloco_fora_do_centro_do_pilar_e_avisado():
+    e = _edificio()
+    b1 = e.pavimentos[0].blocos[0]
+    b1.contorno = [(x, y + 0.10) for x, y in b1.contorno]
+    assert any("bloco B1: contorno com o centro a 10 cm" in a for a in ida.pacote(e)["avisos"])
+
+
+def test_pilar_sobre_fundacao_marcado_em_viga_e_avisado():
+    e = _edificio()
+    e.pilares[0].nasce_em = "Viga"
+    d = ida.pacote(e)
+    assert any("P1: nasce em «Viga»" in a for a in d["avisos"])
+    assert d["pilares"][0]["nasce_em"] == "Pilar, sapata, bloco, tubulão ou cortina"
+
+
+def test_raiz_dos_edificios_absoluta():
+    m = mt.Montador(SimpleNamespace(BuildingRoot=lambda: ""), None, log=lambda s: None)
+    assert m.raiz() == mt.Montador.RAIZ_PADRAO
+    m = mt.Montador(SimpleNamespace(BuildingRoot=lambda: "relativa"), None, log=lambda s: None)
+    assert m.raiz().is_absolute() and m.raiz().name == "relativa"

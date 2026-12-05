@@ -20,3 +20,8 @@ Revisor, 1ª rodada (reprovado) e correções: o pilar sobre sapata ou bloco pas
 «pilar» da fundação = a do pilar quando é um só (circular vai circular); bloco inserido no centro dos pilares com aviso
 se não coincide com o centro das estacas; comprimento sempre gravado; avisos dos dados que ficam só no Estructo;
 testes de bloco de 3 e de 1 estaca, sapata girada e associada.
+
+Revisor, 2ª rodada (reprovado): a seção do «pilar» da fundação tinha passado a levar o ângulo do pilar e não o do
+elemento (o `FoundationData` não tem ângulo; a fundação gira com essa seção). Corrigido: ângulo sempre o do elemento,
+circular só com o elemento a 0°, pilar não alinhado pela envoltória com aviso; avisos do contorno do bloco fora do
+centro do pilar e do pilar marcado «Viga»/«Laje» sobre fundação; testes do `columnSoilCover` e da raiz absoluta.

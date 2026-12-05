@@ -199,6 +199,7 @@ def test_montador_materiais_e_cobrimentos():
     assert ("ed.covers.slabLowerCover", "=", 3.0) in log and ("ed.covers.slabUpperCover", "=", 3.0) in log
     assert ("ed.covers.beamCover", "=", 4.0) in log and ("ed.covers.columnCover", "=", 4.0) in log
     assert ("ed.covers.foundationCover", "=", 4.0) in log
+    assert ("ed.covers.columnSoilCover", "=", 4.5) in log                   # pilar junto à fundação (rodada PB.1)
 
 
 def test_montador_zera_os_casos_de_grelha_entre_elementos():

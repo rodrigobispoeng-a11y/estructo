@@ -172,6 +172,7 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono",
                                    "Adicionar à faixa", "Duplicar ferro",  # 23/11/2026 12h35 e 12h58
                                    # do modelador no editor e a cota da ponta do ferro de laje (24/11/2026, D-516)
-                                   "Estender", "Detalhe típico", "Cotar ponta do ferro"}
+                                   "Estender", "Detalhe típico", "Cotar ponta do ferro",
+                                   "Tag inteligente"}                  # CD.2, 04/12/2026
     with pytest.raises(KeyError):
         fd.nova("Spline")

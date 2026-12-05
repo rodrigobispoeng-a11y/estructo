@@ -363,7 +363,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                       _p("desenho.nota", "Nota", "nota",
                                          palavras=("NT", "caixa de texto", "observação", "lembrete")),
                                       _p("desenho.titulo_planta", "Título da planta", "titulo_planta",
-                                         palavras=("TP", "título", "escala", "nome da planta")))),
+                                         palavras=("TP", "título", "escala", "nome da planta")),
+                                      # G.16 (05/12/2026): o título de fôrma padrão em todas as plantas
+                                      _p("desenho.titulo_automatico", "Título automático", "titulo_automatico",
+                                         palavras=("TA", "título", "todos os pavimentos", "fôrmas")))),
             # pedidos de 11/11/2026 00h28 a 00h32: cotas na lista suspensa da Cota linear; paramétrica e estilo
             GrupoRibbon("Cotas", (_g("desenho.cota_linear", "Cota linear", "cota_linear",
                                      palavras=("CL", "dimension", "dim", "horizontal", "vertical", "cotagem")),
@@ -382,7 +385,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("desenho.cota_parametrica", "Cota paramétrica", "cota_parametrica",
                                      palavras=("associativa", "amarrada", "vértice", "cotagem")),
                                   _p("desenho.estilo_cota", "Estilo de cota", "estilo_cota",
-                                     palavras=("dimension style", "texto da cota", "seta", "tick", "precisão")))),
+                                     palavras=("dimension style", "texto da cota", "seta", "tick", "precisão")),
+                                  # G.17 (05/12/2026): cotagem automática da planta de fôrmas
+                                  _p("desenho.cotar_automaticamente", "Cotar automaticamente", "cotar_automaticamente",
+                                     palavras=("CTA", "cotagem automática", "eixos", "acumulada", "fôrmas")))),
             # pedidos de 10/11/2026 05h00 e 05h01
             GrupoRibbon("Chamadas", (_p("desenho.chamada", "Texto com chamada", "chamada",
                                         palavras=("TC", "leader", "seta", "multilinha", "linha de chamada")),

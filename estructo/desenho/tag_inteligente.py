@@ -50,9 +50,22 @@ class Reconhecido:
 
 
 # --- descrição dos elementos -----------------------------------------------------------------------------------------
+DUAS_LINHAS = ("Viga", "Laje")      # pedido de 05/12/2026 03h09 UTC: a dimensão da viga e da laje na 2ª linha
+
+
 def descricao_da_figura(f) -> str:
-    """«P1 20/40»: o título e a dimensão da figura da planta (sem dimensão, só o título)."""
-    return " ".join(t for t in (str(f.titulo or f.nome or "").strip(), str(f.dimensao or "").strip()) if t)
+    """«P1 20/40»: o título e a dimensão da figura da planta (sem dimensão, só o título); na viga e na laje a dimensão
+    vai para a 2ª linha, «V2» / «15/50» e «L1» / «h=12» (pedido do Eng. Rodrigo de 05/12/2026 03h09 UTC)."""
+    partes = [t for t in (str(f.titulo or f.nome or "").strip(), str(f.dimensao or "").strip()) if t]
+    return ("\n" if f.tipo in DUAS_LINHAS else " ").join(partes)
+
+
+def descricao_do_solido(edificio, ident: str) -> str | None:
+    """A descrição do elemento do sólido 3D clicado (id «<elemento>:<pavimento>:…», `geometria.solidos.Prisma`), numa
+    linha (a tag da vista 3D é de uma linha); None quando o id não é de um elemento da planta."""
+    partes = str(ident or "").split(":")
+    d = descricao_do_elemento(edificio, partes[0], partes[1] if len(partes) > 1 else "")
+    return d[1].replace("\n", " ") if d is not None else None
 
 
 def _figuras(edificio, pavimento_id: str) -> list:

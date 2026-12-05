@@ -5,9 +5,10 @@ Oráculos à mão:
 - modelo `test_elementos_fisicos._modelo` (pavimento Tipo): P1 no ponto (0; 0), seção do lance 20 × 40 cm, que a planta
   escreve «20/40»; V1 de (0; 0) a (6; 0), seção padrão 14 × 40 cm, «14/40»; L1 com o contorno em L de (0; 0) a (6; 6),
   h = 12 cm, «h=12», e um furo quadrado de (1; 1) a (2; 2).
-  · (0; 0) cai no P1 e no começo da V1 e da L1: vale o de cima, o pilar → «P1 20/40»;
-  · (1,5; 0) cai no eixo da V1, a 1,5 m do P1 (a seção dele tem no máximo 0,4 m) → «V1 14/40»;
-  · (2,5; 2,5) cai na L1, fora do furo → «L1 h=12»; (1,5; 1,5) cai no furo → nada; (10; 10) fora de tudo → nada.
+  · (0; 0) cai no P1 e no começo da V1 e da L1: vale o de cima, o pilar → «P1 20/40» (pilar numa linha);
+  · (1,5; 0) cai no eixo da V1, a 1,5 m do P1 (a seção dele tem no máximo 0,4 m) → «V1» / «14/40» (viga e laje com
+    a dimensão na 2ª linha, pedido de 05/12/2026 03h09 UTC);
+  · (2,5; 2,5) cai na L1, fora do furo → «L1» / «h=12»; (1,5; 1,5) cai no furo → nada; (10; 10) fora de tudo → nada.
 - ferro N1 reto de (0,5; 0,5) a (3,5; 0,5), ø 10, 2 barras, desenho 1:50: o clique aceita até 3 mm de papel
   = 0,15 m do eixo; (2,0; 0,52) está a 0,02 m → N1, com a ponta da seta no eixo, (2,0; 0,5); a chamada do escritório
   é «quantidade N marca ø bitola C=comprimento»: 2 barras, 3,00 m = 300 cm → «2 N1 ø 10 C=300».
@@ -68,8 +69,8 @@ def _projeto(doc, edificio=None):
     return ed, hist, ed.vistas_folha[0]
 
 
-@pytest.mark.parametrize("ponto, tipo, texto", [((0.0, 0.0), "Pilar", "P1 20/40"), ((1.5, 0.0), "Viga", "V1 14/40"),
-                                                ((2.5, 2.5), "Laje", "L1 h=12")])
+@pytest.mark.parametrize("ponto, tipo, texto", [((0.0, 0.0), "Pilar", "P1 20/40"), ((1.5, 0.0), "Viga", "V1\n14/40"),
+                                                ((2.5, 2.5), "Laje", "L1\nh=12")])
 def test_planta_reconhece_pilar_viga_e_laje(ponto, tipo, texto):
     e, tipo_pav = _modelo()
     r = ti.reconhecer(_planta(tipo_pav.id), ponto, e)
@@ -108,7 +109,7 @@ def test_ampliado_da_planta_acha_o_elemento():
     ed, hist, v = _projeto(planta, e)
     hist.executar(ch.criar_chamada(ed, v.id, (-0.5, -0.5, 2.0, 1.0)))
     amp = ed.documentos[-1]
-    assert ti.reconhecer(amp, (1.5, 0.0), ed).texto == "V1 14/40"
+    assert ti.reconhecer(amp, (1.5, 0.0), ed).texto == "V1\n14/40"
     assert ti.reconhecer(amp, (0.0, 0.0), ed).texto == "P1 20/40"
     assert ti.reconhecer(amp, (2.5, 2.5), ed) is None              # L1 existe ali, mas fora da região
 
@@ -120,7 +121,7 @@ def test_detalhe_do_elemento_pelo_traco():
     doc.pavimento_id = tipo_pav.id
     doc.posicao_modelo = {"elementos": [{"id": v1.id, "x": 3.0, "y": 0.0, "angulo": 0.0, "z": 0.0}]}
     r = ti.reconhecer(doc, (4.0, 0.3), e)                          # no traço da forma (lado x = 4)
-    assert (r.tipo, r.texto, r.elemento_id) == ("Viga", "V1 14/40", v1.id)
+    assert (r.tipo, r.texto, r.elemento_id) == ("Viga", "V1\n14/40", v1.id)
     assert ti.reconhecer(doc, (2.0, 0.8), e) is None               # no meio, sem traço nem ferro perto
     assert ti.reconhecer(doc, (2.0, 0.52), e).tipo == "Ferro"      # o ferro vem antes do elemento
 
@@ -139,7 +140,7 @@ def test_ferramenta_dois_cliques_cria_a_chamada():
     dif = f.clicar(doc, [], (2.5, -1.0))
     assert f.terminou
     tag = dif.criados[0].objeto.anotacao
-    assert tag.tipo == "Chamada" and tag.texto == "V1 14/40"
+    assert tag.tipo == "Chamada" and tag.texto == "V1\n14/40"
     assert tag.pontos == [pytest.approx((1.5, 0.0)), pytest.approx((2.5, -1.0))]
 
 
@@ -177,10 +178,11 @@ def test_quebra_de_linha_no_duplo_clique():
     o = f.clicar(doc, [], (2.5, -1.0)).criados[0].objeto
     doc.objetos.append(o)
     assert o.anotacao.estilo == "tag"
-    dif = quebrar_tag_no_ponto(doc, o.id, (2.7, -1.0))
-    assert dif.alterados[0].depois.anotacao.texto == "V1\n14/40"
+    assert o.anotacao.texto == "V1\n14/40"           # viga: a dimensão já sai na 2ª linha (05/12 03h09)
+    dif = quebrar_tag_no_ponto(doc, o.id, (2.7, -1.1))  # duplo clique na 2ª linha: junta
+    assert dif.alterados[0].depois.anotacao.texto == "V1 14/40"
     o.anotacao = dif.alterados[0].depois.anotacao
-    assert quebrar_tag_no_ponto(doc, o.id, (2.7, -1.1)).alterados[0].depois.anotacao.texto == "V1 14/40"
+    assert quebrar_tag_no_ponto(doc, o.id, (2.7, -1.0)).alterados[0].depois.anotacao.texto == "V1\n14/40"
 
 
 @pytest.mark.parametrize("onde, alinhar, x_texto", [((2.5, -1.0), "esquerda", 2.5 + (2.0 + 1.0) * 0.05),
@@ -202,3 +204,28 @@ def test_texto_alinhado_pelo_lado_da_chamada(onde, alinhar, x_texto):
     assert [t for t, _p, _a in linhas] == ["V1", "14/40"]
     assert {a for _t, _p, a in linhas} == {alinhar}
     assert [p[0] for _t, p, _a in linhas] == [pytest.approx(x_texto)] * 2
+
+
+def test_tag_da_vista_3d_pelo_solido():
+    """3D (comum a todos os editores, 05/12/2026): o sólido «<elemento>:<pavimento>:…» dá a descrição numa linha."""
+    e, tipo_pav = _modelo()
+    v1 = next(x for x in tipo_pav.vigas if x.nome == "V1")
+    assert ti.descricao_do_solido(e, f"{v1.id}:{tipo_pav.id}:0:0") == "V1 14/40"
+    assert ti.descricao_do_solido(e, "barra-solta") is None
+
+
+def test_modelador_tem_a_tag_inteligente(qtbot):
+    """Modelador: «Tag inteligente» na aba Desenho; o 1º clique no pilar, o 2º onde vai o texto; grava um texto com
+    chamada de estilo «tag» com a descrição do pilar e a ponta no ponto clicado."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    p = next(x for x in ed.pilares if ti.elemento_na_planta(ed, tipo.id, (x.x, x.y)) is not None
+             and ti.elemento_na_planta(ed, tipo.id, (x.x, x.y)).tipo == "Pilar")
+    janela.registro.executar("desenho.tag_inteligente")
+    planta.ponto_escolhido((p.x, p.y))
+    planta.ponto_escolhido((p.x + 1.0, p.y + 1.0))
+    d = tipo.desenhos[-1]
+    assert (d.tipo, d.estilo) == ("Chamada", "tag") and d.texto.startswith(p.nome + " ")
+    assert d.pontos[0] == pytest.approx((p.x, p.y)) and d.pontos[1] == pytest.approx((p.x + 1.0, p.y + 1.0))
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

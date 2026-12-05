@@ -141,6 +141,32 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     return trechos
 
 
+def fundacao(planta: str, fu: dict) -> tuple:
+    """PB.2: op («fundacao», planta, nome, tipo, centro, ângulo, (b, h) da envoltória dos pilares, pilar fictício (1 com
+    mais de um pilar), DFS, dados) com os dados do `FoundationData` do TQS (cm) como pares ordenados (nome, valor):
+    sapata = base, topo, excentricidade do topo, altura e rodapé, e o colarinho (folga); bloco = caixa, altura, estacas
+    (número, diâmetro, embutimento, espaçamento, distância à face, comprimento), dimensões fornecidas (modo 0) e
+    formato 0 (A; hipótese D-1117)."""
+    if fu["tipo"] == "sapata":
+        (bx, by), (tx, ty), (ex, ey) = fu["base"], fu["topo"], fu["excentricidade"]
+        dados = (("footingXDim", bx), ("footingYDim", by), ("footingTopXDim", tx), ("footingTopYDim", ty),
+                 ("footingTopXExc", ex), ("footingTopYExc", ey), ("footingHeight", fu["altura"]),
+                 ("footingXBaseBoard", fu["rodape"]), ("footingYBaseBoard", fu["rodape"]))
+        colar = fu["folga"]
+    else:
+        (dx, dy), (sx, sy) = fu["dim"], fu["espacamento"]
+        dados = (("pileCapDistMode", 0), ("pileCapFormat", 0), ("pileCapPiles", int(fu["estacas"])),
+                 ("pileCapX", dx), ("pileCapY", dy), ("pileCapHeight", fu["altura"]),
+                 ("pileCapDiameter", fu["diametro"]), ("pileCapHeightW", fu["embutimento"]),
+                 ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx), ("pileCapPileYDist", sy))
+        if fu.get("comprimento"):
+            dados += (("pileCapPileHeight", fu["comprimento"]),)
+        colar = None
+    fict = 1 if len(fu.get("pilares", ())) > 1 else 0
+    return ("fundacao", planta, fu["nome"], fu["tipo"], tuple(fu["centro"]), fu["angulo"], tuple(fu["pilar"]), fict,
+            fu["dfs"], colar, dados)
+
+
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
 # fundação, 3 laje)
 NASCE_TQS = {"Vinculado no solo": "COLUMNSTART_NASCEDIRT", "Viga": "COLUMNSTART_NASCEVIGA",
@@ -282,6 +308,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
                         pil.get("nasce_em", "")))
+    # PB.2: fundações depois dos pilares (o número dos pilares fica com eles; a fundação vai só com o título)
+    for p in dados["plantas"]:
+        for fu in p.get("fundacoes", ()):
+            ops.append(fundacao(p["nome"], fu))
     for p in dados["plantas"]:
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
@@ -606,6 +636,38 @@ class Montador:
         geo.sectionH1 = h
         geo.sectionAngle = 0.0 if sec == "C" else ang
 
+    def _fundacao(self, modelo, f, op) -> None:
+        """PB.2: sapata ou bloco pelo `FoundationData` dos dados atuais e `CreateFoundation` (exemplos TSTMODEL1 e
+        TSTMODEL2 do pacote TQS V26): a seção do «pilar» da fundação é a envoltória dos pilares que nascem nela (pilar
+        fictício quando são vários), pelo centro e no ângulo do elemento; vigas apoiam na fundação (viga alavanca);
+        DFS no rebaixo das fundações e folga no colarinho da sapata. Hipóteses D-1116/D-1117 a conferir na rodada."""
+        M = self.M
+        _, pl, nome, tipo, centro, ang, (pb, ph), fict, dfs, colar, dados = op
+        g = modelo.current.globalColumnData
+        dc = g.foundationColumnData
+        self._geometria(dc.columnGeometry, None, "R", pb, ph, ang, None)
+        dc.columnInsertion.insertionType = 0                          # pelo centro
+        dc.columnStarts = M.COLUMNSTART_NASCEDIRT
+        g.foundationsTopFaceRecess = dfs
+        if colar is not None:
+            g.spreadFootingSideWalls = colar
+        fd = g.foundationData
+        fd.type = M.FOUNDATION_ITIPOFUNDAC_SAPATA if tipo == "sapata" else M.FOUNDATION_ITIPOFUNDAC_BLOCO
+        fd.beamSupport = 1
+        fd.ficticiousColumn = fict
+        if fict:
+            fd.ficticiousColumnXDim, fd.ficticiousColumnYDim = pb, ph
+        for campo, valor in dados:
+            setattr(fd, campo, valor)
+        obj = f.create.CreateFoundation(centro[0], centro[1])
+        ident = getattr(obj, "columnIdent", None)
+        if ident is not None:
+            ident.objectTitle = nome
+        lido = getattr(obj, "foundationData", None)
+        eco = ", ".join(f"{c} {getattr(lido, c, '?')}" for c, _ in dados) if lido is not None else "sem leitura"
+        self.log(f"{pl}: {tipo} {nome} em ({centro[0]:g}; {centro[1]:g}), pilar {pb:g}×{ph:g}, DFS {dfs:g}; "
+                 f"lido: {eco}")
+
     def _poligono(self, pontos):
         """Polygon do TQS com os vértices dados (cm), como na seção poligonal do pilar."""
         pol = self.M.Polygon(self._mod)
@@ -772,6 +834,8 @@ class Montador:
                 pilares[nome] = (col, [ate])
                 self.log(f"{pl}: pilar {nome} ({de} a {topo}; lista com {lista.floorNumber} plantas; número "
                          f"{getattr(ident, 'objectNumber', '?')})")
+            elif tipo == "fundacao":
+                self._fundacao(modelo, piso(op[1]), op)
             elif tipo == "viga":
                 _, pl, nome, num, tit, pontos, b, h, dfs, g, q, adic = op
                 f = piso(pl)

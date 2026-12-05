@@ -74,12 +74,14 @@ def test_linhas_de_dentro_para_fora_e_aberturas_junto_delas(cenario):
     assert linha["acumulada"] == pytest.approx((-0.20 - 1.30, -0.10 - 1.30))
     assert linha["total"] == pytest.approx((-0.20 - 1.65, -0.10 - 1.65))
     # A1 (6,0; 6,5)–(7,0; 7,5), no painel entre as faces 4,60 (V5) e 9,40 (V6) e entre 5,10 (V2) e 10,40 (V3): cadeia
-    # viga–furo–viga a 4 mm (0,20 m) acima e à direita do furo (pedido de 05/12/2026 17h46, croqui no SH1)
+    # viga–furo–viga a 4 mm (0,20 m) do furo (pedido de 05/12/2026 17h46, croqui no SH1)
     ab = [c for c in cotas if c.chave.startswith("abertura|")]
     assert _em_ordem(ab, "abertura", "horizontal") == [1.4, 1.0, 2.4]
     assert _em_ordem(ab, "abertura", "vertical") == [1.4, 1.0, 2.9]
-    assert all(c.pontos[2][1] == pytest.approx(7.5 + 4 * M) for c in ab if c.orientacao == "horizontal")
-    assert all(c.pontos[2][0] == pytest.approx(7.0 + 4 * M) for c in ab if c.orientacao == "vertical")
+    # o título da L4 está em (7,0; 7,75), logo acima e à direita do furo: as cadeias passam para baixo (6,5 − 0,20) e
+    # para a esquerda (6,0 − 0,20)
+    assert all(c.pontos[2][1] == pytest.approx(6.5 - 4 * M) for c in ab if c.orientacao == "horizontal")
+    assert all(c.pontos[2][0] == pytest.approx(6.0 - 4 * M) for c in ab if c.orientacao == "vertical")
     largura = next(c for c in ab if c.orientacao == "horizontal" and all(c.ancoras))
     assert abs(largura.pontos[1][0] - largura.pontos[0][0]) == pytest.approx(1.0)
 

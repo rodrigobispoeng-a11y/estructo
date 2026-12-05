@@ -121,6 +121,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
     saida: list[CotaAuto] = []
     eixos = [x for x in getattr(edificio, "eixos", None) or () if len(x.pontos) == 2 and eixo_visivel(x, pavimento.id)]
     trechos = _trechos(mapa)
+    titulos = [f.posicao_rotulo for f in figuras if f.tipo in ("Laje", "Pilar") and f.camada == "ativo"]
     for ori, k, outro in (("horizontal", 0, 1), ("vertical", 1, 0)):
         base = caixa[outro]                          # y mínimo (cotas horizontais) ou x mínimo (verticais)
         linhas: list[tuple[str, list[tuple[str, Ponto, str, Ponto]], bool]] = []
@@ -200,27 +201,30 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             for contorno, molde in vazios:             # shafts, furos em laje e furos do contorno das lajes
                 if len(contorno) < 3:
                     continue
-                saida += _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm)
+                saida += _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm, titulos)
 
     if "Vigas internas" in especies:
         vazios_planta = [[(float(x), float(y)) for x, y in c] for c in
                          [*(ab.contorno for ab in getattr(pavimento, "aberturas", None) or ()),
                           *(f for laje in pavimento.lajes for f in getattr(laje, "furos", None) or ())] if len(c) >= 3]
-        titulos = [f.posicao_rotulo for f in figuras if f.tipo in ("Laje", "Pilar") and f.camada == "ativo"]
         saida += _vigas_internas(mapa, trechos, pilares, metros_por_mm, vazios_planta, titulos)
     return saida
 
 
-def _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm) -> list[CotaAuto]:
+def _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm, titulos=()) -> list[CotaAuto]:
     """Pedido do Eng. Rodrigo (05/12/2026 17h46 Cuiabá, croqui no SH1): o furo cotado em relação às vigas. Cadeia a 4 mm
     de papel acima do vazio (cotas horizontais) ou à direita dele (verticais): face da viga → borda do furo, largura do
-    furo, borda do furo → face da viga. Sem viga de um lado (ou trecho inclinado), esse elo não entra. As bordas do furo
+    furo, borda do furo → face da viga; se ali há título de laje ou de pilar, abaixo ou à esquerda. Sem viga de um lado (ou trecho inclinado), esse elo não entra. As bordas do furo
     ficam presas aos vértices; a face da viga entra pelo ponto na linha da cota (refeito ao cotar de novo, D-1124)."""
     pts = [(float(x), float(y)) for x, y in contorno]
     c_min, c_max = min(q[k] for q in pts), max(q[k] for q in pts)
-    i1 = max((i for i, q in enumerate(pts) if abs(q[k] - c_min) <= TOL_COORDENADA), key=lambda i: pts[i][outro])
-    i2 = max((i for i, q in enumerate(pts) if abs(q[k] - c_max) <= TOL_COORDENADA), key=lambda i: pts[i][outro])
-    lado = max(q[outro] for q in pts) + AFASTAMENTO_ABERTURA_MM * metros_por_mm
+    folga = AFASTAMENTO_ABERTURA_MM * metros_por_mm
+    lado = max(q[outro] for q in pts) + folga
+    if any(_na_caixa_do_titulo(p, outro, k, lado, c_min, c_max, metros_por_mm) for p in titulos):
+        lado = min(q[outro] for q in pts) - folga
+    sinal = 1 if lado > min(q[outro] for q in pts) else -1         # o vértice do lado da linha
+    i1 = max((i for i, q in enumerate(pts) if abs(q[k] - c_min) <= TOL_COORDENADA), key=lambda i: sinal * pts[i][outro])
+    i2 = max((i for i, q in enumerate(pts) if abs(q[k] - c_max) <= TOL_COORDENADA), key=lambda i: sinal * pts[i][outro])
 
     def ponto(c):
         return (c, lado) if k == 0 else (lado, c)

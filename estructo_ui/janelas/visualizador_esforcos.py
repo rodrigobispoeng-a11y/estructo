@@ -1056,9 +1056,9 @@ class VistaEsforcos(VistaAnalitica3D):
 
 def resolver_modelo(projeto, edificio, chave: str):
     """(snapshot, resultados, combinações, avisos) do modelo: pórtico (chave "") ou grelha do pavimento."""
-    if not chave:
-        from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
-        return portico_resolvido(projeto, edificio, "visualizador")
+    if not chave:       # IU.F10: o do último global ou da última abertura, se o modelo não mudou
+        from estructo.execucao_global import portico_para_consulta
+        return portico_para_consulta(projeto, edificio, "visualizador")
     from estructo.vigas import processamento as pr
     pav_id, nivel = va.chave_da_grelha(chave)
     if nivel:

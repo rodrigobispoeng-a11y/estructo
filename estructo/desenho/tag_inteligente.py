@@ -328,8 +328,66 @@ def texto_vivo(edificio, an, documento=None) -> str | None:
     atual = texto_do_vinculo(edificio, an.vinculo, documento)
     if atual is None:
         return None
+    if e_detalhe_bim(documento):          # a tag do Detalhe BIM (vista 3D) é de uma linha (D-1101)
+        atual = " ".join(atual.split())
     novo = com_quebras(an.texto, atual)
     return novo if novo != an.texto else None
+
+
+# --- tag viva na vista 3D (fila CD do HANDOFF, 05/12/2026) -----------------------------------------------------------
+# A tag do Detalhe BIM que ficou com a descrição sugerida da peça (`descricao_do_solido`) guarda o vínculo do elemento
+# (`Chamada3D.vinculo`); a janela 3D troca o texto quando o modelo muda (`tags_3d_vivas`) e o detalhe salvo no modelo
+# (documento «perspectiva» com `aplicacao["detalhe_bim"]`) troca na mesma diferença do comando, como a tag do 2D
+# (`atualizar_tags_vivas`): os textos vetoriais e as tags do estado que reabre o detalhe. Numa linha (D-1101).
+CHAVE_DETALHE_BIM = "detalhe_bim"
+
+
+def e_detalhe_bim(documento) -> bool:
+    """O detalhe BIM salvo no modelo ou a cópia dele numa folha (`detalhe3d_folha.copia_para_folha`)."""
+    ap = (getattr(documento, "aplicacao", None) or {}) if documento is not None else {}
+    return CHAVE_DETALHE_BIM in ap or "origem_bim" in ap
+
+
+def vinculo_do_solido(edificio, ident: str) -> str:
+    """O vínculo da tag do sólido 3D `ident` («<elemento>:<pavimento>:…»); "" quando não é elemento da planta."""
+    partes = str(ident or "").split(":")
+    pav = partes[1] if len(partes) > 1 else ""
+    return vinculo_elemento(partes[0], pav) if descricao_do_elemento(edificio, partes[0], pav) is not None else ""
+
+
+def texto_vivo_3d(edificio, vinculo: str, texto: str) -> str | None:
+    """O texto novo (uma linha) da tag 3D com `vinculo`, ou None se não muda ou o elemento saiu do projeto."""
+    if not vinculo:
+        return None
+    atual = texto_do_vinculo(edificio, vinculo)
+    if atual is None:
+        return None
+    atual = " ".join(atual.split())
+    return atual if atual != texto else None
+
+
+def tags_3d_vivas(edificio, tags) -> tuple[list, bool]:
+    """(tags com a descrição atual, se alguma mudou): as `Chamada3D` com vínculo recebem o texto do elemento agora."""
+    saida, mudou = [], False
+    for t in tags:
+        novo = texto_vivo_3d(edificio, getattr(t, "vinculo", ""), t.texto)
+        if novo is not None:
+            t, mudou = replace(t, texto=novo), True
+        saida.append(t)
+    return saida, mudou
+
+
+def _estado_bim_vivo(edificio, doc) -> None:
+    """As tags do estado que reabre o detalhe BIM salvo (dicts de `Chamada3D`) com a descrição atual."""
+    estado = (getattr(doc, "aplicacao", None) or {}).get(CHAVE_DETALHE_BIM)
+    if not isinstance(estado, dict) or not estado.get("tags"):
+        return
+    tags = []
+    for t in estado["tags"]:
+        novo = texto_vivo_3d(edificio, t.get("vinculo", ""), t.get("texto", "")) if isinstance(t, dict) else None
+        tags.append({**t, "texto": novo} if novo is not None else t)
+    if tags != estado["tags"]:
+        doc.aplicacao = {**doc.aplicacao, CHAVE_DETALHE_BIM: {**estado, "tags": tags}}
 
 
 _INDICE: dict = {}          # (id do documento, revisão, nº de objetos, id da lista) → [(id do objeto, ids do vínculo)]
@@ -407,6 +465,7 @@ def atualizar_tags_vivas(edificio, dif):
                 o.anotacao.texto = trocas[o.id]
             objetos.append(o)
         doc.objetos = objetos
+        _estado_bim_vivo(edificio, doc)
         entrada = cm.Entrada(doc.id, "DocumentoDesenho", "", antes=antes, depois=copy.deepcopy(doc))
         if doc.id in posicao:
             alterados[posicao[doc.id]] = entrada

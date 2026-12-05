@@ -1378,6 +1378,14 @@ def criar(nome: str):
                 if caso == "marcacao_texto":
                     v.selecionar_marcacao(texto)
                     return
+                if caso.startswith("marcacao_editar"):  # 05/12/2026: duplo clique no texto abre a edição no lugar
+                    v.editar_texto_marcacao(texto)
+                    v.editor_texto_marcacao.setText("Conferir a viga sobre a escada (V12")
+                    if caso == "marcacao_editar_feito":
+                        v.editor_texto_marcacao.setText("Conferir a viga V12 sobre a escada")
+                        v.confirmar_texto_marcacao()
+                    v.desenhar_agora()
+                    return
                 v.selecionar_marcacao(nuvem)
                 if caso == "marcacao_movida":        # arrasto da nuvem inteira e depois do canto de cima à direita
                     v.pegar_marcacao(cx - 110, cy - 60)

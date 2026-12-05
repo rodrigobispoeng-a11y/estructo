@@ -288,3 +288,69 @@ def camera_da_vista(renderer) -> dict:
     return {"foco": tuple(float(v) for v in c.GetFocalPoint()), "posicao": tuple(float(v) for v in c.GetPosition()),
             "cima": tuple(float(v) for v in c.GetViewUp()), "ortogonal": bool(c.GetParallelProjection()),
             "campo": float(c.GetViewAngle()), "escala": float(2 * c.GetParallelScale())}
+
+
+# --- edição do texto no lugar (pedido do Eng. Rodrigo de 05/12/2026: duplo clique na marcação Texto) -----------------
+MARGEM_EDITOR_PX = 6         # folga à direita da caixa de edição, para o cursor no fim do texto
+
+
+def editor_texto(pai):
+    """A caixa que edita o texto de uma marcação Texto por cima das letras: Enter (ou perder o foco) confirma, Esc
+    cancela. Janela nativa própria, como a barra flutuante: fica por cima da área do VTK (também nativa, OpenGL)."""
+    from PySide6.QtCore import QEvent, Qt, Signal
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QLineEdit
+
+    class EditorTextoMarcacao(QLineEdit):
+        cancelado = Signal()
+
+        def event(self, evento):
+            # digitando, toda tecla sem Ctrl/Alt é da caixa: o Esc cancela (não conclui a Marcação pelo atalho da
+            # janela nem solta a escolha pelo da vista), Enter confirma (não conclui um comando) e letras soltas não
+            # disparam atalhos de uma tecla; Delete, Ctrl+Z, Ctrl+C/V o QLineEdit já pega para si
+            livres = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.KeypadModifier
+            if (evento.type() == QEvent.Type.ShortcutOverride
+                    and not (evento.modifiers() & ~livres)):
+                evento.accept()
+                return True
+            return super().event(evento)
+
+        def keyPressEvent(self, evento):
+            if evento.key() == Qt.Key.Key_Escape:
+                self.cancelado.emit()
+                return
+            super().keyPressEvent(evento)
+
+    ed = EditorTextoMarcacao(pai)
+    ed.setObjectName("tc_editor_texto_marcacao")
+    ed.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+    ed.setFrame(False)
+    ed.setToolTip("Enter confirma; Esc cancela (" + QKeySequence(QKeySequence.StandardKey.Undo).toString() +
+                  " depois volta o texto anterior)")
+    ed.hide()
+    return ed
+
+
+def preparar_editor(ed, m: Marcacao, caixa, escala: float) -> None:
+    """Fonte, cores e tamanho da caixa para a marcação `m`: a mesma letra da marcação (Arial, TAMANHO_TEXTO_MARCACAO px
+    do VTK) na cor dela, sobre fundo branco com contorno da cor da seleção. `caixa` é o retângulo das letras em pixels
+    do VTK (x0, y0, x1, y1, origem embaixo); a posição na tela fica com quem chama."""
+    # a fonte vai na folha de estilo (a do tema põe tamanho em todo QLineEdit e passaria por cima de um setFont)
+    px = max(8, round(TAMANHO_TEXTO_MARCACAO / escala))
+    # cor da marcação e da seleção (não são do tema: não mudam com claro/escuro, como as próprias marcações)
+    ed.setStyleSheet(f"QLineEdit#tc_editor_texto_marcacao {{ background: #FFFFFF; color: {m.cor}; "
+                     f"font-family: Arial; font-size: {px}px; border: 2px solid {COR_SELECAO}; "
+                     f"padding: 0 {FOLGA_SUBLINHADO_PX - 2:.0f}px; }}")
+    ed.ensurePolished()
+    ed.setText(m.texto)
+    ed.selectAll()
+    ed._largura_minima = 0.0
+    ajustar_largura(ed, (caixa[2] - caixa[0]) / escala + 4)     # cobre as letras e o halo da escolha
+
+
+def ajustar_largura(ed, minima: float = 0.0) -> None:
+    """A caixa cresce com o texto (nunca menor que as letras da marcação)."""
+    largura = ed.fontMetrics().horizontalAdvance(ed.text() or " ") + 2 * FOLGA_SUBLINHADO_PX + 4 + MARGEM_EDITOR_PX
+    minima = max(minima, getattr(ed, "_largura_minima", 0.0))
+    ed._largura_minima = minima
+    ed.resize(round(max(largura, minima)), ed.fontMetrics().height() + 8)

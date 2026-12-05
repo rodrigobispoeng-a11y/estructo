@@ -160,3 +160,60 @@ def test_dimensao_movida_acompanha_a_escala(janela_planta):  # noqa: F811
         deslocamentos[n] = (d1.x() - d0.x(), d1.y() - d0.y())
     assert deslocamentos[50] == pytest.approx((0.4, 0.6), abs=1e-6)
     assert deslocamentos[25] == pytest.approx((0.2, 0.3), abs=1e-6)
+
+
+def test_titulo_movido_acompanha_a_escala(janela_planta):  # noqa: F811
+    """Fila CD do HANDOFF (05/12/2026, pedido de 04/12 20h10: «título e dimensão juntos em qualquer escala»): o
+    deslocamento do TÍTULO pelo grip também fica gravado em 1:50 e vale N/50 na vista 1:N, como o da dimensão.
+    Oráculo à mão: gravado (1,0; −0,4) m → em 1:50 o título anda (1,0; −0,4) m do lugar automático; em 1:25,
+    (0,5; −0,2) m; em 1:100, (2,0; −0,8) m. A dimensão vai junto: a distância título→dimensão é a do texto (N/50)."""
+    janela, planta, ed, tipo = janela_planta
+    v1 = _v1(tipo)
+    andou, junto = {}, {}
+    for n in (50, 25, 100):
+        planta.definir_escala(n)
+        planta.rotuloMovido.emit(v1.id, None)
+        t0 = planta.rotulos[v1.id].pos()
+        d0 = _centro_cena(planta.rotulos_dim[v1.id][0])
+        planta.rotuloMovido.emit(v1.id, (1.0, -0.4))
+        t1 = planta.rotulos[v1.id].pos()
+        d1 = _centro_cena(planta.rotulos_dim[v1.id][0])
+        andou[n] = (t1.x() - t0.x(), t1.y() - t0.y())
+        junto[n] = (d1.x() - d0.x(), d1.y() - d0.y())
+    assert andou[50] == pytest.approx((1.0, -0.4), abs=1e-6)
+    assert andou[25] == pytest.approx((0.5, -0.2), abs=1e-6)
+    assert andou[100] == pytest.approx((2.0, -0.8), abs=1e-6)
+    for n in (50, 25, 100):
+        assert junto[n] == pytest.approx(andou[n], abs=1e-6)         # a dimensão acompanha o título
+    assert v1.deslocamento_titulo == pytest.approx((1.0, -0.4))       # o gravado não muda com a escala
+
+
+def test_grip_do_titulo_grava_em_1_50(janela_planta):  # noqa: F811
+    """Arrastar o título 0,3 m (x) e 0,2 m (y) na vista 1:25 grava (0,6; 0,4) m: o equivalente em 1:50 (×50/25)."""
+    janela, planta, ed, tipo = janela_planta
+    v1 = _v1(tipo)
+    planta.definir_escala(25)
+    janela._selecionar_do_3d(frozenset({v1.id}))
+    titulo = planta.rotulos[v1.id]
+    _ampliar(planta, titulo)
+    a = _pixel(planta, planta.grip.pos())
+    b = _pixel(planta, planta.grip.pos() + QPointF(0.3, 0.2))
+    planta.clique(a)
+    planta.arrastar_rotulo(b)
+    planta.soltar_rotulo(b)
+    tol = 2 / planta.escala() * 2
+    assert v1.deslocamento_titulo == pytest.approx((0.6, 0.4), abs=tol)
+    planta.definir_escala(50)                                       # em 1:50 o título fica 0,6 × 0,4 m afastado
+    planta.rotuloMovido.emit(v1.id, None)
+    t0 = planta.rotulos[v1.id].pos()
+    planta.rotuloMovido.emit(v1.id, (0.6, 0.4))
+    t1 = planta.rotulos[v1.id].pos()
+    assert (t1.x() - t0.x(), t1.y() - t0.y()) == pytest.approx((0.6, 0.4), abs=1e-6)
+
+
+def test_figura_na_escala_sem_deslocamento_fica_igual():
+    f = pl.Figura("x", "Viga", "V1", (), posicao_rotulo=(1.0, 2.0))
+    assert pl.figura_na_escala(f, 25) is f
+    g = pl.Figura("x", "Viga", "V1", (), posicao_rotulo=(1.0, 2.0), deslocamento_titulo=(0.4, 0.2))
+    assert pl.figura_na_escala(g, 50) is g
+    assert pl.figura_na_escala(g, 25).posicao_rotulo == pytest.approx((0.8, 1.9))   # 1,0 − 0,4/2; 2,0 − 0,2/2

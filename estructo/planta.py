@@ -68,6 +68,9 @@ class Figura:
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
     campo_titulo: str = "deslocamento_titulo"   # campo do modelo que o grip do título grava (21/11/2026 23h37)
+    # m, o deslocamento gravado do título (em 1:50, já somado em `posicao_rotulo`); a vista 1:N corrige para N/50 dele
+    # (`figura_na_escala`, fila CD de 05/12/2026); None = título no lugar automático
+    deslocamento_titulo: Ponto | None = None
     deslocamento_dimensao: Ponto | None = None   # m, dimensão levada pelo grip dela (10/11/2026); None = junto do título
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     titulo_sobre_vazio: bool = False        # J.15p (C-08): título da laje sobre abertura ou furo, em vermelho
@@ -239,7 +242,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             # alinhado ao rótulo da fundação (23h37): sem linha de chamada
                             posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
-                            campo_titulo=campo,
+                            campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
                             ponto_fixo=(ix, iy) if p.insercao != "Centro" else None))
     return saida
@@ -334,6 +337,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             dimensao=dimensao, desnivel=-dfs if abs(dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None,
+                            deslocamento_titulo=_vetor_ou_none(v.deslocamento_titulo),
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
                             eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade),
                             dimensoes_trecho=tuple(dims_trecho)))
@@ -957,6 +961,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
                             else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
+                            deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio,
                             direcao=simbolo_direcao_vigotas(lj, contorno, posicao)))
@@ -1698,6 +1703,18 @@ def deslocamento_gravado(d, denominador: float):
     """O inverso: o deslocamento na vista 1:N (m) como fica gravado (m em 1:50)."""
     f = ESCALA_REFERENCIA_ROTULO / float(denominador)
     return (d[0] * f, d[1] * f)
+
+
+def figura_na_escala(f: Figura, denominador: float) -> Figura:
+    """A figura com o título na vista 1:N: o deslocamento do grip do título, gravado em 1:50 e já somado em
+    `posicao_rotulo`, passa a valer N/50 (como o da dimensão; título e dimensão juntos em qualquer escala, fila CD de
+    05/12/2026). Sem deslocamento, ou em 1:50, a mesma figura."""
+    d = f.deslocamento_titulo
+    if d is None or float(denominador) == ESCALA_REFERENCIA_ROTULO:
+        return f
+    k = float(denominador) / ESCALA_REFERENCIA_ROTULO - 1.0
+    p = f.posicao_rotulo
+    return replace(f, posicao_rotulo=(p[0] + d[0] * k, p[1] + d[1] * k))
 
 
 def elemento_da_dimensao(ident: str) -> str | None:

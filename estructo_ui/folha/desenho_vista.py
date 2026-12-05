@@ -5,8 +5,8 @@ escala 1/N e a posição da vista."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QGraphicsItemGroup, QGraphicsScene
+from PySide6.QtGui import QBrush, QColor, QPainterPath
+from PySide6.QtWidgets import QGraphicsItemGroup, QGraphicsPathItem, QGraphicsScene
 
 PRETO = QColor("#000000")
 FUNDO_CAD = "#000000"      # pedido de 16/11/2026: o fundo da tela dos editores de desenho, como no CAD
@@ -31,7 +31,22 @@ def _fundo(traco: QColor | None = PRETO):
         def draw_solid_lines(self, lines, properties):
             if self.entity_stack and self.entity_stack[-1][0].dxftype() == "IMAGE":
                 return                           # G.10: sem a borda da imagem da perspectiva
-            super().draw_solid_lines(lines, properties)
+            # 04/12/2026 (zoom e arraste lentos na folha de fôrmas): o fundo do ezdxf punha um item do Qt por
+            # segmento; uma linha tracejada ou pontilhada virava milhares de itens (293 mil numa folha, 2 s por
+            # passo de zoom). Os segmentos da mesma chamada (mesma entidade, mesma caneta) vão num caminho só, com o
+            # mesmo traço; o ponto isolado (segmento de comprimento zero) continua como o ezdxf desenha
+            caminho, n = QPainterPath(), 0
+            for s, e in lines:
+                if s.isclose(e):
+                    self.draw_point(s, properties)
+                    continue
+                caminho.moveTo(s.x, s.y)
+                caminho.lineTo(e.x, e.y)
+                n += 1
+            if n:
+                item = QGraphicsPathItem(caminho)
+                item.setPen(self._get_pen(properties))
+                self._add_item(item, properties.handle)
 
         def _get_pen(self, properties):
             caneta = super()._get_pen(properties)
@@ -58,10 +73,15 @@ def _fundo(traco: QColor | None = PRETO):
 DPI_TELA_PERSPECTIVA = 120     # G.10: a imagem da perspectiva na tela (a emissão usa a resolução do estilo)
 
 
+def chave_do_documento(doc, criterios=None, edificio=None) -> tuple:
+    """O que muda o desenho do documento na folha (o mesmo critério do cache do DXF)."""
+    return (doc.id, doc.revisao, len(doc.objetos), repr(criterios), id(edificio),
+            hash((doc.aplicacao or {}).get("dxf", "")))        # 27/11/2026: a planta refeita troca o DXF guardado
+
+
 def dxf_da_vista(doc, criterios=None, edificio=None):
     from estructo.desenho import saida_folha as sf
-    chave = (doc.id, doc.revisao, len(doc.objetos), repr(criterios), id(edificio),
-             hash((doc.aplicacao or {}).get("dxf", "")))        # 27/11/2026: a planta refeita troca o DXF guardado
+    chave = chave_do_documento(doc, criterios, edificio)
     if chave not in _CACHE:
         if len(_CACHE) > 200:
             _CACHE.clear()

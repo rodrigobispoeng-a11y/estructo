@@ -2596,6 +2596,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     de V202/V204/V207/V208 da Yara (C 17–19 cm menor), N1 dos blocos (aço/ø/quantidade)
   - [ ] T.10f Fôrma: diferenças de blocos na fundação da Yara (48), vigas do 02-SUPERIOR do Rangel e da cobertura;
     planta da Yara não cabe na A0 a 1:50
+  - [ ] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
+    OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b); quebrar a relação em outra coluna ou passar detalhes à folha seguinte
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

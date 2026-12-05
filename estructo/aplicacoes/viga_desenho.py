@@ -1599,7 +1599,8 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
         v.forma_estribo(e, x_c, _yb)
         centro, wl = v.chamada_estribo
         desenhados += getattr(v, "formas_desenhadas", [e])
-        x_c = max(x_c + DX_CORTE, centro + wl / 2 + 0.8, v.forma_direita + DX_CORTE)
+        # a chamada fica centrada embaixo da forma: a seguinte começa depois dela inteira (V109 do aceite, T.10b)
+        x_c = max(x_c + DX_CORTE, centro + wl + 0.8, v.forma_direita + DX_CORTE)
     if vaos or desenhados:
         v.faixas_sem_forma(desenhados)
     # V.6c4b2: «Det. Fk» e, embaixo, «Corte Fk» de cada furo armado, em colunas depois dos cortes da viga (V5)

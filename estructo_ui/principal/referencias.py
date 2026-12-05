@@ -427,10 +427,14 @@ class ReferenciasExternasMixin:
         else:
             subpasta = False
         data = data or datetime.date.today().strftime("%d/%m/%Y")
-        self.refazer_plantas_das_folhas(e, folha_ids)
-        r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
-                       self.projeto.criterios_pranchas, lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                       subpasta, self._processamentos_do_memorial(e))
+        from estructo_ui.janelas.andamento_passos import andamento
+        with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
+            a.avisar(0, 2, "Refazendo as plantas e os cortes das folhas…")
+            self.refazer_plantas_das_folhas(e, folha_ids)
+            r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
+                           self.projeto.criterios_pranchas,
+                           lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
+                           subpasta, self._processamentos_do_memorial(e), aviso=a.avisar)
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         from estructo import resultados_grupos as rgp
@@ -492,9 +496,11 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
-        r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                     planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
-                     corte=lambda pav, e=e: self.corte_para_folha(e, pav))
+        from estructo_ui.janelas.andamento_passos import andamento
+        with andamento(self, "Gerar detalhamento", "Preparando as folhas…") as a:     # 04/12/2026: barra por passo
+            r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
+                         planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
+                         corte=lambda pav, escala=None, e=e: self.corte_para_folha(e, pav, escala), aviso=a.avisar)
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
             trocar = {f.id: f for f in r.alteradas}
@@ -522,7 +528,7 @@ class ReferenciasExternasMixin:
                 continue
             try:
                 dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala)[0] if plf.e_planta(doc)
-                       else self.corte_para_folha(edificio, doc.pavimento_id))
+                       else self.corte_para_folha(edificio, doc.pavimento_id, v.escala))
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
@@ -553,12 +559,15 @@ class ReferenciasExternasMixin:
         finally:
             vista.deleteLater()
 
-    def corte_para_folha(self, edificio, pavimento_id: str | None):
+    def corte_para_folha(self, edificio, pavimento_id: str | None, escala: int | None = None):
         """27/11/2026: o corte esquemático do edifício (o dos Dados do edifício) com o pavimento da folha destacado,
-        em mm do modelo. U.15e: sem pavimento (None), o do memorial, sem destaque."""
+        em mm do modelo. U.15e: sem pavimento (None), o do memorial, sem destaque. Com `escala` (04/12/2026), os
+        textos saem com o texto impresso dos critérios de pranchas nessa escala."""
         from estructo.desenho import planta_folha as plf
         from estructo_ui.corte_esquematico import exportar_dxf
-        return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id), 1000.0)
+        texto = float(getattr(self.projeto.criterios_pranchas, "texto_minimo_corte", 2.0))
+        return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id, escala=escala,
+                                      texto_mm=texto), 1000.0)
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

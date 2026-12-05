@@ -680,6 +680,8 @@ def _ponto_no_ferro(f, ponto):
 
 
 ESTILO_TAG_FERRO = "ferro"      # DesenhoPlanta.estilo da chamada que é a descrição de um ferro (linhas centradas)
+# as chamadas que quebram a linha no duplo clique: a TAG do ferro e a tag inteligente (CD.2, linhas alinhadas pelo lado)
+ESTILOS_TAG_QUEBRA = (ESTILO_TAG_FERRO, "tag")
 NOME_NIVEL_TEXTOS_ARMACAO = "Textos de armação"
 
 
@@ -739,7 +741,7 @@ def quebrar_tag_no_ponto(doc, ident: str, ponto) -> "cd.DiferencaDocumento":
     clique; clicar na 2ª linha junta as linhas de novo."""
     from estructo.desenho.fonte_romans import largura_do_texto
     o = next((x for x in doc.objetos if x.id == ident), None)
-    if o is None or o.anotacao is None or o.anotacao.tipo != "Chamada" or o.anotacao.estilo != ESTILO_TAG_FERRO:
+    if o is None or o.anotacao is None or o.anotacao.tipo != "Chamada" or o.anotacao.estilo not in ESTILOS_TAG_QUEBRA:
         raise cd.ComandoRecusado("dois cliques na descrição de uma tag de ferro")
     an = o.anotacao
     linhas = (an.texto or "").split("\n")

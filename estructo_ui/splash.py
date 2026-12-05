@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QSplashScreen
+from PySide6.QtWidgets import QApplication, QSplashScreen, QWidget
 
 from estructo_ui.tema import CORES
 
@@ -75,3 +75,26 @@ class TelaCarregamento(QSplashScreen):
         if self._progresso > 0:
             painter.setBrush(QColor(CORES.selecao_vista))
             painter.drawRoundedRect(QRectF(x, y, w * self._progresso / 100, h), h / 2, h / 2)
+
+
+def fechar_telas_de_carregamento() -> int:
+    """Fecha a tela de carregamento ainda visível (pedido do Eng. Rodrigo de 03/12/2026).
+
+    A tela fica sempre por cima (WindowStaysOnTopHint) e o `finish` só a fecha depois que a janela principal aparece;
+    um diálogo modal aberto nesse meio tempo (a «Recuperar trabalho» depois de uma queda, a licença na primeira
+    abertura) ficava atrás dela. Quem abre um diálogo na partida chama isto antes. Devolve quantas fechou."""
+    app = QApplication.instance()
+    if app is None:
+        return 0
+    fechadas = 0
+    for w in app.topLevelWidgets():
+        if isinstance(w, QSplashScreen) and w.isVisible():
+            w.close()
+            fechadas += 1
+    return fechadas
+
+
+def trazer_para_frente(janela: QWidget) -> None:
+    """Põe a janela em primeiro plano e com o foco (sem o sempre por cima, para não cobrir outros programas)."""
+    janela.raise_()
+    janela.activateWindow()

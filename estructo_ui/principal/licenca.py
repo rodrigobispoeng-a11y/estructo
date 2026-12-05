@@ -117,6 +117,8 @@ class LicencaMixin:
             self.iniciar_licenca(perguntar=False, renovar=False)
         self.janela_licenca = JanelaLicenca(self.licenca, self, primeira=primeira, ao_mudar=self.aplicar_licenca)
         if primeira:
+            from estructo_ui.splash import fechar_telas_de_carregamento
+            fechar_telas_de_carregamento()   # mesma causa da «Recuperar trabalho»: não abrir atrás da tela de carregamento
             self.janela_licenca.exec()
         else:
             self.janela_licenca.show()

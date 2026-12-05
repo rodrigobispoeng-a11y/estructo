@@ -56,9 +56,9 @@ def test_blevot_so_tirante():
 
 def test_fora_do_dominio():
     with pytest.raises(cb.ForaDoDominioCSFM):
-        ce.bloco(_ensaio(n_estacas=3))
+        ce.bloco(_ensaio(n_estacas=5))
     with pytest.raises(cb.ForaDoDominioCSFM):
-        ce.pu_blevot_tirante(_ensaio(n_estacas=3))
+        ce.pu_blevot_tirante(_ensaio(n_estacas=5))
 
 
 def test_previsao_2d_na_faixa_da_analise_limite():
@@ -150,3 +150,32 @@ def test_bloco_plano_de_delalibera_igual_no_2d_e_no_3d():
     en = next(e for e in ce.ler_tabela(TABELA_DELALIBERA) if e.id == "B35P25E25e0")
     p2, p3 = ce.prever(en, 0.05, "2D"), ce.prever(en, 0.05, "3D")
     assert p3.Pu_csfm == pytest.approx(p2.Pu_csfm, rel=0.05)
+
+
+TABELA_MIGUEL = Path(__file__).resolve().parents[1] / "docs" / "blocos" / "ensaios" / "miguel-2000.csv"
+
+
+def test_tabela_miguel_confere_com_a_tese():
+    """Dados de ensaio (Miguel 2000, tese EESC-USP: tab. 4.3, 4.5 e 5.1, item 4.2.1, fig. 4.1 e 4.2). Conferência à
+    mão: B30A1, 3 Ø12,5 por lado com As,ef 1,2608 cm² por barra → 3,7824 cm²; fct = 0,9·2,7 = 2,43 MPa;
+    Ec = (0,8 + 0,2·31,0/80)·34 921 = 0,8775·34 921 = 30 643 MPa; d' = 60 − 50 = 10 cm. Blévot só pelo tirante
+    (IBRACON v. 2, 14.4.4): N = 3·√3·Rs·d/(e·√3/3 − 0,3·ap), Rs = 3,7824·59,1 = 223,54 kN, e·√3/3 = 0,55426 m,
+    0,3·ap = 0,105 m → N = 5,19615·223,54·0,50/0,44926 = 1 292,7 kN."""
+    ens = {e.id: e for e in ce.ler_tabela(TABELA_MIGUEL)}
+    assert len(ens) == 9
+    e = ens["B30A1"]
+    assert e.n_estacas == 3 and e.As == pytest.approx(3.7824e-4) and e.d_linha == pytest.approx(0.10)
+    assert e.fct == pytest.approx(2.43) and e.Ec == pytest.approx(30640.0, abs=10.0)
+    assert (e.e, e.D, e.H, e.borda, e.Pu) == pytest.approx((0.96, 0.30, 0.60, 0.30, 1909.0))
+    assert ens["B20A1/1"].borda == pytest.approx(0.31) and ens["B30A2"].Pu == pytest.approx(2674.0)
+    assert ce.pu_blevot_tirante(e) == pytest.approx(1292.7, abs=0.1)
+
+
+def test_contorno_de_3_estacas_de_cantos_cortados():
+    """Hexágono de Miguel (2000, fig. 4.1): lados a c dos centros das estacas e cantos cortados normais à direção do
+    centro, também a c. Com e = 0,96 m e c = 0,30 m: lados a e/(2√3) + c = 0,27713 + 0,30 = 0,57713 m do centro e cortes
+    a e/√3 + c = 0,55426 + 0,30 = 0,85426 m (o canto de cima fica em y = 0,85426)."""
+    cont = ce.contorno_3_estacas(0.96, 0.30)
+    assert len(cont) == 6
+    assert max(p[1] for p in cont) == pytest.approx(0.85426, abs=1e-5)
+    assert min(p[1] for p in cont) == pytest.approx(-0.57713, abs=1e-5)

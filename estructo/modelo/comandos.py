@@ -174,6 +174,9 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
         el.sincronizar_lances(edificio, objeto)
     if tipo in ("Muro", "Escada", "CortinaEstacas"):    # P.6c7d e K.10: níveis vinculados e apoios (P.6h1)
         _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
+    if tipo == "VistaFolha" and any(v.documento_id == objeto.documento_id for v in edificio.vistas_folha):
+        # pedido do Eng. Rodrigo (04/12/2026 18h56 Cuiabá): o mesmo desenho duas vezes nas folhas duplicaria o detalhe
+        raise ComandoRecusado(f"{objeto.nome or 'o desenho'} já está numa folha: o mesmo desenho não entra duas vezes")
     lista = _lista(edificio, tipo, pavimento_id)
     if tipo in ("CargaPontual", "CargaReservatorio"):   # D-466: só na projeção de pilar, viga ou laje (D-470)
         _conferir_posicao_da_carga(edificio, pavimento_id, objeto)
@@ -2042,6 +2045,9 @@ class Historico:
         self.invalidacoes: list = []          # H.4b: uma por comando confirmado, desfeito ou refeito
         self._simulando = False
         self._mudancas = 0                    # J.22: toda mudança do modelo (executar, desfazer, refazer)
+        # IU.F3 (04/12/2026): conta as mudanças que mexem em documento de desenho (executar, desfazer, refazer); a
+        # janela guarda a conferência dos documentos enquanto este número não muda
+        self.geracao_documentos = 0
         self._desfeito_em: dict[int, int] = {}   # id(dif) → `_mudancas` quando foi desfeita
         self._origens: dict[int, str] = {}       # M.2 (ADR-0008, 6): id(dif) → "usuario" ou "IA: <cliente>"
 
@@ -2107,6 +2113,8 @@ class Historico:
         instantaneo = _instantaneo(edificio)
         estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
         docs = mexe_em_documento(dif)
+        if docs:
+            self.geracao_documentos += 1
         try:
             antes = _erros(self.projeto, docs)
             aplicar(edificio, dif)
@@ -2200,6 +2208,8 @@ class Historico:
             reverter(edificio, dif) if desfazendo else aplicar(edificio, dif)
         del origem[k]
         self._mudancas += 1                 # refazer em ordem só se nada mudou desde que a ação foi desfeita
+        if mexe_em_documento(dif):
+            self.geracao_documentos += 1
         if desfazendo:
             self._desfeito_em[id(dif)] = self._mudancas
         c = chaves_origem.pop(k)

@@ -29,10 +29,11 @@ from estructo.normas import materiais_6118 as mt
 
 @dataclass(frozen=True)
 class Ensaio:
-    """Um modelo de ensaio. Estacas: 2 (no eixo x, a ±e/2) ou 4 (nos cantos de um quadrado de lado e)."""
+    """Um modelo de ensaio. Estacas: 2 (no eixo x, a ±e/2), 3 (vértices de um triângulo equilátero de lado e, centrado,
+    um vértice em +y; As por lado) ou 4 (nos cantos de um quadrado de lado e)."""
     id: str
     fonte: str                      # autor, ano, página/tabela
-    n_estacas: int                  # 2 ou 4
+    n_estacas: int                  # 2, 3 ou 4
     L: float                        # m, comprimento do bloco em x
     B: float                        # m, largura do bloco em y
     H: float                        # m, altura do bloco
@@ -52,6 +53,7 @@ class Ensaio:
     estaca_quadrada: bool = False
     cobrimento: float = 0.02        # m, cobrimento lateral da barra (só encurta o tirante)
     ruptura: str = ""               # modo de ruptura relatado no ensaio
+    borda: float | None = None      # m, 3 estacas: do centro da estaca à face do bloco (lados e cantos cortados)
 
 
 def concreto_medio(en: Ensaio) -> cs.Concreto:
@@ -71,6 +73,24 @@ def diametro(en: Ensaio) -> float:
     return 2 * en.D / math.sqrt(math.pi) if en.estaca_quadrada else en.D
 
 
+def contorno_3_estacas(e: float, c: float) -> tuple[tuple[float, float], ...]:
+    """Bloco triangular de cantos cortados (Miguel 2000, fig. 4.1 e 4.2): os três lados paralelos aos lados do
+    triângulo das estacas e os três cortes normais à direção do centro à estaca, todos a `c` dos centros das estacas.
+    Hexágono pela interseção das seis retas n·x = dist, em ordem de ângulo da normal (anti-horário)."""
+    r_in, r_out = e / (2 * math.sqrt(3)), e / math.sqrt(3)
+    retas = []
+    for ang in (30, 90, 150, 210, 270, 330):
+        dist = (r_out + c) if ang in (90, 210, 330) else (r_in + c)
+        retas.append((math.cos(math.radians(ang)), math.sin(math.radians(ang)), dist))
+    pts = []
+    for k in range(6):
+        a1, b1, d1 = retas[k]
+        a2, b2, d2 = retas[(k + 1) % 6]
+        det = a1 * b2 - a2 * b1
+        pts.append(((d1 * b2 - d2 * b1) / det, (a1 * d2 - a2 * d1) / det))
+    return tuple(pts)
+
+
 def bloco(en: Ensaio, modelo: str = "3D") -> Bloco:
     """No 2D a estaca quadrada entra com o lado (a largura dela no plano da seção é o lado); no 3D, pelo círculo de
     mesma área, que o `csfm_bloco.modelo_3d` volta a transformar no quadrado de mesmo lado."""
@@ -80,9 +100,15 @@ def bloco(en: Ensaio, modelo: str = "3D") -> Bloco:
     elif en.n_estacas == 4:
         a = en.e / 2
         pos = ((-a, -a), (a, -a), (a, a), (-a, a))
+    elif en.n_estacas == 3:
+        r = en.e / math.sqrt(3)
+        pos = ((0.0, r), (-en.e / 2, -r / 2), (en.e / 2, -r / 2))
     else:
-        raise cb.ForaDoDominioCSFM(f"ensaio com {en.n_estacas} estacas: a conferência cobre 2 e 4")
-    cont = ((-en.L / 2, -en.B / 2), (en.L / 2, -en.B / 2), (en.L / 2, en.B / 2), (-en.L / 2, en.B / 2))
+        raise cb.ForaDoDominioCSFM(f"ensaio com {en.n_estacas} estacas: a conferência cobre 2, 3 e 4")
+    if en.n_estacas == 3:
+        cont = contorno_3_estacas(en.e, en.borda if en.borda is not None else en.D)
+    else:
+        cont = ((-en.L / 2, -en.B / 2), (en.L / 2, -en.B / 2), (en.L / 2, en.B / 2), (-en.L / 2, en.B / 2))
     est = tuple(Estaca(f"E{k}", x, y, D) for k, (x, y) in enumerate(pos, 1))
     return Bloco(en.id, cont, en.H, est, (PilarNoBloco("P1", 0.0, 0.0, retangulo(en.ax, en.ay)),),
                  fck=en.fc, fyk=en.fy, cobrimento=en.cobrimento)
@@ -96,10 +122,15 @@ def pu_blevot_tirante(en: Ensaio) -> float:
     direção (os dois lados juntos), então cada lado tem As/2 e N = (As/2)·fy·16d/(2e − ap) = As·fy·8d/(2e − ap).
     Sem o fator 1,15 de Blévot e Frémy das 2 estacas (IBRACON v. 2, eq. 14.67, adotado no projeto no Q.5k8): aqui se
     compara a previsão com a ruptura, e o 1,15 é a calibração de projeto dos mesmos ensaios."""
-    if en.n_estacas not in (2, 4):
-        raise cb.ForaDoDominioCSFM(f"Blévot da conferência só para 2 e 4 estacas (o ensaio tem {en.n_estacas})")
+    if en.n_estacas not in (2, 3, 4):
+        raise cb.ForaDoDominioCSFM(f"Blévot da conferência só para 2, 3 e 4 estacas (o ensaio tem {en.n_estacas})")
     d = en.H - en.d_linha
     ap = math.sqrt(en.ax * en.ay)
+    if en.n_estacas == 3:
+        # 3 estacas, tirante sobre os lados (IBRACON v. 2, 14.4.4): componente radial de cada biela
+        # H = (N/3)·(e·√3/3 − 0,3·ap)/d, dois tirantes de lado a 30°: Rs = H/√3 → N = 3·√3·Rs·d/(e·√3/3 − 0,3·ap)
+        Rs = en.As * en.fy * 1000.0
+        return 3 * math.sqrt(3) * Rs * d / (en.e * math.sqrt(3) / 3 - 0.3 * ap)
     Rs = en.As * en.fy * 1000.0 if en.n_estacas == 2 else en.As / 2 * en.fy * 1000.0
     k = 8.0 if en.n_estacas == 2 else 16.0
     return Rs * k * d / (2 * en.e - ap)
@@ -134,6 +165,8 @@ def prever(en: Ensaio, h_malha: float, modelo: str = "2D") -> Previsao:
     c, a, b = concreto_medio(en), aco_medio(en), bloco(en, modelo)
     if modelo == "2D":
         r = cb.carga_ultima(cb.secao(b, en.d_linha), en.As, en.fc, en.fy, h_malha, concreto=c, aco=a, phi=en.phi)
+    elif modelo == "3D" and en.n_estacas == 3:
+        r = cb.carga_ultima_3d(b, 0.0, 0.0, en.d_linha, h_malha, phi=en.phi, concreto=c, aco=a, as_lado=en.As)
     elif modelo == "3D":
         r = cb.carga_ultima_3d(b, en.As, en.As if en.n_estacas == 4 else 0.0, en.d_linha, h_malha,
                                phi=en.phi, concreto=c, aco=a)
@@ -148,7 +181,7 @@ COLUNAS = {
     "L_cm": float, "B_cm": float, "H_cm": float, "e_cm": float, "D_cm": float, "ax_cm": float, "ay_cm": float,
     "As_cm2": float, "d_linha_cm": float, "phi_mm": float,
     "fc_MPa": float, "fy_MPa": float, "fu_MPa": float, "fct_MPa": float, "Ec_GPa": float,
-    "Pu_kN": float, "estaca_quadrada": int, "ruptura": str,
+    "Pu_kN": float, "estaca_quadrada": int, "ruptura": str, "borda_cm": float,
 }
 
 
@@ -171,7 +204,8 @@ def ler_tabela(caminho: Path) -> list[Ensaio]:
                 v["e_cm"] / 100, v["D_cm"] / 100, v["ax_cm"] / 100, v["ay_cm"] / 100, v["As_cm2"] / 1e4,
                 v["d_linha_cm"] / 100, v["fc_MPa"], v["fy_MPa"], v["Pu_kN"], fu=v["fu_MPa"], fct=v["fct_MPa"],
                 Ec=v["Ec_GPa"] * 1000 if v["Ec_GPa"] is not None else None,
-                estaca_quadrada=bool(v["estaca_quadrada"]), ruptura=v["ruptura"])
+                estaca_quadrada=bool(v["estaca_quadrada"]), ruptura=v["ruptura"],
+                borda=v["borda_cm"] / 100 if v["borda_cm"] is not None else None)
             if v["phi_mm"] is not None:
                 en = replace(en, phi=v["phi_mm"] / 1000)
             out.append(en)

@@ -647,3 +647,5 @@ import estructo.desenho.ferramentas_ferro  # noqa: E402,F401
 import estructo.desenho.ferramentas_protensao  # noqa: E402,F401  (aba «Protensão», W.7)
 # anotações do modelador no editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026)
 import estructo.desenho.ferramentas_anotacao  # noqa: E402,F401
+# CD.2 (04/12/2026): a tag que reconhece o pilar, a viga, a laje ou o ferro clicado
+import estructo.desenho.tag_inteligente  # noqa: E402,F401

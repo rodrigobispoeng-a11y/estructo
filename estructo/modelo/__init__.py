@@ -692,8 +692,9 @@ class Projeto:
         self.revisao += 1
         return self.revisao
 
-    def incompleto(self) -> bool:
-        return any(p.severidade == ERRO for p in validar(self))
+    def incompleto(self, memo_documentos: dict | None = None) -> bool:
+        """`memo_documentos`: o de `validar` (IU.F8, 05/12/2026: a tela passa o seu ao salvar)."""
+        return any(p.severidade == ERRO for p in validar(self, memo_documentos=memo_documentos))
 
     def todos_os_ids(self) -> list[str]:
         ids = [self.id]
@@ -785,20 +786,35 @@ def _problemas_das_referencias_de_nivel(pav: Pavimento, b: str) -> list[Problema
     return p
 
 
-def validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
+def validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | None = None) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa.
 
     `documentos=False` pula a conferência interna de cada documento de desenho (`desenho.documento.validar`), que só
     depende do próprio documento. O `Historico` usa assim na recusa de um comando que não mexe em documento: os erros
     dos documentos são os mesmos antes e depois e não mudam a recusa (revisão de 23/11/2026, item 2 da fila de
-    otimização: 97 % do tempo de cada comando no edifício-modelo ia nessa conferência)."""
+    otimização: 97 % do tempo de cada comando no edifício-modelo ia nessa conferência).
+
+    `memo_documentos` (IU.F3, 04/12/2026): o resultado da conferência de cada documento guardado entre chamadas
+    ({id: (documento, mensagens)}); quem passa o dicionário o esvazia quando algum documento pode ter mudado (a janela
+    principal, pela `Historico.geracao_documentos`). O resultado é o mesmo, na mesma ordem, sem refazer a conferência
+    dos documentos a cada edição do modelo (2/3 do tempo de mover um pilar no edifício do Eng. Rodrigo)."""
     from estructo.modelo import consistencia_planta as cp
     memo = cp.memo_atual()
     with cp.memorizado({} if memo is None else memo):   # J.7: a mesma consistência é pedida mais de uma vez aqui
-        return _validar(projeto, documentos)
+        return _validar(projeto, documentos, memo_documentos)
 
 
-def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
+def _mensagens_do_documento(d, memo: dict | None) -> list[str]:
+    from estructo.desenho.documento import validar as validar_documento
+    if memo is None:
+        return validar_documento(d)
+    guardado = memo.get(id(d))
+    if guardado is None or guardado[0] is not d:
+        guardado = memo[id(d)] = (d, validar_documento(d))
+    return guardado[1]
+
+
+def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | None = None) -> list[Problema]:
     p: list[Problema] = []
     if not projeto.obra.nome.strip():
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))
@@ -997,9 +1013,8 @@ def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
         ids_folhas = {f.id for f in e.folhas}
         ids_documentos = {getattr(d, "id", None) for d in e.documentos}
         for k, d in enumerate(e.documentos if documentos else ()):   # P.7a: documentos do projeto (D-262)
-            from estructo.desenho.documento import validar as validar_documento
             p.extend(Problema(ERRO, f"{base}.documentos[{k}]", f"{e.nome}: documento {getattr(d, 'nome', '')}: {m}")
-                     for m in validar_documento(d))
+                     for m in _mensagens_do_documento(d, memo_documentos))
         for k, v in enumerate(e.vistas_folha):
             bv = f"{base}.vistas_folha[{k}]"
             p.extend(Problema(ERRO, bv, f"{e.nome}: {m}") for m in validar_vista(v))

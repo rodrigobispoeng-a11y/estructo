@@ -46,32 +46,38 @@ def _no_meio(p: Ponto, a: Ponto, b: Ponto) -> bool:
 def _ponte(anel: list[int], furo: list[int], pts: list[Ponto],
            arestas: list[tuple[int, int]]) -> tuple[list[int], tuple[int, int]]:
     """Liga o furo ao anel pelo par (vértice do furo, vértice do anel) mais curto que enxerga sem cruzar arestas e
-    que entra no polígono pelo lado de dentro do canto do anel."""
-    melhor = None
+    que entra no polígono pelo lado de dentro do canto do anel.
+
+    Otimização (04/12/2026, travamento ao abrir o projeto: 3,8 s de 4,2 s da malha 3D estavam aqui): os pares são
+    testados do mais curto para o mais longo (empate: a ordem da varredura furo × anel) e o primeiro que passa é o
+    escolhido. É o mesmo par que a varredura completa guardava (o menor `d` válido; no empate, o primeiro visto), com
+    as mesmas contas, só sem testar os pares mais longos. O teste barato do canto vem antes dos de cruzamento."""
+    candidatos = []
     for i in furo:
+        a = pts[i]
         for pos, j in enumerate(anel):
-            a, b = pts[i], pts[j]
-            d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
-            if melhor is not None and d >= melhor[0]:
-                continue
-            if any(_cruzam_propriamente(a, b, pts[u], pts[v]) for u, v in arestas):
-                continue
-            if any(_no_meio(pts[m], a, b) for m in range(len(pts)) if m not in (i, j)):
-                continue                        # a ponte não pode passar por cima de outro vértice
-            ant, prox = pts[anel[pos - 1]], pts[anel[(pos + 1) % len(anel)]]
-            # o segmento sai de b para dentro do polígono: entre as arestas b→prox e b→ant (canto convexo ou côncavo)
-            if _cruz(ant, b, prox) >= 0:       # canto convexo: a precisa ficar dos dois lados internos
-                dentro = _cruz(b, prox, a) >= -EPS and _cruz(ant, b, a) >= -EPS
-            else:                               # canto côncavo: basta não estar na fatia externa
-                dentro = not (_cruz(b, prox, a) < -EPS and _cruz(ant, b, a) < -EPS)
-            if dentro:
-                melhor = (d, i, pos)
-    if melhor is None:
-        raise ValueError("furo sem ponte visível até o contorno")
-    _, i, pos = melhor
-    k = furo.index(i)
-    volta = furo[k:] + furo[:k] + [i]
-    return anel[:pos + 1] + volta + anel[pos:], (i, anel[pos])
+            b = pts[j]
+            candidatos.append(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2, len(candidatos), i, pos, j))
+    candidatos.sort()
+    n_anel = len(anel)
+    for d, _ordem, i, pos, j in candidatos:
+        a, b = pts[i], pts[j]
+        ant, prox = pts[anel[pos - 1]], pts[anel[(pos + 1) % n_anel]]
+        # o segmento sai de b para dentro do polígono: entre as arestas b→prox e b→ant (canto convexo ou côncavo)
+        if _cruz(ant, b, prox) >= 0:           # canto convexo: a precisa ficar dos dois lados internos
+            dentro = _cruz(b, prox, a) >= -EPS and _cruz(ant, b, a) >= -EPS
+        else:                                   # canto côncavo: basta não estar na fatia externa
+            dentro = not (_cruz(b, prox, a) < -EPS and _cruz(ant, b, a) < -EPS)
+        if not dentro:
+            continue
+        if any(_cruzam_propriamente(a, b, pts[u], pts[v]) for u, v in arestas):
+            continue
+        if any(_no_meio(pts[m], a, b) for m in range(len(pts)) if m not in (i, j)):
+            continue                            # a ponte não pode passar por cima de outro vértice
+        k = furo.index(i)
+        volta = furo[k:] + furo[:k] + [i]
+        return anel[:pos + 1] + volta + anel[pos:], (i, anel[pos])
+    raise ValueError("furo sem ponte visível até o contorno")
 
 
 def _aberto(anel: Sequence[Ponto]) -> list[Ponto]:

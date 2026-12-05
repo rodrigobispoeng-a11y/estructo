@@ -26,6 +26,12 @@ def amostra(cor: str) -> QIcon:
     return QIcon(p)
 
 
+def _botao_sempre_ativo(barra: BarraAplicarCancelar) -> None:
+    """Diálogo de escolha (sem campos acompanhados): o botão principal responde já com os valores sugeridos."""
+    barra.botao_aplicar.setEnabled(True)
+    barra.motivo.setText("")
+
+
 class DialogoDisciplinaIFC(QDialog):
     """Disciplina do IFC que vai ser carregado (a principal mais provável vem pelo nome do arquivo)."""
 
@@ -42,6 +48,7 @@ class DialogoDisciplinaIFC(QDialog):
         form.addRow("Disciplina", self.disciplina)
         barra = BarraAplicarCancelar()
         barra.botao_aplicar.setText("Carregar")
+        _botao_sempre_ativo(barra)         # 01/12/2026: sem campo acompanhado a barra nascia em «Nada alterado»
         barra.aplicar.connect(self.accept)
         barra.cancelar.connect(self.reject)
         form.addRow(barra)
@@ -107,6 +114,7 @@ class DialogoEstiloIFC(QDialog):
         form.addRow("", self.visivel)
         barra = BarraAplicarCancelar()
         barra.botao_aplicar.setText("OK")
+        _botao_sempre_ativo(barra)
         barra.aplicar.connect(self.accept)
         barra.cancelar.connect(self.reject)
         form.addRow(barra)

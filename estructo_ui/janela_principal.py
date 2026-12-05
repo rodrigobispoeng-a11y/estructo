@@ -1204,7 +1204,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
         janela.autor_anotacao = autores[0] if autores else ""
         janela.anotacaoCriada.connect(lambda a, img, e=edificio: self.anotacao_da_vista_3d(e, a, img))
-        janela.enviar_render = lambda jpeg, w, h, e=edificio: self.render_para_folha(e, jpeg, w, h)
+        janela.enviar_render = lambda jpeg, w, h, e=edificio, **kw: self.render_para_folha(e, jpeg, w, h, **kw)
         # janela 3D única (01/12/2026): «Enviar à prancha» leva a vista à folha de perspectivas com título e escala
         janela.enviar_prancha = lambda jpeg, w, h, lm, nome, e=edificio, **op: self.vista_3d_para_folha(
             e, jpeg, w, h, lm, nome, **op)
@@ -1264,10 +1264,16 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(dif.descricao, 6000)
         return dif.descricao
 
-    def render_para_folha(self, edificio, jpeg: bytes, largura: int, altura: int) -> str:
+    def render_para_folha(self, edificio, jpeg: bytes, largura: int, altura: int, criar_folha: bool = False) -> str:
         """O render da vista 3D vai para a folha de perspectivas (01/12/2026), num passo do desfazer. Devolve o aviso;
-        levanta ValueError com o motivo da recusa (sem a folha ou sem lugar)."""
+        levanta ValueError com o motivo da recusa (sem a folha ou sem lugar). Com `criar_folha` e sem a folha, cria
+        antes uma folha de perspectivas vazia (outro passo do desfazer, 05/12/2026)."""
         from estructo.desenho import perspectivas_folha as pf
+        if criar_folha and pf.folha_de_perspectivas(edificio) is None:
+            from estructo_ui.janelas.emissao import SubstituirFolhas
+            folha = pf.folha_de_perspectivas_nova(edificio, self.projeto.criterios_pranchas)
+            self._configurar(SubstituirFolhas(self.projeto, edificio, edificio.folhas + [folha],
+                                              f"Criar folha {folha.titulo}"))
         dif = pf.enviar_render(edificio, jpeg, largura, altura, self.projeto.criterios_pranchas)
         if not self._executar_dominio(dif):
             raise ValueError("A imagem não entrou na folha.")
@@ -1437,8 +1443,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if armaduras is None:
             armaduras = self.perguntar_armaduras_ifc()
         avisos: list = []
-        n = exportar_edificio(edificio, caminho, self.projeto, armaduras=armaduras, avisos=avisos,
-                              pavimentos=pavimentos, elementos=elementos)
+        from estructo_ui.janelas import em_segundo_plano
+        projeto = self.projeto
+        n = em_segundo_plano.executar(          # 04/12/2026: janela de andamento (o IFC do edifício leva segundos)
+            lambda: exportar_edificio(edificio, caminho, projeto, armaduras=armaduras, avisos=avisos,
+                                      pavimentos=pavimentos, elementos=elementos),
+            f"Gravando o IFC4 de {edificio.nome}…", self, "Exportar IFC")
         if not n:
             self.statusBar().showMessage("Nada a exportar: sem elementos no 3D", 5000)
             return None
@@ -1453,9 +1463,32 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                                   "Página do navegador (*.html)")
         return caminho
 
+    def pedir_opcoes_viewer(self) -> dict | None:
+        """Opções do viewer (pedido do Eng. Rodrigo, 04/12/2026): armaduras e IFC embutido; None = cancelou (os
+        testes trocam por uma função)."""
+        from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
+        caixa = QDialog(self)
+        caixa.setWindowTitle("Gerar viewer para cliente e obra")
+        col = QVBoxLayout(caixa)
+        col.addWidget(QLabel("O viewer abre em qualquer navegador, sem instalar nada. Incluir também:"))
+        armaduras = QCheckBox("Armaduras dos detalhes gerados (arquivo maior e geração mais lenta)")
+        ifc = QCheckBox("Modelo IFC embutido, com o botão «Baixar IFC»")
+        armaduras.setChecked(True)
+        ifc.setChecked(True)
+        col.addWidget(armaduras)
+        col.addWidget(ifc)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(caixa.accept)
+        botoes.rejected.connect(caixa.reject)
+        col.addWidget(botoes)
+        if not caixa.exec():
+            return None
+        return {"armaduras": armaduras.isChecked(), "ifc": ifc.isChecked()}
+
     def gerar_viewer(self, edificio=None, caminho: str | None = None):
         """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
         pasta escolhida, para o cliente e a obra abrirem no navegador sem o Estructo. Devolve o caminho, ou None."""
+        from functools import partial
         from pathlib import Path
 
         from estructo.bim.viewer import exportar_viewer, pranchas_da_pasta
@@ -1468,9 +1501,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             caminho = self.pedir_arquivo_viewer(str(base / f"{edificio.nome}-viewer.html"))
             if not caminho:
                 return None
+        opcoes = self.pedir_opcoes_viewer()
+        if opcoes is None:
+            return None
+        # 04/12/2026: o estilo 3D e os dados da obra vêm do projeto; armaduras e IFC pelas opções
+        exportar_viewer = partial(exportar_viewer, projeto=self.projeto, **opcoes)
+
         pranchas = pranchas_da_pasta(Path(caminho).parent)
         obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
-        exportar_viewer(edificio, caminho, pranchas, obra=obra)
+        from estructo_ui.janelas import em_segundo_plano
+        em_segundo_plano.executar(lambda: exportar_viewer(edificio, caminho, pranchas, obra=obra),   # 04/12/2026
+                                  "Montando o viewer (3D e folhas)…", self, "Gerar viewer")
         self.statusBar().showMessage(f"Viewer com o 3D e {len(pranchas)} folha(s): {caminho}", 6000)
         self.publicar_viewer(caminho)
         return caminho
@@ -4215,7 +4256,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
         memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
         with cp.memorizado(memo):
-            problemas = validar(self.projeto)
+            problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
@@ -4802,8 +4843,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         = o modelo pode estar sendo lido por um cálculo noutra linha ou a meio de uma edição. Os temporizadores de
         salvamento e de recuperação disparam por baixo das janelas modais; nesse caso esperam o próximo intervalo."""
         from PySide6.QtWidgets import QApplication
+
+        from estructo_ui.janelas import em_segundo_plano
         andamento = getattr(self, "janela_andamento", None)
-        return (QApplication.activeModalWidget() is not None
+        return (em_segundo_plano.em_curso > 0 or QApplication.activeModalWidget() is not None
                 or (andamento is not None and shiboken6.isValid(andamento) and andamento.isVisible()))
 
     def caminho_recuperacao(self) -> Path:
@@ -4818,7 +4861,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         destino = self.caminho_recuperacao()
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            arquivo_provisorio.salvar(self.projeto, destino)
+            arquivo_provisorio.salvar(self.projeto, destino, memo_documentos=self.memo_documentos())
         except (OSError, ValueError) as erro:
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
             return None
@@ -6128,6 +6171,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         ordem = sorted(marcadores, key=lambda m: (m.severidade != "erro", m.pavimento_id != self.pavimento_atual))
         return self._apontar_erro(ordem[0])
 
+    def memo_documentos(self) -> dict:
+        """IU.F3 (04/12/2026): a conferência de cada documento fica guardada enquanto nenhum comando mexe em documento
+        (`Historico.geracao_documentos`); IU.F8 (05/12/2026): o F5, o salvar e a cópia de recuperação usam a mesma."""
+        chave = (id(self.projeto), id(self.historico), getattr(self.historico, "geracao_documentos", None))
+        if getattr(self, "_chave_memo_documentos", None) != chave:
+            self._chave_memo_documentos, self._memo_documentos = chave, {}
+        return self._memo_documentos
+
     def consistencia_da_planta(self) -> tuple[list, list] | None:
         """Refaz a lista de ocorrências e a mostra (MOD-04): erros que impedem o processamento e
         observações para verificação."""
@@ -6136,7 +6187,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return None
         from estructo.auditoria import consistencia
         self.atualizar_estado_do_projeto()
-        impedimentos, observacoes = consistencia(self.projeto)
+        impedimentos, observacoes = consistencia(self.projeto, self.memo_documentos())
         for dock in self.paineis_inferiores():
             dock.show()
         self.painel_ocorrencias.raise_()

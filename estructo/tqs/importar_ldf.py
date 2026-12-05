@@ -477,8 +477,7 @@ def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> 
         for a, b in zip(pts, pts[1:]):
             s.append((acumulado, acumulado + math.dist(a, b)))
             acumulado += math.dist(a, b)
-        uma = len(s) == 1
-        recebidas = set()
+        recebidas, trechos = set(), {}
         for (a, b), (s0, s1) in zip(zip(pts, pts[1:]), s):
             comp = math.dist(a, b)
             if comp <= TOL:
@@ -495,11 +494,21 @@ def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> 
                 for c in laje.cargas:
                     if c.regiao is not None or c.por_area:
                         continue
-                    v.cargas.append(CargaAplicada(
-                        c.natureza, c.valor / 2, f"{c.descricao}, da {laje.nome} sobre a faixa (meia largura)",
-                        {"programa": "TQS (LDF)", ORIGEM_FAIXA: laje.nome}, c.caso, None if uma else (s0, s1),
-                        por_area=True))
+                    chave = (laje.nome, lado, c.natureza, c.valor, c.caso, c.descricao)
+                    trechos.setdefault(chave, []).append([s0, s1])
                     recebidas.add(laje.nome)
+        for (nome, _lado, natureza, valor, caso, descricao), lista in trechos.items():
+            juntos = []                                # trechos seguidos com a mesma laje viram um só
+            for t in lista:
+                if juntos and abs(juntos[-1][1] - t[0]) <= TOL:
+                    juntos[-1][1] = t[1]
+                else:
+                    juntos.append(list(t))
+            for t0, t1 in juntos:
+                inteira = t0 <= TOL and t1 >= acumulado - TOL
+                v.cargas.append(CargaAplicada(
+                    natureza, valor / 2, f"{descricao}, da {nome} sobre a faixa (meia largura)",
+                    {"programa": "TQS (LDF)", ORIGEM_FAIXA: nome}, caso, None if inteira else (t0, t1), por_area=True))
         if recebidas:
             avisos.append(f"{pt.nome} {v.nome}: viga faixa com a carga das lajes {', '.join(sorted(recebidas))} sobre "
                           "a largura dela (meia largura de cada lado); o TQS não aplica essa carga na faixa (D-1017)")

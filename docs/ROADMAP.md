@@ -2807,8 +2807,12 @@ antes/depois para o ok visual.
   do original, D-1100); marca na planta no padrão do escritório (retângulo, linha de chamada com seta, hexágono com a
   letra e o número da folha do detalhe) e título «DET. A - [DESCRIÇÃO]» com círculo letra/folha e «1:N»; descrição
   pedida ao criar e editável pelo menu; editor do ampliado mostra o original ao fundo com snap
-- [ ] CD.2 Tag inteligente no editor do ampliado: clicar num pilar, viga, laje ou ferro e inserir a descrição dele
-  (como a tag do Detalhe BIM da vista 3D)
+- [x] CD.2 Tag inteligente no editor do ampliado: clicar num pilar, viga, laje ou ferro e inserir a descrição dele
+  (como a tag do Detalhe BIM da vista 3D). Botão «Tag inteligente» (aba Desenhar, Anotações) em todo editor de
+  desenho; reconhece o ferro do desenho, o ferro do original no ampliado, pilar/viga/laje da planta do pavimento e o
+  elemento do detalhe pelo traço (`estructo/desenho/tag_inteligente.py`, D-1101)
+- [ ] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto)
+- [ ] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

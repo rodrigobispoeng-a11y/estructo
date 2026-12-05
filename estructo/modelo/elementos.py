@@ -862,6 +862,9 @@ TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", 
                  "Detalhe")      # J.20 (pedido de 11/11/2026 20h22): detalhe típico inserido (estructo.desenho.detalhes_tipicos)
 ESTILOS_NIVEL = ("planta", "vista")
 ESTILO_CHAMADA_FERRO = "ferro"          # Chamada: TAG do ferro (descrição com as linhas centradas)
+# Chamada: tag inteligente (CD.2, 05/12/2026): as linhas alinhadas pelo lado do patamar (à esquerda com a chamada
+# para a direita, à direita com ela para a esquerda) e quebra de linha pelo duplo clique, como a TAG do ferro
+ESTILO_CHAMADA_TAG = "tag"
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
                      "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1}
@@ -1775,7 +1778,8 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         if not _finito(getattr(d, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser número."))
     # a TAG do ferro (23/11/2026) é uma Chamada de estilo «ferro» (linhas do texto centradas)
-    if d.estilo not in ESTILOS_NIVEL and not (d.tipo == "Chamada" and d.estilo == ESTILO_CHAMADA_FERRO):
+    if d.estilo not in ESTILOS_NIVEL and not (d.tipo == "Chamada" and d.estilo in (ESTILO_CHAMADA_FERRO,
+                                                                                 ESTILO_CHAMADA_TAG)):
         p.append(Problema(ERRO, f"{base}.estilo", f"{rotulo}: estilo desconhecido ({d.estilo})."))
     if not (isinstance(d.cor_fundo, str) and len(d.cor_fundo) == 7 and d.cor_fundo[0] == "#"
             and all(c in "0123456789abcdefABCDEF" for c in d.cor_fundo[1:])):

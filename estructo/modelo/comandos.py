@@ -174,6 +174,9 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
         el.sincronizar_lances(edificio, objeto)
     if tipo in ("Muro", "Escada", "CortinaEstacas"):    # P.6c7d e K.10: níveis vinculados e apoios (P.6h1)
         _preparar_niveis_e_apoios(edificio, objeto, pavimento_id, [])
+    if tipo == "VistaFolha" and any(v.documento_id == objeto.documento_id for v in edificio.vistas_folha):
+        # pedido do Eng. Rodrigo (04/12/2026 18h56 Cuiabá): o mesmo desenho duas vezes nas folhas duplicaria o detalhe
+        raise ComandoRecusado(f"{objeto.nome or 'o desenho'} já está numa folha: o mesmo desenho não entra duas vezes")
     lista = _lista(edificio, tipo, pavimento_id)
     if tipo in ("CargaPontual", "CargaReservatorio"):   # D-466: só na projeção de pilar, viga ou laje (D-470)
         _conferir_posicao_da_carga(edificio, pavimento_id, objeto)

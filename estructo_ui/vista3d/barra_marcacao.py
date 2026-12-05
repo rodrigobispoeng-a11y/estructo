@@ -65,7 +65,7 @@ class BarraMarcacao(QToolBar):
         self.ferramenta.setObjectName("tc_marcacao_ferramenta")
         self.ferramenta.setToolTip("Ferramenta de marcação (o arrasto com o botão esquerdo desenha; o clique numa "
                                    "marcação escolhe: arraste para mover, grips mudam os pontos, Delete apaga; "
-                                   "Esc conclui)")
+                                   "duplo clique no texto edita; Esc conclui)")
         self.ferramenta.setMenu(menu)
         self.ferramenta.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.ferramenta.setAutoRaise(True)

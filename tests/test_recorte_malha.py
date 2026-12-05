@@ -134,3 +134,24 @@ def test_pedaco_que_ja_triangula_nao_muda():
     quadrado = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     furo = [(0.25, 0.25), (0.25, 0.75), (0.75, 0.75), (0.75, 0.25)]
     assert _triangular_pedaco(quadrado, [furo]) == [triangular(quadrado, [furo])]
+
+
+def test_recorte_degenerado_na_tela_nao_derruba_o_3d(monkeypatch):
+    """05/12/2026 (monitoramento de travamentos): a escada E1 do Guilherme-Anna importado do TQS não triangulava no
+    recorte em 3D e a vista 3D inteira falhava. Na tela (`tolerante`), a peça fica sem o recorte e o resto aparece;
+    para volumes, cargas e IFC o erro continua subindo."""
+    from estructo.geometria import encontros as enc
+    from estructo.geometria import recorte_malha as rm
+    escada = _caixa("e", 0, 0, 4, 1, 0, 1, tipo="Escada")
+    laje = _caixa("l", 1, -0.5, 2.5, 1.5, 0.5, 2, tipo="Laje")
+
+    def degenerado(p, cortadores):
+        raise ValueError("polígono não triangulável (auto-interseção?)")
+    monkeypatch.setattr(rm, "recortar_solido", degenerado)
+    monkeypatch.setattr(enc, "_ULTIMO", [])
+    with pytest.raises(ValueError):
+        enc.recortar_encontros([escada, laje])
+    enc.FALHAS_3D.clear()
+    saida = enc.recortar_encontros([escada, laje], tolerante=True)
+    assert saida["e"] == [escada] and "e" in enc.FALHAS_3D
+    assert [p.id for p in saida["l"]] == ["l"]

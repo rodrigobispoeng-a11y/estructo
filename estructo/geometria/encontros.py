@@ -258,17 +258,22 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
 _ULTIMO: list = []          # J.7: (chave, resultado) do último recorte; as várias vistas 3D pedem o mesmo
 
 
-def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
+def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None,
+                       tolerante: bool = False) -> dict[str, list[Prisma]]:
     """Prismas da vista 3D por elemento, com os encontros recortados (pilar > viga > laje) e os cantos em L fechados
     (`fechar_cantos`). Com `somente`, só os elementos com esses IDs são recortados (os outros entram como cortadores):
     edição sem refazer o edifício.
 
     O último resultado fica guardado: com as mesmas entradas (prismas iguais, mesmo `somente`), volta sem recalcular
-    (cada vista 3D aberta recorta o mesmo edifício a cada comando; latência do G05A, J.7)."""
-    chave = (tuple(prismas), None if somente is None else frozenset(somente))
+    (cada vista 3D aberta recorta o mesmo edifício a cada comando; latência do G05A, J.7).
+
+    `tolerante` (05/12/2026, só para a tela): o sólido cujo recorte em 3D não se triangula (geometria degenerada; a
+    escada E1 do Guilherme-Anna importado do TQS derrubava a vista 3D inteira) fica sem esse recorte, e o id vai para
+    `FALHAS_3D`. Sem `tolerante` (volumes, cargas, IFC), o erro sobe como antes."""
+    chave = (tuple(prismas), None if somente is None else frozenset(somente), tolerante)
     if _ULTIMO and _ULTIMO[0][0] == chave:
         return {k: list(v) for k, v in _ULTIMO[0][1].items()}
-    saida = _recortar_encontros(chave[0], somente)
+    saida = _recortar_encontros(chave[0], somente, tolerante)
     _ULTIMO[:] = [(chave, saida)]
     return {k: list(v) for k, v in saida.items()}
 
@@ -281,7 +286,7 @@ def _celulas(c: tuple, z0: float, z1: float) -> tuple[tuple[int, int, int], ...]
                  for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1))
 
 
-def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
+def _recortar_encontros(prismas, somente, tolerante: bool = False) -> dict[str, list[Prisma]]:
     todos = fechar_cantos(prismas)
     alvos = todos if somente is None else [p for p in todos if p.elemento_id in somente]
     cortadores = [q for q in todos if q.tipo in ("Pilar", "Viga")]       # só pilar e viga recortam alguém
@@ -317,7 +322,7 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
         pedacos += _sob_e_sobre(p, list(vistos.values()), list(parciais.values()), len(pedacos))
         saida.setdefault(p.elemento_id, []).extend(pedacos)
     _aparar_estacas(saida, todos)
-    _recortar_em_3d(saida, todos)
+    _recortar_em_3d(saida, todos, tolerante)
     marcar_emendas(saida, todos)
     return saida
 
@@ -334,7 +339,10 @@ def _caixa_3d(p) -> tuple:
     return x0, y0, p.z0, x1, y1, p.z1
 
 
-def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
+FALHAS_3D: set[str] = set()     # ids dos sólidos que ficaram sem o recorte em 3D no modo tolerante (tela)
+
+
+def _recortar_em_3d(saida: dict[str, list[Prisma]], todos, tolerante: bool = False) -> None:
     from estructo.geometria.recorte_malha import recortar_solido
     tipos = {t for ts in CORTADORES_3D.values() for t in ts}
     cortadores = [q for q in todos if q.tipo in tipos]
@@ -351,7 +359,13 @@ def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
                      and all(caixas[q.id][i] < cp[i + 3] - TOL_Z and cp[i] < caixas[q.id][i + 3] - TOL_Z
                              for i in range(3))]
             if perto:
-                novo = recortar_solido(p, perto)
+                try:
+                    novo = recortar_solido(p, perto)
+                except ValueError:
+                    if not tolerante:
+                        raise
+                    FALHAS_3D.add(p.id)
+                    continue
                 if novo is not None:
                     lista[k] = novo
     for chave in list(saida):

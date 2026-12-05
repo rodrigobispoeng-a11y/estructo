@@ -48,6 +48,7 @@ def relacao(edificio, folha_id: str, criterios=None) -> list[BlocoRelacao]:
     if c.so_resumo or not c.relacao_por_prancha:
         return []
     saida = []
+    from estructo.tqs.forma_importada import MARCA_TABELA, e_importado
     for doc in documentos_da_folha(edificio, folha_id):
         m = _multiplicador(doc)
         linhas = rf.tabela(doc, doc.nome)
@@ -57,6 +58,8 @@ def relacao(edificio, folha_id: str, criterios=None) -> list[BlocoRelacao]:
                       for x in linhas]
         if linhas:
             titulo = doc.nome.upper() + (f"   (X{m})" if m > 1 else "")
+            if e_importado(edificio, doc):          # T.9 (R16): a origem do detalhe na tabela da prancha
+                titulo += f"   {MARCA_TABELA}"
             saida.append(BlocoRelacao(titulo, doc.id, linhas))
     return saida
 
@@ -131,7 +134,18 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
         t = ptab.desenho(cabos, (x, y_p), 1000.0)
         d.linhas += t.linhas
         d.textos += t.textos
+    legenda = legenda_importados(edificio, folha.id)
+    if legenda:                                 # T.9 (R16): a legenda da marca «(TQS)», sob a tabela
+        cx = caixa(d)
+        y_l = (cx[1] if cx else y) - FOLGA_MM
+        ta._texto_a_partir(d.textos, legenda, x, y_l, ta.TEXTO_MM)
     return d
+
+
+def legenda_importados(edificio, folha_id: str) -> str:
+    """T.9: a legenda da marca «(TQS)» da tabela, quando algum detalhe da folha tem a armadura importada do TQS."""
+    from estructo.tqs.forma_importada import LEGENDA_PRANCHA, e_importado
+    return LEGENDA_PRANCHA if any(e_importado(edificio, d) for d in documentos_da_folha(edificio, folha_id)) else ""
 
 
 def linhas_protensao(edificio, folha_id: str) -> list:

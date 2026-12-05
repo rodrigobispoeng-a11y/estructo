@@ -95,9 +95,15 @@ class Resultado:
     # refeitos que estão em folha já emitida: {id: nome}; a janela pede confirmação (D-391)
     refeitos_emitidos: dict = field(default_factory=dict)
     avisos: list = field(default_factory=list)
+    # T.9: detalhes com armadura do TQS cuja fôrma mudou depois da importação: {id: nome}; ficam como estão, marcados ⚠,
+    # e a janela pede confirmação (manter a armadura do TQS na fôrma nova ou liberar e voltar ao cálculo)
+    forma_tqs_alterada: dict = field(default_factory=dict)
 
     def resumo(self) -> str:
         partes = [f"{len(self.novos)} novo(s)", f"{len(self.refeitos)} refeito(s)", f"{len(self.iguais)} sem mudança"]
+        if self.forma_tqs_alterada:
+            partes.append(f"{len(self.forma_tqs_alterada)} importado(s) do TQS com a fôrma alterada, não refeito(s): "
+                          + ", ".join(self.forma_tqs_alterada.values()))
         if self.desatualizados:
             partes.append(f"{len(self.desatualizados)} editado(s) ou verificado(s) desatualizado(s), não sobrescrito(s): "
                           + ", ".join(self.desatualizados))
@@ -660,18 +666,26 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             existentes[chave(d)] = d
     criados, alterados, vistos = [], [], set()
     n = len(edificio.documentos)
+    from estructo.tqs.forma_importada import forma_mudou
     for novo in docs:
         k = chave(novo)
         vistos.add(k)
         atual = existentes.get(k)
         if atual is None:
             obj = copy.deepcopy(novo)
-            obj.verificacao, obj.desatualizado = vf.GERADA, False
+            obj.verificacao, obj.desatualizado = vf.GERADA, forma_mudou(edificio, novo)       # T.9
             criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
             res.novos.append(obj.nome)
+            if obj.desatualizado:
+                res.forma_tqs_alterada[obj.id] = obj.nome
             continue
         depois = copy.deepcopy(atual)
-        if atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo):
+        if forma_mudou(edificio, atual):
+            # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
+            # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
+            depois.desatualizado = True
+            res.forma_tqs_alterada[atual.id] = atual.nome
+        elif atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo):
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
             depois.desatualizado = False
@@ -760,7 +774,8 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     depois = copy.deepcopy(doc)
     for c in CAMPOS_DO_DESENHO:
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
-    depois.verificacao, depois.desatualizado = vf.GERADA, False
+    from estructo.tqs.forma_importada import forma_mudou
+    depois.verificacao, depois.desatualizado = vf.GERADA, forma_mudou(edificio, doc)    # T.9: fôrma do TQS alterada
     depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
     return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
                         alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),

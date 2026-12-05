@@ -2560,9 +2560,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
   as camadas do Estructo, marcado «desenho importado, sem ferro inteligente»; aço no resumo só pelo declarado na tabela
   do TQS, marcado; comando para promover a ferros depois de corrigir as pendências
-- [ ] T.9 Emissão dos detalhes importados como os nativos (puxar por pavimento, montagem automática, lista de emissão,
+- [x] T.9 Emissão dos detalhes importados como os nativos (puxar por pavimento, montagem automática, lista de emissão,
   revisões); fôrma alterada depois marca o detalhe importado como desatualizado e pede confirmação; origem na prancha e
-  no memorial
+  no memorial (05/12/2026: `tqs.forma_importada`; a importação grava a fôrma de cada armadura do TQS, D-1015; fôrma
+  alterada = ⚠ na árvore e no Detalhar, que não refaz e pergunta «Manter a armadura do TQS na fôrma nova?»; a
+  emissão pede confirmação; «B1   (TQS)» na tabela da prancha com a legenda sob o resumo; pendência e observação no
+  memorial)
 - [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
   pavimento

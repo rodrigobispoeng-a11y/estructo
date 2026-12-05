@@ -476,6 +476,8 @@ def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, 
     memorias += memorias_de_lajes(edificio, processamentos, pavimento_id, projeto)  # M.5
     if not pavimento_id:
         memorias += memorias_de_pilares(edificio, processamentos, projeto=projeto)
+    from estructo.tqs.forma_importada import marcar_memorias
+    marcar_memorias(edificio, memorias)          # T.9 (R16): a origem «importado do TQS» no memorial
     return memorias, avisos
 
 

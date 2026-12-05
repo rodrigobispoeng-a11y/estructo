@@ -449,12 +449,21 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             barras += b_est
             avisos += av_est
             continue
+        if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "laje":
+            b_laj, av_laj = _barras_das_lajes(doc, solidos)
+            barras += b_laj
+            avisos += av_laj
+            continue
         # BIM.8: o detalhe que sabe onde fica no modelo (gravado ao gerar, ou o sistema local do elemento hoje) não
         # precisa do encaixe pela caixa
         if _pela_posicao(doc, edificio, solidos, barras, avisos, feitos):
             continue
-        eid = por_nome.get(nome.strip().upper()) or next(
-            (por_nome[t] for t in nome.upper().replace("-", " ").split() if t in por_nome), None)
+        # G14V.8 (05/12/2026): a viga leva o id dela no documento; pelo nome só a 1ª «V1» do edifício recebia barras (o
+        # nome se repete de um pavimento para o outro)
+        eid = (getattr(doc, "aplicacao", None) or {}).get("viga_id")
+        if eid not in solidos:
+            eid = por_nome.get(nome.strip().upper()) or next(
+                (por_nome[t] for t in nome.upper().replace("-", " ").split() if t in por_nome), None)
         if eid is None or eid in feitos or eid not in solidos:
             continue
         try:
@@ -501,8 +510,9 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             if t is None and proprios and len(c.hospedeiros) > 1:
                 t = _por_ancora(c.hospedeiros, proprios[0], caixa, solidos, por_nome)
             if t is None and tipo_doc == "viga" and local is not None:
+                # G14V.8: também a viga reta cujo detalhe passa do sólido mais que a folga (pilares largos nas pontas)
                 eixo = _eixo_da_viga(edificio, pav, eid)
-                if eixo is not None and len(eixo) > 2:
+                if eixo is not None and len(eixo) >= 2:
                     dobradas = _barras_no_eixo(c.barras, local, eixo, float(caixa[0][2]), pav)
                     if dobradas:
                         for b in dobradas:
@@ -612,6 +622,48 @@ def _pe_da_escada(edificio, pavimento_id: str, ocorrencia: int, escada_id: str, 
         return float(inst.cota) - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
     except (TypeError, ValueError):
         return None
+
+
+def _barras_das_lajes(doc, solidos: dict) -> tuple[list[BarraIFC], list[str]]:
+    """G14V.8 (05/12/2026): as barras da planta de armação de lajes (`aplicacoes.laje_desenho`, positiva ou negativa;
+    as mesmas do 3D do editor, `colocacao.barras_laje`) no edifício. A planta já está em x e y do modelo, com o topo
+    das lajes em z = 0 (D-552); cada barra vai para a laje dela (`Barra3D.elemento` = nome da laje no `lajes_3d` do
+    documento) e sobe, em cada ocorrência do pavimento, até o topo do sólido dessa laje no 3D (o maior z1 dos sólidos
+    «Laje» dela na ocorrência: na nervurada, o topo da capa). Laje sem sólido no 3D: as barras dela ficam de fora,
+    com aviso. O detalhe sem planta de armação (mesa da nervurada, tabela) não tem barras próprias: sem aviso."""
+    from estructo.colisao import colocacao as co
+    nome = str(getattr(doc, "nome", "") or "")
+    app = getattr(doc, "aplicacao", None) or {}
+    if not app.get("lajes_3d"):
+        return [], []
+    try:
+        c = co.do_documento(doc)
+    except ValueError:                  # detalhe sem planta de armação: os ferros estão na positiva/negativa
+        return [], []
+    except Exception as erro:           # documento sem os dados da armação: segue sem as barras dele
+        return [], [f"{nome}: sem armadura 3D ({erro})"]
+    ids = {str(l.get("nome", "")).strip().upper(): l.get("id") for l in app["lajes_3d"]}
+    # a positiva e a negativa numeram as posições cada uma a partir de N1: a face vai junto, para não somar N1 com N1
+    face = "negativa" if app.get("face") == "superior" else "positiva"
+    por_laje: dict[str, list] = {}
+    for b in c.barras:
+        por_laje.setdefault(str(b.elemento or "").strip().upper(), []).append(b)
+    saida, avisos = [], []
+    for laje_nome, bs in sorted(por_laje.items()):
+        eid = ids.get(laje_nome)
+        topos: dict = {}
+        for p in solidos.get(eid, ()) if eid else ():
+            if p.tipo == "Laje" and (not doc.pavimento_id or p.pavimento_id == doc.pavimento_id):
+                k = (p.pavimento_id, p.ocorrencia)
+                topos[k] = max(topos.get(k, float("-inf")), float(p.z1))
+        if not topos:
+            avisos.append(f"{nome}: {laje_nome} sem sólido no 3D, barras de fora")
+            continue
+        for (pav, oc), topo in sorted(topos.items(), key=lambda kv: kv[1]):
+            for b in barras_da_colocacao(bs, pav, (0.0, 0.0, topo)):
+                saida.append(BarraIFC(eid, pav, f"{b.posicao} {face}", b.bitola, b.pontos, f"{pav}#{oc}:{nome}:{laje_nome}:{b.chave}",
+                                      b.aco))
+    return saida, avisos
 
 
 def _barras_das_estacas(doc, prismas) -> tuple[list[BarraIFC], list[str]]:

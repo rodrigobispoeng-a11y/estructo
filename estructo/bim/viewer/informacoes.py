@@ -154,6 +154,7 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
             "tipo": ROTULOS_TIPO.get(tipo, tipo),
             "descricao": descricao(obj, tipo, pav_id, caixa),
             "grupos": [["Quantidades", linhas_q], ["Material", material], ["Posição", posicao]],
+            "repeticoes": repeticoes,
         }
     return saida
 

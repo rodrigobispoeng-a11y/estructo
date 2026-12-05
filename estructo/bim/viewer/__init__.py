@@ -260,7 +260,10 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
     for chave, linhas in inf.resumo_barras(barras).items():
         ficha = fichas.get(chave)
         if ficha is not None:
-            ficha["grupos"].insert(1, ["Armadura", [
+            # G14V.8: as barras de todas as repetições do pavimento entram na conta; a ficha diz isso (como o concreto)
+            rep = int(ficha.get("repeticoes") or 1)
+            total = [(f"Total dos {rep} pavimentos", "")] if rep > 1 else []
+            ficha["grupos"].insert(1, ["Armadura", total + [
                 (pos, f"{q} × Ø {inf._n(bit, 1).replace(',0', '')} mm, {inf._n(t, 1)} m") for pos, bit, q, t in linhas]])
     bitolas = sorted({float(b.bitola) for b in barras})
     return {"chaves": chaves, "k": [indice[_chave(b.elemento_id, b.pavimento_id)] for b in barras],

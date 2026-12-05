@@ -2959,8 +2959,8 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   «Conferência do projeto» no anexo do memorial; D-1060 a D-1067 gravadas; D-1068 (trecho do reservatório)
 - [x] FR.1b Conferência automática das lajes (checklist 9501): FR-LAJ-01 a FR-LAJ-10 (laje fora das plantas, positivo
   nas duas direções, barra até 12 m, negativo em toda continuidade entre maciças; 05 a 10 NÃO VERIFICÁVEL)
-- [ ] FR.1c Conferência fôrma × armação (9999): nomes, dimensões, elementos dimensionados, apoios, furos, tabela de aço
-  igual ao desenho, carimbo (FR-CON-nn)
+- [x] FR.1c Conferência fôrma × armação (9999): FR-CON-01 detalhe sem elemento na fôrma, 02 viga/sapata/bloco/escada
+  sem detalhe, 03 relação de ferros × desenho (`relacao_ferros.conferir`), 04 carimbo; 05 a 08 NÃO VERIFICÁVEL
 - [ ] FR.2 Critérios de detalhamento de pilares do 9300 (+50 cm D-1063, 2·ℓb, fundo de reservatório, transição,
   emenda alternada, bloco > 2 m, arranque em viga alta); liga FR-PIL-07 a FR-PIL-10
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)

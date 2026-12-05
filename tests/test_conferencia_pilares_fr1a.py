@@ -167,7 +167,7 @@ def test_detalhes_igualados_valem_para_cada_pilar(projeto):
 def test_central_recebe_um_aviso_por_ocorrencia_sem_bloquear(projeto):
     e = projeto.edificios[0]
     central = av.montar_central(projeto, e)
-    lista = central.avisos(origem=av.CONFERENCIA)
+    lista = [a for a in central.avisos(origem=av.CONFERENCIA) if a.codigo.startswith("FR-PIL")]   # FR.1c soma outros
     assert sorted(a.codigo for a in lista) == ["FR-PIL-06"] * 4
     assert all(a.gravidade == av.AVISO and a.elemento_id and a.ponto is not None for a in lista)
     p6 = _pilar(e, "P6")
@@ -184,7 +184,7 @@ def test_secao_do_memorial(projeto):
     assert [ln[0] for ln in pil] == [f"FR-PIL-{k:02d}" for k in range(1, 11)]
     assert [ln[2] for ln in pil].count(cf.NAO_VERIFICAVEL) == 4
     assert all("D-10" not in ln[3] and "FR.2" not in ln[3] for ln in tab.linhas)   # nada interno no memorial
-    assert [ln[1] for ln in det.linhas] == ["P6", "P7", "P10", "P11"]
+    assert [ln[1] for ln in det.linhas if ln[0].startswith("FR-PIL")] == ["P6", "P7", "P10", "P11"]
 
 
 def test_memorial_pdf_traz_a_conferencia(projeto, tmp_path):

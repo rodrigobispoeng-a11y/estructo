@@ -164,3 +164,20 @@ def test_editor_tem_o_botao_e_passa_o_edificio(qtbot):
     v.edificio_perspectiva = e
     assert v.iniciar_ferramenta(ti.NOME)
     assert v.ferramenta.edificio is e
+
+
+def test_quebra_de_linha_no_duplo_clique():
+    """Pedido de 05/12/2026 00h41 UTC: texto numa linha, com a possibilidade de quebrar. O duplo clique em
+    «V1 14/40» depois do «V1» desce «14/40» para a 2ª linha (a quebra cai no único espaço); de novo, junta."""
+    from estructo.desenho.ferramentas_ferro import quebrar_tag_no_ponto
+    e, tipo_pav = _modelo()
+    doc = _planta(tipo_pav.id)
+    f = fd.nova(ti.NOME, edificio=e)
+    f.clicar(doc, [], (1.5, 0.0))
+    o = f.clicar(doc, [], (2.5, -1.0)).criados[0].objeto
+    doc.objetos.append(o)
+    assert o.anotacao.estilo == "ferro"
+    dif = quebrar_tag_no_ponto(doc, o.id, (2.7, -1.0))
+    assert dif.alterados[0].depois.anotacao.texto == "V1\n14/40"
+    o.anotacao = dif.alterados[0].depois.anotacao
+    assert quebrar_tag_no_ponto(doc, o.id, (2.7, -1.1)).alterados[0].depois.anotacao.texto == "V1 14/40"

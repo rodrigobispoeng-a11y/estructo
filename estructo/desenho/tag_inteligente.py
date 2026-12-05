@@ -16,7 +16,10 @@ O que se reconhece, nesta ordem (o de cima ganha quando o clique cai em mais de 
 4. no detalhe de um elemento (viga, pilar, fundação, e o ampliado dele), o clique num traço do desenho que não é ferro:
    o elemento do detalhe (`posicao_modelo`, BIM.8), com a mesma descrição da planta.
 
-Hipótese D-1101: o texto do elemento é uma linha «TÍTULO DIMENSÃO», como os dois textos da planta lidos em sequência.
+D-1101 (decidida pelo Eng. Rodrigo em 05/12/2026): o texto do elemento sai numa linha «TÍTULO DIMENSÃO», com a
+possibilidade de quebra de linha: toda tag inteligente tem o estilo da «Tag do ferro», e o duplo clique num trecho do
+texto desce o que está à direita para a 2ª linha, centrada (`ferramentas_ferro.quebrar_tag_no_ponto`); clicar na 2ª
+linha junta de novo.
 """
 from __future__ import annotations
 
@@ -167,12 +170,13 @@ def reconhecer(doc, ponto, edificio=None) -> Reconhecido | None:
 
 
 def anotacao_da_tag(doc, r: Reconhecido, onde):
-    """A chamada da tag (linha da ponta na peça até `onde`, o texto na ponta de fora), como a «Tag do ferro»."""
+    """A chamada da tag (linha da ponta na peça até `onde`, o texto na ponta de fora), como a «Tag do ferro» (o mesmo
+    estilo: linhas centradas e quebra de linha pelo duplo clique)."""
     from estructo.desenho import ferramentas_ferro as ff
     from estructo.desenho import ferro_desenho as fdz
     from estructo.modelo.elementos import DesenhoPlanta
     return DesenhoPlanta(tipo="Chamada", pontos=[tuple(r.ponta), (float(onde[0]), float(onde[1]))], texto=r.texto,
-                         estilo=ff.ESTILO_TAG_FERRO if r.tipo == "Ferro" else "planta",
+                         estilo=ff.ESTILO_TAG_FERRO,       # linhas centradas e quebra no duplo clique (05/12)
                          altura_texto=fdz._altura("texto.corrente"))
 
 

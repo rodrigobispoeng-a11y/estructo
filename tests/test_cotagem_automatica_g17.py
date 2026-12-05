@@ -87,7 +87,10 @@ def test_cotas_sao_parametricas_e_acompanham_o_pilar(cenario):
     terreo = _pav(ed, "Térreo")
     hist.executar(ca.cotar(ed, [terreo.id], M))
     autos = [d for d in terreo.desenhos if d.cota_auto]
-    assert autos and all(d.tipo == "Cota linear" and len(d.ancoras) == 2 and all(d.ancoras) for d in autos)
+    assert autos and all(d.tipo == "Cota linear" and len(d.ancoras) == 2 for d in autos)
+    # só o vão livre até a viga vizinha tem um ponto solto (a face da vizinha na linha da cota, D-1124)
+    assert all(all(d.ancoras) for d in autos if "|vao|" not in d.cota_auto)
+    assert all(any(d.ancoras) for d in autos)
     assert all(d.nome.startswith("CT") for d in autos) and len({d.nome for d in autos}) == len(autos)
     p2 = next(p for p in ed.pilares if p.nome == "P2")       # x = 4,5, fachada (0,50 em x)
     hist.executar(cm.mover(ed, [p2.id], 0.30, 0.0))
@@ -255,3 +258,34 @@ def test_com_eixos_de_locacao_a_cadeia_e_entre_os_eixos_e_um_pilar_excentrico_ap
     assert _em_ordem(cotas, "faces", "horizontal")[:5] == [0.2, 4.3, 0.1, 0.4, 4.35]
     face_eixo = [c for c in cotas if c.chave.startswith("faces|horizontal|") and any("|n2x" in a for a in c.ancoras)]
     assert len(face_eixo) == 2                           # só o P2 está fora do eixo
+
+
+def test_vigas_internas_largura_e_vao_livre(cenario):
+    """Pedido do Eng. Rodrigo (05/12/2026 17h41 Cuiabá): «cote as vigas internas também». Térreo (baldrames 20 cm nos
+    eixos x = 0; 4,5; 9,5; 14 e y = 0; 5; 10,5). Oráculo à mão:
+    - V2 (y = 5, interna), cadeia em x = 14/4 = 3,5: vão 0,10 → 4,90 = 4,80; largura 0,20; vão 5,10 → 10,40 = 5,30
+      (a V3 é do contorno);
+    - V5 (x = 4,5), cadeia em y = 10,5/3 = 3,5: vão 0,10 → 4,40 = 4,30; largura 0,20 (a V6 seguinte é interna);
+    - V6 (x = 9,5): vão 4,60 → 9,40 = 4,80; largura 0,20; vão 9,60 → 13,90 = 4,30 (a V7 é do contorno);
+    - V1, V3, V4, V7 (contorno): nenhuma cota de través."""
+    ed, hist = cenario
+    terreo = _pav(ed, "Térreo")
+    nomes = {v.id: v.nome for v in terreo.vigas}
+    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M) if c.chave.startswith("viga|")]
+    por_viga = {}
+    for c in cotas:
+        k = 0 if c.orientacao == "horizontal" else 1
+        por_viga.setdefault(nomes[c.chave.split("|")[2]], []).append((min(c.pontos[0][k], c.pontos[1][k]),
+                                                                      round(abs(c.pontos[1][k] - c.pontos[0][k]), 4)))
+    assert {v: [m for _p, m in sorted(x)] for v, x in por_viga.items()} == {
+        "V2": [4.8, 0.2, 5.3], "V5": [4.3, 0.2], "V6": [4.8, 0.2, 4.3]}
+    v2 = [c for c in cotas if nomes[c.chave.split("|")[2]] == "V2"]
+    assert all(c.pontos[2][0] == pytest.approx(3.5) for c in v2)
+    # a largura é paramétrica: V2 com b = 0,30 mostra 30 sem cotar de novo
+    hist.executar(ca.cotar(ed, [terreo.id], M))
+    largura = next(d for d in terreo.desenhos if d.cota_auto.endswith("|largura") and nomes.get(
+        d.cota_auto.split("|")[2]) == "V2")
+    v2_obj = next(v for v in terreo.vigas if v.nome == "V2")
+    hist.executar(cm.alterar(ed, v2_obj.id, b=0.30))
+    pts, perdida = ct.pontos_da_cota(largura, ct.mapa_de_ancoras(ed, terreo))
+    assert not perdida and abs(pts[1][1] - pts[0][1]) == pytest.approx(0.30)

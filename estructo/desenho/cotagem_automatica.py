@@ -8,7 +8,11 @@ de fôrmas do TQS (D-1123):
    dos pilares (pilares com o centro na mesma coordenada, a menos de `TOL_ALINHAMENTO`, são um alinhamento);
 3. acumulada: do primeiro eixo (ou alinhamento) a cada um dos seguintes, no estilo da cota acumulada (21/11/2026);
 4. total: entre os extremos dos pilares e das vigas;
-5. aberturas (shafts e furos em laje): largura embaixo e altura à esquerda de cada uma, junto dela.
+5. aberturas (shafts e furos em laje): largura embaixo e altura à esquerda de cada uma, junto dela;
+6. vigas internas (pedido do Eng. Rodrigo, 05/12/2026 17h41 Cuiabá): em cada trecho ortogonal de viga que não está no
+   contorno da planta, uma cadeia de través, a 1/4 (trecho em x) ou 1/3 (em y) do trecho: vão livre até a viga paralela anterior, largura da viga e,
+   se a seguinte está no contorno, o vão livre até ela. A largura fica presa às faces da viga (pontos a 1/4 ou 1/3 dos
+   lados da faixa); a face da vizinha entra pelo ponto na linha da cota (refeito ao cotar de novo; D-1124).
 
 Toda cota é linear e paramétrica (âncoras nos vértices, no centro do pilar ou nas pontas dos eixos; `cotas.
 mapa_de_ancoras`): mover um pilar leva as cotas dele. Cada cota tem uma chave estável (`DesenhoPlanta.cota_auto`, feita
@@ -27,7 +31,8 @@ from dataclasses import dataclass
 from estructo.desenho import cotas as ct
 from estructo.desenho.cotas import PREFIXO_COTA
 
-ESPECIES = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas")
+ESPECIES = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", "Vigas internas")
+TOL_ORTOGONAL = 1e-3          # m: trecho de viga com as pontas a menos disso na mesma coordenada é ortogonal
 TOL_ALINHAMENTO = 0.02          # m: centros de pilar a menos disso estão no mesmo alinhamento (hipótese D-1123)
 TOL_COORDENADA = 1e-4           # m: faces na mesma coordenada viram uma só
 AFASTAMENTO_ABERTURA_MM = 4.0   # mm de papel da abertura até a linha de cota dela
@@ -203,6 +208,83 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
                 linha = (meio, lado) if k == 0 else (lado, meio)
                 a1, a2 = molde.format(i1), molde.format(i2)
                 saida.append(CotaAuto(_chave("abertura", ori, a1, a2), (pts[i1], pts[i2], linha), ori, (a1, a2)))
+    if "Vigas internas" in especies:
+        saida += _vigas_internas(mapa)
+    return saida
+
+
+def _no_lado(mapa, prefixo: str, lado: int, k: int, pos: float) -> str:
+    """A âncora do ponto do lado `lado` da faixa (1/4, 1/3, 2/3 ou 3/4) que está na coordenada `pos`."""
+    for j in range(1, len(ct.FRACOES_LADO) + 1):
+        chave = f"{prefixo}s{lado}{j}"
+        if chave in mapa and abs(mapa[chave][k] - pos) <= TOL_ORTOGONAL:
+            return chave
+    return ""
+
+
+def _vizinhas(trechos, ident, k, pos, f0, f1):
+    """(anterior, seguinte): os trechos paralelos que passam pela posição `pos` logo antes de f0 e logo depois de f1."""
+    paralelas = [t for t in trechos if t[2] == k and t[0] != ident and t[4] < pos < t[5]]
+    antes = max((t for t in paralelas if t[7] <= f0 + TOL_ORTOGONAL), key=lambda t: t[7], default=None)
+    depois = min((t for t in paralelas if t[6] >= f1 - TOL_ORTOGONAL), key=lambda t: t[6], default=None)
+    return antes, depois
+
+
+def _vigas_internas(mapa) -> list[CotaAuto]:
+    """Item 6 da docstring do módulo. Trechos com a faixa de 4 lados e eixo paralelo a x ou a y."""
+    trechos = []          # (viga_id, prefixo da âncora, k ao longo, outro (de través), ini, fim, face_min, face_max, âncoras)
+    for chave in mapa:
+        ident, resto = chave.split("|", 1)
+        if not resto.endswith("m0") or "f" not in resto:
+            continue
+        prefixo = chave[:-2]                                    # "<id>|n<N>f<i>"
+        vs = [mapa.get(f"{prefixo}v{k}") for k in range(4)]
+        if any(v is None for v in vs) or f"{prefixo}v4" in mapa:
+            continue
+        n_vig, i_tr = resto.split("f", 1)[0], int(resto.split("f", 1)[1][:-2])
+        e0, e1 = mapa.get(f"{ident}|{n_vig}e{i_tr}"), mapa.get(f"{ident}|{n_vig}e{i_tr + 1}")
+        if e0 is None or e1 is None:
+            continue
+        direcoes = [(0, 1)] if abs(e1[1] - e0[1]) <= TOL_ORTOGONAL else [(1, 0)] if abs(e1[0] - e0[0]) <= TOL_ORTOGONAL \
+            else []
+        for k, outro in direcoes:                               # k: direção do trecho
+            faces = sorted({round(v[outro], 6) for v in vs})
+            if len(faces) != 2:
+                continue
+            ms = {j: mapa[f"{prefixo}m{j}"] for j in range(4)}
+            lados = [j for j, m in ms.items() if min(abs(m[outro] - f) for f in faces) <= TOL_ORTOGONAL
+                     and abs(ms[j][outro] - ms[(j + 2) % 4][outro]) > TOL_ORTOGONAL]
+            if len(lados) != 2:
+                continue
+            j_min = min(lados, key=lambda j: ms[j][outro])
+            j_max = max(lados, key=lambda j: ms[j][outro])
+            ini, fim = min(v[k] for v in vs), max(v[k] for v in vs)
+            trechos.append((ident, prefixo, k, outro, ini, fim, faces[0], faces[1], (j_min, j_max), ms))
+    saida = []
+    for ident, prefixo, k, outro, ini, fim, f0, f1, (j_min, j_max), ms in trechos:
+        # a 1/4 (trecho em x) ou a 1/3 (em y) do trecho: fora do título da laje, no meio, e as cadeias das duas direções
+        # se cruzam longe dos textos (D-1124)
+        pos = ini + (fim - ini) * (0.25 if k == 0 else 1 / 3)
+        antes, depois = _vizinhas(trechos, ident, k, pos, f0, f1)
+        if antes is None or depois is None:
+            continue                                            # viga do contorno: as cotas de fora já dão
+        borda = None in _vizinhas(trechos, depois[0], k, pos, depois[6], depois[7])[1:]
+        ori = "horizontal" if outro == 0 else "vertical"
+
+        def ponto(c):
+            return (c, pos) if outro == 0 else (pos, c)
+        a_min, a_max = _no_lado(mapa, prefixo, j_min, k, pos), _no_lado(mapa, prefixo, j_max, k, pos)
+        if not a_min or not a_max:
+            continue
+        q_min, q_max = mapa[a_min], mapa[a_max]
+        elos = [("", ponto(antes[7]), a_min, q_min, f"vao|{antes[0]}"), (a_min, q_min, a_max, q_max, "largura")]
+        if borda:
+            elos.append((a_max, q_max, "", ponto(depois[6]), f"vao|{depois[0]}"))
+        for a1, q1, a2, q2, nome in elos:
+            meio = (q1[outro] + q2[outro]) / 2
+            saida.append(CotaAuto(f"viga|{ori}|{prefixo}|{nome}",
+                                  (tuple(q1), tuple(q2), ponto(meio)), ori, (a1, a2),
+                                  cadeia=f"auto|viga|{prefixo}"))
     return saida
 
 

@@ -2710,9 +2710,10 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   - Feito em 05/12/2026 (D-1123, hipótese): faces dos pilares vistos da linha de cota, com o eixo de locação entre as
     faces do pilar excêntrico (face ao eixo); eixos (de locação ou alinhamentos), acumulada, total e vazios (aberturas e
     furos de laje). Critérios na categoria Formas (= «Desenho de fôrmas»)
-  - [ ] G.17d Larguras de vigas (cota da largura junto da viga) e captura lado a lado com uma planta de fôrmas do
-    escritório: aguarda o ok visual do Eng. Rodrigo nas capturas G.17 (hoje a largura está no título da viga, b/h, como
-    no TQS; a pasta compartilhada não tem planta de fôrmas com malha de pilares para o lado a lado)
+  - [x] G.17d Vigas internas (pedido do Eng. Rodrigo, 05/12/2026 17h41): cadeia de través com vão livre e largura
+    em cada trecho interno (D-1124)
+  - [ ] G.17e Captura lado a lado com uma planta de fôrmas do escritório (a pasta compartilhada não tem planta de
+    fôrmas com malha de pilares; aguarda uma do Eng. Rodrigo)
 - [x] G.18 (G11A, pedido do Eng. Rodrigo de 05/12/2026, PLANEJAMENTO 13.4 [v0.21]) Títulos de fôrma automáticos em
   todos os pavimentos: o usuário insere um título numa planta de fôrmas e o Estructo cria o mesmo título, na mesma
   posição em planta (mesmas coordenadas X, Y do modelo), em todas as outras plantas de fôrmas; cada um pode ser apagado

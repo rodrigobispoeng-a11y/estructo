@@ -37,6 +37,7 @@ SIMBOLO_ACUMULADA = "Seta alongada"
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}
 SIMBOLO_ARCO = ("Antes do texto", "Acima do texto", "Nenhum")
 PREFIXO_COTA = "CT"
+FRACOES_LADO = (0.25, 1 / 3, 2 / 3, 0.75)   # G.17: pontos dos lados das faixas das vigas (vigas internas)
 TOL_ANCORA = 1e-3          # m: ponto clicado a menos de 1 mm de um vértice amarra a cota nele
 
 
@@ -377,6 +378,15 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
         for i, faixa in enumerate(faixas):
             for k, q in enumerate(faixa):
                 mapa[f"{viga.id}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
+            # G.17 (05/12/2026, vigas internas): meio de cada lado da faixa ("<id>|n<N>f<i>m<k>", lado k → k+1)
+            # e os pontos a 1/4, 1/3, 2/3 e 3/4 do lado ("...f<i>s<k><j>", j = 1 a 4), onde a cadeia de través da viga
+            # interna passa (a cota mede no próprio lado, sem linha de chamada ao longo da face)
+            for k, q in enumerate(faixa):
+                r = faixa[(k + 1) % len(faixa)]
+                mapa[f"{viga.id}|n{n}f{i}m{k}"] = ((float(q[0]) + float(r[0])) / 2, (float(q[1]) + float(r[1])) / 2)
+                for j, t in enumerate(FRACOES_LADO, start=1):
+                    mapa[f"{viga.id}|n{n}f{i}s{k}{j}"] = (float(q[0]) + t * (float(r[0]) - float(q[0])),
+                                                          float(q[1]) + t * (float(r[1]) - float(q[1])))
     # 21/11/2026: pontas dos eixos de locação ("<id>|n2x<k>"): a cotagem dos eixos acompanha o eixo movido
     from estructo.modelo.elementos import eixo_visivel
     for eixo in getattr(edificio, "eixos", None) or ():

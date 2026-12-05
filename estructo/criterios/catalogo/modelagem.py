@@ -8,7 +8,7 @@ from __future__ import annotations
 from estructo.criterios.base import DefinicaoCriterio
 
 # G.17: o que a cotagem automática pode cotar (estructo.desenho.cotagem_automatica.ESPECIES)
-COTAR_PADRAO = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas")
+COTAR_PADRAO = ("Faces dos pilares", "Eixos dos pilares", "Acumulada", "Total", "Aberturas", "Vigas internas")
 
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("pilares_mapa_cores_superficie",

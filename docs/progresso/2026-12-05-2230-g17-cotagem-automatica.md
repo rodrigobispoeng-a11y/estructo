@@ -17,4 +17,6 @@
 - Revisão independente (REPROVADO, corrigido): cópia de cota automática virava a chave da regeneração (agora vira cota
   comum); face ao eixo do pilar excêntrico; cota movida junto com o pilar trava; testes de desfazer, cópia e pilar
   apagado pelo histórico; referência a prancha de projeto real tirada do código.
-- Pendente: ok visual do Eng. Rodrigo; G.17d (larguras de vigas e lado a lado com planta de fôrmas do escritório).
+- 17h41 (Cuiabá) «cote as vigas internas também»: G.17d, cadeia de través em cada trecho interno (vão livre e largura,
+  D-1124); âncoras novas nos lados das faixas das vigas (meio e 1/4, 1/3, 2/3, 3/4).
+- Pendente: ok visual do Eng. Rodrigo; G.17e (lado a lado com planta de fôrmas do escritório).

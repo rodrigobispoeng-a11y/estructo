@@ -165,6 +165,7 @@ def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     # 1 px = 5 mm: com o acabamento dos encontros (09/11/2026) há cantos de viga a 7,5 cm do ponto do P6, que no
     # zoom de enquadrar caem a poucos pixels; aqui o cursor fica claramente sobre o ponto de inserção
     v.zoom_em(_pixel(v, 4.5, 5.0), 200.0 / v._escala)
+    v.comando = "medir"                          # 04/12/2026: só o Selecionar não captura
     v.mover_cursor(QPointF(_pixel(v, 4.5, 5.0).x() + 3, _pixel(v, 4.5, 5.0).y() - 2))
     # J.19: o ponto de inserção do pilar é a captura Inserção (antes, "Ponto")
     # (é também vértice do eixo da viga: na mesma distância, a Extremidade vem antes)

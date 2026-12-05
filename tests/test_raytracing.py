@@ -252,6 +252,15 @@ def test_chao_abaixo_da_camera_que_olha_por_baixo():
     assert z == pytest.approx(3.0 - rt.PRESETS["interno_branco"].folga_chao)
 
 
+def test_media_em_blocos():
+    # 4 × 6 com blocos 2 × 2 (largura 3): cada pixel é a média dos 4 do bloco, à mão
+    a = np.arange(24, dtype=float).reshape(4, 6, 1)
+    m = rt.media_em_blocos(a, 3)
+    assert m.shape == (2, 3, 1)
+    assert m[0, 0, 0] == pytest.approx((0 + 1 + 6 + 7) / 4) and m[1, 2, 0] == pytest.approx((16 + 17 + 22 + 23) / 4)
+    assert rt.media_em_blocos(a, 640) is a
+
+
 def test_relevo_com_forca(tmp_path):
     from PIL import Image
     # normal (0,6; 0; 0,8) → RGB (0,8; 0,5; 0,9)·255; com força 0,5: x = 0,3, z = √(1 − 0,09) = 0,95394

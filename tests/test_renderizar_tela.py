@@ -241,7 +241,7 @@ def test_previa_ao_vivo_a_cada_passada(janela, qtbot, monkeypatch):
     d.trabalho.parcial.connect(d._mostrar)
     qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
     assert d.imagem is not None and len(vistas) == 4                 # 3 parciais e a final
-    assert all(v == (24, 32, 3) for v in vistas) and d.previa.pixmap() is not None
+    assert all(v[2] == 3 for v in vistas) and vistas[-1] == (24, 32, 3) and d.previa.pixmap() is not None
 
 
 def test_render_com_caixa_de_corte(janela):

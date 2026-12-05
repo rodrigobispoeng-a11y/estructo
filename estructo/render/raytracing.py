@@ -713,6 +713,19 @@ def preset(nome: str) -> Preset:
         raise ValueError(f"preset desconhecido: {nome}") from None
 
 
+LARGURA_PREVIA = 640            # px: a imagem parcial do render ao vivo (a tela mostra ~480 px)
+
+
+def media_em_blocos(img, largura: int) -> np.ndarray:
+    """A imagem (H, W, C) reduzida pela média de blocos k × k (k inteiro), até a largura não passar de `largura`."""
+    a = np.asarray(img)
+    k = max(1, -(-a.shape[1] // int(largura)))
+    if k == 1:
+        return a
+    h, w = a.shape[0] // k * k, a.shape[1] // k * k
+    return a[:h, :w].reshape(h // k, k, w // k, k, *a.shape[2:]).mean(axis=(1, 3))
+
+
 ALTURA_OLHO = 1.6               # m: o chão do preset abaixo da câmera, quando ela está abaixo do modelo
 
 
@@ -879,7 +892,9 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
         img = np.concatenate(partes, axis=0)
         soma = img if soma is None else soma + img
         if previa is not None and k < total - 1 and not hdr:
-            previa(reduzir(revelar_preset(soma / (k + 1), pr, opcoes.exposicao), max(1, int(opcoes.superamostragem))))
+            # reduzida ANTES de revelar: revelar a média em 4K custava 2,4 s por passada e deixava o render 8× mais
+            # lento (CT-D4 no Predator, 05/12/2026); na largura da prévia leva centésimos
+            previa(revelar_preset(media_em_blocos(soma / (k + 1), LARGURA_PREVIA), pr, opcoes.exposicao))
     media = soma / total
     if tirar_ruido:
         # guias do removedor de ruído: albedo e normal (integrador aov) na mesma câmera, com amostras bastantes para

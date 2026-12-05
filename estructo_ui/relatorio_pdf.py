@@ -266,7 +266,17 @@ def exportar_relatorio_completo(caminho: str, contexto, opcoes: rc.Opcoes | None
     rev = getattr(reg, "revisao", None) if reg is not None else None
     if isinstance(rev, int) and rev >= 0:                  # -1 = processamento ainda não registrado
         revisao = f"{rev:02d}"
-    return exportar(caminho, contexto, paginas, titulo=opcoes.titulo, edificio=nome,
-                    rodape=f"{opcoes.titulo} · Rev. {revisao or '--'} · {data}", recurso=recurso,
-                    capa_html=rc.capa(contexto, opcoes, data, revisao),
-                    sumario=lambda folhas: rc.sumario(secoes, folhas))
+    r = exportar(caminho, contexto, paginas, titulo=opcoes.titulo, edificio=nome,
+                 rodape=f"{opcoes.titulo} · Rev. {revisao or '--'} · {data}", recurso=recurso,
+                 capa_html=rc.capa(contexto, opcoes, data, revisao),
+                 sumario=lambda folhas: rc.sumario(secoes, folhas))
+    # R.7b: marcadores (sumário lateral) com a capa, o sumário e cada seção na folha onde começa
+    from estructo.pdf_marcadores import Marcador, gravar_marcadores
+    folhas = dict(r.secoes)
+    marcadores = [Marcador("Capa", 1)]
+    if secoes:
+        marcadores.append(Marcador("Sumário", 2))
+    marcadores += [Marcador(f"{s.numero} {s.titulo}" + (f" — {s.situacao}" if s.situacao else ""),
+                            folhas[s.numero], s.nivel) for s in secoes if s.numero in folhas]
+    gravar_marcadores(caminho, marcadores)
+    return r

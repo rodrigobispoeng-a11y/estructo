@@ -1766,6 +1766,9 @@ Dúvidas D-200 a D-219.
       central e barras nas diagonais no 3D, quadro e testes (D-714)
     - [ ] Q.5h6e séries em escala reduzida de Blévot e Frémy (anexos 4 a 6: 51 blocos de 4 estacas, 45 de 3 e 12 de
       2) e 2 estacas de Mautoni (1972), quando houver os dados
+  - [x] Q.5h7 D-711 fechada (05/12): critérios de parada do livro (3.6.7) no `csfm.calcular`; sensibilidade do 3D
+    (kc2 pelas duas trações −0,2 a −0,6 %, ρef ×½/×2 ±2,5 %) e estudo de malha (sem convergência até h/12: a h/8 é
+    calibração contra os ensaios); nota do quadro
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
@@ -2644,7 +2647,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     TQS com o γf do modelo padrão e os ψ do Estructo, cargas no caso de grelha próprio (D-1111); FX, FY, MX e MY da
     carga concentrada (D-1113); carga por área numa região, carga da cobertura e do reservatório. Falta a rodada no
     TQS para confirmar as hipóteses (D-1110 a D-1114)
-  - [ ] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca
+  - [x] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca (D-1116, D-1117)
   - [ ] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
   - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
@@ -2871,11 +2874,18 @@ antes/depois para o ok visual.
   traços (293 mil itens na folha, 2 s por passo de zoom, 23 s para abrir): escala do tipo de linha levada a mm e os
   traços de uma linha num caminho só do Qt; triangulação das lajes com furos sem testar os pares mais longos (abrir o
   projeto)
-- [ ] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
+- [x] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
   Perspectivas, emissão), com teste que barra comando lento sem andamento
-- [ ] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
+- [x] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
   tirar da linha da interface o que passar de 100 ms
-- [ ] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+- [x] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+- [x] IU.F5–IU.F9 caixa de seleção na folha, Dados do edifício, hash das revisões, visualizador de esforços, F5 e
+  Salvar, resultados gravados em segundo plano (#899–#917, ver HANDOFF «Interface fluida»)
+- [x] IU.F10 Visualizador de esforços reaproveita o pórtico: o do último global ou da última abertura, pela chave do
+  conteúdo do modelo; sem ele, grelhas da transferência nos processos de trabalho (PG.16) e sem enrijecido/VTN;
+  valores bit a bit iguais (pedido de 05/12/2026: monitoramento contínuo com a vigia)
+- [x] IU.F11 Partida: scipy e VTK carregados numa linha à parte enquanto a janela se monta (o 1.º «Abrir» parava
+  7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 
@@ -2955,3 +2965,24 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   argumentos fica guardado no processo; ESBELTO-15 com 3 processos: pilares 870 → 809 s, armadura igual nos 90 lances
 - [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
   iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit
+
+## Fase FR — Procedimentos França (pedido do Eng. Rodrigo; planejada em 30/11/2026, liberada em 05/12/2026; D-1060..D-1069, usadas até D-1068)
+
+Referência externa do escritório (D-1060), sem nada do material no repositório; cada regra vira critério ou item de
+conferência com a nossa redação. Uma fatia por PR, na ordem.
+
+- [x] FR.1a Conferência automática dos pilares (checklist 9301): `estructo/conferencia` com os itens FR-PIL-01 a
+  FR-PIL-10 (OK / ALERTA / NÃO VERIFICÁVEL), avisos na Central (origem «conferência do projeto») e a tabela
+  «Conferência do projeto» no anexo do memorial; D-1060 a D-1067 gravadas; D-1068 (trecho do reservatório)
+- [ ] FR.1b Conferência automática das lajes (checklist 9501): itens FR-LAJ-nn
+- [ ] FR.1c Conferência fôrma × armação (9999): nomes, dimensões, elementos dimensionados, apoios, furos, tabela de aço
+  igual ao desenho, carimbo (FR-CON-nn)
+- [ ] FR.2 Critérios de detalhamento de pilares do 9300 (+50 cm D-1063, 2·ℓb, fundo de reservatório, transição,
+  emenda alternada, bloco > 2 m, arranque em viga alta); liga FR-PIL-07 a FR-PIL-10
+- [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
+- [ ] FR.4 Desníveis de laje (9504, D-1065)
+- [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
+- [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
+- [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
+- [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
+- [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

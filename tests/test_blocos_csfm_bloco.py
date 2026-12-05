@@ -54,7 +54,7 @@ def test_carga_ultima_na_faixa_da_analise_limite():
     assert inferior == pytest.approx(483.2, abs=0.1)
     assert superior == pytest.approx(1108.2, abs=0.1)
     r = cb.carga_ultima(cb.secao(_bloco(), D_LINHA), 4e-4, 25.0, 500.0, 0.08)
-    assert r.resultado.curva[-1][1] < 0.95 * r.Pu                         # passou do pico
+    assert r.resultado.colapso()                                         # passou do pico ou critério (3.6.7)
     assert inferior < r.Pu < superior
     assert max(r.resultado.sigma_barras) >= 500 / 1.15 * 0.99             # o tirante escoa no colapso
 

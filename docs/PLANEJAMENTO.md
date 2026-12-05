@@ -930,6 +930,20 @@ nervurada, pilares de seção variável ou vigas inclinadas; um com sapatas e bl
 Os DXFs, LDFs e pranchas desses edifícios nunca vão para o repositório: ficam em `privado/` ou no `estructo-baselines`;
 no repositório só entram arquivos sintéticos no mesmo formato.
 
+### 13.9 Procedimentos França: conferência e critérios de escritório [v0.21]
+
+Pedido do Eng. Rodrigo (planejado em 30/11/2026, liberado em 05/12/2026; fila FR.1 a FR.9 no ROADMAP, Fase FR). Os
+procedimentos internos da França & Associados (série 9xxx: checklists de desenho, critérios de detalhamento, planilhas
+de punção e furos) são **referência**, não padrão (D-1060). O material tem direitos autorais e nunca vai ao repositório
+(que é público); os originais ficam em `privado/franca/` (D-1061).
+
+- FR.1: os checklists viram a conferência automática do projeto (`estructo/conferencia`): cada item sai OK, ALERTA ou
+  NÃO VERIFICÁVEL; o ALERTA vira aviso na Central (origem «conferência do projeto») e a tabela completa sai no anexo do
+  memorial. Só leitura do modelo e dos detalhes, sem cálculo novo.
+- FR.2 a FR.9: cada regra entra como critério editável com a fonte citada, desligada quando muda resultado já aprovado
+  (Lição 44); planilha não é oráculo (Lição 7); toda fórmula conferida contra a NBR 6118:2023 + Emenda 2026.
+- Decisões D-1060 a D-1067 (30/11/2026) e D-1068 (05/12/2026).
+
 ## 14. Visualizador 3D — referência Trimble Connect
 
 Objetivo O3.

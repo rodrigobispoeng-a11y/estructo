@@ -60,7 +60,7 @@ def test_viga_laje_e_cargas_no_caso_1():
     laje = next(op for op in ops if op[0] == "laje")
     assert laje[5] == pytest.approx((100.0, 200.0)) and laje[6] == 12.0
     assert laje[8:10] == (pytest.approx(2.0), pytest.approx(1.5)) and laje[10] is None      # maciça: sem nervura
-    assert laje[11] == (("", 2, pytest.approx(0.5), 0.0),)                                  # «Paredes», caso 2
+    assert laje[11] == (("", 5, pytest.approx(0.5), 0.0),)              # «Paredes», caso 5 (D-1111, rodada PB.1)
     conc = next(op for op in ops if op[0] == "carga_concentrada")
     assert conc[2] == pytest.approx((300.0, 300.0)) and conc[3:] == (pytest.approx(10.0), 0.0, ())
 

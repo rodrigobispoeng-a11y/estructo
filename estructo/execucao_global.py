@@ -411,6 +411,17 @@ def portico_para_consulta(projeto, edificio, quem: str = "visualizador", process
     return portico
 
 
+def portico_transferido(projeto, edificio, processos: int | None = None):
+    """IU.F13: o pórtico carregado e transferido (`PorticoResolvido.transferido`) para a estabilidade global: o do
+    pórtico guardado, se o modelo não mudou; senão o de `portico_para_consulta` (grelhas em processos), que fica
+    guardado também para o visualizador de esforços."""
+    try:
+        portico = portico_para_consulta(projeto, edificio, "estabilidade", processos)
+    except Exception:                    # noqa: BLE001 (a estabilidade refaz o pórtico e dá a mensagem dela)
+        return None
+    return getattr(portico, "transferido", None)
+
+
 def _portico_em_processos(projeto, edificio, processos: int):
     from concurrent.futures import ProcessPoolExecutor
     from estructo import processos_trabalho as pt

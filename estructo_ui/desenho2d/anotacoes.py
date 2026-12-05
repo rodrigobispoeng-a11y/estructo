@@ -113,6 +113,11 @@ class AnotacoesNucleo:
         """O texto do nível: o digitado; sem ele, a aplicação diz a cota (a planta usa a do pavimento)."""
         return d.texto or "+0,00"
 
+    def texto_exibido(self, d) -> str:
+        """G.18: o texto do Texto e do Título como sai no desenho; a planta troca os campos ({PAVIMENTO}, {nivel},
+        {escala}) pelos dela (`titulos_planta.resolver_campos`)."""
+        return d.texto
+
     def _mm_vista(self, v: float) -> float:
         return pl.altura_no_modelo(v, self.escala_vista)
 
@@ -409,7 +414,7 @@ class AnotacoesNucleo:
         x, y = d.pontos[0]
         caminho = QPainterPath()
         if d.tipo == "Texto":
-            texto_simples(d.texto, (x, y), d.altura_texto, math.degrees(d.angulo))
+            texto_simples(self.texto_exibido(d), (x, y), d.altura_texto, math.degrees(d.angulo))
         elif d.tipo == "Nível" and d.estilo == "vista":
             # como o símbolo de nível dos cortes (bloco DXF do Eng. Rodrigo): triângulo com a ponta no nível,
             # haste, linha de chamada e o texto em cima
@@ -518,7 +523,7 @@ class AnotacoesNucleo:
             itens += [t, fundo]
         elif d.tipo == "Título":
             # pedido de 10/11/2026 04h59: o título (8 mm) e, logo abaixo, a escala da vista (4 mm), que muda com ela
-            titulo = texto_simples(d.texto, (x, y), d.altura_texto, ancora="baixo-esquerda")
+            titulo = texto_simples(self.texto_exibido(d), (x, y), d.altura_texto, ancora="baixo-esquerda")
             titulo.setData(5, "titulo_planta")
             # pedido de 11/11/2026 18h30: a escala é sempre a metade do título (8 mm → 4 mm), nunca maior que ele
             escala = texto_simples(self.texto_escala_titulo(), (x, y - mm(TITULO_PLANTA_MM["entrelinha"])),

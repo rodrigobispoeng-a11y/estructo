@@ -2653,7 +2653,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     carga concentrada (D-1113); carga por área numa região, carga da cobertura e do reservatório. Falta a rodada no
     TQS para confirmar as hipóteses (D-1110 a D-1114)
   - [x] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca (D-1116, D-1117)
-  - [ ] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
+  - [x] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
+  - [x] PB.2b Correções da rodada PB.2: viga sem número «V<n>» numerada (FXEXTME), bloco fora da malha no formato 1, vigia das caixas de erro do TQS no lote (D-1116, D-1117)
   - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
@@ -2695,7 +2696,7 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
 - [x] G.15 (G01, feito no H.5) Compactar e restaurar modelo, depois do ADR de persistência (FER-01)
 - [x] G.15a (pedido de 09/11/2026, FER-02) Seletor do conteúdo ao compactar: Backup, Envio para conferência e Completo; listagens e desenhos entram nas categorias quando o G08/G11 definir os arquivos
 - [x] G.15b (pedido de 09/11/2026, FER-03) Ferramentas vira a etapa 11 da ribbon (Modelo, Editores, Modelos de desenho) e sai da barra superior
-- [ ] G.16 (G11A, pedido de 16/11/2026, PLANEJAMENTO 13.4) Título automático da planta de fôrmas no canto superior
+- [x] G.16 (G11A, pedido de 16/11/2026, PLANEJAMENTO 13.4) Título automático da planta de fôrmas no canto superior
   esquerdo (pavimento, nível e escala), regenerado quando o pavimento muda; hoje o título fica embaixo (P.7n3). Posição,
   texto e camada nos critérios; estilo pelas plantas do escritório quando o modelo chegar
 - [ ] G.17 (G11A, pedido de 16/11/2026, PLANEJAMENTO 13.4) Cotagem automática das plantas de fôrmas e de locação: cadeia
@@ -2704,34 +2705,41 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   teste com planta sintética (soma das parciais igual à acumulada) e captura
   - Reforçado pelo Eng. Rodrigo em 05/12/2026 (PLANEJAMENTO 13.4, [v0.21]): a cotagem automática das plantas de fôrmas
     entra nas automatizações do Estructo. Quebra, na ordem:
-  - [ ] G.17a Cadeias de eixos: parcial entre eixos de pilares e acumulada a partir do eixo de origem, nas duas
+  - [x] G.17a Cadeias de eixos: parcial entre eixos de pilares e acumulada a partir do eixo de origem, nas duas
     direções, por cima das cotas paramétricas do J.12 (presas aos vértices, acompanham mudança de seção e movimento).
     Aceite: planta sintética com 4 × 3 pilares, soma das parciais igual à acumulada nos dois sentidos, cotas sem
     sobreposição com elementos e textos, mover um pilar atualiza as duas cadeias
-  - [ ] G.17b Cotas dos elementos: faces dos pilares aos eixos, larguras de vigas, furos e aberturas de laje e
+  - [x] G.17b Cotas dos elementos: faces dos pilares aos eixos, larguras de vigas, furos e aberturas de laje e
     dimensões totais do contorno; o que cotar, distâncias das linhas e lados nos critérios (categoria Desenho de
     fôrmas). Aceite: teste com oráculo à mão das distâncias numa planta sintética com pilar excêntrico ao eixo e furo
-  - [ ] G.17c Comando «Cotar automaticamente» (pavimento atual ou todos) com regeneração que preserva o que o usuário
+  - [x] G.17c Comando «Cotar automaticamente» (pavimento atual ou todos) com regeneração que preserva o que o usuário
     fez: cota movida ou editada à mão fica travada e não é refeita; cota automática apagada fica lembrada e não volta;
     um passo de desfazer por comando, nome estável para o MCP. Aceite: teste de regeneração (mover, apagar, regenerar,
     desfazer) e captura de uma planta do edifício-modelo cotada, lado a lado com uma planta de fôrmas do escritório
-- [ ] G.18 (G11A, pedido do Eng. Rodrigo de 05/12/2026, PLANEJAMENTO 13.4 [v0.21]) Títulos de fôrma automáticos em
+  - Feito em 05/12/2026 (D-1123, hipótese): faces dos pilares vistos da linha de cota, com o eixo de locação entre as
+    faces do pilar excêntrico (face ao eixo); eixos (de locação ou alinhamentos), acumulada, total e vazios (aberturas e
+    furos de laje). Critérios na categoria Formas (= «Desenho de fôrmas»)
+  - [x] G.17d Vigas internas (pedido do Eng. Rodrigo, 05/12/2026 17h41): cadeia de través com vão livre e largura
+    em cada trecho interno (D-1124)
+  - [ ] G.17e Captura lado a lado com uma planta de fôrmas do escritório (a pasta compartilhada não tem planta de
+    fôrmas com malha de pilares; aguarda uma do Eng. Rodrigo)
+- [x] G.18 (G11A, pedido do Eng. Rodrigo de 05/12/2026, PLANEJAMENTO 13.4 [v0.21]) Títulos de fôrma automáticos em
   todos os pavimentos: o usuário insere um título numa planta de fôrmas e o Estructo cria o mesmo título, na mesma
   posição em planta (mesmas coordenadas X, Y do modelo), em todas as outras plantas de fôrmas; cada um pode ser apagado
   individualmente. Mesmo mecanismo do G.16 (o título automático do canto superior esquerdo vira o primeiro grupo,
   criado por padrão). Quebra, na ordem:
-  - [ ] G.18a Domínio: `GrupoTitulosPlanta` (texto, estilo, camada TITULOS, posição X, Y, instâncias por pavimento com
+  - [x] G.18a Domínio: `GrupoTitulosPlanta` (texto, estilo, camada TITULOS, posição X, Y, instâncias por pavimento com
     o estado vinculada, desvinculada ou apagada); texto com campos ({pavimento}, {nivel}, {escala}) resolvidos em cada
     planta, texto fixo igual em todas; uma instância por planta (pavimento tipo com várias ocorrências tem uma só);
     comandos de domínio criar, mover, editar texto, apagar neste pavimento, apagar em todos, desvincular, com nome
     estável e um passo de desfazer cada; arquivo de projeto. Aceite: teste com 4 pavimentos (inserir no 1º gera 4
     instâncias na mesma posição; apagar no 2º deixa 3 e regenerar não recria; mover uma vinculada move as vinculadas;
     a desvinculada fica onde está; desfazer volta cada passo; gravar e ler o arquivo preserva tudo)
-  - [ ] G.18b Planta: inserir pelo comando Título (ou Texto com a opção «Em todos os pavimentos»), Delete apaga só a
+  - [x] G.18b Planta: inserir pelo comando Título (ou Texto com a opção «Em todos os pavimentos»), Delete apaga só a
     instância da planta aberta, botão direito com «Apagar em todos os pavimentos» e «Desvincular deste pavimento»,
     grips de posição; pavimento criado depois recebe as instâncias dos grupos vinculados. Aceite: capturas de duas
     plantas com o título na mesma posição e de uma planta com a instância apagada
-  - [ ] G.18c Pranchas de fôrmas (DXF e PDF) levam os títulos de cada planta, na camada TITULOS; a folha marcada
+  - [x] G.18c Pranchas de fôrmas (DXF e PDF) levam os títulos de cada planta, na camada TITULOS; a folha marcada
     «atualizar» quando o grupo muda. Aceite: teste da cena da folha (título presente, ausente onde foi apagado)
   - Hipóteses a confirmar na implementação (registrar como D-xxx na faixa da frente que pegar o item): mover ou editar
     uma instância vinculada propaga a todas as vinculadas (é o que mantém a «mesma posição»); apagar nunca propaga sem
@@ -2884,6 +2892,8 @@ antes/depois para o ok visual.
   valores bit a bit iguais (pedido de 05/12/2026: monitoramento contínuo com a vigia)
 - [x] IU.F11 Partida: scipy e VTK carregados numa linha à parte enquanto a janela se monta (o 1.º «Abrir» parava
   7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
+- [x] IU.F13 Estabilidade global parte do pórtico carregado e transferido que o global ou o visualizador guardaram
+  (sem refazer as grelhas): 38,6 → 12,5 s no edifício-modelo, relatório bit a bit igual
 - [x] IU.F14 Hash do snapshot por pedaços (tuplas de elementos guardadas) e matriz local das cascas guardada pelo
   conteúdo: estabilidade global sem pórtico guardado 41,1 → 33,5 s, mesmo relatório bit a bit
 
@@ -2976,8 +2986,8 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   «Conferência do projeto» no anexo do memorial; D-1060 a D-1067 gravadas; D-1068 (trecho do reservatório)
 - [x] FR.1b Conferência automática das lajes (checklist 9501): FR-LAJ-01 a FR-LAJ-10 (laje fora das plantas, positivo
   nas duas direções, barra até 12 m, negativo em toda continuidade entre maciças; 05 a 10 NÃO VERIFICÁVEL)
-- [ ] FR.1c Conferência fôrma × armação (9999): nomes, dimensões, elementos dimensionados, apoios, furos, tabela de aço
-  igual ao desenho, carimbo (FR-CON-nn)
+- [x] FR.1c Conferência fôrma × armação (9999): FR-CON-01 detalhe sem elemento na fôrma, 02 viga/sapata/bloco/escada
+  sem detalhe, 03 relação de ferros × desenho (`relacao_ferros.conferir`), 04 carimbo; 05 a 08 NÃO VERIFICÁVEL
 - [ ] FR.2 Critérios de detalhamento de pilares do 9300 (+50 cm D-1063, 2·ℓb, fundo de reservatório, transição,
   emenda alternada, bloco > 2 m, arranque em viga alta); liga FR-PIL-07 a FR-PIL-10
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)

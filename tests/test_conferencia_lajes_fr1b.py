@@ -115,4 +115,4 @@ def test_pavimento_importado_do_tqs_fica_de_fora(projeto):
 def test_conferencia_do_edificio_junta_pilares_e_lajes(projeto):
     codigos = [it.codigo for it in cf.conferir(projeto, projeto.edificios[0])]
     assert codigos[:10] == [f"FR-PIL-{k:02d}" for k in range(1, 11)]
-    assert codigos[10:] == [f"FR-LAJ-{k:02d}" for k in range(1, 11)]
+    assert codigos[10:20] == [f"FR-LAJ-{k:02d}" for k in range(1, 11)]

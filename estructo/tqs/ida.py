@@ -359,9 +359,16 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         ys = {round(e.y, 3) for e in ests}
         malha = len(ests) == len(xs) * len(ys) and {(round(e.x, 3), round(e.y, 3)) for e in ests} == {
             (x, y) for x in xs for y in ys}
+        formato = 0
         if not malha:
+            # PB.2b (rodada PB.2: 3 estacas em triângulo saíram em linha com o formato 0): fora da malha vai o formato
+            # 1 do TQS (triangular/poligonal no LDF, T.1c) com o espaçamento = a menor distância entre eixos
+            # (hipótese D-1117, a conferir na rodada)
+            formato = 1
+            sx = sy = min(math.hypot(q.x - p.x, q.y - p.y) for i, p in enumerate(ests) for q in ests[i + 1:])
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas fora de malha retangular (arranjo "
-                          f"«{b.arranjo or 'livre'}»); o TQS as põe pelo formato A dele; confira as posições (D-1117)")
+                          f"«{b.arranjo or 'livre'}»); vão no formato 1 do TQS com {_cm(sx):g} cm entre eixos; "
+                          "confira as posições (D-1117)")
         face = min(min(e.x - bx0, bx1 - e.x, e.y - by0, by1 - e.y) for e in ests)
         if any(e.inclinacao for e in ests):
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas inclinadas vão verticais (o bloco do TQS não tem "
@@ -388,7 +395,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "dim": [_cm(bx1 - bx0), _cm(by1 - by0)],
                       "altura": _cm(b.altura), "estacas": len(ests), "diametro": _cm(d),
                       "embutimento": _cm(b.embutimento), "espacamento": [_cm(sx), _cm(sy)], "face": _cm(face),
-                      "comprimento": _cm(max(comp)) if comp else 0.0, "arranjo": b.arranjo,
+                      "formato": formato, "comprimento": _cm(max(comp)) if comp else 0.0, "arranjo": b.arranjo,
                       "dfs": _cm(b.desnivel_topo), "fck": b.fck})
     return saida
 
@@ -423,6 +430,20 @@ def _vigas_alavanca(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
     return saida
 
 
+# Fôrmas de nervurada do Estructo que têm par conhecido no FABNER.DAT do modelo-padrão do TQS: (fabricante, altura da
+# fôrma, intereixo, capa; cm) → (fabricante, nome no catálogo). Sem par, a montagem usa a fôrma genérica (D-992) e o
+# TQS fica com a altura e a inércia tabeladas dela. PavPlus Impacto 10+10: rodada S.5d de 30/11/2026 (o nome confere
+# com o FABNER.DAT); na R4g de 05/12/2026 a L5 saiu com HN 25 e o INER da fôrma genérica por faltar este par na main.
+NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10")}
+
+
+def _catalogo_nervurada(n) -> list[str] | None:
+    f = n.forma
+    chave = (f.fabricante, round(_cm(f.altura), 1), round(_cm(f.intereixo_x), 1), round(_cm(n.capa), 1))
+    par = NERVURADAS_TQS.get(chave)
+    return list(par) if par else None
+
+
 def _nervura(laje) -> dict[str, Any]:
     """Nervura da laje nas medidas do NERV do TQS (cm), o inverso de `importar_ldf._nervura` (D-99): por direção do
     TQS, nervura embaixo LN, vazio médio DN e nervura em cima LS. As medidas X do TQS (ao longo de x) são das
@@ -443,7 +464,8 @@ def _nervura(laje) -> dict[str, Any]:
                "dy": _cm(v.medida_y) if v.medida_y else y[1]} for v in n.vazios]
     return {"capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": round(float(n.angulo), 6),
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "x": x, "y": y, "forma": f.nome,
-            "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3]}
+            "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3],
+            **({"catalogo_tqs": cat} if (cat := _catalogo_nervurada(n)) else {})}
 
 
 # S.5d (rodada de 30/11/2026, EST-CT-D4-P3-TREL): enchimentos de laje treliçada do ENCHTRE.DAT do modelo-padrão do

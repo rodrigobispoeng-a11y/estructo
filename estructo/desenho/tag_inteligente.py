@@ -47,17 +47,20 @@ class Reconhecido:
     ponta: tuple[float, float]
     elemento_id: str = ""
     conjunto: str = ""
+    vinculo: str = ""               # CD.4: o que a descrição acompanha (`vinculo_elemento`, `vinculo_ferro`)
 
 
 # --- descrição dos elementos -----------------------------------------------------------------------------------------
-DUAS_LINHAS = ("Viga", "Laje")      # pedido de 05/12/2026 03h09 UTC: a dimensão da viga e da laje na 2ª linha
+# pedido de 05/12/2026 03h09 UTC: a dimensão da viga e da laje na 2ª linha; 04h20 UTC («quebre a linha de dimensão»):
+# também no pilar e nos demais elementos
+DUAS_LINHAS = None                  # None = todos os tipos
 
 
 def descricao_da_figura(f) -> str:
-    """«P1 20/40»: o título e a dimensão da figura da planta (sem dimensão, só o título); na viga e na laje a dimensão
-    vai para a 2ª linha, «V2» / «15/50» e «L1» / «h=12» (pedido do Eng. Rodrigo de 05/12/2026 03h09 UTC)."""
+    """«P1» / «20/40»: o título e a dimensão da figura da planta (sem dimensão, só o título), a dimensão na 2ª linha
+    em todo elemento, «V2» / «15/50», «L1» / «h=12» (pedidos do Eng. Rodrigo de 05/12/2026 03h09 e 04h20 UTC)."""
     partes = [t for t in (str(f.titulo or f.nome or "").strip(), str(f.dimensao or "").strip()) if t]
-    return ("\n" if f.tipo in DUAS_LINHAS else " ").join(partes)
+    return ("\n" if DUAS_LINHAS is None or f.tipo in DUAS_LINHAS else " ").join(partes)
 
 
 def descricao_do_solido(edificio, ident: str) -> str | None:
@@ -89,7 +92,8 @@ def elemento_na_planta(edificio, pavimento_id: str, ponto) -> Reconhecido | None
     if not achados:
         return None
     f = min(achados, key=lambda x: ORDEM_TIPOS.get(x.tipo, 5))
-    return Reconhecido(f.tipo, descricao_da_figura(f), p, f.elemento_id)
+    return Reconhecido(f.tipo, descricao_da_figura(f), p, f.elemento_id,
+                       vinculo=vinculo_elemento(f.elemento_id, pavimento_id))
 
 
 def descricao_do_elemento(edificio, elemento_id: str, pavimento_id: str = "") -> tuple[str, str] | None:
@@ -125,7 +129,7 @@ def _ferro(doc, p, raio: float) -> Reconhecido | None:
     if o is None:
         return None
     return Reconhecido("Ferro", ff.texto_da_tag(doc, o.ferro), tuple(ff._ponto_no_ferro(o.ferro, p)), "",
-                       o.conjunto or f"N{int(o.ferro.marca)}")
+                       o.conjunto or f"N{int(o.ferro.marca)}", vinculo_ferro(doc.id, o.id, o.ferro.marca))
 
 
 def _no_traco(doc, p, raio: float) -> bool:
@@ -179,7 +183,7 @@ def reconhecer(doc, ponto, edificio=None) -> Reconhecido | None:
     if ident and _no_traco(base, p, raio):
         d = descricao_do_elemento(edificio, ident, base.pavimento_id)
         if d is not None:
-            return Reconhecido(d[0], d[1], p, ident)
+            return Reconhecido(d[0], d[1], p, ident, vinculo=vinculo_elemento(ident, base.pavimento_id))
     return None
 
 
@@ -190,7 +194,7 @@ def anotacao_da_tag(doc, r: Reconhecido, onde):
     from estructo.modelo.elementos import ESTILO_CHAMADA_TAG, DesenhoPlanta
     return DesenhoPlanta(tipo="Chamada", pontos=[tuple(r.ponta), (float(onde[0]), float(onde[1]))], texto=r.texto,
                          estilo=ESTILO_CHAMADA_TAG,           # alinhada pelo lado, quebra no duplo clique (05/12)
-                         altura_texto=fdz._altura("texto.corrente"))
+                         altura_texto=fdz._altura("texto.corrente"), vinculo=r.vinculo)     # CD.4: tag viva
 
 
 class _TagInteligente(Ferramenta):
@@ -237,3 +241,193 @@ class _TagInteligente(Ferramenta):
 
 
 FERRAMENTAS[NOME] = _TagInteligente
+
+
+# --- CD.4: tag viva ----------------------------------------------------------------------------------------------------
+# Pedido do Eng. Rodrigo (04/12/2026, fila CD do HANDOFF): «a descrição acompanha o elemento ou o ferro quando o modelo
+# muda». A tag guarda o vínculo (`DesenhoPlanta.vinculo`) e o histórico, a cada comando confirmado, troca o texto das
+# tags cujo elemento ou ferro mudou, na mesma diferença (um Ctrl+Z desfaz os dois; `atualizar_tags_vivas`). Regras:
+# - a quebra de linha que o engenheiro deu (duplo clique) fica: com o mesmo número de palavras, as linhas novas quebram
+#   nas mesmas palavras (`com_quebras`); com outro número, vale o arranjo padrão da descrição;
+# - editar as PALAVRAS da tag solta o vínculo (vira texto fixo, como antes); só quebrar ou juntar linhas não solta
+#   (`vinculo_depois_de_editar`);
+# - elemento ou ferro que saiu do projeto: a tag fica com o último texto.
+SEPARADOR = "|"
+
+
+def vinculo_elemento(elemento_id: str, pavimento_id: str = "") -> str:
+    return SEPARADOR.join(("elemento", str(elemento_id), str(pavimento_id or ""))) if elemento_id else ""
+
+
+def vinculo_ferro(documento_id: str, objeto_id: str, marca) -> str:
+    return SEPARADOR.join(("ferro", str(documento_id), str(objeto_id), str(int(marca)))) if objeto_id else ""
+
+
+def _partes(vinculo: str) -> list[str]:
+    return str(vinculo or "").split(SEPARADOR)
+
+
+def ids_do_vinculo(vinculo: str) -> set[str]:
+    """Os ids cuja mudança refaz a tag: o elemento; no ferro, o documento dele."""
+    p = _partes(vinculo)
+    if p[0] == "elemento" and len(p) >= 2:
+        return {p[1]}
+    if p[0] == "ferro" and len(p) >= 4:
+        return {p[1]}
+    return set()
+
+
+def texto_do_vinculo(edificio, vinculo: str, documento=None) -> str | None:
+    """A descrição atual do que o vínculo aponta (como a tag inteligente a escreveria agora); None se não existe mais.
+    `documento`: o documento que contém a tag (o ferro do próprio desenho pode estar só nele, no editor)."""
+    p = _partes(vinculo)
+    if p[0] == "elemento" and len(p) >= 2:
+        d = descricao_do_elemento(edificio, p[1], p[2] if len(p) > 2 else "")
+        return d[1] if d is not None else None
+    if p[0] == "ferro" and len(p) >= 4:
+        from estructo.desenho import ferramentas_ferro as ff
+        doc = documento if documento is not None and documento.id == p[1] else \
+            next((d for d in getattr(edificio, "documentos", []) if d.id == p[1]), None)
+        if doc is None:
+            return None
+        o = next((x for x in doc.objetos if x.id == p[2] and x.ferro is not None), None)
+        if o is None:          # o detalhe refeito troca os ids dos objetos: a mesma posição (N) pela marca
+            o = next((x for x in doc.objetos if x.ferro is not None and str(int(x.ferro.marca)) == p[3]), None)
+        return ff.texto_da_tag(doc, o.ferro) if o is not None else None
+    return None
+
+
+def com_quebras(antigo: str, novo: str) -> str:
+    """O texto `novo` com as quebras de linha do `antigo` quando os dois têm o mesmo número de palavras (a quebra que o
+    engenheiro deu fica); senão, `novo` como veio."""
+    linhas = [ln.split() for ln in str(antigo or "").split("\n")]
+    palavras = str(novo or "").split()
+    if sum(len(ln) for ln in linhas) != len(palavras) or not palavras:
+        return novo
+    saida, k = [], 0
+    for ln in linhas:
+        if ln:
+            saida.append(" ".join(palavras[k:k + len(ln)]))
+            k += len(ln)
+    return "\n".join(saida)
+
+
+def vinculo_depois_de_editar(an, texto_novo: str) -> str:
+    """O vínculo da anotação `an` depois de o texto virar `texto_novo`: as mesmas palavras (só quebra ou junta linhas)
+    mantêm; palavras diferentes soltam (a tag vira texto fixo, editado pelo engenheiro)."""
+    v = getattr(an, "vinculo", "") or ""
+    if v and str(texto_novo or "").split() != str(getattr(an, "texto", "") or "").split():
+        return ""
+    return v
+
+
+def texto_vivo(edificio, an, documento=None) -> str | None:
+    """O texto novo da tag viva `an`, ou None se não muda (sem vínculo, alvo sumido ou mesma descrição)."""
+    if not getattr(an, "vinculo", ""):
+        return None
+    atual = texto_do_vinculo(edificio, an.vinculo, documento)
+    if atual is None:
+        return None
+    novo = com_quebras(an.texto, atual)
+    return novo if novo != an.texto else None
+
+
+_INDICE: dict = {}          # (id do documento, revisão, nº de objetos, id da lista) → [(id do objeto, ids do vínculo)]
+
+
+def _tags_do_documento(doc) -> list:
+    chave = (doc.id, getattr(doc, "revisao", 0), len(doc.objetos), id(doc.objetos))
+    achado = _INDICE.get(chave)
+    if achado is None:
+        if len(_INDICE) > 2000:
+            _INDICE.clear()
+        achado = _INDICE[chave] = [(o.id, ids_do_vinculo(o.anotacao.vinculo)) for o in doc.objetos
+                                   if o.anotacao is not None and getattr(o.anotacao, "vinculo", "")]
+    return achado
+
+
+def tags_afetadas(edificio, ids) -> tuple[list, list]:
+    """As tags vivas cujo vínculo aponta para um dos `ids` (elementos ou documentos que mudaram): ([(pavimento,
+    desenho da planta)], [(documento, [ids dos objetos])])."""
+    ids = set(ids)
+    if not ids:
+        return [], []
+    planta = [(pav, d) for pav in edificio.pavimentos for d in getattr(pav, "desenhos", [])
+              if getattr(d, "vinculo", "") and ids_do_vinculo(d.vinculo) & ids]
+    docs = []
+    for doc in getattr(edificio, "documentos", []):
+        objs = [k for k, alvo in _tags_do_documento(doc) if alvo & ids]
+        if objs:
+            docs.append((doc, objs))
+    return planta, docs
+
+
+def atualizar_tags_vivas(edificio, dif):
+    """CD.4: chamada pelo `Historico` depois de aplicar a diferença: as tags vivas dos elementos e documentos que ela
+    criou ou alterou recebem a descrição atual (o edifício já está com a diferença aplicada). Devolve a diferença com as
+    tags trocadas (as mesmas entradas, com o depois do documento atualizado quando ele já estava nela)."""
+    import copy
+
+    from estructo.modelo import comandos as cm
+    ids = {e.id for e in (*dif.alterados, *dif.criados)}
+    planta, docs = tags_afetadas(edificio, ids)
+    if not planta and not docs:
+        return dif
+    alterados = list(dif.alterados)
+    posicao = {e.id: k for k, e in enumerate(alterados)}
+    mudou = False
+    for pav, d in planta:
+        novo = texto_vivo(edificio, d)
+        if novo is None:
+            continue
+        antes = copy.deepcopy(d) if d.id not in posicao else alterados[posicao[d.id]].antes
+        d.texto = novo
+        entrada = cm.Entrada(d.id, "DesenhoPlanta", pav.id, antes=antes, depois=copy.deepcopy(d))
+        if d.id in posicao:
+            alterados[posicao[d.id]] = entrada
+        else:
+            posicao[d.id] = len(alterados)
+            alterados.append(entrada)
+        mudou = True
+    for doc, objs in docs:
+        trocas = {}
+        for o in doc.objetos:
+            if o.id in objs:
+                novo = texto_vivo(edificio, o.anotacao, doc)
+                if novo is not None:
+                    trocas[o.id] = novo
+        if not trocas:
+            continue
+        antes = copy.deepcopy(doc) if doc.id not in posicao else alterados[posicao[doc.id]].antes
+        objetos = []
+        for o in doc.objetos:
+            if o.id in trocas:
+                o = copy.copy(o)
+                o.anotacao = copy.copy(o.anotacao)
+                o.anotacao.texto = trocas[o.id]
+            objetos.append(o)
+        doc.objetos = objetos
+        entrada = cm.Entrada(doc.id, "DocumentoDesenho", "", antes=antes, depois=copy.deepcopy(doc))
+        if doc.id in posicao:
+            alterados[posicao[doc.id]] = entrada
+        else:
+            posicao[doc.id] = len(alterados)
+            alterados.append(entrada)
+        mudou = True
+    if not mudou:
+        return dif
+    return cm.Diferenca(dif.descricao, dif.edificio_id, criados=dif.criados, alterados=tuple(alterados),
+                        apagados=dif.apagados)
+
+
+def tags_vivas_no_documento(doc, edificio) -> int:
+    """No editor (cópia do documento): as tags vivas recebem a descrição atual ao abrir; devolve quantas mudaram. Fora
+    do histórico: a cópia é do editor e só vai ao projeto ao gravar."""
+    n = 0
+    for o in doc.objetos:
+        if o.anotacao is not None and getattr(o.anotacao, "vinculo", ""):
+            novo = texto_vivo(edificio, o.anotacao, doc)
+            if novo is not None:
+                o.anotacao.texto = novo
+                n += 1
+    return n

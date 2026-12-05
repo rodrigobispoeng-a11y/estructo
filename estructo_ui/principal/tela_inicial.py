@@ -1408,10 +1408,12 @@ class TelaInicialMixin:
             return None
         return self.detalhar_elementos((tipo,))
 
-    def _processamentos_do_memorial(self, e) -> dict:
+    def _processamentos_do_memorial(self, e, com_salvos: bool = True) -> dict:
         """M.1: os resultados do último processamento do edifício que o memorial usa: os pilares, (M.2b) o relatório
         de estabilidade global calculado nesta sessão, (M.3) as vigas, (M.4) as sapatas e os blocos, (M.6) os muros
-        e as cortinas e (U.15e) o corte esquemático da folha de fôrmas."""
+        e as cortinas e (U.15e) o corte esquemático da folha de fôrmas. `com_salvos=False` (IU.F9, 05/12/2026): sem
+        conferir as memórias do arquivo de resultados (a assinatura do edifício leva 0,8 s no edifício do Eng.
+        Rodrigo), para quem não as usa, como a própria gravação dos resultados."""
         pavs = {p.id for p in e.pavimentos}
         return {"pilares": getattr(self, "processamentos_pilares", {}).get(e.id),
                 "estabilidade": getattr(self, "relatorios_estabilidade", {}).get(e.id),
@@ -1420,7 +1422,7 @@ class TelaInicialMixin:
                 "blocos": getattr(self, "processamentos_blocos", {}).get(e.id),
                 "muros": self._calculos_em_dia(e, "muros", getattr(self, "_calculos_muro", {})),           # M.6
                 "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {})),
-                "salvos": self._memorias_salvas(e),                                                         # U.15p
+                "salvos": self._memorias_salvas(e) if com_salvos else [],                                 # U.15p
                 # U.15e: o corte esquemático da folha de fôrmas, feito na hora do PDF pelo modelo de hoje
                 "corte": lambda e=e: self.corte_para_folha(e, None)}
 

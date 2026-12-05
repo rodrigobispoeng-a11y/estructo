@@ -729,7 +729,8 @@ class _TagFerro(Ferramenta):
                      self.nivel)
         tag = dd.ObjetoDesenho(nivel, anotacao=DesenhoPlanta(
             tipo="Chamada", pontos=[a, b], texto=texto_da_tag(doc, o.ferro), estilo=ESTILO_TAG_FERRO,
-            altura_texto=fdz._altura("texto.corrente")),
+            altura_texto=fdz._altura("texto.corrente"),
+            vinculo=f"ferro|{doc.id}|{o.id}|{int(o.ferro.marca)}"),       # CD.4: tag viva (tag_inteligente.vinculo_ferro)
             conjunto=o.conjunto or f"N{int(o.ferro.marca)}")
         self.terminou = True
         return cd.criar(doc, [tag])

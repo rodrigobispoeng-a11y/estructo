@@ -94,7 +94,7 @@ def _lance_do_tqs(y: float, niveis: list) -> int | None:
     return j
 
 
-def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict) -> dict[int, int]:
+def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=()) -> dict[int, int]:
     """T.10c: {índice do ferro: lance do TQS} dos estribos e grampos (código 4) desenhados logo acima do nível de baixo.
     O TQS desenha a seção do estribo do primeiro lance um pouco acima do piso 1 (aceite do G11T, Rangel P1: N3 7 ø6,3
     em y = 43 com o piso 1 em 35,7 e o N3 24 ø6,3 do lance 2 em y = 149): duas representações da mesma posição no
@@ -105,12 +105,23 @@ def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict) -> dict[in
         if f.get("codigo") != 4 or f.get("y") is None:
             continue
         j = _lance_do_tqs(f["y"], marcas)
-        if j:
+        if j is not None:
             por_lance.setdefault((int(f["n"]), j), []).append((f["y"], k))
     saida: dict[int, int] = {}
+    # a seção desenhada abaixo do piso 0, dentro da faixa de estribos que sobe até o lance 1 (Rangel P19: N3 9 ø5 em
+    # y = −11,1 com a faixa c/12 de −34,3 a 35,7), com o lance 1 sem nenhuma: é a do lance 1
+    y_1 = y_do_piso.get(0, 0.0)
+    for (n, j), reps in por_lance.items():
+        if j != 0 or (n, 1) in por_lance:
+            continue
+        for y, k in reps:
+            if any(a - TOL_Y <= y <= b + TOL_Y and b > y_1 + TOL_Y for a, b, _s in faixas):
+                saida[k] = 1
     for (n, j), reps in por_lance.items():
         if len(reps) < 2 or j < 2 or (n, j - 1) in por_lance:
             continue
+        if j == 2 and any(k in saida for _y, k in por_lance.get((n, 0), [])):
+            continue                                    # o lance 1 já tem a dele (a de baixo do piso 0)
         y0, y1 = y_do_piso.get(j - 1), y_do_piso.get(j)
         y_baixo, k = min(reps)
         if y0 is None or y1 is None or y1 - y0 <= 1e-6 or (y_baixo - y0) > 0.25 * (y1 - y0):
@@ -167,7 +178,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
 
     grupos: dict[int, dict] = {}
     topo: list = []
-    lance_do_ferro = _lances_dos_estribos(dados.get("ferros", []), marcas, y_do_piso)
+    lance_do_ferro = _lances_dos_estribos(dados.get("ferros", []), marcas, y_do_piso, dados.get("faixas", []))
     for k_f, f in enumerate(dados.get("ferros", [])):
         n, y = int(f["n"]), f.get("y")
         if f["codigo"] == 3:

@@ -178,3 +178,22 @@ def test_duas_representacoes_no_meio_do_lance_ficam_no_lance():
     """Contraprova: a mais baixa no meio do lance (y = 150, mais de 1/4 acima do piso 1) não desce de lance."""
     ferros = [{"n": 3, "codigo": 4, "y": 150.0}, {"n": 3, "codigo": 4, "y": 200.0}]
     assert tp._lances_dos_estribos(ferros, [[0, 0.0], [1, 35.7], [2, 289.3]], {0: 0.0, 1: 35.7, 2: 289.3}) == {}
+
+
+def test_estribo_do_lance_1_desenhado_abaixo_do_piso_0():
+    """T.10c (aceite do G11T, Rangel P19 e Yara e Moacir P3): a seção do estribo do lance 1 desenhada abaixo do piso 0,
+    dentro da faixa c/12 que vai de −34,3 a 35,7 (sobe até o piso 1). Oráculo: N3 9 em y = −11,1 → lance 1 (não é
+    arranque); N3 30 em y = 149,6 → lance 2; quantidades [9, 30]."""
+    est = [(-1, 1), (-1, -35), (14, -35), (14, 1)]
+    dados = {"arquivo": "00010119.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 35.7], [2, 289.3]],
+             "faixas": [[-34.3, 35.7, 12.0], [35.7, 289.3, 12.0]],
+             "ferros": [_f(1, 0, 4, 10.0, -36.4, 120.0), _f(3, 4, 9, 5.0, -11.1, poligono=est),
+                        _f(3, 4, 30, 5.0, 149.6, poligono=est), _f(4, 0, 4, 10.0, 35.7, 330.0)]}
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.19, 0.40, 4, 12.5, 6.3, 0.15, arranjo=(2, 2))
+              for nv, z0, z1 in (("01-TERREO", 0.0, 1.0), ("02-SUPERIOR", 1.0, 4.6))]
+    _l, arm2, avisos = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados,
+                                            ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR"])
+    n3 = next(p for p in arm2.posicoes if p.numero == 3)
+    assert (n3.lances, n3.quantidades) == (["01-TERREO", "02-SUPERIOR"], [9, 30])
+    assert not any("N3" in a for a in avisos)

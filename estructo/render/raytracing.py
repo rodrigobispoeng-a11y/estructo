@@ -714,7 +714,7 @@ def preset(nome: str) -> Preset:
         raise ValueError(f"preset desconhecido: {nome}") from None
 
 
-INTERVALO_PREVIA = 1.0          # s: no máximo uma prévia por segundo (a placa faz uma passada em ~0,3 s)
+INTERVALO_PREVIA = 3.0          # s: uma prévia a cada 3 s no máximo (Eng. Rodrigo, 05/12: «deixe mais espaçada»)
 LARGURA_PREVIA = 640            # px: a imagem parcial do render ao vivo (a tela mostra ~480 px)
 
 

@@ -226,9 +226,11 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     return ed
 
 
-def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None):
+def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None,
+             volta: dict | None = None):
     """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
-    de avisos (os da pasta e os da montagem pelo LDF)."""
+    de avisos (os da pasta e os da montagem pelo LDF). PB.3: os critérios lidos pela API do TQS (`volta`, ou o
+    `volta.json` que o `ler_do_tqs.py` gravou para esta pasta, `estructo.tqs.volta`) completam o que o LDF não traz."""
     from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
     from estructo.tqs.ldf import ler_ldf
     from estructo.unidades import KN_POR_TF
@@ -254,6 +256,14 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
+    from estructo.tqs import volta as vt
+    if volta is None:
+        volta = vt.ler(Path(ed.pasta).name)
+    if volta is not None:
+        avisos += [f"critérios do TQS: {a}" for a in vt.aplicar(edificio, volta)]
+    else:
+        avisos.append("sem os critérios lidos pela API do TQS (rode tools/tqs_ponte/ler_do_tqs.py): fck, CAA, "
+                      "cobrimentos, vento e casos adicionais ficam os do Estructo (PB.3)")
     if ed.armaduras:
         avisos += armaduras_das_vigas(ed, edificio)
         avisos += armaduras_dos_pilares(ed, edificio)

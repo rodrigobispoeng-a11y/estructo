@@ -1,0 +1,130 @@
+"""PB.3 (T.13, ponte completa e sem perda): lê pela API do TQS V26 os dados do edifício que o LDF não traz e grava o
+`volta.json` que a importação do Estructo aplica (`estructo.tqs.volta`).
+
+Roda no Python do TQS, na máquina do TQS (como o `montar_no_tqs.py`), e só lê: abre o edifício pelo nome, lê os
+critérios e grava o JSON FORA da pasta do TQS (padrão: Documentos\Estructo\volta-tqs\<NOME>.json, onde a importação
+do Estructo procura pelo nome da pasta do edifício).
+
+Lido (pacote TQS V26, `TQSBuild`; manual Programação TQS Python, seção 9):
+- materiais: fck de vigas e lajes, de pilares (base e variações por piso), de fundações e de cada planta; classe de
+  agressividade (`environmentalClass` 0..3 = I..IV);
+- cobrimentos (cm): viga, pilar, laje inferior e superior, fundação, viga/laje em contato com o solo, pilar junto à
+  fundação (`columnSoilCover`, rodada PB.1);
+- plantas: nome, pé-direito, classe e repetições;
+- vento NBR 6123 (V0, S1, rugosidade, S3, classe, casos com Ca, ângulo, cota inicial e excentricidades), número de
+  casos de desaprumo, modelo estrutural e 2ª ordem (γz ou P-Δ);
+- casos de carga (PERM, ACID e os adicionais do usuário): título, grupo, γf e ψ.
+
+Uso: python ler_do_tqs.py NOME-DO-EDIFICIO [--saida arquivo.json]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+FORMATO = "estructo-volta-tqs"
+VERSAO = 1
+
+CAA = ("I", "II", "III", "IV")                     # environmentalClass 0..3 (manual 9.7)
+RUGOSIDADE = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}     # CARRPOR.DAT, como `montar_no_tqs.RUGOSIDADE_TQS`
+CLASSE_VENTO = ("A", "B", "C")
+MODELO = {3: "IV", 5: "VI"}                        # TQSBuild.PORTICO_HORVER, PORTICO_LAJES
+COBRIMENTOS = ("beamCover", "columnCover", "slabLowerCover", "slabUpperCover", "foundationCover",
+               "beamAndSlabSoilCover", "columnSoilCover")
+GRUPOS = ("permanente", "acidental", "excepcional")
+PASTA_PADRAO = Path.home() / "Documents" / "Estructo" / "volta-tqs"     # = estructo.tqs.volta.PASTA_PADRAO
+
+
+def fck(texto) -> float | None:
+    """«C30» → 30.0; vazio ou ilegível → None."""
+    m = re.search(r"(\d+(?:[.,]\d+)?)", str(texto or ""))
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def _tenta(f, *a, padrao=None):
+    try:
+        return f(*a)
+    except Exception:                                # noqa: BLE001 — leitura que a versão do TQS não tenha
+        return padrao
+
+
+def _caso(cargas, prefixo: str) -> dict | None:
+    v = _tenta(cargas.GetLoad, prefixo)
+    if not v:
+        return None
+    titulo, grupo, _vigtrans, _reduz, _mulaxi, gamaf, igamafd, gamafd, psi0, psi1, psi2 = v[:11]
+    return {"prefixo": prefixo, "titulo": str(titulo).strip(), "grupo": GRUPOS[grupo] if 0 <= grupo < 3 else grupo,
+            "gamaf": gamaf, "gamafd": gamafd if igamafd else None, "psi": [psi0, psi1, psi2]}
+
+
+def ler(ed, B) -> dict:
+    """Os critérios do edifício aberto `ed` (TQSBuild.Building) num dicionário pronto para JSON."""
+    mat = ed.materials
+    variacoes = []
+    for i in range(_tenta(lambda: mat.columnConcreteVariantions, padrao=0) or 0):
+        s, ate = mat.GetColumnConcreteVariantion(i)
+        variacoes.append([fck(s), int(ate)])
+    fp = ed.floorsplan
+    plantas = []
+    for i in range(fp.floorsPlanNumber):
+        plantas.append({"nome": fp.GetName(i), "pe_direito": fp.GetFloorHeight(i), "classe": fp.GetClass(i),
+                        "repeticoes": _tenta(fp.GetRepetition, i, padrao=1) or 1,
+                        "fck": fck(_tenta(mat.GetFloorPlanConcreteStrength, i))})
+    cov = ed.covers
+    vento = ed.loads.windloads
+    v0, s1, rug, s3, classe, ncasos = vento.GetWindLoadParametersNBR()
+    casos_vento = []
+    for i in range(ncasos):
+        ca, ang, icti, cti = vento.GetWindLoadCase(i)
+        exc = [list(vento.GetWindEccentricity(i, j))
+               for j in range(_tenta(vento.GetWindEccentricityNumber, i, padrao=0) or 0)]
+        casos_vento.append({"ca": ca, "angulo": ang, "cota_inicial": cti if icti else None, "excentricidades": exc})
+    cargas = ed.loads
+    casos = [c for c in (_caso(cargas, B.PREFIXOPERM), _caso(cargas, B.PREFIXOACID)) if c]
+    for i in range(_tenta(cargas.GetAdditionalCasesNumber, padrao=0) or 0):
+        prefixo = cargas.GetAadditionalCasePrefix(i)
+        c = _caso(cargas, prefixo)
+        if c:
+            c["adicional"] = True
+            casos.append(c)
+    modelo = _tenta(lambda: ed.model.structuralModel)
+    return {"formato": FORMATO, "versao": VERSAO, "unidades": {"cobrimento": "cm", "pe_direito": "m", "fck": "MPa"},
+            "materiais": {"fck_vigas_lajes": fck(mat.beamConcreteStrength), "fck_pilares": fck(mat.columnConcreteStrength),
+                          "variacoes_pilares": variacoes, "fck_fundacoes": fck(mat.foundationConcreteStrength),
+                          "caa": CAA[mat.environmentalClass] if 0 <= mat.environmentalClass < 4 else None},
+            "cobrimentos": {c: _tenta(lambda c=c: getattr(cov, c)) for c in COBRIMENTOS},
+            "plantas": plantas,
+            "vento": {"v0": v0, "s1": s1, "categoria": RUGOSIDADE.get(rug), "s3": s3,
+                      "classe": CLASSE_VENTO[classe] if 0 <= classe < 3 else None, "casos": casos_vento},
+            "desaprumo": {"casos": _tenta(lambda: cargas.outOfPlumbCases)},
+            "modelo": {"estrutural": MODELO.get(modelo, modelo),
+                       "segunda_ordem": {0: "gama_z", 1: "p_delta"}.get(_tenta(lambda: ed.model.secondOrderEfect))},
+            "casos": casos}
+
+
+def main(argv=None) -> int:
+    a = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    a.add_argument("nome")
+    a.add_argument("--saida", default="")
+    args = a.parse_args(argv)
+    from TQS import TQSBuild as B                    # só na máquina do TQS
+    padrao = PASTA_PADRAO / f"{args.nome}.json"
+    saida = Path(args.saida).resolve() if args.saida else padrao   # antes: o pacote TQS muda a pasta atual (PB.1)
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    ed = B.Building()
+    ed.file.SuppressMessages(1)
+    if ed.file.Open(args.nome) != 0:
+        print(f"o TQS não abriu o edifício {args.nome}")
+        return 1
+    dados = ler(ed, B)
+    dados["edificio"] = args.nome
+    saida.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"gravado {saida}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

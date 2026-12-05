@@ -160,6 +160,20 @@ class EditorDetalheBIM(QWidget):
             self.camada.altura_mm = self.altura_mm()
         return self.camada
 
+    def _tags_vivas(self) -> tuple[list, bool]:
+        from estructo.desenho import tag_inteligente as ti
+        try:
+            return ti.tags_3d_vivas(getattr(self.janela, "edificio", None), self.tags)
+        except Exception:  # noqa: BLE001 (as tags ficam com o último texto)
+            return self.tags, False
+
+    def atualizar_tags_vivas(self) -> bool:
+        """O modelo mudou (comando, desfazer): as tags vivas recebem a descrição atual do elemento."""
+        self.tags, mudou = self._tags_vivas()
+        if mudou:
+            self._redesenhar()
+        return mudou
+
     def _redesenhar(self) -> None:
         c = self.garantir_camada()
         if c is not None:
@@ -292,7 +306,11 @@ class EditorDetalheBIM(QWidget):
         if not texto:
             return None
         self.garantir_camada()
-        t = an.Chamada3D(texto, tuple(ancora), ident, None, self.camada.ponto_no_plano(x, y, tuple(ancora)))
+        # tag viva (fila CD, 05/12/2026): com a descrição sugerida, a tag acompanha o elemento; texto livre fica fixo
+        vinculo = self.janela.vinculo_da_tag(ident) if ident and sugestao and texto.split() == sugestao.split() \
+            else ""
+        t = an.Chamada3D(texto, tuple(ancora), ident, None, self.camada.ponto_no_plano(x, y, tuple(ancora)),
+                         vinculo=vinculo)
         self.tags.append(t)
         self._redesenhar()
         self._aviso(f"Tag «{texto}» inserida")
@@ -350,6 +368,7 @@ class EditorDetalheBIM(QWidget):
                      for t in estado.get("tags", [])]
         self.cotas = [an.Cota3D(**{k: tuple(v) if isinstance(v, list) else v for k, v in c.items()})
                       for c in estado.get("cotas", [])]
+        self.tags, _ = self._tags_vivas()                  # reabre com a descrição atual dos elementos
         cam = estado.get("camera")
         if cam and hasattr(self._r(), "definir_camera"):
             self._r().definir_camera(Camera(**{k: tuple(v) if isinstance(v, list) else v for k, v in cam.items()}))

@@ -927,7 +927,8 @@ class JanelaVista3D(QWidget):
         coluna.addWidget(self.barra_marcacao)
         self.esc_marcacao = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # Esc conclui; só ligado marcando
         self.esc_marcacao.setContext(Qt.ShortcutContext.WindowShortcut)
-        self.esc_marcacao.activated.connect(lambda: self.marcar(False))
+        # 04/12/2026: com uma marcação escolhida, o Esc primeiro solta a escolha; o seguinte conclui
+        self.esc_marcacao.activated.connect(lambda: self.vista.desselecionar_marcacao() or self.marcar(False))
         self.esc_marcacao.setEnabled(False)
         self.autor_anotacao = ""
         self.disciplina_anotacao = ""
@@ -1414,7 +1415,7 @@ class JanelaVista3D(QWidget):
             return None
         anotacao.estado = v.estado_3d(self.ifc_ocultos())   # corte, visibilidade e IFC (Vistas salvas, 28/11/2026)
         self.disciplina_anotacao = anotacao.disciplina
-        v.limpar_marcacoes()
+        v.limpar_marcacoes(registrar=False)
         self.anotacaoCriada.emit(anotacao, imagem)
         return anotacao
 
@@ -1486,8 +1487,7 @@ class JanelaVista3D(QWidget):
         for k in range(lista.count()):
             if lista.item(k).data(self.vistas.ID) == vista_id and lista.currentRow() != k:
                 lista.setCurrentRow(k)
-        camada = self.vista.marcacoes()
-        camada.marcacoes = copy.deepcopy(v.marcacoes)
+        self.vista.marcacoes().carregar(copy.deepcopy(v.marcacoes))
         self.vista.desenhar_agora()
         return True
 

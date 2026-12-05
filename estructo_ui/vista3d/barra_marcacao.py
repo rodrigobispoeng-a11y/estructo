@@ -63,7 +63,9 @@ class BarraMarcacao(QToolBar):
         menu.setToolTipsVisible(True)
         self.ferramenta = QToolButton(self)
         self.ferramenta.setObjectName("tc_marcacao_ferramenta")
-        self.ferramenta.setToolTip("Ferramenta de marcação (o arrasto com o botão esquerdo desenha; Esc conclui)")
+        self.ferramenta.setToolTip("Ferramenta de marcação (o arrasto com o botão esquerdo desenha; o clique numa "
+                                   "marcação escolhe: arraste para mover, grips mudam os pontos, Delete apaga; "
+                                   "Esc conclui)")
         self.ferramenta.setMenu(menu)
         self.ferramenta.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.ferramenta.setAutoRaise(True)
@@ -91,7 +93,7 @@ class BarraMarcacao(QToolBar):
             b.clicked.connect(acao)
             self.addWidget(b)
             return b
-        botao("desfazer", "desfazer", "Desfazer a última marcação", vista.desfazer_marcacao)
+        botao("desfazer", "desfazer", "Desfazer a última mudança das marcações (Ctrl+Z)", vista.desfazer_marcacao)
         botao("capturar", "capturar_vista", "Capturar a vista com as marcações e criar a anotação (aba BIM / "
               "Compatibilização; entra no relatório)", self.capturar.emit)
         botao("apagar", "apagar", "Apagar todas as marcações desta vista", vista.limpar_marcacoes)

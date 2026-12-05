@@ -702,10 +702,22 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     def pedido(nome: str) -> bool:
         return so_do_detalhe is None or so_do_detalhe == nome or so_do_detalhe.startswith(nome + " ")
 
+    def detalhar_ou_avisar(nome, membros_n, lances, arranjos, nivel_base, cob, arm):
+        # T.10 (05/12/2026, aceite no Guilherme-Anna): um pilar que não se desenha (ex.: armadura do TQS sem estribo num
+        # lance) vira aviso com o nome dele; antes derrubava o Detalhar do edifício inteiro
+        try:
+            return detalhar(nome, membros_n, lances, arranjos, nivel_base, cob, arm)
+        except ValueError as erro:
+            dono = por_nome.get(nome.split("=")[0])
+            origem = " do TQS" if getattr(dono, "armadura_tqs", None) else ""
+            avisos.append(f"{nome}: detalhe não desenhado, a armadura{origem} não se desenha ({erro})")
+            return []
+
     for chave, membros in grupos.items():
         nome = "=".join(m[0] for m in membros)
         _n, lances, arranjos, nivel_base, cob, arm = membros[0]
-        for doc in (detalhar(nome, len(membros), lances, arranjos, nivel_base, cob, arm) if pedido(nome) else ()):
+        for doc in (detalhar_ou_avisar(nome, len(membros), lances, arranjos, nivel_base, cob, arm) if pedido(nome)
+                    else ()):
             doc.multiplicador = len(membros)
             if (doc.aplicacao or {}).get("formato") != pdt.FORMATO_TQS:   # o modelo TQS já põe o «nX» no título
                 marcar_multiplicador(doc)
@@ -713,7 +725,7 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         avisos += [f"{nome}: {x}" for x in arm.pendencias]
         if chave[0] == "pilar":                      # os igualados ao primeiro: o detalhe próprio com a tarja
             for n, la, ar_, nb, cb, am in membros[1:]:
-                for doc in (detalhar(n, 1, la, ar_, nb, cb, am) if pedido(n) else ()):
+                for doc in (detalhar_ou_avisar(n, 1, la, ar_, nb, cb, am) if pedido(n) else ()):
                     tarjar(doc, nome)
                     docs.append(doc)
     docs.sort(key=lambda d: chave_natural(d.nome))

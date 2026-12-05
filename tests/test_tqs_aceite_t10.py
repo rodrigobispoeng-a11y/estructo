@@ -91,3 +91,24 @@ def test_formas_e_relatorio():
     assert "| Sapatas | 2 | 1 | 0 | 0 | 1 | 0,0 % |" in texto
     assert "1 elemento(s) com tabela: **1** sem divergência; 2 posições, **0** divergente(s)" in texto
     assert "- Tempo: 1 s" in texto
+
+
+def test_pilar_que_nao_se_desenha_vira_aviso_sem_derrubar_os_outros(monkeypatch):
+    """Achado do aceite no Guilherme-Anna: um pilar com a armadura do TQS sem estribo num lance derrubava o Detalhar
+    do edifício inteiro (ValueError do `pilar_detalhe`). Agora o pilar fica sem detalhe, com aviso, e os outros saem."""
+    from test_tqs_blocos_ldf import _edificio
+
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    original = pdt.documentos
+
+    def falha_no_p12(nome, *a, **k):
+        if nome == "PB":
+            raise ValueError("sem posição estribo no lance Tipo")
+        return original(nome, *a, **k)
+    monkeypatch.setattr(pdt, "documentos", falha_no_p12)
+    e, _ = _edificio()
+    docs, avisos = pm.documentos(e)
+    # oráculo: o edifício de `test_tqs_blocos_ldf` tem PA e PB; sem a falha saem os dois
+    assert {d.nome.split(" ")[0] for d in docs} == {"PA"}
+    assert "PB: detalhe não desenhado, a armadura não se desenha (sem posição estribo no lance Tipo)" in avisos

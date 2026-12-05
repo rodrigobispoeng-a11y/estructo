@@ -65,6 +65,27 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("custo_ancoragem_passiva", "Custo estimado: ancoragem de protensão passiva (R$/unidade)",
                       "Custo estimado", 90.0, 0.0, 100000.0, "adimensional",
                       "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"), ()),
+    # R.6c (05/12/2026): carbono incorporado (A1–A3, do berço ao portão) no resumo de materiais, como o «Carbono
+    # incorporado na estrutura» do RESDES do TQS. Fatores de partida, HIPÓTESE (D-1130) até o escritório adotar uma
+    # base brasileira (Sidac ou DAP do fornecedor): ICE v3.0 (Univ. de Bath/Circular Ecology, 2019), pela Tabela 2 de
+    # Orr, Gibbons e Arnold, «A brief guide to calculating embodied carbon», The Structural Engineer, jul/2020, p. 24.
+    # Concreto: C32/40 com 25 % de escória = 0,120 kgCO2e/kg e C40/50 com 25 % de escória = 0,138 kgCO2e/kg, vezes a
+    # massa específica do concreto simples, 2400 kg/m³ (NBR 6118, 8.2.2): 288 e 331 kgCO2e/m³. Aço: média mundial do
+    # worldsteel (ICE v3.0) = 1,99 kgCO2e/kg, também para as cordoalhas (hipótese: sem fator próprio na fonte).
+    DefinicaoCriterio("carbono_concreto_ate_c32", "Carbono incorporado: concreto até C32 (kgCO2e/m³)",
+                      "Carbono incorporado", 288.0, 0.0, 5000.0, "adimensional",
+                      "ICE v3.0, C32/40 25 % escória, 0,120 kgCO2e/kg × 2400 kg/m³ (hipótese, D-1130)",
+                      ("escritório", "edifício"), ()),
+    DefinicaoCriterio("carbono_concreto_acima_c32", "Carbono incorporado: concreto acima de C32 (kgCO2e/m³)",
+                      "Carbono incorporado", 331.2, 0.0, 5000.0, "adimensional",
+                      "ICE v3.0, C40/50 25 % escória, 0,138 kgCO2e/kg × 2400 kg/m³ (hipótese, D-1130)",
+                      ("escritório", "edifício"), ()),
+    DefinicaoCriterio("carbono_aco", "Carbono incorporado: aço CA-50/CA-60 (kgCO2e/kg)", "Carbono incorporado",
+                      1.99, 0.0, 100.0, "adimensional",
+                      "ICE v3.0, média mundial worldsteel 2018 (hipótese, D-1130)", ("escritório", "edifício"), ()),
+    DefinicaoCriterio("carbono_cordoalha", "Carbono incorporado: cordoalha de protensão (kgCO2e/kg)",
+                      "Carbono incorporado", 1.99, 0.0, 100.0, "adimensional",
+                      "igual ao aço, ICE v3.0 (hipótese, D-1130)", ("escritório", "edifício"), ()),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

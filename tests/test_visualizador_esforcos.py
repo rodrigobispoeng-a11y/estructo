@@ -317,3 +317,38 @@ def test_escala_de_cores_nos_diagramas(qtbot):
     for k in range(cheio.GetNumberOfTuples()):
         r, g, bb = cheio.GetTuple3(k)
         assert r == pytest.approx(g) == pytest.approx(bb)
+
+
+def test_envoltoria_de_deslocamentos_desenha_a_forma_de_uma_combinacao_so():
+    """Correção de 05/12/2026 (barras tortas na deformada do pórtico). Oráculo: as deformadas de cada combinação,
+    pedidas uma a uma (`ve.cena` com a combinação, sem envoltória). Carga em X só no 1.º metro (o deslocamento cresce
+    cedo) e carga em Y na barra inteira (cresce até o topo): a de maior |u| troca ao longo do pilar, como no edifício."""
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("X", "ELS", "teste"), ct.CasoAnalise("Y", "ELS", "teste")),
+                            cargas=(ct.CargaBarra("QX", "X", b.id, (2.0, 0.0, 0.0), (), (0.0, 1.0)),
+                                    ct.CargaBarra("QY", "Y", b.id, (0.0, 1.0, 0.0), ()))))
+    r = cm.resolver_casos(s)
+    from estructo.fundacoes.blocos import cargas as cb
+    combs = [cm.CombinacaoAnalise("CX", cb.ELU, (("X", 1.0),), "teste"),
+             cm.CombinacaoAnalise("CY", cb.ELU, (("Y", 1.0),), "teste")]
+    uma = {c.nome: ve.cena(s, r, c, "D", divisoes=6).diagramas[b.id].pontos for c in combs}
+    maximos, minimos = vg.envoltorias(combs)
+    env = ve.cena(s, r, maximos, "D", divisoes=6)
+    pts = env.diagramas[b.id].pontos
+    # pré-condição: a combinação de maior |u| muda ao longo da barra (é o que fazia o zigue-zague)
+    quem = {max(uma, key=lambda n: uma[n][i].valor) for i in range(1, len(pts))}
+    assert quem == {"CX", "CY"}
+    # os números não mudam: |u| da envoltória estação a estação
+    for i, p in enumerate(pts):
+        assert p.valor == pytest.approx(max(uma[n][i].valor for n in uma), abs=1e-15)
+    # a forma é a da combinação de maior |u| (CY, no topo) em todas as estações
+    assert env.deformada_de == "CY"
+    linha = env.diagramas[b.id].desenho(1000.0)
+    for q, p in zip(linha, uma["CY"]):
+        esperado = [p.base[k] + 1000.0 * p.valor * p.direcao[k] for k in range(3)]
+        assert q == pytest.approx(esperado, abs=1e-12)
+    # nos mínimos, a forma da combinação de menor pico (CX)
+    assert ve.cena(s, r, minimos, "D", divisoes=6).deformada_de == "CX"
+    # sem envoltória nada muda: a forma é a da própria combinação
+    assert ve.cena(s, r, combs[0], "D", divisoes=6).deformada_de == ""

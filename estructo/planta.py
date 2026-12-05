@@ -68,6 +68,9 @@ class Figura:
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
     campo_titulo: str = "deslocamento_titulo"   # campo do modelo que o grip do título grava (21/11/2026 23h37)
+    # m, o deslocamento gravado do título (em 1:50, já somado em `posicao_rotulo`); a vista 1:N corrige para N/50 dele
+    # (`figura_na_escala`, fila CD de 05/12/2026); None = título no lugar automático
+    deslocamento_titulo: Ponto | None = None
     deslocamento_dimensao: Ponto | None = None   # m, dimensão levada pelo grip dela (10/11/2026); None = junto do título
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     titulo_sobre_vazio: bool = False        # J.15p (C-08): título da laje sobre abertura ou furo, em vermelho
@@ -239,7 +242,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             # alinhado ao rótulo da fundação (23h37): sem linha de chamada
                             posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
-                            campo_titulo=campo,
+                            campo_titulo=campo, deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
                             ponto_fixo=(ix, iy) if p.insercao != "Centro" else None))
     return saida
@@ -263,6 +266,16 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     saida = []
     alturas: dict[str, tuple[float, float]] = {}
     apoios: dict[str, set[str]] = {}
+    faixas_de = {}                     # as faixas de cada viga: a ponta da viga apoiada sai na face da que recebe
+    for viga in pavimento.vigas:
+        v = pt.ler(viga, pavimento.id, 1)
+        pts = tuple((float(x), float(y)) for x, y in v.pontos)
+        segs = [(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
+        if segs:
+            fx = faixas_da_polilinha(pts, v.b, v.alinhamento, v.excentricidade)
+            faixas_de[viga.id] = [(f, ((b[0] - a[0]) / math.hypot(b[0] - a[0], b[1] - a[1]),
+                                       (b[1] - a[1]) / math.hypot(b[0] - a[0], b[1] - a[1])))
+                                  for f, (a, b) in zip(fx, segs)]
     for viga in pavimento.vigas:
         v = pt.ler(viga, pavimento.id, 1)
         pontos = tuple((float(x), float(y)) for x, y in v.pontos)
@@ -304,8 +317,16 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                     dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}", desn, abaixo))
                 k += 1
             faixas = tuple(faixas)
-        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos, inv) == 0 else faixas[-1],
-                                                 inv)
+        # apoios do título: os pilares e as outras vigas que cruzam a ponta (as quase paralelas, como a continuação
+        # de um alinhamento, não são apoio)
+        k_tit = ponta_do_titulo(pontos, inv)
+        s0, s1 = (pontos[0], pontos[1]) if k_tit == 0 else (pontos[-1], pontos[-2])
+        n0 = math.hypot(s1[0] - s0[0], s1[1] - s0[1]) or 1.0
+        w0 = ((s1[0] - s0[0]) / n0, (s1[1] - s0[1]) / n0)
+        transversais = [f for vid, fx in faixas_de.items() if vid != viga.id for f, d in fx
+                        if abs(d[0] * w0[1] - d[1] * w0[0]) > math.sin(math.radians(20.0))]
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if k_tit == 0 else faixas[-1], inv,
+                                                 [*pilares, *transversais])
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
@@ -316,6 +337,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             dimensao=dimensao, desnivel=-dfs if abs(dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None,
+                            deslocamento_titulo=_vetor_ou_none(v.deslocamento_titulo),
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
                             eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade),
                             dimensoes_trecho=tuple(dims_trecho)))
@@ -820,8 +842,31 @@ def ponta_do_titulo(pontos: Sequence[Ponto], invertido: bool = False) -> int:
     return 0 if (pn[0] - p0[0]) * leitura[0] + (pn[1] - p0[1]) * leitura[1] >= 0 else len(pontos) - 1
 
 
+def recuo_ate_a_face(s: Ponto, w: Ponto, apoios: Sequence[Sequence[Ponto]]) -> float:
+    """Distância (m) ao longo de `w` (unitário) do ponto `s` até a face por onde o eixo sai do apoio que contém `s`
+    (pilar ou viga em que a viga se apoia); 0 se `s` não está dentro de nenhum. Interseção raio × segmento
+    (Goldman, Graphics Gems, 1990, p. 304); a saída é o maior cruzamento do apoio que contém `s`."""
+    melhor = 0.0
+    for c in apoios:
+        if len(c) < 3 or pg.ponto_no_poligono(s, c) == pg.FORA:
+            continue
+        saida = 0.0
+        for a, b in zip(c, list(c[1:]) + [c[0]]):
+            e = (b[0] - a[0], b[1] - a[1])
+            den = w[0] * e[1] - w[1] * e[0]
+            if abs(den) < 1e-12:
+                continue
+            d = (a[0] - s[0], a[1] - s[1])
+            t = (d[0] * e[1] - d[1] * e[0]) / den
+            u = (d[0] * w[1] - d[1] * w[0]) / den
+            if t > 1e-9 and -1e-9 <= u <= 1.0 + 1e-9:       # de dentro, o 1º cruzamento é a saída
+                saida = t if saida == 0.0 else min(saida, t)
+        melhor = max(melhor, saida)
+    return melhor
+
+
 def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None,
-                   invertido: bool = False) -> tuple[Ponto, float, str]:
+                   invertido: bool = False, apoios: Sequence[Sequence[Ponto]] = ()) -> tuple[Ponto, float, str]:
     """Posição, ângulo (graus, de −90 a 90) e âncora do título da viga: no início de leitura, paralelo ao trecho.
     A âncora diz se o texto começa no ponto ("inicio") ou termina nele ("fim"), conforme o sentido de leitura. Com a
     `faixa` do primeiro trecho, o ponto vai para a face de cima no sentido de leitura (Eng. Rodrigo, 09/11/2026: o
@@ -840,8 +885,11 @@ def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None
     if invertido:
         angulo = angulo - 180.0 if angulo > 0.0 else angulo + 180.0
     u = (math.cos(math.radians(angulo)), math.sin(math.radians(angulo)))
-    folga = min(FOLGA_ROTULO_VIGA, n / 4)
-    posicao = (s[0] + w[0] * folga, s[1] + w[1] * folga)
+    # 05/12/2026 (Eng. Rodrigo): título e dimensão a partir da FACE do apoio, como se a viga começasse nela, e não
+    # da ponta do eixo dentro do pilar
+    recuo = min(recuo_ate_a_face(s, w, apoios), 0.75 * n) if apoios else 0.0
+    folga = min(FOLGA_ROTULO_VIGA, (n - recuo) / 4)
+    posicao = (s[0] + w[0] * (recuo + folga), s[1] + w[1] * (recuo + folga))
     if faixa:                                        # até a face do lado de cima do texto (normal à esquerda de u)
         normal = (-u[1], u[0])
         d = max(0.0, max((p[0] - posicao[0]) * normal[0] + (p[1] - posicao[1]) * normal[1] for p in faixa))
@@ -913,6 +961,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
                             else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
+                            deslocamento_titulo=_vetor_ou_none(desl),
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio,
                             direcao=simbolo_direcao_vigotas(lj, contorno, posicao)))
@@ -1654,6 +1703,18 @@ def deslocamento_gravado(d, denominador: float):
     """O inverso: o deslocamento na vista 1:N (m) como fica gravado (m em 1:50)."""
     f = ESCALA_REFERENCIA_ROTULO / float(denominador)
     return (d[0] * f, d[1] * f)
+
+
+def figura_na_escala(f: Figura, denominador: float) -> Figura:
+    """A figura com o título na vista 1:N: o deslocamento do grip do título, gravado em 1:50 e já somado em
+    `posicao_rotulo`, passa a valer N/50 (como o da dimensão; título e dimensão juntos em qualquer escala, fila CD de
+    05/12/2026). Sem deslocamento, ou em 1:50, a mesma figura."""
+    d = f.deslocamento_titulo
+    if d is None or float(denominador) == ESCALA_REFERENCIA_ROTULO:
+        return f
+    k = float(denominador) / ESCALA_REFERENCIA_ROTULO - 1.0
+    p = f.posicao_rotulo
+    return replace(f, posicao_rotulo=(p[0] + d[0] * k, p[1] + d[1] * k))
 
 
 def elemento_da_dimensao(ident: str) -> str | None:

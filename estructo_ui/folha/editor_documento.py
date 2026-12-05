@@ -468,6 +468,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                               deslocar=self._deslocar_3d if getattr(c, "janela", None) else None)
         j.enviar_prancha = getattr(self, "enviar_detalhe_3d", None)     # Detalhe BIM → prancha (01/12/2026)
         j.salvar_detalhe_bim = getattr(self, "salvar_detalhe_bim", None)
+        j.documento_origem = getattr(getattr(self, "original", None), "id", None) or self.vista.doc.id   # reabrir
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
                                     "dados da aplicação")

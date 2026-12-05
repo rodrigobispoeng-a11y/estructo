@@ -33,6 +33,7 @@ class Chamada3D:
     elemento: str = ""
     marca: int | None = None
     posicao: tuple | None = None    # (x, y, z) m: onde o usuário pôs o texto (chamada manual); None = automática
+    vinculo: str = ""               # tag viva do Detalhe BIM (`tag_inteligente.vinculo_elemento`); "" = texto fixo
 
 
 @dataclass(frozen=True)

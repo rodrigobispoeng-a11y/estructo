@@ -650,8 +650,8 @@ class SelecaoGripsMixin:
         campo = "deslocamento_dimensao" if dono is not None else self.campo_do_titulo(ident)
         antes = getattr(el, campo, None) if el is not None else None
         antes = antes or (0.0, 0.0)
-        if dono is not None:                               # a dimensão: o arrasto da vista 1:N vai gravado em 1:50
-            dx, dy = pl.deslocamento_gravado((dx, dy), self.escala_vista)
+        # título e dimensão: o arrasto da vista 1:N vai gravado em 1:50 (dimensão 04/12, título 05/12/2026)
+        dx, dy = pl.deslocamento_gravado((dx, dy), self.escala_vista)
         self.rotuloMovido.emit(ident, (antes[0] + dx, antes[1] + dy))
 
     def _elemento_do_titulo(self, ident: str):

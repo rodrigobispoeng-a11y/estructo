@@ -447,8 +447,13 @@ class TelaInicialMixin:
             figs = pf.figuras(d)
             if figs and figs[0].imagem:
                 imagens[d.id] = base64.b64decode(figs[0].imagem)
+        editar_bim = None
+        if edificio is not None:            # 05/12/2026: «Editar…» reabre o detalhe BIM salvo na janela 3D
+            from PySide6.QtCore import QTimer
+            editar_bim = lambda i, e=edificio: QTimer.singleShot(0, lambda: self.reabrir_detalhe_3d(e, i))  # noqa: E731
         janela = JanelaDetalhesTipicos(self.caminho_detalhes_tipicos(), None, pode_inserir=True, parent=self,
-                                       varios=True, do_modelo=do_modelo, imagens_do_modelo=imagens)
+                                       varios=True, do_modelo=do_modelo, imagens_do_modelo=imagens,
+                                       editar_bim=editar_bim)
         janela.exec()
         return janela.escolhidos
 
@@ -873,16 +878,78 @@ class TelaInicialMixin:
         if not self._executar_dominio(dif):
             raise ValueError("o detalhe não foi salvo")
         aviso = f"Detalhe BIM «{doc.nome}» salvo no modelo (prancha: Detalhes típicos › {d3.CATEGORIA_BIM})"
+        if substituir:                          # as cópias nas folhas acompanham o salvo (05/12/2026)
+            self.redesenhar_folhas()
         self.statusBar().showMessage(aviso, 6000)
         return aviso
 
-    def abrir_documento_do_projeto(self, edificio, documento_id: str, continuar=None):
+    def atualizar_detalhe_3d(self, edificio, alvo: str, jpeg: bytes, largura: int, altura: int, largura_m: float,
+                             nome: str, **opcoes) -> str:
+        """O detalhe 3D reaberto e reenviado refaz o documento da folha no lugar (05/12/2026), num passo do desfazer.
+        Levanta ValueError com o motivo da recusa."""
+        from estructo.desenho import detalhe3d_folha as d3
+        from estructo.modelo import comandos as cm
+        try:
+            novo = d3.documento_do_detalhe(jpeg, largura, altura, largura_m, nome, **opcoes)
+            dif = d3.atualizar_na_prancha(edificio, alvo, novo)
+        except cm.ComandoRecusado as recusa:
+            raise ValueError(str(recusa)) from recusa
+        if not self._executar_dominio(dif):
+            raise ValueError("o detalhe 3D não foi atualizado")
+        self.redesenhar_folhas()
+        self.statusBar().showMessage(dif.descricao, 6000)
+        return dif.descricao
+
+    def reabrir_detalhe_3d(self, edificio, documento_id: str):
+        """Pedido de 05/12/2026: o detalhe 3D da prancha (enviado, ou cópia de um Detalhe BIM salvo) ou o salvo na
+        lista dos detalhes típicos reabre na janela 3D única com o mesmo estado (estilo, corte, câmera, tags, cotas e
+        textos); o envio refaz o mesmo detalhe no lugar. Nos ferros, a janela abre pelo detalhe 2D de origem. Devolve
+        a janela 3D (None se não reabre)."""
+        from estructo.desenho import detalhe3d_folha as d3
+        achado = d3.estado_para_reabrir(edificio, documento_id)
+        if achado is None:
+            return None
+        estado, salvo, alvo = achado
+        aberta = []
+
+        def restaurar(janela3d):
+            if janela3d is None:
+                return None
+            janela3d.atualizar_prancha = lambda a, jpeg, w, h, lm, nome, e=edificio, **op: self.atualizar_detalhe_3d(
+                e, a, jpeg, w, h, lm, nome, **op)
+            janela3d.editor_bim.restaurar(estado, salvo, alvo)
+            if "detalhe_bim" in janela3d.indices_paineis:      # o painel de edição já aberto
+                janela3d.abrir_painel("detalhe_bim")
+            self.statusBar().showMessage("Detalhe 3D reaberto: edite e use «Atualizar na prancha» para refazê-lo no "
+                                         "mesmo lugar", 8000)
+            aberta.append(janela3d)
+            return janela3d
+
+        origem = estado.get("origem")
+        if estado.get("contexto") == "armaduras":
+            if not any(d.id == origem for d in edificio.documentos):
+                self.statusBar().showMessage("Reabrir o detalhe 3D: o detalhe 2D de origem não está mais no projeto",
+                                             8000)
+                return None
+            self.abrir_documento_do_projeto(edificio, origem, ao_abrir=lambda j: restaurar(j.abrir_3d()))
+            return aberta[0] if aberta else None
+        if estado.get("contexto") == "compatibilizacao" and hasattr(self, "abrir_3d_compatibilizacao"):
+            janela3d = self.abrir_3d_compatibilizacao(edificio)
+        else:
+            janela3d = self.abrir_vista3d_em_janela(edificio)
+        return restaurar(janela3d)
+
+    def abrir_documento_do_projeto(self, edificio, documento_id: str, continuar=None, ao_abrir=None):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
-        no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham."""
+        no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham. O detalhe 3D
+        reabre na janela 3D (05/12/2026). `ao_abrir(janela)`: chamado com o editor já aberto (reabrir os ferros em 3D)."""
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
         doc = next((d for d in edificio.documentos if d.id == documento_id), None)
         if doc is None:
             return None
+        from estructo.desenho import detalhe3d_folha as d3
+        if d3.e_reabrivel(edificio, documento_id):
+            return self.reabrir_detalhe_3d(edificio, documento_id)
         from estructo.desenho import planta_folha as plf
         if plf.e_desenho_da_tela(doc):        # 27/11/2026: a planta e o corte se editam no modelo, não no desenho
             if plf.e_planta(doc) and doc.pavimento_id:
@@ -900,6 +967,9 @@ class TelaInicialMixin:
         janela.enviar_detalhe_3d = lambda jpeg, w, h, lm, nome, d=doc.id, **op: self.detalhe_3d_para_folha(
             edificio, d, jpeg, w, h, lm, nome, **op)
         janela.salvar_detalhe_bim = lambda d, substituir=None: self.salvar_detalhe_bim(edificio, d, substituir)
+        if ao_abrir is not None:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: ao_abrir(janela))
         if not janela.exec():
             return janela
         doc = getattr(janela, "original", doc)    # a planta trocada na mesma janela é a que fica (23/11/2026)

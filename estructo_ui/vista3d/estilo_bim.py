@@ -104,9 +104,10 @@ def imagem_alta(vista, camada=None, fator: int | None = None, escala: int | None
             escala_antes = camada.escala
             camada.escala = e
             k = largura_m / max(w, 1)          # m de documento por px da tela
-            for _tipo, _i, polis, texto, origem, ang in camada.itens():
+            for tipo, i, polis, texto, origem, ang in camada.itens():
+                vinculo = getattr(camada.chamadas[i], "vinculo", "") if tipo == "tag" else ""
                 anotacoes.append({"linhas": [[(x * k, y * k) for x, y in p] for p in polis], "texto": texto,
-                                  "origem": (origem[0] * k, origem[1] * k), "angulo": ang})
+                                  "origem": (origem[0] * k, origem[1] * k), "angulo": ang, "vinculo": vinculo})
             camada.escala = escala_antes
             camada.oculta = True               # fora da imagem: vão vetoriais para o documento
             camada.atualizar()

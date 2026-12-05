@@ -646,7 +646,8 @@ class VistaFolha(VistaDesenho2D):
         self.selecionar_vista(vista)
         menu = QMenu(self.canvas)
         menu.setObjectName("menuVistaFolha")
-        menu.addAction("Abrir no editor", lambda: self.abrir_no_editor(vista))
+        menu.addAction("Editar detalhe 3D" if self.e_detalhe_3d(vista) else "Abrir no editor",
+                       lambda: self.abrir_no_editor(vista))
         endereco = self.verificacao_da_vista(vista)
         if endereco:                     # pedido de 28/11/2026: do elemento com erro ao relatório de verificação
             menu.addAction("Ver a verificação (com erro)", lambda: abrir_relatorio_do_elemento(self.canvas, endereco))
@@ -663,6 +664,12 @@ class VistaFolha(VistaDesenho2D):
         menu.addSeparator()
         menu.addAction("Excluir", lambda: self.apagar_selecionada())
         return menu
+
+    def e_detalhe_3d(self, vista_id: str) -> bool:
+        """O detalhe 3D que reabre na janela 3D para editar (05/12/2026)."""
+        from estructo.desenho import detalhe3d_folha as d3
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        return v is not None and self.edificio is not None and d3.e_reabrivel(self.edificio, v.documento_id)
 
     # --- chamada de detalhe (pedido do Eng. Rodrigo, 04/12/2026 18h58–19h04 Cuiabá) ----------------------------------
     # dois cliques nos cantos opostos da região, dentro do desenho; o detalhe ampliado entra na mesma folha, no lugar

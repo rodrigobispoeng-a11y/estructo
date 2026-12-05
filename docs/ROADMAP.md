@@ -2663,6 +2663,7 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
     - [x] G.10b3 Detalhes ampliados em moldura tracejada ligados ao ponto da figura geral
     - [x] G.10b4 QR code do modelo 3D e instruções
     - [x] G.10b5 Estilo único tela × prancha: invertido pelo Eng. Rodrigo (28/11/2026), a prancha usa o estilo Trimble da tela (padrão)
+    - [x] G.10b6 Reabrir o detalhe 3D da prancha (Detalhe BIM enviado, cópia de salvo ou salvo nos Detalhes típicos) na janela 3D única com o mesmo estado, editar e «Atualizar na prancha» no mesmo lugar (05/12/2026)
 - [ ] G.11 (G11A) Relatório de compatibilização exportado das anotações escolhidas e relatórios por disciplina (ANO-03, ANO-04); anotações entram na auditoria final (ANO-02, PLANEJAMENTO 7.5)
 - [ ] G.12 (G10) Memorial de cálculo gerado do modelo e editável, com dados, capturas e informações do projeto (MEM-01, PLANEJAMENTO 7.4)
 - [ ] G.13 (15.2) Aba BIM com sobreposição e manipulação de plantas e IFC de várias disciplinas (BIM-01)
@@ -2840,6 +2841,13 @@ antes/depois para o ok visual.
 - [x] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável):
   vínculo na anotação (`DesenhoPlanta.vinculo`), o histórico troca o texto na mesma diferença (desfazer junto), a
   quebra do engenheiro fica, editar as palavras solta; vale no editor, no ampliado, na «Tag do ferro» e no modelador
+  (05/12/2026)
+- [x] CD.5 Título do elemento levado pelo grip respeita a escala: o deslocamento fica gravado em 1:50 e vale N/50 na
+  vista 1:N (`planta.figura_na_escala`), como o da dimensão; título e dimensão juntos em qualquer escala (D-1102)
+  (05/12/2026)
+- [x] CD.6 Tag viva também na vista 3D (Detalhe BIM): a tag com a descrição sugerida guarda o vínculo
+  (`Chamada3D.vinculo`); a janela 3D troca o texto quando o modelo muda; o detalhe salvo (e a cópia na folha) troca na
+  mesma diferença do comando, nos textos vetoriais e no estado que reabre; numa linha; texto livre fica fixo
   (05/12/2026)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)

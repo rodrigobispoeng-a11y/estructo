@@ -61,10 +61,11 @@ def item(codigo: str, descricao: str, ocorrencias, ok: str = "") -> ItemConferen
 
 
 def conferir(projeto, edificio) -> list[ItemConferencia]:
-    """Todos os itens de conferência do edifício, na ordem dos códigos (pilares FR.1a, lajes FR.1b; fôrma × armação na
+    """Todos os itens de conferência do edifício, na ordem dos códigos (pilares FR.1a, lajes FR.1b, fôrma × armação
     FR.1c)."""
-    from estructo.conferencia import lajes, pilares
-    return pilares.conferir(projeto, edificio) + lajes.conferir(projeto, edificio)
+    from estructo.conferencia import forma_armacao, lajes, pilares
+    return (pilares.conferir(projeto, edificio) + lajes.conferir(projeto, edificio)
+            + forma_armacao.conferir(projeto, edificio))
 
 
 def avisos_da_conferencia(projeto, edificio) -> list:
@@ -94,10 +95,10 @@ def secoes_do_memorial(projeto, edificio) -> list:
                            "referência do escritório. ALERTA pede a atenção do engenheiro e não muda resultado; NÃO "
                            "VERIFICÁVEL fica para a conferência manual."),
               me.Tabela(["Código", "Item conferido", "Situação", "Observação"], linhas,
-                        larguras=[0.13, 0.40, 0.17, 0.30])]
+                        larguras=[0.15, 0.39, 0.17, 0.29])]
     alertas = [[it.codigo, oc.elemento, me.limpar(oc.mensagem)] for it in itens if it.situacao == ALERTA
                for oc in it.ocorrencias]
     if alertas:
         blocos += [me.Paragrafo("Elementos com alerta:"),
-                   me.Tabela(["Código", "Elemento", "Ocorrência"], alertas, larguras=[0.13, 0.14, 0.73])]
+                   me.Tabela(["Código", "Elemento", "Ocorrência"], alertas, larguras=[0.15, 0.16, 0.69])]
     return [me.Secao("Conferência do projeto", blocos)]

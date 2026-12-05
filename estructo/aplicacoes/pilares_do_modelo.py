@@ -223,7 +223,9 @@ def arranque_junto(lances, arranque: dict | None) -> bool:
     a = {**padrao, **{k: v for k, v in (arranque or {}).items() if k not in ("traspasse_escritorio", "fim_no_topo",
                                                                           "variacao_secao", "estribo_parede", "grampos",
                                                                           "tirante_gama_f", "tirante_alfa_0t",
-                                                                          "sem_fundacao", "sem_fundacao_m")}}
+                                                                          "sem_fundacao", "sem_fundacao_m",
+                                                                          "acrescimo_sapata",
+                                                                          "traspasse_reservatorio")}}
     la = lances[0]
     return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
 
@@ -240,6 +242,34 @@ def fim_no_topo(arranque: dict | None) -> bool:
     from estructo import criterios as cr
     a = arranque or {}
     return bool(a.get("fim_no_topo", cr.POR_CHAVE["pilares_fim_no_topo"].padrao))
+
+
+def acrescimo_sapata_cm(edificio, pilar, arranque: dict | None) -> int:
+    """FR.2a (procedimento França 9300, D-1063): o acréscimo nas barras do 1º lance do pilar que nasce em sapata
+    lançada (critério `pilares_acrescimo_sapata`, padrão 0); 0 no pilar sobre bloco ou sem fundação."""
+    from estructo import criterios as cr
+    from estructo.modelo.elementos import Sapata
+    v = float((arranque or {}).get("acrescimo_sapata", cr.POR_CHAVE["pilares_acrescimo_sapata"].padrao))
+    if v <= 0.0 or not isinstance(fundacao_do_pilar(edificio, pilar), Sapata):
+        return 0
+    return round(v * 100.0)
+
+
+def morre_no_reservatorio(edificio, pilar) -> bool:
+    """O pilar morre numa planta do tipo Reservatório. HIPÓTESE (D-1069): essa planta é o FUNDO da caixa, como no
+    edifício-modelo (os pilares do núcleo sobem até o fundo do reservatório); o modelo não marca fundo nem tampa."""
+    pav = next((p for p in edificio.pavimentos if p.id == pilar.morre_pavimento_id), None)
+    return getattr(pav, "tipo", "") == "Reservatório"
+
+
+def topo_reservatorio_cm(edificio, pilar, arranque: dict | None) -> int:
+    """FR.2a (procedimento França 9300, D-1069): quanto as barras do pilar que morre no fundo do reservatório sobem
+    acima do nível (critério `pilares_traspasse_reservatorio`, padrão 1,00 m); 0 nos outros pilares."""
+    from estructo import criterios as cr
+    v = float((arranque or {}).get("traspasse_reservatorio", cr.POR_CHAVE["pilares_traspasse_reservatorio"].padrao))
+    if v <= 0.0 or not morre_no_reservatorio(edificio, pilar):
+        return 0
+    return round(v * 100.0)
 
 
 def variacao_secao(arranque: dict | None) -> str:
@@ -366,7 +396,9 @@ def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranq
         variacao_secao=variacao_secao(arranque),                             # fatia 5
         estribo_parede=estribo_parede(arranque),                             # fatia 6
         grampos=grampos(arranque),                                           # D-425
-        tirante=tir)                                                         # fatia 7
+        tirante=tir,                                                         # fatia 7
+        acrescimo_sapata_cm=acrescimo_sapata_cm(edificio, pilar, arranque),  # FR.2a, D-1063
+        topo_reservatorio_cm=topo_reservatorio_cm(edificio, pilar, arranque))  # FR.2a, D-1069
     if tir is None and pend_arr:
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend_arr))
     if tir is not None:
@@ -398,7 +430,9 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
                                    variacao_secao=variacao_secao(arranque),       # fatia 5
                                    estribo_parede=estribo_parede(arranque),       # fatia 6
                                    grampos=grampos(arranque),                     # D-425
-                                   tirante=tir)                                   # fatia 7
+                                   tirante=tir,                                   # fatia 7
+                                   acrescimo_sapata_cm=acrescimo_sapata_cm(edificio, pilar, arranque),   # D-1063
+                                   topo_reservatorio_cm=topo_reservatorio_cm(edificio, pilar, arranque))  # D-1069
     if tir is None and pend_arr:
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend_arr))
     if tir is not None:
@@ -624,7 +658,9 @@ def opcoes_de_arranque(projeto, edificio) -> dict:
             "tirante_gama_f": float(v("pilares_tirante_gama_f")),           # D-426
             "tirante_alfa_0t": float(v("pilares_tirante_alfa_0t")),        # D-426
             "sem_fundacao": str(v("pilares_arranque_sem_fundacao")),        # D-581
-            "sem_fundacao_m": float(v("pilares_arranque_sem_fundacao_comprimento"))}   # D-581
+            "sem_fundacao_m": float(v("pilares_arranque_sem_fundacao_comprimento")),   # D-581
+            "acrescimo_sapata": float(v("pilares_acrescimo_sapata")),                  # FR.2a, D-1063
+            "traspasse_reservatorio": float(v("pilares_traspasse_reservatorio"))}      # FR.2a, D-1069
 
 
 def _altura_util_cm() -> float:

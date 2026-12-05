@@ -187,6 +187,8 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         if comp <= 0.0:
             continue
         for k, c in enumerate(_validas(r)):
+            if not entre_faces and (c.origem or {}).get("faixa_da_laje"):
+                continue        # D-1017: com a laje até o eixo, ela já carrega a área da faixa
             t = getattr(c, "trecho", None)
             q = el.carga_linear_da_viga(c, r)          # D-1017: a carga por área vezes a largura da viga
             texto = descricao_da_carga(c)

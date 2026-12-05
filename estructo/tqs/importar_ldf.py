@@ -459,6 +459,52 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
     return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios, capiteis)
 
 
+ORIGEM_FAIXA = "faixa_da_laje"        # D-1017: chave da origem da carga da laje vizinha sobre a viga faixa
+
+
+def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
+    """T.10k (D-1017, escolha do Eng. Rodrigo em 05/12/2026: «Aplicar, com aviso»): a viga faixa («FAI») recebe por área
+    as cargas adicionais (ADI, a laje inteira) das lajes vizinhas, meia largura de cada lado: carga por área de valor/2
+    sobre b (= valor × b/2). O TQS não as põe (o AREA da laje é o de entre as faces e a grelha só leva à faixa o peso
+    próprio e as paredes; FOR0004M.GRE do Ronaldo). A laje de cada lado se acha pelo ponto a b/4 do eixo, no meio de
+    cada trecho (o contorno da laje do TQS vai até o eixo da faixa). Com o critério «Contorno da laje (eixos das vigas)»
+    a laje já carrega essa área e o somatório deixa estas de fora (`origem["faixa_da_laje"]`)."""
+    for v in pav.vigas:
+        if not getattr(v, "viga_faixa", False):
+            continue
+        pts = [tuple(map(float, q)) for q in v.pontos]
+        s, acumulado = [], 0.0
+        for a, b in zip(pts, pts[1:]):
+            s.append((acumulado, acumulado + math.dist(a, b)))
+            acumulado += math.dist(a, b)
+        uma = len(s) == 1
+        recebidas = set()
+        for (a, b), (s0, s1) in zip(zip(pts, pts[1:]), s):
+            comp = math.dist(a, b)
+            if comp <= TOL:
+                continue
+            nx, ny = -(b[1] - a[1]) / comp, (b[0] - a[0]) / comp
+            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            for lado in (1.0, -1.0):
+                d = lado * float(v.b) / 4
+                ponto = (meio[0] + nx * d, meio[1] + ny * d)
+                laje = next((lj for lj in pav.lajes if lj.nivel_auxiliar == v.nivel_auxiliar and len(lj.contorno) >= 3
+                             and pg.ponto_no_poligono(ponto, lj.contorno) == pg.DENTRO), None)
+                if laje is None:
+                    continue
+                for c in laje.cargas:
+                    if c.regiao is not None or c.por_area:
+                        continue
+                    v.cargas.append(CargaAplicada(
+                        c.natureza, c.valor / 2, f"{c.descricao}, da {laje.nome} sobre a faixa (meia largura)",
+                        {"programa": "TQS (LDF)", ORIGEM_FAIXA: laje.nome}, c.caso, None if uma else (s0, s1),
+                        por_area=True))
+                    recebidas.add(laje.nome)
+        if recebidas:
+            avisos.append(f"{pt.nome} {v.nome}: viga faixa com a carga das lajes {', '.join(sorted(recebidas))} sobre "
+                          "a largura dela (meia largura de cada lado); o TQS não aplica essa carga na faixa (D-1017)")
+
+
 def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:
     soma = {}
     for c in pt.planta.cargas:
@@ -520,6 +566,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         pav = next(p for p in e.pavimentos if p.nome == pt.nome)
         _vigas(pav, pt, avisos)
         _lajes(pav, pt, avisos)
+        _lajes_sobre_as_faixas(pav, pt, avisos)
         _pontuais(pav, pt, avisos)
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
         _conferir_total(pt, avisos)

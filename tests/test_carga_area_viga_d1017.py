@@ -91,3 +91,13 @@ def test_janela_da_viga_escolhe_por_area(qtbot):
     j2 = JanelaCargasElemento(v1.__class__(**{**v1.__dict__, "cargas": [c]}), "Viga", "SI")
     qtbot.addWidget(j2)
     assert j2.tabela.cellWidget(0, 2).currentIndex() == 1 and j2.cargas() == [c]
+
+
+def test_carga_da_laje_na_faixa_fica_fora_com_a_laje_ate_o_eixo():
+    """D-1017: com o critério «Contorno da laje (eixos das vigas)» (fixture deste arquivo), a laje já carrega a área até
+    o eixo da faixa; a carga da laje vizinha posta na faixa pela importação não entra de novo. A digitada entra."""
+    proj, ed, tipo, v1 = _faixa()
+    v1.cargas = [el.CargaAplicada("Permanente", 1.5, "da L1", {"faixa_da_laje": "L1"}, por_area=True),
+                 el.CargaAplicada("Permanente", 2.0, "revestimento", por_area=True)]
+    (p,) = _parcelas(proj, ed, tipo, "V1")
+    assert p.total == pytest.approx(2.0 * 1.0 * 4.0)

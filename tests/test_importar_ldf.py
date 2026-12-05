@@ -4,6 +4,7 @@ import math
 import pytest
 
 from estructo.modelo import Obra, Projeto, validar
+from estructo.modelo import elementos as el
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
 
@@ -519,3 +520,23 @@ def test_viga_faixa_do_tqs_marcada():
     vigas = {v.nome: v for p in e.pavimentos for v in p.vigas}
     assert vigas["VD1"].viga_faixa and vigas["VD1"].b == pytest.approx(1.0)
     assert not vigas["VD2"].viga_faixa
+
+
+def test_viga_faixa_recebe_a_carga_das_lajes_vizinhas():
+    """T.10k (D-1017, escolha do Eng. Rodrigo 05/12/2026: «Aplicar, com aviso»): VT3 (x = 2,50 m, entre LT1 e LT2) como
+    faixa 100/30. Oráculo à mão (ADI do LDF de teste, tf/m²): LT1 permanente 0,10 e variável 0,30; LT2 0,10 e 0,15.
+    Meia largura de cada lado: cargas por área de valor/2 → permanente 0,05 + 0,05, variável 0,15 + 0,075; linear na
+    faixa (× b = 1,00): permanente 0,10 tf/m, variável 0,225 tf/m."""
+    texto = TOPO.replace("VT3 S1 15.0/45.0 S2 15.0/45.0 TOR 100.00", "VT3 S1 100.0/30.0 S2 100.0/30.0 FAI FLE 0.50")
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    vt3 = next(v for v in _pav(e, "Topo").vigas if v.nome == "VT3")
+    faixa = [c for c in vt3.cargas if c.por_area]
+    assert {(c.natureza, c.origem["faixa_da_laje"], round(c.valor / FATOR, 6)) for c in faixa} == {
+        ("Permanente", "LT1", 0.05), ("Permanente", "LT2", 0.05), ("Variável", "LT1", 0.15),
+        ("Variável", "LT2", 0.075)}
+    perm = sum(el.carga_linear_da_viga(c, vt3) for c in faixa if c.natureza == "Permanente")
+    assert perm / FATOR == pytest.approx(0.10)
+    assert all(c.trecho is None for c in faixa)
+    assert any("Topo VT3: viga faixa com a carga das lajes LT1, LT2" in a for a in avisos)

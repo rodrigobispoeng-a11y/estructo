@@ -1015,6 +1015,7 @@ class VistaDocumento(VistaDesenho2D):
             self.comandoRecusado.emit(re.sub(r"objeto [0-9a-f]{6,}: ", "", str(erro)))
             return False
         if feito:
+            dif = self.historico.desfazer_pilha[-1]       # CD.4: com as tags vivas que o histórico acrescentou
             tocados = _ids_da_diferenca(dif)
             criados = [e.id for e in dif.criados]
             if criados:

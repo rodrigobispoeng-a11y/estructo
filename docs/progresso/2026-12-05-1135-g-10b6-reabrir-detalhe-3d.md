@@ -17,3 +17,8 @@
 - Os detalhes 3D enviados antes desta versão não têm o estado guardado e continuam sem reabrir.
 - Testes: `tests/test_reabrir_detalhe_3d.py` (6) e 3 casos novos em `tests/test_detalhe3d_folha.py`.
 - Capturas: `docs/capturas/g-10b6-*.png`. Pendente: ok visual do Eng. Rodrigo.
+- (11h45, pedido do Eng. Rodrigo: «Sim, faça grips de ajuste») Grips nas anotações do Detalhe BIM, com a vista
+  travada: clique no texto escolhe a tag (grips na ponta e no texto; a ponta pousa na face sob o cursor); clique na
+  linha escolhe a cota (grips nos dois pontos medidos e no meio da linha, que muda o afastamento). Esc solta,
+  Delete apaga a escolhida, Ctrl+Z desfaz inserir, apagar e arrastar (atalhos só ligados com a vista travada).
+  Testes `tests/test_grips_detalhe_bim.py`; captura `docs/capturas/g-10b6-4-grips.png`.

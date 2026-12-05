@@ -1355,6 +1355,8 @@ def garantir_fundacao(edificio: Edificio) -> Pavimento | None:
     for q in edificio.pavimentos:
         if _finito(q.cota) and cotas and q.cota == min(cotas) and (q.repeticoes or 1) <= 1:
             q.pe_direito = altura
+    from estructo.modelo.titulos_planta import instancias_faltantes
+    pav.desenhos.extend(instancias_faltantes(edificio, pav))     # G.18: a planta nova recebe os títulos replicados
     edificio.pavimentos.insert(0, pav)
     return pav
 

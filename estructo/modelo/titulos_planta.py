@@ -219,7 +219,9 @@ def _mudou_estilo(antes, depois) -> dict:
 
 
 def completar_diferenca(edificio, dif):
-    """O edifício já está com `dif` aplicada. Acrescenta à diferença (e aplica) o que o grupo precisa:
+    """O edifício já está com `dif` aplicada (chamada pelo `Historico.executar` dentro do bloco com rollback, antes da
+    conferência de erros). Acrescenta à diferença (e aplica, só por setattr: o rollback guarda os valores) o que o
+    grupo precisa:
     - instância vinculada movida ou editada: o grupo e as outras vinculadas recebem o mesmo deslocamento e os mesmos
       campos (D-1120);
     - instância apagada sem o grupo: o pavimento entra em `apagados` do grupo (a regeneração não a recria, D-1121);
@@ -265,7 +267,7 @@ def completar_diferenca(edificio, dif):
         g = grupos.get(d.grupo_titulo)
         if g is None or g.id in grupos_apagados or e.pavimento_id in g.apagados:
             continue
-        alterar(g, "", "GrupoTitulosPlanta", lambda x, p=e.pavimento_id: x.apagados.append(p))
+        alterar(g, "", "GrupoTitulosPlanta", lambda x, p=e.pavimento_id: setattr(x, "apagados", [*x.apagados, p]))
     # instância vinculada movida ou editada: o grupo e as outras vinculadas acompanham
     for e in list(dif.alterados):
         if e.tipo != "DesenhoPlanta" or not getattr(e.depois, "grupo_titulo", ""):

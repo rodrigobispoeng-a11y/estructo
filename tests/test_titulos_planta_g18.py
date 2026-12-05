@@ -186,3 +186,46 @@ def test_duplicar_edificio_religa_o_grupo_e_os_apagados(cenario):
     g2 = novo.grupos_titulos[0]
     assert g2.id != g.id and g2.apagados == [next(p.id for p in novo.pavimentos if p.nome == "Tipo")]
     assert len(tp.instancias(novo, g2.id)) == 4 and not tp.instancias(novo, g.id)
+
+
+def test_titulo_replicado_nao_muda_a_assinatura_do_modelo(cenario):
+    """D-16: desenho não invalida o cálculo; o título solto já ficava fora, o replicado também."""
+    from estructo.processamento import assinatura_edificio
+    _proj, ed, hist = cenario
+    antes = assinatura_edificio(ed)
+    hist.executar(tp.criar_em_todos(ed, ed.pavimentos[1].id, _titulo()))
+    hist.executar(cm.mover(ed, [tp.instancias(ed, ed.grupos_titulos[0].id)[0][1].id], 1.0, 0.0))
+    assert assinatura_edificio(ed) == antes
+
+
+def test_folha_de_formas_emitida_passa_a_atualizar_quando_o_grupo_muda(cenario):
+    """G.18c: mover a instância do Térreo leva as outras; as folhas de fôrmas emitidas de cada planta passam a
+    «Atualizar»."""
+    from estructo.modelo import emissao as em
+    _proj, ed, hist = cenario
+    pavs = {p.nome: p for p in ed.pavimentos}
+    hist.executar(tp.criar_em_todos(ed, pavs["Térreo"].id, _titulo()))
+    folhas = [em.Folha(f"Fôrmas — {n}", pavimento_id=pavs[n].id) for n in ("Térreo", "Cobertura")]
+    ed.folhas += folhas
+    for f in folhas:
+        em.emitir(f, "05/12/2026")
+    g = ed.grupos_titulos[0]
+    hist.executar(cm.mover(ed, [_inst(ed, g)["Térreo"].id], 0.5, 0.0))
+    assert [f.status for f in folhas] == [em.ATUALIZAR, em.ATUALIZAR]
+
+
+def test_comandos_do_mcp_dos_titulos(cenario):
+    """Nomes estáveis no catálogo da IA (PLANEJAMENTO 10.1): criar em todos, desvincular, vincular e apagar em todos."""
+    from estructo.aplicacao import catalogo as cat
+    _proj, ed, hist = cenario
+    pav = ed.pavimentos[1]
+    hist.executar(cat.CATALOGO["criar_titulo_em_todos"].funcao(ed, pav.id, "FÔRMAS {PAVIMENTO}", [1.0, 2.0]))
+    g = ed.grupos_titulos[0]
+    assert g.pontos == [(1.0, 2.0)] and len(tp.instancias(ed, g.id)) == len(ed.pavimentos)
+    d = tp.instancias(ed, g.id)[0][1]
+    hist.executar(cat.CATALOGO["desvincular_titulo"].funcao(ed, d.id))
+    assert d.desvinculado
+    hist.executar(cat.CATALOGO["desvincular_titulo"].funcao(ed, d.id, vincular=True))
+    assert not tp.instancias(ed, g.id)[0][1].desvinculado
+    hist.executar(cat.CATALOGO["apagar_titulo_em_todos"].funcao(ed, g.id))
+    assert ed.grupos_titulos == []

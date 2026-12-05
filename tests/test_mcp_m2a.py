@@ -337,7 +337,11 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
 FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
                          "criar_sapata", "criar_bloco", "criar_sapata_corrida", "criar_viga_alavanca",
-                         "redefinir_detalhes"}   # o último em test_mcp_m2d2 (pede a biblioteca do escritório)
+                         "redefinir_detalhes",   # o último em test_mcp_m2d2 (pede a biblioteca do escritório)
+                         # G.18 (05/12/2026): os títulos replicados, em test_titulos_planta_g18 (o retrato da planta
+                         # não lista os desenhos)
+                         "criar_titulo_em_todos", "criar_titulo_automatico", "apagar_titulo_em_todos",
+                         "desvincular_titulo"}
 
 
 DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
@@ -356,7 +360,9 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
                               "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco",
                               "criar_muro", "criar_escada", "criar_sapata_corrida", "criar_viga_alavanca",
-                              "criar_cortina", "redefinir_detalhes", "manter_armadura_tqs"}
+                              "criar_cortina", "redefinir_detalhes", "manter_armadura_tqs",
+                              "criar_titulo_em_todos", "criar_titulo_automatico", "apagar_titulo_em_todos",
+                              "desvincular_titulo"}
 
 
 @pytest.fixture

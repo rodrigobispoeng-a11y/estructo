@@ -2135,6 +2135,13 @@ class Historico:
         try:
             antes = _erros(self.projeto, docs)
             aplicar(edificio, dif)
+            from estructo.modelo.titulos_planta import completar_diferenca
+            completa = completar_diferenca(edificio, dif)   # G.18: o grupo acompanha a instância (mesma diferença)
+            for e in completa.alterados:                    # J.22: o estado de antes do que a propagação mexeu
+                if e.id not in estado_antes:
+                    estado_antes[e.id] = {f.name: copy.deepcopy(getattr(e.antes, f.name)) for f in fields(e.antes)
+                                          if f.name != "revisao"}
+            dif = completa
             depois = _erros(self.projeto, docs)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
@@ -2147,8 +2154,6 @@ class Historico:
             raise ComandoRecusado("; ".join(novos), novos)
         dif = self._redistribuir_enchimentos(edificio, dif)
         dif = self._tags_vivas(edificio, dif)
-        from estructo.modelo.titulos_planta import completar_diferenca
-        dif = completar_diferenca(edificio, dif)        # G.18: o grupo acompanha a instância (mesma diferença)
         self.desfazer_pilha.append(dif)
         self.chaves_desfazer.append(chave)
         self._mudancas += 1

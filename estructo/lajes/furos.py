@@ -43,6 +43,7 @@ _FORA = (am.PAPEL_U_BORDA_LIVRE, am.PAPEL_BORDA_LIVRE, PAPEL_REFORCO, "contra co
 class ResultadoFuros:
     interrompidas: dict = field(default_factory=dict)   # (face, direção) → [(n, φ)]
     reforcos: list = field(default_factory=list)        # PosicaoLaje do reforço
+    faces: list = field(default_factory=list)           # L.7c4b: U e barras das faces do furo fora da dispensa
     avisos: list = field(default_factory=list)
 
 
@@ -261,6 +262,75 @@ def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: f
     return saida, avisos
 
 
+def faces_como_borda(lp, furo, cobrimento: float, fck: float, fyk: float = 500.0,
+                     retorno_h: float = 2.0) -> tuple[list, list]:
+    """L.7c4b (D-1141): furo fora da dispensa da 13.2.5.2: cada face do furo é armada como borda livre (NBR 6118 20.2 e
+    figura 20.1; Fusco, «Técnica de armar», figura 8.4-h, «armadura das faces das bordas livres e das aberturas»):
+    - U (grampo) perpendicular à face, como o da borda livre da maciça (L.10n7b, D-507): bitola e espaçamento do
+      positivo perpendicular à face, perna h − 2c, aba máx(`retorno_h`·h; ℓb) para dentro da laje, distribuído no
+      comprimento da face;
+    - 2 barras ao longo da face, nos cantos do U (em cima e embaixo, «2ø» do Fusco), com a bitola do U, passando
+      2h + ℓb além de cada canto do furo (Fusco, figura 8.4-h), limitadas à face externa da viga menos o cobrimento.
+    Devolve (posições, avisos)."""
+    from estructo.concreto import ancoragem as anc
+    from estructo.desenho import distribuicao as ds
+    pa = lp.painel
+    h, c = pa.h, cobrimento
+    perna = am._cm(h - 2 * c)
+    aco = "CA-60" if fyk >= 600 else "CA-50"
+    saida, avisos = [], []
+    for d in ("x", "y"):                                  # d: direção do U (perpendicular às faces em d)
+        outra = "y" if d == "x" else "x"
+        cam = next((k for k in lp.dimensionamento.camadas if k.face == dm.INFERIOR and k.direcao == d), None)
+        if cam is None:
+            continue
+        phi, s = cam.bitola, min(cam.espacamento, 2 * h, 0.20)          # 20.1
+        lb = anc.lb(fck, phi, aco) / 1000.0
+        aba = am._cm(max(max(retorno_h, 2.0) * h, lb))
+        hu0, hu1 = (furo[0], furo[2]) if d == "x" else (furo[1], furo[3])
+        ht0, ht1 = (furo[1], furo[3]) if d == "x" else (furo[0], furo[2])
+        # ao longo da face: as barras de s/2 a s/2 das pontas; a 2h + ℓb além dos cantos, as 2 barras da face
+        t0, t1 = ht0 + s / 2, ht1 - s / 2
+        n = ds.quantidade(max(t1 - t0, 0.0), s) if t1 > t0 + 1e-9 else 1
+        if n == 1:
+            t0 = t1 = 0.5 * (ht0 + ht1)
+        lo_, hi_ = pa.lados_da_direcao(outra)
+        eo0, eo1 = pa.eixos(outra)
+        apo0, apo1 = pa.apoios[lo_], pa.apoios[hi_]
+        lim0, lim1 = eo0 - apo0.b / 2 + apo0.cobrimento, eo1 + apo1.b / 2 - apo1.cobrimento
+        ext = 2 * h + lb
+        ca, cb = max(ht0 - ext, lim0), min(ht1 + ext, lim1)
+        if ca > ht0 - ext + 1e-9 or cb < ht1 + ext - 1e-9:
+            avisos.append(f"barras das faces do furo em {outra}: a viga limita o comprimento além do canto do furo "
+                          f"(< 2h + ℓb = {_br(ext)} m; D-1141)")
+
+        def pt(u, v, d=d):
+            return (u, v) if d == "x" else (v, u)
+        # face de coordenada menor (hu0): a laje fica do lado menor, o U termina na face como numa borda «1»
+        for lado, ponta, trechos, retornos in (
+                (f"{d}1", hu0 - c, [0, aba, perna], (0, aba)),
+                (f"{d}0", hu1 + c, [perna, aba, 0], (aba, 0))):
+            a, b = (ponta - aba / 100, ponta) if lado.endswith("1") else (ponta, ponta + aba / 100)
+            um = 0.5 * (a + b)
+            tm = 0.5 * (t0 + t1)
+            fx = am.Faixa([pt(a, tm), pt(b, tm)], pt(um, t0), pt(um, t1), n, lado, d, f"furo:{lado}", parcial=True)
+            fx.do_furo = True
+            fx.face_do_furo = True
+            saida.append(am.PosicaoLaje(0, am.PAPEL_U_BORDA_LIVRE, dm.SUPERIOR, d, phi, s, list(trechos), [fx],
+                                        retornos=retornos))
+            # as 2 barras da face, na linha da ponta do U (só na relação; detalhe típico «BORDA LIVRE»)
+            meio = pt(ponta, 0.5 * (ca + cb))
+            fb = am.Faixa([pt(ponta, ca), pt(ponta, cb)], meio, meio, 2, lado, outra, f"furo:{lado}:borda")
+            fb.do_furo = True
+            saida.append(am.PosicaoLaje(0, am.PAPEL_BORDA_LIVRE, dm.SUPERIOR, outra, phi, 0.0,
+                                        [0, am._cm(cb - ca), 0], [fb]))
+        avisos.append(f"furo {_br(furo[2] - furo[0])} × {_br(furo[3] - furo[1])} m: faces {d} = {_br(hu0)} e "
+                      f"{_br(hu1)} como borda livre, "
+                      f"{n} U ø {phi:g} c/{round(s * 100):d} (aba {aba} cm) e 2 ø {phi:g} C={am._cm(cb - ca)} em cada "
+                      "face (20.2, figura 20.1; Fusco 8.4-h; D-1141)")
+    return saida, avisos
+
+
 def _reforco(grupos) -> tuple[float, float, int]:
     """(As,int cm², φ mm, n por lado) do reforço das barras cortadas `grupos` [(n, φ, a, b)] (item 2)."""
     as_int = sum(n * dm.area_barra(phi) for n, phi, _a, _b in grupos)
@@ -284,7 +354,7 @@ def remarcar(posicoes: list) -> list:
 
 
 def armar(lp, cobrimento: float, fck: float, fyk: float = 500.0, alem_da_face: float = ALEM_DA_FACE,
-          outras: list | None = None) -> ResultadoFuros:
+          outras: list | None = None, faces_borda: bool = True, retorno_h: float = 2.0) -> ResultadoFuros:
     """Os furos do painel da laje processada `lp`: barras interrompidas, tocos e reforço (no `lp.armacao`).
     `outras`: outras lajes processadas cujas posições também atravessam o furo (o negativo de continuidade que fica
     na vizinha); recebem os tocos, e o reforço fica nesta."""
@@ -296,7 +366,7 @@ def armar(lp, cobrimento: float, fck: float, fyk: float = 500.0, alem_da_face: f
         if motivos:
             res.avisos.append(f"furo {_br(furo[2] - furo[0])} × {_br(furo[3] - furo[1])} m fora da dispensa da "
                               f"13.2.5.2 ({'; '.join(motivos)}): os esforços vêm da grelha com o furo; faces como "
-                              "borda livre (U, 20.2) na L.7c4b (D-508)")
+                              "borda livre (U, 20.2; D-508, D-1141)")
         alvos = [lp, *(outras or ())]
         cortadas_tudo: dict = {}
         for alvo in alvos:
@@ -313,6 +383,11 @@ def armar(lp, cobrimento: float, fck: float, fyk: float = 500.0, alem_da_face: f
         res.reforcos += reforcos
         res.avisos += avisos
         lp.armacao.posicoes += reforcos
+        if motivos and faces_borda:                   # L.7c4b (D-1141)
+            faces, avisos = faces_como_borda(lp, furo, cobrimento, fck, fyk, retorno_h)
+            res.faces += faces
+            res.avisos += avisos
+            lp.armacao.posicoes += faces
     for alvo in mexidas.values():
         alvo.armacao.posicoes = remarcar(alvo.armacao.posicoes)
     return res

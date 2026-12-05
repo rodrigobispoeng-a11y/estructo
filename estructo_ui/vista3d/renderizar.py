@@ -437,6 +437,12 @@ class DialogoRenderizar(QDialog):
         self.previa.setText("Preparando o motor do render…")
         QApplication.processEvents()
         try:
+            if rt.sonda_pendente(op.motor, op.preset):
+                # IU.F11b (05/12/2026): a sonda é só um processo à parte; esperar por ela fora da linha da tela (a
+                # vigia mediu 2,4 s de tela parada no 1.º Renderizar). O resultado fica guardado para a `variante`
+                from estructo_ui.janelas import em_segundo_plano
+                em_segundo_plano.executar(lambda: rt.optix_funciona(op.preset), "Testando a placa de vídeo…",
+                                          self, titulo="Renderizar")
             v = rt.variante(op.motor, op.preset)
         except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
             self._falhou(str(e))

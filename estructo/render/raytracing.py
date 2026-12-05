@@ -484,6 +484,18 @@ def optix_funciona(preset_nome: str = "externo_branco", tempo: float = 300.0) ->
     return ok
 
 
+def sonda_pendente(motor: str = "auto", preset_nome: str | None = None) -> bool:
+    """IU.F11b (05/12/2026): verdadeiro se `variante(motor, preset_nome)` ainda vai rodar a sonda do OptiX (placa NVIDIA
+    presente, preset ainda não testado nesta sessão). A tela roda a sonda antes, fora da linha da interface
+    (`optix_funciona` só abre um processo; o Dr.Jit fica nesta linha, como pede `variante`)."""
+    if preset_nome is None or preset_nome in _SONDAS or "cuda_ad_rgb" not in variantes_candidatas(motor):
+        return False
+    try:
+        return _backend_existe("cuda_ad_rgb")
+    except Exception:                          # noqa: BLE001 — sem Dr.Jit: a variante decide (e avisa) como antes
+        return False
+
+
 def variante(motor: str = "auto", preset_nome: str | None = None) -> str:
     """Escolhe e ativa a variante do Mitsuba: placa NVIDIA (CUDA/OptiX), senão LLVM, senão a escalar. Com
     `preset_nome`, a placa só entra se a sonda do OptiX daquele preset funcionar."""

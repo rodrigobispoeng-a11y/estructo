@@ -19,7 +19,8 @@ Método (Botsch et al., «Polygon Mesh Processing», 2010, cap. 1, recorte por s
    polígono da face; a tampa fica com a normal para dentro de `C` (para fora de `M − C`);
 4. arestas: as de `M` fora de `C` (recorte de segmento por semiespaços) e o contorno das tampas, que é a linha de
    encontro dos dois sólidos (a linha que o Eng. Rodrigo viu no Trimble);
-5. volume pelo teorema da divergência sobre a malha fechada (`modelo.muros.volume_da_malha`).
+5. volume pelo teorema da divergência sobre a malha fechada (`modelo.muros.volume_da_malha`), com a origem no centro
+   do sólido (as frestas de µm do arredondamento pesam pela distância à origem).
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ import pyclipper
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
-from estructo.geometria.triangulacao import triangular
+from estructo.geometria.triangulacao import _area_triangulos, trapezios, triangular
 
 TOL = 1e-6                    # m: ponto a menos que isso da face de C conta como dentro
 ESCALA = 1_000_000            # m → µm no Clipper
@@ -204,7 +205,9 @@ def _limpo(contorno) -> list:
     return _real(pyclipper.CleanPolygon(contorno, 2.0))
 
 
-def _pedacos(arvore, limpar: bool = True) -> list[tuple[list, list]]:
+def _pedacos(arvore, limpar: bool = True, brutos: bool = False) -> list[tuple]:
+    """(contorno, furos) de cada pedaço da árvore do Clipper, limpos (`_limpo`). Com `brutos`, cada pedaço leva
+    também os anéis como o Clipper os deu (em m, sem limpar): (contorno, furos, [contorno bruto, furos brutos])."""
     limpo = _limpo if limpar else _real
     saida, pilha = [], list(arvore.Childs)
     while pilha:
@@ -219,7 +222,10 @@ def _pedacos(arvore, limpar: bool = True) -> list[tuple[list, list]]:
             pilha.extend(filho.Childs)
         contorno = limpo(no.Contour)
         if len(contorno) >= 3:
-            saida.append((contorno, furos))
+            if brutos:
+                saida.append((contorno, furos, [_real(no.Contour), *(_real(f.Contour) for f in no.Childs)]))
+            else:
+                saida.append((contorno, furos))
     return saida
 
 
@@ -291,32 +297,47 @@ def _somar(pc, caminho, papel) -> bool:
     return True
 
 
-def _triangular_pedaco(contorno, furos) -> list[tuple[list, list]]:
-    """(planta, triângulos) de cada pedaço simples de um resto do Clipper. O `CleanPolygon` de `_limpo` tira vértices
-    a menos de 2 µm da reta dos vizinhos e, num pedaço com espinho de largura ~1 µm (ponta de um corte quase rasante,
-    P.12c-escada5: o lance de 17 cm na viga de apoio), deixa um laço de ~0,5 µm que cruza outra aresta: o `triangular`
-    recusa. Só então o pedaço é refeito simples pela união do Clipper (NONZERO, StrictlySimple: o laço vira pedaço
-    próprio) e os fiapos saem; o pedaço que já triangula fica bit a bit como antes."""
+def _triangular_pedaco(contorno, furos, brutos=None) -> list[tuple[list, list]]:
+    """(planta, triângulos) de um resto do Clipper. Primeiro o corte de orelhas sobre o pedaço limpo, aceito só se a
+    soma das áreas dos triângulos dá a área do pedaço (`triangular_robusto`, tolerância relativa 1e-9).
+
+    05/12/2026 (recorte 3D das escadas): o `CleanPolygon` de `_limpo` tira vértices a menos de 2 µm da reta dos
+    vizinhos; num pedaço com arestas a menos de 1 µm uma da outra (ponta de um corte quase rasante: tampa da escada na
+    viga de apoio, lance de 17 cm da P.12c-escada5, E1 do Guilherme-Anna) isso cruza duas arestas e o corte de orelhas
+    devolvia, sem erro, triângulos sobrepostos (área a mais: o lance do Tipo do edifício-modelo saía com 1,43107 m³
+    contra 1,43512 m³ à mão) ou recusava o pedaço. Nesses casos o pedaço sai pela decomposição em trapézios dos
+    anéis `brutos` do Clipper (sem limpar, nunca cruzados), que é exata; o pedaço que já triangulava certo fica bit
+    a bit como antes."""
     try:
-        return [triangular(contorno, furos)]
+        planta, tris = triangular(contorno, furos)
+        alvo = pg.area(contorno) - sum(pg.area(f) for f in furos)
+        if abs(_area_triangulos(planta, tris) - alvo) <= 1e-9 * alvo + 1e-12:
+            return [(planta, tris)]
     except ValueError:
         pass
-    pc = pyclipper.Pyclipper()
-    pc.StrictlySimple = True
-    for anel in (contorno, *furos):
-        _somar(pc, _int(anel), pyclipper.PT_SUBJECT)
-    saida = []
-    for c, fs in _pedacos(pc.Execute2(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO), limpar=False):
-        if not _fiapo(c, fs):
-            saida.append(triangular(c, fs))
-    return saida
+    aneis = brutos if brutos else [contorno, *furos]
+    externo = [tuple(p) for p in aneis[0]]
+    if pg.area_assinada(externo) < 0:
+        externo = externo[::-1]
+    internos = []
+    for f in aneis[1:]:
+        f = [tuple(p) for p in f]
+        internos.append(f[::-1] if pg.area_assinada(f) > 0 else f)
+    planta, tris = trapezios([externo, *internos])
+    return [(planta, tris)] if tris else []
 
 
 def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, cortadores: list
              ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """`M − (C1 ∪ C2 ∪ …)` de uma vez; None se nenhum cortador toca `M` (nada muda). As tampas saem da seção de `M`
-    original (fechada) por cada face; a parte dela dentro de outro cortador some. Duas faces coincidentes de dois
-    cortadores: fica a tampa de um só (o de índice maior perde para o de índice menor pelo lado fechado)."""
+    original (fechada) por cada face; a parte dela dentro de outro cortador some.
+
+    Faces coincidentes (a tampa fica a TOL = 1 µm para fora da face do seu cortador j): contra um cortador i de índice
+    menor o teste é com folga de 2 µm (a tampa no mesmo plano e do mesmo lado de uma face de i some: fica a de i);
+    contra um de índice maior, sem folga (05/12/2026). Assim duas faces do mesmo lado deixam uma tampa só, e duas
+    faces opostas de cortadores encostados de topo (vigas em sequência que a escada atravessa, E1 do Guilherme-Anna)
+    não deixam nenhuma: a face comum fica dentro da união. Antes a folga de −2 µm deixava a tampa do menor índice ali
+    e a malha saía aberta."""
     pontos = np.asarray(pontos, dtype=np.float64)
     if isinstance(cortadores, Cortador):
         cortadores = [cortadores]
@@ -359,14 +380,15 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
         for parte in dentro:
             _somar(pc, _int([((q - o) @ u, (q - o) @ w) for q in parte]), pyclipper.PT_CLIP)
         try:
-            resto = _pedacos(pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO))
+            resto = _pedacos(pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO),
+                             brutos=True)
         except pyclipper.ClipperException:
             resto = []
         mudou = True
-        for contorno, furos in resto:
+        for contorno, furos, brutos in resto:
             if _fiapo(contorno, furos):
                 continue
-            for planta, tris in _triangular_pedaco(contorno, furos):
+            for planta, tris in _triangular_pedaco(contorno, furos, brutos):
                 base = len(novos_pts)
                 for a, b in planta:
                     ponto(o + a * u + b * w)
@@ -391,34 +413,35 @@ def subtrair(pontos: np.ndarray, triangulos: np.ndarray, arestas: np.ndarray, co
             if not any(tem) or not any(corta):
                 continue
             try:
-                tampas = _pedacos(pc.Execute2(pyclipper.CT_INTERSECTION, pyclipper.PFT_EVENODD, pyclipper.PFT_EVENODD))
+                tampas = _pedacos(pc.Execute2(pyclipper.CT_INTERSECTION, pyclipper.PFT_EVENODD, pyclipper.PFT_EVENODD),
+                                  brutos=True)
             except pyclipper.ClipperException:
                 continue
             outros = []
             for i, ci in enumerate(cortadores):
                 if i == j:
                     continue
-                tol = 2 * TOL if i < j else -2 * TOL            # empate na face comum: fica a tampa do menor índice
+                tol = 2 * TOL if i < j else 0.0                 # ver a nota «faces coincidentes» de `subtrair`
                 for planos in ci.pecas:
                     sec = _em_plano(planos, o, u, w, tol)
                     if len(sec) >= 3:
                         outros.append(sec)
             if outros and tampas:
                 pc = pyclipper.Pyclipper()
-                for contorno, furos in tampas:
+                for contorno, furos, _brutos in tampas:
                     for anel in (contorno, *furos):
                         _somar(pc, _int(anel), pyclipper.PT_SUBJECT)
                 for sec in outros:
                     _somar(pc, _int(sec), pyclipper.PT_CLIP)
                 try:
                     tampas = _pedacos(pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_EVENODD,
-                                                  pyclipper.PFT_NONZERO))
+                                                  pyclipper.PFT_NONZERO), brutos=True)
                 except pyclipper.ClipperException:
                     pass
-            for contorno, furos in tampas:
+            for contorno, furos, brutos in tampas:
                 if _fiapo(contorno, furos):
                     continue
-                for planta, tris in _triangular_pedaco(contorno, furos):
+                for planta, tris in _triangular_pedaco(contorno, furos, brutos):
                     base = len(novos_pts)
                     for a, b in planta:
                         ponto(f.ponto + a * u + b * w)
@@ -486,8 +509,14 @@ def recortar_solido(p, cortadores: list):
         return None
     vert = tuple(tuple(float(x) for x in q) for q in v)
     tris = tuple(tuple(int(x) for x in q) for q in t)
+    # 05/12/2026: volume com a origem no centro da caixa do sólido. A malha recortada tem frestas de até 1 µm nas
+    # linhas de corte (arredondamento do Clipper em µm, cada face no seu plano); pelo teorema da divergência o erro
+    # de uma fresta é a área dela vezes a distância à origem: com a origem do edifício a 10 m saíam ~1e-5 m³ por lance
+    # de escada, com a origem no próprio sólido fica ~1e-6.
+    centro = (v.min(axis=0) + v.max(axis=0)) / 2
+    volume = abs(volume_da_malha([tuple(float(x) for x in q) for q in v - centro], tris))
     return SolidoMalha(p.id, p.elemento_id, p.tipo, p.pavimento_id, p.ocorrencia, p.contorno, p.furos,
                        float(v[:, 2].min()), float(v[:, 2].max()), p.simplificado,
                        vertices=vert, triangulos=tris, arestas=tuple(tuple(int(x) for x in q) for q in a),
                        cor=getattr(p, "cor", None), opacidade=getattr(p, "opacidade", 1.0),
-                       volume_exato=abs(volume_da_malha(vert, tris)))
+                       volume_exato=volume)

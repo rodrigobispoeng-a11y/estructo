@@ -59,6 +59,7 @@ class Tabela:
     total: list | None = None                    # linha de totais, em negrito no PDF
     tipo: str = "tabela"
     completo: bool = False                       # níveis do memorial (28/11/2026): só no «Completo»
+    larguras: list | None = None                 # frações da largura útil por coluna (None: iguais, como antes)
 
 
 @dataclass

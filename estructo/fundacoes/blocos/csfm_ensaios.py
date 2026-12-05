@@ -162,8 +162,9 @@ class Previsao:
 
     @property
     def passou_do_pico(self) -> bool:
-        """A reação caiu 5 % ou mais depois do pico: a carga última é um colapso, não um fim de convergência."""
-        return self.resultado.curva[-1][1] < 0.95 * self.Pu_csfm
+        """A reação caiu 5 % ou mais depois do pico, ou o cálculo chegou a um critério de parada do livro (3.6.7, D-711):
+        a carga última é um colapso, não um fim de convergência."""
+        return self.resultado.parou_por_criterio or self.resultado.curva[-1][1] < 0.95 * self.Pu_csfm
 
     @property
     def razao_csfm(self) -> float:

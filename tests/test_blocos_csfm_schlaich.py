@@ -101,14 +101,14 @@ def _carga_ultima(h: float):
 
 def test_schlaich_malha_020():
     r = _carga_ultima(0.2)
-    assert r.curva[-1][1] < 0.95 * r.reacao_max                       # passou do pico (ramo descendente)
+    assert r.colapso()                   # passou do pico ou critério de parada do livro (3.6.7, D-711)
     assert r.reacao_max == pytest.approx(CARGA_LIVRO, rel=0.05)
 
 
 @pytest.mark.lento
 def test_schlaich_malha_010():
     r = _carga_ultima(0.1)
-    assert r.curva[-1][1] < 0.95 * r.reacao_max                       # passou do pico (ramo descendente)
+    assert r.colapso()                   # passou do pico ou critério de parada do livro (3.6.7, D-711)
     assert r.reacao_max == pytest.approx(CARGA_LIVRO, rel=0.05)
 
 

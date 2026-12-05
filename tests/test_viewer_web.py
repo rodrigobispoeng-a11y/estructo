@@ -94,6 +94,7 @@ def test_botao_emitir_gera_viewer_com_as_folhas_da_pasta(qtbot, tmp_path):
     (tmp_path / "EST-01.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
     caminho = str(tmp_path / "obra.html")
     jp.pedir_arquivo_viewer = lambda _s: caminho
+    jp.pedir_opcoes_viewer = lambda: {"armaduras": False, "ifc": False}
     assert jp.gerar_viewer(jp.projeto.edificios[0]) == caminho
     dados = json.loads(re.search(r"const D=(\{.*?\});\n", Path(caminho).read_text(encoding="utf-8"), re.S).group(1))
     assert [p["titulo"] for p in dados["pranchas"]] == ["EST-01"] and dados["pranchas"][0]["pdf"]
@@ -153,6 +154,7 @@ def test_gerar_viewer_publica_quando_ha_senha(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(pub, "publicar_viewer", lambda c: "https://site/v/abcdefghijklmnopqr")
     caminho = str(tmp_path / "obra.html")
     jp.pedir_arquivo_viewer = lambda _s: caminho
+    jp.pedir_opcoes_viewer = lambda: {"armaduras": False, "ifc": False}
     jp.gerar_viewer(jp.projeto.edificios[0])
     from PySide6.QtWidgets import QApplication
     assert QApplication.clipboard().text() == "https://site/v/abcdefghijklmnopqr"
@@ -163,3 +165,114 @@ def test_gerar_viewer_publica_quando_ha_senha(qtbot, tmp_path, monkeypatch):
         return pv.EstiloPerspectiva.de_dict(jp.projeto.criterios_pranchas.estilo_perspectiva or None).link_modelo
     assert link() == "https://site/v/abcdefghijklmnopqr"
     assert jp.ligar_qr_ao_viewer("https://site/v/abcdefghijklmnopqr") is False
+
+
+# ------------------------------------------------------------------ 04/12/2026: viewer igual à vista 3D, fichas e opções
+def _dados(caminho):
+    return json.loads(re.search(r"const D=(\{.*?\});\n", Path(caminho).read_text(encoding="utf-8"), re.S).group(1))
+
+
+@pytest.fixture(scope="module")
+def exemplo():
+    from estructo.modelo.arquivo import abrir
+    return abrir(EXEMPLO)
+
+
+def test_viewer_tem_as_pecas_e_as_arestas_da_vista_3d(exemplo):
+    # oráculo: a própria cena da vista 3D (mesmos sólidos recortados) e a regra de arestas do renderer VTK
+    # (`malha3d._peca`); a cubeta é vazio depois da desforma e fica de fora nos dois (TIPOS_FORA_DO_TRIMBLE)
+    from estructo.bim.viewer import TIPOS_FORA, dados_do_modelo
+    from estructo.cena3d import Cena3D
+    from estructo.geometria.malha3d import _peca
+    ed = exemplo.edificios[0]
+    cena = Cena3D()
+    cena.carregar(ed)
+    esperadas = {p.id: p for p in cena.exibidos.values() if p.tipo not in TIPOS_FORA}
+    dados = dados_do_modelo(ed, projeto=exemplo)
+    assert {p["id"] for p in dados["pecas"]} == set(esperadas)
+    for peca in dados["pecas"]:
+        _v, t, a = _peca(esperadas[peca["id"]])
+        assert len(base64.b64decode(peca["i"])) // 4 == t.size
+        assert len(base64.b64decode(peca["a"])) // 4 == a.size
+
+
+def test_aparencia_e_camera_iguais_as_da_vista_3d():
+    from estructo.bim.viewer import APARENCIA, CAMERA, TIPOS_FORA
+    from estructo_ui.vista3d import janela, renderer_vtk as r
+    assert TIPOS_FORA == r.TIPOS_FORA_DO_TRIMBLE
+    assert (APARENCIA["ambiente"], APARENCIA["difusa"], APARENCIA["luz"], APARENCIA["rasante"],
+            APARENCIA["potencia"], APARENCIA["fator_aresta"]) == (
+        r.AMBIENTE_TRIMBLE, r.DIFUSA_TRIMBLE, r.LUZ_TRIMBLE, r.BRILHO_RASANTE_TRIMBLE, r.POTENCIA_RASANTE_TRIMBLE,
+        r.FATOR_ARESTA_TRIMBLE)
+    assert APARENCIA["fundo"] == r.COR_FUNDO and APARENCIA["face_selecao"] == r.COR_SELECAO_FACE
+    assert APARENCIA["contorno_selecao"] == r.COR_SELECAO_CONTORNO
+    assert (CAMERA["azimute"], CAMERA["elevacao"], CAMERA["campo"], CAMERA["distancia"]) == (
+        janela.AXON_AZIMUTE, janela.AXON_ELEVACAO, janela.AXON_CAMPO, janela.AXON_DISTANCIA)
+
+
+def test_cor_do_estilo_do_projeto_vai_para_o_viewer(exemplo):
+    import copy
+
+    from estructo.bim.viewer import dados_do_modelo
+    projeto = copy.deepcopy(exemplo)
+    projeto.estilo_3d.cores["Pilar"] = (1.0, 0.0, 0.0)
+    projeto.estilo_3d.opacidades["Laje"] = 0.5
+    dados = dados_do_modelo(projeto.edificios[0], projeto=projeto)
+    assert all(p["cor"] == [1.0, 0.0, 0.0] for p in dados["pecas"] if p["tipo"] == "Pilar")
+    assert all(p["op"] == 0.5 for p in dados["pecas"] if p["tipo"] == "Laje")
+
+
+def test_ficha_do_pilar_com_concreto_e_forma(exemplo):
+    # cálculo manual: P1 do Tipo, 20 × 40 cm, lance de 3,00 m (o pilar vence o encontro, fica inteiro):
+    # concreto 0,20 · 0,40 · 3,00 = 0,240 m³; fôrma = perímetro · altura = 2 · (0,20 + 0,40) · 3,00 = 3,60 m²
+    from estructo.bim.viewer import dados_do_modelo
+    dados = dados_do_modelo(exemplo.edificios[0], projeto=exemplo)
+    ficha = next(f for f in dados["fichas"].values() if f["nome"] == "P1" and f["tipo"] == "Pilar"
+                 and dict(f["grupos"][-1][1])["Pavimento"] == "Tipo")
+    assert ficha["descricao"] == "Pilar retangular 20 × 40 cm"
+    quant = dict(ficha["grupos"][0][1])
+    assert quant["Volume de concreto"] == "0,240 m³" and quant["Área de fôrma"] == "3,60 m²"
+    assert dict(ficha["grupos"][1][1])["Concreto"].startswith("C30")
+    # toda peça aponta para uma ficha
+    assert all(p["e"] in dados["fichas"] for p in dados["pecas"])
+
+
+def test_projeto_mostra_o_cliente_sem_cpf():
+    from estructo.bim.viewer.informacoes import projeto as cartoes
+    from estructo.modelo import Edificio, Obra, Projeto
+    proj = Projeto(obra=Obra(nome="Residencial X", clientes=["Fulano de Tal | 123.456.789-09"], cidade="Cuiabá",
+                             uf="MT", autores=["Eng. Fulano | CREA 1234/D"]))
+    texto = json.dumps(cartoes(Edificio(), proj), ensure_ascii=False)
+    assert "Fulano de Tal" in texto and "123.456.789-09" not in texto
+    assert "Cuiabá - MT" in texto and "CREA 1234/D" in texto
+
+
+@pytest.mark.lento
+def test_armaduras_e_ifc_embutidos(exemplo, tmp_path):
+    import gzip
+    destino = exportar_viewer(exemplo.edificios[0], tmp_path / "v.html", projeto=exemplo, armaduras=True, ifc=True)
+    dados = _dados(destino)
+    b = dados["barras"]
+    assert b and len(b["n"]) == len(b["d"]) == len(b["k"]) == len(b["pos"])
+    assert len(base64.b64decode(b["p"])) == 12 * sum(b["n"])
+    assert set(b["chaves"]) <= set(dados["fichas"])
+    assert any(g[0] == "Armadura" for f in dados["fichas"].values() for g in f["grupos"])
+    ifc = gzip.decompress(base64.b64decode(dados["ifc"]["gz"]))
+    assert ifc.startswith(b"ISO-10303-21") and len(ifc) == dados["ifc"]["tamanho"]
+    assert b"IfcReinforcingBar".upper() in ifc.upper()
+
+
+def test_gerar_viewer_pede_as_opcoes(qtbot, tmp_path):
+    from estructo.modelo import arquivo
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    caminho = str(tmp_path / "obra.html")
+    jp.pedir_arquivo_viewer = lambda _s: caminho
+    jp.pedir_opcoes_viewer = lambda: None                  # cancelou: nada gravado
+    assert jp.gerar_viewer(jp.projeto.edificios[0]) is None and not Path(caminho).exists()
+    jp.pedir_opcoes_viewer = lambda: {"armaduras": False, "ifc": True}
+    assert jp.gerar_viewer(jp.projeto.edificios[0]) == caminho
+    dados = _dados(caminho)
+    assert dados["ifc"]["nome"].endswith(".ifc") and dados["barras"] is None

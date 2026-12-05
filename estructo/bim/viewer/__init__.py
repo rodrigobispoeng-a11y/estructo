@@ -219,13 +219,13 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
 
 
 def _aparencia(estilo: EstiloVisualizacao) -> dict:
-    """A do Trimble, com o fundo e o preenchimento da seção cortada do estilo do projeto (I.6c)."""
+    """A do Trimble, com o fundo do estilo do projeto (I.6c) e a seção cortada em preto sólido."""
     from estructo.estilo3d import FUNDOS
     ap = dict(APARENCIA)
-    ap["corte"] = tuple(round(float(c), 4) for c in estilo.corte.preenchimento)
-    # seção cortada com a hachura do estilo (no viewer, sempre a diagonal, a 9 pixels; «Sem hachura» = lisa)
-    ap["hachura"] = (tuple(round(float(c), 4) for c in estilo.corte.cor_hachura)
-                     if estilo.corte.hachura != "Sem hachura" else None)
+    # seção cortada: cor sólida preta, sem hachura, em todo viewer (Rodrigo, 04/12/2026: o cinza do estilo se
+    # confundia com o concreto e a seção parecia não estar cheia)
+    ap["corte"] = (0.0, 0.0, 0.0)
+    ap["hachura"] = None
     if estilo.fundo in FUNDOS:
         pe, topo = FUNDOS[estilo.fundo]
         ap["fundo"] = tuple(round(c, 4) for c in pe)

@@ -15,7 +15,7 @@ Causas achadas (`estructo/geometria/recorte_malha.py`):
    distância (≈1e-5 m³ por lance). Agora a origem é o centro do sólido.
 
 Oráculo (à mão, no teste): lance do Tipo do edifício-modelo, V = 1,2 × (A − S) = 1,435122 m³. Antes 1,43107 m³,
-agora 1,43512 m³. A estimativa de 1,4465 m³ «por fatias» do HANDOFF estava errada (a fatia não descontava a laje).
+agora 1,43512 m³. A estimativa de 1,4465 m³ «por fatias» anotada no HANDOFF não se confirma (o valor à mão é 1,435122 m³).
 
 Medido:
 - Edifício-modelo (versão de 05/12 00h35): escadas 8,62123 → 8,64148 m³ (+0,020 m³, +0,23 %; +0,5 kN de peso

@@ -215,7 +215,12 @@ const pecas=D.pecas.map((p,k)=>{const v=b64(p.v,Float32Array),ix=b64(p.i,Uint32A
   sil=[];Object.entries(ad).forEach(([key,ns])=>{if(ns.length!==2)return;const d=ns[0][0]*ns[1][0]+ns[0][1]*ns[1][1]+ns[0][2]*ns[1][2];if(d>.99999||d<.5)return;
    const[a,b]=key.split(",").map(Number);sil.push([v[a*3],v[a*3+1],v[a*3+2],v[b*3],v[b*3+1],v[b*3+2],ns[0][0],ns[0][1],ns[0][2],ns[1][0],ns[1][1],ns[1][2]]);});}
  const lin=new Float32Array(ar.length*3);for(let q=0;q<ar.length;q++)lin.set([v[ar[q]*3],v[ar[q]*3+1],v[ar[q]*3+2]],q*3);
- return Object.assign({},p,{g:p.e+"#"+(p.o||1),v,ix,lo,hi,c,bp:buf(pos),bn:buf(nor),bl:buf(lin),bln:buf(new Float32Array(lin.length)),nl:ar.length,n,k,sil,
+ // normais das duas faces de cada aresta: a aresta com as duas faces de costas (fundo da peça cortada) não se desenha
+ const nfa={};for(let t=0;t<n;t+=3){const nn=nor.subarray(t*3,t*3+3);[[ix[t],ix[t+1]],[ix[t+1],ix[t+2]],[ix[t+2],ix[t]]].forEach(([a,b])=>{const key=a<b?a+","+b:b+","+a;(nfa[key]=nfa[key]||[]).push(nn);});}
+ const ln1=new Float32Array(ar.length*3),ln2=new Float32Array(ar.length*3);
+ for(let q=0;q<ar.length;q+=2){const a=ar[q],b=ar[q+1],ns=nfa[a<b?a+","+b:b+","+a];if(!ns||ns.length<2)continue;
+  for(const j of[q,q+1]){ln1.set(ns[0],j*3);ln2.set(ns[1],j*3);}}
+ return Object.assign({},p,{g:p.e+"#"+(p.o||1),v,ix,lo,hi,c,bp:buf(pos),bn:buf(nor),bl:buf(lin),bln:buf(ln1),bln2:buf(ln2),nl:ar.length,n,k,sil,
   oculto:false,vidro:false,pintura:null,idc:[((k+1)&255)/255,(((k+1)>>8)&255)/255,(((k+1)>>16)&255)/255]});});
 if(!pecas.length){min=[0,0,0];max=[1,1,1];}
 const centro=[0,1,2].map(e=>(min[e]+max[e])/2),diag=Math.max(1,Math.hypot(max[0]-min[0],max[1]-min[1],max[2]-min[2]));
@@ -282,19 +287,23 @@ $$("#ferr button[data-p]").forEach(b=>b.onclick=()=>{const p=$("#"+b.dataset.p),
  $$(".painel").forEach(x=>x.classList.remove("on"));$$("#ferr button[data-p]").forEach(x=>x.classList.remove("on"));
  if(abrir){p.classList.add("on");b.classList.add("on");}modoMedir=abrir&&b.dataset.p==="p-medir";cv.style.cursor=modoMedir?"crosshair":"";desenhar();});
 // ---------------------------------------------------------------- shaders (luz do Trimble, a mesma da vista 3D)
-const VS=`attribute vec3 p;attribute vec3 n;attribute vec3 c;uniform mat4 m;varying vec3 vn;varying vec3 vp;varying vec3 vc;
-void main(){vn=n;vp=p;vc=c;gl_Position=m*vec4(p,1.);}`;
+const VS=`attribute vec3 p;attribute vec3 n;attribute vec3 c;uniform mat4 m;uniform float puxa;varying vec3 vn;varying vec3 vp;varying vec3 vc;
+void main(){vn=n;vp=p;vc=c;gl_Position=m*vec4(p,1.);gl_Position.z-=puxa*gl_Position.w;}`;
 const FS=`precision highp float;varying vec3 vn;varying vec3 vp;varying vec3 vc;uniform vec3 cor;uniform float porVertice;uniform vec3 olho;uniform vec3 luz;
-uniform vec3 cmin;uniform vec3 cmax;uniform float modo;uniform float cap;uniform vec3 secao;uniform vec3 hachura;uniform float alfa;
-void main(){if(any(lessThan(vp,cmin))||any(greaterThan(vp,cmax)))discard;vec3 base=porVertice>.5?vc:cor;
+uniform vec3 cmin;uniform vec3 cmax;uniform float modo;uniform float cap;uniform vec3 secao;uniform vec3 hachura;uniform float alfa;uniform float linha;uniform float teste;uniform vec3 blo;uniform vec3 bhi;
+void main(){if(any(lessThan(vp,cmin))||any(greaterThan(vp,cmax)))discard;if(linha>.5){vec3 w=olho-vp;if(dot(vn,w)<0.&&dot(vc,w)<0.)discard;}vec3 base=porVertice>.5?vc:cor;
 if(modo>.5){gl_FragColor=vec4(base,alfa);return;}vec3 nn=normalize(vn);
-if(!gl_FrontFacing){if(cap>.5){float h=mod(gl_FragCoord.x+gl_FragCoord.y,9.);gl_FragColor=vec4(h<1.6?hachura:secao,1.);return;}nn=-nn;}
+if(!gl_FrontFacing){if(cap>.5){float c=1.;
+if(teste>.5){vec3 lo=max(blo,cmin),hi=min(bhi,cmax),d=vp-olho;vec3 tlo=(lo-olho)/d,thi=(hi-olho)/d;vec3 tn=min(tlo,thi);
+ vec3 dc=vec3(d.x>0.?float(cmin.x>blo.x):float(cmax.x<bhi.x),d.y>0.?float(cmin.y>blo.y):float(cmax.y<bhi.y),d.z>0.?float(cmin.z>blo.z):float(cmax.z<bhi.z));
+ c=tn.x>=tn.y&&tn.x>=tn.z?dc.x:(tn.y>=tn.z?dc.y:dc.z);if(c<.5&&teste>1.5)discard;}
+if(c>.5){float h=mod(gl_FragCoord.x+gl_FragCoord.y,9.);gl_FragColor=vec4(h<1.6?hachura:secao,1.);return;}}nn=-nn;}
 vec3 v=normalize(olho-vp);float g=1.-abs(dot(nn,v));
 vec3 col=base*(${AP.ambiente.toFixed(4)}+${AP.difusa.toFixed(4)}*max(dot(nn,luz),0.))+${AP.rasante.toFixed(4)}*pow(g,${AP.potencia.toFixed(2)})*base;
 gl_FragColor=vec4(min(col,vec3(1.)),alfa);}`;
 function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o;}
 const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
-const L={};["p","n","c"].forEach(a=>L[a]=gl.getAttribLocation(pr,a));["m","cor","porVertice","olho","luz","cmin","cmax","modo","cap","secao","hachura","alfa"].forEach(u=>L[u]=gl.getUniformLocation(pr,u));
+const L={};["p","n","c"].forEach(a=>L[a]=gl.getAttribLocation(pr,a));["m","cor","porVertice","olho","luz","cmin","cmax","modo","cap","secao","hachura","alfa","linha","puxa","teste","blo","bhi"].forEach(u=>L[u]=gl.getUniformLocation(pr,u));
 gl.enableVertexAttribArray(L.p);gl.enableVertexAttribArray(L.n);gl.enable(gl.DEPTH_TEST);
 gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
 // ---------------------------------------------------------------- câmera (a axonométrica da janela 3D)
@@ -318,18 +327,20 @@ function corDe(p){if(p.pintura)return p.pintura;if(modoCor==="pav")return PALETA
 function alfaDe(p){let a=p.op*opacGlobal;if(p.vidro)a=Math.min(a,.3);if(armOn&&armVidro&&lotesArm.length)a=Math.min(a,.22);return a;}
 let MAT=null;
 function uniformes(modo){MAT=matriz();gl.uniformMatrix4fv(L.m,false,MAT.M);gl.uniform3fv(L.olho,MAT.E);gl.uniform3fv(L.luz,MAT.luz);
- gl.uniform3fv(L.cmin,caixa.lo);gl.uniform3fv(L.cmax,caixa.hi);gl.uniform1f(L.modo,modo);gl.uniform1f(L.cap,cheia?1:0);gl.uniform3fv(L.secao,AP.corte);gl.uniform3fv(L.hachura,AP.hachura||AP.corte);gl.uniform1f(L.porVertice,0);gl.disableVertexAttribArray(L.c);}
-function faces(p,c,a){gl.uniform3fv(L.cor,c);gl.uniform1f(L.alfa,a);gl.bindBuffer(gl.ARRAY_BUFFER,p.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
+ gl.uniform3fv(L.cmin,caixa.lo);gl.uniform3fv(L.cmax,caixa.hi);gl.uniform1f(L.modo,modo);gl.uniform1f(L.cap,cheia?1:0);gl.uniform3fv(L.secao,AP.corte);gl.uniform3fv(L.hachura,AP.hachura||AP.corte);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.linha,0);gl.uniform1f(L.puxa,0);gl.uniform1f(L.teste,0);gl.disableVertexAttribArray(L.c);}
+function faces(p,c,a){gl.uniform3fv(L.cor,c);gl.uniform3fv(L.blo,p.lo);gl.uniform3fv(L.bhi,p.hi);gl.uniform1f(L.alfa,a);gl.bindBuffer(gl.ARRAY_BUFFER,p.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,p.bn);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,p.n);}
 function arestas(p,c,a){if(!p.nl)return;gl.uniform1f(L.modo,1);gl.uniform3fv(L.cor,c);gl.uniform1f(L.alfa,a);gl.bindBuffer(gl.ARRAY_BUFFER,p.bl);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
- gl.bindBuffer(gl.ARRAY_BUFFER,p.bln);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.LINES,0,p.nl);gl.uniform1f(L.modo,0);}
+ gl.bindBuffer(gl.ARRAY_BUFFER,p.bln);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
+ gl.enableVertexAttribArray(L.c);gl.bindBuffer(gl.ARRAY_BUFFER,p.bln2);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,0,0);gl.uniform1f(L.linha,1);gl.uniform1f(L.puxa,3e-5);
+ gl.drawArrays(gl.LINES,0,p.nl);gl.uniform1f(L.puxa,0);gl.uniform1f(L.linha,0);gl.disableVertexAttribArray(L.c);gl.uniform1f(L.modo,0);}
 const bSil=gl.createBuffer(),bSilN=gl.createBuffer();
 function silhueta(p,c,a){if(!p.sil)return;const E=MAT.E,out=[];
  p.sil.forEach(q=>{const f1=q[6]*(E[0]-q[0])+q[7]*(E[1]-q[1])+q[8]*(E[2]-q[2]),f2=q[9]*(E[0]-q[0])+q[10]*(E[1]-q[1])+q[11]*(E[2]-q[2]);if((f1>0)!==(f2>0))out.push(q[0],q[1],q[2],q[3],q[4],q[5]);});
  if(!out.length)return;gl.uniform1f(L.modo,1);gl.uniform3fv(L.cor,c);gl.uniform1f(L.alfa,a);
  gl.bindBuffer(gl.ARRAY_BUFFER,bSil);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.DYNAMIC_DRAW);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,bSilN);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out.length),gl.DYNAMIC_DRAW);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);
- gl.drawArrays(gl.LINES,0,out.length/3);gl.uniform1f(L.modo,0);}
+ gl.uniform1f(L.puxa,3e-5);gl.drawArrays(gl.LINES,0,out.length/3);gl.uniform1f(L.puxa,0);gl.uniform1f(L.modo,0);}
 function armaduras(pick){if(!armOn)return;gl.enableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,1);gl.uniform1f(L.alfa,1);gl.uniform1f(L.cap,0);if(pick)gl.uniform1f(L.modo,1);
  const vis=new Set(pecas.filter(visivel).map(p=>p.e));
  lotesArm.forEach(l=>{if(!vis.has(l.chave))return;gl.bindBuffer(gl.ARRAY_BUFFER,l.bp);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);
@@ -343,12 +354,16 @@ function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1
  const vis=pecas.filter(visivel),opacos=[],vidros=[];vis.forEach(p=>(alfaDe(p)>=.999?opacos:vidros).push(p));
  gl.disable(gl.BLEND);gl.depthMask(true);
  const selE=sel>=0&&sel<pecas.length?pecas[sel].g:null;
- opacos.forEach(p=>faces(p,p.g===selE?SELF:corDe(p),1));
- if(arestasOn)opacos.forEach(p=>{if(p.g!==selE){arestas(p,corDe(p).map(x=>x*AP.fator_aresta),1);silhueta(p,corDe(p).map(x=>x*AP.fator_aresta),1);}});
- // seção cortada cheia: as faces de trás de novo, puxadas para a frente e com LEQUAL, por cima das arestas internas e da face
- // de contato da peça vizinha (laje × viga, viga × pilar), que antes vazava pela seção na mesma profundidade
+ // face de trás só vira seção onde o corte abriu a peça; no contorno (empate de profundidade) fica com a cor da peça
+ gl.uniform1f(L.teste,1);opacos.forEach(p=>faces(p,p.g===selE?SELF:corDe(p),1));gl.uniform1f(L.teste,0);
+ // seção cortada cheia: as faces de trás das peças cortadas de novo, puxadas à frente e com LEQUAL, só onde o raio entra
+ // na caixa da peça (já cortada) por um plano de corte, nunca pela face da própria peça (sem vazar no contorno): ganham da face
+ // de contato da peça vizinha (laje × viga, viga × pilar), que vazava pela seção; as arestas do fundo saem pelo filtro
+ // das normais (linha), e as de contorno ficam com a cor delas
  if(cheia&&cortando()){gl.polygonOffset(-1,-2);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);gl.depthFunc(gl.LEQUAL);
-  opacos.filter(cortada).forEach(p=>faces(p,corDe(p),1));gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.polygonOffset(1,1);}
+  gl.uniform1f(L.teste,2);opacos.filter(cortada).forEach(p=>faces(p,corDe(p),1));gl.uniform1f(L.teste,0);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.polygonOffset(1,1);}
+ if(arestasOn)opacos.forEach(p=>{if(p.g!==selE){arestas(p,corDe(p).map(x=>x*AP.fator_aresta),1);silhueta(p,corDe(p).map(x=>x*AP.fator_aresta),1);}});
+
  armaduras(false);
  // transparentes: de trás para a frente, sem escrever profundidade e só as faces da frente
  const E=MAT.E;vidros.sort((a,b)=>Math.hypot(b.c[0]-E[0],b.c[1]-E[1],b.c[2]-E[2])-Math.hypot(a.c[0]-E[0],a.c[1]-E[1],a.c[2]-E[2]));

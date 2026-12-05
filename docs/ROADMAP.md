@@ -536,6 +536,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] S.5d1 Parte 3 do edifício de teste do CT-D4 (`tools/edificio_teste_tqs.py --parte3`): no Piso 3, treliçada
     unidirecional com vigotas em x (L1) e em y (L2) e PavPlus Impacto 10+10 (L5); grelha do Piso 3 resolve, linhas de
     vigota e equilíbrio conferidos à mão (`tests/test_edificio_teste_tqs_parte3.py`); a rodada no TQS é da frente PONTE
+  - [x] S.5d1r Edifício de teste com as medidas que faltavam do roteiro do CT-D4 (`--roteiro`, fechamento do CT-D4,
+    05/12/2026): capitéis de 2,20, 1,60 e 2,20 deslocado no Piso 2 (D-99), furo junto do P8 no Piso 1 (punção, roteiro
+    5.7), furo que corta nervuras, shaft nos três pisos e furo na treliçada (blocos recortados no furo, também na ida);
+    medidas e desconto de carga conferidos à mão (`tests/test_edificio_teste_tqs_roteiro.py`); a rodada no TQS é da
+    frente PONTE (EST-CT-D4-ROTEIRO)
   - S.5d Comparação com o TQS no piso do CT-D4 (esforços e flechas das vigotas, reações nas vigas)
     (30/11, rodada parcial da PONTE: PavPlus L5 com M+ 0,94/0,97, M− 1,02/1,05 e flecha 0,93, inércia da nervura
     igual; maciças 0,96 a 1,07; total de carga nas vigas igual, mas o TQS leva mais carga direto aos nós de pilar e as

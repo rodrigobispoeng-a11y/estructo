@@ -76,11 +76,16 @@ def _soma(itens, casos) -> tuple[float, float]:
     return round(g, 6), round(q, 6)
 
 
+# Casos de grelha fixos do TQS no modelo padrão (rodada PB.1 na V26.8.42, 05/12/2026, EST-TESTE-SEM-PERDA): 1 = total
+# (soma de 2 a 4), 2 = peso próprio, 3 = permanentes, 4 = acidentais; os casos adicionais vêm depois (D-1111)
+CASOS_FIXOS_TQS = 4
+
+
 def casos_de_grelha(dados: dict) -> dict[str, int]:
-    """Caso de grelha do TQS de cada caso do Estructo (hipótese D-1111, a conferir na rodada): «G» e «Q» no caso 1
-    (parcelas permanente e acidental); os do usuário, na ordem do pacote, nos casos 2, 3…"""
+    """Caso de grelha do TQS de cada caso do Estructo (D-1111, conferida na rodada PB.1): «G» e «Q» no caso 1 (o TQS
+    leva as parcelas permanente e acidental aos casos 3 e 4); os do usuário, na ordem do pacote, nos casos 5, 6…"""
     mapa = {"G": 1, "Q": 1}
-    k = 1
+    k = CASOS_FIXOS_TQS
     for c in dados.get("casos", ()):
         if c["nome"] not in mapa:
             k += 1
@@ -142,8 +147,8 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
 
 
 def fundacao(planta: str, fu: dict) -> tuple:
-    """PB.2: op («fundacao», planta, nome, tipo, centro, ângulo, (b, h) da envoltória dos pilares, pilar fictício (1 com
-    mais de um pilar), DFS, dados) com os dados do `FoundationData` do TQS (cm) como pares ordenados (nome, valor):
+    """PB.2: op («fundacao», planta, nome, tipo, centro, seção do «pilar» da fundação (tipo R/C, b, h, ângulo), pilar
+    fictício (1 com mais de um pilar), DFS, colarinho, dados) com os dados do `FoundationData` do TQS (cm) como pares ordenados (nome, valor):
     sapata = base, topo, excentricidade do topo, altura e rodapé, e o colarinho (folga); bloco = caixa, altura, estacas
     (número, diâmetro, embutimento, espaçamento, distância à face, comprimento), dimensões fornecidas (modo 0) e
     formato 0 (A; hipótese D-1117)."""
@@ -159,12 +164,11 @@ def fundacao(planta: str, fu: dict) -> tuple:
                  ("pileCapX", dx), ("pileCapY", dy), ("pileCapHeight", fu["altura"]),
                  ("pileCapDiameter", fu["diametro"]), ("pileCapHeightW", fu["embutimento"]),
                  ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx), ("pileCapPileYDist", sy))
-        if fu.get("comprimento"):
-            dados += (("pileCapPileHeight", fu["comprimento"]),)
+        dados += (("pileCapPileHeight", fu.get("comprimento") or 0.0),)    # sempre: os dados atuais ficam
         colar = None
     fict = 1 if len(fu.get("pilares", ())) > 1 else 0
-    return ("fundacao", planta, fu["nome"], fu["tipo"], tuple(fu["centro"]), fu["angulo"], tuple(fu["pilar"]), fict,
-            fu["dfs"], colar, dados)
+    return ("fundacao", planta, fu["nome"], fu["tipo"], tuple(fu["centro"]), tuple(fu["secao"]), fict, fu["dfs"],
+            colar, dados)
 
 
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
@@ -448,10 +452,18 @@ class Montador:
         self.B, self.M, self.log = TQSBuild, TQSModel, log
         self.criterios_comparacao = criterios_comparacao
 
+    RAIZ_PADRAO = Path(r"C:\TQS")
+
+    def raiz(self) -> Path:
+        """Pasta raiz dos edifícios, absoluta. Na rodada PB.1 o `BuildingRoot()` devolveu '' e o pacote TQS muda a pasta
+        atual, então o caminho relativo apontava para outro lugar: sem raiz, vale a pasta padrão do TQS."""
+        r = self.B.BuildingRoot() or ""
+        return Path(r).resolve() if r else self.RAIZ_PADRAO
+
     def edificio(self, nome: str, modelo: str, plantas: list[tuple], analise: dict | None = None,
                  criterios: list[tuple] = ()) -> None:
         B = self.B
-        raiz = Path(B.BuildingRoot())
+        raiz = self.raiz()
         if (raiz / nome).exists():
             raise FileExistsError(f"já existe {raiz / nome}; nada foi gravado")
         ed = B.Building()
@@ -488,7 +500,9 @@ class Montador:
     # NBR 6118 tabela 7.2 → TQSBuild.covers (cm; manual Programação TQS Python, 9.8); a face superior revestida e os
     # cobrimentos secundários do TQS ficam os do modelo padrão
     COBRIMENTOS_TQS = {"viga/pilar": ("beamCover", "columnCover"), "laje": ("slabLowerCover", "slabUpperCover"),
-                       "em contato com o solo": ("foundationCover", "beamAndSlabSoilCover", "columnSoilCover")}
+                       "em contato com o solo": ("foundationCover", "beamAndSlabSoilCover"),
+                       # rodada PB.1: o pilar junto à fundação (NBR 6118 tabela 7.2, nota d) é o columnSoilCover
+                       "pilar junto à fundação": ("columnSoilCover",)}
     CAA_TQS = {"I": 0, "II": 1, "III": 2, "IV": 3}      # manual 9.7: environmentalClass I..IV = 0..3
 
     def _materiais(self, ed, op: tuple) -> None:
@@ -642,10 +656,10 @@ class Montador:
         fictício quando são vários), pelo centro e no ângulo do elemento; vigas apoiam na fundação (viga alavanca);
         DFS no rebaixo das fundações e folga no colarinho da sapata. Hipóteses D-1116/D-1117 a conferir na rodada."""
         M = self.M
-        _, pl, nome, tipo, centro, ang, (pb, ph), fict, dfs, colar, dados = op
+        _, pl, nome, tipo, centro, (sec, pb, ph, ang), fict, dfs, colar, dados = op
         g = modelo.current.globalColumnData
         dc = g.foundationColumnData
-        self._geometria(dc.columnGeometry, None, "R", pb, ph, ang, None)
+        self._geometria(dc.columnGeometry, None, sec, pb, ph, ang, None)
         dc.columnInsertion.insertionType = 0                          # pelo centro
         dc.columnStarts = M.COLUMNSTART_NASCEDIRT
         g.foundationsTopFaceRecess = dfs
@@ -787,7 +801,7 @@ class Montador:
             valores[(t, k)] = (antes[0] + gk, antes[1] + qk)
         for t in set(tipos.values()):
             carga = floor.current.floorLoadData.GetLoad(t)
-            for k in range(1, getattr(self, "casos_grelha", 1) + 1):
+            for k in getattr(self, "casos_grelha", (1,)):
                 gk, qk = valores.get((t, k), (0.0, 0.0))
                 carga.SetAlpha(k, 0)
                 carga.SetMainLoad(k, gk)
@@ -801,7 +815,9 @@ class Montador:
             raise RuntimeError("o TQS não abriu o modelo novo")
         pisos: dict[str, object] = {}
         pilares: dict[str, tuple] = {}                 # nome → (Column do TQS, última planta de cada seção)
-        self.casos_grelha = 1 + sum(1 for op in ops if op[0] == "caso")   # D-1111
+        # D-1111: o caso 1 e os casos adicionais; os casos 2 a 4 do TQS (peso próprio, permanentes, acidentais) não
+        # são mexidos
+        self.casos_grelha = (1, *(op[1] for op in ops if op[0] == "caso"))
 
         def piso(nome):
             if nome not in pisos:
@@ -1017,7 +1033,7 @@ def main(argv=None) -> int:
     m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
                [op for op in ops if op[0] in ("materiais", "caso")])
     m.modelo([op for op in ops if op[0] not in ("planta", "materiais")])
-    pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)
+    pasta_tqs = str(m.raiz() / nome)
     erro = None
     if args.processar:
         print("processando no TQS (lote)...")

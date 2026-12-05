@@ -14,6 +14,7 @@ Oráculos à mão (cm, graus), no edifício do `test_tqs_ida.edificio_exemplo`:
 """
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import math
 from pathlib import Path
@@ -75,6 +76,7 @@ def test_bloco_vai_com_caixa_estacas_e_distancia_a_face():
     assert b["dim"] == [pytest.approx(160.0), pytest.approx(60.0)]
     assert (b["estacas"], b["diametro"], b["embutimento"], b["comprimento"]) == (2, 30.0, 5.0, 800.0)
     assert b["espacamento"] == [pytest.approx(90.0), 0.0]
+    assert b["secao"] == ["C", 30.0, 30.0, 0.0]
     assert b["face"] == pytest.approx(30.0)
     assert b["altura"] == 60.0
 
@@ -108,15 +110,17 @@ def test_plano_leva_os_dados_do_foundationdata_depois_dos_pilares():
     tipos = [op[0] for op in ops]
     assert max(i for i, t in enumerate(tipos) if t == "pilar") < tipos.index("fundacao")
     s, b = [op for op in ops if op[0] == "fundacao"]
-    assert s[1:4] == ("Fundação", "S1", "sapata") and s[7:10] == (0, 10.0, 5.0)
-    assert dict(s[10]) == {"footingXDim": 150.0, "footingYDim": 120.0, "footingTopXDim": pytest.approx(30.0),
+    assert s[1:4] == ("Fundação", "S1", "sapata") and s[6:9] == (0, 10.0, 5.0)
+    assert s[5] == ("R", 20.0, 40.0, 0.0)                 # a seção do P1, não a caixa
+    assert dict(s[9]) == {"footingXDim": 150.0, "footingYDim": 120.0, "footingTopXDim": pytest.approx(30.0),
                            "footingTopYDim": pytest.approx(50.0), "footingTopXExc": pytest.approx(10.0),
                            "footingTopYExc": pytest.approx(0.0), "footingHeight": 50.0, "footingXBaseBoard": 25.0,
                            "footingYBaseBoard": 25.0}
-    dados = dict(b[10])
+    assert b[5] == ("C", 30.0, 30.0, 0.0)                 # P2 circular vai circular
+    dados = dict(b[9])
     assert (dados["pileCapPiles"], dados["pileCapDiameter"], dados["pileCapPileHeight"]) == (2, 30.0, 800.0)
     assert dados["pileCapPileXDist"] == pytest.approx(90.0) and dados["pileCapPileFaceDist"] == pytest.approx(30.0)
-    assert b[9] is None                                   # bloco não tem colarinho
+    assert b[8] is None                                   # bloco não tem colarinho
     va = next(op for op in ops if op[0] == "viga" and op[2] == "VA1")
     assert va[3:5] == (0, "VA1")                          # o TQS numera; VA1 vai como título
 
@@ -139,3 +143,74 @@ def test_montador_preenche_o_foundationdata_e_cria_a_fundacao():
     assert (f"{g}.spreadFootingSideWalls", "=", 5.0) in log
     assert (f"{g}.foundationColumnData.columnGeometry.sectionB1", "=", pytest.approx(20.0)) in log
     assert ("f.create.CreateFoundation", (pytest.approx(110.0), pytest.approx(220.0))) in log
+
+
+def test_pilar_sobre_sapata_ou_bloco_nasce_na_fundacao():
+    """TSTMODEL1/TSTMODEL2 do TQS: o pilar sobre fundação nasce em «pilar ou fundação» (COLUMNSTART_NASCEPIFU)."""
+    d = ida.pacote(_edificio())
+    assert {p["nome"]: p["nasce_em"] for p in d["pilares"]} == {
+        "P1": "Pilar, sapata, bloco, tubulão ou cortina", "P2": "Pilar, sapata, bloco, tubulão ou cortina"}
+    ops, _ = mt.plano(d)
+    assert {op[2]: op[16] for op in ops if op[0] == "pilar"}["P1"] == "Pilar, sapata, bloco, tubulão ou cortina"
+    assert mt.NASCE_TQS["Pilar, sapata, bloco, tubulão ou cortina"] == "COLUMNSTART_NASCEPIFU"
+    # sem fundação o pilar continua como estava
+    assert {p["nome"]: p["nasce_em"] for p in ida.pacote(edificio_exemplo())["pilares"]}["P1"] == "Vinculado no solo"
+
+
+def test_bloco_de_tres_estacas_em_triangulo():
+    """Triângulo equilátero de lado 90 cm (s = 3d, ø30): estacas em (−45; −26), (45; −26) e (0; 52) cm. Na fila de
+    baixo o espaçamento em x é 90 (não 45, que seria a diferença entre abscissas de filas diferentes); em y não há
+    duas estacas na mesma coluna → 0. Não é malha retangular → aviso de conferir as posições (D-1117)."""
+    e = _edificio()
+    b1 = e.pavimentos[0].blocos[0]
+    h = 0.9 * math.sqrt(3) / 2
+    b1.estacas = [Estaca("E1", -0.45, -h / 3, 0.30, comprimento=8.0), Estaca("E2", 0.45, -h / 3, 0.30, comprimento=8.0),
+                  Estaca("E3", 0.0, 2 * h / 3, 0.30, comprimento=8.0)]
+    b1.contorno = [(-0.80, -0.60), (0.80, -0.60), (0.80, 0.80), (-0.80, 0.80)]
+    d = ida.pacote(e)
+    b = d["plantas"][0]["fundacoes"][1]
+    assert b["espacamento"] == [pytest.approx(90.0), 0.0] and b["estacas"] == 3
+    assert any("bloco B1: estacas fora de malha retangular" in a for a in d["avisos"])
+    # o centro das estacas é o do pilar (0; 0): sem aviso de excentricidade, inserido no pilar
+    assert not [a for a in d["avisos"] if "bloco B1: centro dos pilares" in a]
+    assert b["centro"] == [pytest.approx(500.0), pytest.approx(0.0)]
+    # estacas deslocadas 10 cm em relação ao pilar → aviso
+    b1.estacas = [dataclasses.replace(est, y=est.y + 0.10) for est in b1.estacas]
+    assert any("bloco B1: centro dos pilares a 10 cm do centro das estacas" in a for a in ida.pacote(e)["avisos"])
+
+
+def test_bloco_de_uma_estaca_e_dados_que_ficam_so_no_estructo():
+    e = _edificio()
+    b1 = e.pavimentos[0].blocos[0]
+    b1.estacas = [Estaca("E1", 0.0, 0.0, 0.40)]
+    b1.contorno = [(-0.35, -0.35), (0.35, -0.35), (0.35, 0.35), (-0.35, 0.35)]
+    b1.fck = 40.0
+    e.pavimentos[0].sapatas[0].tensao_admissivel = 300.0
+    d = ida.pacote(e)
+    b = d["plantas"][0]["fundacoes"][1]
+    assert (b["estacas"], b["espacamento"], b["face"], b["comprimento"]) == (1, [0.0, 0.0], 35.0, 0.0)
+    assert any("bloco B1: comprimento das estacas não informado" in a for a in d["avisos"])
+    assert any("bloco B1: fck C40 ficam só no Estructo" in a for a in d["avisos"])
+    assert any("sapata S1: tensão admissível ficam só no Estructo" in a for a in d["avisos"])
+    ops, _ = mt.plano(d)
+    assert dict(next(op for op in ops if op[0] == "fundacao" and op[2] == "B1")[9])["pileCapPileHeight"] == 0.0
+
+
+def test_sapata_girada_e_associada():
+    """S1 girada de 90° sob o P1 (20 × 40, ângulo 0): no sistema local o pilar fica 40 × 20, topo 50 × 30; a seção do
+    «pilar» da fundação continua a do P1 (20 × 40 a 0°). Associada S9 com P1 e P2: pilar fictício na envoltória."""
+    e = _edificio()
+    s1 = e.pavimentos[0].sapatas[0]
+    s1.angulo, s1.origem = math.pi / 2, (1.10, 2.20)
+    d = ida.pacote(e)
+    s = d["plantas"][0]["fundacoes"][0]
+    assert s["topo"] == [pytest.approx(50.0), pytest.approx(30.0)] and s["secao"] == ["R", 20.0, 40.0, 0.0]
+    assert s["centro"] == [pytest.approx(110.0), pytest.approx(220.0)]
+    e.pavimentos[0].sapatas.append(Sapata("S9", tipo="Associada", origem=(3.0, 1.0),
+                                          contorno=[(-3, -2), (3, -2), (3, 2), (-3, 2)], pilares=[p.id for p in e.pilares]))
+    d = ida.pacote(e)
+    s9 = d["plantas"][0]["fundacoes"][1]
+    assert s9["nome"] == "S9" and s9["secao"][0] == "R" and s9["pilares"] == ["P1", "P2"]
+    assert any("sapata S9: associada vai com um pilar fictício" in a for a in d["avisos"])
+    ops, _ = mt.plano(d)
+    assert next(op for op in ops if op[0] == "fundacao" and op[2] == "S9")[6] == 1

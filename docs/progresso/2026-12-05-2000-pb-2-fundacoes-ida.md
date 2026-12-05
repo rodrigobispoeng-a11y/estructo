@@ -14,3 +14,9 @@ O que mudou:
 - Testes: `tests/test_tqs_ponte_fundacoes_pb2.py` (7, oráculos à mão no cabeçalho).
 
 Pendências: rodada no TQS (junto com a da PB.1, edifício EST-…); próxima fatia PB.3 (leitura do TQS pela API).
+
+Revisor, 1ª rodada (reprovado) e correções: o pilar sobre sapata ou bloco passa a nascer em «pilar ou fundação»
+(NASCEPIFU); espaçamento das estacas pela mesma fila/coluna e aviso para arranjo fora de malha retangular; seção do
+«pilar» da fundação = a do pilar quando é um só (circular vai circular); bloco inserido no centro dos pilares com aviso
+se não coincide com o centro das estacas; comprimento sempre gravado; avisos dos dados que ficam só no Estructo;
+testes de bloco de 3 e de 1 estaca, sapata girada e associada.

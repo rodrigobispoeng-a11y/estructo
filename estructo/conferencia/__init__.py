@@ -61,10 +61,10 @@ def item(codigo: str, descricao: str, ocorrencias, ok: str = "") -> ItemConferen
 
 
 def conferir(projeto, edificio) -> list[ItemConferencia]:
-    """Todos os itens de conferência do edifício, na ordem dos códigos (pilares; lajes e fôrma × armação nas fatias
-    FR.1b e FR.1c)."""
-    from estructo.conferencia import pilares
-    return pilares.conferir(projeto, edificio)
+    """Todos os itens de conferência do edifício, na ordem dos códigos (pilares FR.1a, lajes FR.1b; fôrma × armação na
+    FR.1c)."""
+    from estructo.conferencia import lajes, pilares
+    return pilares.conferir(projeto, edificio) + lajes.conferir(projeto, edificio)
 
 
 def avisos_da_conferencia(projeto, edificio) -> list:

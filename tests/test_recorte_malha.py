@@ -134,3 +134,88 @@ def test_pedaco_que_ja_triangula_nao_muda():
     quadrado = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     furo = [(0.25, 0.25), (0.25, 0.75), (0.75, 0.75), (0.75, 0.25)]
     assert _triangular_pedaco(quadrado, [furo]) == [triangular(quadrado, [furo])]
+
+
+def _perfil_extrudado(ident, perfil_xz, y0, y1, tipo="Escada"):
+    """Sólido de malha: polígono anti-horário no plano (x, z) extrudado de y0 a y1 (normais para fora)."""
+    from estructo.geometria.triangulacao import triangular
+    pts, tris = triangular(perfil_xz)
+    n = len(pts)
+    vert = [(x, y0, z) for x, z in pts] + [(x, y1, z) for x, z in pts]
+    # anti-horário em (x, z) já é normal −y (x × z = −y): a face em y0 fica como está, a de y1 se inverte
+    t = [(a, b, c) for a, b, c in tris] + [(n + a, n + c, n + b) for a, b, c in tris]
+    from estructo.geometria import poligonos as pg
+    anel = list(pts) if pg.area_assinada(pts) > 0 else list(pts)[::-1]
+    idx = {p: k for k, p in enumerate(pts)}
+    for k in range(n):
+        a, b = idx[anel[k]], idx[anel[(k + 1) % n]]
+        t += [(a, n + b, b), (a, n + a, n + b)]
+    xs = [p[0] for p in pts]
+    return SolidoMalha(ident, ident, tipo, "pav", 1, ((min(xs), y0), (max(xs), y0), (max(xs), y1), (min(xs), y1)), (),
+                       min(p[1] for p in pts), max(p[1] for p in pts), True, vertices=tuple(vert),
+                       triangulos=tuple(t), arestas=())
+
+
+def test_lance_da_escada_cortado_na_viga_e_na_laje_de_apoio():
+    """05/12/2026: lance do Tipo do edifício-modelo (escada lisa, 15 degraus de 28 × 18 cm, laje inclinada de x 9,5 a
+    13,7 m, largura 1,2 m) cortado pela viga de apoio (x 9,425–9,575, z 2,5–3,0) e pela laje do patamar (x ≥ 9,5,
+    z 2,88–3,0). O recorte devolvia 1,43107 m³ (tampas na viga com triângulos sobrepostos, sem erro).
+
+    Oráculo à mão: os cortadores atravessam toda a largura, então V = 1,2 × (A − S), A = área do perfil (fórmula do
+    laço) e S = área do perfil dentro da viga ∪ laje. Fundo do lance b(x) = 2,7979026 + (2,7/4,2)(x − 9,5); o topo
+    (degrau de 3,18 m até x 9,78) fica acima de 3,0 em toda a região, então
+      S = ∫ 9,5→9,575 (3,0 − b) dx + 0,12 (xa − 9,575) + ∫ xa→xb (3,0 − b) dx,
+    xa = 9,5 + (2,88 − 2,7979026)/(2,7/4,2) = 9,627710 (fundo cruza 2,88) e xb = 9,5 + (3,0 − 2,7979026)/(2,7/4,2) =
+    9,814374 (fundo cruza 3,0). A = 1,2268092 m², S = 0,0308741 m², V = 1,2 × 1,1959351 = 1,435122 m³."""
+    z0, m = 2.7979025795638677, 2.7 / 4.2
+    perfil = [(9.5, z0), (13.7, z0 + 4.2 * m), (13.7, 5.7)]
+    x, z = 13.7, 5.7
+    for _ in range(15):
+        x = round(x - 0.28, 4)
+        perfil.append((x, z))
+        z = round(z - 0.18, 4)
+        perfil.append((x, z))
+    perfil.pop()                                         # o último (9,5; 3,0) cai no fundo: o perfil volta a (9,5; z0)
+    assert perfil[-1] == (9.5, 3.18) and len(perfil) == 32
+    area = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(perfil, perfil[1:] + perfil[:1])) / 2
+    assert area == pytest.approx(1.2268092, abs=1e-7)
+    xa, xb = 9.5 + (2.88 - z0) / m, 9.5 + (3.0 - z0) / m
+
+    def resto(x0, x1):                                   # ∫ (3,0 − b) dx
+        return 3.0 * (x1 - x0) - z0 * (x1 - x0) - m * ((x1 - 9.5) ** 2 - (x0 - 9.5) ** 2) / 2
+    s = resto(9.5, 9.575) + 0.12 * (xa - 9.575) + resto(xa, xb)
+    assert s == pytest.approx(0.0308741, abs=1e-7)
+    esperado = 1.2 * (area - s)
+    assert esperado == pytest.approx(1.435122, abs=1e-6)
+
+    lance = _perfil_extrudado("e", perfil, 7.4, 8.6)
+    v, t, _a = malha_do_solido(lance)
+    assert volume_da_malha([tuple(q) for q in v], [tuple(int(i) for i in x) for x in t]) == pytest.approx(1.2 * area)
+    viga = _caixa("v", 9.425, 0.0, 9.575, 10.5, 2.5, 3.0, tipo="Viga")
+    laje = _caixa("l", 9.5, 5.0, 14.0, 10.5, 2.88, 3.0, tipo="Laje")
+    r = recortar_solido(lance, [viga, laje])
+    # tolerância do método: frestas de até 1 µm (arredondamento do Clipper) ao longo de ~4 m de linhas de corte
+    # (≤ 4e-6 m²) vezes a distância ao centro do sólido (≤ 2,3 m): 1e-5 m³ (0,0007 %; o erro corrigido era 4e-3)
+    assert r.volume == pytest.approx(esperado, abs=1e-5)
+
+
+def _aberta(s):
+    """Soma dos vetores área da malha (zero numa malha fechada)."""
+    v = np.asarray(s.vertices)
+    soma = np.zeros(3)
+    for a, b, c in s.triangulos:
+        soma += np.cross(v[b] - v[a], v[c] - v[a]) / 2
+    return float(np.abs(soma).max())
+
+
+def test_dois_cortadores_encostados_de_topo_nao_deixam_tampa_interna():
+    """05/12/2026 (E1 do Guilherme-Anna): duas vigas encostadas de topo (x 1–2 e 2–3) atravessam a escada. A face
+    comum x = 2 fica dentro da união dos cortadores e não tem tampa; antes ficava a tampa de uma das vigas e a malha
+    saía aberta (0,5 m² sem par). Oráculo à mão: caixa 4 × 1 × 1 = 4 m³ menos 2 × 1 × 0,5 = 1 m³ → 3 m³."""
+    m = _caixa("e", 0, 0, 4, 1, 0, 1, tipo="Escada")
+    a = _caixa("a", 1, -1, 2, 2, 0.5, 1.5, tipo="Viga")
+    b = _caixa("b", 2, -1, 3, 2, 0.5, 1.5, tipo="Viga")
+    for cortadores in ([a, b], [b, a]):
+        r = recortar_solido(m, cortadores)
+        assert _aberta(r) < 1e-5                         # frestas de µm só
+        assert r.volume == pytest.approx(3.0, abs=1e-5)

@@ -165,10 +165,25 @@ def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monke
     assert not d.b_folha.isHidden() and not d.b_folha.isEnabled()      # com a janela principal; sem imagem ainda                         # sem imagem ainda
     d.imagem = np.full((90, 160, 3), 200, np.uint8)
     d._pronto(d.imagem)
-    # sem a folha de perspectivas: recusa com o motivo, nada muda
+    # sem a folha de perspectivas: pergunta se cria (05/12/2026); com «Não», nada muda
     monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.warning", lambda *a: None)
-    antes = len(ed.documentos)
-    assert d.enviar_para_folha() is None and len(ed.documentos) == antes
+    from estructo_ui.vista3d.renderizar import DialogoRenderizar
+    resposta = []
+    monkeypatch.setattr(DialogoRenderizar, "_confirmar",
+                        staticmethod(lambda caixa, sim: (resposta.append([b.text() for b in caixa.buttons()]),
+                                                         False)[1]))
+    antes, folhas = len(ed.documentos), len(ed.folhas)
+    assert d.enviar_para_folha() is None and len(ed.documentos) == antes and len(resposta) == 1
+    # com «Sim»: a folha de perspectivas vazia é criada (como «Criar folha», fora do Ctrl+Z do modelo) e recebe a
+    # imagem; o Ctrl+Z tira a imagem e a folha fica
+    assert set(resposta[0]) == {"Criar e enviar", "Cancelar"}           # botões em português
+    monkeypatch.setattr(DialogoRenderizar, "_confirmar", staticmethod(lambda caixa, sim: True))
+    assert d.enviar_para_folha().startswith("Render na folha")
+    assert len(ed.folhas) == folhas + 1 and ed.folhas[-1].conteudo == "Perspectivas"
+    assert len(ed.documentos) == antes + 1
+    jp.pilha_desfazer.undo()
+    assert len(ed.folhas) == folhas + 1 and len(ed.documentos) == antes
+    ed.folhas.pop()
     r = gf.gerar(ed, {gf.PERSPECTIVAS})
     ed.folhas.extend(r.novas)
     cm.aplicar(ed, r.diferenca)
@@ -209,6 +224,25 @@ def test_variante_ativada_na_linha_da_tela(janela, qtbot, monkeypatch):
     d.iniciar()
     qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
     assert linhas == [threading.main_thread()] and d.imagem is not None
+
+
+def test_previa_ao_vivo_a_cada_passada(janela, qtbot, monkeypatch):
+    # Eng. Rodrigo, 05/12/2026: «ver em tempo real a imagem sendo renderizada». O trabalho manda a imagem parcial
+    # depois de cada passada (menos a última) e a prévia mostra cada uma antes da final
+    from estructo.render import raytracing as rt
+    monkeypatch.setattr(rt, "INTERVALO_PREVIA", 0.0)
+    d = janela.renderizar()
+    monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=32, altura=24, amostras=4, passadas=4,
+                                                             motor="cpu"))
+    vistas = []
+    real = d._mostrar
+    monkeypatch.setattr(d, "_mostrar", lambda img: (vistas.append(np.asarray(img).shape), real(img))[1])
+    d.iniciar()
+    d.trabalho.parcial.disconnect()
+    d.trabalho.parcial.connect(d._mostrar)
+    qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
+    assert d.imagem is not None and len(vistas) == 4                 # 3 parciais e a final
+    assert all(v[2] == 3 for v in vistas) and vistas[-1] == (24, 32, 3) and d.previa.pixmap() is not None
 
 
 def test_render_com_caixa_de_corte(janela):
@@ -264,3 +298,21 @@ def test_render_com_caixa_de_corte(janela):
     assert d2.findChild(QDoubleSpinBox, "render_aresta_corte") is None
     assert d2.findChild(QDoubleSpinBox, "render_aresta_ferro") is not None
     assert d2.corte is None and d2.findChild(QPushButton, "renderCorCorte") is None
+
+
+def test_render_sem_cubetas_e_com_enchimento():
+    # Eng. Rodrigo, 05/12/2026: «o renderizador não reconheceu os vazios de cubetas». A cubeta (fôrma recuperável) é
+    # vazio e fica fora do render, como na vista estilo Trimble; o enchimento (EPS, cerâmica, bloco da treliçada) é
+    # material e entra com a cor dele, separado do concreto
+    from estructo.estilo3d import CORES_EXTRA
+    from estructo.geometria.solidos import Prisma
+    from estructo_ui.vista3d.renderizar import _linear, malhas_dos_prismas
+    q = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+    capa = Prisma("L1:a:0", "L1", "Laje", "a", 0, q, z0=2.9, z1=3.0)
+    cubeta = Prisma("L1:a:0:c", "L1", "Cubeta", "a", 0, q, z0=2.6, z1=2.9)
+    bloco = Prisma("L2:a:0:e", "L2", "Enchimento", "a", 0, q, z0=2.6, z1=2.9)
+    so_cubeta = malhas_dos_prismas([capa, cubeta])
+    assert min(float(np.min(np.asarray(m.vertices)[:, 2])) for m in so_cubeta) == pytest.approx(2.9)
+    com_bloco = malhas_dos_prismas([capa, bloco])
+    cores = [tuple(m.material.cor) for m in com_bloco if m.material is not None]
+    assert tuple(_linear(CORES_EXTRA["Enchimento"])) in cores

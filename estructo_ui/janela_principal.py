@@ -1204,7 +1204,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
         janela.autor_anotacao = autores[0] if autores else ""
         janela.anotacaoCriada.connect(lambda a, img, e=edificio: self.anotacao_da_vista_3d(e, a, img))
-        janela.enviar_render = lambda jpeg, w, h, e=edificio: self.render_para_folha(e, jpeg, w, h)
+        janela.enviar_render = lambda jpeg, w, h, e=edificio, **kw: self.render_para_folha(e, jpeg, w, h, **kw)
         # janela 3D única (01/12/2026): «Enviar à prancha» leva a vista à folha de perspectivas com título e escala
         janela.enviar_prancha = lambda jpeg, w, h, lm, nome, e=edificio, **op: self.vista_3d_para_folha(
             e, jpeg, w, h, lm, nome, **op)
@@ -1264,10 +1264,16 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(dif.descricao, 6000)
         return dif.descricao
 
-    def render_para_folha(self, edificio, jpeg: bytes, largura: int, altura: int) -> str:
+    def render_para_folha(self, edificio, jpeg: bytes, largura: int, altura: int, criar_folha: bool = False) -> str:
         """O render da vista 3D vai para a folha de perspectivas (01/12/2026), num passo do desfazer. Devolve o aviso;
-        levanta ValueError com o motivo da recusa (sem a folha ou sem lugar)."""
+        levanta ValueError com o motivo da recusa (sem a folha ou sem lugar). Com `criar_folha` e sem a folha, cria
+        antes uma folha de perspectivas vazia (outro passo do desfazer, 05/12/2026)."""
         from estructo.desenho import perspectivas_folha as pf
+        if criar_folha and pf.folha_de_perspectivas(edificio) is None:
+            from estructo_ui.janelas.emissao import SubstituirFolhas
+            folha = pf.folha_de_perspectivas_nova(edificio, self.projeto.criterios_pranchas)
+            self._configurar(SubstituirFolhas(self.projeto, edificio, edificio.folhas + [folha],
+                                              f"Criar folha {folha.titulo}"))
         dif = pf.enviar_render(edificio, jpeg, largura, altura, self.projeto.criterios_pranchas)
         if not self._executar_dominio(dif):
             raise ValueError("A imagem não entrou na folha.")

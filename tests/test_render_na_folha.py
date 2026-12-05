@@ -54,3 +54,19 @@ def test_enviar_render_para_a_folha_e_desfazer(tmp_path, renderizador_falso):  #
     assert any((tmp_path / n).read_bytes() == _jpeg() for n in defs if (tmp_path / n).exists())
     cm.reverter(ed, dif)                                                   # um passo do desfazer
     assert len(ed.documentos) == antes_docs and len(ed.vistas_folha) == antes_vistas
+
+
+def test_render_sem_folha_cria_uma_folha_de_perspectivas_vazia(tmp_path, renderizador_falso):  # noqa: F811
+    # Eng. Rodrigo, 05/12/2026: sem a folha de perspectivas, «sugira que uma seja criada nesse processo». A recusa diz
+    # SEM_FOLHA (a janela oferece criar) e a folha nova, vazia, recebe o render sem conflito
+    projeto, ed = _projeto()
+    with pytest.raises(cm.ComandoRecusado) as recusa:
+        pf.enviar_render(ed, _jpeg(), 1600, 900)
+    assert str(recusa.value).startswith(pf.SEM_FOLHA)
+    folha = pf.folha_de_perspectivas_nova(ed, projeto.criterios_pranchas)
+    assert folha.conteudo == "Perspectivas"
+    ed.folhas.append(folha)
+    dif = pf.enviar_render(ed, _jpeg(), 1600, 900, projeto.criterios_pranchas)
+    cm.aplicar(ed, dif)
+    assert ed.vistas_folha[-1].folha_id == folha.id
+    assert fl.conflitos_da_folha(ed, folha) == [] and fl.fora_do_papel(ed, folha) == []

@@ -123,7 +123,8 @@ def test_plano_leva_os_dados_do_foundationdata_depois_dos_pilares():
     assert dados["pileCapPileXDist"] == pytest.approx(90.0) and dados["pileCapPileFaceDist"] == pytest.approx(30.0)
     assert b[8] is None                                   # bloco não tem colarinho
     va = next(op for op in ops if op[0] == "viga" and op[2] == "VA1")
-    assert va[3:5] == (0, "VA1")                          # o TQS numera; VA1 vai como título
+    # PB.2b: número 0 parou o FXEXTME na rodada PB.2; vai o próximo número livre da planta, VA1 como título
+    assert va[3:5] == (1, "VA1")
 
 
 def test_montador_preenche_o_foundationdata_e_cria_a_fundacao():
@@ -159,9 +160,9 @@ def test_pilar_sobre_sapata_ou_bloco_nasce_na_fundacao():
 
 
 def test_bloco_de_tres_estacas_em_triangulo():
-    """Triângulo equilátero de lado 90 cm (s = 3d, ø30): estacas em (−45; −26), (45; −26) e (0; 52) cm. Na fila de
-    baixo o espaçamento em x é 90 (não 45, que seria a diferença entre abscissas de filas diferentes); em y não há
-    duas estacas na mesma coluna → 0. Não é malha retangular → aviso de conferir as posições (D-1117)."""
+    """Triângulo equilátero de lado 90 cm (s = 3d, ø30): estacas em (−45; −26), (45; −26) e (0; 52) cm. Não é malha
+    retangular → formato 1 do TQS (PB.2b: com o formato 0 e espaçamento 90 × 0 a rodada PB.2 pôs as 3 em linha) com
+    90 cm entre eixos nas duas direções e aviso de conferir as posições (D-1117)."""
     e = _edificio()
     b1 = e.pavimentos[0].blocos[0]
     h = 0.9 * math.sqrt(3) / 2
@@ -170,8 +171,12 @@ def test_bloco_de_tres_estacas_em_triangulo():
     b1.contorno = [(-0.80, -0.60), (0.80, -0.60), (0.80, 0.80), (-0.80, 0.80)]
     d = ida.pacote(e)
     b = d["plantas"][0]["fundacoes"][1]
-    assert b["espacamento"] == [pytest.approx(90.0), 0.0] and b["estacas"] == 3
-    assert any("bloco B1: estacas fora de malha retangular" in a for a in d["avisos"])
+    assert b["espacamento"] == [pytest.approx(90.0), pytest.approx(90.0)] and b["estacas"] == 3
+    assert b["formato"] == 1
+    dados = dict(next(op for op in mt.plano(d)[0] if op[0] == "fundacao" and op[2] == "B1")[9])
+    assert (dados["pileCapFormat"], dados["pileCapPiles"]) == (1, 3)
+    assert dados["pileCapPileXDist"] == dados["pileCapPileYDist"] == pytest.approx(90.0)
+    assert any("bloco B1: estacas fora de malha retangular" in a and "formato 1" in a for a in d["avisos"])
     # o centro das estacas é o do pilar (0; 0): sem aviso de excentricidade, inserido no pilar
     assert not [a for a in d["avisos"] if "bloco B1: centro dos pilares" in a]
     assert b["centro"] == [pytest.approx(500.0), pytest.approx(0.0)]

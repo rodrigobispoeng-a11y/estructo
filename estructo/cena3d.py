@@ -408,7 +408,8 @@ class Cena3D:
         """Recorta os encontros (VIS-09) e manda ao renderer só os prismas que mudaram. Com `elementos`, refaz só
         esses (edição); os exibidos dos outros ficam. Uma viga toda dentro de um pilar fica sem prisma exibido (o
         realce dela no 3D não aparece; caso raro)."""
-        recortados = recortar_encontros(self.prismas(), elementos)
+        # 05/12/2026: na tela, o sólido de recorte degenerado fica sem o recorte em 3D, e o resto do edifício aparece
+        recortados = recortar_encontros(self.prismas(), elementos, tolerante=True)
         if elementos is None:
             novos = {p.id: p for lista in recortados.values() for p in lista}
             for pid, p in self.exibidos.items():

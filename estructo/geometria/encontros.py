@@ -27,6 +27,7 @@ from estructo.geometria.solidos import Prisma, _anti_horario
 
 ESCALA = 1_000_000                     # m → µm (o Clipper trabalha com inteiros)
 TOL_Z = 1e-6                           # m: cotas iguais
+TOL_PONTA = 1e-4                       # m: pontas de dois trechos da mesma viga no mesmo nó (T.10)
 AREA_MINIMA = 1e-8                     # m²: pedaços menores que isso (resto numérico) somem
 PRIORIDADE = {"Pilar": 0, "Viga": 1, "Laje": 2}
 
@@ -197,12 +198,30 @@ def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
             for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
                 grade.setdefault((i, j), []).append(k)
     pares = {(a, b) for lista in grade.values() for a in lista for b in lista if a < b}
+    # T.10 (Eng. Rodrigo, 05/12/2026: «o trecho excedente ocorre em diversas vigas»): a ponta de um trecho que continua
+    # em linha reta no trecho seguinte da mesma viga (nó intermediário da polilinha, como o V17 do TQS no nó em que
+    # a V2 se apoia) não é ponta livre: ali o encontro é um T, e o canto em L esticava a viga que chega além da face
+    # de fora (toco de b/2 por trecho, b inteiro com os dois trechos)
+    pontas = {p.id: _pontas(p) for p in grupo}
+    por_elemento: dict[str, list[Prisma]] = {}
+    for p in grupo:
+        por_elemento.setdefault(p.elemento_id, []).append(p)
+    continua: set[tuple[str, int]] = set()
+    for irmaos in por_elemento.values():
+        for p in irmaos:
+            for k, (m, u) in enumerate(pontas[p.id]):
+                if any(o is not p and math.dist(m, m2) < TOL_PONTA and abs(u[0] * u2[1] - u[1] * u2[0]) < 0.1
+                       and u[0] * u2[0] + u[1] * u2[1] < 0 for o in irmaos for m2, u2 in pontas[o.id]):
+                    continua.add((p.id, k))
+    esticar: dict[str, dict[tuple, tuple]] = {}
     for a, b in sorted(pares):
         p, q = grupo[a], grupo[b]
         if not _caixas_tocam(caixas[p.id], caixas[q.id]) or not (p.z0 < q.z1 - TOL_Z and q.z0 < p.z1 - TOL_Z):
             continue
-        pp = [(m, u) for m, u in _pontas(p) if pg.ponto_no_poligono(m, q.contorno) != pg.FORA]
-        pq = [(m, u) for m, u in _pontas(q) if pg.ponto_no_poligono(m, p.contorno) != pg.FORA]
+        pp = [(m, u) for k, (m, u) in enumerate(pontas[p.id])
+              if (p.id, k) not in continua and pg.ponto_no_poligono(m, q.contorno) != pg.FORA]
+        pq = [(m, u) for k, (m, u) in enumerate(pontas[q.id])
+              if (q.id, k) not in continua and pg.ponto_no_poligono(m, p.contorno) != pg.FORA]
         if not pp or not pq:
             continue                              # T ou cruzamento: o recorte resolve
         (mp, up), (mq, uq) = pp[0], pq[0]
@@ -218,10 +237,19 @@ def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
                 continue
             alcance = max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro.contorno)
             if alcance > 0:
-                atual = trocar.get(x.id, x)
-                trocar[x.id] = _esticar(atual, m, u, alcance)
+                # a mesma ponta em dois cantos avança até a face mais longe, uma vez só (não soma)
+                chave = (round(m[0], 6), round(m[1], 6))
+                anterior = esticar.setdefault(x.id, {}).get(chave)
+                if anterior is None or alcance > anterior[2]:
+                    esticar[x.id][chave] = (m, u, alcance)
         if mesmo:
             cortar.setdefault(segundo.id, []).append(primeiro)
+    por_id = {p.id: p for p in grupo}
+    for pid, cantos in esticar.items():
+        atual = por_id[pid]
+        for m, u, alcance in cantos.values():
+            atual = _esticar(atual, m, u, alcance)
+        trocar[pid] = atual
     return tuple(trocar.items()), tuple((k, tuple(v)) for k, v in cortar.items())
 
 

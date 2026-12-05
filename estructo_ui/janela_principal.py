@@ -4572,6 +4572,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.raise_()
         janela.activateWindow()
 
+    def abrir_calculadora_protendida(self, elemento: str) -> None:
+        """W.10 (D-289): calculadora de viga ou de laje protendida isolada (seção, cabo e esforços na seção), sem projeto
+        aberto também; janela não modal, uma por elemento."""
+        from estructo_ui.janelas.calculadora_protendida import JanelaCalculadoraProtendida
+        janelas = self.__dict__.setdefault("_calculadoras_protendidas", {})
+        janela = janelas.get(elemento)
+        if janela is None:
+            janela = janelas[elemento] = vigiar_verificacao(JanelaCalculadoraProtendida(self, elemento))
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+
     def abrir_calculadora_pilar(self) -> None:
         """U.12e: calculadora de pilar isolado (lance retangular e uma combinação de ELU); janela não modal, uma só."""
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
@@ -5138,6 +5150,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("fundacoes.sapata_corrida", self.lancar_sapata_corrida)          # sapatas especiais 27/11
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
+        r.definir_acao("calculadora.viga_protendida", lambda: self.abrir_calculadora_protendida("viga"))  # W.10
+        r.definir_acao("calculadora.laje_protendida", lambda: self.abrir_calculadora_protendida("laje"))  # W.10
         r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e
         r.definir_acao("calculadora.secao_obliqua", self.abrir_secao_obliqua)          # U.12f1
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)

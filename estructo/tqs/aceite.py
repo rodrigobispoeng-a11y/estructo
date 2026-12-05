@@ -36,6 +36,8 @@ class Cobertura:
     dxf_ferros: int = 0
     reserva: int = 0
     sem: list[str] = field(default_factory=list)
+    # com armadura do TQS (DWG ou DXF em ferros) e sem detalhe depois do Detalhar: a armadura lida não se desenha
+    sem_detalhe: list[str] = field(default_factory=list)
 
     @property
     def fracao_reserva(self) -> float:
@@ -54,7 +56,17 @@ def _origem(elem) -> str:
 def cobertura(edificio) -> dict[str, Cobertura]:
     """{tipo: Cobertura} de pilares, vigas, blocos, sapatas e lajes. Laje conta por planta (o TQS desenha a armadura
     das lajes de uma planta em ARP/ARN, não por laje): só as plantas com laje entram."""
+    from estructo.tqs.trava import elemento_do_detalhe
     saida = {t: Cobertura(t) for t in TIPOS}
+    documentos = getattr(edificio, "documentos", None) or []
+    detalhados = set()
+    for doc in documentos:
+        try:
+            achado = elemento_do_detalhe(edificio, doc)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if achado is not None:
+            detalhados.add(id(achado[1]))
 
     def contar(tipo, elem, nome):
         c = saida[tipo]
@@ -64,6 +76,8 @@ def cobertura(edificio) -> dict[str, Cobertura]:
             c.sem.append(nome)
         else:
             setattr(c, o, getattr(c, o) + 1)
+            if o != "reserva" and documentos and id(elem) not in detalhados:
+                c.sem_detalhe.append(nome)
     for p in edificio.pilares:
         contar("pilar", p, p.nome)
     for pav in edificio.pavimentos:
@@ -257,16 +271,19 @@ def relatorio(nome: str, fp: list[FormaPlanta], cob: dict[str, Cobertura], pos: 
             L += ["", "</details>", ""]
     # 2. armaduras
     L += ["## 2. Armaduras", "", "### 2.1 Origem da armadura e fração na reserva, por tipo", "",
-          "| Tipo | Total | DWG nativo | DXF em ferros | Reserva (desenho) | Sem armadura do TQS | Fração na reserva |",
-          "|---|---|---|---|---|---|---|"]
+          "| Tipo | Total | DWG nativo | DXF em ferros | Reserva (desenho) | Sem armadura do TQS | Fração na reserva "
+          "| Lidos e sem detalhe |", "|---|---|---|---|---|---|---|---|"]
     for t in TIPOS:
         c = cob[t]
         if c.total:
             L.append(f"| {ROTULOS[t]} | {c.total} | {c.dwg} | {c.dxf_ferros} | {c.reserva} | {len(c.sem)} | "
-                     f"{_pct(c.fracao_reserva)} |")
+                     f"{_pct(c.fracao_reserva)} | {len(c.sem_detalhe)} |")
     for t in TIPOS:
         if cob[t].sem:
             L.append(f"\nSem armadura do TQS ({ROTULOS[t].lower()}): {', '.join(cob[t].sem)}.")
+        if cob[t].sem_detalhe:
+            L.append(f"\nArmadura do TQS lida e sem detalhe, não se desenha ({ROTULOS[t].lower()}): "
+                     f"{', '.join(cob[t].sem_detalhe)}.")
     n_pos = sum(p.posicoes for p in pos)
     n_div = sum(p.divergentes for p in pos)
     el_ok = sum(1 for p in pos if p.divergentes == 0)

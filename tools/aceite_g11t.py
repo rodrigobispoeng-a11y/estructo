@@ -37,6 +37,8 @@ ROTEIRO = (("TQS › Importar do TQS: escolher a pasta e OK na conferência das 
            ("Nova folha de fôrmas do pavimento (título, conteúdo, formato, OK)", 2),
            ("Nova folha de armação de vigas e Puxar os detalhes do pavimento", 3),
            ("Nova folha de armação de lajes e Puxar os detalhes do pavimento", 3),
+           ("Nova folha de armação de fundações e Puxar", 3),
+           ("Nova folha de armação de pilares e Puxar", 3),
            ("Emitir: escolher as folhas, DXF e PDF, OK e confirmar a armadura do TQS", 3))
 
 
@@ -85,7 +87,7 @@ def _folhas(edificio, pav) -> list:
     novas = [em.Folha(f"Fôrma {pav.nome}", "Formas", "A1", pav.id)]
     edificio.folhas.append(novas[0])
     grupos = (("Armação de vigas", "armadura_viga", pav.id), ("Armação de lajes", "armadura_laje", pav.id),
-              ("Armação de fundações", "armadura_fundacao", None))
+              ("Armação de fundações", "armadura_fundacao", None), ("Armação de pilares", "armadura_pilar", None))
     for conteudo, tipo, pav_id in grupos:
         ids = [d.id for d in edificio.documentos if d.tipo == tipo and (pav_id is None or d.pavimento_id == pav_id)]
         if not ids:

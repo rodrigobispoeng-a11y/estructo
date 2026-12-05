@@ -42,6 +42,16 @@ def test_cobertura_por_tipo():
     assert (p.total, p.dwg, p.dxf_ferros, p.reserva, p.sem) == (2, 0, 1, 0, ["P1"])
     assert p.fracao_reserva == 0.0
     assert cob["viga"].total == 0 and cob["laje"].total == 0     # sem vigas e sem lajes no edifício
+    assert s.sem_detalhe == [] and p.sem_detalhe == []            # sem detalhes gravados: nada a cobrar
+
+
+def test_lido_e_sem_detalhe():
+    # a S1 com a armadura do TQS e os detalhes gerados; tirando o detalhe da S1, ela fica «lida e sem detalhe»
+    e = _com_detalhes(TABELA_S1)
+    assert ac.cobertura(e)["sapata"].sem_detalhe == []
+    e.documentos = [d for d in e.documentos if d.nome.split(" ")[0] != "S1"]
+    assert e.documentos                                   # o da S12 fica
+    assert ac.cobertura(e)["sapata"].sem_detalhe == ["S1 (Fundacao)"]
 
 
 def test_posicoes_iguais_a_tabela():
@@ -88,7 +98,7 @@ def test_formas_e_relatorio():
     pos, sem = ac.posicoes(e)
     texto = ac.relatorio("Teste", fp, ac.cobertura(e), pos, sem, [], [], {"Tempo": "1 s"})
     assert "Total de diferenças de fôrma: **3**" in texto
-    assert "| Sapatas | 2 | 1 | 0 | 0 | 1 | 0,0 % |" in texto
+    assert "| Sapatas | 2 | 1 | 0 | 0 | 1 | 0,0 % | 0 |" in texto
     assert "1 elemento(s) com tabela: **1** sem divergência; 2 posições, **0** divergente(s)" in texto
     assert "- Tempo: 1 s" in texto
 

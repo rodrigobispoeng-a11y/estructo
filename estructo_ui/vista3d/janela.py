@@ -1029,6 +1029,7 @@ class JanelaVista3D(QWidget):
         # 01/12/2026: painel Detalhe BIM (escala, texto, fundo, sombra, travar vista, tags, cotas, títulos, salvar)
         from estructo_ui.vista3d.editor_detalhe_bim import EditorDetalheBIM
         self.editor_bim = EditorDetalheBIM(self)
+        v.modeloRecarregado.connect(self.editor_bim.atualizar_tags_vivas)   # tag viva no 3D (fila CD, 05/12/2026)
         self.adicionar_painel("detalhe_bim", "chamada_detalhe", "Detalhe BIM: escala, textos, fundo e sombra; trave a "
                               "vista e insira tags, cotas, título e descrição; salve no modelo", self.editor_bim)
         self.mostrar_propriedades(False)
@@ -1108,6 +1109,14 @@ class JanelaVista3D(QWidget):
     def ancora_da_tag(self, ident: str):
         """Ponto 3D da ponta da tag na peça `ident`; None = o ponto clicado."""
         return None
+
+    def vinculo_da_tag(self, ident: str) -> str:
+        """Tag viva (fila CD, 05/12/2026): o vínculo do elemento do sólido `ident`; "" = texto fixo."""
+        from estructo.desenho import tag_inteligente as ti
+        try:
+            return ti.vinculo_do_solido(getattr(self, "edificio", None), ident)
+        except Exception:  # noqa: BLE001 (a tag fica com o texto fixo)
+            return ""
 
     def pedir_texto(self, sugerido: str) -> str | None:
         """O texto da tag (descrição sugerida ou texto livre); os testes trocam por uma função."""

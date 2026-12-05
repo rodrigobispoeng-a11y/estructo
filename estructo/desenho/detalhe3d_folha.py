@@ -103,6 +103,7 @@ def documento_do_detalhe(jpeg: bytes, largura_px: int, altura_px: int, largura_m
         if a.get("texto"):
             t = _txt(a["texto"], *a["origem"], altura_texto_mm, NIVEL_ANOTACOES)
             t.anotacao.angulo = float(a.get("angulo", 0.0))
+            t.anotacao.vinculo = str(a.get("vinculo", "") or "")     # tag viva (fila CD, 05/12/2026)
             doc.objetos.append(t)
     # título 4 mm, sublinhado, 4 mm abaixo da imagem
     titulo = (titulo or f"DETALHE 3D - {nome}".strip(" -")).upper()

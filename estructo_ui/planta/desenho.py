@@ -173,6 +173,8 @@ class DesenhoPlantaMixin:
     def _figuras_do_pavimento(self) -> list:
         """Figuras da planta e, entre as lajes e as vigas, as cubetas das nervuradas e treliçadas (P.14)."""
         figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
+        # o título levado pelo grip na escala da vista (gravado em 1:50, vale N/50; fila CD de 05/12/2026)
+        figuras = [pl.figura_na_escala(f, self.escala_vista) for f in figuras]
         return figuras + pl.figuras_das_cubetas(self.edificio, self.pavimento_ativo)
 
     def redesenhar(self, figuras: list | None = None) -> None:

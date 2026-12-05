@@ -212,10 +212,19 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=
              "pavimentos": [nomes_pav[pv.id] for pv in sorted(getattr(edificio, "pavimentos", []),
                                                                key=lambda q: q.cota)] or list(nomes_pav.values()),
              "pecas": pecas, "fichas": fichas, "projeto": inf.projeto(edificio, projeto),
-             "aparencia": _aparencia(estilo), "camera": CAMERA, "barras": None}
+             "aparencia": _aparencia(estilo), "camera": CAMERA, "barras": None,
+             "medicao": _unidade_de_medicao()}
     if armaduras:
         dados["barras"], dados["_barras_ifc"] = _barras(edificio, cena, nomes, fichas, avisos)
     return dados
+
+
+def _unidade_de_medicao() -> dict:
+    """A unidade das medidas do Medir, a mesma da vista 3D (unidade de medição do projeto, cm por padrão, 27/11/2026)."""
+    from estructo import unidades as un
+    u = un.unidade_de_apresentacao("medicao")
+    return {"unidade": u, "casas": un.casas_de_apresentacao("medicao", un.CASAS_MEDICAO.get(u, 1)),
+            "fator": un.de_interna(1.0, "medicao", u)}
 
 
 def _aparencia(estilo: EstiloVisualizacao) -> dict:

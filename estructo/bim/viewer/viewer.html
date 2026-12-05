@@ -46,7 +46,8 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 .eixo .rot{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
 .valor{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13.5px;text-align:right}
 .medida{display:flex;justify-content:space-between;align-items:baseline;padding:8px 10px;border:1px solid var(--linha);border-radius:10px;margin:6px 0}
-.medida b{font-size:18px}.medida small{color:var(--sub)}
+.medida b{font-size:16px}.medida small{color:var(--sub)}
+.modos{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0 6px}.modos button{padding:9px 6px;border:1px solid var(--linha);border-radius:10px;background:#fff;cursor:pointer;font-weight:600;color:var(--txt)}.modos button.on{background:#EC00B6;border-color:#EC00B6;color:#fff}
 .vistas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .vistas button{padding:12px 4px;border:1px solid var(--linha);border-radius:10px;background:#fff;cursor:pointer}
 .vistas button:hover{border-color:var(--petroleo);color:var(--petroleo2)}
@@ -125,7 +126,7 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
  <hr>
  <button data-p="p-camadas" title="Mostrar ou esconder pavimentos e tipos de elemento"><svg class="ic"><use href="#i-camadas"/></svg>Camadas</button>
  <button data-p="p-corte" title="Cortar o modelo com uma caixa"><svg class="ic"><use href="#i-corte"/></svg>Corte</button>
- <button data-p="p-medir" id="t-medir" title="Medir a distância entre dois pontos"><svg class="ic"><use href="#i-regua"/></svg>Medir</button>
+ <button data-p="p-medir" id="t-medir" title="Medir distância, ponto, ângulo e inclinação"><svg class="ic"><use href="#i-regua"/></svg>Medir</button>
  <button data-p="p-aparencia" title="Transparência, cores e armaduras"><svg class="ic"><use href="#i-paleta"/></svg>Aparência</button>
  <hr>
  <button data-p="p-ajuda" title="Como usar"><svg class="ic"><use href="#i-ajuda"/></svg>Ajuda</button>
@@ -139,7 +140,9 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
  <div class="linha"><label><input id="cheia" type="checkbox" checked> Mostrar a seção cortada cheia</label></div>
  <div class="linha"><label for="corsecao">Cor da seção cortada</label><input id="corsecao" type="color" value="#000000" title="Cor da seção cortada (RGB)"></div>
  <div class="botoes"><button class="botao" id="semcorte">Tirar o corte</button></div></div>
-<div class="painel" id="p-medir"><h3>Medir</h3><p class="ajuda">Toque em dois pontos do modelo. O ponto «gruda» nos cantos dos elementos.</p>
+<div class="painel" id="p-medir"><h3>Medir</h3><p class="ajuda" id="ajudamed"></p>
+ <div class="modos"><button data-m="Distância" class="on">Distância</button><button data-m="Ponto único">Ponto</button><button data-m="Ângulo">Ângulo</button><button data-m="Inclinação">Inclinação</button></div>
+ <p class="ajuda" style="font-size:12.5px">Gruda no canto mais perto (até 10 pixels). Com <b>Shift</b>, o ponto clicado, livre. <b>Esc</b> recomeça.</p>
  <div id="medidas"></div><div class="botoes"><button class="botao" id="limpamed">Apagar medidas</button></div></div>
 <div class="painel" id="p-aparencia"><h3>Aparência</h3>
  <h4>Transparência da estrutura</h4><input id="opac" type="range" min="10" max="100" value="100"><div class="valor" id="opacv">opaca</div>
@@ -383,30 +386,76 @@ function raio(x,y){const{s,u,E}=MAT||matriz(),t=Math.tan(CAM.campo/2*rad),asp=cv
  const d=[0,1,2].map(i=>f[i]+nx*s[i]+ny*u[i]),l=Math.hypot(...d);return{o:E,d:d.map(v=>v/l)};}
 function projetar(P){const M=MAT.M,x=P[0],y=P[1],z=P[2],w=M[3]*x+M[7]*y+M[11]*z+M[15];if(w<=0)return null;
  return[((M[0]*x+M[4]*y+M[8]*z+M[12])/w+1)/2*cv.clientWidth,(1-(M[1]*x+M[5]*y+M[9]*z+M[13])/w)/2*cv.clientHeight];}
-function pontoNaPeca(p,x,y){const{o,d}=raio(x,y),v=p.v,ix=p.ix;let melhor=1e18;
+function pontoNaPeca(p,x,y,livre){const{o,d}=raio(x,y),v=p.v,ix=p.ix;let melhor=1e18,N=null;
  for(let t=0;t<ix.length;t+=3){const a=ix[t]*3,b=ix[t+1]*3,c=ix[t+2]*3;
   const e1=[v[b]-v[a],v[b+1]-v[a+1],v[b+2]-v[a+2]],e2=[v[c]-v[a],v[c+1]-v[a+1],v[c+2]-v[a+2]];
   const pv=[d[1]*e2[2]-d[2]*e2[1],d[2]*e2[0]-d[0]*e2[2],d[0]*e2[1]-d[1]*e2[0]],det=e1[0]*pv[0]+e1[1]*pv[1]+e1[2]*pv[2];if(Math.abs(det)<1e-12)continue;
   const tv=[o[0]-v[a],o[1]-v[a+1],o[2]-v[a+2]],uu=(tv[0]*pv[0]+tv[1]*pv[1]+tv[2]*pv[2])/det;if(uu<0||uu>1)continue;
   const q=[tv[1]*e1[2]-tv[2]*e1[1],tv[2]*e1[0]-tv[0]*e1[2],tv[0]*e1[1]-tv[1]*e1[0]],vv=(d[0]*q[0]+d[1]*q[1]+d[2]*q[2])/det;if(vv<0||uu+vv>1)continue;
   const dist=(e2[0]*q[0]+e2[1]*q[1]+e2[2]*q[2])/det,P=o.map((c,i)=>c+d[i]*dist);
-  if(dist>0&&dist<melhor&&P.every((c,i)=>c>=caixa.lo[i]-1e-6&&c<=caixa.hi[i]+1e-6))melhor=dist;}
+  if(dist>0&&dist<melhor&&P.every((c,i)=>c>=caixa.lo[i]-1e-6&&c<=caixa.hi[i]+1e-6)){melhor=dist;
+   const n=[e1[1]*e2[2]-e1[2]*e2[1],e1[2]*e2[0]-e1[0]*e2[2],e1[0]*e2[1]-e1[1]*e2[0]],ln=Math.hypot(...n)||1;N=n.map(c=>c/ln);}}
  if(melhor>=1e18)return null;let P=o.map((c,i)=>c+d[i]*melhor),canto=false;
- let mp=14;for(let i=0;i<v.length;i+=3){const q=projetar([v[i],v[i+1],v[i+2]]);if(!q)continue;const dd=Math.hypot(q[0]-x,q[1]-y);if(dd<mp){mp=dd;P=[v[i],v[i+1],v[i+2]];canto=true;}}
- return{P,canto};}
-// ---------------------------------------------------------------- medidas (desenhadas por cima do 3D)
-const medidas=[];let pontoA=null,cursorPt=null;
+ if(livre)return{P,N,canto,tipo:"face"};
+ let mp=10;for(let i=0;i<v.length;i+=3){const q=projetar([v[i],v[i+1],v[i+2]]);if(!q)continue;const dd=Math.hypot(q[0]-x,q[1]-y);if(dd<mp){mp=dd;P=[v[i],v[i+1],v[i+2]];canto=true;}}
+ return{P,N,canto,tipo:canto?"vertice":"face"};}
+// ---------------------------------------------------------------- medidas: as mesmas da vista 3D (estructo/geometria/medicao3d.py)
+// Distância (J.21): vértice → vértice, livre; vértice → face, o pé da perpendicular; face → face, ao longo do eixo global
+// mais próximo da normal da outra face (até 30°, D-84); Shift, o ponto clicado. Ponto único, Ângulo e Inclinação.
+// Projeção no plano e interseção reta–plano: O'Rourke, Computational Geometry in C, 2ª ed., 7.2.
+const UMED=D.medicao||{unidade:"cm",casas:1,fator:100},COR_MED="#EC00B6",PONTOS={"Distância":2,"Ponto único":1,"Ângulo":3,"Inclinação":2};
+const AJUDA={"Distância":"Dois toques. Numa face, vale a perpendicular a ela; entre duas faces, a medida ao longo do eixo X, Y ou Z.",
+ "Ponto único":"Um toque: as coordenadas X, Y e Z do ponto.","Ângulo":"Três toques: o vértice e um ponto em cada lado.",
+ "Inclinação":"Dois toques: a diferença de altura sobre a distância horizontal, em % e em graus."};
+const medidas=[];let modoMed="Distância",pts=[],tipo1=null,cursorPt=null;
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+ cruz=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],norma=a=>Math.hypot(a[0],a[1],a[2]);
+function peNoPlano(p,a,n){const t=dot(sub(p,a),n)/dot(n,n);return[p[0]-t*n[0],p[1]-t*n[1],p[2]-t*n[2]];}
+function eixoDaNormal(n){const ln=norma(n);if(ln<1e-12)return null;const c=n.map(Math.abs),k=c[0]>=c[1]&&c[0]>=c[2]?0:(c[1]>=c[2]?1:2);
+ return c[k]/ln>=Math.cos(30*rad)-1e-12?k:null;}
+function segundoPonto(p1,t1,r,livre){const P=r.P,N=r.N;
+ if(livre||!N||norma(N)<1e-12)return{P,como:"livre"};if(r.tipo==="vertice")return{P,como:"vertice"};
+ if(t1==="face"){const k=eixoDaNormal(N);if(k!==null&&Math.abs(N[k])>1e-12){const q=p1.slice();q[k]=p1[k]+dot(sub(P,p1),N)/N[k];return{P:q,como:"ortogonal "+"XYZ"[k]};}}
+ return{P:peNoPlano(p1,P,N),como:"perpendicular"};}
+const fmt=(v,c)=>v.toFixed(c).replace(".",","),comp=m=>fmt(m*UMED.fator,UMED.casas)+" "+UMED.unidade;
+function textoDe(m){const p=m.pontos;
+ if(m.modo==="Distância"){const d=norma(sub(p[1],p[0]));return comp(d)+(m.como.startsWith("ortogonal")?` (eixo ${m.como.slice(-1)})`:m.como==="perpendicular"?" (perp.)":"");}
+ if(m.modo==="Ponto único")return`X ${comp(p[0][0])} | Y ${comp(p[0][1])} | Z ${comp(p[0][2])}`;
+ if(m.modo==="Ângulo"){const u=sub(p[1],p[0]),w=sub(p[2],p[0]);return fmt(Math.atan2(norma(cruz(u,w)),dot(u,w))/rad,2)+"°";}
+ const h=Math.hypot(p[1][0]-p[0][0],p[1][1]-p[0][1]),dz=p[1][2]-p[0][2];if(h<1e-9)return"vertical";
+ return`${fmt(100*dz/h,1)} % (${fmt(Math.atan2(dz,h)/rad,1)}°)`;}
+function posTexto(m){const p=m.pontos;return m.modo==="Ponto único"||m.modo==="Ângulo"?p[0]:p[0].map((c,i)=>(c+p[1][i])/2);}
+function rotulo(texto,P,cheio,esq){const q=projetar(P);if(!q)return;ctx.font="700 13px Segoe UI,system-ui,sans-serif";
+ const w=ctx.measureText(texto).width+16,x=esq?q[0]+12:q[0]-w/2,y=q[1]-12;ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,24,6):ctx.rect(x,y,w,24);
+ ctx.fillStyle=cheio?COR_MED:"#fff";ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=COR_MED;ctx.stroke();
+ ctx.fillStyle=cheio?"#fff":COR_MED;ctx.textAlign="left";ctx.textBaseline="middle";ctx.fillText(texto,x+8,y+12.5);}
 function sobrepor(){const r=window.devicePixelRatio||1;ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,ov.width,ov.height);if(!MAT)return;
- const marca=(P,cor)=>{const q=projetar(P);if(!q)return;ctx.beginPath();ctx.arc(q[0],q[1],5.5,0,7);ctx.fillStyle=cor;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="#fff";ctx.stroke();};
- medidas.forEach(m=>{const a=projetar(m.a),b=projetar(m.b);if(!a||!b)return;ctx.lineWidth=3;ctx.strokeStyle="#1E7F78";ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
-  marca(m.a,"#1E7F78");marca(m.b,"#1E7F78");const t=`${num(m.d)} m`,mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;ctx.font="600 15px Segoe UI,system-ui,sans-serif";
-  const w=ctx.measureText(t).width+18;ctx.fillStyle="#fff";ctx.beginPath();ctx.roundRect?ctx.roundRect(mx-w/2,my-15,w,28,14):ctx.rect(mx-w/2,my-15,w,28);ctx.fill();ctx.strokeStyle="#1E7F78";ctx.lineWidth=1.5;ctx.stroke();
-  ctx.fillStyle="#122E4E";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(t,mx,my);});
- if(pontoA)marca(pontoA,"#E07A1F");if(modoMedir&&cursorPt)marca(cursorPt.P,cursorPt.canto?"#FDCB14":"#ffffff");}
-function listarMedidas(){$("#medidas").innerHTML=medidas.length?medidas.map((m,i)=>`<div class="medida"><span><b>${num(m.d)} m</b><br><small>na horizontal ${num(Math.hypot(m.b[0]-m.a[0],m.b[1]-m.a[1]))} m · na vertical ${num(Math.abs(m.b[2]-m.a[2]))} m</small></span><small>#${i+1}</small></div>`).join(""):'<p class="ajuda" style="margin:0">Nenhuma medida ainda.</p>';}
-listarMedidas();escreverCaixa();$("#limpamed").onclick=()=>{medidas.length=0;pontoA=null;listarMedidas();desenhar();};
-function medirEm(x,y){const k=idNoPixel(x,y);desenhar();if(k<0||k>=pecas.length)return;const r=pontoNaPeca(pecas[k],x,y);if(!r)return;
- if(!pontoA){pontoA=r.P;}else{medidas.push({a:pontoA,b:r.P,d:Math.hypot(r.P[0]-pontoA[0],r.P[1]-pontoA[1],r.P[2]-pontoA[2])});pontoA=null;listarMedidas();}desenhar();}
+ const marca=(P,cor)=>{const q=projetar(P);if(!q)return;ctx.beginPath();ctx.arc(q[0],q[1],4.5,0,7);ctx.fillStyle=cor;ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle="#fff";ctx.stroke();};
+ const linha=(A,B,tracejada)=>{const a=projetar(A),b=projetar(B);if(!a||!b)return;ctx.lineWidth=2;ctx.strokeStyle=COR_MED;ctx.setLineDash(tracejada?[6,4]:[]);
+  ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();ctx.setLineDash([]);};
+ medidas.forEach(m=>{const p=m.pontos;p.forEach(P=>marca(P,COR_MED));
+  if(m.modo==="Distância"||m.modo==="Inclinação")linha(p[0],p[1]);
+  else if(m.modo==="Ângulo"){linha(p[0],p[1]);linha(p[0],p[2]);const ua=sub(p[1],p[0]),ub=sub(p[2],p[0]),ra=.3*Math.min(norma(ua),norma(ub));
+   const a=ua.map(c=>c/norma(ua)),b=ub.map(c=>c/norma(ub));let ant=null;for(let t=0;t<=16;t++){const w=a.map((c,i)=>c*(1-t/16)+b[i]*t/16),lw=Math.max(norma(w),1e-9),Q=p[0].map((c,i)=>c+ra*w[i]/lw);if(ant)linha(ant,Q);ant=Q;}}
+  rotulo(textoDe(m),posTexto(m),true,m.modo==="Ponto único");});
+ pts.forEach(P=>marca(P,COR_MED));
+ if(modoMedir&&cursorPt){marca(cursorPt.P,cursorPt.como==="vertice"?"#FDCB14":"#fff");
+  if(pts.length){const ult=pts[pts.length-1];linha(ult,cursorPt.P,true);
+   if(pts.length+1===PONTOS[modoMed]){const m={modo:modoMed,pontos:[...pts,cursorPt.P],como:cursorPt.como};rotulo(textoDe(m),posTexto(m),false,false);}}}}
+function listarMedidas(){$("#ajudamed").textContent=AJUDA[modoMed];
+ $("#medidas").innerHTML=medidas.length?medidas.map((m,i)=>{let extra="";if(m.modo==="Distância"){const d=sub(m.pontos[1],m.pontos[0]);extra=`<br><small>ΔX ${comp(Math.abs(d[0]))} · ΔY ${comp(Math.abs(d[1]))} · ΔZ ${comp(Math.abs(d[2]))}</small>`;}
+  return`<div class="medida"><span><small>${m.modo}</small><br><b>${textoDe(m)}</b>${extra}</span><small>#${i+1}</small></div>`;}).join(""):'<p class="ajuda" style="margin:0">Nenhuma medida ainda.</p>';}
+$$(".modos button").forEach(b=>b.onclick=()=>{modoMed=b.dataset.m;pts=[];tipo1=null;$$(".modos button").forEach(o=>o.classList.toggle("on",o===b));listarMedidas();desenhar();});
+listarMedidas();escreverCaixa();$("#limpamed").onclick=()=>{medidas.length=0;pts=[];tipo1=null;listarMedidas();desenhar();};
+function capturar(x,y,livre){const k=idNoPixel(x,y);if(k<0||k>=pecas.length)return null;const r=pontoNaPeca(pecas[k],x,y,livre);if(!r)return null;
+ if(modoMed==="Distância"&&pts.length===1){const s2=segundoPonto(pts[0],tipo1,r,livre);return{P:s2.P,como:s2.como};}
+ return{P:r.P,como:livre?"livre":r.tipo,tipo:livre?"livre":r.tipo};}
+function medirEm(x,y,livre){const c=capturar(x,y,livre);desenhar();if(!c)return;
+ if(!pts.length)tipo1=c.tipo;pts.push(c.P);
+ if(pts.length===PONTOS[modoMed]){const m={modo:modoMed,pontos:pts.slice(),como:c.como};
+  if(!(modoMed==="Ângulo"&&(norma(sub(m.pontos[1],m.pontos[0]))<1e-12||norma(sub(m.pontos[2],m.pontos[0]))<1e-12))){medidas.push(m);listarMedidas();}
+  pts=[];tipo1=null;}
+ cursorPt=null;desenhar();}
 // ---------------------------------------------------------------- ficha do elemento
 const CORES_PINTAR=[[.84,.29,.25],[.96,.6,.16],[.98,.82,.25],[.27,.66,.4],[.24,.5,.85],[.55,.38,.78]];
 CORES_PINTAR.forEach(c=>{const b=document.createElement("button");b.className="chip";b.style.background=hex(c);b.title="Pintar este elemento";b.onclick=()=>{mesmoElemento().forEach(p=>p.pintura=c);desenhar();};$("#fcores").appendChild(b);});
@@ -435,7 +484,7 @@ let arr=null,mov=0;const toques=new Map();
 cv.oncontextmenu=e=>e.preventDefault();
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);toques.set(e.pointerId,[e.clientX,e.clientY]);arr={x:e.clientX,y:e.clientY,pan:e.button===2||e.button===1||e.shiftKey};mov=0;$("#dica").style.opacity=0;};
 cv.onpointermove=e=>{const rc=cv.getBoundingClientRect();
- if(!arr){if(modoMedir){const x=e.clientX-rc.left,y=e.clientY-rc.top;clearTimeout(cv._t);cv._t=setTimeout(()=>{const k=idNoPixel(x,y);cursorPt=k>=0&&k<pecas.length?pontoNaPeca(pecas[k],x,y):null;desenhar();},40);}return;}
+ if(!arr){if(modoMedir){const x=e.clientX-rc.left,y=e.clientY-rc.top;clearTimeout(cv._t);cv._t=setTimeout(()=>{cursorPt=capturar(x,y,e.shiftKey);desenhar();},40);}return;}
  const ant=toques.get(e.pointerId);toques.set(e.pointerId,[e.clientX,e.clientY]);
  if(toques.size===2&&ant){const ps=[...toques.values()];const d1=Math.hypot(ps[0][0]-ps[1][0],ps[0][1]-ps[1][1]);
   const outro=[...toques.entries()].find(([k])=>k!==e.pointerId)[1];const d0=Math.hypot(ant[0]-outro[0],ant[1]-outro[1]);if(d0>0&&d1>0)cam.dist*=d0/d1;
@@ -444,10 +493,10 @@ cv.onpointermove=e=>{const rc=cv.getBoundingClientRect();
  if(arr.pan){const{s,u}=matriz(),k=cam.dist*2*Math.tan(CAM.campo/2*rad)/cv.clientHeight;for(let i=0;i<3;i++)cam.alvo[i]+=(-dx*s[i]+dy*u[i])*k;}
  else{cam.az-=dx*.4;cam.el=Math.max(-89.9,Math.min(89.9,cam.el+dy*.4));}desenhar();};
 cv.onpointerup=e=>{toques.delete(e.pointerId);const rc=cv.getBoundingClientRect();
- if(arr&&mov<5&&toques.size===0){const x=e.clientX-rc.left,y=e.clientY-rc.top;if(modoMedir)medirEm(x,y);else escolher(x,y);}if(!toques.size)arr=null;};
+ if(arr&&mov<5&&toques.size===0){const x=e.clientX-rc.left,y=e.clientY-rc.top;if(modoMedir)medirEm(x,y,e.shiftKey);else escolher(x,y);}if(!toques.size)arr=null;};
 cv.onwheel=e=>{e.preventDefault();cam.dist*=Math.exp(e.deltaY*.0012);desenhar();};
 cv.ondblclick=e=>{const rc=cv.getBoundingClientRect();if(idNoPixel(e.clientX-rc.left,e.clientY-rc.top)<0)irPara("axon");else desenhar();};
-addEventListener("keydown",e=>{if(e.key==="Escape"){pontoA=null;sel=-1;mostrarFicha(-1);desenhar();}});
+addEventListener("keydown",e=>{if(e.key==="Escape"){pts=[];tipo1=null;cursorPt=null;sel=-1;mostrarFicha(-1);desenhar();}});
 setTimeout(()=>$("#dica").style.opacity=0,7000);
 addEventListener("resize",desenhar);desenhar();
 </script></body></html>

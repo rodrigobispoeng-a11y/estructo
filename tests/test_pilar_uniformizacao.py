@@ -168,8 +168,11 @@ def test_modelo_de_dois_lances_com_a_regra():
     es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
     es += [EsforcoPilar(p.id, tipo.id, est, cota, "C1", N=600.0, Mx=120.0) for est, cota in (("base", 3.0),
                                                                                           ("topo", 6.0))]
-    sem = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(lance_superior_nao_excede=False, porcentagem_lances=0.0))
-    com = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0))
+    # D-1080: o caso foi montado com a curvatura aproximada (com a rigidez κ o lance de cima não pede mais barras)
+    from estructo.pilares.obliqua import METODO_CURVATURA
+    sem = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(lance_superior_nao_excede=False, porcentagem_lances=0.0,
+                                                            metodo_segunda_ordem=METODO_CURVATURA))
+    com = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0, metodo_segunda_ordem=METODO_CURVATURA))
     cima, baixo_sem, baixo = (sem[(p.id, tipo.id)].escolha.arranjo, sem[(p.id, fund.id)].escolha.arranjo,
                               com[(p.id, fund.id)].escolha.arranjo)
     assert baixo_sem.area * 1e4 == pytest.approx(4.71, abs=0.01)          # 6 φ 10 (4 φ 10 = 3,14 < 4,0)

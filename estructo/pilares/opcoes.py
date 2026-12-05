@@ -14,6 +14,11 @@ from estructo.pilares.esbeltez import (
     CASO_D_MAIOR_EXTREMO,
     M1D_MIN_COEF,
 )
+from estructo.pilares.obliqua import METODO_CURVATURA, METODO_KAPPA_ITERATIVO
+
+# D-1080: texto do critério `pilares_segunda_ordem_metodo` → método do pilar-padrão (`obliqua.METODOS`)
+METODOS_SEGUNDA_ORDEM = {"Rigidez κ aproximada (15.8.3.3.3)": METODO_KAPPA_ITERATIVO,
+                         "Curvatura aproximada (15.8.3.3.2)": METODO_CURVATURA}
 
 NORMA_PADRAO = "NBR 6118:2023 + Emenda 2026"
 
@@ -38,6 +43,8 @@ class OpcoesPilar:
     uniformizar_lances: bool = True          # PG.13: desligado, sem a uniformização (estudo rápido)
     circular_curvatura: bool = False         # PG.14: 2ª ordem do circular pela curvatura aproximada (D-981)
     envoltoria_octogono: bool = True         # PG.19: envoltória mínima pelo octógono circunscrito (D-982; padrão desde 29/11)
+    # D-1080 (05/12/2026): 2ª ordem local do retangular pelo pilar-padrão com rigidez κ aproximada, como o TQS
+    metodo_segunda_ordem: str = METODO_KAPPA_ITERATIVO
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -100,4 +107,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         mesma_distribuicao_lances=v("pilares_mesma_distribuicao_lances"),
         uniformizar_lances=v("pilares_uniformizar_lances"),
         circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral",
-        envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos")
+        envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",
+        metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")])

@@ -69,7 +69,11 @@ def _cm(v: float) -> int:
 
 def posicoes(doc, elemento: str = "") -> list[fe.Posicao]:
     """Uma `ferros.Posicao` por marca, na ordem das marcas. Na marca com ferros diferentes (D-146), a linha é a do
-    ferro de maior massa por barra, com a quantidade da marca toda."""
+    ferro de maior massa por barra, com a quantidade da marca toda. O desenho de reserva do TQS (T.8, sem ferros)
+    dá as posições declaradas na tabela de ferros do DXF."""
+    from estructo.tqs.reserva_dxf import e_reserva, posicoes_declaradas
+    if e_reserva(doc):
+        return posicoes_declaradas(doc, elemento)
     por_marca: dict[int, list] = {}
     for _, f in _ferros(doc):
         por_marca.setdefault(f.marca, []).append(f)
@@ -97,7 +101,16 @@ def resumo(doc, elemento: str = "", perdas: float = fe.PERDAS_PADRAO, vezes: int
     linhas = [fe.Posicao(elemento=f"{elemento}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
                          quantidade=fdz.quantidade_total(f) * vezes, comprimento_cm=_comprimento_cm(f))
               for k, (_, f) in enumerate(_ferros(doc))]
+    linhas += _declaradas(doc, elemento, vezes)
     return fe.resumo_aco(linhas, perdas)
+
+
+def _declaradas(doc, prefixo: str, vezes: int = 1) -> list:
+    """T.8: as posições declaradas na tabela do DXF do TQS (desenho de reserva, sem ferros), para o resumo."""
+    from dataclasses import replace
+    from estructo.tqs.reserva_dxf import posicoes_declaradas
+    return [replace(p, elemento=f"{prefixo}#d{p.marca}", marca=1, quantidade=p.quantidade * vezes)
+            for p in posicoes_declaradas(doc)]
 
 
 def conferir(doc) -> list[Aviso]:

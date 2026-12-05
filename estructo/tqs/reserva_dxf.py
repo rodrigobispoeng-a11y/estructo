@@ -1,0 +1,465 @@
+"""T.5/T.8: reserva para o elemento importado do TQS sem DWG nativo: armadura lida do DXF. Sem Qt.
+
+Fase T (ROADMAP T.5 e T.8, PLANEJAMENTO 13.8). Ordem das fontes da armadura importada:
+1. o DWG nativo do TQS com o «Ferro Inteligente» (T.5N, `armadura_*`): sempre que existe, é ele;
+2. o DXF (`dxf_ferros`), só para o elemento que ficou sem DWG nativo. Todo DXF da pasta do edifício que não é de
+   fôrma é lido e indexado pelos títulos dos elementos (``S1``, ``B10=B4=B21``, ``P39 Lances 1 - 5``).
+
+O que a reserva faz com o elemento achado no DXF:
+- sapata conferida (as posições batem com a tabela de ferros desenhada e as duas malhas de baixo estão ligadas às
+  barras rebatidas, com reta, pernas e direção): vira `armadura_tqs` no formato do DWG nativo e segue o caminho da
+  T.5N3e (ferro inteligente, «promovida»). Conferido no edifício de conferência: as 20 posições das 10 sapatas da
+  prancha 003 dão as mesmas que o DWG nativo e a tabela `_TB.LST` do TQS;
+- os demais (vigas, pilares, blocos, e a sapata que não confere): `desenho_tqs`, a reserva como desenho (T.8): o
+  desenho do elemento no DXF levado às camadas do Estructo, sem ferro inteligente; no Detalhar ele entra no lugar do
+  detalhe calculado (`aplicar_reservas`), e o aço da folha sai da tabela de ferros desenhada no DXF (o declarado pelo
+  TQS; `posicoes_declaradas`). Sem marca de origem na prancha (Eng. Rodrigo, 05/12/2026: «Não insira a marca TQS»):
+  a origem e as pendências vão à Central de avisos (TQS-DXF) e ao memorial.
+- `promover` relê o DXF (depois de corrigido) e converte em ferros o que o leitor sabe converter (hoje, a sapata).
+
+Hipóteses (D-1016, conservadoras): elemento de título com «+» (um bloco com dois nomes) e grupo de iguais («=») levam
+o mesmo desenho para cada nome; a quantidade da tabela do grupo é dividida pelos elementos do grupo; título que não
+casa com nenhum elemento do modelo fica de fora, com aviso.
+"""
+from __future__ import annotations
+
+import copy
+import re
+from pathlib import Path
+
+from estructo.tqs import dxf_ferros as df
+
+ORIGEM = "TQS"
+APLICACAO = "reserva_tqs"            # o tipo da aplicação do documento de reserva (fica fora do cálculo), com o tipo do
+#                                      elemento («reserva_tqs_sapata»): blocos e sapatas dividem o tipo de documento
+
+
+def aplicacao_da_reserva(tipo: str) -> str:
+    return f"{APLICACAO}_{tipo}"
+CODIGO_AVISO = "TQS-DXF"
+# tipo do elemento → (tipo do documento, aplicação do detalhe calculado, tipo do Detalhar)
+TIPOS = {"pilar": ("armadura_pilar", ("pilar", "pilar_lance"), "pilares"),
+         "viga": ("armadura_viga", ("viga",), "vigas"),
+         "bloco": ("armadura_fundacao", ("bloco",), "blocos"),
+         "sapata": ("armadura_fundacao", ("sapata",), "sapatas")}
+ALTURA_TITULO_MM = 4.0               # a do título dos detalhes nativos (sapata S2: 4,0 mm)
+_FORMA = re.compile(r"^(FOR|ARQ|PLA-FOR|.*-PLA-FOR-)", re.IGNORECASE)     # plantas de fôrma: não têm armadura de elemento
+
+
+# --- arquivos e índice ---------------------------------------------------------------------------------------------
+def dxfs_da_pasta(pasta: str | Path) -> list[Path]:
+    """Os DXFs da pasta do edifício (e subpastas) que podem ter desenho de armadura (fora as plantas de fôrma)."""
+    pasta = Path(pasta)
+    if not pasta.is_dir():
+        return []
+    return sorted(p for p in pasta.rglob("*") if p.is_file() and p.suffix.upper() == ".DXF"
+                  and not _FORMA.match(p.stem))
+
+
+def indice(arquivos) -> tuple[dict[str, list[tuple]], list[str]]:
+    """{nome do elemento: [(caminho, leitura, região, desenho)]} de todos os DXFs, e os avisos dos ilegíveis."""
+    saida: dict[str, list[tuple]] = {}
+    avisos = []
+    for arq in arquivos:
+        try:
+            des, leituras, regs = df.ler_elementos(arq)
+        except df.ErroDXFTQS as erro:
+            avisos.append(f"{Path(arq).name}: {erro}")
+            continue
+        except Exception as erro:                       # DXF fora do padrão: não derruba a importação
+            avisos.append(f"{Path(arq).name}: não lido ({type(erro).__name__}: {erro})")
+            continue
+        por_titulo = {r.titulo: r for r in regs}
+        for lei in leituras:
+            reg = por_titulo.get(lei.titulo)
+            if lei.posicoes:
+                saida.setdefault(lei.nome, []).append((Path(arq), lei, reg, des))
+    return saida, avisos
+
+
+def _escolher(achados: list[tuple]) -> tuple | None:
+    """O melhor desenho do elemento entre os DXFs: conferido, depois mais posições ligadas, depois o primeiro."""
+    if not achados:
+        return None
+    return max(achados, key=lambda a: (a[1].conferido, sum(p.confianca == "alta" for p in a[1].posicoes),
+                                       -achados.index(a)))
+
+
+# --- sapata promovida (ferro inteligente) ----------------------------------------------------------------------------
+def dados_da_sapata(lei: df.LeituraElemento) -> dict | None:
+    """As posições da sapata no formato do DWG nativo (`armadura_blocos.dados_do_bloco`), ou None quando não dá para
+    converter: sem conferência com a tabela, sem a barra rebatida ligada de cada posição, ou sem as duas malhas de
+    baixo (uma por direção). A direção da faixa de distribuição é a perpendicular à do reto (`armadura_sapatas.direcao`)."""
+    if not lei.barras_ligadas:
+        return None
+    baixo = {p.direcao for p in lei.posicoes if p.superior is False and p.direcao}
+    if baixo != {"x", "y"}:
+        return None
+    ferros = []
+    for p in lei.posicoes:
+        faixa = [0.0, 0.0, 0.0, 1.0] if p.direcao == "x" else [0.0, 0.0, 1.0, 0.0]
+        ferros.append({"n": p.marca, "tipo": "reto", "codigo": 0, "qtd": int(p.quantidade), "mult": 1,
+                       "phi": float(p.bitola), "reto": float(p.reto), "dobra_ini": float(p.dobra_inicio),
+                       "dobra_fim": float(p.dobra_fim), "superior": bool(p.superior), "b": None, "h": None,
+                       "cobrimento": None, "esp": p.espacamento, "variaveis": [], "poligono": [], "faixas": [faixa]})
+    return {"origem": ORIGEM, "arquivo": lei.arquivo, "titulo": lei.titulo, "leitor": "dxf", "ferros": ferros,
+            "avisos": []}             # o mesmo detalhe que o DWG nativo daria (a origem DXF fica em «leitor»)
+
+
+# --- reserva como desenho (T.8) --------------------------------------------------------------------------------------
+def _nivel(camada: str, camadas_barras) -> int:
+    c = camada.upper()
+    if camada in camadas_barras:
+        return df.NIVEL_BARRA
+    if c in df.NIVEL_DA_CAMADA:
+        return df.NIVEL_DA_CAMADA[c]
+    if c.isdigit() and 200 <= int(c) <= 255:
+        return int(c)
+    return df.NIVEL_CONTORNO
+
+
+# os nomes dos níveis do detalhe nativo da sapata (`aplicacoes.sapata_desenho`): o nome leva o nível à camada e à cor
+# do escritório na saída (`saida_folha.categoria_do_nivel`: «Ferros» vai a FERRO, azul; «Título» a TITULOS)
+# o nível 1 recebe os textos e contornos da camada de textos da prancha (TEXTARM): o nome não começa por «Nota», que
+# `folha.na_folha` tira da prancha (pedido de 14/11/2026)
+NOMES_DOS_NIVEIS = {220: "Ferros", 239: "Barras na planta e no corte", 224: "Barras cortadas", 1: "Textos e contornos",
+                    221: "Distribuição e cotas", 216: "Indicação", 222: "Título", 226: "Marcas e títulos de corte",
+                    253: "Forma", 210: "Projeção", 248: "Direção da laje"}
+
+
+def _nome_do_nivel(n: int) -> str:
+    return NOMES_DOS_NIVEIS.get(n, f"Nível {n}")
+
+
+def documento_da_reserva(lei: df.LeituraElemento, reg: df.RegiaoElemento, des: df.DesenhoDXF, tipo_doc: str):
+    """O desenho do elemento no DXF como documento do Estructo (`DocumentoDesenho`): as entidades da região do
+    elemento, em metros do objeto (escala do desenho lida das barras ligadas; sem barra ligada, a «(ESCALA 1:N)» do
+    título), com o canto de baixo à esquerda na origem, cada camada no nível do Estructo (`dxf_ferros.NIVEL_DA_CAMADA`;
+    a camada das barras ligadas vai à de barra rebatida, 220). Sem a tabela da prancha e sem moldura."""
+    from ezdxf.math import Matrix44
+
+    from estructo.desenho import documento as dd
+    from estructo.desenho.importar_dxf_detalhe import importar
+    if lei.caixa is None or des.documento is None:
+        return None
+    titulos = [df.TextoDXF(r_x, r_y, r_h, 0.0, "", "", -1) for r_x, r_y, r_h in _titulos_do_arquivo(des)]
+    x0, y0, x1, y1 = lei.caixa
+    margem = 2.0 * reg.altura
+    s = lei.escala or float(lei.escala_desenho)          # cm por unidade do arquivo
+    meu = next((k for k, t in enumerate(titulos) if abs(t.x - reg.x) < 1e-9 and abs(t.y - reg.y) < 1e-9), None)
+    grupos: dict[int, list] = {}
+    for e, (rx, ry) in des.entidades:
+        if not (x0 - margem <= rx <= x1 + margem and y0 - margem <= ry <= y1 + margem):
+            continue
+        if meu is not None and df._dono(rx, ry, titulos) != meu:
+            continue
+        if _maior_que(e, (x1 - x0) + 2 * margem, (y1 - y0) + 2 * margem):
+            continue                                      # moldura, carimbo, linhas da prancha
+        try:
+            c = e.copy()
+            c.transform(Matrix44.chain(Matrix44.translate(-x0, -y0, 0.0), Matrix44.scale(s, s, s)))
+        except Exception:
+            continue
+        grupos.setdefault(_nivel(str(e.dxf.get("layer", "0")), lei.camadas_barras), []).append(c)
+    objetos, niveis = [], []
+    for n in sorted(grupos):
+        det, _rel = importar(des.documento, lei.nome, "TQS", escala=lei.escala_desenho, unidade="cm",
+                             entidades=grupos[n], no_canto=False)
+        if not (det.primitivas or det.anotacoes):
+            continue
+        if n == df.NIVEL_TITULO:                         # o título na altura do título do Estructo (4 mm)
+            for a in det.anotacoes:
+                a.altura_texto = ALTURA_TITULO_MM
+        niveis.append(dd.NivelDesenho(n, _nome_do_nivel(n)))
+        objetos += [dd.ObjetoDesenho(n, primitiva=p) for p in det.primitivas]
+        objetos += [dd.ObjetoDesenho(n, anotacao=a) for a in det.anotacoes]
+    if not objetos:
+        return None
+    return dd.DocumentoDesenho(tipo=tipo_doc, nome=lei.nome, escala=lei.escala_desenho, niveis=niveis,
+                               objetos=objetos)
+
+
+def _titulos_do_arquivo(des: df.DesenhoDXF):
+    regs, _t = df.regioes(des)
+    return [(r.x, r.y, r.altura) for r in regs]
+
+
+def _maior_que(e, largura: float, altura: float) -> bool:
+    try:
+        from ezdxf import bbox
+        b = bbox.extents([e], fast=True)
+        if not b.has_data:
+            return False
+        return (b.extmax.x - b.extmin.x) > largura + 1e-9 or (b.extmax.y - b.extmin.y) > altura + 1e-9
+    except Exception:
+        return False
+
+
+def reserva(tipo: str, lei: df.LeituraElemento, reg, des, caminho: Path) -> dict:
+    """O `desenho_tqs` do elemento: a origem, as posições lidas com a confiança, a tabela de ferros desenhada, as
+    pendências e o documento do desenho (forma serializável de `DocumentoDesenho`)."""
+    from estructo.desenho import documento as dd
+    doc = documento_da_reserva(lei, reg, des, TIPOS[tipo][0]) if reg is not None else None
+    return {"origem": ORIGEM, "leitor": "dxf", "arquivo": f"{caminho.name} ({lei.titulo})", "caminho": str(caminho),
+            "titulo": lei.titulo, "conferido": lei.conferido, "iguais": lei.iguais,
+            "posicoes": [p.para_dict() for p in lei.posicoes],
+            "tabela": [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in (lei.tabela or [])],
+            "pendencias": list(lei.pendencias), "escala": lei.escala_desenho,
+            "documento": dd.para_dict(doc) if doc is not None else None}
+
+
+# --- importação --------------------------------------------------------------------------------------------------------
+def elementos_sem_dwg(edificio):
+    """(tipo, elemento, pavimento) de todo pilar, viga, bloco e sapata sem armadura do DWG nativo do TQS."""
+    for p in edificio.pilares:
+        if not getattr(p, "armadura_tqs", None):
+            yield "pilar", p, None
+    for pav in edificio.pavimentos:
+        for v in pav.vigas:
+            if not getattr(v, "armadura_tqs", None):
+                yield "viga", v, pav
+        for b in getattr(pav, "blocos", None) or ():
+            if not getattr(b, "armadura_tqs", None):
+                yield "bloco", b, pav
+        for s in getattr(pav, "sapatas", None) or ():
+            if not getattr(s, "armadura_tqs", None):
+                yield "sapata", s, pav
+
+
+def _candidatos(tipo: str, elem, pav, idx, pastas: dict, repetidos: set) -> list[tuple] | None:
+    """Os desenhos do DXF que podem ser deste elemento. Elemento de pavimento: os DXFs da pasta da planta dele no TQS
+    (`pastas`, {id do pavimento: pasta}); sem nenhum lá, os de fora das pastas de planta, só se o nome não se repete
+    em outro pavimento do modelo (a V1 de cada planta). None: nome repetido sem o DXF na pasta da planta (ambíguo)."""
+    achados = idx.get(elem.nome, [])
+    if pav is None or not achados:
+        return achados
+    def dentro(caminho: Path, pasta) -> bool:
+        try:
+            return Path(caminho).resolve().is_relative_to(Path(pasta).resolve())
+        except OSError:
+            return False
+    minha = pastas.get(pav.id)
+    if minha is not None:
+        proprios = [a for a in achados if dentro(a[0], minha)]
+        if proprios:
+            return proprios
+    fora = [a for a in achados if not any(dentro(a[0], p) for p in pastas.values())]
+    if not fora:
+        return []
+    if (tipo, elem.nome) in repetidos:
+        return None
+    return fora
+
+
+def _repetidos(edificio) -> set:
+    """(tipo, nome) dos elementos de pavimento com o mesmo nome em mais de um pavimento."""
+    vistos: dict[tuple, set] = {}
+    for tipo, elem, pav in _todos(edificio):
+        if pav is not None:
+            vistos.setdefault((tipo, elem.nome), set()).add(pav.id)
+    return {k for k, v in vistos.items() if len(v) > 1}
+
+
+def aplicar_na_importacao(pasta: str | Path, edificio, pastas: dict | None = None) -> list[str]:
+    """Lê os DXFs da pasta do edifício e grava a reserva nos elementos sem DWG nativo (depois dos leitores do DWG).
+    `pastas`: {id do pavimento: pasta da planta no TQS}, para achar o DXF do elemento de cada planta (D-1016).
+    Devolve os avisos da importação (um resumo, os DXFs ilegíveis e os elementos com pendência)."""
+    pastas = pastas or {}
+    sem = list(elementos_sem_dwg(edificio))
+    if not sem:
+        return []
+    arquivos = dxfs_da_pasta(pasta)
+    if not arquivos:
+        return []
+    idx, avisos = indice(arquivos)
+    repetidos = _repetidos(edificio)
+    promovidas, desenhos, com_pendencia, ambiguos = [], [], [], []
+    for tipo, elem, pav in sem:
+        cands = _candidatos(tipo, elem, pav, idx, pastas, repetidos)
+        if cands is None:
+            ambiguos.append(f"{elem.nome} ({pav.nome})")
+            continue
+        achado = _escolher(cands)
+        if achado is None:
+            continue
+        caminho, lei, reg, des = achado
+        if tipo == "sapata":
+            dados = dados_da_sapata(lei)
+            if dados is not None:
+                elem.armadura_tqs = dados
+                elem.desenho_tqs = {}
+                promovidas.append(elem.nome)
+                continue
+        elem.desenho_tqs = reserva(tipo, lei, reg, des, caminho)
+        desenhos.append(elem.nome)
+        if lei.pendencias:
+            com_pendencia.append(elem.nome)
+    if promovidas:
+        avisos.append(f"armadura de {len(promovidas)} sapata(s) sem DWG nativo lida do DXF e conferida com a tabela "
+                      f"do DXF: {', '.join(promovidas)}")
+    if desenhos:
+        avisos.append(f"{len(desenhos)} elemento(s) sem DWG nativo entram como desenho do DXF, sem ferro inteligente: "
+                      f"{', '.join(desenhos)}" + (f"; com pendência: {', '.join(com_pendencia)}" if com_pendencia
+                                                  else ""))
+    if ambiguos:
+        avisos.append(f"DXF do TQS não usado em {len(ambiguos)} elemento(s) sem DWG nativo: o nome se repete em mais de "
+                      f"um pavimento e o DXF não está na pasta da planta: {', '.join(ambiguos)}")
+    return avisos
+
+
+# --- detalhar: o desenho de reserva no lugar do detalhe calculado ----------------------------------------------------
+def com_reserva(edificio):
+    """(tipo, elemento, pavimento) dos elementos com reserva como desenho."""
+    for tipo, elem, pav in _todos(edificio):
+        if getattr(elem, "desenho_tqs", None) and elem.desenho_tqs.get("documento"):
+            yield tipo, elem, pav
+
+
+def _todos(edificio):
+    for p in edificio.pilares:
+        yield "pilar", p, None
+    for pav in edificio.pavimentos:
+        for v in pav.vigas:
+            yield "viga", v, pav
+        for b in getattr(pav, "blocos", None) or ():
+            yield "bloco", b, pav
+        for s in getattr(pav, "sapatas", None) or ():
+            yield "sapata", s, pav
+
+
+def e_reserva(doc) -> bool:
+    a = doc.aplicacao if isinstance(getattr(doc, "aplicacao", None), dict) else {}
+    return str(a.get("tipo") or "").startswith(APLICACAO)
+
+
+def documento_do_elemento(tipo: str, elem, pavimento_id: str):
+    """O documento de reserva do elemento para o projeto (ids novos), com a aplicação «reserva_tqs»."""
+    from estructo.desenho import documento as dd
+    doc = dd.de_dict(copy.deepcopy(elem.desenho_tqs["documento"]))
+    novo = dd.DocumentoDesenho(tipo=doc.tipo, nome=elem.nome, escala=doc.escala, niveis=doc.niveis,
+                               objetos=[dd.ObjetoDesenho(o.nivel, o.primitiva, o.anotacao, ferro=o.ferro)
+                                        for o in doc.objetos])
+    r = elem.desenho_tqs
+    novo.aplicacao = {"tipo": aplicacao_da_reserva(tipo), "elemento": tipo, "elemento_id": elem.id, "arquivo": r.get("arquivo", ""),
+                      "tabela": copy.deepcopy(r.get("tabela") or []), "iguais": int(r.get("iguais") or 1),
+                      "pendencias": list(r.get("pendencias") or []), "conferido": bool(r.get("conferido"))}
+    novo.pavimento_id = pavimento_id
+    return novo
+
+
+def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
+    """Os documentos do Detalhar com a reserva como desenho no lugar do detalhe calculado do elemento (T.8): o detalhe
+    calculado só do elemento sai; o do grupo de iguais que o inclui fica, com aviso (igualação a desfazer)."""
+    avisos = []
+    saida = list(docs)
+    for tipo, elem, pav in com_reserva(edificio):
+        tipo_doc, apps, det = TIPOS[tipo]
+        if det not in tipos:
+            continue
+        do_elem, do_grupo = [], []
+        for d in saida:
+            a = d.aplicacao if isinstance(d.aplicacao, dict) else {}
+            if d.tipo != tipo_doc or a.get("tipo") not in apps:
+                continue
+            if pav is not None and d.pavimento_id != pav.id:
+                continue                                  # a V1 de outro pavimento não é este elemento
+            nomes = (d.nome or "").split(" ")[0].split("=")
+            if elem.nome in nomes:
+                (do_elem if len(nomes) == 1 else do_grupo).append(d)
+        if do_grupo:
+            avisos.append(f"{elem.nome}: desenho do DXF do TQS não usado, o elemento está igualado a outros "
+                          f"({do_grupo[0].nome}); desfaça a igualação para detalhar pela reserva")
+            continue
+        pav_id = pav.id if pav is not None else (do_elem[0].pavimento_id if do_elem else "")
+        saida = [d for d in saida if not any(d is x for x in do_elem)]
+        saida.append(documento_do_elemento(tipo, elem, pav_id))
+    return saida, avisos
+
+
+# --- aço declarado (tabela de ferros do DXF) -------------------------------------------------------------------------
+def posicoes_declaradas(doc, elemento: str = "") -> list:
+    """As posições do documento de reserva pela tabela de ferros desenhada no DXF (`ferros.Posicao`, por elemento:
+    a quantidade da tabela do grupo de iguais dividida pelos elementos dele). Vazio fora da reserva."""
+    from estructo.desenho import ferros as fe
+    from estructo.tqs.tabela_ferros import ACO_DO_TQS
+    if not e_reserva(doc):
+        return []
+    a = doc.aplicacao
+    iguais = max(1, int(a.get("iguais") or 1))
+    saida = []
+    for aco, pos, bit, qtd, unit, _total in a.get("tabela") or []:
+        aco = ACO_DO_TQS.get(aco, aco)
+        if aco not in fe.ACOS:
+            continue
+        q = int(qtd) // iguais if int(qtd) % iguais == 0 else int(qtd)
+        saida.append(fe.Posicao(elemento=elemento, marca=int(pos), aco=aco, bitola_mm=float(bit), quantidade=q,
+                                comprimento_cm=int(unit)))
+    return sorted(saida, key=lambda p: p.marca)
+
+
+# --- promover a ferros ------------------------------------------------------------------------------------------------
+def promover(edificio, elemento_id: str):
+    """«Promover a ferros» (T.8): relê o DXF da reserva do elemento (corrigido depois) e, se o leitor converte o tipo
+    e a leitura confere, troca a reserva pela armadura do TQS (ferro inteligente), numa diferença. Recusa (ValueError)
+    com o motivo: tipo sem conversão (vigas, pilares e blocos ainda só como desenho), DXF que sumiu, pendências."""
+    from estructo.modelo import comandos as cm
+    achado = next(((t, e, p) for t, e, p in _todos(edificio) if e.id == elemento_id), None)
+    if achado is None:
+        raise ValueError("elemento não encontrado")
+    tipo, elem, _pav = achado
+    r = getattr(elem, "desenho_tqs", None) or {}
+    if not r:
+        raise ValueError(f"{elem.nome}: sem desenho do DXF do TQS")
+    if tipo != "sapata":
+        raise ValueError(f"{elem.nome}: o leitor do DXF ainda não converte {tipo} em ferros; fica como desenho")
+    caminho = Path(r.get("caminho") or "")
+    if not caminho.is_file():
+        raise ValueError(f"{elem.nome}: DXF {caminho.name or r.get('arquivo')} não encontrado")
+    idx, _av = indice([caminho])
+    achados = [a for a in idx.get(elem.nome, []) if a[1].titulo == r.get("titulo")] or idx.get(elem.nome, [])
+    esc = _escolher(achados)
+    if esc is None:
+        raise ValueError(f"{elem.nome}: o elemento não está mais no DXF {caminho.name}")
+    dados = dados_da_sapata(esc[1])
+    if dados is None:
+        pend = "; ".join(esc[1].pendencias) or "barras rebatidas das malhas de baixo não ligadas às chamadas"
+        raise ValueError(f"{elem.nome}: o DXF ainda não confere ({pend})")
+    from estructo.tqs.forma_importada import CHAVE
+    if r.get(CHAVE):
+        dados[CHAVE] = r[CHAVE]                           # a fôrma da importação segue com a armadura (T.9, D-1015)
+    return cm.alterar(edificio, elem.id, armadura_tqs=dados, desenho_tqs={})
+
+
+def promover_todos(edificio):
+    """«TQS › Promover a ferros»: `promover` em todo elemento com desenho do DXF, numa diferença só. Devolve
+    (diferença, linhas do relatório: (elemento, resultado))."""
+    from estructo.modelo import comandos as cm
+    alterados, linhas = [], []
+    for _tipo, elem, _pav in list(_todos(edificio)):
+        if not getattr(elem, "desenho_tqs", None):
+            continue
+        try:
+            alterados += promover(edificio, elem.id).alterados
+            linhas.append((elem.nome, "promovido a ferros (armadura do TQS lida do DXF, conferida)"))
+        except ValueError as erro:
+            linhas.append((elem.nome, str(erro).split(": ", 1)[-1]))
+    return cm.Diferenca("Promover a ferros", edificio.id, alterados=tuple(alterados)), linhas
+
+
+# --- Central de avisos ----------------------------------------------------------------------------------------------
+def avisos_da_reserva(projeto, edificio) -> list:
+    """T.8 (Central de avisos): um aviso TQS-DXF por elemento que entrou como desenho do DXF, sem ferro inteligente,
+    com as pendências da leitura (o aço da folha é o declarado na tabela do DXF)."""
+    from estructo import avisos as av
+    saida = []
+    for tipo, elem, pav in _todos(edificio):
+        r = getattr(elem, "desenho_tqs", None) or {}
+        if not r:
+            continue
+        pend = r.get("pendencias") or []
+        texto = (f"{elem.nome}: desenho importado do DXF do TQS ({r.get('arquivo', '')}), sem ferro inteligente; o aço "
+                 f"da folha é o declarado na tabela do DXF")
+        if pend:
+            texto += "; pendências: " + "; ".join(pend[:6]) + (f" (+{len(pend) - 6})" if len(pend) > 6 else "")
+        saida.append(av.Aviso(CODIGO_AVISO, av.AVISO, texto, elem.id, av.TQS, pav.id if pav is not None else None))
+    return saida

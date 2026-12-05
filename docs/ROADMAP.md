@@ -2537,9 +2537,17 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   por proximidade e pela soma dos trechos igual ao `C=`; saída em lista de posições com grau de confiança. Perfis de
   leitura por versão do TQS e por `LAYERST.DAT` de armaduras (níveis 200–255 do desenho de elemento ou camadas do
   escritório). Quebrar por tipo:
-  - [ ] T.5a Vigas (V_7_4, A_9_13)
-  - [ ] T.5b Pilares (P_8_5)
-  - [ ] T.5c Sapatas e blocos (Fun_4_3, Fun_4_4)
+  - (05/12/2026) Leitor geral feito (`tqs.dxf_ferros`, formato em `docs/inventario/TQS-DXF-FERROS.md`), só como reserva
+    do elemento sem DWG nativo (`tqs.reserva_dxf`, D-1016): títulos e regiões dos elementos, chamadas em textos
+    soltos (com o «C=» na linha de baixo e as faixas de estribo somadas), barra rebatida ligada pela soma dos trechos,
+    tabela de ferros desenhada com os grupos de iguais. Pranchas do escritório: sapatas 14/14 conferidas, blocos
+    23 a 37 por prancha, vigas 13/15
+  - [ ] T.5a Vigas (V_7_4, A_9_13): lidas e conferidas com a tabela do DXF; entram como desenho (T.8); falta converter
+    em ferros (estribos e barras com várias dobras)
+  - [ ] T.5b Pilares (P_8_5): estribos chamados por lance não conferem com a tabela; entram como desenho (T.8)
+  - [x] T.5c Sapatas e blocos (Fun_4_3, Fun_4_4) (05/12/2026): a sapata conferida vira `armadura_tqs` igual à do DWG
+    nativo (20/20 posições das 10 sapatas da prancha 003 do Guilherme-Anna iguais ao DWG e à `_TB.LST`; detalhes
+    iguais aos nativos); blocos lidos e conferidos, entram como desenho (T.8) até a conversão pelas famílias da T.5N3b
   - [ ] T.5d Lajes positiva, negativa e cisalhamento (L_3_14, L_3_15, L_3_4)
   - [ ] T.5e Reservatórios (EE_25_1); escadas fora (pedido de 28/11/2026, ver T.5N3f)
 - [ ] T.6 Conferência das posições lidas contra a tabela de ferros e o resumo de aço do próprio DXF (marca, quantidade,
@@ -2557,9 +2565,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório
-- [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
+- [x] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para
   as camadas do Estructo, marcado «desenho importado, sem ferro inteligente»; aço no resumo só pelo declarado na tabela
-  do TQS, marcado; comando para promover a ferros depois de corrigir as pendências
+  do TQS, marcado; comando para promover a ferros depois de corrigir as pendências (05/12/2026: `tqs.reserva_dxf`;
+  `desenho_tqs` no pilar, viga, bloco e sapata; o Detalhar põe o desenho no lugar do detalhe calculado, nos níveis do
+  Estructo (barra azul em FERRO, título de 4 mm); relação e resumo da prancha pela tabela do DXF; sem marca na prancha
+  (Eng. Rodrigo, 05/12: «Não insira a marca TQS»; a marca do desenho e do aço declarado fica só na Central e no
+  memorial): origem e pendências na Central de avisos (TQS-DXF); fôrma alterada
+  marca o desenho como na T.9; «TQS › Promover a ferros» relê o DXF corrigido, num desfazer; D-1016)
 - [x] T.9 Emissão dos detalhes importados como os nativos (puxar por pavimento, montagem automática, lista de emissão,
   revisões); fôrma alterada depois marca o detalhe importado como desatualizado e pede confirmação; origem na prancha e
   no memorial (05/12/2026: `tqs.forma_importada`; a importação grava a fôrma de cada armadura do TQS, D-1015; fôrma

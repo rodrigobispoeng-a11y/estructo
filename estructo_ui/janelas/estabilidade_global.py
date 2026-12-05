@@ -437,7 +437,12 @@ class JanelaEstabilidadeGlobal(QDialog):
 def abrir(projeto, edificio, pai: QWidget | None = None, calcular=None) -> JanelaEstabilidadeGlobal:
     """Calcula o relatório fora da linha da interface e abre a janela. `calcular`: troca o cálculo (testes)."""
     from estructo_ui.janelas import em_segundo_plano
-    funcao = calcular or (lambda: es.do_edificio(projeto, edificio))
+    if calcular is None:
+        from estructo import execucao_global as eg
+
+        def calcular():            # IU.F13: as grelhas do pórtico guardado (ou em processos), não refeitas aqui
+            return es.do_edificio(projeto, edificio, eg.portico_transferido(projeto, edificio))
+    funcao = calcular
     relatorio = em_segundo_plano.executar(funcao, "Calculando a estabilidade global (vento, γz e α)…", pai)
     janela = JanelaEstabilidadeGlobal(relatorio, edificio.nome, pai)
     janela.show()

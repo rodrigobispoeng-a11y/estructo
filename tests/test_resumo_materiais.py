@@ -158,3 +158,39 @@ def test_precos_gravados_pelo_dialogo(qtbot):
     assert [(c.chave, c.valor) for c in novos] == [("custo_aco", 12.0)]
     pr.criterios = d.criterios()
     assert co.precos_do_projeto(pr, e).cordoalha == 18.0
+
+
+def test_carbono_incorporado_contra_a_conta_a_mao(monkeypatch):
+    """R.6c (05/12/2026): carbono incorporado por pavimento e insumo, como o RESDES do TQS. Fatores de fábrica
+    (hipótese D-1130; ICE v3.0 pela Tabela 2 de Orr et al., The Structural Engineer, jul/2020, p. 24, com 2400 kg/m³
+    da NBR 6118, 8.2.2): concreto até C32 = 0,120 × 2400 = 288 kgCO2e/m³; acima de C32 = 0,138 × 2400 = 331,2;
+    aço e cordoalha 1,99 kgCO2e/kg. Conta à mão no edifício de `_protendido` (aço dos detalhes = 0):
+    - C30: 5,39212 m³ × 288 = 1552,93056; C40 (pilares): 0,540 × 331,2 = 178,848 → concreto 1731,77856 kgCO2e;
+    - cordoalhas: 501,592 kg × 1,99 = 998,16808 kgCO2e;
+    - total 2729,94664 kgCO2e = 2,73 tCO2e."""
+    from estructo.modelo import Criterio, Projeto
+    e, tipo, _cob = _protendido(monkeypatch)
+    f = co.fatores_carbono_do_projeto(Projeto(edificios=[e]), e)
+    assert (f.concreto_ate_c32, f.concreto_acima_c32, f.aco, f.cordoalha) == (288.0, 331.2, 1.99, 1.99)
+    linhas, prumadas = co.carbono(co.consumo_do_edificio(e), f)
+    assert prumadas == 0.0
+    assert sum(x.concreto for x in linhas) == pytest.approx(1731.77856, rel=1e-9)
+    assert sum(x.cordoalha for x in linhas) == pytest.approx(998.16808, rel=1e-9)
+    assert sum(x.total for x in linhas) == pytest.approx(2729.94664, rel=1e-9)
+    pr = Projeto(edificios=[e])
+    html = rr.pagina("materiais", rr.Contexto(e, None, projeto=pr))
+    assert "Carbono incorporado na estrutura" in html and "<b>2,73</b>" in html and "HIPÓTESE" in html
+    pr.criterios = [Criterio("carbono_cordoalha", 0.0, escopo="escritório")]       # fator do usuário vale
+    html = rr.pagina("materiais", rr.Contexto(e, None, projeto=pr))
+    assert "<b>1,73</b>" in html
+
+
+def test_fatores_de_carbono_no_dialogo_de_precos(qtbot):
+    from estructo.modelo import Projeto
+    from estructo_ui.janelas.precos_materiais import DialogoPrecos
+    e, _t = _edificio()
+    d = DialogoPrecos(Projeto(edificios=[e]), e)
+    qtbot.addWidget(d)
+    assert d.campos["carbono_aco"].value() == 1.99 and d.campos["carbono_concreto_ate_c32"].value() == 288.0
+    d.campos["carbono_aco"].setValue(0.9)
+    assert ("carbono_aco", 0.9) in [(c.chave, c.valor) for c in d.criterios()]

@@ -334,11 +334,14 @@ def test_sem_uniformizacao_cada_lance_fica_com_o_seu_arranjo(processos):
     from estructo.pilares import dimensionamento as dm
     from estructo.pilares.opcoes import OpcoesPilar, opcoes_dos_criterios
     ed, es, baixo = _dois_lances()
-    com = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0), processos=processos)
-    sem = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0, uniformizar_lances=False),
+    # D-1080/D-1081: caso montado com a curvatura aproximada e o M1d,mín na seção intermediária
+    from estructo.pilares.obliqua import METODO_CURVATURA
+    antigo = dict(metodo_segunda_ordem=METODO_CURVATURA, minimo_so_envoltoria=False)
+    com = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0, **antigo), processos=processos)
+    sem = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0, uniformizar_lances=False, **antigo),
                                  processos=processos)
     isolado = dm.dimensionar_pilares(ed, [e for e in es if (e.pilar, e.lance) == baixo],
-                                     opcoes=OpcoesPilar(porcentagem_lances=0.0))
+                                     opcoes=OpcoesPilar(porcentagem_lances=0.0, **antigo))
     assert sem[baixo].escolha.arranjo.area * 1e4 == pytest.approx(4.71, abs=0.01)
     assert com[baixo].escolha.arranjo.area > sem[baixo].escolha.arranjo.area
     assert repr(sem[baixo]) == repr(isolado[baixo])

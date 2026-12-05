@@ -45,6 +45,8 @@ class OpcoesPilar:
     envoltoria_octogono: bool = True         # PG.19: envoltória mínima pelo octógono circunscrito (D-982; padrão desde 29/11)
     # D-1080 (05/12/2026): 2ª ordem local do retangular pelo pilar-padrão com rigidez κ aproximada, como o TQS
     metodo_segunda_ordem: str = METODO_KAPPA_ITERATIVO
+    # D-1081: o M1d,mín só pela envoltória mínima (15.3.2), sem entrar na seção intermediária, como o TQS
+    minimo_so_envoltoria: bool = True
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -54,7 +56,8 @@ class OpcoesPilar:
 
     def kw_lance(self) -> dict:
         """Argumentos de `secoes_lance.analisar_lance_pilar_padrao`."""
-        kw = {"caso_d": self.caso_d, "altera_mb_tqs": self.altera_mb_tqs, "m1d_min_coef": self.m1d_min_coef}
+        kw = {"caso_d": self.caso_d, "altera_mb_tqs": self.altera_mb_tqs, "m1d_min_coef": self.m1d_min_coef,
+              "minimo_so_envoltoria": self.minimo_so_envoltoria}
         if self.envoltoria_octogono:          # PG.19 (D-982): 8 pontos do octógono circunscrito, em vez de 24
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=True)
         return kw
@@ -108,4 +111,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         uniformizar_lances=v("pilares_uniformizar_lances"),
         circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral",
         envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",
-        metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")])
+        metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")],
+        minimo_so_envoltoria=bool(v("pilares_minimo_so_envoltoria")))

@@ -310,7 +310,9 @@ def _passo_da_segunda_ordem(res) -> list:
             ("λ1 = (25 + 12,5·e1/h)/αb, 35 ≤ λ1 ≤ 90", _br(e.lambda_1, 1)),
             ("λ × λ1", f"{_br(e.lam, 1)} < {_br(e.lambda_1, 1)}: 2ª ordem local dispensada" if dispensa else
              f"{_br(e.lam, 1)} ≥ {_br(e.lambda_1, 1)}: 2ª ordem local calculada"),
-            ("M1d,A (com o mínimo)", f"{_tf(d.m1d_a)} tf·m"),
+            # D-1081: com o mínimo só pela envoltória mínima (15.3.2), a seção intermediária leva o M1d,A real
+            ("M1d,A (com o mínimo)" if d.m1d_a >= e.m1d_min - 1e-9 else
+             "M1d,A (real; o mínimo fica na envoltória mínima, 15.3.2)", f"{_tf(d.m1d_a)} tf·m"),
             ("Md,tot (15.8.3.3)", f"{_tf(d.md_tot)} tf·m"),
             ("M2 = Md,tot − M1d,A", f"{_tf(max(0.0, d.md_tot - d.m1d_a))} tf·m")]))
     return blocos

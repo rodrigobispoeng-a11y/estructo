@@ -61,6 +61,9 @@ def caso():
     # D-1080 (05/12/2026): o padrão passou à rigidez κ aproximada (15.8.3.3.3, como o TQS); os oráculos à mão deste
     # caso (e dos testes que tomam o arranjo dele como dado) são pela curvatura aproximada, então o caso fixa a curvatura
     proj.criterios.append(Criterio("pilares_segunda_ordem_metodo", "Curvatura aproximada (15.8.3.3.2)", "edifício", ed.id))
+    # D-1081: e com o M1d,mín também na seção intermediária (o arranjo e as barras tracionadas que os testes tomam
+    # como dado saíram assim)
+    proj.criterios.append(Criterio("pilares_minimo_so_envoltoria", False, "edifício", ed.id))
     return proj, ed
 
 

@@ -75,6 +75,10 @@ def caso(criterios=()):
     # cargas verticais (ELU1 = 1,4·G), então o caso desliga as ações horizontais
     if "analise_acoes_horizontais" not in dict(criterios):
         proj.criterios.append(Criterio("analise_acoes_horizontais", 0.0, "edifício", ed.id))
+    # D-1081: as barras tracionadas do 1º lance que os testes tomam como dado saíram com o M1d,mín também na seção
+    # intermediária, então o caso fixa esse critério
+    if "pilares_minimo_so_envoltoria" not in dict(criterios):
+        proj.criterios.append(Criterio("pilares_minimo_so_envoltoria", False, "edifício", ed.id))
     for nome, valor in criterios:
         proj.criterios.append(Criterio(nome, valor, "edifício", ed.id))
     return proj, ed

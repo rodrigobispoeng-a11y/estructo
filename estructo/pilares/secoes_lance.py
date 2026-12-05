@@ -217,7 +217,8 @@ def _tem_carga_no_vao(m_t: float, m_b: float, m_v: float, frac: float) -> bool:
 def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str, gama_f3: float = 1.1, caso_d: str = CASO_D_MAIOR_EXTREMO,
                                 altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
                                 n_pontos_envoltoria: int = 24, envoltoria_circunscrita: bool = False,
-                                verificar: bool = True, circular: bool = False):
+                                verificar: bool = True, circular: bool = False,
+                                minimo_so_envoltoria: bool = False):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -237,6 +238,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     curvatura resultante fica até √2 vezes a da 15.8.3.3.2 (HIPÓTESE CONSERVADORA, D-981).
     `n_pontos_envoltoria` e `envoltoria_circunscrita` (PG.19, critério `pilares_envoltoria_minima_pontos`): os pontos
     da envoltória mínima (`secoes_envoltoria_minima`).
+    `minimo_so_envoltoria` (D-1081, critério `pilares_minimo_so_envoltoria`): a seção intermediária leva os M1d,A reais
+    (sem o piso do M1d,mín) e o mínimo fica só na envoltória mínima (11.3.3.4.3 e 15.3.2), como o TQS.
     Devolve (secoes, ResultadoLance | None)."""
     if metodo not in METODOS:
         raise ValueError(f"método desconhecido: {metodo}")
@@ -287,17 +290,21 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                 raise EsbeltezExcessiva(f"{lance.id}: λ = {esb.lam:.0f} > 200 com Nd ≥ 0,10·fcd·Ac (15.8.1)")
             m_ref = m_t if abs(m_t) >= abs(m_b) else m_b
             beta = beta_pos if m_ref >= 0.0 else beta_pos + math.pi
+            # D-1081: com `minimo_so_envoltoria` o M1d,mín não entra na seção intermediária (lá vão os M1d,A reais das
+            # duas direções juntos); ele fica coberto pela envoltória mínima (11.3.3.4.3 e 15.3.2: duas flexões
+            # compostas normais isoladas), como o TQS Pilar V26
+            m1d_a = max(abs(m_t), abs(m_b)) if minimo_so_envoltoria else esb.m1d_a
             if esb.dispensa:
-                md, md_min = esb.m1d_a, esb.m1d_min
+                md, md_min = m1d_a, esb.m1d_min
             else:
-                dp = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=esb.alfa_b, m1d_a=esb.m1d_a, m_topo=m_t,
+                dp = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=esb.alfa_b, m1d_a=m1d_a, m_topo=m_t,
                                   m_base=m_b)
                 md = md_tot_direcao(metodo, dp, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta, gama_f3=gama_f3)
                 dmin = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=1.0, m1d_a=momento_minimo(nd, h, m1d_min_coef),
                                     m_topo=esb.m1d_min, m_base=esb.m1d_min)
                 md_min = md_tot_direcao(metodo, dmin, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta_pos,
                                         gama_f3=gama_f3)
-            dirs.append(DirecaoLance(m_t, m_b, esb.m1d_a, md, m_v, esbeltez=esb, nd=nd, h=h))
+            dirs.append(DirecaoLance(m_t, m_b, m1d_a, md, m_v, esbeltez=esb, nd=nd, h=h))
             minimos.append(md_min)
         secoes.extend(secoes_da_combinacao(comb, n_topo=n_t, n_base=n_b, dir_x=dirs[0], dir_y=dirs[1]))
         if nd > 0.0:                             # momentos com o maior N; verificada com o N do topo e o da base

@@ -357,7 +357,7 @@ class ProcessamentoMixin:
 
         from estructo import resultados_salvos as rs
         edificios = [e] if e is not None else list(self.projeto.edificios if self.projeto else [])
-        por_edificio = {ed.id: {k: v for k, v in self._processamentos_do_memorial(ed).items()
+        por_edificio = {ed.id: {k: v for k, v in self._processamentos_do_memorial(ed, com_salvos=False).items()
                                 if k not in ("salvos", "corte")}
                         for ed in edificios}
         por_edificio = {k: v for k, v in por_edificio.items() if any(v.values())}
@@ -366,8 +366,13 @@ class ProcessamentoMixin:
         if self.caminho_projeto is None:
             self._resultados_pendentes = True
             return False
+        # IU.F9 (05/12/2026): montar as memórias (lajes refeitas por pavimento) levava 2,9 s na linha da tela depois do
+        # dimensionamento das vigas no edifício do Eng. Rodrigo; agora em segundo plano, com a janela de andamento
+        from estructo_ui.janelas import em_segundo_plano
+        projeto, destino, hoje = self.projeto, self.caminho_projeto, date.today().strftime("%d/%m/%Y")
         try:
-            caminho = rs.gravar(self.caminho_projeto, self.projeto, por_edificio, date.today().strftime("%d/%m/%Y"))
+            caminho = em_segundo_plano.executar(lambda: rs.gravar(destino, projeto, por_edificio, hoje),
+                                                "Guardando os resultados com o projeto…", self, "Gravar resultados")
         except Exception as erro:                 # noqa: BLE001 - disco, permissão ou memória que não serializa
             self.statusBar().showMessage(f"Resultados não guardados com o projeto ({erro})", 8000)
             return False

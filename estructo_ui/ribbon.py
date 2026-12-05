@@ -607,7 +607,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                               palavras=("TQS", "armadura", "editor", "ferros", "posições",
                                                         "tabela de ferros")),
                                            # T.8 (05/12/2026): o desenho lido do DXF (sem DWG nativo) vira ferros
-                                           _p("bim.promover_tqs", "Promover a ferros", "editar_ferro",
+                                           _p("bim.promover_tqs", "Promover a ferros", "linha_em_ferro",
                                               palavras=("TQS", "DXF", "reserva", "desenho", "ferro inteligente",
                                                         "sem DWG")),
                                            # T.12 (26/11/2026): resultados do TQS × do Estructo (vigas, pilares, fundações)

@@ -77,6 +77,7 @@ def resumo(edificio, folha_id: str, criterios=None) -> fe.Resumo | None:
         for k, (_, f) in enumerate(rf._ferros(doc)):
             posicoes.append(fe.Posicao(elemento=f"{doc.id}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
                                        quantidade=fdz.quantidade_total(f) * m, comprimento_cm=rf._comprimento_cm(f)))
+        posicoes += rf._declaradas(doc, doc.id, m)         # T.8: desenho de reserva do TQS, aço da tabela do DXF
     if not posicoes:
         return None
     return fe.resumo_aco(posicoes, c.acrescimo_peso / 100.0)

@@ -92,6 +92,7 @@ class ComandosModelador:
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
         r.definir_acao("bim.levar_tqs_editor", self.levar_tqs_editor)      # T.7 (29/11/2026)
+        r.definir_acao("bim.promover_tqs", self.promover_tqs)              # T.8 (05/12/2026)
         r.definir_acao("bim.conferir_forma_tqs", self.conferir_forma_tqs)   # T.4d (29/11/2026)
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
@@ -634,6 +635,27 @@ class ComandosModelador:
                 "O Processar não refaz esses detalhes; «Refazer pelo cálculo» ou «Liberar armadura do TQS» tiram a "
                 "marca.")
         self.mostrar_consulta(f"Levar ao editor: {e.nome}", res.linhas, nota)
+        return True
+
+    def promover_tqs(self) -> bool:
+        """TQS › Promover a ferros (T.8): relê o DXF de cada elemento importado como desenho (sem DWG nativo) e troca
+        pela armadura do TQS o que o leitor converte e confere (`tqs.reserva_dxf.promover_todos`, um desfazer)."""
+        from estructo.tqs.reserva_dxf import promover_todos
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Promover a ferros: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        dif, linhas = promover_todos(e)
+        if not linhas:
+            self.avisar("Promover a ferros: nenhum elemento entrou como desenho do DXF do TQS")
+            return False
+        if dif.alterados and not j._executar_dominio(dif):
+            return False
+        nota = (f"{len(dif.alterados)} de {len(linhas)} elemento(s) promovido(s) a ferros; os demais seguem como "
+                "desenho do DXF, com o aço declarado na tabela do TQS. Corrija o DXF e promova de novo; o Detalhar "
+                "refaz os detalhes promovidos.")
+        self.mostrar_consulta(f"Promover a ferros: {e.nome}", linhas, nota)
         return True
 
     def janela_conferir_forma(self, conferir, pasta: str, ir_para):

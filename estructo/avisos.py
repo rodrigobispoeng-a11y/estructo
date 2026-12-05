@@ -191,7 +191,8 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (ESCADAS, "estructo.avisos", "avisos_das_escadas"),
                      (ENCHIMENTOS, "estructo.modelo.enchimentos", "avisos_de_enchimentos"),
                      (DETALHES, "estructo.aplicacoes.conferencia_armadura", "avisos_de_detalhes"),
-                     (TQS, "estructo.tqs.conferencia", "avisos_da_tabela"))
+                     (TQS, "estructo.tqs.conferencia", "avisos_da_tabela"),
+                     (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"))      # T.8: desenho do DXF
 FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (PILARES, "estructo.pilares.avisos", "avisos_de_pilares"),
                          (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),
@@ -218,12 +219,15 @@ def montar_central(projeto, edificio, resultados: dict | None = None, central: "
     como estava (é a do último processamento). Uma frente que não existe nesta versão fica de fora."""
     central = Central() if central is None else central
     resultados = resultados or {}
+    por_origem: dict[str, list] = {}           # a mesma origem em mais de uma frente (TQS: tabela e DXF) soma
     for origem, modulo, nome in FRENTES_DO_MODELO:
         f = _funcao(modulo, nome)
         if f is None:
             continue
         lista = f(edificio) if origem == CONSISTENCIA else (f(projeto, edificio, None) if origem == ENCHIMENTOS
                                                             else f(projeto, edificio))
+        por_origem.setdefault(origem, []).extend(lista)
+    for origem, lista in por_origem.items():
         central.registrar(origem, lista)
     for origem, modulo, nome in FRENTES_COM_RESULTADO:
         if origem not in resultados:

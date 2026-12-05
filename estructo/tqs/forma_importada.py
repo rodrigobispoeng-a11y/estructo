@@ -144,6 +144,28 @@ def _elementos_com_armadura(edificio):
         for _face, dados in (getattr(pav, "armadura_lajes_tqs", None) or {}).items():
             if dados:
                 yield "laje", pav, pav, dados
+    yield from _elementos_com_reserva(edificio)
+
+
+def _elementos_com_reserva(edificio):
+    """T.8: (tipo, elemento, pavimento, dados) do elemento que entrou com o desenho do DXF do TQS (`desenho_tqs`)."""
+    for p in edificio.pilares:
+        if getattr(p, "desenho_tqs", None):
+            yield "pilar", p, None, p.desenho_tqs
+    for pav in edificio.pavimentos:
+        for campo, tipo in (("vigas", "viga"), ("blocos", "bloco"), ("sapatas", "sapata")):
+            for x in getattr(pav, campo, None) or ():
+                if getattr(x, "desenho_tqs", None):
+                    yield tipo, x, pav, x.desenho_tqs
+
+
+def _reserva_do_detalhe(edificio, doc):
+    """(tipo, elemento, pavimento, dados) do documento de reserva do DXF (T.8), ou None."""
+    from estructo.tqs.reserva_dxf import e_reserva
+    if not e_reserva(doc):
+        return None
+    ident = doc.aplicacao.get("elemento_id")
+    return next((x for x in _elementos_com_reserva(edificio) if x[1].id == ident), None)
 
 
 def registrar(edificio) -> int:
@@ -174,6 +196,11 @@ def forma_mudou(edificio, doc) -> bool:
     """O detalhe `doc` tem armadura do TQS e a fôrma de algum elemento dele (os iguais do grupo também) não é mais a da
     importação. Sem assinatura gravada (importado antes da T.9) não há referência: False."""
     from estructo.tqs.trava import armadura_do_detalhe
+    reserva = _reserva_do_detalhe(edificio, doc)
+    if reserva is not None:                       # T.8: o desenho do DXF também foi feito para a fôrma do TQS
+        tipo, elem, pav, dados = reserva
+        ref = dados.get(CHAVE)
+        return bool(ref) and ref != assinatura(tipo, elem, pav, edificio)
     achada = armadura_do_detalhe(edificio, doc)
     if achada is None:
         return False
@@ -203,7 +230,7 @@ def detalhes_alterados_nas_folhas(edificio, folha_ids) -> list:
 def e_importado(edificio, doc) -> bool:
     """O detalhe tem a armadura do TQS (origem «importado do TQS» no memorial, R16)."""
     from estructo.tqs.trava import armadura_do_detalhe
-    return armadura_do_detalhe(edificio, doc) is not None
+    return armadura_do_detalhe(edificio, doc) is not None or _reserva_do_detalhe(edificio, doc) is not None
 
 
 # --- «Manter a armadura do TQS na fôrma nova» ----------------------------------------------------------------------
@@ -222,6 +249,20 @@ def confirmar(edificio, documento_ids):
     docs = [d for d in edificio.documentos if d.id in ids] + [x for x in documento_ids if not isinstance(x, str)]
     no_edificio = {d.id for d in edificio.documentos}
     for doc in docs:
+        reserva = _reserva_do_detalhe(edificio, doc)
+        if reserva is not None:                  # T.8: o desenho do DXF na fôrma nova
+            tipo, elem, pav, dados = reserva
+            nova = assinatura(tipo, elem, pav, edificio)
+            if elem.id not in feitos and dados.get(CHAVE) != nova:
+                feitos.add(elem.id)
+                r = dict(dados)
+                r[CHAVE] = nova
+                alterados += cm.alterar(edificio, elem.id, desenho_tqs=r).alterados
+            if doc.desatualizado and doc.id in no_edificio:
+                depois = copy.deepcopy(doc)
+                depois.desatualizado = False
+                alterados.append(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc), depois=depois))
+            continue
         achada = armadura_do_detalhe(edificio, doc)
         if achada is None:
             continue
@@ -256,6 +297,8 @@ def confirmar(edificio, documento_ids):
 PENDENCIA_MEMORIAL = ("armadura importada do TQS ({arquivo}): o detalhe é o do TQS, sem dimensionamento nem "
                       "verificação do Estructo; a responsabilidade pela armadura é do projetista.")
 PENDENCIA_FORMA = "a fôrma mudou depois da importação do TQS: a armadura importada está desatualizada."
+PENDENCIA_RESERVA = ("desenho importado do DXF do TQS, sem ferro inteligente (o elemento não tem DWG nativo): o aço é o "
+                     "declarado na tabela de ferros do DXF{pendencias}.")
 
 
 def _arquivo(dados: dict) -> str:
@@ -283,6 +326,12 @@ def marcar_memorias(edificio, memorias) -> int:
     for tipo, elem, _pav, dados in _elementos_com_armadura(edificio):
         for i in ([x.id for x in elem.lajes] if tipo == "laje" else [elem.id]):
             por_id.setdefault(i, (_arquivo(dados), False))
+    reservas = {e.id: list(d.get("pendencias") or []) for _t, e, _p, d in _elementos_com_reserva(edificio)}
+    alteradas_reserva = {d.aplicacao.get("elemento_id") for d in edificio.documentos if d.id in alteradas
+                         and _reserva_do_detalhe(edificio, d) is not None}
+    for i in alteradas_reserva:
+        if i in por_id:
+            por_id[i] = (por_id[i][0], True)
     n = 0
     for m in memorias:
         achado = por_id.get(m.elemento_id)
@@ -293,5 +342,11 @@ def marcar_memorias(edificio, memorias) -> int:
             m.pendencias.append(texto)
         if achado[1] and PENDENCIA_FORMA not in m.pendencias:
             m.pendencias.append(PENDENCIA_FORMA)
+        if m.elemento_id in reservas:
+            pend = reservas[m.elemento_id]
+            texto = PENDENCIA_RESERVA.format(pendencias=f"; pendências da leitura: {'; '.join(pend[:4])}"
+                                             if pend else "")
+            if texto not in m.pendencias:
+                m.pendencias.append(texto)
         n += 1
     return n

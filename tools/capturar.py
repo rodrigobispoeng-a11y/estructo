@@ -1453,6 +1453,12 @@ def criar(nome: str):
             janela.ribbon.setCurrentIndex(1 if nome == "aba_pilares" else 2)
         janela.statusBar().clearMessage()
         return janela
+    if nome == "aba_tqs":                          # T.8 (05/12/2026): TQS › Promover a ferros
+        janela = criar("aba_modelo")
+        janela.trocar_etapa(8)                     # BIM
+        janela.mostrar_aba("TQS")
+        janela.statusBar().clearMessage()
+        return janela
     if nome in ("aba_ver", "tema_escuro"):          # D.2M: aba Ver, planta e elevação, tema escuro
         if nome == "tema_escuro":
             from PySide6.QtWidgets import QApplication

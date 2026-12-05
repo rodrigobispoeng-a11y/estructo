@@ -260,6 +260,9 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         avisos += armaduras_das_lajes(ed, edificio)
         avisos += armaduras_dos_blocos(ed, edificio)
         avisos += armaduras_das_sapatas(ed, edificio)
+        from estructo.tqs.reserva_dxf import aplicar_na_importacao
+        pastas = {pav.id: p.ldf.parent for p in ed.plantas for pav in edificio.pavimentos if pav.nome == p.nome}
+        avisos += aplicar_na_importacao(ed.pasta, edificio, pastas)   # T.5/T.8: o DXF só para o elemento sem DWG
         avisos += tabelas_de_ferros(ed, edificio)
         from estructo.tqs.forma_importada import registrar
         registrar(edificio)              # T.9: a fôrma da importação, para marcar o detalhe quando ela mudar

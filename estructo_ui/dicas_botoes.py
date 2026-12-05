@@ -218,6 +218,9 @@ DICAS_BOTOES = {
     "bim.levar_tqs_editor": "Leva ao editor de armaduras as posições importadas do TQS que conferem com a tabela de "
                             "ferros do próprio TQS: viram ferros comuns, com origem «importado do TQS», e o Processar "
                             "não refaz o detalhe. As posições que divergem continuam travadas. " + CTRL_Z,
+    "bim.promover_tqs": "Relê o DXF dos elementos importados do TQS como desenho (os que vieram sem o DWG nativo) e "
+                        "converte em ferros os que conferem com a tabela de ferros do DXF (hoje, as sapatas). Os "
+                        "demais seguem como desenho. " + CTRL_Z,
     "bim.conferir_forma_tqs": "Confere cada planta importada com a fôrma do TQS (FOR<nnnn>.DXF da pasta da planta "
                               "ou, sem ele, o FOR<nnnn>.DWG): pilares, vigas, lajes, sapatas e cotas, com o relatório. "
                               "Dois cliques numa diferença levam até ela. Não grava nada.",

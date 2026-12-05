@@ -146,6 +146,10 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
         feitos, av = DETALHADORES[tipo].documentos(ctx)
         docs += feitos
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
+    # T.8: o elemento importado do TQS sem DWG nativo entra com o desenho do DXF no lugar do detalhe calculado
+    from estructo.tqs.reserva_dxf import aplicar_reservas
+    docs, av = aplicar_reservas(edificio, docs, tipos)
+    avisos += av
     from estructo.bim.posicao_detalhe import gravar_posicoes
     gravar_posicoes(edificio, docs)          # BIM.8: onde cada detalhe fica no modelo, para o IFC
     return docs, avisos
@@ -552,11 +556,14 @@ def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Deta
 # o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º.
 # Lajes e punção saem em planta por pavimento (não por elemento) e muros e escadas por trecho: sem igualação.
 DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
-    _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
+    _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance"),
+                                ("armadura_pilar", "reserva_tqs_pilar")},
          lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe), _chaves_pilares, ("pilar", "pilar_lance")),
-    _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
+    _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca"),
+                                             ("armadura_fundacao", "reserva_tqs_bloco")},
          lambda c: _blocos(c.projeto, c.edificio, c.blocos), _chaves_blocos, ("bloco",)),
-    _det("sapatas", "Sapatas e vigas alavanca", {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
+    _det("sapatas", "Sapatas e vigas alavanca", {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca"),
+                                                 ("armadura_fundacao", "reserva_tqs_sapata")},
          lambda c: _sapatas(c.projeto, c.edificio, c.sapatas), lambda c: chaves_sapatas(c.edificio, c.sapatas),
          ("sapata",)),
     _det("muros", "Muros de arrimo (MuroCalc)", {("armadura_fundacao", "muro")},
@@ -567,7 +574,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
     _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina"), ("forma_piscina", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio)),
-    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga")},
+    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga"), ("armadura_viga", "reserva_tqs_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
     _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},
          lambda c: _lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos, c.lajes)),

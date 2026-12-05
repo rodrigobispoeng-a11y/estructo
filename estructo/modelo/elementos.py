@@ -381,6 +381,9 @@ class Pilar:
     # T.5N3: posições lidas do desenho do pilar do TQS (`tqs.armadura_pilares.dados_do_pilar`); vazio = a armação do
     # Estructo. Com ela, o detalhe sai com os números de posição e os lances do TQS
     armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
+    # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
+    desenho_tqs: dict[str, Any] = field(default_factory=dict)
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
@@ -472,6 +475,9 @@ class Viga:
     # T.5N2 (pedido do Eng. Rodrigo, 23/11/2026): armadura importada do DWG nativo do TQS (`tqs.armadura_vigas`); com
     # ela, o processamento usa as posições do TQS no lugar da armação calculada; vazio = armação do Estructo
     armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
+    # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
+    desenho_tqs: dict[str, Any] = field(default_factory=dict)
     # viga protendida (aba «Protensão» do editor, 23/11/2026): os ajustes do detalhe dos cabos (o dicionário do editor
     # de cabos do VigaCalc, `protensao_editor.ajustes_padrao`, só as chaves mudadas) e as edições da elevação do cabo
     # médio que valem no cálculo (`Tracado.edicoes`: ["ponto", x m, y cm] | ["trecho", x1, x2, y cm])
@@ -696,6 +702,9 @@ class BlocoEstacas:
     igualado: str = ""
     # T.5N3b: armação lida do desenho do bloco do TQS (`tqs.armadura_blocos`); vazio = a calculada pelo Estructo
     armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
+    # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
+    desenho_tqs: dict[str, Any] = field(default_factory=dict)
     # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
     # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
     edicao_trelica: list[dict[str, str]] = field(default_factory=list)
@@ -753,6 +762,9 @@ class Sapata:
     eixo_parede: list[tuple[float, float]] = field(default_factory=list)
     # T.5N3e: armação lida do desenho da sapata do TQS (`tqs.armadura_sapatas`); vazio = a calculada pelo Estructo
     armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    # T.5/T.8 (05/12/2026): o elemento sem DWG nativo do TQS lido do DXF (`tqs.reserva_dxf`), entra na folha como
+    # desenho, sem ferro inteligente; vazio = sem reserva. A sapata que confere vira `armadura_tqs` (promovida)
+    desenho_tqs: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

@@ -1307,8 +1307,8 @@ class DesenhoPlantaMixin:
                 caneta = QPen(cor, 2.6)
                 caneta.setCosmetic(True)
             else:                                           # J.14b: estilo e espessura da parte no esquema
-                caneta = self.caneta_parte(f.tipo, f.situacao if f.tipo == "Cubeta" and f.situacao in (
-                    "enchimento", "enchimento_trelicada") else PARTES_DA_FIGURA[f.tipo][0])  # P.14b2: EPS, parte própria
+                eps = f.tipo == "Cubeta" and f.situacao in ("enchimento", "enchimento_trelicada")   # P.14b2
+                caneta = self.caneta_parte(f.tipo, f.situacao if eps else PARTES_DA_FIGURA[f.tipo][0])
             so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
                 f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))

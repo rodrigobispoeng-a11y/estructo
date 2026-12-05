@@ -371,7 +371,7 @@ def test_laje_sem_detalhe_no_memorial():
 
 def test_puxar_pelo_pavimento_do_detalhe():
     proj, e, b1, doc = _caso()
-    pav = e.pavimentos[0]
-    ids_pav = [d.documento_id for d in ad.detalhes_para_puxar(e, pavimento_id=pav.id)]
+    assert doc.pavimento_id == e.pavimentos[0].id                  # o bloco B1 é da planta Fundação
+    ids_pav = [d.documento_id for d in ad.detalhes_para_puxar(e, pavimento_id=doc.pavimento_id)]
     ids_outro = [d.documento_id for d in ad.detalhes_para_puxar(e, pavimento_id=e.pavimentos[1].id)]
-    assert (doc.id in ids_pav) == (doc.pavimento_id == pav.id) and doc.id not in ids_outro
+    assert doc.id in ids_pav and doc.id not in ids_outro

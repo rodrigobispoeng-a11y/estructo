@@ -2892,6 +2892,8 @@ antes/depois para o ok visual.
   valores bit a bit iguais (pedido de 05/12/2026: monitoramento contínuo com a vigia)
 - [x] IU.F11 Partida: scipy e VTK carregados numa linha à parte enquanto a janela se monta (o 1.º «Abrir» parava
   7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
+- [x] IU.F13 Estabilidade global parte do pórtico carregado e transferido que o global ou o visualizador guardaram
+  (sem refazer as grelhas): 38,6 → 12,5 s no edifício-modelo, relatório bit a bit igual
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 

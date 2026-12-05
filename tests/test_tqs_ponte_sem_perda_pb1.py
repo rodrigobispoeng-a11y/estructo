@@ -107,6 +107,32 @@ def test_nada_de_cobertura_ou_reservatorio_no_aviso_de_fora_da_fatia():
     assert not any("cargas cobertura" in a or "cargas reservatorio" in a for a in d["avisos"])
 
 
+def test_carga_por_area_fora_de_laje_fica_no_aviso():
+    """D-1115: no TQS a carga por área só vai à laje. A Cobertura do exemplo não tem laje: CB1 e RS1 ficam 100 % fora
+    e são avisadas; a região da L1 do Tipo (0..2 × 0..1 m, dentro do U) não é. Com uma laje de 4 × 4 m sob as duas, o
+    aviso some."""
+    from estructo.modelo.elementos import Laje
+    e = _edificio()
+    texto = " | ".join(ida.pacote(e)["avisos"])
+    assert "Cobertura, CB1: 100% da carga por área fora de laje" in texto
+    assert "Cobertura, RS1: 100% da carga por área fora de laje" in texto
+    assert "Tipo, carga por área" not in texto
+    e.pavimentos[2].lajes.append(Laje("L1", contorno=[(0, 0), (4, 0), (4, 4), (0, 4)], espessura=0.10))
+    assert not any("fora de laje" in a for a in ida.pacote(e)["avisos"])
+
+
+def test_caso_do_usuario_com_nome_repetido_e_avisado():
+    e = edificio_exemplo()
+    e.casos_carga.append(CasoCarga("G", "Permanente"))
+    assert any("«G» repetido" in a for a in ida.pacote(e)["avisos"])
+
+
+def test_carga_por_area_com_mais_de_duas_casas_e_avisada():
+    """D-1110: a pressão do reservatório de 1000 L (≈ 0,97 tf/m²) não é redonda em centésimos."""
+    _, avisos = mt.plano(ida.pacote(_edificio()))
+    assert any("RS1: carga G" in a and "D-1110" in a for a in avisos)
+
+
 class _Cargas:
     """`TQSBuild.Loads` falso: guarda os casos criados; o PERM e o ACID do modelo padrão têm γf e ψ conhecidos."""
 

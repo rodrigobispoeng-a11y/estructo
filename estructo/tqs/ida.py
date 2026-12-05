@@ -189,6 +189,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         cargas_planta.append({"tipo": "area", "caso": nome_do_caso(edificio, _Parcela(c.caso_id, c.natureza)),
                               "valor": _tf(_pressao_reservatorio(c)), "nome": c.nome,
                               "poligono": _circulo(c.pontos[0], c.diametro)})
+    _area_fora_das_lajes(pav, cargas_planta, avisos)
     for lista in FORA_DA_FATIA:
         n = len(getattr(pav, lista, ()) or ())
         if n:
@@ -229,6 +230,27 @@ def _nervura(laje) -> dict[str, Any]:
 ENCHIMENTOS_TRELICADA_TQS = (
     ("EPS LEV Unidirecional", "H12/33/120", 12.0, 33.0, 120.0),
 )
+
+
+def _area_fora_das_lajes(pav, cargas: list[dict], avisos: list[str]) -> None:
+    """A carga por área do TQS (`CreateAreaDistributedLoad`) é distribuída na laje dentro do polígono (manual
+    Programação TQS Python); a parte fora das lajes, que o Estructo leva à viga ou ao pilar mais próximo (D-464),
+    não chega à estrutura no TQS. Fica no aviso, com a fração (D-1115), nunca em silêncio."""
+    from estructo.geometria.encontros import area_em_comum
+    lajes = [lj.contorno for lj in pav.lajes if len(lj.contorno) >= 3]
+    for c in cargas:
+        if c["tipo"] != "area":
+            continue
+        pol = [(x / CM, y / CM) for x, y in c["poligono"]]
+        total = pg.area(pol)
+        if total <= 0:
+            continue
+        dentro = sum(area_em_comum(pol, lj) for lj in lajes)
+        fora = max(total - dentro, 0.0) / total
+        if fora > 0.01:
+            avisos.append(f"{pav.nome}, {c.get('nome') or 'carga por área'}: {fora:.0%} da carga por área fora de "
+                          "laje; no TQS essa parte não chega à estrutura (o Estructo a leva à viga ou ao pilar, "
+                          "D-464); lance à mão no TQS (D-1115)")
 
 
 def _pressao_reservatorio(c) -> float:
@@ -437,6 +459,11 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
              {"nome": "Q", "natureza": padrao(NATUREZAS_CARGA[1]).natureza}]
     casos += [{"nome": c.nome, "natureza": c.natureza, "psi": list(c.psi) if c.psi else None}
               for c in getattr(edificio, "casos_carga", ()) or ()]
+    nomes_casos = [c["nome"] for c in casos]
+    for nome in sorted({n for n in nomes_casos if nomes_casos.count(n) > 1}):
+        # o TQS e a montagem acham o caso pelo nome: dois casos iguais (ou um caso do usuário «G» ou «Q») se fundem
+        avisos.append(f"caso de carga «{nome}» repetido (ou igual a G/Q): no TQS as cargas dele se juntam num caso só; "
+                      "renomeie no Estructo antes de enviar")
     plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
     return {"formato": FORMATO, "versao": VERSAO, "unidades": dict(UNIDADES),

@@ -19,10 +19,15 @@ O que mudou (PB.1):
   das cargas adicionais (vazio nos edifícios sem caso do usuário).
 
 Testes: `tests/test_tqs_ponte_sem_perda_pb1.py` (8, oráculos à mão: tabela 7.2, pisos, peso da água) e os da ponte
-(`test_tqs_montar`, `test_tqs_ida`, `test_edificio_*_tqs`, `test_tqs_conferir_ida`, `test_d798_*`): 82 passam.
+(`test_tqs_montar`, `test_tqs_ida`, `test_edificio_*_tqs`, `test_tqs_conferir_ida`, `test_d798_*`): 85 passam.
+
+Revisor, 1ª rodada: reprovado por a carga da cobertura e a do reservatório poderem sumir no TQS sem aviso quando
+caem fora de laje (no TQS a carga por área só vai à laje). Corrigido: aviso com a fração fora de laje (D-1115); aviso
+de arredondamento também na carga por área (D-1110); aviso de caso de carga com nome repetido ou igual a G/Q;
+levantamento sem o «balanço» que esta fatia não fez.
 
 Dúvidas: D-1110 (carga por área com 3 casas, aberta), D-1111 (caso de grelha dos casos do usuário), D-1112 (CAA e
-cobrimentos), D-1113 (sinal de FX/FY/MX/MY), D-1114 (piso das variações do fck). Próxima: D-1115.
+cobrimentos), D-1113 (sinal de FX/FY/MX/MY), D-1114 (piso das variações do fck), D-1115 (carga por área fora de laje). Próxima: D-1116.
 
 Pendências: rodada no TQS (edifício EST-…) para confirmar D-1110 a D-1114; a volta ainda lê só os casos 3 e 4 do LDF
 (os casos adicionais voltam no PB.3), então «Conferir a montagem» acusa as cargas dos casos do usuário até lá.

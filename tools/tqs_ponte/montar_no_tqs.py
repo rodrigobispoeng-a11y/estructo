@@ -332,6 +332,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 for a, b in zip(c["pontos"], c["pontos"][1:]):
                     ops.append(("carga_linear", p["nome"], tuple(a), tuple(b), g, q, adic))
             else:
+                for caso, v in (("G", g), ("Q", q), *((f"caso {k}", a + b) for _, k, a, b in adic)):
+                    if abs(v * 100 - round(v * 100)) > 1e-6:          # D-1110, como a carga de laje acima
+                        avisos.append(f"{p['nome']}, {c.get('nome') or 'carga por área'}: carga {caso} {v:.4f} tf/m² "
+                                      f"pode ir arredondada para {round(v, 2):.2f} no TQS (D-1110)")
                 ops.append(("carga_area", p["nome"], tuple(tuple(x) for x in c["poligono"]), g, q, adic,
                             c.get("nome", "")))
     return ops, avisos

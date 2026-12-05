@@ -70,7 +70,7 @@ trabalha numa cópia; o modelo do usuário não muda.
 
 | Fatia | Conteúdo | Fecha |
 |---|---|---|
-| **PB.1** (feito, falta a rodada) | Critérios e cargas sem perda na ida: fck de pilares e fundações, CAA e cobrimentos (`Materials`, `Covers`); casos de carga do usuário como casos adicionais do TQS com γf e ψ (`Loads`); FX/FY/MX/MY da pontual; carga por área em região; balanço da ponte no plano | A3, A4, A5, A6, A8 |
+| **PB.1** (feito, falta a rodada) | Critérios e cargas sem perda na ida: fck de pilares e fundações, CAA e cobrimentos (`Materials`, `Covers`); casos de carga do usuário como casos adicionais do TQS com γf e ψ (`Loads`); FX/FY/MX/MY da pontual; carga por área em região, cobertura e reservatório (aviso da parte fora de laje) | A3, A4, A5, A6 (A8 segue na D-1110) |
 | PB.2 | Fundações na ida: sapatas e blocos sobre estacas pelo `FoundationData`; viga alavanca | A1, A2 |
 | PB.3 | Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais; «Importar do TQS» usa o arquivo quando existir | B1, B2, B3 |
 | PB.4 | Volta como atualização do edifício original (casar pelos ids gravados na ida; diferenças por comando de domínio) | B7 |
@@ -88,3 +88,4 @@ O sentido C segue pela Frente 9 (T.10 e a fila da reserva), sem fatia nova aqui.
 - D-1112: CAA e cobrimentos no TQS (hipótese de mapeamento).
 - D-1113: sinal de FX, FY, MX e MY (hipótese: o do Estructo, D-462).
 - D-1114: número do piso nas variações do fck dos pilares (hipótese: de 0, repetição = piso).
+- D-1115: carga por área fora de laje (no TQS só a laje recebe; fica no aviso).

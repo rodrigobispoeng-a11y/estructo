@@ -65,10 +65,12 @@ def pasta_da_emissao(pasta, data: str):
 
 
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
-           criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None) -> ResultadoEmissao:
+           criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None,
+           aviso=None) -> ResultadoEmissao:
     """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
     `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`).
-    `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …})."""
+    `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …}).
+    `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado antes de cada folha."""
     from pathlib import Path
 
     from estructo.desenho import saida_folha as sf
@@ -87,9 +89,14 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
     resultado.pasta = str(pasta)
     if sem_revisao:
         resultado.avisos.append(AVISO_SEM_REVISAO)
+    escolhidas = [f for f in folhas if f.id in folha_ids]
+    feitas = 0
     for k, f in enumerate(folhas):
         if f.id not in folha_ids:
             continue
+        if aviso is not None:
+            aviso(feitas, len(escolhidas), f"Folha {feitas + 1} de {len(escolhidas)}: {f.titulo}")
+        feitas += 1
         alvo = copy.deepcopy(f)
         if not sem_revisao and alvo.status != em.EMITIDA:
             em.emitir(alvo, data)

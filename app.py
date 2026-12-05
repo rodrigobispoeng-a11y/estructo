@@ -27,6 +27,9 @@ def main() -> int:
     interrompida = registro.sessao_anterior_interrompida()
     registro.abrir_sessao()
     app.aboutToQuit.connect(registro.fechar_sessao)
+    # IU.F3 (04/12/2026): a interface parada por mais de 1 s fica no registro, com a pilha de onde estava presa
+    from estructo_ui import vigia_travamento
+    vigia_travamento.instalar(app, registro)
     # estabilidade (28/11/2026): a coleta de lixo do Python só na linha da interface, nunca na de um cálculo
     from estructo_ui import coleta_lixo
     coleta_lixo.instalar(app)

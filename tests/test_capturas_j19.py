@@ -60,6 +60,7 @@ def test_circulo_temporario_da_centro_e_tangente_na_planta(qtbot):
     for _ in range(8):
         planta.zoom_em(_pixel(planta, 20.0, 20.0), 1.25)
     planta.adicionar_forma_temporaria(fm.circulo((20.0, 20.0), (21.0, 20.0)))   # depois do zoom (o zoom as apaga)
+    planta.comando = "medir"                    # 04/12/2026: só o Selecionar não captura
     # sobre a curva a 60°: o centro
     planta.mover_cursor(QPointF(_pixel(planta, 20.5, 20.0 + 0.866)))
     assert planta.ultimo_snap.tipo == "Centro" and planta.ultimo_snap.ponto == pytest.approx((20.0, 20.0))
@@ -72,6 +73,7 @@ def test_extensao_pela_linha_tocada(qtbot):
     for _ in range(6):
         planta.zoom_em(_pixel(planta, 32.0, 30.0), 1.25)
     planta.adicionar_forma_temporaria(fm.Forma("Linha", ((30.0, 30.0), (32.0, 30.0))))
+    planta.comando = "medir"                    # 04/12/2026: só o Selecionar não captura
     planta.mover_cursor(QPointF(_pixel(planta, 31.0, 30.0)))          # toca a linha: fica adquirida
     planta.mover_cursor(QPointF(_pixel(planta, 33.0, 30.02)))
     # o ponto vai para a reta prolongada (y = 30), na abscissa do cursor (arredondada ao pixel)
@@ -98,8 +100,28 @@ def test_centro_geometrico_de_fabrica_nao_tira_a_ponta_do_eixo_da_viga(qtbot):
     janela, planta, ed, tipo = _janela(qtbot)
     assert "Centro geométrico" in planta.snaps_ativos()
     planta.enquadrar()
+    planta.comando = "medir"                    # 04/12/2026: só o Selecionar não captura
     for alvo in (35.0, 60.0):                                   # px/m: raio de 0,29 m e de 0,17 m
         planta.zoom_em(_pixel(planta, 7.0, 12.0), alvo / planta._escala)
         planta.mover_cursor(QPointF(_pixel(planta, 7.0, 12.0)))
         s = planta.ultimo_snap
         assert s is not None and s.tipo == "No eixo" and s.ponto == pytest.approx((7.0, 12.0), abs=1e-6)
+
+
+def test_so_o_selecionar_nao_captura(qtbot):
+    """Pedido do Eng. Rodrigo (04/12/2026 19h41 Cuiabá): «elimine a captura automática no modelador quando somente a
+    ferramenta de seleção estiver ativada». Oráculo: o mesmo cursor sobre o eixo da viga em (7; 12) do teste acima
+    não captura nada no Selecionar (o ponto é o do mouse) e volta a capturar «No eixo» com um comando de clique."""
+    from PySide6.QtCore import QPointF
+    from tests.test_cortes_edicao import _janela, _pixel
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.enquadrar()
+    planta.zoom_em(_pixel(planta, 7.0, 12.0), 60.0 / planta._escala)
+    pixel = _pixel(planta, 7.0, 12.03)
+    assert planta.comando is None
+    planta.mover_cursor(QPointF(pixel))
+    assert planta.ultimo_snap is None and not planta.marcador.isVisible()
+    assert planta.ponto_cursor == pytest.approx(planta._modelo_no_pixel(pixel.x(), pixel.y()))
+    planta.comando = "medir"
+    planta.mover_cursor(QPointF(pixel))
+    assert planta.ultimo_snap is not None and planta.ultimo_snap.tipo == "No eixo"

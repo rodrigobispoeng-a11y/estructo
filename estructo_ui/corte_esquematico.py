@@ -461,13 +461,15 @@ class CorteEsquematico(QWidget):
         p.drawPath(contorno)
 
 
-def fonte_do_desenho(fonte_base: QFont, escala_y: float) -> QFont:
-    """Fonte com a altura das maiúsculas de ALTURA_TEXTO metros do desenho (`escala_y` px por metro)."""
+def fonte_do_desenho(fonte_base: QFont, escala_y: float, altura: float | None = None) -> QFont:
+    """Fonte com a altura das maiúsculas de `altura` metros do desenho (ALTURA_TEXTO sem ela; `escala_y` px por
+    metro)."""
+    altura = ALTURA_TEXTO if altura is None else altura
     fonte = QFont(fonte_base)
     fonte.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     maiusculas = QFontMetricsF(fonte).capHeight()
     if escala_y > 0 and maiusculas > 0:
-        fonte.setPointSizeF(max(fonte.pointSizeF() * ALTURA_TEXTO * escala_y / maiusculas, 0.05))
+        fonte.setPointSizeF(max(fonte.pointSizeF() * altura * escala_y / maiusculas, 0.05))
     return fonte
 
 
@@ -552,14 +554,16 @@ def texto_do_nivel(cota: float) -> str:
     return ("+" if round(cota, 2) > 0 else "") + texto + " m"
 
 
-def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
+def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float, altura_texto: float | None = None) -> None:
     """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`). O texto é do desenho, como no CAD e no corte do
     TQS (26/11/2026 23h05): a altura das letras é ALTURA_TEXTO metros, cerca de 1/7 do pé-direito do tipo, e cresce
-    com o zoom junto com o corte."""
+    com o zoom junto com o corte. Com `altura_texto` (m, o corte da folha numa escala escolhida, pedido de 04/12/2026
+    18h56 Cuiabá), as letras têm essa altura e o título, o dobro."""
     if True:
         tamanho = max(fonte_base.pointSizeF() - 1.5, 6.5)
         titulo = QFont(fonte_base)
         titulo.setPointSizeF(tamanho + 3)
+        titulo_fixo = altura_texto is not None and g is not None and bool(g.niveis)
         linha = QPen(QColor(CORES.texto), 1.0)
         linha.setCosmetic(True)               # o traço não engrossa com o zoom
         fina = QPen(QColor(CORES.texto_secundario), 0.8)
@@ -568,18 +572,29 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         tracejada.setDashPattern([1.0, 3.0])
         p.setFont(titulo)
         p.setPen(linha)
-        p.drawText(QRectF(0, MARGEM - 2, largura, ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
-                   "CORTE ESQUEMÁTICO")
+        if not titulo_fixo:
+            p.drawText(QRectF(0, MARGEM - 2, largura, ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
+                       "CORTE ESQUEMÁTICO")
         if g is None:
             return
         x = g.x
         u = 1.0                              # 1 px do desenho sem zoom
-        fonte = fonte_do_desenho(fonte_base, g.escala_y)
+        fonte = fonte_do_desenho(fonte_base, g.escala_y, altura_texto)
         p.setFont(fonte)
         metricas = QFontMetricsF(fonte)      # em fração de px: fonte pequena num prédio alto
         alt_txt = metricas.height()
         cap = metricas.capHeight()
         romans = _MedidasRomans(cap)         # textos em Romans, como nos desenhos (26/11/2026 23h14)
+        if titulo_fixo:
+            # texto fixo na folha (04/12/2026): o título com o dobro da altura, logo acima do nome do nível mais alto
+            # (a faixa fixa do alto da tela não acompanha letras maiores que o desenho)
+            titulo = fonte_do_desenho(fonte_base, g.escala_y, 2 * altura_texto)
+            p.setFont(titulo)
+            alto = QFontMetricsF(titulo).height()
+            topo = min(nv.y for nv in g.niveis) - 1.6 * alt_txt - 0.4 * alto
+            p.drawText(QRectF(0, topo - alto, largura, alto),
+                       Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom, "CORTE ESQUEMÁTICO")
+            p.setFont(fonte)
         # terreno: linha no nível do térreo e hachura de solo (EARTH a 45°, 26/11/2026 23h18) contornando a parte
         # enterrada dos dois lados e por baixo da fundação (27/11/2026 00h19)
         _solo(p, g.solo or g.terreno, g.escala_y, fina, [peca.poligono() for peca in g.pecas])
@@ -710,6 +725,7 @@ class _PintorDxf:
         self.pilha: list[QTransform] = []
         self.fonte = QFont()
         self.camada = "CORTE-ESTRUTURA"
+        self.alturas_nominais: tuple[float, ...] = ()   # m: com escala, a altura exata das letras e do título
 
     # estado
     def setFont(self, fonte) -> None:  # noqa: N802
@@ -811,6 +827,8 @@ class _PintorDxf:
             vy, py = "MIDDLE", r.center().y()
         import ezdxf
         alt = self.fontMetrics().capHeight() / self.k
+        # a fonte do Qt anda em passos de tamanho: com escala, a altura exata pedida (texto_mm impressos)
+        alt = next((h for h in self.alturas_nominais if abs(alt / h - 1.0) < 0.15), alt)
         giro = -math.degrees(math.atan2(self.transformacao.m12(), self.transformacao.m11()))
         e = self.msp.add_text(texto, dxfattribs={"layer": "CORTE-TEXTOS", "height": alt, "style": "Romans",
                                                  "rotation": giro})
@@ -818,9 +836,11 @@ class _PintorDxf:
 
 
 def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
-                 pavimento_em_edicao: str | None = None):
+                 pavimento_em_edicao: str | None = None, escala: int | None = None, texto_mm: float = 2.0):
     """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
-    devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado)."""
+    devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado).
+    Com `escala` (1:N), os textos saem com `texto_mm` impressos nessa escala e o título com o dobro: o desenho muda
+    de tamanho e as letras não (pedido do Eng. Rodrigo, 04/12/2026 18h56 Cuiabá)."""
     import ezdxf
 
     from estructo.desenho.dxf_documento import FONTE_ROMANS
@@ -847,7 +867,11 @@ def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = 
         doc.layers.add(nome, color=cor)
     if TIPO_LINHA_NIVEL not in doc.linetypes:
         doc.linetypes.add(TIPO_LINHA_NIVEL, pattern=[1.6, 0.8, -0.8], description="Nivel __ __ __")
-    desenhar(_PintorDxf(doc.modelspace(), para_metros, k), g, fonte, LARGURA_DXF)
+    altura_texto = texto_mm * escala / 1000.0 if escala else None      # m do modelo
+    pintor = _PintorDxf(doc.modelspace(), para_metros, k)
+    if altura_texto:
+        pintor.alturas_nominais = (altura_texto, 2 * altura_texto)
+    desenhar(pintor, g, fonte, LARGURA_DXF, altura_texto)
     if caminho is None:
         return doc
     doc.saveas(caminho)

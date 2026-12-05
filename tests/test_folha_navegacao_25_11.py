@@ -89,7 +89,7 @@ def test_menu_do_botao_direito(aba, qtbot):
     v = vista.vistas()[0]
     assert vista.selecionada == v.id
     acoes = {a.text(): a for a in menu.actions() if a.text()}
-    assert list(acoes) == ["Abrir no editor", "Mover", "Copiar", "Excluir"]
+    assert list(acoes) == ["Abrir no editor", "Mover", "Escala…", "Excluir"]     # sem Copiar (04/12/2026)
     with qtbot.waitSignal(vista.abrirDocumento) as sinal:
         acoes["Abrir no editor"].trigger()
     assert sinal.args == [aba.s1.id]
@@ -99,20 +99,14 @@ def test_menu_do_botao_direito(aba, qtbot):
     vista.seguir(QPointF(100.0, 550.0))
     assert vista.colocar(QPointF(145.0, 524.0)) and not vista.movendo()
     assert vista.vistas()[0].posicao == pytest.approx((135.0, 504.0))
-    # Copiar: a original fica, a cópia entra deslocada e escolhida
-    vista.menu_da_vista(QPointF(145.0, 524.0)).actions()[3].trigger()     # Copiar
-    assert vista.colocar(QPointF(245.0, 524.0))
-    posicoes = sorted(x.posicao for x in vista.vistas())
-    assert posicoes == [pytest.approx((135.0, 504.0)), pytest.approx((235.0, 504.0))]
-    assert vista.selecionada == vista.vistas()[-1].id
     # Esc cancela o movimento sem mexer
-    vista.comecar_movimento(vista.selecionada, QPointF(245.0, 524.0))
+    vista.comecar_movimento(vista.selecionada, QPointF(145.0, 524.0))
     vista.cancelar_movimento()
-    assert sorted(x.posicao for x in vista.vistas())[1] == pytest.approx((235.0, 504.0))
+    assert vista.vistas()[0].posicao == pytest.approx((135.0, 504.0))
     # Excluir
-    menu = vista.menu_da_vista(QPointF(245.0, 524.0))
+    menu = vista.menu_da_vista(QPointF(145.0, 524.0))
     next(a for a in menu.actions() if a.text() == "Excluir").trigger()
-    assert len(vista.vistas()) == 1
+    assert len(vista.vistas()) == 0
 
 
 def test_delete_e_sair_e_salvar_na_janela(qtbot, tmp_path, monkeypatch):

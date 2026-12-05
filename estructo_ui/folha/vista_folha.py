@@ -54,7 +54,8 @@ class _CanvasFolha(CanvasDesenho2D):
             evento.accept()
             return
         if evento.button() == Qt.MouseButton.LeftButton:
-            self.dona.pressionar(self.mapToScene(evento.position().toPoint()), evento.position())
+            self.dona.pressionar(self.mapToScene(evento.position().toPoint()), evento.position(),
+                                 somar=bool(evento.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             evento.accept()
             return
         super().mousePressEvent(evento)
@@ -64,6 +65,10 @@ class _CanvasFolha(CanvasDesenho2D):
             self.dona.seguir(self.mapToScene(evento.position().toPoint()))
         if self.dona.arrastando():
             self.dona.arrastar_vista(self.mapToScene(evento.position().toPoint()), evento.position())
+            evento.accept()
+            return
+        if self.dona.na_caixa():
+            self.dona.esticar_caixa(self.mapToScene(evento.position().toPoint()))
             evento.accept()
             return
         super().mouseMoveEvent(evento)
@@ -116,6 +121,11 @@ class _CanvasFolha(CanvasDesenho2D):
             self.dona.cancelar_movimento()
             evento.accept()
             return
+        if evento.key() == Qt.Key.Key_Escape and (self.dona.selecionadas or self.dona.na_caixa()):
+            self.dona.cancelar_caixa()
+            self.dona.selecionar_vistas([])          # Esc limpa a seleção, como no modelador
+            evento.accept()
+            return
         if evento.key() == Qt.Key.Key_Delete:
             self.dona.apagar_selecionada()
             evento.accept()
@@ -144,10 +154,16 @@ class VistaFolha(VistaDesenho2D):
         self.canvas.setAcceptDrops(True)        # P.7c2: detalhe arrastado da árvore
         QVBoxLayout(self).addWidget(self.canvas)
         self.layout().setContentsMargins(0, 0, 0, 0)
-        self.selecionada = ""
+        self.selecionada = ""              # a vista principal da seleção (escala, propriedades, menu)
+        self.selecionadas: list[str] = []  # 04/12/2026: a seleção toda (caixa de seleção, Shift soma)
+        self._caixa = None                 # caixa de seleção em curso: (ponto inicial, item do retângulo, somar)
         self.itens_vista: dict[str, QGraphicsRectItem] = {}
+        self.itens_nome: dict[str, QGraphicsSimpleTextItem] = {}
+        self._em_conflito: set = set()
+        self._grupos: dict = {}            # desenho de cada documento já convertido para o Qt (reaproveitado)
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
-        self._movimento = None             # «Mover» ou «Copiar» do menu: (vista_id, ponto base, copiar)
+        self._movimento = None             # «Mover» do menu: (vista_id, ponto base, _)
+        self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
         self._deslocamento = (0.0, 0.0)
         self.redesenhar()
 
@@ -183,8 +199,17 @@ class VistaFolha(VistaDesenho2D):
     # --- desenho ----------------------------------------------------------------------------------------------------
     def redesenhar(self) -> None:
         self._guias = []
+        self._caixa = None
+        # 04/12/2026 (fluidez): os desenhos dos documentos já convertidos saem da cena antes do clear e voltam no
+        # redesenho; converter o DXF da planta de fôrmas em itens do Qt levava ~0,7 s a cada clique ou movimento
+        for item in self._grupos.values():
+            if item.parentItem() is not None:
+                item.setParentItem(None)
+            if item.scene() is self.cena:
+                self.cena.removeItem(item)
         self.cena.clear()
         self.itens_vista = {}
+        self.itens_nome = {}
         folha = self.folha
         if folha is None:
             return
@@ -219,6 +244,14 @@ class VistaFolha(VistaDesenho2D):
         self._desenhar_relacao(folha)
         docs = self._documentos()
         em_conflito = fl.vistas_em_conflito(self.edificio, folha, self.criterios)
+        self._em_conflito = set(em_conflito)
+        existentes = {v.id for v in self.vistas()}
+        self._grupos = {k: g for k, g in self._grupos.items() if k[2] in existentes}
+        self.selecionadas = [x for x in self.selecionadas if x in existentes]
+        if self.selecionada and self.selecionada not in existentes:
+            self.selecionada = ""
+        if self.selecionada and self.selecionada not in self.selecionadas:
+            self.selecionadas.append(self.selecionada)
         for v in self.vistas():
             doc = docs.get(v.documento_id)
             caixa = fl.caixa_no_papel(v, doc) if doc is not None else None
@@ -226,18 +259,27 @@ class VistaFolha(VistaDesenho2D):
                 continue
             self._desenhar_documento(v, doc, conflito=v.id in em_conflito)
             ret = QGraphicsRectItem(QRectF(caixa[0], caixa[1], caixa[2] - caixa[0], caixa[3] - caixa[1]))
-            selecionada = v.id == self.selecionada
-            cor = COR_CONFLITO if v.id in em_conflito else (COR_SELECAO if selecionada else COR_VISTA)
-            caneta = QPen(QColor(cor), 0)
-            if not selecionada and v.id not in em_conflito:
-                caneta.setStyle(Qt.PenStyle.DotLine)
-            ret.setPen(caneta)
             ret.setData(0, v.id)
             ret.setZValue(5)
             self.cena.addItem(ret)
             self.itens_vista[v.id] = ret
-            self._texto(v.nome, caixa[0], caixa[1] - 5.0, 3.0, COR_SELECAO if selecionada else COR_VISTA)
+            self.itens_nome[v.id] = self._texto(v.nome, caixa[0], caixa[1] - 5.0, 3.0, COR_VISTA)
+            self._estilo_da_vista(v.id)
         self.folhaMudou.emit()
+
+    def _estilo_da_vista(self, vista_id: str) -> None:
+        """Quadro e nome da vista pela seleção e pelo conflito (sem redesenhar a folha)."""
+        ret, nome = self.itens_vista.get(vista_id), self.itens_nome.get(vista_id)
+        selecionada = vista_id in self.selecionadas or vista_id == self.selecionada
+        conflito = vista_id in self._em_conflito
+        cor = COR_CONFLITO if conflito else (COR_SELECAO if selecionada else COR_VISTA)
+        if ret is not None:
+            caneta = QPen(QColor(cor), 0)
+            if not selecionada and not conflito:
+                caneta.setStyle(Qt.PenStyle.DotLine)
+            ret.setPen(caneta)
+        if nome is not None:
+            nome.setBrush(QBrush(QColor(COR_SELECAO if selecionada else COR_VISTA)))
 
     def _desenhar_relacao(self, folha) -> None:
         """P.7d: a relação e o resumo do aço da folha (mm de papel); o texto vem com o ponto no meio da base."""
@@ -293,11 +335,24 @@ class VistaFolha(VistaDesenho2D):
         k = 1000.0 / v.escala
         t = QTransform(k, 0.0, 0.0, k, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k)
         item = None
+        from estructo_ui.folha import desenho_vista as dv
         try:
-            from estructo_ui.folha.desenho_vista import grupo_do_documento
-            item = grupo_do_documento(doc, self.criterios, edificio=self.edificio)
-        except Exception:  # noqa: BLE001 (a folha continua de pé com o desenho simples)
-            item = None
+            chave = (dv.chave_do_documento(doc, self.criterios, self.edificio), conflito, v.id)
+        except Exception:  # noqa: BLE001 (sem chave, desenha de novo)
+            chave = None
+        if chave is not None and chave in self._grupos:
+            item = self._grupos[chave]
+        else:
+            try:
+                item = dv.grupo_do_documento(doc, self.criterios, edificio=self.edificio)
+            except Exception:  # noqa: BLE001 (a folha continua de pé com o desenho simples)
+                item = None
+            if item is not None and chave is not None:
+                if conflito:                    # pedido de 25/11/2026: o detalhe em conflito fica todo em vermelho
+                    _pintar(item, QColor(COR_CONFLITO))
+                for velha in [c for c in self._grupos if c[2] == v.id]:      # a versão anterior desta vista sai
+                    del self._grupos[velha]
+                self._grupos[chave] = item
         if item is not None:
             s = 1.0 / v.escala                                  # mm do modelo → mm de papel
             item.setTransform(QTransform(s, 0.0, 0.0, s, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k))
@@ -312,7 +367,7 @@ class VistaFolha(VistaDesenho2D):
                 return
             item = QGraphicsPathItem(t.map(caminho))
             item.setPen(QPen(QColor(COR_DOC), 0))
-        if conflito:                        # pedido de 25/11/2026: o detalhe em conflito fica todo em vermelho
+        if conflito and chave is None:      # pedido de 25/11/2026: o detalhe em conflito fica todo em vermelho
             _pintar(item, QColor(COR_CONFLITO))
         if v.recorte:                       # o recorte limita o que aparece: um quadro que corta os filhos
             a, b = fl.para_papel(v, v.recorte[:2]), fl.para_papel(v, v.recorte[2:])
@@ -358,19 +413,111 @@ class VistaFolha(VistaDesenho2D):
         return ""
 
     def selecionar_vista(self, vista_id: str) -> None:
-        if vista_id != self.selecionada:
-            self.selecionada = vista_id
-            self.redesenhar()
-            self.selecaoMudou.emit(vista_id)
+        """Uma vista só (ou nenhuma, com ""). 04/12/2026: só o quadro e o nome mudam de cor; a folha não é refeita
+        (antes cada clique redesenhava tudo, ~0,5 s numa folha de fôrmas)."""
+        self.selecionar_vistas([vista_id] if vista_id else [])
+
+    def selecionar_vistas(self, ids, principal: str | None = None) -> None:
+        """A seleção toda (caixa de seleção, Shift); `principal` (ou a última) é a das propriedades e da escala."""
+        ids = list(dict.fromkeys(ids))
+        if any(i not in self.itens_vista for i in ids):      # o modelo mudou por fora (desfazer): refaz a folha
+            existentes = {v.id for v in self.vistas()}
+            if any(i in existentes for i in ids if i not in self.itens_vista):
+                self.redesenhar()
+            ids = [i for i in ids if i in self.itens_vista]
+        nova = principal if principal in ids else (ids[-1] if ids else "")
+        if ids == self.selecionadas and nova == self.selecionada:
+            return
+        antes = set(self.selecionadas) | ({self.selecionada} if self.selecionada else set())
+        self.selecionadas, self.selecionada = ids, nova
+        for vid in antes | set(ids):
+            self._estilo_da_vista(vid)
+        self.selecaoMudou.emit(nova)
 
     def arrastando(self) -> bool:
         return self._pressao is not None
 
-    def pressionar(self, ponto: QPointF, pixel) -> None:
+    def pressionar(self, ponto: QPointF, pixel, somar: bool = False) -> None:
         vista = self.vista_em(ponto)
-        self.selecionar_vista(vista)
-        self._pressao = (vista, ponto, QPointF(pixel)) if vista else None
+        if not vista:                      # 04/12/2026: no vazio começa a caixa de seleção
+            self._pressao = None
+            self._comecar_caixa(ponto, somar)
+            return
+        if somar:                          # Shift: soma ou tira a vista da seleção
+            ids = [x for x in self.selecionadas if x != vista] if vista in self.selecionadas \
+                else self.selecionadas + [vista]
+            self.selecionar_vistas(ids)
+            self._pressao = None
+            return
+        if vista not in self.selecionadas:
+            self.selecionar_vista(vista)
+        else:
+            self.selecionar_vistas(self.selecionadas, principal=vista)
+        self._pressao = (vista, ponto, QPointF(pixel))
         self._deslocamento = (0.0, 0.0)
+
+    # --- caixa de seleção (pedido de 04/12/2026), como no CAD -------------------------------------------------------
+    # da esquerda para a direita (janela, contorno contínuo): só o que fica inteiro dentro; da direita para a esquerda
+    # (cruzamento, contorno tracejado): o que a caixa toca
+    def na_caixa(self) -> bool:
+        return self._caixa is not None
+
+    def _comecar_caixa(self, ponto: QPointF, somar: bool) -> None:
+        item = QGraphicsRectItem(QRectF(ponto, ponto))
+        item.setZValue(30)
+        self.cena.addItem(item)
+        self._caixa = (QPointF(ponto), item, somar)
+        self._estilo_caixa(ponto)
+
+    def _estilo_caixa(self, ponto: QPointF) -> None:
+        inicio, item, _ = self._caixa
+        cruzando = ponto.x() < inicio.x()
+        cor = QColor(COR_SELECAO)
+        caneta = QPen(cor, 0)
+        if cruzando:
+            caneta.setStyle(Qt.PenStyle.DashLine)
+        item.setPen(caneta)
+        cor.setAlpha(28)
+        item.setBrush(QBrush(cor))
+
+    def esticar_caixa(self, ponto: QPointF) -> None:
+        inicio, item, _ = self._caixa
+        item.setRect(QRectF(inicio, ponto).normalized())
+        self._estilo_caixa(ponto)
+
+    def cancelar_caixa(self) -> None:
+        if self._caixa is not None:
+            item = self._caixa[1]
+            if item.scene() is self.cena:
+                self.cena.removeItem(item)
+            self._caixa = None
+
+    def vistas_na_caixa(self, inicio: QPointF, fim: QPointF) -> list[str]:
+        x0, x1 = sorted((inicio.x(), fim.x()))
+        y0, y1 = sorted((inicio.y(), fim.y()))
+        cruzando = fim.x() < inicio.x()
+        docs = self._documentos()
+        achadas = []
+        for v in self.vistas():
+            doc = docs.get(v.documento_id)
+            c = fl.caixa_no_papel(v, doc) if doc is not None else None
+            if c is None:
+                continue
+            dentro = x0 <= c[0] and c[2] <= x1 and y0 <= c[1] and c[3] <= y1
+            toca = c[0] <= x1 and x0 <= c[2] and c[1] <= y1 and y0 <= c[3]
+            if dentro or (cruzando and toca):
+                achadas.append(v.id)
+        return achadas
+
+    def _soltar_caixa(self, ponto: QPointF) -> None:
+        inicio, _item, somar = self._caixa
+        self.cancelar_caixa()
+        pequena = (ponto - inicio).manhattanLength() * max(self.escala(), 1e-9) < ARRASTO_MINIMO_PX
+        achadas = [] if pequena else self.vistas_na_caixa(inicio, ponto)
+        if somar:
+            self.selecionar_vistas(self.selecionadas + [a for a in achadas if a not in self.selecionadas])
+        else:
+            self.selecionar_vistas(achadas)       # clique no vazio (caixa mínima) limpa a seleção
 
     # pedido de 25/11/2026: o nome `arrastar(dx, dy)` é o Pan da `VistaDesenho2D` (botão do meio); o arrasto da vista
     # com o botão esquerdo tem nome próprio para não esconder o Pan
@@ -379,9 +526,10 @@ class VistaFolha(VistaDesenho2D):
         if (QPointF(pixel) - px).manhattanLength() < ARRASTO_MINIMO_PX and self._deslocamento == (0.0, 0.0):
             return
         dx, dy = self._alinhado(vista, ponto.x() - inicio.x(), ponto.y() - inicio.y())
-        item = self.itens_vista.get(vista)
-        if item is not None:
-            item.setPos(dx, dy)                 # prévia: só o quadro anda até soltar
+        for vid in self.selecionadas or [vista]:
+            item = self.itens_vista.get(vid)
+            if item is not None:
+                item.setPos(dx, dy)             # prévia: só os quadros andam até soltar
         self._deslocamento = (dx, dy)
 
     # --- alinhamento ao mover (pedido de 25/11/2026) ------------------------------------------------------------------
@@ -417,17 +565,49 @@ class VistaFolha(VistaDesenho2D):
 
     def soltar(self, ponto: QPointF) -> None:
         self._limpar_guias()
+        if self._caixa is not None:
+            self._soltar_caixa(ponto)
+            return
         pressao, self._pressao = self._pressao, None
         dx, dy = self._deslocamento
         self._deslocamento = (0.0, 0.0)
         if pressao is None or (dx, dy) == (0.0, 0.0):
             return
-        self.mover(pressao[0], dx, dy)
+        if len(self.selecionadas) > 1 and pressao[0] in self.selecionadas:
+            self.mover_varias(self.selecionadas, dx, dy)
+        else:
+            self.mover(pressao[0], dx, dy)
 
     def mover(self, vista_id: str, dx: float, dy: float) -> bool:
         ok = self.executar(fl.mover_vista(self.edificio, vista_id, round(dx, 1), round(dy, 1)))
         self.redesenhar()
         return bool(ok)
+
+    def _juntar(self, descricao: str, fazer) -> bool:
+        """Várias vistas numa ação só do desfazer: cada diferença é aplicada para a seguinte ver o estado certo,
+        tudo volta, e a soma vai ao `executar` (o Ctrl+Z desfaz as vistas juntas)."""
+        from estructo.modelo import comandos as cm
+        difs = []
+        try:
+            for d in fazer():
+                cm.aplicar(self.edificio, d)
+                difs.append(d)
+        finally:
+            for d in reversed(difs):
+                cm.reverter(self.edificio, d)
+        if not difs:
+            return False
+        soma = cm.Diferenca(descricao, self.edificio.id,
+                            criados=tuple(e for d in difs for e in d.criados),
+                            alterados=tuple(e for d in difs for e in d.alterados),
+                            apagados=tuple(e for d in difs for e in d.apagados))
+        ok = bool(self.executar(soma))
+        self.redesenhar()
+        return ok
+
+    def mover_varias(self, ids, dx: float, dy: float) -> bool:
+        return self._juntar(f"Mover {len(ids)} desenhos", lambda: (
+            fl.mover_vista(self.edificio, vid, round(dx, 1), round(dy, 1)) for vid in list(ids)))
 
     def duplo_clique(self, ponto: QPointF) -> None:
         vista = self.vista_em(ponto)
@@ -435,7 +615,7 @@ class VistaFolha(VistaDesenho2D):
         if v is not None:
             self.abrirDocumento.emit(v.documento_id)
 
-    # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover, Copiar -----------------------
+    # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover; sem Copiar (04/12) ---
     def menu_da_vista(self, ponto: QPointF):
         """O menu da vista sob o ponto (mm de papel), já escolhida; None fora das vistas."""
         from PySide6.QtWidgets import QMenu
@@ -451,10 +631,27 @@ class VistaFolha(VistaDesenho2D):
             menu.addAction("Ver a verificação (com erro)", lambda: abrir_relatorio_do_elemento(self.canvas, endereco))
         menu.addSeparator()
         menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
-        menu.addAction("Copiar", lambda: self.comecar_movimento(vista, ponto, copiar=True))
+        if self.trocar_escala_da_vista is not None:     # 04/12/2026: escala livre pelo botão direito
+            menu.addAction("Escala…", lambda: self.pedir_escala(vista))
         menu.addSeparator()
         menu.addAction("Excluir", lambda: self.apagar_selecionada())
         return menu
+
+    def perguntar_escala(self, atual: int) -> int | None:
+        """Gancho dos testes: o N da escala 1:N, livre (pedido de 04/12/2026 18h56 Cuiabá)."""
+        from PySide6.QtWidgets import QInputDialog
+        n, ok = QInputDialog.getInt(self.canvas, "Escala do desenho", "Escala 1:", int(atual), 1, 5000, 5)
+        return int(n) if ok else None
+
+    def pedir_escala(self, vista_id: str) -> bool:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        if v is None or self.trocar_escala_da_vista is None:
+            return False
+        n = self.perguntar_escala(v.escala)
+        if n is None or n == v.escala:
+            return False
+        self.selecionar_vista(vista_id)
+        return bool(self.trocar_escala_da_vista(str(n)))
 
     def verificacao_da_vista(self, vista_id: str) -> str:
         """`elemento/<id>` do detalhe da vista quando ele tem erro de verificação; "" sem erro."""
@@ -474,10 +671,10 @@ class VistaFolha(VistaDesenho2D):
     def movendo(self) -> bool:
         return self._movimento is not None
 
-    def comecar_movimento(self, vista_id: str, base: QPointF, copiar: bool = False) -> None:
-        """Mover ou Copiar como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
+    def comecar_movimento(self, vista_id: str, base: QPointF) -> None:
+        """Mover como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
         cancela."""
-        self._movimento = (vista_id, QPointF(base), copiar)
+        self._movimento = (vista_id, QPointF(base), False)
         self.canvas.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
         self.canvas.setFocus()
 
@@ -494,29 +691,14 @@ class VistaFolha(VistaDesenho2D):
         self.redesenhar()
 
     def colocar(self, ponto: QPointF) -> bool:
-        vista, base, copiar = self._movimento
+        vista, base, _ = self._movimento
         dx, dy = self._alinhado(vista, ponto.x() - base.x(), ponto.y() - base.y())
         self._limpar_guias()
         self._movimento = None
         self.canvas.viewport().unsetCursor()
         dx, dy = round(dx, 1), round(dy, 1)
-        if not copiar:
-            return self.mover(vista, dx, dy)
-        import copy as _copy
-
-        from estructo.modelo import comandos as cm
-        from estructo.modelo.emissao import VistaFolha as Vista
-        v = next((x for x in self.vistas() if x.id == vista), None)
-        if v is None:
-            self.redesenhar()
-            return False
-        nova = Vista(v.folha_id, v.documento_id, v.escala, (v.posicao[0] + dx, v.posicao[1] + dy),
-                     tuple(v.origem), _copy.deepcopy(v.recorte), v.nome)
-        ok = bool(self.executar(cm.criar(self.edificio, nova)))
-        self.redesenhar()
-        if ok:
-            self.selecionar_vista(nova.id)
-        return ok
+        # sem «Copiar» (04/12/2026 18h56 Cuiabá): o mesmo desenho duas vezes nas folhas duplicaria o detalhe
+        return self.mover(vista, dx, dy)
 
     def confirmar_exclusao(self, texto: str) -> bool:
         """Gancho dos testes: a pergunta de confirmação da exclusão (pedido de 25/11/2026)."""
@@ -532,6 +714,8 @@ class VistaFolha(VistaDesenho2D):
     def apagar_selecionada(self) -> bool:
         """Delete ou «Excluir»: pede confirmação (pedido de 25/11/2026), porque o detalhe sai da emissão; o de
         armadura que fica sem folha ganha a tarja «Desenho fora do projeto»."""
+        if len(self.selecionadas) > 1:
+            return self._apagar_varias()
         if not self.selecionada:
             return False
         v = next((x for x in self.vistas() if x.id == self.selecionada), None)
@@ -550,8 +734,32 @@ class VistaFolha(VistaDesenho2D):
         ok = self.executar(fl.apagar_vista(self.edificio, self.selecionada))
         if ok:
             self.selecionada = ""
+            self.selecionadas = []
         self.redesenhar()
         return bool(ok)
+
+    def _apagar_varias(self) -> bool:
+        ids = list(self.selecionadas)
+        vistas = {v.id: v for v in self.vistas()}
+        docs = self._documentos()
+        fora = [vistas[i].nome or "desenho" for i in ids if i in vistas
+                and docs.get(vistas[i].documento_id) is not None
+                and docs[vistas[i].documento_id].tipo != "detalhe_tipico"
+                and not [x for x in self.edificio.vistas_folha
+                         if x.documento_id == vistas[i].documento_id and x.id not in ids]]
+        texto = f"Tirar {len(ids)} desenhos desta folha?"
+        if fora:
+            texto += ("\n\nFicam FORA DA EMISSÃO (não estão em nenhuma outra folha), com a tarja «Desenho fora do "
+                      "projeto»: " + ", ".join(f"«{n}»" for n in fora) + ".\n\nConfirma que é intencional?")
+        if not self.confirmar_exclusao(texto):
+            return False
+        ok = self._juntar(f"Tirar {len(ids)} desenhos da folha",
+                          lambda: (fl.apagar_vista(self.edificio, vid) for vid in ids))
+        if ok:
+            self.selecionada, self.selecionadas = "", []
+            self.redesenhar()
+            self.selecaoMudou.emit("")
+        return ok
 
 
 class AbaFolha(QWidget):
@@ -571,6 +779,9 @@ class AbaFolha(QWidget):
         # 27/11/2026: `refazer_planta(doc, escala) -> dxf` refaz a planta de fôrmas na escala nova (a janela
         # principal, pela vista da planta); sem ele, trocar a escala só amplia o desenho guardado
         self.refazer_planta = None
+        # 04/12/2026: `refazer_corte(doc, escala) -> dxf` refaz o corte esquemático na escala nova com os textos na
+        # mesma altura impressa (pedido do Eng. Rodrigo, 18h56 Cuiabá)
+        self.refazer_corte = None
         # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
         # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
         self._alterar_criterios = alterar_criterios
@@ -673,6 +884,7 @@ class AbaFolha(QWidget):
         barra.travar_larguras()
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
+        self.vista.trocar_escala_da_vista = self.trocar_escala
         coluna.addWidget(self.vista, 1)
         self.avisos = QLabel()
         self.avisos.setObjectName("avisosFolha")
@@ -1129,6 +1341,14 @@ class AbaFolha(QWidget):
         if doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
             # 28/11/2026: a perspectiva troca de escala com o documento (textos com a mesma altura impressa)
             dif = pf.trocar_escala(self.vista.edificio, vista_id, n)
+        elif doc is not None and plf.e_corte(doc) and self.refazer_corte is not None:
+            # 04/12/2026: o corte é refeito na escala nova; o desenho muda de tamanho e os textos não
+            try:
+                dxf = self.refazer_corte(doc, n)
+            except (ValueError, KeyError):
+                dxf = None
+            if dxf is not None:
+                dif = plf.trocar_escala(self.vista.edificio, vista_id, n, dxf)
         elif doc is not None and plf.e_planta(doc) and self.refazer_planta is not None:
             # pedido de 27/11/2026 12h50: a planta é refeita na escala nova e os textos crescem na proporção
             try:

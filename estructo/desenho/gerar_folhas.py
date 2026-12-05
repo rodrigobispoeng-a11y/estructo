@@ -60,13 +60,16 @@ def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
 
 
 def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: bool | None = None,
-          planta=None, corte=None) -> ResultadoGerar:
+          planta=None, corte=None, aviso=None) -> ResultadoGerar:
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
     Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
-    `escala`, a planta feita nessa escala) e `corte(pavimento_id) ->
-    dxf em mm` são da tela (o traçado sai da vista da planta e do corte esquemático); com elas, cada folha de fôrmas
-    escolhida (nova ou já existente) recebe a planta e o corte como desenhos, se ainda não os tem (`planta_folha`)."""
+    `escala`, a planta feita nessa escala) e `corte(pavimento_id, escala) ->
+    dxf em mm` (com `escala`, os textos com a altura impressa fixa; 04/12/2026) são da tela (o traçado sai da vista da planta e do corte esquemático); com elas, cada folha de fôrmas
+    escolhida (nova ou já existente) recebe a planta e o corte como desenhos, se ainda não os tem (`planta_folha`).
+
+    `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado ANTES de cada passo (a planta e o corte
+    de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento)."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho.folha import CONTEUDO_DA_PASTA
     from estructo.modelo import comandos as cm
@@ -77,11 +80,20 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     escolhidos = set(pavimentos) if pavimentos is not None else None
     r = ResultadoGerar(diferenca=cm.Diferenca("Gerar detalhamento", edificio.id))
     criados, novas, trocadas = [], [], []
+    pav_formas = [p for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)
+                  if FORMAS in categorias and (escolhidos is None or p.id in escolhidos)]
+    outras = [c for c, _r in CATEGORIAS if c in categorias and c not in (FORMAS, PERSPECTIVAS)]
+    andamento = {"feitos": 0, "total": len(pav_formas) + (PERSPECTIVAS in categorias) + len(outras)}
+
+    def passo(texto: str, mais: int = 0) -> None:
+        andamento["total"] += mais
+        if aviso is not None:
+            aviso(andamento["feitos"], andamento["total"], texto)
+        andamento["feitos"] += 1
     try:
         if FORMAS in categorias:
-            for p in sorted(edificio.pavimentos, key=lambda p: -p.cota):
-                if escolhidos is not None and p.id not in escolhidos:
-                    continue
+            for p in pav_formas:
+                passo(f"Planta de fôrmas e corte — {p.nome}")
                 f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id), None)
                 if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
                     i = edificio.folhas.index(f)
@@ -96,6 +108,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     r.resumo.append(f"Fôrmas — {p.nome}: folha {f.titulo}")
                 # a folha já emitida também recebe: a planta já saía nela ao emitir (P.7l), o conteúdo é o mesmo
                 criados += _planta_e_corte(edificio, f, p, planta, corte, criterios, r)
+        if PERSPECTIVAS in categorias:
+            passo("Perspectivas da estrutura")
         if PERSPECTIVAS in categorias and not any(f.conteudo == "Perspectivas" for f in edificio.folhas):
             folha, difs = _folha_de_perspectivas(edificio, escritorio, criterios)
             edificio.folhas.append(folha)
@@ -106,7 +120,12 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             if categoria in (FORMAS, PERSPECTIVAS) or categoria not in categorias:
                 continue
             conteudo = CONTEUDO_DA_PASTA[categoria]
-            for pav, docs in _livres(edificio, categoria, escolhidos).items():
+            livres = _livres(edificio, categoria, escolhidos)
+            if not livres:
+                passo(ROTULOS[categoria])
+            for i_pav, (pav, docs) in enumerate(livres.items()):
+                # a categoria conta como um passo; com vários pavimentos, um por pavimento
+                passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
                 folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
                               and f.pavimento_id == pav and f.revisao < 0), None)
                 if folha is None:
@@ -174,7 +193,40 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
 
     # o corte primeiro: a área reservada dele pode crescer, e a planta vai para o que sobra
     area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
-    if corte is not None and plf.TIPO_CORTE not in tem and area is not None:
+    if corte is not None and plf.TIPO_CORTE not in tem and area is not None and _corte_com_escala(corte):
+        # 04/12/2026: o corte feito em cada escala tem os textos com `texto_minimo_corte` impressos; começa na
+        # `escala_corte` (1:250, ~60 % do que saía); não cabendo, a área reservada cresce até A4 e, só passando
+        # de A4, o corte vai à escala seguinte da lista
+        a = c.afastamento_moldura / 2
+        lw, lh = area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a
+        n0 = int(getattr(c, "escala_corte", 250))
+        candidatas = [n0] + [x for x in plf.ESCALAS_CORTE if x > n0]
+        n = n0
+        dxf = corte(pavimento.id, n)
+        cx = dd.caixa(plf.documento(plf.TIPO_CORTE, "", dxf, n, pavimento.id))
+        w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
+        cabe = w_mm / n <= lw + 1e-6 and h_mm / n <= lh + 1e-6
+        if not cabe:
+            # não cabe: a área reservada cresce (como no pedido de 27/11/2026 12h59), até uma folha A4, na escala
+            # inicial; passando de A4, na seguinte da lista em que caiba
+            for n in candidatas:
+                dxf = corte(pavimento.id, n)
+                cx = dd.caixa(plf.documento(plf.TIPO_CORTE, "", dxf, n, pavimento.id))
+                w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
+                dims = (max(area[2] - area[0], w_mm / n + 2 * a), max(area[3] - area[1], h_mm / n + 2 * a))
+                if plf.cabe_em_a4(*dims):
+                    break
+            folha.area_corte = (round(dims[0], 1), round(dims[1], 1))
+            area = fl.papel_da_folha(folha, c).reservas["corte"]
+            lw, lh = area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a
+            r.resumo.append(f"Corte esquemático — {pavimento.nome}: área reservada ajustada a "
+                            f"{folha.area_corte[0]:g} × {folha.area_corte[1]:g} mm, em 1:{n}")
+        doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, n, pavimento.id)
+        pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a + (lh - h_mm / n) / 2)     # centrado na área
+        if por(doc, [(n, pos)]) is None:
+            r.nao_couberam.append(doc.nome)
+    elif corte is not None and plf.TIPO_CORTE not in tem and area is not None:
+        # o desenho de textos fixos no modelo (sem escala): a escala é escolhida pelo menor texto (27/11/2026)
         dxf = corte(pavimento.id)
         doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, 100, pavimento.id)
         cx = dd.caixa(doc)
@@ -221,6 +273,15 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
     return difs
+
+
+def _corte_com_escala(corte) -> bool:
+    """`corte(pavimento_id, escala)` refaz o corte na escala, com os textos de altura impressa fixa (04/12/2026)."""
+    import inspect
+    try:
+        return "escala" in inspect.signature(corte).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):

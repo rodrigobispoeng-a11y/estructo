@@ -1437,8 +1437,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if armaduras is None:
             armaduras = self.perguntar_armaduras_ifc()
         avisos: list = []
-        n = exportar_edificio(edificio, caminho, self.projeto, armaduras=armaduras, avisos=avisos,
-                              pavimentos=pavimentos, elementos=elementos)
+        from estructo_ui.janelas import em_segundo_plano
+        projeto = self.projeto
+        n = em_segundo_plano.executar(          # 04/12/2026: janela de andamento (o IFC do edifício leva segundos)
+            lambda: exportar_edificio(edificio, caminho, projeto, armaduras=armaduras, avisos=avisos,
+                                      pavimentos=pavimentos, elementos=elementos),
+            f"Gravando o IFC4 de {edificio.nome}…", self, "Exportar IFC")
         if not n:
             self.statusBar().showMessage("Nada a exportar: sem elementos no 3D", 5000)
             return None
@@ -1499,7 +1503,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
         pranchas = pranchas_da_pasta(Path(caminho).parent)
         obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
-        exportar_viewer(edificio, caminho, pranchas, obra=obra)
+        from estructo_ui.janelas import em_segundo_plano
+        em_segundo_plano.executar(lambda: exportar_viewer(edificio, caminho, pranchas, obra=obra),   # 04/12/2026
+                                  "Montando o viewer (3D e folhas)…", self, "Gerar viewer")
         self.statusBar().showMessage(f"Viewer com o 3D e {len(pranchas)} folha(s): {caminho}", 6000)
         self.publicar_viewer(caminho)
         return caminho
@@ -4243,8 +4249,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo import consistencia_planta as cp
         # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
         memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
+        # IU.F3 (04/12/2026): a conferência de cada documento fica guardada enquanto nenhum comando mexe em documento
+        chave = (id(self.projeto), id(self.historico), getattr(self.historico, "geracao_documentos", None))
+        if getattr(self, "_chave_memo_documentos", None) != chave:
+            self._chave_memo_documentos, self._memo_documentos = chave, {}
         with cp.memorizado(memo):
-            problemas = validar(self.projeto)
+            problemas = validar(self.projeto, memo_documentos=self._memo_documentos)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
@@ -4831,8 +4841,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         = o modelo pode estar sendo lido por um cálculo noutra linha ou a meio de uma edição. Os temporizadores de
         salvamento e de recuperação disparam por baixo das janelas modais; nesse caso esperam o próximo intervalo."""
         from PySide6.QtWidgets import QApplication
+
+        from estructo_ui.janelas import em_segundo_plano
         andamento = getattr(self, "janela_andamento", None)
-        return (QApplication.activeModalWidget() is not None
+        return (em_segundo_plano.em_curso > 0 or QApplication.activeModalWidget() is not None
                 or (andamento is not None and shiboken6.isValid(andamento) and andamento.isVisible()))
 
     def caminho_recuperacao(self) -> Path:

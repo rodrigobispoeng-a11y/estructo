@@ -24,6 +24,12 @@ from estructo.colisao import propostas as pr
 from test_pilar_desenho import _doc
 
 D = 0.0075 - 0.0025 / math.sqrt(2.0) - 0.005
+
+
+@pytest.fixture(autouse=True)
+def _no_mesmo_eixo(monkeypatch):
+    # o P.4f parte das emendas no mesmo eixo (P.4e3d, D-388); desde 05/12/2026 o 3D as põe lado a lado
+    monkeypatch.setattr(co, "EMENDA_LADO_A_LADO", False)
 XC, YC = 0.115 - D, 0.035 - D
 
 

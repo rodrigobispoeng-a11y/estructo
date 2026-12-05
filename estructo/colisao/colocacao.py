@@ -909,6 +909,48 @@ def _muro(doc) -> Colocacao:
 FOLGA_FUNDACAO = 0.10                # m, a fundação fictícia passa disso do arranque (D-388)
 
 
+def _deslocamentos_na_emenda(lances, arranjos, engarrafa, emendas, assentadas, bitolas) -> list:
+    """[(dx, dy) por barra] de cada lance: deslocamento das longitudinais em relação à posição do arranjo para o
+    traspasse lado a lado (`barras_pilar`). Só na emenda com a seção igual (mesma forma, b, h, arranjo e número de
+    barras), sem engarrafamento e sem esperas descendo (variação de seção); fora disso, zero (recomeça). Cada barra
+    anda (φ de baixo + φ de cima)/2 ao longo da face, para dentro; se já estava deslocada esse tanto, volta."""
+    saida, esc = [], []
+    for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
+        pos = assentadas(la, nx, ny)
+        n = len(pos)
+        ant = lances[i - 1] if i else None
+        e = emendas.get(la.nivel)
+        igual = (ant is not None and la.nivel not in engarrafa and ant.forma == la.forma and
+                 abs(ant.b - la.b) < 1e-9 and abs(ant.h - la.h) < 1e-9 and tuple(arranjos[i - 1]) == (nx, ny) and
+                 len(esc) == n and not (e is not None and e.no_lance_de_baixo))
+        if not igual:
+            esc = [0.0] * n
+            saida.append([(0.0, 0.0)] * n)
+            continue
+        phi_a, phi_b = bitolas(ant, n), bitolas(la, n)
+        novo, dl = [], []
+        for k, (x, y, canto, face_x) in enumerate(pos):
+            s_k = (phi_a[k] + phi_b[k]) / 2000.0
+            v = esc[k] - s_k if esc[k] >= s_k - 1e-12 else esc[k] + s_k
+            novo.append(v)
+            if la.forma == "circular":     # no círculo das barras: gira a corda s_k (ângulo 2·asen(s/2r))
+                r = math.hypot(x, y) or 1.0
+                d_ang = 2.0 * math.asin(min(1.0, s_k / (2.0 * r)))
+                v = esc[k] - d_ang if esc[k] >= d_ang - 1e-12 else esc[k] + d_ang
+                novo[-1] = v
+                t = math.atan2(y, x) + v
+                dl.append((round(r * math.cos(t) - x, 9), round(r * math.sin(t) - y, 9)))
+                continue
+            if face_x or (canto and la.b >= la.h):
+                ux, uy = -_sinal(x), 0.0
+            else:
+                ux, uy = 0.0, -_sinal(y)
+            dl.append((round(v * ux, 9), round(v * uy, 9)))
+        esc = novo
+        saida.append(dl)
+    return saida
+
+
 def _sinal(v: float) -> float:
     return 1.0 if v >= 0.0 else -1.0
 
@@ -1040,6 +1082,11 @@ def _poligono_circular(raio: float, n_barras: int) -> tuple:
                  for j in range(m))
 
 
+# Emenda do pilar com o lance de cima ao lado das esperas (Eng. Rodrigo, 05/12/2026); False = no mesmo eixo, como o
+# desenho (P.4e3d, D-388; o P.4f propõe o engarrafamento), usado só nos testes do P.4f
+EMENDA_LADO_A_LADO = True
+
+
 def barras_pilar(dados: dict) -> tuple[list, list, set]:
     """Barras 3D, hospedeiros e contatos esperados do pilar da prancha (`aplicacoes.pilar_desenho.de_dados`).
 
@@ -1055,8 +1102,9 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
       dentro, encostado no estribo: os em pé (paralelos a y) por cima, os deitados (paralelos a x) por baixo, para os
       dois sentidos não se cruzarem; em contato declarado com o estribo da camada. Com grampos em pé, a última camada
       do lance desce φt (o grampo de cima fica no cobrimento).
-    As barras de lances vizinhos que se emendam ficam no mesmo eixo, como o desenho: o detector acusa (o
-    engarrafamento é o P.4f). Hospedeiros: um prisma por lance (o último até o fim das barras mais c) e a fundação,
+    As barras de lances vizinhos que se emendam por traspasse na seção igual ficam lado a lado (05/12/2026): as do
+    lance de cima nascem no nível encostadas nas esperas, que morrem no fim do traspasse (contato declarado;
+    `_deslocamentos_na_emenda`); com `EMENDA_LADO_A_LADO` falso, no mesmo eixo (o P.4f propõe o engarrafamento). Hospedeiros: um prisma por lance (o último até o fim das barras mais c) e a fundação,
     fictícia, para o arranque (D-388)."""
     from estructo.aplicacoes.pilar_desenho import ACO_FERRO
     from estructo.desenho.barra import pino_minimo
@@ -1139,6 +1187,13 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
 
     engarrafa = {g.nivel: g for g in getattr(arm, "engarrafamentos", ())}
     longs: dict = {}            # ids das longitudinais por lance, na ordem das posições
+    # Emenda por traspasse na seção igual (pedido do Eng. Rodrigo, 05/12/2026): as barras do lance de cima não
+    # continuam no eixo das de baixo (parecia armadura contínua); nascem no nível ao LADO das esperas, encostadas
+    # (eixos a (φ1 + φ2)/2), deslocadas ao longo da face para dentro; no lance seguinte voltam, para nunca sair do
+    # estribo (alternam). Barra de canto anda ao longo da face maior; circular, na tangente. Contato declarado.
+    desloc = (_deslocamentos_na_emenda(lances, arranjos, engarrafa, emendas, assentadas, bitolas)
+              if EMENDA_LADO_A_LADO else [[(0.0, 0.0)] * len(assentadas(la, *arr))
+                                          for la, arr in zip(lances, arranjos, strict=True)])
     encostos: list = []         # (barra dobrada, lance de cima, índice da barra de cima): contato declarado
     hosp = []
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
@@ -1202,6 +1257,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         fim = None
         for k, (x, y, canto, face_x) in enumerate(pos_l):
             pos, pe, fim_k = da_barra(phis_l[k])
+            ox, oy = desloc[i][k]
+            x, y = x + ox, y + oy
             fim = fim_k if fim is None else max(fim, fim_k)     # o topo do lance (estribos, hospedeiro): o maior
             corpo = [(x, y, pe), (x, y, fim_k)]
             if alvo is not None:
@@ -1237,7 +1294,7 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 pts = corpo
             b_l = nova(pos, pts, ACO_FERRO[aco], hid)
             if not canto:
-                eixos.append((x, y, face_x, corpo))
+                eixos.append((x - ox, y - oy, face_x, corpo))
             longs.setdefault(i, []).append(b_l.id)
             if alvo is not None:
                 encostos.append((b_l.id, i + 1, par[k]))
@@ -1357,6 +1414,10 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                                   origem=(0.0, 0.0, la.cota_base - FOLGA_FUNDACAO), cobrimento=c))
     for b_id, i_c, k_c in encostos:          # a emenda encostada é contato de projeto (como o aceite do P.4f)
         contatos.add(frozenset((b_id, longs[i_c][k_c])))
+    for i in range(1, len(lances)):          # traspasse lado a lado (05/12/2026): contato de projeto
+        for k_c, b_id in enumerate(longs.get(i, ())):
+            if k_c < len(longs.get(i - 1, ())) and desloc[i][k_c] != desloc[i - 1][k_c]:
+                contatos.add(frozenset((longs[i - 1][k_c], b_id)))
     # fundação fictícia (D-388): o arranque (ou o pé das barras do 1º lance) dentro de concreto
     l0 = lances[0]
     mx, my = l0.b / 2.0 + g + FOLGA_FUNDACAO, l0.h / 2.0 + g + FOLGA_FUNDACAO

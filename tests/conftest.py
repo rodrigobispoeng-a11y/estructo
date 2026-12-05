@@ -76,6 +76,13 @@ def apagar_janelas_fechadas():
 
 
 @pytest.fixture(autouse=True)
+def volta_do_tqs_isolada(tmp_path, monkeypatch):
+    """PB.3: a importação procura o volta.json do TQS na pasta do usuário; nos testes, numa pasta vazia própria."""
+    from estructo.tqs import volta
+    monkeypatch.setattr(volta, "PASTA_PADRAO", tmp_path / "volta-tqs")
+
+
+@pytest.fixture(autouse=True)
 def configuracoes_isoladas(tmp_path, monkeypatch):
     """Nenhum teste grava no layout real do usuário (registro do Windows)."""
     arquivo = str(tmp_path / "usuario.ini")

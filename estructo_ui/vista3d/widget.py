@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, Q
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
 from estructo.estilo3d import EstiloVisualizacao
+from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
@@ -273,6 +274,23 @@ class Vista3D(QWidget):
         self.cor_marcacao = COR_MARCACAO
         self.camada_marcacoes = None
         self._traco: list[tuple[float, float]] = []
+        # seleção das marcações (pedido do Eng. Rodrigo de 04/12/2026: «selecionar anotações e nuvens de revisão na
+        # vista 3D, para deletar, ou mudar a posição»), como na planta: clique escolhe, arrasto move (grips nos
+        # pontos), Delete apaga, Esc tira a escolha, Ctrl+Z desfaz. Os atalhos só ligam quando têm o que fazer, para não
+        # disputar a tecla com a janela principal e com os outros modos
+        self._edicao_marcacao: dict | None = None
+        self.atalho_apagar_marcacao = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
+        self.atalho_apagar_marcacao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_apagar_marcacao.activated.connect(self.apagar_marcacao_selecionada)
+        self.atalho_apagar_marcacao.setEnabled(False)
+        self.atalho_desfazer_marcacao = QShortcut(QKeySequence(QKeySequence.StandardKey.Undo), self)
+        self.atalho_desfazer_marcacao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_desfazer_marcacao.activated.connect(self.desfazer_marcacao)
+        self.atalho_desfazer_marcacao.setEnabled(False)
+        self.atalho_esc_marcacao = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # fora da Marcação: Esc solta
+        self.atalho_esc_marcacao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_esc_marcacao.activated.connect(self.desselecionar_marcacao)
+        self.atalho_esc_marcacao.setEnabled(False)
         self.atalho_esc_volumetria = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # N.2b: Esc cancela
         self.atalho_esc_volumetria.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_esc_volumetria.activated.connect(self.encerrar_volumetria)
@@ -718,6 +736,8 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
+            if self.pegar_marcacao(*self._apertou_em):   # 04/12/2026: arrasto da marcação escolhida (ou do grip)
+                return
             if (self.modo_esquerdo in MODOS_NAVEGACAO and self.modo_marcacao is None and self.modo_medicao is None
                     and not (interator.GetControlKey() or interator.GetShiftKey())):
                 self._nav_inicio = self._nav_ultimo = tuple(self._apertou_em)   # 28/11/2026: andar no edifício
@@ -739,6 +759,10 @@ class Vista3D(QWidget):
                 estilo.OnLeftButtonDown()
 
         def esquerdo_solta(_obj, _evento):
+            if self._edicao_marcacao is not None:
+                self._apertou_em = None
+                self.soltar_marcacao(*interator.GetEventPosition())
+                return
             if self._nav_inicio is not None:
                 inicio, self._nav_inicio, self._apertou_em = self._nav_inicio, None, None
                 self._tempo_percurso().stop()
@@ -777,6 +801,9 @@ class Vista3D(QWidget):
         def mover(_obj, _evento):
             # VIS-08: a rotação é a órbita com Z vertical, não o trackball livre (que inclina o prédio); a vista
             # analítica (K.5) pode ligar a rotação livre, como no TQS
+            if self._edicao_marcacao is not None:
+                self.arrastar_marcacao(*interator.GetEventPosition())
+                return
             if self.modo_marcacao is not None:
                 if self._traco:
                     self.continuar_marcacao(*interator.GetEventPosition())
@@ -1048,6 +1075,8 @@ class Vista3D(QWidget):
             return ""
         if self._pontos_caixa is not None:             # caixa de corte livre: canto da caixa
             self._clique_de_caixa(x, y)
+            return ""
+        if self.escolher_marcacao_no_pixel(x, y):      # 04/12/2026: a marcação sob o clique fica escolhida
             return ""
         if self._icone_no_pixel(x, y):                  # ícone do plano concluído: escolhe o plano (Delete apaga)
             self.escolher_icone_plano(True)
@@ -1442,6 +1471,7 @@ class Vista3D(QWidget):
         self._traco = []
         if self.camada_marcacoes is not None:
             self.camada_marcacoes.previa = None
+        self._sincronizar_atalhos_marcacao()
         self.desenhar()
 
     def _marcacao_do_traco(self, tela) -> Marcacao:
@@ -1453,6 +1483,9 @@ class Vista3D(QWidget):
         return Marcacao(self.modo_marcacao, pontos, cor=self.cor_marcacao)
 
     def comecar_marcacao(self, x: float, y: float) -> None:
+        if self.camada_marcacoes is not None and self.camada_marcacoes.selecionada is not None:
+            self.camada_marcacoes.selecionada = None     # desenhar outra solta a escolhida
+            self._sincronizar_atalhos_marcacao()
         self._traco = [(float(x), float(y))]
 
     def continuar_marcacao(self, x: float, y: float) -> None:
@@ -1484,7 +1517,9 @@ class Vista3D(QWidget):
             if not m.texto:
                 self.desenhar()
                 return None
+        c.registrar()
         c.marcacoes.append(m)
+        self._sincronizar_atalhos_marcacao()
         self.desenhar()
         return m
 
@@ -1495,14 +1530,134 @@ class Vista3D(QWidget):
         return texto if ok else ""
 
     def desfazer_marcacao(self) -> None:
-        if self.camada_marcacoes is not None and self.camada_marcacoes.marcacoes:
-            self.camada_marcacoes.marcacoes.pop()
-            self.desenhar()
+        """Desfazer (botão da barra ou Ctrl+Z): volta a última mudança das marcações (nova, apagada, movida, todas
+        apagadas); sem histórico (marcações de uma vista salva), tira a última, como antes."""
+        c = self.camada_marcacoes
+        if c is None:
+            return
+        if not c.desfazer() and c.marcacoes:
+            c.marcacoes.pop()
+        self._sincronizar_atalhos_marcacao()
+        self.desenhar()
 
-    def limpar_marcacoes(self) -> None:
-        if self.camada_marcacoes is not None:
-            self.camada_marcacoes.limpar()
-            self.desenhar()
+    def limpar_marcacoes(self, registrar: bool = True) -> None:
+        """Lixeira da barra: apaga todas as marcações da vista (Ctrl+Z traz de volta). `registrar=False` (captura que
+        levou as marcações para a anotação): sai também o histórico."""
+        c = self.camada_marcacoes
+        if c is None:
+            return
+        if registrar:
+            if c.marcacoes:
+                c.registrar()
+            c.marcacoes, c.selecionada, c.previa = [], None, None
+            c.atualizar()
+        else:
+            c.limpar()
+        self._sincronizar_atalhos_marcacao()
+        self.desenhar()
+
+    # --- seleção e edição das marcações (pedido do Eng. Rodrigo de 04/12/2026) ---------------------------------------
+    def marcacao_selecionada(self) -> Marcacao | None:
+        return self.camada_marcacoes.selecionada if self.camada_marcacoes is not None else None
+
+    def _outro_modo_ligado(self) -> bool:
+        return self.modo_medicao is not None or self.modo_volumetria is not None or self._pontos_caixa is not None
+
+    def selecionar_marcacao(self, m: Marcacao | None) -> None:
+        c = self.marcacoes() if m is not None else self.camada_marcacoes
+        if c is None or c.selecionada is m:
+            return
+        c.selecionada = m
+        self._sincronizar_atalhos_marcacao()
+        self.desenhar()
+
+    def desselecionar_marcacao(self) -> bool:
+        """Esc com uma marcação escolhida: solta a escolha (True); sem escolha, False (o Esc segue para quem for)."""
+        if self.marcacao_selecionada() is None:
+            return False
+        self.selecionar_marcacao(None)
+        return True
+
+    def escolher_marcacao_no_pixel(self, x: float, y: float) -> bool:
+        """Clique: a marcação sob o pixel fica escolhida (True); no resto, solta a escolhida e o clique segue."""
+        c = self.camada_marcacoes
+        if c is None or not c.marcacoes:
+            return False
+        m = c.marcacao_no_pixel(x, y)
+        self.selecionar_marcacao(m)
+        return m is not None
+
+    def pegar_marcacao(self, x: float, y: float) -> bool:
+        """Botão esquerdo apertado: começa a arrastar o grip da marcação escolhida, a escolhida inteira (sobre a linha
+        dela) ou, na Marcação, a que estiver sob o cursor (escolhe e arrasta, como na planta). True se pegou."""
+        c = self.camada_marcacoes
+        if c is None or not c.marcacoes or self._outro_modo_ligado():
+            return False
+        m, alvos = c.selecionada, None
+        if m is not None:
+            lista = c.grips(m)
+            k = mt.grip_no_ponto((x, y), lista)
+            if k is not None:
+                alvos = lista[k][1]
+            elif c.marcacao_no_pixel(x, y) is m:
+                alvos = mt.todos_os_alvos(len(m.pontos))
+        if alvos is None and self.modo_marcacao is not None:
+            m = c.marcacao_no_pixel(x, y)
+            if m is not None:
+                self.selecionar_marcacao(m)
+                alvos = mt.todos_os_alvos(len(m.pontos))
+        if alvos is None:
+            return False
+        self._edicao_marcacao = {"m": m, "alvos": alvos, "inicio": (float(x), float(y)),
+                                 "tela": [c.na_tela(p) for p in m.pontos], "z": c.profundidades(m),
+                                 "pontos": list(m.pontos), "registrado": False}
+        return True
+
+    def arrastar_marcacao(self, x: float, y: float) -> None:
+        """Arrasto: os pontos andam na tela e voltam ao 3D na mesma profundidade (a marcação fica presa ao modelo)."""
+        e, c = self._edicao_marcacao, self.camada_marcacoes
+        if e is None or c is None:
+            return
+        dx, dy = float(x) - e["inicio"][0], float(y) - e["inicio"][1]
+        if not e["registrado"]:
+            if max(abs(dx), abs(dy)) <= TOLERANCIA_CLIQUE:
+                return
+            c.registrar()                                 # um Ctrl+Z desfaz o arrasto inteiro
+            e["registrado"] = True
+        tela = mt.arrastar(e["tela"], e["alvos"], dx, dy)
+        e["m"].pontos = [c.do_pixel_na_profundidade(px, py, z) for (px, py), z in zip(tela, e["z"])]
+        self.desenhar()
+
+    def soltar_marcacao(self, x: float, y: float) -> None:
+        if self._edicao_marcacao is None:
+            return
+        self.arrastar_marcacao(x, y)
+        self._edicao_marcacao = None
+        self._sincronizar_atalhos_marcacao()
+        self.desenhar()
+
+    def apagar_marcacao_selecionada(self) -> bool:
+        """Delete (ou o mesmo pela barra): a marcação escolhida sai da vista (Ctrl+Z traz de volta)."""
+        c = self.camada_marcacoes
+        m = self.marcacao_selecionada()
+        if c is None or m is None:
+            return False
+        c.registrar()
+        c.marcacoes = [k for k in c.marcacoes if k is not m]
+        c.selecionada = None
+        self._sincronizar_atalhos_marcacao()
+        self.desenhar()
+        return True
+
+    def _sincronizar_atalhos_marcacao(self) -> None:
+        """Delete, Ctrl+Z e Esc das marcações só ligados com o que fazer (nunca dois atalhos da mesma tecla)."""
+        c = self.camada_marcacoes
+        escolhida = c is not None and c.selecionada is not None
+        livre = not self._outro_modo_ligado()
+        self.atalho_apagar_marcacao.setEnabled(escolhida and livre)
+        self.atalho_desfazer_marcacao.setEnabled(c is not None and bool(c.historico) and livre)
+        # na Marcação o Esc é da janela (solta a escolhida e, sem escolha, conclui): JanelaVista3D.marcar
+        self.atalho_esc_marcacao.setEnabled(escolhida and livre and self.modo_marcacao is None)
 
     # --- medição 3D (pedidos de 10/11/2026) -----------------------------------------------------
     def definir_modo_medicao(self, modo: str | None) -> None:
@@ -1510,6 +1665,7 @@ class Vista3D(QWidget):
             self.encerrar_volumetria()            # N.2b: um modo de cada vez (e um só atalho de Esc ligado)
             if self.modo_marcacao is not None:
                 self.definir_modo_marcacao(None)
+            self.selecionar_marcacao(None)        # 04/12/2026: o Esc passa a ser da medição
         for m, acao in self.modos_medicao.items():
             acao.blockSignals(True)
             acao.setChecked(m == modo)
@@ -2212,6 +2368,8 @@ class Vista3D(QWidget):
         """Atualiza os lotes já e pede um quadro para a próxima volta do laço de eventos (J.7, latência do G05A): os
         vários pedidos de um mesmo comando (diferença, seleção, marcadores) viram um só Render."""
         self._rotular_corte()
+        if hasattr(self, "atalho_esc_marcacao"):
+            self._sincronizar_atalhos_marcacao()
         if self.fechada:
             return
         if self.escondida():

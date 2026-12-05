@@ -1730,7 +1730,9 @@ Dúvidas D-200 a D-219.
       a queda da fissuração por pico
     - [x] Q.5h6b Delalibera (2006), 10 blocos de 2 estacas sem excentricidade: tabela, rodada 2D e 3D, quadro
       Pu,ensaio/Pu,CSFM ao lado de Blévot e testes (D-712); tirante do 3D espalhado na largura da estaca (D-711)
-    - [ ] Q.5h6c blocos de 4 estacas (Blévot e Frémy 1967, tabelas 4 a 6 da Parte B da tradução) e de 2 estacas de
+    - [x] Q.5h6c Miguel (2000), 9 blocos de 3 estacas: tirante sobre os lados do triângulo no 3D, bloco de cantos
+      cortados, chaves da malha quase coincidentes unidas; quadro e testes
+    - [ ] Q.5h6d blocos de 4 estacas (Blévot e Frémy 1967, tabelas 4 a 6 da Parte B da tradução) e de 2 estacas de
       Mautoni (1972), quando houver os dados
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);

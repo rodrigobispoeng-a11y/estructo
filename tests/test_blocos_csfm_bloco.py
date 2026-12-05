@@ -103,3 +103,12 @@ def test_pilar_excentrico_e_momento():
     assert mom.as_x is not None and any("FEq" in n for n in mom.notas)
     sem = cmp.armadura_csfm(_bloco(), _carga(800.0), d_linha=D_LINHA, h_malha=0.1)
     assert mom.as_x > sem.as_x
+
+
+def test_grade_une_chaves_quase_coincidentes():
+    """Q.5h6c: chaves a menos de h/4 viram uma só, no ponto médio (a fatia de 2 mm entre o canto cortado do bloco de
+    Miguel 2000, a 0,173 m, e a face do pilar, a 0,175 m, travava o Newton): 0,174 m. As bordas ficam sempre."""
+    xs = cb._grade([-0.5, 0.173, 0.175, 0.498, 0.5], 0.1)
+    assert min(abs(xs - 0.174)) < 1e-12 and min(abs(xs - 0.175)) > 1e-4
+    assert xs[0] == -0.5 and xs[-1] == 0.5 and min(abs(xs - 0.498)) > 1e-3
+    assert min(xs[1:] - xs[:-1]) > 0.1 / 4 - 1e-12

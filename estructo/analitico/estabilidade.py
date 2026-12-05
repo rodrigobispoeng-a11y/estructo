@@ -484,21 +484,27 @@ def fracoes_do_projeto(projeto, edificio) -> dict[str, float]:
             "Variável": v("favt_deslocamento_variavel")}
 
 
-def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
+def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
     """O relatório do edifício: pórtico com as cargas e a transferência das grelhas (como `portico_resolvido` do
     processamento), desaprumo e vento sempre (o relatório é indicador; se entram no dimensionamento é o critério
     `analise_acoes_horizontais`, D-368), casos resolvidos e combinações dos critérios. Pode levar minutos: chamar fora
-    da linha da interface."""
+    da linha da interface. `transferido` (IU.F13): o `PorticoResolvido.transferido` do mesmo modelo (o pórtico
+    carregado e transferido que o global ou o visualizador já resolveram), para não refazer as grelhas."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import vento as vt
     avisos: list[str] = []
-    snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
-    if snap.erros:
-        raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
-    try:
-        snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
-    except Exception as erro:              # grelha que não transfere: segue com as cargas diretas, avisado
-        avisos.append(f"estabilidade sem a transferência das grelhas ({str(erro)[:120]})")
+    if transferido is not None:
+        snap, falha = transferido
+        if falha is not None:
+            avisos.append(f"estabilidade sem a transferência das grelhas ({falha[:120]})")
+    else:
+        snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+        if snap.erros:
+            raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+        try:
+            snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
+        except Exception as erro:              # grelha que não transfere: segue com as cargas diretas, avisado
+            avisos.append(f"estabilidade sem a transferência das grelhas ({str(erro)[:120]})")
     casos, av = vt.casos_do_edificio(projeto, edificio)
     avisos += av
     if not casos:

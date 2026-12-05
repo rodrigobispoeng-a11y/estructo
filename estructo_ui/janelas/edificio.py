@@ -1407,6 +1407,7 @@ class JanelaEdificio(QDialog):
         e.folhas = copy.deepcopy(self.original.folhas)
         e.cortes = copy.deepcopy(self.original.cortes)       # desenho do edifício (J.1c, J.3i): segue do original
         e.eixos = copy.deepcopy(self.original.eixos)
+        e.grupos_titulos = copy.deepcopy(getattr(self.original, "grupos_titulos", []))   # G.18: títulos replicados
         e.processamento = copy.deepcopy(self.original.processamento)   # só a execução grava (D.2P)
         # configuração de desenho do edifício: segue do original (ou do template carregado); antes de 11/11/2026 o
         # esquema de plotagem se perdia ao aplicar os Dados do edifício
@@ -1427,6 +1428,9 @@ class JanelaEdificio(QDialog):
                 setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
             pav.niveis_auxiliares = niveis_do_texto(texto_niveis.get(pav.id) or "",
                                                     origem.niveis_auxiliares if origem else ())
+            if origem is None:                  # G.18: o pavimento novo recebe os títulos replicados do edifício
+                from estructo.modelo.titulos_planta import instancias_faltantes
+                pav.desenhos.extend(instancias_faltantes(e, pav))
         e.pilares = copy.deepcopy(self.original.pilares)
         from estructo.modelo.elementos import sincronizar_lances
         for pilar in e.pilares:

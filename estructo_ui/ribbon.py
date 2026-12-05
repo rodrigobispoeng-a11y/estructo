@@ -363,7 +363,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                       _p("desenho.nota", "Nota", "nota",
                                          palavras=("NT", "caixa de texto", "observação", "lembrete")),
                                       _p("desenho.titulo_planta", "Título da planta", "titulo_planta",
-                                         palavras=("TP", "título", "escala", "nome da planta")))),
+                                         palavras=("TP", "título", "escala", "nome da planta")),
+                                      # G.16 (05/12/2026): o título de fôrma padrão em todas as plantas
+                                      _p("desenho.titulo_automatico", "Título automático", "titulo_automatico",
+                                         palavras=("TA", "título", "todos os pavimentos", "fôrmas")))),
             # pedidos de 11/11/2026 00h28 a 00h32: cotas na lista suspensa da Cota linear; paramétrica e estilo
             GrupoRibbon("Cotas", (_g("desenho.cota_linear", "Cota linear", "cota_linear",
                                      palavras=("CL", "dimension", "dim", "horizontal", "vertical", "cotagem")),

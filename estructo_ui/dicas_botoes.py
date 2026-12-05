@@ -135,6 +135,8 @@ DICAS_BOTOES = {
                            "toda.",
     "desenho.eixos_pilares": "Cria a malha de eixos sobre os pilares existentes, com a cotagem entre eixos e "
                              "acumulada. Um Ctrl+Z desfaz tudo.",
+    "desenho.titulo_automatico": "Põe o título de fôrma no canto superior esquerdo de todas as plantas, na mesma "
+                                 "posição, com o nome de cada pavimento. Apagar numa planta não mexe nas outras.",
     # --- Cargas -------------------------------------------------------------------------------------------------------
     "modelagem.carga_distribuida": "Cargas por área da laje escolhida (ou lineares da viga escolhida). " + CTRL_Z,
     "cargas.ler": "Somatório das cargas do edifício por pavimento e por tipo, para conferência.",

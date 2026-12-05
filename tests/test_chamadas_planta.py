@@ -30,15 +30,18 @@ def _fechar(janela):
 def test_titulo_da_planta_tem_8_e_4_mm_e_a_escala_acompanha_a_vista(qtbot):
     janela, planta, ed, tipo = _janela(qtbot)
     vistos = []
-    janela.perguntar_texto = lambda titulo, atual="": vistos.append(atual) or atual
+    # G.18 (05/12/2026): o texto padrão tem o campo {PAVIMENTO}, resolvido em cada planta, e vai a todas as plantas
+    janela.perguntar_titulo = lambda titulo, atual="", em_todos=True: vistos.append(atual) or (atual, em_todos)
     planta.definir_escala(50)
     janela.registro.executar("desenho.titulo_planta")
     planta.ponto_escolhido((1.0, -2.0))
     titulo = tipo.desenhos[-1]
-    assert vistos == [f"PLANTA DE FÔRMAS DO PAVIMENTO {tipo.nome.upper()}"]
+    assert vistos == ["PLANTA DE FÔRMAS DO PAVIMENTO {PAVIMENTO}"]
     assert (titulo.tipo, titulo.nome, titulo.altura_texto) == ("Título", "TP1", 8.0)
+    assert titulo.grupo_titulo and all(any(d.grupo_titulo == titulo.grupo_titulo for d in p.desenhos)
+                                       for p in ed.pavimentos)
     linha1, linha2 = _textos(planta, titulo)
-    assert linha1.text() == titulo.texto and linha2.text() == "ESCALA 1/50"
+    assert linha1.text() == f"PLANTA DE FÔRMAS DO PAVIMENTO {tipo.nome.upper()}" and linha2.text() == "ESCALA 1/50"
     # mesma fonte: a razão das alturas é 8 / 4 = 2; o título fica acima do ponto e a escala abaixo
     r1, r2 = linha1.sceneBoundingRect(), linha2.sceneBoundingRect()
     assert r1.height() / r2.height() == pytest.approx(2.0, rel=1e-6)

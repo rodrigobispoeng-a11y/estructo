@@ -992,7 +992,39 @@ class DesenhoPlanta:
     # CD.4 (05/12/2026): a tag viva, o elemento ou o ferro que a descrição acompanha quando o modelo muda
     # (`tag_inteligente.vinculo_elemento`/`vinculo_ferro`); "" = texto fixo. Editar as palavras solta o vínculo
     vinculo: str = ""
+    # G.18 (05/12/2026): instância de um título replicado em todas as plantas (`GrupoTitulosPlanta.id`; "" = solto) e
+    # se ela foi desvinculada do grupo (fica onde está e com o texto dela; mudar o grupo não a mexe)
+    grupo_titulo: str = ""
+    desvinculado: bool = False
     revisao: int = 0
+
+
+@dataclass
+class GrupoTitulosPlanta:
+    """G.18 (pedido do Eng. Rodrigo, 05/12/2026): título de fôrma posto em TODAS as plantas do edifício, na mesma posição
+    em planta (X, Y do modelo). Cada planta tem a sua instância (um `DesenhoPlanta` com `grupo_titulo` = este id); a
+    instância apagada numa planta some só dela (o pavimento entra em `apagados` e a regeneração não a recria). O texto
+    aceita campos resolvidos em cada planta ({pavimento}, {PAVIMENTO}, {nivel}, {escala}; `modelo.titulos_planta`).
+    Os campos de estilo são os do `DesenhoPlanta` que serve de molde às instâncias novas (pavimento criado depois)."""
+    nome: str = "Título"
+    id: str = field(default_factory=_novo_id)
+    tipo: str = "Título"                 # tipo do DesenhoPlanta das instâncias ("Título" ou "Texto")
+    texto: str = ""
+    pontos: list[tuple[float, float]] = field(default_factory=list)   # m: um ponto, a posição em planta
+    altura_texto: float = 2.5
+    fonte: str = FONTE_PADRAO
+    negrito: bool = False
+    italico: bool = False
+    angulo: float = 0.0
+    cor: str = ""
+    estilo_anotacao: str = ""
+    apagados: list[str] = field(default_factory=list)   # pavimentos onde a instância foi apagada
+    automatico: bool = False             # G.16: o título automático do canto superior esquerdo
+    revisao: int = 0
+
+
+def construir_grupo_titulos(dados: dict[str, Any], construir) -> "GrupoTitulosPlanta":
+    return construir(GrupoTitulosPlanta, _geometria_do_arquivo(dados), "grupo_titulos")
 
 
 @dataclass
@@ -1382,6 +1414,16 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             lc.pavimento_id = mapa_pavimentos.get(lc.pavimento_id, "")
     for eixo in edificio.eixos:                      # J.3i
         eixo.id = _novo_id()
+        eixo.ocultos = [mapa_pavimentos[p] for p in getattr(eixo, "ocultos", ()) if p in mapa_pavimentos]
+    grupos = {}
+    for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
+        antigo, g.id = g.id, _novo_id()
+        grupos[antigo] = g.id
+        g.apagados = [mapa_pavimentos[p] for p in g.apagados if p in mapa_pavimentos]
+    for pav in edificio.pavimentos:
+        for d in pav.desenhos:
+            if getattr(d, "grupo_titulo", ""):
+                d.grupo_titulo = grupos.get(d.grupo_titulo, "")
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),

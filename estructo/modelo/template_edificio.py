@@ -47,6 +47,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.caixas_corte = []            # nem as caixas de corte salvas
     copia.grupos_3d = []               # nem os grupos do organizador (citam pavimentos e elementos da obra)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
+    copia.grupos_titulos = []          # nem os títulos replicados (G.18; as instâncias saem com os desenhos)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
     copia.empuxo = Empuxo()            # P.6c7: o solo é do local da obra, como o V0: o template volta ao padrão
     copia.processamento = RegistroProcessamento()     # o template nunca foi processado (D.2P)

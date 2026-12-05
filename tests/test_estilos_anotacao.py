@@ -160,7 +160,7 @@ def test_titulo_da_planta_novo_com_o_estilo(qtbot, tmp_path):
     janela, planta, ed, tipo = _janela_com_estilos(qtbot, tmp_path)
     ed.estilos_anotacao = {"estilos": [{"nome": "Meu", "tipo": "Título", "altura_texto": 6.0, "italico": True}],
                            "em_uso": {"Título": "Meu"}}
-    janela.perguntar_texto = lambda *a, **k: "PLANTA"
+    janela.perguntar_titulo = lambda *a, **k: ("PLANTA", True)      # G.18: o título vai a todas as plantas
     janela.registro.executar("desenho.titulo_planta")
     planta.ponto_escolhido((0.0, 0.0))
     d = tipo.desenhos[-1]

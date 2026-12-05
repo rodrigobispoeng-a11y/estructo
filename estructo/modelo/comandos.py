@@ -51,8 +51,9 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
-          "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
-DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha")   # tipos guardados no edifício, não no pavimento
+          "VistaFolha": "vistas_folha",       # P.7a: vistas dos documentos nas folhas
+          "GrupoTitulosPlanta": "grupos_titulos"}   # G.18: títulos replicados em todas as plantas
+DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -2146,6 +2147,8 @@ class Historico:
             raise ComandoRecusado("; ".join(novos), novos)
         dif = self._redistribuir_enchimentos(edificio, dif)
         dif = self._tags_vivas(edificio, dif)
+        from estructo.modelo.titulos_planta import completar_diferenca
+        dif = completar_diferenca(edificio, dif)        # G.18: o grupo acompanha a instância (mesma diferença)
         self.desfazer_pilha.append(dif)
         self.chaves_desfazer.append(chave)
         self._mudancas += 1

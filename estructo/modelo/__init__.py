@@ -26,7 +26,7 @@ from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
-from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
 from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
@@ -309,6 +309,8 @@ class Edificio:
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
     cortes: list[CortePlanta] = field(default_factory=list)
     eixos: list[Eixo] = field(default_factory=list)      # J.3i: eixos de locação, em todas as plantas (desenho)
+    # G.18 (05/12/2026): títulos de fôrma replicados em todas as plantas (as instâncias ficam nos desenhos de cada uma)
+    grupos_titulos: list[GrupoTitulosPlanta] = field(default_factory=list)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -703,6 +705,7 @@ class Projeto:
             ids.extend(p.id for p in e.pavimentos)
             ids.extend(pl.id for pl in e.pilares if isinstance(pl.id, str))
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
+            ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
@@ -1166,6 +1169,8 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
         p.extend(validar_casos(e, base))                        # D-460
         from estructo.modelo.elementos import validar_eixos
         p.extend(validar_eixos(e, base))
+        from estructo.modelo.titulos_planta import validar_grupos as validar_grupos_titulos
+        p.extend(validar_grupos_titulos(e, base))               # G.18
         p.extend(validar_excecoes(e, base))
         ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.pe_direito)
                             and isinstance(x.repeticoes, int)), key=lambda x: x.cota)

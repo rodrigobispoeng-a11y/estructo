@@ -4574,7 +4574,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def abrir_calculadora_protendida(self, elemento: str) -> None:
         """W.10 (D-289): calculadora de viga ou de laje protendida isolada (seção, cabo e esforços na seção), sem projeto
-        aberto também; janela não modal, uma por elemento."""
+        aberto também; janela não modal, uma por elemento. A viga (W.10b, 05/12/2026) segue o V-PRO: com uma viga
+        marcada como protendida escolhida na planta, puxa a viga do modelo; senão, a entrada avulsa biapoiada."""
+        if elemento == "viga":
+            self.abrir_calculadora_vpro()
+            return
         from estructo_ui.janelas.calculadora_protendida import JanelaCalculadoraProtendida
         janelas = self.__dict__.setdefault("_calculadoras_protendidas", {})
         janela = janelas.get(elemento)
@@ -4583,6 +4587,54 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         janela.raise_()
         janela.activateWindow()
+
+    def _viga_protendida_escolhida(self):
+        """(viga do modelo para a calculadora, contexto da passiva) da viga protendida escolhida na planta, já
+        processada no global (processa as vigas se preciso); None sem viga protendida escolhida."""
+        from estructo.modelo import elementos as el
+        from estructo.protensao import vpro
+        from estructo.vigas import processamento as pv
+        e = self._edificio_de_trabalho()
+        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e is not None else None
+        if pav is None:
+            return None
+        planta = self._planta_de_trabalho()
+        ids = list(planta.selecao if planta is not None else ()) + [t[3] for t in self._selecionados("viga")]
+        viga = next((v for v in pav.vigas if v.id in ids and el.viga_protendida(v)), None)
+        if viga is None:
+            return None
+        proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
+        vp = proc.vigas.get(viga.id) if proc is not None else None
+        if vp is None or getattr(vp, "protensao", None) is None:
+            self.statusBar().showMessage(f"{viga.nome}: sem o processamento da protensão "
+                                         f"({getattr(vp, 'erro', None) or 'processe o pavimento'})", 8000)
+            return None
+        par = pv.parametros_da_viga(self.projeto, e, pav, viga)
+        return vpro.viga_do_modelo(vp.entrada, vp.protensao), {"entrada": vp.entrada, "esforco": vp.esforco,
+                                                                "par": par}
+
+    def abrir_calculadora_vpro(self):
+        """W.10b: calculadora de viga protendida com o funcionamento do V-PRO (pedido do Eng. Rodrigo, 05/12/2026):
+        a viga marcada como protendida escolhida na planta (geometria, cargas e esforços do processamento global) ou,
+        sem ela, a viga avulsa biapoiada."""
+        from estructo_ui.janelas.calculadora_vpro import DialogoVigaAvulsa, JanelaCalculadoraVPro
+        try:
+            do_modelo = self._viga_protendida_escolhida()
+        except (AttributeError, KeyError, ValueError) as erro:   # sem planta ou seleção: segue para a avulsa
+            self.statusBar().showMessage(str(erro), 5000)
+            do_modelo = None
+        if do_modelo is not None:
+            viga, passiva = do_modelo
+        else:
+            d = DialogoVigaAvulsa(self)
+            if not d.exec():
+                return None
+            viga, passiva = d.viga(), None
+        janela = vigiar_verificacao(JanelaCalculadoraVPro(viga, self, passiva))
+        self.__dict__.setdefault("_calculadoras_vpro", []).append(janela)
+        janela.show()
+        janela.raise_()
+        return janela
 
     def abrir_calculadora_pilar(self) -> None:
         """U.12e: calculadora de pilar isolado (lance retangular e uma combinação de ELU); janela não modal, uma só."""

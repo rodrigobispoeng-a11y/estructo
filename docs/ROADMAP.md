@@ -2421,6 +2421,10 @@ Hipóteses herdadas do app na D-285.
   botão `calculadora.viga_protendida` do menu Calculadora (P.12c) (05/12/2026: `estructo/protensao/calculadora.py`
   sobre o motor do VigaCalc, também a laje protendida numa faixa de 1 m no botão `calculadora.laje_protendida`;
   perdas como frações informadas, D-895; capturas `docs/capturas/W-10-calculadora-*-protendida.png`)
+- [ ] W.10b Calculadora de viga protendida com o funcionamento do V-PRO do TQS (pedido do Eng. Rodrigo, 05/12/2026):
+  viga do modelador (geometria, cargas e esforços do global) ou avulsa biapoiada; cabos por pontos e grips a cada 1/12
+  do vão; etapas, seções; resultados Tensão, Flexão, Cisalhamento, Protensão; botão «Detalhar armadura passiva» no
+  padrão das vigas (D-896, D-897). Falta: ELS-W (wk), detalhe dos cabos do FNSvigas (VP.6), validação na V1 (VP.7).
 
 ## Fase T — Importação de edifício detalhado do TQS (PLANEJAMENTO 13.8, gate G11T, D-10, pedido de 16/11/2026)
 Começa só depois da Fase P (editor de armaduras 2D e ferro inteligente), do detalhamento padrão de cada tipo de elemento

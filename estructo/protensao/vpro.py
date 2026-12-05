@@ -234,7 +234,8 @@ def viga_avulsa(nome: str, vao: float, pilar_esq: float, pilar_dir: float, bw: f
     sec = fx.secao(bw, h)
     m = ef.Modelo([ef.Tramo(L, 0.0, 0.0)], (ef.SIMPLES, ef.SIMPLES), [], [])
     v = VigaVPro(nome, comp, [(0.0, pilar_esq), (comp - pilar_dir, comp)], sec, fck, m, xs, mg * forma_m,
-                 mq * forma_m, vg * forma_v, vq * forma_v, _mpp_do_modelo(m, sec.area, e0, xs))
+                 mq * forma_m, vg * forma_v, vq * forma_v, _mpp_do_modelo(m, sec.area, e0, xs),
+                 s_inicio=-e0 / 100.0)          # s = 0 no eixo do 1º pilar, como o eixo das vigas do modelo
     v.cabos = [cabo_padrao(v)]
     v.secoes = v.secoes_padrao()
     return v
@@ -290,6 +291,32 @@ class ResultadoVPro:
     cortante: dict                   # vsd, vpd, vrd2, m0, msd_max, vc0, vc, asw
     perdas_cabos: dict               # nome → pc.Perdas
     avisos: list[str] = field(default_factory=list)
+    esforcos: dict = field(default_factory=dict)   # mg, mq_max, mq_min, vg, vq, mpp na grade (kN·m, kN)
+    etapas_ato: list = field(default_factory=list)  # (γp·P0, γp·Mp0 iso, γp·Mp0 hip, Ms) de cada etapa
+
+    def componentes(self, x: float, res: str, caso: int = 0) -> dict:
+        """As parcelas do quadro «Tensão = P/Ac + Mp/W + Ms/W» do V-PRO numa seção (x cm): `res` ELS-D, ELS-F ou
+        ELS-ATO; `caso` 0 = com a variável que traciona embaixo (Mq máx), 1 = a outra (Mq mín) ou o número da etapa
+        no ato. P em kN (compressão +), momentos em kN·m, tensões em MPa (compressão −)."""
+        def f(a):
+            return float(np.interp(x, self.x, a))
+        sp = pc.SecaoProt(self.viga.secao)
+        if res == "ELS-ATO":
+            k = min(caso, len(self.etapas_ato) - 1)
+            gp0, m_iso, m_hip, ms = (f(a) for a in self.etapas_ato[k])
+            P = gp0
+        else:
+            psi = self.par.psi2 if res == "ELS-D" else self.par.psi1
+            P, m_iso, m_hip = f(self.pinf), f(self.mpinf_iso), f(self.mpinf_hip)
+            ms = f(self.esforcos["mg"]) + psi * f(self.esforcos["mq_max" if caso == 0 else "mq_min"])
+        A, Wi, Ws = sp.area, sp.w_inf, sp.w_sup
+        mp = m_iso + m_hip
+        return {"P_iso": P, "P_hiper": 0.0, "P": -P, "Ns": 0.0, "Mp_iso": m_iso, "Mp_hiper": m_hip, "Ms": ms,
+                "Ac": A / 1e4, "Wi": Wi / 1e6, "Ws": Ws / 1e6,
+                "P/Ac": -P / A * 10.0,
+                "Mp/W": (-mp * 1000.0 / Ws, mp * 1000.0 / Wi),       # (topo, fundo) MPa
+                "Ms/W": (-ms * 1000.0 / Ws, ms * 1000.0 / Wi),
+                "sigma": (-P / A * 10.0 - (mp + ms) * 1000.0 / Ws, -P / A * 10.0 + (mp + ms) * 1000.0 / Wi)}
 
     def na_secao(self, x: float) -> dict:
         """Os valores das tabelas do V-PRO numa seção (interpolação linear na grade)."""
@@ -408,6 +435,7 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
     m0_iso, minf_iso = np.zeros(len(xs)), np.zeros(len(xs))
     p0_etapa = [np.zeros(len(xs)) for _ in etapas]
     m0_etapa = [np.zeros(len(xs)) for _ in etapas]
+    etapas_ato = []
     perdas_cabos = {}
     sigma_pinf, area_p = [], 0.0
     for c in viga.cabos:
@@ -506,6 +534,7 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
         g = par.gama_p_ato
         mh = hiper(m0_etapa[k])
         ms = mpp * et.pp / 100.0
+        etapas_ato.append((g * p0_etapa[k], g * m0_etapa[k], g * mh, ms))
         si, ss = pc._tensoes(sp, g * p0_etapa[k], g * (m0_etapa[k] + mh) + ms)
         a_i, a_s = pc.armadura_ato(sp, si, ss, par.sigma_s_ato)
         mais = (a_i + a_s) >= (ato["As_inf"] + ato["As_sup"]) - 1e-12
@@ -516,7 +545,9 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
 
     cortante = _cortante(viga, sp, conc, par, xs, vg, vq, mp_inf, md_max, md_min, minf_iso, pinf)
     return ResultadoVPro(viga, par, xs, p0, pinf, z, ep, m0_iso, minf_iso, m0_hip, minf_hip, tensoes, limites,
-                         (md_max, md_min), as_i, as_s, xln, mrd, ato, cortante, perdas_cabos)
+                         (md_max, md_min), as_i, as_s, xln, mrd, ato, cortante, perdas_cabos,
+                         esforcos={"mg": mg, "mq_max": mq_max, "mq_min": mq_min, "vg": vg, "vq": vq, "mpp": mpp},
+                         etapas_ato=etapas_ato)
 
 
 def _mrd(sp, conc, par, positivo: bool, z: float, np_: float, as_: float) -> tuple[float, float]:
@@ -688,3 +719,81 @@ def arrastar_grip(cabo: Cabo, viga: VigaVPro, x_grip: float, z_novo: float, r_mi
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if raio_minimo(com(z0 + mid * (alvo - z0))) >= r_min - 1e-6 else (lo, mid)
     return com(z0 + lo * (alvo - z0))
+
+
+# ---------------------------------------------------------------------------------------------- passiva (VP.5)
+# pedido do Eng. Rodrigo (05/12/2026 18h26): botão que gera o detalhamento da armadura passiva no padrão das passivas
+# do Estructo, com a armadura vinda do resultado desta calculadora. O caminho é o da viga protendida do modelo (W.1–W.4,
+# `processamento.dimensionamento_da_passiva`): o As da calculadora (ELU com a ativa e o do ato) vira o momento
+# equivalente M_eq e passa pelo MESMO `vigas.dimensionamento.dimensionar_viga` e `vigas.armacao.armar_viga`.
+@dataclass
+class _DimPassiva:
+    x: np.ndarray            # m, abscissa s do eixo da viga
+    as_elu_inf: np.ndarray
+    as_elu_sup: np.ndarray
+    as_ato_inf: np.ndarray
+    as_ato_sup: np.ndarray
+    md: tuple
+    as_min: float
+
+
+@dataclass
+class _ProtPassiva:
+    dimensionamento: _DimPassiva
+    s_origem: float = 0.0
+
+    def s(self, x):
+        return np.asarray(x, float) + self.s_origem
+
+
+def as_minima(res: ResultadoVPro) -> float:
+    """Passiva mínima com ativa não aderente, a mesma do VigaCalc: ρs ≥ ρmin − 0,5·ρp ≥ 0,5·ρmin (cm²)."""
+    sec = res.viga.secao
+    rho_min = pm.rho_min_tabela(res.viga.fck)
+    rho_p = sum(c.n * c.area for c in res.viga.cabos) / sec.area
+    return max(rho_min - 0.5 * rho_p, 0.5 * rho_min) * sec.area
+
+
+def prot_da_passiva(res: ResultadoVPro) -> _ProtPassiva:
+    s = res.viga.s_inicio + res.x / 100.0
+    d = _DimPassiva(s, res.as_inf, res.as_sup, res.ato["As_inf"], res.ato["As_sup"], res.md, as_minima(res))
+    return _ProtPassiva(d)
+
+
+def entrada_avulsa(viga: VigaVPro):
+    """`VigaEntrada` da viga avulsa (s = 0 no eixo do 1º pilar, como as vigas do modelo)."""
+    from estructo.vigas import entrada as en
+    s0 = viga.s_inicio
+    (a0, a1), (b0, b1) = viga.apoios[0], viga.apoios[-1]
+    ap1 = en.ApoioViga("P1", "PILAR", s0 + a0 / 100.0, s0 + a1 / 100.0)
+    ap2 = en.ApoioViga("P2", "PILAR", s0 + b0 / 100.0, s0 + b1 / 100.0)
+    vao = en.VaoViga(1, ap1.s1, ap2.s0, ap1, ap2)
+    return en.VigaEntrada(viga.nome, viga.nome, viga.secao.bw / 100.0, viga.secao.h / 100.0,
+                          (viga.eixos[-1] - viga.eixos[0]) / 100.0, (ap1, ap2), (vao,), protendida=True,
+                          eixo=((0.0, 0.0), ((viga.eixos[-1] - viga.eixos[0]) / 100.0, 0.0)))
+
+
+def esforco_elu(res: ResultadoVPro):
+    """`EsforcoViga` de ELU da viga avulsa: o Md máximo e o VSd com o sinal da cortante das cargas."""
+    from estructo.vigas.esforcos import ELU, SOLVER, DiagramaViga, EsforcoViga
+    v = res.viga
+    dentro = (res.x >= v.apoios[0][0] - 1e-9) & (res.x <= v.apoios[-1][1] + 1e-9)
+    xs = v.s_inicio + res.x[dentro] / 100.0
+    sinal = np.where(res.esforcos["vg"] + res.esforcos["vq"] >= 0.0, 1.0, -1.0)
+    d = DiagramaViga("ELU", ELU, tuple(float(x) for x in xs), tuple(float(m) for m in res.md[0][dentro]),
+                     tuple(float(vv) for vv in (sinal * res.cortante["vsd"])[dentro]))
+    return EsforcoViga(v.nome, SOLVER, (d,), "calculadora de viga protendida (avulsa)")
+
+
+def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None):
+    """(dimensionamento, armação) da passiva no padrão das vigas do Estructo com o As desta calculadora. Viga do
+    modelo: `entrada`, o `esforco` de ELU da grelha e os `par` da viga (os do processamento); avulsa: os sintetizados
+    aqui. Sem Qt."""
+    from estructo.protensao import processamento as pp
+    from estructo.vigas import armacao as am
+    from estructo.vigas import dimensionamento as dm
+    entrada = entrada_avulsa(res.viga) if entrada is None else entrada
+    esforco = esforco_elu(res) if esforco is None else esforco
+    par = dm.ParametrosViga(fck=res.viga.fck) if par is None else replace(par, fck=res.viga.fck)
+    dim = pp.dimensionamento_da_passiva(entrada, esforco, prot_da_passiva(res), par)
+    return dim, am.armar_viga(dim, am.ParametrosArmacao())

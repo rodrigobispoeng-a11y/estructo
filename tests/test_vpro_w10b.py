@@ -187,3 +187,31 @@ def test_viga_marcada_no_modelador_puxa_geometria_e_esforcos_do_global():
         assert m(515.0) - 0.5 * (m(15.0) + m(1015.0)) == pytest.approx(alvo, rel=0.01)
     r = vpro.calcular(viga)
     assert r.na_secao(515.0)["Pinf"] > 0
+
+
+def test_quadro_de_tensoes_soma_as_parcelas():
+    """Quadro «Tensão = P/Ac + Mp/W + Ms/W» do V-PRO (captura 10): a soma das parcelas é a tensão de cada fibra."""
+    r = vpro.calcular(_v1())
+    for res in ("ELS-D", "ELS-F", "ELS-ATO"):
+        c = r.componentes(515.0, res)
+        for i in (0, 1):
+            assert c["sigma"][i] == pytest.approx(c["P/Ac"] + c["Mp/W"][i] + c["Ms/W"][i])
+    c = r.componentes(515.0, "ELS-D")
+    assert c["sigma"][1] == pytest.approx(r.na_secao(515.0)["ELS-D"]["sigma_i_max"])
+    assert c["Ac"] == pytest.approx(0.15) and c["Wi"] == pytest.approx(0.0125)       # V-PRO: 0,15 m² e 0,0125 m³
+
+
+def test_botao_da_passiva_arma_com_o_as_da_calculadora():
+    """VP.5: o As da calculadora vira M_eq e passa pelo dimensionamento e pela armação das vigas do Estructo; a área
+    pedida no meio do vão é a da calculadora (flexão simples, bloco retangular: Md = As·fyd·(d − 0,4·x) com
+    0,85·fcd·0,8·x·bw = As·fyd) e as barras a cobrem."""
+    from estructo.vigas import armacao as am
+    r = vpro.calcular(_v1(mg=140.0, mq=60.0))
+    alvo = float(np.interp(515.0, r.x, r.as_inf))
+    assert alvo > 1.0
+    dim, arm = vpro.detalhar_passiva(r)
+    s_meio = r.viga.s_inicio + 5.15
+    sf = min((f for f in dim.flexao if f.md > 0), key=lambda f: abs(f.s - s_meio))
+    assert sf.resultado.as_calc == pytest.approx(alvo, rel=0.03)
+    assert am.cobertura(arm.barras, dim) == []
+    assert dim.flexao[0].resultado.as_min == pytest.approx(vpro.as_minima(r))

@@ -251,8 +251,9 @@ DICAS_BOTOES = {
     "ferramentas.estilos_planta": "Estilos da planta: cores, espessuras e textos de cada elemento na tela.",
     "ferramentas.blocos": "Biblioteca de blocos de detalhes (símbolos e desenhos padrão) do escritório.",
     "calculadora.viga": "Calculadora de seção de viga: flexão, cisalhamento e fissuração, fora do modelo.",
-    "calculadora.viga_protendida": "Calculadora de seção de viga protendida (monocordoalha engraxada): tensões no ato "
-                                   "e em serviço, número de cordoalhas, passiva no ELU e cortante, fora do modelo.",
+    "calculadora.viga_protendida": "Calculadora de viga protendida (monocordoalha engraxada): com a viga protendida "
+                                   "escolhida na planta, puxa geometria e esforços do modelo; sem ela, viga avulsa "
+                                   "biapoiada. Cabos, tensões, ELU, cortante e detalhe da passiva.",
     "calculadora.laje_protendida": "Calculadora de laje protendida numa faixa de 1 m (cordoalhas por metro): tensões, "
                                    "número de cordoalhas, passiva e cortante sem estribos, fora do modelo.",
     "calculadora.pilar": "Calculadora de pilar isolado: esforços, efeitos de 2ª ordem e armação, fora do modelo.",

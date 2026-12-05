@@ -145,9 +145,14 @@ def test_tela_e_botoes(qtbot):
     from estructo_ui.janela_principal import JanelaPrincipal
     j = JanelaPrincipal()
     qtbot.addWidget(j)
-    for acao, elemento in (("calculadora.viga_protendida", c.VIGA), ("calculadora.laje_protendida", c.LAJE)):
+    # W.10b (05/12/2026): o botão da viga abre a calculadora igual ao V-PRO (tests/test_vpro_w10b_tela.py); a janela
+    # de seção da viga continua a mesma da laje
+    from estructo_ui.janelas.calculadora_protendida import JanelaCalculadoraProtendida
+    j.__dict__.setdefault("_calculadoras_protendidas", {})[c.VIGA] = JanelaCalculadoraProtendida(j, c.VIGA)
+    for acao, elemento in (("calculadora.laje_protendida", c.LAJE),):
         assert j.registro.implementado(acao)
         j.registro.executar(acao)
+    for elemento in (c.VIGA, c.LAJE):
         jan = j._calculadoras_protendidas[elemento]
         assert jan.resultado is not None, jan.erro
         assert jan.resultado.dados.elemento == elemento

@@ -133,10 +133,11 @@ select{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--linha);bo
 <div class="painel" id="p-vistas"><h3>Vistas</h3><p class="ajuda">Escolha de onde olhar o edifício.</p>
  <div class="vistas"><button data-v="axon">3D</button><button data-v="topo">De cima</button><button data-v="frente">Frente</button><button data-v="esquerda">Esquerda</button><button data-v="direita">Direita</button><button data-v="tras">Fundos</button></div></div>
 <div class="painel" id="p-camadas"><h3>Camadas</h3><p class="ajuda">Marque o que quer ver.</p><h4>Pavimentos</h4><div id="pavs"></div><h4>Elementos</h4><div id="tipos"></div></div>
-<div class="painel" id="p-corte"><h3>Corte</h3><p class="ajuda">Arraste as réguas para cortar o modelo e ver o interior. A parte cortada aparece cheia, em preto.</p>
+<div class="painel" id="p-corte"><h3>Corte</h3><p class="ajuda">Arraste as réguas para cortar o modelo e ver o interior. A parte cortada aparece cheia, em preto ou na cor que você escolher.</p>
  <h4>Ver um pavimento</h4><select id="cortepav"><option value="">Edifício inteiro</option></select>
  <h4>Caixa de corte</h4><div id="eixos"></div>
  <div class="linha"><label><input id="cheia" type="checkbox" checked> Mostrar a seção cortada cheia</label></div>
+ <div class="linha"><label for="corsecao">Cor da seção cortada</label><input id="corsecao" type="color" value="#000000" title="Cor da seção cortada (RGB)"></div>
  <div class="botoes"><button class="botao" id="semcorte">Tirar o corte</button></div></div>
 <div class="painel" id="p-medir"><h3>Medir</h3><p class="ajuda">Toque em dois pontos do modelo. O ponto «gruda» nos cantos dos elementos.</p>
  <div id="medidas"></div><div class="botoes"><button class="botao" id="limpamed">Apagar medidas</button></div></div>
@@ -268,6 +269,8 @@ $("#cortepav").onchange=e=>{const v=e.target.value;caixa.lo=min.map(x=>x-1);caix
  if(v!==""){const a=andares[+v],ps=pecas.filter(p=>p.pavimento===a.n&&(p.o||1)===a.o);const zt=Math.max(...ps.filter(p=>p.tipo!=="Pilar").map(p=>p.hi[2]),...ps.map(p=>p.lo[2]));
   if(isFinite(zt)){caixa.hi[2]=zt+.01;enquadrar(pecas.filter(p=>p.lo[2]<zt&&visivel(p)));}}else irPara("axon");escreverCaixa();desenhar();};
 $("#cheia").onchange=e=>{cheia=e.target.checked;desenhar();};
+{const h=c=>"#"+c.map(x=>Math.round(x*255).toString(16).padStart(2,"0")).join("");$("#corsecao").value=h(AP.corte);
+ $("#corsecao").oninput=e=>{AP.corte=rgb(e.target.value);AP.hachura=null;desenhar();};}
 $("#semcorte").onclick=()=>{caixa.lo=min.map(x=>x-1);caixa.hi=max.map(x=>x+1);$("#cortepav").value="";escreverCaixa();desenhar();};
 $("#arestas").onchange=e=>{arestasOn=e.target.checked;desenhar();};
 $("#opac").oninput=e=>{opacGlobal=e.target.value/100;$("#opacv").textContent=opacGlobal>=1?"opaca":`${100-e.target.value}% transparente`;desenhar();};

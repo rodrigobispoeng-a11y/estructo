@@ -261,6 +261,9 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
             invadidos = [i for i in invadidos if i != NOMES_RESERVAS["notas"]]              # o lugar dela (G.10)
         if invadidos:
             saida.append(f"{v.nome or 'Vista'} na folha {folha.titulo}: {', '.join(invadidos)}.")
+        from estructo.desenho import chamada_detalhe as ch
+        if ch.e_ampliado(docs[v.documento_id]) and ch.origem_id(docs[v.documento_id]) not in docs:
+            saida.append(f"{v.nome or 'Vista'}: o desenho de origem da chamada não está mais no projeto.")
         if relacao is not None and _cruza(r, relacao):
             saida.append(f"{v.nome or 'Vista'} sobrepõe a relação do aço na folha {folha.titulo}.")
         for nome, outra, w in caixas:

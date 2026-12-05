@@ -44,7 +44,9 @@ ROTULOS = {
     "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
     "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
     "altura_corte": "Altura do corte",
-    "texto_minimo_corte": "Texto impresso do corte", "escala_corte": "Escala inicial do corte (1:N)", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
+    "texto_minimo_corte": "Texto impresso do corte", "escala_corte": "Escala inicial do corte (1:N)",
+    "ampliacao_chamada": "Ampliação da chamada de detalhe (1:50 → 1:25 com 2)",
+    "linha_regiao_chamada": "Linha do retângulo da região no desenho de origem", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
     "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
     "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
@@ -80,7 +82,7 @@ ROTULOS = {
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
-          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO}
+          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO, "linha_regiao_chamada": LINHAS_ESTRIBOS_GABARITO}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
     ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao",
@@ -99,6 +101,7 @@ GRUPOS = (
                                    "altura_corte", "texto_minimo_corte", "escala_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
                                    "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
                                    "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
+    ("Chamada de detalhe", ("ampliacao_chamada", "linha_regiao_chamada")),
     ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar",
                                       "cor_hachura_pilar_pdf")),
     ("Camadas do DXF (padrão do escritório)", ("camadas_do_escritorio", "camada_textos", "cor_textos",

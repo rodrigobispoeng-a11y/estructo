@@ -1085,6 +1085,9 @@ class VisualizadorEsforcos(QWidget):
         self._cache: dict[str, tuple] = {}
         self._atores: dict[str, list] = {}
         self.dados = None                       # (snap, resultados, combinações, avisos)
+        self._avaliadores: dict = {}            # chave do modelo → (avaliador de `ve.cena`, famílias já calculadas)
+        self._avaliador = None
+        self._aquecidas: set = set()
         self.cena: ve.Cena3D | None = None
         self.selecionado = ""
         self.colorido = True
@@ -1616,6 +1619,11 @@ class VisualizadorEsforcos(QWidget):
         if chave not in self._cache:
             self._cache[chave] = self._calcular(chave)
         self.dados = self._cache[chave]
+        # IU.F7 (05/12/2026): um avaliador por modelo resolvido; os esforços dos casos nas estações ficam nele e a
+        # troca de combinação ou de grandeza não refaz a conta (4 s → 0,3 s no edifício do Eng. Rodrigo)
+        if chave not in self._avaliadores:
+            self._avaliadores[chave] = (ve.avaliador(self.dados[0], self.dados[1]), set())
+        self._avaliador, self._aquecidas = self._avaliadores[chave]
         snap, _res, combs, _av = self.dados
         self.combinacao.blockSignals(True)
         self.combinacao.clear()
@@ -1736,8 +1744,18 @@ class VisualizadorEsforcos(QWidget):
         ocultas = {b.id for b in snap.barras for o in b.origem if o.elemento_id in self.vista.opcoes.ocultos}
         if ocultas:
             barras = (barras if barras is not None else {b.id for b in snap.barras}) - ocultas
-        self.cena = ve.cena(snap, res, self._combinacao(), grandeza, divisoes=self.discretizacao.value(),
-                            tipos=tuple(self.tipos), barras=barras, direcoes=self.direcoes)
+        c, divisoes, tipos, direcoes = self._combinacao(), self.discretizacao.value(), tuple(self.tipos), self.direcoes
+        fazer = lambda: ve.cena(snap, res, c, grandeza, divisoes=divisoes, tipos=tipos,    # noqa: E731
+                                barras=barras, direcoes=direcoes, avaliador=self._avaliador)
+        # IU.F7: a primeira vez de uma família (esforços ou deslocamentos, numa discretização) calcula todos os casos
+        # em todas as estações (1 a 2 s no edifício do Eng. Rodrigo): em segundo plano, com a janela de andamento
+        familia = ("D" if grandeza == "D" else "F", divisoes)
+        if self._segundo_plano and familia not in self._aquecidas:
+            from estructo_ui.janelas.em_segundo_plano import executar
+            self.cena = executar(fazer, "Calculando os diagramas nas estações", self, "Visualizador de esforços")
+        else:
+            self.cena = fazer()
+        self._aquecidas.add(familia)
         for a in self.acoes_resultado.actions():
             a.setChecked(a.data() == grandeza)
         self._desenhar_diagramas()
@@ -1973,7 +1991,8 @@ class VisualizadorEsforcos(QWidget):
         c = self._combinacao()
         self.titulo_dados.setText(f"{nome} • {c.nome} • {len(barras)} barra(s)")
         chaves = [k for k in ve.GRANDEZAS if k != "D"]
-        cenas = {k: ve.cena(snap, res, c, k, divisoes=self.discretizacao.value(), barras=set(barras)) for k in chaves}
+        cenas = {k: ve.cena(snap, res, c, k, divisoes=self.discretizacao.value(), barras=set(barras),
+                            avaliador=self._avaliador) for k in chaves}
         cab = ["Trecho", "s (m)"] + [f"{k} ({apresentar(0.0, k)[1]})" for k in chaves]
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)

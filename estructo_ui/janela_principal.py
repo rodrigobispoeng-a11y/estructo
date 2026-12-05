@@ -1457,9 +1457,32 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                                   "Página do navegador (*.html)")
         return caminho
 
+    def pedir_opcoes_viewer(self) -> dict | None:
+        """Opções do viewer (pedido do Eng. Rodrigo, 04/12/2026): armaduras e IFC embutido; None = cancelou (os
+        testes trocam por uma função)."""
+        from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
+        caixa = QDialog(self)
+        caixa.setWindowTitle("Gerar viewer para cliente e obra")
+        col = QVBoxLayout(caixa)
+        col.addWidget(QLabel("O viewer abre em qualquer navegador, sem instalar nada. Incluir também:"))
+        armaduras = QCheckBox("Armaduras dos detalhes gerados (arquivo maior e geração mais lenta)")
+        ifc = QCheckBox("Modelo IFC embutido, com o botão «Baixar IFC»")
+        armaduras.setChecked(True)
+        ifc.setChecked(True)
+        col.addWidget(armaduras)
+        col.addWidget(ifc)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(caixa.accept)
+        botoes.rejected.connect(caixa.reject)
+        col.addWidget(botoes)
+        if not caixa.exec():
+            return None
+        return {"armaduras": armaduras.isChecked(), "ifc": ifc.isChecked()}
+
     def gerar_viewer(self, edificio=None, caminho: str | None = None):
         """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
         pasta escolhida, para o cliente e a obra abrirem no navegador sem o Estructo. Devolve o caminho, ou None."""
+        from functools import partial
         from pathlib import Path
 
         from estructo.bim.viewer import exportar_viewer, pranchas_da_pasta
@@ -1472,6 +1495,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             caminho = self.pedir_arquivo_viewer(str(base / f"{edificio.nome}-viewer.html"))
             if not caminho:
                 return None
+        opcoes = self.pedir_opcoes_viewer()
+        if opcoes is None:
+            return None
+        # 04/12/2026: o estilo 3D e os dados da obra vêm do projeto; armaduras e IFC pelas opções
+        exportar_viewer = partial(exportar_viewer, projeto=self.projeto, **opcoes)
+
         pranchas = pranchas_da_pasta(Path(caminho).parent)
         obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
         from estructo_ui.janelas import em_segundo_plano

@@ -288,7 +288,9 @@ def _ate_a_borda(cont, p, u, cob: float) -> float:
 def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float,
               phi: float = PHI_TIRANTE, concreto: cs.Concreto | None = None,
               aco: cs.Aco | None = None, as_lado: float = 0.0,
-              esforcos: dict | None = None) -> tuple[cs.Modelo3D, dict[int, float] | np.ndarray]:
+              esforcos: dict | None = None, as_malha: float = 0.0, n_malha: int = 0, as_diag: float = 0.0,
+              phi2: float | None = None, d_linha2: float | None = None
+              ) -> tuple[cs.Modelo3D, dict[int, float] | np.ndarray]:
     """Bloco inteiro em H8: concreto no contorno do bloco (centro do elemento dentro do polígono), tocos das estacas
     com seção quadrada de mesma área (lado Ø·√π/2, D-251) e altura Ø, toco do pilar na forma dele (centro do elemento
     dentro do contorno) com altura igual à maior dimensão em planta, placas de aço de 0,10 m nas pontas. Tirantes
@@ -298,7 +300,11 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
     Q.5h5: com `esforcos` (id do pilar → Esforcos, N > 0 compressão), vários pilares, cada um com o seu toco e a sua
     placa; devolve, no lugar dos deslocamentos impostos, o vetor de forças para P = 1 kN (`cargas_proporcionais`),
     para o controle pelo deslocamento generalizado (`cs.calcular(carga_generalizada=)`): as cargas dos pilares ficam
-    proporcionais às da combinação e P no pico é a soma das normais na ruptura."""
+    proporcionais às da combinação e P no pico é a soma das normais na ruptura.
+
+    Q.5h6d (blocos de 4 estacas de Blévot e Frémy 1967, série 4N): segunda camada na cota `d_linha2` (padrão d'),
+    bitola `phi2` (padrão φ), com a malha central (`as_malha` m² por direção em `n_malha` barras por direção,
+    `_malha_central`) e as barras nas diagonais (`as_diag` m² por diagonal, `_diagonais`)."""
     from estructo.fundacoes.blocos.bielas import _dentro
     if esforcos is None and len(bloco.pilares) != 1:
         raise ForaDoDominioCSFM("com vários pilares o CSFM 3D precisa dos esforços (cargas proporcionais)")
@@ -323,7 +329,9 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
     kx += [t.pos for t in tir if t.direcao == "y"]
     ky += [t.pos for t in tir if t.direcao == "x"]
     xs, ys = _grade(kx, h_malha), _grade(ky, h_malha)
-    zs = np.r_[-hs - PLACA, _grade([-hs, 0.0, d_linha, H, H + hp], h_malha), H + hp + PLACA]
+    d2 = d_linha if d_linha2 is None else d_linha2
+    ph2 = phi if phi2 is None else phi2
+    zs = np.r_[-hs - PLACA, _grade([-hs, 0.0, d_linha, d2, H, H + hp], h_malha), H + hp + PLACA]
     m = cs.Modelo3D(xs, ys, zs, c, a)
     xm, ym, zm = (xs[:-1] + xs[1:]) / 2, (ys[:-1] + ys[1:]) / 2, (zs[:-1] + zs[1:]) / 2
     m.ativo[:] = False
@@ -388,6 +396,10 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
                 p0 = (pa[0] - max(ta, 0.0) * u[0], pa[1] - max(ta, 0.0) * u[1], d_linha)
                 p1 = (pb[0] + max(tb, 0.0) * u[0], pb[1] + max(tb, 0.0) * u[1], d_linha)
                 m.barras.append(cs.Barra(p0, p1, as_lado / n, phi, rho))
+    if as_malha > 0:
+        m.barras += _malha_central(bloco, as_malha, n_malha, ph2, d2, a, c, lq)
+    if as_diag > 0:
+        m.barras += _diagonais(bloco, m, as_diag, ph2, d2, a, c, lq, h_malha)
     zb, zt = zs[0], zs[-1]
     base = []
     for e in bloco.estacas:
@@ -407,6 +419,71 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
     topo = [n for n in m.nos_na_caixa((min(px), min(py), zt), (max(px), max(py), zt))
             if _no_de_elemento_ativo(m, n, len(zs) - 2)]
     return m, {3 * n + 2: -DESLOC_PASSO for n in topo}
+
+
+def _malha_central(bloco: Bloco, as_malha: float, n: int, phi: float, d2: float, a: cs.Aco, c: cs.Concreto,
+                   lq: dict) -> list:
+    """Malha («quadrillage») de Blévot e Frémy (1967, série 4N): em cada direção, n barras retas de face a face do bloco
+    menos o cobrimento, na cota d2, repartidas por igual na faixa entre as faces internas das estacas das duas filas
+    (centros a (k + ½)·w/n da borda da faixa, w = vão livre entre as estacas), cada uma com As/n. ρef pela Fig. 3.3
+    (`cs.rho_ef_linhas`) com a largura do espaçamento w/n. Hipótese D-714: a figura do relatório não dá a posição."""
+    if n < 1:
+        raise ForaDoDominioCSFM("malha central sem número de barras")
+    cont = bloco.contorno
+    sx, sy = [p[0] for p in cont], [p[1] for p in cont]
+    cob = bloco.cobrimento
+    l = max(lq.values())
+    out = []
+    for direcao, k_pos in (("x", 1), ("y", 0)):
+        cs_ = sorted({round((e.x, e.y)[k_pos], 9) for e in bloco.estacas})
+        lo, hi = cs_[0] + l / 2, cs_[-1] - l / 2
+        if hi <= lo:
+            raise ForaDoDominioCSFM("malha central sem vão livre entre as estacas")
+        w = hi - lo
+        rho = cs.rho_ef_linhas([d2], [phi], [as_malha / n], (0.0, bloco.altura), a.ftk, c.fct, w / n)[0]
+        for k in range(n):
+            pos = lo + (k + 0.5) * w / n
+            if direcao == "x":
+                p0, p1 = (min(sx) + cob, pos, d2), (max(sx) - cob, pos, d2)
+            else:
+                p0, p1 = (pos, min(sy) + cob, d2), (pos, max(sy) - cob, d2)
+            out.append(cs.Barra(p0, p1, as_malha / n, phi, rho))
+    return out
+
+
+def _diagonais(bloco: Bloco, m: cs.Modelo3D, as_diag: float, phi: float, d2: float, a: cs.Aco, c: cs.Concreto,
+               lq: dict, h_malha: float) -> list:
+    """Barras nas diagonais do quadrilátero das estacas (Blévot e Frémy 1967, série 4N: «diagonales»), de estaca a
+    estaca oposta e prolongadas até a face do bloco menos o cobrimento, na cota d2, com As = as_diag por diagonal,
+    espalhadas na largura da estaca como os tirantes das filas e dos lados (Q.5h6b/Q.5h6c)."""
+    lados = lados_3d(bloco)
+    if len(lados) != 4:
+        raise ForaDoDominioCSFM("barras nas diagonais só no bloco de 4 estacas")
+    v = [l_[0] for l_ in lados]
+    cont = bloco.contorno
+    cob = bloco.cobrimento
+    rho = _rho_tirante_3d(as_diag, phi, d2, bloco.altura, a, c, max(e.diametro for e in bloco.estacas))
+    w = max(max(lq.values()) - 2 * cob, 0.0)
+    n = 1 if w <= 1e-9 else max(2, round(w / h_malha) + 1)
+    offs = [0.0] if n == 1 else list(np.linspace(-w / 2, w / 2, n))
+    out = []
+    for a_, b_ in ((v[0], v[2]), (v[1], v[3])):
+        L = math.hypot(b_[0] - a_[0], b_[1] - a_[1])
+        u = ((b_[0] - a_[0]) / L, (b_[1] - a_[1]) / L)
+        nn = (-u[1], u[0])
+        for o in offs:
+            pa = (a_[0] + o * nn[0], a_[1] + o * nn[1])
+            pb = (b_[0] + o * nn[0], b_[1] + o * nn[1])
+            ta = _ate_a_borda(cont, pa, (-u[0], -u[1]), cob)
+            tb = _ate_a_borda(cont, pb, u, cob)
+            while ta > 0 and not _ponto_ativo(m, pa[0] - ta * u[0], pa[1] - ta * u[1], d2):
+                ta -= h_malha / 20
+            while tb > 0 and not _ponto_ativo(m, pb[0] + tb * u[0], pb[1] + tb * u[1], d2):
+                tb -= h_malha / 20
+            p0 = (pa[0] - max(ta, 0.0) * u[0], pa[1] - max(ta, 0.0) * u[1], d2)
+            p1 = (pb[0] + max(tb, 0.0) * u[0], pb[1] + max(tb, 0.0) * u[1], d2)
+            out.append(cs.Barra(p0, p1, as_diag / n, phi, rho))
+    return out
 
 
 def nos_do_topo_do_pilar(m: cs.Modelo3D, contorno) -> list[int]:

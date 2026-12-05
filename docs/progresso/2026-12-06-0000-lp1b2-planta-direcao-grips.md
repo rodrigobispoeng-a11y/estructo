@@ -13,3 +13,10 @@ Pedidos do Eng. Rodrigo (05/12/2026, 19h30–19h33 Cuiabá), sobre a primeira ve
 
 Testes: `tests/test_lajes_protendidas_editor.py` (10). Capturas em lajes-protendidas/capturas-estructo/lp1b2-*.png
 (fora do repositório). Pendente: ok visual. Hipótese: RTE vale para as duas direções (aparece sempre).
+
+## Renumerar RPUs (05/12/2026 19h41–19h42 Cuiabá)
+
+Botão Planta › RPU › «Renumerar»: `numeracao.renumerar(edificio, "RPU", pavimento)` com a lógica de «Renumerar vigas»
+do modelador (horizontais de cima para baixo e da esquerda para a direita; depois verticais da esquerda para a
+direita e de baixo para cima), as duas direções juntas, títulos «RPU n»; com uma RPU escolhida, só ela; Ctrl+Z desfaz.
+Rodrigo: os cabos recebem a mesma numeração da RPU (a cumprir na LP.5, geração dos cabos).

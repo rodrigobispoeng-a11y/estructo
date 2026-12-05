@@ -533,7 +533,8 @@ ABAS = (
     ("Planta", (("Direção", (("planta_direcao_principal", "Principal", ""),
                              ("planta_direcao_secundaria", "Secundária", ""))),
                 ("RPU", (("dados_rpu", "Dados de RPU", ""), ("criar_rpu", "Criar RPU", ""),
-                         ("alterar_rpu", "Alterar RPU", ""), ("apagar", "Apagar", ""))),
+                         ("alterar_rpu", "Alterar RPU", ""), ("apagar", "Apagar", ""),
+                         ("renumerar", "Renumerar", ""))),
                 ("RTE", (("inserir_rte", "Inserir RTE", ""), ("divisao_rte", "Divisão de esforços", ""),
                          ("verificar_rte", "Verificar RTE", ""))),
                 ("Consistência", (("consistencia", "Verificar", ""),)),
@@ -564,7 +565,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         acoes = {"modo_planta": lambda: None, "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
                  "criar_rpu": self.criar_rpu, "alterar_rpu": lambda: self.alterar(self.area.selecionada),
                  "apagar": self.apagar, "inserir_rte": self.inserir_rte, "divisao_rte": self.divisao_rte,
-                 "verificar_rte": self.consistencia, "consistencia": self.consistencia,
+                 "verificar_rte": self.consistencia, "consistencia": self.consistencia, "renumerar": self.renumerar,
                  "direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
                  "direcao_secundaria": lambda: self.escolher_direcao(pl.DIRECOES[1]),
                  "planta_direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
@@ -653,6 +654,27 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.botoes[chave].setChecked(d == direcao)
         self._estado()
         self.area.update()
+
+    def renumerar(self) -> bool:
+        """Renumera as RPUs do pavimento pelo CG, com a lógica de «Renumerar vigas» do modelador (pedido do Eng.
+        Rodrigo, 05/12/2026 19h41): horizontais de cima para baixo e da esquerda para a direita, depois verticais da
+        esquerda para a direita e de baixo para cima; com uma RPU escolhida, só ela. Os cabos seguem a numeração das
+        RPUs quando forem gerados (LP.5)."""
+        from estructo.modelo import numeracao as nu
+        sel = self.area.selecionada
+        somente = [sel.id] if isinstance(sel, pl.RegiaoProtensaoUniforme) else None
+        try:
+            dif = nu.renumerar(self.edificio, "RPU", self.pavimento.id, somente=somente)
+        except cm.ComandoRecusado as recusa:
+            self.rodape.setText(f"Não foi possível: {recusa}")
+            return False
+        if dif.vazia:
+            self.rodape.setText("A numeração das RPUs já está na ordem pelo CG.")
+            return False
+        ok = self._executar_dif(dif)
+        if ok:
+            self.proxima.nome = self._nome_livre("RPU", self.pavimento.rpus)
+        return ok
 
     def _grip_solto(self, rpu, campos: dict) -> None:
         self._executar_dif(cm.alterar(self.edificio, rpu.id, **campos, hiperestatico_calculado=False))

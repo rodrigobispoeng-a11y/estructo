@@ -193,3 +193,25 @@ def test_ponto_da_rpu_com_captura_na_forma(editor, qtbot):
     qtbot.mouseMove(vp, pos=(alvo + __import__("PySide6.QtCore", fromlist=["x"]).QPointF(3, 2)).toPoint())
     qtbot.mouseClick(vp, Qt.MouseButton.LeftButton, pos=(alvo + __import__("PySide6.QtCore", fromlist=["x"]).QPointF(3, 2)).toPoint())
     assert editor.area.pontos[-1] == pytest.approx(canto, abs=1e-6)
+
+
+def test_renumerar_rpus_como_as_vigas_do_modelador(editor):
+    """Horizontais de cima para baixo (esquerda → direita), depois verticais da esquerda para a direita, nas duas
+    direções juntas; Ctrl+Z desfaz. Oráculo à mão: lançadas na ordem A (horizontal embaixo), B (vertical à direita),
+    C (horizontal em cima), D (vertical à esquerda) → C = RPU 1, A = RPU 2, D = RPU 3, B = RPU 4."""
+    pav = editor.pavimento
+    editor.escolher_direcao("Principal")
+    editor.criar_rpu_com([(1.0, 2.0), (8.0, 2.0)])                 # A
+    editor.escolher_direcao("Secundária")
+    editor.criar_rpu_com([(9.0, 1.0), (9.0, 9.0)])                 # B
+    editor.escolher_direcao("Principal")
+    editor.criar_rpu_com([(1.0, 8.0), (8.0, 8.0)])                 # C
+    editor.escolher_direcao("Secundária")
+    editor.criar_rpu_com([(2.0, 1.0), (2.0, 9.0)])                 # D
+    a, b, c, d = pav.rpus
+    editor.area.selecionada = None
+    assert editor.renumerar()
+    assert (c.nome, a.nome, d.nome, b.nome) == ("RPU 1", "RPU 2", "RPU 3", "RPU 4")
+    assert not editor.renumerar()                                  # já na ordem
+    editor.desfazer()
+    assert (a.nome, b.nome, c.nome, d.nome) == ("RPU 1", "RPU 2", "RPU 3", "RPU 4")

@@ -149,3 +149,21 @@ def test_viga_do_tqs_sai_mesmo_com_a_grelha_que_nao_resolve(monkeypatch):
     assert {p.marca for p in rfr.posicoes(sem[0])} == {1, 2, 3, 4}
     assert any("grelha não resolvida" in a for a in avisos)
     assert any("sem a conferência do cálculo (T.10b)" in a for a in avisos)
+
+
+def test_viga_do_tqs_sem_esforcos_tem_corte_no_meio_do_vao():
+    """T.10b (Eng. Rodrigo, 05/12/2026: «por que as vigas ficaram sem os cortes?»): sem esforços não há seção de cálculo;
+    o corte sai no meio de cada vão (a V1 tem um vão), com as barras que passam ali (N1 e N2) e o estribo N3."""
+    from test_fatia_viga_grelha import caso
+    from test_tqs_armadura_vigas import DADOS
+
+    from estructo.vigas import armacao as am
+    from estructo.vigas import processamento as pr
+    proj, ed, ter, v = caso(q=20.0)
+    v.armadura_tqs = DADOS
+    vp = pr.viga_do_tqs_sem_esforcos(proj, ed, ter, v, "grelha não resolvida")
+    cortes = am.cortes(vp.armacao, vp.dimensionamento)
+    vao = vp.entrada.vaos[0]
+    assert [(c.secao, c.estribo) for c in cortes] == [("Vão 1", 3)]
+    assert cortes[0].s == pytest.approx(0.5 * (vao.s0 + vao.s1))
+    assert {b.marca for b in cortes[0].barras} == {1, 2}

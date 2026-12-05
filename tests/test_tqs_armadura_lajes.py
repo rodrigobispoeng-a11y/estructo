@@ -90,3 +90,21 @@ def test_importacao_grava_a_armacao_na_planta(tmp_path):
     avisos = armaduras_das_lajes(ed, edificio)
     assert set(edificio.pavimentos[0].armadura_lajes_tqs) == {al.INFERIOR, al.SUPERIOR}
     assert any("ARP0001H.DWG, ARP0001V.DWG" in a for a in avisos)
+
+
+def test_desenho_sem_sufixo_com_as_duas_direcoes(tmp_path):
+    """T.10d (aceite do G11T: Rangel, Yara e Moacir e Ronaldo têm ``ARP0004.DWG`` e ``ARN0004.DWG``, sem H/V): o desenho
+    traz as duas direções e fica com a numeração do TQS (N1 horizontal e N2 vertical, sem soma da D-526); ``ART…`` e
+    ``ARP0004X`` não são desenhos de armação de lajes."""
+    (tmp_path / "ARP0004.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 16, 1, 6.3, reto=325.0, esp=20.0, linhas=((-622.0, 100.0),)),
+        _ferro(2, 0, 10, 1, 8.0, reto=300.0, esp=15.0, angulo=90.0, linhas=((-500.0, 0.0),))]))
+    (tmp_path / "ARN0004.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 5, 1, 10.0, reto=200.0, dobras=(8.0, 8.0), esp=15.0, linhas=((-400.0, 50.0),))]))
+    (tmp_path / "ART0004.DWG").write_bytes(b"trelica")
+    (tmp_path / "ARP0004X.DWG").write_bytes(b"outro")
+    dados = al.ler_planta(tmp_path)
+    assert dados[al.INFERIOR]["arquivos"] == ["ARP0004.DWG"]
+    assert [(f["n"], f["angulo"]) for f in dados[al.INFERIOR]["ferros"]] == [(1, 0.0), (2, 90.0)]
+    assert not any("D-526" in a for a in dados[al.INFERIOR]["avisos"])
+    assert [f["n"] for f in dados[al.SUPERIOR]["ferros"]] == [1]

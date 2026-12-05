@@ -2589,9 +2589,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     edifício em `privado/aceite-g11t/`. Achado corrigido: um pilar que não se desenha derrubava o Detalhar inteiro
   - [x] T.10b Vigas importadas detalhadas mesmo quando a grelha do pavimento não resolve (Rangel 44, Yara 58, Ronaldo
     23 vigas lidas e sem detalhe)
-  - [ ] T.10c Pilares do TQS: estribo do primeiro lance e arranjo das barras («sem posição estribo no lance», «o
+  - [x] T.10c Pilares do TQS: estribo do primeiro lance e arranjo das barras («sem posição estribo no lance», «o
     arranjo não dá as barras»; 61 + 15 lances nos quatro edifícios)
-  - [ ] T.10d Lajes: ARP/ARN sem o sufixo H/V (nenhuma planta lida nos quatro edifícios)
+  - [ ] T.10c2 Pilar com barra que atravessa dois lances do TQS (Ronaldo P21/P22: o N6 do lance 3 sobe pelo 4, que fica
+    sem posição longitudinal)
+  - [x] T.10d Lajes: ARP/ARN sem o sufixo H/V (nenhuma planta lida nos quatro edifícios)
   - [ ] T.10e Posições que faltam: N3 de estribo ø5 das vigas (V105, V306, V32, V49, V205, V207, V208), estribos
     de V202/V204/V207/V208 da Yara (C 17–19 cm menor), N1 dos blocos (aço/ø/quantidade)
   - [ ] T.10f Fôrma: diferenças de blocos na fundação da Yara (48), vigas do 02-SUPERIOR do Rangel e da cobertura;

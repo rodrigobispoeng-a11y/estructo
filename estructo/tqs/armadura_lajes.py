@@ -41,15 +41,29 @@ def dados_do_desenho(desenho: DesenhoTQS, arquivo: str = "") -> list[dict]:
     return saida
 
 
+def _sufixo(nome: str) -> str | None:
+    """«H», «V» ou «» (T.10d: as duas direções num desenho só, ``ARP0004.DWG`` dos edifícios do aceite do G11T) do
+    desenho ARP/ARN da planta; None se o nome não é de um desenho de armação de lajes."""
+    n = nome.upper()
+    if n[:3] not in _PREFIXO_FACE:
+        return None
+    resto = n[3:]
+    if resto.isdigit():
+        return ""
+    if resto[:-1].isdigit() and resto[-1:] in ("H", "V"):
+        return resto[-1]
+    return None
+
+
 def ler_planta(pasta_planta: str | Path) -> dict:
     """{face: {"origem", "arquivos", "ferros", "avisos"}} dos desenhos ARP/ARN da pasta da planta; a vertical vem
-    depois da horizontal, com as posições somadas ao maior N da horizontal (D-526)."""
+    depois da horizontal, com as posições somadas ao maior N da horizontal (D-526). O desenho sem sufixo (as duas
+    direções juntas, T.10d) entra depois deles, com a numeração dele."""
     pasta = Path(pasta_planta)
     por_face: dict[str, dict] = {}
-    desenhos = sorted(p for p in pasta.iterdir() if p.suffix.upper() == ".DWG" and p.stem[:3].upper() in _PREFIXO_FACE
-                      and p.stem[-1:].upper() in ("H", "V"))
-    for sufixo in ("H", "V"):
-        for arq in (p for p in desenhos if p.stem[-1:].upper() == sufixo):
+    desenhos = sorted(p for p in pasta.iterdir() if p.suffix.upper() == ".DWG" and _sufixo(p.stem) is not None)
+    for sufixo in ("H", "V", ""):
+        for arq in (p for p in desenhos if _sufixo(p.stem) == sufixo):
             face = _PREFIXO_FACE[arq.stem[:3].upper()]
             d = por_face.setdefault(face, {"origem": ORIGEM, "arquivos": [], "ferros": [], "avisos": []})
             des = ler_dwg_tqs(arq)

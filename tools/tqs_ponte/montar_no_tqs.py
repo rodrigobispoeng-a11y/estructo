@@ -58,6 +58,17 @@ def numero_e_titulo(nome: str, prefixo: str) -> tuple[int, str]:
     return (int(m.group(1)), "") if m else (0, nome)
 
 
+def _numeros_livres(nomes, prefixo: str = "V"):
+    """PB.2b: números para os elementos que não se chamam «V<n>» (VA1, VB2, V3A): o título leva o nome e o número
+    vem depois do maior «V<n>» da planta. Na rodada PB.2 a viga alavanca com número 0 parou a extração gráfica
+    (FXEXTME) da Fundação; sem ela, o lote passou."""
+    usados = [n for n, _ in (numero_e_titulo(x, prefixo) for x in nomes) if n]
+    n = max(usados, default=0)
+    while True:
+        n += 1
+        yield n
+
+
 def _variavel(casos: dict[str, str], caso: str) -> bool:
     return caso == "Q" or casos.get(caso, "") in NATUREZA_VARIAVEL
 
@@ -151,7 +162,7 @@ def fundacao(planta: str, fu: dict) -> tuple:
     fictício (1 com mais de um pilar), DFS, colarinho, dados) com os dados do `FoundationData` do TQS (cm) como pares ordenados (nome, valor):
     sapata = base, topo, excentricidade do topo, altura e rodapé, e o colarinho (folga); bloco = caixa, altura, estacas
     (número, diâmetro, embutimento, espaçamento, distância à face, comprimento), dimensões fornecidas (modo 0) e
-    formato 0 (A; hipótese D-1117)."""
+    formato 0 (malha) ou 1 (fora da malha, PB.2b; hipótese D-1117)."""
     if fu["tipo"] == "sapata":
         (bx, by), (tx, ty), (ex, ey) = fu["base"], fu["topo"], fu["excentricidade"]
         dados = (("footingXDim", bx), ("footingYDim", by), ("footingTopXDim", tx), ("footingTopYDim", ty),
@@ -160,7 +171,8 @@ def fundacao(planta: str, fu: dict) -> tuple:
         colar = fu["folga"]
     else:
         (dx, dy), (sx, sy) = fu["dim"], fu["espacamento"]
-        dados = (("pileCapDistMode", 0), ("pileCapFormat", 0), ("pileCapPiles", int(fu["estacas"])),
+        dados = (("pileCapDistMode", 0), ("pileCapFormat", int(fu.get("formato", 0))),
+                 ("pileCapPiles", int(fu["estacas"])),
                  ("pileCapX", dx), ("pileCapY", dy), ("pileCapHeight", fu["altura"]),
                  ("pileCapDiameter", fu["diametro"]), ("pileCapHeightW", fu["embutimento"]),
                  ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx), ("pileCapPileYDist", sy))
@@ -317,8 +329,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         for fu in p.get("fundacoes", ()):
             ops.append(fundacao(p["nome"], fu))
     for p in dados["plantas"]:
+        livres = _numeros_livres(v["nome"] for v in p["vigas"])
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
+            if not num:                     # PB.2b: número 0 derruba o FXEXTME (VA1 na Fundação, rodada PB.2)
+                num = next(livres)
             itens = [(c["caso"], c["valor"]) for c in v.get("cargas", ()) if c.get("trecho") is None]
             g, q = _soma(itens, casos)
             if any(c.get("trecho") is not None for c in v.get("cargas", ())):
@@ -959,8 +974,24 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
     # da grelha só chegam às vigas com gridBeamsTrnsf=1
     grelha = {"frameBeamsTrnsf": 0, "gridBeamsTrnsf": 1} if vigas_grelha else {}
     job.EnterTask(TQSExec.TaskGlobalProc(**{**PROCESSAMENTO, **grelha}))
-    job.Execute()
+    # PB.2b: caixas de erro dos programas do TQS fechadas e copiadas para JANELAS-TQS.TXT (sem janela na tela)
+    with _vigia(pasta_tqs) as vigia:
+        job.Execute()
+    if vigia.fechadas:
+        print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) no lote; textos em {JANELAS}")
     return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
+
+
+def _vigia(pasta):
+    """PB.2b: caixas de mensagem do TQS fechadas e copiadas para <pasta>/JANELAS-TQS.TXT (`tools/tqs_ponte/janelas.py`)."""
+    aqui = str(Path(__file__).resolve().parent)
+    if aqui not in sys.path:
+        sys.path.insert(0, aqui)
+    from janelas import VigiaDeJanelas
+    return VigiaDeJanelas(Path(pasta) / JANELAS if pasta else None)
+
+
+JANELAS = "JANELAS-TQS.TXT"
 
 
 def erro_do_processamento(pasta_tqs, desde: float):
@@ -1052,9 +1083,13 @@ def main(argv=None) -> int:
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
     m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
-    m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
-               [op for op in ops if op[0] in ("materiais", "caso")])
-    m.modelo([op for op in ops if op[0] not in ("planta", "materiais")])
+    with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
+        m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
+                   [op for op in ops if op[0] in ("materiais", "caso")])
+        m.modelo([op for op in ops if op[0] not in ("planta", "materiais")])
+    if vigia.fechadas:
+        print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
+              f"{ida.parent / JANELAS}")
     pasta_tqs = str(m.raiz() / nome)
     erro = None
     if args.processar:

@@ -2644,7 +2644,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     TQS com o γf do modelo padrão e os ψ do Estructo, cargas no caso de grelha próprio (D-1111); FX, FY, MX e MY da
     carga concentrada (D-1113); carga por área numa região, carga da cobertura e do reservatório. Falta a rodada no
     TQS para confirmar as hipóteses (D-1110 a D-1114)
-  - [ ] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca
+  - [x] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca (D-1116, D-1117)
   - [ ] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
   - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
@@ -2864,11 +2864,13 @@ antes/depois para o ok visual.
   traços (293 mil itens na folha, 2 s por passo de zoom, 23 s para abrir): escala do tipo de linha levada a mm e os
   traços de uma linha num caminho só do Qt; triangulação das lajes com furos sem testar os pares mais longos (abrir o
   projeto)
-- [ ] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
+- [x] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
   Perspectivas, emissão), com teste que barra comando lento sem andamento
-- [ ] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
+- [x] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
   tirar da linha da interface o que passar de 100 ms
-- [ ] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+- [x] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+- [x] IU.F11 Partida: scipy e VTK carregados numa linha à parte enquanto a janela se monta (o 1.º «Abrir» parava
+  7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 

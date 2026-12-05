@@ -30,7 +30,9 @@ Nada aqui é projeto: são dados de entrada de teste.
   C40 do Piso 1 ao Piso 3 e C30 no Tipo e na Cobertura; caso do usuário «Paredes» (permanente, 0,10 tf/m² na L1 do
   Piso 2) e «Jardim» (variável, ψ 0,7/0,6/0,4, 0,20 tf/m² numa região de 2 × 2 m da L1 do Piso 3); carga pontual no
   Piso 2 em (2,5; 2,5) com FZ 1 tf e MX 0,5 tf·m permanentes; carga da cobertura de 0,05 tf/m² num retângulo da L1 da
-  Cobertura. Nome «Teste Sem Perda» (no TQS: EST-TESTE-SEM-PERDA). Confere as hipóteses D-1111 a D-1114.
+  Cobertura. Nome «Teste Sem Perda» (no TQS: EST-TESTE-SEM-PERDA). Confere as hipóteses D-1111 a D-1114. Depois da
+  rodada PB.1: vigas e lajes em C35 (o TQS recusa CAA III abaixo disso), FX/FY/MY na carga pontual (D-1113) e as
+  fundações da PB.2 (sapata isolada, de divisa com viga alavanca, blocos de 4 e de 3 estacas; D-1116 e D-1117).
 
 Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991] [--parte2] [--parte3] [--blocos-trelicada]
      [--sem-horizontais]   (rodada só vertical: sem vento e sem desaprumo, nos dois programas)
@@ -274,7 +276,9 @@ def _sem_perda(e: Edificio) -> None:
     from estructo.modelo.elementos import CargaCobertura, CargaPontual
     e.nome = "Teste Sem Perda"
     e.caa, e.cobrimentos_usuario = "III", {"laje": 30.0}
-    e.fck = e.fck_pilares = e.fck_fundacoes = 30.0
+    # rodada PB.1 (05/12/2026): com CAA III o TQS V26 recusa gravar o edifício com vigas e lajes abaixo de C35
+    e.fck = 35.0
+    e.fck_pilares = e.fck_fundacoes = 30.0
     pav = {p.nome: p for p in e.pavimentos}
     for nome in ("Fundação", "Piso 1", "Piso 2", "Piso 3"):
         pav[nome].fck_pilares = 40.0
@@ -286,9 +290,39 @@ def _sem_perda(e: Edificio) -> None:
     l1 = next(lj for lj in pav["Piso 3"].lajes if lj.nome == "L1")
     l1.cargas.append(CargaAplicada("Variável", 0.20 * TF, caso=jardim.id, regiao=_retangulo(1.5, 1.5, 3.5, 3.5)))
     pav["Piso 2"].cargas_pontuais.append(CargaPontual("C1", pontos=[(2.5, 2.5)],
-                                                      permanente=[0.0, 0.0, 1.0 * TF, 0.5 * TF, 0.0]))
+                                                      permanente=[0.2 * TF, 0.3 * TF, 1.0 * TF, 0.5 * TF,
+                                                                  0.4 * TF]))
     pav["Cobertura"].cargas_cobertura.append(CargaCobertura("CB1", pontos=_retangulo(1.0, 1.0, 4.0, 4.0),
                                                             permanente=0.05 * TF))
+    _fundacoes_sem_perda(e)
+
+
+def _fundacoes_sem_perda(e: Edificio) -> None:
+    """PB.2: sapata isolada S1 sob o P2, sapata de divisa S2 sob o P1 com a viga alavanca VA1 até a S1, bloco de 4
+    estacas B1 sob o P8 e bloco de 3 estacas em triângulo B2 sob o P13 (valores de teste, não de projeto)."""
+    from estructo.fundacoes.blocos.contrato import Estaca
+    from estructo.modelo.elementos import BlocoEstacas, Sapata, VigaAlavanca
+    fund = e.pavimentos[0]
+    pil = {p.nome: p for p in e.pilares}
+    q = [(-0.60, -0.60), (0.60, -0.60), (0.60, 0.60), (-0.60, 0.60)]
+    s1 = Sapata("S1", origem=(5.0, 0.0), contorno=list(q), altura=0.50, altura_borda=0.25, pilares=[pil["P2"].id])
+    # divisa em x = −0,15 (face do P1 30 × 30): base de −0,15 a 1,05, centro em 0,45
+    s2 = Sapata("S2", tipo="Divisa", origem=(0.45, 0.0), contorno=list(q), altura=0.50, altura_borda=0.25,
+                pilares=[pil["P1"].id])
+    fund.sapatas += [s1, s2]
+    fund.vigas_alavanca.append(VigaAlavanca("VA1", sapata_divisa=s2.id, equilibrio=s1.id, b=0.20, h=0.60))
+    fund.blocos.append(BlocoEstacas(
+        "B1", origem=(10.0, 5.0), contorno=[(-0.75, -0.75), (0.75, -0.75), (0.75, 0.75), (-0.75, 0.75)], altura=0.60,
+        embutimento=0.05, pilares=[pil["P8"].id], arranjo="4",
+        estacas=[Estaca(f"E{i}", x, y, 0.30, comprimento=10.0)
+                 for i, (x, y) in enumerate([(-0.45, -0.45), (0.45, -0.45), (0.45, 0.45), (-0.45, 0.45)], 1)]))
+    h = 0.90 * math.sqrt(3) / 2
+    fund.blocos.append(BlocoEstacas(
+        "B2", origem=(10.0, 10.0), contorno=[(-0.75, -h / 3 - 0.30), (0.75, -h / 3 - 0.30), (0.75, 2 * h / 3 + 0.30),
+                                            (-0.75, 2 * h / 3 + 0.30)],
+        altura=0.60, embutimento=0.05, pilares=[pil["P13"].id], arranjo="3",
+        estacas=[Estaca("E1", -0.45, -h / 3, 0.30, comprimento=10.0), Estaca("E2", 0.45, -h / 3, 0.30, comprimento=10.0),
+                 Estaca("E3", 0.0, 2 * h / 3, 0.30, comprimento=10.0)]))
 
 
 def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False, parte2: bool = False,

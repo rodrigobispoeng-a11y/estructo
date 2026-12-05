@@ -32,7 +32,6 @@ import math
 from dataclasses import replace
 
 from estructo.pilares.contrato import EsforcoPilar, LancePilar
-from estructo.pilares.obliqua import METODO_CURVATURA
 from estructo.pilares.opcoes import OpcoesPilar
 
 # canto da L do modelo → (abas trocadas, giro em graus) para chegar à L da secao_avulsa (canto 1)
@@ -95,7 +94,7 @@ def cobrimento_do_pilar(edificio, pilar) -> float:
 
 
 def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
-                                opcoes: OpcoesPilar | None = None, metodo: str = METODO_CURVATURA,
+                                opcoes: OpcoesPilar | None = None, metodo: str | None = None,
                                 cobrimento: float | None = None, restricao=None):
     """`calculadora.ResultadoPilar` do lance `lance_id` ("planta" ou "planta#n") com os esforços dele (ELU).
     `restricao`: filtro de arranjos da uniformização entre lances (`DadosPilar.restricao`, U.10b2n)."""
@@ -104,6 +103,9 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     from estructo.pilares.calculadora import lance_e_esforcos as _secao
     from estructo.pilares.alojamento import aceita_do_pilar
     restricao = aceita_do_pilar(pilar, lance_id, restricao)       # «Escolher alojamento» do editor (23/11/2026)
+    opcoes = opcoes or OpcoesPilar()
+    # D-1080: sem `metodo` explícito, o do critério `pilares_segunda_ordem_metodo` (rigidez κ por padrão, como o TQS)
+    metodo = metodo or opcoes.metodo_segunda_ordem
     planta, _, n = lance_id.partition("#")
     pilar = pt.ler(pilar, planta, int(n) if n else 1)      # a ocorrência com a exceção dela, como o pórtico
     lance = pilar.lance(planta)
@@ -129,7 +131,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                    comprimento=comprimento,
                    le_x=beta * comprimento, le_y=beta * comprimento, fck=fck,
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
-                   estribo_mm=None, metodo=metodo, opcoes=opcoes or OpcoesPilar(), restricao=restricao)
+                   estribo_mm=None, metodo=metodo, opcoes=opcoes, restricao=restricao)
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem
     rotacao = math.degrees(pilar.angulo) + giro
     la = LancePilar(lance_id, comprimento, cota_base, d.le_x, d.le_y, secao)
@@ -247,7 +249,7 @@ def _pesado(pilar) -> bool:
 
 
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
-                        metodo: str = METODO_CURVATURA, processos: int = 1, andamento=None) -> dict:
+                        metodo: str | None = None, processos: int = 1, andamento=None) -> dict:
     """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU. `opcoes`:
     `OpcoesPilar` para todos, ou uma função (pilar, id da planta) → `OpcoesPilar` (critérios por elemento).
     U.10b2n: depois do lance a lance, a uniformização entre os lances de cada pilar (`uniformizacao.uniformizar`, de
@@ -354,7 +356,7 @@ def _uniformiza(lances, ops) -> bool:
 
 
 def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,
-                      metodo: str = METODO_CURVATURA, processos: int = 1, andamento=None, extras=()) -> dict:
+                      metodo: str | None = None, processos: int = 1, andamento=None, extras=()) -> dict:
     """Passo dos pilares no processamento (U.10b2j): os `EsforcoPilar` das combinações de ELU do pórtico
     (`analitico.combinacoes.esforcos_de_pilares`, com a 2ª ordem global de `segunda_ordem`, S.6) e o
     `dimensionar_pilares` com as opções da Central de critérios no ponto de cada pilar (edifício, planta, elemento).

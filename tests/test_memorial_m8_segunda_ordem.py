@@ -40,8 +40,15 @@ def _br(v, casas=2):
 
 @pytest.fixture(scope="module")
 def memoria():
+    return _memoria(False)
+
+
+def _memoria(minimo_so_envoltoria):
+    # D-1081: o oráculo acima é com o M1d,mín na seção intermediária (critério `pilares_minimo_so_envoltoria` = não)
+    from estructo.pilares.opcoes import OpcoesPilar
     d = DadosPilar(b=0.20, h=0.50, comprimento=3.0, le_x=3.0, le_y=3.0, fck=30.0, cobrimento=0.03, n=1200.0,
-                   mx_topo=20.0, my_topo=10.0, vx=20.0, vy=30.0)
+                   mx_topo=20.0, my_topo=10.0, vx=20.0, vy=30.0,
+                   opcoes=OpcoesPilar(minimo_so_envoltoria=minimo_so_envoltoria))
     la = LanceProcessado("T", "Térreo", 0.0, 3.0, 0.20, 0.50, [], calcular(d))
     return memoria_do_pilar(PilarProcessado("p1", "P1", [la]), fck=30.0, cobrimento=0.03)
 
@@ -88,3 +95,19 @@ def test_resultado_do_motor_nao_muda():
     a = SecaoLance("C1", "intermediaria", 1.0, 2.0, 3.0, "x")
     b = SecaoLance("C1", "intermediaria", 1.0, 2.0, 3.0, "x", (DirecaoLance(1, 0, 1, 1, nd=5.0, h=0.2),) * 2)
     assert a == b and hash(a) == hash(b)
+
+
+def test_minimo_so_pela_envoltoria_d1081():
+    """D-1081 (padrão, como o TQS): na seção intermediária entra o M1d,A real e o mínimo fica na envoltória mínima.
+    À mão, direção y: M1d,A = 10 kN·m = 1,02 tf·m; Md,tot = 10 + 25,47 = 35,47 kN·m = 3,62 tf·m (M2 igual, a curvatura
+    não depende de M1). Direção x (dispensada): Md = M1d,A = 20 kN·m = 2,04 tf·m."""
+    m = _memoria(True)
+    nu = 1200.0 / (0.20 * 0.50 * 30e3 / 1.4)
+    m2 = 1200.0 * 3.0 ** 2 / 10.0 * min(0.005 / (0.20 * (nu + 0.5)), 0.005 / 0.20)
+    rot = "M1d,A (real; o mínimo fica na envoltória mínima, 15.3.2)"
+    pares, _ = _direcao(m, "Direção y")
+    assert pares[rot] == f"{_br(10.0 / KN_TF)} tf·m"
+    assert pares["Md,tot (15.8.3.3)"] == f"{_br((10.0 + m2) / KN_TF)} tf·m"
+    assert pares["M2 = Md,tot − M1d,A"] == f"{_br(m2 / KN_TF)} tf·m"
+    pares, _ = _direcao(m, "Direção x")
+    assert pares[rot] == pares["Md,tot (15.8.3.3)"] == f"{_br(20.0 / KN_TF)} tf·m"

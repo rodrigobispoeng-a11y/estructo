@@ -334,12 +334,18 @@ function armaduras(pick){if(!armOn)return;gl.enableVertexAttribArray(L.c);gl.uni
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,l.ix);gl.drawElements(gl.TRIANGLES,l.n,gl.UNSIGNED_INT,0);});
  gl.disableVertexAttribArray(L.c);gl.uniform1f(L.porVertice,0);gl.uniform1f(L.cap,cheia?1:0);gl.uniform1f(L.modo,pick?1:0);}
 const SELF=AP.face_selecao,SELC=AP.contorno_selecao;
+function cortada(p){for(let e=0;e<3;e++)if(p.lo[e]<caixa.lo[e]||p.hi[e]>caixa.hi[e])return true;return false;}
+function cortando(){for(let e=0;e<3;e++)if(caixa.lo[e]>min[e]+1e-6||caixa.hi[e]<max[e]-1e-6)return true;return false;}
 function cena(){uniformes(0);const fd=AP.fundo;gl.clearColor(fd[0],fd[1],fd[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const vis=pecas.filter(visivel),opacos=[],vidros=[];vis.forEach(p=>(alfaDe(p)>=.999?opacos:vidros).push(p));
  gl.disable(gl.BLEND);gl.depthMask(true);
  const selE=sel>=0&&sel<pecas.length?pecas[sel].g:null;
  opacos.forEach(p=>faces(p,p.g===selE?SELF:corDe(p),1));
  if(arestasOn)opacos.forEach(p=>{if(p.g!==selE){arestas(p,corDe(p).map(x=>x*AP.fator_aresta),1);silhueta(p,corDe(p).map(x=>x*AP.fator_aresta),1);}});
+ // seção cortada cheia: as faces de trás de novo, puxadas para a frente e com LEQUAL, por cima das arestas internas e da face
+ // de contato da peça vizinha (laje × viga, viga × pilar), que antes vazava pela seção na mesma profundidade
+ if(cheia&&cortando()){gl.polygonOffset(-1,-2);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);gl.depthFunc(gl.LEQUAL);
+  opacos.filter(cortada).forEach(p=>faces(p,corDe(p),1));gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);gl.polygonOffset(1,1);}
  armaduras(false);
  // transparentes: de trás para a frente, sem escrever profundidade e só as faces da frente
  const E=MAT.E;vidros.sort((a,b)=>Math.hypot(b.c[0]-E[0],b.c[1]-E[1],b.c[2]-E[2])-Math.hypot(a.c[0]-E[0],a.c[1]-E[1],a.c[2]-E[2]));

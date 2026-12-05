@@ -261,6 +261,8 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         avisos += armaduras_dos_blocos(ed, edificio)
         avisos += armaduras_das_sapatas(ed, edificio)
         avisos += tabelas_de_ferros(ed, edificio)
+        from estructo.tqs.forma_importada import registrar
+        registrar(edificio)              # T.9: a fôrma da importação, para marcar o detalhe quando ela mudar
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 

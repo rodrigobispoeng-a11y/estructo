@@ -408,6 +408,8 @@ class ProcessamentoMixin:
             if cortina is not None:
                 self._calculos_cortina[cortina_id] = (copy.deepcopy(cortina), res)
         res = dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
+        if self.perguntar_forma_tqs(e, res):          # T.9: mantida a armadura do TQS na fôrma nova, detalha de novo
+            res = dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
         if res.refeitos_emitidos:
             nomes = ", ".join(res.refeitos_emitidos.values())
             if not self.confirmar_detalhar(f"O cálculo mudou {nomes}, que já está(ão) em folha emitida. Refazer? A "

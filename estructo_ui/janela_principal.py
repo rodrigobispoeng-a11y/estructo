@@ -4220,12 +4220,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo import consistencia_planta as cp
         # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
         memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
-        # IU.F3 (04/12/2026): a conferência de cada documento fica guardada enquanto nenhum comando mexe em documento
-        chave = (id(self.projeto), id(self.historico), getattr(self.historico, "geracao_documentos", None))
-        if getattr(self, "_chave_memo_documentos", None) != chave:
-            self._chave_memo_documentos, self._memo_documentos = chave, {}
         with cp.memorizado(memo):
-            problemas = validar(self.projeto, memo_documentos=self._memo_documentos)
+            problemas = validar(self.projeto, memo_documentos=self.memo_documentos())
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
@@ -4830,7 +4826,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         destino = self.caminho_recuperacao()
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
-            arquivo_provisorio.salvar(self.projeto, destino)
+            arquivo_provisorio.salvar(self.projeto, destino, memo_documentos=self.memo_documentos())
         except (OSError, ValueError) as erro:
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
             return None
@@ -6140,6 +6136,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         ordem = sorted(marcadores, key=lambda m: (m.severidade != "erro", m.pavimento_id != self.pavimento_atual))
         return self._apontar_erro(ordem[0])
 
+    def memo_documentos(self) -> dict:
+        """IU.F3 (04/12/2026): a conferência de cada documento fica guardada enquanto nenhum comando mexe em documento
+        (`Historico.geracao_documentos`); IU.F8 (05/12/2026): o F5, o salvar e a cópia de recuperação usam a mesma."""
+        chave = (id(self.projeto), id(self.historico), getattr(self.historico, "geracao_documentos", None))
+        if getattr(self, "_chave_memo_documentos", None) != chave:
+            self._chave_memo_documentos, self._memo_documentos = chave, {}
+        return self._memo_documentos
+
     def consistencia_da_planta(self) -> tuple[list, list] | None:
         """Refaz a lista de ocorrências e a mostra (MOD-04): erros que impedem o processamento e
         observações para verificação."""
@@ -6148,7 +6152,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return None
         from estructo.auditoria import consistencia
         self.atualizar_estado_do_projeto()
-        impedimentos, observacoes = consistencia(self.projeto)
+        impedimentos, observacoes = consistencia(self.projeto, self.memo_documentos())
         for dock in self.paineis_inferiores():
             dock.show()
         self.painel_ocorrencias.raise_()

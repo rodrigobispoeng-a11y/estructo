@@ -47,3 +47,24 @@ def test_documento_novo_no_lugar_de_outro_e_conferido():
     assert validar(projeto, memo_documentos=memo) == validar(projeto)
     assert all(v[0] is d for d in ed.documentos for v in [memo[id(d)]])
     assert dd.validar(ed.documentos[-1]) == memo[id(ed.documentos[-1])][1]
+
+
+def test_consistencia_do_processar_usa_o_mesmo_memorando():
+    """IU.F8 (05/12/2026): o F5 refazia a conferência de todos os documentos (0,8 s no edifício do Eng. Rodrigo). Com o
+    memorando da janela o resultado é o mesmo, e os documentos não são conferidos de novo."""
+    from estructo.auditoria import consistencia
+    projeto, ed, _folha, _hist, _s1, _executar = _montar()
+    memo = {}
+    assert consistencia(projeto, memo) == consistencia(projeto)
+    assert len(memo) == len(ed.documentos)
+    chamadas = []
+    original = dd.validar
+    dd.validar = lambda *a, **k: chamadas.append(1) or original(*a, **k)
+    try:
+        consistencia(projeto, None)
+        assert len(chamadas) == len(ed.documentos)          # sem memorando: confere todos
+        chamadas.clear()
+        consistencia(projeto, memo)
+        assert chamadas == []                               # com o memorando da janela: nenhum
+    finally:
+        dd.validar = original

@@ -52,9 +52,9 @@ class ArquivoInvalido(ValueError):
     pass
 
 
-def para_dicionario(projeto: Projeto) -> dict[str, Any]:
+def para_dicionario(projeto: Projeto, memo_documentos: dict | None = None) -> dict[str, Any]:
     return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "aviso": AVISO,
-            "incompleto": projeto.incompleto(), "projeto": asdict(projeto)}
+            "incompleto": projeto.incompleto(memo_documentos), "projeto": asdict(projeto)}
 
 
 def _construir(classe, dados: dict[str, Any], caminho: str):
@@ -282,10 +282,11 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         raise ArquivoInvalido(str(erro)) from erro
 
 
-def salvar(projeto: Projeto, caminho: str | os.PathLike) -> Path:
-    """Grava de forma atômica (arquivo temporário + troca), para não corromper o original."""
+def salvar(projeto: Projeto, caminho: str | os.PathLike, memo_documentos: dict | None = None) -> Path:
+    """Grava de forma atômica (arquivo temporário + troca), para não corromper o original. `memo_documentos`: o de
+    `validar` (IU.F8: a cópia de recuperação da tela não reconfere os documentos)."""
     destino = Path(caminho)
-    texto = json.dumps(para_dicionario(projeto), ensure_ascii=False, indent=2, allow_nan=False)
+    texto = json.dumps(para_dicionario(projeto, memo_documentos), ensure_ascii=False, indent=2, allow_nan=False)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=destino.parent, suffix=".tmp",
                                      delete=False) as temporario:
         temporario.write(texto)

@@ -832,10 +832,12 @@ def _cenas_em_faixas(mi, d: dict, faixas) -> list:
 
 def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None, andamento=None,
                cancelado=None, hdr: bool = False, informar=None, _sem_sonda: bool = False,
-               variante_pronta: str | None = None):
+               variante_pronta: str | None = None, previa=None):
     """Imagem RGB de 8 bits (H, W, 3), ou None se `cancelado()` ficou verdadeiro entre duas passadas.
     `andamento(feitas, total)` é chamado depois de cada passada; `informar(variante)` diz o motor escolhido. Com `hdr`, devolve a imagem linear RGBA do filme
-    (antes da exposição, da curva e do fundo), na resolução renderizada."""
+    (antes da exposição, da curva e do fundo), na resolução renderizada. `previa(img)` recebe, depois de cada passada
+    menos a última, a imagem RGB de 8 bits da média até ali (sem removedor de ruído nem contorno), para a tela mostrar
+    o render se formando (Eng. Rodrigo, 05/12/2026: «ver em tempo real a imagem sendo renderizada»)."""
     import mitsuba as mi
     # `variante_pronta`: a tela já escolheu e ativou a variante na linha principal (o primeiro import do Dr.Jit numa
     # linha secundária, junto do gancho de import do shiboken, derrubou o Estructo sem mensagem no Predator em
@@ -869,6 +871,8 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
                 andamento(k * len(cenas) + i + 1, total * len(cenas))
         img = np.concatenate(partes, axis=0)
         soma = img if soma is None else soma + img
+        if previa is not None and k < total - 1 and not hdr:
+            previa(reduzir(revelar_preset(soma / (k + 1), pr, opcoes.exposicao), max(1, int(opcoes.superamostragem))))
     media = soma / total
     if tirar_ruido:
         # guias do removedor de ruído: albedo e normal (integrador aov) na mesma câmera, com amostras bastantes para

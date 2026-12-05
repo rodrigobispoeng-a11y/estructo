@@ -164,6 +164,7 @@ class _Trabalho(QThread):
     pronto = Signal(object)          # np.ndarray (H, W, 3) ou None (cancelado)
     falhou = Signal(str)
     motor_usado = Signal(str)        # a variante do Mitsuba que rodou
+    parcial = Signal(object)         # a imagem até a passada que acabou (o render se formando na tela)
 
     def __init__(self, malhas, camera, opcoes, variante: str | None = None) -> None:
         super().__init__()
@@ -174,7 +175,7 @@ class _Trabalho(QThread):
         try:
             img = rt.renderizar(self.malhas, self.camera, self.opcoes, andamento=self.andamento.emit,
                                 cancelado=lambda: self.cancelar, informar=self.motor_usado.emit,
-                                variante_pronta=self.variante)
+                                variante_pronta=self.variante, previa=self.parcial.emit)
         except Exception as e:      # noqa: BLE001 — a mensagem vai para a tela
             self.falhou.emit(str(e))
             return
@@ -416,7 +417,7 @@ class DialogoRenderizar(QDialog):
         a = {c: x.value() for c, x in self.ajustes.items()}
         if not self._luz_dourada_mexida:
             a["luz_dourada"] = None        # a cor do preset exata (a escala branca–dourada só a aproxima)
-        return rt.OpcoesRender(largura=w, altura=h, amostras=spp, passadas=8, preset=self.preset.currentData(),
+        return rt.OpcoesRender(largura=w, altura=h, amostras=spp, passadas=16, preset=self.preset.currentData(),
                                superamostragem=k, motor=self.motor.currentData(),
                                remover_ruido=self.ruido.isChecked() and self.ruido.isEnabled(), **a)
 
@@ -445,6 +446,7 @@ class DialogoRenderizar(QDialog):
                                                        {k: c.value() for k, c in self.arestas.items()}), camera, op, variante=v)
         self.trabalho.andamento.connect(self._andamento)
         self.trabalho.pronto.connect(self._pronto)
+        self.trabalho.parcial.connect(self._mostrar)
         self.trabalho.falhou.connect(self._falhou)
         self.trabalho.motor_usado.connect(self._motor_usado)
         self.trabalho.finished.connect(self._terminou)
@@ -468,12 +470,17 @@ class DialogoRenderizar(QDialog):
             self.previa.setText("Render cancelado.")
             return
         self.imagem = np.ascontiguousarray(img)
-        h, w = self.imagem.shape[:2]
-        q = QImage(self.imagem.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
-        self.previa.setPixmap(QPixmap.fromImage(q).scaled(self.previa.size(), Qt.AspectRatioMode.KeepAspectRatio,
-                                                          Qt.TransformationMode.SmoothTransformation))
+        self._mostrar(self.imagem)
         self.b_salvar.setEnabled(True)
         self.b_folha.setEnabled(True)
+
+    def _mostrar(self, img) -> None:
+        """A imagem na prévia: a parcial a cada passada (o render se formando) e a final."""
+        im = np.ascontiguousarray(img)
+        h, w = im.shape[:2]
+        q = QImage(im.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+        self.previa.setPixmap(QPixmap.fromImage(q).scaled(self.previa.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                                          Qt.TransformationMode.SmoothTransformation))
 
     def jpeg(self) -> bytes:
         """A imagem em JPEG (qualidade 92): é a que mora no projeto, na folha."""
@@ -491,8 +498,22 @@ class DialogoRenderizar(QDialog):
         try:
             aviso = self._enviar(self.jpeg(), w, h)
         except ValueError as e:
-            QMessageBox.warning(self, "Enviar para a folha", str(e))
-            return None
+            from estructo.desenho.perspectivas_folha import SEM_FOLHA
+            if not str(e).startswith(SEM_FOLHA):
+                QMessageBox.warning(self, "Enviar para a folha", str(e))
+                return None
+            # sem a folha (Eng. Rodrigo, 05/12/2026): oferece criar uma vazia e enviar nela
+            r = QMessageBox.question(self, "Enviar para a folha", "Não há folha de perspectivas no edifício.\n\n"
+                                     "Criar uma folha de perspectivas agora e enviar a imagem para ela?",
+                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                     QMessageBox.StandardButton.Yes)
+            if r != QMessageBox.StandardButton.Yes:
+                return None
+            try:
+                aviso = self._enviar(self.jpeg(), w, h, criar_folha=True)
+            except ValueError as e2:
+                QMessageBox.warning(self, "Enviar para a folha", str(e2))
+                return None
         self.previa.setToolTip(aviso or "")
         self.b_folha.setText("Enviada à folha de perspectivas")
         return aviso

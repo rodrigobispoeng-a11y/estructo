@@ -165,10 +165,24 @@ def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monke
     assert not d.b_folha.isHidden() and not d.b_folha.isEnabled()      # com a janela principal; sem imagem ainda                         # sem imagem ainda
     d.imagem = np.full((90, 160, 3), 200, np.uint8)
     d._pronto(d.imagem)
-    # sem a folha de perspectivas: recusa com o motivo, nada muda
+    # sem a folha de perspectivas: pergunta se cria (05/12/2026); com «Não», nada muda
+    from PySide6.QtWidgets import QMessageBox
     monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.warning", lambda *a: None)
-    antes = len(ed.documentos)
-    assert d.enviar_para_folha() is None and len(ed.documentos) == antes
+    resposta = []
+    monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.question",
+                        lambda *a, **k: (resposta.append(a[2]), QMessageBox.StandardButton.No)[1])
+    antes, folhas = len(ed.documentos), len(ed.folhas)
+    assert d.enviar_para_folha() is None and len(ed.documentos) == antes and len(resposta) == 1
+    # com «Sim»: a folha de perspectivas vazia é criada (como «Criar folha», fora do Ctrl+Z do modelo) e recebe a
+    # imagem; o Ctrl+Z tira a imagem e a folha fica
+    monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.question",
+                        lambda *a, **k: QMessageBox.StandardButton.Yes)
+    assert d.enviar_para_folha().startswith("Render na folha")
+    assert len(ed.folhas) == folhas + 1 and ed.folhas[-1].conteudo == "Perspectivas"
+    assert len(ed.documentos) == antes + 1
+    jp.pilha_desfazer.undo()
+    assert len(ed.folhas) == folhas + 1 and len(ed.documentos) == antes
+    ed.folhas.pop()
     r = gf.gerar(ed, {gf.PERSPECTIVAS})
     ed.folhas.extend(r.novas)
     cm.aplicar(ed, r.diferenca)
@@ -209,6 +223,24 @@ def test_variante_ativada_na_linha_da_tela(janela, qtbot, monkeypatch):
     d.iniciar()
     qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
     assert linhas == [threading.main_thread()] and d.imagem is not None
+
+
+def test_previa_ao_vivo_a_cada_passada(janela, qtbot, monkeypatch):
+    # Eng. Rodrigo, 05/12/2026: «ver em tempo real a imagem sendo renderizada». O trabalho manda a imagem parcial
+    # depois de cada passada (menos a última) e a prévia mostra cada uma antes da final
+    from estructo.render import raytracing as rt
+    d = janela.renderizar()
+    monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=32, altura=24, amostras=4, passadas=4,
+                                                             motor="cpu"))
+    vistas = []
+    real = d._mostrar
+    monkeypatch.setattr(d, "_mostrar", lambda img: (vistas.append(np.asarray(img).shape), real(img))[1])
+    d.iniciar()
+    d.trabalho.parcial.disconnect()
+    d.trabalho.parcial.connect(d._mostrar)
+    qtbot.waitUntil(lambda: d.trabalho is None, timeout=120000)
+    assert d.imagem is not None and len(vistas) == 4                 # 3 parciais e a final
+    assert all(v == (24, 32, 3) for v in vistas) and d.previa.pixmap() is not None
 
 
 def test_render_com_caixa_de_corte(janela):

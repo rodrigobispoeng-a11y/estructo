@@ -264,3 +264,21 @@ def test_render_com_caixa_de_corte(janela):
     assert d2.findChild(QDoubleSpinBox, "render_aresta_corte") is None
     assert d2.findChild(QDoubleSpinBox, "render_aresta_ferro") is not None
     assert d2.corte is None and d2.findChild(QPushButton, "renderCorCorte") is None
+
+
+def test_render_sem_cubetas_e_com_enchimento():
+    # Eng. Rodrigo, 05/12/2026: «o renderizador não reconheceu os vazios de cubetas». A cubeta (fôrma recuperável) é
+    # vazio e fica fora do render, como na vista estilo Trimble; o enchimento (EPS, cerâmica, bloco da treliçada) é
+    # material e entra com a cor dele, separado do concreto
+    from estructo.estilo3d import CORES_EXTRA
+    from estructo.geometria.solidos import Prisma
+    from estructo_ui.vista3d.renderizar import _linear, malhas_dos_prismas
+    q = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+    capa = Prisma("L1:a:0", "L1", "Laje", "a", 0, q, z0=2.9, z1=3.0)
+    cubeta = Prisma("L1:a:0:c", "L1", "Cubeta", "a", 0, q, z0=2.6, z1=2.9)
+    bloco = Prisma("L2:a:0:e", "L2", "Enchimento", "a", 0, q, z0=2.6, z1=2.9)
+    so_cubeta = malhas_dos_prismas([capa, cubeta])
+    assert min(float(np.min(np.asarray(m.vertices)[:, 2])) for m in so_cubeta) == pytest.approx(2.9)
+    com_bloco = malhas_dos_prismas([capa, bloco])
+    cores = [tuple(m.material.cor) for m in com_bloco if m.material is not None]
+    assert tuple(_linear(CORES_EXTRA["Enchimento"])) in cores

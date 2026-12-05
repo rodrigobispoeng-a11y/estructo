@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
                                QGroupBox, QHBoxLayout, QLabel, QMenuBar, QMessageBox, QProgressBar, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
 
+from estructo.estilo3d import CORES_EXTRA
 from estructo.render import raytracing as rt
 
 TAMANHOS = (("HD (1280 × 720)", 1280, 720), ("Full HD (1920 × 1080)", 1920, 1080),
@@ -77,7 +78,10 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
     from estructo.render import corte as rc
     from estructo_ui.vista3d.malha import malha_de_prismas
     planos = planos_do_corte(corte)
-    prismas = [p for p in prismas if p.tipo != "Colisão"]
+    # a cubeta é fôrma recuperável: vazio depois da desforma, como a vista no estilo Trimble (Eng. Rodrigo, 05/12/2026:
+    # «o renderizador não reconheceu os vazios de cubetas»). O enchimento (EPS, cerâmica, bloco da treliçada) é
+    # material: fica, fosco, com a cor dele (estructo.estilo3d), para as nervuras aparecerem entre os blocos
+    prismas = [p for p in prismas if p.tipo not in ("Colisão", "Cubeta")]
     lajes = [p for p in prismas if p.tipo == "Laje"]
     z_piso = min((p.z1 for p in lajes), default=None)
     grupos: dict = {}
@@ -88,6 +92,8 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
                                         opacidade=op))
         elif cor is not None and op < 1.0:
             chave = ("cor", rt.Material(cor=_linear(cor), rugosidade=0.8, especular=0.3, opacidade=op))
+        elif p.tipo == "Enchimento":
+            chave = ("cor", rt.Material(cor=_linear(CORES_EXTRA["Enchimento"]), rugosidade=0.95, especular=0.1))
         elif p.tipo == "Laje" and z_piso is not None and abs(p.z1 - z_piso) < 1e-3:
             chave = ("papel", "piso")
         else:

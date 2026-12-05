@@ -77,6 +77,27 @@ def secao(bloco: Bloco, d_linha: float) -> Secao2Estacas:
 def _grade(chaves, h):
     """Malha com nós nas chaves (bordas de placas, tocos e tirante) e passo ≤ h."""
     chaves = sorted(set(round(c, 9) for c in chaves))
+    # Q.5h6c: um grupo de chaves a menos de h/4 uma da outra vira uma só, no ponto médio do grupo (as bordas, primeira e
+    # última chave, ficam onde estão): uma fatia de elementos finíssimos (bloco de cantos cortados de Miguel 2000: canto
+    # a 0,173 m e pilar a 0,175 m, fatia de 2 mm) deixa a rigidez mal condicionada e o Newton para cedo (B30A1, malha
+    # 0,10 m: 1 086 kN sem queda). O ponto médio não favorece nenhuma das faces unidas.
+    grupos = [[chaves[0]]]
+    for c in chaves[1:]:
+        if c - grupos[-1][-1] < h / 4:
+            grupos[-1].append(c)
+        else:
+            grupos.append([c])
+    unidas = []
+    for g in grupos:
+        if g[0] == chaves[0]:
+            unidas.append(chaves[0])
+        elif g[-1] == chaves[-1]:
+            unidas.append(chaves[-1])
+        else:
+            unidas.append((g[0] + g[-1]) / 2)
+    if len(unidas) == 1 and chaves[-1] != chaves[0]:
+        unidas.append(chaves[-1])
+    chaves = unidas
     out = [chaves[0]]
     for a, b in zip(chaves[:-1], chaves[1:]):
         n = max(1, math.ceil((b - a) / h - 1e-9))
@@ -228,9 +249,46 @@ def tirantes_3d(bloco: Bloco, tol: float = 1e-3) -> tuple[Tirante3D, ...]:
     return tuple(out)
 
 
+def lados_3d(bloco: Bloco) -> tuple[tuple[tuple[float, float], tuple[float, float]], ...]:
+    """Lados do polígono convexo dos centros das estacas, na ordem anti-horária (bloco de 3 estacas: os três lados do
+    triângulo, onde o Blévot põe o tirante, IBRACON v. 2, 14.4.4)."""
+    pts = sorted({(round(e.x, 9), round(e.y, 9)) for e in bloco.estacas})
+    if len(pts) < 3:
+        return ()
+
+    def giro(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    baixo, cima = [], []
+    for p in pts:                                       # cadeia monótona de Andrew
+        while len(baixo) >= 2 and giro(baixo[-2], baixo[-1], p) <= 0:
+            baixo.pop()
+        baixo.append(p)
+    for p in reversed(pts):
+        while len(cima) >= 2 and giro(cima[-2], cima[-1], p) <= 0:
+            cima.pop()
+        cima.append(p)
+    casco = baixo[:-1] + cima[:-1]
+    return tuple((casco[k], casco[(k + 1) % len(casco)]) for k in range(len(casco)))
+
+
+def _ate_a_borda(cont, p, u, cob: float) -> float:
+    """Distância de p, na direção unitária u, até a face do bloco menos o cobrimento (bisseção no contorno)."""
+    from estructo.fundacoes.blocos.bielas import _dentro
+    lo, hi = 0.0, 1.0
+    while _dentro(cont, p[0] + hi * u[0], p[1] + hi * u[1]):
+        lo, hi = hi, 2 * hi
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        if _dentro(cont, p[0] + mid * u[0], p[1] + mid * u[1]):
+            lo = mid
+        else:
+            hi = mid
+    return max(lo - cob, 0.0)
+
+
 def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float,
               phi: float = PHI_TIRANTE, concreto: cs.Concreto | None = None,
-              aco: cs.Aco | None = None) -> tuple[cs.Modelo3D, dict[int, float]]:
+              aco: cs.Aco | None = None, as_lado: float = 0.0) -> tuple[cs.Modelo3D, dict[int, float]]:
     """Bloco inteiro em H8: concreto no contorno do bloco (centro do elemento dentro do polígono), tocos das estacas
     com seção quadrada de mesma área (lado Ø·√π/2, D-251) e altura Ø, toco do pilar na forma dele (centro do elemento
     dentro do contorno) com altura igual à maior dimensão em planta, placas de aço de 0,10 m nas pontas. Tirantes
@@ -298,6 +356,31 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
             else:
                 p0, p1 = (t.pos + o, min(sy) + cob, d_linha), (t.pos + o, max(sy) - cob, d_linha)
             m.barras.append(cs.Barra(p0, p1, As / n, phi, rho))
+    if as_lado > 0:
+        # Q.5h6c: tirante sobre cada lado do polígono das estacas (3 estacas), de face a face do bloco menos o
+        # cobrimento, com As = as_lado por lado, espalhado na largura da estaca como as filas
+        rho = as_lado / (D * faixa)
+        w = max(max(lq.values()) - 2 * cob, 0.0)
+        n = 1 if w <= 1e-9 else max(2, round(w / h_malha) + 1)
+        offs = [0.0] if n == 1 else list(np.linspace(-w / 2, w / 2, n))
+        for a_, b_ in lados_3d(bloco):
+            L = math.hypot(b_[0] - a_[0], b_[1] - a_[1])
+            u = ((b_[0] - a_[0]) / L, (b_[1] - a_[1]) / L)
+            nn = (-u[1], u[0])
+            for o in offs:
+                pa = (a_[0] + o * nn[0], a_[1] + o * nn[1])
+                pb = (b_[0] + o * nn[0], b_[1] + o * nn[1])
+                ta = _ate_a_borda(cont, pa, (-u[0], -u[1]), cob)
+                tb = _ate_a_borda(cont, pb, u, cob)
+                # a malha é ortogonal: no lado inclinado a face vira escada, então a ponta recua até cair num
+                # elemento ativo (passo de 1/20 da malha)
+                while ta > 0 and not _ponto_ativo(m, pa[0] - ta * u[0], pa[1] - ta * u[1], d_linha):
+                    ta -= h_malha / 20
+                while tb > 0 and not _ponto_ativo(m, pb[0] + tb * u[0], pb[1] + tb * u[1], d_linha):
+                    tb -= h_malha / 20
+                p0 = (pa[0] - max(ta, 0.0) * u[0], pa[1] - max(ta, 0.0) * u[1], d_linha)
+                p1 = (pb[0] + max(tb, 0.0) * u[0], pb[1] + max(tb, 0.0) * u[1], d_linha)
+                m.barras.append(cs.Barra(p0, p1, as_lado / n, phi, rho))
     zb, zt = zs[0], zs[-1]
     base = []
     for e in bloco.estacas:
@@ -317,6 +400,13 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
     return m, {3 * n + 2: -DESLOC_PASSO for n in topo}
 
 
+def _ponto_ativo(m: cs.Modelo3D, x: float, y: float, z: float) -> bool:
+    """O ponto cai dentro de um elemento ativo (fora da malha: falso)."""
+    i, j, k = (int(np.searchsorted(v, c)) - 1 for v, c in ((m.xs, x), (m.ys, y), (m.zs, z)))
+    sh = m.ativo.shape
+    return 0 <= i < sh[0] and 0 <= j < sh[1] and 0 <= k < sh[2] and bool(m.ativo[i, j, k])
+
+
 def _no_de_elemento_ativo(m: cs.Modelo3D, n: int, k: int) -> bool:
     """O nó n (no plano zs[k + 1]) pertence a algum elemento ativo da camada k."""
     x, y, _ = m.coord(n)
@@ -326,6 +416,7 @@ def _no_de_elemento_ativo(m: cs.Modelo3D, n: int, k: int) -> bool:
 
 
 def carga_ultima_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float, **kw) -> CargaUltima:
+    """Carga última do pilar (kN); `as_lado` (em kw) põe o tirante sobre os lados do polígono das estacas."""
     m, desl = modelo_3d(bloco, as_x, as_y, d_linha, h_malha, **kw)
     r = cs.calcular(m, passos=80, fator_max=80.0, precisao=0.005, tol=2e-3, max_iter=80, deslocamento=desl)
     return CargaUltima(r.reacao_max, r)

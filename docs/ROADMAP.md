@@ -1758,7 +1758,9 @@ Dúvidas D-200 a D-219.
       a queda da fissuração por pico
     - [x] Q.5h6b Delalibera (2006), 10 blocos de 2 estacas sem excentricidade: tabela, rodada 2D e 3D, quadro
       Pu,ensaio/Pu,CSFM ao lado de Blévot e testes (D-712); tirante do 3D espalhado na largura da estaca (D-711)
-    - [ ] Q.5h6c blocos de 4 estacas (Blévot e Frémy 1967, tabelas 4 a 6 da Parte B da tradução) e de 2 estacas de
+    - [x] Q.5h6c Miguel (2000), 9 blocos de 3 estacas: tirante sobre os lados do triângulo no 3D, bloco de cantos
+      cortados, chaves da malha quase coincidentes unidas; quadro e testes
+    - [ ] Q.5h6d blocos de 4 estacas (Blévot e Frémy 1967, tabelas 4 a 6 da Parte B da tradução) e de 2 estacas de
       Mautoni (1972), quando houver os dados
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
@@ -2796,6 +2798,21 @@ antes/depois para o ok visual.
 - [ ] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
   tirar da linha da interface o que passar de 100 ms
 - [ ] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+
+### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
+
+- [x] CD.1 Chamada de detalhe na folha: dois cliques (botão «Chamada de detalhe» ou menu da vista) marcam a região da
+  planta de fôrmas ou do detalhe de armadura; o ampliado (2× por critério `ampliacao_chamada`, escala usual) entra na
+  mesma folha no lugar livre mais perto, vinculado ao original (recorte vivo por XCLIP, textos com a altura impressa
+  do original, D-1100); marca na planta no padrão do escritório (retângulo, linha de chamada com seta, hexágono com a
+  letra e o número da folha do detalhe) e título «DET. A - [DESCRIÇÃO]» com círculo letra/folha e «1:N»; descrição
+  pedida ao criar e editável pelo menu; editor do ampliado mostra o original ao fundo com snap
+- [x] CD.2 Tag inteligente no editor do ampliado: clicar num pilar, viga, laje ou ferro e inserir a descrição dele
+  (como a tag do Detalhe BIM da vista 3D). Botão «Tag inteligente» (aba Desenhar, Anotações) em todo editor de
+  desenho; reconhece o ferro do desenho, o ferro do original no ampliado, pilar/viga/laje da planta do pavimento e o
+  elemento do detalhe pelo traço (`estructo/desenho/tag_inteligente.py`, D-1101)
+- [ ] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto)
+- [ ] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

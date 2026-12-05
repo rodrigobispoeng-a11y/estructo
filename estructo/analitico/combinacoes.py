@@ -295,14 +295,21 @@ def _local(v, eixos) -> tuple[float, float, float]:
 
 def _cargas_locais(snap, barra_id: str, caso: str, eixos, L: float):
     """[(a, b, q_local)] uniformes e [(p, F_local, M_local)] concentradas do caso na barra."""
-    unif, pont = [], []
     idx = _indice(snap)
+    # IU.F7 (05/12/2026): as mesmas cargas locais servem a todas as estações da barra no caso; guardadas no índice do
+    # snapshot pela barra, caso, eixos e L (mesma conta, mesmos números; o visualizador de esforços pedia 5 vezes)
+    memo = idx.setdefault("cargas_locais", {})
+    chave = (barra_id, caso, eixos, L)
+    if chave in memo:
+        return memo[chave]
+    unif, pont = [], []
     for c in idx["cargas"].get((barra_id, caso), ()):
         a, b = c.trecho if c.trecho is not None else (0.0, L)
         unif.append((a, min(b, L), _local(c.q, eixos)))
     for c in idx["concentradas"].get((barra_id, caso), ()):
         pont.append((min(c.posicao, L), _local(c.forca, eixos), _local(c.momento, eixos)))
-    return unif, pont
+    memo[chave] = (tuple(unif), tuple(pont))        # tuplas: a mesma entrada vai a todos, ninguém altera
+    return memo[chave]
 
 
 def _no_ponto(F, M, x, unif, pont, lado) -> tuple[float, ...]:

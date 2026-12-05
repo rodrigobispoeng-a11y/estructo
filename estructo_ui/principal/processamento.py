@@ -804,7 +804,7 @@ class ProcessamentoMixin:
             pilha.setClean()
         self.pilha_configuracoes.setClean()
         self._alteracoes_fora_das_pilhas = False
-        situacao = " (incompleto)" if self.projeto.incompleto() else ""
+        situacao = " (incompleto)" if self.projeto.incompleto(self.memo_documentos()) else ""
         self.statusBar().showMessage(f"Projeto salvo{situacao}: {caminho}", 6000)
         self.atualizar_estado_do_projeto()
         return True

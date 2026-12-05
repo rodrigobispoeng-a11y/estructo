@@ -692,8 +692,9 @@ class Projeto:
         self.revisao += 1
         return self.revisao
 
-    def incompleto(self) -> bool:
-        return any(p.severidade == ERRO for p in validar(self))
+    def incompleto(self, memo_documentos: dict | None = None) -> bool:
+        """`memo_documentos`: o de `validar` (IU.F8, 05/12/2026: a tela passa o seu ao salvar)."""
+        return any(p.severidade == ERRO for p in validar(self, memo_documentos=memo_documentos))
 
     def todos_os_ids(self) -> list[str]:
         ids = [self.id]

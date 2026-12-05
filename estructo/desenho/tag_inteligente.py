@@ -1,0 +1,226 @@
+"""Tag inteligente nos desenhos da folha (pedido do Eng. Rodrigo de 04/12/2026 19h17–19h24 Cuiabá, CD.2). Sem Qt.
+
+«Ao adicionar uma tag inteligente, ela reconhece o elemento clicado e insere automaticamente a descrição do elemento,
+que pode ser um pilar, viga, laje ou ferro»; «parecida com a tag do Detalhe BIM da vista 3D». Como lá
+(`vista3d.editor_detalhe_bim`, `colisao.anotacoes3d.chamada_da_barra`): 1º clique na peça (a ponta da linha de chamada
+fica nela), 2º clique onde vai o texto; o texto é a descrição da peça e continua editável como qualquer chamada.
+
+O que se reconhece, nesta ordem (o de cima ganha quando o clique cai em mais de um):
+1. o ferro do próprio desenho (`ferramentas_ferro.ferro_perto`): a chamada completa dele no formato do documento,
+   «18 N2 ø 5 C/12 C=534», com a seta no eixo; a tag entra no conjunto do ferro, como a «Tag do ferro»;
+2. no detalhe ampliado (`chamada_detalhe`), o ferro do ORIGINAL sob o clique, dentro da região: o ampliado não copia os
+   ferros (CD.1), então a descrição vem do original;
+3. na planta (planta de fôrmas, planta de armação de lajes, e o ampliado de uma delas): pilar, viga, laje e os demais
+   elementos da planta do pavimento (`planta.figuras_da_planta`, só o pavimento ativo), na ordem em que se desenham por
+   cima: pilar, viga, os outros, laje. Texto = título + dimensão como na planta: «P1 20/40», «V1 14/40», «L1 h=12»;
+4. no detalhe de um elemento (viga, pilar, fundação, e o ampliado dele), o clique num traço do desenho que não é ferro:
+   o elemento do detalhe (`posicao_modelo`, BIM.8), com a mesma descrição da planta.
+
+D-1101 (decidida pelo Eng. Rodrigo em 05/12/2026): o texto do elemento sai numa linha «TÍTULO DIMENSÃO», com a
+possibilidade de quebra de linha: o duplo clique num trecho do texto desce o que está à direita para a 2ª linha
+(`ferramentas_ferro.quebrar_tag_no_ponto`, como na «Tag do ferro»); clicar na 2ª linha junta de novo. As linhas ficam
+alinhadas pelo lado do patamar: à esquerda quando a chamada vai para a direita, à direita quando vai para a esquerda
+(pedido de 05/12/2026 00h51 UTC; estilo «tag» da Chamada).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import documento as dd
+from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta
+
+RAIO_MM = 3.0                     # tolerância do clique no ferro e no traço, mm de papel (a mesma da «Tag do ferro»)
+TIPOS_PLANTA = ("planta_formas", "armadura_laje")      # desenhos em coordenadas do modelo (m), um pavimento
+ORDEM_TIPOS = {"Pilar": 0, "Viga": 1, "Laje": 9}       # os outros tipos da planta ficam entre a viga e a laje
+NOME = "Tag inteligente"
+
+
+@dataclass(frozen=True)
+class Reconhecido:
+    """A peça sob o clique: `tipo` («Ferro», «Pilar», «Viga», «Laje»...), o texto da tag, a ponta da linha de chamada
+    (m do documento), o id do elemento ("" no ferro) e o conjunto do ferro ("" no elemento)."""
+    tipo: str
+    texto: str
+    ponta: tuple[float, float]
+    elemento_id: str = ""
+    conjunto: str = ""
+
+
+# --- descrição dos elementos -----------------------------------------------------------------------------------------
+def descricao_da_figura(f) -> str:
+    """«P1 20/40»: o título e a dimensão da figura da planta (sem dimensão, só o título)."""
+    return " ".join(t for t in (str(f.titulo or f.nome or "").strip(), str(f.dimensao or "").strip()) if t)
+
+
+def _figuras(edificio, pavimento_id: str) -> list:
+    from estructo import planta as pl
+    if edificio is None or not pavimento_id:
+        return []
+    return [f for f in pl.figuras_da_planta(edificio, pavimento_id) if f.camada == "ativo" and f.contornos]
+
+
+def _dentro(f, p) -> bool:
+    from estructo import planta as pl
+    if not (pl._dentro(p, f.contornos[0]) or (f.contorno_abaixo and pl._dentro(p, f.contorno_abaixo))):
+        return False
+    return not any(pl._dentro(p, furo) for furo in (f.furos or ()))
+
+
+def elemento_na_planta(edificio, pavimento_id: str, ponto) -> Reconhecido | None:
+    """O elemento da planta do pavimento sob `ponto` (m do modelo): pilar por cima da viga, viga por cima da laje."""
+    p = (float(ponto[0]), float(ponto[1]))
+    achados = [f for f in _figuras(edificio, pavimento_id) if _dentro(f, p) and descricao_da_figura(f)]
+    if not achados:
+        return None
+    f = min(achados, key=lambda x: ORDEM_TIPOS.get(x.tipo, 5))
+    return Reconhecido(f.tipo, descricao_da_figura(f), p, f.elemento_id)
+
+
+def descricao_do_elemento(edificio, elemento_id: str, pavimento_id: str = "") -> tuple[str, str] | None:
+    """(tipo, descrição) do elemento pelo id, como na planta; procura no pavimento dado e depois nos outros."""
+    if edificio is None or not elemento_id:
+        return None
+    ids = [pavimento_id] if pavimento_id else []
+    ids += [p.id for p in edificio.pavimentos if p.id != pavimento_id]
+    for pid in ids:
+        f = next((x for x in _figuras(edificio, pid) if x.elemento_id == elemento_id), None)
+        if f is not None and descricao_da_figura(f):
+            return f.tipo, descricao_da_figura(f)
+    return None
+
+
+# --- reconhecimento ----------------------------------------------------------------------------------------------------
+def _original(doc, edificio):
+    from estructo.desenho import chamada_detalhe as ch
+    if not ch.e_ampliado(doc) or edificio is None:
+        return None
+    return next((d for d in getattr(edificio, "documentos", []) if d.id == ch.origem_id(doc)), None)
+
+
+def _na_regiao(doc, p) -> bool:
+    from estructo.desenho import chamada_detalhe as ch
+    x0, y0, x1, y1 = ch.regiao(doc)
+    return x0 - 1e-9 <= p[0] <= x1 + 1e-9 and y0 - 1e-9 <= p[1] <= y1 + 1e-9
+
+
+def _ferro(doc, p, raio: float) -> Reconhecido | None:
+    from estructo.desenho import ferramentas_ferro as ff
+    o = ff.ferro_perto(doc, p, raio)
+    if o is None:
+        return None
+    return Reconhecido("Ferro", ff.texto_da_tag(doc, o.ferro), tuple(ff._ponto_no_ferro(o.ferro, p)), "",
+                       o.conjunto or f"N{int(o.ferro.marca)}")
+
+
+def _no_traco(doc, p, raio: float) -> bool:
+    """O ponto a até `raio` de um traço do desenho (primitiva, não texto nem ferro)."""
+    for o in doc.objetos:
+        g = o.primitiva
+        if g is None or not g.pontos:
+            continue
+        pts = [tuple(map(float, q)) for q in g.pontos]
+        if g.tipo in ("Círculo", "Arco") and g.raio:
+            if abs(math.dist(p, pts[0]) - float(g.raio)) <= raio:
+                return True
+            continue
+        lados = list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if g.fechada and len(pts) > 2 else [])
+        if any(_dist_segmento(p, a, b) <= raio for a, b in lados):
+            return True
+    return False
+
+
+def _dist_segmento(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    m2 = dx * dx + dy * dy
+    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
+
+
+def _elemento_do_detalhe(base, edificio) -> str:
+    els = (getattr(base, "posicao_modelo", None) or {}).get("elementos") or []
+    return str(els[0].get("id", "")) if els else ""
+
+
+def reconhecer(doc, ponto, edificio=None) -> Reconhecido | None:
+    """A peça sob o clique em `doc` (m do documento), na ordem do docstring do módulo; None = nada reconhecido."""
+    from estructo.desenho import planta_folha as plf
+    p = (float(ponto[0]), float(ponto[1]))
+    raio = RAIO_MM * float(doc.escala) / 1000.0
+    achado = _ferro(doc, p, raio)
+    if achado is not None:
+        return achado
+    original = _original(doc, edificio)
+    if original is not None and not _na_regiao(doc, p):
+        return None                                      # fora da região o ampliado não mostra o original
+    base = original if original is not None else doc
+    if original is not None:
+        achado = _ferro(original, p, raio)
+        if achado is not None:              # o ferro mora no original: a tag do ampliado não entra no conjunto dele
+            return replace(achado, conjunto="")
+    if plf.e_planta(base) or base.tipo in TIPOS_PLANTA:
+        return elemento_na_planta(edificio, base.pavimento_id, p)
+    ident = _elemento_do_detalhe(base, edificio)
+    if ident and _no_traco(base, p, raio):
+        d = descricao_do_elemento(edificio, ident, base.pavimento_id)
+        if d is not None:
+            return Reconhecido(d[0], d[1], p, ident)
+    return None
+
+
+def anotacao_da_tag(doc, r: Reconhecido, onde):
+    """A chamada da tag (linha da ponta na peça até `onde`, o texto na ponta de fora), como a «Tag do ferro», mas com
+    as linhas alinhadas pelo lado do patamar (estilo «tag»)."""
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.modelo.elementos import ESTILO_CHAMADA_TAG, DesenhoPlanta
+    return DesenhoPlanta(tipo="Chamada", pontos=[tuple(r.ponta), (float(onde[0]), float(onde[1]))], texto=r.texto,
+                         estilo=ESTILO_CHAMADA_TAG,           # alinhada pelo lado, quebra no duplo clique (05/12)
+                         altura_texto=fdz._altura("texto.corrente"))
+
+
+class _TagInteligente(Ferramenta):
+    """«Tag inteligente»: 1º clique na peça (ferro, pilar, viga, laje), 2º onde vai a descrição. `edificio` é posto
+    pelo editor (o ampliado e a planta precisam dele para achar o original e os elementos)."""
+    nome = NOME
+    pedidos = ("Clique no pilar, viga, laje ou ferro", "Onde vai a descrição")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, edificio=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.edificio = edificio
+        self.alvo: Reconhecido | None = None
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Linha", [tuple(self.pontos[0]), (float(cursor[0]), float(cursor[1]))])]
+
+    def desfazer_ponto(self) -> None:
+        super().desfazer_ponto()
+        self.alvo = None
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) == 1:
+            r = reconhecer(doc, self.pontos[0], self.edificio)
+            if r is None:
+                self.pontos.pop()
+                raise cd.ComandoRecusado("Clique sobre um pilar, viga, laje ou ferro")
+            self.alvo = r
+            self.pontos[0] = tuple(r.ponta)
+            return None
+        a, b = tuple(self.pontos[0]), tuple(self.pontos[1])
+        if math.dist(a, b) <= 1e-9:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("A descrição precisa ficar fora do ponto da peça")
+        from estructo.desenho import ferramentas_ferro as ff
+        nivel = self.nivel
+        if self.alvo.tipo == "Ferro":                   # como a «Tag do ferro»: no nível dos textos de armação
+            nivel = next((n.numero for n in doc.niveis if n.nome == ff.NOME_NIVEL_TEXTOS_ARMACAO and not n.travado),
+                         self.nivel)
+        tag = dd.ObjetoDesenho(nivel, anotacao=anotacao_da_tag(doc, self.alvo, b), conjunto=self.alvo.conjunto)
+        self.terminou = True
+        return cd.criar(doc, [tag])
+
+
+FERRAMENTAS[NOME] = _TagInteligente

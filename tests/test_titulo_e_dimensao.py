@@ -140,3 +140,23 @@ def test_circulo_do_desnivel_acompanha_a_dimensao(janela_planta):  # noqa: F811
     c1, d1 = _centro_cena(circulo), _centro_cena(planta.rotulos_dim[v1.id][0])
     assert (c1.x() - c0.x(), c1.y() - c0.y()) == pytest.approx((0.5, 0.3), abs=1e-6)
     assert (d1.x() - d0.x(), d1.y() - d0.y()) == pytest.approx((0.5, 0.3), abs=1e-6)
+
+
+def test_dimensao_movida_acompanha_a_escala(janela_planta):  # noqa: F811
+    """Pedido de 04/12/2026 20h10 («ao aumentar a escala para 1:25, os textos ficam separados»): o deslocamento da
+    dimensão fica gravado em 1:50 e vale N/50 na vista 1:N. Gravado (0,4; 0,6) m: em 1:50 a dimensão anda (0,4; 0,6) m
+    do lugar automático; em 1:25, (0,2; 0,3) m, metade, como o texto."""
+    janela, planta, ed, tipo = janela_planta
+    v1 = _v1(tipo)
+    assert pl.deslocamento_na_escala((0.4, 0.6), 25) == pytest.approx((0.2, 0.3))
+    assert pl.deslocamento_gravado((0.2, 0.3), 25) == pytest.approx((0.4, 0.6))
+    deslocamentos = {}
+    for n in (50, 25):
+        planta.definir_escala(n)
+        planta.rotuloMovido.emit(v1.id + pl.SUFIXO_DIMENSAO, None)
+        d0 = _centro_cena(planta.rotulos_dim[v1.id][0])
+        planta.rotuloMovido.emit(v1.id + pl.SUFIXO_DIMENSAO, (0.4, 0.6))
+        d1 = _centro_cena(planta.rotulos_dim[v1.id][0])
+        deslocamentos[n] = (d1.x() - d0.x(), d1.y() - d0.y())
+    assert deslocamentos[50] == pytest.approx((0.4, 0.6), abs=1e-6)
+    assert deslocamentos[25] == pytest.approx((0.2, 0.3), abs=1e-6)

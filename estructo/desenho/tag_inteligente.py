@@ -51,14 +51,16 @@ class Reconhecido:
 
 
 # --- descrição dos elementos -----------------------------------------------------------------------------------------
-DUAS_LINHAS = ("Viga", "Laje")      # pedido de 05/12/2026 03h09 UTC: a dimensão da viga e da laje na 2ª linha
+# pedido de 05/12/2026 03h09 UTC: a dimensão da viga e da laje na 2ª linha; 04h20 UTC («quebre a linha de dimensão»):
+# também no pilar e nos demais elementos
+DUAS_LINHAS = None                  # None = todos os tipos
 
 
 def descricao_da_figura(f) -> str:
-    """«P1 20/40»: o título e a dimensão da figura da planta (sem dimensão, só o título); na viga e na laje a dimensão
-    vai para a 2ª linha, «V2» / «15/50» e «L1» / «h=12» (pedido do Eng. Rodrigo de 05/12/2026 03h09 UTC)."""
+    """«P1» / «20/40»: o título e a dimensão da figura da planta (sem dimensão, só o título), a dimensão na 2ª linha
+    em todo elemento, «V2» / «15/50», «L1» / «h=12» (pedidos do Eng. Rodrigo de 05/12/2026 03h09 e 04h20 UTC)."""
     partes = [t for t in (str(f.titulo or f.nome or "").strip(), str(f.dimensao or "").strip()) if t]
-    return ("\n" if f.tipo in DUAS_LINHAS else " ").join(partes)
+    return ("\n" if DUAS_LINHAS is None or f.tipo in DUAS_LINHAS else " ").join(partes)
 
 
 def descricao_do_solido(edificio, ident: str) -> str | None:

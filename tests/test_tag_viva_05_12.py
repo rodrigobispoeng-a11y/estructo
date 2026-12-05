@@ -4,7 +4,7 @@ acompanha o elemento ou o ferro quando o modelo muda»).
 Oráculos à mão (o modelo e os ferros de `test_tag_inteligente_05_12`):
 - V1 com a seção padrão 14 × 40 cm → «V1» / «14/40»; com h = 0,50 m a planta escreve «14/50», então a tag vira
   «V1» / «14/50»; desfazer volta a «V1» / «14/40».
-- P1 com o lance 20 × 40 cm → «P1 20/40»; lance do Tipo com b = 0,25 m → «P1 25/40».
+- P1 com o lance 20 × 40 cm → «P1» / «20/40»; lance do Tipo com b = 0,25 m → «P1» / «25/40».
 - N1 reto de (0,5; 0,5) a (3,5; 0,5), ø 10: 2 barras → «2 N1 ø 10 C=300»; 3 barras → «3 N1 ø 10 C=300»; 4 barras →
   «4 N1 ø 10 C=300». Com a quebra do engenheiro «2 N1 ø 10» / «C=300» (5 palavras, quebra depois da 4ª), o texto
   novo tem 5 palavras e quebra no mesmo lugar: «3 N1 ø 10» / «C=300».
@@ -72,13 +72,13 @@ def test_tag_do_ampliado_acompanha_o_pilar():
     amp = copy.deepcopy(ed.documentos[-1])
     tag = _tag(amp, (0.0, 0.0), (1.0, 0.6), ed)
     hist.executar(cm.alterar(ed, amp.id, objetos=amp.objetos))
-    assert _texto(ed.documentos[-1], tag) == "P1 20/40"
+    assert _texto(ed.documentos[-1], tag) == "P1\n20/40"
     p1 = next(p for p in ed.pilares if p.nome == "P1")
     lances = copy.deepcopy(p1.lances)
     for lance in lances:
         lance.b = 0.25
     hist.executar(cm.alterar(ed, p1.id, lances=lances))
-    assert _texto(ed.documentos[-1], tag) == "P1 25/40"
+    assert _texto(ed.documentos[-1], tag) == "P1\n25/40"
 
 
 def test_tag_do_ampliado_acompanha_o_ferro_do_original_com_a_quebra():
@@ -149,9 +149,9 @@ def test_tag_do_modelador_acompanha_o_pilar():
     for lance in lances:
         lance.b = 0.25
     hist.executar(cm.alterar(ed, p1.id, lances=lances))
-    assert tipo.desenhos[-1].texto == "P1 25/40"
+    assert tipo.desenhos[-1].texto == "P1\n25/40"
     hist.desfazer()
-    assert tipo.desenhos[-1].texto == "P1 20/40"
+    assert tipo.desenhos[-1].texto == "P1\n20/40"
     # o texto trocado à mão solta (cm.alterar)
     hist.executar(cm.alterar(ed, d.id, texto="PILAR DE CANTO"))
     assert tipo.desenhos[-1].vinculo == ""

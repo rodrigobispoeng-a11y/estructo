@@ -129,9 +129,8 @@ def modelo(sec: Secao2Estacas, As: float, fck: float, fyk: float, h_malha: float
             elif y > H:
                 m.ativo[i, j] = p0 < x < p1
                 m.material[i, j] = 1 if y > H + hp else 0
-    # ρef pela faixa da Fig. 3.3: altura min(Øc,eff, 2·d'), Øc,eff = Ø·√(ftk/fct) (eq. 3.4)
-    faixa = min(phi * math.sqrt(a.ftk / c.fct), 2 * sec.d_linha)
-    rho = As / (sec.espessura * faixa)
+    # ρef pela Fig. 3.3 (Q.5h5, `cs.rho_ef_linhas`): uma linha a d' da face, faixa min(Øc,eff; 2·d'), na espessura
+    rho = cs.rho_ef_linhas([sec.d_linha], [phi], [As], (0.0, H), a.ftk, c.fct, sec.espessura)[0]
     m.barras.append(cs.Barra((sec.s_min + sec.cobrimento, sec.d_linha), (sec.s_max - sec.cobrimento, sec.d_linha),
                              As, phi, rho))
     yb = -hs - PLACA
@@ -288,34 +287,51 @@ def _ate_a_borda(cont, p, u, cob: float) -> float:
 
 def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float,
               phi: float = PHI_TIRANTE, concreto: cs.Concreto | None = None,
-              aco: cs.Aco | None = None, as_lado: float = 0.0) -> tuple[cs.Modelo3D, dict[int, float]]:
+              aco: cs.Aco | None = None, as_lado: float = 0.0,
+              esforcos: dict | None = None, as_malha: float = 0.0, n_malha: int = 0, as_diag: float = 0.0,
+              phi2: float | None = None, d_linha2: float | None = None
+              ) -> tuple[cs.Modelo3D, dict[int, float] | np.ndarray]:
     """Bloco inteiro em H8: concreto no contorno do bloco (centro do elemento dentro do polígono), tocos das estacas
     com seção quadrada de mesma área (lado Ø·√π/2, D-251) e altura Ø, toco do pilar na forma dele (centro do elemento
     dentro do contorno) com altura igual à maior dimensão em planta, placas de aço de 0,10 m nas pontas. Tirantes
     pelas filas de estacas (`tirantes_3d`) na cota d', de face a face menos o cobrimento, com TCM e ρef na faixa da
-    largura da estaca × min(Øc,eff; 2·d'). Carga por deslocamento imposto (z) na placa do pilar. As em m² por direção."""
+    largura da estaca × min(Øc,eff; 2·d'). Carga por deslocamento imposto (z) na placa do pilar. As em m² por direção.
+
+    Q.5h5: com `esforcos` (id do pilar → Esforcos, N > 0 compressão), vários pilares, cada um com o seu toco e a sua
+    placa; devolve, no lugar dos deslocamentos impostos, o vetor de forças para P = 1 kN (`cargas_proporcionais`),
+    para o controle pelo deslocamento generalizado (`cs.calcular(carga_generalizada=)`): as cargas dos pilares ficam
+    proporcionais às da combinação e P no pico é a soma das normais na ruptura.
+
+    Q.5h6d (blocos de 4 estacas de Blévot e Frémy 1967, série 4N): segunda camada na cota `d_linha2` (padrão d'),
+    bitola `phi2` (padrão φ), com a malha central (`as_malha` m² por direção em `n_malha` barras por direção,
+    `_malha_central`) e as barras nas diagonais (`as_diag` m² por diagonal, `_diagonais`)."""
     from estructo.fundacoes.blocos.bielas import _dentro
-    if len(bloco.pilares) != 1:
-        raise ForaDoDominioCSFM("o CSFM 3D desta fatia resolve um pilar só")
+    if esforcos is None and len(bloco.pilares) != 1:
+        raise ForaDoDominioCSFM("com vários pilares o CSFM 3D precisa dos esforços (cargas proporcionais)")
     if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
         raise ForaDoDominioCSFM("o CSFM 3D supõe estacas verticais")
     c = concreto or cs.Concreto(bloco.fck)
     a = aco or cs.Aco(fyk=bloco.fyk, ftk=1.08 * bloco.fyk)
     H = bloco.altura
     cont = bloco.contorno
-    pil = bloco.pilares[0].contorno()
+    pils = [p.contorno() for p in bloco.pilares]
+    pil = pils[0]
     D = max(e.diametro for e in bloco.estacas)
     lq = {e.id: e.diametro * math.sqrt(math.pi) / 2 for e in bloco.estacas}
     hs = D
-    px, py = [p[0] for p in pil], [p[1] for p in pil]
-    hp = max(max(px) - min(px), max(py) - min(py), 0.2)
+    px, py = [p[0] for c_ in pils for p in c_], [p[1] for c_ in pils for p in c_]
+    hp = max(max(max(p[0] for p in c_) - min(p[0] for p in c_), max(p[1] for p in c_) - min(p[1] for p in c_))
+             for c_ in pils)
+    hp = max(hp, 0.2)
     kx = [p[0] for p in cont] + px + [e.x + s * lq[e.id] / 2 for e in bloco.estacas for s in (-1, 1)]
     ky = [p[1] for p in cont] + py + [e.y + s * lq[e.id] / 2 for e in bloco.estacas for s in (-1, 1)]
     tir = tirantes_3d(bloco)
     kx += [t.pos for t in tir if t.direcao == "y"]
     ky += [t.pos for t in tir if t.direcao == "x"]
     xs, ys = _grade(kx, h_malha), _grade(ky, h_malha)
-    zs = np.r_[-hs - PLACA, _grade([-hs, 0.0, d_linha, H, H + hp], h_malha), H + hp + PLACA]
+    d2 = d_linha if d_linha2 is None else d_linha2
+    ph2 = phi if phi2 is None else phi2
+    zs = np.r_[-hs - PLACA, _grade([-hs, 0.0, d_linha, d2, H, H + hp], h_malha), H + hp + PLACA]
     m = cs.Modelo3D(xs, ys, zs, c, a)
     xm, ym, zm = (xs[:-1] + xs[1:]) / 2, (ys[:-1] + ys[1:]) / 2, (zs[:-1] + zs[1:]) / 2
     m.ativo[:] = False
@@ -323,7 +339,7 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
         for j, y in enumerate(ym):
             no_bloco = _dentro(cont, x, y)
             na_estaca = any(abs(x - e.x) < lq[e.id] / 2 and abs(y - e.y) < lq[e.id] / 2 for e in bloco.estacas)
-            no_pilar = _dentro(pil, x, y, tol=0.0)
+            no_pilar = any(_dentro(c_, x, y, tol=0.0) for c_ in pils)
             for k, z in enumerate(zm):
                 if 0.0 < z < H:
                     m.ativo[i, j, k] = no_bloco
@@ -335,14 +351,13 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
                     m.material[i, j, k] = 1 if z > H + hp else 0
     if not m.ativo[:, :, -1].any():
         raise ForaDoDominioCSFM("o pilar não cobre nenhum elemento da malha (malha grossa demais)")
-    faixa = min(phi * math.sqrt(a.ftk / c.fct), 2 * d_linha)
     sx, sy = [p[0] for p in cont], [p[1] for p in cont]
     cob = bloco.cobrimento
     for t in tir:
         As = (as_x if t.direcao == "x" else as_y) * t.fracao
         if As <= 0:
             continue
-        rho = As / (D * faixa)
+        rho = _rho_tirante_3d(As, phi, d_linha, H, a, c, D)
         # Q.5h6b: o tirante da fila se espalha em linhas na largura da estaca (menos o cobrimento), uma por passo da
         # malha: uma linha só no eixo puxa uma fileira de nós, abre deformação transversal em volta e o kc2 da maior
         # tração (D-711) derruba a biela (bloco B35P25E25e0 de Delalibera 2006: 1 042 kN com uma linha, 1 585 com
@@ -359,7 +374,7 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
     if as_lado > 0:
         # Q.5h6c: tirante sobre cada lado do polígono das estacas (3 estacas), de face a face do bloco menos o
         # cobrimento, com As = as_lado por lado, espalhado na largura da estaca como as filas
-        rho = as_lado / (D * faixa)
+        rho = _rho_tirante_3d(as_lado, phi, d_linha, H, a, c, D)
         w = max(max(lq.values()) - 2 * cob, 0.0)
         n = 1 if w <= 1e-9 else max(2, round(w / h_malha) + 1)
         offs = [0.0] if n == 1 else list(np.linspace(-w / 2, w / 2, n))
@@ -381,6 +396,10 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
                 p0 = (pa[0] - max(ta, 0.0) * u[0], pa[1] - max(ta, 0.0) * u[1], d_linha)
                 p1 = (pb[0] + max(tb, 0.0) * u[0], pb[1] + max(tb, 0.0) * u[1], d_linha)
                 m.barras.append(cs.Barra(p0, p1, as_lado / n, phi, rho))
+    if as_malha > 0:
+        m.barras += _malha_central(bloco, as_malha, n_malha, ph2, d2, a, c, lq)
+    if as_diag > 0:
+        m.barras += _diagonais(bloco, m, as_diag, ph2, d2, a, c, lq, h_malha)
     zb, zt = zs[0], zs[-1]
     base = []
     for e in bloco.estacas:
@@ -395,9 +414,140 @@ def modelo_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: f
     n1 = max(base, key=lambda n: math.hypot(m.coord(n)[0] - x0, m.coord(n)[1] - y0))
     x1, y1, _ = m.coord(n1)
     m.fixos[3 * n1 + (0 if abs(y1 - y0) >= abs(x1 - x0) else 1)] = 0.0
+    if esforcos is not None:
+        return m, cargas_proporcionais(m, bloco, esforcos)
     topo = [n for n in m.nos_na_caixa((min(px), min(py), zt), (max(px), max(py), zt))
             if _no_de_elemento_ativo(m, n, len(zs) - 2)]
     return m, {3 * n + 2: -DESLOC_PASSO for n in topo}
+
+
+def _malha_central(bloco: Bloco, as_malha: float, n: int, phi: float, d2: float, a: cs.Aco, c: cs.Concreto,
+                   lq: dict) -> list:
+    """Malha («quadrillage») de Blévot e Frémy (1967, série 4N): em cada direção, n barras retas de face a face do bloco
+    menos o cobrimento, na cota d2, repartidas por igual na faixa entre as faces internas das estacas das duas filas
+    (centros a (k + ½)·w/n da borda da faixa, w = vão livre entre as estacas), cada uma com As/n. ρef pela Fig. 3.3
+    (`cs.rho_ef_linhas`) com a largura do espaçamento w/n. Hipótese D-714: a figura do relatório não dá a posição."""
+    if n < 1:
+        raise ForaDoDominioCSFM("malha central sem número de barras")
+    cont = bloco.contorno
+    sx, sy = [p[0] for p in cont], [p[1] for p in cont]
+    cob = bloco.cobrimento
+    l = max(lq.values())
+    out = []
+    for direcao, k_pos in (("x", 1), ("y", 0)):
+        cs_ = sorted({round((e.x, e.y)[k_pos], 9) for e in bloco.estacas})
+        lo, hi = cs_[0] + l / 2, cs_[-1] - l / 2
+        if hi <= lo:
+            raise ForaDoDominioCSFM("malha central sem vão livre entre as estacas")
+        w = hi - lo
+        rho = cs.rho_ef_linhas([d2], [phi], [as_malha / n], (0.0, bloco.altura), a.ftk, c.fct, w / n)[0]
+        for k in range(n):
+            pos = lo + (k + 0.5) * w / n
+            if direcao == "x":
+                p0, p1 = (min(sx) + cob, pos, d2), (max(sx) - cob, pos, d2)
+            else:
+                p0, p1 = (pos, min(sy) + cob, d2), (pos, max(sy) - cob, d2)
+            out.append(cs.Barra(p0, p1, as_malha / n, phi, rho))
+    return out
+
+
+def _diagonais(bloco: Bloco, m: cs.Modelo3D, as_diag: float, phi: float, d2: float, a: cs.Aco, c: cs.Concreto,
+               lq: dict, h_malha: float) -> list:
+    """Barras nas diagonais do quadrilátero das estacas (Blévot e Frémy 1967, série 4N: «diagonales»), de estaca a
+    estaca oposta e prolongadas até a face do bloco menos o cobrimento, na cota d2, com As = as_diag por diagonal,
+    espalhadas na largura da estaca como os tirantes das filas e dos lados (Q.5h6b/Q.5h6c)."""
+    lados = lados_3d(bloco)
+    if len(lados) != 4:
+        raise ForaDoDominioCSFM("barras nas diagonais só no bloco de 4 estacas")
+    v = [l_[0] for l_ in lados]
+    cont = bloco.contorno
+    cob = bloco.cobrimento
+    rho = _rho_tirante_3d(as_diag, phi, d2, bloco.altura, a, c, max(e.diametro for e in bloco.estacas))
+    w = max(max(lq.values()) - 2 * cob, 0.0)
+    n = 1 if w <= 1e-9 else max(2, round(w / h_malha) + 1)
+    offs = [0.0] if n == 1 else list(np.linspace(-w / 2, w / 2, n))
+    out = []
+    for a_, b_ in ((v[0], v[2]), (v[1], v[3])):
+        L = math.hypot(b_[0] - a_[0], b_[1] - a_[1])
+        u = ((b_[0] - a_[0]) / L, (b_[1] - a_[1]) / L)
+        nn = (-u[1], u[0])
+        for o in offs:
+            pa = (a_[0] + o * nn[0], a_[1] + o * nn[1])
+            pb = (b_[0] + o * nn[0], b_[1] + o * nn[1])
+            ta = _ate_a_borda(cont, pa, (-u[0], -u[1]), cob)
+            tb = _ate_a_borda(cont, pb, u, cob)
+            while ta > 0 and not _ponto_ativo(m, pa[0] - ta * u[0], pa[1] - ta * u[1], d2):
+                ta -= h_malha / 20
+            while tb > 0 and not _ponto_ativo(m, pb[0] + tb * u[0], pb[1] + tb * u[1], d2):
+                tb -= h_malha / 20
+            p0 = (pa[0] - max(ta, 0.0) * u[0], pa[1] - max(ta, 0.0) * u[1], d2)
+            p1 = (pb[0] + max(tb, 0.0) * u[0], pb[1] + max(tb, 0.0) * u[1], d2)
+            out.append(cs.Barra(p0, p1, as_diag / n, phi, rho))
+    return out
+
+
+def nos_do_topo_do_pilar(m: cs.Modelo3D, contorno) -> list[int]:
+    """Nós do topo da placa do pilar: no plano zs[-1], dentro do contorno (com folga de meio milímetro, para pegar
+    os nós da borda) e de algum elemento ativo da última camada."""
+    from estructo.fundacoes.blocos.bielas import _dentro
+    zt = m.zs[-1]
+    xs_, ys_ = [p[0] for p in contorno], [p[1] for p in contorno]
+    return [n for n in m.nos_na_caixa((min(xs_), min(ys_), zt), (max(xs_), max(ys_), zt))
+            if _dentro(contorno, m.coord(n)[0], m.coord(n)[1], tol=5e-4)
+            and _no_de_elemento_ativo(m, n, len(m.zs) - 2)]
+
+
+def placas_dos_pilares(m: cs.Modelo3D, bloco: Bloco) -> list:
+    """Placas rígidas de `cs.calcular`: por pilar, os gl em z dos nós do topo da placa e (1, x − xp, y − yp)."""
+    out = []
+    vistos: set[int] = set()
+    for p in bloco.pilares:
+        nos = nos_do_topo_do_pilar(m, p.contorno())
+        if vistos & set(nos):
+            raise ForaDoDominioCSFM(f"a placa do pilar {p.id} encosta na de outro pilar (pilares colados: junte-os "
+                                    "num pilar só)")
+        vistos |= set(nos)
+        out.append(([3 * n + 2 for n in nos],
+                    np.array([(1.0, m.coord(n)[0] - p.x, m.coord(n)[1] - p.y) for n in nos])))
+    return out
+
+
+def cargas_proporcionais(m: cs.Modelo3D, bloco: Bloco, esforcos: dict) -> np.ndarray:
+    """Vetor de forças (kN por gl) para P = 1 kN: cada pilar k leva Nk/ΣN, repartida nos nós do topo da placa dele
+    linearmente, f = a + b·(x − xc) + c·(y − yc), com Σf = N, Σf·(x − xp) = My e Σf·(y − yp) = −Mx em torno do ponto
+    de referência do pilar (xp, yp) (convenção do contrato: My > 0 comprime +x, Mx > 0 comprime −y). As cortantes e a
+    torção não entram (o pilar é carregado só na vertical; nota no quadro)."""
+    total = 0.0
+    for p in bloco.pilares:
+        e = esforcos.get(p.id)
+        if e is None or e.N <= 0:
+            raise ForaDoDominioCSFM(f"pilar {p.id} sem compressão: o CSFM 3D carrega os pilares comprimidos")
+        total += e.N
+    f = np.zeros(3 * m.n_nos)
+    for p in bloco.pilares:
+        e = esforcos[p.id]
+        nos = nos_do_topo_do_pilar(m, p.contorno())
+        if len(nos) < 3:
+            raise ForaDoDominioCSFM(f"o pilar {p.id} não cobre elementos da malha (malha grossa demais)")
+        xy = np.array([m.coord(n)[:2] for n in nos])
+        xc, yc = xy.mean(axis=0)
+        A = np.column_stack([np.ones(len(nos)), xy[:, 0] - xc, xy[:, 1] - yc])
+        if np.linalg.matrix_rank(A) < 3:
+            raise ForaDoDominioCSFM(f"os nós do topo do pilar {p.id} ficam numa linha só (malha grossa demais para "
+                                    "repartir N e momentos)")
+        # Σf = N; Σf·(x − xc) = My + N·(xp − xc); Σf·(y − yc) = −Mx + N·(yp − yc)
+        rhs = np.array([e.N, e.My + e.N * (p.x - xc), -e.Mx + e.N * (p.y - yc)])
+        coef = np.linalg.lstsq(A.T @ A, rhs, rcond=None)[0]
+        fz = A @ coef
+        for n, v in zip(nos, fz):
+            f[3 * n + 2] -= v / total                   # para baixo
+    return f
+
+
+def _rho_tirante_3d(As, phi, d_linha, H, a: cs.Aco, c: cs.Concreto, D: float) -> float:
+    """ρef do tirante 3D pela Fig. 3.3 na vertical (`cs.rho_ef_linhas`: faixa min(Øc,eff; 2·d')) e, na horizontal,
+    a largura da estaca (hipótese da D-711, mantida no Q.5h5)."""
+    return cs.rho_ef_linhas([d_linha], [phi], [As], (0.0, H), a.ftk, c.fct, D)[0]
 
 
 def _ponto_ativo(m: cs.Modelo3D, x: float, y: float, z: float) -> bool:
@@ -416,9 +566,14 @@ def _no_de_elemento_ativo(m: cs.Modelo3D, n: int, k: int) -> bool:
 
 
 def carga_ultima_3d(bloco: Bloco, as_x: float, as_y: float, d_linha: float, h_malha: float, **kw) -> CargaUltima:
-    """Carga última do pilar (kN); `as_lado` (em kw) põe o tirante sobre os lados do polígono das estacas."""
-    m, desl = modelo_3d(bloco, as_x, as_y, d_linha, h_malha, **kw)
-    r = cs.calcular(m, passos=80, fator_max=80.0, precisao=0.005, tol=2e-3, max_iter=80, deslocamento=desl)
+    """Carga última do pilar (kN); `as_lado` (em kw) põe o tirante sobre os lados do polígono das estacas. Com
+    `esforcos` (Q.5h5), cargas proporcionais nos pilares e Pu = soma das normais na ruptura."""
+    m, ref = modelo_3d(bloco, as_x, as_y, d_linha, h_malha, **kw)
+    if isinstance(ref, dict):
+        r = cs.calcular(m, passos=80, fator_max=80.0, precisao=0.005, tol=2e-3, max_iter=80, deslocamento=ref)
+    else:
+        r = cs.calcular(m, passos=80, fator_max=80.0, precisao=0.005, tol=2e-3, max_iter=80, carga_generalizada=ref,
+                        desloc_ref=DESLOC_PASSO, placas_rigidas=placas_dos_pilares(m, bloco))
     return CargaUltima(r.reacao_max, r)
 
 

@@ -1358,6 +1358,34 @@ def criar(nome: str):
             cam.SetFocalPoint(cx, cy, c[2] + 0.3 * (c[5] - c[2]))
             cam.Dolly(1.7)
             v.renderer.ren.ResetCameraClippingRange()
+        elif caso.startswith("marcacao"):        # 04/12/2026: marcações escolhidas (grips), movidas e o texto
+            def _marcar(janela=janela, v=v, caso=caso):
+                janela.marcar(True)
+                v.janela.SetSize(v.width(), v.height())     # o quadro fora da tela sai do tamanho do widget
+                v.desenhar_agora()
+                largura, altura = v.renderer.ren.GetSize()
+                cx, cy = largura // 2, altura // 2
+                v.comecar_marcacao(cx - 260, cy - 60)
+                nuvem = v.terminar_marcacao(cx + 40, cy + 140)
+                janela.barra_marcacao.escolher("Texto")
+                v.pedir_texto = lambda: "Conferir a viga sobre a escada"
+                v.comecar_marcacao(cx + 120, cy + 40)
+                texto = v.terminar_marcacao(cx + 220, cy + 170)
+                janela.barra_marcacao.escolher("Seta")
+                v.comecar_marcacao(cx + 330, cy - 160)
+                v.terminar_marcacao(cx + 230, cy - 60)
+                janela.barra_marcacao.escolher("Nuvem")
+                if caso == "marcacao_texto":
+                    v.selecionar_marcacao(texto)
+                    return
+                v.selecionar_marcacao(nuvem)
+                if caso == "marcacao_movida":        # arrasto da nuvem inteira e depois do canto de cima à direita
+                    v.pegar_marcacao(cx - 110, cy - 60)
+                    v.soltar_marcacao(cx - 200, cy - 120)
+                    v.pegar_marcacao(cx - 50, cy + 80)
+                    v.soltar_marcacao(cx + 10, cy + 160)
+                v.desenhar_agora()
+            janela._depois_de_mostrar = _marcar
         if _os.environ.get("ESTRUCTO_3D_SOMBRA"):    # 30/11/2026: prévia da sombra do sol no visualizador (pergunta)
             from estructo.geometria.sombra import direcao_sol, projetar
             from estructo_ui.vista3d.malha import malha_de_prismas
@@ -1826,6 +1854,11 @@ def main() -> None:
     tela.show()
     for _ in range(5):
         app.processEvents()
+    depois = getattr(tela, "_depois_de_mostrar", None)     # 04/12/2026: o que precisa da vista já na tela (pixels)
+    if depois is not None:
+        depois()
+        for _ in range(5):
+            app.processEvents()
     destino.parent.mkdir(parents=True, exist_ok=True)
     if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
         # com OpenGL na tela (vista 3D), o grab do widget não pega o desenho do VTK: captura a tela

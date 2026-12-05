@@ -256,3 +256,46 @@ def test_botao_do_csfm_no_quadro_de_armaduras():
                                       referencias=refs)
     assert v.tab_cmp_as.item(n, 0).text() == cmp.NOME_CSFM and linha.as_x > 0
     assert sum("λu" in t for t in linha.notas) == 2
+
+
+def test_botao_do_csfm_3d_roda_em_segundo_plano(monkeypatch):
+    """Q.5h5: «Calcular CSFM 3D» liga com estacas verticais (2 ou mais), roda `comparacao.armadura_csfm_3d` fora da
+    linha da interface (`em_segundo_plano.executar` com aviso) e acrescenta uma linha sem duplicar. A carga última
+    3D é trocada por uma função conhecida (o 3D leva minutos; os oráculos dele estão em test_blocos_csfm_3d.py)."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.fundacoes.blocos import cargas as cg
+    from estructo.fundacoes.blocos import comparacao as cmp
+    from estructo.fundacoes.blocos import csfm_bloco as cb
+    from estructo.fundacoes.blocos.contrato import Bloco, Esforcos, Estaca, PilarNoBloco, retangulo
+    from estructo_ui.blocos.visualizador import VisualizadorBloco
+    from estructo_ui.janelas import em_segundo_plano as sp
+
+    class _Pu:
+        def __init__(self, v):
+            self.Pu = v
+    monkeypatch.setattr(cb, "carga_ultima_3d", lambda b, ax, ay, dl, h, **kw: _Pu(150.0 * 1e4 * ax))
+    usados = []
+    original = sp.executar
+
+    def espia(funcao, texto, pai=None, titulo="Calculando", com_aviso=False):
+        usados.append((titulo, com_aviso))
+        return original(funcao, texto, pai, titulo, com_aviso)
+    monkeypatch.setattr(sp, "executar", espia)
+    b = Bloco("B2", ((-1.0, -0.35), (1.0, -0.35), (1.0, 0.35), (-1.0, 0.35)), 0.8,
+              (Estaca("E1", -0.6, 0.0, 0.4), Estaca("E2", 0.6, 0.0, 0.4)),
+              (PilarNoBloco("P1", 0, 0, retangulo(0.3, 0.3)),), fck=25.0)
+    combs, _ = cg.gerar([cg.CasoCarga("G", cg.PERMANENTE, {"P1": Esforcos(N=500.0)})], finalidades=(cg.ELU,))
+    v = VisualizadorBloco(b, combs)
+    app.processEvents()
+    assert v.botao_csfm_3d.isEnabled()
+    n = v.tab_cmp_as.rowCount()
+    v.botao_csfm_3d.click()
+    v.botao_csfm_3d.click()
+    assert usados == [("CSFM 3D do bloco", True)] * 2
+    assert v.tab_cmp_as.rowCount() == n + 1
+    linha = v.armaduras[-1]
+    assert v.tab_cmp_as.item(n, 0).text() == cmp.NOME_CSFM_3D
+    nd = 1.4 * 500.0                                    # ELU com γg 1,4 (o B2 só tem o pilar e o peso fica fora)
+    assert linha.as_x == pytest.approx(nd / 150.0, rel=0.05) and linha.as_y is None

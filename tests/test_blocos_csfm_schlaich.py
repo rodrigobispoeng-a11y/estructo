@@ -24,6 +24,7 @@ controle de carga o Newton secante deixava de equilibrar antes do colapso na mal
 from __future__ import annotations
 
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -108,4 +109,31 @@ def test_schlaich_malha_020():
 def test_schlaich_malha_010():
     r = _carga_ultima(0.1)
     assert r.curva[-1][1] < 0.95 * r.reacao_max                       # passou do pico (ramo descendente)
+    assert r.reacao_max == pytest.approx(CARGA_LIVRO, rel=0.05)
+
+
+def _rho_ef_automatico() -> dict:
+    """Q.5h5: a mesma tabela RHO_EF, agora pelo ρef automático da Fig. 3.3 (`cs.rho_ef_linhas`, D-713; à mão em
+    test_blocos_csfm_rho_ef.py). #4 continua abaixo de ρcr (barra nua)."""
+    ft, fct = 540.0, cs.Concreto(25.5, gama_c=1.5, alfa_cc=1.0).fct
+    z7 = [0.04, 0.19, 0.32, 0.46]
+    h5 = [2.06 + 0.08 * k for k in range(7)]
+    rh = cs.rho_ef_linhas(z7 + h5, [DIAM[7]] * 4 + [DIAM[5]] * 7, [2 * AREA[7]] * 4 + [2 * AREA[5]] * 7,
+                          (0.0, 4.7), ft, fct, 0.4, n_largura=[2] * 11)
+    xs4, xs5 = [0.40, 0.70, 1.01, 1.30, 1.61], [1.80, 1.88, 1.96, 2.05, 2.12, 2.20, 2.29]
+    rv = cs.rho_ef_linhas(xs4 + xs5, [DIAM[4]] * 5 + [DIAM[5]] * 7, [2 * AREA[4]] * 5 + [2 * AREA[5]] * 7,
+                          (-0.25, 7.25), ft, fct, 0.4, n_largura=[2] * 12)
+    out = {(7, z): r for z, r in zip(z7, rh[:4])}
+    out[5] = min(rh[4], rv[5])                          # uma taxa para as #5 (como no Q.5h2): a menor
+    out[4] = None
+    return out
+
+
+@pytest.mark.parametrize("h", [0.2, pytest.param(0.1, marks=pytest.mark.lento)])
+def test_schlaich_com_rho_ef_automatico(h, monkeypatch):
+    """O oráculo do livro (3 626 kN, a 5 %) continua com o ρef automático no lugar do feito à mão."""
+    auto = _rho_ef_automatico()
+    assert auto[(7, 0.04)] == pytest.approx(0.02419, rel=3e-3)
+    monkeypatch.setattr(sys.modules[__name__], "RHO_EF", auto)
+    r = _carga_ultima(h)
     assert r.reacao_max == pytest.approx(CARGA_LIVRO, rel=0.05)

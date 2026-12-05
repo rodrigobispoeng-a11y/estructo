@@ -89,7 +89,11 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         if estado == "Verificada":
             self.estado.setStyleSheet("color:#2E7D32; font-weight:600;")
         coluna.addWidget(self.estado)
-        self.vista = VistaDocumento(copy.deepcopy(doc))
+        copia = copy.deepcopy(doc)
+        if edificio is not None:            # CD.4: as tags vivas com a descrição atual (o modelo pode ter mudado fora)
+            from estructo.desenho import tag_inteligente as ti
+            ti.tags_vivas_no_documento(copia, edificio)
+        self.vista = VistaDocumento(copia)
         self.vista.setObjectName("vistaDocumentoProjeto")
         self.vista.edificio_perspectiva = edificio        # 28/11/2026: a imagem da perspectiva no fundo do editor
         self.vista.redesenhar()

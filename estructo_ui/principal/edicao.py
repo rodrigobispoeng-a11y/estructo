@@ -381,6 +381,29 @@ class EdicaoPlantaMixin:
         janela = JanelaFuroViga(furo, viga, self)
         return janela.furo() if janela.exec() == JanelaFuroViga.DialogCode.Accepted else None
 
+    def criar_tag_inteligente(self, e, pav, pontos) -> bool:
+        """CD.2 no modelador (pedido do Eng. Rodrigo, 05/12/2026: «a tag inteligente comum a todos os editores»): o
+        1º clique reconhece o pilar, a viga ou a laje (`tag_inteligente.elemento_na_planta`), o 2º é onde vai o texto;
+        grava um texto com chamada de estilo «tag» (linhas alinhadas pelo lado, quebra no duplo clique)."""
+        from estructo.desenho import estilos_anotacao as ea
+        from estructo.desenho import tag_inteligente as ti
+        from estructo.modelo import DesenhoPlanta
+        from estructo.modelo import comandos as cm
+        r = ti.elemento_na_planta(e, pav.id, pontos[0])
+        if r is None:
+            self.statusBar().showMessage("Tag inteligente: clique sobre um pilar, uma viga ou uma laje", 5000)
+            return False
+        if math.dist(r.ponta, pontos[1]) <= 1e-9:
+            return False
+        campos = {**ea.campos_para_desenho(self.estilos_anotacao(e), "Chamada"), "texto": r.texto}
+        usados = {d.nome for d in pav.desenhos}
+        n = 1
+        while f"{PREFIXO_DESENHO['Chamada']}{n}" in usados:
+            n += 1
+        desenho = DesenhoPlanta("Chamada", f"{PREFIXO_DESENHO['Chamada']}{n}", pontos=[tuple(r.ponta), pontos[1]],
+                                estilo="tag", vinculo=r.vinculo, **campos)      # CD.4: a tag acompanha o elemento
+        return self._executar_dominio(cm.criar(e, desenho, pav.id))
+
     def criar_furo_viga(self, planta, ponto) -> bool:
         """J.3b (PLA-09): o clique escolhe a viga da planta mais perto (até meia largura + 10 cm do eixo) e a posição
         do furo ao longo dela; a janela pede os dados. Os últimos dados digitados voltam no próximo furo."""
@@ -1295,6 +1318,8 @@ class EdicaoPlantaMixin:
         pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
         if pav is None:
             return False
+        if tipo == "TagInteligente":                             # CD.2 (05/12/2026): a tag comum a todos os editores
+            return self.criar_tag_inteligente(e, pav, [tuple(q) for q in pontos])
         campos = {}
         if tipo in ("Texto", "Nota"):
             texto = self.perguntar_texto(tipo)

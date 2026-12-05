@@ -1750,8 +1750,10 @@ Dúvidas D-200 a D-219.
     (qualquer forma, centrado ou não), botão «Calcular CSFM 2D», As necessária e λu com a As do B1 e do B3 (30/11)
   - [x] Q.5h4 CSFM 3D: núcleo H8 (fissuras rotacionais em 3D, barras no espaço, D-711) e o bloco inteiro
     (`csfm_bloco.modelo_3d`, qualquer número de estacas verticais, um pilar de qualquer forma), com a busca da As (30/11)
-  - [ ] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
-    proporcional), ρef automático pela Fig. 3.3 (a comparação com ensaios passou para o Q.5h6)
+  - [x] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
+    proporcional), ρef automático pela Fig. 3.3 (a comparação com ensaios passou para o Q.5h6) (05/12: controle pelo
+    deslocamento generalizado com P incógnita, momentos na placa do pilar, botão «Calcular CSFM 3D» com andamento,
+    `csfm.rho_ef_linhas` e D-713)
   - [ ] Q.5h6 conferência do CSFM contra ensaios de blocos de 2 e 4 estacas (Delalibera 2006, Mautoni, Blévot e Frémy
     1967; Miguel 2000 é de 3 estacas: entra se o 3D ganhar 3 estacas), materiais medidos e sem coeficientes
     - [x] Q.5h6a roteiro (`csfm_ensaios.py`, `tools/csfm_ensaios.py`) e parada do controle por deslocamento que não toma
@@ -1760,8 +1762,10 @@ Dúvidas D-200 a D-219.
       Pu,ensaio/Pu,CSFM ao lado de Blévot e testes (D-712); tirante do 3D espalhado na largura da estaca (D-711)
     - [x] Q.5h6c Miguel (2000), 9 blocos de 3 estacas: tirante sobre os lados do triângulo no 3D, bloco de cantos
       cortados, chaves da malha quase coincidentes unidas; quadro e testes
-    - [ ] Q.5h6d blocos de 4 estacas (Blévot e Frémy 1967, tabelas 4 a 6 da Parte B da tradução) e de 2 estacas de
-      Mautoni (1972), quando houver os dados
+    - [x] Q.5h6d blocos de 4 estacas de Blévot e Frémy (1967), série 4N em escala real (8 blocos, anexo 4): malha
+      central e barras nas diagonais no 3D, quadro e testes (D-714)
+    - [ ] Q.5h6e séries em escala reduzida de Blévot e Frémy (anexos 4 a 6: 51 blocos de 4 estacas, 45 de 3 e 12 de
+      2) e 2 estacas de Mautoni (1972), quando houver os dados
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
@@ -2811,8 +2815,16 @@ antes/depois para o ok visual.
   (como a tag do Detalhe BIM da vista 3D). Botão «Tag inteligente» (aba Desenhar, Anotações) em todo editor de
   desenho; reconhece o ferro do desenho, o ferro do original no ampliado, pilar/viga/laje da planta do pavimento e o
   elemento do detalhe pelo traço (`estructo/desenho/tag_inteligente.py`, D-1101)
-- [ ] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto)
-- [ ] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável)
+- [x] CD.2b Tag inteligente comum a todos os editores (pedido de 05/12/2026 03h08 UTC): no modelador (aba Desenho ›
+  Chamadas, pilar/viga/laje do pavimento) e na vista 3D (a tag do sólido sugere a descrição do elemento); viga e laje
+  com a dimensão na 2ª linha (03h09)
+- [x] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto): o editor troca o
+  retângulo do limite pela mesma linha da folha (`chamada_detalhe.contorno_de_interrupcao`), cinza médio, sem seleção;
+  some com o nível do limite; sem o original no projeto volta o retângulo (05/12/2026)
+- [x] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável):
+  vínculo na anotação (`DesenhoPlanta.vinculo`), o histórico troca o texto na mesma diferença (desfazer junto), a
+  quebra do engenheiro fica, editar as palavras solta; vale no editor, no ampliado, na «Tag do ferro» e no modelador
+  (05/12/2026)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

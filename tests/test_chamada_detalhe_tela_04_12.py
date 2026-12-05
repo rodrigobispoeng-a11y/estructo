@@ -8,7 +8,7 @@ e (140, 320) mm marcam a região (1,0; 0,5)–(2,0; 1,0) m (10 mm × 50 = 0,5 m)
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, Qt
 
 from estructo.desenho import chamada_detalhe as ch
 from estructo.desenho import folha as fl
@@ -113,3 +113,46 @@ def test_descricao_na_criacao_e_no_menu(aba):
     amp = next(d for d in aba.ed.documentos if d.id == amp.id)
     textos = [o.anotacao.texto for o in amp.objetos if o.anotacao is not None]
     assert "DET. A - ENCONTRO V3 X V7" in textos and "DET. A - PILAR P6" not in textos
+
+
+def test_editor_do_ampliado_mostra_a_linha_de_interrupcao(aba, qtbot):
+    """CD.3 (05/12/2026; fila do HANDOFF: «hoje o editor mostra o limite reto»): o editor do ampliado troca o
+    retângulo do limite pela linha de interrupção da folha. Região (1,5; 0,5)–(2,5; 1,0) m a 1:25 (oráculo à mão de
+    `test_ampliado_com_linha_de_interrupcao_cinza`): a diagonal y = x/2 cruza o lado esquerdo em y = 0,75 m e o de cima
+    em x = 2,0 m; zigue-zague de 4 × 2,5 mm de papel = 0,1 × 0,0625 m; no lado esquerdo os pontos (1,5; 0,8),
+    (1,4375; 0,7667), (1,5625; 0,7333), (1,5; 0,7) m e no de cima (2,05; 1,0) e (1,95; 1,0) m: 12 vértices."""
+    from ezdxf.colors import aci2rgb
+
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    aba.hist.executar(ch.criar_chamada(aba.ed, aba.v.id, (1.5, 0.5, 2.5, 1.0)))
+    amp = aba.ed.documentos[-1]
+    v = VistaDocumento(amp)
+    qtbot.addWidget(v)
+    v.edificio_perspectiva = aba.ed
+    v.redesenhar()
+    limite = ch.id_do_limite(amp)
+    assert limite and limite not in v.itens                 # o retângulo reto não aparece
+    item = v._item_interrupcao
+    assert item is not None and item.scene() is v.cena
+    caminho = item.path()
+    pts = [(caminho.elementAt(i).x, caminho.elementAt(i).y) for i in range(caminho.elementCount())]
+    assert len({(round(x, 9), round(y, 9)) for x, y in pts}) == 12
+    for p in [(1.5, 0.8), (1.4375, 0.75 + 0.05 / 3), (1.5625, 0.75 - 0.05 / 3), (1.5, 0.7), (2.05, 1.0), (1.95, 1.0)]:
+        assert any(q == pytest.approx(p) for q in pts), p
+    assert item.pen().color().getRgb()[:3] == aci2rgb(ch.COR_RUPTURA)       # cinza médio, como na folha
+    assert item.acceptedMouseButtons() == Qt.MouseButton.NoButton
+    # igual ao contorno que a folha desenha
+    from estructo.desenho import saida_folha as sf
+    dxf = sf.dxf_da_vista(amp, edificio=aba.ed)
+    cinza = next(e for e in dxf.modelspace() if e.dxftype() == "LWPOLYLINE" and e.dxf.color == ch.COR_RUPTURA)
+    folha = [(x / 1000.0, y / 1000.0) for x, y in cinza.get_points("xy")]
+    assert all(any(q == pytest.approx(p) for q in pts) for p in folha)
+    # nível do limite desligado: a linha some junto
+    next(n for n in amp.niveis if n.numero == ch.NIVEL_LIMITE).visivel = False
+    v.redesenhar()
+    assert v._item_interrupcao is None
+    # sem o original no projeto: volta o retângulo do limite (a folha também o mantém)
+    next(n for n in amp.niveis if n.numero == ch.NIVEL_LIMITE).visivel = True
+    v.edificio_perspectiva = type("E", (), {"documentos": [amp]})()
+    v.redesenhar()
+    assert limite in v.itens and v._item_interrupcao is None

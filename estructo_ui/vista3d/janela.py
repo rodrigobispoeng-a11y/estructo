@@ -927,7 +927,8 @@ class JanelaVista3D(QWidget):
         coluna.addWidget(self.barra_marcacao)
         self.esc_marcacao = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # Esc conclui; só ligado marcando
         self.esc_marcacao.setContext(Qt.ShortcutContext.WindowShortcut)
-        self.esc_marcacao.activated.connect(lambda: self.marcar(False))
+        # 04/12/2026: com uma marcação escolhida, o Esc primeiro solta a escolha; o seguinte conclui
+        self.esc_marcacao.activated.connect(lambda: self.vista.desselecionar_marcacao() or self.marcar(False))
         self.esc_marcacao.setEnabled(False)
         self.autor_anotacao = ""
         self.disciplina_anotacao = ""
@@ -1096,8 +1097,13 @@ class JanelaVista3D(QWidget):
     salvar_detalhe_bim = None  # (documento, id do salvo que ele refaz ou None) → aviso; quem abre a janela liga
 
     def texto_da_tag(self, ident: str) -> str:
-        """Texto sugerido para a tag da peça clicada (o usuário pode trocar por texto livre)."""
-        return ident
+        """Texto sugerido para a tag da peça clicada (o usuário pode trocar por texto livre): a descrição do elemento,
+        como a tag inteligente do 2D (CD.2, 05/12/2026: «comum a todos os editores»), «V2 15/50»; sem elemento, o id."""
+        from estructo.desenho import tag_inteligente as ti
+        try:
+            return ti.descricao_do_solido(getattr(self, "edificio", None), ident) or ident
+        except Exception:  # noqa: BLE001 (a tag continua com o texto livre)
+            return ident
 
     def ancora_da_tag(self, ident: str):
         """Ponto 3D da ponta da tag na peça `ident`; None = o ponto clicado."""
@@ -1414,7 +1420,7 @@ class JanelaVista3D(QWidget):
             return None
         anotacao.estado = v.estado_3d(self.ifc_ocultos())   # corte, visibilidade e IFC (Vistas salvas, 28/11/2026)
         self.disciplina_anotacao = anotacao.disciplina
-        v.limpar_marcacoes()
+        v.limpar_marcacoes(registrar=False)
         self.anotacaoCriada.emit(anotacao, imagem)
         return anotacao
 
@@ -1486,8 +1492,7 @@ class JanelaVista3D(QWidget):
         for k in range(lista.count()):
             if lista.item(k).data(self.vistas.ID) == vista_id and lista.currentRow() != k:
                 lista.setCurrentRow(k)
-        camada = self.vista.marcacoes()
-        camada.marcacoes = copy.deepcopy(v.marcacoes)
+        self.vista.marcacoes().carregar(copy.deepcopy(v.marcacoes))
         self.vista.desenhar_agora()
         return True
 

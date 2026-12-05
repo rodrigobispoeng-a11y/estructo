@@ -45,6 +45,7 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      # pedidos de 10/11/2026 04h59 a 05h01
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
+                     "tag_inteligente": ("TagInteligente", "tag", 2),   # CD.2: a descrição do elemento clicado
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
                      "carga_pontual": ("CargaPontual", "", 1),  # D-461: clique no ponto da carga
                      "cobertura": ("CargaCobertura", "", 2),   # D-464: dois cantos opostos do retângulo

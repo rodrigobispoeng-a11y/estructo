@@ -20,6 +20,9 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")
+    # 05/12/2026: botões padrão do Qt (Salvar, Descartar, Cancelar, Sim, Não) em português
+    from estructo_ui import traducao_qt
+    traducao_qt.instalar(app)
     # estabilidade (28/11/2026): registro de falhas e marcador de sessão antes da janela (o atalho abre sem console);
     # a pasta fica nos dados do usuário, ao lado da de recuperação (por isso depois do nome do programa)
     from estructo_ui import registro_falhas

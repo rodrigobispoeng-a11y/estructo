@@ -47,6 +47,9 @@ class PontoDiagrama:
     base: tuple[float, float, float]          # ponto da estação sobre o eixo da barra (global)
     valor: float                              # kN, kN·m ou m (no deslocamento, o módulo da translação)
     direcao: tuple[float, float, float]       # unitário: para onde o diagrama cresce (no deslocamento, a translação/|u|)
+    # deslocamento: a translação global (m) com que a deformada se desenha; None = valor·direção. Na envoltória é a da
+    # combinação que governa a cena (`Cena3D.deformada_de`), para a forma ser contínua (correção de 05/12/2026)
+    deslocado: tuple[float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,8 @@ class Diagrama3D:
 
     def desenho(self, escala: float) -> list[tuple[float, float, float]]:
         """A linha do diagrama: base + valor·escala·direção em cada estação (no deslocamento, a deformada)."""
-        return [tuple(p.base[k] + p.valor * escala * p.direcao[k] for k in range(3)) for p in self.pontos]
+        return [tuple(p.base[k] + escala * p.deslocado[k] for k in range(3)) if p.deslocado is not None
+                else tuple(p.base[k] + p.valor * escala * p.direcao[k] for k in range(3)) for p in self.pontos]
 
 
 @dataclass
@@ -68,6 +72,7 @@ class Cena3D:
     diagramas: dict[str, Diagrama3D] = field(default_factory=dict)
     maximo: float = 0.0
     minimo: float = 0.0
+    deformada_de: str = ""                    # envoltória de deslocamentos: a combinação que dá a forma desenhada
 
     def extremos(self) -> tuple[tuple[str, PontoDiagrama] | None, tuple[str, PontoDiagrama] | None]:
         todos = [(b, p) for b, d in self.diagramas.items() for p in d.pontos]
@@ -210,6 +215,7 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
     # grandeza: os esforços dos casos nas estações já calculados não se refazem
     av = avaliador if avaliador is not None else _Avaliador(snap, resultados)
     algum = next(iter(resultados.values()), None)
+    trechos = []
     for b in snap.barras:
         if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):
             continue
@@ -224,12 +230,28 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         if eixos is None:
             continue
         el = next((o.elemento_id for o in b.origem if o.papel == "barra"), b.origem[0].elemento_id if b.origem else "")
+        trechos.append((b, tipo, el, eixos, cm.estacoes(snap, b.id, divisoes)))
+    forma = None
+    if k < 0 and isinstance(c, vg.Envoltoria) and c.combinacoes:
+        # Correção de 05/12/2026 (barras tortas na deformada, captura do Eng. Rodrigo): a envoltória toma, estação a
+        # estação, a combinação de maior (ou menor) |u|; desenhar essas translações juntava formas de combinações
+        # diferentes na mesma barra e entre barras vizinhas (degraus, zigue-zagues, pilares tortos). Os valores e as
+        # cores continuam os da envoltória; a FORMA desenhada é a deformada de uma combinação só, a que governa a cena
+        # (a de maior |u| em algum ponto nos máximos; a de menor |u| máximo nos mínimos). Hipótese de apresentação do
+        # Estructo (D-695: o docs.tqs não diz como o TQS desenha a envoltória de deslocamentos).
+        def pico(x):
+            return max((math.hypot(*av.translacao(x, est)) for _b, _t, _e, _x, ests in trechos for est in ests),
+                       default=0.0)
+        forma = (max if c.modo == vg.MAXIMOS else min)(c.combinacoes, key=pico)
+        sc.deformada_de = forma.nome
+    for b, tipo, el, eixos, ests in trechos:
         pts = []
-        for est in cm.estacoes(snap, b.id, divisoes):
+        for est in ests:
             base = tuple(float(x) for x in cm.ponto_da_estacao(snap, est))
             if k < 0:
                 u = av.translacao(c, est)
-                pts.append(PontoDiagrama(est.x, base, math.sqrt(sum(x * x for x in u)), _unitario(u)))
+                desl = tuple(av.translacao(forma, est)) if forma is not None else None
+                pts.append(PontoDiagrama(est.x, base, math.sqrt(sum(x * x for x in u)), _unitario(u), desl))
             else:
                 pts.append(PontoDiagrama(est.x, base, av.componente(c, est, k), _direcao_do_desenho(tipo, eixos[eixo])))
         sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(pts))

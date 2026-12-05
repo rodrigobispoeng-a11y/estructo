@@ -262,14 +262,15 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
     return lut
 
 
-def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = None):
+def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = None, subtitulo: str = ""):
     """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas. Com
-    `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)»."""
+    `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)». `subtitulo`: segunda linha do título."""
     from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
     barra = vtkScalarBarActor()
     barra.SetLookupTable(lut)
     barra.SetMaximumNumberOfColors(ve.N_FAIXAS)
-    barra.SetTitle(f"Unidade: {unidade}" if titulo is None else f"{titulo} ({unidade})")
+    barra.SetTitle((f"Unidade: {unidade}" if titulo is None else f"{titulo} ({unidade})")
+                   + (f"\n{subtitulo}" if subtitulo else ""))
     barra.UnconstrainedFontSizeOn()
     barra.SetVerticalTitleSeparation(10)
     barra.SetNumberOfLabels(ve.N_FAIXAS + 1)
@@ -484,7 +485,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         saida["valores"] = [a]
     if colorido or deformada:
         # a legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas
-        saida["legenda"] = [barra_de_legenda(lut, unidade, texto, titulo)]
+        # envoltória de deslocamentos (05/12/2026): valores e cores da envoltória, a forma de uma combinação só
+        forma = f"Forma: {cena.deformada_de}" if deformada and cena.deformada_de else ""
+        saida["legenda"] = [barra_de_legenda(lut, unidade, texto, titulo, forma)]
     return saida
 
 

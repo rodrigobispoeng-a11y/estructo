@@ -23,7 +23,7 @@ def editor(qtbot):
 
 
 def _clicar(qtbot, area, x, y, botao=Qt.MouseButton.LeftButton):
-    qtbot.mouseClick(area, botao, pos=area.para_tela(x, y).toPoint())
+    qtbot.mouseClick(area.canvas.viewport(), botao, pos=area.para_tela(x, y).toPoint())
 
 
 def test_abas_do_eaglpro_e_modo_planta(editor):
@@ -39,6 +39,7 @@ def test_criar_rpu_pelos_pontos_com_os_dados_da_proxima_e_desfazer(editor, qtbot
     x0, y0, x1, y1 = (min(p[0] for la in pav.lajes for p in la.contorno), min(p[1] for la in pav.lajes for p in la.contorno),
                       max(p[0] for la in pav.lajes for p in la.contorno), max(p[1] for la in pav.lajes for p in la.contorno))
     editor.proxima.largura, editor.proxima.alinhamento = 3.0, "Esquerda"
+    editor.area.definir_snaps(set())               # sem capturas: o ponto clicado vai ao centímetro
     editor.criar_rpu()
     a = (round(x0 + 1.0, 2), round((y0 + y1) / 2, 2))
     b = (round(x1 - 1.0, 2), a[1])
@@ -48,7 +49,8 @@ def test_criar_rpu_pelos_pontos_com_os_dados_da_proxima_e_desfazer(editor, qtbot
     assert len(pav.rpus) == 1
     r = pav.rpus[0]
     assert r.nome == "RPU 1" and r.largura == 3.0 and r.alinhamento == "Esquerda"
-    assert r.pontos[0] == pytest.approx(a, abs=0.02) and r.pontos[1] == pytest.approx(b, abs=0.02)
+    px = 1.5 / editor.area._escala + 0.01          # um pixel e meio da tela, mais o centímetro do ponto
+    assert r.pontos[0] == pytest.approx(a, abs=px) and r.pontos[1] == pytest.approx(b, abs=px)
     assert editor.proxima.nome == "RPU 2"
     editor.desfazer()
     assert pav.rpus == []
@@ -102,3 +104,92 @@ def test_abre_pela_janela_principal_no_pavimento_atual(qtbot):
     pilha.undo()
     assert pav.rpus == []
     editor.close()
+
+
+def test_planta_de_referencia_igual_a_do_editor_de_armaduras_de_lajes(editor):
+    """O fundo é o documento da planta das lajes (forma das vigas e pilares e nome das lajes), nos níveis do editor
+    de armaduras de lajes, sem armaduras."""
+    from estructo.aplicacoes import laje_desenho as ld
+    doc = editor.area.doc
+    assert doc.aplicacao["tipo"] == ld.TIPO
+    niveis = {o.nivel for o in doc.objetos}
+    assert {ld.N_FORMA, ld.N_PILAR, ld.N_NOME} <= niveis and ld.N_FERRO not in niveis
+    nomes = {o.anotacao.texto for o in doc.objetos if o.nivel == ld.N_NOME}
+    assert {la.nome for la in editor.pavimento.lajes} <= nomes
+
+
+def _rpu_no_meio(editor, direcao="Principal"):
+    pav = editor.pavimento
+    la = pav.lajes[0]
+    xs, ys = [p[0] for p in la.contorno], [p[1] for p in la.contorno]
+    my = round((min(ys) + max(ys)) / 2, 2)
+    editor.escolher_direcao(direcao)
+    editor.proxima.largura, editor.proxima.alinhamento = 2.0, "Central"
+    assert editor.criar_rpu_com([(round(min(xs) + 0.5, 2), my), (round(max(xs) - 0.5, 2), my)])
+    return pav.rpus[-1]
+
+
+def test_rpus_por_direcao_independentes(editor):
+    """Rodrigo, 05/12/2026: RPUs lançadas por direção, uma de cada vez, de forma independente."""
+    a = _rpu_no_meio(editor, "Principal")
+    assert a.direcao == "Principal" and editor.area.rpus_visiveis() == [a]
+    b = _rpu_no_meio(editor, "Secundária")
+    assert b.direcao == "Secundária" and editor.area.rpus_visiveis() == [b]
+    assert editor.area.selecionada is b
+    editor.escolher_direcao("Principal")
+    assert editor.area.rpus_visiveis() == [a] and editor.area.selecionada is None
+    assert editor.botoes["direcao_principal"].isChecked() and not editor.botoes["direcao_secundaria"].isChecked()
+
+
+def test_grips_de_comprimento_desvio_e_largura(editor, qtbot):
+    """Rodrigo, 05/12/2026: a RPU escolhida mostra grips para o comprimento e a largura; os pontos intermediários
+    (desvios) também se movem."""
+    editor.area.definir_snaps(set())
+    r = _rpu_no_meio(editor)
+    (x0, y), (x1, _) = r.pontos
+    editor.area.selecionada = r
+    tipos = {t for _p, t, _i in editor.area.grips(r)}
+    assert tipos == {"ponta", "largura"}
+    # comprimento: a ponta final anda na direção do trecho, mesmo puxada para fora dele
+    vp = editor.area.canvas.viewport()
+    qtbot.mousePress(vp, Qt.MouseButton.LeftButton, pos=editor.area.para_tela(x1, y).toPoint())
+    qtbot.mouseMove(vp, pos=editor.area.para_tela(x1 - 1.0, y + 0.4).toPoint())
+    qtbot.mouseRelease(vp, Qt.MouseButton.LeftButton, pos=editor.area.para_tela(x1 - 1.0, y + 0.4).toPoint())
+    r = editor.pavimento.rpus[-1]
+    assert r.pontos[1] == pytest.approx((x1 - 1.0, y), abs=1.5 / editor.area._escala + 0.01)
+    # largura (central): o grip de cima puxado 0,5 m para fora → 2,0 + 2·0,5 = 3,0 m
+    editor.area.selecionada = r
+    (gx, gy), _t, _i = next(g for g in editor.area.grips(r) if g[1] == "largura" and g[2] == 1)
+    assert gy == pytest.approx(y + 1.0)
+    qtbot.mousePress(vp, Qt.MouseButton.LeftButton, pos=editor.area.para_tela(gx, gy).toPoint())
+    qtbot.mouseMove(vp, pos=editor.area.para_tela(gx, gy + 0.5).toPoint())
+    qtbot.mouseRelease(vp, Qt.MouseButton.LeftButton, pos=editor.area.para_tela(gx, gy + 0.5).toPoint())
+    r = editor.pavimento.rpus[-1]
+    assert r.largura == pytest.approx(3.0, abs=3.0 / editor.area._escala + 0.01)
+    editor.desfazer()
+    assert editor.pavimento.rpus[-1].largura == pytest.approx(2.0)
+
+
+def test_desvio_da_rpu_pelo_grip(editor):
+    """RPU com 3 pontos: o do meio é desvio e anda para o ponto levado."""
+    r = _rpu_no_meio(editor)
+    (x0, y), (x1, _) = r.pontos
+    assert editor.criar_rpu_com([(x0, y), ((x0 + x1) / 2, y + 1.0), (x1, y)])
+    r = editor.pavimento.rpus[-1]
+    assert [t for _p, t, _i in editor.area.grips(r)][:3] == ["ponta", "desvio", "ponta"]
+    campos = editor.area.campos_do_grip(r, "desvio", 1, ((x0 + x1) / 2, y - 0.5))
+    assert campos["pontos"][1] == pytest.approx(((x0 + x1) / 2, y - 0.5))
+
+
+def test_ponto_da_rpu_com_captura_na_forma(editor, qtbot):
+    """Com as capturas ligadas, o clique perto do canto de um pilar vai ao canto (capturas do editor de armaduras)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    editor.area.definir_snaps({"Extremidade"})
+    pilar = next(o for o in editor.area.doc.objetos if o.nivel == ld.N_PILAR and o.primitiva is not None)
+    canto = tuple(pilar.primitiva.pontos[0])
+    editor.criar_rpu()
+    alvo = editor.area.para_tela(*canto)
+    vp = editor.area.canvas.viewport()
+    qtbot.mouseMove(vp, pos=(alvo + __import__("PySide6.QtCore", fromlist=["x"]).QPointF(3, 2)).toPoint())
+    qtbot.mouseClick(vp, Qt.MouseButton.LeftButton, pos=(alvo + __import__("PySide6.QtCore", fromlist=["x"]).QPointF(3, 2)).toPoint())
+    assert editor.area.pontos[-1] == pytest.approx(canto, abs=1e-6)

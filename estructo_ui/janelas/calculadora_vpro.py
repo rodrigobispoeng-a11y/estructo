@@ -153,65 +153,11 @@ def _desenhar_viga(p: QPainter, v: vpro.VigaVPro, t: _Tela, cabos=None, cabo_sel
         p.drawLine(t.p(x_secao, h + 0.05 * h), t.p(x_secao, -0.05 * h))
 
 
-def _desenhar_grafico(p: QPainter, ret: QRectF, xs, series, titulo: str, rotulo_y: str, texto: float,
-                      limites=(), x_secao=None, comprimento=None, cores=None, inverter: bool = False):
-    """Diagrama ao longo da viga numa caixa com grade (capturas 18–22): séries [(rótulo, y)], linhas de limite
-    vermelhas [(valor, texto)], linha amarela na seção escolhida."""
-    p.setPen(QPen(BRANCO, 1))
-    p.drawRect(ret)
-    todos = np.concatenate([np.asarray(y, float) for _r, y in series] + [np.array([v for v, _t in limites] + [0.0])])
-    lo, hi = float(np.min(todos)), float(np.max(todos))
-    if hi - lo < 1e-9:
-        lo, hi = lo - 1.0, hi + 1.0
-    folga = 0.1 * (hi - lo)
-    lo, hi = lo - folga, hi + folga
-    L = comprimento or float(xs[-1])
-
-    def pt(x, y):
-        yy = (y - lo) / (hi - lo)
-        if inverter:
-            yy = 1.0 - yy
-        return QPointF(ret.left() + x / L * ret.width(), ret.bottom() - yy * ret.height())
-
-    p.setPen(QPen(QColor(90, 90, 90), 1, Qt.PenStyle.DotLine))
-    for i in range(1, 10):
-        x = ret.left() + ret.width() * i / 10
-        p.drawLine(QPointF(x, ret.top()), QPointF(x, ret.bottom()))
-    p.setPen(QPen(QColor(150, 150, 150), 1))
-    p.drawLine(pt(0, 0), pt(L, 0))
-    fonte = QFont("Consolas", max(6, int(7 * texto)))
-    p.setFont(fonte)
-    p.setPen(BRANCO)
-    p.drawText(QRectF(ret.left(), ret.top() - 16 * texto, ret.width(), 14 * texto), Qt.AlignmentFlag.AlignCenter,
-               titulo)
-    for j in range(5):
-        y = lo + (hi - lo) * j / 4
-        q = pt(0, y)
-        p.drawText(QRectF(q.x() - 46, q.y() - 7, 42, 14), Qt.AlignmentFlag.AlignRight, _n(y, 1))
-    paleta = cores or [VERDE, AZUL, CIANO, QColor(240, 140, 60)]
-    for k, (rot, y) in enumerate(series):
-        p.setPen(QPen(paleta[k % len(paleta)], 1.5))
-        p.drawPolyline(QPolygonF([pt(x, yy) for x, yy in zip(xs, y)]))
-    for valor, txt in limites:
-        p.setPen(QPen(VERMELHO, 1, Qt.PenStyle.DashLine))
-        p.drawLine(pt(0, valor), pt(L, valor))
-        p.drawText(pt(L, valor) + QPointF(4, 4), txt)
-    if x_secao is not None:
-        p.setPen(QPen(AMARELO, 1.5))
-        p.drawLine(QPointF(pt(x_secao, 0).x(), ret.top()), QPointF(pt(x_secao, 0).x(), ret.bottom()))
-        for k, (rot, y) in enumerate(series):
-            yy = float(np.interp(x_secao, xs, y))
-            p.setPen(paleta[k % len(paleta)])
-            p.drawText(pt(x_secao, yy) + QPointF(4, -4), _n(yy, 2))
-        p.setPen(BRANCO)
-        p.drawText(QRectF(pt(x_secao, 0).x() - 50, ret.bottom() + 2, 100, 14), Qt.AlignmentFlag.AlignCenter,
-                   f"x = {_n(x_secao, 0)} cm")
-    p.setPen(BRANCO)
-    p.drawText(QRectF(ret.left() - 60, ret.top(), 12, ret.height()), Qt.AlignmentFlag.AlignCenter, rotulo_y)
-
-
 class AreaGrafica(QWidget):
-    """A área preta da janela principal: a viga em elevação e o diagrama do item escolhido na árvore."""
+    """A área preta da janela principal, como o V-PRO (capturas 01, 02, 17–22): a viga em verdadeira grandeza, pequena,
+    no alto, com a seção à direita e as cotas; abaixo, os diagramas do item da árvore, da largura da viga, com a
+    grade nas seções, a linha amarela da seção escolhida e o «x = … cm». Zoom pela roda, arrasto com o botão do meio
+    (ou o direito); clique escolhe a seção."""
 
     secaoEscolhida = Signal(float)
 
@@ -225,31 +171,97 @@ class AreaGrafica(QWidget):
         self.esc_diagrama = 1.0
         self.esc_texto = 1.0
         self.x_secao = None
-        self.caso_elu = "ELU"
+        self.estado = "ELU"            # ELU ou ELS (painel à direita)
+        self.caso = 0                  # índice do «Caso ELU»
+        self.iso = False               # isostático de protensão somado ao momento
+        self.hiper = False
+        self.zoom = 1.0
+        self.desloc = QPointF(0.0, 0.0)
+        self._pan = None
 
+    # ---- vista
     def mostrar(self, viga, res, item):
         self.viga, self.res, self.item = viga, res, item
         if self.x_secao is None and viga is not None:
             self.x_secao = 0.5 * (viga.eixos[0] + viga.eixos[-1])
         self.update()
 
+    def enquadrar(self):
+        self.zoom, self.desloc = 1.0, QPointF(0.0, 0.0)
+        self.update()
+
+    def _base(self):
+        """Escala (px por cm) e origem da viga com zoom 1: a viga ocupa 30 % da largura, como no V-PRO."""
+        L = self.viga.comprimento
+        k = 0.30 * self.width() / L
+        ox = (self.width() - L * k) / 2.0 - 0.05 * L * k
+        oy = 0.12 * self.height()
+        return k, ox, oy
+
+    def _transformar(self, p: QPainter):
+        k, ox, oy = self._base()
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        p.translate(cx + self.desloc.x(), cy + self.desloc.y())
+        p.scale(self.zoom, self.zoom)
+        p.translate(-cx, -cy)
+        p.translate(ox, oy)
+        p.scale(k, k)
+
+    def _mundo(self, pos: QPointF) -> QPointF:
+        k, ox, oy = self._base()
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        x = (pos.x() - cx - self.desloc.x()) / self.zoom + cx
+        y = (pos.y() - cy - self.desloc.y()) / self.zoom + cy
+        return QPointF((x - ox) / k, (y - oy) / k)
+
+    def wheelEvent(self, ev):
+        f = 1.2 if ev.angleDelta().y() > 0 else 1 / 1.2
+        pos = ev.position()
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        # o ponto sob o cursor fica parado
+        self.desloc = QPointF(pos.x() - cx - (pos.x() - cx - self.desloc.x()) * f,
+                              pos.y() - cy - (pos.y() - cy - self.desloc.y()) * f)
+        self.zoom *= f
+        self.update()
+
     def mousePressEvent(self, ev):
         if self.viga is None:
             return
-        t = self._tela_viga()
-        x = min(max(t.x_de(ev.position().x()), 0.0), self.viga.comprimento)
+        if ev.button() in (Qt.MouseButton.MiddleButton, Qt.MouseButton.RightButton):
+            self._pan = ev.position()
+            return
+        x = min(max(self._mundo(ev.position()).x(), 0.0), self.viga.comprimento)
         self.x_secao = x
         self.secaoEscolhida.emit(x)
         self.update()
 
-    def _tela_viga(self, topo: float | None = None) -> _Tela:
-        v = self.viga
-        w = self.width() * 0.62
-        esq = (self.width() - w) / 2
-        alt_px = min(80.0, max(30.0, w / v.comprimento * v.secao.h * 3))
-        exag = alt_px / (w / v.comprimento * v.secao.h)
-        y0 = 60.0 if topo is None else topo
-        return _Tela(QRectF(esq, y0, w, alt_px), v.comprimento, v.secao.h, exag)
+    def mouseMoveEvent(self, ev):
+        if self._pan is not None:
+            d = ev.position() - self._pan
+            self._pan = ev.position()
+            self.desloc += d
+            self.update()
+
+    def mouseReleaseEvent(self, _ev):
+        self._pan = None
+
+    # ---- desenho (unidades: cm do desenho; canetas cosméticas)
+    def _caneta(self, cor, w=1.0, estilo=Qt.PenStyle.SolidLine):
+        pen = QPen(cor, w, estilo)
+        pen.setCosmetic(True)
+        return pen
+
+    def _fonte(self, p, alt):
+        f = QFont("Consolas")
+        f.setPixelSize(max(1, int(round(alt))))
+        p.setFont(f)
+
+    def _texto(self, p, x, y, txt, cor, alt, alinh="c"):
+        self._fonte(p, alt)
+        p.setPen(cor)
+        larg = 0.62 * alt * len(txt)
+        dx = {"c": -larg / 2, "e": 0.0, "d": -larg}[alinh]
+        p.drawText(QPointF(x + dx, y), txt)
 
     def paintEvent(self, _ev):
         p = QPainter(self)
@@ -258,82 +270,317 @@ class AreaGrafica(QWidget):
         v, r = self.viga, self.res
         if v is None:
             return
-        tx = self.esc_texto
-        p.setPen(VERMELHO)
-        p.setFont(QFont("Consolas", int(14 * tx)))
-        t = self._tela_viga()
-        p.drawText(t.p(0, v.secao.h) + QPointF(0, -14), v.nome)
-        cabos = v.cabos if self.item not in ("", "Esforços") else None
-        _desenhar_viga(p, v, t, cabos, texto=tx, x_secao=self.x_secao if self.item else None)
-        # seção transversal à direita (captura 01)
-        sx = t.ret.right() + 40
-        k = t.kv
-        sec = QRectF(sx, t.ret.top(), v.secao.bw * k, v.secao.h * k)
-        p.setPen(QPen(BRANCO, 1))
-        p.drawRect(sec)
-        p.setPen(VERDE)
-        p.setFont(QFont("Consolas", max(6, int(8 * tx))))
-        p.drawText(sec.bottomLeft() + QPointF(0, 14), _n(v.secao.bw, 0))
-        p.drawText(sec.topRight() + QPointF(6, sec.height() / 2), _n(v.secao.h, 0))
+        self._transformar(p)
+        L, h, bw = v.comprimento, v.secao.h, v.secao.bw
+        th = 0.018 * L * self.esc_texto                    # altura dos textos (cm do desenho)
+        y0 = 0.0
+        # título
+        if self.item == "Protensão - Traçado" and r is not None:
+            self._desenho_tracado(p, y0, th)
+            return
+        self._texto(p, 0.0, y0 - 2.2 * th, v.nome, VERMELHO, 1.3 * th, "e")
+        cabos = v.cabos if self.item not in ("", "Esforços") else []
+        self._viga(p, v, y0, cabos, th)
+        # seção à direita
+        sx = L + 0.06 * L
+        p.setPen(self._caneta(BRANCO))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(QRectF(sx, y0, bw, h))
+        self._cota_v(p, sx + bw + 0.6 * th, y0, y0 + h, _n(h, 0), th)
+        self._cota_h(p, sx, sx + bw, y0 + h + 1.2 * th, _n(bw, 0), th)
         if r is None or not self.item:
             return
-        caixa_alt = (self.height() - t.ret.bottom() - 190) / 2
-        caixa1 = QRectF(t.ret.left(), t.ret.bottom() + 110, t.ret.width(), max(80.0, caixa_alt * self.esc_diagrama))
-        caixa2 = QRectF(t.ret.left(), caixa1.bottom() + 50, t.ret.width(), caixa1.height())
-        xs, L, xsec = r.x, v.comprimento, self.x_secao
-        it = self.item
+        D = 0.25 * L * self.esc_diagrama                    # altura de cada diagrama
+        gap = 0.10 * L
+        y = y0 + h + 0.35 * h + 3.5 * th + gap
+        if self.item == "Protensão - Traçado":
+            self._desenho_tracado(p, y, th)
+            return
+        for g in self._graficos():
+            self._grafico(p, y, D, th, *g)
+            y += D + gap
+
+    def _viga(self, p, v, y0, cabos, th):
+        """Elevação do V-PRO: contorno, pilares curtos com a quebra, P1/P2, cotas verdes (faces e vão livre),
+        cabos azuis e o símbolo amarelo da seção."""
+        L, h = v.comprimento, v.secao.h
+        p.setPen(self._caneta(BRANCO))
+        p.drawLine(QPointF(0, y0), QPointF(L, y0))
+        stub = 0.35 * h
+        (a0, a1), (b0, b1) = v.apoios[0], v.apoios[-1]
+        p.drawLine(QPointF(0, y0), QPointF(0, y0 + h + stub))
+        p.drawLine(QPointF(L, y0), QPointF(L, y0 + h + stub))
+        livres = [0.0]
+        for a, b in v.apoios:
+            livres += [a, b]
+        livres.append(L)
+        for a, b in zip(livres[1::2], livres[2::2]):
+            if b > a + 1e-6:
+                p.drawLine(QPointF(a, y0 + h), QPointF(b, y0 + h))
+        for i, (a, b) in enumerate(v.apoios, start=1):
+            for x in (a, b):
+                if 0.0 < x < L:
+                    p.drawLine(QPointF(x, y0 + h), QPointF(x, y0 + h + stub))
+            # quebra (zigue-zague) no pé do pilar
+            yq = y0 + h + 0.6 * stub
+            m = 0.5 * (a + b)
+            p.drawPolyline(QPolygonF([QPointF(a - 0.15 * (b - a), yq), QPointF(m - 0.1 * (b - a), yq),
+                                      QPointF(m, yq - 0.25 * stub), QPointF(m + 0.05 * (b - a), yq + 0.25 * stub),
+                                      QPointF(m + 0.1 * (b - a), yq), QPointF(b + 0.15 * (b - a), yq)]))
+            ultimo = i == len(v.apoios)
+            self._texto(p, (a - 0.2 * (b - a)) if ultimo else (b + 0.2 * (b - a)), yq + 0.35 * th, f"P{i}",
+                        BRANCO, 0.8 * th, "d" if ultimo else "e")
+        # cotas
+        yc = y0 + h + stub + 1.2 * th
+        marcas = sorted({0.0, L} | {a for a, _b in v.apoios} | {b for _a, b in v.apoios})
+        p.setPen(self._caneta(BRANCO))
+        p.drawLine(QPointF(-0.01 * L, yc), QPointF(1.01 * L, yc))
+        for x in marcas:
+            p.drawLine(QPointF(x, yc - 0.5 * th), QPointF(x, yc + 0.5 * th))
+            p.drawEllipse(QPointF(x, yc), 0.12 * th, 0.12 * th)
+        for a, b in zip(marcas, marcas[1:]):
+            self._texto(p, 0.5 * (a + b), yc - 0.25 * th, _n(b - a, 0), VERDE, 0.8 * th)
+        for c in cabos:
+            xs = np.linspace(c.x0, c.x1, 200)
+            p.setPen(self._caneta(AZUL, 1.5))
+            p.drawPolyline(QPolygonF([QPointF(x, y0 + h - c.z(x)) for x in xs]))
+        if self.x_secao is not None:
+            p.setPen(self._caneta(AMARELO, 1.2))
+            p.drawLine(QPointF(self.x_secao, y0), QPointF(self.x_secao, y0 + h))
+            self._simbolo(p, self.x_secao, y0 + 0.3 * h, 0.5 * th)
+
+    def _simbolo(self, p, x, y, r):
+        p.setPen(self._caneta(AMARELO))
+        p.setBrush(QBrush(QColor(120, 110, 0)))
+        p.drawEllipse(QPointF(x, y), r, r)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawLine(QPointF(x - r, y), QPointF(x + r, y))
+
+    def _cota_v(self, p, x, ya, yb, txt, th):
+        p.setPen(self._caneta(BRANCO))
+        p.drawLine(QPointF(x, ya), QPointF(x, yb))
+        for y in (ya, yb):
+            p.drawLine(QPointF(x - 0.5 * th, y), QPointF(x + 0.5 * th, y))
+        p.save()
+        p.translate(x + 0.9 * th, 0.5 * (ya + yb))
+        p.rotate(-90)
+        self._texto(p, 0.0, 0.0, txt, VERDE, 0.8 * th)
+        p.restore()
+
+    def _cota_h(self, p, xa, xb, y, txt, th):
+        p.setPen(self._caneta(BRANCO))
+        p.drawLine(QPointF(xa - 0.5 * th, y), QPointF(xb + 0.5 * th, y))
+        for x in (xa, xb):
+            p.drawLine(QPointF(x, y - 0.5 * th), QPointF(x, y + 0.5 * th))
+        self._texto(p, 0.5 * (xa + xb), y + 1.1 * th, txt, VERDE, 0.8 * th)
+
+    def _graficos(self) -> list:
+        """(título, [(legenda, y, cor)], invertido, limites [(valor, texto)], unidades) do item da árvore."""
+        r, it = self.res, self.item
+        e = r.esforcos
+        z = np.zeros(len(r.x))
         if it == "Esforços":
-            e = r.esforcos
-            if self.caso_elu == "ELU":
-                _desenhar_grafico(p, caixa1, xs, [("Md máx", r.md[0] / TF), ("Md mín", r.md[1] / TF)],
-                                  "Esforços: ELU - Momento fletor (tf.m)", "M", tx, x_secao=xsec, comprimento=L,
-                                  inverter=True)
-                vsd = r.cortante["vsd"]
-                _desenhar_grafico(p, caixa2, xs, [("Vsd", vsd / TF)], "Esforços: ELU - Cortante (tf)", "V", tx,
-                                  x_secao=xsec, comprimento=L)
+            gf = 1.4
+            if self.estado == "ELU":
+                mq = e["mq_max"] + e["mq_min"]
+                m = gf * (e["mg"] + mq)
+                v = gf * (e["vg"] + e["vq"])
+                if self.iso:
+                    m = m + r.mpinf_iso
+                if self.hiper:
+                    m = m + np.where(r.mpinf_hip > 0, r.par.gama_p_hip_desf, r.par.gama_p_hip_fav) * r.mpinf_hip
             else:
-                _desenhar_grafico(p, caixa1, xs, [("Mg", e["mg"] / TF), ("Mq", (e["mq_max"] + e["mq_min"]) / TF)],
-                                  "Esforços: característicos - Momento fletor (tf.m)", "M", tx, x_secao=xsec,
-                                  comprimento=L, inverter=True)
-                _desenhar_grafico(p, caixa2, xs, [("Vg", e["vg"] / TF), ("Vq", e["vq"] / TF)],
-                                  "Esforços: característicos - Cortante (tf)", "V", tx, x_secao=xsec, comprimento=L)
-        elif it == "Protensão - Força":
-            _desenhar_grafico(p, caixa1, xs, [("P0", r.p0 / TF), ("P∞", r.pinf / TF)], "Protensão: força (tf)", "P",
-                              tx, x_secao=xsec, comprimento=L)
-            _desenhar_grafico(p, caixa2, xs, [("Mp∞ iso", r.mpinf_iso / TF), ("Mp∞ hiper", r.mpinf_hip / TF)],
-                              "Protensão: momento (tf.m)", "Mp", tx, x_secao=xsec, comprimento=L, inverter=True)
-        elif it == "Protensão - Traçado":
-            for k, c in enumerate(v.cabos):
-                zs = np.array([c.z(x) if c.x0 <= x <= c.x1 else np.nan for x in xs])
-                _desenhar_grafico(p, caixa1, xs, [(c.nome, np.nan_to_num(zs, nan=float(np.nanmean(zs))))],
-                                  f"Protensão: traçado do cabo {c.nome} (cm do fundo)", "z", tx, x_secao=xsec,
-                                  comprimento=L)
-                break
-            _desenhar_grafico(p, caixa2, xs, [("ep", r.ep)], "Protensão: excentricidade da resultante (cm)", "ep", tx,
-                              x_secao=xsec, comprimento=L)
-        elif it in ("ELS-D", "ELS-F", "ELU-ATO"):
+                psi = (r.par.psi2, r.par.psi1, 1.0)[min(self.caso, 2)]
+                m = e["mg"] + psi * (e["mq_max"] + e["mq_min"])
+                v = e["vg"] + psi * e["vq"]
+                if self.iso:
+                    m = m + r.mpinf_iso
+                if self.hiper:
+                    m = m + r.mpinf_hip
+            return [("Diagrama de momento fletor (tf.m)", [("", m / TF, CIANO)], True, []),
+                    ("Diagrama de esforço cortante (tf)", [("", v / TF, AZUL)], False, []),
+                    ("Diagrama de esforço normal (tf)", [("", z, QColor(230, 0, 230))], False, []),
+                    ("Diagrama de momento torsor (tf.m)", [("", z, QColor(240, 140, 60))], False, [])]
+        if it == "Protensão - Força":
+            return [("Força de protensão (tf)", [("Po", r.p0 / TF, VERDE), ("Poo", r.pinf / TF, CIANO)], False, []),
+                    ("Momento de protensão (tf.m)", [("MPo", (r.mp0_iso + r.mp0_hip) / TF, VERDE),
+                                                    ("MPoo", (r.mpinf_iso + r.mpinf_hip) / TF, CIANO)], True, [])]
+        if it == "Protensão - Traçado":
+            return []
+        if it in ("ELS-D", "ELS-F", "ELU-ATO"):
             res = "ELS-ATO" if it == "ELU-ATO" else it
-            (tmax, tmin), (fmax, fmin) = r.tensoes[res]
+            casos = r.tensoes_caso[res]
+            topo, fundo = casos[min(self.caso if self.estado == "ELS" else 0, len(casos) - 1)]
             li, ls, lc, _c = r.limites[res]
-            lim_s = [(lc, f"σc,lim = {_n(lc)} MPa")] + ([(ls, f"σt,lim = {_n(ls)} MPa")] if ls is not None else [])
-            lim_i = [(lc, f"σc,lim = {_n(lc)} MPa")] + ([(li, f"σt,lim = {_n(li)} MPa")] if li is not None else [])
-            _desenhar_grafico(p, caixa1, xs, [("máx", tmax), ("mín", tmin)], f"Protensão: {it} Fibras superiores (MPa)",
-                              "σ", tx, lim_s, xsec, L)
-            _desenhar_grafico(p, caixa2, xs, [("máx", fmax), ("mín", fmin)], f"Protensão: {it} Fibras inferiores (MPa)",
-                              "σ", tx, lim_i, xsec, L)
-        elif it == "ELS-W":
-            (tmax, _), (fmax, _) = r.tensoes["ELS-F"]
-            _desenhar_grafico(p, caixa1, xs, [("σ topo", tmax), ("σ fundo", fmax)],
-                              "Protensão: ELS-W (frequente) - tração nas fibras (MPa)", "σ", tx, x_secao=xsec,
-                              comprimento=L)
-            p.setPen(AMARELO)
-            p.drawText(caixa2.topLeft() + QPointF(0, 20), "Abertura de fissuras (wk) com a passiva detalhada: VP.4")
-        elif it == "Armadura passiva":
-            _desenhar_grafico(p, caixa1, xs, [("As,sup", np.maximum(r.as_sup, r.ato["As_sup"])),
-                                              ("As,inf", np.maximum(r.as_inf, r.ato["As_inf"]))],
-                              "Armadura passiva: As,sup e As,inf (cm²)", "As", tx, x_secao=xsec, comprimento=L)
-            _desenhar_grafico(p, caixa2, xs, [("Asw", np.maximum(r.cortante["asw"], r.cortante["asw_min"]))],
-                              "Armadura passiva: Asw (cm²/m)", "Asw", tx, x_secao=xsec, comprimento=L)
+
+            def lims(t):
+                return ([(t, f"σt,lim = {_n(t)} MPa")] if t is not None else []) + [(lc, f"σc,lim = {_n(lc)} MPa")]
+            sup, inf = [("", topo, VERDE)], [("", fundo, VERDE)]
+            return [(f"Protensão: {it} Fibras superiores (MPa)", sup, False, lims(ls)),
+                    (f"Protensão: {it} Fibras inferiores (MPa)", inf, False, lims(li))]
+        if it == "ELS-W":
+            return [("Protensão: ELS-W (mm)", [("", z, VERDE)], False, [(0.2, "wk,lim = 0,2 mm")])]
+        if it == "Armadura passiva":
+            return [("Armadura superior: As,sup (cm²)", [("As,cal", r.as_sup, AZUL), ("As,ato", r.ato["As_sup"], CIANO)],
+                     False, []),
+                    ("Armadura inferior: As,inf (cm²)", [("As,cal", r.as_inf, AZUL), ("As,ato", r.ato["As_inf"], CIANO)],
+                     True, []),
+                    ("Armadura transversal: Asw (cm²/m)", [("Asw,cal", np.maximum(r.cortante["asw"],
+                                                                                  r.cortante["asw_min"]), AZUL)],
+                     False, [])]
+        return []
+
+    def _grafico(self, p, y, D, th, titulo, series, invertido, limites):
+        """Um diagrama do V-PRO: caixa branca da largura da viga, grade cinza nas seções, eixo em 8 valores à
+        esquerda, título em cima, séries, limites em vermelho com o texto à direita, legenda à direita e a seção."""
+        v, r = self.viga, self.res
+        L = v.comprimento
+        xs = r.x
+        todos = np.concatenate([np.asarray(s, float) for _l, s, _c in series] +
+                               [np.array([val for val, _t in limites] + [0.0])])
+        lo, hi = float(np.min(todos)), float(np.max(todos))
+        if hi - lo < 1e-9:
+            lo, hi = lo - 1.0, hi + 1.0
+        # eixo em valores redondos, como o V-PRO (−20, −15, … 10): passo de 1, 2, 2,5 ou 5 × 10ⁿ
+        bruto = (hi - lo) / 6.0
+        ordem = 10.0 ** math.floor(math.log10(bruto))
+        passo = next(m * ordem for m in (1.0, 2.0, 2.5, 5.0, 10.0) if m * ordem >= bruto)
+        lo, hi = math.floor(lo / passo) * passo, math.ceil(hi / passo) * passo
+        n_div = max(1, int(round((hi - lo) / passo)))
+
+        def yy(val):
+            t = (val - lo) / (hi - lo)
+            return y + (t if invertido else 1.0 - t) * D
+
+        self._texto(p, 0.5 * L, y - 0.6 * th, titulo, QColor(255, 235, 200), 0.8 * th)
+        p.setPen(self._caneta(QColor(110, 110, 110)))
+        for xg in v.secoes:
+            p.drawLine(QPointF(xg, y), QPointF(xg, y + D))
+        for j in range(1, n_div):
+            yg = y + D * j / n_div
+            p.drawLine(QPointF(0, yg), QPointF(L, yg))
+        casas = 0 if passo >= 1.0 and float(passo).is_integer() else (1 if passo * 10 >= 1 else 2)
+        for j in range(n_div + 1):
+            val = lo + passo * j
+            self._texto(p, -0.4 * th, yy(val) + 0.25 * th, _n(val, casas), BRANCO, 0.65 * th, "d")
+        if lo < 0 < hi:
+            p.setPen(self._caneta(QColor(200, 200, 200), 1.5))
+            p.drawLine(QPointF(0, yy(0.0)), QPointF(L, yy(0.0)))
+        p.setPen(self._caneta(BRANCO))
+        p.drawRect(QRectF(0, y, L, D))
+        for val, txt in limites:
+            p.setPen(self._caneta(VERMELHO, 1.0))
+            p.drawLine(QPointF(0, yy(val)), QPointF(L, yy(val)))
+            self._texto(p, L + 0.4 * th, yy(val) + 0.25 * th, txt, VERMELHO, 0.65 * th, "e")
+        for k, (leg, s, cor) in enumerate(series):
+            p.setPen(self._caneta(cor, 1.4))
+            p.drawPolyline(QPolygonF([QPointF(x, yy(val)) for x, val in zip(xs, s)]))
+            if leg:
+                yl = y + 0.6 * D + 1.1 * th * k
+                p.drawLine(QPointF(L + 0.4 * th, yl), QPointF(L + 1.6 * th, yl))
+                self._texto(p, L + 2.0 * th, yl + 0.25 * th, leg, cor, 0.65 * th, "e")
+        xsec = self.x_secao
+        if xsec is not None:
+            p.setPen(self._caneta(AMARELO, 1.2))
+            p.drawLine(QPointF(xsec, y), QPointF(xsec, y + D))
+            for _leg, s, cor in series:
+                val = float(np.interp(xsec, xs, s))
+                self._texto(p, xsec + 0.3 * th, yy(val) - 0.2 * th, _n(val, 2), cor, 0.65 * th, "e")
+            self._simbolo(p, xsec, y + D + 0.7 * th, 0.45 * th)
+            self._texto(p, xsec, y + D + 2.2 * th, f"x = {_n(xsec, 0)} cm", BRANCO, 0.65 * th)
+
+    def _desenho_tracado(self, p, y, th):
+        """Protensão – Traçado (captura 17): elevação com as seções numeradas e o z do cabo em cada uma, a planta do
+        cabo, a fileira de cortes «SEÇÃO n» com o cabo e o quadro de quantitativos dos cabos à direita."""
+        v = self.viga
+        L, h, bw = v.comprimento, v.secao.h, v.secao.bw
+        ex = max(1.0, 0.06 * L / h)                         # elevação com a altura exagerada para ler o traçado
+        self._texto(p, 0.0, y - 1.6 * th, f"ELEVAÇÃO - {v.nome}", VERMELHO, 0.9 * th, "e")
+        topo = y + 1.5 * th
+        p.setPen(self._caneta(BRANCO))
+        p.drawRect(QRectF(0, topo, L, h * ex))
+        for k, xs_ in enumerate(v.secoes, start=1):
+            p.setPen(self._caneta(BRANCO))
+            p.drawEllipse(QPointF(xs_, topo - 0.9 * th), 0.45 * th, 0.45 * th)
+            self._texto(p, xs_, topo - 0.65 * th, str(k), BRANCO, 0.55 * th)
+            p.setPen(self._caneta(QColor(150, 150, 150)))
+            p.drawLine(QPointF(xs_, topo), QPointF(xs_, topo + h * ex))
+            for c in v.cabos[:1]:
+                if c.x0 <= xs_ <= c.x1:
+                    self._texto(p, xs_, topo + h * ex + 1.0 * th, _n(c.z(xs_), 1), VERDE, 0.6 * th)
+        for c in v.cabos:
+            xs = np.linspace(c.x0, c.x1, 200)
+            p.setPen(self._caneta(AZUL, 1.5))
+            p.drawPolyline(QPolygonF([QPointF(x, topo + (h - c.z(x)) * ex) for x in xs]))
+            p.setBrush(QBrush(VERDE))
+            for pt in c.elevacao:
+                p.drawEllipse(QPointF(pt.x, topo + (h - pt.z) * ex), 0.2 * th, 0.2 * th)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        # planta
+        yp = topo + h * ex + 4.0 * th
+        self._texto(p, 0.0, yp - 0.6 * th, "PLANTA", VERMELHO, 0.8 * th, "e")
+        p.setPen(self._caneta(BRANCO))
+        p.drawRect(QRectF(0, yp, L, bw))
+        for c in v.cabos:
+            p.setPen(self._caneta(AZUL, 2.0))
+            p.drawLine(QPointF(c.x0, yp + bw / 2), QPointF(c.x1, yp + bw / 2))
+        # cortes
+        yc = yp + bw + 8.0 * th
+        n = len(v.secoes)
+        e2 = 2.0                                     # cortes em escala dupla da elevação, como o V-PRO
+        passo = max((L + 0.4 * L) / n, 3.0 * bw * e2)
+        p.setPen(self._caneta(QColor(150, 150, 150)))
+        for xs_ in v.secoes:                         # linhas de chamada das seções abaixo da planta
+            p.drawLine(QPointF(xs_, yp + bw + 1.0 * th), QPointF(xs_, yp + bw + 4.0 * th))
+        for k, xs_ in enumerate(v.secoes, start=1):
+            x0 = -0.05 * L + (k - 1) * passo
+            self._texto(p, x0, yc - 0.8 * th, f"SEÇÃO {k}", VERMELHO, 0.6 * th, "e")
+            p.setPen(self._caneta(BRANCO))
+            p.drawRect(QRectF(x0, yc, bw * e2, h * e2))
+            for c in v.cabos:
+                if c.x0 <= xs_ <= c.x1:
+                    p.setBrush(QBrush(AZUL))
+                    p.setPen(self._caneta(AZUL))
+                    yy = yc + (h - c.z(xs_)) * e2
+                    p.drawEllipse(QPointF(x0 + bw * e2 / 2, yy), 0.08 * bw * e2, 0.08 * bw * e2)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    self._texto(p, x0 + bw * e2 + 0.3 * th, yy + 0.25 * th, _n(c.z(xs_), 1), VERDE, 0.5 * th, "e")
+            self._texto(p, x0 + bw * e2 / 2, yc + h * e2 + 1.0 * th, _n(bw, 0), VERDE, 0.5 * th)
+        # quadro de quantitativos
+        self._quadro_quantitativos(p, L + 0.08 * L, topo - 1.5 * th, th)
+
+    def _quadro_quantitativos(self, p, x, y, th):
+        v = self.viga
+        cab = ["CABO", "Nº CORD.", "CORDOALHA", "COMPR. (m)", "PESO (kg)", "ATIVAS", "PASSIVAS"]
+        larg = [3.5, 4.0, 7.0, 5.0, 5.0, 4.0, 4.5]
+        linhas = []
+        peso_tot = 0.0
+        for c in v.cabos:
+            comp = sum(math.hypot(b.x - a.x, (b.z - a.z)) for a, b in zip(c.elevacao, c.elevacao[1:])) / 100.0
+            kgm = 0.79 if "12,7" in c.cordoalha else 1.10
+            peso = c.n * comp * kgm
+            peso_tot += peso
+            ativas = c.n * (2 if c.protensao == "Bilateral" else 1)
+            linhas.append([c.nome, str(c.n), c.cordoalha, _n(comp, 2), _n(peso, 1), str(ativas),
+                           str(c.n * 2 - ativas)])
+        alt = 1.3 * th
+        xs = [x]
+        for w in larg:
+            xs.append(xs[-1] + w * th)
+        p.setPen(self._caneta(BRANCO))
+        total = len(linhas) + 2
+        p.drawRect(QRectF(x, y, xs[-1] - x, alt * total))
+        self._texto(p, 0.5 * (x + xs[-1]), y + 0.9 * th, "QUANTITATIVO DE CABOS E ANCORAGENS", BRANCO, 0.6 * th)
+        for i, linha in enumerate([cab] + linhas, start=1):
+            yl = y + alt * i
+            p.setPen(self._caneta(BRANCO))
+            p.drawLine(QPointF(x, yl), QPointF(xs[-1], yl))
+            for j, t in enumerate(linha):
+                self._texto(p, 0.5 * (xs[j] + xs[j + 1]), yl + 0.9 * th, t, BRANCO, 0.5 * th)
+        for xx in xs[1:-1]:
+            p.drawLine(QPointF(xx, y + alt), QPointF(xx, y + alt * total))
+        self._texto(p, x, y + alt * total + 1.0 * th, f"Peso total das cordoalhas: {_n(peso_tot, 1)} kg", BRANCO,
+                    0.55 * th, "e")
 
 
 # ---------------------------------------------------------------------------------------------- cabos (VP.3)
@@ -358,11 +605,11 @@ class ElevacaoCabos(QWidget):
         self.setMouseTracking(True)
 
     def _tela(self) -> _Tela:
+        """Elevação em verdadeira grandeza, da largura do quadro (como o V-PRO, captura 03)."""
         v = self.viga
         w = self.width() - 30
-        alt = min(self.height() * 0.4, 200.0)
-        return _Tela(QRectF(15, self.height() * 0.12, w, alt), v.comprimento, v.secao.h, alt / (w / v.comprimento) /
-                     v.secao.h)
+        alt = w / v.comprimento * v.secao.h
+        return _Tela(QRectF(15, max(10.0, 0.25 * self.height() - alt / 2), w, alt), v.comprimento, v.secao.h, 1.0)
 
     def paintEvent(self, _ev):
         p = QPainter(self)
@@ -483,9 +730,21 @@ class SecaoCabos(QWidget):
         p.setFont(QFont("Consolas", 13))
         dz = (self.cabo.z(self.x + 0.5) - self.cabo.z(self.x - 0.5))
         tx = self.width() * 0.6
+        # como o V-PRO: y e dy na elevação (altura do cabo e inclinação), z e dz na planta
         p.drawText(QPointF(tx, 80), f"Coordenadas cabo {self.cabo.nome}:")
-        p.drawText(QPointF(tx, 104), f"z = {_n(z, 1)} cm")
-        p.drawText(QPointF(tx, 128), f"dz = {_n(math.degrees(math.atan(dz)), 1)}°")
+        p.drawText(QPointF(tx, 104), f"y = {_n(z, 1)} cm")
+        p.drawText(QPointF(tx, 128), f"dy = {_n(math.degrees(math.atan(dz)), 1)}°")
+        p.drawText(QPointF(tx, 176), "z = 0,0 cm")
+        p.drawText(QPointF(tx, 200), "dz = 0,0°")
+        # cota da altura do cabo à esquerda da seção
+        xc = sx - 30
+        p.setPen(QPen(BRANCO, 1))
+        p.drawLine(QPointF(xc, q.y()), QPointF(xc, sy + v.secao.h * k))
+        p.drawLine(QPointF(xc - 5, q.y()), QPointF(q.x(), q.y()))
+        p.drawLine(QPointF(xc - 5, sy + v.secao.h * k), QPointF(sx, sy + v.secao.h * k))
+        p.setPen(VERDE)
+        p.setFont(QFont("Consolas", 10))
+        p.drawText(QPointF(xc - 26, 0.5 * (q.y() + sy + v.secao.h * k) + 4), _n(z, 0))
 
 
 class DialogoCabos(QDialog):
@@ -575,11 +834,15 @@ class DialogoCabos(QDialog):
         corpo.setSizes([320, 420])
         lay = QVBoxLayout(self)
         lay.addWidget(corpo)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok)
-        bb.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
+        bts_fim = QHBoxLayout()                      # «Cancelar» e «Ok», nessa ordem, como o V-PRO
+        bts_fim.addStretch(1)
+        b_cancelar, b_ok = QPushButton("Cancelar"), QPushButton("Ok")
+        b_cancelar.clicked.connect(self.reject)
+        b_ok.clicked.connect(self.accept)
+        b_ok.setDefault(True)
+        bts_fim.addWidget(b_cancelar)
+        bts_fim.addWidget(b_ok)
+        lay.addLayout(bts_fim)
         # ligações
         self.lista.currentRowChanged.connect(self._escolher)
         self.b_mais.clicked.connect(self._novo)
@@ -901,9 +1164,18 @@ class DialogoTensao(QDialog):
         f2 = QFormLayout(g2)
         f2.addRow("Res.:", self.res)
         f2.addRow("Caso:", self.caso)
+        g3 = QGroupBox("Armadura passiva")
+        from PySide6.QtWidgets import QRadioButton
+        l3 = QVBoxLayout(g3)
+        r1, r2 = QRadioButton("Detalhamento"), QRadioButton("Dimensionamento")
+        r1.setChecked(True)
+        l3.addWidget(r1)
+        l3.addWidget(r2)
+        g3.setEnabled(False)            # como no V-PRO: só com a passiva detalhada
         topo = QHBoxLayout()
         topo.addWidget(g1)
         topo.addWidget(g2, 1)
+        topo.addWidget(g3)
         self.quadro = QuadroTensao()
         self.resumo = QLabel()
         self.resumo.setObjectName("resumo")
@@ -953,10 +1225,17 @@ class DialogoTabela(QDialog):
     """Resultados › Flexão (abas As,inf, As,sup e ELU-ATO), Cisalhamento e Protensão (capturas 12–16): uma linha
     por seção, com as colunas do V-PRO."""
 
-    def __init__(self, titulo: str, abas: list[tuple[str, list[str], list[list[str]]]], pai=None):
+    def __init__(self, titulo: str, abas: list[tuple[str, list[str], list[list[str]]]], pai=None, viga: str = "V1"):
         super().__init__(pai)
         self.setWindowTitle(titulo)
         lay = QVBoxLayout(self)
+        topo = QHBoxLayout()
+        self.viga = QComboBox()
+        self.viga.addItem(viga)
+        topo.addWidget(QLabel("Viga:"))
+        topo.addWidget(self.viga)
+        topo.addStretch(1)
+        lay.addLayout(topo)
         self.tabelas = []
         if len(abas) > 1:
             t = QTabWidget()
@@ -964,7 +1243,7 @@ class DialogoTabela(QDialog):
         for nome, cab, linhas in abas:
             tab = QTableWidget(len(linhas), len(cab))
             tab.setObjectName(f"tabela_{nome}")
-            tab.setHorizontalHeaderLabels(cab)
+            tab.setHorizontalHeaderLabels([c.replace(" (", "\n(") for c in cab])
             tab.verticalHeader().setVisible(False)
             tab.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
             for i, linha in enumerate(linhas):
@@ -973,6 +1252,11 @@ class DialogoTabela(QDialog):
                     it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     tab.setItem(i, j, it)
             tab.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            tab.verticalHeader().setDefaultSectionSize(18)
+            tab.horizontalHeader().setMinimumHeight(34)
+            f = tab.font()
+            f.setPointSizeF(8.0)
+            tab.setFont(f)
             self.tabelas.append(tab)
             if len(abas) > 1:
                 t.addTab(tab, nome)
@@ -981,17 +1265,18 @@ class DialogoTabela(QDialog):
         ok = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
         ok.accepted.connect(self.accept)
         lay.addWidget(ok)
-        self.resize(900, 420)
+        self.resize(1000, 380)
 
 
 def tabelas_flexao(r: vpro.ResultadoVPro) -> list:
     sec = r.viga.secao
     d = sec.h - r.par.dl
+    bf, hf = (sec.bf, sec.hf) if sec.hf > 0 else (0.0, 0.0)          # retangular: 0,0 como o V-PRO
     cab = ["x (cm)", "bw (cm)", "d (cm)", "bf (cm)", "hf (cm)", "Msd (tf.m)", "As (cm²)", "As' (cm²)", "xLN (cm)",
-           "MRd (tf.m)"]
+           "Mrd (tf.m)"]
     inf, sup, ato = [], [], []
     for s in r.secoes:
-        base = [_n(s["x"], 1), _n(sec.bw, 1), _n(d, 1), _n(sec.bf, 1), _n(sec.hf, 1)]
+        base = [_n(s["x"], 1), _n(sec.bw, 1), _n(d, 1), _n(bf, 1), _n(hf, 1)]
         inf.append(base + [_n(s["Msd_max"] / TF), _n(s["As_inf"], 3), "0,000", _n(s["xLN"], 1), _n(s["MRd"] / TF)])
         sup.append(base + [_n(s["Msd_min"] / TF), _n(s["As_sup"], 3), "0,000", _n(s["xLN"], 1), _n(s["MRd"] / TF)])
         a = s["ATO"]
@@ -999,25 +1284,26 @@ def tabelas_flexao(r: vpro.ResultadoVPro) -> list:
                     _n(a["sigma_s"]), _n(a["Rtd"] / TF), _n(a["As_inf"], 3), _n(a["As_sup"], 3)])
     cab_ato = ["x (cm)", "γp·P0 (tf)", "γp·Mp0 (tf.m)", "Ns (tf)", "Ms (tf.m)", "σc,i (MPa)", "σc,s (MPa)",
                "Rtd (tf)", "As,inf (cm²)", "As,sup (cm²)"]
-    return [("As,inf", cab, inf), ("As,sup", cab, sup), ("ELU-ATO", cab_ato, ato)]
+    return [("Armadura inferior (As,inf)", cab, inf), ("Armadura superior (As,sup)", cab, sup),
+            ("Armadura ELU-ATO", cab_ato, ato)]
 
 
 def tabela_cisalhamento(r: vpro.ResultadoVPro) -> list:
     sec = r.viga.secao
     d = sec.h - r.par.dl
-    cab = ["x (cm)", "bw (cm)", "d (cm)", "Vsd (tf)", "Vpd (tf)", "VRd2 (tf)", "M0 (tf.m)", "Msd,max (tf.m)",
+    cab = ["x (cm)", "bw (cm)", "d (cm)", "Vsd (tf)", "Vpd (tf)", "Vrd2 (tf)", "M0 (tf.m)", "Msd,max (tf.m)",
            "Vc0 (tf)", "Vc (tf)", "Asw/s (cm²/m)"]
     linhas = []
     for s in r.secoes:
         c = s["CORT"]
-        linhas.append([_n(s["x"], 1), _n(sec.bw, 1), _n(d, 1), _n(c["vsd"] / TF), _n(c["vpd"] / TF),
+        linhas.append([_n(s["x"], 1), _n(sec.bw, 1), _n(d, 1), _n(c["vsd_ext"] / TF), _n(c["vpd"] / TF),
                        _n(c["vrd2"] / TF), _n(c["m0"] / TF), _n(c["msd_max"] / TF), _n(c["vc0"] / TF),
-                       _n(c["vc"] / TF), _n(c["asw"], 2)])
+                       _n(c["vc"] / TF), _n(c["asw"], 3)])
     return [("Cisalhamento", cab, linhas)]
 
 
 def tabela_protensao(r: vpro.ResultadoVPro) -> list:
-    cab = ["x (cm)", "ep (cm)", "P0 (tf)", "P∞ (tf)", "MP0 (tf.m)", "MP∞ (tf.m)"]
+    cab = ["x (cm)", "ep (cm)", "Po (tf)", "Poo (tf)", "MPo (tf.m)", "MPoo (tf.m)"]
     linhas = [[_n(s["x"], 1), _n(s["ep"], 1), _n(s["P0"] / TF), _n(s["Pinf"] / TF), _n(s["MP0"] / TF),
                _n(s["MPinf"] / TF)] for s in r.secoes]
     return [("Protensão", cab, linhas)]
@@ -1067,13 +1353,30 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.arvore.addTopLevelItem(raiz)
         raiz.setExpanded(True)
         self.area = AreaGrafica()
+        # «Caso ELU» na barra e, à direita, ELU/ELS e o iso/hiperestático de protensão (captura 02)
         self.caso_elu = QComboBox()
         self.caso_elu.setObjectName("caso_elu")
-        self.caso_elu.addItems(["ELU", "Característicos"])
-        barra_caso = QHBoxLayout()
-        barra_caso.addWidget(QLabel("Caso ELU:"))
-        barra_caso.addWidget(self.caso_elu)
-        barra_caso.addStretch(1)
+        self.caso_elu.setMinimumWidth(260)
+        self.tb.addSeparator()
+        self.tb.addWidget(QLabel(" Caso ELU: "))
+        self.tb.addWidget(self.caso_elu)
+        from PySide6.QtWidgets import QCheckBox, QRadioButton
+        self.r_elu = QRadioButton("Estado Limite Último (ELU)")
+        self.r_els = QRadioButton("Estado Limite Serviço (ELS)")
+        self.r_elu.setChecked(True)
+        self.c_iso = QCheckBox("Isostático de protensão")
+        self.c_hiper = QCheckBox("Hiperestático de protensão")
+        painel = QWidget()
+        painel.setObjectName("painel_estado")
+        painel.setFixedWidth(215)
+        lp = QVBoxLayout(painel)
+        for w in (self.r_elu, self.r_els):
+            lp.addWidget(w)
+        lp.addSpacing(8)
+        for w in (self.c_iso, self.c_hiper):
+            lp.addWidget(w)
+        lp.addStretch(1)
+        self.painel = painel
         self.sl_diag, self.sl_texto = QSlider(Qt.Orientation.Horizontal), QSlider(Qt.Orientation.Horizontal)
         for s_ in (self.sl_diag, self.sl_texto):
             s_.setRange(50, 200)
@@ -1090,22 +1393,31 @@ class JanelaCalculadoraVPro(QMainWindow):
         direita = QWidget()
         ld = QVBoxLayout(direita)
         ld.setContentsMargins(0, 0, 0, 0)
-        ld.addLayout(barra_caso)
+        ld.setSpacing(0)
         ld.addWidget(self.area, 1)
         corpo = QSplitter()
         corpo.addWidget(self.arvore)
         corpo.addWidget(direita)
+        corpo.addWidget(painel)
+        corpo.setSizes([180, 2000, 215])
+        corpo.setChildrenCollapsible(False)
         corpo.setStretchFactor(1, 1)
         central = QWidget()
         lc = QVBoxLayout(central)
+        lc.setContentsMargins(4, 2, 4, 2)
         lc.addWidget(corpo, 1)
         lc.addLayout(base)
         self.setCentralWidget(central)
         self.arvore.currentItemChanged.connect(self._item)
-        self.caso_elu.currentTextChanged.connect(self._caso)
+        self.caso_elu.currentIndexChanged.connect(self._caso)
+        self.r_elu.toggled.connect(self._estado_limite)
+        self.c_iso.toggled.connect(self._caso)
+        self.c_hiper.toggled.connect(self._caso)
+        self._estado_limite()
         self.sl_diag.valueChanged.connect(self._escalas)
         self.sl_texto.valueChanged.connect(self._escalas)
         self.recalcular()
+        self._item(None)
 
     # ---- menus e barra (captura 01)
     def _menus(self):
@@ -1136,15 +1448,33 @@ class JanelaCalculadoraVPro(QMainWindow):
                                    "desta calculadora (ELU com a ativa e a armadura do ato)")
         resm.addSeparator()
         resm.addAction(self.a_detalhar)
-        tb = QToolBar("Viga protendida")
+        ajuda = mb.addMenu("Ajuda")
+        a_sobre = QAction("Sobre a calculadora de viga protendida", self)
+        a_sobre.triggered.connect(lambda: QMessageBox.information(
+            self, "Viga protendida", "Calculadora de viga protendida com monocordoalhas engraxadas (NBR 6118), com o "
+            "funcionamento do V-PRO. Unidades: cm, tf (1 tf = 10 kN), tf.m e MPa."))
+        ajuda.addAction(a_sobre)
+        # barra na ordem do V-PRO: protensão (cabos), tensão, As, Asw, P | enquadrar, zoom + e −
+        tb = self.tb = QToolBar("Viga protendida")
         tb.setObjectName("barra_vpro")
+        tb.setMovable(False)
+        self.a_enquadrar = QAction("Enquadrar", self)
+        self.a_mais = QAction("Zoom +", self)
+        self.a_menos = QAction("Zoom −", self)
         for a, t in ((self.a_cabos, "Cabos"), (self.a_tensao, "σ"), (self.a_flexao, "As"), (self.a_cis, "Asw"),
-                     (self.a_prot, "P"), (self.a_detalhar, "Detalhar passiva")):
+                     (self.a_prot, "P"), (None, None), (self.a_enquadrar, "⤢"), (self.a_mais, "+"), (self.a_menos, "−"),
+                     (None, None), (self.a_detalhar, "Detalhar passiva")):
+            if a is None:
+                tb.addSeparator()
+                continue
             b = QAction(t, self)
             b.setToolTip(a.text())
             b.triggered.connect(a.trigger)
             tb.addAction(b)
         self.addToolBar(tb)
+        self.a_enquadrar.triggered.connect(lambda: self.area.enquadrar())
+        self.a_mais.triggered.connect(lambda: self._zoom(1.25))
+        self.a_menos.triggered.connect(lambda: self._zoom(0.8))
         self.a_cabos.triggered.connect(self.editar_cabos)
         self.a_etapas.triggered.connect(self.editar_etapas)
         self.a_secoes.triggered.connect(self.editar_secoes)
@@ -1152,12 +1482,12 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.a_tensao.triggered.connect(lambda: DialogoTensao(self.res, self).exec() if self.res else None)
         self.a_flexao.triggered.connect(lambda: self._tabela("Resultados - Flexão", tabelas_flexao))
         self.a_cis.triggered.connect(lambda: self._tabela("Resultados - Cisalhamento", tabela_cisalhamento))
-        self.a_prot.triggered.connect(lambda: self._tabela("Resultados - Protensão", tabela_protensao))
+        self.a_prot.triggered.connect(lambda: self._tabela("Força de protensão", tabela_protensao))
         self.a_detalhar.triggered.connect(self.detalhar_passiva)
 
     def _tabela(self, titulo, f):
         if self.res is not None:
-            DialogoTabela(titulo, f(self.res), self).exec()
+            DialogoTabela(titulo, f(self.res), self, self.viga.nome).exec()
 
     # ---- cálculo
     def recalcular(self):
@@ -1186,10 +1516,31 @@ class JanelaCalculadoraVPro(QMainWindow):
 
     def _item(self, it, _ant=None):
         nome = it.text(0) if it is not None and it.text(0) in ITENS else ""
+        # como o V-PRO: o «Caso ELU» e o painel ELU/ELS e iso/hiper só valem nos Esforços
+        self.painel.setVisible(nome == "Esforços")
+        self.caso_elu.setEnabled(nome == "Esforços")
         self.area.mostrar(self.viga, self.res, nome)
 
-    def _caso(self, texto):
-        self.area.caso_elu = texto
+    def _zoom(self, f):
+        self.area.zoom *= f
+        self.area.update()
+
+    def _estado_limite(self, *_):
+        elu = self.r_elu.isChecked()
+        self.caso_elu.blockSignals(True)
+        self.caso_elu.clear()
+        if elu:
+            self.caso_elu.addItems(["1 - Todas permanentes e acidentais (1,4·G + 1,4·Q)"])
+        else:
+            self.caso_elu.addItems(["1 - CQPERM: G + ψ2·Q", "2 - CFREQ: G + ψ1·Q", "3 - CRARA: G + Q"])
+        self.caso_elu.blockSignals(False)
+        self._caso()
+
+    def _caso(self, *_):
+        self.area.estado = "ELU" if self.r_elu.isChecked() else "ELS"
+        self.area.caso = max(self.caso_elu.currentIndex(), 0)
+        self.area.iso = self.c_iso.isChecked()
+        self.area.hiper = self.c_hiper.isChecked()
         self.area.update()
 
     def _escalas(self, *_):

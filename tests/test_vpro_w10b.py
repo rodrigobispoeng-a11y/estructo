@@ -34,7 +34,7 @@ def test_cabo_padrao_e_secoes_iguais_ao_v_pro_na_v1():
     v = _v1()
     assert [(p.x, p.z, p.theta) for p in v.cabos[0].elevacao] == [
         (5.0, 25.0, 0.0), (55.0, 25.0, 0.0), (515.0, 8.0, 0.0), (975.0, 25.0, 0.0), (1025.0, 25.0, 0.0)]
-    assert v.secoes == [15.0 + 100.0 * i for i in range(11)]
+    assert v.secoes == pytest.approx([15.0 + 1000.0 * i / 12 for i in range(13)], abs=0.05)
     assert v.comprimento == 1030.0 and v.eixos == [15.0, 1015.0]
 
 
@@ -215,3 +215,11 @@ def test_botao_da_passiva_arma_com_o_as_da_calculadora():
     assert sf.resultado.as_calc == pytest.approx(alvo, rel=0.03)
     assert am.cobertura(arm.barras, dim) == []
     assert dim.flexao[0].resultado.as_min == pytest.approx(vpro.as_minima(r))
+
+
+def test_ep_nas_13_secoes_igual_a_tabela_do_v_pro_na_v1():
+    """Tabela «Força de protensão» do V-PRO (captura 16), V1: ep = 0,0; 0,4; 3,2; 7,4; 11,9; 15,5; 17,0 cm nas seções
+    dos doze avos (Hermite à mão: 17·(3t² − 2t³), t = (x − 55)/460)."""
+    r = vpro.calcular(_v1())
+    eps = [round(s["ep"], 1) for s in r.secoes]
+    assert eps == [0.0, 0.4, 3.2, 7.4, 11.9, 15.5, 17.0, 15.5, 11.9, 7.4, 3.2, 0.4, 0.0]

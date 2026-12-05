@@ -201,10 +201,11 @@ class VigaVPro:
         return [0.5 * (a + b) for a, b in self.apoios]
 
     def secoes_padrao(self) -> list[float]:
-        """As do V-PRO: eixos dos apoios e décimos de cada vão (V1: 15, 115, ..., 1015)."""
+        """As do V-PRO: eixos dos apoios e doze avos de cada vão (V1: 15; 98,3; 181,7; ...; 515; ...; 1015, as
+        13 linhas das tabelas de resultados do V-PRO)."""
         xs = []
         for e0, e1 in zip(self.eixos, self.eixos[1:]):
-            xs += [e0 + (e1 - e0) * i / 10.0 for i in range(10)]
+            xs += [e0 + (e1 - e0) * i / 12.0 for i in range(12)]
         return [round(x, 1) for x in xs] + [round(self.eixos[-1], 1)]
 
 
@@ -230,7 +231,7 @@ def viga_avulsa(nome: str, vao: float, pilar_esq: float, pilar_dir: float, bw: f
     xs = np.linspace(0.0, comp, int(math.ceil(comp / 5.0)) + 1)
     t = np.clip((xs - e0) / vao, 0.0, 1.0)
     forma_m = 4.0 * t * (1.0 - t)
-    forma_v = np.where((xs >= e0) & (xs <= e0 + vao), 1.0 - 2.0 * t, 0.0)
+    forma_v = 1.0 - 2.0 * t                 # dentro dos pilares, o V da face (o V-PRO desenha de ponta a ponta)
     sec = fx.secao(bw, h)
     m = ef.Modelo([ef.Tramo(L, 0.0, 0.0)], (ef.SIMPLES, ef.SIMPLES), [], [])
     v = VigaVPro(nome, comp, [(0.0, pilar_esq), (comp - pilar_dir, comp)], sec, fck, m, xs, mg * forma_m,
@@ -293,6 +294,7 @@ class ResultadoVPro:
     avisos: list[str] = field(default_factory=list)
     esforcos: dict = field(default_factory=dict)   # mg, mq_max, mq_min, vg, vq, mpp na grade (kN·m, kN)
     etapas_ato: list = field(default_factory=list)  # (γp·P0, γp·Mp0 iso, γp·Mp0 hip, Ms) de cada etapa
+    tensoes_caso: dict = field(default_factory=dict)  # res → [(σ topo, σ fundo) de cada caso ou etapa]
 
     def componentes(self, x: float, res: str, caso: int = 0) -> dict:
         """As parcelas do quadro «Tensão = P/Ac + Mp/W + Ms/W» do V-PRO numa seção (x cm): `res` ELS-D, ELS-F ou
@@ -477,7 +479,7 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
     mp_inf = minf_iso + minf_hip
 
     # tensões em serviço (P∞) e no ato (γp·P0 de cada etapa com o PP da etapa)
-    tensoes, limites = {}, {}
+    tensoes, limites, tensoes_caso = {}, {}, {}
     for res, combo in COMBO_DO_RES.items():
         par_l = replace(par, fckj=fck * etapas[0].fck / 100.0)
         limites[res] = pc._limites(par_l, sp, fck, combo)
@@ -494,6 +496,7 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
         fun = np.array([c_[0] for c_ in cands])
         top = np.array([c_[1] for c_ in cands])
         tensoes[res] = ((top.max(0), top.min(0)), (fun.max(0), fun.min(0)))
+        tensoes_caso[res] = [(c_[1], c_[0]) for c_ in cands]
 
     # ELU de flexão (17.2.2), como `_completar_elu` do VigaCalc
     gf = pm.PADRAO.gama_f
@@ -547,7 +550,7 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
     return ResultadoVPro(viga, par, xs, p0, pinf, z, ep, m0_iso, minf_iso, m0_hip, minf_hip, tensoes, limites,
                          (md_max, md_min), as_i, as_s, xln, mrd, ato, cortante, perdas_cabos,
                          esforcos={"mg": mg, "mq_max": mq_max, "mq_min": mq_min, "vg": vg, "vq": vq, "mpp": mpp},
-                         etapas_ato=etapas_ato)
+                         etapas_ato=etapas_ato, tensoes_caso=tensoes_caso)
 
 
 def _mrd(sp, conc, par, positivo: bool, z: float, np_: float, as_: float) -> tuple[float, float]:
@@ -579,10 +582,11 @@ def _cortante(viga, sp, conc, par, xs, vg, vq, mp_inf, md_max, md_min, m_iso, pi
         for g in (gf, 1.0):
             vext = g * vg + gf * vq_
             gp = np.where(np.sign(vp) == np.sign(vext), par.gama_p_hip_desf, par.gama_p_hip_fav)
-            cands.append((np.abs(vext + gp * vp), gp * vp))
+            cands.append((np.abs(vext + gp * vp), gp * vp, vext))
     i_max = np.argmax(np.array([c[0] for c in cands]), axis=0)
     vsd = np.array([cands[k][0][i] for i, k in enumerate(i_max)])
     vpd = np.array([cands[k][1][i] for i, k in enumerate(i_max)])
+    vsd_ext = gf * (vg + vq)               # só as cargas, a combinação de ELU (coluna Vsd do V-PRO: 1,4·G + 1,4·Q)
     fctd = 0.7 * conc.fctm / pm.PADRAO.gama_c / 10.0
     vc0 = 0.6 * fctd * bw * d
     vrd2 = 0.27 * (1.0 - viga.fck / 250.0) * conc.fcd * bw * d
@@ -605,11 +609,24 @@ def _cortante(viga, sp, conc, par, xs, vg, vq, mp_inf, md_max, md_min, m_iso, pi
         mp = max(float(np.max(md_max[sel])), 1e-9)
         mn = max(float(-np.min(md_min[sel])), 1e-9)
         msd_max = np.where(sel, np.where(positivo, mp, mn), msd_max)
+    # como o V-PRO (V1: M0 = 9,48 e Vc = 17,45 tf em todas as seções do vão): M0 de cada vão é o da seção do Msd,max
+    for k in range(m.n):
+        a, b = x0 + m.nos[k] * 100.0, x0 + m.nos[k + 1] * 100.0
+        sel = (xs >= a - 1e-6) & (xs <= b + 1e-6)
+        if k == 0:
+            sel |= xs < a
+        if k == m.n - 1:
+            sel |= xs > b
+        for pos in (True, False):
+            alvo = sel & (positivo == pos)
+            if np.any(alvo):
+                i = int(np.argmax(np.where(alvo, md_max if pos else -md_min, -np.inf)))
+                m0 = np.where(alvo, m0[i], m0)
     vc = vc0 * np.minimum(1.0 + np.maximum(m0, 0.0) / msd_max, 2.0)
     fywd = par.fywk / 1.15 / 10.0
     asw_min = 0.2 * conc.fctm / par.fywk * bw * 100.0
     asw = np.maximum((vsd - vc) / (0.9 * d * fywd) * 100.0, 0.0)
-    return {"vsd": vsd, "vpd": vpd, "vrd2": vrd2, "m0": m0, "msd_max": msd_max, "vc0": np.full(len(xs), vc0),
+    return {"vsd": vsd, "vsd_ext": vsd_ext, "vpd": vpd, "vrd2": vrd2, "m0": m0, "msd_max": msd_max, "vc0": np.full(len(xs), vc0),
             "vc": vc, "asw": asw, "asw_min": asw_min}
 
 

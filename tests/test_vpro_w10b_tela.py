@@ -31,7 +31,7 @@ def test_janela_arvore_resultados_e_passiva(qtbot, monkeypatch):
     assert jan.area.item == "Armadura passiva"
     # tabelas com uma linha por seção e as colunas do V-PRO
     abas = cv.tabelas_flexao(jan.res)
-    assert [a[0] for a in abas] == ["As,inf", "As,sup", "ELU-ATO"] and len(abas[0][2]) == 11
+    assert [a[0] for a in abas] == ["Armadura inferior (As,inf)", "Armadura superior (As,sup)", "Armadura ELU-ATO"] and len(abas[0][2]) == 13
     assert cv.tabela_cisalhamento(jan.res)[0][1][-1] == "Asw/s (cm²/m)"
     t = cv.DialogoTensao(jan.res, jan)
     t.res.setCurrentText("ELS-D")

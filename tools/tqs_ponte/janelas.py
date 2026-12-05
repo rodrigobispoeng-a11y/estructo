@@ -10,6 +10,13 @@ aparece no ERROS.TXT e no registro, sem janela na tela.
 Não fecha: janela de progresso, diálogo com campos (Salvar como, propriedades) nem nada de um TQS aberto pelo usuário
 antes da rodada. Hipótese a conferir na rodada (D-1116): as caixas de erro do lote são MessageBox comuns.
 
+Segundo plano (regra do Eng. Rodrigo, 05/12/2026, para TODAS as rodadas no TQS): as outras janelas de topo do lote
+são minimizadas sem roubar o foco; primeiro plano (`segundo_plano=False`) só quando a rodada precisa controlar a tela.
+
+Qualquer frente usa pela linha de comando, em volta do seu próprio script de rodada:
+    python janelas.py [--registro ARQ] [--primeiro-plano] -- python minha_rodada.py ...
+(devolve o código de saída do comando; as caixas fechadas vão para ARQ e para a saída).
+
 Só Windows (ctypes, sem dependência nova); fora dele a vigia não faz nada. As regras (`e_caixa_de_mensagem`,
 `e_do_lote`, `linha_do_registro`) são puras e testadas sem o TQS; as chamadas ao Windows não têm teste aqui.
 """
@@ -54,10 +61,17 @@ def linha_do_registro(exe: str, titulo: str, textos: list[str], quando: str) -> 
 
 class VigiaDeJanelas:
     """Contexto: `with VigiaDeJanelas(registro) as vigia: job.Execute()`; `vigia.fechadas` = linhas do registro.
-    Nunca derruba quem a usa: erro do Windows na varredura é ignorado."""
+    Nunca derruba quem a usa: erro do Windows na varredura é ignorado.
 
-    def __init__(self, registro: Path | None = None, intervalo: float = 0.5):
+    Segundo plano (regra do Eng. Rodrigo, 05/12/2026: rodadas no TQS em segundo plano; primeiro plano só quando é
+    preciso controlar a tela): cada janela de topo do lote que aparece (gerenciador, NGERCRIT, PortMix, EAG, editor)
+    é minimizada UMA vez sem ativar (SW_SHOWMINNOACTIVE); se a pessoa a abrir de novo, fica aberta."""
+
+    def __init__(self, registro: Path | None = None, intervalo: float = 0.5, segundo_plano: bool = True):
         self.registro = Path(registro) if registro else None
+        self.segundo_plano = segundo_plano      # minimiza as janelas do lote sem tirar o foco (regra de 05/12)
+        self.minimizadas: list[str] = []
+        self._minimizadas: set[int] = set()
         self.intervalo = intervalo
         self.fechadas: list[str] = []
         self.inicio = time.time()
@@ -96,22 +110,27 @@ class VigiaDeJanelas:
             pass
 
     def varrer(self) -> list[str]:
-        """Fecha as caixas de mensagem do lote abertas agora; devolve as linhas novas do registro."""
+        """Fecha as caixas de mensagem do lote e minimiza as outras janelas dele; devolve as linhas novas do registro."""
         if sys.platform != "win32":
             return []
         import os
         novas = []
-        for hwnd, classe, exe, visivel, pid, criado_em, titulo, filhos in _janelas():
-            if not (e_caixa_de_mensagem(classe, visivel, filhos)
-                    and e_do_lote(exe, pid, os.getpid(), criado_em, self.inicio)):
+        for hwnd, classe, exe, visivel, pid, criado_em, titulo, filhos, minimizada in _janelas():
+            if not e_do_lote(exe, pid, os.getpid(), criado_em, self.inicio):
                 continue
-            if hwnd in self._vistas:            # caixa sem «Cancelar» ignora o WM_CLOSE: aperta o botão padrão
-                _apertar_ok(hwnd)
-                continue
-            self._vistas.add(hwnd)
-            linha = linha_do_registro(exe, titulo, [t for _, _, t in filhos], time.strftime("%H:%M:%S"))
-            novas.append(linha)
-            _fechar(hwnd)
+            if e_caixa_de_mensagem(classe, visivel, filhos):
+                if hwnd in self._vistas:        # caixa sem «Cancelar» ignora o WM_CLOSE: aperta o botão padrão
+                    _apertar_ok(hwnd)
+                    continue
+                self._vistas.add(hwnd)
+                linha = linha_do_registro(exe, titulo, [t for _, _, t in filhos], time.strftime("%H:%M:%S"))
+                novas.append(linha)
+                _fechar(hwnd)
+            elif self.segundo_plano and a_minimizar(classe, visivel, minimizada, titulo) \
+                    and hwnd not in self._minimizadas:
+                self._minimizadas.add(hwnd)
+                self.minimizadas.append(linha_do_registro(exe, titulo, [], time.strftime("%H:%M:%S")))
+                _minimizar(hwnd)
         if novas:
             self.fechadas.extend(novas)
             for linha in novas:
@@ -120,6 +139,12 @@ class VigiaDeJanelas:
                 with self.registro.open("a", encoding="utf-8") as f:
                     f.write("".join(f"{x}\n" for x in novas))
         return novas
+
+
+def a_minimizar(classe: str, visivel: bool, minimizada: bool, titulo: str) -> bool:
+    """Janela de topo do lote a minimizar: visível, ainda não minimizada, com título (as sem título são auxiliares) e
+    que não é diálogo (diálogo com campos fica como está; caixa de mensagem é fechada)."""
+    return visivel and not minimizada and bool(titulo.strip()) and classe != CLASSE_DIALOGO
 
 
 # --- Windows (ctypes) ------------------------------------------------------------------------------------------------
@@ -145,6 +170,8 @@ def _api():
                 (u32.GetDlgCtrlID, [w.HWND], ctypes.c_int),
                 (u32.GetWindowThreadProcessId, [w.HWND, ctypes.POINTER(w.DWORD)], w.DWORD),
                 (u32.IsWindowVisible, [w.HWND], w.BOOL),
+                (u32.IsIconic, [w.HWND], w.BOOL),
+                (u32.ShowWindow, [w.HWND, ctypes.c_int], w.BOOL),
                 (u32.PostMessageW, [w.HWND, w.UINT, w.WPARAM, w.LPARAM], w.BOOL),
                 (k32.OpenProcess, [w.DWORD, w.BOOL, w.DWORD], w.HANDLE),
                 (k32.QueryFullProcessImageNameW, [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)], w.BOOL),
@@ -156,8 +183,8 @@ def _api():
 
 
 def _janelas():
-    """(hwnd, classe, exe, visível, pid, início do processo em segundos epoch, título, filhos (classe, id, texto))
-    dos diálogos de topo."""
+    """(hwnd, classe, exe, visível, pid, início do processo em segundos epoch, título, filhos (classe, id, texto; só
+    dos diálogos), minimizada) das janelas de topo visíveis."""
     ctypes, w, u32, k32, PROC = _api()
 
     def texto(h):
@@ -188,21 +215,30 @@ def _janelas():
         finally:
             k32.CloseHandle(h)
 
+    processos: dict[int, tuple[str, float]] = {}       # pid → (executável, início), só nesta varredura
     topo = []
     cb_topo = PROC(lambda h, _: topo.append(h) or True)
     u32.EnumWindows(cb_topo, 0)
     saida = []
     for h in topo:
-        if classe(h) != CLASSE_DIALOGO:
+        if not u32.IsWindowVisible(h):
             continue
         pid = w.DWORD()
         u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value not in processos:
+            processos[pid.value] = processo(pid.value)
+        exe, criado = processos[pid.value]
+        cls = classe(h)
         filhos = []
-        cb = PROC(lambda f, _: filhos.append((classe(f), u32.GetDlgCtrlID(f) & 0xFFFF, texto(f))) or True)
-        u32.EnumChildWindows(h, cb, 0)
-        exe, criado = processo(pid.value)
-        saida.append((h, CLASSE_DIALOGO, exe, bool(u32.IsWindowVisible(h)), pid.value, criado, texto(h), filhos))
+        if cls == CLASSE_DIALOGO:
+            cb = PROC(lambda f, _: filhos.append((classe(f), u32.GetDlgCtrlID(f) & 0xFFFF, texto(f))) or True)
+            u32.EnumChildWindows(h, cb, 0)
+        saida.append((h, cls, exe, True, pid.value, criado, texto(h), filhos, bool(u32.IsIconic(h))))
     return saida
+
+
+def _minimizar(hwnd) -> None:
+    _api()[2].ShowWindow(hwnd, 7)                      # SW_SHOWMINNOACTIVE: minimiza sem ativar outra janela
 
 
 def _fechar(hwnd) -> None:
@@ -211,3 +247,25 @@ def _fechar(hwnd) -> None:
 
 def _apertar_ok(hwnd) -> None:
     _api()[2].PostMessageW(hwnd, 0x0111, 1, 0)          # WM_COMMAND, IDOK
+
+
+def main(argv=None) -> int:
+    """Roda um comando (o script de rodada de qualquer frente) dentro da vigia: segundo plano e sem caixas de erro."""
+    import argparse
+    import subprocess
+    ap = argparse.ArgumentParser(description="Roda um comando com o TQS em segundo plano, fechando as caixas de erro")
+    ap.add_argument("--registro", help="arquivo do registro das caixas fechadas (padrão: só a saída)")
+    ap.add_argument("--primeiro-plano", action="store_true", help="não minimizar as janelas (rodada que controla a tela)")
+    ap.add_argument("comando", nargs=argparse.REMAINDER, help="-- comando e argumentos")
+    a = ap.parse_args(argv)
+    cmd = a.comando[1:] if a.comando[:1] == ["--"] else a.comando
+    if not cmd:
+        ap.error("falta o comando depois de --")
+    with VigiaDeJanelas(a.registro, segundo_plano=not a.primeiro_plano) as vigia:
+        codigo = subprocess.call(cmd)
+    print(f"vigia: {len(vigia.fechadas)} caixa(s) de erro fechada(s), {len(vigia.minimizadas)} janela(s) minimizada(s)")
+    return codigo
+
+
+if __name__ == "__main__":
+    sys.exit(main())

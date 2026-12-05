@@ -60,7 +60,7 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "tag": ("Tag", "clique a ponta da chamada e depois o centro da tag"),
                      # CD.2 (Eng. Rodrigo, 05/12/2026: «comum a todos os editores»): a descrição do elemento clicado
                      "tag_inteligente": ("Tag inteligente", "clique no pilar, na viga ou na laje e depois onde vai a "
-                                         "descrição (sai sozinha: «P1 20/40», «V2» e «15/50»)"),
+                                         "descrição (sai sozinha: «P1» e «20/40», «V2» e «15/50»)"),
                      # cotas (pedidos de 11/11/2026 00h28 a 00h32)
                      "cota_linear": ("Cota linear", "clique os dois pontos e depois a posição da linha de cota (acima "
                                      "ou abaixo dá cota horizontal; ao lado, vertical)"),

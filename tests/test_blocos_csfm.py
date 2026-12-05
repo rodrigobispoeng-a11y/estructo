@@ -183,3 +183,52 @@ def test_inicio_do_tcm_regularizado_d708():
     assert cs.eps_m_tcm(s1, ACO_41, FCT_41, 0.022, 0.0191, EC_41) == pytest.approx(e_cr, rel=1e-4)
     assert cs.eps_m_tcm(s1 / 2, ACO_41, FCT_41, 0.022, 0.0191, EC_41) == pytest.approx(e_cr / 2, rel=1e-4)
     assert cs.eps_m_tcm(300.0, ACO_41, FCT_41, 0.022, 0.0191, EC_41) == pytest.approx(1.250539e-3, rel=1e-5)
+
+
+# ---------------------------------------------------------------- Q.5h5: controle pelo deslocamento generalizado
+def _padrao(m, linhas):
+    """Vetor de forças para P = 1 kN: cada (nós, fração, direção) recebe a fração repartida como `carga_distribuida`."""
+    m.cargas[:] = 0.0
+    for nos, frac, direcao in linhas:
+        m.carga_distribuida(nos, frac, direcao)
+    f = m.cargas.copy()
+    m.cargas[:] = 0.0
+    return f
+
+
+def test_compressao_uniaxial_por_carga_generalizada():
+    """Seção 4.3 de novo, agora com P incógnita e o deslocamento generalizado imposto: o patamar plástico do concreto
+    é a mesma qu = 10 000 kN/m × 1 m = 10 000 kN (a 1 %, como o controle de carga), sem colapso antes do fim."""
+    m = _parede_compressao()
+    m.cargas[:] = 0.0
+    f = _padrao(m, [(m.nos_na_reta(0, 2, 1, 2), -1.0, 1)])
+    r = cs.calcular(m, passos=20, fator_max=40.0, carga_generalizada=f, desloc_ref=0.0005)
+    assert r.reacao_max == pytest.approx(10000.0, rel=0.01)
+
+
+def test_carga_proporcional_em_dois_tirantes():
+    """Duas faixas soltas (0,4 m cada, vão de 0,4 m sem concreto entre elas), presas na base e puxadas no topo com a
+    MESMA fração de P (1/2 cada): a faixa A tem 1 Ø22 e a B, 2 Ø22. Com cargas proporcionais, A escoa primeiro e
+    limita P: Pu = 2·(a22·ftd) = 2·380,13·469,57 = 357,0 kN (à mão), não a soma das capacidades (535,5 kN), que seria
+    a carga com deslocamento igual nas duas placas. No pico, a tensão da barra de A é ftd e a de B, metade disso
+    (forças iguais em áreas na razão 1:2)."""
+    c = cs.Concreto(30.0, gama_c=1.5, alfa_cc=1.0, Ec=EC_41, fctm=FCT_41)
+    m = cs.Modelo(np.linspace(0, 1.2, 13), np.linspace(0, 2.0, 11), 0.2, c, cs.Aco(gama_s=1.15))
+    m.material[:, 0] = 1
+    m.material[:, -1] = 1
+    m.ativo[4:8, :] = False                                             # vão entre as faixas (x de 0,4 a 0,8)
+    a22 = math.pi * 0.011 ** 2
+    m.barras.append(cs.Barra((0.2, 0.0), (0.2, 2.0), a22, 0.022, 0.0191))
+    for x in (0.9, 1.1):
+        m.barras.append(cs.Barra((x, 0.0), (x, 2.0), a22, 0.022, 0.0191))
+    for x0, x1 in ((0.0, 0.4), (0.8, 1.2)):
+        for n in m.nos_na_reta(x0, 0, x1, 0):
+            m.fixos[2 * n + 1] = 0.0
+        m.fixos[2 * m.no_mais_proximo(x0, 0)] = 0.0
+    f = _padrao(m, [(m.nos_na_reta(0, 2.0, 0.4, 2.0), 0.5, 1), (m.nos_na_reta(0.8, 2.0, 1.2, 2.0), 0.5, 1)])
+    r = cs.calcular(m, passos=40, fator_max=40.0, carga_generalizada=f, desloc_ref=0.002)
+    ftd = 540 / 1.15
+    assert 2 * a22 * 1000 * ftd == pytest.approx(357.0, abs=0.1)
+    assert r.reacao_max == pytest.approx(2 * a22 * 1000 * ftd, rel=0.01)
+    assert r.sigma_barras[0] == pytest.approx(ftd, rel=0.01)
+    assert r.sigma_barras[1] == pytest.approx(ftd / 2, rel=0.02)

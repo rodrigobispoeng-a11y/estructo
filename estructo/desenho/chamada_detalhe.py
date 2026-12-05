@@ -419,11 +419,25 @@ def linha_de_ruptura(reg_mm, cruzamentos, k: float) -> list[tuple[float, float]]
     return pts
 
 
+def id_do_limite(doc) -> str:
+    """O id do objeto gerado do limite (o retângulo da região): o primeiro dos objetos do ampliado; "" fora dele."""
+    return str(next(iter((doc.aplicacao or {}).get("objetos") or []), "")) if e_ampliado(doc) else ""
+
+
+def contorno_de_interrupcao(doc, segmentos) -> list[tuple[float, float]]:
+    """A linha de interrupção do ampliado em m do documento (as coordenadas do editor): o mesmo contorno que a folha
+    desenha (`ruptura_no_dxf`), com zigue-zague onde o desenho do original (`segmentos`, mm do modelo) cruza o
+    limite. CD.3 (05/12/2026): o editor do ampliado mostra esta linha no lugar do retângulo reto."""
+    reg = tuple(v * 1000.0 for v in regiao(doc))
+    pts = linha_de_ruptura(reg, cruzamentos_do_limite(segmentos, reg), float(doc.escala))
+    return [(x / 1000.0, y / 1000.0) for x, y in pts]
+
+
 def ruptura_no_dxf(destino, doc, segmentos, criterios=None) -> None:
     """Troca o retângulo do limite (objeto gerado) pela linha de interrupção cinza médio com zigue-zague onde o
     desenho do original (`segmentos`, mm do modelo) atravessa o limite."""
     from estructo.desenho import dxf_documento as dx
-    ident = next(iter((doc.aplicacao or {}).get("objetos") or []), None)
+    ident = id_do_limite(doc) or None
     msp = destino.modelspace()
     for e in list(msp):
         x = dx._ler_xdata(e) if e.dxftype() in ("LWPOLYLINE", "POLYLINE") else None
@@ -431,8 +445,7 @@ def ruptura_no_dxf(destino, doc, segmentos, criterios=None) -> None:
             msp.delete_entity(e)
     if CAMADA_RUPTURA not in destino.layers:
         destino.layers.add(CAMADA_RUPTURA, color=COR_RUPTURA)
-    reg = tuple(v * 1000.0 for v in regiao(doc))
-    pts = linha_de_ruptura(reg, cruzamentos_do_limite(segmentos, reg), float(doc.escala))
+    pts = [(x * 1000.0, y * 1000.0) for x, y in contorno_de_interrupcao(doc, segmentos)]
     msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": CAMADA_RUPTURA, "color": COR_RUPTURA,
                                                     "linetype": "CONTINUOUS"})
 

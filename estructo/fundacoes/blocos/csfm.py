@@ -139,6 +139,59 @@ def rho_cr(fct: float, fy: float, n: float) -> float:
     return fct / (fy - (n - 1.0) * fct)
 
 
+DIST_GRUPO = 0.10                   # m, barras paralelas mais próximas que isto têm o mesmo espaçamento de fissuras
+                                    # (texto da Fig. 3.3: 100 mm é o limite padrão do livro)
+
+
+def phi_c_ef(phi: float, ft: float, fct: float) -> float:
+    """Eq. 3.4: diâmetro da maior área de concreto que a barra ativa à tração, Øc,eff = Ø·√(ft/fct)."""
+    return phi * math.sqrt(ft / fct)
+
+
+def rho_ef_linhas(cotas, phis, areas, limites: tuple[float, float], ft: float, fct: float, largura: float,
+                  n_largura=None, dist_grupo: float = DIST_GRUPO) -> list[float]:
+    """Q.5h5: ρef de linhas de barras paralelas numa seção (Fig. 3.3, passos i a iv), na direção normal às linhas:
+    (i) cada linha ativa uma faixa de altura Øc,eff (eq. 3.4) centrada nela; (ii) a vizinha corta a faixa no meio
+    do caminho (simetria das tensões entre barras); a face corta a faixa e, pela condição do cobrimento da
+    Fig. 3.3b, o outro lado fica com a mesma distância (a área além dela é desprezada: faixa de 2·c junto à face,
+    D-713); (iii) a área é a altura × a largura (`largura`, ou n·Øc,eff se `n_largura` der as barras na largura e
+    isso for menor); (iv) linhas a menos de `dist_grupo` formam um grupo que reparte a área total com Ø/ρef
+    constante (mesmo espaçamento de fissuras, eq. 3.2). Cotas em m, áreas em m² por linha; devolve ρef por linha."""
+    lo, hi = limites
+    ordem = sorted(range(len(cotas)), key=lambda k: cotas[k])
+    z = [cotas[k] for k in ordem]
+    alt, larg = {}, {}
+    for pos, k in enumerate(ordem):
+        r = phi_c_ef(phis[k], ft, fct) / 2
+        baixo = min(r, z[pos] - lo)
+        cima = min(r, hi - z[pos])
+        if pos > 0:
+            baixo = min(baixo, (z[pos] - z[pos - 1]) / 2)
+        if pos < len(z) - 1:
+            cima = min(cima, (z[pos + 1] - z[pos]) / 2)
+        if z[pos] - lo < r:                             # a face corta por baixo: o lado de cima fica com o cobrimento
+            cima = min(cima, z[pos] - lo)
+        if hi - z[pos] < r:
+            baixo = min(baixo, hi - z[pos])
+        alt[k] = max(baixo + cima, 0.0)
+        n = None if n_largura is None else n_largura[k]
+        larg[k] = largura if n is None else min(largura, n * 2 * r)
+    rho = [0.0] * len(cotas)
+    grupo = [ordem[0]] if ordem else []
+    for pos in range(1, len(ordem) + 1):
+        if pos < len(ordem) and z[pos] - z[pos - 1] <= dist_grupo + 1e-12:
+            grupo.append(ordem[pos])
+            continue
+        a_tot = sum(alt[k] * larg[k] for k in grupo)
+        soma = sum(areas[k] / phis[k] for k in grupo)
+        for k in grupo:
+            ak = a_tot * (areas[k] / phis[k]) / soma
+            rho[k] = areas[k] / ak if ak > 0 else float("inf")
+        if pos < len(ordem):
+            grupo = [ordem[pos]]
+    return rho
+
+
 def sr0(phi: float, fct: float, rho: float) -> float:
     """Eq. 3.2: sr0 = Ø·fct·(1 − ρef)/(2·τb0·ρef), τb0 = 2·fct. φ em m, resultado em m."""
     return phi * fct * (1.0 - rho) / (2.0 * 2.0 * fct * rho)
@@ -625,7 +678,9 @@ QUEDA_PASSOS = 4
 
 
 def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100, fator_max: float = 10.0,
-             precisao: float = 0.002, deslocamento: dict[int, float] | None = None) -> Resultado:
+             precisao: float = 0.002, deslocamento: dict[int, float] | None = None,
+             carga_generalizada: np.ndarray | None = None, desloc_ref: float = 0.0002,
+             placas_rigidas: list | None = None) -> Resultado:
     """Fator de carga último por controle de carga (3.6.7): sobe o fator em passos; um passo que não equilibra é
     dividido ao meio; para quando o passo fica menor que `precisao` (relativo ao último fator equilibrado). Cada passo
     é resolvido pelo método de Newton com a rigidez secante (3.6.5).
@@ -635,7 +690,18 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     reação × fator e a reação máxima (`reacao_max`, kN, soma das reações nos gl impostos, no sentido do deslocamento).
     Separa o colapso (a reação cai depois do pico) da falha de convergência do controle de carga. Para quando a reação
     cai abaixo de 85 % do pico por QUEDA_PASSOS passos seguidos sem voltar a subir (a queda da primeira fissuração se
-    recupera) ou o passo fica menor que `precisao`."""
+    recupera) ou o passo fica menor que `precisao`.
+
+    Q.5h5: com `carga_generalizada` (vetor de forças por gl para P = 1 kN, ex.: vários pilares com cargas
+    proporcionais), o controle é pelo deslocamento generalizado Δ = c·u, c = f/Σ|f| (média dos deslocamentos dos gl
+    carregados, pesada pela força, no sentido dela): a cada passo Δ = fator·`desloc_ref` e P é incógnita (sistema
+    orlado de Batoz e Dhatt, 1979: K·du₁ = r, K·v = f, dP = −c·du₁/c·v, du = du₁ + dP·v, com o vínculo sempre
+    satisfeito); a reação é P (kN, a carga total); para com a reação abaixo de 97 % do pico por QUEDA_PASSOS passos
+    seguidos descendo (o ramo descendente com a placa carregada por força é suave). `placas_rigidas` (lista de (gl
+    em z, coeficientes (1, x − xp, y − yp) por gl)): cada placa se move como plano rígido (3 incógnitas), e a carga
+    dela entra pelas resultantes (Tᵀ·f: N e momentos)."""
+    if carga_generalizada is not None and deslocamento:
+        raise ValueError("use deslocamento imposto ou carga generalizada, não os dois")
     elems, segs = _montar(m) if m.ndim == 2 else _montar_3d(m)
     ndof = m.ndim * m.n_nos
     c, aco = m.concreto, m.aco
@@ -689,6 +755,28 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     for g, v in impostos.items():
         u_imp[g] = v
     F = m.cargas
+    gen = carga_generalizada is not None
+    Tq = None
+    if gen:
+        fg = np.asarray(carga_generalizada, float)[livres]
+        cg = fg / np.abs(fg).sum()
+        if placas_rigidas:
+            # cada placa (gl em z dos nós do topo) se move como plano rígido, w = δ + a·(x − xp) + b·(y − yp), como
+            # o deslocamento imposto uniforme do caso de um pilar (que converge em um passo de Newton); u_livres = T·q
+            from scipy.sparse import csr_matrix as _csr
+            pos = {int(g_): k for k, g_ in enumerate(livres)}
+            escravos = {}
+            for k, (gls, coefs) in enumerate(placas_rigidas):
+                for g_, c_ in zip(gls, np.asarray(coefs, float)):
+                    if int(g_) in pos:
+                        escravos[pos[int(g_)]] = (k, c_)
+            outros = [k for k in range(len(livres)) if k not in escravos]
+            base = len(outros)
+            li, co, va = list(outros), list(range(base)), [1.0] * base
+            for k_l, (k, c_) in escravos.items():
+                for j in range(3):
+                    li.append(k_l); co.append(base + 3 * k + j); va.append(float(c_[j]))
+            Tq = _csr((va, (li, co)), shape=(len(livres), base + 3 * len(placas_rigidas)))
     # padrão da matriz montado uma vez: a rigidez de cada ponto de Gauss soma no seu elemento e cada termo cai na
     # posição fixa do CSR (np.bincount), sem reordenar a matriz a cada iteração
     gle = glc[::npg]                                    # gl por elemento de concreto
@@ -758,7 +846,55 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
                 return None, kmin
         return None, kmin
 
+    def equilibrar_gen(lam, u0, P0):
+        """Newton orlado: P incógnita e c·u = lam·desloc_ref em todas as iterações (o preditor já leva o vínculo)."""
+        u, P = u0.copy(), P0
+        u[fixos] = u_fix[fixos]
+        K, fint, kmin = estado(u)
+        alvo = lam * desloc_ref
+        red = (lambda x: x) if Tq is None else (lambda x: Tq.T @ x)     # para o espaço q (placas rígidas)
+        fq, cq = red(fg), red(cg)
+        for it in range(max_iter + 1):
+            r = red(P * fg + lam * F[livres] - fint[livres])
+            g = cg @ u[livres] - alvo
+            nr = np.linalg.norm(r)
+            if it > 0 and nr <= tol * max(np.linalg.norm(P * fq), 1e-9) and abs(g) <= tol * max(alvo, 1e-12):
+                return u, P, kmin
+            if it == max_iter:
+                return None, P, kmin
+            # uma fatoração para os dois lados direitos
+            Kl = K[livres][:, livres]
+            if Tq is not None:
+                Kl = Tq.T @ Kl @ Tq
+            sol = spsolve(Kl.tocsc(), np.column_stack([r, fq]))
+            du1, v = sol[:, 0], sol[:, 1]
+            cv = cq @ v
+            if not (np.all(np.isfinite(du1)) and np.all(np.isfinite(v))) or abs(cv) < 1e-300:
+                return None, P, kmin
+            dP = (-g - cq @ du1) / cv
+            du = du1 + dP * v
+            if Tq is not None:
+                du = Tq @ du
+            alfa = 1.0
+            for _ in range(9):
+                ut = u.copy()
+                ut[livres] += alfa * du
+                Pt = P + alfa * dP
+                Kt, ft, kt = estado(ut)
+                # o vínculo é linear: com alfa < 1 ele fica de fora por (1 − alfa)·g, corrigido na iteração seguinte
+                nt = np.linalg.norm(red(Pt * fg + lam * F[livres] - ft[livres]))
+                if nt < nr or it == 0:
+                    break
+                alfa /= 2
+            else:
+                return None, P, kmin
+            u, P, K, fint, kmin = ut, Pt, Kt, ft, kt
+            if np.max(np.abs(u)) > 1.0:
+                return None, P, kmin
+        return None, P, kmin
+
     u = np.zeros(ndof)
+    P = 0.0
     lam, dlam = 0.0, fator_max / passos
     hist = []
     curva = []
@@ -766,25 +902,33 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     pico, u_pico, lam_pico = 0.0, u, 0.0
     abaixo = 0                                          # passos seguidos abaixo de 85 % do pico
     while dlam > precisao * max(lam, dlam) and lam < fator_max - 1e-12:
-        tent, kmin = equilibrar(min(lam + dlam, fator_max), u)
+        if gen:
+            tent, Pt, kmin = equilibrar_gen(min(lam + dlam, fator_max), u, P)
+        else:
+            tent, kmin = equilibrar(min(lam + dlam, fator_max), u)
         if tent is None:
             dlam /= 2
             continue
         lam = min(lam + dlam, fator_max)
         u, kfin = tent, kmin
         hist.append(lam)
-        if len(gl_imp):
-            reac = float((sinal * estado(u)[1][gl_imp]).sum())
+        if gen:
+            P = Pt
+        if len(gl_imp) or gen:
+            reac = P if gen else float((sinal * estado(u)[1][gl_imp]).sum())
             curva.append((lam, reac))
             if reac > pico:
                 pico, u_pico, lam_pico = reac, u, lam
             # conta só a queda que não se recupera: na fissuração a reação cai e volta a subir (com pouca armadura, a
             # queda do primeiro passo elástico passa de 15 % por vários passos); no colapso ela só desce
             subindo = len(curva) > 1 and reac > curva[-2][1]
-            abaixo = abaixo + 1 if reac < 0.85 * pico and not subindo else 0
+            # carga generalizada (placa com força, não com deslocamento): o ramo descendente é suave (cai 1 % por
+            # passo); a queda que conta é abaixo de 97 % do pico, sempre descendo (Q.5h5)
+            queda = 0.97 if gen else 0.85
+            abaixo = abaixo + 1 if reac < queda * pico and not subindo else 0
             if abaixo >= QUEDA_PASSOS:
                 break
-    if len(gl_imp):
+    if len(gl_imp) or gen:
         u = u_pico                                      # u, fator e tensões do pico; curva e hist até a parada
     sig_b = []
     for bar in m.barras:
@@ -795,7 +939,7 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         else:
             sig_b.append(0.0)
     motivo = "" if lam < fator_max - 1e-12 else "fator máximo atingido sem colapso"
-    if len(gl_imp):
+    if len(gl_imp) or gen:
         motivo = ("pico da reação" if abaixo >= QUEDA_PASSOS else
                   motivo or "passo menor que a precisão sem queda da reação (falha de convergência)")
         lam = lam_pico

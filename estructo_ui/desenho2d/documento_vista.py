@@ -555,8 +555,19 @@ class VistaDocumento(VistaDesenho2D):
         self.redesenhar()
 
     def _oculto(self, o) -> bool:
+        if self._limite_trocado(o):
+            return True
         f = getattr(self, "_filtro_oculto", None)
         return bool(f is not None and f(o))
+
+    def _limite_trocado(self, o) -> bool:
+        """CD.3 (05/12/2026): no editor do ampliado com o original no projeto, o retângulo reto do limite sai e a
+        linha de interrupção (`_fundo_do_ampliado`) fica no lugar dele, como na folha."""
+        from estructo.desenho import chamada_detalhe as ch
+        ed = self.edificio_perspectiva
+        if ed is None or not ch.e_ampliado(self.doc) or o.id != ch.id_do_limite(self.doc):
+            return False
+        return any(d.id == ch.origem_id(self.doc) for d in ed.documentos)
 
     def mostrar_sobreposicao(self, nome: str, sobreposicao) -> None:
         """Desenha por cima do documento as linhas e os textos de `sobreposicao` (`lajes.visualizar.Sobreposicao`;
@@ -652,17 +663,19 @@ class VistaDocumento(VistaDesenho2D):
             self._itens_imagem.append(item)
 
     OPACIDADE_FUNDO_AMPLIADO = 0.55     # o traçado do original no editor do ampliado: visível, mas atrás
+    ESPESSURA_INTERRUPCAO_PX = 1.4      # a linha de interrupção no editor (cosmética, como as sobreposições)
 
     def _fundo_do_ampliado(self) -> None:
         """Chamada de detalhe (04/12/2026): no editor do detalhe ampliado, o traçado vivo do original recortado na
         região fica no fundo, nas cores do CAD e esmaecido, sem seleção; os traços dele dão snap (`_snaps_do_fundo`),
         para cotar e chamar os elementos do original. As anotações do ampliado ficam por cima."""
         from estructo.desenho import chamada_detalhe as ch
-        for item in getattr(self, "_itens_fundo", []):
-            if item.scene() is self.cena:
+        for item in getattr(self, "_itens_fundo", []) + [getattr(self, "_item_interrupcao", None)]:
+            if item is not None and item.scene() is self.cena:
                 self.cena.removeItem(item)
         self._itens_fundo = []
         self._snaps_do_fundo = []
+        self._item_interrupcao = None
         ed = self.edificio_perspectiva
         if ed is None or not ch.e_ampliado(self.doc):
             return
@@ -670,6 +683,34 @@ class VistaDocumento(VistaDesenho2D):
         if original is None:
             return
         criterios = getattr(self, "criterios", None)
+        segmentos = []
+        self._desenhar_fundo_do_ampliado(ch, original, criterios, segmentos)
+        # CD.3: a linha de interrupção no lugar do retângulo do limite (sem o recorte, o contorno sem zigue-zague)
+        self._interrupcao_do_ampliado(ch, segmentos)
+
+    def _interrupcao_do_ampliado(self, ch, segmentos) -> None:
+        """A linha de interrupção do ampliado (`chamada_detalhe.contorno_de_interrupcao`, a mesma da folha): cinza
+        médio (ACI 8), opaca, acima do fundo e abaixo das anotações, sem seleção nem snap. Some com o nível do limite."""
+        from ezdxf.colors import aci2rgb
+        if ch.NIVEL_LIMITE not in self._niveis()[0]:
+            return
+        pts = ch.contorno_de_interrupcao(self.doc, segmentos)
+        caminho = QPainterPath()
+        caminho.moveTo(*pts[0])
+        for q in pts[1:]:
+            caminho.lineTo(*q)
+        caminho.closeSubpath()
+        item = QGraphicsPathItem(caminho)
+        caneta = QPen(QColor(*aci2rgb(ch.COR_RUPTURA)), self.ESPESSURA_INTERRUPCAO_PX)
+        caneta.setCosmetic(True)
+        item.setPen(caneta)
+        item.setZValue(-999.0)
+        item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.cena.addItem(item)
+        self._item_interrupcao = item
+
+    def _desenhar_fundo_do_ampliado(self, ch, original, criterios, segmentos) -> None:
+        """O traçado do original recortado, no fundo; `segmentos` recebe os traços dele (mm do modelo)."""
         try:
             import ezdxf
             from ezdxf.addons.drawing import Frontend, RenderContext
@@ -679,8 +720,8 @@ class VistaDocumento(VistaDesenho2D):
 
             from estructo_ui.folha.desenho_vista import _fundo
             dxf = ezdxf.new("R2018", setup=True)
-            ch.recorte_no_dxf(dxf, original, ch.regiao(self.doc), self.doc.escala / float(original.escala), criterios,
-                              k=float(self.doc.escala))
+            segmentos += ch.recorte_no_dxf(dxf, original, ch.regiao(self.doc), self.doc.escala / float(original.escala),
+                                           criterios, k=float(self.doc.escala))
             temporaria = QGraphicsScene()
             Frontend(RenderContext(dxf), _fundo(None)(temporaria),
                      config=Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
@@ -974,6 +1015,7 @@ class VistaDocumento(VistaDesenho2D):
             self.comandoRecusado.emit(re.sub(r"objeto [0-9a-f]{6,}: ", "", str(erro)))
             return False
         if feito:
+            dif = self.historico.desfazer_pilha[-1]       # CD.4: com as tags vivas que o histórico acrescentou
             tocados = _ids_da_diferenca(dif)
             criados = [e.id for e in dif.criados]
             if criados:

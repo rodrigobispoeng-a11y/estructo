@@ -1750,8 +1750,10 @@ Dúvidas D-200 a D-219.
     (qualquer forma, centrado ou não), botão «Calcular CSFM 2D», As necessária e λu com a As do B1 e do B3 (30/11)
   - [x] Q.5h4 CSFM 3D: núcleo H8 (fissuras rotacionais em 3D, barras no espaço, D-711) e o bloco inteiro
     (`csfm_bloco.modelo_3d`, qualquer número de estacas verticais, um pilar de qualquer forma), com a busca da As (30/11)
-  - [ ] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
-    proporcional), ρef automático pela Fig. 3.3 (a comparação com ensaios passou para o Q.5h6)
+  - [x] Q.5h5 linha do CSFM 3D no quadro de armaduras (cálculo em segundo plano, minutos), vários pilares (carga
+    proporcional), ρef automático pela Fig. 3.3 (a comparação com ensaios passou para o Q.5h6) (05/12: controle pelo
+    deslocamento generalizado com P incógnita, momentos na placa do pilar, botão «Calcular CSFM 3D» com andamento,
+    `csfm.rho_ef_linhas` e D-713)
   - [ ] Q.5h6 conferência do CSFM contra ensaios de blocos de 2 e 4 estacas (Delalibera 2006, Mautoni, Blévot e Frémy
     1967; Miguel 2000 é de 3 estacas: entra se o 3D ganhar 3 estacas), materiais medidos e sem coeficientes
     - [x] Q.5h6a roteiro (`csfm_ensaios.py`, `tools/csfm_ensaios.py`) e parada do controle por deslocamento que não toma
@@ -2814,8 +2816,13 @@ antes/depois para o ok visual.
 - [x] CD.2b Tag inteligente comum a todos os editores (pedido de 05/12/2026 03h08 UTC): no modelador (aba Desenho ›
   Chamadas, pilar/viga/laje do pavimento) e na vista 3D (a tag do sólido sugere a descrição do elemento); viga e laje
   com a dimensão na 2ª linha (03h09)
-- [ ] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto)
-- [ ] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável)
+- [x] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto): o editor troca o
+  retângulo do limite pela mesma linha da folha (`chamada_detalhe.contorno_de_interrupcao`), cinza médio, sem seleção;
+  some com o nível do limite; sem o original no projeto volta o retângulo (05/12/2026)
+- [x] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável):
+  vínculo na anotação (`DesenhoPlanta.vinculo`), o histórico troca o texto na mesma diferença (desfazer junto), a
+  quebra do engenheiro fica, editar as palavras solta; vale no editor, no ampliado, na «Tag do ferro» e no modelador
+  (05/12/2026)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

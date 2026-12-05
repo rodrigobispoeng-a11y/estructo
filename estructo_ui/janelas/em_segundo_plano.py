@@ -9,7 +9,7 @@ levanta a exceção do cálculo.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEventLoop, Qt, QThread
+from PySide6.QtCore import QEventLoop, QObject, Qt, QThread, Signal
 from PySide6.QtWidgets import QProgressDialog, QWidget
 
 from estructo_ui import coleta_lixo
@@ -20,6 +20,11 @@ PILHA = 64 * 1024 * 1024
 # quantos trabalhos estão rodando agora (04/12/2026): o salvamento automático e a cópia de recuperação esperam, mesmo
 # nos primeiros instantes em que a janela de andamento ainda não apareceu
 em_curso = 0
+
+
+class _Ponte(QObject):
+    """Leva o aviso do cálculo (outra linha) até a janela de andamento (linha da interface), por sinal enfileirado."""
+    aviso = Signal(int, int, str)
 
 
 class _Linha(QThread):
@@ -39,9 +44,11 @@ class _Linha(QThread):
             self.erro = erro
 
 
-def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calculando"):
+def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calculando", com_aviso: bool = False):
     """`funcao()` numa linha própria; devolve o que ela devolver ou levanta o que ela levantar. `titulo`: o da janela
-    de andamento (04/12/2026: «Salvar projeto», «Exportar IFC»...)."""
+    de andamento (04/12/2026: «Salvar projeto», «Exportar IFC»...). Com `com_aviso` (Q.5h5, cálculos de minutos), a
+    função é chamada como `funcao(aviso)`, e `aviso(feitos, total, texto)` atualiza o texto e a barra da janela
+    (total 0: barra indeterminada)."""
     # a coleta de lixo do Python roda na linha que aloca: na outra linha ela destruiria janelas e objetos do Qt já
     # soltos (o Qt só os destrói na linha da interface) e o programa cai (queda achada nos testes, 27/11/2026). Coleta
     # aqui antes, fica parada durante o cálculo e volta depois, de novo nesta linha (`estructo_ui.coleta_lixo`; no
@@ -50,15 +57,28 @@ def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calc
     em_curso += 1
     try:
         with coleta_lixo.sem_coleta_automatica():
-            return _executar(funcao, texto, pai, titulo)
+            return _executar(funcao, texto, pai, titulo, com_aviso)
     finally:
         em_curso -= 1
 
 
-def _executar(funcao, texto, pai, titulo="Calculando"):
+def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False):
+    janela = QProgressDialog(texto, "", 0, 0, pai)
+    ponte = None
+    if com_aviso:
+        ponte = _Ponte()
+
+        def mostrar(feitos, total, txt):
+            janela.setMaximum(max(total, 0))
+            janela.setValue(min(feitos, total) if total > 0 else 0)
+            if txt:
+                janela.setLabelText(txt)
+        ponte.aviso.connect(mostrar, Qt.ConnectionType.QueuedConnection)
+        f0 = funcao
+        funcao = lambda: f0(lambda feitos=0, total=0, texto="": ponte.aviso.emit(int(feitos or 0), int(total or 0),
+                                                                                    str(texto or "")))
     linha = _Linha(funcao)
     laco = QEventLoop()
-    janela = QProgressDialog(texto, "", 0, 0, pai)
     janela.setObjectName("andamentoSegundoPlano")
     janela.setWindowTitle(titulo)
     janela.setCancelButton(None)                   # o cálculo é curto e não tem ponto de parada
@@ -70,6 +90,8 @@ def _executar(funcao, texto, pai, titulo="Calculando"):
         janela.setValue(0)                         # arma o atraso de `minimumDuration`
         laco.exec()
     linha.wait()
+    if ponte is not None:
+        ponte.aviso.disconnect()                   # avisos ainda na fila não chegam à janela que vai ser destruída
     janela.reset()
     janela.close()
     janela.deleteLater()

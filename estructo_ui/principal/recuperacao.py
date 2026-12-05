@@ -108,6 +108,8 @@ class RecuperacaoMixin:
         """A janela «Recuperar trabalho». `aceitar(janela) -> bool` substitui o exec (testes). Devolve a escolha."""
         from estructo_ui.janelas.recuperacao import JanelaRecuperacao
         pasta = str(self.registro_falhas.pasta) if self.registro_falhas is not None else ""
+        from estructo_ui.splash import fechar_telas_de_carregamento
+        fechar_telas_de_carregamento()       # a tela de carregamento fica por cima de tudo: sai antes da janela
         janela = JanelaRecuperacao(self.copias_de_recuperacao(), interrompida, pasta, self)
         self.janela_recuperacao = janela
         ok = aceitar(janela) if aceitar is not None else bool(janela.exec())

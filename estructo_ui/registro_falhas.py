@@ -30,6 +30,37 @@ from typing import Callable
 DIAS_GUARDADOS = 30
 MARCADOR = "sessao-aberta.json"
 NATIVAS = "falhas-nativas.log"
+SAIDA = "saida-do-programa.log"
+_SUBSTITUTAS: dict[str, object] = {}
+
+
+def garantir_saidas(destino: str | os.PathLike | None = None) -> list[str]:
+    """Dá um destino ao `sys.stdout` e ao `sys.stderr` quando valem None (o atalho abre pelo `pythonw.exe`, sem
+    console). Queda de 01/12/2026: o import do Dr.Jit (render Mitsuba) escreve um aviso ao carregar e, sem saída,
+    derruba o processo (Fatal Python error: Aborted) ao clicar em «Renderizar». Sem `destino`, vai para o nulo; com
+    ele, as saídas que esta função já trocou passam para o arquivo (os avisos ficam no registro). Devolve os nomes
+    das saídas trocadas agora."""
+    trocadas = []
+    for nome in ("stdout", "stderr"):
+        atual = getattr(sys, nome)
+        if atual is not None and _SUBSTITUTAS.get(nome) is not atual:
+            continue
+        try:
+            novo = open(destino if destino is not None else os.devnull, "a", encoding="utf-8",   # noqa: SIM115
+                        buffering=1, errors="replace")
+        except OSError:
+            if atual is not None:
+                continue
+            novo = open(os.devnull, "w", encoding="utf-8")   # noqa: SIM115 (fica aberto)
+        setattr(sys, nome, novo)
+        _SUBSTITUTAS[nome] = novo
+        trocadas.append(nome)
+        if atual is not None and atual is not novo:
+            try:
+                atual.close()
+            except OSError:
+                pass
+    return trocadas
 
 
 def pasta_padrao() -> Path:
@@ -181,6 +212,7 @@ class RegistroDeFalhas:
                                 f"processo {os.getpid()})\n")
             self._nativas.flush()
             faulthandler.enable(self._nativas, all_threads=True)
+            garantir_saidas(self.pasta / SAIDA)
         except OSError:
             self._nativas = None
         self._antigos = (sys.excepthook, threading.excepthook)

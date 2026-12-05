@@ -355,6 +355,25 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     x = 17,5, de ponta a ponta) e elas levam só 20 % da carga de G e 54 % do PP: 22 kN de G a menos no piso. Feito em
     30/11/2026 (D-1077, «Copiar o TQS por critério»): dentro do critério de validação `grelha_carga_capitel_tqs`, só
     G e Q. G (TQS / agora): P2 17,3/17,8; P3 14,3/14,8; P4 16,2/17,6; P7 75,4/73,2; P9 70,9/68,1; P10 19,9/20,0
+  - [x] K.3d5k V3 sobre o pilar-parede P6 com cortante no apoio de 6–7 kN contra 43–44 kN do TQS (R4e). Feito em
+    30/11/2026 (D-1078): trecho rígido da viga dentro do pilar até a face menos 0,3·h (NBR 6118, 14.6.2.1), como as
+    barras de seção 1 do .GRE (4,15–5,85 m); critério `grelha_trecho_rigido_vigas` (0 no padrão até a K.3d5k2).
+    G no apoio da V3 (G7 do P6) 9,7 → 15,1 kN (TQS 18,5); molas G11 da parede 12,7 → 9,2 kN (TQS 4,6)
+    - [x] K.3d5k2a a punção desconta o cortante da viga que chega pelo elo rígido do apoio (30/11/2026)
+    - [x] K.3d5k2 ligar `grelha_trecho_rigido_vigas` por padrão. Feito em 30/11/2026 (D-1078): o diagrama da viga fica
+      sem estações dentro do trecho rígido (o TQS mede o vão entre as pontas, DEPEV); a comparação com o TQS lê o vão e
+      a reação entre as pontas (antes, Vk no eixo do pilar interpolado no buraco: 6–12 kN × 36–44). V3 do Piso 2:
+      negativo no P6 2 ø12,5 (TQS SRAS 2 ø12,5), positivo 2 ø10 (TQS 2 ø10)
+  - [x] K.3d5l linha de borda da nervurada sobre a face do P6 (x = 0,10): apoios G11 a mais nos cantos da parede
+    (y = 4,0 e 6,0; o TQS põe a linha de borda em x = 0,111 e não tem esses apoios); sem eles o G7 do P6 vai a 17,8 kN
+    (TQS 18,5). Junto com a faixa de borda única do TQS (`grelha_nervurada_faixa_borda`, #881, D-1058): a posição das
+    nervuras para o detalhamento tem de sair das fôrmas, não da grelha. Resolvida pela K.3d5m2 (30/11/2026, sem código
+    novo): com a faixa de borda a linha fica em x = 0,13 (TQS 0,111) e os apoios dos cantos somem. G do P6 (kN, TQS /
+    Estructo, com os critérios da R4): G7 18,5 / 19,1; G11 em y = 4,4, 5,0 e 5,6: 1,38 / 1,29, 1,86 / 1,93, 1,39 / 1,36
+  - [x] K.3d5m o detalhamento da nervurada põe as barras nos eixos das nervuras das fôrmas: as linhas da grelha entre
+    a face e a nervura de fora (faixa de borda da D-1058) vão para a nervura de borda. Feito em 30/11/2026 (D-1079)
+  - [x] K.3d5m2 ligar `grelha_nervurada_faixa_borda` por padrão: os 14 testes escritos para as linhas no intereixo
+    ficam com o critério 0, sem mudar oráculo. Feito em 30/11/2026 (D-1079)
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)
@@ -536,6 +555,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     próprio; vigota vizinha com a T do intereixo; `--blocos-trelicada` com a arrumação do gerador da ponte. Piso 3:
     malha da treliçada igual à do TQS; carga nos nós de pilar 0,70 (G); M+ 0,96; flecha 0,89/0,91. Restam as barras
     transversais de borda e a linha de borda da nervurada
+  - [x] S.5d5 Bordas pelas sondas S5d-borda do TQS (D-1058): treliçada com a transversal de borda na sobra ao longo
+    da vigota (altura = espessura − 0,03, hipótese; carga da largura dela) e f da faixa de borda revisto para 0,4
+    (D-1057); nervurada com a faixa de borda numa linha só (b = w), atrás do critério `grelha_nervurada_faixa_borda`
+    (padrão 0 até o detalhamento da nervurada deixar de usar as linhas da grelha como nervuras)
 - [x] S.6 Desaprumo e γz (pedido do coordenador e da frente de pilares de 13/11/2026; preparo do G09): desaprumo como
   ação horizontal carga a carga (θa da 11.3.3.4.1, um caso por direção, conjunto ELU_horizontal), γz por combinação
   (15.5.3, não aplicável com diagnóstico), esforços dos pilares com a 2ª ordem global (1 em nós fixos, 0,95·γz até 1,3,
@@ -640,11 +663,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     Fa = q·Ca·Ae, excentricidade da 6.1.4) e vento e desaprumo como casos do pórtico (`analitico/vento.py`: cargas
     nodais nos topos dos lances de pilar de cada piso, resultante no centro da fachada ± e, 8 casos ±e, tipo vento nas
     combinações, γz com vento); critério `analise_acoes_horizontais` desligado até a comparação (D-366, D-367, D-368)
-  - [ ] S.11b Comparar com o TQS V22 no Mod-Padrão (PORALF.LST: CHor, M1, M2, γz, FAVt por caso e combinação; forças
+  - [x] S.11b Comparar com o TQS V22 no Mod-Padrão (PORALF.LST: CHor, M1, M2, γz, FAVt por caso e combinação; forças
     do FOR0001.POR), registrar as diferenças (edição 1988 × 2023, S2 abaixo de 5 m) e ligar o critério com o ok do
     Eng. Rodrigo
     (28/11: forças batem com o Mod-Padrão atual, 0,6 % no momento de tombamento; rigidez 1,8× pela ligação viga–pilar,
-    D-188, e o Eng. Rodrigo decidiu não mudar ainda; critério segue desligado)
+    D-188, e o Eng. Rodrigo decidiu não mudar ainda; critério segue desligado; 30/11: cargas verticais por piso contra o TQS V26, PP 0,90, G 0,99, Q 0,96,
+    D-1059: falta a escada no modelo, a Cobertura tem cubetas a mais e o TQS dobra a carga do reservatório; 30/11 21h30: com a escada
+    e as cubetas, cargas 1,00; γz dentro de 0,01 do TQS com as bases das fachadas
+    como no .POR, D-1090; aceite do Eng. Rodrigo em 30/11/2026, com o S.11h)
   - [x] S.11c Parâmetro α (15.5.2) e relatório de estabilidade global por caso e combinação (como o PORALF: CTot, M1,
     M2, γz, FAVt, α), com a árvore de explicação (PLANEJAMENTO 6.5); oráculo IBRACON 12.7.5 e 12.7.6
     - [x] S.11c1 α e relatório por caso de vento no domínio (`analitico/estabilidade.py`: ΔB da barra unitária, (EI)eq,
@@ -674,6 +700,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.11f Vento e desaprumo LIGADOS no padrão (`analise_acoes_horizontais` = 1, D-368, ok do Eng. Rodrigo em
       29/11/2026); característica das fundações soma os conjuntos do Modelo IV (D-374)
     - [x] S.11g Ligação viga–pilar com a rigidez da torção da ligação do TQS (`portico_p1_fator_torcao` = 1,4, D-188)
+    - [x] S.11h Mola de giro na base do pilar no pórtico (RX e RY; critério `portico_mola_base_rotacao`, padrão 0 =
+      restrito como o TQS, e `Pilar.mola_base_rotacao`), pedida pelo Eng. Rodrigo no aceite do S.11b (30/11/2026)
     - [x] S.11e3 Comparação do RM2M1 do P-Δ com o PORALF (R2 e ESBELTO-15 da ponte, vento ligado, D-188): RM2M1 dentro
       da faixa do TQS nas duas direções; a definição da D-372 fica confirmada pela paridade; D-373 já respondida
     - [x] S.11e3c Esforços do P-Δ na base contra o TQS com a D-188 (R2 da ponte): γz a cerca de 1 % e amplificação do
@@ -2755,6 +2783,32 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
   `estructo/modelo/biblioteca_materiais.py`)
 - [x] IU.10b Prévia da planta do pavimento na janela principal como a planta do modelador (zoom e arrasto), não
   imagem estática (pedido de 29/11/2026)
+
+### IU.F Interface fluida (pedido do Eng. Rodrigo, 04/12/2026: «a interface do Estructo deve ser extremamente fluida»; tudo que demora mostra andamento)
+
+Regra: otimização só com resultado igual à main (teste contra a conta original); o que muda o desenho vai com captura
+antes/depois para o ok visual.
+
+- [x] IU.F1 Folha de fôrmas: zoom e arraste fluidos. A linha de nível pontilhada do corte esquemático virava ~29 mil
+  traços (293 mil itens na folha, 2 s por passo de zoom, 23 s para abrir): escala do tipo de linha levada a mm e os
+  traços de uma linha num caminho só do Qt; triangulação das lajes com furos sem testar os pares mais longos (abrir o
+  projeto)
+- [ ] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
+  Perspectivas, emissão), com teste que barra comando lento sem andamento
+- [ ] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
+  tirar da linha da interface o que passar de 100 ms
+- [ ] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+
+### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
+
+- [x] CD.1 Chamada de detalhe na folha: dois cliques (botão «Chamada de detalhe» ou menu da vista) marcam a região da
+  planta de fôrmas ou do detalhe de armadura; o ampliado (2× por critério `ampliacao_chamada`, escala usual) entra na
+  mesma folha no lugar livre mais perto, vinculado ao original (recorte vivo por XCLIP, textos com a altura impressa
+  do original, D-1100); marca na planta no padrão do escritório (retângulo, linha de chamada com seta, hexágono com a
+  letra e o número da folha do detalhe) e título «DET. A - [DESCRIÇÃO]» com círculo letra/folha e «1:N»; descrição
+  pedida ao criar e editável pelo menu; editor do ampliado mostra o original ao fundo com snap
+- [ ] CD.2 Tag inteligente no editor do ampliado: clicar num pilar, viga, laje ou ferro e inserir a descrição dele
+  (como a tag do Detalhe BIM da vista 3D)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 

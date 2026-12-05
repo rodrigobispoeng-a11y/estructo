@@ -102,6 +102,15 @@ LARGURA_ARESTA_PRESELECAO = 2.5
 # desenhado por cima de tudo (aparece através dos elementos da frente)
 COR_SELECAO_FACE = (0.93, 0.83, 0.52)
 COR_SELECAO_CONTORNO = (0.992, 0.796, 0.078)
+# estilo «Detalhe BIM» (Eng. Rodrigo, 30/11/2026: «qualidade e nitidez da imagem (cores vivas), poder diferenciar
+# elementos com transparência e sem transparência e a sombra com ângulo realista», nas imagens de BIM que ele mandou).
+# Estilo à parte, ligado e desligado pela janela; o padrão (Trimble) não muda.
+FUNDO_BIM = ((1.0, 1.0, 1.0), (0.89, 0.90, 0.92))     # (pé, topo): branco embaixo, cinza-claro frio em cima
+LUZ_SOL_BIM = 0.80                                     # intensidade do sol (direcional, preso ao mundo)
+LUZ_CABECA_BIM = 0.42                                  # preenchimento da câmera: o lado na sombra não fica preto
+AMBIENTE_METAL_BIM, DIFUSA_METAL_BIM, BRILHO_METAL_BIM, POTENCIA_METAL_BIM = 0.28, 0.88, 0.45, 60.0
+COR_ARESTA_CONCRETO_BIM = (0.30, 0.33, 0.37)           # contorno nítido do concreto translúcido
+LARGURA_ARESTA_BIM = 1.2
 LARGURA_SELECAO_CONTORNO = 3.0
 # o contorno do Trimble é macio (perfil de tm-62 sobre o fundo: 237 → 255/241/234 → 253/242/162 → núcleo ~225/205/95,
 # ~5 px no total) e com as quinas arredondadas: um brilho amarelo-claro mais largo por baixo e um ponto redondo em
@@ -250,6 +259,9 @@ class RendererVTK:
         self.ren_sobre = None                    # G.2: camada por cima da cena (silhueta da seleção)
         self._contorno_selecao = None
         self._brilho_selecao = None
+        self.detalhe_bim = False                 # estilo «Detalhe BIM» (30/11/2026): cores vivas e sombra no chão
+        self.fundo_bim = ((1.0, 1.0, 1.0), None)  # 01/12/2026: branco liso por padrão; o painel Detalhe BIM troca
+        self._atores_sombra: list = []
         self.definir_aparencia_trimble(True)
 
     # --- aparência do Trimble Connect (thread «Visualizador 3D», 27/11/2026) ---------------------------------------
@@ -334,6 +346,64 @@ class RendererVTK:
         for lote in self.lotes.values():
             lote.sujo = True
 
+    def definir_detalhe_bim(self, ligado: bool, sol=None) -> None:
+        """Estilo «Detalhe BIM»: fundo branco com o topo cinza-claro, sol direcional preso ao mundo (o mesmo da sombra
+        no chão) com preenchimento da câmera, aço em cor viva e o concreto com contorno nítido. Desligado, volta à luz
+        de estúdio da vista realista (ou à luz única) e ao fundo do estilo: nada do estilo atual muda."""
+        from vtkmodules.vtkRenderingCore import vtkLight
+        self.detalhe_bim = ligado
+        if not ligado:
+            self.definir_sombra(())
+            self.definir_realista(self.realista)
+            self._aplicar_fundo()
+            return
+        from estructo.geometria.sombra import direcao_sol
+        s = direcao_sol() if sol is None else np.asarray(sol, dtype=np.float64)
+        self.ren.RemoveAllLights()
+        luz = vtkLight()
+        luz.SetLightTypeToSceneLight()
+        luz.SetPositional(False)
+        luz.SetPosition(*(float(c) for c in s))
+        luz.SetFocalPoint(0.0, 0.0, 0.0)
+        luz.SetIntensity(LUZ_SOL_BIM)
+        self.ren.AddLight(luz)
+        cabeca = vtkLight()
+        cabeca.SetLightTypeToHeadlight()
+        cabeca.SetIntensity(LUZ_CABECA_BIM)
+        self.ren.AddLight(cabeca)
+        self.ren.UseFXAAOff()
+        self._aplicar_fundo()
+        for lote in self._todos_os_lotes():
+            lote.sujo = True
+        self._transparente_sujo = True
+
+    def definir_sombra(self, camadas) -> None:
+        """Sombra no chão: `camadas` = [(vértices N×3, triângulos M×3, cor)] já projetados (estructo.geometria.sombra),
+        desenhados sem luz e na ordem dada (a primeira por baixo). Opacos, para a sombra sobreposta não escurecer
+        duas vezes; fora da escolha pelo clique."""
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        for ator in self._atores_sombra:
+            self.ren.RemoveActor(ator)
+        self._atores_sombra = []
+        for k, (v, t, cor) in enumerate(camadas):
+            v = np.asarray(v, dtype=np.float64)
+            t = np.asarray(t, dtype=np.int64)
+            if not len(v) or not len(t):
+                continue
+            v = v.copy()
+            v[:, 2] -= 1e-4 * (len(camadas) - k)       # a de cima um pouco mais alta (sem briga de profundidade)
+            m = vtkPolyDataMapper()
+            m.SetInputData(_poly(v, t, "polys"))
+            m.ScalarVisibilityOff()
+            ator = vtkActor()
+            ator.SetMapper(m)
+            ator.PickableOff()
+            pr = ator.GetProperty()
+            pr.LightingOff()
+            pr.SetColor(*cor)
+            self.ren.AddActor(ator)
+            self._atores_sombra.append(ator)
+
     def _acabamento(self, lote: Lote, solido, poly, ms) -> None:
         """Realista: barras e peças metálicas com normais por vértice (o tubo parece redondo, a dobra contínua) e
         brilho do aço; o concreto fosco."""
@@ -350,7 +420,13 @@ class RendererVTK:
             nrm.Update()
             ms.SetInputConnection(nrm.GetOutputPort())
             pr.SetInterpolationToPhong()
-            if self.cores_vivas:
+            if self.detalhe_bim:
+                # Detalhe BIM: cor viva e plena (ambiente e difusa altas) com um brilho branco médio, que dá volume
+                pr.SetAmbient(AMBIENTE_METAL_BIM)
+                pr.SetDiffuse(DIFUSA_METAL_BIM)
+                pr.SetSpecular(BRILHO_METAL_BIM)
+                pr.SetSpecularPower(POTENCIA_METAL_BIM)
+            elif self.cores_vivas:
                 # cor por bitola (Eng. Rodrigo, 27/11/2026: «cores mais vibrantes e um contraste maior»): o reflexo
                 # branco forte do aço lavava a cor; luz ambiente maior (o lado na sombra não escurece até o
                 # marrom), difusa plena e um brilho pequeno e concentrado, só para dar volume ao tubo
@@ -739,7 +815,8 @@ class RendererVTK:
         return self.fundos_do_tema[1 if self.escuro else 0], None
 
     def _aplicar_fundo(self) -> None:
-        pe, topo = self.cores_do_fundo()
+        bim = getattr(self, "fundo_bim", None) or FUNDO_BIM     # cor escolhida no painel Detalhe BIM (01/12/2026)
+        pe, topo = bim if self.detalhe_bim and not self.escuro else self.cores_do_fundo()
         self.ren.SetBackground(*pe)
         if topo is None:
             self.ren.GradientBackgroundOff()
@@ -856,6 +933,8 @@ class RendererVTK:
                 largura = LARGURA_ARESTA_TRIMBLE
             if cor_aresta is COR_ARESTA:
                 cor_aresta = tuple(c * FATOR_ARESTA_TRIMBLE for c in cor)
+        if self.detalhe_bim and lote.chave[1] not in self.TIPOS_METAL and lote is not self.lote_selecao:
+            cor_aresta, largura = COR_ARESTA_CONCRETO_BIM, LARGURA_ARESTA_BIM
         if self.realista:
             self._acabamento(lote, solido, poly, ms)
         ml = vtkPolyDataMapper()

@@ -28,3 +28,25 @@ def test_consistencia_liga_a_linha_elastica_do_erro_ao_cursor(qtbot):
     assert planta.alvo_erro is None and not planta.linha_erro.isVisible()
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_aviso_da_central_com_ponto_liga_a_linha_elastica(qtbot):
+    """22/11/2026 (Eng. Rodrigo, #568): dois cliques num aviso da Central que sabe onde está: a linha elástica sai
+    do ponto do aviso até o cursor, como na consistência; aviso sem ponto só seleciona o elemento."""
+    from estructo import avisos as av
+    janela, planta, ed, tipo = _janela(qtbot)
+    viga = el.Viga("V98", pontos=[(1.0, 2.0), (3.0, 2.0)], b=0.15)
+    tipo.vigas.append(viga)
+    janela.atualizar_estado_do_projeto()
+    planta.cancelar()                                    # solta a linha que a consistência possa ter ligado
+    assert planta.alvo_erro is None
+    janela.central.registrar("teste", [av.Aviso("T-1", av.AVISO, "sem ponto", viga.id, "teste")])
+    assert janela.ir_para_aviso(tipo.id, viga.id)
+    assert planta.alvo_erro is None                      # sem ponto, só a seleção
+    janela.central.registrar("teste", [av.Aviso("T-1", av.AVISO, "com ponto", viga.id, "teste", tipo.id, (2.5, 2.0))])
+    assert janela.ir_para_aviso(tipo.id, viga.id)
+    assert planta.alvo_erro == (2.5, 2.0) and planta.linha_erro.isVisible()
+    planta.cancelar()
+    assert planta.alvo_erro is None
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

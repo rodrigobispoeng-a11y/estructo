@@ -276,6 +276,9 @@ class Perspectiva:
     elevacao: float = ELEVACAO_ISOMETRICA
     # G.10b3: detalhe ampliado = só as peças dentro desta caixa 3D (x0, y0, z0, x1, y1, z1, m do modelo), cortadas nela
     recorte: tuple = ()
+    # 01/12/2026 (Eng. Rodrigo: «botão para enviar para a folha de perspectiva»): imagem pronta do ray tracing, em
+    # JPEG codificado em base64 (mora no projeto); com ela a figura não é renderizada de novo
+    imagem: str = ""
 
     def validar(self) -> list[str]:
         erros = []

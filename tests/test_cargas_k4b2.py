@@ -202,6 +202,7 @@ def test_edificio_de_exemplo_balanco_em_todas_as_ocorrencias():
     assert "K4-SEM-BARRA" not in {d.codigo for d in p.diagnosticos}
 
 
+@pytest.mark.usefixtures("vigas_sem_trecho_rigido")      # D-1078: a grelha com a barra da viga até o nó do pilar
 def test_portico_viga_entre_pilares_diferentes_momento_aproximado_declarado():
     """D-59: no pórtico a carga da viga fica no trecho deformável. P2 de 100 × 100 em (4, 0): face a 0,50 m do eixo,
     trecho rígido até 0,50 − 0,15 = 0,35 m; P1 de 20 × 20, trecho rígido nulo. O trecho deformável da V1 vai de x = 0

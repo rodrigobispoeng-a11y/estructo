@@ -8,6 +8,15 @@ from PySide6.QtWidgets import QApplication
 
 
 def main() -> int:
+    # o atalho abre pelo pythonw.exe, sem console (stdout/stderr None): sem destino, o Dr.Jit derruba o processo ao
+    # escrever um aviso no import (queda do «Renderizar», 01/12/2026). Antes de tudo, inclusive da sonda do OptiX
+    from estructo_ui.registro_falhas import garantir_saidas
+    garantir_saidas()
+    from estructo.render.raytracing import SONDA_OPTIX
+    if len(sys.argv) > 2 and sys.argv[1] == SONDA_OPTIX:
+        # processo filho da sonda do OptiX (render na placa NVIDIA): roda sem abrir a janela
+        from estructo.render.raytracing import _sonda_optix
+        return _sonda_optix(sys.argv[2])
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")
@@ -18,6 +27,9 @@ def main() -> int:
     interrompida = registro.sessao_anterior_interrompida()
     registro.abrir_sessao()
     app.aboutToQuit.connect(registro.fechar_sessao)
+    # IU.F3 (04/12/2026): a interface parada por mais de 1 s fica no registro, com a pilha de onde estava presa
+    from estructo_ui import vigia_travamento
+    vigia_travamento.instalar(app, registro)
     # estabilidade (28/11/2026): a coleta de lixo do Python só na linha da interface, nunca na de um cálculo
     from estructo_ui import coleta_lixo
     coleta_lixo.instalar(app)

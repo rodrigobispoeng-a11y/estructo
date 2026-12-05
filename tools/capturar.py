@@ -801,7 +801,7 @@ def criar(nome: str):
             planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
         janela.statusBar().clearMessage()
         return janela
-    if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades"):   # 20/11/2026: pilar Em T tirante pela barra
+    if nome in ("pilar_em_t_lancando", "pilar_em_t_propriedades", "pilar_mola_base"):   # 20/11/2026: pilar Em T tirante pela barra
         from PySide6.QtWidgets import QApplication
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]
@@ -816,10 +816,12 @@ def criar(nome: str):
         campos["forma"].definir_valor("Em T")
         campos["trabalho"].definir_valor("Só tração (tirante)")
         x, y = 4.2, 2.6
-        if nome == "pilar_em_t_propriedades":
+        if nome in ("pilar_em_t_propriedades", "pilar_mola_base"):
             planta.ponto_escolhido((x, y))
             planta.cancelar()
             janela._selecionar_do_3d({e.pilares[-1].id})
+        if nome == "pilar_mola_base":           # S.11h: grupo Pórtico do pilar com a mola de giro da base
+            janela.inspector.focar_grupos(["Pórtico"])
         planta.enquadrar()
         for _ in range(5):
             planta.zoom_em(planta.canvas.mapFromScene(x, y), 1.25)
@@ -937,6 +939,49 @@ def criar(nome: str):
         tela._editor = ed
         tela.vista.vista_padrao("iso")
         tela.vista.enquadrar()
+        return tela
+    if nome == "detalhe_bim_travado":             # 01/12/2026: painel Detalhe BIM, vista travada com tags, cota e título
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from test_pilar_desenho import _doc as _doc_pilar
+        from PySide6.QtWidgets import QApplication as _QApp
+        ed = JanelaDocumentoProjeto(_doc_pilar()[2])
+        ed.show()
+        tela = ed.abrir_3d()
+        tela.resize(1400, 860)
+        tela._editor = ed
+        _QApp.processEvents()
+        tela.definir_detalhe_bim(True)
+        tela.vista.vista_padrao("iso")
+        tela.vista.enquadrar()
+        tela.show()
+        _QApp.processEvents()
+        tela.abrir_painel("detalhe_bim")
+        e = tela.editor_bim
+        e.escala.setCurrentIndex(e.escala.findData(int(os.environ.get("ESTRUCTO_BIM_ESCALA", "50"))))
+        e.botao_travar.setChecked(True)
+        r = tela.vista.renderer
+        r.janela.Render()
+        barras = tela.sessao.barras
+        long_ = next(b for b in barras if b.papel != "estribo")
+        estr = next(b for b in barras if b.papel == "estribo" and b.pontos[0][2] > 1.0)
+        w, h = r.janela.GetSize()
+        for b, dx, dy in ((long_, 0.22, 0.10), (estr, -0.20, 0.06)):
+            ax, ay = r.ponto_na_tela(tela.ancora_da_tag(b.id))
+            e.inserir_tag((b.id, tela.ancora_da_tag(b.id), ""), ax + dx * w, ay + dy * h, texto=tela.texto_da_tag(b.id))
+        hs = [x for x in tela.sessao.hospedeiros if hasattr(x, "contorno")]
+        lance = next(x for x in hs if "fund" not in x.id)
+        g = lance.global_
+        us = [p[0] for p in lance.contorno]
+        vs = [p[1] for p in lance.contorno]
+        a, b = g((min(us), min(vs), 0.0)), g((min(us), min(vs), lance.comprimento))
+        u = lance.base[0]
+        e.inserir_cota(a, b, tuple(a[k] - 0.35 * u[k] for k in range(3)))
+        e.titulo.setText("Detalhe 3D - Pilar P39")
+        e.subtitulo.setText("Arranque e lances")
+        e.descricao.setPlainText("Concreto translúcido; fundação opaca")
+        tela.vista.desenhar()
         return tela
     if nome == "armaduras_3d_pilar":              # P.4e3d: pilar P39 da prancha (3 lances, arranque) em 3D, do editor
         import sys as _sys
@@ -1313,6 +1358,15 @@ def criar(nome: str):
             cam.SetFocalPoint(cx, cy, c[2] + 0.3 * (c[5] - c[2]))
             cam.Dolly(1.7)
             v.renderer.ren.ResetCameraClippingRange()
+        if _os.environ.get("ESTRUCTO_3D_SOMBRA"):    # 30/11/2026: prévia da sombra do sol no visualizador (pergunta)
+            from estructo.geometria.sombra import direcao_sol, projetar
+            from estructo_ui.vista3d.malha import malha_de_prismas
+            prismas = list(v.cena.mostrados())
+            m = malha_de_prismas(prismas)
+            z0 = min(p.z0 for p in prismas)
+            cor = tuple(float(x) for x in _os.environ["ESTRUCTO_3D_SOMBRA"].split(",")) \
+                if "," in _os.environ["ESTRUCTO_3D_SOMBRA"] else (0.70, 0.70, 0.70)
+            v.renderer.definir_sombra([(projetar(m.pontos, direcao_sol(), z0), m.triangulos, cor)])
         v.desenhar()
         return janela
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
@@ -1757,6 +1811,18 @@ def main() -> None:
     from estructo_ui.janelas.insercao import JanelaInsercao
     JanelaInsercao.exec = lambda self: 1          # MOD-17: nas capturas a janela de inserção aceita os valores lembrados
     tela = criar(nome)
+    estilo_3d = os.environ.get("ESTRUCTO_3D_ESTILO")      # 30/11/2026: «bim» liga o estilo Detalhe BIM da janela 3D
+    if estilo_3d and hasattr(tela, "estilo") and hasattr(tela.estilo, "findData"):
+        tela.estilo.setCurrentIndex(tela.estilo.findData(estilo_3d))
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")           # "x,y,z;dx,dy,dz": câmera perto de um ponto
+        if alvo:
+            from dataclasses import replace as _rep
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a, posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+    elif estilo_3d == "bim" and hasattr(tela, "definir_detalhe_bim"):     # janela 3D única (01/12/2026)
+        tela.definir_detalhe_bim(True)
     tela.show()
     for _ in range(5):
         app.processEvents()

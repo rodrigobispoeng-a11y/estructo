@@ -194,7 +194,13 @@ class CursorSnapsMixin:
         self._esticar_linha_erro(pos)
         if self._ponto_digitado is not None and self.comando is not None and self.entrada.text():
             return                                      # 18h36: a prévia fica na coordenada digitada
-        self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
+        if self.comando is None and not self._grip_pendente_vale() \
+                and getattr(self, "_arrasto_vertice", None) is None:
+            # pedido do Eng. Rodrigo (04/12/2026 19h41 Cuiabá): só com o Selecionar ativo não há captura; o cursor é o
+            # ponto do mouse (o marcador some e o movimento fica leve). Grip e arrasto de vértice continuam capturando
+            self.ponto_cursor, self.ultimo_snap = self._modelo_no_pixel(float(pos.x()), float(pos.y())), None
+        else:
+            self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
         self._brilho_dos_grips(pos)
         if self.comando is None and self._grip_pendente_vale():
             self._previa_do_grip(*self._grip_pendente, self.ponto_cursor)

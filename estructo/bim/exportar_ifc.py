@@ -333,11 +333,12 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
 
 
 def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bool = False,
-                      avisos: list | None = None, pavimentos=None, elementos=None) -> int:
+                      avisos: list | None = None, pavimentos=None, elementos=None, barras_prontas=None) -> int:
     """O edifício inteiro (os sólidos recortados da `Cena3D`), com a origem compartilhada do projeto; `armaduras`:
     também as barras dos documentos de detalhamento (BIM.2b), com os avisos das peças que ficaram sem elas.
     BIM.7: `pavimentos` (ids das plantas) e/ou `elementos` (ids) limitam a exportação; os andares exportados são só
-    os que têm peça, e as barras só as das peças exportadas."""
+    os que têm peça, e as barras só as das peças exportadas. `barras_prontas`: as barras já posicionadas por quem
+    chama (o viewer, 04/12/2026, que as monta uma vez para o 3D e para o IFC embutido)."""
     from estructo.bim.dxf_3d import nomes_dos_elementos
     from estructo.cena3d import Cena3D
     cena = Cena3D()
@@ -362,7 +363,10 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
         else edificio.pavimentos
     barras = ()
     if armaduras:
-        barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes_dos_elementos(edificio))
+        if barras_prontas is not None:
+            barras, av = list(barras_prontas), []
+        else:
+            barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes_dos_elementos(edificio))
         if filtrado:
             ids = {p.elemento_id for p in solidos}
             barras = [b for b in barras if b.elemento_id in ids and

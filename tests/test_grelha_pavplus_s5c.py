@@ -38,6 +38,8 @@ from estructo.modelo import elementos as el
 from estructo.modelo.formas_nervura import FormaNervura, secao_da_nervura, volume_do_vazio
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pilar, _pontos
 
+pytestmark = pytest.mark.usefixtures("nervurada_linhas_no_intereixo")      # D-1079: oráculos com linhas no intereixo
+
 L = 3.66
 I_PAVPLUS = 1.722917e-4
 IMPACTO_10_10 = FormaNervura("Impacto 10", "Impacto", "bidirecional", 0.10, 0.61, 0.485, 0.455, 0.61, 0.485, 0.455)

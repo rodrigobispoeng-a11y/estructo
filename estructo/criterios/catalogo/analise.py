@@ -145,6 +145,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 500000.0, 0.0, 1.0e9, "momento",
                       "critério de modelo (coeficientes padrão de mola, P18, D-18, D-260)",
                       ("escritório", "edifício"), _GLOBAL),
+    # S.11h (Eng. Rodrigo, 30/11/2026): mola de giro da base (RX e RY), «Coef. padrão de mola à rotação X/Y» do PORFOR
+    # do TQS, em que 0 = restrito (padrão do TQS)
+    DefinicaoCriterio("portico_mola_base_rotacao",
+                      "Pórtico: mola de giro padrão da base dos pilares, RX e RY, em kN·m/rad (0 = restrito)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0e9, "momento",
+                      "critério de modelo (coeficientes padrão de mola do pórtico do TQS, S.11h)",
+                      ("escritório", "edifício"), _GLOBAL),
     # S.7b3 (D-193, ADR-0012, D-195): muro de arrimo integrado ao pórtico em cascas
     DefinicaoCriterio("muros_malha_tamanho", "Muro integrado: lado máximo das cascas do fuste e da base, em m",
                       "Pórtico espacial", 0.5, 0.05, 2.0, "comprimento",
@@ -364,12 +371,25 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (S.5d4, D-1057)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_largura_faixa_borda", "Grelha: largura máxima de cada linha da faixa maciça de "
-                      "borda da treliçada, em fração do intereixo", "Modelo de grelha", 0.5, 0.05, 5.0, "adimensional",
-                      "critério de modelo (S.5d4, D-1057: hipótese que reproduz as duas rodadas do TQS V26)",
+                      "borda da treliçada, em fração do intereixo", "Modelo de grelha", 0.4, 0.05, 5.0, "adimensional",
+                      "critério de modelo (S.5d4/S.5d5, D-1057: hipótese que reproduz as três rodadas do TQS V26)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_divisor_plastificacao_borda_trelicada", "Grelha: divisor da inércia à flexão da ponta da "
                       "faixa maciça de borda da treliçada (sobre a viga e na face do pilar)", "Modelo de grelha", 20.0,
                       1.0, 1000.0, "adimensional", "critério de modelo (S.5d4, D-1057: I/20 no .GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # S.5d5 (D-1058): faixa de borda da nervurada e transversal de borda da treliçada, como as sondas do TQS V26
+    DefinicaoCriterio("grelha_nervurada_faixa_borda", "Grelha: faixa maciça de borda na nervurada, da face ao primeiro "
+                      "vazio, numa linha só (1 = como o TQS, padrão; 0 = linhas no intereixo até a face; o "
+                      "detalhamento põe as barras nas nervuras das fôrmas, D-1058 e D-1079)", "Modelo de grelha", 1.0,
+                      0.0, 1.0, "adimensional", "critério de modelo (S.5d5, D-1058)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_transversal_borda", "Grelha: barra transversal de borda na sobra da treliçada "
+                      "ao longo da vigota (1 = sim, como o TQS)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (S.5d5, D-1058)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_reducao_transversal_borda", "Grelha: redução da altura da transversal de borda "
+                      "da treliçada em relação à espessura da laje", "Modelo de grelha", 0.03, 0.0, 0.5, "comprimento",
+                      "critério de modelo (S.5d5, D-1058: hipótese, a seção do TQS V26 é mais baixa que a laje)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
@@ -387,6 +407,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-1076 (K.3d5h): cargas de área em volta do capitel da nervurada como o .GRE do TQS V26 (pela largura das seções,
     # que passa a área); só para as rodadas de validação, decisão do Eng. Rodrigo em 30/11/2026
+    DefinicaoCriterio("grelha_trecho_rigido_vigas",
+                      "Grelha: trecho rígido da viga dentro do pilar, até a face menos 0,3·h (1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (K.3d5k, D-1078: barras rígidas da viga sobre o pilar-parede no .GRE do TQS; "
+                      "NBR 6118, 14.6.2.1, nós de dimensões finitas); ligado por padrão desde a K.3d5k2",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trecho_rigido_fracao_h",
+                      "Grelha: o trecho rígido da viga vai até a face do pilar menos esta fração da altura da viga",
+                      "Modelo de grelha", 0.3, 0.0, 1.0, "adimensional",
+                      "critério de modelo (NBR 6118, 14.6.2.1; 0,15 m = 0,3 × 0,50 no .GRE do Piso 2 do EST-CT-D4-P2)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_carga_capitel_tqs",
                       "Grelha: cargas da nervurada repartidas como o TQS, só para validar (1 = sim)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
@@ -464,6 +495,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "muros_empuxo_repouso_travado": ("Análise", "Muros"),
     "portico_mola_base_horizontal": ("Análise", "Pilares", "Fundações"),
     "portico_mola_base_torcao": ("Análise", "Pilares", "Fundações"),
+    "portico_mola_base_rotacao": ("Análise", "Pilares", "Fundações"),
     "portico_p1_comprimento": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
@@ -500,10 +532,15 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_trelicada_faixa_borda": ("Análise", "Lajes"),
     "grelha_trelicada_largura_faixa_borda": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao_borda_trelicada": ("Análise", "Lajes"),
+    "grelha_nervurada_faixa_borda": ("Análise", "Lajes"),
+    "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
+    "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
+    "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
+    "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_origem_x": ("Análise", "Lajes"),
     "grelha_origem_y": ("Análise", "Lajes"),

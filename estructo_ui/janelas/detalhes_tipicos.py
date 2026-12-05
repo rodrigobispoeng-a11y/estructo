@@ -85,13 +85,19 @@ class JanelaDetalhesTipicos(QDialog):
     fôrmas). `redefinir(detalhe)`, depois de salvar no editor, oferece trocar o conteúdo dos já inseridos (P.2c)."""
 
     def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None,
-                 redefinir=None, varios: bool = False) -> None:
+                 redefinir=None, varios: bool = False, do_modelo=(), imagens_do_modelo=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Detalhes típicos")
         self.setObjectName("janelaDetalhesTipicos")
         self.resize(900, 560)
         self.caminho = Path(caminho)
         self.biblioteca = dt.abrir(self.caminho)
+        # 01/12/2026: os detalhes BIM salvos no modelo entram numa categoria especial (não gravada na biblioteca)
+        self.imagens_do_modelo = dict(imagens_do_modelo or {})
+        if do_modelo:
+            if dt.CATEGORIA_BIM not in self.biblioteca.categorias:
+                self.biblioteca.categorias.insert(0, dt.CATEGORIA_BIM)
+            self.biblioteca.detalhes.extend(do_modelo)
         self.criar_da_selecao = criar_da_selecao
         self.redefinir = redefinir           # P.2c: redefinir(detalhe) → mensagem (ou None) sobre os já inseridos
         self.escolhido: dt.DetalheTipico | None = None
@@ -296,9 +302,24 @@ class JanelaDetalhesTipicos(QDialog):
         if d is None:
             self.info.setText("Nenhum detalhe nesta categoria. Importe um DXF ou crie da seleção na planta.")
             return
+        if (d.parametros or {}).get("detalhe_bim"):           # detalhe BIM do modelo: a imagem, sem editar aqui
+            self.botao_apagar.setEnabled(False)
+            self.botao_editar.setEnabled(False)
+            self._previa_imagem(self.imagens_do_modelo.get(d.id))
+            self.info.setText(f"{d.nome} — detalhe BIM salvo no modelo, escala 1:{d.escala}. {d.descricao}")
+            return
         desenhar_previa(self.cena, self.previa, d)
         self.info.setText(f"{d.nome} — {d.categoria}, escala 1:{d.escala}; {len(d.primitivas)} traço(s) e "
                           f"{len(d.anotacoes)} anotação(ões). {d.descricao}")
+
+    def _previa_imagem(self, jpeg) -> None:
+        from PySide6.QtGui import QPixmap
+        if not jpeg:
+            return
+        pix = QPixmap()
+        pix.loadFromData(jpeg)
+        item = self.cena.addPixmap(pix)
+        self.previa.fitInView(item, Qt.AspectRatioMode.KeepAspectRatio)
 
     # --- categorias ------------------------------------------------------------------------------------------------
     def nova_categoria(self) -> bool:

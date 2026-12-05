@@ -708,7 +708,10 @@ class JanelaEdificio(QDialog):
         aba_pav = QWidget()
         caixa_pav = QVBoxLayout(aba_pav)
         # todo edifício tem o pavimento Fundação (08/11/2026): o que vier sem ele ganha um, na janela
-        com_fundacao = copy.deepcopy(edificio)
+        # IU.F3 (04/12/2026): só os pavimentos (cópia rasa de cada um; `garantir_fundacao` só mexe na lista e no
+        # pé-direito): a cópia do edifício inteiro levava 3,6 s para abrir esta janela no edifício do Eng. Rodrigo
+        from types import SimpleNamespace
+        com_fundacao = SimpleNamespace(pavimentos=[copy.copy(p) for p in edificio.pavimentos])
         self.fundacao_acrescentada = garantir_fundacao(com_fundacao) is not None   # conta como alteração
         linhas = [self._linha(p) for p in sorted(com_fundacao.pavimentos, key=lambda p: -p.cota)]
         self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)

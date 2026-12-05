@@ -863,3 +863,18 @@ def test_pr_so_de_documentacao_tambem_chama_a_fila():
     texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
     bloco = texto.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
     assert "paths-ignore" not in bloco
+
+
+def test_tirar_fila_conflito_devolve_o_pr_a_fila():
+    """30/11/2026: o #885 ficou parado com o conflito resolvido e o rótulo tirado, porque tirar rótulo não gerava rodada.
+    Agora o unlabeled do `fila-conflito` roda o pré-teste e chama a fila; tirar outro rótulo não roda nada nem cancela
+    o pré-teste em curso (grupo de concorrência próprio)."""
+    texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    bloco = texto.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+    assert "unlabeled" in bloco
+    so_conflito = "(github.event.action != 'unlabeled' || github.event.label.name == 'fila-conflito')"
+    for job in ("pre-teste", "fila-pr"):
+        corpo = texto.split(f"\n  {job}:\n", 1)[1].split("\n  steps:", 1)[0].split("runs-on", 1)[0]
+        assert so_conflito in corpo, job
+    grupo = texto.split("concurrency:", 1)[1].split("cancel-in-progress", 1)[0]
+    assert "github.event.label.name != 'fila-conflito' && github.run_id" in grupo

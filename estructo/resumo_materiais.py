@@ -120,11 +120,61 @@ def pagina_materiais(ctx) -> str:
         precos = precos_do_projeto(ctx.projeto, e)
         corpo.append(rr.custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha, c.ancoragens)
                      .replace("<h3>Custo estimado da estrutura</h3>", "<h2>Custo estimado da estrutura</h2>"))
+        corpo.append(_carbono_html(c, ctx.projeto, e))
     corpo.append(_por_elemento_html(e))
     corpo.append(rr._notas("Concreto por classe: pilares com o fck dos pilares da planta; vigas, lajes, escadas, "
                            "fundações e contenções com o fck da planta (hipótese: a viga protendida isolada, com o fck "
                            "dos protendidos, entra com o da planta)."))
     return rr._pagina("".join(corpo))
+
+
+def _carbono_html(c, projeto, e) -> str:
+    """R.6c: carbono incorporado na estrutura (A1–A3) por pavimento e insumo, como no RESDES do TQS (critérios
+    «Carbono incorporado»; os de fábrica são hipótese, D-1130)."""
+    from estructo import relatorios_resultados as rr
+    from estructo.consumo import carbono, fatores_carbono_do_projeto
+    f = fatores_carbono_do_projeto(projeto, e)
+    linhas_p, prumadas = carbono(c, f)
+    total = sum(x.total for x in linhas_p) + prumadas
+    if total <= 0:
+        return ""
+    n = rr._n
+    protensao = any(x.cordoalha > 0 for x in linhas_p)
+
+    def t(v):
+        return n(v / 1000.0, 2) if v > 0 else "—"
+    linhas = []
+    for x in linhas_p:
+        linhas.append([escape(x.nome), t(x.concreto), t(x.aco)] + ([t(x.cordoalha)] if protensao else [])
+                      + [t(x.total), n(x.total / x.area, 0) if x.area > 0 and x.total > 0 else "—"])
+    if prumadas > 0:
+        linhas.append(["Pilares (prumadas)", "", t(prumadas)] + ([""] if protensao else []) + [t(prumadas), ""])
+    soma = lambda a: sum(getattr(x, a) for x in linhas_p)          # noqa: E731
+    area = sum(x.area for x in linhas_p)
+    linhas.append(["<b>Total</b>", f"<b>{t(soma('concreto'))}</b>", f"<b>{t(soma('aco') + prumadas)}</b>"]
+                  + ([f"<b>{t(soma('cordoalha'))}</b>"] if protensao else [])
+                  + [f"<b>{t(total)}</b>", f"<b>{n(total / area, 0)}</b>" if area > 0 else "—"])
+    cab = ["Pavimento", "Concreto (tCO2e)", "Aço (tCO2e)"] + (["Cordoalhas (tCO2e)"] if protensao else []) + [
+        "Total (tCO2e)", "Por área (kgCO2e/m²)"]
+    partes = [("Concreto", soma("concreto"), "#9BB3CF"), ("Aço", soma("aco") + prumadas, "#3B6EA8"),
+              ("Cordoalhas", soma("cordoalha"), "#1E7F78")]
+    rosca = rr.rosca([(v, cor) for _m, v, cor in partes if v > 0])
+    leg = "".join(f"<p style='margin:2px 0'><span style='color:{cor}'>■</span> {m}: {rr._pct(v / total)}</p>"
+                  for m, v, cor in partes if v > 0)
+    fatores = (f"Concreto até C32: {n(f.concreto_ate_c32, 0)} kgCO2e/m³; acima de C32: {n(f.concreto_acima_c32, 0)} "
+               f"kgCO2e/m³; aço: {n(f.aco, 2)} kgCO2e/kg" + (f"; cordoalha: {n(f.cordoalha, 2)} kgCO2e/kg"
+                                                              if protensao else "") + ".")
+    return ("<h2>Carbono incorporado na estrutura</h2>"
+            + rr.barra_de_acoes(("precos", "", "Cadastrar os fatores de emissão"))
+            + f"<table cellspacing='0' width='100%'><tr><td width='150' valign='middle'>{rosca}{leg}</td>"
+            f"<td valign='top'>"
+            + rr._tabela(cab, linhas, ["left"] + ["right"] * (len(cab) - 1))
+            + "</td></tr></table>"
+            + rr._notas("Em tCO2e (toneladas de CO2 equivalente), do berço ao portão da fábrica (A1–A3); kgCO2e/m²: "
+                        "por m² de pavimento. Fôrmas, transporte e obra não entram.",
+                        "Fatores (critérios «Carbono incorporado»): " + fatores + " Os de fábrica são HIPÓTESE "
+                        "(ICE v3.0 pela Tabela 2 de Orr, Gibbons e Arnold, The Structural Engineer, jul/2020): trocar "
+                        "pelos da base brasileira (Sidac) ou da DAP do fornecedor."))
 
 
 def _por_elemento_html(e) -> str:

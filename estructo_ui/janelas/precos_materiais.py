@@ -22,6 +22,12 @@ PRECOS = (("custo_concreto", "Concreto", "R$/m³"), ("custo_forma", "Fôrma", "R
           ("custo_aco", "Aço (CA-50/CA-60)", "R$/kg"), ("custo_cordoalha", "Aço de protensão (cordoalha)", "R$/kg"),
           ("custo_ancoragem_ativa", "Ancoragem ativa", "R$/unidade"),
           ("custo_ancoragem_passiva", "Ancoragem passiva", "R$/unidade"))
+# R.6c (05/12/2026): fatores de carbono incorporado (critérios «Carbono incorporado»; padrão = hipótese D-1130), no mesmo
+# diálogo, como os preços cadastrados do RESDES do TQS
+CARBONO = (("carbono_concreto_ate_c32", "Concreto até C32", "kgCO2e/m³"),
+           ("carbono_concreto_acima_c32", "Concreto acima de C32", "kgCO2e/m³"),
+           ("carbono_aco", "Aço (CA-50/CA-60)", "kgCO2e/kg"),
+           ("carbono_cordoalha", "Aço de protensão (cordoalha)", "kgCO2e/kg"))
 ESCOPOS = (("edifício", "Só este edifício"), ("escritório", "Escritório (padrão dos projetos)"))
 
 
@@ -29,7 +35,7 @@ def valores_efetivos(projeto, edificio) -> dict:
     sob = getattr(projeto, "criterios", ()) or ()
     norma = getattr(edificio, "norma", "")
     return {k: float(cr.valor_efetivo(k, sob, norma, edificio=getattr(edificio, "id", None)).valor)
-            for k, _r, _u in PRECOS}
+            for k, _r, _u in PRECOS + CARBONO}
 
 
 def criterios_com_precos(projeto, edificio, precos: dict, escopo: str, autor: str = "", data: str = "") -> list:
@@ -64,11 +70,16 @@ class DialogoPrecos(QDialog):
         form = QFormLayout()
         self.campos: dict[str, QDoubleSpinBox] = {}
         atuais = valores_efetivos(projeto, edificio)
-        for k, rot, unid in PRECOS:
+        for k, rot, unid in PRECOS + CARBONO:
+            if k == CARBONO[0][0]:
+                titulo = QLabel("<b>Carbono incorporado (A1–A3)</b> — fatores de fábrica: hipótese (ICE v3.0); "
+                                "troque pelos da base Sidac ou da DAP do fornecedor.")
+                titulo.setWordWrap(True)
+                form.addRow(titulo)
             s = QDoubleSpinBox()
             s.setObjectName(f"preco_{k}")
             s.setRange(0.0, 100000.0)
-            s.setDecimals(2)
+            s.setDecimals(2 if unid != "kgCO2e/m³" else 1)
             s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
             s.setGroupSeparatorShown(True)
             s.setValue(atuais[k])

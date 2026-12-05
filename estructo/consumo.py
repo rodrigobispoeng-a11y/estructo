@@ -204,6 +204,52 @@ def custo(concreto: float, forma: float, aco: float, precos: Precos, cordoalha: 
     return saida
 
 
+# ------------------------------------------------------------------------------------------------ carbono (R.6c)
+@dataclass(frozen=True)
+class FatoresCarbono:
+    """Fatores de carbono incorporado A1–A3 (critérios «Carbono incorporado»; padrão = hipótese D-1130)."""
+    concreto_ate_c32: float      # kgCO2e/m³, fck ≤ 32 MPa
+    concreto_acima_c32: float    # kgCO2e/m³, fck > 32 MPa
+    aco: float                   # kgCO2e/kg
+    cordoalha: float             # kgCO2e/kg
+
+    def concreto(self, fck: float) -> float:
+        return self.concreto_ate_c32 if fck <= 32.0 + 1e-9 else self.concreto_acima_c32
+
+
+def fatores_carbono_do_projeto(projeto, edificio) -> FatoresCarbono:
+    from estructo import criterios as cr
+    sob = getattr(projeto, "criterios", ()) or ()
+    norma = getattr(edificio, "norma", "")
+    v = lambda k: float(cr.valor_efetivo(k, sob, norma, edificio=getattr(edificio, "id", None)).valor)  # noqa: E731
+    return FatoresCarbono(v("carbono_concreto_ate_c32"), v("carbono_concreto_acima_c32"), v("carbono_aco"),
+                          v("carbono_cordoalha"))
+
+
+@dataclass(frozen=True)
+class CarbonoPavimento:
+    nome: str
+    area: float                  # m²
+    concreto: float              # kgCO2e
+    aco: float
+    cordoalha: float
+
+    @property
+    def total(self) -> float:
+        return self.concreto + self.aco + self.cordoalha
+
+
+def carbono(c: "Consumo", f: FatoresCarbono) -> tuple[list, float]:
+    """kgCO2e por pavimento (concreto pelo fck de cada grupo: pilares com o dos pilares, o resto com o da planta, como
+    `Consumo.concreto_por_fck`; aço e cordoalhas, com as perdas, pelo peso) e o aço das prumadas de pilar à parte."""
+    linhas = []
+    for p in c.pavimentos:
+        conc = sum(v * f.concreto(p.fck_pilares if g == "Pilares" else p.fck) for g, v in p.concreto.items())
+        linhas.append(CarbonoPavimento(p.nome + (f" (×{p.repeticoes})" if p.repeticoes > 1 else ""), p.area, conc,
+                                       p.aco_total * f.aco, p.cordoalha * f.cordoalha))
+    return linhas, c.aco_prumadas * f.aco
+
+
 COR_CUSTO = {"Concreto": "#9BB3CF", "Fôrmas": "#C08A2E", "Aço": "#3B6EA8", "Cordoalhas": "#1E7F78",
              "Ancoragens": "#7A4FB0"}
 

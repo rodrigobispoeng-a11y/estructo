@@ -12,7 +12,9 @@ Hipóteses de comparação (não mudam o projeto):
 - estaca quadrada: no 2D entra com o lado (largura no plano da seção); no 3D pelo círculo de mesma área
   (D = 2·l/√π, D-251), como no resto do Q.5;
 - o tirante é uma camada na cota d' (média das camadas do ensaio), As por direção; a armadura secundária (estribos,
-  malha de pele) fica de fora, como na fatia 2D/3D (o lado seguro para a carga do tirante).
+  malha de pele) fica de fora, como na fatia 2D/3D (o lado seguro para a carga do tirante). Exceção (Q.5h6d): nos
+  blocos de 4 estacas de Blévot e Frémy (1967) a malha central e as barras nas diagonais fazem parte do sistema de
+  tirantes ensaiado e entram numa segunda camada (`as_malha`, `as_diag`, D-714).
 """
 from __future__ import annotations
 
@@ -54,6 +56,11 @@ class Ensaio:
     cobrimento: float = 0.02        # m, cobrimento lateral da barra (só encurta o tirante)
     ruptura: str = ""               # modo de ruptura relatado no ensaio
     borda: float | None = None      # m, 3 estacas: do centro da estaca à face do bloco (lados e cantos cortados)
+    as_malha: float = 0.0           # m², 4 estacas: malha central por direção (Blévot e Frémy 1967, «quadrillage»)
+    n_malha: int = 0                # barras da malha central por direção
+    as_diag: float = 0.0            # m², 4 estacas: barras em cada diagonal (Blévot e Frémy 1967, «diagonales»)
+    phi2: float | None = None       # m, bitola da malha ou das diagonais (None: phi)
+    d_linha2: float | None = None   # m, cota do eixo da malha ou das diagonais (None: d_linha)
 
 
 def concreto_medio(en: Ensaio) -> cs.Concreto:
@@ -133,6 +140,13 @@ def pu_blevot_tirante(en: Ensaio) -> float:
         return 3 * math.sqrt(3) * Rs * d / (en.e * math.sqrt(3) / 3 - 0.3 * ap)
     Rs = en.As * en.fy * 1000.0 if en.n_estacas == 2 else en.As / 2 * en.fy * 1000.0
     k = 8.0 if en.n_estacas == 2 else 16.0
+    if en.n_estacas == 4 and en.as_diag > 0:
+        # Q.5h6d, lados + diagonais (Blévot e Frémy 1967): a componente radial de cada biela, H = N·√2·(2e − ap)/(16d),
+        # se reparte entre a diagonal e os dois lados a 45°: H = Rd + √2·Rs, os dois no escoamento; o braço da
+        # diagonal é d2 (camada de cima) e o dos lados d: N = 16·(Rs·d + Rd·d2/√2)/(2e − ap)
+        Rd = en.as_diag * en.fy * 1000.0
+        d2 = en.H - (en.d_linha2 if en.d_linha2 is not None else en.d_linha)
+        return 16 * (Rs * d + Rd * d2 / math.sqrt(2)) / (2 * en.e - ap)
     return Rs * k * d / (2 * en.e - ap)
 
 
@@ -169,7 +183,8 @@ def prever(en: Ensaio, h_malha: float, modelo: str = "2D") -> Previsao:
         r = cb.carga_ultima_3d(b, 0.0, 0.0, en.d_linha, h_malha, phi=en.phi, concreto=c, aco=a, as_lado=en.As)
     elif modelo == "3D":
         r = cb.carga_ultima_3d(b, en.As, en.As if en.n_estacas == 4 else 0.0, en.d_linha, h_malha,
-                               phi=en.phi, concreto=c, aco=a)
+                               phi=en.phi, concreto=c, aco=a, as_malha=en.as_malha, n_malha=en.n_malha,
+                               as_diag=en.as_diag, phi2=en.phi2, d_linha2=en.d_linha2)
     else:
         raise ValueError(modelo)
     return Previsao(en, modelo, h_malha, r.Pu, pu_blevot_tirante(en), r.resultado.motivo, r.resultado)
@@ -182,6 +197,7 @@ COLUNAS = {
     "As_cm2": float, "d_linha_cm": float, "phi_mm": float,
     "fc_MPa": float, "fy_MPa": float, "fu_MPa": float, "fct_MPa": float, "Ec_GPa": float,
     "Pu_kN": float, "estaca_quadrada": int, "ruptura": str, "borda_cm": float,
+    "malha_cm2": float, "n_malha": int, "diag_cm2": float, "phi2_mm": float, "d_linha2_cm": float,
 }
 
 
@@ -208,5 +224,10 @@ def ler_tabela(caminho: Path) -> list[Ensaio]:
                 borda=v["borda_cm"] / 100 if v["borda_cm"] is not None else None)
             if v["phi_mm"] is not None:
                 en = replace(en, phi=v["phi_mm"] / 1000)
+            if v["malha_cm2"] or v["diag_cm2"]:          # Q.5h6d: segunda camada (colunas opcionais)
+                en = replace(en, as_malha=(v["malha_cm2"] or 0.0) / 1e4, n_malha=v["n_malha"] or 0,
+                             as_diag=(v["diag_cm2"] or 0.0) / 1e4,
+                             phi2=v["phi2_mm"] / 1000 if v["phi2_mm"] is not None else None,
+                             d_linha2=v["d_linha2_cm"] / 100 if v["d_linha2_cm"] is not None else None)
             out.append(en)
     return out

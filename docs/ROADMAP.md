@@ -2426,11 +2426,13 @@ e do fluxo de emissão (G11A). Sem análise nem dimensionamento: as armaduras ch
 remonta as fôrmas, detalha as fôrmas e emite. Fontes só LDF e DXF (CLAUDE.md). Edifícios reais, LDFs e DXFs ficam em
 `privado/` ou no `estructo-baselines`; no repositório só DXF e LDF sintéticos no mesmo formato. Cada leitor ganha teste
 com arquivo sintético montado à mão a partir do formato documentado em `docs/desenho/PADRAO-DESENHO-ARMACAO.md`.
-- [ ] T.0 [validação] O Eng. Rodrigo escolhe 2 a 3 edifícios reais (um pequeno; um com nervurada, pilar de seção
+- [x] T.0 [validação] O Eng. Rodrigo escolhe 2 a 3 edifícios reais (um pequeno; um com nervurada, pilar de seção
   variável ou viga inclinada; um com sapatas e blocos), informa a versão do TQS e o `LAYERST.DAT` de cada um e exporta
   para `privado/IMPORT-TQS/<edifício>/`: LDF das plantas, DXFs das plantas de fôrmas e DXF de armadura de cada elemento
   (com a tabela de ferros e o resumo de aço). Aprova antes as tolerâncias do aceite (geometria da fôrma, comprimento e
-  peso por bitola)
+  peso por bitola) (05/12/2026: escolhidos E26010-RES-RANGEL-MOD-2_0 (blocos), E26011-YARA E MOACIR_R01 (blocos) e
+  E26026-RES-RONALDO_0 (sapatas), lidos direto do `C:\TQS` do Eng. Rodrigo, sem cópia; tolerâncias da resolução da
+  listagem aprovadas, D-797 DECIDIDA)
 - [ ] T.1 Fôrmas pelo LDF (caminho principal): generalizar `estructo/tqs/importar_ldf.py` (K.7a, K.7b, feito para o
   Mod-Padrão) a qualquer edifício, com assistente de cotas e pés-direitos e relatório do que ficou fora
   - [x] T.1a (22/11/2026) Comando BIM › TQS › «Importar do TQS»: escolhe a pasta, cotas/alturas/repetições pela listagem
@@ -2582,6 +2584,18 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
   pavimento
+  - [x] T.10a (05/12/2026) Números do aceite (`tqs.aceite`) e ferramenta `tools/aceite_g11t.py` (importar, conferir a
+    fôrma, Detalhar, contar, montar as folhas de um pavimento e emitir em DXF e PDF, medindo o tempo); relatório por
+    edifício em `privado/aceite-g11t/`. Achado corrigido: um pilar que não se desenha derrubava o Detalhar inteiro
+  - [ ] T.10b Vigas importadas detalhadas mesmo quando a grelha do pavimento não resolve (Rangel 44, Yara 58, Ronaldo
+    23 vigas lidas e sem detalhe)
+  - [ ] T.10c Pilares do TQS: estribo do primeiro lance e arranjo das barras («sem posição estribo no lance», «o
+    arranjo não dá as barras»; 61 + 15 lances nos quatro edifícios)
+  - [ ] T.10d Lajes: ARP/ARN sem o sufixo H/V (nenhuma planta lida nos quatro edifícios)
+  - [ ] T.10e Posições que faltam: N3 de estribo ø5 das vigas (V105, V306, V32, V49, V205, V207, V208), estribos
+    de V202/V204/V207/V208 da Yara (C 17–19 cm menor), N1 dos blocos (aço/ø/quantidade)
+  - [ ] T.10f Fôrma: diferenças de blocos na fundação da Yara (48), vigas do 02-SUPERIOR do Rangel e da cobertura;
+    planta da Yara não cabe na A0 a 1:50
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

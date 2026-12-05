@@ -138,7 +138,7 @@ def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS], estribo
 # --- T.6c: resumo de aço da listagem ------------------------------------------------------------------------------
 _LINHA_RESUMO = re.compile(r"^\s*(\d\d[A-Z])\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+)\s*$")
 _LINHA_ELEMENTO = re.compile(r"^\s+(\S.*?)\s{2,}(\d+)\s+(\d+)\s*$")
-# D-797 (PROVISÓRIA, a aprovar no G11T): a resolução da listagem. Elemento: o peso em kgf inteiro, 1 kgf. Prancha, por
+# D-797 (DECIDIDA pelo Eng. Rodrigo em 05/12/2026, aceite do G11T): a resolução da listagem. Elemento: o peso em kgf inteiro, 1 kgf. Prancha, por
 # bitola: o peso inteiro (0,5 kgf) mais o comprimento em metro inteiro (0,5 m × massa nominal), ao menos 1 kgf
 TOLERANCIA_KGF = 1.0
 

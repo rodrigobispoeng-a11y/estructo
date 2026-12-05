@@ -182,3 +182,46 @@ def test_busca_da_as_com_funcao_conhecida():
     assert 0.4e-4 <= r.As <= 0.4e-4 * 1.05
     r = cb.buscar_as(pu, 4000.0, palpite=0.1e-4)
     assert r.As is None and r.Pu == 3000.0
+
+
+def _bloco3():
+    e = 1.2
+    r = e / math.sqrt(3)
+    pos = ((0.0, r), (-e / 2, -r / 2), (e / 2, -r / 2))
+    R = r + 2 * 0.35                                   # faces a 0,35 m dos lados do triângulo das estacas
+    cont = tuple((R * math.cos(math.radians(90 + 120 * k)), R * math.sin(math.radians(90 + 120 * k))) for k in range(3))
+    return Bloco("B3", cont, 0.8, tuple(Estaca(f"E{k}", x, y, 0.4) for k, (x, y) in enumerate(pos, 1)),
+                 (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.4, 0.4)),), fck=25.0, cobrimento=0.05)
+
+
+def test_lados_do_triangulo_das_estacas():
+    lados = cb.lados_3d(_bloco3())
+    assert len(lados) == 3
+    assert all(math.dist(a, b) == pytest.approx(1.2) for a, b in lados)
+
+
+def test_bloco_de_3_estacas_com_tirante_nos_lados():
+    """≈ 15 s. Bloco triangular, estacas Ø40 nos vértices de um triângulo equilátero de lado e = 1,20 m (r = e/√3 =
+    0,69282 m do centro), pilar 40 × 40 centrado, h = 0,80 m, d' = 0,0625 m (d = 0,7375 m), C25, CA-50, 4 cm² sobre
+    cada lado.
+    - Estimativa de Blévot (IBRACON v. 2, 14.4.4; não é limite rigoroso deste modelo): componente radial de cada biela
+      H = R·(r − 0,3·ap)/z, equilibrada por dois tirantes de lado a 30°: T = H/√3 ≤ 4·43,478 = 173,91 kN; com z = d,
+      P = 3·√3·T·d/(r − 0,3·ap) = 5,19615·173,91·0,7375/0,57282 = 1 163,5 kN.
+    - Limite superior: corte paralelo ao lado oposto à estaca do vértice, na face do pilar (y = 0,20 m); a parte de
+      fora leva essa estaca (P/3) com braço de pelo menos r − l/2 − 0,20 = 0,69282 − 0,17725 − 0,20 = 0,31557 m (l =
+      lado da estaca quadrada equivalente, 0,35449 m); cruzam o corte os dois tirantes dos lados do vértice, a 30° da
+      normal, no máximo em ftd com braço d: P/3·0,31557 ≤ 2·(4·46,957)·cos 30°·0,7375, P ≤ 2 280,9 kN.
+    Pela simetria, os três tirantes chegam ao colapso com a mesma tensão (5 %)."""
+    T = 4 * 50 / 1.15
+    r = 1.2 / math.sqrt(3)
+    inferior = 3 * math.sqrt(3) * T * 0.7375 / (r - 0.3 * 0.4)
+    lado = 0.4 * math.sqrt(math.pi) / 2
+    superior = 3 * 2 * (4 * 54 / 1.15) * math.cos(math.radians(30)) * 0.7375 / (r - lado / 2 - 0.2)
+    assert inferior == pytest.approx(1163.5, abs=0.5)
+    assert superior == pytest.approx(2280.9, abs=0.5)
+    r_ = cb.carga_ultima_3d(_bloco3(), 0.0, 0.0, 0.0625, 0.2, as_lado=4e-4)
+    assert r_.resultado.curva[-1][1] < 0.95 * r_.Pu
+    assert inferior < r_.Pu < superior
+    s = r_.resultado.sigma_barras
+    assert min(s) == pytest.approx(max(s), rel=0.05)
+    assert max(s) >= 500 / 1.15                                       # o tirante escoa

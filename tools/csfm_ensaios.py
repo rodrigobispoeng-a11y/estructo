@@ -42,7 +42,7 @@ def main() -> None:
             fim = "pico" if p.passou_do_pico else "SEM QUEDA"
             print(f"{en.id};{en.n_estacas};{mod};{h:.3f};{en.Pu:.1f};{p.Pu_csfm:.1f};{p.razao_csfm:.3f};"
                   f"{p.Pu_blevot:.1f};{p.razao_blevot:.3f};{en.ruptura};{fim};{time.time() - t0:.0f}")
-        if en.n_estacas in (2, 4):
+        if en.n_estacas in (2, 3, 4):
             rb.append(en.Pu / ce.pu_blevot_tirante(en))
     for mod, r in razoes.items():
         if len(r) > 1:

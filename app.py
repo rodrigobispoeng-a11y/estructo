@@ -36,6 +36,9 @@ def main() -> int:
     # estabilidade (28/11/2026): a coleta de lixo do Python só na linha da interface, nunca na de um cálculo
     from estructo_ui import coleta_lixo
     coleta_lixo.instalar(app)
+    # IU.F11 (05/12/2026): scipy e VTK carregam numa linha à parte enquanto a janela se monta (o 1.º Abrir parava 7 s)
+    from estructo_ui import pre_carga
+    pre_carga.iniciar()
     # Tela de carregamento antes dos módulos pesados (VTK, janela principal)
     from estructo_ui.splash import TelaCarregamento
     splash = TelaCarregamento()

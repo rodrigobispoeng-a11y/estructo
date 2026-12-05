@@ -556,6 +556,11 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
                 c = solidos.contorno_do_pilar(p, lc)
                 pilares.append((_cm(min(q[0] for q in c)), _cm(min(q[1] for q in c)),
                                 _cm(max(q[0] for q in c)), _cm(max(q[1] for q in c))))
+    # furo da laje (fechamento do CT-D4, 05/12/2026): o bloco que cai nele é recortado pela borda, como no pilar
+    for c in laje.furos:
+        if len(c) >= 3:
+            pilares.append((_cm(min(q[0] for q in c)), _cm(min(q[1] for q in c)),
+                            _cm(max(q[0] for q in c)), _cm(max(q[1] for q in c))))
     ln = round(_cm(e) - larg_cm, 4)
     vazios = [{"centro": [round(cx, 4), round(cy, 4)], "dx": round(sl, 4), "dy": round(st, 4)}
               for cx, cy, sl, st in _blocos_trelicada(vao, ang, comp_cm, larg_cm, ln, pilares)]

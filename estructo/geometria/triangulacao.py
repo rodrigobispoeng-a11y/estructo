@@ -7,6 +7,12 @@ Para V vértices e H furos saem V + 2H − 2 triângulos (cada ponte duplica doi
 
 Os índices dos triângulos apontam para a lista `contorno + furo 1 + furo 2 + …` (sem vértices repetidos), na ordem
 anti-horária vista de cima. O custo é O(V²) por furo e O(V²) no corte, suficiente para plantas de laje.
+
+`triangular_robusto` (05/12/2026, recorte 3D das escadas): o corte de orelhas confia que o polígono é simples; num
+resto de recorte com arestas a menos de 1 µm uma da outra ele devolve, sem erro, triângulos que se sobrepõem (área a
+mais) ou levanta erro. A versão robusta confere a soma das áreas e, se não bate, decompõe a região em trapézios
+por faixas verticais (decomposição trapezoidal: de Berg et al., «Computational Geometry», 3ª ed., 2008, cap. 6), que
+vale para qualquer conjunto de anéis pela regra do número de voltas (contorno anti-horário, furos horários).
 """
 from __future__ import annotations
 
@@ -158,3 +164,77 @@ def _cortar_orelhas(anel: list[int], pts: list[Ponto]) -> list[tuple[int, int, i
     if len(lista) == 3 and _cruz(pts[lista[0]], pts[lista[1]], pts[lista[2]]) > EPS:
         tri.append(tuple(lista))
     return tri
+
+
+def _area_triangulos(pts: list[Ponto], tris: list[tuple[int, int, int]]) -> float:
+    return sum(_cruz(pts[a], pts[b], pts[c]) for a, b, c in tris) / 2
+
+
+def trapezios(aneis: Sequence[Sequence[Ponto]]) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """Triângulos (anti-horários) da região de número de voltas > 0 dos anéis, por faixas verticais entre as
+    abscissas dos vértices (de Berg et al., 2008, cap. 6). Em cada faixa nenhuma aresta começa nem termina, então as
+    arestas que a atravessam ficam ordenadas em y pelo meio da faixa; cruzar uma aresta que anda para +x soma uma
+    volta e uma que anda para −x tira uma (contorno anti-horário: a de baixo anda para +x; furo horário: o contrário).
+    Entre duas arestas com volta > 0 fica um trapézio, partido em dois triângulos. Os vértices novos ficam sobre as
+    arestas dos anéis (junção em T com a face vizinha: a superfície continua fechada, sem fresta)."""
+    aneis = [_aberto(a) for a in aneis]
+    arestas = [(a[k], a[(k + 1) % len(a)]) for a in aneis for k in range(len(a)) if a[k][0] != a[(k + 1) % len(a)][0]]
+    xs = sorted({p[0] for a in aneis for p in a})
+    pts: list[Ponto] = []
+    indice: dict[Ponto, int] = {}
+    tris: list[tuple[int, int, int]] = []
+
+    def no(p: Ponto) -> int:
+        if p not in indice:
+            indice[p] = len(pts)
+            pts.append(p)
+        return indice[p]
+
+    def y_em(a: Ponto, b: Ponto, x: float) -> float:
+        if x == a[0]:
+            return a[1]
+        if x == b[0]:
+            return b[1]
+        return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+
+    for x0, x1 in zip(xs, xs[1:]):
+        xm = (x0 + x1) / 2
+        cortes = []
+        for a, b in arestas:
+            if min(a[0], b[0]) <= x0 and max(a[0], b[0]) >= x1:
+                cortes.append((y_em(a, b, xm), y_em(a, b, x0), y_em(a, b, x1), 1 if b[0] > a[0] else -1))
+        cortes.sort()
+        voltas = 0
+        for k in range(len(cortes) - 1):
+            voltas += cortes[k][3]
+            if voltas <= 0:
+                continue
+            _ym, b0, b1, _v = cortes[k]
+            _ym, t0, t1, _v = cortes[k + 1]
+            p00, p10, p11, p01 = (x0, b0), (x1, b1), (x1, t1), (x0, t0)
+            for tri in ((p00, p10, p11), (p00, p11, p01)):
+                if _cruz(*tri) > 0:
+                    tris.append(tuple(no(q) for q in tri))
+    return pts, tris
+
+
+def triangular_robusto(contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = (),
+                       tolerancia: float = 1e-9) -> tuple[list[Ponto], list[tuple[int, int, int]]]:
+    """`triangular` conferido: a soma das áreas dos triângulos tem de dar a área do contorno menos a dos furos (com a
+    `tolerancia` relativa, mais 1e-12 m² de arredondamento); se não dá, ou se o corte de orelhas recusa o polígono,
+    a região sai pelos `trapezios`. O polígono que o corte de orelhas resolve sai bit a bit igual a `triangular`."""
+    externo = _aberto(contorno)
+    if pg.area_assinada(externo) < 0:
+        externo = externo[::-1]
+    internos = []
+    for f in furos:
+        f = _aberto(f)
+        internos.append(f[::-1] if pg.area_assinada(f) > 0 else f)
+    alvo = pg.area_assinada(externo) + sum(pg.area_assinada(f) for f in internos)
+    try:
+        pts, tris = triangular(contorno, furos)
+        if abs(_area_triangulos(pts, tris) - alvo) <= tolerancia * abs(alvo) + 1e-12:
+            return pts, tris
+    except ValueError:
+        pass
+    return trapezios([externo, *internos])

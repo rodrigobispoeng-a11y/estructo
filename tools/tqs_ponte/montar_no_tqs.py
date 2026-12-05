@@ -972,6 +972,28 @@ def erro_do_processamento(pasta_tqs, desde: float):
     return arq.read_bytes().decode("cp1252", errors="replace").strip()
 
 
+def gravar_volta(B, nome: str) -> None:
+    """PB.3: lê de volta pela API os critérios do edifício montado (`ler_do_tqs.py`) e grava o volta.json onde a
+    importação do Estructo procura; a conferência «ida e volta» (PB.8) compara os dois lados. Falha só avisa."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import ler_do_tqs
+        destino = ler_do_tqs.PASTA_PADRAO / f"{nome}.json"
+        ed = B.Building()
+        ed.file.SuppressMessages(1)
+        if ed.file.Open(nome) != 0:
+            raise RuntimeError(f"o TQS não abriu {nome}")
+        dados = ler_do_tqs.ler(ed, B)
+        dados["edificio"] = nome
+        from datetime import datetime
+        dados["lido_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"critérios lidos de volta do TQS: {destino}")
+    except Exception as erro:                        # noqa: BLE001 — a montagem já terminou
+        print(f"aviso: não li os critérios de volta do TQS ({erro}); rode ler_do_tqs.py {nome}")
+
+
 def gravar_montado(pasta_ida: Path, nome: str, pasta_tqs: str, processado: bool) -> Path:
     """`tqs_edificio.json` ao lado do ida.json: o Estructo acha sozinho o edifício montado («TQS › Trazer do TQS»)."""
     import datetime
@@ -1040,10 +1062,14 @@ def main(argv=None) -> int:
         erro = (processar(TQSExec, nome, pasta_tqs, vigas_grelha=True) if args.vigas_grelha
                 else processar(TQSExec, nome, pasta_tqs))
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
+    gravar_volta(TQSBuild, nome)
     if erro:
         print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"
               "Abra o edifício no TQS, corrija ou processe pelo gerenciador e depois use «TQS › Trazer do TQS».")
         return 2
+    if not args.processar:
+        print(f"Depois de processar no TQS, rode ler_do_tqs.py {nome} de novo: a importação ignora critérios lidos "
+              "antes do último processamento (PB.3).")
     print(f"\nPronto: {pasta_tqs}. No Estructo, «TQS › Trazer do TQS» confere a montagem e compara os resultados.")
     return 0
 

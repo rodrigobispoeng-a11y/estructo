@@ -209,6 +209,7 @@ class Contexto:
         self.comparacao: list = []
         self.caminho_base = ""               # base de índices do escritório (faixa típica); vazio = sem base          # IndicesEdificio escolhidos na «Comparar edifícios» (o 1º é a referência)
         self._vigas: dict[str, object] = {}
+        self._memorias: dict[tuple, object] = {}             # R.1c: (pilar, lance) → memória do lance
 
     def grupo(self, chave: str):
         return next((g for g in self.grupos if g.chave == chave), None)
@@ -239,6 +240,23 @@ class Contexto:
             return None
         ordenados = sorted(p.lances, key=lambda la: la.cota_base)
         return ordenados[numero - 1] if 1 <= numero <= len(ordenados) else None
+
+    def memoria_do_lance(self, pilar_id: str, numero: int):
+        """R.1c: a memória do lance pela `pilares.memoria_pilar` (fonte única com o memorial em PDF), com os mesmos
+        critérios do processamento (`aplicacoes.memorias.memorias_de_pilares`); None fora do último processamento."""
+        chave = (pilar_id, numero)
+        if chave not in self._memorias:
+            from dataclasses import replace
+
+            from estructo.aplicacoes.memorias import memorias_de_pilares
+            p, la = self.pilar(pilar_id), self.lance_processado(pilar_id, numero)
+            m = None
+            if p is not None and la is not None:
+                proc = replace(self.resultado.pilares, pilares={pilar_id: replace(p, lances=[la], avisos=[])})
+                ms = memorias_de_pilares(self.edificio, {"pilares": proc}, projeto=self.projeto)
+                m = ms[0] if ms else None
+            self._memorias[chave] = m
+        return self._memorias[chave]
 
     def lances(self, pilar_id: str) -> list:
         if pilar_id not in self._lances:
@@ -567,6 +585,7 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
     la = next((x for x in ctx.lances(pilar_id) if x.numero == numero), None)
     if p is None or la is None:
         return _pagina("<h1>Lance</h1><p class='sub'>Lance fora do último processamento.</p>")
+    mem = ctx.memoria_do_lance(pilar_id, numero)
     uf, um = _u("forca"), _u("momento")
     por_comb: dict[str, list] = {}
     for s in la.secoes:
@@ -592,9 +611,9 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
                               if la.rho is not None else ()),
                             ("3d", f"{pilar_id}/{numero}", "Ver o lance em 3D com as vigas que chegam"),
                             ("esforcos", pilar_id, "Diagramas N, M e V no pórtico")),
-             _falha_do_lance(la),
+             _falha_do_lance(mem),
              "<h2>Arranjo adotado</h2>", _arranjo_do_lance(pilar_id, la),
-             _passos(la.passos),
+             _passos(mem),
              "<h2>Análise local (seções verificadas)</h2>",
              _tabela(["Combinação", "Seção", f"Nd ({uf})", f"Mxd ({um})", f"Myd ({um})", "Sd/Rd"], linhas,
                      ["left", "center", "right", "right", "right", "left"]),
@@ -636,51 +655,140 @@ def _texto_de_tela(t: str) -> str:
     return limpar(t)
 
 
-def _falha_do_lance(la) -> str:
-    """Faixa vermelha com o primeiro passo que não atende («com a indicação exatamente do passo que não atende»,
-    Eng. Rodrigo, 28/11/2026)."""
-    for k, p in enumerate(la.passos, 1):
-        if not p.ok:
-            item = f" ({escape(p.item)})" if p.item else ""
-            return (f"<table cellspacing='0' cellpadding='8' width='100%' style='border:1px solid {COR['erro']}'>"
-                    f"<tr><td bgcolor='#FDECEC' style='color:{COR['erro']}'><b>✗ Não atende no passo {k}: "
-                    f"{escape(p.titulo)}{item}.</b> <a href='#passo-{k}'>Ver o desenvolvimento</a></td></tr></table>")
-    return ""
+def _verificacoes(mem) -> list:
+    """R.1c: as verificações da memória do lance numeradas na ordem do memorial: [(k, título da seção, Verificacao)];
+    k é a âncora `passo-k` da página."""
+    if mem is None:
+        return []
+    from estructo import memoria as me
+    return [(k, s, v) for k, (s, v) in enumerate(((s, b) for s in mem.secoes if not s.completo for b in s.blocos
+                                                   if isinstance(b, me.Verificacao)), 1)]
 
 
-def _passos(passos) -> str:
-    """Resumo das verificações (uma linha por passo, com η) e o desenvolvimento de cada passo, no modelo das memórias
-    do CYPE 3D (referência do Eng. Rodrigo, 28/11/2026): o passo que não atende fica em vermelho nos dois."""
-    if not passos:
+def _sem_nivel(titulo: str) -> str:
+    """«Térreo: flexão composta oblíqua (17.2)» → «Flexão composta oblíqua (17.2)» (a página já é do lance)."""
+    t = titulo.partition(": ")[2] or titulo
+    return t[:1].upper() + t[1:]
+
+
+def _item(referencia: str) -> str:
+    return referencia.rpartition(", ")[2] if ", " in referencia else ""
+
+
+def _falha_do_lance(mem) -> str:
+    """Faixa vermelha com o primeiro passo que não atende (`Memoria.falhas()[0]`; «com a indicação exatamente do
+    passo que não atende», Eng. Rodrigo, 28/11/2026); sem falha, o primeiro passo sem verificação (lance sem
+    dimensionamento ou pendência do motor), em âmbar."""
+    from estructo import memoria as me
+    vs = _verificacoes(mem)
+    if not vs:
         return ""
-    linhas = []
-    for k, p in enumerate(passos, 1):
-        estado = (f'<span style="color:{COR["ok"]}; font-weight:600">✓</span>' if p.ok else
-                  f'<span style="color:{COR["erro"]}; font-weight:600">✗ Não atende</span>')
-        tit = f'<a href="#passo-{k}">{escape(p.titulo)}</a>'
-        if not p.ok:
-            tit = f'<b style="color:{COR["erro"]}">{tit}</b>'
-        linhas.append([str(k), tit, escape(p.item) or "—", escape(_texto_de_tela(p.valor)) or "—",
-                       escape(_texto_de_tela(p.limite)) or "—",
-                       barra(p.eta, _pct(p.eta, 1)) if p.eta is not None else "—", estado])
-    resumo = _tabela(["Nº", "Verificação", "Item", "Valor", "Limite", "η", "Estado"], linhas,
-                     ["center", "left", "center", "right", "right", "left", "left"])
-    blocos = []
-    for k, p in enumerate(passos, 1):
-        cor = COR["ok"] if p.ok else COR["erro"]
-        fundo = COR["linha"] if p.ok else "#FDECEC"
-        situacao = "✓ Atende" if p.ok else "✗ NÃO ATENDE: é este o passo que reprova o lance"
-        eta = f" · η = {_pct(p.eta, 1)}" if p.eta is not None else ""
-        blocos.append(
-            f"<a name='passo-{k}'></a><table cellspacing='0' cellpadding='6' width='100%' "
-            f"style='margin:6px 0; border-left:4px solid {cor}'><tr><td bgcolor='{fundo}'>"
-            f"<b>{k}. {escape(p.titulo)}</b>" + (f" <span style='color:{COR['secundario']}'>· NBR 6118:2023, "
-                                                   f"{escape(p.item)}</span>" if p.item else "")
-            + f"<br>{escape(_texto_de_tela(p.detalhe))}<br><span style='color:{cor}; font-weight:600'>{situacao}{eta}</span>"
+    falhas = mem.falhas()
+    alvo = falhas[0][2] if falhas else next((v for _k, _s, v in vs if v.situacao != me.ATENDE), None)
+    if alvo is None:
+        return ""
+    k, s, v = next(x for x in vs if x[2] is alvo)
+    item = f" ({escape(_item(v.referencia))})" if _item(v.referencia) else ""
+    if v.situacao == me.NAO_ATENDE:
+        cor, fundo, rotulo = COR["erro"], "#FDECEC", f"✗ Não atende no passo {k}"
+    else:
+        cor, fundo, rotulo = COR["aviso"], "#FFF6E5", f"⚠ {v.situacao.capitalize()} no passo {k}"
+    return (f"<table cellspacing='0' cellpadding='8' width='100%' style='border:1px solid {cor}'>"
+            f"<tr><td bgcolor='{fundo}' style='color:{cor}'><b>{rotulo}: {escape(v.nome)}{item}.</b> "
+            f"<span>{escape(_sem_nivel(s.titulo))}.</span> <a href='#passo-{k}'>Ver o desenvolvimento</a>"
             f"</td></tr></table>")
+
+
+def _estado(v) -> str:
+    from estructo import memoria as me
+    if v.situacao == me.ATENDE:
+        return f'<span style="color:{COR["ok"]}; font-weight:600">✓</span>'
+    if v.situacao == me.NAO_ATENDE:
+        return f'<span style="color:{COR["erro"]}; font-weight:600">✗ Não atende</span>'
+    return f'<span style="color:{COR["aviso"]}; font-weight:600">{escape(v.situacao.capitalize())}</span>'
+
+
+def _bloco_da_memoria(b, ancora: dict) -> str:
+    """Um bloco da memória do lance na página (o mesmo conteúdo do memorial em PDF, no visual da janela)."""
+    from estructo import memoria as me
+    if isinstance(b, me.Verificacao):
+        k = ancora[id(b)]
+        ok, falha = b.situacao == me.ATENDE, b.situacao == me.NAO_ATENDE
+        cor = COR["ok"] if ok else COR["erro"] if falha else COR["aviso"]
+        fundo = COR["linha"] if ok else "#FDECEC" if falha else "#FFF6E5"
+        situacao = ("✓ Atende" if ok else "✗ NÃO ATENDE: é este o passo que reprova o lance" if falha
+                    else b.situacao.capitalize())
+        r = b.razao
+        eta = f" · Sd/Rd = {_pct(r, 1)}" if r is not None and not b.construtiva else ""
+        linhas = [f"<b>{k}. {escape(b.nome)}</b> <span style='color:{COR['secundario']}'>· {escape(b.referencia)}"
+                  + (f" · {escape(b.combinacao)}" if b.combinacao else "") + "</span>"]
+        if b.expressao:
+            linhas.append(f"<span style='color:{COR['secundario']}'>Condição:</span> {escape(b.expressao)}")
+        if b.calculo:
+            linhas.append(escape(_texto_de_tela(b.calculo)))
+        linhas.append(f"<span style='color:{cor}; font-weight:600'>{situacao}{eta}</span>")
+        return (f"<a name='passo-{k}'></a><table cellspacing='0' cellpadding='6' width='100%' "
+                f"style='margin:6px 0; border-left:4px solid {cor}'><tr><td bgcolor='{fundo}'>"
+                + "<br>".join(linhas) + "</td></tr></table>")
+    if isinstance(b, me.Paragrafo):
+        return f"<p>{escape(_texto_de_tela(b.texto))}</p>"
+    if isinstance(b, me.Aviso):
+        return f"<p style='color:{COR['aviso']}'>⚠ {escape(b.texto)}</p>"
+    if isinstance(b, me.ChaveValor):
+        linhas = "".join(f"<tr bgcolor='{COR['linha_alt'] if k % 2 else COR['linha']}'>"
+                         f"<td style='padding:3px 10px; color:{COR['secundario']}'>{escape(str(t))}</td>"
+                         f"<td style='padding:3px 10px'>{escape(_texto_de_tela(str(v)))}</td></tr>"
+                         for k, (t, v) in enumerate(b.pares))
+        return f"<table cellspacing='0' style='border:1px solid {COR['borda']}; margin:4px 0'>{linhas}</table>"
+    if isinstance(b, me.Tabela):
+        return _tabela([escape(str(c)) for c in b.colunas], [[escape(str(c)) for c in ln] for ln in b.linhas],
+                       ["left"] + ["right"] * (len(b.colunas) - 1))
+    return ""                     # figura e desenho: o croqui do arranjo já está no topo da página
+
+
+def _passos(mem) -> str:
+    """R.1c: o passo a passo do lance desenhado da memória do pilar (`pilares.memoria_pilar`, a mesma do memorial em
+    PDF): resumo com uma linha por verificação (a conta e a barra de Sd/Rd) e o desenvolvimento por seção, no modelo
+    das memórias do CYPE 3D (referência do Eng. Rodrigo, 28/11/2026); o passo que não atende fica em vermelho."""
+    vs = _verificacoes(mem)
+    if not vs:
+        return ""
+    from estructo import memoria as me
+    linhas, secao_atual = [], None
+    for k, s, v in vs:
+        if s is not secao_atual:
+            linhas.append(escape(_sem_nivel(s.titulo)))
+            secao_atual = s
+        tit = f'<a href="#passo-{k}">{escape(v.nome)}</a>'
+        if v.situacao == me.NAO_ATENDE:
+            tit = f'<b style="color:{COR["erro"]}">{tit}</b>'
+        r = v.razao
+        linhas.append([str(k), tit, escape(_item(v.referencia)) or "—",
+                       escape(_texto_de_tela(v.calculo)) or "—",
+                       barra(r, _pct(r, 1)) if r is not None else "—", _estado(v)])
+    resumo = _tabela(["Nº", "Verificação", "Item", "Cálculo", "Sd/Rd", "Estado"], linhas,
+                     ["center", "left", "center", "left", "left", "left"])
+    ancora = {id(v): k for k, _s, v in vs}
+    blocos = []
+    for s in mem.secoes:
+        if s.completo or not s.blocos:
+            continue
+        corpo = []
+        pular = False
+        for b in s.blocos:
+            # os arranjos recusados têm tabela própria no fim da página (com o passo que recusou cada um)
+            if isinstance(b, me.Paragrafo) and b.texto.startswith("Arranjos mais leves"):
+                pular = True
+                continue
+            if pular and isinstance(b, me.Tabela):
+                pular = False
+                continue
+            corpo.append(_bloco_da_memoria(b, ancora))
+        blocos.append(f"<h3>{escape(_sem_nivel(s.titulo))}</h3>" + "".join(corpo))
     return ("<h2>Verificações passo a passo</h2>" + resumo + "<h2>Desenvolvimento</h2>" + "".join(blocos)
-            + _notas("η: o aproveitamento do passo (solicitação/limite, ou limite/valor nos mínimos); acima de "
-                     "100 % não atende. Clique na verificação para ir ao desenvolvimento."))
+            + _notas("Sd/Rd: solicitação sobre o limite (nos mínimos, limite sobre o valor); acima de 100 % não "
+                     "atende. Clique na verificação para ir ao desenvolvimento.",
+                     "O mesmo passo a passo do memorial de cálculo em PDF (uma só memória por pilar)."))
 
 
 # --------------------------------------------------------------------------------------------- vigas (R.2)

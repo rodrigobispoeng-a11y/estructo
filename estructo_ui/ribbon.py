@@ -387,6 +387,9 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Chamadas", (_p("desenho.chamada", "Texto com chamada", "chamada",
                                         palavras=("TC", "leader", "seta", "multilinha", "linha de chamada")),
                                      _p("desenho.tag", "Tag", "tag", palavras=("TG", "etiqueta", "slot", "balão")),
+                                     # CD.2 (05/12/2026): reconhece o pilar, a viga ou a laje clicado e põe a descrição
+                                     _p("desenho.tag_inteligente", "Tag inteligente", "tag_inteligente",
+                                        palavras=("TI", "etiqueta", "descrição", "nome do elemento", "tag")),
                                      _p("desenho.nuvem", "Nuvem de revisão", "nuvem",
                                         palavras=("NV", "revisão", "cloud", "alteração")),
                                      # pedido de 11/11/2026 19h27: só no modo fôrmas (Ctrl+P); 22/11/2026 20h48:

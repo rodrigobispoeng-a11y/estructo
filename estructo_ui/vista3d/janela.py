@@ -1097,8 +1097,13 @@ class JanelaVista3D(QWidget):
     salvar_detalhe_bim = None  # (documento, id do salvo que ele refaz ou None) → aviso; quem abre a janela liga
 
     def texto_da_tag(self, ident: str) -> str:
-        """Texto sugerido para a tag da peça clicada (o usuário pode trocar por texto livre)."""
-        return ident
+        """Texto sugerido para a tag da peça clicada (o usuário pode trocar por texto livre): a descrição do elemento,
+        como a tag inteligente do 2D (CD.2, 05/12/2026: «comum a todos os editores»), «V2 15/50»; sem elemento, o id."""
+        from estructo.desenho import tag_inteligente as ti
+        try:
+            return ti.descricao_do_solido(getattr(self, "edificio", None), ident) or ident
+        except Exception:  # noqa: BLE001 (a tag continua com o texto livre)
+            return ident
 
     def ancora_da_tag(self, ident: str):
         """Ponto 3D da ponta da tag na peça `ident`; None = o ponto clicado."""

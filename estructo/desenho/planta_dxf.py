@@ -329,7 +329,8 @@ def _separar_blocos(dxf, tracos, layer_da, pt, rel):
         if nome is None:
             parte_pegada = next(t.parte for t in grupo if t.fechada)
             largura, altura = (max(xs) - min(xs)) * 100, (max(ys) - min(ys)) * 100
-            base = f"{'EPS' if parte_pegada == 'enchimento' else 'CUBETA'}_{largura:.0f}X{altura:.0f}"
+            eps = parte_pegada in ("enchimento", "enchimento_trelicada")
+            base = f"{'EPS' if eps else 'CUBETA'}_{largura:.0f}X{altura:.0f}"
             nome, n = base, 1
             while nome in dxf.blocks:
                 n += 1

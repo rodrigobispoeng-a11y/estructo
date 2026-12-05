@@ -417,10 +417,12 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
     return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
 
 
-def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
+def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True) -> tuple:
     """(snapshot, resultados dos casos, combinações, avisos): o pórtico do edifício com as cargas (`analitico.portico`
     e `cargas`, com a transferência das grelhas quando ela monta), os casos resolvidos e as combinações dos critérios.
-    É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026)."""
+    É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026).
+    `extras=False` (IU.F10, 05/12/2026): sem o pórtico enrijecido (D-996) e sem o VTN (D-1054), que só o
+    dimensionamento usa; os quatro valores da tupla são os mesmos."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     avisos = []
@@ -439,8 +441,9 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
-    saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
-    saida.vtn = _vtn(snap, resultados)
+    if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
+        saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
+        saida.vtn = _vtn(snap, resultados)
     return saida
 
 

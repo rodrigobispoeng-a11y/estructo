@@ -130,28 +130,54 @@ def test_situacao_por_grupo_e_aceite():
 
 
 def test_passos_do_lance_contra_a_conta_a_mao(global_pilares):
-    """Passo a passo do lance do caso: As,mín = máx(0,15·Nd/fyd; 0,4 %·Ac) = máx(0,15·115,5/43,48; 4,00) = 4,00 cm²
-    (17.3.5.3.1; o Nd da verificação é o maior das seções, sem γn); As,máx na emenda: 8 %·Ac = 80,00 cm²
-    (17.3.5.3.2); bitola máxima bmín/8 = 200/8 = 25 mm (18.4.2.1); VRd2 do lance no limite da biela (17.4.2.2)."""
-    _proj, _ed, r = global_pilares
-    (la,) = rgp.lances_do_pilar(r.pilares.ordenados()[0])
-    passos = {p.titulo: p for p in la.passos}
-    assert passos["Armadura longitudinal mínima"].limite == "4,00 cm²"
-    assert passos["Armadura longitudinal máxima (2·As na emenda)"].limite == "80,00 cm²"
-    assert passos["Bitola máxima"].limite == "25,0 mm"
-    flex = passos["Flexo-compressão oblíqua (seção que governa)"]
-    assert flex.eta == pytest.approx(la.aproveitamento) and flex.ok
-    assert all(p.ok for p in la.passos) and la.recusados      # o adotado passa; os mais leves foram recusados
+    """R.1c: o passo a passo do lance sai da memória do pilar (a mesma do memorial em PDF). Caso: As,mín =
+    máx(0,15·Nd/fyd; 0,4 %·Ac) = máx(0,15·115,5/43,48; 4,00) = 4,00 cm² (17.3.5.3.1; o Nd da verificação é o maior das
+    seções, sem γn); As,máx na emenda: 8 %·Ac = 80,00 cm² (17.3.5.3.2); bitola máxima bmín/8 = 200/8 = 25 mm
+    (18.4.2.1)."""
+    proj, ed, r = global_pilares
+    p1 = r.pilares.ordenados()[0]
+    ctx = rr.Contexto(ed, r, projeto=proj)
+    mem = ctx.memoria_do_lance(p1.pilar_id, 1)
+    vs = {v.nome: v for _k, _s, v in rr._verificacoes(mem)}
+    assert vs["Armadura longitudinal mínima"].solicitante == pytest.approx(4.00, abs=5e-3)
+    assert vs["Armadura longitudinal máxima"].resistente == pytest.approx(80.00, abs=5e-3)
+    assert vs["Bitola máxima das barras"].resistente == pytest.approx(25.0, abs=1e-6)
+    (la,) = rgp.lances_do_pilar(p1)
+    flex = max((v for n, v in vs.items() if n.startswith("Flexão composta")), key=lambda v: v.razao)
+    assert flex.razao == pytest.approx(la.aproveitamento, rel=1e-9)
+    assert mem.falhas() == [] and la.recusados        # o adotado passa; os mais leves foram recusados
     assert "17,3,5" not in " ".join(m for _a, m in la.recusados)   # vírgula só nos números, não nos itens
+    # fonte única: a página do lance mostra as mesmas contas do memorial
+    pag = rr.pagina(f"pilar/{p1.pilar_id}/1", ctx)
+    assert vs["Armadura longitudinal mínima"].calculo in pag and "As,mín = 4,00 cm²" in pag
+    assert pag.count("Arranjos testados antes do adotado") == 1 and "Passo que reprovou" not in pag
 
 
 def test_passo_que_nao_atende_fica_marcado():
-    """«E com a indicação exatamente do passo que não atende» (Rodrigo, 28/11/2026 11h59)."""
-    passos = (rgp.PassoVerificacao("Bitola mínima", "18.4.2.1", "8 mm", "10 mm", 1.25, False, "8 < 10"),)
-    la = NS(passos=passos)
-    faixa = rr._falha_do_lance(la)
-    assert "Não atende no passo 1: Bitola mínima (18.4.2.1)" in faixa
-    assert "é este o passo que reprova o lance" in rr._passos(passos)
+    """«E com a indicação exatamente do passo que não atende» (Rodrigo, 28/11/2026 11h59): a faixa aponta
+    `Memoria.falhas()[0]`, com a âncora do passo."""
+    from estructo import memoria as me
+    ok = me.Verificacao("Menor dimensão da seção", 14.0, 20.0, "cm", "NBR 6118:2023, 13.2.3", me.ATENDE,
+                        calculo="b = 20,0 cm ≥ 14 cm", construtiva=True)
+    falha = me.Verificacao("Bitola mínima das barras", 10.0, 8.0, "mm", "NBR 6118:2023, 18.4.2.1", me.NAO_ATENDE,
+                           expressao="φℓ ≥ 10 mm", calculo="φℓ,mín = 8,0 mm < 10 mm", construtiva=True)
+    mem = me.Memoria("p1", "Pilar P1", "Pilares", "", [
+        me.Secao("Térreo: dimensões mínimas e γn (13.2.3)", [ok]),
+        me.Secao("Térreo: armadura longitudinal (17.3.5.3 e 18.4.2)", [falha])])
+    faixa = rr._falha_do_lance(mem)
+    assert "Não atende no passo 2: Bitola mínima das barras (18.4.2.1)" in faixa and "#passo-2" in faixa
+    passos = rr._passos(mem)
+    assert "é este o passo que reprova o lance" in passos and "name='passo-2'" in passos
+    assert "Armadura longitudinal (17.3.5.3 e 18.4.2)" in passos and "Térreo:" not in passos
+
+
+def test_lance_sem_dimensionamento_aponta_o_motivo():
+    """Lance com erro do motor: a memória o dá como NÃO VERIFICADO e a faixa aponta esse passo (âmbar)."""
+    from estructo import memoria as me
+    nv = me.Verificacao("Dimensionamento do lance", None, None, "", "NBR 6118:2023", me.NAO_VERIFICADO,
+                        calculo="sem esforços")
+    mem = me.Memoria("p1", "Pilar P1", "Pilares", "", [me.Secao("Térreo: dimensionamento", [nv])])
+    assert "no passo 1: Dimensionamento do lance" in rr._falha_do_lance(mem)
 
 
 def test_zero_negativo_sem_sinal():

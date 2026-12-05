@@ -16,6 +16,7 @@ ARQUIVO_DO_GRUPO = {
     "Aparência": "modelagem", "Formas": "modelagem", "Modelagem": "modelagem",
     "Detalhamento": "detalhamento", "Emissão do memorial": "emissao",
     "Custo estimado": "emissao",   # grupo novo de 28/11/2026 (preços do Resumo estrutural)
+    "Carbono incorporado": "emissao",   # R.6c (05/12/2026)
 }
 
 

@@ -1158,8 +1158,24 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         a, b = segs[k]
         ang = _angulo_legivel(_unit(a, b))
         d = f.chamada_abaixo_mm * mm
-        ponto = ((a[0] + b[0]) / 2 + math.sin(ang) * d, (a[1] + b[1]) / 2 - math.cos(ang) * d)
-        textos.append(_texto(texto_chamada(f, formato=formato), ponto, ang, _altura("texto.corrente")))
+        cham = texto_chamada(f, formato=formato)
+        k = cham.find(" C=")
+        alt = _altura("texto.corrente")
+        if getattr(f, "chamada_lado_duas_linhas", False) and k > 0:
+            # L.7c4 (reforço do furo): duas linhas («3 N7 ø 10» / «C=160») do lado imposto, a de cima junto da barra
+            # quando abaixo dela e a de baixo junto quando acima
+            linhas = [cham[:k], cham[k + 1:]]
+            passo = 1.6 * alt * mm
+            bases = [d, d + passo] if d > 0 else [d - passo, d]
+        else:
+            linhas, bases = [cham], [d]
+        # onde a chamada fica ao longo do trecho (fração a partir da ponta de coordenada menor; 0,5 = no meio)
+        fr = getattr(f, "chamada_fracao", 0.5)
+        lo_, hi_ = (a, b) if (a[0], a[1]) <= (b[0], b[1]) else (b, a)
+        cx_, cy_ = lo_[0] + fr * (hi_[0] - lo_[0]), lo_[1] + fr * (hi_[1] - lo_[1])
+        for t, dd_ in zip(linhas, bases):
+            ponto = (cx_ + math.sin(ang) * dd_, cy_ - math.cos(ang) * dd_)
+            textos.append(_texto(t, ponto, ang, alt))
     elif retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
         # vértices (ganchos, dobras, interior do estribo); na barra reta, acima

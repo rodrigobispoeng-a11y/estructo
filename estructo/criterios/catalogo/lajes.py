@@ -146,6 +146,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: detalhamento", 0.50, 0.0, 2.00, "comprimento",
                       "critério do escritório (Eng. Rodrigo, 22/11/2026; D-447); vale o maior entre ele e ℓb",
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
+    # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
+    # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)
+    DefinicaoCriterio("lajes_furo_reforco_alem_da_face",
+                      "Lajes maciças: comprimento mínimo do reforço além da face do furo",
+                      "Lajes: detalhamento", 0.50, 0.0, 2.00, "comprimento",
+                      "NBR 6118, 13.2.5.2 e 20.2; padrão do escritório (D-447); vale o maior entre ele e ℓb (D-508)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
     DefinicaoCriterio("lajes_negativo_dobra_viga",
                       "Lajes: menor dobra do negativo que entra na viga", "Lajes: detalhamento",
                       0.15, 0.0, 1.00, "comprimento", "critério do escritório (Eng. Rodrigo, 22/11/2026)",
@@ -412,6 +419,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
+                               "lajes_furo_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_escala")},

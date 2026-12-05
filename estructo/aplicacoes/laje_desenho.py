@@ -1295,6 +1295,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
                                  ponta[1]]
             f.angulo_chamada_externa, f.alinhamento_chamada_externa = math.pi / 2, 0.5
         f.medidas_na_planta = False
+    if getattr(faixa, "do_furo", False):
+        _ferro_do_furo(f, faixa, pos, d)
     if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR, PAPEL_COLAPSO):
         # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
         f.vao_chamada = 0.0
@@ -1320,6 +1322,141 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         # em nenhum pedaço livre do trecho, ela volta para cá (`_afastar_chamadas_das_barras`; P.12c-laje4, 29/11/2026)
         f.chamada_duas_linhas = (f.meio_chamada, f.meio_reta, f.vao_chamada)
     return f
+
+
+def _ferro_do_furo(f, faixa, pos, d: str) -> None:
+    """L.7c4 (D-508): barras cortadas no furo e reforço dele. A faixa de uma barra só não leva a largura «(0)». O
+    reforço (barras a 5 cm, junto da face do furo): sem a linha da faixa e sem o espaçamento na chamada, que fica numa
+    linha, do lado de fora do furo (longe do X do vazio)."""
+    from estructo.lajes import furos as fu
+    if faixa.quantidade <= 1:
+        f.faixa_desenhada = False
+    if pos.papel != fu.PAPEL_REFORCO:
+        # tocos: a barra representativa, a linha da faixa, a chamada e o lado
+        # da largura escolhidos no fim, longe dos outros textos (`_posicionar_faixas_dos_tocos`): (coordenada ao
+        # longo da barra, início, fim, a ponta na viga é o início, coordenadas transversais das barras)
+        if f.faixa_desenhada and getattr(faixa, "toco", False):
+            from estructo.lajes.furos import posicoes_na_faixa
+            (xa, ya), (xb, yb) = faixa.eixo
+            k = 0 if d == "x" else 1
+            lo, hi = sorted(((xa, ya)[k], (xb, yb)[k]))
+            f.toco_do_furo = (k, lo, hi, getattr(faixa, "ponta_lo", True), posicoes_na_faixa(faixa))
+        return
+    from estructo.desenho import ferro_desenho as fd
+    f.faixa_desenhada = False
+    f.sem_espacamento = True
+    # em duas linhas («3 N7 ø 10» / «C=160»): cabe entre as barras de reforço da outra direção, que cruzam perto
+    f.chamada_lado_duas_linhas = True
+    f.chamada_fracao = getattr(faixa, "fracao_chamada", 0.5)
+    # normal de leitura: +y na barra em x, −x na barra em y; «abaixo» é o outro lado
+    fora_acima = (faixa.lado_do_furo > 0) if d == "x" else (faixa.lado_do_furo < 0)
+    f.chamada_abaixo_mm = (-fd.AFASTAMENTO_TEXTO_LAJE_MM if fora_acima
+                           else fd.AFASTAMENTO_TEXTO_LAJE_MM + fd._altura("texto.corrente"))
+
+
+OPCOES_LINHA_TOCO = (0.75, 0.25, 0.5)     # L.7c4: onde a linha da faixa do toco pode cruzar a barra (fração do toco)
+POSICOES_CHAMADA_TOCO = (0.5, 0.35, 0.65)  # e onde fica o meio da chamada no pedaço livre (fração dele)
+
+
+def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
+    """L.7c4 (D-508): em cada toco cortado no furo, a linha da distribuição (e com ela a chamada, que fica no maior
+    pedaço livre do trecho reto) e o lado da largura «(L)» escolhidos entre `OPCOES_LINHA_TOCO` × 2 lados pelo menor
+    custo: linhas que cruzam os textos do toco, textos dos outros que ele toca (peso 20) e textos dos outros que as
+    linhas dele cruzam. Duas passadas, cada toco com os outros fixos."""
+    from estructo.desenho import ferro_desenho as fd
+    ferros = [o.ferro for o in objetos if o.ferro is not None]
+    alvo = [f for f in ferros if getattr(f, "toco_do_furo", None) is not None and f.faixa]
+    if not alvo:
+        return
+    escala = mm * 1000.0
+    fixos_segs, fixos_caixas = [], []
+    for o in objetos:
+        pr = o.primitiva
+        if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            pts = [tuple(map(float, q)) for q in pr.pontos]
+            fixos_segs += list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if getattr(pr, "fechada", False) else [])
+        a = o.anotacao
+        if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
+            fixos_caixas.append(_caixa_do_texto(a, mm))
+
+    def geometria(g):
+        try:
+            rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
+        except Exception:           # noqa: BLE001 — ferro de outro formato: só o eixo
+            pts = [tuple(map(float, q)) for q in g.pontos]
+            return list(zip(pts, pts[1:])), [], []
+        segs, caixas = _geometria_desenhada(rep, mm)
+        lin = [s_ for pr in rep.faixa if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
+               for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
+        return segs, caixas, lin
+    # o contorno dos furos
+    vazios = [(tuple(map(float, v[i])), tuple(map(float, v[(i + 1) % len(v)]))) for v in (furos or ())
+              for i in range(len(v))]
+
+    def cruzam(p, q, a, b) -> bool:
+        def lado(o, r, t):
+            return (r[0] - o[0]) * (t[1] - o[1]) - (r[1] - o[1]) * (t[0] - o[0])
+        return lado(p, q, a) * lado(p, q, b) < 0 and lado(a, b, p) * lado(a, b, q) < 0
+    outros = {id(g): geometria(g) for g in ferros}
+    folga = FOLGA_CHAMADA_ESTREITA_MM * mm
+
+    def inflar(q):
+        return (q[0] - folga, q[1] - folga, q[2] + folga, q[3] + folga)
+
+    def custo(f):
+        rep = fd.representacao(f, escala, fd.FORMATO_LAJE)
+        segs, caixas = _geometria_desenhada(rep, mm)
+        caixas = [inflar(c) for c in caixas]
+        s_out = fixos_segs + [s_ for g in ferros if g is not f for s_ in outros[id(g)][0]]
+        c_out = fixos_caixas + [c for g in ferros if g is not f for c in outros[id(g)][1]]
+        total = sum(1 for c in caixas for p, q in s_out if _segmento_corta_caixa(p, q, c))
+        total += 20 * sum(1 for c in caixas for o in c_out if _caixas_se_tocam(c, o))
+        total += sum(1 for p, q in segs for o in c_out if _segmento_corta_caixa(p, q, o))
+        # e com ele mesmo: a linha da faixa (e as setas) cruzando a chamada, e textos dele se tocando
+        lin = [s_ for pr in rep.faixa if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
+               for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
+        total += 5 * sum(1 for c in caixas for p, q in lin if _segmento_corta_caixa(p, q, c))
+        total += 20 * sum(1 for i, c in enumerate(caixas) for o in caixas[i + 1:] if _caixas_se_tocam(c, o))
+        # a linha da faixa dele cruzando as linhas de faixa dos outros e o contorno dos furos
+        lin_out = [s_ for g in ferros if g is not f for s_ in outros[id(g)][2]] + vazios
+        total += 3 * sum(1 for p, q in lin for a, b in lin_out if cruzam(p, q, a, b))
+        return total
+
+    def mover(f, t, k):
+        """Translada a barra representativa (com as dobras) para a coordenada transversal t."""
+        a = _reta(f)[0]
+        dv = t - a[1 - k]
+        f.pontos = [[q[0], q[1] + dv] if k == 0 else [q[0] + dv, q[1]] for q in f.pontos]
+
+    for _passada in range(2):
+        for f in alvo:
+            k, lo, hi, ponta_lo, ts = f.toco_do_furo
+            ini, fim = f.faixa[0], f.faixa[1]
+            melhor = None
+            # a barra representativa: a do meio ou a de 1/4 ou 3/4 da faixa
+            reps = sorted({ts[len(ts) // 2], ts[len(ts) // 4], ts[(3 * len(ts)) // 4]}) if ts else [_reta(f)[0][1 - k]]
+            for fr, t in ((fr, t) for fr in OPCOES_LINHA_TOCO for t in reps):
+                u = lo + fr * (hi - lo) if ponta_lo else hi - fr * (hi - lo)
+                # a chamada no maior pedaço do trecho reto livre da linha
+                m0, m1 = (lo, u) if u - lo >= hi - u else (u, hi)
+                mover(f, t, k)
+                for lado, x, duas in ((lado, x, duas) for lado in (1.0, -1.0) for x in POSICOES_CHAMADA_TOCO
+                                      for duas in (False, True)):
+                    c_ = m0 + x * (m1 - m0)
+                    meio = [c_, t] if k == 0 else [t, c_]
+                    f.faixa = [[u if k == 0 else ini[0], u if k == 1 else ini[1]],
+                               [u if k == 0 else fim[0], u if k == 1 else fim[1]]] + list(f.faixa[2:])
+                    f.lado_texto_faixa = lado
+                    # vão 0: a chamada em duas linhas
+                    vao = 0.0 if duas else m1 - m0
+                    f.meio_chamada, f.meio_reta, f.vao_chamada = list(meio), list(meio), vao
+                    c = custo(f)
+                    if melhor is None or c < melhor[0]:
+                        melhor = (c, list(f.faixa), lado, list(meio), vao, t)
+            f.faixa, f.lado_texto_faixa = melhor[1], melhor[2]
+            f.meio_chamada, f.meio_reta, f.vao_chamada = list(melhor[3]), list(melhor[3]), melhor[4]
+            mover(f, melhor[5], k)
+            outros[id(f)] = geometria(f)
 
 
 def _chamada_do_colapso(f, faixa, d: str) -> None:
@@ -2066,6 +2203,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     _posicionar_chamadas_dos_estribos(objetos, escala, processadas)
     _posicionar_chamadas_das_regioes(objetos, escala)
+    _posicionar_faixas_dos_tocos(objetos, mm, [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
+                                 + [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3])
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"

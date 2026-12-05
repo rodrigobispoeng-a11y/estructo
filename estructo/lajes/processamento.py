@@ -153,8 +153,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             continue
         try:
             # L.10n7b (D-507): o lado sem viga nenhuma é borda livre (20.2), como na lisa nervurada (D-504)
-            lp.painel = pn.painel(edificio, pav, pt.ler(laje, pav.id, ocorrencia), cob_viga, lam,
-                                  cobrimento_borda=par.cobrimento)
+            lida = pt.ler(laje, pav.id, ocorrencia)
+            lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam, cobrimento_borda=par.cobrimento,
+                                  furos=_furos_da_macica(edificio, pav, lida, ocorrencia))
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
@@ -211,10 +212,37 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao,
                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
     _pelas_faixas(res, malha)
+    _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)))
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
     return res
+
+
+def _furos_da_macica(edificio, pav, lida, ocorrencia) -> list:
+    """L.7c4 (D-508): os furos da laje maciça e as aberturas do pavimento hospedadas nela (contornos, m)."""
+    from estructo.modelo import pavimento_tipo as pt
+    furos = [list(f) for f in lida.furos if len(f) >= 3]
+    for a in getattr(pav, "aberturas", ()):
+        if a.laje_id == lida.id:
+            c = pt.ler(a, pav.id, ocorrencia).contorno
+            if len(c) >= 3:
+                furos.append(list(c))
+    return furos
+
+
+def _furos(res, par, alem_da_face: float) -> None:
+    """L.7c4 (D-508): nas lajes maciças com furo, as barras que o atravessam (desta laje e das vizinhas, o negativo de
+    continuidade) são cortadas nele e repostas por reforço dos dois lados (`lajes.furos`)."""
+    from estructo.lajes import furos as fu
+    validas = [lp for lp in res.lajes.values() if lp.erro is None and lp.armacao is not None and lp.painel is not None
+               and lp.trelicada is None and lp.nervurada is None]
+    for lp in validas:
+        if not lp.painel.furos:
+            continue
+        r = fu.armar(lp, par.cobrimento, par.fck, par.fyk, alem_da_face,
+                     outras=[o for o in validas if o is not lp])
+        lp.avisos += r.avisos
 
 
 def _br2(v: float) -> str:

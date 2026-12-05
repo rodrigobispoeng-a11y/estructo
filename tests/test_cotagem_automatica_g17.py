@@ -73,13 +73,15 @@ def test_linhas_de_dentro_para_fora_e_aberturas_junto_delas(cenario):
     assert linha["eixos"] == pytest.approx((-0.20 - 0.95, -0.10 - 0.95))
     assert linha["acumulada"] == pytest.approx((-0.20 - 1.30, -0.10 - 1.30))
     assert linha["total"] == pytest.approx((-0.20 - 1.65, -0.10 - 1.65))
+    # A1 (6,0; 6,5)–(7,0; 7,5), no painel entre as faces 4,60 (V5) e 9,40 (V6) e entre 5,10 (V2) e 10,40 (V3): cadeia
+    # viga–furo–viga a 4 mm (0,20 m) acima e à direita do furo (pedido de 05/12/2026 17h46, croqui no SH1)
     ab = [c for c in cotas if c.chave.startswith("abertura|")]
-    assert sorted((c.orientacao, round(abs(c.pontos[1][0 if c.orientacao == "horizontal" else 1]
-                                           - c.pontos[0][0 if c.orientacao == "horizontal" else 1]), 4))
-                  for c in ab) == [("horizontal", 1.0), ("vertical", 1.0)]
-    h = next(c for c in ab if c.orientacao == "horizontal")
-    v = next(c for c in ab if c.orientacao == "vertical")
-    assert h.pontos[2][1] == pytest.approx(6.5 - 4 * M) and v.pontos[2][0] == pytest.approx(6.0 - 4 * M)
+    assert _em_ordem(ab, "abertura", "horizontal") == [1.4, 1.0, 2.4]
+    assert _em_ordem(ab, "abertura", "vertical") == [1.4, 1.0, 2.9]
+    assert all(c.pontos[2][1] == pytest.approx(7.5 + 4 * M) for c in ab if c.orientacao == "horizontal")
+    assert all(c.pontos[2][0] == pytest.approx(7.0 + 4 * M) for c in ab if c.orientacao == "vertical")
+    largura = next(c for c in ab if c.orientacao == "horizontal" and all(c.ancoras))
+    assert abs(largura.pontos[1][0] - largura.pontos[0][0]) == pytest.approx(1.0)
 
 
 def test_cotas_sao_parametricas_e_acompanham_o_pilar(cenario):
@@ -89,7 +91,7 @@ def test_cotas_sao_parametricas_e_acompanham_o_pilar(cenario):
     autos = [d for d in terreo.desenhos if d.cota_auto]
     assert autos and all(d.tipo == "Cota linear" and len(d.ancoras) == 2 for d in autos)
     # só o vão livre até a viga vizinha tem um ponto solto (a face da vizinha na linha da cota, D-1124)
-    assert all(all(d.ancoras) for d in autos if "|vao|" not in d.cota_auto)
+    assert all(all(d.ancoras) for d in autos if "|vao|" not in d.cota_auto and "viga" not in d.cota_auto.split("|", 4)[-1])
     assert all(any(d.ancoras) for d in autos)
     assert all(d.nome.startswith("CT") for d in autos) and len({d.nome for d in autos}) == len(autos)
     p2 = next(p for p in ed.pilares if p.nome == "P2")       # x = 4,5, fachada (0,50 em x)
@@ -123,7 +125,8 @@ def test_regenerar_preserva_editada_e_nao_devolve_apagada(cenario):
     y_total = total.pontos[2][1]
     hist.executar(ca.cotar(ed, [terreo.id], M))
     autos = {d.cota_auto: d for d in terreo.desenhos if d.cota_auto}
-    assert len(autos) == n - 1 and apagar.cota_auto not in autos
+    desejadas = {c.chave for c in ca.cotas_da_planta(ed, terreo, M)}
+    assert apagar.cota_auto not in autos and set(autos) == (desejadas - {apagar.cota_auto}) | {total.cota_auto}
     assert autos[total.cota_auto] is total and total.pontos[2][1] == y_total
     assert _em_ordem(ca.cotas_da_planta(ed, terreo, M), "eixos", "horizontal") == [4.8, 4.7, 4.5]
     # Ctrl+Z desfaz o comando inteiro; o seguinte desfaz o movimento do pilar
@@ -234,9 +237,13 @@ def test_furo_da_laje_do_tipo_tambem_e_cotado(cenario):
     ed, hist = cenario
     tipo = _pav(ed, "Tipo")
     cotas = ca.cotas_da_planta(ed, tipo, M)
-    ab = {c.orientacao: c for c in cotas if c.chave.startswith("abertura|")}
+    ab = {c.orientacao: c for c in cotas if c.chave.startswith("abertura|") and all(c.ancoras)}
     assert abs(ab["horizontal"].pontos[1][0] - ab["horizontal"].pontos[0][0]) == pytest.approx(1.0)
     assert abs(ab["vertical"].pontos[1][1] - ab["vertical"].pontos[0][1]) == pytest.approx(1.2)
+    # faces das vigas do Tipo (15 cm): V5 4,575 e V6 9,425; V1 0,075 e V2 4,925 → 1,925 | 1,00 | 1,925 e 1,925 | 1,20 |
+    # 1,725
+    assert _em_ordem(cotas, "abertura", "horizontal") == [1.925, 1.0, 1.925]
+    assert _em_ordem(cotas, "abertura", "vertical") == [1.925, 1.2, 1.725]
     mapa = ct.mapa_de_ancoras(ed, tipo)
     assert all(a in mapa and "|n4h0v" in a for c in ab.values() for a in c.ancoras)
 
@@ -271,7 +278,7 @@ def test_vigas_internas_largura_e_vao_livre(cenario):
     ed, hist = cenario
     terreo = _pav(ed, "Térreo")
     nomes = {v.id: v.nome for v in terreo.vigas}
-    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M) if c.chave.startswith("viga|")]
+    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M) if c.chave.startswith("viga|") and "|pilares|" not in c.chave]
     por_viga = {}
     for c in cotas:
         k = 0 if c.orientacao == "horizontal" else 1
@@ -289,3 +296,22 @@ def test_vigas_internas_largura_e_vao_livre(cenario):
     hist.executar(cm.alterar(ed, v2_obj.id, b=0.30))
     pts, perdida = ct.pontos_da_cota(largura, ct.mapa_de_ancoras(ed, terreo))
     assert not perdida and abs(pts[1][1] - pts[0][1]) == pytest.approx(0.30)
+
+
+def test_vigas_internas_face_a_face_dos_pilares(cenario):
+    """Pedido do Eng. Rodrigo (05/12/2026 17h47, croqui da V6): ao lado da viga interna, de face a face dos pilares.
+    V6 (x = 9,5) no Térreo: P3 20/50 girado (y −0,10 a 0,10), P7 30/60 (y 4,70 a 5,30), P11 30/60 girado (y 10,35 a
+    10,65): 4,70 − 0,10 = 4,60 | 0,60 | 10,35 − 5,30 = 5,05; linha 4 mm (0,20 m) à esquerda do pilar mais largo em x
+    (P11, face em 9,20) → x = 9,00. V2 (y = 5): P5 a P8 → 4,25 | 0,30 | 4,70 | 0,30 | 4,25."""
+    ed, _h = cenario
+    terreo = _pav(ed, "Térreo")
+    nomes = {v.id: v.nome for v in terreo.vigas}
+    cotas = [c for c in ca.cotas_da_planta(ed, terreo, M) if "|pilares|" in c.chave]
+
+    def da(viga, k):
+        sel = sorted((c for c in cotas if nomes[c.chave.split("|")[2]] == viga), key=lambda c: c.pontos[0][k])
+        return [round(abs(c.pontos[1][k] - c.pontos[0][k]), 4) for c in sel], sel
+    v6, sel = da("V6", 1)
+    assert v6 == [4.6, 0.6, 5.05] and all(c.pontos[2][0] == pytest.approx(9.0) for c in sel)
+    assert all(all(c.ancoras) for c in sel)
+    assert da("V2", 0)[0] == [4.25, 0.3, 4.7, 0.3, 4.25]

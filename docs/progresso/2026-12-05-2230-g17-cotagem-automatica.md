@@ -19,4 +19,6 @@
   apagado pelo histórico; referência a prancha de projeto real tirada do código.
 - 17h41 (Cuiabá) «cote as vigas internas também»: G.17d, cadeia de través em cada trecho interno (vão livre e largura,
   D-1124); âncoras novas nos lados das faixas das vigas (meio e 1/4, 1/3, 2/3, 3/4).
+- 17h46 e 17h47: furos cotados em relação às vigas (cadeia viga–furo–viga) e face a face dos pilares ao lado das vigas
+  internas; a cadeia de través foge de furos, títulos e vigas paralelas (D-1124).
 - Pendente: ok visual do Eng. Rodrigo; G.17e (lado a lado com planta de fôrmas do escritório).

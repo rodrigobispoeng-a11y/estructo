@@ -120,6 +120,7 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
     pilares = _pilares(figuras)
     saida: list[CotaAuto] = []
     eixos = [x for x in getattr(edificio, "eixos", None) or () if len(x.pontos) == 2 and eixo_visivel(x, pavimento.id)]
+    trechos = _trechos(mapa)
     for ori, k, outro in (("horizontal", 0, 1), ("vertical", 1, 0)):
         base = caixa[outro]                          # y mínimo (cotas horizontais) ou x mínimo (verticais)
         linhas: list[tuple[str, list[tuple[str, Ponto, str, Ponto]], bool]] = []
@@ -199,24 +200,117 @@ def cotas_da_planta(edificio, pavimento, metros_por_mm: float, especies=ESPECIES
             for contorno, molde in vazios:             # shafts, furos em laje e furos do contorno das lajes
                 if len(contorno) < 3:
                     continue
-                pts = [(float(x), float(y)) for x, y in contorno]
-                c_min, c_max = min(q[k] for q in pts), max(q[k] for q in pts)
-                i1 = min((i for i, q in enumerate(pts) if abs(q[k] - c_min) <= TOL_COORDENADA), key=lambda i: pts[i][outro])
-                i2 = min((i for i, q in enumerate(pts) if abs(q[k] - c_max) <= TOL_COORDENADA), key=lambda i: pts[i][outro])
-                lado = min(q[outro] for q in pts) - AFASTAMENTO_ABERTURA_MM * metros_por_mm
-                meio = (c_min + c_max) / 2
-                linha = (meio, lado) if k == 0 else (lado, meio)
-                a1, a2 = molde.format(i1), molde.format(i2)
-                saida.append(CotaAuto(_chave("abertura", ori, a1, a2), (pts[i1], pts[i2], linha), ori, (a1, a2)))
+                saida += _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm)
+
     if "Vigas internas" in especies:
-        saida += _vigas_internas(mapa)
+        vazios_planta = [[(float(x), float(y)) for x, y in c] for c in
+                         [*(ab.contorno for ab in getattr(pavimento, "aberturas", None) or ()),
+                          *(f for laje in pavimento.lajes for f in getattr(laje, "furos", None) or ())] if len(c) >= 3]
+        titulos = [f.posicao_rotulo for f in figuras if f.tipo in ("Laje", "Pilar") and f.camada == "ativo"]
+        saida += _vigas_internas(mapa, trechos, pilares, metros_por_mm, vazios_planta, titulos)
     return saida
 
 
+def _cotas_do_vazio(contorno, molde, trechos, ori, k, outro, metros_por_mm) -> list[CotaAuto]:
+    """Pedido do Eng. Rodrigo (05/12/2026 17h46 Cuiabá, croqui no SH1): o furo cotado em relação às vigas. Cadeia a 4 mm
+    de papel acima do vazio (cotas horizontais) ou à direita dele (verticais): face da viga → borda do furo, largura do
+    furo, borda do furo → face da viga. Sem viga de um lado (ou trecho inclinado), esse elo não entra. As bordas do furo
+    ficam presas aos vértices; a face da viga entra pelo ponto na linha da cota (refeito ao cotar de novo, D-1124)."""
+    pts = [(float(x), float(y)) for x, y in contorno]
+    c_min, c_max = min(q[k] for q in pts), max(q[k] for q in pts)
+    i1 = max((i for i, q in enumerate(pts) if abs(q[k] - c_min) <= TOL_COORDENADA), key=lambda i: pts[i][outro])
+    i2 = max((i for i, q in enumerate(pts) if abs(q[k] - c_max) <= TOL_COORDENADA), key=lambda i: pts[i][outro])
+    lado = max(q[outro] for q in pts) + AFASTAMENTO_ABERTURA_MM * metros_por_mm
+
+    def ponto(c):
+        return (c, lado) if k == 0 else (lado, c)
+    a1, a2 = molde.format(i1), molde.format(i2)
+    base = f"abertura|{ori}|{a1}|{a2}"
+    elos = [(a1, pts[i1], a2, pts[i2], base)]
+    # vigas que correm na direção `outro` e passam pela linha da cota: a de antes e a de depois do vazio
+    paralelas = [t for t in trechos if t[2] == outro and t[4] < lado < t[5]]
+    antes = max((t for t in paralelas if t[7] <= c_min + TOL_COORDENADA), key=lambda t: t[7], default=None)
+    depois = min((t for t in paralelas if t[6] >= c_max - TOL_COORDENADA), key=lambda t: t[6], default=None)
+    if antes is not None and c_min - antes[7] > TOL_COORDENADA:
+        elos.insert(0, ("", ponto(antes[7]), a1, pts[i1], f"{base}|viga|{antes[0]}"))
+    if depois is not None and depois[6] - c_max > TOL_COORDENADA:
+        elos.append((a2, pts[i2], "", ponto(depois[6]), f"{base}|{depois[0]}|viga"))
+    saida = []
+    for b1, q1, b2, q2, chave in elos:
+        meio = (q1[k] + q2[k]) / 2
+        saida.append(CotaAuto(chave, (tuple(q1), tuple(q2), ponto(meio)), ori, (b1, b2),
+                              cadeia=f"auto|abertura|{base}" if len(elos) > 1 else ""))
+    return saida
+
+
+def _pilares_ao_longo(prefixo, k, outro, ini, fim, f0, f1, pilares, metros_por_mm) -> list[CotaAuto]:
+    """Pedido do Eng. Rodrigo (05/12/2026 17h47 Cuiabá, croqui da V6): ao lado da viga interna, a cadeia de face a face
+    dos pilares que ela atravessa, da face interna do primeiro à face interna do último (vãos livres entre pilares e a
+    dimensão dos pilares do meio, na direção da viga). Linha a 4 mm de papel do pilar mais largo, acima da viga em x e à
+    esquerda da viga em y (longe do título do pilar, embaixo à direita); pontos presos aos vértices dos pilares."""
+    acima = k == 0           # viga em x: cadeia acima (o título do pilar fica embaixo, à direita); em y: à esquerda
+    faces, menor, maior = [], f0, f1
+    for ident, anel in pilares:
+        a, b = min(q[outro] for q in anel), max(q[outro] for q in anel)
+        c0, c1 = min(q[k] for q in anel), max(q[k] for q in anel)
+        if b < f0 - TOL_COORDENADA or a > f1 + TOL_COORDENADA or c1 < ini - TOL_COORDENADA or c0 > fim + TOL_COORDENADA:
+            continue                                          # o pilar não está na faixa da viga
+        menor, maior = min(menor, a), max(maior, b)
+        n = len(anel)
+        for alvo in (min, max):
+            c = alvo(q[k] for q in anel)
+            i = min((i for i, q in enumerate(anel) if abs(q[k] - c) <= TOL_COORDENADA),
+                    key=lambda i: -anel[i][outro] if acima else anel[i][outro])
+            faces.append((c, f"{ident}|n{n}v{i}", tuple(anel[i])))
+    if len({f[1].split("|")[0] for f in faces}) < 2:
+        return []
+    faces.sort(key=lambda t: t[0])
+    faces = faces[1:-1]                    # como no croqui: da face interna do 1º pilar à face interna do último
+    folga = AFASTAMENTO_ABERTURA_MM * metros_por_mm               # fora do pilar mais largo
+    lado = maior + folga if acima else menor - folga
+    ori = "vertical" if k == 1 else "horizontal"
+    saida = []
+    for a1, q1, a2, q2 in _cadeia(faces):
+        meio = (q1[k] + q2[k]) / 2
+        linha = (meio, lado) if k == 0 else (lado, meio)
+        saida.append(CotaAuto(f"viga|{ori}|{prefixo}|pilares|{a1}|{a2}", (q1, q2, linha), ori, (a1, a2),
+                              cadeia=f"auto|viga-pilares|{prefixo}"))
+    return saida
+
+
+def _posicao_de_traves(ini, fim, k, outro, de, ate, metros_por_mm, vazios, titulos, paralelas=()) -> float | None:
+    """Onde passa a cadeia de través da viga interna (D-1124): o ponto dos lados da faixa mais perto de 1/4 (viga em x) ou
+    de 1/3 (viga em y) que não cai sobre um furo (nem sobre a cadeia dele, 12 mm de papel) nem sobre o título de uma
+    laje ou de um pilar do caminho (caixa de ±22 mm em x e de −18 a +7 mm em y em volta do ponto do título), nem junto de
+    uma viga paralela à cadeia (14 mm de papel das faces, onde fica a cadeia dos pilares dela)."""
+    m = metros_por_mm
+    alvo = 0.25 if k == 0 else 1 / 3
+    lo, hi = min(de, ate), max(de, ate)
+    for t in sorted(ct.FRACOES_LADO, key=lambda t: (abs(t - alvo), t)):
+        if not 0.1 <= t <= 0.9:
+            continue
+        pos = ini + (fim - ini) * t
+        if any(min(q[k] for q in v) - 12 * m < pos < max(q[k] for q in v) + 12 * m for v in vazios):
+            continue
+        if any(_na_caixa_do_titulo(p, k, outro, pos, lo, hi, m) for p in titulos):
+            continue
+        if any(a - 14 * m < pos < b + 14 * m for a, b in paralelas):
+            continue
+        return pos
+    return None
+
+
+def _na_caixa_do_titulo(p, k, outro, pos, lo, hi, m) -> bool:
+    caixa = {0: (p[0] - 22 * m, p[0] + 22 * m), 1: (p[1] - 18 * m, p[1] + 7 * m)}
+    a, b = caixa[k]
+    c, d = caixa[outro]
+    return a < pos < b and d > lo and c < hi
+
+
 def _no_lado(mapa, prefixo: str, lado: int, k: int, pos: float) -> str:
-    """A âncora do ponto do lado `lado` da faixa (1/4, 1/3, 2/3 ou 3/4) que está na coordenada `pos`."""
+    """A âncora do ponto do lado `lado` da faixa (`cotas.FRACOES_LADO`) que está na coordenada `pos`."""
     for j in range(1, len(ct.FRACOES_LADO) + 1):
-        chave = f"{prefixo}s{lado}{j}"
+        chave = f"{prefixo}s{lado}_{j}"
         if chave in mapa and abs(mapa[chave][k] - pos) <= TOL_ORTOGONAL:
             return chave
     return ""
@@ -230,8 +324,8 @@ def _vizinhas(trechos, ident, k, pos, f0, f1):
     return antes, depois
 
 
-def _vigas_internas(mapa) -> list[CotaAuto]:
-    """Item 6 da docstring do módulo. Trechos com a faixa de 4 lados e eixo paralelo a x ou a y."""
+def _trechos(mapa) -> list[tuple]:
+    """Trechos de viga com a faixa de 4 lados e eixo paralelo a x ou a y (vigas internas e furos)."""
     trechos = []          # (viga_id, prefixo da âncora, k ao longo, outro (de través), ini, fim, face_min, face_max, âncoras)
     for chave in mapa:
         ident, resto = chave.split("|", 1)
@@ -260,11 +354,22 @@ def _vigas_internas(mapa) -> list[CotaAuto]:
             j_max = max(lados, key=lambda j: ms[j][outro])
             ini, fim = min(v[k] for v in vs), max(v[k] for v in vs)
             trechos.append((ident, prefixo, k, outro, ini, fim, faces[0], faces[1], (j_min, j_max), ms))
+    return trechos
+
+
+def _vigas_internas(mapa, trechos, pilares=(), metros_por_mm: float = 0.05, vazios=(), titulos=()) -> list[CotaAuto]:
+    """Item 6 da docstring do módulo."""
     saida = []
     for ident, prefixo, k, outro, ini, fim, f0, f1, (j_min, j_max), ms in trechos:
-        # a 1/4 (trecho em x) ou a 1/3 (em y) do trecho: fora do título da laje, no meio, e as cadeias das duas direções
-        # se cruzam longe dos textos (D-1124)
-        pos = ini + (fim - ini) * (0.25 if k == 0 else 1 / 3)
+        # perto de 1/4 (trecho em x) ou de 1/3 (em y), fora de furos e de títulos de laje (D-1124); a faixa de través
+        # para conferir os títulos vem das vizinhas no meio do trecho
+        prov = _vizinhas(trechos, ident, k, (ini + fim) / 2, f0, f1)
+        de = prov[0][7] if prov[0] is not None else f0
+        ate = prov[1][6] if prov[1] is not None else f1
+        atravessadas = [(t[6], t[7]) for t in trechos if t[2] == outro]     # vigas na direção da cadeia
+        pos = _posicao_de_traves(ini, fim, k, outro, de, ate, metros_por_mm, vazios, titulos, atravessadas)
+        if pos is None:
+            continue
         antes, depois = _vizinhas(trechos, ident, k, pos, f0, f1)
         if antes is None or depois is None:
             continue                                            # viga do contorno: as cotas de fora já dão
@@ -285,6 +390,7 @@ def _vigas_internas(mapa) -> list[CotaAuto]:
             saida.append(CotaAuto(f"viga|{ori}|{prefixo}|{nome}",
                                   (tuple(q1), tuple(q2), ponto(meio)), ori, (a1, a2),
                                   cadeia=f"auto|viga|{prefixo}"))
+        saida += _pilares_ao_longo(prefixo, k, outro, ini, fim, f0, f1, pilares, metros_por_mm)
     return saida
 
 

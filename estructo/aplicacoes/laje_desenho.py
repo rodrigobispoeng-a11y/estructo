@@ -29,6 +29,7 @@ from estructo.desenho.cotas import largura_do_texto_mm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import FONTE_FERRO, FORMATO_LAJE, Ferro
 from estructo.lajes import armacao as am
+from estructo.lajes import cantos as ct
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import nervurada as nv
 from estructo.lajes.colapso import PAPEL as PAPEL_COLAPSO
@@ -1183,18 +1184,29 @@ def _deslocar_titulos_das_vigas(objetos, grupos, ferros, escala, mm, niveis_text
             u0, u1 = d - fo, d + w + fo
             return not any(_clipa(p, q, u0, u1, -fo, h + fo) for p, q in locs)
 
-        escolha = 0.0
-        if not livre(0.0):
+        def procurar():
+            if livre(0.0):
+                return 0.0
             n = int((umax - umin) / PASSO_TITULO_VIGA_MM) + 1
             for k in range(1, n + 1):
-                achou = False
                 for d in (k * PASSO_TITULO_VIGA_MM, -k * PASSO_TITULO_VIGA_MM):
                     if umin <= d and d + w <= umax and livre(d):
-                        escolha, achou = d, True
-                        break
-                if achou:
-                    break
-        _colocar_rotulo(objetos, g, escolha, mm)
+                        return d
+            return None
+
+        escolha = procurar()
+        if escolha is None and g["eixo"]:
+            # L.7c5: sem lugar do lado de sempre, o título passa para o outro lado da viga (espelhado no eixo dela),
+            # se lá houver lugar; senão fica onde estava
+            v_eixo = local(g["eixo"][0])[1]                   # o eixo da viga, em mm de papel acima da base do título
+            salto = 2 * v_eixo - h                            # a base nova: o topo do texto espelhado no eixo
+            locs = [((p[0], p[1] - salto), (q[0], q[1] - salto)) for p, q in locs]
+            escolha = procurar()
+            if escolha is not None:
+                g = dict(g, origem=(ox - s_ * salto * mm, oy + c * salto * mm))
+            else:
+                locs = [((p[0], p[1] + salto), (q[0], q[1] + salto)) for p, q in locs]
+        _colocar_rotulo(objetos, g, escolha or 0.0, mm)
 
 
 def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
@@ -1306,6 +1318,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         f.faixa_estreita = pos.papel == dm.NEGATIVA_PILAR
         if pos.papel == PAPEL_COLAPSO:
             _chamada_do_colapso(f, faixa, d)
+    if pos.papel == ct.PAPEL_CANTO:
+        _chamada_do_canto(f, faixa, d, escala, painel)
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
         # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
@@ -1358,6 +1372,10 @@ OPCOES_LINHA_TOCO = (0.75, 0.25, 0.5)     # L.7c4: onde a linha da faixa do toco
 POSICOES_CHAMADA_TOCO = (0.5, 0.35, 0.65)  # e onde fica o meio da chamada no pedaço livre (fração dele)
 
 
+PESO_LINHA_CHAMADA_CANTO = 10     # L.7c5: linha cruzando a chamada de canto pesa como meio texto encostado
+PASSO_CHAMADA_CANTO_MM = 2.0      # L.7c5: recuo da chamada de canto ao longo da barra, por tentativa
+
+
 def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
     """L.7c4 (D-508): em cada toco cortado no furo, a linha da distribuição (e com ela a chamada, que fica no maior
     pedaço livre do trecho reto) e o lado da largura «(L)» escolhidos entre `OPCOES_LINHA_TOCO` × 2 lados pelo menor
@@ -1366,7 +1384,9 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
     from estructo.desenho import ferro_desenho as fd
     ferros = [o.ferro for o in objetos if o.ferro is not None]
     alvo = [f for f in ferros if getattr(f, "toco_do_furo", None) is not None and f.faixa]
-    if not alvo:
+    # L.7c5 (D-1140): as chamadas da armadura de canto entram na mesma busca (barra, lado e recuo ao longo dela)
+    cantos = [f for f in ferros if getattr(f, "canto_do_ferro", None) is not None]
+    if not alvo and not cantos:
         return
     escala = mm * 1000.0
     fixos_segs, fixos_caixas = [], []
@@ -1403,13 +1423,13 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
     def inflar(q):
         return (q[0] - folga, q[1] - folga, q[2] + folga, q[3] + folga)
 
-    def custo(f):
+    def custo(f, peso_linhas=1):
         rep = fd.representacao(f, escala, fd.FORMATO_LAJE)
         segs, caixas = _geometria_desenhada(rep, mm)
         caixas = [inflar(c) for c in caixas]
         s_out = fixos_segs + [s_ for g in ferros if g is not f for s_ in outros[id(g)][0]]
         c_out = fixos_caixas + [c for g in ferros if g is not f for c in outros[id(g)][1]]
-        total = sum(1 for c in caixas for p, q in s_out if _segmento_corta_caixa(p, q, c))
+        total = peso_linhas * sum(1 for c in caixas for p, q in s_out if _segmento_corta_caixa(p, q, c))
         total += 20 * sum(1 for c in caixas for o in c_out if _caixas_se_tocam(c, o))
         total += sum(1 for p, q in segs for o in c_out if _segmento_corta_caixa(p, q, o))
         # e com ele mesmo: a linha da faixa (e as setas) cruzando a chamada, e textos dele se tocando
@@ -1457,6 +1477,79 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
             f.meio_chamada, f.meio_reta, f.vao_chamada = list(melhor[3]), list(melhor[3]), melhor[4]
             mover(f, melhor[5], k)
             outros[id(f)] = geometria(f)
+        for f in cantos:
+            k, ts, cruza, sg, w, lado0 = f.canto_do_ferro
+            reta = _reta(f)
+            ponta = max(q[k] for q in reta) if sg > 0 else min(q[k] for q in reta)
+            t0 = reta[0][1 - k]
+            melhor = None
+            reps = [t0] + [t for t in sorted(ts, key=lambda t: -abs(t - t0)) if abs(t - t0) > 1e-9]
+            # do cruzamento até a chamada passar a ponta de dentro da barra (o texto pode seguir além dela)
+            passos = [j * PASSO_CHAMADA_CANTO_MM * mm for j in range(int(abs(ponta - cruza) / mm
+                                                                         / PASSO_CHAMADA_CANTO_MM) + 1)]
+            for t in reps:
+                mover(f, t, k)
+                for lado in (lado0, -lado0):
+                    for dp in passos:
+                        c_ = cruza + sg * (fd.AFASTAMENTO_TEXTO_LAJE_MM * mm + w / 2 + dp)
+                        meio = [c_, t] if k == 0 else [t, c_]
+                        f.meio_chamada, f.meio_reta, f.lado_chamada_laje = list(meio), list(meio), lado
+                        c = custo(f, PESO_LINHA_CHAMADA_CANTO)    # a chamada de canto não cruza linha nenhuma
+                        livre = getattr(f, "canto_livre", None)
+                        if livre is not None:
+                            rep_ = fd.representacao(f, escala, fd.FORMATO_LAJE)
+                            c += 50 * sum(1 for q in _geometria_desenhada(rep_, mm)[1]
+                                          if q[0] < livre[0] or q[1] < livre[1] or q[2] > livre[2] or q[3] > livre[3])
+                        if melhor is None or c < melhor[0]:
+                            melhor = (c, t, lado, meio)
+                        if c == 0:
+                            break
+                    if melhor[0] == 0:
+                        break
+                if melhor[0] == 0:
+                    break
+            mover(f, melhor[1], k)
+            f.meio_chamada, f.meio_reta, f.lado_chamada_laje = list(melhor[3]), list(melhor[3]), melhor[2]
+            outros[id(f)] = geometria(f)
+
+
+def _chamada_do_canto(f, faixa, d: str, escala: int = E, painel=None) -> None:
+    """L.7c5 (D-1140): armadura de canto. A barra representativa é a mais longe do canto, sem a linha da faixa nem as
+    medidas (a forma e o C vão na relação); a chamada em duas linhas («2 N5 ø 6.3» / «C=150», sem o espaçamento, o
+    das barras intercaladas no negativo de borda) a partir do cruzamento com a barra da outra direção do mesmo canto,
+    de um lado da barra (acima ou abaixo, à esquerda ou à direita) escolhido por canto para as duas chamadas do canto
+    caírem em quadrantes diferentes e longe dos títulos: o título do pilar de cima à esquerda fica dentro da laje (a
+    chamada em x do canto x0/y1 vai para dentro); os títulos das vigas de baixo e da direita, dentro da laje, acham
+    lugar ao longo da face ou passam para fora (`_deslocar_titulos_das_vigas`)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    k = 0 if d == "x" else 1
+    mm = escala / 1000.0
+    f.sem_espacamento = True
+    f.faixa_desenhada = False
+    f.medidas_na_planta = False
+    f.vao_chamada = 0.0
+    f.chamada_de_canto = True
+    cham = fd.texto_chamada(f, formato=FORMATO_LAJE)
+    alt = fd._altura("texto.corrente")
+    w = max(largura_do_texto(cham[:cham.find(" C=")], alt), largura_do_texto(cham[cham.find(" C=") + 1:], alt)) * mm
+    (xa, ya), (xb, yb) = faixa.eixo
+    canto = getattr(faixa, "canto", ("x0", "y0"))
+    sg = 1.0 if canto[k].endswith("0") else -1.0       # para dentro da laje, ao longo da barra
+    c = [xa, ya]
+    c[k] = getattr(faixa, "cruza", (xa, ya)[k]) + sg * (fd.AFASTAMENTO_TEXTO_LAJE_MM * mm + w / 2)
+    f.meio_chamada = f.meio_reta = c
+    # lado: +1 = acima da barra em x, à esquerda da barra em y (normal de leitura)
+    if d == "x":
+        f.lado_chamada_laje = -1.0 if canto in (("x1", "y0"), ("x0", "y1")) else 1.0
+    else:
+        f.lado_chamada_laje = -1.0 if canto == ("x1", "y1") else 1.0
+    # a busca do fim (`_posicionar_faixas_dos_tocos`) parte daqui e troca a barra, o lado e o recuo se houver choque
+    f.canto_do_ferro = (k, ct.posicoes_na_faixa(faixa, d), getattr(faixa, "cruza", (xa, ya)[k]), sg, w,
+                        f.lado_chamada_laje)
+    if painel is not None:                     # o vão livre: a chamada não sai dele (não passa sobre as vigas)
+        (fx0, fx1), (fy0, fy1) = painel.faces("x"), painel.faces("y")
+        f.canto_livre = (fx0, fy0, fx1, fy1)
 
 
 def _chamada_do_colapso(f, faixa, d: str) -> None:
@@ -1580,7 +1673,8 @@ def _afastar_textos_das_faixas(ferros, mm) -> None:
 
 def _afastar_textos_das_faixas_dos_titulos(ferros, titulos, mm) -> None:
     """A largura «(L)» da faixa recua ao longo dela até sair de cima do título do pilar («P2» / «20/20»), que fica junto
-    do vértice do pilar, dentro da laje (pedido de 28/11/2026, fila da D-960)."""
+    do vértice do pilar, dentro da laje (pedido de 28/11/2026, fila da D-960), e (L.7c5) das chamadas da armadura de
+    canto, que ficam perto da ponta das faixas dos negativos."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.faixa")
@@ -1588,6 +1682,13 @@ def _afastar_textos_das_faixas_dos_titulos(ferros, titulos, mm) -> None:
     for t in titulos:
         (x, y), w = t.pontos[0], largura_do_texto(t.texto, t.altura_texto) * mm
         caixas.append((x, y, x + w, y + t.altura_texto * mm))
+    for f in ferros:
+        if getattr(f, "chamada_de_canto", False):
+            for t in fd.representacao(f, round(mm * 1000), formato=fd.FORMATO_LAJE).textos:
+                q = _caixa_texto(t, mm, True)
+                fo = FOLGA_TEXTO_FAIXA_MM * mm
+                caixas.append((min(p[0] for p in q) - fo, min(p[1] for p in q) - fo, max(p[0] for p in q) + fo,
+                               max(p[1] for p in q) + fo))
     for f in ferros:
         if not f.faixa:
             continue
@@ -2152,7 +2253,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             h_dobra = (pos.trechos[0] / 100, pos.trechos[2] / 100)
             for faixa in pos.faixas:
                 hd = h_dobra
-                if pos.papel == dm.NEGATIVA_BORDA and faixa.lado in ("x1", "y1"):   # negativo: [viga, reta, laje] a partir
+                if pos.papel in (dm.NEGATIVA_BORDA, ct.PAPEL_CANTO) and faixa.lado in ("x1", "y1"):  # [viga, reta, laje]
                     hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
                 ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave], escala))
                 objetos.append(ob)

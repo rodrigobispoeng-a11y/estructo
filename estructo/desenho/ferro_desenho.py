@@ -70,6 +70,9 @@ class Ferro:
     # planta de lajes (21/11/2026): recuo extra (mm de papel) da largura da faixa «(680)» escrita junto da ponta
     # direita, para ela sair de cima da faixa de outra barra que cruza ali
     recuo_texto_faixa_mm: float = 0.0
+    # planta de lajes (L.7c5): ±1 impõe o lado da chamada em relação à barra (+1 = o da normal de leitura, acima da barra
+    # horizontal e à esquerda da vertical); 0 = o lado oposto às dobras
+    lado_chamada_laje: float = 0.0
     lado_texto_faixa: float = 1.0   # planta de lajes: −1 põe a largura «(L)» do outro lado da linha da faixa (L.7c1)
     # planta de lajes (22/11/2026): ponto do trecho reto em que a chamada se centra (None = no meio do trecho), para
     # ela sair do cruzamento com a barra da outra direção
@@ -870,6 +873,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     cx = sum(p[0] for p in pts) / len(pts)
     cy = sum(p[1] for p in pts) / len(pts)
     fora = 1.0 if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9 else -1.0
+    if getattr(f, "lado_chamada_laje", 0.0):
+        fora = math.copysign(1.0, f.lado_chamada_laje)
     alt = _altura("texto.corrente")
     af, ent = AFASTAMENTO_TEXTO_LAJE_MM, 1.6 * alt     # entrelinha
 

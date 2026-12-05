@@ -213,6 +213,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)))
+    if bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id)):
+        _cantos(res, par, float(_crit(projeto, edificio, "lajes_canto_fracao_as", pav.id)),
+                float(_crit(projeto, edificio, "lajes_canto_extensao", pav.id)),
+                _bitolas(projeto, edificio, "lajes_bitolas", pav.id), dobra_viga, dobra_vao, submultiplo, minimo)
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
@@ -494,6 +498,20 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
             novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])
             lp.avisos += novos
 
+
+
+def _cantos(res, par, fracao: float, extensao: float, bitolas, dobra_viga: int, dobra_vao: bool,
+            submultiplo: bool, minimo: int) -> None:
+    """L.7c5 (D-1140): armadura de canto nas lajes maciças apoiadas em vigas (não na lisa, que apoia nos pilares)."""
+    from estructo.lajes import cantos as ct
+    for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
+        if (lp.armacao is None or lp.painel is None or lp.trelicada is not None or lp.nervurada is not None
+                or lp.faixas_pilar):
+            continue
+        avisos = ct.armar(lp, par.fck, par.fyk, fracao, extensao, bitolas, dobra_viga, dobra_vao, submultiplo,
+                          minimo, par.cobrimento)
+        lp.armacao.avisos += avisos
+        lp.avisos += avisos
 
 
 def _pelas_faixas(res, malha: float) -> None:

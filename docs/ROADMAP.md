@@ -1622,7 +1622,8 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     lados, ancorado máx(ℓb; 50 cm) além da face (13.2.5.2, 20.2); dispensa da 13.2.5.2 conferida (D-508)
   - [ ] L.7c4b Faces do furo fora da dispensa como borda livre (U e barras de canto, figura 20.1) e barras diagonais
     nos cantos do furo (D-508)
-  - [ ] L.7c5 Armadura de canto nos cantos externos das lajes apoiadas (CT-25a)
+  - [x] L.7c5 Armadura de canto nos cantos externos das lajes apoiadas (CT-25a): malha de cima as,x/2 até lx/5 das
+    faces, completando o negativo de borda (Pinheiro 11.10; D-1140)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)

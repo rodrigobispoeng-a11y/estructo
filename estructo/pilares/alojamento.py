@@ -59,7 +59,7 @@ def alternativas(edificio, pilar, lance_id: str, esforcos, *, opcoes=None, metod
                  maximo: int = MAXIMO) -> list[Alternativa]:
     """Os arranjos que atendem ao lance, do mais leve ao mais pesado (até `maximo`). Cada um sai de um dimensionamento
     completo do lance (`dimensionar_lance_do_modelo`) que só aceita os arranjos ainda não listados nem recusados."""
-    from estructo.pilares.dimensionamento import METODO_CURVATURA, dimensionar_lance_do_modelo
+    from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
     es = [e for e in esforcos if e.pilar == pilar.id and e.lance == lance_id]
     if not es:
         raise ValueError(f"{pilar.nome}: lance {lance_id} sem esforços; dimensione os pilares antes")
@@ -71,7 +71,7 @@ def alternativas(edificio, pilar, lance_id: str, esforcos, *, opcoes=None, metod
             return "já visto" if arr in vistos else None
         try:
             r = dimensionar_lance_do_modelo(edificio, sem_escolha, lance_id, es, opcoes=opcoes,
-                                            metodo=metodo or METODO_CURVATURA, restricao=aceita)
+                                            metodo=metodo, restricao=aceita)
         except ValueError:                     # SemArranjo: o catálogo acabou
             break
         arr = r.escolha.arranjo

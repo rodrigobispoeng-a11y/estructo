@@ -66,6 +66,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "lance com o seu arranjo)", "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
                       "critério de detalhamento (D-228; PG.13)", ("escritório", "edifício"),
                       ("dimensionamento de pilares",), tipo="sim/não"),
+    # D-1080 (Eng. Rodrigo, cartão de 05/12/2026, «Sim, κ padrão como o TQS»): método do pilar-padrão na 2ª ordem
+    # local dos pilares retangulares (15.8.3.3.2 ou 15.8.3.3.3; a 15.8.3.3.5 aplica o escolhido nas duas direções). O
+    # TQS Pilar V26 usa a rigidez κ aproximada («ELOL KAPA» em todos os lances do SELEC.LST da CT-D4 e da CT-D6).
+    DefinicaoCriterio("pilares_segunda_ordem_metodo",
+                      "Pilares: 2ª ordem local pelo pilar-padrão (λ ≤ 90)", "Pilares: 2ª ordem local",
+                      "Rigidez κ aproximada (15.8.3.3.3)", 0.0, 0.0, "adimensional",
+                      "15.8.3.3.2 e 15.8.3.3.3 (D-1080)", _TODOS, ("dimensionamento de pilares",), tipo="escolha",
+                      opcoes=("Rigidez κ aproximada (15.8.3.3.3)", "Curvatura aproximada (15.8.3.3.2)")),
     # PG.14 (29/11/2026, opção do estudo rápido): a 2ª ordem do pilar circular pelo pilar-padrão com curvatura
     # aproximada (como os retangulares) em vez do método geral; λ > 90 segue pelo método geral (15.8.3.2)
     DefinicaoCriterio("pilares_circular_segunda_ordem",
@@ -242,6 +250,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_mesma_distribuicao_lances": ("Pilares",),
     "pilares_uniformizar_lances": ("Pilares",),
     "pilares_circular_segunda_ordem": ("Pilares",),
+    "pilares_segunda_ordem_metodo": ("Pilares",),
     "pilares_envoltoria_minima_pontos": ("Pilares",),
     "pilares_selecao_bitolas_lances": ("Pilares",),
     "pilares_porcentagem_admissivel_lances": ("Pilares",),

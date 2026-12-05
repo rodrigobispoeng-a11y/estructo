@@ -2654,6 +2654,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     TQS para confirmar as hipóteses (D-1110 a D-1114)
   - [x] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca (D-1116, D-1117)
   - [x] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
+  - [x] PB.2b Correções da rodada PB.2: viga sem número «V<n>» numerada (FXEXTME), bloco fora da malha no formato 1, vigia das caixas de erro do TQS no lote (D-1116, D-1117)
   - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
@@ -2891,6 +2892,8 @@ antes/depois para o ok visual.
   valores bit a bit iguais (pedido de 05/12/2026: monitoramento contínuo com a vigia)
 - [x] IU.F11 Partida: scipy e VTK carregados numa linha à parte enquanto a janela se monta (o 1.º «Abrir» parava
   7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
+- [x] IU.F13 Estabilidade global parte do pórtico carregado e transferido que o global ou o visualizador guardaram
+  (sem refazer as grelhas): 38,6 → 12,5 s no edifício-modelo, relatório bit a bit igual
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 

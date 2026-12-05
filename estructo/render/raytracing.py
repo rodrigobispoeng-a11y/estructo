@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -713,6 +714,23 @@ def preset(nome: str) -> Preset:
         raise ValueError(f"preset desconhecido: {nome}") from None
 
 
+INTERVALO_PREVIA = 3.0          # s: uma prévia a cada 3 s no máximo (Eng. Rodrigo, 05/12: «deixe mais espaçada»)
+LARGURA_PREVIA = 640            # px: a imagem parcial do render ao vivo (a tela mostra ~480 px)
+
+
+def media_em_blocos(img, largura: int) -> np.ndarray:
+    """A imagem (H, W, C) reduzida pela média de blocos k × k (k inteiro), até a largura não passar de `largura`."""
+    a = np.asarray(img)
+    k = max(1, -(-a.shape[1] // int(largura)))
+    if k == 1:
+        return a
+    h, w = a.shape[0] // k * k, a.shape[1] // k * k
+    return a[:h, :w].reshape(h // k, k, w // k, k, *a.shape[2:]).mean(axis=(1, 3))
+
+
+ALTURA_OLHO = 1.6               # m: o chão do preset abaixo da câmera, quando ela está abaixo do modelo
+
+
 def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None) -> dict:
     """O dicionário de cena do Mitsuba (já com a variante escolhida), com a luz, os materiais e o chão do preset."""
     import mitsuba as mi
@@ -768,6 +786,10 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
         raise ValueError(f"luz desconhecida: {pr.luz}")
     if pr.chao is not None and lo is not None:
         r, z0 = RAIO_CHAO, float(lo[2]) - pr.folga_chao
+        # câmera abaixo do chão (olhando a laje por baixo com os pavimentos de baixo ocultos): o chão tapava a cena e a
+        # luz, e o render saía preto (CT-D4, Piso 2 nervurado, Predator, 05/12/2026). O chão desce para ALTURA_OLHO
+        # abaixo da câmera, como o piso de quem olha para cima
+        z0 = min(z0, float(camera.posicao[2]) - ALTURA_OLHO)
         q = np.array([[-r, -r, z0], [r, -r, z0], [r, r, z0], [-r, r, z0]])
         chao = _malha_mi("chao", q, np.array([[0, 1, 2], [0, 2, 3]]), (q[:, :2] + r) / pr.chao.repeticao,
                          np.tile([0.0, 0.0, 1.0], (4, 1)))
@@ -832,10 +854,12 @@ def _cenas_em_faixas(mi, d: dict, faixas) -> list:
 
 def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None, andamento=None,
                cancelado=None, hdr: bool = False, informar=None, _sem_sonda: bool = False,
-               variante_pronta: str | None = None):
+               variante_pronta: str | None = None, previa=None):
     """Imagem RGB de 8 bits (H, W, 3), ou None se `cancelado()` ficou verdadeiro entre duas passadas.
     `andamento(feitas, total)` é chamado depois de cada passada; `informar(variante)` diz o motor escolhido. Com `hdr`, devolve a imagem linear RGBA do filme
-    (antes da exposição, da curva e do fundo), na resolução renderizada."""
+    (antes da exposição, da curva e do fundo), na resolução renderizada. `previa(img)` recebe, depois de cada passada
+    menos a última, a imagem RGB de 8 bits da média até ali (sem removedor de ruído nem contorno), para a tela mostrar
+    o render se formando (Eng. Rodrigo, 05/12/2026: «ver em tempo real a imagem sendo renderizada»)."""
     import mitsuba as mi
     # `variante_pronta`: a tela já escolheu e ativou a variante na linha principal (o primeiro import do Dr.Jit numa
     # linha secundária, junto do gancho de import do shiboken, derrubou o Estructo sem mensagem no Predator em
@@ -859,6 +883,7 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
     por_passada, total, faixas = plano_de_passadas(largura, altura, opcoes.amostras, opcoes.passadas)
     cenas = _cenas_em_faixas(mi, d, faixas)
     soma = None
+    ultima_previa = -math.inf
     for k in range(total):
         partes = []
         for i, sc in enumerate(cenas):
@@ -869,6 +894,11 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
                 andamento(k * len(cenas) + i + 1, total * len(cenas))
         img = np.concatenate(partes, axis=0)
         soma = img if soma is None else soma + img
+        if previa is not None and k < total - 1 and not hdr and time.perf_counter() - ultima_previa >= INTERVALO_PREVIA:
+            ultima_previa = time.perf_counter()
+            # reduzida ANTES de revelar: revelar a média em 4K custava 2,4 s por passada e deixava o render 8× mais
+            # lento (CT-D4 no Predator, 05/12/2026); na largura da prévia leva centésimos
+            previa(revelar_preset(media_em_blocos(soma / (k + 1), LARGURA_PREVIA), pr, opcoes.exposicao))
     media = soma / total
     if tirar_ruido:
         # guias do removedor de ruído: albedo e normal (integrador aov) na mesma câmera, com amostras bastantes para

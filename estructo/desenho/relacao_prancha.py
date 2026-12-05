@@ -106,6 +106,17 @@ def _limite_direito(folha, criterios=None) -> tuple[float, object]:
     return reservas["notas"][0], p
 
 
+def _piso(folha, p, criterios=None) -> float | None:
+    """y (mm) abaixo do qual a relação não desce: o topo do quadro de notas / OBSERVAÇÕES embaixo dela, com a folga,
+    na prancha de armadura com a tabela no canto; None se não há nada embaixo (a relação desce até a moldura)."""
+    notas = (p.reservas or {}).get("notas")
+    if notas is None or not no_canto(folha, criterios):
+        return None
+    piso = notas[3] + FOLGA_MM
+    # notas na coluna inteira (sem o quadro de observações no pé): a relação segue por cima delas, como antes
+    return piso if piso < p.moldura[3] - FOLGA_MM - 50.0 else None
+
+
 def coluna(folha, criterios=None) -> tuple[float, float, float, float]:
     """P.7e: a coluna da relação do aço, da moldura de baixo à de cima. A relação cresce para baixo a cada documento
     com ferro que entra na folha; as vistas novas ficam fora da coluna para não serem cobertas depois."""
@@ -124,7 +135,16 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     x = limite - FOLGA_MM - largura_mm()
     y = p.moldura[3] - FOLGA_MM
     from estructo.desenho import tabela_aco as ta
-    d = ta.desenho([(b.titulo, b.linhas) for b in blocos], r, (x, y), 1000.0)
+    tabela = [(b.titulo, b.linhas) for b in blocos]
+    piso = _piso(folha, p, c)
+    resumo_mm = (ta.SEPARACAO_RESUMO_MM + ta.altura_resumo_mm(r)) if r is not None and r.linhas else 0.0
+    if piso is not None and tabela and ta.altura_tabela_mm(tabela) + resumo_mm > y - piso + 1e-9:
+        # tabela dupla (Eng. Rodrigo, 05/12/2026): a relação não passa por cima das OBSERVAÇÕES; as colunas crescem
+        # para a esquerda e o resumo fica centrado embaixo delas
+        colunas = ta.dividir_em_colunas(tabela, max(y - piso - resumo_mm, ta.CABECALHO_MM))
+        d = ta.desenho_em_colunas(colunas, r, (limite - FOLGA_MM - len(colunas) * largura_mm(), y), 1000.0)
+    else:
+        d = ta.desenho(tabela, r, (x, y), 1000.0)
     if cabos:                                   # W.6: a tabela e o resumo de protensão, 10 mm abaixo do resumo de aço
         from estructo.protensao import tabela as ptab
         cx = caixa(d)

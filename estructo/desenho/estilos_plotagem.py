@@ -31,7 +31,7 @@ PADROES: dict[str, dict[str, dict]] = {
         "Laje.titulo": {"visivel": False}, "Laje.dimensao": {"visivel": False},
         "Laje.direcao": {"visivel": False}, "Viga.titulo": {"visivel": False}, "Viga.dimensao": {"visivel": False},
         "Cubeta.contorno": {"visivel": False}, "Cubeta.interno": {"visivel": False},
-        "Cubeta.enchimento": {"visivel": False},
+        "Cubeta.enchimento": {"visivel": False}, "Cubeta.enchimento_trelicada": {"visivel": False},
     },
     # 23h40: «não quero ver os blocos em linha cheia (quero linha pontilhada) e não quero ver a seção do pilar, nem a
     # dimensão deles»

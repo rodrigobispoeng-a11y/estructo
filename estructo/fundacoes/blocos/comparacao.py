@@ -548,9 +548,9 @@ NOME_CSFM_3D = "CSFM 3D (Kaufmann et al. 2020)"
 
 
 def malha_csfm_3d(bloco: Bloco) -> float:
-    """Passo da malha do CSFM 3D: h/8, no máximo 10 cm e no mínimo 5 cm. Com malha mais grossa que h/8 o 3D fica do
-    lado contra a segurança nos blocos de 3 estacas de Miguel (série A1, D-711/D-712); cada malha com metade do
-    passo baixa a carga última de 5 a 6 %."""
+    """Passo da malha do CSFM 3D: h/8, no máximo 10 cm e no mínimo 5 cm. A carga última do 3D não converge com o
+    refino (B20A1/1 de Miguel: 1 670, 1 610, 1 580 e 1 495 kN com h/6, h/7, h/8,6 e h/12; ensaio 1 512 kN): a h/8 é
+    parte do modelo, calibrada contra os ensaios de 2, 3 e 4 estacas (D-711 decidida em 05/12/2026)."""
     return min(0.10, max(0.05, bloco.altura / 8))
 
 
@@ -641,8 +641,9 @@ def armadura_csfm_3d(bloco: Bloco, carga: Carregamento, d_linha: float | None = 
         notas.append(f"tirante sobre os {len(lados)} lados do polígono das estacas; As por lado")
     elif dirs == {"x", "y"}:
         notas.append(f"As,y = As,x/{razao:.2f} (razão da referência)")
-    notas.append("modelo 3D é hipótese (D-711): kc2 da maior tração, sem confinamento; ρef do tirante pela "
-                 "Fig. 3.3 do livro (D-713)")
+    notas.append(f"modelo 3D da D-711 (kc2 da maior tração, sem confinamento, critérios de parada do livro); a "
+                 f"carga depende da malha: h/8 calibrada contra 27 ensaios, malha usada {100 * h:.1f} cm; ρef do "
+                 f"tirante pela Fig. 3.3 do livro (D-713)")
     for nome, v, lam in lambdas:
         notas.append(f"λu com a As do {nome} ({v:.2f} cm²) = {lam:.2f}")
     notas = tuple(t.replace(".", ",") for t in notas)

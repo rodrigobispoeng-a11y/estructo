@@ -22,7 +22,14 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
   de 5 × 5 m em treliçada unidirecional (vigotas em x no L1 e em y no
   L2; TR12, enchimento de 12 cm no intereixo de 42 cm, capa de 4 cm) e em PavPlus (L5: fôrma Impacto 10+10 com capa
   de 10 cm, a nervurada do catálogo do fabricante, S.5c); os outros painéis continuam maciços.
-- Partes seguintes: treliçada bidirecional (S.5b, se o TQS trouxer), blocos (D-247).
+- Roteiro (`--roteiro`, com `--parte2` e `--parte3`; fechamento do CT-D4, 05/12/2026): as medidas que faltavam do
+  roteiro `docs/validacao/casos/ROTEIRO-CT-D4-EDIFICIO-UNICO.md` (seção 2). Capitéis do Piso 2 de 2,20 (P7), 1,60
+  (P8) e 2,20 deslocado 0,30 em +x (P9), para a regra das linhas da grelha no capitel (D-99); furo de 0,60 × 1,20 que
+  corta nervuras no Piso 2; furo de 0,20 × 0,20 a 0,30 da face direita do P8 no Piso 1, para a punção (roteiro 5.7);
+  shaft de 1,20 × 0,80 nos Pisos 1 a 3; furo de 0,60 × 0,60 que corta vigotas na treliçada L1 do Piso 3 (os blocos
+  de enchimento que caem no furo são recortados, como no pilar).
+- Partes seguintes: treliçada bidirecional (S.5b, se o TQS trouxer), escada (a ida ainda não leva escadas, PB.6),
+  blocos (D-247).
 
 Nada aqui é projeto: são dados de entrada de teste.
 
@@ -36,7 +43,7 @@ Nada aqui é projeto: são dados de entrada de teste.
 
 Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991] [--parte2] [--parte3] [--blocos-trelicada]
      [--sem-horizontais]   (rodada só vertical: sem vento e sem desaprumo, nos dois programas)
-     [--sem-perda]
+     [--sem-perda] [--roteiro]
 """
 from __future__ import annotations
 
@@ -78,22 +85,34 @@ FORMA_TESTE = FormaNervura("Teste 60 × 60 h 25", "teste", "bidirecional", 0.25,
 CAPA, CAPITEL = 0.05, 1.20                    # m; capitel quadrado de 2,40 m em volta dos pilares internos
 FURO = _retangulo(2.0, 2.0, 2.6, 2.6)         # furo de 60 × 60 no painel do canto
 SHAFT = _retangulo(16.0, 6.5, 17.5, 8.5)      # shaft de 1,50 × 2,00
+# `--roteiro` (fechamento do CT-D4): medidas da seção 2 do roteiro
+CAPITEIS_ROTEIRO = {"P7": (5.0, 5.0, 1.10), "P8": (10.0, 5.0, 0.80), "P9": (15.30, 5.0, 1.10)}   # centro e meia largura
+FURO_P8 = _retangulo(10.45, 4.90, 10.65, 5.10)                      # Piso 1: borda a 0,30 da face direita do P8
+FURO_PISO2 = _retangulo(6.50, 1.80, 7.10, 3.00)                     # Piso 2: corta nervuras
+FURO_PISO3 = _retangulo(3.00, 2.80, 3.60, 3.40)                     # Piso 3: corta vigotas da L1 (treliçada)
+SHAFT_ROTEIRO = _retangulo(12.00, 7.50, 13.20, 8.30)                # Pisos 1 a 3
 
 
-def _nervurada(e, pav) -> Laje:
+def _nervurada(e, pav, roteiro: bool = False) -> Laje:
     """Laje lisa nervurada do Piso 2 (parte 2): 20 × 10 m, fôrma de teste 60 × 60 h 25 com capa de 5 cm (30 cm no
     total), capitéis maciços de 2,40 × 2,40 nos pilares internos (P7, P8, P9), um furo e um shaft; vazios
-    distribuídos pelo Estructo (`enchimentos.distribuir`) fora das vigas de borda, dos capitéis e das aberturas."""
+    distribuídos pelo Estructo (`enchimentos.distribuir`) fora das vigas de borda, dos capitéis e das aberturas.
+    `roteiro`: capitéis, furo e shaft nas medidas do roteiro do CT-D4."""
     contorno = _retangulo(XS[0], YS[0], XS[-1], YS[-1])
-    internos = [(x, YS[1]) for x in XS[1:-1]]
-    capiteis = [_retangulo(x - CAPITEL, y - CAPITEL, x + CAPITEL, y + CAPITEL) for x, y in internos]
+    if roteiro:
+        capiteis = [_retangulo(x - m, y - m, x + m, y + m) for x, y, m in CAPITEIS_ROTEIRO.values()]
+        furos = [FURO_PISO2, SHAFT_ROTEIRO]
+    else:
+        internos = [(x, YS[1]) for x in XS[1:-1]]
+        capiteis = [_retangulo(x - CAPITEL, y - CAPITEL, x + CAPITEL, y + CAPITEL) for x, y in internos]
+        furos = [FURO, SHAFT]
     vigas = [faixa_viga(v.pontos[0], v.pontos[-1], v.b) for v in pav.vigas]
     # pilares do pavimento como obstáculos (rodada da parte 2, 29/11/2026: sem eles, dois vazios invadiam o P10 em
     # 0,25 cm e o TQS recusou as fôrmas)
     pilares = [contorno_do_pilar(p, lc) for p in e.pilares for lc in p.lances if lc.pavimento_id == pav.id]
     vazios = distribuir(contorno, FORMA_TESTE, 0.0, CriteriosDistribuicao(afastamento_borda=0.05),
-                        furos=[FURO, SHAFT, *capiteis], vigas=vigas, pilares=pilares)
-    laje = Laje("L1", tipo="Nervurada", contorno=contorno, espessura=CAPA + FORMA_TESTE.altura, furos=[FURO, SHAFT])
+                        furos=[*furos, *capiteis], vigas=vigas, pilares=pilares)
+    laje = Laje("L1", tipo="Nervurada", contorno=contorno, espessura=CAPA + FORMA_TESTE.altura, furos=furos)
     laje.nervura = NervuraLaje(FORMA_TESTE, CAPA, 0.0, 0.0, vazios, capiteis)
     return _cargas(laje)
 
@@ -173,7 +192,8 @@ def _parte3(e, pav, blocos: bool = False) -> None:
             # S.5d3: os blocos de enchimento distribuídos (sem eles o peso próprio é o de maciça, D-190); no TQS a
             # treliçada também vai com os blocos (fôrmas, rodada S.5d da PONTE)
             forma = dataclasses.replace(FORMA_TRELICADA, comprimento=1.20)    # EPS 120 cm, como o bloco do TQS
-            vazios = _blocos_como_ponte(laje.contorno, forma, TRELICADAS[laje.nome], vigas, pilares)
+            # furo na treliçada (`--roteiro`): os blocos que caem nele são recortados como no pilar (a ida faz o mesmo)
+            vazios = _blocos_como_ponte(laje.contorno, forma, TRELICADAS[laje.nome], vigas, pilares + list(laje.furos))
             laje.tipo, laje.espessura = "Treliçada", CAPA_TRELICADA + FORMA_TRELICADA.altura
             laje.nervura = NervuraLaje(forma, CAPA_TRELICADA, TRELICADAS[laje.nome], 0.0, vazios)
         elif laje.nome == PAVPLUS:
@@ -184,7 +204,7 @@ def _parte3(e, pav, blocos: bool = False) -> None:
 
 
 def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False, parte3: bool = False,
-                   blocos_trelicada: bool = False) -> Edificio:
+                   blocos_trelicada: bool = False, roteiro: bool = False) -> Edificio:
     """`l_u`: P1 em L e P5 em U (rodada do CT-D6); sem ele, P1 e P5 são retangulares como os outros. `d991`: o X
     da V9 com a V5 sem apoio escolhido (a ponte aplica a D-991 no TQS; o Estructo ainda não)."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
@@ -235,12 +255,13 @@ def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False, 
 
     # Piso 1: laje lisa de 20 cm, P7, P8 e P9 sem viga (D-94, D-97, D-186)
     borda(p1)
-    p1.lajes.append(_cargas(Laje("L1", contorno=_retangulo(XS[0], YS[0], XS[-1], YS[-1]), espessura=0.20)))
+    p1.lajes.append(_cargas(Laje("L1", contorno=_retangulo(XS[0], YS[0], XS[-1], YS[-1]), espessura=0.20,
+                                 furos=[FURO_P8, SHAFT_ROTEIRO] if roteiro else [])))
 
     # parte 2 (`parte2`): Piso 2 em laje lisa nervurada com capitéis, um furo e um shaft (D-99, D-114, D-115)
     if parte2:
         borda(p2)
-        p2.lajes.append(_nervurada(e, p2))
+        p2.lajes.append(_nervurada(e, p2, roteiro))
 
     # demais plantas: malha de vigas, viga secundária em X sem escolha (D-991) e maciça de 12 cm por painel
     for pav in ((p3, tipo, cob) if parte2 else (p2, p3, tipo, cob)):
@@ -259,6 +280,15 @@ def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False, 
                 pav.lajes.append(_cargas(Laje(f"L{k}", contorno=_retangulo(x0, y0, x1, y1), espessura=0.12)))
                 k += 1
 
+    if roteiro:
+        # Piso 3: furo na treliçada L1 e shaft no painel que o contém (antes da parte 3, que distribui os blocos)
+        for furo in (FURO_PISO3, SHAFT_ROTEIRO):
+            cx, cy = sum(q[0] for q in furo) / len(furo), sum(q[1] for q in furo) / len(furo)
+            laje = next(lj for lj in p3.lajes if min(q[0] for q in lj.contorno) < cx < max(q[0] for q in lj.contorno)
+                        and min(q[1] for q in lj.contorno) < cy < max(q[1] for q in lj.contorno))
+            laje.furos = [*laje.furos, furo]
+            if furo is SHAFT_ROTEIRO:
+                laje.deslocamento_titulo = (1.25, -1.25)   # o centro do painel (12,5; 7,5) cai na borda do shaft (C-08)
     if parte3:
         _parte3(e, p3, blocos_trelicada)
 
@@ -327,11 +357,11 @@ def _fundacoes_sem_perda(e: Edificio) -> None:
 
 def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False, parte2: bool = False,
                   horizontais: bool = True, parte3: bool = False, blocos_trelicada: bool = False,
-                  sem_perda: bool = False) -> Projeto:
+                  sem_perda: bool = False, roteiro: bool = False) -> Projeto:
     """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U;
-    `horizontais` False: critério `analise_acoes_horizontais` = 0 (sem vento e sem desaprumo, D-368; rodada só vertical
+    `roteiro`: as medidas do roteiro do CT-D4 (capitéis, furos e shaft; ver o cabeçalho). `horizontais` False: critério `analise_acoes_horizontais` = 0 (sem vento e sem desaprumo, D-368; rodada só vertical
     pedida pela frente da grelha em 29/11/2026). `blocos_trelicada`: os blocos de EPS na treliçada da parte 3 (S.5d3)."""
-    e = edificio_teste(l_u, d991, parte2, parte3, blocos_trelicada)
+    e = edificio_teste(l_u, d991, parte2, parte3, blocos_trelicada, roteiro)
     if sem_perda:
         _sem_perda(e)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
@@ -345,7 +375,7 @@ def main(argv: list[str]) -> int:
     destino = Path(args[0]) if args else DESTINO
     proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv, "--d991" in argv,
                          "--parte2" in argv, "--sem-horizontais" not in argv, "--parte3" in argv,
-                         "--blocos-trelicada" in argv, "--sem-perda" in argv)
+                         "--blocos-trelicada" in argv, "--sem-perda" in argv, "--roteiro" in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

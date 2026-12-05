@@ -536,6 +536,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] S.5d1 Parte 3 do edifício de teste do CT-D4 (`tools/edificio_teste_tqs.py --parte3`): no Piso 3, treliçada
     unidirecional com vigotas em x (L1) e em y (L2) e PavPlus Impacto 10+10 (L5); grelha do Piso 3 resolve, linhas de
     vigota e equilíbrio conferidos à mão (`tests/test_edificio_teste_tqs_parte3.py`); a rodada no TQS é da frente PONTE
+  - [x] S.5d1r Edifício de teste com as medidas que faltavam do roteiro do CT-D4 (`--roteiro`, fechamento do CT-D4,
+    05/12/2026): capitéis de 2,20, 1,60 e 2,20 deslocado no Piso 2 (D-99), furo junto do P8 no Piso 1 (punção, roteiro
+    5.7), furo que corta nervuras, shaft nos três pisos e furo na treliçada (blocos recortados no furo, também na ida);
+    medidas e desconto de carga conferidos à mão (`tests/test_edificio_teste_tqs_roteiro.py`); a rodada no TQS é da
+    frente PONTE (EST-CT-D4-ROTEIRO)
   - S.5d Comparação com o TQS no piso do CT-D4 (esforços e flechas das vigotas, reações nas vigas)
     (30/11, rodada parcial da PONTE: PavPlus L5 com M+ 0,94/0,97, M− 1,02/1,05 e flecha 0,93, inércia da nervura
     igual; maciças 0,96 a 1,07; total de carga nas vigas igual, mas o TQS leva mais carga direto aos nós de pilar e as
@@ -1766,6 +1771,9 @@ Dúvidas D-200 a D-219.
       central e barras nas diagonais no 3D, quadro e testes (D-714)
     - [ ] Q.5h6e séries em escala reduzida de Blévot e Frémy (anexos 4 a 6: 51 blocos de 4 estacas, 45 de 3 e 12 de
       2) e 2 estacas de Mautoni (1972), quando houver os dados
+  - [x] Q.5h7 D-711 fechada (05/12): critérios de parada do livro (3.6.7) no `csfm.calcular`; sensibilidade do 3D
+    (kc2 pelas duas trações −0,2 a −0,6 %, ρef ×½/×2 ±2,5 %) e estudo de malha (sem convergência até h/12: a h/8 é
+    calibração contra os ensaios); nota do quadro
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
@@ -2864,11 +2872,18 @@ antes/depois para o ok visual.
   traços (293 mil itens na folha, 2 s por passo de zoom, 23 s para abrir): escala do tipo de linha levada a mm e os
   traços de uma linha num caminho só do Qt; triangulação das lajes com furos sem testar os pares mais longos (abrir o
   projeto)
-- [ ] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
+- [x] IU.F2 Janela de andamento com barra de progresso em tudo que demora (Gerar detalhamento, abrir e salvar projeto,
   Perspectivas, emissão), com teste que barra comando lento sem andamento
-- [ ] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
+- [x] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
   tirar da linha da interface o que passar de 100 ms
-- [ ] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+- [x] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+- [x] IU.F5–IU.F9 caixa de seleção na folha, Dados do edifício, hash das revisões, visualizador de esforços, F5 e
+  Salvar, resultados gravados em segundo plano (#899–#917, ver HANDOFF «Interface fluida»)
+- [x] IU.F10 Visualizador de esforços reaproveita o pórtico: o do último global ou da última abertura, pela chave do
+  conteúdo do modelo; sem ele, grelhas da transferência nos processos de trabalho (PG.16) e sem enrijecido/VTN;
+  valores bit a bit iguais (pedido de 05/12/2026: monitoramento contínuo com a vigia)
+- [x] IU.F11 Partida: scipy e VTK carregados numa linha à parte enquanto a janela se monta (o 1.º «Abrir» parava
+  7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 

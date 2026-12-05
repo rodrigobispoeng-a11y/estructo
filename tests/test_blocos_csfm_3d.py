@@ -121,7 +121,7 @@ def _schlaich_3d(h):
 def test_schlaich_em_3d_igual_ao_2d():
     """Um elemento na espessura e sem Poisson: o 3D refaz o 2D (3 805 kN na malha de 0,20 m) a 1 % (≈ 20 s)."""
     r = _schlaich_3d(0.2)
-    assert r.curva[-1][1] < 0.95 * r.reacao_max
+    assert r.colapso()
     assert r.reacao_max == pytest.approx(ts._carga_ultima(0.2).reacao_max, rel=0.01)
 
 
@@ -129,7 +129,7 @@ def test_schlaich_em_3d_igual_ao_2d():
 def test_schlaich_em_3d_contra_o_livro():
     """Malha de 0,10 m (≈ 3,5 min): a 5 % dos 3 626 kN do livro, como o 2D."""
     r = _schlaich_3d(0.1)
-    assert r.curva[-1][1] < 0.95 * r.reacao_max
+    assert r.colapso()
     assert r.reacao_max == pytest.approx(ts.CARGA_LIVRO, rel=0.05)
 
 
@@ -168,7 +168,7 @@ def test_bloco_de_4_estacas_na_faixa_da_analise_limite():
     assert inferior == pytest.approx(986.2, abs=0.5)
     assert superior == pytest.approx(2487.4, abs=0.5)
     r = cb.carga_ultima_3d(_bloco4(), 8e-4, 8e-4, 0.0625, 0.2)
-    assert r.resultado.curva[-1][1] < 0.95 * r.Pu
+    assert r.resultado.colapso()
     assert inferior < r.Pu < superior
 
 
@@ -220,7 +220,7 @@ def test_bloco_de_3_estacas_com_tirante_nos_lados():
     assert inferior == pytest.approx(1163.5, abs=0.5)
     assert superior == pytest.approx(2280.9, abs=0.5)
     r_ = cb.carga_ultima_3d(_bloco3(), 0.0, 0.0, 0.0625, 0.2, as_lado=4e-4)
-    assert r_.resultado.curva[-1][1] < 0.95 * r_.Pu
+    assert r_.resultado.colapso()
     assert inferior < r_.Pu < superior
     s = r_.resultado.sigma_barras
     assert min(s) == pytest.approx(max(s), rel=0.05)
@@ -281,7 +281,7 @@ def test_bloco_de_4_estacas_com_dois_pilares_na_faixa_da_analise_limite():
     assert superior == pytest.approx(2031.5, abs=0.5)
     r = cb.carga_ultima_3d(_bloco4_dois_pilares(), 8e-4, 8e-4, 0.0625, 0.2,
                            esforcos={"P1": Esforcos(N=500.0), "P2": Esforcos(N=500.0)})
-    assert r.resultado.curva[-1][1] < 0.97 * r.Pu                        # passou do pico (ramo descendente)
+    assert r.resultado.colapso(0.97)                        # passou do pico (ramo descendente)
     assert inferior < r.Pu < superior
 
 
@@ -295,3 +295,17 @@ def test_um_pilar_carga_generalizada_perto_do_deslocamento_imposto():
     b = cb.carga_ultima_3d(_bloco4(), 8e-4, 8e-4, 0.0625, 0.2, esforcos={"P1": Esforcos(N=1000.0)}).Pu
     assert b == pytest.approx(a, rel=0.05)
     assert b <= a
+
+
+# ------------------------------------------------------------- D-711: critérios de parada do livro (3.6.7)
+def test_deformacoes_principais_a_mao():
+    """D-711: as deformações principais do critério de parada. Estado (εx, εy, γxy) = (1, −2, 2) ‰, à mão: centro
+    −0,5 ‰, raio √(1,5² + 1²) = 1,80278 ‰ → −2,30278 e 1,30278 ‰; no 3D o mesmo estado com εz = 0 dá ainda o zero."""
+    e2 = cs._principais(np.array([[1e-3, -2e-3, 2e-3]]))[0]
+    assert e2 == pytest.approx([-2.30278e-3, 1.30278e-3], abs=1e-8)
+    e3 = cs._principais(np.array([[1e-3, -2e-3, 0.0, 0.0, 0.0, 2e-3]]))[0]
+    assert e3 == pytest.approx([-2.30278e-3, 0.0, 1.30278e-3], abs=1e-8)
+    # γyz só: εy = εz = 0, γyz = 2 ‰ → ±1 ‰
+    e3 = cs._principais(np.array([[0.0, 0.0, 0.0, 2e-3, 0.0, 0.0]]))[0]
+    assert e3 == pytest.approx([-1e-3, 0.0, 1e-3], abs=1e-12)
+    assert (cs.EPS_PARADA_COMPRESSAO, cs.EPS_PARADA_TRACAO) == (0.05, 0.07)   # padrão do livro, 3.6.7

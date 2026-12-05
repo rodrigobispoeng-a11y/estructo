@@ -70,15 +70,16 @@ def auditar(projeto: Projeto, cargas_por_edificio: Mapping[str, Iterable] | None
     return achados
 
 
-def consistencia(projeto: Projeto) -> tuple[list[Problema], list[Problema]]:
+def consistencia(projeto: Projeto, memo_documentos: dict | None = None) -> tuple[list[Problema], list[Problema]]:
     """Consistência da planta (D.2J, MOD-04): (impedimentos, observações).
 
     Impedimentos são os erros da validação do modelo: o processamento só roda sem nenhum.
     Observações são os avisos da validação e os da auditoria: aparecem para verificação e não
     bloqueiam. As verificações geométricas da planta (catálogo do PLANEJAMENTO 7.1) entram com o
-    modelador (G05A) e seguem a mesma divisão."""
+    modelador (G05A) e seguem a mesma divisão. `memo_documentos`: o de `validar` (IU.F8, 05/12/2026: a tela passa o
+    seu, e a conferência dos documentos não se refaz a cada F5 sem mudança neles)."""
     from estructo.modelo import ERRO, validar
-    problemas = validar(projeto) + _enchimentos_junto_das_aberturas(projeto)
+    problemas = validar(projeto, memo_documentos=memo_documentos) + _enchimentos_junto_das_aberturas(projeto)
     impedimentos = [p for p in problemas if p.severidade == ERRO]
     observacoes = [p for p in problemas if p.severidade != ERRO] + auditar(projeto)
     return impedimentos, observacoes

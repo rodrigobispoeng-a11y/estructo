@@ -139,35 +139,126 @@ def pranchas_da_pasta(pasta: str | Path) -> list[Prancha]:
     return [Prancha(nome, por_nome[nome]) for nome in sorted(por_nome)]
 
 
-def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None) -> dict:
-    """Peças do edifício para o viewer: uma entrada por sólido exibido, com tipo, pavimento, cor e malha."""
+# aparência medida no Trimble Connect, a mesma da vista 3D (`estructo_ui/vista3d/renderer_vtk.py`, 27–28/11/2026);
+# o teste test_viewer_web confere que os números são os do renderer. A cubeta é fôrma recuperável (vazio depois da
+# desforma): a vista 3D não a desenha, o viewer também não (04/12/2026, conferência viewer × vista 3D).
+TIPOS_FORA = ("Cubeta",)
+APARENCIA = {"ambiente": 0.529, "difusa": 0.484, "luz": (-0.056, 0.067, 0.996), "rasante": 0.751, "potencia": 8.0,
+             "fator_aresta": 0.50, "fundo": (0.933, 0.933, 0.933), "face_selecao": (0.93, 0.83, 0.52),
+             "contorno_selecao": (0.992, 0.796, 0.078), "corte": (0.62, 0.62, 0.62)}
+# câmera axonométrica da janela 3D (`estructo_ui/vista3d/janela.py`, AXON_*): az −41°, elevação 18°, campo 35°,
+# distância 1,601 × diagonal da caixa
+CAMERA = {"azimute": -41.0, "elevacao": 18.0, "campo": 35.0, "distancia": 1.601}
+
+
+def _malha_da_vista(p) -> tuple[Malha, list[tuple[int, int]], bool]:
+    """A malha e as arestas que a vista 3D desenha (`geometria.malha3d._peca`, a mesma regra do renderer VTK: sem
+    as arestas sob a capa das nervuras, sem as verticais dos vértices alinhados e das paredes curvas) e se a peça tem
+    parede curva (estaca, pilar circular), cujo contorno o viewer tira da silhueta, como a vista 3D."""
+    from estructo.geometria.malha3d import _peca, parede_curva
+    v, t, a = _peca(p)
+    m = Malha([tuple(map(float, x)) for x in v], [tuple(map(int, x)) for x in t])
+    return m, [tuple(map(int, x)) for x in a], parede_curva(p)
+
+
+def _chave(elemento_id: str, pavimento_id: str) -> str:
+    return f"{elemento_id}|{pavimento_id}"
+
+
+def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None, projeto=None, armaduras: bool = False,
+                    avisos: list | None = None) -> dict:
+    """Peças do edifício para o viewer: uma entrada por sólido exibido na vista 3D, com tipo, pavimento, cor e
+    opacidade do estilo do projeto, malha e a chave da ficha do elemento; as fichas (nome, descrição, concreto,
+    fôrma, material, posição), os cartões do projeto e, com `armaduras`, as barras dos detalhes gerados."""
     from estructo.cena3d import Cena3D
-    estilo = estilo or EstiloVisualizacao()
+    from estructo.bim.viewer import informacoes as inf
+    if estilo is None:
+        estilo = getattr(projeto, "estilo_3d", None) or EstiloVisualizacao()
     cena = Cena3D()
     cena.carregar(edificio)
     from estructo.bim.dxf_3d import nomes_dos_elementos
     nomes = nomes_dos_elementos(edificio)
     nomes_pav = {pv.id: (pv.nome or pv.id) for pv in getattr(edificio, "pavimentos", [])}
     pecas = []
+    por_chave: dict[str, list] = {}
     for p in cena.exibidos.values():
+        if p.tipo in TIPOS_FORA:
+            continue
         try:
-            m = malha_do_solido(p)
+            m, arestas, curva = _malha_da_vista(p)
         except ValueError:
             continue
         if not m.triangulos:
             continue
         cor = getattr(p, "cor", None) if isinstance(p, SolidoMalha) else None
+        chave = _chave(p.elemento_id, p.pavimento_id)
+        por_chave.setdefault(chave, []).append(p)
         pecas.append({
             "id": p.id, "elemento": _nome_da_peca(p.elemento_id, nomes), "tipo": p.tipo,
-            "pavimento": nomes_pav.get(p.pavimento_id, p.pavimento_id),
+            "pavimento": nomes_pav.get(p.pavimento_id, p.pavimento_id), "e": chave, "o": int(p.ocorrencia),
             "cor": [round(c, 4) for c in (cor or estilo.cor(p.tipo))],
+            "op": round(float(getattr(p, "opacidade", 1.0) or 1.0) * estilo.opacidade(p.tipo), 3),
             "volume": round(abs(m.volume()), 4),
             "v": _b64("f", [c for v in m.vertices for c in v]),
             "i": _b64("I", [i for t in m.triangulos for i in t]),
-            "a": _b64("I", [i for a in m.arestas_vivas() for i in a]),
+            "a": _b64("I", [i for a in arestas for i in a]),
+            **({"curva": 1} if curva else {}),
         })
-    return {"versao": VERSAO_PACOTE, "edificio": getattr(edificio, "nome", "") or "Edifício",
-            "pavimentos": list(dict.fromkeys(nomes_pav.values())), "pecas": pecas}
+    fichas = inf.elementos(edificio, por_chave)
+    for chave, ficha in fichas.items():
+        eid = chave.partition("|")[0]
+        ficha["nome"] = nomes.get(eid, ficha["tipo"])
+    dados = {"versao": VERSAO_PACOTE, "edificio": getattr(edificio, "nome", "") or "Edifício",
+             "pavimentos": [nomes_pav[pv.id] for pv in sorted(getattr(edificio, "pavimentos", []),
+                                                               key=lambda q: q.cota)] or list(nomes_pav.values()),
+             "pecas": pecas, "fichas": fichas, "projeto": inf.projeto(edificio, projeto),
+             "aparencia": _aparencia(estilo), "camera": CAMERA, "barras": None}
+    if armaduras:
+        dados["barras"], dados["_barras_ifc"] = _barras(edificio, cena, nomes, fichas, avisos)
+    return dados
+
+
+def _aparencia(estilo: EstiloVisualizacao) -> dict:
+    """A do Trimble, com o fundo do estilo do projeto (I.6c) e a seção cortada em preto sólido."""
+    from estructo.estilo3d import FUNDOS
+    ap = dict(APARENCIA)
+    # seção cortada: cor sólida preta, sem hachura, em todo viewer (Rodrigo, 04/12/2026: o cinza do estilo se
+    # confundia com o concreto e a seção parecia não estar cheia)
+    ap["corte"] = (0.0, 0.0, 0.0)
+    ap["hachura"] = None
+    if estilo.fundo in FUNDOS:
+        pe, topo = FUNDOS[estilo.fundo]
+        ap["fundo"] = tuple(round(c, 4) for c in pe)
+        ap["fundo_topo"] = tuple(round(c, 4) for c in topo) if topo else None
+    return ap
+
+
+def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
+    """As barras dos detalhes gerados (as mesmas do IFC com armaduras, `exportar_ifc.barras_do_edificio`): eixo em
+    coordenadas do mundo, bitola e posição; a ficha do elemento ganha a lista das posições."""
+    from estructo.bim.exportar_ifc import barras_do_edificio
+    from estructo.bim.viewer import informacoes as inf
+    from estructo.colisao.cena import cor_da_bitola
+    barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes)
+    if avisos is not None:
+        avisos.extend(av)
+    todas = barras
+    barras = [b for b in barras if len(b.pontos) >= 2]
+    if not barras:
+        return None, todas
+    chaves = sorted({_chave(b.elemento_id, b.pavimento_id) for b in barras})
+    indice = {c: k for k, c in enumerate(chaves)}
+    for chave, linhas in inf.resumo_barras(barras).items():
+        ficha = fichas.get(chave)
+        if ficha is not None:
+            ficha["grupos"].insert(1, ["Armadura", [
+                (pos, f"{q} × Ø {inf._n(bit, 1).replace(',0', '')} mm, {inf._n(t, 1)} m") for pos, bit, q, t in linhas]])
+    bitolas = sorted({float(b.bitola) for b in barras})
+    return {"chaves": chaves, "k": [indice[_chave(b.elemento_id, b.pavimento_id)] for b in barras],
+            "d": [float(b.bitola) for b in barras], "pos": [b.posicao for b in barras],
+            "n": [len(b.pontos) for b in barras],
+            "p": _b64("f", [c for b in barras for pt in b.pontos for c in pt]),
+            "cores": {f"{d:g}": [round(c, 3) for c in cor_da_bitola(d)] for d in bitolas}}, todas
 
 
 def _data_uri(caminho: Path) -> str:
@@ -175,13 +266,32 @@ def _data_uri(caminho: Path) -> str:
     return f"data:{tipo};base64," + base64.b64encode(Path(caminho).read_bytes()).decode("ascii")
 
 
+def _ifc_embutido(edificio, projeto, armaduras: bool, barras=None) -> dict:
+    """O IFC4 do edifício (o mesmo de Emitir › IFC) compactado em gzip dentro do viewer, para o botão «Baixar IFC»
+    (pedido do Eng. Rodrigo, 04/12/2026)."""
+    import gzip
+    import tempfile
+
+    from estructo.bim.exportar_ifc import exportar_edificio
+    with tempfile.TemporaryDirectory() as pasta:
+        caminho = Path(pasta) / "modelo.ifc"
+        exportar_edificio(edificio, caminho, projeto, armaduras=armaduras, barras_prontas=barras)
+        bruto = caminho.read_bytes()
+    nome = (getattr(edificio, "nome", "") or "Edificio").replace(" ", "-") + ".ifc"
+    return {"nome": nome, "tamanho": len(bruto),
+            "gz": base64.b64encode(gzip.compress(bruto, mtime=0)).decode("ascii")}
+
+
 def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "", obra: str = "",
-                   estilo: EstiloVisualizacao | None = None) -> str:
-    dados = dados_do_modelo(edificio, estilo)
+                   estilo: EstiloVisualizacao | None = None, projeto=None, armaduras: bool = False,
+                   ifc: bool = False, avisos: list | None = None) -> str:
+    dados = dados_do_modelo(edificio, estilo, projeto, armaduras, avisos)
     dados["titulo"] = titulo or dados["edificio"]
     dados["obra"] = obra
     dados["pranchas"] = [{"titulo": pr.titulo, "uri": _data_uri(pr.caminho),
                           "pdf": Path(pr.caminho).suffix.lower() == ".pdf"} for pr in pranchas]
+    barras = dados.pop("_barras_ifc", None)
+    dados["ifc"] = _ifc_embutido(edificio, projeto, armaduras, barras) if ifc else None
     corpo = json.dumps(dados, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     modelo = MODELO_HTML.read_text(encoding="utf-8")
     return (modelo.replace("__TITULO__", html.escape(dados["titulo"]))
@@ -189,19 +299,24 @@ def html_do_viewer(edificio, pranchas: Iterable[Prancha] = (), titulo: str = "",
 
 
 def exportar_viewer(edificio, destino: str | Path, pranchas: Iterable[Prancha] = (), titulo: str = "",
-                    obra: str = "") -> Path:
+                    obra: str = "", estilo: EstiloVisualizacao | None = None, projeto=None,
+                    armaduras: bool = False, ifc: bool = False, avisos: list | None = None) -> Path:
+    """Grava o viewer. `projeto`: estilo 3D, dados da obra e o IFC; `armaduras`: barras dos detalhes gerados no 3D
+    (e no IFC embutido); `ifc`: o IFC4 compactado dentro do arquivo, para baixar."""
     destino = Path(destino)
-    destino.write_text(html_do_viewer(edificio, pranchas, titulo, obra), encoding="utf-8")
+    destino.write_text(html_do_viewer(edificio, pranchas, titulo, obra, estilo, projeto, armaduras, ifc, avisos),
+                       encoding="utf-8")
     return destino
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """python -m estructo.bim.viewer projeto.estr saida.html [prancha.pdf ...]"""
+    """python -m estructo.bim.viewer projeto.estr saida.html [prancha.pdf ...] [--armaduras] [--ifc]"""
     import sys
     from estructo.modelo.arquivo import abrir
     args = list(sys.argv[1:] if argv is None else argv)
     projeto = abrir(args[0])
     obra = getattr(getattr(projeto, "obra", None), "nome", "") or ""
-    pranchas = [Prancha(Path(a).stem, Path(a)) for a in args[2:]]
-    saida = exportar_viewer(projeto.edificios[0], args[1], pranchas, obra=obra)
+    pranchas = [Prancha(Path(a).stem, Path(a)) for a in args[2:] if not a.startswith("--")]
+    saida = exportar_viewer(projeto.edificios[0], args[1], pranchas, obra=obra, projeto=projeto,
+                            armaduras="--armaduras" in args, ifc="--ifc" in args)
     print(saida)

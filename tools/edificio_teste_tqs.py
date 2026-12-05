@@ -26,8 +26,15 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
 
 Nada aqui é projeto: são dados de entrada de teste.
 
+- Sem perda (`--sem-perda`, PB.1 da T.13, 05/12/2026): CAA III com a laje em 30 mm (cobrimento do usuário); pilares
+  C40 do Piso 1 ao Piso 3 e C30 no Tipo e na Cobertura; caso do usuário «Paredes» (permanente, 0,10 tf/m² na L1 do
+  Piso 2) e «Jardim» (variável, ψ 0,7/0,6/0,4, 0,20 tf/m² numa região de 2 × 2 m da L1 do Piso 3); carga pontual no
+  Piso 2 em (2,5; 2,5) com FZ 1 tf e MX 0,5 tf·m permanentes; carga da cobertura de 0,05 tf/m² num retângulo da L1 da
+  Cobertura. Nome «Teste Sem Perda» (no TQS: EST-TESTE-SEM-PERDA). Confere as hipóteses D-1111 a D-1114.
+
 Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991] [--parte2] [--parte3] [--blocos-trelicada]
      [--sem-horizontais]   (rodada só vertical: sem vento e sem desaprumo, nos dois programas)
+     [--sem-perda]
 """
 from __future__ import annotations
 
@@ -261,12 +268,38 @@ def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False, 
     return e
 
 
+def _sem_perda(e: Edificio) -> None:
+    """PB.1: critérios e cargas que antes se perdiam na ida (ver o cabeçalho). Valores de teste, não de projeto."""
+    from estructo.modelo.casos_carga import CasoCarga
+    from estructo.modelo.elementos import CargaCobertura, CargaPontual
+    e.nome = "Teste Sem Perda"
+    e.caa, e.cobrimentos_usuario = "III", {"laje": 30.0}
+    e.fck = e.fck_pilares = e.fck_fundacoes = 30.0
+    pav = {p.nome: p for p in e.pavimentos}
+    for nome in ("Fundação", "Piso 1", "Piso 2", "Piso 3"):
+        pav[nome].fck_pilares = 40.0
+    paredes = CasoCarga("Paredes", "Permanente")
+    jardim = CasoCarga("Jardim", "Variável", psi=(0.7, 0.6, 0.4))
+    e.casos_carga += [paredes, jardim]
+    l1 = next(lj for lj in pav["Piso 2"].lajes if lj.nome == "L1")
+    l1.cargas.append(CargaAplicada("Permanente", 0.10 * TF, caso=paredes.id))
+    l1 = next(lj for lj in pav["Piso 3"].lajes if lj.nome == "L1")
+    l1.cargas.append(CargaAplicada("Variável", 0.20 * TF, caso=jardim.id, regiao=_retangulo(1.5, 1.5, 3.5, 3.5)))
+    pav["Piso 2"].cargas_pontuais.append(CargaPontual("C1", pontos=[(2.5, 2.5)],
+                                                      permanente=[0.0, 0.0, 1.0 * TF, 0.5 * TF, 0.0]))
+    pav["Cobertura"].cargas_cobertura.append(CargaCobertura("CB1", pontos=_retangulo(1.0, 1.0, 4.0, 4.0),
+                                                            permanente=0.05 * TF))
+
+
 def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False, parte2: bool = False,
-                  horizontais: bool = True, parte3: bool = False, blocos_trelicada: bool = False) -> Projeto:
+                  horizontais: bool = True, parte3: bool = False, blocos_trelicada: bool = False,
+                  sem_perda: bool = False) -> Projeto:
     """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U;
     `horizontais` False: critério `analise_acoes_horizontais` = 0 (sem vento e sem desaprumo, D-368; rodada só vertical
     pedida pela frente da grelha em 29/11/2026). `blocos_trelicada`: os blocos de EPS na treliçada da parte 3 (S.5d3)."""
     e = edificio_teste(l_u, d991, parte2, parte3, blocos_trelicada)
+    if sem_perda:
+        _sem_perda(e)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0 if horizontais else 0.0, "edifício", e.id))
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
@@ -278,7 +311,7 @@ def main(argv: list[str]) -> int:
     destino = Path(args[0]) if args else DESTINO
     proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv, "--d991" in argv,
                          "--parte2" in argv, "--sem-horizontais" not in argv, "--parte3" in argv,
-                         "--blocos-trelicada" in argv)
+                         "--blocos-trelicada" in argv, "--sem-perda" in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

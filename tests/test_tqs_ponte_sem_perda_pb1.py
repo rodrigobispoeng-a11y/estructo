@@ -219,3 +219,17 @@ def test_montador_zera_os_casos_de_grelha_entre_elementos():
     tipos = [c[1][0] for c in log if c[0] == "f.current.floorLoadData.GetLoad"]
     assert sorted(tipos) == [2, 3, 4, 5, 6]
     assert ("f.current.floorLoadData.GetLoad.SetMainLoad", (1, 2.0)) in [c for c in log if len(c) == 2]
+
+
+def test_edificio_de_teste_sem_perda_para_a_rodada():
+    """EST-TESTE-SEM-PERDA (`tools.edificio_teste_tqs --sem-perda`): os dados que a rodada do PB.1 confere no TQS."""
+    import json
+    from tools.edificio_teste_tqs import projeto_teste
+    pj = projeto_teste(sem_perda=True)
+    d = ida.pacote(pj.edificios[0], pj)
+    ops, _ = mt.plano(json.loads(json.dumps(d)))
+    assert mt.nome_do_edificio(d) == "EST-TESTE-SEM-PERDA"
+    assert [op[2] for op in ops if op[0] == "caso"] == ["Paredes", "Jardim"]
+    mat = next(op for op in ops if op[0] == "materiais")
+    assert mat[2:4] == (30.0, ((40.0, 3),)) and mat[5] == "III"     # Fundação 0, Piso 1–3 = pisos 1–3
+    assert any(op[0] == "carga_concentrada" and op[5] == (("MX", 1, pytest.approx(0.5), 0.0),) for op in ops)

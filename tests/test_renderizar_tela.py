@@ -316,3 +316,38 @@ def test_render_sem_cubetas_e_com_enchimento():
     com_bloco = malhas_dos_prismas([capa, bloco])
     cores = [tuple(m.material.cor) for m in com_bloco if m.material is not None]
     assert tuple(_linear(CORES_EXTRA["Enchimento"])) in cores
+
+
+def test_sonda_do_optix_fora_da_linha_da_tela(janela, monkeypatch):
+    """IU.F11b (05/12/2026): no 1.º Renderizar com placa NVIDIA, a sonda (um processo à parte) roda fora da linha da
+    tela; a `variante` (Dr.Jit) continua na linha da tela e acha a sonda guardada."""
+    import threading
+
+    from estructo.render import raytracing as rt
+    d = janela.renderizar()
+    linhas = []
+    monkeypatch.setattr(rt, "sonda_pendente", lambda motor, preset: True)
+    monkeypatch.setattr(rt, "optix_funciona", lambda preset: linhas.append(threading.current_thread().name) or True)
+
+    def variante(motor, preset):
+        linhas.append(threading.current_thread().name)
+        raise RuntimeError("parar aqui")
+    monkeypatch.setattr(rt, "variante", variante)
+    avisos = []
+    monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.warning", lambda *a: avisos.append(a[2]))
+    d.iniciar()
+    assert avisos and "parar aqui" in avisos[0]
+    assert len(linhas) == 2
+    assert linhas[0] != threading.main_thread().name and linhas[1] == threading.main_thread().name
+    assert d.trabalho is None
+
+
+def test_sonda_pendente(monkeypatch):
+    from estructo.render import raytracing as rt
+    monkeypatch.setattr(rt, "_SONDAS", {"externo_branco": True})
+    monkeypatch.setattr(rt, "_backend_existe", lambda v: True)
+    assert rt.sonda_pendente("auto", "interno") and rt.sonda_pendente("gpu", "interno")
+    assert not rt.sonda_pendente("auto", "externo_branco")      # já testado nesta sessão
+    assert not rt.sonda_pendente("cpu", "interno") and not rt.sonda_pendente("auto", None)
+    monkeypatch.setattr(rt, "_backend_existe", lambda v: False)  # sem placa NVIDIA
+    assert not rt.sonda_pendente("auto", "interno")

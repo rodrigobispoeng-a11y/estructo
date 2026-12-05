@@ -2972,7 +2972,8 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [x] FR.1a Conferência automática dos pilares (checklist 9301): `estructo/conferencia` com os itens FR-PIL-01 a
   FR-PIL-10 (OK / ALERTA / NÃO VERIFICÁVEL), avisos na Central (origem «conferência do projeto») e a tabela
   «Conferência do projeto» no anexo do memorial; D-1060 a D-1067 gravadas; D-1068 (trecho do reservatório)
-- [ ] FR.1b Conferência automática das lajes (checklist 9501): itens FR-LAJ-nn
+- [x] FR.1b Conferência automática das lajes (checklist 9501): FR-LAJ-01 a FR-LAJ-10 (laje fora das plantas, positivo
+  nas duas direções, barra até 12 m, negativo em toda continuidade entre maciças; 05 a 10 NÃO VERIFICÁVEL)
 - [ ] FR.1c Conferência fôrma × armação (9999): nomes, dimensões, elementos dimensionados, apoios, furos, tabela de aço
   igual ao desenho, carimbo (FR-CON-nn)
 - [ ] FR.2 Critérios de detalhamento de pilares do 9300 (+50 cm D-1063, 2·ℓb, fundo de reservatório, transição,

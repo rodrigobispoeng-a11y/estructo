@@ -29,7 +29,7 @@ def projeto(_original):
 
 
 def _itens(projeto):
-    return {it.codigo: it for it in cf.conferir(projeto, projeto.edificios[0])}
+    return {it.codigo: it for it in cp.conferir(projeto, projeto.edificios[0])}
 
 
 def _doc(e, nome):
@@ -180,8 +180,9 @@ def test_secao_do_memorial(projeto):
     (sec,) = cf.secoes_do_memorial(projeto, projeto.edificios[0])
     assert sec.titulo == "Conferência do projeto"
     tab, det = [b for b in sec.blocos if isinstance(b, me.Tabela)]
-    assert [ln[0] for ln in tab.linhas] == [f"FR-PIL-{k:02d}" for k in range(1, 11)]
-    assert [ln[2] for ln in tab.linhas].count(cf.NAO_VERIFICAVEL) == 4
+    pil = [ln for ln in tab.linhas if ln[0].startswith("FR-PIL")]          # as lajes (FR.1b) vêm depois
+    assert [ln[0] for ln in pil] == [f"FR-PIL-{k:02d}" for k in range(1, 11)]
+    assert [ln[2] for ln in pil].count(cf.NAO_VERIFICAVEL) == 4
     assert all("D-10" not in ln[3] and "FR.2" not in ln[3] for ln in tab.linhas)   # nada interno no memorial
     assert [ln[1] for ln in det.linhas] == ["P6", "P7", "P10", "P11"]
 

@@ -66,7 +66,8 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 - Também do modelo: a conferência do projeto pelos checklists de desenho de referência (`estructo.conferencia.
   avisos_da_conferencia`, origem `av.CONFERENCIA`, FR.1, D-1060): um aviso FR-PIL-nn por pilar com alerta (lances e
   seção do detalhe × fôrma, armadura que cresce para cima, arranjo do pilar quadrado, arranque na fundação, cobrimento
-  no reservatório). Só aviso; a tabela completa, com OK e NÃO VERIFICÁVEL, sai no anexo do memorial (05/12/2026).
+  no reservatório) e FR-LAJ-nn por laje (fora das plantas positiva/negativa, positivo numa direção só, negativo
+  faltando numa continuidade; barra acima de 12 m sem elemento). Só aviso; a tabela completa, com OK e NÃO VERIFICÁVEL, sai no anexo do memorial (05/12/2026).
 - As frentes de cálculo entram com `resultados[origem]`, cada uma no seu formato:
 
 | Origem | Função | `resultados[origem]` |

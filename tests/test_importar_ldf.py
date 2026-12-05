@@ -467,3 +467,44 @@ FIM
 """
     (vx,) = ler_ldf(texto, FATOR).vigas
     assert [(a.tipo, a.ref) for a in vx.nos] == [("N", ""), ("P", "PA"), ("N", "")]
+
+
+TOPO_DESNIVEL = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 500.0, 0.0
+ 3 500.0, 400.0
+ 4 0.0, 400.0
+  VD1 EIXO 1PA 2PB
+  VD2 EIXO 1PA 4N
+  VD3 EIXO 2PB 3N
+  PA 1 MOR
+  PB 2 MOR
+FIM
+DIMENSOES
+  VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00
+  VD2 S1 15.0/40.0 DFS 30.0 TOR 100.00
+  VD3 S1 15.0/40.0 DFS -20.0 TOR 100.00
+  PA R 20.000/20.000 BASE 10.000000,10.000000
+  PB R 20.000/20.000 BASE 10.000000,10.000000
+FIM
+"""
+
+
+def test_topo_do_pilar_acompanha_o_desnivel_das_vigas():
+    """T.10h (Eng. Rodrigo, 05/12/2026, Ronaldo): o pilar termina no topo mais alto das vigas que chegam nele.
+    PA morre no Topo com VD1 (DFS 50) e VD2 (DFS 30), as duas rebaixadas: topo no da VD2, 0,30 abaixo da planta
+    (`desnivel_topo` = 0,30). PB com VD1 (DFS 50) e VD3 (DFS −20, acima da planta): topo no da VD3, −0,20."""
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(TOPO_DESNIVEL, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    topo = {p.nome: p.desnivel_topo for p in e.pilares}
+    assert topo == {"PA": pytest.approx(0.30), "PB": pytest.approx(-0.20)}
+    assert any("Topo PA: topo do pilar" in a and "-30 cm" in a for a in avisos)
+    assert any("Topo PB: topo do pilar" in a and "+20 cm" in a for a in avisos)
+
+
+def test_topo_do_pilar_sem_desnivel_fica_na_planta(importado):
+    """Contraprova: no Topo do LDF de teste a VT1 (sem DFS) chega no PA e no PB → topo na planta."""
+    e, avisos = importado
+    assert [p.desnivel_topo for p in e.pilares] == [0.0, 0.0]
+    assert not any("(T.10h)" in a for a in avisos)

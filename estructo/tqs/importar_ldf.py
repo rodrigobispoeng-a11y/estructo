@@ -522,6 +522,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
+    _topo_dos_pilares(e, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
     _blocos(e, plantas, avisos)
     _sapatas(e, plantas, avisos)
@@ -722,3 +723,62 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             pil.nasce_em = solo
             avisos.append(f"{pil.nome}: nasce em {pt0.nome} sem apoio embaixo (pilar, viga ou laje); importado como "
                           "vinculado no solo")
+
+
+def _desnivel_da_viga_no_ponto(pav, v, q) -> float | None:
+    """Desnível do topo (m, positivo para baixo) da viga `v` onde o eixo passa a menos de meia largura do ponto `q`,
+    com o nível auxiliar, o DFS do trecho (D-798) e a rampa (DFS do nó do início e do fim); None se não passa."""
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import desnivel_do_nivel
+    trechos = {int(t["trecho"]): t for t in v.secoes_trecho}
+    melhor = None
+    total = pg.comprimento(v.pontos)
+    s = 0.0
+    for k, (a, b) in enumerate(zip(v.pontos, v.pontos[1:])):
+        t = trechos.get(k, {})
+        largura = float(t.get("b", v.b))
+        d = pg.distancia_ponto_segmento(q, a, b)
+        comp = math.dist(a, b)
+        if d <= largura / 2 + TOL and (melhor is None or d < melhor[0]):
+            # posição ao longo do eixo (rampa de dfs a dfs_fim)
+            u = 0.0 if comp <= TOL else max(0.0, min(1.0, ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1]))
+                                                     / comp ** 2))
+            dfs = float(t.get("dfs", v.dfs))
+            fim = getattr(v, "dfs_fim", None)
+            if fim is not None and total > TOL and "dfs" not in t:
+                dfs = v.dfs + (float(fim) - v.dfs) * (s + u * comp) / total
+            melhor = (d, desnivel_do_nivel(pav, v.nivel_auxiliar) + dfs)
+        s += comp
+    return None if melhor is None else melhor[1]
+
+
+def _topo_dos_pilares(e: Edificio, avisos: list[str]) -> None:
+    """T.10h (Eng. Rodrigo, 05/12/2026, Ronaldo: «o topo dos pilares deve acompanhar os desníveis positivos e negativos
+    de vigas e lajes»): o pilar que morre numa planta termina no topo mais alto das vigas que chegam nele e da laje que
+    o cobre, com o nível auxiliar, o DFS da viga e o rebaixo da laje (`Pilar.desnivel_topo`, positivo para baixo). Sem
+    viga nem laje no topo, fica no nível da planta."""
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo import desnivel_do_nivel
+    for p in e.pilares:
+        pav = next((x for x in e.pavimentos if x.id == p.morre_pavimento_id), None)
+        if pav is None or not p.lances:
+            continue
+        contorno = contorno_do_pilar(p, p.lances[-1])
+        centro = pg.centroide(contorno)
+        desniveis = []
+        for v in pav.vigas:
+            ds = [_desnivel_da_viga_no_ponto(pav, v, q) for q in [centro, *contorno]]
+            ds = [d for d in ds if d is not None]
+            if ds:
+                desniveis.append(min(ds))
+        for lj in pav.lajes:
+            if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, lj.contorno) != "fora":
+                desniveis.append(desnivel_do_nivel(pav, lj.nivel_auxiliar) + float(lj.rebaixo))
+        if not desniveis:
+            continue
+        topo = round(min(desniveis), 4)
+        if abs(topo - p.desnivel_topo) > TOL:
+            p.desnivel_topo = topo
+            avisos.append(f"{pav.nome} {p.nome}: topo do pilar no topo da viga ou da laje mais alta que chega nele, "
+                          f"{-topo * 100:+.0f} cm do nível da planta (T.10h)")

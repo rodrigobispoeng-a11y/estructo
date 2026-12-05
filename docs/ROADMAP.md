@@ -2811,6 +2811,9 @@ antes/depois para o ok visual.
   (como a tag do Detalhe BIM da vista 3D). Botão «Tag inteligente» (aba Desenhar, Anotações) em todo editor de
   desenho; reconhece o ferro do desenho, o ferro do original no ampliado, pilar/viga/laje da planta do pavimento e o
   elemento do detalhe pelo traço (`estructo/desenho/tag_inteligente.py`, D-1101)
+- [x] CD.2b Tag inteligente comum a todos os editores (pedido de 05/12/2026 03h08 UTC): no modelador (aba Desenho ›
+  Chamadas, pilar/viga/laje do pavimento) e na vista 3D (a tag do sólido sugere a descrição do elemento); viga e laje
+  com a dimensão na 2ª linha (03h09)
 - [ ] CD.3 Linha de interrupção também no editor do ampliado (hoje o editor mostra o limite reto)
 - [ ] CD.4 Tag viva: a descrição acompanha o elemento ou o ferro quando o modelo muda (hoje é texto fixo, editável)
 

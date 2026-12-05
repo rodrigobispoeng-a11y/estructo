@@ -426,6 +426,12 @@ class ReferenciasExternasMixin:
             subpasta = janela.subpasta.isChecked()
         else:
             subpasta = False
+        from estructo.tqs.forma_importada import detalhes_alterados_nas_folhas
+        alterados = detalhes_alterados_nas_folhas(e, folha_ids) if pela_janela else []
+        if alterados and not self.confirmar_emissao_tqs(
+                "A fôrma de " + ", ".join(d.nome for d in alterados) + " mudou depois da importação do TQS, e a "
+                "armadura importada foi desenhada para a fôrma antiga (detalhe marcado ⚠). Emitir assim mesmo?"):
+            return None                     # T.9 (R15): confirmação antes de emitir
         data = data or datetime.date.today().strftime("%d/%m/%Y")
         from estructo_ui.janelas.andamento_passos import andamento
         with andamento(self, "Emitir", "Refazendo as plantas e os cortes das folhas…", total=2) as a:   # 04/12/2026
@@ -449,6 +455,12 @@ class ReferenciasExternasMixin:
     def executar_janela_emitir(self, janela) -> bool:
         """Gancho dos testes."""
         return bool(janela.exec())
+
+    def confirmar_emissao_tqs(self, texto: str) -> bool:
+        """T.9: confirmação de emitir folha com detalhe importado do TQS de fôrma alterada (gancho dos testes)."""
+        r = QMessageBox.question(self, "Emitir", texto, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.No)
+        return r == QMessageBox.StandardButton.Yes
 
     def _gravar_planta(self, edificio, pavimento_id: str, caminho: str) -> float:
         """P.7l: a planta de fôrmas do pavimento em DXF (P.7l1), numa vista da planta fora da tela. Devolve o N da

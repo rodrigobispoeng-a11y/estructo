@@ -95,9 +95,16 @@ class Resultado:
     # refeitos que estão em folha já emitida: {id: nome}; a janela pede confirmação (D-391)
     refeitos_emitidos: dict = field(default_factory=dict)
     avisos: list = field(default_factory=list)
+    # T.9: detalhes com armadura do TQS cuja fôrma mudou depois da importação: {id: nome}; ficam como estão, marcados ⚠,
+    # e a janela pede confirmação (manter a armadura do TQS na fôrma nova ou liberar e voltar ao cálculo)
+    forma_tqs_alterada: dict = field(default_factory=dict)
+    pendentes_tqs: list = field(default_factory=list)     # os detalhes novos dessa situação, não criados
 
     def resumo(self) -> str:
         partes = [f"{len(self.novos)} novo(s)", f"{len(self.refeitos)} refeito(s)", f"{len(self.iguais)} sem mudança"]
+        if self.forma_tqs_alterada:
+            partes.append(f"{len(self.forma_tqs_alterada)} importado(s) do TQS com a fôrma alterada, não refeito(s): "
+                          + ", ".join(self.forma_tqs_alterada.values()))
         if self.desatualizados:
             partes.append(f"{len(self.desatualizados)} editado(s) ou verificado(s) desatualizado(s), não sobrescrito(s): "
                           + ", ".join(self.desatualizados))
@@ -660,18 +667,31 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             existentes[chave(d)] = d
     criados, alterados, vistos = [], [], set()
     n = len(edificio.documentos)
+    from estructo.tqs.forma_importada import forma_mudou
+    pendentes, travados = _pendentes_tqs(edificio, docs, existentes, forma_mudou)
     for novo in docs:
         k = chave(novo)
         vistos.add(k)
         atual = existentes.get(k)
         if atual is None:
+            if id(novo) in pendentes:
+                # T.9 (R15): detalhe novo com a armadura do TQS e a fôrma alterada (grupo de iguais que se dividiu,
+                # detalhe apagado) não é criado sem a confirmação: fica pendente, com os outros do grupo antigo
+                res.pendentes_tqs.append(novo)
+                res.forma_tqs_alterada[novo.id] = novo.nome
+                continue
             obj = copy.deepcopy(novo)
             obj.verificacao, obj.desatualizado = vf.GERADA, False
             criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
             res.novos.append(obj.nome)
             continue
         depois = copy.deepcopy(atual)
-        if atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo):
+        if forma_mudou(edificio, atual):
+            # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
+            # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
+            depois.desatualizado = True
+            res.forma_tqs_alterada[atual.id] = atual.nome
+        elif atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo):
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
             depois.desatualizado = False
@@ -684,11 +704,19 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if depois != atual:
             alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
+    criaveis = [d for d in docs if id(d) not in pendentes]      # T.9: o grupo antigo fica enquanto o novo está pendente
     apagados = []
     for k, d in existentes.items():
+        if k in travados and k not in vistos:      # T.9: o grupo antigo de um pendente fica, marcado ⚠
+            res.forma_tqs_alterada[d.id] = d.nome
+            if not d.desatualizado:
+                depois = copy.deepcopy(d)
+                depois.desatualizado = True
+                alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+            continue
         if k not in vistos and (k[0], k[1]) in pedidos:
             # T.7: o detalhe do TQS levado ao editor não sai pelo cálculo (trava de cálculo); fica sem elemento
-            if not getattr(d, "tqs_editor", None) and _dividido(k, docs):
+            if not getattr(d, "tqs_editor", None) and _dividido(k, criaveis):
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
             else:
@@ -696,6 +724,39 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     res.diferenca = cm.Diferenca("Detalhar elementos", edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
     return res
+
+
+def _nomes(k) -> set:
+    return set(k[3].split(" ")[0].split("="))
+
+
+def _pendentes_tqs(edificio, docs, existentes, forma_mudou) -> tuple[set, set]:
+    """T.9: (ids dos documentos novos que ficam pendentes, chaves dos detalhes antigos travados). Pendente: o detalhe
+    novo com armadura do TQS e fôrma alterada; e, se ele veio de um grupo antigo de iguais («B1=B4» → «B1», «B4»), o
+    grupo antigo fica (travado, marcado ⚠) e os outros detalhes novos que saíram dele também ficam pendentes, para o
+    mesmo elemento não sair detalhado duas vezes."""
+    chaves_novas = {chave(d) for d in docs}
+    novos = [d for d in docs if chave(d) not in existentes]
+    pendentes = {id(d) for d in novos if forma_mudou(edificio, d)}
+    antigos = [k for k in existentes if k not in chaves_novas]
+    travados: set = set()
+    mudou = True
+    while mudou:
+        mudou = False
+        for d in novos:
+            if id(d) not in pendentes:
+                continue
+            kd = chave(d)
+            for k in antigos:
+                if k not in travados and k[:3] == kd[:3] and _nomes(k) & _nomes(kd):
+                    travados.add(k)
+                    mudou = True
+        for d in novos:
+            kd = chave(d)
+            if id(d) not in pendentes and any(k[:3] == kd[:3] and _nomes(k) & _nomes(kd) for k in travados):
+                pendentes.add(id(d))
+                mudou = True
+    return pendentes, travados
 
 
 def _dividido(k, docs) -> bool:
@@ -745,6 +806,10 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not _da_aplicacao(doc):
         raise cm.ComandoRecusado("o detalhe não é de uma aplicação do Detalhar elementos")
+    from estructo.tqs.forma_importada import forma_mudou
+    if forma_mudou(edificio, doc):          # T.9 (R15): a armadura do TQS não vai para a fôrma nova sem confirmação
+        raise cm.ComandoRecusado(f"{doc.nome}: a fôrma mudou depois da importação do TQS; confirme «Manter a armadura "
+                                 "do TQS na fôrma nova» ou use «Liberar armadura do TQS» antes de refazer")
     tipos = [t for t, kinds in DETALHES_DO_TIPO.items() if chave(doc)[:2] in kinds]
     if not tipos:
         raise cm.ComandoRecusado(f"{doc.nome}: tipo de detalhe que o Detalhar elementos não refaz")

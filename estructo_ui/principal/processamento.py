@@ -694,9 +694,21 @@ class ProcessamentoMixin:
                 f"Projeto Estructo (*{arquivo_projeto.EXTENSAO} *{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
+        # 04/12/2026 (pedido do Eng. Rodrigo): abrir um projeto grande leva segundos; a janela de andamento mostra o
+        # passo (ler o arquivo, montar as vistas) em vez da tela parada
+        from estructo_ui.janelas.andamento_passos import Andamento
+        andamento = Andamento(self, "Abrir projeto", f"Lendo {Path(caminho).name}…", total=2)
+        try:
+            return self._abrir_projeto_com_andamento(caminho, andamento)
+        finally:
+            andamento.fechar()
+
+    def _abrir_projeto_com_andamento(self, caminho, andamento) -> bool:
+        andamento.avisar(0, 2, f"Lendo {Path(caminho).name}…")
         try:
             aberto = arquivo_projeto.abrir_detalhado(caminho)
             if aberto.somente_leitura:   # emissão registrada e esquema antigo (ADR-0004)
+                andamento.fechar()
                 resposta = QMessageBox.question(
                     self, "Migrar projeto emitido",
                     f"{caminho}\n\nO projeto tem folhas emitidas e foi gravado numa versão anterior do arquivo. "
@@ -705,9 +717,11 @@ class ProcessamentoMixin:
                     return False
                 aberto = arquivo_projeto.abrir_detalhado(caminho, confirmar_migracao=True)
         except arquivo_projeto.ArquivoMaisNovo as erro:     # 14/11/2026: programa mais antigo que o arquivo
+            andamento.fechar()
             QMessageBox.warning(self, "Projeto de uma versão mais nova", f"{caminho}\n\n{erro}")
             return False
         except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido) as erro:
+            andamento.fechar()
             QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
             return False
         projeto = aberto.projeto
@@ -718,6 +732,7 @@ class ProcessamentoMixin:
         from estructo.modelo import completar_criterios_dos_edificios
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
         # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estr
+        andamento.avisar(1, 2, "Montando a planta, o 3D e a árvore do projeto…")
         self.definir_projeto(projeto, caminho if aberto.origem == "estructo" else None)
         if aberto.origem == "json_provisorio":
             self.lista_comandos.addItem(f"Projeto importado do formato provisório: {Path(caminho).name}. "
@@ -759,7 +774,13 @@ class ProcessamentoMixin:
             if not caminho.endswith(arquivo_projeto.EXTENSAO):
                 caminho += arquivo_projeto.EXTENSAO
         try:
-            arquivo_projeto.salvar(self.projeto, caminho)
+            if silencioso:                     # salvamento automático: sem janela no meio do trabalho
+                arquivo_projeto.salvar(self.projeto, caminho)
+            else:                              # 04/12/2026: projeto grande leva segundos; a tela não fica parada
+                from estructo_ui.janelas import em_segundo_plano
+                projeto, destino = self.projeto, caminho
+                em_segundo_plano.executar(lambda: arquivo_projeto.salvar(projeto, destino),
+                                          f"Gravando {Path(caminho).name}…", self, "Salvar projeto")
         except (OSError, ValueError) as erro:
             if silencioso:                     # J.23: o salvamento automático não abre caixa no meio do trabalho
                 self.statusBar().showMessage(f"Salvamento automático falhou: {caminho} ({erro})", 10000)

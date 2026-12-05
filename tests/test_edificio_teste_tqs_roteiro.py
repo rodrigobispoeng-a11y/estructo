@@ -86,3 +86,16 @@ def test_carga_do_piso_1_desconta_o_furo_e_o_shaft(roteiro):
         return abs(sum(v[2] for v in proc.resultados["Permanente"].reacoes.values()))
     sem = soma(projeto_teste(parte2=True, parte3=True, blocos_trelicada=True))
     assert sem - soma(roteiro) == pytest.approx(0.20 * 9.80665 * 1.00, rel=1e-3)
+
+
+def test_pavplus_vai_com_a_forma_do_catalogo_do_tqs():
+    """R4g (05/12/2026): a L5 PavPlus da parte 3 saiu para o TQS com a fôrma genérica (HN 25 e INER de outra fôrma).
+    A fôrma Impacto 10+10 com capa de 10 cm tem par no FABNER.DAT: «PavPlus 61x61x10 C 10 H 10» (rodada S.5d); as
+    nervuradas sem par seguem sem `catalogo_tqs` (a montagem usa a genérica, D-992)."""
+    proj = projeto_teste(parte2=True, parte3=True)
+    pac = json.loads(json.dumps(ida.pacote(proj.edificios[0], proj)))
+    p3 = next(p for p in pac["plantas"] if p["nome"] == "Piso 3")
+    l5 = next(x for x in p3["lajes"] if x["nome"] == "L5")
+    assert l5["nervura"]["catalogo_tqs"] == ["Impacto", "PavPlus 61x61x10 C 10 H 10"]
+    p2 = next(p for p in pac["plantas"] if p["nome"] == "Piso 2")
+    assert "catalogo_tqs" not in p2["lajes"][0]["nervura"]

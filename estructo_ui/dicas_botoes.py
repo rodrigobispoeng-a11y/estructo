@@ -157,6 +157,8 @@ DICAS_BOTOES = {
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",
     "analise.relatorios": "Relatórios do último processamento: validação e aceite por grupo (vigas, pilares, lajes, "
                           "fundações, muros), com aproveitamento e taxas; clique para descer ao elemento e ao lance.",
+    "protensao.lajes": "Editor de lajes protendidas do pavimento atual, como o do TQS: lança as RPUs (regiões de "
+                       "protensão uniforme) e as RTEs (regiões de transferência de esforços) e verifica a consistência.",
     "analise.diagramas_viga": "M, V, T e flecha da viga escolhida, por combinação, com os apoios alinhados. Processa "
                               "a grelha se ainda não houver.",
     # --- Dimensionamento ----------------------------------------------------------------------------------------------

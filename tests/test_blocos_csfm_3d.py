@@ -225,3 +225,73 @@ def test_bloco_de_3_estacas_com_tirante_nos_lados():
     s = r_.resultado.sigma_barras
     assert min(s) == pytest.approx(max(s), rel=0.05)
     assert max(s) >= 500 / 1.15                                       # o tirante escoa
+
+
+# ----------------------------------------------------------------------- Q.5h5: vários pilares, cargas proporcionais
+def _bloco4_dois_pilares():
+    b = _bloco4()
+    from dataclasses import replace
+    return replace(b, pilares=(PilarNoBloco("P1", -0.3, 0.0, retangulo(0.3, 0.3)),
+                               PilarNoBloco("P2", 0.3, 0.0, retangulo(0.3, 0.3))))
+
+
+def test_cargas_proporcionais_somam_as_normais_e_os_momentos():
+    """Pilares de 200 e 100 kN (frações 2/3 e 1/3 de P = 1), o primeiro com My = 30 kN·m e Mx = −12 kN·m: na placa
+    de cada pilar, Σf = Nk/ΣN e, em torno do ponto do pilar, Σf·(x − xp) = My/ΣN = 0,1 e Σf·(y − yp) = −Mx/ΣN = 0,04
+    (forças para baixo positivas; convenção do contrato)."""
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    b = _bloco4_dois_pilares()
+    esf = {"P1": Esforcos(N=200.0, My=30.0, Mx=-12.0), "P2": Esforcos(N=100.0)}
+    m, f = cb.modelo_3d(b, 8e-4, 8e-4, 0.0625, 0.1, esforcos=esf)
+    assert isinstance(f, np.ndarray) and -f.sum() == pytest.approx(1.0)
+    for p, frac, my, mx in ((b.pilares[0], 2 / 3, 0.1, -0.04), (b.pilares[1], 1 / 3, 0.0, 0.0)):
+        nos = cb.nos_do_topo_do_pilar(m, p.contorno())
+        fz = np.array([-f[3 * n + 2] for n in nos])
+        x = np.array([m.coord(n)[0] for n in nos])
+        y = np.array([m.coord(n)[1] for n in nos])
+        assert fz.sum() == pytest.approx(frac)
+        assert (fz * (x - p.x)).sum() == pytest.approx(my, abs=1e-9)
+        assert (fz * (y - p.y)).sum() == pytest.approx(-mx, abs=1e-9)
+
+
+def test_pilar_tracionado_fica_fora_do_csfm_3d():
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    with pytest.raises(cb.ForaDoDominioCSFM):
+        cb.modelo_3d(_bloco4_dois_pilares(), 8e-4, 8e-4, 0.0625, 0.2,
+                     esforcos={"P1": Esforcos(N=100.0), "P2": Esforcos(N=-10.0)})
+
+
+@pytest.mark.lento
+def test_bloco_de_4_estacas_com_dois_pilares_na_faixa_da_analise_limite():
+    """O bloco de `_bloco4` com dois pilares 30 × 30 em x = ±0,30 (y = 0), cargas iguais, 8 cm² por direção.
+    - Referência inferior (estimativa como a do teste de um pilar, não limite rigoroso): cada pilar descarrega nas duas
+      estacas do seu lado (R = P/4); biela do nó do pilar (ap/4 = 0,075 m da face para dentro) à estaca (0,60;
+      ±0,60): projeção em y 0,60 − 0,075 = 0,525 m, em x 0,60 − 0,30 − 0,075 = 0,225 m; o tirante em y da fila
+      x = 0,60 (4 cm²) leva T = R·0,525/z ≤ 173,91 kN e governa (o de x leva 0,225/0,525 disso); com
+      z = 0,7088 m (o do teste de um pilar): P = 4·173,91·0,7088/0,525 = 939,2 kN.
+    - Limite superior: corte em y = +0,15 (face dos pilares); a metade de fora leva 2 estacas (P/2) com braço de pelo
+      menos 0,60 − 0,17725 − 0,15 = 0,27275 m e o momento resistente é o das duas filas em y em ftd com braço d:
+      P/2·0,27275 ≤ 2·4·46,957·0,7375, P ≤ 2 031,5 kN."""
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    T = 4 * 50 / 1.15
+    inferior = 4 * T * 0.7088 / 0.525
+    lado = 0.4 * math.sqrt(math.pi) / 2
+    superior = 2 * 2 * (4 * 54 / 1.15) * 0.7375 / (0.6 - lado / 2 - 0.15)
+    assert inferior == pytest.approx(939.2, abs=0.5)
+    assert superior == pytest.approx(2031.5, abs=0.5)
+    r = cb.carga_ultima_3d(_bloco4_dois_pilares(), 8e-4, 8e-4, 0.0625, 0.2,
+                           esforcos={"P1": Esforcos(N=500.0), "P2": Esforcos(N=500.0)})
+    assert r.resultado.curva[-1][1] < 0.97 * r.Pu                        # passou do pico (ramo descendente)
+    assert inferior < r.Pu < superior
+
+
+@pytest.mark.lento
+def test_um_pilar_carga_generalizada_perto_do_deslocamento_imposto():
+    """O bloco de `_bloco4` com um pilar: carga generalizada (placa do pilar como plano rígido que pode girar, P
+    incógnita) e deslocamento uniforme imposto (o caminho conferido com os ensaios) dão cargas últimas próximas (a 5 %;
+    1 473 × 1 516 kN na malha de 0,20 m: o ramo de amolecimento é mais suave com a carga generalizada)."""
+    from estructo.fundacoes.blocos.contrato import Esforcos
+    a = cb.carga_ultima_3d(_bloco4(), 8e-4, 8e-4, 0.0625, 0.2).Pu
+    b = cb.carga_ultima_3d(_bloco4(), 8e-4, 8e-4, 0.0625, 0.2, esforcos={"P1": Esforcos(N=1000.0)}).Pu
+    assert b == pytest.approx(a, rel=0.05)
+    assert b <= a

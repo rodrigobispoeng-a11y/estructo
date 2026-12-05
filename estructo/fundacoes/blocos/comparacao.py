@@ -541,3 +541,126 @@ def armadura_csfm(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoe
     as_cm2 = 1e4 * r.As
     return ArmaduraMetodo(NOME_CSFM, as_cm2 if sec.eixo == "x" else None, as_cm2 if sec.eixo == "y" else None,
                           notas=tuple(notas))
+
+
+# ------------------------------------------------------------------------- Q.5h5: CSFM 3D no quadro de armaduras
+NOME_CSFM_3D = "CSFM 3D (Kaufmann et al. 2020)"
+
+
+def malha_csfm_3d(bloco: Bloco) -> float:
+    """Passo da malha do CSFM 3D: h/8, no máximo 10 cm e no mínimo 5 cm. Com malha mais grossa que h/8 o 3D fica do
+    lado contra a segurança nos blocos de 3 estacas de Miguel (série A1, D-711/D-712); cada malha com metade do
+    passo baixa a carga última de 5 a 6 %."""
+    return min(0.10, max(0.05, bloco.altura / 8))
+
+
+def armadura_csfm_3d(bloco: Bloco, carga: Carregamento, d_linha: float | None = None, h_malha: float | None = None,
+                     referencias: tuple[ArmaduraMetodo, ...] = (), aviso=None) -> ArmaduraMetodo:
+    """Q.5h5: As do tirante pelo CSFM 3D do bloco inteiro (`csfm_bloco.modelo_3d`): a menor As cuja carga última
+    passa a carga de cálculo, com TODOS os pilares carregados nas proporções da combinação (normais e momentos na
+    placa de cada pilar; cortantes e torção fora) e controle pelo deslocamento generalizado. Tirantes: pelas filas
+    de estacas em x e em y (razão As,x/As,y a do primeiro método de `referencias` que tiver as duas, senão 1) ou,
+    com 3 estacas (polígono triangular), sobre os lados do triângulo. Leva minutos: `aviso(feitos, total, texto)` a cada
+    carga última. Nas notas, o λu (carga última / carga de cálculo) com a As de cada referência."""
+    from estructo.fundacoes.blocos import bielas as bt
+    from estructo.fundacoes.blocos import csfm_bloco as cb
+    if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
+        return ArmaduraMetodo(NOME_CSFM_3D, None, None, "o CSFM 3D supõe estacas verticais")
+    dl = bt.d_linha_padrao(bloco) if d_linha is None else d_linha
+    h = malha_csfm_3d(bloco) if h_malha is None else h_malha
+    esf = {p.id: carga.esforcos.get(p.id) for p in bloco.pilares}
+    if any(e is None or e.N <= 0 for e in esf.values()):
+        return ArmaduraMetodo(NOME_CSFM_3D, None, None, "pilar sem compressão nesta combinação (o CSFM 3D carrega "
+                              "os pilares comprimidos)")
+    nd = sum(e.N for e in esf.values())
+    # 3 estacas (polígono triangular): tirante sobre os lados, como Miguel (2000) e o Blévot; senão, pelas filas
+    lados = cb.lados_3d(bloco)
+    lados = lados if len(lados) == 3 else ()
+    tir = () if lados else cb.tirantes_3d(bloco)
+    dirs = {t.direcao for t in tir}
+    if not tir and not lados:
+        return ArmaduraMetodo(NOME_CSFM_3D, None, None, "sem filas de estacas nem polígono de estacas para o tirante")
+    razao = 1.0
+    for ref in referencias:
+        if ref.as_x and ref.as_y:
+            razao = ref.as_x / ref.as_y
+            break
+    # um pilar só, sem momento: deslocamento imposto na placa (o caminho conferido com Delalibera e Miguel, mais
+    # rápido); vários pilares ou momento: cargas proporcionais pelo deslocamento generalizado
+    com_momento = any(abs(e.Mx) > 1e-9 or abs(e.My) > 1e-9 for e in esf.values())
+    kw_esf = {"esforcos": esf} if len(bloco.pilares) > 1 or com_momento else {}
+    n_aval = 0
+
+    def pu(As_m2):
+        nonlocal n_aval
+        n_aval += 1
+        if aviso is not None:
+            aviso(n_aval, 0, f"CSFM 3D: carga última {n_aval} (As = {1e4 * As_m2:.2f} cm²".replace(".", ",")
+                  + (" por lado)" if lados else ")"))
+        if lados:
+            return cb.carga_ultima_3d(bloco, 0.0, 0.0, dl, h, as_lado=As_m2, **kw_esf).Pu
+        ax = As_m2 if "x" in dirs else 0.0
+        ay = (As_m2 / razao if "x" in dirs else As_m2) if "y" in dirs else 0.0
+        return cb.carga_ultima_3d(bloco, ax, ay, dl, h, **kw_esf).Pu
+
+    # palpite: a As da primeira referência na direção procurada; senão o tirante com braço d e a biela no centro
+    # da estaca mais longe do centro das cargas
+    principal = "x" if "x" in dirs or lados else "y"
+    palpite = None
+    for ref in referencias:
+        v = ref.as_x if principal == "x" else ref.as_y
+        if v:
+            palpite = 1e-4 * v
+            break
+    try:
+        if palpite is None:
+            fyd = bloco.fyk / 1.15 * 1000.0                       # kN/m² (NBR 6118:2023, 12.4.1)
+            xc = sum(p.x * esf[p.id].N for p in bloco.pilares) / nd
+            yc = sum(p.y * esf[p.id].N for p in bloco.pilares) / nd
+            a = max(math.hypot(e.x - xc, e.y - yc) for e in bloco.estacas) / 2
+            palpite = max(nd / len(bloco.estacas) * a / (bloco.altura - dl) / fyd * 2, 1e-5)
+        r = cb.buscar_as(pu, nd, palpite, tol=0.05)
+        lambdas = []
+        for ref in referencias:
+            v = ref.as_x if principal == "x" else ref.as_y
+            if not v:
+                continue
+            lambdas.append((ref.metodo.split(" — ")[0], v, pu(1e-4 * v) / nd))
+    except cb.ForaDoDominioCSFM as erro:
+        return ArmaduraMetodo(NOME_CSFM_3D, None, None, str(erro))
+    notas = [f"malha {h:.2f} m (h/8 no máximo; cada malha com metade do passo baixa a carga de 5 a 6 %), "
+             f"{n_aval} cargas últimas"]
+    if len(bloco.pilares) > 1:
+        notas.append(f"{len(bloco.pilares)} pilares com as cargas proporcionais às da combinação (Nd = ΣN = "
+                     f"{nd:.0f} kN)")
+    if com_momento:
+        notas.append("momentos dos pilares na placa (força linear nos nós)")
+    if any(abs(e.Vx) > 1e-9 or abs(e.Vy) > 1e-9 or abs(e.T) > 1e-9 for e in esf.values()):
+        notas.append("cortantes e torção dos pilares não entram no CSFM 3D")
+    if lados:
+        notas.append(f"tirante sobre os {len(lados)} lados do polígono das estacas; As por lado")
+    elif dirs == {"x", "y"}:
+        notas.append(f"As,y = As,x/{razao:.2f} (razão da referência)")
+    notas.append("modelo 3D é hipótese (D-711): kc2 da maior tração, sem confinamento; ρef do tirante pela "
+                 "Fig. 3.3 do livro (D-713)")
+    for nome, v, lam in lambdas:
+        notas.append(f"λu com a As do {nome} ({v:.2f} cm²) = {lam:.2f}")
+    notas = tuple(t.replace(".", ",") for t in notas)
+    if r.As is None:
+        return ArmaduraMetodo(NOME_CSFM_3D, None, None, f"o concreto rompe antes: carga última máxima {r.Pu:.0f} kN "
+                              f"< Nd = {nd:.0f} kN".replace(".", ","), notas)
+    as_cm2 = 1e4 * r.As
+    if lados:
+        as_ = {"x": 0.0, "y": 0.0}
+        for a_, b_ in lados:
+            ang = math.degrees(math.atan2(b_[1] - a_[1], b_[0] - a_[0])) % 180.0
+            if min(ang, 180 - ang) < 0.5:
+                as_["x"] += as_cm2
+            elif abs(ang - 90) < 0.5:
+                as_["y"] += as_cm2
+        return ArmaduraMetodo(NOME_CSFM_3D, as_["x"] or None, as_["y"] or None,
+                              "" if as_["x"] or as_["y"] else f"{as_cm2:.2f} cm² por lado, nenhum lado em x ou em y"
+                              .replace(".", ","), notas)
+    ax = as_cm2 if "x" in dirs else None
+    ay = (as_cm2 / razao if "x" in dirs else as_cm2) if "y" in dirs else None
+    return ArmaduraMetodo(NOME_CSFM_3D, ax, ay, notas=notas)

@@ -116,6 +116,11 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
             if conflitos:
                 resultado.avisos.append(f"{f.titulo}: emissão travada até resolver: " + " ".join(conflitos))
                 continue
+            from estructo.tqs.forma_importada import detalhes_alterados_nas_folhas
+            alterados = detalhes_alterados_nas_folhas(edificio, [f.id])
+            if alterados:                                # T.9 (R15): a tela confirma antes; aqui fica o aviso
+                resultado.avisos.append(f"{f.titulo}: armadura importada do TQS com a fôrma alterada depois da "
+                                        "importação: " + ", ".join(d.nome for d in alterados) + ".")
         gravou = False
         if planta:
             gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)

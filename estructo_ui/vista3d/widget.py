@@ -16,6 +16,7 @@ a cena, os modos e a câmera continuam funcionando.
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 
@@ -279,6 +280,10 @@ class Vista3D(QWidget):
         # pontos), Delete apaga, Esc tira a escolha, Ctrl+Z desfaz. Os atalhos só ligam quando têm o que fazer, para não
         # disputar a tecla com a janela principal e com os outros modos
         self._edicao_marcacao: dict | None = None
+        # 05/12/2026: duplo clique na marcação Texto edita o texto no lugar (caixa criada no primeiro uso)
+        self._clique_marcacao: tuple | None = None       # (instante, x, y, id) do último clique numa marcação
+        self.editor_texto_marcacao = None
+        self._texto_em_edicao: Marcacao | None = None
         self.atalho_apagar_marcacao = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
         self.atalho_apagar_marcacao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_apagar_marcacao.activated.connect(self.apagar_marcacao_selecionada)
@@ -393,6 +398,8 @@ class Vista3D(QWidget):
             aviso.setObjectName("avisoSemOpenGL")
             aviso.setAlignment(Qt.AlignmentFlag.AlignCenter)
             coluna.addWidget(aviso, 1)
+        # 05/12/2026: o widget onde o VTK desenha (no fora da tela, o aviso ocupa o lugar): ponto do VTK ↔ ponto do Qt
+        self.area_desenho = self.interator if self.interator is not None else aviso
         self.janela = janela
         self.renderer = RendererVTK(janela, ssao=self.na_tela)
         self.renderer.antes_de_escolher = self._descarregar_quadro
@@ -736,6 +743,8 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
+            if self._texto_em_edicao is not None:        # 05/12/2026: clicar na vista confirma o texto em edição
+                self.confirmar_texto_marcacao()
             if self.pegar_marcacao(*self._apertou_em):   # 04/12/2026: arrasto da marcação escolhida (ou do grip)
                 return
             if (self.modo_esquerdo in MODOS_NAVEGACAO and self.modo_marcacao is None and self.modo_medicao is None
@@ -872,6 +881,8 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def _camera_mudou(self) -> None:
+        if self._texto_em_edicao is not None:            # 05/12/2026: a caixa do texto não acompanha a câmera
+            self.confirmar_texto_marcacao()
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
 
@@ -1585,6 +1596,8 @@ class Vista3D(QWidget):
             return False
         m = c.marcacao_no_pixel(x, y)
         self.selecionar_marcacao(m)
+        if m is not None and self._segundo_clique(m, x, y):
+            self.editar_texto_marcacao(m)
         return m is not None
 
     def pegar_marcacao(self, x: float, y: float) -> bool:
@@ -1631,9 +1644,95 @@ class Vista3D(QWidget):
     def soltar_marcacao(self, x: float, y: float) -> None:
         if self._edicao_marcacao is None:
             return
+        e = self._edicao_marcacao
         self.arrastar_marcacao(x, y)
         self._edicao_marcacao = None
         self._sincronizar_atalhos_marcacao()
+        self.desenhar()
+        if not e["registrado"] and self._segundo_clique(e["m"], *e["inicio"]):   # soltou sem arrastar: um clique
+            self.editar_texto_marcacao(e["m"])
+
+    # --- texto da marcação editado no lugar (pedido do Eng. Rodrigo de 05/12/2026) ----------------------------------
+    def _segundo_clique(self, m: Marcacao, x: float, y: float) -> bool:
+        """Guarda o clique na marcação `m`; True se ele fecha um duplo clique (o anterior foi na mesma marcação, no
+        mesmo lugar e dentro do intervalo do duplo clique do sistema). Pelo tempo, e não pelo evento de duplo clique do
+        Qt, porque o 1º clique pode ter passado pela seleção e o 2º pelo arrasto da escolhida (como em `clicar`)."""
+        from PySide6.QtWidgets import QApplication
+        agora = time.monotonic()
+        anterior, self._clique_marcacao = self._clique_marcacao, (agora, float(x), float(y), m.id)
+        if (anterior is not None and anterior[3] == m.id
+                and agora - anterior[0] <= QApplication.doubleClickInterval() / 1000.0
+                and max(abs(x - anterior[1]), abs(y - anterior[2])) <= TOLERANCIA_CLIQUE):
+            self._clique_marcacao = None
+            return True
+        return False
+
+    def editando_texto_marcacao(self) -> bool:
+        return self._texto_em_edicao is not None
+
+    def editar_texto_marcacao(self, m: Marcacao) -> bool:
+        """Abre a caixa de edição por cima das letras da marcação Texto `m`, com o texto atual escolhido (digitar
+        troca tudo). Enter ou clicar fora confirma; Esc cancela. Outros tipos: False."""
+        from PySide6.QtCore import QPoint
+        from estructo_ui.vista3d import marcacoes as mk
+        c = self.camada_marcacoes
+        if c is None or m not in c.marcacoes or m.tipo != "Texto" or len(m.pontos) != 2:
+            return False
+        if self._texto_em_edicao is not None:
+            self.confirmar_texto_marcacao()
+        caixa = c._caixa_texto(m)
+        if caixa is None:
+            return False
+        self.selecionar_marcacao(m)
+        ed = self.editor_texto_marcacao
+        if ed is None:
+            ed = self.editor_texto_marcacao = mk.editor_texto(self)
+            ed.returnPressed.connect(self.confirmar_texto_marcacao)
+            ed.editingFinished.connect(self.confirmar_texto_marcacao)     # perdeu o foco (clique fora, órbita)
+            ed.cancelado.connect(self.cancelar_texto_marcacao)
+            ed.textChanged.connect(lambda _t: mk.ajustar_largura(ed))
+        area = self.area_desenho
+        escala = area.devicePixelRatioF() or 1.0
+        self._texto_em_edicao = m
+        mk.preparar_editor(ed, m, caixa, escala)
+        # pixel do VTK (origem embaixo, pixels físicos) → ponto do Qt na vista (o inverso de
+        # QVTKRenderWindowInteractor._setEventInformation); a caixa centrada na altura das letras
+        x0, y0, _x1, y1 = caixa
+        altura_vtk = self.renderer.ren.GetSize()[1] / escala
+        topo = area.mapTo(self, QPoint(round(x0 / escala), round(altura_vtk - 1 - y1 / escala)))
+        altura_letras = (y1 - y0) / escala
+        ed.move(topo.x() - 2, round(topo.y() + (altura_letras - ed.height()) / 2))
+        ed.show()
+        ed.raise_()
+        ed.setFocus()
+        return True
+
+    def confirmar_texto_marcacao(self) -> bool:
+        """Enter (ou a caixa perdeu o foco): o texto novo entra na marcação (um Ctrl+Z volta o anterior). Texto vazio
+        ou igual não muda nada (a marcação sai pelo Delete)."""
+        m, self._texto_em_edicao = self._texto_em_edicao, None
+        if m is None:
+            return False
+        ed = self.editor_texto_marcacao
+        novo = ed.text().strip()
+        ed.hide()
+        c = self.camada_marcacoes
+        mudou = c is not None and m in c.marcacoes and bool(novo) and novo != m.texto
+        if mudou:
+            c.registrar()
+            m.texto = novo
+        self._sincronizar_atalhos_marcacao()
+        self.area_desenho.setFocus()
+        self.desenhar()
+        return mudou
+
+    def cancelar_texto_marcacao(self) -> None:
+        """Esc na caixa: fecha sem mudar o texto (a marcação continua escolhida)."""
+        if self._texto_em_edicao is None:
+            return
+        self._texto_em_edicao = None
+        self.editor_texto_marcacao.hide()
+        self.area_desenho.setFocus()
         self.desenhar()
 
     def apagar_marcacao_selecionada(self) -> bool:

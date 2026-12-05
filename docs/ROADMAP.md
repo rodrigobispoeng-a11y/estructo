@@ -2948,3 +2948,24 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   argumentos fica guardado no processo; ESBELTO-15 com 3 processos: pilares 870 → 809 s, armadura igual nos 90 lances
 - [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
   iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit
+
+## Fase FR — Procedimentos França (pedido do Eng. Rodrigo; planejada em 30/11/2026, liberada em 05/12/2026; D-1060..D-1069, usadas até D-1068)
+
+Referência externa do escritório (D-1060), sem nada do material no repositório; cada regra vira critério ou item de
+conferência com a nossa redação. Uma fatia por PR, na ordem.
+
+- [x] FR.1a Conferência automática dos pilares (checklist 9301): `estructo/conferencia` com os itens FR-PIL-01 a
+  FR-PIL-10 (OK / ALERTA / NÃO VERIFICÁVEL), avisos na Central (origem «conferência do projeto») e a tabela
+  «Conferência do projeto» no anexo do memorial; D-1060 a D-1067 gravadas; D-1068 (trecho do reservatório)
+- [ ] FR.1b Conferência automática das lajes (checklist 9501): itens FR-LAJ-nn
+- [ ] FR.1c Conferência fôrma × armação (9999): nomes, dimensões, elementos dimensionados, apoios, furos, tabela de aço
+  igual ao desenho, carimbo (FR-CON-nn)
+- [ ] FR.2 Critérios de detalhamento de pilares do 9300 (+50 cm D-1063, 2·ℓb, fundo de reservatório, transição,
+  emenda alternada, bloco > 2 m, arranque em viga alta); liga FR-PIL-07 a FR-PIL-10
+- [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
+- [ ] FR.4 Desníveis de laje (9504, D-1065)
+- [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
+- [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
+- [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
+- [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
+- [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

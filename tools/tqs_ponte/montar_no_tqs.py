@@ -1067,6 +1067,9 @@ def main(argv=None) -> int:
         print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"
               "Abra o edifício no TQS, corrija ou processe pelo gerenciador e depois use «TQS › Trazer do TQS».")
         return 2
+    if not args.processar:
+        print(f"Depois de processar no TQS, rode ler_do_tqs.py {nome} de novo: a importação ignora critérios lidos "
+              "antes do último processamento (PB.3).")
     print(f"\nPronto: {pasta_tqs}. No Estructo, «TQS › Trazer do TQS» confere a montagem e compara os resultados.")
     return 0
 

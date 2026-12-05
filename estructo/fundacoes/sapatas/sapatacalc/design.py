@@ -385,7 +385,28 @@ def armadura_flexao(Md, b, d, h, mat, area=None):
     return dict(Md=Md, As=As, As_min=as_min, x_d=x_d, ok=x_d <= rules.x_d_limite(mat.fck)+1e-12)
 
 
+_MEMORIA_FLEXAO: dict = {}
+MEMORIA_FLEXAO_MAX = 20000
+
+
 def armadura_flexao_secao(Md, u, t, d, mat, n=60):
+    """`_armadura_flexao_secao` guardada pelo conteúdo da entrada (IU.F15, 05/12/2026: a sapata associada repetia a
+    mesma seção milhares de vezes). Chave: pickle dos argumentos (valores e tipos exatos); devolve uma cópia do dict."""
+    import pickle
+    try:
+        chave = pickle.dumps((Md, np.asarray(u), np.asarray(t), d, mat, n), protocol=pickle.HIGHEST_PROTOCOL)
+    except Exception:                    # noqa: BLE001 (entrada que não serializa: a conta direta)
+        return _armadura_flexao_secao(Md, u, t, d, mat, n)
+    r = _MEMORIA_FLEXAO.get(chave)
+    if r is None:
+        r = _armadura_flexao_secao(Md, u, t, d, mat, n)
+        if len(_MEMORIA_FLEXAO) >= MEMORIA_FLEXAO_MAX:
+            _MEMORIA_FLEXAO.clear()
+        _MEMORIA_FLEXAO[chave] = r
+    return dict(r)
+
+
+def _armadura_flexao_secao(Md, u, t, d, mat, n=60):
     """As (m²) para Md (kN·m, módulo) com compressão no topo da seção real de espessura t(u)
     (fundo plano, fibra mais comprimida na cota h = máx t, d medido dela): o bloco retangular de
     profundidade y = λx comprime todo o concreto acima da cota h − y, a plataforma e as rampas que

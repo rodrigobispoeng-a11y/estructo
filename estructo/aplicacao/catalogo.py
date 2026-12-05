@@ -1003,6 +1003,51 @@ def criar_eixo(edificio, inicio: list[float], fim: list[float], nome: str = ""):
     return cmd.criar(edificio, eixo)
 
 
+# --- G.18 e G.16 (05/12/2026): títulos de fôrma replicados em todas as plantas -------------------------------------
+@registrar("criar_titulo_em_todos", MODELAGEM, "Título (ou texto) posto em todas as plantas do edifício, na mesma "
+           "posição; campos {PAVIMENTO}, {pavimento}, {nivel} e {escala} saem com os dados de cada planta. Apagar "
+           "numa planta (apagar) não mexe nas outras.", {"ponto": "m"}, chave_pavimento="pavimento_id")
+def criar_titulo_em_todos(edificio, pavimento_id: str, texto: str, ponto: list[float], tipo: str = "Título",
+                          altura_texto: float = 8.0):
+    from estructo.modelo import elementos as el
+    from estructo.modelo import titulos_planta as tp
+    d = el.DesenhoPlanta(tipo, "Título" if tipo == "Título" else "Texto", pontos=[_ponto("ponto", ponto)],
+                         texto=texto, altura_texto=altura_texto)
+    return tp.criar_em_todos(edificio, pavimento_id, d)
+
+
+@registrar("criar_titulo_automatico", MODELAGEM, "G.16: título de fôrma padrão no canto superior esquerdo de todas "
+           "as plantas, na escala 1:`denominador`.", chave_pavimento="pavimento_id")
+def criar_titulo_automatico(edificio, pavimento_id: str, denominador: float = 50.0):
+    from estructo.modelo import titulos_planta as tp
+    return tp.criar_automatico(edificio, pavimento_id, denominador)
+
+
+@registrar("apagar_titulo_em_todos", MODELAGEM, "Apaga o título replicado (grupo) em todas as plantas.")
+def apagar_titulo_em_todos(edificio, grupo_id: str):
+    from estructo.modelo import titulos_planta as tp
+    return tp.apagar_em_todos(edificio, grupo_id)
+
+
+@registrar("desvincular_titulo", MODELAGEM, "A instância do título replicado nesta planta deixa de seguir o grupo "
+           "(ou volta a seguir, com `vincular`).")
+def desvincular_titulo(edificio, id: str, vincular: bool = False):   # noqa: A002
+    from estructo.modelo import titulos_planta as tp
+    return tp.revincular(edificio, id) if vincular else tp.desvincular(edificio, id)
+
+
+@registrar("cotar_automaticamente", MODELAGEM, "G.17: cotagem automática das plantas de fôrmas (faces dos pilares, "
+           "eixos, acumulada, total, aberturas) na escala 1:`denominador`; mantém as cotas editadas e não devolve as "
+           "apagadas. Sem `pavimento_ids`, todas as plantas.")
+def cotar_automaticamente(edificio, pavimento_ids: list[str] | None = None, denominador: float = 50.0):
+    from estructo.desenho import cotagem_automatica as ca
+    from estructo.modelo.comandos import ComandoRecusado
+    if not denominador > 0:
+        raise ComandoRecusado("denominador da escala deve ser positivo")
+    ids = list(pavimento_ids) if pavimento_ids else [p.id for p in edificio.pavimentos]
+    return ca.cotar(edificio, ids, float(denominador) / 1000.0)
+
+
 # --- M.2c2: espelhar, matriz, dividir e unir vigas, volumetria e paramétricos ---------------------------------------
 def _ponto(nome: str, valor) -> tuple[float, float]:
     return _pontos(nome, [valor], 1)[0]

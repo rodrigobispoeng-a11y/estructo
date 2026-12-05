@@ -166,17 +166,18 @@ def test_enviar_render_para_a_folha_pela_janela_principal(qtbot, tmp_path, monke
     d.imagem = np.full((90, 160, 3), 200, np.uint8)
     d._pronto(d.imagem)
     # sem a folha de perspectivas: pergunta se cria (05/12/2026); com «Não», nada muda
-    from PySide6.QtWidgets import QMessageBox
     monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.warning", lambda *a: None)
+    from estructo_ui.vista3d.renderizar import DialogoRenderizar
     resposta = []
-    monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.question",
-                        lambda *a, **k: (resposta.append(a[2]), QMessageBox.StandardButton.No)[1])
+    monkeypatch.setattr(DialogoRenderizar, "_confirmar",
+                        staticmethod(lambda caixa, sim: (resposta.append([b.text() for b in caixa.buttons()]),
+                                                         False)[1]))
     antes, folhas = len(ed.documentos), len(ed.folhas)
     assert d.enviar_para_folha() is None and len(ed.documentos) == antes and len(resposta) == 1
     # com «Sim»: a folha de perspectivas vazia é criada (como «Criar folha», fora do Ctrl+Z do modelo) e recebe a
     # imagem; o Ctrl+Z tira a imagem e a folha fica
-    monkeypatch.setattr("estructo_ui.vista3d.renderizar.QMessageBox.question",
-                        lambda *a, **k: QMessageBox.StandardButton.Yes)
+    assert set(resposta[0]) == {"Criar e enviar", "Cancelar"}           # botões em português
+    monkeypatch.setattr(DialogoRenderizar, "_confirmar", staticmethod(lambda caixa, sim: True))
     assert d.enviar_para_folha().startswith("Render na folha")
     assert len(ed.folhas) == folhas + 1 and ed.folhas[-1].conteudo == "Perspectivas"
     assert len(ed.documentos) == antes + 1

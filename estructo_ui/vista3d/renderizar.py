@@ -491,6 +491,12 @@ class DialogoRenderizar(QDialog):
         Image.fromarray(self.imagem).save(buf, "JPEG", quality=92)
         return buf.getvalue()
 
+    @staticmethod
+    def _confirmar(caixa, sim) -> bool:
+        """Mostra a pergunta (botões em português) e diz se o usuário escolheu `sim` (separado para os testes)."""
+        caixa.exec()
+        return caixa.clickedButton() is sim
+
     def enviar_para_folha(self) -> str | None:
         if self.imagem is None or self._enviar is None:
             return None
@@ -503,11 +509,14 @@ class DialogoRenderizar(QDialog):
                 QMessageBox.warning(self, "Enviar para a folha", str(e))
                 return None
             # sem a folha (Eng. Rodrigo, 05/12/2026): oferece criar uma vazia e enviar nela
-            r = QMessageBox.question(self, "Enviar para a folha", "Não há folha de perspectivas no edifício.\n\n"
-                                     "Criar uma folha de perspectivas agora e enviar a imagem para ela?",
-                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                     QMessageBox.StandardButton.Yes)
-            if r != QMessageBox.StandardButton.Yes:
+            caixa = QMessageBox(QMessageBox.Icon.Question, "Enviar para a folha",
+                                "Não há folha de perspectivas no edifício.\n\n"
+                                "Criar uma folha de perspectivas agora e enviar a imagem para ela?",
+                                QMessageBox.StandardButton.NoButton, self)
+            sim = caixa.addButton("Criar e enviar", QMessageBox.ButtonRole.YesRole)
+            caixa.addButton("Cancelar", QMessageBox.ButtonRole.NoRole)
+            caixa.setDefaultButton(sim)
+            if not self._confirmar(caixa, sim):
                 return None
             try:
                 aviso = self._enviar(self.jpeg(), w, h, criar_folha=True)

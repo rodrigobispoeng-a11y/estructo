@@ -713,6 +713,9 @@ def preset(nome: str) -> Preset:
         raise ValueError(f"preset desconhecido: {nome}") from None
 
 
+ALTURA_OLHO = 1.6               # m: o chão do preset abaixo da câmera, quando ela está abaixo do modelo
+
+
 def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), cache=None) -> dict:
     """O dicionário de cena do Mitsuba (já com a variante escolhida), com a luz, os materiais e o chão do preset."""
     import mitsuba as mi
@@ -768,6 +771,10 @@ def cena(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender(), ca
         raise ValueError(f"luz desconhecida: {pr.luz}")
     if pr.chao is not None and lo is not None:
         r, z0 = RAIO_CHAO, float(lo[2]) - pr.folga_chao
+        # câmera abaixo do chão (olhando a laje por baixo com os pavimentos de baixo ocultos): o chão tapava a cena e a
+        # luz, e o render saía preto (CT-D4, Piso 2 nervurado, Predator, 05/12/2026). O chão desce para ALTURA_OLHO
+        # abaixo da câmera, como o piso de quem olha para cima
+        z0 = min(z0, float(camera.posicao[2]) - ALTURA_OLHO)
         q = np.array([[-r, -r, z0], [r, -r, z0], [r, r, z0], [-r, r, z0]])
         chao = _malha_mi("chao", q, np.array([[0, 1, 2], [0, 2, 3]]), (q[:, :2] + r) / pr.chao.repeticao,
                          np.tile([0.0, 0.0, 1.0], (4, 1)))

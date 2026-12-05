@@ -234,6 +234,24 @@ def test_texturas_em_caminho_com_acento(tmp_path):
     assert img.shape == (12, 16, 3)
 
 
+def test_chao_abaixo_da_camera_que_olha_por_baixo():
+    # laje vista de baixo com os pavimentos de baixo ocultos: o chão do preset ficava logo abaixo da laje, acima da
+    # câmera, e o render saía preto (Predator, 05/12/2026). O chão desce a ALTURA_OLHO abaixo da câmera
+    pytest.importorskip("mitsuba")
+    import mitsuba as mi
+    mi.set_variant("scalar_rgb")
+    v = np.array([[0, 0, 3], [4, 0, 3], [4, 4, 3], [0, 4, 3]], float)
+    m = rt.MalhaRender(v, np.array([[0, 2, 1], [0, 3, 2]]))
+    baixo = rt.CameraRender(posicao=(2.0, -1.0, 1.0), alvo=(2.0, 2.0, 3.0))
+    d = rt.cena([m], baixo, rt.OpcoesRender(largura=8, altura=8, preset="interno_branco"))
+    z = np.array(mi.traverse(d["chao"])["vertex_positions"]).reshape(-1, 3)[:, 2]
+    assert z == pytest.approx(1.0 - rt.ALTURA_OLHO)
+    alto = rt.CameraRender(posicao=(2.0, -8.0, 9.0), alvo=(2.0, 2.0, 3.0))
+    d = rt.cena([m], alto, rt.OpcoesRender(largura=8, altura=8, preset="interno_branco"))
+    z = np.array(mi.traverse(d["chao"])["vertex_positions"]).reshape(-1, 3)[:, 2]
+    assert z == pytest.approx(3.0 - rt.PRESETS["interno_branco"].folga_chao)
+
+
 def test_relevo_com_forca(tmp_path):
     from PIL import Image
     # normal (0,6; 0; 0,8) → RGB (0,8; 0,5; 0,9)·255; com força 0,5: x = 0,3, z = √(1 − 0,09) = 0,95394

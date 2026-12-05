@@ -764,9 +764,9 @@ class DesenhoPlantaMixin:
             linhas.setData(1, "linhas_muro")
             itens.append(linhas)
         # 21/11/2026: na plotagem, cantos arredondados (as duas linhas); 05/12/2026 (Eng. Rodrigo): o bloco de EPS da
-        # treliçada fica com os cantos vivos
+        # treliçada fica com os cantos vivos (só a treliçada; a nervurada com EPS segue como antes)
         arredondar = (f.tipo == "Cubeta" and self.modo_plotagem and "#justaposta:" not in f.elemento_id
-                      and f.situacao != "enchimento")
+                      and f.situacao != "enchimento_trelicada")
         if arredondar:
             caminho = QPainterPath()
             for anel in f.contornos:
@@ -1307,8 +1307,8 @@ class DesenhoPlantaMixin:
                 caneta = QPen(cor, 2.6)
                 caneta.setCosmetic(True)
             else:                                           # J.14b: estilo e espessura da parte no esquema
-                caneta = self.caneta_parte(f.tipo, "enchimento" if f.tipo == "Cubeta" and f.situacao == "enchimento"
-                                           else PARTES_DA_FIGURA[f.tipo][0])      # P.14b2: o EPS tem parte própria
+                caneta = self.caneta_parte(f.tipo, f.situacao if f.tipo == "Cubeta" and f.situacao in (
+                    "enchimento", "enchimento_trelicada") else PARTES_DA_FIGURA[f.tipo][0])  # P.14b2: EPS, parte própria
             so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
                 f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))

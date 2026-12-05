@@ -332,3 +332,46 @@ def test_puxar_por_pavimento_e_sem_relacao_sem_legenda():
     f = _na_folha(e, doc)
     c = CriteriosPranchas(so_resumo=True)                  # só o resumo: a marca some, a legenda também
     assert rp.relacao(e, f.id, c) == [] and rp.legenda_importados(e, f.id, c) == ""
+
+
+def test_grupo_que_se_divide_com_parte_pendente():
+    """«B1=B4» antigo e a fôrma do B1 mudou: o B1 novo fica pendente, o B4 novo também (senão o B4 sairia detalhado
+    duas vezes), e o «B1=B4» antigo fica, marcado ⚠."""
+    from estructo.desenho import documento as dd
+    proj, e, b1, doc = _caso()
+    pav = e.pavimentos[0]
+    b4 = next(b for b in pav.blocos if b.nome == "B4")
+    b4.armadura_tqs = copy.deepcopy(DADOS)
+    fi.registrar(e)
+    grupo = copy.deepcopy(doc)
+    grupo.id, grupo.nome = "grupo", "B1=B4"
+    e.documentos[:] = [d for d in e.documentos if d.nome not in ("B1", "B4")] + [grupo]
+    cm.aplicar(e, cm.alterar(e, b1.id, altura=b1.altura + 0.10))
+    r = dtl.detalhar(proj, e, ("blocos",))
+    assert sorted(d.nome for d in r.pendentes_tqs) == ["B1", "B4"]
+    assert r.forma_tqs_alterada.get("grupo") == "B1=B4" and "B1=B4" not in r.divididos
+    cm.aplicar(e, r.diferenca)
+    nomes = [d.nome for d in e.documentos if isinstance(d, dd.DocumentoDesenho) and d.nome.startswith("B")]
+    assert nomes == ["B1=B4"] and grupo.desatualizado
+
+
+def test_laje_sem_detalhe_no_memorial():
+    from estructo import memoria as me
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje
+    pav = Pavimento("Tipo", cota=3.0)
+    laje = Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)])
+    pav.lajes.append(laje)
+    pav.armadura_lajes_tqs = {"inferior": {"origem": "TQS", "arquivos": ["ARP0001.DWG"]}}
+    e = Edificio("E", pavimentos=[pav])
+    m = me.Memoria(laje.id, "Laje L1", "Lajes", pav.id)
+    assert fi.marcar_memorias(e, [m]) == 1
+    assert m.pendencias == [fi.PENDENCIA_MEMORIAL.format(arquivo="ARP0001.DWG")]
+
+
+def test_puxar_pelo_pavimento_do_detalhe():
+    proj, e, b1, doc = _caso()
+    pav = e.pavimentos[0]
+    ids_pav = [d.documento_id for d in ad.detalhes_para_puxar(e, pavimento_id=pav.id)]
+    ids_outro = [d.documento_id for d in ad.detalhes_para_puxar(e, pavimento_id=e.pavimentos[1].id)]
+    assert (doc.id in ids_pav) == (doc.pavimento_id == pav.id) and doc.id not in ids_outro

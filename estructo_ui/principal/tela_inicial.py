@@ -688,8 +688,8 @@ class TelaInicialMixin:
         elementos pelo comando de domínio, as lajes do pavimento com desfazer, como o «Liberar armadura do TQS»."""
         from estructo.tqs import forma_importada as fi
         dif, lajes = fi.confirmar(edificio, documento_ids)
-        if dif.vazia and not lajes:
-            return True
+        if not lajes:
+            return dif.vazia or self._executar_dominio(dif)
         self.pilha_desfazer.beginMacro("Manter a armadura do TQS na fôrma nova")      # um Ctrl+Z desfaz tudo
         try:
             if not dif.vazia and not self._executar_dominio(dif):

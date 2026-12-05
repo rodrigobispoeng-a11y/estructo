@@ -1249,7 +1249,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                                                                                     None) is not None else 0
         q_est -= q_fund
         a = c + phi_t / 2.0
-        topo = fim if ultimo else la.cota_topo
+        # FR.2a (D-1069): no fundo do reservatório as barras sobem nas paredes e os estribos param no nível
+        topo = fim if ultimo and not getattr(arm, "topo_reservatorio_cm", 0) else la.cota_topo
         e_pe = emendas.get(la.nivel)
         pe_z = (e_pe.estribos, e_pe.s_emenda_cm / 100.0) if e_pe is not None and not e_pe.no_lance_de_baixo else None
         e_tp = emendas.get(lances[i + 1].nivel) if not ultimo else None

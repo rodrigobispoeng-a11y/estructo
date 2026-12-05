@@ -2564,8 +2564,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   revisões); fôrma alterada depois marca o detalhe importado como desatualizado e pede confirmação; origem na prancha e
   no memorial (05/12/2026: `tqs.forma_importada`; a importação grava a fôrma de cada armadura do TQS, D-1015; fôrma
   alterada = ⚠ na árvore e no Detalhar, que não refaz e pergunta «Manter a armadura do TQS na fôrma nova?»; a
-  emissão pede confirmação; «B1   (TQS)» na tabela da prancha com a legenda sob o resumo; pendência e observação no
-  memorial)
+  emissão pede confirmação; pendência e observação no memorial; na prancha, sem marca: «Não insira a marca TQS», Eng.
+  Rodrigo, 05/12/2026)
 - [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
   pavimento

@@ -11,8 +11,9 @@
   (sim: grava a fôrma de agora, `confirmar`, com desfazer, e detalha de novo; não: fica ⚠, e o editor tem o «Liberar
   armadura do TQS»). O Emitir pede confirmação quando a folha tem detalhe importado de fôrma alterada; a emissão de
   domínio (MCP) avisa.
-- Prancha: título do elemento na tabela geral com «(TQS)» e a legenda «(TQS) ARMADURA DO TQS, SEM VERIFICAÇÃO DO
-  ESTRUCTO» sob o resumo (`relacao_prancha`).
+- Prancha: sem marca de origem. A primeira versão punha «(TQS)» no título da tabela geral e uma legenda sob o resumo;
+  o Eng. Rodrigo recusou na revisão visual (05/12/2026 10h43 Cuiabá: «Não insira a marca TQS»). A origem fica no
+  memorial.
 - Memorial: pendência de origem (e de fôrma alterada) na memória do elemento e na conclusão; observação com a lista dos
   elementos importados (`memorias_do_edificio`, `memorial_pdf`).
 - Puxar por pavimento, montagem automática, lista de emissão e revisões: o detalhe importado já é um documento do

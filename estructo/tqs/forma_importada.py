@@ -201,7 +201,7 @@ def detalhes_alterados_nas_folhas(edificio, folha_ids) -> list:
 
 
 def e_importado(edificio, doc) -> bool:
-    """O detalhe tem a armadura do TQS (origem «importado do TQS» na prancha e no memorial, R16)."""
+    """O detalhe tem a armadura do TQS (origem «importado do TQS» no memorial, R16)."""
     from estructo.tqs.trava import armadura_do_detalhe
     return armadura_do_detalhe(edificio, doc) is not None
 
@@ -252,9 +252,7 @@ def confirmar(edificio, documento_ids):
     return dif, list(lajes.values())
 
 
-# --- origem na prancha e no memorial (R16) --------------------------------------------------------------------------
-MARCA_TABELA = "(TQS)"
-LEGENDA_PRANCHA = "(TQS) ARMADURA DO TQS, SEM VERIFICAÇÃO DO ESTRUCTO"
+# --- origem no memorial (R16; na prancha não vai marca, Eng. Rodrigo 05/12/2026) ---------------------------------
 PENDENCIA_MEMORIAL = ("armadura importada do TQS ({arquivo}): o detalhe é o do TQS, sem dimensionamento nem "
                       "verificação do Estructo; a responsabilidade pela armadura é do projetista.")
 PENDENCIA_FORMA = "a fôrma mudou depois da importação do TQS: a armadura importada está desatualizada."

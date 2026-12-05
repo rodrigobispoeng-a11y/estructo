@@ -137,23 +137,13 @@ def test_lajes_confirmadas_por_pavimento():
     assert not any(fi.forma_mudou(e, d) for d in docs)
 
 
-def test_origem_na_tabela_e_legenda_da_prancha():
+def test_prancha_sem_marca_do_tqs():
+    """Eng. Rodrigo (05/12/2026 10h43 Cuiabá): «Não insira a marca TQS»: a tabela da prancha leva só o nome do elemento,
+    sem legenda; a origem fica no memorial."""
     proj, e, b1, doc = _caso()
     f = _na_folha(e, doc)
-    assert [b.titulo for b in rp.relacao(e, f.id)] == ["B1   (TQS)"]
-    d = rp.desenho(e, f)
-    textos = [t.texto for t in d.textos]
-    assert fi.LEGENDA_PRANCHA in textos and "B1   (TQS)" in textos
-    from estructo.desenho import tabela_aco as ta
-    from estructo.desenho.fonte_romans import largura_do_texto
-    assert largura_do_texto(fi.LEGENDA_PRANCHA, ta.TEXTO_MM) <= ta.LARGURA_MM      # cabe na largura da tabela
-    # a legenda fica sob a tabela e o resumo
-    y_leg = next(t.pontos[0][1] for t in d.textos if t.texto == fi.LEGENDA_PRANCHA)
-    assert y_leg < min(p[1] for l in d.linhas for p in l.pontos)
-    # elemento liberado (armação do Estructo): sem a marca nem a legenda
-    cm.aplicar(e, cm.alterar(e, b1.id, armadura_tqs={}))
     assert [b.titulo for b in rp.relacao(e, f.id)] == ["B1"]
-    assert rp.legenda_importados(e, f.id) == ""
+    assert not any("TQS" in t.texto for t in rp.desenho(e, f).textos)
 
 
 def test_origem_no_memorial():
@@ -325,13 +315,9 @@ def test_mcp_manter_armadura_tqs():
     assert not doc.desatualizado and not fi.forma_mudou(e, doc)
 
 
-def test_puxar_por_pavimento_e_sem_relacao_sem_legenda():
-    from estructo.modelo.pranchas import CriteriosPranchas
+def test_puxar_pela_pasta():
     proj, e, b1, doc = _caso()
     assert doc.id in [d.documento_id for d in ad.detalhes_para_puxar(e, pasta="fundacoes")]
-    f = _na_folha(e, doc)
-    c = CriteriosPranchas(so_resumo=True)                  # só o resumo: a marca some, a legenda também
-    assert rp.relacao(e, f.id, c) == [] and rp.legenda_importados(e, f.id, c) == ""
 
 
 def test_grupo_que_se_divide_com_parte_pendente():

@@ -1766,6 +1766,9 @@ Dúvidas D-200 a D-219.
       central e barras nas diagonais no 3D, quadro e testes (D-714)
     - [ ] Q.5h6e séries em escala reduzida de Blévot e Frémy (anexos 4 a 6: 51 blocos de 4 estacas, 45 de 3 e 12 de
       2) e 2 estacas de Mautoni (1972), quando houver os dados
+  - [x] Q.5h7 D-711 fechada (05/12): critérios de parada do livro (3.6.7) no `csfm.calcular`; sensibilidade do 3D
+    (kc2 pelas duas trações −0,2 a −0,6 %, ρef ×½/×2 ±2,5 %) e estudo de malha (sem convergência até h/12: a h/8 é
+    calibração contra os ensaios); nota do quadro
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)

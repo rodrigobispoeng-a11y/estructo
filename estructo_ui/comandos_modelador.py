@@ -25,6 +25,8 @@ COMANDOS_PONTO_MODELADOR = {
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
+# «Enviar ao TQS»: o script da montagem e os módulos que ele importa, copiados para a pasta da ida (PB.2c)
+ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -734,7 +736,10 @@ class ComandosModelador:
         script = Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte" / "montar_no_tqs.py"
         if script.is_file():
             import shutil
-            shutil.copyfile(script, destino / script.name)
+            # PB.2c (rodada PB.2b): os módulos que o montar importa vão juntos (vigia das caixas de erro, leitura de volta)
+            for arq in ARQUIVOS_DA_PONTE:
+                if (script.parent / arq).is_file():
+                    shutil.copyfile(script.parent / arq, destino / arq)
             from estructo.tqs.ida_roteiro import script_bat
             (destino / "MONTAR-NO-TQS.bat").write_bytes(script_bat().encode("ascii"))
         from estructo_ui.janela_principal import configuracoes_do_usuario

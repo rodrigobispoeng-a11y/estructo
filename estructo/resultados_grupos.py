@@ -450,7 +450,6 @@ class LancePilar:
     barras: tuple = ()           # croqui: (x, y, φ mm) das barras do arranjo
     phi_t: float | None = None   # mm, estribo
     secoes: tuple = ()           # análise local: (combinação, estação, Nd kN, Mxd kN·m, Myd kN·m, aproveitamento)
-    passos: tuple = ()           # PassoVerificacao, na ordem do cálculo (o passo a passo da página do lance)
     recusados: tuple = ()        # (arranjo em texto, passo que o recusou) dos arranjos mais leves que o adotado
 
 
@@ -467,9 +466,7 @@ def lances_do_pilar(p) -> list[LancePilar]:
         secao = f"{_cm(la.b)}X{_cm(la.h)}"
         if la.erro is not None:
             saida.append(LancePilar(k, la.nivel, secao, None, None, None, None, None, None, None, None, "",
-                                    (None, None), SEM_DIMENSIONAMENTO, la.erro or "",
-                                    passos=(PassoVerificacao("Dimensionamento do lance", "", "", "", None, False,
-                                                             _virgula(la.erro or "sem cálculo")),)))
+                                    (None, None), SEM_DIMENSIONAMENTO, la.erro or ""))
             continue
         r = la.resultado
         esc = r.escolha
@@ -491,7 +488,7 @@ def lances_do_pilar(p) -> list[LancePilar]:
                                 nd / (area * fcd), nd / area, max(v.aproveitamento for v in vs), estribo,
                                 rel, situacao, motivo, tuple(getattr(r, "esbeltez", ()) or ()),
                                 getattr(r, "metodo", "") or "", contornos, barras,
-                                t.phi_t if t is not None else None, secoes, passos_do_lance(r),
+                                t.phi_t if t is not None else None, secoes,
                                 tuple((_texto_arranjo(a), _virgula(m)) for a, m in esc.recusados)))
     return saida
 
@@ -610,20 +607,7 @@ def resumo_da_viga(vp) -> ResumoViga:
     return ResumoViga(vp.viga_id, vp.nome, secao, comp, tuple(secoes), tuple(vaos))
 
 
-# --------------------------------------------------------------------------------------------- passo a passo (R.2)
-@dataclass(frozen=True)
-class PassoVerificacao:
-    """Um passo da verificação do lance, no modelo das memórias por verificação do CYPE 3D (referência do Eng.
-    Rodrigo, 28/11/2026): o que se verifica, o item da norma, o valor, o limite, η e o desenvolvimento em texto."""
-    titulo: str
-    item: str                    # item da NBR 6118:2023
-    valor: str
-    limite: str
-    eta: float | None            # aproveitamento do passo (≤ 1 atende), quando a verificação é desse tipo
-    ok: bool
-    detalhe: str                 # o desenvolvimento (fórmula com os números), já com vírgula decimal
-
-
+# --------------------------------------------------------------------------------------------- textos
 _NUMERO_PONTO = re.compile(r"(?<![\d.])(\d+)\.(\d+)(?![.\d])")   # 7.36 → 7,36; 17.3.5.3.1 (item) fica
 
 
@@ -639,10 +623,6 @@ def _virgula(t: str) -> str:
     return _NUMERO_PONTO.sub(troca, t)
 
 
-def _br(v: float, casas: int = 2) -> str:
-    return f"{v:.{casas}f}".replace(".", ",")
-
-
 def _texto_arranjo(a) -> str:
     n = getattr(a, "n_barras", None)
     phi = getattr(a, "bitola_mm", None)
@@ -653,87 +633,3 @@ def _texto_arranjo(a) -> str:
     return t + (f" (cantos ø{canto:g})".replace(".", ",") if canto else "")
 
 
-# título, unidade e sentido (mín: valor ≥ limite; máx: valor ≤ limite) dos itens do `pilares.verificacao`
-_DETALHAMENTO = {
-    "17.3.5.3.1": ("Armadura longitudinal mínima", "cm²", "min"),
-    "17.3.5.3.2": ("Armadura longitudinal máxima (2·As na emenda)", "cm²", "max"),
-    "18.4.2.1 (φ mín)": ("Bitola mínima", "mm", "min"),
-    "18.4.2.1 (φ máx)": ("Bitola máxima", "mm", "max"),
-    "18.4.2.2 (livre mín)": ("Espaçamento livre mínimo entre barras", "mm", "min"),
-    "18.4.2.2 (eixos máx)": ("Espaçamento máximo entre eixos", "mm", "max"),
-    "18.4.2.2 (vértices)": ("Barra em cada vértice", "", "min"),
-}
-
-
-def _passo_detalhamento(v) -> PassoVerificacao:
-    titulo, un, sentido = _DETALHAMENTO.get(v.item, (v.item, "", "max"))
-    fator = 1e4 if un == "cm²" else 1.0                     # As vem em m², o «Ac» do 17.3.5.3.2 em fração (2·As/Ac)
-    if un:
-        casas = 2 if un == "cm²" else 1
-        valor, limite = f"{_br(v.valor * fator, casas)} {un}", f"{_br(v.limite * fator, casas)} {un}"
-    else:
-        valor, limite = f"{v.valor:g}", f"{v.limite:g}"
-    if v.item == "18.4.2.2 (vértices)":
-        eta = None
-    elif sentido == "min":
-        eta = v.limite / v.valor if v.valor else None
-    else:
-        eta = v.valor / v.limite if v.limite else None
-    item = v.item.split(" ")[0]
-    return PassoVerificacao(titulo, item, valor, limite, None if eta is None else float(eta), bool(v.ok),
-                            _virgula(v.porque))
-
-
-def passos_do_lance(r) -> tuple:
-    """O passo a passo do lance, na ordem do cálculo, lido do `ResultadoPilar` (nada é recalculado)."""
-    passos = []
-    dim = getattr(r, "dimensoes", None)
-    if dim is not None:
-        passos.append(PassoVerificacao("Dimensões mínimas da seção", "13.2.3", f"{_br(dim.b_min * 100, 1)} cm",
-                                       "14 cm (γn = 1 a partir de 19 cm)", None, True, _virgula(dim.porque)))
-    esc = r.escolha
-    passos += [_passo_detalhamento(v) for v in getattr(esc, "detalhamento", ())]
-    if getattr(r, "esbeltez", ()):
-        lx, ly = r.esbeltez
-        from estructo.pilares.calculadora import METODOS_2A_ORDEM
-        passos.append(PassoVerificacao(
-            "Esbeltez e 2ª ordem local", "15.8.2", f"λx = {_br(lx, 1)}; λy = {_br(ly, 1)}", "—", None, True,
-            f"λ = ℓe/i, i = √(I/A) da seção bruta; método: {METODOS_2A_ORDEM.get(r.metodo, r.metodo)}"))
-    vs = esc.resultado.verificadas
-    if vs:
-        g = max(vs, key=lambda v: v.aproveitamento)
-        estacao = {"intermediaria": "intermediária", "max_1a_ordem": "máximo de 1ª ordem",
-                   "envoltoria_minima": "envoltória mínima"}.get(g.secao.estacao, g.secao.estacao)
-        passos.append(PassoVerificacao(
-            "Flexo-compressão oblíqua (seção que governa)", "17.2", f"{_br(g.aproveitamento * 100, 1)} %", "100 %",
-            float(g.aproveitamento), bool(g.aproveitamento <= 1.0 + 1e-9),
-            f"{g.secao.combinacao}, {estacao}: Nd = {_br(g.secao.n)} kN, Mxd = {_br(g.secao.mx)} kN·m, "
-            f"Myd = {_br(g.secao.my)} kN·m (com o momento mínimo, 11.3.3.4.3, e a 2ª ordem local); aproveitamento na "
-            f"superfície de interação com N constante; {len(vs)} seções verificadas no lance"))
-    t = getattr(r, "transversal", None)
-    if t is not None:
-        m = t.minimo
-        if t.phi_t is not None and m is not None:
-            passos.append(PassoVerificacao(
-                "Estribos: diâmetro e espaçamento", "18.4.3", f"ø{_br(t.phi_t, 1).replace(',0', '')} c/{_br(t.s / 10, 1).replace(',0', '')}",
-                f"ø ≥ {m.phi_t_min:g} mm; s ≤ {_br(m.s_max / 10, 1).replace(',0', '')} cm".replace(".", ","),
-                t.s / m.s_max if m.s_max else None, bool(t.phi_t >= m.phi_t_min - 1e-9 and t.s <= m.s_max + 1e-9),
-                _virgula(m.porque)))
-        for eixo, atr in (("x", "cortante_x"), ("y", "cortante_y")):
-            cs = [(c.combinacao, getattr(c, atr)) for c in t.combinacoes]
-            if not cs:
-                continue
-            comb, c = max(cs, key=lambda p: abs(p[1].vsd) / p[1].vrd2 if p[1].vrd2 else 0.0)
-            eta = abs(c.vsd) / c.vrd2 if c.vrd2 else None
-            passos.append(PassoVerificacao(
-                f"Cortante em {eixo}: biela comprimida", "17.4.2.2", f"VSd = {_br(abs(c.vsd), 1)} kN",
-                f"VRd2 = {_br(c.vrd2, 1)} kN", None if eta is None else float(eta), bool(c.ok_biela), f"{comb}: " + _virgula(c.porque)))
-        tors = [c for c in t.combinacoes if c.torcao is not None or c.torcoes]
-        if tors:
-            c = max(tors, key=lambda c: max(c.interacao_x, c.interacao_y))
-            eta = float(max(c.interacao_x, c.interacao_y))
-            passos.append(PassoVerificacao("Torção: interação das bielas", "17.7.2.2", f"{_br(eta * 100, 1)} %",
-                                           "100 %", eta, bool(c.ok), f"{c.combinacao}: VSd/VRd2 + TSd/TRd2 em x e em y"))
-    for p in getattr(r, "pendencias", None) or []:
-        passos.append(PassoVerificacao("Pendência do cálculo", "", "", "", None, False, _virgula(p)))
-    return tuple(passos)

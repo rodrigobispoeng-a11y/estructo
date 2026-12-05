@@ -466,7 +466,11 @@ class CursorSnapsMixin:
         lt, at = texto.boundingRect().width(), texto.boundingRect().height()
         r = max(lt, at) / 2 + 3
         circulo = QGraphicsEllipseItem(x, y_centro - r, 2 * r, 2 * r, pai)
-        circulo.setPen(QPen(QColor(self.cores["titulo"]), 1.0))
+        # 05/12/2026 (Eng. Rodrigo, estilo de plotagem): o círculo do desnível em linha fina (1 px, não engrossa com o
+        # tamanho do texto); no DXF segue a pena da dimensão
+        fina = QPen(QColor(self.cores["titulo"]), 1.0)
+        fina.setCosmetic(True)
+        circulo.setPen(fina)
         circulo.setData(1, "circulo_desnivel")
         texto.setPos(x + r - lt / 2, y_centro - at / 2)
         texto.setData(1, "desnivel")

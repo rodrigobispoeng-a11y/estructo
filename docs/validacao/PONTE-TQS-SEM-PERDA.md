@@ -72,7 +72,7 @@ trabalha numa cópia; o modelo do usuário não muda.
 |---|---|---|
 | **PB.1** (feito, falta a rodada) | Critérios e cargas sem perda na ida: fck de pilares e fundações, CAA e cobrimentos (`Materials`, `Covers`); casos de carga do usuário como casos adicionais do TQS com γf e ψ (`Loads`); FX/FY/MX/MY da pontual; carga por área em região, cobertura e reservatório (aviso da parte fora de laje) | A3, A4, A5, A6 (A8 segue na D-1110) |
 | PB.2 | (feito, falta a rodada) Fundações na ida: sapatas e blocos sobre estacas pelo `FoundationData`; viga alavanca como viga (D-1116, D-1117); sapata corrida e base não retangular avisam | A1, A2 |
-| PB.3 | Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais; «Importar do TQS» usa o arquivo quando existir | B1, B2, B3 |
+| PB.3 | (feito, falta a rodada) Leitura do TQS pela API (`volta.json`, D-1118): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais; «Importar do TQS» usa o arquivo quando existir | B1, B2, B3 |
 | PB.4 | Volta como atualização do edifício original (casar pelos ids gravados na ida; diferenças por comando de domínio) | B7 |
 | PB.5 | Geometria sem simplificação na ida: seção e DFS por trecho (`VariableSection`), abertura em laje, furo em viga, carga em trecho, viga e pilar inclinados | A7, A9–A12 |
 | PB.6 | FIC/PF, PAX e escadas nos dois sentidos | A13, B4–B6 |

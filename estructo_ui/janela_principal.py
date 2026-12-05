@@ -4172,6 +4172,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             ver = menu.addAction("Mostrar no 3D", lambda: self.mostrar_corte_no_3d(alvo, planta))
             ver.setObjectName("mostrarCorte3d")
             ver.setEnabled(len(cortes) == 1)
+        titulos = [d for _p, d in self._titulos_da_selecao()[1]] if e is not None else []
+        if len(titulos) == 1:                        # G.18 (05/12/2026): título replicado em todas as plantas
+            menu.addSeparator()
+            d = titulos[0]
+            if d.grupo_titulo:
+                menu.addAction("Apagar em todos os pavimentos",
+                               self.apagar_titulo_em_todos).setObjectName("apagarTituloEmTodos")
+                menu.addAction("Vincular ao grupo" if d.desvinculado else "Desvincular deste pavimento",
+                               self.desvincular_titulo).setObjectName("desvincularTitulo")
+            else:
+                menu.addAction("Pôr em todos os pavimentos", self.replicar_titulo).setObjectName("replicarTitulo")
         if "Escada" in tipos and len(sel) == 1:     # K.10e (pedido de 13/11/2026 16h42)
             menu.addSeparator()
             menu.addAction("Abrir em 3D", lambda: self.abrir_escada_em_3d(sel[0])).setObjectName("abrirEscada3d")
@@ -5338,6 +5349,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.exportar", lambda: self.emitir_folhas())    # P.7l (DOC-19)
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("desenho.eixos_pilares", self.eixos_pelos_pilares)          # 21/11/2026
+        r.definir_acao("desenho.titulo_automatico", self.titulo_automatico)        # G.16 (05/12/2026)
+        r.definir_acao("desenho.cotar_automaticamente", self.cotar_automaticamente)   # G.17c (05/12/2026)
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
         r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))

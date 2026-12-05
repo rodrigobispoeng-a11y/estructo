@@ -359,9 +359,16 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         ys = {round(e.y, 3) for e in ests}
         malha = len(ests) == len(xs) * len(ys) and {(round(e.x, 3), round(e.y, 3)) for e in ests} == {
             (x, y) for x in xs for y in ys}
+        formato = 0
         if not malha:
+            # PB.2b (rodada PB.2: 3 estacas em triângulo saíram em linha com o formato 0): fora da malha vai o formato
+            # 1 do TQS (triangular/poligonal no LDF, T.1c) com o espaçamento = a menor distância entre eixos
+            # (hipótese D-1117, a conferir na rodada)
+            formato = 1
+            sx = sy = min(math.hypot(q.x - p.x, q.y - p.y) for i, p in enumerate(ests) for q in ests[i + 1:])
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas fora de malha retangular (arranjo "
-                          f"«{b.arranjo or 'livre'}»); o TQS as põe pelo formato A dele; confira as posições (D-1117)")
+                          f"«{b.arranjo or 'livre'}»); vão no formato 1 do TQS com {_cm(sx):g} cm entre eixos; "
+                          "confira as posições (D-1117)")
         face = min(min(e.x - bx0, bx1 - e.x, e.y - by0, by1 - e.y) for e in ests)
         if any(e.inclinacao for e in ests):
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas inclinadas vão verticais (o bloco do TQS não tem "
@@ -388,7 +395,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "dim": [_cm(bx1 - bx0), _cm(by1 - by0)],
                       "altura": _cm(b.altura), "estacas": len(ests), "diametro": _cm(d),
                       "embutimento": _cm(b.embutimento), "espacamento": [_cm(sx), _cm(sy)], "face": _cm(face),
-                      "comprimento": _cm(max(comp)) if comp else 0.0, "arranjo": b.arranjo,
+                      "formato": formato, "comprimento": _cm(max(comp)) if comp else 0.0, "arranjo": b.arranjo,
                       "dfs": _cm(b.desnivel_topo), "fck": b.fck})
     return saida
 
@@ -556,6 +563,11 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
                 c = solidos.contorno_do_pilar(p, lc)
                 pilares.append((_cm(min(q[0] for q in c)), _cm(min(q[1] for q in c)),
                                 _cm(max(q[0] for q in c)), _cm(max(q[1] for q in c))))
+    # furo da laje (fechamento do CT-D4, 05/12/2026): o bloco que cai nele é recortado pela borda, como no pilar
+    for c in laje.furos:
+        if len(c) >= 3:
+            pilares.append((_cm(min(q[0] for q in c)), _cm(min(q[1] for q in c)),
+                            _cm(max(q[0] for q in c)), _cm(max(q[1] for q in c))))
     ln = round(_cm(e) - larg_cm, 4)
     vazios = [{"centro": [round(cx, 4), round(cy, 4)], "dx": round(sl, 4), "dy": round(st, 4)}
               for cx, cy, sl, st in _blocos_trelicada(vao, ang, comp_cm, larg_cm, ln, pilares)]

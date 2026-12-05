@@ -165,7 +165,8 @@ def _bloco(b, est, largura) -> list:
         return [_tabela(["Expressão", "Referência"], [list(x) for x in b.linhas], est,
                         [largura * 0.7, largura * 0.3]), Spacer(1, 6)]
     if isinstance(b, me.Tabela):
-        return [_tabela(b.colunas, b.linhas, est, total=b.total), Spacer(1, 6)]
+        larguras = [largura * x for x in b.larguras] if getattr(b, "larguras", None) else None
+        return [_tabela(b.colunas, b.linhas, est, larguras, total=b.total), Spacer(1, 6)]
     if isinstance(b, me.Verificacao):
         return [_verificacoes([b], est, largura), Spacer(1, 6)]
     if isinstance(b, me.Figura):
@@ -679,7 +680,9 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
                                "destes elementos é o do TQS, sem dimensionamento nem verificação do Estructo; a "
                                "responsabilidade pela armadura é do projetista.", est["corpo"]))
     corpo += [PageBreak(), h1(ANEXO_AUDITORIA)]
-    for j, sec in enumerate(mm.auditoria_do_memorial(getattr(edificio, "processamento", None), memorias), 1):
+    from estructo.conferencia import secoes_do_memorial as conferencia_do_projeto    # FR.1 (D-1060)
+    for j, sec in enumerate(mm.auditoria_do_memorial(getattr(edificio, "processamento", None), memorias)
+                            + conferencia_do_projeto(projeto, edificio), 1):
         corpo.append(Paragraph(f"A.{j} {_e(sec.titulo)}", est["h2"]))
         for b in sec.blocos:
             corpo += _bloco(b, est, largura)

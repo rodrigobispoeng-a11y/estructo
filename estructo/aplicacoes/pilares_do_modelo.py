@@ -417,20 +417,25 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
     return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
 
 
-def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
+def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True) -> tuple:
     """(snapshot, resultados dos casos, combinações, avisos): o pórtico do edifício com as cargas (`analitico.portico`
     e `cargas`, com a transferência das grelhas quando ela monta), os casos resolvidos e as combinações dos critérios.
-    É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026)."""
+    É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026).
+    `extras=False` (IU.F10, 05/12/2026): sem o pórtico enrijecido (D-996) e sem o VTN (D-1054), que só o
+    dimensionamento usa; os quatro valores da tupla são os mesmos."""
     from estructo.analitico import cargas, portico, transferencia
     from estructo.analitico import combinacoes as cm
     avisos = []
     snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
     if snap.erros:
         raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    falha = None
     try:
         snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
     except Exception as erro:              # grelha que não transfere: segue o pórtico com as cargas diretas, avisado
-        avisos.append(f"{quem} sem a transferência das grelhas ({str(erro)[:120]})")
+        falha = str(erro)
+        avisos.append(f"{quem} sem a transferência das grelhas ({falha[:120]})")
+    transferido = (snap, falha)
     from estructo.analitico import vento
     snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
     avisos += av_h
@@ -439,17 +444,22 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio),
                                 pares_que_somam=cm.pares_do_projeto(projeto, edificio))     # D-469; D-376: tipo e ψ do caso do usuário
     saida = PorticoResolvido((snap, resultados, combs, avisos + list(av)))
-    saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
-    saida.vtn = _vtn(snap, resultados)
+    saida.transferido = transferido
+    if extras:            # IU.F10: o visualizador de esforços não usa os dois (VTN: 6,7 s no edifício-modelo)
+        saida.enrijecido = _enrijecido(projeto, edificio, snap, resultados)
+        saida.vtn = _vtn(snap, resultados)
     return saida
 
 
 class PorticoResolvido(tuple):
     """(snapshot, resultados, combinações, avisos), como antes, e `enrijecido`: (snapshot, resultados) do pórtico com
     as vigas de transição enrijecidas (D-996) ou None; `vtn`: (snapshot, resultados) do pórtico com a área dos pilares
-    × MULAXI nas verticais (D-1054) ou None."""
+    × MULAXI nas verticais (D-1054) ou None; `transferido` (IU.F13): (snapshot carregado e com a transferência das
+    grelhas, antes das ações horizontais; texto do erro da transferência ou None), o ponto de partida da estabilidade
+    global."""
     enrijecido = None
     vtn = None
+    transferido = None
 
 
 def _vtn(snap, resultados):

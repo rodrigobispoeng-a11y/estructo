@@ -23,7 +23,8 @@ Elementos finitos (3.6.5): quadrilátero bilinear de estado plano de tensões co
 3.12 nas direções principais (módulos secantes E1, E3) e rotação para os eixos globais; barras como elementos de treliça
 embutidos (deformação da barra pela interpolação do deslocamento do concreto). Solução: controle de carga com Newton
 (rigidez secante no concreto, tangente na armadura) e busca linear; a carga última é a maior carga com equilíbrio
-(divergência = colapso, 3.6.7).
+(divergência = colapso, 3.6.7) que não passa dos critérios de parada do livro (3.6.7: deformação do concreto de 5 % na
+compressão e 7 % na tração, armadura em ft na fissura; D-711).
 """
 from __future__ import annotations
 
@@ -353,6 +354,17 @@ class Resultado:
     curva: list = field(default_factory=list)   # controle por deslocamento: (fator, reação em kN)
     reacao_max: float = 0.0                       # kN, pico da reação no controle por deslocamento
 
+    @property
+    def parou_por_criterio(self) -> bool:
+        """O cálculo terminou num critério de parada do livro (3.6.7, D-711)."""
+        return self.motivo.startswith("critério de parada")
+
+    def colapso(self, queda: float = 0.95) -> bool:
+        """Fim por colapso, não por falha de convergência: a reação caiu abaixo de `queda` × pico depois dele ou um
+        critério de parada do livro (3.6.7) foi atingido."""
+        pico = self.reacao_max or max((r for _, r in self.curva), default=0.0)
+        return self.parou_por_criterio or (bool(self.curva) and self.curva[-1][1] < queda * pico)
+
 
 def _montar(m: Modelo):
     ny1 = len(m.ys)
@@ -549,7 +561,7 @@ def _montar_3d(m: Modelo3D):
 def _concreto_vet_3d(eps: np.ndarray, c: Concreto, Ec: float):
     """3D da lei do 2D (`_concreto_vet`): direções principais de ε (fissuras rotacionais); a tração principal não
     resiste (σ = 0); cada compressão principal pela parábola-retângulo com o kc2 da maior tração principal ε1 (Fig.
-    3.1e; o livro só traz o 2D, a extensão ao 3D é a hipótese desta fatia, D-711); matriz secante nas direções
+    3.1e; o livro só traz o 2D: a extensão ao 3D é a da D-711, decidida em 05/12/2026 contra 27 ensaios de blocos); matriz secante nas direções
     principais (módulos σi/εi e (σi − σj)/(2(εi − εj))) girada para x, y, z, com o piso RIGIDEZ_MIN·Ec."""
     n = len(eps)
     E = np.empty((n, 3, 3))
@@ -675,12 +687,30 @@ def _tensao_barras_vet(eps, aco: Aco, fct: float, Ec: float, phi, rho, tcm):
 
 
 QUEDA_PASSOS = 4
+# critérios de parada do livro (3.6.7, padrão do IDEA StatiCa Detail): deformação principal do concreto de 5 % na
+# compressão e 7 % na tração (nos pontos de Gauss) e tensão da armadura na fissura igual a ft (com o γ, 3.5.1)
+EPS_PARADA_COMPRESSAO = 0.05
+EPS_PARADA_TRACAO = 0.07
+
+
+def _principais(eps: np.ndarray) -> np.ndarray:
+    """Deformações principais (crescentes) dos pontos de Gauss: 2D (εx, εy, γxy) ou 3D (Voigt, γ de engenharia)."""
+    if eps.shape[1] == 3:
+        cm = (eps[:, 0] + eps[:, 1]) / 2
+        r = np.hypot((eps[:, 0] - eps[:, 1]) / 2, eps[:, 2] / 2)
+        return np.stack([cm - r, cm + r], axis=1)
+    E = np.empty((len(eps), 3, 3))
+    E[:, 0, 0], E[:, 1, 1], E[:, 2, 2] = eps[:, 0], eps[:, 1], eps[:, 2]
+    E[:, 1, 2] = E[:, 2, 1] = eps[:, 3] / 2
+    E[:, 0, 2] = E[:, 2, 0] = eps[:, 4] / 2
+    E[:, 0, 1] = E[:, 1, 0] = eps[:, 5] / 2
+    return np.linalg.eigvalsh(E)
 
 
 def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100, fator_max: float = 10.0,
              precisao: float = 0.002, deslocamento: dict[int, float] | None = None,
              carga_generalizada: np.ndarray | None = None, desloc_ref: float = 0.0002,
-             placas_rigidas: list | None = None) -> Resultado:
+             placas_rigidas: list | None = None, parada: bool = True) -> Resultado:
     """Fator de carga último por controle de carga (3.6.7): sobe o fator em passos; um passo que não equilibra é
     dividido ao meio; para quando o passo fica menor que `precisao` (relativo ao último fator equilibrado). Cada passo
     é resolvido pelo método de Newton com a rigidez secante (3.6.5).
@@ -699,7 +729,11 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     satisfeito); a reação é P (kN, a carga total); para com a reação abaixo de 97 % do pico por QUEDA_PASSOS passos
     seguidos descendo (o ramo descendente com a placa carregada por força é suave). `placas_rigidas` (lista de (gl
     em z, coeficientes (1, x − xp, y − yp) por gl)): cada placa se move como plano rígido (3 incógnitas), e a carga
-    dela entra pelas resultantes (Tᵀ·f: N e momentos)."""
+    dela entra pelas resultantes (Tᵀ·f: N e momentos).
+
+    D-711 (05/12/2026): com `parada` (padrão), os critérios de parada do livro (3.6.7): o passo que leva um ponto de
+    Gauss além de EPS_PARADA_COMPRESSAO ou EPS_PARADA_TRACAO, ou uma barra à tensão ftd na fissura, é descartado e
+    dividido ao meio (bisseção) até a precisão; a carga última é a do último passo aceito."""
     if carga_generalizada is not None and deslocamento:
         raise ValueError("use deslocamento imposto ou carga generalizada, não os dois")
     elems, segs = _montar(m) if m.ndim == 2 else _montar_3d(m)
@@ -814,6 +848,20 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         K = Kpl + csr_matrix((dados, cc_, indptr), shape=(ndof, ndof))
         return K, fint, kmin
 
+    def violacao(u) -> str:
+        """Critério de parada do livro (3.6.7) violado no estado u ('' se nenhum)."""
+        if len(Bc):
+            ev = _principais(np.einsum("nij,nj->ni", Bc, u[glc]))
+            if ev[:, -1].max() > EPS_PARADA_TRACAO:
+                return f"deformação de tração do concreto acima de {EPS_PARADA_TRACAO:.0%}"
+            if -ev[:, 0].min() > EPS_PARADA_COMPRESSAO:
+                return f"deformação de compressão do concreto acima de {EPS_PARADA_COMPRESSAO:.0%}"
+        if len(bb):
+            sb = _tensao_barras_vet(np.einsum("nj,nj->n", bb, u[glb]), aco, fct, Ec, phib, rhob, tcmb)
+            if np.abs(sb).max() >= aco.ftd * (1.0 - 1e-9):
+                return "armadura na resistência ft na fissura"
+        return ""
+
     def equilibrar(lam, u0):
         """Newton com a rigidez secante e busca linear por bisseção do passo (o resíduo tem de cair a cada
         iteração); sem queda depois de 8 bisseções, não há equilíbrio nesta carga."""
@@ -901,6 +949,7 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
     kfin = 1.0
     pico, u_pico, lam_pico = 0.0, u, 0.0
     abaixo = 0                                          # passos seguidos abaixo de 85 % do pico
+    motivo_parada = ""
     while dlam > precisao * max(lam, dlam) and lam < fator_max - 1e-12:
         if gen:
             tent, Pt, kmin = equilibrar_gen(min(lam + dlam, fator_max), u, P)
@@ -909,6 +958,12 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         if tent is None:
             dlam /= 2
             continue
+        if parada:
+            v = violacao(tent)
+            if v:
+                motivo_parada = v
+                dlam /= 2
+                continue
         lam = min(lam + dlam, fator_max)
         u, kfin = tent, kmin
         hist.append(lam)
@@ -943,4 +998,6 @@ def calcular(m: Modelo, passos: int = 20, tol: float = 1e-4, max_iter: int = 100
         motivo = ("pico da reação" if abaixo >= QUEDA_PASSOS else
                   motivo or "passo menor que a precisão sem queda da reação (falha de convergência)")
         lam = lam_pico
+    if motivo_parada and abaixo < QUEDA_PASSOS and lam < fator_max - 1e-12:
+        motivo = f"critério de parada (3.6.7): {motivo_parada}"
     return Resultado(lam, u, hist, sig_b, kfin, motivo, curva, pico)

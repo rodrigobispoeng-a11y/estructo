@@ -194,6 +194,18 @@ class LancamentoDesenhosMixin:
         cota += self.desnivel_no_ponto(d.pontos[0]) if d.pontos else 0.0
         return f"{'+' if cota >= -5e-4 else ''}{self._formatar(cota)}".replace("+-", "-")
 
+    def texto_exibido(self, d) -> str:
+        """G.18 (05/12/2026): os campos do texto ({pavimento}, {PAVIMENTO}, {nivel}, {escala}) com os dados desta
+        planta; o título replicado em todas as plantas diz o nome e o nível de cada uma."""
+        if "{" not in (d.texto or ""):
+            return d.texto
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio \
+            else None
+        if pav is None:
+            return d.texto
+        from estructo.modelo.titulos_planta import resolver_campos
+        return resolver_campos(d.texto, pav, self.denominador())
+
     def _desenhar_desenhos(self) -> None:
         self.itens_desenho: dict[str, list] = {}
         self.itens_referencia_bloqueada: dict[str, list] = {}       # P.17g: referência externa sem seleção

@@ -162,7 +162,9 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 
 
 # J.14b: chaves das cores da planta → (objeto, parte) do esquema de plotagem
-FOLGA_TITULO_VIGA = 1.0   # unidades de anotação entre a face da viga e a linha de base do título
+# unidades de anotação entre a face da viga e a linha de base do título e da dimensão (05/12/2026, Eng. Rodrigo:
+# «aumente um pouco a distância», era 1,0)
+FOLGA_TITULO_VIGA = 2.0
 FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
 ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
 ALFA_BRILHO_TITULO = 150  # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto

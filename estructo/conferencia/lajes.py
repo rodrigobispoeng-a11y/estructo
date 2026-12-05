@@ -1,0 +1,207 @@
+"""FR.1b: conferência das lajes (checklist de desenho de lajes, procedimento França 9501, D-1060). Sem Qt.
+
+Lê o modelo e as plantas de armadura das lajes já geradas (documentos de aplicação «laje», `aplicacoes.laje_desenho`,
+uma planta positiva e uma negativa por pavimento). Nenhum cálculo novo. Itens:
+
+- FR-LAJ-01 toda laje do pavimento detalhado está nas plantas positiva e negativa;
+- FR-LAJ-02 laje maciça com positivo nas duas direções (a armadura secundária da laje armada numa direção também é
+  obrigatória: NBR 6118:2023, 20.1 e tabela 19.1);
+- FR-LAJ-03 barras até 12 m, o comprimento comercial (submúltiplo de 12 m, D-441); acima, a emenda tem de estar prevista;
+- FR-LAJ-04 negativo sobre cada viga comum a duas lajes maciças contínuas (as do `lajes.painel`, lado inteiro);
+- FR-LAJ-05 a FR-LAJ-10: itens que o programa ainda não confere (NÃO VERIFICÁVEL, conferir à mão).
+
+Pavimento com a armação importada do TQS (`Pavimento.armadura_lajes_tqs`) fica de fora: o detalhe é o do TQS.
+"""
+from __future__ import annotations
+
+from itertools import pairwise
+
+from estructo.conferencia import NAO_VERIFICAVEL, ItemConferencia, Ocorrencia, item
+
+INFERIOR, SUPERIOR = "inferior", "superior"        # `lajes.dimensionamento.INFERIOR/SUPERIOR`
+COMPRIMENTO_COMERCIAL_CM = 1200                    # barra de 12 m (D-441, submúltiplo de 12 m)
+TOL = 1e-3                                         # m
+SEM_PLANTA = "nenhuma planta de armadura de laje gerada; detalhe as lajes e confira de novo"
+MANUAL = "ainda não conferido pelo programa; conferir à mão"
+
+
+def plantas_de_lajes(edificio) -> dict[str, dict[str, object]]:
+    """{id do pavimento: {"inferior": documento, "superior": documento}} das plantas de armadura de laje."""
+    saida: dict[str, dict[str, object]] = {}
+    for doc in edificio.documentos:
+        app = doc.aplicacao or {}
+        if app.get("tipo") != "laje" or app.get("face") not in (INFERIOR, SUPERIOR):
+            continue
+        saida.setdefault(doc.pavimento_id or "", {}).setdefault(app["face"], doc)
+    return saida
+
+
+def _lajes_do_doc(doc) -> dict[str, dict]:
+    return {str(x.get("id")): x for x in (doc.aplicacao or {}).get("lajes_3d") or [] if x.get("id")}
+
+
+def _ferros(doc) -> list:
+    from estructo.desenho import ferro_desenho as fd
+    return [o.ferro for o in doc.objetos if getattr(o, "ferro", None) is not None and not fd.e_estribo(o.ferro)]
+
+
+def _trecho_maior(f):
+    pts = [tuple(p) for p in f.pontos]
+    if len(pts) < 2:
+        return None
+    return max(pairwise(pts), key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1]))
+
+
+def _direcao(f) -> str | None:
+    t = _trecho_maior(f)
+    if t is None:
+        return None
+    (x0, y0), (x1, y1) = t
+    return "x" if abs(x1 - x0) >= abs(y1 - y0) else "y"
+
+
+def _dentro(f, r: dict) -> bool:
+    """O meio do trecho reto mais longo da barra dentro do retângulo da laje (eixos das vigas)."""
+    t = _trecho_maior(f)
+    if t is None:
+        return False
+    mx, my = (t[0][0] + t[1][0]) / 2, (t[0][1] + t[1][1]) / 2
+    return r["x0"] - TOL < mx < r["x1"] + TOL and r["y0"] - TOL < my < r["y1"] + TOL
+
+
+def _cruza(f, eixo: str, valor: float, a: float, b: float) -> bool:
+    """A barra atravessa a linha `eixo` = `valor` (a viga comum) em algum ponto entre `a` e `b` ao longo dela: um
+    trecho do eixo da barra com uma ponta de cada lado e a faixa de distribuição (ou a própria barra) dentro do trecho."""
+    k, j = (0, 1) if eixo == "x" else (1, 0)
+    pts = [tuple(p) for p in f.pontos]
+    cruza = any((p[k] - valor) * (q[k] - valor) < 0 for p, q in pairwise(pts))
+    if not cruza:
+        return False
+    if f.faixa and len(f.faixa) >= 2:
+        lo, hi = sorted((float(f.faixa[0][j]), float(f.faixa[1][j])))
+    else:
+        lo = hi = pts[0][j]
+    return hi > a + TOL and lo < b - TOL
+
+
+def _cm(v: float) -> str:
+    return f"{v * 100.0:.0f}"
+
+
+def conferir(projeto, edificio) -> list[ItemConferencia]:
+    del projeto
+    from estructo.desenho import ferro_desenho as fd
+    plantas = plantas_de_lajes(edificio)
+    pavs = [p for p in sorted(edificio.pavimentos, key=lambda p: p.cota) if p.lajes and not p.armadura_lajes_tqs]
+    detalhados = [p for p in pavs if p.id in plantas]
+    itens: list[ItemConferencia] = []
+
+    def _oc(laje, pav, mensagem):
+        xs = [float(q[0]) for q in laje.contorno] or [0.0]
+        ys = [float(q[1]) for q in laje.contorno] or [0.0]
+        return Ocorrencia(laje.id, f"{laje.nome} ({pav.nome})", mensagem, pav.id,
+                          ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
+
+    # FR-LAJ-01 ------------------------------------------------------------------------------------------------------
+    d01 = "Toda laje do pavimento detalhado nas plantas positiva e negativa"
+    if not detalhados:
+        itens.append(ItemConferencia("FR-LAJ-01", d01, NAO_VERIFICAVEL, SEM_PLANTA if pavs else "edifício sem lajes"))
+    else:
+        oc, n = [], 0
+        for pav in detalhados:
+            faces = plantas[pav.id]
+            nas = {face: set(_lajes_do_doc(doc)) for face, doc in faces.items()}
+            for laje in pav.lajes:
+                n += 1
+                falta = [rot for face, rot in ((INFERIOR, "positiva"), (SUPERIOR, "negativa"))
+                         if laje.id not in nas.get(face, set())]
+                if falta:
+                    oc.append(_oc(laje, pav, "laje sem armadura " + " e ".join(falta) + " na planta do pavimento"))
+        itens.append(item("FR-LAJ-01", d01, oc, f"{n} lajes em {len(detalhados)} pavimentos"))
+
+    # FR-LAJ-02 ------------------------------------------------------------------------------------------------------
+    d02 = "Laje maciça com armadura positiva nas duas direções"
+    if not detalhados:
+        itens.append(ItemConferencia("FR-LAJ-02", d02, NAO_VERIFICAVEL, SEM_PLANTA))
+    else:
+        oc, n = [], 0
+        lajes = {la.id: la for pav in detalhados for la in pav.lajes}
+        for pav in detalhados:
+            doc = plantas[pav.id].get(INFERIOR)
+            if doc is None:
+                continue
+            ferros = _ferros(doc)
+            for lid, r in _lajes_do_doc(doc).items():
+                if r.get("tipo") != "maciça" or lid not in lajes:
+                    continue
+                n += 1
+                dirs = {_direcao(f) for f in ferros if _dentro(f, r)}
+                falta = [d for d in ("x", "y") if d not in dirs]
+                if falta:
+                    oc.append(_oc(lajes[lid], pav, "positivo sem barras na direção " + " e ".join(falta)))
+        itens.append(item("FR-LAJ-02", d02, oc, f"{n} lajes maciças com positivo em x e em y" if n
+                          else "nenhuma laje maciça detalhada"))
+
+    # FR-LAJ-03 ------------------------------------------------------------------------------------------------------
+    d03 = "Barras de laje até 12 m (comprimento comercial)"
+    if not detalhados:
+        itens.append(ItemConferencia("FR-LAJ-03", d03, NAO_VERIFICAVEL, SEM_PLANTA))
+    else:
+        oc = []
+        for pav in detalhados:
+            for face, doc in sorted(plantas[pav.id].items()):
+                for f in _ferros(doc):
+                    c = fd.comprimento_cm(f)
+                    if c > COMPRIMENTO_COMERCIAL_CM:
+                        oc.append(Ocorrencia(None, f"N{f.marca} ({doc.nome})",
+                                             f"barra de {c} cm, acima de {COMPRIMENTO_COMERCIAL_CM} cm: prever a emenda",
+                                             pav.id, tuple(_trecho_maior(f)[0]) if _trecho_maior(f) else None))
+        itens.append(item("FR-LAJ-03", d03, oc, "nenhuma barra acima de 12 m"))
+
+    # FR-LAJ-04 ------------------------------------------------------------------------------------------------------
+    d04 = "Negativo sobre toda viga comum a duas lajes maciças contínuas"
+    if not detalhados:
+        itens.append(ItemConferencia("FR-LAJ-04", d04, NAO_VERIFICAVEL, SEM_PLANTA))
+    else:
+        from estructo.lajes import painel as pn
+        oc, n = [], 0
+        for pav in detalhados:
+            doc_neg = plantas[pav.id].get(SUPERIOR)
+            if doc_neg is None:
+                continue
+            nas = _lajes_do_doc(doc_neg)
+            ferros = _ferros(doc_neg)
+            vistos = set()
+            for laje in pav.lajes:
+                if laje.id not in nas or nas[laje.id].get("tipo") != "maciça":
+                    continue
+                try:
+                    p = pn.painel(edificio, pav, laje, lambda _v: 0.0)
+                except (pn.ErroPainel, ValueError):
+                    continue
+                for lado, ap in p.apoios.items():
+                    par = frozenset((laje.id, ap.vizinha_id))
+                    if not ap.vizinha_id or ap.vizinha_id not in nas or par in vistos:
+                        continue
+                    if nas[ap.vizinha_id].get("tipo") != "maciça":
+                        continue
+                    vistos.add(par)
+                    n += 1
+                    eixo = "x" if lado in ("x0", "x1") else "y"
+                    valor = getattr(p, lado)
+                    a, b = (p.y0, p.y1) if eixo == "x" else (p.x0, p.x1)
+                    if not any(_cruza(f, eixo, valor, a, b) for f in ferros):
+                        oc.append(_oc(laje, pav, f"sem negativo sobre a {ap.viga} (continuidade com {ap.vizinha})"))
+        itens.append(item("FR-LAJ-04", d04, oc, f"{n} continuidades com negativo" if n
+                          else "nenhuma continuidade entre lajes maciças detalhadas"))
+
+    # FR-LAJ-05 a 10 -----------------------------------------------------------------------------------------------
+    for codigo, descricao in (
+            ("FR-LAJ-05", "Bitola e espaçamento adotados iguais ou maiores que os calculados"),
+            ("FR-LAJ-06", "Borda livre com dobra dupla, gaiola ou positivo e negativo com patas"),
+            ("FR-LAJ-07", "Negativo interrompido em furo grande e reforço nos cantos com ângulo maior que 90°"),
+            ("FR-LAJ-08", "Momento volvente junto a cortina ou pilar rígido"),
+            ("FR-LAJ-09", "Poço do elevador e casa de máquinas com malha superior e inferior"),
+            ("FR-LAJ-10", "Espaçadores e taxa de armadura coerente com o quantitativo preliminar")):
+        itens.append(ItemConferencia(codigo, descricao, NAO_VERIFICAVEL, MANUAL))
+    return itens

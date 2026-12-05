@@ -1369,6 +1369,19 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
     return res.diferenca
 
 
+@registrar("manter_armadura_tqs", MODELAGEM,
+           "T.9: confirma que a armadura importada do TQS dos detalhes vale na fôrma nova (a fôrma mudou depois da "
+           "importação): grava a fôrma de agora e tira a marca de desatualizado; o próximo detalhar_elementos põe a "
+           "armadura do TQS na fôrma nova. As plantas de armação de lajes só se confirmam na tela.", desfaz=True)
+def manter_armadura_tqs(edificio, documento_ids: list[str]):
+    from estructo.modelo.comandos import ComandoRecusado
+    from estructo.tqs import forma_importada as fi
+    dif, lajes = fi.confirmar(edificio, list(documento_ids or []))
+    if lajes:
+        raise ComandoRecusado("armação de lajes do TQS: confirme a fôrma nova na tela (Detalhar elementos)")
+    return dif
+
+
 # --- M.4b: emitir folhas (D-872) ----------------------------------------------------------------------------------
 def emitir_sem_tela(projeto, edificio, folha_ids, formatos, pasta):
     """Sem tela (processo stdio): emite numa pasta nova ou vazia (nunca grava por cima de arquivo), sem as folhas de

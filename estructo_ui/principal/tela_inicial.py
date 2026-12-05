@@ -679,16 +679,21 @@ class TelaInicialMixin:
                 "(confira o detalhe). Não: o detalhe fica como está, marcado ⚠; no editor, «Liberar armadura do TQS» "
                 "volta o elemento ao cálculo do Estructo."):
             return False
-        return self.confirmar_forma_tqs(edificio, list(res.forma_tqs_alterada))
+        existentes = {d.id for d in edificio.documentos}
+        return self.confirmar_forma_tqs(edificio, [i for i in res.forma_tqs_alterada if i in existentes]
+                                        + list(res.pendentes_tqs))
 
     def confirmar_forma_tqs(self, edificio, documento_ids) -> bool:
         """T.9: grava a fôrma de agora como a da armadura do TQS dos detalhes (`tqs.forma_importada.confirmar`): os
         elementos pelo comando de domínio, as lajes do pavimento com desfazer, como o «Liberar armadura do TQS»."""
         from estructo.tqs import forma_importada as fi
         dif, lajes = fi.confirmar(edificio, documento_ids)
-        if not dif.vazia and not self._executar_dominio(dif):
-            return False
-        if lajes:
+        if dif.vazia and not lajes:
+            return True
+        self.pilha_desfazer.beginMacro("Manter a armadura do TQS na fôrma nova")      # um Ctrl+Z desfaz tudo
+        try:
+            if not dif.vazia and not self._executar_dominio(dif):
+                return False
             from estructo_ui.desfazer import AlterarValor
             for pav, valor in lajes:
                 def escrever(v, pav=pav):
@@ -696,6 +701,8 @@ class TelaInicialMixin:
                 self.pilha_desfazer.push(AlterarValor(f"Manter a armadura do TQS na fôrma nova ({pav.nome})",
                                                       f"lajes_tqs:{pav.id}", lambda pav=pav: dict(pav.armadura_lajes_tqs),
                                                       escrever, valor))
+        finally:
+            self.pilha_desfazer.endMacro()
         return True
 
     def _edificio_do_documento(self, documento_id: str):
@@ -759,6 +766,13 @@ class TelaInicialMixin:
         if e is None:
             return False
         doc = next(d for d in e.documentos if d.id == documento_id)
+        from estructo.tqs.forma_importada import forma_mudou
+        if forma_mudou(e, doc):                 # T.9 (R15): a armadura do TQS só vai para a fôrma nova confirmada
+            if not self.confirmar_detalhar(
+                    f"A fôrma de {doc.nome} mudou depois da importação do TQS. Manter a armadura do TQS na fôrma nova "
+                    "e refazer o detalhe com ela? Não: nada muda; «Liberar armadura do TQS» volta ao cálculo do "
+                    "Estructo.") or not self.confirmar_forma_tqs(e, [doc.id]):
+                return False
         from estructo_ui.janelas import em_segundo_plano
         try:      # a grelha do pavimento leva segundos: fora da linha da interface (revisão do editor, 27/11/2026)
             dif = em_segundo_plano.executar(lambda: dtl.refazer_pelo_calculo(self.projeto, e, documento_id),

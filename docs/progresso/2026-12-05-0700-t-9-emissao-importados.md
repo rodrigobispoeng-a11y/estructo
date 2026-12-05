@@ -18,7 +18,13 @@
 - Puxar por pavimento, montagem automática, lista de emissão e revisões: o detalhe importado já é um documento do
   edifício como o nativo; os testes passam o caminho inteiro (puxar, relação, emitir com revisão).
 
-**Testes:** `tests/test_tqs_emissao_t9.py` (15), oráculos à mão (1 mm marca, 0,01 mm e campos fora da fôrma não
+**Revisão independente (revisor):** reprovada na 1ª rodada (detalhe novo e «Refazer pelo cálculo» punham a armadura do
+TQS na fôrma nova sem confirmação; grupo de iguais só conferia o primeiro; furos, nível auxiliar, pilares da laje e
+cobrimento fora da fôrma; nome da abertura marcava; confirmação das lajes em dois desfazer; sem comando da IA; legenda
+sem a marca com «só resumo»). Tudo corrigido: detalhe novo fica pendente, refazer recusa, comando
+`manter_armadura_tqs`, macro de desfazer, D-1015 atualizada.
+
+**Testes:** `tests/test_tqs_emissao_t9.py` (21), oráculos à mão (1 mm marca, 0,01 mm e campos fora da fôrma não
 marcam; o desenho do detalhe marcado é o de antes). Conferência no Guilherme-Anna (backup da nuvem, só leitura): 47
 elementos importados com a fôrma gravada, 27 detalhes de fundação e pilares, nenhum marcado depois de detalhar, salvar
 e abrir.

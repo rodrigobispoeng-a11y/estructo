@@ -54,8 +54,13 @@ def test_assinatura_so_da_forma():
     proj, e, b1, doc = _caso()
     assert b1.armadura_tqs[fi.CHAVE] == fi.assinatura("bloco", b1, e.pavimentos[0], e)
     assert not fi.forma_mudou(e, doc)
-    # oráculo: fck, cobrimento e a armadura não são da fôrma; 0,01 mm some no arredondamento a 0,1 mm
-    cm.aplicar(e, cm.alterar(e, b1.id, fck=40.0, cobrimento=0.05, altura=b1.altura + 1e-5))
+    # oráculo: fck e o nome não são da fôrma; 0,01 mm some no arredondamento a 0,1 mm
+    cm.aplicar(e, cm.alterar(e, b1.id, fck=40.0, altura=b1.altura + 1e-5))
+    assert not fi.forma_mudou(e, doc)
+    # o cobrimento não é fôrma, mas a armadura do TQS foi desenhada com o dela (D-1015): marca
+    cm.aplicar(e, cm.alterar(e, b1.id, cobrimento=0.05))
+    assert fi.forma_mudou(e, doc)
+    cm.aplicar(e, cm.alterar(e, b1.id, cobrimento=None))
     assert not fi.forma_mudou(e, doc)
     # 1 mm na altura muda a fôrma; voltar à altura da importação tira a marca
     altura = b1.altura
@@ -234,3 +239,96 @@ def test_assinatura_sobrevive_a_salvar_e_abrir(tmp_path):
     e2 = arquivo.abrir(caminho).edificios[0]
     doc2 = next(d for d in e2.documentos if d.nome == "B1")
     assert fi.e_importado(e2, doc2) and not fi.forma_mudou(e2, doc2)
+
+
+def test_detalhe_novo_com_forma_alterada_fica_pendente():
+    """O detalhe que ainda não existe (apagado, ou grupo de iguais que se dividiu) não nasce com a armadura do TQS na
+    fôrma nova: fica pendente até a confirmação, que o cria."""
+    proj, e, b1, doc = _caso()
+    cm.aplicar(e, cm.Diferenca("apagar", e.id, apagados=(cm.Entrada(doc.id, "DocumentoDesenho", "",
+                                                                     e.documentos.index(doc), doc),)))
+    cm.aplicar(e, cm.alterar(e, b1.id, altura=b1.altura + 0.10))
+    r = dtl.detalhar(proj, e, ("blocos",))
+    assert "B1" not in r.novos and [d.nome for d in r.pendentes_tqs] == ["B1"]
+    assert not any(x.objeto.nome == "B1" for x in r.diferenca.criados)
+    dif, _ = fi.confirmar(e, list(r.pendentes_tqs))
+    cm.aplicar(e, dif)
+    r = dtl.detalhar(proj, e, ("blocos",))
+    assert "B1" in r.novos and r.pendentes_tqs == []
+
+
+def test_refazer_pelo_calculo_recusa_sem_confirmar():
+    proj, e, b1, doc = _caso()
+    cm.aplicar(e, cm.alterar(e, b1.id, altura=b1.altura + 0.10))
+    with pytest.raises(cm.ComandoRecusado, match="fôrma mudou"):
+        dtl.refazer_pelo_calculo(proj, e, doc.id)
+    cm.aplicar(e, fi.confirmar(e, [doc.id])[0])
+    dif = dtl.refazer_pelo_calculo(proj, e, doc.id)
+    assert dif.alterados and not dif.alterados[0].depois.desatualizado
+
+
+def test_grupo_de_iguais_confere_todos():
+    """No detalhe «B1=B4» a fôrma do B4 também conta (não só a do primeiro do nome)."""
+    proj, e, b1, doc = _caso()
+    pav = e.pavimentos[0]
+    b4 = next(b for b in pav.blocos if b.nome == "B4")
+    b4.armadura_tqs = copy.deepcopy(DADOS)
+    fi.registrar(e)
+    doc.nome = "B1=B4"
+    assert not fi.forma_mudou(e, doc)
+    cm.aplicar(e, cm.alterar(e, b4.id, altura=b4.altura + 0.10))
+    assert fi.forma_mudou(e, doc)
+    cm.aplicar(e, fi.confirmar(e, [doc.id])[0])
+    assert not fi.forma_mudou(e, doc)
+
+
+def test_furo_e_nivel_auxiliar_da_viga():
+    from estructo.modelo import Edificio, NivelAuxiliar, Pavimento
+    from estructo.modelo.elementos import FuroViga, Viga
+    pav = Pavimento("Tipo", cota=3.0, niveis_auxiliares=[NivelAuxiliar(1, 1.5)])
+    v = Viga("V1", pontos=[(0.0, 0.0), (4.0, 0.0)], nivel_auxiliar=1, armadura_tqs={"origem": "TQS"})
+    pav.vigas.append(v)
+    e = Edificio("E", pavimentos=[pav])
+    fi.registrar(e)
+    ref = v.armadura_tqs[fi.CHAVE]
+    pav.furos_viga.append(FuroViga("F1", viga_id=v.id, posicao=2.0))
+    assert fi.assinatura("viga", v, pav, e) != ref
+    pav.furos_viga.clear()
+    assert fi.assinatura("viga", v, pav, e) == ref
+    pav.niveis_auxiliares[0].desnivel = 1.4
+    assert fi.assinatura("viga", v, pav, e) != ref
+
+
+def test_pilares_e_aberturas_nas_lajes():
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Abertura, LancePilar, Pilar
+    pav = Pavimento("Tipo", cota=3.0)
+    p1 = Pilar("P1", lances=[LancePilar(pav.id, 0.20, 0.40)])
+    pav.aberturas.append(Abertura("A1", contorno=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]))
+    pav.armadura_lajes_tqs = {"superior": {"origem": "TQS"}}
+    e = Edificio("E", pavimentos=[pav], pilares=[p1])
+    fi.registrar(e)
+    ref = pav.armadura_lajes_tqs["superior"][fi.CHAVE]
+    pav.aberturas[0].nome = "SHAFT"                        # o nome da abertura não é fôrma
+    assert fi.assinatura("laje", pav, pav, e) == ref
+    p1.lances[0].b = 0.30                                  # o pilar da laje lisa: negativos e punção mudam
+    assert fi.assinatura("laje", pav, pav, e) != ref
+
+
+def test_mcp_manter_armadura_tqs():
+    from estructo.aplicacao import catalogo as cat
+    proj, e, b1, doc = _caso()
+    cm.aplicar(e, cm.alterar(e, b1.id, altura=b1.altura + 0.10))
+    cm.aplicar(e, dtl.detalhar(proj, e, ("blocos",)).diferenca)
+    assert doc.desatualizado
+    cm.aplicar(e, cat.CATALOGO["manter_armadura_tqs"].funcao(e, [doc.id]))
+    assert not doc.desatualizado and not fi.forma_mudou(e, doc)
+
+
+def test_puxar_por_pavimento_e_sem_relacao_sem_legenda():
+    from estructo.modelo.pranchas import CriteriosPranchas
+    proj, e, b1, doc = _caso()
+    assert doc.id in [d.documento_id for d in ad.detalhes_para_puxar(e, pasta="fundacoes")]
+    f = _na_folha(e, doc)
+    c = CriteriosPranchas(so_resumo=True)                  # só o resumo: a marca some, a legenda também
+    assert rp.relacao(e, f.id, c) == [] and rp.legenda_importados(e, f.id, c) == ""

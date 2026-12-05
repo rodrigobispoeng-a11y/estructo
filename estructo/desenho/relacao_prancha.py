@@ -134,7 +134,7 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
         t = ptab.desenho(cabos, (x, y_p), 1000.0)
         d.linhas += t.linhas
         d.textos += t.textos
-    legenda = legenda_importados(edificio, folha.id)
+    legenda = legenda_importados(edificio, folha.id, c)
     if legenda:                                 # T.9 (R16): a legenda da marca «(TQS)», sob a tabela
         cx = caixa(d)
         y_l = (cx[1] if cx else y) - FOLGA_MM
@@ -142,10 +142,11 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     return d
 
 
-def legenda_importados(edificio, folha_id: str) -> str:
-    """T.9: a legenda da marca «(TQS)» da tabela, quando algum detalhe da folha tem a armadura importada do TQS."""
-    from estructo.tqs.forma_importada import LEGENDA_PRANCHA, e_importado
-    return LEGENDA_PRANCHA if any(e_importado(edificio, d) for d in documentos_da_folha(edificio, folha_id)) else ""
+def legenda_importados(edificio, folha_id: str, criterios=None) -> str:
+    """T.9: a legenda da marca «(TQS)», quando algum título da relação da folha a leva (sem a relação, «só resumo»,
+    não há marca e a legenda não sai)."""
+    from estructo.tqs.forma_importada import LEGENDA_PRANCHA, MARCA_TABELA
+    return LEGENDA_PRANCHA if any(b.titulo.endswith(MARCA_TABELA) for b in relacao(edificio, folha_id, criterios)) else ""
 
 
 def linhas_protensao(edificio, folha_id: str) -> list:

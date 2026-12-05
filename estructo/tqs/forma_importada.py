@@ -52,14 +52,23 @@ def _campos(obj, nomes) -> dict:
 
 
 _LANCE = ("b", "h", "poligono", "abas", "dx", "dy", "dx_topo", "dy_topo")
-_PILAR = ("x", "y", "angulo", "forma", "canto_abas", "insercao", "revestimento", "nasce_pavimento_id",
-          "morre_pavimento_id", "inclinado", "topo_dx", "topo_dy", "altura_fundacao", "rebaixo_base", "desnivel_topo")
+# o cobrimento não é fôrma, mas a armadura do TQS foi desenhada com o dele: mudar o do elemento também marca (D-1015)
+_PILAR = ("x", "y", "angulo", "forma", "canto_abas", "insercao", "nasce_pavimento_id", "morre_pavimento_id",
+          "inclinado", "topo_dx", "topo_dy", "altura_fundacao", "rebaixo_base", "desnivel_topo", "cobrimento")
 _VIGA = ("alinhamento", "b", "h", "dfs", "dfs_fim", "nivel_auxiliar", "excentricidade", "pontos", "apoios",
-         "secoes_trecho")
-_BLOCO = ("origem", "angulo", "contorno", "altura", "desnivel_topo", "embutimento", "estacas", "pilares")
+         "secoes_trecho", "cobrimento")
+_VIGA_VIZINHA = ("alinhamento", "b", "h", "dfs", "dfs_fim", "excentricidade", "pontos", "secoes_trecho")
+_FURO = ("posicao", "formato", "largura", "altura", "distancia", "referencia")
+_BLOCO = ("origem", "angulo", "contorno", "altura", "desnivel_topo", "embutimento", "estacas", "pilares", "cobrimento")
 _SAPATA = ("tipo", "origem", "angulo", "contorno", "altura", "altura_borda", "desnivel_topo", "folga", "pilares",
-           "largura_parede", "eixo_parede")
+           "largura_parede", "eixo_parede", "cobrimento")
 _LAJE = ("tipo", "contorno", "furos", "espessura", "rebaixo", "nivel_auxiliar", "nervura")
+_ABERTURA = ("laje_id", "contorno", "tipo")
+
+
+def _niveis(pavimento) -> list:
+    """Os desníveis dos níveis auxiliares da planta (a viga e a laje num PAX ficam pelo número do nível)."""
+    return sorted((n.numero, n.desnivel) for n in getattr(pavimento, "niveis_auxiliares", None) or ())
 
 
 def _pilar_na_planta(pilar, pavimento, edificio) -> dict:
@@ -84,10 +93,12 @@ def dados_da_forma(tipo: str, elemento, pavimento, edificio) -> dict:
             if ident in pilares:
                 apoios.append(_pilar_na_planta(pilares[ident], pavimento, edificio))
             elif ident in vigas:
-                apoios.append(_campos(vigas[ident], ("b", "h", "dfs", "pontos")))
+                apoios.append(_campos(vigas[ident], _VIGA_VIZINHA))
             else:
                 apoios.append(None)
-        return {"viga": _campos(elemento, _VIGA), "apoios": apoios}
+        furos = [_campos(f, _FURO) for f in getattr(pavimento, "furos_viga", None) or () if f.viga_id == elemento.id]
+        return {"viga": _campos(elemento, _VIGA), "apoios": apoios, "furos": furos,
+                "niveis": _niveis(pavimento) if elemento.nivel_auxiliar else []}
     if tipo == "pilar":
         plantas = {p.id: p for p in edificio.pavimentos}
         lances = [{"planta": lc.pavimento_id, **_campos(lc, _LANCE),
@@ -101,9 +112,12 @@ def dados_da_forma(tipo: str, elemento, pavimento, edificio) -> dict:
                 "pilares": [_pilar_na_planta(pilares[i], pavimento, edificio) if i in pilares else None
                             for i in elemento.pilares]}
     if tipo == "laje":
+        pilares = [_pilar_na_planta(p, elemento, edificio) for p in edificio.pilares
+                   if p.lance(elemento.id) or p.morre_pavimento_id == elemento.id]
         return {"lajes": [_campos(x, _LAJE) for x in elemento.lajes],
-                "aberturas": [repr(a) for a in getattr(elemento, "aberturas", ())],
-                "vigas": [_campos(v, ("b", "h", "dfs", "pontos")) for v in elemento.vigas]}
+                "aberturas": [_campos(a, _ABERTURA) for a in getattr(elemento, "aberturas", ())],
+                "vigas": [_campos(v, _VIGA_VIZINHA) for v in elemento.vigas], "pilares": pilares,
+                "niveis": _niveis(elemento)}
     raise ValueError(f"tipo sem fôrma conferida: {tipo}")
 
 
@@ -142,14 +156,35 @@ def registrar(edificio) -> int:
 
 
 # --- conferência ---------------------------------------------------------------------------------------------------
+def _do_grupo(edificio, doc, achada) -> list:
+    """Os elementos do detalhe: o achado e, no detalhe de iguais («P1=P2», «B1=B3», «V1=V2»), os outros do grupo."""
+    if achada.tipo == "laje":
+        return [achada.elemento]
+    nomes = (doc.nome or "").split(" ")[0].split("=")
+    if achada.tipo == "pilar":
+        lista = edificio.pilares
+    else:
+        campo = {"viga": "vigas", "bloco": "blocos", "sapata": "sapatas"}[achada.tipo]
+        lista = getattr(achada.pavimento, campo, None) or [] if achada.pavimento is not None else []
+    outros = [x for x in lista if x.nome in nomes[1:] and x is not achada.elemento]
+    return [achada.elemento, *outros]
+
+
 def forma_mudou(edificio, doc) -> bool:
-    """O detalhe `doc` tem armadura do TQS e a fôrma do elemento não é mais a da importação. Sem assinatura gravada
-    (importado antes da T.9) não há referência: False."""
+    """O detalhe `doc` tem armadura do TQS e a fôrma de algum elemento dele (os iguais do grupo também) não é mais a da
+    importação. Sem assinatura gravada (importado antes da T.9) não há referência: False."""
     from estructo.tqs.trava import armadura_do_detalhe
     achada = armadura_do_detalhe(edificio, doc)
-    if achada is None or not achada.dados.get(CHAVE):
+    if achada is None:
         return False
-    return achada.dados[CHAVE] != assinatura(achada.tipo, achada.elemento, achada.pavimento, edificio)
+    if achada.tipo == "laje":
+        ref = achada.dados.get(CHAVE)
+        return bool(ref) and ref != assinatura("laje", achada.elemento, achada.pavimento, edificio)
+    for elem in _do_grupo(edificio, doc, achada):
+        ref = (getattr(elem, "armadura_tqs", None) or {}).get(CHAVE)
+        if ref and ref != assinatura(achada.tipo, elem, achada.pavimento, edificio):
+            return True
+    return False
 
 
 def detalhes_com_forma_alterada(edificio, documento_ids=None) -> list:
@@ -173,17 +208,20 @@ def e_importado(edificio, doc) -> bool:
 
 # --- «Manter a armadura do TQS na fôrma nova» ----------------------------------------------------------------------
 def confirmar(edificio, documento_ids):
+    # `documento_ids`: ids de documentos do edifício ou os próprios documentos gerados (os que ficaram pendentes)
     """O engenheiro confirma que a armadura do TQS vale na fôrma nova: a assinatura de agora entra na armadura dos
-    elementos (viga, pilar, bloco, sapata pelo comando `alterar`) e o detalhe perde a marca ⚠, numa diferença só (um
-    Ctrl+Z). As lajes ficam no pavimento, fora dos comandos de elemento: voltam em `lajes` como (pavimento, valor novo
-    de `armadura_lajes_tqs`) para a tela gravar com desfazer, como o «Liberar armadura do TQS». Devolve (diferença,
-    lajes)."""
+    elementos (viga, pilar, bloco, sapata, e os iguais do grupo, pelo comando `alterar`) e o detalhe perde a marca ⚠,
+    numa diferença só. As lajes ficam no pavimento, fora dos comandos de elemento: voltam em `lajes` como (pavimento,
+    valor novo de `armadura_lajes_tqs`) para a tela gravar com desfazer, no mesmo passo (macro) da diferença, como o
+    «Liberar armadura do TQS»; o comando da IA (`manter_armadura_tqs`) recusa as lajes. Devolve (diferença, lajes)."""
     from estructo.modelo import comandos as cm
     from estructo.tqs.trava import armadura_do_detalhe
     alterados, lajes, feitos = [], {}, set()
-    for doc in edificio.documentos:
-        if doc.id not in set(documento_ids):
-            continue
+    ids = {x for x in documento_ids if isinstance(x, str)}
+    # T.9: também os detalhes que o Detalhar não criou porque a fôrma mudou (`Resultado.pendentes_tqs`)
+    docs = [d for d in edificio.documentos if d.id in ids] + [x for x in documento_ids if not isinstance(x, str)]
+    no_edificio = {d.id for d in edificio.documentos}
+    for doc in docs:
         achada = armadura_do_detalhe(edificio, doc)
         if achada is None:
             continue
@@ -196,12 +234,17 @@ def confirmar(edificio, documento_ids):
                 face[CHAVE] = nova
                 atual[achada.face] = face
                 lajes[pav.id] = (pav, atual)
-        elif achada.elemento.id not in feitos and achada.dados.get(CHAVE) != nova:
-            feitos.add(achada.elemento.id)
-            arm = dict(achada.elemento.armadura_tqs)
-            arm[CHAVE] = nova
-            alterados += cm.alterar(edificio, achada.elemento.id, armadura_tqs=arm).alterados
-        if doc.desatualizado:
+        else:
+            for elem in _do_grupo(edificio, doc, achada):
+                if elem.id in feitos or not getattr(elem, "armadura_tqs", None):
+                    continue
+                feitos.add(elem.id)
+                nova = assinatura(achada.tipo, elem, achada.pavimento, edificio)
+                if elem.armadura_tqs.get(CHAVE) != nova:
+                    arm = dict(elem.armadura_tqs)
+                    arm[CHAVE] = nova
+                    alterados += cm.alterar(edificio, elem.id, armadura_tqs=arm).alterados
+        if doc.desatualizado and doc.id in no_edificio:
             depois = copy.deepcopy(doc)
             depois.desatualizado = False
             alterados.append(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc), depois=depois))
@@ -240,8 +283,8 @@ def marcar_memorias(edificio, memorias) -> int:
             por_id[i] = (arq, mudou or doc.id in alteradas)
     # elemento com armadura do TQS ainda sem detalhe
     for tipo, elem, _pav, dados in _elementos_com_armadura(edificio):
-        if tipo != "laje":
-            por_id.setdefault(elem.id, (_arquivo(dados), False))
+        for i in ([x.id for x in elem.lajes] if tipo == "laje" else [elem.id]):
+            por_id.setdefault(i, (_arquivo(dados), False))
     n = 0
     for m in memorias:
         achado = por_id.get(m.elemento_id)

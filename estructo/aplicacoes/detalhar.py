@@ -98,6 +98,7 @@ class Resultado:
     # T.9: detalhes com armadura do TQS cuja fôrma mudou depois da importação: {id: nome}; ficam como estão, marcados ⚠,
     # e a janela pede confirmação (manter a armadura do TQS na fôrma nova ou liberar e voltar ao cálculo)
     forma_tqs_alterada: dict = field(default_factory=dict)
+    pendentes_tqs: list = field(default_factory=list)     # os detalhes novos dessa situação, não criados
 
     def resumo(self) -> str:
         partes = [f"{len(self.novos)} novo(s)", f"{len(self.refeitos)} refeito(s)", f"{len(self.iguais)} sem mudança"]
@@ -672,12 +673,16 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         vistos.add(k)
         atual = existentes.get(k)
         if atual is None:
+            if forma_mudou(edificio, novo):
+                # T.9 (R15): detalhe novo com a armadura do TQS e a fôrma alterada (grupo de iguais que se dividiu,
+                # detalhe apagado) não é criado sem a confirmação: fica pendente
+                res.pendentes_tqs.append(novo)
+                res.forma_tqs_alterada[novo.id] = novo.nome
+                continue
             obj = copy.deepcopy(novo)
-            obj.verificacao, obj.desatualizado = vf.GERADA, forma_mudou(edificio, novo)       # T.9
+            obj.verificacao, obj.desatualizado = vf.GERADA, False
             criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
             res.novos.append(obj.nome)
-            if obj.desatualizado:
-                res.forma_tqs_alterada[obj.id] = obj.nome
             continue
         depois = copy.deepcopy(atual)
         if forma_mudou(edificio, atual):
@@ -698,11 +703,13 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if depois != atual:
             alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
+    pendentes = {id(d) for d in res.pendentes_tqs}
+    criaveis = [d for d in docs if id(d) not in pendentes]      # T.9: o grupo antigo fica enquanto o novo está pendente
     apagados = []
     for k, d in existentes.items():
         if k not in vistos and (k[0], k[1]) in pedidos:
             # T.7: o detalhe do TQS levado ao editor não sai pelo cálculo (trava de cálculo); fica sem elemento
-            if not getattr(d, "tqs_editor", None) and _dividido(k, docs):
+            if not getattr(d, "tqs_editor", None) and _dividido(k, criaveis):
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
             else:
@@ -759,6 +766,10 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not _da_aplicacao(doc):
         raise cm.ComandoRecusado("o detalhe não é de uma aplicação do Detalhar elementos")
+    from estructo.tqs.forma_importada import forma_mudou
+    if forma_mudou(edificio, doc):          # T.9 (R15): a armadura do TQS não vai para a fôrma nova sem confirmação
+        raise cm.ComandoRecusado(f"{doc.nome}: a fôrma mudou depois da importação do TQS; confirme «Manter a armadura "
+                                 "do TQS na fôrma nova» ou use «Liberar armadura do TQS» antes de refazer")
     tipos = [t for t, kinds in DETALHES_DO_TIPO.items() if chave(doc)[:2] in kinds]
     if not tipos:
         raise cm.ComandoRecusado(f"{doc.nome}: tipo de detalhe que o Detalhar elementos não refaz")
@@ -774,8 +785,7 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     depois = copy.deepcopy(doc)
     for c in CAMPOS_DO_DESENHO:
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
-    from estructo.tqs.forma_importada import forma_mudou
-    depois.verificacao, depois.desatualizado = vf.GERADA, forma_mudou(edificio, doc)    # T.9: fôrma do TQS alterada
+    depois.verificacao, depois.desatualizado = vf.GERADA, False
     depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
     return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
                         alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),

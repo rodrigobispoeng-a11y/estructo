@@ -230,6 +230,7 @@ def test_previa_ao_vivo_a_cada_passada(janela, qtbot, monkeypatch):
     # Eng. Rodrigo, 05/12/2026: «ver em tempo real a imagem sendo renderizada». O trabalho manda a imagem parcial
     # depois de cada passada (menos a última) e a prévia mostra cada uma antes da final
     from estructo.render import raytracing as rt
+    monkeypatch.setattr(rt, "INTERVALO_PREVIA", 0.0)
     d = janela.renderizar()
     monkeypatch.setattr(d, "opcoes", lambda: rt.OpcoesRender(largura=32, altura=24, amostras=4, passadas=4,
                                                              motor="cpu"))

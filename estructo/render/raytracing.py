@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -713,6 +714,7 @@ def preset(nome: str) -> Preset:
         raise ValueError(f"preset desconhecido: {nome}") from None
 
 
+INTERVALO_PREVIA = 1.0          # s: no máximo uma prévia por segundo (a placa faz uma passada em ~0,3 s)
 LARGURA_PREVIA = 640            # px: a imagem parcial do render ao vivo (a tela mostra ~480 px)
 
 
@@ -881,6 +883,7 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
     por_passada, total, faixas = plano_de_passadas(largura, altura, opcoes.amostras, opcoes.passadas)
     cenas = _cenas_em_faixas(mi, d, faixas)
     soma = None
+    ultima_previa = -math.inf
     for k in range(total):
         partes = []
         for i, sc in enumerate(cenas):
@@ -891,7 +894,8 @@ def renderizar(malhas, camera: CameraRender, opcoes: OpcoesRender = OpcoesRender
                 andamento(k * len(cenas) + i + 1, total * len(cenas))
         img = np.concatenate(partes, axis=0)
         soma = img if soma is None else soma + img
-        if previa is not None and k < total - 1 and not hdr:
+        if previa is not None and k < total - 1 and not hdr and time.perf_counter() - ultima_previa >= INTERVALO_PREVIA:
+            ultima_previa = time.perf_counter()
             # reduzida ANTES de revelar: revelar a média em 4K custava 2,4 s por passada e deixava o render 8× mais
             # lento (CT-D4 no Predator, 05/12/2026); na largura da prévia leva centésimos
             previa(revelar_preset(media_em_blocos(soma / (k + 1), LARGURA_PREVIA), pr, opcoes.exposicao))

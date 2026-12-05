@@ -60,13 +60,16 @@ def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
 
 
 def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: bool | None = None,
-          planta=None, corte=None) -> ResultadoGerar:
+          planta=None, corte=None, aviso=None) -> ResultadoGerar:
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
     Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
     `escala`, a planta feita nessa escala) e `corte(pavimento_id, escala) ->
     dxf em mm` (com `escala`, os textos com a altura impressa fixa; 04/12/2026) são da tela (o traçado sai da vista da planta e do corte esquemático); com elas, cada folha de fôrmas
-    escolhida (nova ou já existente) recebe a planta e o corte como desenhos, se ainda não os tem (`planta_folha`)."""
+    escolhida (nova ou já existente) recebe a planta e o corte como desenhos, se ainda não os tem (`planta_folha`).
+
+    `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado ANTES de cada passo (a planta e o corte
+    de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento)."""
     from estructo.desenho import arvore_detalhes as ad
     from estructo.desenho.folha import CONTEUDO_DA_PASTA
     from estructo.modelo import comandos as cm
@@ -77,11 +80,20 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     escolhidos = set(pavimentos) if pavimentos is not None else None
     r = ResultadoGerar(diferenca=cm.Diferenca("Gerar detalhamento", edificio.id))
     criados, novas, trocadas = [], [], []
+    pav_formas = [p for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)
+                  if FORMAS in categorias and (escolhidos is None or p.id in escolhidos)]
+    outras = [c for c, _r in CATEGORIAS if c in categorias and c not in (FORMAS, PERSPECTIVAS)]
+    andamento = {"feitos": 0, "total": len(pav_formas) + (PERSPECTIVAS in categorias) + len(outras)}
+
+    def passo(texto: str, mais: int = 0) -> None:
+        andamento["total"] += mais
+        if aviso is not None:
+            aviso(andamento["feitos"], andamento["total"], texto)
+        andamento["feitos"] += 1
     try:
         if FORMAS in categorias:
-            for p in sorted(edificio.pavimentos, key=lambda p: -p.cota):
-                if escolhidos is not None and p.id not in escolhidos:
-                    continue
+            for p in pav_formas:
+                passo(f"Planta de fôrmas e corte — {p.nome}")
                 f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id), None)
                 if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
                     i = edificio.folhas.index(f)
@@ -96,6 +108,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     r.resumo.append(f"Fôrmas — {p.nome}: folha {f.titulo}")
                 # a folha já emitida também recebe: a planta já saía nela ao emitir (P.7l), o conteúdo é o mesmo
                 criados += _planta_e_corte(edificio, f, p, planta, corte, criterios, r)
+        if PERSPECTIVAS in categorias:
+            passo("Perspectivas da estrutura")
         if PERSPECTIVAS in categorias and not any(f.conteudo == "Perspectivas" for f in edificio.folhas):
             folha, difs = _folha_de_perspectivas(edificio, escritorio, criterios)
             edificio.folhas.append(folha)
@@ -106,7 +120,12 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             if categoria in (FORMAS, PERSPECTIVAS) or categoria not in categorias:
                 continue
             conteudo = CONTEUDO_DA_PASTA[categoria]
-            for pav, docs in _livres(edificio, categoria, escolhidos).items():
+            livres = _livres(edificio, categoria, escolhidos)
+            if not livres:
+                passo(ROTULOS[categoria])
+            for i_pav, (pav, docs) in enumerate(livres.items()):
+                # a categoria conta como um passo; com vários pavimentos, um por pavimento
+                passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
                 folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
                               and f.pavimento_id == pav and f.revisao < 0), None)
                 if folha is None:

@@ -122,3 +122,30 @@ def test_pilar_que_nao_se_desenha_vira_aviso_sem_derrubar_os_outros(monkeypatch)
     # oráculo: o edifício de `test_tqs_blocos_ldf` tem PA e PB; sem a falha saem os dois
     assert {d.nome.split(" ")[0] for d in docs} == {"PA"}
     assert "PB: detalhe não desenhado, a armadura não se desenha (sem posição estribo no lance Tipo)" in avisos
+
+
+def test_viga_do_tqs_sai_mesmo_com_a_grelha_que_nao_resolve(monkeypatch):
+    """T.10b: no Rangel, na Yara e no Ronaldo, a grelha de um pavimento que não resolve (mecanismo) deixava sem detalhe
+    as vigas com a armadura do TQS. Caso: a V1 de `test_tqs_armadura_vigas` (N1 2 ø10 C = 544, N2 2 ø12,5, N3 34
+    estribos ø5, N4 2 grampos ø8; oráculo à mão naquele teste). Com a grelha forçada a falhar, o detalhe sai com as
+    mesmas posições do caminho normal e a viga fica com o erro de cálculo (sem conferência do Estructo)."""
+    from test_fatia_viga_grelha import caso
+    from test_tqs_armadura_vigas import DADOS
+
+    from estructo.aplicacoes import vigas_do_modelo as vm
+    from estructo.desenho import relacao_ferros as rfr
+    from estructo.vigas import processamento as pr
+    proj, ed, ter, v = caso(q=20.0)
+    v.armadura_tqs = DADOS
+    normal, _ = vm.documentos(proj, ed, servico=False)
+
+    def falha(*_a, **_k):
+        raise RuntimeError("pivô quase nulo na fatoração")
+    monkeypatch.setattr(pr, "processar_pavimento", falha)
+    sem, avisos = vm.documentos(proj, ed, servico=False)
+    assert [d.nome for d in sem] == [d.nome for d in normal] == ["V1"]
+    chave = lambda d: sorted((p.marca, p.quantidade, p.bitola_mm, p.comprimento_cm) for p in rfr.posicoes(d))  # noqa: E731
+    assert chave(sem[0]) == chave(normal[0])
+    assert {p.marca for p in rfr.posicoes(sem[0])} == {1, 2, 3, 4}
+    assert any("grelha não resolvida" in a for a in avisos)
+    assert any("sem a conferência do cálculo (T.10b)" in a for a in avisos)

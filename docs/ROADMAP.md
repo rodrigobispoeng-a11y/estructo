@@ -2587,7 +2587,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.10a (05/12/2026) Números do aceite (`tqs.aceite`) e ferramenta `tools/aceite_g11t.py` (importar, conferir a
     fôrma, Detalhar, contar, montar as folhas de um pavimento e emitir em DXF e PDF, medindo o tempo); relatório por
     edifício em `privado/aceite-g11t/`. Achado corrigido: um pilar que não se desenha derrubava o Detalhar inteiro
-  - [ ] T.10b Vigas importadas detalhadas mesmo quando a grelha do pavimento não resolve (Rangel 44, Yara 58, Ronaldo
+  - [x] T.10b Vigas importadas detalhadas mesmo quando a grelha do pavimento não resolve (Rangel 44, Yara 58, Ronaldo
     23 vigas lidas e sem detalhe)
   - [ ] T.10c Pilares do TQS: estribo do primeiro lance e arranjo das barras («sem posição estribo no lance», «o
     arranjo não dá as barras»; 61 + 15 lances nos quatro edifícios)

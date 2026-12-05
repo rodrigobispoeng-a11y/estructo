@@ -381,6 +381,29 @@ def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:
         vp.avisos.append(f"abertura de fissuras não verificada ({erro})")
 
 
+def viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo: str) -> VigaProcessada:
+    """T.10b (05/12/2026, aceite do G11T): a viga com a armadura do TQS sai no detalhe mesmo sem os esforços do
+    Estructo (grelha do pavimento que não resolve, viga que não dimensiona). Como na D-1013: o dimensionamento com
+    esforço nulo serve só para montar o desenho (apoios, vãos, cortes); `erro_calculo` leva o motivo à Central e o
+    detalhe sai sem as exigências do cálculo (`viga_desenho.documento(sem_calculo=)`). Levanta o erro da entrada da
+    viga (sem apoio, geometria) como o processamento normal."""
+    from estructo.tqs.armadura_vigas import armacao_importada
+    vp = VigaProcessada(v.id, v.nome)
+    vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
+    ent = vp.entrada
+    xs = (ent.s_inicio, ent.s_fim)
+    vp.esforco = EsforcoViga(v.id, esf.SOLVER, (esf.DiagramaViga("sem esforços", esf.ELU, xs, (0.0, 0.0),
+                                                                 (0.0, 0.0)),),
+                             identificacao="sem esforços: só para desenhar a armadura do TQS (T.10b)")
+    vp.dimensionamento = dm.dimensionar_viga(ent, vp.esforco, parametros_da_viga(projeto, edificio, pav, v))
+    pv = vp.dimensionamento.parametros
+    vp.armacao = armacao_importada(ent, v.armadura_tqs, am.ACO_TABELA.get(pv.fyk, "50A"), pv.cobrimento * am.CM)
+    vp.erro_calculo = motivo
+    vp.avisos.append(f"não dimensionada pelo Estructo ({motivo}); detalhe com a armadura do TQS, sem a conferência "
+                     "do cálculo (T.10b)")
+    return vp
+
+
 def _tem_torcao(esforco: EsforcoViga) -> bool:
     return any(abs(t) > 1e-9 for d in esforco.diagramas for t in d.t)
 

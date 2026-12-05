@@ -1550,6 +1550,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # corte no meio do vão com mais barras (a seção do maior momento positivo do V.5); a letra «A»
     vaos = [c for c in v.cortes if c.barras and c.estribo is not None and c.secao != am.CORTE_PEDIDO]
     x_c = x_dir + DX_CORTE
+    desenhados: list = []
+    chamadas: list = []                        # [estribo do croqui, centro da chamada, base da última linha]
+    _yb = None
     if vaos:
         escolhidos = [max(vaos, key=lambda c: len(c.barras))]
         if ent.variavel:                   # D-411: um corte por seção diferente, no primeiro trecho de cada uma (V40)
@@ -1561,8 +1564,6 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
             escolhidos = sorted(por_secao.values(), key=lambda c: c.s)
         # «Adicionar corte» do editor (Eng. Rodrigo, 23/11/2026): os pedidos depois dos automáticos, ao longo da viga
         escolhidos += sorted((c for c in v.cortes if c.secao == am.CORTE_PEDIDO and c.barras), key=lambda c: c.s)
-        desenhados = []
-        chamadas: list = []                    # [estribo do croqui, centro da chamada, base da última linha]
         for i, corte in enumerate(escolhidos):
             letra = corte.rotulo.split("-")[0] if corte.secao == am.CORTE_PEDIDO else chr(ord("A") + i)
             n0 = len(d.objetos)
@@ -1578,26 +1579,28 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                 proximo = max(proximo, centro + wl + 0.8 - (centro - x_c), v.forma_direita + DX_CORTE)
             desenhados += getattr(v, "formas_desenhadas", [est]) if est is not None else [est]
             x_c = proximo
-        # posição de estribo sem corte que a mostre (faixa editada no editor, 23/11/2026): a forma ao lado dos cortes
-        marcas = {arm.marca(e) for e in desenhados if e is not None}
-        for e in arm.estribos:
-            if e.suspensao or e.papel or arm.marca(e) in marcas or not desenhados:
-                continue
-            marcas.add(arm.marca(e))
-            # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
-            # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
-            igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
-            if igual is not None:
-                total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
-                linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
-                igual[2] -= 0.3
-                with d.no_conjunto(f"N{arm.marca(e)}"):
-                    d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
-                continue
-            v.forma_estribo(e, x_c, _yb)
-            centro, wl = v.chamada_estribo
-            desenhados += getattr(v, "formas_desenhadas", [e])
-            x_c = max(x_c + DX_CORTE, centro + wl / 2 + 0.8, v.forma_direita + DX_CORTE)
+    # posição de estribo sem corte que a mostre (faixa editada no editor, 23/11/2026): a forma ao lado dos cortes.
+    # T.10b: viga sem corte (armadura do TQS sem esforços, grelha não resolvida): todas as formas ao lado da elevação
+    marcas = {arm.marca(e) for e in desenhados if e is not None}
+    for e in arm.estribos:
+        if e.suspensao or e.papel or arm.marca(e) in marcas or (vaos and not desenhados):
+            continue
+        marcas.add(arm.marca(e))
+        # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
+        # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
+        igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
+        if igual is not None:
+            total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
+            linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
+            igual[2] -= 0.3
+            with d.no_conjunto(f"N{arm.marca(e)}"):
+                d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
+            continue
+        v.forma_estribo(e, x_c, _yb)
+        centro, wl = v.chamada_estribo
+        desenhados += getattr(v, "formas_desenhadas", [e])
+        x_c = max(x_c + DX_CORTE, centro + wl / 2 + 0.8, v.forma_direita + DX_CORTE)
+    if vaos or desenhados:
         v.faixas_sem_forma(desenhados)
     # V.6c4b2: «Det. Fk» e, embaixo, «Corte Fk» de cada furo armado, em colunas depois dos cortes da viga (V5)
     for fa in sorted(getattr(arm, "furos", []), key=lambda f: f.s):

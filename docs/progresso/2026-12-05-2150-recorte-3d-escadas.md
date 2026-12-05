@@ -30,5 +30,8 @@ Testes: `test_lance_da_escada_cortado_na_viga_e_na_laje_de_apoio`,
 `test_robusto_igual_ao_corte_de_orelhas_quando_ele_acerta` (test_triangulacao). 106 arquivos de teste de escada,
 recorte e volumes passam.
 
-Pendência: o modo tolerante do #938 (`recortar_encontros(tolerante=True)`) deixa de ser necessário para a E1; sai
-quando o #938 mesclar (ele não estava na main ao abrir este PR).
+Pendência: nenhuma (ver a atualização abaixo).
+
+Atualização (05/12, 22h): o #938 mesclou; o modo tolerante (`recortar_encontros(tolerante=True)`, `FALHAS_3D`) saiu,
+porque a E1 do Guilherme-Anna recorta sem erro (`recortar_encontros` do edifício inteiro passa). A tela volta a usar
+o mesmo recorte de volumes, cargas e IFC.

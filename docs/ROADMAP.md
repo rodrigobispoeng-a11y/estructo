@@ -2869,6 +2869,11 @@ antes/depois para o ok visual.
 - [x] IU.F3 Varredura das operações de edição (planta, editores de armadura, 3D) com o arquivo do Rodrigo: medir e
   tirar da linha da interface o que passar de 100 ms
 - [x] IU.F4 Corte esquemático da folha a 60 % do tamanho atual, textos legíveis (pedido de 04/12/2026)
+- [x] IU.F5–IU.F9 caixa de seleção na folha, Dados do edifício, hash das revisões, visualizador de esforços, F5 e
+  Salvar, resultados gravados em segundo plano (#899–#917, ver HANDOFF «Interface fluida»)
+- [x] IU.F10 Visualizador de esforços reaproveita o pórtico: o do último global ou da última abertura, pela chave do
+  conteúdo do modelo; sem ele, grelhas da transferência nos processos de trabalho (PG.16) e sem enrijecido/VTN;
+  valores bit a bit iguais (pedido de 05/12/2026: monitoramento contínuo com a vigia)
 - [x] IU.F11 Partida: scipy e VTK carregados numa linha à parte enquanto a janela se monta (o 1.º «Abrir» parava
   7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
 

@@ -4220,8 +4220,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo.modelo import consistencia_planta as cp
         # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
         memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
+        # IU.F3 (04/12/2026): a conferência de cada documento fica guardada enquanto nenhum comando mexe em documento
+        chave = (id(self.projeto), id(self.historico), getattr(self.historico, "geracao_documentos", None))
+        if getattr(self, "_chave_memo_documentos", None) != chave:
+            self._chave_memo_documentos, self._memo_documentos = chave, {}
         with cp.memorizado(memo):
-            problemas = validar(self.projeto)
+            problemas = validar(self.projeto, memo_documentos=self._memo_documentos)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), sem_codigos(p.mensagem))
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)

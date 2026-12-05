@@ -1094,7 +1094,8 @@ class DesenhoPlantaMixin:
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
         if dim is not None and f.deslocamento_dimensao is not None:   # dimensão levada pelo grip dela (10/11/2026)
-            self._colocar_dimensao(titulo, dim, sup, f.deslocamento_dimensao)
+            self._colocar_dimensao(titulo, dim, sup, pl.deslocamento_na_escala(f.deslocamento_dimensao,
+                                                                                self.escala_vista))
         if (f.sem_contorno or f.titulo_sobre_vazio) and f.camada == "ativo":   # J.3c, J.15p (C-08): título vermelho
             for parte in (titulo, *titulo.childItems()):
                 if isinstance(parte, QGraphicsSimpleTextItem):

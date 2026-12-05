@@ -342,7 +342,7 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
         original = next((d for d in getattr(edificio, "documentos", []) if d.id == ch.origem_id(doc)), None)
         if original is not None:
             segs = ch.recorte_no_dxf(origem, original, ch.regiao(doc), doc.escala / float(original.escala),
-                                     criterios, tabelas)
+                                     criterios, tabelas, k=float(doc.escala))
             ch.ruptura_no_dxf(origem, doc, segs, criterios)  # pedido de 04/12/2026 19h37: interrupção cinza médio
         ch.folha_no_titulo(origem, doc, edificio)
         return origem

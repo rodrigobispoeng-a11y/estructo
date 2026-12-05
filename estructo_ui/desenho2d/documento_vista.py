@@ -679,7 +679,8 @@ class VistaDocumento(VistaDesenho2D):
 
             from estructo_ui.folha.desenho_vista import _fundo
             dxf = ezdxf.new("R2018", setup=True)
-            ch.recorte_no_dxf(dxf, original, ch.regiao(self.doc), self.doc.escala / float(original.escala), criterios)
+            ch.recorte_no_dxf(dxf, original, ch.regiao(self.doc), self.doc.escala / float(original.escala), criterios,
+                              k=float(self.doc.escala))
             temporaria = QGraphicsScene()
             Frontend(RenderContext(dxf), _fundo(None)(temporaria),
                      config=Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)

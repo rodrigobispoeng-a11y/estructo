@@ -300,6 +300,11 @@ def test_ampliado_com_linha_de_interrupcao_cinza():
     pts = [tuple(p[:2]) for p in cinzas[0].get_points()]
     for p in [(1500, 800), (1437.5, 750 + 50 / 3), (1562.5, 750 - 50 / 3), (1500, 700), (2050, 1000), (1950, 1000)]:
         assert any(q == pytest.approx(p) for q in pts), p
+    # o recorte do original segue a mesma linha (pedido de 04/12/2026 20h10)
+    from ezdxf import xclip
+    ins = next(e for e in dxf.modelspace() if e.dxftype() == "INSERT")
+    caminho = [(p.x, p.y) for p in xclip.XClip(ins).get_block_clipping_path().vertices]
+    assert len(caminho) == 12 and all(any(q == pytest.approx(p) for q in pts) for p in caminho)
 
 
 def test_ltscale_do_tracejado_com_ltscale_global():
@@ -317,3 +322,21 @@ def test_ltscale_do_tracejado_com_ltscale_global():
     bloco.add_lwpolyline([(0, 0), (1000, 0)], dxfattribs={"linetype": "CHAMADA_DASHED", "ltscale": 0.1})
     ch.ltscale_na_folha(origem, bloco)
     assert next(iter(bloco)).dxf.ltscale == pytest.approx(50.0)
+
+
+def test_rotulo_do_original_se_aproxima_no_ampliado():
+    """Pedido de 04/12/2026 20h10: título e dimensão do elemento juntos no ampliado como na planta. Original 1:50:
+    «P6» (3,2 mm = 160 mm do modelo) em (1000, 800) e «30/60» (2,4 mm = 120) em (1000, 621,3), a 178,7 mm (3,57 mm
+    de papel) do título. No ampliado 1:25 (fator 0,5): alturas 80 e 60, e o «30/60» a 89,35 mm do título
+    (os mesmos 3,57 mm de papel), em (1000, 710,65); o «L1» longe, sozinho, fica onde estava."""
+    import ezdxf
+    dxf = ezdxf.new()
+    msp = dxf.modelspace()
+    p6 = msp.add_text("P6", height=160.0, dxfattribs={"insert": (1000.0, 800.0)})
+    dim = msp.add_text("30/60", height=120.0, dxfattribs={"insert": (1000.0, 621.3)})
+    l1 = msp.add_text("L1", height=160.0, dxfattribs={"insert": (3000.0, 800.0)})
+    ch._textos_na_escala(dxf, 0.5, (0.0, 0.0, 4000.0, 2000.0))
+    assert p6.dxf.height == pytest.approx(80.0) and dim.dxf.height == pytest.approx(60.0)
+    assert tuple(p6.dxf.insert)[:2] == pytest.approx((1000.0, 800.0))
+    assert tuple(dim.dxf.insert)[:2] == pytest.approx((1000.0, 710.65))
+    assert tuple(l1.dxf.insert)[:2] == pytest.approx((3000.0, 800.0))

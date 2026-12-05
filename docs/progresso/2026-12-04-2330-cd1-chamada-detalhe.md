@@ -24,3 +24,7 @@
   de linhas do original que atravessa o lado; o retângulo da região na planta saiu tracejado, com o tipo de linha no
   critério `linha_regiao_chamada` (Contínua, Tracejada, Traço-ponto; padrão Tracejada). O padrão do tracejado é de
   papel e leva em conta o $LTSCALE 500 da planta da tela.
+- 3ª rodada (04/12/2026 20h10 Cuiabá): o recorte do original segue a linha de interrupção (XCLIP com o
+  zigue-zague); no ampliado, os textos de um mesmo rótulo (título e dimensão) se aproximam na razão das escalas, em
+  volta do título, e saem com o arranjo da planta; no modelador, o deslocamento da dimensão levada pelo grip fica
+  gravado em 1:50 e vale N/50 na vista 1:N (o texto e o afastamento crescem juntos).

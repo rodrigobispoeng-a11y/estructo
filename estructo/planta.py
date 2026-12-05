@@ -1636,6 +1636,24 @@ MARCA_NIVEL_ABAIXO_MM = 9.0
 # 2,5 mm, em cima do traço, com 1 mm de folga)
 MARCA_NIVEL_FOLGA_CIRCULO_MM = 6.0
 SUFIXO_DIMENSAO = "#dim"                    # grip da dimensão: "<id do elemento>#dim" (10/11/2026)
+# 04/12/2026 20h10 (Eng. Rodrigo: «ao aumentar a escala para 1:25, os textos ficam separados»): o deslocamento da
+# dimensão levada pelo grip acompanha o tamanho do texto. Fica gravado em m do modelo na escala de referência 1:50
+# (a da planta de fôrmas) e vale N/50 dele na escala 1:N; o que já estava gravado foi posto, na maioria, em 1:50
+ESCALA_REFERENCIA_ROTULO = 50.0
+
+
+def deslocamento_na_escala(d, denominador: float):
+    """O deslocamento gravado (m em 1:50) na escala 1:N da vista; None continua None."""
+    if d is None:
+        return None
+    f = float(denominador) / ESCALA_REFERENCIA_ROTULO
+    return (d[0] * f, d[1] * f)
+
+
+def deslocamento_gravado(d, denominador: float):
+    """O inverso: o deslocamento na vista 1:N (m) como fica gravado (m em 1:50)."""
+    f = ESCALA_REFERENCIA_ROTULO / float(denominador)
+    return (d[0] * f, d[1] * f)
 
 
 def elemento_da_dimensao(ident: str) -> str | None:

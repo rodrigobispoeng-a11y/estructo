@@ -291,19 +291,78 @@ def _folha_de(edificio, documento_id: str) -> str:
     return next((v.folha_id for v in getattr(edificio, "vistas_folha", []) if v.documento_id == documento_id), "")
 
 
-def _textos_na_escala(dxf, fator: float) -> None:
+def _caixa_do_texto(e) -> tuple[float, float, float, float]:
+    from estructo.desenho import fonte_romans as fr
+    h = e.dxf.height
+    x, y = e.dxf.insert.x, e.dxf.insert.y
+    w = fr.largura_do_texto(e.dxf.text, h)
+    if abs(e.dxf.get("rotation", 0.0)) % 180 > 45:
+        return (x - h, y, x, y + w)
+    return (x, y, x + w, y + h)
+
+
+def grupos_de_textos(textos, perto: float = 0.8) -> list[list]:
+    """Os textos que formam um rótulo (título e dimensão do elemento, «P6» e «30/60»): caixas que ficam a menos de
+    `perto` × a maior altura uma da outra, ligadas em cadeia."""
+    caixas = [_caixa_do_texto(t) for t in textos]
+    pai = list(range(len(textos)))
+
+    def raiz(i):
+        while pai[i] != i:
+            pai[i] = pai[pai[i]]
+            i = pai[i]
+        return i
+    for i, a in enumerate(caixas):
+        for j in range(i + 1, len(caixas)):
+            b = caixas[j]
+            folga = perto * max(textos[i].dxf.height, textos[j].dxf.height)
+            if a[0] - folga <= b[2] and b[0] - folga <= a[2] and a[1] - folga <= b[3] and b[1] - folga <= a[3]:
+                pai[raiz(i)] = raiz(j)
+    grupos: dict[int, list] = {}
+    for i, t in enumerate(textos):
+        grupos.setdefault(raiz(i), []).append(t)
+    return list(grupos.values())
+
+
+def _textos_na_escala(dxf, fator: float, reg_mm=None) -> None:
     """Os textos do original mantêm a altura impressa na escala do ampliado (D-1100): altura × fator, com fator =
-    N do ampliado / N do original; o padrão das linhas de papel (ltscale = N) também."""
-    for e in dxf.modelspace():
+    N do ampliado / N do original; o padrão das linhas de papel (ltscale = N) também. Pedido de 04/12/2026 20h10
+    («deixe o título e a dimensão dos elementos mais próximos, da mesma forma que aparecem em planta»): os textos de
+    um mesmo rótulo (`grupos_de_textos`) também se aproximam na mesma razão, em volta do ponto de inserção do maior
+    deles (o título), e o rótulo sai no ampliado com o arranjo da planta. Só os textos perto da região (`reg_mm`)
+    entram nos grupos; os de fora o recorte esconde."""
+    msp = dxf.modelspace()
+    textos = []
+    for e in msp:
         t = e.dxftype()
-        if t in ("TEXT", "ATTRIB"):
-            e.dxf.height = e.dxf.height * fator
+        if t == "TEXT" and e.dxf.text.strip():
+            textos.append(e)
         elif t == "MTEXT":
             e.dxf.char_height = e.dxf.char_height * fator
             if e.dxf.hasattr("width"):
                 e.dxf.width = e.dxf.width * fator
         elif e.dxf.hasattr("ltscale") and e.dxf.ltscale != 1.0:
             e.dxf.ltscale = e.dxf.ltscale * fator
+    if reg_mm is not None and textos:
+        x0, y0, x1, y1 = reg_mm
+        m = 10.0 * max(t.dxf.height for t in textos)
+        perto = [t for t in textos if (lambda c: c[0] <= x1 + m and c[2] >= x0 - m and c[1] <= y1 + m
+                                       and c[3] >= y0 - m)(_caixa_do_texto(t))]
+        for grupo in grupos_de_textos(perto):
+            if len(grupo) < 2:
+                continue
+            ancora = max(grupo, key=lambda t: t.dxf.height).dxf.insert
+            for t in grupo:
+                for campo in ("insert", "align_point"):
+                    if t.dxf.hasattr(campo):
+                        p = t.dxf.get(campo)
+                        t.dxf.set(campo, (ancora.x + (p.x - ancora.x) * fator, ancora.y + (p.y - ancora.y) * fator,
+                                          p.z))
+    for e in textos:
+        e.dxf.height = e.dxf.height * fator
+    for e in msp:
+        if e.dxftype() == "ATTRIB":
+            e.dxf.height = e.dxf.height * fator
 
 
 def cruzamentos_do_limite(segmentos, reg_mm) -> dict[str, list[float]]:
@@ -378,7 +437,7 @@ def ruptura_no_dxf(destino, doc, segmentos, criterios=None) -> None:
                                                     "linetype": "CONTINUOUS"})
 
 
-def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas=None) -> list:
+def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas=None, k: float | None = None) -> list:
     """O traçado do original (o DXF dele na folha, mm do modelo) num bloco inserido em `destino` com o XCLIP da
     região: o CAD, a tela e o PDF mostram só o que cai dentro do limite."""
     from ezdxf import xclip
@@ -386,12 +445,12 @@ def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas
 
     from estructo.desenho import saida_folha as sf
     fonte = sf.dxf_da_vista(original, criterios, tabelas, imagens=False)
-    _textos_na_escala(fonte, fator)
+    _textos_na_escala(fonte, fator, tuple(v * 1000.0 for v in reg))
     nome = f"AMPLIADO_{original.id}"[:250]
-    k = 1
+    j = 1
     while nome in destino.blocks:
-        k += 1
-        nome = f"AMPLIADO_{original.id}_{k}"[:250]
+        j += 1
+        nome = f"AMPLIADO_{original.id}_{j}"[:250]
     bloco = destino.blocks.new(nome)
     segmentos = _obstaculos(fonte.modelspace())[0]
     imp = Importer(fonte, destino)
@@ -400,7 +459,11 @@ def recorte_no_dxf(destino, original, reg, fator: float, criterios=None, tabelas
     imp.finalize()
     ins = destino.modelspace().add_blockref(nome, (0.0, 0.0))
     x0, y0, x1, y1 = (v * 1000.0 for v in reg)
-    xclip.XClip(ins).set_block_clipping_path([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    if k:       # 04/12/2026 20h10: o recorte segue a linha de interrupção (com o zigue-zague), não o retângulo
+        contorno = linha_de_ruptura((x0, y0, x1, y1), cruzamentos_do_limite(segmentos, (x0, y0, x1, y1)), k)
+    else:
+        contorno = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    xclip.XClip(ins).set_block_clipping_path(contorno)
     # o recorte vai para trás das anotações do ampliado (cotas, notas e hachuras novas ficam por cima): elas voltam
     # para o fim da lista, que é a ordem do desenho
     msp = destino.modelspace()

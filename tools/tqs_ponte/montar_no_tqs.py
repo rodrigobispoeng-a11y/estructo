@@ -985,6 +985,8 @@ def gravar_volta(B, nome: str) -> None:
             raise RuntimeError(f"o TQS não abriu {nome}")
         dados = ler_do_tqs.ler(ed, B)
         dados["edificio"] = nome
+        from datetime import datetime
+        dados["lido_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
         destino.parent.mkdir(parents=True, exist_ok=True)
         destino.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"critérios lidos de volta do TQS: {destino}")

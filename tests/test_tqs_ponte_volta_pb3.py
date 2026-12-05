@@ -86,8 +86,12 @@ class _Cargas:
         return 0
 
     def SetLoad(self, p, *a):
-        self.casos[p] = a
+        # TQSBuild.Loads: SetLoad recebe 14 valores (o último, icasadi); GetLoad devolve 13 e o istat (0 = ok)
+        self.casos[p] = (*a[:13], 0)
         return 0
+
+    def GetLoadInexistente(self):
+        return ("lixo", 0, 0, 0, 0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, 1)
 
     def GetAdditionalCasesNumber(self):
         return len(self.adicionais)
@@ -225,7 +229,7 @@ def test_volta_avisa_o_que_o_estructo_nao_guarda():
     e = _edificio()
     lido = lt.ler(_tqs_simulado(e, None), B)
     lido["cobrimentos"]["beamCover"], lido["cobrimentos"]["columnCover"] = 3.0, 3.5
-    lido["modelo"]["estrutural"] = "V"
+    lido["modelo"]["estrutural"] = lt.MODELO[4]                   # o leitor traduz o inteiro do TQS: 4 = «V»
     n = _sem_criterios(e)
     avisos = volta.aplicar(n, lido)
     assert any("cobrimento «viga/pilar» diferente no TQS" in a and "fica o maior, 3.5" in a for a in avisos)
@@ -252,3 +256,48 @@ def test_fck_por_piso_com_repeticoes_diferentes_avisa():
                                                                      "variacoes_pilares": [[40.0, 1]]}})
     assert [n.fck_do_pavimento(p, pilares=True) for p in n.pavimentos] == [40.0, 40.0, 30.0]
     assert any("Tipo: pilares com fck C40, C30" in a for a in av)
+
+
+def test_prefixo_inexistente_no_tqs_nao_vira_caso():
+    """GetLoad do TQS devolve istat ≠ 0 (e lixo) para prefixo que não existe: não vira caso."""
+    c = _Cargas()
+    c.casos["ADI9"] = c.GetLoadInexistente()
+    assert lt._caso(c, "ADI9") is None and lt._caso(c, "PERM")["titulo"] == "Permanentes"
+
+
+def test_plantas_do_tqs_casadas_pelo_nome_e_nao_pela_ordem_do_estructo():
+    """Importação sem a planta Fundação (sem LDF): o piso 0 do TQS (Fundação) não tem par; a variação C40 até o
+    piso 2 vale para o Tipo (pisos 1–2) e a Cobertura (piso 3) fica C30 — e não C40, como sairia contando os pisos
+    pelos pavimentos do Estructo. Nome com caixa diferente («TIPO») casa."""
+    e = _edificio()
+    n = _sem_criterios(e)
+    n.pavimentos = n.pavimentos[1:]
+    n.pavimentos[0].nome = "TIPO"
+    plantas = [{"nome": "Fundação", "repeticoes": 1}, {"nome": "Tipo", "repeticoes": 2, "fck": 35.0},
+               {"nome": "Cobertura", "repeticoes": 1}]
+    av = volta.aplicar(n, {"formato": volta.FORMATO, "plantas": plantas,
+                           "materiais": {"fck_vigas_lajes": 30.0, "fck_pilares": 30.0,
+                                         "variacoes_pilares": [[40.0, 2]]}})
+    assert [n.fck_do_pavimento(p, pilares=True) for p in n.pavimentos] == [40.0, 30.0]
+    assert n.pavimentos[0].fck == 35.0
+    assert any("plantas do TQS sem pavimento de mesmo nome no Estructo: Fundação" in a for a in av)
+
+
+def test_volta_mais_antigo_que_o_processamento_e_ignorado(tmp_path):
+    import json
+    import os
+    arq = volta.arquivo_de("EST-Z", tmp_path)
+    arq.write_text(json.dumps({"formato": volta.FORMATO}), encoding="utf-8")
+    os.utime(arq, (1000.0, 1000.0))
+    avisos: list[str] = []
+    assert volta.ler("EST-Z", tmp_path, mais_novo_que=5000.0, avisos=avisos) is None
+    assert any("anteriores ao último processamento" in a for a in avisos)
+    assert volta.ler("EST-Z", tmp_path, mais_novo_que=900.0) is not None
+
+
+def test_caso_variavel_sem_psi_proprio_volta_sem_psi():
+    e = _edificio()
+    e.casos_carga[1].psi = None                   # «Jardim» sem ψ próprio: a ida grava o ψ do ACID do TQS
+    n = _sem_criterios(e)
+    volta.aplicar(n, lt.ler(_tqs_simulado(e, None), B))
+    assert [(c.nome, c.psi) for c in n.casos_carga] == [("Paredes", None), ("Jardim", None)]

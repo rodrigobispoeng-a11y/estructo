@@ -258,10 +258,11 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
     from estructo.tqs import volta as vt
     if volta is None:
-        volta = vt.ler(Path(ed.pasta).name)
+        datas = [p.ldf.stat().st_mtime for p in ed.plantas if p.ldf is not None and p.ldf.is_file()]
+        volta = vt.ler(Path(ed.pasta).name, mais_novo_que=max(datas) if datas else None, avisos=avisos)
     if volta is not None:
         avisos += [f"critérios do TQS: {a}" for a in vt.aplicar(edificio, volta)]
-    else:
+    elif not any("critérios do TQS em" in a for a in avisos):
         avisos.append("sem os critérios lidos pela API do TQS (rode tools/tqs_ponte/ler_do_tqs.py): fck, CAA, "
                       "cobrimentos, vento e casos adicionais ficam os do Estructo (PB.3)")
     if ed.armaduras:

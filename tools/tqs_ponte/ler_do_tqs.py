@@ -2,7 +2,7 @@
 `volta.json` que a importação do Estructo aplica (`estructo.tqs.volta`).
 
 Roda no Python do TQS, na máquina do TQS (como o `montar_no_tqs.py`), e só lê: abre o edifício pelo nome, lê os
-critérios e grava o JSON FORA da pasta do TQS (padrão: Documentos\Estructo\volta-tqs\<NOME>.json, onde a importação
+critérios e grava o JSON FORA da pasta do TQS (padrão: <perfil do usuário>\Documents\Estructo\volta-tqs\<NOME>.json, onde a importação
 do Estructo procura pelo nome da pasta do edifício).
 
 Lido (pacote TQS V26, `TQSBuild`; manual Programação TQS Python, seção 9):
@@ -20,6 +20,7 @@ Uso: python ler_do_tqs.py NOME-DO-EDIFICIO [--saida arquivo.json]
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import json
 import re
 import sys
@@ -31,7 +32,7 @@ VERSAO = 1
 CAA = ("I", "II", "III", "IV")                     # environmentalClass 0..3 (manual 9.7)
 RUGOSIDADE = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}     # CARRPOR.DAT, como `montar_no_tqs.RUGOSIDADE_TQS`
 CLASSE_VENTO = ("A", "B", "C")
-MODELO = {3: "IV", 5: "VI"}                        # TQSBuild.PORTICO_HORVER, PORTICO_LAJES
+MODELO = {0: "indefinido", 1: "II", 2: "III", 3: "IV", 4: "V", 5: "VI"}     # TQSBuild.PORTICO_xxx
 COBRIMENTOS = ("beamCover", "columnCover", "slabLowerCover", "slabUpperCover", "foundationCover",
                "beamAndSlabSoilCover", "columnSoilCover")
 GRUPOS = ("permanente", "acidental", "excepcional")
@@ -53,7 +54,7 @@ def _tenta(f, *a, padrao=None):
 
 def _caso(cargas, prefixo: str) -> dict | None:
     v = _tenta(cargas.GetLoad, prefixo)
-    if not v:
+    if not v or (len(v) > 13 and v[13] != 0):     # istat ≠ 0: prefixo que o TQS não tem (o resto é lixo)
         return None
     titulo, grupo, _vigtrans, _reduz, _mulaxi, gamaf, igamafd, gamafd, psi0, psi1, psi2 = v[:11]
     return {"prefixo": prefixo, "titulo": str(titulo).strip(), "grupo": GRUPOS[grupo] if 0 <= grupo < 3 else grupo,
@@ -121,6 +122,7 @@ def main(argv=None) -> int:
         return 1
     dados = ler(ed, B)
     dados["edificio"] = args.nome
+    dados["lido_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
     saida.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"gravado {saida}")
     return 0

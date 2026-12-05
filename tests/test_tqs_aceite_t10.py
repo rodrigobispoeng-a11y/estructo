@@ -1,0 +1,93 @@
+"""T.10: números do aceite do G11T (`estructo.tqs.aceite`).
+
+Dados sintéticos: o edifício de `test_tqs_sapatas` (pilares P1 e P12, sapatas S1 e S12 na Fundacao) com a S1 do
+desenho do TQS (`DADOS_S1`: N1 9 ø10 C = 138, N2 9 ø10 C = 147) e a tabela da listagem `test_tqs_tabela_ferros.LST`.
+Nenhum arquivo do TQS no repositório. Oráculos à mão, em cada teste.
+"""
+from __future__ import annotations
+
+import pytest
+from test_tqs_tabela_ferros import LST, _sapata_s1
+
+from estructo.modelo import Obra, Projeto
+from estructo.tqs import aceite as ac
+from estructo.tqs import tabela_ferros as tf
+from estructo.tqs.formas_dxf import ConferenciaForma, Diferenca, PlantaConferida
+
+TABELA_S1 = [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in tf.ler_tabela(LST)["S1"]]
+
+
+def _com_detalhes(tabela, resumo=None):
+    from estructo.aplicacoes import detalhar as dtl
+    e = _sapata_s1(tabela)
+    s1 = next(s for s in e.pavimentos[0].sapatas if s.nome == "S1")
+    if resumo is not None:
+        s1.armadura_tqs["resumo"] = resumo
+    proj = Projeto(obra=Obra("x"), edificios=[e])
+    e.documentos, _ = dtl.gerar(proj, e, ("sapatas",), None, None, None, {}, {})
+    return e
+
+
+def test_cobertura_por_tipo():
+    e = _sapata_s1(TABELA_S1)
+    s12 = next(s for s in e.pavimentos[0].sapatas if s.nome == "S12")
+    s12.desenho_tqs = {"origem": "TQS", "arquivo": "S12.DXF"}           # a S12 entrou como desenho (T.8)
+    p12 = next(p for p in e.pilares if p.nome == "P12")
+    p12.armadura_tqs = {"origem": "TQS", "leitor": "dxf", "ferros": []}  # P12 promovido a ferros pelo DXF
+    cob = ac.cobertura(e)
+    # oráculo à mão: sapatas S1 (DWG) e S12 (reserva) → 1 de 2 na reserva = 50 %; pilares P1 (sem) e P12 (DXF)
+    s, p = cob["sapata"], cob["pilar"]
+    assert (s.total, s.dwg, s.dxf_ferros, s.reserva, s.sem) == (2, 1, 0, 1, [])
+    assert s.fracao_reserva == pytest.approx(0.5)
+    assert (p.total, p.dwg, p.dxf_ferros, p.reserva, p.sem) == (2, 0, 1, 0, ["P1"])
+    assert p.fracao_reserva == 0.0
+    assert cob["viga"].total == 0 and cob["laje"].total == 0     # sem vigas e sem lajes no edifício
+
+
+def test_posicoes_iguais_a_tabela():
+    e = _com_detalhes(TABELA_S1, {"peso": 16.0, "prancha": "003", "elementos": ["S1"],
+                                  "bitolas": [["50A", 10.0, 26, 16.0]]})
+    pos, sem = ac.posicoes(e)
+    assert sem == []
+    (s1,) = pos
+    # oráculo: a tabela da S1 tem 2 linhas (N1 e N2), as duas iguais ao desenho
+    assert (s1.nome, s1.posicoes, s1.divergentes) == ("S1", 2, 0)
+    # peso do desenho: (9·1,38 + 9·1,47) m × 0,617 kg/m (ø10, NBR 7480 Tabela B.1) = 25,65 m × 0,617 = 15,83 kg
+    assert s1.peso_desenho == pytest.approx(25.65 * 0.617, abs=0.05)
+    assert s1.peso_confere is True                               # |16 − 15,83| ≤ 1 kgf
+
+
+def test_posicoes_divergentes_contadas_por_marca():
+    # N1 com 10 barras, N2 em ø12,5 e um N3 que o desenho não tem: três marcas divergentes de três linhas
+    e = _com_detalhes([["50A", 1, 10.0, 10, 138, 1380], ["50A", 2, 12.5, 9, 150, 1350], ["50A", 3, 8.0, 4, 100, 400]])
+    (s1,), _ = ac.posicoes(e)
+    assert (s1.posicoes, s1.divergentes) == (3, 3)
+    assert s1.peso_tqs is None and s1.peso_confere is None
+
+
+def test_resumo_da_prancha_por_bitola():
+    resumo = {"peso": 16.0, "prancha": "003", "elementos": ["S1"], "bitolas": [["50A", 10.0, 26, 16.0]]}
+    e = _com_detalhes(TABELA_S1, resumo)
+    linhas, incompletas = ac.pranchas(e)
+    assert incompletas == []
+    (b,) = linhas
+    # tolerância D-797 do ø10: máx(1; 0,5 + 0,5 × 0,617) = 1 kgf
+    assert (b.prancha, b.aco, b.bitola, b.peso_tqs, b.tolerancia) == ("003", "50A", 10.0, 16.0, pytest.approx(1.0))
+    assert b.confere
+    # a prancha com um elemento que não veio fica sem conferência
+    e2 = _com_detalhes(TABELA_S1, {**resumo, "elementos": ["S1", "S9"]})
+    assert ac.pranchas(e2) == ([], ["003: faltam S9"])
+
+
+def test_formas_e_relatorio():
+    conf = ConferenciaForma([Diferenca("viga", "V1", "face 3 mm fora"), Diferenca("viga", "V2", "ponta 5 mm"),
+                             Diferenca("pilar", "P1", "seção")], {"pilar": 10, "viga": 12})
+    fp = ac.formas([PlantaConferida("TERREO", "p1", "FOR0004.DXF", conf), PlantaConferida("ATICO", "p2", erro="sem FOR")])
+    assert fp[0].diferencas == {"viga": 2, "pilar": 1} and fp[1].erro == "sem FOR"
+    e = _com_detalhes(TABELA_S1)
+    pos, sem = ac.posicoes(e)
+    texto = ac.relatorio("Teste", fp, ac.cobertura(e), pos, sem, [], [], {"Tempo": "1 s"})
+    assert "Total de diferenças de fôrma: **3**" in texto
+    assert "| Sapatas | 2 | 1 | 0 | 0 | 1 | 0,0 % |" in texto
+    assert "1 elemento(s) com tabela: **1** sem divergência; 2 posições, **0** divergente(s)" in texto
+    assert "- Tempo: 1 s" in texto

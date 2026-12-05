@@ -141,3 +141,72 @@ def test_salvo_no_modelo_vira_detalhe_tipico_e_entra_por_copia(tmp_path):
     dt.gravar(bib, tmp_path / "b.json")
     lida = dt.abrir(tmp_path / "b.json")
     assert lida.detalhes == [] and dt.CATEGORIA_BIM not in lida.categorias
+
+
+# --- reabrir o detalhe 3D e reenviar no mesmo lugar (pedido de 05/12/2026) ------------------------------------------
+def _com_2d_na_folha():
+    projeto, ed, folha, hist = _projeto()
+    s1 = _doc("V1")
+    hist.executar(fl.documento_no_projeto(ed, s1))
+    hist.executar(fl.inserir_vista(ed, folha.id, s1.id))
+    return projeto, ed, folha, hist, s1
+
+
+def test_enviado_guarda_o_estado_reabre_e_atualiza_no_lugar():
+    """O enviado à prancha guarda o estado da janela (não vira detalhe salvo da lista); reenviado, o documento troca de
+    conteúdo com o mesmo id e a vista fica no mesmo ponto de inserção; a escala nova (1:25 → 1:50) vai para a vista e
+    para o nome dela; um desfazer volta tudo."""
+    _p, ed, folha, hist, s1 = _com_2d_na_folha()
+    estado = {"escala": 25, "titulo": "Nó P1", "contexto": "armaduras", "origem": s1.id}
+    hist.executar(d3.enviar_detalhe_3d(ed, s1.id, _jpeg(), 1500, 600, 4.48, "V1", escala=25, titulo="Nó P1",
+                                          estado_janela=estado))
+    enviado, vista = ed.documentos[-1], ed.vistas_folha[-1]
+    assert d3.detalhes_bim(ed) == [] and d3.e_reabrivel(ed, enviado.id) and not d3.e_reabrivel(ed, s1.id)
+    assert d3.estado_para_reabrir(ed, enviado.id) == (estado, None, enviado.id)
+    posicao, escala = vista.posicao, vista.escala
+    novo_estado = dict(estado, escala=50, titulo="Nó P1 revisto")
+    novo = d3.documento_do_detalhe(_jpeg(), 1500, 600, 4.48, "V1", 50, titulo="Nó P1 revisto",
+                                   estado_janela=novo_estado)
+    hist.executar(d3.atualizar_na_prancha(ed, enviado.id, novo))
+    atual = next(d for d in ed.documentos if d.id == enviado.id)
+    assert atual.nome == "Nó P1 revisto" and atual.escala == 50 and len(ed.documentos) == 2
+    assert vista.posicao == posicao and vista.escala == 50 and len(ed.vistas_folha) == 2
+    assert vista.nome == "Nó P1 revisto 1:50"                           # era «Nó P1 1:25»
+    assert d3.estado_para_reabrir(ed, enviado.id)[0]["titulo"] == "Nó P1 revisto"
+    hist.desfazer()
+    atual = next(d for d in ed.documentos if d.id == enviado.id)
+    assert atual.nome == "Nó P1" and atual.escala == escala and vista.escala == escala
+    with pytest.raises(cm.ComandoRecusado):
+        d3.atualizar_na_prancha(ed, "nao-existe", novo)
+
+
+def test_copia_do_salvo_reabre_o_salvo_e_acompanha_a_edicao():
+    """A cópia de um Detalhe BIM salvo, na folha, reabre o salvo; refazer o salvo refaz as cópias no mesmo passo
+    (id, origem e lugar ficam); desfazer volta os dois."""
+    _p, ed, folha, hist, _s1 = _com_2d_na_folha()
+    doc = d3.documento_do_detalhe(_jpeg(), 1500, 600, 4.48, "V1", 25, titulo="A", estado={"escala": 25, "titulo": "A"})
+    hist.executar(d3.salvar_no_modelo(ed, doc))
+    dif, _fora = fl.adicionar_detalhes_tipicos(ed, folha.id, d3.como_detalhes_tipicos(ed))
+    hist.executar(dif)
+    copia, vista = ed.documentos[-1], ed.vistas_folha[-1]
+    assert d3.estado_para_reabrir(ed, copia.id) == ({"escala": 25, "titulo": "A"}, doc.id, copia.id)
+    assert d3.estado_para_reabrir(ed, doc.id) == ({"escala": 25, "titulo": "A"}, doc.id, None)
+    posicao = vista.posicao
+    novo = d3.documento_do_detalhe(_jpeg(), 1500, 600, 4.48, "V1", 25, titulo="B", estado={"escala": 25,
+                                                                                           "titulo": "B"})
+    dif = d3.salvar_no_modelo(ed, novo, substituir=doc.id)
+    assert len(dif.alterados) == 3                     # o salvo, a cópia e o nome da vista da cópia («A 1:25»)
+    hist.executar(dif)
+    copia = next(d for d in ed.documentos if d.id == copia.id)
+    assert copia.nome == "B" and copia.aplicacao["origem_bim"] == doc.id and not d3.e_detalhe_bim_salvo(copia)
+    assert vista.posicao == posicao and d3.estado_para_reabrir(ed, copia.id)[0]["titulo"] == "B"
+    assert vista.nome == "B 1:25"
+    hist.desfazer()
+    assert next(d for d in ed.documentos if d.id == copia.id).nome == "A"
+    assert d3.detalhes_bim(ed)[0].nome == "A"
+
+
+def test_detalhe_3d_antigo_sem_estado_nao_reabre():
+    _p, ed, _folha, hist, s1 = _com_2d_na_folha()
+    hist.executar(d3.enviar_detalhe_3d(ed, s1.id, _jpeg(), 1500, 600, 4.48, "V1"))
+    assert d3.estado_para_reabrir(ed, ed.documentos[-1].id) is None and d3.estado_para_reabrir(ed, "x") is None

@@ -332,13 +332,18 @@ class EditorDetalheBIM(QWidget):
                 "sombra": self.sombra.isChecked(), "titulo": self.titulo.text().strip(),
                 "subtitulo": self.subtitulo.text().strip(), "descricao": self.descricao.toPlainText().strip(),
                 "tags": [asdict(t) for t in self.tags], "cotas": [asdict(c) for c in self.cotas],
-                "contexto": self.janela.contexto}
+                "contexto": self.janela.contexto, "origem": getattr(self.janela, "documento_origem", None),
+                "janela": self.janela.estado_da_janela()}
 
-    def restaurar(self, estado: dict, salvo_id: str | None = None) -> None:
-        """Reabre um detalhe salvo para editar: estilo, câmera, textos, tags e cotas (a vista volta travada)."""
+    def restaurar(self, estado: dict, salvo_id: str | None = None, alvo: str | None = None) -> None:
+        """Reabre um detalhe salvo (ou enviado à prancha) para editar: estilo, corte e visibilidade, câmera, textos,
+        tags e cotas (a vista volta travada). `alvo`: o documento da folha que o envio refaz no lugar (05/12/2026)."""
         from estructo.cena3d import Camera
         self.salvo_id = salvo_id
+        if hasattr(self.janela, "definir_alvo_prancha"):
+            self.janela.definir_alvo_prancha(alvo, salvo=salvo_id is not None)
         self.janela.definir_detalhe_bim(True)
+        self.janela.aplicar_estado_da_janela(estado.get("janela") or {})
         self.escala.setCurrentIndex(max(0, self.escala.findData(int(estado.get("escala", ESCALA_PADRAO)))))
         self.altura.setValue(float(estado.get("altura_texto_mm", ALTURA_TEXTO_PADRAO_MM)))
         self.fundo.setCurrentIndex(max(0, self.fundo.findText(estado.get("fundo", "Branco"))))

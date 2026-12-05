@@ -85,8 +85,9 @@ class JanelaDetalhesTipicos(QDialog):
     fôrmas). `redefinir(detalhe)`, depois de salvar no editor, oferece trocar o conteúdo dos já inseridos (P.2c)."""
 
     def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None,
-                 redefinir=None, varios: bool = False, do_modelo=(), imagens_do_modelo=None) -> None:
+                 redefinir=None, varios: bool = False, do_modelo=(), imagens_do_modelo=None, editar_bim=None) -> None:
         super().__init__(parent)
+        self.editar_bim = editar_bim         # 05/12/2026: editar_bim(id do detalhe BIM salvo) → reabre na janela 3D
         self.setWindowTitle("Detalhes típicos")
         self.setObjectName("janelaDetalhesTipicos")
         self.resize(900, 560)
@@ -302,9 +303,9 @@ class JanelaDetalhesTipicos(QDialog):
         if d is None:
             self.info.setText("Nenhum detalhe nesta categoria. Importe um DXF ou crie da seleção na planta.")
             return
-        if (d.parametros or {}).get("detalhe_bim"):           # detalhe BIM do modelo: a imagem, sem editar aqui
+        if (d.parametros or {}).get("detalhe_bim"):           # detalhe BIM do modelo: a imagem; edita na janela 3D
             self.botao_apagar.setEnabled(False)
-            self.botao_editar.setEnabled(False)
+            self.botao_editar.setEnabled(self.editar_bim is not None)
             self._previa_imagem(self.imagens_do_modelo.get(d.id))
             self.info.setText(f"{d.nome} — detalhe BIM salvo no modelo, escala 1:{d.escala}. {d.descricao}")
             return
@@ -505,10 +506,18 @@ class JanelaDetalhesTipicos(QDialog):
         return JanelaEditorDetalhe(self.biblioteca, self.caminho, detalhe, self)
 
     def editar(self) -> bool:
-        """P.2b: edita o detalhe escolhido; o que foi salvo aparece na lista e na prévia."""
+        """P.2b: edita o detalhe escolhido; o que foi salvo aparece na lista e na prévia. O detalhe BIM do modelo
+        reabre na janela 3D (esta janela fecha para dar lugar a ela)."""
         d = self.detalhe_atual()
         if d is None:
             return False
+        if (d.parametros or {}).get("detalhe_bim"):
+            if self.editar_bim is None:
+                return False
+            ident = d.parametros["detalhe_bim"]
+            self.reject()
+            self.editar_bim(ident)
+            return True
         editor = self.abrir_editor(d)
         editor.exec()
         if editor.salvo is None:

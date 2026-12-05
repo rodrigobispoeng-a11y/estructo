@@ -134,4 +134,4 @@ def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[Pad
         if por_id[ident].nome != novo:
             entradas.extend(cm.alterar(edificio, ident, nome=novo).alterados)
     onde = "selecionados" if somente is not None else ("do edifício" if tipo == "Pilar" else "do pavimento")
-    return cm.Diferenca(f"Renumerar {padrao.prefixo} {onde} pelo CG", edificio.id, alterados=tuple(entradas))
+    return cm.Diferenca(f"Renumerar {padrao.prefixo.strip()} {onde} pelo CG", edificio.id, alterados=tuple(entradas))

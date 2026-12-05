@@ -206,3 +206,29 @@ def test_reta_maior_que_o_lado_recusa_o_desenho():
                                     DADOS_S1["ferros"][1]]}
     with pytest.raises(ValueError, match="não cabe"):
         ts.malhas_do_tqs(dados, 1.00, 1.05)
+
+
+S17 = ("FUNDACAO 0 0 14.0 30.0 1 90.00 120.00 24.00 40.00 33.00 0.00 60.00 40.00 40.00 180.000 1.900 0.600")
+
+
+def test_sapata_excentrica_do_lado_certo():
+    """T.10j (aceite do G11T, S17 do Ronaldo): colar 24 × 40 a 180° com centro em (0; 0), sapata 90 × 120 com ExcX 33.
+    Na FOR0002 do TQS a sapata vai de x = −12 a +78 cm (centro em +33 no x global, o lado oposto ao −x local do colar):
+    a excentricidade é a do pilar em relação à sapata no sistema local → centro = colar − R(180°)·(33; 0) = (+0,33; 0)."""
+    base = f"""GEOMETRIA
+ 1 0.0, 0.0
+  P17 1 NAS AP8017
+  P8017 'S17' 1 FUNDACAO RP17
+FIM
+DIMENSOES
+  P17 R 14.000/30.000 ANG 180.000 BASE 7.000000,15.000000 HFUN 60.000
+  P8017 R 24.000/40.000 ANG 180.000 BASE 12.000000,20.000000 EMCONTSOL {S17}
+FIM
+"""
+    topo = "GEOMETRIA\n 1 0.0, 0.0\n  P17 1 MOR\nFIM\nDIMENSOES\n  P17 R 14.000/30.000 ANG 180.000 BASE 7.000000,15.000000\nFIM\n"
+    e, avisos = edificio_de_ldf("T", [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(base, 9.80665)),
+                                      PlantaTQS("Terreo", "Tipo", 3.0, 3.0, ler_ldf(topo, 9.80665))], 25.0)
+    s17 = e.pavimentos[0].sapatas[0]
+    assert s17.origem == pytest.approx((0.33, 0.0), abs=1e-6)
+    assert _extensao(s17) == pytest.approx((0.90, 1.20))
+    assert any("S17 com excentricidade (33; 0)" in a for a in avisos)

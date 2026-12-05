@@ -2598,8 +2598,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     Ronaldo): o topo mais alto entre elas, com nível auxiliar, DFS e rebaixo (`Pilar.desnivel_topo`)
   - [ ] T.10i Trecho excedente das vigas nos encontros (Ronaldo): em planta nenhuma ponta passa da face do apoio;
     hipótese: a ponta da viga com desnível fica acima do topo do pilar (resolvida pela T.10h); conferir no 3D
-  - [ ] T.10j Sapatas S17 e S26 do Ronaldo giradas 180° em relação ao TQS (a conferência da fôrma já aponta 8 de 12
-    arestas fora)
+  - [x] T.10j Sapatas S17 e S26 do Ronaldo giradas 180° em relação ao TQS (a conferência da fôrma já aponta 8 de 12
+    arestas fora). Feito: a excentricidade do TQS é a do pilar em relação à sapata (D-790)
   - [ ] T.10e Posições que faltam: N3 de estribo ø5 das vigas (V105, V306, V32, V49, V205, V207, V208), estribos
     de V202/V204/V207/V208 da Yara (C 17–19 cm menor), N1 dos blocos (aço/ø/quantidade)
   - [ ] T.10f Fôrma: diferenças de blocos na fundação da Yara (48), vigas do 02-SUPERIOR do Rangel e da cobertura;

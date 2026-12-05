@@ -625,7 +625,7 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
     """T.1d: as sapatas do TQS (elementos `FUNDACAO` do LDF com o 1º número 0) viram `Sapata` da planta. Sistema local
     da sapata = o do colar no LDF (o ângulo do elemento; Xsap ao longo do x local, conferido na FOR0002.DXF do
     Guilherme-Anna: S12, 120 × 170 a 270°, desenhada com 170 em x e 120 em y na planta); origem no centro do colar
-    mais a excentricidade (ExcX, ExcY) no sistema local (hipótese D-790). Altura = a do TQS; altura na borda = a menor
+    menos a excentricidade (ExcX, ExcY) no sistema local: a do pilar em relação à sapata (D-790, T.10j). Altura = a do TQS; altura na borda = a menor
     de H0x e H0y (D-790); folga da plataforma = a largura do colar; DFS = desnível do topo. Isolada com um pilar,
     associada com mais."""
     por_nome = {p.nome: p for p in e.pilares}
@@ -651,9 +651,12 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             a = math.radians(p.angulo)
             c, s = math.cos(a), math.sin(a)
             ex, ey = nums[_S_EX] * CM_LDF, nums[_S_EY] * CM_LDF
+            # T.10j (aceite do G11T, Ronaldo S17 e S26, a 180° com ExcX 33 e a sapata do lado +x global do colar na
+            # FOR0002): a excentricidade do TQS é a do pilar (colar) em relação ao centro da sapata, no sistema local;
+            # o centro da sapata fica no colar menos ela (D-790, sinal conferido)
             if ex or ey:
-                avisos.append(f"{pt.nome}: sapata {nome} com excentricidade ({ex * 100:g}; {ey * 100:g}) cm do TQS, "
-                              "aplicada no sistema local; confira (D-790)")
+                avisos.append(f"{pt.nome}: sapata {nome} com excentricidade ({ex * 100:g}; {ey * 100:g}) cm do TQS "
+                              "(pilar em relação ao centro da sapata, no sistema local, D-790)")
             folga = max(0.0, (nums[_S_CX] - nums[_S_PX]) / 2 * CM_LDF) if nums[_S_PX] > 0 else 0.05
             # T.4b (29/11/2026): a fôrma do TQS desenha o colar (o contorno do elemento FUNDACAO) como topo da sapata;
             # o «PX» do LDF pode ser de uma seção antiga do pilar (S7 do Guilherme-Anna: PX 12, pilar 19/30, colar
@@ -669,7 +672,7 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             pilares = [por_nome[q.nome].id for q in nascem if q.nome in por_nome]
             pav.sapatas.append(el.Sapata(
                 nome=nome, tipo=el.TIPOS_SAPATA[0] if len(pilares) <= 1 else el.TIPOS_SAPATA[1],
-                origem=(cx + c * ex - s * ey, cy + s * ex + c * ey), angulo=a,
+                origem=(cx - (c * ex - s * ey), cy - (s * ex + c * ey)), angulo=a,
                 contorno=[(-B / 2, -L / 2), (B / 2, -L / 2), (B / 2, L / 2), (-B / 2, L / 2)],
                 altura=h, altura_borda=h0, desnivel_topo=p.dfs or 0.0, folga=round(folga, 4), pilares=pilares))
 

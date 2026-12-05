@@ -508,3 +508,14 @@ def test_topo_do_pilar_sem_desnivel_fica_na_planta(importado):
     e, avisos = importado
     assert [p.desnivel_topo for p in e.pilares] == [0.0, 0.0]
     assert not any("(T.10h)" in a for a in avisos)
+
+
+def test_viga_faixa_do_tqs_marcada():
+    """T.10 (D-1017): «FAI» no DIMENSOES (V901 100/30 «FAI FLE 0.50» do Ronaldo) marca a viga faixa; sem FAI, não."""
+    texto = TOPO_DESNIVEL.replace("VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00", "VD1 S1 100.0/30.0 FAI FLE 0.50")
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, _avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    vigas = {v.nome: v for p in e.pavimentos for v in p.vigas}
+    assert vigas["VD1"].viga_faixa and vigas["VD1"].b == pytest.approx(1.0)
+    assert not vigas["VD2"].viga_faixa

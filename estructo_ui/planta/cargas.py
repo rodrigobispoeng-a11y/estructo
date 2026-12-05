@@ -164,10 +164,15 @@ class CargasPlantaMixin:
         eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in self.figuras
                  if f.camada == "ativo" and f.tipo == "Viga"}
         for viga in pav.vigas:
-            inteiras = [c for c in viga.cargas if getattr(c, "trecho", None) is None]
-            # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento)
-            ks = [k for k, c in enumerate(viga.cargas) if getattr(c, "trecho", None) is None]
-            grupos = [([tuple(map(float, q)) for q in eixos.get(viga.id, ())], inteiras, ks)] if inteiras else []
+            # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento); D-1017: a carga
+            # por área na viga inteira tem o seu grupo («CD … tf/m2»)
+            eixo = [tuple(map(float, q)) for q in eixos.get(viga.id, ())]
+            grupos = []
+            for area in (False, True):
+                ks = [k for k, c in enumerate(viga.cargas) if getattr(c, "trecho", None) is None
+                      and bool(getattr(c, "por_area", False)) == area]
+                if ks:
+                    grupos.append((eixo, [viga.cargas[k] for k in ks], ks))
             grupos += [(cp.subpolilinha(viga.pontos, *c.trecho), [c], [k]) for k, c in enumerate(viga.cargas)
                        if getattr(c, "trecho", None) is not None]
             meia = float(viga.b) * (0.5 - cp.RECUO_VIGA)

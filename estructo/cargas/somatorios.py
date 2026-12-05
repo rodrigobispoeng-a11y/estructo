@@ -188,14 +188,18 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             continue
         for k, c in enumerate(_validas(r)):
             t = getattr(c, "trecho", None)
+            q = el.carga_linear_da_viga(c, r)          # D-1017: a carga por área vezes a largura da viga
+            texto = descricao_da_carga(c)
+            if getattr(c, "por_area", False):
+                b = el.largura_de_carga_da_viga(r)
+                texto += f" ({c.valor:.2f} kN/m² × b = {b:.2f} m)".replace(".", ",")
             if t is None:
-                s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome, descricao_da_carga(c),
-                                          c.valor, comp, c.valor * comp))
+                s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome, texto, q, comp, q * comp))
             else:                       # D-467: só o trecho; vai às barras pela posição, não pelo total da viga
                 ln = max(0.0, min(float(t[1]), comp) - max(float(t[0]), 0.0))
                 s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome,
-                                          f"{descricao_da_carga(c)} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
-                                          c.valor, ln, c.valor * ln, f"trecho:{k}"))
+                                          f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
+                                          q, ln, q * ln, f"trecho:{k}"))
     _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio)
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=lambda x: x.id):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:

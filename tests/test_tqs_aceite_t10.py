@@ -153,7 +153,8 @@ def test_viga_do_tqs_sai_mesmo_com_a_grelha_que_nao_resolve(monkeypatch):
 
 def test_viga_do_tqs_sem_esforcos_tem_corte_no_meio_do_vao():
     """T.10b (Eng. Rodrigo, 05/12/2026: «por que as vigas ficaram sem os cortes?»): sem esforços não há seção de cálculo;
-    o corte sai no meio de cada vão (a V1 tem um vão), com as barras que passam ali (N1 e N2) e o estribo N3."""
+    o corte sai no meio de cada vão (a V1 tem um vão, s = 2,50 m), com as barras que passam ali e o estribo N3. Conta à
+    mão pelos ferros do `DADOS`: N1 vai de −0,07 a 5,07 m (passa); N2, negativo, de 3,00 a 5,07 m (não passa)."""
     from test_fatia_viga_grelha import caso
     from test_tqs_armadura_vigas import DADOS
 
@@ -166,4 +167,4 @@ def test_viga_do_tqs_sem_esforcos_tem_corte_no_meio_do_vao():
     vao = vp.entrada.vaos[0]
     assert [(c.secao, c.estribo) for c in cortes] == [("Vão 1", 3)]
     assert cortes[0].s == pytest.approx(0.5 * (vao.s0 + vao.s1))
-    assert {b.marca for b in cortes[0].barras} == {1, 2}
+    assert {b.marca for b in cortes[0].barras} == {1}

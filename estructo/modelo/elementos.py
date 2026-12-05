@@ -99,6 +99,25 @@ class CargaAplicada:
     # fatia 3 (D-468): só na laje, o polígono carregado (m, coordenadas da planta, como o contorno); a carga por área
     # vale só dentro dele. None = a laje inteira
     regiao: list[tuple[float, float]] | None = None
+    # T.10 (Eng. Rodrigo, 05/12/2026: «em vigas faixa, a largura é considerável então deve ser possível distribuir uma
+    # carga por m² sobre ela, como se fosse uma laje»; D-1017): só na viga, `valor` em kN/m² sobre a largura em planta;
+    # a carga linear é valor × b (`carga_linear_da_viga`)
+    por_area: bool = False
+
+
+def largura_de_carga_da_viga(viga) -> float:
+    """m: a largura em planta que recebe a carga por área da viga (D-1017). Com seção por trecho (D-411), a maior das
+    larguras, hipótese conservadora (a carga por área vale na viga inteira ou no trecho dela)."""
+    larguras = [float(viga.b)] + [float(t["b"]) for t in (getattr(viga, "secoes_trecho", None) or [])
+                                  if isinstance(t, dict) and "b" in t]
+    return max(larguras)
+
+
+def carga_linear_da_viga(carga, viga) -> float:
+    """kN/m da carga lançada na viga: o valor (linear) ou valor × largura (carga por área, D-1017)."""
+    if getattr(carga, "por_area", False):
+        return float(carga.valor) * largura_de_carga_da_viga(viga)
+    return float(carga.valor)
 
 
 @dataclass

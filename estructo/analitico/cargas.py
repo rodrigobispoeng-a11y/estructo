@@ -839,7 +839,7 @@ def _pontos_do_trecho(pontos, s0: float, s1: float):
 
 
 def _parcelas_dos_trechos(pav, ocorrencia) -> list:
-    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual, carga_linear_da_viga
     saida = []
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         r = pt.ler(viga, pav.id, ocorrencia)
@@ -847,8 +847,9 @@ def _parcelas_dos_trechos(pav, ocorrencia) -> list:
             t = getattr(c, "trecho", None)
             if t is None or c.natureza not in NATUREZAS_CARGA or not c.valor:
                 continue
-            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
-            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            linear = carga_linear_da_viga(c, r)        # D-1017: carga por área vezes a largura da viga
+            g = linear if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = linear if c.natureza == NATUREZAS_CARGA[1] else 0.0
             for p, ds in _pontos_do_trecho(r.pontos, float(t[0]), float(t[1])):
                 saida.append(CargaPontual(r.nome, viga.id, [p], [0.0, 0.0, g * ds, 0.0, 0.0],
                                           [0.0, 0.0, q * ds, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
@@ -942,8 +943,9 @@ def _parcelas_das_regioes(pav, ocorrencia, diag=None) -> list:
                 diag.append(ct.Diagnostico("aviso", "K4-REGIAO-NIVEL", f"{r.nome}: carga em região de laje de nível "
                                            "auxiliar ainda não entra na grelha (D-468)", laje.id))
                 continue
-            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
-            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            linear = carga_linear_da_viga(c, r)        # D-1017: carga por área vezes a largura da viga
+            g = linear if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = linear if c.natureza == NATUREZAS_CARGA[1] else 0.0
             for p, a in _celulas_da_regiao(reg):
                 saida.append(CargaPontual(r.nome, laje.id, [p], [0.0, 0.0, g * a, 0.0, 0.0],
                                           [0.0, 0.0, q * a, 0.0, 0.0], c.caso if g else "", c.caso if q else "",

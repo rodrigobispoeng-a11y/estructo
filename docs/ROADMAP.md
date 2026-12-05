@@ -2596,8 +2596,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.10d Lajes: ARP/ARN sem o sufixo H/V (nenhuma planta lida nos quatro edifícios)
   - [x] T.10h Topo do pilar importado acompanha o desnível das vigas e lajes que chegam nele (Eng. Rodrigo, 05/12/2026,
     Ronaldo): o topo mais alto entre elas, com nível auxiliar, DFS e rebaixo (`Pilar.desnivel_topo`)
-  - [ ] T.10i Trecho excedente das vigas nos encontros (Ronaldo): em planta nenhuma ponta passa da face do apoio;
-    hipótese: a ponta da viga com desnível fica acima do topo do pilar (resolvida pela T.10h); conferir no 3D
+  - [x] T.10i Trecho excedente das vigas nos encontros (Ronaldo): o canto em L do 3D tratava como L a viga que chega
+    no nó do meio de outra (T) e esticava duas vezes (toco de b/2 a b além da face, 80 no Ronaldo → 0)
+  - [x] T.10k Cargas de viga faixa (Eng. Rodrigo, 05/12/2026): carga por área na viga (kN/m² × b, D-1017), «FAI» do
+    LDF marca a viga faixa; V901 do Ronaldo conferida contra a grelha do TQS (FOR0004M.GRE)
   - [x] T.10j Sapatas S17 e S26 do Ronaldo giradas 180° em relação ao TQS (a conferência da fôrma já aponta 8 de 12
     arestas fora). Feito: a excentricidade do TQS é a do pilar em relação à sapata (D-790)
   - [ ] T.10e Posições que faltam: N3 de estribo ø5 das vigas (V105, V306, V32, V49, V205, V207, V208), estribos

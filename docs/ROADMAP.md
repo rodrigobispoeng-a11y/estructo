@@ -2635,6 +2635,22 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.12e (27/11) Equilíbrio global: soma das reações por caso do pórtico (`ESPACIAL\FORnnnn.Lst`, «SOMA REACOES»
     de cada NC) × reações do pórtico do Estructo; Peso Próprio ↔ PP, Cargas permanentes ↔ Permanente, Cargas acidentais
     ↔ Variável, Todas ↔ a soma; item 4 (0,1 %); vento informativo; opção «Equilíbrio» na janela
+- [ ] T.13 Ponte Estructo ↔ TQS completa e sem perda (pedido do Eng. Rodrigo em 05/12/2026: o edifício lançado no
+  Estructo processado no TQS e vice-versa, «sem perda de dados e informações»; levantamento em
+  `docs/validacao/PONTE-TQS-SEM-PERDA.md`). Tudo que a API do TQS V26 aceita vai e volta; o que um lado não representa
+  fica no lado de origem e aparece no balanço da ponte; a volta de um edifício que saiu do Estructo o atualiza
+  - [x] PB.1 (05/12/2026) Critérios e cargas na ida: fck de vigas e lajes, de pilares (base e variações por piso,
+    D-1114) e de fundações, CAA de projeto e cobrimentos (D-1112); casos de carga do usuário como casos adicionais do
+    TQS com o γf do modelo padrão e os ψ do Estructo, cargas no caso de grelha próprio (D-1111); FX, FY, MX e MY da
+    carga concentrada (D-1113); carga por área numa região, carga da cobertura e do reservatório. Falta a rodada no
+    TQS para confirmar as hipóteses (D-1110 a D-1114)
+  - [ ] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca
+  - [ ] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
+  - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
+  - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
+  - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
+  - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
+  - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

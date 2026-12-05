@@ -5,8 +5,10 @@ mão sobre o edifício de `test_tqs_ida.edificio_exemplo` (unidades do Modelador
 - P1 tem lance 20 × 40 no Tipo e 20 × 30 na Cobertura, inserido pelo canto 1 em (100; 200): centros (110; 220) e
   (110; 215). Dois lançamentos: Fundação–Tipo (a planta de nascimento entra no primeiro trecho) e Cobertura.
 - P2 circular Ø30 em (500; 0), Fundação–Tipo.
-- V1 no Tipo: eixo (0; −7) → (500; −7), 14/50, G 1 tf/m. L1: ponto (100; 200), 12 cm, G 2 + 0,5 (Paredes,
-  permanente) = 2,5 tf/m², Q 1,5 tf/m². Carga C1: FZ 10 tf permanente em (300; 300).
+- V1 no Tipo: eixo (0; −7) → (500; −7), 14/50, G 1 tf/m. L1: ponto (100; 200), 12 cm, G 2 tf/m² e Q 1,5 tf/m² no
+  caso 1; o 0,5 tf/m² do caso «Paredes» (permanente) no caso de grelha 2 (PB.1, 05/12/2026: o caso do usuário não é
+  mais somado no caso 1, pedido do Eng. Rodrigo de ponte «sem perda de dados»; os valores à mão são os mesmos, só o
+  caso em que o 0,5 entra mudou). Carga C1: FZ 10 tf permanente em (300; 300).
 """
 from __future__ import annotations
 
@@ -54,12 +56,13 @@ def test_viga_laje_e_cargas_no_caso_1():
     ops, _ = _plano()
     viga = next(op for op in ops if op[0] == "viga")
     assert viga[1:3] == ("Tipo", "V1") and viga[5] == (pytest.approx((0.0, -7.0)), pytest.approx((500.0, -7.0)))
-    assert viga[6:] == (14.0, 50.0, 0.0, pytest.approx(1.0), 0.0)
+    assert viga[6:] == (14.0, 50.0, 0.0, pytest.approx(1.0), 0.0, ())
     laje = next(op for op in ops if op[0] == "laje")
     assert laje[5] == pytest.approx((100.0, 200.0)) and laje[6] == 12.0
-    assert laje[8:10] == (pytest.approx(2.5), pytest.approx(1.5)) and laje[10] is None      # maciça: sem nervura
+    assert laje[8:10] == (pytest.approx(2.0), pytest.approx(1.5)) and laje[10] is None      # maciça: sem nervura
+    assert laje[11] == (("", 2, pytest.approx(0.5), 0.0),)                                  # «Paredes», caso 2
     conc = next(op for op in ops if op[0] == "carga_concentrada")
-    assert conc[2] == pytest.approx((300.0, 300.0)) and conc[3:] == (pytest.approx(10.0), 0.0)
+    assert conc[2] == pytest.approx((300.0, 300.0)) and conc[3:] == (pytest.approx(10.0), 0.0, ())
 
 
 def test_texto_do_ensaio():
@@ -117,7 +120,8 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     modelo = _Gravador(log, "mod")
     M = SimpleNamespace(Model=lambda: modelo, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0, COLUMNSTART_NASCEPIFU=2,
                         COLUMNUSE_COMPRESSAO=0, COLUMNUSE_TIRANTE=4, TPLOAD_CARVIG=0, TPLOAD_CARLAJ=1,
-                        TPLOAD_FORCFZ=4, TPLOAD_CARLIN=12, SLABTYPE_MACICA=0)
+                        TPLOAD_FORCFX=2, TPLOAD_FORCFY=3, TPLOAD_FORCFZ=4, TPLOAD_FORCMX=5, TPLOAD_FORCMY=6,
+                        TPLOAD_CARLIN=12, SLABTYPE_MACICA=0)
     ops, _ = _plano()
     m = mt.Montador(B, M, log=lambda s: None)
     m.edificio("EST-IDA", "MODELO-PADRÃO-ESTRUCTO", [op for op in ops if op[0] == "planta"])
@@ -202,7 +206,7 @@ def test_main_tudo_monta_processa_e_liga_as_pastas(tmp_path, monkeypatch):
     feito = []
     B = SimpleNamespace(BuildingRoot=lambda: str(raiz))
     monkeypatch.setattr(mt, "importar_tqs", lambda: (B, None, "exec"))
-    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None: feito.append(("edificio", nome, modelo)))
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None, criterios=(): feito.append(("edificio", nome, modelo)))
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: feito.append(("modelo", len(ops))))
     monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: feito.append(("processar", TQSExec, nome)))
     monkeypatch.chdir(tmp_path)
@@ -246,7 +250,7 @@ def test_main_liga_as_pastas_mesmo_se_o_tqs_mudar_a_pasta_atual(tmp_path, monkey
     raiz = tmp_path / "TQS"
     (raiz / "EST-IDA" / "Reservatório").mkdir(parents=True)
     monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(raiz)), None, "exec"))
-    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None: None)
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None, criterios=(): None)
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: os.chdir(raiz / "EST-IDA" / "Reservatório"))
     monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: None)
     monkeypatch.chdir(arq.parent)
@@ -293,7 +297,7 @@ def test_main_avisa_quando_o_processamento_para(tmp_path, monkeypatch, capsys):
     arq.parent.mkdir()
     arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
     monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(tmp_path)), None, "x"))
-    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None: None)
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl, analise=None, criterios=(): None)
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: None)
     monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: "FXEXTME.EXE parou")
     assert mt.main([str(arq), "--tudo"]) == 2

@@ -19,6 +19,10 @@ Regras (T.11a; dúvidas D-656 a D-658):
   carga linear sobre a laje (parede) saem como cargas da planta.
 - Casos: o permanente e o variável padrão viram «G» e «Q»; os do usuário levam o nome e a natureza.
 - Fundações (blocos, sapatas), muros, cortinas, escadas e demais elementos: fora desta fatia, com aviso contado.
+- PB.1 (05/12/2026, pedido do Eng. Rodrigo: «ponte completa nos dois sentidos, sem perda de dados»): vão também a
+  CAA de projeto, os cobrimentos nominais por elemento (os do usuário, quando dados; NBR 6118 tabela 7.2), os ψ de cada
+  caso do usuário (D-469), a carga da cobertura (retângulo, D-464) e a do reservatório (peso da água no círculo da
+  base, D-470) como cargas por área numa região.
 """
 from __future__ import annotations
 
@@ -48,8 +52,11 @@ CLASSE_PADRAO = 7
 UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf", "momento": "tf·m",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
-FORA_DA_FATIA = ("blocos", "sapatas", "vigas_alavanca", "muros", "cortinas", "escadas", "cargas_cobertura",
-                 "impactos_pilar", "cargas_reservatorio", "aberturas", "furos_viga", "alinhamentos_alvenaria")
+FORA_DA_FATIA = ("blocos", "sapatas", "vigas_alavanca", "muros", "cortinas", "escadas", "impactos_pilar", "aberturas",
+                 "furos_viga", "alinhamentos_alvenaria")
+LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
+# cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
+ELEMENTOS_COBRIMENTO = ("laje", "viga/pilar", "em contato com o solo", "pilar junto à fundação")
 
 
 def _cm(v: float) -> float:
@@ -167,6 +174,22 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             cargas_planta.append({"tipo": "concentrada", "caso": nome, "nome": c.nome, "ponto": _xy(c.ponto),
                                   "fx": _tf(valores[0]), "fy": _tf(valores[1]), "fz": _tf(valores[2]),
                                   "mx": _tf(valores[3]), "my": _tf(valores[4])})
+    for c in getattr(pav, "cargas_cobertura", ()) or ():
+        # D-464: kN/m² na projeção horizontal sobre o retângulo; cada parcela no seu caso
+        if len(c.pontos) < 3:
+            continue
+        for natureza, valor in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
+            if abs(valor) > 0:
+                caso = getattr(c, "caso_permanente" if natureza == NATUREZAS_CARGA[0] else "caso_variavel", "")
+                cargas_planta.append({"tipo": "area", "caso": nome_do_caso(edificio, _Parcela(caso, natureza)),
+                                      "valor": _tf(valor), "nome": c.nome, "poligono": [_xy(p) for p in c.pontos]})
+    for c in getattr(pav, "cargas_reservatorio", ()) or ():
+        if not c.pontos or c.diametro <= 0:
+            continue
+        cargas_planta.append({"tipo": "area", "caso": nome_do_caso(edificio, _Parcela(c.caso_id, c.natureza)),
+                              "valor": _tf(_pressao_reservatorio(c)), "nome": c.nome,
+                              "poligono": _circulo(c.pontos[0], c.diametro)})
+    _area_fora_das_lajes(pav, cargas_planta, avisos)
     for lista in FORA_DA_FATIA:
         n = len(getattr(pav, lista, ()) or ())
         if n:
@@ -207,6 +230,57 @@ def _nervura(laje) -> dict[str, Any]:
 ENCHIMENTOS_TRELICADA_TQS = (
     ("EPS LEV Unidirecional", "H12/33/120", 12.0, 33.0, 120.0),
 )
+
+
+def _area_fora_das_lajes(pav, cargas: list[dict], avisos: list[str]) -> None:
+    """A carga por área do TQS (`CreateAreaDistributedLoad`) é distribuída na laje dentro do polígono (manual
+    Programação TQS Python); a parte fora das lajes, que o Estructo leva à viga ou ao pilar mais próximo (D-464),
+    não chega à estrutura no TQS. Fica no aviso, com a fração (D-1115), nunca em silêncio."""
+    from estructo.geometria.encontros import area_em_comum
+    lajes = [lj.contorno for lj in pav.lajes if len(lj.contorno) >= 3]
+    for c in cargas:
+        if c["tipo"] != "area":
+            continue
+        pol = [(x / CM, y / CM) for x, y in c["poligono"]]
+        total = pg.area(pol)
+        if total <= 0:
+            continue
+        dentro = sum(area_em_comum(pol, lj) for lj in lajes)
+        fora = max(total - dentro, 0.0) / total
+        if fora > 0.01:
+            avisos.append(f"{pav.nome}, {c.get('nome') or 'carga por área'}: {fora:.0%} da carga por área fora de "
+                          "laje; no TQS essa parte não chega à estrutura (o Estructo a leva à viga ou ao pilar, "
+                          "D-464); lance à mão no TQS (D-1115)")
+
+
+def _pressao_reservatorio(c) -> float:
+    """kN/m² na base do reservatório (D-470: peso da água γw × capacidade no círculo da base), distribuída no polígono
+    de `LADOS_RESERVATORIO` lados inscrito no círculo: a pressão é a do peso dividido pela área do POLÍGONO, para a
+    resultante ficar igual ao peso (área do polígono = n/2 · r² · sen(2π/n))."""
+    from estructo.cargas.reservatorios import peso_agua
+    n, r = LADOS_RESERVATORIO, c.diametro / 2.0
+    return peso_agua(c.capacidade) / (n / 2.0 * r * r * math.sin(2.0 * math.pi / n))
+
+
+def _circulo(centro, diametro: float) -> list[list[float]]:
+    n, r = LADOS_RESERVATORIO, diametro / 2.0
+    return [_xy((centro[0] + r * math.cos(2.0 * math.pi * k / n), centro[1] + r * math.sin(2.0 * math.pi * k / n)))
+            for k in range(n)]
+
+
+def cobrimentos(edificio) -> dict[str, float]:
+    """Cobrimento nominal (cm) de cada elemento: o do usuário (`cobrimentos_usuario`, mm) ou o da tabela 7.2 da NBR
+    6118 pela CAA de projeto, a norma e o controle do edifício (`durabilidade_6118.cobrimento_nominal`)."""
+    from estructo.normas.durabilidade_6118 import cobrimento_nominal
+    usuario = getattr(edificio, "cobrimentos_usuario", None) or {}
+    saida = {}
+    for el in ELEMENTOS_COBRIMENTO:
+        mm = usuario.get(el)
+        if mm is None:
+            mm = cobrimento_nominal(edificio.caa_projeto, el, edificio.norma,
+                                    controle_rigoroso=edificio.controle_rigoroso).valor
+        saida[el] = round(float(mm) / 10.0, 4)
+    return saida
 
 
 def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
@@ -383,13 +457,20 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     casos = [{"nome": "G", "natureza": padrao(NATUREZAS_CARGA[0]).natureza},
              {"nome": "Q", "natureza": padrao(NATUREZAS_CARGA[1]).natureza}]
-    casos += [{"nome": c.nome, "natureza": c.natureza} for c in getattr(edificio, "casos_carga", ()) or ()]
+    casos += [{"nome": c.nome, "natureza": c.natureza, "psi": list(c.psi) if c.psi else None}
+              for c in getattr(edificio, "casos_carga", ()) or ()]
+    nomes_casos = [c["nome"] for c in casos]
+    for nome in sorted({n for n in nomes_casos if nomes_casos.count(n) > 1}):
+        # o TQS e a montagem acham o caso pelo nome: dois casos iguais (ou um caso do usuário «G» ou «Q») se fundem
+        avisos.append(f"caso de carga «{nome}» repetido (ou igual a G/Q): no TQS as cargas dele se juntam num caso só; "
+                      "renomeie no Estructo antes de enviar")
     plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
     return {"formato": FORMATO, "versao": VERSAO, "unidades": dict(UNIDADES),
             "edificio": {"nome": edificio.nome, "modelo_estrutural": edificio.modelo_estrutural,
                          "fck_vigas_lajes": edificio.fck, "fck_pilares": edificio.fck_pilares,
-                         "fck_fundacoes": edificio.fck_fundacoes, "caa": edificio.caa},
+                         "fck_fundacoes": edificio.fck_fundacoes, "caa": edificio.caa,
+                         "caa_projeto": edificio.caa_projeto, "cobrimentos": cobrimentos(edificio)},
             "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos,
             **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
 

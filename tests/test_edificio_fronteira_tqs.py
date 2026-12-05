@@ -40,8 +40,8 @@ def test_fronteira_balanco_cargas_e_vento_com_excentricidade():
     assert not any("D-991 estendida ao L" in a for a in avisos)
     # acima do P2 (que morre no Piso 1) a V4 termina no meio da V1: T
     assert ("cruzamento", "Piso 2", (600.0, 0.0), "V1", "V4") in ops
-    assert ("carga_linear", "Piso 2", (100.0, 300.0), (500.0, 300.0), 0.5, 0.0) in ops
-    assert ("carga_concentrada", "Piso 2", (900.0, 300.0), 5.0, 0.0) in ops
+    assert ("carga_linear", "Piso 2", (100.0, 300.0), (500.0, 300.0), 0.5, 0.0, ()) in ops
+    assert ("carga_concentrada", "Piso 2", (900.0, 300.0), 5.0, 0.0, ()) in ops
     l3 = next(op for op in ops if op[0] == "laje" and op[1] == "Piso 1" and op[2] == "L3")
     assert l3[6:8] == (10.0, 5.0)
     v = pac["analise"]["vento"]

@@ -2644,7 +2644,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     TQS com o γf do modelo padrão e os ψ do Estructo, cargas no caso de grelha próprio (D-1111); FX, FY, MX e MY da
     carga concentrada (D-1113); carga por área numa região, carga da cobertura e do reservatório. Falta a rodada no
     TQS para confirmar as hipóteses (D-1110 a D-1114)
-  - [ ] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca
+  - [x] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca (D-1116, D-1117)
   - [ ] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
   - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados

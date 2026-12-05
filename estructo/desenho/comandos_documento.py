@@ -1429,6 +1429,9 @@ def editar_anotacao(doc: dd.DocumentoDesenho, ident: str, **campos) -> Diferenca
         campos["texto"] = texto_do_multiplicador(vezes)
 
     def trocar(o: dd.ObjetoDesenho) -> None:
+        if "texto" in campos and getattr(o.anotacao, "vinculo", ""):     # CD.4: palavras novas soltam a tag viva
+            from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
+            o.anotacao.vinculo = vinculo_depois_de_editar(o.anotacao, str(campos["texto"]))
         for k, v in campos.items():
             setattr(o.anotacao, k, copy.deepcopy(v))
     dif = _alterar(doc, "Propriedades", escolhidos, trocar)
@@ -1913,6 +1916,40 @@ def renomear_documento(doc: dd.DocumentoDesenho, nome: str) -> DiferencaDocument
 
 
 # --- histórico ------------------------------------------------------------------------------------------------------
+def _tags_vivas_do_documento(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> DiferencaDocumento:
+    """CD.4 (05/12/2026): no editor, o ferro do próprio desenho criado ou editado refaz as tags vivas que apontam para
+    ele (`tag_inteligente.texto_vivo`), na mesma diferença (um Ctrl+Z desfaz os dois). O documento já está com a
+    diferença aplicada."""
+    from estructo.desenho import tag_inteligente as ti
+    if not any(e.depois is not None and e.depois.ferro is not None for e in dif.alterados) and \
+            not any(e.objeto is not None and e.objeto.ferro is not None for e in dif.criados):
+        return dif
+    alterados = list(dif.alterados)
+    posicao = {e.id: k for k, e in enumerate(alterados)}
+    criados = {e.id for e in dif.criados}
+    mudou = False
+    for k, o in enumerate(doc.objetos):
+        an = o.anotacao
+        if an is None or not getattr(an, "vinculo", "") or o.id in criados or \
+                not ti.ids_do_vinculo(an.vinculo) & {doc.id}:
+            continue
+        novo = ti.texto_vivo(None, an, doc)
+        if novo is None:
+            continue
+        antes = alterados[posicao[o.id]].antes if o.id in posicao else copy.deepcopy(o)
+        depois = copy.deepcopy(o)
+        depois.anotacao.texto = novo
+        doc.objetos[k] = depois
+        entrada = EntradaDocumento(o.id, antes=antes, depois=copy.deepcopy(depois))
+        if o.id in posicao:
+            alterados[posicao[o.id]] = entrada
+        else:
+            posicao[o.id] = len(alterados)
+            alterados.append(entrada)
+        mudou = True
+    return replace(dif, alterados=tuple(alterados)) if mudou else dif
+
+
 class HistoricoDocumento:
     """Executa diferenças no documento com validação e volta, e guarda as pilhas de desfazer e refazer (Ctrl+Z e
     Ctrl+Y do editor). Um histórico por documento."""
@@ -1946,6 +1983,7 @@ class HistoricoDocumento:
         if dif.vazia:
             return False
         self._aplicar_validando(dif)
+        dif = _tags_vivas_do_documento(self.doc, dif)   # CD.4: a tag do ferro editado acompanha, na mesma ação
         self.desfazer_pilha.append(dif)
         self.refazer_pilha.clear()
         return True

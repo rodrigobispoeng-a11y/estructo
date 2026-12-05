@@ -193,6 +193,9 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
     depois = copy.deepcopy(obj)
     for nome, valor in campos.items():
         setattr(depois, nome, copy.deepcopy(valor))
+    if tipo == "DesenhoPlanta" and "texto" in campos and "vinculo" not in campos:   # CD.4: palavras novas soltam a tag
+        from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
+        depois.vinculo = vinculo_depois_de_editar(obj, depois.texto)
     if tipo == "DesenhoPlanta" and depois.tipo == "Nível" and depois.estilo != "planta" and len(depois.pontos) > 1:
         depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
@@ -2100,6 +2103,19 @@ class Historico:
         return Diferenca(dif.descricao, dif.edificio_id, criados=dif.criados, alterados=tuple(alterados),
                          apagados=dif.apagados)
 
+    def _tags_vivas(self, edificio, dif: Diferenca) -> Diferenca:
+        """CD.4 (05/12/2026): as tags vivas do elemento ou do ferro que a diferença mudou recebem a descrição nova, na
+        mesma diferença (`tag_inteligente.atualizar_tags_vivas`). Falha aqui não derruba o comando: a tag fica como
+        estava."""
+        from estructo.desenho import tag_inteligente as ti
+        try:
+            nova = ti.atualizar_tags_vivas(edificio, dif)
+        except Exception:  # noqa: BLE001 (a tag viva é conveniência: o comando do engenheiro vale do mesmo jeito)
+            return dif
+        if nova is not dif and mexe_em_documento(nova) and not mexe_em_documento(dif):
+            self.geracao_documentos += 1
+        return nova
+
     def executar(self, dif: Diferenca, chave=None, origem: str = "usuario") -> Diferenca:
         """Atômico: qualquer falha (recusa da validação, diferença obsoleta, dado que quebra a
         validação) devolve o edifício exatamente como estava, com os mesmos objetos, e sobe como
@@ -2129,6 +2145,7 @@ class Historico:
             _restaurar(edificio, instantaneo)
             raise ComandoRecusado("; ".join(novos), novos)
         dif = self._redistribuir_enchimentos(edificio, dif)
+        dif = self._tags_vivas(edificio, dif)
         self.desfazer_pilha.append(dif)
         self.chaves_desfazer.append(chave)
         self._mudancas += 1

@@ -977,6 +977,9 @@ class DesenhoPlanta:
     # J.20: Detalhe, a cópia do detalhe típico (detalhes_tipicos.para_dict): geometria e anotações locais; o ponto é o
     # de inserção e `angulo` a rotação
     conteudo: dict = field(default_factory=dict)
+    # CD.4 (05/12/2026): a tag viva, o elemento ou o ferro que a descrição acompanha quando o modelo muda
+    # (`tag_inteligente.vinculo_elemento`/`vinculo_ferro`); "" = texto fixo. Editar as palavras solta o vínculo
+    vinculo: str = ""
     revisao: int = 0
 
 

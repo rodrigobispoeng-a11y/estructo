@@ -401,7 +401,7 @@ class EdicaoPlantaMixin:
         while f"{PREFIXO_DESENHO['Chamada']}{n}" in usados:
             n += 1
         desenho = DesenhoPlanta("Chamada", f"{PREFIXO_DESENHO['Chamada']}{n}", pontos=[tuple(r.ponta), pontos[1]],
-                                estilo="tag", **campos)
+                                estilo="tag", vinculo=r.vinculo, **campos)      # CD.4: a tag acompanha o elemento
         return self._executar_dominio(cm.criar(e, desenho, pav.id))
 
     def criar_furo_viga(self, planta, ponto) -> bool:

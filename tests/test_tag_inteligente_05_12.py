@@ -5,7 +5,7 @@ Oráculos à mão:
 - modelo `test_elementos_fisicos._modelo` (pavimento Tipo): P1 no ponto (0; 0), seção do lance 20 × 40 cm, que a planta
   escreve «20/40»; V1 de (0; 0) a (6; 0), seção padrão 14 × 40 cm, «14/40»; L1 com o contorno em L de (0; 0) a (6; 6),
   h = 12 cm, «h=12», e um furo quadrado de (1; 1) a (2; 2).
-  · (0; 0) cai no P1 e no começo da V1 e da L1: vale o de cima, o pilar → «P1 20/40» (pilar numa linha);
+  · (0; 0) cai no P1 e no começo da V1 e da L1: vale o de cima, o pilar → «P1» / «20/40» (dimensão na 2ª linha também no pilar, pedido de 05/12/2026 04h20 UTC);
   · (1,5; 0) cai no eixo da V1, a 1,5 m do P1 (a seção dele tem no máximo 0,4 m) → «V1» / «14/40» (viga e laje com
     a dimensão na 2ª linha, pedido de 05/12/2026 03h09 UTC);
   · (2,5; 2,5) cai na L1, fora do furo → «L1» / «h=12»; (1,5; 1,5) cai no furo → nada; (10; 10) fora de tudo → nada.
@@ -69,7 +69,7 @@ def _projeto(doc, edificio=None):
     return ed, hist, ed.vistas_folha[0]
 
 
-@pytest.mark.parametrize("ponto, tipo, texto", [((0.0, 0.0), "Pilar", "P1 20/40"), ((1.5, 0.0), "Viga", "V1\n14/40"),
+@pytest.mark.parametrize("ponto, tipo, texto", [((0.0, 0.0), "Pilar", "P1\n20/40"), ((1.5, 0.0), "Viga", "V1\n14/40"),
                                                 ((2.5, 2.5), "Laje", "L1\nh=12")])
 def test_planta_reconhece_pilar_viga_e_laje(ponto, tipo, texto):
     e, tipo_pav = _modelo()
@@ -110,7 +110,7 @@ def test_ampliado_da_planta_acha_o_elemento():
     hist.executar(ch.criar_chamada(ed, v.id, (-0.5, -0.5, 2.0, 1.0)))
     amp = ed.documentos[-1]
     assert ti.reconhecer(amp, (1.5, 0.0), ed).texto == "V1\n14/40"
-    assert ti.reconhecer(amp, (0.0, 0.0), ed).texto == "P1 20/40"
+    assert ti.reconhecer(amp, (0.0, 0.0), ed).texto == "P1\n20/40"
     assert ti.reconhecer(amp, (2.5, 2.5), ed) is None              # L1 existe ali, mas fora da região
 
 
@@ -225,7 +225,7 @@ def test_modelador_tem_a_tag_inteligente(qtbot):
     planta.ponto_escolhido((p.x, p.y))
     planta.ponto_escolhido((p.x + 1.0, p.y + 1.0))
     d = tipo.desenhos[-1]
-    assert (d.tipo, d.estilo) == ("Chamada", "tag") and d.texto.startswith(p.nome + " ")
+    assert (d.tipo, d.estilo) == ("Chamada", "tag") and d.texto.startswith(p.nome + "\n")
     assert d.pontos[0] == pytest.approx((p.x, p.y)) and d.pontos[1] == pytest.approx((p.x + 1.0, p.y + 1.0))
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

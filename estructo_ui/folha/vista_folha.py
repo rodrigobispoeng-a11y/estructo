@@ -177,7 +177,8 @@ class VistaFolha(VistaDesenho2D):
         self._em_conflito: set = set()
         self._grupos: dict = {}            # desenho de cada documento já convertido para o Qt (reaproveitado)
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
-        self._movimento = None             # «Mover» ou «Copiar» do menu: (vista_id, ponto base, copiar)
+        self._movimento = None             # «Mover» do menu: (vista_id, ponto base, _)
+        self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
         self._chamada = None               # 04/12/2026, chamada de detalhe em curso: [vista_id, 1º canto, retângulo]
         self._deslocamento = (0.0, 0.0)
         self.redesenhar()
@@ -635,7 +636,7 @@ class VistaFolha(VistaDesenho2D):
         if v is not None:
             self.abrirDocumento.emit(v.documento_id)
 
-    # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover, Copiar -----------------------
+    # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover; sem Copiar (04/12) ---
     def menu_da_vista(self, ponto: QPointF):
         """O menu da vista sob o ponto (mm de papel), já escolhida; None fora das vistas."""
         from PySide6.QtWidgets import QMenu
@@ -657,7 +658,8 @@ class VistaFolha(VistaDesenho2D):
             menu.addAction("Editar descrição do detalhe…", lambda: self.editar_descricao(vista))
             menu.addSeparator()
         menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
-        menu.addAction("Copiar", lambda: self.comecar_movimento(vista, ponto, copiar=True))
+        if self.trocar_escala_da_vista is not None:     # 04/12/2026: escala livre pelo botão direito
+            menu.addAction("Escala…", lambda: self.pedir_escala(vista))
         menu.addSeparator()
         menu.addAction("Excluir", lambda: self.apagar_selecionada())
         return menu
@@ -789,6 +791,21 @@ class VistaFolha(VistaDesenho2D):
         """Gancho dos testes: o aviso de recusa."""
         from PySide6.QtWidgets import QMessageBox
         QMessageBox.information(self, "Chamada de detalhe", texto)
+    def perguntar_escala(self, atual: int) -> int | None:
+        """Gancho dos testes: o N da escala 1:N, livre (pedido de 04/12/2026 18h56 Cuiabá)."""
+        from PySide6.QtWidgets import QInputDialog
+        n, ok = QInputDialog.getInt(self.canvas, "Escala do desenho", "Escala 1:", int(atual), 1, 5000, 5)
+        return int(n) if ok else None
+
+    def pedir_escala(self, vista_id: str) -> bool:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        if v is None or self.trocar_escala_da_vista is None:
+            return False
+        n = self.perguntar_escala(v.escala)
+        if n is None or n == v.escala:
+            return False
+        self.selecionar_vista(vista_id)
+        return bool(self.trocar_escala_da_vista(str(n)))
 
     def verificacao_da_vista(self, vista_id: str) -> str:
         """`elemento/<id>` do detalhe da vista quando ele tem erro de verificação; "" sem erro."""
@@ -808,10 +825,10 @@ class VistaFolha(VistaDesenho2D):
     def movendo(self) -> bool:
         return self._movimento is not None
 
-    def comecar_movimento(self, vista_id: str, base: QPointF, copiar: bool = False) -> None:
-        """Mover ou Copiar como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
+    def comecar_movimento(self, vista_id: str, base: QPointF) -> None:
+        """Mover como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
         cancela."""
-        self._movimento = (vista_id, QPointF(base), copiar)
+        self._movimento = (vista_id, QPointF(base), False)
         self.canvas.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
         self.canvas.setFocus()
 
@@ -828,29 +845,14 @@ class VistaFolha(VistaDesenho2D):
         self.redesenhar()
 
     def colocar(self, ponto: QPointF) -> bool:
-        vista, base, copiar = self._movimento
+        vista, base, _ = self._movimento
         dx, dy = self._alinhado(vista, ponto.x() - base.x(), ponto.y() - base.y())
         self._limpar_guias()
         self._movimento = None
         self.canvas.viewport().unsetCursor()
         dx, dy = round(dx, 1), round(dy, 1)
-        if not copiar:
-            return self.mover(vista, dx, dy)
-        import copy as _copy
-
-        from estructo.modelo import comandos as cm
-        from estructo.modelo.emissao import VistaFolha as Vista
-        v = next((x for x in self.vistas() if x.id == vista), None)
-        if v is None:
-            self.redesenhar()
-            return False
-        nova = Vista(v.folha_id, v.documento_id, v.escala, (v.posicao[0] + dx, v.posicao[1] + dy),
-                     tuple(v.origem), _copy.deepcopy(v.recorte), v.nome)
-        ok = bool(self.executar(cm.criar(self.edificio, nova)))
-        self.redesenhar()
-        if ok:
-            self.selecionar_vista(nova.id)
-        return ok
+        # sem «Copiar» (04/12/2026 18h56 Cuiabá): o mesmo desenho duas vezes nas folhas duplicaria o detalhe
+        return self.mover(vista, dx, dy)
 
     def confirmar_exclusao(self, texto: str) -> bool:
         """Gancho dos testes: a pergunta de confirmação da exclusão (pedido de 25/11/2026)."""
@@ -931,6 +933,9 @@ class AbaFolha(QWidget):
         # 27/11/2026: `refazer_planta(doc, escala) -> dxf` refaz a planta de fôrmas na escala nova (a janela
         # principal, pela vista da planta); sem ele, trocar a escala só amplia o desenho guardado
         self.refazer_planta = None
+        # 04/12/2026: `refazer_corte(doc, escala) -> dxf` refaz o corte esquemático na escala nova com os textos na
+        # mesma altura impressa (pedido do Eng. Rodrigo, 18h56 Cuiabá)
+        self.refazer_corte = None
         # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
         # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
         self._alterar_criterios = alterar_criterios
@@ -1040,6 +1045,7 @@ class AbaFolha(QWidget):
         barra.travar_larguras()
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
+        self.vista.trocar_escala_da_vista = self.trocar_escala
         coluna.addWidget(self.vista, 1)
         self.dica = QLabel()                   # a dica do comando em curso (chamada de detalhe)
         self.dica.setObjectName("dicaComandoFolha")
@@ -1507,6 +1513,14 @@ class AbaFolha(QWidget):
         elif doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
             # 28/11/2026: a perspectiva troca de escala com o documento (textos com a mesma altura impressa)
             dif = pf.trocar_escala(self.vista.edificio, vista_id, n)
+        elif doc is not None and plf.e_corte(doc) and self.refazer_corte is not None:
+            # 04/12/2026: o corte é refeito na escala nova; o desenho muda de tamanho e os textos não
+            try:
+                dxf = self.refazer_corte(doc, n)
+            except (ValueError, KeyError):
+                dxf = None
+            if dxf is not None:
+                dif = plf.trocar_escala(self.vista.edificio, vista_id, n, dxf)
         elif doc is not None and plf.e_planta(doc) and self.refazer_planta is not None:
             # pedido de 27/11/2026 12h50: a planta é refeita na escala nova e os textos crescem na proporção
             try:

@@ -396,7 +396,12 @@ class VisualizadorGrelha(QWidget):
         if not pid:
             return
         if pid not in self._cache:
-            self._cache[pid] = pr.resolver_grelha(self.projeto, self.edificio, pid)
+            # IU.F6 (04/12/2026): a montagem e a solução da grelha (1–2 s num edifício grande) em segundo plano, com a
+            # janela de andamento; a interface não fica parada
+            from estructo_ui.janelas import em_segundo_plano
+            self._cache[pid] = em_segundo_plano.executar(
+                lambda: pr.resolver_grelha(self.projeto, self.edificio, pid), "Resolvendo a grelha do pavimento…",
+                self)
         self.proc = self._cache[pid]
         self.combinacao.blockSignals(True)
         self.combinacao.clear()

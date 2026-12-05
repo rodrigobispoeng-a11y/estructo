@@ -37,7 +37,7 @@ FAIXAS = {
     "acrescimo_peso": (0.0, 50.0), "acrescimo_peso_protensao": (0.0, 50.0),
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
-    "texto_minimo_corte": (0.5, 10.0),
+    "texto_minimo_corte": (0.5, 10.0), "escala_corte": (10, 5000),
     "ampliacao_chamada": (1.0, 20.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
@@ -128,6 +128,9 @@ class CriteriosPranchas:
     ampliacao_chamada: float = 2.0
     # o retângulo da região no desenho de origem (pedido de 04/12/2026 19h38 Cuiabá: «tracejadas, configurável»)
     linha_regiao_chamada: str = "Tracejada"
+    # 04/12/2026 18h22 Cuiabá: o corte na folha a ~60 % do que saía (1:150 → 1:250); os textos ficam com
+    # `texto_minimo_corte` impressos em qualquer escala (18h56: escala livre pelo botão direito, texto fixo)
+    escala_corte: int = 250               # 1:N inicial; não cabendo, a seguinte da lista que couber
     reservar_detalhes_tipicos: bool = True
     altura_detalhes_tipicos: float = 100.0  # mm
     # pranchas de armadura (conteúdo «Armação de …», pedido do Eng. Rodrigo de 14/11/2026 04h13–04h15 UTC): a tabela

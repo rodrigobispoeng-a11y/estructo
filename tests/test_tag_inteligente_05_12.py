@@ -149,7 +149,7 @@ def test_ferramenta_tag_de_ferro_vai_ao_conjunto():
     f.clicar(doc, [], (2.0, 0.52))
     dif = f.clicar(doc, [], (2.5, 1.5))
     o = dif.criados[0].objeto
-    assert o.conjunto == "N1" and o.anotacao.estilo == "ferro" and o.anotacao.texto == "2 N1 ø 10 C=300"
+    assert o.conjunto == "N1" and o.anotacao.estilo == "tag" and o.anotacao.texto == "2 N1 ø 10 C=300"
 
 
 def test_editor_tem_o_botao_e_passa_o_edificio(qtbot):
@@ -176,8 +176,29 @@ def test_quebra_de_linha_no_duplo_clique():
     f.clicar(doc, [], (1.5, 0.0))
     o = f.clicar(doc, [], (2.5, -1.0)).criados[0].objeto
     doc.objetos.append(o)
-    assert o.anotacao.estilo == "ferro"
+    assert o.anotacao.estilo == "tag"
     dif = quebrar_tag_no_ponto(doc, o.id, (2.7, -1.0))
     assert dif.alterados[0].depois.anotacao.texto == "V1\n14/40"
     o.anotacao = dif.alterados[0].depois.anotacao
     assert quebrar_tag_no_ponto(doc, o.id, (2.7, -1.1)).alterados[0].depois.anotacao.texto == "V1 14/40"
+
+
+@pytest.mark.parametrize("onde, alinhar, x_texto", [((2.5, -1.0), "esquerda", 2.5 + (2.0 + 1.0) * 0.05),
+                                                    ((0.5, -1.0), "direita", 0.5 - (2.0 + 1.0) * 0.05)])
+def test_texto_alinhado_pelo_lado_da_chamada(onde, alinhar, x_texto):
+    """Pedido de 05/12/2026 00h51 UTC: «alinhe à esquerda ou à direita, dependendo da orientação da linha de chamada».
+    Chamada para a direita: as duas linhas começam no mesmo x, o fim do patamar (2 mm) mais a folga (1 mm), a 1:50
+    = 0,15 m depois do ponto do texto; para a esquerda, as duas terminam 0,15 m antes dele. Nada de centrar."""
+    from estructo.desenho import dxf_documento as dx
+    from estructo.desenho.ferramentas_ferro import FOLGA_CHAMADA_MM, PATAMAR_CHAMADA_MM
+    assert (PATAMAR_CHAMADA_MM, FOLGA_CHAMADA_MM) == (2.0, 1.0)
+    e, tipo_pav = _modelo()
+    doc = _planta(tipo_pav.id)
+    f = fd.nova(ti.NOME, edificio=e)
+    f.clicar(doc, [], (1.5, 0.0))
+    an = f.clicar(doc, [], onde).criados[0].objeto.anotacao
+    an.texto = "V1\n14/40"
+    linhas = dx.textos_da_chamada(an, 50)
+    assert [t for t, _p, _a in linhas] == ["V1", "14/40"]
+    assert {a for _t, _p, a in linhas} == {alinhar}
+    assert [p[0] for _t, p, _a in linhas] == [pytest.approx(x_texto)] * 2

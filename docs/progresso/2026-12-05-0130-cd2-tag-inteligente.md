@@ -18,5 +18,6 @@
 - Capturas: `docs/capturas/CD.2-tag-inteligente-editor.png` e `CD.2-tag-inteligente-folha.png` (edifício-exemplo,
   planta do Tipo, DET. A do P6 com tags no P6, V2, V5, L1 e L6).
 - Pendências: CD.3 linha de interrupção no editor do ampliado; CD.4 tag viva (o texto acompanha o modelo).
-- Ok visual (05/12/2026 00h40 UTC) com o texto numa linha e pedido de quebra de linha (00h41): a tag inteligente
-  usa o estilo da «Tag do ferro» (linhas centradas); o duplo clique num trecho quebra a linha ali e junta de novo.
+- Ok visual (05/12/2026 00h40 UTC) com o texto numa linha e pedido de quebra de linha (00h41): o duplo clique num
+  trecho quebra a linha ali e junta de novo, como na «Tag do ferro». 00h51: as linhas alinhadas à esquerda ou à
+  direita conforme o lado da chamada (estilo «tag» da Chamada, aceito na validação e no duplo clique).

@@ -763,8 +763,11 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_muro")
             itens.append(linhas)
-        arredondar = f.tipo == "Cubeta" and self.modo_plotagem and "#justaposta:" not in f.elemento_id
-        if arredondar:                                  # 21/11/2026: na plotagem, cantos arredondados (as duas linhas)
+        # 21/11/2026: na plotagem, cantos arredondados (as duas linhas); 05/12/2026 (Eng. Rodrigo): o bloco de EPS da
+        # treliçada fica com os cantos vivos
+        arredondar = (f.tipo == "Cubeta" and self.modo_plotagem and "#justaposta:" not in f.elemento_id
+                      and f.situacao != "enchimento")
+        if arredondar:
             caminho = QPainterPath()
             for anel in f.contornos:
                 caminho.addPath(_poligono_arredondado(anel, RAIO_CANTO_CUBETA))
@@ -1370,6 +1373,11 @@ class DesenhoPlantaMixin:
                             max(self.parte("Pilar", "hachura_continua").espessura_px, 1) if f.preenchimento == "hachura"
                             else 0.9)
                 fina.setCosmetic(True)
+                if self.modo_plotagem and f.preenchimento == "hachura":
+                    # 05/12/2026 (Eng. Rodrigo): na plotagem, a hachura do pilar que continua com a pena impressa do
+                    # nível dela (mais grossa que o 1 px da tela)
+                    fina = self.caneta_parte("Pilar", "hachura_continua",
+                                             QColor(CORES.selecao_vista) if selecionado else None)
                 filho.setPen(fina)
             if f.preenchimento == "cheio":
                 item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))

@@ -147,3 +147,34 @@ def test_armadura_do_tqs_do_pilar_fica_gravada_no_arquivo(tmp_path):
     p.armadura_tqs = DADOS
     lido = arq.abrir(arq.salvar(proj, tmp_path / ("obra" + arq.EXTENSAO)))
     assert next(x for x in lido.edificios[0].pilares if x.id == p.id).armadura_tqs == DADOS
+
+
+def test_estribo_do_lance_1_desenhado_logo_acima_do_piso_1():
+    """T.10c (aceite do G11T, P3 19/40 do Rangel): o TQS desenha a seção do estribo do lance 1 logo acima do piso 1.
+    Pisos 0, 1 e 2 em y = 0; 35,7; 289,3. N3 ø5 9 em y = 37,7 e 30 em y = 149,6, os dois no lance 2 pelo y; o lance 1
+    sem nenhum N3 → o de y = 37,7 (2,0 acima do piso 1, menos de 1/4 do lance de 253,6) é o do lance 1. Oráculo à mão:
+    N3 quantidades [9, 30]; grampo N4 9 em y = 25,7 (lance 1) e 30 em y = 182,6 (lance 2) → 1 grampo por camada nos
+    dois lances; 6 ø10 com 1 grampo → 3 barras na face de 40 e 2 na de 19 → arranjo (2, 3) (b = 19 em x).
+    Faixa c/12 de −34,3 a 35,7 (o lance 1 desce abaixo do piso 0, fundo do bloco) → s = 12 no lance 1."""
+    est = [(-1, 1), (-1, -35), (14, -35), (14, 1)]
+    dados = {"arquivo": "00010103.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 35.7], [2, 289.3]],
+             "faixas": [[-34.3, 35.7, 12.0], [35.7, 289.3, 12.0]],
+             "ferros": [_f(1, 0, 6, 10.0, -36.4, 120.0), _f(3, 4, 9, 5.0, 37.7, poligono=est),
+                        _f(3, 4, 30, 5.0, 149.6, poligono=est), _f(4, 4, 9, 5.0, 25.7, poligono=[(0, 34), (0, -1)]),
+                        _f(4, 4, 30, 5.0, 182.6, poligono=[(0, 34), (0, -1)]), _f(5, 0, 6, 10.0, 35.7, 330.0)]}
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.19, 0.40, 4, 12.5, 6.3, 0.15, arranjo=(2, 2))
+              for nv, z0, z1 in (("01-TERREO", 0.0, 1.0), ("02-SUPERIOR", 1.0, 4.6))]
+    lances, arm2, _av = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados,
+                                             ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR"])
+    por_n = {p.numero: p for p in arm2.posicoes}
+    assert (por_n[3].lances, por_n[3].quantidades) == (["01-TERREO", "02-SUPERIOR"], [9, 30])
+    assert (por_n[4].lances, por_n[4].quantidades) == (["01-TERREO", "02-SUPERIOR"], [9, 30])
+    assert lances[1].arranjo == (2, 3)
+    assert [la.s_estribo for la in lances] == pytest.approx([0.12, 0.12])
+
+
+def test_duas_representacoes_no_meio_do_lance_ficam_no_lance():
+    """Contraprova: a mais baixa no meio do lance (y = 150, mais de 1/4 acima do piso 1) não desce de lance."""
+    ferros = [{"n": 3, "codigo": 4, "y": 150.0}, {"n": 3, "codigo": 4, "y": 200.0}]
+    assert tp._lances_dos_estribos(ferros, [[0, 0.0], [1, 35.7], [2, 289.3]], {0: 0.0, 1: 35.7, 2: 289.3}) == {}

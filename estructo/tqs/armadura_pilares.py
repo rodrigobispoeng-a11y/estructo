@@ -94,6 +94,37 @@ def _lance_do_tqs(y: float, niveis: list) -> int | None:
     return j
 
 
+def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict) -> dict[int, int]:
+    """T.10c: {índice do ferro: lance do TQS} dos estribos e grampos (código 4) desenhados logo acima do nível de baixo.
+    O TQS desenha a seção do estribo do primeiro lance um pouco acima do piso 1 (aceite do G11T, Rangel P1: N3 7 ø6,3
+    em y = 43 com o piso 1 em 35,7 e o N3 24 ø6,3 do lance 2 em y = 149): duas representações da mesma posição no
+    mesmo lance, com o lance de baixo sem nenhuma, são a do lance de baixo (a mais baixa) e a do lance (a outra). Só
+    quando a mais baixa fica no quarto de baixo do lance; senão fica o lance pelo y."""
+    por_lance: dict[tuple[int, int], list[tuple[float, int]]] = {}
+    for k, f in enumerate(ferros):
+        if f.get("codigo") != 4 or f.get("y") is None:
+            continue
+        j = _lance_do_tqs(f["y"], marcas)
+        if j:
+            por_lance.setdefault((int(f["n"]), j), []).append((f["y"], k))
+    saida: dict[int, int] = {}
+    for (n, j), reps in por_lance.items():
+        if len(reps) < 2 or j < 2 or (n, j - 1) in por_lance:
+            continue
+        y0, y1 = y_do_piso.get(j - 1), y_do_piso.get(j)
+        y_baixo, k = min(reps)
+        if y0 is None or y1 is None or y1 - y0 <= 1e-6 or (y_baixo - y0) > 0.25 * (y1 - y0):
+            continue
+        saida[k] = j - 1
+    return saida
+
+
+def _base_do_lance(y_do_piso: dict, j: int) -> float:
+    """y de baixo do lance j do TQS; o primeiro desce abaixo do piso 0 (a faixa do P1 do Rangel começa em −32 com o piso 0
+    em 0: o pilar nasce no fundo do bloco), então fica aberto embaixo."""
+    return -1e9 if j <= 1 else y_do_piso.get(j - 1, -1e9)
+
+
 def _espacamento(dados: dict, y0: float, y1: float) -> float | None:
     """Espaçamento da faixa mais comprida entre y0 e y1 (a do meio do lance; as curtas são as do traspasse)."""
     dentro = [(b - a, s) for a, b, s in dados.get("faixas", []) if a >= y0 - TOL_Y and b <= y1 + TOL_Y and s > 0]
@@ -136,7 +167,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
 
     grupos: dict[int, dict] = {}
     topo: list = []
-    for f in dados.get("ferros", []):
+    lance_do_ferro = _lances_dos_estribos(dados.get("ferros", []), marcas, y_do_piso)
+    for k_f, f in enumerate(dados.get("ferros", [])):
         n, y = int(f["n"]), f.get("y")
         if f["codigo"] == 3:
             # grampo de topo em U sobre as barras do último lance (P1 N7 3 ø5 c/22,5: pernas 40 e largura 15, C = 2 ·
@@ -157,7 +189,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         if y is None:
             avisos.append(f"N{n}: sem representação no desenho do TQS; não importado")
             continue
-        j = _lance_do_tqs(y, marcas)
+        j = lance_do_ferro.get(k_f, _lance_do_tqs(y, marcas))
         arranque = j == 0
         i = lance_estructo(1 if arranque else (j or 0))
         if i is None:
@@ -186,7 +218,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 tipo = "grampo"
                 medidas = (round(max(w, h), 1),)
                 c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
-            esp = _espacamento(dados, y_do_piso.get(j - 1, -1e9), y_do_piso.get(j, 1e9))
+            esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
                                   "qtds": []})
         if (g["tipo"], g["phi"], g["c"]) != (tipo, phi, c):
@@ -247,7 +279,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             mud["estribo_mm"] = p_e.bitola_mm
             mud["aco_estribo"] = "CA-60" if p_e.bitola_mm in fe.BITOLAS["60A"] else "CA-50"
             j = niveis.index(la.nivel) if la.nivel in niveis else None
-            esp = _espacamento(dados, y_do_piso.get(j - 1, -1e9), y_do_piso.get(j, 1e9)) if j else None
+            esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9)) if j else None
             if esp or p_e.espacamento_cm:            # o do lance (P3: c/14 no lance 1, c/12 nos de cima)
                 mud["s_estribo"] = (esp or p_e.espacamento_cm) / 100.0
         novos.append(replace(la, **mud))

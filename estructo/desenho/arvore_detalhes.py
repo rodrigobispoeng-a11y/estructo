@@ -77,7 +77,7 @@ def detalhes_da_pasta(edificio, pasta: str, pavimento_id: str = "") -> list[Deta
             continue
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append(Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(d.pavimento_id, ""),
-                             d.id in com_vista, d.verificacao, d.desatualizado,
+                             d.id in com_vista, d.verificacao, _desatualizado(edificio, d),
                              _fora(d)))
     return sorted(saida, key=lambda x: (chave_natural(x.nome), x.documento_id))
 
@@ -105,7 +105,7 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
                       Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
-                              d.id in com_vista, d.verificacao, d.desatualizado,
+                              d.id in com_vista, d.verificacao, _desatualizado(edificio, d),
                              _fora(d))))
     saida.sort(key=lambda x: x[:4])
     return [x[-1] for x in saida]
@@ -190,6 +190,15 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
                        alterados=tuple(e for d in feitas for e in d.alterados),
                        apagados=tuple(e for d in feitas for e in d.apagados))
     return ResultadoPuxar([copy.deepcopy(f) for f in novas], dif, resto, reduzidos)
+
+
+def _desatualizado(edificio, d) -> bool:
+    """A marca ⚠: a gravada no detalhe (P.15a) ou, no detalhe com armadura do TQS, a fôrma alterada depois da
+    importação (T.9), que aparece logo que a fôrma muda, antes do próximo Detalhar."""
+    if d.desatualizado:
+        return True
+    from estructo.tqs.forma_importada import forma_mudou
+    return forma_mudou(edificio, d)
 
 
 def _fora(d) -> bool:

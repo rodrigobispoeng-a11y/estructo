@@ -673,6 +673,11 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     corpo += [Paragraph(f"Normas de referência: ver {k}.2. Documento gerado pelo Estructo a partir do modelo do "
                         f"edifício, no nível {_e(nivel.lower())} de informação; um elemento sem verificação calculada "
                         "aparece como NÃO VERIFICADO.", est["corpo"])]
+    importados = importados_do_tqs(memorias)
+    if importados:                     # T.9 (R16): a origem «importado do TQS» também nas observações
+        corpo.append(Paragraph("Armaduras importadas do TQS: " + _e(", ".join(importados)) + ". O detalhamento "
+                               "destes elementos é o do TQS, sem dimensionamento nem verificação do Estructo; a "
+                               "responsabilidade pela armadura é do projetista.", est["corpo"]))
     corpo += [PageBreak(), h1(ANEXO_AUDITORIA)]
     for j, sec in enumerate(mm.auditoria_do_memorial(getattr(edificio, "processamento", None), memorias), 1):
         corpo.append(Paragraph(f"A.{j} {_e(sec.titulo)}", est["h2"]))
@@ -697,6 +702,11 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     del SimpleDocTemplate
     total, marcas = montar("?", {})         # duas passadas: a primeira conta as páginas e acha as seções
     montar(total, marcas)
+
+
+def importados_do_tqs(memorias) -> list[str]:
+    """T.9: os elementos cuja memória tem a pendência de armadura importada do TQS (`tqs.forma_importada`)."""
+    return [m.elemento for m in memorias if any(p.startswith("armadura importada do TQS") for p in m.pendencias)]
 
 
 def _assinatura(autores: str, est, largura):

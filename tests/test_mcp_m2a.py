@@ -335,6 +335,7 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
 # que se encontram pela ponta (o modelo daqui não tem)
 # detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c; fundações (na Fundação): m2k e m2m
 FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
+                         "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
                          "criar_sapata", "criar_bloco", "criar_sapata_corrida", "criar_viga_alavanca",
                          "redefinir_detalhes"}   # o último em test_mcp_m2d2 (pede a biblioteca do escritório)
 
@@ -355,7 +356,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
                               "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco",
                               "criar_muro", "criar_escada", "criar_sapata_corrida", "criar_viga_alavanca",
-                              "criar_cortina", "redefinir_detalhes"}
+                              "criar_cortina", "redefinir_detalhes", "manter_armadura_tqs"}
 
 
 @pytest.fixture

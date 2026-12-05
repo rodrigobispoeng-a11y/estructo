@@ -436,6 +436,6 @@ class JanelaCalculadoraProtendida(QDialog):
         if r.avisos:
             itens = "".join(f"<li>{html.escape(a)}</li>" for a in r.avisos)
             partes.append(f"<h4 style='color:{CORES.ambar}'>Avisos</h4><ul>{itens}</ul>")
-        partes.append("<p style='color:gray'>Hipóteses (D-895): perdas como frações informadas; compressão em serviço "
+        partes.append("<p style='color:gray'>Hipóteses adotadas: perdas como frações informadas; compressão em serviço "
                       "≤ 0,6·fck; Δσp com bc = bw; laje com k = 1 e σcp com 0,9·P∞.</p>")
         return "".join(partes)

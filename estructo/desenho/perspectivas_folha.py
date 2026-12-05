@@ -495,6 +495,19 @@ def folha_de_perspectivas(edificio):
     return (abertas or folhas or [None])[-1]
 
 
+SEM_FOLHA = "Não há folha de perspectivas."
+
+
+def folha_de_perspectivas_nova(edificio, criterios=None):
+    """Uma folha «Perspectivas» vazia para receber o render (Eng. Rodrigo, 05/12/2026: sem a folha, «sugira que uma
+    seja criada nesse processo»): título e formato como os da folha gerada, sem as quatro quinas."""
+    from estructo.modelo import emissao as em
+    escritorio = getattr(criterios, "modelo_carimbo", "") == "Escritório"
+    conteudo = "Perspectivas"
+    return em.Folha(em.titulo_sugerido(conteudo, "", edificio.folhas, escritorio, "", criterios), conteudo,
+                    em.formatos_preferidos(conteudo, criterios)[0], "")
+
+
 def enviar_render(edificio, jpeg: bytes, largura_px: int, altura_px: int, criterios=None, nome: str = NOME_RENDER):
     """O render vai para a folha de perspectivas (a 001 do escritório) no primeiro lugar livre: o documento novo e a
     vista na folha, numa diferença só (um passo do desfazer). Recusa sem a folha ou sem lugar."""
@@ -502,8 +515,8 @@ def enviar_render(edificio, jpeg: bytes, largura_px: int, altura_px: int, criter
     from estructo.modelo import comandos as cm
     folha = folha_de_perspectivas(edificio)
     if folha is None:
-        raise cm.ComandoRecusado("Não há folha de perspectivas: gere-a em Documentação › Folhas › Gerar "
-                                 "detalhamento › Perspectivas.")
+        raise cm.ComandoRecusado(SEM_FOLHA + " Gere-a em Documentação › Folhas › Gerar detalhamento › "
+                                 "Perspectivas, ou crie uma vazia agora.")
     largura = LARGURA_RENDER_MM
     while largura >= LARGURA_MINIMA_RENDER_MM - 1e-9:
         pos = fl.lugar_livre(edificio, folha, largura, largura * altura_px / largura_px, criterios)

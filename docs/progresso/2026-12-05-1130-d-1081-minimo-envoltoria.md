@@ -11,4 +11,4 @@
 - Testes: `tests/test_pilar_minimo_envoltoria_d1081.py` (oráculo à mão) e caso novo no
   `test_memorial_m8_segunda_ordem`; casos antigos montados com o mínimo na seção intermediária fixam o critério em
   não (nenhum oráculo mudou).
-- Pendência: cartão ao Eng. Rodrigo (D-1081 aberta).
+- Decidida pelo Eng. Rodrigo no cartão (05/12/2026 14h43 UTC): «Sim, só pela envoltória».

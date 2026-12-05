@@ -25,7 +25,13 @@ Regras (D-681):
   retangular e circular pelo centro; poligonal fica para depois, com aviso.
 - Viga pelo eixo no centroide (alinhamento «Eixo», sem excentricidade), b, h e rebaixo do pacote; carga da viga inteira.
 - Laje maciça pelo ponto interno, espessura, rebaixo e carga por área (caso 1: permanente e variável).
-- Cargas da planta: concentrada FZ e linear; a por área sobre a laje fica para depois, com aviso.
+- Cargas da planta: concentrada (FX, FY, FZ, MX, MY), linear e por área numa região (polígono).
+- PB.1 (05/12/2026, pedido do Eng. Rodrigo: ponte «sem perda de dados»): fck de vigas e lajes, de pilares (base e
+  variações por piso) e de fundações, CAA de projeto e cobrimentos do Estructo (`Materials`, `Covers`); cada caso de
+  carga do usuário vira um caso adicional do TQS com o título, o grupo (permanente ou acidental) e os ψ do Estructo
+  (γf e os demais parâmetros copiados do PERM ou do ACID do modelo padrão, para nada ser inventado), e as cargas dele
+  vão no caso de grelha próprio (hipótese D-1111: caso 1 = permanente e acidental do Estructo; o k-ésimo caso do
+  usuário = caso 1 + k), nunca mais somadas no caso 1.
 - O pacote está em cm e tf (`ida.UNIDADES`), as unidades do Modelador: nenhuma conversão aqui.
 
 Este arquivo não traz nada do pacote `TQS` (licença: uso só com o TQS); ele é importado na hora, na máquina do TQS.
@@ -57,14 +63,61 @@ def _variavel(casos: dict[str, str], caso: str) -> bool:
 
 
 def _soma(itens, casos) -> tuple[float, float]:
-    """(permanente, variável) do caso 1 do TQS, somando os casos do Estructo pela natureza."""
+    """(permanente, variável) do caso 1 do TQS: só os casos padrão do Estructo («G» e «Q»); os do usuário vão em
+    `_adicionais`, no caso próprio (PB.1)."""
     g = q = 0.0
     for caso, valor in itens:
+        if caso not in ("G", "Q"):
+            continue
         if _variavel(casos, caso):
             q += valor
         else:
             g += valor
     return round(g, 6), round(q, 6)
+
+
+def casos_de_grelha(dados: dict) -> dict[str, int]:
+    """Caso de grelha do TQS de cada caso do Estructo (hipótese D-1111, a conferir na rodada): «G» e «Q» no caso 1
+    (parcelas permanente e acidental); os do usuário, na ordem do pacote, nos casos 2, 3…"""
+    mapa = {"G": 1, "Q": 1}
+    k = 1
+    for c in dados.get("casos", ()):
+        if c["nome"] not in mapa:
+            k += 1
+            mapa[c["nome"]] = k
+    return mapa
+
+
+def _adicionais(itens, casos, grelha, componente: str = "") -> tuple:
+    """((componente, caso de grelha, permanente, acidental), ...) das cargas dos casos do usuário, somadas por caso;
+    a parcela vai na permanente ou na acidental pela natureza do caso."""
+    por: dict[int, list[float]] = {}
+    for caso, valor in itens:
+        if caso in ("G", "Q") or not valor:
+            continue
+        g_q = por.setdefault(grelha[caso], [0.0, 0.0])
+        g_q[_variavel(casos, caso)] += valor
+    return tuple((componente, k, round(g, 6), round(q, 6)) for k, (g, q) in sorted(por.items()))
+
+
+def variacoes_fck_pilares(dados: dict) -> tuple[float | None, tuple[tuple[float, int], ...]]:
+    """fck base dos pilares e as variações por piso do TQS (`Materials.SetColumnConcreteVariantion`: o fck vale até o
+    piso dado, pisos numerados de 0 a partir da planta de baixo, cada repetição um piso; manual Programação TQS Python,
+    9.7). Plantas seguidas com o mesmo fck formam um grupo; o grupo de cima é a base, os outros são as variações."""
+    grupos: list[list] = []                             # [fck, último piso]
+    piso = -1
+    for p in dados["plantas"]:
+        piso += max(int(p.get("repeticoes", 1)), 1)
+        fck = p.get("fck_pilares")
+        if fck is None:
+            continue
+        if grupos and grupos[-1][0] == fck:
+            grupos[-1][1] = piso
+        else:
+            grupos.append([fck, piso])
+    if not grupos:
+        return dados["edificio"].get("fck_pilares"), ()
+    return grupos[-1][0], tuple((f, ate) for f, ate in grupos[:-1])
 
 
 def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
@@ -199,9 +252,19 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     if dados.get("formato") != "estructo-ida-tqs":
         raise ValueError("não é um pacote de ida do Estructo (ida.json)")
     casos = {c["nome"]: c.get("natureza", "") for c in dados.get("casos", ())}
+    grelha = casos_de_grelha(dados)
     avisos = list(dados.get("avisos", ()))
     ops: list[tuple] = []
     ordem = [p["nome"] for p in dados["plantas"]]
+    ed = dados.get("edificio", {})
+    if ed.get("caa_projeto") or ed.get("cobrimentos"):
+        base, variacoes = variacoes_fck_pilares(dados)
+        ops.append(("materiais", ed.get("fck_vigas_lajes"), base, variacoes, ed.get("fck_fundacoes"),
+                    ed.get("caa_projeto"), tuple(sorted((ed.get("cobrimentos") or {}).items()))))
+    for c in dados.get("casos", ()):
+        if c["nome"] not in ("G", "Q"):
+            ops.append(("caso", grelha[c["nome"]], c["nome"], _variavel(casos, c["nome"]),
+                        tuple(c["psi"]) if c.get("psi") else None))
     for p in dados["plantas"]:
         ops.append(("planta", p["nome"], p["pe_direito"], p["classe"], p["repeticoes"], p.get("fck")))
     for pil in dados["pilares"]:
@@ -222,11 +285,12 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     for p in dados["plantas"]:
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
-            g, q = _soma([(c["caso"], c["valor"]) for c in v.get("cargas", ()) if c.get("trecho") is None], casos)
+            itens = [(c["caso"], c["valor"]) for c in v.get("cargas", ()) if c.get("trecho") is None]
+            g, q = _soma(itens, casos)
             if any(c.get("trecho") is not None for c in v.get("cargas", ())):
                 avisos.append(f"{p['nome']}, {v['nome']}: carga em trecho de viga não lançada; lance à mão")
             ops.append(("viga", p["nome"], v["nome"], num, tit, tuple(tuple(x) for x in v["pontos"]), v["b"], v["h"],
-                        v.get("dfs", 0.0), g, q))
+                        v.get("dfs", 0.0), g, q, _adicionais(itens, casos, grelha)))
             # D-798 (T.4f2): seção e DFS por trecho ainda não pela API (a conferir no TQS); a viga sai com os da viga
             for t in v.get("trechos", ()):
                 if (t["b"], t["h"], t["dfs"]) != (v["b"], v["h"], v.get("dfs", 0.0)):
@@ -237,34 +301,51 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         for lj in p["lajes"]:
             num, tit = numero_e_titulo(lj["nome"], "L")
             g, q = _soma(lj.get("cargas", {}).items(), casos)
+            adic = _adicionais(lj.get("cargas", {}).items(), casos, grelha)
             # R1 das rodadas de validação (29/11/2026): o TQS calculou com 0,10 e 0,15 tf/m² as cargas de 0,101972 e
             # 0,152957 (1 e 1,5 kN/m²), conferido pela soma das cargas verticais; ele guarda a carga de laje com duas
             # casas
-            for caso, v in (("G", g), ("Q", q)):
+            for caso, v in (("G", g), ("Q", q), *((f"caso {k}", a + b) for _, k, a, b in adic)):
                 if abs(v * 100 - round(v * 100)) > 1e-6:
                     avisos.append(f"{p['nome']}, {lj['nome']}: carga {caso} {v:.4f} tf/m² vai arredondada para "
                                   f"{round(v, 2):.2f} no TQS (ele guarda duas casas); para comparar, use valores "
                                   "redondos em tf/m²")
             nerv = lj.get("nervura")
             ops.append(("laje", p["nome"], lj["nome"], num, tit, tuple(lj["ponto"]), lj["espessura"],
-                        lj.get("rebaixo", 0.0), g, q, nerv))
+                        lj.get("rebaixo", 0.0), g, q, nerv, adic))
             for furo in lj.get("furos", ()):
                 ops.append(("furo", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in furo)))
             for cap in (nerv or {}).get("capiteis", ()):
                 ops.append(("capitel", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in cap),
                             nerv["capa"] + nerv["altura"]))
         for c in p.get("cargas", ()):
-            g, q = _soma([(c["caso"], c.get("fz", c.get("valor", 0.0)))], casos)
+            item = [(c["caso"], c.get("fz", c.get("valor", 0.0)))]
+            g, q = _soma(item, casos)
+            adic = _adicionais(item, casos, grelha, "FZ" if c["tipo"] == "concentrada" else "")
             if c["tipo"] == "concentrada":
-                if any(abs(c.get(k, 0.0)) > 0 for k in ("fx", "fy", "mx", "my")):
-                    avisos.append(f"{p['nome']}, {c.get('nome', 'carga')}: só a FZ é lançada")
-                ops.append(("carga_concentrada", p["nome"], tuple(c["ponto"]), g, q))
+                # PB.1: FX, FY, MX e MY no mesmo ponto (TPLOAD_FORCFX…FORCMY; mesmo sinal do Estructo, D-462,
+                # hipótese D-1113 a conferir na rodada), no caso de grelha da parcela
+                for comp in ("FX", "FY", "MX", "MY"):
+                    adic += _componente(c, comp, casos, grelha)
+                ops.append(("carga_concentrada", p["nome"], tuple(c["ponto"]), g, q, adic))
             elif c["tipo"] == "linear":
                 for a, b in zip(c["pontos"], c["pontos"][1:]):
-                    ops.append(("carga_linear", p["nome"], tuple(a), tuple(b), g, q))
+                    ops.append(("carga_linear", p["nome"], tuple(a), tuple(b), g, q, adic))
             else:
-                avisos.append(f"{p['nome']}: carga por área numa região não lançada; lance à mão")
+                ops.append(("carga_area", p["nome"], tuple(tuple(x) for x in c["poligono"]), g, q, adic,
+                            c.get("nome", "")))
     return ops, avisos
+
+
+def _componente(c: dict, comp: str, casos, grelha) -> tuple:
+    """A componente FX, FY, MX ou MY da carga concentrada como entrada extra (componente, caso de grelha, perm.,
+    acid.); a do caso padrão vai no caso 1."""
+    v = c.get(comp.lower(), 0.0)
+    if not v:
+        return ()
+    k = grelha.get(c["caso"], 1)
+    variavel = _variavel(casos, c["caso"])
+    return ((comp, k, 0.0 if variavel else round(v, 6), round(v, 6) if variavel else 0.0),)
 
 
 def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
@@ -280,25 +361,42 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           f"de {op[10]} a {op[11]}")
         elif tipo == "viga":
             pts = " → ".join(f"({x:g}; {y:g})" for x, y in op[5])
-            linhas.append(f"  {op[1]}: viga {op[2]} {op[6]:g}/{op[7]:g} cm, {pts}, G {op[9]:g} Q {op[10]:g} tf/m")
+            linhas.append(f"  {op[1]}: viga {op[2]} {op[6]:g}/{op[7]:g} cm, {pts}, G {op[9]:g} Q {op[10]:g} tf/m"
+                          + _texto_adicionais(op[11]))
         elif tipo == "laje":
             linhas.append(f"  {op[1]}: laje {op[2]} h = {op[6]:g} cm pelo ponto ({op[5][0]:g}; {op[5][1]:g}), "
                           f"G {op[8]:g} Q {op[9]:g} tf/m²"
                           + (f", {'treliçada' if op[10].get('trelicada') else 'nervurada'} com "
-                             f"{len(op[10]['vazios'])} fôrmas" if op[10] else ""))
+                             f"{len(op[10]['vazios'])} fôrmas" if op[10] else "") + _texto_adicionais(op[11]))
         elif tipo == "furo":
             linhas.append(f"  {op[1]}: furo na laje {op[2]} com {len(op[3])} vértices")
         elif tipo == "capitel":
             linhas.append(f"  {op[1]}: capitel na laje {op[2]} com {len(op[3])} vértices, h = {op[4]:g} cm")
         elif tipo == "carga_concentrada":
-            linhas.append(f"  {op[1]}: carga concentrada em ({op[2][0]:g}; {op[2][1]:g}), G {op[3]:g} Q {op[4]:g} tf")
+            linhas.append(f"  {op[1]}: carga concentrada em ({op[2][0]:g}; {op[2][1]:g}), G {op[3]:g} Q {op[4]:g} tf"
+                          + _texto_adicionais(op[5]))
+        elif tipo == "carga_area":
+            linhas.append(f"  {op[1]}: carga por área {op[6]} em polígono de {len(op[2])} vértices, G {op[3]:g} "
+                          f"Q {op[4]:g} tf/m²" + _texto_adicionais(op[5]))
+        elif tipo == "materiais":
+            variacoes = ", ".join(f"C{f:g} até o piso {ate}" for f, ate in op[3])
+            linhas.append(f"MATERIAIS: vigas e lajes C{op[1] or 0:g}, pilares C{op[2] or 0:g}"
+                          + (f" ({variacoes})" if variacoes else "") + f", fundações C{op[4] or 0:g}, CAA {op[5]}; "
+                          "cobrimentos " + ", ".join(f"{el} {v:g} cm" for el, v in op[6]))
+        elif tipo == "caso":
+            psi = f", ψ {op[4][0]:g}/{op[4][1]:g}/{op[4][2]:g}" if op[4] else ""
+            linhas.append(f"CASO {op[1]} do TQS: «{op[2]}», {'acidental' if op[3] else 'permanente'}{psi}")
         elif tipo == "cruzamento":
             linhas.append(f"  {op[1]}: {op[3]} recebe {op[4]} em ({op[2][0]:g}; {op[2][1]:g})")
         elif tipo == "carga_linear":
             linhas.append(f"  {op[1]}: carga linear ({op[2][0]:g}; {op[2][1]:g}) → ({op[3][0]:g}; {op[3][1]:g}), "
-                          f"G {op[4]:g} Q {op[5]:g} tf/m")
+                          f"G {op[4]:g} Q {op[5]:g} tf/m" + _texto_adicionais(op[6]))
     linhas += [f"AVISO: {a}" for a in avisos]
     return "\n".join(linhas)
+
+
+def _texto_adicionais(adic) -> str:
+    return "".join(f"; {comp + ' ' if comp else ''}caso {k}: G {g:g} Q {q:g}" for comp, k, g, q in adic)
 
 
 # --- execução no TQS (só com --gravar) -------------------------------------------------------------------------------
@@ -316,7 +414,8 @@ class Montador:
         self.B, self.M, self.log = TQSBuild, TQSModel, log
         self.criterios_comparacao = criterios_comparacao
 
-    def edificio(self, nome: str, modelo: str, plantas: list[tuple], analise: dict | None = None) -> None:
+    def edificio(self, nome: str, modelo: str, plantas: list[tuple], analise: dict | None = None,
+                 criterios: list[tuple] = ()) -> None:
         B = self.B
         raiz = Path(B.BuildingRoot())
         if (raiz / nome).exists():
@@ -343,9 +442,65 @@ class Montador:
             # Estructo não calcula ações horizontais, sem vento (zero casos de direção nos parâmetros NBR 6123).
             ed.model.structuralModel = B.PORTICO_HORVER
             self._analise(ed, analise or {})
+        for op in criterios:                       # PB.1: valem sempre, não só no edifício de comparação
+            if op[0] == "materiais":
+                self._materiais(ed, op)
+            elif op[0] == "caso":
+                self._caso(ed, op)
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
+
+    # NBR 6118 tabela 7.2 → TQSBuild.covers (cm; manual Programação TQS Python, 9.8); a face superior revestida e os
+    # cobrimentos secundários do TQS ficam os do modelo padrão
+    COBRIMENTOS_TQS = {"viga/pilar": ("beamCover", "columnCover"), "laje": ("slabLowerCover", "slabUpperCover"),
+                       "em contato com o solo": ("foundationCover", "beamAndSlabSoilCover", "columnSoilCover")}
+    CAA_TQS = {"I": 0, "II": 1, "III": 2, "IV": 3}      # manual 9.7: environmentalClass I..IV = 0..3
+
+    def _materiais(self, ed, op: tuple) -> None:
+        """fck de vigas e lajes, de pilares (base e variações por piso) e de fundações, CAA e cobrimentos do Estructo
+        (PB.1). Cada valor é lido de volta e vai ao log, para a rodada conferir o que o TQS guardou."""
+        _, fck_vl, fck_pil, variacoes, fck_fund, caa, cobr = op
+        mat = ed.materials
+        if fck_vl:
+            mat.beamConcreteStrength = f"C{fck_vl:g}"
+        if fck_pil:
+            mat.columnConcreteStrength = f"C{fck_pil:g}"
+        mat.columnConcreteVariantions = len(variacoes)
+        for i, (fck, ate) in enumerate(variacoes):
+            mat.SetColumnConcreteVariantion(i, f"C{fck:g}", int(ate))
+        if fck_fund:
+            mat.foundationConcreteStrength = f"C{fck_fund:g}"
+        if caa in self.CAA_TQS:
+            mat.environmentalClass = self.CAA_TQS[caa]
+        self.log(f"materiais: vigas/lajes {mat.beamConcreteStrength}, pilares {mat.columnConcreteStrength} "
+                 f"({len(variacoes)} variação(ões)), fundações {mat.foundationConcreteStrength}, CAA (0..3) "
+                 f"{mat.environmentalClass}")
+        cov = ed.covers
+        for elemento, valor in cobr:
+            for campo in self.COBRIMENTOS_TQS.get(elemento, ()):
+                setattr(cov, campo, float(valor))
+        self.log("cobrimentos no TQS (cm): " + ", ".join(
+            f"{c} {getattr(cov, c)}" for cs in self.COBRIMENTOS_TQS.values() for c in cs))
+
+    def _caso(self, ed, op: tuple) -> None:
+        """Caso de carga do usuário como caso adicional do TQS (`TQSBuild.Loads.CreateLoad`/`SetLoad`, manual 9.9). O
+        γf e os demais parâmetros vêm do PERM ou do ACID do próprio TQS (nada inventado); título, grupo e ψ (se o
+        caso tiver os seus, D-469) vêm do Estructo."""
+        _, k, titulo, variavel, psi = op
+        B, cargas = self.B, ed.loads
+        prefixo = f"EST{k}"
+        base = cargas.GetLoad(B.PREFIXOACID if variavel else B.PREFIXOPERM)
+        _t, _grupo, vigtrans, reduzida, mulaxi, gamaf, igamafd, gamafd, psi0, psi1, psi2, pavimento, _n = base[:13]
+        if psi:
+            psi0, psi1, psi2 = psi
+        if cargas.CreateLoad(prefixo) != 0:
+            raise RuntimeError(f"o TQS não criou o caso adicional {prefixo} («{titulo}»)")
+        if cargas.SetLoad(prefixo, titulo[:30], 1 if variavel else 0, vigtrans, reduzida, mulaxi, gamaf, igamafd,
+                          gamafd, psi0, psi1, psi2, 1, 1, 1) != 0:
+            raise RuntimeError(f"o TQS não definiu o caso adicional {prefixo} («{titulo}»)")
+        self.log(f"caso adicional {prefixo} «{titulo}» ({'acidental' if variavel else 'permanente'}), caso de grelha "
+                 f"esperado {k} (D-1111); lido de volta: {cargas.GetLoad(prefixo)}")
 
     def _analise(self, ed, analise: dict) -> None:
         """Tipos de análise iguais aos do Estructo (rodadas de validação, 29/11/2026): vento NBR 6123 com o Ca de cada
@@ -549,11 +704,28 @@ class Montador:
         dim = f"poligonal, {len(rel)} vértices" if sec == "P" else f"{b:g} × {h:g}"
         self.log(f"  pilar {nome}: seção {k + 1} de {de} a {ate} ({dim}); seções até {', '.join(ultimas)}")
 
-    def _carga(self, floor, tipo: int, g: float, q: float) -> None:
-        carga = floor.current.floorLoadData.GetLoad(tipo)
-        carga.SetAlpha(1, 0)
-        carga.SetMainLoad(1, g)
-        carga.SetLiveLoad(1, q)
+    COMPONENTES = {"FX": "TPLOAD_FORCFX", "FY": "TPLOAD_FORCFY", "FZ": "TPLOAD_FORCFZ", "MX": "TPLOAD_FORCMX",
+                   "MY": "TPLOAD_FORCMY"}
+
+    def _carga(self, floor, tipo: int, g: float, q: float, adicionais: tuple = (), componentes: tuple = ()) -> None:
+        """Valores da carga atual da planta: caso 1 (G e Q do Estructo) e os casos de grelha dos casos do usuário
+        (PB.1). Os dados atuais ficam de um lançamento para o outro, então todo caso de grelha usado no edifício é
+        zerado antes (`self.casos_grelha`); `componentes` = as outras TPLOAD da carga concentrada (FX…MY)."""
+        tipos = {"": tipo, **{c: getattr(self.M, self.COMPONENTES[c]) for c in componentes}}
+        if "FZ" in tipos:
+            tipos.pop("FZ")
+        valores = {(tipo, 1): (g, q)}
+        for comp, k, gk, qk in adicionais:
+            t = tipo if comp in ("", "FZ") else getattr(self.M, self.COMPONENTES[comp])
+            antes = valores.get((t, k), (0.0, 0.0))
+            valores[(t, k)] = (antes[0] + gk, antes[1] + qk)
+        for t in set(tipos.values()):
+            carga = floor.current.floorLoadData.GetLoad(t)
+            for k in range(1, getattr(self, "casos_grelha", 1) + 1):
+                gk, qk = valores.get((t, k), (0.0, 0.0))
+                carga.SetAlpha(k, 0)
+                carga.SetMainLoad(k, gk)
+                carga.SetLiveLoad(k, qk)
 
     def modelo(self, ops: list[tuple]) -> None:
         M = self.M
@@ -563,6 +735,7 @@ class Montador:
             raise RuntimeError("o TQS não abriu o modelo novo")
         pisos: dict[str, object] = {}
         pilares: dict[str, tuple] = {}                 # nome → (Column do TQS, última planta de cada seção)
+        self.casos_grelha = 1 + sum(1 for op in ops if op[0] == "caso")   # D-1111
 
         def piso(nome):
             if nome not in pisos:
@@ -596,18 +769,18 @@ class Montador:
                 self.log(f"{pl}: pilar {nome} ({de} a {topo}; lista com {lista.floorNumber} plantas; número "
                          f"{getattr(ident, 'objectNumber', '?')})")
             elif tipo == "viga":
-                _, pl, nome, num, tit, pontos, b, h, dfs, g, q = op
+                _, pl, nome, num, tit, pontos, b, h, dfs, g, q, adic = op
                 f = piso(pl)
                 dv = f.current.floorBeamData
                 geo = dv.beamGeometry
                 geo.width, geo.depth, geo.eccentricity, geo.recess = b, h, 0.0, dfs
                 dv.beamInsertion.insertBy = 2                                 # pelo eixo
                 self._ident(dv.beamIdent, num, tit)
-                self._carga(f, M.TPLOAD_CARVIG, g, q)
+                self._carga(f, M.TPLOAD_CARVIG, g, q, adic)
                 f.create.CreateBeam(pontos)
                 self.log(f"{pl}: viga {nome}")
             elif tipo == "laje":
-                _, pl, nome, num, tit, ponto, esp, reb, g, q, nerv = op
+                _, pl, nome, num, tit, ponto, esp, reb, g, q, nerv, adic = op
                 f = piso(pl)
                 dl = f.current.floorSlabData
                 geo = dl.slabGeometry
@@ -615,7 +788,7 @@ class Montador:
                 if nerv:
                     self._nervura(geo, nerv)
                 self._ident(dl.slabIdent, num, tit)
-                self._carga(f, M.TPLOAD_CARLAJ, g, q)
+                self._carga(f, M.TPLOAD_CARLAJ, g, q, adic)
                 laje = f.create.CreateSlab(ponto[0], ponto[1], float(nerv["angulo"]) if nerv else 0.0)
                 if nerv:
                     self._formas(f, laje, nerv)
@@ -633,15 +806,21 @@ class Montador:
                 f.create.CreateDropPanel(self._poligono(pontos))
                 self.log(f"{pl}: capitel na laje {nome}")
             elif tipo == "carga_concentrada":
-                _, pl, ponto, g, q = op
+                _, pl, ponto, g, q, adic = op
                 f = piso(pl)
-                self._carga(f, M.TPLOAD_FORCFZ, g, q)
+                self._carga(f, M.TPLOAD_FORCFZ, g, q, adic, componentes=tuple(self.COMPONENTES))
                 f.create.CreateConcentratedLoad(ponto[0], ponto[1])
             elif tipo == "carga_linear":
-                _, pl, a, b_, g, q = op
+                _, pl, a, b_, g, q, adic = op
                 f = piso(pl)
-                self._carga(f, M.TPLOAD_CARLIN, g, q)
+                self._carga(f, M.TPLOAD_CARLIN, g, q, adic)
                 f.create.CreateLinearyDistributedLoad(a[0], a[1], b_[0], b_[1])
+            elif tipo == "carga_area":
+                _, pl, pontos, g, q, adic, nome = op
+                f = piso(pl)
+                self._carga(f, M.TPLOAD_CARARE, g, q, adic)
+                f.create.CreateAreaDistributedLoad(self._poligono(pontos))
+                self.log(f"{pl}: carga por área {nome}")
         for pl, encontros in _por_planta(ops, "cruzamento").items():
             self._cruzamentos(piso(pl), pl, encontros)
         if modelo.file.Save() != 0:
@@ -767,8 +946,9 @@ def main(argv=None) -> int:
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
     m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
-    m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"))
-    m.modelo([op for op in ops if op[0] != "planta"])
+    m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
+               [op for op in ops if op[0] in ("materiais", "caso")])
+    m.modelo([op for op in ops if op[0] not in ("planta", "materiais")])
     pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)
     erro = None
     if args.processar:

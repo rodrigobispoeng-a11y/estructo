@@ -26,6 +26,8 @@ PRINCIPAL, SECUNDARIA, POSITIVA_2D, NEGATIVA_BORDA = ("positivo principal", "pos
                                                       "negativo de borda")
 NEGATIVA_CONTINUIDADE = "negativo de continuidade"
 NEGATIVA_PILAR = "negativo sobre pilar"       # L.7c1 (D-1031): laje lisa maciça, linha dos pilares internos
+# FR.5c1 (procedimento França 9501, D-1240): malha de cima corrida de viga a viga na casa de máquinas
+MALHA_SUPERIOR = "malha superior"
 INFERIOR, SUPERIOR = "inferior", "superior"
 
 
@@ -59,6 +61,10 @@ class ParametrosLaje:
     # (s_min, s_max) em m (vazio = a regra geral; critério `lajes_positivo_espacamento_franca`)
     bitola_minima_positivo: float = 0.0
     positivo_espacamento: tuple = ()
+    # FR.5c1 (procedimento França 9501, D-1240): armadura mínima (cm²/m) de cada face e direção da malha dupla da casa de
+    # máquinas (0 = sem malha dupla; o processamento põe o critério `lajes_conferencia_casa_maquinas_as` no pavimento
+    # «Casa de Máquinas» com `lajes_casa_maquinas_malha_dupla` ligado)
+    malha_dupla: float = 0.0
 
 
 def _texto_minima_borda(par) -> str:
@@ -175,6 +181,16 @@ def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje,
     return b, s_min_cm / 100.0, franca + [f"As = {as_nec:.2f} cm²/m não cabe com φ ≤ {phi_max:g} mm e s ≥ {s_min_cm} cm"]
 
 
+_TEXTO_MALHA = "casa de máquinas: malha dupla, procedimento França 9501 (D-1240)"
+
+
+def _com_malha(as_min: float, regra: str, par: ParametrosLaje) -> tuple[float, str]:
+    """FR.5c1 (D-1240): na casa de máquinas a mínima do positivo sobe para a da malha dupla (`par.malha_dupla`)."""
+    if par.malha_dupla > as_min:
+        return par.malha_dupla, _TEXTO_MALHA
+    return as_min, regra
+
+
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:
     c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck, par.fyk), as_min, regra, s_max=s_max)
     c.bitola, c.espacamento, c.avisos = escolher(c.as_necessaria, s_max, phi_max, par, face)
@@ -197,16 +213,16 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
         d1 = h - c - phi_p / 2000
         d2 = h - c - phi_p / 1000 - phi_s / 2000
         if painel.uma_direcao:
-            p = _camada(PRINCIPAL, dp, INFERIOR, mom.positivo[dp], h, d1, rho * ac,
-                        "Tabela 19.1: ρs ≥ ρmín", s_principal, phi_max, par)
+            p = _camada(PRINCIPAL, dp, INFERIOR, mom.positivo[dp], h, d1, *_com_malha(rho * ac,
+                        "Tabela 19.1: ρs ≥ ρmín", par), s_principal, phi_max, par)
             as_sec_min = max(0.2 * p.as_efetiva, 0.9, 0.5 * rho * ac)
-            s = _camada(SECUNDARIA, ds, INFERIOR, mom.positivo[ds], h, d2, as_sec_min,
-                        "Tabela 19.1: ≥ 20 % da principal, ≥ 0,9 cm²/m e ρs ≥ 0,5·ρmín", 0.33, phi_max, par)
+            s = _camada(SECUNDARIA, ds, INFERIOR, mom.positivo[ds], h, d2, *_com_malha(as_sec_min,
+                        "Tabela 19.1: ≥ 20 % da principal, ≥ 0,9 cm²/m e ρs ≥ 0,5·ρmín", par), 0.33, phi_max, par)
         else:
-            p = _camada(POSITIVA_2D, dp, INFERIOR, mom.positivo[dp], h, d1, 0.67 * rho * ac,
-                        "Tabela 19.1: ρs ≥ 0,67·ρmín", s_principal, phi_max, par)
-            s = _camada(POSITIVA_2D, ds, INFERIOR, mom.positivo[ds], h, d2, 0.67 * rho * ac,
-                        "Tabela 19.1: ρs ≥ 0,67·ρmín", s_principal, phi_max, par)
+            p = _camada(POSITIVA_2D, dp, INFERIOR, mom.positivo[dp], h, d1, *_com_malha(0.67 * rho * ac,
+                        "Tabela 19.1: ρs ≥ 0,67·ρmín", par), s_principal, phi_max, par)
+            s = _camada(POSITIVA_2D, ds, INFERIOR, mom.positivo[ds], h, d2, *_com_malha(0.67 * rho * ac,
+                        "Tabela 19.1: ρs ≥ 0,67·ρmín", par), s_principal, phi_max, par)
         if (p.bitola, s.bitola) == (phi_p, phi_s):
             break
         phi_p, phi_s = p.bitola, s.bitola
@@ -216,6 +232,21 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
         # de baixo, montada primeiro; aqui a de baixo é a principal (d1)
         res.avisos.append(f"{s.papel} ø{s.bitola:g} maior que a {p.papel} ø{p.bitola:g}, que fica embaixo: conferir a "
                           "ordem das camadas (boas práticas: bitola maior montada primeiro)")
+    malhas = {}
+    if par.malha_dupla > 0:
+        # FR.5c1 (procedimento França 9501, D-1240): malha de cima nas duas direções, corrida de viga a viga, com a
+        # mínima da casa de máquinas; d da camada de cima de baixo para cima (a de cima na direção secundária)
+        for direcao in (dp, ds):
+            phi_m = min(par.bitolas)
+            for _ in range(2):
+                d_m = h - c - phi_m / 2000 if direcao == ds else h - c - phi_m / 1000 - phi_m / 2000
+                m = _camada(MALHA_SUPERIOR, direcao, SUPERIOR, 0.0, h, d_m, par.malha_dupla,
+                            _TEXTO_MALHA, s_principal, phi_max, par)
+                if m.bitola == phi_m:
+                    break
+                phi_m = m.bitola
+            malhas[direcao] = m
+            res.camadas.append(m)
     if par.negativo_de_borda:
         for lado in ("y0", "y1", "x0", "x1"):
             if painel.apoios[lado].vizinha_id:          # com laje vizinha: negativo de continuidade (fatia 3)
@@ -241,6 +272,14 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
                 if n.bitola == phi_n:
                     break
                 phi_n = n.bitola
+            m = malhas.get(direcao)
+            if m is not None and m.as_efetiva >= n.as_necessaria - 1e-9:
+                # FR.5c1 (D-1240): a malha de cima entra na viga com a mesma dobra do negativo de borda e já dá o As
+                # dele: o negativo de borda sai (sem aço sobrando, regra 0)
+                res.avisos.append((f"{NEGATIVA_BORDA} {lado}: As = {n.as_necessaria:.2f} cm²/m atendido pela "
+                                   f"{MALHA_SUPERIOR} ({m.as_efetiva:.2f} cm²/m) da casa de máquinas (D-1240)")
+                                  .replace(".", ","))
+                continue
             res.camadas.append(n)
     for cam in res.camadas:
         res.avisos += [f"{cam.papel} {cam.lado}".strip() + f": {a}" for a in cam.avisos]

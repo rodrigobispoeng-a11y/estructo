@@ -55,6 +55,8 @@ class PlantaTQS:
     # K.9a3 (D-112): desnível (m, positivo para baixo) de cada nível auxiliar (PAX n). O LDF não traz: o TQS o guarda
     # nos dados do edifício. Sem o valor, hipótese: meia altura da planta de baixo (patamar no meio da escada), com aviso
     niveis_auxiliares: dict[int, float] = field(default_factory=dict)
+    # PB.6: vigas fictícias (FIC) lidas e não importadas: (nome, pontos do eixo em m, DFS dos nós em m)
+    ficticias: list = field(default_factory=list)
 
 
 def _centro(pts):
@@ -123,6 +125,12 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         if inclinado and p1.forma not in ("R", "C"):
             avisos.append(f"{nome}: pilar inclinado poligonal no TQS; importado no eixo do primeiro lance")
             inclinado = False
+        # PB.6 (D-1174): «FICTICIO» depois da situação (EST-ENC-FICTICIA: «P14 7 MOR FICTICIO») é o pilar fictício do
+        # TQS (`ColumnDetailing.isFictitious`, ao lado do `isDetailable`): fica em `Pilar.ficticio` para voltar na
+        # ida; hipótese: o fictício não se detalha, então vem com «Detalhar» desligado
+        if any("FICTICIO" in p.extras.split() for _, _, p in ocorr):
+            pil.ficticio, pil.detalhar = True, False
+            avisos.append(f"{nome}: pilar fictício do TQS; importado com «Detalhar» desligado (D-1174)")
         if inclinado:
             bx, by = _centro(pt0.planta.contorno_pilar(p0))
             tx, ty = _centro(ptu.planta.contorno_pilar(pu))
@@ -223,6 +231,16 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
     pedacos, faixas = {}, {}
     for v in list(planta.vigas):
+        if v.ficticia:
+            # PB.6 (D-1174; docs.tqs.com.br id 3800, «Modelo Estrutural - Escadas e Inclinados»): a viga fictícia
+            # («FIC») e os pilares fictícios dos nós («PF») são GERADOS pelo TQS quando um lance de escada ou laje
+            # inclinada apoia numa viga do pavimento de baixo (V904 do Guilherme-Anna, a 3,40 m abaixo do Térreo). Não
+            # são elementos do projeto: a viga não entra; o apoio da escada vai à viga real (`_apoios_das_escadas`)
+            pt.ficticias.append((v.nome, [planta.nos[a.no] for a in v.nos],
+                                 max((a.dfs or 0.0) for a in v.nos)))
+            avisos.append(f"{pt.nome} {v.nome}: viga fictícia (FIC) gerada pelo TQS para o apoio de escada ou "
+                          "inclinado no pavimento de baixo; não importada, o apoio vai à viga real (D-1174)")
+            continue
         nivel = _pax(v.extras)
         if nivel < 0:
             avisos.append(f"{pt.nome} {v.nome}: viga com PAX {nivel} não importada (sentido desconhecido, D-98)")
@@ -369,6 +387,56 @@ def _escada(laje, planta: PlantaLDF):
     # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
     return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
+
+
+TOL_APOIO_ESCADA_Z = 0.05      # m: o topo da viga de apoio a até 5 cm do nível da ponta do lance
+FOLGA_APOIO_ESCADA = 0.10      # m: além da meia largura da viga, entre o meio da ponta do lance e o eixo dela
+
+
+def _dist_ponto_eixo(p, pontos) -> float:
+    melhor = math.inf
+    for a, b in zip(pontos, pontos[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+        melhor = min(melhor, math.dist(p, (a[0] + t * dx, a[1] + t * dy)))
+    return melhor
+
+
+def _apoios_das_escadas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """PB.6 (D-1174): apoios de cada escada importada pela geometria. A ponta do lance (o pé, no `desnivel_inicio`, e o
+    topo, no `desnivel_fim`) apoia na viga cujo eixo passa a até meia largura + 10 cm do meio da ponta e cujo topo está
+    a até 5 cm do nível dela, em qualquer planta (o pé da escada do Térreo pode cair na viga da planta de baixo, que o
+    TQS representa no Térreo com a viga fictícia FIC). Ligação articulada (o padrão do `ApoioEscada`). Ponta sem viga:
+    a escada fica sem apoio nela, com aviso (como antes da PB.6)."""
+    from estructo.modelo.elementos import ApoioEscada
+    vigas = []                       # (viga, cota do topo, planta)
+    for pav in e.pavimentos:
+        desnivel = {n.numero: n.desnivel for n in getattr(pav, "niveis_auxiliares", ())}
+        for v in pav.vigas:
+            vigas.append((v, pav.cota - desnivel.get(v.nivel_auxiliar, 0.0) - v.dfs, pav))
+    fic = {pt.nome: pt.ficticias for pt in plantas}
+    for pav in e.pavimentos:
+        for esc in pav.escadas:
+            if len(esc.pontos) < 2:
+                continue
+            for extremo, ponto, desnivel in (("Início", esc.pontos[0], esc.desnivel_inicio),
+                                             ("Fim", esc.pontos[-1], esc.desnivel_fim)):
+                z = pav.cota - desnivel
+                achadas = [(v, p) for v, zt, p in vigas if v.dfs_fim is None and abs(zt - z) <= TOL_APOIO_ESCADA_Z
+                           and _dist_ponto_eixo(ponto, v.pontos) <= v.b / 2 + FOLGA_APOIO_ESCADA]
+                if achadas:
+                    v, p = min(achadas, key=lambda vp: _dist_ponto_eixo(ponto, vp[0].pontos))
+                    esc.apoios.append(ApoioEscada(v.id, "Viga", extremo))
+                    if p is not pav:
+                        avisos.append(f"{pav.nome} {esc.nome}: {'pé' if extremo == 'Início' else 'topo'} apoiado na "
+                                      f"{v.nome} de {p.nome} (D-1174)")
+                    continue
+                f = next((nome for nome, pts, _d in fic.get(pav.nome, ())
+                          if _dist_ponto_eixo(ponto, pts) <= FOLGA_APOIO_ESCADA), None)
+                avisos.append(f"{pav.nome} {esc.nome}: {'pé' if extremo == 'Início' else 'topo'} sem viga de apoio no "
+                              f"nível dele" + (f" (o TQS o apoia na viga fictícia {f})" if f else "")
+                              + "; escolha o apoio na escada (D-1174)")
 
 
 def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
@@ -556,6 +624,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
+    _apoios_das_escadas(e, plantas, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
     _blocos(e, plantas, avisos)
     _sapatas(e, plantas, avisos)

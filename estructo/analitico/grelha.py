@@ -997,14 +997,14 @@ class _Gerador:
         passo = (float(rv.b) / 2.0 + self.p("grelha_folga_laje_viga")) / max(seno, SENO_MINIMO) + 0.05
         q = (p0[0] + (t_eixo + sentido * passo) * d[0], p0[1] + (t_eixo + sentido * passo) * d[1])
         reb = float(getattr(r, "rebaixo", 0.0) or 0.0)
-        outra = next(((lid, rb, cont) for lid, rb, cont, furos in self._lajes_do_nivel
+        outra = next(((lid, rb, cont, furos) for lid, rb, cont, furos in self._lajes_do_nivel
                       if lid != laje.id and pg.ponto_no_poligono(q, cont) != pg.FORA
                       and all(pg.ponto_no_poligono(q, f) == pg.FORA for f in furos)), None)
         if outra is None:
             return None
         # a linha da laje do outro lado tem de chegar a outro apoio (senão é balanço)
         tq = t_eixo + sentido * passo
-        trecho = next(((t0, t1) for t0, t1 in _dentro(p0, d, outra[2], borda=True)
+        trecho = next(((t0, t1) for t0, t1 in _intervalos(p0, d, (outra[2], outra[3]))   # furos cortam a linha
                        if t0 - pg.TOL <= tq <= t1 + pg.TOL), None)
         if trecho is None:
             return None
@@ -1040,9 +1040,9 @@ class _Gerador:
         delta_a = self.engaste_pelo_desnivel(laje, r, p0, d, ta, -1, viga_a, apoio_b) if apoio_a == "viga" else None
         delta_b = self.engaste_pelo_desnivel(laje, r, p0, d, tb, +1, viga_b, apoio_a) if apoio_b == "viga" else None
         # sem trecho da face ao eixo não cabe a mola: articula (lado do positivo do vão, CONSERVADOR, D-1164)
-        if delta_a and not t0 - ta > pg.TOL:
+        if delta_a is not None and 0.0 < delta_a < 1.0 and not t0 - ta > pg.TOL:
             delta_a = 0.0
-        if delta_b and not tb - t1 > pg.TOL:
+        if delta_b is not None and 0.0 < delta_b < 1.0 and not tb - t1 > pg.TOL:
             delta_b = 0.0
         toco_a = apoio_a == "viga" and t0 - ta > pg.TOL and (self.plastifica_na_viga(viga_a) or delta_a is not None)
         toco_b = apoio_b == "viga" and tb - t1 > pg.TOL and (self.plastifica_na_viga(viga_b) or delta_b is not None)

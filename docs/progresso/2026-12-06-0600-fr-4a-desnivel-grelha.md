@@ -7,7 +7,7 @@
   Monforton e Wu (`grelha.fator_com_engaste_parcial`). Aviso K3-DESNIVEL. Balanço (desta laje ou da vizinha) fica
   contínuo; sem trecho da face ao eixo, articula.
 - Revisor reprovou a 1.ª rodada (sacada rebaixada virava mecanismo; viga inclinada larga escondia o desnível;
-  contínuo sem trecho do lado inseguro): corrigidos, com testes de balanço, viga a 45° de 40 cm e direção y.
+  contínuo sem trecho do lado inseguro): corrigidos, com testes de balanço, viga a 45° de 40 cm e direção y; 2.ª rodada APROVADA (furo da laje vizinha corta a linha; δ = 1 não articula).
 - Testes (tests/test_grelha_desnivel_fr4a.py, 21): fator à mão; mola no solver dá M = δ·q·L²/8 (oráculo de Monforton
   e Wu, δ = 0,40, 0,70, 0,95); padrão contínuo; 10 e 20 cm articulam; 30 cm com o fator à mão; vigas de borda sem
   mudança; mesmo nível sem mudança; no solver, articulado zera o momento no eixo e δ = 0,70 fica entre os dois.

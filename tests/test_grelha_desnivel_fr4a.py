@@ -240,8 +240,8 @@ def test_viga_inclinada_larga_acha_a_laje_do_outro_lado(bv, eixo):
 @pytest.mark.parametrize("g12", [True, False])
 @pytest.mark.parametrize("eixo", [True, False])
 def test_direcao_y_e_rotula_sem_momento(g12, eixo):
-    """Lajes empilhadas em y (V5 em y = 4), G12 ligado ou não, contorno no eixo (sem trecho da face ao eixo: a rótula
-    vai na própria barra) ou na face: no solver, momento nulo em toda rótula."""
+    """Lajes empilhadas em y (V5 em y = 4), G12 ligado ou não, contorno no eixo ou na face (nos dois a faixa da viga
+    corta a linha e sobra o trecho da face ao eixo): no solver, momento nulo em toda rótula."""
     from estructo.analitico import cargas
     from estructo.analitico.solver import snapshot as ss
     ed = Edificio("Y", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),

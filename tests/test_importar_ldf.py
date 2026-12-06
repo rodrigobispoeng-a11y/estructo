@@ -390,7 +390,7 @@ def test_apoio_de_nascimento_como_o_tqs():
 
 def test_viga_ficticia_com_desnivel_por_no():
     """T.1b (D-523), como a V904 do Guilherme-Anna: «FIC 2 7», nós com pilar fictício «PF 0 0 19 19 0» e «DFS 340»
-    em todos: viga lida, topo 3,40 m abaixo da planta, sem rampa; PF não vira apoio (aviso)."""
+    em todos: lida no LDF com os PF e os DFS dos nós."""
     t = ("GEOMETRIA\n 1 0.0, 0.0\n 2 200.0, 0.0\n 3 400.0, 0.0\n"
          "  VF EIXO FIC 2 7    1 PF 0 0 19.00 19.00 0 DFS 340.00    2 N -\n"
          "         DFS 340.00    3 PF 0 0 19.00 19.00 0 DFS 340.00\nFIM\n"
@@ -399,10 +399,11 @@ def test_viga_ficticia_com_desnivel_por_no():
     (vf,) = planta.vigas
     assert vf.ficticia and [(a.no, a.tipo, a.dfs) for a in vf.nos] == [(1, "PF", 3.4), (2, "N", 3.4), (3, "PF", 3.4)]
     assert vf.nos[0].ficticio == (0.0, 0.0, 19.0, 19.0, 0.0)
+    # PB.6 (D-1174, docs.tqs.com.br id 3800): a FIC com PF é gerada pelo TQS para o apoio do inclinado no pavimento
+    # de baixo; não é importada como viga (antes entrava solta, 19/30 a 3,40 m abaixo da planta, sem apoio)
     e, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
-    (v,) = e.pavimentos[0].vigas
-    assert (v.dfs, v.dfs_fim, v.b, v.h) == (pytest.approx(3.4), None, 0.19, 0.30)
-    assert any("VF: apoio em pilar fictício do TQS (PF) nos nós [1, 3]" in a for a in avisos)
+    assert not e.pavimentos[0].vigas
+    assert any("VF: viga fictícia (FIC) gerada pelo TQS" in a for a in avisos)
 
 
 def test_caso_total_inclui_o_peso_proprio_explicito():

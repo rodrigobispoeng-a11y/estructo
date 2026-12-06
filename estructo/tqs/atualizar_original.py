@@ -50,6 +50,7 @@ from estructo.unidades import KN_POR_TF
 
 TOL_CM = ci.TOL_CM
 TOL_CARGA = ci.TOL_CARGA
+TOL_CARGA_LDF = 0.005   # tf/m: meia unidade da 2ª casa decimal com que o LDF escreve as cargas (D-1110)
 TOL_COLINEAR = 1e-3            # m: vértice a até 1 mm da reta dos vizinhos é nó de cruzamento, não quina
 CM = 100.0
 
@@ -248,6 +249,45 @@ def _cargas_trecho(v: dict, casos, inverter: bool = False, apoios=()) -> list[tu
     return saida
 
 
+def _sem_escada(v: dict) -> dict:
+    """PB.6: a viga sem as cargas que a ida pôs nela pela escada (marca «escada»)."""
+    return {**v, "cargas": [c for c in v.get("cargas", ()) if not c.get("escada")]}
+
+
+def _descontar(cargas, escada) -> list[tuple[str, float, float, float]]:
+    """PB.6: as cargas em trecho do TQS sem as da escada (mesmo caso e trecho; o valor dela sai do da carga do TQS
+    que a cobre, que some se sobrar zero). Carga da escada sem par no TQS não muda nada."""
+    saida = list(cargas)
+    # rodada EST-PB6C: o LDF traz a carga com 2 casas (Q 0,637323 → 0,64 tf/m); a da escada se desconta com meia
+    # unidade da última casa (D-1110)
+    tol = max(TOL_CARGA, TOL_CARGA_LDF)
+    for caso, valor, s0, s1 in escada:
+        for k, (c, v, t0, t1) in enumerate(saida):
+            if c == caso and abs(t0 - s0) <= TOL_CM and abs(t1 - s1) <= TOL_CM:
+                resto = round(v - valor, 6)
+                if abs(resto) <= tol:
+                    del saida[k]
+                else:
+                    saida[k] = (c, resto, t0, t1)
+                break
+    return saida
+
+
+def _inclinacao_igual(a: dict, b: dict) -> bool:
+    """Mesmo pilar inclinado (ou os dois verticais): base e deslocamento do topo, cm."""
+    x, y = a.get("inclinado"), b.get("inclinado")
+    if not x or not y:
+        return not x and not y
+    return (_vetor(x["base"], y["base"]) and _num(x["topo_dx"], y["topo_dx"]) and _num(x["topo_dy"], y["topo_dy"]))
+
+
+def _inclinacao_txt(p: dict) -> str:
+    i = p.get("inclinado")
+    if not i:
+        return "vertical"
+    return f"base ({_n(i['base'][0])}; {_n(i['base'][1])}) e topo +({_n(i['topo_dx'])}; {_n(i['topo_dy'])})"
+
+
 def _furos_iguais(a: dict, b: dict) -> bool:
     """Mesmo furo de viga: centro em planta, medidas e profundidade a partir do topo (cm), formato."""
     return (a["formato"] == b["formato"] and math.dist(a["centro"], b["centro"]) <= TOL_CM
@@ -293,6 +333,30 @@ def _retangulo(centro, dim) -> list[tuple[float, float]]:
 def _centro_caixa(contorno) -> tuple[float, float]:
     x0, y0, x1, y1 = ida._caixa(contorno)
     return ((x0 + x1) / 2, (y0 + y1) / 2)
+
+
+def _pax_no_rebaixo(pb: dict, pt: dict) -> dict:
+    """PB.6 (D-1174, rodada EST-PB6B): a montagem leva o nível auxiliar k como rebaixo no nível da planta (o FXEXTME
+    para numa planta com PAX gravado pela API). Na volta de uma planta sem PAX no TQS, a viga (DFS) e a laje (rebaixo)
+    que foram do nível k (pareadas como na fusão) e sem PAX no TQS, voltam ao nível k com o desnível dele descontado."""
+    nb = {n["numero"]: n["desnivel"] for n in pb.get("niveis_auxiliares", ())}
+    if not nb or pt.get("niveis_auxiliares"):
+        return pt
+    import copy
+    pt = copy.deepcopy(pt)
+    for chave, campo, perto in (("vigas", "dfs", _viga_perto), ("lajes", "rebaixo", _laje_perto)):
+        # pareadas como na fusão (nome e posição, posição, nome): o TQS pode renumerar a viga
+        for b, t in _parear(pb.get(chave, []), pt.get(chave, []), perto)[0]:
+            k = int(b.get("nivel_auxiliar") or 0)
+            if k in nb and not int(t.get("nivel_auxiliar") or 0):
+                t["nivel_auxiliar"] = k
+                t[campo] = round(t.get(campo, 0.0) - nb[k], 4)
+                for tr in t.get("trechos", ()):
+                    tr["dfs"] = round(tr["dfs"] - nb[k], 4)
+                if t.get("dfs_fim") is not None:
+                    t["dfs_fim"] = round(t["dfs_fim"] - nb[k], 4)
+    pt["niveis_auxiliares"] = list(pb.get("niveis_auxiliares", ()))
+    return pt
 
 
 # --- planejador -----------------------------------------------------------------------------------------------------
@@ -398,12 +462,15 @@ class _Plano:
             a = atual.get(b.get("id"))
             if a is None:
                 continue
-            if b.get("inclinado") or a.get("inclinado"):
-                # PB.5 (D-1172): a ida manda uma seção por planta no ponto do nível; a importação do LDF ainda põe
-                # os lances no eixo do primeiro (PB.5b): comparar moveria o pilar sem ninguém ter mexido nele
-                self.linhas.append(("Fica", f"pilar {a['nome']}: inclinado; a volta dele pelo TQS ainda não é lida "
-                                            "(PB.5b), fica como está no Estructo"))
-                continue
+            if b.get("inclinado") or t.get("inclinado") or a.get("inclinado"):
+                # PB.5b (rodada de 06/12/2026): a importação lê o «INCLINADO» do LDF com a base e o topo (D-576). Base
+                # e topo iguais nos três lados: só a seção se compara (os lances caem nos mesmos pontos); a inclinação
+                # mudada no TQS fica para a mão (mover a base e o topo refaz os lances pelo edifício)
+                if not (_inclinacao_igual(b, t) and _inclinacao_igual(b, a)):
+                    if not _inclinacao_igual(b, t):
+                        self.linhas.append(("Fica", f"pilar {a['nome']}: inclinação {_inclinacao_txt(t)} no TQS, "
+                                                    f"{_inclinacao_txt(a)} no Estructo; altere à mão"))
+                    continue
             self._pilar(b, t, a)
         for b in apagados:
             self._apagar(b, "pilar")
@@ -414,6 +481,15 @@ class _Plano:
         tipo, _pav, _obj = self._objeto(a["id"])
         if tipo != "Pilar":
             return
+        # PB.6 (D-1174): pilar fictício do TQS («FICTICIO» no LDF); o «Detalhar» não vem no LDF e fica o do Estructo
+        acao = _decide(bool(b.get("ficticio")), bool(t.get("ficticio")), bool(a.get("ficticio")), lambda x, y: x == y)
+        if acao == "conflito":
+            self._conflito(a["nome"], "pilar fictício", "sim" if a.get("ficticio") else "não",
+                           "sim" if t.get("ficticio") else "não")
+        elif acao == "tqs":
+            self._depois(a["id"]).ficticio = bool(t.get("ficticio"))
+            self._muda(a["nome"], "pilar fictício", "sim" if a.get("ficticio") else "não",
+                       "sim" if t.get("ficticio") else "não")
         lb, lt, la = ({ci._chave(lc["planta"]): lc for lc in p["lances"]} for p in (b, t, a))
         alvo = None             # (planta, centro em cm) que o lance tem de ter depois da mudança
         for kp in sorted(lb.keys() & lt.keys() & la.keys()):
@@ -511,6 +587,15 @@ class _Plano:
                 if _decide(pb[campo], pt[campo], pa[campo], lambda x, y: abs(x - y) <= ci.TOL_M):
                     self.linhas.append(("Fica", f"{pa['nome']}: {rotulo} {_n(pa[campo])} no Estructo, "
                                                 f"{_n(pt[campo])} no TQS; altere nos Dados do edifício"))
+            pt = _pax_no_rebaixo(pb, pt)
+            # PB.6 (D-1174): desnível dos níveis auxiliares (PAX), cm; como o pé-direito, fica para os dados da planta
+            nb, nt, na = ({n["numero"]: n["desnivel"] for n in x.get("niveis_auxiliares", ())} for x in (pb, pt, pa))
+            for k in sorted(set(nt) | set(nb)):
+                if _decide(nb.get(k), nt.get(k), na.get(k),
+                           lambda x, y: (x is None) == (y is None) and (x is None or _num(x, y))) == "tqs":
+                    self.linhas.append(("Fica", f"{pa['nome']}: nível auxiliar {k} a {_n(na.get(k) or 0.0)} cm no "
+                                                f"Estructo, {_n(nt.get(k) or 0.0)} cm no TQS; altere nos níveis da "
+                                                "planta"))
             self._vigas(pb, pt, pa)
             self._lajes(pb, pt, pa)
             self._aberturas(pb, pt, pa)
@@ -555,6 +640,7 @@ class _Plano:
                 # o TQS alarga a viga em volta do centroide; pela face, o Estructo andaria Δb/2: a linha lançada
                 # se refaz pelo eixo do TQS com o b novo
                 self._eixo(onde, a["id"], t["pontos"], linha=False)
+            self._nivel_auxiliar(onde, a["id"], b, t, a)
             self._cargas(onde, a["id"], ci._cargas_viga(b), ci._cargas_viga(t), ci._cargas_viga(a), "tf/m",
                          lambda c: c.trecho is None)
             self._viga_pb5(onde, a["id"], b, t, a, pt["nome"])
@@ -568,6 +654,16 @@ class _Plano:
                                             "apague à mão se ela saiu"))
         for t in novas:
             self._criar(pt, pa, t, "vigas", "Viga")
+
+    def _nivel_auxiliar(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
+        """PB.6 (D-1174): o nível auxiliar (PAX) da viga ou da laje."""
+        nb, nt, na = (int(x.get("nivel_auxiliar") or 0) for x in (b, t, a))
+        acao = _decide(nb, nt, na, lambda x, y: x == y)
+        if acao == "conflito":
+            self._conflito(onde, "nível auxiliar", str(na), str(nt))
+        elif acao == "tqs":
+            self._depois(ident).nivel_auxiliar = nt
+            self._muda(onde, "nível auxiliar", str(na), str(nt))
 
     # PB.5: seção e DFS por trecho, rampa e carga em trecho
     def _viga_pb5(self, onde: str, ident: str, b: dict, t: dict, a: dict, planta: str = "") -> None:
@@ -590,8 +686,14 @@ class _Plano:
             elif acao == "tqs":
                 self._depois(ident).dfs_fim = fim / CM
                 self._muda(onde, "DFS do fim (cm)", _n(a.get("dfs_fim") or 0.0), _n(fim))
-        cb, ca = _cargas_trecho(b, self.casos_lidos), _cargas_trecho(a, self.casos_lidos)
-        ct = _cargas_trecho(t, self.casos_lidos, inv, _apoios_na_viga(t, self.tqs.get("pilares", ()), planta))
+        # PB.6 (D-1174): a reação da escada que a ida pôs na viga (marca «escada») não é carga do usuário: sai da base
+        # e do original, e a mesma carga volta na viga do TQS, onde é descontada
+        escada = _cargas_trecho({**b, "cargas": [c for c in b.get("cargas", ()) if c.get("escada")]},
+                                self.casos_lidos)
+        cb = _cargas_trecho(_sem_escada(b), self.casos_lidos)
+        ca = _cargas_trecho(_sem_escada(a), self.casos_lidos)
+        ct = _descontar(_cargas_trecho(t, self.casos_lidos, inv, _apoios_na_viga(t, self.tqs.get("pilares", ()), planta)),
+                        escada)
         if cb and not ct:
             # hipótese D-1172 ainda não conferida: a carga linear sobre o eixo voltar como DIP da viga; se ela vier
             # como carga de laje ou solta, a viga volta sem carga em trecho e não se apaga nada sem certeza
@@ -798,6 +900,7 @@ class _Plano:
                 elif acao == "tqs":
                     setattr(self._depois(a["id"]), campo, t[campo] / CM)
                     self._muda(onde, rotulo, _n(a[campo]), _n(t[campo]))
+            self._nivel_auxiliar(onde, a["id"], b, t, a)
             self._cargas(onde, a["id"], b["cargas"], t["cargas"], a["cargas"], "tf/m²", lambda c: not c.regiao)
         for b in apagadas:
             if b.get("id") in atual:

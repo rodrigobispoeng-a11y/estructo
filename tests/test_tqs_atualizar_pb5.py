@@ -195,17 +195,55 @@ def test_secao_do_tqs_fora_dos_vertices_fica_para_a_mao(tmp_path):
     assert any(r == "Fica" and "fora dos vértices" in t for r, t in plano.linhas)
 
 
-def test_pilar_inclinado_nao_anda_na_volta(tmp_path):
-    """Revisão da PB.5: a ida manda cada lance no ponto do nível, a importação do LDF os põe no eixo do primeiro;
-    sem a PB.5b o pilar inclinado fica como está (linha «Fica»), sem mover."""
+def _inclinado_no_tqs(tmp_path, base_u: float):
+    """Pasta do TQS com o PA inclinado: «INCLINADO» nas duas plantas; na Cobertura o nó segue em (0; 0) e o BASE
+    põe o centro em −BASE_u + b/2 (BASE −20 → 30 cm)."""
+    raiz = pasta_montada(tmp_path, ldf_cob=LDF_COB.replace(
+        "PA R 20.000/20.000 BASE 10.000000,10.000000",
+        f"PA R 20.000/20.000 BASE {base_u:.6f},10.000000 INCLINADO"))
+    arq = raiz / "Fundacao" / "Fundacao.LDF"
+    t = arq.read_bytes().decode("latin-1")
+    assert "PA R 20.000/20.000 BASE 10.000000,10.000000" in t
+    arq.write_bytes(t.replace("PA R 20.000/20.000 BASE 10.000000,10.000000",
+                              "PA R 20.000/20.000 BASE 10.000000,10.000000 INCLINADO", 1).encode("latin-1"))
+    return raiz
+
+
+def _origem_inclinada():
     from estructo.modelo import pilar_inclinado
     e = origem()
     pa = next(p for p in e.pilares if p.nome == "PA")
     pa.inclinado, pa.topo_dx = True, 0.30
     pilar_inclinado.atualizar(e, pa)
-    _base, plano = _volta(tmp_path, e, LDF_COB)
+    return e, pa
+
+
+def test_pilar_inclinado_do_ldf_e_importado_com_base_e_topo(tmp_path):
+    """PB.5b: base no centro da Fundação (0; 0), topo no da Cobertura (30; 0) cm → x 0, topo_dx 0,30 m."""
+    montado, avisos = importar(ler_pasta(_inclinado_no_tqs(tmp_path, -20.0)), 30.0)
+    pa = next(p for p in montado.pilares if p.nome == "PA")
+    assert pa.inclinado and (pa.x, pa.y) == (pytest.approx(0.0), pytest.approx(0.0))
+    assert (pa.topo_dx, pa.topo_dy) == (pytest.approx(0.30), pytest.approx(0.0))
+    assert not any("PA" in a and "eixo" in a for a in avisos), avisos
+
+
+def test_pilar_inclinado_que_volta_igual_nao_muda_nem_avisa(tmp_path):
+    e, pa = _origem_inclinada()
+    base = ida.pacote(e)
+    montado, _ = importar(ler_pasta(_inclinado_no_tqs(tmp_path, -20.0)), 30.0)
+    plano = ao.planejar(e, base, ida.pacote(montado), montado)
     assert not any(x.id == pa.id for x in plano.diferenca.alterados)
-    assert any(r == "Fica" and "pilar PA: inclinado" in t for r, t in plano.linhas)
+    assert not any("PA" in t for r, t in plano.linhas if r in ("Fica", "Muda")), plano.linhas
+
+
+def test_inclinacao_mudada_no_tqs_fica_para_a_mao(tmp_path):
+    """No TQS o topo foi a 40 cm (BASE −30): o pilar não anda sozinho; linha «Fica» com a inclinação nova."""
+    e, pa = _origem_inclinada()
+    base = ida.pacote(e)
+    montado, _ = importar(ler_pasta(_inclinado_no_tqs(tmp_path, -30.0)), 30.0)
+    plano = ao.planejar(e, base, ida.pacote(montado), montado)
+    assert not any(x.id == pa.id for x in plano.diferenca.alterados)
+    assert any(r == "Fica" and "pilar PA: inclinação" in t and "+(40; 0)" in t for r, t in plano.linhas), plano.linhas
 
 
 # PB.5b (rodada PB.5, 06/12/2026): o TQS tira da carga linear o pedaço sobre o pilar. Oráculo à mão: viga de (0; 0) a

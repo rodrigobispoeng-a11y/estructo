@@ -56,6 +56,7 @@ MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardwa
 # A grelha é uma malha 2D: a banda depois do RCM cresce com a raiz do número de nós e o custo n·b² da banda passa o da
 # LU esparsa já com poucas centenas de GL. Acima desta meia banda o "auto" usa a SuperLU.
 BANDA_LARGA = 64
+RESIDUO_RELATIVO = 1e-6      # resíduo ‖K·x − f‖ / ‖f‖ acima disso: mecanismo (sem resultado)
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
@@ -685,5 +686,5 @@ def _conferir(kl, x, f) -> None:
     if not np.all(np.isfinite(x)):
         raise Mecanismo("solução não finita (mecanismo)")
     escala = max(np.linalg.norm(f), 1e-300)
-    if np.linalg.norm(kl @ x - f) > 1e-6 * escala:
+    if np.linalg.norm(kl @ x - f) > RESIDUO_RELATIVO * escala:
         raise Mecanismo("resíduo alto: sistema quase singular (mecanismo)")

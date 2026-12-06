@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.fundacoes.sapatas import isolada as si
 from estructo_ui.ferramenta_isolada import (
-    CabecalhoFerramenta, FaixaInfo, SecaoRecolhivel, aplicar_estilo, botao_principal)
+    CabecalhoFerramenta, FaixaInfo, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
+from estructo_ui.janelas.croqui_calculadora import CroquiSapata
 from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
 
 
@@ -110,6 +111,9 @@ class CalculadoraSapata(QWidget):
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
+        # AB.3 (06/12/2026): planta e corte da sapata no alto, vivos com os campos
+        self.croqui = CroquiSapata()
+        col.addWidget(cartao(self.croqui, "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         self._lugar_esforcos = QVBoxLayout()
@@ -158,9 +162,15 @@ class CalculadoraSapata(QWidget):
             w.toggled.connect(self._entrada_mudou)
         self.nome.textEdited.connect(self._entrada_mudou)
         self.aplicar(esforcos)
+        self._atualizar_croqui()
         aplicar_estilo(self)
 
+    def _atualizar_croqui(self) -> None:
+        sapata = self.modelo[2] if self.modelo is not None else None
+        self.croqui.definir(self.dados(), float(getattr(sapata, "folga", 0.0) or 0.0))
+
     def _entrada_mudou(self, *_args) -> None:
+        self._atualizar_croqui()
         if self.calculo is not None:
             self.calculo.marcar_desatualizado()
 

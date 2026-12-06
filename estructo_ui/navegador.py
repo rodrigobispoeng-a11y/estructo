@@ -685,8 +685,9 @@ class PainelItens(QWidget):
                 cab.addChild(vazio)
             for produto in secao.produtos:
                 simbolo, dica = ESTADOS[produto.estado]
-                item = QTreeWidgetItem([f"{produto.titulo}\n{produto.descricao}" if produto.descricao else produto.titulo,
-                                        simbolo])
+                # AB.1 (06/12/2026): descrição igual ao título (edifício cujo nome é o da obra) não se repete
+                descricao = produto.descricao if produto.descricao.strip() != produto.titulo.strip() else ""
+                item = QTreeWidgetItem([f"{produto.titulo}\n{descricao}" if descricao else produto.titulo, simbolo])
                 item.setIcon(0, QIcon(self._miniatura(produto.alvo)))
                 item.setData(0, Qt.ItemDataRole.UserRole, produto)
                 item.setToolTip(0, f"{produto.titulo} • {produto.descricao}" if produto.descricao else produto.titulo)

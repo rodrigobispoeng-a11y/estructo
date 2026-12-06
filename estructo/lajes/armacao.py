@@ -322,6 +322,55 @@ def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_sub
     return PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [d0, reta, d1], [faixa])
 
 
+def armar_continuidade_desnivel(pa, lado_a: str, pb, cam, cobrimento: float, ancoragem_viga: float,
+                                dobra_viga_minima_cm: int, negativo_submultiplo: bool = True,
+                                negativo_minimo_cm: int = 100, fracao_vao: float = 0.25, dobra_no_vao: bool = True,
+                                ancoragem: float = 0.0) -> list:
+    """FR.4c (procedimento França 9504, D-1166): sobre a viga de desnível entre `pa` (lado `lado_a`) e `pb`, o negativo
+    de continuidade vira duas barras, uma em cada laje, como o negativo de borda de cada uma:
+    - reta da face da viga para dentro da laje: o maior entre `fracao_vao` × o maior dos menores vãos (a regra da
+      continuidade, D-443) e ℓx/4 da própria laje (procedimento), + `ancoragem` (D-1032) como na continuidade;
+    - dentro da viga, reta até a face de fora menos o cobrimento da viga e dobra para baixo com o resto da ancoragem
+      ℓb,nec (`ancoragem_viga`, 9.4.2.5) além do trecho horizontal na viga, nunca menor que h − 2c nem que
+      `dobra_viga_minima_cm` (o mesmo mínimo do negativo de borda, 15 cm);
+    - a ponta dentro da laje dobra h − 2c (maciça), como no negativo de borda; C submúltiplo de 1200 cm (D-441), a
+      reta cresce para dentro da laje;
+    - trechos na ordem da coordenada, como a continuidade ([dobra no vão, reta, dobra na viga] na laje de coordenada
+      menor; o contrário na outra).
+    Devolve [posição na laje `pa`, posição na laje `pb`] (as duas ficam na armação de quem arma a continuidade)."""
+    lado_b = {"x0": "x1", "x1": "x0", "y0": "y1", "y1": "y0"}[lado_a]
+    d = cam.direcao
+    saida = []
+    for painel, lado in ((pa, lado_a), (pb, lado_b)):
+        ap = painel.apoios[lado]
+        e0, e1 = painel.eixos(d)
+        ext = max(fracao_vao * max(pa.lx, pb.lx), painel.lx / 4.0) + ancoragem
+        dobra = _cm(painel.h - 2 * cobrimento)
+        horizontal = ap.b - ap.cobrimento                    # da face de dentro à face de fora menos o cobrimento
+        dobra_viga = max(dobra, int(dobra_viga_minima_cm), _cm(max(ancoragem_viga - horizontal, 0.0)))
+        dobra_vao = dobra if dobra_no_vao else 0
+        if lado in ("x0", "y0"):
+            a, b = e0 - (ap.b / 2 - ap.cobrimento), e0 + ap.b / 2 + ext
+        else:
+            a, b = e1 - ap.b / 2 - ext, e1 + (ap.b / 2 - ap.cobrimento)
+        reta = _cm(b - a)
+        if negativo_submultiplo:
+            total = dobra_vao + dobra_viga + reta
+            reta += submultiplo_usina(total, negativo_minimo_cm) - total
+        if lado in ("x0", "y0"):
+            b = a + reta / 100
+        else:
+            a = b - reta / 100
+        o0, o1 = painel.eixos("y" if d == "x" else "x")
+        faixa = _faixa_reta(painel, d, cam.espacamento, o0 + 0.5 * (o1 - o0), a, b, lado)
+        faixa.chave = lado_a
+        # papel de continuidade: os trechos vão na ordem da coordenada (a ponta de coordenada menor primeiro, como em
+        # `armar_continuidade`); a laje do lado de menor coordenada tem a viga na ponta de cima
+        trechos = [dobra_vao, reta, dobra_viga] if lado in ("x1", "y1") else [dobra_viga, reta, dobra_vao]
+        saida.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))
+    return saida
+
+
 def _faixa_na_regiao(painel, direcao: str, s: float, a: float, b: float, t0: float, t1: float, lado: str,
                      chave: str) -> Faixa:
     """Barras na `direcao`, reta de a a b, distribuídas só na largura [t0, t1] da faixa de esforços (cortada no vão
@@ -356,6 +405,12 @@ def armar_pelas_faixas(lp, regioes) -> list:
     for chave in sorted(chaves):
         modelos = [(p, f) for p in arm.posicoes for f in p.faixas if f.chave == chave]
         if not modelos:
+            continue
+        if len({id(p) for p, _f in modelos if p.papel == dm.NEGATIVA_CONTINUIDADE}) > 1:
+            # FR.4c1 (D-1166): sobre a viga de desnível o negativo são duas barras ancoradas; a faixa editada faria
+            # de novo uma barra reta sobre o degrau. Fica o detalhe das duas barras, com aviso
+            avisos.append(f"faixa editada ou homogeneizada {chave} sobre a viga de desnível não aplicada: o negativo continua em duas "
+                          "barras ancoradas na viga (procedimento França 9504)")
             continue
         pos0, f0 = modelos[0]
         (ma, mb) = (f0.eixo[0][0], f0.eixo[1][0]) if pos0.direcao == "x" else (f0.eixo[0][1], f0.eixo[1][1])

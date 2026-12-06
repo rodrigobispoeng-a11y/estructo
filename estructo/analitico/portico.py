@@ -437,7 +437,9 @@ class _Gerador:
 
     # --- vigas -------------------------------------------------------------------------------------------------
     def vigas(self) -> None:
-        for pav in sorted(self.ed.pavimentos, key=lambda x: x.id):
+        # VI.10b5 (C9): as plantas na ordem do edifício, não pelo id (que muda a cada importação): o nó comum a vigas
+        # de duas plantas na mesma cota fica com a planta que chega primeiro, e ela não pode depender do id
+        for pav in self.ed.pavimentos:
             fck = self.ed.fck_do_pavimento(pav)
             for inst in self.ed.instancias_de(pav.id):
                 vigas = [(v, pt.ler(v, pav.id, inst.indice)) for v in sorted(pav.vigas, key=lambda x: x.id)]
@@ -530,6 +532,7 @@ class _Gerador:
     def encontros(self, vigas, eixos, estacoes, pilares) -> None:
         dados = {v.id: (v, r) for v, r in vigas if v.id in eixos}
         ids = sorted(dados)
+        pendentes = []
         for i, a in enumerate(ids):
             for b in ids[i + 1:]:
                 va, ra = dados[a]
@@ -555,10 +558,39 @@ class _Gerador:
                             apoiada = (forma == "T" and ponta_de == v.id) or (
                                 forma == "X" and recebe_no_x(r, dados[outra.id][1]) == outra.id)
                         engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
-                        est = _Estacao(s, s, "viga")
-                        est.encontros.append((outra.id, ponto, apoiada and ponta and not engastada))
-                        est.apoio_viga = apoiada
-                        estacoes[v.id].append(est)
+                        pendentes.append((v, outra, s, ponto, apoiada, apoiada and ponta and not engastada))
+        # VI.10b (D-1220, obra real com «Viga sem apoios» no TQS): a viga que não tem pilar, muro, apoio declarado nem se
+        # apoia em outra viga não segura giro nenhum; a rótula da ponta que se apoia nela deixava o conjunto girar como
+        # corpo rígido em torno do eixo dela (mecanismo, matriz singular, edifício inteiro sem pórtico). O TQS só avisa
+        # (***001 AVISO: Viga sem apoios) e processa. Aqui a ponta que se apoia nessa viga fica contínua (o giro passa
+        # pelo encontro, o único caminho que o conjunto tem) e a viga ganha o aviso K2-VIGA-SEM-APOIO.
+        sustentada = {vid for vid, ests in estacoes.items() if any(e.tipo in ("pilar", "muro") for e in ests)}
+        sustentada |= {v.id for v, _r in vigas if v.id in eixos and getattr(v, "apoios", None)}
+        sustentada |= {v.id for v, _o, _s, _p, apoiada, _rot in pendentes if apoiada}
+        # VI.10b (D-1221, obra real OBRA-2): a viga cujo único apoio é uma ponta sobre outra viga é um balanço que nasce
+        # nessa viga; com a rótula o balanço gira livre em torno dela (mecanismo). A ponta fica contínua (engastada na
+        # torção da viga que a recebe), como o balanço que nasce em viga, com o aviso K2-BALANCO-EM-VIGA.
+        apoios_da = {vid: sum(1 for e in ests if e.tipo in ("pilar", "muro")) for vid, ests in estacoes.items()}
+        for v, _o, _s, _p, apoiada, _rot in pendentes:
+            if apoiada:
+                apoios_da[v.id] = apoios_da.get(v.id, 0) + 1
+        avisadas = set()
+        for v, outra, s, ponto, apoiada, rot in pendentes:
+            if rot and apoios_da.get(v.id, 0) == 1:
+                rot = False
+                self.aviso("K2-BALANCO-EM-VIGA", f"{v.nome}: o único apoio é a {outra.nome}; a ponta fica contínua "
+                           "(balanço que nasce na viga), sem rótula (hipótese D-1221)", v.id)
+            if rot and outra.id not in sustentada:
+                rot = False
+                if outra.id not in avisadas:
+                    avisadas.add(outra.id)
+                    self.aviso("K2-VIGA-SEM-APOIO", f"{outra.nome}: viga sem apoios (sem pilar, muro nem viga que a "
+                               "receba); as vigas que se apoiam nela ficam contínuas no encontro, sem rótula "
+                               "(hipótese D-1220; o TQS só avisa «Viga sem apoios»)", outra.id)
+            est = _Estacao(s, s, "viga")
+            est.encontros.append((outra.id, ponto, rot))
+            est.apoio_viga = apoiada
+            estacoes[v.id].append(est)
 
     def barras_da_viga(self, pav, inst, v, r, eixo, estacoes, mat) -> None:
         acum = _acumulados(eixo)

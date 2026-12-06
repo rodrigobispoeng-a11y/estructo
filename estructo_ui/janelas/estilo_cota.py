@@ -184,6 +184,12 @@ class JanelaEstiloCota(QDialog):
             campo.valueChanged.connect(lambda *_: self._atualizar())
             self.campos[chave] = campo
             form.addRow(rotulo, campo)
+        fracao = QCheckBox("Uma casa a mais só quando a medida pede (158,5 e 19)")
+        fracao.setObjectName("campo_cota_casa_se_fracionaria")
+        fracao.setChecked(bool(getattr(estilo, "cota_casa_se_fracionaria", False)))
+        fracao.toggled.connect(lambda *_: self._atualizar())
+        self.campos["cota_casa_se_fracionaria"] = fracao
+        form.addRow("", fracao)
         form.addRow("Símbolo do comprimento de arco",
                     self._combo("cota_simbolo_arco", ct.SIMBOLO_ARCO, estilo.cota_simbolo_arco))
         self.exemplo = QLabel()
@@ -264,6 +270,7 @@ class JanelaEstiloCota(QDialog):
             cota_cor=c["cota_cor"].currentData() or "", cota_cor_texto=c["cota_cor_texto"].currentData() or "",
             cota_unidade=c["cota_unidade"].currentData(),
             cota_precisao=c["cota_precisao"].value(), cota_precisao_angular=c["cota_precisao_angular"].value(),
+            cota_casa_se_fracionaria=c["cota_casa_se_fracionaria"].isChecked(),
             **{k: round(c[k].value(), 2) for k in ROTULOS_MM})
 
     def alterado(self) -> bool:

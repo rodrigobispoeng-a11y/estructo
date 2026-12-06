@@ -3055,8 +3055,10 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   - [x] FR.2b emenda alternada (pé-direito ≥ 6,5 m, taxa > 8 % ou folga < 5 cm; ℓ0 + máx(20 cm; 0,2·ℓ0), D-1160)
   - [x] FR.2c1 2·ℓb em pilar em balanço/travado numa só direção (β ≥ 2), tracionado ou de compatibilização
     (FR-PIL-09); arranque do pilar que nasce em viga = mín(40φ; altura − cobrimento) (D-1161)
-  - [ ] FR.2c2 bloco > 2 m com parte das barras até o fundo e parte com 40φ; pilar que morre em bloco de transição
-    (FR-PIL-10: o modelo não tem esse bloco)
+  - [x] FR.2c2 bloco ou sapata > 2 m: cantos e metade das intermediárias até o fundo com gancho, as outras retas com
+    máx(40φ; ℓb,nec) (critérios `pilares_arranque_bloco_alto` e `_altura`, D-1162); prumada, prancha-modelo e 3D
+  - [ ] FR.2c3 pilar que morre em bloco de transição, barras 10 cm abaixo do topo (FR-PIL-10: o modelo não tem esse
+    bloco; espera o elemento)
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)

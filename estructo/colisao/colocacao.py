@@ -1081,7 +1081,7 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
     fictícia, para o arranque (D-388)."""
     from estructo.aplicacoes.pilar_desenho import ACO_FERRO
     from estructo.desenho.barra import pino_minimo
-    from estructo.pilares.armacao import grupo_alternado
+    from estructo.pilares.armacao import grupo_alternado, grupo_curto
     from estructo.pilares.arranjos import ArranjoRetangular
     lances, arm, arranjos = dados["lances"], dados["armacao"], dados["arranjos"]
     # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance (cantos e intermediárias), cada barra
@@ -1213,9 +1213,15 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0
         # longitudinais (ou o arranque, no primeiro lance); com bitola de canto diferente, cada barra na posição da
         # sua bitola (U.13e3d)
-        def da_barra(phi, alt=False):
+        def da_barra(phi, alt=False, curto=False):
             if i == 0 and p_arr is not None:
-                p_a = alternada("arranque", la.nivel, phi, alt) or arranque(phi)
+                if curto:          # FR.2c2 (D-1162): o grupo curto entra só a entrada curta na fundação alta, reto
+                    p_c = next(p for p in arm.posicoes if p.tipo == "arranque" and getattr(p, "curto", False))
+                    pe_ = la.cota_base - p_c.medidas_cm[0] / 100.0
+                    return p_c, pe_, pe_ + p_c.comprimento_cm / 100.0
+                p_a = alternada("arranque", la.nivel, phi, alt) or next(
+                    (p for p in arm.posicoes if p.tipo == "arranque" and abs(p.bitola_mm - phi) < 1e-9
+                     and not getattr(p, "curto", False)), None) or arranque(phi)
                 pe_ = la.cota_base - emb
                 return p_a, pe_, pe_ + (p_a.comprimento_cm - arm.gancho_arranque_cm) / 100.0
             p_l = alternada("longitudinal", la.nivel, phi, alt)
@@ -1233,12 +1239,16 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         tem_alt = any(getattr(p, "alternada", False) and la.nivel in p.lances and p.tipo in ("arranque", "longitudinal")
                       for p in arm.posicoes)
         grupo_b = grupo_alternado([(q[0], q[1]) for q in pos_l]) if tem_alt else set()
+        # FR.2c2 (D-1162): o grupo curto do arranque na fundação alta (intermediárias alternadas; cantos até o fundo)
+        tem_curto = i == 0 and any(getattr(p, "curto", False) and p.tipo == "arranque" for p in arm.posicoes)
+        grupo_c = grupo_curto([(q[0], q[1]) for q in pos_l], [k for k, q in enumerate(pos_l) if q[2]]) \
+            if tem_curto else set()
         postos: list = []          # D-933: os ganchos do arranque já postos (não se cruzam)
         eixos = []                  # intermediárias (x, y, face_x, eixo sem o gancho): os grampos as seguem na rampa
         phis_l = bitolas(la, len(pos_l))
         fim = None
         for k, (x, y, canto, face_x) in enumerate(pos_l):
-            pos, pe, fim_k = da_barra(phis_l[k], k in grupo_b)
+            pos, pe, fim_k = da_barra(phis_l[k], k in grupo_b, k in grupo_c)
             fim = fim_k if fim is None else max(fim, fim_k)     # o topo do lance (estribos, hospedeiro): o maior
             corpo = [(x, y, pe), (x, y, fim_k)]
             if alvo is not None:
@@ -1255,7 +1265,7 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
                 t_d = r_d * math.tan(math.atan2(math.hypot(xt - x, yt - y), lv) / 2.0)
                 corpo = [(x, y, pe), (x, y, la.cota_topo - lv - t_d), (xt, yt, la.cota_topo - t_d),
                          (xt, yt, fim_k - (math.hypot(lv, e_arm) - lv))]
-            if i == 0 and p_arr is not None:
+            if i == 0 and p_arr is not None and k not in grupo_c:
                 if la.forma == "circular":                     # na radial, para fora
                     d = math.hypot(x, y)
                     gx, gy = g * x / d, g * y / d

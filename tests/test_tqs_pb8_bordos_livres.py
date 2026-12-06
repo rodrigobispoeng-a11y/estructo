@@ -160,3 +160,26 @@ def test_carga_em_trecho_igual_ate_a_2a_casa_do_ldf():
     from estructo.tqs import atualizar_original as ao
     assert ao._cargas_trecho_iguais([("G", 0.666, 0.0, 100.0)], [("G", 0.67, 0.0, 100.0)])
     assert not ao._cargas_trecho_iguais([("G", 0.666, 0.0, 100.0)], [("G", 0.68, 0.0, 100.0)])
+
+
+def test_cargas_no_mesmo_trecho_comparam_pela_soma():
+    """OBRA-2 V119: G 0,072 e G 0,5 em [23; 149,653] no Estructo; o TQS grava uma de 0,57."""
+    from estructo.tqs import atualizar_original as ao
+    v = {"pontos": [[0, 0], [300, 0]], "cargas": [{"caso": "G", "valor": 0.072, "trecho": [23, 149.653]},
+                                                   {"caso": "G", "valor": 0.5, "trecho": [23, 149.653]}]}
+    t = {"pontos": [[0, 0], [300, 0]], "cargas": [{"caso": "G", "valor": 0.57, "trecho": [23, 149.653]}]}
+    assert ao._cargas_trecho_iguais(ao._cargas_trecho(v, {"G"}), ao._cargas_trecho(t, {"G"}))
+
+
+def test_trechos_sobrepostos_comparam_pedaco_a_pedaco():
+    """OBRA-3 V902: 0,0225 em [0; 300] e em [200; 500] = 0,0225 | 0,045 | 0,0225; o TQS parte nos nós (0,02 / 0,05 /
+    0,02, com o pedaço do meio em dois)."""
+    from estructo.tqs import atualizar_original as ao
+    v = {"pontos": [[0, 0], [500, 0]], "cargas": [{"caso": "G", "valor": 0.0225, "trecho": [0, 300]},
+                                                   {"caso": "G", "valor": 0.0225, "trecho": [200, 500]}]}
+    t = {"pontos": [[0, 0], [500, 0]], "cargas": [{"caso": "G", "valor": 0.02, "trecho": [0, 200]},
+                                                   {"caso": "G", "valor": 0.045, "trecho": [200, 250]},
+                                                   {"caso": "G", "valor": 0.045, "trecho": [250, 300]},
+                                                   {"caso": "G", "valor": 0.02, "trecho": [300, 500]}]}
+    assert ao._cargas_trecho(v, {"G"}) == [("G", 0.0225, 0, 200), ("G", 0.045, 200, 300), ("G", 0.0225, 300, 500)]
+    assert ao._cargas_trecho_iguais(ao._cargas_trecho(v, {"G"}), ao._cargas_trecho(t, {"G"}))

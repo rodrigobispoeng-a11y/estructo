@@ -364,7 +364,57 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
               for ident, alt in alturas.items()}
     arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida}, fundos)
     degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
-    return [replace(f, arestas=arestas[f.elemento_id] + degraus.get(f.elemento_id, ())) for f in saida]
+    lajes = _fundos_das_lajes(pavimento)
+    return [replace(f, arestas=_sem_faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id],
+                                                        lajes) + degraus.get(f.elemento_id, ())) for f in saida]
+
+
+def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
+    """(contorno, fundo) de cada laje da planta, fundo em m a partir do nível da planta (como as alturas das vigas)."""
+    from estructo.modelo import pavimento_tipo as pt
+    saida = []
+    for laje in pavimento.lajes:
+        lj = pt.ler(laje, pavimento.id, 1)
+        if getattr(lj, "sem_contorno", False) or len(lj.contorno) < 3:
+            continue
+        saida.append((tuple(tuple(q) for q in lj.contorno), -_rebaixo_total(pavimento, lj) - float(lj.espessura)))
+    return saida
+
+
+def _sem_faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, folga: float = 0.01):
+    """T.10f (Ronaldo 03-COBERTURA, FOR0005: platibanda V301 10/75 com o topo 59 cm acima da planta e o fundo no da
+    laje): a face da viga encostada numa laje com o mesmo fundo não se vê por baixo, e o TQS não a desenha (só a face de
+    fora). É a regra PLA-49 (fundos alinhados, a linha some) entre viga e laje. A face some quando os pontos a 1/4,
+    1/2 e 3/4 dela, 1 cm para fora da viga, caem numa laje de fundo igual ao da viga ali."""
+    if not lajes:
+        return tuple(arestas)
+
+    def f_viga(q):
+        return fundo(q) if callable(fundo) else fundo
+    saida = []
+    for a, b in arestas:
+        comp = math.dist(a, b)
+        if comp <= 1e-9:
+            saida.append((a, b))
+            continue
+        u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+        n = (-u[1], u[0])
+        rente = True
+        for t in (0.25, 0.5, 0.75):
+            m = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            fora = None
+            for s_ in (1.0, -1.0):
+                q = (m[0] + n[0] * folga * s_, m[1] + n[1] * folga * s_)
+                if all(pg.ponto_no_poligono(q, c) == pg.FORA for c in contornos):
+                    fora = q
+                    break
+            laje = next((fl for c, fl in lajes if fora is not None and pg.ponto_no_poligono(fora, c) != pg.FORA), None)
+            if laje is None or abs(laje - f_viga(m)) > tol:
+                rente = False
+                break
+        if not rente:
+            saida.append((a, b))
+    return tuple(saida)
 
 
 def _distancia_ao_trecho(t, q: Ponto) -> float:

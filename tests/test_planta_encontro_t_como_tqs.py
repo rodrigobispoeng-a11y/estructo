@@ -113,3 +113,16 @@ def test_face_da_viga_funda_fica_visivel_na_ponta_do_trecho_raso():
     # com a VA toda 14/50 (fundo único igual ao da VB), a linha some como antes (PLA-49)
     arestas = planta.arestas_visiveis({"VA": va, "VB": vb}, {"VA": -0.50, "VB": -0.50})
     assert not any(abs(a[0] - 0.07) < 1e-9 and abs(b[0] - 0.07) < 1e-9 for a, b in arestas["VA"])
+
+
+def test_face_da_viga_rente_ao_fundo_da_laje_nao_aparece():
+    # T.10f (Ronaldo 03-COBERTURA, FOR0005 do TQS): a platibanda V301 10/75, topo 59 cm acima da planta, tem o fundo
+    # (−0,16) no da laje de 16 cm; por baixo não se vê a face de dentro, e o TQS só desenha a de fora. Caso à mão: viga
+    # de y = 0 a 0,10 em x 0–4, laje de y 0,05 a 3 (o contorno vai ao eixo), fundo −0,16. Face de dentro (y = 0,10):
+    # some; face de fora (y = 0): fica. Com a laje de 12 cm (fundo −0,12): as duas ficam.
+    viga = [((0.0, 0.0), (4.0, 0.0), (4.0, 0.10), (0.0, 0.10))]
+    arestas = (((0.0, 0.0), (4.0, 0.0)), ((4.0, 0.10), (0.0, 0.10)))
+    laje = (((0.0, 0.05), (4.0, 0.05), (4.0, 3.0), (0.0, 3.0)), -0.16)
+    assert planta._sem_faces_rentes_a_laje(arestas, viga, -0.16, [laje]) == (((0.0, 0.0), (4.0, 0.0)),)
+    laje12 = (laje[0], -0.12)
+    assert planta._sem_faces_rentes_a_laje(arestas, viga, -0.16, [laje12]) == arestas

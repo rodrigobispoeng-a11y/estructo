@@ -36,7 +36,7 @@ from tests.test_laje_macica_canto import _armar, _canto, _edificio, _lp, _painel
 
 
 # --- 1. malha dupla da casa de máquinas -----------------------------------------------------------------------------
-def _processar(tipo="Casa de Máquinas", criterios=()):
+def _processar(tipo="Casa de Máquinas", criterios=(("lajes_casa_maquinas_malha_dupla", True),)):
     from estructo.lajes import processamento as lpr
     from estructo.modelo import Criterio
     proj, ed, cob = _edificio()
@@ -75,8 +75,8 @@ def test_casa_de_maquinas_malha_dupla_a_mao():
 
 
 def test_fora_da_casa_de_maquinas_ou_desligado_sem_malha():
-    for lp in (_processar("Cobertura")[0],
-               _processar(criterios=(("lajes_casa_maquinas_malha_dupla", False),))[0]):
+    """Desligado por padrão (D-1240, decisão do Eng. Rodrigo de 06/12/2026)."""
+    for lp in (_processar("Cobertura")[0], _processar(criterios=())[0]):
         assert not [c for c in lp.dimensionamento.camadas if c.papel == dm.MALHA_SUPERIOR]
         assert len([c for c in lp.dimensionamento.camadas if c.papel == dm.NEGATIVA_BORDA]) == 4
         assert all(c.bitola < 12.5 for c in lp.dimensionamento.camadas if c.face == dm.INFERIOR)
@@ -167,7 +167,9 @@ def test_pilar_parede_no_canto_no_pavimento():
     """Edifício da L.7c5 com o P1 (canto x0/y0) em 20 × 120 (120 > 5 × 20, pilar-parede pela 14.4.2.4): só esse
     canto recebe a armadura do volvente (As do maior positivo em ℓx/3); os outros três seguem a L.7c5."""
     from estructo.lajes import processamento as lpr
+    from estructo.modelo import Criterio
     proj, ed, cob = _edificio()
+    proj.criterios.append(Criterio("lajes_volvente_cortina", True, "edifício", ed.id))
     p1 = next(p for p in ed.pilares if p.nome == "P1")
     for lc in p1.lances:
         lc.b, lc.h = 0.20, 1.20
@@ -184,8 +186,9 @@ def test_volvente_desligado():
     from estructo.modelo import Criterio
     proj, ed, cob = _edificio()
     cob.vigas[0].simula_cortina = True                                       # V1, lado y0
+    proj.criterios.append(Criterio("lajes_volvente_cortina", True, "edifício", ed.id))
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     assert len([a for a in lp.avisos if "França 9501" in a]) == 4             # x0/y0 e x1/y0, duas direções
-    proj.criterios.append(Criterio("lajes_volvente_cortina", False, "edifício", ed.id))
+    proj.criterios.pop()                                                      # padrão: desligado (D-1240)
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     assert not [a for a in lp.avisos if "França 9501" in a]

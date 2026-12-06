@@ -96,13 +96,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # `lajes_conferencia_casa_maquinas_as`) e armadura de canto pelo momento volvente junto a cortina ou pilar rígido
     DefinicaoCriterio("lajes_casa_maquinas_malha_dupla",
                       "Lajes: malha em cima e embaixo na casa de máquinas (procedimento França 9501)",
-                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
-                      "procedimento França 9501 (ø12,5 c/10 nas duas faces; pavimento «Casa de Máquinas», D-1240)",
+                      "Lajes: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "procedimento França 9501 (ø12,5 c/10 nas duas faces; pavimento «Casa de Máquinas»); desligado "
+                      "por decisão do Eng. Rodrigo (D-1240)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_volvente_cortina",
                       "Lajes: armadura de canto (momento volvente) junto a cortina, muro ou pilar-parede",
-                      "Lajes: detalhamento", True, 0.0, 0.0, "adimensional",
-                      "procedimento França 9501 (As do maior positivo em ℓx/3; D-1240)", _TODOS,
+                      "Lajes: detalhamento", False, 0.0, 0.0, "adimensional",
+                      "procedimento França 9501 (As do maior positivo em ℓx/3); desligado por decisão do Eng. Rodrigo "
+                      "(D-1240)", _TODOS,
                       ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("lajes_volvente_cortina_fracao_as",
                       "Lajes: canto junto a cortina ou pilar rígido, em fração da maior armadura positiva",

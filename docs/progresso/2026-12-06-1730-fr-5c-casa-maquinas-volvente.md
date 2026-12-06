@@ -9,7 +9,8 @@
   critérios `lajes_volvente_cortina*`.
 - `laje_desenho._posicionar_faixas_dos_tocos`: a barra representativa do canto não corre sobre a linha de faixa de outro
   ferro nem colada na face da viga.
-- Critérios novos: `lajes_casa_maquinas_malha_dupla`, `lajes_volvente_cortina`, `_fracao_as`, `_extensao`.
+- Critérios novos: `lajes_casa_maquinas_malha_dupla`, `lajes_volvente_cortina`, `_fracao_as`, `_extensao`; as duas
+  regras DESLIGADAS por padrão (D-1240, decisão do Eng. Rodrigo, «Ambas desligadas»).
 - Testes: tests/test_lajes_franca_fr5c.py (oráculos à mão: ø12,5 c/10 pela mínima de 12,27, trechos da malha; canto
   de ℓx/3 com 5 ø10 e [15, 185, 0] por ℓb = 333,6 mm). Capturas em docs/capturas/FR.5c-*.png.
 - Pendências: calibração (negativo de continuidade sob a malha; malha na laje lisa; poço do elevador à mão).

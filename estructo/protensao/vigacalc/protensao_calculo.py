@@ -154,6 +154,9 @@ class Parametros:
     gama_p_hip_fav: float = 0.9
     comp_servico: float = 0.60       # limite de compressão em serviço, fração de fck (hipótese)
     perda_diferida: float | None = None  # fração fixa (como no TQS Lajes); None = calculada
+    # φ e εcs informados (critérios do V-PRO do TQS: φ = 2,0 e εcs = 0,00038, W.10b); None = Tabela 8.2
+    phi: float | None = None
+    eps_cs: float | None = None
     gama_pp: float = 2.5             # tf/m³, peso próprio no ato
     frac_g_ato: float = 0.70         # fração de g mobilizada no ato (hipótese; mínimo = pp)
     dl: float = 5.0                  # cm, d′ da armadura passiva
@@ -671,6 +674,10 @@ def perdas(tr: Tracado, sp: SecaoProt, par: Parametros, n: int, cg: Cargas, eci_
     # perdas progressivas: processo simplificado de 9.6.3.4.2 (aços RB)
     esp = 2 * sp.area / sp.perimetro
     phi, ecs = fluencia_retracao(par.umidade, esp, par.t0)
+    if getattr(par, "phi", None) is not None:
+        phi = par.phi
+    if getattr(par, "eps_cs", None) is not None:
+        ecs = par.eps_cs
     sigma_p0 = float(np.mean(p0)) / par.ap * 10.0
     psi_inf = 2.5 * psi1000(sigma_p0 / par.fptk)                     # 8.4.8
     chi = -math.log(1.0 - psi_inf)

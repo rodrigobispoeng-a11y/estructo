@@ -2097,6 +2097,31 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     return doc
 
 
+def documento_forma(edificio, pavimento, escala: int = E) -> dd.DocumentoDesenho:
+    """Só a planta de referência do editor de armaduras de lajes (forma das vigas e pilares, títulos e o nome e a
+    espessura de cada laje no centro), sem armaduras nem título da planta. É o fundo do editor de lajes protendidas
+    (pedido do Eng. Rodrigo, 05/12/2026: «a planta [...] é idêntica à do editor de armadura de lajes»)."""
+    mm = escala / 1000.0
+    objetos: list = []
+    rotulos_viga: list = []
+    _forma(objetos, edificio, pavimento.id, mm, True, rotulos_viga)
+    for laje in pavimento.lajes:
+        if len(laje.contorno) < 3:
+            continue
+        xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        base = (cx - 0.3 * NOME_MM * mm * len(laje.nome), cy)
+        objetos.append(_texto(N_NOME, laje.nome, base, NOME_MM))
+        objetos.append(_texto(N_NOME, f"h={round(laje.espessura * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
+                              DIM_MM))
+    _deslocar_titulos_das_vigas(objetos, rotulos_viga, [], escala, mm)
+    doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=f"{pavimento.nome} - LAJES PROTENDIDAS", escala=escala,
+                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=objetos)
+    doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_LAJE, "escala": escala, "face": dm.INFERIOR, "lajes": [],
+                     "objetos": [o.id for o in doc.objetos]}
+    return doc
+
+
 def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None) -> tuple[list, list[str]]:
     """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
     grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário. `calculadas`:

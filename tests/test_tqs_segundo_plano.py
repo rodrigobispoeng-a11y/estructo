@@ -77,5 +77,26 @@ def test_programa_do_tqs_de_outra_rodada_fica_de_fora():
     assert not janelas.e_do_lote(exe, 11, 99, 1001.0, 1000.0, pais)
     assert janelas.e_do_lote(exe, 12, 99, 1001.0, 1000.0, pais)
     assert not janelas.e_do_lote(exe, 12, 99, 900.0, 1000.0, pais)
+    # rodada EST-PB6D: vigia de fora 99 → python montar 300 → TQS.EXE 301 → PESPLER 302: do lote
+    pais.update({300: (99, "python.exe"), 301: (300, "TQS.EXE"), 302: (301, "PESPLER.EXE")})
+    assert janelas.e_do_lote(exe, 302, 99, 900.0, 1000.0, pais)
     # ciclo na tabela (pid reaproveitado) não trava
     assert not janelas.e_do_lote(exe, 13, 99, 900.0, 1000.0, {13: (14, "A.EXE"), 14: (13, "B.EXE")})
+
+
+def test_vigia_cega_da_aviso():
+    """06/12/2026: a vigia passou o dia sem reconhecer o lote; zero janelas minimizadas em segundo plano avisa."""
+    assert "AVISO" in janelas.aviso_sem_janelas(0, True)
+    assert janelas.aviso_sem_janelas(0, False) == "" and janelas.aviso_sem_janelas(2, True) == ""
+
+
+def test_vigia_de_fora_reconhece_o_lote_pelo_cmd_do_tqs():
+    """Cadeia real da rodada EST-PB6D: vigia 99 → python montar 300 → cmd 310 (os.system do TQSUtil) → TQS.EXE 301 →
+    PESPLER 302 é do lote; outro python 200 → cmd 210 → TQS.EXE 211 → PESPLER 212 não."""
+    exe = fr"{TQS}\PESPLER.EXE"
+    pais = {99: (5, "python.exe"), 300: (99, "python.exe"), 310: (300, "cmd.exe"), 301: (310, "TQS.EXE"),
+            302: (301, "PESPLER.EXE"), 200: (5, "python.exe"), 210: (200, "cmd.exe"), 211: (210, "TQS.EXE"),
+            212: (211, "PESPLER.EXE"), 5: (0, "explorer.exe")}
+    assert janelas.e_do_lote(exe, 302, 99, 1001.0, 1000.0, pais)
+    assert janelas.e_do_lote(exe, 302, 300, 1001.0, 1000.0, pais)      # a vigia de dentro do montar
+    assert not janelas.e_do_lote(exe, 212, 99, 1001.0, 1000.0, pais)

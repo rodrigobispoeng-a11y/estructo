@@ -62,15 +62,28 @@ def e_do_lote(exe: str, pid: int, pid_proprio: int, criado_em: float, inicio: fl
     if PASTA_TQS not in partes:
         return False
     if pais:
-        vistos, atual = set(), pid
+        # a árvore inteira até a raiz: a vigia de fora (`janelas.py -- python montar…`) tem o script dela no meio do
+        # caminho; parar no primeiro lançador deixava a caixa do PESPLER da rodada EST-PB6D na tela (06/12/2026)
+        vistos, atual, outro = set(), pid, False
         while atual in pais and atual not in vistos:
             vistos.add(atual)
             atual = pais[atual][0]
             if atual == pid_proprio:
                 return True
             if atual in pais and Path(pais[atual][1]).stem.upper() in LANCADORES:
-                return False                    # lote de outro script
+                outro = True
+        if outro:
+            return False                        # lote de outro script
     return criado_em >= inicio - 1.0
+
+
+def aviso_sem_janelas(minimizadas: int, segundo_plano: bool) -> str:
+    """06/12/2026: a vigia passou o dia sem reconhecer o lote e só se via no «0 janela(s) minimizada(s)». Lote do TQS
+    em segundo plano sempre tem janela a minimizar (o gerenciador): zero é sinal de vigia cega."""
+    if segundo_plano and minimizadas == 0:
+        return ("AVISO: a vigia não minimizou nenhuma janela; se o comando processou no TQS, ela não reconheceu o lote "
+                "e as caixas de erro podem ter ficado na tela")
+    return ""
 
 
 def linha_do_registro(exe: str, titulo: str, textos: list[str], quando: str) -> str:
@@ -121,8 +134,27 @@ class VigiaDeJanelas:
         return False
 
     def _rodar(self):
-        while not self._parar.wait(self.intervalo):
-            self._varrer_sem_erro()
+        """Varredura a cada `intervalo` e, 06/12/2026 (caixas na tela do Eng. Rodrigo), um gancho de eventos do Windows
+        (`SetWinEventHook`, EVENT_OBJECT_SHOW, fora de contexto): a varredura roda no instante em que uma janela
+        aparece, e a caixa do lote é escondida antes de fechada. Sem o gancho, só a varredura."""
+        gancho = _gancho_sem_erro(self._varrer_sem_erro)
+        try:
+            proxima = time.monotonic() + self.intervalo
+            while not self._parar.wait(0.02 if gancho else self.intervalo):
+                if gancho:
+                    try:
+                        gancho.despachar()
+                    except Exception:           # noqa: BLE001 — gancho com defeito: segue só a varredura
+                        gancho.soltar()
+                        gancho = None
+                        continue
+                    if time.monotonic() < proxima:
+                        continue
+                    proxima = time.monotonic() + self.intervalo
+                self._varrer_sem_erro()
+        finally:
+            if gancho:
+                gancho.soltar()
 
     def _varrer_sem_erro(self):
         try:
@@ -147,6 +179,7 @@ class VigiaDeJanelas:
                 self._vistas.add(hwnd)
                 linha = linha_do_registro(exe, titulo, [t for _, _, t in filhos], time.strftime("%H:%M:%S"))
                 novas.append(linha)
+                _esconder(hwnd)                 # some da tela já; o WM_CLOSE a fecha
                 _fechar(hwnd)
             elif self.segundo_plano and a_minimizar(classe, visivel, minimizada, titulo) \
                     and hwnd not in self._minimizadas:
@@ -298,6 +331,59 @@ def _pais() -> dict[int, tuple[int, str]]:
         k32.CloseHandle(snap)
 
 
+class _Gancho:
+    """SetWinEventHook(EVENT_OBJECT_SHOW) fora de contexto: o Windows entrega o evento na fila desta thread, que o
+    despacha em `despachar()`; o evento de uma janela de topo chama `ao_aparecer()`."""
+
+    def __init__(self, ao_aparecer):
+        import ctypes
+        from ctypes import wintypes as w
+        self.ctypes, self.w = ctypes, w
+        self.u32 = ctypes.WinDLL("user32", use_last_error=True)
+        PROC = ctypes.WINFUNCTYPE(None, w.HANDLE, w.DWORD, w.HWND, w.LONG, w.LONG, w.DWORD, w.DWORD)
+        self.u32.SetWinEventHook.argtypes = [w.DWORD, w.DWORD, w.HMODULE, PROC, w.DWORD, w.DWORD, w.DWORD]
+        self.u32.SetWinEventHook.restype = w.HANDLE
+        self.u32.UnhookWinEvent.argtypes = [w.HANDLE]
+        self.u32.PeekMessageW.argtypes = [ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT, w.UINT]
+        self.u32.TranslateMessage.argtypes = [ctypes.POINTER(w.MSG)]
+        self.u32.DispatchMessageW.argtypes = [ctypes.POINTER(w.MSG)]
+        self.u32.GetAncestor.argtypes, self.u32.GetAncestor.restype = [w.HWND, w.UINT], w.HWND
+
+        def evento(_gancho, _ev, hwnd, id_objeto, id_filho, _fio, _tempo):
+            # só a própria janela (OBJID_WINDOW = 0, CHILDID_SELF = 0) e só de topo (GA_ROOT = 2)
+            if hwnd and id_objeto == 0 and id_filho == 0 and self.u32.GetAncestor(hwnd, 2) == hwnd:
+                ao_aparecer()
+        self._cb = PROC(evento)                 # referência viva enquanto o gancho existir
+        self.h = self.u32.SetWinEventHook(0x8002, 0x8002, None, self._cb, 0, 0, 0)  # SHOW, fora de contexto
+        if not self.h:
+            raise OSError("SetWinEventHook falhou")
+        self.msg = w.MSG()
+
+    def despachar(self) -> None:
+        while self.u32.PeekMessageW(self.ctypes.byref(self.msg), None, 0, 0, 1):        # PM_REMOVE
+            self.u32.TranslateMessage(self.ctypes.byref(self.msg))
+            self.u32.DispatchMessageW(self.ctypes.byref(self.msg))
+
+    def soltar(self) -> None:
+        self.u32.UnhookWinEvent(self.h)
+
+
+def _gancho_sem_erro(ao_aparecer):
+    if sys.platform != "win32":
+        return None
+    try:
+        return _Gancho(ao_aparecer)
+    except Exception:                           # noqa: BLE001 — sem o gancho, vale a varredura
+        return None
+
+
+def _esconder(hwnd) -> None:
+    try:
+        _api()[2].ShowWindow(hwnd, 0)                  # SW_HIDE
+    except Exception:                           # noqa: BLE001 — esconder é cortesia; o WM_CLOSE vem logo depois
+        pass
+
+
 def _minimizar(hwnd) -> None:
     _api()[2].ShowWindow(hwnd, 7)                      # SW_SHOWMINNOACTIVE: minimiza sem ativar outra janela
 
@@ -349,6 +435,8 @@ def main(argv=None) -> int:
     with VigiaDeJanelas(a.registro, segundo_plano=not a.primeiro_plano) as vigia:
         codigo = _rodar_repassando(cmd, extra)
     print(f"vigia: {len(vigia.fechadas)} caixa(s) de erro fechada(s), {len(vigia.minimizadas)} janela(s) minimizada(s)")
+    if aviso := aviso_sem_janelas(len(vigia.minimizadas), not a.primeiro_plano):
+        print(aviso)
     return codigo
 
 

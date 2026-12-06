@@ -34,6 +34,7 @@ from dataclasses import asdict
 
 from estructo.aplicacoes import pilar_detalhe as pd
 from estructo.desenho import documento as dd
+from estructo.desenho import estilos_cota as ec
 from estructo.desenho.comandos_documento import chave_conjunto
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import BITOLAS, texto_bitola
@@ -47,6 +48,7 @@ N_COTA_PONTA, N_HACHURA_SECAO, N_COSTELA = 236, 237, 238
 N_ESTRIBO_C = 239
 N_NOTAS = 240
 N_VER_DET = 241
+N_COTAS = ec.NIVEL_COTAS            # as cotas no estilo dos detalhes (verdes na tela, TEXTARM no DXF; 06/12/2026)
 # Os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`) e o tipo de linha (`tipo_de_linha_do_nivel`)
 NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TITULO, "Título"),
           (N_ELEVACAO, "Barras na elevação (na seção longitudinal)"),
@@ -64,7 +66,8 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
           # não começa por «Nota» para a folha não tirá-la com as notas gerais dos detalhes (pedido de 14/11/2026)
           (N_NOTAS, "Aviso de arranque de pilar nascendo (nota do detalhe)"),
           # V.6c4b2 (exemplo V5 do escritório): o retângulo «Ver Det. Fk» em TEXTARM, tracejado (ESTILO_TQS_0002)
-          (N_VER_DET, "Região do detalhe do furo (tracejada TQS)"))
+          (N_VER_DET, "Região do detalhe do furo (tracejada TQS)"),
+          (N_COTAS, ec.NOME_NIVEL_COTAS))
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
 # título com 4 mm, o dos detalhes de pilares e da cortina (Eng. Rodrigo, 27/11/2026: «sim», igualar a 4 mm; antes 6,8 mm)
@@ -103,7 +106,8 @@ FOLGA_CORTE = 0.5                   # folga mínima entre o gancho do estribo e 
 COTA_ALEM, COTA_SOBRE_BARRA = 0.18, 0.40   # cota da ponta solta (exemplo V256 do escritório, 18/11/2026)
 # afastamento do texto das cotas (Eng. Rodrigo, 23/11/2026 12h53, regra de 22/11 «texto nunca colado na linha»): 1 mm
 # de papel entre o texto e a linha da cota e entre o texto e a barra; antes 0,6 mm da linha (0,34 = 0,08 + 0,2 + 0,06)
-AFASTA_COTA = 0.10
+AFASTA_COTA = ec.DETALHE.afastamento_texto_mm / 10
+CHAMADA_PONTA = 0.10                # a chamada da cota da ponta começa a 1 mm da barra (V256)
 PONTA_AMARRADA = 0.05               # m: ponta a menos disso da extremidade da viga está amarrada nela (sem cota)
 SETA = 0.35                         # símbolo do corte (028: seta de 0,35 × 0,24 e rabo de 0,3)
 
@@ -777,7 +781,7 @@ class _Viga:
                 cand = [c for c in cand if c < -1.3]
             def caixas(yc):
                 cx = [(xa - 0.25, xb + 0.25 + (0.5 if xb - xa < 0.5 else 0.0),
-                       y + 0.05 if abs(yc - y - COTA_SOBRE_BARRA) < 1e-6 else yc - 0.32, yc + 0.12)]
+                       *((yc - 0.12, yc + 0.32) if yc > y else (yc - 0.32, yc + 0.12)))]   # o valor do lado de fora (06/12)
                 lo, hi = sorted((yc, y))
                 return cx + [(x - 0.03, x + 0.03, lo + 0.13, hi - 0.06, ("ext", round(x, 3))) for x in (xa, xb)]
 
@@ -799,23 +803,15 @@ class _Viga:
             self.cotas_pontas.append((s, face, valor, yc))
 
     def _cota(self, xa: float, xb: float, y: float, txt: str, y_barra: float) -> None:
-        """Cota da ponta solta como no exemplo do escritório (V256, 18/11/2026): linha tracejada (ESTILO_TQS_0002, em
-        INDICACAO) passando 0,18 além das chamadas; chamadas verticais de 0,1 da barra a 0,18 além da linha; tique de
-        0,15 a 45°; o valor (0,2) centrado entre a barra e a linha, 1 mm de cada (`AFASTA_COTA`, 23/11/2026)."""
-        d = self.d
-        d.linha(N_COTA_PONTA, (xa - COTA_ALEM, y), (xb + COTA_ALEM, y))
-        t = 0.15 * math.sqrt(0.5)                         # projeção do tique de 0,15 a 45°
-        acima = y > y_barra
-        for x in (xa, xb):
-            d.linha(N_TEXTOS, (x - t / 2, y - t / 2), (x + t / 2, y + t / 2))
-            d.linha(N_TEXTOS, (x, y_barra + (0.1 if acima else -0.1)), (x, y + (COTA_ALEM if acima else -COTA_ALEM)))
-        lt = pd.largura(txt)
-        if acima:
-            yt = y_barra + AFASTA_COTA if abs(y - y_barra - COTA_SOBRE_BARRA) < 1e-6 else y - AFASTA_COTA - T
-        else:
-            yt = y - AFASTA_COTA - T
-        xt = (xa + xb) / 2 - lt / 2 if xb - xa >= lt + 0.12 else xb + COTA_ALEM + 0.06
-        d.texto(N_TEXTOS, txt, (xt, yt))
+        """Cota da ponta solta (exemplo V256 do escritório, 18/11/2026) no estilo de cota dos detalhes (`estilos_cota.
+        DETALHE`, o da seção do pilar, Eng. Rodrigo 06/12/2026; antes o valor ficava entre a barra e a linha): linha
+        TRACEJADA como antes (ESTILO_TQS_0002, em INDICACAO; Eng. Rodrigo 06/12/2026 23h48 Cuiabá: «na ponta solta da
+        viga, mantenha tracejado como estava antes») passando 0,18 além das chamadas; chamadas verticais de 0,1 da
+        barra (`CHAMADA_PONTA`) a 0,18 além da linha; tiques de 0,15 a 45°; o valor (0,2) do lado de fora da linha, a
+        0,1 dela (`AFASTA_COTA`), no meio ou, sem lugar entre as chamadas, depois da ponta direita."""
+        lado = 1.0 if y > y_barra else -1.0
+        self.d.cota((xa, y_barra), (xb, y_barra), (0.0, lado), txt, nivel=N_COTAS, afastamento=abs(y - y_barra),
+                    origem=CHAMADA_PONTA, nivel_linha=N_COTA_PONTA)
 
     def _chamada_em_duas(self, b: am.BarraViga) -> bool:
         """Positivo mais curto que a chamada numa linha: a chamada embaixo dele em duas linhas («2 N6 ø 12.5» e «C=95»)."""
@@ -1239,14 +1235,10 @@ class _Viga:
             d.texto(N_TEXTOS_ARMACAO, f"Ver Det. {f.nome}", (xc - hw + 0.21, ry1 + 0.09), T_ROT_CORTE)
 
     def _cota_furo(self, xa: float, xb: float, y: float, txt: str, acima: bool = True) -> None:
-        """Cota do detalhe do furo: linha tracejada com tique a 45° nas pontas e o valor no meio."""
-        d = self.d
-        d.linha(N_COTA_PONTA, (xa, y), (xb, y))
-        t = 0.15 * math.sqrt(0.5)
-        for x in (xa, xb):
-            d.linha(N_TEXTOS, (x - t / 2, y - t / 2), (x + t / 2, y + t / 2))
-        lt = pd.largura(txt)
-        d.texto(N_TEXTOS, txt, ((xa + xb) / 2 - lt / 2, y + AFASTA_COTA if acima else y - AFASTA_COTA - T))
+        """Cota do detalhe do furo («faixa | furo | faixa»), no estilo dos detalhes: a linha TRACEJADA como antes (nível
+        236; Eng. Rodrigo 06/12/2026 23h53 Cuiabá, «sim», como na ponta solta) sobre os pontos medidos (sem chamadas), tique a 45° nas pontas e o valor no meio, acima (ou abaixo) da linha."""
+        self.d.cota((xa, y), (xb, y), (0.0, 1.0 if acima else -1.0), txt, nivel=N_COTAS, afastamento=0.0, origem=0.0,
+                    nivel_linha=N_COTA_PONTA)
 
     def detalhe_furo(self, fa, x0: float, y_topo: float) -> tuple[float, float]:
         """«Det. Fk» em 1:25 (exemplo V5 do escritório): pedaço da viga entre quebras, o furo com o X, as barras acima e
@@ -1328,12 +1320,9 @@ class _Viga:
             ap = min(pilares, key=lambda q: (q.s1 > borda + 1e-9, abs(borda - q.s1)))
             yp = yb - 2.0
             d.linha(N_FACES, (hx0, hy0), (hx0, yp))
-            d.linha(N_COTA_PONTA, (x0, yp), (hx0, yp))
-            t = 0.15 * math.sqrt(0.5)
-            for x in (x0, hx0):
-                d.linha(N_TEXTOS, (x - t / 2, yp - t / 2), (x + t / 2, yp + t / 2))
             dist = f"{abs(borda - ap.s1) * 100:.1f}"
-            d.texto(N_TEXTOS, dist, (x0 + 0.4, yp + 0.05))
+            d.cota((x0, yp), (hx0, yp), (0.0, 1.0), dist, nivel=N_COTAS, afastamento=0.0, origem=0.0,
+                    nivel_linha=N_COTA_PONTA)
             d.texto(N_TEXTOS_ARMACAO, ap.nome, (x0 - 0.15 - pd.largura(ap.nome), yp - 0.1))
         return x1, yb
 
@@ -1419,13 +1408,10 @@ class _Viga:
         # cotas verticais à direita da seção (V5: 20 / 15 / 15)
         xq = x1 + 0.6
         ys = [yb, hy0, hy1, y_topo]
-        d.linha(N_COTA_PONTA, (xq, yb), (xq, y_topo))
-        t = 0.15 * math.sqrt(0.5)
-        for y in ys:
-            d.linha(N_TEXTOS, (xq - t / 2, y - t / 2), (xq + t / 2, y + t / 2))
-        for ya, yb_ in zip(ys, ys[1:]):
+        for ya, yb_ in zip(ys, ys[1:]):           # no estilo de cota dos detalhes, sobre a linha em xq
             v = _cm(round((yb_ - ya) * S, 1))
-            d.texto(N_TEXTOS, v, (xq - 0.05, (ya + yb_) / 2 - pd.largura(v) / 2), T, 90.0)
+            d.cota((xq, ya), (xq, yb_), (1.0, 0.0), v, nivel=N_COTAS, afastamento=0.0, origem=0.0,
+                    nivel_linha=N_COTA_PONTA)
         # estribo de suspensão (com a forma do da viga) abaixo da seção
         s = fa.peca("suspensao", "estribo")
         direita = max(direita, self._forma_furo(s, x_formas, yb - 1.08 - sec(s.h)))

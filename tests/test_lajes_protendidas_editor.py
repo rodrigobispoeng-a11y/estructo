@@ -273,3 +273,205 @@ def test_rpu_selecionada_com_brilho_branco_no_contorno(editor):
     assert brilho == [(list(contorno) + [contorno[0]], jl.BRILHO, jl.LARGURA_BRILHO_PX)]
     assert sel.linhas[0] == brilho[0]                    # por baixo: desenhado antes do contorno azul
     assert [l for l in sel.linhas if len(l) == 2] == sobre.linhas
+
+
+def test_modo_elevacao_da_rpu(editor, qtbot):
+    """LP.3a: Geral › Modo › Elevação mostra a RPU escolhida sobre o diagrama extraído da grelha (todas as
+    combinações na lista, a quase permanente de saída), o perfil parabólico, o painel e os avisos do número de cabos
+    como o EAGLPRO; o número de cabos é o de `lajes.elevacao_rpu` com as combinações quase permanentes."""
+    from estructo.lajes import elevacao_rpu as el
+    from estructo.lajes import esforcos_rpu as er
+    assert editor.botoes["modo_elevacao"].isEnabled() and editor.botoes["detalhar_rpu"].isEnabled()
+    assert not editor.botoes["parabola"].isEnabled()
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    assert editor.pilha.currentWidget() is editor.elevacao
+    assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Elevação"
+    g = editor.grelha()
+    nomes = [c.nome for c in g.combinacoes]
+    assert [editor.combinacao.itemText(i) for i in range(editor.combinacao.count())] == nomes
+    assert editor.combinacao.currentText() == "QP1"
+    env = er.envoltoria_da_rpu(g, editor.pavimento, r, finalidade=None)
+    ref = el.da_envoltoria(r, editor.pavimento, er.envoltoria_da_rpu(g, editor.pavimento, r,
+                                                                      finalidade="quase permanente"), env)
+    ev = editor.elevacao.ev
+    assert (ev.n_adotado, ev.n_esforcos, [(p.tipo, p.s) for p in ev.pontos]) == (
+        ref.n_adotado, ref.n_esforcos, [(p.tipo, p.s) for p in ref.pontos])
+    assert ev.h == pytest.approx(0.10) and ev.n_adotado >= 1
+    assert editor.mensagens.item(0).text().startswith("*** Aviso: Número de cabos pré-dimensionados")
+    assert editor.elevacao.momentos() == pytest.approx(env.por_metro(nomes.index("QP1")))
+    k = nomes.index("QP1")
+    assert editor.elevacao.picos() == (pytest.approx([v[k] for v in env.pico_max]),
+                                       pytest.approx([v[k] for v in env.pico_min]))
+    linhas = editor.elevacao.linhas_do_painel()
+    assert linhas[0] == "Combinação: QP1" and f"Cabos      = {ev.n_adotado}" in linhas
+    editor.combinacao.setCurrentIndex(0)
+    assert editor.elevacao.momentos() == pytest.approx(env.por_metro(0))
+    editor.elevacao.grab()                                        # desenha sem erro
+    editor.modo_planta()
+    assert editor.pilha.currentWidget() is editor.area and editor.botoes["modo_planta"].isChecked()
+
+
+def test_detalhar_outra_rpu_pelo_clique_na_planta(editor, qtbot):
+    """«Detalhar outra RPU»: volta à planta e o clique numa RPU abre a elevação dela; sem RPU, fica na planta."""
+    assert not editor.modo_elevacao() and editor.pilha.currentWidget() is editor.area
+    assert "Não há RPU" in editor.rodape.text()
+    r = _rpu_no_meio(editor)
+    editor.detalhar_outra_rpu()
+    assert editor.pilha.currentWidget() is editor.area and "clique na RPU" in editor.rodape.text()
+    meio = r.pontos[0][0] + 1.0, r.pontos[0][1]
+    _clicar(qtbot, editor.area, *meio)
+    assert editor.pilha.currentWidget() is editor.elevacao and editor.rpu_elevacao is r
+
+
+def test_arrastar_ponto_do_cabo_refaz_o_mcab(editor, qtbot):
+    """Rodrigo, 06/12/2026: mudar a excentricidade do cabo muda na hora o diagrama do cabo (Mcab)."""
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    v = editor.elevacao
+    v.resize(1400, 700)
+    ev = v.ev
+    k = next(i for i, p in enumerate(ev.cabo.elevacao) if 0 < i < len(ev.cabo.elevacao) - 1)
+    pt = ev.cabo.elevacao[k]
+    s = pt.x / 100.0
+    antes = ev.mcab_do_cabo(s)
+    q = v.quadros()["perfil"]
+    _b, _a, _h, py = v._geometria_perfil(q)
+    de = QPointF(v.x_de(s, q), py(pt.z)).toPoint()
+    assert v.ponto_no_pixel(QPointF(de)) == k
+    qtbot.mousePress(v, Qt.MouseButton.LeftButton, pos=de)
+    qtbot.mouseMove(v, pos=de + __import__("PySide6.QtCore", fromlist=["QPoint"]).QPoint(0, -12))
+    qtbot.mouseRelease(v, Qt.MouseButton.LeftButton)
+    assert ev.cabo.elevacao[k].z != pytest.approx(pt.z)
+    assert ev.mcab_do_cabo(s) != pytest.approx(antes)
+    assert "Mcab refeito" in editor.rodape.text()
+
+
+def test_dados_da_secao_no_modo_elevacao(editor, qtbot):
+    """Botão «Dados da seção» (Rodrigo, 06/12/2026): sem RPU detalhada não abre; com ela, lista os trechos de seção e
+    mostra as propriedades por metro da laje de 10 cm do exemplo (A = 1000 cm²/m, ycg = 5 cm, I = 100·10³/12)."""
+    assert editor.botoes["dados_secao"].isEnabled()
+    assert editor.dialogo_secao() is None
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    d = editor.dialogo_secao()
+    qtbot.addWidget(d)
+    assert d.trecho.count() == len(editor.elevacao.ev.trechos_de_secao()) >= 1
+    assert d.campos["area"].text() == "1000,00" and d.campos["ycg"].text() == "5,0"
+    assert d.campos["inercia"].text() == "8333" and d.campos["largura"].text() == "200"
+    d.grab()
+
+
+def test_modo_tensoes_da_elevacao(editor, qtbot):
+    """LP.3b: Elevação › Visualizar › Tensões troca o diagrama de momentos pelas tensões nas fibras (as de
+    `ElevacaoRpu.tensoes` com o momento médio da combinação), com os limites da finalidade (D-1154) e o aviso dos
+    limites excedidos; Esforços volta aos momentos."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_tensoes"].isEnabled()
+    assert editor.modo_diagrama("tensoes")
+    v = editor.elevacao
+    assert v.modo == "tensoes" and editor.botoes["elev_tensoes"].isChecked()
+    assert not editor.botoes["elev_esforcos"].isChecked()
+    assert set(v.quadros()) == {"sup", "perfil", "inf", "valores", "painel"}
+    assert v.fck == pytest.approx(editor.edificio.fck_do_pavimento(editor.pavimento))
+    assert v.finalidade() == "quase permanente"
+    assert v.limites() == el.limites_de_tensao("quase permanente", v.fck)
+    # critérios configuráveis (Central, «lajes_prot_*»): sobrescrita no edifício muda o limite da combinação
+    from estructo.modelo import Criterio
+    editor.projeto.criterios = list(getattr(editor.projeto, "criterios", ()) or ()) + [
+        Criterio("lajes_prot_tracao_qp", 1.0, "edifício", editor.edificio.id)]
+    assert editor.criterios_protensao()["tracao_qp"] == 1.0
+    editor.mostrar_elevacao(r)
+    assert v.limites() == pytest.approx((0.6 * v.fck, el.fctk_inf(v.fck)))
+    sup, inf = v.tensoes()
+    s, m = v.env.s, v.momentos_de_projeto()
+    mx, mn = v.picos()
+    assert m == pytest.approx(el.momentos_de_projeto(v.momentos(), mx, mn, "Máximo", "Médio"))
+    assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3]))
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    assert ("*** Aviso: limite(s) de tensões excedido(s) na combinação QP1." in textos) == v.excedidos()
+    assert any(l.startswith("Tensões: (+) tração") for l in v.linhas_do_painel())
+    v.grab()
+    assert editor.modo_diagrama("esforcos") and v.modo == "esforcos" and "momentos" in v.quadros()
+
+
+def test_modo_perdas_da_elevacao(editor, qtbot):
+    """LP.3b: Elevação › Visualizar › Perdas mostra a força ao longo da RPU (atrito, t = 0, t = ∞) de
+    `elevacao_rpu.perdas_da_rpu` com os critérios da Central (μ, k, acomodação, Ep) e o alongamento."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_perdas"].isEnabled() and editor.modo_diagrama("perdas")
+    v = editor.elevacao
+    assert v.modo == "perdas" and editor.botoes["elev_perdas"].isChecked()
+    c = editor.criterios_protensao()
+    pr = v.perdas()
+    ref = el.perdas_da_rpu(v.ev, r, c["mu"], c["k"], c["acomodacao"], c["ep"])
+    assert pr.p_t0 == pytest.approx(ref.p_t0) and pr.alongamentos == pytest.approx(ref.alongamentos)
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    if pr.perda_imediata <= r.perda_estimada:
+        assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(v.ev.n_adotado * v.ev.pinf)
+    else:              # RPU curta: a acomodação come mais que a perda estimada; sem diferidas e com aviso
+        assert pr.p_inf == pytest.approx(pr.p_t0)
+        assert any("perdas imediatas" in t_ for t_ in textos)
+    assert any(l.startswith("C. atrito  = 0,08") for l in v.linhas_do_painel())
+    v.grab()
+
+
+def test_modo_armaduras_da_elevacao(editor, qtbot):
+    """LP.3b2: Elevação › Visualizar › Armaduras mostra a passiva por metro nas fibras pela envoltória das combinações
+    de ELU (momentos de projeto), a de `elevacao_rpu.armaduras_da_rpu` com os critérios da Central (cobrimentos e fyk
+    da passiva), e o painel como o do EAGLPRO (γ do hiperestático, «c Pass.», feixes, Pinf)."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_armaduras"].isEnabled() and editor.modo_diagrama("armaduras")
+    v = editor.elevacao
+    assert v.modo == "armaduras" and editor.botoes["elev_armaduras"].isChecked()
+    assert not editor.combinacao.isEnabled()                    # usa a envoltória de ELU, não a combinação da lista
+    assert set(v.quadros()) == {"sup", "perfil", "inf", "valores", "painel"}
+    elu = [k for k, f in enumerate(v.finalidades) if f == "ELU"]
+    assert elu
+    mx, mn = v.envoltoria_de_projeto("ELU")
+    m0 = el.momentos_de_projeto(v.env.por_metro(elu[0]), [x[elu[0]] for x in v.env.pico_max],
+                                [x[elu[0]] for x in v.env.pico_min])
+    assert all(a >= b - 1e-9 for a, b in zip(mx, m0)) and all(a <= b + 1e-9 for a, b in zip(mn, m0))
+    c = editor.criterios_protensao()
+    assert (c["c_passiva_sup"], c["c_passiva_inf"], c["fyk_passiva"]) == (3.5, 3.5, 500.0)
+    arm = v.armaduras()
+    ref = el.armaduras_da_rpu(v.ev, r, mx, mn, v.fck)
+    assert arm.as_inf == pytest.approx(ref.as_inf) and arm.as_min_sup == pytest.approx(ref.as_min_sup)
+    assert v.armaduras() is arm                                  # guardado entre os desenhos
+    linhas = v.linhas_do_painel()
+    assert any(l.startswith("c Pass. Sup.= 3,5 cm") for l in linhas)
+    assert any(l.startswith("GamaH (des.)= 1,2") for l in linhas)
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    assert any(t_.startswith("Modo de visualização: Armaduras (envoltória ELU") for t_ in textos)
+    v.grab()
+
+
+def test_modo_fissuracao_da_elevacao(editor, qtbot):
+    """LP.3b2: Elevação › Visualizar › Fissuração mostra wk (mm) nas fibras pela envoltória frequente com a passiva do
+    ELU (`elevacao_rpu.fissuracao_da_rpu`), limite wk = 0,20 mm e ηb = 1,5 dos critérios; aviso se passar do limite."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_fissuracao"].isEnabled() and editor.modo_diagrama("fissuracao")
+    v = editor.elevacao
+    assert v.modo == "fissuracao" and editor.botoes["elev_fissuracao"].isChecked()
+    f = v.fissuracao()
+    assert f is not None and f.lim == pytest.approx(0.20)
+    mx, mn = v.envoltoria_de_projeto("frequente")
+    lim_t = el.limites_de_tensao("frequente", v.fck)[1]
+    a = el.fissuracao_da_rpu(v.ev, mx, v.armaduras(), v.fck, lim_t)
+    assert f.wk_inf == pytest.approx([max(x, y) for x, y in zip(a.wk_inf, el.fissuracao_da_rpu(
+        v.ev, mn, v.armaduras(), v.fck, lim_t).wk_inf)])
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    assert any("abertura de fissuras acima" in t_ for t_ in textos) == (max(f.wk_sup + f.wk_inf) > 0.20 + 1e-9)
+    assert any(l.startswith("wk lim     = 0,20 mm") for l in v.linhas_do_painel())
+    v.grab()

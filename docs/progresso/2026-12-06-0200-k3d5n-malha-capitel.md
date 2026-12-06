@@ -1,4 +1,4 @@
-# 06/12/2026 — K.3d5n: malha da grelha no capitel da nervurada como o TQS
+## 06/12/2026 — K.3d5n: malha da grelha no capitel da nervurada como o TQS
 
 - Item: K.3d5n (achado A1 do fechamento do CT-D4).
 - O que mudou: critério `grelha_capitel_malha_tqs` (padrão 0). Ligado, a grelha da nervurada bidirecional põe

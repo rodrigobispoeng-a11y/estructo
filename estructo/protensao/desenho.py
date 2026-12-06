@@ -283,6 +283,7 @@ def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float 
 
 
 ESCALA_FRETAGEM = 10             # escala própria (sem a seção da passiva no documento, chamada solta)
+NOTA_FRETAGEM = ("(U e transversais", "nas duas pontas da viga)")
 SEGUNDA_LINHA = 0.5             # cm de papel entre a 1ª e a 2ª linha de cotas do detalhe da fretagem
 FOLGA_CROQUI = 0.25             # cm de papel entre as cotas e a medida da perna do croqui do U
 AFASTAMENTO_FRETAGEM = 1.6       # cm de papel entre a seção da passiva e o detalhe da fretagem
@@ -391,8 +392,10 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     # o croqui do U embaixo (Eng. Rodrigo, 06/12/2026: «desenhe o C abaixo do detalhe»), como o do estribo do corte:
     # na escala do corte, a curva alinhada com a da seção, a perna em cima e a altura do lado da curva; a chamada embaixo
     perna = abs(gs[0]["pontos"][0][0] - gs[0]["pontos"][1][0])     # a perna do detalhe genérico (25), como a cota
-    xc_dir = P(ub, 0)[0]
-    xc_esq = xc_dir - perna * k
+    # croquis e chamadas centrados sob o detalhe (Eng. Rodrigo, 06/12/2026: «deixe centralizado»)
+    xm = (P(W, 0)[0] + P(0, 0)[0]) / 2
+    xc_esq = xm - perna * k / 2
+    xc_dir = xc_esq + perna * k
     yc_top = y_baixo - FOLGA_CROQUI - pdl.COTA_TEXTO - pdl.T
     yc_bot = yc_top - hu * k
     with d.no_conjunto(f"N{mu}"):
@@ -409,14 +412,17 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     with d.no_conjunto(f"N{mt}"):
         comp = abs(ts[0]["pontos"][1][2] - ts[0]["pontos"][0][2])
         yc = y_ch - 0.8
-        xa = P(W, 0)[0]
+        xa = xm - comp * k / 2
         d.ferro(Ferro(pontos=[(xa, yc), (xa + comp * k, yc)], bitola=phi, aco="50A", marca=mt, quantidade=n_t,
                       tipo="reto", esquematico=True, comprimento_cm=int(round(comp)), ampliacao=amp))
         c_t = str(int(round(comp)))
         d.texto(229, c_t, (xa + comp * k / 2 - pdl.largura(c_t) / 2, yc + 0.12))
         _chamada(d, pdl, [str(n_t), f"N{mt}", f"ø {texto_bitola(phi)}", f"C={c_t}"],
                  (xa + comp * k / 2, yc - 0.12 - pdl.T))
-        d.texto(vd.N_TEXTOS_ARMACAO, "(U e transversais nas duas pontas da viga)", (xa, yc - 0.45 - 2 * pdl.T), 0.15)
+        # a nota em duas linhas centradas (Eng. Rodrigo, 06/12/2026)
+        for i, linha in enumerate(NOTA_FRETAGEM):
+            d.texto(vd.N_TEXTOS_ARMACAO, linha, (xm - pdl.largura(linha, 0.15) / 2, yc - 0.45 - 2 * pdl.T - i * 0.25),
+                    0.15)
     del math
     return d.objetos
 

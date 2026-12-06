@@ -19,3 +19,8 @@ curvatura parabólica; cabos da RPU, ancoragens, inverter, arquivo, desfazer, co
 3 testes novos em `tests/test_lajes_protendidas_editor.py`.
 
 Pendências: LP.5b (edição dos cabos, interferências, 2 direções cruzando); conferir D-1232 no TQS (alternada, dupla).
+
+Correção (06/12/2026, pedido do Rodrigo «verifique o desenho do cabo lado a lado com capturas»): o desenho do cabo em
+planta foi refeito pelas medidas das capturas do EAGLPRO (`cabos_planta.linhas_do_cabo`): cordoalhas tracejadas a 8 cm,
+paralelas por 65 cm e convergindo em 50 cm; ativa com placa 36 cm fora da ponta e cunha de 23 cm por cordoalha;
+passiva com a placa na ponta. D-1232 item 4 atualizado.

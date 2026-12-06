@@ -168,3 +168,24 @@ def test_gerar_todos_sem_grelha_usa_o_numero_da_rpu():
     r.numero_cabos = 0
     assert cp.gerar_todos(None, ed, pav, {}).cabos == []
     assert math.isclose(pl.comprimento_do_cabo(ger.cabos[0]), pl.comprimento(r))
+
+
+def test_desenho_do_cabo_como_o_eaglpro():
+    """Medidas das capturas 30 e 34 do EAGLPRO (D-1232): 2 cordoalhas a 8 cm abertas (tracejadas) até 65 cm, juntando
+    em mais 50 cm; na ativa, placa 36 cm para fora da ponta e uma cunha por cordoalha com o vértice 23 cm além dela; na
+    passiva, placa na ponta e o eixo começando onde as cordoalhas se juntam."""
+    c = pl.cabos_da_rpu(_rpu(), 1)[0]                 # 2 cordoalhas, passiva no início (x = 0), ativa no fim (x = 20)
+    y = c.pontos[0][1]
+    linhas = cp.linhas_do_cabo(c)
+    eixo = linhas[0]
+    assert eixo[0] == pytest.approx((0.65, y)) and eixo[-1] == pytest.approx((20.0, y))
+    voltas = [l for l in linhas[1:] if len(l) == 2 and l[0][0] == pytest.approx(0.65) and l[1] == pytest.approx((1.15, y))]
+    assert sorted(l[0][1] - y for l in voltas) == pytest.approx([-0.04, 0.04])
+    tracos = [l for l in linhas[1:] if len(l) == 2 and l[0][1] == l[1][1] and l[1][0] <= 0.65 + 1e-9
+              and l[0][0] >= -1e-9 and abs(l[0][1] - y) > 0.03]
+    assert min(l[0][0] for l in tracos) == pytest.approx(0.0) and max(l[1][0] for l in tracos) == pytest.approx(0.65)
+    assert all(l[1][0] - l[0][0] <= 0.20 + 1e-9 for l in tracos)
+    placas = [l for l in linhas[1:] if len(l) == 2 and l[0][0] == l[1][0]]
+    assert sorted(round(l[0][0], 3) for l in placas) == [0.0, 20.36]
+    cunhas = [l for l in linhas if len(l) == 3 and l[1][0] == pytest.approx(20.59)]
+    assert len(cunhas) == 2 and all(l[0][0] == pytest.approx(20.36) for l in cunhas)

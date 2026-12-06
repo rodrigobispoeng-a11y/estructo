@@ -103,3 +103,91 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
         g.cabos.extend(cabos)
         g.por_rpu[rpu.id] = len(cabos)
     return g
+
+
+# --- desenho do cabo em planta ---------------------------------------------------------------------------------------
+# Medido nas capturas 30 e 34 do EAGLPRO (EST-LAJE-PROT, cabos de 2 cordoalhas Ø12,7, espaçamento 23,9 cm como escala;
+# HIPÓTESE D-1232, a conferir com o TQS): perto de cada ancoragem o feixe se abre nas cordoalhas, paralelas a 8 cm umas
+# das outras, até 65 cm para dentro da ponta, e volta à linha do eixo em 50 cm. Na ativa, as cordoalhas passam da ponta
+# do cabo até a placa, 36 cm para fora (o trecho para o macaco), e cada uma tem a cunha: triângulo com o vértice 23 cm
+# além da placa e a base de ±4 cm na placa; o eixo começa na ponta. Na passiva, a placa fica na ponta e o eixo só começa
+# onde as cordoalhas se juntam. As cordoalhas abertas são tracejadas.
+SEPARACAO_CORDOALHAS = 0.08     # m
+TRECHO_ABERTO = 0.65            # m, da ponta para dentro
+TRANSICAO = 0.50                # m, cordoalhas voltando ao eixo
+PONTA_ATIVA = 0.36              # m, da ponta do cabo à placa da ativa
+CONE = 0.23                     # m, da placa ao vértice da cunha
+MEIA_BASE_CONE = 0.04           # m
+FOLGA_PLACA = 0.03              # m, a placa passa da cordoalha de fora
+TRACO, VAZIO = 0.20, 0.05       # m, tracejado das cordoalhas abertas (captura 30)
+
+
+def linhas_do_cabo(cabo) -> list[list[tuple[float, float]]]:
+    """As polilinhas (m) do cabo em planta como o EAGLPRO: eixo, cordoalhas abertas nas pontas, placas e cunhas da
+    ativa. Cabo curto: os trechos de abertura e transição encolhem para caber (no máximo 40 % do cabo por ponta)."""
+    import math
+    pts = [tuple(p) for p in cabo.pontos]
+    if len(pts) < 2:
+        return []
+    total = pl.comprimento_do_cabo(cabo)
+    k = min(1.0, 0.4 * total / (TRECHO_ABERTO + TRANSICAO))
+    aberto, trans = TRECHO_ABERTO * k, TRANSICAO * k
+    nc = max(1, int(cabo.cordoalhas))
+    desv = [(i - (nc - 1) / 2.0) * SEPARACAO_CORDOALHAS for i in range(nc)]
+
+    def no(ponta: str, s: float, t: float):
+        """Ponto a `s` (m) da ponta para dentro (negativo = para fora) e `t` para a esquerda de quem olha para dentro."""
+        a, b = (pts[0], pts[1]) if ponta == "inicio" else (pts[-1], pts[-2])
+        n = max(math.dist(a, b), 1e-9)
+        ux, uy = (b[0] - a[0]) / n, (b[1] - a[1]) / n
+        return (a[0] + s * ux - t * uy, a[1] + s * uy + t * ux)
+
+    linhas = []
+    ativa = {"inicio": cabo.ancoragem_inicio == "Ativa", "fim": cabo.ancoragem_fim == "Ativa"}
+    aberta = nc > 1
+    # eixo: da ponta ativa (ou de onde as cordoalhas se juntam, na passiva) até o outro lado
+    s0 = 0.0 if ativa["inicio"] or not aberta else aberto
+    s1 = 0.0 if ativa["fim"] or not aberta else aberto
+    eixo = pl.polilinha_deslocada(pts, 0.0)
+    if s0 > 0 or s1 > 0:
+        eixo = _aparar(eixo, s0, s1)
+    linhas.append(eixo)
+    for ponta in ("inicio", "fim"):
+        inicio_cord = -PONTA_ATIVA - CONE if ativa[ponta] else 0.0
+        for t in desv:
+            if aberta:                       # trecho paralelo tracejado, como o EAGLPRO, e a volta ao eixo
+                s = inicio_cord
+                while s < aberto - 1e-9:
+                    linhas.append([no(ponta, s, t), no(ponta, min(s + TRACO, aberto), t)])
+                    s += TRACO + VAZIO
+                linhas.append([no(ponta, aberto, t), no(ponta, aberto + trans, 0.0)])
+            elif ativa[ponta]:
+                linhas.append([no(ponta, inicio_cord, 0.0), no(ponta, 0.0, 0.0)])
+        meia = (max(desv) if desv else 0.0) + (MEIA_BASE_CONE if ativa[ponta] else FOLGA_PLACA)
+        s_placa = -PONTA_ATIVA if ativa[ponta] else 0.0
+        linhas.append([no(ponta, s_placa, -meia), no(ponta, s_placa, meia)])
+        if ativa[ponta]:
+            for t in desv:
+                linhas.append([no(ponta, s_placa, t - MEIA_BASE_CONE), no(ponta, s_placa - CONE, t),
+                               no(ponta, s_placa, t + MEIA_BASE_CONE)])
+    return linhas
+
+
+def _aparar(linha, s0: float, s1: float):
+    """A polilinha sem os primeiros `s0` m e os últimos `s1` m."""
+    import math
+
+    def cortar(p, s):
+        saida, falta = [], s
+        for a, b in zip(p, p[1:]):
+            d = math.dist(a, b)
+            if saida:
+                saida.append(b)
+            elif d > falta:
+                f = falta / d
+                saida = [(a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])), b]
+            else:
+                falta -= d
+        return saida or [p[-1]]
+    linha = cortar(list(linha), s0) if s0 > 0 else list(linha)
+    return list(reversed(cortar(list(reversed(linha)), s1))) if s1 > 0 else linha

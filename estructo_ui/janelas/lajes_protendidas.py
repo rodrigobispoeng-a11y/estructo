@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import Sobreposicao
 from estructo.modelo import comandos as cm
+from estructo.lajes import cabos_planta as cp
 from estructo.lajes import detalhar_rpus as dt
 from estructo.lajes import diagramas_rpu as dr
 from estructo.lajes import hiperestatico as hp
@@ -139,8 +140,9 @@ class PlantaProtendidas(VistaDocumento):
 
     # --- cabos em planta (LP.5): sobreposição própria, refeita só quando os cabos, a escala ou a escolha mudam
     def desenhar_cabos(self) -> None:
-        """Cabos como no EAGLPRO (captura 28): a linha de cada cabo, a ancoragem ativa (cunha: placa e cone para dentro)
-        e a passiva (placa só), e o número da RPU em cada cabo quando o espaçamento na tela cabe o texto."""
+        """Cabos como no EAGLPRO (capturas 28, 30 e 34): o eixo, as cordoalhas abertas perto das ancoragens, a placa e as
+        cunhas da ativa e a placa da passiva (`lajes.cabos_planta.linhas_do_cabo`), e o número da RPU em cada cabo
+        quando o espaçamento na tela cabe o texto."""
         if not hasattr(self, "cena"):
             return
         cabos = self.cabos_visiveis()
@@ -158,42 +160,22 @@ class PlantaProtendidas(VistaDocumento):
             lista.sort(key=lambda c: c.indice)
             s = min((min(math.dist(a.pontos[0], b.pontos[0]) for b in lista if b is not a) for a in lista),
                     default=1.0) if len(lista) > 1 else 1.0
-            a = min(0.30 * s, 0.12)                       # meia placa da ancoragem (m)
             numerar = self.parametros_cabos.get("numeracao") and s * self._escala >= NUMERO_CABO_PX
             for c in lista:
                 if len(c.pontos) < 2:
                     continue
                 if c.id in escolhidos:
                     sobre.linhas.append((list(c.pontos), BRILHO, LARGURA_BRILHO_PX))
-                sobre.linhas.append((list(c.pontos), COR_CABO))
-                for ponta, tipo in (("inicio", c.ancoragem_inicio), ("fim", c.ancoragem_fim)):
-                    p, q = (c.pontos[0], c.pontos[1]) if ponta == "inicio" else (c.pontos[-1], c.pontos[-2])
-                    sobre.linhas.extend((linha, COR_CABO) for linha in self._ancoragem_do_cabo(p, q, a, tipo))
+                sobre.linhas.extend((linha, COR_CABO) for linha in cp.linhas_do_cabo(c))
                 if numerar:
                     p, q = (c.pontos[0], c.pontos[1]) if c.ancoragem_inicio == "Ativa" or c.ancoragem_fim != "Ativa" \
                         else (c.pontos[-1], c.pontos[-2])
                     n = max(math.dist(p, q), 1e-9)
-                    d = min(6.0 * a + self._m(18), 0.4 * n)
+                    d = min(cp.TRECHO_ABERTO + cp.TRANSICAO + self._m(12), 0.4 * n)
                     sobre.textos.append((str(c.numero), (p[0] + (q[0] - p[0]) / n * d,
                                                          p[1] + (q[1] - p[1]) / n * d + self._m(3)), 0.0, 1.8,
                                          COR_CABO))
         self.mostrar_sobreposicao("cabos", sobre)
-
-    @staticmethod
-    def _ancoragem_do_cabo(p, q, a: float, tipo: str) -> list:
-        """Símbolo na ponta `p` do cabo (q dá a direção para dentro), como na elevação da RPU: a ativa é a cunha do
-        EAGLPRO em planta (captura 30: triângulo com o vértice na ponta e a base, de meia largura `a`, a 3a para
-        dentro); a passiva, a ponta morta, um círculo de raio 0,6a na ponta (o «○» da elevação)."""
-        n = max(math.dist(p, q), 1e-9)
-        ux, uy = (q[0] - p[0]) / n, (q[1] - p[1]) / n
-        vx, vy = -uy, ux
-        if tipo != "Ativa":
-            r = 0.6 * a
-            cx, cy = p[0] - r * ux, p[1] - r * uy
-            return [[(cx + r * math.cos(t * math.pi / 8), cy + r * math.sin(t * math.pi / 8)) for t in range(17)]]
-        c = min(3.0 * a, 0.4 * n)
-        b = (p[0] + c * ux, p[1] + c * uy)
-        return [[p, (b[0] + a * vx, b[1] + a * vy), (b[0] - a * vx, b[1] - a * vy), p]]
 
     def cabo_no_pixel(self, pos, raio_px: float = 6.0):
         """O cabo visível mais perto do pixel, até `raio_px`; None se nenhum."""

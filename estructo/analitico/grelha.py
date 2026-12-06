@@ -734,7 +734,8 @@ class _Gerador:
             rl = pt.ler(lj, self.pav.id, self.k)
             if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in elevadas:
                 self._lajes_do_nivel.append((lj.id, float(getattr(rl, "rebaixo", 0.0) or 0.0),
-                                             [tuple(map(float, q)) for q in rl.contorno]))
+                                             [tuple(map(float, q)) for q in rl.contorno],
+                                             [[tuple(map(float, q)) for q in f] for f in rl.furos if len(f) >= 3]))
         self._desniveis_avisados = set()
         for laje in sorted(self.pav.lajes, key=lambda x: x.id):
             r = pt.ler(laje, self.pav.id, self.k)
@@ -961,25 +962,56 @@ class _Gerador:
             cache[viga_id] = float(v.valor) >= 0.5
         return cache[viga_id]
 
-    def engaste_pelo_desnivel(self, laje, r, p0, d, t_eixo, sentido, viga_id) -> float | None:
+    def apoiado_em(self, q) -> bool:
+        """FR.4a: o ponto q (ponta de uma linha de laje) cai sobre uma viga (meia largura mais a folga) ou num pilar
+        que apoia a planta. Sem efeito colateral (não cria nó nem estação, ao contrário de `ponta`). Muro não conta:
+        na dúvida a ponta é tida como livre e a regra do desnível não se aplica (fica contínuo, o padrão do TQS)."""
+        folga = self.p("grelha_folga_laje_viga") + 1e-6
+        for _v, rv, eixo in self.vigas:
+            if any(pg.distancia_ponto_segmento(q, a, b) <= float(rv.b) / 2.0 + folga for a, b in zip(eixo, eixo[1:])):
+                return True
+        return any(pg.ponto_no_poligono(q, poli) != pg.FORA for _p, poli, _c in self.pilares)
+
+    def engaste_pelo_desnivel(self, laje, r, p0, d, t_eixo, sentido, viga_id, apoio_oposto) -> float | None:
         """FR.4a (procedimento França 9504, D-1065, D-1164): fator de engastamento δ da ponta da linha de laje que
         chega à viga `viga_id` no parâmetro `t_eixo` (eixo da viga), pelo desnível entre esta laje e a do outro lado
         da viga; None quando a regra não se aplica (critério desligado, sem laje do outro lado, desnível nulo).
         - desnível ≤ `grelha_desnivel_limite_articulado` (20 cm): δ = 0 (articulado);
         - acima: δ = `grelha_desnivel_fator_engaste` (0,70).
-        Hipótese (D-1164): só o desnível entre as DUAS lajes da viga conta; a laje de borda rebaixada em relação ao
+        Hipóteses (D-1164): só o desnível entre as DUAS lajes da viga conta; a laje de borda rebaixada em relação ao
         topo da viga, sem laje do outro lado, segue como hoje (o bordo sem continuidade já não tem negativo de
-        continuidade a perder). Só lajes do mesmo nível auxiliar (outro nível já é outra grelha, K.9a2)."""
-        if self.p("grelha_desnivel_engaste") < 0.5 or viga_id is None:
+        continuidade a perder). Só lajes do mesmo nível auxiliar (outro nível já é outra grelha, K.9a2). Balanço: se
+        a linha desta laje (ponta oposta `apoio_oposto` livre) ou a da laje do outro lado não chega a outro apoio, a
+        ligação fica contínua (a sacada rebaixada vive do engaste; articular faria mecanismo)."""
+        if self.p("grelha_desnivel_engaste") < 0.5 or viga_id is None or apoio_oposto == "livre":
             return None
-        b = next((float(rv.b) for v, rv, _e in self.vigas if v.id == viga_id), 0.0)
-        passo = b / 2.0 + self.p("grelha_folga_laje_viga") + 0.05
+        viga = next(((rv, eixo) for v, rv, eixo in self.vigas if v.id == viga_id), None)
+        if viga is None:
+            return None
+        rv, eixo = viga
+        qe = (p0[0] + t_eixo * d[0], p0[1] + t_eixo * d[1])
+        a, b = min(zip(eixo, eixo[1:]), key=lambda s_: pg.distancia_ponto_segmento(qe, *s_))
+        L = math.dist(a, b)
+        seno = abs(d[0] * (b[1] - a[1]) - d[1] * (b[0] - a[0])) / L if L > pg.TOL else 1.0
+        # viga inclinada: a meia largura ao longo da linha é b/2 / sen θ (como em `ponta`)
+        passo = (float(rv.b) / 2.0 + self.p("grelha_folga_laje_viga")) / max(seno, SENO_MINIMO) + 0.05
         q = (p0[0] + (t_eixo + sentido * passo) * d[0], p0[1] + (t_eixo + sentido * passo) * d[1])
         reb = float(getattr(r, "rebaixo", 0.0) or 0.0)
-        outra = next(((lid, rb) for lid, rb, cont in self._lajes_do_nivel
-                      if lid != laje.id and pg.ponto_no_poligono(q, cont) != pg.FORA), None)
+        outra = next(((lid, rb, cont) for lid, rb, cont, furos in self._lajes_do_nivel
+                      if lid != laje.id and pg.ponto_no_poligono(q, cont) != pg.FORA
+                      and all(pg.ponto_no_poligono(q, f) == pg.FORA for f in furos)), None)
         if outra is None:
             return None
+        # a linha da laje do outro lado tem de chegar a outro apoio (senão é balanço)
+        tq = t_eixo + sentido * passo
+        trecho = next(((t0, t1) for t0, t1 in _dentro(p0, d, outra[2], borda=True)
+                       if t0 - pg.TOL <= tq <= t1 + pg.TOL), None)
+        if trecho is None:
+            return None
+        t_far = trecho[1] if sentido > 0 else trecho[0]
+        if not self.apoiado_em((p0[0] + t_far * d[0], p0[1] + t_far * d[1])):
+            return None
+        outra = (outra[0], outra[1])
         desnivel = abs(outra[1] - reb)
         if desnivel <= 1e-3:                               # mesmo nível (arredondamento de 1 mm)
             return None
@@ -1005,8 +1037,13 @@ class _Gerador:
         # P.12c-laje5 (D-892): o critério vale também por viga (escopo «elemento», alvo = a viga do apoio).
         # FR.4a (D-1065, D-1164): bordo sobre viga de desnível articulado ou com engaste parcial δ; o trecho da face
         # ao eixo vira barra própria (toco) mesmo sem o G12, para levar a rótula ou a mola
-        delta_a = self.engaste_pelo_desnivel(laje, r, p0, d, ta, -1, viga_a) if apoio_a == "viga" else None
-        delta_b = self.engaste_pelo_desnivel(laje, r, p0, d, tb, +1, viga_b) if apoio_b == "viga" else None
+        delta_a = self.engaste_pelo_desnivel(laje, r, p0, d, ta, -1, viga_a, apoio_b) if apoio_a == "viga" else None
+        delta_b = self.engaste_pelo_desnivel(laje, r, p0, d, tb, +1, viga_b, apoio_a) if apoio_b == "viga" else None
+        # sem trecho da face ao eixo não cabe a mola: articula (lado do positivo do vão, CONSERVADOR, D-1164)
+        if delta_a and not t0 - ta > pg.TOL:
+            delta_a = 0.0
+        if delta_b and not tb - t1 > pg.TOL:
+            delta_b = 0.0
         toco_a = apoio_a == "viga" and t0 - ta > pg.TOL and (self.plastifica_na_viga(viga_a) or delta_a is not None)
         toco_b = apoio_b == "viga" and tb - t1 > pg.TOL and (self.plastifica_na_viga(viga_b) or delta_b is not None)
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
@@ -1074,9 +1111,6 @@ class _Gerador:
         for toco, (ext, no_ext), (face, no_face), largura, (secao, fj_barra, _fi), delta, viga in (
                 (toco_a, (ta, na), (params[0], nos[0]), larguras[0], secoes[0], delta_a, viga_a),
                 (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1], secoes[-1], delta_b, viga_b)):
-            if not toco and delta is not None and delta > 0.0:
-                self.aviso("K3-DESNIVEL-SEM-TRECHO", f"{laje.nome}: bordo com desnível sem trecho entre a face e o "
-                           "eixo da viga; a ligação fica contínua", laje.id)
             if toco:
                 origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1,
                                             f"malha_{direcao}_plastificada")

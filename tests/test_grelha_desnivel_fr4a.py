@@ -169,3 +169,103 @@ def test_solucao_articulado_zera_e_parcial_reduz_o_negativo():
     assert continuo > 0.1
     assert articulado == pytest.approx(0.0, abs=1e-6)
     assert 0.0 < parcial < continuo
+    # registro (não é oráculo): com a torção da V5 e a L2, o momento no eixo fica perto de 0,58 do contínuo (D-1164)
+    assert 0.5 < parcial / continuo < 0.7
+
+
+def _caso_balanco(rebaixo):
+    """L1 de 4,00 × 2,50 com quatro vigas; L2 em balanço de 1,50 m só na V5 (x = 4), rebaixada `rebaixo`."""
+    ed = Edificio("Sacada", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_desnivel_engaste", 1.0, "edifício", ed.id))
+    for i, (x, y) in enumerate(((0, 0), (4, 0), (0, 2.5), (4, 2.5)), start=1):
+        _pilar(ed, f"P{i}", float(x), float(y), fund, fund)
+    for nome, pts in {"V1": [(0.0, 0.0), (4.0, 0.0)], "V2": [(0.0, 2.5), (4.0, 2.5)],
+                      "V3": [(0.0, 0.0), (0.0, 2.5)], "V5": [(4.0, 0.0), (4.0, 2.5)]}.items():
+        cob.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    cob.lajes.append(el.Laje("L1", tipo="Maciça", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)],
+                             espessura=0.12))
+    cob.lajes.append(el.Laje("L2", tipo="Maciça", contorno=[(4.0, 0.0), (5.5, 0.0), (5.5, 2.5), (4.0, 2.5)],
+                             espessura=0.12, rebaixo=rebaixo))
+    return proj, ed, cob
+
+
+@pytest.mark.parametrize("rebaixo", [0.10, 0.30])
+def test_sacada_em_balanco_fica_continua(rebaixo):
+    """Revisor (RV FR.4a): a sacada rebaixada vive do engaste; articulada, virava mecanismo. Nem ela nem a L1 recebem
+    a regra (D-1164), e a grelha resolve."""
+    from estructo.analitico import cargas
+    from estructo.analitico.solver import snapshot as ss
+    proj, ed, cob = _caso_balanco(rebaixo)
+    s = _gerar(proj, ed, cob)
+    assert not [b for b in _de_tipo(s, "grelha_laje") if ROTULA_Y in (b.liberacoes_i, b.liberacoes_j)]
+    assert not [d for d in s.diagnosticos if d.codigo == "K3-DESNIVEL"]
+    ss.resolver_snapshot(cargas.carregar_grelha(proj, ed, s, cob.id), "PP")
+
+
+def _caso_inclinado(bv, eixo):
+    """Quadrado de 6 m com a V5 na diagonal (45°), L1 abaixo e L2 acima dela, rebaixada 10 cm; contorno na face
+    (deslocado b/2·√2 ao longo dos lados) ou no eixo."""
+    ed = Edificio("Inclinada", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                          Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_desnivel_engaste", 1.0, "edifício", ed.id))
+    for i, (x, y) in enumerate(((0, 0), (6, 0), (0, 6), (6, 6)), start=1):
+        _pilar(ed, f"P{i}", float(x), float(y), fund, fund)
+    for nome, pts in {"V1": [(0.0, 0.0), (6.0, 0.0)], "V2": [(0.0, 6.0), (6.0, 6.0)], "V3": [(0.0, 0.0), (0.0, 6.0)],
+                      "V4": [(6.0, 0.0), (6.0, 6.0)], "V5": [(0.0, 0.0), (6.0, 6.0)]}.items():
+        cob.vigas.append(el.Viga(nome, b=bv if nome == "V5" else 0.20, h=0.50, pontos=pts))
+    o = 0.0 if eixo else bv / 2 * math.sqrt(2)
+    cob.lajes.append(el.Laje("L1", tipo="Maciça", contorno=[(o, 0.0), (6.0, 0.0), (6.0, 6.0 - o)], espessura=0.12))
+    cob.lajes.append(el.Laje("L2", tipo="Maciça", contorno=[(0.0, o), (6.0 - o, 6.0), (0.0, 6.0)], espessura=0.12,
+                             rebaixo=0.10))
+    return proj, ed, cob
+
+
+@pytest.mark.parametrize("bv", [0.20, 0.40])
+@pytest.mark.parametrize("eixo", [False, True])
+def test_viga_inclinada_larga_acha_a_laje_do_outro_lado(bv, eixo):
+    """Revisor (RV FR.4a): o passo até a laje do outro lado é b/2 / sen θ; com 40 cm a 45° e contorno na face o ponto
+    caía dentro da viga e o desnível passava calado."""
+    s = _gerar(*_caso_inclinado(bv, eixo))
+    assert len([d for d in s.diagnosticos if d.codigo == "K3-DESNIVEL"]) == 2
+    assert [b for b in _de_tipo(s, "grelha_laje") if ROTULA_Y in (b.liberacoes_i, b.liberacoes_j)]
+
+
+@pytest.mark.parametrize("g12", [True, False])
+@pytest.mark.parametrize("eixo", [True, False])
+def test_direcao_y_e_rotula_sem_momento(g12, eixo):
+    """Lajes empilhadas em y (V5 em y = 4), G12 ligado ou não, contorno no eixo (sem trecho da face ao eixo: a rótula
+    vai na própria barra) ou na face: no solver, momento nulo em toda rótula."""
+    from estructo.analitico import cargas
+    from estructo.analitico.solver import snapshot as ss
+    ed = Edificio("Y", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_desnivel_engaste", 1.0, "edifício", ed.id))
+    if not g12:
+        proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+    for i, (x, y) in enumerate(((0, 0), (0, 4), (0, 8), (2.5, 0), (2.5, 4), (2.5, 8)), start=1):
+        _pilar(ed, f"P{i}", float(x), float(y), fund, fund)
+    for nome, pts in {"V1": [(0.0, 0.0), (0.0, 8.0)], "V2": [(2.5, 0.0), (2.5, 8.0)], "V3": [(0.0, 0.0), (2.5, 0.0)],
+                      "V4": [(0.0, 8.0), (2.5, 8.0)], "V5": [(0.0, 4.0), (2.5, 4.0)]}.items():
+        cob.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    f = 0.0 if eixo else 0.1
+    cob.lajes.append(el.Laje("L1", tipo="Maciça", contorno=[(0.0, 0.0), (2.5, 0.0), (2.5, 4 - f), (0.0, 4 - f)],
+                             espessura=0.12))
+    cob.lajes.append(el.Laje("L2", tipo="Maciça", contorno=[(0.0, 4 + f), (2.5, 4 + f), (2.5, 8.0), (0.0, 8.0)],
+                             espessura=0.12, rebaixo=0.10))
+    s = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
+    rot = [b for b in _de_tipo(s, "grelha_laje") if ROTULA_Y in (b.liberacoes_i, b.liberacoes_j)]
+    assert len(rot) == 8                     # 4 linhas em x = 0,5 … 2,0, uma de cada laje
+    r = ss.resolver_snapshot(s, "PP")
+    for b in rot:
+        e = r.esforcos[b.id]
+        assert abs(e[4] if b.liberacoes_i == ROTULA_Y else e[10]) == pytest.approx(0.0, abs=1e-6)

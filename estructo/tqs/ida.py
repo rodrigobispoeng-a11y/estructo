@@ -482,7 +482,9 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         px0, py0, px1, py1 = caixa
         topo_c = ((px0 + px1) / 2, (py0 + py1) / 2)          # centro do topo (o ponto de inserção no TQS), local
         base_c = ((bx0 + bx1) / 2, (by0 + by1) / 2)
-        # T.1d (D-790): base = centro do colar + excentricidade no sistema local, portanto exc = base − topo
+        # D-790 corrigida na T.10j (aceite do G11T, sapatas a 180° com ExcX 33 na FOR0002): a excentricidade do TQS é a
+        # do pilar (colar) em relação ao centro da sapata, no sistema local, portanto exc = topo − base (a PB.2 mandava
+        # base − topo; a rodada EST-PB7E, com a importação da T.10j, devolveu o sinal trocado)
         centro = _planta_de(topo_c, s.origem, s.angulo)
         if len(nomes) > 1:
             avisos.append(f"{pav.nome}, sapata {s.nome}: associada vai com um pilar fictício na envoltória de "
@@ -496,7 +498,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "folga": _cm(s.folga),
                       "base": [_cm(bx1 - bx0), _cm(by1 - by0)],
                       "topo": [_cm(px1 - px0 + 2 * s.folga), _cm(py1 - py0 + 2 * s.folga)],
-                      "excentricidade": [_cm(base_c[0] - topo_c[0]), _cm(base_c[1] - topo_c[1])],
+                      "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck})
     for b in getattr(pav, "blocos", ()) or ():

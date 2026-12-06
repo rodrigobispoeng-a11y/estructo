@@ -1107,12 +1107,12 @@ class _Plano:
             if muda:
                 setattr(self._depois(ident), attr, round(valor / CM, 6))
         if m_dim or m_exc:
-            # T.1d (D-790): base = centro do topo + excentricidade, no sistema local; o topo é o dos pilares, que não
-            # muda aqui: centro novo = centro atual − excentricidade atual + excentricidade que fica
+            # D-790 (T.10j): excentricidade = topo − centro da base, no sistema local; o topo é o dos pilares, que não
+            # muda aqui: centro novo = centro atual + excentricidade atual − excentricidade que fica
             d = self._depois(ident)
             cx, cy = _centro_caixa(d.contorno)
-            topo = (cx - a["excentricidade"][0] / CM, cy - a["excentricidade"][1] / CM)
-            d.contorno = _retangulo((topo[0] + exc[0] / CM, topo[1] + exc[1] / CM), (dim[0] / CM, dim[1] / CM))
+            topo = (cx + a["excentricidade"][0] / CM, cy + a["excentricidade"][1] / CM)
+            d.contorno = _retangulo((topo[0] - exc[0] / CM, topo[1] - exc[1] / CM), (dim[0] / CM, dim[1] / CM))
         self._mover(onde, ident, b, t, a)
         self._armadura_editada(onde, ident)
 

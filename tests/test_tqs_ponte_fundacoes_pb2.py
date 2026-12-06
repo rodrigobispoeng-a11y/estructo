@@ -64,7 +64,8 @@ def test_sapata_vai_com_base_topo_excentricidade_e_alturas():
     assert s["pilar"] == [pytest.approx(20.0), pytest.approx(40.0)]
     assert s["base"] == [150.0, 120.0]
     assert s["topo"] == [pytest.approx(30.0), pytest.approx(50.0)]
-    assert s["excentricidade"] == [pytest.approx(10.0), pytest.approx(0.0)]
+    # D-790 (T.10j): excentricidade do TQS = colar em relação ao centro da sapata; a base está 10 cm a +x do colar
+    assert s["excentricidade"] == [pytest.approx(-10.0), pytest.approx(0.0)]
     assert (s["altura"], s["rodape"], s["dfs"], s["folga"]) == (50.0, 25.0, 10.0, 5.0)
 
 
@@ -114,7 +115,7 @@ def test_plano_leva_os_dados_do_foundationdata_depois_dos_pilares():
     assert s[1:4] == ("Fundação", "S1", "sapata") and s[6:9] == (0, 10.0, 5.0)
     assert s[5] == ("R", 20.0, 40.0, 0.0)                 # a seção do P1, não a caixa
     assert dict(s[9]) == {"footingXDim": 150.0, "footingYDim": 120.0, "footingTopXDim": pytest.approx(30.0),
-                           "footingTopYDim": pytest.approx(50.0), "footingTopXExc": pytest.approx(10.0),
+                           "footingTopYDim": pytest.approx(50.0), "footingTopXExc": pytest.approx(-10.0),
                            "footingTopYExc": pytest.approx(0.0), "footingHeight": 50.0, "footingXBaseBoard": 25.0,
                            "footingYBaseBoard": 25.0}
     assert b[5] == ("R", 30.0, 30.0, pytest.approx(90.0))  # P2 circular sob bloco girado: quadrado no ângulo do bloco
@@ -140,7 +141,7 @@ def test_montador_preenche_o_foundationdata_e_cria_a_fundacao():
     g = "mod.current.globalColumnData"
     assert (f"{g}.foundationData.type", "=", 0) in log
     assert (f"{g}.foundationData.beamSupport", "=", 1) in log
-    assert (f"{g}.foundationData.footingTopXExc", "=", pytest.approx(10.0)) in log
+    assert (f"{g}.foundationData.footingTopXExc", "=", pytest.approx(-10.0)) in log
     assert (f"{g}.foundationsTopFaceRecess", "=", 10.0) in log
     assert (f"{g}.spreadFootingSideWalls", "=", 5.0) in log
     assert (f"{g}.foundationColumnData.columnGeometry.sectionB1", "=", pytest.approx(20.0)) in log

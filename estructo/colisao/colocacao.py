@@ -1040,7 +1040,28 @@ def _poligono_circular(raio: float, n_barras: int) -> tuple:
                  for j in range(m))
 
 
+# Emenda do pilar engarrafada (Eng. Rodrigo, 05/12/2026): o 3D mostrava armadura contínua na emenda do nível; a
+# barra de baixo faz o desvio do engarrafamento (P.4f, D-389: 1:6, para dentro, encostada na de cima) e as de cima
+# ficam nos vértices do estribo. False = as emendas no mesmo eixo, como o desenho (P.4e3d, D-388): os testes antigos.
+EMENDA_ENGARRAFADA = True
+
+
 def barras_pilar(dados: dict) -> tuple[list, list, set]:
+    """`_barras_pilar_no_eixo` com as emendas no mesmo eixo já engarrafadas (`EMENDA_ENGARRAFADA`): as propostas
+    «engarrafar» do P.4f (`propostas._engarrafar`) aceitas, com o contato declarado de cada emenda."""
+    barras, hosp, contatos = _barras_pilar_no_eixo(dados)
+    if not EMENDA_ENGARRAFADA:
+        return barras, hosp, contatos
+    from estructo.colisao import propostas as pr
+    s = pr.SessaoColisao(list(barras), list(hosp), tuple(contatos))
+    pend = s.pendentes()
+    escolha = [k for k, (_item, p) in enumerate(pend) if p.codigo == "engarrafar"]
+    if escolha:
+        s.aceitar(escolha)
+    return list(s.barras), hosp, set(s.contatos)
+
+
+def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
     """Barras 3D, hospedeiros e contatos esperados do pilar da prancha (`aplicacoes.pilar_desenho.de_dados`).
 
     Referencial: x ao longo de b, y ao longo de h, com o eixo do pilar na origem (lances centrados, D-388), z na cota do

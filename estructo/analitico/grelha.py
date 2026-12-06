@@ -61,7 +61,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_comprimento_plastificado", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_pilar_sem_viga_no_centroide", "grelha_comprimento_plastificado_pilar",
-              "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
+              "grelha_ponta_plastificada_pilar_g11", "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
               "grelha_divisor_torcao_nervuras", "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima",
               "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
               "grelha_lance_fundacao", "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
@@ -954,7 +954,9 @@ class _Gerador:
         # `grelha_comprimento_plastificado_pilar` (0,01 m), como no .GRE do TQS V26 (seção 7, I/40); a inércia
         # equivalente na barra inteira (D-1070) amolecia a barra toda e não só a ponta
         # S.5d3: na treliçada, a vigota que chega à face do pilar (com viga, G11) também tem a ponta plastificada
-        cpa, cpb = (self.c_ponta(direcao, no, c) if apoio == "pilar" else 0.0 for apoio, no in ((apoio_a, na), (apoio_b, nb)))
+        # D-1083: a barra maciça que apoia na face do pilar pelo G11 também (Piso 1 do EST-CT-D4-P2, TQS V26)
+        cpa, cpb = (self.c_ponta(direcao, no, c, self.macico_na_face(r, (p0[0] + t * d[0], p0[1] + t * d[1]), direcao, c))
+                    if apoio == "pilar" else 0.0 for apoio, no, t in ((apoio_a, na, ta), (apoio_b, nb, tb)))
         if cpa > 0.0 and params[1] - params[0] > cpa + pg.TOL:
             params.insert(1, params[0] + cpa)
         if cpb > 0.0 and params[-1] - params[-2] > cpb + pg.TOL:
@@ -1464,12 +1466,36 @@ class _Gerador:
             return 0.0
         return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
 
-    def c_ponta(self, direcao, no_face, c=None) -> float:
-        """Comprimento da ponta plastificada da linha que chega ao pilar pelo nó `no_face`: a do pilar sem viga (D-1070)
-        ou, na vigota da treliçada que apoia na face do pilar (S.5d3), a da treliçada; 0 nas outras."""
+    def c_ponta(self, direcao, no_face, c=None, macico: bool = False) -> float:
+        """Comprimento da ponta plastificada da linha que chega ao pilar pelo nó `no_face`: a do pilar sem viga (D-1070);
+        na vigota da treliçada que apoia na face do pilar (S.5d3), a da treliçada; na barra maciça (`macico`) que apoia
+        na face pelo G11, a do G13 (D-1083); 0 nas outras."""
         if no_face in self._face_pilar:
             return self.c_ponta_no_pilar()
-        return self.p("grelha_comprimento_plastificado_trelicada") if self.ponta_de_vigota(direcao, c) else 0.0
+        if self.ponta_de_vigota(direcao, c):
+            return self.p("grelha_comprimento_plastificado_trelicada")
+        if macico and no_face in self._g11_pilar and self.p("grelha_ponta_plastificada_pilar_g11") >= 0.5 and \
+                self.p("grelha_plastifica_lajes_pilar") >= 0.5 and self._viga_no_pilar(*self._g11_pilar[no_face]):
+            return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
+        return 0.0
+
+    def _viga_no_pilar(self, pilar, poli) -> bool:
+        """D-1083: alguma viga desta planta encosta no pilar (folga da laje à viga), como o P2 medido no Piso 1 do
+        EST-CT-D4-P2. O pilar sem viga (laje lisa) não foi medido e fica sem a ponta."""
+        cache = self.__dict__.setdefault("_com_viga", {})
+        if pilar.id not in cache:
+            folga = self.p("grelha_folga_laje_viga")
+            cache[pilar.id] = any(pg.se_sobrepoem(_faixa(a, b, r.b + 2.0 * folga), poli)
+                                  for _v, r, eixo in self.vigas for a, b in zip(eixo, eixo[1:])
+                                  if math.dist(a, b) > pg.TOL)
+        return cache[pilar.id]
+
+    def macico_na_face(self, r, ponto, direcao, c) -> bool:
+        """D-1083: a barra de laje que chega à face do pilar no `ponto` é de laje maciça. No .GRE do TQS V26 (EST-CT-D4-P2)
+        a barra da laje maciça que apoia na face do pilar de borda (com viga) pelo G11 tem a ponta de 0,01 m com I/40 (Piso 1);
+        na nervurada, nem a nervura (linha x = 4,90 no P2) nem a faixa maciça de borda (x = 0,11 no P1) têm (Piso 2).
+        O capitel segue a D-1072 (nó no centroide) e a treliçada, a regra da vigota (S.5d3)."""
+        return self._nerv is None
 
     def ponta_plastificada_no_pilar(self, pa, pb, fi_barra, divisor: float | None = None,
                                     c: float | None = None) -> float:

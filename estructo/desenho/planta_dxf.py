@@ -27,6 +27,7 @@ from pathlib import Path
 
 from estructo.desenho import camadas as cm
 from estructo.desenho import config_dwg as cd
+from estructo.desenho import estilos_cota as ec
 
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
@@ -37,8 +38,7 @@ FONTE_COTA = "romans.shx"
 TIPOS = ("linha", "hachura", "texto", "cota")
 ORDEM_DOS_TIPOS = {"hachura": 0, "linha": 1, "texto": 2, "cota": 3}
 # P.7l2: símbolo da cota do Estructo (`cotas.SIMBOLOS_COTA`) → bloco de seta do DXF (DIMBLK; "" = seta cheia)
-DIMBLK = {"Tick arquitetônico": "ARCHTICK", "Oblíquo": "OBLIQUE", "Seta cheia": "", "Seta vazada": "CLOSEDBLANK",
-          "Seta aberta": "OPEN", "Ponto": "DOT", "Ponto vazado": "DOTBLANK", "Nenhum": "NONE"}
+DIMBLK = ec.BLOCO_DXF          # ponto único: `estilos_cota` (06/12/2026)
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}      # o mesmo de `cotas.UNIDADES_COTA`
 OBJETOS_EM_BLOCO = ("Cubeta",)                             # P.7l2: cubetas e EPS vão como BLOCK + INSERT (TQS)
 TOL_BLOCO = 1e-5                                           # m: peças com a mesma geometria a menos disso dividem o bloco
@@ -85,15 +85,17 @@ class Traco:
 
 @dataclass(frozen=True)
 class EstiloCota:
-    """O estilo de cota do projeto (`EstiloPlanta.cota_*`), em mm de papel, para o DIMSTYLE do DXF."""
-    simbolo: str = "Tick arquitetônico"
-    simbolo_mm: float = 1.5
-    texto_mm: float = 2.0
-    afastamento_texto_mm: float = 0.8
-    extensao_mm: float = 1.5
-    afastamento_origem_mm: float = 1.0
-    unidade: str = "cm"
-    precisao: int = 0
+    """O estilo de cota do projeto (`EstiloPlanta.cota_*`), em mm de papel, para o DIMSTYLE do DXF. Sem estilo do
+    projeto, o padrão da planta de fôrmas (`estilos_cota.FORMA`; antes o texto ficava a 0,8 mm da linha aqui e a 1 mm
+    na tela)."""
+    simbolo: str = ec.FORMA.simbolo
+    simbolo_mm: float = ec.FORMA.simbolo_mm
+    texto_mm: float = ec.FORMA.texto_mm
+    afastamento_texto_mm: float = ec.FORMA.afastamento_texto_mm
+    extensao_mm: float = ec.FORMA.extensao_mm
+    afastamento_origem_mm: float = ec.FORMA.afastamento_origem_mm
+    unidade: str = ec.FORMA.unidade
+    precisao: int = ec.FORMA.precisao
 
     @classmethod
     def do_estilo(cls, estilo) -> "EstiloCota":

@@ -613,8 +613,8 @@ ABAS = (
                 ("Detalhamento", (("detalhar_todas", "Detalhar todas", "LP.3"),)),
                 ("Hiperestático", (("hiperestatico", "Calcular hiperestático", "LP.4"),)))),
     ("Elevação", (("Visualizar", (("elev_planta", "Planta", ""), ("elev_esforcos", "Esforços", ""),
-                                   ("elev_tensoes", "Tensões", "LP.3b"), ("elev_armaduras", "Armaduras", "LP.3b"),
-                                   ("elev_fissuracao", "Fissuração", "LP.3b"), ("elev_perdas", "Perdas", "LP.3b"))),
+                                   ("elev_tensoes", "Tensões", ""), ("elev_armaduras", "Armaduras", "LP.3b"),
+                                   ("elev_fissuracao", "Fissuração", "LP.3b"), ("elev_perdas", "Perdas", ""))),
                   ("Combinação", (("combinacao", "", ""),)),
                   ("Editar", (("detalhar_rpu", "Detalhar outra RPU", ""), ("dados_secao", "Dados da seção", ""))),
                   ("Perfil do cabo", (("recalcular_perfil", "Recalcular perfil", ""),
@@ -646,7 +646,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.faixa.setObjectName("faixaLajesProtendidas")
         self.faixa.setMaximumHeight(96)
         acoes = {"modo_planta": self.modo_planta, "elev_planta": self.modo_planta,
-                 "modo_elevacao": self.modo_elevacao, "elev_esforcos": self.modo_elevacao,
+                 "modo_elevacao": self.modo_elevacao, "elev_esforcos": lambda: self.modo_diagrama("esforcos"),
+                 "elev_tensoes": lambda: self.modo_diagrama("tensoes"),
+                 "elev_perdas": lambda: self.modo_diagrama("perdas"),
                  "detalhar_rpu": self.detalhar_outra_rpu, "recalcular_perfil": self.recalcular_perfil,
                  "dados_secao": self.dados_secao,
                  "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
@@ -844,8 +846,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
 
     def _marcar_modo(self) -> None:
         elev = self.pilha.currentWidget() is self.elevacao
+        modo = self.elevacao.modo
         for chave, ligado in (("modo_planta", not elev), ("elev_planta", not elev), ("modo_elevacao", elev),
-                              ("elev_esforcos", elev)):
+                              ("elev_esforcos", elev and modo == "esforcos"),
+                              ("elev_tensoes", elev and modo == "tensoes"),
+                              ("elev_perdas", elev and modo == "perdas")):
             self.botoes[chave].setCheckable(True)
             self.botoes[chave].setChecked(ligado)
 
@@ -871,6 +876,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.rodape.setText("Detalhar outra RPU: clique na RPU (Esc cancela).")
         self.area.atualizar()
 
+    def criterios_protensao(self) -> dict:
+        """Os critérios «lajes_prot_*» da Central (escritório, edifício ou pavimento), com os padrões do TQS
+        (pedido do Eng. Rodrigo, 06/12/2026: «deixe esses critérios configuráveis»)."""
+        from estructo import criterios as cr
+        crit = getattr(self.projeto, "criterios", ()) or ()
+        chaves = ("compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "mu", "k", "acomodacao", "ep",
+                  "inflexao", "momento_positivo", "momento_negativo", "espacamento_max_h", "espacamento_min",
+                  "wk_lim", "eta_b")
+        return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
+                                    edificio=getattr(self.edificio, "id", None),
+                                    pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
+
     def elevacao_da(self, rpu):
         """(envoltória com todas as combinações, elevação) da RPU, pela grelha resolvida do pavimento; o número de
         cabos sai das combinações quase permanentes."""
@@ -882,8 +899,16 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         env = er.envoltoria_da_rpu(g, self.pavimento, rpu, finalidade=None)
         qp = [c.nome for c in g.combinacoes if c.finalidade == "quase permanente"]
         env_qp = env.subconjunto(qp) if qp else env
-        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env)
+        c = self.criterios_protensao()
+        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env, inflexao=float(c["inflexao"]),
+                              positivo=c["momento_positivo"], negativo=c["momento_negativo"],
+                              espacamento_max_h=float(c["espacamento_max_h"]),
+                              espacamento_min=float(c["espacamento_min"]) / 100.0)
         ev.apoios = el.apoios_na_rpu(self.edificio, self.pavimento, rpu)
+        self.elevacao.criterios = self.criterios_protensao()
+        fin = {c.nome: c.finalidade for c in g.combinacoes}
+        self.elevacao.finalidades = [fin.get(n, "") for n in env.combinacoes]
+        self.elevacao.fck = float(self.edificio.fck_do_pavimento(self.pavimento))
         return env, ev
 
     def mostrar_elevacao(self, rpu) -> bool:
@@ -904,16 +929,48 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.pilha.setCurrentWidget(self.elevacao)
         self.faixa.setCurrentIndex(2)
         self._marcar_modo()
-        self.mensagens.clear()
-        for aviso in ev.avisos:
-            self.mensagens.addItem(f"*** Aviso: {aviso}")
+        self._avisos_elevacao()
         self.rodape.setText(f"Elevação de {rpu.nome}: {ev.n_adotado} cabo(s), perfil parabólico pelos pontos notáveis "
                             "(hipóteses D-1153). Planta volta ao lançamento.")
+        return True
+
+    def _avisos_elevacao(self) -> None:
+        """Avisos do pré-dimensionamento e, no modo Tensões, o dos limites (como o «AVISO: -Limite(s) de Tensões
+        Excedido.» do EAGLPRO)."""
+        self.mensagens.clear()
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        for aviso in ev.avisos:
+            self.mensagens.addItem(f"*** Aviso: {aviso}")
+        if self.elevacao.modo == "perdas":
+            self.mensagens.addItem("Modo de visualização: Perdas…")
+            pr = self.elevacao.perdas()
+            if pr.perda_imediata > self.elevacao.rpu.perda_estimada + 1e-9:
+                self.mensagens.addItem(
+                    f"*** Aviso: perdas imediatas ({100 * pr.perda_imediata:.1f} %) maiores que a perda estimada da RPU "
+                    f"({100 * self.elevacao.rpu.perda_estimada:.0f} %): revise a perda estimada".replace(".", ","))
+        if self.elevacao.modo == "tensoes":
+            self.mensagens.addItem("Modo de visualização: Tensões…")
+            if self.elevacao.excedidos():
+                self.mensagens.addItem(f"*** Aviso: limite(s) de tensões excedido(s) na combinação "
+                                       f"{self.elevacao.rotulo_combinacao()}.")
+
+    def modo_diagrama(self, modo: str) -> bool:
+        """Visualizar › Esforços ou Tensões do modo Elevação (LP.3b): abre a elevação se preciso e troca o diagrama."""
+        self.elevacao.modo = modo
+        if self.pilha.currentWidget() is not self.elevacao or self.elevacao.ev is None:
+            if not self.modo_elevacao():
+                return False
+        self._marcar_modo()
+        self._avisos_elevacao()
+        self.elevacao.update()
         return True
 
     def escolher_combinacao(self, i: int) -> None:
         if i >= 0 and self.elevacao.env is not None:
             self.elevacao.combinacao = i
+            self._avisos_elevacao()
             self.elevacao.update()
 
     def dados_secao(self) -> None:

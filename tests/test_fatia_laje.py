@@ -191,7 +191,7 @@ def test_plantas_positiva_e_negativa_com_seta_aberta():
         ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
         esperado = {i + 1: p.quantidade for i, p in enumerate(arm.da_face(face))}
         assert {m: sum(f.faixa[3] for f in ferros if f.marca == m) for m in esperado} == esperado
-        for f in ferros:
+        for f in (f for f in ferros if f.faixa_desenhada):      # canto (L.7c5) não desenha a faixa
             rep = fd.representacao(f, 50, fd.FORMATO_LAJE)
             assert len([p for p in rep.faixa if p.tipo == "Linha"]) == 5        # linha + 2 traços em cada ponta
             larg = round(math.dist(f.faixa[0], f.faixa[1]) * 100)

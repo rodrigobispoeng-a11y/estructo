@@ -2,8 +2,8 @@
 9501, D-1060). Só leitura do modelo e das plantas de armadura; o oráculo é a geometria da fôrma do edifício-exemplo.
 
 Edifício-exemplo com as plantas de lajes geradas por `laje_desenho.documentos` (Térreo, Tipo, Cobertura e
-Reservatório). No Tipo, L2 (Md não cabe em h = 12 cm), L5, L6 e L7 ficam fora das plantas; o resto é maciça (e uma
-nervurada no Tipo).
+Reservatório). No Tipo, L2 (Md não cabe em h = 12 cm), L5 e L7 ficam fora das plantas; o resto é maciça (e uma
+nervurada no Tipo). L6 (com furo) entra nas plantas desde a L.7c4 (furo na maciça, D-508).
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def test_sem_plantas_nada_e_verificavel():
 def test_exemplo(projeto):
     itens = _itens(projeto)
     oc = itens["FR-LAJ-01"].ocorrencias
-    assert sorted(o.elemento for o in oc) == ["L2 (Tipo)", "L5 (Tipo)", "L6 (Tipo)", "L7 (Tipo)"]
+    assert sorted(o.elemento for o in oc) == ["L2 (Tipo)", "L5 (Tipo)", "L7 (Tipo)"]   # L6: furo armado (L.7c4)
     assert all(o.mensagem == "laje sem armadura positiva e negativa na planta do pavimento" for o in oc)
     for c in ("FR-LAJ-02", "FR-LAJ-03", "FR-LAJ-04"):
         assert itens[c].situacao == cf.OK, (c, itens[c].ocorrencias)

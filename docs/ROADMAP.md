@@ -2611,8 +2611,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     ao Eng. Rodrigo); ø5 das pranchas de vigas ~1 kg abaixo (consequência da D-1010)
   - [ ] T.10f Fôrma: feitos (06/12) blocos fora da camada SAPATAS, fôrmas DWG com prefixo (Ronaldo FOR0003/6/7),
     encontro em T pela altura do trecho (Yara V149 × V119), bloco «0003» = B20/B21/B25/B26 pelo número, lajes com
-    borda «ENG» (ático da Yara), positiva do TQS na laje treliçada, 2ª dobra no negativo de laje. Falta: faces nos
-    cantos com pilar que morre (ático da Yara), mudança de seção da V102, cotas, planta da Yara na A0 a 1:50
+    borda «ENG» (ático da Yara), positiva do TQS na laje treliçada, 2ª dobra no negativo de laje; «EXC» do trecho no
+    LDF, degrau de altura no meio da viga (V102, V126, V109), «BURACO» do LDF como furo na laje, cotas no degrau e em
+    face fora de esquadro, tabela de consumo embaixo da planta quando ao lado não cabe (Yara na A0 a 1:50). Yara 57 →
+    14 diferenças. Falta: V118 e VPROT102 da cobertura da Yara, sobras de milímetros (V31/V131, V40), Rangel 02-SUPERIOR
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo

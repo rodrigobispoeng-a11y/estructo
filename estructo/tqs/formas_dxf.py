@@ -39,6 +39,7 @@ DISTANCIA_DESNIVEL_LAJE = 1.50    # m: o desnível («-17») abaixo do nome da l
 DISTANCIA_ESPESSURA_LAJE = 0.50   # m: «h=14» logo abaixo do nome da laje (20 cm no FOR0014)
 TOLERANCIA_TEXTO_COTA = 0.0005  # m: o valor da cota escrito com uma casa em cm
 TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direção da cota
+TOLERANCIA_PARALELO_COTA = 0.02  # T.10f: até ~1,1°, a face fora de esquadro também é ponto de cota (na posição dele)
 SENO_MAXIMO_COBERTURA = 0.02    # T.4g: linha que cobre outra (o desvio de posição é conferido a `tol` no trecho comum)
 CAMADAS_LINHAS = ("VIGAS", "237", "BURACO")   # faces das vigas, bordas livres e furos (FOR0014 do CalcPunc)
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
@@ -695,17 +696,29 @@ def _linhas_de_referencia(edificio, pav, figs) -> list[tuple[str, Segmento]]:
     return linhas
 
 
-def _coordenadas(linhas, d: Ponto) -> list[tuple[float, float, float, str]]:
-    """As linhas perpendiculares à direção `d`: (coordenada ao longo de `d`, faixa lateral mín., máx., rótulo)."""
+def _coordenadas(linhas, d: Ponto) -> list[tuple]:
+    """As linhas perpendiculares à direção `d`: (coordenada ao longo de `d`, faixa lateral mín., máx., rótulo, e a
+    reta: coordenada e posição lateral nas duas pontas). T.10f (Yara 02-COBERTURA, V147 fora de esquadro 3 mm em
+    2,44 m, igual no TQS e no Estructo): a face quase perpendicular (seno até `TOLERANCIA_PARALELO_COTA`) também vale, e
+    a coordenada dela é tomada na posição lateral do ponto medido (`_referencia`), não numa ponta."""
     n = (-d[1], d[0])
     saida = []
     for rotulo, (a, b) in linhas:
         comp = math.dist(a, b)
-        if comp > 1e-9 and abs(((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1]) / comp) > TOLERANCIA_PARALELO:
+        if comp > 1e-9 and abs(((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1]) / comp) > TOLERANCIA_PARALELO_COTA:
             continue
         la, lb = a[0] * n[0] + a[1] * n[1], b[0] * n[0] + b[1] * n[1]
-        saida.append((a[0] * d[0] + a[1] * d[1], min(la, lb), max(la, lb), rotulo))
+        ca, cb = a[0] * d[0] + a[1] * d[1], b[0] * d[0] + b[1] * d[1]
+        saida.append((ca, min(la, lb), max(la, lb), rotulo, ca, cb, la, lb))
     return saida
+
+
+def _coordenada_em(x, lat: float) -> float:
+    """A coordenada da linha `x` (de `_coordenadas`) na posição lateral `lat` (a linha fora de esquadro)."""
+    if len(x) < 8 or abs(x[7] - x[6]) < 1e-12:
+        return x[0]
+    f = min(1.0, max(0.0, (lat - x[6]) / (x[7] - x[6])))
+    return x[4] + (x[5] - x[4]) * f
 
 
 def _referencia(p: Ponto, d: Ponto, coords, tol: float):
@@ -718,11 +731,11 @@ def _referencia(p: Ponto, d: Ponto, coords, tol: float):
     if not coords:
         return False, None, ""
     passando = [x for x in coords if x[1] - tol <= lat <= x[2] + tol]
-    perto = [x for x in passando if abs(x[0] - c) <= tol]
+    perto = [x for x in passando if abs(_coordenada_em(x, lat) - c) <= tol]
     if perto:
-        return True, perto[0][0], perto[0][3]
-    melhor = min(passando or coords, key=lambda x: (abs(x[0] - c), x[3]))
-    return False, melhor[0], melhor[3]
+        return True, _coordenada_em(perto[0], lat), perto[0][3]
+    melhor = min(passando or coords, key=lambda x: (abs(_coordenada_em(x, lat) - c), x[3]))
+    return False, _coordenada_em(melhor, lat), melhor[3]
 
 
 def _linhas_do_tqs(formas: FormasTQS) -> list[tuple[str, Segmento]]:

@@ -440,3 +440,17 @@ def test_bloco_fora_da_camada_sapatas_nao_se_confere(tmp_path):
     d.saveas(tmp_path / "FOR0001.DXF")
     msgs = _mensagens(fd.conferir(e, pav.id, fd.ler_formas(tmp_path / "FOR0001.DXF")))
     assert not any("B7" in x for x in msgs), msgs
+
+
+def test_ponto_de_cota_em_face_fora_de_esquadro():
+    """T.10f (Yara 02-COBERTURA, V147: face de (35,062; 6,062) a (35,059; 3,623), 3 mm em 2,44 m, igual no TQS): a cota
+    horizontal que nasce no canto de baixo (35,06; 3,62) cai nessa face. Antes a face saía da conta (seno 0,0012 >
+    0,001) e, com ela, a coordenada vinha da ponta de cima (35,062, 2 mm fora). Oráculo: a coordenada da face na
+    altura do ponto, y = 3,623 → x = 35,059."""
+    from estructo.tqs import formas_dxf as fd
+    linhas = [("viga V147", ((35.062, 6.062), (35.059, 3.623)))]
+    coords = fd._coordenadas(linhas, (1.0, 0.0))
+    achou, c, rot = fd._referencia((35.0593, 3.623), (1.0, 0.0), coords, 0.001)
+    assert achou and rot == "viga V147" and c == pytest.approx(35.059, abs=1e-6)
+    # uma linha inclinada de verdade (5°) continua fora
+    assert fd._coordenadas([("x", ((0.0, 0.0), (0.0875, 1.0)))], (1.0, 0.0)) == []

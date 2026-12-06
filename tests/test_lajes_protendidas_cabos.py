@@ -94,6 +94,27 @@ def test_inverter_e_inserir_ancoragem():
     assert pl.ancoragem_na_ponta(c, "fim", "Passiva") == {"ancoragem_fim": "Passiva", "alongamento_fim": 0.0}
 
 
+def test_cabos_seguem_a_seta_da_rpu_salvo_os_invertidos():
+    """Regra do Eng. Rodrigo (06/12/2026): a ponta ativa do cabo fica do lado da seta da RPU, a não ser quando o
+    «Inverter ancoragens» foi usado. RPU «Ativa à direita» com 3 cabos; o 2º foi invertido; a RPU passa a «Ativa à
+    esquerda»: o 1º e o 3º passam a ativa no início (alongamento total 127,7 mm vai junto), o 2º fica como está."""
+    import dataclasses
+    r = _rpu()
+    cabos = pl.cabos_da_rpu(r, 3, 0.0, {"fim": 127.7})
+    cabos[1] = dataclasses.replace(cabos[1], **pl.ancoragens_invertidas(cabos[1]))
+    nova = dataclasses.replace(r, ancoragem="Ativa à esquerda")
+    mud = dict(pl.cabos_seguindo_a_ancoragem(nova, "Ativa à direita", cabos))
+    assert set(mud) == {cabos[0].id, cabos[2].id}
+    assert mud[cabos[0].id] == {"ancoragem_inicio": "Ativa", "ancoragem_fim": "Passiva",
+                                "alongamento_inicio": 127.7, "alongamento_fim": 0.0}
+    # com os alongamentos da elevação, puxado dos dois lados: (60, 61) mm
+    dupla = dict(pl.cabos_seguindo_a_ancoragem(dataclasses.replace(r, ancoragem="Duplamente ativa"),
+                                               "Ativa à direita", cabos, {"inicio": 1.0, "fim": 2.0,
+                                                                          "dupla": (60.0, 61.0)}))
+    assert dupla[cabos[2].id]["alongamento_inicio"] == 60.0 and dupla[cabos[2].id]["alongamento_fim"] == 61.0
+    assert cabos[1].id not in dupla
+
+
 def test_rpu_sem_numero_no_nome():
     assert pl.numero_da_rpu(_rpu(nome="RPU 12")) == 12 and pl.numero_da_rpu(_rpu(nome="Faixa")) == 0
 
@@ -189,3 +210,18 @@ def test_desenho_do_cabo_como_o_eaglpro():
     assert sorted(round(l[0][0], 3) for l in placas) == [0.0, 20.36]
     cunhas = [l for l in linhas if len(l) == 3 and l[1][0] == pytest.approx(20.59)]
     assert len(cunhas) == 2 and all(l[0][0] == pytest.approx(20.36) for l in cunhas)
+
+
+@pytest.mark.parametrize("nc, cunhas, rotulo", [(1, 1, []), (2, 2, []), (3, 3, []), (4, 4, []), (5, 1, ["5C"]),
+                                                (6, 1, ["6C"])])
+def test_flechas_por_cordoalha_ate_4_e_nc_acima(nc, cunhas, rotulo):
+    """Regra do Eng. Rodrigo (06/12/2026): até 4 cordoalhas, uma flecha (cunha) por cordoalha na ativa; acima de 4,
+    uma flecha só, com «nC» na frente dela (além do vértice da cunha, para fora do cabo)."""
+    c = pl.cabos_da_rpu(_rpu(cordoalhas_por_cabo=nc), 1)[0]         # ativa no fim (x = 20)
+    cunhas_desenho = [l for l in cp.linhas_do_cabo(c) if len(l) == 3]
+    assert len(cunhas_desenho) == cunhas
+    rot = cp.rotulos_do_cabo(c)
+    assert [t for t, _p in rot] == rotulo
+    for _t, p in rot:
+        vertice = 20.0 + cp.PONTA_ATIVA + cp.CONE
+        assert p[0] > vertice and p[1] == pytest.approx(c.pontos[0][1])

@@ -120,6 +120,10 @@ CONE = 0.23                     # m, da placa ao vértice da cunha
 MEIA_BASE_CONE = 0.04           # m
 FOLGA_PLACA = 0.03              # m, a placa passa da cordoalha de fora
 TRACO, VAZIO = 0.20, 0.05       # m, tracejado das cordoalhas abertas (captura 30)
+# Regra do Eng. Rodrigo (06/12/2026): até 4 cordoalhas por cabo, uma flecha (cunha) por cordoalha; acima de 4, uma flecha
+# só, com a indicação «nC» (5C, 6C…), e o feixe não se abre.
+MAX_CORDOALHAS_ABERTAS = 4
+FOLGA_ROTULO = 0.12             # m, do vértice da cunha ao texto «nC», para fora
 
 
 def linhas_do_cabo(cabo) -> list[list[tuple[float, float]]]:
@@ -133,6 +137,8 @@ def linhas_do_cabo(cabo) -> list[list[tuple[float, float]]]:
     k = min(1.0, 0.4 * total / (TRECHO_ABERTO + TRANSICAO))
     aberto, trans = TRECHO_ABERTO * k, TRANSICAO * k
     nc = max(1, int(cabo.cordoalhas))
+    if nc > MAX_CORDOALHAS_ABERTAS:
+        nc = 1                               # uma flecha só, com «nC» (`rotulos_do_cabo`)
     desv = [(i - (nc - 1) / 2.0) * SEPARACAO_CORDOALHAS for i in range(nc)]
 
     def no(ponta: str, s: float, t: float):
@@ -171,6 +177,24 @@ def linhas_do_cabo(cabo) -> list[list[tuple[float, float]]]:
                 linhas.append([no(ponta, s_placa, t - MEIA_BASE_CONE), no(ponta, s_placa - CONE, t),
                                no(ponta, s_placa, t + MEIA_BASE_CONE)])
     return linhas
+
+
+def rotulos_do_cabo(cabo) -> list[tuple[str, tuple[float, float]]]:
+    """Os textos «nC» do cabo com mais de 4 cordoalhas (regra do Eng. Rodrigo, 06/12/2026): um em cada ponta ativa,
+    além do vértice da cunha, no eixo; [] até 4 cordoalhas."""
+    import math
+    nc = int(cabo.cordoalhas)
+    pts = [tuple(p) for p in cabo.pontos]
+    if nc <= MAX_CORDOALHAS_ABERTAS or len(pts) < 2:
+        return []
+    saida = []
+    for ponta, a, b in (("inicio", pts[0], pts[1]), ("fim", pts[-1], pts[-2])):
+        if getattr(cabo, f"ancoragem_{ponta}") != "Ativa":
+            continue
+        n = max(math.dist(a, b), 1e-9)
+        s = -(PONTA_ATIVA + CONE + FOLGA_ROTULO)
+        saida.append((f"{nc}C", (a[0] + s * (b[0] - a[0]) / n, a[1] + s * (b[1] - a[1]) / n)))
+    return saida
 
 
 def _aparar(linha, s0: float, s1: float):

@@ -13,6 +13,7 @@ e Cabos chegam nas fatias LP.3 e LP.5. O dado e a geometria vêm de `estructo.mo
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 
 from PySide6.QtCore import QPointF, QSize, Qt, Signal
@@ -167,6 +168,8 @@ class PlantaProtendidas(VistaDocumento):
                 if c.id in escolhidos:
                     sobre.linhas.append((list(c.pontos), BRILHO, LARGURA_BRILHO_PX))
                 sobre.linhas.extend((linha, COR_CABO) for linha in cp.linhas_do_cabo(c))
+                for texto, ponto in cp.rotulos_do_cabo(c):            # «5C», «6C»… acima de 4 cordoalhas
+                    sobre.textos.append((texto, ponto, 0.0, 1.8, COR_CABO))
                 if numerar:
                     p, q = (c.pontos[0], c.pontos[1]) if c.ancoragem_inicio == "Ativa" or c.ancoragem_fim != "Ativa" \
                         else (c.pontos[-1], c.pontos[-2])
@@ -267,7 +270,8 @@ class PlantaProtendidas(VistaDocumento):
 
     def _rpu(self, sobre, r, selecionada: bool) -> None:
         """RPU como no EAGLPRO: faixa (contorno), linha de referência tracejada, o símbolo da ancoragem em cada ponta
-        (triângulo na ponta passiva, hexágono alongado na ativa; leitura das capturas do TQS, D-1151) e o espaçamento
+        (a seta, triângulo com o vértice na ponta, na ativa; hexágono alongado na passiva: a ponta ativa dos cabos fica
+        do lado da seta, regra do Eng. Rodrigo de 06/12/2026, D-1151) e o espaçamento
         de borda («1/2» ou «1») com linha de chamada junto de cada borda lateral."""
         cor = AZUL
         contorno = pl.contorno(r)
@@ -312,7 +316,7 @@ class PlantaProtendidas(VistaDocumento):
         ux, uy = dx / n, dy / n
         vx, vy = -uy, ux
         h = largura / 4.0
-        if ativa:
+        if not ativa:
             c = min(0.12 * comp, 0.8 * largura)
             q = [(0.0, 0.0), (0.25 * c, h), (0.75 * c, h), (c, 0.0), (0.75 * c, -h), (0.25 * c, -h)]
         else:
@@ -1845,11 +1849,35 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
     def alterar(self, obj) -> None:
         if isinstance(obj, pl.RegiaoProtensaoUniforme):
             d = DialogoDadosRpu(obj, f"Alterar {obj.nome}", parent=self)
-            d.accepted.connect(lambda: self._executar_dif(cm.alterar(self.edificio, obj.id, **d.valores(),
-                                                                       hiperestatico_calculado=False)))
+            d.accepted.connect(lambda: self.alterar_rpu(obj, d.valores()))
             d.open()
         elif isinstance(obj, pl.RegiaoTransferenciaEsforcos):
             self.divisao_rte()
+
+    def alterar_rpu(self, rpu, valores: dict) -> bool:
+        """Grava os dados da RPU e, se a ancoragem mudou, leva junto os cabos dela que seguem a seta (regra do Eng.
+        Rodrigo, 06/12/2026: a ponta ativa fica do lado da seta da RPU, salvo os cabos invertidos), num comando só."""
+        entradas = list(cm.alterar(self.edificio, rpu.id, **valores, hiperestatico_calculado=False).alterados)
+        nova = valores.get("ancoragem", rpu.ancoragem)
+        cabos = [c for c in self.pavimento.cabos_laje if c.rpu_id == rpu.id]
+        if nova != rpu.ancoragem and cabos:
+            antiga = rpu.ancoragem
+            depois = dataclasses.replace(rpu, **valores)
+            al = None
+            g = self.grelha()
+            if g is not None:
+                from estructo.lajes import cabos_planta as cp, detalhar_rpus as dt
+                try:
+                    _env, ev, c = dt.elevacao_completa(g, self.edificio, self.pavimento, depois,
+                                                       self.criterios_protensao(), especiais=False)
+                    al = cp.alongamentos_da_rpu(ev, depois, float(c["mu"]), float(c["k"]), float(c["ep"]))
+                except Exception:          # noqa: BLE001 — sem elevação: o total do cabo vai para a ponta ativa
+                    al = None
+            for ident, campos in pl.cabos_seguindo_a_ancoragem(depois, antiga, cabos, al):
+                entradas.extend(cm.alterar(self.edificio, ident, **campos).alterados)
+        if not entradas:
+            return True
+        return self._executar_dif(cm.Diferenca(f"Alterar {rpu.nome}", self.edificio.id, alterados=tuple(entradas)))
 
     def apagar(self) -> None:
         sel = self.area.selecionada

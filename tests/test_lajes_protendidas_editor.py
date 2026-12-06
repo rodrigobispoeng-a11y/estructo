@@ -763,3 +763,26 @@ def test_alterar_dados_dos_cabos_e_parametros(editor, monkeypatch):
     editor.area.selecionada = r
     editor.apagar()
     assert pav.cabos_laje == [] and b in pav.rpus
+
+
+def test_cabos_seguem_a_seta_da_rpu_no_editor(editor):
+    """Regra do Eng. Rodrigo (06/12/2026): a seta da RPU marca a ponta ativa e os cabos a seguem; trocar a ancoragem
+    da RPU (aqui para «Duplamente ativa») leva os cabos junto (salvo o invertido), num comando só, e com os alongamentos da elevação."""
+    r = _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    pav = editor.pavimento
+    assert all((c.ancoragem_inicio, c.ancoragem_fim) == ("Ativa", "Passiva") for c in pav.cabos_laje)
+    seta = editor.area._simbolo_ancoragem((0.0, 0.0), (1.0, 0.0), 2.0, 20.0, True)
+    assert len(seta) == 4                                            # a seta (triângulo) fica na ponta ativa
+    assert editor.aplicar_aos_cabos("inverter", [(pav.cabos_laje[0], pav.cabos_laje[0].pontos[0])])
+    invertido = pav.cabos_laje[0].id
+    assert editor.alterar_rpu(r, {"ancoragem": "Duplamente ativa"})
+    for c in pav.cabos_laje:
+        esperado = ("Passiva", "Ativa") if c.id == invertido else ("Ativa", "Ativa")
+        assert (c.ancoragem_inicio, c.ancoragem_fim) == esperado
+    outro = next(c for c in pav.cabos_laje if c.id != invertido)
+    assert outro.alongamento_inicio > 0.0 and outro.alongamento_fim > 0.0
+    editor.desfazer()
+    assert next(x for x in pav.rpus if x.id == r.id).ancoragem == "Ativa à esquerda"
+    assert all((c.ancoragem_inicio, c.ancoragem_fim) == ("Passiva", "Ativa") if c.id == invertido
+               else ("Ativa", "Passiva") for c in pav.cabos_laje)

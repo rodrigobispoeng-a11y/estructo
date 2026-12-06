@@ -346,6 +346,41 @@ def comprimento_do_cabo(cabo: CaboLaje) -> float:
     return pg.comprimento(cabo.pontos) if len(cabo.pontos) >= 2 else 0.0
 
 
+def cabos_seguindo_a_ancoragem(rpu: RegiaoProtensaoUniforme, ancoragem_antiga: str, cabos: Sequence[CaboLaje],
+                               alongamentos: dict | None = None) -> list[tuple[str, dict[str, Any]]]:
+    """Regra do Eng. Rodrigo (06/12/2026): a ponta ativa do cabo fica SEMPRE do lado da seta da RPU, a não ser quando o
+    «Inverter ancoragens» foi usado. Quando a ancoragem da RPU muda de `ancoragem_antiga` para `rpu.ancoragem`, os cabos
+    dela que ainda seguem o padrão antigo (`pontas_da_ancoragem`) passam ao novo; os invertidos ou editados ficam como
+    estão. Devolve [(id do cabo, campos)]. Alongamentos (mm): pelos de `alongamentos` (os de `cabos_da_rpu`, da elevação)
+    quando dados; sem eles, o total do cabo vai para a ponta ativa e, puxado dos dois lados, metade em cada (HIPÓTESE
+    D-1232, até o próximo «Gerar todos»)."""
+    saida: list[tuple[str, dict[str, Any]]] = []
+    for c in cabos:
+        if c.rpu_id != rpu.id:
+            continue
+        i = max(int(c.indice) - 1, 0)
+        if (c.ancoragem_inicio, c.ancoragem_fim) != pontas_da_ancoragem(ancoragem_antiga, i):
+            continue                                     # invertido ou editado à mão: fica
+        ini, fim = pontas_da_ancoragem(rpu.ancoragem, i)
+        if (ini, fim) == (c.ancoragem_inicio, c.ancoragem_fim):
+            continue
+        if alongamentos:
+            if ini == fim == "Ativa":
+                a_ini, a_fim = alongamentos.get("dupla", (0.0, 0.0))
+            else:
+                a_ini = float(alongamentos.get("inicio", 0.0)) if ini == "Ativa" else 0.0
+                a_fim = float(alongamentos.get("fim", 0.0)) if fim == "Ativa" else 0.0
+        else:
+            total = float(c.alongamento_inicio) + float(c.alongamento_fim)
+            if ini == fim == "Ativa":
+                a_ini = a_fim = total / 2.0
+            else:
+                a_ini, a_fim = (total, 0.0) if ini == "Ativa" else (0.0, total)
+        saida.append((c.id, {"ancoragem_inicio": ini, "ancoragem_fim": fim,
+                             "alongamento_inicio": round(float(a_ini), 2), "alongamento_fim": round(float(a_fim), 2)}))
+    return saida
+
+
 def ancoragens_invertidas(cabo: CaboLaje) -> dict[str, Any]:
     """Campos do cabo com as pontas trocadas («Inverter ancoragens» do EAGLPRO, captura 34): a ponta ativa vira passiva
     e vice-versa, e o alongamento vai junto com a ponta ativa."""

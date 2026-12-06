@@ -234,3 +234,86 @@ def test_carga_cortada_no_pilar_volta_inteira():
     # valor diferente dos dois lados não junta
     outra = {**_V2, "cargas": [_V2["cargas"][0], {**_V2["cargas"][1], "valor": 2.0}]}
     assert len(ao._cargas_trecho(outra, {"G"}, apoios=apoios)) == 2
+
+
+# PB.5b (D-1173): furo de viga lido do modelo do TQS (volta.json, `TYPE_FUROVIG`, cm). Oráculos à mão sobre a VC1
+# (0; 0) → (5; 0) m, 20/50: o furo do TQS fica no eixo do centroide (o mesmo centro que a ida mandou), rebaixo do
+# topo da viga ao topo do furo (referência 0 = Topo).
+from estructo.modelo.elementos import FuroViga  # noqa: E402,I001
+from estructo.tqs import volta as vt  # noqa: E402
+
+
+def _com_furo(posicao=1.0):
+    e = origem()
+    cob = e.pavimentos[1]
+    cob.furos_viga.append(FuroViga("F1", viga_id=cob.vigas[0].id, posicao=posicao, largura=0.20, altura=0.15,
+                                   referencia="Topo", distancia=0.10))
+    return e
+
+
+def _volta_furos(tmp_path, e, furos):
+    base = ida.pacote(e)
+    montado, _ = importar(ler_pasta(pasta_montada(tmp_path)), 30.0)
+    avisos = []
+    vt._furos_viga(montado, furos, avisos)
+    return base, ao.planejar(e, base, ida.pacote(montado), montado), avisos
+
+
+def _furo_tqs(e, dx=0.0, **kw):
+    (f,) = ida.pacote(e)["plantas"][1]["furos_viga"]
+    return {"planta": "Cobertura", "x": f["centro"][0] + dx, "y": f["centro"][1], "largura": 20.0, "altura": 15.0,
+            "rebaixo": 10.0, "formato": 0, "referencia": 0, **kw}
+
+
+def test_volta_json_poe_o_furo_na_viga_pelo_ponto(tmp_path):
+    e = _com_furo()
+    montado, _ = importar(ler_pasta(pasta_montada(tmp_path)), 30.0)
+    avisos = []
+    vt._furos_viga(montado, [_furo_tqs(e), _furo_tqs(e, dx=200.0, formato=1, largura=10.0, referencia=1,
+                                                      rebaixo=0.0)], avisos)
+    cob = montado.pavimentos[1]
+    f1, f2 = cob.furos_viga
+    assert avisos == [] and montado.furos_viga_do_tqs
+    assert (f1.viga_id, f1.posicao, f1.largura, f1.altura, f1.referencia, f1.distancia) == (
+        cob.vigas[0].id, pytest.approx(1.0), pytest.approx(0.20), pytest.approx(0.15), "Topo", pytest.approx(0.10))
+    assert (f2.formato, f2.posicao, f2.largura, f2.altura, f2.referencia) == (
+        "Circular", pytest.approx(3.0), pytest.approx(0.10), pytest.approx(0.10), "Eixo")
+    avisos = []
+    vt._furos_viga(montado, [{**_furo_tqs(e), "y": 300.0}], avisos)
+    assert avisos and "fora das vigas" in avisos[0]
+
+
+def test_furo_que_volta_igual_nao_muda_nada(tmp_path):
+    e = _com_furo()
+    _b, plano, _ = _volta_furos(tmp_path, e, [_furo_tqs(e)])
+    assert plano.diferenca.vazia, plano.linhas
+
+
+def test_furo_movido_no_tqs_vai_ao_original_com_a_referencia_dele(tmp_path):
+    """Furo do Estructo pela Base a 0,25 m (h 0,50, altura 0,15: topo a 0,10). No TQS andou 15 cm e desceu para
+    rebaixo 20: posição 1,15 m e, pela Base, 0,50 − 0,20 − 0,15 = 0,15 m."""
+    e = _com_furo()
+    f = e.pavimentos[1].furos_viga[0]
+    f.referencia, f.distancia = "Base", 0.25
+    _b, plano, _ = _volta_furos(tmp_path, e, [_furo_tqs(e, dx=15.0, rebaixo=20.0)])
+    assert plano.conflitos == 0
+    _executar(e, plano.diferenca)
+    f = e.pavimentos[1].furos_viga[0]
+    assert (f.posicao, f.referencia, f.distancia) == (pytest.approx(1.15), "Base", pytest.approx(0.15))
+
+
+def test_furo_novo_no_tqs_e_criado_e_o_que_nao_volta_fica(tmp_path):
+    e = _com_furo()
+    _b, plano, _ = _volta_furos(tmp_path, e, [_furo_tqs(e, dx=250.0)])
+    _executar(e, plano.diferenca)
+    nomes = sorted((f.nome, round(f.posicao, 3)) for f in e.pavimentos[1].furos_viga)
+    assert nomes == [("F1", 1.0), ("F2", 3.5)]
+    assert any(r == "Fica" and "F1" in t and "não veio do TQS" in t for r, t in plano.linhas)
+
+
+def test_sem_leitura_dos_furos_o_furo_do_estructo_fica_sem_aviso(tmp_path):
+    e = _com_furo()
+    base = ida.pacote(e)
+    montado, _ = importar(ler_pasta(pasta_montada(tmp_path)), 30.0)
+    plano = ao.planejar(e, base, ida.pacote(montado), montado)
+    assert plano.diferenca.vazia and not any("furo" in t for _r, t in plano.linhas)

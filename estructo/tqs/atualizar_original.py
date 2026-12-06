@@ -248,6 +248,17 @@ def _cargas_trecho(v: dict, casos, inverter: bool = False, apoios=()) -> list[tu
     return saida
 
 
+def _furos_iguais(a: dict, b: dict) -> bool:
+    """Mesmo furo de viga: centro em planta, medidas e profundidade a partir do topo (cm), formato."""
+    return (a["formato"] == b["formato"] and math.dist(a["centro"], b["centro"]) <= TOL_CM
+            and all(_num(a[k], b[k]) for k in ("largura", "altura", "topo")))
+
+
+def _furo_txt(f: dict) -> str:
+    med = f"Ø{_n(f['largura'])}" if f["formato"] == "Circular" else f"{_n(f['largura'])}×{_n(f['altura'])}"
+    return f"{med} a {_n(f['topo'])} do topo em ({_n(f['centro'][0])}; {_n(f['centro'][1])})"
+
+
 def _cargas_trecho_iguais(a, b) -> bool:
     return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) <= TOL_CARGA and _num(x[2], y[2])
                                     and _num(x[3], y[3]) for x, y in zip(a, b))
@@ -295,6 +306,8 @@ class _Plano:
         self.linhas: list[tuple[str, str]] = []
         self.conflitos = 0
         self.pav_por_nome = {ci._chave(p.nome): p for p in original.pavimentos}
+        # PB.5b: os furos de viga só vêm pelo volta.json (o LDF não os traz); sem a leitura, os do Estructo ficam
+        self.furos_lidos = bool(getattr(montado, "furos_viga_do_tqs", False))
         self.casos_por_nome = {c.nome: c.id for c in getattr(original, "casos_carga", ()) or ()}
         # casos com alguma carga na volta: G e Q sempre (o LDF traz os casos 3 e 4); os do usuário só se a leitura do
         # TQS trouxe carga deles em algum elemento (rodada PB.4, 06/12/2026: a carga «Paredes» do caso EST5, que o
@@ -501,6 +514,8 @@ class _Plano:
             self._vigas(pb, pt, pa)
             self._lajes(pb, pt, pa)
             self._aberturas(pb, pt, pa)
+            if self.furos_lidos:
+                self._furos_viga(pb, pt, pa)
             self._fundacoes(pb, pt, pa)
 
     def _vigas(self, pb: dict, pt: dict, pa: dict) -> None:
@@ -677,6 +692,78 @@ class _Plano:
             ja = len([e for e in self.criados if e.tipo == "Abertura" and e.pavimento_id == pav.id])
             self.criados.append(cmd.Entrada(novo.id, "Abertura", pav.id, len(pav.aberturas) + ja, novo))
             self.linhas.append(("Cria", f"{pa['nome']}, abertura {novo.nome} na {laje.nome}: nova no TQS"))
+
+    def _furos_viga(self, pb: dict, pt: dict, pa: dict) -> None:
+        """PB.5b (D-1173): furos de viga lidos do modelo do TQS (`volta.json`). Pareados pelo centro em planta (a até a
+        maior largura dos dois); mudança de posição, medidas ou profundidade vai ao original pela fusão de três vias,
+        com a referência do furo do Estructo mantida; furo novo no TQS entra na viga do original que passa pelo ponto;
+        furo que não voltou fica (sem perda: a montagem pode não ter criado o furo, ex.: no cruzamento de vigas)."""
+        from estructo.tqs import volta as vt
+        livres = list(pt.get("furos_viga", []))
+        atual = {f["id"]: f for f in pa.get("furos_viga", [])}
+        pav = next(p for p in self.e.pavimentos if p.id == pa["id"])
+        for b in pb.get("furos_viga", []):
+            perto = [t for t in livres if math.dist(b["centro"], t["centro"]) <= max(b["largura"], t["largura"])]
+            a = atual.get(b.get("id"))
+            if not perto:
+                if a is not None:
+                    self.linhas.append(("Fica", f"{pa['nome']}, furo {a['nome']} da viga {a['viga']}: não veio do TQS; "
+                                                "confira e apague à mão se ele saiu"))
+                continue
+            t = min(perto, key=lambda x: math.dist(b["centro"], x["centro"]))
+            livres.remove(t)
+            if a is None:
+                continue
+            onde = f"{pa['nome']}, furo {a['nome']} da viga {a['viga']}"
+            acao = _decide(b, t, a, _furos_iguais)
+            if acao == "conflito":
+                self._conflito(onde, "furo", _furo_txt(a), _furo_txt(t))
+            elif acao == "tqs":
+                obj = self._depois(a["id"])
+                viga = next((v for v in pav.vigas if v.id == obj.viga_id), None)
+                ach = vt._na_viga(self.alterados[viga.id].depois if viga is not None and viga.id in self.alterados
+                                  else viga, (t["centro"][0] / CM, t["centro"][1] / CM)) if viga is not None else None
+                if ach is None:
+                    self.linhas.append(("Fica", f"{onde}: o furo do TQS saiu da viga do Estructo; altere à mão"))
+                    continue
+                self._furo_do_tqs(obj, t, ach[1])
+                self._muda(onde, "furo", _furo_txt(a), _furo_txt(t))
+        for t in livres:
+            ponto = (t["centro"][0] / CM, t["centro"][1] / CM)
+            achados = [(r[0], r[1], v) for v in pav.vigas if (r := vt._na_viga(v, ponto)) is not None
+                       and r[0] <= v.b / 2 + vt.TOL_FURO_CM / CM]
+            if not achados:
+                self.linhas.append(("Fica", f"{pa['nome']}: furo de viga novo no TQS em ({_n(t['centro'][0])}; "
+                                            f"{_n(t['centro'][1])}) fora das vigas do Estructo; lance à mão"))
+                continue
+            _d, pos, viga = min(achados, key=lambda r: r[0])
+            nomes = {f.nome for f in pav.furos_viga} | {e.objeto.nome for e in self.criados
+                                                        if e.tipo == "FuroViga" and e.pavimento_id == pav.id}
+            k = 1
+            while f"F{k}" in nomes:
+                k += 1
+            novo = cmd.el.FuroViga(f"F{k}", viga_id=viga.id, referencia="Topo")
+            self._furo_do_tqs(novo, t, pos)
+            ja = len([e for e in self.criados if e.tipo == "FuroViga" and e.pavimento_id == pav.id])
+            self.criados.append(cmd.Entrada(novo.id, "FuroViga", pav.id, len(pav.furos_viga) + ja, novo))
+            self.linhas.append(("Cria", f"{pa['nome']}, furo {novo.nome} na viga {viga.nome}: novo no TQS "
+                                        f"({_furo_txt(t)})"))
+
+    @staticmethod
+    def _furo_do_tqs(obj, t: dict, posicao_m: float) -> None:
+        """Medidas do furo do TQS (cm) no `FuroViga` (m), com a referência dele: a distância sai da profundidade a
+        partir do topo do TQS e do h da viga no ponto (`FuroViga.profundidade_topo` ao contrário)."""
+        obj.posicao = round(posicao_m, 6)
+        obj.formato = t["formato"]
+        obj.largura = round(t["largura"] / CM, 6)
+        obj.altura = round(t["altura"] / CM, 6)
+        topo, h, alt = t["topo"] / CM, t["h_viga"] / CM, obj.altura_efetiva()
+        if obj.referencia == "Base":
+            obj.distancia = round(h - topo - alt, 6)
+        elif obj.referencia == "Eixo":
+            obj.distancia = round(h / 2 - topo - alt / 2, 6)
+        else:
+            obj.distancia = round(topo, 6)
 
     def _eixo(self, onde: str, ident: str, pontos_tqs: list, linha: bool = True) -> None:
         """Eixo do TQS (centroide, cm) → linha lançada do Estructo (m), com o alinhamento e a excentricidade dela."""

@@ -391,7 +391,7 @@ class AreaGrafica(QWidget):
                     m = m + np.where(r.mpinf_hip > 0, r.par.gama_p_hip_desf, r.par.gama_p_hip_fav) * r.mpinf_hip
             else:
                 psi = (r.par.psi2, r.par.psi1, 1.0)[min(self.caso, 2)]
-                m = e["mg"] + psi * (e["mq_max"] + e["mq_min"])
+                m = e.get("mg_els", e["mg"]) + psi * (e.get("mqe_max", e["mq_max"]) + e.get("mqe_min", e["mq_min"]))
                 v = e["vg"] + psi * e["vq"]
                 if self.iso:
                     m = m + r.mpinf_iso
@@ -1277,8 +1277,10 @@ def tabelas_flexao(r: vpro.ResultadoVPro) -> list:
     inf, sup, ato = [], [], []
     for s in r.secoes:
         base = [_n(s["x"], 1), _n(sec.bw, 1), _n(d, 1), _n(bf, 1), _n(hf, 1)]
-        inf.append(base + [_n(s["Msd_max"] / TF), _n(s["As_inf"], 3), "0,000", _n(s["xLN"], 1), _n(s["MRd"] / TF)])
-        sup.append(base + [_n(s["Msd_min"] / TF), _n(s["As_sup"], 3), "0,000", _n(s["xLN"], 1), _n(s["MRd"] / TF)])
+        inf.append(base + [_n(s["Msd_inf"] / TF), _n(s["As_inf"], 3), "0,000", _n(s["xLN_inf"], 1),
+                           _n(s["MRd_inf"] / TF)])
+        sup.append(base + [_n(s["Msd_sup"] / TF), _n(s["As_sup"], 3), "0,000", _n(s["xLN_sup"], 1),
+                           _n(s["MRd_sup"] / TF)])
         a = s["ATO"]
         ato.append([_n(s["x"], 1), _n(a["gP0"] / TF), _n(a["gMp0"] / TF), "0,00", _n(a["Ms"] / TF), _n(a["sigma_i"]),
                     _n(a["sigma_s"]), _n(a["Rtd"] / TF), _n(a["As_inf"], 3), _n(a["As_sup"], 3)])

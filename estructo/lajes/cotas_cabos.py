@@ -113,22 +113,48 @@ def cotas_do_perfil(cabos: Sequence, passo: float = PASSO_COTAS, ponta: float = 
     return saida
 
 
+def _reta_perpendicular(cabo, s: float, cabos: Sequence, margem: float):
+    """(ponto, normal, (ra, rb)): a reta perpendicular ao cabo na abscissa `s`, que atravessa o feixe todo da RPU do
+    cabo e passa `margem` (m) dos cabos da borda; `ra` do lado de −normal, `rb` do de +normal."""
+    p = ec.ponto_em(cabo.pontos, s)
+    a = math.radians(angulo_em(cabo.pontos, s))
+    nx, ny = -math.sin(a), math.cos(a)
+    feixe = [c for c in cabos if cabo.rpu_id and c.rpu_id == cabo.rpu_id and len(c.pontos) >= 2]
+    ts = [0.0]
+    for c in feixe:
+        q = ec.ponto_em(c.pontos, ec.abscissa(c.pontos, p)[0])
+        ts.append((q[0] - p[0]) * nx + (q[1] - p[1]) * ny)
+    t0, t1 = min(ts) - margem, max(ts) + margem
+    return p, (nx, ny), ((p[0] + nx * t0, p[1] + ny * t0), (p[0] + nx * t1, p[1] + ny * t1))
+
+
 def reta_da_cota(cota: CotaAltura, cabos: Sequence, margem: float) -> tuple[tuple[float, float], tuple[float, float]]:
     """A reta perpendicular ao cabo no ponto da elevação (pedido do Eng. Rodrigo, 06/12/2026: «retas pontilhadas
     perpendiculares aos cabos, nos pontos de cotagem»): atravessa o feixe todo da RPU do cabo (a elevação vale para os
     cabos do feixe) e passa `margem` (m) do cabo de cada borda."""
-    a = math.radians(cota.angulo)
-    nx, ny = -math.sin(a), math.cos(a)
     cabo = next((c for c in cabos if c.id == cota.cabo_id), None)
-    feixe = [c for c in cabos if cabo is not None and c.rpu_id and c.rpu_id == cabo.rpu_id and len(c.pontos) >= 2]
-    ts = [0.0]
-    for c in feixe:
-        s_ = ec.abscissa(c.pontos, cota.ponto)[0]
-        q = ec.ponto_em(c.pontos, s_)
-        ts.append((q[0] - cota.ponto[0]) * nx + (q[1] - cota.ponto[1]) * ny)
-    t0, t1 = min(ts) - margem, max(ts) + margem
-    x, y = cota.ponto
-    return (x + nx * t0, y + ny * t0), (x + nx * t1, y + ny * t1)
+    if cabo is None:
+        a = math.radians(cota.angulo)
+        nx, ny = -math.sin(a), math.cos(a)
+        x, y = cota.ponto
+        return (x - nx * margem, y - ny * margem), (x + nx * margem, y + ny * margem)
+    return _reta_perpendicular(cabo, ec.abscissa(cabo.pontos, cota.ponto)[0], cabos, margem)[2]
+
+
+def estacoes(L: float, passo: float = PASSO_COTAS, ponta: float = PONTA_COTAS) -> list[float]:
+    """As abscissas das retas pontilhadas e das cotas em cadeia: as pontas do cabo e os pontos da elevação."""
+    return [0.0, *[s for s in abscissas_das_cotas(L, passo, ponta) if 1e-6 < s < L - 1e-6], L]
+
+
+def retas_pontilhadas(cabos: Sequence, margem: float, passo: float = PASSO_COTAS,
+                      ponta: float = PONTA_COTAS) -> list:
+    """[(ra, rb)] das retas perpendiculares de cada cabo marcado, nas pontas e em cada ponto da elevação."""
+    saida = []
+    for c in cabos_a_cotar(cabos):
+        L = pl.comprimento_do_cabo(c)
+        for s_ in estacoes(L, passo, ponta) if L > 0 else []:
+            saida.append(_reta_perpendicular(c, s_, cabos, margem)[2])
+    return saida
 
 
 def pontilhado(a, b, traco: float, vazio: float) -> list:
@@ -152,26 +178,30 @@ class CotaDistancia:
     a: tuple[float, float]
     b: tuple[float, float]
     distancia: float                   # m
+    lado: tuple[float, float] = (0.0, 1.0)   # normal para fora do feixe (o texto vai desse lado)
 
     @property
     def texto(self) -> str:
         return f"{self.distancia * 100.0:.0f}"
 
 
-def cotas_das_distancias(cabos: Sequence, passo: float = PASSO_COTAS,
-                         ponta: float = PONTA_COTAS) -> list[CotaDistancia]:
-    """As cotas em cadeia ao longo de cada cabo marcado: da ponta à 1ª elevação, entre as elevações e da última à
-    outra ponta (pedido do Eng. Rodrigo, 06/12/2026: «cotas mostrando a distância entre um ponto ao outro»). Distância
-    medida ao longo do cabo; a cota liga os dois pontos em reta (no cabo desviado, a corda do trecho)."""
+def cotas_das_distancias(cabos: Sequence, passo: float = PASSO_COTAS, ponta: float = PONTA_COTAS,
+                         margem: float = 0.0) -> list[CotaDistancia]:
+    """As cotas em cadeia de cada cabo marcado: da ponta à 1ª elevação, entre as elevações e da última à outra ponta
+    (pedido do Eng. Rodrigo, 06/12/2026: «cotas mostrando a distância entre um ponto ao outro»), com a linha de cota
+    na ponta das retas pontilhadas, fora do feixe (06/12/2026: «adicione as cotas nas linhas pontilhadas»): `a`/`b`
+    são as pontas das retas do lado de −normal, a `margem` além do cabo da borda. Distância medida ao longo do cabo."""
     saida = []
     for c in cabos_a_cotar(cabos):
         L = pl.comprimento_do_cabo(c)
         if L <= 0:
             continue
-        marcas = [0.0, *abscissas_das_cotas(L, passo, ponta), L]
-        for s0, s1 in zip(marcas, marcas[1:]):
+        marcas = estacoes(L, passo, ponta)
+        retas = [_reta_perpendicular(c, s_, cabos, margem) for s_ in marcas]
+        for (s0, r0), (s1, r1) in zip(zip(marcas, retas), zip(marcas[1:], retas[1:])):
             if s1 - s0 > 1e-6:
-                saida.append(CotaDistancia(c.id, ec.ponto_em(c.pontos, s0), ec.ponto_em(c.pontos, s1), s1 - s0))
+                nx, ny = r0[1]
+                saida.append(CotaDistancia(c.id, r0[2][0], r1[2][0], s1 - s0, (-nx, -ny)))
     return saida
 
 

@@ -240,9 +240,6 @@ class PlantaProtendidas(VistaDocumento):
         altura = 1.6
         for k in cotas:
             x, y = k.ponto
-            if k.tipo == cc.PERFIL:              # reta pontilhada perpendicular ao feixe, como na prancha
-                ra, rb = cc.reta_da_cota(k, cabos, 3.0 * mm)
-                sobre.linhas.extend((list(t), COR_LINHA_COTAGEM) for t in cc.pontilhado(ra, rb, 0.5 * mm, 1.0 * mm))
             sobre.linhas.append(([(x + r * math.cos(2 * math.pi * i / 12), y + r * math.sin(2 * math.pi * i / 12))
                                   for i in range(13)], COR_LINHA_COTAGEM))
             # texto PERPENDICULAR ao cabo, começando logo depois do ponto (regra do Eng. Rodrigo, 06/12/2026)
@@ -257,16 +254,18 @@ class PlantaProtendidas(VistaDocumento):
             sobre.textos.append((k.texto, (x + ux * u_ + nx * fora, y + uy * u_ + ny * fora), a,
                                  altura,
                                  COR_LINHA_COTAGEM))
-        # cotas em cadeia da distância entre os pontos, sobre o próprio cabo (tiques nos pontos), texto paralelo ao
-        # lado, como na planta de cabos da prancha (estilo de cota dos detalhes, G.19)
+        # retas pontilhadas nas pontas e nos pontos da elevação e, na ponta delas, fora do feixe, a cota em cadeia das
+        # distâncias, como na planta de cabos da prancha (estilo de cota dos detalhes, G.19)
         from estructo.desenho import estilos_cota as est
-        for d in (cc.cotas_das_distancias(cabos, passo, ponta) if self.camadas.get("cotas", True) else []):
-            t = est.em_tracos(d.a, d.b, (0.0, 1.0), d.texto, mm, afastamento=0.0, origem=0.0)
-            for ln in t.linhas[1:]:
+        if self.camadas.get("elevacoes", True) or self.camadas.get("cotas", True):
+            for ra, rb in cc.retas_pontilhadas(cabos, 3.0 * mm, passo, ponta):
+                sobre.linhas.extend((list(t), COR_LINHA_COTAGEM) for t in cc.pontilhado(ra, rb, 0.5 * mm, 1.0 * mm))
+        for d in (cc.cotas_das_distancias(cabos, passo, ponta, 3.0 * mm) if self.camadas.get("cotas", True) else []):
+            t = est.em_tracos(d.a, d.b, d.lado, d.texto, mm, afastamento=0.0, origem=0.0)
+            for ln in t.linhas:
                 sobre.linhas.append((list(ln), COR_LINHA_COTAGEM))
-            g = math.radians(_angulo_legivel(math.degrees(math.atan2(d.b[1] - d.a[1], d.b[0] - d.a[0]))))
-            dist = 1.5 * mm
-            meio = ((d.a[0] + d.b[0]) / 2.0 - math.sin(g) * dist, (d.a[1] + d.b[1]) / 2.0 + math.cos(g) * dist)
+            g = math.radians(t.angulo)
+            meio = (t.insercao[0] + math.cos(g) * t.largura / 2.0, t.insercao[1] + math.sin(g) * t.largura / 2.0)
             sobre.textos.append((d.texto, meio, g, altura, COR_LINHA_COTAGEM))
 
     def interferencias(self, cabos=None) -> list:

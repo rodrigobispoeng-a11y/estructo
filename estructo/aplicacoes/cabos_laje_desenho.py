@@ -267,35 +267,31 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
             base, _w, _h, a = col.colocar(cands)
             objetos.append(ld._texto(N_NUMEROS, str(c.numero), base, NUMERO_MM, math.radians(a)))
 
-    # cotas de altura: ponto no cabo e o texto paralelo a ele
-    # cotas em cadeia da distância entre os pontos da elevação, sobre o próprio cabo (tiques nos pontos, sem chamadas:
-    # o feixe é apertado), texto do lado mais livre (estilo DETALHE, G.19)
+    # retas pontilhadas perpendiculares ao feixe nas pontas e em cada ponto da elevação (06/12/2026) e, na ponta delas,
+    # fora do feixe, a cota em cadeia das distâncias entre os pontos (estilo DETALHE, G.19: tiques nas retas)
     from estructo.desenho import estilos_cota as est
-    for d in cc.cotas_das_distancias(cabos, passo_cotas, ponta_cotas):
-        t = est.em_tracos(d.a, d.b, (0.0, 1.0), d.texto, mm, afastamento=0.0, origem=0.0)
-        for ln in t.linhas[1:]:                       # a linha de cota é o próprio cabo: só os tiques
+    margem = MARGEM_RETA_MM * mm
+    for ra, rb in cc.retas_pontilhadas(cabos, margem, passo_cotas, ponta_cotas):
+        for t1, t2 in cc.pontilhado(ra, rb, TRACO_PONTILHADO_MM * mm, VAZIO_PONTILHADO_MM * mm):
+            objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Polilinha", [t1, t2])))
+        col.segmentos.append((ra, rb))
+    for d in cc.cotas_das_distancias(cabos, passo_cotas, ponta_cotas, margem):
+        t = est.em_tracos(d.a, d.b, d.lado, d.texto, mm, afastamento=0.0, origem=0.0)
+        for ln in t.linhas:
             objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Polilinha", [tuple(p) for p in ln])))
-        meio = ((d.a[0] + d.b[0]) / 2.0, (d.a[1] + d.b[1]) / 2.0)
-        ang = math.degrees(math.atan2(d.b[1] - d.a[1], d.b[0] - d.a[0]))
-        w = largura_do_texto_mm(d.texto, COTA_MM, romans=True) * mm
-        cabe = max(0.0, (math.dist(d.a, d.b) - w) / 2.0 / (w / 2.0 + AFASTA_MM * mm))   # deslizar sem sair do trecho
-        desl = (0.0, *[x for k in (0.5, 1.0, 1.5, 2.0) if k <= cabe for x in (k, -k)])
-        nx_, ny_ = -math.sin(math.radians(ang)), math.cos(math.radians(ang))
-        cands = []
-        for k in (0.0, 2.5, 5.0):                      # perto da ancoragem as cordoalhas abrem: afasta mais
-            for sinal in ((1.0,) if k == 0.0 else (1.0, -1.0)):
-                m_ = (meio[0] + sinal * k * mm * nx_, meio[1] + sinal * k * mm * ny_)
-                cands += _candidatos_ao_longo(m_, ang, d.texto, COTA_MM, mm, deslocamentos=desl)
+            col.segmentos.append(tuple(ln[:2]))
+        # o texto desliza ao longo da linha de cota (sem sair do trecho) se no meio passar um cabo da outra direção
+        g = math.radians(t.angulo)
+        passo_txt = t.largura / 2.0 + AFASTA_MM * mm
+        folga = max(0.0, (d.distancia - t.largura) / 2.0)
+        ks = (0.0, *[x for k in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0) if k * passo_txt <= folga for x in (k, -k)])
+        cands = [((t.insercao[0] + math.cos(g) * k * passo_txt, t.insercao[1] + math.sin(g) * k * passo_txt),
+                  t.largura, t.altura, t.angulo) for k in ks]
         base, _w, _h, a = col.colocar(cands)
-        objetos.append(ld._texto(N_COTAS, d.texto, base, COTA_MM, math.radians(a)))
+        objetos.append(ld._texto(N_COTAS, t.texto, base, COTA_MM, math.radians(a)))
     for cota in cc.todas(cabos, linhas_cot, cruzamentos=cruzamentos, passo=passo_cotas, ponta=ponta_cotas):
         objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Círculo", [tuple(cota.ponto)],
                                                                             raio=RAIO_PONTO_MM * mm)))
-        if cota.tipo == cc.PERFIL:                   # reta pontilhada perpendicular ao feixe no ponto da elevação
-            ra, rb = cc.reta_da_cota(cota, cabos, MARGEM_RETA_MM * mm)
-            for t1, t2 in cc.pontilhado(ra, rb, TRACO_PONTILHADO_MM * mm, VAZIO_PONTILHADO_MM * mm):
-                objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Polilinha", [t1, t2])))
-            col.segmentos.append((ra, rb))
         base, _w, _h, a = col.colocar(_candidatos_perpendiculares(cota.ponto, cota.angulo, cota.texto, COTA_MM, mm))
         objetos.append(ld._texto(N_COTAS, cota.texto, base, COTA_MM, math.radians(a)))
 

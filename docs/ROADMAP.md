@@ -374,6 +374,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     a face e a nervura de fora (faixa de borda da D-1058) vão para a nervura de borda. Feito em 30/11/2026 (D-1079)
   - [x] K.3d5m2 ligar `grelha_nervurada_faixa_borda` por padrão: os 14 testes escritos para as linhas no intereixo
     ficam com o critério 0, sem mudar oráculo. Feito em 30/11/2026 (D-1079)
+  - [ ] K.3d5n Malha da grelha no capitel como o TQS (achado A1 do fechamento do CT-D4, `docs/validacao/casos/CT-D4-FECHAMENTO.md`): malha global de 0,30 recortada pelo capitel, em critério; medir de novo os achados A2 e A5 depois
 - [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
 - [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
   - [x] K.3d6b1 Origem da malha (G5), distância mínima de 5 cm ao contorno e à face paralela de viga e precisão de nós de 2 mm, como critérios (`grelha_origem_x`, `grelha_origem_y`, `grelha_distancia_contorno`, `grelha_precisao_nos`); conferido com a grelha do Tipo do Mod-Padrão no TQS (D-192)
@@ -2447,7 +2448,7 @@ Cabo pelo editor do `protensao/vpro.py`, verificação pelo motor do VigaCalc. D
 implementado no Estructo.
 - [x] LP.1a RPU e RTE no domínio do pavimento (`modelo/protensao_lajes.py`): dados da janela do TQS, contorno,
   espaçamento e posição dos cabos, consistência, comandos (criar, copiar, espelhar, desfazer) e arquivo
-- [ ] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
+- [x] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
   com Dados/Criar/Alterar RPU, Inserir RTE, ângulo, divisão, consistência [tela]
 - [ ] LP.2 Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo]
 - [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]
@@ -2687,7 +2688,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
   - [x] PB.2b Correções da rodada PB.2: viga sem número «V<n>» numerada (FXEXTME), bloco fora da malha no formato 1, vigia das caixas de erro do TQS no lote (D-1116, D-1117)
   - [x] PB.2c Correções da rodada PB.2b: pasta da ida com janelas.py e ler_do_tqs.py, casos EST<k> lidos pelo prefixo (D-1116, D-1117, D-1118)
-  - [ ] PB.2d FXEXTME da Fundação com um só tipo de fundação (só sapatas ou só blocos) para no lote (D-1116)
+  - [x] PB.2d FXEXTME da Fundação parava com pilar marcado para nascer em fundação sem fundação embaixo: montagem troca para vinculado no solo, com aviso (D-1116)
   - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
@@ -3025,7 +3026,7 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   - [x] FR.2a acréscimo no 1º lance sobre sapata (critério `pilares_acrescimo_sapata`, padrão 0, D-1063; barras e ℓe) e
     pilar que morre no fundo do reservatório (critério `pilares_traspasse_reservatorio`, padrão 1,00 m, estribos até o
     nível, D-1069); liga FR-PIL-07 e FR-PIL-08
-  - [ ] FR.2b emenda alternada (pé-direito ≥ 6,5 m, taxa > 8 % ou folga < 5 cm; 40φ + 20 cm)
+  - [x] FR.2b emenda alternada (pé-direito ≥ 6,5 m, taxa > 8 % ou folga < 5 cm; ℓ0 + máx(20 cm; 0,2·ℓ0), D-1160)
   - [ ] FR.2c 2·ℓb em pilar em balanço ou travado numa só direção (FR-PIL-09); arranque em viga alta = mín(40φ;
     altura); bloco > 2 m com parte das barras até o fundo; pilar que morre em bloco de transição (FR-PIL-10)
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)

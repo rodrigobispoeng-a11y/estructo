@@ -177,34 +177,57 @@ def grupos(edificio, pavimento, direcao: str | None = None) -> list[GrupoDeCabos
 
 @dataclass(frozen=True)
 class AncoragemNoCorte:
+    """Um caso de ancoragem da prancha: o feixe de `cordoalhas` placas em pé, lado a lado numa linha (regra do Eng.
+    Rodrigo de 06/12/2026 para as lajes), a `SEPARACAO_PLACAS_CM` entre eixos, na altura do cabo."""
     tipo: str                  # Ativa ou Passiva
     espessura: float           # cm, da laje na ponta
     altura: float              # cm, do eixo do cabo acima do fundo na ponta
-    quantidade: int            # pontas desse tipo com essa laje e essa altura (placas: × cordoalhas)
-    placas: int
+    cordoalhas: int            # placas do feixe (uma por cordoalha)
+    quantidade: int            # pontas de cabo iguais (o «Det. Fretagem» vale para todas)
+    faixa: float = 100.0       # cm, distância entre os cabos vizinhos na RPU (o prisma horizontal do feixe)
+
+    @property
+    def placas(self) -> int:
+        return self.cordoalhas * self.quantidade
+
+
+FAIXA_AVULSO_CM = 100.0        # cabo avulso (sem RPU): 1 m de borda
+# Placas do feixe na borda: a 8 cm entre eixos, a separação das cordoalhas abertas na planta (`cabos_planta`, medida no
+# EAGLPRO, HIPÓTESE D-1232/D-1235): a placa em pé tem 5,6 cm de largura, sobram 2,4 cm entre elas
+SEPARACAO_PLACAS_CM = 8.0
 
 
 def ancoragens_para_corte(edificio, pavimento) -> list[AncoragemNoCorte]:
-    """Um corte por combinação (tipo, espessura, altura do cabo) das pontas dos cabos do pavimento com perfil: ativa
-    antes da passiva, depois pela espessura e pela altura. A intermediária não tem corte (é a caixa no meio do cabo)."""
+    """Um caso por feixe diferente nas pontas dos cabos: tipo, espessura da laje e altura do cabo na ponta e cordoalhas
+    do cabo (1, 2, 3, 4…). Pontas iguais se juntam (`quantidade`); a faixa é a maior distância entre cabos vizinhos da
+    RPU com esse feixe (a largura da RPU ÷ os cabos; avulso: 1 m), a favor da segurança no fendilhamento (o prisma
+    maior dá a tração maior). Ativa antes da passiva, depois pela espessura, pela altura e pelas cordoalhas. A
+    intermediária não tem detalhe (é a caixa no meio do cabo)."""
     rpus = {r.id: r for r in getattr(pavimento, "rpus", []) or []}
-    juntos: dict[tuple, list[int]] = {}
+    por_rpu: dict[str, list] = {}
     for c in getattr(pavimento, "cabos_laje", []) or []:
         if len(c.pontos) < 2 or not c.alturas:
             continue
-        perfil = perfil_do_cabo(c)
-        L = pl.comprimento_do_cabo(c)
-        for tipo, s, h_cabo in ((c.ancoragem_inicio, 0.0, perfil[0][1]), (c.ancoragem_fim, L, perfil[-1][1])):
-            if tipo not in ("Ativa", "Passiva"):
-                continue
-            s_in = min(max(s, 0.05), L - 0.05) if L > 0.1 else L / 2.0
-            h = _espessura_no_ponto(pavimento, rpus.get(c.rpu_id), ec.ponto_em(c.pontos, s_in), s_in)
-            if h is None:
-                continue
-            k = (tipo, round(h, 1), round(h_cabo, 1))
-            juntos.setdefault(k, [0, 0])
-            juntos[k][0] += 1
-            juntos[k][1] += int(c.cordoalhas)
+        por_rpu.setdefault(c.rpu_id or f"avulso:{c.id}", []).append(c)
+    casos: dict[tuple, list] = {}
+    for cabos in por_rpu.values():
+        rpu = rpus.get(cabos[0].rpu_id) if cabos[0].rpu_id else None
+        faixa = round(100.0 * float(rpu.largura) / len(cabos), 1) if rpu is not None else FAIXA_AVULSO_CM
+        for c in cabos:
+            perfil = perfil_do_cabo(c)
+            L = pl.comprimento_do_cabo(c)
+            for ponta in ("inicio", "fim"):
+                tipo = c.ancoragem_inicio if ponta == "inicio" else c.ancoragem_fim
+                if tipo not in ("Ativa", "Passiva"):
+                    continue
+                s_in = min(0.05, L / 2.0) if ponta == "inicio" else max(L - 0.05, L / 2.0)
+                h = _espessura_no_ponto(pavimento, rpu, ec.ponto_em(c.pontos, s_in), s_in)
+                if h is None:
+                    continue
+                a = perfil[0][1] if ponta == "inicio" else perfil[-1][1]
+                q = casos.setdefault((tipo, round(h, 1), round(a, 1), max(1, int(c.cordoalhas))), [0, 0.0])
+                q[0] += 1
+                q[1] = max(q[1], faixa)
     ordem = {"Ativa": 0, "Passiva": 1}
-    return [AncoragemNoCorte(t, h, a, q, n) for (t, h, a), (q, n) in sorted(juntos.items(),
-                                                                          key=lambda kv: (ordem[kv[0][0]], kv[0][1:]))]
+    return [AncoragemNoCorte(t, h, a, n, q, f) for (t, h, a, n), (q, f) in
+            sorted(casos.items(), key=lambda kv: (ordem[kv[0][0]], kv[0][1:]))]

@@ -7,15 +7,16 @@ inventário dos textos está em `privado/dxf-exemplos-tqs-inventario.txt`):
 - um desenho por grupo de cabos iguais (`lajes.elevacao_cabos.grupos`), rotulado «F3 (4X)» (o feixe com o número da
   RPU e a quantidade);
 - a laje sob o cabo (fundo, topo pela espessura de cada trecho, faces nas pontas), os apoios atravessados (vigas e
-  pilares) pendurados no fundo com linha de interrupção e o nome embaixo;
-- o cabo no nível dos ferros (camada FERRO), com a placa na ponta e a cunha do lado de fora na ativa;
+  pilares) pendurados no fundo com linha de interrupção e o nome embaixo; o fundo da laje não passa sobre o apoio;
+- o cabo no nível dos ferros (camada FERRO), com as ancoragens pelos blocos PROT-ANC-ATIVA/PASSIVA do escritório, os
+  mesmos da calculadora de vigas protendidas;
 - nos pontos notáveis (pontas, fim dos trechos retos, pontos altos e baixos; HIPÓTESE D-1235): um ponto no cabo, a
   reta pontilhada vertical até o topo da laje e a altura do eixo do cabo acima do fundo, vertical, numa fila acima da
   laje (como as ordenadas verticais do TQS); embaixo, a cadeia das distâncias entre os pontos (cm, estilo DETALHE);
-- à direita, os cortes das ancoragens em 1:10 (`lajes.elevacao_cabos.ancoragens_para_corte`): a borda da laje
-  cortada ao longo do cabo, com a ancoragem ativa no nicho (cunha, placa e trombeta) ou a passiva embutida, a cordoalha
-  e as cotas da espessura e da altura do eixo do cabo. Medidas da ancoragem monocordoalha: HIPÓTESE D-1235 (placa
-  13 × 5,7 cm deitada, como as do catálogo do TQS; a conferir com o fornecedor do escritório).
+- à direita, um «Det. Fretagem» por combinação de ancoragem (`lajes.elevacao_cabos.ancoragens_para_corte`): o MESMO
+  detalhe da calculadora de vigas protendidas (`protensao.desenho.detalhe_da_fretagem`: blocos de ancoragem, grampo U e
+  transversais pelo motor de fendilhamento `protensao.fretagem`, cotas e croquis), em 1:10, para uma placa da laje,
+  com as quantidades de todas as placas iguais (pedido do Eng. Rodrigo, 06/12/2026; hipóteses na D-1235).
 
 Coordenadas do documento: m de papel × E/1000 por mm, como as plantas (E = 50).
 """
@@ -37,13 +38,16 @@ TIPO = "elevacao_cabos_laje"
 TIPO_DOCUMENTO = "armadura_laje"
 # os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`): «armadura» = FERRO, «pilar» = PILAR,
 # «hachura do concreto» = a hachura clara das seções; o resto em TEXTARM
-N_LAJE, N_CABO, N_COTAS, N_HACHURA, N_PILAR, N_TEXTOS = 231, 232, 233, 234, 235, 236
+# o documento usa os níveis do detalhe da viga (`viga_desenho.NIVEIS`, os do «Det. Fretagem») e os da protensão (243
+# cordoalhas, 245 ancoragens); os da elevação ficam nos números livres
+N_LAJE, N_CABO, N_COTAS, N_PILAR, N_TEXTOS, N_ESCALA = 226, 227, 228, 231, 249, 251
+N_TITULO = 222                 # «Título» do detalhe da viga
 NIVEIS_ELEVACAO = ((N_LAJE, "Protensão: elevação, contorno da laje e dos apoios"),
                    (N_CABO, "Protensão: armadura ativa (elevação e ancoragens)"),
                    (N_COTAS, "Protensão: elevação, alturas e distâncias"),
-                   (N_HACHURA, "Hachura do concreto"),
                    (N_PILAR, "Pilares na elevação dos cabos"),
-                   (N_TEXTOS, "Protensão: textos da elevação"))
+                   (N_TEXTOS, "Protensão: textos da elevação"),
+                   (N_ESCALA, "Escala do título"))
 ESCALA_V = 20                  # escala vertical da elevação (critério «lajes_prot_escala_v_elevacao»)
 ESCALA_CORTE = 10              # escala dos cortes das ancoragens
 TITULO = "Elevação dos cabos (cm)"
@@ -55,20 +59,11 @@ CADEIA_MM = 15.0               # do fundo da laje à linha da cadeia de distânc
 ORIGEM_CADEIA_MM = 11.5        # as chamadas da cadeia começam abaixo do nome do apoio
 FILA_MM = 3.0                  # do topo mais alto da laje à base da fila das alturas
 ESPACO_GRUPOS_MM = 14.0        # entre a cadeia de um grupo e o rótulo do seguinte
-PLACA_MM = 3.0                 # placa da ancoragem na elevação (altura no papel)
-CUNHA_MM = 1.5
 RAIO_PONTO_MM = 0.4
 TRACO_MM, VAZIO_MM = 0.5, 1.0
 AFASTA_CORTES_MM = 25.0        # da elevação mais larga aos cortes
 ESPACO_CORTES_MM = 18.0
 TRECHO_CORTE_CM = 60.0         # cm da laje mostrados no corte, da face para dentro
-# ancoragem monocordoalha (cm; HIPÓTESE D-1235): placa deitada 13 × 5,7 com 2,5 de espessura; nicho de 7 cm na ativa
-# (cunha e ponta da cordoalha dentro dele); a passiva embutida com a placa a 5 cm da face
-PLACA_ALTURA, PLACA_ESPESSURA = 5.7, 2.5
-NICHO_PROFUNDIDADE, NICHO_FACE = 7.0, 9.0
-TROMBETA_COMPRIMENTO, TROMBETA_BOCA, TROMBETA_FIM = 6.0, 3.6, 1.6
-CUNHA_COMPRIMENTO, CUNHA_BOCA, CUNHA_FIM = 2.5, 2.8, 1.6
-PASSIVA_RECUO = 5.0
 
 
 def _linha(nivel, *pts, fechada=False):
@@ -106,6 +101,23 @@ def _cota(objetos, a, b, lado, texto, mm, afastamento, origem=None, fora="b"):
     return c
 
 
+def _trechos_livres(s0: float, s1: float, ocupados) -> list[tuple[float, float]]:
+    """[s0, s1] menos os intervalos ocupados (os apoios)."""
+    livres = [(s0, s1)]
+    for a, b in sorted(ocupados):
+        novos = []
+        for x0, x1 in livres:
+            if b <= x0 + 1e-9 or a >= x1 - 1e-9:
+                novos.append((x0, x1))
+                continue
+            if a > x0 + 1e-9:
+                novos.append((x0, a))
+            if b < x1 - 1e-9:
+                novos.append((b, x1))
+        livres = novos
+    return livres
+
+
 # --- elevação de um grupo ----------------------------------------------------------------------------------------------
 def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, kv: float) -> float:
     """Desenha o grupo com o rótulo começando em (x0, y_topo) para baixo; devolve o y mais baixo usado."""
@@ -128,7 +140,10 @@ def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, 
     # laje: fundo, topo por trecho, degraus e faces nas pontas
     if g.espessuras:
         s_ini, s_fim = g.espessuras[0][0], g.espessuras[-1][1]
-        objetos.append(_linha(N_LAJE, (X(s_ini), yb), (X(s_fim), yb)))
+        # o fundo da laje NÃO passa sobre os apoios (Eng. Rodrigo, 06/12/2026, como na elevação da RPU): a face do
+        # apoio continua a linha da laje
+        for a0, a1 in _trechos_livres(s_ini, s_fim, [(ap.s0, ap.s1) for ap in g.apoios]):
+            objetos.append(_linha(N_LAJE, (X(a0), yb), (X(a1), yb)))
         anterior = None
         for s0, s1, h in g.espessuras:
             objetos.append(_linha(N_LAJE, (X(s0), Y(h)), (X(s1), Y(h))))
@@ -158,15 +173,15 @@ def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, 
     # cabo e ancoragens
     pts = [(X(s), Y(h)) for s, h in g.perfil]
     objetos.append(_linha(N_CABO, *pts))
-    for tipo, p, sentido in ((g.ancoragem_inicio, pts[0], -1.0), (g.ancoragem_fim, pts[-1], 1.0)):
+    # as ancoragens com os blocos PROT-ANC-ATIVA/PASSIVA do escritório, os mesmos da elevação dos cabos da calculadora
+    # de vigas protendidas (Eng. Rodrigo, 06/12/2026), na escala distorcida da elevação (u da face para dentro)
+    from estructo.protensao import desenho as pdz
+    for tipo, p, sentido in ((g.ancoragem_inicio, pts[0], 1.0), (g.ancoragem_fim, pts[-1], -1.0)):
         if tipo not in ("Ativa", "Passiva"):
             continue
-        meia = PLACA_MM / 2.0 * mm
-        objetos.append(_linha(N_CABO, (p[0], p[1] - meia), (p[0], p[1] + meia)))
-        if tipo == "Ativa":                                  # a cunha do lado de fora
-            c = CUNHA_MM * mm
-            objetos.append(_linha(N_CABO, (p[0], p[1] - meia * 0.5), (p[0] + sentido * c, p[1]),
-                                  (p[0], p[1] + meia * 0.5)))
+        for forma, bloco in pdz._bloco_ancoragem("A" if tipo == "Ativa" else "P"):
+            q = [(p[0] + sentido * u / 100.0, p[1] + y / 100.0 * kv) for u, y in bloco]
+            objetos.append(_linha(N_CABO, *q))
 
     # pontos notáveis: ponto, pontilhado vertical até o topo, altura vertical na fila acima da laje
     for p in g.notaveis:
@@ -190,83 +205,237 @@ def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, 
     return yc - (est.DETALHE.texto_mm + 2.0) * mm
 
 
-# --- corte de uma ancoragem ------------------------------------------------------------------------------------------
-def _corte(objetos, an: el.AncoragemNoCorte, canto: tuple, mm: float, escala_doc: int, titulo: str) -> tuple:
-    """O corte da borda da laje ao longo do cabo em 1:10, face à direita. `canto` = canto de cima à esquerda do título.
-    Devolve (largura, altura) usadas (m do documento)."""
-    ka = escala_doc / ESCALA_CORTE                         # cm reais → m do documento: cm/100 × ka
-    W, h, a = TRECHO_CORTE_CM, an.espessura, an.altura
-    x0, y_tit = canto
-    objetos.append(ld._texto(ld.N_TITULO, titulo, (x0, y_tit - TITULO_DETALHE_MM * mm), TITULO_DETALHE_MM))
-    objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{ESCALA_CORTE})",
-                             (x0, y_tit - (TITULO_DETALHE_MM + 1.2 * ld.ESCALA_MM) * mm - ld.ESCALA_MM * mm),
-                             ld.ESCALA_MM))
-    y0 = y_tit - (TITULO_DETALHE_MM + 2.4 * ld.ESCALA_MM + 8.0) * mm - h / 100.0 * ka
+# --- ancoragens: vista frontal e o «Det. Fretagem» da calculadora de vigas protendidas -------------------------------
+MARGEM_FRETAGEM_CM = 20.0      # cm de laje de cada lado do feixe cobertos pelas transversais (HIPÓTESE D-1235)
 
-    def P(u, y):                                            # u da face para dentro, y do fundo
-        return (x0 + (W - u) / 100.0 * ka, y0 + y / 100.0 * ka)
 
-    ativa = an.tipo == "Ativa"
-    # contorno: topo, face (com o nicho na ativa) e fundo; interrupção à esquerda
-    zz = _interrupcao(P(W, 0), P(W, h), mm)
-    if ativa:
-        n0, n1 = max(a - NICHO_FACE / 2, 0.5), min(a + NICHO_FACE / 2, h - 0.5)
-        p0, p1 = a - PLACA_ALTURA / 2, a + PLACA_ALTURA / 2
-        face = [P(0, h), P(0, n1), P(NICHO_PROFUNDIDADE, min(p1, h - 0.5)), P(NICHO_PROFUNDIDADE, max(p0, 0.5)),
-                P(0, n0), P(0, 0)]
-    else:
-        face = [P(0, h), P(0, 0)]
-    contorno = [P(W, h)] + face + [P(W, 0)]
-    objetos.append(_linha(N_LAJE, *contorno))
-    objetos.append(_linha(N_LAJE, *zz))
-    objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
-        tipo="Hachura", pontos=[tuple(p) for p in contorno + list(reversed(zz))[1:-1]], padrao_hachura="Sólida")))
-    # ancoragem
-    u_placa = NICHO_PROFUNDIDADE if ativa else PASSIVA_RECUO
-    up = u_placa + PLACA_ESPESSURA
-    objetos.append(_linha(N_CABO, P(u_placa, a - PLACA_ALTURA / 2), P(up, a - PLACA_ALTURA / 2),
-                          P(up, a + PLACA_ALTURA / 2), P(u_placa, a + PLACA_ALTURA / 2), fechada=True))
-    ut = up + TROMBETA_COMPRIMENTO                          # trombeta (corpo da ancoragem) para dentro
-    objetos.append(_linha(N_CABO, P(up, a + TROMBETA_BOCA / 2), P(ut, a + TROMBETA_FIM / 2)))
-    objetos.append(_linha(N_CABO, P(up, a - TROMBETA_BOCA / 2), P(ut, a - TROMBETA_FIM / 2)))
-    uc = u_placa - CUNHA_COMPRIMENTO                        # cunha do lado da face
-    objetos.append(_linha(N_CABO, P(u_placa, a + CUNHA_BOCA / 2), P(uc, a + CUNHA_FIM / 2), P(uc, a - CUNHA_FIM / 2),
-                          P(u_placa, a - CUNHA_BOCA / 2), fechada=True))
-    u_ponta = uc - 1.5                                      # sobra da cordoalha depois da cunha (cortada)
-    objetos.append(_linha(N_CABO, P(u_ponta, a), P(W, a)))
-    # cotas: espessura e altura do eixo do cabo à direita da face, profundidade do nicho em cima (ativa)
-    direita = (1.0, 0.0)
-    _cota(objetos, P(0, 0), P(0, h), direita, cc.texto_da_altura(h), mm, afastamento=10.0 * mm, origem=1.0 * mm)
-    _cota(objetos, P(0, 0), P(0, a), direita, cc.texto_da_altura(a), mm, afastamento=5.0 * mm, origem=1.0 * mm,
-          fora="a")
-    if ativa:
-        _cota(objetos, P(NICHO_PROFUNDIDADE, h), P(0, h), (0.0, 1.0), cc.texto_da_altura(NICHO_PROFUNDIDADE), mm,
-              afastamento=4.0 * mm, origem=1.0 * mm)
-    notas = [f"{an.placas} placa{'s' if an.placas != 1 else ''} (uma por cordoalha)"]
-    if ativa:
-        notas.append("Nicho preenchido com graute depois da protensão")
-    y_nota = y0 - 8.0 * mm
-    for nota in notas:
-        y_nota -= TEXTO_MM * mm
-        objetos.append(ld._texto(N_TEXTOS, nota, (x0, y_nota), TEXTO_MM))
-        y_nota -= AFASTA_MM * mm
-    largura = (W / 100.0 * ka) + 16.0 * mm
-    return largura, y_tit - y_nota
+def zs_das_placas(an: el.AncoragemNoCorte) -> tuple[list[float], float]:
+    """z (cm) das placas do feixe na faixa do cabo: em pé, lado a lado numa linha, centradas, a 8 cm entre eixos."""
+    n = max(1, int(an.cordoalhas))
+    w = max(an.faixa, (n - 1) * el.SEPARACAO_PLACAS_CM + 2 * MARGEM_FRETAGEM_CM)
+    return [round(w / 2 + (i - (n - 1) / 2) * el.SEPARACAO_PLACAS_CM, 2) for i in range(n)], w
+
+
+def modelo_da_ponta(an: el.AncoragemNoCorte, trecho: float = TRECHO_CORTE_CM, bw: float | None = None) -> dict:
+    """O `modelo_3d` (cm) de uma ponta de cabo para o motor da fretagem das vigas (`protensao.fretagem`): a faixa da
+    laje do cabo junto da borda, com as placas do feixe EM PÉ, lado a lado numa linha (Eng. Rodrigo, 06/12/2026), na
+    altura do cabo, e as cordoalhas retas para dentro (o trecho reto da ancoragem). `bw`: a largura da faixa (padrão:
+    a distância entre cabos; o prisma horizontal); as placas ficam no meio dela."""
+    tipo = "A" if an.tipo == "Ativa" else "P"
+    zs, w = zs_das_placas(an)
+    if bw is not None:
+        zs = [z - w / 2 + bw / 2 for z in zs]
+        w = bw
+    xs = [x * 2.5 for x in range(int(trecho / 2.5) + 1)] + [1000.0]
+    return {"L": 1000.0, "bw": w, "h": an.espessura,
+            "ancoragens": [{"x": 0.0, "s": 0.0, "z": z, "y": an.altura, "tipo": tipo, "deitada": False} for z in zs],
+            "cordoalhas": [{"pontos": [(x, an.altura, z) for x in xs], "tipo_ini": tipo, "tipo_fim": ""} for z in zs]}
+
+
+def _caixa(objetos) -> tuple:
+    """Caixa (m) dos objetos, com a largura dos textos (Romans), para os detalhes vizinhos não encostarem nos títulos."""
+    caixas = [c for c in (dd.caixa_objeto(o) for o in objetos) if c is not None]
+    for o in objetos:
+        t = o.anotacao
+        if t is not None and t.texto and abs(t.angulo or 0.0) < 1e-6:
+            x, y = t.pontos[0]
+            caixas.append((x, y, x + largura_do_texto_mm(t.texto, t.altura_texto, romans=True) * ld.E / 1000.0, y))
+    return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),
+            max(c[3] for c in caixas))
+
+
+def _corte(doc, an: el.AncoragemNoCorte, canto: tuple, titulo: str, fret: dict) -> tuple:
+    """O «Det. Fretagem» da calculadora de vigas protendidas (`protensao.desenho.detalhe_da_fretagem`, pedido do Eng.
+    Rodrigo de 06/12/2026: os mesmos blocos de ancoragem PROT-ANC-ATIVA/PASSIVA e o mesmo detalhe de fretagem) para um
+    feixe: contorno com a hachura do concreto, a ancoragem, a cordoalha, o U e as transversais pela geometria do
+    detalhe genérico do escritório (`fretagem.geometria`: um U entre as placas e um de cada lado), o fendilhamento de
+    cada placa (Leonhardt, 21.2.3, D-536) com o prisma até os cabos vizinhos, conferido (`fretagem.verificar`), as cotas
+    e os croquis com as quantidades de todas as pontas iguais. As transversais cobrem o feixe e 20 cm de cada lado
+    (HIPÓTESE D-1235). Devolve (dados do detalhe, caixa (x0, y0, x1, y1))."""
+    from estructo.protensao import desenho as pdz
+    from estructo.protensao import fretagem as fr
+    m = modelo_da_ponta(an)
+    n = max(1, int(an.cordoalhas))
+    m_geo = modelo_da_ponta(an, bw=(n - 1) * el.SEPARACAO_PLACAS_CM + 2 * MARGEM_FRETAGEM_CM)
+    phi = float(fret.get("phi", fr.PHI_PADRAO))
+    geo = fr.geometria(m_geo, fret["cobrimento"], 0.0, phi, phi_inf=fret["phi_passiva"], phi_sup=fret["phi_passiva"])
+    dim = fr.dimensionar(m, frac_fptk=fret.get("frac_fptk", 0.70), phi=phi, gama_p=fret.get("gama_p", fr.GAMA_P),
+                         min_grampos=int(fret.get("minimo", fr.MIN_GRAMPOS)))
+    marcas = [o.ferro.marca for o in doc.objetos if o.ferro is not None]
+    mu = (max(marcas) if marcas else 0) + 1
+    mt = mu + 1
+    n0 = len(doc.objetos)
+    doc.objetos += pdz.detalhe_da_fretagem(m_geo, geo, mu, mt, canto, ESCALA_CORTE, titulo=titulo,
+                                           nota=NOTA_FRETAGEM_LAJE, multiplicador=an.quantidade,
+                                           altura_titulo=TITULO_DETALHE_MM / 10.0)
+    info = {"tipo": an.tipo, "espessura": an.espessura, "altura": an.altura, "cordoalhas": an.cordoalhas,
+            "quantidade": an.quantidade, "faixa": an.faixa, "marcas": [mu, mt], "avisos": fr.verificar(dim, geo),
+            "grampos": len(geo["grampos"]) * an.quantidade, "transversais": len(geo["transversais"]) * an.quantidade,
+            "tbd": [round(d.direcoes[0].tbd, 2) for d in dim]}
+    return info, _caixa(doc.objetos[n0:])
+
+
+NOTA_FRETAGEM_LAJE = ("(um U entre as placas e um de cada lado;", "transversais em cada ponta de cabo)")
+
+
+def _placa_frontal() -> list:
+    """As linhas do bloco PROT-PLACA-FRONTAL do escritório (a placa vista de frente, a mesma da vista frontal da
+    calculadora de vigas protendidas, `protensao_dxf._corte`), em cm reais a partir do centro, em pé: ("linha", pts) ou
+    ("circulo", centro, raio). O bloco é desenhado em 2x."""
+    if not _FRONTAL:
+        import os
+        from estructo.protensao.vigacalc import protensao_dxf as px
+        doc = px._fonte(str(px.BLOCOS), os.path.getmtime(px.BLOCOS))[0]
+        for e in doc.blocks[px.FRONTAL]:
+            t = e.dxftype()
+            if t == "LINE":
+                _FRONTAL.append(("linha", [(e.dxf.start.x / 2, e.dxf.start.y / 2), (e.dxf.end.x / 2, e.dxf.end.y / 2)]))
+            elif t == "LWPOLYLINE":
+                pts = [(x / 2, y / 2) for x, y in e.get_points("xy")]
+                if e.closed:
+                    pts.append(pts[0])
+                _FRONTAL.append(("linha", pts))
+            elif t == "CIRCLE":
+                _FRONTAL.append(("circulo", (e.dxf.center.x / 2, e.dxf.center.y / 2), e.dxf.radius / 2))
+            elif t == "ARC":
+                c, r = e.dxf.center, e.dxf.radius
+                a0, a1 = math.radians(e.dxf.start_angle), math.radians(e.dxf.end_angle)
+                if a1 <= a0:
+                    a1 += 2 * math.pi
+                pts = [((c.x + r * math.cos(a0 + (a1 - a0) * i / 6)) / 2, (c.y + r * math.sin(a0 + (a1 - a0) * i / 6)) / 2)
+                       for i in range(7)]
+                _FRONTAL.append(("linha", pts))
+    return _FRONTAL
+
+
+_FRONTAL: list = []
+
+
+def titulo_da_frontal(an: el.AncoragemNoCorte) -> str:
+    n = int(an.cordoalhas)
+    return f"Vista frontal - {n} cordoalha" + ("s" if n > 1 else "")
+
+
+def vista_frontal(doc, an: el.AncoragemNoCorte, tipos: list[str], canto: tuple, subtitulo: str) -> tuple:
+    """A vista frontal das ancoragens de um feixe (pedido do Eng. Rodrigo de 06/12/2026), no estilo da «ANC. ATIVA/ ANC.
+    PASSIVA» da calculadora de vigas protendidas: a faixa da laje do cabo vista da borda (quebras dos lados, a laje
+    continua), as placas em pé lado a lado numa linha (bloco PROT-PLACA-FRONTAL), as distâncias entre as placas e até
+    a metade da distância aos cabos vizinhos embaixo, com a faixa total na 2ª linha, e as alturas (fundo ao cabo, cabo
+    ao topo e a espessura) à direita. Escala dos cortes (1:10). Devolve (dados, caixa)."""
+    from estructo.aplicacoes import pilar_detalhe as pdl
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.protensao import desenho as pdz
+    E, S = ld.E, ESCALA_CORTE
+    d = pdl._Det(E, S, pdl.ESTILOS[pdl.MODELO_LANCE])
+    k = 1.0 / S
+    zs, W = zs_das_placas(an)
+    W = max(W, an.faixa)
+    h, a = an.espessura, an.altura
+    x0 = canto[0] * 100.0 / E
+    y_tit = canto[1] * 100.0 / E
+    d.texto(vd.N_TEXTOS, titulo_da_frontal(an), (x0, y_tit), TITULO_DETALHE_MM / 10.0)
+    y_sub = y_tit - 0.25 - pdl.T
+    d.texto(vd.N_TEXTOS_ARMACAO, subtitulo, (x0, y_sub), pdl.T)
+    y0 = y_sub - 0.6 - h * k
+
+    def P(z, y):
+        return (x0 + z * k, y0 + y * k)
+    # contorno: topo e fundo; as bordas laterais em quebra (a laje continua para os lados)
+    d.linha(vd.N_TEXTOS, P(0, h), P(W, h))
+    d.linha(vd.N_TEXTOS, P(0, 0), P(W, 0))
+    for z in (0.0, W):
+        d.poli(vd.N_TEXTOS, [P(z, h), P(z, h * 0.6), P(z - 1.5, h * 0.55), P(z + 1.5, h * 0.45), P(z, h * 0.4),
+                             P(z, 0)])
+    for z in zs:
+        for item in _placa_frontal():
+            if item[0] == "circulo":
+                (cx, cy), r = item[1], item[2]
+                d.circulo(245, P(z + cx, a + cy), r * k)
+            else:
+                d.poli(245, [P(z + u, a + v) for u, v in item[1]])
+    # cotas no estilo do «Det. Fretagem» (`pilar_detalhe._Det.cota`)
+    baixo, direita = (0.0, -1.0), (1.0, 0.0)
+    marcas = [0.0, *zs, W]
+    trechos = [(p, q) for p, q in zip(marcas, marcas[1:]) if q - p > 1e-6]
+    for i, (p, q) in enumerate(trechos):
+        d.cota(P(p, 0), P(q, 0), baixo, cc.texto_da_altura(q - p), fora="b" if i < len(trechos) - 1 else "a",
+               nivel=pdz.N_COTAS_DETALHE)
+    d2 = (0.0, -pdz.SEGUNDA_LINHA)
+    d.cota(_som(P(0, 0), d2), _som(P(W, 0), d2), baixo, cc.texto_da_altura(W), nivel=pdz.N_COTAS_DETALHE)
+    if a > 1e-6:
+        d.cota(P(W, 0), P(W, a), direita, cc.texto_da_altura(a), fora="a", nivel=pdz.N_COTAS_DETALHE)
+    if h - a > 1e-6:
+        d.cota(P(W, a), P(W, h), direita, cc.texto_da_altura(h - a), nivel=pdz.N_COTAS_DETALHE)
+    d3 = (pdz.SEGUNDA_LINHA, 0.0)
+    d.cota(_som(P(W, 0), d3), _som(P(W, h), d3), direita, cc.texto_da_altura(h), nivel=pdz.N_COTAS_DETALHE)
+    n0 = len(doc.objetos)
+    doc.objetos += d.objetos
+    from estructo.protensao.vigacalc import protensao_detalhe as pdv
+    meia = pdv.PLACA_ALTURA / 2.0
+    avisos = []
+    if a - meia < 0.0 or a + meia > h:
+        avisos.append(f"Placa de ancoragem em pé ({pdv.PLACA_ALTURA:g} cm) não cabe na laje de "
+                      f"{cc.texto_da_altura(h)} cm com o cabo a {cc.texto_da_altura(a)} cm do fundo "
+                      f"(feixe de {an.cordoalhas}): rever a espessura na borda ou a altura do cabo na ponta.")
+    info = {"cordoalhas": an.cordoalhas, "tipos": tipos, "espessura": h, "altura": a, "faixa": W, "placas": zs,
+            "avisos": avisos}
+    return info, _caixa(doc.objetos[n0:])
+
+
+def _som(p, q):
+    return (p[0] + q[0], p[1] + q[1])
+
+
+def niveis_do_documento() -> list:
+    """Níveis da viga (o «Det. Fretagem»), cordoalhas e ancoragens da protensão e os da elevação, sem repetir número."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.protensao import desenho as pdz
+    vistos, saida = set(), []
+    for n, t in (*vd.NIVEIS, pdz.NIVEIS_CABOS["PROT-CABOS"], pdz.NIVEIS_CABOS["PROT-ANCORAGENS"],
+                 (pdz.N_COTAS_DETALHE, pdz.NOME_COTAS_DETALHE), *NIVEIS_ELEVACAO):
+        if n not in vistos:
+            vistos.add(n)
+            saida.append(dd.NivelDesenho(n, t))
+    return saida
+
+
+FRETAGEM_PADRAO = {"phi": 10.0, "gama_p": 1.2, "minimo": 2, "frac_fptk": 0.70, "cobrimento": 3.0, "phi_passiva": 10.0}
 
 
 def titulo_do_corte(an: el.AncoragemNoCorte, repetido: bool) -> str:
-    """«Ancoragem ativa»; com mais de um corte do mesmo tipo, a espessura e a altura do cabo distinguem os títulos."""
-    base = f"Ancoragem {an.tipo.lower()}"
+    """«Det. Fretagem - ativa», como o da calculadora (o feixe está no título da vista frontal da linha); com mais de um
+    caso do mesmo feixe, a espessura e a altura do cabo distinguem."""
+    base = f"Det. Fretagem - {an.tipo.lower()}"
     if not repetido:
         return base
-    return f"{base} - h={cc.texto_da_altura(an.espessura)}, cabo a {cc.texto_da_altura(an.altura)}"
+    return f"{base}, h={cc.texto_da_altura(an.espessura)}, cabo a {cc.texto_da_altura(an.altura)}"
+
+
+def casos_por_feixe(ans: list[el.AncoragemNoCorte]) -> list[list[el.AncoragemNoCorte]]:
+    """As ancoragens agrupadas por feixe (espessura, altura do cabo e cordoalhas): uma vista frontal por grupo, com os
+    «Det. Fretagem» dos tipos dele ao lado. Ordem: cordoalhas, espessura, altura; ativa antes da passiva."""
+    grupos: dict[tuple, list] = {}
+    for an in ans:
+        grupos.setdefault((an.cordoalhas, an.espessura, an.altura), []).append(an)
+    return [sorted(v, key=lambda a: a.tipo != "Ativa") for _k, v in sorted(grupos.items())]
+
+
+def subtitulo_da_frontal(grupo: list[el.AncoragemNoCorte], repetido: bool) -> str:
+    tipos = [a.tipo.lower() for a in grupo]
+    texto = "(ancoragem " + " e ".join(tipos) + ")"
+    if repetido:
+        an = grupo[0]
+        texto = texto[:-1] + f", h={cc.texto_da_altura(an.espessura)}, cabo a {cc.texto_da_altura(an.altura)})"
+    return texto
 
 
 # --- documento -------------------------------------------------------------------------------------------------------
 def documento(edificio, pavimento, escala: int = ld.E, escala_v: int = ESCALA_V,
-              cortes: bool = True) -> dd.DocumentoDesenho | None:
+              cortes: bool = True, fretagem: dict | None = None) -> dd.DocumentoDesenho | None:
     """A elevação dos cabos do pavimento (um desenho por grupo de cabos iguais) e, à direita, os cortes das
-    ancoragens. None sem cabos com perfil gravado."""
+    ancoragens (o «Det. Fretagem» da calculadora de vigas protendidas). `fretagem`: {"phi", "gama_p", "minimo",
+    "frac_fptk", "cobrimento" (cm, até a face da passiva), "phi_passiva" (mm)}, dos critérios. None sem cabos com
+    perfil gravado."""
     mm = escala / 1000.0
     kv = escala / float(escala_v)
     gs = el.grupos(edificio, pavimento)
@@ -274,29 +443,37 @@ def documento(edificio, pavimento, escala: int = ld.E, escala_v: int = ESCALA_V,
         return None
     objetos: list = []
     nome = f"{pavimento.nome} - {TITULO}"
-    objetos.append(ld._texto(ld.N_TITULO, nome, (0.0, -TITULO_DETALHE_MM * mm), TITULO_DETALHE_MM))
-    objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA H 1:{escala}, V 1:{escala_v})",
+    objetos.append(ld._texto(N_TITULO, nome, (0.0, -TITULO_DETALHE_MM * mm), TITULO_DETALHE_MM))
+    objetos.append(ld._texto(N_ESCALA, f"(ESCALA H 1:{escala}, V 1:{escala_v})",
                              (0.0, -(TITULO_DETALHE_MM + 1.2 * ld.ESCALA_MM) * mm - ld.ESCALA_MM * mm), ld.ESCALA_MM))
     y = -(TITULO_DETALHE_MM + 2.4 * ld.ESCALA_MM + ld.ESPACO_TITULO_MM) * mm
     x_max = 0.0
     for g in gs:
         y = _elevacao(objetos, g, 0.0, y, mm, kv) - ESPACO_GRUPOS_MM * mm
         x_max = max(x_max, g.comprimento)
-    feitos = []
-    if cortes:
-        ans = el.ancoragens_para_corte(edificio, pavimento)
-        tipos = [a.tipo for a in ans]
-        xc, yc = x_max + AFASTA_CORTES_MM * mm, 0.0
-        for an in ans:
-            _w, hgt = _corte(objetos, an, (xc, yc), mm, escala, titulo_do_corte(an, tipos.count(an.tipo) > 1))
-            yc -= hgt + ESPACO_CORTES_MM * mm
-            feitos.append(an)
     doc = dd.DocumentoDesenho(tipo=TIPO_DOCUMENTO, nome=nome, escala=escala,
-                              niveis=[dd.NivelDesenho(n, t) for n, t in ld.NIVEIS]
-                              + [dd.NivelDesenho(n, t) for n, t in NIVEIS_ELEVACAO], objetos=objetos)
-    doc.aplicacao = {"tipo": TIPO, "escala": escala, "escala_v": escala_v, "objetos": [o.id for o in doc.objetos],
+                              niveis=niveis_do_documento(), objetos=objetos)
+    feitos, frontais = [], []
+    if cortes:
+        fret = {**FRETAGEM_PADRAO, **(fretagem or {})}
+        grupos = casos_por_feixe(el.ancoragens_para_corte(edificio, pavimento))
+        ns = [g[0].cordoalhas for g in grupos]
+        xc, yc = x_max + AFASTA_CORTES_MM * mm, 0.0
+        for g in grupos:
+            rep = ns.count(g[0].cordoalhas) > 1
+            info, caixa = vista_frontal(doc, g[0], [a.tipo for a in g], (xc, yc), subtitulo_da_frontal(g, rep))
+            frontais.append(info)
+            x, y_min = caixa[2] + ESPACO_CORTES_MM * mm, caixa[1]
+            for an in g:
+                info, cx = _corte(doc, an, (x, yc), titulo_do_corte(an, rep), fret)
+                feitos.append(info)
+                x, y_min = cx[2] + ESPACO_CORTES_MM * mm, min(y_min, cx[1])
+            yc = y_min - ESPACO_CORTES_MM * mm
+    from estructo.desenho.ferro_desenho import FORMATO_TQS
+    # os ferros da fretagem como no detalhe da viga protendida (formato TQS: as chamadas são as do próprio detalhe)
+    doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_TQS, "escala": escala, "escala_v": escala_v, "objetos": [o.id for o in doc.objetos],
                      "grupos": [{"nome": g.nome, "quantidade": g.quantidade, "cabos": g.cabos} for g in gs],
-                     "cortes": [{"tipo": a.tipo, "espessura": a.espessura, "altura": a.altura} for a in feitos]}
+                     "cortes": feitos, "frontais": frontais}
     doc.pavimento_id = pavimento.id
     return doc
 
@@ -338,7 +515,15 @@ def documentos(projeto, edificio, pavimentos=None) -> tuple[list, list[str]]:
             return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
         escala = int(str(v("lajes_escala_planta")).split(":")[1])
         escala_v = int(str(v("lajes_prot_escala_v_elevacao")).split(":")[1])
-        doc = documento(edificio, pav, escala, escala_v)
+        # fretagem pelos critérios da protensão (os mesmos da calculadora de vigas protendidas) e a passiva da laje: as
+        # pernas do U por dentro da passiva inferior e superior (centro a «c Pass.» da face, bitola da passiva)
+        phi_p = float(v("lajes_prot_bitola_passiva"))
+        fret = {"phi": float(v("protensao_fretagem_phi")), "gama_p": float(v("protensao_fretagem_gama_p")),
+                "minimo": int(round(float(v("protensao_fretagem_min")))), "frac_fptk": float(v("protensao_frac_fptk")),
+                "cobrimento": float(v("lajes_prot_c_passiva_inf")) - phi_p / 20.0, "phi_passiva": phi_p}
+        doc = documento(edificio, pav, escala, escala_v, fretagem=fret)
         if doc is not None:
             docs.append(doc)
+            for info in doc.aplicacao["frontais"] + doc.aplicacao["cortes"]:
+                avisos += [f"{pav.nome}: {t}" for t in info["avisos"] if f"{pav.nome}: {t}" not in avisos]
     return docs, avisos

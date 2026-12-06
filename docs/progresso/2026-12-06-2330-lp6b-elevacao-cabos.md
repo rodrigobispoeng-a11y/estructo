@@ -12,14 +12,17 @@ O que mudou:
 - `aplicacoes/elevacao_cabos_desenho.py` (novo): documento «<pavimento> - Elevação dos cabos (cm)» com título 4 mm,
   escalas H 1:50 e V 1:20, um desenho por grupo «F5 (4X)» (laje, apoios com linha de interrupção, cabo no nível dos
   ferros, placa e cunha nas pontas, pontos com pontilhado, alturas verticais em fila, cadeia de distâncias) e, à
-  direita, os cortes das ancoragens ativa e passiva em 1:10 (nicho, placa, cunha, trombeta, cordoalha, cotas, notas);
-  níveis 231–236; conferência `colisoes`.
+  direita, uma linha por feixe (1, 2, 3, 4… cordoalhas): a vista frontal das ancoragens (placas em pé lado a lado
+  numa linha, bloco PROT-PLACA-FRONTAL, distâncias entre placas e alturas na laje) e o «Det. Fretagem» da ativa e da
+  passiva, o mesmo da calculadora de vigas protendidas (`protensao.desenho.detalhe_da_fretagem`, agora com título,
+  nota e multiplicador parametrizados), em 1:10; fundo da laje interrompido nos apoios; aviso quando a placa em pé não
+  cabe na espessura; conferência `colisoes`.
 - Detalhador `cabos_lajes`: a elevação logo depois da planta de cada pavimento.
 - Critério novo `lajes_prot_escala_v_elevacao` (padrão 1:20, como o TQS).
-- Testes: `tests/test_lajes_protendidas_elevacao.py` (7, oráculos à mão); o teste do detalhador da LP.6 passa a
+- Testes: `tests/test_lajes_protendidas_elevacao.py` (8, oráculos à mão); o teste do detalhador da LP.6 passa a
   esperar os dois documentos.
 - D-1235 (hipóteses); próxima dúvida D-1236.
 
 Pendências:
 - Comparar lado a lado com os DXFs L_3_7/L_3_9 do TQS (estão no notebook).
-- LP.6c: fretagem das ancoragens de laje (21.2.3) no corte.
+- Conferir as hipóteses de D-1235 (placas a 8 cm, transversais com 20 cm além do feixe) com o detalhe do escritório.

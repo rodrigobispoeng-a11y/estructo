@@ -1,6 +1,6 @@
 """LP.6b: elevação dos cabos das lajes protendidas e cortes das ancoragens na prancha. Oráculos à mão: os pontos
 notáveis e as distâncias de perfis montados no próprio teste, a escala vertical distorcida (1:20 sobre 1:50 = 2,5×) e
-a contagem de placas das pontas (pontas × cordoalhas)."""
+a contagem de placas das pontas (pontas × cordoalhas) e as placas a 8 cm."""
 from __future__ import annotations
 
 import pytest
@@ -51,14 +51,28 @@ def test_grupos_de_cabos_iguais_com_apoios_e_espessura():
     assert e[0] == pytest.approx((0.0, 5.0, 25.0)) and e[-1][2] == pytest.approx(10.0)
 
 
-def test_ancoragens_para_corte_contam_pontas_e_placas():
-    """RPU 5: 4 cabos de 2 cordoalhas, ativa no início e passiva no fim, cabo a 10 cm na ponta → 4 pontas e 8 placas
-    de cada tipo; o F9 (6 cordoalhas, cabo a 8 cm) → 1 ponta e 6 placas de cada. Ativa antes da passiva."""
+def test_ancoragens_para_corte_por_feixe():
+    """RPU 5 (2 m de largura, 4 cabos de 2 cordoalhas, ativa no início e passiva no fim, cabo a 10 cm na ponta): um caso
+    de feixe de 2 por tipo, 4 pontas, 8 placas, faixa 200/4 = 50 cm. O F9 avulso (6 cordoalhas, cabo a 8 cm): 1 ponta,
+    6 placas, faixa de 1 m. Ativa antes da passiva; dentro do tipo, pela espessura e pela altura."""
     _proj, ed, pav, _r = _pav()
     cs = el.ancoragens_para_corte(ed, pav)
-    assert [(c.tipo, c.espessura, c.altura, c.quantidade, c.placas) for c in cs] == [
-        ("Ativa", 10.0, 8.0, 1, 6), ("Ativa", 10.0, 10.0, 4, 8),
-        ("Passiva", 10.0, 8.0, 1, 6), ("Passiva", 10.0, 10.0, 4, 8)]
+    assert [(c.tipo, c.espessura, c.altura, c.cordoalhas, c.quantidade, c.placas, c.faixa) for c in cs] == [
+        ("Ativa", 10.0, 8.0, 6, 1, 6, 100.0), ("Ativa", 10.0, 10.0, 2, 4, 8, 50.0),
+        ("Passiva", 10.0, 8.0, 6, 1, 6, 100.0), ("Passiva", 10.0, 10.0, 2, 4, 8, 50.0)]
+
+
+def test_placas_em_pe_numa_linha_a_8_cm():
+    """Regra do Eng. Rodrigo (06/12/2026): em laje as placas ficam em pé, lado a lado numa linha. Feixe de 4 numa faixa
+    de 50 cm: largura mínima 3 × 8 + 2 × 20 = 64 > 50 → faixa de 64, placas em 20, 28, 36, 44. Feixe de 2 na faixa de
+    50: 21 e 29."""
+    from estructo.aplicacoes import elevacao_cabos_desenho as ecd
+    an4 = el.AncoragemNoCorte("Ativa", 20.0, 10.0, 4, 2, 50.0)
+    assert ecd.zs_das_placas(an4) == ([20.0, 28.0, 36.0, 44.0], 64.0)
+    assert ecd.zs_das_placas(el.AncoragemNoCorte("Ativa", 20.0, 10.0, 2, 1, 50.0)) == ([21.0, 29.0], 50.0)
+    m = ecd.modelo_da_ponta(an4)
+    assert {a["deitada"] for a in m["ancoragens"]} == {False}
+    assert {a["y"] for a in m["ancoragens"]} == {10.0}
 
 
 def test_documento_da_elevacao_e_dos_cortes():
@@ -69,9 +83,11 @@ def test_documento_da_elevacao_e_dos_cortes():
     textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto]
     titulos = [t for t in textos if t.altura_texto == 4.0]
     assert titulos[0].texto.endswith("Elevação dos cabos (cm)")               # títulos com 4 mm (27/11)
-    assert {t.texto for t in titulos[1:]} == {"Ancoragem ativa - h=10, cabo a 8", "Ancoragem ativa - h=10, cabo a 10",
-                                              "Ancoragem passiva - h=10, cabo a 8",
-                                              "Ancoragem passiva - h=10, cabo a 10"}
+    # um feixe de 2 e um de 6: a vista frontal de cada um e, ao lado, o «Det. Fretagem» da ativa e da passiva
+    assert [t.texto for t in titulos[1:]] == ["Vista frontal - 2 cordoalhas", "Det. Fretagem - ativa",
+                                              "Det. Fretagem - passiva", "Vista frontal - 6 cordoalhas",
+                                              "Det. Fretagem - ativa", "Det. Fretagem - passiva"]
+    assert "(ancoragem ativa e passiva)" in {t.texto for t in textos}
     assert "(ESCALA H 1:50, V 1:20)" in {t.texto for t in textos}
     assert {"F5 (4X)", "F9 (1X)"} <= {t.texto for t in textos}
     # escala vertical distorcida: 1 cm de altura real = 1/20 cm de papel; no documento a 1:50, 0,01 m × 50/20 = 0,025 m.
@@ -90,6 +106,11 @@ def test_documento_da_elevacao_e_dos_cortes():
     assert sf.categoria_do_nivel(dict(ecd.NIVEIS_ELEVACAO)[ecd.N_CABO]) == "ferro"
     assert sf.categoria_do_nivel(dict(ecd.NIVEIS_ELEVACAO)[ecd.N_PILAR]) == "pilar"
     assert doc.aplicacao["tipo"] == "elevacao_cabos_laje" and len(doc.aplicacao["cortes"]) == 4
+    # quantidades da fretagem: feixe de 2 → 3 U e 4 transversais por ponta, × 4 pontas
+    c2 = next(c for c in doc.aplicacao["cortes"] if c["cordoalhas"] == 2 and c["tipo"] == "Ativa")
+    assert (c2["grampos"], c2["transversais"]) == (12, 16)
+    # a placa em pé (13 cm) não cabe na laje de 10 cm do exemplo: aviso
+    assert all(f["avisos"] for f in doc.aplicacao["frontais"])
 
 
 def test_detalhar_gera_planta_e_elevacao_dos_cabos():

@@ -164,6 +164,24 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # dobra só na ponta sobre apoio extremo; na viga comum com a laje vizinha a barra acaba reta (fatia 3)
             pernas = tuple(alto if dobra_extremo and not painel.apoios[ld].vizinha_id else 0 for ld in (la, lb))
             trechos = [pernas[0], _cm(b - a), pernas[1]]
+        elif cam.papel == dm.MALHA_SUPERIOR:
+            # FR.5c1 (procedimento França 9501, D-1240): malha de cima da casa de máquinas, corrida de viga a viga como
+            # o positivo (na viga comum com a vizinha para depois da ancoragem, D-552) e dobrada para baixo dentro das
+            # vigas como o negativo de borda (≥ `negativo_dobra_viga_cm`); na borda livre a dobra é h − 2c
+            a, b = e0 - (apa.b / 2 - apa.cobrimento), e1 + (apb.b / 2 - apb.cobrimento)
+            if apa.vizinha_id:
+                a = max(a, e0 - alem_do_eixo_continuidade(apa, cam.bitola))
+            if apb.vizinha_id:
+                b = min(b, e1 + alem_do_eixo_continuidade(apb, cam.bitola))
+            # a barra representativa a 0,3 (principal) e a 0,7 (secundária) do vão livre: longe das vigas e dos
+            # títulos delas, e as chamadas não se cruzam
+            frac = 0.7 if d == painel.direcao_secundaria else 0.3
+            f0, f1 = painel.faces(outra)
+            faixa = _faixa_reta(painel, d, cam.espacamento, f0 + frac * (f1 - f0), a, b)
+            faixa.chave = f"malha {d}"
+            pernas = tuple(dobra if painel.apoios[ld].livre else max(dobra, int(negativo_dobra_viga_cm))
+                           for ld in (la, lb))
+            trechos = [pernas[0], _cm(b - a), pernas[1]]
         else:                                         # negativo de borda: lado
             lado = cam.lado
             ap = painel.apoios[lado]

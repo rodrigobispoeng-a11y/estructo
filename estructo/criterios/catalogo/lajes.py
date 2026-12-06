@@ -444,6 +444,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "20.3.2.1 (6h; o TQS usa 8h como padrão no Detalhamento)"),
           ("espacamento_min", "espaçamento mínimo entre cabos (cm)", 10.0, 5.0, 50.0,
            "20.3.2.3 (5 cm); padrão do TQS (Detalhamento, 10 cm)"),
+          ("c_passiva_sup", "distância da face superior ao centro da passiva (cm)", 3.5, 1.5, 10.0,
+           "7.4.7.6 e 17.2.2; padrão do painel de armaduras do EAGLPRO («c Pass. Sup.»)"),
+          ("c_passiva_inf", "distância da face inferior ao centro da passiva (cm)", 3.5, 1.5, 10.0,
+           "7.4.7.6 e 17.2.2; padrão do painel de armaduras do EAGLPRO («c Pass. Inf.»)"),
+          ("bitola_passiva", "bitola da passiva na abertura de fissuras (mm)", 10.0, 5.0, 25.0,
+           "17.3.3.2; padrão do TQS (ELU › Armadura passiva)"),
+          ("fyk_passiva", "fyk da passiva (MPa)", 500.0, 250.0, 600.0, "8.3.6; aço da passiva"),
       )),
     # «Esforços › Momentos fletores» das lajes protendidas do TQS: momento de projeto na largura da RPU
     *(DefinicaoCriterio(f"lajes_prot_momento_{k}", f"Lajes protendidas: momento {rot} de projeto",
@@ -474,7 +481,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{f"lajes_prot_{k}": ("Lajes",) for k in (
         "compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "compressao_ato", "tracao_ato", "fckj",
         "gama_p_ato", "gama_hiper_favoravel", "gama_hiper_desfavoravel", "wk_lim", "eta_b", "mu", "k", "acomodacao",
-        "ep", "inflexao", "espacamento_max_h", "espacamento_min", "momento_positivo", "momento_negativo")},
+        "ep", "inflexao", "espacamento_max_h", "espacamento_min", "momento_positivo", "momento_negativo",
+        "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",
                                "lajes_negativo_submultiplo_usina", "lajes_negativo_comprimento_minimo",

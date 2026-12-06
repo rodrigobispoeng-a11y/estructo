@@ -2826,7 +2826,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     D-1176, PR #1034): reações por planta repartidas pelos pilares como corpo rígido, concentradas só FX/FY no caso
     EMPU (FOR0001 caso 5 FY −224,55 tf = soma do LDF); pilar «CORTINA» nos dois sentidos (exposição do pilar não existe
     na API); viga da contenção nos cruzamentos e na divisão das lajes; LDF lê FX/FY/MX/MY das concentradas
-  - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
+  - [x] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
+    (06/12/2026, D-1177, D-1178, PR #1038; `docs/validacao/PB8-IDA-E-VOLTA.md`): EST-PB8-MODELO5 e EST-PB8-OBRA-1L
+    CONFEREM; AGUARDA o aceite do gate pelo Eng. Rodrigo
+  - [ ] PB.8b O que o balanço da OBRA-1 ainda guarda (lasca/vértice repetido na importação, bloco sob pilar poligonal
+    girado, TOR/FLE, DFT, COMPAT, treliçada não retangular, carga em pilar que nasce em viga)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

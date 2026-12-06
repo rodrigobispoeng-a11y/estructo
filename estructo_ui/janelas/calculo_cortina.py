@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.fundacoes.cortinas import dimensionamento as dc
+from estructo_ui.textos_tela import nas_unidades_da_tela
 
 CABECALHO = ("Trecho", "Item", "Valor", "Situação")
 
@@ -163,6 +164,6 @@ class JanelaCalculoCortina(QWidget):
             self.hipoteses.addItem(h)
         self.avisos.clear()
         for a in [*r.avisos, *(f"{t.nome}: {a}" for t in r.trechos for a in t.avisos)]:
-            self.avisos.addItem(a)
+            self.avisos.addItem(nas_unidades_da_tela(a))
         if self.avisos.count() == 0:
             self.avisos.addItem(f"Sem avisos para {c.nome}.")

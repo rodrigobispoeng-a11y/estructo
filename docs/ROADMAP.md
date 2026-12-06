@@ -3193,8 +3193,9 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
   - [x] FR.5a conferência: FR-LAJ-12 a 17 e 09 (positivo 16–20, complementar, faixas ≥ 200 cm, negativo mínimo só
     aviso, ø8 sobre pilar, ø6,3 em garagem, casa de máquinas com malha dupla), critérios `lajes_conferencia_*` (D-1168)
-  - [ ] FR.5b opções no dimensionamento (garagem, ø8 sobre pilar, positivo 16–20, casa de máquinas)
-  - [ ] FR.5c momento volvente junto a cortina ou pilar rígido (ℓx/3)
+  - [x] FR.5b opções no dimensionamento: ø6,3 no positivo da garagem e ø8 sobre pilar ligados, positivo 16–20
+    desligado (D-1169)
+  - [ ] FR.5c casa de máquinas com malha dupla e momento volvente junto a cortina ou pilar rígido (ℓx/3)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
 - [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)

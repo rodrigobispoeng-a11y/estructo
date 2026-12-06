@@ -235,6 +235,18 @@ class VazioNervura:
     dy: float
 
 
+@dataclass(frozen=True)
+class EmpuxoLDF:
+    """PB.7 (D-1175): carga de empuxo do Modelador, lida na rodada EST-PB7:
+    `EMPUXO x1,y1; x2,y2 - PLTOPO 'planta' p_topo PLBASE 'planta' p_base` (cm e tf/m²), no caso EMPU."""
+    caso: int
+    pontos: tuple[tuple[float, float], tuple[float, float]]   # m
+    topo: str
+    base: str
+    valor_topo: float                                        # kN/m²
+    valor_base: float                                        # kN/m²
+
+
 @dataclass
 class PlantaLDF:
     nos: dict[int, tuple[float, float]] = field(default_factory=dict)
@@ -242,6 +254,7 @@ class PlantaLDF:
     pilares: list[PilarLDF] = field(default_factory=list)
     lajes: list[LajeLDF] = field(default_factory=list)
     cargas: list[CargaLDF] = field(default_factory=list)
+    empuxos: list[EmpuxoLDF] = field(default_factory=list)
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
     # PB.5: «BURACO x,y; ...; NVD n», furo de laje (abertura) do Modelador, polígono fechado (o 1º ponto repetido)
     buracos: list[list[tuple[float, float]]] = field(default_factory=list)
@@ -512,6 +525,9 @@ class _Leitor:
         if len(tokens) < 2:
             raise ValueError(f"linha {n}: carga ilegível {linha!r}")
         nome, tipo = tokens[0], tokens[1]
+        if nome == "EMPUXO":
+            self.empuxo(n, caso, linha)
+            return
         if nome not in self.por_nome:
             self.p.avisos.append(f"linha {n}: carga em {nome}, que não está na geometria")
         resto = linha.split(None, 2)[2] if len(tokens) > 2 else ""
@@ -544,6 +560,16 @@ class _Leitor:
             self.p.avisos.append(f"linha {n}: carga {tipo} de {nome} não lida ({erro})")
             return
         self.p.cargas.append(CargaLDF(caso, nome, tipo, valor * self.fator, nos, regiao))
+
+    def empuxo(self, n, caso, linha):
+        m = re.match(rf"EMPUXO\s+(.*?)\s+-\s+PLTOPO\s+'([^']*)'\s+({NUMERO})\s+PLBASE\s+'([^']*)'\s+({NUMERO})\s*$",
+                     linha)
+        pontos = _pares(m.group(1)) if m else []
+        if not m or len(pontos) != 2:
+            self.p.avisos.append(f"linha {n}: carga de empuxo ilegível; não lida")
+            return
+        self.p.empuxos.append(EmpuxoLDF(caso, (tuple(pontos[0]), tuple(pontos[1])), m.group(2), m.group(4),
+                                        float(m.group(3)) * self.fator, float(m.group(5)) * self.fator))
 
 
 def ler_ldf(conteudo: bytes | str, fator_tf_kn: float,

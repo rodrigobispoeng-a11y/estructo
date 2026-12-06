@@ -261,10 +261,12 @@ def _empuxos(edificio, empuxos: list[dict], avisos: list[str]) -> None:
             soltas.append(e)
     if empuxos:
         avisos.append(f"{len(empuxos)} carga(s) de empuxo no TQS ({len(empuxos) - len(soltas)} sobre viga-cortina); o "
-                      "Estructo calcula o empuxo pelos muros e a API do TQS não devolve os valores (D-1175)")
+                      "Estructo calcula o empuxo pelos muros, não pela carga do TQS (D-1175)")
     for e in soltas:
+        val = e.get("valores")
+        txt = f", {val[0]:g} → {val[1]:g} kN/m² (base → topo)" if val else ""
         avisos.append(f"{e.get('planta')}: carga de empuxo do TQS de {e.get('base') or '?'} a {e.get('topo') or '?'}, "
-                      f"({e['inicio'][0]:g}; {e['inicio'][1]:g}) → ({e['fim'][0]:g}; {e['fim'][1]:g}) cm, sem "
+                      f"({e['inicio'][0]:g}; {e['inicio'][1]:g}) → ({e['fim'][0]:g}; {e['fim'][1]:g}) cm{txt}, sem "
                       "viga-cortina embaixo: lance o muro no Estructo para levá-la")
 
 

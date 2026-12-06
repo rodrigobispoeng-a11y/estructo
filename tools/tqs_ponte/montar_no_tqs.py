@@ -447,9 +447,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                         v.get("dfs", 0.0), g, q, _adicionais(itens, casos, grelha)))
             if v.get("nivel_auxiliar"):
                 ops.append(("pax", p["nome"], "viga", v["nome"], int(v["nivel_auxiliar"])))
-            ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
             if v.get("cortina") or v.get("solo"):           # PB.7: «Simula cortina» e contato com o solo
+                # logo depois da viga: o Montador grava no último objeto criado, e _viga_pb5 cria cargas
                 ops.append(("viga_detalhe", p["nome"], v["nome"], bool(v.get("cortina")), bool(v.get("solo"))))
+            ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
         ops += _contencoes(dados, p, avisos)
         for x, y, recebe, apoia in cruzamentos(p["vigas"], p["nome"], avisos, pilares_da_planta(dados, p["nome"])):
             ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))

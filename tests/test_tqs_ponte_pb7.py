@@ -295,3 +295,52 @@ def test_volta_le_as_cargas_de_empuxo_e_avisa_as_soltas():
                      "base": "Fundacao"}], avisos)
     assert any("2 carga(s) de empuxo" in a and "1 sobre viga-cortina" in a for a in avisos)
     assert sum("sem viga-cortina embaixo" in a for a in avisos) == 1
+
+
+# Linha copiada do LDF da rodada EST-PB7 (06/12/2026, «CARGAS CASO 5» do Piso 1), com a viga-cortina «EMCONTSOL»
+LDF_EMPUXO = LDF_CORTINA.replace("COBR 4.00 CORTINA", "COBR 4.00 CORTINA EMCONTSOL") + """CARGAS CASO 5
+  EMPUXO 0.000000, 0.000000; 400.000000, 0.000000 - PLTOPO 'Piso 1' 1.81 PLBASE 'Fundação' 2.10
+  EMPUXO 0.000000, 500.000000; 400.000000, 500.000000 - PLTOPO 'Piso 1' 0.50 PLBASE 'Fundação' 1.00
+FIM
+"""
+
+
+def test_ldf_le_a_carga_de_empuxo_e_o_contato_com_o_solo():
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    planta = ler_ldf(LDF_EMPUXO, TF)
+    assert not [a for a in planta.avisos if "EMPUXO" in a]
+    e1, e2 = planta.empuxos
+    assert e1.caso == 5 and e1.pontos == ((0.0, 0.0), (4.0, 0.0)) and (e1.topo, e1.base) == ("Piso 1", "Fundação")
+    # tf/m² × 9,80665 (D-17) = kN/m²
+    assert e1.valor_topo == pytest.approx(1.81 * TF) and e1.valor_base == pytest.approx(2.10 * TF)
+    e, avisos = edificio_de_ldf("T", [PlantaTQS("Terreo", "Térreo", 0.0, 3.0, planta)], 30.0)
+    (v,) = e.pavimentos[0].vigas
+    assert v.ambiente == "Solo" and v.simula_cortina
+    assert any("2 carga(s) de empuxo" in a and "1 sobre viga-cortina" in a for a in avisos)
+    (solta,) = [a for a in avisos if "sem viga-cortina embaixo" in a]
+    assert f"{1.0 * TF:g} → {0.5 * TF:g} kN/m²" in solta
+
+
+def test_volta_nao_pareia_o_muro_com_viga_comum_no_mesmo_eixo():
+    ed = _edificio()
+    base = _pacote(ed)
+    tqs = _montado_com_viga(ed, h=240.0)
+    sub = next(p for p in tqs["plantas"] if p["nome"] == "Subsolo")
+    (vc,) = [v for v in sub["vigas"] if v["nome"] == "M1"]
+    vc["nome"], vc["cortina"] = "V901", False       # o TQS perdeu a marca: viga comum, não contenção
+    at = ao.planejar(ed, base, tqs, ed)
+    assert not [x for x in at.diferenca.alterados if isinstance(x.depois, mu.Muro)]
+    assert any(t == "Fica" and "M1" in x for t, x in at.linhas)
+
+
+def test_detalhe_da_viga_vem_logo_depois_da_viga_antes_das_cargas_em_trecho():
+    """O Montador grava o detalhe no último objeto criado: a carga em trecho (PB.5) não pode vir antes."""
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    e, _ = edificio_de_ldf("T", [PlantaTQS("Terreo", "Térreo", 0.0, 3.0, ler_ldf(LDF_EMPUXO, TF))], 30.0)
+    dados = json.loads(json.dumps(ida.pacote(e)))
+    (v,) = dados["plantas"][0]["vigas"]
+    v["cargas"].append({"caso": dados["casos"][0]["nome"] if dados.get("casos") else "G", "valor": 1.0,
+                        "trecho": [0.0, 100.0]})
+    ops, _ = mt.plano(dados)
+    tipos = [o[0] for o in ops if o[0] in ("viga", "viga_detalhe", "carga_linear")]
+    assert tipos[:3] == ["viga", "viga_detalhe", "carga_linear"]

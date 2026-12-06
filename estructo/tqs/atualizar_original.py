@@ -677,7 +677,9 @@ class _Plano:
         base = [*pb.get("muros", ()), *pb.get("cortinas", ())]
         if not base:
             return pt
-        pares, sumidos, _ = _parear(base, pt["vigas"], _viga_perto)
+        # só as vigas que o TQS guarda como contenção (CORTINA ou EMCONTSOL): a viga comum no mesmo eixo fica viga
+        candidatas = [v for v in pt["vigas"] if v.get("cortina") or v.get("solo")]
+        pares, sumidos, _ = _parear(base, candidatas, _viga_perto)
         atual = {c["id"]: c for c in (*pa.get("muros", ()), *pa.get("cortinas", ()))}
         for b, t in pares:
             a = atual.get(b.get("id"))

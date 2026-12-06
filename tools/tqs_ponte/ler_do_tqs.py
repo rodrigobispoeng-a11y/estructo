@@ -125,7 +125,7 @@ def ler(ed, B) -> dict:
         if c:
             c["adicional"] = True
             casos.append(c)
-    empuxo = _caso(cargas, B.PREFIXOEMPU)              # PB.7 (D-1175): o caso EMPU (numcasos 1 = ligado)
+    empuxo = _caso(cargas, getattr(B, "PREFIXOEMPU", "EMPU"))              # PB.7 (D-1175): o caso EMPU (numcasos 1 = ligado)
     modelo = _tenta(lambda: ed.model.structuralModel)
     return {"formato": FORMATO, "versao": VERSAO, "unidades": {"cobrimento": "cm", "pe_direito": "m", "fck": "MPa"},
             "materiais": {"fck_vigas_lajes": fck(mat.beamConcreteStrength), "fck_pilares": fck(mat.columnConcreteStrength),

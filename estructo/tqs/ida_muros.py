@@ -172,10 +172,14 @@ def laje_trava_o_topo(edificio, projeto, pav, m) -> bool:
     eixo = eixo_do_fuste(m)
     pontos = list(eixo) + [((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0) for a, b in zip(eixo, eixo[1:])]
     for laje in getattr(pav, "lajes", ()):
-        if len(laje.contorno) < 3 or not _no_intervalo(dfs, float(laje.rebaixo), float(laje.espessura)):
+        if len(laje.contorno) < 3 or getattr(laje, "nivel_auxiliar", 0):
+            continue                                  # como o pórtico (K.9a2): o patamar no nível auxiliar não trava
+        if not _no_intervalo(dfs, float(laje.rebaixo), float(laje.espessura)):
             continue
         contorno = [tuple(map(float, q)) for q in laje.contorno]
         vazios = [[tuple(map(float, q)) for q in f] for f in getattr(laje, "furos", ()) if len(f) >= 3]
+        vazios += [[tuple(map(float, q)) for q in a.contorno] for a in getattr(pav, "aberturas", ())
+                   if getattr(a, "laje_id", None) == laje.id and len(a.contorno) >= 3]
         if any(_distancia_a_regiao(q, contorno, vazios) <= alcance for q in pontos):
             return True
     return False

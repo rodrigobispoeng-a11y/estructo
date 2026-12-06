@@ -53,7 +53,7 @@ trabalha numa cópia; o modelo do usuário não muda.
 | B2 | Vento (V0, S1, S2, S3, Ca), desaprumo, modelo IV/VI, 2ª ordem | não lidos | idem (`WindLoads.GetWindLoadParametersNBR`, `Loads.outOfPlumbCases`, `Model`) |
 | B3 | Casos adicionais de carga (usuário, empuxo) | só os casos 3 e 4 do LDF | casos adicionais pela API (`GetAdditionalCasesNumber`, `GetLoad`) e pelos casos do LDF |
 | B4 | Pilar fictício (PF), viga fictícia (FIC), pilar «MOR FICTICIO» | PB.6: FIC/PF gerados pelo TQS não entram, a escada apoia na viga real; «FICTICIO» → `Pilar.ficticio` | `ColumnDetailing.isFictitious`; a API não tem viga fictícia (D-1174) |
-| B5 | Elementos em PAX sem sentido conhecido; escada sem DFS dos cantos | PB.6: rebaixo do PAX lido pela API (`GetAuxiliaryFloorUnderneath`); PAX negativo e escada sem DFS seguem fora, com aviso | D-1174 |
+| B5 | Elementos em PAX sem sentido conhecido; escada sem DFS dos cantos | PB.6: rebaixo do PAX lido pela API (`GetAuxiliaryFloorUnderneath`); na ida o nível auxiliar vai como rebaixo no nível da planta (PAX gravado pela API derruba o FXEXTME; rodada EST-PB6E confere); PAX negativo e escada sem DFS seguem fora, com aviso | D-1174 |
 | B6 | Desnível diferente nos nós do meio da viga | ficam o do início e o do fim | `BeamNode` |
 | B7 | Identidade: edifício que saiu do Estructo e voltou do TQS | vira outro edifício; «Conferir a montagem» só compara | volta como ATUALIZAÇÃO: casar elemento a elemento pelo nome/posição (ida guarda o id do Estructo), aplicar só as diferenças por comando de domínio (um Ctrl+Z) e manter tudo o que só o Estructo tem |
 | B8 | Muros, reservatórios (EE), empuxo | não lidos | a medir numa obra que tenha |

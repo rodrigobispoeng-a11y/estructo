@@ -21,4 +21,11 @@ O que mudou:
 - Testes: `tests/test_tqs_ponte_pb6.py` (10, oráculos à mão), `test_viga_ficticia_com_desnivel_por_no` passa a cobrar
   que a FIC não entra.
 
-Pendências: rodada EST-PB6 no TQS (hipóteses da D-1174).
+Rodadas no TQS V26.8.42 (notebook, segundo plano): EST-PB6 a EST-PB6E. Achados (D-1174): o PAX só grava com a planta
+marcada «com elementos inclinados» e, gravado, derruba o FXEXTME (vai como rebaixo no nível da planta); G e Q da
+escada no mesmo trecho em dois objetos derrubam o FXEXTME (vão num objeto só); LDF com 2 casas (desconto com meia
+unidade); viga do PAX não divide laje. Pilar fictício confirmado («NDETALHAR FICTICIO»). Rodada EST-PB6E: FXEXTME em
+todas as plantas, uma DIP por trecho, RESULTADO: CONFERE. Na mesma tarde a vigia do TQS (janelas.py) estava cega desde
+05/12: PR #1022.
+
+Pendências: nenhuma da PB.6; próxima PB.7.

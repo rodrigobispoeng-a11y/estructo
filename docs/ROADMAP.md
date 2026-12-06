@@ -2743,8 +2743,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     na última planta, D-576); a volta compara base e topo e deixa a inclinação mudada no TQS para a mão
   - [x] PB.6 (06/12/2026) FIC/PF, PAX e escadas nos dois sentidos: FIC gerada pelo TQS não entra e a escada apoia na
     viga real; pilar fictício guardado (`Pilar.ficticio`) e devolvido (isFictitious); níveis auxiliares como pisos
-    auxiliares do TQS e elementos no PAX; escada como metade da carga em cada ponta (a API do TQS V26 não cria lance
-    inclinado), descontada na volta; rebaixo do PAX lido pela API (D-1174). Rodada no TQS pendente (EST-PB6)
+    auxiliares (no TQS vão como rebaixo no nível da planta: o FXEXTME para com PAX gravado pela API); escada como
+    metade da carga em cada ponta (a API do TQS V26 não cria lance inclinado), G e Q do trecho num objeto só,
+    descontada na volta (D-1174). Rodada EST-PB6E no TQS V26.8.42 CONFERE (volta sem diferença)
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 

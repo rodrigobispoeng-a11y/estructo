@@ -513,11 +513,22 @@ def deslocamento_combinado(snap, resultados: dict[str, ss.ResultadoSnapshot], c:
 
 
 def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: CombinacaoAnalise,
-                        est: Estacao) -> tuple[float, ...]:
+                        est: Estacao, memo: dict | None = None) -> tuple[float, ...]:
+    """`memo` (IU.F17, 05/12/2026): dict de quem chama para todas as combinações das mesmas estações; o esforço de
+    cada caso na estação é calculado uma vez e serve a todas as combinações que têm o caso (antes, refeito em cada
+    uma). Mesma conta e mesma soma, na mesma ordem: valores iguais bit a bit."""
     _conferir_superposicao(resultados, c)          # mesmas recusas da superposição, sem somar a grelha
     total = [0.0] * 6
     for caso, f in c.parcelas:
-        v = esforcos_na_estacao(snap, resultados[caso], est)
+        if memo is None:
+            v = esforcos_na_estacao(snap, resultados[caso], est)
+        else:
+            res = resultados[caso]
+            chave = (id(res), est.barra, est.x.hex() if isinstance(est.x, float) else est.x, est.lado)
+            guardado = memo.get(chave)
+            if guardado is None or guardado[0] is not res:
+                guardado = memo[chave] = (res, esforcos_na_estacao(snap, res, est))
+            v = guardado[1]
         total = [t + f * x for t, x in zip(total, v)]
     return tuple(total)
 
@@ -525,7 +536,8 @@ def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: Co
 def envoltoria(snap, resultados, combs: list[CombinacaoAnalise], ests: list[Estacao]) -> list[EnvoltoriaEstacao]:
     saida = []
     for est in ests:
-        valores = [(c.nome, esforcos_combinados(snap, resultados, c, est)) for c in combs]
+        memo: dict = {}                            # IU.F17: o caso na estação, uma vez para todas as combinações
+        valores = [(c.nome, esforcos_combinados(snap, resultados, c, est, memo)) for c in combs]
         maximos, minimos = [], []
         for k in range(6):
             nmax, vmax = max(valores, key=lambda t: t[1][k])
@@ -630,6 +642,7 @@ def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
         pontos = [("base", grupos[0], "i")] + [("intermediaria", g, "j") for g in grupos[:-1]] + \
                  [("topo", grupos[-1], "j")]
         for estacao, grupo, lado in pontos:
+            memo: dict = {}                        # IU.F17: o caso na estação, uma vez para todas as combinações
             for c in combs:
                 cc, gz = segunda_ordem.get(c.nome, (c, None))
                 partes, cota = [], None
@@ -644,7 +657,7 @@ def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
                     # o pilar é vertical: a ação do trecho de cima no de baixo é S(x) com x crescendo para cima
                     eixos = next(iter(resultados.values())).eixos[b.id]
                     partes.append((_lamina_da_barra(b), r,
-                                   _pilar_global(esforcos_combinados(snap, resultados, cc, est), eixos), b))
+                                   _pilar_global(esforcos_combinados(snap, resultados, cc, est, memo), eixos), b))
                 yield pilar, lance, estacao, cota, c, gz, partes
 
 

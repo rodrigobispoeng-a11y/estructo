@@ -2709,7 +2709,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.4 (06/12/2026) Volta como atualização do edifício original: ids na ida, fusão de três vias (ida × TQS ×
     original), pilares/vigas/lajes por comando de domínio (um Ctrl+Z), criados e apagados, critérios com o volta.json,
     botão «Atualizar o original» (D-1119). Rodada no TQS feita (EST-PB4-ORIGINAL, D-1119)
-  - [ ] PB.4b Fundações (sapatas, blocos) e viga alavanca na volta como atualização
+  - [x] PB.4b (06/12/2026) Fundações (sapatas, blocos) e viga alavanca na volta como atualização: fusão de três vias
+    no sistema local do original, base/excentricidade/alturas/colarinho da sapata, caixa/altura/estacas do bloco, b/h/DFS
+    da alavanca, fundações criadas e apagadas no mesmo Ctrl+Z (D-1170). Rodada no TQS pendente
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos

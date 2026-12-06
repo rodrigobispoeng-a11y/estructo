@@ -36,7 +36,7 @@ falta para levar o dado (lido no código do pacote; não rodado ainda).
 | A10 | Viga inclinada; pilar inclinado | PB.5: rampa horizontal com o DFS do início (a API não cria viga inclinada; DFS do fim na seção variável, só 3D; D-1172); pilar inclinado com uma seção por planta no ponto do nível (`columnSloped`) | rampa: não; pilar: sim (`columnSloped`, `ColumnCreateSection`) | `ida._pilar`, `montar.trechos_do_pilar` |
 | A11 | Abertura em laje (1 no Térreo) | PB.5: furo de laje do TQS (Shaft); volta pelo BURACO do LDF como abertura | sim: `CreateSlabOpening(polig, 0, 0)` | `ida._aberturas`, `importar_ldf._lajes` |
 | A12 | Furo em viga (1 no Tipo) | PB.5: furo pelo centro no eixo, rebaixo do topo; volta na PB.5b (formato no LDF a ler na rodada) | sim: `CreateBeamOpening` (classe `BeamOpening` do pacote 3.0.23 consertada na montagem) | `ida._furos_viga`, `montar._furo_viga` |
-| A13 | Escada | fora | laje com dados de escada (`StairCase`); a sondar | idem |
+| A13 | Escada | PB.6: metade da carga em cada ponta (D-114) na viga de apoio ou na planta/PAX; o lance fica no Estructo | a API V26 não cria laje inclinada (`CreateSlab` fixa iescada = 0, sem cota por vértice) | `ida._escadas` (D-1174) |
 | A14 | Muro e cortina, empuxo | fora | empuxo sim (`CreateSoilPressureLoad`); parede: a sondar (pilar-parede ou laje vertical) | idem |
 | A15 | Treliçada fora de 0°/90° ou não retangular; vazio que toca pilar | sai maciça / fica fora (2 vazios no modelo) | o TQS recusa fôrma sobre pilar: diferença de modelo, não perda | `ida._trelicada`, `_vazios_fora_dos_pilares` |
 | A16 | Laje cruzada por viga | dividida e renomeada (L7–L9 no modelo) | regra do TQS | `ida._com_lajes_divididas` |
@@ -52,8 +52,8 @@ trabalha numa cópia; o modelo do usuário não muda.
 | B1 | fck por elemento, CAA, cobrimentos | fck único digitado na importação; o resto não é lido | ler pela API (`Materials`, `Covers`) num script de leitura que roda na máquina do TQS ao lado do `montar_no_tqs.py`, gravando um `volta.json` |
 | B2 | Vento (V0, S1, S2, S3, Ca), desaprumo, modelo IV/VI, 2ª ordem | não lidos | idem (`WindLoads.GetWindLoadParametersNBR`, `Loads.outOfPlumbCases`, `Model`) |
 | B3 | Casos adicionais de carga (usuário, empuxo) | só os casos 3 e 4 do LDF | casos adicionais pela API (`GetAdditionalCasesNumber`, `GetLoad`) e pelos casos do LDF |
-| B4 | Pilar fictício (PF), viga fictícia (FIC), pilar «MOR FICTICIO» | aviso; P14–P17 descartados | `FoundationData.ficticiousColumn`, `BeamNode`; regra do Estructo para apoio fictício |
-| B5 | Elementos em PAX sem sentido conhecido; escada sem DFS dos cantos | fora, com aviso | `StairCase` e o nível auxiliar dos dados do edifício pela API |
+| B4 | Pilar fictício (PF), viga fictícia (FIC), pilar «MOR FICTICIO» | PB.6: FIC/PF gerados pelo TQS não entram, a escada apoia na viga real; «FICTICIO» → `Pilar.ficticio` | `ColumnDetailing.isFictitious`; a API não tem viga fictícia (D-1174) |
+| B5 | Elementos em PAX sem sentido conhecido; escada sem DFS dos cantos | PB.6: rebaixo do PAX lido pela API (`GetAuxiliaryFloorUnderneath`); PAX negativo e escada sem DFS seguem fora, com aviso | D-1174 |
 | B6 | Desnível diferente nos nós do meio da viga | ficam o do início e o do fim | `BeamNode` |
 | B7 | Identidade: edifício que saiu do Estructo e voltou do TQS | vira outro edifício; «Conferir a montagem» só compara | volta como ATUALIZAÇÃO: casar elemento a elemento pelo nome/posição (ida guarda o id do Estructo), aplicar só as diferenças por comando de domínio (um Ctrl+Z) e manter tudo o que só o Estructo tem |
 | B8 | Muros, reservatórios (EE), empuxo | não lidos | a medir numa obra que tenha |

@@ -2741,7 +2741,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     pelo centro em cada seção do pilar inclinado. Código feito; falta a rodada EST-PB5/EST-PB5-INC confirmar.
   - [x] PB.5c (06/12/2026) Volta do pilar inclinado: a importação lê «INCLINADO» do LDF (base no nascimento, topo
     na última planta, D-576); a volta compara base e topo e deixa a inclinação mudada no TQS para a mão
-  - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
+  - [x] PB.6 (06/12/2026) FIC/PF, PAX e escadas nos dois sentidos: FIC gerada pelo TQS não entra e a escada apoia na
+    viga real; pilar fictício guardado (`Pilar.ficticio`) e devolvido (isFictitious); níveis auxiliares como pisos
+    auxiliares do TQS e elementos no PAX; escada como metade da carga em cada ponta (a API do TQS V26 não cria lance
+    inclinado), descontada na volta; rebaixo do PAX lido pela API (D-1174). Rodada no TQS pendente (EST-PB6)
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 

@@ -77,10 +77,11 @@ def e_do_lote(exe: str, pid: int, pid_proprio: int, criado_em: float, inicio: fl
     return criado_em >= inicio - 1.0
 
 
-def aviso_sem_janelas(minimizadas: int, segundo_plano: bool) -> str:
+def aviso_sem_janelas(minimizadas: int, segundo_plano: bool, tqs_novas: int = 1) -> str:
     """06/12/2026: a vigia passou o dia sem reconhecer o lote e só se via no «0 janela(s) minimizada(s)». Lote do TQS
-    em segundo plano sempre tem janela a minimizar (o gerenciador): zero é sinal de vigia cega."""
-    if segundo_plano and minimizadas == 0:
+    em segundo plano sempre tem janela a minimizar (o gerenciador): zero, com janela de programa do TQS aberta depois
+    do início (`tqs_novas`), é sinal de vigia cega; sem janela nova do TQS (só leitura pela API) não avisa."""
+    if segundo_plano and minimizadas == 0 and tqs_novas > 0:
         return ("AVISO: a vigia não minimizou nenhuma janela; se o comando processou no TQS, ela não reconheceu o lote "
                 "e as caixas de erro podem ter ficado na tela")
     return ""
@@ -112,6 +113,7 @@ class VigiaDeJanelas:
         self._parar = threading.Event()
         self._fio: threading.Thread | None = None
         self._vistas: set[int] = set()
+        self._tqs_novas: set[int] = set()       # janelas de programas do TQS iniciados depois da vigia
 
     def __enter__(self):
         self.inicio = time.time()
@@ -170,6 +172,8 @@ class VigiaDeJanelas:
         novas = []
         pais = _pais_sem_erro()
         for hwnd, classe, exe, visivel, pid, criado_em, titulo, filhos, minimizada in _janelas():
+            if PASTA_TQS in exe.upper().replace("/", "\\").split("\\") and criado_em >= self.inicio - 1.0:
+                self._tqs_novas.add(hwnd)
             if not e_do_lote(exe, pid, os.getpid(), criado_em, self.inicio, pais):
                 continue
             if e_caixa_de_mensagem(classe, visivel, filhos):
@@ -435,7 +439,7 @@ def main(argv=None) -> int:
     with VigiaDeJanelas(a.registro, segundo_plano=not a.primeiro_plano) as vigia:
         codigo = _rodar_repassando(cmd, extra)
     print(f"vigia: {len(vigia.fechadas)} caixa(s) de erro fechada(s), {len(vigia.minimizadas)} janela(s) minimizada(s)")
-    if aviso := aviso_sem_janelas(len(vigia.minimizadas), not a.primeiro_plano):
+    if aviso := aviso_sem_janelas(len(vigia.minimizadas), not a.primeiro_plano, len(vigia._tqs_novas)):
         print(aviso)
     return codigo
 

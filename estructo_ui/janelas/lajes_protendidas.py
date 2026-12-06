@@ -240,13 +240,16 @@ class PlantaProtendidas(VistaDocumento):
         altura = 1.6
         for k in cotas:
             x, y = k.ponto
+            if k.tipo == cc.PERFIL:              # reta pontilhada perpendicular ao feixe, como na prancha
+                ra, rb = cc.reta_da_cota(k, cabos, 3.0 * mm)
+                sobre.linhas.extend((list(t), COR_LINHA_COTAGEM) for t in cc.pontilhado(ra, rb, 0.5 * mm, 1.0 * mm))
             sobre.linhas.append(([(x + r * math.cos(2 * math.pi * i / 12), y + r * math.sin(2 * math.pi * i / 12))
                                   for i in range(13)], COR_LINHA_COTAGEM))
             # texto PERPENDICULAR ao cabo, começando logo depois do ponto (regra do Eng. Rodrigo, 06/12/2026)
             a = math.radians(_angulo_legivel(k.angulo + 90.0))
             ux, uy, nx, ny = math.cos(a), math.sin(a), -math.sin(a), math.cos(a)
             ao_longo = 1.0 * mm
-            fora = -altura / 2.0 * mm
+            fora = 0.8 * mm                      # ao lado da reta pontilhada, não sobre ela
             # do lado oposto ao do texto das distâncias (que fica no «para cima» do cabo)
             g_ = math.radians(_angulo_legivel(k.angulo))
             lado = -1.0 if math.cos(a) * -math.sin(g_) + math.sin(a) * math.cos(g_) > 0 else 1.0

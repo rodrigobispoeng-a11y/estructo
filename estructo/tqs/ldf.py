@@ -246,6 +246,7 @@ class PlantaLDF:
     lajes: list[LajeLDF] = field(default_factory=list)
     cargas: list[CargaLDF] = field(default_factory=list)
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
+    buracos: list[list[tuple[float, float]]] = field(default_factory=list)     # T.10f: «BURACO» (furo em laje)
     vazios_nervura: list[VazioNervura] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
 
@@ -341,6 +342,9 @@ class _Leitor:
         tokens = _TOKEN.findall(linha)
         if tokens[0] == "CAPITEL":
             self.p.capiteis.append(_pares(linha))
+            return
+        if tokens[0] == "BURACO":            # T.10f (Yara 02-COBERTURA): «BURACO x,y; x,y; … [NVD n]», o polígono
+            self.p.buracos.append(_pares(linha.split("NVD")[0]))
             return
         if tokens[0] == "VNERV":
             (centro,) = _pares(linha)[:1] or [None]

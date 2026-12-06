@@ -490,6 +490,28 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
 ORIGEM_FAIXA = "faixa_da_laje"        # D-1017: chave da origem da carga da laje vizinha sobre a viga faixa
 
 
+def _buracos(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
+    """T.10f (Yara 02-COBERTURA, FOR0004: furo de 40 × 40 com o X na camada BURACO e as cotas dele): o «BURACO» do LDF
+    vira abertura «Furo em laje» na laje que contém o centro dele (o LDF fecha o polígono repetindo o 1º ponto). Fora
+    de laje: aviso. O tipo «Furo em laje» não mexe na distribuição das nervuras (o TQS não traz o tipo)."""
+    from estructo.modelo.elementos import Abertura
+    k = len(pav.aberturas)
+    for poli in pt.planta.buracos:
+        pts = [tuple(q) for q in poli]
+        if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6:
+            pts = pts[:-1]
+        if len(pts) < 3:
+            continue
+        centro = pg.centroide(pts)
+        laje = next((lj for lj in pav.lajes if pg.ponto_no_poligono(centro, lj.contorno) != pg.FORA), None)
+        if laje is None:
+            avisos.append(f"{pt.nome}: furo do TQS em ({centro[0]:.2f}; {centro[1]:.2f}) m fora das lajes; não "
+                          "importado")
+            continue
+        k += 1
+        pav.aberturas.append(Abertura(f"F{k}", laje_id=laje.id, contorno=pts, tipo="Furo em laje"))
+
+
 def _lajes_sobre_as_faixas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     """T.10k (D-1017, escolha do Eng. Rodrigo em 05/12/2026: «Aplicar, com aviso»): a viga faixa («FAI») recebe por área
     as cargas adicionais (ADI, a laje inteira) das lajes vizinhas, meia largura de cada lado: carga por área de valor/2
@@ -603,6 +625,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         pav = next(p for p in e.pavimentos if p.nome == pt.nome)
         _vigas(pav, pt, avisos)
         _lajes(pav, pt, avisos)
+        _buracos(pav, pt, avisos)
         _lajes_sobre_as_faixas(pav, pt, avisos)
         _pontuais(pav, pt, avisos)
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)

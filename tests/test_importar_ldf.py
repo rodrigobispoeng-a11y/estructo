@@ -558,3 +558,21 @@ def test_viga_faixa_recebe_a_carga_das_lajes_vizinhas():
     assert perm / FATOR == pytest.approx(0.10)
     assert all(c.trecho is None for c in faixa)
     assert any("Topo VT3: viga faixa com a carga das lajes LT1, LT2" in a for a in avisos)
+
+
+def test_buraco_do_ldf_vira_furo_na_laje():
+    """T.10f (Yara 02-COBERTURA: «BURACO 1822.66,1422.36; 1782.66,1422.36; …; NVD 206», furo de 40 × 40 com o X na
+    camada BURACO da FOR0004 e as cotas «40»): vira abertura «Furo em laje» na laje que contém o centro dele; o furo
+    fora das lajes fica de fora com aviso. Oráculo: o quadrado de 20 × 40 cm em x 100–120, y 50–90 → centro (1,10;
+    0,70) m, dentro da LT1 (x 0–2,5); o de x 600 está fora do edifício."""
+    texto = TOPO.replace("CAPITEL", "BURACO  120.0,90.0; 100.0,90.0; -\n   100.0,50.0; 120.0,50.0; -\n"
+                         "   120.0,90.0;  NVD 206\nBURACO  620.0,90.0; 600.0,90.0; 600.0,50.0; 620.0,90.0;  NVD 206\n"
+                         "CAPITEL", 1)
+    e, avisos = edificio_de_ldf("T", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR))], 25.0)
+    pav = _pav(e, "Topo")
+    (f1,) = pav.aberturas
+    lt1 = next(lj for lj in pav.lajes if lj.nome == "LT1")
+    assert (f1.nome, f1.tipo, f1.laje_id) == ("F1", "Furo em laje", lt1.id)
+    assert sorted((round(x, 6), round(y, 6)) for x, y in f1.contorno) == [(1.0, 0.5), (1.0, 0.9), (1.2, 0.5),
+                                                                          (1.2, 0.9)]
+    assert any("fora das lajes" in a for a in avisos)

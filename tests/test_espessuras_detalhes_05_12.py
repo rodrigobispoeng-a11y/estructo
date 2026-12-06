@@ -21,6 +21,15 @@ def test_espessura_do_nivel_do_detalhe():
     assert dx.espessura_do_nivel(doc, "Ferros") == 40
     assert sf.espessura_impressa_do_nivel(doc, "Ferros") == pytest.approx(0.40)
     assert sf.espessura_impressa_do_nivel(doc, "Cotas e rótulos") == pytest.approx(0.20)
+    assert sf.espessura_impressa_do_nivel(doc, "Forma no corte") == pytest.approx(0.20)   # contorno da seção em corte
+
+
+def test_arquivo_dxf_sem_lineweight(tmp_path):
+    import ezdxf
+    doc = _doc()
+    dxf, _rel = dx.exportar(doc, tmp_path / "d.dxf", "cm")
+    assert any(e.dxf.lineweight == 40 for e in dxf.modelspace())               # em memória, para o PDF
+    assert all(e.dxf.lineweight == -1 for e in ezdxf.readfile(str(tmp_path / "d.dxf")).modelspace())
 
 
 def test_editor_em_plotagem(qtbot):

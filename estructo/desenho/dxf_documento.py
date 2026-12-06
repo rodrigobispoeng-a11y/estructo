@@ -44,6 +44,8 @@ ESPESSURA_GROSSA = 35
 # 05/12/2026 (Eng. Rodrigo, estilo de plotagem): os ferros da camada FERRO (cor 160) de todos os detalhamentos de
 # armaduras com 0,40 mm; o contorno e as barras/estribos na seção (FERROLONG) continuam com 0,35
 ESPESSURA_FERRO = 40
+# 05/12/2026 20h47 Cuiabá (Eng. Rodrigo): a linha de contorno das seções em corte com 0,20 mm (era 0,35 desde 17/11)
+ESPESSURA_CONTORNO = 20
 # 17/11/2026 (Eng. Rodrigo, corte da viga): a barra longitudinal cortada é um círculo com hachura sólida preta e contorno
 # de 0,1 mm impresso (camada das barras cortadas, preta no PDF)
 ESPESSURA_BARRA_CORTADA = 9          # 0,09 mm: a pena válida do DXF mais perto de 0,1 (o PDF imprime 0,10)
@@ -70,7 +72,7 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     if n in NIVEIS_FORMA_DE_FUNDO:
         return ESPESSURA_FORMA_DE_FUNDO
     if n in NIVEIS_CONTORNO:
-        return ESPESSURA_GROSSA
+        return ESPESSURA_CONTORNO
     if "cortad" in n:
         # nos blocos também (Eng. Rodrigo, 21/11/2026: o pilar sobre o bloco com as definições das sapatas)
         return ESPESSURA_BARRA_CORTADA_SAPATA if ("sapata" in n or "bloco" in n) else ESPESSURA_BARRA_CORTADA
@@ -282,8 +284,24 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
             e.set_xdata(APLICACAO, [(1000, "id"), (1000, o.id)])
             rel.entidades[e.dxftype()] += 1
     if caminho is not None:
-        dxf.saveas(str(Path(caminho)))
+        gravar_sem_lineweight(dxf, caminho)
     return dxf, rel
+
+
+def gravar_sem_lineweight(dxf, caminho) -> None:
+    """Grava o DXF sem o lineweight nas entidades (pedido do Eng. Rodrigo de 05/12/2026: no DXF a espessura é a da
+    layer e do CTB). O documento em memória não muda: o PDF e a folha na tela leem dele as espessuras impressas."""
+    tiradas = []
+    for bloco in dxf.blocks:                              # o espaço do modelo, o do papel e os blocos
+        for e in bloco:
+            if e.dxf.hasattr("lineweight") and e.dxf.lineweight != -1:
+                tiradas.append((e, e.dxf.lineweight))
+                e.dxf.discard("lineweight")
+    try:
+        dxf.saveas(str(Path(caminho)))
+    finally:
+        for e, lw in tiradas:
+            e.dxf.lineweight = lw
 
 
 TIPOS_DE_LINHA_BORDA = {"Tracejada": "DASHED", "Pontilhada": "DOT", "Traço-ponto": "DASHDOT"}

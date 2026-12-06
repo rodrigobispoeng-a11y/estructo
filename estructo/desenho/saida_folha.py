@@ -581,7 +581,8 @@ def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
     caminho = Path(caminho)
     pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
-    dxf.saveas(str(caminho))
+    from estructo.desenho import dxf_documento as dx
+    dx.gravar_sem_lineweight(dxf, caminho)               # 05/12/2026: espessura pela layer e pelo CTB
     return dxf
 
 

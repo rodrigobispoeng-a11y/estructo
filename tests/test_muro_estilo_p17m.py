@@ -1,7 +1,8 @@
 """P.17m: estilo final do detalhe do muro de arrimo, aprovado pelo Eng. Rodrigo em 16/11/2026 (versão 7).
 
 Oráculos (regras ditas por ele, conferidas à mão):
-- contorno da seção e ferros com 0,35 mm no DXF (lineweight 35, em centésimos de mm), textos na pena da camada;
+- contorno da seção 0,20 mm e ferros 0,40 mm (05/12/2026; eram 0,35) no DXF em memória (lineweight em centésimos de mm),
+  textos na pena da camada; o arquivo DXF sai sem lineweight (layer e CTB);
 - hachura de solo do aterro: EARTH a 45°, cinza médio RGB (128, 128, 128) no DXF e cinza claro no PDF, em faixa em C
   de largura w = 0,3 · mín(talão, H − h); no exemplo `lint`: talão 1,85, H − h = 4,20 → w = 0,555;
 - na tela, a hachura de solo cinza (ACI 8) e o texto da faixa do corrido verde (ACI 3);
@@ -24,9 +25,10 @@ def _doc():
 
 def test_espessura_035_no_contorno_e_nos_ferros_de_todos_os_detalhes():
     doc = _doc()
-    assert dx.espessura_do_nivel(doc, "Forma no corte") == 35
+    # 05/12/2026 20h47 (Eng. Rodrigo): o contorno das seções em corte com 0,20 mm
+    assert dx.espessura_do_nivel(doc, "Forma no corte") == 20
     # 05/12/2026 (Eng. Rodrigo, estilo de plotagem): os ferros da camada FERRO (cor 160) passam a 0,40 mm em todos os
-    # detalhamentos de armaduras; as barras na seção (FERROLONG) e o contorno ficam com 0,35
+    # detalhamentos de armaduras; as barras na seção (FERROLONG) ficam com 0,35
     assert dx.espessura_do_nivel(doc, "Ferros") == 40 and dx.espessura_do_nivel(doc, "Barras na seção") == 35
     # os pontos das barras corridas: contorno de 0,1 mm (pena 0,09 no DXF), regra do Eng. Rodrigo de 17/11/2026 para
     # toda barra em corte; troca do oráculo aprovada por ele em 18/11/2026
@@ -36,10 +38,10 @@ def test_espessura_035_no_contorno_e_nos_ferros_de_todos_os_detalhes():
     # 17/11/2026 (Eng. Rodrigo): vale para todos os detalhes de armadura, não para a planta de fôrmas
     outro = md.documento(_dados())
     outro.aplicacao = {**outro.aplicacao, "tipo": "sapata"}
-    assert dx.espessura_do_nivel(outro, "Ferros") == 40 and dx.espessura_do_nivel(outro, "Forma") == 35
+    assert dx.espessura_do_nivel(outro, "Ferros") == 40 and dx.espessura_do_nivel(outro, "Forma") == 20
     outro.tipo = "armadura_pilar"
     assert dx.espessura_do_nivel(outro, "Estribos e grampos na seção") == 35
-    assert dx.espessura_do_nivel(outro, "Pilar (seção)") == 35
+    assert dx.espessura_do_nivel(outro, "Pilar (seção)") == 20
     assert dx.espessura_do_nivel(outro, "Círculos das barras") is None
     assert dx.espessura_do_nivel(outro, "Textos de armação") is None
     outro.tipo = "planta_formas"
@@ -52,8 +54,10 @@ def test_dxf_do_muro_com_pena_grossa_textos_finos_e_hachura_de_solo(tmp_path):
     nomes = {n.numero: dx.nome_da_camada(doc, n.numero, None) for n in doc.niveis}
     msp = dxf.modelspace()
     contorno = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == nomes[md.N_SECAO]]
-    assert contorno and all(e.dxf.lineweight == 35 for e in contorno)
-    assert all(e.dxf.lineweight != 35 for e in msp.query("TEXT"))
+    assert contorno and all(e.dxf.lineweight == 20 for e in contorno)          # em memória (PDF e folha na tela)
+    assert all(e.dxf.lineweight != 20 for e in msp.query("TEXT"))
+    import ezdxf                                   # o arquivo sai sem lineweight (05/12/2026: layer e CTB)
+    assert all(e.dxf.lineweight == -1 for e in ezdxf.readfile(str(tmp_path / "muro.dxf")).modelspace())
     solo = [h for h in msp.query("HATCH") if h.dxf.get("pattern_name") == "EARTH"]
     assert len(solo) == 1 and solo[0].rgb == (128, 128, 128) and solo[0].dxf.pattern_angle == pytest.approx(45.0)
     assert sf._e_hachura_de_solo(solo[0])

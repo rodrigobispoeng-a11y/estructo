@@ -288,6 +288,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # FR.4a (D-1065, D-1164): engastamento da laje na viga de desnível. O TQS mantém a laje contínua sobre a viga
+    # (o rebaixo não muda a ligação; engaste parcial só pelo «Vincular» do bordo); o procedimento França 9504 articula
+    # o bordo com desnível até 20 cm e usa δ = 0,70 acima disso. Padrão = o do TQS (D-1065), França como opção.
+    DefinicaoCriterio("grelha_desnivel_engaste",
+                      "Grelha: engastamento das lajes pelo desnível sobre a viga (0 = contínuo, como o TQS; 1 = pelo "
+                      "desnível, procedimento França 9504)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "D-1065 (padrão igual ao TQS); procedimento França 9504 como opção; D-1164",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_desnivel_limite_articulado",
+                      "Grelha: desnível entre lajes até o qual o bordo sobre a viga fica articulado (com o "
+                      "engastamento pelo desnível)",
+                      "Modelo de grelha", 0.20, 0.0, 2.0, "comprimento",
+                      "procedimento França 9504 (20 cm, D-1065); D-1164",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_desnivel_fator_engaste",
+                      "Grelha: fator de engastamento δ do bordo com desnível acima do limite (0 = articulado; 1 = "
+                      "contínuo)",
+                      "Modelo de grelha", 0.70, 0.0, 1.0, "adimensional",
+                      "procedimento França 9504 (δ = 0,70, D-1065); mola pelo fator de fixação de Monforton e Wu "
+                      "(1963); D-1164",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta de 0,01 cm da barra de laje no eixo da viga
     # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo
     DefinicaoCriterio("grelha_comprimento_plastificado",
@@ -558,6 +580,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_lance_fundacao": ("Análise", "Pilares", "Fundações"),
     "grelha_plastifica_lajes_vigas": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
+    "grelha_desnivel_engaste": ("Análise", "Lajes"),
+    "grelha_desnivel_limite_articulado": ("Análise", "Lajes"),
+    "grelha_desnivel_fator_engaste": ("Análise", "Lajes"),
     "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_pilar_sem_viga_no_centroide": ("Análise", "Lajes", "Pilares"),

@@ -83,7 +83,9 @@ class Arco:
 
     def ponto(self, fi: float) -> tuple:
         c, s = math.cos(fi), math.sin(fi)
-        return tuple(self.centro[k] + self.raio * (c * self.e1[k] + s * self.e2[k]) for k in range(3))
+        o, r, e1, e2 = self.centro, self.raio, self.e1, self.e2
+        return (o[0] + r * (c * e1[0] + s * e2[0]), o[1] + r * (c * e1[1] + s * e2[1]),
+                o[2] + r * (c * e1[2] + s * e2[2]))
 
 
 @dataclass(frozen=True)
@@ -125,8 +127,24 @@ def raio_dobra(b: Barra3D) -> float:
     return br.raio_eixo(br.Barra(pontos=((0.0, 0.0), (1.0, 0.0)), bitola=b.bitola, aco=b.aco, uso=b.uso, pino=b.pino))
 
 
+# IU.F18 (06/12/2026): a curva de cada barra, feita uma vez (a verificação de colisões pedia a mesma curva a cada par
+# de cápsulas). Guardada pelo id do objeto e conferida com `is` (a barra é imutável); devolve uma cópia da lista
+_CURVAS: dict = {}
+
+
 def curva(b: Barra3D) -> list:
     """Retos e arcos da barra, na ordem do eixo. Recusa dobra de 180° num só canto e trecho curto para os recuos."""
+    par = _CURVAS.get(id(b))
+    if par is not None and par[0] is b:
+        return list(par[1])
+    saida = _curva(b)
+    if len(_CURVAS) >= 20000:
+        _CURVAS.clear()
+    _CURVAS[id(b)] = (b, tuple(saida))
+    return saida
+
+
+def _curva(b: Barra3D) -> list:
     pts = [_ponto3(p) for p in b.pontos]
     n = len(pts)
     if n < 2 or (b.fechada and n < 3):

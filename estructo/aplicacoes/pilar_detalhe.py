@@ -354,6 +354,7 @@ class _Barra:
     gancho_topo_cm: int = 0            # tirante (fatia 7): a dobra no topo da viga de cima
     tirante: bool = False              # tirante (fatia 7): as dobras longas afastam a faixa dos estribos
     traspasse_cm: int = 0              # tirante (fatia 7): o traspasse acima do nível de cima, cotado
+    repete_pe: bool = False            # FR.2b: arranque do grupo alternado; gancho e embutimento já cotados no outro
 
 
 def _n(*itens) -> list:
@@ -1449,7 +1450,7 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         topo = pe + reto
         pts = ([(x + g, pe)] if b.gancho_cm else []) + [(x, pe), (x, topo)] + ([(x + gt, topo)] if gt else [])
         # o texto de cada dobra centralizado nela (Eng. Rodrigo, 20/11/2026)
-        if b.gancho_cm:
+        if b.gancho_cm and not b.repete_pe:
             t_g = f"{b.gancho_cm}"
             d.texto(N_TEXTOS, t_g, (x + max(g / 2 - largura(t_g) / 2, 0.0), pe - 0.3))
         if b.gancho_topo_cm:
@@ -1542,6 +1543,11 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     return topo
 
 
+def _sobe_alternada(p) -> int:
+    """cm que o pé da posição do grupo da emenda alternada fica acima do nível da base do lance (FR.2b, D-1160)."""
+    return int(p.medidas_cm[0]) if getattr(p, "alternada", False) and p.medidas_cm else 0
+
+
 def _sobe_no_reservatorio(arm, b, ultimo_lance: bool) -> bool:
     """A barra do último lance que sobe acima do fundo do reservatório (FR.2a, D-1069): leva a cota da subida."""
     return (ultimo_lance and arm is not None and int(getattr(arm, "topo_reservatorio_cm", 0) or 0) > 0
@@ -1603,15 +1609,24 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
         for p, q in arr:
             # separado, a barra curta faz traspasse com as barras do lance: continua (○, regra do Eng. Rodrigo de
             # 19/11/2026: morre só a barra sem outra no mesmo alinhamento acima); junto, segue a regra do lance
+            repete = bool(getattr(p, "alternada", False))       # FR.2b: o pé igual ao do outro arranque
             saida.append(_Barra(p, q, "aberta" if proprias else simb, base - embutimento * 100.0 / E,
-                                cota_esq=embutimento, gancho_cm=arm.gancho_arranque_cm, nivel_cota=base))
+                                cota_esq=None if repete else embutimento, gancho_cm=arm.gancho_arranque_cm,
+                                nivel_cota=None if repete else base, repete_pe=repete))
         for p, q in proprias:
+            sobe = _sobe_alternada(p)
             saida.append(_dobrada(p, q, base, la, E) or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb,
-                                                            base))
+                                                            base + sobe / E, cota_esq=sobe / 100.0 or None,
+                                                            nivel_cota=base if sobe else None))
     else:
         e_pe = emendas.get(la.nivel)
         desce = e_pe.descida_cm / 100.0 if e_pe is not None and e_pe.no_lance_de_baixo else 0.0
         for p, q in _das_posicoes(arm, "longitudinal", la.nivel):
+            sobe = _sobe_alternada(p)
+            if sobe:
+                # FR.2b (D-1160): o grupo da emenda alternada nasce acima do nível, cotado à esquerda
+                saida.append(_Barra(p, q, simb, base + sobe / E, cota_esq=sobe / 100.0, nivel_cota=base))
+                continue
             # a que não tem barra acima no mesmo alinhamento morre (●), regra do Eng. Rodrigo de 19/11/2026
             saida.append(_dobrada(p, q, base - desce * 100.0 / E, la, E)
                          or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb, base - desce * 100.0 / E,
@@ -2147,8 +2162,24 @@ def _toca(a, b) -> bool:
     return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
 
 
+def _caixa_de(F):
+    """A caixa (x0, y0, x1, y1) de todos os textos e linhas de F; None sem nenhum."""
+    cs = [c for _t, _p, c in F[0]] + [c for _s, c in F[1]]
+    if not cs:
+        return None
+    return min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs), max(c[3] for c in cs)
+
+
 def _colide(A, B) -> bool:
     """Algum texto de A sobre um texto ou uma linha de B, ou algum texto de B sobre uma linha de A."""
+    # IU.F20 (06/12/2026): só contam os itens de um lado que tocam a caixa do outro (todo par que se toca está nas
+    # duas caixas: a mesma resposta, sem comparar todos com todos; o arranjo dos textos dos pilares testa ~160
+    # posições por grupo)
+    ca, cb = _caixa_de(A), _caixa_de(B)
+    if ca is None or cb is None or not _toca(ca, cb):
+        return False
+    A = ([x for x in A[0] if _toca(x[2], cb)], [x for x in A[1] if _toca(x[1], cb)])
+    B = ([x for x in B[0] if _toca(x[2], ca)], [x for x in B[1] if _toca(x[1], ca)])
     for _t, p, cp in A[0]:
         for _u, q, cq in B[0]:
             if _toca(cp, cq) and not _separados(p, q):

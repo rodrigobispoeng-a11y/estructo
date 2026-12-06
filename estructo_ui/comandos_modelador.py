@@ -99,6 +99,7 @@ class ComandosModelador:
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
         r.definir_acao("bim.trazer_tqs", self.trazer_do_tqs)                     # T.11f (27/11/2026)
+        r.definir_acao("bim.atualizar_original_tqs", self.atualizar_original_tqs)  # PB.4 (06/12/2026)
         r.definir_acao("bim.comparar_tqs", self.comparar_tqs)      # T.12a (26/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
@@ -555,31 +556,33 @@ class ComandosModelador:
         return dialogo.resultado() if dialogo.exec() else None
 
     def importar_tqs(self) -> bool:
-        """Cria no projeto um edifício novo com as plantas, os pilares, as vigas, as lajes, as escadas e as cargas de
-        um edifício do TQS (pasta). Ctrl+Z na aba Projeto (configurações) desfaz, como criar edifício."""
+        """Importa um edifício do TQS (pasta) como uma OBRA NOVA (pedido do Eng. Rodrigo em 05/12/2026: «um edifício que
+        foi importado do TQS entra como uma nova obra e não dentro de uma obra aberta»): plantas, pilares, vigas, lajes,
+        escadas e cargas num projeto novo com o nome do edifício. A obra aberta fica intacta; se ela tem alterações não
+        salvas, pergunta antes (Salvar, Descartar, Cancelar), como o Novo e o Abrir. A volta de um edifício que saiu
+        daqui pelo «Enviar ao TQS» é o «Atualizar o original» (PB.4), que mexe na obra aberta."""
         from datetime import date
 
+        from estructo.modelo import Obra, Projeto, adicionar_edificio
         from estructo.tqs.edificio_pasta import importar
-        from estructo_ui.janelas.edificio import AdicionarEdificio
         j = self.j
-        if j.projeto is None:
-            self.avisar("Importar do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
-            return False
-        e_atual = j._edificio_de_trabalho()
+        e_atual = j._edificio_de_trabalho() if j.projeto is not None else None
         pedido = self.pedir_importacao_tqs(e_atual.fck if e_atual is not None else 30.0)
         if pedido is None:
             return False
         lido, nome, fck = pedido
-        nomes = {e.nome for e in j.projeto.edificios}
-        base, n = nome, 2
-        while nome in nomes:
-            nome, n = f"{base} ({n})", n + 1
         try:
             edificio, avisos = importar(lido, fck, nome)
         except (OSError, ValueError) as erro:
             self.avisar(f"Importar do TQS: {erro}")
             return False
-        j._configurar(AdicionarEdificio(j.projeto, edificio, data=date.today().strftime("%d/%m/%Y")))
+        if j.projeto is not None and not j.pode_descartar_alteracoes():
+            return False
+        projeto = Projeto(obra=Obra(nome=nome), perfil_unidades=j.preferencias.perfil_unidades)
+        adicionar_edificio(projeto, edificio, date.today().strftime("%d/%m/%Y"))
+        j.definir_projeto(projeto)
+        j.pilha_configuracoes.resetClean()          # obra nova ainda não está em disco, como o Novo projeto
+        j.atualizar_estado_do_projeto()
         novo = j.projeto.edificios[-1]
         pavs = sorted(novo.pavimentos, key=lambda p: p.cota)
         alvo = next((p for p in pavs if p.tipo != "Fundação"), pavs[0] if pavs else None)
@@ -589,9 +592,10 @@ class ComandosModelador:
             indice = j.barra_topo.pavimento.findData(alvo.id)
             if indice >= 0:
                 j.barra_topo.pavimento.setCurrentIndex(indice)
-        self.avisar(f"{novo.nome} importado do TQS ({len(novo.pavimentos)} plantas)", 6000)
+        self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
         self.mostrar_consulta(f"Importar do TQS: {novo.nome}", resumo_importacao(novo, avisos),
-                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS.")
+                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
+                              "obra nova; salve-a com Ctrl+S.")
         return True
 
     def conferir_tqs(self) -> bool:
@@ -865,6 +869,82 @@ class ComandosModelador:
             if j.processar_global(grupos, "Processamento global para comparar com o TQS", e) is None:
                 return True
         self.comparar_tqs()
+        return True
+
+    def confirmar_atualizacao_tqs(self, titulo: str, linhas: list[tuple[str, str]]) -> bool:
+        """Gancho dos testes: mostra o que muda e pergunta se aplica."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Question, titulo, linhas[0][1] + ". Aplicar ao edifício?",
+                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self.j)
+        caixa.setDetailedText("\n".join(f"{r}: {t}" for r, t in linhas[1:]))
+        caixa.button(QMessageBox.StandardButton.Yes).setText("Aplicar")
+        caixa.button(QMessageBox.StandardButton.No).setText("Cancelar")
+        return caixa.exec() == QMessageBox.StandardButton.Yes
+
+    def atualizar_original_tqs(self, pasta_ida: str | None = None) -> bool:
+        """TQS › Atualizar o original (PB.4, ponte sem perda, pedido do Eng. Rodrigo em 05/12/2026): o edifício que foi
+        ao TQS pelo «Enviar ao TQS» e foi mexido lá volta como ATUALIZAÇÃO deste edifício, não como outro. Base = o
+        `ida.json` da pasta da ida (com os ids); o que o TQS mudou em relação a ela entra por comando de domínio (um
+        Ctrl+Z); o que também mudou aqui depois do envio fica como está (conflito, listado); critérios do edifício só
+        com o `volta.json` (`estructo.tqs.atualizar_original`, D-1119). Só lê a pasta do TQS."""
+        import json
+        from pathlib import Path
+        from estructo.tqs import atualizar_original as ao
+        from estructo.tqs import ida
+        from estructo.tqs import volta as vt
+        from estructo.tqs.edificio_pasta import importar, ler_pasta
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        rotulo = "Atualizar o original"
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar(f"{rotulo}: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        if pasta_ida is None:
+            pasta_ida = str(configuracoes_do_usuario().value("tqs/ultima_ida", "") or "")
+            if not (Path(pasta_ida) / "tqs_edificio.json").is_file():
+                pasta_ida = self.escolher_pasta_trazer()
+                if not pasta_ida:
+                    return False
+        arq_ida, arq_tqs = Path(pasta_ida) / "ida.json", Path(pasta_ida) / "tqs_edificio.json"
+        for arq in (arq_ida, arq_tqs):
+            if not arq.is_file():
+                self.avisar(f"{rotulo}: {arq} não existe; envie ao TQS e monte pelo MONTAR-NO-TQS.bat", 10000)
+                return False
+        try:
+            base = json.loads(arq_ida.read_text(encoding="utf-8"))
+            lido = ler_pasta(json.loads(arq_tqs.read_text(encoding="utf-8")).get("pasta", ""))
+            faltam = [p.nome for p in lido.plantas if p.cota is None or p.altura is None]
+            if faltam:
+                raise ValueError(f"sem as listagens de pisos de {', '.join(faltam)}; processe no TQS e traga de novo")
+            datas = [p.ldf.stat().st_mtime for p in lido.plantas if p.ldf is not None and p.ldf.is_file()]
+            avisos: list[str] = []
+            volta = vt.ler(Path(lido.pasta).name, mais_novo_que=max(datas) if datas else None, avisos=avisos)
+            montado, _avisos = importar(lido, e.fck, volta=volta)
+            plano = ao.planejar(e, base, ida.pacote(montado), montado, com_criterios=volta is not None)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"{rotulo}: {erro}", 10000)
+            return False
+        linhas = plano.linhas + [("Aviso", a) for a in avisos]
+        titulo = f"Atualizar {e.nome} pelo TQS"
+        if plano.vazia:
+            self.mostrar_consulta(titulo, linhas, f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS.")
+            return True
+        if not self.confirmar_atualizacao_tqs(titulo, linhas):
+            return False
+        dif = plano.diferenca
+        if not dif.vazia and not j._executar_dominio(dif):
+            if not dif.apagados or not j._executar_dominio(plano.sem_apagar()):
+                return False
+            self.avisar(f"{rotulo}: os elementos apagados no TQS ficaram (a validação recusou apagar); apague à mão",
+                        10000)
+        if plano.criterios:                     # critérios do edifício: como os Dados do edifício (fora do Ctrl+Z)
+            import copy
+            from estructo_ui.janelas.edificio import SubstituirEdificio
+            novo = copy.deepcopy(e)
+            ao.aplicar_criterios(novo, plano.criterios)
+            j._configurar(SubstituirEdificio(j.projeto, e, novo))
+        self.avisar(f"{rotulo}: {linhas[0][1]}", 8000)
         return True
 
     def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None,

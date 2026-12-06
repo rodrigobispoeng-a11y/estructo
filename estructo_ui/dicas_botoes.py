@@ -157,6 +157,8 @@ DICAS_BOTOES = {
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",
     "analise.relatorios": "Relatórios do último processamento: validação e aceite por grupo (vigas, pilares, lajes, "
                           "fundações, muros), com aproveitamento e taxas; clique para descer ao elemento e ao lance.",
+    "protensao.lajes": "Editor de lajes protendidas do pavimento atual, como o do TQS: lança as RPUs (regiões de "
+                       "protensão uniforme) e as RTEs (regiões de transferência de esforços) e verifica a consistência.",
     "analise.diagramas_viga": "M, V, T e flecha da viga escolhida, por combinação, com os apoios alinhados. Processa "
                               "a grelha se ainda não houver.",
     # --- Dimensionamento ----------------------------------------------------------------------------------------------
@@ -208,13 +210,16 @@ DICAS_BOTOES = {
     "bim.relatorio_compatibilizacao": "Relatório de compatibilização: as disciplinas em cartões; clique para ver os "
                                       "itens, as vistas capturadas e os comentários. Gera o PDF e abre o 3D com os IFC "
                                       "das disciplinas.",
-    "bim.importar_tqs": "Cria no projeto um edifício novo a partir de uma pasta do TQS: plantas, pilares, vigas, "
-                        "lajes, escadas e cargas.",
+    "bim.importar_tqs": "Cria uma obra nova com o edifício de uma pasta do TQS: plantas, pilares, vigas, lajes, "
+                        "escadas e cargas. A obra aberta não muda (pergunta antes se há alterações não salvas).",
     "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "
                       "DXF de fôrmas por planta, roteiro em cm e tf, pacote JSON e o MONTAR-NO-TQS.bat, que monta e "
                       "processa na V26 com dois cliques.",
     "bim.trazer_tqs": "Volta do TQS sem procurar pastas: acha o edifício que o MONTAR-NO-TQS.bat montou e processou, "
                       "confere a montagem e abre a comparação de resultados já nele.",
+    "bim.atualizar_original_tqs": "Traz para este edifício o que foi mudado no TQS depois do «Enviar ao TQS»: seções, "
+                                  "posições, espessuras, cargas, elementos novos e apagados. O que também mudou aqui "
+                                  "depois do envio fica como está. Um Ctrl+Z desfaz.",
     "bim.conferir_montagem_tqs": "Lê a pasta do edifício montado no TQS e confere, com folga de 1 mm, se as plantas, "
                                  "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "

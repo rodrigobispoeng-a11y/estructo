@@ -22,11 +22,13 @@ TOL = 1e-9
 
 
 def _sub(a, b):
-    return tuple(a[k] - b[k] for k in range(3))
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 
 def _dot(a, b):
-    return sum(a[k] * b[k] for k in range(3))
+    # IU.F18 (06/12/2026): a soma de `sum()` (compensada no Python 3.12+) sobre a tupla dá os mesmos bits da soma
+    # sobre o gerador, sem o custo dele (a verificação de cobrimentos chama isto ~1 milhão de vezes)
+    return sum((a[0] * b[0], a[1] * b[1], a[2] * b[2]))
 
 
 def _cross(a, b):
@@ -37,7 +39,24 @@ def _unit(v):
     n = math.sqrt(_dot(v, v))
     if n < TOL:
         raise ValueError("eixo nulo")
-    return tuple(x / n for x in v)
+    return (v[0] / n, v[1] / n, v[2] / n)
+
+
+# IU.F18: a base (u, v, w) de cada prisma, calculada uma vez (a mesma conta, guardada pelo objeto; pelo id e conferida
+# com `is`, porque eixos iguais com zero de sinal trocado são iguais para o dicionário e não para os bits)
+_BASES: dict = {}
+
+
+def _base(prisma):
+    par = _BASES.get(id(prisma))
+    if par is not None and par[0] is prisma:
+        return par[1]
+    u, v = _unit(prisma.eixo_u), _unit(prisma.eixo_v)
+    b = (u, v, _cross(u, v))
+    if len(_BASES) > 4096:
+        _BASES.clear()
+    _BASES[id(prisma)] = (prisma, b)
+    return b
 
 
 def _area2(pol) -> float:
@@ -102,8 +121,7 @@ class Prisma:
 
     @property
     def base(self):
-        u, v = _unit(self.eixo_u), _unit(self.eixo_v)
-        return u, v, _cross(u, v)
+        return _base(self)
 
     def local(self, p) -> tuple:
         u, v, w = self.base
@@ -112,7 +130,9 @@ class Prisma:
 
     def global_(self, q) -> tuple:
         u, v, w = self.base
-        return tuple(self.origem[k] + q[0] * u[k] + q[1] * v[k] + q[2] * w[k] for k in range(3))
+        o = self.origem
+        return (o[0] + q[0] * u[0] + q[1] * v[0] + q[2] * w[0], o[1] + q[0] * u[1] + q[1] * v[1] + q[2] * w[1],
+                o[2] + q[0] * u[2] + q[1] * v[2] + q[2] * w[2])
 
     def contem(self, p, folga: float = TOL) -> bool:
         q = self.local(p)

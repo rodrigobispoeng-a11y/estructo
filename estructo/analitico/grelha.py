@@ -70,7 +70,8 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_comprimento_plastificado_trelicada",
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
-              "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda")
+              "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
+              "grelha_capitel_malha_tqs")
 
 
 class _Gerador:
@@ -769,6 +770,13 @@ class _Gerador:
                 c = round((min(q[k0] for q in rr) + max(q[k0] for q in rr)) / 2, 9)
                 linhas[d_nerv] = sorted(set(linhas[d_nerv]) | {c})
                 limites[(d_nerv, c)] = (min(q[k1] for q in rr), max(q[k1] for q in rr))
+            self._macico = None
+            if self._nerv is not None and self._nerv.get("bases") and not self._nerv.get("trelicada") and \
+                    self._nerv.get("capiteis") and self.p("grelha_capitel_malha_tqs") >= 0.5:
+                self._macico = self.malha_do_capitel(contorno, vazios)
+                for (d_f, c_f) in self._macico["fixas"]:
+                    if not any(abs(c_f - x) < 1e-6 for x in linhas[d_f]):
+                        linhas[d_f] = sorted(linhas[d_f] + [c_f])
             self.linhas_dos_pilares(contorno, linhas, centrais)
             trechos, cortados = {}, {}
             for direcao in ("y", "x"):
@@ -788,6 +796,10 @@ class _Gerador:
                                                         colados), lados,
                         self.dmin if direcao in malha else 0.0, so_inclinados)
                     trechos[direcao][c] = self.trechos_do_pilar(direcao, c, trechos[direcao][c])
+                    if self._macico and (direcao, c) in self._macico["fixas"]:     # K.3d5n (D-1082)
+                        trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
+                                               for lo, hi in self._macico["fixas"][(direcao, c)]
+                                               if min(b, hi) - max(a, lo) > pg.TOL]
                     if (direcao, c) in limites:
                         lo, hi = limites[(direcao, c)]
                         trechos[direcao][c] = [(max(a, lo), min(b, hi)) for a, b in trechos[direcao][c]
@@ -804,12 +816,16 @@ class _Gerador:
             # K.3d5b (D-1071): o pilar sem viga no meio da laje não corta a largura tributária das linhas vizinhas (no
             # .GRE do TQS V26 todas as barras da laje lisa do Piso 1 têm a largura da malha, 35 cm, mesmo junto do P8)
             regiao_largura = (contorno, [o for o in obstaculos if not any(o is p for p in centrais)])
+            self._cobertura = trechos if self._macico else None
             for direcao, outra in (("y", "x"), ("x", "y")):
                 for c in linhas[direcao]:
                     # a linha cruzada que perdeu, pela distância mínima, o trecho que passa aqui não cria nó
                     cruzam = [c2 for c2 in linhas[outra]
                               if not any(a + pg.TOL < c < b - pg.TOL for a, b in cortados[outra].get(c2, ()))
                               and (direcao, c, c2) not in suprimidos]
+                    if self._macico:      # K.3d5n: a linha do maciço só cruza onde existe
+                        cruzam = [c2 for c2 in cruzam if (outra, c2) not in self._macico["fixas"] or any(
+                            a - pg.TOL <= c <= b + pg.TOL for a, b in trechos[outra][c2])]
                     for t0, t1 in trechos[direcao][c]:
                         self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, cruzam, regiao_largura, fj, direcao,
                                            linhas[direcao], c)
@@ -954,14 +970,25 @@ class _Gerador:
         for i_barra, ((sa, a), (sb, b)) in enumerate(zip(zip(params, nos), zip(params[1:], nos[1:]))):
             tm = (max(sa, t0) + min(sb, t1)) / 2           # meio da parte dentro da laje (fora da faixa da viga)
             m = (p0[0] + tm * d[0], p0[1] + tm * d[1])
-            largura = self.largura(m, d, regiao, direcao, paralelas, c)
+            cob = getattr(self, "_cobertura", None)
+            if cob:              # K.3d5n: só as paralelas que existem na altura desta barra dividem a largura
+                paralelas_aqui = [x for x in paralelas if any(a - pg.TOL <= tm <= b + pg.TOL
+                                                                for a, b in cob[direcao].get(x, ()))] or paralelas
+            else:
+                paralelas_aqui = paralelas
+            largura = self.largura(m, d, regiao, direcao, paralelas_aqui, c)
             bt = self.transversal_de_borda(direcao, c)
             if bt is not None:
                 # S.5d5 (D-1058): a transversal de borda da treliçada leva a carga da largura dela (a sobra), não a da
                 # laje inteira até a outra face (é a única linha da direção); o resto fica nas vigotas
                 largura = bt
+            macico = self.secao_no_macico(r, m, direcao, c) if getattr(self, "_macico", None) else None
+            if macico is not None:
+                secao, fj_barra, fi_barra, b_macico = macico
+                largura = b_macico if b_macico is not None else largura
+            else:
+                secao, fj_barra, fi_barra = self.secao_da_laje(r, m, direcao, largura, fj)
             larguras.append(largura)
-            secao, fj_barra, fi_barra = self.secao_da_laje(r, m, direcao, largura, fj)
             secoes.append((secao, fj_barra, fi_barra))
             if i_barra in na_face:
                 fi_barra = self.ponta_plastificada_no_pilar(self.nos[a]["xyz"], self.nos[b]["xyz"], fi_barra,
@@ -989,6 +1016,110 @@ class _Gerador:
         for apoio, no_face, largura in ((apoio_a, nos[0], larguras[0]), (apoio_b, nos[-1], larguras[-1])):
             if apoio == "pilar" and no_face in self._face_pilar:
                 self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj)
+
+    # --- K.3d5n: malha do capitel da nervurada como o TQS ----------------------------------------------------------
+    def malha_do_capitel(self, contorno, furos) -> dict:
+        """K.3d5n (D-1082, critério `grelha_capitel_malha_tqs`): malha da grelha no capitel da nervurada bidirecional
+        como o .GRE do TQS V26 (Piso 2 do EST-CT-D4-ROTEIRO, capitéis de 2,20, 1,60 e 2,20 deslocado, e do
+        EST-CT-D4-P2, capitéis de 2,40). Medido:
+        - o maciço do capitel, em cada direção, junta as fôrmas cujo centro cai em [a, b) da caixa do capitel e as
+          nervuras cujo eixo cai em [a, b); vai da face da primeira à da última (fôrma de largura intereixo − bw
+          médio);
+        - no maciço, linhas nas nervuras e nos centros das fôrmas (a cada meio intereixo, presas ao reticulado das
+          fôrmas, sem origem própria); a barra do capitel tem b = W/(n − 1), W a largura do maciço e n o número de
+          linhas nele, e a da borda (primeira e última linha), b/2 (W/(n − 1) = 0,3842, 0,4263 e 0,3429 nos três);
+        - as linhas dos centros das fôrmas seguem pelas células sem fôrma vizinhas do capitel (até um intereixo do
+          maciço) até a nervura depois da última, com o retângulo de largura intereixo − bw e sem torção (seção «s8»
+          do .GRE, It = 0); as nervuras nessas células seguem com a T da nervura.
+        Devolve as caixas dos maciços, com as linhas e a largura W em cada direção, e as linhas fixas (direção, c) →
+        trechos."""
+        nv = self._nerv
+        e = {d: nv["intereixo"][d] for d in ("y", "x")}
+        o = {d: nv["origem"][d] for d in ("y", "x")}
+        bw = {d: nv["secoes"][d].bw_medio for d in ("y", "x")}
+        tol = 1e-9
+
+        def no_reticulado(a, b, o_, e_):
+            k = math.ceil((a - o_) / e_ - 1e-6)
+            saida = []
+            while o_ + k * e_ < b - 1e-6:
+                saida.append(round(o_ + k * e_, 9))
+                k += 1
+            return saida
+
+        caixas = []
+        for cap in nv["capiteis"]:
+            xs, ys = [q[0] for q in cap], [q[1] for q in cap]
+            caixa, linhas_c, larguras = {}, {}, {}
+            for d, (a, b) in (("y", (min(xs), max(xs))), ("x", (min(ys), max(ys)))):
+                nerv = no_reticulado(a, b, o[d], e[d])
+                centros = no_reticulado(a, b, o[d] + e[d] / 2, e[d])
+                bordas = [(t - bw[d] / 2, t + bw[d] / 2) for t in nerv] + \
+                    [(t - (e[d] - bw[d]) / 2, t + (e[d] - bw[d]) / 2) for t in centros]
+                if not bordas:
+                    break
+                caixa[d] = (min(lo for lo, _hi in bordas), max(hi for _lo, hi in bordas))
+                linhas_c[d] = sorted(nerv + centros)
+                larguras[d] = caixa[d][1] - caixa[d][0]
+            if len(caixa) == 2:
+                caixas.append({"caixa": caixa, "linhas": linhas_c, "W": larguras,
+                               "centros": {d: [t for t in linhas_c[d] if abs(((t - o[d]) / e[d]) % 1.0 - 0.5) < 1e-6]
+                                           for d in ("y", "x")}})
+        cheias = [(x0, x1, y0, y1) for x0, x1, y0, y1 in nv["bases"]]
+        celulas = set()
+        for cx_ in caixas:
+            (x0, x1), (y0, y1) = cx_["caixa"]["y"], cx_["caixa"]["x"]
+            for cx in no_reticulado(x0 - e["y"], x1 + e["y"] + tol, o["y"] + e["y"] / 2, e["y"]):
+                for cy in no_reticulado(y0 - e["x"], y1 + e["x"] + tol, o["x"] + e["x"] / 2, e["x"]):
+                    if any(a < cx < b and c < cy < d for a, b, c, d in cheias):
+                        continue
+                    if pg.ponto_no_poligono((cx, cy), contorno) == pg.FORA or \
+                            any(pg.ponto_no_poligono((cx, cy), f) != pg.FORA for f in furos):
+                        continue
+                    celulas.add((cx, cy))
+        fixas = {}
+        for d, k, kk in (("y", 0, 1), ("x", 1, 0)):
+            outra = "x" if d == "y" else "y"
+            for c in sorted({cel[k] for cel in celulas}):
+                ao_longo = sorted(cel[kk] for cel in celulas if abs(cel[k] - c) < 1e-6)
+                corridas = []
+                for t in ao_longo:
+                    if corridas and t - corridas[-1][1] < e[outra] * 1.5:
+                        corridas[-1][1] = t
+                    else:
+                        corridas.append([t, t])
+                fixas[(d, c)] = [(round(a - e[outra] / 2, 9), round(b + e[outra] / 2, 9)) for a, b in corridas]
+        return {"caixas": caixas, "fixas": fixas, "celulas": celulas}
+
+    def secao_no_macico(self, r, m, direcao, c):
+        """K.3d5n (D-1082): seção, fator de torção, fator de flexão e largura (None = a tributária) da barra de laje no
+        maciço do capitel ou nas células sem fôrma em volta dele (`malha_do_capitel`); None fora deles."""
+        nv, mac = self._nerv, self._macico
+        for cx_ in mac["caixas"]:
+            (x0, x1), (y0, y1) = cx_["caixa"]["y"], cx_["caixa"]["x"]
+            if x0 - pg.TOL <= m[0] <= x1 + pg.TOL and y0 - pg.TOL <= m[1] <= y1 + pg.TOL:
+                linhas = cx_["linhas"][direcao]
+                i = next((j for j, t in enumerate(linhas) if abs(t - c) < 1e-6), None)
+                if i is None or len(linhas) < 2:
+                    return None
+                b = cx_["W"][direcao] / (len(linhas) - 1)
+                if i in (0, len(linhas) - 1):
+                    b /= 2
+                return (self.secao(b, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),
+                        1.0 / self.p("grelha_capitel_divisor_flexao"), b)
+        e = nv["intereixo"][direcao]
+        s = nv["secoes"][direcao]
+        lados = ((m[0] - e / 2, m[1]), (m[0] + e / 2, m[1])) if direcao == "y" else \
+            ((m[0], m[1] - e / 2), (m[0], m[1] + e / 2))
+        if (direcao, c) in mac["fixas"]:                  # centro de fôrma fora do capitel: retângulo sem torção
+            return self.secao(e - s.bw_medio, r.espessura), 0.0, 1.0, None
+        # nervura entre células sem fôrma: segue com a T da nervura do intereixo, como fora do maciço
+        def na_celula(p):
+            return any(abs(p[0] - a) < e and abs(p[1] - b) < e and abs(p[0] - a) <= e / 2 + 1e-6 and
+                       abs(p[1] - b) <= e / 2 + 1e-6 for a, b in mac["celulas"])
+        if any(na_celula(p) for p in lados):
+            return self.secao_nervura(s, e), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0, None
+        return None
 
     # --- K.3d8b: laje nervurada -----------------------------------------------------------------------------------
     def nervuras(self, laje, r) -> dict | None:

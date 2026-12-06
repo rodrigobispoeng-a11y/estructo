@@ -64,8 +64,9 @@ class RegiaoProtensaoUniforme:
 
 @dataclass
 class RegiaoTransferenciaEsforcos:
-    """RTE do pavimento: `contorno` (polígono, m), `angulo_projecao` (graus, direção em que os esforços se projetam
-    sobre a RPU; 0 = a direção da própria RPU) e `divisao` {id da RPU: % dos esforços}, que soma 100."""
+    """RTE do pavimento: `contorno` (polígono, m), `angulo_projecao` (graus: giro da linha de corte em relação à
+    perpendicular à RPU; 0 = corte perpendicular à RPU, hipótese D-1152) e `divisao` {id da RPU: % dos esforços},
+    que soma 100."""
     nome: str = "RTE 1"
     id: str = field(default_factory=_novo_id)
     contorno: list[tuple[float, float]] = field(default_factory=list)

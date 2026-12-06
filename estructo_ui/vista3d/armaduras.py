@@ -60,7 +60,7 @@ class JanelaArmaduras3D(JanelaVista3D):
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
 
     def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=(),
-                 pecas=(), nos=(), janela=None, deslocar=None) -> None:
+                 pecas=(), nos=(), janela=None, deslocar=None, sessao=None) -> None:
         super().__init__(None, contexto="armaduras", parent=parent)
         # P.6h8e (Eng. Rodrigo, 28/11/2026: «mostrar um trecho da cortina com armaduras de cada vez ... como uma caixa
         # deslizante»): `janela` = {total, comprimento, passo, inicio} e `deslocar(inicio)` → (barras, hospedeiros,
@@ -72,7 +72,9 @@ class JanelaArmaduras3D(JanelaVista3D):
         self.setWindowTitle(f"Estructo • Ferros em 3D{' • ' + titulo if titulo else ''}")
         self._aplicar = aplicar
         self.motivo_sem_aceitar = ""          # P.4e3a: desenho de aplicação, corrigido nos dados dela
-        self.sessao = pr.SessaoColisao(list(barras), list(hospedeiros), tuple(contatos))
+        # IU.F18 (06/12/2026): quem abre pode trazer a sessão já verificada (montada em segundo plano, com andamento)
+        self.sessao = sessao if sessao is not None else pr.SessaoColisao(list(barras), list(hospedeiros),
+                                                                          tuple(contatos))
         self.pecas = list(pecas)              # W.8: sólidos só de vista (ancoragens da protendida), fora da colisão
         self.nos = list(nos)                  # (nome, mínimo, máximo) das caixas dos nós
         self.secoes: list[tuple[str, int, float]] = []      # (nome, eixo, posição m) das seções criadas

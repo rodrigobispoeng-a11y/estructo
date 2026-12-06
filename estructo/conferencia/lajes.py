@@ -296,10 +296,12 @@ def _taxa_no_desnivel(projeto, edificio, plantas, detalhados, _oc) -> ItemConfer
                 else:
                     continue
                 oc.append(_oc(laje, pav, f"{texto} com taxa {_pct(rho)} %: {acao}"))
-    nao_conferidas = f"; {fora} lajes com desnível fora do painel retangular não conferidas" if fora else ""
+    lajes_fora = f"{fora} laje{'s' if fora > 1 else ''} com desnível fora do painel retangular"
+    # a viga dela ainda pode ter sido conferida pelo lado da vizinha (o `_vizinha` usa o contorno)
+    nao_conferidas = f"; {lajes_fora} (conferir pelo lado dela à mão)" if fora else ""
     if not n and fora and not oc:
         return ItemConferencia("FR-LAJ-11", d11, NAO_VERIFICAVEL,
-                               f"{fora} lajes com desnível fora do painel retangular (não retangular ou viga inclinada)")
+                               f"{lajes_fora} (não retangular ou viga inclinada)")
     return item("FR-LAJ-11", d11, oc, (f"{n} vigas de desnível, maior taxa {_pct(maior)} %" if n
                                        else "nenhuma viga entre lajes maciças de níveis diferentes") + nao_conferidas)
 

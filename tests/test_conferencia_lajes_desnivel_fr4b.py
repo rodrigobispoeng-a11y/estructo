@@ -143,3 +143,24 @@ def test_grupos_multiplicam_a_area(projeto):
     from estructo.desenho.ferro_desenho import Ferro
     f = Ferro(pontos=[(0, 0), (1, 0)], bitola=8.0, faixa=[(0, 0), (0, 1), 0.07], grupos=2)
     assert cl.taxa_do_negativo(f, 0.10, 0.025) == pytest.approx(2 * 0.010114, abs=1e-5)
+
+
+def test_laje_fora_do_painel_fica_registrada(projeto, monkeypatch):
+    """Revisor (RV FR.4b): laje fora do painel retangular (ErroPainel) com desnível não some calada."""
+    _e, ter = _ter(projeto)
+    l1 = _laje(ter, "L1")
+    l1.rebaixo = 0.10
+    original = pn.painel
+
+    def falso(ed, pav, laje, *a, **k):
+        if laje.id == l1.id:
+            raise pn.ErroPainel("contorno não retangular")
+        return original(ed, pav, laje, *a, **k)
+    monkeypatch.setattr(pn, "painel", falso)
+    it = _item(projeto)
+    assert it.situacao == cf.OK        # V2 e V5 conferidas pelo lado da L2 e da L3
+    assert it.observacao.endswith("; 1 laje com desnível fora do painel retangular (conferir pelo lado dela à mão)")
+    monkeypatch.setattr(pn, "painel", lambda *a, **k: (_ for _ in ()).throw(pn.ErroPainel("x")))
+    it = _item(projeto)
+    assert it.situacao == cf.NAO_VERIFICAVEL
+    assert it.observacao == "1 laje com desnível fora do painel retangular (não retangular ou viga inclinada)"

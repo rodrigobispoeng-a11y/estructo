@@ -195,6 +195,13 @@ def _lance_que_sobe(edificio, pilar, pavimento_id: str):
 def _dimensao_pilar(pilar, lance) -> str:
     """Texto da seção no título: b/h, Ø do circular (K.2e1) ou a área do poligonal em cm²."""
     if lance.poligono:
+        # T.10f (OBRA-1 P18, pilar poligonal por ter lances de formas diferentes): o lance retangular em esquadro sai
+        # como b/h, o menor lado primeiro (como o «14/30 (sup)» da fôrma do TQS), não como área
+        poli = lance.poligono
+        xs, ys = sorted({round(x, 6) for x, _y in poli}), sorted({round(y, 6) for _x, y in poli})
+        if len(poli) == 4 and len(xs) == 2 and len(ys) == 2:
+            lados = sorted((xs[1] - xs[0], ys[1] - ys[0]))
+            return f"{_cm(lados[0])}/{_cm(lados[1])}"
         return f"A={abs(pg.area_assinada(lance.poligono)) * 1e4:.0f} cm²"
     if getattr(pilar, "forma", "") == "Circular":
         return f"Ø{_cm(lance.b)}"
@@ -410,6 +417,13 @@ def _fora_das_linhas(seg, linhas, tol_colinear: float = 5e-4, tol: float = 1e-6)
     return saida
 
 
+DISTANCIA_PONTA_PILAR = 0.10   # m: T.10f, nó da ponta perto do pilar (OBRA-1 V110 a 7 cm do P25)
+
+
+def _na_borda(q: Ponto, c, tol: float) -> bool:
+    return min(pg.distancia_ponto_segmento(q, c[j], c[(j + 1) % len(c)]) for j in range(len(c))) <= tol
+
+
 def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> dict[str, set]:
     """T.10f (OBRA-2 V40 no P3, OBRA-1 V110 no P25): a linha da ponta da viga apoiada num pilar (o nó da ponta dentro
     dele ou a até DISTANCIA_APOIO_PILAR da seção) fica desenhada mesmo encostada na face de outra viga de mesmo fundo;
@@ -424,7 +438,7 @@ def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> 
         for ponta, viz in ((eixo[0], eixo[1]), (eixo[-1], eixo[-2])):
             if not any(pg.ponto_no_poligono(ponta, c) != pg.FORA
                        or min(pg.distancia_ponto_segmento(ponta, c[j], c[(j + 1) % len(c)]) for j in range(len(c)))
-                       <= DISTANCIA_APOIO_PILAR for c in secoes):
+                       <= DISTANCIA_PONTA_PILAR for c in secoes):
                 continue
             u = _unitario(viz, ponta)
             for anel in f.contornos:
@@ -433,8 +447,12 @@ def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> 
                     comp = math.dist(a, b)
                     if comp <= 1e-9 or abs((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / comp > 0.05:
                         continue
-                    if all(math.dist(q, ponta) <= raio and (q[0] - ponta[0]) * u[0] + (q[1] - ponta[1]) * u[1] >= -tol
-                           for q in (a, b)):
+                    if not all(math.dist(q, ponta) <= raio for q in (a, b)):
+                        continue
+                    # a ponta além do nó, ou a ponta cortada pelo pilar (a aresta encosta nele: OBRA-2 V40, 7 cm antes
+                    # do nó dentro do P3; OBRA-1 V110, nó a 7 cm do P25 e a aresta saindo do canto dele)
+                    alem = all((q[0] - ponta[0]) * u[0] + (q[1] - ponta[1]) * u[1] >= -tol for q in (a, b))
+                    if alem or any(_na_borda(q, c, tol) for q in (a, b) for c in secoes):
                         saida.setdefault(f.elemento_id, set()).add((a, b))
     return saida
 
@@ -983,9 +1001,13 @@ def _sem_lascas(caminhos, largura: float = LASCA_MAXIMA):
     if not originais:
         return aberto
 
+    # raio fixo (o da LASCA_MAXIMA): com a faixa maior do pilar (D-1210), 2·d puxava o vértice novo, já certo na face
+    # da viga, para o canto do pilar a 3 mm e entortava a face inteira (OBRA-2 VPROT102, OBRA-3 V15)
+    r2 = (LASCA_MAXIMA * ESCALA) ** 2
+
     def encaixar(p):
         q = min(originais, key=lambda o: (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2)
-        return q if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= 4 * d * d else p
+        return q if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= r2 else p
     encaixados = [[encaixar(p) for p in c] for c in aberto]
     if {tuple(p) for c in encaixados for p in c} == {tuple(q) for q in originais}:
         return caminhos          # nada a tirar: mantém os anéis e a ordem do Clipper

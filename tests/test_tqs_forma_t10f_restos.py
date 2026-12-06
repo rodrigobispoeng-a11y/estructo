@@ -132,3 +132,37 @@ def test_desnivel_da_laje_na_linha_do_nome():
     formas = fd.FormasTQS((), (), {"NOMELAJE": [("L401", (0.642, -3.421))], "DIMLAJE": [("-90", (1.172, -3.457))]})
     fd._lajes([fig], formas, {}, saida, None, pav)
     assert [d.mensagem for d in saida] == ["L401: desnível -100 cm no Estructo × -90 cm no TQS"]
+
+
+def test_face_da_viga_3_mm_fora_do_pilar_continua_reta():
+    """Viga 14 cm (faces y = ±7 cm) de x = 0 a 4 passando por um pilar de x = 1,90 a 2,10 e y = −0,30 a 0,067: a faixa de
+    3 mm acima do pilar some (D-1210), e a face de cima das duas partes fica em y = 0,07 (antes o vértice novo ia para
+    o canto do pilar, 3 mm abaixo, e a face entortava)."""
+    r = pl.acabamento_dos_encontros([_viga("A", [(0, 0), (4, 0)], 0.14)], [_pilar(1.9, -0.3, 2.1, 0.067)])
+    assert len(r["A"]) == 2
+    altos = [p for anel in r["A"] for p in anel if p[1] > 0.0]
+    assert altos and all(abs(p[1] - 0.07) <= 1e-6 for p in altos)
+
+
+def test_ponta_cortada_pelo_pilar_antes_do_no_fica():
+    # B chega por baixo com o nó em y = 0,07, dentro do pilar (y −0,05 a 0,20); o pilar corta a B em y = −0,05, onde a
+    # face de cima da A2 (de y = −0,05 para baixo, mesmo fundo) passaria: a aresta é a ponta da B, 12 cm antes do nó
+    contornos = {"B": (((0.5, -1), (0.6, -1), (0.6, -0.05), (0.5, -0.05)),)}
+    fig_b = SimpleNamespace(elemento_id="B", eixo=((0.55, -1.0), (0.55, 0.07)), contornos=contornos["B"])
+    protegidas = pl._pontas_nos_pilares([fig_b], [_pilar(0.40, -0.05, 0.70, 0.20)])
+    assert protegidas == {"B": {((0.6, -0.05), (0.5, -0.05))}}
+
+
+def test_ponta_com_no_a_7_cm_do_pilar_e_aresta_no_canto_dele_fica():
+    contornos = {"B": (((0.5, -1), (0.6, -1), (0.6, 0.0), (0.5, 0.0)),)}
+    fig_b = SimpleNamespace(elemento_id="B", eixo=((0.55, -1.0), (0.55, 0.07)), contornos=contornos["B"])
+    # pilar ao lado, com o canto em (0,6; 0): o nó (0,55; 0,07) fica a 7 cm da seção
+    protegidas = pl._pontas_nos_pilares([fig_b], [_pilar(0.60, -0.30, 0.90, 0.0)])
+    assert protegidas == {"B": {((0.6, 0.0), (0.5, 0.0))}}
+
+
+def test_lance_retangular_de_pilar_poligonal_sai_como_b_h():
+    lance = SimpleNamespace(poligono=[(0, 0), (0.30, 0), (0.30, 0.14), (0, 0.14)], b=0.30, h=0.14)
+    assert pl._dimensao_pilar(SimpleNamespace(forma="Poligonal"), lance) == "14/30"
+    em_l = SimpleNamespace(poligono=[(0, 0), (0.3, 0), (0.3, 0.4), (0.16, 0.4), (0.16, 0.14), (0, 0.14)])
+    assert pl._dimensao_pilar(SimpleNamespace(forma="Poligonal"), em_l).startswith("A=")

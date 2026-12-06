@@ -548,7 +548,9 @@ def _faces_das_vigas(figs, formas: FormasTQS, tol, titulos, saida: list[Diferenc
     tqs = list(formas.faces_vigas)
     if not vigas or not tqs:
         return 0
-    pilares = [tuple(tuple(q) for q in c) for f in figs if f.tipo == "Pilar" for c in f.contornos]
+    # T.10f (OBRA-1 P18): a parte da seção de baixo que morre (PILMOR do TQS) também cobre a ponta da viga
+    pilares = [tuple(tuple(q) for q in c) for f in figs if f.tipo == "Pilar"
+               for c in (*f.contornos, *((f.contorno_abaixo,) if f.contorno_abaixo else ()))]
     nossas = [(f, s) for f in vigas for s in _arestas_da_figura(f)]
     linhas_est = [s for _f, s in nossas]
 
@@ -608,7 +610,8 @@ def _bordas_das_lajes(figs, formas: FormasTQS, tol, titulos, saida: list[Diferen
     cada linha 237 do TQS, fora das vigas e dos pilares, num contorno de laje do Estructo. Fôrma sem nenhuma linha
     (VIGAS, 237, BURACO): nada a conferir (0)."""
     lajes = [f for f in figs if f.tipo == "Laje" and f.contornos and not f.sem_contorno]
-    cobre = [tuple(tuple(q) for q in c) for f in figs if f.tipo in ("Pilar", "Viga") for c in f.contornos]
+    cobre = [tuple(tuple(q) for q in c) for f in figs if f.tipo in ("Pilar", "Viga")
+             for c in (*f.contornos, *((f.contorno_abaixo,) if getattr(f, "contorno_abaixo", None) else ()))]
     nossas = []
     for f in lajes:
         for c in (*f.contornos, *f.furos):

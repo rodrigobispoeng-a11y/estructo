@@ -48,6 +48,23 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Cortinas de estacas", 0.5, 0.0, 3.0, "comprimento",
                       "MuroCalc, item 8.47 (não normativo); NBR 11682:2009, 8.3 g (descer só depois de protender)",
                       _B_ESC, _CORTINAS),
+    # FR.9a (França 9505, D-1244): tabela de pré-dimensionamento da estronca pela reação da laje por metro de cortina;
+    # só sugestão na tela do cálculo, não muda cálculo nem prancha
+    DefinicaoCriterio("cortinas_estronca_limite", "Cortinas: reação por metro até a qual basta a estronca (sugestão)",
+                      "Cortinas de estacas", 35.0 * 9.80665, 0.0, 5000.0, "forca_por_comprimento",
+                      "procedimento França 9505 (35 tf/m; D-1244)", _B_ESC, _CORTINAS),
+    DefinicaoCriterio("cortinas_vh_limite", "Cortinas: reação por metro até a qual bastam a VH e a VL (sugestão)",
+                      "Cortinas de estacas", 40.0 * 9.80665, 0.0, 5000.0, "forca_por_comprimento",
+                      "procedimento França 9505 (40 tf/m; D-1244)", _B_ESC, _CORTINAS),
+    DefinicaoCriterio("cortinas_estronca_secao", "Cortinas: seção sugerida da estronca (b×h, cm)",
+                      "Cortinas de estacas", "50×25", 0.0, 0.0, "adimensional", "procedimento França 9505 (D-1244)",
+                      _B_ESC, _CORTINAS, tipo="texto"),
+    DefinicaoCriterio("cortinas_vh_secao", "Cortinas: seção sugerida da viga horizontal VH (b×h, cm)",
+                      "Cortinas de estacas", "25×25", 0.0, 0.0, "adimensional", "procedimento França 9505 (D-1244)",
+                      _B_ESC, _CORTINAS, tipo="texto"),
+    DefinicaoCriterio("cortinas_vl_secao", "Cortinas: seção sugerida da viga de ligação VL (b×h, cm)",
+                      "Cortinas de estacas", "25×25", 0.0, 0.0, "adimensional", "procedimento França 9505 (D-1244)",
+                      _B_ESC, _CORTINAS, tipo="texto"),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -57,5 +74,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a
     **{c: ("Muros",) for c in ("cortinas_metodo_ficha", "cortinas_seguranca", "cortinas_fp", "cortinas_gama_ficha",
                                "cortinas_provisoria", "cortinas_desloc_limite", "cortinas_ei_fator",
-                               "cortinas_folga_fase_tirante")},   # P.6h2, P.6h8
+                               "cortinas_folga_fase_tirante", "cortinas_estronca_limite", "cortinas_vh_limite",
+                               "cortinas_estronca_secao", "cortinas_vh_secao", "cortinas_vl_secao")},   # P.6h2, P.6h8, FR.9a
 }

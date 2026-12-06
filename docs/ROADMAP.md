@@ -3232,4 +3232,7 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
 - [x] FR.8 Calculadora de chumbamento de barras em concreto existente (9406, D-1243): `concreto/chumbamento.py`,
   `janelas/calculadora_chumbamento.py`, botão `calculadora.chumbamento` (Calculadora › Ligações)
-- [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)
+- [x] FR.9 Estroncas e painel de avaliação prévia (9505, 9503, D-1244): sugestão da estronca pela reação da laje por
+  metro de cortina na janela «Calcular contenção» (`fundacoes/cortinas/estroncas.py`, critérios `cortinas_estronca_*`,
+  `cortinas_vh_*`, `cortinas_vl_secao`) e página «Avaliação prévia» nos Relatórios (picos por pavimento, taxa × quantitativo
+  preliminar, pavimentos semelhantes; `avaliacao_previa.py`, critérios `avaliacao_*`)

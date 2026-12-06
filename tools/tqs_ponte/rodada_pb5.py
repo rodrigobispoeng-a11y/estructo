@@ -16,7 +16,8 @@ pilar inclinado), os dois a partir do edifício de teste sem perda (`tools.edifi
 Peças (valores de teste, não de projeto):
 - Piso 3, V1 (0; 0) → (10; 0) → (20; 0): trecho 2 com 15/60 e DFS 10 cm;
 - Piso 3, V2: carga de 9,80665 kN/m (1 tf/m) de 2 a 8 m do eixo;
-- Piso 3, V5: furo 20 × 15 cm a 2,5 m do início, 10 cm abaixo do topo; furo circular Ø10 a 7,5 m, eixo;
+- Piso 3, V5: furo 20 × 15 cm a 2,5 m do início, 10 cm abaixo do topo; furo circular Ø10 a 6,5 m, eixo
+  (fora do cruzamento com a V9 a 7,5 m: lá o TQS não cria furo);
 - Piso 3, L1: abertura 60 × 80 cm com canto em (2,0; 2,0);
 - Cobertura, V9: rampa, DFS 0 → 20 cm (vai horizontal: a API não cria viga inclinada);
 - EST-PB5-INC: P8 (10; 5) inclinado, topo 10 cm em x na Cobertura.
@@ -43,7 +44,7 @@ def mexer(e) -> None:
     v5 = next(v for v in p3.vigas if v.nome == "V5")
     p3.furos_viga += [FuroViga("F1", viga_id=v5.id, posicao=2.5, largura=0.20, altura=0.15, referencia="Topo",
                                distancia=0.10),
-                      FuroViga("F2", viga_id=v5.id, posicao=7.5, formato="Circular", largura=0.10, referencia="Eixo",
+                      FuroViga("F2", viga_id=v5.id, posicao=6.5, formato="Circular", largura=0.10, referencia="Eixo",
                                distancia=0.0)]
     l1 = next(lj for lj in p3.lajes if lj.nome == "L1")
     p3.aberturas.append(Abertura("A1", laje_id=l1.id, contorno=[(2.0, 2.0), (2.6, 2.0), (2.6, 2.8), (2.0, 2.8)]))

@@ -2699,6 +2699,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     14 diferenças. (06/12, PR #996) restos fechados: faixa junto ao pilar até 5 mm (D-1210), espinho, ponta no pilar,
     tracejado sob face vista, variação de seção (241/PILMOR), PC1nn (D-1211), sapatas e laje; fôrma 2/0/9 (sobram V106
     aceita, L102 a conferir, VP101/V901 com fôrma do TQS desatualizada). Falta: ok visual, cotas e aceite final
+  - [x] T.10l Peso próprio da laje treliçada importada (achado VI.10, OBRA-1 +51 % no PP, 06/12/2026): o LDF do TQS V26
+    cola a 1ª coordenada negativa no comando («VNERV-4833.94, -249.57») e o 100 na chave («ESX100.0000»); os 616
+    VNERV da OBRA-1 caíam como «comando não lido» e as 14 treliçadas pesavam como maciças (D-57). Leitor aceita a
+    coordenada colada em VNERV, CAPITEL e BURACO e a chave colada no número. Teste `tests/test_tqs_trelicada_t10l.py`
+    (oráculo à mão: (γc − γEPS)·V por bloco)
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo

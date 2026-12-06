@@ -314,7 +314,8 @@ def _num(n, texto):
 
 
 def _palavra(n, texto, chave):
-    m = re.search(rf"(?<!\S){chave}\s+({NUMERO})", texto)
+    # T.10l: o TQS V26 cola o número na chave quando ele ocupa o campo inteiro («ESX100.0000»)
+    m = re.search(rf"(?<!\S){chave}\s*({NUMERO})", texto)
     return float(m.group(1)) if m else None
 
 
@@ -341,6 +342,11 @@ class _Leitor:
             self.p.nos[int(m.group(1))] = (float(m.group(2)) * CM, float(m.group(3)) * CM)
             return
         tokens = _TOKEN.findall(linha)
+        # T.10l (VI.10, OBRA-1): o TQS V26 cola a 1ª coordenada negativa no comando («VNERV-4833.941555, -249.569982»);
+        # antes o comando não era reconhecido e, no VNERV, a treliçada ficava sem blocos e pesava como maciça (D-57)
+        colado = re.fullmatch(r"(CAPITEL|BURACO|VNERV)[-+\d.,;]*", tokens[0])
+        if colado:
+            tokens[0] = colado.group(1)
         if tokens[0] == "CAPITEL":
             self.p.capiteis.append(_pares(linha))
             return

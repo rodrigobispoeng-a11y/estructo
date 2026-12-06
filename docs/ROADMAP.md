@@ -1624,6 +1624,12 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     progressivo pelas barras de baixo que atravessam o pilar (19.5.4, D-495)
   - [x] L.7c3 Armadura contra colapso progressivo na laje lisa maciça: barras de baixo adicionais sobre o pilar
     completando As,ccp, como o TQS (D-495 item 4; hipóteses na D-496)
+  - [x] L.7c4 Furo na laje maciça: barras cortadas no furo (tocos até a face menos c) e reforço equivalente dos dois
+    lados, ancorado máx(ℓb; 50 cm) além da face (13.2.5.2, 20.2); dispensa da 13.2.5.2 conferida (D-508)
+  - [ ] L.7c4b Faces do furo fora da dispensa como borda livre (U e barras de canto, figura 20.1) e barras diagonais
+    nos cantos do furo (D-508)
+  - [x] L.7c5 Armadura de canto nos cantos externos das lajes apoiadas (CT-25a): malha de cima as,x/2 até lx/5 das
+    faces, completando o negativo de borda (Pinheiro 11.10; D-1140)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)

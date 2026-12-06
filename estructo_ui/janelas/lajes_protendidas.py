@@ -84,7 +84,7 @@ class PlantaProtendidas(VistaDocumento):
     dicaDoCabo = Signal(str)                    # LP.5: dica do cabo sob o cursor (vazia ao sair dele)
     contornoDaRpu = Signal(object)              # RPU escolhida com «C» no modo "rte"
     selecaoMudou = Signal()
-    alterarPedido = Signal(object)              # duplo clique numa RPU ou RTE
+    alterarPedido = Signal(object)              # duplo clique numa RPU (abre a elevação) ou RTE
     gripSolto = Signal(object, dict)            # RPU, campos alterados pelo grip (pontos, largura)
     teclaDesfazer = Signal(bool)                # True = refazer
 
@@ -1250,7 +1250,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area.teclaDesfazer.connect(lambda refazer: self.refazer() if refazer else self.desfazer())
         self.area.pontosConcluidos.connect(self._pontos_concluidos)
         self.area.contornoDaRpu.connect(self._rte_da_rpu)
-        self.area.alterarPedido.connect(self.duplo_clique_em)
+        self.area.alterarPedido.connect(self.abrir_pelo_duplo_clique)
         self.area.selecaoMudou.connect(self._estado)
         self.area.cabosEscolhidos.connect(self.aplicar_aos_cabos)
         self.area.dicaDoCabo.connect(lambda t: self.rodape.setText(t) if t else self._estado())
@@ -2073,14 +2073,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self._estado()
         return ok
 
-    def duplo_clique_em(self, obj) -> None:
-        """Duplo clique na planta: na RPU abre a elevação dela, como no EAGLPRO (os dados pelo «Alterar RPU»); nos
-        outros objetos, Alterar."""
+    def abrir_pelo_duplo_clique(self, obj) -> None:
+        """Duplo clique na planta (pedido do Eng. Rodrigo, 06/12/2026): numa RPU entra direto na elevação dela, já
+        calculada (a grelha resolve se precisar, com a janela de andamento); os dados da RPU ficam no «Alterar RPU».
+        Numa RTE abre a divisão de esforços, como antes."""
         if isinstance(obj, pl.RegiaoProtensaoUniforme):
+            self._escolher_para_elevacao = False
             self.area.selecionada = obj
-            self.mostrar_elevacao(obj)
-        else:
-            self.alterar(obj)
+            if not self.mostrar_elevacao(obj) and not self.rodape.text().startswith("Grelha do pavimento"):
+                self.rodape.setText(f"{obj.nome}: elevação indisponível (a RPU precisa de dois pontos e da grelha "
+                                    "do pavimento resolvida).")
+            return
+        self.alterar(obj)
 
     def alterar(self, obj) -> None:
         if isinstance(obj, pl.RegiaoProtensaoUniforme):

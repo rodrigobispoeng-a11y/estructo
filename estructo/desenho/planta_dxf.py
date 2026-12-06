@@ -96,12 +96,14 @@ class EstiloCota:
     afastamento_origem_mm: float = ec.FORMA.afastamento_origem_mm
     unidade: str = ec.FORMA.unidade
     precisao: int = ec.FORMA.precisao
+    casa_se_fracionaria: bool = ec.FORMA.casa_se_fracionaria
 
     @classmethod
     def do_estilo(cls, estilo) -> "EstiloCota":
         return cls(estilo.cota_simbolo, float(estilo.cota_simbolo_mm), float(estilo.cota_texto_mm),
                    float(estilo.cota_afastamento_texto_mm), float(estilo.cota_extensao_mm),
-                   float(estilo.cota_afastamento_origem_mm), estilo.cota_unidade, int(estilo.cota_precisao))
+                   float(estilo.cota_afastamento_origem_mm), estilo.cota_unidade, int(estilo.cota_precisao),
+                   bool(getattr(estilo, "cota_casa_se_fracionaria", False)))
 
 
 @dataclass
@@ -115,6 +117,22 @@ class RelatorioPlantaDxf:
         total = sum(self.entidades.values())
         partes = ", ".join(f"{n} {t}" for t, n in sorted(self.entidades.items()))
         return f"{total} entidades em {len(self.por_layer)} layers ({partes})"
+
+
+def _casas_no_dxf(t, estilo_cota) -> int:
+    """As casas da cota no DIMDEC dela (o DIMZIN 8 do estilo tira os zeros): uma a mais quando a medida pede
+    (`cotas.casas_da_medida`, Eng. Rodrigo, 06/12/2026: 158,5 e 19 na mesma planta)."""
+    import math as _m
+
+    from estructo.desenho.cotas import UNIDADES_COTA, casas_da_medida, orientacao_linear
+    a, b, pos = (tuple(q) for q in t.pontos[0])
+    if t.padrao == "alinhada":
+        medida = _m.dist(a, b)
+    else:
+        o = t.orientacao or orientacao_linear(a, b, pos)
+        medida = abs(b[0] - a[0]) if o == "horizontal" else abs(b[1] - a[1])
+    return casas_da_medida(medida * UNIDADES_COTA.get(estilo_cota.unidade, 100.0), estilo_cota.precisao,
+                           estilo_cota.casa_se_fracionaria)
 
 
 def config_com_layerst(cfg: cd.ConfigDwg, tabela: cm.TabelaCamadas | None) -> cd.ConfigDwg:
@@ -210,14 +228,18 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
                   "dimgap": estilo_cota.afastamento_texto_mm * papel, "dimtxsty": ESTILO_COTA,
                   "dimdec": int(estilo_cota.precisao), "dimtad": 1, "dimtih": 0, "dimtoh": 0,
                   # a medida no DXF é em unidades do arquivo; DIMLFAC leva à unidade da cota (cm por padrão)
-                  "dimlfac": UNIDADES_COTA.get(estilo_cota.unidade, 100.0) / k, "dimzin": 8}
+                  "dimlfac": UNIDADES_COTA.get(estilo_cota.unidade, 100.0) / k, "dimzin": 8,
+                  "dimdsep": ord(",")}       # vírgula decimal (NBR 10126), como na tela
     seta = DIMBLK.get(estilo_cota.simbolo, "ARCHTICK")
     if seta == "NONE":
         sobre_cota["dimasz"] = 0.0
     elif seta:
         sobre_cota["dimblk"] = seta
     if seta in ("ARCHTICK", "OBLIQUE"):
-        sobre_cota["dimtsz"] = estilo_cota.simbolo_mm * papel
+        # o traço do tique com DIMTSZ vai de −DIMTSZ a +DIMTSZ nos dois eixos (diagonal 2·√2·DIMTSZ): para o traço a 45°
+        # ter `simbolo_mm` no papel, como na tela (`estilos_cota`), DIMTSZ = simbolo / (2·√2). Antes saía 2,8× maior
+        # (Eng. Rodrigo, 06/12/2026: «o tick da cota parece bem grande»)
+        sobre_cota["dimtsz"] = estilo_cota.simbolo_mm / (2 * math.sqrt(2)) * papel
 
     tracos, insercoes = (_separar_blocos(dxf, tracos, layer_da, pt, rel) if blocos else (tracos, []))
 
@@ -248,14 +270,15 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
         elif t.tipo == "cota":
             p1, p2, pos = (pt(q) for q in t.pontos[0])
             texto = t.texto or "<>"
+            sobre_esta = {**sobre_cota, "dimdec": _casas_no_dxf(t, estilo_cota)}
             if t.padrao == "alinhada":
                 from estructo.desenho.dxf_documento import _distancia_assinada
                 dim = msp.add_aligned_dim(p1=p1, p2=p2, distance=_distancia_assinada(p1, p2, pos), text=texto,
-                                          dxfattribs=atrib, override=dict(sobre_cota))
+                                          dxfattribs=atrib, override=sobre_esta)
             else:
                 from estructo.desenho.cotas import orientacao_linear
                 orient = t.orientacao or orientacao_linear(*(tuple(q) for q in t.pontos[0]))
-                sobre = dict(sobre_cota)
+                sobre = dict(sobre_esta)
                 if t.padrao == "acumulada":                 # 21/11/2026: seta alongada só no eixo medido (p2)
                     sobre.pop("dimtsz", None)
                     sobre.update(dimsah=1, dimblk1="NONE", dimblk2="OPEN30", dimasz=3 * estilo_cota.simbolo_mm * papel)

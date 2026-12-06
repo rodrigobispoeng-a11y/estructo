@@ -2702,6 +2702,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     14 diferenças. (06/12, PR #996) restos fechados: faixa junto ao pilar até 5 mm (D-1210), espinho, ponta no pilar,
     tracejado sob face vista, variação de seção (241/PILMOR), PC1nn (D-1211), sapatas e laje; fôrma 2/0/9 (sobram V106
     aceita, L102 a conferir, VP101/V901 com fôrma do TQS desatualizada). Falta: ok visual, cotas e aceite final
+  - [x] T.10n Cotas da fôrma importada (06/12/2026, D-1212, decisões do Eng. Rodrigo «Trazer as cotas do TQS» e «Uma
+    casa só quando houver»): cotagem associativa do DWG nativo decifrada (117/117 iguais ao DXF), cotas e eixos da
+    fôrma do TQS na planta do Estructo (`tqs.cotas_forma`, paramétricas nos vértices, estilo G.19), estilo de fôrma com
+    uma casa só quando a medida pede (158,5 e 19) na tela, no DXF e no PDF
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo

@@ -42,8 +42,12 @@ def test_grupos_de_cabos_iguais_com_apoios_e_espessura():
     g5 = gs[0]
     assert g5.comprimento == pytest.approx(13.0)
     assert g5.espessuras == [pytest.approx((0.0, 13.0, 10.0))]
-    assert [p.altura for p in g5.notaveis] == [10.0, 4.0, 16.0, 4.0, 10.0]
-    assert [p.s for p in g5.notaveis] == pytest.approx([0.0, 3.25, 6.5, 9.75, 13.0])
+    # as mesmas estações da planta (pedido de 06/12/2026): pontas, 0,5 m delas e de metro em metro. Perfil linear do
+    # exemplo, à mão: 10 em 0, 4 em 3,25, 16 em 6,5 → 0,5 m: 10 − 6·0,5/3,25 = 9,08; 1,5: 7,23; 3,5: 4 + 12·0,25/3,25 =
+    # 4,92; 6,5: 16
+    assert [p.s for p in g5.notaveis] == pytest.approx([0.0, 0.5, *[1.5 + i for i in range(12)], 13.0])
+    alt = {round(p.s, 2): p.altura for p in g5.notaveis}
+    assert (alt[0.5], alt[1.5], alt[3.5], alt[6.5]) == (9.1, 7.2, 4.9, 16.0)
     assert {a.nome for a in g5.apoios if a.tipo == "Pilar"} == {"P6", "P7"}
     # «Altura da laje na RPU» manda: 25 cm nos primeiros 5 m
     r.alturas = [(0.0, 5.0, 0.25)]
@@ -84,9 +88,9 @@ def test_documento_da_elevacao_e_dos_cortes():
     titulos = [t for t in textos if t.altura_texto == 4.0]
     assert titulos[0].texto.endswith("Elevação dos cabos (cm)")               # títulos com 4 mm (27/11)
     # um feixe de 2 e um de 6: a vista frontal de cada um e, ao lado, o «Det. Fretagem» da ativa e da passiva
-    assert [t.texto for t in titulos[1:]] == ["Vista frontal - 2 cordoalhas", "Det. Fretagem - ativa",
-                                              "Det. Fretagem - passiva", "Vista frontal - 6 cordoalhas",
-                                              "Det. Fretagem - ativa", "Det. Fretagem - passiva"]
+    assert [t.texto for t in titulos[1:]] == ["Vista frontal - 2 cordoalhas", "Det. Fretagem", "ativa",
+                                              "Det. Fretagem", "passiva", "Vista frontal - 6 cordoalhas",
+                                              "Det. Fretagem", "ativa", "Det. Fretagem", "passiva"]
     assert "(ancoragem ativa e passiva)" in {t.texto for t in textos}
     assert "(ESCALA H 1:50, V 1:20)" in {t.texto for t in textos}
     # a escala vai à folha (o nível 251 é o da tarja «Desenho fora do projeto», que a folha tira)
@@ -94,17 +98,14 @@ def test_documento_da_elevacao_e_dos_cortes():
     assert "(ESCALA H 1:50, V 1:20)" in {o.anotacao.texto for o in fl.na_folha(doc).objetos if o.anotacao is not None}
     assert {"F5 (4X)", "F9 (1X)"} <= {t.texto for t in textos}
     # escala vertical distorcida: 1 cm de altura real = 1/20 cm de papel; no documento a 1:50, 0,01 m × 50/20 = 0,025 m.
-    # O ponto baixo (4 cm) fica 0,10 m acima do fundo; o alto (16 cm), 0,40 m.
-    pontos = sorted({round(o.primitiva.pontos[0][1], 6) for o in doc.objetos
-                     if o.nivel == ecd.N_COTAS and o.primitiva is not None and o.primitiva.tipo == "Círculo"
-                     and abs(o.primitiva.pontos[0][0] - 3.25) < 1e-6})
-    (y4,) = pontos
-    y16 = next(o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == ecd.N_COTAS and o.primitiva is not None
-               and o.primitiva.tipo == "Círculo" and abs(o.primitiva.pontos[0][0] - 6.5) < 1e-6)
-    assert y16 - y4 == pytest.approx(0.30)
-    # cadeia das distâncias: 4 × 325 cm no F5 e 400 no F9
+    # A estação de 6,5 m (16 cm) fica 0,40 m acima do fundo; a de 3,5 m (4,92 cm), 0,123 m: diferença 0,277 m
+    def y_em(x):
+        return next(o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == ecd.N_COTAS and o.primitiva is not None
+                    and o.primitiva.tipo == "Círculo" and abs(o.primitiva.pontos[0][0] - x) < 1e-6)
+    assert y_em(6.5) - y_em(3.5) == pytest.approx((16.0 - 4.0 - 12.0 * 0.25 / 3.25) * 0.025, abs=1e-3)
+    # cadeia das distâncias nas estações da planta: 50, 12 × 100, 50 no F5; 50, 3 × 100, 50 no F9
     dist = [t.texto for t in textos if any(o.anotacao is t and o.nivel == ecd.N_COTAS for o in doc.objetos)]
-    assert dist.count("325") == 4 and "400" in dist
+    assert dist.count("100") == 12 + 3 and dist.count("50") == 4
     # a ponta de 90 cm da ativa (início da RPU 5; no F9 a ativa também), com a cota na cadeia
     assert dist.count("90") == 2
     assert ecd.colisoes(doc) == []

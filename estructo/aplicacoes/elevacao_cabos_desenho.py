@@ -279,6 +279,14 @@ def _corte(doc, an: el.AncoragemNoCorte, canto: tuple, titulo: str, fret: dict) 
     doc.objetos += pdz.detalhe_da_fretagem(m_geo, geo, mu, mt, canto, ESCALA_CORTE, titulo=titulo,
                                            nota=NOTA_FRETAGEM_LAJE, multiplicador=an.quantidade,
                                            altura_titulo=TITULO_DETALHE_MM / 10.0)
+    # o título alinhado à esquerda do detalhe, com as cotas da altura do U (Eng. Rodrigo, 06/12/2026: «desloque um pouco
+    # para a esquerda»)
+    novos = doc.objetos[n0:]
+    tit = [o for o in novos if o.anotacao is not None and o.anotacao.texto
+           and abs(o.anotacao.altura_texto - TITULO_DETALHE_MM) < 1e-6]
+    resto = _caixa([o for o in novos if o not in tit])
+    for o in tit:
+        o.anotacao.pontos = [(resto[0], o.anotacao.pontos[0][1])]
     info = {"tipo": an.tipo, "espessura": an.espessura, "altura": an.altura, "cordoalhas": an.cordoalhas,
             "quantidade": an.quantidade, "faixa": an.faixa, "marcas": [mu, mt], "avisos": fr.verificar(dim, geo),
             "grampos": len(geo["grampos"]) * an.quantidade, "transversais": len(geo["transversais"]) * an.quantidade,
@@ -417,9 +425,9 @@ FRETAGEM_PADRAO = {"phi": 10.0, "gama_p": 1.2, "minimo": 2, "frac_fptk": 0.70, "
 
 
 def titulo_do_corte(an: el.AncoragemNoCorte, repetido: bool) -> str:
-    """«Det. Fretagem - ativa», como o da calculadora (o feixe está no título da vista frontal da linha); com mais de um
+    """«Det. Fretagem» / «ativa» em duas linhas, como o da calculadora (o feixe está no título da vista frontal da linha); com mais de um
     caso do mesmo feixe, a espessura e a altura do cabo distinguem."""
-    base = f"Det. Fretagem - {an.tipo.lower()}"
+    base = f"Det. Fretagem\n{an.tipo.lower()}"     # em duas linhas (Eng. Rodrigo, 06/12/2026)
     if not repetido:
         return base
     return f"{base}, h={cc.texto_da_altura(an.espessura)}, cabo a {cc.texto_da_altura(an.altura)}"
@@ -446,14 +454,15 @@ def subtitulo_da_frontal(grupo: list[el.AncoragemNoCorte], repetido: bool) -> st
 # --- documento -------------------------------------------------------------------------------------------------------
 def documento(edificio, pavimento, escala: int = ld.E, escala_v: int = ESCALA_V,
               cortes: bool = True, fretagem: dict | None = None,
-              ponta: float = 0.90) -> dd.DocumentoDesenho | None:
+              ponta: float = 0.90, passo_cotas: float | None = None,
+              ponta_cotas: float | None = None) -> dd.DocumentoDesenho | None:
     """A elevação dos cabos do pavimento (um desenho por grupo de cabos iguais) e, à direita, os cortes das
     ancoragens (o «Det. Fretagem» da calculadora de vigas protendidas). `fretagem`: {"phi", "gama_p", "minimo",
     "frac_fptk", "cobrimento" (cm, até a face da passiva), "phi_passiva" (mm)}, dos critérios. None sem cabos com
     perfil gravado."""
     mm = escala / 1000.0
     kv = escala / float(escala_v)
-    gs = el.grupos(edificio, pavimento)
+    gs = el.grupos(edificio, pavimento, passo=passo_cotas, ponta=ponta_cotas)
     if not gs:
         return None
     objetos: list = []
@@ -475,7 +484,7 @@ def documento(edificio, pavimento, escala: int = ld.E, escala_v: int = ESCALA_V,
         ns = [g[0].cordoalhas for g in grupos]
         xc, yc = x_max + AFASTA_CORTES_MM * mm, 0.0
         # detalhes organizados em colunas fixas (Eng. Rodrigo, 06/12/2026: «mantenha os detalhes organizados»): vistas
-        # frontais numa coluna, «Det. Fretagem - ativa» noutra e «- passiva» noutra, medidas num rascunho antes
+        # frontais numa coluna, «Det. Fretagem» da ativa noutra e o da passiva noutra, medidas num rascunho antes
         rasc = dd.DocumentoDesenho(tipo=TIPO_DOCUMENTO, nome="", escala=escala, niveis=[], objetos=[])
         esq = {"F": 0.0, "Ativa": 0.0, "Passiva": 0.0}
         dir_ = dict(esq)
@@ -553,7 +562,9 @@ def documentos(projeto, edificio, pavimentos=None) -> tuple[list, list[str]]:
         fret = {"phi": float(v("protensao_fretagem_phi")), "gama_p": float(v("protensao_fretagem_gama_p")),
                 "minimo": int(round(float(v("protensao_fretagem_min")))), "frac_fptk": float(v("protensao_frac_fptk")),
                 "cobrimento": float(v("lajes_prot_c_passiva_inf")) - phi_p / 20.0, "phi_passiva": phi_p}
-        doc = documento(edificio, pav, escala, escala_v, fretagem=fret, ponta=float(v("protensao_ponta_protensao")))
+        doc = documento(edificio, pav, escala, escala_v, fretagem=fret, ponta=float(v("protensao_ponta_protensao")),
+                       passo_cotas=float(v("lajes_prot_passo_cotas_cabo")) / 100.0,
+                       ponta_cotas=float(v("lajes_prot_ponta_cotas_cabo")) / 100.0)
         if doc is not None:
             docs.append(doc)
             for info in doc.aplicacao["frontais"] + doc.aplicacao["cortes"]:

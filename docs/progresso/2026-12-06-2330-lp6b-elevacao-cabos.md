@@ -5,7 +5,7 @@ Frente «Lajes protendidas», fatia LP.6b (thread «Fazer a LP.6b das lajes prot
 
 O que mudou:
 - `lajes/elevacao_cabos.py` (novo, sem Qt e sem grelha): grupos de cabos iguais do pavimento com o perfil gravado,
-  pontos notáveis (pontas, fim dos retos, altos e baixos), espessura da laje sob o cabo (RPU.alturas ou laje do
+  pontos cotados nas estações da planta (50 cm das pontas e de metro em metro), espessura da laje sob o cabo (RPU.alturas ou laje do
   pavimento), apoios atravessados, e as combinações de ancoragem para os cortes (pontas e placas).
 - `lajes/elevacao_rpu.py`: `apoios_na_linha` (a busca de vigas e pilares ao longo de uma polilinha, que a
   `apoios_na_rpu` passa a usar).

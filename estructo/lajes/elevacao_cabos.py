@@ -30,7 +30,7 @@ PASSO_ESPESSURA_M = 0.10       # amostragem da espessura da laje ao longo do cab
 class PontoNotavel:
     s: float                   # m, do início do cabo
     altura: float              # cm, do fundo local ao eixo do cabo
-    tipo: str                  # PONTA, RETO, ALTO ou BAIXO
+    tipo: str                  # PONTA ou ESTACAO (antes: RETO, ALTO ou BAIXO, `pontos_notaveis`)
 
 
 @dataclass
@@ -150,9 +150,25 @@ def _chave(cabo) -> tuple:
             cabo.ancoragem_inicio, cabo.ancoragem_fim, int(cabo.cordoalhas), float(cabo.bitola))
 
 
-def grupos(edificio, pavimento, direcao: str | None = None) -> list[GrupoDeCabos]:
+def pontos_das_estacoes(cabo, passo: float | None = None, ponta: float | None = None) -> list[PontoNotavel]:
+    """Os pontos cotados na elevação: as pontas e as MESMAS estações da cotagem em planta (Eng. Rodrigo, 06/12/2026:
+    «cote as elevações de metro em metro, nos mesmos alinhamentos da cotagem em planta»): a `ponta` das pontas e a cada
+    `passo` (m, critérios lajes_prot_ponta_cotas_cabo / _passo_cotas_cabo, `cotas_cabos.estacoes`), com a altura do
+    cabo pela mesma interpolação da planta (`edicao_cabos.altura_em`)."""
+    from estructo.lajes import cotas_cabos as cc
+    L = pl.comprimento_do_cabo(cabo)
+    saida = []
+    for s in cc.estacoes(L, cc.PASSO_COTAS if passo is None else passo, cc.PONTA_COTAS if ponta is None else ponta):
+        h = ec.altura_em(cabo, s / L if L > 0 else 0.0)
+        if h is not None:
+            saida.append(PontoNotavel(s, round(h, 1), "PONTA" if s < 1e-6 or s > L - 1e-6 else "ESTACAO"))
+    return saida
+
+
+def grupos(edificio, pavimento, direcao: str | None = None, passo: float | None = None,
+           ponta: float | None = None) -> list[GrupoDeCabos]:
     """Os grupos de cabos iguais do pavimento com perfil gravado, na ordem do número do feixe. `direcao`: só os de uma
-    direção (Principal/Secundária)."""
+    direção (Principal/Secundária). `passo` e `ponta` (m): as estações cotadas, as mesmas da planta."""
     from estructo.lajes import cabos_planta as cp
     from estructo.lajes import elevacao_rpu as er
     rpus = {r.id: r for r in getattr(pavimento, "rpus", []) or []}
@@ -169,7 +185,7 @@ def grupos(edificio, pavimento, direcao: str | None = None) -> list[GrupoDeCabos
         apoios = [ApoioNaElevacao(s0, s1, nome, tipo)
                   for s0, s1, nome, tipo in er.apoios_na_linha(edificio, pavimento, list(ref.pontos))]
         saida.append(GrupoDeCabos(cp.nome_do_feixe(chave[0]), len(lista), pl.comprimento_do_cabo(ref), perfil,
-                                  pontos_notaveis(perfil), espessuras_ao_longo(pavimento, ref, rpus.get(ref.rpu_id)),
+                                  pontos_das_estacoes(ref, passo, ponta), espessuras_ao_longo(pavimento, ref, rpus.get(ref.rpu_id)),
                                   apoios, ref.ancoragem_inicio, ref.ancoragem_fim, int(ref.cordoalhas),
                                   float(ref.bitola), [c.id for c in lista]))
     return saida

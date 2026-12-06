@@ -313,7 +313,9 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     # e textos), 0,5 acima do topo da viga; contorno com a hachura do concreto; chamadas nos textos de armação (0,18)
     x0 = canto[0] * 100.0 / E
     y_tit = canto[1] * 100.0 / E
-    y0 = y_tit - 0.5 - h * k                             # papel: canto de baixo à esquerda da viga
+    alt_tit = vd.T_CORTE if altura_titulo is None else altura_titulo
+    linhas_tit = titulo.split("\n")                     # LP.6b: título em mais de uma linha
+    y0 = y_tit - (len(linhas_tit) - 1) * 1.5 * alt_tit - 0.5 - h * k   # papel: canto de baixo à esquerda da viga
 
     def P(u, y):                                         # u da face (para a esquerda), y do fundo → cm de papel
         return (x0 + (W - u) * k, y0 + y * k)
@@ -321,7 +323,8 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     gs = [g for g in geo["grampos"] if g["ponta"] == "ini"]
     ts = [t for t in geo["transversais"] if t["ponta"] == "ini"]
     n_u, n_t = len(geo["grampos"]) * int(multiplicador), len(geo["transversais"]) * int(multiplicador)
-    d.texto(vd.N_TEXTOS, titulo, (x0, y_tit), vd.T_CORTE if altura_titulo is None else altura_titulo)
+    for i, linha in enumerate(linhas_tit):
+        d.texto(vd.N_TEXTOS, linha, (x0, y_tit - i * 1.5 * alt_tit), alt_tit)
     # contorno: topo, fundo e face; quebra à esquerda (zigue-zague); hachura do concreto como a do corte
     zz = [P(W, h), P(W, h * 0.55), P(W - 1.5, h * 0.5), P(W + 1.5, h * 0.45), P(W, h * 0.4), P(W, 0)]
     # o contorno antes da hachura, na ordem do «Corte A» (`viga_desenho.corte`): a tela pinta a hachura por cima

@@ -286,6 +286,7 @@ class DialogoCorrida(QDialog):
         self.b.setToolTip("Largura da corrida, transversal à parede")
         self.info = QLabel()
         self.info.setObjectName("textoSecundario")
+        self.info.setWordWrap(True)          # 06/12/2026: o texto do resultado não alarga a caixa
         form.addRow("Sob", self.sob)
         form.addRow("Largura da parede", self.bw)
         form.addRow("", self.das_paredes)

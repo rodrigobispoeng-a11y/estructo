@@ -198,6 +198,9 @@ class JanelaAlavanca(QDialog):
 
         rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # 06/12/2026 (Eng. Rodrigo): abrir ou recolher uma seção não muda a largura dos quadros (a barra de rolagem
+        # que aparecia e sumia comia 10 px da coluna)
+        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         # P.12d4: padrão visual das ferramentas isoladas (como a janela da sapata, P.12d3)
         barra = BarraContexto()
         enquadrar = QPushButton("⛶  Enquadrar")

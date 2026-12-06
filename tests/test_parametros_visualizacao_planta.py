@@ -59,3 +59,26 @@ def test_grupos_gravados_no_programa(janela_planta):  # noqa: F811
 
 
 from tests.test_lancamento import janela_planta  # noqa: E402,F401  (fixture)
+
+
+def test_coluna_dos_grupos_com_largura_fixa(qtbot):
+    """Pedido do Eng. Rodrigo (05/12/2026 22h52 Cuiabá): a coluna «Grupos padrão» não muda de largura com o texto de
+    estado de cada botão."""
+    from estructo.desenho import esquema_plotagem as ep
+    from estructo.desenho import parametros_visualizacao as pv
+    from estructo_ui.janelas.parametros_planta import LARGURA_COLUNA_GRUPOS, JanelaParametrosPlanta
+    from PySide6.QtWidgets import QWidget
+    esquema = ep.padrao()
+    j = JanelaParametrosPlanta(pv.do_estado(esquema, "modelador"), esquema)
+    qtbot.addWidget(j)
+    j.show()
+    coluna = j.findChild(QWidget, "colunaGruposPadrao")
+    larguras = set()
+    for nome in ("Modelo", "Fôrmas", "Predefinido 1", "padrao"):
+        j.carregar_grupo(nome) if nome != "Modelo" else j.botoes[nome].click()
+        qtbot.wait(10)
+        larguras.add(coluna.width())
+    j.limpar()
+    qtbot.wait(10)
+    larguras.add(coluna.width())
+    assert larguras == {LARGURA_COLUNA_GRUPOS}

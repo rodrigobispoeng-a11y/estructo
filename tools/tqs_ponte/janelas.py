@@ -43,13 +43,34 @@ def e_caixa_de_mensagem(classe: str, visivel: bool, filhos: list[tuple[str, int,
     return any(c.upper() == "STATIC" and i == ID_TEXTO_MENSAGEM for c, i, _ in filhos)
 
 
-def e_do_lote(exe: str, pid: int, pid_proprio: int, criado_em: float, inicio: float) -> bool:
+LANCADORES = ("PYTHON", "PYTHONW", "PY", "POWERSHELL", "PWSH", "CMD", "BASH", "NODE", "CLAUDE")
+
+
+def e_do_lote(exe: str, pid: int, pid_proprio: int, criado_em: float, inicio: float,
+              pais: dict[int, tuple[int, str]] | None = None) -> bool:
     """Do lote: a própria ponte (a API do TQS roda no Python dela) ou um programa do TQS (pela pasta do executável)
-    iniciado depois da vigia; um TQS que o usuário já tinha aberto fica de fora."""
+    iniciado por ela.
+
+    Com a árvore de processos (`pais`: pid → (pid do pai, nome do executável)): descendente desta vigia é do lote; um
+    programa do TQS que descende de OUTRO script (Python, PowerShell, cmd… vivo e que não é esta vigia) é de outra
+    rodada que processa ao mesmo tempo e fica de fora (achado da frente CT-D4, 05/12/2026: 14 caixas fechadas, só 4 da
+    rodada). Sem a árvore, ou sem lançador vivo no caminho (o TQS solta o gerenciador e o pai termina), vale o programa
+    do TQS iniciado depois da vigia; um TQS que o usuário já tinha aberto fica de fora."""
     if pid == pid_proprio:
         return True
     partes = [p.upper() for p in Path(exe.replace("\\", "/")).parts]
-    return PASTA_TQS in partes and criado_em >= inicio - 1.0
+    if PASTA_TQS not in partes:
+        return False
+    if pais:
+        vistos, atual = set(), pid
+        while atual in pais and atual not in vistos:
+            vistos.add(atual)
+            atual = pais[atual][0]
+            if atual == pid_proprio:
+                return True
+            if atual in pais and Path(pais[atual][1]).stem.upper() in LANCADORES:
+                return False                    # lote de outro script
+    return criado_em >= inicio - 1.0
 
 
 def linha_do_registro(exe: str, titulo: str, textos: list[str], quando: str) -> str:
@@ -115,8 +136,9 @@ class VigiaDeJanelas:
             return []
         import os
         novas = []
+        pais = _pais_sem_erro()
         for hwnd, classe, exe, visivel, pid, criado_em, titulo, filhos, minimizada in _janelas():
-            if not e_do_lote(exe, pid, os.getpid(), criado_em, self.inicio):
+            if not e_do_lote(exe, pid, os.getpid(), criado_em, self.inicio, pais):
                 continue
             if e_caixa_de_mensagem(classe, visivel, filhos):
                 if hwnd in self._vistas:        # caixa sem «Cancelar» ignora o WM_CLOSE: aperta o botão padrão
@@ -171,6 +193,10 @@ def _api():
                 (u32.GetWindowThreadProcessId, [w.HWND, ctypes.POINTER(w.DWORD)], w.DWORD),
                 (u32.IsWindowVisible, [w.HWND], w.BOOL),
                 (u32.IsIconic, [w.HWND], w.BOOL),
+                (u32.GetWindow, [w.HWND, w.UINT], w.HWND),
+                (k32.CreateToolhelp32Snapshot, [w.DWORD, w.DWORD], w.HANDLE),
+                (k32.Process32FirstW, [w.HANDLE, ctypes.c_void_p], w.BOOL),
+                (k32.Process32NextW, [w.HANDLE, ctypes.c_void_p], w.BOOL),
                 (u32.ShowWindow, [w.HWND, ctypes.c_int], w.BOOL),
                 (u32.PostMessageW, [w.HWND, w.UINT, w.WPARAM, w.LPARAM], w.BOOL),
                 (k32.OpenProcess, [w.DWORD, w.BOOL, w.DWORD], w.HANDLE),
@@ -229,12 +255,47 @@ def _janelas():
             processos[pid.value] = processo(pid.value)
         exe, criado = processos[pid.value]
         cls = classe(h)
+        if cls != CLASSE_DIALOGO and u32.GetWindow(h, 4):     # GW_OWNER: janela com dona segue a dona
+            continue
         filhos = []
         if cls == CLASSE_DIALOGO:
             cb = PROC(lambda f, _: filhos.append((classe(f), u32.GetDlgCtrlID(f) & 0xFFFF, texto(f))) or True)
             u32.EnumChildWindows(h, cb, 0)
         saida.append((h, cls, exe, True, pid.value, criado, texto(h), filhos, bool(u32.IsIconic(h))))
     return saida
+
+
+def _pais_sem_erro() -> dict[int, tuple[int, str]] | None:
+    try:
+        return _pais()
+    except Exception:                           # noqa: BLE001 — sem a árvore, vale o filtro pelo horário
+        return None
+
+
+def _pais() -> dict[int, tuple[int, str]]:
+    """pid → (pid do pai, nome do executável) de todos os processos vivos (Toolhelp32)."""
+    ctypes, w, u32, k32, PROC = _api()
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", w.DWORD), ("cntUsage", w.DWORD), ("th32ProcessID", w.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", w.DWORD), ("cntThreads", w.DWORD),
+                    ("th32ParentProcessID", w.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", w.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)          # TH32CS_SNAPPROCESS
+    if not snap or snap == w.HANDLE(-1).value:
+        raise OSError("sem a lista de processos")
+    try:
+        e = PROCESSENTRY32W()
+        e.dwSize = ctypes.sizeof(e)
+        pais = {}
+        ok = k32.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            pais[e.th32ProcessID] = (e.th32ParentProcessID, e.szExeFile)
+            ok = k32.Process32NextW(snap, ctypes.byref(e))
+        return pais
+    finally:
+        k32.CloseHandle(snap)
 
 
 def _minimizar(hwnd) -> None:
@@ -261,8 +322,15 @@ def main(argv=None) -> int:
     cmd = a.comando[1:] if a.comando[:1] == ["--"] else a.comando
     if not cmd:
         ap.error("falta o comando depois de --")
+    extra = {}
+    if sys.platform == "win32" and not a.primeiro_plano:
+        # segundo plano: o comando sobe sem janela de console (lançamento oculto da frente CT-D4, R4h)
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0                      # SW_HIDE
+        extra = {"startupinfo": si, "creationflags": subprocess.CREATE_NO_WINDOW}
     with VigiaDeJanelas(a.registro, segundo_plano=not a.primeiro_plano) as vigia:
-        codigo = subprocess.call(cmd)
+        codigo = subprocess.call(cmd, **extra)
     print(f"vigia: {len(vigia.fechadas)} caixa(s) de erro fechada(s), {len(vigia.minimizadas)} janela(s) minimizada(s)")
     return codigo
 

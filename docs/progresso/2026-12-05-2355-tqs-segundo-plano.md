@@ -15,3 +15,11 @@ O que mudou:
 
 Pendência: conferir numa rodada que nenhuma janela do TQS rouba o foco (a janela pode piscar até meio segundo antes
 de minimizar).
+
+Complemento (06/12/2026, com a frente CT-D4):
+- Árvore de processos (Toolhelp32): um programa do TQS que descende de outro script vivo (Python, PowerShell, cmd…)
+  é de outra rodada e fica de fora. Na R4h, 10 das 14 caixas fechadas vinham de outras sessões.
+- Janela de topo com dona não é minimizada (segue a dona).
+- Na linha de comando, o comando sobe sem console (CREATE_NO_WINDOW, SW_HIDE).
+- Limite: um processamento interativo do usuário durante a rodada ainda pode ter caixas fechadas (sem lançador
+  vivo no caminho, vale o horário).

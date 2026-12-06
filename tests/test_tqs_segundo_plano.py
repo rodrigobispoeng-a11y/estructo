@@ -64,3 +64,18 @@ def test_linha_de_comando_roda_o_comando_na_vigia(monkeypatch, capsys):
 def test_montar_tem_primeiro_plano_e_segundo_plano_por_padrao():
     texto = (RAIZ / "tools" / "tqs_ponte" / "montar_no_tqs.py").read_text(encoding="utf-8")
     assert "--primeiro-plano" in texto and "SEGUNDO_PLANO = True" in texto
+
+
+def test_programa_do_tqs_de_outra_rodada_fica_de_fora():
+    """Árvore: vigia 99 → gerenciador 50 → FCARPIL 10 (do lote); outra rodada: python 200 → gerenciador 60 → FCARPIL
+    11 (fora, mesmo iniciado depois); orfão 12 cujo pai terminou (vale o horário)."""
+    exe = fr"{TQS}\FCARPIL.EXE"
+    pais = {99: (5, "python.exe"), 50: (99, "GERPRJ.EXE"), 10: (50, "FCARPIL.EXE"),
+            200: (5, "python.exe"), 60: (200, "GERPRJ.EXE"), 11: (60, "FCARPIL.EXE"),
+            12: (777, "FCARPIL.EXE"), 5: (0, "explorer.exe")}
+    assert janelas.e_do_lote(exe, 10, 99, 1001.0, 1000.0, pais)
+    assert not janelas.e_do_lote(exe, 11, 99, 1001.0, 1000.0, pais)
+    assert janelas.e_do_lote(exe, 12, 99, 1001.0, 1000.0, pais)
+    assert not janelas.e_do_lote(exe, 12, 99, 900.0, 1000.0, pais)
+    # ciclo na tabela (pid reaproveitado) não trava
+    assert not janelas.e_do_lote(exe, 13, 99, 900.0, 1000.0, {13: (14, "A.EXE"), 14: (13, "B.EXE")})

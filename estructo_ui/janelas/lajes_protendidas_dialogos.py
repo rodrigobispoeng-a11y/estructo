@@ -253,11 +253,12 @@ class DialogoDadosCabos(QDialog):
 
     BITOLAS = (12.7, 15.2)
 
-    def __init__(self, cabos: list, nome_rpu: str, unidade_forca: str, para_tela, da_tela, parent=None):
+    def __init__(self, cabos: list, nome_rpu: str, unidade_forca: str, para_tela, da_tela, parent=None,
+                 titulo: str = ""):
         super().__init__(parent)
         from PySide6.QtWidgets import QComboBox, QFormLayout, QLineEdit, QSpinBox
         self.setObjectName("dialogoDadosCabos")
-        self.setWindowTitle("Dados de Cabos" + (f" ({len(cabos)} cabos)" if len(cabos) > 1 else ""))
+        self.setWindowTitle(titulo or ("Dados de Cabos" + (f" ({len(cabos)} cabos)" if len(cabos) > 1 else "")))
         self._da_tela = da_tela
         c = cabos[0]
         form = QFormLayout(self)
@@ -303,8 +304,8 @@ class DialogoDadosCabos(QDialog):
 
 
 class DialogoParametrosCabos(QDialog):
-    """«Parâmetros de Cabos» do EAGLPRO (captura 15): Cabos/Mostrar (numeração; cotas, círculo de interferência e
-    sobreposição chegam com a LP.5b/LP.6) e Controles (mostrar cabos em 2 direções ou somente 1)."""
+    """«Parâmetros de Cabos» do EAGLPRO (captura 15): Cabos/Mostrar (numeração, círculo de interferência e
+    sobreposição; as cotas chegam com a LP.6) e Controles (mostrar cabos em 2 direções ou somente 1)."""
 
     def __init__(self, parametros: dict, parent=None):
         super().__init__(parent)
@@ -317,12 +318,22 @@ class DialogoParametrosCabos(QDialog):
         self.numeracao.setChecked(bool(parametros.get("numeracao", True)))
         ml.addWidget(self.numeracao)
         for texto, fatia in (("Cotas em cruzamentos c/ cabos", "LP.6"),
-                             ("Cotas em cruzamentos com linhas de cotagem", "LP.6"),
-                             ("Círculo/Interferência de cabos", "LP.5b"), ("Sobreposição de cabos", "LP.5b")):
+                             ("Cotas em cruzamentos com linhas de cotagem", "LP.6")):
             x = QCheckBox(texto)
             x.setEnabled(False)
             x.setToolTip(f"Chega na fatia {fatia} da frente de lajes protendidas.")
             ml.addWidget(x)
+        # LP.5b: círculo vermelho nos cruzamentos que não cabem; magenta nos feixes a menos de 5 cm (20.3.2.3)
+        self.interferencia = QCheckBox("Círculo/Interferência de cabos")
+        self.interferencia.setChecked(bool(parametros.get("interferencia", False)))
+        self.interferencia.setToolTip("Círculo vermelho nos cruzamentos em que a diferença de altura dos cabos é "
+                                      "menor que a soma dos raios com a capa.")
+        self.sobreposicao = QCheckBox("Sobreposição de cabos")
+        self.sobreposicao.setChecked(bool(parametros.get("sobreposicao", False)))
+        self.sobreposicao.setToolTip("Círculo magenta onde dois feixes da mesma direção ficam a menos de 5 cm livres "
+                                     "(NBR 6118, 20.3.2.3).")
+        ml.addWidget(self.interferencia)
+        ml.addWidget(self.sobreposicao)
         lay.addWidget(mostrar)
         controles = QGroupBox("Controles")
         cl = QHBoxLayout(controles)
@@ -339,4 +350,5 @@ class DialogoParametrosCabos(QDialog):
         lay.addWidget(botoes)
 
     def valores(self) -> dict:
-        return {"numeracao": self.numeracao.isChecked(), "duas_direcoes": self.duas.isChecked()}
+        return {"numeracao": self.numeracao.isChecked(), "duas_direcoes": self.duas.isChecked(),
+                "interferencia": self.interferencia.isChecked(), "sobreposicao": self.sobreposicao.isChecked()}

@@ -120,6 +120,7 @@ class CubetaLaje:
 
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
+NOMES_TIPO_PAINEL = {"BlocoEstacas": "Bloco sobre estacas", "Sapata": "Sapata", "VigaAlavanca": "Viga alavanca"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -2596,9 +2597,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                     descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
                 self.inspector.mostrar(descricao, adaptadores, objetos[0].nome)
                 return
-        tipo = type(objetos[0]).__name__ if objetos else ""
-        titulo = (f"{tipo} {objetos[0].nome}".strip() if len(objetos) == 1 else f"{len(objetos)} elementos")
-        self.inspector.limpar(titulo, "Seleção de tipos diferentes: escolha um tipo para ver as propriedades.")
+        tipos = {type(o).__name__ for o in objetos}
+        if len(tipos) == 1:
+            # AB.6 (06/12/2026): elemento de um tipo só sem descrição no painel (o bloco sobre estacas): nada do nome
+            # interno da classe nem do aviso de «tipos diferentes»; o caminho para editar
+            tipo = tipos.pop()
+            nome_tipo = NOMES_TIPO_PAINEL.get(tipo, "Elemento")
+            titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} × {nome_tipo}"
+            self.inspector.limpar(titulo, f"{nome_tipo}: dois cliques no elemento abrem os dados para editar."
+                                  if tipo in FUNDACOES_EDITAVEIS else
+                                  f"{nome_tipo}: as propriedades deste elemento ainda não estão no painel.")
+            self.inspector.subtitulo.setText(nome_tipo if len(objetos) == 1 else "")
+            return
+        self.inspector.limpar(f"{len(objetos)} elementos",
+                              "Seleção de tipos diferentes: escolha um tipo para ver as propriedades.")
 
     def _edificio_do_pavimento(self, pavimento):
         return next((e for e in (self.projeto.edificios if self.projeto else ())

@@ -58,7 +58,7 @@ UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
 FORA_DA_FATIA = ("muros", "cortinas", "escadas", "impactos_pilar", "aberturas",
-                 "furos_viga", "alinhamentos_alvenaria")
+                 "furos_viga", "alinhamentos_alvenaria", "rpus", "rtes")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
@@ -430,6 +430,20 @@ def _vigas_alavanca(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
     return saida
 
 
+# Fôrmas de nervurada do Estructo que têm par conhecido no FABNER.DAT do modelo-padrão do TQS: (fabricante, altura da
+# fôrma, intereixo, capa; cm) → (fabricante, nome no catálogo). Sem par, a montagem usa a fôrma genérica (D-992) e o
+# TQS fica com a altura e a inércia tabeladas dela. PavPlus Impacto 10+10: rodada S.5d de 30/11/2026 (o nome confere
+# com o FABNER.DAT); na R4g de 05/12/2026 a L5 saiu com HN 25 e o INER da fôrma genérica por faltar este par na main.
+NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10")}
+
+
+def _catalogo_nervurada(n) -> list[str] | None:
+    f = n.forma
+    chave = (f.fabricante, round(_cm(f.altura), 1), round(_cm(f.intereixo_x), 1), round(_cm(n.capa), 1))
+    par = NERVURADAS_TQS.get(chave)
+    return list(par) if par else None
+
+
 def _nervura(laje) -> dict[str, Any]:
     """Nervura da laje nas medidas do NERV do TQS (cm), o inverso de `importar_ldf._nervura` (D-99): por direção do
     TQS, nervura embaixo LN, vazio médio DN e nervura em cima LS. As medidas X do TQS (ao longo de x) são das
@@ -450,7 +464,8 @@ def _nervura(laje) -> dict[str, Any]:
                "dy": _cm(v.medida_y) if v.medida_y else y[1]} for v in n.vazios]
     return {"capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": round(float(n.angulo), 6),
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "x": x, "y": y, "forma": f.nome,
-            "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3]}
+            "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3],
+            **({"catalogo_tqs": cat} if (cat := _catalogo_nervurada(n)) else {})}
 
 
 # S.5d (rodada de 30/11/2026, EST-CT-D4-P3-TREL): enchimentos de laje treliçada do ENCHTRE.DAT do modelo-padrão do

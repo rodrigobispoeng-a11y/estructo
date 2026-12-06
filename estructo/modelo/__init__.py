@@ -206,6 +206,9 @@ class Pavimento:
     # T.5N3c: armação das lajes lida dos desenhos ARP/ARN do TQS (`tqs.armadura_lajes.ler_planta`), {face: dados};
     # vazio = a armação das lajes do Estructo
     armadura_lajes_tqs: dict[str, Any] = field(default_factory=dict)
+    # LP.1a: lajes protendidas, lançadas só no editor de lajes protendidas do pavimento (Eng. Rodrigo, 05/12/2026)
+    rpus: list[Any] = field(default_factory=list)   # RegiaoProtensaoUniforme (`estructo.modelo.protensao_lajes`)
+    rtes: list[Any] = field(default_factory=list)   # RegiaoTransferenciaEsforcos
 
     @property
     def altura(self):
@@ -714,7 +717,7 @@ class Projeto:
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
                                          *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
                                          *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio,
-                                         *p.alinhamentos_alvenaria)
+                                         *p.alinhamentos_alvenaria, *p.rpus, *p.rtes)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -1146,6 +1149,11 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             from estructo.modelo.elementos import validar_carga_reservatorio
             for j, carga in enumerate(pav.cargas_reservatorio):  # D-470
                 p.extend(validar_carga_reservatorio(carga, f"{base}.pavimentos[{k}].cargas_reservatorio[{j}]"))
+            from estructo.modelo.protensao_lajes import validar_rpu, validar_rte
+            for j, rpu in enumerate(pav.rpus):                  # LP.1a
+                p.extend(validar_rpu(rpu, f"{base}.pavimentos[{k}].rpus[{j}]"))
+            for j, rte in enumerate(pav.rtes):
+                p.extend(validar_rte(rte, f"{base}.pavimentos[{k}].rtes[{j}]"))
             from estructo.cargas.posicao import onde_cai
             for j, carga in enumerate(pav.cargas_pontuais):     # D-461: nome repetido pode (é só o rótulo)
                 bc = f"{base}.pavimentos[{k}].cargas_pontuais[{j}]"

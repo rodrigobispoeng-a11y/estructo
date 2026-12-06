@@ -297,6 +297,10 @@ class ArmacaoPilar:
     tirante: bool = False
     # armação importada do TQS: os grampos também seguem dentro da fundação («3 N3 N4» do P1 do Mod-Padrão)
     grampos_fundacao: bool = False
+    # FR.2a (procedimento França 9300): acréscimo nas barras do 1º lance sobre sapata (D-1063) e quanto as barras do
+    # último lance sobem acima do nível do fundo do reservatório (D-1069), cm; 0 = regra desligada
+    acrescimo_sapata_cm: int = 0
+    topo_reservatorio_cm: int = 0
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
@@ -602,7 +606,8 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 traspasse_escritorio: bool = False, fim_no_topo: bool = False,
                 variacao_secao: str = VARIACAO_ESPERAS,
                 estribo_parede: str = ESTRIBO_PAREDE_FECHADO, grampos: str = GRAMPO_ENVOLVE,
-                tirante: TiranteArmacao | None = None) -> ArmacaoPilar:
+                tirante: TiranteArmacao | None = None, acrescimo_sapata_cm: int = 0,
+                topo_reservatorio_cm: int = 0) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -643,7 +648,21 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     da viga de cima menos o cobrimento e dobram nele com a perna `gancho_topo_cm`; todos os lances tracionados, com o
     traspasse da 9.5.2.2 (nunca os 40φ do escritório) e os estribos de costura da 9.5.2.4; sem estribos do pilar
     dentro das vigas.
+    `acrescimo_sapata_cm` (FR.2a, procedimento França 9300, critério `pilares_acrescimo_sapata`, D-1063): pilar que
+    nasce em sapata; as barras do 1º lance (o arranque, quando junto) ficam com esse tanto a mais, para a cota da
+    sapata poder descer na obra sem perder o aço comprado (o excesso sobe no traspasse com o 2º lance).
+    `topo_reservatorio_cm` (FR.2a, procedimento França 9300, critério `pilares_traspasse_reservatorio`, D-1069): pilar
+    que morre no fundo do reservatório; as barras do último lance sobem esse tanto acima do nível (para dentro das
+    paredes da caixa), no lugar do `fim_no_topo` e do `prolongamento_topo`, e a faixa de estribos termina no nível.
+    Menor que ℓb,nec da barra: pendência (ancoragem nas paredes não verificada, 9.4.2.5).
     """
+    if acrescimo_sapata_cm < 0 or topo_reservatorio_cm < 0:
+        raise ValueError("acréscimo da sapata ou traspasse no reservatório negativo")
+    if tirante is not None:
+        topo_reservatorio_cm = 0                  # o tirante dobra no topo da viga de cima (fatia 7)
+    reservatorio = topo_reservatorio_cm > 0
+    if reservatorio:
+        fim_no_topo, prolongamento_topo = False, topo_reservatorio_cm / 100.0
     if tirante is not None:
         lances = [replace(la, tracionadas=True) for la in lances]
         embutimento_arranque = tirante.embutimento_pe
@@ -859,14 +878,18 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo and not fim_no_topo else 0.0)
         if ultimo and fim_no_topo:
             # D-309: morre no nível de cima menos o cobrimento, de cm inteiros para baixo; no tirante, mais a dobra
-            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0) + gancho_topo
+            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0) + gancho_topo \
+                + (acrescimo_sapata_cm if i == 0 else 0)
         if i + 1 in engarrafa and dobra:  # o trecho inclinado é mais comprido que a altura que ele vence
             e, lv, _ = engarrafa[i + 1]
             altura_cm += math.hypot(lv, e) - lv
         if not ultimo and i + 1 in reduz:
             # para no topo a menos do cobrimento (7.4.7), arredondando para baixo para não comer o cobrimento
-            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0)
-        return math.ceil(altura_cm + (descida(i) if i in reduz else 0.0) - 1e-6) + (0 if ultimo else l0(i + 1))
+            return math.floor(altura_cm - cobrimento * 100.0 + 1e-6) + (descida(i) if i in reduz else 0) + \
+                (acrescimo_sapata_cm if i == 0 else 0)
+        # FR.2a (D-1063): o acréscimo da sapata nas barras do 1º lance
+        return math.ceil(altura_cm + (descida(i) if i in reduz else 0.0) - 1e-6) + (0 if ultimo else l0(i + 1)) + \
+            (acrescimo_sapata_cm if i == 0 else 0)
 
     def folga_topo(i: int) -> float:
         """Distância do fim das barras do lance i, que param a menos do cobrimento com o comprimento arredondado para
@@ -901,7 +924,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             brutas.append(("arranque", phi, c, q, p0.nivel, (), None))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
-        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo and not fim_no_topo else 0.0)
+        # FR.2a (D-1069): no fundo do reservatório a faixa de estribos termina no nível
+        altura_cm = la.altura * 100.0 + (prolongamento_topo * 100.0 if ultimo and not fim_no_topo and not reservatorio
+                                         else 0.0)
         larg, alt = la.b - 2.0 * cobrimento, la.h - 2.0 * cobrimento
         aco_t = la.aco_estribo or aco_estribo
         if la.forma == "circular":
@@ -1047,7 +1072,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             brutas.append(("chumbador", phi_c, abaixo + acima, chumba[i + 1], la.nivel, (abaixo, acima), None))
     topo = lances[-1]
     lb_nec_cm = anc.lb_nec(fck, topo.bitola_max_mm, 1.0, 1.0, aco, True) / 10.0
-    if not fim_no_topo and prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
+    if reservatorio and topo_reservatorio_cm < lb_nec_cm - 1e-6:
+        pendencias.append(f"ancoragem do último lance ({topo.nivel}) nas paredes do reservatório não verificada: "
+                          f"{topo_reservatorio_cm} cm acima do nível < ℓb,nec = {lb_nec_cm:.0f} cm (9.4.2.5; D-1069)")
+    elif not reservatorio and not fim_no_topo and prolongamento_topo * 100.0 < lb_nec_cm - 1e-6:
         pendencias.append(f"ancoragem do último lance ({topo.nivel}) no topo não verificada: prolongamento de "
                           f"{prolongamento_topo * 100.0:.0f} cm < ℓb,nec = {lb_nec_cm:.0f} cm (9.4.2.5; D-309)")
     posicoes: list[PosicaoPilar] = []
@@ -1078,4 +1106,5 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                           "fundo da viga (ancoragem do pé não verificada; D-426)")
     return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias), embutimento_arranque,
                         gancho_arranque_cm if embutimento_arranque is not None else 0, tuple(engarrafamentos),
-                        n_fund, gancho_topo, tirante is not None)
+                        n_fund, gancho_topo, tirante is not None,
+                        acrescimo_sapata_cm=int(acrescimo_sapata_cm), topo_reservatorio_cm=int(topo_reservatorio_cm))

@@ -93,6 +93,20 @@ def cobrimento_do_pilar(edificio, pilar) -> float:
     return c.valor / 1000.0
 
 
+def acrescimo_no_primeiro_lance(edificio, pilar, planta: str, indice: int, acrescimo: float) -> float:
+    """FR.2a (procedimento França 9300, D-1063): o acréscimo (m) no comprimento do 1º lance do pilar que nasce em
+    sapata lançada, para o ℓe (15.6) cobrir a cota da sapata descendo na obra; 0 nos outros lances e pilares."""
+    if acrescimo <= 0.0:
+        return 0.0
+    from estructo.aplicacoes.pilares_do_modelo import fundacao_do_pilar
+    from estructo.modelo.elementos import Sapata, trechos_do_pilar
+    trechos = trechos_do_pilar(edificio, pilar)
+    if not trechos or not isinstance(fundacao_do_pilar(edificio, pilar), Sapata):
+        return 0.0
+    topo = trechos[0].topo
+    return float(acrescimo) if (topo.pavimento_id, topo.indice) == (planta, indice) else 0.0
+
+
 def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar], *,
                                 opcoes: OpcoesPilar | None = None, metodo: str | None = None,
                                 cobrimento: float | None = None, restricao=None):
@@ -107,6 +121,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     # D-1080: sem `metodo` explícito, o do critério `pilares_segunda_ordem_metodo` (rigidez κ por padrão, como o TQS)
     metodo = metodo or opcoes.metodo_segunda_ordem
     planta, _, n = lance_id.partition("#")
+    acrescimo = acrescimo_no_primeiro_lance(edificio, pilar, planta, int(n) if n else 1, opcoes.acrescimo_sapata)
     pilar = pt.ler(pilar, planta, int(n) if n else 1)      # a ocorrência com a exceção dela, como o pórtico
     lance = pilar.lance(planta)
     if lance is None:
@@ -129,7 +144,7 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     esp_x2, h2 = aba_da_direita(pilar, lance)
     d = DadosPilar(b=b, h=h, forma=forma, esp_x=esp_x or 0.15, esp_y=esp_y or 0.15, esp_x2=esp_x2, h2=h2,
                    comprimento=comprimento,
-                   le_x=beta * comprimento, le_y=beta * comprimento, fck=fck,
+                   le_x=beta * (comprimento + acrescimo), le_y=beta * (comprimento + acrescimo), fck=fck,
                    cobrimento=cobrimento if cobrimento is not None else cobrimento_do_pilar(edificio, pilar),
                    estribo_mm=None, metodo=metodo, opcoes=opcoes, restricao=restricao)
     secao = _secao(d)[0].secao                                    # a seção da calculadora, centroide na origem

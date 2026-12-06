@@ -802,3 +802,13 @@ def test_numero_do_cabo_no_meio_do_feixe(editor, monkeypatch):
     for (p, _t), c in zip(numeros, sorted(editor.pavimento.cabos_laje, key=lambda c: c.indice)):
         meio = pl._ponto_medio(c.pontos)
         assert p[0] == pytest.approx(meio[0]) and abs(p[1] - meio[1]) < 0.05
+
+
+def test_duplo_clique_na_rpu_entra_na_elevacao(editor):
+    """Pedido do Eng. Rodrigo (06/12/2026): duplo clique numa RPU na planta entra direto na elevação dela, já
+    calculada; os dados da RPU ficam no «Alterar RPU»."""
+    r = _rpu_no_meio(editor)
+    editor.modo_planta()
+    editor.area.alterarPedido.emit(r)                       # o que o duplo clique da planta emite
+    assert editor.pilha.currentWidget() is editor.elevacao and editor.rpu_elevacao is r
+    assert editor.elevacao.ev is not None and editor.rodape.text().startswith(f"Elevação de {r.nome}")

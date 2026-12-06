@@ -3011,7 +3011,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     importar, processar e comparar com o TQS a obra inteira e as lajes protendidas (perfis, perdas, hiperestático,
     RPU/RTE, cabos); o detalhamento editado à mão não é oráculo de aço (pode vir uma versão «crua»). Dúvidas D-1260..D-1269.
     - [x] VI.10d1 Cotas dos pisos com título «TIPO 1»: a regex da «Definição de Pisos» tomava o «1» do título por cota
-      (OBRA-4 ia com cotas 1, 2, 3, 4 m e 13 repetições de 3,95 m); Seção passa a ser inteiro isolado.
+      (OBRA-4 ia com cotas 1, 2, 3, 4 m e 13 repetições de 3,95 m); Seção passa a ser inteiro isolado. Pórtico: nó do pilar ao lado
+      da ponta da viga deixou de ser «offset cruzado» (só > 120°, D-1260).
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

@@ -214,7 +214,91 @@ def test_montador_grava_os_pisos_auxiliares_com_o_numero_sem_nivel_em_zero():
     assert fp.inclinados == {3: 1}
 
 
+class _Geometria:
+    recess = 10.0
+
+
+class _VigaTQS:
+    def __init__(self):
+        self.geo = _Geometria()
+
+    def GetBeamGeometry(self):
+        return self.geo
+
+
+def test_ponta_obliqua_a_viga_leva_o_total_da_meia_escada():
+    """E2 da rodada EST-PB6B: pé de 1,00 m em x (12–13; 7,5) sobre a VP a 45°: o trecho projetado na VP tem
+    1,00 × cos 45° = 0,7071 m; a carga por metro × trecho = a metade do peso da escada (o mesmo que 1,00 m na reta)."""
+    from tools.edificio_teste_tqs import projeto_teste
+    from estructo.modelo.elementos import Escada
+
+    def cargas(pontos_vp):
+        e = projeto_teste(sem_perda=True).edificios[0]
+        p3 = next(p for p in e.pavimentos if p.nome == "Piso 3")
+        p3.niveis_auxiliares.append(NivelAuxiliar(1, 1.50, "patamar"))
+        p3.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=pontos_vp, nivel_auxiliar=1))
+        p3.lajes = [lj for lj in p3.lajes if lj.nome != "L6"]
+        p3.escadas.append(Escada("E2", pontos=[(12.5, 7.5), (12.5, 5.0)], largura=1.00, espessura=0.12,
+                                 espelho=1.5 / 9, piso=2.5 / 8, desnivel_inicio=1.50, desnivel_fim=0.0))
+        pl = next(p for p in ida.pacote(e)["plantas"] if p["nome"] == "Piso 3")
+        vp = next(v for v in pl["vigas"] if v["nome"] == "VP")
+        return [(c["valor"], (c["trecho"][1] - c["trecho"][0]) / 100) for c in vp["cargas"] if c.get("escada")]
+
+    (obliqua,) = cargas([(10.0, 5.0), (15.0, 10.0)])
+    (reta,) = cargas([(10.0, 7.5), (15.0, 7.5)])
+    assert obliqua[1] == pytest.approx(0.5 ** 0.5, abs=1e-3) and reta[1] == pytest.approx(1.0)
+    assert obliqua[0] * obliqua[1] == pytest.approx(reta[0] * reta[1], rel=1e-4)
+
+
+def test_padrao_leva_o_nivel_auxiliar_como_rebaixo_no_nivel_da_planta():
+    """Rodada EST-PB6B: o FXEXTME para numa planta com PAX gravado. Padrão: sem PAX no TQS; a VP do PAX 1 a 1,40 m
+    com DFS 10 cm vai no nível da planta com rebaixo 10 + 140 = 150 cm; nada vai ao FloorsPlan."""
+    log = []
+    m = mt.Montador.__new__(mt.Montador)
+    m.log, m.desnivel_pax, m.pax_gravado, m.pax_na_api = log.append, {}, {}, False
+    m._pax_no_rebaixo(("pisos_auxiliares", 1, "Cima", ((1, 1.40),)))
+    assert m.pax_gravado == {"Cima": False}
+    vp = _VigaTQS()
+    m._sem_pax("Cima", "viga", "VP", 1, vp)
+    assert vp.geo.recess == pytest.approx(150.0)
+
+
+def test_viga_de_nivel_auxiliar_nao_divide_a_laje_da_planta():
+    """Rodada EST-PB6B: a VP 1,5 m abaixo, em diagonal P8–P14 no Piso 3 do edifício de teste, cruzava a L6 e a ida a
+    dividia; a viga do PAX não divide (a mesma viga no nível da planta divide)."""
+    from tools.edificio_teste_tqs import projeto_teste
+
+    def avisos(nivel):
+        e = projeto_teste(sem_perda=True).edificios[0]
+        p3 = next(p for p in e.pavimentos if p.nome == "Piso 3")
+        p3.niveis_auxiliares.append(NivelAuxiliar(1, 1.50, "patamar"))
+        p3.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=[(10.0, 5.0), (15.0, 10.0)], nivel_auxiliar=nivel))
+        return " ".join(a for a in ida.pacote(e)["avisos"] if a.startswith("Piso 3:") and "cruzada" in a)
+
+    assert "L6" in avisos(0) and "L6" not in avisos(1)
+
+
 # -------------------------------------------------------------------------------------------------------- volta
+
+def test_volta_sem_pax_no_tqs_desconta_o_desnivel_do_nivel_auxiliar():
+    """A VP do PAX 1 (1,40 m) montada como rebaixo volta do TQS com DFS 140 cm e sem PAX: não é mudança. Com DFS
+    150 cm no TQS, o original fica com DFS 10 cm, ainda no nível 1."""
+    e, _ = _importar()
+    cima = e.pavimentos[1]
+    cima.niveis_auxiliares.append(NivelAuxiliar(1, 1.40, "patamar"))
+    cima.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=[(0.0, 2.0), (3.0, 2.0)], nivel_auxiliar=1))
+    base = ida.pacote(e)
+    tqs = copy.deepcopy(base)
+    pc = next(p for p in tqs["plantas"] if p["nome"] == "Cima")
+    pc.pop("niveis_auxiliares")
+    vp = next(v for v in pc["vigas"] if v["nome"] == "VP")
+    vp["nivel_auxiliar"], vp["dfs"] = 0, 140.0
+    assert ao.planejar(e, base, tqs, e).vazia
+    vp["dfs"] = 150.0
+    at = ao.planejar(e, base, tqs, e)
+    (depois,) = [x.depois for x in at.diferenca.alterados if getattr(x.depois, "nome", "") == "VP"]
+    assert depois.dfs == pytest.approx(0.10) and depois.nivel_auxiliar == 1
+
 
 def test_carga_da_escada_que_volta_na_viga_nao_vira_carga_do_original():
     """O TQS devolve a carga da escada como carga em trecho da V1 (sem a marca): não é mudança. Uma carga nova de

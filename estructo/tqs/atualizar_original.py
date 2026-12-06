@@ -331,6 +331,30 @@ def _centro_caixa(contorno) -> tuple[float, float]:
     return ((x0 + x1) / 2, (y0 + y1) / 2)
 
 
+def _pax_no_rebaixo(pb: dict, pt: dict) -> dict:
+    """PB.6 (D-1174, rodada EST-PB6B): a montagem leva o nível auxiliar k como rebaixo no nível da planta (o FXEXTME
+    para numa planta com PAX gravado pela API). Na volta de uma planta sem PAX no TQS, a viga (DFS) e a laje (rebaixo)
+    que foram do nível k, com o mesmo nome e sem PAX no TQS, voltam ao nível k com o desnível dele descontado."""
+    nb = {n["numero"]: n["desnivel"] for n in pb.get("niveis_auxiliares", ())}
+    if not nb or pt.get("niveis_auxiliares"):
+        return pt
+    import copy
+    pt = copy.deepcopy(pt)
+    for chave, campo in (("vigas", "dfs"), ("lajes", "rebaixo")):
+        nivel = {x["nome"]: int(x.get("nivel_auxiliar") or 0) for x in pb.get(chave, ())}
+        for t in pt.get(chave, ()):
+            k = nivel.get(t["nome"], 0)
+            if k in nb and not int(t.get("nivel_auxiliar") or 0):
+                t["nivel_auxiliar"] = k
+                t[campo] = round(t.get(campo, 0.0) - nb[k], 4)
+                for tr in t.get("trechos", ()):
+                    tr["dfs"] = round(tr["dfs"] - nb[k], 4)
+                if t.get("dfs_fim") is not None:
+                    t["dfs_fim"] = round(t["dfs_fim"] - nb[k], 4)
+    pt["niveis_auxiliares"] = list(pb.get("niveis_auxiliares", ()))
+    return pt
+
+
 # --- planejador -----------------------------------------------------------------------------------------------------
 class _Plano:
     def __init__(self, original, base: dict, tqs: dict, montado):
@@ -559,6 +583,7 @@ class _Plano:
                 if _decide(pb[campo], pt[campo], pa[campo], lambda x, y: abs(x - y) <= ci.TOL_M):
                     self.linhas.append(("Fica", f"{pa['nome']}: {rotulo} {_n(pa[campo])} no Estructo, "
                                                 f"{_n(pt[campo])} no TQS; altere nos Dados do edifício"))
+            pt = _pax_no_rebaixo(pb, pt)
             # PB.6 (D-1174): desnível dos níveis auxiliares (PAX), cm; como o pé-direito, fica para os dados da planta
             nb, nt, na = ({n["numero"]: n["desnivel"] for n in x.get("niveis_auxiliares", ())} for x in (pb, pt, pa))
             for k in sorted(set(nt) | set(nb)):

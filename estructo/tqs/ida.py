@@ -284,13 +284,21 @@ def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
             if min(pg.distancia_ponto_segmento(meio, p, q) for p, q in zip(eixo, eixo[1:])) <= v.b / 2 + TOL_SOBRE_VIGA:
                 viga = (v, eixo)
                 break
+        trecho = None
+        if viga is not None:
+            s0, s1 = sorted(_abscissa(viga[1], q) for q in (a, b))
+            # rodada EST-PB6B: ponta oblíqua à viga (E2 sobre a VP diagonal) projeta um trecho menor que a largura; a
+            # carga por metro vai pelo comprimento do trecho, para o total da meia escada ficar o mesmo
+            trecho = (s0, s1) if s1 - s0 > 0.01 else None
+            if trecho is None:
+                viga = None
         for caso, total in totais.get(ponta.escada_id, {}).items():
-            valor = _tf(total / 2 / largura)
+            valor = _tf(total / 2 / (largura if trecho is None else trecho[1] - trecho[0]))
             if not valor:
                 continue
             if viga is not None:
                 v, eixo = viga
-                s0, s1 = sorted(_abscissa(eixo, q) for q in (a, b))
+                s0, s1 = trecho
                 destino = next(x for x in alvo["vigas"] if x["id"] == v.id)
                 destino["cargas"].append({"caso": caso, "valor": valor, "trecho": [_cm(s0), _cm(s1)],
                                           "escada": ponta.nome})
@@ -927,7 +935,12 @@ def _com_lajes_divididas(edificio, avisos: list[str]):
             continue
         teste = copy.deepcopy(pav)
         antes = {lj.id: lj.nome for lj in teste.lajes}
-        if not dividir_pelas_vigas(edificio, teste, [v.id for v in teste.vigas]):
+        # PB.6 (D-1174): a viga de um nível auxiliar (PAX) está abaixo da planta e não divide as lajes dela
+        do_pax = [v for v in teste.vigas if v.nivel_auxiliar]
+        teste.vigas = [v for v in teste.vigas if not v.nivel_auxiliar]
+        dividiu = dividir_pelas_vigas(edificio, teste, [v.id for v in teste.vigas])
+        teste.vigas += do_pax
+        if not dividiu:
             continue
         if copia is None:
             copia = copy.deepcopy(edificio)

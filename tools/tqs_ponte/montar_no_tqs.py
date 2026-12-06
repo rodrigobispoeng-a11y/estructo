@@ -610,6 +610,10 @@ class Montador:
         # do nível somado ao seu (D-1174)
         self.pax_gravado: dict[str, bool] = {}
         self.desnivel_pax: dict[tuple[str, int], float] = {}           # (planta, k) → m
+        # rodada EST-PB6B (06/12/2026): com o PAX gravado (planta «com elementos inclinados») o FXEXTME da planta para,
+        # mesmo sem nada no PAX. Padrão: o nível auxiliar vai como rebaixo no nível da planta (`_pax_no_rebaixo`);
+        # `--pax-na-api` lança os pisos auxiliares pela API, para as sondas (D-1174)
+        self.pax_na_api = False
 
     RAIZ_PADRAO = Path(r"C:\TQS")
 
@@ -653,10 +657,14 @@ class Montador:
             elif op[0] == "caso":
                 self._caso(ed, op)
             elif op[0] == "pisos_auxiliares":
-                self._pisos_auxiliares(fp, op)
+                if self.pax_na_api:
+                    self._pisos_auxiliares(fp, op)
+                else:
+                    self._pax_no_rebaixo(op)
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
-        self._conferir_pax_gravado(nome, plantas, criterios)
+        if self.pax_na_api:
+            self._conferir_pax_gravado(nome, plantas, criterios)
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
 
     # NBR 6118 tabela 7.2 → TQSBuild.covers (cm; manual Programação TQS Python, 9.8); a face superior revestida e os
@@ -689,6 +697,16 @@ class Montador:
             if not self.pax_gravado[planta]:
                 self.log(f"{planta}: AVISO os pisos auxiliares não ficaram gravados no edifício (releitura: {n}); os "
                          "elementos dos níveis vão no nível da planta com o rebaixo do nível somado (D-1174)")
+
+    def _pax_no_rebaixo(self, op: tuple) -> None:
+        """PB.6 (D-1174, rodada EST-PB6B): sem PAX no TQS; viga e laje do nível auxiliar k vão no nível da planta com o
+        desnível do nível somado ao rebaixo delas (`_sem_pax`); a volta desconta (`atualizar_original`)."""
+        _, _ipla, nome, niveis = op
+        for k, d in niveis:
+            self.desnivel_pax[(nome, k)] = float(d)
+        self.pax_gravado[nome] = False
+        self.log(f"{nome}: níveis auxiliares {[d for _k, d in niveis]} m vão como rebaixo no nível da planta "
+                 "(o FXEXTME para numa planta com PAX gravado pela API; D-1174)")
 
     def _pisos_auxiliares(self, fp, op: tuple) -> None:
         """PB.6 (D-1174): `FloorsPlan.SetAuxiliaryFloorsNumber(ipla, n)` e `SetAuxiliaryFloorUnderneath(ipla, i, m)`
@@ -1414,6 +1432,8 @@ def main(argv=None) -> int:
                     help="vigas com os esforços da grelha, sem os do pórtico (T.12b2: comparar com o Estructo)")
     ap.add_argument("--primeiro-plano", action="store_true",
                     help="não minimizar as janelas do TQS (o padrão é segundo plano, sem roubar o foco)")
+    ap.add_argument("--pax-na-api", action="store_true",
+                    help="lançar os níveis auxiliares como PAX pela API (sondas; o FXEXTME para, D-1174)")
     args = ap.parse_args(argv)
     global SEGUNDO_PLANO
     SEGUNDO_PLANO = not args.primeiro_plano
@@ -1430,6 +1450,7 @@ def main(argv=None) -> int:
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
     m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
+    m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
                    [op for op in ops if op[0] in ("materiais", "caso", "pisos_auxiliares")])

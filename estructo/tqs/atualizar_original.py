@@ -137,6 +137,22 @@ class _Plano:
         self.conflitos = 0
         self.pav_por_nome = {ci._chave(p.nome): p for p in original.pavimentos}
         self.casos_por_nome = {c.nome: c.id for c in getattr(original, "casos_carga", ()) or ()}
+        # casos com alguma carga na volta: G e Q sempre (o LDF traz os casos 3 e 4); os do usuário só se a leitura do
+        # TQS trouxe carga deles em algum elemento (rodada PB.4, 06/12/2026: a carga «Paredes» do caso EST5, que o
+        # LDF lido não traz, era zerada no original)
+        self.casos_lidos = {"G", "Q"}
+        for p in tqs["plantas"]:
+            for v in p["vigas"]:
+                self.casos_lidos |= {c["caso"] for c in v.get("cargas", ())}
+            for lj in p["lajes"]:
+                self.casos_lidos |= set(lj.get("cargas", {}))
+            self.casos_lidos |= {c["caso"] for c in p.get("cargas", ())}
+        fora = sorted({c for p in base["plantas"] for lj in p["lajes"] for c in lj.get("cargas", {})}
+                      | {c["caso"] for p in base["plantas"] for v in p["vigas"] for c in v.get("cargas", ())})
+        fora = [c for c in fora if c not in self.casos_lidos]
+        if fora:
+            self.linhas.append(("Aviso", f"cargas dos casos {', '.join(fora)} não vieram na leitura do TQS; ficam "
+                                         "como estão no Estructo"))
 
     # utilidades
     def _objeto(self, ident: str):
@@ -178,6 +194,8 @@ class _Plano:
         """Carga uniforme por caso (laje inteira em tf/m² ou viga inteira em tf/m): muda a única carga do caso; sem
         carga no caso, cria; com mais de uma (ou caso que o original não tem), fica no aviso."""
         for caso in sorted(base.keys() | tqs.keys()):
+            if caso not in self.casos_lidos:
+                continue        # rodada PB.4: o LDF lido não traz as cargas dos casos adicionais; ausente ≠ zerada
             b, t, a = base.get(caso, 0.0), tqs.get(caso, 0.0), atual.get(caso, 0.0)
             acao = _decide(b, t, a, _carga_igual)
             if acao == "conflito":

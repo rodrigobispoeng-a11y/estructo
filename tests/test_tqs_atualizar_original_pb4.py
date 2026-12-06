@@ -339,3 +339,20 @@ def test_comando_atualizar_o_original_com_ctrl_z(qtbot, tmp_path, monkeypatch):
     janela.pilha_desfazer.redo()
     assert cm_.atualizar_original_tqs() is True                         # de novo: já está como no TQS
     assert mostrado[-1][0] == ("Resultado", "nada mudou no TQS em relação ao envio") and len(perguntas) == 1
+
+
+def test_carga_de_caso_do_usuario_que_a_volta_nao_le_fica():
+    """Rodada PB.4 no TQS (06/12/2026): a laje tinha 0,98 kN/m² no caso do usuário «Paredes» (EST5 no TQS); o LDF lido
+    não traz as cargas dos casos adicionais e a volta zerava a do original. Ausente na leitura ≠ zerada: fica 0,98."""
+    from estructo.modelo.casos_carga import CasoCarga
+    e = origem()
+    caso = CasoCarga("Paredes", "Permanente")
+    e.casos_carga.append(caso)
+    laje = _pav(e, "Cobertura").lajes[0]
+    laje.cargas.append(CargaAplicada("Permanente", 0.98, caso=caso.id))
+    base = ida.pacote(e)
+    montado = _montado_de(e)
+    _pav(montado, "Cobertura").lajes[0].cargas.clear()      # o que o LDF devolve
+    plano = ao.planejar(e, base, ida.pacote(montado), montado)
+    assert plano.diferenca.vazia
+    assert ("Aviso", "cargas dos casos Paredes não vieram na leitura do TQS; ficam como estão no Estructo") in plano.linhas

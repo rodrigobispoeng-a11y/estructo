@@ -5485,9 +5485,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
         self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
         # 22/11/2026 20h25: Esc cancela e fecha as janelas soltas; todo comando executado vira o último (repetir)
-        from estructo_ui.teclas_globais import FiltroEsc
-        self.filtro_esc = FiltroEsc(self)
-        QApplication.instance().installEventFilter(self.filtro_esc)
+        from estructo_ui import teclas_globais
+        self.filtro_esc = teclas_globais.instalar(self)          # IU.F21: na aplicação só durante a entrega do Esc
         r.executado.connect(self._lembrar_comando)
         # 21/11/2026: Shift+F10 liga e desliga o Ortogonal em qualquer ponto da janela, também com comando em andamento
         self.atalho_ortogonal = QShortcut(QKeySequence("Shift+F10"), self)

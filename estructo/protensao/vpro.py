@@ -870,3 +870,66 @@ def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None):
     par = dm.ParametrosViga(fck=res.viga.fck) if par is None else replace(par, fck=res.viga.fck)
     dim = pp.dimensionamento_da_passiva(entrada, esforco, prot_da_passiva(res), par)
     return dim, am.armar_viga(dim, am.ParametrosArmacao())
+
+
+# ---------------------------------------------------------------------------------------------- cabos (VP.6)
+# Pedido do Eng. Rodrigo (05/12/2026 18h22 Cuiabá): o detalhamento dos cabos da calculadora IDÊNTICO ao do FNSvigas.
+# É o mesmo caminho da viga protendida do modelo (`protensao.cabos`: cabo «calculado» do VigaCalc aberto nas pontas,
+# placas, feixes, eixos numerados e cotas pelo `protensao_detalhe`, elevação e cortes pelo `protensao_dxf`), com o
+# traçado vindo dos pontos do cabo da calculadora em vez do cabo médio do dimensionamento.
+PASSO_PERFIL = 20.0           # cm, pontos do perfil entregue ao detalhe (o mesmo passo de `cabos.cabo_calculado`)
+
+
+def cabo_para_detalhe(viga: VigaVPro, cabo: Cabo) -> dict:
+    """O dicionário do cabo calculado do app (`protensao_tqs.cabo_calculado`): x da face externa do 1º apoio, z do
+    fundo, perfil de face a face (trechos retos até as faces nas pontas), nós nos eixos dos apoios."""
+    xs = sorted({0.0, viga.comprimento, *np.arange(cabo.x0, cabo.x1, PASSO_PERFIL).tolist(), cabo.x1,
+                 *(p.x for p in cabo.elevacao)})
+    perfil = [(round(float(x), 2), round(float(cabo.z(min(max(x, cabo.x0), cabo.x1))), 3)) for x in xs]
+    m = viga.modelo
+    livres = [m.ext[0] == ef.LIVRE, m.ext[1] == ef.LIVRE]
+    apoios = [(f"P{i + 1}", round(b - a, 2)) for i, (a, b) in enumerate(viga.apoios)]
+    return {"nome": viga.nome, "bw": viga.secao.bw, "h": viga.secao.h, "n": int(cabo.n),
+            "comprimento": round(viga.comprimento, 2), "perfil": perfil, "nos": [float(e) for e in viga.eixos],
+            "apoios": apoios, "ativa": PROTENSAO[cabo.protensao], "livres": livres, "passiva_dxf": ""}
+
+
+def documento_cabos(res: ResultadoVPro, nome: str | None = None, nomes_apoios: list[str] | None = None):
+    """Documento do Estructo com a elevação e os cortes de cada cabo (um abaixo do outro), no padrão do FNSvigas e
+    da viga protendida do modelo. Sobe ErroVPro quando o detalhe não cabe (placas…), com o motivo."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import documento as dd
+    from estructo.protensao import cabos as cb
+    from estructo.protensao import desenho as pdes
+    from estructo.protensao.vigacalc import protensao_dxf as pdxf
+    from estructo.protensao.vigacalc import protensao_tqs as ptqs
+
+    v = res.viga
+    doc = dd.DocumentoDesenho(tipo="detalhe_tipico", nome=f"{nome or v.nome} - cabos", escala=vd.E)
+    doc.niveis = []
+    y_base = 0.0
+    for c in v.cabos:
+        d = cabo_para_detalhe(v, c)
+        cabo_tqs, viga_tqs = ptqs.cabo_calculado(d)
+        a = cb.ajustes(None)
+        try:
+            det = cb.detalhe(cabo_tqs, viga_tqs, a)
+        except ValueError as erro:
+            raise ErroVPro(f"Cabo {c.nome}: {erro}") from erro
+        aj = cb.ped.para_ajustes(a)
+        titulo = cb.TITULO_ELEVACAO if len(v.cabos) == 1 else f"{cb.TITULO_ELEVACAO} - {c.nome}"
+        dxf = pdxf.documento(det, cb.gabarito_sem_pilares(viga_tqs.gabarito, viga_tqs.apoios), (), titulo=titulo,
+                             ajustes=aj, passiva=None, secao=None)
+        cb.pilares_como_na_passiva(dxf, viga_tqs.apoios, nomes_apoios or [n for n, _ in d["apoios"]], aj.escala)
+        cb.escalas_h_v(dxf, aj.escala)
+        cb.ticks_na_face(dxf, det, aj)
+        dxf.cortes_estructo = cb.organizar_cortes(dxf, det, aj, a)
+        _n0, prov = pdes.objetos_dos_cabos(dxf, 0.0, 0.0)
+        y0, y1 = pdes._limites_y(prov)
+        dy = y_base - y1
+        niveis, objetos = pdes.objetos_dos_cabos(dxf, 0.0, dy)
+        existentes = {n.numero for n in doc.niveis}
+        doc.niveis += [n for n in niveis if n.numero not in existentes]
+        doc.objetos += objetos
+        y_base = dy + y0 - pdes.FOLGA_ABAIXO
+    return doc

@@ -99,6 +99,4 @@ DICAS_EM_CONSTRUCAO = {
     "ferramentas.listagens": "Vai editar os modelos das listagens e tabelas.",
     "ferramentas.carimbos": "Vai editar os carimbos do escritório.",
     "ferramentas.notas": "Vai editar as notas padrão das folhas.",
-    "calculadora.viga_protendida": "Calculadora de viga protendida isolada, fora do modelo.",
-    "calculadora.laje_protendida": "Calculadora de laje protendida isolada, fora do modelo.",
 }

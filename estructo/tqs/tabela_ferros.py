@@ -237,7 +237,16 @@ def resumos_da_pasta(pasta: str | Path) -> dict[str, dict]:
         r = ler_resumo(arq.read_bytes())
         prancha = arq.name[:-len("_TB.LST")]
         # T.10e4: «B1=B2=B5 99» é o peso dos três juntos; cada um fica com a sua parte e entra na lista da prancha
-        partes = {nome: (nome.split("=") if _IGUAIS.match(nome) else [nome]) for nome in r.elementos}
+        # a coluna do nome no resumo corta o grupo longo («B2=…=B39» de 13 com (X13) na tabela, Yara): vale o título
+        # da tabela da mesma prancha que começa com esses nomes
+        grupos = [m.group("nomes").split("=") for t in ler_tabela(arq.read_bytes()) if (m := _IGUAIS.match(t.strip()))]
+
+        def _nomes(nome: str) -> list[str]:
+            if not _IGUAIS.match(nome):
+                return [nome]
+            curto = nome.split("=")
+            return next((g for g in grupos if g[:len(curto)] == curto), curto)
+        partes = {nome: _nomes(nome) for nome in r.elementos}
         elementos = [x for nome in r.elementos for x in partes[nome]]
         for nome, peso in r.elementos.items():
             for x in partes[nome]:

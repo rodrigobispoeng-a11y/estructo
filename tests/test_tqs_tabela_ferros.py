@@ -219,3 +219,20 @@ def test_representante_do_grupo_e_resumo_repartido(tmp_path):
     assert r["B13"]["peso"] == 10 and r["B13"]["nome"] == "B13"
     assert r["B9"]["peso"] == 2
     assert r["B4"]["elementos"] == ["B4", "B13", "B15", "B9"]
+
+
+def test_resumo_com_o_nome_do_grupo_cortado(tmp_path):
+    """T.10f (Yara, 003 da FUNDAC): o resumo por elemento corta «B2=B4=…=B45=B47» (13, X13 na tabela) em 11 nomes; o
+    peso 26 vale para os 13 (2 cada), e B45 e B47 entram na lista da prancha."""
+    lst = (" ELEM    AÇO   POS     BIT   QUANT                  COMPRIMENTO\n"
+           " B2=B4=B45   (X3)\n"
+           "         60B    1        5      3              274              822\n"
+           "\n                   RESUMO DE AÇO\n"
+           "         ACO        BIT         COMPR       PESO\n"
+           "         60B          5             8          6\n"
+           "\n              Resumo de aço por elemento\n"
+           "  ELEM                                        PESO    PESO  \n"
+           "  B2=B4                                          6       7\n")
+    (tmp_path / "003-X_TB.LST").write_bytes(lst.encode("cp1252"))
+    r = tf.resumos_da_pasta(tmp_path)
+    assert r["B45"]["peso"] == 2 and r["B2"]["elementos"] == ["B2", "B4", "B45"]

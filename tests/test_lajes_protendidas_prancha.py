@@ -206,7 +206,8 @@ def test_detalhar_gera_a_planta_de_cabos():
     from estructo.aplicacoes import detalhar as dt
     proj, ed, pav, _r = _pavimento_com_cabos()
     docs, avisos = dt.gerar(proj, ed, ("cabos_lajes",), grelhas={})
-    (doc,) = docs
+    doc = docs[0]                                     # LP.6b: a elevação dos cabos vem logo depois da planta
+    assert len(docs) == 2
     assert doc.pavimento_id == pav.id and doc.aplicacao["tipo"] == "cabos_laje"
     assert ("armadura_laje", "cabos_laje") in dt.DETALHES_DO_TIPO["cabos_lajes"]
     assert not any("RPU" in o.anotacao.texto for o in doc.objetos if o.anotacao is not None)

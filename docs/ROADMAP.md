@@ -2498,7 +2498,10 @@ implementado no Estructo.
   pontos, cruzamentos e linhas adicionais) e tabela de cabos com o número da RPU; «Adicionar elevação e cotas»,
   «Linhas adicionais» e grip preso a 1/12 no editor [prancha + tela]
   (`lajes/cotas_cabos.py`, `aplicacoes/cabos_laje_desenho.py`, D-1234)
-- [ ] LP.6b Elevações das RPUs e corte das ancoragens na prancha [prancha]
+- [x] LP.6b Elevação dos cabos na prancha (um desenho por grupo «F5 (4X)», H 1:50 e V 1:20 pelo critério, pontas,
+  fim dos retos, pontos altos e baixos, alturas e distâncias, apoios), vista frontal das ancoragens por feixe (placas
+  em pé numa linha) e o «Det. Fretagem» da calculadora de vigas protendidas (21.2.3) em 1:15 [prancha]
+  (`lajes/elevacao_cabos.py`, `aplicacoes/elevacao_cabos_desenho.py`, D-1235)
 - [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
   Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
   [cálculo] (`puncao/protensao.py`, D-1236)

@@ -36,6 +36,7 @@ CM = 0.01
 CAMADA_TITULO_SAPATA = "73"     # T.4b: o título da sapata na fôrma do TQS (FOR0002 do edifício de conferência)
 DISTANCIA_TITULO_SAPATA = 1.0   # m: o título fica fora da base, junto de um canto (até 30 cm no FOR0002)
 DISTANCIA_DESNIVEL_LAJE = 1.50    # m: o desnível («-17») abaixo do nome da laje (55 cm no FOR0004, 1,07 m no FOR0006)
+DISTANCIA_DESNIVEL_AO_LADO = 0.80   # m: T.10f, «-100» na linha do nome, à direita (53 cm no FOR do ático da OBRA-3)
 DISTANCIA_ESPESSURA_LAJE = 0.50   # m: «h=14» logo abaixo do nome da laje (20 cm no FOR0014)
 TOLERANCIA_TEXTO_COTA = 0.0005  # m: o valor da cota escrito com uma casa em cm
 TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direção da cota
@@ -51,6 +52,13 @@ CAMADA_FACES_OCULTAS = "201"
 # T.10f (Yara 02-COBERTURA, FOR0004.DWG): a face da V118 14/30 junto à L107 rebaixada 25 cm (o degrau entre o fundo da
 # laje e o da viga) vem no nível 101, não na VIGAS; vale como referência das faces do Estructo (só num sentido)
 CAMADA_DEGRAUS = "101"
+# T.10f (OBRA-1 02-SUPERIOR, FOR0004.DWG, P18): a seção de cima do pilar que muda de seção na planta (o «PSU» do LDF) vem
+# no nível 241 («VAZIOS» no LAYERST.DAT), e a parte do lance de baixo que morre (a seção de baixo menos a de cima) no
+# PILMOR; a seção escrita é só a de cima, «14/30 (sup)»
+CAMADA_SECAO_SUPERIOR = "241"
+# T.10f (OBRA-2 02-COBERTURA, FOR0004.DXF): o DXF exportado pelo TQS dá nome ao nível pelo LAYERST.DAT da fôrma
+# («VIGAINV,201,0,7»); o DWG nativo traz o número. Nome do DXF → nível usado aqui
+NIVEIS_POR_NOME = {"VIGAINV": CAMADA_FACES_OCULTAS, "VAZIOS": CAMADA_SECAO_SUPERIOR}
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
 
@@ -84,6 +92,7 @@ class FormasTQS:
     bordas: tuple[Segmento, ...] = ()           # T.4e: só as bordas livres das lajes (237), m
     faces_ocultas: tuple[Segmento, ...] = ()    # T.10f: faces tracejadas das vigas invertidas (201), m
     degraus: tuple[Segmento, ...] = ()          # T.10f: degrau entre laje rebaixada e viga (101), m
+    secoes_superiores: tuple[tuple[Ponto, ...], ...] = ()   # T.10f: seção de cima do pilar que muda de seção (241), m
 
 
 @dataclass(frozen=True)
@@ -148,18 +157,26 @@ def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
     cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas, degraus = [], [], [], [], [], [], [], []
     cota_aberta, pontos_cota = None, []
+    superiores = []
 
     def em_m(pts):
         return [(p[0] * CM, p[1] * CM) for p in pts]
 
     for e in entidades:
         camada, tipo = e.camada, e.tipo
+        camada = NIVEIS_POR_NOME.get(camada, camada)
         if camada in CAMADAS_PILAR and tipo == "POLYLINE":
             pts = em_m(e.pontos)
             if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
                 pts = pts[:-1]
             if len(pts) >= 3:
                 pilares.append((camada, tuple(pts)))
+        elif camada == CAMADA_SECAO_SUPERIOR and tipo == "POLYLINE":
+            pts = em_m(e.pontos)
+            if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
+                pts = pts[:-1]
+            if len(pts) >= 3:
+                superiores.append(tuple(pts))
         elif camada in CAMADAS_PILAR and tipo == "CIRCLE":
             c = e.pontos[0]
             circulos.append((camada, (c[0] * CM, c[1] * CM), e.raio * CM))
@@ -212,7 +229,7 @@ def formas_das_entidades(entidades) -> FormasTQS:
         eixos.append((perto[0][1] if perto and perto[0][0] <= 1.0 else "", linha))
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
                      tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas),
-                     tuple(ocultas), tuple(degraus))
+                     tuple(ocultas), tuple(degraus), tuple(superiores))
 
 
 def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
@@ -271,7 +288,25 @@ def nomes_na_forma(planta_ldf) -> tuple[dict[str, str], set[str]]:
     nomeia. Os números do LDF têm prefixo por tipo (V, P, L), então um dicionário só serve aos três."""
     titulos = {v.nome: v.titulo for v in planta_ldf.vigas if v.titulo}
     titulos.update({x.nome: x.titulo for x in (*planta_ldf.pilares, *planta_ldf.lajes) if x.titulo})
+    titulos.update(_nomes_compat(planta_ldf))
     return titulos, {v.nome for v in planta_ldf.vigas if v.ficticia}
+
+
+def _nomes_compat(planta_ldf) -> dict[str, str]:
+    """T.10f (OBRA-1 02-SUPERIOR, D-1211): o pilar de compatibilização com título numérico («P801 '0001' 28 NAS
+    COMPAT») sai na fôrma do TQS como «PC» + o prefixo de numeração da planta + o número com dois dígitos («PC101»;
+    a planta tem V101…V127 e P101). Sem título, o COMPAT fica com o número do LDF (OBRA-3 P108). Hipótese: prefixo =
+    a centena mais comum dos números das vigas da planta (1 sem vigas numeradas); um só par de casos com fôrma."""
+    import re
+    from collections import Counter
+    centenas = Counter(int(m.group(1)) // 100 for v in planta_ldf.vigas
+                       for m in (re.fullmatch(r"V(\d+)", v.nome or ""),) if m and int(m.group(1)) >= 100)
+    prefixo = centenas.most_common(1)[0][0] if centenas else 1
+    saida = {}
+    for x in planta_ldf.pilares:
+        if "COMPAT" in (x.extras or "").split() and re.fullmatch(r"\d+", x.titulo or ""):
+            saida[x.nome] = f"PC{prefixo}{int(x.titulo):02d}"
+    return saida
 
 
 def comparar(edificio, pavimento_id: str, formas: FormasTQS, tol: float = TOLERANCIA_M,
@@ -324,6 +359,8 @@ def _pilares_e_vigas(edificio, pavimento_id, figs, formas: FormasTQS, tol, titul
         camada = CAMADA_DA_SITUACAO.get(f.situacao, "PILARES")
         achado = next((k for k, (_c, c) in enumerate(formas.pilares) if k not in usados
                        and _mesmo_contorno(contorno, c, tol)), None)
+        if achado is None and f.contorno_abaixo and _variacao_de_secao(f, contorno, formas, usados, tol, saida):
+            continue
         if achado is None and formas.circulos:
             cx, cy = pg.centroide(list(contorno))
             raio = math.sqrt(abs(pg.area_assinada(list(contorno))) / math.pi)
@@ -380,7 +417,8 @@ def _pilares_e_vigas(edificio, pavimento_id, figs, formas: FormasTQS, tol, titul
         abaixo = [(math.dist(p, q), t) for t, q in dims if q[1] < p[1] and math.dist(p, q) <= DISTANCIA_SECAO_PILAR]
         if abaixo:
             dim = min(abaixo)[1]
-            if dim.split()[0] != f.dimensao.split()[0]:
+            # T.10f (OBRA-1 P18): com variação de seção, o TQS escreve só a de cima, «14/30 (sup)»
+            if dim.split()[0] not in {f.dimensao.split()[0], *(f.dimensao_superior or "").split()[:1]}:
                 saida.append(Diferenca("pilar", nome, f"{nome}: seção {f.dimensao} no Estructo × {dim} no TQS"))
     for nome in sorted(set(por_nome) - {t for t, _p in nomes_tqs}):
         if nomes_tqs:
@@ -416,6 +454,29 @@ def _pilares_e_vigas(edificio, pavimento_id, figs, formas: FormasTQS, tol, titul
             saida.append(Diferenca("viga", v.nome, f"{v.nome}: seção {', '.join(sorted(secoes))} no Estructo × {sec} "
                                    f"no TQS (etiqueta em ({p[0]:.2f}; {p[1]:.2f}) m)"))
     return saida
+
+
+def _variacao_de_secao(f, contorno, formas: FormasTQS, usados: set[int], tol, saida: list[Diferenca]) -> bool:
+    """T.10f (OBRA-1 P18): o pilar que passa com variação de seção na planta é, na fôrma do TQS, a seção de cima no
+    nível 241 e a parte da de baixo que morre (a de baixo menos a de cima) no PILMOR. True se a seção de cima está no
+    241 (a parte que morre é conferida aqui: cada pedaço num PILMOR, senão uma diferença)."""
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA
+    if not any(_mesmo_contorno(contorno, c, tol) for c in formas.secoes_superiores):
+        return False
+    pc = pyclipper.Pyclipper()
+    pc.AddPath([(round(x * ESCALA), round(y * ESCALA)) for x, y in f.contorno_abaixo], pyclipper.PT_SUBJECT, True)
+    pc.AddPath([(round(x * ESCALA), round(y * ESCALA)) for x, y in contorno], pyclipper.PT_CLIP, True)
+    for anel in pc.Execute(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO):
+        parte = tuple((x / ESCALA, y / ESCALA) for x, y in anel)
+        k = next((k for k, (cam, c) in enumerate(formas.pilares) if k not in usados and cam == "PILMOR"
+                  and _mesmo_contorno(parte, c, tol)), None)
+        if k is None:
+            saida.append(Diferenca("pilar", f.nome, f"{f.nome}: a parte da seção de baixo que morre na planta não está "
+                                   f"no PILMOR da fôrma do TQS (tolerância provisória {tol * 1000:g} mm)"))
+        else:
+            usados.add(k)
+    return True
 
 
 # --- T.4e: faces e pontas das vigas ----------------------------------------------------------------------------
@@ -608,8 +669,13 @@ def _lajes(figs, formas: FormasTQS, titulos, saida: list[Diferenca], edificio=No
         d = _desnivel_cm(t.replace(" ", ""))
         acima = [(p[1] - q[1], k) for k, (_n, p) in enumerate(nomes)
                  if d is not None and p[1] > q[1] and abs(p[0] - q[0]) <= 0.30 and p[1] - q[1] <= DISTANCIA_DESNIVEL_LAJE]
+        # T.10f (OBRA-3 ático, L401 «-100»): o desnível também vem na mesma linha, à direita do nome
+        ao_lado = [(q[0] - p[0], k) for k, (_n, p) in enumerate(nomes)
+                   if d is not None and abs(p[1] - q[1]) <= 0.10 and 0.0 < q[0] - p[0] <= DISTANCIA_DESNIVEL_AO_LADO]
         if acima:
             desniveis.setdefault(min(acima)[1], []).append(d)
+        elif ao_lado:
+            desniveis.setdefault(min(ao_lado)[1], []).append(d)
     for k, (nome, p) in enumerate(nomes):
         f = por_nome.get(nome)
         if f is None and nome in escadas:
@@ -706,12 +772,29 @@ def _sapatas(pav, figs, formas: FormasTQS, tol, saida: list[Diferenca]) -> int:
         d, f = min(((min(pg.distancia_ponto_segmento(p, a, b) for a, b in
                          zip(g.contornos[0], (*g.contornos[0][1:], g.contornos[0][0]))), g) for g in sapatas),
                    key=lambda x: x[0])
+        dono = next((g for g in sapatas if g.nome == nome), None)
+        if dono is not None and dono is not f and _titulo_da_sapata(p, dono, formas):
+            continue
         if d > DISTANCIA_TITULO_SAPATA:
             saida.append(Diferenca("sapata", nome, f"{nome}: sapata da fôrma do TQS que não está na planta do Estructo",
                                    p))
         elif f.nome != nome:
             saida.append(Diferenca("sapata", f.nome, f"{f.nome}: título {nome} na fôrma do TQS", p))
     return len(sapatas)
+
+
+def _titulo_da_sapata(p: Ponto, sapata, formas: FormasTQS) -> bool:
+    """T.10f (OBRA-3 fundação, S11 e S14): o título da camada «73» que não fica junto da sua sapata (o «S11» 0,85 m
+    acima dela, o «S14» entre a S11 e a S14) ainda é dela quando a sapata com esse nome está a até
+    DISTANCIA_TITULO_SAPATA, ou quando a seção escrita logo abaixo do título (DIMPIL, «85/105») é a dela."""
+    from estructo.geometria import poligonos as pg
+    base = sapata.contornos[0]
+    d = min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(base, (*base[1:], base[0])))
+    if d <= DISTANCIA_TITULO_SAPATA:
+        return True
+    abaixo = [(math.dist(p, q), t) for t, q in formas.textos.get("DIMPIL", [])
+              if q[1] < p[1] and math.dist(p, q) <= DISTANCIA_SECAO_PILAR]
+    return bool(abaixo) and bool(sapata.dimensao) and min(abaixo)[1].split()[0] == sapata.dimensao.split()[0]
 
 
 # --- T.4c: eixos e cotas -------------------------------------------------------------------------------------------

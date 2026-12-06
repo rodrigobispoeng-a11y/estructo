@@ -365,14 +365,78 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         return saida
     fundos = {ident: (_fundo_no_ponto(alt, trechos_de[ident]) if ident in trechos_de else _faixa_de_altura(alt)[0])
               for ident, alt in alturas.items()}
-    arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida}, fundos)
+    arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida}, fundos,
+                               protegidas=_pontas_nos_pilares(saida, pilares))
     degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
     lajes = _fundos_das_lajes(pavimento)
+    partes = {f.elemento_id: _faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id], lajes)
+              for f in saida}
     saida_final = []
     for f in saida:
-        vistas, ocultas = _faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id], lajes)
+        vistas, ocultas = partes[f.elemento_id]
+        if ocultas:
+            # T.10f (OBRA-2 V118 × VPROT102): o trecho da face tracejada sobre a face vista de outra viga fica só a
+            # cheia (o TQS não desenha o tracejado por cima)
+            outras = [seg for o, (v, _o) in partes.items() if o != f.elemento_id for seg in v]
+            ocultas = tuple(q for seg in ocultas for q in _fora_das_linhas(seg, outras))
         saida_final.append(replace(f, arestas=vistas + degraus.get(f.elemento_id, ()), arestas_ocultas=ocultas))
     return saida_final
+
+
+def _fora_das_linhas(seg, linhas, tol_colinear: float = 5e-4, tol: float = 1e-6) -> list:
+    """Os trechos de `seg` que não ficam sobre nenhuma das `linhas` (colineares a até `tol_colinear` e sobrepostas)."""
+    a, b = seg
+    comp = math.dist(a, b)
+    if comp <= tol:
+        return []
+    u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+    cobertos = []
+    for c, d in linhas:
+        if abs((c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]) > tol_colinear \
+                or abs((d[0] - a[0]) * u[1] - (d[1] - a[1]) * u[0]) > tol_colinear:
+            continue
+        tc = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1]
+        td = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]
+        t0, t1 = max(0.0, min(tc, td)), min(comp, max(tc, td))
+        if t1 - t0 > tol:
+            cobertos.append((t0, t1))
+    saida, t = [], 0.0
+    for t0, t1 in sorted(cobertos):
+        if t0 - t > tol:
+            saida.append(((a[0] + u[0] * t, a[1] + u[1] * t), (a[0] + u[0] * t0, a[1] + u[1] * t0)))
+        t = max(t, t1)
+    if comp - t > tol:
+        saida.append(((a[0] + u[0] * t, a[1] + u[1] * t), tuple(b)))
+    return saida
+
+
+def _pontas_nos_pilares(figs, pilares, raio: float = 0.6, tol: float = 2e-3) -> dict[str, set]:
+    """T.10f (OBRA-2 V40 no P3, OBRA-1 V110 no P25): a linha da ponta da viga apoiada num pilar (o nó da ponta dentro
+    dele ou a até DISTANCIA_APOIO_PILAR da seção) fica desenhada mesmo encostada na face de outra viga de mesmo fundo;
+    o TQS conserva a ponta com apoio «P» no eixo. Devolve id → arestas do contorno que são essa ponta (transversais ao
+    eixo, a até `raio` do nó e não antes dele)."""
+    saida: dict[str, set] = {}
+    secoes = [tuple(tuple(q) for q in c) for c in pilares if len(c) >= 3]
+    for f in figs:
+        eixo = f.eixo or ()
+        if len(eixo) < 2 or not secoes:
+            continue
+        for ponta, viz in ((eixo[0], eixo[1]), (eixo[-1], eixo[-2])):
+            if not any(pg.ponto_no_poligono(ponta, c) != pg.FORA
+                       or min(pg.distancia_ponto_segmento(ponta, c[j], c[(j + 1) % len(c)]) for j in range(len(c)))
+                       <= DISTANCIA_APOIO_PILAR for c in secoes):
+                continue
+            u = _unitario(viz, ponta)
+            for anel in f.contornos:
+                for k in range(len(anel)):
+                    a, b = tuple(anel[k]), tuple(anel[(k + 1) % len(anel)])
+                    comp = math.dist(a, b)
+                    if comp <= 1e-9 or abs((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / comp > 0.05:
+                        continue
+                    if all(math.dist(q, ponta) <= raio and (q[0] - ponta[0]) * u[0] + (q[1] - ponta[1]) * u[1] >= -tol
+                           for q in (a, b)):
+                        saida.setdefault(f.elemento_id, set()).add((a, b))
+    return saida
 
 
 def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
@@ -519,7 +583,8 @@ TOL_COLINEAR = 5e-4     # m: T.4g, a ponta encostada na face de uma viga fora de
 
 
 def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO,
-                     tol: float = 1e-6, tol_colinear: float = TOL_COLINEAR) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
+                     tol: float = 1e-6, tol_colinear: float = TOL_COLINEAR,
+                     protegidas: dict | None = None) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
     """Linhas do contorno de cada viga que a planta desenha (pedido do Eng. Rodrigo de 09/11/2026, PLA-49): no encontro
     em L ou T, a linha entre duas vigas some quando as faces inferiores estão alinhadas (mesmo fundo, a menos de
     `tol_fundo`); com fundo diferente (altura ou desnível) a linha fica, mostrando o degrau. Uma aresta perde o
@@ -542,9 +607,13 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
                          or abs(fundos.get(o, 0.0) - fundos.get(ident, 0.0)) <= tol_fundo)]
         outros = [(o, seg) for o in vizinhos for seg in todos[o]]
         visiveis = []
+        fixas = (protegidas or {}).get(ident, ())
         for a, b in segs:
             comp = math.dist(a, b)
             if comp <= tol:
+                continue
+            if (tuple(a), tuple(b)) in fixas:          # T.10f: ponta apoiada em pilar fica (`_pontas_nos_pilares`)
+                visiveis.append((a, b))
                 continue
             u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
             cobertos = []
@@ -846,8 +915,11 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
         except pyclipper.ClipperException:
             continue
         if cortes:
-            resultado = _sem_lascas(resultado)
-        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for f in resultado for r in _sem_fendas(f)]
+            # D-1210: com pilar no recorte, some a faixa de até LASCA_PILAR que sobra entre a viga e a face do pilar
+            corta_pilar = any(len(c) >= 3 and _tocam(_caixa_de([c]), caixas[ident]) for c in pilares)
+            resultado = _sem_lascas(resultado, LASCA_PILAR if corta_pilar else LASCA_MAXIMA)
+        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for f in resultado
+                 for r in _sem_fendas(f) for r in (_sem_espinhos(r),)]
         aneis = [r for r in aneis if len(r) >= 3 and abs(pg.area_assinada(r)) > 1e-8]
         if aneis:
             saida[ident] = tuple(aneis)
@@ -855,16 +927,49 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
 
 
 LASCA_MAXIMA = 1e-3   # m: tira do recorte mais fina que isto (a tolerância de desenho do TQS, D-798) é descartada
+# D-1210 (T.10f, hipótese até o ok do Eng. Rodrigo): no recorte pelo pilar, a faixa da viga encostada na face do pilar
+# mais fina que isto some. Fôrmas do TQS das obras do aceite: a face da viga 1 a 3 mm fora da face do pilar (OBRA-2
+# V31/V131 2,5 mm e VPROT102 3 mm; OBRA-3 V15/V113 1 e 2 mm) não aparece, o pilar corta a viga na largura toda; a
+# menor ponta real vista ao lado de um pilar tem 7 mm (OBRA-2 V40), e fica
+LASCA_PILAR = 5e-3
+ESPINHO_MAXIMO = 5e-4   # m: vértice que volta pela mesma reta (desvio até isto) é um espinho do arredondamento
 
 
-def _sem_lascas(caminhos):
+def _sem_espinhos(anel: Sequence) -> list:
+    """T.10f (OBRA-2 V40, trecho 19 → 30 cm com EXC 5,5 no TQS): duas faixas com as bordas na mesma reta se juntam e o
+    arredondamento em µm do Clipper deixa um vértice falso que vai e volta pela mesma reta (6,6 cm de linha que o TQS
+    não desenha). Tira o vértice cujas arestas de chegada e de saída são opostas e quase colineares (o vértice a até
+    ESPINHO_MAXIMO da reta dos vizinhos e fora do segmento entre eles), até não sobrar nenhum. Coordenadas inteiras."""
+    from estructo.geometria.encontros import ESCALA
+    tol = ESPINHO_MAXIMO * ESCALA
+    r = [tuple(p) for p in anel]
+    mudou = True
+    while mudou and len(r) > 3:
+        mudou = False
+        for i in range(len(r)):
+            a, v, b = r[i - 1], r[i], r[(i + 1) % len(r)]
+            ab = (b[0] - a[0], b[1] - a[1])
+            av = (v[0] - a[0], v[1] - a[1])
+            vb = (b[0] - v[0], b[1] - v[1])
+            if av[0] * vb[0] + av[1] * vb[1] >= 0:
+                continue                         # segue em frente ou faz curva: não volta
+            base = math.hypot(*ab)
+            desvio = abs(ab[0] * av[1] - ab[1] * av[0]) / base if base else math.hypot(*av)
+            if desvio <= tol:
+                del r[i]
+                mudou = True
+                break
+    return [list(p) for p in r]
+
+
+def _sem_lascas(caminhos, largura: float = LASCA_MAXIMA):
     """T.4h (EST-ENC-CANTOS, célula A): a face fora de esquadro de uma viga cruza a ponta reta da outra e o recorte
     deixa lascas de décimos de milímetro (o triângulo entre x = −0,0596 e −0,0604 ao longo dos 19 cm da ponta) que viram
     traços que o TQS não desenha. Abertura morfológica (encolhe e cresce de LASCA_MAXIMA/2, cantos em esquadro): some o
     que é mais fino que LASCA_MAXIMA, o resto volta ao contorno de antes. Só quando houve recorte."""
     import pyclipper
     from estructo.geometria.encontros import ESCALA
-    d = LASCA_MAXIMA / 2 * ESCALA
+    d = largura / 2 * ESCALA
     of = pyclipper.PyclipperOffset(miter_limit=50.0)
     of.AddPaths(caminhos, pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
     menor = of.Execute(-d)
@@ -1608,8 +1713,10 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida += _figuras_sapatas(edificio, pavimento, "ativo")   # P.6i2
     pilares = _figuras_pilares(edificio, pavimento)
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
-    vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares
-                                                 if f.contornos and f.situacao in ("passa", "morre")])
+    # T.10f (OBRA-1 P18, seção em L que passa a retângulo em cima, «PSU» do LDF): a seção do lance de baixo também
+    # corta a viga (o TQS desenha a parte que morre no PILMOR e a viga para nela)
+    vigas = _figuras_vigas(pavimento, "ativo", [c for f in pilares if f.contornos and f.situacao in ("passa", "morre")
+                                                 for c in (f.contornos[0], f.contorno_abaixo) if c])
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
     _receber_no_x(pavimento.vigas, pilares, escolhidos)                     # D-991: X sem escolha, a mais alta recebe
     # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)

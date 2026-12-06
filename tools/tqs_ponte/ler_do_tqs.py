@@ -1,4 +1,4 @@
-"""PB.3 (T.13, ponte completa e sem perda): lê pela API do TQS V26 os dados do edifício que o LDF não traz e grava o
+r"""PB.3 (T.13, ponte completa e sem perda): lê pela API do TQS V26 os dados do edifício que o LDF não traz e grava o
 `volta.json` que a importação do Estructo aplica (`estructo.tqs.volta`).
 
 Roda no Python do TQS, na máquina do TQS (como o `montar_no_tqs.py`), e só lê: abre o edifício pelo nome, lê os

@@ -184,7 +184,9 @@ def test_textos_das_faixas_estreitas_nao_se_sobrepoem(piso1):
     doc = ld.documento(ed, pav, [piso1], dm.SUPERIOR, 50)
     fs = [o.ferro for o in doc.objetos if o.ferro is not None]
     alvo = [f for f in fs if getattr(f, "faixa_estreita", False)]
-    assert len(alvo) == sum(1 for p in piso1.armacao.posicoes if p.papel == dm.NEGATIVA_PILAR)
+    # uma por faixa: posições iguais em direções diferentes dividem a marca (armacao.Faixa.direcao), então a conta é
+    # pelas faixas, não pelas posições (D-1083: com a ponta no pilar de borda, a armação pelas faixas junta as iguais)
+    assert len(alvo) == sum(len(p.faixas) for p in piso1.armacao.posicoes if p.papel == dm.NEGATIVA_PILAR)
     geo = {id(f): ld._geometria_desenhada(fd.representacao(f, 50, fd.FORMATO_LAJE), mm) for f in fs}
     forma = [s for o in doc.objetos if o.primitiva is not None and getattr(o.primitiva, "tipo", "") in
              ("Linha", "Polilinha") for s in zip(map(tuple, o.primitiva.pontos), map(tuple, o.primitiva.pontos[1:]))]

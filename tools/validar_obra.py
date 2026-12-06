@@ -67,15 +67,17 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     from estructo.tqs import obra_real as ob
     areas: dict[str, list] = {a: [] for a in ob.AREAS}
     avisos: list[str] = []
-    estab = ob.estabilidade((), ler_ok=False)
+    try:
+        somas, av = cc.ler_pasta(pasta)
+        avisos += av
+        estab = ob.estabilidade(somas)
+    except ValueError as ex:
+        somas = None
+        avisos.append(f"Equilíbrio: {ex}")
+        estab = ob.estabilidade((), ler_ok=False)
     if r.pilares is not None and r.pilares.portico is not None:
-        try:
-            somas, av = cc.ler_pasta(pasta)
-            avisos += av
+        if somas is not None:
             areas["Equilíbrio"] = cc.comparar(somas, cc.somas_do_estructo(r.pilares.portico))
-            estab = ob.estabilidade(somas)
-        except ValueError as ex:
-            avisos.append(f"Equilíbrio: {ex}")
     else:
         avisos.append("Equilíbrio e pilares: o pórtico do Estructo não foi resolvido")
     for planta in cv.plantas_com_resultados(pasta):

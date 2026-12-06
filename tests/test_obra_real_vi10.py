@@ -44,7 +44,8 @@ def test_resumo_por_area_e_grupo():
 
 def test_divergencias_ordenadas_e_classificadas():
     rel = ob.consolidar("OBRA-A", _areas())
-    # ordem pela |dif %|: 25 (reação V1), 20 (As V2), 10 (As V1), 5 (b P1)
+    # ordem por |E−T|/(|T| + 5 % do maior |T| do grupo): 5/21 = 0,238 (reação V1), 0,6/3,15 = 0,190 (As V2),
+    # 0,2/2,15 = 0,093 (As V1), 0,01/0,21 = 0,048 (b P1)
     assert [round(d.diferenca_pct, 6) for d in rel.divergencias] == [25.0, -20.0, 10.0, -5.0]
     cat = {d.chave: d.categoria for d in rel.divergencias}
     assert cat["Vigas|TERREO · V1|1|Reações|R máx P1"] == "solver"
@@ -55,6 +56,13 @@ def test_divergencias_ordenadas_e_classificadas():
     assert all(not d.confirmada for d in rel.divergencias)
     v2 = next(d for d in rel.divergencias if d.elemento == "TERREO · V2")
     assert v2.hipoteses_diferentes == ("Cobrimento: TQS 2,5 cm × Estructo 3,0 cm",)
+
+
+def test_ordem_pesa_a_escala_do_grupo():
+    # mesmo grupo, maior |T| = 100 → piso da ordem 5: 0,3/(0,1+5) = 0,059 < 30/(100+5) = 0,286, apesar dos 300 %
+    c = _comp("V9", [(1, "Esforços", "Mk pequeno", 0.1, 0.4, FORA), (1, "Esforços", "Mk grande", 100.0, 130.0, FORA)])
+    rel = ob.consolidar("OBRA-A", {"Vigas": [c]})
+    assert [d.grandeza for d in rel.divergencias] == ["Mk grande", "Mk pequeno"]
 
 
 def test_aco_por_elemento_item_17():

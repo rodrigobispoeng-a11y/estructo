@@ -170,15 +170,28 @@ def consolidar(obra: str, areas: dict[str, list[ComparacaoViga]], estabilidade_t
                 else:
                     r.informativo += 1
     rel.resumo = list(resumo.values())
-    rel.divergencias.sort(key=_peso_divergencia, reverse=True)
+    maiores: dict[tuple[str, str], float] = {}
+    for area in AREAS:
+        for comp in areas.get(area, ()):
+            for ln in comp.linhas:
+                if ln.tqs is not None:
+                    k = (area, ln.grupo)
+                    maiores[k] = max(maiores.get(k, 0.0), abs(ln.tqs))
+    rel.divergencias.sort(key=lambda d: _peso_divergencia(d, maiores.get((d.area, d.grupo), 0.0)), reverse=True)
     return rel
 
 
-def _peso_divergencia(d: Divergencia) -> float:
-    p = d.diferenca_pct
-    if p is not None:
-        return abs(p)
-    return 0.0
+PISO_ORDEM = 0.05                    # fração do maior |TQS| do grupo somada ao divisor da ordem (só ordena)
+
+
+def _peso_divergencia(d: Divergencia, maior_do_grupo: float) -> float:
+    """Ordem das divergências: |E − T| / (|T| + 5 % do maior |T| do grupo). Pela diferença relativa pura, valores
+    quase nulos (viga baldrame com 0,2 kN·m) subiam ao topo com centenas de por cento e escondiam as diferenças que
+    pesam; o piso do grupo, como o piso físico das tolerâncias, põe a diferença na escala do pavimento."""
+    if d.tqs is None or d.estructo is None:
+        return 0.0
+    base = abs(d.tqs) + PISO_ORDEM * maior_do_grupo
+    return abs(d.estructo - d.tqs) / base if base > 1e-12 else 0.0
 
 
 # --- evolução entre rodadas -----------------------------------------------------------------------------------------

@@ -208,3 +208,21 @@ def test_entidade_propria_com_o_bit_0x80_tem_prefixo_antes_do_bloco():
     des = ler_dwg_tqs(bytes(d) + ents + b"\0" * 16)
     assert [(f.posicao, f.comprimento_reto) for f in des.ferros] == [(1, 300.0)]
     assert len(des.linhas) == 1 and not des.avisos
+
+
+def test_formas_dwg_pula_o_prefixo_da_entidade_propria():
+    """T.10f (FOR0003/0006/0007 do Ronaldo): a leitura da fôrma (`formas_dwg.entidades_dwg`) pula o mesmo prefixo do
+    bit 0x80; a linha depois da entidade própria é lida (antes: «bloco da entidade própria incompleto»)."""
+    from estructo.tqs.formas_dwg import entidades_dwg
+    bloco = _ferro(1, 0, 2, 1, 10.0, reto=300.0)
+    cab = bytearray(264)
+    cab[0], cab[7] = 22, 0x80
+    struct.pack_into("<H", cab, 2, 264)
+    cab[8:14] = b"IPOFER"
+    prefixo = bytes.fromhex("02001000dc0000000100ffff00000000")
+    ents = bytes(cab) + prefixo + struct.pack("<i", len(bloco)) + bloco + _linha(0.0, 0.0, 1.0, 0.0)
+    inicio = 0x100
+    d = bytearray(b"AC1006" + b"\0" * (inicio - 6))
+    struct.pack_into("<ii", d, 0x14, inicio, inicio + len(ents))
+    e = entidades_dwg(bytes(d) + ents + b"\0" * 16)
+    assert [x.tipo for x in e] == ["LINE"]

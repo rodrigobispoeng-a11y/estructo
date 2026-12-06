@@ -3,7 +3,7 @@
 correspondente» e a janela de propriedades da faixa com os esforços resistentes).
 
 Planta com vigas (contorno branco) e pilares (contorno vermelho); faixas geradas no processamento em verde e faixas
-editadas em magenta (pedido do Eng. Rodrigo, 22/11/2026), cada uma com o rótulo do TQS na sua cor («M A B100 d ø c/s»), cota da largura da faixa nos positivos e do alcance do negativo de cada lado da viga.
+editadas em azul (pedido do Eng. Rodrigo, 22/11/2026; azul em vez de magenta desde 06/12/2026, igual à RPU editada), cada uma com o rótulo do TQS na sua cor («M A B100 d ø c/s»), cota da largura da faixa nos positivos e do alcance do negativo de cada lado da viga.
 Momentos positivos ou negativos (M+ / M−) e direção das barras (→ / ↑), como os botões do TQS. Clique com o botão
 direito numa faixa: propriedades. Edição (pedido de 22/11): clique escolhe a faixa (Shift soma), «Explodir»,
 «Juntar», «Cortar» (clique onde cortar) e grips nas quatro bordas da faixa escolhida para aumentar ou diminuir o
@@ -23,16 +23,17 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.lajes import faixas as fx
 from estructo.lajes import planta_faixas as pf
+from estructo.lajes.visualizar import COR_FAIXA_EDITADA
 
 FUNDO, BRANCO, VERMELHO = QColor("#000000"), QColor("#FFFFFF"), QColor("#FF3030")
 CIANO = QColor("#00E5FF")
 GRIP_PX = 5.0
-MAGENTA, VERDE, AMARELO = QColor("#FF00FF"), QColor("#00FF3C"), QColor("#F2D95A")
+AZUL, VERDE, AMARELO = QColor(COR_FAIXA_EDITADA), QColor("#00FF3C"), QColor("#F2D95A")
 
 
 def cor_da_faixa(r) -> QColor:
-    """Magenta: faixa editada pelo engenheiro; verde: faixa gerada no processamento."""
-    return MAGENTA if r.editada else VERDE
+    """Azul: faixa editada pelo engenheiro; verde: faixa gerada no processamento (como a RPU das protendidas)."""
+    return AZUL if r.editada else VERDE
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -417,7 +418,7 @@ class JanelaFaixas(QWidget):
         self.area = PlantaFaixas()
         self.rodape = QLabel("Clique escolhe a faixa (Shift soma); grips nas bordas mudam comprimento e largura; botão "
                              f"direito: propriedades. M em {_um()}/m, As em cm²/m, B100 = por metro de largura, d e "
-                             "cotas em cm. Verde: faixa do processamento; magenta: faixa editada.")
+                             "cotas em cm. Verde: faixa do processamento; azul: faixa editada.")
         col = QVBoxLayout(self)
         col.addLayout(topo)
         col.addWidget(self.area, 1)

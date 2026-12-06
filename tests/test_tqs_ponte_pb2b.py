@@ -70,17 +70,17 @@ def test_linha_do_registro():
 
 
 def test_vigia_fecha_registra_e_aperta_ok_se_a_caixa_continuar(monkeypatch, tmp_path):
-    abertas = [(1, "#32770", r"C:\TQSW\EXEC\X64\FCARPIL.EXE", True, 7, 2e9, "FCARPIL", MSG),
-               (2, "#32770", r"C:\Windows\explorer.exe", True, 8, 2e9, "Outro", MSG),
+    abertas = [(1, "#32770", r"C:\TQSW\EXEC\X64\FCARPIL.EXE", True, 7, 2e9, "FCARPIL", MSG, False),
+               (2, "#32770", r"C:\Windows\explorer.exe", True, 8, 2e9, "Outro", MSG, False),
                (3, "#32770", r"C:\TQSW\EXEC\X64\GERPRJ.EXE", True, 9, 2e9, "Progresso",
-                MSG + [("msctls_progress32", 3, "")])]
+                MSG + [("msctls_progress32", 3, "")], False)]
     fechadas, oks = [], []
     monkeypatch.setattr(janelas.sys, "platform", "win32")
     monkeypatch.setattr(janelas, "_janelas", lambda: abertas)
     monkeypatch.setattr(janelas, "_fechar", fechadas.append)
     monkeypatch.setattr(janelas, "_apertar_ok", oks.append)
     reg = tmp_path / "JANELAS-TQS.TXT"
-    v = janelas.VigiaDeJanelas(reg)
+    v = janelas.VigiaDeJanelas(reg, segundo_plano=False)
     novas = v.varrer()
     assert fechadas == [1] and len(novas) == 1 and "FCARPIL.EXE | FCARPIL | Arquivo não encontrado; OK" in novas[0]
     assert v.varrer() == [] and oks == [1]           # a caixa continuou: aperta o OK, sem registrar de novo
@@ -113,8 +113,8 @@ def test_processar_roda_o_lote_dentro_da_vigia(monkeypatch, tmp_path):
     class Vigia:
         fechadas = ["21:00:00 FCARPIL.EXE | FCARPIL | Arquivo não encontrado"]
 
-        def __init__(self, registro):
-            ordem.append(("vigia", Path(registro).name))
+        def __init__(self, registro, segundo_plano=True):
+            ordem.append(("vigia", Path(registro).name, segundo_plano))
 
         def __enter__(self):
             ordem.append("entra")
@@ -140,4 +140,4 @@ def test_processar_roda_o_lote_dentro_da_vigia(monkeypatch, tmp_path):
     monkeypatch.setattr(janelas, "VigiaDeJanelas", Vigia)
     monkeypatch.chdir(tmp_path)
     assert mt.processar(TQSExec, "EST-X", str(tmp_path)) is None
-    assert ordem == [("vigia", "JANELAS-TQS.TXT"), "entra", "executa", "sai"]
+    assert ordem == [("vigia", "JANELAS-TQS.TXT", True), "entra", "executa", "sai"]   # segundo plano por padrão

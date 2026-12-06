@@ -70,6 +70,14 @@ def conferir(dest: Path, pasta_tqs: Path, volta_json: Path | None) -> int:
     e = arquivo.abrir(dest / "original.estr").edificios[0]
     base = json.loads((dest / "ida.json").read_text(encoding="utf-8"))
     lido = ler_pasta(pasta_tqs)
+    # rodada PB.6: planta sem LST (processamento parado) não tem cota nem altura; vêm do original, pelo nome
+    for pt in lido.plantas:
+        pav = next((p for p in e.pavimentos if p.nome == pt.nome), None)
+        if pav is not None and (pt.cota is None or pt.altura is None):
+            acima = min((p.cota for p in e.pavimentos if p.cota > pav.cota + 1e-6), default=pav.cota + pav.pe_direito)
+            altura = (acima - pav.cota) / max(int(pav.repeticoes or 1), 1)
+            print(f"{pt.nome}: sem cota/altura na listagem; usadas as do original ({pav.cota:g}; {altura:g} m)")
+            pt.cota, pt.altura = pav.cota, altura
     volta = json.loads(volta_json.read_text(encoding="utf-8")) if volta_json is not None else None
     montado, avisos = importar(lido, e.fck, volta=volta)
     plano = ao.planejar(e, base, ida.pacote(montado), montado, com_criterios=volta is not None)

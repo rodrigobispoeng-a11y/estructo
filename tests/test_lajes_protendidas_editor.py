@@ -786,3 +786,19 @@ def test_cabos_seguem_a_seta_da_rpu_no_editor(editor):
     assert next(x for x in pav.rpus if x.id == r.id).ancoragem == "Ativa à esquerda"
     assert all((c.ancoragem_inicio, c.ancoragem_fim) == ("Passiva", "Ativa") if c.id == invertido
                else ("Ativa", "Passiva") for c in pav.cabos_laje)
+
+
+
+def test_numero_do_cabo_no_meio_do_feixe(editor, monkeypatch):
+    """Regra do Eng. Rodrigo (06/12/2026): a nomenclatura do feixe (número da RPU) fica no meio do cabo."""
+    r = _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    pegos = {}
+    monkeypatch.setattr(editor.area, "mostrar_sobreposicao", lambda nome, sobre: pegos.__setitem__(nome, sobre))
+    editor.area._escala = 400.0                                    # px/m: o número cabe entre os cabos
+    editor.area.desenhar_cabos()
+    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == str(pl.numero_da_rpu(r))]
+    assert len(numeros) == len(editor.pavimento.cabos_laje)
+    for (p, _t), c in zip(numeros, sorted(editor.pavimento.cabos_laje, key=lambda c: c.indice)):
+        meio = pl._ponto_medio(c.pontos)
+        assert p[0] == pytest.approx(meio[0]) and abs(p[1] - meio[1]) < 0.05

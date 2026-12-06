@@ -142,7 +142,7 @@ class PlantaProtendidas(VistaDocumento):
     # --- cabos em planta (LP.5): sobreposição própria, refeita só quando os cabos, a escala ou a escolha mudam
     def desenhar_cabos(self) -> None:
         """Cabos como no EAGLPRO (capturas 28, 30 e 34): o eixo, as cordoalhas abertas perto das ancoragens, a placa e as
-        cunhas da ativa e a placa da passiva (`lajes.cabos_planta.linhas_do_cabo`), e o número da RPU em cada cabo
+        cunhas da ativa e a placa da passiva (`lajes.cabos_planta.linhas_do_cabo`), e o número da RPU no meio de cada cabo
         quando o espaçamento na tela cabe o texto."""
         if not hasattr(self, "cena"):
             return
@@ -170,14 +170,9 @@ class PlantaProtendidas(VistaDocumento):
                 sobre.linhas.extend((linha, COR_CABO) for linha in cp.linhas_do_cabo(c))
                 for texto, ponto in cp.rotulos_do_cabo(c):            # «5C», «6C»… acima de 4 cordoalhas
                     sobre.textos.append((texto, ponto, 0.0, 1.8, COR_CABO))
-                if numerar:
-                    p, q = (c.pontos[0], c.pontos[1]) if c.ancoragem_inicio == "Ativa" or c.ancoragem_fim != "Ativa" \
-                        else (c.pontos[-1], c.pontos[-2])
-                    n = max(math.dist(p, q), 1e-9)
-                    d = min(cp.TRECHO_ABERTO + cp.TRANSICAO + self._m(12), 0.4 * n)
-                    sobre.textos.append((str(c.numero), (p[0] + (q[0] - p[0]) / n * d,
-                                                         p[1] + (q[1] - p[1]) / n * d + self._m(3)), 0.0, 1.8,
-                                         COR_CABO))
+                if numerar:                       # no meio do feixe (regra do Eng. Rodrigo, 06/12/2026)
+                    m = pl._ponto_medio(c.pontos)
+                    sobre.textos.append((str(c.numero), (m[0], m[1] + self._m(3)), 0.0, 1.8, COR_CABO))
         self.mostrar_sobreposicao("cabos", sobre)
 
     def cabo_no_pixel(self, pos, raio_px: float = 6.0):

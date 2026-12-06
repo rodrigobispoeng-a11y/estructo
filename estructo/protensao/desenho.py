@@ -116,6 +116,9 @@ def afastar_textos(dxf, escala: int = vd.E) -> None:
             t.dxf.insert = (ix + dx, iy + dy)
 
 
+TITULO_CABOS = "ELEVAÇÃO DOS CABOS"     # `protensao.cabos.TITULO_ELEVACAO`
+
+
 def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[list, list]:
     """(níveis, objetos) do DXF dos cabos em m do documento, transladados de (dx, dy)."""
     textos_pelo_canto(dxf)
@@ -139,7 +142,14 @@ def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[li
             objetos.append(dd.ObjetoDesenho(numero, primitiva=p))
         for a in det.anotacoes:
             a.pontos = [(x + dx, y + dy) for x, y in a.pontos]
-            objetos.append(dd.ObjetoDesenho(numero, anotacao=a))
+            n = numero
+            if str(a.texto or "").startswith(TITULO_CABOS):
+                # o título da elevação dos cabos como o da viga (Eng. Rodrigo, 06/12/2026: «mesma altura do texto do
+                # título da viga»): nível «Título» (pena e cor do «V1») e a altura dele, 4 mm (TITULO_DETALHE_MM)
+                n = vd.N_TITULO
+                niveis.setdefault(n, "Título")
+                a.altura_texto = vd.T_TITULO * 10.0
+            objetos.append(dd.ObjetoDesenho(n, anotacao=a))
     return [dd.NivelDesenho(n, t) for n, t in sorted(niveis.items())], objetos
 
 
@@ -241,24 +251,36 @@ def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float 
         c = pt(x, y)
         doc.objetos += [dd.ObjetoDesenho(nivel=N_FRETAGEM_PONTOS, primitiva=_circulo(c, r_el), conjunto=f"N{mt}"),
                         dd.ObjetoDesenho(nivel=N_FRETAGEM_PONTOS, anotacao=_cheio(c, r_el), conjunto=f"N{mt}")]
-    # o detalhe em 1:10 abaixo da elevação, à direita da observação (o canto de baixo à esquerda fica livre)
+    # o detalhe ao lado da seção da passiva («Corte A» e a forma do estribo), na escala do corte (Eng. Rodrigo,
+    # 06/12/2026: «coloque o detalhe da fretagem ao lado do desenho da seção da viga da armadura passiva», «na mesma
+    # escala do corte da seção»); antes, 1:10 abaixo da elevação dos cabos
     L = m["L"]
-    x_det = dx + 0.55 * L / 100.0
-    caixas = [c for c in (dd.caixa_objeto(o) for o in doc.objetos[:n0]) if c is not None and c[2] > x_det]
-    y_det = min((c[1] for c in caixas), default=dy) - 0.6
-    doc.objetos += detalhe_da_fretagem(m, geo, mu, mt, (x_det, y_det))
+    cabos = set(info.get("objetos_cabos") or ())
+    x_fim = dx + L / 100.0
+    secao = [c for c in (dd.caixa_objeto(o) for o in doc.objetos[:n0] if o.id not in cabos)
+             if c is not None and c[0] > x_fim + 1e-6]
+    escala = int((doc.aplicacao or {}).get("escala_corte") or vd.S)
+    if secao:
+        x_det = max(c[2] for c in secao) + AFASTAMENTO_FRETAGEM * vd.E / 100.0
+        y_det = max(c[3] for c in secao)
+    else:                                                # sem a seção da passiva: à direita da elevação dos cabos
+        caixas = [c for c in (dd.caixa_objeto(o) for o in doc.objetos[:n0]) if c is not None]
+        x_det = max(c[2] for c in caixas) + AFASTAMENTO_FRETAGEM * vd.E / 100.0
+        y_det = dy + m["h"] / 100.0
+    doc.objetos += detalhe_da_fretagem(m, geo, mu, mt, (x_det, y_det), escala)
     info["fretagem"] = {"marcas": [mu, mt], "phi": phi, "objetos": [o.id for o in doc.objetos[n0:]],
                         "placas": [{"pd": round(d.pd, 2), "direcoes": [
                             {"nome": x.nome, "a": x.a, "a1": round(x.a1, 2), "tbd": round(x.tbd, 2),
                              "as_nec": round(x.as_nec, 3), "n": x.n_grampos} for x in d.direcoes]} for d in dim]}
 
 
-ESCALA_FRETAGEM = 10
+ESCALA_FRETAGEM = 10             # escala própria (sem a seção da passiva no documento, chamada solta)
+AFASTAMENTO_FRETAGEM = 1.6       # cm de papel entre a seção da passiva e o detalhe da fretagem
 TITULO_FRETAGEM = "DETALHE DA FRETAGEM"
 TRECHO_FRETAGEM = 50.0           # cm da viga mostrados da face para dentro
 
 
-def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple) -> list:
+def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, escala: int = ESCALA_FRETAGEM) -> list:
     """Vista lateral em corte da ponta inicial da viga em 1:10 (o fim é simétrico), no modelo do «DETALHE GENÉRICO DAS
     ANCORAGENS» do escritório (Eng. Rodrigo, 27/11/2026): a face da viga à direita, a viga para a esquerda. `canto` =
     canto de cima à esquerda do título (m do documento)."""
@@ -268,7 +290,7 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple) -> l
     from estructo.protensao.vigacalc import protensao_3d as p3
     from estructo.protensao.vigacalc import protensao_detalhe as pdv
     from estructo.protensao import fretagem as fr
-    E, S = vd.E, ESCALA_FRETAGEM
+    E, S = vd.E, int(escala)
     d = pdl._Det(E, S, pdl.ESTILOS[pdl.MODELO_LANCE])
     k = 1.0 / S                                          # cm reais → cm de papel
     h, W = m["h"], TRECHO_FRETAGEM
@@ -281,8 +303,8 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple) -> l
     ts = [t for t in geo["transversais"] if t["ponta"] == "ini"]
     n_u, n_t = len(geo["grampos"]), len(geo["transversais"])
     # título e escala
-    # título e escala como os da «ELEVAÇÃO DOS CABOS» (4 mm e 2 mm, textos da protensão)
-    d.texto(248, TITULO_FRETAGEM, (x0, canto[1] * 100.0 / E - 0.4), 0.4)
+    # título como o da viga e o da «ELEVAÇÃO DOS CABOS» (nível «Título», 4 mm; Eng. Rodrigo, 06/12/2026), escala 2 mm
+    d.texto(vd.N_TITULO, TITULO_FRETAGEM, (x0, canto[1] * 100.0 / E - vd.T_TITULO), vd.T_TITULO)
     d.texto(248, f"ESC 1:{S}", (x0, canto[1] * 100.0 / E - 0.75), 0.2)
     # contorno: topo, fundo e face; quebra à esquerda (zigue-zague)
     d.poli(242, [P(W, h), P(0, h), P(0, 0), P(W, 0)])

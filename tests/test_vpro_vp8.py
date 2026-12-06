@@ -191,3 +191,43 @@ def test_3d_da_calculadora_passiva_cabos_e_fretagem_sem_choque_da_fretagem():
             assert -1e-6 <= x <= L + 1e-6 and -1e-6 <= y <= v.secao.bw / 100 and -1e-6 <= z <= v.secao.h / 100
     graves = [o for o in oc.verificar(c.barras, c.hospedeiros, c.contatos) if o.severidade == "grave"]
     assert not [o for o in graves if any(i.startswith("fretagem") or i.startswith("cordoalha") for i in o.ids)]
+
+
+def test_titulo_da_elevacao_dos_cabos_como_o_da_viga():
+    """Eng. Rodrigo (06/12/2026): o título «ELEVAÇÃO DOS CABOS» com a altura do título da viga: o mesmo nível «Título»
+    (pena e cor) e a mesma altura de texto (4 mm, `desenho.titulos.TITULO_DETALHE_MM`)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho.titulos import TITULO_DETALHE_MM
+    doc = vpro.documento_viga(vpro.calcular(_viga()))
+    titulos = {o.anotacao.texto: o for o in doc.objetos if o.anotacao is not None and o.nivel == vd.N_TITULO}
+    assert "V1" in titulos and "ELEVAÇÃO DOS CABOS" in titulos
+    assert titulos["ELEVAÇÃO DOS CABOS"].anotacao.altura_texto == titulos["V1"].anotacao.altura_texto == TITULO_DETALHE_MM
+
+
+def test_detalhe_da_fretagem_ao_lado_da_secao_na_escala_do_corte():
+    """Eng. Rodrigo (06/12/2026): o detalhe da fretagem ao lado do desenho da seção da passiva, na escala do corte
+    (1:25 das vigas, `viga_desenho.S`): começa à direita da seção, com o topo no topo dela, e a altura da viga nele é
+    h/25 de papel (50 cm → 2 cm de papel = 1 m do documento a 1:50)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import documento as dd
+    from estructo.protensao import desenho as pdes
+    v = _viga()
+    doc = vpro.documento_viga(vpro.calcular(v), fretagem=True)
+    info = pe.info_do_documento(doc)
+    fret = set(info["fretagem"]["objetos"])
+    cabos = set(info["objetos_cabos"])
+    x_fim = v.s_inicio + v.comprimento / 100.0
+    secao = [c for c in (dd.caixa_objeto(o) for o in doc.objetos if o.id not in fret | cabos)
+             if c is not None and c[0] > x_fim]
+    # (os U e as transversais na elevação dos cabos também são da fretagem: o detalhe é o que fica à direita da viga)
+    det = [c for c in (dd.caixa_objeto(o) for o in doc.objetos if o.id in fret) if c is not None and c[0] > x_fim]
+    assert secao and det
+    assert min(c[0] for c in det) >= max(c[2] for c in secao)                       # ao lado, à direita
+    tit = next(o for o in doc.objetos if o.id in fret and o.anotacao is not None
+               and o.anotacao.texto == pdes.TITULO_FRETAGEM)
+    assert tit.nivel == vd.N_TITULO
+    # o topo do título (base + 4 mm de papel = 0,2 m do documento a 1:50) no topo da seção
+    assert tit.anotacao.pontos[0][1] + vd.T_TITULO * vd.E / 100.0 == pytest.approx(max(c[3] for c in secao), abs=0.01)
+    esc = next(o for o in doc.objetos if o.id in fret and o.anotacao is not None
+               and str(o.anotacao.texto).startswith("ESC 1:"))
+    assert esc.anotacao.texto == f"ESC 1:{vd.S}"

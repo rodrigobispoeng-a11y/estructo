@@ -2603,10 +2603,16 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     LDF marca a viga faixa; V901 do Ronaldo conferida contra a grelha do TQS (FOR0004M.GRE)
   - [x] T.10j Sapatas S17 e S26 do Ronaldo giradas 180° em relação ao TQS (a conferência da fôrma já aponta 8 de 12
     arestas fora). Feito: a excentricidade do TQS é a do pilar em relação à sapata (D-790)
-  - [ ] T.10e Posições que faltam: N3 de estribo ø5 das vigas (V105, V306, V32, V49, V205, V207, V208), estribos
-    de V202/V204/V207/V208 da Yara (C 17–19 cm menor), N1 dos blocos (aço/ø/quantidade)
-  - [ ] T.10f Fôrma: diferenças de blocos na fundação da Yara (48), vigas do 02-SUPERIOR do Rangel e da cobertura;
-    planta da Yara não cabe na A0 a 1:50
+  - [x] T.10e Posições que faltam (06/12/2026): estribo fechado com o lado de cima sobreposto (0x114 do IPOFER,
+    D-1018), furo em viga com o reforço do «Det. Fk» (T.10e2, V122 da Yara, V123 e V108 do Rangel), bloco de 1 estaca
+    (T.10e3), elementos iguais da prancha («B4=B13 (X6)») com o desenho do primeiro (T.10e4, D-1019), «--VAR-» na
+    tabela, entidade do DWG com o prefixo do bit 0x80. Medido: Rangel 104/106, Yara 168/169, Ronaldo 122/124 elementos
+    sem divergência. Sobra: cinta em anel dos B11/B18 do Rangel (C = perímetro + 40ø da D-528 dá 542, o TQS 537: cartão
+    ao Eng. Rodrigo); ø5 das pranchas de vigas ~1 kg abaixo (consequência da D-1010)
+  - [ ] T.10f Fôrma: feitos (06/12) blocos fora da camada SAPATAS, fôrmas DWG com prefixo (Ronaldo FOR0003/6/7),
+    encontro em T pela altura do trecho (Yara V149 × V119), bloco «0003» = B20/B21/B25/B26 pelo número, lajes com
+    borda «ENG» (ático da Yara), positiva do TQS na laje treliçada, 2ª dobra no negativo de laje. Falta: faces nos
+    cantos com pilar que morre (ático da Yara), mudança de seção da V102, cotas, planta da Yara na A0 a 1:50
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo

@@ -220,6 +220,30 @@ def consistencia(pavimento: Any) -> list[tuple[str, str, str]]:
         elif abs(sum(t.divisao.values()) - 100.0) > TOLERANCIA_SOMA:
             saida.append((ERRO, t.id, f"{t.nome}: a divisão de esforços soma {sum(t.divisao.values()):.2f} %, "
                                       "tem que somar 100 %"))
+    saida.extend(consistencia_dos_cabos(pavimento))
+    return saida
+
+
+def consistencia_dos_cabos(pavimento: Any, tol: float = 0.005) -> list[tuple[str, str, str]]:
+    """LP.5: avisos dos cabos em planta. Cabo de RPU que não existe mais; RPU mudada depois do «Gerar todos» (a linha
+    de algum cabo não é mais a do espaçamento atual, com o mesmo número de cabos, ou a bitola/cordoalhas mudaram)."""
+    from estructo.modelo import AVISO
+    saida: list[tuple[str, str, str]] = []
+    cabos = list(getattr(pavimento, "cabos_laje", []) or [])
+    rpus = {r.id: r for r in getattr(pavimento, "rpus", []) or []}
+    for c in cabos:
+        if c.rpu_id and c.rpu_id not in rpus:
+            saida.append((AVISO, c.id, f"{c.nome}: a RPU dele não existe mais"))
+    for r in rpus.values():
+        dela = sorted((c for c in cabos if c.rpu_id == r.id), key=lambda c: c.indice)
+        if not dela or len(r.pontos) < 2:
+            continue
+        linhas = tracados_em_planta(r, len(dela))
+        mudou = any(len(c.pontos) != len(l) or any(math.dist(p, q) > tol for p, q in zip(c.pontos, l))
+                    for c, l in zip(dela, linhas))
+        mudou = mudou or any(c.cordoalhas != r.cordoalhas_por_cabo or c.bitola != r.bitola for c in dela)
+        if mudou or any(c.numero != numero_da_rpu(r) for c in dela):
+            saida.append((AVISO, r.id, f"{r.nome}: a RPU mudou depois de gerar os cabos; use «Gerar todos»"))
     return saida
 
 
@@ -240,6 +264,152 @@ def rte_do_contorno_da_rpu(rpu: RegiaoProtensaoUniforme, nome: str = "") -> Regi
     """RTE com o contorno da RPU e 100 % dos esforços para ela (opção <C> do «Inserir RTE» do TQS)."""
     return RegiaoTransferenciaEsforcos(nome=nome or f"RTE {rpu.nome}", contorno=contorno(rpu),
                                        angulo_projecao=0.0, divisao={rpu.id: 100.0})
+
+
+# --- cabos em planta (LP.5) -----------------------------------------------------------------------
+# Aba «Cabos» do EAGLPRO (levantamento de 05/12/2026, capturas 28–34): «Gerar todos» cria um cabo por feixe ao longo de
+# cada RPU, nas posições do espaçamento (borda de meio espaçamento ou inteiro); cada cabo guarda as cordoalhas, a
+# bitola, a força, a ancoragem de cada ponta (ativa = cunha, passiva = ponta morta) e os alongamentos. Os cabos recebem
+# a MESMA numeração da RPU (Eng. Rodrigo, 05/12/2026 19h42): os cabos da RPU 5 são todos «5», como as posições iguais de
+# uma armadura; `indice` só os distingue na dica.
+PONTAS = ("Ativa", "Passiva")
+DIRECAO_ABREVIADA = {"Principal": "Horiz", "Secundária": "Vert"}     # como a dica do cabo no EAGLPRO
+
+
+@dataclass
+class CaboLaje:
+    """Cabo de protensão em planta, guardado no pavimento (`Pavimento.cabos_laje`). `pontos` é a linha do cabo (m), do
+    início ao fim no sentido da RPU; `rpu_id` vazio = cabo avulso (o «Ident. RPU −1» do TQS). `forca_p0` = força por
+    cabo na saída do macaco (kN); `alongamento_inicio`/`_fim` = alongamento medido em cada ponta ativa (mm; 0 na
+    passiva)."""
+    nome: str = "Cabo 1"
+    id: str = field(default_factory=_novo_id)
+    rpu_id: str = ""
+    numero: int = 1
+    indice: int = 1
+    direcao: str = "Principal"
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    cordoalhas: int = 1
+    bitola: float = 12.7                 # mm
+    forca_p0: float = 0.0                # kN por cabo (feixe)
+    ancoragem_inicio: str = "Ativa"
+    ancoragem_fim: str = "Passiva"
+    alongamento_inicio: float = 0.0      # mm
+    alongamento_fim: float = 0.0         # mm
+    cotar_cruzamentos: bool = False
+    descricao: str = ""
+    revisao: int = 0
+
+
+def numero_da_rpu(rpu: RegiaoProtensaoUniforme) -> int:
+    """O número da RPU (o do nome, «RPU 5» → 5; o Renumerar mantém o nome nesse formato); 0 quando não há número."""
+    import re
+    achado = re.search(r"(\d+)\s*$", rpu.nome or "")
+    return int(achado.group(1)) if achado else 0
+
+
+def pontas_da_ancoragem(ancoragem: str, i: int) -> tuple[str, str]:
+    """(início, fim) do cabo `i` (0, 1, …) de uma RPU com a ancoragem dada: «Alternada» troca o lado ativo de um cabo
+    para o seguinte, começando pelo início (hipótese D-1232)."""
+    if ancoragem == "Duplamente ativa":
+        return "Ativa", "Ativa"
+    if ancoragem == "Ativa à direita" or (ancoragem == "Alternada" and i % 2 == 1):
+        return "Passiva", "Ativa"
+    return "Ativa", "Passiva"
+
+
+def cabos_da_rpu(rpu: RegiaoProtensaoUniforme, numero_cabos: int | None = None, forca_p0: float = 0.0,
+                 alongamentos: dict | None = None) -> list[CaboLaje]:
+    """Os cabos da RPU em planta («Gerar todos» do EAGLPRO): um por feixe, na linha de `tracados_em_planta`, com o
+    número da RPU. `alongamentos` (mm, de `lajes.cabos_planta.alongamentos_da_rpu`): {"inicio": puxado só do início,
+    "fim": puxado só do fim, "dupla": (início, fim) puxado dos dois lados}; sem ele, zero."""
+    al = alongamentos or {}
+    numero = numero_da_rpu(rpu)
+    saida = []
+    for i, pts in enumerate(tracados_em_planta(rpu, numero_cabos)):
+        ini, fim = pontas_da_ancoragem(rpu.ancoragem, i)
+        if ini == fim == "Ativa":
+            a_ini, a_fim = al.get("dupla", (0.0, 0.0))
+        else:
+            a_ini = float(al.get("inicio", 0.0)) if ini == "Ativa" else 0.0
+            a_fim = float(al.get("fim", 0.0)) if fim == "Ativa" else 0.0
+        saida.append(CaboLaje(nome=f"Cabo {numero}.{i + 1}", rpu_id=rpu.id, numero=numero, indice=i + 1,
+                              direcao=rpu.direcao, pontos=[(round(x, 4), round(y, 4)) for x, y in pts],
+                              cordoalhas=int(rpu.cordoalhas_por_cabo), bitola=float(rpu.bitola),
+                              forca_p0=float(forca_p0), ancoragem_inicio=ini, ancoragem_fim=fim,
+                              alongamento_inicio=round(float(a_ini), 2), alongamento_fim=round(float(a_fim), 2)))
+    return saida
+
+
+def comprimento_do_cabo(cabo: CaboLaje) -> float:
+    """Comprimento do cabo em planta (m), ao longo da linha."""
+    return pg.comprimento(cabo.pontos) if len(cabo.pontos) >= 2 else 0.0
+
+
+def ancoragens_invertidas(cabo: CaboLaje) -> dict[str, Any]:
+    """Campos do cabo com as pontas trocadas («Inverter ancoragens» do EAGLPRO, captura 34): a ponta ativa vira passiva
+    e vice-versa, e o alongamento vai junto com a ponta ativa."""
+    return {"ancoragem_inicio": cabo.ancoragem_fim, "ancoragem_fim": cabo.ancoragem_inicio,
+            "alongamento_inicio": cabo.alongamento_fim, "alongamento_fim": cabo.alongamento_inicio}
+
+
+def ancoragem_na_ponta(cabo: CaboLaje, ponta: str, tipo: str) -> dict[str, Any]:
+    """Campos do cabo com a ponta «inicio» ou «fim» passada a `tipo` («Inserir ativa/passiva» do EAGLPRO). A ponta que
+    vira ativa recebe o alongamento da outra quando ela era a única ativa (o cabo passa a ser puxado do outro lado);
+    a que vira passiva fica com 0."""
+    outra = "fim" if ponta == "inicio" else "inicio"
+    campos: dict[str, Any] = {f"ancoragem_{ponta}": tipo}
+    if tipo == "Passiva":
+        campos[f"alongamento_{ponta}"] = 0.0
+        if getattr(cabo, f"ancoragem_{outra}") == "Ativa" and not getattr(cabo, f"alongamento_{outra}"):
+            campos[f"alongamento_{outra}"] = getattr(cabo, f"alongamento_{ponta}")
+    elif getattr(cabo, f"ancoragem_{ponta}") != "Ativa" and getattr(cabo, f"ancoragem_{outra}") == "Ativa":
+        campos[f"alongamento_{ponta}"] = 0.0          # puxado dos dois lados: alongamento a refazer no «Gerar todos»
+    return campos
+
+
+def ponta_mais_proxima(cabo: CaboLaje, ponto: Ponto) -> str:
+    """«inicio» ou «fim»: a ponta do cabo mais perto do ponto clicado."""
+    return "inicio" if math.dist(cabo.pontos[0], ponto) <= math.dist(cabo.pontos[-1], ponto) else "fim"
+
+
+def dica_do_cabo(cabo: CaboLaje, p0: float | None = None, unidade: str = "kN") -> str:
+    """A dica do cabo, como a do EAGLPRO («Cabo 76 Horiz Compr 2030 Nc 2 Ø 12.7 … Ancor NA Along 0 12.769»): número,
+    direção, comprimento (cm), cordoalhas, bitola, P0 (kN), ancoragens (A ativa, P passiva, início e fim) e alongamentos
+    (cm). `p0`/`unidade`: a força já convertida para a unidade da tela (padrão: kN, o valor interno)."""
+    letras = "".join("A" if a == "Ativa" else "P" for a in (cabo.ancoragem_inicio, cabo.ancoragem_fim))
+    return (f"Cabo {cabo.numero} ({cabo.indice}) {DIRECAO_ABREVIADA.get(cabo.direcao, cabo.direcao)} "
+            f"Compr {100.0 * comprimento_do_cabo(cabo):.0f} cm Nc {cabo.cordoalhas} Ø {cabo.bitola:g} "
+            f"P0 {cabo.forca_p0 if p0 is None else p0:.1f} {unidade} Ancor {letras} "
+            f"Along {cabo.alongamento_inicio / 10.0:.2f} {cabo.alongamento_fim / 10.0:.2f} cm")
+
+
+def cabos_da_direcao(pavimento: Any, direcao: str) -> list[CaboLaje]:
+    return [c for c in getattr(pavimento, "cabos_laje", []) or [] if c.direcao == direcao]
+
+
+def construir_cabo(dados: dict[str, Any], construir) -> CaboLaje:
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _tuplas(bruto["pontos"])
+    return construir(CaboLaje, bruto, "cabo")
+
+
+def validar_cabo(c: Any, base: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, CaboLaje):
+        return [Problema(ERRO, base, "cabo de laje inválido")]
+    p = []
+    for nome in ("ancoragem_inicio", "ancoragem_fim"):
+        if getattr(c, nome) not in PONTAS:
+            p.append(Problema(ERRO, f"{base}.{nome}", f"ancoragem desconhecida: {getattr(c, nome)}"))
+    if c.direcao not in DIRECOES:
+        p.append(Problema(ERRO, f"{base}.direcao", f"direção desconhecida: {c.direcao}"))
+    if not (isinstance(c.cordoalhas, int) and c.cordoalhas >= 1):
+        p.append(Problema(ERRO, f"{base}.cordoalhas", "cordoalhas por cabo tem que ser inteiro ≥ 1"))
+    if len(c.pontos) < 2:
+        p.append(Problema(ERRO, f"{base}.pontos", "o cabo precisa de pelo menos 2 pontos"))
+    return p
 
 
 # --- arquivo -----------------------------------------------------------------------------------

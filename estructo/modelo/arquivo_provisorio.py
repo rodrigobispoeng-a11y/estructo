@@ -36,7 +36,7 @@ from estructo.modelo.muros import construir_muro
 from estructo.modelo.cortinas import construir_cortina
 from estructo.modelo.piscinas import construir_parede, construir_piscina
 from estructo.modelo.sondagens import construir_sondagem
-from estructo.modelo.protensao_lajes import construir_perfil, construir_rpu, construir_rte
+from estructo.modelo.protensao_lajes import construir_cabo, construir_perfil, construir_rpu, construir_rte
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
@@ -122,7 +122,9 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
             "rpus": [construir_rpu(x, construtor(f"rpus[{j}]"))                     # LP.1a
                      for j, x in enumerate(pavimento.get("rpus", []))],
             "rtes": [construir_rte(x, construtor(f"rtes[{j}]"))
-                     for j, x in enumerate(pavimento.get("rtes", []))]}
+                     for j, x in enumerate(pavimento.get("rtes", []))],
+            "cabos_laje": [construir_cabo(x, construtor(f"cabos_laje[{j}]"))          # LP.5
+                           for j, x in enumerate(pavimento.get("cabos_laje", []))]}
 
 
 def _pontos_em_tuplas(dados: Any) -> Any:

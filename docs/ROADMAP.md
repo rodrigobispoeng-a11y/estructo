@@ -2449,7 +2449,11 @@ implementado no Estructo.
   grelha na direção ativa, padrão e cores do editor de armaduras de lajes [tela]
 - [x] LP.2b Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo] (`lajes/esforcos_rpu.py`,
   D-1152)
-- [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]
+- [x] LP.3a Modo Elevação: esforços da RPU, pontos notáveis, perfil parabólico (cabo do `vpro.py`), força, Mcab e
+  número de cabos (20.3.2.1 e 20.3.2.3), «Detalhar outra RPU» [tela] (`lajes/elevacao_rpu.py`, D-1153)
+- [ ] LP.3b Modos Tensões, Armaduras (passiva), Fissuração e Perdas da elevação [tela]
+- [ ] LP.3c Edição do perfil (excentricidade num ponto e em faixa, parábola, transição, espelhar, pontos notáveis,
+  catálogo de perfis) e Detalhar todas [tela]
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]

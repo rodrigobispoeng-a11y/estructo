@@ -1,0 +1,22 @@
+## 06/12/2026 — LP.3a: modo Elevação do editor de lajes protendidas (esforços, perfil e número de cabos)
+
+Frente «Lajes protendidas» (thread «Fazer o modo Elevação das lajes protendidas»). A LP.3 foi quebrada em LP.3a (este
+item), LP.3b (modos Tensões, Armaduras, Fissuração e Perdas) e LP.3c (edição do perfil: excentricidade num ponto,
+parábolas, espelhar, catálogo).
+
+- `estructo/lajes/elevacao_rpu.py` (sem Qt): pontos notáveis pela envoltória da RPU (`lajes.esforcos_rpu`), perfil
+  parabólico (semi-parábola nas pontas, parábolas invertidas com inflexão nos apoios) gravado como o cabo por pontos do
+  `protensao.vpro` (a cúbica de Hermite com as tangentes da parábola é a própria parábola), força por cabo
+  (NBR 6118 9.6.1.2.1 b), Mcab = Pinf·(k − e) e Pinf·(k + e), número de cabos pelos esforços (quase permanente, fibras
+  sem tração), pelo espaçamento máximo e pela compressão média de 1 MPa (20.3.2.1) e pelo espaçamento mínimo (20.3.2.3).
+- `lajes.esforcos_rpu`: `finalidade=None` extrai todas as combinações; `EnvoltoriaRpu.por_metro` e `subconjunto`.
+- Editor: Geral › Modo › Elevação e a aba Elevação (Planta, Esforços, lista de combinações, «Detalhar outra RPU» com
+  clique na planta, «Recalcular perfil»); a vista `estructo_ui/janelas/elevacao_rpu.py` com o arranjo do EAGLPRO
+  (momentos, perfil do cabo, linhas de Mcab e M, painel da RPU) e as cores do editor de lajes; os avisos do número de
+  cabos na lista de mensagens, como a linha de comando do TQS.
+- Hipóteses em D-1153.
+
+Testes: `tests/test_lajes_protendidas_elevacao.py` (força, excentricidade do TQS, contínua de dois vãos, parábolas
+conferidas à mão, número de cabos por cada critério, Mcab zera as fibras) e dois testes novos em
+`tests/test_lajes_protendidas_editor.py`. Capturas em `lajes-protendidas/capturas-estructo/lp3a-*.png` na pasta do
+projeto, lado a lado com a captura 06 do TQS. Pendente: ok visual.

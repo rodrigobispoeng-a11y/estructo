@@ -273,3 +273,50 @@ def test_rpu_selecionada_com_brilho_branco_no_contorno(editor):
     assert brilho == [(list(contorno) + [contorno[0]], jl.BRILHO, jl.LARGURA_BRILHO_PX)]
     assert sel.linhas[0] == brilho[0]                    # por baixo: desenhado antes do contorno azul
     assert [l for l in sel.linhas if len(l) == 2] == sobre.linhas
+
+
+def test_modo_elevacao_da_rpu(editor, qtbot):
+    """LP.3a: Geral › Modo › Elevação mostra a RPU escolhida sobre o diagrama extraído da grelha (todas as
+    combinações na lista, a quase permanente de saída), o perfil parabólico, o painel e os avisos do número de cabos
+    como o EAGLPRO; o número de cabos é o de `lajes.elevacao_rpu` com as combinações quase permanentes."""
+    from estructo.lajes import elevacao_rpu as el
+    from estructo.lajes import esforcos_rpu as er
+    assert editor.botoes["modo_elevacao"].isEnabled() and editor.botoes["detalhar_rpu"].isEnabled()
+    assert not editor.botoes["elev_tensoes"].isEnabled()
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    assert editor.pilha.currentWidget() is editor.elevacao
+    assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Elevação"
+    g = editor.grelha()
+    nomes = [c.nome for c in g.combinacoes]
+    assert [editor.combinacao.itemText(i) for i in range(editor.combinacao.count())] == nomes
+    assert editor.combinacao.currentText() == "QP1"
+    env = er.envoltoria_da_rpu(g, editor.pavimento, r, finalidade=None)
+    ref = el.da_envoltoria(r, editor.pavimento, er.envoltoria_da_rpu(g, editor.pavimento, r,
+                                                                      finalidade="quase permanente"), env)
+    ev = editor.elevacao.ev
+    assert (ev.n_adotado, ev.n_esforcos, [(p.tipo, p.s) for p in ev.pontos]) == (
+        ref.n_adotado, ref.n_esforcos, [(p.tipo, p.s) for p in ref.pontos])
+    assert ev.h == pytest.approx(0.10) and ev.n_adotado >= 1
+    assert editor.mensagens.item(0).text().startswith("*** Aviso: Número de cabos pré-dimensionados")
+    assert editor.elevacao.momentos() == pytest.approx(env.por_metro(nomes.index("QP1")))
+    linhas = editor.elevacao.linhas_do_painel()
+    assert linhas[0] == "Combinação: QP1" and f"Cabos      = {ev.n_adotado}" in linhas
+    editor.combinacao.setCurrentIndex(0)
+    assert editor.elevacao.momentos() == pytest.approx(env.por_metro(0))
+    editor.elevacao.grab()                                        # desenha sem erro
+    editor.modo_planta()
+    assert editor.pilha.currentWidget() is editor.area and editor.botoes["modo_planta"].isChecked()
+
+
+def test_detalhar_outra_rpu_pelo_clique_na_planta(editor, qtbot):
+    """«Detalhar outra RPU»: volta à planta e o clique numa RPU abre a elevação dela; sem RPU, fica na planta."""
+    assert not editor.modo_elevacao() and editor.pilha.currentWidget() is editor.area
+    assert "Não há RPU" in editor.rodape.text()
+    r = _rpu_no_meio(editor)
+    editor.detalhar_outra_rpu()
+    assert editor.pilha.currentWidget() is editor.area and "clique na RPU" in editor.rodape.text()
+    meio = r.pontos[0][0] + 1.0, r.pontos[0][1]
+    _clicar(qtbot, editor.area, *meio)
+    assert editor.pilha.currentWidget() is editor.elevacao and editor.rpu_elevacao is r

@@ -2481,6 +2481,10 @@ implementado no Estructo.
 - [x] LP.4b Hiperestático no ato (caso em t = 0, combinação ATOPRO com PP e γ 1,0/0,9, tensões do ato com γp·P0 e
   0,7·fckj/1,2·fctk,inf,j), forças de alívio (as forças nodais do hiperestático sem a curvatura livre: momento total),
   HIPER/ATOPRO/ALÍVIO na Geral e no modo Elevação [cálculo] (`lajes/hiperestatico.py`, D-1230)
+- [x] LP.4c Igualar ao TQS (confronto da LP.4b no EST-LAJE-PROT): P·e linear por barra no hiperestático e nas forças de
+  alívio (cortante nas barras, `EngastamentoBarra.momento_j`), alívio só nas flechas (e a flecha passa a levar o cabo),
+  ATOPRO com P0 = P∞/(1 − perda), 1,2·fct,m,j e extremos na largura, pé da elevação só com Mcab e Mf máx/mín, Mf de ELS
+  tracejado [cálculo + tela] (D-1231; fator 0,636 do TQS em cartão)
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]

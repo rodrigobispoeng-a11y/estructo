@@ -9,8 +9,8 @@ Oráculos independentes (conta à mão no próprio teste):
   apoio central (o −0,5·P·e de Lin & Burns). Cabo parabólico de flecha a em cada vão: carga para cima w = 8·P·a/L²;
   na contínua de 2 vãos o apoio central recebe w·L²/8 = P·a e o meio do vão, w·L²/8·(−1) + P·a/2 = −P·a/2;
 - ato da protensão (NBR 6118:2023, 17.2.4.3.2): força com γp = 1,1, compressão ≤ 0,7·fckj e tração ≤ 1,2 vez a
-  resistência à tração em j dias (fctk,inf,j = 0,7·0,3·fckj^(2/3), 8.2.5; hipótese conservadora D-1230, o TQS diz
-  «fctkj» e a norma fctm); ações do ato só o peso próprio, γf = 1,0; hiperestático no ato com os γ do TQS
+  resistência média à tração em j dias (fct,m,j = 0,3·fckj^(2/3), 8.2.5; a D-1230 usava fctk,inf, revista na D-1231
+  pelo confronto com o TQS, que dá +2,74 MPa com fckj 21); ações do ato só o peso próprio, γf = 1,0; hiperestático no ato com os γ do TQS
   (critérios: 1,0 desfavorável e 0,9 favorável).
 """
 from __future__ import annotations
@@ -100,7 +100,8 @@ def test_combinacoes_especiais():
 def test_limites_no_ato():
     lc, lt = el.limites_de_tensao(hp.FINALIDADE_ATO, 35.0, fckj=21.0, compressao_ato=0.7, tracao_ato=1.2)
     assert lc == pytest.approx(0.7 * 21.0)                                        # 14,7 MPa
-    assert lt == pytest.approx(1.2 * 0.7 * 0.3 * 21.0 ** (2.0 / 3.0), rel=1e-9)   # 1,2·1,598 = 1,918 MPa
+    # LP.4c (D-1231, revê a D-1230): 1,2·fct,m,j = 1,2·0,3·fckj^(2/3) (17.2.4.3.2 e 8.2.5), o +2,74 MPa do TQS
+    assert lt == pytest.approx(1.2 * 0.3 * 21.0 ** (2.0 / 3.0), rel=1e-9)
     assert el.limites_de_tensao(hp.FINALIDADE_HIPER, 35.0) == (None, None)
 
 
@@ -153,12 +154,10 @@ def test_ato_e_alivio_na_grelha(exemplo):
     for ident, campos in res.alteracoes:
         cmd.aplicar(ed, cmd.alterar(ed, ident, **campos))
     d = rpu.hiperestatico
-    # no ato: P(t = 0) = média da força depois do atrito e da acomodação (abaixo da do macaco; neste cabo curto de 3,5 m
-    # a acomodação de 10 mm leva ~43 %, mais que a perda estimada de 15 %: o editor avisa), m1 no ato proporcional
-    _env, ev0, c0 = dt.elevacao_completa(g, ed, pav, rpu, central, especiais=False)
-    pr = el.perdas_da_rpu(ev0, rpu, float(c0["mu"]), float(c0["k"]), float(c0["acomodacao"]), float(c0["ep"]))
-    assert d["p_ato"] == pytest.approx(sum(pr.p_t0) / len(pr.p_t0) / rpu.largura, rel=1e-4)
-    assert d["p_ato"] < d["n"] * el.forca_por_cabo(rpu)[0] / rpu.largura
+    # no ato: P0 = P∞/(1 − perda estimada), o «Pt=0» do TQS (LP.4c, D-1231: revê a média depois do atrito e da
+    # acomodação da D-1230); é a força do macaco por metro; m1 no ato proporcional
+    assert d["p_ato"] == pytest.approx(d["p"] / (1.0 - rpu.perda_estimada), rel=1e-4)
+    assert d["p_ato"] == pytest.approx(d["n"] * el.forca_por_cabo(rpu)[0] / rpu.largura, rel=1e-4)
     assert all(b == pytest.approx(a * d["p_ato"] / d["p"], abs=1e-3) for a, b in zip(d["m1"], d["m1_ato"]))
     g2 = vp.resolver_grelha(proj, ed, pav.id)
     for caso in (hp.CASO, hp.CASO_ATO, hp.CASO_ALIVIO):
@@ -169,18 +168,25 @@ def test_ato_e_alivio_na_grelha(exemplo):
     snap = g2.snapshot
     eng = {e.barra_id: e for e in snap.engastamentos if e.caso == hp.CASO}
     assert eng and {e.barra_id for e in snap.engastamentos if e.caso == hp.CASO_ATO} == set(eng)
-    # alívio = hiperestático + isostático em cada barra com o cabo, nas duas pontas; mesmos deslocamentos
+    # alívio = hiperestático + isostático em cada barra com o cabo; P·e LINEAR na barra (LP.4c, o ENGAST do TQS): a
+    # diferença vai de M1 no nó i a M1 no nó j; mesmos deslocamentos
     rh, ra = g2.resultados[hp.CASO], g2.resultados[hp.CASO_ALIVIO]
     barras = {b.id: b for b in snap.barras}
     import math
+    assert any(e.momento_j is not None for e in eng.values())
     for bid, e in list(eng.items())[:40]:
-        m1 = math.sqrt(sum(v * v for v in e.momento))             # |M1| da barra (o vetor é M1 × y local)
+        mi = math.sqrt(sum(v * v for v in e.momento))             # |M1| nas pontas (o vetor é M1 × y local)
+        mj = mi if e.momento_j is None else math.sqrt(sum(v * v for v in e.momento_j))
         difs = [float(cm.esforcos_na_estacao(snap, ra, est)[4]) - float(cm.esforcos_na_estacao(snap, rh, est)[4])
                 for est in cm.estacoes(snap, bid)]
-        assert all(abs(x) == pytest.approx(m1, rel=1e-6, abs=1e-6) for x in difs)   # My alívio − My hiper = −M1
-        assert max(difs) - min(difs) == pytest.approx(0.0, abs=1e-6)                 # constante ao longo da barra
+        assert abs(difs[0]) == pytest.approx(mi, rel=1e-6, abs=1e-6)               # My alívio − My hiper = −M1
+        assert abs(difs[-1]) == pytest.approx(mj, rel=1e-6, abs=1e-6)
         no = barras[bid].no_i
         assert ra.deslocamentos[no][2] == pytest.approx(rh.deslocamentos[no][2], rel=1e-6, abs=1e-9)
+    # o alívio são forças nodais autoequilibradas: forças verticais de desvio e momentos só onde P·e muda de barra
+    ali = [x for x in snap.cargas_nodais if x.caso == hp.CASO_ALIVIO]
+    assert any(abs(x.forca[2]) > 1e-6 for x in ali)
+    assert sum(x.forca[2] for x in ali) == pytest.approx(0.0, abs=1e-6)
     # combinações especiais pela grelha, com os γ do ato dos critérios
     esp = {c.nome: dict(c.parcelas) for c in hp.combinacoes_especiais(set(g2.resultados), 1.0, 0.9)}
     assert esp[hp.COMBINACAO_ATO] == {"PP": 1.0, hp.CASO_ATO: 1.0}

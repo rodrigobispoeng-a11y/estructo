@@ -649,3 +649,18 @@ def test_canto_de_pilar_sem_linha_chegando_nao_ganha_g11():
                  if v.origem[0].motivo == "apoio_laje_grelha")
     cantos = {(0.5, 0.5), (0.5, 1.5), (1.5, 0.5), (1.5, 1.5)}
     assert g11 and not cantos & set(g11)
+
+
+def test_canto_em_l_encostado_fora_do_pilar_sem_elo_entre_apoios_d1223():
+    """D-1223 (VI.10b, obra real): as duas vigas do canto em L terminam 1 cm fora da face do pilar (P1 deslocado para
+    (0,11; 0,11), canto a 1,4 cm da quina, dentro de b/2). Cada viga ganha o seu nó de apoio no canto (G7, ponta
+    encostada na face); o encontro em L no mesmo ponto não pode ligar esses dois nós apoiados por elo rígido (o solver
+    recusa: S2-ELO-APOIO). Cada viga vai ao seu apoio, como quando o encontro cai dentro do pilar."""
+    proj, ed, cob, _laje = _caso()
+    p1 = next(p for p in ed.pilares if p.nome == "P1")
+    p1.x, p1.y = 0.11, 0.11
+    s = _gerar(proj, ed, cob)
+    apoiados = {v.no for v in s.vinculos}
+    elos = [b for b in s.barras if b.tipo == "elo_rigido" and b.no_i in apoiados and b.no_j in apoiados]
+    assert elos == []
+    assert len([n for n in _no_em(s, 0.0, 0.0) if n.id in apoiados]) == 2

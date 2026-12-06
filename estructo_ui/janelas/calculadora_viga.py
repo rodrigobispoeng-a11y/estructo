@@ -24,6 +24,7 @@ from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
     aplicar_estilo, cartao)
+from estructo_ui.janelas.croqui_calculadora import CroquiSecaoViga
 from estructo_ui.tema import CORES
 
 CLASSES = (20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90)
@@ -149,7 +150,16 @@ class JanelaCalculadoraViga(QDialog):
         cd.setContentsMargins(0, 0, 0, 0)
         cd.setSpacing(10)
         cd.addLayout(kpis)
-        cd.addWidget(cartao(self.saida, "Memória de cálculo"), 1)
+        # AB.3 (06/12/2026): a seção dimensionada desenhada ao lado da memória, redesenhada a cada recálculo
+        self.croqui = CroquiSecaoViga()
+        meio = QSplitter()
+        meio.addWidget(cartao(self.croqui, "Seção"))
+        meio.addWidget(cartao(self.saida, "Memória de cálculo"))
+        meio.setStretchFactor(0, 1)
+        meio.setStretchFactor(1, 1)
+        meio.setSizes([420, 420])
+        meio.setHandleWidth(10)
+        cd.addWidget(meio, 1)
         divisor = QSplitter()
         divisor.addWidget(rolagem)
         divisor.addWidget(direita)
@@ -221,6 +231,9 @@ class JanelaCalculadoraViga(QDialog):
             except (fx.ErroEntrada, dt.ErroDetalhamento, ValueError) as e:
                 self.resultado, self.erro = None, str(e)
         self.saida.setHtml(self._html())
+        if hasattr(self, "croqui"):
+            self.croqui.aviso = self.erro or ""
+            self.croqui.definir(d, self.resultado)
         self._indicadores()
 
     def _indicadores(self) -> None:

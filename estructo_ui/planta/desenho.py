@@ -755,6 +755,14 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_viga")
             itens.append(linhas)
+        if f.tipo == "Viga" and f.arestas_ocultas:      # T.10f: face rente ao fundo da laje, tracejada (nível 201)
+            caminho = QPainterPath()
+            for a, b in f.arestas_ocultas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_viga_oculta")
+            itens.append(linhas)
         if f.tipo == "Muro" and f.arestas:              # P.6c2: projeção da base (e o pé do fuste trapezoidal)
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -923,12 +931,15 @@ class DesenhoPlantaMixin:
             itens.append(marca)
         marcas = (*f.apoios, *((t, q, 0.0) for t, q in f.marcas_apoio))
         for tipo, ponto, angulo in (marcas if self.parte_visivel("Viga", "apoio") else ()):
-            # J.15b, convenção do TQS (pedidos de 11/11/2026 01h45–01h52), símbolos menores: ponta livre = só o
-            # círculo; apoio em pilar = triângulo inscrito no círculo; apoio em viga = cruz inscrita, ao longo da viga
-            # que recebe; encontro sem definição de quem apoia em quem = "*" (sem círculo)
+            # J.15b, símbolos menores (pedidos de 11/11/2026 01h45–01h52). 05/12/2026 (thread «LAYOUT E INTERFACE»,
+            # «símbolo de apoio de vigas deve ser como no TQS»): a legenda do Modelador Estrutural do TQS (TQS Docs,
+            # Modelador Estrutural › Vigas, «Representação dos dados das vigas no Modelador»): ponta livre ou
+            # cruzamento simples = círculo; apoio em pilar = círculo com triângulo (hachura sólida, pedido das 22h50), vértice no centro e base
+            # abaixo do círculo; recebe viga = retângulo cheio mais comprido que o círculo, ao longo da viga que
+            # recebe a carga; cruzamento indefinido = "*" sem círculo (o X do TQS não: Rodrigo manteve o asterisco)
             r = RAIO_APOIO
             simbolo = QPainterPath()
-            if tipo != "indefinido":
+            if tipo != "indefinido":                    # encontro indefinido: só o "*", sem círculo (Rodrigo 22h51)
                 simbolo.addEllipse(QPointF(0, 0), r, r)
             marca = QGraphicsPathItem(simbolo)
             marca.setPen(QPen(QColor(cores["apoio_circulo"]), 0.8))
@@ -938,17 +949,14 @@ class DesenhoPlantaMixin:
             marca.setData(1, "apoio")
             marca.setData(2, tipo)
             dentro = QPainterPath()
+            hachurado = tipo in ("pilar", "viga")
             if tipo == "pilar":
-                c = r * math.cos(math.radians(30))
-                dentro.moveTo(0, -r)
-                dentro.lineTo(c, r / 2)
-                dentro.lineTo(-c, r / 2)
+                dentro.moveTo(0, 0)
+                dentro.lineTo(0.6 * r, 1.15 * r)
+                dentro.lineTo(-0.6 * r, 1.15 * r)
                 dentro.closeSubpath()
             elif tipo == "viga":
-                dentro.moveTo(-r, 0)
-                dentro.lineTo(r, 0)
-                dentro.moveTo(0, -r)
-                dentro.lineTo(0, r)
+                dentro.addRect(QRectF(-1.3 * r, -0.5 * r, 2.6 * r, r))
             elif tipo == "indefinido":
                 for k in range(3):
                     a = math.radians(90 + 60 * k)
@@ -956,11 +964,9 @@ class DesenhoPlantaMixin:
                     dentro.lineTo(-r * math.cos(a), r * math.sin(a))
             if not dentro.isEmpty():
                 cheio = QGraphicsPathItem(dentro, marca)
-                if tipo == "pilar":
-                    cheio.setPen(Qt.PenStyle.NoPen)
+                cheio.setPen(QPen(QColor(cores["apoio"]), 0.6 if hachurado else 0.9))
+                if hachurado:                           # preenchimento sólido (Rodrigo 05/12/2026 22h50 Cuiabá)
                     cheio.setBrush(QColor(cores["apoio"]))
-                else:
-                    cheio.setPen(QPen(QColor(cores["apoio"]), 0.9))
                 if tipo == "viga":
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
@@ -1327,6 +1333,15 @@ class DesenhoPlantaMixin:
                     continue
                 if filho.data(1) == "linhas_viga":          # PLA-49: as linhas da viga, com a caneta do contorno
                     filho.setPen(caneta)
+                    continue
+                if filho.data(1) == "linhas_viga_oculta":   # T.10f: a face oculta, tracejada (parte própria)
+                    oculta = self.caneta_parte("Viga", "oculta")
+                    if not selecionado and self.estado_plotagem == "formas" and not self.parte_visivel("Viga", "oculta"):
+                        oculta = QPen(Qt.PenStyle.NoPen)
+                    if selecionado:
+                        oculta = QPen(cor, 2.6, Qt.PenStyle.DashLine)
+                        oculta.setCosmetic(True)
+                    filho.setPen(oculta)
                     continue
                 if filho.data(1) == "linhas_muro":          # P.6c2: a base com a caneta da parte (tracejada)
                     filho.setPen(caneta if selecionado else self.caneta_parte("Muro", "base"))

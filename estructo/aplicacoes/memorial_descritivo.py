@@ -154,7 +154,8 @@ def _cargas_por_pavimento(edificio) -> list[list[str]]:
     for p in sorted(edificio.pavimentos, key=lambda p: p.cota, reverse=True):
         fontes = ([(c, "pressao") for x in (*p.lajes, *p.escadas) for c in x.cargas]
                   + [(c, "forca_por_comprimento") for x in p.lajes for c in x.cargas_lineares]
-                  + [(c, "forca_por_comprimento") for x in p.vigas for c in x.cargas])
+                  + [(c, "pressao" if getattr(c, "por_area", False) else "forca_por_comprimento")
+                     for x in p.vigas for c in x.cargas])       # D-1017: carga por área na viga em tf/m²
         for c, g in fontes:
             chave = (p.nome, caso_da_carga(edificio, c).nome, c.descricao or me.NAO_INFORMADO,
                      formatar_grandeza(c.valor, g, 2), unidade_de_apresentacao(g))

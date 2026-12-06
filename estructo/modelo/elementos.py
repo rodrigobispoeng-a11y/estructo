@@ -15,7 +15,6 @@ planta em que morre. A viga pertence à planta (pavimento), como no TQS.
 from __future__ import annotations
 
 import math
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,7 +24,8 @@ from estructo.modelo.niveis import NivelVinculado
 
 
 def _novo_id() -> str:
-    return str(uuid.uuid4())
+    from estructo.modelo.ids import novo_id
+    return novo_id()
 
 
 FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Em T", "Circular", "Poligonal", "Perfil")
@@ -101,6 +101,25 @@ class CargaAplicada:
     # fatia 3 (D-468): só na laje, o polígono carregado (m, coordenadas da planta, como o contorno); a carga por área
     # vale só dentro dele. None = a laje inteira
     regiao: list[tuple[float, float]] | None = None
+    # T.10 (Eng. Rodrigo, 05/12/2026: «em vigas faixa, a largura é considerável então deve ser possível distribuir uma
+    # carga por m² sobre ela, como se fosse uma laje»; D-1017): só na viga, `valor` em kN/m² sobre a largura em planta;
+    # a carga linear é valor × b (`carga_linear_da_viga`)
+    por_area: bool = False
+
+
+def largura_de_carga_da_viga(viga) -> float:
+    """m: a largura em planta que recebe a carga por área da viga (D-1017). Com seção por trecho (D-411), a maior das
+    larguras, hipótese conservadora (a carga por área vale na viga inteira ou no trecho dela)."""
+    larguras = [float(viga.b)] + [float(t["b"]) for t in (getattr(viga, "secoes_trecho", None) or [])
+                                  if isinstance(t, dict) and "b" in t]
+    return max(larguras)
+
+
+def carga_linear_da_viga(carga, viga) -> float:
+    """kN/m da carga lançada na viga: o valor (linear) ou valor × largura (carga por área, D-1017)."""
+    if getattr(carga, "por_area", False):
+        return float(carga.valor) * largura_de_carga_da_viga(viga)
+    return float(carga.valor)
 
 
 @dataclass
@@ -2075,6 +2094,8 @@ def problemas_das_secoes_trecho(viga: Viga, base: str, nome: str) -> list:
             p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com largura ou altura inválida."))
         if "dfs" in t and not _finito(t.get("dfs")):
             p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com desnível do topo inválido."))
+        if "exc" in t and not _finito(t.get("exc")):
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com excentricidade inválida."))
     if getattr(viga, "dfs_fim", None) is not None and tem_desnivel_por_trecho(viga):
         p.append(Problema(ERRO, f"{base}.secoes_trecho", f"{nome}: viga inclinada (DFS no fim) com desnível por "
                           "trecho; use um dos dois (D-798)."))
@@ -2088,6 +2109,16 @@ def _dfs_dos_trechos(viga) -> dict[int, float]:
         if isinstance(t, dict) and "trecho" in t and "dfs" in t and _finito(t["dfs"]):
             saida[t["trecho"]] = float(t["dfs"])
     return saida
+
+
+def excentricidade_do_trecho(viga, i: int) -> float:
+    """T.10f: deslocamento lateral (m, positivo à esquerda do sentido, como `Viga.excentricidade`) do trecho i: o da
+    viga mais o "exc" da entrada do trecho em `secoes_trecho` (o «EXC» do trecho no TQS, V36 da Yara)."""
+    extra = 0.0
+    for t in getattr(viga, "secoes_trecho", None) or []:
+        if isinstance(t, dict) and t.get("trecho") == i and _finito(t.get("exc", 0.0)):
+            extra = float(t.get("exc", 0.0))
+    return float(getattr(viga, "excentricidade", 0.0) or 0.0) + extra
 
 
 def dfs_do_trecho(viga, i: int) -> float:

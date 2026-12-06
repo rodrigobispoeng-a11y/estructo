@@ -1,11 +1,11 @@
 """Configurações do programa (D.1): unidades, idioma, tema, atalhos, pastas e recuperação."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import QEvent, QKeyCombination, QObject, Qt
+from PySide6.QtGui import QKeyEvent, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from estructo.unidades import GRANDEZAS, PERFIS, unidade_de_apresentacao
@@ -30,6 +30,53 @@ COLUNAS_ATALHOS = ("Comando", "Aba", "Atalho", "Padrão")
 
 def _normalizar(texto: str) -> str:
     return QKeySequence(texto).toString() if texto.strip() else ""
+
+
+# Atalho gravado ao apertar a combinação na célula (pedido do Eng. Rodrigo, 05/12/2026, thread «LAYOUT E INTERFACE»).
+# Teclas que sozinhas navegam na tabela ou fecham a janela; com Ctrl, Alt ou Shift viram atalho.
+_NAVEGACAO = {Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Tab, Qt.Key.Key_Backtab,
+              Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_Escape,
+              Qt.Key.Key_Return, Qt.Key.Key_Enter}
+_SO_MODIFICADOR = {Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_AltGr,
+                   Qt.Key.Key_CapsLock, Qt.Key.Key_NumLock, Qt.Key.Key_unknown}
+_MODIFICADORES = (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+                  | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
+
+
+def sequencia_da_tecla(evento: QKeyEvent) -> str | None:
+    """Texto do atalho apertado ("Ctrl+K"); "" para apagar (Delete ou Backspace sozinhos); None: não é atalho."""
+    tecla = Qt.Key(evento.key())
+    mods = evento.modifiers() & _MODIFICADORES
+    if tecla in _SO_MODIFICADOR:
+        return None
+    if mods == Qt.KeyboardModifier.NoModifier:
+        if tecla in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            return ""
+        if tecla in _NAVEGACAO:
+            return None
+    if tecla == Qt.Key.Key_Backtab:                  # Shift+Tab chega como Backtab
+        tecla = Qt.Key.Key_Tab
+    return QKeySequence(QKeyCombination(mods, tecla)).toString()
+
+
+class _CapturaAtalho(QObject):
+    """Na coluna Atalho, a tecla apertada vira o atalho do comando, sem digitar o texto."""
+
+    def __init__(self, janela: "JanelaConfiguracoes") -> None:
+        super().__init__(janela)
+        self.janela = janela
+
+    def eventFilter(self, alvo, evento) -> bool:  # noqa: N802 (Qt)
+        if evento.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            tabela = self.janela.tabela_atalhos
+            if tabela.currentColumn() == 2 and tabela.currentRow() >= 0:
+                seq = sequencia_da_tecla(evento)
+                if seq is not None:
+                    evento.accept()                      # nenhum atalho da janela principal dispara no meio
+                    if evento.type() == QEvent.Type.KeyPress:
+                        self.janela.gravar_atalho(tabela.currentRow(), seq)
+                    return True
+        return False
 
 
 class JanelaConfiguracoes(QDialog):
@@ -187,10 +234,19 @@ class JanelaConfiguracoes(QDialog):
         for r, c in enumerate(self.comandos):
             for k, texto in enumerate((c.rotulo, c.aba or "—", self.atalhos_originais[c.id], c.atalho_padrao)):
                 item = QTableWidgetItem(texto)
-                if k != 2:
-                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)   # o atalho entra pela tecla apertada
+                if k == 2:
+                    item.setToolTip("Aperte a combinação de teclas; Delete ou Backspace apaga o atalho")
                 self.tabela_atalhos.setItem(r, k, item)
         self.tabela_atalhos.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._captura = _CapturaAtalho(self)
+        self.tabela_atalhos.installEventFilter(self._captura)
+        dica = QLabel("Clique na célula «Atalho» do comando e aperte a combinação de teclas: ela é gravada na hora. "
+                      "Delete ou Backspace apaga o atalho.")
+        dica.setObjectName("dicaAtalhos")
+        dica.setWordWrap(True)
+        pintar(dica, lambda: f"color:{CORES.texto_secundario};")
+        caixa.addWidget(dica)
         caixa.addWidget(self.tabela_atalhos)
         botoes = QHBoxLayout()
         self.botao_padrao_atalhos = QPushButton("Restaurar atalhos padrão")
@@ -280,6 +336,37 @@ class JanelaConfiguracoes(QDialog):
             self.registro.definir_atalho(id_comando, "")
         for id_comando, seq in alterados.items():
             self.registro.definir_atalho(id_comando, seq)
+
+    def gravar_atalho(self, linha: int, seq: str) -> bool:
+        """Grava o atalho apertado na linha do comando. Se outro comando já usa a mesma combinação, avisa e pergunta:
+        deixar o outro em branco (e gravar aqui) ou cancelar (nada muda)."""
+        seq = _normalizar(seq)
+        celula = self.tabela_atalhos.item(linha, 2)
+        if celula.text() == seq:
+            return True
+        outros = [r for r, _c in enumerate(self.comandos)
+                  if seq and r != linha and _normalizar(self.tabela_atalhos.item(r, 2).text()) == seq]
+        if outros:
+            if not self.perguntar_conflito(seq, linha, outros):
+                return False
+            for r in outros:
+                self.tabela_atalhos.item(r, 2).setText("")
+        celula.setText(seq)
+        return True
+
+    def perguntar_conflito(self, seq: str, linha: int, outros: list[int]) -> bool:
+        """True: deixar em branco o atalho dos outros comandos; False: cancelar."""
+        def nome(r: int) -> str:
+            c = self.comandos[r]
+            return f"«{c.rotulo}» ({c.aba})" if c.aba else f"«{c.rotulo}»"
+        caixa = QMessageBox(QMessageBox.Icon.Warning, "Atalho em uso",
+                            f"{seq} já é o atalho de {' e '.join(nome(r) for r in outros)}.\n\n"
+                            f"Deixar esse atalho em branco e usar {seq} em {nome(linha)}?", parent=self)
+        branco = caixa.addButton("Deixar em branco", QMessageBox.ButtonRole.AcceptRole)
+        caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caixa.setDefaultButton(branco)
+        caixa.exec()
+        return caixa.clickedButton() is branco
 
     def restaurar_atalhos_padrao(self) -> None:
         for r, c in enumerate(self.comandos):

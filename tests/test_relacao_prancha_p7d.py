@@ -102,3 +102,32 @@ def test_desenho_no_canto_da_prancha_de_armadura_e_a_esquerda_das_notas_nas_outr
 def test_folha_sem_ferro():
     projeto, ed, folha, hist = _projeto()
     assert rp.relacao(ed, folha.id) == [] and rp.resumo(ed, folha.id) is None and rp.desenho(ed, folha) is None
+
+
+def test_tabela_dupla_sem_cobrir_as_notas(monkeypatch):
+    """Tabela dupla (Eng. Rodrigo, 05/12/2026: «apague o campo de observações nesse caso, ou gere uma tabela dupla»,
+    com o exemplo P1…P20). Oráculo à mão, A1 da prancha de armadura: topo 579, OBSERVAÇÕES até 271 → piso 271 + 5 = 276;
+    30 elementos de 3 posições (4,38 + 3 × 3,5 = 14,88 mm cada; cabeçalho 13,12); resumo de 2 bitolas de um aço:
+    4,38 + 8,75 + 2 × 3,5 + 4,38 = 24,51, com a separação 34,51 → coluna de até 579 − 276 − 34,51 = 268,49 mm →
+    (268,49 − 13,12) / 14,88 = 17,2 → 17 elementos na 1ª coluna e 13 na 2ª; duas colunas de 110 encostadas: esquerda em
+    826 − 220 = 606; o resumo centrado (606 + 55 = 661 a 771) com o topo em 579 − (13,12 + 17 × 14,88 + 10) = 302,92 e
+    o fundo em 278,41, acima das observações."""
+    ed, folha = _montar()
+    um = rp.relacao(ed, folha.id)[1]                       # SAPATA S1: 2 posições; mais uma linha igual → 3
+    linhas = list(um.linhas) + [um.linhas[0]]
+    import dataclasses
+    blocos = [dataclasses.replace(um, titulo=f"SAPATA S{k}", linhas=linhas) for k in range(1, 31)]
+    monkeypatch.setattr(rp, "relacao", lambda *a, **k: blocos)
+    d = rp.desenho(ed, folha)
+    c = rp.caixa(d)
+    papel = fl.papel_da_folha(folha)
+    assert papel.reservas["notas"][3] == pytest.approx(271.0)
+    assert c[0] == pytest.approx(606.0) and c[2] == pytest.approx(826.0) and c[3] == pytest.approx(579.0)
+    assert c[1] > papel.reservas["notas"][3]
+    textos = {t.texto: t for t in d.textos}
+    assert [t.texto for t in d.textos].count("COMPRIMENTO") == 2
+    assert textos["SAPATA S17"].pontos[0][0] < 716.0 < textos["SAPATA S18"].pontos[0][0]
+    resumo = [l for l in d.linhas if any(abs(q[1] - 302.92) < 0.02 for q in l.pontos)]
+    xs = [q[0] for l in resumo for q in l.pontos]
+    assert min(xs) == pytest.approx(661.0) and max(xs) == pytest.approx(771.0)
+    assert c[1] == pytest.approx(278.41, abs=0.02)

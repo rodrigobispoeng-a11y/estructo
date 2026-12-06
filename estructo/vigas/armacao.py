@@ -47,6 +47,8 @@ entra fora dele; no corte, um arranjo com todas as barras da face. Ainda não: d
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import dataclasses
 import math
 from dataclasses import dataclass, field
@@ -254,6 +256,9 @@ def _pode_abrir(res: ResultadoViga, trecho, s0: float, s1: float, indice: int, a
         return False
     if getattr(trecho, "acao_local", None) is not None:                                   # FR.3a (D-1163)
         avisos.append(f"Vão {indice}: estribos fechados ({trecho.acao_local.tipo.lower()} na borda, D-1163).")
+        return False
+    if getattr(trecho, "desnivel", None) is not None:                                     # FR.4c2 (D-1167)
+        avisos.append(f"Vão {indice}: estribos fechados (negativo da laje na viga de desnível, D-1167).")
         return False
     env = res.envoltoria
     m_neg = extremo(env.x, env.m_min, s0, s1, maior=False)[1]
@@ -1573,6 +1578,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         com_torcao = tr.torcao is not None and tr.tsd >= par.tsd_ruido
         # FR.3a (procedimento França 9074, D-1163): ação local na borda pede o estribo fechado, como a torção
         com_torcao = com_torcao or getattr(tr, "acao_local", None) is not None
+        # FR.4c2 (procedimento França 9504, D-1167): o ramo que leva o negativo da laje de desnível, idem
+        com_torcao = com_torcao or getattr(tr, "desnivel", None) is not None
         fechado = not aberto and (escolha == "Fechado" or (escolha != "Normal" and par.estribo_fechado_torcao
                                                             and com_torcao))
         if est.ramos == 6:                # D-406: 1 externo (toda a largura) + 2 internos iguais entrelaçados
@@ -2071,7 +2078,12 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
     saida = []
     # mudança de seção no meio do vão (exemplo V40 do escritório, 18/11/2026): um corte no meio de cada trecho do vão
     pontos = []
-    for sf in sorted(res.flexao, key=lambda f: f.s):
+    secoes_calculo = sorted(res.flexao, key=lambda f: f.s)
+    if not secoes_calculo:
+        # T.10b (Eng. Rodrigo, 05/12/2026: «por que as vigas ficaram sem os cortes?»): viga do TQS sem esforços (grelha
+        # que não resolve) não tem seção de cálculo; o corte fica no meio de cada vão, como o do vão no V.5
+        secoes_calculo = [SimpleNamespace(rotulo=f"Vão {v.indice}", s=0.5 * (v.s0 + v.s1)) for v in ent.vaos]
+    for sf in secoes_calculo:
         v = None if sf.rotulo.startswith("Apoio") else next(
             (v for v in ent.vaos if v.s0 - 1e-6 <= sf.s <= v.s1 + 1e-6), None)
         subs = ent.subtrechos(v) if (v is not None and ent.secoes) else []

@@ -49,14 +49,17 @@ class JanelaCargasElemento(QDialog):
         self.grandeza = GRANDEZA[tipo]
         self.perfil = perfil
         self.unidade = unidade_de_apresentacao(self.grandeza, perfil)
+        # D-1017: na viga, a linha pode ser por área (kN/m² sobre a largura da viga, viga faixa)
+        self.unidade_area = unidade_de_apresentacao("pressao", perfil) if tipo == "Viga" else None
         self.biblioteca = biblioteca
         self.pasta = pasta
         self._origens: list[dict | None] = []
         self._trechos: list = []                          # D-467: trecho da carga na viga (None = inteira)
-        self._exibidos: list[tuple[str, float]] = []      # (texto mostrado, valor interno): sem edição, vale o exato
+        self._exibidos: list[tuple[str, float, bool]] = []      # (texto mostrado, valor interno, por área): sem edição, vale o exato
         coluna = QVBoxLayout(self)
         onde = ("Carga por área na laje (contorno até o eixo das vigas, menos furos e aberturas)" if tipo == "Laje"
-                else "Carga linear ao longo do eixo da viga")
+                else "Carga linear ao longo do eixo da viga, ou por área sobre a largura dela (escolha a unidade na "
+                "linha; a carga por área vale valor × b, para a viga faixa)")
         explica = QLabel(f"{onde}. O peso próprio sai da geometria e não entra aqui.")
         explica.setWordWrap(True)
         coluna.addWidget(explica)
@@ -264,7 +267,7 @@ class JanelaCargasElemento(QDialog):
             m, _v, tp, pe = self._exibidos_lineares[r]
             self._exibidos_lineares[r] = (t.item(r, 1).text(), q, tp, pe)
         else:
-            self._exibidos[r] = (t.item(r, 1).text(), q)
+            self._exibidos[r] = (t.item(r, 1).text(), q, False)
         self._conferir()
         return True
 
@@ -299,9 +302,10 @@ class JanelaCargasElemento(QDialog):
         natureza.setEnabled(not travada)
         natureza.currentTextChanged.connect(lambda *_: self._conferir())
         self.tabela.setCellWidget(r, 0, natureza)
-        valor = QTableWidgetItem(formatar_numero(de_interna(carga.valor, self.grandeza, self.unidade), 3))
+        area = bool(getattr(carga, "por_area", False)) and self.unidade_area is not None
+        valor = QTableWidgetItem(formatar_numero(de_interna(carga.valor, *self._grandeza_da_linha(area)), 3))
         valor.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        unidade = QTableWidgetItem(self.unidade)
+        unidade = QTableWidgetItem(self.unidade_area if area else self.unidade)
         unidade.setFlags(unidade.flags() & ~Qt.ItemFlag.ItemIsEditable)
         descricao = QTableWidgetItem(som.descricao_da_carga(carga) if travada else carga.descricao)
         if travada:
@@ -311,6 +315,14 @@ class JanelaCargasElemento(QDialog):
                 item.setToolTip(dica)
         for k, item in ((1, valor), (2, unidade), (3, descricao)):
             self.tabela.setItem(r, k, item)
+        if self.unidade_area is not None:          # D-1017: kN/m ou kN/m² (por área sobre a largura da viga)
+            combo = QComboBox()
+            combo.addItems([self.unidade, self.unidade_area])
+            combo.setCurrentIndex(1 if area else 0)
+            combo.setEnabled(not travada)
+            combo.setToolTip("Linear ao longo do eixo, ou por área sobre a largura da viga (valor × b)")
+            combo.currentIndexChanged.connect(lambda *_: self._conferir())
+            self.tabela.setCellWidget(r, 2, combo)
         self.tabela.setCellWidget(r, 4, self._combo_caso(natureza, carga.caso, travada))
         t = getattr(carga, "trecho", None)
         if t is not None:
@@ -318,16 +330,26 @@ class JanelaCargasElemento(QDialog):
                                  "(lançado na planta)")
         self._trechos.append(t)
         self._origens.append(carga.origem)
-        self._exibidos.append((valor.text(), carga.valor))
+        self._exibidos.append((valor.text(), carga.valor, area))
         self.tabela.blockSignals(False)
 
-    def adicionar(self, natureza: str = "Permanente", valor: float = 0.0, descricao: str = "") -> None:
-        self._linha(el.CargaAplicada(natureza, valor, descricao))
+    def _grandeza_da_linha(self, area: bool) -> tuple[str, str]:
+        return ("pressao", self.unidade_area) if area else (self.grandeza, self.unidade)
+
+    def por_area(self, r: int) -> bool:
+        """D-1017: a linha r da viga está por área (kN/m² sobre a largura)."""
+        combo = self.tabela.cellWidget(r, 2) if self.unidade_area is not None else None
+        return isinstance(combo, QComboBox) and combo.currentIndex() == 1
+
+    def adicionar(self, natureza: str = "Permanente", valor: float = 0.0, descricao: str = "",
+                  por_area: bool = False) -> None:
+        self._linha(el.CargaAplicada(natureza, valor, descricao, por_area=por_area))
         self.tabela.selectRow(self.tabela.rowCount() - 1)
         self._conferir()
 
     def adicionar_da_biblioteca(self, item, arquivo: str) -> bool:
-        if item.grandeza != self.grandeza:
+        area = self.unidade_area is not None and item.grandeza == "pressao"     # D-1017: por área na viga
+        if item.grandeza != self.grandeza and not area:
             recebe = "a laje recebe carga por área" if self.tipo == "Laje" else "a viga recebe carga linear"
             QMessageBox.warning(self, "Carga da biblioteca", f"{item.descricao}: é carga {item.aplicacao.lower()}; "
                                 f"{recebe}.")
@@ -337,6 +359,9 @@ class JanelaCargasElemento(QDialog):
         except ValueError as erro:
             QMessageBox.warning(self, "Carga da biblioteca", str(erro))
             return False
+        if area:
+            from dataclasses import replace
+            carga = replace(carga, por_area=True)
         self._linha(carga)
         self._conferir()
         return True
@@ -365,10 +390,12 @@ class JanelaCargasElemento(QDialog):
         for r in range(self.tabela.rowCount()):
             natureza = self.tabela.cellWidget(r, 0).currentText()
             texto = self.tabela.item(r, 1).text()
-            mostrado, exato = self._exibidos[r]
+            mostrado, exato, area_antes = self._exibidos[r]
+            area = self.por_area(r)
             try:
                 # o texto arredonda na unidade do perfil: sem edição, a carga guarda o valor exato que tinha
-                valor = exato if texto == mostrado else para_interna(ler_numero(texto), self.grandeza, self.unidade)
+                valor = (exato if texto == mostrado and area == area_antes
+                         else para_interna(ler_numero(texto), *self._grandeza_da_linha(area)))
             except ValueError as erro:
                 raise ValueError(f"linha {r + 1}: {erro}") from None
             origem = self._origens[r]
@@ -376,7 +403,8 @@ class JanelaCargasElemento(QDialog):
             if origem is not None:
                 descricao = origem.get("descricao", descricao)
             saida.append(el.CargaAplicada(natureza, valor, descricao, origem,
-                                          self.tabela.cellWidget(r, 4).currentData() or "", self._trechos[r]))
+                                          self.tabela.cellWidget(r, 4).currentData() or "", self._trechos[r],
+                                          por_area=area))
         return saida
 
     def _conferir(self) -> None:

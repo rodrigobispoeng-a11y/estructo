@@ -4,6 +4,7 @@ import math
 import pytest
 
 from estructo.modelo import Obra, Projeto, validar
+from estructo.modelo import elementos as el
 from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
 from estructo.tqs.ldf import ler_ldf
 
@@ -303,6 +304,24 @@ def test_pilar_poligonal_na_posicao_exata():
     assert [c for p in absolutos for c in p] == pytest.approx([c for p in esperado for c in p])
 
 
+def test_pilar_poligonal_com_lance_retangular_fica_todo_em_poligono():
+    """T.10 (Rangel P18, achado da VI.10: o lance retangular de um pilar poligonal saía sem polígono, K2-SECAO). PL em
+    L nas plantas N0 e N1 e retangular 20 × 40 (BASE 0,0, ângulo 0, nó 1 em (0, 0)) na N2. Oráculo à mão: o pilar fica
+    poligonal; o lance que chega a N1 tem o L e o que chega a N2 o retângulo (0, 0) (0,2, 0) (0,2, 0,4) (0, 0,4), em
+    coordenadas da planta."""
+    poli = "  PL G 0.0,0.0; 40.0,0.0; 40.0,20.0; 20.0,20.0; 20.0,40.0; 0.0,40.0; BASE 0.0,0.0\n"
+    ret = "  PL R 20.0/40.0 BASE 0.0,0.0\n"
+    e, avisos = edificio_de_ldf("T", _plantas(_ldf("  PL 1 NAS\n", poli), _ldf("  PL 1 CON\n", poli),
+                                              _ldf("  PL 1 MOR\n", ret)), 25.0)
+    (pl,) = e.pilares
+    assert pl.forma == "Poligonal" and all(lc.poligono for lc in pl.lances)
+    absolutos = [(pl.x + u, pl.y + v) for u, v in pl.lances[-1].poligono]
+    esperado = [(0.0, 0.0), (0.2, 0.0), (0.2, 0.4), (0.0, 0.4)]
+    assert [c for p in absolutos for c in p] == pytest.approx([c for p in esperado for c in p])
+    assert len(pl.lances[0].poligono) == 6
+    assert any("PL: formas diferentes entre os lances" in a for a in avisos)
+
+
 def test_dip_que_cobre_um_pedaco_e_primeiro_trecho_curto():
     """VX: 5 → 1 (4 mm, descartado) → 3 → 2, seções 15/40 (trecho curto), 15/40, 12/30: viga VX 1 → 3 → 2 com o
     trecho 1 (3 → 2) em 12/30. DIP 1 → 3 cobre só o trecho 0: carga em trecho de 0 a 2,00 m (D-467)."""
@@ -468,3 +487,93 @@ FIM
 """
     (vx,) = ler_ldf(texto, FATOR).vigas
     assert [(a.tipo, a.ref) for a in vx.nos] == [("N", ""), ("P", "PA"), ("N", "")]
+
+
+TOPO_DESNIVEL = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 500.0, 0.0
+ 3 500.0, 400.0
+ 4 0.0, 400.0
+  VD1 EIXO 1PA 2PB
+  VD2 EIXO 1PA 4N
+  VD3 EIXO 2PB 3N
+  PA 1 MOR
+  PB 2 MOR
+FIM
+DIMENSOES
+  VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00
+  VD2 S1 15.0/40.0 DFS 30.0 TOR 100.00
+  VD3 S1 15.0/40.0 DFS -20.0 TOR 100.00
+  PA R 20.000/20.000 BASE 10.000000,10.000000
+  PB R 20.000/20.000 BASE 10.000000,10.000000
+FIM
+"""
+
+
+def test_topo_do_pilar_acompanha_o_desnivel_das_vigas():
+    """T.10h (Eng. Rodrigo, 05/12/2026, Ronaldo): o pilar termina no topo mais alto das vigas que chegam nele.
+    PA morre no Topo com VD1 (DFS 50) e VD2 (DFS 30), as duas rebaixadas: topo no da VD2, 0,30 abaixo da planta
+    (`desnivel_topo` = 0,30). PB com VD1 (DFS 50) e VD3 (DFS −20, acima da planta): topo no da VD3, −0,20."""
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(TOPO_DESNIVEL, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    topo = {p.nome: p.desnivel_topo for p in e.pilares}
+    assert topo == {"PA": pytest.approx(0.30), "PB": pytest.approx(-0.20)}
+    assert any("Topo PA: topo do pilar" in a and "-30 cm" in a for a in avisos)
+    assert any("Topo PB: topo do pilar" in a and "+20 cm" in a for a in avisos)
+
+
+def test_topo_do_pilar_sem_desnivel_fica_na_planta(importado):
+    """Contraprova: no Topo do LDF de teste a VT1 (sem DFS) chega no PA e no PB → topo na planta."""
+    e, avisos = importado
+    assert [p.desnivel_topo for p in e.pilares] == [0.0, 0.0]
+    assert not any("(T.10h)" in a for a in avisos)
+
+
+def test_viga_faixa_do_tqs_marcada():
+    """T.10 (D-1017): «FAI» no DIMENSOES (V901 100/30 «FAI FLE 0.50» do Ronaldo) marca a viga faixa; sem FAI, não."""
+    texto = TOPO_DESNIVEL.replace("VD1 S1 15.0/40.0 DFS 50.0 TOR 100.00", "VD1 S1 100.0/30.0 FAI FLE 0.50")
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, _avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    vigas = {v.nome: v for p in e.pavimentos for v in p.vigas}
+    assert vigas["VD1"].viga_faixa and vigas["VD1"].b == pytest.approx(1.0)
+    assert not vigas["VD2"].viga_faixa
+
+
+def test_viga_faixa_recebe_a_carga_das_lajes_vizinhas():
+    """T.10k (D-1017, escolha do Eng. Rodrigo 05/12/2026: «Aplicar, com aviso»): VT3 (x = 2,50 m, entre LT1 e LT2) como
+    faixa 100/30. Oráculo à mão (ADI do LDF de teste, tf/m²): LT1 permanente 0,10 e variável 0,30; LT2 0,10 e 0,15.
+    Meia largura de cada lado: cargas por área de valor/2 → permanente 0,05 + 0,05, variável 0,15 + 0,075; linear na
+    faixa (× b = 1,00): permanente 0,10 tf/m, variável 0,225 tf/m."""
+    texto = TOPO.replace("VT3 S1 15.0/45.0 S2 15.0/45.0 TOR 100.00", "VT3 S1 100.0/30.0 S2 100.0/30.0 FAI FLE 0.50")
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    vt3 = next(v for v in _pav(e, "Topo").vigas if v.nome == "VT3")
+    faixa = [c for c in vt3.cargas if c.por_area]
+    assert {(c.natureza, c.origem["faixa_da_laje"], round(c.valor / FATOR, 6)) for c in faixa} == {
+        ("Permanente", "LT1", 0.05), ("Permanente", "LT2", 0.05), ("Variável", "LT1", 0.15),
+        ("Variável", "LT2", 0.075)}
+    perm = sum(el.carga_linear_da_viga(c, vt3) for c in faixa if c.natureza == "Permanente")
+    assert perm / FATOR == pytest.approx(0.10)
+    assert all(c.trecho is None for c in faixa)
+    assert any("Topo VT3: viga faixa com a carga das lajes LT1, LT2" in a for a in avisos)
+
+
+def test_buraco_do_ldf_vira_furo_na_laje():
+    """T.10f (Yara 02-COBERTURA: «BURACO 1822.66,1422.36; 1782.66,1422.36; …; NVD 206», furo de 40 × 40 com o X na
+    camada BURACO da FOR0004 e as cotas «40»): vira abertura «Furo em laje» na laje que contém o centro dele; o furo
+    fora das lajes fica de fora com aviso. Oráculo: o quadrado de 20 × 40 cm em x 100–120, y 50–90 → centro (1,10;
+    0,70) m, dentro da LT1 (x 0–2,5); o de x 600 está fora do edifício."""
+    texto = TOPO.replace("CAPITEL", "BURACO  120.0,90.0; 100.0,90.0; -\n   100.0,50.0; 120.0,50.0; -\n"
+                         "   120.0,90.0;  NVD 206\nBURACO  620.0,90.0; 600.0,90.0; 600.0,50.0; 620.0,90.0;  NVD 206\n"
+                         "CAPITEL", 1)
+    e, avisos = edificio_de_ldf("T", [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(texto, FATOR))], 25.0)
+    pav = _pav(e, "Topo")
+    (f1,) = pav.aberturas
+    lt1 = next(lj for lj in pav.lajes if lj.nome == "LT1")
+    assert (f1.nome, f1.tipo, f1.laje_id) == ("F1", "Furo em laje", lt1.id)
+    assert sorted((round(x, 6), round(y, 6)) for x, y in f1.contorno) == [(1.0, 0.5), (1.0, 0.9), (1.2, 0.5),
+                                                                          (1.2, 0.9)]
+    assert any("fora das lajes" in a for a in avisos)

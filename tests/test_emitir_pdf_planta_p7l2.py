@@ -96,3 +96,34 @@ def test_emitir_folha_de_formas_em_pdf(tmp_path):
 def test_hachura_cinza_da_planta():
     # ACI 9 = (192, 192, 192) e ACI 253 são tons de cinza; ACI 4 (ciano) não
     assert sf._e_cinza("#c0c0c0") and sf._e_cinza("#c0c0c0ff") and not sf._e_cinza("#00ffff")
+
+
+def test_tabela_de_consumo_vai_para_baixo_quando_ao_lado_nao_cabe():
+    """T.10f (Yara 02-COBERTURA, 1015 × 508 mm na A0 a 1:50): a tabela «CONSUMO PREVISTO DE MATERIAIS» à direita
+    não deixa a planta caber; embaixo dela, sim, na escala da vista.
+    Oráculo (A1, retângulo B = 606 × 404 mm com o afastamento): planta 25 × 15 m → 500 × 300 mm; tabela de
+    136 × 35 mm (680 × 175 cm) a 20 mm (100 cm) à direita: 500 + 20 + 136 = 656 > 606, não cabe. Embaixo, alinhada
+    pela direita (x de 3500 − 680 = 2820 a 3500 cm) e com o topo 100 cm abaixo da planta (y0 = −500 → topo −600):
+    500 × (300 + 20 + 35) = 500 × 355 mm, cabe em 1:50."""
+    projeto, e, s1 = _montado()
+    planta = _planta(2500.0, 1500.0)
+    planta.layers.add("NOTA-CAIXA")
+    planta.modelspace().add_lwpolyline([(3600.0, 1000.0), (4280.0, 1000.0), (4280.0, 825.0), (3600.0, 825.0)],
+                                       close=True, dxfattribs={"layer": "NOTA-CAIXA"})
+    dxf, n = sf.dxf_da_folha_planta(projeto, e, e.folhas[1], planta, 50)
+    assert n == 50
+    caixa = planta.modelspace().query('LWPOLYLINE[layer=="NOTA-CAIXA"]').first
+    xs = [p[0] for p in caixa.get_points()]
+    ys = [p[1] for p in caixa.get_points()]
+    assert (min(xs), max(xs), max(ys), min(ys)) == pytest.approx((2820.0, 3500.0, -600.0, -775.0))
+
+
+def test_tabela_fica_ao_lado_quando_cabe():
+    projeto, e, s1 = _montado()
+    planta = _planta(2000.0, 1500.0)
+    planta.layers.add("NOTA-CAIXA")
+    planta.modelspace().add_lwpolyline([(3100.0, 1000.0), (3780.0, 1000.0), (3780.0, 825.0), (3100.0, 825.0)],
+                                       close=True, dxfattribs={"layer": "NOTA-CAIXA"})
+    dxf, n = sf.dxf_da_folha_planta(projeto, e, e.folhas[1], planta, 50)       # 400 + 20 + 136 = 556 ≤ 606
+    caixa = planta.modelspace().query('LWPOLYLINE[layer=="NOTA-CAIXA"]').first
+    assert n == 50 and min(p[0] for p in caixa.get_points()) == pytest.approx(3100.0)

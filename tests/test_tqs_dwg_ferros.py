@@ -189,3 +189,40 @@ def test_ferro_corrompido_vira_aviso_e_nao_derruba_a_leitura():
     des = ler_dwg_tqs(_dwg([bytes(ruim), _ferro(2, 0, 1, 1, 8.0, reto=100.0)]))
     assert [f.posicao for f in des.ferros] == [2]
     assert des.avisos and "não lido" in des.avisos[0]
+
+
+def test_entidade_propria_com_o_bit_0x80_tem_prefixo_antes_do_bloco():
+    """T.10f (Rangel V108 e FOR0003/0006/0007 do Ronaldo, conferido lendo os 4 desenhos até o fim exato da seção): com
+    0x80 no 8º byte do cabeçalho da entidade própria, 16 bytes («02 00 10 00 dc 00 00 00 01 00 ff ff 00 00 00 00»)
+    vêm antes do tamanho do bloco. Antes o tamanho lido era 0x00100002 e o desenho inteiro caía."""
+    bloco = _ferro(1, 0, 2, 1, 10.0, reto=300.0)
+    cab = bytearray(264)
+    cab[0], cab[7] = 22, 0x80
+    struct.pack_into("<H", cab, 2, 264)
+    cab[8:14] = b"IPOFER"
+    prefixo = bytes.fromhex("02001000dc0000000100ffff00000000")
+    ents = bytes(cab) + prefixo + struct.pack("<i", len(bloco)) + bloco + _linha(0.0, 0.0, 1.0, 0.0)
+    inicio = 0x100
+    d = bytearray(b"AC1006" + b"\0" * (inicio - 6))
+    struct.pack_into("<ii", d, 0x14, inicio, inicio + len(ents))
+    des = ler_dwg_tqs(bytes(d) + ents + b"\0" * 16)
+    assert [(f.posicao, f.comprimento_reto) for f in des.ferros] == [(1, 300.0)]
+    assert len(des.linhas) == 1 and not des.avisos
+
+
+def test_formas_dwg_pula_o_prefixo_da_entidade_propria():
+    """T.10f (FOR0003/0006/0007 do Ronaldo): a leitura da fôrma (`formas_dwg.entidades_dwg`) pula o mesmo prefixo do
+    bit 0x80; a linha depois da entidade própria é lida (antes: «bloco da entidade própria incompleto»)."""
+    from estructo.tqs.formas_dwg import entidades_dwg
+    bloco = _ferro(1, 0, 2, 1, 10.0, reto=300.0)
+    cab = bytearray(264)
+    cab[0], cab[7] = 22, 0x80
+    struct.pack_into("<H", cab, 2, 264)
+    cab[8:14] = b"IPOFER"
+    prefixo = bytes.fromhex("02001000dc0000000100ffff00000000")
+    ents = bytes(cab) + prefixo + struct.pack("<i", len(bloco)) + bloco + _linha(0.0, 0.0, 1.0, 0.0)
+    inicio = 0x100
+    d = bytearray(b"AC1006" + b"\0" * (inicio - 6))
+    struct.pack_into("<ii", d, 0x14, inicio, inicio + len(ents))
+    e = entidades_dwg(bytes(d) + ents + b"\0" * 16)
+    assert [x.tipo for x in e] == ["LINE"]

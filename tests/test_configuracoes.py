@@ -144,3 +144,44 @@ def test_processar_global_usa_o_numero_fixo(monkeypatch):
     monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 1697.0)
     assert eg.processos_disponiveis(6) == 6
     assert eg.processos_disponiveis(0) == pt.numero_de_processos(__import__("os").cpu_count(), 1697.0)
+
+
+def test_apertar_a_combinacao_na_celula_grava_o_atalho(qtbot, tmp_path):
+    """05/12/2026 (thread «LAYOUT E INTERFACE»): apertar a combinação na célula «Atalho» já grava; Delete apaga;
+    as setas continuam navegando."""
+    from PySide6.QtCore import Qt
+    j = _janela(qtbot, tmp_path)
+    j.abas.setCurrentIndex(j.abas.count() - 1)
+    t = j.tabela_atalhos
+    linha = next(r for r in range(t.rowCount()) if not t.item(r, 2).text())
+    t.setFocus()
+    t.setCurrentCell(linha, 2)
+    qtbot.keyClick(t, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    assert t.item(linha, 2).text() == "Ctrl+Shift+K"
+    assert j.barra.botao_aplicar.isEnabled() and j.atalhos_alterados() == {j.comandos[linha].id: "Ctrl+Shift+K"}
+    qtbot.keyClick(t, Qt.Key.Key_F8)
+    assert t.item(linha, 2).text() == "F8"
+    qtbot.keyClick(t, Qt.Key.Key_Delete)
+    assert t.item(linha, 2).text() == ""
+    qtbot.keyClick(t, Qt.Key.Key_Down)                   # navegação: não vira atalho
+    assert t.currentRow() == linha + 1 and t.item(linha, 2).text() == ""
+
+
+def test_atalho_em_uso_pergunta_deixar_em_branco_ou_cancelar(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+    j = _janela(qtbot, tmp_path)
+    t = j.tabela_atalhos
+    novo, abrir = _linha_do_comando(j, "projeto.novo"), _linha_do_comando(j, "projeto.abrir")
+    perguntas = []
+    resposta = {"valor": False}
+    monkeypatch.setattr(j, "perguntar_conflito", lambda seq, linha, outros: perguntas.append((seq, linha, outros))
+                        or resposta["valor"])
+    t.setFocus()
+    t.setCurrentCell(novo, 2)
+    qtbot.keyClick(t, Qt.Key.Key_O, Qt.KeyboardModifier.ControlModifier)     # Ctrl+O é do Abrir: Cancelar
+    assert perguntas == [("Ctrl+O", novo, [abrir])]
+    assert (t.item(novo, 2).text(), t.item(abrir, 2).text()) == ("Ctrl+N", "Ctrl+O")
+    resposta["valor"] = True                                                  # Deixar em branco
+    qtbot.keyClick(t, Qt.Key.Key_O, Qt.KeyboardModifier.ControlModifier)
+    assert (t.item(novo, 2).text(), t.item(abrir, 2).text()) == ("Ctrl+O", "")
+    assert j.conflitos() == [] and j.barra.botao_aplicar.isEnabled()

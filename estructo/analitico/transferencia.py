@@ -34,11 +34,17 @@ from dataclasses import dataclass, replace
 from estructo.analitico import cargas, grelha
 from estructo.analitico import esforcos_muro as esm
 from estructo.analitico import contrato as ct
+from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
 from estructo.normas import materiais_6118 as m6118
 
 MOTIVO = "transferencia_grelha"
-TOL_RELATIVA = 1e-9           # resíduo de nó só de laje acima de TOL × carga total: aviso
+# resíduo de nó só de laje acima de TOL_RESIDUO × carga total: erro (S3-RESIDUO). VI.10b (D-1225, hipótese): a mesma
+# precisão relativa que o solver aceita na solução (`nucleo.RESIDUO_RELATIVO`); antes 1e-9, abaixo do ruído da própria
+# solução: numa obra real, barras de laje de 6 mm junto à face de viga (D-192) deixaram 1,9e-7 kN em nós só de laje no
+# PP e bloquearam o pórtico inteiro.
+TOL_RESIDUO = nu.RESIDUO_RELATIVO
+TOL_RELATIVA = 1e-9           # resultante de nó abaixo disso × carga total: nada a transferir
 
 
 @dataclass(frozen=True)
@@ -78,6 +84,9 @@ def _global(local, eixos):
 
 def _parametro(snap, chave, padrao=None):
     return next((p.valor for p in snap.parametros if p.chave == chave), padrao)
+
+
+DESNIVEL_TOPO_MAXIMO = 3.0     # m: o topo do pilar que morre fica até um pé-direito da cota da planta (T.10h)
 
 
 class _Portico:
@@ -151,6 +160,18 @@ class _Portico:
                 outro = self.nos[b.no_j if b.no_i == n.id else b.no_i]
                 de_baixo = b.origem and b.origem[0].motivo == "lance_pilar" and outro.z < n.z
                 opcoes.append((0 if de_baixo else 1, b.id, b, n.id))
+        if not opcoes:
+            # T.10h (VI.10, OBRA-2/OBRA-3): o pilar que morre na planta tem o nó do topo na cota levantada ou baixada
+            # (`Pilar.desnivel_topo`, o topo mais alto das vigas e lajes que chegam), não na da planta. Sem nó na cota,
+            # vale o nó do topo (sem lance para cima) até `DESNIVEL_TOPO_MAXIMO` dela; ΔM = (X − Q) × F leva a diferença
+            topos = [n for n in self.pilar_nos.get(pilar_id, ()) if abs(n.z - z) <= DESNIVEL_TOPO_MAXIMO
+                     and not any(b.origem and b.origem[0].motivo == "lance_pilar"
+                                 and self.nos[b.no_j if b.no_i == n.id else b.no_i].z > n.z + 1e-6
+                                 for b in self.incidentes[n.id])]
+            for n in sorted(topos, key=lambda n: (abs(n.z - z), n.id))[:1]:
+                for b in self.incidentes[n.id]:
+                    if b.origem and b.origem[0].motivo == "lance_pilar":
+                        opcoes.append((0, b.id, b, n.id))
         if not opcoes:
             return None
         _p, _i, b, no = min(opcoes, key=lambda t: t[:2])
@@ -275,11 +296,17 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado"}.get(o.motivo, "pilar")
                 return (tipo, o.elemento_id)
         if da_viga.get(no_id):
-            return ("viga", sorted(da_viga[no_id], key=lambda b: b.id)[0], no_id)
+            return ("viga", min(da_viga[no_id], key=chave_barra), no_id)
         for m in membros:
             if da_viga.get(m):
-                return ("viga", sorted(da_viga[m], key=lambda b: b.id)[0], m)
+                return ("viga", min(da_viga[m], key=chave_barra), m)
         return None
+
+    def chave_barra(b):
+        """VI.10b5 (C9): no nó onde chegam duas vigas, a que recebe a carga sai da geometria da barra (pontas e
+        trecho), não do id, que muda a cada importação; o id só desempata barras sobrepostas."""
+        pontas = tuple(sorted((tuple(ct.arred(v) for v in ponto(b.no_i)), tuple(ct.arred(v) for v in ponto(b.no_j)))))
+        return (pontas, tuple(ct.arred(v) for v in (b.origem[0].intervalo or ())), b.id)
 
     def aplicar(caso, alvo, x, f, m, ident, origem):
         """Carga (f, m) no ponto x da grelha levada ao pórtico; devolve (F, M) aplicados (momento sobre a origem)."""
@@ -427,6 +454,8 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 continue
             alvo = destino(no_id)
             if alvo is None:
+                if max(map(abs, (*f, *m))) <= TOL_RESIDUO * total:
+                    continue                          # D-1225: ruído da solução, não carga perdida
                 diag.append(ct.Diagnostico("erro", "S3-RESIDUO", f"nó {no_id} só de laje com resultante "
                                            f"{f[2]:.3g} kN no caso {caso}: não transferida"))
                 continue

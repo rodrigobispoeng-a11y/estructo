@@ -23,7 +23,7 @@ import datetime
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QUndoCommand
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSplitter,
+    QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QSplitter,
     QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -31,6 +31,7 @@ from estructo import criterios as cr
 from estructo.modelo import ERRO, PERFIS_NORMA, Criterio, Projeto, validar
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
+from estructo_ui.janelas.criterios_cartoes import PainelCartoes, Seletor
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.ribbon import etapa as etapa_do_fluxo
 from estructo_ui.tema import CORES
@@ -43,6 +44,7 @@ LARGURA_MAX_COLUNA = 140     # px: valor, padrão, faixa, item, sobrescritas
 ALTURA_MAX_SOBRESCRITAS = 150  # px: tabela de sobrescritas do critério escolhido
 COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
 TODOS, ALTERADOS, ASSUNTO = "todos", "alterados", "assunto"
+CARTOES, TABELA = "Cartões", "Tabela"     # AB.2: as duas vistas da Central (cartões é a de abrir)
 TODAS_CATEGORIAS = "Todos os critérios"
 PREFIXO_GRUPO = "grupo:"
 AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra programas de referência que usam a edição 2014. "
@@ -178,7 +180,19 @@ class JanelaCriterios(QDialog):
         self.arvore.resizeColumnToContents(0)
         largura_arvore = min(max(self.arvore.sizeHintForColumn(0) + 36, 220), 360)
         self.arvore.setMinimumWidth(largura_arvore)
-        divisor.addWidget(self.arvore)
+        # AB.2: busca por nome acima do menu de assuntos
+        esquerda = QWidget()
+        coluna_esq = QVBoxLayout(esquerda)
+        coluna_esq.setContentsMargins(0, 0, 0, 0)
+        coluna_esq.setSpacing(6)
+        self.busca = QLineEdit()
+        self.busca.setObjectName("buscaCriterios")
+        self.busca.setPlaceholderText("Buscar critério…")
+        self.busca.setClearButtonEnabled(True)
+        self.busca.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
+        coluna_esq.addWidget(self.busca)
+        coluna_esq.addWidget(self.arvore, 1)
+        divisor.addWidget(esquerda)
         corpo = QWidget()
         divisor.addWidget(corpo)
         divisor.setStretchFactor(1, 1)
@@ -200,7 +214,24 @@ class JanelaCriterios(QDialog):
         self.filtro.setCurrentIndex(self.filtro.findData(
             ASSUNTO if self._chaves_assunto else ALTERADOS if so_alterados else TODOS))
         topo.addRow("Mostrar", self.filtro)
+        # AB.2: cartões (chaves e seletores) ou a tabela completa, com sobrescritas e comparação
+        self.seletor_vista = Seletor((CARTOES, TABELA), CARTOES)
+        self.seletor_vista.setObjectName("seletorSegmentado")
+        self.seletor_vista.escolhido.connect(self.mostrar_vista)
+        topo.addRow("Ver como", self.seletor_vista)
         coluna.addLayout(topo)
+        self.aviso_norma = faixa_aviso(AVISO_2014)
+        coluna.addWidget(self.aviso_norma)
+        self.vistas = QStackedWidget()
+        self.vistas.setObjectName("vistasCriterios")
+        coluna.addWidget(self.vistas, 1)
+        self.cartoes = PainelCartoes()
+        self.vistas.addWidget(self.cartoes)
+        pagina_tabela = QWidget()
+        self.vistas.addWidget(pagina_tabela)
+        coluna_cartoes = coluna
+        coluna = QVBoxLayout(pagina_tabela)
+        coluna.setContentsMargins(0, 0, 0, 0)
         # comparação lado a lado com o padrão (pedido de 08/11/2026, como o "+ Edifício" do TQS)
         self.comparados: list[str] = []
         comparar = QHBoxLayout()
@@ -227,8 +258,6 @@ class JanelaCriterios(QDialog):
         pintar(self.resumo_comparacao, lambda: f"color:{CORES.texto_secundario};")
         comparar.addWidget(self.resumo_comparacao, 1)
         coluna.addLayout(comparar)
-        self.aviso_norma = faixa_aviso(AVISO_2014)
-        coluna.addWidget(self.aviso_norma)
 
         self.lista = QTableWidget(len(cr.CATALOGO), len(COLUNAS_LISTA))
         self.lista.setObjectName("listaCriterios")
@@ -284,6 +313,7 @@ class JanelaCriterios(QDialog):
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
         coluna.addWidget(self.grupo_sobrescritas, 0)
+        coluna = coluna_cartoes
 
         self.invalidados = QLabel()
         self.invalidados.setObjectName("invalidados")
@@ -301,14 +331,92 @@ class JanelaCriterios(QDialog):
         self.arvore.currentItemChanged.connect(lambda *_: self._aplicar_filtro())
         self.norma.activated.connect(lambda *_: self._atualizar())
         self.filtro.currentIndexChanged.connect(lambda *_: self._aplicar_filtro())
+        self.busca.textChanged.connect(lambda *_: self._aplicar_filtro())
         self.botao_adicionar.clicked.connect(self.adicionar)
         self.botao_remover.clicked.connect(self.remover)
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
+        self._editando_cartao = False
         self.lista.selectRow(0)
         self._mostrar_sobrescritas(0)
         self._atualizar()
         self._aplicar_filtro()
+
+    # --- AB.2: vista em cartões ----------------------------------------------------------
+    def mostrar_vista(self, nome: str) -> None:
+        self.vistas.setCurrentIndex(1 if nome == TABELA else 0)
+        self.seletor_vista.botoes[nome].setChecked(True)
+        if nome == CARTOES:
+            self._montar_cartoes()
+
+    def vista_atual(self) -> str:
+        return TABELA if self.vistas.currentIndex() == 1 else CARTOES
+
+    def padrao_de(self, chave: str):
+        return cr.valor_efetivo(chave, [], self.norma.currentText()).valor
+
+    def _linha_projeto(self, chave: str) -> int:
+        return next((r for r, linha in enumerate(self._linhas_de(chave))
+                     if str(linha.get("escopo") or "escritório") == "escritório"), -1)
+
+    def valor_projeto(self, chave: str):
+        """Valor do projeto (sobrescrita de escopo escritório) ou o padrão da norma escolhida."""
+        d = cr.POR_CHAVE[chave]
+        r = self._linha_projeto(chave)
+        if r < 0:
+            return self.padrao_de(chave)
+        valor = self._linhas_de(chave)[r].get("valor")
+        if d.tipo == "número":
+            return valor if isinstance(valor, float) else self.padrao_de(chave)
+        try:
+            return cr.ler_valor(d, str(valor or ""))
+        except ValueError:
+            return self.padrao_de(chave)
+
+    def outros_escopos(self, chave: str) -> int:
+        return sum(1 for linha in self._linhas_de(chave) if str(linha.get("escopo") or "escritório") != "escritório")
+
+    def definir_valor_projeto(self, chave: str, valor) -> None:
+        """Grava o valor do projeto na tabela do critério; `None` ou o próprio padrão apagam a sobrescrita."""
+        d = cr.POR_CHAVE[chave]
+        tabela = self.tabelas[chave]
+        r = self._linha_projeto(chave)
+        self._editando_cartao = True
+        try:
+            if valor is None or valor == self.padrao_de(chave):
+                if r >= 0:
+                    tabela.modelo.remover_linha(r)
+            else:
+                texto = valor if d.tipo == "número" else cr.formatar_valor(d, valor)
+                if r < 0:
+                    tabela.modelo.adicionar_linha({"escopo": "escritório", "alvo": "—", "valor": texto, "quem": "",
+                                                   "id": ""})
+                else:
+                    tabela.modelo.linhas[r]["valor"] = texto
+                    k = next(i for i, c in enumerate(tabela.modelo.colunas) if c.chave == "valor")
+                    tabela.modelo.erros.pop((r, k), None)
+                    indice = tabela.modelo.index(r, k)
+                    tabela.modelo.dataChanged.emit(indice, indice)
+                    tabela.modelo.dadosAlterados.emit()
+        finally:
+            self._editando_cartao = False
+        linha = self.cartoes.linhas.get(chave)
+        if linha is not None and valor is None:      # «voltar ao padrão» pela marca: o controle volta junto
+            self._montar_cartoes()
+
+    def abrir_na_tabela(self, chave: str) -> None:
+        self.mostrar_vista(TABELA)
+        r = [d.chave for d in cr.CATALOGO].index(chave)
+        if not self.lista.isRowHidden(r):
+            self.lista.selectRow(r)
+
+    def _montar_cartoes(self) -> None:
+        if self._editando_cartao or not hasattr(self, "cartoes"):
+            return
+        visiveis = [cr.POR_CHAVE[k] for k in self.visiveis()]
+        self.cartoes.montar(visiveis, self.valor_projeto, self.padrao_de, self.outros_escopos,
+                            self.definir_valor_projeto, self.abrir_na_tabela, ajuda_criterio,
+                            vazio=self.grupo_sobrescritas.title() if not visiveis else "")
 
     # --- conversão ---------------------------------------------------------------------
     def _linha(self, c: Criterio) -> dict:
@@ -390,6 +498,7 @@ class JanelaCriterios(QDialog):
 
     def _aplicar_filtro(self) -> None:
         modo = self.filtro.currentData()
+        termo = self.busca.text().strip().lower() if hasattr(self, "busca") else ""
         criterios = self.criterios()
         categoria = self.categoria_atual()
         if categoria == TODAS_CATEGORIAS:
@@ -407,6 +516,8 @@ class JanelaCriterios(QDialog):
                 mostrar = True
             if da_categoria is not None:
                 mostrar = mostrar and d.chave in da_categoria
+            if termo:
+                mostrar = mostrar and termo in f"{d.rotulo} {d.grupo} {d.chave}".lower()
             self.lista.setRowHidden(r, not mostrar)
         visiveis = [r for r in range(len(cr.CATALOGO)) if not self.lista.isRowHidden(r)]
         self.grupo_sobrescritas.setEnabled(bool(visiveis))
@@ -422,6 +533,8 @@ class JanelaCriterios(QDialog):
             self.grupo_sobrescritas.setTitle("Nenhum critério alterado do padrão neste projeto")
         else:
             self.grupo_sobrescritas.setTitle("Nenhum critério neste filtro")
+        if self.vista_atual() == CARTOES:
+            self._montar_cartoes()
 
     def categoria_atual(self) -> str:
         item = self.arvore.currentItem() if hasattr(self, "arvore") else None

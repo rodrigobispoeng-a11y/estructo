@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.vigas import acao_local as al
 from estructo.vigas import flexao as fx
 from estructo.vigas.parametros import rho_min_tabela
 
@@ -50,6 +51,9 @@ class ParametrosLaje:
     # D-1032 (decisão do Eng. Rodrigo, 29/11/2026): fração de ρmín da mínima do negativo de borda sem continuidade;
     # 1,0 = ρmín como o TQS (critério `lajes_negativo_borda_minima`), 0,67 = o mínimo da Tabela 19.1
     minima_borda: float = 0.67
+    # FR.3b2 (procedimento França 9074, D-1163): forças do balancim, gancho e impacto da viga de borda (critérios
+    # `vigas_acao_local_*`); a ação vem do apoio (`painel.Apoio.acao_local`)
+    acao_local: al.ParametrosAcaoLocal = al.PADRAO
 
 
 def _texto_minima_borda(par) -> str:
@@ -200,9 +204,19 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
                 continue
             direcao = "y" if lado.startswith("y") else "x"      # barras perpendiculares à borda
             phi_n = min(par.bitolas)
+            md_borda, regra = mom.negativo.get(lado, 0.0), _texto_minima_borda(par)
+            acao = painel.apoios[lado].acao_local
+            if acao:
+                # FR.3b2 (D-1163): balancim, gancho ou impacto na viga da borda; o negativo de borda leva o maior entre
+                # o momento da grelha e o da ação local (verificação local, `vigas.acao_local`; na laje o gancho é F/2)
+                md_borda = max(md_borda, al.momento(acao, par=par.acao_local, viga=False))
+                regra += f"; {acao.lower()} na viga da borda (D-1163)"
+                if h < par.acao_local.h_laje_minimo - 1e-9:
+                    res.avisos.append(f"{NEGATIVA_BORDA} {lado}: {acao.lower()} com h = {h * 100:.0f} cm, menor que "
+                                      f"{par.acao_local.h_laje_minimo * 100:.0f} cm (D-1163)")
             for _ in range(2):
-                n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, mom.negativo.get(lado, 0.0), h, h - c - phi_n / 2000,
-                            par.minima_borda * rho * ac, _texto_minima_borda(par), s_principal,
+                n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, md_borda, h, h - c - phi_n / 2000,
+                            par.minima_borda * rho * ac, regra, s_principal,
                             phi_max, par, lado=lado)
                 if n.bitola == phi_n:
                     break

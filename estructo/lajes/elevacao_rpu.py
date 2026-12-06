@@ -30,6 +30,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.normas import materiais_6118 as mt
 from estructo.protensao import vpro
 
 # critérios desta fatia (hipóteses D-1153; vão para a Central de critérios com os demais da protensão de lajes)
@@ -127,6 +128,8 @@ class ElevacaoRpu:
     avisos: list[str] = field(default_factory=list)
     limites_z: list[tuple[float, float]] = field(default_factory=list)   # cm, (z mín, z máx) do cabo por estação
     apoios: list[tuple[float, float, str, str]] = field(default_factory=list)   # (s0, s1, nome, tipo) sob a RPU
+    espacamento_max_h: float = ESPACAMENTO_MAX_H    # critérios usados no número de cabos (× h e m)
+    espacamento_min: float = ESPACAMENTO_MIN
 
     @property
     def p_por_metro(self) -> float:
@@ -195,12 +198,49 @@ class ElevacaoRpu:
                               self.cabo.placas, pts)
         return self.excentricidade(s)
 
+    def tensoes(self, s: float, m: float, p_por_metro: float | None = None) -> tuple[float, float]:
+        """(σsup, σinf) em MPa, tração positiva, na abscissa s com o momento externo m (kN·m/m, positivo tracionando
+        embaixo) e a força de protensão por metro (padrão: a adotada, Pinf). Resistência dos materiais com o Mcab:
+        σinf = −P/A + (M + P·e)/Wi = (M − Mcab,inf)/Wi e σsup = −P/A − (M + P·e)/Ws = −(M − Mcab,sup)/Ws, com A, Wi
+        e Ws por metro da seção no corte (Wi = ki·A, Ws = ks·A). Modo Tensões do EAGLPRO (LP.3b)."""
+        sc = self.secao_em(s)
+        m_inf, m_sup = self.mcab(s, p_por_metro)
+        a = sc.area / self.largura                                   # m²/m
+        wi, ws = sc.k_inf * a, sc.k_sup * a                          # m³/m
+        return -(m - m_sup) / ws / 1000.0, (m - m_inf) / wi / 1000.0
+
+    def tensao_media(self, s: float, p_por_metro: float | None = None) -> float:
+        """P/A (MPa, compressão positiva) na abscissa s: a «Tensão normal (Pinf/S)» do painel do EAGLPRO."""
+        p = self.p_por_metro if p_por_metro is None else p_por_metro
+        return p / (self.secao_em(s).area / self.largura) / 1000.0
+
     def mcab_do_cabo(self, s: float, p_por_metro: float | None = None) -> float:
         """Mcab como a linha verde do TQS (uma curva só): do lado do cabo, o da fibra inferior onde o cabo está abaixo
         do centro de gravidade (e ≤ 0: Mcab = Pinf·(|e| + k), positivo) e o da superior onde está acima (e > 0:
         −Pinf·(e + k)). Leitura da elevação do EAGLPRO explicada pelo Eng. Rodrigo em 06/12/2026."""
         m_inf, m_sup = self.mcab(s, p_por_metro)
         return m_inf if self.excentricidade(s) <= 1e-6 else m_sup          # e = 0 (pontas no CG): a inferior
+
+
+# --- limites de tensão (modo Tensões) --------------------------------------------------------------
+def fctk_inf(fck: float) -> float:
+    """fctk,inf = 0,7·fct,m, fct,m = 0,3·fck^(2/3) para fck ≤ 50 MPa (NBR 6118:2023, 8.2.5), MPa."""
+    return 0.7 * mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO)
+
+
+def limites_de_tensao(finalidade: str, fck: float, compressao_qp: float = 0.6, tracao_qp: float = 0.0,
+                      compressao_freq: float = 0.6, tracao_freq: float = 1.5) -> tuple[float | None, float | None]:
+    """(limite de compressão, limite de tração), MPa em módulo, por finalidade da combinação, ou None quando não se
+    verifica. Padrões = os critérios de ELS das lajes protendidas do TQS (D-1154, confirmados pela janela de critérios
+    em 06/12/2026): quase permanente 0,6·fck e 0·fctk; frequente 0,6·fck e 1,5·fctk (fctk = fctk,inf, 8.2.5);
+    demais combinações sem verificação. Configuráveis pelos critérios «lajes_prot_compressao_qp/_freq» e
+    «lajes_prot_tracao_qp/_freq»."""
+    f = (finalidade or "").lower()
+    if "quase" in f:
+        return compressao_qp * fck, tracao_qp * fctk_inf(fck)
+    if "frequente" in f:
+        return compressao_freq * fck, tracao_freq * fctk_inf(fck)
+    return None, None
 
 
 # --- força por cabo ------------------------------------------------------------------------------
@@ -339,9 +379,55 @@ def _n_maximo_por_espacamento(rpu, s_min: float) -> int:
     return max(1, math.floor(float(rpu.largura) / s_min - soma_bordas + 1.0 + 1e-9))
 
 
+def cabo_dentro_dos_limites(cabo: vpro.Cabo, s: list[float], limites: list[tuple[float, float]],
+                            tol: float = 1e-6, max_iter: int = 40) -> tuple[vpro.Cabo, list[float]]:
+    """O perfil passa dentro dos limites do cabo (cobrimento + bainha) em TODAS as estações. Onde a altura da laje
+    varia (laje mais fina ou rebaixada ao lado de outra), o perfil parabólico pelos pontos notáveis pode sair do
+    concreto da parte fina (pedido do Eng. Rodrigo, 06/12/2026: tratamento correto nas variações de altura). Corrige
+    pela pior violação: põe um ponto do perfil nessa estação, no limite, com tangente horizontal, e repete.
+    Devolve o cabo e as abscissas (m) dos pontos acrescentados ou movidos."""
+    pts = list(cabo.elevacao)
+    ajustes: list[float] = []
+    for _ in range(max_iter):
+        atual = vpro.Cabo(cabo.nome, cabo.n, cabo.cordoalha, cabo.protensao, cabo.placas, pts)
+        pior, ip, alvo = tol, None, 0.0
+        for i, (x, (lo, hi)) in enumerate(zip(s, limites)):
+            z = atual.z(x * 100.0)
+            fora = max(lo - z, z - hi)
+            if fora > pior:
+                pior, ip, alvo = fora, i, (lo if z < lo else hi)
+        if ip is None:
+            return atual, ajustes
+        x = s[ip] * 100.0
+        pts = [q for q in pts if abs(q.x - x) > 1e-6]
+        pts.append(vpro.Ponto(x, alvo, 0.0))
+        pts.sort(key=lambda q: q.x)
+        if s[ip] not in ajustes:
+            ajustes.append(s[ip])
+    return vpro.Cabo(cabo.nome, cabo.n, cabo.cordoalha, cabo.protensao, cabo.placas, pts), sorted(ajustes)
+
+
+def _perfil_gravado(rpu, comprimento_cm: float, tol: float = 1.0) -> list[vpro.Ponto] | None:
+    """Os pontos do perfil editado guardado na RPU (x, z em cm; θ em graus), se valem para o comprimento atual."""
+    return _pontos_do_perfil(getattr(rpu, "perfil", None), comprimento_cm, tol)
+
+
+def _pontos_do_perfil(bruto, comprimento_cm: float, tol: float = 1.0) -> list[vpro.Ponto] | None:
+    """Os pontos (x, z, θ) gravados como `vpro.Ponto`, se vão de 0 ao comprimento atual (cm)."""
+    bruto = list(bruto or [])
+    if len(bruto) < 2:
+        return None
+    pts = sorted((vpro.Ponto(float(x), float(z), float(th)) for x, z, th in bruto), key=lambda p: p.x)
+    if abs(pts[0].x) > tol or abs(pts[-1].x - comprimento_cm) > tol:
+        return None
+    return pts
+
+
 def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[float],
              m_max: list[float] | None = None, m_min: list[float] | None = None,
-             inflexao: float = INFLEXAO) -> ElevacaoRpu:
+             inflexao: float = INFLEXAO, espacamento_max_h: float = ESPACAMENTO_MAX_H,
+             espacamento_min: float = ESPACAMENTO_MIN, detalhamento=None,
+             apoios: list[float] | None = None) -> ElevacaoRpu:
     """Elevação da RPU com as seções de cada estação (`secoes`: lista de `Secao` alinhada com `s`, ou um h em m
     para a seção retangular constante na largura da RPU) e os momentos por metro ao longo dela (kN·m/m): as envoltórias das
     combinações quase permanentes (pré-dimensionamento) e, se dadas, as de todas as combinações (pontos notáveis;
@@ -354,7 +440,12 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     - espaçamento máximo 6h (h da parte mais fina do corte) e 120 cm (NBR 6118:2023, 20.3.2.1) e compressão média
       ≥ 1 MPa com todas as perdas (20.3.2.1) na seção de maior área: N ≥ 1 MPa·A / Pinf (A da largura da RPU);
     - espaçamento mínimo de 5 cm (20.3.2.3): teto de N.
-    O adotado é o maior dos mínimos, limitado pelo teto; com `rpu.numero_cabos` > 0, vale o do usuário."""
+    O adotado é o maior dos mínimos, limitado pelo teto; com `rpu.numero_cabos` > 0, vale o do usuário.
+
+    Perfil (LP.3c): sem `detalhamento`, o parabólico pelos pontos notáveis da envoltória (LP.3a, D-1153); com os
+    critérios de Detalhamento (`perfil_cabo.CriteriosDetalhamento`), o traçado do TQS (`perfil_cabo.perfil_detalhado`)
+    com os apoios internos dados em `apoios` (m; projeção dos pilares) ou, na opção «Diagrama de momentos» ou sem
+    pilar, os da envoltória. Com `rpu.perfil` gravado (perfil editado) e do mesmo comprimento, vale o gravado."""
     m_max = m_qp_max if m_max is None else m_max
     m_min = m_qp_min if m_min is None else m_min
     notaveis = pontos_notaveis(s, m_max, m_min)
@@ -366,9 +457,36 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     def sc_em(x: float) -> Secao:
         return _mais_proxima(s, secoes, x)
 
-    cabo = perfil_parabolico(notaveis, lambda x: 100.0 * (sc_em(x).cg - ref),
-                             lambda x: limites_do_cabo(rpu, sc_em(x), ref)[0],
-                             lambda x: limites_do_cabo(rpu, sc_em(x), ref)[1], inflexao, rpu.nome)
+    z_cg = lambda x: 100.0 * (sc_em(x).cg - ref)                         # noqa: E731
+    z_lo = lambda x: limites_do_cabo(rpu, sc_em(x), ref)[0]              # noqa: E731
+    z_hi = lambda x: limites_do_cabo(rpu, sc_em(x), ref)[1]              # noqa: E731
+    gravado = _perfil_gravado(rpu, (s[-1] - s[0]) * 100.0)
+    avisos_perfil: list[str] = []
+    if getattr(rpu, "perfil", None) and gravado is None:
+        avisos_perfil.append("Perfil editado descartado: o comprimento da RPU mudou; refeito pelos critérios")
+    # LP.3c2: perfil e número de cabos preservados pelo «Detalhar todas» (quando não há perfil editado nem número dado)
+    detalhe = dict(getattr(rpu, "detalhe", None) or {})
+    do_detalhe = None
+    if gravado is None and detalhe.get("perfil"):
+        do_detalhe = _pontos_do_perfil(detalhe["perfil"], (s[-1] - s[0]) * 100.0)
+    if detalhamento is None:
+        cabo = perfil_parabolico(notaveis, z_cg, z_lo, z_hi, inflexao, rpu.nome)
+    else:
+        from estructo.lajes import perfil_cabo as pc
+        pelo_diagrama = detalhamento.apoios == pc.APOIOS[2] or apoios is None
+        internos = ([p.s for p in notaveis if p.tipo == "apoio"] if pelo_diagrama else sorted(apoios))
+        baixos = [p.s for p in notaveis if p.tipo == "baixo"] if detalhamento.apoios == pc.APOIOS[2] else None
+        cabo, nts = pc.perfil_detalhado(s[-1] - s[0], [x - s[0] for x in internos], z_cg, z_lo, z_hi, detalhamento,
+                                        rpu.ancoragem, [x - s[0] for x in s], list(m_max), baixos, rpu.nome)
+        notaveis = [PontoNotavel(x + s[0], tipo) for x, tipo in nts]
+    if gravado is not None:                       # o perfil editado vale; os pontos notáveis ficam os dos critérios
+        cabo = vpro.Cabo(rpu.nome, elevacao=gravado)
+        avisos_perfil.append("Perfil editado (gravado na RPU); «Recalcular perfil» volta ao dos critérios")
+    elif do_detalhe is not None:
+        cabo = vpro.Cabo(rpu.nome, elevacao=do_detalhe)
+        avisos_perfil.append("Perfil preservado do «Detalhar todas»")
+    limites = [limites_do_cabo(rpu, sc, ref) for sc in secoes]
+    cabo, ajustes = cabo_dentro_dos_limites(cabo, s, limites)
     p0, pinf = forca_por_cabo(rpu)
     n_esf = 0
     for si, sc, mp, mn in zip(s, secoes, m_qp_max, m_qp_min):
@@ -378,26 +496,36 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         if mn < 0 and sc.k_sup + e > 1e-9:
             n_esf = max(n_esf, math.ceil(-mn * b / (pinf * (sc.k_sup + e)) - 1e-9))
     h_min = min(sc.topo_cabo - sc.fundo_cabo for sc in secoes)
-    n_smax = _n_minimo_por_espacamento(rpu, min(ESPACAMENTO_MAX_H * h_min, ESPACAMENTO_MAX_ABS))
+    n_smax = _n_minimo_por_espacamento(rpu, min(espacamento_max_h * h_min, ESPACAMENTO_MAX_ABS))
     a_max = max(sc.area for sc in secoes)
     n_comp = math.ceil(SIGMA_CP_MIN * 1000.0 * a_max / pinf - 1e-9)           # MPa·m² = 1000 kN
-    n_smin = _n_maximo_por_espacamento(rpu, ESPACAMENTO_MIN)
+    n_smin = _n_maximo_por_espacamento(rpu, espacamento_min)
     fixado = int(rpu.numero_cabos) > 0
-    n = int(rpu.numero_cabos) if fixado else min(max(n_esf, n_smax, n_comp, 1), n_smin)
+    n_detalhe = int(detalhe.get("n", 0) or 0)
+    n = (int(rpu.numero_cabos) if fixado else n_detalhe if n_detalhe > 0
+         else min(max(n_esf, n_smax, n_comp, 1), n_smin))
     avisos = [f"Número de cabos pré-dimensionados em função dos esforços = {n_esf}"]
     if fixado:
         avisos.append(f"Número de cabos dado na RPU (ADOTADO) = {n}")
+    elif n_detalhe > 0:
+        avisos.append(f"Número de cabos preservado do «Detalhar todas» (ADOTADO) = {n}")
     elif n == n_smin and max(n_esf, n_smax, n_comp) > n_smin:
-        avisos.append(f"Número máximo de cabos em função do espaçamento mínimo de 5 cm (ADOTADO) = {n}")
+        avisos.append(f"Número máximo de cabos em função do espaçamento mínimo de {100 * espacamento_min:.0f} cm "
+                      f"(ADOTADO) = {n}")
     else:
         motivo = ("esforços" if n == n_esf else "espaçamento máximo (6h e 120 cm)" if n == n_smax
                   else "compressão média de 1 MPa")
         avisos.append(f"Número de cabos pelo critério de {motivo} (ADOTADO) = {n}")
-    if fixado and n < max(n_smax, n_comp):
+    avisos += avisos_perfil
+    if ajustes:
+        avisos.append("Perfil ajustado aos limites da seção (variação de altura) em s = "
+                      + ", ".join(f"{x:.2f}".replace(".", ",") for x in ajustes) + " m")
+    if (fixado or n_detalhe > 0) and n < max(n_smax, n_comp):
         avisos.append(f"Com {n} cabos a RPU não atende ao espaçamento máximo ou à compressão média de 1 MPa "
                       "(NBR 6118, 20.3.2.1)")
     return ElevacaoRpu(rpu.id, s[-1] - s[0], list(s), list(secoes), b, notaveis, cabo, p0, pinf, n_esf, n_smax, n_comp, n_smin, n,
-                       fixado, avisos, [limites_do_cabo(rpu, sc, ref) for sc in secoes])
+                       fixado, avisos, limites, espacamento_max_h=espacamento_max_h,
+                       espacamento_min=espacamento_min)
 
 
 def secao_no_corte(pavimento, origem, normal, regioes) -> Secao | None:
@@ -485,22 +613,58 @@ def secoes_da_rpu(pavimento, rpu, env) -> list[Secao]:
     if not ok:
         h = max((float(la.espessura) for la in getattr(pavimento, "lajes", []) or []), default=0.20)
         return [secao_retangular(h, float(rpu.largura))] * len(saida)
-    ultima = ok[0]
-    for i, sc in enumerate(saida):
-        if sc is None:
-            saida[i] = ultima
-        else:
-            ultima = sc
+    # trecho sem laje no corte (viga ou pilar entre duas lajes): toma a seção da laje vizinha MAIS FINA, a da face
+    # crítica quando a altura varia no apoio (conservador para tensões e núcleo central; pedido do Eng. Rodrigo,
+    # 06/12/2026: tratamento correto dos esforços nas variações de altura); nas pontas, a vizinha que houver
+    i = 0
+    n = len(saida)
+    while i < n:
+        if saida[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n and saida[j] is None:
+            j += 1
+        vizinhas = [sc for sc in ((saida[i - 1] if i > 0 else None), (saida[j] if j < n else None)) if sc is not None]
+        escolhida = min(vizinhas, key=lambda sc: (sc.altura, sc.area)) if vizinhas else ok[0]
+        for k in range(i, j):
+            saida[k] = escolhida
+        i = j
     return saida
 
 
-def da_envoltoria(rpu, pavimento, env_qp, env_todas=None) -> ElevacaoRpu:
-    """Atalho: a elevação pelas envoltórias de `lajes.esforcos_rpu` (por metro, média na largura) com a seção de
-    cada estação cortada na largura da RPU/RTE."""
+def momentos_de_projeto(medio: list[float], pico_max: list[float], pico_min: list[float],
+                        positivo: str = "Máximo", negativo: str = "Médio") -> list[float]:
+    """Momento de projeto por metro em cada estação, como os critérios «Esforços › Momentos fletores» das lajes
+    protendidas do TQS (padrão: positivo MÁXIMO no corte, negativo MÉDIO na largura; Eng. Rodrigo, 06/12/2026):
+    onde o médio é positivo vale o pico máximo do corte (ou o médio), onde é negativo, o médio (ou o pico mínimo)."""
+    saida = []
+    for m, mx, mn in zip(medio, pico_max, pico_min):
+        if m >= 0.0:
+            saida.append(max(mx, m) if positivo == "Máximo" else m)
+        else:
+            saida.append(min(mn, m) if negativo == "Máximo" else m)
+    return saida
+
+
+def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFLEXAO, positivo: str = "Máximo",
+                  negativo: str = "Médio", espacamento_max_h: float = ESPACAMENTO_MAX_H,
+                  espacamento_min: float = ESPACAMENTO_MIN, detalhamento=None,
+                  apoios: list[float] | None = None) -> ElevacaoRpu:
+    """Atalho: a elevação pelas envoltórias de `lajes.esforcos_rpu` com a seção de cada estação cortada na largura da
+    RPU/RTE. O número de cabos usa os momentos de projeto da QP (`momentos_de_projeto`: positivo pelo pico máximo do
+    corte e negativo pela média na largura, como o padrão do TQS)."""
     todas = env_todas or env_qp
     secoes = secoes_da_rpu(pavimento, rpu, todas)
-    return elevacao(rpu, secoes, env_qp.s, env_qp.por_metro_max(), env_qp.por_metro_min(),
-                    todas.por_metro_max(), todas.por_metro_min())
+    if getattr(rpu, "alturas", None):             # LP.3c2: «Altura da laje na RPU» por faixa
+        from estructo.lajes import diagramas_rpu as dr
+        secoes = dr.aplicar_alturas(secoes, todas.s, rpu.alturas, float(rpu.largura), todas.s[0])
+    mmax = momentos_de_projeto(env_qp.por_metro_max(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),
+                               positivo, negativo)
+    mmin = momentos_de_projeto(env_qp.por_metro_min(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),
+                               positivo, negativo)
+    return elevacao(rpu, secoes, env_qp.s, mmax, mmin, todas.por_metro_max(), todas.por_metro_min(), inflexao,
+                    espacamento_max_h, espacamento_min, detalhamento, apoios)
 
 
 def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str]]:
@@ -535,3 +699,344 @@ def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str
     saida = [x for x in saida if x[3] == "Pilar" or not any(p[0] < x[1] - 1e-6 and x[0] < p[1] - 1e-6 and
                                                               p[1] - p[0] >= 0.5 * (x[1] - x[0]) for p in pilares)]
     return sorted(saida)
+
+
+# --- perdas (modo Perdas) -------------------------------------------------------------------------
+# Padrões do painel de perdas do EAGLPRO (captura 10, RPU 5 do EST-LAJE-PROT): coeficiente de atrito 0,08, perda por
+# metro 0,004, acomodação 10 mm, cordoalha engraxada. HIPÓTESE D-1155 (a conferir nos critérios do EAGLPRO).
+MU_ENGRAXADA = 0.08            # μ (1/rad)
+K_ENGRAXADA = 0.0035           # k (1/m), «perda /m» (0,004 no painel; 0,0035 no PRJ-0000.INL e no Perdas-000n.LST)
+ACOMODACAO_MM = 10.0           # δ (mm), acomodação da ancoragem
+EP_MPA = 210_000.0             # Ep das cordoalhas, padrão do TQS (2,1E7 tf/m² no PRJ-0000.INL; 8.4.4)
+
+
+@dataclass
+class PerdasRpu:
+    """Força de protensão ao longo da RPU (kN, na largura da RPU, todos os cabos): na saída do macaco depois do atrito,
+    em t = 0 (com a acomodação) e em t = ∞ (com as diferidas estimadas), e o alongamento (mm) e o alcance da
+    acomodação (m) de cada ponta ativa."""
+    s: list[float]
+    p_atrito: list[float]
+    p_t0: list[float]
+    p_inf: list[float]
+    alongamentos: list[float]
+    alcances: list[float]
+    mu: float
+    k: float
+    acomodacao: float
+
+    p_i: float = 0.0               # kN, força do macaco na largura da RPU (todos os cabos)
+
+    @property
+    def perda_imediata(self) -> float:
+        """Fração média perdida até t = 0 em relação à força do macaco."""
+        return 1.0 - (sum(self.p_t0) / len(self.p_t0)) / self.p_i
+
+
+def perdas_da_rpu(ev: ElevacaoRpu, rpu, mu: float = MU_ENGRAXADA, k: float = K_ENGRAXADA,
+                  acomodacao_mm: float = ACOMODACAO_MM, ep: float = EP_MPA) -> PerdasRpu:
+    """Perdas ao longo do cabo da RPU (motor do VigaCalc, `protensao.vigacalc.protensao_calculo`):
+    - atrito, P(x) = Pi·e^−(μ·Σα + k·x) (NBR 6118:2023, 9.6.3.3.2.2), Σα pela inclinação do perfil;
+    - acomodação da ancoragem: a área entre o diagrama de atrito e o espelho até o alcance w vale δ·Ep·Ap
+      (9.6.3.3.2.3);
+    - diferidas: o que falta para a perda estimada da RPU, por igual ao longo do cabo, de modo que a média em t = ∞ é o
+      Pinf adotado (HIPÓTESE D-1155: o EAGLPRO dá as diferidas em %);
+    - alongamento na ponta ativa = ∫P_atrito dx / (Ep·Ap).
+    Ancoragem «Duplamente ativa»: o maior dos dois diagramas; «Alternada»: metade dos cabos de cada lado (média)."""
+    import numpy as np
+
+    from estructo.protensao.vigacalc import protensao_calculo as pc
+    s = np.array(ev.estacoes, dtype=float)
+    z = np.array([ev.cabo.z(x * 100.0) for x in s])
+    alfa = pc._alfa_acumulado(s, z)
+    nome = _cordoalha_da_bitola(rpu.bitola)
+    ap = rpu.cordoalhas_por_cabo * vpro.CORDOALHAS[nome][0] / 1e4      # m² por cabo
+    eap = ep * 1000.0 * ap                                             # kN
+    area_enc = acomodacao_mm / 1000.0 * eap                            # kN·m
+    pi = ev.p0
+    n = ev.n_adotado
+    x = s - s[0]
+    L = float(x[-1])
+
+    def da_esquerda():
+        pa = pi * np.exp(-(mu * alfa + k * x))
+        pe, w = pc._encunhamento(x, pa, area_enc)
+        return pa, pe, w, float(np.trapezoid(pa, x)) / eap * 1000.0
+
+    def da_direita():
+        pa = pi * np.exp(-(mu * (alfa[-1] - alfa) + k * (L - x)))
+        pe, w = pc._encunhamento((L - x)[::-1], pa[::-1], area_enc)
+        return pa, pe[::-1], w, float(np.trapezoid(pa, x)) / eap * 1000.0
+
+    tipo = rpu.ancoragem
+    lados = ([da_esquerda()] if tipo in ("Ativa à esquerda", "Duplamente ativa", "Alternada") else []) + \
+            ([da_direita()] if tipo in ("Ativa à direita", "Duplamente ativa", "Alternada") else [])
+    if tipo == "Alternada":
+        pa = (lados[0][0] + lados[1][0]) / 2.0
+        pe = (lados[0][1] + lados[1][1]) / 2.0
+    else:
+        pa = np.max([l[0] for l in lados], axis=0)
+        pe = np.max([l[1] for l in lados], axis=0)
+    dif = max(0.0, float(np.mean(pe)) - ev.pinf)
+    pinf = pe - dif
+    return PerdasRpu(list(s), list(n * pa), list(n * pe), list(n * pinf), [l[3] for l in lados],
+                     [l[2] for l in lados], mu, k, acomodacao_mm, p_i=n * pi)
+
+
+# --- modo Armaduras (LP.3b2): passiva no ELU e mínima --------------------------------------------------------------
+# Como o modo Armaduras do EAGLPRO (captura 08 do levantamento): As passiva por metro nas fibras superior e inferior ao
+# longo da RPU, na envoltória das combinações de ELU; o painel traz fck, fctk,inf, γ do hiperestático, os cobrimentos
+# da passiva («c Pass.»), feixes, cordoalhas por feixe e Pinf.
+COBRIMENTO_PASSIVA_CM = 3.5    # cm, da face ao centro da passiva («c Pass. Sup./Inf.» do painel do EAGLPRO)
+BITOLA_PASSIVA_MM = 10.0       # mm, bitola da passiva no wk (critério «Armadura passiva › bitola» do TQS)
+FYK_PASSIVA = 500.0            # MPa, CA-50
+GAMA_S = 1.15                  # 12.4.1
+FATOR_LARGURA_DECRESCENTE = 0.9   # 17.2.2: tensão do bloco reduzida quando a largura diminui para a borda
+                                  # comprimida (nervuras no negativo); 0,9 é HIPÓTESE conservadora (D-1156)
+AS_MIN_NEGATIVA = 0.67         # Tabela 19.1, ativa não aderente: armaduras negativas, ρs ≥ ρmín − 0,5ρp ≥ 0,67ρmín
+AS_MIN_POSITIVA = 0.50         # Tabela 19.1, ativa não aderente: positivas de lajes em duas direções, ≥ 0,5ρmín
+
+
+def _faixas(sc: Secao, largura: float, topo_ref: float, de_cima: bool, u0: float, u1: float):
+    """Pedaços dos retângulos da seção (por metro de largura) entre as profundidades u0 e u1 (m) medidas da fibra de
+    referência (de cima para baixo a partir de topo_ref, ou de baixo para cima a partir dela): (b, ua, ub)."""
+    saida = []
+    for b, t, h in sc.retangulos:
+        if de_cima:
+            ra, rb = topo_ref - t, topo_ref - (t - h)
+        else:
+            ra, rb = (t - h) - topo_ref, t - topo_ref
+        a, c = max(ra, u0), min(rb, u1)
+        if c > a + 1e-12:
+            saida.append((b / largura, a, c))
+    return saida
+
+
+def _bloco(sc: Secao, largura: float, positivo: bool, x: float, conc) -> tuple[float, float]:
+    """(Rc kN/m, profundidade da resultante m) do bloco retangular de altura λx a partir da fibra comprimida
+    (17.2.2: σc = αc·ηc·fcd), somando os retângulos da seção por metro; largura que diminui para a borda comprimida
+    leva o fator de 17.2.2 (FATOR_LARGURA_DECRESCENTE)."""
+    ref = sc.topo if positivo else sc.fundo
+    y = conc.lam * x
+    pedacos = _faixas(sc, largura, ref, positivo, 0.0, y)
+    if not pedacos:
+        return 0.0, 0.0
+    sigma = conc.sigma_cd * 1e4                                          # kN/m²
+    b_borda = sum(b for b, a, _c in pedacos if a < 1e-9)
+    b_max = max(sum(b for b, a, c in pedacos if a <= u + 1e-9 and c >= u - 1e-9)
+                for u in {p[1] for p in pedacos} | {p[2] for p in pedacos})
+    if b_borda < b_max - 1e-9:
+        sigma *= FATOR_LARGURA_DECRESCENTE
+    area = sum(b * (c - a) for b, a, c in pedacos)
+    z = sum(b * (c - a) * (a + c) / 2.0 for b, a, c in pedacos) / area
+    return sigma * area, z
+
+
+def delta_sigma_p(fck: float, rho_p: float, vao_sobre_dp: float) -> float:
+    """Acréscimo de tensão Δσp (MPa) da armadura ativa não aderente no ELU (NBR 6118:2023, 17.2.2):
+    L/dp ≤ 35: 70 + fck/(100·ρp) ≤ 420; L/dp > 35: 70 + fck/(300·ρp) ≤ 210."""
+    if rho_p <= 0.0:
+        return 0.0
+    if vao_sobre_dp <= 35.0:
+        return min(70.0 + fck / (100.0 * rho_p), 420.0)
+    return min(70.0 + fck / (300.0 * rho_p), 210.0)
+
+
+@dataclass
+class ArmaduraElu:
+    as_: float          # cm²/m na face tracionada (inf. no positivo, sup. no negativo); math.inf se não equilibra
+    x_d: float          # x/d da linha neutra
+    ductil: bool        # x/d ≤ limite de 14.6.4.3
+
+
+def armadura_elu(sc: Secao, largura: float, md: float, y_cabo: float, np_: float, fck: float,
+                 c_passiva: float = COBRIMENTO_PASSIVA_CM / 100.0, fyk: float = FYK_PASSIVA) -> ArmaduraElu:
+    """Passiva por metro (cm²/m) na face tracionada pelo Md (kN·m/m, + traciona embaixo), com a ativa não aderente como
+    força Np (kN/m) na cota y_cabo (m) — o mesmo equilíbrio do VigaCalc (`protensao_calculo._elu`, 17.2.2):
+    momentos em torno da passiva, Md = Rc·(d − zc) − Np·(d − dp), e As = (Rc − Np)/fyd. Se a ativa sozinha dá
+    Np·(dp − zc) ≥ Md, não há passiva de cálculo. d e dp medidos da fibra comprimida; c_passiva (m) da face ao centro."""
+    from estructo.vigas import flexao as fx
+    if abs(md) < 1e-9:
+        return ArmaduraElu(0.0, 0.0, True)
+    positivo = md > 0.0
+    conc = fx.concreto(fck)
+    fyd = fyk / GAMA_S * 1000.0                                          # kN/m²
+    h = sc.altura
+    d = h - c_passiva
+    dp = (sc.topo - y_cabo) if positivo else (y_cabo - sc.fundo)
+    m = abs(md)
+    x_max = h / conc.lam
+
+    def rc(x):
+        return _bloco(sc, largura, positivo, x, conc)
+
+    lo, hi = 1e-9, x_max                                                 # Rc(x) = Np: só a ativa
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        lo, hi = (mid, hi) if rc(mid)[0] < np_ else (lo, mid)
+    r0, z0 = rc(hi)
+    if np_ > 0.0 and r0 >= np_ - 1e-6 and np_ * (dp - z0) >= m:
+        return ArmaduraElu(0.0, hi / d, hi / d <= conc.xd_lim + 1e-9)
+
+    def f(x):
+        r, z = rc(x)
+        return r * (d - z) - np_ * (d - dp) - m
+
+    if f(x_max) < 0.0:
+        return ArmaduraElu(math.inf, x_max / d, False)
+    lo, hi = 1e-9, x_max
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        lo, hi = (mid, hi) if f(mid) < 0.0 else (lo, mid)
+    r, _z = rc(hi)
+    as_ = max(0.0, (r - np_) / fyd) * 1e4                                # cm²/m
+    return ArmaduraElu(as_, hi / d, hi / d <= conc.xd_lim + 1e-9)
+
+
+def as_minima(sc: Secao, largura: float, fck: float, ap_por_metro: float, negativa: bool) -> float:
+    """Passiva mínima por metro (cm²/m) da laje com ativa não aderente (NBR 6118:2023, Tabela 19.1):
+    negativas ρs ≥ ρmín − 0,5·ρp ≥ 0,67·ρmín; positivas (lajes em duas direções) ρs ≥ ρmín − 0,5·ρp ≥ 0,5·ρmín;
+    ρmín da Tabela 17.3 (17.3.5.2.1), ρ sobre a área bruta por metro; ap_por_metro em cm²/m."""
+    from estructo.vigas import parametros as pm
+    area = sc.area / largura * 1e4                                       # cm²/m
+    rho_min = pm.rho_min_tabela(fck)
+    rho_p = ap_por_metro / area
+    fator = AS_MIN_NEGATIVA if negativa else AS_MIN_POSITIVA
+    return max(rho_min - 0.5 * rho_p, fator * rho_min) * area
+
+
+@dataclass
+class ArmadurasRpu:
+    """As passiva por metro (cm²/m) ao longo da RPU: de cálculo no ELU (sup. e inf.), mínimas e o Δσp usado."""
+    s: list[float]
+    as_sup: list[float]
+    as_inf: list[float]
+    as_min_sup: list[float]
+    as_min_inf: list[float]
+    ducteis: list[bool]
+    delta_sigma_p: float          # MPa
+    sigma_pd: float               # MPa, min(σp∞ + Δσp, fpyd)
+    ap_por_metro: float           # cm²/m
+
+    def adotada_sup(self, i: int) -> float:
+        return max(self.as_sup[i], self.as_min_sup[i]) if self.as_sup[i] > 0.0 else self.as_min_sup[i]
+
+    def adotada_inf(self, i: int) -> float:
+        return max(self.as_inf[i], self.as_min_inf[i]) if self.as_inf[i] > 0.0 else self.as_min_inf[i]
+
+
+def vao_maximo(ev: ElevacaoRpu) -> float:
+    """Maior vão (m) entre os centros dos apoios sob a RPU; sem dois apoios, o comprimento da RPU."""
+    centros = sorted((a + b) / 2.0 for a, b, _n, _t in ev.apoios)
+    if len(centros) < 2:
+        return ev.comprimento
+    return max(b - a for a, b in zip(centros, centros[1:]))
+
+
+def armaduras_da_rpu(ev: ElevacaoRpu, rpu, md_max: list[float], md_min: list[float], fck: float,
+                     c_sup: float = COBRIMENTO_PASSIVA_CM, c_inf: float = COBRIMENTO_PASSIVA_CM,
+                     fyk: float = FYK_PASSIVA) -> ArmadurasRpu:
+    """Passiva ao longo da RPU pela envoltória de ELU por metro (md_max, md_min em kN·m/m nas estações de ev; c_sup e
+    c_inf em cm). A ativa entra com σpd = min(σp∞ + Δσp, fpyd) (17.2.2), σp∞ = Pinf/Ap, fpyd = 0,9·fptk/γs;
+    ρp = Ap/(1 m·dp) com dp da maior excentricidade e L o maior vão."""
+    nome = _cordoalha_da_bitola(rpu.bitola)
+    area_cm2, fptk = vpro.CORDOALHAS[nome]
+    ap_cabo = rpu.cordoalhas_por_cabo * area_cm2                         # cm²
+    ap_m = ev.n_adotado * ap_cabo / ev.largura                           # cm²/m
+    sigma_pinf = ev.pinf / ap_cabo * 10.0                                # MPa
+    fpyd = 0.9 * fptk / GAMA_S
+    zs = [ev.cabo.z(x * 100.0) / 100.0 + ev.referencia for x in ev.estacoes]
+    dp_max = max(sc.topo - z for sc, z in zip(ev.secoes, zs))
+    rho_p = ap_m / 1e4 / dp_max
+    dsp = delta_sigma_p(fck, rho_p, vao_maximo(ev) / dp_max)
+    sigma_pd = min(sigma_pinf + dsp, fpyd)
+    np_ = ap_m * sigma_pd / 10.0                                         # kN/m
+    saida = ArmadurasRpu(list(ev.estacoes), [], [], [], [], [], dsp, sigma_pd, ap_m)
+    for sc, z, mx, mn in zip(ev.secoes, zs, md_max, md_min):
+        inf = armadura_elu(sc, ev.largura, mx, z, np_, fck, c_inf / 100.0, fyk) if mx > 0 else ArmaduraElu(0, 0, True)
+        sup = armadura_elu(sc, ev.largura, mn, z, np_, fck, c_sup / 100.0, fyk) if mn < 0 else ArmaduraElu(0, 0, True)
+        saida.as_inf.append(inf.as_)
+        saida.as_sup.append(sup.as_)
+        saida.ducteis.append(inf.ductil and sup.ductil)
+        saida.as_min_inf.append(as_minima(sc, ev.largura, fck, ap_m, negativa=False))
+        saida.as_min_sup.append(as_minima(sc, ev.largura, fck, ap_m, negativa=True))
+    return saida
+
+
+# --- modo Fissuração (LP.3b2): wk na combinação frequente ----------------------------------------------------------
+def estadio_ii(sc: Secao, largura: float, as_cm2: float, c_passiva: float, n: float, m: float,
+               alfa_e: float = vpro.ALFA_E_II) -> tuple[float, float]:
+    """(x m, σs MPa) da seção por metro fissurada (estádio II: concreto linear sem tração, aço αe·σc), com a passiva
+    as_cm2 (cm²/m) a c_passiva (m) da face tracionada, a força normal n (kN/m, compressão +) no CG e o momento m
+    (kN·m/m em torno do CG, + traciona embaixo). Generaliza `vpro.sigma_s_estadio_ii` para os retângulos da seção
+    (capa e nervuras). Sem fissurar (linha neutra fora da seção) devolve σs = 0."""
+    if as_cm2 <= 0.0 or abs(m) < 1e-12:
+        return sc.altura, 0.0
+    positivo = m > 0.0
+    ref = sc.topo if positivo else sc.fundo
+    h = sc.altura
+    d = h - c_passiva
+    ucg = (ref - sc.cg) if positivo else (sc.cg - ref)
+    a_s = as_cm2 / 1e4
+    mm = abs(m)
+
+    def partes(x):
+        c = mc = 0.0
+        for b, ua, ub in _faixas(sc, largura, ref, positivo, 0.0, x):
+            # ∫ b·(x − u)/x du e ∫ b·(x − u)·(ucg − u)/x du em [ua, ub]
+            c += b / x * (x * (ub - ua) - (ub ** 2 - ua ** 2) / 2.0)
+            mc += b / x * (x * ucg * (ub - ua) - (x + ucg) * (ub ** 2 - ua ** 2) / 2.0 + (ub ** 3 - ua ** 3) / 3.0)
+        t = alfa_e * a_s * (d - x) / x
+        return c, mc, t, t * (d - ucg)
+
+    def residuo(x):
+        c, mc, t, mt_ = partes(x)
+        return mm * (c - t) - n * (mc + mt_)
+
+    lo, hi = 1e-6, d - 1e-6
+    if residuo(hi) < 0.0:
+        return h, 0.0
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if residuo(mid) < 0.0 else (lo, mid)
+    x = 0.5 * (lo + hi)
+    _c, mc, t, mt_ = partes(x)
+    sigma_c = mm / (mc + mt_)                                            # kN/m²
+    return x, alfa_e * sigma_c * (d - x) / x / 1000.0
+
+
+@dataclass
+class FissuracaoRpu:
+    s: list[float]
+    wk_sup: list[float]          # mm
+    wk_inf: list[float]
+    sigma_s_sup: list[float]     # MPa
+    sigma_s_inf: list[float]
+    lim: float                   # mm
+
+
+def fissuracao_da_rpu(ev: ElevacaoRpu, momentos: list[float], arm: ArmadurasRpu, fck: float, lim_tracao: float,
+                      wk_lim: float = 0.20, eta1: float = 1.5, phi_mm: float = BITOLA_PASSIVA_MM,
+                      c_sup: float = COBRIMENTO_PASSIVA_CM, c_inf: float = COBRIMENTO_PASSIVA_CM) -> FissuracaoRpu:
+    """wk (mm) nas fibras ao longo da RPU (NBR 6118:2023, 17.3.3.2, `vpro.wk_nbr`) com os momentos de projeto da
+    combinação frequente (kN·m/m): onde a tensão da fibra (`ElevacaoRpu.tensoes`, com Pinf) passa do limite de tração
+    lim_tracao (MPa, α·fctk,inf da frequente), a seção fissura e σs sai do estádio II com Pinf no CG e o momento total
+    M + Pinf·e, com a passiva adotada da face (ELU ou mínima). η1 = critério «ηb» das lajes protendidas do TQS (1,5;
+    a NBR dá 2,25 para CA-50: 1,5 é conservador). Área de envolvimento: 7,5φ em volta da barra, até meia altura."""
+    fctm = mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO)
+    p = ev.p_por_metro
+    sai = FissuracaoRpu(list(ev.estacoes), [], [], [], [], wk_lim)
+    for i, (s, m) in enumerate(zip(ev.estacoes, momentos)):
+        sc = ev.secao_em(s)
+        sig_sup, sig_inf = ev.tensoes(s, m)
+        mt_ = m + p * ev.excentricidade(s)
+        for face, sig, c, as_, sinal in (("inf", sig_inf, c_inf, arm.adotada_inf(i), 1.0),
+                                         ("sup", sig_sup, c_sup, arm.adotada_sup(i), -1.0)):
+            w = ss = 0.0
+            if sig > lim_tracao + 1e-9 and sinal * mt_ > 0.0:
+                _x, ss = estadio_ii(sc, ev.largura, as_, c / 100.0, p, mt_)
+                acr = 100.0 * min(c + 7.5 * phi_mm / 10.0, sc.altura * 50.0)     # cm²/m
+                w = vpro.wk_nbr(ss, phi_mm, fctm, as_ / acr, eta1=eta1)
+            getattr(sai, f"wk_{face}").append(w)
+            getattr(sai, f"sigma_s_{face}").append(ss)
+    return sai

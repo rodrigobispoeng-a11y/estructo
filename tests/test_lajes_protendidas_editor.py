@@ -1,6 +1,8 @@
 """LP.1b: editor de lajes protendidas do pavimento (janela, Criar RPU, Inserir RTE, consistência, desfazer)."""
 from __future__ import annotations
 
+import math
+
 import pytest
 from PySide6.QtCore import QPointF, Qt
 
@@ -30,7 +32,7 @@ def test_abas_do_eaglpro_e_modo_planta(editor):
     assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Perfil", "Cabos"]
     assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Planta"
     assert editor.botoes["criar_rpu"].isEnabled() and editor.botoes["gerar_cabos"].isEnabled()   # LP.5
-    assert not editor.botoes["inserir_cabo"].isEnabled()                                      # LP.5b
+    assert editor.botoes["inserir_cabo"].isEnabled() and not editor.botoes["vista_espacial"].isEnabled()   # LP.5b
 
 
 def test_criar_rpu_pelos_pontos_com_os_dados_da_proxima_e_desfazer(editor, qtbot):
@@ -812,3 +814,81 @@ def test_duplo_clique_na_rpu_entra_na_elevacao(editor):
     editor.area.alterarPedido.emit(r)                       # o que o duplo clique da planta emite
     assert editor.pilha.currentWidget() is editor.elevacao and editor.rpu_elevacao is r
     assert editor.elevacao.ev is not None and editor.rodape.text().startswith(f"Elevação de {r.nome}")
+
+
+# --- LP.5b: edição dos cabos em planta --------------------------------------------------------------------------------
+def test_inserir_cabo_avulso_pelos_pontos_com_os_dados_do_proximo(editor, qtbot):
+    """«Dados cabo» + «Inserir cabo» (EAGLPRO): 3 cliques e Enter fazem um cabo avulso (sem RPU, número livre) com os
+    dados do próximo cabo; Ctrl+Z tira."""
+    pav = editor.pavimento
+    la = pav.lajes[0]
+    xs, ys = [p[0] for p in la.contorno], [p[1] for p in la.contorno]
+    d = editor.dados_do_proximo_cabo()
+    d.cordoalhas.setValue(4)
+    d.accept()
+    assert editor.proximo_cabo.cordoalhas == 4
+    editor.area.definir_snaps(set())
+    editor.inserir_cabo()
+    assert editor.area.modo == "cabo"
+    y = round((min(ys) + max(ys)) / 2, 2)
+    for x in (min(xs) + 0.5, (min(xs) + max(xs)) / 2, max(xs) - 0.5):
+        _clicar(qtbot, editor.area, round(x, 2), y)
+    qtbot.keyClick(editor.area, Qt.Key.Key_Return)
+    assert len(pav.cabos_laje) == 1
+    c = pav.cabos_laje[0]
+    assert c.rpu_id == "" and c.numero == 1 and c.cordoalhas == 4 and len(c.pontos) == 3 and c.direcao == "Principal"
+    assert editor.area.selecionada is c and "Avulso" in editor.rodape.text() + editor.area.dica_do_cabo(c)
+    editor.desfazer()
+    assert pav.cabos_laje == []
+
+
+def test_inserir_ponto_grip_e_intermediaria_no_cabo(editor, qtbot):
+    """Inserir ponto (clique no cabo e Enter) cria um vértice; o grip do cabo escolhido arrasta o vértice; Inserir e
+    Remover intermediária; um Ctrl+Z por comando."""
+    _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    pav = editor.pavimento
+    c = next((k for k in pav.cabos_laje if len(k.pontos) == 2), pav.cabos_laje[0])
+    meio = pl._ponto_medio(c.pontos)
+    editor.comando_cabos("ponto")
+    _clicar(qtbot, editor.area, *meio)
+    qtbot.keyClick(editor.area, Qt.Key.Key_Return)
+    assert len(c.pontos) >= 3 and c.alinhamento_editado
+    n = len(c.pontos)
+    editor.area.selecionada = c
+    k = min(range(len(c.pontos)), key=lambda i: math.dist(c.pontos[i], meio))
+    campos = editor.area.campos_do_grip(c, "vertice", k, (meio[0], meio[1] + 0.3))
+    editor._grip_solto(c, campos)
+    assert c.pontos[k] == pytest.approx((meio[0], meio[1] + 0.3), abs=0.02)
+    editor.desfazer()
+    assert len(c.pontos) == n
+    assert editor.aplicar_aos_cabos("intermediaria", [(c, meio), (c, c.pontos[0])])   # a da ponta não entra
+    assert len(c.intermediarias) == 1
+    assert editor.aplicar_aos_cabos("remover_intermediaria", [(c, meio)]) and c.intermediarias == []
+    editor.area.grab()
+
+
+def test_desviar_e_interferencia_nas_duas_direcoes(editor):
+    """Duas RPUs cruzadas: Gerar todos (com o desvio em furos e pilares), o «Desviar» manual, e os Parâmetros
+    «Círculo/Interferência» e «Sobreposição» desenham as marcas; os cruzamentos têm as alturas das elevações."""
+    from estructo.lajes import edicao_cabos as ec
+    _rpu_no_meio(editor)
+    pav = editor.pavimento
+    la = pav.lajes[0]
+    xs, ys = [p[0] for p in la.contorno], [p[1] for p in la.contorno]
+    mx = round((min(xs) + max(xs)) / 2, 2)
+    editor.escolher_direcao("Secundária")
+    assert editor.criar_rpu_com([(mx, round(min(ys) + 0.5, 2)), (mx, round(max(ys) - 0.5, 2))])
+    assert editor.gerar_cabos(confirmar=False)
+    assert {c.direcao for c in pav.cabos_laje} == {"Principal", "Secundária"}
+    assert all(c.alturas for c in pav.cabos_laje)
+    todas = ec.interferencias(pav.cabos_laje)
+    assert any(i.tipo in (ec.CRUZAMENTO, ec.INTERFERENCIA) for i in todas)
+    p = editor.parametros_de_cabos()
+    p.duas.setChecked(True)
+    p.interferencia.setChecked(True)
+    p.sobreposicao.setChecked(True)
+    p.accept()
+    assert editor.area.parametros_cabos["interferencia"] and editor.area.parametros_cabos["sobreposicao"]
+    editor.desviar_cabos()                         # já desviados no Gerar todos: nada novo ou só confirma
+    editor.area.grab()

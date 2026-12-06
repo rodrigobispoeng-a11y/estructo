@@ -89,8 +89,12 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
             except Exception as erro:       # noqa: BLE001 — RPU sem esforços (fora das lajes): segue com as outras
                 g.avisos.append(f"{rpu.nome}: sem elevação ({str(erro)[:80]})")
         if ev is not None:
+            from estructo.lajes import edicao_cabos as ec
             al = alongamentos_da_rpu(ev, rpu, float(c["mu"]), float(c["k"]), float(c["ep"]))
             cabos = pl.cabos_da_rpu(rpu, ev.n_adotado, ev.p0, al)
+            alturas = ec.alturas_da_elevacao(ev)          # LP.5b: altura do eixo do fundo, para os cruzamentos
+            for cabo in cabos:
+                cabo.alturas = list(alturas)
         elif rpu.numero_cabos > 0:
             g.avisos.append(f"{rpu.nome}: {rpu.numero_cabos} cabo(s) dos dados da RPU, sem a elevação (força e "
                             "alongamentos zerados)")
@@ -102,7 +106,30 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
             g.avisos.append(f"{rpu.nome}: o nome não tem número; os cabos ficam com o número 0 (use «Renumerar»)")
         g.cabos.extend(cabos)
         g.por_rpu[rpu.id] = len(cabos)
+    if g.cabos and str(central.get("desviar_ao_gerar", "Sim")) == "Sim":
+        g.avisos.extend(aplicar_desvio(g.cabos, edificio, pavimento, central))
     return g
+
+
+def aplicar_desvio(cabos: list, edificio, pavimento, central: dict) -> list[str]:
+    """LP.5b: desvia em planta (no lugar) os cabos que passam por furos e pilares, pelos critérios «lajes_prot_*»
+    (`edicao_cabos.desviar`); devolve os avisos, com uma linha por cabo desviado."""
+    d = desvio_dos_cabos(cabos, edificio, pavimento, central)
+    por_id = {c.id: c for c in cabos}
+    for ident, campos in d.campos.items():
+        for k, v in campos.items():
+            setattr(por_id[ident], k, v)
+    return d.avisos + ([f"{len(d.campos)} cabo(s) desviado(s) em furos e pilares (NBR 6118, 20.3.2.5)"]
+                       if d.campos else [])
+
+
+def desvio_dos_cabos(cabos: list, edificio, pavimento, central: dict):
+    from estructo.lajes import edicao_cabos as ec
+    return ec.desviar(cabos, ec.obstaculos_do_pavimento(edificio, pavimento),
+                      folga_furo=float(central.get("folga_furo", 7.5)) / 100.0,
+                      folga_pilar=float(central.get("folga_pilar", 7.5)) / 100.0,
+                      inclinacao=1.0 / float(central.get("inclinacao_desvio", 10.0)),
+                      cabos_no_pilar=int(round(float(central.get("cabos_no_pilar", 2)))))
 
 
 # --- desenho do cabo em planta ---------------------------------------------------------------------------------------
@@ -215,3 +242,37 @@ def _aparar(linha, s0: float, s1: float):
         return saida or [p[-1]]
     linha = cortar(list(linha), s0) if s0 > 0 else list(linha)
     return list(reversed(cortar(list(reversed(linha)), s1))) if s1 > 0 else linha
+
+
+# LP.5b: ancoragem intermediária em planta, como o ícone do EAGLPRO («Inserir intermediária»: o cabo passa por dentro de
+# um retângulo): a caixa da emenda com 15 cm ao longo do cabo e a placa no meio, 2 cm além das cordoalhas de fora
+# (HIPÓTESE D-1233; Eng. Rodrigo, 06/12/2026: «diminua o tamanho do símbolo», era 30 cm e 4 cm)
+COMPRIMENTO_INTERMEDIARIA = 0.15    # m
+FOLGA_INTERMEDIARIA = 0.02          # m, da cordoalha de fora à caixa
+
+
+def linhas_das_intermediarias(cabo) -> list[list[tuple[float, float]]]:
+    """Polilinhas (m) das ancoragens intermediárias do cabo: a caixa e a placa em cada abscissa de `intermediarias`."""
+    import math
+    from estructo.lajes import edicao_cabos as ec
+    pts = [tuple(p) for p in cabo.pontos]
+    if len(pts) < 2 or not cabo.intermediarias:
+        return []
+    nc = max(1, int(cabo.cordoalhas))
+    if nc > MAX_CORDOALHAS_ABERTAS:
+        nc = 1
+    meia = (nc - 1) / 2.0 * SEPARACAO_CORDOALHAS + FOLGA_INTERMEDIARIA
+    saida = []
+    for s in cabo.intermediarias:
+        a = ec.ponto_em(pts, s - COMPRIMENTO_INTERMEDIARIA / 2.0)
+        b = ec.ponto_em(pts, s + COMPRIMENTO_INTERMEDIARIA / 2.0)
+        n = max(math.dist(a, b), 1e-9)
+        ux, uy = (b[0] - a[0]) / n, (b[1] - a[1]) / n
+        vx, vy = -uy, ux
+        m = ec.ponto_em(pts, s)
+        saida.append([(a[0] + meia * vx, a[1] + meia * vy), (b[0] + meia * vx, b[1] + meia * vy),
+                      (b[0] - meia * vx, b[1] - meia * vy), (a[0] - meia * vx, a[1] - meia * vy),
+                      (a[0] + meia * vx, a[1] + meia * vy)])
+        p = meia + FOLGA_INTERMEDIARIA
+        saida.append([(m[0] + p * vx, m[1] + p * vy), (m[0] - p * vx, m[1] - p * vy)])
+    return saida

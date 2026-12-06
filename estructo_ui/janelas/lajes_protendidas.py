@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from typing import Any
 
 from PySide6.QtCore import QPointF, QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -57,8 +58,11 @@ COR_GRIP = "#4FA3FF"
 # LP.5: cabos em planta na cor do cabo da elevação (verde do Mcab; regra do Eng. Rodrigo de 06/12/2026 02h55: «o cabo
 # fica na cor do diagrama correspondente»); o escolhido ganha o brilho branco das RPUs
 from estructo.lajes.visualizar import COR_TEXTO as COR_CABO     # noqa: E402
+# LP.5b: marcas dos Parâmetros de cabos (interferência em vermelho, sobreposição em magenta; ACI 1 e 6 do editor)
+COR_INTERFERENCIA, COR_SOBREPOSICAO = "#FF3B3B", "#FF4DFF"
 NUMERO_CABO_PX = 14.0     # espaçamento mínimo na tela para mostrar o número em cada cabo (abaixo, só o da RPU)
 PASSO_PONTO = 0.01        # m: o ponto clicado vai ao centímetro
+ACOES_POR_PONTO = ("ponto", "remover_ponto", "intermediaria", "remover_intermediaria")   # LP.5b: um clique, um ponto
 
 
 class PlantaProtendidas(VistaDocumento):
@@ -99,7 +103,8 @@ class PlantaProtendidas(VistaDocumento):
         self._previa = None                       # cópia da RPU durante o arrasto do grip
         # LP.5: cabos em planta. Parâmetros de cabos do EAGLPRO (captura 15): numeração, mostrar 2 direções ou 1
         self.ver_cabos = True
-        self.parametros_cabos = {"numeracao": True, "duas_direcoes": False}
+        self.parametros_cabos = {"numeracao": True, "duas_direcoes": False, "interferencia": False,
+                                 "sobreposicao": False}
         self.acao_cabos = ""                      # modo "cabos": a ação que recebe os cabos escolhidos
         self.escolha_cabos: dict[str, tuple] = {}   # id do cabo → (cabo, ponto de referência)
         self.selecao_por = ""                     # "" pontos; "L" linha; "W" janela (como o «<L> <W>» do TQS)
@@ -151,12 +156,14 @@ class PlantaProtendidas(VistaDocumento):
             self.mostrar_sobreposicao("cabos", None)
             return
         sobre = Sobreposicao()
-        escolhidos = set(self.escolha_cabos)
+        escolhidos = {k.split("#")[0] for k in self.escolha_cabos}
         if isinstance(self.selecionada, pl.CaboLaje):
             escolhidos.add(self.selecionada.id)
+        if self._grip is not None and isinstance(self._grip[0], pl.CaboLaje) and self._previa is not None:
+            cabos = [self._previa if c is self._grip[0] else c for c in cabos]     # arrasto do grip do cabo
         por_rpu: dict[str, list] = {}
         for c in cabos:
-            por_rpu.setdefault(c.rpu_id, []).append(c)
+            por_rpu.setdefault(c.rpu_id or c.id, []).append(c)
         for lista in por_rpu.values():
             lista.sort(key=lambda c: c.indice)
             s = min((min(math.dist(a.pontos[0], b.pontos[0]) for b in lista if b is not a) for a in lista),
@@ -170,10 +177,63 @@ class PlantaProtendidas(VistaDocumento):
                 sobre.linhas.extend((linha, COR_CABO) for linha in cp.linhas_do_cabo(c))
                 for texto, ponto in cp.rotulos_do_cabo(c):            # «5C», «6C»… acima de 4 cordoalhas
                     sobre.textos.append((texto, ponto, 0.0, 1.8, COR_CABO))
+                for linha in cp.linhas_das_intermediarias(c):            # LP.5b
+                    sobre.linhas.append((linha, COR_CABO))
                 if numerar:                       # no meio do feixe (regra do Eng. Rodrigo, 06/12/2026)
-                    m = pl._ponto_medio(c.pontos)
+                    m = self._lugar_do_numero(c, cabos)
                     sobre.textos.append((str(c.numero), (m[0], m[1] + self._m(3)), 0.0, 1.8, COR_CABO))
+        self._marcas_de_interferencia(sobre, cabos)
+        alvo = self._previa if (self._grip is not None and isinstance(self._grip[0], pl.CaboLaje)) else (
+            self.selecionada if isinstance(self.selecionada, pl.CaboLaje) else None)
+        if alvo is not None and not self.modo:                         # LP.5b: grips nos vértices do cabo
+            h = self._m(self.LADO_GRIP_PX) / 2
+            for (x, y), _tipo, _i in self.grips(alvo):
+                sobre.linhas.append(([(x - h, y - h), (x + h, y - h), (x + h, y + h), (x - h, y + h), (x - h, y - h)],
+                                     COR_GRIP))
         self.mostrar_sobreposicao("cabos", sobre)
+
+    FRACOES_NUMERO = (0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7)
+    FOLGA_NUMERO_PX = 12.0
+
+    def _lugar_do_numero(self, c, cabos) -> tuple[float, float]:
+        """O número fica no meio do cabo (regra do Eng. Rodrigo, 06/12/2026); só sai do meio, o mínimo possível ao longo
+        do cabo, quando ali passa um cabo da outra direção ou há uma ancoragem intermediária (LP.5b: textos afastados
+        das linhas, regra geral de 22/11)."""
+        from estructo.geometria import poligonos as pg
+        from estructo.lajes import edicao_cabos as ec
+        outros = [k for k in cabos if k.direcao != c.direcao and len(k.pontos) >= 2]
+        L = pl.comprimento_do_cabo(c)
+        folga = self._m(self.FOLGA_NUMERO_PX)
+        for f in self.FRACOES_NUMERO:
+            p = ec.ponto_em(c.pontos, f * L)
+            if any(abs(f * L - x) < cp.COMPRIMENTO_INTERMEDIARIA + folga for x in c.intermediarias):
+                continue
+            if all(pg.distancia_ponto_segmento(p, a, b) > folga for k in outros for a, b in zip(k.pontos, k.pontos[1:])):
+                return p
+        return pl._ponto_medio(c.pontos)
+
+    def interferencias(self, cabos=None) -> list:
+        """LP.5b: cruzamentos e conflitos dos cabos mostrados (`lajes.edicao_cabos.interferencias`)."""
+        from estructo.lajes import edicao_cabos as ec
+        return ec.interferencias(self.cabos_visiveis() if cabos is None else cabos)
+
+    def _marcas_de_interferencia(self, sobre, cabos) -> None:
+        """Parâmetros de cabos do EAGLPRO (captura 15): «Círculo/Interferência de cabos» marca com um círculo vermelho os
+        cruzamentos em que os cabos não cabem um sobre o outro; «Sobreposição de cabos», em magenta, os feixes da mesma
+        direção a menos de 5 cm livres (20.3.2.3)."""
+        from estructo.lajes import edicao_cabos as ec
+        quer = {ec.INTERFERENCIA: self.parametros_cabos.get("interferencia"),
+                ec.SOBREPOSICAO: self.parametros_cabos.get("sobreposicao")}
+        if not any(quer.values()):
+            return
+        r = self._m(9.0)
+        for i in self.interferencias(cabos):
+            if not quer.get(i.tipo):
+                continue
+            cor = COR_INTERFERENCIA if i.tipo == ec.INTERFERENCIA else COR_SOBREPOSICAO
+            x, y = i.ponto
+            sobre.linhas.append(([(x + r * math.cos(2 * math.pi * k / 24), y + r * math.sin(2 * math.pi * k / 24))
+                                  for k in range(25)], cor, 2.0))
 
     def cabo_no_pixel(self, pos, raio_px: float = 6.0):
         """O cabo visível mais perto do pixel, até `raio_px`; None se nenhum."""
@@ -242,11 +302,12 @@ class PlantaProtendidas(VistaDocumento):
                 self._tracejado(list(t.contorno) + [t.contorno[0]], cor, sobre.linhas)
                 c = max(t.contorno, key=lambda q: q[1] - q[0])      # canto de cima à esquerda
                 sobre.textos.append((t.nome, (c[0] + self._m(20), c[1] - self._m(16)), 0.0, 2.0, cor))
+        previa_rpu = self._previa if isinstance(self._previa, pl.RegiaoProtensaoUniforme) else None
         for r in self.rpus_visiveis():
-            if self._previa is not None and r is self._grip[0]:
-                r = self._previa
-            self._rpu(sobre, r, r is self.selecionada or (self._previa is not None and r is self._previa))
-        alvo = self._previa or (self.selecionada if isinstance(self.selecionada, pl.RegiaoProtensaoUniforme)
+            if previa_rpu is not None and r is self._grip[0]:
+                r = previa_rpu
+            self._rpu(sobre, r, r is self.selecionada or (previa_rpu is not None and r is previa_rpu))
+        alvo = previa_rpu or (self.selecionada if isinstance(self.selecionada, pl.RegiaoProtensaoUniforme)
                                 and self.selecionada.direcao == self.direcao else None)
         if alvo is not None and not self.modo:
             h = self._m(self.LADO_GRIP_PX) / 2
@@ -332,9 +393,11 @@ class PlantaProtendidas(VistaDocumento):
 
     def grips(self, r) -> list:
         """[(ponto, tipo, índice)]: "ponta" (comprimento), "desvio" (ponto intermediário), "largura" (+1 lado
-        esquerdo, −1 lado direito)."""
+        esquerdo, −1 lado direito). Cabo (LP.5b): "vertice" em cada ponto da linha."""
         if len(r.pontos) < 2:
             return []
+        if isinstance(r, pl.CaboLaje):
+            return [(tuple(p), "vertice", i) for i, p in enumerate(r.pontos)]
         n = len(r.pontos)
         saida = [(tuple(p), "ponta" if i in (0, n - 1) else "desvio", i) for i, p in enumerate(r.pontos)]
         m, nn = self._trecho_da_largura(r)
@@ -345,7 +408,10 @@ class PlantaProtendidas(VistaDocumento):
 
     def grip_no_pixel(self, pos):
         r = self.selecionada
-        if not isinstance(r, pl.RegiaoProtensaoUniforme) or r.direcao != self.direcao:
+        if isinstance(r, pl.CaboLaje):
+            if r not in self.cabos_visiveis():
+                return None
+        elif not isinstance(r, pl.RegiaoProtensaoUniforme) or r.direcao != self.direcao:
             return None
         import math
         for ponto, tipo, i in self.grips(r):
@@ -357,6 +423,9 @@ class PlantaProtendidas(VistaDocumento):
     def campos_do_grip(self, r, tipo: str, i: int, ponto) -> dict:
         """Os campos novos da RPU com o grip (`tipo`, `i`) levado a `ponto` (m)."""
         import math
+        if tipo == "vertice":                                    # LP.5b: vértice do cabo
+            from estructo.lajes import edicao_cabos as ec
+            return ec.com_vertice_movido(r, i, ponto)
         pts = [tuple(p) for p in r.pontos]
         if tipo == "desvio":
             pts[i] = (float(ponto[0]), float(ponto[1]))
@@ -388,6 +457,10 @@ class PlantaProtendidas(VistaDocumento):
     # --- mouse e teclado (a vista base trata o pan, o zoom e o enquadrar)
     def objeto_no_ponto(self, x: float, y: float):
         from estructo.geometria import poligonos as pg
+        if self.cabos_visiveis():                                # LP.5b: o cabo sob o cursor vem antes da faixa
+            c = self.cabo_no_pixel(self.para_tela(x, y), 5.0)
+            if c is not None:
+                return c
         for r in reversed(self.rpus_visiveis()):
             c = pl.contorno(r)
             if len(c) >= 3 and pg.ponto_no_poligono((x, y), c) != pg.FORA:
@@ -423,6 +496,7 @@ class PlantaProtendidas(VistaDocumento):
         self.selecionada = self.objeto_no_ponto(*self._modelo_no_pixel(float(pos.x()), float(pos.y())))
         self.selecaoMudou.emit()
         self.atualizar()
+        self.desenhar_cabos()
 
     def _clique_cabos(self, pos) -> None:
         p = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
@@ -437,7 +511,9 @@ class PlantaProtendidas(VistaDocumento):
                 self.pontos, self.cursor, self.selecao_por = [], None, ""
         else:
             c = self.cabo_no_pixel(pos)
-            if c is not None:
+            if c is not None and self.acao_cabos in ACOES_POR_PONTO:     # LP.5b: cada clique é um ponto no cabo
+                self.escolha_cabos[f"{c.id}#{len(self.escolha_cabos)}"] = (c, p)
+            elif c is not None:
                 if c.id in self.escolha_cabos:
                     del self.escolha_cabos[c.id]
                 else:
@@ -468,6 +544,8 @@ class PlantaProtendidas(VistaDocumento):
             for k, v in self.campos_do_grip(r, tipo, i, p).items():
                 setattr(self._previa, k, v)
             self.atualizar()
+            if isinstance(r, pl.CaboLaje):
+                self.desenhar_cabos()
         elif self.modo:
             self.cursor = self.ponto_capturado(pos, self.pontos[-1] if self.pontos else None)
             self.atualizar()
@@ -484,6 +562,7 @@ class PlantaProtendidas(VistaDocumento):
         if campos:
             self.gripSolto.emit(r, campos)
         self.atualizar()
+        self.desenhar_cabos()
 
     def duplo_clique(self, pos) -> bool:
         if not self.modo and self.pavimento is not None:
@@ -809,13 +888,15 @@ ABAS = (
                                       ("recalcular_perfil", "Recalcular perfil", ""))),
                   ("Catálogo de perfil", (("catalogar", "Catalogar", ""), ("importar_perfil", "Importar", ""))))),
     # LP.5: a aba «Cabos» do EAGLPRO (captura 29); o que falta fica desligado com a fatia
-    ("Cabos", (("Gerar", (("gerar_cabos", "Gerar todos", ""), ("inserir_cabo", "Inserir cabo", "LP.5b"))),
+    ("Cabos", (("Gerar", (("gerar_cabos", "Gerar todos", ""), ("dados_cabo", "Dados cabo", ""),
+                          ("inserir_cabo", "Inserir cabo", ""))),
                ("Editar", (("alterar_cabos", "Alterar dados", ""),)),
-               ("Alinhamento", (("inserir_ponto_cabo", "Inserir ponto", "LP.5b"),
-                                ("remover_ponto_cabo", "Remover ponto", "LP.5b"))),
+               ("Alinhamento", (("inserir_ponto_cabo", "Inserir ponto", ""),
+                                ("remover_ponto_cabo", "Remover ponto", ""),
+                                ("desviar_cabos", "Desviar em furos e pilares", ""))),
                ("Ancoragem", (("inserir_ativa", "Inserir ativa", ""), ("inserir_passiva", "Inserir passiva", ""),
-                              ("inserir_intermediaria", "Inserir intermediária", "LP.5b"),
-                              ("remover_intermediaria", "Remover intermediária", "LP.5b"),
+                              ("inserir_intermediaria", "Inserir intermediária", ""),
+                              ("remover_intermediaria", "Remover intermediária", ""),
                               ("inverter_ancoragens", "Inverter ancoragens", ""))),
                ("Outros", (("vista_espacial", "Vista espacial", "LP.8"),
                            ("parametros_cabos", "Parâmetros de cabos", ""))))),
@@ -844,7 +925,8 @@ ICONES = {
     "catalogar": "lp_catalogar", "importar_perfil": "lp_importar_perfil",
     "alterar_ponto_diagrama": "lp_alterar_ponto_diagrama", "escalar_ponto_diagrama": "lp_escalar_ponto_diagrama",
     "reducao_negativos": "lp_reducao_negativos", "restaurar_diagramas": "lp_restaurar_diagramas",
-    "gerar_cabos": "lp_gerar_cabos", "inserir_cabo": "lp_inserir_cabo", "alterar_cabos": "lp_alterar_cabos",
+    "gerar_cabos": "lp_gerar_cabos", "inserir_cabo": "lp_inserir_cabo", "dados_cabo": "lp_dados_cabo",
+    "desviar_cabos": "lp_desviar_cabos", "alterar_cabos": "lp_alterar_cabos",
     "inserir_ponto_cabo": "lp_inserir_ponto_cabo", "remover_ponto_cabo": "lp_remover_ponto_cabo",
     "inserir_ativa": "lp_inserir_ativa", "inserir_passiva": "lp_inserir_passiva",
     "inserir_intermediaria": "lp_inserir_intermediaria", "remover_intermediaria": "lp_remover_intermediaria",
@@ -897,7 +979,18 @@ DICAS_LP3C2 = {
     "inserir_ativa": "Inserir ativa: a ponta do cabo mais perto do clique vira ancoragem ativa.",
     "inserir_passiva": "Inserir passiva: a ponta do cabo mais perto do clique vira ancoragem passiva.",
     "inverter_ancoragens": "Inverter ancoragens: troca a ponta ativa e a passiva dos cabos escolhidos.",
-    "parametros_cabos": "Parâmetros de cabos: numeração e cabos de uma ou das duas direções.",
+    "parametros_cabos": "Parâmetros de cabos: numeração, círculo nas interferências, sobreposições e cabos de uma ou "
+                        "das duas direções.",
+    # LP.5b
+    "dados_cabo": "Dados cabo: cordoalhas, força P0, bitola e alongamentos do próximo cabo avulso a inserir.",
+    "inserir_cabo": "Inserir cabo: cabo avulso (sem RPU) por 2 ou mais pontos; Enter ou botão direito conclui.",
+    "inserir_ponto_cabo": "Inserir ponto: clique sobre o cabo; o ponto vira um vértice para arrastar pelo grip.",
+    "remover_ponto_cabo": "Remover ponto: clique perto do vértice do cabo que sai (as pontas ficam).",
+    "desviar_cabos": "Desviar em furos e pilares: desvio em planta com corda 1/10 em parábola, folga de 7,5 cm e 5 cm "
+                     "entre os cabos; dois cabos por direção passam por dentro do pilar (NBR 6118, 20.3.2.4 a "
+                     "20.3.2.6).",
+    "inserir_intermediaria": "Inserir intermediária: ancoragem intermediária no ponto clicado do cabo.",
+    "remover_intermediaria": "Remover intermediária: tira a ancoragem intermediária mais perto do clique.",
     "ver_cabos": "Mostrar ou esconder os cabos em planta.",
 }
 
@@ -944,6 +1037,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.proxima.cordoalhas_por_cabo = int(round(float(self.criterios_protensao()["cordoalhas_por_cabo"])))
         except Exception:                       # noqa: BLE001 — projeto sem critérios: fica o padrão da RPU
             pass
+        # LP.5b: «Dados cabo» do próximo cabo avulso (2 cordoalhas Ø12,7 como a RPU nova)
+        self.proximo_cabo = pl.CaboLaje(cordoalhas=self.proxima.cordoalhas_por_cabo, bitola=self.proxima.bitola,
+                                        ancoragem_inicio="Ativa", ancoragem_fim="Passiva")
         self.visualizar = {"diagramas": False}
         self.rpu_elevacao = None                     # RPU mostrada no modo Elevação
         self._escolher_para_elevacao = False         # «Detalhar outra RPU»: o próximo clique numa RPU abre a elevação
@@ -982,6 +1078,13 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "inserir_ativa": lambda: self.comando_cabos("ativa"),
                  "inserir_passiva": lambda: self.comando_cabos("passiva"),
                  "inverter_ancoragens": lambda: self.comando_cabos("inverter"),
+                 # LP.5b
+                 "dados_cabo": self.dados_do_proximo_cabo, "inserir_cabo": self.inserir_cabo,
+                 "inserir_ponto_cabo": lambda: self.comando_cabos("ponto"),
+                 "remover_ponto_cabo": lambda: self.comando_cabos("remover_ponto"),
+                 "inserir_intermediaria": lambda: self.comando_cabos("intermediaria"),
+                 "remover_intermediaria": lambda: self.comando_cabos("remover_intermediaria"),
+                 "desviar_cabos": self.desviar_cabos,
                  "parametros_cabos": self.parametros_de_cabos,
                  "direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
                  "direcao_secundaria": lambda: self.escolher_direcao(pl.DIRECOES[1]),
@@ -1269,7 +1372,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         return ok
 
     def _grip_solto(self, rpu, campos: dict) -> None:
-        self._executar_dif(cm.alterar(self.edificio, rpu.id, **campos, hiperestatico_calculado=False))
+        if isinstance(rpu, pl.CaboLaje):                         # LP.5b: vértice do cabo
+            self._executar_dif(cm.alterar(self.edificio, rpu.id, **campos))
+            self.area.desenhar_cabos()
+        else:
+            self._executar_dif(cm.alterar(self.edificio, rpu.id, **campos, hiperestatico_calculado=False))
         self._estado()
 
     # --- modo Elevação (LP.3a): a RPU detalhada sobre o diagrama extraído da grelha (`lajes.elevacao_rpu`)
@@ -1328,7 +1435,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   "gama_hiper_favoravel", "gama_hiper_desfavoravel",
                   # LP.4b: ato da protensão
                   "compressao_ato", "tracao_ato", "fckj", "gama_p_ato", "gama_hiper_ato_favoravel",
-                  "gama_hiper_ato_desfavoravel", "fator_hiperestatico")
+                  "gama_hiper_ato_desfavoravel", "fator_hiperestatico",
+                  # LP.5b: desvio em furos e pilares
+                  "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -1765,7 +1874,10 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.botoes["alterar_rpu"].setEnabled(sel is not None)
         self.botoes["apagar"].setEnabled(sel is not None)
         self.botoes["divisao_rte"].setEnabled(isinstance(sel, pl.RegiaoTransferenciaEsforcos))
-        if not self.area.modo:
+        if not self.area.modo and isinstance(sel, pl.CaboLaje):   # LP.5b: cabo escolhido
+            self.rodape.setText(self.area.dica_do_cabo(sel) + "  Grips movem os pontos; duplo clique altera os dados; "
+                                "Delete apaga; Ctrl+Z desfaz.")
+        elif not self.area.modo:
             n = len(self.area.rpus_visiveis())
             self.rodape.setText(
                 f"Direção {self.area.direcao}: {n} RPU(s); {len(self.pavimento.rtes)} RTE(s). Clique escolhe; "
@@ -1823,6 +1935,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.criar_rpu_com(pontos)
         elif modo == "rte":
             self.criar_rte_com(pontos)
+        elif modo == "cabo":
+            self.inserir_cabo_com(pontos)
 
     def criar_rpu_com(self, pontos: list) -> bool:
         if len(pontos) < 2:
@@ -1860,6 +1974,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             d.open()
         elif isinstance(obj, pl.RegiaoTransferenciaEsforcos):
             self.divisao_rte()
+        elif isinstance(obj, pl.CaboLaje):                        # LP.5b: duplo clique no cabo = Alterar dados
+            self.alterar_cabos([obj])
 
     def alterar_rpu(self, rpu, valores: dict) -> bool:
         """Grava os dados da RPU e, se a ancoragem mudou, leva junto os cabos dela que seguem a seta (regra do Eng.
@@ -1979,7 +2095,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.mensagens.addItem(f"*** Aviso: {a}")
 
     TEXTO_ACAO_CABOS = {"alterar": "Alterar dados", "ativa": "Inserir ativa", "passiva": "Inserir passiva",
-                        "inverter": "Inverter ancoragens"}
+                        "inverter": "Inverter ancoragens", "ponto": "Inserir ponto", "remover_ponto": "Remover ponto",
+                        "intermediaria": "Inserir intermediária", "remover_intermediaria": "Remover intermediária"}
 
     def comando_cabos(self, acao: str) -> None:
         """Comandos que pedem cabos (Alterar dados, Inserir ativa/passiva, Inverter ancoragens): clique nos cabos (na
@@ -1990,6 +2107,12 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             return
         self.modo_planta()
         self.area.escolher_cabos(acao)
+        if acao in ACOES_POR_PONTO:
+            onde = {"ponto": "no lugar do ponto novo", "remover_ponto": "perto do vértice que sai",
+                    "intermediaria": "no lugar da ancoragem", "remover_intermediaria": "perto da intermediária"}[acao]
+            self.rodape.setText(f"{self.TEXTO_ACAO_CABOS[acao]}: clique sobre o cabo {onde} (um clique por ponto); "
+                                "Enter ou botão direito conclui; Esc cancela.")
+            return
         ponta = " perto da ponta que muda" if acao in ("ativa", "passiva") else ""
         self.rodape.setText(f"{self.TEXTO_ACAO_CABOS[acao]}: clique sobre os cabos{ponta}; «L» seleção por linha, «W» "
                             "por janela (dois cliques); Enter ou botão direito conclui; Esc cancela.")
@@ -1998,6 +2121,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         """Aplica a ação aos cabos escolhidos [(cabo, ponto)] num comando só."""
         if acao == "alterar":
             return self.alterar_cabos([c for c, _p in escolha])
+        if acao in ACOES_POR_PONTO:
+            return self._editar_pontos_dos_cabos(acao, escolha)
         alteracoes = []
         for c, ponto in escolha:
             if acao == "inverter":
@@ -2009,13 +2134,91 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area.desenhar_cabos()
         return ok
 
-    def dialogo_dados_cabos(self, cabos: list) -> DialogoDadosCabos:
+    def _editar_pontos_dos_cabos(self, acao: str, escolha: list) -> bool:
+        """LP.5b: Inserir/Remover ponto e Inserir/Remover intermediária, um clique por ponto, vários cabos num comando
+        só (um Ctrl+Z desfaz tudo)."""
+        import copy
+        from estructo.lajes import edicao_cabos as ec
+        funcao = {"ponto": ec.com_ponto_inserido, "remover_ponto": ec.sem_ponto,
+                  "intermediaria": ec.com_intermediaria, "remover_intermediaria": ec.sem_intermediaria}[acao]
+        copias: dict[str, Any] = {}
+        mudados: dict[str, dict] = {}
+        for c, ponto in escolha:
+            atual = copias.setdefault(c.id, copy.copy(c))
+            campos = funcao(atual, ponto)
+            for k, v in campos.items():
+                setattr(atual, k, v)
+            if campos:
+                mudados.setdefault(c.id, {}).update(campos)
+        if not mudados:
+            self.rodape.setText(f"{self.TEXTO_ACAO_CABOS[acao]}: nada mudou (ponto na ponta, colado noutro ou fora do "
+                                "cabo).")
+            return False
+        ok = self._executar_varias(list(mudados.items()), f"{self.TEXTO_ACAO_CABOS[acao]} ({len(mudados)} cabo(s))")
+        self.area.desenhar_cabos()
+        return ok
+
+    # --- LP.5b: cabo avulso e desvio
+    def dados_do_proximo_cabo(self) -> DialogoDadosCabos:
+        """«Dados cabo» do EAGLPRO: os dados do próximo cabo avulso (a mesma janela «Dados de Cabos», Ident. RPU −1)."""
+        d = self.dialogo_dados_cabos([self.proximo_cabo], titulo="Dados do próximo cabo a inserir")
+        d.accepted.connect(lambda: [setattr(self.proximo_cabo, k, v) for k, v in d.valores().items()])
+        d.open()
+        return d
+
+    def inserir_cabo(self) -> None:
+        self.modo_planta()
+        self.area.cancelar()
+        self.area.modo = "cabo"
+        self.area.setFocus()
+        self.rodape.setText("Inserir cabo: defina o cabo por 2 ou mais pontos; Enter ou botão direito conclui; Esc "
+                            "cancela. Dados do cabo em «Dados cabo».")
+
+    def inserir_cabo_com(self, pontos: list) -> bool:
+        from estructo.lajes import edicao_cabos as ec
+        if len(pontos) < 2:
+            self.rodape.setText("O cabo precisa de pelo menos 2 pontos.")
+            return False
+        numero = ec.numero_livre(self.pavimento)
+        cabo = ec.cabo_avulso(pontos, self.proximo_cabo, numero)
+        ok = self._executar_dif(cm.criar(self.edificio, cabo, self.pavimento.id))
+        if ok:
+            if cabo.direcao != self.area.direcao:
+                self.area.parametros_cabos["duas_direcoes"] = True       # o cabo novo fica à vista
+            self.area.selecionada = cabo
+            self.area.desenhar_cabos()
+            self.rodape.setText(f"{cabo.nome} inserido (avulso, direção {cabo.direcao.lower()}).")
+        return ok
+
+    def desviar_cabos(self) -> bool:
+        """«Desviar em furos e pilares» (LP.5b): desvia os cabos mostrados que passam por furos e pilares
+        (`lajes.cabos_planta.desvio_dos_cabos`, NBR 6118 20.3.2.4 a 20.3.2.6), num comando só."""
+        from estructo.lajes import cabos_planta as cp
+        cabos = self.area.cabos_visiveis()
+        if not cabos:
+            self.rodape.setText("Desviar: não há cabos à vista; use «Gerar todos».")
+            return False
+        d = cp.desvio_dos_cabos(cabos, self.edificio, self.pavimento, self.criterios_protensao())
+        self.mensagens.clear()
+        for a in d.avisos:
+            self.mensagens.addItem(f"*** Aviso: {a}")
+        if not d.campos:
+            self.rodape.setText("Desviar: nenhum cabo passa por furo ou pilar (fora os que ficam por dentro do pilar, "
+                                "20.3.2.6).")
+            return False
+        ok = self._executar_varias(list(d.campos.items()), f"Desviar {len(d.campos)} cabo(s) em furos e pilares")
+        self.area.desenhar_cabos()
+        self.rodape.setText(f"Desviar: {len(d.campos)} cabo(s) desviado(s) (corda 1/10 em parábola, NBR 6118 "
+                            "20.3.2.5).")
+        return ok
+
+    def dialogo_dados_cabos(self, cabos: list, titulo: str = "") -> DialogoDadosCabos:
         from estructo import unidades as un
         uf = un.unidade_de_apresentacao("forca")
         rpu = next((r for r in self.pavimento.rpus if r.id == cabos[0].rpu_id), None)
         return DialogoDadosCabos(cabos, rpu.nome if rpu else "", uf,
                                  lambda v: un.de_interna(v, "forca", uf), lambda v: un.para_interna(v, "forca", uf),
-                                 parent=self)
+                                 parent=self, titulo=titulo)
 
     def alterar_cabos(self, cabos: list) -> bool:
         d = self.dialogo_dados_cabos(cabos)

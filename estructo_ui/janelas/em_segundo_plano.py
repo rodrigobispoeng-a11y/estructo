@@ -44,11 +44,13 @@ class _Linha(QThread):
             self.erro = erro
 
 
-def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calculando", com_aviso: bool = False):
+def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calculando", com_aviso: bool = False,
+             janela: bool = True):
     """`funcao()` numa linha própria; devolve o que ela devolver ou levanta o que ela levantar. `titulo`: o da janela
     de andamento (04/12/2026: «Salvar projeto», «Exportar IFC»...). Com `com_aviso` (Q.5h5, cálculos de minutos), a
     função é chamada como `funcao(aviso)`, e `aviso(feitos, total, texto)` atualiza o texto e a barra da janela
-    (total 0: barra indeterminada)."""
+    (total 0: barra indeterminada). Sem `janela` (IU.F24), quem chama já mostra a sua (`andamento_passos`): a tela
+    responde do mesmo jeito, sem uma segunda janela de andamento."""
     # a coleta de lixo do Python roda na linha que aloca: na outra linha ela destruiria janelas e objetos do Qt já
     # soltos (o Qt só os destrói na linha da interface) e o programa cai (queda achada nos testes, 27/11/2026). Coleta
     # aqui antes, fica parada durante o cálculo e volta depois, de novo nesta linha (`estructo_ui.coleta_lixo`; no
@@ -57,12 +59,12 @@ def executar(funcao, texto: str, pai: QWidget | None = None, titulo: str = "Calc
     em_curso += 1
     try:
         with coleta_lixo.sem_coleta_automatica():
-            return _executar(funcao, texto, pai, titulo, com_aviso)
+            return _executar(funcao, texto, pai, titulo, com_aviso, janela)
     finally:
         em_curso -= 1
 
 
-def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False):
+def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False, mostrar=True):
     janela = QProgressDialog(texto, "", 0, 0, pai)
     ponte = None
     if com_aviso:
@@ -83,7 +85,7 @@ def _executar(funcao, texto, pai, titulo="Calculando", com_aviso=False):
     janela.setWindowTitle(titulo)
     janela.setCancelButton(None)                   # o cálculo é curto e não tem ponto de parada
     janela.setWindowModality(Qt.WindowModality.ApplicationModal)
-    janela.setMinimumDuration(ATRASO_DA_JANELA_MS)
+    janela.setMinimumDuration(ATRASO_DA_JANELA_MS if mostrar else 2**31 - 1)
     linha.finished.connect(laco.quit, Qt.ConnectionType.QueuedConnection)   # o quit chega dentro do exec
     linha.start()
     if not linha.isFinished():

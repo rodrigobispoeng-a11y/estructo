@@ -845,6 +845,33 @@ def test_duplo_clique_na_rpu_entra_na_elevacao(editor):
     assert editor.elevacao.ev is not None and editor.rodape.text().startswith(f"Elevação de {r.nome}")
 
 
+def test_menu_do_botao_direito_na_rpu(editor):
+    """Pedido do Eng. Rodrigo (06/12/2026): botão direito numa RPU abre um menu com Mover, Copiar, Apagar,
+    Propriedades e Abrir elevação; mover leva os cabos da RPU junto e desfaz num passo; copiar cria outra RPU."""
+    r = _rpu_no_meio(editor)
+    editor.modo_planta()
+    textos = [a[0] for a in editor.acoes_do_objeto(r) if a is not None]
+    assert textos == ["Mover", "Copiar", "Apagar", "Propriedades…", "Abrir elevação"]
+    antes = list(r.pontos)
+    # mover pelo modo da planta: ponto de base e destino
+    editor.area.selecionada = r
+    editor.iniciar_translacao("mover")
+    assert editor.area.modo == "mover"
+    editor.area.pontos = [(0.0, 0.0)]
+    editor.area.pontos.append((0.5, 0.25))
+    editor.area.concluir()
+    assert r.pontos == [(x + 0.5, y + 0.25) for x, y in antes] and not r.hiperestatico_calculado
+    editor.desfazer()
+    r = next(x for x in editor.pavimento.rpus if x.id == r.id)
+    assert r.pontos == antes
+    n = len(editor.pavimento.rpus)
+    assert editor.transladar_rpu(r, 0.0, 1.0, copiar=True)
+    assert len(editor.pavimento.rpus) == n + 1
+    copia = editor.area.selecionada
+    assert copia.id != r.id and copia.nome != r.nome and copia.pontos == [(x, y + 1.0) for x, y in antes]
+    assert not editor.transladar_rpu(r, 0.0, 0.0)            # sem deslocamento, nada muda
+
+
 # --- LP.5b: edição dos cabos em planta --------------------------------------------------------------------------------
 def test_inserir_cabo_avulso_pelos_pontos_com_os_dados_do_proximo(editor, qtbot):
     """«Dados cabo» + «Inserir cabo» (EAGLPRO): 3 cliques e Enter fazem um cabo avulso (sem RPU, número livre) com os

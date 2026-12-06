@@ -2663,9 +2663,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   alterada = ⚠ na árvore e no Detalhar, que não refaz e pergunta «Manter a armadura do TQS na fôrma nova?»; a
   emissão pede confirmação; pendência e observação no memorial; na prancha, sem marca: «Não insira a marca TQS», Eng.
   Rodrigo, 05/12/2026)
-- [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
+- [x] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
-  pavimento
+  pavimento. ACEITO pelo Eng. Rodrigo em 06/12/2026 («Aceitar com a L102 pendente»): OBRA-1 106/106 elementos, 0/404
+  posições, fôrma 2 (V106 1 cm aceita, L102 pendente de conferência no Modelador); OBRA-2 168/169, 1/703, fôrma 0;
+  OBRA-3 124/124, 0/500, fôrma 12 (VP101/V901 da fôrma do TQS desatualizada, aceita). Cotas da fôrma: 57/57, 622/637,
+  389/399. Pendente: L102 da OBRA-1
   - [x] T.10a (05/12/2026) Números do aceite (`tqs.aceite`) e ferramenta `tools/aceite_g11t.py` (importar, conferir a
     fôrma, Detalhar, contar, montar as folhas de um pavimento e emitir em DXF e PDF, medindo o tempo); relatório por
     edifício em `privado/aceite-g11t/`. Achado corrigido: um pilar que não se desenha derrubava o Detalhar inteiro

@@ -580,13 +580,15 @@ class VistaDocumento(VistaDesenho2D):
         if sobreposicao is None:
             return
         itens = []
-        for pontos, cor in sobreposicao.linhas:
+        for linha in sobreposicao.linhas:
+            pontos, cor = linha[0], linha[1]
+            largura = float(linha[2]) if len(linha) > 2 else 1.4      # px de tela (brilho de seleção: mais larga)
             caminho = QPainterPath()
             caminho.moveTo(*pontos[0])
             for q in pontos[1:]:
                 caminho.lineTo(*q)
             item = QGraphicsPathItem(caminho)
-            caneta = QPen(QColor(cor), 1.4)
+            caneta = QPen(QColor(cor), largura)
             caneta.setCosmetic(True)
             item.setPen(caneta)
             item.setZValue(Z_SELECAO - 0.5)

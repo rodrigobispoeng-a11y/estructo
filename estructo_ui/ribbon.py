@@ -506,7 +506,11 @@ ETAPAS: tuple[Etapa, ...] = (
         _dimensionamento("fundacoes", "Fundações", "fundacoes", COEFICIENTES),
         _dimensionamento("outros", "Outros", "pavimentos", COEFICIENTES),
         _dimensionamento("protensao", "Protensão", "viga", COEFICIENTES, (
-            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "cabos", palavras=("cordoalha",)),)),),
+            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "cabos", palavras=("cordoalha",)),
+                                  # LP.1b (05/12/2026): editor de lajes protendidas do pavimento atual (RPU/RTE)
+                                  _g("protensao.lajes", "Lajes protendidas", "laje_protendida",
+                                     palavras=("RPU", "RTE", "EAGLPRO", "editor de lajes protendidas",
+                                               "região de protensão uniforme")))),),
             "protensao"),
     )),
     Etapa(6, "Armaduras", "armaduras", (
@@ -637,7 +641,12 @@ ETAPAS: tuple[Etapa, ...] = (
                                               _g("bim.conferir_montagem_tqs", "Conferir a montagem",
                                                  "conferir_montagem_tqs",
                                                  palavras=("TQS", "conferir", "geometria", "lançamento",
-                                                           "ida", "LDF")))),)),
+                                                           "ida", "LDF")))),
+                          # PB.4 (06/12/2026): a volta do TQS atualiza o edifício de origem (no máximo 3 por grupo)
+                          GrupoRibbon("Volta do TQS", (_g("bim.atualizar_original_tqs", "Atualizar o original",
+                                                          "atualizar_original_tqs",
+                                                          palavras=("TQS", "volta", "atualizar", "sincronizar",
+                                                                    "sem perda", "ponte")),)),)),
         # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
         # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
         AbaRibbon("Volumetria", (

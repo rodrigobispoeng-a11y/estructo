@@ -154,3 +154,18 @@ def test_dados_do_documento_guardam_as_regras():
                            aco_estribo="CA-60", embutimento_arranque=0.6)
     volta = de_dados(d)["armacao"]
     assert (volta.acrescimo_sapata_cm, volta.topo_reservatorio_cm) == (50, 100)
+
+
+def test_3d_estribos_param_no_fundo_do_reservatorio():
+    # a colocação 3D: as barras do último lance chegam a 6,00 + 1,00 m; os estribos ficam abaixo do nível (6,00 m)
+    from estructo.aplicacoes.pilar_desenho import dados_da_aplicacao, de_dados
+    from estructo.colisao import colocacao as co
+    lances = _lances()
+    arm = _armar(topo_reservatorio_cm=100)
+    d = dados_da_aplicacao("P1", lances, arm, [(2, 3), (2, 3)], nivel_base="Fundação", cobrimento=0.03, aco="CA-50",
+                           aco_estribo="CA-60", embutimento_arranque=None)
+    barras = co.barras_pilar(de_dados(d))[0]
+    longs = [b for b in barras if b.papel == "longitudinal"]
+    ests = [b for b in barras if b.papel == "estribo"]
+    assert max(p[2] for b in longs for p in b.pontos) == pytest.approx(7.0, abs=1e-6)
+    assert max(p[2] for b in ests for p in b.pontos) < 6.0

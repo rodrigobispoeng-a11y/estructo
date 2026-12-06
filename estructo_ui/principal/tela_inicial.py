@@ -644,17 +644,23 @@ class TelaInicialMixin:
             if not tipos:
                 return None
         e = self._edificio_de_trabalho() or self.projeto.edificios[0]
+        from estructo_ui.janelas import em_segundo_plano
+
+        def detalhar():
+            # IU.F20 (06/12/2026): numa linha própria, com a janela de andamento (vigia de 05/12: 4 s de tela parada
+            # no arranjo dos textos dos pilares)
+            return em_segundo_plano.executar(
+                lambda: dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
+                                     sapatas=self.processamentos_sapatas.get(e.id),
+                                     blocos=self.processamentos_blocos.get(e.id)),
+                "Detalhando os elementos…", self, titulo="Detalhar elementos")
         try:
-            res = dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
-                               sapatas=self.processamentos_sapatas.get(e.id),
-                               blocos=self.processamentos_blocos.get(e.id))
+            res = detalhar()
         except ValueError as erro:
             self.statusBar().showMessage(f"Detalhar elementos: {erro}", 8000)
             return None
         if self.perguntar_forma_tqs(e, res):          # T.9: mantida a armadura do TQS na fôrma nova, detalha de novo
-            res = dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
-                               sapatas=self.processamentos_sapatas.get(e.id),
-                               blocos=self.processamentos_blocos.get(e.id))
+            res = detalhar()
         if res.refeitos_emitidos:                 # P.15b (D-391): refazer em folha emitida pede confirmação
             nomes = ", ".join(res.refeitos_emitidos.values())
             if not self.confirmar_detalhar(f"O cálculo mudou {nomes}, que já está(ão) em folha emitida. Refazer? A "

@@ -25,8 +25,9 @@ def test_estribos_18_4_3_a_mao():
     # φℓ 16 em 20 × 50: φt ≥ máx(5; 4) = 5; s ≤ mín(200; 200; 12·16 = 192) = 192 mm
     e = estribo_18_4_3(16.0, 0.20)
     assert (e.phi_t_min, e.s_max) == pytest.approx((5.0, 192.0))
-    # φℓ 25 com φt 5 < 25/4: s ≤ 90 000·25/(25·500) = 180 mm (e mín(200; 200; 300))
-    e = estribo_18_4_3(25.0, 0.20, phi_t_mm=5.0)
+    # φℓ 25 com φt 5 < 25/4, mesmo aço declarado: s ≤ 90 000·25/(25·500) = 180 mm (e mín(200; 200; 300)). Sem
+    # declarar, o φ5 é CA-60 e a longitudinal CA-50: recusado (A9 do CT-D4, test_pilar_estribo_mesmo_aco)
+    e = estribo_18_4_3(25.0, 0.20, phi_t_mm=5.0, mesmo_aco=True)
     assert e.s_max == pytest.approx(180.0)
     with pytest.raises(ValueError):                      # alternativa só com o mesmo aço
         estribo_18_4_3(25.0, 0.20, phi_t_mm=5.0, mesmo_aco=False)

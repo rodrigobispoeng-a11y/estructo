@@ -53,15 +53,40 @@ def _geometria(secao: SecaoConcreto):
     g = secao.__dict__.get("_geometria_integracao")
     if g is not None and g[0] == chave:
         return g[1]
-    pts = secao.extremos()
-    escala = float(np.ptp(pts[:, 0]) + np.ptp(pts[:, 1])) or 1.0
-    lados = []
-    for anel in secao.contornos + secao.furos:
-        x0, y0 = np.ascontiguousarray(anel[:, 0], dtype=float), np.ascontiguousarray(anel[:, 1], dtype=float)
-        lados.append((x0, y0, np.roll(x0, -1), np.roll(y0, -1)))
-    dados = (escala, lados, _agrupar_barras(secao), {}, {})     # [4]: dados fixos do concreto (ES.4), fora da memória que recomeça
+    conteudo = _conteudo(secao)
+    dados = _POR_CONTEUDO.get(conteudo) if conteudo is not None else None
+    if dados is None:
+        pts = secao.extremos()
+        escala = float(np.ptp(pts[:, 0]) + np.ptp(pts[:, 1])) or 1.0
+        lados = []
+        for anel in secao.contornos + secao.furos:
+            x0, y0 = np.ascontiguousarray(anel[:, 0], dtype=float), np.ascontiguousarray(anel[:, 1], dtype=float)
+            lados.append((x0, y0, np.roll(x0, -1), np.roll(y0, -1)))
+        dados = (escala, lados, _agrupar_barras(secao), {}, {})     # [4]: dados fixos do concreto (ES.4), fora da memória que recomeça
+        if conteudo is not None:
+            if len(_POR_CONTEUDO) >= _POR_CONTEUDO_MAX:
+                _POR_CONTEUDO.clear()
+            _POR_CONTEUDO[conteudo] = dados
     secao.__dict__["_geometria_integracao"] = (chave, dados)
     return dados
+
+
+# IU.F16 (05/12/2026, desempenho): seções de MESMO conteúdo (concreto, anéis, barras e aço, desconto) dividem os dados
+# da integração e a memória dos planos de ruína. O dimensionamento dos pilares monta uma seção nova para cada arranjo
+# de cada lance; os pilares iguais do edifício (mesma seção, mesmo concreto, mesmos arranjos candidatos) refaziam as
+# mesmas integrações. A chave é o pickle do conteúdo (valores e tipos exatos), então a mesma entrada dá a mesma conta.
+_POR_CONTEUDO: dict = {}
+_POR_CONTEUDO_MAX = 400
+
+
+def _conteudo(secao: SecaoConcreto) -> bytes | None:
+    import pickle
+    try:
+        return pickle.dumps((type(secao), secao.concreto, bool(secao.descontar_concreto_nas_barras),
+                             [np.asarray(a) for a in secao.contornos], [np.asarray(a) for a in secao.furos],
+                             list(secao.barras)), protocol=pickle.HIGHEST_PROTOCOL)
+    except Exception:                    # noqa: BLE001 (conteúdo que não serializa: dados só desta seção)
+        return None
 
 
 def _momentos_de_area(secao: SecaoConcreto, geo) -> tuple:

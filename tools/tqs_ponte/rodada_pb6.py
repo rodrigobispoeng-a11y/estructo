@@ -12,10 +12,12 @@ do TQS V26 e voltam sem diferença.
    da D-1174 (PAX k no índice k − 1, rebaixo em m positivo para baixo, carga linear sobre a viga volta na viga).
 
 Peças (valores de teste, não de projeto), a partir do edifício de teste sem perda (`tools.edificio_teste_tqs`):
-- Piso 3: nível auxiliar 1 a 1,50 m abaixo; viga VP 15/40 no PAX 1, de P9 (15; 5) a P14 (15; 10);
-- Piso 3, escada E1 (lisa, 1,20 m): pé (12,5; 5) no nível do Piso 2 (3,00 m abaixo, sobre a V5 do Piso 2), topo
-  (12,5; 10) no Piso 3 (sobre a V2), 17 espelhos, carga variável 2,5 kN/m²;
-- Piso 3, escada E2 (lisa, 1,00 m): pé (15; 7,5) no PAX 1 (sobre a VP), topo (20; 7,5) no Piso 3 (sobre a V4);
+- Piso 3: nível auxiliar 1 a 1,50 m abaixo; viga VP 15/40 no PAX 1, em diagonal de P8 (10; 5) a P14 (15; 10) (na 1ª
+  rodada, sobre a V8, ela sumiu no TQS);
+- Piso 3, escada E1 (lisa, 1,20 m): pé (2,5; 5) no nível do Piso 2 (3,00 m abaixo, sobre a V5 do Piso 2), topo
+  (2,5; 10) no Piso 3 (sobre a V2), 17 espelhos, carga variável 2,5 kN/m²;
+- Piso 3, escada E2 (lisa, 1,00 m): pé (12,5; 7,5) no PAX 1 (sobre a VP), topo (14; 6) no Piso 3, sobre a laje
+  (carga linear da planta);
 - P15 fictício e sem detalhar.
 """
 from __future__ import annotations
@@ -32,12 +34,13 @@ def mexer(e) -> None:
     from estructo.modelo.elementos import CargaAplicada, Escada, Viga
     p3 = next(p for p in e.pavimentos if p.nome == "Piso 3")
     p3.niveis_auxiliares.append(NivelAuxiliar(1, 1.50, "patamar"))
-    p3.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=[(15.0, 5.0), (15.0, 10.0)], nivel_auxiliar=1))
-    p3.escadas += [Escada("E1", pontos=[(12.5, 5.0), (12.5, 10.0)], largura=1.20, espessura=0.12, espelho=3.0 / 17,
+    # rodada PB.6 de 06/12: a VP em cima da V8 (P9–P14) sumiu no TQS; em diagonal (P8–P14) não coincide com viga
+    p3.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=[(10.0, 5.0), (15.0, 10.0)], nivel_auxiliar=1))
+    p3.escadas += [Escada("E1", pontos=[(2.5, 5.0), (2.5, 10.0)], largura=1.20, espessura=0.12, espelho=3.0 / 17,
                           piso=5.0 / 16, desnivel_inicio=3.0, desnivel_fim=0.0,
                           cargas=[CargaAplicada("Variável", 2.5, "PB.6")]),
-                   Escada("E2", pontos=[(15.0, 7.5), (20.0, 7.5)], largura=1.00, espessura=0.12, espelho=1.5 / 9,
-                          piso=5.0 / 8, desnivel_inicio=1.50, desnivel_fim=0.0)]
+                   Escada("E2", pontos=[(12.5, 7.5), (14.0, 6.0)], largura=1.00, espessura=0.12, espelho=1.5 / 9,
+                          piso=1.5 * 2 ** 0.5 / 8, desnivel_inicio=1.50, desnivel_fim=0.0)]
     p15 = next(p for p in e.pilares if p.nome == "P15")
     p15.ficticio, p15.detalhar = True, False
     e.nome = "PB6"

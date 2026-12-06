@@ -162,6 +162,8 @@ def test_secao_que_muda_acima_usa_so_o_lance_de_baixo():
                                                   Pavimento("Tipo", 3.0, 2.5, "Tipo"),
                                                   Pavimento("Cobertura", 5.5, 2.5, "Cobertura")])
     proj = Projeto(edificios=[ed])
+    # D-1086 (06/12/2026): o TQS V26 usa os dois lances com a seção de baixo; este teste fica com a hipótese D-473
+    proj.criterios.append(Criterio("grelha_mola_secao_varia_tqs", 0.0, "edifício", ed.id))
     fund, tipo, _cob = ed.pavimentos
     for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0)), start=1):
         p = _pilar(ed, f"P{i}", x, y, fund, tipo)

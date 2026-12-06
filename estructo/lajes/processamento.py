@@ -90,7 +90,14 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         bitola_minima_negativo=float(_crit(projeto, edificio, "lajes_negativo_bitola_minima", pavimento.id)),
         espacamento_minimo_phi5=float(_crit(projeto, edificio, "lajes_phi5_espacamento_minimo", pavimento.id)),
         minima_borda=1.0 if str(_crit(projeto, edificio, "lajes_negativo_borda_minima", pavimento.id)).startswith("ρmín")
-        else 0.67)
+        else 0.67,
+        acao_local=_acao_local(projeto, edificio, pavimento))
+
+
+def _acao_local(projeto, edificio, pavimento):
+    """FR.3b2 (D-1163): os parâmetros do balancim, gancho e impacto (critérios `vigas_acao_local_*`)."""
+    from estructo.vigas import acao_local as al
+    return al.parametros(lambda k: _crit(projeto, edificio, k, pavimento.id))
 
 
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None,
@@ -157,6 +164,11 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam, cobrimento_borda=par.cobrimento,
                                   furos=_furos_da_macica(edificio, pav, lida, ocorrencia))
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais)
+            # L.7c6 (D-1142): o pico junto do furo vai para o reforço, não para a camada inteira
+            from estructo.lajes import furos as fu
+            lp.avisos += fu.tirar_pico_do_furo(
+                lp.momentos, lp.painel, float(_crit(projeto, edificio, "lajes_furo_zona_pico", pav.id)),
+                float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), pm1, pm2, demais)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,

@@ -28,7 +28,8 @@ from estructo.concreto import ancoragem as anc
 # hipóteses da D-1243 (editáveis na calculadora)
 FATOR_PROCEDIMENTO = 0.75     # k de As,nec = k·γf·Vk/σs,d (procedimento França 9406)
 GAMA_F = 1.4                  # 11.7.1, combinações normais
-AFASTAMENTO_PHI = 10.0        # afastamento mínimo entre barras, em φ (procedimento França 9406)
+AFASTAMENTO_PHI = 10.0        # afastamento mínimo entre barras, em φ, eixo a eixo (procedimento França 9406; é a
+                              # leitura que repete as larguras mínimas da tabela do procedimento, D-1243)
 BARRAS_MINIMAS = 2            # uma de cada lado da viga (simetria; procedimento)
 FOLGA_FURO_MM = 2.0           # φ do furo = φ + 2 mm quando não informado: o menor furo dos catálogos de resina para
                               # barra (eles pedem de φ + 2 a φ + 7 mm); menor furo = menos aderência = a favor da segurança
@@ -66,6 +67,7 @@ class ResultadoChumbamento:
     fbd: float                    # MPa
     fyd: float                    # MPa
     forca_barra: float            # kN, F_barra,d pela aderência no furo
+    sigma_aderencia: float        # MPa, F_barra,d / A (antes do limite fyd)
     sigma_sd: float               # MPa, tensão de cálculo adotada na barra
     escoa: bool                   # a aderência passa de fyd: a barra escoa antes (σs,d = fyd)
     vd: float                     # kN, γf·Vk
@@ -83,6 +85,14 @@ class ResultadoChumbamento:
     capacidade: float             # kN, Vk máximo com as n barras: n·A·σs,d/(k·γf)
     posicoes: tuple[tuple[float, float], ...]   # (x, y) das barras na seção da viga, m, origem no canto inferior
     avisos: tuple[str, ...] = field(default=())
+
+    @property
+    def barras_ok(self) -> bool:
+        return self.as_ef >= self.as_nec - 1e-9
+
+    @property
+    def capacidade_ok(self) -> bool:
+        return self.capacidade >= self.dados.vk - 1e-9
 
     @property
     def cabe_largura(self) -> bool:
@@ -117,6 +127,8 @@ def _validar(d: DadosChumbamento) -> None:
         raise ValueError("o furo tem de ser maior que a barra")
     if d.aco not in anc.FYK:
         raise ValueError(f"aço desconhecido: {d.aco}")
+    if d.aco == "CA-60" and d.phi > 10.0 + 1e-9:
+        raise ValueError("CA-60 só até ø10 (NBR 7480); use CA-50")
     if d.barras_minimas < 1:
         raise ValueError("o mínimo de barras é 1 ou mais")
     if d.fator <= 0 or d.gama_f <= 0 or d.afastamento_phi <= 0:
@@ -166,7 +178,7 @@ def calcular(d: DadosChumbamento) -> ResultadoChumbamento:
         avisos.append(f"As linhas de barras não cabem na altura: h ≥ {math.ceil(100 * h_min - 1e-9)} cm.")
     if hef_mm < 1000.0 * lb_min - 1e-6:
         avisos.append(f"Embutimento menor que ℓb,mín = {1000 * lb_min:.0f} mm (9.4.2.5): aumente hef.")
-    return ResultadoChumbamento(d, fbd, fyd, f_n / 1000.0, sigma, escoa, vd, as_mm2 / 100.0, a_mm2 / 100.0, n,
+    return ResultadoChumbamento(d, fbd, fyd, f_n / 1000.0, f_n / a_mm2, sigma, escoa, vd, as_mm2 / 100.0, a_mm2 / 100.0, n,
                                 colunas, linhas, s, n * a_mm2 / 100.0, bw_min, h_min, lb, lb_min, capacidade,
                                 posicoes, tuple(avisos))
 

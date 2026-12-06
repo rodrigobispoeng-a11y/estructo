@@ -772,10 +772,10 @@ class CroquiChumbamento(Croqui):
         if r is not None:
             for x, y in r.posicoes:
                 self.barra(p, x0 + x * 100, y * 100, d.phi)
-            if r.colunas == 2:                           # afastamento eixo a eixo, logo abaixo da linha de baixo
+            if r.colunas == 2:                           # afastamento eixo a eixo, junto da linha de cima, por dentro
                 xs = sorted({x * 100 for x, _y in r.posicoes})
-                ybaixo = min(y for _x, y in r.posicoes) * 100
-                self.cota(p, (x0 + xs[0], ybaixo), (x0 + xs[-1], ybaixo), f"{_f(r.afastamento * 100)}",
+                ycima = max(y for _x, y in r.posicoes) * 100
+                self.cota(p, (x0 + xs[0], ycima), (x0 + xs[-1], ycima), f"{_f(r.afastamento * 100)}",
                           afastamento=-12)
         self.cota(p, (x0, 0), (x0 + bw, 0), f"bw = {_f(bw)}", afastamento=-16)
         self.cota(p, (x0 + bw, 0), (x0 + bw, h), f"h = {_f(h)}", afastamento=-20)
@@ -785,7 +785,7 @@ class CroquiChumbamento(Croqui):
         if not self._valido():
             return []
         d, r = self.dados, self.resultado
-        linhas = [(f"{d.nome} · furo ø{_f(d.furo, 1)} mm com resina · parede C{_f(d.fck)} · cm", "texto")]
+        linhas = [(f"{d.nome} · furo ø{_f(d.furo, 1)} mm com resina · parede C{_f(d.fck)} · cotas em cm", "texto")]
         if r is not None:
             linhas.append((f"━ {r.descricao} chumbadas, s = {_f(r.afastamento * 100)} cm, hef {_f(d.hef * 1000)} mm",
                            "vermelho"))

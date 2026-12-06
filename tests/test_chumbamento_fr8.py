@@ -5,8 +5,6 @@ escritos por extenso. A tabela do procedimento serve só de conferência (D-1061
 """
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from estructo.concreto import chumbamento as ch
@@ -89,12 +87,61 @@ def test_numero_impar_avisa_e_poe_a_ultima_no_meio():
 
 
 def test_minimo_de_barras_e_fator():
-    r = ch.calcular(_caso(vk=5.0, barras_minimas=4))
-    assert r.n == 4
-    # k = 1,0 no lugar de 0,75: As sobe na mesma proporção
-    r1 = ch.calcular(_caso(fator=1.0))
-    assert r1.as_nec == pytest.approx(ch.calcular(_caso()).as_nec / 0.75)
-    assert math.isclose(r1.capacidade * 1.0, ch.calcular(_caso()).capacidade * 0.75 * r1.n / 4, rel_tol=1e-9)
+    assert ch.calcular(_caso(vk=5.0, barras_minimas=4)).n == 4
+    # k = 1,0 no lugar de 0,75 (mesmo σs,d = 162,32 MPa do oráculo):
+    #   As,nec = 1,0·1,4·120 000/162,32 = 1035,0 mm² → 1035,0/201,06 = 5,15 → 6 ø16
+    #   capacidade = 6·201,06·162,32/(1,0·1,4) = 139 867 N
+    r = ch.calcular(_caso(fator=1.0))
+    assert r.as_nec == pytest.approx(10.350, abs=0.002)
+    assert r.n == 6 and r.linhas == 3
+    assert r.capacidade == pytest.approx(139.87, abs=0.02)
+
+
+def test_uma_barra_so():
+    # Vk = 5 kN, mínimo 1: As = 0,75·1,4·5000/162,32 = 32,3 mm² → 1 ø16, uma coluna no meio da largura
+    #   bw,mín = 2·(25 + 5) + 16 = 76 mm
+    r = ch.calcular(_caso(vk=5.0, barras_minimas=1))
+    assert (r.n, r.colunas, r.linhas) == (1, 1, 1)
+    assert r.posicoes == ((0.125, 0.25),)
+    assert r.bw_min == pytest.approx(0.076)
+
+
+def test_ma_aderencia():
+    # η2 = 0,7: fbd = 0,7·2,8856 = 2,0199 MPa; F = 0,7·32 635 = 22 845 N; σs,d = 22 845/201,06 = 113,62 MPa
+    #   As = 0,75·1,4·120 000/113,62 = 1109,0 mm² → 5,52 → 6 ø16
+    r = ch.calcular(_caso(boa_aderencia=False))
+    assert r.fbd == pytest.approx(2.0199, abs=2e-4)
+    assert r.sigma_sd == pytest.approx(113.62, abs=0.02)
+    assert r.as_nec == pytest.approx(11.090, abs=0.002)
+    assert r.n == 6
+
+
+def test_ca60_entalhado_e_limite_da_bitola():
+    # CA-60 entalhado (η1 = 1,4), ø10, furo 12, hef 150, C25, Vk 20 kN:
+    #   fbd = 1,4·1,2825 = 1,7955 MPa; F = 1,7955·150·π·12 = 10 153 N; σs,d = 10 153/78,54 = 129,27 MPa
+    #   As = 0,75·1,4·20 000/129,27 = 162,4 mm² → 2,07 → 3 ø10
+    #   fyd = 600/1,15 = 521,74; ℓb = (10/4)·521,74/1,7955 = 726,5 mm; ℓb,mín = 217,9 mm > 150 → não atende
+    r = ch.calcular(_caso(aco="CA-60", phi=10.0, phi_furo=12.0, hef=0.15, vk=20.0))
+    assert r.fbd == pytest.approx(1.7955, abs=2e-4)
+    assert r.sigma_sd == pytest.approx(129.27, abs=0.02)
+    assert r.n == 3
+    assert r.lb_min == pytest.approx(0.2179, abs=2e-4)
+    assert not r.embutimento_ok
+    with pytest.raises(ValueError, match="CA-60"):
+        ch.calcular(_caso(aco="CA-60", phi=12.5))
+
+
+def test_concreto_acima_de_c50():
+    # C60 (8.2.5): fct,m = 2,12·ln[1 + 0,1·(60 + 8)] = 2,12·ln 7,8 = 4,3547; fctd = 0,7·4,3547/1,4 = 2,1774;
+    #   fbd = 2,25·2,1774 = 4,8991 MPa; F = 4,8991·200·π·18 = 55 407 N; σs,d = 275,57 MPa
+    #   As = 0,75·1,4·120 000/275,57 = 457,2 mm² → 2,27 → 3 ø16
+    #   ℓb = 4·434,78/4,8991 = 355,0 mm < 25φ = 400 mm → ℓb = 400; ℓb,mín = máx(120; 160; 100) = 160 mm
+    r = ch.calcular(_caso(fck=60.0))
+    assert r.fbd == pytest.approx(4.8991, abs=2e-4)
+    assert r.sigma_sd == pytest.approx(275.57, abs=0.02)
+    assert r.n == 3
+    assert r.lb == pytest.approx(0.400)
+    assert r.lb_min == pytest.approx(0.160)
 
 
 @pytest.mark.parametrize("campo,valor,msg", [

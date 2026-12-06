@@ -82,6 +82,7 @@ class CalculadoraChumbamento(QWidget):
             self.bitola.addItem(_bitola(b), b)
         self.bitola.setCurrentIndex(self.bitola.findData(d.phi))
         self.aco = CampoSegmentado((("CA-50", "CA-50"), ("CA-60", "CA-60")), d.aco)
+        self.aco.setToolTip("CA-60 (entalhado, η1 = 1,4) só até ø10 (NBR 7480)")
         self.hef = _numero(50.0, 1000.0, 1000 * d.hef, 0, "mm")
         self.hef.setToolTip("Embutimento da barra no furo da parede (profundidade colada)")
         self.furo = _numero(0.0, 50.0, d.phi_furo, 1, "mm")
@@ -234,12 +235,12 @@ class CalculadoraChumbamento(QWidget):
             f"{f(r.forca_barra)} pela aderência no furo.")
         linhas = (
             ("Aderência no furo (9.3.2.1): F = fbd·hef·π·φfuro",
-             f"σs = F/A = {n(r.forca_barra * 1000 / (r.area_barra * 100), 1)} MPa",
-             f"fyd = {n(r.fyd, 1)} MPa", f"σs,d = {n(r.sigma_sd, 1)} MPa" + (" (escoa)" if r.escoa else ""), True),
+             f"σs = F/A = {n(r.sigma_aderencia, 1)} MPa",
+             f"fyd = {n(r.fyd, 1)} MPa",
+             "σs,d = fyd (a barra escoa antes)" if r.escoa else f"σs,d = {n(r.sigma_sd, 1)} MPa", True),
             ("Barras: As,nec = k·γf·Vk/σs,d", f"Vd = γf·Vk = {f(r.vd)}",
-             f"As,nec = {n(r.as_nec, 2)} cm²", f"{r.descricao} ({n(r.as_ef, 2)} cm²)", r.as_ef >= r.as_nec - 1e-9),
-            ("Capacidade do chumbamento", f"Vk = {f(d.vk)}", f"Vk,máx = {f(r.capacidade)}", "—",
-             r.capacidade >= d.vk - 1e-9),
+             f"As,nec = {n(r.as_nec, 2)} cm²", f"{r.descricao} ({n(r.as_ef, 2)} cm²)", r.barras_ok),
+            ("Capacidade do chumbamento", f"Vk = {f(d.vk)}", f"Vk,máx = {f(r.capacidade)}", "—", r.capacidade_ok),
             (f"Largura da viga (afastamento {n(d.afastamento_phi, 0)}φ)", f"bw = {n(100 * d.bw, 1)} cm",
              f"bw,mín = {n(100 * r.bw_min, 1)} cm",
              f"{r.colunas} coluna{'s' if r.colunas > 1 else ''}, s = {n(100 * r.afastamento, 1)} cm", r.cabe_largura),

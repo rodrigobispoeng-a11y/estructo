@@ -16,6 +16,32 @@ from dataclasses import dataclass
 import numpy as np
 
 RETANGULAR, TRAPEZOIDAL = 'Retangular', 'Trapezoidal'
+
+# IU.F15 (05/12/2026, desempenho): contas puras da forma guardadas pelo conteúdo. Na sapata associada S3 do
+# edifício-modelo, 275 mil cortes pediam a área da seção e o peso do retângulo de só ~1 200 entradas diferentes (260 s
+# de cálculo). A chave tem os floats em hexadecimal (exatos, e 0.0 e −0.0 não se confundem) e o tipo de cada valor;
+# a mesma entrada dá a mesma conta, então o resultado guardado é bit a bit o de antes.
+_MEMORIA: dict = {}
+MEMORIA_MAX = 50000
+_CHAVES_FORMA: dict = {}             # id da Forma → (a Forma, a chave dela): a mesma instância não refaz a chave
+
+
+def _chave(*valores):
+    return tuple((type(v), v.hex()) if isinstance(v, float) else
+                 (tuple, _chave(*v)) if isinstance(v, (tuple, list)) else (type(v), v) for v in valores)
+
+
+def _guardado(chave, conta):
+    try:
+        r = _MEMORIA.get(chave)
+    except TypeError:                    # valor sem hash (array no lugar do número): a conta direta
+        return conta()
+    if r is None:
+        r = conta()
+        if len(_MEMORIA) >= MEMORIA_MAX:
+            _MEMORIA.clear()
+        _MEMORIA[chave] = r
+    return r
 FORMAS = (RETANGULAR, TRAPEZOIDAL)
 N_GRADE = 240       # células por lado na integração do peso próprio variável
 
@@ -72,6 +98,20 @@ class Forma:
     def area_secao(self, eixo, s, n=4001, trecho=None):
         """Área (m²) da seção vertical no corte s, perpendicular a x (eixo 0) ou a y (eixo 1),
         em toda a largura ou só no trecho (u0, u1) dela."""
+        return _guardado(("area_secao",) + self._chave() + _chave(eixo, s, n, trecho),
+                         lambda: self._area_secao(eixo, s, n, trecho))
+
+    def _chave(self):
+        guardada = _CHAVES_FORMA.get(id(self))
+        if guardada is not None and guardada[0] is self:
+            return guardada[1]
+        chave = _chave(self.B, self.L, self.h, self.h0, self.px0, self.px1, self.py0, self.py1)
+        if len(_CHAVES_FORMA) >= MEMORIA_MAX:
+            _CHAVES_FORMA.clear()
+        _CHAVES_FORMA[id(self)] = (self, chave)
+        return chave
+
+    def _area_secao(self, eixo, s, n, trecho):
         meia = (self.L, self.B)[eixo]/2
         u0, u1 = trecho if trecho is not None else (-meia, meia)
         u = np.linspace(max(u0, -meia), min(u1, meia), n)
@@ -177,6 +217,10 @@ class PesoVariavel:
         self.g = peso_especifico*forma.volume/(forma.B*forma.L)  # média (informativo)
 
     def retangulo(self, x0, x1, y0, y1):
+        return _guardado(("peso",) + self.forma._chave() + _chave(self.gamma, N_GRADE, x0, x1, y0, y1),
+                         lambda: self._retangulo(x0, x1, y0, y1))
+
+    def _retangulo(self, x0, x1, y0, y1):
         lx = np.clip(np.minimum(self.xs[1:], x1)-np.maximum(self.xs[:-1], x0), 0., None)
         ly = np.clip(np.minimum(self.ys[1:], y1)-np.maximum(self.ys[:-1], y0), 0., None)
         cx = (np.clip(self.xs[:-1], x0, x1)+np.clip(self.xs[1:], x0, x1))/2
@@ -186,6 +230,10 @@ class PesoVariavel:
         return float(w.sum()), float((w*cx[None, :]).sum()), float((w*cy[:, None]).sum())
 
     def poligono(self, convexo):
+        return _guardado(("peso_poligono",) + self.forma._chave() + _chave(self.gamma, N_GRADE, convexo),
+                         lambda: self._poligono(convexo))
+
+    def _poligono(self, convexo):
         # só as células da caixa envolvente do polígono entram na conta (os contornos de punção
         # são pequenos diante da base: a grade inteira custava 240² testes por aresta). O teste de
         # cada aresta separa em um termo por linha e outro por coluna da grade (os mesmos números

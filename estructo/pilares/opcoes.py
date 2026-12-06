@@ -47,6 +47,9 @@ class OpcoesPilar:
     metodo_segunda_ordem: str = METODO_KAPPA_ITERATIVO
     # D-1081: o M1d,mín só pela envoltória mínima (15.3.2), sem entrar na seção intermediária, como o TQS
     minimo_so_envoltoria: bool = True
+    # FR.2a (procedimento França 9300, D-1063): pilar que nasce em sapata, ℓe do 1º lance com este acréscimo (m; a cota
+    # da sapata pode descer na obra); 0 = desligado
+    acrescimo_sapata: float = 0.0
 
     def criterio_lances(self):
         """`uniformizacao.CriterioLances` destas opções."""
@@ -112,4 +115,5 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         circular_curvatura=v("pilares_circular_segunda_ordem") != "Método geral",
         envoltoria_octogono=v("pilares_envoltoria_minima_pontos") != "Elipse com 24 pontos",
         metodo_segunda_ordem=METODOS_SEGUNDA_ORDEM[v("pilares_segunda_ordem_metodo")],
-        minimo_so_envoltoria=bool(v("pilares_minimo_so_envoltoria")))
+        minimo_so_envoltoria=bool(v("pilares_minimo_so_envoltoria")),
+        acrescimo_sapata=float(v("pilares_acrescimo_sapata")))

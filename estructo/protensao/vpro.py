@@ -386,6 +386,8 @@ class ResultadoVPro:
                                                                             float(np.max(top[0])) <= ls + 1e-6)
             ok_c = min(float(np.min(fun[1])), float(np.min(top[1]))) >= lc - 1e-6
             sai.append((res, ok_t and ok_c))
+        w = els_w(self)                         # 17.3.3.2 (item ELS-W da árvore em vermelho se passar do limite)
+        sai.append(("ELS-W", max(float(np.max(w["inf"])), float(np.max(w["sup"]))) <= w["lim"] + 1e-9))
         sai.append(("Cisalhamento", float(np.max(self.cortante["vsd"])) <= self.cortante["vrd2"] + 1e-6))
         return sai
 
@@ -933,3 +935,95 @@ def documento_cabos(res: ResultadoVPro, nome: str | None = None, nomes_apoios: l
         doc.objetos += objetos
         y_base = dy + y0 - pdes.FOLGA_ABAIXO
     return doc
+
+
+# ---------------------------------------------------------------------------------------------- ELS-W (wk)
+# Decisão do Eng. Rodrigo (06/12/2026, cartão da thread): wk pela NBR 6118, 17.3.3.2, sem copiar o V-PRO (que dá wk
+# na seção sem fissurar e sem passiva). Combinação frequente (11.8.3.2, ψ1), P∞ e o normal do pórtico do ELS como
+# compressão no centroide; a seção só fissura se a tração no estádio I passar de α·fctk,inf (17.3.1 e 17.3.4: α = 1,5
+# na retangular, 1,2/1,3 na T); fissurada, estádio II com αe = 15 (17.3.3.2), a ativa não aderente como força externa,
+# a passiva da face tracionada = a maior entre a do ELU, a do ato e a mínima (`as_minima`).
+WK_LIM = 0.2               # mm, Tabela 13.4: protensão parcial (nível 1), CAA I e II, combinação frequente
+ALFA_E_II = 15.0           # 17.3.3.2
+ETA1 = 2.25                # barras nervuradas (9.3.2.1)
+PHI_PASSIVA = 10.0         # mm, bitola da passiva admitida no wk (hipótese, D-899)
+ES = 210_000.0             # MPa
+
+
+def sigma_s_estadio_ii(bw: float, h: float, d: float, as_: float, n: float, m: float,
+                       alfa_e: float = ALFA_E_II) -> tuple[float, float]:
+    """(x cm, σs MPa) da seção retangular bw × h (cm) fissurada, com a passiva as_ (cm²) a d (cm) da fibra comprimida,
+    o normal n (kN, compressão +) no centroide e o momento m (kN·m, > 0, comprime a fibra de cima da conta). Concreto
+    linear sem tração, aço αe·σc. Sem fissurar (x ≥ h) devolve σs = 0."""
+    if as_ <= 0.0 or m <= 0.0:
+        return h, 0.0
+    mm = m * 100.0                                                    # kN·cm
+
+    def residuo(x):
+        # σc = 1: forças e momentos em torno do centroide por unidade de σc; N·(braço) = M·(força)
+        c = 0.5 * bw * x
+        t = alfa_e * as_ * (d - x) / x
+        f = c - t
+        mo = c * (h / 2.0 - x / 3.0) + t * (d - h / 2.0)
+        return mm * f - n * mo
+
+    lo, hi = 1e-6, min(d, h) - 1e-6
+    if residuo(hi) < 0.0:            # nem com x = d a seção equilibra: comprimida inteira, sem tração na passiva
+        return h, 0.0
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if residuo(mid) < 0.0 else (lo, mid)
+    x = 0.5 * (lo + hi)
+    c = 0.5 * bw * x
+    t = alfa_e * as_ * (d - x) / x
+    sigma_c = mm / (c * (h / 2.0 - x / 3.0) + t * (d - h / 2.0))      # kN/cm²
+    return x, alfa_e * sigma_c * (d - x) / x * 10.0                   # MPa
+
+
+def wk_nbr(sigma_s: float, phi: float, fctm_: float, rho_r: float, eta1: float = ETA1, es: float = ES) -> float:
+    """wk (mm) de 17.3.3.2: o menor entre φ/(12,5·η1)·σs/Es·3σs/fctm e φ/(12,5·η1)·σs/Es·(4/ρr + 45)."""
+    if sigma_s <= 0.0:
+        return 0.0
+    k = phi / (12.5 * eta1) * sigma_s / es
+    return min(k * 3.0 * sigma_s / fctm_, k * (4.0 / rho_r + 45.0))
+
+
+def els_w(res: ResultadoVPro, phi: float = PHI_PASSIVA) -> dict:
+    """wk (mm) em cada x da grade, nas duas faces: {"inf", "sup", "sigma_s_inf", "sigma_s_sup", "fissurada_inf",
+    "fissurada_sup", "lim"}."""
+    v = res.viga
+    sp = pc.SecaoProt(v.secao)
+    bw, h = v.secao.bw, v.secao.h
+    conc = fx.concreto(v.fck)
+    d = h - res.par.dl
+    li, ls, _lc, _ = pc._limites(replace(res.par, nivel=2), sp, v.fck, "freq")   # α·fctk,inf da ELS-F (17.3.4)
+    e = res.esforcos
+    mp = res.mpinf_iso + res.mpinf_hip
+    n = res.pinf + e["n_els"]
+    as_min = as_minima(res)
+    # só no vão, entre os eixos dos apoios extremos (dentro do pilar não há flexão da viga; balanço livre entra)
+    m_ = v.modelo
+    x_ini = v.eixos[0] if m_.ext[0] != ef.LIVRE else 0.0
+    x_fim = v.eixos[-1] if m_.ext[1] != ef.LIVRE else v.comprimento
+    no_vao = (res.x >= x_ini - 1e-6) & (res.x <= x_fim + 1e-6)
+    # 17.3.3.2: área de envolvimento da barra, 7,5φ em volta do seu centro (d′ da face), limitada à meia altura
+    acr = bw * min(res.par.dl + 7.5 * phi / 10.0, h / 2.0)
+    sai = {"lim": WK_LIM}
+    for face, sinal, lim, as_elu, as_ato in (("inf", 1.0, li, res.as_inf, res.ato["As_inf"]),
+                                             ("sup", -1.0, ls, res.as_sup, res.ato["As_sup"])):
+        wk, ss, fiss = (np.zeros(len(res.x)) for _ in range(3))
+        for caso in ("mqe_max", "mqe_min"):
+            m = e["mg_els"] + res.par.psi1 * e[caso] + mp
+            sig_i, sig_s = pc._tensoes(sp, n, m)
+            sig = sig_i if face == "inf" else sig_s
+            for i in range(len(res.x)):
+                if not no_vao[i] or lim is None or sig[i] <= lim + 1e-9:
+                    continue
+                as_ = max(float(as_elu[i]), float(as_ato[i]), as_min)
+                _x, s = sigma_s_estadio_ii(bw, h, d, as_, float(n[i]), sinal * float(m[i]))
+                w = wk_nbr(s, phi, conc.fctm, as_ / acr)
+                fiss[i] = 1.0
+                if w > wk[i]:
+                    wk[i], ss[i] = w, s
+        sai[face], sai[f"sigma_s_{face}"], sai[f"fissurada_{face}"] = wk, ss, fiss.astype(bool)
+    return sai

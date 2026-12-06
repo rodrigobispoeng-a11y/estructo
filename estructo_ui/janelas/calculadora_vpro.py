@@ -419,7 +419,9 @@ class AreaGrafica(QWidget):
             return [(f"Protensão: {it} Fibras superiores (MPa)", sup, False, lims(ls)),
                     (f"Protensão: {it} Fibras inferiores (MPa)", inf, False, lims(li))]
         if it == "ELS-W":
-            return [("Protensão: ELS-W (mm)", [("", z, VERDE)], False, [(0.2, "wk,lim = 0,2 mm")])]
+            w = vpro.els_w(r)          # 17.3.3.2 (decisão do Eng. Rodrigo, 06/12/2026)
+            return [("Protensão: ELS-W (mm)", [("wk,inf", w["inf"], VERDE), ("wk,sup", w["sup"], CIANO)], False,
+                     [(w["lim"], "wk,lim = 0,2 mm")])]
         if it == "Armadura passiva":
             return [("Armadura superior: As,sup (cm²)", [("As,cal", r.as_sup, AZUL), ("As,ato", r.ato["As_sup"], CIANO)],
                      False, []),
@@ -1511,7 +1513,7 @@ class JanelaCalculadoraVPro(QMainWindow):
 
     def _pintar_arvore(self):
         ok = dict(self.res.verificacoes()) if self.res else {}
-        mapa = {"ELS-D": "ELS-D", "ELS-F": "ELS-F", "ELU-ATO": "ELS-ATO"}
+        mapa = {"ELS-D": "ELS-D", "ELS-F": "ELS-F", "ELS-W": "ELS-W", "ELU-ATO": "ELS-ATO"}
         for nome, it in self.itens.items():
             falha = self.res is None or (nome in mapa and not ok.get(mapa[nome], True)) or \
                 (nome == "Armadura passiva" and not ok.get("Cisalhamento", True))

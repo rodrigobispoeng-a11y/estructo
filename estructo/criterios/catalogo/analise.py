@@ -433,6 +433,31 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "menos nas nervuras que ele parte na borda dos furos",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d5n (D-1082): malha do capitel da nervurada como o .GRE do TQS V26 (linhas a cada meio intereixo no maciço)
+    # D-1085 (06/12/2026, A2 do CT-D4, P2): no .GRE do TQS V26 toda barra de laje maciça tem a largura do espaçamento da
+    # malha (b = 12·I/h³ = 0,35), também a linha a 0,025 m da face de uma viga, e a mola G11 sai com esse b; a carga
+    # não segue a largura (é um q só por laje). Aqui a largura vale só para a rigidez; a carga segue a tributária.
+    DefinicaoCriterio("grelha_largura_faixa_malha",
+                      "Grelha: rigidez das barras de laje maciça e mola G11 com meio espaçamento da malha do lado da "
+                      "viga, como o TQS (1); 0 = largura tributária, cortada na face das vigas (padrão)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Pisos 1 e 3 e Tipo do EST-CT-D4-P2, D-1085)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1086 (06/12/2026, A2 do CT-D4): pilar que muda de seção acima da planta; o .GRE do TQS V26 (Piso 3 do
+    # EST-CT-D4-P2) usa Σ = 2/L com a seção de baixo, como no pilar de seção constante (D-183); 0 = D-473 (só o de baixo)
+    DefinicaoCriterio("grelha_mola_secao_varia_tqs",
+                      "Grelha: mola do pilar que muda de seção acima da planta com os dois lances e a seção de baixo, "
+                      "como o TQS (1); 0 = só o lance de baixo (D-473, padrão)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Piso 3 do EST-CT-D4-P2, D-1086)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1087 (06/12/2026, A2 do CT-D4): .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26): a nervura chega à face da viga ou do
+    # pilar com a seção T dela, atravessando a faixa maciça de borda, e a faixa de borda vai da face da VIGA ao 1.º vazio
+    DefinicaoCriterio("grelha_nervura_ate_a_face",
+                      "Grelha: nervura com a seção T até a face da viga ou do pilar, atravessando a faixa maciça de "
+                      "borda (1, como o TQS); 0 = retângulo maciço na faixa (padrão)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Piso 2 do EST-CT-D4-P2, D-1087)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_capitel_malha_tqs",
                       "Grelha: malha do capitel da nervurada como o TQS, linhas também nos centros das fôrmas do maciço "
                       "(1 = sim; 0 = só as nervuras, padrão até a nova rodada)",
@@ -556,6 +581,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
     "grelha_capitel_malha_tqs": ("Análise", "Lajes"),
+    "grelha_largura_faixa_malha": ("Análise", "Lajes"),
+    "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
+    "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),

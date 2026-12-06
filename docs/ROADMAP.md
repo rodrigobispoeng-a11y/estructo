@@ -2502,7 +2502,8 @@ implementado no Estructo.
 - [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
   Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
   [cálculo] (`puncao/protensao.py`, D-1236)
-- [ ] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) [cálculo]
+- [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
+  todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
@@ -2524,7 +2525,8 @@ implementado no Estructo.
 - [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
   Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
   [cálculo] (`puncao/protensao.py`, D-1236)
-- [ ] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) [cálculo]
+- [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
+  todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido

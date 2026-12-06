@@ -67,13 +67,14 @@ def volta_ao_tema_claro(request):
 
 @pytest.fixture(autouse=True)
 def estilo_da_planta_padrao():
-    """Cada teste começa com o estilo padrão da planta: a janela principal grava o estilo do projeto aberto no atributo
-    de classe `VistaPlanta.estilo_projeto`, e ele ficava para o teste seguinte do processo (05/12/2026: a bolha do
-    eixo saiu com 0,40 m em test_bolha_hachurada_na_tela_e_no_dxf numa parte do CI, passando sozinho)."""
-    from estructo.estilo_planta import EstiloPlanta
+    """`VistaPlanta.estilo_projeto` é atributo de classe que a janela principal troca pelo estilo do projeto aberto
+    (`_aplicar_estilo_planta`): sem voltar ao padrão, o teste seguinte no mesmo processo herdava o estilo de outro
+    projeto (05/12/2026: test_bolha_hachurada_na_tela_e_no_dxf caiu na parte 2 do CI com a bolha de 0,40 m)."""
     from estructo_ui.planta.vista import VistaPlanta
-    VistaPlanta.estilo_projeto = EstiloPlanta()
+    antes = VistaPlanta.__dict__.get("estilo_projeto")
     yield
+    if antes is not None and VistaPlanta.__dict__.get("estilo_projeto") is not antes:
+        VistaPlanta.estilo_projeto = antes
 
 
 @pytest.fixture(autouse=True)

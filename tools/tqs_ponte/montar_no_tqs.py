@@ -45,6 +45,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 MODELO_PADRAO = "MODELO-PADRÃO-ESTRUCTO"
 NATUREZA_VARIAVEL = ("Variável", "Variavel", "Acidental")
@@ -987,7 +988,12 @@ def _vigia(pasta):
     aqui = str(Path(__file__).resolve().parent)
     if aqui not in sys.path:
         sys.path.insert(0, aqui)
-    from janelas import VigiaDeJanelas
+    try:
+        from janelas import VigiaDeJanelas
+    except ImportError:                     # pasta de ida antiga, sem o janelas.py: monta sem a vigia
+        print("aviso: janelas.py não está ao lado do montar_no_tqs.py; caixas de erro do TQS ficarão na tela")
+        import contextlib
+        return contextlib.nullcontext(SimpleNamespace(fechadas=[]))
     return VigiaDeJanelas(Path(pasta) / JANELAS if pasta else None)
 
 

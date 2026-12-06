@@ -240,6 +240,28 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             continue                       # a mesma posição desenhada duas vezes no lance
         g["lances"].append(la.nivel)
         g["qtds"].append(qtd)
+    # T.10c2 (aceite do G11T, Ronaldo P21/P22: o N6 12,5 C=282,5 desenhado no lance 3 sobe pelo 4, que não tem barra
+    # nenhuma desenhada nele): o TQS desenha a barra no lance em que ela nasce; o lance de cima sem longitudinal fica
+    # com a barra que vem de baixo, quando ela cobre mais da metade dele (do pé do lance em que nasce, pelas cotas do
+    # Estructo)
+    ordem_lances = list(lances)
+    com_longas = {nv for g in grupos.values() if g["tipo"] == "longitudinal" for nv in g["lances"]}
+    for n, g in sorted(grupos.items()):
+        if g["tipo"] != "longitudinal" or len(g["lances"]) != 1:
+            continue
+        i0 = next((i for i, la in enumerate(ordem_lances) if la.nivel == g["lances"][0]), None)
+        if i0 is None:
+            continue
+        fim = ordem_lances[i0].cota_base + g["c"] / 100.0
+        for la in ordem_lances[i0 + 1:]:
+            if la.nivel in com_longas or fim < 0.5 * (la.cota_base + la.cota_topo):
+                break
+            g["lances"].append(la.nivel)
+            g["qtds"].append(g["qtds"][0])
+            g["fisicas"] = g["qtds"][0]       # as mesmas barras: a relação conta uma vez
+            com_longas.add(la.nivel)
+            avisos.append(f"N{n}: desenhada no lance {g['lances'][0]} e sobe pelo {la.nivel}, que não tem barra "
+                          "desenhada no TQS; vale nos dois (T.10c2)")
     # duas posições longitudinais no mesmo lance e menos barras no de cima: a mais curta morre no topo do lance (P5
     # N2, C=333 no lance de 335; regra das barras sem par acima, Eng. Rodrigo 19/11/2026)
     ordem = [la.nivel for la in lances]
@@ -248,7 +270,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         aqui = [(g["c"], n) for n, g in grupos.items() if g["tipo"] == "longitudinal" and g["lances"] == [nivel]]
         if len(aqui) > 1:
             morrem |= {n for _c, n in sorted(aqui)[:-1]}
-    posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]), sum(g["qtds"]), list(g["lances"]),
+    posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]), g.get("fisicas", sum(g["qtds"])),
+                                     list(g["lances"]),
                                      g["medidas"], g["esp"], list(g["qtds"]), morre=n in morrem)
                      for n, g in sorted(grupos.items())) + tuple(topo)
     # lances sem armadura no desenho do TQS (P2 «Pilar sem dimensionamento» no lance 1): ficam as posições do Estructo

@@ -2591,8 +2591,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     23 vigas lidas e sem detalhe)
   - [x] T.10c Pilares do TQS: estribo do primeiro lance e arranjo das barras («sem posição estribo no lance», «o
     arranjo não dá as barras»; 61 + 15 lances nos quatro edifícios)
-  - [ ] T.10c2 Pilar com barra que atravessa dois lances do TQS (Ronaldo P21/P22: o N6 do lance 3 sobe pelo 4, que fica
-    sem posição longitudinal)
+  - [x] T.10c2 Pilar com barra que atravessa dois lances do TQS (Ronaldo P21/P22: o N6 do lance 3 sobe pelo 4, que fica
+    sem posição longitudinal). Feito: o lance de cima sem barra desenhada fica com a que vem de baixo quando ela cobre
+    mais da metade dele (cotas do Estructo), as mesmas barras contadas uma vez
   - [x] T.10d Lajes: ARP/ARN sem o sufixo H/V (nenhuma planta lida nos quatro edifícios)
   - [x] T.10h Topo do pilar importado acompanha o desnível das vigas e lajes que chegam nele (Eng. Rodrigo, 05/12/2026,
     Ronaldo): o topo mais alto entre elas, com nível auxiliar, DFS e rebaixo (`Pilar.desnivel_topo`)

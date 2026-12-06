@@ -926,12 +926,13 @@ class DesenhoPlantaMixin:
             # J.15b, símbolos menores (pedidos de 11/11/2026 01h45–01h52). 05/12/2026 (thread «LAYOUT E INTERFACE»,
             # «símbolo de apoio de vigas deve ser como no TQS»): a legenda do Modelador Estrutural do TQS (TQS Docs,
             # Modelador Estrutural › Vigas, «Representação dos dados das vigas no Modelador»): ponta livre ou
-            # cruzamento simples = círculo; apoio em pilar = círculo com triângulo hachurado, vértice no centro e base
-            # abaixo do círculo; recebe viga = retângulo hachurado mais comprido que o círculo, ao longo da viga que
-            # recebe a carga; cruzamento indefinido = círculo com um X
+            # cruzamento simples = círculo; apoio em pilar = círculo com triângulo (hachura sólida, pedido das 22h50), vértice no centro e base
+            # abaixo do círculo; recebe viga = retângulo cheio mais comprido que o círculo, ao longo da viga que
+            # recebe a carga; cruzamento indefinido = "*" sem círculo (o X do TQS não: Rodrigo manteve o asterisco)
             r = RAIO_APOIO
             simbolo = QPainterPath()
-            simbolo.addEllipse(QPointF(0, 0), r, r)
+            if tipo != "indefinido":                    # encontro indefinido: só o "*", sem círculo (Rodrigo 22h51)
+                simbolo.addEllipse(QPointF(0, 0), r, r)
             marca = QGraphicsPathItem(simbolo)
             marca.setPen(QPen(QColor(cores["apoio_circulo"]), 0.8))
             self._anotacao(marca)
@@ -949,26 +950,15 @@ class DesenhoPlantaMixin:
             elif tipo == "viga":
                 dentro.addRect(QRectF(-1.3 * r, -0.5 * r, 2.6 * r, r))
             elif tipo == "indefinido":
-                a = 0.55 * r
-                dentro.moveTo(-a, -a)
-                dentro.lineTo(a, a)
-                dentro.moveTo(a, -a)
-                dentro.lineTo(-a, a)
+                for k in range(3):
+                    a = math.radians(90 + 60 * k)
+                    dentro.moveTo(r * math.cos(a), -r * math.sin(a))
+                    dentro.lineTo(-r * math.cos(a), r * math.sin(a))
             if not dentro.isEmpty():
                 cheio = QGraphicsPathItem(dentro, marca)
                 cheio.setPen(QPen(QColor(cores["apoio"]), 0.6 if hachurado else 0.9))
-                if hachurado:                           # hachura a 45° em unidades de anotação: acompanha o zoom
-                    cheio.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape, True)
-                    caixa = dentro.boundingRect()
-                    linhas, passo = QPainterPath(), 0.3 * r
-                    t = caixa.left() - caixa.height()
-                    while t < caixa.right():
-                        linhas.moveTo(t, caixa.bottom())
-                        linhas.lineTo(t + caixa.height(), caixa.top())
-                        t += passo
-                    hachura = QGraphicsPathItem(linhas, cheio)
-                    hachura.setPen(QPen(QColor(cores["apoio"]), 0.4))
-                    hachura.setData(1, "hachura_apoio")
+                if hachurado:                           # preenchimento sólido (Rodrigo 05/12/2026 22h50 Cuiabá)
+                    cheio.setBrush(QColor(cores["apoio"]))
                 if tipo == "viga":
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)

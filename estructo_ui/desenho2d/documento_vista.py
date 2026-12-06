@@ -468,7 +468,10 @@ class VistaDocumento(VistaDesenho2D):
             txt.setFont(fonte)
             txt.setBrush(cor)
             r = txt.boundingRect()
-            txt.setTransform(QTransform().rotate(-math.degrees(t.angulo)).translate(-r.width() / 2, -r.height()))
+            # 06/12/2026 (Eng. Rodrigo, tabela de ferros): a âncora é o meio da BASE, como no DXF e no PDF; com a
+            # altura da caixa (que inclui a descida das letras) o texto subia e encostava na linha de cima
+            txt.setTransform(QTransform().rotate(-math.degrees(t.angulo))
+                             .translate(-r.width() / 2, -txt.linha_de_base()))
             self._anotacao(txt, t.altura_texto, fonte)
             txt.setPos(*t.pontos[0])
             txt.setData(1, DADO_OBJETO)
@@ -640,7 +643,8 @@ class VistaDocumento(VistaDesenho2D):
             txt.setFont(fonte)
             txt.setBrush(QColor(cor))
             r = txt.boundingRect()
-            txt.setTransform(QTransform().rotate(-math.degrees(angulo)).translate(-r.width() / 2, -r.height()))
+            txt.setTransform(QTransform().rotate(-math.degrees(angulo))
+                             .translate(-r.width() / 2, -txt.linha_de_base()))   # meio da base (06/12/2026)
             self.cena.addItem(txt)
             self._anotacao(txt, altura, fonte)
             txt.setPos(*ponto)

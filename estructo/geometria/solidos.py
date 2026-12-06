@@ -55,6 +55,8 @@ class Prisma:
     # acima ou abaixo (emenda de lances); a vista não desenha a aresta. Itens (anel, lado, "z0" | "z1"), anéis na ordem
     # da malha (contorno anti-horário e furos horários). Preenchido por `encontros.marcar_emendas`.
     emendas: frozenset = field(default=frozenset(), kw_only=True)
+    # VI.10b5 (achado C9, D-1226): nome do elemento (vigas), para o desempate dos cruzamentos não depender do UUID
+    nome: str = field(default="", kw_only=True)
 
     @property
     def altura(self) -> float:
@@ -434,7 +436,7 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
                 if abs(bt - float(v.b)) > 1e-9 or abs(exc - float(v.excentricidade or 0.0)) > 1e-9:
                     base = faixa_viga(pts[i], pts[i + 1], bt, v.alinhamento, exc)
             saida.append(Prisma(f"{viga.id}:{pavimento_id}:{inst.indice}:{k}", viga.id, "Viga", pavimento_id,
-                                inst.indice, base, (), z1 - h, z1))
+                                inst.indice, base, (), z1 - h, z1, nome=str(getattr(viga, "nome", "") or "")))
     return saida
 
 

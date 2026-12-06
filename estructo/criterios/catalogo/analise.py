@@ -288,6 +288,28 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (divisor 40, G12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # FR.4a (D-1065, D-1164): engastamento da laje na viga de desnível. O TQS mantém a laje contínua sobre a viga
+    # (o rebaixo não muda a ligação; engaste parcial só pelo «Vincular» do bordo); o procedimento França 9504 articula
+    # o bordo com desnível até 20 cm e usa δ = 0,70 acima disso. Padrão = o do TQS (D-1065), França como opção.
+    DefinicaoCriterio("grelha_desnivel_engaste",
+                      "Grelha: engastamento das lajes pelo desnível sobre a viga (0 = contínuo, como o TQS; 1 = pelo "
+                      "desnível, procedimento França 9504)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "D-1065 (padrão igual ao TQS); procedimento França 9504 como opção; D-1164",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_desnivel_limite_articulado",
+                      "Grelha: desnível entre lajes até o qual o bordo sobre a viga fica articulado (com o "
+                      "engastamento pelo desnível)",
+                      "Modelo de grelha", 0.20, 0.0, 2.0, "comprimento",
+                      "procedimento França 9504 (20 cm, D-1065); D-1164",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_desnivel_fator_engaste",
+                      "Grelha: fator de engastamento δ do bordo com desnível acima do limite (0 = articulado; 1 = "
+                      "contínuo)",
+                      "Modelo de grelha", 0.70, 0.0, 1.0, "adimensional",
+                      "procedimento França 9504 (δ = 0,70, D-1065); mola pelo fator de fixação de Monforton e Wu "
+                      "(1963); D-1164",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-377 (rodada R2 da ponte, 29/11/2026): o TQS plastifica só uma ponta de 0,01 cm da barra de laje no eixo da viga
     # (LAJEPLAN.DAT, cpsljp, igual no padrão da V26), não o trecho todo da face ao eixo
     DefinicaoCriterio("grelha_comprimento_plastificado",
@@ -316,6 +338,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "com barras rígidas dentro do pilar (0 = sem ponta)",
                       "Modelo de grelha", 0.01, 0.0, 1.0, "comprimento",
                       "critério de modelo (CRITGRE.DAT do TQS V26, barras de comprimento pequeno 0,01 m; .GRE, D-1070)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1083 (06/12/2026, achado A2 do CT-D4): o TQS V26 põe a mesma ponta (0,01 m, I/40) na barra maciça que apoia na
+    # face do pilar de borda pelo G11 (.GRE do Piso 1 do EST-CT-D4-P2)
+    DefinicaoCriterio("grelha_ponta_plastificada_pilar_g11",
+                      "Grelha: ponta plastificada (G13) também na barra de laje maciça que apoia na face do pilar pelo "
+                      "apoio independente G11 (1, como o TQS; 0, só no pilar sem viga)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE e .RSX do TQS V26, D-1083)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_plastifica_lajes_pilar",
                       "Grelha: plastificar as barras de laje dentro do pilar sem barras rígidas (1 = sim)",
@@ -425,6 +455,31 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "menos nas nervuras que ele parte na borda dos furos",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d5n (D-1082): malha do capitel da nervurada como o .GRE do TQS V26 (linhas a cada meio intereixo no maciço)
+    # D-1085 (06/12/2026, A2 do CT-D4, P2): no .GRE do TQS V26 toda barra de laje maciça tem a largura do espaçamento da
+    # malha (b = 12·I/h³ = 0,35), também a linha a 0,025 m da face de uma viga, e a mola G11 sai com esse b; a carga
+    # não segue a largura (é um q só por laje). Aqui a largura vale só para a rigidez; a carga segue a tributária.
+    DefinicaoCriterio("grelha_largura_faixa_malha",
+                      "Grelha: rigidez das barras de laje maciça e mola G11 com meio espaçamento da malha do lado da "
+                      "viga, como o TQS (1); 0 = largura tributária, cortada na face das vigas (padrão)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Pisos 1 e 3 e Tipo do EST-CT-D4-P2, D-1085)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1086 (06/12/2026, A2 do CT-D4): pilar que muda de seção acima da planta; o .GRE do TQS V26 (Piso 3 do
+    # EST-CT-D4-P2) usa Σ = 2/L com a seção de baixo, como no pilar de seção constante (D-183); 0 = D-473 (só o de baixo)
+    DefinicaoCriterio("grelha_mola_secao_varia_tqs",
+                      "Grelha: mola do pilar que muda de seção acima da planta com os dois lances e a seção de baixo, "
+                      "como o TQS (1); 0 = só o lance de baixo (D-473, padrão)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Piso 3 do EST-CT-D4-P2, D-1086)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1087 (06/12/2026, A2 do CT-D4): .GRE do Piso 2 do EST-CT-D4-P2 (TQS V26): a nervura chega à face da viga ou do
+    # pilar com a seção T dela, atravessando a faixa maciça de borda, e a faixa de borda vai da face da VIGA ao 1.º vazio
+    DefinicaoCriterio("grelha_nervura_ate_a_face",
+                      "Grelha: nervura com a seção T até a face da viga ou do pilar, atravessando a faixa maciça de "
+                      "borda (1, como o TQS); 0 = retângulo maciço na faixa (padrão)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE do TQS V26, Piso 2 do EST-CT-D4-P2, D-1087)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_capitel_malha_tqs",
                       "Grelha: malha do capitel da nervurada como o TQS, linhas também nos centros das fôrmas do maciço "
                       "(1 = sim; 0 = só as nervuras, padrão até a nova rodada)",
@@ -525,10 +580,14 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_lance_fundacao": ("Análise", "Pilares", "Fundações"),
     "grelha_plastifica_lajes_vigas": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
+    "grelha_desnivel_engaste": ("Análise", "Lajes"),
+    "grelha_desnivel_limite_articulado": ("Análise", "Lajes"),
+    "grelha_desnivel_fator_engaste": ("Análise", "Lajes"),
     "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_pilar_sem_viga_no_centroide": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),
@@ -547,6 +606,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
     "grelha_capitel_malha_tqs": ("Análise", "Lajes"),
+    "grelha_largura_faixa_malha": ("Análise", "Lajes"),
+    "grelha_mola_secao_varia_tqs": ("Análise", "Lajes", "Vigas", "Pilares"),
+    "grelha_nervura_ate_a_face": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),

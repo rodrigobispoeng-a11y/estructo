@@ -25,6 +25,7 @@ from estructo_ui.tema.qt import icone, pintar
 
 
 PASTA_AJUDA = Path(__file__).resolve().parent / "ajuda"
+ROTULO_MIN_PX = 80           # largura mínima do rótulo que quebra (FR.3b1); abaixo dela ele sumia ao lado de campo largo
 
 
 def figura_ajuda(nome: str) -> Path:
@@ -316,6 +317,9 @@ class Inspector(QWidget):
     def _rotulo(p) -> QWidget:
         rotulo = QLabel(p.rotulo)
         rotulo.setWordWrap(True)                  # painel estreito: o rótulo quebra, o campo não some
+        # FR.3b1 (06/12/2026): com um campo largo ao lado (escolha de texto longo), o QFormLayout dava largura 0 ao
+        # rótulo que quebra e ele sumia (grupos «Temperatura e retração» e «Ações na borda» da viga)
+        rotulo.setMinimumWidth(min(rotulo.fontMetrics().horizontalAdvance(p.rotulo), ROTULO_MIN_PX))
         if not p.ajuda:
             return rotulo
         caixa = QWidget()

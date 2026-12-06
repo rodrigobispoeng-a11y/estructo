@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, replace
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.elementos import Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import PilarLDF, PlantaLDF
@@ -416,6 +416,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 nova.cargas_lineares.append(CargaLinearLaje([planta.nos[n] for n in c.nos], natureza, c.valor,
                                                             f"LDF caso {caso}, nós {c.nos}"))
         pav.lajes.append(nova)
+    # PB.5: o BURACO do LDF vira abertura em `_buracos` (T.10f, «Furo em laje» na laje que contém o centro dele)
     for k, v in enumerate(planta.vazios_nervura):
         if k not in usados:
             avisos.append(f"{pt.nome}: vazio de nervura em ({v.centro[0]:g}, {v.centro[1]:g}) fora de laje nervurada; "

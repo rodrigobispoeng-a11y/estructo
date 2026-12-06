@@ -201,7 +201,19 @@ def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
             cc = min(max(c, d.x[0]), d.x[-1])
             pontas = _pontas_rigidas(d.x, a)
             if pontas is not None:            # K.3d5k2: o trecho rígido não leva carga, o salto é entre as pontas
-                dir_, esq = d.valor("v", pontas[1], "dir"), d.valor("v", pontas[0], "esq")
+                # VI.10b: no apoio extremo a ponta da viga é uma das pontas; do lado de fora da viga o cortante é zero
+                dir_ = 0.0 if pontas[1] >= d.x[-1] - eps else d.valor("v", pontas[1], "dir")
+                esq = 0.0 if pontas[0] <= d.x[0] + eps else d.valor("v", pontas[0], "esq")
+                vals.append((dir_ - esq) / gama_f)
+                continue
+            i = bisect.bisect_left(d.x, cc - eps)
+            if 0 < i < len(d.x) and d.x[i] > cc + eps:
+                # VI.10b: sem estação no eixo nem pontas dentro do apoio (barra do pórtico que começa dentro do pilar
+                # e tem a 1ª estação além da face): o salto é entre as estações vizinhas ao eixo; a ponta da viga tem
+                # do lado de fora cortante zero. Antes o cortante interpolado no eixo dava R = 0.
+                lo, hi = d.x[i - 1], d.x[i]
+                dir_ = 0.0 if hi >= d.x[-1] - eps else d.valor("v", hi, "esq")
+                esq = 0.0 if lo <= d.x[0] + eps else d.valor("v", lo, "dir")
                 vals.append((dir_ - esq) / gama_f)
                 continue
             dir_ = d.valor("v", cc + eps, "dir") if cc + eps <= d.x[-1] else 0.0

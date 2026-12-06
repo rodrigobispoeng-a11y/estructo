@@ -93,7 +93,15 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
     de `pilares.dimensionamento.cobrimento_do_pilar`)."""
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     c = float(viga.cobrimento) if viga.cobrimento is not None else cobrimento_do_pilar(edificio, _SemCobrimento())
-    return dm.ParametrosViga(fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=c)
+    par = dm.ParametrosViga(fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=c)
+    if (getattr(viga, "acao_local", "Nenhuma") or "Nenhuma") == "Nenhuma":
+        return par
+    from dataclasses import replace
+    from estructo import criterios as cr
+    from estructo.vigas import acao_local as al
+    crit = getattr(projeto, "criterios", ()) or ()
+    return replace(par, acao_local=al.parametros(                                        # FR.3a (D-1163)
+        lambda k: cr.valor_efetivo(k, crit, edificio.norma, edificio=edificio.id, elemento=viga.id).valor))
 
 
 def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:

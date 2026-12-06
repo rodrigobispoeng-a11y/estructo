@@ -297,7 +297,7 @@ def pagina_avaliacao(ctx) -> str:
             "edifício com eles.",
             "O quantitativo preliminar é do edifício: a situação é só a do total («Fora da faixa» pede conferir o "
             "modelo, as cargas ou o detalhamento antes de emitir; não reprova nenhum elemento). O desvio de cada "
-            "pavimento é referência, para achar onde a taxa foge."))
+            "pavimento é referência, para achar onde a taxa foge: ele sai abaixo do preliminar, que conta com os pilares."))
     # ---------------------------------------------------------------- 3. semelhantes
     corpo.append("<h2>Pavimentos semelhantes</h2>")
     pares = pavimentos_semelhantes(e, par.semelhanca_minima)

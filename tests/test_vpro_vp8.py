@@ -236,3 +236,38 @@ def test_detalhe_da_fretagem_ao_lado_da_secao_na_escala_do_corte():
                    if o.id in fret)
     hach = [dd.caixa_objeto(o) for o in doc.objetos if o.id in fret and o.nivel == vd.N_HACHURA_SECAO]
     assert hach and hach[0][3] - hach[0][1] == pytest.approx(v.secao.h / vd.S * vd.E / 100.0)   # h na escala do corte
+
+
+def test_det_fretagem_u_magenta_croqui_chamadas_e_cotas():
+    """Pedidos do Eng. Rodrigo (06/12/2026) no «Det. Fretagem», como no «Corte A»: o U dentro da seção em magenta (nível
+    do estribo na seção, só contorno) e o croqui do U («C») embaixo como o ferro da tabela; a chamada pontilhada das
+    transversais cortadas («2 ø 10» em cada perna, 4 por U); cotas no estilo da seção dos pilares (linha contínua no
+    nível dos textos, verde); o bloco da ancoragem igual ao da elevação (nível das ancoragens)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import documento as dd
+    from estructo.protensao import desenho as pdes
+    v = _viga()
+    doc = vpro.documento_viga(vpro.calcular(v), fretagem=True)
+    info = pe.info_do_documento(doc)
+    mu, mt = info["fretagem"]["marcas"][:2]
+    x_fim = v.s_inicio + v.comprimento / 100.0
+    det = [o for o in doc.objetos if o.id in set(info["fretagem"]["objetos"])
+           and (dd.caixa_objeto(o) or (0,))[0] > x_fim]
+    u_secao = [o for o in det if o.conjunto == f"N{mu}" and o.nivel == vd.N_NA_SECAO]
+    assert len(u_secao) == 1 and u_secao[0].ferro is None
+    croqui = [o for o in det if o.ferro is not None and o.ferro.marca == mu]
+    assert len(croqui) == 1 and croqui[0].nivel == vd.N_FERRO and croqui[0].ferro.esquematico
+    assert len(croqui[0].ferro.pontos) == 4                                       # o «C»
+    assert dd.caixa_objeto(croqui[0])[3] < dd.caixa_objeto(u_secao[0])[1]          # embaixo do detalhe
+    textos = [" ".join(str(o.anotacao.texto).split()) for o in det if o.anotacao is not None and o.conjunto == f"N{mt}"]
+    assert textos.count("2") == 2 and textos.count("ø 10") >= 2                    # «2 ø 10» em cima e embaixo
+    pont = [o for o in det if o.conjunto == f"N{mt}" and o.nivel == vd.N_COTA_PONTA]
+    assert len(pont) == 2
+    assert not any(o.nivel == vd.N_COTA_PONTA and not o.conjunto for o in det)      # cotas contínuas
+    cotas = [o for o in det if o.nivel == pdes.N_COTAS_DETALHE]
+    assert {str(o.anotacao.texto) for o in cotas if o.anotacao is not None} >= {"15", "5", "25", "40"}
+    assert doc.nivel(pdes.N_COTAS_DETALHE).nome == "Cotas do detalhe"
+    from estructo.desenho import cores_tela as ct
+    assert ct.aci_na_tela("viga", "Cotas do detalhe", "texto", "15") == ct.VERDE
+    assert ct.aci_na_tela("viga", "Cotas do detalhe", "linha") == ct.VERDE
+    assert any(o.nivel == 245 for o in det)                                         # o bloco da ancoragem

@@ -32,3 +32,15 @@ protensão da prancha também.
 - 3D: botão «Ferros em 3D» (passiva, cordoalhas, ancoragens realistas do VigaCalc e fretagem no mesmo sistema). A
   perna do U da fretagem apoiada na longitudinal passou a contato esperado (`colocacao._viga`), conferido pelo raio
   nominal. Fica o C1 de ~1 mm entre o estribo e a barra de cima no desvio da emenda (gerador do 3D das vigas comuns).
+
+## Det. Fretagem, pedidos de 06/12 (noite)
+
+- U dentro da seção em magenta (nível «Estribo na seção»), como o estribo do Corte A; o ferro da tabela passa a ser o
+  croqui do U («C») embaixo do detalhe, com a perna (25) e a altura (40), e a chamada embaixo dele.
+- Cotas no estilo da cota da seção dos pilares (`pilar_detalhe._Det.cota`: linha contínua, tique a 45°, texto verde),
+  no nível novo 251 «Cotas do detalhe» (verde na tela pelo `cores_tela`; na folha, camada dos textos).
+- Bloco da ancoragem igual ao da elevação dos cabos (blocos PROT-ANC-ATIVA/PASSIVA do escritório, sem a ponta de 90 cm).
+- Chamada pontilhada «2 ø 10» das transversais cortadas, como no Corte A.
+- 4 transversais por U (antes 3): a nova na perna de baixo a 15 cm da curva (`fretagem.geometria`); nota «(U e
+  transversais nas duas pontas da viga)» (o detalhe mostra o início, o fim é simétrico).
+- Contorno antes da hachura, na ordem do Corte A.

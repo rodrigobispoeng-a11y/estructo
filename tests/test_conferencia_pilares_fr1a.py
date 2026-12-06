@@ -54,7 +54,14 @@ def test_exemplo_so_o_cobrimento_do_reservatorio_alerta(projeto):
     assert sorted(o.elemento for o in i6.ocorrencias) == ["P10", "P11", "P6", "P7"]
     assert all("30 mm" in o.mensagem and "50 mm" in o.mensagem for o in i6.ocorrencias)
     assert itens["FR-PIL-05"].observacao == "12 pilares sobre bloco ou sapata com arranque e gancho"
-    for c in ("FR-PIL-07", "FR-PIL-08", "FR-PIL-09", "FR-PIL-10"):
+    # FR.2a: o acréscimo da sapata fica desligado (D-1063) e o detalhe gravado do exemplo, de antes da regra do
+    # reservatório, termina as barras no fundo da caixa: os 4 pilares do núcleo alertam no FR-PIL-08
+    assert itens["FR-PIL-07"].situacao == cf.NAO_VERIFICAVEL and "9 pilares" in itens["FR-PIL-07"].observacao
+    i8 = itens["FR-PIL-08"]
+    assert i8.situacao == cf.ALERTA
+    assert sorted(o.elemento for o in i8.ocorrencias) == ["P10", "P11", "P6", "P7"]
+    assert all("terminam no fundo" in o.mensagem and "100 cm" in o.mensagem for o in i8.ocorrencias)
+    for c in ("FR-PIL-09", "FR-PIL-10"):
         assert itens[c].situacao == cf.NAO_VERIFICAVEL and itens[c].observacao
 
 
@@ -168,7 +175,8 @@ def test_central_recebe_um_aviso_por_ocorrencia_sem_bloquear(projeto):
     e = projeto.edificios[0]
     central = av.montar_central(projeto, e)
     lista = [a for a in central.avisos(origem=av.CONFERENCIA) if a.codigo.startswith("FR-PIL")]   # FR.1c soma outros
-    assert sorted(a.codigo for a in lista) == ["FR-PIL-06"] * 4
+    assert sorted(a.codigo for a in lista) == ["FR-PIL-06"] * 4 + ["FR-PIL-08"] * 4     # FR-PIL-08: FR.2a
+    lista = [a for a in lista if a.codigo == "FR-PIL-06"]
     assert all(a.gravidade == av.AVISO and a.elemento_id and a.ponto is not None for a in lista)
     p6 = _pilar(e, "P6")
     a6 = next(a for a in lista if a.elemento_id == p6.id)
@@ -182,9 +190,9 @@ def test_secao_do_memorial(projeto):
     tab, det = [b for b in sec.blocos if isinstance(b, me.Tabela)]
     pil = [ln for ln in tab.linhas if ln[0].startswith("FR-PIL")]          # as lajes (FR.1b) vêm depois
     assert [ln[0] for ln in pil] == [f"FR-PIL-{k:02d}" for k in range(1, 11)]
-    assert [ln[2] for ln in pil].count(cf.NAO_VERIFICAVEL) == 4
+    assert [ln[2] for ln in pil].count(cf.NAO_VERIFICAVEL) == 3          # FR-PIL-07, 09 e 10 (FR.2a liga o 08)
     assert all("D-10" not in ln[3] and "FR.2" not in ln[3] for ln in tab.linhas)   # nada interno no memorial
-    assert [ln[1] for ln in det.linhas if ln[0].startswith("FR-PIL")] == ["P6", "P7", "P10", "P11"]
+    assert [ln[1] for ln in det.linhas if ln[0].startswith("FR-PIL")] == ["P6", "P7", "P10", "P11"] * 2   # 06 e 08
 
 
 def test_memorial_pdf_traz_a_conferencia(projeto, tmp_path):

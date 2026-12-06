@@ -264,7 +264,7 @@ def _capacidades_cascas(snap, caso, conjunto, nos, materiais) -> list[ct.Diagnos
             continue
         fm, ff = dict(c.modificadores)[conjunto]
         try:                                      # geometria e dados pelo próprio elemento (E unitário basta)
-            cs._Local(cs.Casca((0, 1, 2, 3), 1.0, NU_CONCRETO, c.espessura, f_membrana=fm, f_flexao=ff,
+            cs.local(cs.Casca((0, 1, 2, 3), 1.0, NU_CONCRETO, c.espessura, f_membrana=fm, f_flexao=ff,
                                kh=c.apoio_elastico[0], kv=c.apoio_elastico[1]),
                       [(nos[n].x, nos[n].y, nos[n].z) for n in c.nos])
         except ValueError as e:

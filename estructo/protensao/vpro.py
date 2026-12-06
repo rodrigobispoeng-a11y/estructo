@@ -1,0 +1,816 @@
+"""W.10b (05/12/2026): calculadora de viga protendida com o funcionamento do V-PRO do TQS. Sem Qt.
+
+Pedido do Eng. Rodrigo (05/12/2026, thread «Fazer a fatia 5 das calculadoras isoladas»): copiar o funcionamento do
+V-PRO (cabos por pontos, etapas, seções, resultados por seção), validar com ele, e:
+- a viga vem do MODELADOR: o usuário marca a viga como protendida e a calculadora puxa a geometria (idêntica à do
+  modelo), as cargas e os esforços do processamento global (`viga_do_modelo`);
+- ou trabalha AVULSA, só biapoiada: vão, largura dos pilares, bw, h e os momentos e cortantes máximos (`viga_avulsa`).
+
+Convenções (as do V-PRO): x em cm a partir da face externa do primeiro apoio; z do cabo em cm a partir do fundo;
+θ em graus (positivo subindo para a direita); esforços em kN e kN·m (a tela mostra tf com 1 tf = 10 kN, como o V-PRO
+e o VigaCalc); M positivo traciona embaixo; tensão em MPa, compressão negativa.
+
+Motor: o do FNSvigas/VigaCalc (`vigacalc.protensao_calculo`): perdas por cabo (`perdas`: atrito 9.6.3.3.2.2,
+encunhamento 9.6.3.3.2.3, encurtamento elástico 9.6.3.3.2.1, progressivas 9.6.3.4.2), hiperestático pelos elementos
+de Hermite (`_fe`), limites de tensão (`_limites`, 17.2.4.3.2 e 17.3.4), ELU com a ativa não aderente (`_elu`, 17.2.2),
+armadura do ato (`armadura_ato`, 17.2.4.3.2). O cabo entre dois pontos é a cúbica de Hermite pelos z e θ dos pontos
+(conferido no V-PRO, V1 do EST-VPRO: com θ = 0, z = z0 + (z1 − z0)·(3t² − 2t³)).
+
+Hipóteses desta fatia (D-896, a confirmar na validação contra o V-PRO):
+- o esforço normal da viga no pórtico (Ns do V-PRO) não entra: só a protensão comprime a seção (a favor da tração
+  embaixo, contra a compressão em cima);
+- a carga variável do processamento global vem somada (natureza Q com fator 1): Mq,máx = parte positiva, Mq,mín =
+  parte negativa, sem alternância de vãos além da que o global já fez.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from estructo.protensao.vigacalc import esforcos as ef
+from estructo.protensao.vigacalc import protensao_calculo as pc
+from estructo.vigas import flexao as fx
+from estructo.vigas import parametros as pm
+
+KN_TF = pc.KN_TF
+
+# cordoalhas do V-PRO: (área cm², fptk MPa). CP190 RB: as áreas do critério do V-PRO (VPROCRT.DAT, 0,99 e 1,40);
+# CP210 RB: NBR 7483 (1,01 e 1,43)
+CORDOALHAS = {
+    "CP190 RB 12,7": (0.99, 1900.0),
+    "CP190 RB 15,2": (1.40, 1900.0),
+    "CP210 RB 12,7": (1.01, 2100.0),
+    "CP210 RB 15,2": (1.43, 2100.0),
+}
+PROTENSAO = {"Esquerda": "ini", "Direita": "fim", "Bilateral": "ambas"}
+PLACAS = ("Vertical", "Horizontal")
+# resultados do V-PRO (Res.): combinação de serviço de cada um
+RES = ("ELS-D", "ELS-F", "ELS-ATO", "ELU")
+COMBO_DO_RES = {"ELS-D": "qp", "ELS-F": "freq", "ELS-ATO": "ato"}
+
+# critérios padrão do V-PRO (VPROCRT.DAT lido em 05/12/2026): cabo a 8 cm da face no ponto baixo e no alto, ponta
+# a 5 cm da face externa, trecho reto de 50 cm na ancoragem, fcj = 70 % do fck, φ = 2,0, εcs = 0,00038, μ = 0,05,
+# k = 0,0005/m, encunhamento 6 mm, γp = 1,2/0,9 e 1,1 no ato, Ep = 200 GPa
+COBRIMENTO_CABO = 8.0
+PONTA_CABO = 5.0
+RETO_ANCORAGEM = 50.0
+FCJ_FRACAO = 0.70
+
+
+class ErroVPro(ValueError):
+    pass
+
+
+def parametros_vpro(**kw) -> pc.Parametros:
+    """Parâmetros do VigaCalc com os padrões do V-PRO."""
+    base = dict(ap=0.99, fptk=1900.0, fpyk=1710.0, ep=200_000.0, mu=0.05, k=0.0005, encunhamento=6.0,
+                gama_p_ato=1.1, gama_p_hip_desf=1.2, gama_p_hip_fav=0.9, phi=2.0, eps_cs=-0.00038, dl=5.0)
+    base.update(kw)
+    return pc.Parametros(**base)
+
+
+# ---------------------------------------------------------------------------------------------- cabo
+@dataclass(frozen=True)
+class Ponto:
+    x: float          # cm
+    z: float          # cm do fundo
+    theta: float = 0.0  # graus
+
+
+@dataclass
+class Cabo:
+    nome: str
+    n: int = 4
+    cordoalha: str = "CP190 RB 12,7"
+    protensao: str = "Esquerda"
+    placas: str = "Vertical"
+    elevacao: list[Ponto] = field(default_factory=list)
+
+    @property
+    def area(self) -> float:
+        return CORDOALHAS[self.cordoalha][0]
+
+    @property
+    def fptk(self) -> float:
+        return CORDOALHAS[self.cordoalha][1]
+
+    @property
+    def x0(self) -> float:
+        return self.elevacao[0].x
+
+    @property
+    def x1(self) -> float:
+        return self.elevacao[-1].x
+
+    def z(self, x: float) -> float:
+        """z (cm) pela cúbica de Hermite entre os pontos vizinhos; fora do cabo, o z da ponta."""
+        pts = self.elevacao
+        if x <= pts[0].x:
+            return pts[0].z
+        if x >= pts[-1].x:
+            return pts[-1].z
+        for a, b in zip(pts, pts[1:]):
+            if x <= b.x:
+                h = b.x - a.x
+                t = (x - a.x) / h
+                h00, h10 = 2 * t ** 3 - 3 * t ** 2 + 1, t ** 3 - 2 * t ** 2 + t
+                h01, h11 = -2 * t ** 3 + 3 * t ** 2, t ** 3 - t ** 2
+                ma, mb = math.tan(math.radians(a.theta)), math.tan(math.radians(b.theta))
+                return h00 * a.z + h10 * h * ma + h01 * b.z + h11 * h * mb
+        return pts[-1].z
+
+    def validar(self, h: float) -> None:
+        if self.n < 1:
+            raise ErroVPro(f"{self.nome}: o cabo precisa de pelo menos uma cordoalha.")
+        if self.cordoalha not in CORDOALHAS:
+            raise ErroVPro(f"{self.nome}: cordoalha «{self.cordoalha}» desconhecida.")
+        if self.protensao not in PROTENSAO:
+            raise ErroVPro(f"{self.nome}: protensão «{self.protensao}» desconhecida.")
+        if len(self.elevacao) < 2:
+            raise ErroVPro(f"{self.nome}: o traçado precisa de pelo menos dois pontos.")
+        xs = [p.x for p in self.elevacao]
+        if any(b <= a for a, b in zip(xs, xs[1:])):
+            raise ErroVPro(f"{self.nome}: os pontos do traçado devem ter x crescente.")
+        for p in self.elevacao:
+            if not 0.0 < p.z < h:
+                raise ErroVPro(f"{self.nome}: o ponto em x = {p.x:.0f} cm sai da seção (z = {p.z:.1f} cm).")
+
+
+def copiar_cabo(c: Cabo, nome: str) -> Cabo:
+    return Cabo(nome, c.n, c.cordoalha, c.protensao, c.placas, list(c.elevacao))
+
+
+def rapido_3_pontos(viga: "VigaVPro", nome: str, z_ponta: float, z_baixo: float, n: int = 4) -> Cabo:
+    """Edição rápida por 3 pontos do V-PRO (biapoiada): pontas, trecho reto e ponto baixo no meio do vão."""
+    a, b = PONTA_CABO, viga.comprimento - PONTA_CABO
+    pts = [Ponto(a, z_ponta), Ponto(a + RETO_ANCORAGEM, z_ponta), Ponto(0.5 * (viga.eixos[0] + viga.eixos[-1]), z_baixo),
+           Ponto(b - RETO_ANCORAGEM, z_ponta), Ponto(b, z_ponta)]
+    return Cabo(nome, n, elevacao=pts)
+
+
+def cabo_padrao(viga: "VigaVPro", nome: str = "C1", n: int = 4) -> Cabo:
+    """Traçado padrão do V-PRO: pontas a 5 cm das faces externas no centroide, 50 cm retos, ponto baixo a 8 cm do
+    fundo no meio de cada vão e ponto alto a 8 cm do topo no eixo dos apoios internos, todos com θ = 0 (V1 do
+    EST-VPRO: (5;25) (55;25) (515;8) (975;25) (1025;25))."""
+    sp = pc.SecaoProt(viga.secao)
+    yc = round(sp.yb, 1)
+    a, b = PONTA_CABO, viga.comprimento - PONTA_CABO
+    pts = [Ponto(a, yc), Ponto(a + RETO_ANCORAGEM, yc)]
+    eixos = viga.eixos
+    for k, (e0, e1) in enumerate(zip(eixos, eixos[1:])):
+        pts.append(Ponto(0.5 * (e0 + e1), COBRIMENTO_CABO))
+        if k < len(eixos) - 2:
+            pts.append(Ponto(e1, viga.secao.h - COBRIMENTO_CABO))
+    pts += [Ponto(b - RETO_ANCORAGEM, yc), Ponto(b, yc)]
+    return Cabo(nome, n, elevacao=pts)
+
+
+# ---------------------------------------------------------------------------------------------- viga
+@dataclass(frozen=True)
+class Etapa:
+    pp: float = 100.0          # % do peso próprio atuante
+    fck: float = 70.0          # % do fck na data
+    cabos: tuple[str, ...] = ()  # cabos protendidos nesta etapa (vazio na 1ª = todos)
+
+
+@dataclass
+class VigaVPro:
+    nome: str
+    comprimento: float                       # cm, face externa a face externa
+    apoios: list[tuple[float, float]]        # cm, (face esquerda, face direita) de cada apoio
+    secao: fx.Secao                          # cm
+    fck: float                               # MPa
+    modelo: ef.Modelo                        # m e tf (VigaCalc), nós nos eixos dos apoios: o hiperestático
+    # esforços característicos por natureza, em x (cm): do processamento global ou da entrada avulsa
+    x: np.ndarray
+    mg: np.ndarray
+    mq: np.ndarray
+    vg: np.ndarray
+    vq: np.ndarray
+    mpp: np.ndarray                          # só o peso próprio (ato da protensão)
+    origem: str = "avulsa"                   # "modelo" ou "avulsa"
+    s_inicio: float = 0.0                    # m, s do eixo da viga do modelo na face externa do 1º apoio
+    cabos: list[Cabo] = field(default_factory=list)
+    etapas: list[Etapa] = field(default_factory=lambda: [Etapa()])
+    secoes: list[float] = field(default_factory=list)   # cm
+
+    @property
+    def eixos(self) -> list[float]:
+        return [0.5 * (a + b) for a, b in self.apoios]
+
+    def secoes_padrao(self) -> list[float]:
+        """As do V-PRO: eixos dos apoios e doze avos de cada vão (V1: 15; 98,3; 181,7; ...; 515; ...; 1015, as
+        13 linhas das tabelas de resultados do V-PRO)."""
+        xs = []
+        for e0, e1 in zip(self.eixos, self.eixos[1:]):
+            xs += [e0 + (e1 - e0) * i / 12.0 for i in range(12)]
+        return [round(x, 1) for x in xs] + [round(self.eixos[-1], 1)]
+
+
+def _mpp_do_modelo(m: ef.Modelo, area_cm2: float, x0: float, xs: np.ndarray) -> np.ndarray:
+    pp = 2.5 * area_cm2 / 1e4                                           # tf/m (γc = 25 kN/m³)
+    mm = ef.Modelo([ef.Tramo(t.vao, pp, 0.0) for t in m.tramos], m.ext, [], [], m.pilares, m.i_viga)
+    eg, _ = ef._casos(mm)
+    return KN_TF * np.interp((xs - x0) / 100.0, np.array(eg.x), np.array(eg.m), left=0.0, right=0.0)
+
+
+def viga_avulsa(nome: str, vao: float, pilar_esq: float, pilar_dir: float, bw: float, h: float, fck: float,
+                mg: float, mq: float, vg: float | None = None, vq: float | None = None) -> VigaVPro:
+    """Viga biapoiada avulsa (pedido do Eng. Rodrigo, 05/12/2026 18h31 Cuiabá): `vao` entre os eixos dos pilares
+    (cm), larguras dos pilares (cm), seção bw × h (cm), Mg e Mq máximos (kN·m) e Vg e Vq máximos (kN; sem eles,
+    os da carga uniforme do mesmo M: V = 4·M/ℓ). M ao longo do vão parabólico e V linear (carga uniforme)."""
+    if not (vao > 0 and pilar_esq > 0 and pilar_dir > 0 and bw > 0 and h > 0 and fck > 0):
+        raise ErroVPro("Vão, pilares, bw, h e fck devem ser positivos.")
+    L = vao / 100.0
+    vg = 4.0 * mg / L if vg is None else vg
+    vq = 4.0 * mq / L if vq is None else vq
+    e0 = pilar_esq / 2.0
+    comp = pilar_esq / 2.0 + vao + pilar_dir / 2.0
+    xs = np.linspace(0.0, comp, int(math.ceil(comp / 5.0)) + 1)
+    t = np.clip((xs - e0) / vao, 0.0, 1.0)
+    forma_m = 4.0 * t * (1.0 - t)
+    forma_v = 1.0 - 2.0 * t                 # dentro dos pilares, o V da face (o V-PRO desenha de ponta a ponta)
+    sec = fx.secao(bw, h)
+    m = ef.Modelo([ef.Tramo(L, 0.0, 0.0)], (ef.SIMPLES, ef.SIMPLES), [], [])
+    v = VigaVPro(nome, comp, [(0.0, pilar_esq), (comp - pilar_dir, comp)], sec, fck, m, xs, mg * forma_m,
+                 mq * forma_m, vg * forma_v, vq * forma_v, _mpp_do_modelo(m, sec.area, e0, xs),
+                 s_inicio=-e0 / 100.0)          # s = 0 no eixo do 1º pilar, como o eixo das vigas do modelo
+    v.cabos = [cabo_padrao(v)]
+    v.secoes = v.secoes_padrao()
+    return v
+
+
+def viga_do_modelo(entrada, prot) -> VigaVPro:
+    """A viga marcada como protendida no modelador, já processada no global (`vigas.processamento.VigaProcessada`:
+    `entrada` e `protensao` = `processamento.ProtensaoDaViga`). Geometria idêntica à do modelo (apoios, faces,
+    seção) e esforços da grelha por natureza (G e Q, os que o processamento das protendidas já separou)."""
+    s0 = entrada.s_inicio
+    comp = (entrada.s_fim - s0) * 100.0
+    apoios = [((a.s0 - s0) * 100.0, (a.s1 - s0) * 100.0) for a in sorted(entrada.apoios, key=lambda a: a.s0)]
+    xs = np.linspace(0.0, comp, int(math.ceil(comp / 5.0)) + 1)
+    s = s0 + xs / 100.0
+    series = {"G": (np.zeros(len(xs)), np.zeros(len(xs))), "Q": (np.zeros(len(xs)), np.zeros(len(xs)))}
+    for d in prot.esforco_natureza.diagramas:
+        if d.nome in series:
+            mm = np.array([d.valor("m", si) for si in s])
+            vv = np.array([d.valor("v", si) for si in s])
+            fora = (s < d.x[0] - 1e-9) | (s > d.x[-1] + 1e-9)
+            series[d.nome] = (np.where(fora, 0.0, mm), np.where(fora, 0.0, vv))
+    x_no0 = (prot.s_origem - s0) * 100.0
+    sec = prot.secao
+    v = VigaVPro(entrada.nome, comp, apoios, sec, prot.fck, prot.modelo, xs, series["G"][0], series["Q"][0],
+                 series["G"][1], series["Q"][1], _mpp_do_modelo(prot.modelo, sec.area, x_no0, xs), "modelo", s0)
+    v.cabos = [cabo_padrao(v, n=max(1, int(prot.dimensionamento.n)))]
+    v.secoes = v.secoes_padrao()
+    return v
+
+
+# ---------------------------------------------------------------------------------------------- resultado
+@dataclass
+class ResultadoVPro:
+    viga: VigaVPro
+    par: pc.Parametros
+    x: np.ndarray                    # cm, a grade de cálculo
+    p0: np.ndarray                   # kN, soma dos cabos
+    pinf: np.ndarray
+    z: np.ndarray                    # cm do fundo, resultante dos cabos (P∞)
+    ep: np.ndarray                   # cm, abaixo do centroide +
+    mp0_iso: np.ndarray              # kN·m
+    mpinf_iso: np.ndarray
+    mp0_hip: np.ndarray
+    mpinf_hip: np.ndarray
+    tensoes: dict                    # res → (σ topo, σ fundo) envoltória [(máx, mín) de cada fibra]
+    limites: dict                    # res → (tração fundo, tração topo, compressão, critério)
+    md: tuple                        # (Md máx, Md mín) kN·m
+    as_inf: np.ndarray               # cm², ELU
+    as_sup: np.ndarray
+    xln: np.ndarray                  # cm
+    mrd: np.ndarray                  # kN·m (da face que governa)
+    ato: dict                        # γp·P0, γp·Mp0, Ms, σi, σs, Rtd, As,inf, As,sup
+    cortante: dict                   # vsd, vpd, vrd2, m0, msd_max, vc0, vc, asw
+    perdas_cabos: dict               # nome → pc.Perdas
+    avisos: list[str] = field(default_factory=list)
+    esforcos: dict = field(default_factory=dict)   # mg, mq_max, mq_min, vg, vq, mpp na grade (kN·m, kN)
+    etapas_ato: list = field(default_factory=list)  # (γp·P0, γp·Mp0 iso, γp·Mp0 hip, Ms) de cada etapa
+    tensoes_caso: dict = field(default_factory=dict)  # res → [(σ topo, σ fundo) de cada caso ou etapa]
+
+    def componentes(self, x: float, res: str, caso: int = 0) -> dict:
+        """As parcelas do quadro «Tensão = P/Ac + Mp/W + Ms/W» do V-PRO numa seção (x cm): `res` ELS-D, ELS-F ou
+        ELS-ATO; `caso` 0 = com a variável que traciona embaixo (Mq máx), 1 = a outra (Mq mín) ou o número da etapa
+        no ato. P em kN (compressão +), momentos em kN·m, tensões em MPa (compressão −)."""
+        def f(a):
+            return float(np.interp(x, self.x, a))
+        sp = pc.SecaoProt(self.viga.secao)
+        if res == "ELS-ATO":
+            k = min(caso, len(self.etapas_ato) - 1)
+            gp0, m_iso, m_hip, ms = (f(a) for a in self.etapas_ato[k])
+            P = gp0
+        else:
+            psi = self.par.psi2 if res == "ELS-D" else self.par.psi1
+            P, m_iso, m_hip = f(self.pinf), f(self.mpinf_iso), f(self.mpinf_hip)
+            ms = f(self.esforcos["mg"]) + psi * f(self.esforcos["mq_max" if caso == 0 else "mq_min"])
+        A, Wi, Ws = sp.area, sp.w_inf, sp.w_sup
+        mp = m_iso + m_hip
+        return {"P_iso": P, "P_hiper": 0.0, "P": -P, "Ns": 0.0, "Mp_iso": m_iso, "Mp_hiper": m_hip, "Ms": ms,
+                "Ac": A / 1e4, "Wi": Wi / 1e6, "Ws": Ws / 1e6,
+                "P/Ac": -P / A * 10.0,
+                "Mp/W": (-mp * 1000.0 / Ws, mp * 1000.0 / Wi),       # (topo, fundo) MPa
+                "Ms/W": (-ms * 1000.0 / Ws, ms * 1000.0 / Wi),
+                "sigma": (-P / A * 10.0 - (mp + ms) * 1000.0 / Ws, -P / A * 10.0 + (mp + ms) * 1000.0 / Wi)}
+
+    def na_secao(self, x: float) -> dict:
+        """Os valores das tabelas do V-PRO numa seção (interpolação linear na grade)."""
+        def f(a):
+            return float(np.interp(x, self.x, a))
+        sai = {"x": x, "ep": f(self.ep), "P0": f(self.p0), "Pinf": f(self.pinf), "MP0": f(self.mp0_iso),
+               "MPinf": f(self.mpinf_iso), "MP0_hip": f(self.mp0_hip), "MPinf_hip": f(self.mpinf_hip),
+               "Msd_max": f(self.md[0]), "Msd_min": f(self.md[1]), "As_inf": f(self.as_inf),
+               "As_sup": f(self.as_sup), "xLN": f(self.xln), "MRd": f(self.mrd)}
+        for res, (top, fun) in self.tensoes.items():
+            sai[res] = {"sigma_s_max": f(top[0]), "sigma_s_min": f(top[1]), "sigma_i_max": f(fun[0]),
+                        "sigma_i_min": f(fun[1])}
+        sai["ATO"] = {k: f(v) for k, v in self.ato.items()}
+        sai["CORT"] = {k: (f(v) if isinstance(v, np.ndarray) else float(v)) for k, v in self.cortante.items()}
+        return sai
+
+    @property
+    def secoes(self) -> list[dict]:
+        return [self.na_secao(x) for x in self.viga.secoes]
+
+    # ---- o que o detalhamento da passiva do Estructo lê (`processamento.esforco_equivalente`)
+    @property
+    def as_elu_inf(self):
+        return self.as_inf
+
+    @property
+    def as_elu_sup(self):
+        return self.as_sup
+
+    @property
+    def as_ato_inf(self):
+        return self.ato["As_inf"]
+
+    @property
+    def as_ato_sup(self):
+        return self.ato["As_sup"]
+
+    @property
+    def ok_servico(self) -> bool:
+        return all(ok for _r, ok in self.verificacoes())
+
+    def verificacoes(self) -> list[tuple[str, bool]]:
+        sai = []
+        for res, (top, fun) in self.tensoes.items():
+            li, ls, lc, _crit = self.limites[res]
+            ok_t = (li is None or float(np.max(fun[0])) <= li + 1e-6) and (ls is None or
+                                                                            float(np.max(top[0])) <= ls + 1e-6)
+            ok_c = min(float(np.min(fun[1])), float(np.min(top[1]))) >= lc - 1e-6
+            sai.append((res, ok_t and ok_c))
+        sai.append(("Cisalhamento", float(np.max(self.cortante["vsd"])) <= self.cortante["vrd2"] + 1e-6))
+        return sai
+
+
+def _grade(viga: VigaVPro) -> np.ndarray:
+    xs = set(np.round(np.linspace(0.0, viga.comprimento, int(math.ceil(viga.comprimento / 5.0)) + 1), 6))
+    xs |= {round(e, 6) for e in viga.eixos} | {round(x, 6) for x in viga.secoes}
+    for c in viga.cabos:
+        xs |= {round(p.x, 6) for p in c.elevacao}
+    return np.array(sorted(xs))
+
+
+class _Tr:
+    """O cabo para `pc.perdas` (pontos() em m do modelo do VigaCalc e z em cm)."""
+
+    def __init__(self, cabo: Cabo, x0: float):
+        n = max(int(math.ceil((cabo.x1 - cabo.x0) / 5.0)), 8)
+        self.xc = np.linspace(cabo.x0, cabo.x1, n + 1)
+        self.zc = np.array([cabo.z(x) for x in self.xc])
+        self.x0 = x0
+
+    def pontos(self):
+        return (self.xc - self.x0) / 100.0, self.zc
+
+
+@dataclass
+class _Cg:
+    x: np.ndarray
+    mpp: np.ndarray
+
+
+def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
+    from estructo.vigas import els
+    par = parametros_vpro() if par is None else par
+    sec, fck = viga.secao, viga.fck
+    sp = pc.SecaoProt(sec)
+    if not viga.cabos:
+        raise ErroVPro("A viga não tem cabos.")
+    nomes = [c.nome for c in viga.cabos]
+    if len(set(nomes)) != len(nomes):
+        raise ErroVPro("Dois cabos com o mesmo nome.")
+    for c in viga.cabos:
+        c.validar(sec.h)
+    m = viga.modelo
+    x0 = viga.eixos[0] if m.ext[0] != ef.LIVRE else 0.0     # cm do nó 0 do modelo
+    xs = _grade(viga)
+    xm = (xs - x0) / 100.0
+    mg = np.interp(xs, viga.x, viga.mg)
+    mq = np.interp(xs, viga.x, viga.mq)
+    vg = np.interp(xs, viga.x, viga.vg)
+    vq = np.interp(xs, viga.x, viga.vq)
+    mpp = np.interp(xs, viga.x, viga.mpp)
+    mq_max, mq_min = np.maximum(mq, 0.0), np.minimum(mq, 0.0)
+
+    # etapa de cada cabo: a primeira que o lista (a 1ª etapa sem lista = todos)
+    etapas = viga.etapas or [Etapa()]
+    etapa_do_cabo = {}
+    for j, et in enumerate(etapas):
+        for c in viga.cabos:
+            if c.nome not in etapa_do_cabo and (c.nome in et.cabos or (j == 0 and not et.cabos)):
+                etapa_do_cabo[c.nome] = j
+    for c in viga.cabos:
+        etapa_do_cabo.setdefault(c.nome, 0)
+    mod28 = els.modulo(fck, par.agregado)
+
+    p0, pinf = np.zeros(len(xs)), np.zeros(len(xs))
+    m0_iso, minf_iso = np.zeros(len(xs)), np.zeros(len(xs))
+    p0_etapa = [np.zeros(len(xs)) for _ in etapas]
+    m0_etapa = [np.zeros(len(xs)) for _ in etapas]
+    etapas_ato = []
+    perdas_cabos = {}
+    sigma_pinf, area_p = [], 0.0
+    for c in viga.cabos:
+        j = etapa_do_cabo[c.nome]
+        et = etapas[j]
+        fckj = fck * et.fck / 100.0
+        eci_j = els.modulo(fckj, par.agregado).eci
+        par_c = replace(par, ap=c.area, fptk=c.fptk, fpyk=0.9 * c.fptk, ativa=PROTENSAO[c.protensao], fckj=fckj)
+        tr = _Tr(c, x0)
+        cg = _Cg(tr.pontos()[0], np.interp(tr.xc, xs, mpp) * et.pp / 100.0)
+        pd = pc.perdas(tr, sp, par_c, c.n, cg, eci_j, mod28.eci)
+        perdas_cabos[c.nome] = pd
+        dentro = (xs >= c.x0 - 1e-9) & (xs <= c.x1 + 1e-9)
+        p0_c = np.where(dentro, c.n * np.interp(xs, tr.xc, pd.p_0), 0.0)
+        pi_c = np.where(dentro, c.n * np.interp(xs, tr.xc, pd.p_inf), 0.0)
+        e_c = (sp.yb - np.array([c.z(x) for x in xs])) / 100.0           # m
+        p0 += p0_c
+        pinf += pi_c
+        m0_iso += -p0_c * e_c
+        minf_iso += -pi_c * e_c
+        for k in range(j, len(etapas)):
+            p0_etapa[k] += p0_c
+            m0_etapa[k] += -p0_c * e_c
+        sigma_pinf.append(float(np.mean(pd.p_inf)) / c.area * 10.0)
+        area_p += c.n * c.area
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ep = np.where(pinf > 0, -minf_iso / np.where(pinf > 0, pinf, 1.0) * 100.0, 0.0)
+    z = sp.yb - ep
+
+    # hiperestático de protensão (o mesmo do VigaCalc: viga contínua com a curvatura livre M1/EI)
+    ei = mod28.ecs * 1000.0 * sp.inercia / 1e8
+    molas = (m.mola(0), m.mola(m.n))
+
+    def hiper(m1):
+        _, rv, rm = pc._fe(m.nos, m.ext, molas, xm, m1, ei)
+        return pc._momento_reacoes(xm, rv, rm)
+
+    m0_hip, minf_hip = hiper(m0_iso), hiper(minf_iso)
+    mp_inf = minf_iso + minf_hip
+
+    # tensões em serviço (P∞) e no ato (γp·P0 de cada etapa com o PP da etapa)
+    tensoes, limites, tensoes_caso = {}, {}, {}
+    for res, combo in COMBO_DO_RES.items():
+        par_l = replace(par, fckj=fck * etapas[0].fck / 100.0)
+        limites[res] = pc._limites(par_l, sp, fck, combo)
+        if combo == "ato":
+            cands = []
+            for k, et in enumerate(etapas):
+                mh = hiper(m0_etapa[k])
+                g = par.gama_p_ato
+                cands.append(pc._tensoes(sp, g * p0_etapa[k], g * (m0_etapa[k] + mh) + mpp * et.pp / 100.0))
+        else:
+            psi = {"qp": par.psi2, "freq": par.psi1}[combo]
+            cands = [pc._tensoes(sp, pinf, mg + psi * mq_max + mp_inf),
+                     pc._tensoes(sp, pinf, mg + psi * mq_min + mp_inf)]
+        fun = np.array([c_[0] for c_ in cands])
+        top = np.array([c_[1] for c_ in cands])
+        tensoes[res] = ((top.max(0), top.min(0)), (fun.max(0), fun.min(0)))
+        tensoes_caso[res] = [(c_[1], c_[0]) for c_ in cands]
+
+    # ELU de flexão (17.2.2), como `_completar_elu` do VigaCalc
+    gf = pm.PADRAO.gama_f
+    md_max = np.where(mg > 0, gf, 1.0) * mg + gf * mq_max + \
+        np.where(minf_hip > 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * minf_hip
+    md_min = np.where(mg < 0, gf, 1.0) * mg + gf * mq_min + \
+        np.where(minf_hip < 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * minf_hip
+    sp_inf = float(np.mean(sigma_pinf))
+    vao_max = max(t.vao for t in m.tramos)
+    dp_med = sec.h - float(np.min(z[pinf > 0]))
+    rho_p = area_p / (sec.bw * dp_med)
+    if vao_max * 100.0 / dp_med <= 35.0:
+        dsp = min(70.0 + fck / (100.0 * rho_p), 420.0)
+    else:
+        dsp = min(70.0 + fck / (300.0 * rho_p), 210.0)
+    par_e = replace(par, fpyk=0.9 * viga.cabos[0].fptk)
+    conc = fx.concreto(fck)
+    as_i, as_s = np.zeros(len(xs)), np.zeros(len(xs))
+    xln, mrd = np.zeros(len(xs)), np.zeros(len(xs))
+    for i in range(len(xs)):
+        ap_i = area_p if pinf[i] > 0 else 0.0
+        positivo = md_max[i] >= -md_min[i]
+        md = md_max[i] if positivo else md_min[i]
+        if md_max[i] > 1e-6:
+            as_i[i] = pc._elu(sp, fck, par_e, md_max[i], z[i], ap_i, sp_inf, dsp)[0]
+        if md_min[i] < -1e-6:
+            as_s[i] = pc._elu(sp, fck, par_e, md_min[i], z[i], ap_i, sp_inf, dsp)[0]
+        xln[i], mrd[i] = _mrd(sp, conc, par_e, positivo, z[i], ap_i * min(sp_inf + dsp, par_e.fpyk / 1.15) / 10.0,
+                              as_i[i] if positivo else as_s[i])
+        if md < 0:
+            mrd[i] = -mrd[i]
+
+    # ELU-ATO (17.2.4.3.2): a etapa que pede mais
+    ato = {"gP0": np.zeros(len(xs)), "gMp0": np.zeros(len(xs)), "Ms": np.zeros(len(xs)), "sigma_i": np.zeros(len(xs)),
+           "sigma_s": np.zeros(len(xs)), "Rtd": np.zeros(len(xs)), "As_inf": np.zeros(len(xs)),
+           "As_sup": np.zeros(len(xs))}
+    for k, et in enumerate(etapas):
+        g = par.gama_p_ato
+        mh = hiper(m0_etapa[k])
+        ms = mpp * et.pp / 100.0
+        etapas_ato.append((g * p0_etapa[k], g * m0_etapa[k], g * mh, ms))
+        si, ss = pc._tensoes(sp, g * p0_etapa[k], g * (m0_etapa[k] + mh) + ms)
+        a_i, a_s = pc.armadura_ato(sp, si, ss, par.sigma_s_ato)
+        mais = (a_i + a_s) >= (ato["As_inf"] + ato["As_sup"]) - 1e-12
+        for chave, val in (("gP0", g * p0_etapa[k]), ("gMp0", g * (m0_etapa[k] + mh)), ("Ms", ms), ("sigma_i", si),
+                           ("sigma_s", ss), ("Rtd", (a_i + a_s) * par.sigma_s_ato / 10.0), ("As_inf", a_i),
+                           ("As_sup", a_s)):
+            ato[chave] = np.where(mais, val, ato[chave])
+
+    cortante = _cortante(viga, sp, conc, par, xs, vg, vq, mp_inf, md_max, md_min, minf_iso, pinf)
+    return ResultadoVPro(viga, par, xs, p0, pinf, z, ep, m0_iso, minf_iso, m0_hip, minf_hip, tensoes, limites,
+                         (md_max, md_min), as_i, as_s, xln, mrd, ato, cortante, perdas_cabos,
+                         esforcos={"mg": mg, "mq_max": mq_max, "mq_min": mq_min, "vg": vg, "vq": vq, "mpp": mpp},
+                         etapas_ato=etapas_ato, tensoes_caso=tensoes_caso)
+
+
+def _mrd(sp, conc, par, positivo: bool, z: float, np_: float, as_: float) -> tuple[float, float]:
+    """(xLN cm, MRd kN·m) da seção com a ativa (força np_ kN no ELU) e a passiva as_ (cm², fyd), bloco retangular
+    (17.2.2 e 17.2.3): Rc = Np + As·fyd; MRd pelos braços até a resultante do concreto."""
+    h = sp.h
+    fyd = par.fyk / 1.15 / 10.0
+    t = np_ + as_ * fyd
+    if t <= 0:
+        return 0.0, 0.0
+    dp = (h - z) if positivo else z
+    d = h - par.dl
+    lo, hi = 1e-6, h / conc.lam
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if fx.bloco(mid, sp.sec, positivo, conc).rc < t else (lo, mid)
+    b = fx.bloco(hi, sp.sec, positivo, conc)
+    return hi, (np_ * (dp - b.z_c) + as_ * fyd * (d - b.z_c)) / 100.0
+
+
+def _cortante(viga, sp, conc, par, xs, vg, vq, mp_inf, md_max, md_min, m_iso, pinf) -> dict:
+    """Cortante no ELU (17.4), como `_cortante` do VigaCalc: VSd com a componente da protensão Vpd = dMp/dx (γp 0,9
+    ou 1,2), Vc0 e Vc pela flexo-compressão (17.4.2.2 b, M0 com γp = 0,9), VRd2 (17.4.2.2 a), Asw/s (Modelo I)."""
+    gf = pm.PADRAO.gama_f
+    bw, d = sp.sec.bw, sp.h - par.dl
+    vp = np.gradient(mp_inf, xs / 100.0)
+    cands = []
+    for vq_ in (np.maximum(vq, 0.0), np.minimum(vq, 0.0)):
+        for g in (gf, 1.0):
+            vext = g * vg + gf * vq_
+            gp = np.where(np.sign(vp) == np.sign(vext), par.gama_p_hip_desf, par.gama_p_hip_fav)
+            cands.append((np.abs(vext + gp * vp), gp * vp, vext))
+    i_max = np.argmax(np.array([c[0] for c in cands]), axis=0)
+    vsd = np.array([cands[k][0][i] for i, k in enumerate(i_max)])
+    vpd = np.array([cands[k][1][i] for i, k in enumerate(i_max)])
+    vsd_ext = gf * (vg + vq)               # só as cargas, a combinação de ELU (coluna Vsd do V-PRO: 1,4·G + 1,4·Q)
+    fctd = 0.7 * conc.fctm / pm.PADRAO.gama_c / 10.0
+    vc0 = 0.6 * fctd * bw * d
+    vrd2 = 0.27 * (1.0 - viga.fck / 250.0) * conc.fcd * bw * d
+    # M0: momento que anula a tensão da protensão (0,9·P∞, isostático + hiperestático) na borda tracionada pelo Md
+    W_i, W_s = sp.w_inf, sp.w_sup
+    s_inf = -pinf / sp.area + (mp_inf * 100.0) / W_i                      # kN/cm²
+    s_sup = -pinf / sp.area - (mp_inf * 100.0) / W_s
+    positivo = md_max >= -md_min
+    m0 = 0.9 * np.where(positivo, -s_inf * W_i, -s_sup * W_s) / 100.0       # kN·m
+    m = viga.modelo
+    x0 = viga.eixos[0] if m.ext[0] != ef.LIVRE else 0.0
+    msd_max = np.zeros(len(xs))
+    for k in range(m.n):
+        a, b = x0 + m.nos[k] * 100.0, x0 + m.nos[k + 1] * 100.0
+        sel = (xs >= a - 1e-6) & (xs <= b + 1e-6)
+        if k == 0:
+            sel |= xs < a
+        if k == m.n - 1:
+            sel |= xs > b
+        mp = max(float(np.max(md_max[sel])), 1e-9)
+        mn = max(float(-np.min(md_min[sel])), 1e-9)
+        msd_max = np.where(sel, np.where(positivo, mp, mn), msd_max)
+    # como o V-PRO (V1: M0 = 9,48 e Vc = 17,45 tf em todas as seções do vão): M0 de cada vão é o da seção do Msd,max
+    for k in range(m.n):
+        a, b = x0 + m.nos[k] * 100.0, x0 + m.nos[k + 1] * 100.0
+        sel = (xs >= a - 1e-6) & (xs <= b + 1e-6)
+        if k == 0:
+            sel |= xs < a
+        if k == m.n - 1:
+            sel |= xs > b
+        for pos in (True, False):
+            alvo = sel & (positivo == pos)
+            if np.any(alvo):
+                i = int(np.argmax(np.where(alvo, md_max if pos else -md_min, -np.inf)))
+                m0 = np.where(alvo, m0[i], m0)
+    vc = vc0 * np.minimum(1.0 + np.maximum(m0, 0.0) / msd_max, 2.0)
+    fywd = par.fywk / 1.15 / 10.0
+    asw_min = 0.2 * conc.fctm / par.fywk * bw * 100.0
+    asw = np.maximum((vsd - vc) / (0.9 * d * fywd) * 100.0, 0.0)
+    return {"vsd": vsd, "vsd_ext": vsd_ext, "vpd": vpd, "vrd2": vrd2, "m0": m0, "msd_max": msd_max, "vc0": np.full(len(xs), vc0),
+            "vc": vc, "asw": asw, "asw_min": asw_min}
+
+
+# ---------------------------------------------------------------------------------------------- grips (VP.3)
+# pedido do Eng. Rodrigo (05/12/2026 18h32 Cuiabá): além dos pontos, grips no cabo a cada 1/12 do vão para clicar e
+# arrastar; o traçado fica sempre suave e respeita o raio mínimo de curvatura da cordoalha. Raio mínimo padrão de
+# 2,5 m (valor usual de catálogo para monocordoalha engraxada Ø12,7/15,2; critério editável, D-897 a confirmar)
+R_MIN_PADRAO = 250.0     # cm
+Z_MIN = 4.0              # cm, eixo do cabo até a face (o `a_inf`/`a_sup` do VigaCalc)
+DIVISOES_GRIP = 12
+
+
+def grips(viga: VigaVPro) -> list[float]:
+    """x (cm) dos grips: 1/12 a 11/12 de cada vão entre eixos e o eixo dos apoios internos."""
+    xs = []
+    e = viga.eixos
+    for k, (e0, e1) in enumerate(zip(e, e[1:])):
+        xs += [e0 + (e1 - e0) * i / DIVISOES_GRIP for i in range(1, DIVISOES_GRIP)]
+        if k < len(e) - 2:
+            xs.append(e1)
+    return xs
+
+
+def _tangentes(xs: list[float], zs: list[float], fixas: dict[int, float]) -> list[float]:
+    """Inclinações dz/dx de Fritsch–Carlson (cúbica de Hermite monótona entre pontos: sem ondas além dos pontos,
+    inclinação nula nos pontos altos e baixos), com as `fixas` (índice → inclinação) impostas."""
+    n = len(xs)
+    d = [(zs[i + 1] - zs[i]) / (xs[i + 1] - xs[i]) for i in range(n - 1)]
+    m = [0.0] * n
+    m[0], m[-1] = d[0], d[-1]
+    for i in range(1, n - 1):
+        if d[i - 1] * d[i] <= 0:
+            m[i] = 0.0
+        else:
+            w1 = 2 * (xs[i + 1] - xs[i]) + (xs[i] - xs[i - 1])
+            w2 = (xs[i + 1] - xs[i]) + 2 * (xs[i] - xs[i - 1])
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])        # média harmônica ponderada
+    for i, v in fixas.items():
+        m[i] = v
+    return m
+
+
+def raio_minimo(cabo: Cabo, passo: float = 1.0) -> float:
+    """Menor raio de curvatura do traçado (cm): R = (1 + z′²)^1,5 / |z″|, por diferenças em passos de 1 cm."""
+    xs = np.arange(cabo.x0, cabo.x1 + 1e-9, passo)
+    if len(xs) < 3:
+        return math.inf
+    z = np.array([cabo.z(x) for x in xs])
+    z1 = np.gradient(z, xs)
+    z2 = np.gradient(z1, xs)
+    with np.errstate(divide="ignore"):
+        r = (1.0 + z1 * z1) ** 1.5 / np.abs(z2)
+    # a quebra de curvatura nos pontos (Hermite só tem z′ contínua) não é dobra: o raio é o dos trechos
+    return float(np.min(r[1:-1]))
+
+
+def com_grips(cabo: Cabo, viga: VigaVPro) -> Cabo:
+    """O cabo redesenhado pelos grips: pontas e trechos retos das ancoragens mantidos, grips com o z atual."""
+    pts = cabo.elevacao
+    ini = [pts[0]] + ([pts[1]] if len(pts) > 2 and abs(pts[1].z - pts[0].z) < 1e-9 else [])
+    fim = ([pts[-2]] if len(pts) > 2 and abs(pts[-2].z - pts[-1].z) < 1e-9 else []) + [pts[-1]]
+    a, b = ini[-1].x, fim[0].x
+    meio = [x for x in grips(viga) if a + 1e-6 < x < b - 1e-6]
+    xs = [p.x for p in ini] + meio + [p.x for p in fim]
+    zs = [p.z for p in ini] + [cabo.z(x) for x in meio] + [p.z for p in fim]
+    return _suave(cabo, xs, zs, len(ini), len(fim))
+
+
+def _suave(cabo: Cabo, xs, zs, n_ini: int, n_fim: int) -> Cabo:
+    fixas = {i: 0.0 for i in range(n_ini)} | {len(xs) - 1 - i: 0.0 for i in range(n_fim)}
+    m = _tangentes(list(xs), list(zs), fixas)
+    pts = [Ponto(x, z, math.degrees(math.atan(t))) for x, z, t in zip(xs, zs, m)]
+    return Cabo(cabo.nome, cabo.n, cabo.cordoalha, cabo.protensao, cabo.placas, pts)
+
+
+def arrastar_grip(cabo: Cabo, viga: VigaVPro, x_grip: float, z_novo: float, r_min: float = R_MIN_PADRAO,
+                  cobrimento: float = Z_MIN) -> Cabo:
+    """Arrasta o grip em `x_grip` para `z_novo` (cm do fundo). O traçado continua suave (Hermite monótona) e, se
+    o raio ficaria abaixo de `r_min`, o grip para no z mais próximo do pedido que ainda o respeita. Os grips só se
+    mostram com o cabo selecionado (tela)."""
+    base = com_grips(cabo, viga)
+    xs = [p.x for p in base.elevacao]
+    zs = [p.z for p in base.elevacao]
+    try:
+        i = next(j for j, x in enumerate(xs) if abs(x - x_grip) < 0.5)
+    except StopIteration:
+        raise ErroVPro(f"Não há grip em x = {x_grip:.1f} cm.") from None
+    n_ini = 2 if len(xs) > 3 and abs(zs[1] - zs[0]) < 1e-9 and xs[1] < x_grip else 1
+    n_fim = 2 if len(xs) > 3 and abs(zs[-2] - zs[-1]) < 1e-9 and xs[-2] > x_grip else 1
+    if i < n_ini or i > len(xs) - 1 - n_fim:
+        raise ErroVPro("O trecho reto da ancoragem não se arrasta pelos grips.")
+    # nunca além da viga (Eng. Rodrigo, 05/12/2026 18h33): o eixo do cabo fica a `cobrimento` das faces; a Hermite
+    # monótona não passa dos pontos, então o cabo inteiro fica dentro
+    alvo = min(max(z_novo, cobrimento), viga.secao.h - cobrimento)
+    z0 = zs[i]
+
+    def com(z):
+        zz = list(zs)
+        zz[i] = z
+        return _suave(base, xs, zz, n_ini, n_fim)
+
+    novo = com(alvo)
+    if raio_minimo(novo) >= r_min - 1e-6:
+        return novo
+    lo, hi = 0.0, 1.0                     # fração do caminho z0 → alvo que ainda respeita o raio
+    for _ in range(30):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if raio_minimo(com(z0 + mid * (alvo - z0))) >= r_min - 1e-6 else (lo, mid)
+    return com(z0 + lo * (alvo - z0))
+
+
+# ---------------------------------------------------------------------------------------------- passiva (VP.5)
+# pedido do Eng. Rodrigo (05/12/2026 18h26): botão que gera o detalhamento da armadura passiva no padrão das passivas
+# do Estructo, com a armadura vinda do resultado desta calculadora. O caminho é o da viga protendida do modelo (W.1–W.4,
+# `processamento.dimensionamento_da_passiva`): o As da calculadora (ELU com a ativa e o do ato) vira o momento
+# equivalente M_eq e passa pelo MESMO `vigas.dimensionamento.dimensionar_viga` e `vigas.armacao.armar_viga`.
+@dataclass
+class _DimPassiva:
+    x: np.ndarray            # m, abscissa s do eixo da viga
+    as_elu_inf: np.ndarray
+    as_elu_sup: np.ndarray
+    as_ato_inf: np.ndarray
+    as_ato_sup: np.ndarray
+    md: tuple
+    as_min: float
+
+
+@dataclass
+class _ProtPassiva:
+    dimensionamento: _DimPassiva
+    s_origem: float = 0.0
+
+    def s(self, x):
+        return np.asarray(x, float) + self.s_origem
+
+
+def as_minima(res: ResultadoVPro) -> float:
+    """Passiva mínima com ativa não aderente, a mesma do VigaCalc: ρs ≥ ρmin − 0,5·ρp ≥ 0,5·ρmin (cm²)."""
+    sec = res.viga.secao
+    rho_min = pm.rho_min_tabela(res.viga.fck)
+    rho_p = sum(c.n * c.area for c in res.viga.cabos) / sec.area
+    return max(rho_min - 0.5 * rho_p, 0.5 * rho_min) * sec.area
+
+
+def prot_da_passiva(res: ResultadoVPro) -> _ProtPassiva:
+    s = res.viga.s_inicio + res.x / 100.0
+    d = _DimPassiva(s, res.as_inf, res.as_sup, res.ato["As_inf"], res.ato["As_sup"], res.md, as_minima(res))
+    return _ProtPassiva(d)
+
+
+def entrada_avulsa(viga: VigaVPro):
+    """`VigaEntrada` da viga avulsa (s = 0 no eixo do 1º pilar, como as vigas do modelo)."""
+    from estructo.vigas import entrada as en
+    s0 = viga.s_inicio
+    (a0, a1), (b0, b1) = viga.apoios[0], viga.apoios[-1]
+    ap1 = en.ApoioViga("P1", "PILAR", s0 + a0 / 100.0, s0 + a1 / 100.0)
+    ap2 = en.ApoioViga("P2", "PILAR", s0 + b0 / 100.0, s0 + b1 / 100.0)
+    vao = en.VaoViga(1, ap1.s1, ap2.s0, ap1, ap2)
+    return en.VigaEntrada(viga.nome, viga.nome, viga.secao.bw / 100.0, viga.secao.h / 100.0,
+                          (viga.eixos[-1] - viga.eixos[0]) / 100.0, (ap1, ap2), (vao,), protendida=True,
+                          eixo=((0.0, 0.0), ((viga.eixos[-1] - viga.eixos[0]) / 100.0, 0.0)))
+
+
+def esforco_elu(res: ResultadoVPro):
+    """`EsforcoViga` de ELU da viga avulsa: o Md máximo e o VSd com o sinal da cortante das cargas."""
+    from estructo.vigas.esforcos import ELU, SOLVER, DiagramaViga, EsforcoViga
+    v = res.viga
+    dentro = (res.x >= v.apoios[0][0] - 1e-9) & (res.x <= v.apoios[-1][1] + 1e-9)
+    xs = v.s_inicio + res.x[dentro] / 100.0
+    sinal = np.where(res.esforcos["vg"] + res.esforcos["vq"] >= 0.0, 1.0, -1.0)
+    d = DiagramaViga("ELU", ELU, tuple(float(x) for x in xs), tuple(float(m) for m in res.md[0][dentro]),
+                     tuple(float(vv) for vv in (sinal * res.cortante["vsd"])[dentro]))
+    return EsforcoViga(v.nome, SOLVER, (d,), "calculadora de viga protendida (avulsa)")
+
+
+def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None):
+    """(dimensionamento, armação) da passiva no padrão das vigas do Estructo com o As desta calculadora. Viga do
+    modelo: `entrada`, o `esforco` de ELU da grelha e os `par` da viga (os do processamento); avulsa: os sintetizados
+    aqui. Sem Qt."""
+    from estructo.protensao import processamento as pp
+    from estructo.vigas import armacao as am
+    from estructo.vigas import dimensionamento as dm
+    entrada = entrada_avulsa(res.viga) if entrada is None else entrada
+    esforco = esforco_elu(res) if esforco is None else esforco
+    par = dm.ParametrosViga(fck=res.viga.fck) if par is None else replace(par, fck=res.viga.fck)
+    dim = pp.dimensionamento_da_passiva(entrada, esforco, prot_da_passiva(res), par)
+    return dim, am.armar_viga(dim, am.ParametrosArmacao())

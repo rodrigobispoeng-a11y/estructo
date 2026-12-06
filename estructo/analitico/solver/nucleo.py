@@ -393,7 +393,7 @@ def _montar(p: Problema):
         colunas.append(d.colunas)
         valores.append(kg.ravel())
         np.add.at(F, d.gl, fg)
-    cascas = [_casca._Local(c, p.nos) for c in p.cascas]
+    cascas = [_casca.local(c, p.nos) for c in p.cascas]
     for c in cascas:
         kg = c.t.T @ c.k @ c.t
         linhas.append(np.repeat(c.gl, 24))

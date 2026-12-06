@@ -1235,9 +1235,10 @@ class _Viga:
             d.texto(N_TEXTOS_ARMACAO, f"Ver Det. {f.nome}", (xc - hw + 0.21, ry1 + 0.09), T_ROT_CORTE)
 
     def _cota_furo(self, xa: float, xb: float, y: float, txt: str, acima: bool = True) -> None:
-        """Cota do detalhe do furo («faixa | furo | faixa»), no estilo dos detalhes: a linha sobre os pontos medidos
-        (sem chamadas), tique a 45° nas pontas e o valor no meio, acima (ou abaixo) da linha."""
-        self.d.cota((xa, y), (xb, y), (0.0, 1.0 if acima else -1.0), txt, nivel=N_COTAS, afastamento=0.0, origem=0.0)
+        """Cota do detalhe do furo («faixa | furo | faixa»), no estilo dos detalhes: a linha TRACEJADA como antes (nível
+        236; Eng. Rodrigo 06/12/2026 23h53 Cuiabá, «sim», como na ponta solta) sobre os pontos medidos (sem chamadas), tique a 45° nas pontas e o valor no meio, acima (ou abaixo) da linha."""
+        self.d.cota((xa, y), (xb, y), (0.0, 1.0 if acima else -1.0), txt, nivel=N_COTAS, afastamento=0.0, origem=0.0,
+                    nivel_linha=N_COTA_PONTA)
 
     def detalhe_furo(self, fa, x0: float, y_topo: float) -> tuple[float, float]:
         """«Det. Fk» em 1:25 (exemplo V5 do escritório): pedaço da viga entre quebras, o furo com o X, as barras acima e
@@ -1320,7 +1321,8 @@ class _Viga:
             yp = yb - 2.0
             d.linha(N_FACES, (hx0, hy0), (hx0, yp))
             dist = f"{abs(borda - ap.s1) * 100:.1f}"
-            d.cota((x0, yp), (hx0, yp), (0.0, 1.0), dist, nivel=N_COTAS, afastamento=0.0, origem=0.0)
+            d.cota((x0, yp), (hx0, yp), (0.0, 1.0), dist, nivel=N_COTAS, afastamento=0.0, origem=0.0,
+                    nivel_linha=N_COTA_PONTA)
             d.texto(N_TEXTOS_ARMACAO, ap.nome, (x0 - 0.15 - pd.largura(ap.nome), yp - 0.1))
         return x1, yb
 
@@ -1408,7 +1410,8 @@ class _Viga:
         ys = [yb, hy0, hy1, y_topo]
         for ya, yb_ in zip(ys, ys[1:]):           # no estilo de cota dos detalhes, sobre a linha em xq
             v = _cm(round((yb_ - ya) * S, 1))
-            d.cota((xq, ya), (xq, yb_), (1.0, 0.0), v, nivel=N_COTAS, afastamento=0.0, origem=0.0)
+            d.cota((xq, ya), (xq, yb_), (1.0, 0.0), v, nivel=N_COTAS, afastamento=0.0, origem=0.0,
+                    nivel_linha=N_COTA_PONTA)
         # estribo de suspensão (com a forma do da viga) abaixo da seção
         s = fa.peca("suspensao", "estribo")
         direita = max(direita, self._forma_furo(s, x_formas, yb - 1.08 - sec(s.h)))

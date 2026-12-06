@@ -1221,7 +1221,8 @@ class _Viga:
             yi, ys = y0 - 2.5 / E, y1 + 2.5 / E                 # barras a 2,5 cm do furo (V5: 50,53 e 50,93)
             for papel, y in (("inf", yi), ("sup", ys)):
                 p = fa.peca(papel, "barra")
-                d.linha(N_ELEVACAO, (xc - p.reto / 2 / E, y), (xc + p.reto / 2 / E, y))
+                if p is not None:                                # o furo do TQS sem barras (T.10e2: Rangel F3)
+                    d.linha(N_ELEVACAO, (xc - p.reto / 2 / E, y), (xc + p.reto / 2 / E, y))
                 e = fa.peca(papel, "estribo")
                 if e is not None:                                # estribos dos banzos: a/n, o 1º a meio passo
                     ya, yb_ = (yb + c / E, yi) if papel == "inf" else (ys, H - c / E)
@@ -1229,7 +1230,7 @@ class _Viga:
                         x = x0 + (i + 0.5) * (x1 - x0) / e.qtd
                         d.linha(N_ELEVACAO, (x, ya), (x, yb_))
             s = fa.peca("suspensao", "estribo")
-            for dx in self._xs_suspensao(s.qtd // 2, fa.faixa):
+            for dx in (self._xs_suspensao(s.qtd // 2, fa.faixa) if s is not None else ()):
                 for x in (x0 - dx / E, x1 + dx / E):
                     d.linha(N_ELEVACAO, (x, yb + c / E), (x, H - c / E))
             # «Ver Det. F8»: retângulo tracejado 1,2 para cada lado do centro e 1,4 além das faces (V5)
@@ -1257,7 +1258,7 @@ class _Viga:
         f = next(x for x in self.ent.furos if x.nome == fa.nome)
         h = self.ent.secao(fa.s)[1] * 100
         inf, sup = fa.peca("inf", "barra"), fa.peca("sup", "barra")
-        lmax = max(inf.ancoragem, sup.ancoragem)
+        lmax = max((p.ancoragem for p in (inf, sup) if p is not None), default=0.0)
         meia = fa.largura / 2 + max(lmax + 23.0, fa.faixa + 15.0)     # V5: 15 + 22 + 23 = 60
         xc = x0 + sec(meia)
         x1 = xc + sec(meia)
@@ -1277,6 +1278,8 @@ class _Viga:
         # barras a 2,75 cm do furo (V5: 54,80 e 53,98 com o furo de 54,09 a 54,69)
         ys, yi = hy1 + sec(2.75), hy0 - sec(2.75)
         for p, y, dy in ((sup, ys, 0.05), (inf, yi, -0.25)):
+            if p is None:                                    # o furo do TQS sem barras (T.10e2)
+                continue
             bx0, bx1 = xc - sec(p.reto / 2), xc + sec(p.reto / 2)
             with d.no_conjunto(f"N{self.arm.marca(p)}"):     # a barra do furo e a chamada dela (varredura 24/11)
                 d.ferro(Ferro(pontos=[(bx0, y), (bx1, y)], bitola=p.phi, aco=self.arm.aco_de(p), marca=self.arm.marca(p),
@@ -1286,8 +1289,8 @@ class _Viga:
                                               f"C={p.comprimento}"], (bx0 + 0.18, y + dy))
         # o trecho além do furo, à altura do meio do furo, com as linhas de chamada até a barra de cima (V5: «22»)
         yc_f = (hy0 + hy1) / 2
-        for xa, xb, xe in ((xc - sec(sup.reto / 2), hx0, xc - sec(sup.reto / 2)),
-                           (hx1, xc + sec(sup.reto / 2), xc + sec(sup.reto / 2))):
+        for xa, xb, xe in (((xc - sec(sup.reto / 2), hx0, xc - sec(sup.reto / 2)),
+                            (hx1, xc + sec(sup.reto / 2), xc + sec(sup.reto / 2))) if sup is not None else ()):
             d.linha(N_FACES, (xe, yc_f), (xe, ys))
             self._cota_furo(xa, xb, yc_f, _cm(sup.ancoragem))
         # estribos dos banzos (a/n, o 1º a meio passo) e de suspensão (V5: 1ø6.3 de cada lado)
@@ -1298,13 +1301,13 @@ class _Viga:
                     x = hx0 + (i + 0.5) * (hx1 - hx0) / e.qtd
                     d.linha(N_FERRO, (x, ya), (x, yb_))
         s = fa.peca("suspensao", "estribo")
-        n_lado = s.qtd // 2
-        dxs = self._xs_suspensao(n_lado, fa.faixa)
+        n_lado = s.qtd // 2 if s is not None else 0
+        dxs = self._xs_suspensao(n_lado, fa.faixa) if n_lado else []
         for dx in dxs:
             for x in (hx0 - sec(dx), hx1 + sec(dx)):
                 d.linha(N_FERRO, (x, yb + sec(c)), (x, y_topo - sec(c)))
-        txt_s = f"{n_lado}ø{texto_bitola(s.phi)}"
-        for x, sx in ((hx0 - sec(dxs[0]), -1.0), (hx1 + sec(dxs[0]), 1.0)):
+        txt_s = f"{n_lado}ø{texto_bitola(s.phi)}" if dxs else ""
+        for x, sx in (((hx0 - sec(dxs[0]), -1.0), (hx1 + sec(dxs[0]), 1.0)) if dxs else ()):
             xp = x + sx * 0.92
             d.linha(N_COTA_PONTA, (x, yb + sec(c)), (xp, yb - 0.8))
             d.texto(N_TEXTOS_ARMACAO, txt_s, (xp - (pd.largura(txt_s, T_ROT_CORTE) + 0.05 if sx < 0 else -0.05),
@@ -1388,7 +1391,8 @@ class _Viga:
                 tipo="Hachura", pontos=[d.pt(q) for q in ((x0, ya), (x1, ya), (x1, yb_), (x0, yb_))],
                 padrao_hachura="Sólida"))
         self._furo_x(x0, hy0, x1, hy1, False)
-        pe = fa.peca("suspensao", "estribo").phi
+        s = fa.peca("suspensao", "estribo")
+        pe = s.phi if s is not None else self.par.phi_estribo
         ce = c + pe / 10.0
         r = 0.035 / 2 + R_PONTO
         direita = x1 + 1.48
@@ -1404,6 +1408,8 @@ class _Viga:
                     d.poli(N_NA_SECAO, _retangulo_arredondado(x0 + sec(c), ey0, x1 - sec(c), ey1, rc))
                 direita = max(direita, self._forma_furo(e, x_formas, ey0))
             yp = ey0 + r if papel == "sup" else ey1 - r
+            if p is None:                                               # o furo do TQS sem barras (T.10e2)
+                continue
             with d.no_conjunto(f"N{self.arm.marca(p)}"):                # as barras cortadas e a chamada delas
                 for px in (x0 + sec(ce) + r, x1 - sec(ce) - r):
                     d.circulo(N_PONTOS, (px, yp), R_PONTO)
@@ -1427,7 +1433,9 @@ class _Viga:
             v = _cm(round((yb_ - ya) * S, 1))
             d.texto(N_TEXTOS, v, (xq - 0.05, (ya + yb_) / 2 - pd.largura(v) / 2), T, 90.0)
         # estribo de suspensão (com a forma do da viga) abaixo da seção
-        s = fa.peca("suspensao", "estribo")
+        if s is None:
+            self.fundo_corte_furo = yb
+            return direita
         direita = max(direita, self._forma_furo(s, x_formas, yb - 1.08 - sec(s.h)))
         self.fundo_corte_furo = yb - 1.08 - sec(s.h)
         return direita

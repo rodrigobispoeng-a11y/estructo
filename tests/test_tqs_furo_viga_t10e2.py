@@ -84,3 +84,19 @@ def test_viga_importada_com_o_furo_e_o_reforco_do_tqs():
     assert next(p for p in fa.pecas if p.papel == "sup" and p.tipo == "barra").ancoragem == pytest.approx(32.0)
     pos = {p.marca for p in vp.armacao.posicoes()}
     assert {1, 3, 6, 7, 8, 9} <= pos
+
+
+def test_furo_do_tqs_so_com_estribos_de_suspensao_desenha():
+    """Rangel 02-SUPERIOR (V123 F3 ø10, V126 F4 ø7,5): o «Det. Fk» só com os estribos de suspensão (furo pequeno, sem
+    barras nem estribos de banzo); o detalhe caía («'NoneType' object has no attribute 'reto'»)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    proj, ed, ter, v = caso(q=20.0)
+    dados = _desenho()
+    dados["ferros"] = [f for f in dados["ferros"] if f["n"] in (1, 3, 9)]
+    v.armadura_tqs = dados
+    av.criar_furos(ed, ter, v)
+    vp = pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id]
+    (fa,) = vp.armacao.furos
+    assert [(p.papel, p.tipo) for p in fa.pecas] == [("suspensao", "estribo")]
+    doc = vd.documento(vp.dimensionamento, vp.armacao)
+    assert any(o.ferro is not None and o.ferro.marca == 9 for o in doc.objetos)

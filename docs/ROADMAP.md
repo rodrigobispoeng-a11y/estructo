@@ -2485,7 +2485,13 @@ implementado no Estructo.
   alívio (cortante nas barras, `EngastamentoBarra.momento_j`), alívio só nas flechas (e a flecha passa a levar o cabo),
   ATOPRO com P0 = P∞/(1 − perda), 1,2·fct,m,j e extremos na largura, pé da elevação só com Mcab e Mf máx/mín, Mf de ELS
   tracejado [cálculo + tela] (D-1231; fator 0,636 do TQS em cartão)
-- [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
+- [x] LP.5a Cabos em planta: `CaboLaje` no pavimento, «Gerar todos» (número, força e perfil da elevação de cada RPU;
+  cabos com o número da RPU), ancoragens pela seta da RPU (desenho do EAGLPRO; «nC» acima de 4 cordoalhas), alongamentos por ponta pelo atrito
+  (9.6.3.3.2.2), Alterar dados, Inserir ativa/passiva, Inverter ancoragens (seleção por clique, «L» linha, «W»
+  janela), Parâmetros de cabos (numeração, 1 ou 2 direções), dica do cabo, consistência [cálculo + tela]
+  (`modelo/protensao_lajes.py`, `lajes/cabos_planta.py`, D-1232)
+- [ ] LP.5b Cabos em planta, edição: Inserir cabo avulso, Inserir/Remover ponto, ancoragem intermediária, desvio em
+  furos e pilares, círculo de interferência e sobreposição, cabos nas 2 direções cruzando [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
@@ -3212,5 +3218,6 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   passa a cortante ao outro, suspensão de 4 ramos com bw > 35 cm (ligados); estribos pela largura do furo e ancoragem
   50φ como opção (D-1241)
 - [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
-- [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
+- [x] FR.8 Calculadora de chumbamento de barras em concreto existente (9406, D-1243): `concreto/chumbamento.py`,
+  `janelas/calculadora_chumbamento.py`, botão `calculadora.chumbamento` (Calculadora › Ligações)
 - [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

@@ -269,9 +269,14 @@ class CalculadoraEstaca(QWidget):
         return f"{un.formatar_numero(un.de_interna(v, 'forca', self.u_forca), casas)} {self.u_forca}"
 
     def calcular(self) -> bool:
+        # IU.F23 (06/12/2026): capacidade, armadura e detalhe (~1,5 s) fora da linha da interface, com a janela de
+        # andamento; a tela só se monta depois, com o mesmo resultado
+        from estructo_ui.janelas import em_segundo_plano
         try:
             dados = self.dados()
-            r = ce.calcular(dados)
+            nome = self.nome.text().strip() or "E1"
+            r, armado = em_segundo_plano.executar(lambda: _calcular_e_armar(dados, nome), "Calculando a estaca…",
+                                                  self, titulo="Calculadora de estaca")
         except ValueError as erro:                 # inclui calc.ErroEntrada
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
@@ -306,13 +311,14 @@ class CalculadoraEstaca(QWidget):
             self.avisos.addItem("Sem avisos.")
         texto = ("NÃO ATENDE: a carga de projeto passa da carga admissível" if r.atende is False else
                   f"Padm = {self._f(r.padm_final)}" + (" (atende à carga de projeto)" if r.atende else ""))
-        self._armar(r)
+        self._armar(r, armado)
         self._mostrar_curva(dados)
         self.estado.definir(ATUALIZADO, texto, nao_atende=r.atende is False)
         return True
 
-    def _armar(self, r) -> None:
-        """Armadura mínima do FundaCalc com a carga de projeto (sem ela, a Padm) e o detalhe."""
+    def _armar(self, r, armado=None) -> None:
+        """Armadura mínima do FundaCalc com a carga de projeto (sem ela, a Padm) e o detalhe; `armado`: o
+        (armação, documento, erro) já calculado fora da linha da interface."""
         from estructo_ui.desenho2d.documento_vista import VistaDocumento
         if self.vista is not None:
             self.vista.setParent(None)
@@ -320,17 +326,17 @@ class CalculadoraEstaca(QWidget):
             self.vista = None
         self.verificacoes.setRowCount(0)
         self.armacao = self.documento = None
-        carga = r.estaca.carga_projeto
-        try:
-            ra = ce.armar(r, carga)
-            self.documento = ce.documento(r, ra, self.nome.text().strip() or "E1")
-        except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+        if armado is None:
+            armado = _armar(r, self.nome.text().strip() or "E1")
+        ra, documento, erro = armado
+        if erro is not None:
             self.armadura_info.setText(f"Armadura indisponível: {erro}")
             aviso = QLabel(f"Detalhe indisponível: {erro}")
             aviso.setWordWrap(True)
             self.vista = aviso
             self._lugar_detalhe.addWidget(aviso)
             return
+        self.documento = documento
         self.armacao = ra
         a = ra.armadura
         self.armadura_info.setText(
@@ -481,3 +487,18 @@ class CalculadoraEstaca(QWidget):
                         f"{un.formatar_numero(c.ponta_minima, 2)} m</b> (L = "
                         f"{un.formatar_numero(c.ponta_minima - c.topo, 2)} m).")
         self.texto_curva.setText(txt)
+
+
+def _armar(r, nome: str):
+    """(armação, documento, erro): armadura mínima com a carga de projeto (sem ela, a Padm) e o detalhe."""
+    try:
+        ra = ce.armar(r, r.estaca.carga_projeto)
+        return ra, ce.documento(r, ra, nome), None
+    except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+        return None, None, erro
+
+
+def _calcular_e_armar(dados, nome: str):
+    """Parte de domínio do Calcular (sem Qt), para rodar fora da linha da interface."""
+    r = ce.calcular(dados)
+    return r, _armar(r, nome)

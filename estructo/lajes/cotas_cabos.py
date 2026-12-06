@@ -3,8 +3,8 @@
 O EAGLPRO do TQS escreve na planta de cabos a altura do eixo do cabo acima do fundo da laje (cm), que é o que a obra
 usa para montar os cabos sobre as cadeirinhas (levantamento de 05/12/2026, Parâmetros de cabos, captura 15; exemplo
 L_3_7 do TQS, fora do repositório):
-- no PERFIL de cada RPU: nos pontos notáveis do traçado (pontas, altos sobre os apoios, baixos nos vãos), uma vez por
-  RPU, sobre o cabo do meio do feixe (os blocos _PC1…_PC8 do L_3_7, um por RPU);
+- no PERFIL de cada RPU: a elevação a 50 cm de cada ponta (o trecho reto) e a cada 100 cm entre elas (regra do Eng.
+  Rodrigo, 06/12/2026; os dois valores são critérios), uma vez por RPU, sobre o cabo do meio do feixe;
 - nos CRUZAMENTOS dos cabos das duas direções («Cotas em cruzamentos c/ cabos», ou o «Cotar cruzamentos do cabo» da
   janela Dados de cabos, por cabo): a altura de cada um dos dois cabos, para a obra saber qual passa por cima;
 - nas LINHAS ADICIONAIS de cotagem («Linhas adicionais» da aba Cabos, «Cotas em cruzamentos com linhas de cotagem»):
@@ -12,8 +12,7 @@ L_3_7 do TQS, fora do repositório):
 
 A altura vem de `CaboLaje.alturas` (fração do comprimento, cm do fundo LOCAL), gravada no «Gerar todos» pela elevação
 da RPU (`edicao_cabos.alturas_da_elevacao`) e interpolada linearmente entre as estações da elevação
-(`edicao_cabos.altura_em`). Hipóteses D-1234: pontos notáveis = pontas e extremos locais do perfil (patamares, pelo
-meio); o texto com uma casa decimal e ponto decimal, sem «.0», como as ordenadas da elevação do TQS (L_3_9: «3.5»,
+(`edicao_cabos.altura_em`). Hipóteses D-1234: o texto com uma casa decimal e ponto decimal, sem «.0», como as ordenadas da elevação do TQS (L_3_9: «3.5»,
 «45.3», «25»).
 """
 from __future__ import annotations
@@ -27,7 +26,6 @@ from estructo.modelo import protensao_lajes as pl
 
 Ponto = tuple[float, float]
 PERFIL, CRUZAMENTO, LINHA = "perfil", "cruzamento", "linha"
-TOLERANCIA_PATAMAR = 0.05      # cm: alturas vizinhas iguais a menos disso formam um patamar (trecho reto do perfil)
 
 
 @dataclass
@@ -61,27 +59,6 @@ def angulo_em(pontos: Sequence[Ponto], s: float) -> float:
     return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
 
 
-def fracoes_notaveis(alturas: Sequence[tuple[float, float]]) -> list[float]:
-    """As frações do comprimento dos pontos notáveis do perfil: as pontas e os extremos locais (alto ou baixo). Um
-    patamar (alturas iguais a menos de `TOLERANCIA_PATAMAR`) conta pelo meio dele (HIPÓTESE D-1234)."""
-    al = sorted(alturas or [])
-    if len(al) < 2:
-        return [f for f, _h in al]
-    grupos: list[list[tuple[float, float]]] = [[al[0]]]
-    for f, h in al[1:]:
-        if abs(h - grupos[-1][-1][1]) <= TOLERANCIA_PATAMAR:
-            grupos[-1].append((f, h))
-        else:
-            grupos.append([(f, h)])
-    saida = [al[0][0]]
-    for k in range(1, len(grupos) - 1):
-        antes, g, depois = grupos[k - 1][-1][1], grupos[k][0][1], grupos[k + 1][0][1]
-        if (g - antes) * (depois - g) < 0:                  # muda de sentido: alto ou baixo
-            saida.append((grupos[k][0][0] + grupos[k][-1][0]) / 2.0)
-    saida.append(al[-1][0])
-    return saida
-
-
 def cabo_do_meio(cabos: Sequence) -> list:
     """Um cabo por RPU, o do meio do feixe (o de índice central; avulsos, todos), para as cotas do perfil."""
     por_rpu: dict[str, list] = {}
@@ -94,15 +71,75 @@ def cabo_do_meio(cabos: Sequence) -> list:
     return saida
 
 
-def cotas_do_perfil(cabos: Sequence) -> list[CotaAltura]:
-    """As alturas nos pontos notáveis do perfil, uma vez por RPU, sobre o cabo do meio (os _PC do TQS)."""
+PASSO_COTAS = 1.00          # m entre as cotas do perfil (Eng. Rodrigo, 06/12/2026: a cada 100 cm, critério)
+PONTA_COTAS = 0.50          # m da 1ª e da última cota às pontas do cabo: a elevação do trecho reto (idem, critério)
+
+
+def abscissas_das_cotas(L: float, passo: float = PASSO_COTAS, ponta: float = PONTA_COTAS) -> list[float]:
+    """Onde cotar a elevação ao longo do cabo de comprimento L (m): a 1ª a `ponta` do início, depois a cada `passo`, e
+    a última a `ponta` do fim (regra do Eng. Rodrigo, 06/12/2026). Um ponto do passo a menos de passo/4 da última sai
+    (as duas cotas se encostariam; HIPÓTESE D-1234). Cabo mais curto que 2·ponta: uma cota no meio."""
+    if L <= 2.0 * ponta + 1e-9:
+        return [L / 2.0]
+    passo = max(float(passo), 0.05)
+    fim = L - ponta
+    saida, s = [], ponta
+    while s < fim - 1e-9:
+        saida.append(s)
+        s += passo
+    if len(saida) > 1 and fim - saida[-1] < passo / 4.0:
+        saida.pop()
+    saida.append(fim)
+    return saida
+
+
+def cabos_a_cotar(cabos: Sequence) -> list:
+    """Os cabos marcados por «Adicionar elevação e cotas» (`CaboLaje.cotar_elevacao`), com linha e perfil."""
+    return [c for c in cabos if getattr(c, "cotar_elevacao", False) and len(c.pontos) >= 2 and c.alturas]
+
+
+def cotas_do_perfil(cabos: Sequence, passo: float = PASSO_COTAS, ponta: float = PONTA_COTAS) -> list[CotaAltura]:
+    """A elevação dos cabos marcados («Adicionar elevação e cotas», em geral o do meio de cada RPU, porque os outros
+    do feixe têm o mesmo perfil) em pontos a `ponta` das pontas e a cada `passo` (`abscissas_das_cotas`)."""
     saida = []
-    for c in cabo_do_meio([c for c in cabos if len(c.pontos) >= 2 and c.alturas]):
+    for c in cabos_a_cotar(cabos):
         L = pl.comprimento_do_cabo(c)
-        for f in fracoes_notaveis(c.alturas):
-            h = ec.altura_em(c, f)
+        if L <= 0:
+            continue
+        for s_ in abscissas_das_cotas(L, passo, ponta):
+            h = ec.altura_em(c, s_ / L)
             if h is not None:
-                saida.append(CotaAltura(PERFIL, c.id, ec.ponto_em(c.pontos, f * L), h, angulo_em(c.pontos, f * L)))
+                saida.append(CotaAltura(PERFIL, c.id, ec.ponto_em(c.pontos, s_), h, angulo_em(c.pontos, s_)))
+    return saida
+
+
+@dataclass(frozen=True)
+class CotaDistancia:
+    """Cota da distância ao longo do cabo entre dois pontos vizinhos da elevação (ou a ponta), em cm."""
+    cabo_id: str
+    a: tuple[float, float]
+    b: tuple[float, float]
+    distancia: float                   # m
+
+    @property
+    def texto(self) -> str:
+        return f"{self.distancia * 100.0:.0f}"
+
+
+def cotas_das_distancias(cabos: Sequence, passo: float = PASSO_COTAS,
+                         ponta: float = PONTA_COTAS) -> list[CotaDistancia]:
+    """As cotas em cadeia ao longo de cada cabo marcado: da ponta à 1ª elevação, entre as elevações e da última à
+    outra ponta (pedido do Eng. Rodrigo, 06/12/2026: «cotas mostrando a distância entre um ponto ao outro»). Distância
+    medida ao longo do cabo; a cota liga os dois pontos em reta (no cabo desviado, a corda do trecho)."""
+    saida = []
+    for c in cabos_a_cotar(cabos):
+        L = pl.comprimento_do_cabo(c)
+        if L <= 0:
+            continue
+        marcas = [0.0, *abscissas_das_cotas(L, passo, ponta), L]
+        for s0, s1 in zip(marcas, marcas[1:]):
+            if s1 - s0 > 1e-6:
+                saida.append(CotaDistancia(c.id, ec.ponto_em(c.pontos, s0), ec.ponto_em(c.pontos, s1), s1 - s0))
     return saida
 
 
@@ -156,7 +193,8 @@ def _sem_repetidas(cotas: list[CotaAltura], tol: float = 1e-6) -> list[CotaAltur
     return saida
 
 
-def todas(cabos: Sequence, linhas: Sequence = (), cruzamentos: bool = False, perfil: bool = True) -> list[CotaAltura]:
+def todas(cabos: Sequence, linhas: Sequence = (), cruzamentos: bool = False, perfil: bool = True,
+          passo: float = PASSO_COTAS, ponta: float = PONTA_COTAS) -> list[CotaAltura]:
     """As cotas da planta de cabos: perfil (uma vez por RPU), cruzamentos e linhas adicionais."""
-    return ((cotas_do_perfil(cabos) if perfil else []) + cotas_dos_cruzamentos(cabos, cruzamentos)
+    return ((cotas_do_perfil(cabos, passo, ponta) if perfil else []) + cotas_dos_cruzamentos(cabos, cruzamentos)
             + cotas_das_linhas(cabos, linhas))

@@ -2494,8 +2494,9 @@ implementado no Estructo.
   Inserir/Remover intermediária, desvio em furos e pilares (20.3.2.4–20.3.2.6, também no «Gerar todos»), altura do
   cabo do fundo gravada no «Gerar todos», interferência nos cruzamentos das 2 direções e sobreposição (20.3.2.3) na
   consistência e nos Parâmetros de cabos [cálculo + tela] (`lajes/edicao_cabos.py`, D-1233)
-- [x] LP.6 Planta de cabos na prancha (cotas de altura nos pontos notáveis, cruzamentos e linhas adicionais, rótulo
-  da RPU com Pinf/S) e tabela de cabos com o número da RPU; «Linhas adicionais» no editor [prancha + tela]
+- [x] LP.6 Planta de cabos na prancha só com os cabos (elevação a 50 cm das pontas e a cada 100 cm, cotas entre os
+  pontos, cruzamentos e linhas adicionais) e tabela de cabos com o número da RPU; «Adicionar elevação e cotas»,
+  «Linhas adicionais» e grip preso a 1/12 no editor [prancha + tela]
   (`lajes/cotas_cabos.py`, `aplicacoes/cabos_laje_desenho.py`, D-1234)
 - [ ] LP.6b Elevações das RPUs e corte das ancoragens na prancha [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]

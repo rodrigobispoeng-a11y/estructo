@@ -303,6 +303,9 @@ class CaboLaje:
     alongamento_inicio: float = 0.0      # mm
     alongamento_fim: float = 0.0         # mm
     cotar_cruzamentos: bool = False
+    # LP.6: «Adicionar elevação e cotas» (editor, aba Cabos): a elevação a cada passo e as cotas entre os pontos na
+    # planta de cabos (regra do Eng. Rodrigo, 06/12/2026)
+    cotar_elevacao: bool = False
     descricao: str = ""
     revisao: int = 0
     # LP.5b: ancoragens intermediárias (abscissas em m ao longo do cabo, do início); altura do eixo do cabo acima do

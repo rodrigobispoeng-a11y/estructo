@@ -8,7 +8,8 @@ resumo em `docs/desenho/LAJES-REFERENCIA.md`), com as regras já firmadas no Est
   tracejadas perto das ancoragens, placa e cunha por cordoalha na ativa (até 4; acima, uma flecha com «nC»), placa na
   passiva, caixa da intermediária; no nível dos ferros (camada FERRO, cor 160, 0,4 mm na plotagem);
 - o número do feixe (o número da RPU) no meio do cabo; com os cabos apertados no papel, só no do meio;
-- o contorno de cada RPU e o rótulo dela, «RPU: 5» e «(4x2 cord., Pinf/S=2.41 MPa)», como o TQS;
+- só os cabos: RPU e RTE ficam fora da planta plotada (regra do Eng. Rodrigo, 06/12/2026; RPU e RTE existem só no
+  editor de lajes protendidas);
 - as cotas de altura do eixo do cabo acima do fundo da laje (`lajes.cotas_cabos`): no perfil de cada RPU, nos
   cruzamentos (critério «lajes_prot_cotas_cruzamentos» ou o «Cotar cruzamentos do cabo») e nas linhas adicionais de
   cotagem, com um ponto no cabo e o texto paralelo a ele, afastado das linhas (regra geral de 22/11/2026);
@@ -36,15 +37,13 @@ TIPO = "cabos_laje"
 TIPO_DOCUMENTO = "armadura_laje"
 # os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`): «armadura» = FERRO (cor 160, 0,4 mm), o
 # resto em TEXTARM (textos e cotas 0,2 mm, estilo de plotagem de 06/12/2026)
-N_CABOS, N_COTAS, N_RPU, N_LINHAS, N_NUMEROS = 226, 227, 228, 229, 230
+N_CABOS, N_COTAS, N_LINHAS, N_NUMEROS = 226, 227, 229, 230
 NIVEIS_CABOS = ((N_CABOS, "Protensão: armadura ativa (cabos das lajes)"),
                 (N_COTAS, "Protensão: cotas de altura dos cabos"),
-                (N_RPU, "Protensão: RPUs (contorno e rótulo)"),
                 (N_LINHAS, "Protensão: linhas adicionais de cotagem"),
                 (N_NUMEROS, "Protensão: número dos cabos"))
 COTA_MM = 2.0                  # altura dos textos das cotas de altura (como DIM_MM das lajes)
 NUMERO_MM = 2.0                # número do feixe
-RPU_MM = 2.0                   # rótulo da RPU (L_3_7: 9,62 cm a 1:50 ≈ 1,9 mm)
 AFASTA_MM = 1.5                # texto à linha (AFASTAMENTO_TEXTO_LAJE_MM, regra de 22/11/2026)
 RAIO_PONTO_MM = 0.4            # ponto da cota sobre o cabo (o DOT2 do TQS)
 TITULO = "Cabos de protensão"
@@ -171,22 +170,31 @@ def _candidatos_ao_longo(ponto, angulo, texto, altura_mm, mm, lados=(1, -1), des
     return saida
 
 
+def _candidatos_perpendiculares(ponto, angulo, texto, altura_mm, mm,
+                                passos=(0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6)):
+    """Lugares do texto PERPENDICULAR ao cabo que passa em `ponto` com `angulo` (regra do Eng. Rodrigo, 06/12/2026):
+    o texto começa logo depois do ponto (afastado AFASTA_MM) ou termina logo antes, de um lado ou do outro do cabo,
+    com a altura do texto centrada no ponto; se não couber, desliza ao longo do cabo de texto em texto."""
+    a = _legivel(angulo + 90.0)
+    c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+    w = largura_do_texto_mm(texto, altura_mm, romans=True) * mm
+    h = altura_mm * mm
+    g = AFASTA_MM * mm
+    saida = []
+    for k in passos:
+        v = -h / 2.0 + k * (h + g)
+        for u in (g, -g - w):
+            saida.append(((ponto[0] + u * c - v * s, ponto[1] + u * s + v * c), w, h, a))
+    return saida
+
+
 # --- documento -------------------------------------------------------------------------------------------------------
-def _rotulo_da_rpu(rpu, info: dict | None) -> list[str]:
-    """«RPU: 5» e «(4x2 cord., Pinf/S=2.41 MPa)» (L_3_7 do TQS); sem a elevação, só os cabos."""
-    n = int(info["n"]) if info else int(rpu.numero_cabos)
-    linha2 = f"({n}x{int(rpu.cordoalhas_por_cabo)} cord."
-    if info and info.get("area", 0.0) > 0:
-        linha2 += f", Pinf/S={n * info['pinf'] / info['area'] / 1000.0:.2f} MPa"
-    return [f"RPU: {pl.numero_da_rpu(rpu)}", linha2 + ")"]
-
-
 def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = True, cruzamentos: bool = False,
-              elevacoes: dict | None = None, ponta: float | None = None,
-              massa_linear: float | None = None) -> dd.DocumentoDesenho:
-    """A planta de cabos do pavimento. `elevacoes`: {id da RPU: {"n": cabos, "pinf": kN por cabo, "area": m² da
-    seção}} para o rótulo «Pinf/S»; `cruzamentos`: cota em todos os cruzamentos (critério); `ponta` e `massa_linear`:
-    os da tabela de protensão (critérios «protensao_*»)."""
+              ponta: float | None = None, massa_linear: float | None = None,
+              passo_cotas: float = cc.PASSO_COTAS, ponta_cotas: float = cc.PONTA_COTAS) -> dd.DocumentoDesenho:
+    """A planta de cabos do pavimento (só os cabos, sem RPU nem RTE). `cruzamentos`: cota em todos os cruzamentos
+    (critério); `ponta` e `massa_linear`: os da tabela de protensão (critérios «protensao_*»); `passo_cotas` e
+    `ponta_cotas` (m): onde cotar a elevação ao longo do cabo."""
     from estructo.lajes import edicao_cabos as ec
     from estructo.protensao import tabela as ptab
     mm = escala / 1000.0
@@ -204,26 +212,20 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
     ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [], escala, mm)
     cabos = [c for c in getattr(pavimento, "cabos_laje", []) or [] if len(c.pontos) >= 2]
     linhas_cot = [x for x in getattr(pavimento, "linhas_cotagem_cabos", []) or [] if len(x.pontos) >= 2]
-    rpus = {r.id: r for r in getattr(pavimento, "rpus", []) or []}
 
-    # cabos (nível dos ferros) e contorno das RPUs
+    # cabos (nível dos ferros)
     segmentos = []
     for c in cabos:
         for linha in cp.linhas_do_cabo(c) + cp.linhas_das_intermediarias(c):
             objetos.append(dd.ObjetoDesenho(nivel=N_CABOS, primitiva=Primitiva("Polilinha", [tuple(p) for p in linha])))
             segmentos += list(zip(linha, linha[1:]))
-    for r in rpus.values():
-        if any(c.rpu_id == r.id for c in cabos) and len(r.pontos) >= 2 and r.largura > 0:
-            ct = pl.contorno(r)
-            objetos.append(dd.ObjetoDesenho(nivel=N_RPU, primitiva=Primitiva("Polilinha", [tuple(p) for p in ct],
-                                                                              fechada=True)))
     for x in linhas_cot:
         objetos.append(dd.ObjetoDesenho(nivel=N_LINHAS, primitiva=Primitiva("Polilinha", [tuple(p) for p in x.pontos])))
         segmentos += list(zip(x.pontos, x.pontos[1:]))
     col = _Colocador(segmentos, mm)
     # a forma do fundo também conta: os textos novos não passam sobre faces de vigas e pilares nem sobre os títulos
     for o in objetos:
-        if o.nivel in (N_CABOS, N_RPU, N_LINHAS):
+        if o.nivel in (N_CABOS, N_LINHAS):
             continue
         if o.primitiva is not None and len(o.primitiva.pontos) >= 2:
             pts_ = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
@@ -259,41 +261,31 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
             base, _w, _h, a = col.colocar(cands)
             objetos.append(ld._texto(N_NUMEROS, str(c.numero), base, NUMERO_MM, a))
 
-    # rótulo de cada RPU (2 linhas), ao lado do cabo do meio, a 1/4 do comprimento
-    entre = 1.6 * RPU_MM * mm                         # da base da 2ª linha à base da 1ª
-    for c in cabos:
-        if c.id not in meio or c.rpu_id not in rpus:
-            continue
-        linhas_txt = _rotulo_da_rpu(rpus[c.rpu_id], (elevacoes or {}).get(c.rpu_id))
-        w = max(largura_do_texto_mm(t, RPU_MM, romans=True) for t in linhas_txt) * mm
-        L = pl.comprimento_do_cabo(c)
-        cands = []
-        for f in (0.25, 0.75, 0.2, 0.3, 0.7, 0.8, 0.35, 0.65, 0.4, 0.6, 0.45, 0.55, 0.5, 0.15, 0.85):
-            cands += _candidatos_ao_longo(ec.ponto_em(c.pontos, f * L), cc.angulo_em(c.pontos, f * L), "", RPU_MM, mm,
-                                          deslocamentos=(0.0,), largura=w, altura=entre + RPU_MM * mm)
-        base, _w, _h, a = col.colocar(cands)
-        cs, sn = math.cos(math.radians(a)), math.sin(math.radians(a))
-        objetos.append(ld._texto(N_RPU, linhas_txt[0], (base[0] - sn * entre, base[1] + cs * entre), RPU_MM, a))
-        objetos.append(ld._texto(N_RPU, linhas_txt[1], base, RPU_MM, a))
-
     # cotas de altura: ponto no cabo e o texto paralelo a ele
-    por_id = {c.id: c for c in cabos}
-    for cota in cc.todas(cabos, linhas_cot, cruzamentos=cruzamentos):
+    # cotas em cadeia da distância entre os pontos da elevação, sobre o próprio cabo (tiques nos pontos, sem chamadas:
+    # o feixe é apertado), texto do lado mais livre (estilo DETALHE, G.19)
+    from estructo.desenho import estilos_cota as est
+    for d in cc.cotas_das_distancias(cabos, passo_cotas, ponta_cotas):
+        t = est.em_tracos(d.a, d.b, (0.0, 1.0), d.texto, mm, afastamento=0.0, origem=0.0)
+        for ln in t.linhas[1:]:                       # a linha de cota é o próprio cabo: só os tiques
+            objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Polilinha", [tuple(p) for p in ln])))
+        meio = ((d.a[0] + d.b[0]) / 2.0, (d.a[1] + d.b[1]) / 2.0)
+        ang = math.degrees(math.atan2(d.b[1] - d.a[1], d.b[0] - d.a[0]))
+        w = largura_do_texto_mm(d.texto, COTA_MM, romans=True) * mm
+        cabe = max(0.0, (math.dist(d.a, d.b) - w) / 2.0 / (w / 2.0 + AFASTA_MM * mm))   # deslizar sem sair do trecho
+        desl = (0.0, *[x for k in (0.5, 1.0, 1.5, 2.0) if k <= cabe for x in (k, -k)])
+        nx_, ny_ = -math.sin(math.radians(ang)), math.cos(math.radians(ang))
+        cands = []
+        for k in (0.0, 2.5, 5.0):                      # perto da ancoragem as cordoalhas abrem: afasta mais
+            for sinal in ((1.0,) if k == 0.0 else (1.0, -1.0)):
+                m_ = (meio[0] + sinal * k * mm * nx_, meio[1] + sinal * k * mm * ny_)
+                cands += _candidatos_ao_longo(m_, ang, d.texto, COTA_MM, mm, deslocamentos=desl)
+        base, _w, _h, a = col.colocar(cands)
+        objetos.append(ld._texto(N_COTAS, d.texto, base, COTA_MM, a))
+    for cota in cc.todas(cabos, linhas_cot, cruzamentos=cruzamentos, passo=passo_cotas, ponta=ponta_cotas):
         objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Círculo", [tuple(cota.ponto)],
                                                                             raio=RAIO_PONTO_MM * mm)))
-        desl = (0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0, -4.0, 5.0, -5.0, 6.0, -6.0)
-        cabo = por_id.get(cota.cabo_id)
-        if cabo is not None and cota.tipo == cc.PERFIL:
-            # cota numa ponta: o texto anda só para dentro do cabo (nunca para fora da laje, além da ancoragem)
-            s_ = ec.abscissa(cabo.pontos, cota.ponto)[0]
-            Lc = pl.comprimento_do_cabo(cabo)
-            mesmo = abs(_legivel(cota.angulo) - cota.angulo) < 1e-6 or abs(abs(_legivel(cota.angulo) - cota.angulo)
-                                                                           - 360.0) < 1e-6
-            dentro = (1.0 if mesmo else -1.0) * (1.0 if s_ < Lc / 2.0 else -1.0)
-            if s_ < 0.05 or s_ > Lc - 0.05:
-                desl = tuple(dentro * k for k in range(1, 16))       # passa do feixe aberto perto da ancoragem
-        base, _w, _h, a = col.colocar(_candidatos_ao_longo(cota.ponto, cota.angulo, cota.texto, COTA_MM, mm,
-                                                           deslocamentos=desl))
+        base, _w, _h, a = col.colocar(_candidatos_perpendiculares(cota.ponto, cota.angulo, cota.texto, COTA_MM, mm))
         objetos.append(ld._texto(N_COTAS, cota.texto, base, COTA_MM, a))
 
     # título e escala acima de tudo
@@ -323,7 +315,7 @@ def colisoes(doc, folga_mm: float = 0.3, folga_textos_mm: float = 1.0) -> list[t
     """Conferência «sem sobreposições» (lição 43 do HANDOFF): pares (texto, outro texto ou «cabo») das cotas, números
     e rótulos de RPU que se tocam ou tocam o eixo de um cabo."""
     mm = doc.escala / 1000.0
-    textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel in (N_COTAS, N_NUMEROS, N_RPU)]
+    textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel in (N_COTAS, N_NUMEROS)]
     rets = [(t.texto, _retangulo(t.pontos[0], largura_do_texto_mm(t.texto, t.altura_texto, romans=True) * mm,
                                  t.altura_texto * mm, t.angulo)) for t in textos]
     eixos = []
@@ -342,8 +334,8 @@ def colisoes(doc, folga_mm: float = 0.3, folga_textos_mm: float = 1.0) -> list[t
 
 
 def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, list[str]]:
-    """A planta de cabos de cada pavimento com cabos em planta (aba Cabos do editor de lajes protendidas). Com a grelha
-    do pavimento (a do global, ou resolvida aqui), o rótulo das RPUs leva o Pinf/S da elevação."""
+    """A planta de cabos de cada pavimento com cabos em planta (aba Cabos do editor de lajes protendidas). `grelhas`
+    fica na assinatura dos detalhadores; a planta não precisa dela."""
     from estructo import criterios as cr
     crit = getattr(projeto, "criterios", ()) or ()
     docs, avisos = [], []
@@ -354,52 +346,13 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
         def v(chave, pav=pav):
             return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
         escala = int(str(v("lajes_escala_planta")).split(":")[1])
-        elevacoes: dict = {}
-        if getattr(pav, "rpus", None):
-            try:
-                elevacoes = _elevacoes(projeto, edificio, pav, grelhas, crit)
-            except Exception as erro:          # noqa: BLE001 — sem grelha: o rótulo sai sem o Pinf/S, com aviso
-                avisos.append(f"{pav.nome}: planta de cabos sem o Pinf/S das RPUs ({str(erro)[:120]})")
         doc = documento(edificio, pav, escala, bool(v("lajes_titulos_forma")),
-                        str(v("lajes_prot_cotas_cruzamentos")) == "Sim", elevacoes,
-                        float(v("protensao_ponta_protensao")), float(v("protensao_massa_cordoalha")))
+                        str(v("lajes_prot_cotas_cruzamentos")) == "Sim",
+                        float(v("protensao_ponta_protensao")), float(v("protensao_massa_cordoalha")),
+                        float(v("lajes_prot_passo_cotas_cabo")) / 100.0, float(v("lajes_prot_ponta_cotas_cabo")) / 100.0)
         docs.append(doc)
         sem_altura = [c.nome for c in pav.cabos_laje if not c.alturas]
         if sem_altura:
             avisos.append(f"{pav.nome}: {len(sem_altura)} cabo(s) sem altura (avulsos ou gerados sem a elevação), "
                           "sem cotas: " + ", ".join(sem_altura[:6]) + ("…" if len(sem_altura) > 6 else ""))
     return docs, avisos
-
-
-def _elevacoes(projeto, edificio, pav, grelhas, crit) -> dict:
-    """{id da RPU: {"n", "pinf", "area"}} pela elevação completa de cada RPU (a mesma do modo Elevação)."""
-    from estructo import criterios as cr
-    from estructo.lajes import detalhar_rpus as dt
-    proc = grelhas.get(pav.id) if grelhas is not None else None
-    if proc is None:
-        from estructo.vigas import processamento as vpr
-        proc = vpr.resolver_grelha(projeto, edificio, pav.id)
-        if grelhas is not None:
-            grelhas[pav.id] = proc
-    central = {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, edificio.norma, edificio=edificio.id,
-                                   pavimento=pav.id).valor for k in CHAVES_CENTRAL}
-    saida = {}
-    for rpu in pav.rpus:
-        try:
-            _env, ev, _c = dt.elevacao_completa(proc, edificio, pav, rpu, central, especiais=False)
-        except Exception:                     # noqa: BLE001 — RPU fora das lajes: sem rótulo de Pinf/S
-            continue
-        areas = sorted(s.area for s in ev.secoes) if ev.secoes else [0.0]
-        saida[rpu.id] = {"n": int(ev.n_adotado), "pinf": float(ev.pinf), "area": float(areas[len(areas) // 2])}
-    return saida
-
-
-# os critérios «lajes_prot_*» que a elevação usa (os mesmos de `JanelaLajesProtendidas.criterios_protensao`)
-CHAVES_CENTRAL = ("compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "mu", "k", "acomodacao", "ep",
-                  "inflexao", "momento_positivo", "momento_negativo", "espacamento_max_h", "espacamento_min",
-                  "reto_vao", "semi_extremo", "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo",
-                  "cordoalhas_por_cabo", "apoios", "inflexao_momento_nulo", "wk_lim", "eta_b", "c_passiva_sup",
-                  "c_passiva_inf", "bitola_passiva", "fyk_passiva", "gama_hiper_favoravel", "gama_hiper_desfavoravel",
-                  "compressao_ato", "tracao_ato", "fckj", "gama_p_ato", "gama_hiper_ato_favoravel",
-                  "gama_hiper_ato_desfavoravel", "fator_hiperestatico", "folga_furo", "folga_pilar",
-                  "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar")

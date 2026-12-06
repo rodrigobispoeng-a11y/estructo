@@ -847,9 +847,10 @@ def test_inserir_ponto_grip_e_intermediaria_no_cabo(editor, qtbot):
     n = len(c.pontos)
     editor.area.selecionada = c
     k = min(range(len(c.pontos)), key=lambda i: math.dist(c.pontos[i], meio))
-    campos = editor.area.campos_do_grip(c, "vertice", k, (meio[0], meio[1] + 0.3))
+    # 0,10 m de lado cabe no limite de 1/12 do grip (LP.6, regra de 06/12/2026; meio-cabo com mais de 1,2 m)
+    campos = editor.area.campos_do_grip(c, "vertice", k, (meio[0], meio[1] + 0.1))
     editor._grip_solto(c, campos)
-    assert c.pontos[k] == pytest.approx((meio[0], meio[1] + 0.3), abs=0.02)
+    assert c.pontos[k] == pytest.approx((meio[0], meio[1] + 0.1), abs=0.02)
     editor.desfazer()
     assert len(c.pontos) == n
     assert editor.aplicar_aos_cabos("intermediaria", [(c, meio), (c, c.pontos[0])])   # a da ponta não entra

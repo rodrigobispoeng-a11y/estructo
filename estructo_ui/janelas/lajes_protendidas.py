@@ -224,7 +224,10 @@ class PlantaProtendidas(VistaDocumento):
             if ln is self.selecionada:
                 sobre.linhas.append((list(ln.pontos), BRILHO, LARGURA_BRILHO_PX))
             sobre.linhas.append((list(ln.pontos), COR_LINHA_COTAGEM))
-        cotas = cc.cotas_dos_cruzamentos(cabos, bool(self.parametros_cabos.get("cotas_cruzamentos")))
+        passo = getattr(self, "passo_cotas", cc.PASSO_COTAS)
+        ponta = getattr(self, "ponta_cotas", cc.PONTA_COTAS)
+        cotas = cc.cotas_do_perfil(cabos, passo, ponta)
+        cotas += cc.cotas_dos_cruzamentos(cabos, bool(self.parametros_cabos.get("cotas_cruzamentos")))
         if self.parametros_cabos.get("cotas_linhas", True):
             cotas += cc.cotas_das_linhas(cabos, linhas)
         mm = max(float(getattr(self, "escala_vista", 50) or 50), 1.0) / 1000.0    # 1 mm do papel, em m
@@ -234,14 +237,29 @@ class PlantaProtendidas(VistaDocumento):
             x, y = k.ponto
             sobre.linhas.append(([(x + r * math.cos(2 * math.pi * i / 12), y + r * math.sin(2 * math.pi * i / 12))
                                   for i in range(13)], COR_LINHA_COTAGEM))
-            # texto paralelo ao próprio cabo, ao lado do ponto (como na prancha): nos cruzamentos as duas alturas
-            # ficam cada uma no seu cabo, sem se sobrepor
-            a = math.radians(_angulo_legivel(k.angulo))
+            # texto PERPENDICULAR ao cabo, começando logo depois do ponto (regra do Eng. Rodrigo, 06/12/2026)
+            a = math.radians(_angulo_legivel(k.angulo + 90.0))
             ux, uy, nx, ny = math.cos(a), math.sin(a), -math.sin(a), math.cos(a)
-            ao_longo = (0.45 * altura * len(k.texto) + 1.5) * mm
-            fora = 1.0 * mm
-            sobre.textos.append((k.texto, (x + ux * ao_longo + nx * fora, y + uy * ao_longo + ny * fora), a, altura,
+            ao_longo = 1.0 * mm
+            fora = -altura / 2.0 * mm
+            # do lado oposto ao do texto das distâncias (que fica no «para cima» do cabo)
+            g_ = math.radians(_angulo_legivel(k.angulo))
+            lado = -1.0 if math.cos(a) * -math.sin(g_) + math.sin(a) * math.cos(g_) > 0 else 1.0
+            u_ = lado * (ao_longo + 0.45 * altura * len(k.texto) * mm)
+            sobre.textos.append((k.texto, (x + ux * u_ + nx * fora, y + uy * u_ + ny * fora), a,
+                                 altura,
                                  COR_LINHA_COTAGEM))
+        # cotas em cadeia da distância entre os pontos, sobre o próprio cabo (tiques nos pontos), texto paralelo ao
+        # lado, como na planta de cabos da prancha (estilo de cota dos detalhes, G.19)
+        from estructo.desenho import estilos_cota as est
+        for d in cc.cotas_das_distancias(cabos, passo, ponta):
+            t = est.em_tracos(d.a, d.b, (0.0, 1.0), d.texto, mm, afastamento=0.0, origem=0.0)
+            for ln in t.linhas[1:]:
+                sobre.linhas.append((list(ln), COR_LINHA_COTAGEM))
+            g = math.radians(_angulo_legivel(math.degrees(math.atan2(d.b[1] - d.a[1], d.b[0] - d.a[0]))))
+            dist = 1.5 * mm
+            meio = ((d.a[0] + d.b[0]) / 2.0 - math.sin(g) * dist, (d.a[1] + d.b[1]) / 2.0 + math.cos(g) * dist)
+            sobre.textos.append((d.texto, meio, g, altura, COR_LINHA_COTAGEM))
 
     def interferencias(self, cabos=None) -> list:
         """LP.5b: cruzamentos e conflitos dos cabos mostrados (`lajes.edicao_cabos.interferencias`)."""
@@ -456,7 +474,7 @@ class PlantaProtendidas(VistaDocumento):
         import math
         if tipo == "vertice":                                    # LP.5b: vértice do cabo
             from estructo.lajes import edicao_cabos as ec
-            return ec.com_vertice_movido(r, i, ponto)
+            return ec.com_vertice_movido(r, i, ponto, getattr(self, "inclinacao_grip", ec.INCLINACAO_GRIP))
         pts = [tuple(p) for p in r.pontos]
         if tipo == "desvio":
             pts[i] = (float(ponto[0]), float(ponto[1]))
@@ -937,7 +955,8 @@ ABAS = (
                               ("inserir_intermediaria", "Inserir intermediária", ""),
                               ("remover_intermediaria", "Remover intermediária", ""),
                               ("inverter_ancoragens", "Inverter ancoragens", ""))),
-               ("Outros", (("linhas_adicionais", "Linhas adicionais", ""),
+               ("Outros", (("elevacao_cotas", "Adicionar elevação e cotas", ""),
+                           ("linhas_adicionais", "Linhas adicionais", ""),
                            ("vista_espacial", "Vista espacial", "LP.8"),
                            ("parametros_cabos", "Parâmetros de cabos", ""))))),
 )
@@ -972,6 +991,7 @@ ICONES = {
     "inserir_intermediaria": "lp_inserir_intermediaria", "remover_intermediaria": "lp_remover_intermediaria",
     "inverter_ancoragens": "lp_inverter_ancoragens", "vista_espacial": "lp_vista_espacial",
     "parametros_cabos": "lp_parametros_cabos", "linhas_adicionais": "lp_linhas_adicionais",
+    "elevacao_cotas": "lp_elevacao_cotas",
 }
 ALTURA_FAIXA = 136        # abas + botão grande (ícone 32 px e rótulo em duas linhas) + título do grupo
 
@@ -1033,6 +1053,8 @@ DICAS_LP3C2 = {
     "remover_intermediaria": "Remover intermediária: tira a ancoragem intermediária mais perto do clique.",
     "ver_cabos": "Mostrar ou esconder os cabos em planta.",
     # LP.6
+    "elevacao_cotas": "Adicionar elevação e cotas: no cabo escolhido (ou no do meio de cada RPU à vista), a elevação a "
+                      "50 cm das pontas e a cada 100 cm, e as cotas da distância entre os pontos; de novo, tira.",
     "linhas_adicionais": "Linhas adicionais: linha de cotagem por 2 pontos; em cada cabo que ela corta aparece a altura "
                          "do cabo acima do fundo da laje (também na planta de cabos da prancha). Clique numa linha "
                          "existente e Delete para apagar.",
@@ -1131,6 +1153,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "desviar_cabos": self.desviar_cabos,
                  "parametros_cabos": self.parametros_de_cabos,
                  "linhas_adicionais": self.inserir_linha_cotagem,
+                 "elevacao_cotas": self.adicionar_elevacao_e_cotas,
                  "direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
                  "direcao_secundaria": lambda: self.escolher_direcao(pl.DIRECOES[1]),
                  "planta_direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
@@ -1187,6 +1210,13 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area = PlantaProtendidas(ld.documento_forma(edificio, self.pavimento))
         self.vista = self.area                      # capturas do editor de armaduras (CapturasEditor)
         self.area.pavimento = self.pavimento
+        try:                                          # LP.6: limite do grip e cotas da elevação (critérios)
+            _c = self.criterios_protensao()
+            self.area.inclinacao_grip = 1.0 / max(float(_c["inclinacao_grip"]), 1.0)
+            self.area.passo_cotas = float(_c["passo_cotas_cabo"]) / 100.0
+            self.area.ponta_cotas = float(_c["ponta_cotas_cabo"]) / 100.0
+        except Exception:                             # noqa: BLE001 — sem critério: os padrões do módulo
+            pass
         self.area.gripSolto.connect(self._grip_solto)
         self.area.teclaDesfazer.connect(lambda refazer: self.refazer() if refazer else self.desfazer())
         self.area.pontosConcluidos.connect(self._pontos_concluidos)
@@ -1482,7 +1512,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   "compressao_ato", "tracao_ato", "fckj", "gama_p_ato", "gama_hiper_ato_favoravel",
                   "gama_hiper_ato_desfavoravel", "fator_hiperestatico",
                   # LP.5b: desvio em furos e pilares
-                  "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar")
+                  "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar",
+                  # LP.6: limite do grip, cotas da elevação
+                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -2223,6 +2255,28 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.area.selecionada = cabo
             self.area.desenhar_cabos()
             self.rodape.setText(f"{cabo.nome} inserido (avulso, direção {cabo.direcao.lower()}).")
+        return ok
+
+    def adicionar_elevacao_e_cotas(self) -> bool:
+        """LP.6 (pedido do Eng. Rodrigo, 06/12/2026): marca o cabo escolhido, ou o do meio de cada RPU à vista, para a
+        elevação a cada passo e as cotas entre os pontos (`CaboLaje.cotar_elevacao`), num comando só; com todos já
+        marcados, desmarca."""
+        cabos = self.area.cabos_visiveis()
+        sel = self.area.selecionada
+        alvo = [sel] if isinstance(sel, pl.CaboLaje) else cc_cotas().cabo_do_meio(cabos)
+        alvo = [c for c in alvo if len(c.pontos) >= 2]
+        if not alvo:
+            self.rodape.setText("Adicionar elevação e cotas: não há cabos à vista; use «Gerar todos».")
+            return False
+        marcar = not all(c.cotar_elevacao for c in alvo)
+        ok = self._executar_varias([(c.id, {"cotar_elevacao": marcar}) for c in alvo if c.cotar_elevacao != marcar],
+                                   f"{'Adicionar' if marcar else 'Tirar'} elevação e cotas ({len(alvo)} cabo(s))")
+        self.area.desenhar_cabos()
+        sem = [c.nome for c in alvo if not c.alturas]
+        msg = f"Elevação e cotas {'adicionadas' if marcar else 'retiradas'} em {len(alvo)} cabo(s)."
+        if marcar and sem:
+            msg += f" Sem perfil (avulso ou sem «Gerar todos»): {', '.join(sem[:4])}."
+        self.rodape.setText(msg)
         return ok
 
     def inserir_linha_cotagem(self) -> None:

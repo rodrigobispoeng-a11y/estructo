@@ -4,6 +4,8 @@ de protensão do TQS (L_3_8: unitário por cordoalha com 0,90 m por ponta ativa,
 A/P = placas, uma por cordoalha)."""
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from estructo.lajes import cotas_cabos as cc
@@ -18,25 +20,44 @@ def _cabo(pontos, **k):
     return pl.CaboLaje(**base)
 
 
-# --- pontos notáveis e cotas -----------------------------------------------------------------------------------------
-def test_pontos_notaveis_do_perfil():
-    """Perfil de 2 vãos: 10 (ponta) → 4 (vão) → 16 (apoio, patamar de 0,45 a 0,55) → 4 → 10. Notáveis: pontas, os
-    dois baixos e o meio do patamar."""
-    al = [(0.0, 10.0), (0.25, 4.0), (0.45, 16.0), (0.55, 16.0), (0.75, 4.0), (1.0, 10.0)]
-    assert cc.fracoes_notaveis(al) == pytest.approx([0.0, 0.25, 0.5, 0.75, 1.0])
-    assert cc.fracoes_notaveis([(0.0, 3.5), (1.0, 3.5)]) == [0.0, 1.0]
+# --- elevação e cotas -----------------------------------------------------------------------------------------------
+def test_abscissas_da_elevacao_a_50_cm_das_pontas_e_a_cada_100():
+    """Regra do Eng. Rodrigo (06/12/2026): 1ª e última a 50 cm das pontas (o trecho reto), a cada 100 cm entre elas.
+    L = 10 m: 0,5; 1,5 … 8,5 e 9,5 (10 pontos). L = 4,2 m: 0,5; 1,5; 2,5; o 3,5 fica a 0,20 m do 3,7 (< 1/4 do
+    passo) e sai; 3,7. L = 0,8 m (menor que 2 × 0,5): um ponto no meio, 0,4."""
+    assert cc.abscissas_das_cotas(10.0) == pytest.approx([0.5 + k for k in range(10)])
+    assert cc.abscissas_das_cotas(4.2) == pytest.approx([0.5, 1.5, 2.5, 3.7])
+    assert cc.abscissas_das_cotas(0.8) == pytest.approx([0.4])
+    assert cc.abscissas_das_cotas(6.0, passo=2.0, ponta=1.0) == pytest.approx([1.0, 3.0, 5.0])
     assert cc.texto_da_altura(17.66) == "17.7" and cc.texto_da_altura(25.0) == "25" and cc.texto_da_altura(3.5) == "3.5"
 
 
-def test_cotas_do_perfil_so_no_cabo_do_meio_da_rpu():
-    """3 cabos da mesma RPU: as cotas do perfil saem uma vez, sobre o do meio (índice 2), nas pontas e no baixo."""
+def test_elevacao_e_cotas_so_nos_cabos_marcados():
+    """3 cabos de 10 m da mesma RPU, perfil 10 → 4 → 16 cm; só o do meio marcado («Adicionar elevação e cotas»).
+    À mão: s = 0,5 (f 0,05) → 10 − 6·0,1 = 9,4; s = 5,5 (f 0,55) → 4 + 12·0,1 = 5,2; s = 9,5 (f 0,95) → 4 + 12·0,9 =
+    14,8. Distâncias: 50, 9 × 100, 50 cm (soma 10 m)."""
     al = [(0.0, 10.0), (0.5, 4.0), (1.0, 16.0)]
-    cabos = [_cabo([(0, y), (10, y)], id=f"c{i}", rpu_id="r5", indice=i, alturas=al)
+    cabos = [_cabo([(0, y), (10, y)], id=f"c{i}", rpu_id="r5", indice=i, alturas=al, cotar_elevacao=(i == 2))
              for i, y in ((1, 0.0), (2, 0.3), (3, 0.6))]
     cotas = cc.cotas_do_perfil(cabos)
-    assert {c.cabo_id for c in cotas} == {"c2"}
-    assert [(c.ponto, c.altura) for c in cotas] == [((0, 0.3), 10.0), ((5.0, 0.3), 4.0), ((10, 0.3), 16.0)]
-    assert all(c.angulo == pytest.approx(0.0) for c in cotas)
+    assert {c.cabo_id for c in cotas} == {"c2"} and len(cotas) == 10
+    por_x = {round(c.ponto[0], 6): c.altura for c in cotas}
+    assert por_x[0.5] == pytest.approx(9.4) and por_x[5.5] == pytest.approx(5.2) and por_x[9.5] == pytest.approx(14.8)
+    assert all(c.angulo == pytest.approx(0.0) and c.ponto[1] == pytest.approx(0.3) for c in cotas)
+    dist = cc.cotas_das_distancias(cabos)
+    assert [d.texto for d in dist] == ["50"] + ["100"] * 9 + ["50"]
+    assert sum(d.distancia for d in dist) == pytest.approx(10.0)
+    assert cc.cotas_do_perfil([c for c in cabos if c.id != "c2"]) == []          # sem marca: nada
+
+
+def test_grip_do_cabo_preso_a_1_para_12():
+    """Cabo reto de (0,0) a (12,0) com vértice em (6,0): arrastar para (6; 1,0) passa de 1/12 (0,5 m em 6 m); o
+    vértice para em t = 6/12 = 0,50 m. Para (6; 0,3), cabe e fica."""
+    from estructo.lajes import edicao_cabos as ec
+    c = _cabo([(0, 0), (6, 0), (12, 0)])
+    assert ec.com_vertice_movido(c, 1, (6.0, 1.0), 1 / 12)["pontos"][1] == pytest.approx((6.0, 0.5))
+    assert ec.com_vertice_movido(c, 1, (6.0, -0.3), 1 / 12)["pontos"][1] == pytest.approx((6.0, -0.3))
+    assert ec.com_vertice_movido(c, 1, (6.0, 1.0))["pontos"][1] == pytest.approx((6.0, 1.0))   # sem limite: livre
 
 
 def test_cotas_nos_cruzamentos_com_e_sem_a_marca():
@@ -138,6 +159,7 @@ def _pavimento_com_cabos():
     for c in cabos:
         c.alturas = [(0.0, 10.0), (0.25, 4.0), (0.5, 16.0), (0.75, 4.0), (1.0, 10.0)]
         c.alongamento_fim = 120.0
+    cc.cabo_do_meio(cabos)[0].cotar_elevacao = True
     xm = (r.pontos[0][0] + r.pontos[1][0]) / 2
     y0 = r.pontos[0][1]
     cy = pl.CaboLaje(nome="Cabo 9", numero=9, direcao="Secundária", pontos=[(xm + 0.4, y0 - 2.0), (xm + 0.4, y0 + 2.0)],
@@ -152,15 +174,26 @@ def test_planta_de_cabos_do_pavimento():
     from estructo.aplicacoes import cabos_laje_desenho as cld
     from estructo.desenho import saida_folha as sf
     _proj, ed, pav, r = _pavimento_com_cabos()
-    doc = cld.documento(ed, pav, 50, elevacoes={r.id: {"n": 4, "pinf": 150.0, "area": 0.40}})
+    doc = cld.documento(ed, pav, 50)
     textos = [o.anotacao for o in doc.objetos if o.anotacao is not None]
     titulo = next(t for t in textos if t.texto.endswith("Cabos de protensão"))
     assert titulo.altura_texto == 4.0                                       # títulos de detalhe com 4 mm (27/11)
-    # rótulo do TQS: «RPU: 5» e «(4x2 cord., Pinf/S=1.50 MPa)»: 4 × 150 kN / 0,40 m² = 1,50 MPa (à mão)
-    assert {"RPU: 5", "(4x2 cord., Pinf/S=1.50 MPa)"} <= {t.texto for t in textos}
+    # só os cabos são plotados: nada da RPU (contorno ou rótulo) na planta (regra do Eng. Rodrigo, 06/12/2026)
+    assert not any("RPU" in t.texto for t in textos)
+    contorno = [tuple(p) for p in pl.contorno(r)]
+    assert not any(o.primitiva is not None and o.primitiva.fechada and len(o.primitiva.pontos) == len(contorno)
+                   and all(math.dist(a, b) < 1e-9 for a, b in zip(o.primitiva.pontos, contorno)) for o in doc.objetos)
     cotas = sorted(t.texto for t in textos if any(o.anotacao is t and o.nivel == cld.N_COTAS for o in doc.objetos))
-    # perfil: 10, 4, 16, 4, 10; linha a 1/4: 4 em cada cabo da RPU (4); cruzamento: os 2 cabos (o do meio e o 9)
-    assert cotas.count("4") >= 2 + 4 and cotas.count("10") == 2 and cotas.count("16") == 1 and "8" in cotas
+    # cabo do meio marcado, 13 m: elevação em 0,5; 1,5 … 12,5 (13 pontos). À mão: s = 0,5 → f = 1/26, entre 10 e 4
+    # no 1º quarto: 10 − 6·(1/26)/0,25 = 9,08 → «9.1»; s = 6,5 → f = 0,5 → «16». Distâncias: 50, 12 × 100, 50.
+    # Linha a 1/4: «4» em cada um dos 4 cabos da RPU; cruzamento marcado: o 9 a 8 cm.
+    assert cotas.count("9.1") == 2 and cotas.count("16") == 1 and cotas.count("4") == 4 and "8" in cotas
+    assert cotas.count("100") == 12 and cotas.count("50") == 2
+    textos_cota = [t for t in textos if any(o.anotacao is t and o.nivel == cld.N_COTAS for o in doc.objetos)]
+    eixo = next(c for c in pav.cabos_laje if c.cotar_elevacao)
+    t16 = next(t for t in textos_cota if t.texto == "16")
+    assert abs(math.sin(math.radians(t16.angulo))) == pytest.approx(1.0)   # perpendicular ao cabo (horizontal)
+    assert eixo.indice in (2, 3)
     assert "6C" in {t.texto for t in textos}                               # 6 cordoalhas: uma flecha com «6C»
     assert cld.colisoes(doc) == []                                         # textos fora das linhas e de outros textos
     assert sf.categoria_do_nivel(dict(cld.NIVEIS_CABOS)[cld.N_CABOS]) == "ferro"
@@ -176,7 +209,7 @@ def test_detalhar_gera_a_planta_de_cabos():
     (doc,) = docs
     assert doc.pavimento_id == pav.id and doc.aplicacao["tipo"] == "cabos_laje"
     assert ("armadura_laje", "cabos_laje") in dt.DETALHES_DO_TIPO["cabos_lajes"]
-    assert any("Pinf/S=" in o.anotacao.texto for o in doc.objetos if o.anotacao is not None) or avisos
+    assert not any("RPU" in o.anotacao.texto for o in doc.objetos if o.anotacao is not None)
 
 
 def test_editor_linhas_adicionais_cria_cota_e_desfaz(qtbot):
@@ -205,3 +238,25 @@ def test_editor_linhas_adicionais_cria_cota_e_desfaz(qtbot):
     j.desfazer()
     assert pav.linhas_cotagem_cabos == []
     assert not j.inserir_linha_cotagem_com([(xm, ym), (xm, ym)])
+
+
+def test_editor_adicionar_elevacao_e_cotas_marca_o_cabo_do_meio(qtbot):
+    """«Adicionar elevação e cotas» (aba Cabos): marca o cabo do meio de cada RPU à vista num comando (Ctrl+Z
+    desfaz); de novo, desmarca."""
+    from estructo_ui.janelas.lajes_protendidas import JanelaLajesProtendidas
+    proj, ed, pav, _r = _pavimento_com_cabos()
+    for c in pav.cabos_laje:
+        c.cotar_elevacao = False
+    pav.protendido = True
+    j = JanelaLajesProtendidas(proj, ed, pav.id)
+    qtbot.addWidget(j)
+    j.area.parametros_cabos["duas_direcoes"] = True
+    assert j.adicionar_elevacao_e_cotas()
+    marcados = {c.nome for c in pav.cabos_laje if c.cotar_elevacao}
+    assert marcados == {c.nome for c in cc.cabo_do_meio(j.area.cabos_visiveis())} and len(marcados) == 2
+    j.area.grab()
+    j.desfazer()
+    assert not any(c.cotar_elevacao for c in pav.cabos_laje)
+    j.adicionar_elevacao_e_cotas()
+    j.adicionar_elevacao_e_cotas()
+    assert not any(c.cotar_elevacao for c in pav.cabos_laje)

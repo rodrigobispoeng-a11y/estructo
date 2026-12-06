@@ -106,7 +106,7 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
             g.avisos.append(f"{rpu.nome}: o nome não tem número; os cabos ficam com o número 0 (use «Renumerar»)")
         g.cabos.extend(cabos)
         g.por_rpu[rpu.id] = len(cabos)
-    if g.cabos and str(central.get("desviar_ao_gerar", "Sim")) == "Sim":
+    if g.cabos and str(central.get("desviar_ao_gerar", "Não")) == "Sim":
         g.avisos.extend(aplicar_desvio(g.cabos, edificio, pavimento, central))
     return g
 

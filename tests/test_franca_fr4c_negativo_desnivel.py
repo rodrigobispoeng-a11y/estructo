@@ -114,7 +114,7 @@ def test_faixa_editada_nao_refaz_a_barra_reta(_exemplo):
     na_v2 = [q for q in r.armacao.posicoes if q.papel == dm.NEGATIVA_CONTINUIDADE
              and any(f.chave == "y1" for f in q.faixas)]
     assert len(na_v2) == 2
-    assert any("faixa editada y1 sobre a viga de desnível não aplicada" in a for a in r.avisos)
+    assert any("faixa editada ou homogeneizada y1 sobre a viga de desnível não aplicada" in a for a in r.avisos)
 
 
 def test_memoria_diz_que_sao_duas_barras(_exemplo):
@@ -130,3 +130,40 @@ def test_memoria_diz_que_sao_duas_barras(_exemplo):
     res = lp.processar_pavimento(p, e, ter.id)
     linhas = [ln for it in mm.memoria_laje(res.lajes[l1.id], vizinhas=res.lajes) for ln in it.linhas]
     assert sum("viga de desnível: o negativo são duas barras" in ln for ln in linhas) == 2      # V2 e V5
+
+
+def test_lb_na_viga_em_ma_aderencia(_exemplo, monkeypatch):
+    """Revisor (RV FR.4c1): a barra fica no topo da viga, zona de má aderência (NBR 6118:2023, 9.3.1, η1 = 0,7): o
+    ℓb,nec da dobra na viga é pedido com boa_aderencia = False (o motor de ancoragem tem os oráculos próprios)."""
+    from estructo.concreto import ancoragem as anc
+    chamadas = []
+    original = anc.lb_nec
+
+    def espia(*a, **k):
+        chamadas.append(a[5] if len(a) > 5 else k.get("boa_aderencia", True))
+        return original(*a, **k)
+    monkeypatch.setattr(anc, "lb_nec", espia)
+    _continuidades_da_l1(_exemplo, 0.0)
+    assert False not in chamadas                         # sem desnível nada é pedido em má aderência
+    n_sem = len(chamadas)
+    _continuidades_da_l1(_exemplo, 0.10)
+    assert chamadas[n_sem:].count(False) == 2            # a dobra nas vigas de desnível V2 e V5
+
+
+def test_dobra_que_passa_do_fundo_da_viga_avisa(_exemplo):
+    """Revisor (RV FR.4c1), à mão: V2 com h = 25 cm, topo no nível da planta (dfs 0), cobrimento da viga 3 cm.
+    Espaço da dobra = 25 − 2·3 − topo da laje: L1 rebaixada 10 cm → 9 cm < 15 cm (aviso); L2 → 19 cm (sem aviso)."""
+    import copy
+
+    from estructo.lajes import processamento as lp
+    p = copy.deepcopy(_exemplo)
+    e = p.edificios[0]
+    ter = next(x for x in e.pavimentos if x.nome == "Térreo")
+    v2 = next(v for v in ter.vigas if v.nome == "V2")
+    v2.h = 0.25
+    l1 = next(x for x in ter.lajes if x.nome == "L1")
+    l1.rebaixo = 0.10
+    r = lp.processar_pavimento(p, e, ter.id).lajes[l1.id]
+    fundo = [a for a in r.avisos if "passa do fundo" in a]
+    assert len(fundo) == 1
+    assert "negativo de L1 na viga V2" in fundo[0] and "(9 cm livres)" in fundo[0]

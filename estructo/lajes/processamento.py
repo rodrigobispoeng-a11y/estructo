@@ -531,11 +531,11 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 # cada laje (D-1166)
                 h_v, dfs_v = (vigas or {}).get(ap.viga_id, (None, 0.0))
                 if h_v is not None:
-                    for q, lid in zip(novas, (lp.laje_id, ap.vizinha_id)):
+                    for q, lid, nome in zip(novas, (lp.laje_id, ap.vizinha_id), (lp.nome, ap.vizinha)):
                         livre = dfs_v + h_v - 2 * ap.cobrimento - topos.get(lid, 0.0)
                         dobra = max(q.trechos[0], q.trechos[2]) / 100
                         if dobra > livre + 1e-9:
-                            lp.avisos.append(f"{lado}: a dobra de {dobra * 100:.0f} cm do negativo na viga {ap.viga} "
+                            lp.avisos.append(f"{lado}: a dobra de {dobra * 100:.0f} cm do negativo de {nome} na viga {ap.viga} "
                                              f"passa do fundo dela ({livre * 100:.0f} cm livres); rever a ancoragem")
             else:
                 novas = [am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo,

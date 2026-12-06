@@ -10,7 +10,8 @@ Equivalência das grandezas (o que se compara com o quê):
   3148 e 3673) nos 13 pontos do vão; do Estructo vem a envoltória ELU da viga (`ResultadoViga.envoltoria`, já com o δ
   quando há redistribuição) dividida pelo mesmo γf. Pontos: i/12 do vão nos dois, cada um com o seu vão (TQS entre
   eixos efetivos de apoio, Estructo entre eixos dos apoios); a diferença de vão aparece numa linha própria.
-- Reações: máxima e mínima entre as combinações ELU (÷ γf), pelo salto do cortante no centro do apoio.
+- Reações: máxima e mínima entre as combinações ELU (÷ γf), pelos saltos do cortante dentro do apoio
+  (`vigas.esforcos.reacao_dentro_do_apoio`, VI.10b7); com menos de duas estações nele, pelo salto no centro.
 - Flexão: As do TQS (calculado, com o mínimo) × `as_adotada` (máximo entre o calculado e o mínimo) da seção do
   Estructo: positivo do vão e negativo de cada apoio (o TQS dá um negativo por lado do apoio; os dois se comparam com
   o mesmo negativo do Estructo).
@@ -36,6 +37,7 @@ from estructo.tqs.resultados_vigas import (
     vao_tev_correspondente,
 )
 from estructo.unidades import KN_POR_TF
+from estructo.vigas.esforcos import reacao_dentro_do_apoio
 
 GAMA_F = 1.4                         # ponderador de referência do TQS (padrão) e γf do Estructo nas vigas
 
@@ -199,6 +201,12 @@ def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
             # o eixo da viga pode começar ou terminar dentro do pilar extremo: o centro vai para a ponta do diagrama
             # e, fora dele, o cortante é zero
             cc = min(max(c, d.x[0]), d.x[-1])
+            # VI.10b7 (C1b): com duas ou mais estações dentro do apoio, a soma dos saltos dentro dele (o salto da
+            # viga transversal alinhada pela face do pilar fica fora do eixo; a leitura no eixo dava zero)
+            r = reacao_dentro_do_apoio(d.x, d.v, a.s0, a.s1)
+            if r is not None:
+                vals.append(r / gama_f)
+                continue
             pontas = _pontas_rigidas(d.x, a)
             if pontas is not None:            # K.3d5k2: o trecho rígido não leva carga, o salto é entre as pontas
                 # VI.10b: no apoio extremo a ponta da viga é uma das pontas; do lado de fora da viga o cortante é zero

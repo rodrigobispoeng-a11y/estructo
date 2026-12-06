@@ -106,7 +106,7 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
             g.avisos.append(f"{rpu.nome}: o nome não tem número; os cabos ficam com o número 0 (use «Renumerar»)")
         g.cabos.extend(cabos)
         g.por_rpu[rpu.id] = len(cabos)
-    if g.cabos and str(central.get("desviar_ao_gerar", "Sim")) == "Sim":
+    if g.cabos and str(central.get("desviar_ao_gerar", "Não")) == "Sim":
         g.avisos.extend(aplicar_desvio(g.cabos, edificio, pavimento, central))
     return g
 
@@ -276,3 +276,8 @@ def linhas_das_intermediarias(cabo) -> list[list[tuple[float, float]]]:
         p = meia + FOLGA_INTERMEDIARIA
         saida.append([(m[0] + p * vx, m[1] + p * vy), (m[0] - p * vx, m[1] - p * vy)])
     return saida
+
+
+def nome_do_feixe(numero: int) -> str:
+    """Rótulo do feixe na planta e na tabela de cabos: «F» + o número da RPU (Eng. Rodrigo, 06/12/2026: «F1, F2…»)."""
+    return f"F{int(numero)}"

@@ -2494,7 +2494,11 @@ implementado no Estructo.
   Inserir/Remover intermediária, desvio em furos e pilares (20.3.2.4–20.3.2.6, também no «Gerar todos»), altura do
   cabo do fundo gravada no «Gerar todos», interferência nos cruzamentos das 2 direções e sobreposição (20.3.2.3) na
   consistência e nos Parâmetros de cabos [cálculo + tela] (`lajes/edicao_cabos.py`, D-1233)
-- [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
+- [x] LP.6 Planta de cabos na prancha só com os cabos (elevação a 50 cm das pontas e a cada 100 cm, cotas entre os
+  pontos, cruzamentos e linhas adicionais) e tabela de cabos com o número da RPU; «Adicionar elevação e cotas»,
+  «Linhas adicionais» e grip preso a 1/12 no editor [prancha + tela]
+  (`lajes/cotas_cabos.py`, `aplicacoes/cabos_laje_desenho.py`, D-1234)
+- [ ] LP.6b Elevações das RPUs e corte das ancoragens na prancha [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
@@ -2993,7 +2997,9 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   - [x] VI.10b6 7ª rodada das três obras, duas vezes com a main e4ade5d (06/12/2026): rodadas A e B iguais bit a bit
     (C9 fechado); OBRA-1 PP +51 % → +1,35 %; OBRA-2 sem o γz 5,1 e sem pilares recusados; vigas de 14 cm da OBRA-3
     processam com o cobrimento de 2,0 cm; relatório com o hash do commit (C11)
-  - [ ] VI.10b7 Reações ≈ 0 que restam (C1b: OBRA-2 34 no térreo e no ático, OBRA-3 16 no térreo, OBRA-1 V108/V14)
+  - [x] VI.10b7 Reações ≈ 0 que restavam (C1b: OBRA-2 34 no térreo e no ático, OBRA-3 16 no térreo, OBRA-1 V108/V14),
+    06/12/2026: leitura da reação pela soma dos saltos do cortante dentro do apoio (D-1227), no comparador com o TQS e
+    na tela «Diagramas da viga»; o pórtico e a importação estavam certos
   - [ ] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 8,
     OBRA-2 36 não processadas)
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)

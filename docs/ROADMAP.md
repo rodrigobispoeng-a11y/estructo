@@ -3095,6 +3095,10 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
     ação, reto ≥ 1,40 m (balancim, gancho) ou além da face ≥ ℓx/4 (impacto); faixa do negativo longo a 0,3 do trecho
     na planta (D-1163 decidida). Gaiolas de estribos da borda: calibração
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
+  - [x] FR.4a grelha: engastamento pelo desnível entre as lajes da viga (padrão contínuo como o TQS; opção França:
+    ≤ 20 cm articulado, acima δ = 0,70 por mola de Monforton e Wu), critérios `grelha_desnivel_*` (D-1164)
+  - [ ] FR.4b conferência: taxa da armadura no trecho rebaixado (≤ 1,0 % OK; até 1,2 % consultar; acima rever)
+  - [ ] FR.4c detalhe: negativo de cada lado ≥ ℓx/4 ancorado na viga e estribo da viga de desnível somando As
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)

@@ -23,6 +23,8 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
   um vazio inteiro, a cada intereixo); barra com vazio ao lado é nervura (T escalada pela largura tributária, divisor
   de torção das nervuras), a outra é trecho maciço (retângulo, G1).
 - K.3d6a (D-97): barra mais longa que `grelha_barra_maxima` (1 m) dividida em partes iguais.
+- FR.4a (D-1065, D-1164): com `grelha_desnivel_engaste`, a laje com desnível em relação à do outro lado da viga fica
+  articulada nela (até `grelha_desnivel_limite_articulado`) ou com engaste parcial δ (mola de Monforton e Wu).
 Pendentes (K.3d), declarados como aviso no snapshot: G10, rebaixo fora do plano, transferência ao
 pórtico, trecho maciço da nervurada em 4 nervuras e capitéis (NERVURA.DAT), lajes treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
 """
@@ -71,7 +73,25 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_trelicada_transversais", "grelha_trelicada_faixa_borda", "grelha_trelicada_largura_faixa_borda",
               "grelha_divisor_plastificacao_borda_trelicada", "grelha_nervurada_faixa_borda",
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda",
-              "grelha_capitel_malha_tqs")
+              "grelha_capitel_malha_tqs", "grelha_desnivel_engaste", "grelha_desnivel_limite_articulado",
+              "grelha_desnivel_fator_engaste")
+
+
+def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float) -> float:
+    """FR.4a (procedimento França 9504, D-1065, D-1164): fator da inércia à flexão do trecho da face ao eixo da viga
+    (comprimento `trecho`, fator atual `fi`) com uma mola de rotação em série que dá à ponta da laje o fator de
+    engastamento `delta` (0 < δ < 1).
+
+    Fator de fixação de Monforton e Wu (G. R. Monforton e T. S. Wu, «Matrix analysis of semi-rigidly connected
+    frames», J. Struct. Div. ASCE 89 (ST6), 1963): δ = 1 / (1 + 3·E·I / (K·L)), logo a mola é
+    K = 3·E·I·δ / (L·(1 − δ)), com L o vão da linha de laje. Com essa mola, a viga biapoiada-engastada de vão L sob
+    carga uniforme q tem no apoio M = δ·q·L²/8 (compatibilidade de rotação no apoio: q·L³/(24EI) − M·L/(3EI) = M/K).
+    As flexibilidades em série sob momento constante (Ghali, Neville e Brown, *Structural Analysis*, 6.ª ed., cap. 6)
+    dão o fator equivalente do trecho: trecho/(E·I·f_eq) = trecho/(E·I·fi) + 1/K, ou seja,
+    f_eq = trecho / (trecho/fi + L·(1 − δ)/(3·δ))."""
+    if delta >= 1.0 or trecho <= 0.0 or vao <= 0.0:
+        return fi
+    return trecho / (trecho / fi + vao * (1.0 - delta) / (3.0 * delta))
 
 
 class _Gerador:
@@ -708,6 +728,14 @@ class _Gerador:
                 aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
         from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
         elevadas = lajes_das_piscinas_elevadas(self.pav)
+        # FR.4a (D-1065, D-1164): rebaixo e contorno das lajes deste nível, para achar a laje do outro lado da viga
+        self._lajes_do_nivel = []
+        for lj in self.pav.lajes:
+            rl = pt.ler(lj, self.pav.id, self.k)
+            if getattr(rl, "nivel_auxiliar", 0) == self.nivel and len(rl.contorno) >= 3 and lj.id not in elevadas:
+                self._lajes_do_nivel.append((lj.id, float(getattr(rl, "rebaixo", 0.0) or 0.0),
+                                             [tuple(map(float, q)) for q in rl.contorno]))
+        self._desniveis_avisados = set()
         for laje in sorted(self.pav.lajes, key=lambda x: x.id):
             r = pt.ler(laje, self.pav.id, self.k)
             if getattr(r, "nivel_auxiliar", 0) != self.nivel:
@@ -933,6 +961,39 @@ class _Gerador:
             cache[viga_id] = float(v.valor) >= 0.5
         return cache[viga_id]
 
+    def engaste_pelo_desnivel(self, laje, r, p0, d, t_eixo, sentido, viga_id) -> float | None:
+        """FR.4a (procedimento França 9504, D-1065, D-1164): fator de engastamento δ da ponta da linha de laje que
+        chega à viga `viga_id` no parâmetro `t_eixo` (eixo da viga), pelo desnível entre esta laje e a do outro lado
+        da viga; None quando a regra não se aplica (critério desligado, sem laje do outro lado, desnível nulo).
+        - desnível ≤ `grelha_desnivel_limite_articulado` (20 cm): δ = 0 (articulado);
+        - acima: δ = `grelha_desnivel_fator_engaste` (0,70).
+        Hipótese (D-1164): só o desnível entre as DUAS lajes da viga conta; a laje de borda rebaixada em relação ao
+        topo da viga, sem laje do outro lado, segue como hoje (o bordo sem continuidade já não tem negativo de
+        continuidade a perder). Só lajes do mesmo nível auxiliar (outro nível já é outra grelha, K.9a2)."""
+        if self.p("grelha_desnivel_engaste") < 0.5 or viga_id is None:
+            return None
+        b = next((float(rv.b) for v, rv, _e in self.vigas if v.id == viga_id), 0.0)
+        passo = b / 2.0 + self.p("grelha_folga_laje_viga") + 0.05
+        q = (p0[0] + (t_eixo + sentido * passo) * d[0], p0[1] + (t_eixo + sentido * passo) * d[1])
+        reb = float(getattr(r, "rebaixo", 0.0) or 0.0)
+        outra = next(((lid, rb) for lid, rb, cont in self._lajes_do_nivel
+                      if lid != laje.id and pg.ponto_no_poligono(q, cont) != pg.FORA), None)
+        if outra is None:
+            return None
+        desnivel = abs(outra[1] - reb)
+        if desnivel <= 1e-3:                               # mesmo nível (arredondamento de 1 mm)
+            return None
+        limite = self.p("grelha_desnivel_limite_articulado")
+        delta = 0.0 if desnivel <= limite + 1e-9 else self.p("grelha_desnivel_fator_engaste")
+        chave = (laje.id, viga_id)
+        if chave not in self._desniveis_avisados:
+            self._desniveis_avisados.add(chave)
+            nome_v = next((v.nome for v, _rv, _e in self.vigas if v.id == viga_id), viga_id)
+            estado = "articulado" if delta <= 0.0 else f"engaste parcial δ = {delta:g}"
+            self.aviso("K3-DESNIVEL", f"{laje.nome}: desnível de {desnivel * 100:g} cm sobre a viga {nome_v}; bordo "
+                       f"{estado} (procedimento França 9504, critério grelha_desnivel_engaste)", laje.id)
+        return delta
+
     def linha_de_laje(self, laje, r, p0, d, t0, t1, cruzam, regiao, fj, direcao, paralelas, c) -> None:
         origem_no = ct.OrigemAnalitica(laje.id, laje.revisao, "no", None, self.k, 1, "laje")
         ta, na, apoio_a = self.ponta(laje, p0, d, t0, -1, origem_no)
@@ -942,8 +1003,12 @@ class _Gerador:
         # G12 (D-55): a barra que chega a uma viga ganha nó na face; o trecho da face ao eixo, sobre a viga, tem a
         # inércia à flexão dividida (plastificação do negativo). O comprimento é o da faixa da viga, não o da malha.
         # P.12c-laje5 (D-892): o critério vale também por viga (escopo «elemento», alvo = a viga do apoio).
-        toco_a = apoio_a == "viga" and t0 - ta > pg.TOL and self.plastifica_na_viga(viga_a)
-        toco_b = apoio_b == "viga" and tb - t1 > pg.TOL and self.plastifica_na_viga(viga_b)
+        # FR.4a (D-1065, D-1164): bordo sobre viga de desnível articulado ou com engaste parcial δ; o trecho da face
+        # ao eixo vira barra própria (toco) mesmo sem o G12, para levar a rótula ou a mola
+        delta_a = self.engaste_pelo_desnivel(laje, r, p0, d, ta, -1, viga_a) if apoio_a == "viga" else None
+        delta_b = self.engaste_pelo_desnivel(laje, r, p0, d, tb, +1, viga_b) if apoio_b == "viga" else None
+        toco_a = apoio_a == "viga" and t0 - ta > pg.TOL and (self.plastifica_na_viga(viga_a) or delta_a is not None)
+        toco_b = apoio_b == "viga" and tb - t1 > pg.TOL and (self.plastifica_na_viga(viga_b) or delta_b is not None)
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
         # S.7d: a linha que apoia no muro ganha nó na borda da laje (onde as linhas cruzadas da borda chegam) e segue
         # até a linha do meio do topo, sem plastificação
@@ -996,13 +1061,22 @@ class _Gerador:
                 fi_barra = self.ponta_plastificada_no_pilar(self.nos[a]["xyz"], self.nos[b]["xyz"], fi_barra,
                                                             self.divisor_da_ponta(direcao, c), na_face[i_barra])
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}")
-            self.barra("grelha_laje", a, b, secao, self.material, [origem], fj_barra, largura=largura, fi=fi_barra)
+            # FR.4a: articulado pelo desnível sem trecho da face ao eixo (laje até a face, sem folga): a rótula vai na
+            # própria barra que chega ao eixo da viga
+            rot_i = ROTULA_Y if i_barra == 0 and not toco_a and delta_a == 0.0 else LIVRE
+            rot_j = ROTULA_Y if i_barra == len(nos) - 2 and not toco_b and delta_b == 0.0 else LIVRE
+            self.barra("grelha_laje", a, b, secao, self.material, [origem], fj_barra, largura=largura, fi=fi_barra,
+                       lib_i=rot_i, lib_j=rot_j)
         fi = 1.0 / self.divisor_da_ponta(direcao, c)
         cp = self.p("grelha_comprimento_plastificado_trelicada") if self.ponta_de_vigota(direcao, c) else \
             self.p("grelha_comprimento_plastificado")
-        for toco, (ext, no_ext), (face, no_face), largura, (secao, fj_barra, _fi) in (
-                (toco_a, (ta, na), (params[0], nos[0]), larguras[0], secoes[0]),
-                (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1], secoes[-1])):
+        vao = abs(tb - ta)
+        for toco, (ext, no_ext), (face, no_face), largura, (secao, fj_barra, _fi), delta, viga in (
+                (toco_a, (ta, na), (params[0], nos[0]), larguras[0], secoes[0], delta_a, viga_a),
+                (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1], secoes[-1], delta_b, viga_b)):
+            if not toco and delta is not None and delta > 0.0:
+                self.aviso("K3-DESNIVEL-SEM-TRECHO", f"{laje.nome}: bordo com desnível sem trecho entre a face e o "
+                           "eixo da viga; a ligação fica contínua", laje.id)
             if toco:
                 origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1,
                                             f"malha_{direcao}_plastificada")
@@ -1012,9 +1086,18 @@ class _Gerador:
                 # flexibilidades em série sob momento constante, L/(E·I_eq) = (L − c)/(E·I·f) + c/(E·I·f_p)
                 # (Ghali, Neville e Brown, *Structural Analysis*, 6.ª ed., cap. 6, flexibilidade de membros)
                 trecho = abs(face - ext)
-                fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
+                if self.plastifica_na_viga(viga):
+                    fi_toco = fi if cp >= trecho - pg.TOL else trecho / ((trecho - cp) / _fi + cp / fi)
+                else:                                      # toco só pelo desnível (FR.4a), sem o G12
+                    fi_toco = _fi
+                lib = LIVRE
+                if delta is not None:
+                    if delta <= 0.0:
+                        lib = ROTULA_Y                     # articulado no eixo da viga
+                    elif delta < 1.0:
+                        fi_toco = fator_com_engaste_parcial(fi_toco, trecho, vao, delta)
                 self.barra("grelha_laje", no_ext, no_face, secao, self.material, [origem], fj_barra,
-                           largura=largura, fi=fi_toco)
+                           largura=largura, fi=fi_toco, lib_i=lib)
         for apoio, no_face, largura in ((apoio_a, nos[0], larguras[0]), (apoio_b, nos[-1], larguras[-1])):
             if apoio == "pilar" and no_face in self._face_pilar:
                 self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj)

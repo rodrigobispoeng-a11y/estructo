@@ -102,6 +102,8 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
                                           "grelha_lance_fundacao",   # S.3g
                                           "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao",   # K.3b
+                                          "grelha_desnivel_engaste", "grelha_desnivel_limite_articulado",  # FR.4a
+                                          "grelha_desnivel_fator_engaste",                                 # D-1164
                                           "grelha_apoio_laje_pilar_independente",
                                           "grelha_pilar_sem_viga_no_centroide", "grelha_comprimento_plastificado_pilar",  # D-1070
                                           "grelha_ponta_plastificada_pilar_g11",      # D-1083

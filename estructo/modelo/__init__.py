@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import math
 import re
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -88,7 +87,8 @@ NOMES_ANTIGOS_NORMA = {"NBR 6118:2026": PERFIS_NORMA[0]}
 
 
 def novo_id() -> str:
-    return str(uuid.uuid4())
+    from estructo.modelo.ids import novo_id as _novo
+    return _novo()
 
 
 @dataclass(frozen=True)

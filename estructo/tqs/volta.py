@@ -9,7 +9,9 @@ O que se aplica (o inverso da ida, `estructo.tqs.ida` e `montar_no_tqs.py`, PB.1
 - vento NBR 6123: V0, S1, categoria, classe, S3 e os casos (ângulo, Ca, cota inicial); os pares de casos do mesmo
   ângulo com excentricidade +e/−e (como a ida grava, D-367) voltam como um caso com a excentricidade do edifício;
 - modelo estrutural IV ou VI;
-- casos de carga adicionais do usuário: nome (título do TQS), natureza (grupo permanente/acidental) e ψ.
+- casos de carga adicionais do usuário: nome (título do TQS), natureza (grupo permanente/acidental) e ψ;
+- PB.5b: furos horizontais de viga (o LDF não os traz; lidos do modelo, `TYPE_FUROVIG`), presos à viga da planta
+  pelo ponto (o furo do TQS não guarda a viga), com a posição ao longo dela e a referência do TQS (D-1173).
 O que o Estructo não guarda fica nos avisos (desaprumo, 2ª ordem, excentricidades diferentes por caso, cargas dos
 casos adicionais, que o LDF lido ainda não traz; PB.4).
 """
@@ -237,4 +239,67 @@ def aplicar(edificio, volta: dict[str, Any]) -> list[str]:
     if desaprumo is not None:
         avisos.append(f"desaprumo: {desaprumo} caso(s) no TQS; o Estructo calcula o desaprumo pela NBR 6118 (11.3.3.4)")
     _casos(edificio, volta.get("casos") or [], avisos)
+    if "furos_viga" in volta:
+        _furos_viga(edificio, volta["furos_viga"], avisos)
     return avisos
+
+
+FORMATO_FURO_TQS = {0: "Retangular", 1: "Circular"}              # BeamOpening.format
+REFERENCIA_FURO_TQS = {0: "Topo", 1: "Eixo", 2: "Base"}          # BEAMOPENINGREFERENCE_TOPO/EIXO/BASE
+TOL_FURO_CM = 1.0
+
+
+def _na_viga(viga, ponto_m) -> tuple[float, float] | None:
+    """(distância ao eixo do centroide, posição ao longo da linha lançada), em m, do ponto em planta; None fora dela."""
+    from estructo.geometria import solidos
+    eixo = solidos.eixo_no_centroide(viga.pontos, viga.b, viga.alinhamento, viga.excentricidade)
+    melhor, acum = None, 0.0
+    for (p0, p1), (q0, q1) in zip(zip(eixo, eixo[1:]), zip(viga.pontos, viga.pontos[1:])):
+        L = math.dist(p0, p1)
+        if L <= 0:
+            continue
+        u = ((ponto_m[0] - p0[0]) * (p1[0] - p0[0]) + (ponto_m[1] - p0[1]) * (p1[1] - p0[1])) / (L * L)
+        if -1e-9 <= u <= 1 + 1e-9:
+            u = min(1.0, max(0.0, u))
+            d = math.dist(ponto_m, (p0[0] + u * (p1[0] - p0[0]), p0[1] + u * (p1[1] - p0[1])))
+            if melhor is None or d < melhor[0]:
+                melhor = (d, acum + u * math.dist(q0, q1))
+        acum += math.dist(q0, q1)
+    return melhor
+
+
+def _furos_viga(edificio, furos: list[dict], avisos: list[str]) -> None:
+    """PB.5b (D-1173): cada furo do TQS (cm) vira `FuroViga` da viga cujo eixo do centroide passa pelo ponto (a até
+    b/2 + 1 cm), com a posição medida na linha lançada. Referência e distância como o TQS guarda: Topo = rebaixo do
+    topo da viga ao topo do furo (a ida manda sempre assim); Eixo e Base, hipótese D-1173, o rebaixo vale a distância
+    do Estructo na mesma referência. O furo circular tem altura = diâmetro."""
+    from estructo.modelo.elementos import FuroViga
+    pavs: dict[str, list] = {}
+    for pav in edificio.pavimentos:
+        pavs.setdefault(_norm(pav.nome), []).append(pav)
+    for f in furos:
+        alvo = pavs.get(_norm(f.get("planta")))
+        ponto = (f["x"] / 100.0, f["y"] / 100.0)
+        if not alvo:
+            avisos.append(f"furo de viga em ({f['x']:g}; {f['y']:g}) cm na planta {f.get('planta')} sem par no "
+                          "Estructo; fica fora")
+            continue
+        for pav in alvo:
+            achados = [(r[0], r[1], v) for v in pav.vigas if (r := _na_viga(v, ponto)) is not None
+                       and r[0] <= v.b / 2 + TOL_FURO_CM / 100.0]
+            if not achados:
+                avisos.append(f"{pav.nome}: furo de viga em ({f['x']:g}; {f['y']:g}) cm fora das vigas; fica fora")
+                continue
+            _d, pos, viga = min(achados, key=lambda r: r[0])
+            formato = FORMATO_FURO_TQS.get(f.get("formato"), "Retangular")
+            largura = f["largura"] / 100.0
+            altura = largura if formato == "Circular" else f["altura"] / 100.0
+            nomes = {x.nome for x in pav.furos_viga}
+            k = 1
+            while f"F{k}" in nomes:
+                k += 1
+            pav.furos_viga.append(FuroViga(f"F{k}", viga_id=viga.id, posicao=round(pos, 6), formato=formato,
+                                           largura=largura, altura=altura,
+                                           referencia=REFERENCIA_FURO_TQS.get(f.get("referencia"), "Topo"),
+                                           distancia=f.get("rebaixo", 0.0) / 100.0))
+    edificio.furos_viga_do_tqs = True

@@ -282,7 +282,7 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     from estructo.lajes import elevacao_rpu as el
     from estructo.lajes import esforcos_rpu as er
     assert editor.botoes["modo_elevacao"].isEnabled() and editor.botoes["detalhar_rpu"].isEnabled()
-    assert not editor.botoes["elev_tensoes"].isEnabled()
+    assert not editor.botoes["elev_armaduras"].isEnabled()
     r = _rpu_no_meio(editor)
     editor.area.selecionada = r
     assert editor.modo_elevacao()
@@ -363,3 +363,61 @@ def test_dados_da_secao_no_modo_elevacao(editor, qtbot):
     assert d.campos["area"].text() == "1000,00" and d.campos["ycg"].text() == "5,0"
     assert d.campos["inercia"].text() == "8333" and d.campos["largura"].text() == "200"
     d.grab()
+
+
+def test_modo_tensoes_da_elevacao(editor, qtbot):
+    """LP.3b: Elevação › Visualizar › Tensões troca o diagrama de momentos pelas tensões nas fibras (as de
+    `ElevacaoRpu.tensoes` com o momento médio da combinação), com os limites da finalidade (D-1154) e o aviso dos
+    limites excedidos; Esforços volta aos momentos."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_tensoes"].isEnabled()
+    assert editor.modo_diagrama("tensoes")
+    v = editor.elevacao
+    assert v.modo == "tensoes" and editor.botoes["elev_tensoes"].isChecked()
+    assert not editor.botoes["elev_esforcos"].isChecked()
+    assert set(v.quadros()) == {"sup", "perfil", "inf", "valores", "painel"}
+    assert v.fck == pytest.approx(editor.edificio.fck_do_pavimento(editor.pavimento))
+    assert v.finalidade() == "quase permanente"
+    assert v.limites() == el.limites_de_tensao("quase permanente", v.fck)
+    # critérios configuráveis (Central, «lajes_prot_*»): sobrescrita no edifício muda o limite da combinação
+    from estructo.modelo import Criterio
+    editor.projeto.criterios = list(getattr(editor.projeto, "criterios", ()) or ()) + [
+        Criterio("lajes_prot_tracao_qp", 1.0, "edifício", editor.edificio.id)]
+    assert editor.criterios_protensao()["tracao_qp"] == 1.0
+    editor.mostrar_elevacao(r)
+    assert v.limites() == pytest.approx((0.6 * v.fck, el.fctk_inf(v.fck)))
+    sup, inf = v.tensoes()
+    s, m = v.env.s, v.momentos_de_projeto()
+    mx, mn = v.picos()
+    assert m == pytest.approx(el.momentos_de_projeto(v.momentos(), mx, mn, "Máximo", "Médio"))
+    assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3]))
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    assert ("*** Aviso: limite(s) de tensões excedido(s) na combinação QP1." in textos) == v.excedidos()
+    assert any(l.startswith("Tensões: (+) tração") for l in v.linhas_do_painel())
+    v.grab()
+    assert editor.modo_diagrama("esforcos") and v.modo == "esforcos" and "momentos" in v.quadros()
+
+
+def test_modo_perdas_da_elevacao(editor, qtbot):
+    """LP.3b: Elevação › Visualizar › Perdas mostra a força ao longo da RPU (atrito, t = 0, t = ∞) de
+    `elevacao_rpu.perdas_da_rpu` com os critérios da Central (μ, k, acomodação, Ep) e o alongamento."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_perdas"].isEnabled() and editor.modo_diagrama("perdas")
+    v = editor.elevacao
+    assert v.modo == "perdas" and editor.botoes["elev_perdas"].isChecked()
+    c = editor.criterios_protensao()
+    pr = v.perdas()
+    ref = el.perdas_da_rpu(v.ev, r, c["mu"], c["k"], c["acomodacao"], c["ep"])
+    assert pr.p_t0 == pytest.approx(ref.p_t0) and pr.alongamentos == pytest.approx(ref.alongamentos)
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    if pr.perda_imediata <= r.perda_estimada:
+        assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(v.ev.n_adotado * v.ev.pinf)
+    else:              # RPU curta: a acomodação come mais que a perda estimada; sem diferidas e com aviso
+        assert pr.p_inf == pytest.approx(pr.p_t0)
+        assert any("perdas imediatas" in t_ for t_ in textos)
+    assert any(l.startswith("C. atrito  = 0,08") for l in v.linhas_do_painel())
+    v.grab()

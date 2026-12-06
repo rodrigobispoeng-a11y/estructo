@@ -2736,9 +2736,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.5 (06/12/2026) Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados:
     ida pela API do TQS V26 (geometria por trecho, carga linear sobre o eixo, CreateBeamOpening, CreateSlabOpening,
     columnSloped com uma seção por planta; rampa horizontal com aviso, a API não cria viga inclinada); volta de
-    trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodada no TQS pendente
-  - [ ] PB.5b Volta do furo em viga (lido do modelo pela API, D-1173), carga em trecho cortada no pilar, inserção
-    pelo centro em cada seção do pilar inclinado. Código feito; falta a rodada EST-PB5/EST-PB5-INC confirmar.
+    trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodadas EST-PB5 e EST-PB5-INC
+    conferem sem diferença (06/12/2026, com a PB.5b e a PB.5c)
+  - [x] PB.5b (06/12/2026) Volta do furo em viga (lido do modelo pela API, D-1173), carga em trecho cortada no
+    pilar, inserção pelo centro em cada seção do pilar inclinado; rodada EST-PB5 confere
   - [x] PB.5c (06/12/2026) Volta do pilar inclinado: a importação lê «INCLINADO» do LDF (base no nascimento, topo
     na última planta, D-576); a volta compara base e topo e deixa a inclinação mudada no TQS para a mão
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
@@ -3089,12 +3090,14 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
     máx(40φ; ℓb,nec) (critérios `pilares_arranque_bloco_alto` e `_altura`, D-1162); prumada, prancha-modelo e 3D
   - [ ] FR.2c3 pilar que morre em bloco de transição, barras 10 cm abaixo do topo (FR-PIL-10: o modelo não tem esse
     bloco; espera o elemento)
-- [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
+- [x] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
   - [x] FR.3a cálculo: m_d e As por metro de borda (`vigas.acao_local`), soma a um ramo do estribo sem a mínima de
     cortante, bitola sobe com s < 10 cm, estribo fechado, memorial e 14 critérios `vigas_acao_local_*` (D-1163)
   - [x] FR.3b1 tela da viga: grupo «Ações na borda» no painel Propriedades (ação e inversão); rótulo que quebra com
     largura mínima no inspector (sumia ao lado de campo largo)
-  - [ ] FR.3b2 laje: ação na borda da laje e negativo de borda (reto ≥ 140 cm ou ℓx/4, gaiolas) na prancha
+  - [x] FR.3b2 laje: a viga da borda com a ação leva o negativo de borda ao maior entre o momento da grelha e o da
+    ação, reto ≥ 1,40 m (balancim, gancho) ou além da face ≥ ℓx/4 (impacto); faixa do negativo longo a 0,3 do trecho
+    na planta (D-1163 decidida). Gaiolas de estribos da borda: calibração
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)

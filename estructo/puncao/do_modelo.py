@@ -601,10 +601,12 @@ def barras_de_cima_sobre(posicoes, direcao: str, u0: float, u1: float) -> list:
     j = 0 if direcao == "x" else 1
     saida = []
     for p in posicoes or ():
-        if (p.face != ldm.SUPERIOR or p.direcao != direcao or p.por_nervura or p.papel == nv.PAPEL_BORDA_LIVRE
+        if (p.face != ldm.SUPERIOR or p.por_nervura or p.papel == nv.PAPEL_BORDA_LIVRE
                 or p.espacamento <= 0.0):
             continue
         for f in p.faixas:
+            if _direcao_da_faixa(p, f) != direcao:
+                continue
             a, b = sorted((float(f.eixo[0][j]), float(f.eixo[-1][j])))
             if a <= u0 + 1e-6 and b >= u1 - 1e-6:
                 saida.append((p, f))
@@ -685,10 +687,12 @@ def positivo_sobre(posicoes, direcao: str, caixa_pilar):
     j, i = (0, 1) if direcao == "x" else (1, 0)
     melhor = None
     for p in posicoes or ():
-        if p.face != ldm.INFERIOR or p.direcao != direcao or p.por_nervura or p.espacamento <= 0.0 \
+        if p.face != ldm.INFERIOR or p.por_nervura or p.espacamento <= 0.0 \
                 or p.papel == PAPEL_COLAPSO:          # L.7c3: as adicionais contam à parte (`adicionais_sobre`)
             continue
         for f in p.faixas:
+            if _direcao_da_faixa(p, f) != direcao:
+                continue
             a, b = sorted((float(f.eixo[0][j]), float(f.eixo[-1][j])))
             c0, c1 = sorted((float(f.inicio[i]), float(f.fim[i])))
             if a <= u0 + 1e-6 and b >= u1 - 1e-6 and c0 <= p0 + 1e-6 and c1 >= p1 - 1e-6:
@@ -699,6 +703,13 @@ def positivo_sobre(posicoes, direcao: str, caixa_pilar):
 
 
 PAPEL_COLAPSO = "contra colapso progressivo"      # = lajes.colapso.PAPEL (L.7c3, D-496)
+
+
+def _direcao_da_faixa(p, f) -> str:
+    """A direção das barras da faixa `f` da posição `p`: posições iguais em direções diferentes dividem a marca
+    (`armacao.Faixa.direcao`; fatia 4 junta as faixas numa posição só), então vale a da faixa, e a da posição só
+    quando a faixa não diz (D-1083: o negativo da laje lisa sobre o P7 em y foi juntado ao de x)."""
+    return f.direcao or p.direcao
 
 
 def chave_colapso(pilar_nome: str, direcao: str) -> str:
@@ -713,8 +724,9 @@ def adicionais_sobre(posicoes, pilar_nome: str) -> tuple:
     for d in ("x", "y"):
         achou = None
         for p in posicoes or ():
-            if p.papel == PAPEL_COLAPSO and p.direcao == d:
-                n = sum(f.quantidade for f in p.faixas if f.chave == chave_colapso(pilar_nome, d))
+            if p.papel == PAPEL_COLAPSO:
+                n = sum(f.quantidade for f in p.faixas
+                        if f.chave == chave_colapso(pilar_nome, d) and _direcao_da_faixa(p, f) == d)
                 if n:
                     achou = (n, float(p.bitola))
         saida.append(achou)

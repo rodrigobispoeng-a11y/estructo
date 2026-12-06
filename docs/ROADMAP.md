@@ -2827,6 +2827,12 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   - Hipóteses a confirmar na implementação (registrar como D-xxx na faixa da frente que pegar o item): mover ou editar
     uma instância vinculada propaga a todas as vinculadas (é o que mantém a «mesma posição»); apagar nunca propaga sem
     o comando «Apagar em todos os pavimentos»
+- [x] G.19 (pedido do Eng. Rodrigo de 06/12/2026) Estilo padrão de cotas, reutilizado em todo o Estructo: um para a
+  planta de fôrmas (`estilos_cota.FORMA`, os valores de fábrica do estilo de cota do projeto) e um para os detalhes de
+  armadura e demais detalhes (`estilos_cota.DETALHE`, a cota da seção do pilar: linha contínua, texto verde, tique a
+  45°). Ponto único em `estructo/desenho/estilos_cota.py`; pilar, viga, protensão e as cotas-objeto dos documentos
+  (tela, DXF e PDF) migrados; D-1200. Aceite: ok visual das capturas antes/depois. Fila: apps portados (FundaCalc,
+  CalcPunc, VigaCalc), croquis das janelas de entrada, chave nos critérios.
 
 ## Fase VI — Validação independente do TQS (PLANEJAMENTO 19.5, gate G-VI proposto, pedido de 26/11/2026)
 
@@ -3083,6 +3089,11 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   - [ ] FR.2c3 pilar que morre em bloco de transição, barras 10 cm abaixo do topo (FR-PIL-10: o modelo não tem esse
     bloco; espera o elemento)
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
+  - [x] FR.3a cálculo: m_d e As por metro de borda (`vigas.acao_local`), soma a um ramo do estribo sem a mínima de
+    cortante, bitola sobe com s < 10 cm, estribo fechado, memorial e 14 critérios `vigas_acao_local_*` (D-1163)
+  - [x] FR.3b1 tela da viga: grupo «Ações na borda» no painel Propriedades (ação e inversão); rótulo que quebra com
+    largura mínima no inspector (sumia ao lado de campo largo)
+  - [ ] FR.3b2 laje: ação na borda da laje e negativo de borda (reto ≥ 140 cm ou ℓx/4, gaiolas) na prancha
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)

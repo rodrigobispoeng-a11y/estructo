@@ -2903,6 +2903,9 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     (06/12/2026): as três obras rodam inteiras (D-1220..D-1225 no pórtico, na grelha e na transferência); cargas
     totais a ≤ 1,2 % do TQS nas OBRA-2/3; a OBRA-1 carrega as treliçadas importadas sem blocos (fila da T.10).
     Comparador: reação no apoio extremo e com a barra do pórtico começando dentro do pilar
+  - [x] VI.10b5 Processamento determinístico (achado C9, 06/12/2026): resultado igual bit a bit com qualquer
+    PYTHONHASHSEED e independente dos UUIDs (desempates pela geometria e pelo nome, D-1226); importação do TQS com ids
+    reproduzíveis no `validar_obra.py`
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
   - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
     viga-pilar, ligar ao A2 do CT-D4)

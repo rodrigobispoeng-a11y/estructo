@@ -437,7 +437,9 @@ class _Gerador:
 
     # --- vigas -------------------------------------------------------------------------------------------------
     def vigas(self) -> None:
-        for pav in sorted(self.ed.pavimentos, key=lambda x: x.id):
+        # VI.10b5 (C9): as plantas na ordem do edifício, não pelo id (que muda a cada importação): o nó comum a vigas
+        # de duas plantas na mesma cota fica com a planta que chega primeiro, e ela não pode depender do id
+        for pav in self.ed.pavimentos:
             fck = self.ed.fck_do_pavimento(pav)
             for inst in self.ed.instancias_de(pav.id):
                 vigas = [(v, pt.ler(v, pav.id, inst.indice)) for v in sorted(pav.vigas, key=lambda x: x.id)]

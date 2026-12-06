@@ -281,11 +281,17 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado"}.get(o.motivo, "pilar")
                 return (tipo, o.elemento_id)
         if da_viga.get(no_id):
-            return ("viga", sorted(da_viga[no_id], key=lambda b: b.id)[0], no_id)
+            return ("viga", min(da_viga[no_id], key=chave_barra), no_id)
         for m in membros:
             if da_viga.get(m):
-                return ("viga", sorted(da_viga[m], key=lambda b: b.id)[0], m)
+                return ("viga", min(da_viga[m], key=chave_barra), m)
         return None
+
+    def chave_barra(b):
+        """VI.10b5 (C9): no nó onde chegam duas vigas, a que recebe a carga sai da geometria da barra (pontas e
+        trecho), não do id, que muda a cada importação; o id só desempata barras sobrepostas."""
+        pontas = tuple(sorted((tuple(ct.arred(v) for v in ponto(b.no_i)), tuple(ct.arred(v) for v in ponto(b.no_j)))))
+        return (pontas, tuple(ct.arred(v) for v in (b.origem[0].intervalo or ())), b.id)
 
     def aplicar(caso, alvo, x, f, m, ident, origem):
         """Carga (f, m) no ponto x da grelha levada ao pórtico; devolve (F, M) aplicados (momento sobre a origem)."""

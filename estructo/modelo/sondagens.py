@@ -28,8 +28,8 @@ MAX_LEITURAS, MAX_CAMADAS = sd.MAX_LEITURAS, sd.MAX_CAMADAS
 
 
 def _novo_id() -> str:
-    import uuid
-    return uuid.uuid4().hex[:12]
+    from estructo.modelo.ids import novo_id_curto
+    return novo_id_curto()
 
 
 @dataclass

@@ -48,7 +48,8 @@ def test_muro_de_arrimo_pela_referencia_de_16_11():
     assert ct.aci_na_tela("muro", "Título", "texto", "MURO DE ARRIMO EM L-INT H=250") == ct.VERMELHO
     assert ct.aci_na_tela("muro", "Título", "texto", "M1  L = 1600 cm (ESCALA 1:25)") == ct.BRANCO
     assert ct.texto_da_cota_na_tela("17x12 N6 C/12") == ct.VERDE
-    assert ct.texto_da_cota_na_tela("250") == 0
+    # 06/12/2026 (estilo de cota dos detalhes, Eng. Rodrigo: «texto verde»): a medida também verde; antes 0 (branca)
+    assert ct.texto_da_cota_na_tela("250") == ct.VERDE
     assert ct.aci_na_tela("viga", "Estribos na seção", "linha") == ct.MAGENTA      # a viga não muda
 
 

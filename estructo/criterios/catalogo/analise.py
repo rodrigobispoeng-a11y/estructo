@@ -317,6 +317,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.01, 0.0, 1.0, "comprimento",
                       "critério de modelo (CRITGRE.DAT do TQS V26, barras de comprimento pequeno 0,01 m; .GRE, D-1070)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-1083 (06/12/2026, achado A2 do CT-D4): o TQS V26 põe a mesma ponta (0,01 m, I/40) na barra maciça que apoia na
+    # face do pilar de borda pelo G11 (.GRE do Piso 1 do EST-CT-D4-P2)
+    DefinicaoCriterio("grelha_ponta_plastificada_pilar_g11",
+                      "Grelha: ponta plastificada (G13) também na barra de laje maciça que apoia na face do pilar pelo "
+                      "apoio independente G11 (1, como o TQS; 0, só no pilar sem viga)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (.GRE e .RSX do TQS V26, D-1083)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_plastifica_lajes_pilar",
                       "Grelha: plastificar as barras de laje dentro do pilar sem barras rígidas (1 = sim)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
@@ -529,6 +537,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_pilar_sem_viga_no_centroide": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
+    "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_divisor_torcao_trelicadas": ("Análise", "Lajes"),

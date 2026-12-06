@@ -18,13 +18,14 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
-    QGridLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+    QGridLayout, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import Sobreposicao
 from estructo.modelo import comandos as cm
 from estructo.lajes import detalhar_rpus as dt
 from estructo.lajes import diagramas_rpu as dr
+from estructo.lajes import hiperestatico as hp
 from estructo.lajes import perfil_cabo as pc
 from estructo.modelo import protensao_lajes as pl
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
@@ -38,6 +39,7 @@ AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
 BRILHO, LARGURA_BRILHO_PX = "#A0FFFFFF", 6.0
 # diagramas em planta: as cores do editor de armaduras de lajes (positivo ciano, negativo vermelho, valores em verde;
 # Eng. Rodrigo, 06/12/2026 01h20 UTC, no lugar do verde de 05/12)
+ENVOLTORIA_ELU = "Envoltória ELU"                 # LP.4: a outra opção da lista da Geral é a «HIPER»
 EIXO_DA_DIRECAO = {"Principal": "x", "Secundária": "y"}      # como no EAGLPRO: Principal (Horizontal), Secundária (Vertical)
 COR_GRIP = "#4FA3FF"
 PASSO_PONTO = 0.01        # m: o ponto clicado vai ao centímetro
@@ -603,6 +605,7 @@ class DialogoDivisao(QDialog):
 # abas e grupos do EAGLPRO (Geral, Planta, Elevação, Cabos); o que ainda não existe fica desligado com a fatia
 ABAS = (
     ("Geral", (("Modo", (("modo_planta", "Planta", ""), ("modo_elevacao", "Elevação", ""))),
+               ("Combinação", (("combinacao_planta", "", ""),)),
                ("Direção", (("direcao_principal", "Principal", ""), ("direcao_secundaria", "Secundária", ""))),
                ("Visualizar", (("ver_rpus", "RPUs/RTEs", ""), ("ver_diagramas", "Diagramas", ""),
                                ("ver_cabos", "Cabos", "LP.5"))))),
@@ -615,7 +618,7 @@ ABAS = (
                          ("verificar_rte", "Verificar RTE", ""))),
                 ("Consistência", (("consistencia", "Verificar", ""),)),
                 ("Detalhamento", (("detalhar_todas", "Detalhar todas", ""),)),
-                ("Hiperestático", (("hiperestatico", "Calcular hiperestático", "LP.4"),)))),
+                ("Hiperestático", (("hiperestatico", "Calcular hiperestático", ""),)))),
     ("Elevação", (("Visualizar", (("elev_planta", "Planta", ""), ("elev_esforcos", "Esforços", ""),
                                    ("elev_tensoes", "Tensões", ""), ("elev_armaduras", "Armaduras", ""),
                                    ("elev_fissuracao", "Fissuração", ""), ("elev_perdas", "Perdas", ""))),
@@ -665,6 +668,10 @@ DICAS_PERFIL = {
 }
 DICAS_LP3C2 = {
     "detalhar_todas": "Detalhar/Calcular todas as RPUs do pavimento (3 opções) e relatório geral.",
+    "hiperestatico": "Calcular hiperestático: aplica na grelha das lajes o caso «Hiperestático de protensão» (cabo de "
+                     "cada RPU, P∞) e as combinações com γp; reprocessa a grelha.",
+    "combinacao_planta": "Combinação dos diagramas em planta: envoltória de ELU ou HIPER (só o hiperestático de "
+                         "protensão).",
     "altura_laje": "Altura (h) da laje na RPU por faixa; h = 0 volta à altura das lajes no trecho.",
     "catalogar": "Catalogar: grava o perfil da RPU no catálogo de perfis do edifício.",
     "importar_perfil": "Importar: aplica na RPU um perfil do catálogo (copiar seção, espelhar, transladar).",
@@ -743,6 +750,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "inserir_ponto": self.inserir_ponto, "apagar_ponto": lambda: self._no_ponto("apagar"),
                  "copiar_perfil": self.copiar_perfil,
                  "detalhar_todas": self.detalhar_todas, "altura_laje": self.altura_laje,
+                 "hiperestatico": self.calcular_hiperestatico,
                  "catalogar": self.catalogar, "importar_perfil": self.importar_perfil,
                  "alterar_ponto_diagrama": lambda: self.editar_diagrama("alterar"),
                  "escalar_ponto_diagrama": lambda: self.editar_diagrama("escalar"),
@@ -772,6 +780,15 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                     lay.setVerticalSpacing(0)
                 colunas = (len(itens) + 1) // 2
                 for n_item, (chave, rotulo, fatia) in enumerate(itens):
+                    if chave == "combinacao_planta":     # LP.4: envoltória de ELU ou a HIPER, como o EAGLPRO
+                        self.combinacao_planta = QComboBox()
+                        self.combinacao_planta.setObjectName("lp_combinacao_planta")
+                        self.combinacao_planta.setMinimumWidth(130)
+                        self.combinacao_planta.addItem(ENVOLTORIA_ELU)
+                        self.combinacao_planta.setToolTip(DICAS_LP3C2["combinacao_planta"])
+                        self.combinacao_planta.currentIndexChanged.connect(self.escolher_combinacao_planta)
+                        lay.addWidget(self.combinacao_planta)
+                        continue
                     if chave == "combinacao":            # lista das combinações, como o EAGLPRO
                         self.combinacao = QComboBox()
                         self.combinacao.setObjectName("lp_combinacao")
@@ -884,8 +901,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
     def grelha(self):
         """A grelha resolvida do pavimento (fora da linha da interface, com espera), uma vez por janela; None com a
         mensagem do solver no rodapé quando não monta."""
+        if self._grelha is not None and getattr(self, "_hiper_da_grelha", ()) != self._assinatura_hiper():
+            self._grelha = None                     # LP.4: o hiperestático aplicado mudou (calcular, desfazer, editar)
         if self._grelha is None:
             from estructo.vigas import processamento as vp
+            self._hiper_da_grelha = self._assinatura_hiper()
             from estructo_ui.janelas import em_segundo_plano
             try:
                 self._grelha = em_segundo_plano.executar(
@@ -894,6 +914,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             except Exception as erro:          # grelha que não monta: a mensagem do solver vai para o rodapé
                 self.rodape.setText(f"Grelha do pavimento não resolvida: {str(erro)[:160]}")
                 return None
+            self._combinacoes_da_planta()
         return self._grelha
 
     def alternar_diagramas(self) -> None:
@@ -921,12 +942,84 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_LAJE_MM
         un = _um()
         afastamento = planta.altura_no_modelo(AFASTAMENTO_TEXTO_LAJE_MM, self.area.escala_vista)
+        hiper = self.combinacao_planta.currentText() == hp.COMBINACAO_HIPER and hp.CASO in g.resultados
         s = lv.diagramas(g, [la.id for la in self.pavimento.lajes], eixo, _m, un, False,
-                         omitir_zero=True, afastamento=afastamento)
+                         omitir_zero=True, afastamento=afastamento,
+                         combinacoes=[hp.combinacao_hiper()] if hiper else None)
         self.area.mostrar_sobreposicao("diagramas", s)
         self.area.atualizar()                       # as RPUs e RTEs por cima dos diagramas
+        qual = "HIPER, hiperestático de protensão" if hiper else "envoltória de ELU"
         self.rodape.setText(f"Diagramas de momento fletor das barras em {eixo} (direção {self.area.direcao.lower()}, "
-                            f"{un}/m, envoltória de ELU): ciano positivo, vermelho negativo")
+                            f"{un}/m, {qual}): ciano positivo, vermelho negativo")
+
+    def _assinatura_hiper(self) -> tuple:
+        """O que a grelha leva do hiperestático: as RPUs com ele calculado e a data de cada cálculo."""
+        return tuple((r.id, (r.hiperestatico or {}).get("data"), len((r.hiperestatico or {}).get("s") or ()))
+                     for r in self.pavimento.rpus if r.hiperestatico_calculado)
+
+    def _combinacoes_da_planta(self) -> None:
+        """A lista da Geral: «Envoltória ELU» e, com o hiperestático na grelha, «HIPER» (como no EAGLPRO, que só
+        mostra a HIPER depois de calculado)."""
+        g = self._grelha
+        itens = [ENVOLTORIA_ELU] + ([hp.COMBINACAO_HIPER] if g is not None and hp.CASO in g.resultados else [])
+        atual = self.combinacao_planta.currentText()
+        self.combinacao_planta.blockSignals(True)
+        self.combinacao_planta.clear()
+        self.combinacao_planta.addItems(itens)
+        self.combinacao_planta.setCurrentIndex(itens.index(atual) if atual in itens else 0)
+        self.combinacao_planta.blockSignals(False)
+
+    def escolher_combinacao_planta(self, _i: int = 0) -> None:
+        if self.visualizar.get("diagramas"):
+            self.redesenhar_diagramas()
+
+    # --- Planta › Hiperestático (LP.4): o caso na grelha das lajes (`lajes.hiperestatico`)
+    def calcular_hiperestatico(self) -> None:
+        """Como o EAGLPRO: confirma antes (o cálculo grava nas RPUs e reprocessa a grelha das lajes)."""
+        rpus = [r for r in self.pavimento.rpus if len(r.pontos) >= 2]
+        if not rpus:
+            self.rodape.setText("Calcular hiperestático: não há RPU no pavimento.")
+            return
+        nd = sum(1 for r in rpus if not dt.detalhada(r))
+        texto = (f"Calcular o hiperestático de protensão das {len(rpus)} RPU(s) do pavimento e aplicá-lo na grelha "
+                 "das lajes (caso «Hiperestático de protensão» e combinações com γp)?")
+        if nd:
+            texto += f"\n\n{nd} RPU(s) ainda não detalhada(s): entram com o pré-dimensionamento."
+        if QMessageBox.question(self, "Calcular hiperestático", texto) == QMessageBox.StandardButton.Yes:
+            self.executar_hiperestatico()
+
+    def executar_hiperestatico(self):
+        from datetime import datetime
+        g = self.grelha()
+        if g is None:
+            return None
+        res = hp.calcular(g, self.edificio, self.pavimento, self.criterios_protensao(),
+                          datetime.now().strftime("%d/%m/%Y %H:%M"))
+        if not res.alteracoes:
+            self.rodape.setText("Calcular hiperestático: nenhuma RPU calculada.")
+            return res
+        self._executar_varias(res.alteracoes, "Calcular hiperestático")
+        self.mensagens.clear()
+        self._grelha = None                              # reprocessa a grelha com o caso novo
+        g2 = self.grelha()
+        self._combinacoes_da_planta()
+        from estructo import unidades as un
+        from estructo_ui.janelas.faixas_lajes import _m, _um
+        uf = un.unidade_de_apresentacao("forca")
+        for r in res.rpus:
+            p = un.de_interna(r.p_por_metro, "forca", uf)
+            self.mensagens.addItem(f"{r.nome}: P∞ = {p:.2f} {uf}/m; |M1| máx = {_m(r.m1_max):.2f} {_um()}/m"
+                                   .replace(".", ","))
+        for a in res.avisos:
+            self.mensagens.addItem(f"*** Aviso: {a}")
+        if self.visualizar.get("diagramas"):
+            self.redesenhar_diagramas()
+        if self.rpu_elevacao is not None and self.pilha.currentWidget() is self.elevacao:
+            self.mostrar_elevacao(self.rpu_elevacao)
+        self._estado()
+        self.rodape.setText(f"Hiperestático calculado em {len(res.rpus)} RPU(s) e aplicado na grelha das lajes"
+                            + ("" if g2 is None else f" ({len(g2.combinacoes)} combinações com o γp)") + ".")
+        return res
 
     def renumerar(self) -> bool:
         """Renumera as RPUs do pavimento pelo CG, com a lógica de «Renumerar vigas» do modelador (pedido do Eng.

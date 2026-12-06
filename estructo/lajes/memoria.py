@@ -135,6 +135,11 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                                  f"barra de {_n(fp.de[0])} a {_n(fp.de[1])} m: momento nulo + al = d "
                                  f"(18.3.2.3.1) + ℓb,nec = {_n(fp.lb_nec * 100, 0)} cm (9.4.2.5) de cada lado, "
                                  "no comprimento padrão (D-441)")
+        elif cam.papel == dm.MALHA_SUPERIOR:
+            # FR.5c1 (procedimento França 9501, D-1240): malha de cima da casa de máquinas
+            it.titulo = f"{cam.papel.capitalize()}: barras em {cam.direcao}, face superior, corrida de viga a viga"
+            it.linhas.append("casa de máquinas: malha em cima e embaixo nas duas direções com a mínima do critério "
+                             "(procedimento França 9501, D-1240); o negativo de borda que ela atende sai")
         elif cam.papel == dm.NEGATIVA_CONTINUIDADE:
             eixo = "y" if cam.direcao == "x" else "x"
             ap = pa.apoios[cam.lado]

@@ -23,4 +23,6 @@ Rodadas EST-PB7B (notebook, segundo plano; zips privado\PB7b-rodada, PB7b2-rodad
 - 3ª: processa; FOR0001 caso 5 FY −224,55 tf = soma do LDF (2 casas; pacote −224,66): o pórtico recebe as forças.
   A volta apagava a L4 do Piso 2 (o TQS divide a laje pela viga de coroamento): a ida divide igual.
 
-Pendências: 4ª rodada para a volta sem diferença; achado da cortina em CAA III; PB.8.
+- 4ª (zip privado\PB7b4-rodada): CONFERE, volta sem diferença; caso 5 FY −224,55 tf.
+
+Pendências: achado da cortina em CAA III (fora da ponte); PB.8.

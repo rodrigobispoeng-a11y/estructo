@@ -511,6 +511,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "11.7.1 e tabela 11.1; padrão do TQS (Ponderadores, infinito)"),
           ("gama_hiper_desfavoravel", "γ do hiperestático, desfavorável", 1.2, 0.5, 1.5,
            "11.7.1 e tabela 11.1; padrão do TQS (Ponderadores, infinito)"),
+          ("fator_hiperestatico", "fator do momento P·e do hiperestático na grelha", 1.0, 0.1, 1.5,
+           "NBR 6118:2023, 11.3.3.5 (P·e inteiro); o TQS dá ≈ 0,636 no ENGAST (D-1231, decisão do Eng. Rodrigo "
+           "06/12/2026: padrão P·e inteiro)"),
           ("gama_hiper_ato_favoravel", "γ do hiperestático no ato da protensão, favorável", 0.9, 0.5, 1.5,
            "17.2.4.3.2 e 11.7.1; padrão do TQS (Ponderadores, ato; LP.4b)"),
           ("gama_hiper_ato_desfavoravel", "γ do hiperestático no ato da protensão, desfavorável", 1.0, 0.5, 1.5,
@@ -594,7 +597,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{f"lajes_prot_{k}": ("Lajes",) for k in (
         "compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "compressao_ato", "tracao_ato", "fckj",
         "gama_p_ato", "gama_hiper_favoravel", "gama_hiper_desfavoravel", "gama_hiper_ato_favoravel",
-        "gama_hiper_ato_desfavoravel", "wk_lim", "eta_b", "mu", "k", "acomodacao",
+        "gama_hiper_ato_desfavoravel", "fator_hiperestatico", "wk_lim", "eta_b", "mu", "k", "acomodacao",
         "ep", "inflexao", "espacamento_max_h", "espacamento_min", "momento_positivo", "momento_negativo",
         "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva", "reto_vao", "semi_extremo",
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",

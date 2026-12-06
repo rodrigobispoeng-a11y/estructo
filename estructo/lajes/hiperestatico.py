@@ -108,6 +108,9 @@ def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> Resu
             res.avisos.append(f"{rpu.nome}: hiperestático não calculado ({erro})")
             continue
         s, m1 = momento_isostatico(ev)
+        # D-1231 (decisão do Eng. Rodrigo, 06/12/2026): P·e inteiro por padrão; o fator igualaria o ≈ 0,636 do TQS
+        fator = float(central.get("fator_hiperestatico", 1.0))
+        m1 = [v * fator for v in m1]
         p_ato = el.forca_no_ato(ev, rpu, _c)                  # kN/m em t = 0 (LP.4b)
         detalhada = dt.detalhada(rpu)
         if not detalhada:

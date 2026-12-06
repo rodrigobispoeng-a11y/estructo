@@ -202,3 +202,16 @@ def test_flecha_da_grelha_com_as_forcas_de_alivio(exemplo):  # noqa: F811
     # a modal continua só com as cargas (massa)
     sm = eg._caso_da_combinacao(g2.snapshot, qp, protensao=False)
     assert not any(x.caso == qp.nome for x in sm.cargas_nodais)
+
+
+def test_fator_do_hiperestatico_criterio(exemplo):  # noqa: F811
+    """D-1231 (decisão do Eng. Rodrigo, 06/12/2026): padrão P·e inteiro (fator 1,0); o critério escala o m1 gravado
+    (com 0,636 igualaria o ENGAST do TQS)."""
+    from estructo import criterios as cr
+    from estructo.lajes import hiperestatico as hp_
+    _proj, ed, pav, _rpu, g, central = exemplo
+    assert cr.valor_efetivo("lajes_prot_fator_hiperestatico", (), ed.norma).valor == 1.0
+    a = hp_.calcular(g, ed, pav, central).alteracoes[0][1]["hiperestatico"]
+    b = hp_.calcular(g, ed, pav, {**central, "fator_hiperestatico": 0.636}).alteracoes[0][1]["hiperestatico"]
+    assert any(abs(x) > 1e-3 for x in a["m1"])
+    assert all(y == pytest.approx(0.636 * x, abs=2e-4) for x, y in zip(a["m1"], b["m1"]))

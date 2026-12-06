@@ -381,6 +381,13 @@ def test_modo_tensoes_da_elevacao(editor, qtbot):
     assert v.fck == pytest.approx(editor.edificio.fck_do_pavimento(editor.pavimento))
     assert v.finalidade() == "quase permanente"
     assert v.limites() == el.limites_de_tensao("quase permanente", v.fck)
+    # critérios configuráveis (Central, «lajes_prot_*»): sobrescrita no edifício muda o limite da combinação
+    from estructo.modelo import Criterio
+    editor.projeto.criterios = list(getattr(editor.projeto, "criterios", ()) or ()) + [
+        Criterio("lajes_prot_tracao_qp", "fctk,inf", "edifício", editor.edificio.id)]
+    assert editor.criterios_protensao()["tracao_qp"] == "fctk,inf"
+    editor.mostrar_elevacao(r)
+    assert v.limites() == pytest.approx((0.6 * v.fck, el.fctk_inf(v.fck)))
     sup, inf = v.tensoes()
     s, m = v.env.s, v.momentos()
     assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3]))
@@ -389,3 +396,26 @@ def test_modo_tensoes_da_elevacao(editor, qtbot):
     assert any(l.startswith("Tensões: (+) tração") for l in v.linhas_do_painel())
     v.grab()
     assert editor.modo_diagrama("esforcos") and v.modo == "esforcos" and "momentos" in v.quadros()
+
+
+def test_modo_perdas_da_elevacao(editor, qtbot):
+    """LP.3b: Elevação › Visualizar › Perdas mostra a força ao longo da RPU (atrito, t = 0, t = ∞) de
+    `elevacao_rpu.perdas_da_rpu` com os critérios da Central (μ, k, acomodação, Ep) e o alongamento."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_perdas"].isEnabled() and editor.modo_diagrama("perdas")
+    v = editor.elevacao
+    assert v.modo == "perdas" and editor.botoes["elev_perdas"].isChecked()
+    c = editor.criterios_protensao()
+    pr = v.perdas()
+    ref = el.perdas_da_rpu(v.ev, r, c["mu"], c["k"], c["acomodacao"], c["ep"])
+    assert pr.p_t0 == pytest.approx(ref.p_t0) and pr.alongamentos == pytest.approx(ref.alongamentos)
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    if pr.perda_imediata <= r.perda_estimada:
+        assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(v.ev.n_adotado * v.ev.pinf)
+    else:              # RPU curta: a acomodação come mais que a perda estimada; sem diferidas e com aviso
+        assert pr.p_inf == pytest.approx(pr.p_t0)
+        assert any("perdas imediatas" in t_ for t_ in textos)
+    assert any(l.startswith("C. atrito  = 0,08") for l in v.linhas_do_painel())
+    v.grab()

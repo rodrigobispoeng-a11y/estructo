@@ -225,19 +225,23 @@ def fctk_inf(fck: float) -> float:
     return 0.7 * 0.3 * fck ** (2.0 / 3.0)
 
 
-def limites_de_tensao(finalidade: str, fck: float) -> tuple[float | None, float | None]:
+def limites_de_tensao(finalidade: str, fck: float, compressao: float = 0.6, tracao_qp: str = "Nula",
+                      tracao_freq: str = "1,5·fctk,inf") -> tuple[float | None, float | None]:
     """(limite de compressão, limite de tração), MPa em módulo, por finalidade da combinação, ou None quando não se
     verifica. HIPÓTESE D-1154 (conservadora, pelos critérios mostrados no painel do EAGLPRO, «Lim. Compr. = 0,6» e
     «Lim. Tração = 0» na CQPERM):
     - quase permanente: descompressão, tração nula (ELS-D, NBR 6118:2023, 3.2.5 e tabela 13.4); compressão 0,6·fck;
-    - frequente: tração até fctk,inf (ELS-F, 3.2.2, com a resistência à tração de 8.2.5); compressão 0,6·fck;
-    - demais (característica, ELU): sem verificação de tensões."""
+    - frequente: tração até 1,5·fctk,inf (ELS-F, 3.2.2; α = 1,5 da seção retangular, 17.3.1; resistência à tração
+      de 8.2.5), a leitura dos padrões do TQS («0,6 0,0 0,6 1,5» no PRJ-0000.INL); compressão 0,6·fck;
+    - demais (característica, ELU): sem verificação de tensões.
+    Os limites vêm dos critérios «lajes_prot_compressao_els», «lajes_prot_tracao_qp» e «lajes_prot_tracao_freq»
+    (escolhas «Nula», «fctk,inf» ou «Sem verificação»), com estes padrões."""
     f = (finalidade or "").lower()
-    if "quase" in f:
-        return 0.6 * fck, 0.0
-    if "frequente" in f:
-        return 0.6 * fck, fctk_inf(fck)
-    return None, None
+    escolha = tracao_qp if "quase" in f else tracao_freq if "frequente" in f else None
+    if escolha is None or escolha == "Sem verificação":
+        return None, None
+    fator = {"Nula": 0.0, "fctk,inf": 1.0, "1,5·fctk,inf": 1.5}[escolha]
+    return compressao * fck, fator * fctk_inf(fck)
 
 
 # --- força por cabo ------------------------------------------------------------------------------
@@ -376,6 +380,34 @@ def _n_maximo_por_espacamento(rpu, s_min: float) -> int:
     return max(1, math.floor(float(rpu.largura) / s_min - soma_bordas + 1.0 + 1e-9))
 
 
+def cabo_dentro_dos_limites(cabo: vpro.Cabo, s: list[float], limites: list[tuple[float, float]],
+                            tol: float = 1e-6, max_iter: int = 40) -> tuple[vpro.Cabo, list[float]]:
+    """O perfil passa dentro dos limites do cabo (cobrimento + bainha) em TODAS as estações. Onde a altura da laje
+    varia (laje mais fina ou rebaixada ao lado de outra), o perfil parabólico pelos pontos notáveis pode sair do
+    concreto da parte fina (pedido do Eng. Rodrigo, 06/12/2026: tratamento correto nas variações de altura). Corrige
+    pela pior violação: põe um ponto do perfil nessa estação, no limite, com tangente horizontal, e repete.
+    Devolve o cabo e as abscissas (m) dos pontos acrescentados ou movidos."""
+    pts = list(cabo.elevacao)
+    ajustes: list[float] = []
+    for _ in range(max_iter):
+        atual = vpro.Cabo(cabo.nome, cabo.n, cabo.cordoalha, cabo.protensao, cabo.placas, pts)
+        pior, ip, alvo = tol, None, 0.0
+        for i, (x, (lo, hi)) in enumerate(zip(s, limites)):
+            z = atual.z(x * 100.0)
+            fora = max(lo - z, z - hi)
+            if fora > pior:
+                pior, ip, alvo = fora, i, (lo if z < lo else hi)
+        if ip is None:
+            return atual, ajustes
+        x = s[ip] * 100.0
+        pts = [q for q in pts if abs(q.x - x) > 1e-6]
+        pts.append(vpro.Ponto(x, alvo, 0.0))
+        pts.sort(key=lambda q: q.x)
+        if s[ip] not in ajustes:
+            ajustes.append(s[ip])
+    return vpro.Cabo(cabo.nome, cabo.n, cabo.cordoalha, cabo.protensao, cabo.placas, pts), sorted(ajustes)
+
+
 def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[float],
              m_max: list[float] | None = None, m_min: list[float] | None = None,
              inflexao: float = INFLEXAO) -> ElevacaoRpu:
@@ -406,6 +438,8 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     cabo = perfil_parabolico(notaveis, lambda x: 100.0 * (sc_em(x).cg - ref),
                              lambda x: limites_do_cabo(rpu, sc_em(x), ref)[0],
                              lambda x: limites_do_cabo(rpu, sc_em(x), ref)[1], inflexao, rpu.nome)
+    limites = [limites_do_cabo(rpu, sc, ref) for sc in secoes]
+    cabo, ajustes = cabo_dentro_dos_limites(cabo, s, limites)
     p0, pinf = forca_por_cabo(rpu)
     n_esf = 0
     for si, sc, mp, mn in zip(s, secoes, m_qp_max, m_qp_min):
@@ -430,11 +464,14 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         motivo = ("esforços" if n == n_esf else "espaçamento máximo (6h e 120 cm)" if n == n_smax
                   else "compressão média de 1 MPa")
         avisos.append(f"Número de cabos pelo critério de {motivo} (ADOTADO) = {n}")
+    if ajustes:
+        avisos.append("Perfil ajustado aos limites da seção (variação de altura) em s = "
+                      + ", ".join(f"{x:.2f}".replace(".", ",") for x in ajustes) + " m")
     if fixado and n < max(n_smax, n_comp):
         avisos.append(f"Com {n} cabos a RPU não atende ao espaçamento máximo ou à compressão média de 1 MPa "
                       "(NBR 6118, 20.3.2.1)")
     return ElevacaoRpu(rpu.id, s[-1] - s[0], list(s), list(secoes), b, notaveis, cabo, p0, pinf, n_esf, n_smax, n_comp, n_smin, n,
-                       fixado, avisos, [limites_do_cabo(rpu, sc, ref) for sc in secoes])
+                       fixado, avisos, limites)
 
 
 def secao_no_corte(pavimento, origem, normal, regioes) -> Secao | None:
@@ -522,22 +559,33 @@ def secoes_da_rpu(pavimento, rpu, env) -> list[Secao]:
     if not ok:
         h = max((float(la.espessura) for la in getattr(pavimento, "lajes", []) or []), default=0.20)
         return [secao_retangular(h, float(rpu.largura))] * len(saida)
-    ultima = ok[0]
-    for i, sc in enumerate(saida):
-        if sc is None:
-            saida[i] = ultima
-        else:
-            ultima = sc
+    # trecho sem laje no corte (viga ou pilar entre duas lajes): toma a seção da laje vizinha MAIS FINA, a da face
+    # crítica quando a altura varia no apoio (conservador para tensões e núcleo central; pedido do Eng. Rodrigo,
+    # 06/12/2026: tratamento correto dos esforços nas variações de altura); nas pontas, a vizinha que houver
+    i = 0
+    n = len(saida)
+    while i < n:
+        if saida[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n and saida[j] is None:
+            j += 1
+        vizinhas = [sc for sc in ((saida[i - 1] if i > 0 else None), (saida[j] if j < n else None)) if sc is not None]
+        escolhida = min(vizinhas, key=lambda sc: (sc.altura, sc.area)) if vizinhas else ok[0]
+        for k in range(i, j):
+            saida[k] = escolhida
+        i = j
     return saida
 
 
-def da_envoltoria(rpu, pavimento, env_qp, env_todas=None) -> ElevacaoRpu:
+def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFLEXAO) -> ElevacaoRpu:
     """Atalho: a elevação pelas envoltórias de `lajes.esforcos_rpu` (por metro, média na largura) com a seção de
     cada estação cortada na largura da RPU/RTE."""
     todas = env_todas or env_qp
     secoes = secoes_da_rpu(pavimento, rpu, todas)
     return elevacao(rpu, secoes, env_qp.s, env_qp.por_metro_max(), env_qp.por_metro_min(),
-                    todas.por_metro_max(), todas.por_metro_min())
+                    todas.por_metro_max(), todas.por_metro_min(), inflexao)
 
 
 def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str]]:
@@ -572,3 +620,85 @@ def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str
     saida = [x for x in saida if x[3] == "Pilar" or not any(p[0] < x[1] - 1e-6 and x[0] < p[1] - 1e-6 and
                                                               p[1] - p[0] >= 0.5 * (x[1] - x[0]) for p in pilares)]
     return sorted(saida)
+
+
+# --- perdas (modo Perdas) -------------------------------------------------------------------------
+# Padrões do painel de perdas do EAGLPRO (captura 10, RPU 5 do EST-LAJE-PROT): coeficiente de atrito 0,08, perda por
+# metro 0,004, acomodação 10 mm, cordoalha engraxada. HIPÓTESE D-1155 (a conferir nos critérios do EAGLPRO).
+MU_ENGRAXADA = 0.08            # μ (1/rad)
+K_ENGRAXADA = 0.0035           # k (1/m), «perda /m» (0,004 no painel; 0,0035 no PRJ-0000.INL e no Perdas-000n.LST)
+ACOMODACAO_MM = 10.0           # δ (mm), acomodação da ancoragem
+EP_MPA = 210_000.0             # Ep das cordoalhas, padrão do TQS (2,1E7 tf/m² no PRJ-0000.INL; 8.4.4)
+
+
+@dataclass
+class PerdasRpu:
+    """Força de protensão ao longo da RPU (kN, na largura da RPU, todos os cabos): na saída do macaco depois do atrito,
+    em t = 0 (com a acomodação) e em t = ∞ (com as diferidas estimadas), e o alongamento (mm) e o alcance da
+    acomodação (m) de cada ponta ativa."""
+    s: list[float]
+    p_atrito: list[float]
+    p_t0: list[float]
+    p_inf: list[float]
+    alongamentos: list[float]
+    alcances: list[float]
+    mu: float
+    k: float
+    acomodacao: float
+
+    p_i: float = 0.0               # kN, força do macaco na largura da RPU (todos os cabos)
+
+    @property
+    def perda_imediata(self) -> float:
+        """Fração média perdida até t = 0 em relação à força do macaco."""
+        return 1.0 - (sum(self.p_t0) / len(self.p_t0)) / self.p_i
+
+
+def perdas_da_rpu(ev: ElevacaoRpu, rpu, mu: float = MU_ENGRAXADA, k: float = K_ENGRAXADA,
+                  acomodacao_mm: float = ACOMODACAO_MM, ep: float = EP_MPA) -> PerdasRpu:
+    """Perdas ao longo do cabo da RPU (motor do VigaCalc, `protensao.vigacalc.protensao_calculo`):
+    - atrito, P(x) = Pi·e^−(μ·Σα + k·x) (NBR 6118:2023, 9.6.3.3.2.2), Σα pela inclinação do perfil;
+    - acomodação da ancoragem: a área entre o diagrama de atrito e o espelho até o alcance w vale δ·Ep·Ap
+      (9.6.3.3.2.3);
+    - diferidas: o que falta para a perda estimada da RPU, por igual ao longo do cabo, de modo que a média em t = ∞ é o
+      Pinf adotado (HIPÓTESE D-1155: o EAGLPRO dá as diferidas em %);
+    - alongamento na ponta ativa = ∫P_atrito dx / (Ep·Ap).
+    Ancoragem «Duplamente ativa»: o maior dos dois diagramas; «Alternada»: metade dos cabos de cada lado (média)."""
+    import numpy as np
+
+    from estructo.protensao.vigacalc import protensao_calculo as pc
+    s = np.array(ev.estacoes, dtype=float)
+    z = np.array([ev.cabo.z(x * 100.0) for x in s])
+    alfa = pc._alfa_acumulado(s, z)
+    nome = _cordoalha_da_bitola(rpu.bitola)
+    ap = rpu.cordoalhas_por_cabo * vpro.CORDOALHAS[nome][0] / 1e4      # m² por cabo
+    eap = ep * 1000.0 * ap                                             # kN
+    area_enc = acomodacao_mm / 1000.0 * eap                            # kN·m
+    pi = ev.p0
+    n = ev.n_adotado
+    x = s - s[0]
+    L = float(x[-1])
+
+    def da_esquerda():
+        pa = pi * np.exp(-(mu * alfa + k * x))
+        pe, w = pc._encunhamento(x, pa, area_enc)
+        return pa, pe, w, float(np.trapezoid(pa, x)) / eap * 1000.0
+
+    def da_direita():
+        pa = pi * np.exp(-(mu * (alfa[-1] - alfa) + k * (L - x)))
+        pe, w = pc._encunhamento((L - x)[::-1], pa[::-1], area_enc)
+        return pa, pe[::-1], w, float(np.trapezoid(pa, x)) / eap * 1000.0
+
+    tipo = rpu.ancoragem
+    lados = ([da_esquerda()] if tipo in ("Ativa à esquerda", "Duplamente ativa", "Alternada") else []) + \
+            ([da_direita()] if tipo in ("Ativa à direita", "Duplamente ativa", "Alternada") else [])
+    if tipo == "Alternada":
+        pa = (lados[0][0] + lados[1][0]) / 2.0
+        pe = (lados[0][1] + lados[1][1]) / 2.0
+    else:
+        pa = np.max([l[0] for l in lados], axis=0)
+        pe = np.max([l[1] for l in lados], axis=0)
+    dif = max(0.0, float(np.mean(pe)) - ev.pinf)
+    pinf = pe - dif
+    return PerdasRpu(list(s), list(n * pa), list(n * pe), list(n * pinf), [l[3] for l in lados],
+                     [l[2] for l in lados], mu, k, acomodacao_mm, p_i=n * pi)

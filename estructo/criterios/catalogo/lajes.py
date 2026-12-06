@@ -403,6 +403,34 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: enchimentos", r"C:\TQSW\SUPORTE\FORMAS", 0.0, 0.0, "adimensional",
                       "catálogo da instalação do usuário (D-95, D-96); nunca copiado para o repositório",
                       ("escritório",), (), tipo="texto"),
+    # LP.3b (Eng. Rodrigo, 06/12/2026: «deixe esses critérios configuráveis»): modo Elevação do editor de lajes
+    # protendidas. Padrões = os do painel do EAGLPRO lidos no EST-LAJE-PROT (hipóteses D-1154 e D-1155, a conferir
+    # nos arquivos de critério do TQS)
+    *(DefinicaoCriterio(f"lajes_prot_{k}", f"Lajes protendidas: {rot}", "Lajes: protensão", pad, lo, hi, g, item,
+                        _TODOS, ("dimensionamento de lajes",))
+      for k, rot, pad, lo, hi, g, item in (
+          ("compressao_els", "limite de compressão em serviço (fração de fck)", 0.60, 0.3, 0.7, "adimensional",
+           "17.2.4.3 e 17.3.4 (hipótese D-1154; «Lim. Compr. = 0,6» do EAGLPRO)"),
+          ("mu", "coeficiente de atrito μ (1/rad)", 0.08, 0.0, 0.5, "adimensional",
+           "9.6.3.3.2.2 (D-1155; padrão do EAGLPRO, cordoalha engraxada)"),
+          ("k", "perda por metro k (1/m)", 0.0035, 0.0, 0.05, "adimensional",
+           "9.6.3.3.2.2 (D-1155; PRJ-0000.INL e Perdas-000n.LST do EAGLPRO: 0,0035, «0,004» no painel)"),
+          ("acomodacao", "acomodação da ancoragem (mm)", 10.0, 0.0, 15.0, "adimensional",
+           "9.6.3.3.2.3 (D-1155; padrão do EAGLPRO)"),
+          ("ep", "módulo de elasticidade da cordoalha Ep (MPa)", 210_000.0, 150_000.0, 220_000.0, "adimensional",
+           "8.4.4 (padrão do TQS: 2,1E7 tf/m² no PRJ-0000.INL)"),
+          ("inflexao", "inflexão do perfil sobre os apoios internos (fração do vão)", 0.10, 0.0, 0.3,
+           "adimensional", "traçado parabólico (D-1153)"),
+      )),
+    *(DefinicaoCriterio(f"lajes_prot_tracao_{k}", f"Lajes protendidas: limite de tração na combinação {rot}",
+                        "Lajes: protensão", pad, 0.0, 0.0, "adimensional", item, _TODOS,
+                        ("dimensionamento de lajes",), tipo="escolha",
+                        opcoes=("Nula", "fctk,inf", "1,5·fctk,inf", "Sem verificação"))
+      for k, rot, pad, item in (
+          ("qp", "quase permanente", "Nula", "3.2.5 e tabela 13.4 (ELS-D; hipótese D-1154, «Lim. Tração = 0»)"),
+          ("freq", "frequente", "1,5·fctk,inf", "3.2.2, 8.2.5, 17.3.1 (α = 1,5) e tabela 13.4 (ELS-F; hipótese D-1154, "
+           "«0,6 0,0 0,6 1,5» do PRJ-0000.INL do TQS)"),
+      )),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -423,6 +451,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                            "lajes_enchimento_nervura_transversal_largura",
                                            "lajes_enchimento_bloco_largura", "lajes_enchimento_bloco_comprimento",
                                            "lajes_enchimento_nervura_vigota")},
+    **{f"lajes_prot_{k}": ("Lajes",) for k in ("compressao_els", "mu", "k", "acomodacao", "ep", "inflexao",
+                                                 "tracao_qp", "tracao_freq")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",
                                "lajes_negativo_submultiplo_usina", "lajes_negativo_comprimento_minimo",

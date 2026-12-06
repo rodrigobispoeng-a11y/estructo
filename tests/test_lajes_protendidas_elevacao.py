@@ -299,8 +299,100 @@ def test_tensoes_nas_fibras_pela_resistencia_dos_materiais():
 
 
 def test_limites_de_tensao_por_finalidade():
-    """D-1154 (hipótese): QP tração nula, frequente fctk,inf; compressão 0,6·fck. fck = 25: fct,m = 0,3·25^(2/3) =
-    2,565 MPa, fctk,inf = 0,7·2,565 = 1,795 MPa; 0,6·25 = 15 MPa (o «−15,00» do eixo do EAGLPRO)."""
+    """D-1154 (hipótese, padrões do TQS): QP tração nula, frequente 1,5·fctk,inf; compressão 0,6·fck. fck = 25:
+    fct,m = 0,3·25^(2/3) = 2,565 MPa, fctk,inf = 0,7·2,565 = 1,795 MPa, 1,5·1,795 = 2,693 MPa; 0,6·25 = 15 MPa (o
+    «−15,00» do eixo do EAGLPRO). Critérios configuráveis: «fctk,inf» dá 1,795; «Sem verificação», nada."""
     assert el.limites_de_tensao("quase permanente", 25.0) == pytest.approx((15.0, 0.0))
-    assert el.limites_de_tensao("frequente", 25.0) == pytest.approx((15.0, 1.7955), abs=1e-3)
+    assert el.limites_de_tensao("frequente", 25.0) == pytest.approx((15.0, 2.6932), abs=1e-3)
+    assert el.limites_de_tensao("frequente", 25.0, 0.5, tracao_freq="fctk,inf") == pytest.approx((12.5, 1.7955),
+                                                                                             abs=1e-3)
+    assert el.limites_de_tensao("quase permanente", 25.0, tracao_qp="Sem verificação") == (None, None)
     assert el.limites_de_tensao("ELU", 25.0) == (None, None)
+
+
+@pytest.mark.parametrize("rebaixo", [0.0, 0.05])
+def test_variacao_de_altura_tensoes_e_mcab_dos_dois_lados(rebaixo):
+    """Pedido do Eng. Rodrigo (06/12/2026): conferir os esforços nas variações de altura. RPU de 8 m sobre a laje de
+    20 cm (x de 0 a 4, topo y = 0) e a de 10 cm (x de 4 a 8, topo y = −rebaixo). Referência no fundo da de 20 cm
+    (y = −0,20). Em cada lado da mudança, à mão, por metro, com a seção do próprio lado:
+    - 20 cm: A = 0,20, CG = −0,10, W = 0,2²/6; 10 cm: A = 0,10, CG = −rebaixo − 0,05, W = 0,1²/6;
+    - e = z_cabo − CG (o cabo é contínuo, o CG salta): a força P no cabo passa a ter outra excentricidade, e o momento
+      isostático da protensão salta P·ΔCG na mudança (o salto do Mcab);
+    - σinf = −P/A + (M + P·e)/W, σsup = −P/A − (M + P·e)/W (tração +), com o mesmo M nos dois lados."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import esforcos_rpu as er
+    pav = SimpleNamespace(lajes=[_laje(0, -1, 4, 1, 0.20), _laje(4, -1, 8, 1, 0.10, rebaixo=rebaixo)], rtes=[])
+    r = _rpu(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=2.0)
+    s = _estacoes(8.0)
+    m = [20.0 * (1 - ((x - 3.0) / 5.0) ** 2) if x >= 3 else 20.0 * (1 - ((x - 3.0) / 3.0) ** 2) for x in s]
+    env = er.EnvoltoriaRpu(r.id, 2.0, ["QP1"], list(s), [(x, 0.0) for x in s], [[v * 2.0] for v in m],
+                           [[v] for v in m], [[v] for v in m], [(1.0, 0.0)] * len(s))
+    ev = el.da_envoltoria(r, pav, env)
+    p = ev.p_por_metro
+    mx = 15.0
+    for x, h, cg in ((3.9, 0.20, -0.10), (4.1, 0.10, -rebaixo - 0.05)):
+        a, w = h, h * h / 6.0
+        z = ev.cabo.z(x * 100.0) / 100.0 + ev.referencia            # cota do cabo (m)
+        e = z - cg
+        assert ev.excentricidade(x) == pytest.approx(e)
+        sinf = (-p / a + (mx + p * e) / w) / 1000.0
+        ssup = (-p / a - (mx + p * e) / w) / 1000.0
+        assert ev.tensoes(x, mx) == pytest.approx((ssup, sinf))
+        # Mcab da fibra inferior: P·(W/A − e)
+        assert ev.mcab(x)[0] == pytest.approx(p * (h / 6.0 - e))
+    # o cabo cabe na parte mais fina dos dois lados (cobrimento + bainha)
+    for x in (3.9, 4.1):
+        lo, hi = el._mais_proxima(ev.estacoes, ev.limites_z, x)
+        assert lo - 1e-6 <= ev.cabo.z(x * 100.0) <= hi + 1e-6
+
+
+def test_variacao_de_altura_sobre_a_viga_toma_a_laje_mais_fina():
+    """Laje de 20 cm (x de 0 a 3,9) e de 10 cm (x de 4,1 a 8) com uma viga entre elas (sem laje no corte de 3,9 a
+    4,1): no trecho da viga vale a seção da laje mais fina (face crítica da variação de altura), dos dois lados da
+    linha do apoio; fora dele, a de cada laje."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import esforcos_rpu as er
+    pav = SimpleNamespace(lajes=[_laje(0, -1, 3.9, 1, 0.20), _laje(4.1, -1, 8, 1, 0.10)], rtes=[])
+    r = _rpu(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=2.0)
+    s = _estacoes(8.0)
+    m = [10.0] * len(s)
+    env = er.EnvoltoriaRpu(r.id, 2.0, ["QP1"], list(s), [(x, 0.0) for x in s], [[v * 2.0] for v in m],
+                           [[v] for v in m], [[v] for v in m], [(1.0, 0.0)] * len(s))
+    ev = el.da_envoltoria(r, pav, env)
+    assert ev.secao_em(3.8).altura == pytest.approx(0.20)
+    assert ev.secao_em(4.0).altura == pytest.approx(0.10)
+    assert ev.secao_em(4.2).altura == pytest.approx(0.10)
+
+
+def test_perdas_por_atrito_e_acomodacao_em_cabo_reto():
+    """Cabo reto (Σα = 0) de 8 m, ativo à esquerda, k = 0,0035/m, δ = 1 mm, Ep = 210 GPa, 1 cordoalha Ø12,7
+    (Ap = 0,99 cm², a do catálogo de cordoalhas do V-PRO, `vpro.CORDOALHAS`). À mão (9.6.3.3.2.2 e 9.6.3.3.2.3):
+    P(x) = Pi·e^(−k·x); a área entre P e o espelho até w, 2·Pi·[(1 − e^(−k·w))/k − w·e^(−k·w)], iguala
+    δ·Ep·Ap = 0,001·210e6·0,99e-4 = 20,79 kN·m (w por bissecção);
+    na ponta, P0 = 2·P(w) − Pi. Alongamento = Pi·(1 − e^(−k·L))/k / (Ep·Ap). Diferidas: a média em t = ∞ é o Pinf."""
+    import math as m_
+
+    from estructo.protensao import vpro
+    s, mm = _biapoiada(0.0)
+    r = _rpu(pontos=[(0.0, 0.0), (L, 0.0)], ancoragem="Ativa à esquerda")
+    ev = el.elevacao(r, H, s, mm, mm)
+    ev.cabo = vpro.Cabo("RPU 1", elevacao=[vpro.Ponto(0.0, 10.0, 0.0), vpro.Ponto(800.0, 10.0, 0.0)])
+    k, eap = 0.0035, 210e6 * 0.99e-4
+    pr = el.perdas_da_rpu(ev, r, mu=0.08, k=k, acomodacao_mm=1.0, ep=210_000.0)
+    pi, n = ev.p0, ev.n_adotado
+    alvo = 0.001 * eap
+
+    def area(w):
+        return 2 * pi * ((1 - m_.exp(-k * w)) / k - w * m_.exp(-k * w))
+    lo, hi = 0.0, L
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if area(mid) < alvo else (lo, mid)
+    w = (lo + hi) / 2
+    assert pr.alcances[0] == pytest.approx(w, rel=0.01)
+    assert pr.p_atrito[-1] == pytest.approx(n * pi * m_.exp(-k * L))
+    assert pr.p_t0[0] == pytest.approx(n * (2 * pi * m_.exp(-k * w) - pi), rel=1e-3)
+    assert pr.alongamentos[0] == pytest.approx(pi * (1 - m_.exp(-k * L)) / k / eap * 1000.0, rel=1e-4)
+    assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(n * ev.pinf)

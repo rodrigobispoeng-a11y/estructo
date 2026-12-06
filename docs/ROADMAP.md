@@ -2919,6 +2919,8 @@ antes/depois para o ok visual.
   7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
 - [x] IU.F13 Estabilidade global parte do pórtico carregado e transferido que o global ou o visualizador guardaram
   (sem refazer as grelhas): 38,6 → 12,5 s no edifício-modelo, relatório bit a bit igual
+- [x] IU.F14 Hash do snapshot por pedaços (tuplas de elementos guardadas) e matriz local das cascas guardada pelo
+  conteúdo: estabilidade global sem pórtico guardado 41,1 → 33,5 s, mesmo relatório bit a bit
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 

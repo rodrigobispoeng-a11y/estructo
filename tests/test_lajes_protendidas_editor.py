@@ -282,7 +282,7 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     from estructo.lajes import elevacao_rpu as el
     from estructo.lajes import esforcos_rpu as er
     assert editor.botoes["modo_elevacao"].isEnabled() and editor.botoes["detalhar_rpu"].isEnabled()
-    assert not editor.botoes["parabola"].isEnabled()
+    assert editor.botoes["parabola"].isEnabled()             # LP.3c: comandos do perfil ligados
     r = _rpu_no_meio(editor)
     editor.area.selecionada = r
     assert editor.modo_elevacao()
@@ -293,8 +293,10 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     assert [editor.combinacao.itemText(i) for i in range(editor.combinacao.count())] == nomes
     assert editor.combinacao.currentText() == "QP1"
     env = er.envoltoria_da_rpu(g, editor.pavimento, r, finalidade=None)
+    det = editor.criterios_detalhamento(editor.criterios_protensao())     # LP.3c: traçado pelos critérios
     ref = el.da_envoltoria(r, editor.pavimento, er.envoltoria_da_rpu(g, editor.pavimento, r,
-                                                                      finalidade="quase permanente"), env)
+                                                                      finalidade="quase permanente"), env,
+                           detalhamento=det, apoios=editor.apoios_do_perfil(r, det, env.s[0]))
     ev = editor.elevacao.ev
     assert (ev.n_adotado, ev.n_esforcos, [(p.tipo, p.s) for p in ev.pontos]) == (
         ref.n_adotado, ref.n_esforcos, [(p.tipo, p.s) for p in ref.pontos])
@@ -475,3 +477,50 @@ def test_modo_fissuracao_da_elevacao(editor, qtbot):
     assert any("abertura de fissuras acima" in t_ for t_ in textos) == (max(f.wk_sup + f.wk_inf) > 0.20 + 1e-9)
     assert any(l.startswith("wk lim     = 0,20 mm") for l in v.linhas_do_painel())
     v.grab()
+
+
+def test_comandos_do_perfil_gravam_na_rpu_com_desfazer(editor, monkeypatch):
+    """LP.3c: cada comando do grupo «Perfil do cabo» grava o perfil na RPU (comando de domínio): a elevação passa a
+    usar o gravado; Ctrl+Z volta; «Recalcular perfil» apaga o gravado e refaz pelos critérios. Nova RPU sai com
+    2 cordoalhas por cabo (padrão do TQS, critério lajes_prot_cordoalhas_por_cabo)."""
+    r = _rpu_no_meio(editor)
+    assert r.cordoalhas_por_cabo == 2
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    ev = editor.elevacao.ev
+    x = round(ev.comprimento / 3.0, 2)
+    monkeypatch.setattr(editor, "_pedir", lambda *_a, **_k: [x, -0.5])     # laje de 10 cm: e máx = 0,715 cm
+    editor.excentricidade_ponto()
+    assert r.perfil and any(abs(p[0] - 100.0 * x) < 1e-6 for p in r.perfil)
+    assert editor.elevacao.ev.excentricidade(x) == pytest.approx(-0.005, abs=1e-6)
+    assert any("Perfil editado" in a for a in editor.elevacao.ev.avisos)
+    editor.desfazer()
+    assert r.perfil == [] and not any(abs(p.x - 100.0 * x) < 1e-6 for p in editor.elevacao.ev.cabo.elevacao)
+    editor.refazer()
+    assert r.perfil
+    # parábola e apagar precisam de um ponto escolhido
+    editor.elevacao._ponto_ativo = None
+    editor._no_ponto("parabola")
+    assert "Clique num ponto" in editor.rodape.text()
+    editor.elevacao._ponto_ativo = 1
+    n = len(r.perfil)
+    editor._no_ponto("apagar")
+    assert len(r.perfil) == n - 1
+    editor.recalcular_perfil()
+    assert r.perfil == []
+
+
+def test_perfil_pelos_apoios_da_projecao_dos_pilares(editor):
+    """Com o critério padrão «Projeção dos pilares», a RPU no meio da laje (sem pilar na faixa) tem só as pontas e um
+    ponto baixo; com a RPU em y = 4,5 de 2 m (faixa y ∈ [3,5; 5,5] sobre P5–P8 do exemplo), os pilares internos P6 e
+    P7 viram apoios (as vigas V5 e V6 atravessadas no mesmo lugar juntam-se a eles)."""
+    editor.escolher_direcao("Principal")
+    editor.proxima.largura, editor.proxima.alinhamento = 2.0, "Central"
+    assert editor.criar_rpu_com([(-0.05, 4.5), (14.05, 4.5)])
+    r = editor.pavimento.rpus[-1]
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    tipos = [p.tipo for p in editor.elevacao.ev.pontos]
+    assert tipos.count("apoio") == 2
+    apoios = [p.s for p in editor.elevacao.ev.pontos if p.tipo == "apoio"]
+    assert apoios == pytest.approx([4.55, 9.55], abs=0.06)       # P6 em x = 4,5 e P7 em x = 9,5 (s = x + 0,05)

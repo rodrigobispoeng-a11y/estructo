@@ -22,6 +22,7 @@ import bisect
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.vigas import acao_local as al
 from estructo.vigas import cortante as ct
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
@@ -59,6 +60,9 @@ class ParametrosViga:
     n_dob: int = 2                    # barras por plano
     alpha_dob: float = 45.0           # graus (17.4.1.1.5: 45° a 90°)
     s_dob: float = 0.0                # cm entre planos; 0: o máximo de 18.3.3.3.2
+    # FR.3a (procedimento França 9074, D-1163): forças e braços do balancim, gancho e impacto (critérios
+    # `vigas_acao_local_*`); a ação vem da viga (`VigaEntrada.acao_local`)
+    acao_local: al.ParametrosAcaoLocal = al.PADRAO
 
     @property
     def d_linha(self) -> float:
@@ -248,18 +252,44 @@ def _dominios(entrada: VigaEntrada) -> list[tuple[float, float, int]]:
 RAMOS_MAX = 8
 
 
-def _estribos(cort, tor, par: ParametrosViga, indice: int, avisos: list) -> tc.Estribos:
+def _estribos(cort, tor, par: ParametrosViga, indice: int, avisos: list, local: float = 0.0,
+              phi: float | None = None) -> tc.Estribos:
     """Estribos do vão: com `par.ramos` fixo, esse número; com 0 (automático), o menor número par de ramos (2, 4, 6...)
-    cuja distância entre ramos st = (bw − 2c − φt)/(n − 1) não passa de st,max (18.3.3.2), como faz o TQS."""
+    cuja distância entre ramos st = (bw − 2c − φt)/(n − 1) não passa de st,max (18.3.3.2), como faz o TQS. `local`
+    (cm²/cm por ramo) e `phi` (mm): ação local na borda (FR.3a)."""
+    phi = par.phi_estribo if phi is None else phi
     if par.ramos:
-        return tc.estribos(cort, tor, par.phi_estribo, par.ramos, par.cobrimento * CM)
+        return tc.estribos(cort, tor, phi, par.ramos, par.cobrimento * CM, local)
     for n in range(2, RAMOS_MAX + 1, 2):
-        est = tc.estribos(cort, tor, par.phi_estribo, n, par.cobrimento * CM)
+        est = tc.estribos(cort, tor, phi, n, par.cobrimento * CM, local)
         if est.st <= est.st_max + 1e-9:
             return est
     avisos.append(f"Vão {indice}: nem {RAMOS_MAX} ramos respeitam a distância máxima entre ramos st,max = "
                   f"{est.st_max:.1f} cm (18.3.3.2); ficam {RAMOS_MAX} ramos.".replace(".", ","))
     return est
+
+
+BITOLAS_ESTRIBO_LOCAL = (5.0, 6.3, 8.0, 10.0, 12.5)      # mm
+
+
+def estribos_com_acao_local(cort, tor, par: ParametrosViga, indice: int, avisos: list, tipo: str, inversao: float,
+                            bw: float) -> tuple[tc.Estribos, al.ResultadoAcaoLocal]:
+    """FR.3a (procedimento França 9074, D-1163): estribos com a armadura da ação local num ramo. A bitola começa na
+    dos critérios e sobe (até bw/10, 18.3.3.2) enquanto o espaçamento fica abaixo do mínimo `s_minimo_estribo`; o
+    d da faixa usa a bitola adotada (eixo do ramo a c + φt/2 da face)."""
+    pa = par.acao_local
+    cands = [p for p in BITOLAS_ESTRIBO_LOCAL if par.phi_estribo - 1e-9 <= p <= bw * CM + 1e-9] or [par.phi_estribo]
+    for phi in cands:
+        r = al.calcular(tipo, bw, par.cobrimento, phi, par.fck, par.fywk, inversao, viga=True, par=pa, crit=par.crit)
+        est = _estribos(cort, tor, par, indice, [], r.por_cm, phi)
+        if est.s >= pa.s_minimo_estribo * CM - 1e-9:
+            break
+    else:
+        avisos.append(f"Vão {indice}: {tipo.lower()}: nem Ø{_virg(cands[-1])} deixa o espaçamento dos estribos em "
+                      f"{_virg(pa.s_minimo_estribo * CM)} cm ou mais (D-1163).")
+    est = _estribos(cort, tor, par, indice, avisos, r.por_cm, phi)
+    avisos += [f"Vão {indice}: {a}" for a in r.avisos]
+    return est, r
 
 
 def envoltoria_decalada(env: Envoltoria, entrada: VigaEntrada, a_l: dict[int, float]) -> EnvoltoriaDecalada:
@@ -317,6 +347,8 @@ class TrechoCortante:
     # mudança de seção no meio do vão (exemplo V40 do escritório, 18/11/2026): ((s0, s1, bw, h, estribos), ...) de
     # cada trecho, dimensionado com a seção dele e a cortante do vão; vazio = os estribos do vão valem no vão todo
     subtrechos: tuple = ()
+    # FR.3a (D-1163): balancim, gancho ou impacto na borda; a área por ramo entra nos estribos (`tc.estribos(local=)`)
+    acao_local: al.ResultadoAcaoLocal | None = None
 
 
 @dataclass(frozen=True)
@@ -536,7 +568,12 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         if par.dobradas:
             dob, cort_est, planos, av = _dobradas(v, cort, env, par)
             avisos += [f"Vão {v.indice}: {a}" for a in av]
-        est = _estribos(cort_est, tor, par, v.indice, avisos)
+        tipo_local, inversao = entrada.acao_local or (al.NENHUMA, 0.0)
+        local = None
+        if tipo_local != al.NENHUMA:
+            est, local = estribos_com_acao_local(cort_est, tor, par, v.indice, avisos, tipo_local, inversao, bw)
+        else:
+            est = _estribos(cort_est, tor, par, v.indice, avisos)
         a_l[v.indice] = cort.a_l / CM
         subs = []
         trechos = entrada.subtrechos(v)
@@ -550,8 +587,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 if tsd > TOL:
                     ts = tc.dimensionar(bs * CM, hs * CM, conc, tsd * CM, cs.theta, par.c1 * CM, cortante=cs,
                                         fywk=par.fywk, crit=crit)
-                subs.append((s0, s1, bs, hs, _estribos(cs, ts, par, v.indice, avisos)))
-        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs)))
+                es = (estribos_com_acao_local(cs, ts, par, v.indice, [], tipo_local, inversao, bs)[0] if local
+                      else _estribos(cs, ts, par, v.indice, avisos))
+                subs.append((s0, s1, bs, hs, es))
+        cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs),
+                                     local))
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
 
     dec = envoltoria_decalada(env, entrada, a_l)

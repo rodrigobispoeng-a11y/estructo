@@ -202,16 +202,23 @@ class Estribos:
 
 
 def estribos(cort: ResultadoCortante, tor: ResultadoTorcao | None, phi: float, ramos: int,
-             c: float) -> Estribos:
+             c: float, local: float = 0.0) -> Estribos:
     """Estribos que somam as armaduras calculadas separadamente (17.7.2.3): a da cortante, já
     com a mínima e repartida nos n ramos, e a da torção, só nos ramos externos (como na
-    bibliografia, a favor da segurança). Espaçamentos de 18.3.3.2."""
+    bibliografia, a favor da segurança). Espaçamentos de 18.3.3.2.
+
+    FR.3a (procedimento França 9074, D-1163): `local` (cm²/cm) é a armadura de UM ramo para a ação local na borda
+    (balancim, gancho, impacto; `vigas.acao_local`); soma-se à da cortante calculada SEM a mínima e à da torção, e o
+    ramo nunca fica com menos que a cortante com a mínima mais a torção."""
     if ramos < 2:
         raise ErroEntrada("O estribo tem pelo menos 2 ramos.")
     if phi < 5.0:
         raise ErroEntrada("O estribo tem diâmetro mínimo de 5 mm (18.3.3.2).")
     a1 = pm.area_barra(phi)
-    por_ramo = cort.asw / ramos + (tor.a90 if tor else 0.0)
+    a90 = tor.a90 if tor else 0.0
+    por_ramo = cort.asw / ramos + a90
+    if local > 0.0:
+        por_ramo = max(por_ramo, cort.asw_calc / ramos + a90 + local)
     total_min = cort.asw_min
     if tor is not None:
         total_min = max(total_min, tor.rho_min * cort.bw)

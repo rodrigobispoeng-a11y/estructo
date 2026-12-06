@@ -37,8 +37,10 @@ from estructo_ui.ferramenta_isolada import (
     aplicar_estilo,
     botao_principal,
     campo_numero,
+    cartao,
     secao_formulario,
 )
+from estructo_ui.janelas.croqui_calculadora import CroquiEscada
 
 _numero = campo_numero
 
@@ -115,6 +117,9 @@ class CalculadoraEscada(QWidget):
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
+        # AB.3 (06/12/2026): perfil do lance no alto, vivo com os campos; a armadura aparece depois do Calcular
+        self.croqui = CroquiEscada()
+        col.addWidget(cartao(self.croqui, "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)
@@ -177,7 +182,14 @@ class CalculadoraEscada(QWidget):
         self.calcular()
         aplicar_estilo(self)
 
+    def _atualizar_croqui(self, principal: str = "") -> None:
+        try:
+            self.croqui.definir(self.dados(), principal)
+        except (ValueError, TypeError):
+            self.croqui.definir(None)
+
     def _entrada_mudou(self, *_args) -> None:
+        self._atualizar_croqui()
         if self.estado.estado == ATUALIZADO:
             self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
 
@@ -257,6 +269,7 @@ class CalculadoraEscada(QWidget):
                     item.setToolTip(self._dica_negativo(list(r.negativos.values())[i - 2]))
                 self.tabela.setItem(i, j, item)
         self.tabela.resizeRowsToContents()
+        self._atualizar_croqui(f"{arm(r.principal)}")
         self.avisos.clear()
         for a in r.avisos:
             self.avisos.addItem(a)

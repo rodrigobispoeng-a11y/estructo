@@ -524,3 +524,79 @@ def test_perfil_pelos_apoios_da_projecao_dos_pilares(editor):
     assert tipos.count("apoio") == 2
     apoios = [p.s for p in editor.elevacao.ev.pontos if p.tipo == "apoio"]
     assert apoios == pytest.approx([4.55, 9.55], abs=0.06)       # P6 em x = 4,5 e P7 em x = 9,5 (s = x + 0,05)
+
+
+def test_detalhar_todas_pela_janela_com_relatorio_e_desfazer(editor, qtbot):
+    """LP.3c2: Planta › Detalhar todas abre a janela com as 3 opções do TQS (padrão «Apenas as alteradas») e grava o
+    detalhamento em todas as RPUs num comando só (um Ctrl+Z desfaz); o relatório geral cita cada RPU."""
+    from estructo.lajes import detalhar_rpus as dt
+    from estructo_ui.janelas.lajes_protendidas_dialogos import DialogoDetalharTodas, DialogoRelatorio
+    assert editor.botoes["detalhar_todas"].isEnabled()
+    r1 = _rpu_no_meio(editor)
+    r2 = _rpu_no_meio(editor, "Secundária")
+    d = DialogoDetalharTodas(editor)
+    assert d.opcao() == dt.PADRAO and "alteradas" in d.explicacao.text()
+    d.grupo.button(2).setChecked(True)
+    assert "hiperestático" in d.explicacao.text()
+    res = editor.executar_detalhar_todas(1, mostrar=False)
+    assert [r.situacao for r in res.rpus] == ["inicializada", "inicializada"]
+    assert r1.detalhe["n"] >= 1 and r2.detalhe["n"] >= 1
+    assert "RPU 1" in editor.texto_relatorio and "RPU 2" in editor.texto_relatorio
+    rel = DialogoRelatorio(editor.texto_relatorio, editor)
+    import tempfile, pathlib
+    caminho = rel.salvar(pathlib.Path(tempfile.mkdtemp()) / "DETTOD.TXT")
+    assert caminho.read_text(encoding="utf-8") == editor.texto_relatorio
+    editor.desfazer()
+    assert r1.detalhe == {} and r2.detalhe == {}
+
+
+def test_catalogar_e_importar_perfil_na_elevacao(editor):
+    """LP.3c2: Catalogar grava o perfil da RPU no catálogo do edifício; Importar aplica (espelhado) na RPU detalhada;
+    remover sai do catálogo com desfazer."""
+    from estructo_ui.janelas.lajes_protendidas_dialogos import DialogoCatalogo
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    assert editor.catalogar()
+    cat = editor.edificio.perfis_cabos
+    assert len(cat) == 1 and cat[0].nome.endswith("_RPU 1") and cat[0].comprimento > 0
+    assert editor.catalogar() and editor.edificio.perfis_cabos[1].nome.endswith("(2)")
+    d = DialogoCatalogo(editor.edificio.perfis_cabos, editor, remover=editor._remover_do_catalogo)
+    assert d.escolhido() is cat[0] and d.tabela.rowCount() == 2
+    d.vista.grab()
+    d.tabela.selectRow(1)
+    d.remover()
+    assert len(editor.edificio.perfis_cabos) == 1
+    editor.desfazer()
+    assert len(editor.edificio.perfis_cabos) == 2
+    assert editor.aplicar_do_catalogo(cat[0], espelhar=True, transladar=0.2)
+    assert r.perfil and "importado" in editor.rodape.text()
+
+
+def test_editar_diagramas_e_altura_da_laje(editor, monkeypatch):
+    """LP.3c2: Alterar ponto do diagrama (combinação mostrada) grava a edição na RPU e o momento da estação passa a
+    ser o dado; Restaurar volta; Altura da laje troca a seção no trecho; h = 0 volta à das lajes."""
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    ev = editor.elevacao.ev
+    x = round(ev.comprimento / 2.0, 2)
+    monkeypatch.setattr(editor, "_pedir", lambda *_a, **_k: [x, 0.123])
+    from estructo import unidades as un
+    assert editor.editar_diagrama("alterar")
+    assert len(r.edicoes_diagrama) == 1 and r.edicoes_diagrama[0]["combinacao"] == editor.combinacao.currentText()
+    env = editor.elevacao.env
+    i = min(range(len(env.s)), key=lambda j: abs(env.s[j] - env.s[0] - x))
+    um = editor.elevacao._um()
+    assert editor.elevacao.momentos()[i] == pytest.approx(un.para_interna(0.123, "momento", um))
+    assert any("Diagramas editados" in a for a in editor.elevacao.ev.avisos)
+    assert editor.editar_diagrama("reducao") and len(r.edicoes_diagrama) == 2
+    editor.restaurar_diagramas()
+    assert r.edicoes_diagrama == []
+    monkeypatch.setattr(editor, "_pedir", lambda *_a, **_k: [0.0, ev.comprimento, 25.0])
+    editor.altura_laje()
+    assert r.alturas == [(0.0, round(ev.comprimento, 4), 0.25)]
+    assert all(sc.altura == pytest.approx(0.25) for sc in editor.elevacao.ev.secoes)
+    monkeypatch.setattr(editor, "_pedir", lambda *_a, **_k: [0.0, ev.comprimento, 0.0])
+    editor.altura_laje()
+    assert r.alturas == []

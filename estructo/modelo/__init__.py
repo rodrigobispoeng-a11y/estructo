@@ -316,6 +316,8 @@ class Edificio:
     grupos_titulos: list[GrupoTitulosPlanta] = field(default_factory=list)
     # G.17c (05/12/2026): registro da cotagem automática por planta (as cotas automáticas apagadas pelo usuário)
     cotagens: list[CotagemPlanta] = field(default_factory=list)
+    # LP.3c2 (06/12/2026): catálogo de perfis de cabo das lajes protendidas (PerfilCatalogado), como o PERFIS.DAT do TQS
+    perfis_cabos: list[Any] = field(default_factory=list)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -712,6 +714,7 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
+            ids.extend(x.id for x in e.perfis_cabos if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,

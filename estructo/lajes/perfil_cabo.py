@@ -453,3 +453,44 @@ def copiar_perfil(ev_origem, ev_destino) -> list[vpro.Ponto]:
 def para_gravar(pts: list[vpro.Ponto]) -> list[tuple[float, float, float]]:
     """O perfil como a RPU guarda (x cm, z cm, θ graus), arredondado a 0,01 mm."""
     return [(round(p.x, 3), round(p.z, 4), round(p.theta, 5)) for p in pts]
+
+
+# --- catálogo de perfis (LP.3c2) ---------------------------------------------------------------------
+# «Catalogar» e «Importar» do grupo «Catálogo de perfil» do EAGLPRO (o LPERFIS do TQS grava em <edifício>\PERFIS.DAT;
+# no Estructo, `Edificio.perfis_cabos`). O perfil vai para o catálogo como EXCENTRICIDADE (cm, do CG local), para
+# servir a RPU de outra espessura; na importação, as abscissas vão na proporção do comprimento (como «Copiar
+# perfil»), com as opções da janela do TQS: «Espelhar perfil» e «Transladar perfil» (cm, + para cima).
+def para_catalogo(ev) -> list[tuple[float, float, float]]:
+    """(x cm, e cm, θ graus) de cada ponto do cabo da elevação."""
+    return [(round(p.x, 3), round(100.0 * _e_de_z(ev, p.x, p.z), 4), round(p.theta, 5)) for p in ev.cabo.elevacao]
+
+
+def do_catalogo(ev_destino, pontos: list[tuple[float, float, float]], comprimento_origem_cm: float,
+                espelhar_perfil: bool = False, transladar_cm: float = 0.0) -> list[vpro.Ponto]:
+    """Pontos do cabo da RPU de destino a partir de um perfil do catálogo: x′ = x·f, f = L destino/L origem, e
+    tg θ′ = tg θ/f (a mesma curva esticada na horizontal: dz/dx cai na razão f); espelhado, x′ = L − x′ e θ′ = −θ′;
+    a excentricidade somada à translação e posta dentro dos limites do cabo da RPU de destino."""
+    L = 100.0 * ev_destino.comprimento
+    f = L / float(comprimento_origem_cm)
+    saida = []
+    for x, e, th in pontos:
+        xn = float(x) * f
+        tn = math.degrees(math.atan(math.tan(math.radians(float(th))) / f))
+        if espelhar_perfil:
+            xn, tn = L - xn, -tn
+        en = (float(e) + float(transladar_cm)) / 100.0
+        saida.append(vpro.Ponto(round(xn, 6), _z_de_e(ev_destino, xn, en), tn))
+    return sorted(saida, key=lambda p: p.x)
+
+
+def alturas_do_catalogo(alturas, comprimento_origem_m: float, comprimento_destino_m: float,
+                        espelhar_perfil: bool = False) -> list[tuple[float, float, float]]:
+    """«Copiar seção»: as faixas de altura da RPU de origem na mesma proporção do comprimento (espelhadas junto)."""
+    f = comprimento_destino_m / comprimento_origem_m
+    saida = []
+    for a, b, h in alturas:
+        a, b = float(a) * f, float(b) * f
+        if espelhar_perfil:
+            a, b = comprimento_destino_m - b, comprimento_destino_m - a
+        saida.append((round(a, 4), round(b, 4), float(h)))
+    return sorted(saida)

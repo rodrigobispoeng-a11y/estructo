@@ -221,6 +221,11 @@ def _poligonal(contrato, dados: dict, base):
         segs = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:] + pts[:1])]
         phi = float(f["phi"])
         comp = ar._meio_para_cima(sum(segs) + 40 * phi / 10.0)        # anel fechado: perímetro + ℓ0 = 40ø (D-528)
+        # D-528 (Eng. Rodrigo, 06/12/2026, «C da tabela do TQS»): com a tabela de ferros do TQS, o C da cinta é o dela
+        # (Rangel B11/B18 ø5: 537; 522,2 + 40ø daria 542); o perímetro + 40ø fica para o bloco sem tabela
+        linha = next((t for t in dados.get("tabela") or () if len(t) >= 5 and int(t[1]) == int(f["n"])), None)
+        if linha is not None and int(linha[4]) > 0:
+            comp = int(linha[4])
         pecas.append(ar.Peca("cinta", phi, _qtd(f), _esp(f), tuple(ar._mais_proximo(v) for v in segs),
                              marca=int(f["n"]), comprimento=comp))
     pecas.sort(key=lambda p: p.marca)

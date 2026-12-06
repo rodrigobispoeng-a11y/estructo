@@ -201,3 +201,12 @@ def test_bloco_de_1_estaca_estribo_horizontal_e_verticais_do_tqs():
         1: ("estribo horizontal", 3, 8.0, 20, 274), 2: ("estribo vertical x", 3, 10.0, 25, 229),
         3: ("estribo vertical y", 3, 10.0, 25, 233)}
     assert not any("não importado" in a for a in avisos)
+
+
+def test_cinta_com_o_c_da_tabela_do_tqs():
+    """D-528 (Eng. Rodrigo, 06/12/2026, «C da tabela do TQS»; Rangel B11/B18: tabela 537, perímetro + 40ø = 542): com a
+    linha da tabela de ferros do TQS da posição da cinta, o C é o dela; sem tabela, o perímetro + 40ø (456, acima)."""
+    c = _contrato(3)
+    dados = dict(DADOS_3, tabela=[["50A", 3, 10.0, 3, 450, 1350]])
+    arm, _ = tb.armacao_importada(c, dados, base=_base(c))
+    assert next(p for p in arm.pecas if p.familia == "cinta").comprimento_cm == 450

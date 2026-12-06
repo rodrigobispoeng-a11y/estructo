@@ -1407,7 +1407,10 @@ class _Viga:
                 with d.no_conjunto(f"N{self.arm.marca(e)}"):            # o estribo na seção (varredura 24/11)
                     d.poli(N_NA_SECAO, _retangulo_arredondado(x0 + sec(c), ey0, x1 - sec(c), ey1, rc))
                 direita = max(direita, self._forma_furo(e, x_formas, ey0))
-            yp = ey0 + r if papel == "sup" else ey1 - r
+            if e is not None:                                           # no canto do estribo do banzo
+                yp = ey0 + r if papel == "sup" else ey1 - r
+            else:                                                       # banzo sem estribo (TQS): junto ao furo,
+                yp = hy1 + r if papel == "sup" else hy0 - r             # como no Det. (o reforço contorna o furo)
             if p is None:                                               # o furo do TQS sem barras (T.10e2)
                 continue
             with d.no_conjunto(f"N{self.arm.marca(p)}"):                # as barras cortadas e a chamada delas

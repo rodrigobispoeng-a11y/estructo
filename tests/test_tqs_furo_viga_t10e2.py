@@ -33,6 +33,7 @@ R = 10.0 / math.sqrt(2)
 
 def _desenho(com_caixa=False):
     ferros = [_ferro(1, 0, 2, 1, 10.0, reto=514.0, linhas=((-7.0, 5.0),)),
+              _ferro(2, 0, 2, 1, 8.0, reto=514.0, baixo=True, linhas=((-7.0, 60.0),)),  # a de cima (negativa)
               _ferro(3, 2, 34, 1, 5.0, secao=(20.0, 50.0), faixas=((10.0, 490.0, 60.0, 15.0),)),
               _ferro(6, 0, 2, 1, 8.0, reto=84.0, linhas=((1082.0, 593.6),)),
               _ferro(7, 0, 2, 1, 8.0, reto=84.0, linhas=((1082.0, 542.4),)),
@@ -56,7 +57,7 @@ def test_furo_da_elevacao_e_pecas_do_detalhe():
     assert f1["nome"] == "F1" and f1["circular"]
     assert (f1["x"], f1["largura"], f1["topo"], f1["faixa"]) == (pytest.approx(200.0), pytest.approx(20.0),
                                                                 pytest.approx(25.0), 15.0)
-    assert {f["n"]: f.get("furo") for f in dados["ferros"]} == {1: None, 3: None, 6: "F1", 7: "F1", 8: "F1",
+    assert {f["n"]: f.get("furo") for f in dados["ferros"]} == {1: None, 2: None, 3: None, 6: "F1", 7: "F1", 8: "F1",
                                                                9: "F1"}
 
 

@@ -2473,8 +2473,8 @@ implementado no Estructo.
   espelhar, espaçamento entre pontos, inserir/apagar ponto, copiar perfil, recalcular) gravada na RPU com desfazer, e
   traçado pelos critérios de Detalhamento do TQS (apoios pela projeção dos pilares, retos de ancoragem, %A/%B/%C,
   inflexão no momento nulo, curvatura mínima, M(+)) [tela] (`lajes/perfil_cabo.py`, D-1157)
-- [ ] LP.3c2 Detalhar todas (3 opções e relatório), catálogo de perfis, editar diagramas (alterar/escalar ponto,
-  redução de negativos) e altura da laje na RPU [tela]
+- [x] LP.3c2 Detalhar todas (3 opções e relatório), catálogo de perfis, editar diagramas (alterar/escalar ponto,
+  redução de negativos) e altura da laje na RPU [tela] (`lajes/detalhar_rpus.py`, `lajes/diagramas_rpu.py`, D-1158)
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
@@ -3122,8 +3122,12 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
   - [x] FR.4a grelha: engastamento pelo desnível entre as lajes da viga (padrão contínuo como o TQS; opção França:
     ≤ 20 cm articulado, acima δ = 0,70 por mola de Monforton e Wu), critérios `grelha_desnivel_*` (D-1164)
-  - [ ] FR.4b conferência: taxa da armadura no trecho rebaixado (≤ 1,0 % OK; até 1,2 % consultar; acima rever)
+  - [x] FR.4b conferência: taxa da armadura no trecho rebaixado (≤ 1,0 % OK; até 1,2 % consultar; acima rever) (#1013)
   - [ ] FR.4c detalhe: negativo de cada lado ≥ ℓx/4 ancorado na viga e estribo da viga de desnível somando As
+    - [x] FR.4c1 laje: sobre a viga de desnível o negativo de continuidade vira duas barras, cada uma ≥ ℓx/4 na sua
+      laje e ancorada na viga (dobra ≥ 15 cm e ≥ ℓb,nec − trecho horizontal na viga); critérios
+      `lajes_desnivel_negativo_*` (D-1166)
+    - [ ] FR.4c2 viga: estribo da viga de desnível somando o As da laje a um ramo (As(bw) + Asw,ramo + AsT)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)

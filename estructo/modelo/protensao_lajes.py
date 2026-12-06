@@ -60,6 +60,14 @@ class RegiaoProtensaoUniforme:
     hiperestatico_calculado: bool = False
     # LP.3c: perfil do cabo editado no modo Elevação, (x cm, z cm do fundo mais baixo, θ graus); vazio = pelos critérios
     perfil: list[tuple[float, float, float]] = field(default_factory=list)
+    # LP.3c2: «Altura da laje na RPU» por faixa, (s0 m, s1 m, h m) a partir do início da linha (vazio = a das lajes)
+    alturas: list[tuple[float, float, float]] = field(default_factory=list)
+    # LP.3c2: «Editar diagramas» (alterar ponto, escalar ponto, redução de momentos negativos), na ordem em que foram
+    # feitas: {"tipo", "s", "valor", "combinacao"} (ver `estructo.lajes.diagramas_rpu`)
+    edicoes_diagrama: list[dict] = field(default_factory=list)
+    # LP.3c2: estado do «Detalhar todas» (`estructo.lajes.detalhar_rpus`): assinatura dos dados, critérios do projeto da
+    # RPU, número de cabos e perfil preservados; vazio = RPU ainda não detalhada
+    detalhe: dict = field(default_factory=dict)
     descricao: str = ""
     revisao: int = 0
 
@@ -242,9 +250,32 @@ def construir_rpu(dados: dict[str, Any], construir) -> RegiaoProtensaoUniforme:
     bruto = dict(dados) if isinstance(dados, dict) else dados
     if isinstance(bruto, dict) and "pontos" in bruto:
         bruto["pontos"] = _tuplas(bruto["pontos"])
-    if isinstance(bruto, dict) and "perfil" in bruto:
-        bruto["perfil"] = _tuplas(bruto["perfil"])
+    for nome in ("perfil", "alturas"):
+        if isinstance(bruto, dict) and nome in bruto:
+            bruto[nome] = _tuplas(bruto[nome])
     return construir(RegiaoProtensaoUniforme, bruto, "rpu")
+
+
+@dataclass
+class PerfilCatalogado:
+    """Perfil do «Catálogo de perfis» do edifício (LP.3c2; o PERFIS.DAT do TQS, um por edifício): os pontos do cabo
+    como excentricidade (x cm, e cm do CG local, + acima; θ graus), o comprimento da RPU de origem (cm) e as alturas
+    da laje por faixa dela (s0, s1, h em m) para a opção «Copiar seção»."""
+    nome: str = "Perfil 1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float, float]] = field(default_factory=list)
+    comprimento: float = 0.0
+    alturas: list[tuple[float, float, float]] = field(default_factory=list)
+    descricao: str = ""
+    revisao: int = 0
+
+
+def construir_perfil(dados: dict[str, Any], construir) -> PerfilCatalogado:
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    for nome in ("pontos", "alturas"):
+        if isinstance(bruto, dict) and nome in bruto:
+            bruto[nome] = _tuplas(bruto[nome])
+    return construir(PerfilCatalogado, bruto, "perfil")
 
 
 def construir_rte(dados: dict[str, Any], construir) -> RegiaoTransferenciaEsforcos:

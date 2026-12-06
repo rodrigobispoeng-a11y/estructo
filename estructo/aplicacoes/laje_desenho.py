@@ -1286,6 +1286,12 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
     elif pos.face == dm.SUPERIOR:
         dentro_b = math.dist((xb, yb), (cx, cy)) < math.dist((xa, ya), (cx, cy))
         frac = 0.85 if dentro_b else 0.15
+        # FR.3b2 (06/12/2026): o negativo de borda que passa do meio da laje (balancim/gancho, reto ≥ 1,40 m) levaria a
+        # faixa e a largura «(L)» a 0,85, sobre a chamada das barras da outra direção, que ficam no meio: a faixa fica
+        # mais perto da viga (0,3 do trecho reto)
+        g0, g1 = painel.faces(d)
+        if pos.papel == dm.NEGATIVA_BORDA and math.dist((xa, ya), (xb, yb)) > 0.5 * (g1 - g0):
+            frac = 0.7 if not dentro_b else 0.3
     else:
         frac = 0.75 if pos.direcao == painel.direcao_secundaria else 0.25      # também em duas direções
         if not painel.uma_direcao:

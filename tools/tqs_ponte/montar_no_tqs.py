@@ -394,6 +394,12 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                         tuple(tuple(q_) for q_ in a["contorno"])))
         # PB.5: furo horizontal em viga (CreateBeamOpening pelo centro em planta no eixo, referência no topo)
         for fv in p.get("furos_viga", ()):
+            outras = [v["nome"] for v in p["vigas"] if v["nome"] != fv["viga"] and any(
+                _dist_segmento(fv["centro"], a, b) <= v["b"] / 2 for a, b in zip(v["pontos"], v["pontos"][1:]))]
+            if outras:
+                # rodada PB.5: o TQS não criou o furo no cruzamento da V5 com a V9, sem erro nenhum
+                avisos.append(f"{p['nome']}, furo {fv['nome']} da {fv['viga']}: no cruzamento com {', '.join(outras)}; "
+                              "o TQS não cria furo ali (rodada PB.5): mude a posição ou lance à mão")
             ops.append(("furo_viga", p["nome"], fv["viga"], fv["nome"], tuple(fv["centro"]),
                         fv["largura"], fv["altura"], fv["topo"], 1 if fv.get("formato") == "Circular" else 0))
         for c in p.get("cargas", ()):
@@ -897,6 +903,12 @@ class Montador:
         col.ColumnGetSection(k - 1).sectionLastFloor = fins[k - 1]
         s.sectionLastFloor = ate
         self._geometria(s.columnGeometry, s.sectionPolig if sec == "P" else None, sec, b, h, ang, rel)
+        # rodada PB.5 (06/12/2026): a seção criada por ColumnCreateSection vem com inserção pelo canto
+        # (columnInsertion.insertionType 1, insertionCorner 1) e o TQS lia insertionX/Y como canto: o P8 inclinado
+        # andou meia seção e o FXEXTME parou na Cobertura. Pelo centro, como a seção 0
+        ins = getattr(s, "columnInsertion", None)
+        if ins is not None:
+            ins.insertionType = 0
         s.insertionX, s.insertionY = centro
         col.ColumnSectionUpdateGeometry(s)
         ultimas = []
@@ -964,7 +976,13 @@ class Montador:
         dados.width, dados.height, dados.recess = largura, altura, topo
         dados.format = formato
         dados.reference = M.BEAMOPENINGREFERENCE_TOPO
+        antes = f.iterator.GetNumObjects(M.TYPE_FUROVIG)
         f.create.CreateBeamOpening(viga, centro[0], centro[1])
+        if f.iterator.GetNumObjects(M.TYPE_FUROVIG) == antes:
+            # rodada PB.5: o furo no nó de cruzamento de duas vigas não foi criado, sem erro nenhum
+            self.log(f"{pl}: AVISO furo {nome} na viga {titulo} NÃO foi criado pelo TQS (cruzamento de vigas?); "
+                     "lance à mão")
+            return
         self.log(f"{pl}: furo {nome} na viga {titulo}")
 
     COMPONENTES = {"FX": "TPLOAD_FORCFX", "FY": "TPLOAD_FORCFY", "FZ": "TPLOAD_FORCFZ", "MX": "TPLOAD_FORCMX",
@@ -1208,7 +1226,7 @@ def erro_do_processamento(pasta_tqs, desde: float):
     return arq.read_bytes().decode("cp1252", errors="replace").strip()
 
 
-def gravar_volta(B, nome: str) -> None:
+def gravar_volta(B, nome: str, M=None, pasta_tqs: str | None = None) -> None:
     """PB.3: lê de volta pela API os critérios do edifício montado (`ler_do_tqs.py`) e grava o volta.json onde a
     importação do Estructo procura; a conferência «ida e volta» (PB.8) compara os dois lados. Falha só avisa."""
     try:
@@ -1220,6 +1238,12 @@ def gravar_volta(B, nome: str) -> None:
         if ed.file.Open(nome) != 0:
             raise RuntimeError(f"o TQS não abriu {nome}")
         dados = ler_do_tqs.ler(ed, B)
+        if M is not None and pasta_tqs:
+            try:                                    # PB.5b: furos de viga, que o LDF não traz
+                dados["furos_viga"] = ler_do_tqs.ler_furos_viga(M, pasta_tqs, [p["nome"] for p in dados["plantas"]])
+                print(f"{len(dados['furos_viga'])} furo(s) de viga lido(s) do modelo")
+            except Exception as erro:               # noqa: BLE001 — sem os furos, a volta deixa os do Estructo
+                print(f"aviso: não li os furos de viga do modelo ({erro})")
         dados["edificio"] = nome
         from datetime import datetime
         dados["lido_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -1306,7 +1330,7 @@ def main(argv=None) -> int:
         erro = (processar(TQSExec, nome, pasta_tqs, vigas_grelha=True) if args.vigas_grelha
                 else processar(TQSExec, nome, pasta_tqs))
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
-    gravar_volta(TQSBuild, nome)
+    gravar_volta(TQSBuild, nome, TQSModel, pasta_tqs)
     if erro:
         print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"
               "Abra o edifício no TQS, corrija ou processe pelo gerenciador e depois use «TQS › Trazer do TQS».")

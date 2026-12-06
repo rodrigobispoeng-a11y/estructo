@@ -206,6 +206,16 @@ def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
                 esq = 0.0 if pontas[0] <= d.x[0] + eps else d.valor("v", pontas[0], "esq")
                 vals.append((dir_ - esq) / gama_f)
                 continue
+            i = bisect.bisect_left(d.x, cc - eps)
+            if 0 < i < len(d.x) and d.x[i] > cc + eps:
+                # VI.10b: sem estação no eixo nem pontas dentro do apoio (barra do pórtico que começa dentro do pilar
+                # e tem a 1ª estação além da face): o salto é entre as estações vizinhas ao eixo; a ponta da viga tem
+                # do lado de fora cortante zero. Antes o cortante interpolado no eixo dava R = 0.
+                lo, hi = d.x[i - 1], d.x[i]
+                dir_ = 0.0 if hi >= d.x[-1] - eps else d.valor("v", hi, "esq")
+                esq = 0.0 if lo <= d.x[0] + eps else d.valor("v", lo, "dir")
+                vals.append((dir_ - esq) / gama_f)
+                continue
             dir_ = d.valor("v", cc + eps, "dir") if cc + eps <= d.x[-1] else 0.0
             esq = d.valor("v", cc - eps, "esq") if cc - eps >= d.x[0] else 0.0
             vals.append((dir_ - esq) / gama_f)

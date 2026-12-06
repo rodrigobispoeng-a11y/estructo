@@ -28,34 +28,48 @@ from pathlib import Path
 PECAS = ("P15", "CE1", "V901")
 
 
-def mexer(e) -> None:
+# Variantes (rodada EST-PB7B de 06/12/2026: o FXEXTME parou no Piso 2 com e sem as cargas da cortina), cada uma num
+# edifício próprio (`preparar DEST --variante X` grava DEST/pb7bX; montar com `--nome EST-PB7BX`):
+# - P: CE1 com as cargas, P15 SEM «Simula cortina» (isola o pilar);
+# - Q: só o P15 «Simula cortina» e solo, sem a CE1 (a V2 fica);
+# - C: só a CE1 sem as cargas (viga de coroamento no Piso 2), P15 sem marca.
+VARIANTES = {"": ("CE1", "P15", "cargas"), "P": ("CE1", "cargas"), "Q": ("P15",), "C": ("CE1",)}
+
+
+def mexer(e, pecas=VARIANTES[""]) -> None:
     from estructo.modelo import cortinas as co
+    e.caa = "II"
+    e.nome = "PB7B"
+    if "P15" in pecas:
+        p15 = next(p for p in e.pilares if p.nome == "P15")
+        p15.simula_cortina, p15.ambiente = True, "Solo"
+    if "CE1" not in pecas:
+        return
     p2 = next(p for p in e.pavimentos if p.nome == "Piso 2")
     p2.vigas = [v for v in p2.vigas if v.nome != "V2"]
     p2.cortinas.append(co.CortinaEstacas(nome="CE1", pontos=[(0.0, 10.0), (20.0, 10.0)], lado_contido="Esquerdo",
                                          largura_viga=0.80, altura_viga=0.75, altura_escavacao=6.0, integrado=True))
-    p15 = next(p for p in e.pilares if p.nome == "P15")
-    p15.simula_cortina, p15.ambiente = True, "Solo"
     # a cortina do Estructo não passa na CAA III do edifício de teste (cobrimentos padrão do motor do app abaixo dos
-    # 40 mm da Tab. 7.2; achado da PB.7b): a rodada vai em CAA II, que não mexe no que ela confere
-    e.caa = "II"
-    e.nome = "PB7B"
+    # 40 mm da Tab. 7.2; achado da PB.7b): a rodada vai em CAA II (acima), que não mexe no que ela confere
 
 
-def preparar(dest: Path) -> int:
+def preparar(dest: Path, variante: str = "") -> int:
     from estructo.modelo import arquivo
     from estructo.tqs import ida
     from tools.edificio_teste_tqs import projeto_teste
     proj = projeto_teste(sem_perda=True)
-    mexer(proj.edificios[0])
-    d = dest / "pb7b"
+    pecas = VARIANTES[variante]
+    mexer(proj.edificios[0], pecas)
+    d = dest / f"pb7b{variante}"
     d.mkdir(parents=True, exist_ok=True)
     original = d / "original.estr"
     if original.exists():
         original.unlink()
     arquivo.salvar(proj, original)
     dados = ida.gravar(proj.edificios[0], d / "ida.json", proj)
-    print(f"pb7b: {d / 'ida.json'} ({len(dados['avisos'])} avisos)")
+    if "cargas" not in pecas and [p.pop("reacoes_cortina") for p in dados["plantas"] if "reacoes_cortina" in p]:
+        (d / "ida.json").write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"pb7b{variante}: {d / 'ida.json'} ({len(dados['avisos'])} avisos)")
     for a in dados["avisos"]:
         print("  ", a)
     total = [0.0, 0.0]
@@ -134,7 +148,8 @@ def conferir(dest: Path, pasta_tqs: Path, volta_json: Path | None) -> int:
 
 def main(argv: list[str]) -> int:
     if len(argv) >= 3 and argv[1] == "preparar":
-        return preparar(Path(argv[2]))
+        variante = argv[argv.index("--variante") + 1].upper() if "--variante" in argv else ""
+        return preparar(Path(argv[2]), variante)
     if len(argv) >= 4 and argv[1] == "conferir":
         volta = Path(argv[argv.index("--volta") + 1]) if "--volta" in argv else None
         return conferir(Path(argv[2]), Path(argv[3]), volta)

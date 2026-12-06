@@ -156,6 +156,10 @@ class CargaLDF:
     valor: float                   # kN/m, kN/m² ou kN (CON, PIL)
     nos: tuple[int, ...] | None = None                       # DIP: dois nós; CON: um
     regiao: tuple[tuple[float, float], ...] | None = None    # ARE: polígono (m)
+    # PB.7b (rodada EST-PB7B, D-1176): FX, FY, MX, MY da concentrada (kN e kN·m), além do valor (FZ). No LDF do TQS V26
+    # a CON vem como `L1 CON 23 1.00 FOR 0.20; 0.30; 0.50; 0.40;` e a do pilar como `P15 0.00 FX 0.00 FY 4.22 MX 0.00
+    # MY 0.00` (tf, tf·m)
+    horizontais: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
 
 # T.1 (D-521): valor da carga como expressão do TQS: números, `*`, `/`, `+`, `-`, parênteses e nomes da tabela de
@@ -573,12 +577,16 @@ class _Leitor:
         else:
             self.p.avisos.append(f"linha {n}: carga {tipo} de {nome} não lida")
             return
+        horizontais = (0.0, 0.0, 0.0, 0.0)
+        if tipo in ("CON", "PIL"):
+            expr, horizontais = _componentes(expr)
         try:
             valor = valor_expressao(expr, self.tabela)
         except (ValueError, ZeroDivisionError) as erro:
             self.p.avisos.append(f"linha {n}: carga {tipo} de {nome} não lida ({erro})")
             return
-        self.p.cargas.append(CargaLDF(caso, nome, tipo, valor * self.fator, nos, regiao))
+        self.p.cargas.append(CargaLDF(caso, nome, tipo, valor * self.fator, nos, regiao,
+                                      tuple(h * self.fator for h in horizontais)))
 
     def empuxo(self, n, caso, linha):
         m = re.match(rf"EMPUXO\s+(.*?)\s+(?:-\s+)?PLTOPO\s+'([^']*)'\s+({NUMERO})\s+PLBASE\s+'([^']*)'\s+({NUMERO})\s*$",
@@ -589,6 +597,27 @@ class _Leitor:
             return
         self.p.empuxos.append(EmpuxoLDF(caso, (tuple(pontos[0]), tuple(pontos[1])), m.group(2), m.group(4),
                                         float(m.group(3)) * self.fator, float(m.group(5)) * self.fator))
+
+
+_FOR = re.compile(rf"(?<!\S)FOR\s+(.*)$")
+_COMP = re.compile(rf"(?<!\S)(FX|FY|MX|MY)\s+({NUMERO})")
+
+
+def _componentes(expr: str) -> tuple[str, tuple[float, float, float, float]]:
+    """PB.7b (rodada EST-PB7B): a expressão do FZ e as componentes FX, FY, MX, MY da concentrada (unidade do LDF): a
+    forma `fz FOR fx; fy; mx; my;` (CON) e a `fz FX fx FY fy MX mx MY my` (no pilar)."""
+    m = _FOR.search(expr)
+    if m:
+        valores = [x.strip() for x in m.group(1).split(";")]
+        nums = [float(x) if x else 0.0 for x in valores[:4]] + [0.0] * (4 - min(len(valores), 4))
+        return expr[:m.start()], tuple(nums[:4])
+    achados = list(_COMP.finditer(expr))
+    if achados:
+        comp = dict.fromkeys(("FX", "FY", "MX", "MY"), 0.0)
+        for a in achados:
+            comp[a.group(1)] = float(a.group(2))
+        return expr[:achados[0].start()], tuple(comp.values())
+    return expr, (0.0, 0.0, 0.0, 0.0)
 
 
 def ler_ldf(conteudo: bytes | str, fator_tf_kn: float,

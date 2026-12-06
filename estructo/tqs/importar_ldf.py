@@ -221,7 +221,8 @@ def _pontuais(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     pilares = {p.nome: p for p in planta.pilares}
     por_ponto: dict[tuple, CargaPontual] = {}
     for c in planta.cargas:
-        if c.tipo not in ("CON", "PIL") or c.caso not in (CASO_PERMANENTE, CASO_VARIAVEL) or c.valor == 0:
+        if c.tipo not in ("CON", "PIL") or c.caso not in (CASO_PERMANENTE, CASO_VARIAVEL) or (
+                c.valor == 0 and not any(c.horizontais)):
             continue
         if c.tipo == "CON":
             ponto = planta.nos[c.nos[0]]
@@ -239,6 +240,9 @@ def _pontuais(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             pav.cargas_pontuais.append(carga)
         parcela = carga.permanente if c.caso == CASO_PERMANENTE else carga.variavel
         parcela[2] += c.valor
+        # PB.7b (rodada EST-PB7B): FX, FY, MX, MY do LDF (`FOR` na CON, `FX … MY` no pilar), na ordem do Estructo
+        for k, h in zip((0, 1, 3, 4), c.horizontais):
+            parcela[k] += h
 
 
 def _id_do_pavimento(e: Edificio, pt: PlantaTQS) -> str:

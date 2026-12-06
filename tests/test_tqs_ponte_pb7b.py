@@ -285,3 +285,23 @@ def test_criterio_de_diafragma_nao_muda_a_ida():
     F = _F(proj, ed, c, 2.0)
     (r,) = _planta(_pacote(proj, ed), "Térreo")["reacoes_cortina"]
     assert sum(q["fy"] for q in r["cargas"]) == pytest.approx(F["Térreo"] / TF, rel=1e-5)
+
+
+def test_ldf_le_fx_fy_mx_my_da_concentrada_e_da_carga_no_pilar():
+    """Rodada EST-PB7B: o TQS V26 grava `L1 CON 23 1.00 FOR 0.20; 0.30; 0.50; 0.40;` e, no pilar, `P15 0.00 FX 0.00 FY
+    4.22 MX 0.00 MY 0.00` (tf, tf·m). O valor é o FZ; as outras vão em `horizontais` (FX, FY, MX, MY), × 9,80665."""
+    from estructo.tqs.ldf import _componentes
+    assert _componentes("1.00 FOR 0.20; 0.30; 0.50; 0.40;") == ("1.00 ", (0.20, 0.30, 0.50, 0.40))
+    assert _componentes("1.00 FOR 0.; 0.; 0.50; 0.;")[1] == (0.0, 0.0, 0.50, 0.0)
+    assert _componentes("0.00 FX 0.00 FY 4.22 MX 0.00 MY 0.00") == ("0.00 ", (0.0, 4.22, 0.0, 0.0))
+    texto = LDF_PILAR + """CARGAS CASO 3
+  V1 CON 1 1.00 FOR 0.20; 0.30; 0.50; 0.40;
+  P2 0.00 FX 0.00 FY 4.22 MX 0.00 MY 0.00
+FIM
+"""
+    planta = ler_ldf(texto, TF)
+    con, pil = planta.cargas
+    assert (con.tipo, con.valor) == ("CON", pytest.approx(1.00 * TF))
+    assert con.horizontais == pytest.approx((0.20 * TF, 0.30 * TF, 0.50 * TF, 0.40 * TF))
+    assert (pil.tipo, pil.valor) == ("PIL", 0.0) and pil.horizontais == pytest.approx((0.0, 4.22 * TF, 0.0, 0.0))
+    assert not any("não lida" in a for a in planta.avisos)

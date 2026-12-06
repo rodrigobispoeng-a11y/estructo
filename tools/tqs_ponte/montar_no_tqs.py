@@ -1255,7 +1255,11 @@ class Montador:
             if solo:
                 alvo = next((o for o in (det, col) if hasattr(o, "columnExposure")), None)
                 if alvo is None:
-                    self.log(f"pilar {nome}: AVISO sem «columnExposure» no pacote; contato com o solo à mão")
+                    # rodada EST-PB7B: o pacote não tem «columnExposure»; lista os nomes parecidos para a próxima
+                    nomes = sorted({f"{o.__class__.__name__}.{a}" for o in (det, col) for a in dir(o)
+                                    if any(x in a.lower() for x in ("expo", "solo", "soil", "curtain", "cortina"))})
+                    self.log(f"pilar {nome}: AVISO sem «columnExposure» no pacote; contato com o solo à mão; "
+                             f"atributos parecidos: {nomes}")
                 else:
                     alvo.columnExposure = 1
             self.log(f"pilar {nome}: simula cortina {getattr(det, 'isCurtain', '?')}, exposição "

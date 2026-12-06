@@ -587,7 +587,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 if tsd > TOL:
                     ts = tc.dimensionar(bs * CM, hs * CM, conc, tsd * CM, cs.theta, par.c1 * CM, cortante=cs,
                                         fywk=par.fywk, crit=crit)
-                es = (estribos_com_acao_local(cs, ts, par, v.indice, [], tipo_local, inversao, bs)[0] if local
+                es = (estribos_com_acao_local(cs, ts, par, v.indice, avisos, tipo_local, inversao, bs)[0] if local
                       else _estribos(cs, ts, par, v.indice, avisos))
                 subs.append((s0, s1, bs, hs, es))
         cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs),

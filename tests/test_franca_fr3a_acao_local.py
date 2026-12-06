@@ -25,7 +25,6 @@ W0 = b·h²/6, fctk,sup = 1,3·0,3·fck^(2/3), e nunca menos que 0,15 %·b·h.
   mínima 1,771 cm²/m.
 - viga bw = 19 cm, C35, c = 3,0, φt = 6,3, gancho L = 1,00 m: d = 15,685 cm, As = 1,452 cm²/m < mínima 3,004 cm²/m.
 """
-import math
 
 import pytest
 
@@ -75,6 +74,8 @@ def test_armadura_por_metro_da_viga_e_da_laje_a_mao():
 
 
 def test_gancho_com_inversao_pequena_fica_so_com_a_minima_e_dimensoes_minimas_avisam():
+    assert any("não informada" in a for a in al.calcular(al.GANCHO, 0.14, 0.03, 6.3, 30.0).avisos)
+    assert al.momento(al.GANCHO, 1.0, viga=False) == pytest.approx(7.35499, abs=1e-5)   # laje: F/2
     g = al.calcular(al.GANCHO, 0.14, 0.03, 6.3, 30.0, inversao=0.20)
     assert g.so_minima and g.area == pytest.approx(g.as_min) == pytest.approx(2.171, abs=2e-3)
     assert not al.calcular(al.GANCHO, 0.11, 0.025, 8.0, 30.0, viga=False).so_minima     # na laje calcula
@@ -115,7 +116,7 @@ def test_viga_com_balancim_sobe_a_bitola_do_estribo_e_fecha_o_estribo():
     assert t.estribos.phi == 6.3 and t.estribos.ramos == 2 and t.estribos.s == 10.0
     base = dm.dimensionar_viga(_viga([0.0, 5.0]), esf, _par())
     assert base.cortante[0].acao_local is None and base.cortante[0].estribos.phi == 5.0
-    assert base.cortante[0].estribos.s == pytest.approx(math.floor(2 * 0.19635 / 0.02052 * 2) / 2, abs=0.5)
+    assert base.cortante[0].estribos.s == 19.0
     arm = am.armar_viga(res, am.ParametrosArmacao(estribo_aberto=True))
     assert all(e.fechado and not e.aberto for e in arm.estribos)
     assert any("balancim na borda" in a for a in arm.avisos)

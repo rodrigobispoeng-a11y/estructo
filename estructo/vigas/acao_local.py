@@ -84,12 +84,13 @@ class ResultadoAcaoLocal:
         return self.area / 100.0
 
 
-def momento(tipo: str, inversao: float = 0.0, par: ParametrosAcaoLocal = PADRAO) -> float:
-    """m_d em kN·m por metro de borda (estática do cabeçalho). `inversao` (m): altura da viga acima da laje (gancho)."""
+def momento(tipo: str, inversao: float = 0.0, par: ParametrosAcaoLocal = PADRAO, viga: bool = True) -> float:
+    """m_d em kN·m por metro de borda (estática do cabeçalho). `inversao` (m): altura da viga acima da laje (gancho);
+    na laje (`viga=False`) o gancho fica sempre com F/2 por metro."""
     if tipo == BALANCIM:
         return par.gama_balancim * par.balancim_forca * par.balancim_braco / par.balancim_espacamento
     if tipo == GANCHO:
-        L = max(0.0, float(inversao))
+        L = max(0.0, float(inversao)) if viga else 0.0
         razao = 0.5 if 2.0 * L <= par.gancho_largura_max else L / par.gancho_largura_max
         return par.gama_gancho * par.gancho_forca * razao
     if tipo == IMPACTO:
@@ -105,7 +106,7 @@ def calcular(tipo: str, espessura: float, cobrimento: float, phi: float, fck: fl
     """Armadura por metro de borda. espessura e cobrimento em m; φ em mm (o do estribo na viga, o da barra na laje)."""
     if tipo in (NENHUMA, "", None):
         return None
-    md = momento(tipo, inversao, par)
+    md = momento(tipo, inversao, par, viga)
     d_linha = cobrimento + phi / 2000.0
     r = fx.dimensionar_md(FAIXA, espessura, d_linha, fck, md, fyk, crit=crit)
     avisos = []
@@ -118,6 +119,9 @@ def calcular(tipo: str, espessura: float, cobrimento: float, phi: float, fck: fl
     if tipo == GANCHO and viga and inversao > par.gancho_inversao_maxima + 1e-9:
         avisos.append(f"{tipo}: inversão de {fx._n(inversao * 100, 0)} cm, além dos "
                       f"{fx._n(par.gancho_inversao_maxima * 100, 0)} cm do campo do procedimento; conferir à parte.")
+    if tipo == GANCHO and viga and inversao <= 1e-9:
+        avisos.append(f"{tipo}: inversão da viga não informada; adotada só a armadura mínima (inversão ≤ "
+                      f"{fx._n(par.gancho_inversao_minima * 100, 0)} cm). Informar a inversão (D-1163).")
     if not r.ok or r.armadura_dupla:
         avisos.append(f"{tipo}: a espessura de {fx._n(espessura * 100, 0)} cm não resiste a m_d = "
                       f"{fx._n(md)} kN·m/m em armadura simples; aumentar a peça.")

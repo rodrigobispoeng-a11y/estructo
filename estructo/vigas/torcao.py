@@ -209,7 +209,8 @@ def estribos(cort: ResultadoCortante, tor: ResultadoTorcao | None, phi: float, r
 
     FR.3a (procedimento França 9074, D-1163): `local` (cm²/cm) é a armadura de UM ramo para a ação local na borda
     (balancim, gancho, impacto; `vigas.acao_local`); soma-se à da cortante calculada SEM a mínima e à da torção, e o
-    ramo nunca fica com menos que a cortante com a mínima mais a torção."""
+    ramo nunca fica com menos que a cortante com a mínima mais a torção. Como na torção, o espaçamento sai do ramo
+    externo e vale para todos os ramos (com 4 ou mais, sobra estribo nos internos, a favor da segurança)."""
     if ramos < 2:
         raise ErroEntrada("O estribo tem pelo menos 2 ramos.")
     if phi < 5.0:

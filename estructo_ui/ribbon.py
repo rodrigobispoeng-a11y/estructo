@@ -770,7 +770,10 @@ ETAPAS = ETAPAS + (
                                       _p("calculadora.estaca", "Estaca", "estacas",
                                          palavras=("FundaCalc", "SPT", "Aoki", "Décourt", "capacidade de carga")))),
             GrupoRibbon("Contenções", (_g("calculadora.muro", "Muro de arrimo", "muro_arrimo",
-                                          palavras=("MuroCalc", "empuxo")),)),
+                                          palavras=("MuroCalc", "empuxo")),
+                                       # FR.8 (procedimento França 9406, D-1243)
+                                       _g("calculadora.chumbamento", "Chumbamento", "chumbamento",
+                                          palavras=("parede diafragma", "resina", "barra colada", "França")))),
             GrupoRibbon("Escadas", (_g("calculadora.escada", "Escada", "escada", palavras=("lance",)),)),
             GrupoRibbon("Protensão", (_g("calculadora.viga_protendida", "Viga protendida", "cabos",
                                          palavras=("FNSvigas", "cabos")),

@@ -3206,5 +3206,6 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
     maior positivo em ℓx/3; `lajes_volvente_cortina*`, `lajes/volvente.py`), as duas opções desligadas por padrão (D-1240)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
-- [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
+- [x] FR.8 Calculadora de chumbamento em parede diafragma (9406, D-1243): `concreto/chumbamento.py`,
+  `janelas/calculadora_chumbamento.py`, botão `calculadora.chumbamento` (Calculadora › Contenções)
 - [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

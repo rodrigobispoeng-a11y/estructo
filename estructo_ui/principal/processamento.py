@@ -1542,6 +1542,13 @@ class ProcessamentoMixin:
         self._calculadora_escada.show()
         return self._calculadora_escada
 
+    def abrir_calculadora_chumbamento(self):
+        """FR.8: calculadora de chumbamento de barras em parede diafragma (procedimento França 9406, D-1243)."""
+        from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
+        self._calculadora_chumbamento = vigiar_verificacao(CalculadoraChumbamento())
+        self._calculadora_chumbamento.show()
+        return self._calculadora_chumbamento
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

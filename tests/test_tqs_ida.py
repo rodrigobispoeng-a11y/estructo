@@ -51,8 +51,14 @@ def edificio_exemplo() -> Edificio:
 def test_plantas_de_baixo_para_cima_com_classe_pe_direito_e_repeticoes():
     d = ida.pacote(edificio_exemplo())
     assert d["formato"] == "estructo-ida-tqs" and d["unidades"]["coordenada"] == "cm"
+    # D-1177 (PB.8): pé-direito do TQS pelas cotas, até a última repetição da de baixo. À mão: Fundação (mais baixa) 0;
+    # Tipo se repete: o espaçamento 3,0 (a 1ª repetição fica a 0,0 − (−1,0) = 1,0, com aviso); Cobertura a
+    # 6,0 − (0,0 + 3,0 × (2 − 1)) = 3,0 m (o campo do Estructo, 2,8, não confere com as cotas e fica no balanço)
     assert [(p["nome"], p["classe"], p["pe_direito"], p["repeticoes"]) for p in d["plantas"]] == [
-        ("Fundação", 1, 0.0, 1), ("Tipo", 7, 3.0, 2), ("Cobertura", 8, 2.8, 1)]
+        ("Fundação", 1, 0.0, 1), ("Tipo", 7, 3.0, 2), ("Cobertura", 8, 3.0, 1)]
+    assert any("Tipo: a 1ª repetição fica 1 m acima de Fundação" in a for a in d["avisos"])
+    assert any("Cobertura: pé-direito 2.8 m não confere com as cotas; vai ao TQS 3 m" in a for a in d["avisos"])
+    assert all("pe_direito_estructo" not in p for p in d["plantas"])
     assert d["plantas"][1]["fck"] == 30.0 and d["plantas"][1]["fck_pilares"] == 35.0
     assert [c["nome"] for c in d["casos"]] == ["G", "Q", "Paredes"]
 

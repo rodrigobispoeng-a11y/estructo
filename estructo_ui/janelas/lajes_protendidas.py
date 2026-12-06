@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
+from estructo.lajes.visualizar import COR_FAIXA_EDITADA as AZUL  # o azul da faixa editada (padrão das lajes)
 from estructo.lajes.visualizar import Sobreposicao
 from estructo.modelo import comandos as cm
 from estructo.lajes import cabos_planta as cp
@@ -42,7 +43,9 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.janelas.lajes_protendidas_dialogos import (DialogoCatalogo, DialogoDadosCabos, DialogoDetalharTodas,
                                                              DialogoParametrosCabos, DialogoRelatorio)
 
-AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
+AMARELO, VERDE_RTE = "#F2D95A", "#3CDC78"
+# RPU como no EAGLPRO: verde ao ser lançada, azul depois de editada (`pl.rpu_editada`; Eng. Rodrigo, 06/12/2026 21h05)
+VERDE_RPU = "#3CDC78"
 # seleção: a RPU/RTE escolhida mantém a cor e ganha um brilho branco no contorno (Eng. Rodrigo, 06/12/2026 01h20 UTC;
 # era ciano, igual ao positivo dos diagramas)
 BRILHO, LARGURA_BRILHO_PX = "#A0FFFFFF", 6.0
@@ -81,7 +84,7 @@ class PlantaProtendidas(VistaDocumento):
     dicaDoCabo = Signal(str)                    # LP.5: dica do cabo sob o cursor (vazia ao sair dele)
     contornoDaRpu = Signal(object)              # RPU escolhida com «C» no modo "rte"
     selecaoMudou = Signal()
-    alterarPedido = Signal(object)              # duplo clique numa RPU ou RTE
+    alterarPedido = Signal(object)              # duplo clique numa RPU (abre a elevação) ou RTE
     gripSolto = Signal(object, dict)            # RPU, campos alterados pelo grip (pontos, largura)
     teclaDesfazer = Signal(bool)                # True = refazer
 
@@ -385,8 +388,9 @@ class PlantaProtendidas(VistaDocumento):
         """RPU como no EAGLPRO: faixa (contorno), linha de referência tracejada, o símbolo da ancoragem em cada ponta
         (a seta, triângulo com o vértice na ponta, na ativa; hexágono alongado na passiva: a ponta ativa dos cabos fica
         do lado da seta, regra do Eng. Rodrigo de 06/12/2026, D-1151) e o espaçamento
-        de borda («1/2» ou «1») com linha de chamada junto de cada borda lateral."""
-        cor = AZUL
+        de borda («1/2» ou «1») com linha de chamada junto de cada borda lateral. Verde enquanto não foi editada, azul
+        depois (como o EAGLPRO)."""
+        cor = AZUL if pl.rpu_editada(r) else VERDE_RPU
         contorno = pl.contorno(r)
         if not contorno or len(r.pontos) < 2:
             return
@@ -1246,7 +1250,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area.teclaDesfazer.connect(lambda refazer: self.refazer() if refazer else self.desfazer())
         self.area.pontosConcluidos.connect(self._pontos_concluidos)
         self.area.contornoDaRpu.connect(self._rte_da_rpu)
-        self.area.alterarPedido.connect(self.alterar)
+        self.area.alterarPedido.connect(self.abrir_pelo_duplo_clique)
         self.area.selecaoMudou.connect(self._estado)
         self.area.cabosEscolhidos.connect(self.aplicar_aos_cabos)
         self.area.dicaDoCabo.connect(lambda t: self.rodape.setText(t) if t else self._estado())
@@ -1481,6 +1485,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
 
     # --- modo Elevação (LP.3a): a RPU detalhada sobre o diagrama extraído da grelha (`lajes.elevacao_rpu`)
     def modo_planta(self) -> None:
+        if self.pilha.currentWidget() is self.elevacao:          # saiu da elevação: a RPU passa a editada (azul)
+            self._marcar_editada(self.rpu_elevacao)
         self._escolher_para_elevacao = False
         self.pilha.setCurrentWidget(self.area)
         self._marcar_modo()
@@ -1563,6 +1569,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         env, ev = self.elevacao_da(rpu)
         if ev is None:
             return False
+        if self.pilha.currentWidget() is self.elevacao and self.rpu_elevacao is not rpu:
+            self._marcar_editada(self.rpu_elevacao)               # trocou de RPU sem passar pela planta
         self.rpu_elevacao = rpu
         atual = self.combinacao.currentText()
         self.combinacao.blockSignals(True)
@@ -1582,6 +1590,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.rodape.setText(f"Elevação de {rpu.nome}: {ev.n_adotado} cabo(s), {origem}. Escolha um ponto do cabo para "
                             "Parábola, Transição, Semi-parábola e Apagar ponto. Planta volta ao lançamento.")
         return True
+
+    def _marcar_editada(self, rpu) -> None:
+        """Grava a RPU como editada (fica azul na planta, como no EAGLPRO), num comando que o Ctrl+Z desfaz."""
+        if rpu is not None and rpu in self.pavimento.rpus and not rpu.editada:
+            self._executar_dif(cm.alterar(self.edificio, rpu.id, editada=True))
 
     def _avisos_elevacao(self) -> None:
         """Avisos do pré-dimensionamento e, no modo Tensões, o dos limites (como o «AVISO: -Limite(s) de Tensões
@@ -1983,7 +1996,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             n = len(self.area.rpus_visiveis())
             self.rodape.setText(
                 f"Direção {self.area.direcao}: {n} RPU(s); {len(self.pavimento.rtes)} RTE(s). Clique escolhe; "
-                "grips mudam comprimento, desvios e largura; duplo clique altera; Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
+                "grips mudam comprimento, desvios e largura; duplo clique na RPU abre a elevação (verde = não "
+                "editada, azul = editada); Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
                                                           "  Pavimento sem a marca de protendido."))
 
     def _executar_dif(self, dif) -> bool:
@@ -2058,6 +2072,19 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.area.selecionada = nova
             self._estado()
         return ok
+
+    def abrir_pelo_duplo_clique(self, obj) -> None:
+        """Duplo clique na planta (pedido do Eng. Rodrigo, 06/12/2026): numa RPU entra direto na elevação dela, já
+        calculada (a grelha resolve se precisar, com a janela de andamento); os dados da RPU ficam no «Alterar RPU».
+        Numa RTE abre a divisão de esforços, como antes."""
+        if isinstance(obj, pl.RegiaoProtensaoUniforme):
+            self._escolher_para_elevacao = False
+            self.area.selecionada = obj
+            if not self.mostrar_elevacao(obj) and not self.rodape.text().startswith("Grelha do pavimento"):
+                self.rodape.setText(f"{obj.nome}: elevação indisponível (a RPU precisa de dois pontos e da grelha "
+                                    "do pavimento resolvida).")
+            return
+        self.alterar(obj)
 
     def alterar(self, obj) -> None:
         if isinstance(obj, pl.RegiaoProtensaoUniforme):

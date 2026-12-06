@@ -14,7 +14,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 COR_POSITIVO, COR_NEGATIVO = "#00FFFF", "#FF0000"          # ciano e vermelho, como no TQS
-COR_FAIXA, COR_FAIXA_EDITADA, COR_TEXTO = "#00C000", "#FF00FF", "#00FF00"
+# faixa editada em AZUL, padronizada com a RPU editada das lajes protendidas (Eng. Rodrigo, 06/12/2026 21h07 UTC: «podemos
+# padronizar e deixar uma cor azul também»; era magenta desde 22/11); verde = gerada no processamento
+COR_FAIXA, COR_FAIXA_EDITADA, COR_TEXTO = "#00C000", "#2F8CFF", "#00FF00"
 ALTURA_TEXTO_MM = 1.6
 
 
@@ -55,7 +57,7 @@ def face_do_documento(doc) -> str:
 def faixas(edificio, pavimento, processamento, tipo: str, direcao: str, malha: float = 0.0,
            conv=lambda m: m, unidade: str = "kN·m") -> Sobreposicao:
     """As faixas de esforços (`planta_faixas.cena`) do `tipo` e da `direcao`: o retângulo (verde do processamento,
-    magenta a editada) e o rótulo do TQS no meio, ao longo das barras."""
+    azul a editada) e o rótulo do TQS no meio, ao longo das barras."""
     import math
 
     from estructo.lajes import faixas as fx

@@ -88,6 +88,17 @@ class EnvoltoriaRpu:
     def pico_por_metro_min(self) -> list[float]:
         return [min(v) for v in self.pico_min]
 
+    def por_metro(self, k: int) -> list[float]:
+        """Média na largura da RPU na combinação de índice k, kN·m/m."""
+        return [v[k] / self.largura for v in self.total]
+
+    def subconjunto(self, nomes) -> "EnvoltoriaRpu":
+        """A mesma extração só com as combinações de `nomes` (na ordem desta), por exemplo as quase permanentes."""
+        idx = [k for k, c in enumerate(self.combinacoes) if c in set(nomes)]
+        return EnvoltoriaRpu(self.rpu_id, self.largura, [self.combinacoes[k] for k in idx], list(self.s),
+                             list(self.pontos), [[v[k] for k in idx] for v in self.total],
+                             [[v[k] for k in idx] for v in self.pico_max], [[v[k] for k in idx] for v in self.pico_min])
+
 
 # --- geometria da linha de corte ---------------------------------------------------------------
 def _intervalos_no_poligono(origem: Ponto, u: Ponto, poligono: Sequence[Ponto]) -> list[tuple[float, float]]:
@@ -248,15 +259,15 @@ def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regio
     return env
 
 
-def campos_da_grelha(proc, lajes_ids, finalidade: str = "ELU") -> tuple[list[CampoBarra], list[str]]:
+def campos_da_grelha(proc, lajes_ids, finalidade: str | None = "ELU") -> tuple[list[CampoBarra], list[str]]:
     """As barras de laje da grelha resolvida `proc` (`vigas.processamento.ProcessamentoGrelha`) das lajes `lajes_ids`
     como campos de momento por metro, m = −Σ f·My / b em cada combinação da `finalidade` (a mesma conta de
-    `lajes.visualizar.diagramas`)."""
+    `lajes.visualizar.diagramas`); `finalidade` None = todas as combinações (ELU e serviço, para o modo Elevação)."""
     from estructo.analitico import combinacoes as cm
     from estructo.lajes.esforcos import _direcao
     snap = proc.snapshot
     ids = set(map(str, lajes_ids))
-    combs = [c for c in proc.combinacoes if c.finalidade == finalidade]
+    combs = [c for c in proc.combinacoes if finalidade is None or c.finalidade == finalidade]
     casos = sorted({caso for c in combs for caso, _f in c.parcelas})
     campos = []
     for b in snap.barras:
@@ -277,7 +288,7 @@ def campos_da_grelha(proc, lajes_ids, finalidade: str = "ELU") -> tuple[list[Cam
     return campos, [c.nome for c in combs]
 
 
-def envoltoria_da_rpu(proc, pavimento, rpu, passo: float = 0.10, finalidade: str = "ELU") -> EnvoltoriaRpu:
+def envoltoria_da_rpu(proc, pavimento, rpu, passo: float = 0.10, finalidade: str | None = "ELU") -> EnvoltoriaRpu:
     """Atalho: campos da grelha das lajes do pavimento, regiões da RPU (RTEs ou a faixa) e a extração."""
     campos, nomes = campos_da_grelha(proc, [la.id for la in pavimento.lajes], finalidade)
     return extrair(campos, nomes, rpu, regioes_da_rpu(pavimento, rpu), passo)

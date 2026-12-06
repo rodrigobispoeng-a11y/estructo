@@ -2746,7 +2746,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     auxiliares (no TQS vão como rebaixo no nível da planta: o FXEXTME para com PAX gravado pela API); escada como
     metade da carga em cada ponta (a API do TQS V26 não cria lance inclinado), G e Q do trecho num objeto só,
     descontada na volta (D-1174). Rodada EST-PB6E no TQS V26.8.42 CONFERE (volta sem diferença)
-  - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
+  - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos. Código feito (06/12/2026, D-1175): muro como viga-cortina
+    (simulatesCurtain, contato com o solo) com a carga de empuxo do TQS por par de plantas (trapézio equivalente ao
+    diagrama do pórtico, caso EMPU), viga de coroamento da cortina, «CORTINA» do LDF ↔ `Viga.simula_cortina`, volta
+    pareada com o muro/cortina. Falta a rodada EST-PB7 confirmar (lado da carga, caso 5 do EMPU)
+  - [ ] PB.7b Reações das lajes da cortina de estacas como carga horizontal no TQS; pilar «simula cortina»
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)

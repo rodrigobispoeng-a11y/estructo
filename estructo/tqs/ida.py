@@ -18,7 +18,7 @@ Regras (T.11a; dúvidas D-656 a D-658):
   contornos auxiliares onde não houver viga; carga por área da laje inteira somada por caso; carga numa região e
   carga linear sobre a laje (parede) saem como cargas da planta.
 - Casos: o permanente e o variável padrão viram «G» e «Q»; os do usuário levam o nome e a natureza.
-- Fundações (blocos, sapatas), muros, cortinas, escadas e demais elementos: fora desta fatia, com aviso contado.
+- Demais elementos (impacto em pilar, alinhamentos de alvenaria, RPU/RTE): fora da ida, com aviso contado.
 - PB.1 (05/12/2026, pedido do Eng. Rodrigo: «ponte completa nos dois sentidos, sem perda de dados»): vão também a
   CAA de projeto, os cobrimentos nominais por elemento (os do usuário, quando dados; NBR 6118 tabela 7.2), os ψ de cada
   caso do usuário (D-469), a carga da cobertura (retângulo, D-464) e a do reservatório (peso da água no círculo da
@@ -28,6 +28,8 @@ Regras (T.11a; dúvidas D-656 a D-658):
   topo (envoltória dos pilares + folga), excentricidade do topo, altura, rodapé e DFS; bloco = caixa do contorno,
   altura, estacas (número, diâmetro, embutimento, espaçamento, distância à face, comprimento). A viga alavanca vai
   como viga da planta, do pilar da sapata de divisa ao elemento de equilíbrio (hipóteses D-1116 e D-1117).
+- PB.7 (06/12/2026, D-1175): muro de arrimo como viga-cortina com a carga de empuxo do TQS e a viga de coroamento
+  da cortina de estacas (`estructo.tqs.ida_muros`); «Simula cortina» e contato com o solo das vigas.
 - PB.4 (06/12/2026): o edifício, cada planta, pilar, viga e laje levam o «id» do Estructo; o TQS não os guarda, mas o
   `ida.json` fica na pasta da ida e é a base da volta (`estructo.tqs.atualizar_original`): o que o TQS mudou em relação
   a ela atualiza o edifício original.
@@ -60,7 +62,7 @@ CLASSE_PADRAO = 7
 UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf", "momento": "tf·m",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
-FORA_DA_FATIA = ("muros", "cortinas", "impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes")
+FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
@@ -138,6 +140,9 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         vigas.append({"id": v.id, "nome": v.nome, "pontos": [_xy(p) for p in eixo], "b": _cm(v.b), "h": _cm(v.h),
                       "dfs": _cm(v.dfs), "nivel_auxiliar": v.nivel_auxiliar, "trabalho": v.trabalho,
                       "sem_peso_proprio": v.sem_peso_proprio, "cargas": cargas,
+                      # PB.7 (D-1175): «Simula cortina» e em contato com o solo, como o TQS (BeamDetailing)
+                      **({"cortina": True} if getattr(v, "simula_cortina", False) else {}),
+                      **({"solo": True} if getattr(v, "ambiente", "") == "Solo" else {}),
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
                       **({"trechos": trechos} if trechos else {}),
@@ -199,6 +204,11 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
     vigas += _vigas_alavanca(edificio, pav, avisos)
     aberturas = _aberturas(pav, avisos)
     furos_viga = _furos_viga(pav, avisos)
+    # PB.7 (D-1175): muros como viga-cortina (o empuxo entra em `pacote`, com as cotas de todas as plantas) e a viga de
+    # coroamento das cortinas de estacas
+    from estructo.tqs import ida_muros
+    muros = ida_muros.muros_da_planta(pav, avisos)
+    cortinas = ida_muros.cortinas_da_planta(pav, avisos)
     for lista in FORA_DA_FATIA:
         n = len(getattr(pav, lista, ()) or ())
         if n:
@@ -209,6 +219,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta, "fundacoes": fundacoes,
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
+            **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
 
 
@@ -906,6 +917,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         avisos.append(f"CAA {edificio.caa_projeto} com vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício "
                       f"abaixo de C{FCK_MINIMO_CAA_TQS:g} nessa classe; suba o fck ou revise a CAA antes de enviar")
     _escadas(edificio, projeto, plantas, avisos)
+    if any(p.get("muros") for p in plantas):
+        from estructo.tqs import ida_muros
+        ida_muros.empuxos(edificio, projeto, plantas, avisos)
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}

@@ -17,7 +17,8 @@ Lido (pacote TQS V26, `TQSBuild`; manual Programação TQS Python, seção 9):
 - PB.6: rebaixo (m) de cada piso auxiliar (PAX) por planta (`FloorsPlan.GetAuxiliaryFloorUnderneath`);
 - PB.5b: furos horizontais de viga do modelo (`SMOIterator`, `TYPE_FUROVIG`; o LDF não os traz, rodada PB.5 de
   06/12/2026): planta, ponto em planta, largura, altura, rebaixo, formato e referência, em cm. O furo do TQS não guarda
-  a viga: o Estructo a acha pelo ponto (`estructo.tqs.volta`). Pulado com --sem-furos.
+  a viga: o Estructo a acha pelo ponto (`estructo.tqs.volta`). Pulado com --sem-furos;
+- PB.7: cargas de empuxo (`TYPE_CAREMP`): planta, pontos (cm), plantas topo e base (os valores não se leem pela API).
 
 Uso: python ler_do_tqs.py NOME-DO-EDIFICIO [--saida arquivo.json]
 """
@@ -62,7 +63,7 @@ def _caso(cargas, prefixo: str) -> dict | None:
         return None
     titulo, grupo, _vigtrans, _reduz, _mulaxi, gamaf, igamafd, gamafd, psi0, psi1, psi2 = v[:11]
     return {"prefixo": prefixo, "titulo": str(titulo).strip(), "grupo": GRUPOS[grupo] if 0 <= grupo < 3 else grupo,
-            "gamaf": gamaf, "gamafd": gamafd if igamafd else None, "psi": [psi0, psi1, psi2]}
+            "gamaf": gamaf, "gamafd": gamafd if igamafd else None, "psi": [psi0, psi1, psi2], "numcasos": v[12]}
 
 
 def prefixos_adicionais(cargas, primeiro: int = 1, faltas: int = 3) -> list[str]:
@@ -124,6 +125,7 @@ def ler(ed, B) -> dict:
         if c:
             c["adicional"] = True
             casos.append(c)
+    empuxo = _caso(cargas, B.PREFIXOEMPU)              # PB.7 (D-1175): o caso EMPU (numcasos 1 = ligado)
     modelo = _tenta(lambda: ed.model.structuralModel)
     return {"formato": FORMATO, "versao": VERSAO, "unidades": {"cobrimento": "cm", "pe_direito": "m", "fck": "MPa"},
             "materiais": {"fck_vigas_lajes": fck(mat.beamConcreteStrength), "fck_pilares": fck(mat.columnConcreteStrength),
@@ -136,15 +138,33 @@ def ler(ed, B) -> dict:
             "desaprumo": {"casos": _tenta(lambda: cargas.outOfPlumbCases)},
             "modelo": {"estrutural": MODELO.get(modelo, modelo),
                        "segunda_ordem": {0: "gama_z", 1: "p_delta"}.get(_tenta(lambda: ed.model.secondOrderEfect))},
-            "casos": casos}
+            "casos": casos, **({"caso_empuxo": empuxo} if empuxo else {})}
 
 
 FUROS_ATRIBUTOS = ("insertionX", "insertionY", "width", "height", "recess", "format", "reference")
 
 
 def ler_furos_viga(M, pasta, plantas: list[str]) -> list[dict]:
-    """Furos de viga de cada planta do modelo do edifício já aberto pelo `TQSBuild` (pasta = a do edifício: o
-    `OpenModel` sem a pasta atual nela dá access violation, rodada PB.4). Lê e fecha sem gravar."""
+    """Furos de viga de cada planta (`ler_do_modelo`)."""
+    return ler_do_modelo(M, pasta, plantas)["furos_viga"]
+
+
+def _empuxos(M, f, nome: str) -> list[dict]:
+    """PB.7 (D-1175): cargas de empuxo da planta (`TYPE_CAREMP`, `SoilPressureLoad`): pontos (cm) e plantas topo e base.
+    Os valores não se leem (a classe `Load` do pacote tqs-3.0.23 não tem leitura)."""
+    saida = []
+    for i in range(f.iterator.GetNumObjects(M.TYPE_CAREMP)):
+        e = f.iterator.GetObject(M.TYPE_CAREMP, i)
+        if e is None:
+            continue
+        saida.append({"planta": nome, "inicio": [e.startPointX, e.startPointY], "fim": [e.endPointX, e.endPointY],
+                      "topo": _tenta(lambda: e.topFloorName), "base": _tenta(lambda: e.baseFloorName)})
+    return saida
+
+
+def ler_do_modelo(M, pasta, plantas: list[str]) -> dict[str, list[dict]]:
+    """Furos de viga e cargas de empuxo de cada planta do modelo do edifício já aberto pelo `TQSBuild` (pasta = a do
+    edifício: o `OpenModel` sem a pasta atual nela dá access violation, rodada PB.4). Lê e fecha sem gravar."""
     import os
     aqui = str(Path(__file__).resolve().parent)
     if aqui not in sys.path:
@@ -159,12 +179,13 @@ def ler_furos_viga(M, pasta, plantas: list[str]) -> list[dict]:
         aberto = modelo.file.OpenModel(Path(pasta).name)
     if aberto not in (0, None):
         raise RuntimeError(f"o TQS não abriu o modelo de {pasta} ({aberto})")
-    saida = []
+    saida, empuxos = [], []
     try:
         for nome in dict.fromkeys(plantas):
             f = modelo.floors.GetFloor(nome)
             if f is None:
                 continue
+            empuxos += _tenta(_empuxos, M, f, nome, padrao=[]) or []
             for i in range(f.iterator.GetNumObjects(M.TYPE_FUROVIG)):
                 furo = f.iterator.GetObject(M.TYPE_FUROVIG, i)
                 if furo is None:
@@ -174,7 +195,7 @@ def ler_furos_viga(M, pasta, plantas: list[str]) -> list[dict]:
                               "formato": int(fmt), "referencia": int(ref)})
     finally:
         modelo.file.Close()
-    return saida
+    return {"furos_viga": saida, "empuxos": empuxos}
 
 
 def main(argv=None) -> int:
@@ -196,8 +217,9 @@ def main(argv=None) -> int:
     if not args.sem_furos:
         from TQS import TQSModel as M
         raiz = B.BuildingRoot() or r"C:\TQS"
-        dados["furos_viga"] = ler_furos_viga(M, Path(raiz).resolve() / args.nome, [p["nome"] for p in dados["plantas"]])
-        print(f"{len(dados['furos_viga'])} furo(s) de viga lido(s) do modelo")
+        dados.update(ler_do_modelo(M, Path(raiz).resolve() / args.nome, [p["nome"] for p in dados["plantas"]]))
+        print(f"{len(dados['furos_viga'])} furo(s) de viga e {len(dados['empuxos'])} carga(s) de empuxo lido(s) do "
+              "modelo")
     dados["edificio"] = args.nome
     dados["lido_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
     saida.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")

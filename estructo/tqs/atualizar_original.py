@@ -29,6 +29,9 @@ bloco = caixa (não no triangular, que volta com o polígono do TQS), altura, DF
 comprimento das estacas, espaçamento entre eixos e posição (D-1171). A distância à face não é lida (fica a do
 Estructo). Viga alavanca: b, h e DFS.
 
+PB.7 (D-1175): o muro e a cortina voltam pela viga-cortina e pela viga de coroamento do TQS (b, h e DFS), que não
+viram vigas novas; «Simula cortina» das vigas pela mesma fusão.
+
 Critérios do edifício (fck, CAA, cobrimentos, modelo, vento, casos novos) só com o `volta.json`
 (`com_criterios`) e fora do histórico, como os Dados do edifício.
 """
@@ -596,6 +599,7 @@ class _Plano:
                     self.linhas.append(("Fica", f"{pa['nome']}: nível auxiliar {k} a {_n(na.get(k) or 0.0)} cm no "
                                                 f"Estructo, {_n(nt.get(k) or 0.0)} cm no TQS; altere nos níveis da "
                                                 "planta"))
+            pt = self._contencoes(pb, pt, pa)
             self._vigas(pb, pt, pa)
             self._lajes(pb, pt, pa)
             self._aberturas(pb, pt, pa)
@@ -641,6 +645,15 @@ class _Plano:
                 # se refaz pelo eixo do TQS com o b novo
                 self._eixo(onde, a["id"], t["pontos"], linha=False)
             self._nivel_auxiliar(onde, a["id"], b, t, a)
+            # PB.7 (D-1175): «Simula cortina» (o LDF traz «CORTINA» nas dimensões)
+            acao = _decide(bool(b.get("cortina")), bool(t.get("cortina")), bool(a.get("cortina")), lambda x, y: x == y)
+            if acao == "conflito":
+                self._conflito(onde, "simula cortina", "sim" if a.get("cortina") else "não",
+                               "sim" if t.get("cortina") else "não")
+            elif acao == "tqs":
+                self._depois(a["id"]).simula_cortina = bool(t.get("cortina"))
+                self._muda(onde, "simula cortina", "sim" if a.get("cortina") else "não",
+                           "sim" if t.get("cortina") else "não")
             self._cargas(onde, a["id"], ci._cargas_viga(b), ci._cargas_viga(t), ci._cargas_viga(a), "tf/m",
                          lambda c: c.trecho is None)
             self._viga_pb5(onde, a["id"], b, t, a, pt["nome"])
@@ -654,6 +667,59 @@ class _Plano:
                                             "apague à mão se ela saiu"))
         for t in novas:
             self._criar(pt, pa, t, "vigas", "Viga")
+
+    def _contencoes(self, pb: dict, pt: dict, pa: dict) -> dict:
+        """PB.7 (D-1175): o muro e a cortina foram ao TQS como viga-cortina e viga de coroamento; voltam pareados com a
+        viga do TQS (nome, posição), que sai da lista de vigas da planta (não vira viga nova no original). O TQS só
+        guarda b, h e DFS: muro = espessura do fuste (no prismático), altura do fuste (H − h da base) e DFS; cortina =
+        largura e altura da viga de coroamento e DFS. Eixo mudado, muro trapezoidal com b mudado ou contenção que sumiu
+        no TQS ficam para a mão (o muro e a cortina têm mais dados do que a viga)."""
+        base = [*pb.get("muros", ()), *pb.get("cortinas", ())]
+        if not base:
+            return pt
+        pares, sumidos, _ = _parear(base, pt["vigas"], _viga_perto)
+        atual = {c["id"]: c for c in (*pa.get("muros", ()), *pa.get("cortinas", ()))}
+        for b, t in pares:
+            a = atual.get(b.get("id"))
+            tipo, _pav, obj = self._objeto(b.get("id", ""))
+            if a is None or obj is None:
+                continue
+            onde = f"{pa['nome']}, {'muro' if b['tipo'] == 'muro' else 'cortina'} {a['nome']}"
+            for campo, rotulo in (("b", "b (cm)"), ("h", "h (cm)"), ("dfs", "DFS (cm)")):
+                acao = _decide(b.get(campo, 0.0), t.get(campo, 0.0), a.get(campo, 0.0), _num)
+                if acao == "conflito":
+                    self._conflito(onde, rotulo, _n(a[campo]), _n(t[campo]))
+                if acao != "tqs":
+                    continue
+                v = t[campo] / CM
+                if tipo == "Muro" and campo == "b" and obj.trapezoidal:
+                    self.linhas.append(("Fica", f"{onde}: espessura {_n(a[campo])} → {_n(t[campo])} cm no TQS; fuste "
+                                                "trapezoidal, altere t topo e t base à mão"))
+                    continue
+                depois = self._depois(a["id"])
+                if tipo == "Muro":
+                    if campo == "b":
+                        depois.espessura_topo = depois.espessura_base = v
+                    elif campo == "h":
+                        depois.altura = v + float(obj.altura_base)
+                    else:
+                        depois.dfs = v
+                elif campo == "b":
+                    depois.largura_viga = v
+                elif campo == "h":
+                    depois.altura_viga = v
+                else:
+                    depois.dfs = v
+                self._muda(onde, rotulo, _n(a[campo]), _n(t[campo]))
+            if _decide(b["pontos"], t["pontos"], a["pontos"],
+                       lambda x, y: ci.afastamento_dos_eixos(x, y) <= TOL_CM) == "tqs":
+                self.linhas.append(("Fica", f"{onde}: a linha mudou no TQS; mova à mão (o muro e a cortina se lançam pela "
+                                            "linha de referência, não pelo eixo da viga)"))
+        for b in sumidos:
+            self.linhas.append(("Fica", f"{pa['nome']}, {b['tipo']} {b['nome']}: sem a viga no TQS; o Estructo não "
+                                        "apaga muro nem cortina pela volta, confira"))
+        dos_pares = {id(t) for _b, t in pares}
+        return {**pt, "vigas": [v for v in pt["vigas"] if id(v) not in dos_pares]}
 
     def _nivel_auxiliar(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
         """PB.6 (D-1174): o nível auxiliar (PAX) da viga ou da laje."""

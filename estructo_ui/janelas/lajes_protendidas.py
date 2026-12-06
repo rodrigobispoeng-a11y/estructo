@@ -258,9 +258,10 @@ class PlantaProtendidas(VistaDocumento):
         # distâncias, como na planta de cabos da prancha (estilo de cota dos detalhes, G.19)
         from estructo.desenho import estilos_cota as est
         if self.camadas.get("elevacoes", True) or self.camadas.get("cotas", True):
-            for ra, rb in cc.retas_pontilhadas(cabos, 3.0 * mm, passo, ponta):
+            for ra, rb in cc.retas_pontilhadas(cabos, MARGEM_RETA_MM * mm, passo, ponta):     # a da prancha
                 sobre.linhas.extend((list(t), COR_LINHA_COTAGEM) for t in cc.pontilhado(ra, rb, 0.5 * mm, 1.0 * mm))
-        for d in (cc.cotas_das_distancias(cabos, passo, ponta, 3.0 * mm) if self.camadas.get("cotas", True) else []):
+        margem = MARGEM_RETA_MM * mm
+        for d in (cc.cotas_das_distancias(cabos, passo, ponta, margem) if self.camadas.get("cotas", True) else []):
             t = est.em_tracos(d.a, d.b, d.lado, d.texto, mm, afastamento=0.0, origem=0.0)
             for ln in t.linhas:
                 sobre.linhas.append((list(ln), COR_LINHA_COTAGEM))
@@ -2491,3 +2492,6 @@ ROTULOS_CAMADAS = (("rpu", "RPU"), ("rte", "RTE"), ("cabos", "Cabos"), ("numeros
                    ("elevacoes", "Elevações dos cabos"), ("cotas", "Cotas entre pontos"),
                    ("cruzamentos", "Cotas nos cruzamentos"), ("linhas", "Linhas adicionais"),
                    ("diagramas", "Diagramas"))
+
+
+from estructo.aplicacoes.cabos_laje_desenho import MARGEM_RETA_MM  # noqa: E402 — a mesma folga da prancha

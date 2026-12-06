@@ -46,7 +46,8 @@ COTA_MM = 2.0                  # altura dos textos das cotas de altura (como DIM
 NUMERO_MM = 2.0                # número do feixe
 AFASTA_MM = 1.5                # texto à linha (AFASTAMENTO_TEXTO_LAJE_MM, regra de 22/11/2026)
 RAIO_PONTO_MM = 0.4            # ponto da cota sobre o cabo (o DOT2 do TQS)
-MARGEM_RETA_MM = 3.0           # a reta pontilhada passa isto dos cabos da borda do feixe
+MARGEM_RETA_MM = 6.0           # a reta pontilhada passa isto dos cabos da borda do feixe (06/12: 3 mm encostava
+                               # nas cordoalhas abertas e na placa do feixe de 4 cordoalhas)
 TRACO_PONTILHADO_MM, VAZIO_PONTILHADO_MM = 0.5, 1.0
 TITULO = "Cabos de protensão"
 

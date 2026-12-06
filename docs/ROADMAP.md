@@ -2481,6 +2481,10 @@ implementado no Estructo.
 - [x] LP.4b Hiperestático no ato (caso em t = 0, combinação ATOPRO com PP e γ 1,0/0,9, tensões do ato com γp·P0 e
   0,7·fckj/1,2·fctk,inf,j), forças de alívio (as forças nodais do hiperestático sem a curvatura livre: momento total),
   HIPER/ATOPRO/ALÍVIO na Geral e no modo Elevação [cálculo] (`lajes/hiperestatico.py`, D-1230)
+- [x] LP.4c Igualar ao TQS (confronto da LP.4b no EST-LAJE-PROT): P·e linear por barra no hiperestático e nas forças de
+  alívio (cortante nas barras, `EngastamentoBarra.momento_j`), alívio só nas flechas (e a flecha passa a levar o cabo),
+  ATOPRO com P0 = P∞/(1 − perda), 1,2·fct,m,j e extremos na largura, pé da elevação só com Mcab e Mf máx/mín, Mf de ELS
+  tracejado [cálculo + tela] (D-1231; fator 0,636 do TQS em cartão)
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
@@ -3204,8 +3208,10 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   - [x] FR.5c casa de máquinas com malha dupla (positivo e malha de cima ø12,5 c/10, o negativo de borda que ela atende
     sai; `lajes_casa_maquinas_malha_dupla`) e momento volvente junto a cortina, muro ou pilar-parede (canto com o As do
     maior positivo em ℓx/3; `lajes_volvente_cortina*`, `lajes/volvente.py`), as duas opções desligadas por padrão (D-1240)
-- [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
-- [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
+- [x] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067): banzo sem altura para estribo
+  passa a cortante ao outro, suspensão de 4 ramos com bw > 35 cm (ligados); estribos pela largura do furo e ancoragem
+  50φ como opção (D-1241)
+- [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
 - [x] FR.8 Calculadora de chumbamento em parede diafragma (9406, D-1243): `concreto/chumbamento.py`,
   `janelas/calculadora_chumbamento.py`, botão `calculadora.chumbamento` (Calculadora › Contenções)
 - [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

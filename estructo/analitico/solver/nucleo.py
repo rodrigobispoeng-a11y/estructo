@@ -99,6 +99,9 @@ class Elemento:
     # LP.4: momento interno constante (global, kN·m) da barra engastada nas pontas: curvatura livre imposta
     # (`contrato.EngastamentoBarra`); forças de engastamento c e −c nas pontas, sem cortante
     engaste: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    # LP.4c: o momento na ponta j quando a curvatura livre varia LINEAR ao longo da barra (P·e linear entre os nós,
+    # como o «ENGAST» do TQS: My nas pontas e o cortante Fz = −(My_i + My_j)/L); None = constante (`engaste`)
+    engaste_j: tuple[float, float, float] | None = None
 
 
 @dataclass
@@ -253,7 +256,7 @@ def _geometria(el: Elemento, nos):
     """(L, rot 12 × 12, cargas nodais equivalentes locais 12, T nós → pontas, GL globais e os índices de linha e
     coluna da montagem) do elemento."""
     chave = pickle.dumps((el.i, el.j, el.v_ref, el.offset_i, el.offset_j, el.q, el.pontuais, el.engaste,
-                          tuple(nos[el.i]), tuple(nos[el.j])), protocol=pickle.HIGHEST_PROTOCOL)
+                          el.engaste_j, tuple(nos[el.i]), tuple(nos[el.j])), protocol=pickle.HIGHEST_PROTOCOL)
     g = _MEMORIA_GEOMETRIA.get(chave)
     if g is not None:
         return g
@@ -267,13 +270,26 @@ def _geometria(el: Elemento, nos):
     f = _engastamento(*(r @ np.asarray(el.q, float)), L)
     for a_p, f_p, m_p in el.pontuais:
         f = f + _concentrada(a_p, r @ np.asarray(f_p, float), r @ np.asarray(m_p, float), L)
-    if any(el.engaste):
+    if any(el.engaste) or (el.engaste_j is not None and any(el.engaste_j)):
         # LP.4: engastada nas pontas, a barra com a curvatura livre tem momento interno c constante; as forças das
-        # pontas (k·u − f com u = 0) dão M(0) = −Mi = c e M(L) = Mj = c: f soma c na ponta i e −c na j
-        c = r @ np.asarray(el.engaste, float)
+        # pontas (k·u − f com u = 0) dão M(0) = −Mi = c e M(L) = Mj = c: f soma c na ponta i e −c na j.
+        # LP.4c: com c linear de ci a cj (o «ENGAST» do TQS), a barra engastada tem ainda o cortante d/L, d = cj − ci,
+        # pelo equilíbrio dela (ΣM na ponta i: −ci + cj + L·ex × Fj = 0 ⇒ Fz,j = dy/L e Fy,j = −dz/L nas forças das
+        # pontas; f é o negativo delas). Torção sem cortante que a equilibre: a média nas duas pontas.
+        ci = r @ np.asarray(el.engaste, float)
+        cj = ci if el.engaste_j is None else r @ np.asarray(el.engaste_j, float)
+        if el.engaste_j is not None:
+            ci, cj = ci.copy(), cj.copy()
+            ci[0] = cj[0] = (ci[0] + cj[0]) / 2.0
         f = f.copy()
-        f[3:6] += c
-        f[9:12] -= c
+        f[3:6] += ci
+        f[9:12] -= cj
+        d = cj - ci
+        if L > 0 and (abs(d[1]) > 0 or abs(d[2]) > 0):
+            f[1] -= d[2] / L
+            f[2] += d[1] / L
+            f[7] += d[2] / L
+            f[8] -= d[1] / L
     t = rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
     gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
     linhas, colunas = np.repeat(gl, 12), np.tile(gl, 12)       # índices da montagem (`_montar`)
@@ -381,7 +397,7 @@ MEMORIA_ELEMENTOS_MAX = 6000
 def _dados_do_elemento(el: Elemento, nos) -> _Dados:
     chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
                           el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, el.kg_consistente, el.engaste,
-                          tuple(nos[el.i]),
+                          el.engaste_j, tuple(nos[el.i]),
                           tuple(nos[el.j])),
                          protocol=pickle.HIGHEST_PROTOCOL)
     d = _MEMORIA_ELEMENTOS.get(chave)

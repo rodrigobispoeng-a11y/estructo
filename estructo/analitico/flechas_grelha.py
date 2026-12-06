@@ -317,7 +317,8 @@ def combinacoes_das_verificacoes(combinacoes, tipos: dict, t0: float | None = No
     """{chave: combinação} das verificações (D-724), pelas combinações de serviço da grelha (`tipos`: caso → tipo):
     visual = (1 + αf)·QP; vibração = só as parcelas variáveis da frequente (ψ1·Q); alvenaria = (1 + αf)·QP menos o
     peso próprio (caso «PP»), que já agiu quando a parede foi feita."""
-    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    qp = hp.qp_de_flecha(combinacoes)
     if qp is None:
         raise ValueError("a grelha não tem combinação quase permanente para a flecha")
     freq = next((c for c in combinacoes if c.finalidade == cb.FREQUENTE), qp)
@@ -357,7 +358,8 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     from estructo.vigas import servico as sv
     if proc is None:
         proc = pr.processar_pavimento(projeto, edificio, pavimento_id, ocorrencia, servico=False)
-    qp = next((c for c in proc.combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    qp = hp.qp_de_flecha(proc.combinacoes)
     if qp is None:
         raise ValueError("a grelha não tem combinação quase permanente para a flecha")
     armaduras, avisos = {}, []

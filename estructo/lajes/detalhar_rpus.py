@@ -193,7 +193,7 @@ def tensoes_excedidas(ev, env, finalidades: list[str], fck: float, c: dict, rpu=
             continue
         p = forca_da_combinacao(ev, rpu, fin, c) if rpu is not None else None
         mp = el.momentos_de_projeto(env.por_metro(k), [v[k] for v in env.pico_max], [v[k] for v in env.pico_min],
-                                    c.get("momento_positivo", "Máximo"), c.get("momento_negativo", "Médio"))
+                                    *el.criterios_de_momento(fin, c))
         sig = [ev.tensoes(x, m, p) for x, m in zip(env.s, mp)]
         for f, fibra in ((0, "superior"), (1, "inferior")):
             for tipo, limite in (("tração", lt), ("compressão", -lc)):

@@ -44,6 +44,9 @@ from estructo.puncao.calcpunc import parametros as pm
 KN_POR_TF = 10.0
 ARMADURAS = {"Estribos fechados": (pm.ESTRIBO, pm.FECHADO), "Pente": (pm.ESTRIBO, pm.PENTE),
              "Conectores tipo stud": (pm.STUD, pm.FECHADO)}
+# FR.7a (D-1066, D-1242): opção do critério `puncao_armadura_minima` → forma de contar os 50 % de FSd (19.5.3.5)
+ARMADURA_MINIMA = {"Sim, nas barras de um contorno (19.5.3.5)": pm.OBRIGATORIA_CONTORNO,
+                   "Sim, pela parcela da armadura no τRd3 (França 9552)": pm.OBRIGATORIA_TRD3}
 FUROS_ATE_D = 10.0
 COLAPSO_NAO_VERIFICADO = "Colapso progressivo (19.5.4) não verificado"          # aberturas a menos de 10d do pilar entram no cálculo
 
@@ -77,6 +80,7 @@ class PuncaoPilar:
     angulo: float = 0.0                  # rad, giro do sistema do pilar em relação ao global (P.6d7, D-492)
     taxas: tuple | None = None           # L.10n7 (D-506): (ρx, ρy) TaxaFlexao pelas barras do capitel
     origem_taxas: str = ""               # L.7c2 (D-495): "capitel" ou "negativo sobre o pilar" (laje lisa maciça)
+    aci: object | None = None            # FR.7b (D-1242): conferencia_aci.ConferenciaACI, com o critério ligado
 
     @property
     def erros(self) -> list[str]:
@@ -851,7 +855,10 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     esf = girar_esforcos(esforcos_do_pilar(proc, pilar.id, centro, ids_vigas), ang)
     if not esf:
         raise ErroPuncao("o processamento não tem combinação de ELU")
-    crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo)
+    minima = str(_crit(projeto, edificio, "puncao_armadura_minima", pav.id))
+    crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo,
+                        armadura_obrigatoria=minima in ARMADURA_MINIMA,
+                        obrigatoria_modo=ARMADURA_MINIMA.get(minima, pm.OBRIGATORIA_CONTORNO))
     lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho_x, rho_y=rho_y, cobrimento=c, pos_x=pos_x, pos_y=pos_y,
                   adic_x=adic_x, adic_y=adic_y)
     entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
@@ -860,6 +867,16 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang,
                       taxas=taxas, origem_taxas=origem)
     res.resultado = calc.calcular(entrada)
+    if crit.armadura_obrigatoria and not res.resultado.nao_armado:
+        res.avisos.append(f"{pilar.nome}: armadura mínima de punção ligada ({minima}): 50 % de FSd e no mínimo "
+                          f"{pm.LINHAS_OBRIGATORIA} linhas mesmo com τSd ≤ τRd1 (19.5.3.5; França 9552, D-1242)")
+    if bool(_crit(projeto, edificio, "puncao_conferencia_aci", pav.id)) and not res.resultado.nao_armado:
+        # FR.7b (D-1242): conferência paralela pelo ACI 318-19; só aviso, a NBR governa
+        from estructo.puncao import conferencia_aci as aci
+        res.aci = aci.conferir(res.resultado)
+        texto = aci.aviso(res.aci)
+        if texto:
+            res.avisos.append(texto)
     res.detalhamento = dt.detalhar(res.resultado)
     res.erros_capitel = contorno_fora_do_capitel(laje, caixa, res.resultado)
     if res.resultado.colapso is not None and not res.resultado.colapso.verificado:
@@ -971,6 +988,13 @@ def _br(v: float, casas: int = 2) -> str:
     return f"{v:.{casas}f}".replace(".", ",")
 
 
+def _situacao_aci(c, r) -> str:
+    """Rótulo curto da conferência ACI no resumo: com a NBR armando e vu > φ·vc, o ACI só aceita a seção (22.6.6.3)."""
+    if c.situacao == "ok" and c.vu > c.phi_vc + 1e-9:
+        return "o ACI também pede armadura; seção dentro do limite"
+    return c.situacao
+
+
 def resumo(pp: PuncaoPilar, forca=lambda v: v, unidade: str = "kN") -> list[tuple[str, str]]:
     """Linhas (rótulo, valor) da janela de punção do pilar, lidas do resultado do CalcPunc, sem recalcular. `forca`
     converte kN para a `unidade` da tela (só na borda)."""
@@ -994,5 +1018,10 @@ def resumo(pp: PuncaoPilar, forca=lambda v: v, unidade: str = "kN") -> list[tupl
         a = r.armadura
         arm = f"{a.n} × ø{a.phi:g} por contorno, {a.n_linhas} linhas, s0 = {_br(a.so, 1)} cm, sr = {_br(a.sr, 1)} cm"
     linhas.append(("Armadura", arm))
+    if pp.aci is not None:
+        from estructo.puncao import conferencia_aci as aci
+        c = pp.aci
+        linhas.append(("Conferência ACI 318-19", f"não verificável ({c.motivo})" if c.situacao == aci.NAO_VERIFICAVEL
+                       else f"vu = {_br(c.vu)} MPa; φ·vc = {_br(c.phi_vc)} MPa ({_situacao_aci(c, r)})"))
     linhas.append(("Situação", "Atende" if pp.ok else "Não atende"))
     return linhas

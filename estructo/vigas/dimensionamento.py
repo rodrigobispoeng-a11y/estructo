@@ -63,6 +63,10 @@ class ParametrosViga:
     # FR.3a (procedimento França 9074, D-1163): forças e braços do balancim, gancho e impacto (critérios
     # `vigas_acao_local_*`); a ação vem da viga (`VigaEntrada.acao_local`)
     acao_local: al.ParametrosAcaoLocal = al.PADRAO
+    # FR.6a (procedimento França 9452, D-1241): altura interna mínima (m) do estribo do banzo do furo; o banzo mais
+    # baixo que isso + 2c não leva estribo e a cortante vai para o outro (critério `vigas_furo_estribo_banzo_min`;
+    # 0 = desligado)
+    furo_estribo_banzo_min: float = 0.08
 
     @property
     def d_linha(self) -> float:

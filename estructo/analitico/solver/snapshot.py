@@ -525,11 +525,15 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
     engastes: dict[str, list[float]] = {}               # LP.4: curvatura livre (hiperestático de protensão)
+    engastes_j: dict[str, list[float]] = {}             # LP.4c: a ponta j quando varia linear ao longo da barra
     for c in snap.engastamentos:
         if c.caso == caso:
             acc = engastes.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+            acc_j = engastes_j.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+            mj = c.momento if getattr(c, "momento_j", None) is None else c.momento_j
             for k in range(3):
                 acc[k] += c.momento[k]
+                acc_j[k] += mj[k]
     elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     # VI.10b5 (achado C9, D-1226): as barras na ordem da geometria, não na do id (que leva o UUID do elemento e muda a
@@ -561,6 +565,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref,
                     q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
         engaste = tuple(engastes.get(b.id, (0.0, 0.0, 0.0)))
+        engaste_j = tuple(engastes_j[b.id]) if b.id in engastes_j and engastes_j[b.id] != engastes[b.id] else None
         li = b.mola_i.comprimento if b.mola_i is not None else 0.0
         lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
         if not li and not lj:
@@ -569,7 +574,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                                          lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
                                          pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()),
                                                                                           0.0, math.inf),
-                                         engaste=engaste, **base))
+                                         engaste=engaste, engaste_j=engaste_j, **base))
             continue
         # S.13d2 (D-997, decisão do Eng. Rodrigo em 29/11/2026; .POR do TQS V26 lido no S.11b e rodada FRONTEIRA): a
         # ligação P1 é UMA barra de `comprimento` m entre o nó do pilar e um nó próprio da viga, ao longo do eixo da viga,
@@ -604,7 +609,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                                      lib_j=tuple(b.liberacoes_j), offset_i=pontas[0][1], offset_j=pontas[1][1],
                                      pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0,
                                                                                       math.inf),
-                                     engaste=engaste, **base))
+                                     engaste=engaste, engaste_j=engaste_j, **base))
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]

@@ -479,6 +479,17 @@ def _eixos_locais(b, a, c):
     return e
 
 
+def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
+    """VI.10b5 (achado C9, D-1226): chave de ordem da barra pela geometria (pontas do trecho, em ordem); o id só separa
+    barras sobrepostas. Ver `_montar`."""
+    oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
+    oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
+    pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
+    a = tuple(round(pi[k] + oi[k], 6) for k in range(3))
+    c = tuple(round(pj[k] + oj[k], 6) for k in range(3))
+    return (tuple(sorted((a, c))), b.id)
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
@@ -508,7 +519,12 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
     elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
-    barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
+    # VI.10b5 (achado C9, D-1226): as barras na ordem da geometria, não na do id (que leva o UUID do elemento e muda a
+    # cada importação). A ordem decide quem cria a ligação P1 do apoio intermediário (S.13d2: o nó próprio da viga fica
+    # do lado da barra que chega primeiro, com a mola e a seção dela); pela ordem dos ids, a mesma obra mudava de
+    # resultado de uma rodada para outra
+    barras = sorted((b for b in snap.barras if b.tipo != "elo_rigido"),      # o elo vira ligação, não elemento
+                    key=lambda b: _ordem_geometrica(b, pontos, indice, offsets))
     ligacoes_p1: dict = {}                             # S.13d2: (nó do pilar, viga, ocorrência) → (nó da viga, L, eixo)
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)

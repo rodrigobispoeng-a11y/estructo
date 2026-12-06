@@ -470,7 +470,7 @@ class _Leitor:
             if not obj.secoes:
                 raise ValueError(f"linha {n}: viga {nome} sem seção")
             obj.torcao = _palavra(n, texto, "TOR")
-            obj.extras = re.sub(rf"{secao}|(?<!\S)TOR\s+{NUMERO}", "", texto).strip()
+            obj.extras = re.sub(rf"{secao}|(?<!\S)TOR\s*{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
         else:

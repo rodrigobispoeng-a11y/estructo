@@ -80,7 +80,7 @@ def test_vnerv_com_o_centro_e_o_tamanho_colados():
 def _somatorio(topo):
     plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR, tolerante=True)),
                PlantaTQS("Superior", "Superior", 3.0, 3.0, ler_ldf(topo, FATOR, tolerante=True))]
-    e, _avisos = edificio_de_ldf("T10l", plantas, 25.0)
+    e, _avisos = edificio_de_ldf("T10l", plantas, 25.0)      # fck 25 MPa; o γc sai do padrão dos critérios
     pav = next(p for p in e.pavimentos if p.nome == "Superior")
     laje = pav.lajes[0]
     s = som.somar(Projeto(obra=Obra("T.10l", autores=["x"]), edificios=[e]), e, pav.id, 1)

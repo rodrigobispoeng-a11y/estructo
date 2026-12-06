@@ -12,13 +12,16 @@ import copy
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QTabWidget, QToolButton,
-    QVBoxLayout, QWidget,
+    QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from estructo.desenho import parametros_visualizacao as pv
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
+
+
+LARGURA_COLUNA_GRUPOS = 280     # px: a coluna dos grupos padrão, OK e Cancelar (05/12/2026: largura fixa)
 
 
 class JanelaParametrosPlanta(QDialog):
@@ -105,7 +108,16 @@ class JanelaParametrosPlanta(QDialog):
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         direita.addWidget(self.barra)
-        linha.addLayout(direita, 1)
+        # 05/12/2026 22h52 Cuiabá (Eng. Rodrigo): a coluna dos grupos com largura fixa; antes o texto de estado
+        # («Fôrmas carregado», «O padrão ainda não foi gravado») mudava a largura a cada botão
+        self.barra.motivo.setWordWrap(True)
+        self.barra.motivo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        coluna_direita = QWidget()
+        coluna_direita.setObjectName("colunaGruposPadrao")
+        coluna_direita.setLayout(direita)
+        direita.setContentsMargins(0, 0, 0, 0)
+        coluna_direita.setFixedWidth(LARGURA_COLUNA_GRUPOS)
+        linha.addWidget(coluna_direita)
         self._atualizar()
 
     def valores(self) -> dict[str, bool]:

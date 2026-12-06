@@ -189,10 +189,11 @@ def test_detalhe_editado_verificado_na_folha_e_emitido(tmp_path):
     dxf = next(p for p in saida.arquivos if p.lower().endswith(".dxf"))
     bloco = next(b for b in ezdxf.readfile(dxf).blocks if b.name.endswith("_V1"))     # o detalhe vai como bloco
     assert {"FERRO", "FERROLONG", "TEXTARM", "TITULOS"} <= {e.dxf.layer for e in bloco}
-    # barras longitudinais no corte: círculo com hachura sólida, na camada das barras cortadas (preta no PDF), 0,09 mm no DXF
+    # barras longitudinais no corte: círculo com hachura sólida, na camada das barras cortadas (preta no PDF); no
+    # arquivo DXF, sem lineweight (05/12/2026, Eng. Rodrigo: a espessura é a da layer e do CTB)
     cortadas = [e for e in bloco if e.dxf.layer == "LINHACOTA"]
-    assert {e.dxftype() for e in cortadas} >= {"CIRCLE"} and all(e.dxf.lineweight == 9 for e in cortadas
-                                                                  if e.dxftype() == "CIRCLE")
+    assert {e.dxftype() for e in cortadas} >= {"CIRCLE"}
+    assert all(e.dxf.lineweight == -1 for e in bloco)
 
 
 def test_viga_da_ultima_planta_sobre_pilar_que_chega_nao_e_solta():

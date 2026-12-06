@@ -95,4 +95,4 @@ def test_sem_detalhes(projeto):
 
 def test_edificio_junta_as_tres_conferencias(projeto):
     codigos = [it.codigo for it in cf.conferir(projeto, projeto.edificios[0])]
-    assert [c[:6] for c in codigos] == ["FR-PIL"] * 10 + ["FR-LAJ"] * 11 + ["FR-CON"] * 8   # FR-LAJ-11: FR.4b
+    assert [c[:6] for c in codigos] == ["FR-PIL"] * 10 + ["FR-LAJ"] * 17 + ["FR-CON"] * 8   # 11: FR.4b; 12 a 17: FR.5a

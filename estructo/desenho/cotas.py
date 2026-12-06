@@ -62,13 +62,15 @@ class ParametrosCota:
     alem_mm: float = _FORMA.alem_mm            # a linha de cota passa das chamadas (detalhes: 1,8 mm, 06/12/2026)
     texto_por_fora: bool = _FORMA.texto_por_fora   # o texto do lado da linha longe do objeto (detalhes, 06/12/2026)
     romans: bool = False                       # largura do texto medida na Romans (lição 42 do HANDOFF)
+    casa_se_fracionaria: bool = _FORMA.casa_se_fracionaria   # 158,5 e 19 (Eng. Rodrigo, 06/12/2026)
 
     @classmethod
     def do_estilo(cls, estilo) -> "ParametrosCota":
         return cls(estilo.cota_simbolo, estilo.cota_simbolo_mm, estilo.cota_afastamento_texto_mm,
                    estilo.cota_extensao_mm, estilo.cota_afastamento_origem_mm, estilo.cota_unidade,
                    int(estilo.cota_precisao), int(estilo.cota_precisao_angular), estilo.cota_simbolo_arco,
-                   float(estilo.cota_texto_mm))
+                   float(estilo.cota_texto_mm),
+                   casa_se_fracionaria=bool(getattr(estilo, "cota_casa_se_fracionaria", False)))
 
 
 @dataclass
@@ -88,17 +90,38 @@ class GeometriaCota:
 
 # --- números ----------------------------------------------------------------------------
 def numero(valor: float, casas: int) -> str:
-    """Vírgula decimal (NBR 10126); zero negativo vira zero."""
-    texto = f"{valor:.{max(int(casas), 0)}f}"
+    """Vírgula decimal (NBR 10126); zero negativo vira zero. Meio arredonda para cima (158,5 → 159 sem casas; o
+    `format` do Python arredondava para o par, 158), depois de limpar o ruído da conta em ponto flutuante."""
+    from decimal import ROUND_HALF_UP, Decimal
+    casas = max(int(casas), 0)
+    texto = f"{Decimal(repr(round(float(valor), 9))).quantize(Decimal(1).scaleb(-casas), ROUND_HALF_UP):f}"
     if float(texto) == 0.0:
         texto = texto.lstrip("-")
     return texto.replace(".", ",")
 
 
+FRACAO_MINIMA = 0.05   # da última casa: abaixo disso (ruído, 380,02) a medida conta como cheia
+
+
+def casas_da_medida(medida: float, precisao: int, casa_se_fracionaria: bool) -> int:
+    """As casas com que a medida (já na unidade da cota) é escrita: a precisão; com `casa_se_fracionaria`, uma a mais
+    quando a medida não cabe nela (158,5 cm com precisão 0 → 1 casa; 19 → 0), como a fôrma do TQS (Eng. Rodrigo,
+    06/12/2026)."""
+    precisao = max(int(precisao), 0)
+    if not casa_se_fracionaria:
+        return precisao
+    v = abs(medida) * 10 ** precisao
+    return precisao + 1 if abs(v - round(v)) >= FRACAO_MINIMA else precisao
+
+
 def formatar(tipo: str, valor: float, par: ParametrosCota) -> str:
     if tipo == "Cota angular":
         return f"{numero(valor, par.precisao_angular)}°"
-    medida = numero(valor * UNIDADES_COTA.get(par.unidade, 100.0), par.precisao)
+    v = valor * UNIDADES_COTA.get(par.unidade, 100.0)
+    # a casa a mais só nas medidas retas (cota linear e alinhada), as da fôrma do TQS; arco, raio e diâmetro seguem
+    # a precisão
+    fracao = par.casa_se_fracionaria and tipo in ("Cota linear", "Cota alinhada")
+    medida = numero(v, casas_da_medida(v, par.precisao, fracao))
     if tipo == "Cota de raio":
         return f"R{medida}"
     if tipo == "Cota de diâmetro":

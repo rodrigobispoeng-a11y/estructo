@@ -2584,6 +2584,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     croquis_borda: dict = {}                  # L.10n5: marca das barras da borda → croqui do detalhe típico
     tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(face)
     distribuicao: dict = {}
+    papeis: dict = {}                    # FR.5a (D-1168): objeto → [laje, papel, lado] para a conferência das lajes
     barras_todas: list = []              # barras, faixas e textos de todas as lajes: o nome da laje sai delas (D-960)
     titulos_pendentes: list = []
     for lp in processadas:
@@ -2646,6 +2647,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                     hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
                 ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave], escala))
                 objetos.append(ob)
+                papeis[ob.id] = [lp.laje_id, pos.papel, faixa.lado]
                 if pos.papel == nv.PAPEL_BORDA_LIVRE:
                     _croqui_borda_livre(croquis_borda, lp, pos, marcas)
                 if ob.ferro.faixa is not None and not ob.ferro.so_relacao:   # L.10n5: barras da borda só na relação
@@ -2727,7 +2729,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                                if any(o.nivel == N_ENCHIMENTO for o in objetos) else []), objetos=objetos)
     doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_LAJE, "escala": escala, "face": face,
                      "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
-                     "lajes_3d": [_laje_3d(lp, edificio) for lp in processadas], "distribuicao_3d": distribuicao}
+                     "lajes_3d": [_laje_3d(lp, edificio) for lp in processadas], "distribuicao_3d": distribuicao,
+                     "papeis": papeis}
     return doc
 
 

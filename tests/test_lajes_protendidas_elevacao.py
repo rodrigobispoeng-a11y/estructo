@@ -69,7 +69,7 @@ def test_perfil_parabolico_nos_pontos_conferidos_a_mao():
     - simetria em relação ao apoio interno."""
     s = _estacoes(2 * L)
     m = [_continua_2_vaos(x) for x in s]
-    cabo = el.perfil_parabolico(el.pontos_notaveis(s, m, m), H, 4.285, 15.715)
+    cabo = el.perfil_parabolico(el.pontos_notaveis(s, m, m), 10.0, 4.285, 15.715)
     assert [p.x for p in cabo.elevacao] == pytest.approx([0, 300, 720, 800, 880, 1300, 1600])
     assert cabo.z(0) == pytest.approx(10.0) and cabo.z(1600) == pytest.approx(10.0)
     assert cabo.z(150) == pytest.approx(5.71375)
@@ -132,3 +132,101 @@ def test_mcab_zera_a_tensao_nas_fibras():
         assert -p / H - (m_sup + p * e) / (H * H / 6) == pytest.approx(0.0, abs=1e-9)
     # no meio: Mcab,inf = P·(k − e) = 353,985·0,090483
     assert ev.mcab(4.0)[0] == pytest.approx(6 * 117.99513 / 2 * (0.2 / 6 + 0.05715), rel=1e-6)
+
+
+def test_mcab_do_cabo_do_lado_da_excentricidade():
+    """Linha verde do TQS (Rodrigo, 06/12/2026): uma curva só, Pinf·(|e| + k) do lado do cabo: positiva onde o cabo
+    está abaixo do CG (fibra inferior), negativa onde está acima (fibra superior). Contínua de dois vãos: no baixo
+    (e = −5,715 cm) = Pinf·(0,05715 + 0,0333); no apoio (e = +5,715) = −Pinf·(0,05715 + 0,0333)."""
+    s = _estacoes(2 * L)
+    m = [_continua_2_vaos(x) for x in s]
+    ev = el.elevacao(_rpu(), H, s, m, m)
+    p, k = ev.p_por_metro, H / 6
+    assert ev.mcab_do_cabo(3.0) == pytest.approx(p * (0.05715 + k))
+    assert ev.mcab_do_cabo(8.0) == pytest.approx(-p * (0.05715 + k))
+    assert ev.mcab_do_cabo(3.0) == ev.mcab(3.0)[0] and ev.mcab_do_cabo(8.0) == ev.mcab(8.0)[1]
+
+
+# --- seção variável na largura da RPU (Eng. Rodrigo, 06/12/2026) ----------------------------------------------------
+def _laje(x0, y0, x1, y1, h, rebaixo=0.0, nervura=None):
+    from estructo.modelo.elementos import Laje
+    return Laje(contorno=[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], espessura=h, rebaixo=rebaixo, nervura=nervura)
+
+
+def test_secao_composta_de_dois_retangulos_conferida_a_mao():
+    """1 m × 20 cm e 1 m × 10 cm, topos alinhados: A = 0,30 m²; CG = (0,2·(−0,10) + 0,1·(−0,05))/0,3 = −0,08333 m;
+    I = 0,2³/12 + 0,2·0,016667² + 0,1³/12 + 0,1·0,033333² = 0,00091667 m⁴; ki = I/((CG − fundo)·A) =
+    0,00091667/(0,116667·0,3) = 0,026190 m; ks = I/((topo − CG)·A) = 0,00091667/(0,083333·0,3) = 0,036667 m."""
+    sc = el.Secao([(1.0, 0.0, 0.20), (1.0, 0.0, 0.10)])
+    assert sc.area == pytest.approx(0.30)
+    assert sc.cg == pytest.approx(-0.083333, abs=1e-6)
+    assert sc.inercia == pytest.approx(0.00091667, abs=1e-8)
+    assert (sc.k_inf, sc.k_sup) == pytest.approx((0.026190, 0.036667), abs=1e-6)
+    assert (sc.topo, sc.fundo, sc.topo_cabo, sc.fundo_cabo) == pytest.approx((0.0, -0.2, 0.0, -0.1))
+    # retangular: k = h/6
+    r = el.secao_retangular(0.2, 2.0)
+    assert (r.k_inf, r.k_sup) == pytest.approx((0.2 / 6, 0.2 / 6))
+
+
+def test_corte_na_largura_da_rpu_soma_as_lajes_atravessadas():
+    """RPU em x de 2,00 m centrada em y = 1: o corte pega 1 m da laje de 20 cm e 1 m da de 10 cm rebaixada 5 cm."""
+    from types import SimpleNamespace
+    pav = SimpleNamespace(lajes=[_laje(0, 0, 8, 1, 0.20), _laje(0, 1, 8, 2, 0.10, rebaixo=0.05)], rtes=[])
+    r = _rpu(pontos=[(0.0, 1.0), (8.0, 1.0)], largura=2.0)
+    from estructo.lajes import esforcos_rpu as er
+    sc = el.secao_no_corte(pav, (3.0, 1.0), (1.0, 0.0), er.regioes_da_rpu(pav, r))
+    assert [c for r_ in sorted(sc.retangulos) for c in r_] == pytest.approx([1.0, -0.05, 0.10, 1.0, 0.0, 0.20])
+
+
+def test_corte_em_nervurada_capa_nos_vazios_e_espessura_toda_nas_nervuras():
+    """Nervurada h = 25 cm (capa 5 + fôrma 20), intereixo 61 cm, vazio de 55 cm embaixo e 49 em cima (média 52):
+    o corte em y por x = 0,305 atravessa 4 vazios ⇒ 4·0,52 = 2,08 m só de capa e 2,44 − 2,08 = 0,36 m de nervuras
+    com a espessura toda; a parte maciça vizinha (y de 2,44 a 3,00, sem vazio) entra inteira."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import esforcos_rpu as er
+    from estructo.modelo.elementos import FormaNervura, NervuraLaje, VazioLaje
+    f = FormaNervura(altura=0.20, intereixo_x=0.61, vazio_inferior_x=0.55, vazio_superior_x=0.49,
+                     intereixo_y=0.61, vazio_inferior_y=0.55, vazio_superior_y=0.49)
+    nv = NervuraLaje(forma=f, capa=0.05, vazios=[VazioLaje((0.305, 0.305 + 0.61 * j)) for j in range(4)])
+    pav = SimpleNamespace(lajes=[_laje(0, 0, 1.22, 3.0, 0.25, nervura=nv)], rtes=[])
+    r = _rpu(pontos=[(0.0, 1.5), (1.22, 1.5)], largura=3.0)
+    sc = el.secao_no_corte(pav, (0.305, 1.5), (1.0, 0.0), er.regioes_da_rpu(pav, r))
+    assert [c for r_ in sorted(sc.retangulos) for c in r_] == pytest.approx([3.0 - 2.08, 0.0, 0.25, 2.08, 0.0, 0.05])
+
+
+def test_elevacao_com_secao_variavel_ao_longo_da_rpu():
+    """RPU de 8 m sobre a laje de 20 cm (x de 0 a 4) e a de 10 cm (x de 4 a 8), topos alinhados: referência no fundo
+    da de 20 cm (y = −0,20). Pontas no CG de cada seção: z = 10 cm (CG −0,10) e 15 cm (CG −0,05), e = 0 nas duas.
+    Ponto baixo em x = 3 (na de 20 cm): z = 3,5 + 0,785 = 4,285 cm; o Mcab usa o k de cada seção."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import esforcos_rpu as er
+    pav = SimpleNamespace(lajes=[_laje(0, -1, 4, 1, 0.20), _laje(4, -1, 8, 1, 0.10)], rtes=[])
+    r = _rpu(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=2.0)
+    s = _estacoes(8.0)
+    m = [20.0 * (1 - ((x - 3.0) / 5.0) ** 2) if x >= 3 else 20.0 * (1 - ((x - 3.0) / 3.0) ** 2) for x in s]
+    env = er.EnvoltoriaRpu(r.id, 2.0, ["QP1"], list(s), [(x, 0.0) for x in s], [[v * 2.0] for v in m],
+                           [[v] for v in m], [[v] for v in m], [(1.0, 0.0)] * len(s))
+    ev = el.da_envoltoria(r, pav, env)
+    assert ev.referencia == pytest.approx(-0.20)
+    assert ev.secao_em(1.0).altura == pytest.approx(0.20) and ev.secao_em(7.0).altura == pytest.approx(0.10)
+    assert ev.cabo.z(0) == pytest.approx(10.0) and ev.cabo.z(800) == pytest.approx(15.0)
+    assert ev.excentricidade(0.0) == pytest.approx(0.0) and ev.excentricidade(8.0) == pytest.approx(0.0)
+    assert [(p.tipo, p.s) for p in ev.pontos] == [("ponta", 0.0), ("baixo", 3.0), ("ponta", 8.0)]
+    assert ev.cabo.z(300) == pytest.approx(4.285)
+    for x in (2.0, 6.0):
+        sc = ev.secao_em(x)
+        assert ev.mcab(x)[0] == pytest.approx(ev.p_por_metro * (sc.k_inf - ev.excentricidade(x)))
+
+
+def test_editar_excentricidade_refaz_o_mcab_na_hora():
+    """Biapoiada (h = 20 cm): o ponto baixo em x = 4 m vai a e = −3 cm ⇒ z = 10 − 3 = 7 cm e Mcab,inf =
+    P·(0,2/6 + 0,03); e = −50 cm passa do limite e fica em −5,715 cm (cobrimento + bainha)."""
+    s, m = _biapoiada(30.0)
+    ev = el.elevacao(_rpu(pontos=[(0.0, 0.0), (L, 0.0)]), H, s, m, m)
+    i = next(k for k, p in enumerate(ev.cabo.elevacao) if p.x == pytest.approx(400))
+    assert ev.definir_excentricidade(i, -0.03) == pytest.approx(-0.03)
+    assert ev.cabo.z(400) == pytest.approx(7.0)
+    assert ev.mcab(4.0)[0] == pytest.approx(ev.p_por_metro * (0.2 / 6 + 0.03))
+    assert ev.definir_excentricidade(i, -0.50) == pytest.approx(-0.05715)

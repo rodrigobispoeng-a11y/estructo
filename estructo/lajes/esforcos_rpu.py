@@ -67,6 +67,7 @@ class EnvoltoriaRpu:
     total: list[list[float]] = field(default_factory=list)          # [estação][combinação], kN·m
     pico_max: list[list[float]] = field(default_factory=list)       # maior m por metro no corte, kN·m/m
     pico_min: list[list[float]] = field(default_factory=list)       # menor m por metro no corte, kN·m/m
+    tangentes: list[Ponto] = field(default_factory=list)            # direção da RPU em cada estação (unitária)
 
     # envoltórias (máximo e mínimo entre as combinações)
     def total_max(self) -> list[float]:
@@ -97,7 +98,8 @@ class EnvoltoriaRpu:
         idx = [k for k, c in enumerate(self.combinacoes) if c in set(nomes)]
         return EnvoltoriaRpu(self.rpu_id, self.largura, [self.combinacoes[k] for k in idx], list(self.s),
                              list(self.pontos), [[v[k] for k in idx] for v in self.total],
-                             [[v[k] for k in idx] for v in self.pico_max], [[v[k] for k in idx] for v in self.pico_min])
+                             [[v[k] for k in idx] for v in self.pico_max], [[v[k] for k in idx] for v in self.pico_min],
+                             list(self.tangentes))
 
 
 # --- geometria da linha de corte ---------------------------------------------------------------
@@ -253,6 +255,7 @@ def extrair(campos: Sequence[CampoBarra], combinacoes: Sequence[str], rpu, regio
                 pmin[k] = min(pmin[k], mn[k])
         env.s.append(s)
         env.pontos.append(p)
+        env.tangentes.append(t)
         env.total.append(total)
         env.pico_max.append([0.0 if v == -math.inf else v for v in pmax])
         env.pico_min.append([0.0 if v == math.inf else v for v in pmin])

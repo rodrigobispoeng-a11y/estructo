@@ -301,6 +301,9 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     assert ev.h == pytest.approx(0.10) and ev.n_adotado >= 1
     assert editor.mensagens.item(0).text().startswith("*** Aviso: Número de cabos pré-dimensionados")
     assert editor.elevacao.momentos() == pytest.approx(env.por_metro(nomes.index("QP1")))
+    k = nomes.index("QP1")
+    assert editor.elevacao.picos() == (pytest.approx([v[k] for v in env.pico_max]),
+                                       pytest.approx([v[k] for v in env.pico_min]))
     linhas = editor.elevacao.linhas_do_painel()
     assert linhas[0] == "Combinação: QP1" and f"Cabos      = {ev.n_adotado}" in linhas
     editor.combinacao.setCurrentIndex(0)
@@ -320,3 +323,27 @@ def test_detalhar_outra_rpu_pelo_clique_na_planta(editor, qtbot):
     meio = r.pontos[0][0] + 1.0, r.pontos[0][1]
     _clicar(qtbot, editor.area, *meio)
     assert editor.pilha.currentWidget() is editor.elevacao and editor.rpu_elevacao is r
+
+
+def test_arrastar_ponto_do_cabo_refaz_o_mcab(editor, qtbot):
+    """Rodrigo, 06/12/2026: mudar a excentricidade do cabo muda na hora o diagrama do cabo (Mcab)."""
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    v = editor.elevacao
+    v.resize(1400, 700)
+    ev = v.ev
+    k = next(i for i, p in enumerate(ev.cabo.elevacao) if 0 < i < len(ev.cabo.elevacao) - 1)
+    pt = ev.cabo.elevacao[k]
+    s = pt.x / 100.0
+    antes = ev.mcab_do_cabo(s)
+    q = v.quadros()["perfil"]
+    _b, _a, _h, py = v._geometria_perfil(q)
+    de = QPointF(v.x_de(s, q), py(pt.z)).toPoint()
+    assert v.ponto_no_pixel(QPointF(de)) == k
+    qtbot.mousePress(v, Qt.MouseButton.LeftButton, pos=de)
+    qtbot.mouseMove(v, pos=de + __import__("PySide6.QtCore", fromlist=["QPoint"]).QPoint(0, -12))
+    qtbot.mouseRelease(v, Qt.MouseButton.LeftButton)
+    assert ev.cabo.elevacao[k].z != pytest.approx(pt.z)
+    assert ev.mcab_do_cabo(s) != pytest.approx(antes)
+    assert "Mcab refeito" in editor.rodape.text()

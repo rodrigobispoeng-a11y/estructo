@@ -643,6 +643,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         col = QVBoxLayout(self)
         col.addWidget(self.faixa)
         self.elevacao = VistaElevacaoRpu()
+        self.elevacao.perfilAlterado.connect(lambda: self.rodape.setText(
+            "Perfil editado: Mcab refeito. «Recalcular perfil» volta ao traçado automático e recalcula os cabos."))
         self.pilha = QStackedWidget()
         self.pilha.addWidget(self.area)
         self.pilha.addWidget(self.elevacao)

@@ -20,3 +20,14 @@ Testes: `tests/test_lajes_protendidas_elevacao.py` (força, excentricidade do TQ
 conferidas à mão, número de cabos por cada critério, Mcab zera as fibras) e dois testes novos em
 `tests/test_lajes_protendidas_editor.py`. Capturas em `lajes-protendidas/capturas-estructo/lp3a-*.png` na pasta do
 projeto, lado a lado com a captura 06 do TQS. Pendente: ok visual.
+
+Ajustes do Eng. Rodrigo (06/12/2026, 02h00–02h07 UTC):
+- Unidades nas linhas do pé (`s (m)`, `Mcab (tf·m/m)`, `Mmáx/Mméd/Mmín (tf·m/m)`).
+- Cores do quadro de momentos como as do TQS: verde = Mcab (uma curva só, do lado do cabo: `mcab_do_cabo`),
+  vermelho = momento médio na largura, magenta = máximo e ciano = mínimo por metro ao longo do corte, com legenda.
+- A linha tracejada do perfil é o CG da seção, e a seção varia ao longo da RPU: `Secao` (retângulos do corte na
+  largura da RPU/RTE pelas lajes atravessadas, com rebaixo; na nervurada, capa nos vazios e espessura toda nas
+  nervuras e regiões maciças), A, CG, I, Wi/A e Ws/A; o perfil, o Mcab e o número de cabos usam a seção de cada
+  estação (D-1153, itens 6 e 7).
+- Editar a excentricidade refaz o Mcab na hora: os pontos do cabo se arrastam na elevação e o duplo clique pede o
+  valor («Excentricidade num ponto»), dentro do cobrimento (`ElevacaoRpu.definir_excentricidade`).

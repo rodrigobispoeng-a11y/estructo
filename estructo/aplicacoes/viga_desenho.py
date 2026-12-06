@@ -804,13 +804,14 @@ class _Viga:
 
     def _cota(self, xa: float, xb: float, y: float, txt: str, y_barra: float) -> None:
         """Cota da ponta solta (exemplo V256 do escritório, 18/11/2026) no estilo de cota dos detalhes (`estilos_cota.
-        DETALHE`, o da seção do pilar, Eng. Rodrigo 06/12/2026; antes a linha era tracejada em INDICACAO e o valor
-        ficava entre a barra e a linha): linha contínua passando 0,18 além das chamadas; chamadas verticais de 0,1 da
+        DETALHE`, o da seção do pilar, Eng. Rodrigo 06/12/2026; antes o valor ficava entre a barra e a linha): linha
+        TRACEJADA como antes (ESTILO_TQS_0002, em INDICACAO; Eng. Rodrigo 06/12/2026 23h48 Cuiabá: «na ponta solta da
+        viga, mantenha tracejado como estava antes») passando 0,18 além das chamadas; chamadas verticais de 0,1 da
         barra (`CHAMADA_PONTA`) a 0,18 além da linha; tiques de 0,15 a 45°; o valor (0,2) do lado de fora da linha, a
         0,1 dela (`AFASTA_COTA`), no meio ou, sem lugar entre as chamadas, depois da ponta direita."""
         lado = 1.0 if y > y_barra else -1.0
         self.d.cota((xa, y_barra), (xb, y_barra), (0.0, lado), txt, nivel=N_COTAS, afastamento=abs(y - y_barra),
-                    origem=CHAMADA_PONTA)
+                    origem=CHAMADA_PONTA, nivel_linha=N_COTA_PONTA)
 
     def _chamada_em_duas(self, b: am.BarraViga) -> bool:
         """Positivo mais curto que a chamada numa linha: a chamada embaixo dele em duas linhas («2 N6 ø 12.5» e «C=95»)."""

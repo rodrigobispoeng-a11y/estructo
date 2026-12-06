@@ -147,12 +147,12 @@ def test_cota_auxiliar_ate_a_face_mais_perto_pelas_regras():
     assert c.valor == 80 and c.face == pytest.approx(4.0)
     (a, b) = c.linhas[0].pontos
     assert a == pytest.approx((3.11, 1.2)) and b == pytest.approx((4.09, 1.2))
-    # no padrão da cota da ponta do detalhe (24/11 23h11), no estilo de cota dos detalhes (06/12/2026): tudo no nível
-    # das cotas; chamada de 1 mm da barra (1,05) a 1,8 mm além da linha (1,29); o valor «80» 1 mm acima da LINHA
+    # no padrão da cota da ponta do detalhe (24/11 23h11), no estilo de cota dos detalhes (06/12/2026): a linha
+    # tracejada no nível 236 (Eng. Rodrigo 06/12 23h48: «mantenha tracejado»), o resto no nível das cotas; chamada de 1 mm da barra (1,05) a 1,8 mm além da linha (1,29); o valor «80» 1 mm acima da LINHA
     # (1,20 + 0,05 = 1,25, do lado de fora), centrado entre 3,20 e 4,00 pela largura real na Romans
     from estructo.desenho import estilos_cota as ec
     from estructo.desenho.fonte_romans import largura_do_texto
-    assert {o.nivel for o in c.objetos} == {ec.NIVEL_COTAS}
+    assert c.objetos[0].nivel == 236 and {o.nivel for o in c.objetos[1:]} == {ec.NIVEL_COTAS}
     chamadas = [o.primitiva.pontos for o in c.objetos[1:] if o.primitiva is not None
                 and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9]
     assert sorted(round(p[0][0], 6) for p in chamadas) == [3.2, 4.0]
@@ -236,7 +236,8 @@ def test_cota_auxiliar_na_posicao_livre_da_v1(qtbot):
     assert c.valor == 35 and c.face == pytest.approx(4.9)
     assert c.linhas[0].pontos[0][1] == pytest.approx(2.05)
     from estructo.desenho import estilos_cota as ec
-    fixa = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == ec.NIVEL_COTAS and o.primitiva is not None
+    from estructo.aplicacoes import viga_desenho as vd
+    fixa = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == vd.N_COTA_PONTA and o.primitiva is not None
             and o.primitiva.pontos[0][0] < 1.0 and o.primitiva.pontos[0][1] > 1.0
             and o.primitiva.pontos[0][1] == o.primitiva.pontos[1][1]]   # a linha da cota do N2, na ponta esquerda
     assert fixa == [pytest.approx(2.05)]

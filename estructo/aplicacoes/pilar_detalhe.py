@@ -232,15 +232,16 @@ class _Det:
 
     # ----------------------------------------------------------------------------------------------- peças do modelo
     def cota(self, a, b, lado, valor: str, fora: str = "b", nivel: int = N_TEXTOS, afastamento: float | None = None,
-             origem: float | None = None):
+             origem: float | None = None, nivel_linha: int | None = None):
         """Cota do modelo entre a e b (cm de papel), do lado `lado` (normal unitária para fora), no estilo de cota dos
         detalhes (`desenho.estilos_cota.DETALHE`, o desta cota da seção, escolhido pelo Eng. Rodrigo em 06/12/2026 para
         todo detalhe): linhas de chamada a 0,2 do objeto passando 0,18 da linha de cota (a 0,3), linha passando 0,18
         das chamadas, tiques de 0,15 a 45° e o texto a 0,1 da linha, no meio, do lado de fora. Cota curta: o texto
-        depois da ponta `fora` ("a" ou "b")."""
+        depois da ponta `fora` ("a" ou "b"). `nivel_linha`: nível só da linha de cota (a da ponta solta da viga fica
+        tracejada, Eng. Rodrigo 06/12/2026)."""
         c = ec.em_tracos(a, b, lado, valor, 0.1, afastamento=afastamento, origem=origem, fora=fora)
-        for p, q in c.linhas:
-            self.linha(nivel, p, q)
+        for i, (p, q) in enumerate(c.linhas):
+            self.linha(nivel if i or nivel_linha is None else nivel_linha, p, q)
         self.texto(nivel, valor, c.insercao, c.altura, c.angulo)
 
     def simbolo(self, c, tipo: str):

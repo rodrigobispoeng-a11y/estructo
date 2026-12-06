@@ -130,13 +130,14 @@ def test_cores_da_tela_do_nivel_das_cotas():
 
 
 def test_viga_cota_da_ponta_no_nivel_das_cotas():
-    """A cota da ponta solta da viga sai no nível das cotas, com a linha contínua, e o valor do lado de fora."""
+    """A cota da ponta solta da viga: a linha tracejada como antes (nível 236, Eng. Rodrigo 06/12/2026 23h48), chamadas,
+    tiques e valor no nível das cotas, o valor do lado de fora."""
     from estructo.aplicacoes import pilar_detalhe as pd
     from estructo.aplicacoes import viga_desenho as vd
     from types import SimpleNamespace
     det = pd._Det(50, 50, pd.ESTILOS[pd.MODELO_LANCE])
     vd._Viga._cota(SimpleNamespace(d=det), 1.0, 3.0, 0.4, "41", 0.0)
-    assert {o.nivel for o in det.objetos} == {vd.N_COTAS}
+    assert det.objetos[0].nivel == vd.N_COTA_PONTA and {o.nivel for o in det.objetos[1:]} == {vd.N_COTAS}
     t = next(o.anotacao for o in det.objetos if o.anotacao is not None)
     assert t.pontos[0][1] / det.m == pytest.approx(0.4 + 0.1)          # base do texto 1 mm acima da linha
     assert dict(vd.NIVEIS)[vd.N_COTAS] == ec.NOME_NIVEL_COTAS

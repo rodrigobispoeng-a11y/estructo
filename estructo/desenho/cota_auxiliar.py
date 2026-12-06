@@ -9,7 +9,7 @@ face de apoio mais perto, pelas regras da cota da ponta solta da viga (`aplicaco
 - a ponta amarrada na extremidade da viga (a menos de 5 cm) não se cota;
 - valor em cm inteiros (round); abaixo de 1 cm, sem cota;
 - o desenho é o da cota da ponta do detalhe (`viga_desenho._Viga._cota`), no estilo de cota dos detalhes
-  (`estilos_cota.DETALHE`, 06/12/2026): linha contínua no nível das cotas, 4 mm acima da barra, 1,8 mm além das
+  (`estilos_cota.DETALHE`, 06/12/2026): linha tracejada como antes (nível 236), 4 mm acima da barra, 1,8 mm além das
   chamadas; chamadas de 1 mm da barra a 1,8 mm além da linha; tique de 1,5 mm a 45°; o valor (2 mm) do lado de fora.
 As faces vêm de `aplicacao["apoios_elevacao"]` (detalhes novos de viga); nos detalhes antigos, das linhas auxiliares das
 faces (nível 234, traço longo-traço curto) que cruzam a altura da barra, todas tratadas como face de pilar.
@@ -33,7 +33,7 @@ class CotaAuxiliar:
     valor: int                     # cm
     linhas: list                   # Primitiva («Linha»)
     texto: tuple                   # (texto, canto de baixo à esquerda, altura mm)
-    objetos: list = None           # ObjetoDesenho nos níveis da cota da ponta (236 a linha, 221 chamadas e texto)
+    objetos: list = None           # ObjetoDesenho nos níveis da cota da ponta (236 a linha tracejada; chamadas, tiques e texto no 252)
 
 
 def _apoios(doc, y: float):

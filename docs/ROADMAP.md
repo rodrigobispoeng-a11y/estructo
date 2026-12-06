@@ -2812,7 +2812,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     diagrama do pórtico, caso EMPU = grelha 5), linha afastada meia largura + 15 cm para o lado do aterro (no eixo o
     FXEXTME para), viga de coroamento da cortina, «CORTINA»/«EMCONTSOL»/«EMPUXO» do LDF lidos, volta pareada com o
     muro/cortina. Rodadas EST-PB7A–F: EST-PB7F CONFERE; empuxo de 58,65 tf empurra do aterro para dentro (+x)
-  - [ ] PB.7b Reações das lajes da cortina de estacas como carga horizontal no TQS; pilar «simula cortina»
+  - [x] PB.7b Reações das lajes da cortina de estacas como carga horizontal no TQS; pilar «simula cortina» (06/12/2026,
+    D-1176, PR #1034): reações por planta repartidas pelos pilares como corpo rígido, concentradas só FX/FY no caso
+    EMPU (FOR0001 caso 5 FY −224,55 tf = soma do LDF); pilar «CORTINA» nos dois sentidos (exposição do pilar não existe
+    na API); viga da contenção nos cruzamentos e na divisão das lajes; LDF lê FX/FY/MX/MY das concentradas
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)

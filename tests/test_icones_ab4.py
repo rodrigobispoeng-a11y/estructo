@@ -21,9 +21,15 @@ def _svg(nome: str) -> str:
     return caminho_icone(nome).read_text(encoding="utf-8")
 
 
+# desenhados só para fundo petróleo/marinho (via `icone_claro`), onde o selo branco é o contraste certo:
+# AB.7, botão «Processar» da barra superior
+SO_EM_FUNDO_ESCURO = {"processar_global_topo"}
+
+
 def test_nenhum_selo_branco():
     """O selo branco some no tema escuro (o símbolo sai na cor do texto, claro sobre branco)."""
-    brancos = [n for n in icones_disponiveis() if 'fill="#FFFFFF" stroke="none"/>' in _svg(n)
+    brancos = [n for n in icones_disponiveis() if n not in SO_EM_FUNDO_ESCURO
+               and 'fill="#FFFFFF" stroke="none"/>' in _svg(n)
                and re.search(r'<circle[^>]*fill="#FFFFFF"', _svg(n))]
     assert not brancos
 

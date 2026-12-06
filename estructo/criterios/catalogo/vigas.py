@@ -192,6 +192,23 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 0.1, 0.03, 0.3, "comprimento",
                       "procedimento França 9074 (D-1163)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    DefinicaoCriterio("vigas_desnivel_laje_estribo",
+                      "Vigas: na viga de desnível entre duas lajes, somar a um ramo do estribo a armadura do negativo "
+                      "da laje (procedimento França)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "procedimento França 9504 (D-1167)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    DefinicaoCriterio("vigas_desnivel_laje_minima",
+                      "Vigas: viga de desnível: a armadura do negativo da laje no ramo respeita a mínima de flexão da "
+                      "faixa de 100 cm × bw (desligado: só a calculada)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.3.5.2.1; hipótese conservadora da D-1167", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    DefinicaoCriterio("vigas_desnivel_laje_minimo",
+                      "Vigas: desnível entre as lajes a partir do qual o estribo da viga recebe o negativo da laje",
+                      "Vigas: dimensionamento", 0.01, 0.0, 1.0, "comprimento",
+                      "D-1167 (o mesmo 1 cm da separação do negativo da laje, D-1166)", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -213,4 +230,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "balancim_forca", "balancim_braco", "balancim_espacamento", "gancho_forca", "gancho_largura_max",
         "gancho_inversao_minima", "gancho_inversao_maxima", "impacto_forca", "gama_balancim", "gama_gancho",
         "gama_impacto", "bw_minimo", "h_laje_minimo", "s_minimo_estribo", "laje_reto_minimo")},
+    "vigas_desnivel_laje_estribo": ("Vigas",),
+    "vigas_desnivel_laje_minimo": ("Vigas",),
+    "vigas_desnivel_laje_minima": ("Vigas",),
 }

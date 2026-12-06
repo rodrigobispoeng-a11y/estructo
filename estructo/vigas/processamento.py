@@ -325,6 +325,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     pavimento_id = pav.id
     try:
         vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
+        _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
             try:
@@ -372,6 +373,26 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     if vp.erro_calculo is None:
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
         _fissuracao(projeto, edificio, v, vp)
+
+
+def _desnivel_de_laje(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:
+    """FR.4c2 (procedimento França 9504, D-1167): o negativo da laje junto da viga de desnível, pela grelha, vai na
+    entrada da viga (`VigaEntrada.desnivel_laje`) para somar num ramo do estribo. Na rampa, o eixo da entrada já está
+    em planta e as abscissas em verdadeira grandeza."""
+    import dataclasses
+    from estructo.vigas import desnivel_laje as dl
+    try:
+        est = dl.do_pavimento(proc, projeto, edificio, pav, v, list(vp.entrada.eixo), vp.entrada.inclinacao)
+    except (ValueError, KeyError) as erro:      # a extração que falha não derruba o dimensionamento da viga
+        vp.avisos.append(f"viga de desnível: o negativo da laje não foi lido da grelha ({erro}); conferir o estribo "
+                         "à mão (D-1167)")
+        return
+    if est:
+        vp.entrada = dataclasses.replace(vp.entrada, desnivel_laje=est,
+                                         desnivel_laje_minima=dl.minima(projeto, edificio, v))
+        md = max(m for _s, m in est)
+        vp.avisos.append(f"viga de desnível entre lajes: o negativo da laje (até {md:.2f} kN·m/m) entra num ramo do "
+                         "estribo (procedimento França 9504, D-1167)".replace(".", ","))
 
 
 def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:

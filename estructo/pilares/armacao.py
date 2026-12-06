@@ -115,9 +115,6 @@ INCLINACAO_ENGARRAFAMENTO_ESCRITORIO = 1.0 / 5.0   # P1 Lance 5 do escritório: 
 RECUO_MAX_ENGARRAFAMENTO_CM = 7.5           # ACI 318-19, 10.7.4: face que recua 75 mm ou mais não engarrafa
 FATOR_FORCA_DOBRA = 1.5                     # ACI 318-19, 10.7.4: estribos na dobra para 1,5 × a componente horizontal
 FAIXA_DOBRA_CM = 15.0                       # ACI 318-19, 10.7.4: estribos a até 150 mm da dobra
-# FR.2c2 (procedimento França 9300, critério `pilares_arranque_bloco_alto`, D-1162): na fundação mais alta que isto
-# parte das barras do arranque vai até o fundo e parte entra só máx(40φ; ℓb,nec)
-ALTURA_FUNDACAO_ALTA_M = 2.0
 AFASTAMENTO_ALTERNADA_CM = 20  # FR.2b: procedimento França 9300, emenda alternada de 40φ + 20 cm (D-1160)
 GANCHO_ARRANQUE_CM = 20       # gancho de 90° no pé do arranque, critério do escritório (prancha-modelo; D-311)
 # junção do arranque com o primeiro lance (U.13e3f, D-317): como o critério "Juntar armadura do arranque e primeiro
@@ -746,7 +743,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     de 2·ℓb (o da 9.5.2.2 com α0t = 2: ℓ0t = 2·ℓb,nec), como se as barras fossem tracionadas, nunca os n·φ do
     escritório (D-422).
     `arranque_curto_cm` (FR.2c2, procedimento França 9300, critério `pilares_arranque_bloco_alto`, D-1162): fundação
-    mais alta que 2 m; `barras_curtas` do arranque entram só esse tanto abaixo do nível (retas, sem gancho;
+    mais alta que o limite do critério `pilares_arranque_bloco_alto_altura` (padrão 2,00 m); `barras_curtas` do arranque entram só esse tanto abaixo do nível (retas, sem gancho;
     `entrada_curta_cm`) e as demais vão até o fundo com o gancho. 0 = todas até o fundo. Não vale no tirante, no
     primeiro lance com tração (inclusive o 2·ℓb da FR.2c1), com a emenda alternada no pé do 2º lance e o arranque
     junto, nem quando a entrada curta não é menor que o embutimento.

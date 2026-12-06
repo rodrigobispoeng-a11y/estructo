@@ -106,7 +106,7 @@ def test_nao_aplica_com_tracao_tirante_ou_entrada_maior_que_o_bloco():
 
 
 def test_arranque_separado_curto_mais_traspasse():
-    # separado: até o fundo 20 + 245 + ℓ0c (φ16, C25: ℓb,nec = 602,7 → 65 ≥ 40φ = 65) = 330; curtas 65 + 65 = 130
+    # separado: até o fundo 20 + 245 + ℓ0c (φ16, C25: ℓb,nec = 60,3 cm e 40φ = 64 cm → 65) = 330; curtas 65 + 65 = 130
     arm = _armar(arranque_junto=False, arranque_curto_cm=65, traspasse_escritorio=True)
     l0 = ar.traspasse_compressao_cm(25.0, 16.0)
     assert l0 == 65
@@ -172,8 +172,15 @@ def test_modelo_pilar_sobre_bloco_alto(exemplo):
         bloco.altura = 1.20
         assert pm.arranque_curto_cm(e, p4, 30.0, 16.0, None) == 0                  # bloco baixo
         bloco.altura = 2.50
-        fck = min(30.0, e.fck_do_pavimento(next(p for p in e.pavimentos if p.id == p4.nasce_pavimento_id)))
-        assert pm.arranque_curto_cm(e, p4, 30.0, 16.0, None) == ar.entrada_curta_cm(fck, 16.0)
+        fck_bloco = bloco.fck
+        # à mão: bloco C20, pilar C30, φ16 → ℓb no C20 = 69,9 cm > 40φ = 64 → 70 cm (o fck do bloco governa)
+        bloco.fck = 20.0
+        assert pm.arranque_curto_cm(e, p4, 30.0, 16.0, None) == 70
+        # bloco C30, pilar C25 → o do pilar governa: 65 cm
+        bloco.fck = 30.0
+        assert pm.arranque_curto_cm(e, p4, 25.0, 16.0, None) == 65
+        bloco.fck = fck_bloco
+        fck = min(30.0, float(bloco.fck if bloco.fck is not None else e.fck_fundacoes))
         assert pm.arranque_curto_cm(e, p4, 30.0, 16.0, {"arranque_bloco_alto": "Todas até o fundo"}) == 0
         assert pm.arranque_curto_cm(e, p4, 30.0, 16.0, {"arranque_bloco_alto_altura": 3.0}) == 0
         lances, _arr, _nb, _cob, arm = pm.armar(e, p4)
@@ -191,7 +198,6 @@ def test_criterios_chegam_pelas_opcoes(exemplo):
     pr, e = exemplo
     op = pm.opcoes_de_arranque(pr, e)
     assert (op["arranque_bloco_alto"], op["arranque_bloco_alto_altura"]) == ("Pelo procedimento França", 2.0)
-    assert ar.ALTURA_FUNDACAO_ALTA_M == 2.0
 
 
 @pytest.mark.parametrize("junto", [True, False])

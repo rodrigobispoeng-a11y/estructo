@@ -346,8 +346,8 @@ def arranque_em_viga(edificio, pilar, fck: float, phi_mm: float, arranque: dict 
 def arranque_curto_cm(edificio, pilar, fck: float, phi_mm: float, arranque: dict | None) -> int:
     """FR.2c2 (procedimento França 9300, critérios `pilares_arranque_bloco_alto` e `..._altura`, D-1162): quanto o grupo
     curto do arranque entra na fundação (bloco ou sapata lançados) mais alta que o limite (padrão 2,00 m), cm:
-    máx(40φ; ℓb,nec) (`armacao.entrada_curta_cm`), com o menor fck entre o do pilar e o da planta da fundação
-    (CONSERVADOR: a barra se ancora no concreto da fundação). 0 = todas as barras até o fundo."""
+    máx(40φ; ℓb,nec) (`armacao.entrada_curta_cm`), com o menor fck entre o do pilar e o da fundação (o do bloco ou
+    da sapata, ou o das fundações do edifício; CONSERVADOR: a barra se ancora no concreto da fundação). 0 = todas as barras até o fundo."""
     from estructo import criterios as cr
     from estructo.pilares.armacao import entrada_curta_cm
     a = arranque or {}
@@ -357,9 +357,11 @@ def arranque_curto_cm(edificio, pilar, fck: float, phi_mm: float, arranque: dict
     f = fundacao_do_pilar(edificio, pilar)
     if f is None or not getattr(f, "altura", None) or float(f.altura) <= limite + 1e-9:
         return 0
-    pav = next((p for p in edificio.pavimentos if p.id == pilar.nasce_pavimento_id), None)
-    fck_f = edificio.fck_do_pavimento(pav) if pav is not None else fck
-    return entrada_curta_cm(min(float(fck), float(fck_f)), phi_mm)
+    # fck da fundação como o cálculo dela (`modelo.blocos.para_contrato`, `sapatas.calculo.materiais`): o próprio, ou o
+    # das fundações do edifício
+    fck_f = getattr(f, "fck", None)
+    fck_f = float(fck_f) if fck_f is not None else float(getattr(edificio, "fck_fundacoes", fck))
+    return entrada_curta_cm(min(float(fck), fck_f), phi_mm)
 
 
 def variacao_secao(arranque: dict | None) -> str:

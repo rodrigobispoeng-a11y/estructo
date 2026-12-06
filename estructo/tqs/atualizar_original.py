@@ -7,8 +7,8 @@ Três estados, todos no formato do pacote de ida (`estructo.tqs.ida.pacote`: cm,
 
 Regra (fusão de três vias, hipótese D-1119): um campo só muda no original se o TQS o mudou em relação à base E o
 original ainda está como na base; se os dois mudaram para valores diferentes, fica o do Estructo e a linha sai como
-conflito. O que o TQS não mudou nunca é tocado, e o que só o Estructo tem (armaduras, detalhes, fundações, muros,
-escadas, anotações) não passa por aqui. Tolerâncias as da conferência da montagem (`conferir_ida`, D-680): 1 mm em
+conflito. O que o TQS não mudou nunca é tocado, e o que só o Estructo tem (armaduras, detalhes, muros, escadas,
+anotações) não passa por aqui. Tolerâncias as da conferência da montagem (`conferir_ida`, D-680): 1 mm em
 coordenadas e seções; cargas por área com a regra das duas casas do TQS (D-1110: 0,101972 tf/m² enviado volta 0,10 e
 não é mudança).
 
@@ -20,12 +20,21 @@ contorno do TQS), para a viga que foi com outro número (PB.2b: «VA1» vai como
 Tudo o que muda nos elementos sai numa `Diferenca` só (um Ctrl+Z): pilar (seção por lance, ângulo, posição), viga
 (b, h, DFS, eixo, carga linear da viga inteira), laje (espessura, rebaixo, carga por área da laje inteira); elementos
 novos no TQS são criados; os que o TQS apagou são apagados (em `apagados`, que a tela pode deixar de fora se a
-validação recusar). Critérios do edifício (fck, CAA, cobrimentos, modelo, vento, casos novos) só com o `volta.json`
+validação recusar).
+
+PB.4b (D-1170): fundações e viga alavanca na volta, pela mesma fusão de três vias. A sapata e o bloco do TQS são
+relidos no sistema local do elemento do Estructo (o bloco importado do LDF tem o giro do arranjo do catálogo, não o do
+original) e comparados no que o LDF traz: sapata = base, excentricidade do topo, altura, rodapé, colarinho e posição;
+bloco = caixa, altura, DFS, número e diâmetro das estacas, espaçamento entre eixos e posição. Embutimento, comprimento
+das estacas e distância à face não estão no LDF lido (ficam os do Estructo). Viga alavanca: b, h e DFS.
+
+Critérios do edifício (fck, CAA, cobrimentos, modelo, vento, casos novos) só com o `volta.json`
 (`com_criterios`) e fora do histórico, como os Dados do edifício.
 """
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -123,6 +132,37 @@ def _viga_perto(b: dict, t: dict) -> bool:
 
 def _laje_perto(b: dict, t: dict) -> bool:
     return pg.ponto_no_poligono(tuple(b["ponto"]), t["contorno"]) == pg.DENTRO
+
+
+def _fundacao_perto(b: dict, t: dict) -> bool:
+    return b["tipo"] == t["tipo"] and math.dist(b["centro"], t["centro"]) <= TOL_CM
+
+
+def _vetor(a, b) -> bool:
+    return a is not None and b is not None and len(a) == len(b) and all(_num(x, y) for x, y in zip(a, b))
+
+
+def _espacamento(f: dict) -> float:
+    """O espaçamento entre eixos das estacas que o LDF guarda (SX; o importador gera o arranjo do catálogo com ele nas
+    duas direções): o menor dos dois não nulos."""
+    return min((s for s in f.get("espacamento", ()) if s > TOL_CM), default=0.0)
+
+
+def _dims(v) -> str:
+    return " × ".join(_n(x) for x in v)
+
+
+def _retangulo(centro, dim) -> list[tuple[float, float]]:
+    """Contorno retangular (m, local) com o centro e as dimensões dados."""
+    cx, cy = centro
+    bx, by = dim[0] / 2, dim[1] / 2
+    return [(round(cx - bx, 6) + 0.0, round(cy - by, 6) + 0.0), (round(cx + bx, 6) + 0.0, round(cy - by, 6) + 0.0),
+            (round(cx + bx, 6) + 0.0, round(cy + by, 6) + 0.0), (round(cx - bx, 6) + 0.0, round(cy + by, 6) + 0.0)]
+
+
+def _centro_caixa(contorno) -> tuple[float, float]:
+    x0, y0, x1, y1 = ida._caixa(contorno)
+    return ((x0 + x1) / 2, (y0 + y1) / 2)
 
 
 # --- planejador -----------------------------------------------------------------------------------------------------
@@ -335,6 +375,7 @@ class _Plano:
                                                 f"{_n(pt[campo])} no TQS; altere nos Dados do edifício"))
             self._vigas(pb, pt, pa)
             self._lajes(pb, pt, pa)
+            self._fundacoes(pb, pt, pa)
 
     def _vigas(self, pb: dict, pt: dict, pa: dict) -> None:
         pares, apagadas, novas = _parear(pb["vigas"], pt["vigas"], _viga_perto)
@@ -345,10 +386,10 @@ class _Plano:
                 continue
             tipo, _pav, _obj = self._objeto(a["id"])
             onde = f"{pa['nome']}, {a['nome']}"
+            if tipo == "VigaAlavanca":
+                self._alavanca(onde, a["id"], b, t, a)
+                continue
             if tipo != "Viga":
-                if not (_num(b["b"], t["b"]) and _num(b["h"], t["h"])):
-                    self.linhas.append(("Fica", f"{onde}: viga alavanca com outra seção no TQS; as fundações voltam "
-                                                "na PB.4b"))
                 continue
             largura = False
             for campo, rotulo in (("b", "b (cm)"), ("h", "h (cm)"), ("dfs", "DFS (cm)")):
@@ -374,6 +415,11 @@ class _Plano:
         for b in apagadas:
             if not b.get("alavanca"):
                 self._apagar(b, f"{pa['nome']}, viga")
+            elif b.get("id") in atual:
+                # a ponta da alavanca no TQS é o nó da fundação; sem par pelo eixo nem pelo nome, não se apaga sem
+                # certeza (a sapata de divisa e o equilíbrio dependem dela)
+                self.linhas.append(("Fica", f"{pa['nome']}, viga alavanca {b['nome']}: sem par no TQS; confira e "
+                                            "apague à mão se ela saiu"))
         for t in novas:
             self._criar(pt, pa, t, "vigas", "Viga")
 
@@ -438,6 +484,211 @@ class _Plano:
         ja = len([c for c in self.criados if c.tipo == tipo and c.pavimento_id == pav.id])
         self.criados.append(cmd.Entrada(novo.id, tipo, pav.id, len(getattr(pav, lista)) + ja, novo))
         self.linhas.append(("Cria", f"{pa['nome']}, {tipo.lower()} {t['nome']}: nova no TQS"))
+
+    # PB.4b: viga alavanca e fundações
+    def _alavanca(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
+        for campo, attr, rotulo in (("b", "b", "b (cm)"), ("h", "h", "h (cm)"), ("dfs", "desnivel_topo", "DFS (cm)")):
+            acao = _decide(b.get(campo, 0.0), t.get(campo, 0.0), a.get(campo, 0.0), _num)
+            if acao == "conflito":
+                self._conflito(onde, rotulo, _n(a[campo]), _n(t[campo]))
+            elif acao == "tqs":
+                setattr(self._depois(ident), attr, t[campo] / CM)
+                self._muda(onde, rotulo, _n(a.get(campo, 0.0)), _n(t[campo]))
+
+    def _do_montado(self, t: dict):
+        tipo = "sapatas" if t["tipo"] == "sapata" else "blocos"
+        return next((x for p in self.montado.pavimentos for x in getattr(p, tipo, ()) or () if x.id == t.get("id")),
+                    None)
+
+    def _no_quadro(self, t: dict, alvo) -> tuple[dict, Any]:
+        """A fundação do TQS (`t`, do pacote do montado) refeita no sistema local do elemento `alvo` do Estructo: o
+        bloco importado do LDF tem o giro escolhido para o arranjo do catálogo (`importar_ldf._blocos`), então a caixa,
+        o espaçamento e as estacas só se comparam com os do original depois de levados ao mesmo sistema."""
+        m = self._do_montado(t)
+        if m is None:
+            return t, None
+        m = copy.deepcopy(m)
+
+        def local(q):
+            return ida._local(ida._planta_de(q, m.origem, m.angulo), alvo.origem, alvo.angulo)
+        m.contorno = [tuple(round(c, 9) + 0.0 for c in local(q)) for q in m.contorno]
+        if t["tipo"] == "bloco":
+            m.estacas = [dataclasses.replace(e, **dict(zip("xy", (round(c, 9) + 0.0 for c in local((e.x, e.y))))))
+                         for e in m.estacas]
+        m.origem, m.angulo = alvo.origem, alvo.angulo
+        pav = type("_Pav", (), {"nome": "", "sapatas": [m] if t["tipo"] == "sapata" else [],
+                                "blocos": [m] if t["tipo"] == "bloco" else []})()
+        refeito = ida._fundacoes(self.montado, pav, [])
+        return (refeito[0] if refeito else t), m
+
+    def _fundacoes(self, pb: dict, pt: dict, pa: dict) -> None:
+        base, tqs = pb.get("fundacoes", []), pt.get("fundacoes", [])
+        pares, apagadas, novas = _parear(base, tqs, _fundacao_perto)
+        atual = {f["id"]: f for f in pa.get("fundacoes", [])}
+        for b, t in pares:
+            a = atual.get(b.get("id"))
+            if a is None:
+                continue
+            onde = f"{pa['nome']}, {b['tipo']} {a['nome']}"
+            if b["tipo"] != t["tipo"]:
+                self.linhas.append(("Fica", f"{onde}: virou {t['tipo']} no TQS; troque à mão"))
+                continue
+            _tipo, _pav, alvo = self._objeto(a["id"])
+            if alvo is None:
+                continue
+            giro = (t["angulo"] - b["angulo"] + 180.0) % 360.0 - 180.0
+            if b["tipo"] == "sapata" and abs(giro) > 1e-3:
+                # o importador põe a sapata no ângulo do LDF (o enviado): outro ângulo é giro feito no TQS
+                self.linhas.append(("Fica", f"{onde}: girada {giro:g}° no TQS; gire à mão (base, topo e excentricidade "
+                                            "ficam as do Estructo)"))
+                continue
+            t, m = self._no_quadro(t, alvo)
+            if b["tipo"] == "sapata":
+                self._sapata(onde, a["id"], b, t, a)
+            else:
+                self._bloco(onde, a["id"], b, t, a, m)
+        apagadas_ids = {x.id for x in self.apagados}
+        pav = next((p for p in self.e.pavimentos if p.id == pa["id"]), None)
+        for b in apagadas:
+            if b.get("id") not in atual:
+                continue
+            presas = [va.nome for va in getattr(pav, "vigas_alavanca", ()) or ()
+                      if b["id"] in (va.sapata_divisa, va.equilibrio) and va.id not in apagadas_ids]
+            if presas:
+                self.linhas.append(("Fica", f"{pa['nome']}, {b['tipo']} {b['nome']}: não existe mais no TQS, mas a "
+                                            f"viga alavanca {', '.join(presas)} depende dela; apague as duas à mão"))
+                continue
+            self._apagar(b, f"{pa['nome']}, {b['tipo']}")
+        for t in novas:
+            self._criar_fundacao(pa, t)
+
+    def _campo(self, onde: str, rotulo: str, b, t, a, igual=_num, texto=_n):
+        """Decide um campo; devolve o valor que fica (o do TQS se for aplicar, senão o atual) e se muda."""
+        acao = _decide(b, t, a, igual)
+        if acao == "conflito":
+            self._conflito(onde, rotulo, texto(a), texto(t))
+        elif acao == "tqs":
+            self._muda(onde, rotulo, texto(a), texto(t))
+            return t, True
+        return a, False
+
+    def _mover(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> tuple[float, float]:
+        """Posição: o centro do topo (o ponto de inserção no TQS) andou no TQS → a origem anda o mesmo tanto. Devolve
+        o deslocamento aplicado (m, planta)."""
+        centro, muda = self._campo(onde, "posição (cm)", tuple(b["centro"]), tuple(t["centro"]), tuple(a["centro"]),
+                                   lambda p, q: math.dist(p, q) <= TOL_CM, ci._xy)
+        if not muda:
+            return (0.0, 0.0)
+        d = self._depois(ident)
+        dx, dy = (centro[0] - a["centro"][0]) / CM, (centro[1] - a["centro"][1]) / CM
+        d.origem = (round(d.origem[0] + dx, 6), round(d.origem[1] + dy, 6))
+        return (dx, dy)
+
+    def _sapata(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
+        dim, m_dim = self._campo(onde, "base (cm)", b["base"], t["base"], a["base"], _vetor, _dims)
+        exc, m_exc = self._campo(onde, "excentricidade do topo (cm)", b["excentricidade"], t["excentricidade"],
+                                 a["excentricidade"], _vetor, _dims)
+        for campo, attr, rotulo in (("altura", "altura", "altura (cm)"), ("rodape", "altura_borda", "rodapé h0 (cm)"),
+                                    ("dfs", "desnivel_topo", "DFS (cm)"), ("folga", "folga", "colarinho (cm)")):
+            valor, muda = self._campo(onde, rotulo, b[campo], t[campo], a[campo])
+            if muda:
+                setattr(self._depois(ident), attr, round(valor / CM, 6))
+        if m_dim or m_exc:
+            # T.1d (D-790): base = centro do topo + excentricidade, no sistema local; o topo é o dos pilares, que não
+            # muda aqui: centro novo = centro atual − excentricidade atual + excentricidade que fica
+            d = self._depois(ident)
+            cx, cy = _centro_caixa(d.contorno)
+            topo = (cx - a["excentricidade"][0] / CM, cy - a["excentricidade"][1] / CM)
+            d.contorno = _retangulo((topo[0] + exc[0] / CM, topo[1] + exc[1] / CM), (dim[0] / CM, dim[1] / CM))
+        self._mover(onde, ident, b, t, a)
+        self._armadura_editada(onde, ident)
+
+    def _bloco(self, onde: str, ident: str, b: dict, t: dict, a: dict, m) -> None:
+        # a posição primeiro: as estacas do TQS (`m`) estão no sistema da origem antiga e já trazem o deslocamento
+        dx, dy = self._mover(onde, ident, b, t, a)
+        dim, m_dim = self._campo(onde, "caixa (cm)", b["dim"], t["dim"], a["dim"], _vetor, _dims)
+        for campo, attr, rotulo in (("altura", "altura", "altura (cm)"), ("dfs", "desnivel_topo", "DFS (cm)")):
+            valor, muda = self._campo(onde, rotulo, b[campo], t[campo], a[campo])
+            if muda:
+                d = self._depois(ident)
+                setattr(d, attr, round(valor / CM, 6))
+                if campo == "altura" and d.altura_automatica:
+                    d.altura_automatica = False         # a altura passa a ser a escolhida no TQS
+        if m_dim:
+            d = self._depois(ident)
+            if ida._retangular(d.contorno):
+                d.contorno = _retangulo(_centro_caixa(d.contorno), (dim[0] / CM, dim[1] / CM))
+            else:
+                self.linhas.append(("Fica", f"{onde}: contorno não retangular no Estructo; a caixa nova do TQS "
+                                            f"({_dims(dim)} cm) vai à mão"))
+        _, m_n = self._campo(onde, "estacas", b["estacas"], t["estacas"], a["estacas"], lambda x, y: x == y,
+                             lambda v: f"{v:g}")
+        diam, m_d = self._campo(onde, "diâmetro das estacas (cm)", b["diametro"], t["diametro"], a["diametro"])
+        esp, m_e = self._campo(onde, "espaçamento entre eixos (cm)", _espacamento(b), _espacamento(t),
+                               _espacamento(a))
+        if m_n and m is not None:
+            # outro número de estacas: o arranjo do catálogo que o importador escolheu no contorno do TQS, já no
+            # sistema local do original; o que só o Estructo tem (comprimento, módulo, rigidezes) vem da 1ª estaca
+            d = self._depois(ident)
+            modelo = d.estacas[0] if d.estacas else None
+            novas = []
+            c, s_ = math.cos(d.angulo), math.sin(d.angulo)
+            ox, oy = c * dx + s_ * dy, -s_ * dx + c * dy           # deslocamento da origem no sistema local
+            for k, e in enumerate(m.estacas, 1):
+                x, y = round(e.x - ox, 6) + 0.0, round(e.y - oy, 6) + 0.0
+                nova = dataclasses.replace(modelo, id=f"E{k}", x=x, y=y, diametro=diam / CM) if modelo else \
+                    dataclasses.replace(e, x=x, y=y, diametro=diam / CM)
+                novas.append(nova)
+            d.estacas, d.arranjo, d.espacamento_d = novas, m.arranjo, m.espacamento_d
+            self.linhas.append(("Aviso", f"{onde}: estacas no arranjo «{m.arranjo}» do catálogo dentro da caixa do "
+                                         "TQS; confira as posições"))
+        elif m_d or m_e:
+            d = self._depois(ident)
+            velho = _espacamento(a)
+            fator = esp / velho if m_e and velho > TOL_CM else 1.0
+            cx = sum(e.x for e in d.estacas) / len(d.estacas)
+            cy = sum(e.y for e in d.estacas) / len(d.estacas)
+            d.estacas = [dataclasses.replace(e, x=round(cx + (e.x - cx) * fator, 6) + 0.0,
+                                             y=round(cy + (e.y - cy) * fator, 6) + 0.0,
+                                             diametro=diam / CM if m_d else e.diametro) for e in d.estacas]
+            if d.espacamento_d:
+                d.espacamento_d = round(esp / diam, 4)
+        if m_n or m_d or m_e or m_dim:
+            d = self._depois(ident)
+            x0, y0, x1, y1 = ida._caixa(d.contorno)
+            folga = min(min(e.x - x0, x1 - e.x, e.y - y0, y1 - e.y) - e.diametro / 2 for e in d.estacas)
+            if d.folga_borda is not None:
+                d.folga_borda = round(folga, 4)
+            if folga < -1e-6:
+                self.linhas.append(("Aviso", f"{onde}: estaca fora do contorno depois da volta; confira"))
+        self._armadura_editada(onde, ident)
+
+    def _armadura_editada(self, onde: str, ident: str) -> None:
+        if ident in self.alterados:
+            d = self.alterados[ident].depois
+            if getattr(d, "armadura_editor", None) or getattr(d, "armadura_tqs", None):
+                self.linhas.append(("Aviso", f"{onde}: a armadura editada ou lida do TQS ficou como estava; confira "
+                                             "com a forma nova"))
+
+    def _criar_fundacao(self, pa: dict, t: dict) -> None:
+        orig = self._do_montado(t)
+        if orig is None:
+            return
+        tipo = "Sapata" if t["tipo"] == "sapata" else "BlocoEstacas"
+        novo = copy.deepcopy(orig)
+        novo.id = cmd.el._novo_id()
+        nomes = {p.id: p.nome for p in self.montado.pilares}
+        ids = {ci._chave(p.nome): p.id for p in self.e.pilares}
+        chaves = [ci._chave(nomes.get(i, "")) for i in orig.pilares]
+        novo.pilares = [ids[k] for k in chaves if k in ids]
+        if len(novo.pilares) < len(chaves):
+            self.linhas.append(("Aviso", f"{pa['nome']}, {t['tipo']} {t['nome']}: pilar novo no TQS fica sem a ligação "
+                                         "com a fundação nova; ligue à mão depois de atualizar"))
+        pav = next(p for p in self.e.pavimentos if p.id == pa["id"])
+        lista = cmd.LISTAS[tipo]
+        ja = len([c for c in self.criados if c.tipo == tipo and c.pavimento_id == pav.id])
+        self.criados.append(cmd.Entrada(novo.id, tipo, pav.id, len(getattr(pav, lista)) + ja, novo))
+        self.linhas.append(("Cria", f"{pa['nome']}, {t['tipo']} {t['nome']}: nova no TQS"))
 
     # critérios do edifício (fora do histórico)
     def criterios(self) -> list[tuple[str, Any]]:

@@ -33,11 +33,11 @@ Equilíbrio ΣFZ por caso: 0,99 a 1,01 em todas (R4h: total +0,16 %, PP +0,76 %,
 
 | # | Achado | Hipótese | Próxima fatia |
 |---|---|---|---|
-| A1 | Malha da grelha no capitel (5.2) | Regra do TQS medida: malha global de 0,30 recortada pelo capitel | K.3d5n: critério da malha do capitel como o TQS, com o .GRE do EST-CT-D4-ROTEIRO como referência |
-| A2 | P7 L2 1,75× e Mx dos pilares de borda no lance 2 (1,3 a 1,6×) | Momento que a nervurada passa aos pilares pelo capitel; deve mudar com o A1 | Medir de novo depois do K.3d5n |
+| A1 | Malha da grelha no capitel (5.2) | Regra do TQS medida (D-1082) | Feita no critério `grelha_capitel_malha_tqs` (K.3d5n, #973). R4i (06/12, só o Estructo contra a R4h): +1 item (1129/1215); efeito pequeno, padrão fica 0 |
+| A2 | Mx na base dos pilares de borda no lance 2: 1,24 a 1,56× | Não vem da malha do capitel (R4i: igual com e sem o critério). O «1,75×» do P7 L2 era da R4g; na R4h o P7 L2 dá 0,90 (1,04 com o critério) | Investigar o engaste das lajes/vigas de borda nos pilares do lance 2 |
 | A3 | P7–P9 lance 7: 4 ø10 × 4 ø16 / 4 ø12,5 do TQS | Momento mínimo ou κ do TQS numa combinação que a envoltória do Estructo não pega (D-1081) | Ler as combinações do TQS nesses lances |
 | A4 | Piso 2: carga E/T 0,958; pontas soltas nas bordas dos furos | O TQS leva a carga da nervurada até o eixo das vigas; nas aberturas, ele não põe nó de borda | Fatia de aberturas na grelha (com o .GRE da R4h) |
-| A5 | V3 dos Pisos 1 e 2 no apoio: Vk 3 a 7 % acima | Carga 5 % acima e Mk− alto sem a repartição do capitel | Junto do A1 |
+| A5 | V3 dos Pisos 1 e 2 | R4i: o Estructo fica abaixo do TQS (Mk− 0,93 a 0,95 no apoio central, Vk 0,99 a 1,00); o «3 a 7 % acima» da R4g não se repete na R4h; o critério do capitel baixa mais 1 a 2 % | Fechado como dentro da tolerância de 10 %; nas pontas do Piso 2, Vk 0,69 (ver A4) |
 | A6 | Linha «Mk: maior diferença nos 13 pontos» fora em quase todas as vigas | Hipótese da envoltória: o TQS só tem combinações com carga cheia (mais vento); o Estructo tem 56, com permanente favorável e variável alternada. Os picos que dimensionam ficam a −16 % / +12 % | Separar no comparar a linha dos picos (dimensionantes) da linha dos mínimos e máximos opostos (informativa) |
 | A7 | Vigas com vento: 980 fora | O TQS dimensiona as vigas pelo pórtico com vento; o Estructo, pela grelha das cargas verticais. A comparação justa é a R4g, sem vento | Nenhuma (hipótese diferente, registrada) |
 | A8 | Treliçada com furo: flecha do TQS −22,6 cm × −2,4 cm do Estructo | No TQS as vigotas cortadas pelo furo ficam em balanço; no Estructo apoiam na borda do furo. O Estructo é o mais próximo da obra (vigota cortada se apoia no reforço do furo) | Nenhuma no Estructo; aviso no detalhamento da treliçada com furo |

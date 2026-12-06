@@ -76,8 +76,10 @@ def test_linha_da_cota_da_um_snap():
                                                                                       (1.0, 1.0)]))
     refs = dv.referencias_dos_objetos([cota], 50)
     pts = [tuple(round(c, 6) for c in p) for p in refs.pontos]
-    assert (0.0, 1.0) in pts and (2.0, 1.0) in pts               # a linha de cota passa em y = 1
-    assert any(tuple(map(tuple, s)) == ((0.0, 1.0), (2.0, 1.0)) for s in refs.segmentos)
+    # a linha de cota passa em y = 1 e, no estilo de cota dos detalhes (06/12/2026), 1,8 mm além das chamadas: 0,09 m a
+    # 1:50 de cada lado
+    assert (-0.09, 1.0) in pts and (2.09, 1.0) in pts
+    assert any(tuple(tuple(round(c, 6) for c in q) for q in s) == ((-0.09, 1.0), (2.09, 1.0)) for s in refs.segmentos)
 
 
 # --- 2. ordem do comando -----------------------------------------------------------------------------------------
@@ -145,14 +147,18 @@ def test_cota_auxiliar_ate_a_face_mais_perto_pelas_regras():
     assert c.valor == 80 and c.face == pytest.approx(4.0)
     (a, b) = c.linhas[0].pontos
     assert a == pytest.approx((3.11, 1.2)) and b == pytest.approx((4.09, 1.2))
-    # no padrão da cota da ponta do detalhe (24/11 23h11): linha no nível 236; chamada de 1 mm da barra (1,05) a 1,8 mm
-    # além da linha (1,29); o valor «80» 1 mm acima da barra, centrado entre 3,20 e 4,00 (largura 1,8 mm de papel)
-    assert c.objetos[0].nivel == 236 and {o.nivel for o in c.objetos[1:]} == {221}
+    # no padrão da cota da ponta do detalhe (24/11 23h11), no estilo de cota dos detalhes (06/12/2026): tudo no nível
+    # das cotas; chamada de 1 mm da barra (1,05) a 1,8 mm além da linha (1,29); o valor «80» 1 mm acima da LINHA
+    # (1,20 + 0,05 = 1,25, do lado de fora), centrado entre 3,20 e 4,00 pela largura real na Romans
+    from estructo.desenho import estilos_cota as ec
+    from estructo.desenho.fonte_romans import largura_do_texto
+    assert {o.nivel for o in c.objetos} == {ec.NIVEL_COTAS}
     chamadas = [o.primitiva.pontos for o in c.objetos[1:] if o.primitiva is not None
                 and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9]
     assert sorted(round(p[0][0], 6) for p in chamadas) == [3.2, 4.0]
     assert all(p[0][1] == pytest.approx(1.05) and p[1][1] == pytest.approx(1.29) for p in chamadas)
-    assert c.texto[0] == "80" and c.texto[1] == pytest.approx((3.6 - 0.09, 1.05)) and c.texto[2] == pytest.approx(2.0)
+    meia = largura_do_texto("80", 2.0) * 0.05 / 2                   # mm de papel × 0,05 m/mm a 1:50
+    assert c.texto[0] == "80" and c.texto[1] == pytest.approx((3.6 - meia, 1.25)) and c.texto[2] == pytest.approx(2.0)
     c = ca.cota_da_ponta_movida(doc, Ferro(pontos=[(1.0, 1.0), (1.8, 1.0)]), (1.0, 1.0))
     assert c.valor == 80 and c.face == pytest.approx(0.2)
     assert ca.cota_da_ponta_movida(doc, Ferro(pontos=[(0.03, 1.0), (1.8, 1.0)]), (0.03, 1.0)) is None
@@ -229,8 +235,10 @@ def test_cota_auxiliar_na_posicao_livre_da_v1(qtbot):
     c = ca.cota_da_ponta_movida(doc, ferro, (4.55, 2.475), n2.id)
     assert c.valor == 35 and c.face == pytest.approx(4.9)
     assert c.linhas[0].pontos[0][1] == pytest.approx(2.05)
-    fixa = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == 236 and o.primitiva.pontos[0][0] < 1.0
-            and o.primitiva.pontos[0][1] > 1.0]                    # a «69» do N2, na ponta esquerda
+    from estructo.desenho import estilos_cota as ec
+    fixa = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == ec.NIVEL_COTAS and o.primitiva is not None
+            and o.primitiva.pontos[0][0] < 1.0 and o.primitiva.pontos[0][1] > 1.0
+            and o.primitiva.pontos[0][1] == o.primitiva.pontos[1][1]]   # a linha da cota do N2, na ponta esquerda
     assert fixa == [pytest.approx(2.05)]
 
 

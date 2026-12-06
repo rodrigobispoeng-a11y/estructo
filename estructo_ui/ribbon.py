@@ -475,7 +475,8 @@ ETAPAS: tuple[Etapa, ...] = (
     )),
     Etapa(4, "Análise", "resultados", (
         AbaRibbon("Modelos", (
-            GrupoRibbon("Processar", (_g("analise.processar", "Processar", "processar"),
+            GrupoRibbon("Processar", (_g("analise.processar", "Processamento global", "processar_global",
+                                         palavras=("processar", "calcular", "F5")),
                                       _p("analise.modelo_analitico", "Modelo analítico", "modelo_analitico",
                                          palavras=("pórtico", "grelha"))),
                         RIGIDEZ),

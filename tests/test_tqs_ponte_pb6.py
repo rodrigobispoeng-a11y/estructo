@@ -1,0 +1,362 @@
+"""PB.6 (T.13, ponte Estructo ↔ TQS sem perda): viga fictícia (FIC) e pilares fictícios (PF) gerados pelo TQS, pilar
+fictício do usuário, apoios da escada, níveis auxiliares (PAX) e escadas nos dois sentidos (D-1174).
+LDF inventados no formato dos reais (V904 e L8001 do edifício do escritório, EST-ENC-FICTICIA); oráculos à mão."""
+import copy
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from estructo.modelo import ERRO, NivelAuxiliar, Obra, Projeto, validar
+from estructo.modelo.elementos import Viga
+from estructo.tqs import atualizar_original as ao
+from estructo.tqs import ida
+from estructo.tqs import volta as vt
+from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+from estructo.tqs.ldf import ler_ldf
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte"))
+import montar_no_tqs as mt  # noqa: E402
+
+FATOR = 9.80665
+
+# Planta de baixo (cota 0): V1 de 30/50 entre P1 (0; 0) e P2 (300; 0) cm, topo na planta.
+BAIXO = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 300.0, 0.0
+  V1 EIXO 1P1 2P2
+  P1 1 NAS
+  P2 2 NAS
+FIM
+DIMENSOES
+  V1 S1 30.0/50.0
+  P1 R 30.000/30.000 BASE 15.000000,15.000000
+  P2 R 30.000/30.000 BASE 15.000000,15.000000
+FIM
+"""
+
+# Planta de cima (cota 2,80): V2 20/40 de (0; 400) a (300; 400) na planta; o lance E1 com o pé a 2,80 m abaixo (DFS
+# 280 nos cantos 3 e 4, sobre a V1 de baixo, y = 0) e o topo na planta (DFS 0 nos cantos 1 e 2, sobre a V2, y = 400);
+# o TQS gera a VF fictícia (FIC) a 2,80 m sobre a V1 com PF nas pontas.
+CIMA = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 300.0, 0.0
+ 3 100.0, 400.0
+ 4 200.0, 400.0
+ 5 0.0, 400.0
+ 6 300.0, 400.0
+ 7 100.0, 0.0
+ 8 200.0, 0.0
+  V2 EIXO 5N 6N
+  VF EIXO FIC 2 7    7 PF 0 0 30.00 30.00 0 DFS 280.00    8 PF 0 0 30.00 30.00 0 DFS 280.00
+  P1 1 MOR
+  P2 2 MOR
+  P3 5 NAS
+  L8001 'E1' GRE LANCE 25.00 17.50 16 AREA 40000.0 -
+     INC 400.00 100.00 0.00 280.00 2 0 90.00    3 LIV DFS 0.00    4 -
+     LIV DFS 0.00    8 LIV DFS 280.00    7 LIV DFS 280.00 ANG 0.000
+FIM
+DIMENSOES
+  V2 S1 20.0/40.0
+  VF S1 30.0/30.0
+  P1 R 30.000/30.000 BASE 15.000000,15.000000
+  P2 R 30.000/30.000 BASE 15.000000,15.000000
+  P3 R 20.000/20.000 BASE 10.000000,10.000000
+  L8001 12.000 PAX -1
+FIM
+CARGAS CASO 4
+   L8001   ADI 0.30
+FIM
+"""
+
+TOPO = """GEOMETRIA
+ 1 0.0, 400.0
+  P3 1 MOR FICTICIO
+FIM
+DIMENSOES
+  P3 R 20.000/20.000 BASE 10.000000,10.000000
+FIM
+"""
+
+
+def _importar():
+    plantas = [PlantaTQS("Baixo", "Outro", 0.0, 2.80, ler_ldf(BAIXO, FATOR)),
+               PlantaTQS("Cima", "Outro", 2.80, 2.80, ler_ldf(CIMA, FATOR)),
+               PlantaTQS("Topo", "Outro", 5.60, 2.80, ler_ldf(TOPO, FATOR))]
+    return edificio_de_ldf("PB6", plantas, 25.0)
+
+
+def test_ficticia_nao_entra_e_a_escada_apoia_na_viga_real():
+    """A VF (FIC) não vira viga. O lance: pé no meio de 7–8 = (1,50; 0) a 2,80 abaixo de «Cima» = cota 0, sobre o eixo
+    da V1 de «Baixo» (topo na cota 0, distância 0 ≤ 0,15 + 0,10): apoio Início na V1. Topo no meio de 3–4 = (1,50; 4)
+    na cota 2,80, sobre o eixo da V2 (topo 2,80): apoio Fim na V2. Os dois articulados."""
+    e, avisos = _importar()
+    baixo, cima = e.pavimentos[0], e.pavimentos[1]
+    assert [v.nome for v in cima.vigas] == ["V2"]
+    (esc,) = cima.escadas
+    assert esc.nome == "E1"
+    assert [c for q in esc.pontos for c in q] == pytest.approx([1.5, 0.0, 1.5, 4.0])
+    assert (esc.desnivel_inicio, esc.desnivel_fim) == pytest.approx((2.80, 0.0))
+    v1 = next(v for v in baixo.vigas if v.nome == "V1")
+    v2 = cima.vigas[0]
+    assert [(a.elemento_id, a.tipo, a.extremo, a.ligacao) for a in esc.apoios] == [
+        (v1.id, "Viga", "Início", "Articulada"), (v2.id, "Viga", "Fim", "Articulada")]
+    assert any("Cima VF: viga fictícia (FIC) gerada pelo TQS" in a for a in avisos)
+    assert any("Cima E1: pé apoiado na V1 de Baixo" in a for a in avisos)
+    assert not [p for p in validar(Projeto(obra=Obra("PB6"), edificios=[e])) if p.severidade == ERRO]
+
+
+def test_sem_viga_real_a_ponta_fica_sem_apoio_e_cita_a_ficticia():
+    """Sem a V1 embaixo, o pé fica sem apoio; o aviso cita a VF, onde o TQS o apoia."""
+    sem_v1 = BAIXO.replace("  V1 EIXO 1P1 2P2\n", "").replace("  V1 S1 30.0/50.0\n", "")
+    plantas = [PlantaTQS("Baixo", "Outro", 0.0, 2.80, ler_ldf(sem_v1, FATOR)),
+               PlantaTQS("Cima", "Outro", 2.80, 2.80, ler_ldf(CIMA, FATOR)),
+               PlantaTQS("Topo", "Outro", 5.60, 2.80, ler_ldf(TOPO, FATOR))]
+    e, avisos = edificio_de_ldf("PB6", plantas, 25.0)
+    (esc,) = e.pavimentos[1].escadas
+    assert [a.extremo for a in esc.apoios] == ["Fim"]
+    assert any("Cima E1: pé sem viga de apoio no nível dele (o TQS o apoia na viga fictícia VF)" in a for a in avisos)
+
+
+def test_pilar_ficticio_entra_sem_detalhar():
+    """«P3 … MOR FICTICIO» (EST-ENC-FICTICIA): pilar fictício do TQS (ColumnDetailing.isFictitious) → Detalhar
+    desligado; os outros seguem detalhados."""
+    e, avisos = _importar()
+    assert {p.nome: (p.ficticio, p.detalhar) for p in e.pilares} == {
+        "P1": (False, True), "P2": (False, True), "P3": (True, False)}
+    assert any("P3: pilar fictício do TQS; importado com «Detalhar» desligado" in a for a in avisos)
+
+
+# ---------------------------------------------------------------------------------------------------------- ida
+
+def _escada_cargas(pacote, planta, viga):
+    pl = next(p for p in pacote["plantas"] if p["nome"] == planta)
+    v = next(x for x in pl["vigas"] if x["nome"] == viga)
+    return {c["caso"]: c for c in v["cargas"] if c.get("escada")}
+
+
+def test_ida_leva_a_metade_da_escada_em_cada_ponta_na_viga_de_apoio():
+    """Q: ADI 0,30 tf/m² × 4,00 m² (1,00 × 4,00 em projeção) = 1,20 tf; metade em cada ponta, na largura de 1,00 m:
+    0,60 tf/m, no trecho 100–200 cm da V1 (pé, planta Baixo) e da V2 (topo, Cima). G: o peso próprio da escada (o TQS
+    não vê o lance), metade do somatório do Estructo (γ · volume do lance, `escadas.volume`, γ = 25 kN/m³) por ponta."""
+    from estructo.modelo import escadas as esc
+    e, _ = _importar()
+    pac = ida.pacote(e)
+    e1 = e.pavimentos[1].escadas[0]
+    g = round(25.0 * esc.volume(e1) / 2 / 1.0 / FATOR, 6)
+    for planta, viga in (("Baixo", "V1"), ("Cima", "V2")):
+        c = _escada_cargas(pac, planta, viga)
+        assert c["Q"]["valor"] == pytest.approx(0.60) and c["Q"]["trecho"] == pytest.approx([100.0, 200.0])
+        assert c["G"]["valor"] == pytest.approx(g) and c["G"]["escada"] == "E1"
+    (reg,) = next(p for p in pac["plantas"] if p["nome"] == "Cima")["escadas"]
+    assert (reg["nome"], reg["largura"], reg["desnivel_inicio"], reg["desnivel_fim"]) == ("E1", 100.0, 280.0, 0.0)
+    assert [(a["elemento"], a["extremo"]) for a in reg["apoios"]] == [("V1", "Início"), ("V2", "Fim")]
+    assert not any("escadas fora desta fatia" in a for a in pac["avisos"])
+
+
+def test_montagem_lanca_a_carga_da_escada_como_carga_linear_e_o_pilar_ficticio():
+    """A carga da escada na V1 vira carga linear do TQS de (100; 0) a (200; 0), Q 0,60 tf/m; o P3 fictício ganha
+    isFictitious = 1 e isDetailable = 0."""
+    e, _ = _importar()
+    ops, _avisos = mt.plano(json.loads(json.dumps(ida.pacote(e))))
+    lin = [op for op in ops if op[0] == "carga_linear" and op[1] == "Baixo"]
+    assert [(op[2], op[3], op[5]) for op in lin if op[5]] == [((100.0, 0.0), (200.0, 0.0), pytest.approx(0.60))]
+    assert ("pilar_detalhe", "P3", True, False) in ops
+
+
+def test_g_e_q_da_ponta_no_mesmo_trecho_vao_numa_carga_so():
+    """Rodada EST-PB6C: a G e a Q da escada na V1 (mesmo trecho 100–200 cm) em dois objetos derrubam o FXEXTME; vão
+    num objeto só, com a permanente e a acidental juntas."""
+    e, _ = _importar()
+    ops, _avisos = mt.plano(json.loads(json.dumps(ida.pacote(e))))
+    lin = [op for op in ops if op[0] == "carga_linear" and op[1] == "Baixo" and op[2] == (100.0, 0.0)]
+    assert len(lin) == 1 and lin[0][4] > 0 and lin[0][5] == pytest.approx(0.60)
+
+
+def test_cargas_lineares_da_planta_na_mesma_linha_vao_juntas():
+    juntas = mt._lineares_juntas([
+        {"tipo": "linear", "caso": "G", "valor": 0.5, "pontos": [[0, 0], [100, 0]]},
+        {"tipo": "linear", "caso": "Q", "valor": 0.2, "pontos": [[0, 0], [100, 0]]},
+        {"tipo": "linear", "caso": "Q", "valor": 0.3, "pontos": [[0, 0], [100, 0]], "nivel_auxiliar": 1},
+        {"tipo": "concentrada", "caso": "G", "fz": 1.0, "ponto": [0, 0]}])
+    assert [c.get("itens") for c in juntas] == [[("G", 0.5), ("Q", 0.2)], [("Q", 0.3)], None]
+
+
+def test_niveis_auxiliares_vao_como_pisos_auxiliares_do_tqs():
+    """PAX 1 a 1,40 m abaixo de «Cima»: op de pisos auxiliares da planta (índice 1, desnível 1,40 m) e a viga VP do
+    nível com o piso auxiliar 1 logo depois dela."""
+    e, _ = _importar()
+    cima = e.pavimentos[1]
+    cima.niveis_auxiliares.append(NivelAuxiliar(1, 1.40, "patamar"))
+    cima.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=[(0.0, 2.0), (3.0, 2.0)], nivel_auxiliar=1))
+    pac = ida.pacote(e)
+    assert next(p for p in pac["plantas"] if p["nome"] == "Cima")["niveis_auxiliares"] == [
+        {"numero": 1, "desnivel": 140.0, "nome": "patamar"}]
+    ops, _ = mt.plano(json.loads(json.dumps(pac)))
+    assert ("pisos_auxiliares", 1, "Cima", ((1, 1.40),)) in ops
+    k = next(i for i, op in enumerate(ops) if op[0] == "viga" and op[2] == "VP")
+    assert ops[k + 1] == ("pax", "Cima", "viga", "VP", 1)
+    assert "PISOS AUXILIARES de Cima: PAX 1 a 1.4 m abaixo" in mt.texto_do_plano(ops, [])
+
+
+class _Plantas:
+    """FloorsPlan falso do TQSBuild: guarda os pisos auxiliares como a API (índice 0..n − 1, m)."""
+    def __init__(self):
+        self.n, self.d, self.inclinados = {}, {}, {}
+
+    def SetSlopedElements(self, i, v):
+        self.inclinados[i] = v
+
+    def SetAuxiliaryFloorsNumber(self, i, n):
+        self.n[i] = n
+
+    def GetAuxiliaryFloorsNumber(self, i):
+        return self.n.get(i, 0)
+
+    def SetAuxiliaryFloorUnderneath(self, i, k, m):
+        self.d[(i, k)] = m
+
+    def GetAuxiliaryFloorUnderneath(self, i, k):
+        return self.d[(i, k)]
+
+
+def test_montador_grava_os_pisos_auxiliares_com_o_numero_sem_nivel_em_zero():
+    """PAX 2 a 0,70 m sem PAX 1 no Estructo: 2 pisos, rebaixos [0, 0,70] m (o PAX k no índice k − 1)."""
+    fp, log = _Plantas(), []
+    m = mt.Montador.__new__(mt.Montador)
+    m.log, m.desnivel_pax = log.append, {}
+    m._pisos_auxiliares(fp, ("pisos_auxiliares", 3, "Tipo", ((2, 0.70),)))
+    assert fp.n == {3: 2} and fp.d == {(3, 0): 0.0, (3, 1): 0.70}
+    # sonda PB.6: sem «contém elementos inclinados» o TQS não grava o PAX
+    assert fp.inclinados == {3: 1}
+
+
+class _Geometria:
+    recess = 10.0
+
+
+class _VigaTQS:
+    def __init__(self):
+        self.geo = _Geometria()
+
+    def GetBeamGeometry(self):
+        return self.geo
+
+
+def test_ponta_obliqua_a_viga_leva_o_total_da_meia_escada():
+    """E2 da rodada EST-PB6B: pé de 1,00 m em x (12–13; 7,5) sobre a VP a 45°: o trecho projetado na VP tem
+    1,00 × cos 45° = 0,7071 m; a carga por metro × trecho = a metade do peso da escada (o mesmo que 1,00 m na reta)."""
+    from tools.edificio_teste_tqs import projeto_teste
+    from estructo.modelo.elementos import Escada
+
+    def cargas(pontos_vp):
+        e = projeto_teste(sem_perda=True).edificios[0]
+        p3 = next(p for p in e.pavimentos if p.nome == "Piso 3")
+        p3.niveis_auxiliares.append(NivelAuxiliar(1, 1.50, "patamar"))
+        p3.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=pontos_vp, nivel_auxiliar=1))
+        p3.lajes = [lj for lj in p3.lajes if lj.nome != "L6"]
+        p3.escadas.append(Escada("E2", pontos=[(12.5, 7.5), (12.5, 5.0)], largura=1.00, espessura=0.12,
+                                 espelho=1.5 / 9, piso=2.5 / 8, desnivel_inicio=1.50, desnivel_fim=0.0))
+        pl = next(p for p in ida.pacote(e)["plantas"] if p["nome"] == "Piso 3")
+        vp = next(v for v in pl["vigas"] if v["nome"] == "VP")
+        return [(c["valor"], (c["trecho"][1] - c["trecho"][0]) / 100) for c in vp["cargas"] if c.get("escada")]
+
+    (obliqua,) = cargas([(10.0, 5.0), (15.0, 10.0)])
+    (reta,) = cargas([(10.0, 7.5), (15.0, 7.5)])
+    assert obliqua[1] == pytest.approx(0.5 ** 0.5, abs=1e-3) and reta[1] == pytest.approx(1.0)
+    assert obliqua[0] * obliqua[1] == pytest.approx(reta[0] * reta[1], rel=1e-4)
+
+
+def test_padrao_leva_o_nivel_auxiliar_como_rebaixo_no_nivel_da_planta():
+    """Rodada EST-PB6B: o FXEXTME para numa planta com PAX gravado. Padrão: sem PAX no TQS; a VP do PAX 1 a 1,40 m
+    com DFS 10 cm vai no nível da planta com rebaixo 10 + 140 = 150 cm; nada vai ao FloorsPlan."""
+    log = []
+    m = mt.Montador.__new__(mt.Montador)
+    m.log, m.desnivel_pax, m.pax_gravado, m.pax_na_api = log.append, {}, {}, False
+    m._pax_no_rebaixo(("pisos_auxiliares", 1, "Cima", ((1, 1.40),)))
+    assert m.pax_gravado == {"Cima": False}
+    vp = _VigaTQS()
+    m._sem_pax("Cima", "viga", "VP", 1, vp)
+    assert vp.geo.recess == pytest.approx(150.0)
+
+
+def test_viga_de_nivel_auxiliar_nao_divide_a_laje_da_planta():
+    """Rodada EST-PB6B: a VP 1,5 m abaixo, em diagonal P8–P14 no Piso 3 do edifício de teste, cruzava a L6 e a ida a
+    dividia; a viga do PAX não divide (a mesma viga no nível da planta divide)."""
+    from tools.edificio_teste_tqs import projeto_teste
+
+    def avisos(nivel):
+        e = projeto_teste(sem_perda=True).edificios[0]
+        p3 = next(p for p in e.pavimentos if p.nome == "Piso 3")
+        p3.niveis_auxiliares.append(NivelAuxiliar(1, 1.50, "patamar"))
+        p3.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=[(10.0, 5.0), (15.0, 10.0)], nivel_auxiliar=nivel))
+        return " ".join(a for a in ida.pacote(e)["avisos"] if a.startswith("Piso 3:") and "cruzada" in a)
+
+    assert "L6" in avisos(0) and "L6" not in avisos(1)
+
+
+# -------------------------------------------------------------------------------------------------------- volta
+
+def test_volta_sem_pax_no_tqs_desconta_o_desnivel_do_nivel_auxiliar():
+    """A VP do PAX 1 (1,40 m) montada como rebaixo volta do TQS com DFS 140 cm e sem PAX: não é mudança. Com DFS
+    150 cm no TQS, o original fica com DFS 10 cm, ainda no nível 1."""
+    e, _ = _importar()
+    cima = e.pavimentos[1]
+    cima.niveis_auxiliares.append(NivelAuxiliar(1, 1.40, "patamar"))
+    cima.vigas.append(Viga("VP", b=0.15, h=0.40, pontos=[(0.0, 2.0), (3.0, 2.0)], nivel_auxiliar=1))
+    base = ida.pacote(e)
+    tqs = copy.deepcopy(base)
+    pc = next(p for p in tqs["plantas"] if p["nome"] == "Cima")
+    pc.pop("niveis_auxiliares")
+    vp = next(v for v in pc["vigas"] if v["nome"] == "VP")
+    vp["nivel_auxiliar"], vp["dfs"], vp["nome"] = 0, 140.0, "V10"          # o TQS renumera a VP (rodada EST-PB6C)
+    assert ao.planejar(e, base, tqs, e).vazia
+    vp["dfs"] = 150.0
+    at = ao.planejar(e, base, tqs, e)
+    (depois,) = [x.depois for x in at.diferenca.alterados if getattr(x.depois, "nome", "") == "VP"]
+    assert depois.dfs == pytest.approx(0.10) and depois.nivel_auxiliar == 1
+
+
+def test_carga_da_escada_que_volta_na_viga_nao_vira_carga_do_original():
+    """O TQS devolve a carga da escada como carga em trecho da V1 (sem a marca): não é mudança. Uma carga nova de
+    Q 0,50 tf/m de 0 a 100 cm na V1 é: só ela vai ao original (0,50 × 9,80665 = 4,903325 kN/m, 0 a 1 m)."""
+    e, _ = _importar()
+    base = ida.pacote(e)
+    tqs = copy.deepcopy(base)
+    for p in tqs["plantas"]:
+        for v in p["vigas"]:
+            for c in v["cargas"]:
+                if c.pop("escada", None):
+                    c["valor"] = round(c["valor"], 2)        # o LDF escreve 2 casas (rodada EST-PB6C)
+    assert ao.planejar(e, base, tqs, e).vazia
+    v1 = next(v for v in next(p for p in tqs["plantas"] if p["nome"] == "Baixo")["vigas"] if v["nome"] == "V1")
+    v1["cargas"].append({"caso": "Q", "valor": 0.50, "trecho": [0.0, 100.0]})
+    at = ao.planejar(e, base, tqs, e)
+    (depois,) = [x.depois for x in at.diferenca.alterados if getattr(x.depois, "nome", "") == "V1"]
+    assert [(c.natureza, c.valor, c.trecho) for c in depois.cargas] == [("Variável", pytest.approx(4.903325),
+                                                                          (0.0, 1.0))]
+
+
+def test_volta_le_o_desnivel_do_pax_pela_api():
+    """volta.json com pisos auxiliares [1,35] m em «Cima», onde a VP está no PAX 1 deduzido a 1,40: fica 1,35."""
+    e, _ = _importar()
+    cima = e.pavimentos[1]
+    cima.niveis_auxiliares.append(NivelAuxiliar(1, 1.40, "PAX 1"))
+    cima.vigas.append(Viga("VP", pontos=[(0.0, 2.0), (3.0, 2.0)], nivel_auxiliar=1))
+    avisos = []
+    vt._pisos_auxiliares(e, [{"nome": "Cima", "pisos_auxiliares": [1.35]}, {"nome": "Baixo", "pisos_auxiliares": []}],
+                         avisos)
+    assert cima.niveis_auxiliares[0].desnivel == pytest.approx(1.35)
+    assert any("desnível do PAX 1 do TQS, 1.350 m (deduzido 1.400 m)" in a for a in avisos)
+
+
+def test_pilar_ficticio_vai_e_volta_pela_fusao():
+    """O TQS marcou o P1 como fictício (base e original não): o original passa a fictício."""
+    e, _ = _importar()
+    base = ida.pacote(e)
+    tqs = copy.deepcopy(base)
+    next(p for p in tqs["pilares"] if p["nome"] == "P1")["ficticio"] = True
+    at = ao.planejar(e, base, tqs, e)
+    (depois,) = [x.depois for x in at.diferenca.alterados if getattr(x.depois, "nome", "") == "P1"]
+    assert depois.ficticio is True

@@ -18,6 +18,7 @@ from estructo import unidades as un
 from estructo.fundacoes.estacas import calculadora as ce
 from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
+from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, cartao, secao_formulario)
@@ -300,7 +301,7 @@ class CalculadoraEstaca(QWidget):
             f"(governa: {r.governante}; geotécnica {self._f(r.padm_geotecnica)}){taxa}.")
         self.avisos.clear()
         for a in r.avisos:
-            self.avisos.addItem(a)
+            self.avisos.addItem(nas_unidades_da_tela(a))
         if self.avisos.count() == 0:
             self.avisos.addItem("Sem avisos.")
         texto = ("NÃO ATENDE: a carga de projeto passa da carga admissível" if r.atende is False else

@@ -239,9 +239,71 @@ def aplicar(edificio, volta: dict[str, Any]) -> list[str]:
     if desaprumo is not None:
         avisos.append(f"desaprumo: {desaprumo} caso(s) no TQS; o Estructo calcula o desaprumo pela NBR 6118 (11.3.3.4)")
     _casos(edificio, volta.get("casos") or [], avisos)
+    _pisos_auxiliares(edificio, volta.get("plantas") or [], avisos)
     if "furos_viga" in volta:
         _furos_viga(edificio, volta["furos_viga"], avisos)
+    _empuxos(edificio, volta.get("empuxos") or [], avisos)
     return avisos
+
+
+def _empuxos(edificio, empuxos: list[dict], avisos: list[str]) -> None:
+    """PB.7 (D-1175): o Estructo não tem carga de empuxo solta; ele calcula o empuxo pelo muro (`Muro`, S.7c/S.7h) e
+    a API do TQS não devolve os valores. A carga de empuxo sobre uma viga-cortina vinda de um muro do Estructo é o
+    próprio empuxo dele; as outras ficam no aviso, com a planta e os pontos, para o engenheiro lançar o muro."""
+    cortinas = {}
+    for pav in edificio.pavimentos:
+        cortinas[_norm(pav.nome)] = [v for v in pav.vigas if getattr(v, "simula_cortina", False)]
+    soltas = []
+    for e in empuxos:
+        a, b = (tuple(float(x) / 100.0 for x in e.get(k, (0.0, 0.0))) for k in ("inicio", "fim"))
+        sobre = any(_sobre_a_viga(a, b, v) for v in cortinas.get(_norm(e.get("planta")), ()))
+        if not sobre:
+            soltas.append(e)
+    if empuxos:
+        avisos.append(f"{len(empuxos)} carga(s) de empuxo no TQS ({len(empuxos) - len(soltas)} sobre viga-cortina); o "
+                      "Estructo calcula o empuxo pelos muros, não pela carga do TQS (D-1175)")
+    for e in soltas:
+        val = e.get("valores")
+        txt = f", {val[0]:g} → {val[1]:g} kN/m² (base → topo)" if val else ""
+        avisos.append(f"{e.get('planta')}: carga de empuxo do TQS de {e.get('base') or '?'} a {e.get('topo') or '?'}, "
+                      f"({e['inicio'][0]:g}; {e['inicio'][1]:g}) → ({e['fim'][0]:g}; {e['fim'][1]:g}) cm{txt}, sem "
+                      "viga-cortina embaixo: lance o muro no Estructo para levá-la")
+
+
+def _sobre_a_viga(a, b, viga) -> bool:
+    """Os dois pontos (m) a até meia largura + 16 cm do eixo da viga (a ida afasta a linha de empuxo meia largura +
+    15 cm para o lado do aterro, `montar_no_tqs.FOLGA_EMPUXO`)."""
+    from estructo.geometria import poligonos as pg
+    tol = float(viga.b) / 2.0 + 0.16
+    return all(any(pg.distancia_ponto_segmento(p, q, r) <= tol for q, r in zip(viga.pontos, viga.pontos[1:]))
+               for p in (a, b))
+
+
+def _pisos_auxiliares(edificio, plantas: list[dict], avisos: list[str]) -> None:
+    """PB.6 (D-1174): o desnível de cada nível auxiliar lido do TQS (`FloorsPlan.GetAuxiliaryFloorUnderneath`, m, lista
+    de 0 a n − 1; o PAX k no índice k − 1, hipótese) troca o deduzido na importação (D-112: degraus dos lances ou meia
+    altura). Só nos níveis que a planta usa; o que a planta usa e o TQS não lista fica deduzido, com aviso."""
+    from estructo.modelo import NivelAuxiliar
+    por_nome = {_norm(p.nome): p for p in edificio.pavimentos}
+    for pl in plantas:
+        lista = pl.get("pisos_auxiliares")
+        pav = por_nome.get(_norm(pl.get("nome")))
+        if lista is None or pav is None:
+            continue
+        usados = sorted({x.nivel_auxiliar for x in (*pav.vigas, *pav.lajes) if x.nivel_auxiliar > 0}
+                        | {n.numero for n in pav.niveis_auxiliares})
+        for k in usados:
+            if k > len(lista):
+                avisos.append(f"{pav.nome}: PAX {k} usado e não listado nos pisos auxiliares do TQS; fica o desnível "
+                              "deduzido (D-112)")
+                continue
+            nivel = next((n for n in pav.niveis_auxiliares if n.numero == k), None)
+            if nivel is None:
+                pav.niveis_auxiliares.append(NivelAuxiliar(k, float(lista[k - 1]), f"PAX {k}"))
+            elif abs(nivel.desnivel - float(lista[k - 1])) > 1e-4:
+                avisos.append(f"{pav.nome}: desnível do PAX {k} do TQS, {float(lista[k - 1]):.3f} m (deduzido "
+                              f"{nivel.desnivel:.3f} m)")
+                nivel.desnivel = float(lista[k - 1])
 
 
 FORMATO_FURO_TQS = {0: "Retangular", 1: "Circular"}              # BeamOpening.format

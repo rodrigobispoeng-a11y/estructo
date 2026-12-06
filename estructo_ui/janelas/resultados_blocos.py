@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHeaderView, QLabel, QListWidget, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
+from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo import unidades as un
 from estructo.fundacoes.blocos import processamento as pb
 
@@ -86,7 +87,7 @@ class JanelaResultadosBlocos(QDialog):
             col.addWidget(QLabel("Avisos do processamento"))
             avisos = QListWidget()
             for a in proc.avisos:
-                avisos.addItem(a)
+                avisos.addItem(nas_unidades_da_tela(a))
             col.addWidget(avisos)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)

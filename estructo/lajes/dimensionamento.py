@@ -54,6 +54,11 @@ class ParametrosLaje:
     # FR.3b2 (procedimento França 9074, D-1163): forças do balancim, gancho e impacto da viga de borda (critérios
     # `vigas_acao_local_*`); a ação vem do apoio (`painel.Apoio.acao_local`)
     acao_local: al.ParametrosAcaoLocal = al.PADRAO
+    # FR.5b (procedimento França 9503, D-1169): menor bitola do positivo (mm, 0 = a menor da lista; o processamento põe
+    # o critério `lajes_garagem_bitola_minima` nas áreas de circulação de veículos) e espaçamento do positivo restrito a
+    # (s_min, s_max) em m (vazio = a regra geral; critério `lajes_positivo_espacamento_franca`)
+    bitola_minima_positivo: float = 0.0
+    positivo_espacamento: tuple = ()
 
 
 def _texto_minima_borda(par) -> str:
@@ -137,11 +142,26 @@ def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje,
     - com `par.espacamentos`, o espaçamento é o maior valor da série que não passa do calculado nem do máximo
       (arredondado para baixo: mais aço, a favor da segurança);
     - na face de cima (negativos), só bitolas de `par.bitola_minima_negativo` para cima, se alguma couber em φ ≤ h/8
-      (20.1); senão volta à lista inteira."""
+      (20.1); senão volta à lista inteira; na de baixo (positivos), o mesmo com `par.bitola_minima_positivo` (FR.5b,
+      garagem);
+    - FR.5b (procedimento França 9503, D-1169): com `par.positivo_espacamento` = (s_min, s_max), o positivo fica entre
+      os dois (cm inteiro, sem a série do escritório), na menor bitola em que cabe; se nenhuma couber, volta à regra
+      geral com aviso."""
     permitidas = [b for b in sorted(par.bitolas) if b <= phi_max + 1e-9] or [min(par.bitolas)]
     if face == SUPERIOR and par.bitola_minima_negativo > 0:
         permitidas = [b for b in permitidas if b >= par.bitola_minima_negativo - 1e-9] or permitidas
+    if face == INFERIOR and par.bitola_minima_positivo > 0:
+        permitidas = [b for b in permitidas if b >= par.bitola_minima_positivo - 1e-9] or permitidas
     s_min_cm = round(par.espacamento_minimo * 100)
+    franca = []
+    if face == INFERIOR and par.positivo_espacamento:
+        f_min = max(round(par.positivo_espacamento[0] * 100), s_min_cm)
+        f_max = min(round(par.positivo_espacamento[1] * 100), math.floor(s_max * 100 + 1e-9))
+        for b in permitidas:
+            s_cm = min(math.floor(area_barra(b) / as_nec * 100 + 1e-9), f_max)
+            if s_cm >= f_min:
+                return b, s_cm / 100.0, []
+        franca = [f"As = {as_nec:.2f} cm²/m não cabe com s de {f_min} a {f_max} cm (França 9503): regra geral"]
     for b in permitidas:
         s_cm = min(math.floor(area_barra(b) / as_nec * 100 + 1e-9), math.floor(s_max * 100 + 1e-9))
         if par.espacamentos:
@@ -150,9 +170,9 @@ def escolher(as_nec: float, s_max: float, phi_max: float, par: ParametrosLaje,
         s_min_b = max(s_min_cm, round(par.espacamento_minimo_phi5 * 100)) if abs(b - 5.0) < 1e-9 and b != permitidas[-1] \
             else s_min_cm
         if s_cm >= s_min_b:
-            return b, s_cm / 100.0, []
+            return b, s_cm / 100.0, franca
     b = permitidas[-1]
-    return b, s_min_cm / 100.0, [f"As = {as_nec:.2f} cm²/m não cabe com φ ≤ {phi_max:g} mm e s ≥ {s_min_cm} cm"]
+    return b, s_min_cm / 100.0, franca + [f"As = {as_nec:.2f} cm²/m não cabe com φ ≤ {phi_max:g} mm e s ≥ {s_min_cm} cm"]
 
 
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:

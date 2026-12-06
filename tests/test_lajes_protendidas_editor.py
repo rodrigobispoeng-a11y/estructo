@@ -27,7 +27,7 @@ def _clicar(qtbot, area, x, y, botao=Qt.MouseButton.LeftButton):
 
 
 def test_abas_do_eaglpro_e_modo_planta(editor):
-    assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Cabos"]
+    assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Perfil", "Cabos"]
     assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Planta"
     assert editor.botoes["criar_rpu"].isEnabled() and not editor.botoes["gerar_cabos"].isEnabled()
 
@@ -290,7 +290,8 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Elevação"
     g = editor.grelha()
     nomes = [c.nome for c in g.combinacoes]
-    assert [editor.combinacao.itemText(i) for i in range(editor.combinacao.count())] == nomes
+    # LP.4b: depois das da grelha, as especiais; sem hiperestático calculado, só a ATOPRO (o peso próprio no ato)
+    assert [editor.combinacao.itemText(i) for i in range(editor.combinacao.count())] == [*nomes, "ATOPRO"]
     assert editor.combinacao.currentText() == "QP1"
     env = er.envoltoria_da_rpu(g, editor.pavimento, r, finalidade=None)
     det = editor.criterios_detalhamento(editor.criterios_protensao())     # LP.3c: traçado pelos critérios
@@ -600,3 +601,76 @@ def test_editar_diagramas_e_altura_da_laje(editor, monkeypatch):
     monkeypatch.setattr(editor, "_pedir", lambda *_a, **_k: [0.0, ev.comprimento, 0.0])
     editor.altura_laje()
     assert r.alturas == []
+
+
+def test_calcular_hiperestatico_pela_janela_e_diagrama_hiper(editor, monkeypatch):
+    """LP.4: Planta › Calcular hiperestático (confirmação como no EAGLPRO) grava o hiperestático nas RPUs num comando
+    só, reprocessa a grelha com o caso e as combinações com γp e libera a combinação «HIPER» dos diagramas em planta
+    (Geral › Combinação); Ctrl+Z desfaz."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from estructo.lajes import hiperestatico as hp
+    from estructo.lajes import visualizar as lv
+    from estructo_ui.janelas.faixas_lajes import _m, _um
+    assert editor.botoes["hiperestatico"].isEnabled()
+    r1 = _rpu_no_meio(editor)
+    editor.grelha()
+    assert [editor.combinacao_planta.itemText(i) for i in range(editor.combinacao_planta.count())] == \
+        ["Envoltória ELU"]
+    perguntas = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: perguntas.append(a[2]) or QMessageBox.StandardButton.No)
+    editor.calcular_hiperestatico()
+    assert perguntas and "não detalhada" in perguntas[0] and not r1.hiperestatico_calculado
+    res = editor.executar_hiperestatico()
+    assert r1.hiperestatico_calculado and r1.hiperestatico["s"] and res.rpus[0].nome == r1.nome
+    g = editor.grelha()
+    assert hp.CASO in g.resultados and "Hiperestático calculado" in editor.rodape.text()
+    assert editor.combinacao_planta.findText(hp.COMBINACAO_HIPER) == 1
+    editor.alternar_diagramas()
+    editor.combinacao_planta.setCurrentIndex(1)
+    ids = [la.id for la in editor.pavimento.lajes]
+    ref = lv.diagramas(g, ids, "x", _m, _um(), False, omitir_zero=True, combinacoes=[hp.combinacao_hiper()])
+    assert editor.area.sobreposicao_ativa("diagramas") and ref.linhas and "HIPER" in editor.rodape.text()
+    editor.desfazer()
+    assert not r1.hiperestatico_calculado and r1.hiperestatico == {}
+
+
+def test_ato_hiper_e_alivio_na_planta_e_na_elevacao(editor):
+    """LP.4b: depois do «Calcular hiperestático», a lista da Geral leva HIPER, ATOPRO (e a favorável) e ALÍVIO; o modo
+    Elevação leva as mesmas no fim da lista. Na ATOPRO o Mcab é o do ato (Mcab0 com γp·P(t = 0)) e o modo Tensões usa
+    os limites do ato (0,7·fckj e 1,2·fctk,inf,j, critérios «lajes_prot_*_ato»)."""
+    from estructo.lajes import elevacao_rpu as el
+    from estructo.lajes import hiperestatico as hp
+    r1 = _rpu_no_meio(editor)
+    editor.executar_hiperestatico()
+    itens = [editor.combinacao_planta.itemText(i) for i in range(editor.combinacao_planta.count())]
+    assert itens == ["Envoltória ELU", hp.COMBINACAO_HIPER, hp.COMBINACAO_ATO, hp.COMBINACAO_ATO + hp.FAVORAVEL,
+                     hp.COMBINACAO_ALIVIO]
+    editor.alternar_diagramas()
+    editor.combinacao_planta.setCurrentIndex(4)
+    assert editor.area.sobreposicao_ativa("diagramas") and "ALÍVIO" in editor.rodape.text()
+    assert editor.mostrar_elevacao(r1)
+    v = editor.elevacao
+    lista = [editor.combinacao.itemText(i) for i in range(editor.combinacao.count())]
+    assert lista[-4:] == itens[1:]
+    editor.combinacao.setCurrentIndex(lista.index(hp.COMBINACAO_ATO))
+    assert v.no_ato() and v.finalidade() == hp.FINALIDADE_ATO
+    c = editor.criterios_protensao()
+    pc = v.p_combinacao()
+    assert pc == pytest.approx(float(c["gama_p_ato"]) * el.forca_no_ato(v.ev, r1, v.criterios), rel=1e-9)
+    assert any(l.startswith("Mcab0 = P0") for l in v.linhas_do_painel())
+    assert editor.modo_diagrama("tensoes")
+    assert v.limites() == pytest.approx((0.7 * float(c["fckj"]), 1.2 * el.fctk_inf(float(c["fckj"]))))
+    sup, inf = v.tensoes()
+    s, m = v.env.s, v.momentos_de_projeto()
+    assert (sup[2], inf[2]) == pytest.approx(v.ev.tensoes(s[2], m[2], pc))
+    assert any(l.startswith("fckj") for l in v.linhas_do_painel())
+    v.grab()
+    editor.combinacao.setCurrentIndex(lista.index(hp.COMBINACAO_HIPER))
+    assert v.p_combinacao() is None and v.limites() == (None, None)
+    assert editor.modo_diagrama("esforcos")
+    assert "hiperestático de protensão (P∞)" in v.linhas_do_painel()[1]
+    # HIPER e ALÍVIO: a curva verde é o isostático M1 = P∞·e (tracejada), não o Mcab
+    assert v.isostatico() and v.rotulo_curva_do_cabo() == "M1"
+    assert v.curva_do_cabo()[5] == pytest.approx(v.ev.p_por_metro * v.ev.excentricidade(v.env.s[5]))
+    v.grab()

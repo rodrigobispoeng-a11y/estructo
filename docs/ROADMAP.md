@@ -2475,7 +2475,12 @@ implementado no Estructo.
   inflexão no momento nulo, curvatura mínima, M(+)) [tela] (`lajes/perfil_cabo.py`, D-1157)
 - [x] LP.3c2 Detalhar todas (3 opções e relatório), catálogo de perfis, editar diagramas (alterar/escalar ponto,
   redução de negativos) e altura da laje na RPU [tela] (`lajes/detalhar_rpus.py`, `lajes/diagramas_rpu.py`, D-1158)
-- [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
+- [x] LP.4 Hiperestático na grelha: caso «Hiperestático de protensão» pela curvatura livre P·e por barra
+  (`contrato.EngastamentoBarra`), combinações com γp 1,2/0,9, «Calcular hiperestático» e combinação HIPER em planta
+  [cálculo] (`lajes/hiperestatico.py`, D-1159; «Forças de alívio» e o hiperestático no ato ficam para depois)
+- [x] LP.4b Hiperestático no ato (caso em t = 0, combinação ATOPRO com PP e γ 1,0/0,9, tensões do ato com γp·P0 e
+  0,7·fckj/1,2·fctk,inf,j), forças de alívio (as forças nodais do hiperestático sem a curvatura livre: momento total),
+  HIPER/ATOPRO/ALÍVIO na Geral e no modo Elevação [cálculo] (`lajes/hiperestatico.py`, D-1230)
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
@@ -2702,6 +2707,15 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     14 diferenças. (06/12, PR #996) restos fechados: faixa junto ao pilar até 5 mm (D-1210), espinho, ponta no pilar,
     tracejado sob face vista, variação de seção (241/PILMOR), PC1nn (D-1211), sapatas e laje; fôrma 2/0/9 (sobram V106
     aceita, L102 a conferir, VP101/V901 com fôrma do TQS desatualizada). Falta: ok visual, cotas e aceite final
+  - [x] T.10l Peso próprio da laje treliçada importada (achado VI.10, OBRA-1 +51 % no PP, 06/12/2026): o LDF do TQS V26
+    cola a 1ª coordenada negativa no comando («VNERV-4833.94, -249.57») e o 100 na chave («ESX100.0000»); os 616
+    VNERV da OBRA-1 caíam como «comando não lido» e as 14 treliçadas pesavam como maciças (D-57). Leitor aceita a
+    coordenada colada em VNERV, CAPITEL e BURACO e a chave colada no número. Teste `tests/test_tqs_trelicada_t10l.py`
+    (oráculo à mão: (γc − γEPS)·V por bloco)
+  - [x] T.10n Cotas da fôrma importada (06/12/2026, D-1212, decisões do Eng. Rodrigo «Trazer as cotas do TQS» e «Uma
+    casa só quando houver»): cotagem associativa do DWG nativo decifrada (117/117 iguais ao DXF), cotas e eixos da
+    fôrma do TQS na planta do Estructo (`tqs.cotas_forma`, paramétricas nos vértices, estilo G.19), estilo de fôrma com
+    uma casa só quando a medida pede (158,5 e 19) na tela, no DXF e no PDF
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo
@@ -2786,9 +2800,19 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodada no TQS pendente
   - [ ] PB.5b Volta do furo em viga (lido do modelo pela API, D-1173), carga em trecho cortada no pilar, inserção
     pelo centro em cada seção do pilar inclinado. Código feito; falta a rodada EST-PB5/EST-PB5-INC confirmar.
-  - [ ] PB.5c Volta do pilar inclinado (LDF «BASE … INCLINADO») depois da rodada da PB.5b
-  - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
-  - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
+  - [x] PB.5c (06/12/2026) Volta do pilar inclinado: a importação lê «INCLINADO» do LDF (base no nascimento, topo
+    na última planta, D-576); a volta compara base e topo e deixa a inclinação mudada no TQS para a mão
+  - [x] PB.6 (06/12/2026) FIC/PF, PAX e escadas nos dois sentidos: FIC gerada pelo TQS não entra e a escada apoia na
+    viga real; pilar fictício guardado (`Pilar.ficticio`) e devolvido (isFictitious); níveis auxiliares como pisos
+    auxiliares (no TQS vão como rebaixo no nível da planta: o FXEXTME para com PAX gravado pela API); escada como
+    metade da carga em cada ponta (a API do TQS V26 não cria lance inclinado), G e Q do trecho num objeto só,
+    descontada na volta (D-1174). Rodada EST-PB6E no TQS V26.8.42 CONFERE (volta sem diferença)
+  - [x] PB.7 Muros, cortinas e empuxo nos dois sentidos (06/12/2026, D-1175, PR #1025): muro como viga-cortina
+    (simulatesCurtain, contato com o solo) com a carga de empuxo do TQS por par de plantas (trapézio equivalente ao
+    diagrama do pórtico, caso EMPU = grelha 5), linha afastada meia largura + 15 cm para o lado do aterro (no eixo o
+    FXEXTME para), viga de coroamento da cortina, «CORTINA»/«EMCONTSOL»/«EMPUXO» do LDF lidos, volta pareada com o
+    muro/cortina. Rodadas EST-PB7A–F: EST-PB7F CONFERE; empuxo de 58,65 tf empurra do aterro para dentro (+x)
+  - [ ] PB.7b Reações das lajes da cortina de estacas como carga horizontal no TQS; pilar «simula cortina»
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
@@ -3170,6 +3194,11 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
       `lajes_desnivel_negativo_*` (D-1166)
     - [x] FR.4c2 viga: estribo da viga de desnível somando o As da laje a um ramo (As(bw) + Asw,ramo + AsT) (#1016)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
+  - [x] FR.5a conferência: FR-LAJ-12 a 17 e 09 (positivo 16–20, complementar, faixas ≥ 200 cm, negativo mínimo só
+    aviso, ø8 sobre pilar, ø6,3 em garagem, casa de máquinas com malha dupla), critérios `lajes_conferencia_*` (D-1168)
+  - [x] FR.5b opções no dimensionamento: ø6,3 no positivo da garagem e ø8 sobre pilar ligados, positivo 16–20
+    desligado (D-1169)
+  - [ ] FR.5c casa de máquinas com malha dupla e momento volvente junto a cortina ou pilar rígido (ℓx/3)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
 - [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)

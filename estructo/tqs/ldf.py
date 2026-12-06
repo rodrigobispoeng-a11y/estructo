@@ -238,6 +238,19 @@ class VazioNervura:
     dy: float
 
 
+@dataclass(frozen=True)
+class EmpuxoLDF:
+    """PB.7 (D-1175): carga de empuxo do Modelador, lida na rodada EST-PB7:
+    `EMPUXO x1,y1; x2,y2 PLTOPO 'planta' p_topo PLBASE 'planta' p_base` (cm e tf/m²), no caso EMPU; no arquivo vem
+    em duas linhas, com o ` -` de continuação antes do PLTOPO."""
+    caso: int
+    pontos: tuple[tuple[float, float], tuple[float, float]]   # m
+    topo: str
+    base: str
+    valor_topo: float                                        # kN/m²
+    valor_base: float                                        # kN/m²
+
+
 @dataclass
 class PlantaLDF:
     nos: dict[int, tuple[float, float]] = field(default_factory=dict)
@@ -245,6 +258,7 @@ class PlantaLDF:
     pilares: list[PilarLDF] = field(default_factory=list)
     lajes: list[LajeLDF] = field(default_factory=list)
     cargas: list[CargaLDF] = field(default_factory=list)
+    empuxos: list[EmpuxoLDF] = field(default_factory=list)
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
     # PB.5: «BURACO x,y; ...; NVD n», furo de laje (abertura) do Modelador, polígono fechado (o 1º ponto repetido)
     buracos: list[list[tuple[float, float]]] = field(default_factory=list)
@@ -314,7 +328,8 @@ def _num(n, texto):
 
 
 def _palavra(n, texto, chave):
-    m = re.search(rf"(?<!\S){chave}\s+({NUMERO})", texto)
+    # T.10l: o TQS V26 cola o número na chave quando ele ocupa o campo inteiro («ESX100.0000»)
+    m = re.search(rf"(?<!\S){chave}\s*({NUMERO})", texto)
     return float(m.group(1)) if m else None
 
 
@@ -341,6 +356,11 @@ class _Leitor:
             self.p.nos[int(m.group(1))] = (float(m.group(2)) * CM, float(m.group(3)) * CM)
             return
         tokens = _TOKEN.findall(linha)
+        # T.10l (VI.10, OBRA-1): o TQS V26 cola a 1ª coordenada negativa no comando («VNERV-4833.941555, -249.569982»);
+        # antes o comando não era reconhecido e, no VNERV, a treliçada ficava sem blocos e pesava como maciça (D-57)
+        colado = re.fullmatch(r"(CAPITEL|BURACO|VNERV)[-+\d.,;]*", tokens[0])
+        if colado:
+            tokens[0] = colado.group(1)
         if tokens[0] == "CAPITEL":
             self.p.capiteis.append(_pares(linha))
             return
@@ -464,7 +484,7 @@ class _Leitor:
             if not obj.secoes:
                 raise ValueError(f"linha {n}: viga {nome} sem seção")
             obj.torcao = _palavra(n, texto, "TOR")
-            obj.extras = re.sub(rf"{secao}|(?<!\S)TOR\s+{NUMERO}", "", texto).strip()
+            obj.extras = re.sub(rf"{secao}|(?<!\S)TOR\s*{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
         else:
@@ -524,6 +544,9 @@ class _Leitor:
         if len(tokens) < 2:
             raise ValueError(f"linha {n}: carga ilegível {linha!r}")
         nome, tipo = tokens[0], tokens[1]
+        if nome == "EMPUXO":
+            self.empuxo(n, caso, linha)
+            return
         if nome not in self.por_nome:
             self.p.avisos.append(f"linha {n}: carga em {nome}, que não está na geometria")
         resto = linha.split(None, 2)[2] if len(tokens) > 2 else ""
@@ -556,6 +579,16 @@ class _Leitor:
             self.p.avisos.append(f"linha {n}: carga {tipo} de {nome} não lida ({erro})")
             return
         self.p.cargas.append(CargaLDF(caso, nome, tipo, valor * self.fator, nos, regiao))
+
+    def empuxo(self, n, caso, linha):
+        m = re.match(rf"EMPUXO\s+(.*?)\s+(?:-\s+)?PLTOPO\s+'([^']*)'\s+({NUMERO})\s+PLBASE\s+'([^']*)'\s+({NUMERO})\s*$",
+                     linha)
+        pontos = _pares(m.group(1)) if m else []
+        if not m or len(pontos) != 2:
+            self.p.avisos.append(f"linha {n}: carga de empuxo ilegível; não lida")
+            return
+        self.p.empuxos.append(EmpuxoLDF(caso, (tuple(pontos[0]), tuple(pontos[1])), m.group(2), m.group(4),
+                                        float(m.group(3)) * self.fator, float(m.group(5)) * self.fator))
 
 
 def ler_ldf(conteudo: bytes | str, fator_tf_kn: float,

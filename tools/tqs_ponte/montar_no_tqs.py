@@ -74,6 +74,23 @@ def _variavel(casos: dict[str, str], caso: str) -> bool:
     return caso == "Q" or casos.get(caso, "") in NATUREZA_VARIAVEL
 
 
+def _lineares_juntas(cargas) -> list[dict]:
+    """Rodada EST-PB6C: cargas lineares da planta na mesma linha (e no mesmo nível auxiliar) vão num objeto só do TQS,
+    com os casos em «itens»; duas cargas lineares sobrepostas derrubam o FXEXTME. As outras ficam como estão."""
+    saida, junta = [], {}
+    for c in cargas:
+        if c["tipo"] != "linear":
+            saida.append(c)
+            continue
+        chave = (tuple(tuple(round(x, 4) for x in pt) for pt in c["pontos"]), c.get("nivel_auxiliar"))
+        if chave in junta:
+            junta[chave]["itens"].append((c["caso"], c.get("valor", 0.0)))
+            continue
+        junta[chave] = {**c, "itens": [(c["caso"], c.get("valor", 0.0))]}
+        saida.append(junta[chave])
+    return saida
+
+
 def _soma(itens, casos) -> tuple[float, float]:
     """(permanente, variável) do caso 1 do TQS: só os casos padrão do Estructo («G» e «Q»); os do usuário vão em
     `_adicionais`, no caso próprio (PB.1)."""
@@ -98,11 +115,79 @@ def casos_de_grelha(dados: dict) -> dict[str, int]:
     leva as parcelas permanente e acidental aos casos 3 e 4); os do usuário, na ordem do pacote, nos casos 5, 6…"""
     mapa = {"G": 1, "Q": 1}
     k = CASOS_FIXOS_TQS
+    if tem_empuxo(dados):
+        # PB.7 (hipótese D-1175, a conferir na rodada EST-PB7): o caso EMPU ligado (numcasos = 1) é o 1º depois dos
+        # fixos, como no exemplo TSTMODEL1.PY do TQS (icaso = 5); os do usuário vêm depois dele
+        k += 1
+        mapa[EMPUXO] = k
     for c in dados.get("casos", ()):
         if c["nome"] not in mapa:
             k += 1
             mapa[c["nome"]] = k
     return mapa
+
+
+EMPUXO = "EMPU"                  # TQSBuild.PREFIXOEMPU
+NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na série 900 (V901 'PAR1', Guilherme-Anna)
+
+
+def tem_empuxo(dados: dict) -> bool:
+    return any(e for p in dados.get("plantas", ()) for m in p.get("muros", ()) for e in m.get("empuxo", ()))
+
+
+def _no_sentido_do_tqs(pontos, aterro_a_esquerda: bool) -> list:
+    """PB.7 (hipótese D-1175, a conferir na rodada EST-PB7): a carga de empuxo do TQS vai do primeiro para o segundo
+    ponto com o solo à ESQUERDA; a ida inverte a linha quando o aterro está à direita."""
+    return list(pontos) if aterro_a_esquerda else list(reversed(pontos))
+
+
+# Rodada das variantes EST-PB7A–D (06/12/2026): com a linha de empuxo sobre o eixo da viga-cortina (e pelos centros dos
+# pilares) o FXEXTME para no Piso 1; sem a carga processa. O exemplo TSTMODEL1.PY do pacote põe a linha 25 cm fora da
+# viga. A ida afasta a linha para o lado do aterro: meia largura da viga + 15 cm (20 cm de viga → 25 cm do eixo, como
+# o exemplo; hipótese D-1175, a conferir na rodada EST-PB7E). O TQS liga a carga aos pilares a até 1 m (PARFOR.DAT).
+FOLGA_EMPUXO = 15.0
+
+
+def _afastada(a, b, d: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """O trecho a→b deslocado de d (cm) para a ESQUERDA do sentido (o lado do aterro na linha do TQS)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / L * d, dx / L * d
+    return ((round(a[0] + nx, 4) + 0.0, round(a[1] + ny, 4) + 0.0), (round(b[0] + nx, 4) + 0.0, round(b[1] + ny, 4) + 0.0))
+
+
+def _contencoes(dados: dict, p: dict, avisos: list[str]) -> list[tuple]:
+    """PB.7 (D-1175): muros (viga-cortina + cargas de empuxo) e cortinas de estacas (viga de coroamento) da planta."""
+    ops: list[tuple] = []
+    usados = {n for n, _ in (numero_e_titulo(v["nome"], "V") for v in p["vigas"]) if n}
+    numero = NUMERO_CORTINA
+    pilares = pilares_da_planta(dados, p["nome"])
+    for c in (*p.get("muros", ()), *p.get("cortinas", ())):
+        while numero in usados:
+            numero += 1
+        usados.add(numero)
+        pontos = tuple(tuple(x) for x in c["pontos"])
+        ops.append(("viga", p["nome"], c["nome"], numero, c["nome"], pontos, c["b"], c["h"], c.get("dfs", 0.0),
+                    0.0, 0.0, ()))
+        ops.append(("viga_detalhe", p["nome"], c["nome"], c["tipo"] == "muro", True))
+        for e in c.get("empuxo", ()):
+            linha = _no_sentido_do_tqs(pontos, c["aterro_a_esquerda"])
+            # o EMPU é um caso permanente do TQS: a sobrecarga no aterro (variável no Estructo) vai somada a ele, a
+            # favor da segurança (D-1175)
+            g = (round(e["g"][0] + e["q"][0], 6), round(e["g"][1] + e["q"][1], 6))
+            for a, b in zip(linha, linha[1:]):
+                a, b = _afastada(tuple(a), tuple(b), float(c["b"]) / 2.0 + FOLGA_EMPUXO)
+                ops.append(("empuxo", e["topo"], e["base"], c["nome"], a, b, g))
+        if c.get("empuxo"):
+            if any(e["q"][0] or e["q"][1] for e in c["empuxo"]):
+                avisos.append(f"{p['nome']}, muro {c['nome']}: a sobrecarga no aterro vai somada ao caso EMPU do TQS "
+                              "(permanente), a favor da segurança (D-1175)")
+            perto = [q for q in pilares if any(_dist_segmento(q[:2], a, b) <= q[2] + 100.0
+                                               for a, b in zip(pontos, pontos[1:]))]
+            if not perto:
+                avisos.append(f"{p['nome']}, muro {c['nome']}: nenhum pilar a até 1 m da linha; o TQS liga a carga de "
+                              "empuxo aos pilares próximos (PARFOR.DAT) e ela fica sem destino no pórtico dele")
+    return ops
 
 
 def _adicionais(itens, casos, grelha, componente: str = "") -> tuple:
@@ -314,12 +399,20 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         base, variacoes = variacoes_fck_pilares(dados)
         ops.append(("materiais", ed.get("fck_vigas_lajes"), base, variacoes, ed.get("fck_fundacoes"),
                     ed.get("caa_projeto"), tuple(sorted((ed.get("cobrimentos") or {}).items()))))
+    if EMPUXO in grelha:
+        ops.append(("caso_empuxo", grelha[EMPUXO]))
     for c in dados.get("casos", ()):
         if c["nome"] not in ("G", "Q"):
             ops.append(("caso", grelha[c["nome"]], c["nome"], _variavel(casos, c["nome"]),
                         tuple(c["psi"]) if c.get("psi") else None))
     for p in dados["plantas"]:
         ops.append(("planta", p["nome"], p["pe_direito"], p["classe"], p["repeticoes"], p.get("fck")))
+    for i, p in enumerate(dados["plantas"]):
+        # PB.6 (D-1174): níveis auxiliares do Estructo = pisos auxiliares (PAX) da planta no TQS. Hipótese: o PAX n do
+        # elemento (`auxiliaryFloor`, o «PAX n» do LDF) é o índice n − 1 da lista de rebaixos (m) da planta
+        if p.get("niveis_auxiliares"):
+            ops.append(("pisos_auxiliares", i, p["nome"],
+                        tuple((n["numero"], round(n["desnivel"] / 100.0, 6)) for n in p["niveis_auxiliares"])))
     sobre_fundacao = {(p["nome"], n) for p in dados["plantas"] for fu in p.get("fundacoes", ())
                       for n in fu.get("pilares", ())}
     for pil in dados["pilares"]:
@@ -344,6 +437,9 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
                         nasce_em, bool(pil.get("inclinado"))))
+        if pil.get("ficticio") or pil.get("detalhar") is False:
+            # PB.6 (D-1174): `ColumnDetailing.isFictitious` e `isDetailable` no pilar criado
+            ops.append(("pilar_detalhe", pil["nome"], bool(pil.get("ficticio")), pil.get("detalhar", True) is not False))
         repetidas = [p["nome"] for p in dados["plantas"] if p.get("repeticoes", 1) > 1]
         if pil.get("inclinado") and any(n in repetidas for t in trechos for n in t["plantas"]):
             avisos.append(f"{pil['nome']}: pilar inclinado em planta repetida ({', '.join(repetidas)}): o TQS guarda "
@@ -365,7 +461,13 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             g, q = _soma(itens, casos)
             ops.append(("viga", p["nome"], v["nome"], num, tit, tuple(tuple(x) for x in v["pontos"]), v["b"], v["h"],
                         v.get("dfs", 0.0), g, q, _adicionais(itens, casos, grelha)))
+            if v.get("nivel_auxiliar"):
+                ops.append(("pax", p["nome"], "viga", v["nome"], int(v["nivel_auxiliar"])))
+            if v.get("cortina") or v.get("solo"):           # PB.7: «Simula cortina» e contato com o solo
+                # logo depois da viga: o Montador grava no último objeto criado, e _viga_pb5 cria cargas
+                ops.append(("viga_detalhe", p["nome"], v["nome"], bool(v.get("cortina")), bool(v.get("solo"))))
             ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
+        ops += _contencoes(dados, p, avisos)
         for x, y, recebe, apoia in cruzamentos(p["vigas"], p["nome"], avisos, pilares_da_planta(dados, p["nome"])):
             ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
         for lj in p["lajes"]:
@@ -383,6 +485,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             nerv = lj.get("nervura")
             ops.append(("laje", p["nome"], lj["nome"], num, tit, tuple(lj["ponto"]), lj["espessura"],
                         lj.get("rebaixo", 0.0), g, q, nerv, adic))
+            if lj.get("nivel_auxiliar"):
+                ops.append(("pax", p["nome"], "laje", lj["nome"], int(lj["nivel_auxiliar"])))
             for furo in lj.get("furos", ()):
                 ops.append(("furo", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in furo)))
             for cap in (nerv or {}).get("capiteis", ()):
@@ -402,8 +506,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                               "o TQS não cria furo ali (rodada PB.5): mude a posição ou lance à mão")
             ops.append(("furo_viga", p["nome"], fv["viga"], fv["nome"], tuple(fv["centro"]),
                         fv["largura"], fv["altura"], fv["topo"], 1 if fv.get("formato") == "Circular" else 0))
-        for c in p.get("cargas", ()):
-            item = [(c["caso"], c.get("fz", c.get("valor", 0.0)))]
+        for c in _lineares_juntas(p.get("cargas", ())):
+            item = c.get("itens") or [(c["caso"], c.get("fz", c.get("valor", 0.0)))]
             g, q = _soma(item, casos)
             adic = _adicionais(item, casos, grelha, "FZ" if c["tipo"] == "concentrada" else "")
             if c["tipo"] == "concentrada":
@@ -415,6 +519,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             elif c["tipo"] == "linear":
                 for a, b in zip(c["pontos"], c["pontos"][1:]):
                     ops.append(("carga_linear", p["nome"], tuple(a), tuple(b), g, q, adic))
+                    if c.get("nivel_auxiliar"):              # PB.6: ponta de escada num piso auxiliar
+                        ops.append(("pax", p["nome"], "carga", c.get("escada", ""), int(c["nivel_auxiliar"])))
             else:
                 for caso, v in (("G", g), ("Q", q), *((f"caso {k}", a + b) for _, k, a, b in adic)):
                     if abs(v * 100 - round(v * 100)) > 1e-6:          # D-1110, como a carga de laje acima
@@ -465,13 +571,19 @@ def _viga_pb5(planta: str, v: dict, casos, grelha, avisos: list[str]) -> list[tu
         avisos.append(f"{planta}, {v['nome']}: viga inclinada (DFS {v.get('dfs', 0.0):g} → {v['dfs_fim']:g} cm) vai "
                       "horizontal com o DFS do início; a API do TQS V26 não cria viga inclinada (o DFS do fim fica na "
                       "seção variável, só no 3D do TQS; D-1172)")
+    # rodada EST-PB6C: duas cargas lineares no mesmo trecho da mesma viga (a G e a Q da ponta da escada) derrubam o
+    # FXEXTME; as do mesmo trecho vão num objeto só, com a permanente e a acidental juntas
+    por_trecho: dict[tuple, list] = {}
     for c in v.get("cargas", ()):
-        if c.get("trecho") is None:
-            continue
-        item = [(c["caso"], c["valor"])]
+        if c.get("trecho") is not None:
+            por_trecho.setdefault((round(c["trecho"][0], 4), round(c["trecho"][1], 4)), []).append(
+                (c["caso"], c["valor"]))
+    for (s0, s1), item in por_trecho.items():
         g, q = _soma(item, casos)
-        for a, b in pedacos_do_trecho(v["pontos"], c["trecho"][0], c["trecho"][1]):
+        for a, b in pedacos_do_trecho(v["pontos"], s0, s1):
             ops.append(("carga_linear", planta, a, b, g, q, _adicionais(item, casos, grelha)))
+            if v.get("nivel_auxiliar"):                     # PB.6: a carga no piso auxiliar da viga
+                ops.append(("pax", planta, "carga", v["nome"], int(v["nivel_auxiliar"])))
     return ops
 
 
@@ -555,6 +667,20 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                 f"trecho {i + 1} {b:g}/{h:g} DFS {d:g}" for i, b, h, d in op[4]))
         elif tipo == "viga_rampa":
             linhas.append(f"  {op[1]}: viga {op[2]} inclinada, DFS {op[5]:g} → {op[6]:g} cm (seção variável)")
+        elif tipo == "pisos_auxiliares":
+            linhas.append(f"PISOS AUXILIARES de {op[2]}: " + ", ".join(f"PAX {n} a {d:g} m abaixo" for n, d in op[3]))
+        elif tipo == "pax":
+            linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
+        elif tipo == "pilar_detalhe":
+            linhas.append(f"  pilar {op[1]}: fictício {'sim' if op[2] else 'não'}, detalhável {'sim' if op[3] else 'não'}")
+        elif tipo == "viga_detalhe":
+            linhas.append(f"  {op[1]}: viga {op[2]}" + (" simula cortina," if op[3] else "")
+                          + (" em contato com o solo" if op[4] else ""))
+        elif tipo == "caso_empuxo":
+            linhas.append(f"CASO {op[1]} do TQS: EMPU (empuxo), ligado com um caso")
+        elif tipo == "empuxo":
+            linhas.append(f"  {op[1]}: empuxo do muro {op[3]} de {op[2]} a {op[1]}, ({op[4][0]:g}; {op[4][1]:g}) → "
+                          f"({op[5][0]:g}; {op[5][1]:g}), {op[6][0]:g} → {op[6][1]:g} tf/m² (base → topo)")
         elif tipo == "furo_viga":
             linhas.append(f"  {op[1]}: furo {op[3]} na viga {op[2]}, centro ({op[4][0]:g}; {op[4][1]:g}), "
                           f"{'Ø' + format(op[5], 'g') if op[8] else format(op[5], 'g') + ' × ' + format(op[6], 'g')} "
@@ -581,6 +707,16 @@ class Montador:
     def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True):
         self.B, self.M, self.log = TQSBuild, TQSModel, log
         self.criterios_comparacao = criterios_comparacao
+        # PB.6 (rodada EST-PB6, 06/12/2026): o TQSBuild aceita o PAX em memória, mas o SaveAs não o grava; sem PAX no
+        # disco, a viga posta nele some no modelador e a carga nela derruba o FXEXTME. `pax_gravado` diz se a
+        # releitura depois do SaveAs achou os pisos; sem eles, o elemento do nível vai no nível da planta com o rebaixo
+        # do nível somado ao seu (D-1174)
+        self.pax_gravado: dict[str, bool] = {}
+        self.desnivel_pax: dict[tuple[str, int], float] = {}           # (planta, k) → m
+        # rodada EST-PB6B (06/12/2026): com o PAX gravado (planta «com elementos inclinados») o FXEXTME da planta para,
+        # mesmo sem nada no PAX. Padrão: o nível auxiliar vai como rebaixo no nível da planta (`_pax_no_rebaixo`);
+        # `--pax-na-api` lança os pisos auxiliares pela API, para as sondas (D-1174)
+        self.pax_na_api = False
 
     RAIZ_PADRAO = Path(r"C:\TQS")
 
@@ -623,8 +759,17 @@ class Montador:
                 self._materiais(ed, op)
             elif op[0] == "caso":
                 self._caso(ed, op)
+            elif op[0] == "caso_empuxo":
+                self._caso_empuxo(ed, op)
+            elif op[0] == "pisos_auxiliares":
+                if self.pax_na_api:
+                    self._pisos_auxiliares(fp, op)
+                else:
+                    self._pax_no_rebaixo(op)
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
+        if self.pax_na_api:
+            self._conferir_pax_gravado(nome, plantas, criterios)
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
 
     # NBR 6118 tabela 7.2 → TQSBuild.covers (cm; manual Programação TQS Python, 9.8); a face superior revestida e os
@@ -634,6 +779,74 @@ class Montador:
                        # rodada PB.1: o pilar junto à fundação (NBR 6118 tabela 7.2, nota d) é o columnSoilCover
                        "pilar junto à fundação": ("columnSoilCover",)}
     CAA_TQS = {"I": 0, "II": 1, "III": 2, "IV": 3}      # manual 9.7: environmentalClass I..IV = 0..3
+
+    def _conferir_pax_gravado(self, nome: str, plantas, criterios) -> None:
+        """PB.6: relê o edifício gravado (outro Building) e marca, por planta, se os pisos auxiliares ficaram no disco."""
+        pedidos = [op for op in criterios if op[0] == "pisos_auxiliares"]
+        if not pedidos:
+            return
+        try:
+            relido = self.B.Building()
+            relido.file.SuppressMessages(1)
+            aberto = relido.file.Open(nome)
+        except Exception as erro:                    # noqa: BLE001
+            aberto, relido = erro, None
+        for _, ipla, planta, niveis in pedidos:
+            n = 0
+            if aberto == 0:
+                try:
+                    n = relido.floorsplan.GetAuxiliaryFloorsNumber(ipla)
+                except Exception:                    # noqa: BLE001
+                    n = 0
+            self.pax_gravado[planta] = n >= max(k for k, _d in niveis)
+            if not self.pax_gravado[planta]:
+                self.log(f"{planta}: AVISO os pisos auxiliares não ficaram gravados no edifício (releitura: {n}); os "
+                         "elementos dos níveis vão no nível da planta com o rebaixo do nível somado (D-1174)")
+
+    def _pax_no_rebaixo(self, op: tuple) -> None:
+        """PB.6 (D-1174, rodada EST-PB6B): sem PAX no TQS; viga e laje do nível auxiliar k vão no nível da planta com o
+        desnível do nível somado ao rebaixo delas (`_sem_pax`); a volta desconta (`atualizar_original`)."""
+        _, _ipla, nome, niveis = op
+        for k, d in niveis:
+            self.desnivel_pax[(nome, k)] = float(d)
+        self.pax_gravado[nome] = False
+        self.log(f"{nome}: níveis auxiliares {[d for _k, d in niveis]} m vão como rebaixo no nível da planta "
+                 "(o FXEXTME para numa planta com PAX gravado pela API; D-1174)")
+
+    def _pisos_auxiliares(self, fp, op: tuple) -> None:
+        """PB.6 (D-1174): `FloorsPlan.SetAuxiliaryFloorsNumber(ipla, n)` e `SetAuxiliaryFloorUnderneath(ipla, i, m)`
+        (exemplo TSTBUILD.PY; índice i de 0 a n − 1, rebaixo em m); o PAX k do Estructo no índice k − 1 (hipótese).
+        Número sem nível no Estructo fica com rebaixo 0. Lido de volta para o log da rodada.
+        Sonda PB.6 no TQS V26.8.42: o Save só guarda os pisos auxiliares numa planta marcada «contém elementos
+        inclinados» (`SetSlopedElements(ipla, 1)`); sem a marca o PAX some, e desmarcar apaga um PAX gravado."""
+        _, ipla, nome, niveis = op
+        for k, d in niveis:
+            self.desnivel_pax[(nome, k)] = float(d)
+        n = max(k for k, _d in niveis)
+        fp.SetSlopedElements(ipla, 1)
+        fp.SetAuxiliaryFloorsNumber(ipla, n)
+        desnivel = dict(niveis)
+        for k in range(1, n + 1):
+            fp.SetAuxiliaryFloorUnderneath(ipla, k - 1, float(desnivel.get(k, 0.0)))
+        lidos = [fp.GetAuxiliaryFloorUnderneath(ipla, i) for i in range(fp.GetAuxiliaryFloorsNumber(ipla))]
+        self.log(f"{nome}: pisos auxiliares {lidos} m (enviados {[desnivel.get(k, 0.0) for k in range(1, n + 1)]})")
+
+    def _sem_pax(self, pl: str, que: str, nome: str, n: int, obj) -> None:
+        """PB.6: PAX não gravado: viga e laje ficam no nível da planta com o rebaixo do nível somado ao delas (cm); a
+        carga fica onde está (a da viga já vai pelo eixo dela)."""
+        extra = round(self.desnivel_pax.get((pl, n), 0.0) * 100.0, 4)
+        try:
+            if que == "viga":
+                geo = obj.GetBeamGeometry()
+            elif que == "laje":
+                geo = obj.slabGeometry
+            else:
+                return
+            geo.recess = geo.recess + extra
+            self.log(f"{pl}: {que} {nome} do nível auxiliar {n} no nível da planta com rebaixo {geo.recess:g} cm "
+                     "(sem PAX gravado, D-1174)")
+        except Exception as erro:                    # noqa: BLE001
+            self.log(f"{pl}: AVISO {que} {nome} sem o rebaixo do nível {n} ({erro}); ajuste à mão")
 
     def _materiais(self, ed, op: tuple) -> None:
         """fck de vigas e lajes, de pilares (base e variações por piso) e de fundações, CAA e cobrimentos do Estructo
@@ -679,6 +892,16 @@ class Montador:
             raise RuntimeError(f"o TQS não definiu o caso adicional {prefixo} («{titulo}»)")
         self.log(f"caso adicional {prefixo} «{titulo}» ({'acidental' if variavel else 'permanente'}), caso de grelha "
                  f"esperado {k} (D-1111); lido de volta: {cargas.GetLoad(prefixo)}")
+
+    def _caso_empuxo(self, ed, op: tuple) -> None:
+        """PB.7 (D-1175): liga o caso EMPU do edifício com um caso (TSTMODEL1.PY: GetLoad do PREFIXOEMPU, numcasos = 1,
+        icasadi = 0); título, grupo, γf e ψ ficam os do TQS."""
+        B, cargas = self.B, ed.loads
+        v = cargas.GetLoad(B.PREFIXOEMPU)
+        if v[13] != 0 or cargas.SetLoad(B.PREFIXOEMPU, *v[:12], 1, 0) != 0:
+            raise RuntimeError("o TQS não ligou o caso de empuxo (EMPU)")
+        self.log(f"caso EMPU ligado, caso de grelha esperado {op[1]} (D-1175); lido de volta: "
+                 f"{cargas.GetLoad(B.PREFIXOEMPU)}")
 
     def _analise(self, ed, analise: dict) -> None:
         """Tipos de análise iguais aos do Estructo (rodadas de validação, 29/11/2026): vento NBR 6123 com o Ca de cada
@@ -985,6 +1208,25 @@ class Montador:
             return
         self.log(f"{pl}: furo {nome} na viga {titulo}")
 
+    def _empuxo(self, modelo, f, op: tuple) -> None:
+        """PB.7 (D-1175): carga de empuxo do TQS (TSTMODEL1.PY): o objeto atual `model.current.globalSoilpress.
+        soilPressureLoad` recebe as plantas topo e base e as pressões (tf/m², LOADTYPE_DISARE) no caso EMPU; depois
+        `CreateSoilPressureLoad(x1, y1, x2, y2)` (cm) na planta do topo. Os outros casos de grelha usados são zerados (os
+        dados atuais ficam de um lançamento para o outro)."""
+        M = self.M
+        _, topo, base, nome, a, b, (p_base, p_topo) = op
+        atual = modelo.current.globalSoilpress.soilPressureLoad
+        atual.topFloorName = topo
+        atual.baseFloorName = base
+        for carga, valor in ((atual.topLoad, p_topo), (atual.baseLoad, p_base)):
+            carga.SetLoad(M.LOADTYPE_DISARE)
+            for k in self.casos_grelha:
+                carga.SetMainLoad(k, valor if k == self.caso_empuxo else 0.0)
+                carga.SetLiveLoad(k, 0.0)
+        f.create.CreateSoilPressureLoad(a[0], a[1], b[0], b[1])
+        self.log(f"{topo}: empuxo do muro {nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² no caso "
+                 f"{self.caso_empuxo}")
+
     COMPONENTES = {"FX": "TPLOAD_FORCFX", "FY": "TPLOAD_FORCFY", "FZ": "TPLOAD_FORCFZ", "MX": "TPLOAD_FORCMX",
                    "MY": "TPLOAD_FORCMY"}
 
@@ -1019,6 +1261,12 @@ class Montador:
         # D-1111: o caso 1 e os casos adicionais; os casos 2 a 4 do TQS (peso próprio, permanentes, acidentais) não
         # são mexidos
         self.casos_grelha = (1, *(op[1] for op in ops if op[0] == "caso"))
+        # PB.7: o caso EMPU (a op «caso_empuxo» também vem para cá, só para dar o número)
+        self.caso_empuxo = next((op[1] for op in ops if op[0] == "caso_empuxo"), None)
+        if self.caso_empuxo is not None:
+            self.casos_grelha = (*self.casos_grelha, self.caso_empuxo)
+
+        ultimo = None                                  # PB.6: o último objeto criado, para o «pax» seguinte
 
         def piso(nome):
             if nome not in pisos:
@@ -1045,7 +1293,7 @@ class Montador:
                 lista.Clear()
                 lista.EnterFloor(0, de)
                 lista.EnterFloor(1, topo)
-                col = f.create.CreateColumn(centro[0], centro[1])
+                col = ultimo = f.create.CreateColumn(centro[0], centro[1])
                 # o número dos dados atuais não bastou na V26 (renumerou P1..P17): grava também no pilar criado
                 ident = getattr(col, "columnIdent", None)
                 if ident is not None:
@@ -1064,7 +1312,7 @@ class Montador:
                 dv.beamInsertion.insertBy = 2                                 # pelo eixo
                 self._ident(dv.beamIdent, num, tit)
                 self._carga(f, M.TPLOAD_CARVIG, g, q, adic)
-                f.create.CreateBeam(pontos)
+                ultimo = f.create.CreateBeam(pontos)
                 self.log(f"{pl}: viga {nome}")
             elif tipo == "laje":
                 _, pl, nome, num, tit, ponto, esp, reb, g, q, nerv, adic = op
@@ -1076,7 +1324,7 @@ class Montador:
                     self._nervura(geo, nerv)
                 self._ident(dl.slabIdent, num, tit)
                 self._carga(f, M.TPLOAD_CARLAJ, g, q, adic)
-                laje = f.create.CreateSlab(ponto[0], ponto[1], float(nerv["angulo"]) if nerv else 0.0)
+                laje = ultimo = f.create.CreateSlab(ponto[0], ponto[1], float(nerv["angulo"]) if nerv else 0.0)
                 if nerv:
                     self._formas(f, laje, nerv)
                 self.log(f"{pl}: laje {nome}" + (f" {'treliçada' if nerv.get('trelicada') else 'nervurada'}, "
@@ -1103,7 +1351,43 @@ class Montador:
                 _, pl, a, b_, g, q, adic = op
                 f = piso(pl)
                 self._carga(f, M.TPLOAD_CARLIN, g, q, adic)
-                f.create.CreateLinearyDistributedLoad(a[0], a[1], b_[0], b_[1])
+                ultimo = f.create.CreateLinearyDistributedLoad(a[0], a[1], b_[0], b_[1])
+            elif tipo == "pax":
+                # PB.6 (D-1174): o elemento recém-criado no piso auxiliar (`auxiliaryFloor`, Beam/Slab/carga; exemplo
+                # TSTMODEL3.PY lê o «Pax» da viga)
+                _, pl, que, nome, n = op
+                if not self.pax_gravado.get(pl, True):
+                    self._sem_pax(pl, que, nome, int(n), ultimo)
+                    continue
+                try:
+                    ultimo.auxiliaryFloor = int(n)
+                    self.log(f"{pl}: {que} {nome} no piso auxiliar {ultimo.auxiliaryFloor}")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"{pl}: AVISO {que} {nome} sem piso auxiliar {n} ({erro}); ajuste à mão")
+            elif tipo == "viga_detalhe":
+                # PB.7 (D-1175): BeamDetailing da viga recém-criada (simulatesCurtain, exposure 1 = contato com o solo)
+                _, pl, nome, cortina, solo = op
+                try:
+                    det = ultimo.beamDetailing
+                    if cortina:
+                        det.simulatesCurtain = 1
+                    if solo:
+                        det.exposure = 1
+                    self.log(f"{pl}: viga {nome}, simula cortina {det.simulatesCurtain}, exposição {det.exposure}")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"{pl}: AVISO viga {nome} sem os dados de detalhamento ({erro}); ajuste à mão")
+            elif tipo == "empuxo":
+                self._empuxo(modelo, piso(op[1]), op)
+            elif tipo == "pilar_detalhe":
+                _, nome, fict, detalhavel = op
+                col = pilares[nome][0]
+                try:
+                    det = col.columnDetailing
+                    det.isFictitious = 1 if fict else 0
+                    det.isDetailable = 1 if detalhavel else 0
+                    self.log(f"pilar {nome}: fictício {det.isFictitious}, detalhável {det.isDetailable}")
+                except Exception as erro:                    # noqa: BLE001
+                    self.log(f"pilar {nome}: AVISO sem os dados de detalhamento ({erro}); ajuste à mão")
             elif tipo == "carga_area":
                 _, pl, pontos, g, q, adic, nome = op
                 f = piso(pl)
@@ -1194,6 +1478,9 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
         job.Execute()
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) no lote; textos em {JANELAS}")
+    if SEGUNDO_PLANO and hasattr(vigia, "minimizadas") and not vigia.minimizadas:
+        print("AVISO: o lote do TQS rodou sem nenhuma janela minimizada pela vigia; confira se ela reconheceu o lote "
+              "(caixas de erro podem ter ficado na tela)")
     return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
 
 
@@ -1240,8 +1527,9 @@ def gravar_volta(B, nome: str, M=None, pasta_tqs: str | None = None) -> None:
         dados = ler_do_tqs.ler(ed, B)
         if M is not None and pasta_tqs:
             try:                                    # PB.5b: furos de viga, que o LDF não traz
-                dados["furos_viga"] = ler_do_tqs.ler_furos_viga(M, pasta_tqs, [p["nome"] for p in dados["plantas"]])
-                print(f"{len(dados['furos_viga'])} furo(s) de viga lido(s) do modelo")
+                dados.update(ler_do_tqs.ler_do_modelo(M, pasta_tqs, [p["nome"] for p in dados["plantas"]]))
+                print(f"{len(dados['furos_viga'])} furo(s) de viga e {len(dados['empuxos'])} carga(s) de empuxo "
+                      "lido(s) do modelo")
             except Exception as erro:               # noqa: BLE001 — sem os furos, a volta deixa os do Estructo
                 print(f"aviso: não li os furos de viga do modelo ({erro})")
         dados["edificio"] = nome
@@ -1300,6 +1588,8 @@ def main(argv=None) -> int:
                     help="vigas com os esforços da grelha, sem os do pórtico (T.12b2: comparar com o Estructo)")
     ap.add_argument("--primeiro-plano", action="store_true",
                     help="não minimizar as janelas do TQS (o padrão é segundo plano, sem roubar o foco)")
+    ap.add_argument("--pax-na-api", action="store_true",
+                    help="lançar os níveis auxiliares como PAX pela API (sondas; o FXEXTME para, D-1174)")
     args = ap.parse_args(argv)
     global SEGUNDO_PLANO
     SEGUNDO_PLANO = not args.primeiro_plano
@@ -1316,10 +1606,11 @@ def main(argv=None) -> int:
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
     m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
+    m.pax_na_api = args.pax_na_api
     with _vigia(ida.parent) as vigia:        # PB.2b: nenhuma caixa de erro do TQS fica esperando um clique
         m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"], dados.get("analise"),
-                   [op for op in ops if op[0] in ("materiais", "caso")])
-        m.modelo([op for op in ops if op[0] not in ("planta", "materiais")])
+                   [op for op in ops if op[0] in ("materiais", "caso", "caso_empuxo", "pisos_auxiliares")])
+        m.modelo([op for op in ops if op[0] not in ("planta", "materiais", "pisos_auxiliares")])
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")
@@ -1330,7 +1621,8 @@ def main(argv=None) -> int:
         erro = (processar(TQSExec, nome, pasta_tqs, vigas_grelha=True) if args.vigas_grelha
                 else processar(TQSExec, nome, pasta_tqs))
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
-    gravar_volta(TQSBuild, nome, TQSModel, pasta_tqs)
+    with _vigia(None):                       # rodada EST-PB6D: caixa do TQS depois do lote, na leitura da volta
+        gravar_volta(TQSBuild, nome, TQSModel, pasta_tqs)
     if erro:
         print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"
               "Abra o edifício no TQS, corrija ou processe pelo gerenciador e depois use «TQS › Trazer do TQS».")

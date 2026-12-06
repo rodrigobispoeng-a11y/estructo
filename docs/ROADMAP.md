@@ -2733,7 +2733,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     da alavanca, fundações criadas e apagadas no mesmo Ctrl+Z (D-1170). Rodada no TQS feita (EST-PB4B): 7 de 7 mudanças
   - [x] PB.4c (06/12/2026) Correções da rodada PB.4b: embutimento e comprimento das estacas lidos do LDF, espaçamento do
     bloco triangular no SY, caixa do bloco poligonal do TQS não comparada na volta (D-1171)
-  - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
+  - [x] PB.5 (06/12/2026) Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados:
+    ida pela API do TQS V26 (geometria por trecho, carga linear sobre o eixo, CreateBeamOpening, CreateSlabOpening,
+    columnSloped com uma seção por planta; rampa horizontal com aviso, a API não cria viga inclinada); volta de
+    trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodada no TQS pendente
+  - [ ] PB.5b Volta do furo em viga e do pilar inclinado (formato no LDF pela rodada EST-PB5/EST-PB5-INC; D-1172)
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço

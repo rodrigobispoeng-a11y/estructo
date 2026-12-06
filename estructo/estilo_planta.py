@@ -50,6 +50,7 @@ class EstiloPlanta:
     cota_afastamento_origem_mm: float = _COTA_FORMA.afastamento_origem_mm   # folga entre o ponto medido e a linha de chamada
     cota_unidade: str = _COTA_FORMA.unidade               # cotas.UNIDADES_COTA
     cota_precisao: int = _COTA_FORMA.precisao             # casas decimais
+    cota_casa_se_fracionaria: bool = _COTA_FORMA.casa_se_fracionaria   # uma casa a mais só quando a medida pede (158,5)
     cota_precisao_angular: int = 0
     cota_simbolo_arco: str = "Antes do texto"  # cotas.SIMBOLO_ARCO
 

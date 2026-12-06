@@ -21,6 +21,7 @@ from estructo.propriedades import (
 )
 from estructo_ui.entrada import (
     MISTO, BarraAplicarCancelar, CampoChave, CampoEscolha, CampoNumerico, CampoSegmentado, Mensagem)
+from estructo_ui.janelas.croqui_calculadora import FiguraElemento
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 
@@ -227,6 +228,7 @@ class Inspector(QWidget):
         self.ocultos: set[str] = set()            # campos que não se aplicam: fora da tela
         self.travados: set[str] = set()
         self._regras_ocultos: list = []
+        self.figura: FiguraElemento | None = None
         self.descricao: DescricaoObjeto | None = None
         self.objetos: list[dict[str, Any]] = []
         self.painel_externo: QWidget | None = None
@@ -313,6 +315,10 @@ class Inspector(QWidget):
         coluna.setSpacing(2)
         self.campos, self.grupos, self.linhas = {}, {}, {}
         self.barra.campos = []
+        self.figura = None
+        if len(objetos) == 1 and descricao.icone in FiguraElemento.TIPOS:     # AB.6c: figura viva no alto
+            self.figura = FiguraElemento(descricao.icone)
+            coluna.addWidget(self.figura)
         for nome_grupo in descricao.grupos():
             grupo = GrupoRecolhivel(nome_grupo, grade=True)
             self.grupos[nome_grupo] = grupo
@@ -370,10 +376,21 @@ class Inspector(QWidget):
                 if sinal is not None:
                     sinal.connect(lambda *_: self._reavaliar_ocultos())
         self._reavaliar_ocultos(filtrar=False)
+        if self.figura is not None:
+            for campo in self.campos.values():
+                for nome in ("valorAlterado", "escolhaAlterada"):
+                    sinal = getattr(campo, nome, None)
+                    if sinal is not None:
+                        sinal.connect(lambda *_: self._atualizar_figura())
+            self._atualizar_figura()
         self.busca.setVisible(len(self.campos) - len(self.ocultos) > BUSCA_A_PARTIR_DE)
         self._filtrar("")
         self.barra.show()
         self.barra.atualizar()
+
+    def _atualizar_figura(self) -> None:
+        self.figura.definir({chave: self.campos[chave].valor() for chave in ("b", "h", "forma")
+                             if chave in self.campos and hasattr(self.campos[chave], "valor")})
 
     def _reavaliar_ocultos(self, filtrar: bool = True) -> None:
         valores = {chave: campo.valor() for chave, campo in self.campos.items() if hasattr(campo, "valor")}

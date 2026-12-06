@@ -273,23 +273,54 @@ BITOLAS_ESTRIBO_LOCAL = (5.0, 6.3, 8.0, 10.0, 12.5)      # mm
 
 
 def estribos_com_acao_local(cort, tor, par: ParametrosViga, indice: int, avisos: list, tipo: str, inversao: float,
-                            bw: float) -> tuple[tc.Estribos, al.ResultadoAcaoLocal]:
+                            bw: float, md_desnivel: float = 0.0, minima_desnivel: bool = True
+                            ) -> tuple[tc.Estribos, al.ResultadoAcaoLocal | None, al.ResultadoAcaoLocal | None]:
     """FR.3a (procedimento França 9074, D-1163): estribos com a armadura da ação local num ramo. A bitola começa na
     dos critérios e sobe (até bw/10, 18.3.3.2) enquanto o espaçamento fica abaixo do mínimo `s_minimo_estribo`; o
-    d da faixa usa a bitola adotada (eixo do ramo a c + φt/2 da face)."""
+    d da faixa usa a bitola adotada (eixo do ramo a c + φt/2 da face).
+
+    FR.4c2 (procedimento França 9504, D-1167): `md_desnivel` (kN·m/m) é o negativo da laje na viga de desnível; a
+    área dele («As(bw)») soma-se no MESMO ramo (a favor da segurança: a ação local e o desnível podem tracionar faces
+    diferentes). Devolve (estribos, ação local ou None, desnível ou None)."""
     pa = par.acao_local
+    com_acao = tipo not in (al.NENHUMA, "", None)
     cands = [p for p in BITOLAS_ESTRIBO_LOCAL if par.phi_estribo - 1e-9 <= p <= bw * CM + 1e-9] or [par.phi_estribo]
+
+    def com(phi):
+        r = (al.calcular(tipo, bw, par.cobrimento, phi, par.fck, par.fywk, inversao, viga=True, par=pa,
+                         crit=par.crit) if com_acao else None)
+        rd = (al.calcular_desnivel(md_desnivel, bw, par.cobrimento, phi, par.fck, par.fywk, crit=par.crit,
+                                   com_minima=minima_desnivel) if md_desnivel > TOL else None)
+        return r, rd, sum(x.por_cm for x in (r, rd) if x is not None)
+
     for phi in cands:
-        r = al.calcular(tipo, bw, par.cobrimento, phi, par.fck, par.fywk, inversao, viga=True, par=pa, crit=par.crit)
-        est = _estribos(cort, tor, par, indice, [], r.por_cm, phi)
+        r, rd, local = com(phi)
+        est = _estribos(cort, tor, par, indice, [], local, phi)
         if est.s >= pa.s_minimo_estribo * CM - 1e-9:
             break
     else:
-        avisos.append(f"Vão {indice}: {tipo.lower()}: nem Ø{_virg(cands[-1])} deixa o espaçamento dos estribos em "
-                      f"{_virg(pa.s_minimo_estribo * CM)} cm ou mais (D-1163).")
-    est = _estribos(cort, tor, par, indice, avisos, r.por_cm, phi)
-    avisos += [f"Vão {indice}: {a}" for a in r.avisos]
-    return est, r
+        origem = " e ".join([tipo.lower()] * com_acao + [al.DESNIVEL.lower()] * (md_desnivel > TOL))
+        regra = ", ".join(["D-1163"] * com_acao + ["D-1167"] * (md_desnivel > TOL))
+        avisos.append(f"Vão {indice}: {origem}: nem Ø{_virg(cands[-1])} deixa o espaçamento dos estribos em "
+                      f"{_virg(pa.s_minimo_estribo * CM)} cm ou mais ({regra}).")
+    est = _estribos(cort, tor, par, indice, avisos, local, phi)
+    avisos += [f"Vão {indice}: {a}" for x in (r, rd) if x is not None for a in x.avisos]
+    return est, r, rd
+
+
+ALCANCE_DESNIVEL = 0.50      # m: vão sem estação de laje dentro dele toma as de até essa distância das faces
+
+
+def md_desnivel_no_vao(entrada: VigaEntrada, s0: float, s1: float) -> float:
+    """FR.4c2 (D-1167): o maior m_d (kN·m/m) do negativo da laje de desnível entre s0 e s1 (m, no eixo da viga). O vão
+    curto (até 2 × `ALCANCE_DESNIVEL`) pode não ter estação da malha da laje entre as faces: aí valem as de até
+    `ALCANCE_DESNIVEL` além delas (a malha da maciça é de 0,35 m por padrão), a favor da segurança. O vão mais longo
+    sem estação dentro não tem desnível (a vizinha de outro topo é a do vão ao lado)."""
+    dentro = [md for s, md in entrada.desnivel_laje if s0 - TOL <= s <= s1 + TOL]
+    if dentro or s1 - s0 > 2 * ALCANCE_DESNIVEL:
+        return max(dentro, default=0.0)
+    a = ALCANCE_DESNIVEL
+    return max((md for s, md in entrada.desnivel_laje if s0 - a <= s <= s1 + a), default=0.0)
 
 
 def envoltoria_decalada(env: Envoltoria, entrada: VigaEntrada, a_l: dict[int, float]) -> EnvoltoriaDecalada:
@@ -349,6 +380,8 @@ class TrechoCortante:
     subtrechos: tuple = ()
     # FR.3a (D-1163): balancim, gancho ou impacto na borda; a área por ramo entra nos estribos (`tc.estribos(local=)`)
     acao_local: al.ResultadoAcaoLocal | None = None
+    # FR.4c2 (procedimento França 9504, D-1167): o negativo da laje na viga de desnível, num ramo do estribo
+    desnivel: al.ResultadoAcaoLocal | None = None
 
 
 @dataclass(frozen=True)
@@ -569,9 +602,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             dob, cort_est, planos, av = _dobradas(v, cort, env, par)
             avisos += [f"Vão {v.indice}: {a}" for a in av]
         tipo_local, inversao = entrada.acao_local or (al.NENHUMA, 0.0)
-        local = None
-        if tipo_local != al.NENHUMA:
-            est, local = estribos_com_acao_local(cort_est, tor, par, v.indice, avisos, tipo_local, inversao, bw)
+        md_desn = md_desnivel_no_vao(entrada, v.s0, v.s1)                      # FR.4c2 (D-1167)
+        local = desn = None
+        if tipo_local != al.NENHUMA or md_desn > TOL:
+            est, local, desn = estribos_com_acao_local(cort_est, tor, par, v.indice, avisos, tipo_local, inversao,
+                                                       bw, md_desn, entrada.desnivel_laje_minima)
         else:
             est = _estribos(cort_est, tor, par, v.indice, avisos)
         a_l[v.indice] = cort.a_l / CM
@@ -587,11 +622,13 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 if tsd > TOL:
                     ts = tc.dimensionar(bs * CM, hs * CM, conc, tsd * CM, cs.theta, par.c1 * CM, cortante=cs,
                                         fywk=par.fywk, crit=crit)
-                es = (estribos_com_acao_local(cs, ts, par, v.indice, avisos, tipo_local, inversao, bs)[0] if local
+                # o subtrecho usa o m_d do vão inteiro, como a cortante (a favor da segurança)
+                es = (estribos_com_acao_local(cs, ts, par, v.indice, avisos, tipo_local, inversao, bs, md_desn,
+                                              entrada.desnivel_laje_minima)[0] if local or desn
                       else _estribos(cs, ts, par, v.indice, avisos))
                 subs.append((s0, s1, bs, hs, es))
         cortes.append(TrechoCortante(v.indice, vsd, tsd, cort.a_l / CM, cort, tor, est, dob, planos, tuple(subs),
-                                     local))
+                                     local, desn))
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
 
     dec = envoltoria_decalada(env, entrada, a_l)

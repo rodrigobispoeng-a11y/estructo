@@ -181,6 +181,47 @@ def test_mesmo_eixo_em_duas_plantas_cobre_as_duas():
     assert a.pontos == [pytest.approx((-1.0, 0.0)), pytest.approx((4.0, 0.0))] and a.ocultos == []
 
 
+# --- T.10n, Rangel 00-TOPO-FUND (FOR0002.DWG): eixos no nível 105 e cotas até o eixo do bloco (nível 139) -------------
+def test_eixos_no_nivel_105_com_titulo_na_ponta():
+    E = fd.EntidadeForma
+    formas = fd.formas_das_entidades([
+        E("105", "LINE", ((-100.0, 0.0), (500.0, 0.0))),
+        E("105", "LINE", ((0.0, -100.0), (0.0, 600.0))),
+        E("105", "LINE", ((50.0, 50.0), (80.0, 50.0))),        # linha do 105 sem título: não é eixo
+        E("TITEIXOS", "TEXT", ((-160.0, 0.0),), texto="A"),     # 60 cm da ponta (até 1 m)
+        E("TITEIXOS", "TEXT", ((0.0, 680.0),), texto="1"),      # 80 cm da ponta
+    ])
+    assert formas.eixos == (("A", ((-1.0, 0.0), (5.0, 0.0))), ("1", ((0.0, -1.0), (0.0, 6.0))))
+
+
+def test_linha_do_105_nao_conta_quando_ha_eixos_no_205():
+    E = fd.EntidadeForma
+    formas = fd.formas_das_entidades([
+        E("EIXOS", "LINE", ((-100.0, 0.0), (500.0, 0.0))),
+        E("105", "LINE", ((0.0, -100.0), (0.0, 600.0))),
+        E("TITEIXOS", "TEXT", ((-160.0, 0.0),), texto="A"),
+        E("TITEIXOS", "TEXT", ((0.0, 680.0),), texto="1"),
+    ])
+    assert [n for n, _s in formas.eixos] == ["A"]
+
+
+def test_cota_do_eixo_ate_o_eixo_do_bloco():
+    """Oráculo à mão: bloco B1 com origem (2; 5) e contorno ±0,5 × ±0,3 m; o eixo do bloco em x vai de 2 − 0,5 − 1 = 0,5
+    a 2 + 0,5 + 1 = 3,5 m (margem de 1 m, D-1213). A cota de 500 cm do eixo A (y = 0) ao ponto (2,8; 5) cai nele e
+    entra; a de (4; 5) passa do eixo do bloco e fica de fora."""
+    from estructo.fundacoes.blocos.contrato import Estaca
+    eixos = (("A", ((-1.0, 0.0), (5.0, 0.0))),)
+    ed, cob, f = _cotas_no_caso(_ipocot((280, 0), (280, 500), (300, 250), 90.0, (303, 250)),
+                                _ipocot((400, 0), (400, 500), (420, 250), 90.0, (423, 250)), eixos=eixos)
+    cob.blocos.append(el.BlocoEstacas(nome="B1", origem=(2.0, 5.0),
+                                      contorno=[(-0.5, -0.3), (0.5, -0.3), (0.5, 0.3), (-0.5, 0.3)],
+                                      estacas=[Estaca("E1", 0.0, 0.0, 0.30)]))
+    cf.importar_eixos(ed, {cob.id: f})
+    (d,), avisos = cf.cotas_da_forma(ed, cob, f)
+    assert d.pontos[:2] == [pytest.approx((2.8, 0.0)), pytest.approx((2.8, 5.0))]
+    assert len(avisos) == 1 and "1 cota(s)" in avisos[0] and "500 em (4.23; 2.50)" in avisos[0]
+
+
 # --- estilo de fôrma: uma casa só quando a medida pede (Eng. Rodrigo, 06/12/2026, cartão «Uma casa só quando houver») --
 # Oráculos à mão: 1,585 m = 158,5 cm → «158,5»; 0,19 m = 19 cm → «19»; 380,02 cm (ruído de 0,02 < 0,05 da casa) →
 # «380»; 158,47 → «158,5»; sem a opção, 158,5 arredonda o meio para cima → «159» (o `format` do Python dava «158»).

@@ -59,6 +59,11 @@ CAMADA_SECAO_SUPERIOR = "241"
 # T.10f (OBRA-2 02-COBERTURA, FOR0004.DXF): o DXF exportado pelo TQS dá nome ao nível pelo LAYERST.DAT da fôrma
 # («VIGAINV,201,0,7»); o DWG nativo traz o número. Nome do DXF → nível usado aqui
 NIVEIS_POR_NOME = {"VIGAINV": CAMADA_FACES_OCULTAS, "VAZIOS": CAMADA_SECAO_SUPERIOR}
+# T.10n: o nível em que algumas fôrmas do TQS desenham os eixos de locação (Rangel FOR0002.DWG: linhas no 105, círculos
+# no 28, títulos no 29 TITEIXOS, nenhuma no 205 EIXOS). Só vale sem nenhuma linha EIXOS, e só a linha com um TITEIXOS a
+# até `DISTANCIA_TITULO_EIXO` de uma das pontas.
+CAMADAS_EIXO_ALTERNATIVAS = ("105",)
+DISTANCIA_TITULO_EIXO = 1.0   # m
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
 
@@ -158,7 +163,7 @@ def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
     cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas, degraus = [], [], [], [], [], [], [], []
     cota_aberta, pontos_cota, tracos_cota = None, [], []
-    superiores = []
+    superiores, eixo_alternativo = [], []
 
     def em_m(pts):
         return [(p[0] * CM, p[1] * CM) for p in pts]
@@ -205,6 +210,8 @@ def formas_das_entidades(entidades) -> FormasTQS:
             insercoes.append(em_m(e.pontos[:1])[0])
         elif camada == "EIXOS" and tipo == "LINE":
             linhas_eixo.append(tuple(em_m(e.pontos[:2])))
+        elif camada in CAMADAS_EIXO_ALTERNATIVAS and tipo == "LINE":
+            eixo_alternativo.append(tuple(em_m(e.pontos[:2])))
         elif tipo == "COTA":                         # T.10: cotagem associativa do DWG nativo (`formas_dwg`)
             cota = _cota_do_dwg(e)
             if cota is None:
@@ -232,10 +239,15 @@ def formas_das_entidades(entidades) -> FormasTQS:
     if cota_aberta is not None:
         ilegiveis.append(cota_aberta.texto)
     eixos = []
-    for linha in linhas_eixo:                        # o nome é o TITEIXOS mais perto de uma das pontas
+
+    def titulo(linha):                               # o nome é o TITEIXOS mais perto de uma das pontas
         perto = sorted((min(math.dist(q, linha[0]), math.dist(q, linha[1])), t)
                        for t, q in textos.get("TITEIXOS", []))
-        eixos.append((perto[0][1] if perto and perto[0][0] <= 1.0 else "", linha))
+        return perto[0][1] if perto and perto[0][0] <= DISTANCIA_TITULO_EIXO else ""
+
+    eixos = [(titulo(linha), linha) for linha in linhas_eixo]
+    if not eixos:                 # T.10n (Rangel FOR0002.DWG): eixos no nível 105; só a linha com título na ponta
+        eixos = [(t, linha) for linha in eixo_alternativo if (t := titulo(linha)) and math.dist(*linha) > 1e-9]
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
                      tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas),
                      tuple(ocultas), tuple(degraus), tuple(superiores))
@@ -857,9 +869,34 @@ def _linhas_de_referencia(edificio, pav, figs) -> list[tuple[str, Segmento]]:
             linhas += [(rotulo, tuple(a)) for a in f.arestas]
         if f.tipo in ("Pilar", "Bloco") and f.eixo:
             linhas.append((f"centro do {rotulo}", (tuple(f.eixo[0]), tuple(f.eixo[0]))))
+    linhas += _eixos_dos_blocos(pav)
     for x in getattr(edificio, "eixos", []) or []:
         if eixo_visivel(x, pav.id) and len(x.pontos) >= 2:
             linhas.append((f"eixo {x.nome}", (tuple(x.pontos[0]), tuple(x.pontos[-1]))))
+    return linhas
+
+
+MARGEM_EIXO_BLOCO = 1.0   # m: D-1213 (hipótese) quanto o eixo do bloco passa do contorno
+
+
+def _eixos_dos_blocos(pav) -> list[tuple[str, Segmento]]:
+    """T.10n (Rangel 00-TOPO-FUND, FOR0002.DWG): o TQS desenha os dois eixos de cada bloco (nível 139, pela origem, nas
+    direções do bloco) e a fôrma cota do eixo de locação até eles, num ponto qualquer da linha, não no centro. Cada
+    eixo do bloco é referência: passa pela origem e vai `MARGEM_EIXO_BLOCO` além do contorno (D-1213, hipótese)."""
+    from estructo.modelo import blocos as bl
+    linhas = []
+    for bloco in getattr(pav, "blocos", []) or []:
+        try:
+            local = [(float(x), float(y)) for x, y in bloco.contorno]
+            if not local:
+                continue
+            xs, ys = [q[0] for q in local], [q[1] for q in local]
+            m = MARGEM_EIXO_BLOCO
+            for a, b in (((min(xs) - m, 0.0), (max(xs) + m, 0.0)), ((0.0, min(ys) - m), (0.0, max(ys) + m))):
+                linhas.append((f"eixo do bloco {bloco.nome}",
+                               (tuple(map(float, bl.para_planta(bloco, a))), tuple(map(float, bl.para_planta(bloco, b))))))
+        except (TypeError, ValueError, AttributeError):
+            continue
     return linhas
 
 

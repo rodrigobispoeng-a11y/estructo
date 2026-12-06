@@ -111,7 +111,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     if not nivel:                                   # D-461: a carga pontual é do nível da planta
         concentradas += _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
-        concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
+        concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag,
+                                            som.area_entre_faces(projeto, edificio))                # D-467
         concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
@@ -425,7 +426,8 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
-    momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag)                    # D-467
+    momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag,
+                                    som.area_entre_faces(projeto, edificio))                     # D-467
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
@@ -838,8 +840,8 @@ def _pontos_do_trecho(pontos, s0: float, s1: float):
     return saida
 
 
-def _parcelas_dos_trechos(pav, ocorrencia) -> list:
-    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+def _parcelas_dos_trechos(pav, ocorrencia, entre_faces: bool = True) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual, carga_linear_da_viga
     saida = []
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         r = pt.ler(viga, pav.id, ocorrencia)
@@ -847,8 +849,11 @@ def _parcelas_dos_trechos(pav, ocorrencia) -> list:
             t = getattr(c, "trecho", None)
             if t is None or c.natureza not in NATUREZAS_CARGA or not c.valor:
                 continue
-            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
-            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            if not entre_faces and (c.origem or {}).get("faixa_da_laje"):
+                continue                  # D-1017: com a laje até o eixo, ela já carrega a área da faixa
+            linear = carga_linear_da_viga(c, r)        # D-1017: carga por área vezes a largura da viga
+            g = linear if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = linear if c.natureza == NATUREZAS_CARGA[1] else 0.0
             for p, ds in _pontos_do_trecho(r.pontos, float(t[0]), float(t[1])):
                 saida.append(CargaPontual(r.nome, viga.id, [p], [0.0, 0.0, g * ds, 0.0, 0.0],
                                           [0.0, 0.0, q * ds, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
@@ -856,8 +861,8 @@ def _parcelas_dos_trechos(pav, ocorrencia) -> list:
     return saida
 
 
-def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
-    parcelas = _parcelas_dos_trechos(pav, ocorrencia)
+def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, entre_faces: bool = True) -> list:
+    parcelas = _parcelas_dos_trechos(pav, ocorrencia, entre_faces)
     if not parcelas:
         return []
     avisos: list = []
@@ -866,10 +871,10 @@ def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, di
     return _juntar_cobertura(cargas, "carga_trecho", "CT")
 
 
-def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag, entre_faces: bool = True) -> list:
     avisos: list = []
     cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
-                                  lambda pav, k: _parcelas_dos_trechos(pav, k))
+                                  lambda pav, k: _parcelas_dos_trechos(pav, k, entre_faces))
     return _juntar_cobertura(cargas, "carga_trecho", "CT") if cargas else []
 
 

@@ -419,6 +419,7 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
         v = pt.ler(viga, pavimento_id, inst.indice)
         aux = _desnivel_auxiliar(edificio, pavimento_id, v)
         topo = inst.cota - aux - v.dfs     # K.9a: nível auxiliar
+        from estructo.modelo.elementos import excentricidade_do_trecho
         # D-411 e D-798: o trecho com entrada em `secoes_trecho` sai com a largura, a altura e o desnível do topo dele
         proprios = {t["trecho"]: t for t in (getattr(v, "secoes_trecho", None) or [])
                     if isinstance(t, dict) and "trecho" in t}
@@ -431,8 +432,9 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
                 i = indices[k - 1]
                 bt, h = float(t["b"]), float(t["h"])
                 z1 = inst.cota - aux - float(t.get("dfs", v.dfs))
-                if abs(bt - float(v.b)) > 1e-9:
-                    base = faixa_viga(pts[i], pts[i + 1], bt, v.alinhamento, v.excentricidade)
+                exc = excentricidade_do_trecho(v, i)                    # T.10f: «EXC» do trecho no TQS
+                if abs(bt - float(v.b)) > 1e-9 or abs(exc - float(v.excentricidade or 0.0)) > 1e-9:
+                    base = faixa_viga(pts[i], pts[i + 1], bt, v.alinhamento, exc)
             saida.append(Prisma(f"{viga.id}:{pavimento_id}:{inst.indice}:{k}", viga.id, "Viga", pavimento_id,
                                 inst.indice, base, (), z1 - h, z1, nome=str(getattr(viga, "nome", "") or "")))
     return saida

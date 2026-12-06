@@ -237,6 +237,34 @@ QToolButton:checked:hover {{ background: {c.selecao_lista}; border-color: {c.pet
 QToolButton:disabled {{ color: {c.texto_desabilitado}; }}
 
 QDockWidget {{ titlebar-close-icon: none; }}
+/* AB.2 (06/12/2026): Central de critérios em cartões, chaves e seletores */
+QFrame#cartaoCriterios {{ background: {c.fundo_campo}; border: 1px solid {c.borda}; border-radius: 8px; }}
+QLabel#tituloCartaoCriterios {{ font-weight: 700; padding: 9px 14px; border-bottom: 1px solid {c.borda};
+    color: {c.texto}; }}
+QFrame#divisaoCriterios {{ background: {c.linha_alternada}; margin: 0 10px; }}
+QWidget#seletorSegmentado QToolButton {{ border: 1px solid {c.borda_forte}; border-radius: 0; padding: 3px 12px;
+    background: {c.fundo_campo}; margin-left: -1px; }}
+QWidget#seletorSegmentado QToolButton[segmento="inicio"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px;
+    margin-left: 0; }}
+QWidget#seletorSegmentado QToolButton[segmento="fim"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px; }}
+QWidget#seletorSegmentado QToolButton:hover {{ background: {c.hover_botao}; }}
+QWidget#seletorSegmentado QToolButton:checked {{ background: {c.petroleo}; border-color: {c.petroleo};
+    color: {c.principal_texto}; }}
+QToolButton#pastilha {{ border: 1px solid {c.borda_forte}; border-radius: 10px; padding: 2px 9px;
+    background: {c.fundo_campo}; }}
+QToolButton#pastilha:checked {{ background: {c.selecao_lista}; border-color: {c.petroleo}; color: {c.selecao_lista_texto};
+    font-weight: 600; }}
+QToolButton#marcaAlterado {{ color: {c.borda_forte}; border: none; font-size: 11pt; }}
+QToolButton#marcaAlterado[alterado="true"] {{ color: {c.ambar}; }}
+QToolButton#marcaAlterado[alterado="true"]:hover {{ background: {c.ambar_fundo}; }}
+QToolButton#outrosEscopos {{ color: {c.petroleo}; font-weight: 600; border: 1px solid {c.selecao_lista};
+    border-radius: 9px; padding: 0 6px; }}
+QLineEdit[erro="true"] {{ border: 1px solid {c.vermelho}; }}
+QWidget#conteudoCartoes {{ background: {c.fundo_janela}; }}
+QLabel#situacaoCriterio {{ color: {c.texto_secundario}; font-size: {t.tamanho_base_pt - 1}pt; }}
+QLabel#vazioCriterios {{ color: {c.texto_secundario}; padding: 40px; }}
+QLineEdit#buscaCriterios {{ padding: 5px 8px; border-radius: 6px; }}
+
 QDockWidget::title {{ background: {c.cabecalho_painel}; padding: 6px 8px; text-align: left; font-weight: 600; }}
 QWidget.painel {{ background: {c.fundo_painel}; }}
 

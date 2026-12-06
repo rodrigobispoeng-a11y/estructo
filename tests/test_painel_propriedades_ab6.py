@@ -170,3 +170,21 @@ def test_bloco_sem_nome_interno_nem_tipos_diferentes(qtbot):
     assert "tipos diferentes" not in j.inspector.dica.text() and "dois cliques" in j.inspector.dica.text()
     assert j.inspector.subtitulo.text() == "Bloco sobre estacas"
     assert j.painel_propriedades.width() > 250                         # antes 250 px; janela de teste menor limita
+
+
+def test_figura_viva_da_secao_acompanha_os_campos(inspector):
+    """AB.6c: pilar e viga mostram a seção no alto do painel; a figura segue o campo antes do Aplicar."""
+    from estructo_ui.janelas.croqui_calculadora import FiguraElemento
+    viga = DescricaoObjeto("Viga", "viga", (
+        Propriedade("b", "Largura", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
+        Propriedade("h", "Altura", "Seção", NUMERO, grandeza="dimensao_secao", casas=1)))
+    inspector.mostrar(viga, [{"b": 0.20, "h": 0.60}], "V1")
+    assert isinstance(inspector.figura, FiguraElemento)
+    assert inspector.figura.caixa().height() == pytest.approx(60)
+    inspector.campos["h"].definir_valor(0.80)
+    inspector.campos["h"].valorAlterado.emit(0.80)
+    assert inspector.figura.caixa().height() == pytest.approx(80)
+    inspector.mostrar(viga, [{"b": 0.20, "h": 0.60}, {"b": 0.15, "h": 0.40}], "2 vigas")
+    assert inspector.figura is None                                     # vários elementos: sem figura
+    inspector.mostrar(DESCRICAO, [_objeto()], "P1")                     # sem b e h na descrição: aviso, sem erro
+    assert inspector.figura is not None and inspector.figura.caixa() is None

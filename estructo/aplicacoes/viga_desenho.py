@@ -1217,7 +1217,8 @@ class _Viga:
             yi, ys = y0 - 2.5 / E, y1 + 2.5 / E                 # barras a 2,5 cm do furo (V5: 50,53 e 50,93)
             for papel, y in (("inf", yi), ("sup", ys)):
                 p = fa.peca(papel, "barra")
-                d.linha(N_ELEVACAO, (xc - p.reto / 2 / E, y), (xc + p.reto / 2 / E, y))
+                if p is not None:                                # o furo do TQS sem barras (T.10e2: Rangel F3)
+                    d.linha(N_ELEVACAO, (xc - p.reto / 2 / E, y), (xc + p.reto / 2 / E, y))
                 e = fa.peca(papel, "estribo")
                 if e is not None:                                # estribos dos banzos: a/n, o 1º a meio passo
                     ya, yb_ = (yb + c / E, yi) if papel == "inf" else (ys, H - c / E)
@@ -1225,7 +1226,7 @@ class _Viga:
                         x = x0 + (i + 0.5) * (x1 - x0) / e.qtd
                         d.linha(N_ELEVACAO, (x, ya), (x, yb_))
             s = fa.peca("suspensao", "estribo")
-            for dx in self._xs_suspensao(s.qtd // 2, fa.faixa):
+            for dx in (self._xs_suspensao(s.qtd // 2, fa.faixa) if s is not None else ()):
                 for x in (x0 - dx / E, x1 + dx / E):
                     d.linha(N_ELEVACAO, (x, yb + c / E), (x, H - c / E))
             # «Ver Det. F8»: retângulo tracejado 1,2 para cada lado do centro e 1,4 além das faces (V5)
@@ -1249,7 +1250,7 @@ class _Viga:
         f = next(x for x in self.ent.furos if x.nome == fa.nome)
         h = self.ent.secao(fa.s)[1] * 100
         inf, sup = fa.peca("inf", "barra"), fa.peca("sup", "barra")
-        lmax = max(inf.ancoragem, sup.ancoragem)
+        lmax = max((p.ancoragem for p in (inf, sup) if p is not None), default=0.0)
         meia = fa.largura / 2 + max(lmax + 23.0, fa.faixa + 15.0)     # V5: 15 + 22 + 23 = 60
         xc = x0 + sec(meia)
         x1 = xc + sec(meia)
@@ -1269,6 +1270,8 @@ class _Viga:
         # barras a 2,75 cm do furo (V5: 54,80 e 53,98 com o furo de 54,09 a 54,69)
         ys, yi = hy1 + sec(2.75), hy0 - sec(2.75)
         for p, y, dy in ((sup, ys, 0.05), (inf, yi, -0.25)):
+            if p is None:                                    # o furo do TQS sem barras (T.10e2)
+                continue
             bx0, bx1 = xc - sec(p.reto / 2), xc + sec(p.reto / 2)
             with d.no_conjunto(f"N{self.arm.marca(p)}"):     # a barra do furo e a chamada dela (varredura 24/11)
                 d.ferro(Ferro(pontos=[(bx0, y), (bx1, y)], bitola=p.phi, aco=self.arm.aco_de(p), marca=self.arm.marca(p),
@@ -1278,8 +1281,8 @@ class _Viga:
                                               f"C={p.comprimento}"], (bx0 + 0.18, y + dy))
         # o trecho além do furo, à altura do meio do furo, com as linhas de chamada até a barra de cima (V5: «22»)
         yc_f = (hy0 + hy1) / 2
-        for xa, xb, xe in ((xc - sec(sup.reto / 2), hx0, xc - sec(sup.reto / 2)),
-                           (hx1, xc + sec(sup.reto / 2), xc + sec(sup.reto / 2))):
+        for xa, xb, xe in (((xc - sec(sup.reto / 2), hx0, xc - sec(sup.reto / 2)),
+                            (hx1, xc + sec(sup.reto / 2), xc + sec(sup.reto / 2))) if sup is not None else ()):
             d.linha(N_FACES, (xe, yc_f), (xe, ys))
             self._cota_furo(xa, xb, yc_f, _cm(sup.ancoragem))
         # estribos dos banzos (a/n, o 1º a meio passo) e de suspensão (V5: 1ø6.3 de cada lado)
@@ -1290,13 +1293,13 @@ class _Viga:
                     x = hx0 + (i + 0.5) * (hx1 - hx0) / e.qtd
                     d.linha(N_FERRO, (x, ya), (x, yb_))
         s = fa.peca("suspensao", "estribo")
-        n_lado = s.qtd // 2
-        dxs = self._xs_suspensao(n_lado, fa.faixa)
+        n_lado = s.qtd // 2 if s is not None else 0
+        dxs = self._xs_suspensao(n_lado, fa.faixa) if n_lado else []
         for dx in dxs:
             for x in (hx0 - sec(dx), hx1 + sec(dx)):
                 d.linha(N_FERRO, (x, yb + sec(c)), (x, y_topo - sec(c)))
-        txt_s = f"{n_lado}ø{texto_bitola(s.phi)}"
-        for x, sx in ((hx0 - sec(dxs[0]), -1.0), (hx1 + sec(dxs[0]), 1.0)):
+        txt_s = f"{n_lado}ø{texto_bitola(s.phi)}" if dxs else ""
+        for x, sx in (((hx0 - sec(dxs[0]), -1.0), (hx1 + sec(dxs[0]), 1.0)) if dxs else ()):
             xp = x + sx * 0.92
             d.linha(N_COTA_PONTA, (x, yb + sec(c)), (xp, yb - 0.8))
             d.texto(N_TEXTOS_ARMACAO, txt_s, (xp - (pd.largura(txt_s, T_ROT_CORTE) + 0.05 if sx < 0 else -0.05),
@@ -1377,7 +1380,8 @@ class _Viga:
                 tipo="Hachura", pontos=[d.pt(q) for q in ((x0, ya), (x1, ya), (x1, yb_), (x0, yb_))],
                 padrao_hachura="Sólida"))
         self._furo_x(x0, hy0, x1, hy1, False)
-        pe = fa.peca("suspensao", "estribo").phi
+        s = fa.peca("suspensao", "estribo")
+        pe = s.phi if s is not None else self.par.phi_estribo
         ce = c + pe / 10.0
         r = 0.035 / 2 + R_PONTO
         direita = x1 + 1.48
@@ -1392,7 +1396,12 @@ class _Viga:
                 with d.no_conjunto(f"N{self.arm.marca(e)}"):            # o estribo na seção (varredura 24/11)
                     d.poli(N_NA_SECAO, _retangulo_arredondado(x0 + sec(c), ey0, x1 - sec(c), ey1, rc))
                 direita = max(direita, self._forma_furo(e, x_formas, ey0))
-            yp = ey0 + r if papel == "sup" else ey1 - r
+            if e is not None:                                           # no canto do estribo do banzo
+                yp = ey0 + r if papel == "sup" else ey1 - r
+            else:                                                       # banzo sem estribo (TQS): junto ao furo,
+                yp = hy1 + r if papel == "sup" else hy0 - r             # como no Det. (o reforço contorna o furo)
+            if p is None:                                               # o furo do TQS sem barras (T.10e2)
+                continue
             with d.no_conjunto(f"N{self.arm.marca(p)}"):                # as barras cortadas e a chamada delas
                 for px in (x0 + sec(ce) + r, x1 - sec(ce) - r):
                     d.circulo(N_PONTOS, (px, yp), R_PONTO)
@@ -1413,7 +1422,9 @@ class _Viga:
             d.cota((xq, ya), (xq, yb_), (1.0, 0.0), v, nivel=N_COTAS, afastamento=0.0, origem=0.0,
                     nivel_linha=N_COTA_PONTA)
         # estribo de suspensão (com a forma do da viga) abaixo da seção
-        s = fa.peca("suspensao", "estribo")
+        if s is None:
+            self.fundo_corte_furo = yb
+            return direita
         direita = max(direita, self._forma_furo(s, x_formas, yb - 1.08 - sec(s.h)))
         self.fundo_corte_furo = yb - 1.08 - sec(s.h)
         return direita
@@ -1536,6 +1547,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # corte no meio do vão com mais barras (a seção do maior momento positivo do V.5); a letra «A»
     vaos = [c for c in v.cortes if c.barras and c.estribo is not None and c.secao != am.CORTE_PEDIDO]
     x_c = x_dir + DX_CORTE
+    desenhados: list = []
+    chamadas: list = []                        # [estribo do croqui, centro da chamada, base da última linha]
+    _yb = None
     if vaos:
         escolhidos = [max(vaos, key=lambda c: len(c.barras))]
         if ent.variavel:                   # D-411: um corte por seção diferente, no primeiro trecho de cada uma (V40)
@@ -1547,8 +1561,6 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
             escolhidos = sorted(por_secao.values(), key=lambda c: c.s)
         # «Adicionar corte» do editor (Eng. Rodrigo, 23/11/2026): os pedidos depois dos automáticos, ao longo da viga
         escolhidos += sorted((c for c in v.cortes if c.secao == am.CORTE_PEDIDO and c.barras), key=lambda c: c.s)
-        desenhados = []
-        chamadas: list = []                    # [estribo do croqui, centro da chamada, base da última linha]
         for i, corte in enumerate(escolhidos):
             letra = corte.rotulo.split("-")[0] if corte.secao == am.CORTE_PEDIDO else chr(ord("A") + i)
             n0 = len(d.objetos)
@@ -1564,26 +1576,29 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                 proximo = max(proximo, centro + wl + 0.8 - (centro - x_c), v.forma_direita + DX_CORTE)
             desenhados += getattr(v, "formas_desenhadas", [est]) if est is not None else [est]
             x_c = proximo
-        # posição de estribo sem corte que a mostre (faixa editada no editor, 23/11/2026): a forma ao lado dos cortes
-        marcas = {arm.marca(e) for e in desenhados if e is not None}
-        for e in arm.estribos:
-            if e.suspensao or e.papel or arm.marca(e) in marcas or not desenhados:
-                continue
-            marcas.add(arm.marca(e))
-            # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
-            # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
-            igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
-            if igual is not None:
-                total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
-                linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
-                igual[2] -= 0.3
-                with d.no_conjunto(f"N{arm.marca(e)}"):
-                    d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
-                continue
-            v.forma_estribo(e, x_c, _yb)
-            centro, wl = v.chamada_estribo
-            desenhados += getattr(v, "formas_desenhadas", [e])
-            x_c = max(x_c + DX_CORTE, centro + wl / 2 + 0.8, v.forma_direita + DX_CORTE)
+    # posição de estribo sem corte que a mostre (faixa editada no editor, 23/11/2026): a forma ao lado dos cortes.
+    # T.10b: viga sem corte (armadura do TQS sem esforços, grelha não resolvida): todas as formas ao lado da elevação
+    marcas = {arm.marca(e) for e in desenhados if e is not None}
+    for e in arm.estribos:
+        if e.suspensao or e.papel or arm.marca(e) in marcas or (vaos and not desenhados):
+            continue
+        marcas.add(arm.marca(e))
+        # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
+        # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
+        igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
+        if igual is not None:
+            total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
+            linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
+            igual[2] -= 0.3
+            with d.no_conjunto(f"N{arm.marca(e)}"):
+                d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
+            continue
+        v.forma_estribo(e, x_c, _yb)
+        centro, wl = v.chamada_estribo
+        desenhados += getattr(v, "formas_desenhadas", [e])
+        # a chamada fica centrada embaixo da forma: a seguinte começa depois dela inteira (V109 do aceite, T.10b)
+        x_c = max(x_c + DX_CORTE, centro + wl + 0.8, v.forma_direita + DX_CORTE)
+    if vaos or desenhados:
         v.faixas_sem_forma(desenhados)
     # V.6c4b2: «Det. Fk» e, embaixo, «Corte Fk» de cada furo armado, em colunas depois dos cortes da viga (V5)
     for fa in sorted(getattr(arm, "furos", []), key=lambda f: f.s):

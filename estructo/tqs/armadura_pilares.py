@@ -94,6 +94,48 @@ def _lance_do_tqs(y: float, niveis: list) -> int | None:
     return j
 
 
+def _lances_dos_estribos(ferros: list, marcas: list, y_do_piso: dict, faixas=()) -> dict[int, int]:
+    """T.10c: {índice do ferro: lance do TQS} dos estribos e grampos (código 4) desenhados logo acima do nível de baixo.
+    O TQS desenha a seção do estribo do primeiro lance um pouco acima do piso 1 (aceite do G11T, Rangel P1: N3 7 ø6,3
+    em y = 43 com o piso 1 em 35,7 e o N3 24 ø6,3 do lance 2 em y = 149): duas representações da mesma posição no
+    mesmo lance, com o lance de baixo sem nenhuma, são a do lance de baixo (a mais baixa) e a do lance (a outra). Só
+    quando a mais baixa fica no quarto de baixo do lance; senão fica o lance pelo y."""
+    por_lance: dict[tuple[int, int], list[tuple[float, int]]] = {}
+    for k, f in enumerate(ferros):
+        if f.get("codigo") != 4 or f.get("y") is None:
+            continue
+        j = _lance_do_tqs(f["y"], marcas)
+        if j is not None:
+            por_lance.setdefault((int(f["n"]), j), []).append((f["y"], k))
+    saida: dict[int, int] = {}
+    # a seção desenhada abaixo do piso 0, dentro da faixa de estribos que sobe até o lance 1 (Rangel P19: N3 9 ø5 em
+    # y = −11,1 com a faixa c/12 de −34,3 a 35,7), com o lance 1 sem nenhuma: é a do lance 1
+    y_1 = y_do_piso.get(0, 0.0)
+    for (n, j), reps in por_lance.items():
+        if j != 0 or (n, 1) in por_lance:
+            continue
+        for y, k in reps:
+            if any(a - TOL_Y <= y <= b + TOL_Y and b > y_1 + TOL_Y for a, b, _s in faixas):
+                saida[k] = 1
+    for (n, j), reps in por_lance.items():
+        if len(reps) < 2 or j < 2 or (n, j - 1) in por_lance:
+            continue
+        if j == 2 and any(k in saida for _y, k in por_lance.get((n, 0), [])):
+            continue                                    # o lance 1 já tem a dele (a de baixo do piso 0)
+        y0, y1 = y_do_piso.get(j - 1), y_do_piso.get(j)
+        y_baixo, k = min(reps)
+        if y0 is None or y1 is None or y1 - y0 <= 1e-6 or (y_baixo - y0) > 0.25 * (y1 - y0):
+            continue
+        saida[k] = j - 1
+    return saida
+
+
+def _base_do_lance(y_do_piso: dict, j: int) -> float:
+    """y de baixo do lance j do TQS; o primeiro desce abaixo do piso 0 (a faixa do P1 do Rangel começa em −32 com o piso 0
+    em 0: o pilar nasce no fundo do bloco), então fica aberto embaixo."""
+    return -1e9 if j <= 1 else y_do_piso.get(j - 1, -1e9)
+
+
 def _espacamento(dados: dict, y0: float, y1: float) -> float | None:
     """Espaçamento da faixa mais comprida entre y0 e y1 (a do meio do lance; as curtas são as do traspasse)."""
     dentro = [(b - a, s) for a, b, s in dados.get("faixas", []) if a >= y0 - TOL_Y and b <= y1 + TOL_Y and s > 0]
@@ -136,7 +178,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
 
     grupos: dict[int, dict] = {}
     topo: list = []
-    for f in dados.get("ferros", []):
+    lance_do_ferro = _lances_dos_estribos(dados.get("ferros", []), marcas, y_do_piso, dados.get("faixas", []))
+    for k_f, f in enumerate(dados.get("ferros", [])):
         n, y = int(f["n"]), f.get("y")
         if f["codigo"] == 3:
             # grampo de topo em U sobre as barras do último lance (P1 N7 3 ø5 c/22,5: pernas 40 e largura 15, C = 2 ·
@@ -157,7 +200,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         if y is None:
             avisos.append(f"N{n}: sem representação no desenho do TQS; não importado")
             continue
-        j = _lance_do_tqs(y, marcas)
+        j = lance_do_ferro.get(k_f, _lance_do_tqs(y, marcas))
         arranque = j == 0
         i = lance_estructo(1 if arranque else (j or 0))
         if i is None:
@@ -186,7 +229,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 tipo = "grampo"
                 medidas = (round(max(w, h), 1),)
                 c = ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f)
-            esp = _espacamento(dados, y_do_piso.get(j - 1, -1e9), y_do_piso.get(j, 1e9))
+            esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
                                   "qtds": []})
         if (g["tipo"], g["phi"], g["c"]) != (tipo, phi, c):
@@ -197,6 +240,28 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             continue                       # a mesma posição desenhada duas vezes no lance
         g["lances"].append(la.nivel)
         g["qtds"].append(qtd)
+    # T.10c2 (aceite do G11T, Ronaldo P21/P22: o N6 12,5 C=282,5 desenhado no lance 3 sobe pelo 4, que não tem barra
+    # nenhuma desenhada nele): o TQS desenha a barra no lance em que ela nasce; o lance de cima sem longitudinal fica
+    # com a barra que vem de baixo, quando ela cobre mais da metade dele (do pé do lance em que nasce, pelas cotas do
+    # Estructo)
+    ordem_lances = list(lances)
+    com_longas = {nv for g in grupos.values() if g["tipo"] == "longitudinal" for nv in g["lances"]}
+    for n, g in sorted(grupos.items()):
+        if g["tipo"] != "longitudinal" or len(g["lances"]) != 1:
+            continue
+        i0 = next((i for i, la in enumerate(ordem_lances) if la.nivel == g["lances"][0]), None)
+        if i0 is None:
+            continue
+        fim = ordem_lances[i0].cota_base + g["c"] / 100.0
+        for la in ordem_lances[i0 + 1:]:
+            if la.nivel in com_longas or fim < 0.5 * (la.cota_base + la.cota_topo):
+                break
+            g["lances"].append(la.nivel)
+            g["qtds"].append(g["qtds"][0])
+            g["fisicas"] = g["qtds"][0]       # as mesmas barras: a relação conta uma vez
+            com_longas.add(la.nivel)
+            avisos.append(f"N{n}: desenhada no lance {g['lances'][0]} e sobe pelo {la.nivel}, que não tem barra "
+                          "desenhada no TQS; vale nos dois (T.10c2)")
     # duas posições longitudinais no mesmo lance e menos barras no de cima: a mais curta morre no topo do lance (P5
     # N2, C=333 no lance de 335; regra das barras sem par acima, Eng. Rodrigo 19/11/2026)
     ordem = [la.nivel for la in lances]
@@ -205,7 +270,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         aqui = [(g["c"], n) for n, g in grupos.items() if g["tipo"] == "longitudinal" and g["lances"] == [nivel]]
         if len(aqui) > 1:
             morrem |= {n for _c, n in sorted(aqui)[:-1]}
-    posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]), sum(g["qtds"]), list(g["lances"]),
+    posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]), g.get("fisicas", sum(g["qtds"])),
+                                     list(g["lances"]),
                                      g["medidas"], g["esp"], list(g["qtds"]), morre=n in morrem)
                      for n, g in sorted(grupos.items())) + tuple(topo)
     # lances sem armadura no desenho do TQS (P2 «Pilar sem dimensionamento» no lance 1): ficam as posições do Estructo
@@ -247,7 +313,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             mud["estribo_mm"] = p_e.bitola_mm
             mud["aco_estribo"] = "CA-60" if p_e.bitola_mm in fe.BITOLAS["60A"] else "CA-50"
             j = niveis.index(la.nivel) if la.nivel in niveis else None
-            esp = _espacamento(dados, y_do_piso.get(j - 1, -1e9), y_do_piso.get(j, 1e9)) if j else None
+            esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9)) if j else None
             if esp or p_e.espacamento_cm:            # o do lance (P3: c/14 no lance 1, c/12 nos de cima)
                 mud["s_estribo"] = (esp or p_e.espacamento_cm) / 100.0
         novos.append(replace(la, **mud))

@@ -111,6 +111,18 @@ def _nos_eixos(angulo: float) -> bool:
     return abs(angulo - 90.0 * round(angulo / 90.0)) <= TOL_ANGULO_FORMA
 
 
+def _lances_na_planta(prismas: list, pilar) -> list:
+    """Os prismas do pilar com o lance de cima terminando na planta em que o pilar morre. O topo do pilar acompanha a viga
+    ou a laje mais alta que chega nele (T.10h, `Pilar.desnivel_topo`), acima ou abaixo da planta; as molas G7 e o lance
+    da grelha continuam medidos até a planta, como antes da T.10h e como no TQS (achado da VI.10 no Ronaldo, 06/12/2026:
+    o P2 terminando em 14,25 com o piso em 13,95 ficava sem lance abaixo, K3-G7-SEM-LANCE)."""
+    desn = float(getattr(pilar, "desnivel_topo", 0.0) or 0.0)
+    if abs(desn) <= pg.TOL or not prismas:
+        return prismas
+    topo = max(pr.z1 for pr in prismas)
+    return [dataclasses.replace(pr, z1=pr.z1 + desn) if abs(pr.z1 - topo) <= pg.TOL else pr for pr in prismas]
+
+
 class _Gerador:
     def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int = 0) -> None:
         from estructo.modelo import desnivel_do_nivel
@@ -235,7 +247,7 @@ class _Gerador:
         aviso K3-MOLA-SECAO-VARIA na Central."""
         abaixo = acima = None
         base = topo = None
-        prismas = solidos.solidos_do_pilar(self.ed, pilar)
+        prismas = _lances_na_planta(solidos.solidos_do_pilar(self.ed, pilar), pilar)
         if self.nivel and not any(abs(pr.z0 - self.z) <= pg.TOL or abs(pr.z1 - self.z) <= pg.TOL for pr in prismas) \
                 and any(pr.z0 + pg.TOL < self.z < pr.z1 - pg.TOL for pr in prismas):
             # S.11b (D-1090, medido no .GRE da escada do Mod-Padrão no TQS V26: os 4 apoios do patamar a meia altura nos
@@ -2222,6 +2234,80 @@ class _Gerador:
                                                      self.p("P17_formulacao"), LIVRE, LIVRE, None, None, None, None,
                                                      (), "", origem))
 
+    # --- trecho de laje solto ---------------------------------------------------------------------------------------
+    def ligar_pelas_bordas(self) -> None:
+        """T.10 (achado da VI.10 no Rangel, 02-SUPERIOR, L102: a sacada tem uma cunha entre duas bordas livres, de 0 a
+        21 cm, ligada ao resto da laje só pelos cantos). As barras de laje que ficam sem caminho até um apoio se ligam
+        por barras ao longo do contorno da laje, de nó em nó (com nós nos vértices), como as barras de contorno que o
+        TQS põe nessas bordas (FOR0004M.GRE do Rangel: barras 311 a 318 sobre as duas bordas da cunha). Só age onde
+        há trecho solto: o resto da grelha não muda. A seção, o material e a largura tributária são os de uma barra do
+        trecho solto."""
+        tol = 1e-3
+        for laje in sorted(self.pav.lajes, key=lambda x: x.id):
+            todas = [b for b in self.barras if b.tipo == "grelha_laje" and b.origem
+                     and b.origem[0].elemento_id == laje.id]
+            if not todas:
+                continue
+            soltas = self._barras_soltas(todas)
+            if not soltas:
+                continue
+            r = pt.ler(laje, self.pav.id, self.k)
+            contorno = [tuple(map(float, q[:2])) for q in r.contorno]
+            modelo = soltas[0]
+            origem = list(modelo.origem)
+            fj = modelo.modificadores[0][1][3] if modelo.modificadores else 1.0
+            ativos = {n for b in soltas for n in (b.no_i, b.no_j)}
+            feitas, novas = set(), 0
+            mudou = True
+            while mudou and self._barras_soltas(todas):
+                mudou = False
+                for k in range(len(contorno)):
+                    if k in feitas:
+                        continue
+                    a, c = contorno[k], contorno[(k + 1) % len(contorno)]
+                    comp = math.dist(a, c)
+                    if comp <= tol:
+                        feitas.add(k)
+                        continue
+                    na_borda = []
+                    for ident, d in self.nos.items():
+                        x, y = d["xyz"][0], d["xyz"][1]
+                        t = ((x - a[0]) * (c[0] - a[0]) + (y - a[1]) * (c[1] - a[1])) / comp ** 2
+                        if -1e-9 <= t <= 1 + 1e-9 and pg.distancia_ponto_segmento((x, y), a, c) <= tol:
+                            na_borda.append((t, ident))
+                    if not any(i in ativos for _t, i in na_borda):
+                        continue
+                    vertices = [(0.0, self.no(a[0], a[1], origem[0])), (1.0, self.no(c[0], c[1], origem[0]))]
+                    cadeia = sorted(set(na_borda) | set(vertices))
+                    for (_t0, i), (_t1, j) in zip(cadeia, cadeia[1:]):
+                        if i != j:
+                            self.barra("grelha_laje", i, j, modelo.secao_id, modelo.material_id, origem, fj,
+                                       largura=modelo.largura_tributaria)
+                            novas += 1
+                    ativos |= {i for _t, i in cadeia}
+                    feitas.add(k)
+                    mudou = True
+                    todas = [b for b in self.barras if b.tipo == "grelha_laje" and b.origem
+                             and b.origem[0].elemento_id == laje.id]
+                    break
+            if novas:
+                self.aviso("K3-BORDA-LIGADA", f"{laje.nome}: trecho de laje sem caminho até um apoio ligado por "
+                           f"{novas} barra(s) ao longo do contorno (como as barras de contorno do TQS)", laje.id)
+
+    def _barras_soltas(self, barras) -> list:
+        """As barras da lista que não chegam a um apoio pela grelha montada até aqui."""
+        pai = {n: n for n in self.nos}
+
+        def raiz(n):
+            while pai[n] != n:
+                pai[n] = pai[pai[n]]
+                n = pai[n]
+            return n
+        for b in self.barras:
+            pai[raiz(b.no_i)] = raiz(b.no_j)
+        apoiados = {raiz(v.no) for v in self.vinculos.values()}
+        return [b for b in barras if raiz(b.no_i) not in apoiados]
+
     # --- conferências ------------------------------------------------------------------------------------------------
     def conferir_conectividade(self) -> None:
         pai = {n: n for n in self.nos}
@@ -2269,6 +2355,7 @@ class _Gerador:
         self.barras_das_vigas()
         self.apoiar_vigas_nos_muros()
         self.elos_de_encontro()
+        self.ligar_pelas_bordas()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}
         # no nível auxiliar, o pilar que só atravessa o nível (sem viga nem laje dele) não é aviso

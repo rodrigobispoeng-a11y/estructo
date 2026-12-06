@@ -814,3 +814,26 @@ def test_base_do_portico_por_pilar():
     assert b1.restricoes == (False, False, True, False, False, False)
     assert dict(b1.molas) == {"UX": 500000.0, "UY": 500000.0, "RZ": 500000.0}
     assert b2.restricoes == (True, True, True, True, True, False) and dict(b2.molas) == {"RZ": 1234.0}
+
+
+def test_viga_sem_apoios_recebe_as_outras_sem_rotula_d1170():
+    """VI.10b (D-1170, obra real em que o TQS avisa «Viga sem apoios»): VS (0;0)→(0;4) não tem pilar, muro, apoio
+    declarado nem se apoia em outra viga; VA (0;0)→(5;0) e VB (0;4)→(5;4) se apoiam nela (apoio declarado) e no outro
+    extremo nos pilares P1 (5;0) e P2 (5;4). Com a rótula do giro em torno do y local nas pontas de VA e VB sobre VS, o
+    conjunto VS gira como corpo rígido em torno do próprio eixo (só a torção da VS liga os dois cantos: mecanismo).
+    Oráculo: as pontas de VA e VB sobre VS ficam contínuas (liberações nulas), VS ganha o aviso K2-VIGA-SEM-APOIO, e a
+    ponta apoiada numa viga que tem pilar continua rotulada (teste acima)."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    _pilar(ed, "P1", 5.0, 0.0, 0.20, 0.20, fund, fund)
+    _pilar(ed, "P2", 5.0, 4.0, 0.20, 0.20, fund, fund)
+    vs = el.Viga("VS", b=0.10, h=0.50, pontos=[(0.0, 0.0), (0.0, 4.0)])
+    va = el.Viga("VA", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)], apoios=[vs.id])
+    vb = el.Viga("VB", b=0.15, h=0.50, pontos=[(0.0, 4.0), (5.0, 4.0)], apoios=[vs.id])
+    cob.vigas += [vs, va, vb]
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    for v in (va, vb):
+        for b in s.barras_de(v.id):
+            assert b.liberacoes_i == (False,) * 6 and b.liberacoes_j == (False,) * 6
+    assert [d.elemento_id for d in s.diagnosticos if d.codigo == "K2-VIGA-SEM-APOIO"] == [vs.id]

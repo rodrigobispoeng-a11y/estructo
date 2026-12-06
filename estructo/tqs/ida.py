@@ -491,6 +491,20 @@ def _pilares_no_local(edificio, ids, origem, angulo: float, avisos: list[str] | 
     return [p.nome for p in pils], caixa, secao
 
 
+def _poligonal_girado(edificio, ids, angulo: float) -> str:
+    """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): nome do pilar poligonal que nasce num elemento girado fora de múltiplo
+    de 90°. O «pilar» da fundação vai pela caixa no sistema do elemento (D-1116) e não coincide com o polígono do
+    lance de cima; no TQS o FXEXTME parou no pavimento de fundação até o bloco sair. Vazio se não há."""
+    if abs(math.sin(2 * angulo)) < 1e-9:
+        return ""
+    por_id = {p.id: p for p in edificio.pilares}
+    for i in ids:
+        pil = por_id.get(i)
+        if pil is not None and pil.lances and pil.lances[0].poligono:
+            return pil.nome
+    return ""
+
+
 def _so_no_estructo(pav, el, campos: dict[str, Any], avisos: list[str]) -> None:
     """Aviso dos dados próprios do elemento que o TQS não guarda por fundação (ficam só no Estructo)."""
     ficam = [nome for nome, valor in campos.items() if valor not in (None, {}, [], "")]
@@ -545,6 +559,12 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
     for b in getattr(pav, "blocos", ()) or ():
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
+            continue
+        torto = _poligonal_girado(edificio, b.pilares, b.angulo)
+        if torto:
+            avisos.append(f"{pav.nome}, bloco {b.nome}: pilar poligonal {torto} com o bloco girado "
+                          f"{math.degrees(b.angulo):g}°; o pilar fictício pela caixa derruba a extração de fôrmas do "
+                          "TQS (rodada PB.8): o bloco fica no Estructo; lance-o no TQS (D-1178)")
             continue
         nomes, caixa, secao = _pilares_no_local(edificio, b.pilares, b.origem, b.angulo, avisos,
                                                 f"{pav.nome}, bloco {b.nome}")
@@ -1094,6 +1114,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    _bordos_livres(plantas, pilares, avisos)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
     for p in pilares:
@@ -1109,6 +1130,93 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
                          "caa_projeto": edificio.caa_projeto, "cobrimentos": cobrimentos(edificio)},
             "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos,
             **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
+
+
+TOL_BORDO = 3.0          # cm além da meia largura da viga: o bordo da laje no eixo ou na face da viga é apoiado
+
+
+def _secoes_na_planta(pilares: list[dict], planta: str) -> list[list[tuple[float, float]]]:
+    """Contornos (cm) das seções dos lances que chegam à planta, como `montar_no_tqs.pilares_da_planta`."""
+    saida = []
+    for pil in pilares:
+        for lc in pil["lances"]:
+            if lc["planta"] != planta:
+                continue
+            cx, cy = lc["centro"]
+            if lc["secao"] == "P":
+                saida.append([tuple(q) for q in lc["poligono"]])
+                continue
+            a = math.radians(lc.get("angulo", 0.0))
+            c, sn = math.cos(a), math.sin(a)
+            saida.append([(cx + u * c - v * sn, cy + u * sn + v * c)
+                          for u, v in ((-lc["b"] / 2, -lc["h"] / 2), (lc["b"] / 2, -lc["h"] / 2),
+                                       (lc["b"] / 2, lc["h"] / 2), (-lc["b"] / 2, lc["h"] / 2))])
+    return saida
+
+
+def _dist_borda(q, contorno) -> float:
+    return min(_dist_ponto_segmento(q, a, b) for a, b in zip(contorno, contorno[1:] + contorno[:1]))
+
+
+def _no_pilar(q, contorno) -> bool:
+    return pg.ponto_no_poligono(q, contorno) != pg.FORA or _dist_borda(q, contorno) <= TOL_BORDO
+
+
+def _bordo_na_viga(a, b, vigas) -> bool:
+    """O bordo a–b corre sobre a faixa de uma viga (paralelo, com o meio a até b/2 + TOL_BORDO do eixo)."""
+    m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    e = (b[0] - a[0], b[1] - a[1])
+    le = math.hypot(*e)
+    for pontos, largura in vigas:
+        for p, q in zip(pontos, pontos[1:]):
+            s = (q[0] - p[0], q[1] - p[1])
+            ls = math.hypot(*s)
+            if le < 1e-9 or ls < 1e-9 or abs(e[0] * s[1] - e[1] * s[0]) / (le * ls) > 0.02:
+                continue
+            if _dist_ponto_segmento(m, p, q) <= largura / 2 + TOL_BORDO:
+                return True
+    return False
+
+
+def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) -> None:
+    """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): bordos de laje sem viga embaixo (balanço, laje encostada em laje) vão
+    ao TQS como contorno auxiliar de laje (`CreateSlabContour`), senão o `CreateSlab` não acha o contorno fechado e a
+    laje não nasce (as 6 lajes em balanço da OBRA-1; o furo F2 na laje que faltou derrubou o FXEXTME). O bordo apoiado
+    é o que corre sobre uma viga (ou muro, cortina) ou encosta num pilar. Bordo livre com o meio DENTRO de um pilar (o
+    chanfro da L102 no P24): o contorno solto dentro do pilar também derruba o FXEXTME, e a laje fica no Estructo."""
+    for p in plantas:
+        vigas = [([tuple(x) for x in v["pontos"]], float(v["b"]))
+                 for v in (*p["vigas"], *p.get("muros", ()), *p.get("cortinas", ()))]
+        secoes = _secoes_na_planta(pilares, p["nome"])
+        ficam = []
+        for lj in p["lajes"]:
+            c = [tuple(q) for q in lj["contorno"]]
+            livres, no_pilar = [], ""
+            for a, b in zip(c, c[1:] + c[:1]):
+                if _bordo_na_viga(a, b, vigas):
+                    continue
+                m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                dentro = [s for s in secoes if all(_no_pilar(q, s) for q in (a, b))]
+                if any(pg.ponto_no_poligono(m, s) == pg.DENTRO and _dist_borda(m, s) > TOL_BORDO for s in dentro):
+                    no_pilar = f"({m[0]:g}; {m[1]:g})"          # o bordo inteiro dentro do pilar: chanfro
+                    break
+                if dentro or any(_dist_borda(m, s) <= TOL_BORDO for s in secoes):
+                    continue                                       # bordo na face do pilar
+                livres.append([list(a), list(b)])
+            if no_pilar:
+                avisos.append(f"{p['nome']}, {lj['nome']}: bordo livre com o meio {no_pilar} dentro de um pilar; o "
+                              "contorno auxiliar dentro do pilar derruba a extração de fôrmas do TQS: a laje fica no "
+                              "Estructo; lance-a no TQS (D-1178)")
+                ficam.append(lj)
+                continue
+            if livres:
+                lj["bordos_livres"] = livres
+        if ficam:
+            nomes = {lj["nome"] for lj in ficam}
+            p["lajes"] = [lj for lj in p["lajes"] if lj["nome"] not in nomes]
+            for chave in ("aberturas",):
+                if p.get(chave):
+                    p[chave] = [a for a in p[chave] if a.get("laje") not in nomes]
 
 
 def _com_lajes_divididas(edificio, avisos: list[str]):

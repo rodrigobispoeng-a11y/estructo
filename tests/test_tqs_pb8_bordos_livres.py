@@ -1,0 +1,77 @@
+"""PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): bordos livres de laje vão como contorno auxiliar do TQS; bordo livre com o
+meio dentro de um pilar (chanfro) deixa a laje no Estructo; a laje que não nasce apaga os contornos dela.
+
+Geometria à mão (cm): laje 0..400 × 0..300; vigas b = 20 em y = 0 (eixo) e x = 0 (eixo); os bordos x = 400 e y = 300
+ficam livres (balanço). Segunda laje com o canto chanfrado (380; 300) → (400; 280), meio (390; 290) dentro do pilar
+40 × 40 centrado em (390; 290)."""
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+
+from estructo.tqs import ida
+
+RAIZ = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("montar_no_tqs", RAIZ / "tools" / "tqs_ponte" / "montar_no_tqs.py")
+mt = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mt)
+
+VIGAS = [{"nome": "V1", "pontos": [[0, 0], [400, 0]], "b": 20.0}, {"nome": "V2", "pontos": [[0, 0], [0, 300]], "b": 20.0}]
+
+
+def _planta(contorno):
+    return {"nome": "Tipo", "vigas": VIGAS, "lajes": [{"nome": "L1", "contorno": contorno}],
+            "aberturas": [{"nome": "F2", "laje": "L1", "contorno": []}]}
+
+
+def test_bordos_sem_viga_sao_livres_e_os_da_viga_nao():
+    p = _planta([[0, 0], [400, 0], [400, 300], [0, 300]])
+    ida._bordos_livres([p], [], avisos := [])
+    assert p["lajes"][0]["bordos_livres"] == [[[400, 0], [400, 300]], [[400, 300], [0, 300]]]
+    assert not avisos
+
+
+def test_bordo_na_face_da_viga_e_junto_ao_pilar_e_apoiado():
+    # bordo y = 10 (face da V1) e bordo x = 400 encostado na face do pilar 20 × 300 em x = 410
+    p = _planta([[0, 10], [400, 10], [400, 300], [0, 300]])
+    pil = [{"lances": [{"planta": "Tipo", "secao": "R", "b": 20.0, "h": 300.0, "angulo": 0.0, "centro": [410, 150]}]}]
+    ida._bordos_livres([p], pil, [])
+    assert p["lajes"][0]["bordos_livres"] == [[[400, 300], [0, 300]]]
+
+
+def test_chanfro_dentro_do_pilar_deixa_a_laje_no_estructo():
+    p = _planta([[0, 0], [400, 0], [400, 280], [380, 300], [0, 300]])
+    pil = [{"lances": [{"planta": "Tipo", "secao": "R", "b": 40.0, "h": 40.0, "angulo": 0.0, "centro": [390, 290]}]}]
+    ida._bordos_livres([p], pil, avisos := [])
+    assert p["lajes"] == [] and p["aberturas"] == []
+    assert len(avisos) == 1 and "L1: bordo livre" in avisos[0] and "fica no Estructo" in avisos[0]
+
+
+class _F:
+    def __init__(self, log, aceita=1):
+        self.log, self.aceita = log, aceita
+        self.create = SimpleNamespace(CreateSlabContour=self._contorno)
+
+    def _contorno(self, *args):
+        if len(args) != self.aceita:
+            raise TypeError("assinatura")
+        obj = SimpleNamespace(Erase=lambda f: self.log.append(("Erase", args)))
+        self.log.append(("CreateSlabContour", args))
+        return obj
+
+
+def test_montador_cria_o_contorno_e_apaga_os_da_laje_que_nao_nasce():
+    log: list = []
+    f = _F(log, aceita=4)                  # o pacote aceita (x1, y1, x2, y2): a 1ª forma falha e a 2ª vale
+    m = mt.Montador(None, SimpleNamespace(), log=lambda s: None)
+    m._contorno_livre(f, "Tipo", "L1", (400, 0), (400, 300))
+    assert log == [("CreateSlabContour", (400, 0, 400, 300))]
+    m._laje_falhou(f, "Tipo", "L1")
+    assert log[-1] == ("Erase", (400, 0, 400, 300)) and ("Tipo", "L1") in m._lajes_falhas
+
+
+def test_plano_poe_contornos_e_intersecoes_antes_das_lajes():
+    from tests.test_tqs_ida import edificio_exemplo
+    ops, _ = mt.plano(ida.pacote(edificio_exemplo()))
+    tipos = [op[0] for op in ops if op[1] == "Tipo"]
+    i_lj = tipos.index("laje")
+    assert "contorno_livre" in tipos[:i_lj] and tipos[i_lj - 1] == "intersecoes"

@@ -114,3 +114,15 @@ def test_dfs_da_fundacao_vai_no_baserecess_do_bloco_e_dos_pilares():
     ops, _ = mt.plano(ida.pacote(_edificio()))
     dfs = [op for op in ops if op[0] == "fundacao_dfs"]
     assert dfs == [("fundacao_dfs", "Fundação", "S1", 10.0, ("P1",))]
+
+
+def test_lasca_sem_cruzamento_deixa_a_laje_no_estructo():
+    """Rodada 10 (L102): o 2º lado volta 311 cm com 21 cm de altura; ângulo à mão atan(21/311) = 3,86° < 5°."""
+    p = _planta([[0, 0], [346, 0], [35, 21], [28, 28], [0, 900]])
+    ida._bordos_livres([p], [], avisos := [])
+    assert p["lajes"] == []
+    assert "lasca de 3.9° no vértice (346; 0)" in avisos[0]
+
+
+def test_angulo_de_90_nao_e_lasca():
+    assert ida._lasca([(0, 0), (400, 0), (400, 300), (0, 300)]) == []

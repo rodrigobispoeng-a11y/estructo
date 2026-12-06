@@ -1198,7 +1198,7 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
         ficam = []
         for lj in p["lajes"]:
             c = [tuple(q) for q in lj["contorno"]]
-            erro = pg.problemas_poligono([(x / 100, y / 100) for x, y in c])
+            erro = pg.problemas_poligono([(x / 100, y / 100) for x, y in c]) or _lasca(c)
             if erro:
                 # rodada 9 (L102 da OBRA-1): contorno com uma lasca que volta e cruza o fecho do chanfro do P24; o
                 # contorno auxiliar dele derruba o FXEXTME e o TQS não fecha a laje como no Estructo
@@ -1223,6 +1223,26 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
             p["lajes"] = [lj for lj in p["lajes"] if not lj.get("_fica")]
             p["aberturas"] = [a for a in p.get("aberturas", ()) if a.get("laje") not in nomes]
             p["cargas"] = [k for k in p.get("cargas", ()) if not any(_carga_dentro(k, c) for c in ficam)]
+
+
+ANGULO_LASCA = 5.0       # graus: abaixo disso o vértice é uma lasca (pico quase degenerado)
+
+
+def _lasca(contorno) -> list[str]:
+    """Rodada 10 (L102 da OBRA-1): o lado que volta 311 cm quase sobre o anterior (3,9°, 21 cm de altura) não cruza
+    nada nem repete vértice, mas o contorno auxiliar dele derruba o FXEXTME. Vértice com ângulo abaixo de ANGULO_LASCA
+    entre os dois lados = lasca."""
+    n = len(contorno)
+    for i in range(n):
+        a, b, c = contorno[i - 1], contorno[i], contorno[(i + 1) % n]
+        u, v = (a[0] - b[0], a[1] - b[1]), (c[0] - b[0], c[1] - b[1])
+        lu, lv = math.hypot(*u), math.hypot(*v)
+        if lu < 1e-9 or lv < 1e-9:
+            continue
+        cos = max(-1.0, min(1.0, (u[0] * v[0] + u[1] * v[1]) / (lu * lv)))
+        if math.degrees(math.acos(cos)) < ANGULO_LASCA:
+            return [f"lasca de {math.degrees(math.acos(cos)):.1f}° no vértice ({b[0]:g}; {b[1]:g})"]
+    return []
 
 
 def _carga_dentro(carga: dict, contorno) -> bool:

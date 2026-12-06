@@ -242,7 +242,41 @@ def aplicar(edificio, volta: dict[str, Any]) -> list[str]:
     _pisos_auxiliares(edificio, volta.get("plantas") or [], avisos)
     if "furos_viga" in volta:
         _furos_viga(edificio, volta["furos_viga"], avisos)
+    _empuxos(edificio, volta.get("empuxos") or [], avisos)
     return avisos
+
+
+def _empuxos(edificio, empuxos: list[dict], avisos: list[str]) -> None:
+    """PB.7 (D-1175): o Estructo não tem carga de empuxo solta; ele calcula o empuxo pelo muro (`Muro`, S.7c/S.7h) e
+    a API do TQS não devolve os valores. A carga de empuxo sobre uma viga-cortina vinda de um muro do Estructo é o
+    próprio empuxo dele; as outras ficam no aviso, com a planta e os pontos, para o engenheiro lançar o muro."""
+    cortinas = {}
+    for pav in edificio.pavimentos:
+        cortinas[_norm(pav.nome)] = [v for v in pav.vigas if getattr(v, "simula_cortina", False)]
+    soltas = []
+    for e in empuxos:
+        a, b = (tuple(float(x) / 100.0 for x in e.get(k, (0.0, 0.0))) for k in ("inicio", "fim"))
+        sobre = any(_sobre_a_viga(a, b, v) for v in cortinas.get(_norm(e.get("planta")), ()))
+        if not sobre:
+            soltas.append(e)
+    if empuxos:
+        avisos.append(f"{len(empuxos)} carga(s) de empuxo no TQS ({len(empuxos) - len(soltas)} sobre viga-cortina); o "
+                      "Estructo calcula o empuxo pelos muros, não pela carga do TQS (D-1175)")
+    for e in soltas:
+        val = e.get("valores")
+        txt = f", {val[0]:g} → {val[1]:g} kN/m² (base → topo)" if val else ""
+        avisos.append(f"{e.get('planta')}: carga de empuxo do TQS de {e.get('base') or '?'} a {e.get('topo') or '?'}, "
+                      f"({e['inicio'][0]:g}; {e['inicio'][1]:g}) → ({e['fim'][0]:g}; {e['fim'][1]:g}) cm{txt}, sem "
+                      "viga-cortina embaixo: lance o muro no Estructo para levá-la")
+
+
+def _sobre_a_viga(a, b, viga) -> bool:
+    """Os dois pontos (m) a até meia largura + 16 cm do eixo da viga (a ida afasta a linha de empuxo meia largura +
+    15 cm para o lado do aterro, `montar_no_tqs.FOLGA_EMPUXO`)."""
+    from estructo.geometria import poligonos as pg
+    tol = float(viga.b) / 2.0 + 0.16
+    return all(any(pg.distancia_ponto_segmento(p, q, r) <= tol for q, r in zip(viga.pontos, viga.pontos[1:]))
+               for p in (a, b))
 
 
 def _pisos_auxiliares(edificio, plantas: list[dict], avisos: list[str]) -> None:

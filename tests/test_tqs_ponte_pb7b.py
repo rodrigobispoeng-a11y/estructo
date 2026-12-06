@@ -328,3 +328,21 @@ def test_viga_que_termina_na_viga_de_coroamento_apoia_nela():
     topo.vigas.append(el.Viga("V9", id="V9", b=0.20, h=0.50, pontos=[(2.0, 2.5), (2.0, -0.5)]))
     ops, _ = mt.plano(_pacote(proj, ed))
     assert ("cruzamento", "Térreo", (200.0, -50.0), "CE1", "V9") in ops
+
+
+def test_laje_cruzada_por_viga_que_termina_na_cortina_sai_dividida():
+    """Rodada EST-PB7B: a V9 (x = 2,00) cruza a L1 do quadro de (0; −0,5) a (4; 2,5) e termina na viga de coroamento da
+    CE1 (y = −0,5), sem viga do Estructo nessa borda. O TQS fecha os painéis pela viga de coroamento e divide a laje;
+    a ida divide igual: duas lajes de 2,00 × 3,00 m."""
+    proj, ed, _c = _caso(integrado=False)
+    topo = ed.pavimentos[2]
+    topo.lajes = [el.Laje("L1", contorno=[(0.0, -0.5), (4.0, -0.5), (4.0, 2.5), (0.0, 2.5)], espessura=0.12)]
+    topo.vigas = [v for v in topo.vigas if v.nome != "V1"]
+    for v in topo.vigas:
+        if v.nome in ("V3", "V4"):                      # as laterais chegam à linha da cortina
+            v.pontos = [(v.pontos[0][0], -0.5), v.pontos[1]]
+    topo.vigas.append(el.Viga("V9", id="V9", b=0.20, h=0.50, pontos=[(2.0, 2.5), (2.0, -0.5)]))
+    lajes = _planta(_pacote(proj, ed), "Térreo")["lajes"]
+    from estructo.geometria import poligonos as pg
+    assert sorted(abs(pg.area([tuple(q) for q in lj["contorno"]])) for lj in lajes) == pytest.approx([60000.0, 60000.0])
+    assert {v["nome"] for v in _planta(_pacote(proj, ed), "Térreo")["vigas"]} == {"V2", "V3", "V4", "V9"}

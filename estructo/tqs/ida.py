@@ -948,6 +948,26 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
             **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
 
 
+def _vigas_das_contencoes(pav) -> list:
+    """Vigas provisórias (só para dividir as lajes na cópia) no eixo da viga-cortina dos muros e da viga de coroamento
+    das cortinas, como a ida as manda ao TQS (`ida_muros`)."""
+    from estructo.modelo import cortinas as mc
+    from estructo.modelo.elementos import Viga
+    from estructo.tqs import ida_muros
+    saida = []
+    for m in getattr(pav, "muros", ()) or ():
+        if len(m.pontos) >= 2:
+            try:
+                saida.append(Viga(m.nome, b=ida_muros.espessura_media(m), pontos=list(ida_muros.eixo_do_fuste(m))))
+            except (ValueError, TypeError):
+                continue
+    for c in getattr(pav, "cortinas", ()) or ():
+        pts = mc.pontos_da_viga(c)
+        if len(pts) >= 2:
+            saida.append(Viga(c.nome, b=float(c.largura_viga), pontos=[tuple(map(float, q)) for q in pts]))
+    return saida
+
+
 def _com_lajes_divididas(edificio, avisos: list[str]):
     """Cópia do edifício com as lajes cruzadas por viga já divididas (D-510); sem laje cruzada, o próprio edifício."""
     import copy
@@ -962,8 +982,12 @@ def _com_lajes_divididas(edificio, avisos: list[str]):
         # PB.6 (D-1174): a viga de um nível auxiliar (PAX) está abaixo da planta e não divide as lajes dela
         do_pax = [v for v in teste.vigas if v.nivel_auxiliar]
         teste.vigas = [v for v in teste.vigas if not v.nivel_auxiliar]
-        dividiu = dividir_pelas_vigas(edificio, teste, [v.id for v in teste.vigas])
-        teste.vigas += do_pax
+        reais = [v.id for v in teste.vigas]
+        # PB.7b (rodada EST-PB7B): a viga-cortina do muro e a de coroamento da cortina vão ao TQS como vigas e fecham os
+        # painéis das lajes como elas (a L4 do Piso 2 cruzada pela V9, que termina na CE1, saiu dividida no TQS)
+        teste.vigas += _vigas_das_contencoes(pav)
+        dividiu = dividir_pelas_vigas(edificio, teste, reais)
+        teste.vigas = [v for v in teste.vigas if v.id in reais] + do_pax
         if not dividiu:
             continue
         if copia is None:

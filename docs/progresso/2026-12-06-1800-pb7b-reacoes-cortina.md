@@ -16,4 +16,11 @@ O que mudou:
 - `tests/test_tqs_ponte_pb7b.py`: 11 testes com oráculo à mão (estática: F/4 por pilar no caso simétrico; força e
   momento conservados no assimétrico, fórmula do corpo rígido no P2).
 
-Pendências: rodada EST-PB7B no TQS (hipóteses 1, 2 e 4 da D-1176); achado da cortina em CAA III; PB.8.
+Rodadas EST-PB7B (notebook, segundo plano; zips privado\PB7b-rodada, PB7b2-rodada, PB7b3-rodada):
+- 1ª e variantes P/Q/C: o FXEXTME do Piso 2 parava pela V9 terminando na viga de coroamento sem cruzamento definido;
+  a montagem passa a pôr a viga da contenção nos cruzamentos. O pilar cortina grava «CORTINA»; a exposição do pilar não
+  existe na API (fica no Estructo, aviso). O LDF traz a carga no pilar com FX…MY: o leitor passou a ler.
+- 3ª: processa; FOR0001 caso 5 FY −224,55 tf = soma do LDF (2 casas; pacote −224,66): o pórtico recebe as forças.
+  A volta apagava a L4 do Piso 2 (o TQS divide a laje pela viga de coroamento): a ida divide igual.
+
+Pendências: 4ª rodada para a volta sem diferença; achado da cortina em CAA III; PB.8.

@@ -3020,7 +3020,7 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   - [x] FR.2a acréscimo no 1º lance sobre sapata (critério `pilares_acrescimo_sapata`, padrão 0, D-1063; barras e ℓe) e
     pilar que morre no fundo do reservatório (critério `pilares_traspasse_reservatorio`, padrão 1,00 m, estribos até o
     nível, D-1069); liga FR-PIL-07 e FR-PIL-08
-  - [ ] FR.2b emenda alternada (pé-direito ≥ 6,5 m, taxa > 8 % ou folga < 5 cm; 40φ + 20 cm)
+  - [x] FR.2b emenda alternada (pé-direito ≥ 6,5 m, taxa > 8 % ou folga < 5 cm; ℓ0 + máx(20 cm; 0,2·ℓ0), D-1160)
   - [ ] FR.2c 2·ℓb em pilar em balanço ou travado numa só direção (FR-PIL-09); arranque em viga alta = mín(40φ;
     altura); bloco > 2 m com parte das barras até o fundo; pilar que morre em bloco de transição (FR-PIL-10)
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)

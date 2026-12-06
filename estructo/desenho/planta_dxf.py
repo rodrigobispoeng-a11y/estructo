@@ -236,7 +236,10 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
     elif seta:
         sobre_cota["dimblk"] = seta
     if seta in ("ARCHTICK", "OBLIQUE"):
-        sobre_cota["dimtsz"] = estilo_cota.simbolo_mm * papel
+        # o traço do tique com DIMTSZ vai de −DIMTSZ a +DIMTSZ nos dois eixos (diagonal 2·√2·DIMTSZ): para o traço a 45°
+        # ter `simbolo_mm` no papel, como na tela (`estilos_cota`), DIMTSZ = simbolo / (2·√2). Antes saía 2,8× maior
+        # (Eng. Rodrigo, 06/12/2026: «o tick da cota parece bem grande»)
+        sobre_cota["dimtsz"] = estilo_cota.simbolo_mm / (2 * math.sqrt(2)) * papel
 
     tracos, insercoes = (_separar_blocos(dxf, tracos, layer_da, pt, rel) if blocos else (tracos, []))
 

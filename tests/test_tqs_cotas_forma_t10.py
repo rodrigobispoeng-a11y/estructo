@@ -258,3 +258,18 @@ def test_dxf_da_planta_com_a_casa_por_cota():
     assert d1.get_measurement() == pytest.approx(158.5) and d1.override().get("dimdec") == 1
     assert d2.get_measurement() == pytest.approx(19.0) and d2.override().get("dimdec") == 0
     assert d1.override().get("dimdsep") == ord(",")
+
+
+def test_tique_da_cota_no_dxf_tem_o_tamanho_do_estilo():
+    """Oráculo à mão: escala 1:50, o milímetro de papel = 5 cm do desenho; o tique de 1,5 mm do estilo de fôrma é um
+    traço a 45° de 7,5 cm de comprimento (antes saía de 15 × √2 = 21,2 cm, 2,8× maior)."""
+    from estructo.desenho import planta_dxf as pd
+    tracos = [pd.Traco("Cota", "linha", "cota", (((0.0, 0.0), (1.585, 0.0), (0.8, 0.5)),), padrao="linear")]
+    dxf, _rel = pd.gravar(tracos, None, escala=50.0)
+    (d,) = dxf.modelspace().query("DIMENSION")
+    tiques = list(dxf.blocks.get(d.dxf.geometry).query("INSERT"))
+    assert len(tiques) == 2
+    for i in tiques:
+        (linha,) = dxf.blocks.get(i.dxf.name).query("LINE")
+        comp = (linha.dxf.end - linha.dxf.start).magnitude * i.dxf.xscale
+        assert comp == pytest.approx(7.5, abs=1e-6)

@@ -15,7 +15,9 @@ regras já aprovadas (D-228). Itens:
   cota das sapatas tem de estar confirmada);
 - FR-PIL-08 pilar que morre no fundo do reservatório com as barras 100 cm acima do nível (FR.2a; HIPÓTESE D-1069: a
   planta do tipo Reservatório é o fundo da caixa);
-- FR-PIL-09 e FR-PIL-10: regras do 9300 das próximas fatias da FR.2 (NÃO VERIFICÁVEL até lá).
+- FR-PIL-09 emendas de 2·ℓb no pilar em balanço/travado numa só direção (β ≥ 2), tracionado ou de compatibilização
+  (FR.2c1, D-1161; o travamento pelas vigas não é lido);
+- FR-PIL-10 pilar que morre em bloco de transição (o modelo não tem esse bloco: NÃO VERIFICÁVEL).
 """
 from __future__ import annotations
 
@@ -274,11 +276,39 @@ def conferir(projeto, edificio) -> list[ItemConferencia]:
         itens.append(item("FR-PIL-08", d08, oc, f"{len(no_fundo)} pilares com as barras {TRASPASSE_RESERVATORIO_CM} cm "
                                                 "acima do fundo" if no_fundo else "nenhum pilar morre no reservatório"))
 
-    # FR-PIL-09 e 10: regras do 9300 que entram como critério nas próximas fatias da FR.2 ----------------------------
-    for codigo, descricao, motivo in (
-            ("FR-PIL-09", "Ancoragem de 2·ℓb em pilar em balanço, tracionado ou travado numa só direção",
-             _FR2),
-            ("FR-PIL-10", "Barras do pilar de transição 10 cm abaixo do topo do bloco",
-             _FR2)):
-        itens.append(ItemConferencia(codigo, descricao, NAO_VERIFICAVEL, motivo))
+    # FR-PIL-09 (FR.2c1): emendas de 2·ℓb no pilar em balanço, travado numa só direção (β ≥ 2 em alguma direção),
+    # de tração e compressão ou de compatibilização (critério `pilares_traspasse_balanco`, D-1161) -----------------
+    d09 = "Emendas de 2·ℓb em pilar em balanço, tracionado ou travado numa só direção"
+    from estructo.aplicacoes.pilares_do_modelo import FLAMBAGEM_BALANCO, TRABALHO_2LB
+
+    def _pede_2lb(p) -> bool:
+        beta = max(float(getattr(p, "flambagem_x", 1.0) or 1.0), float(getattr(p, "flambagem_y", 1.0) or 1.0))
+        return beta >= FLAMBAGEM_BALANCO - 1e-9 or getattr(p, "trabalho", "") in TRABALHO_2LB \
+            or getattr(p, "trabalho", "") == "Só tração (tirante)"
+    pedem = [(p, d) for p, d in com_detalhe if _pede_2lb(p)]
+    if not com_detalhe:
+        itens.append(ItemConferencia("FR-PIL-09", d09, NAO_VERIFICAVEL, sem_detalhe))
+    else:
+        from estructo.aplicacoes.pilares_do_modelo import _fck
+        from estructo.pilares.armacao import traspasse_tracao_cm
+        oc = []
+        for p, d in pedem:
+            fck = _fck(edificio, p)
+            curtas = [(e, traspasse_tracao_cm(fck, float(e["bitola_mm"]))) for e in
+                      (d.get("armacao") or {}).get("emendas") or ()]
+            curtas = [(e, t) for e, t in curtas if int(e.get("comprimento_cm") or 0) < t]
+            if curtas:
+                e, t = curtas[0]
+                oc.append(_oc(p, f"{len(curtas)} emendas mais curtas que 2·ℓb ({e['comprimento_cm']} cm < {t} cm, "
+                                 f"φ{float(e['bitola_mm']):g}, 9.5.2.2); o procedimento pede 2·ℓb no pilar em balanço, "
+                                 "tracionado ou de compatibilização", None))
+        itens.append(item("FR-PIL-09", d09, oc,
+                          f"{len(pedem)} pilares em balanço ou tracionados com emendas de 2·ℓb (o travamento pelas "
+                          "vigas não é lido: marcar β = 2 no pilar travado numa só direção)" if pedem else
+                          "nenhum pilar marcado em balanço (β ≥ 2), tracionado ou de compatibilização; o travamento "
+                          "pelas vigas não é lido"))
+
+    # FR-PIL-10: o modelo não tem bloco de transição ---------------------------------------------------------------
+    itens.append(ItemConferencia("FR-PIL-10", "Barras do pilar de transição 10 cm abaixo do topo do bloco",
+                                 NAO_VERIFICAVEL, "o modelo não tem bloco de transição; conferir à mão"))
     return itens

@@ -100,9 +100,27 @@ def _dist_arco_segmento(arco, a, b) -> float:
     passo = 2.0 * math.acos(1.0 - 1e-5 / arco.raio) if arco.raio > 1e-5 else math.pi
     n = max(2, math.ceil(arco.angulo / passo))
 
-    def f(fi):
-        q = arco.ponto(fi)
-        return dist.segmentos(q, q, a, b)[0]
+    # IU.F18 (06/12/2026): a mesma conta de `arco.ponto` e de `dist.segmentos(q, q, a, b)` (segmento degenerado no
+    # ponto: s = 0 e t = clamp(d2·r / e)) escrita direto, sem as chamadas (é a função mais chamada da verificação)
+    o, r, e1, e2 = arco.centro, arco.raio, arco.e1, arco.e2
+    a0, a1, a2 = a[0], a[1], a[2]
+    d0, d1, d2 = b[0] - a0, b[1] - a1, b[2] - a2
+    e = d0 * d0 + d1 * d1 + d2 * d2
+    if e <= dist._EPS:
+        def f(fi):
+            c, s = math.cos(fi), math.sin(fi)
+            q = (o[0] + r * (c * e1[0] + s * e2[0]), o[1] + r * (c * e1[1] + s * e2[1]),
+                 o[2] + r * (c * e1[2] + s * e2[2]))
+            return math.dist(q, (a0 + d0 * 0.0, a1 + d1 * 0.0, a2 + d2 * 0.0))
+    else:
+        def f(fi):
+            c, s = math.cos(fi), math.sin(fi)
+            q0 = o[0] + r * (c * e1[0] + s * e2[0])
+            q1 = o[1] + r * (c * e1[1] + s * e2[1])
+            q2 = o[2] + r * (c * e1[2] + s * e2[2])
+            t = (d0 * (q0 - a0) + d1 * (q1 - a1) + d2 * (q2 - a2)) / e
+            t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+            return math.dist((q0, q1, q2), (a0 + d0 * t, a1 + d1 * t, a2 + d2 * t))
     vals = [f(arco.angulo * i / n) for i in range(n + 1)]
     i = min(range(n + 1), key=vals.__getitem__)
     lo, hi = arco.angulo * max(i - 1, 0) / n, arco.angulo * min(i + 1, n) / n

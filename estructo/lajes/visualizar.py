@@ -20,7 +20,7 @@ ALTURA_TEXTO_MM = 1.6
 
 @dataclass
 class Sobreposicao:
-    """O que a vista desenha por cima do documento: linhas [(pontos, cor)] e textos [(texto, ponto, ângulo rad, altura
+    """O que a vista desenha por cima do documento: linhas [(pontos, cor)] ou [(pontos, cor, largura em px)] e textos [(texto, ponto, ângulo rad, altura
     mm, cor)] (ponto = centro da base do texto)."""
     linhas: list = field(default_factory=list)
     textos: list = field(default_factory=list)
@@ -74,11 +74,18 @@ def faixas(edificio, pavimento, processamento, tipo: str, direcao: str, malha: f
 
 
 def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "kN·m",
-              so_extremos: bool = False) -> Sobreposicao:
+              so_extremos: bool = False, cor_positivo: str = COR_POSITIVO, cor_negativo: str = COR_NEGATIVO,
+              texto_pelo_sinal: bool = False, omitir_zero: bool = False, afastamento: float = 0.0) -> Sobreposicao:
     """As barras de laje da grelha resolvida `proc` (`vigas.processamento.ProcessamentoGrelha`) das lajes `lajes_ids`,
     na `direcao` ("x" ou "y"), coloridas pelo sinal do momento por metro e com o valor de maior módulo de cada trecho
     de mesmo sinal. `so_extremos` (botão «Máximo/mínimo», pedido do Eng. Rodrigo, 23/11/2026): só o máximo positivo e
-    o mínimo negativo de cada barra da grelha (não do alinhamento: pedido de 23/11/2026 11h56)."""
+    o mínimo negativo de cada barra da grelha (não do alinhamento: pedido de 23/11/2026 11h56).
+
+    `cor_positivo`/`cor_negativo`: o editor de lajes protendidas usa verde no positivo e vermelho no negativo (Eng.
+    Rodrigo, 05/12/2026 19h18); `texto_pelo_sinal` escreve cada valor na cor do sinal dele; `omitir_zero` não escreve
+    o valor que arredonda a 0,00 na unidade da tela (só poluía a planta, LP.2); `afastamento` (m do modelo) afasta a
+    base do texto da linha da barra, para o lado de cima da leitura (regra do Eng. Rodrigo de 22/11/2026: texto nunca
+    colado na linha)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes.esforcos import _direcao
@@ -116,20 +123,32 @@ def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "k
             cadeias.append((list(pts), list(ms)))
     import math
     ang = 0.0 if direcao == "x" else math.pi / 2
+
+    def onde(p):
+        return (p[0], p[1] + afastamento) if direcao == "x" else (p[0] - afastamento, p[1])
+
+    def cor_do_texto(m: float) -> str:
+        if not texto_pelo_sinal:
+            return COR_TEXTO
+        return cor_negativo if m < 0 else cor_positivo
     for pts, ms in cadeias:
         for trecho, sinal in trechos_por_sinal(pts, ms):
-            s.linhas.append((trecho, COR_NEGATIVO if sinal < 0 else COR_POSITIVO))
+            s.linhas.append((trecho, cor_negativo if sinal < 0 else cor_positivo))
         if so_extremos:
             continue
         # um valor por trecho de mesmo sinal: o de maior módulo, escrito no ponto dele
         for j in [max(range(i0, i1 + 1), key=lambda i: abs(ms[i])) for i0, i1 in _faixas_de_sinal(ms)]:
+            if omitir_zero and round(conv(ms[j]), 2) == 0:
+                continue
             texto = f"{conv(ms[j]):.2f}".replace(".", ",") + f"{unidade}/m"
-            s.textos.append((texto, pts[j], ang, ALTURA_TEXTO_MM, COR_TEXTO))
+            s.textos.append((texto, onde(pts[j]), ang, ALTURA_TEXTO_MM, cor_do_texto(ms[j])))
     if so_extremos:                             # «cada barra da grelha» (Eng. Rodrigo, 23/11/2026 11h56)
         for pts, ms in por_barra:
             for j in indices_extremos(ms):
+                if omitir_zero and round(conv(ms[j]), 2) == 0:
+                    continue
                 texto = f"{conv(ms[j]):.2f}".replace(".", ",") + f"{unidade}/m"
-                s.textos.append((texto, pts[j], ang, ALTURA_TEXTO_MM, COR_TEXTO))
+                s.textos.append((texto, onde(pts[j]), ang, ALTURA_TEXTO_MM, cor_do_texto(ms[j])))
     return s
 
 

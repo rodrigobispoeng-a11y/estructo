@@ -2445,7 +2445,7 @@ implementado no Estructo.
 - [x] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
   com Dados/Criar/Alterar RPU, Inserir RTE, ângulo, divisão, consistência [tela]
 - [x] LP.2a Diagramas em planta no editor (Geral › Visualizar › Diagramas): momento por metro das barras de laje da
-  grelha na direção ativa, padrão do editor de armaduras de lajes, positivo verde e negativo vermelho [tela]
+  grelha na direção ativa, padrão e cores do editor de armaduras de lajes [tela]
 - [x] LP.2b Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo] (`lajes/esforcos_rpu.py`,
   D-1152)
 - [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]

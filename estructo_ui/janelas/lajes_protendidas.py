@@ -27,9 +27,12 @@ from estructo.modelo import protensao_lajes as pl
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.folha.capturas_editor import CapturasEditor
 
-AZUL, CIANO, AMARELO, VERDE_RTE = "#2F8CFF", "#00E5FF", "#F2D95A", "#3CDC78"
-# diagramas em planta: positivo verde, negativo vermelho (Eng. Rodrigo, 05/12/2026 19h18: o vermelho não é limite excedido)
-VERDE_POSITIVO, VERMELHO_NEGATIVO = "#00FF00", "#FF0000"
+AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
+# seleção: a RPU/RTE escolhida mantém a cor e ganha um brilho branco no contorno (Eng. Rodrigo, 06/12/2026 01h20 UTC;
+# era ciano, igual ao positivo dos diagramas)
+BRILHO, LARGURA_BRILHO_PX = "#A0FFFFFF", 6.0
+# diagramas em planta: as cores do editor de armaduras de lajes (positivo ciano, negativo vermelho, valores em verde;
+# Eng. Rodrigo, 06/12/2026 01h20 UTC, no lugar do verde de 05/12)
 EIXO_DA_DIRECAO = {"Principal": "x", "Secundária": "y"}      # como no EAGLPRO: Principal (Horizontal), Secundária (Vertical)
 COR_GRIP = "#4FA3FF"
 PASSO_PONTO = 0.01        # m: o ponto clicado vai ao centímetro
@@ -118,8 +121,10 @@ class PlantaProtendidas(VistaDocumento):
             return
         sobre = Sobreposicao()
         for t in self.pavimento.rtes:
-            cor = CIANO if t is self.selecionada else VERDE_RTE
+            cor = VERDE_RTE
             if len(t.contorno) >= 2:
+                if t is self.selecionada:
+                    sobre.linhas.append((list(t.contorno) + [t.contorno[0]], BRILHO, LARGURA_BRILHO_PX))
                 self._tracejado(list(t.contorno) + [t.contorno[0]], cor, sobre.linhas)
                 c = max(t.contorno, key=lambda q: q[1] - q[0])      # canto de cima à esquerda
                 sobre.textos.append((t.nome, (c[0] + self._m(20), c[1] - self._m(16)), 0.0, 2.0, cor))
@@ -145,10 +150,12 @@ class PlantaProtendidas(VistaDocumento):
         """RPU como no EAGLPRO: faixa (contorno), linha de referência tracejada, o símbolo da ancoragem em cada ponta
         (triângulo na ponta passiva, hexágono alongado na ativa; leitura das capturas do TQS, D-1151) e o espaçamento
         de borda («1/2» ou «1») com linha de chamada junto de cada borda lateral."""
-        cor = CIANO if selecionada else AZUL
+        cor = AZUL
         contorno = pl.contorno(r)
         if not contorno or len(r.pontos) < 2:
             return
+        if selecionada:                                   # brilho branco por baixo do contorno
+            sobre.linhas.append((list(contorno) + [contorno[0]], BRILHO, LARGURA_BRILHO_PX))
         sobre.linhas.append((list(contorno) + [contorno[0]], cor))
         self._tracejado(list(r.pontos), cor, sobre.linhas)
         esq, dir_ = pl.deslocamentos_laterais(r)
@@ -689,7 +696,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
 
     def redesenhar_diagramas(self) -> None:
         """Diagramas de momento fletor por metro das barras de laje da grelha na direção ativa (Principal = barras em
-        x, Secundária = em y), envoltória de ELU, positivo verde e negativo vermelho; um valor por trecho de mesmo sinal
+        x, Secundária = em y), envoltória de ELU, nas cores do editor de armaduras de lajes; um valor por trecho de mesmo sinal
         (o «Máximo/mínimo» por barra do editor de armaduras ficou fora: na malha da laje protendida os valores se
         encavalam e não se leem); as RPUs ficam por cima."""
         from estructo.lajes import visualizar as lv
@@ -709,12 +716,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         un = _um()
         afastamento = planta.altura_no_modelo(AFASTAMENTO_TEXTO_LAJE_MM, self.area.escala_vista)
         s = lv.diagramas(g, [la.id for la in self.pavimento.lajes], eixo, _m, un, False,
-                         VERDE_POSITIVO, VERMELHO_NEGATIVO, texto_pelo_sinal=True, omitir_zero=True,
-                         afastamento=afastamento)
+                         omitir_zero=True, afastamento=afastamento)
         self.area.mostrar_sobreposicao("diagramas", s)
         self.area.atualizar()                       # as RPUs e RTEs por cima dos diagramas
         self.rodape.setText(f"Diagramas de momento fletor das barras em {eixo} (direção {self.area.direcao.lower()}, "
-                            f"{un}/m, envoltória de ELU): verde positivo, vermelho negativo")
+                            f"{un}/m, envoltória de ELU): ciano positivo, vermelho negativo")
 
     def renumerar(self) -> bool:
         """Renumera as RPUs do pavimento pelo CG, com a lógica de «Renumerar vigas» do modelador (pedido do Eng.

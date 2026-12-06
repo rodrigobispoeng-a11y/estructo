@@ -20,7 +20,7 @@ ALTURA_TEXTO_MM = 1.6
 
 @dataclass
 class Sobreposicao:
-    """O que a vista desenha por cima do documento: linhas [(pontos, cor)] e textos [(texto, ponto, ângulo rad, altura
+    """O que a vista desenha por cima do documento: linhas [(pontos, cor)] ou [(pontos, cor, largura em px)] e textos [(texto, ponto, ângulo rad, altura
     mm, cor)] (ponto = centro da base do texto)."""
     linhas: list = field(default_factory=list)
     textos: list = field(default_factory=list)

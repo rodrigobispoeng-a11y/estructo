@@ -42,7 +42,8 @@ def _desenho(com_caixa=False):
         _linha(-20.0, 0.0, 520.0, 0.0), _linha(-20.0, 50.0, 520.0, 50.0),            # faces de baixo e de cima
         _linha(510.0, 0.0, 510.0, 50.0),                                              # fim da elevação
         _linha(200 - R, 15 - R, 200 + R, 15 + R), _linha(200 - R, 15 + R, 200 + R, 15 - R),   # o X do furo
-        _texto(150.0, 70.0, 5.0, "Ver Det. F1"), _texto(1106.5, 658.0, 8.0, "Det. F1"),
+        _texto(150.0, 70.0, 5.0, "Ver Det. F1"), _texto(757.5, 659.0, 8.0, "Corte A"),
+        _texto(1106.5, 658.0, 8.0, "Det. F1"),
         _texto(1121.0, 510.5, 5.0, "15"), _texto(1156.0, 510.5, 5.0, "20"), _texto(1191.0, 510.5, 5.0, "15"),
         *([_linha(200 - R, 15 - R, 200 + R, 15 - R), _linha(200 - R, 15 + R, 200 + R, 15 + R),
            _linha(200 - R, 15 - R, 200 - R, 15 + R), _linha(200 + R, 15 - R, 200 + R, 15 + R)] if com_caixa else [])])

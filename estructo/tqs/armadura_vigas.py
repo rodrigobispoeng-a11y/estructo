@@ -60,6 +60,7 @@ def dados_da_viga(desenho: DesenhoTQS, arquivo: str = "") -> dict:
 
 
 FURO_MIN_CM = 3.0          # X menor que isso não é furo (setas, marcas)
+TITULO_MARGEM_CM = 30.0    # o desenho de um corte ou detalhe começa até isso à esquerda do título dele
 DETALHE_FURO = re.compile(r"Det\.\s*(F\d+)$", re.IGNORECASE)
 VER_DETALHE = re.compile(r"Ver\s+Det\.\s*(F\d+)$", re.IGNORECASE)
 
@@ -115,9 +116,11 @@ def _ferros_dos_furos(desenho: DesenhoTQS, lista: list, furos: list) -> None:
     dets = [(t, n) for t, n in dets if n in nomes]
     if not dets:
         return
-    x_det = min(t.x for t, _n in dets)
-    x_elev = max((l.x1 for l in desenho.linhas if abs(l.x1 - l.x2) < 1e-6 and abs(l.y1 - l.y2) > 1e-6
-                  and l.x1 < x_det), default=x_det)
+    # a elevação acaba antes do primeiro título à direita dela («Corte A», «Det. F1»; V122 da Yara: Corte A em 757,
+    # Det. F1 em 1106, com as barras N6 e N7 do detalhe em 1082, à esquerda do título centrado)
+    titulos = [t.x for t in desenho.textos if re.match(r"(Corte|Det\.)\s", t.texto.strip(), re.IGNORECASE)
+               and not VER_DETALHE.match(t.texto.strip())]
+    x_elev = min(titulos) - TITULO_MARGEM_CM
     for f in lista:
         x = f.get("x")
         if x is None or x <= x_elev or (f["tipo"] == "estribo" and f["faixas"]):

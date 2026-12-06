@@ -303,7 +303,10 @@ def _furo_txt(f: dict) -> str:
 
 
 def _cargas_trecho_iguais(a, b) -> bool:
-    return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) <= TOL_CARGA and _num(x[2], y[2])
+    # PB.8 (OBRA-2 e OBRA-3): o LDF grava a carga em trecho com 2 casas (0,666 → 0.67; 0,432 → 0.43), como a de laje
+    # (D-1110): igual até meia unidade da 2ª casa
+    tol = max(TOL_CARGA, TOL_CARGA_LDF + 1e-9)
+    return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) <= tol and _num(x[2], y[2])
                                     and _num(x[3], y[3]) for x, y in zip(a, b))
 
 

@@ -126,3 +126,37 @@ def test_lasca_sem_cruzamento_deixa_a_laje_no_estructo():
 
 def test_angulo_de_90_nao_e_lasca():
     assert ida._lasca([(0, 0), (400, 0), (400, 300), (0, 300)]) == []
+
+
+def test_canto_de_vigas_iguais_fora_de_pilar_vai_ligado_como_cruzamento():
+    """OBRA-2 V130 × V142 e OBRA-3 V204 × V208 (14/35): pontas soltas («B») derrubaram o FXEXTME; o original tem «C»."""
+    vigas = [{"nome": "V130", "pontos": [[0, 0], [500, 0]], "b": 14.0, "h": 35.0},
+             {"nome": "V142", "pontos": [[500, 0], [500, 400]], "b": 14.0, "h": 35.0}]
+    cantos: list = []
+    saida = mt.cruzamentos(vigas, "Cob", avisos := [], (), cantos)
+    assert cantos == [(500.0, 0.0, "V130", "V142")]
+    assert [s for s in saida if s[2]] == []
+    assert "ligado como cruzamento" in avisos[0] and "D-1179" in avisos[0]
+
+
+def test_montador_liga_o_canto_como_cruzamento():
+    log: list = []
+    M = SimpleNamespace(BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_INDEFINIDO=0, BEAMCROSSING_RECEBE=1,
+                        BEAMCROSSING_APOIAVIGA=3, TYPE_VIGAS=1)
+    nos = {n: SimpleNamespace(nodeX=500.0, nodeY=0.0, crossingType=9) for n in ("V130", "V142")}
+
+    def viga(n):
+        return SimpleNamespace(beamIdent=SimpleNamespace(objectTitle=n, objectNumber=0), NumNodes=lambda: 1,
+                               GetBeamNode=lambda k: nos[n])
+    vs = [viga("V130"), viga("V142")]
+    f = SimpleNamespace(util=SimpleNamespace(DoIntersections=lambda: None),
+                        iterator=SimpleNamespace(GetNumObjects=lambda t: 2, GetObject=lambda t, i: vs[i]))
+    m = mt.Montador(None, M, log=log.append)
+    m._cruzamentos(f, "Cob", [], [((500.0, 0.0), "V130", "V142")])
+    assert nos["V130"].crossingType == 2 and nos["V142"].crossingType == 2
+
+
+def test_carga_em_trecho_igual_ate_a_2a_casa_do_ldf():
+    from estructo.tqs import atualizar_original as ao
+    assert ao._cargas_trecho_iguais([("G", 0.666, 0.0, 100.0)], [("G", 0.67, 0.0, 100.0)])
+    assert not ao._cargas_trecho_iguais([("G", 0.666, 0.0, 100.0)], [("G", 0.68, 0.0, 100.0)])

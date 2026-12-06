@@ -32,6 +32,7 @@ from typing import Iterable, Sequence
 from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
 from estructo.modelo.elementos import recebe_no_x  # noqa: F401  (D-991, reexportada para a planta)
+from estructo.modelo.elementos import excentricidade_do_trecho
 from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
                                         retangulo_pilar)
 
@@ -297,17 +298,19 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
                 if math.hypot(b[0] - a[0], b[1] - a[1]) <= pg.TOL:
                     continue
+                exc = excentricidade_do_trecho(v, i)                    # T.10f: «EXC» do trecho no TQS
+                if i in por_trecho and abs(exc - float(v.excentricidade or 0.0)) > pg.TOL and k < len(faixas):
+                    faixas[k] = faixa_viga(a, b, por_trecho[i][0], v.alinhamento, exc)
                 if i in por_trecho and por_trecho[i] != (float(v.b), float(v.h), float(v.dfs)) and k < len(faixas):
                     bt, ht, dt = por_trecho[i]
-                    faixas[k] = faixa_viga(a, b, bt, v.alinhamento, v.excentricidade)
+                    faixas[k] = faixa_viga(a, b, bt, v.alinhamento, exc)
                     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                    pos, ang, anc = rotulo_da_viga((meio, b), faixa_viga(meio, b, bt, v.alinhamento,
-                                                                         v.excentricidade))
+                    pos, ang, anc = rotulo_da_viga((meio, b), faixa_viga(meio, b, bt, v.alinhamento, exc))
                     abaixo = i == trecho_do_titulo        # D-798: no trecho do título, a seção vai sob a face de baixo
                     if abaixo:
                         u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
                         normal = (-u[1], u[0])
-                        fx = faixa_viga(meio, b, bt, v.alinhamento, v.excentricidade)
+                        fx = faixa_viga(meio, b, bt, v.alinhamento, exc)
                         d = min((q[0] - pos[0]) * normal[0] + (q[1] - pos[1]) * normal[1] for q in fx)
                         pos = (pos[0] + normal[0] * d, pos[1] + normal[1] * d)
                     desn = None

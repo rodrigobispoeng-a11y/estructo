@@ -61,6 +61,7 @@ class VigaLDF:
     secoes: list[tuple[float, float]] = field(default_factory=list)    # m, (b, h) por trecho
     torcao: float | None = None                                         # % da rigidez à torção
     dfs_secoes: list[float | None] = field(default_factory=list)       # m, T.4a: «DFS d» depois de cada seção
+    exc_secoes: list[float] = field(default_factory=list)              # m, T.10f: «EXC e» do trecho (+ à direita)
     extras: str = ""
     ficticia: bool = False                                              # T.1b: «FIC» no eixo
 
@@ -438,15 +439,22 @@ class _Leitor:
         if obj is None:
             raise ValueError(f"linha {n}: dimensões de {nome}, que não está na geometria")
         if isinstance(obj, VigaLDF):
-            # T.4a: «S<i> b/h [DFS d]», o desnível do topo do trecho (cm, positivo para baixo), como na fôrma do TQS
-            achados = re.findall(rf"(?<!\S)S\d+\s+({NUMERO})/({NUMERO})(?:\s+DFS\s+({NUMERO})(?=\s|$))?", texto)
-            obj.secoes = [(float(b) * CM, float(h) * CM) for b, h, _d in achados]
-            obj.dfs_secoes = [float(d) * CM if d else None for _b, _h, d in achados]
+            # T.4a: «S<i> b/h [DFS d]», o desnível do topo do trecho (cm, positivo para baixo), como na fôrma do TQS;
+            # T.10f (Yara 01-TÉRREO, V36 «S1 50.0/30.0 EXC -10.00»): «EXC e», a excentricidade do trecho em relação ao
+            # eixo (cm, positiva à DIREITA do sentido da viga: conferido nas faces da FOR0003 da V36, V20 e V40)
+            secao = rf"(?<!\S)S\d+\s+({NUMERO})/({NUMERO})((?:\s+(?:DFS|EXC)\s+{NUMERO}(?=\s|$))*)"
+            achados = re.findall(secao, texto)
+            obj.secoes = [(float(b) * CM, float(h) * CM) for b, h, _r in achados]
+
+            def _campo(resto, chave):
+                m = re.search(rf"{chave}\s+({NUMERO})", resto)
+                return float(m.group(1)) * CM if m else None
+            obj.dfs_secoes = [_campo(r, "DFS") for _b, _h, r in achados]
+            obj.exc_secoes = [_campo(r, "EXC") or 0.0 for _b, _h, r in achados]
             if not obj.secoes:
                 raise ValueError(f"linha {n}: viga {nome} sem seção")
             obj.torcao = _palavra(n, texto, "TOR")
-            obj.extras = re.sub(rf"(?<!\S)S\d+\s+{NUMERO}/{NUMERO}(?:\s+DFS\s+{NUMERO}(?=\s|$))?|"
-                                rf"(?<!\S)TOR\s+{NUMERO}", "", texto).strip()
+            obj.extras = re.sub(rf"{secao}|(?<!\S)TOR\s+{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
         else:

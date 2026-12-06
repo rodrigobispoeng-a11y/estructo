@@ -2020,6 +2020,8 @@ def problemas_das_secoes_trecho(viga: Viga, base: str, nome: str) -> list:
             p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com largura ou altura inválida."))
         if "dfs" in t and not _finito(t.get("dfs")):
             p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com desnível do topo inválido."))
+        if "exc" in t and not _finito(t.get("exc")):
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com excentricidade inválida."))
     if getattr(viga, "dfs_fim", None) is not None and tem_desnivel_por_trecho(viga):
         p.append(Problema(ERRO, f"{base}.secoes_trecho", f"{nome}: viga inclinada (DFS no fim) com desnível por "
                           "trecho; use um dos dois (D-798)."))
@@ -2033,6 +2035,16 @@ def _dfs_dos_trechos(viga) -> dict[int, float]:
         if isinstance(t, dict) and "trecho" in t and "dfs" in t and _finito(t["dfs"]):
             saida[t["trecho"]] = float(t["dfs"])
     return saida
+
+
+def excentricidade_do_trecho(viga, i: int) -> float:
+    """T.10f: deslocamento lateral (m, positivo à esquerda do sentido, como `Viga.excentricidade`) do trecho i: o da
+    viga mais o "exc" da entrada do trecho em `secoes_trecho` (o «EXC» do trecho no TQS, V36 da Yara)."""
+    extra = 0.0
+    for t in getattr(viga, "secoes_trecho", None) or []:
+        if isinstance(t, dict) and t.get("trecho") == i and _finito(t.get("exc", 0.0)):
+            extra = float(t.get("exc", 0.0))
+    return float(getattr(viga, "excentricidade", 0.0) or 0.0) + extra
 
 
 def dfs_do_trecho(viga, i: int) -> float:

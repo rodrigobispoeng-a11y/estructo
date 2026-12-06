@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from estructo import criterios as cr
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.tema import CORES
+from estructo_ui.textos_tela import rotulo_na_unidade
 
 MAX_SEGMENTOS = 4            # escolha com até 4 opções vira seletor; acima, lista suspensa
 LARGURA_CONTROLE = 300       # px: coluna dos controles, igual em todos os cartões (alinhamento)
@@ -164,7 +165,7 @@ class LinhaCriterio(QWidget):
         linha.setSpacing(12)
         textos = QVBoxLayout()
         textos.setSpacing(1)
-        self.nome = QLabel(d.rotulo.replace(" (1 sim, 0 não)", ""))
+        self.nome = QLabel(rotulo_na_unidade(d.rotulo, d.grandeza).replace(" (1 sim, 0 não)", ""))
         self.nome.setWordWrap(True)
         self.nome.setToolTip(dica)
         textos.addWidget(self.nome)

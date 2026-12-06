@@ -334,7 +334,7 @@ QScrollBar::handle:horizontal {{ background: {c.borda_forte}; border-radius: 4px
 QScrollBar::handle:hover {{ background: {c.texto_secundario}; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
-QComboBox {{ padding-right: 22px; }}
+QComboBox {{ padding-right: 6px; }}   /* a seta (20 px) já sai do campo de texto */
 QComboBox:hover {{ border-color: {c.petroleo}; }}
 QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none; }}
 QComboBox::down-arrow {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 12px; height: 12px; }}

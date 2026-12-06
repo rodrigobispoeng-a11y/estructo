@@ -162,7 +162,8 @@ def test_calcular_hiperestatico_entra_na_grelha_das_lajes(exemplo):
     g2 = vp.resolver_grelha(proj, ed, pav.id)
     assert hp.CASO in g2.resultados and not any("RPU 1" in a for a in g2.avisos)
     eng = g2.snapshot.engastamentos
-    assert eng and all(e.caso == hp.CASO for e in eng)
+    eng = [e for e in eng if e.caso == hp.CASO]           # LP.4b: o do ato vem junto, com o caso dele
+    assert eng and all(e.caso in (hp.CASO, hp.CASO_ATO) for e in g2.snapshot.engastamentos)
     barras = {b.id: b for b in g2.snapshot.barras}
     assert all(barras[e.barra_id].tipo == "grelha_laje" for e in eng)
     elu1 = dict(g2.combinacao("ELU1").parcelas)

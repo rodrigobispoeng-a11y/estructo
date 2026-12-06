@@ -619,6 +619,16 @@ def _componentes(expr: str) -> tuple[str, tuple[float, float, float, float]]:
         return expr[:achados[0].start()], tuple(comp.values())
     return expr, (0.0, 0.0, 0.0, 0.0)
 
+    def empuxo(self, n, caso, linha):
+        m = re.match(rf"EMPUXO\s+(.*?)\s+(?:-\s+)?PLTOPO\s+'([^']*)'\s+({NUMERO})\s+PLBASE\s+'([^']*)'\s+({NUMERO})\s*$",
+                     linha)
+        pontos = _pares(m.group(1)) if m else []
+        if not m or len(pontos) != 2:
+            self.p.avisos.append(f"linha {n}: carga de empuxo ilegível; não lida")
+            return
+        self.p.empuxos.append(EmpuxoLDF(caso, (tuple(pontos[0]), tuple(pontos[1])), m.group(2), m.group(4),
+                                        float(m.group(3)) * self.fator, float(m.group(5)) * self.fator))
+
 
 def ler_ldf(conteudo: bytes | str, fator_tf_kn: float,
             tabela_cargas: dict[str, tuple[float, float]] | None = None, tolerante: bool = False) -> PlantaLDF:

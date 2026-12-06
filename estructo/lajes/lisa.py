@@ -268,13 +268,17 @@ def vao_da_linha(pilar: PilarInterno, pilares: list, painel, direcao: str, malha
 def faixas_sobre_pilares(proc, painel, pilares: list[PilarInterno], par: dm.ParametrosLaje, malha: float,
                          submultiplo: bool = True, minimo_cm: int = 100,
                          bitolas: tuple = (), largura_minima: float = 0.30, fracao_vao: float = 0.25,
-                         ancoragem_vao: bool = True) -> list[FaixaPilar]:
+                         ancoragem_vao: bool = True, bitola_minima: float = 0.0) -> list[FaixaPilar]:
     """As faixas do negativo sobre os pilares internos do painel (hipóteses do cabeçalho). `bitolas`: as do critério
-    `lajes_negativo_pilar_bitolas` (vazio: as da laje)."""
+    `lajes_negativo_pilar_bitolas` (vazio: as da laje); `bitola_minima` (mm, 0 = sem): critério
+    `lajes_negativo_pilar_bitola_minima` (FR.5b)."""
     import dataclasses
     from estructo.lajes import nervurada as nv
     if bitolas:
         par = dataclasses.replace(par, bitolas=tuple(bitolas))
+    if bitola_minima > 0:     # FR.5b (procedimento França 9503, D-1169): ø mínimo sobre o pilar
+        par = dataclasses.replace(par, bitolas=tuple(b for b in par.bitolas if b >= bitola_minima - 1e-9)
+                                  or par.bitolas)
     saida = []
     for pil in pilares:
         x0, y0, x1, y1 = pil.caixa
@@ -323,7 +327,9 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     - faixas de arranjo constante (`bandas`), largura mínima `lajes_faixas_largura_minima`, Md = o maior pico;
     - mínima da borda sem continuidade pelo critério `lajes_negativo_borda_minima` (ρmín como o TQS, D-1032), s ≤ mín(2h; 20 cm), φ ≤ h/8 (20.1);
     - comprimento: a dobra na viga e a reta até `fracao_vao` × o vão da borda à linha dos pilares internos (o vão do
-      painel sem eles) + ℓb,nec além da face (D-1032), no comprimento padrão; ponta de dentro reta (D-960)."""
+      painel sem eles) + ℓb,nec além da face (D-1032), no comprimento padrão; ponta de dentro reta (D-960).
+    HIPÓTESE (D-1169): o ø8 mínimo do procedimento França 9503 «mesmo em borda» não se aplica a estas faixas (seguem a
+    mínima geral do negativo); fica para a calibração."""
     from estructo.concreto import ancoragem as anc
     from estructo.vigas.parametros import rho_min_tabela
     d = "y" if lado.startswith("y") else "x"

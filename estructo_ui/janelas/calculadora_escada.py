@@ -41,6 +41,7 @@ from estructo_ui.ferramenta_isolada import (
     secao_formulario,
 )
 from estructo_ui.janelas.croqui_calculadora import CroquiEscada
+from estructo_ui.textos_tela import nas_unidades_da_tela
 
 _numero = campo_numero
 
@@ -272,7 +273,7 @@ class CalculadoraEscada(QWidget):
         self._atualizar_croqui(f"{arm(r.principal)}")
         self.avisos.clear()
         for a in r.avisos:
-            self.avisos.addItem(a)
+            self.avisos.addItem(nas_unidades_da_tela(a))
         if self.avisos.count() == 0:
             self.avisos.addItem("Sem avisos.")
         self.estado.definir(ATUALIZADO, "todas as verificações atendem" if r.ok else "há verificação que não atende",

@@ -116,3 +116,12 @@ def test_editor_da_calculadora_aplica_a_aba_protensao(qtbot):
     ed.aplicar_no_modelo()
     assert jan.ajustes_cabos["C1"]["secoes"]
     ed.close()
+
+
+def test_apoios_da_avulsa_sao_pilares_na_elevacao():
+    """Eng. Rodrigo (06/12/2026): «na elevação da armadura passiva, os pilares não foram adequadamente
+    representados». O tipo do apoio da viga avulsa é o `PILAR` das vigas («pilar»), então a elevação desenha o pilar
+    descendo 40 cm com a quebra e o nome abaixo, como nas vigas do modelo."""
+    from estructo.vigas import entrada as en
+    ent = vpro.entrada_avulsa(_viga())
+    assert [a.tipo for a in ent.apoios] == [en.PILAR, en.PILAR]

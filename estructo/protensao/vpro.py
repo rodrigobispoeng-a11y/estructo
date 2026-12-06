@@ -885,8 +885,8 @@ def entrada_avulsa(viga: VigaVPro):
     from estructo.vigas import entrada as en
     s0 = viga.s_inicio
     (a0, a1), (b0, b1) = viga.apoios[0], viga.apoios[-1]
-    ap1 = en.ApoioViga("P1", "PILAR", s0 + a0 / 100.0, s0 + a1 / 100.0)
-    ap2 = en.ApoioViga("P2", "PILAR", s0 + b0 / 100.0, s0 + b1 / 100.0)
+    ap1 = en.ApoioViga("P1", en.PILAR, s0 + a0 / 100.0, s0 + a1 / 100.0)
+    ap2 = en.ApoioViga("P2", en.PILAR, s0 + b0 / 100.0, s0 + b1 / 100.0)
     vao = en.VaoViga(1, ap1.s1, ap2.s0, ap1, ap2)
     return en.VigaEntrada(viga.nome, viga.nome, viga.secao.bw / 100.0, viga.secao.h / 100.0,
                           (viga.eixos[-1] - viga.eixos[0]) / 100.0, (ap1, ap2), (vao,), protendida=True,

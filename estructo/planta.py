@@ -331,7 +331,14 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
         dfs = _rebaixo_total(pavimento, v)              # K.9a: viga no nível auxiliar desce o desnível dele também
-        alturas[viga.id] = (-dfs - v.h, -dfs)
+        # T.10f (Yara 02-COBERTURA, V149 14/40 no trecho que chega à V119 14/45, 14/50 no resto): a faixa de altura de
+        # cada trecho com a seção própria dele; o encontro compara os trechos que se tocam
+        alt_trechos = []
+        for i in validos:
+            _bt, ht, dt = por_trecho.get(i, (float(v.b), float(v.h), float(v.dfs)))
+            d_i = dfs - float(v.dfs) + dt
+            alt_trechos.append((-d_i - ht, -d_i))
+        alturas[viga.id] = tuple(alt_trechos) if len(set(alt_trechos)) > 1 else (-dfs - v.h, -dfs)
         apoios[viga.id] = set(v.apoios)
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
                             dimensao=dimensao, desnivel=-dfs if abs(dfs) > pg.TOL else None,
@@ -347,7 +354,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     if camada != "ativo":
         return saida
     arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida},
-                               {ident: alt[0] for ident, alt in alturas.items()})
+                               {ident: _faixa_de_altura(alt)[0] for ident, alt in alturas.items()})
     return [replace(f, arestas=arestas[f.elemento_id]) for f in saida]
 
 
@@ -500,6 +507,14 @@ def encostar_no_apoio(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto, apoio: Seq
     return tuple(saida)
 
 
+def _faixa_de_altura(alt, trechos=None) -> tuple[float, float]:
+    """(fundo, topo) da viga, ou só dos `trechos` (índices) quando `alt` traz a faixa de cada trecho (T.10f)."""
+    if not alt or not isinstance(alt[0], (tuple, list)):
+        return alt
+    escolhidos = [alt[k] for k in (range(len(alt)) if trechos is None else trechos) if 0 <= k < len(alt)] or list(alt)
+    return min(f for f, _t in escolhidos), max(t for _f, t in escolhidos)
+
+
 def _mais_alta(alt_x, alt_y) -> bool:
     """A faixa de altura (fundo, topo) de x contém a de y e é maior: x é a viga mais alta do encontro."""
     (fx, tx), (fy, ty) = alt_x, alt_y
@@ -580,9 +595,10 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                         # segue recebe e a que chega para na face dela, sem depender de quem apoia em quem (J.2c). O
                         # apoio escolhido continua valendo no cálculo (`apoios_da_viga`); só o desenho muda
                         trechos2 = list(zip(eixo2, eixo2[1:]))
-                        j = next((t for t, (c, d) in enumerate(trechos2)
-                                  if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
-                        if _mais_alta(_alt, _a2):
+                        js = [t for t, (c, d) in enumerate(trechos2)
+                              if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO]
+                        j = js[0] if js else None
+                        if _mais_alta(_faixa_de_altura(_alt, [k]), _faixa_de_altura(_a2, js)):
                             recebe.setdefault(ident, set()).add(outro)
                             recebe.get(outro, set()).discard(ident)
                             if j is not None and j < len(faixas2):
@@ -619,13 +635,24 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
     posicao = {ident: k for k, ident in enumerate(ordem)}
     caixas = {ident: _caixa_de(cs) for ident, cs in esticadas.items()}
 
+    caixas_trechos = {ident: [_caixa_de([c]) for c in cs] for ident, cs in esticadas.items()}
+
+    def _alturas_no_encontro(x: str, y: str) -> tuple[float, float]:
+        """A faixa de altura de x nos trechos dele que tocam y (T.10f: a seção própria do trecho)."""
+        alt = alturas[x]
+        if not alt or not isinstance(alt[0], (tuple, list)):
+            return alt
+        perto = [k for k, cx in enumerate(caixas_trechos.get(x, ())) if any(_tocam(cx, cy)
+                                                                           for cy in caixas_trechos.get(y, ()))]
+        return _faixa_de_altura(alt, perto)
+
     def ganha(x: str, y: str) -> bool:
         """x corta y no desenho. A viga que contém a outra em altura (a mais alta) fica inteira em qualquer encontro,
         T, L ou X, como a fôrma do TQS (edifícios de teste EST-ENC-T e EST-ENC-CANTOS processados no TQS V26 sem
         edição, 29/11/2026: no T em que a que chega é mais alta, o TQS a desenha inteira e corta a que segue; no L,
         o canto fica com a mais alta, sem depender de quem apoia em quem). Com a mesma altura (ou faixas que não se
         contêm), vale a regra de antes: no T a que segue, no L e no X o apoio do J.2c, depois a ordem dos IDs."""
-        (fx, tx), (fy, ty) = alturas[x], alturas[y]
+        (fx, tx), (fy, ty) = _alturas_no_encontro(x, y), _alturas_no_encontro(y, x)
         x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
         y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
         if x_contem != y_contem:

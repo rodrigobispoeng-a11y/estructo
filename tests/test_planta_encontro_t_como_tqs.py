@@ -55,3 +55,23 @@ def test_a_que_chega_mais_alta_fica_inteira_ate_a_face_de_fora():
         assert abs(_area(saida["VB"]) - 0.5814) < 1e-6, apoios
         assert abs(max(y for c in saida["VB"] for _x, y in c) - 0.06) < 1e-6
         assert len(saida["VA"]) == 2 and abs(_area(saida["VA"]) - 0.4572) < 1e-6, apoios
+
+
+def test_a_altura_que_vale_e_a_do_trecho_que_chega():
+    # T.10f (Yara 02-COBERTURA, FOR0004 do TQS): V149 14/50 com o 1º trecho 14/40 chega em T na V119 14/45; o TQS
+    # desenha a V119 inteira e a V149 para na face dela. Antes o Estructo comparava a seção da viga (50 > 45) e a V149
+    # atravessava a V119. Caso à mão: VA (segue) b = 0,12, altura 0,45; VB (chega) de y = −3 a 0 em dois trechos, o que
+    # chega (y −1 → 0) com 0,40 e o outro com 0,50. A VB para na face de baixo da VA (y = −0,06): 2,94 × 0,19 =
+    # 0,5586 m²; a VA fica inteira, 4,00 × 0,12 = 0,48 m², um contorno.
+    va = ("VA", ((0.0, 0.0), (4.0, 0.0)), [_retangulo((0.0, 0.0), (4.0, 0.0), 0.12)], (-0.45, 0.0))
+    vb = ("VB", ((2.0, -3.0), (2.0, -1.0), (2.0, 0.0)),
+          [_retangulo((2.0, -3.0), (2.0, -1.0), 0.19), _retangulo((2.0, -1.0), (2.0, 0.0), 0.19)],
+          ((-0.5, 0.0), (-0.4, 0.0)))
+    saida = planta.acabamento_dos_encontros([va, vb])
+    assert len(saida["VA"]) == 1 and abs(_area(saida["VA"]) - 0.48) < 1e-6
+    assert abs(max(y for c in saida["VB"] for _x, y in c) + 0.06) < 1e-6
+    assert abs(_area(saida["VB"]) - 0.5586) < 1e-6
+    # o mesmo com a seção de 0,50 no trecho que chega: a VB é mais alta e atravessa (regra de 29/11/2026)
+    vb2 = (vb[0], vb[1], vb[2], ((-0.4, 0.0), (-0.5, 0.0)))
+    saida = planta.acabamento_dos_encontros([va, vb2])
+    assert abs(max(y for c in saida["VB"] for _x, y in c) - 0.06) < 1e-6

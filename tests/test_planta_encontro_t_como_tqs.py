@@ -132,5 +132,7 @@ def test_face_da_viga_rente_ao_fundo_da_laje_sai_tracejada():
     assert planta._faces_rentes_a_laje(arestas, viga, -0.16, [laje12])[1] == ()
     # VP201 do Ronaldo (invertida, fundo −0,16) ao lado da nervurada L309 de 20 cm (fundo −0,20): a laje desce além do
     # fundo da viga e a face também fica escondida (tracejada no nível 201 do TQS)
-    laje20 = (laje[0], -0.20)
+    laje20 = (laje[0], -0.20, True)
     assert planta._faces_rentes_a_laje(arestas, viga, -0.16, [laje20])[1] == (((4.0, 0.10), (0.0, 0.10)),)
+    # a maciça mais funda (Yara V118 14/30 junto à L107 rebaixada 25 cm, fundo −0,41): o degrau aparece, a face fica
+    assert planta._faces_rentes_a_laje(arestas, viga, -0.16, [(laje[0], -0.41, False)]) == (arestas, ())

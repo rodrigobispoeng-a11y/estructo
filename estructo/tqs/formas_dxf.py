@@ -48,6 +48,9 @@ CAMADAS_BORDAS = ("237", "234")
 # T.10f (Ronaldo 03-COBERTURA, FOR0005.DWG; Eng. Rodrigo 06/12/2026): a face da viga invertida rente ao fundo da laje sai
 # tracejada no nível 201 (a de dentro da platibanda V301, y = 10,616 m)
 CAMADA_FACES_OCULTAS = "201"
+# T.10f (Yara 02-COBERTURA, FOR0004.DWG): a face da V118 14/30 junto à L107 rebaixada 25 cm (o degrau entre o fundo da
+# laje e o da viga) vem no nível 101, não na VIGAS; vale como referência das faces do Estructo (só num sentido)
+CAMADA_DEGRAUS = "101"
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
 
@@ -80,6 +83,7 @@ class FormasTQS:
     faces_vigas: tuple[Segmento, ...] = ()      # T.4e: só as faces das vigas (VIGAS), m
     bordas: tuple[Segmento, ...] = ()           # T.4e: só as bordas livres das lajes (237), m
     faces_ocultas: tuple[Segmento, ...] = ()    # T.10f: faces tracejadas das vigas invertidas (201), m
+    degraus: tuple[Segmento, ...] = ()          # T.10f: degrau entre laje rebaixada e viga (101), m
 
 
 @dataclass(frozen=True)
@@ -142,7 +146,7 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
 
 def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
-    cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas = [], [], [], [], [], [], []
+    cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas, degraus = [], [], [], [], [], [], [], []
     cota_aberta, pontos_cota = None, []
 
     def em_m(pts):
@@ -174,11 +178,11 @@ def formas_das_entidades(entidades) -> FormasTQS:
                 faces_v.extend(novas)
             elif camada in CAMADAS_BORDAS:
                 bordas.extend(novas)
-        elif camada == CAMADA_FACES_OCULTAS and tipo in ("POLYLINE", "LINE"):
+        elif camada in (CAMADA_FACES_OCULTAS, CAMADA_DEGRAUS) and tipo in ("POLYLINE", "LINE"):
             pts = em_m(e.pontos)
             if tipo != "LINE" and e.fechada and len(pts) > 2:
                 pts.append(pts[0])
-            ocultas.extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
+            (ocultas if camada == CAMADA_FACES_OCULTAS else degraus).extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
         elif camada == "INSPIL" and tipo == "LINE":
             insercoes.append(em_m(e.pontos[:1])[0])
         elif camada == "EIXOS" and tipo == "LINE":
@@ -208,7 +212,7 @@ def formas_das_entidades(entidades) -> FormasTQS:
         eixos.append((perto[0][1] if perto and perto[0][0] <= 1.0 else "", linha))
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
                      tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas),
-                     tuple(ocultas))
+                     tuple(ocultas), tuple(degraus))
 
 
 def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
@@ -502,8 +506,9 @@ def _faces_das_vigas(figs, formas: FormasTQS, tol, titulos, saida: list[Diferenc
                                f"linha no {outro} (de ({p[0]:.3f}; {p[1]:.3f}) a ({q[0]:.3f}; {q[1]:.3f}) m; "
                                f"tolerância provisória {tol * 1000:g} mm)", m))
 
+    referencia = tqs + list(formas.degraus)      # a face junto à laje rebaixada vem no 101
     for f, (a, b) in nossas:
-        for p, q in _trechos_descobertos(a, b, tqs, tol):
+        for p, q in _trechos_descobertos(a, b, referencia, tol):
             if not _no_pilar(p, q, pilares, tol):
                 anotar(f.nome, p, q, "Estructo")
     for a, b in tqs:

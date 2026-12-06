@@ -219,3 +219,33 @@ def test_nota_da_forma_anterior_ao_ldf(tmp_path):
     os.utime(forma, (t - 300, t - 300))
     assert fd.nota_forma_anterior(forma, ldf) == ""
     assert fd.nota_forma_anterior(forma, None) == ""
+
+
+def test_face_junto_a_laje_rebaixada_no_nivel_101(tmp_path):
+    # T.10f (Yara 02-COBERTURA): a face da V118 junto à L107 rebaixada vem no nível 101 do TQS. Caso à mão: viga de
+    # y = 0 a 14 cm em x 0–400 cm, face de baixo na VIGAS, a de cima (y = 14) no 101: nada a apontar. Sem o 101: 400,0 cm
+    # só no Estructo. Um 101 do TQS sem face no Estructo não vira diferença (o 101 é só referência).
+    from types import SimpleNamespace
+
+    def ler(com_101, extra_101=()):
+        d = ezdxf.new()
+        m = d.modelspace()
+        m.add_polyline2d([(0, 0), (400, 0)], dxfattribs={"layer": "VIGAS"})
+        if com_101:
+            m.add_polyline2d([(400, 14), (0, 14)], dxfattribs={"layer": "101"})
+        for a, b in extra_101:
+            m.add_line(a, b, dxfattribs={"layer": "101"})
+        d.saveas(tmp_path / "FOR0004.DXF")
+        return fd.ler_formas(tmp_path / "FOR0004.DXF")
+
+    viga = SimpleNamespace(tipo="Viga", nome="V118", contornos=[((0, 0), (4, 0), (4, 0.14), (0, 0.14))],
+                           arestas=(((0.0, 0.0), (4.0, 0.0)), ((4.0, 0.14), (0.0, 0.14))), arestas_ocultas=())
+
+    def difs(formas):
+        saida = []
+        fd._faces_das_vigas([viga], formas, fd.TOLERANCIA_M, {}, saida)
+        return [x.mensagem.split(" (de ")[0] for x in saida]
+
+    assert difs(ler(True)) == []
+    assert difs(ler(False)) == ["V118: 400.0 cm de face da viga só no Estructo, sem a linha no TQS"]
+    assert difs(ler(True, [((0, 300), (400, 300))])) == []

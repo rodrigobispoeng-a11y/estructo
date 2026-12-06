@@ -3211,6 +3211,6 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [x] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067): banzo sem altura para estribo
   passa a cortante ao outro, suspensão de 4 ramos com bw > 35 cm (ligados); estribos pela largura do furo e ancoragem
   50φ como opção (D-1241)
-- [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
+- [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
 - [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
 - [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

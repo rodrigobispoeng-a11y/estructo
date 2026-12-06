@@ -66,6 +66,17 @@ def volta_ao_tema_claro(request):
 
 
 @pytest.fixture(autouse=True)
+def estilo_da_planta_padrao():
+    """Cada teste começa com o estilo padrão da planta: a janela principal grava o estilo do projeto aberto no atributo
+    de classe `VistaPlanta.estilo_projeto`, e ele ficava para o teste seguinte do processo (05/12/2026: a bolha do
+    eixo saiu com 0,40 m em test_bolha_hachurada_na_tela_e_no_dxf numa parte do CI, passando sozinho)."""
+    from estructo.estilo_planta import EstiloPlanta
+    from estructo_ui.planta.vista import VistaPlanta
+    VistaPlanta.estilo_projeto = EstiloPlanta()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def apagar_janelas_fechadas():
     """O pytest-qt fecha as janelas do teste com deleteLater, mas o Qt só apaga de fato quando o laço de eventos
     processa os DeferredDelete, o que processEvents não faz. Sem isto, cada processo de teste acumulava as janelas

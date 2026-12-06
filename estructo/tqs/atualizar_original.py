@@ -493,6 +493,16 @@ class _Plano:
             self._depois(a["id"]).ficticio = bool(t.get("ficticio"))
             self._muda(a["nome"], "pilar fictício", "sim" if a.get("ficticio") else "não",
                        "sim" if t.get("ficticio") else "não")
+        # PB.7b (D-1176): «Simula cortina» do pilar, como o da viga. O contato com o solo do pilar não existe na API do
+        # TQS V26 (rodada EST-PB7BQ: o ColumnDetailing só tem `isCurtain`) e fica o do Estructo
+        for campo, rotulo, aplicar in (("cortina", "simula cortina", lambda o, v: setattr(o, "simula_cortina", v)),):
+            acao = _decide(bool(b.get(campo)), bool(t.get(campo)), bool(a.get(campo)), lambda x, y: x == y)
+            antes, depois = ("sim" if a.get(campo) else "não"), ("sim" if t.get(campo) else "não")
+            if acao == "conflito":
+                self._conflito(a["nome"], rotulo, antes, depois)
+            elif acao == "tqs":
+                aplicar(self._depois(a["id"]), bool(t.get(campo)))
+                self._muda(a["nome"], rotulo, antes, depois)
         lb, lt, la = ({ci._chave(lc["planta"]): lc for lc in p["lances"]} for p in (b, t, a))
         alvo = None             # (planta, centro em cm) que o lance tem de ter depois da mudança
         for kp in sorted(lb.keys() & lt.keys() & la.keys()):

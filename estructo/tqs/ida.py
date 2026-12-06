@@ -63,7 +63,7 @@ CLASSE_PADRAO = 7
 UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf", "momento": "tf·m",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
-FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes")
+FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes", "cabos_laje")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
@@ -1058,6 +1058,9 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
             "trabalho": pilar.trabalho, "lances": lances,
             # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
             **({"ficticio": True} if getattr(pilar, "ficticio", False) else {}),
+            # PB.7b (D-1176): «Simula cortina» e em contato com o solo (`ColumnDetailing.isCurtain`, exposição)
+            **({"cortina": True} if getattr(pilar, "simula_cortina", False) else {}),
+            **({"solo": True} if getattr(pilar, "ambiente", "") == "Solo" else {}),
             **({"detalhar": False} if not pilar.detalhar else {}),
             **({"inclinado": {"topo_dx": _cm(pilar.topo_dx), "topo_dy": _cm(pilar.topo_dy),
                               "base": _xy(base) if base else None}} if inclinado else {})}
@@ -1114,6 +1117,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
+        from estructo.tqs import ida_muros
+        ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)
     _bordos_livres(plantas, pilares, avisos)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
@@ -1179,44 +1185,48 @@ def _bordo_na_viga(a, b, vigas) -> bool:
 
 
 def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) -> None:
-    """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): bordos de laje sem viga embaixo (balanço, laje encostada em laje) vão
+    """PB.8 (rodadas 7 e 8 da OBRA-1, D-1178): bordos de laje sem viga embaixo (balanço, laje encostada em laje) vão
     ao TQS como contorno auxiliar de laje (`CreateSlabContour`), senão o `CreateSlab` não acha o contorno fechado e a
-    laje não nasce (as 6 lajes em balanço da OBRA-1; o furo F2 na laje que faltou derrubou o FXEXTME). O bordo apoiado
-    é o que corre sobre uma viga (ou muro, cortina) ou encosta num pilar. Bordo livre com o meio DENTRO de um pilar (o
-    chanfro da L102 no P24): o contorno solto dentro do pilar também derruba o FXEXTME, e a laje fica no Estructo."""
+    laje não nasce (as lajes em balanço da OBRA-1; o furo F2 na laje que faltou derrubou o FXEXTME). Apoiado é o bordo
+    que corre sobre uma viga (ou muro, cortina) ou fica dentro/na face de um pilar: o TQS fecha a laje pelo pilar (no
+    LDF o lado leva o nome do pilar, não LIV), e o contorno solto dentro do pilar derruba o FXEXTME (chanfro da L102
+    no P24, rodada 7). Na rodada 8, deixar no Estructo a laje com bordo dentro de pilar pegou lajes que nascem bem."""
     for p in plantas:
         vigas = [([tuple(x) for x in v["pontos"]], float(v["b"]))
                  for v in (*p["vigas"], *p.get("muros", ()), *p.get("cortinas", ()))]
         secoes = _secoes_na_planta(pilares, p["nome"])
-        ficam = []
         for lj in p["lajes"]:
             c = [tuple(q) for q in lj["contorno"]]
-            livres, no_pilar = [], ""
+            livres = []
             for a, b in zip(c, c[1:] + c[:1]):
                 if _bordo_na_viga(a, b, vigas):
                     continue
                 m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                dentro = [s for s in secoes if all(_no_pilar(q, s) for q in (a, b))]
-                if any(pg.ponto_no_poligono(m, s) == pg.DENTRO and _dist_borda(m, s) > TOL_BORDO for s in dentro):
-                    no_pilar = f"({m[0]:g}; {m[1]:g})"          # o bordo inteiro dentro do pilar: chanfro
-                    break
-                if dentro or any(_dist_borda(m, s) <= TOL_BORDO for s in secoes):
-                    continue                                       # bordo na face do pilar
+                if any(all(_no_pilar(q, s) for q in (a, b)) or _dist_borda(m, s) <= TOL_BORDO for s in secoes):
+                    continue
                 livres.append([list(a), list(b)])
-            if no_pilar:
-                avisos.append(f"{p['nome']}, {lj['nome']}: bordo livre com o meio {no_pilar} dentro de um pilar; o "
-                              "contorno auxiliar dentro do pilar derruba a extração de fôrmas do TQS: a laje fica no "
-                              "Estructo; lance-a no TQS (D-1178)")
-                ficam.append(lj)
-                continue
             if livres:
                 lj["bordos_livres"] = livres
-        if ficam:
-            nomes = {lj["nome"] for lj in ficam}
-            p["lajes"] = [lj for lj in p["lajes"] if lj["nome"] not in nomes]
-            for chave in ("aberturas",):
-                if p.get(chave):
-                    p[chave] = [a for a in p[chave] if a.get("laje") not in nomes]
+
+
+def _vigas_das_contencoes(pav) -> list:
+    """Vigas provisórias (só para dividir as lajes na cópia) no eixo da viga-cortina dos muros e da viga de coroamento
+    das cortinas, como a ida as manda ao TQS (`ida_muros`)."""
+    from estructo.modelo import cortinas as mc
+    from estructo.modelo.elementos import Viga
+    from estructo.tqs import ida_muros
+    saida = []
+    for m in getattr(pav, "muros", ()) or ():
+        if len(m.pontos) >= 2:
+            try:
+                saida.append(Viga(m.nome, b=ida_muros.espessura_media(m), pontos=list(ida_muros.eixo_do_fuste(m))))
+            except (ValueError, TypeError):
+                continue
+    for c in getattr(pav, "cortinas", ()) or ():
+        pts = mc.pontos_da_viga(c)
+        if len(pts) >= 2:
+            saida.append(Viga(c.nome, b=float(c.largura_viga), pontos=[tuple(map(float, q)) for q in pts]))
+    return saida
 
 
 def _com_lajes_divididas(edificio, avisos: list[str]):
@@ -1233,8 +1243,12 @@ def _com_lajes_divididas(edificio, avisos: list[str]):
         # PB.6 (D-1174): a viga de um nível auxiliar (PAX) está abaixo da planta e não divide as lajes dela
         do_pax = [v for v in teste.vigas if v.nivel_auxiliar]
         teste.vigas = [v for v in teste.vigas if not v.nivel_auxiliar]
-        dividiu = dividir_pelas_vigas(edificio, teste, [v.id for v in teste.vigas])
-        teste.vigas += do_pax
+        reais = [v.id for v in teste.vigas]
+        # PB.7b (rodada EST-PB7B): a viga-cortina do muro e a de coroamento da cortina vão ao TQS como vigas e fecham os
+        # painéis das lajes como elas (a L4 do Piso 2 cruzada pela V9, que termina na CE1, saiu dividida no TQS)
+        teste.vigas += _vigas_das_contencoes(pav)
+        dividiu = dividir_pelas_vigas(edificio, teste, reais)
+        teste.vigas = [v for v in teste.vigas if v.id in reais] + do_pax
         if not dividiu:
             continue
         if copia is None:

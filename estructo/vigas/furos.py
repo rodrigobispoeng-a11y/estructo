@@ -61,6 +61,12 @@ class VerifFuro:
         return max(self.furo.largura, self.furo.altura) * CM
 
     @property
+    def grande(self) -> bool:
+        """Furo grande (procedimento França 9452, D-1067): o comprimento ao longo da viga passa de h/4. Só classifica,
+        para a memória: a verificação é a mesma."""
+        return self.furo.largura * CM > 0.25 * self.h + 1e-9
+
+    @property
     def b_lim(self) -> float:
         return min(B_CIRC if self.furo.circular else B_RET, self.h / 3.0)
 
@@ -225,6 +231,13 @@ class ArmaduraFuro:
     asw_suspensao: float              # cm², estribos de cada lado da abertura
     trecho_suspensao: float           # cm
     avisos: tuple[str, ...] = ()
+    # FR.6a (procedimento França 9452, D-1241): o banzo comporta estribo (altura interna h − 2c ≥ o mínimo); o que não
+    # comporta fica sem estribo e a cortante vai toda para o outro
+    estribo_sup: bool = True
+    estribo_inf: bool = True
+    # FR.6a: cm²/m só da cortante, sem a mínima de 17.4.1.1.1 (a dispensa do França compara Asw·a com 0,4 cm²)
+    asw_sup_calc: float = 0.0
+    asw_inf_calc: float = 0.0
 
     @property
     def as_long(self) -> float:
@@ -241,11 +254,21 @@ class ArmaduraFuro:
                 and self.v_inf <= self.vrd2_inf + 1e-9 and not self.avisos)
 
 
+def cabe_estribo(hb: float, c: float, h_min: float) -> bool:
+    """FR.6a (procedimento França 9452, D-1241): o banzo de altura `hb` comporta estribo quando a altura interna
+    hb − 2c chega a `h_min` (cm; 8 no França). `h_min` = 0 desliga a regra (todo banzo comporta)."""
+    return h_min <= 0.0 or hb - 2.0 * c >= h_min - 1e-9
+
+
 def dimensionar(nome: str, hs: float, hi: float, a: float, h: float, bw: float, c: float, fck: float, fyk: float,
                 fywk: float, md: float, vd: float, phi_t: float, phi_l: float,
-                crit: pm.Criterios = pm.PADRAO) -> ArmaduraFuro:
+                crit: pm.Criterios = pm.PADRAO, h_estribo_min: float = 0.0) -> ArmaduraFuro:
     """Armadura da região do furo (modelo de dois banzos, ver acima). Medidas em cm, md em kN·cm, vd em kN, fck,
-    fyk e fywk em MPa, φ em mm. Concreto pela classe (8.2.5 e 8.2.10.1, também acima de C50)."""
+    fyk e fywk em MPa, φ em mm. Concreto pela classe (8.2.5 e 8.2.10.1, também acima de C50).
+
+    FR.6a (procedimento França 9452, D-1241; D-1067 mantém os dois banzos): banzo cuja altura interna hb − 2c fica
+    abaixo de `h_estribo_min` (cm) não comporta estribo; a cortante vai toda para o outro banzo (e o que não comporta
+    fica só com o binário). Nenhum dos dois comporta: aviso para rever o furo (a seção não fecha)."""
     conc = fx.concreto(fck, crit)
     fcd = conc.fcd                                              # kN/cm²
     fyd = fyk / crit.gama_s / 10.0
@@ -254,12 +277,20 @@ def dimensionar(nome: str, hs: float, hi: float, a: float, h: float, bw: float, 
     n = abs(md) / z
     ks, ki = hs ** 3, hi ** 3
     v_sup, v_inf = abs(vd) * ks / (ks + ki), abs(vd) * ki / (ks + ki)
+    est_s, est_i = cabe_estribo(hs, c, h_estribo_min), cabe_estribo(hi, c, h_estribo_min)
+    if est_s and not est_i:                                     # FR.6a: a cortante toda no banzo que comporta estribo
+        v_sup, v_inf = abs(vd), 0.0
+    elif est_i and not est_s:
+        v_sup, v_inf = 0.0, abs(vd)
     mb_sup, mb_inf = v_sup * a / 2.0, v_inf * a / 2.0
     embaixo = md >= 0
     ht, mbt = (hi, mb_inf) if embaixo else (hs, mb_sup)
     hc, mbc = (hs, mb_sup) if embaixo else (hi, mb_inf)
     rec = c + phi_t / 10.0 + phi_l / 20.0                       # cm, da face ao eixo das barras
     avisos = []
+    if not (est_s or est_i):
+        avisos.append(f"Furo {nome}: nenhum banzo comporta estribo (altura interna < {_n(h_estribo_min)} cm nos dois, "
+                      "procedimento França 9452); reveja o furo.")
     zt = ht - 2.0 * rec
     if zt <= 1.0:
         avisos.append(f"Furo {nome}: o banzo tracionado ({_n(ht)} cm) não comporta duas camadas de barras com os "
@@ -278,19 +309,23 @@ def dimensionar(nome: str, hs: float, hi: float, a: float, h: float, bw: float, 
     f_ctd = ct.fctd(conc, crit)                                 # 8.2.5, kN/cm²
     rho_bw = ct.taxa_minima(conc, fywk) * bw                    # 17.4.1.1.1, cm²/cm
 
-    def banzo(hb: float, v: float, comprimido: bool) -> tuple[float, float]:
+    def banzo(hb: float, v: float, comprimido: bool, com_estribo: bool) -> tuple[float, float, float]:
         d = max(hb - rec, 1.0)
         vrd2 = 0.27 * av2 * fcd * bw * d
+        if not com_estribo:                                     # FR.6a: sem estribo (e sem cortante no modelo)
+            return 0.0, vrd2, 0.0
         vc = 0.6 * f_ctd * bw * d if comprimido else 0.0
-        return max((v - vc) / (0.9 * d * fyw), rho_bw) * 100.0, vrd2
+        calc = max((v - vc) / (0.9 * d * fyw), 0.0)
+        return max(calc, rho_bw) * 100.0, vrd2, calc * 100.0
 
-    asw_s, vrd2_s = banzo(hs, v_sup, embaixo)
-    asw_i, vrd2_i = banzo(hi, v_inf, not embaixo)
+    asw_s, vrd2_s, calc_s = banzo(hs, v_sup, embaixo, est_s)
+    asw_i, vrd2_i, calc_i = banzo(hi, v_inf, not embaixo, est_i)
     for lado, v, vr in (("de cima", v_sup, vrd2_s), ("de baixo", v_inf, vrd2_i)):
         if v > vr + 1e-9:
             avisos.append(f"Furo {nome}: a cortante do banzo {lado} ({_n(v)} kN) passa de VRd2 ({_n(vr)} kN).")
     return ArmaduraFuro(a, hs, hi, z, md, abs(vd), n, v_sup, v_inf, mb_sup, mb_inf, as_t, sigma_c, sigma_lim,
-                        asw_s, asw_i, vrd2_s, vrd2_i, abs(vd) / fyw, max(min(hs, hi), 10.0), tuple(avisos))
+                        asw_s, asw_i, vrd2_s, vrd2_i, abs(vd) / fyw, max(min(hs, hi), 10.0), tuple(avisos),
+                        est_s, est_i, calc_s, calc_i)
 
 
 def esforcos_no_furo(res, f: FuroNaViga) -> tuple[float, float]:
@@ -316,7 +351,7 @@ def armar(res, verif: tuple[VerifFuro, ...]) -> tuple[VerifFuro, ...]:
             hs, hi = v.furo.topo * CM, (ent.h - v.furo.topo - v.furo.altura) * CM
             arm = dimensionar(v.furo.nome, hs, hi, v.furo.largura * CM, ent.h * CM, ent.b * CM,
                               pv.cobrimento * CM, pv.fck, pv.fyk, pv.fywk, md * CM, vd, pv.phi_estribo, pv.phi_long,
-                              pv.crit)
+                              pv.crit, getattr(pv, "furo_estribo_banzo_min", 0.0) * CM)
             v = replace(v, armadura=arm)
         saida.append(v)
     return tuple(saida)
@@ -328,7 +363,8 @@ def relatorio(v: VerifFuro) -> tuple[bool, list[str]]:
     solicitantes do trecho do furo."""
     f = v.furo
     forma = f"Ø{_n(f.largura * CM)}" if f.circular else f"{_n(f.largura * CM)} × {_n(f.altura * CM)}"
-    linhas = [f"Furo {f.nome} ({forma} cm) em s = {_n(f.s, 2)} m, h = {_n(v.h, 0)} cm, zona {v.zona}"]
+    linhas = [f"Furo {f.nome} ({forma} cm) em s = {_n(f.s, 2)} m, h = {_n(v.h, 0)} cm, zona {v.zona}, furo "
+              f"{'grande' if v.grande else 'pequeno'} (comprimento {'>' if v.grande else '≤'} h/4)"]
     linhas += [f"{'✓' if ok else '✗'} {c}: {val}" for c, val, ok in v.condicoes()]
     if v.zona == COMPRIMIDA:
         linhas.append("Atenção: furo na zona comprimida da seção; prefira a zona tracionada.")
@@ -355,6 +391,8 @@ def relatorio(v: VerifFuro) -> tuple[bool, list[str]]:
         f"{_n(a.vrd2_inf)} kN",
         f"Armadura do banzo tracionado: As = {_n(a.as_tracionado, 2)} cm²; estribos: {_n(a.asw_sup, 2)} cm²/m em "
         f"cima e {_n(a.asw_inf, 2)} cm²/m embaixo; suspensão {_n(a.asw_suspensao, 2)} cm² de cada lado",
+        *([f"Banzo de {'cima' if not a.estribo_sup else 'baixo'} sem altura para estribo: a cortante vai toda para o "
+           "outro banzo (procedimento França 9452)"] if a.estribo_sup != a.estribo_inf else []),
         *a.avisos,
         "Seção remanescente: ATENDE aos esforços solicitantes." if a.ok else
         "Seção remanescente: NÃO ATENDE aos esforços solicitantes; mova ou reduza o furo."]

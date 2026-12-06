@@ -96,7 +96,14 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         if area_de_veiculos(edificio, pavimento) else 0.0,
         positivo_espacamento=(float(_crit(projeto, edificio, "lajes_conferencia_positivo_s_min", pavimento.id)),
                               float(_crit(projeto, edificio, "lajes_conferencia_positivo_s_max", pavimento.id)))
-        if bool(_crit(projeto, edificio, "lajes_positivo_espacamento_franca", pavimento.id)) else ())
+        if bool(_crit(projeto, edificio, "lajes_positivo_espacamento_franca", pavimento.id)) else (),
+        malha_dupla=float(_crit(projeto, edificio, "lajes_conferencia_casa_maquinas_as", pavimento.id))
+        if pavimento.tipo == CASA_DE_MAQUINAS
+        and bool(_crit(projeto, edificio, "lajes_casa_maquinas_malha_dupla", pavimento.id)) else 0.0)
+
+
+# FR.5c1 (procedimento França 9501, D-1240): o pavimento da malha dupla (o mesmo tipo da conferência FR-LAJ-09)
+CASA_DE_MAQUINAS = "Casa de Máquinas"
 
 
 def area_de_veiculos(edificio, pavimento) -> bool:
@@ -245,10 +252,16 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
            bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
-    if bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id)):
+    apoiados = bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id))
+    volvente = bool(_crit(projeto, edificio, "lajes_volvente_cortina", pav.id))
+    if apoiados or volvente:
         _cantos(res, par, float(_crit(projeto, edificio, "lajes_canto_fracao_as", pav.id)),
                 float(_crit(projeto, edificio, "lajes_canto_extensao", pav.id)),
-                _bitolas(projeto, edificio, "lajes_bitolas", pav.id), dobra_viga, dobra_vao, submultiplo, minimo)
+                _bitolas(projeto, edificio, "lajes_bitolas", pav.id), dobra_viga, dobra_vao, submultiplo, minimo,
+                apoiados=apoiados,
+                volvente=(edificio, pav, float(_crit(projeto, edificio, "lajes_volvente_cortina_fracao_as", pav.id)),
+                          float(_crit(projeto, edificio, "lajes_volvente_cortina_extensao", pav.id)))
+                if volvente else None)
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
@@ -561,15 +574,23 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
 
 
 def _cantos(res, par, fracao: float, extensao: float, bitolas, dobra_viga: int, dobra_vao: bool,
-            submultiplo: bool, minimo: int) -> None:
-    """L.7c5 (D-1140): armadura de canto nas lajes maciças apoiadas em vigas (não na lisa, que apoia nos pilares)."""
+            submultiplo: bool, minimo: int, apoiados: bool = True, volvente=None) -> None:
+    """L.7c5 (D-1140): armadura de canto nas lajes maciças apoiadas em vigas (não na lisa, que apoia nos pilares).
+    FR.5c2 (D-1240): com `volvente` = (edifício, pavimento, fração, extensão), também nos cantos junto a cortina,
+    muro ou pilar-parede (`lajes.volvente`), com o As do maior positivo em ℓx/3."""
     from estructo.lajes import cantos as ct
+    from estructo.lajes import volvente as vo
     for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
         if (lp.armacao is None or lp.painel is None or lp.trelicada is not None or lp.nervurada is not None
                 or lp.faixas_pilar):
             continue
+        rigidos, fr, ext = {}, 1.0, 1 / 3
+        if volvente is not None:
+            ed, pav, fr, ext = volvente
+            rigidos = vo.cantos_rigidos(ed, pav, lp.painel, ext)
         avisos = ct.armar(lp, par.fck, par.fyk, fracao, extensao, bitolas, dobra_viga, dobra_vao, submultiplo,
-                          minimo, par.cobrimento)
+                          minimo, par.cobrimento, apoiados=apoiados, rigidos=rigidos, fracao_rigido=fr,
+                          extensao_rigido=ext)
         lp.armacao.avisos += avisos
         lp.avisos += avisos
 

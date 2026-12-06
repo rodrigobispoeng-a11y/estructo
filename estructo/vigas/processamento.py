@@ -94,14 +94,18 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     c = float(viga.cobrimento) if viga.cobrimento is not None else cobrimento_do_pilar(edificio, _SemCobrimento())
     par = dm.ParametrosViga(fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=c)
-    if (getattr(viga, "acao_local", "Nenhuma") or "Nenhuma") == "Nenhuma":
-        return par
+    com_acao = (getattr(viga, "acao_local", "Nenhuma") or "Nenhuma") != "Nenhuma"
     from dataclasses import replace
     from estructo import criterios as cr
     from estructo.vigas import acao_local as al
     crit = getattr(projeto, "criterios", ()) or ()
-    return replace(par, acao_local=al.parametros(                                        # FR.3a (D-1163)
-        lambda k: cr.valor_efetivo(k, crit, edificio.norma, edificio=edificio.id, elemento=viga.id).valor))
+
+    def valor(k):
+        return cr.valor_efetivo(k, crit, edificio.norma, edificio=edificio.id, elemento=viga.id).valor
+    par = replace(par, furo_estribo_banzo_min=float(valor("vigas_furo_estribo_banzo_min")))  # FR.6a (D-1241)
+    if com_acao:
+        par = replace(par, acao_local=al.parametros(valor))                             # FR.3a (D-1163)
+    return par
 
 
 def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
@@ -124,7 +128,13 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
                                 bitolas_flexao=(tuple(float(b) for b in v("vigas_bitolas_flexao"))
                                                 if str(v("vigas_bitola_flexao_modo")).startswith("Menor") else ()),
                                 max_barras_flexao=int(round(float(v("vigas_flexao_max_barras")))),
-                                folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")))
+                                folga_bitola_flexao=float(v("vigas_flexao_folga_menos_barras")),
+                                # FR.6 (procedimento França 9452, D-1241): regras do reforço de furos
+                                estribo_banzo_furo_min=float(v("vigas_furo_estribo_banzo_min")) * 100.0,
+                                estribos_banzo_pela_largura=str(v("vigas_furo_estribos_banzo_modo")).startswith("Pela"),
+                                dispensa_asw_banzo_furo=float(v("vigas_furo_dispensa_asw_banzo")),
+                                suspensao_quatro_ramos_bw=float(v("vigas_furo_suspensao_quatro_ramos_bw")) * 100.0,
+                                ancoragem_furo_50phi=bool(v("vigas_furo_ancoragem_50phi")))
 
 
 class _SemCobrimento:
@@ -555,7 +565,8 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     """O cálculo de `_flechas` com os dados soltos (serve ao processo de trabalho do processamento global)."""
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
-    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    qp = hp.qp_de_flecha(combinacoes)
     if qp is None:
         raise ValueError("sem combinação quase permanente")
     arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
@@ -619,7 +630,8 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
     from estructo import criterios as cr
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
-    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    qp = hp.qp_de_flecha(combinacoes)
     if qp is None:
         return {v[0]: ValueError("sem combinação quase permanente") for v in vigas}
     arm = dict(armaduras_extra or {})

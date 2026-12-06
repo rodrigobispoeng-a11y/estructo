@@ -121,7 +121,11 @@ def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool,
     return els.rigidez_equivalente(ecs, sec_cm.inercia, i2, mr, ma) / (ecs * sec_cm.inercia), aviso
 
 
-def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash_: bool = True) -> ct.AnalysisSnapshot:
+def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash_: bool = True,
+                        protensao: bool = True) -> ct.AnalysisSnapshot:
+    """O snapshot com um caso só, a combinação `c` (cargas ponderadas). LP.4c: com `protensao`, também as cargas nodais
+    (forças de alívio) e os engastamentos (hiperestático) dos casos da combinação; antes ficavam de fora e a flecha da
+    laje protendida saía sem o cabo. A modal passa False (massa só das cargas)."""
     fatores = dict(c.parcelas)
     conjuntos = {k.conjunto_id for k in snap.casos if k.id in fatores}
     if len(conjuntos) != 1:
@@ -132,7 +136,18 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash
                          momento=tuple(fatores[x.caso] * v for v in x.momento))
                  for x in snap.cargas_concentradas if x.caso in fatores)
     caso = ct.CasoAnalise(c.nome, conjuntos.pop(), f"S.4c: {cm.explicar(c)}")
-    s = replace(snap, casos=(caso,), cargas=cargas, cargas_concentradas=conc)
+    extra = {}
+    if protensao:
+        extra["cargas_nodais"] = tuple(replace(x, id=f"{x.id}@{c.nome}", caso=c.nome,
+                                               forca=tuple(fatores[x.caso] * v for v in x.forca),
+                                               momento=tuple(fatores[x.caso] * v for v in x.momento))
+                                       for x in snap.cargas_nodais if x.caso in fatores)
+        extra["engastamentos"] = tuple(replace(x, id=f"{x.id}@{c.nome}", caso=c.nome,
+                                               momento=tuple(fatores[x.caso] * v for v in x.momento),
+                                               momento_j=None if x.momento_j is None else
+                                               tuple(fatores[x.caso] * v for v in x.momento_j))
+                                       for x in snap.engastamentos if x.caso in fatores)
+    s = replace(snap, casos=(caso,), cargas=cargas, cargas_concentradas=conc, **extra)
     return ct.com_hash(s) if hash_ else replace(s, hash="")
 
 

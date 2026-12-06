@@ -1,9 +1,9 @@
-"""PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): bordos livres de laje vão como contorno auxiliar do TQS; bordo livre com o
-meio dentro de um pilar (chanfro) deixa a laje no Estructo; a laje que não nasce apaga os contornos dela.
+"""PB.8 (rodadas 7 e 8 da OBRA-1, D-1178): bordos livres de laje vão como contorno auxiliar do TQS; bordo dentro de
+pilar fecha pelo pilar, sem contorno; a laje que não nasce apaga os contornos dela e as cargas dentro dela não vão.
 
 Geometria à mão (cm): laje 0..400 × 0..300; vigas b = 20 em y = 0 (eixo) e x = 0 (eixo); os bordos x = 400 e y = 300
-ficam livres (balanço). Segunda laje com o canto chanfrado (380; 300) → (400; 280), meio (390; 290) dentro do pilar
-40 × 40 centrado em (390; 290)."""
+ficam livres (balanço). Segunda laje com o canto chanfrado (380; 300) → (400; 280), inteiro dentro do pilar 40 × 40
+centrado em (390; 290)."""
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,12 +38,14 @@ def test_bordo_na_face_da_viga_e_junto_ao_pilar_e_apoiado():
     assert p["lajes"][0]["bordos_livres"] == [[[400, 300], [0, 300]]]
 
 
-def test_chanfro_dentro_do_pilar_deixa_a_laje_no_estructo():
+def test_chanfro_dentro_do_pilar_fecha_pelo_pilar_sem_contorno():
+    """Rodada 8: o contorno dentro do pilar derruba o FXEXTME, e deixar a laje fora pegava lajes boas (L103, L111):
+    o bordo inteiro dentro do pilar é apoiado; só o bordo de fato livre leva contorno."""
     p = _planta([[0, 0], [400, 0], [400, 280], [380, 300], [0, 300]])
     pil = [{"lances": [{"planta": "Tipo", "secao": "R", "b": 40.0, "h": 40.0, "angulo": 0.0, "centro": [390, 290]}]}]
     ida._bordos_livres([p], pil, avisos := [])
-    assert p["lajes"] == [] and p["aberturas"] == []
-    assert len(avisos) == 1 and "L1: bordo livre" in avisos[0] and "fica no Estructo" in avisos[0]
+    assert p["lajes"][0]["bordos_livres"] == [[[400, 0], [400, 280]], [[380, 300], [0, 300]]]
+    assert not avisos
 
 
 class _F:
@@ -73,5 +75,17 @@ def test_plano_poe_contornos_e_intersecoes_antes_das_lajes():
     from tests.test_tqs_ida import edificio_exemplo
     ops, _ = mt.plano(ida.pacote(edificio_exemplo()))
     tipos = [op[0] for op in ops if op[1] == "Tipo"]
-    i_lj = tipos.index("laje")
-    assert "contorno_livre" in tipos[:i_lj] and tipos[i_lj - 1] == "intersecoes"
+    i_lj = tipos.index("laje_contorno")
+    assert "contorno_livre" in tipos[:i_lj] and tipos[i_lj - 1] == "intersecoes" and tipos[i_lj + 1] == "laje"
+
+
+def test_cargas_dentro_da_laje_que_nao_nasceu_ficam_fora():
+    """Rodada 8: cargas da L201 sem laje embaixo derrubaram o FXEXTME da cobertura."""
+    m = mt.Montador(None, SimpleNamespace(), log=lambda s: None)
+    m._contorno_laje[("Tipo", "L1")] = [(0, 0), (400, 0), (400, 300), (0, 300)]
+    m._lajes_falhas.add(("Tipo", "L1"))
+    assert m._em_laje_falha(("carga_concentrada", "Tipo", (100, 100), 1.0, 0.0, ()))
+    assert m._em_laje_falha(("carga_linear", "Tipo", (100, 100), (300, 100), 1.0, 0.0, ()))
+    assert m._em_laje_falha(("carga_area", "Tipo", ((10, 10), (50, 10), (50, 50), (10, 50)), 1.0, 0.0, (), "A"))
+    assert not m._em_laje_falha(("carga_concentrada", "Tipo", (500, 100), 1.0, 0.0, ()))
+    assert not m._em_laje_falha(("carga_concentrada", "Cobertura", (100, 100), 1.0, 0.0, ()))

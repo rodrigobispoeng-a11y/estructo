@@ -29,7 +29,8 @@ def _clicar(qtbot, area, x, y, botao=Qt.MouseButton.LeftButton):
 def test_abas_do_eaglpro_e_modo_planta(editor):
     assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Perfil", "Cabos"]
     assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Planta"
-    assert editor.botoes["criar_rpu"].isEnabled() and not editor.botoes["gerar_cabos"].isEnabled()
+    assert editor.botoes["criar_rpu"].isEnabled() and editor.botoes["gerar_cabos"].isEnabled()   # LP.5
+    assert not editor.botoes["inserir_cabo"].isEnabled()                                      # LP.5b
 
 
 def test_criar_rpu_pelos_pontos_com_os_dados_da_proxima_e_desfazer(editor, qtbot):
@@ -660,7 +661,7 @@ def test_ato_hiper_e_alivio_na_planta_e_na_elevacao(editor):
     assert pc == pytest.approx(float(c["gama_p_ato"]) * el.forca_no_ato(v.ev, r1, v.criterios), rel=1e-9)
     assert any(l.startswith("Mcab0 = P0") for l in v.linhas_do_painel())
     assert editor.modo_diagrama("tensoes")
-    assert v.limites() == pytest.approx((0.7 * float(c["fckj"]), 1.2 * el.fctk_inf(float(c["fckj"]))))
+    assert v.limites() == pytest.approx((0.7 * float(c["fckj"]), 1.2 * el.fctm(float(c["fckj"]))))
     sup, inf = v.tensoes()
     s, m = v.env.s, v.momentos_de_projeto()
     assert (sup[2], inf[2]) == pytest.approx(v.ev.tensoes(s[2], m[2], pc))
@@ -674,3 +675,130 @@ def test_ato_hiper_e_alivio_na_planta_e_na_elevacao(editor):
     assert v.isostatico() and v.rotulo_curva_do_cabo() == "M1"
     assert v.curva_do_cabo()[5] == pytest.approx(v.ev.p_por_metro * v.ev.excentricidade(v.env.s[5]))
     v.grab()
+
+
+# --- LP.5: cabos em planta (aba Cabos) --------------------------------------------------------------------------------
+def test_gerar_todos_os_cabos_desenho_dica_e_desfazer(editor, qtbot, monkeypatch):
+    """«Gerar todos»: os cabos de cada RPU nascem no pavimento com o número da RPU, o número de cabos da elevação e a
+    ancoragem dela; aparecem em planta com a ancoragem e a dica; regerar pergunta; um Ctrl+Z volta tudo."""
+    from estructo.lajes import detalhar_rpus as dt
+    from PySide6.QtWidgets import QMessageBox
+    r = _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    pav = editor.pavimento
+    _env, ev, _c = dt.elevacao_completa(editor.grelha(), editor.edificio, pav, r, editor.criterios_protensao(),
+                                        especiais=False)
+    assert len(pav.cabos_laje) == ev.n_adotado
+    assert {c.numero for c in pav.cabos_laje} == {pl.numero_da_rpu(r)} and all(c.rpu_id == r.id for c in pav.cabos_laje)
+    assert editor.botoes["ver_cabos"].isChecked() and editor.area.cabos_visiveis() == pav.cabos_laje
+    itens = editor.area.__dict__["_sobreposicoes"]["cabos"]
+    assert len(itens) >= 2 * len(pav.cabos_laje)                     # linha e pelo menos uma ancoragem por cabo
+    dica = editor.area.dica_do_cabo(pav.cabos_laje[0])
+    assert dica.startswith(f"Cabo {pl.numero_da_rpu(r)} (1) Horiz Compr") and "Ancor AP" in dica
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    assert not editor.gerar_cabos()                                  # «Você quer regerar todos os cabos?» → Não
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    antigos = [c.id for c in pav.cabos_laje]
+    assert editor.gerar_cabos()
+    assert len(pav.cabos_laje) == len(antigos) and not set(antigos) & {c.id for c in pav.cabos_laje}
+    editor.desfazer()
+    assert [c.id for c in pav.cabos_laje] == antigos
+    editor.alternar_cabos()
+    assert not editor.botoes["ver_cabos"].isChecked() and editor.area.cabos_visiveis() == []
+    editor.alternar_cabos()
+    editor.area.grab()
+
+
+def test_inverter_e_inserir_ancoragem_pela_selecao_por_linha(editor, qtbot):
+    """Inverter ancoragens com «L» (dois cliques numa linha que corta os cabos) e Enter; Inserir passiva pelo clique
+    perto da ponta ativa; Ctrl+Z desfaz cada comando."""
+    r = _rpu_no_meio(editor)
+    editor.gerar_cabos(confirmar=False)
+    pav = editor.pavimento
+    assert all((c.ancoragem_inicio, c.ancoragem_fim) == ("Ativa", "Passiva") for c in pav.cabos_laje)
+    meio = pl._ponto_medio(r.pontos)
+    editor.comando_cabos("inverter")
+    assert editor.area.modo == "cabos"
+    qtbot.keyClick(editor.area, Qt.Key.Key_L)
+    _clicar(qtbot, editor.area, meio[0], meio[1] - r.largura)
+    _clicar(qtbot, editor.area, meio[0], meio[1] + r.largura)
+    assert len(editor.area.escolha_cabos) == len(pav.cabos_laje)
+    qtbot.keyClick(editor.area, Qt.Key.Key_Return)
+    assert all((c.ancoragem_inicio, c.ancoragem_fim) == ("Passiva", "Ativa") for c in pav.cabos_laje)
+    assert all(c.alongamento_fim > 0 and c.alongamento_inicio == 0 for c in pav.cabos_laje)
+    editor.desfazer()
+    assert all(c.ancoragem_inicio == "Ativa" for c in pav.cabos_laje)
+    c0 = pav.cabos_laje[0]
+    editor.aplicar_aos_cabos("passiva", [(c0, c0.pontos[0])])
+    assert (c0.ancoragem_inicio, c0.ancoragem_fim) == ("Passiva", "Passiva")
+    editor.aplicar_aos_cabos("ativa", [(c0, c0.pontos[-1])])
+    assert c0.ancoragem_fim == "Ativa"
+
+
+def test_alterar_dados_dos_cabos_e_parametros(editor, monkeypatch):
+    """«Dados de Cabos» (captura 31 do EAGLPRO) altera os cabos escolhidos; os Parâmetros de cabos mostram as duas
+    direções; apagar a RPU leva os cabos junto."""
+    from PySide6.QtWidgets import QDialog
+    r = _rpu_no_meio(editor)
+    editor.gerar_cabos(confirmar=False)
+    pav = editor.pavimento
+    cabos = pav.cabos_laje[:2]
+    d = editor.dialogo_dados_cabos(cabos)
+    assert d.cordoalhas.value() == cabos[0].cordoalhas
+    d.cordoalhas.setValue(4)
+    d.al_fim.setValue(15.0)
+    v = d.valores()
+    assert v["cordoalhas"] == 4 and v["alongamento_fim"] == 150.0
+    assert v["forca_p0"] == pytest.approx(cabos[0].forca_p0, rel=1e-3)
+    monkeypatch.setattr(editor, "dialogo_dados_cabos", lambda cs: d)
+    monkeypatch.setattr(d, "exec", lambda: QDialog.DialogCode.Accepted)
+    assert editor.aplicar_aos_cabos("alterar", [(c, c.pontos[0]) for c in cabos])
+    assert [c.cordoalhas for c in pav.cabos_laje[:3]] == [4, 4, r.cordoalhas_por_cabo]
+    assert any("Gerar todos" in m for _g, _i, m in pl.consistencia(pav))     # cabo diferente da RPU: aviso
+    b = _rpu_no_meio(editor, "Secundária")
+    p = editor.parametros_de_cabos()
+    p.duas.setChecked(True)
+    p.accept()
+    assert editor.area.parametros_cabos["duas_direcoes"] and len(editor.area.cabos_visiveis()) == len(pav.cabos_laje)
+    editor.area.selecionada = r
+    editor.apagar()
+    assert pav.cabos_laje == [] and b in pav.rpus
+
+
+def test_cabos_seguem_a_seta_da_rpu_no_editor(editor):
+    """Regra do Eng. Rodrigo (06/12/2026): a seta da RPU marca a ponta ativa e os cabos a seguem; trocar a ancoragem
+    da RPU (aqui para «Duplamente ativa») leva os cabos junto (salvo o invertido), num comando só, e com os alongamentos da elevação."""
+    r = _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    pav = editor.pavimento
+    assert all((c.ancoragem_inicio, c.ancoragem_fim) == ("Ativa", "Passiva") for c in pav.cabos_laje)
+    seta = editor.area._simbolo_ancoragem((0.0, 0.0), (1.0, 0.0), 2.0, 20.0, True)
+    assert len(seta) == 4                                            # a seta (triângulo) fica na ponta ativa
+    assert editor.aplicar_aos_cabos("inverter", [(pav.cabos_laje[0], pav.cabos_laje[0].pontos[0])])
+    invertido = pav.cabos_laje[0].id
+    assert editor.alterar_rpu(r, {"ancoragem": "Duplamente ativa"})
+    for c in pav.cabos_laje:
+        esperado = ("Passiva", "Ativa") if c.id == invertido else ("Ativa", "Ativa")
+        assert (c.ancoragem_inicio, c.ancoragem_fim) == esperado
+    outro = next(c for c in pav.cabos_laje if c.id != invertido)
+    assert outro.alongamento_inicio > 0.0 and outro.alongamento_fim > 0.0
+    editor.desfazer()
+    assert next(x for x in pav.rpus if x.id == r.id).ancoragem == "Ativa à esquerda"
+    assert all((c.ancoragem_inicio, c.ancoragem_fim) == ("Passiva", "Ativa") if c.id == invertido
+               else ("Ativa", "Passiva") for c in pav.cabos_laje)
+
+
+
+def test_numero_do_cabo_no_meio_do_feixe(editor, monkeypatch):
+    """Regra do Eng. Rodrigo (06/12/2026): a nomenclatura do feixe (número da RPU) fica no meio do cabo."""
+    r = _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    pegos = {}
+    monkeypatch.setattr(editor.area, "mostrar_sobreposicao", lambda nome, sobre: pegos.__setitem__(nome, sobre))
+    editor.area._escala = 400.0                                    # px/m: o número cabe entre os cabos
+    editor.area.desenhar_cabos()
+    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == str(pl.numero_da_rpu(r))]
+    assert len(numeros) == len(editor.pavimento.cabos_laje)
+    for (p, _t), c in zip(numeros, sorted(editor.pavimento.cabos_laje, key=lambda c: c.indice)):
+        meio = pl._ponto_medio(c.pontos)
+        assert p[0] == pytest.approx(meio[0]) and abs(p[1] - meio[1]) < 0.05

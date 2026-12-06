@@ -245,9 +245,10 @@ def _aparar(linha, s0: float, s1: float):
 
 
 # LP.5b: ancoragem intermediária em planta, como o ícone do EAGLPRO («Inserir intermediária»: o cabo passa por dentro de
-# um retângulo): a caixa da emenda com 30 cm ao longo do cabo e a placa no meio, 4 cm além das cordoalhas de fora
-# (HIPÓTESE D-1233, as medidas da placa da ativa da D-1232)
-COMPRIMENTO_INTERMEDIARIA = 0.30    # m
+# um retângulo): a caixa da emenda com 15 cm ao longo do cabo e a placa no meio, 2 cm além das cordoalhas de fora
+# (HIPÓTESE D-1233; Eng. Rodrigo, 06/12/2026: «diminua o tamanho do símbolo», era 30 cm e 4 cm)
+COMPRIMENTO_INTERMEDIARIA = 0.15    # m
+FOLGA_INTERMEDIARIA = 0.02          # m, da cordoalha de fora à caixa
 
 
 def linhas_das_intermediarias(cabo) -> list[list[tuple[float, float]]]:
@@ -260,7 +261,7 @@ def linhas_das_intermediarias(cabo) -> list[list[tuple[float, float]]]:
     nc = max(1, int(cabo.cordoalhas))
     if nc > MAX_CORDOALHAS_ABERTAS:
         nc = 1
-    meia = (nc - 1) / 2.0 * SEPARACAO_CORDOALHAS + MEIA_BASE_CONE
+    meia = (nc - 1) / 2.0 * SEPARACAO_CORDOALHAS + FOLGA_INTERMEDIARIA
     saida = []
     for s in cabo.intermediarias:
         a = ec.ponto_em(pts, s - COMPRIMENTO_INTERMEDIARIA / 2.0)
@@ -272,6 +273,6 @@ def linhas_das_intermediarias(cabo) -> list[list[tuple[float, float]]]:
         saida.append([(a[0] + meia * vx, a[1] + meia * vy), (b[0] + meia * vx, b[1] + meia * vy),
                       (b[0] - meia * vx, b[1] - meia * vy), (a[0] - meia * vx, a[1] - meia * vy),
                       (a[0] + meia * vx, a[1] + meia * vy)])
-        p = meia + MEIA_BASE_CONE
+        p = meia + FOLGA_INTERMEDIARIA
         saida.append([(m[0] + p * vx, m[1] + p * vy), (m[0] - p * vx, m[1] - p * vy)])
     return saida

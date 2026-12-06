@@ -209,6 +209,38 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 0.01, 0.0, 1.0, "comprimento",
                       "D-1167 (o mesmo 1 cm da separação do negativo da laje, D-1166)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    # FR.6 (procedimento França 9452 sobre os dois banzos da V.6c4b, D-1067 e D-1241): regras do reforço de furos
+    DefinicaoCriterio("vigas_furo_estribo_banzo_min",
+                      "Vigas: furo: altura interna mínima do estribo do banzo (menor que isso, o banzo fica sem estribo "
+                      "e a cortante vai para o outro; 0 desliga)",
+                      "Vigas: dimensionamento", 0.08, 0.0, 0.30, "comprimento",
+                      "procedimento França 9452: só cabe estribo com h do banzo ≥ 8 cm + 2c (D-1241)",
+                      ("escritório", "edifício"), ("dimensionamento de vigas", "detalhamento de armaduras")),
+    DefinicaoCriterio("vigas_furo_estribos_banzo_modo", "Vigas: furo: quantidade de estribos de cada banzo",
+                      "Vigas: detalhamento", "Espaçamento máximo", 0.0, 0.0, "adimensional",
+                      "Espaçamento máximo: n = ⌊a/s⌋ + 1 com s ≤ 15 cm e o Asw do banzo (exemplo V5 do escritório, "
+                      "D-416). Pela largura do furo: mínimo pela largura a + 2c (> 26 cm: 1; > 40: 2; > 60: 3; > 80: "
+                      "4; > 100: 5) e o Asw calculado, dispensado abaixo do Asw mínimo (procedimento França 9452, "
+                      "D-1241)", ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
+                      opcoes=("Espaçamento máximo", "Pela largura do furo")),
+    DefinicaoCriterio("vigas_furo_dispensa_asw_banzo",
+                      "Vigas: furo: Asw calculado de um banzo (cm², no comprimento do furo) abaixo do qual o banzo "
+                      "dispensa estribo calculado (só no modo «Pela largura do furo»)",
+                      "Vigas: detalhamento", 0.4, 0.0, 5.0, "adimensional",
+                      "procedimento França 9452: 0,4 cm² ≈ um estribo ø5 de 2 ramos (D-1241)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
+    DefinicaoCriterio("vigas_furo_suspensao_quatro_ramos_bw",
+                      "Vigas: furo: largura da viga acima da qual os estribos de suspensão têm 4 ramos (0 desliga)",
+                      "Vigas: detalhamento", 0.35, 0.0, 2.0, "comprimento",
+                      "procedimento França 9452 (bw > 35 cm: 4 ramos); NBR 6118:2023 18.3.3.2 (ramos a no máximo "
+                      "0,6·d ≤ 35 cm com cortante alta) (D-1241)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
+    DefinicaoCriterio("vigas_furo_ancoragem_50phi",
+                      "Vigas: furo: barras acima e abaixo do furo passam no mínimo 50φ (múltiplo de 5 cm, ≥ 40 cm) além "
+                      "das bordas (desligado: ℓb,nec da 9.4.2.5)",
+                      "Vigas: detalhamento", False, 0.0, 0.0, "adimensional",
+                      "procedimento França 9452; nunca menos que o ℓb,nec da NBR 6118:2023 9.4.2.5 (D-1241)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="sim/não"),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -233,4 +265,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_desnivel_laje_estribo": ("Vigas",),
     "vigas_desnivel_laje_minimo": ("Vigas",),
     "vigas_desnivel_laje_minima": ("Vigas",),
+    **{f"vigas_furo_{k}": ("Vigas",) for k in ("estribo_banzo_min", "estribos_banzo_modo", "dispensa_asw_banzo",
+                                               "suspensao_quatro_ramos_bw", "ancoragem_50phi")},
 }

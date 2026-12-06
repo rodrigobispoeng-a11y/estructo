@@ -949,8 +949,9 @@ ABAS = (
                           ("inserir_cabo", "Inserir cabo", ""))),
                ("Editar", (("alterar_cabos", "Alterar dados", ""),)),
                ("Alinhamento", (("inserir_ponto_cabo", "Inserir ponto", ""),
-                                ("remover_ponto_cabo", "Remover ponto", ""),
-                                ("desviar_cabos", "Desviar em furos e pilares", ""))),
+                                ("remover_ponto_cabo", "Remover ponto", ""))),
+               # «Desviar em furos e pilares» saiu da faixa (Eng. Rodrigo, 06/12/2026, cartão): o desvio se faz pelos
+               # grips do cabo, presos a 1/12; o comando `desviar_cabos` fica para uso por código
                ("Ancoragem", (("inserir_ativa", "Inserir ativa", ""), ("inserir_passiva", "Inserir passiva", ""),
                               ("inserir_intermediaria", "Inserir intermediária", ""),
                               ("remover_intermediaria", "Remover intermediária", ""),

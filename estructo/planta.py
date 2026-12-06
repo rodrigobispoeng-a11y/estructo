@@ -367,21 +367,23 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     return [replace(f, arestas=arestas[f.elemento_id] + degraus.get(f.elemento_id, ())) for f in saida]
 
 
-def _trecho_mais_perto(trechos, q: Ponto) -> int:
-    def dist(t):
-        (a, b) = t[0], t[1]
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        L2 = dx * dx + dy * dy or 1.0
-        u = max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2))
-        return math.hypot(q[0] - a[0] - u * dx, q[1] - a[1] - u * dy)
-    return min(range(len(trechos)), key=lambda k: dist(trechos[k]))
+def _distancia_ao_trecho(t, q: Ponto) -> float:
+    (a, b) = t[0], t[1]
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L2 = dx * dx + dy * dy or 1.0
+    u = max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2))
+    return math.hypot(q[0] - a[0] - u * dx, q[1] - a[1] - u * dy)
 
 
 def _fundo_no_ponto(alt, trechos):
     """T.10f (Yara 02-COBERTURA, V109 14/30 no trecho que nasce na V149 14/50 e 14/50 no resto): o fundo da viga no
     ponto é o do trecho mais perto dele, não o menor da viga; a face da V149 que atravessa a V109 fica visível."""
     def fundo(q: Ponto) -> float:
-        return alt[_trecho_mais_perto(trechos, q)][0]
+        d = [_distancia_ao_trecho(t, q) for t in trechos]
+        perto = min(d)
+        # no nó entre dois trechos (a ponta da viga que chega ali), o mais fundo deles: a V137 que chega à V102 no nó do
+        # degrau tem o fundo do trecho fundo e a linha entre as duas não aparece
+        return min(alt[k][0] for k in range(len(trechos)) if d[k] <= perto + 1e-6)
     return fundo
 
 
@@ -404,10 +406,17 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
             raso_antes = f0 > f1                            # o trecho k é o raso (fundo mais alto)
             fundo_raso, fundo_fundo = max(f0, f1), min(f0, f1)
             desloc = 0.0
+            _a, _b, larg, exc, alinh = trechos[k] if not raso_antes else trechos[k + 1]
+            transversal = [c for c in faixa_viga(no, (no[0] + u[0], no[1] + u[1]), larg, alinh, exc)
+                           if abs((c[0] - no[0]) * u[0] + (c[1] - no[1]) * u[1]) < 1e-9]
+            amostras = [no] + transversal + ([((transversal[0][0] + no[0]) / 2, (transversal[0][1] + no[1]) / 2),
+                                               ((transversal[1][0] + no[0]) / 2, (transversal[1][1] + no[1]) / 2)]
+                                              if len(transversal) == 2 else [])
             for o, cs in contornos.items():
                 if o == ident:
                     continue
-                if not any(pg.ponto_no_poligono(no, c) != "fora" for c in cs):
+                # a outra viga no nó: contém um ponto da linha do degrau (a que chega pode parar na face de fora)
+                if not any(pg.ponto_no_poligono(q, c) != "fora" for q in amostras for c in cs):
                     continue
                 fo = fundos[o](no) if callable(fundos[o]) else fundos[o]
                 # alcance da outra viga ao longo do eixo, para os dois lados do nó
@@ -422,7 +431,6 @@ def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3)
             if desloc is None:
                 continue
             q = (no[0] + u[0] * desloc, no[1] + u[1] * desloc)
-            _a, _b, larg, exc, alinh = trechos[k] if not raso_antes else trechos[k + 1]
             fx = faixa_viga(q, (q[0] + u[0], q[1] + u[1]), larg, alinh, exc)
             # a aresta transversal da faixa no ponto q (os dois cantos com t ≈ 0)
             cantos = [c for c in fx if abs((c[0] - q[0]) * u[0] + (c[1] - q[1]) * u[1]) < 1e-9]

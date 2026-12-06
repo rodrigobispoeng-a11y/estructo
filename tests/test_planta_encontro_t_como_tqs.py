@@ -88,6 +88,14 @@ def test_degrau_de_altura_no_meio_da_viga_na_face_da_que_atravessa():
     fundos = {"VA": planta._fundo_no_ponto(alturas["VA"], trechos), "VB": -0.98}
     (linha,) = planta._degraus_internos({"VA": trechos}, alturas, contornos, fundos)["VA"]
     assert sorted((round(x, 6), round(y, 6)) for x, y in linha) == [(1.93, -0.095), (1.93, 0.095)]
+    # a VB que para na face de fora da VA (y = 0,095, a VA atravessa o encontro): a mesma linha; e a ponta da VB, no
+    # nó do degrau, tem o fundo do trecho fundo (o mais fundo dos dois no nó): a linha entre as duas não aparece
+    vb_curta = [((1.93, 0.095), (2.07, 0.095), (2.07, 0.4), (1.93, 0.4))]
+    (linha,) = planta._degraus_internos({"VA": trechos}, alturas, {"VA": contornos["VA"], "VB": vb_curta},
+                                        fundos)["VA"]
+    assert sorted((round(x, 6), round(y, 6)) for x, y in linha) == [(1.93, -0.095), (1.93, 0.095)]
+    arestas = planta.arestas_visiveis({"VA": contornos["VA"], "VB": vb_curta}, fundos)
+    assert not any(abs(a[1] - 0.095) < 1e-9 and abs(b[1] - 0.095) < 1e-9 for a, b in arestas["VB"])
     sem_vb = planta._degraus_internos({"VA": trechos}, alturas, {"VA": contornos["VA"]}, fundos)
     assert sorted((round(x, 6), round(y, 6)) for x, y in sem_vb["VA"][0]) == [(2.0, -0.095), (2.0, 0.095)]
 

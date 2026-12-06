@@ -406,6 +406,12 @@ def armar_pelas_faixas(lp, regioes) -> list:
         modelos = [(p, f) for p in arm.posicoes for f in p.faixas if f.chave == chave]
         if not modelos:
             continue
+        if len({id(p) for p, _f in modelos if p.papel == dm.NEGATIVA_CONTINUIDADE}) > 1:
+            # FR.4c1 (D-1166): sobre a viga de desnível o negativo são duas barras ancoradas; a faixa editada faria
+            # de novo uma barra reta sobre o degrau. Fica o detalhe das duas barras, com aviso
+            avisos.append(f"faixa editada {chave} sobre a viga de desnível não aplicada: o negativo continua em duas "
+                          "barras ancoradas na viga (procedimento França 9504)")
+            continue
         pos0, f0 = modelos[0]
         (ma, mb) = (f0.eixo[0][0], f0.eixo[1][0]) if pos0.direcao == "x" else (f0.eixo[0][1], f0.eixo[1][1])
         novas = []

@@ -149,6 +149,11 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
             it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
                              + (fmt.m(mb) if mb is not None else "—")
                              + " → Md = o maior (hipótese conservadora da D-443)")
+            if any(a.startswith(f"{cam.lado}: desnível") for a in getattr(lp, "avisos", ())):
+                it.linhas.append(f"viga de desnível: o negativo são duas barras, uma em cada laje, com o maior entre a "
+                                 f"regra da continuidade e ℓx/4 para dentro dela e ancoradas em {ap.viga} (reta até a "
+                                 "face de fora e dobra com o resto de ℓb,nec em má aderência, 9.4.2.5 e 9.3.1); "
+                                 "procedimento França 9504, HIPÓTESE CONSERVADORA da D-1166")
         else:
             eixo = "y" if cam.direcao == "x" else "x"
             ap = pa.apoios[cam.lado]

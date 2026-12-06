@@ -95,3 +95,38 @@ def test_l1_rebaixada_duas_barras_por_viga(_exemplo):
 def test_criterio_desligado_ou_desnivel_pequeno(_exemplo, criterios):
     pos, _avisos = _continuidades_da_l1(_exemplo, 0.10, criterios)
     assert len(pos) == 2
+
+
+def test_faixa_editada_nao_refaz_a_barra_reta(_exemplo):
+    """Revisor (RV FR.4c1): faixa editada sobre a viga de desnível (V2, chave y1 da L1) refazia uma barra reta sobre o
+    degrau; agora fica o detalhe das duas barras, com aviso."""
+    import copy
+
+    from estructo.lajes import processamento as lp
+    p = copy.deepcopy(_exemplo)
+    e = p.edificios[0]
+    ter = next(x for x in e.pavimentos if x.nome == "Térreo")
+    l1 = next(x for x in ter.lajes if x.nome == "L1")
+    l1.rebaixo = 0.10
+    l1.faixas_editadas = [dict(chave="y1", a0=3.675, a1=6.3, t0=0.1375, t1=2.0),
+                          dict(chave="y1", a0=3.675, a1=6.3, t0=2.0, t1=4.3625)]
+    r = lp.processar_pavimento(p, e, ter.id).lajes[l1.id]
+    na_v2 = [q for q in r.armacao.posicoes if q.papel == dm.NEGATIVA_CONTINUIDADE
+             and any(f.chave == "y1" for f in q.faixas)]
+    assert len(na_v2) == 2
+    assert any("faixa editada y1 sobre a viga de desnível não aplicada" in a for a in r.avisos)
+
+
+def test_memoria_diz_que_sao_duas_barras(_exemplo):
+    import copy
+
+    from estructo.lajes import memoria as mm
+    from estructo.lajes import processamento as lp
+    p = copy.deepcopy(_exemplo)
+    e = p.edificios[0]
+    ter = next(x for x in e.pavimentos if x.nome == "Térreo")
+    l1 = next(x for x in ter.lajes if x.nome == "L1")
+    l1.rebaixo = 0.10
+    res = lp.processar_pavimento(p, e, ter.id)
+    linhas = [ln for it in mm.memoria_laje(res.lajes[l1.id], vizinhas=res.lajes) for ln in it.linhas]
+    assert sum("viga de desnível: o negativo são duas barras" in ln for ln in linhas) == 2      # V2 e V5

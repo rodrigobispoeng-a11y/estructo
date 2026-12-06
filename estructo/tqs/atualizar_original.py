@@ -493,10 +493,9 @@ class _Plano:
             self._depois(a["id"]).ficticio = bool(t.get("ficticio"))
             self._muda(a["nome"], "pilar fictício", "sim" if a.get("ficticio") else "não",
                        "sim" if t.get("ficticio") else "não")
-        # PB.7b (D-1176): «Simula cortina» e contato com o solo do pilar, como os da viga
-        for campo, rotulo, aplicar in (("cortina", "simula cortina", lambda o, v: setattr(o, "simula_cortina", v)),
-                                       ("solo", "em contato com o solo",
-                                        lambda o, v: setattr(o, "ambiente", "Solo" if v else "Normal"))):
+        # PB.7b (D-1176): «Simula cortina» do pilar, como o da viga. O contato com o solo do pilar não existe na API do
+        # TQS V26 (rodada EST-PB7BQ: o ColumnDetailing só tem `isCurtain`) e fica o do Estructo
+        for campo, rotulo, aplicar in (("cortina", "simula cortina", lambda o, v: setattr(o, "simula_cortina", v)),):
             acao = _decide(bool(b.get(campo)), bool(t.get(campo)), bool(a.get(campo)), lambda x, y: x == y)
             antes, depois = ("sim" if a.get(campo) else "não"), ("sim" if t.get(campo) else "não")
             if acao == "conflito":

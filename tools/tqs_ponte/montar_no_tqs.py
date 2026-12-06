@@ -450,9 +450,13 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         if pil.get("ficticio") or pil.get("detalhar") is False:
             # PB.6 (D-1174): `ColumnDetailing.isFictitious` e `isDetailable` no pilar criado
             ops.append(("pilar_detalhe", pil["nome"], bool(pil.get("ficticio")), pil.get("detalhar", True) is not False))
-        if pil.get("cortina") or pil.get("solo"):
-            # PB.7b (D-1176): `ColumnDetailing.isCurtain` («Simula cortina») e a exposição 1 (em contato com o solo)
-            ops.append(("pilar_cortina", pil["nome"], bool(pil.get("cortina")), bool(pil.get("solo"))))
+        if pil.get("cortina"):
+            # PB.7b (D-1176): `ColumnDetailing.isCurtain` («Simula cortina»)
+            ops.append(("pilar_cortina", pil["nome"], True, False))
+        if pil.get("solo"):
+            # rodada EST-PB7BQ: a API do TQS V26 não tem a exposição do pilar (o ColumnDetailing só tem `isCurtain`)
+            avisos.append(f"{pil['nome']}: pilar em contato com o solo no Estructo; a API do TQS não tem esse dado do "
+                          "pilar, marque à mão no TQS se precisar (D-1176)")
         repetidas = [p["nome"] for p in dados["plantas"] if p.get("repeticoes", 1) > 1]
         if pil.get("inclinado") and any(n in repetidas for t in trechos for n in t["plantas"]):
             avisos.append(f"{pil['nome']}: pilar inclinado em planta repetida ({', '.join(repetidas)}): o TQS guarda "
@@ -481,7 +485,12 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 ops.append(("viga_detalhe", p["nome"], v["nome"], bool(v.get("cortina")), bool(v.get("solo"))))
             ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
         ops += _contencoes(dados, p, avisos)
-        for x, y, recebe, apoia in cruzamentos(p["vigas"], p["nome"], avisos, pilares_da_planta(dados, p["nome"])):
+        # PB.7b (rodada EST-PB7B, variantes P e C): a viga-cortina/de coroamento entra nos cruzamentos como as outras;
+        # sem isso a V9 que termina na CE1 deixou o nó solto («18N») e o FXEXTME do Piso 2 parou
+        contencoes = [{"nome": c["nome"], "pontos": c["pontos"], "b": c["b"], "h": c["h"], "apoios": []}
+                      for c in (*p.get("muros", ()), *p.get("cortinas", ()))]
+        for x, y, recebe, apoia in cruzamentos([*p["vigas"], *contencoes], p["nome"], avisos,
+                                               pilares_da_planta(dados, p["nome"])):
             ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
         for lj in p["lajes"]:
             num, tit = numero_e_titulo(lj["nome"], "L")
@@ -685,8 +694,7 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
         elif tipo == "pax":
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
         elif tipo == "pilar_cortina":
-            linhas.append(f"  pilar {op[1]}:" + (" simula cortina," if op[2] else "")
-                          + (" em contato com o solo" if op[3] else ""))
+            linhas.append(f"  pilar {op[1]}: simula cortina")
         elif tipo == "pilar_detalhe":
             linhas.append(f"  pilar {op[1]}: fictício {'sim' if op[2] else 'não'}, detalhável {'sim' if op[3] else 'não'}")
         elif tipo == "viga_detalhe":
@@ -1244,26 +1252,13 @@ class Montador:
                  f"{self.caso_empuxo}")
 
     def _pilar_cortina(self, col, op: tuple) -> None:
-        """PB.7b (D-1176): «Simula cortina» e exposição do pilar (`ColumnDetailing.isCurtain` e `columnExposure`, lidos
-        no pacote tqs-3.0.23 na PB.7; 1 = em contato com o solo, como a `BeamDetailing.exposure` da viga, EST-PB7).
-        Onde a exposição mora (no detalhamento ou no pilar) a rodada EST-PB7B mostra: tenta os dois."""
-        _, nome, cortina, solo = op
+        """PB.7b (D-1176): «Simula cortina» do pilar (`ColumnDetailing.isCurtain`; no LDF «CORTINA» na linha do pilar,
+        rodada EST-PB7BQ). O pacote tqs-3.0.23 não tem a exposição do pilar (só a da viga)."""
+        nome = op[1]
         try:
             det = col.columnDetailing
-            if cortina:
-                det.isCurtain = 1
-            if solo:
-                alvo = next((o for o in (det, col) if hasattr(o, "columnExposure")), None)
-                if alvo is None:
-                    # rodada EST-PB7B: o pacote não tem «columnExposure»; lista os nomes parecidos para a próxima
-                    nomes = sorted({f"{o.__class__.__name__}.{a}" for o in (det, col) for a in dir(o)
-                                    if any(x in a.lower() for x in ("expo", "solo", "soil", "curtain", "cortina"))})
-                    self.log(f"pilar {nome}: AVISO sem «columnExposure» no pacote; contato com o solo à mão; "
-                             f"atributos parecidos: {nomes}")
-                else:
-                    alvo.columnExposure = 1
-            self.log(f"pilar {nome}: simula cortina {getattr(det, 'isCurtain', '?')}, exposição "
-                     f"{getattr(det, 'columnExposure', getattr(col, 'columnExposure', '?'))}")
+            det.isCurtain = 1 if op[2] else 0
+            self.log(f"pilar {nome}: simula cortina {det.isCurtain}")
         except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
             self.log(f"pilar {nome}: AVISO sem «simula cortina» ({erro}); ajuste à mão")
 

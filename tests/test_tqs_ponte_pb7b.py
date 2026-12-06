@@ -219,14 +219,16 @@ def test_pilar_simula_cortina_vai_na_ida_e_o_montador_grava():
     assert pp["cortina"] is True and pp["solo"] is True
     assert "cortina" not in next(p for p in pac["pilares"] if p["nome"] == "P2")
     ops, _ = mt.plano(pac)
-    assert ("pilar_cortina", "P1", True, True) in ops
+    assert ("pilar_cortina", "P1", True, False) in ops
     k = max(i for i, op in enumerate(ops) if op[0] == "pilar" and op[2] == "P1")
-    assert ops.index(("pilar_cortina", "P1", True, True)) > k
+    assert ops.index(("pilar_cortina", "P1", True, False)) > k
+    _ops, avisos = mt.plano(pac)
+    assert any("P1: pilar em contato com o solo" in a for a in avisos)
     col, log = _Col(), []
     m = mt.Montador.__new__(mt.Montador)
     m.log = log.append
-    m._pilar_cortina(col, ("pilar_cortina", "P1", True, True))
-    assert (col.columnDetailing.isCurtain, col.columnDetailing.columnExposure) == (1, 1)
+    m._pilar_cortina(col, ("pilar_cortina", "P1", True, False))
+    assert col.columnDetailing.isCurtain == 1
 
 
 LDF_PILAR = """GEOMETRIA
@@ -257,7 +259,8 @@ def test_ldf_com_pilar_cortina_importa_e_volta_na_ida():
 
 
 def test_pilar_simula_cortina_volta_pela_fusao():
-    """O TQS marcou o P2 como «Simula cortina» em contato com o solo (base e original não): o original muda."""
+    """O TQS marcou o P2 como «Simula cortina» (base e original não): o original muda. O contato com o solo do pilar
+    não existe na API do TQS (rodada EST-PB7BQ): fica o do Estructo."""
     proj, ed, _c = _caso(integrado=False)
     base = _pacote(proj, ed)
     tqs = copy.deepcopy(base)
@@ -265,8 +268,18 @@ def test_pilar_simula_cortina_volta_pela_fusao():
     p2["cortina"], p2["solo"] = True, True
     at = ao.planejar(ed, base, tqs, ed)
     (depois,) = [x.depois for x in at.diferenca.alterados if getattr(x.depois, "nome", "") == "P2"]
-    assert depois.simula_cortina is True and depois.ambiente == "Solo"
+    assert depois.simula_cortina is True and depois.ambiente == "Normal"
     assert any("simula cortina" in str(linha) for linha in at.linhas)
+
+
+def test_pilar_no_solo_que_volta_sem_a_marca_fica_no_solo():
+    """Rodada EST-PB7BQ: o P15 «Solo» voltou do TQS sem o contato com o solo (a API não o tem): nada muda."""
+    proj, ed, _c = _caso(integrado=False)
+    ed.pilares[0].simula_cortina, ed.pilares[0].ambiente = True, "Solo"
+    base = _pacote(proj, ed)
+    tqs = copy.deepcopy(base)
+    next(p for p in tqs["pilares"] if p["nome"] == "P1").pop("solo")
+    assert ao.planejar(ed, base, tqs, ed).vazia
 
 
 def test_volta_sem_mudanca_com_pilar_cortina_e_reacoes_fica_vazia():
@@ -305,3 +318,13 @@ FIM
     assert con.horizontais == pytest.approx((0.20 * TF, 0.30 * TF, 0.50 * TF, 0.40 * TF))
     assert (pil.tipo, pil.valor) == ("PIL", 0.0) and pil.horizontais == pytest.approx((0.0, 4.22 * TF, 0.0, 0.0))
     assert not any("não lida" in a for a in planta.avisos)
+
+
+def test_viga_que_termina_na_viga_de_coroamento_apoia_nela():
+    """Rodada EST-PB7B (variantes P e C): a V9 que termina na viga de coroamento da CE1 ficou com o nó solto e o FXEXTME
+    parou. A viga de coroamento entra nos cruzamentos: encontro em T, a CE1 recebe a viga que termina nela."""
+    proj, ed, _c = _caso(integrado=False)
+    topo = ed.pavimentos[2]
+    topo.vigas.append(el.Viga("V9", id="V9", b=0.20, h=0.50, pontos=[(2.0, 2.5), (2.0, -0.5)]))
+    ops, _ = mt.plano(_pacote(proj, ed))
+    assert ("cruzamento", "Térreo", (200.0, -50.0), "CE1", "V9") in ops

@@ -721,3 +721,27 @@ def test_secao_poligonal_zera_o_angulo_herdado():
     g.sectionAngle = 270.0
     m._geometria(g, pol, "P", 0, 0, 0, ((1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)))
     assert g.sectionType == 9 and g.sectionAngle == 0.0 and pol.pts[0] == (1.0, 1.0)
+
+
+def test_carga_no_pilar_que_nasce_em_viga_fica_no_estructo():
+    """PB.8 (rodada EST-PB8-O6): carga concentrada no ponto de um pilar que nasce em viga na planta; o TQS a pendura
+    no nó da viga («CON» na viga) e o FXEXTME para. Oráculo: PN 20 × 20 nasce em viga no Piso em (2; 0); a carga em
+    (2; 0) fica fora com aviso; a de (1; 0), fora da seção (x de 1,9 a 2,1), vai."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import CargaPontual, Pilar, Viga, sincronizar_lances
+    from estructo.tqs import ida
+    fund, piso, cob = (Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Piso", 3.0, 3.0, "Tipo"),
+                       Pavimento("Cobertura", 6.0, 3.0, "Cobertura"))
+    e = Edificio("N", pavimentos=[fund, piso, cob])
+    piso.vigas.append(Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    p = Pilar("PN", x=2.0, y=0.0, nasce_pavimento_id=piso.id, morre_pavimento_id=cob.id, nasce_em="Viga")
+    sincronizar_lances(e, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 0.20
+    e.pilares.append(p)
+    piso.cargas_pontuais += [CargaPontual("C1", pontos=[(2.0, 0.0)], permanente=[0.0, 0.0, 1.0, 0.0, 0.0]),
+                             CargaPontual("C2", pontos=[(1.0, 0.0)], permanente=[0.0, 0.0, 1.0, 0.0, 0.0])]
+    pac = ida.pacote(e)
+    cargas = next(pl for pl in pac["plantas"] if pl["nome"] == "Piso")["cargas"]
+    assert [c["nome"] for c in cargas] == ["C2"]
+    assert any("carga C1: no pilar PN, que nasce em viga" in a for a in pac["avisos"])

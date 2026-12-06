@@ -180,7 +180,13 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
                       **({"nervura": nervura} if nervura is not None else {})})
+    nascem = _pilares_que_nascem_em_viga(edificio, pav)
     for c in pav.cargas_pontuais:
+        sobre = next((n for n, pol in nascem if pg.ponto_no_poligono(tuple(c.ponto), pol) != pg.FORA), None)
+        if sobre is not None:
+            avisos.append(f"{pav.nome}, carga {c.nome}: no pilar {sobre}, que nasce em viga nesta planta; o TQS a "
+                          "pendura no nó da viga e o FXEXTME para (rodada EST-PB8-O6): fica no Estructo (D-1178)")
+            continue
         for natureza, valores in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
             if not any(abs(x) > 0 for x in valores):
                 continue
@@ -955,6 +961,15 @@ def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[st
         else:
             ficam.append(v)
     nervura["vazios"] = ficam
+
+
+def _pilares_que_nascem_em_viga(edificio, pav) -> list[tuple[str, list]]:
+    """(nome, contorno da seção, m) dos pilares que nascem em viga na planta (o 1º lance, que chega à de cima)."""
+    saida = []
+    for p in edificio.pilares:
+        if p.nasce_pavimento_id == pav.id and p.nasce_em == "Viga" and p.lances:
+            saida.append((p.nome, list(solidos.contorno_do_pilar(p, p.lances[0]))))
+    return saida
 
 
 def _retangulo(contorno, tol: float = 1e-4):

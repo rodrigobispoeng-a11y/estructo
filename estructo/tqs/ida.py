@@ -58,7 +58,7 @@ UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
 FORA_DA_FATIA = ("muros", "cortinas", "escadas", "impactos_pilar", "aberturas",
-                 "furos_viga", "alinhamentos_alvenaria")
+                 "furos_viga", "alinhamentos_alvenaria", "rpus", "rtes")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)

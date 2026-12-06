@@ -22,7 +22,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
-    QGridLayout, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+    QGridLayout, QMenu, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import COR_FAIXA_EDITADA as AZUL  # o azul da faixa editada (padrão das lajes)
@@ -63,6 +63,7 @@ COR_GRIP = "#4FA3FF"
 from estructo.lajes.visualizar import COR_TEXTO as COR_CABO     # noqa: E402
 # LP.5b: marcas dos Parâmetros de cabos (interferência em vermelho, sobreposição em magenta; ACI 1 e 6 do editor)
 COR_INTERFERENCIA, COR_SOBREPOSICAO = "#FF3B3B", "#FF4DFF"
+COR_LINHA_COTAGEM = "#FFD24D"    # LP.6: linhas adicionais e cotas de altura (amarelo dos textos do editor)
 NUMERO_CABO_PX = 14.0     # espaçamento mínimo na tela para mostrar o número em cada cabo (abaixo, só o da RPU)
 PASSO_PONTO = 0.01        # m: o ponto clicado vai ao centímetro
 ACOES_POR_PONTO = ("ponto", "remover_ponto", "intermediaria", "remover_intermediaria")   # LP.5b: um clique, um ponto
@@ -74,7 +75,8 @@ class PlantaProtendidas(VistaDocumento):
     pedido do Eng. Rodrigo, 05/12/2026 19h30), com as capturas do editor nos pontos clicados (19h32). As RPUs e RTEs
     vão por cima, como sobreposição (só vista; o dado é do pavimento).
 
-    Modos: "" (escolher), "rpu" (pontos da linha; cada ponto intermediário é um desvio, 19h32), "rte" (contorno).
+    Modos: "" (escolher), "rpu" (pontos da linha; cada ponto intermediário é um desvio, 19h32), "rte" (contorno),
+    "mover"/"copiar" (ponto de base e destino da RPU escolhida, pelo menu do botão direito).
     Só as RPUs da direção ativa aparecem e são lançadas (Rodrigo, 19h30: «por direção, uma de cada vez, de forma
     independente»). A RPU escolhida mostra grips (19h31): nas pontas, o comprimento (a ponta anda na direção do
     trecho); nos desvios, o ponto; nas bordas laterais, a largura."""
@@ -83,7 +85,8 @@ class PlantaProtendidas(VistaDocumento):
     dicaDoCabo = Signal(str)                    # LP.5: dica do cabo sob o cursor (vazia ao sair dele)
     contornoDaRpu = Signal(object)              # RPU escolhida com «C» no modo "rte"
     selecaoMudou = Signal()
-    alterarPedido = Signal(object)              # duplo clique numa RPU ou RTE
+    alterarPedido = Signal(object)              # duplo clique numa RPU (abre a elevação) ou RTE
+    menuPedido = Signal(object, object)         # botão direito numa RPU ou RTE: objeto, posição global do menu
     gripSolto = Signal(object, dict)            # RPU, campos alterados pelo grip (pontos, largura)
     teclaDesfazer = Signal(bool)                # True = refazer
 
@@ -106,8 +109,10 @@ class PlantaProtendidas(VistaDocumento):
         self._previa = None                       # cópia da RPU durante o arrasto do grip
         # LP.5: cabos em planta. Parâmetros de cabos do EAGLPRO (captura 15): numeração, mostrar 2 direções ou 1
         self.ver_cabos = True
+        # LP.6 (pedido do Eng. Rodrigo, 06/12/2026): mostrar ou ocultar cada coisa da planta (botão «Camadas»)
+        self.camadas = dict.fromkeys(CAMADAS, True)
         self.parametros_cabos = {"numeracao": True, "duas_direcoes": False, "interferencia": False,
-                                 "sobreposicao": False}
+                                 "sobreposicao": False, "cotas_cruzamentos": False, "cotas_linhas": True}
         self.acao_cabos = ""                      # modo "cabos": a ação que recebe os cabos escolhidos
         self.escolha_cabos: dict[str, tuple] = {}   # id do cabo → (cabo, ponto de referência)
         self.selecao_por = ""                     # "" pontos; "L" linha; "W" janela (como o «<L> <W>» do TQS)
@@ -182,10 +187,11 @@ class PlantaProtendidas(VistaDocumento):
                     sobre.textos.append((texto, ponto, 0.0, 1.8, COR_CABO))
                 for linha in cp.linhas_das_intermediarias(c):            # LP.5b
                     sobre.linhas.append((linha, COR_CABO))
-                if numerar:                       # no meio do feixe (regra do Eng. Rodrigo, 06/12/2026)
+                if numerar and self.camadas.get("numeros", True):    # no meio do feixe (regra do Eng. Rodrigo, 06/12/2026)
                     m = self._lugar_do_numero(c, cabos)
-                    sobre.textos.append((str(c.numero), (m[0], m[1] + self._m(3)), 0.0, 1.8, COR_CABO))
+                    sobre.textos.append((cp.nome_do_feixe(c.numero), (m[0], m[1] + self._m(3)), 0.0, 1.8, COR_CABO))
         self._marcas_de_interferencia(sobre, cabos)
+        self._cotas_de_altura(sobre, cabos)
         alvo = self._previa if (self._grip is not None and isinstance(self._grip[0], pl.CaboLaje)) else (
             self.selecionada if isinstance(self.selecionada, pl.CaboLaje) else None)
         if alvo is not None and not self.modo:                         # LP.5b: grips nos vértices do cabo
@@ -214,6 +220,59 @@ class PlantaProtendidas(VistaDocumento):
             if all(pg.distancia_ponto_segmento(p, a, b) > folga for k in outros for a, b in zip(k.pontos, k.pontos[1:])):
                 return p
         return pl._ponto_medio(c.pontos)
+
+    def _cotas_de_altura(self, sobre, cabos) -> None:
+        """LP.6: as linhas adicionais de cotagem e as alturas dos cabos acima do fundo da laje («Cotas em cruzamentos
+        c/ cabos» e «… com linhas de cotagem» dos Parâmetros de cabos; o «Cotar cruzamentos do cabo» de cada cabo
+        vale sempre), como na planta de cabos da prancha (`lajes.cotas_cabos`)."""
+        cc = cc_cotas()
+        linhas = list(getattr(self.pavimento, "linhas_cotagem_cabos", []) or [])
+        if not self.camadas.get("linhas", True):
+            linhas = []
+        for ln in linhas:
+            if ln is self.selecionada:
+                sobre.linhas.append((list(ln.pontos), BRILHO, LARGURA_BRILHO_PX))
+            sobre.linhas.append((list(ln.pontos), COR_LINHA_COTAGEM))
+        passo = getattr(self, "passo_cotas", cc.PASSO_COTAS)
+        ponta = getattr(self, "ponta_cotas", cc.PONTA_COTAS)
+        cotas = cc.cotas_do_perfil(cabos, passo, ponta) if self.camadas.get("elevacoes", True) else []
+        if self.camadas.get("cruzamentos", True):
+            cotas += cc.cotas_dos_cruzamentos(cabos, bool(self.parametros_cabos.get("cotas_cruzamentos")))
+        if self.parametros_cabos.get("cotas_linhas", True):
+            cotas += cc.cotas_das_linhas(cabos, linhas)
+        mm = max(float(getattr(self, "escala_vista", 50) or 50), 1.0) / 1000.0    # 1 mm do papel, em m
+        r = 0.4 * mm
+        altura = 1.6
+        for k in cotas:
+            x, y = k.ponto
+            sobre.linhas.append(([(x + r * math.cos(2 * math.pi * i / 12), y + r * math.sin(2 * math.pi * i / 12))
+                                  for i in range(13)], COR_LINHA_COTAGEM))
+            # texto PERPENDICULAR ao cabo, começando logo depois do ponto (regra do Eng. Rodrigo, 06/12/2026)
+            a = math.radians(_angulo_legivel(k.angulo + 90.0))
+            ux, uy, nx, ny = math.cos(a), math.sin(a), -math.sin(a), math.cos(a)
+            ao_longo = 1.0 * mm
+            fora = 0.8 * mm                      # ao lado da reta pontilhada, não sobre ela
+            # do lado oposto ao do texto das distâncias (que fica no «para cima» do cabo)
+            g_ = math.radians(_angulo_legivel(k.angulo))
+            lado = -1.0 if math.cos(a) * -math.sin(g_) + math.sin(a) * math.cos(g_) > 0 else 1.0
+            u_ = lado * (ao_longo + 0.45 * altura * len(k.texto) * mm)
+            sobre.textos.append((k.texto, (x + ux * u_ + nx * fora, y + uy * u_ + ny * fora), a,
+                                 altura,
+                                 COR_LINHA_COTAGEM))
+        # retas pontilhadas nas pontas e nos pontos da elevação e, na ponta delas, fora do feixe, a cota em cadeia das
+        # distâncias, como na planta de cabos da prancha (estilo de cota dos detalhes, G.19)
+        from estructo.desenho import estilos_cota as est
+        if self.camadas.get("elevacoes", True) or self.camadas.get("cotas", True):
+            for ra, rb in cc.retas_pontilhadas(cabos, MARGEM_RETA_MM * mm, passo, ponta):     # a da prancha
+                sobre.linhas.extend((list(t), COR_LINHA_COTAGEM) for t in cc.pontilhado(ra, rb, 0.5 * mm, 1.0 * mm))
+        margem = MARGEM_RETA_MM * mm
+        for d in (cc.cotas_das_distancias(cabos, passo, ponta, margem) if self.camadas.get("cotas", True) else []):
+            t = est.em_tracos(d.a, d.b, d.lado, d.texto, mm, afastamento=0.0, origem=0.0)
+            for ln in t.linhas:
+                sobre.linhas.append((list(ln), COR_LINHA_COTAGEM))
+            g = math.radians(t.angulo)
+            meio = (t.insercao[0] + math.cos(g) * t.largura / 2.0, t.insercao[1] + math.sin(g) * t.largura / 2.0)
+            sobre.textos.append((d.texto, meio, g, altura, COR_LINHA_COTAGEM))
 
     def interferencias(self, cabos=None) -> list:
         """LP.5b: cruzamentos e conflitos dos cabos mostrados (`lajes.edicao_cabos.interferencias`)."""
@@ -297,7 +356,7 @@ class PlantaProtendidas(VistaDocumento):
         if self.pavimento is None or not hasattr(self, "cena"):
             return
         sobre = Sobreposicao()
-        for t in self.pavimento.rtes:
+        for t in (self.pavimento.rtes if self.camadas.get("rte", True) else []):
             cor = VERDE_RTE
             if len(t.contorno) >= 2:
                 if t is self.selecionada:
@@ -306,7 +365,7 @@ class PlantaProtendidas(VistaDocumento):
                 c = max(t.contorno, key=lambda q: q[1] - q[0])      # canto de cima à esquerda
                 sobre.textos.append((t.nome, (c[0] + self._m(20), c[1] - self._m(16)), 0.0, 2.0, cor))
         previa_rpu = self._previa if isinstance(self._previa, pl.RegiaoProtensaoUniforme) else None
-        for r in self.rpus_visiveis():
+        for r in (self.rpus_visiveis() if self.camadas.get("rpu", True) else []):
             if previa_rpu is not None and r is self._grip[0]:
                 r = previa_rpu
             self._rpu(sobre, r, r is self.selecionada or (previa_rpu is not None and r is previa_rpu))
@@ -325,6 +384,10 @@ class PlantaProtendidas(VistaDocumento):
                 (x0, y0), (x1, y1) = pontos
                 pontos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
             self._tracejado(pontos, AMARELO, sobre.linhas)
+            r = self.selecionada
+            if self.modo in ("mover", "copiar") and self.cursor and isinstance(r, pl.RegiaoProtensaoUniforme):
+                dx, dy = self.cursor[0] - self.pontos[0][0], self.cursor[1] - self.pontos[0][1]
+                self._tracejado([(x + dx, y + dy) for x, y in r.pontos], AMARELO, sobre.linhas)
         self.mostrar_sobreposicao(self.SOBRE, sobre)
 
     def _rpu(self, sobre, r, selecionada: bool) -> None:
@@ -429,7 +492,7 @@ class PlantaProtendidas(VistaDocumento):
         import math
         if tipo == "vertice":                                    # LP.5b: vértice do cabo
             from estructo.lajes import edicao_cabos as ec
-            return ec.com_vertice_movido(r, i, ponto)
+            return ec.com_vertice_movido(r, i, ponto, getattr(self, "inclinacao_grip", ec.INCLINACAO_GRIP))
         pts = [tuple(p) for p in r.pontos]
         if tipo == "desvio":
             pts[i] = (float(ponto[0]), float(ponto[1]))
@@ -465,6 +528,11 @@ class PlantaProtendidas(VistaDocumento):
             c = self.cabo_no_pixel(self.para_tela(x, y), 5.0)
             if c is not None:
                 return c
+        if self.ver_cabos:                                       # LP.6: linhas adicionais de cotagem
+            for ln in getattr(self.pavimento, "linhas_cotagem_cabos", []) or []:
+                if any(pg.distancia_ponto_segmento((x, y), a, b) <= self._m(5.0)
+                       for a, b in zip(ln.pontos, ln.pontos[1:])):
+                    return ln
         for r in reversed(self.rpus_visiveis()):
             c = pl.contorno(r)
             if len(c) >= 3 and pg.ponto_no_poligono((x, y), c) != pg.FORA:
@@ -490,6 +558,10 @@ class PlantaProtendidas(VistaDocumento):
             p = self.ponto_capturado(pos, self.pontos[-1] if self.pontos else None)
             if not self.pontos or p != self.pontos[-1]:
                 self.pontos.append(p)
+            if (self.modo in ("mover", "copiar") and len(self.pontos) == 2) or \
+                    (self.modo == "linha_cotagem" and len(self.pontos) >= 2):   # base e destino / LP.6: 2 pontos
+                self.concluir()
+                return
             self.atualizar()
             return
         g = self.grip_no_pixel(pos)
@@ -576,8 +648,22 @@ class PlantaProtendidas(VistaDocumento):
         return True
 
     def menu_de_contexto(self, pos) -> bool:
+        """Com comando, o botão direito conclui; sem comando, numa RPU ou RTE abre o menu de edição dela (pedido do
+        Eng. Rodrigo, 06/12/2026: mover, copiar, apagar, propriedades, elevação)."""
         if self.modo:
-            self.concluir()
+            if self.modo in ("mover", "copiar"):
+                self.cancelar()                   # mover/copiar só concluem com o destino clicado
+            else:
+                self.concluir()
+            return True
+        if self.pavimento is None:
+            return True
+        alvo = self.objeto_no_ponto(*self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+        if alvo is not None:
+            self.selecionada = alvo
+            self.selecaoMudou.emit()
+            self.atualizar()
+            self.menuPedido.emit(alvo, self.canvas.mapToGlobal(pos.toPoint()))
         return True
 
     def concluir(self) -> None:
@@ -862,7 +948,7 @@ ABAS = (
                ("Combinação", (("combinacao_planta", "", ""),)),
                ("Direção", (("direcao_principal", "Principal", ""), ("direcao_secundaria", "Secundária", ""))),
                ("Visualizar", (("ver_rpus", "RPUs/RTEs", ""), ("ver_diagramas", "Diagramas", ""),
-                               ("ver_cabos", "Cabos", ""))))),
+                               ("ver_cabos", "Cabos", ""), ("camadas", "Camadas", ""))))),
     ("Planta", (("Direção", (("planta_direcao_principal", "Principal", ""),
                              ("planta_direcao_secundaria", "Secundária", ""))),
                 ("RPU", (("dados_rpu", "Dados de RPU", ""), ("criar_rpu", "Criar RPU", ""),
@@ -896,13 +982,20 @@ ABAS = (
                           ("inserir_cabo", "Inserir cabo", ""))),
                ("Editar", (("alterar_cabos", "Alterar dados", ""),)),
                ("Alinhamento", (("inserir_ponto_cabo", "Inserir ponto", ""),
-                                ("remover_ponto_cabo", "Remover ponto", ""),
-                                ("desviar_cabos", "Desviar em furos e pilares", ""))),
+                                ("remover_ponto_cabo", "Remover ponto", ""))),
+               # «Desviar em furos e pilares» saiu da faixa (Eng. Rodrigo, 06/12/2026, cartão): o desvio se faz pelos
+               # grips do cabo, presos a 1/12; o comando `desviar_cabos` fica para uso por código
                ("Ancoragem", (("inserir_ativa", "Inserir ativa", ""), ("inserir_passiva", "Inserir passiva", ""),
                               ("inserir_intermediaria", "Inserir intermediária", ""),
                               ("remover_intermediaria", "Remover intermediária", ""),
                               ("inverter_ancoragens", "Inverter ancoragens", ""))),
-               ("Outros", (("vista_espacial", "Vista espacial", "LP.8"),
+               ("Visualizar", (("ver_cabos_principal", "Cabos principal", ""),
+                               ("ver_cabos_secundaria", "Cabos secundária", ""),
+                               ("ver_cabos_ambas", "Cabos 2 direções", ""),
+                               ("camadas_cabos", "Camadas", ""))),
+               ("Outros", (("elevacao_cotas", "Adicionar elevação e cotas", ""),
+                           ("linhas_adicionais", "Linhas adicionais", ""),
+                           ("vista_espacial", "Vista espacial", "LP.8"),
                            ("parametros_cabos", "Parâmetros de cabos", ""))))),
 )
 
@@ -935,7 +1028,10 @@ ICONES = {
     "inserir_ativa": "lp_inserir_ativa", "inserir_passiva": "lp_inserir_passiva",
     "inserir_intermediaria": "lp_inserir_intermediaria", "remover_intermediaria": "lp_remover_intermediaria",
     "inverter_ancoragens": "lp_inverter_ancoragens", "vista_espacial": "lp_vista_espacial",
-    "parametros_cabos": "lp_parametros_cabos",
+    "parametros_cabos": "lp_parametros_cabos", "linhas_adicionais": "lp_linhas_adicionais",
+    "elevacao_cotas": "lp_elevacao_cotas",
+    "ver_cabos_principal": "lp_direcao_principal", "ver_cabos_secundaria": "lp_direcao_secundaria",
+    "ver_cabos_ambas": "lp_ver_cabos_ambas", "camadas": "lp_camadas", "camadas_cabos": "lp_camadas",
 }
 ALTURA_FAIXA = 136        # abas + botão grande (ícone 32 px e rótulo em duas linhas) + título do grupo
 
@@ -996,6 +1092,19 @@ DICAS_LP3C2 = {
     "inserir_intermediaria": "Inserir intermediária: ancoragem intermediária no ponto clicado do cabo.",
     "remover_intermediaria": "Remover intermediária: tira a ancoragem intermediária mais perto do clique.",
     "ver_cabos": "Mostrar ou esconder os cabos em planta.",
+    # LP.6
+    "elevacao_cotas": "Adicionar elevação e cotas: no cabo escolhido (ou no do meio de cada RPU à vista), a elevação a "
+                      "50 cm das pontas e a cada 100 cm, e as cotas da distância entre os pontos; de novo, tira.",
+    "camadas": "Camadas: mostrar ou ocultar RPU, RTE, cabos, número dos cabos, elevações, cotas, cruzamentos, linhas "
+               "adicionais e diagramas.",
+    "camadas_cabos": "Camadas: mostrar ou ocultar RPU, RTE, cabos, número dos cabos, elevações, cotas, cruzamentos, "
+                     "linhas adicionais e diagramas.",
+    "ver_cabos_principal": "Mostrar só os cabos da direção principal (independentes dos da secundária).",
+    "ver_cabos_secundaria": "Mostrar só os cabos da direção secundária (independentes dos da principal).",
+    "ver_cabos_ambas": "Mostrar os cabos das duas direções juntos (cruzamentos e interferências).",
+    "linhas_adicionais": "Linhas adicionais: linha de cotagem por 2 pontos; em cada cabo que ela corta aparece a altura "
+                         "do cabo acima do fundo da laje (também na planta de cabos da prancha). Clique numa linha "
+                         "existente e Delete para apagar.",
 }
 
 
@@ -1073,7 +1182,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "escalar_ponto_diagrama": lambda: self.editar_diagrama("escalar"),
                  "reducao_negativos": lambda: self.editar_diagrama("reducao"),
                  "restaurar_diagramas": self.restaurar_diagramas,
-                 "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
+                 "ver_rpus": self.alternar_rpus, "camadas": self.menu_camadas, "camadas_cabos": self.menu_camadas, "dados_rpu": self.dados_rpu,
                  "criar_rpu": self.criar_rpu, "alterar_rpu": lambda: self.alterar(self.area.selecionada),
                  "apagar": self.apagar, "inserir_rte": self.inserir_rte, "divisao_rte": self.divisao_rte,
                  "verificar_rte": self.consistencia, "consistencia": self.consistencia, "renumerar": self.renumerar,
@@ -1090,6 +1199,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "remover_intermediaria": lambda: self.comando_cabos("remover_intermediaria"),
                  "desviar_cabos": self.desviar_cabos,
                  "parametros_cabos": self.parametros_de_cabos,
+                 "linhas_adicionais": self.inserir_linha_cotagem,
+                 "elevacao_cotas": self.adicionar_elevacao_e_cotas,
+                 "ver_cabos_principal": lambda: self.ver_cabos(pl.DIRECOES[0]),
+                 "ver_cabos_secundaria": lambda: self.ver_cabos(pl.DIRECOES[1]),
+                 "ver_cabos_ambas": lambda: self.ver_cabos(None),
                  "direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
                  "direcao_secundaria": lambda: self.escolher_direcao(pl.DIRECOES[1]),
                  "planta_direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
@@ -1146,11 +1260,19 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area = PlantaProtendidas(ld.documento_forma(edificio, self.pavimento))
         self.vista = self.area                      # capturas do editor de armaduras (CapturasEditor)
         self.area.pavimento = self.pavimento
+        try:                                          # LP.6: limite do grip e cotas da elevação (critérios)
+            _c = self.criterios_protensao()
+            self.area.inclinacao_grip = 1.0 / max(float(_c["inclinacao_grip"]), 1.0)
+            self.area.passo_cotas = float(_c["passo_cotas_cabo"]) / 100.0
+            self.area.ponta_cotas = float(_c["ponta_cotas_cabo"]) / 100.0
+        except Exception:                             # noqa: BLE001 — sem critério: os padrões do módulo
+            pass
         self.area.gripSolto.connect(self._grip_solto)
         self.area.teclaDesfazer.connect(lambda refazer: self.refazer() if refazer else self.desfazer())
         self.area.pontosConcluidos.connect(self._pontos_concluidos)
         self.area.contornoDaRpu.connect(self._rte_da_rpu)
-        self.area.alterarPedido.connect(self.duplo_clique_em)
+        self.area.alterarPedido.connect(self.abrir_pelo_duplo_clique)
+        self.area.menuPedido.connect(self.menu_do_objeto)
         self.area.selecaoMudou.connect(self._estado)
         self.area.cabosEscolhidos.connect(self.aplicar_aos_cabos)
         self.area.dicaDoCabo.connect(lambda t: self.rodape.setText(t) if t else self._estado())
@@ -1443,7 +1565,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   "compressao_ato", "tracao_ato", "fckj", "gama_p_ato", "gama_hiper_ato_favoravel",
                   "gama_hiper_ato_desfavoravel", "fator_hiperestatico",
                   # LP.5b: desvio em furos e pilares
-                  "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar")
+                  "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar",
+                  # LP.6: limite do grip, cotas da elevação
+                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -1895,8 +2019,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.rodape.setText(
                 f"Direção {self.area.direcao}: {n} RPU(s); {len(self.pavimento.rtes)} RTE(s). Clique escolhe; "
                 "grips mudam comprimento, desvios e largura; duplo clique na RPU abre a elevação (verde = não "
-                "editada, azul = editada); Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
-                                                          "  Pavimento sem a marca de protendido."))
+                "editada, azul = editada); botão direito abre o menu; Delete apaga; Ctrl+Z desfaz." + (
+                    "" if self.pavimento.protendido else "  Pavimento sem a marca de protendido."))
 
     def _executar_dif(self, dif) -> bool:
         """Pela janela principal (pilha de desfazer do projeto) quando há; senão por um histórico desta janela."""
@@ -1949,8 +2073,81 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.criar_rpu_com(pontos)
         elif modo == "rte":
             self.criar_rte_com(pontos)
+        elif modo in ("mover", "copiar") and len(pontos) == 2 and \
+                isinstance(self.area.selecionada, pl.RegiaoProtensaoUniforme):
+            (x0, y0), (x1, y1) = pontos
+            self.transladar_rpu(self.area.selecionada, x1 - x0, y1 - y0, copiar=modo == "copiar")
         elif modo == "cabo":
             self.inserir_cabo_com(pontos)
+        elif modo == "linha_cotagem":
+            self.inserir_linha_cotagem_com(pontos)
+
+    # --- menu do botão direito (pedido do Eng. Rodrigo, 06/12/2026 17h11 Cuiabá)
+    def acoes_do_objeto(self, obj) -> list:
+        """(texto, função) do menu do botão direito; None = separador."""
+        if isinstance(obj, pl.RegiaoProtensaoUniforme):
+            return [("Mover", lambda: self.iniciar_translacao("mover")),
+                    ("Copiar", lambda: self.iniciar_translacao("copiar")),
+                    ("Apagar", self.apagar), None,
+                    ("Propriedades…", lambda: self.alterar(obj)),
+                    ("Abrir elevação", lambda: self.abrir_pelo_duplo_clique(obj))]
+        if isinstance(obj, pl.RegiaoTransferenciaEsforcos):
+            return [("Apagar", self.apagar), None, ("Divisão de esforços…", self.divisao_rte)]
+        return []
+
+    def menu_do_objeto(self, obj, pos_global) -> None:
+        acoes = self.acoes_do_objeto(obj)
+        if not acoes:
+            return
+        menu = QMenu(self)
+        menu.setObjectName("menuObjetoProtendidas")
+        for item in acoes:
+            if item is None:
+                menu.addSeparator()
+            else:
+                menu.addAction(item[0], item[1])
+        menu.exec(pos_global)
+
+    def iniciar_translacao(self, modo: str) -> None:
+        """Mover ou copiar a RPU escolhida: ponto de base e destino (com as capturas); Esc cancela."""
+        rpu = self.area.selecionada
+        if not isinstance(rpu, pl.RegiaoProtensaoUniforme):
+            return
+        self.area.cancelar()
+        self.area.selecionada = rpu
+        self.area.modo = modo
+        self.area.setFocus()
+        verbo = "Mover" if modo == "mover" else "Copiar"
+        self.rodape.setText(f"{verbo} {rpu.nome}: clique o ponto de base e depois o destino; Esc cancela.")
+
+    def transladar_rpu(self, rpu, dx: float, dy: float, copiar: bool = False) -> bool:
+        """Move a RPU (com os cabos dela, num comando só) ou cria uma cópia deslocada, com nome livre e o
+        hiperestático por calcular. Sem deslocamento não faz nada."""
+        if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+            return False
+        mover = lambda pts: [(x + dx, y + dy) for x, y in pts]          # noqa: E731
+        if copiar:
+            import copy
+            nova = copy.deepcopy(rpu)
+            nova.id = pl.RegiaoProtensaoUniforme().id
+            nova.nome = self._nome_livre("RPU", self.pavimento.rpus)
+            nova.pontos = mover(rpu.pontos)
+            nova.hiperestatico_calculado = False
+            ok = self._executar_dif(cm.criar(self.edificio, nova, self.pavimento.id))
+            if ok:
+                self.area.selecionada = nova
+                self.proxima.nome = self._nome_livre("RPU", self.pavimento.rpus)
+                self._estado()
+            return ok
+        entradas = list(cm.alterar(self.edificio, rpu.id, pontos=mover(rpu.pontos),
+                                   hiperestatico_calculado=False).alterados)
+        for c in self.pavimento.cabos_laje:
+            if c.rpu_id == rpu.id:
+                entradas.extend(cm.alterar(self.edificio, c.id, pontos=mover(c.pontos)).alterados)
+        ok = self._executar_dif(cm.Diferenca(f"Mover {rpu.nome}", self.edificio.id, alterados=tuple(entradas)))
+        if ok:
+            self._estado()
+        return ok
 
     def criar_rpu_com(self, pontos: list) -> bool:
         if len(pontos) < 2:
@@ -1969,14 +2166,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self._estado()
         return ok
 
-    def duplo_clique_em(self, obj) -> None:
-        """Duplo clique na planta: na RPU abre a elevação dela, como no EAGLPRO (os dados pelo «Alterar RPU»); nos
-        outros objetos, Alterar."""
+    def abrir_pelo_duplo_clique(self, obj) -> None:
+        """Duplo clique na planta (pedido do Eng. Rodrigo, 06/12/2026): numa RPU entra direto na elevação dela, já
+        calculada (a grelha resolve se precisar, com a janela de andamento); os dados da RPU ficam no «Alterar RPU».
+        Numa RTE abre a divisão de esforços, como antes."""
         if isinstance(obj, pl.RegiaoProtensaoUniforme):
+            self._escolher_para_elevacao = False
             self.area.selecionada = obj
-            self.mostrar_elevacao(obj)
-        else:
-            self.alterar(obj)
+            if not self.mostrar_elevacao(obj) and not self.rodape.text().startswith("Grelha do pavimento"):
+                self.rodape.setText(f"{obj.nome}: elevação indisponível (a RPU precisa de dois pontos e da grelha "
+                                    "do pavimento resolvida).")
+            return
+        self.alterar(obj)
 
     def alterar(self, obj) -> None:
         if isinstance(obj, pl.RegiaoProtensaoUniforme):
@@ -2201,6 +2402,107 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.rodape.setText(f"{cabo.nome} inserido (avulso, direção {cabo.direcao.lower()}).")
         return ok
 
+    def alternar_camada(self, nome: str, visivel: bool | None = None) -> None:
+        """Mostra ou oculta uma camada da planta (`CAMADAS`; «cabos» e «diagramas» usam os controles que já havia)."""
+        if nome == "cabos":
+            if visivel is None or visivel != self.area.ver_cabos:
+                self.alternar_cabos()
+            return
+        if nome == "diagramas":
+            if visivel is None or visivel != bool(self.visualizar.get("diagramas")):
+                self.alternar_diagramas()
+            return
+        atual = self.area.camadas.get(nome, True)
+        self.area.camadas[nome] = (not atual) if visivel is None else bool(visivel)
+        if nome in ("rpu", "rte") and "ver_rpus" in self.botoes:
+            self.botoes["ver_rpus"].setCheckable(True)
+            self.botoes["ver_rpus"].setChecked(self.area.camadas["rpu"] or self.area.camadas["rte"])
+        self.area.atualizar()
+        self.area.desenhar_cabos()
+
+    def alternar_rpus(self) -> None:
+        """«RPUs/RTEs»: as duas camadas juntas."""
+        ver = not (self.area.camadas["rpu"] or self.area.camadas["rte"])
+        self.area.camadas["rpu"] = self.area.camadas["rte"] = ver
+        self.alternar_camada("rpu", ver)
+
+    def menu_camadas(self) -> None:
+        """«Camadas»: lista de marcar com tudo o que a planta mostra (pedido do Eng. Rodrigo, 06/12/2026)."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        estado = {**self.area.camadas, "cabos": self.area.ver_cabos,
+                  "diagramas": bool(self.visualizar.get("diagramas"))}
+        for nome, rotulo in ROTULOS_CAMADAS:
+            acao = menu.addAction(rotulo)
+            acao.setCheckable(True)
+            acao.setChecked(bool(estado.get(nome, True)))
+            acao.toggled.connect(lambda v, n=nome: self.alternar_camada(n, v))
+        self._menu_camadas = menu
+        menu.popup(QCursor.pos())
+
+    def ver_cabos(self, direcao: str | None) -> None:
+        """Controle de visualização dos cabos (pedido do Eng. Rodrigo, 06/12/2026): só os de uma direção, de forma
+        independente, ou os das duas juntos (`direcao` None). Só muda o que se vê; nada no modelo."""
+        if direcao is not None:
+            self.escolher_direcao(direcao)
+        self.area.parametros_cabos["duas_direcoes"] = direcao is None
+        for chave, d in (("ver_cabos_principal", pl.DIRECOES[0]), ("ver_cabos_secundaria", pl.DIRECOES[1]),
+                         ("ver_cabos_ambas", None)):
+            if chave in self.botoes:
+                self.botoes[chave].setCheckable(True)
+                self.botoes[chave].setChecked(d == direcao)
+        self.area.desenhar_cabos()
+        n = len(self.area.cabos_visiveis())
+        self.rodape.setText(f"Cabos à vista: {'2 direções' if direcao is None else direcao.lower()} ({n}).")
+
+    def adicionar_elevacao_e_cotas(self) -> bool:
+        """LP.6 (pedido do Eng. Rodrigo, 06/12/2026): marca o cabo escolhido, ou o do meio de cada RPU à vista, para a
+        elevação a cada passo e as cotas entre os pontos (`CaboLaje.cotar_elevacao`), num comando só; com todos já
+        marcados, desmarca."""
+        cabos = self.area.cabos_visiveis()
+        sel = self.area.selecionada
+        alvo = [sel] if isinstance(sel, pl.CaboLaje) else cc_cotas().cabo_do_meio(cabos)
+        alvo = [c for c in alvo if len(c.pontos) >= 2]
+        if not alvo:
+            self.rodape.setText("Adicionar elevação e cotas: não há cabos à vista; use «Gerar todos».")
+            return False
+        marcar = not all(c.cotar_elevacao for c in alvo)
+        ok = self._executar_varias([(c.id, {"cotar_elevacao": marcar}) for c in alvo if c.cotar_elevacao != marcar],
+                                   f"{'Adicionar' if marcar else 'Tirar'} elevação e cotas ({len(alvo)} cabo(s))")
+        self.area.desenhar_cabos()
+        sem = [c.nome for c in alvo if not c.alturas]
+        msg = f"Elevação e cotas {'adicionadas' if marcar else 'retiradas'} em {len(alvo)} cabo(s)."
+        if marcar and sem:
+            msg += f" Sem perfil (avulso ou sem «Gerar todos»): {', '.join(sem[:4])}."
+        self.rodape.setText(msg)
+        return ok
+
+    def inserir_linha_cotagem(self) -> None:
+        """«Linhas adicionais» do EAGLPRO (LP.6): «Linha de cotagem, ponto 1», ponto 2; conclui sozinha no 2º ponto."""
+        self.modo_planta()
+        self.area.cancelar()
+        self.area.modo = "linha_cotagem"
+        self.area.setFocus()
+        self.rodape.setText("Linhas adicionais: linha de cotagem, ponto 1 e ponto 2; Esc cancela. Cada cabo cortado "
+                            "mostra a altura do eixo acima do fundo da laje.")
+
+    def inserir_linha_cotagem_com(self, pontos: list) -> bool:
+        if len(pontos) < 2 or pontos[0] == pontos[-1]:
+            self.rodape.setText("A linha de cotagem precisa de 2 pontos diferentes.")
+            return False
+        linhas = self.pavimento.linhas_cotagem_cabos
+        nome = self._nome_livre("Linha", linhas)
+        linha = pl.LinhaCotagemCabos(nome=nome, pontos=[tuple(p) for p in pontos[:2]])
+        ok = self._executar_dif(cm.criar(self.edificio, linha, self.pavimento.id))
+        if ok:
+            self.area.parametros_cabos["cotas_linhas"] = True
+            self.area.selecionada = linha
+            self.area.desenhar_cabos()
+            n = len([c for c in cc_cotas().cotas_das_linhas(self.area.cabos_visiveis(), [linha])])
+            self.rodape.setText(f"{nome}: {n} cabo(s) cotado(s).")
+        return ok
+
     def desviar_cabos(self) -> bool:
         """«Desviar em furos e pilares» (LP.5b): desvia os cabos mostrados que passam por furos e pilares
         (`lajes.cabos_planta.desvio_dos_cabos`, NBR 6118 20.3.2.4 a 20.3.2.6), num comando só."""
@@ -2291,3 +2593,25 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self._estado()
         self.area.update()
         self._refazer_elevacao()
+
+
+def cc_cotas():
+    from estructo.lajes import cotas_cabos
+    return cotas_cabos
+
+
+def _angulo_legivel(angulo: float) -> float:
+    """Ângulo de texto lido da esquerda para a direita ou de baixo para cima, (−90°, 90°]."""
+    from estructo.aplicacoes.cabos_laje_desenho import _legivel
+    return _legivel(angulo)
+
+
+# LP.6: camadas da planta do editor (botão «Camadas»)
+CAMADAS = ("rpu", "rte", "numeros", "elevacoes", "cotas", "cruzamentos", "linhas")
+ROTULOS_CAMADAS = (("rpu", "RPU"), ("rte", "RTE"), ("cabos", "Cabos"), ("numeros", "Número dos cabos"),
+                   ("elevacoes", "Elevações dos cabos"), ("cotas", "Cotas entre pontos"),
+                   ("cruzamentos", "Cotas nos cruzamentos"), ("linhas", "Linhas adicionais"),
+                   ("diagramas", "Diagramas"))
+
+
+from estructo.aplicacoes.cabos_laje_desenho import MARGEM_RETA_MM  # noqa: E402 — a mesma folga da prancha

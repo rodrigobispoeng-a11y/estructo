@@ -31,6 +31,7 @@ ESPACAMENTO_MINIMO = 0.05       # m, 20.3.2.3 e 20.3.2.5
 FOLGA_FURO = 0.075              # m, 20.3.2.4
 FOLGA_PILAR = 0.075             # m, HIPÓTESE D-1233 (igual à do furo)
 INCLINACAO_DESVIO = 0.10        # 20.3.2.5: 1/10 na corda
+INCLINACAO_GRIP = 1.0 / 12.0    # arrasto do grip em planta: 1/12 (regra do Eng. Rodrigo, 06/12/2026; critério)
 CABOS_NO_PILAR = 2              # 20.3.2.6
 CAPA_MM = 1.5                   # mm, capa de PEAD (D-1153)
 PONTOS_TRANSICAO = 6            # pontos de cada meia parábola da transição do desvio
@@ -121,9 +122,39 @@ def sem_ponto(cabo, p: Ponto) -> dict[str, Any]:
     return {"pontos": pts, "alinhamento_editado": True}
 
 
-def com_vertice_movido(cabo, i: int, p: Ponto) -> dict[str, Any]:
-    """Grip do vértice `i` levado a `p`."""
+def ponto_no_limite_de_desvio(pontos: Sequence[Ponto], i: int, p: Ponto,
+                               inclinacao: float = INCLINACAO_GRIP) -> Ponto:
+    """O vértice `i` levado a `p` sem que os trechos vizinhos se inclinem mais que `inclinacao` (1/12, regra do Eng.
+    Rodrigo, 06/12/2026) em relação ao eixo do cabo (a reta da 1ª à última ponta): no referencial do eixo (s ao
+    longo, t transversal), t fica na faixa ±inclinacao·|Δs| de cada vizinho; com os vizinhos já fora do limite, o
+    ponto mais perto dessa faixa. O s não muda (o grip anda livre ao longo do cabo)."""
+    a, b = pontos[0], pontos[-1]
+    if i in (0, len(pontos) - 1) and len(pontos) > 2:        # ponta: o eixo pelos outros pontos
+        a, b = (pontos[1], pontos[-1]) if i == 0 else (pontos[0], pontos[-2])
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(ux, uy)
+    if n < 1e-9 or inclinacao <= 0:
+        return (float(p[0]), float(p[1]))
+    ux, uy = ux / n, uy / n
+
+    def st(q):
+        return ((q[0] - a[0]) * ux + (q[1] - a[1]) * uy, -(q[0] - a[0]) * uy + (q[1] - a[1]) * ux)
+    s, t = st(p)
+    baixo, cima = -math.inf, math.inf
+    for k in (i - 1, i + 1):
+        if 0 <= k < len(pontos):
+            sk, tk = st(pontos[k])
+            folga = inclinacao * abs(s - sk)
+            baixo, cima = max(baixo, tk - folga), min(cima, tk + folga)
+    t = (baixo + cima) / 2.0 if baixo > cima else min(max(t, baixo), cima)
+    return (a[0] + s * ux - t * uy, a[1] + s * uy + t * ux)
+
+
+def com_vertice_movido(cabo, i: int, p: Ponto, inclinacao: float | None = None) -> dict[str, Any]:
+    """Grip do vértice `i` levado a `p`; com `inclinacao`, preso ao limite de desvio (`ponto_no_limite_de_desvio`)."""
     pts = [tuple(q) for q in cabo.pontos]
+    if inclinacao:
+        p = ponto_no_limite_de_desvio(pts, i, p, inclinacao)
     pts[i] = (round(float(p[0]), 4), round(float(p[1]), 4))
     return {"pontos": pts, "alinhamento_editado": True}
 

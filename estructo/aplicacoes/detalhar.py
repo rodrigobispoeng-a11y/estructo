@@ -58,7 +58,7 @@ class Contexto:
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
-             "lajes": "grelhas", "puncao": "grelhas"}
+             "lajes": "grelhas", "puncao": "grelhas", "cabos_lajes": "grelhas"}
 
     @classmethod
     def do_tipo(cls, projeto, edificio, tipo: str, proc=None) -> "Contexto":
@@ -453,6 +453,13 @@ def _puncao(projeto, edificio, grelhas=None, pavimentos=None):
     return pd.documentos(projeto, edificio, grelhas, pavimentos)
 
 
+def _cabos_lajes(projeto, edificio, grelhas=None, pavimentos=None):
+    """LP.6: a planta de cabos de cada pavimento com cabos em planta (`aplicacoes.cabos_laje_desenho`), com a tabela de
+    protensão na prancha."""
+    from estructo.aplicacoes import cabos_laje_desenho as cld
+    return cld.documentos(projeto, edificio, grelhas, pavimentos)
+
+
 def _muros(projeto, edificio, calculados=None):
     """Muros de arrimo (22/11/2026, processamento global): o cálculo do motor do MuroCalc
     (`fundacoes.muros.central.calcular_muro`, o mesmo do Calcular muro) e o detalhe aprovado (`muro_desenho`, versão 7
@@ -580,6 +587,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos, c.lajes)),
     _det("puncao", "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)", {("puncao", "puncao")},
          lambda c: _puncao(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
+    _det("cabos_lajes", "Lajes protendidas: planta de cabos (editor de lajes protendidas)",
+         {("armadura_laje", "cabos_laje")}, lambda c: _cabos_lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}

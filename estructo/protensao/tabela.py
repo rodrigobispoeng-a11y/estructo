@@ -101,6 +101,43 @@ def linha_do_cabo(prot, det, aj, nome: str = "C1", quantidade: int = 1, ponta: f
                      a * quantidade, p * quantidade, 0, round(ini), round(fim), float(massa_linear))
 
 
+# LP.6: cabos em planta das lajes protendidas (`protensao_lajes.CaboLaje`). A massa linear da monocordoalha engraxada
+# Ø15,2 não está no resumo do TQS: HIPÓTESE D-1234, a do Ø12,7 do critério mais o aço a mais (área 1,40 − 0,99 cm² ×
+# 7,85 g/cm³ = 0,322 kgf/m); a capa e a graxa iguais.
+ACRESCIMO_ACO_15 = (1.40 - 0.99) * 0.785          # kgf/m
+
+
+def massa_linear_da_bitola(bitola: float, massa_12: float = MASSA_LINEAR[12.7]) -> float:
+    return round(massa_12 + (ACRESCIMO_ACO_15 if bitola > 14.0 else 0.0), 3)
+
+
+def linhas_dos_cabos_de_laje(cabos, ponta: float = PONTA_PROTENSAO,
+                             massa_linear: float = MASSA_LINEAR[12.7]) -> list[LinhaCabo]:
+    """As linhas da tabela de protensão da planta de cabos de laje (LP.6), na ordem dos números dos cabos (o número
+    da RPU, regra do Eng. Rodrigo de 05/12/2026): os cabos de mesmo número, cordoalhas, bitola, comprimento unitário
+    (0,1 m), ancoragens e alongamentos (mm) numa linha só, com a quantidade Q; cabos de uma RPU que ficaram diferentes
+    (desvio, edição) saem em outra linha com o mesmo nome (HIPÓTESE D-1234). Por cordoalha, como na tabela do TQS
+    (L_3_8): comprimento unitário = comprimento do cabo em planta + `ponta` em cada ponta ativa; A, P e I = placas
+    (uma por cordoalha) nas pontas ativas, passivas e nas intermediárias; alongamento por ponta ativa (mm)."""
+    grupos: dict[tuple, list] = {}
+    for c in cabos:
+        if len(c.pontos) < 2:
+            continue
+        pontas = (c.ancoragem_inicio, c.ancoragem_fim)
+        na = sum(1 for p in pontas if p == "Ativa")
+        nn = int(c.cordoalhas)
+        unit = round(_comprimento([(100.0 * x, 100.0 * y) for x, y in c.pontos]) + ponta * na, 1)
+        chave = (int(c.numero), nn, float(c.bitola), unit, na, 2 - na, len(c.intermediarias),
+                 round(float(c.alongamento_inicio)), round(float(c.alongamento_fim)))
+        grupos.setdefault(chave, []).append(c)
+    saida = []
+    for (num, nn, phi, unit, na, npas, ni, a_ini, a_fim), lista in sorted(grupos.items(), key=lambda kv: kv[0]):
+        q = len(lista)
+        saida.append(LinhaCabo(f"F{num}", nn, phi, q, unit, round(unit * nn * q, 1), na * nn * q, npas * nn * q,
+                               ni * nn * q, a_ini, a_fim, massa_linear_da_bitola(phi, massa_linear)))
+    return saida
+
+
 @dataclass
 class Resumo:
     diametro: float

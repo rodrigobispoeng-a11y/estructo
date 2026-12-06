@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from estructo.desenho import documento as dd
+from estructo.desenho import estilos_cota as ec
 from estructo.desenho import padroes_hachura as ph
 
 FAIXA = " - faixa"               # sufixo da camada da linha da faixa de distribuição de um ferro (sai preta)
@@ -232,8 +233,14 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 p1, p2, pos = (pt(q) for q in a.pontos)
                 # P.6h8d: a medida em cm, como as cotas do Estructo (`cotas.ParametrosCota`: cm, sem casas); o estilo
                 # EZDXF supõe o desenho em m (DIMLFAC 100) e o documento sai em mm: 4,50 m saía «450000»
-                sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel, "dimtxsty": ESTILO_ROMANS,
-                         "dimexo": papel, "dimexe": papel, "dimlfac": 100.0 / k, "dimdec": 0}
+                # 06/12/2026: o resto do DIMSTYLE é o estilo de cota dos detalhes (`estilos_cota.DETALHE`, o da seção do
+                # pilar): tique a 45°, chamadas e texto do lado de fora como na tela
+                if a.tipo == "Cota alinhada":
+                    direcao = None
+                else:
+                    direcao = (1.0, 0.0) if (a.orientacao or _orientacao(a.pontos)) == "horizontal" else (0.0, 1.0)
+                abaixo = ec.texto_abaixo(p1, p2, pos, ec.DETALHE, direcao)
+                sobre = {**ec.dimstyle(ec.DETALHE, papel, a.altura_texto, abaixo), "dimlfac": 100.0 / k}
                 txt = a.texto or "<>"
                 if a.tipo == "Cota alinhada":
                     dist = _distancia_assinada(p1, p2, pos)

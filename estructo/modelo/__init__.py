@@ -26,7 +26,7 @@ from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
 from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-724)
-from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, CotagemPlanta, DesenhoPlanta, Eixo, Escada, GrupoTitulosPlanta, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
 from estructo.modelo.piscinas import Parede, Piscina   # noqa: F401 (reexportado; PS.3)
@@ -206,6 +206,9 @@ class Pavimento:
     # T.5N3c: armação das lajes lida dos desenhos ARP/ARN do TQS (`tqs.armadura_lajes.ler_planta`), {face: dados};
     # vazio = a armação das lajes do Estructo
     armadura_lajes_tqs: dict[str, Any] = field(default_factory=dict)
+    # LP.1a: lajes protendidas, lançadas só no editor de lajes protendidas do pavimento (Eng. Rodrigo, 05/12/2026)
+    rpus: list[Any] = field(default_factory=list)   # RegiaoProtensaoUniforme (`estructo.modelo.protensao_lajes`)
+    rtes: list[Any] = field(default_factory=list)   # RegiaoTransferenciaEsforcos
 
     @property
     def altura(self):
@@ -309,6 +312,10 @@ class Edificio:
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
     cortes: list[CortePlanta] = field(default_factory=list)
     eixos: list[Eixo] = field(default_factory=list)      # J.3i: eixos de locação, em todas as plantas (desenho)
+    # G.18 (05/12/2026): títulos de fôrma replicados em todas as plantas (as instâncias ficam nos desenhos de cada uma)
+    grupos_titulos: list[GrupoTitulosPlanta] = field(default_factory=list)
+    # G.17c (05/12/2026): registro da cotagem automática por planta (as cotas automáticas apagadas pelo usuário)
+    cotagens: list[CotagemPlanta] = field(default_factory=list)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -703,12 +710,14 @@ class Projeto:
             ids.extend(p.id for p in e.pavimentos)
             ids.extend(pl.id for pl in e.pilares if isinstance(pl.id, str))
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
+            ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
+            ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
                                          *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
                                          *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio,
-                                         *p.alinhamentos_alvenaria)
+                                         *p.alinhamentos_alvenaria, *p.rpus, *p.rtes)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -1140,6 +1149,11 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             from estructo.modelo.elementos import validar_carga_reservatorio
             for j, carga in enumerate(pav.cargas_reservatorio):  # D-470
                 p.extend(validar_carga_reservatorio(carga, f"{base}.pavimentos[{k}].cargas_reservatorio[{j}]"))
+            from estructo.modelo.protensao_lajes import validar_rpu, validar_rte
+            for j, rpu in enumerate(pav.rpus):                  # LP.1a
+                p.extend(validar_rpu(rpu, f"{base}.pavimentos[{k}].rpus[{j}]"))
+            for j, rte in enumerate(pav.rtes):
+                p.extend(validar_rte(rte, f"{base}.pavimentos[{k}].rtes[{j}]"))
             from estructo.cargas.posicao import onde_cai
             for j, carga in enumerate(pav.cargas_pontuais):     # D-461: nome repetido pode (é só o rótulo)
                 bc = f"{base}.pavimentos[{k}].cargas_pontuais[{j}]"
@@ -1166,6 +1180,8 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
         p.extend(validar_casos(e, base))                        # D-460
         from estructo.modelo.elementos import validar_eixos
         p.extend(validar_eixos(e, base))
+        from estructo.modelo.titulos_planta import validar_grupos as validar_grupos_titulos
+        p.extend(validar_grupos_titulos(e, base))               # G.18
         p.extend(validar_excecoes(e, base))
         ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.pe_direito)
                             and isinstance(x.repeticoes, int)), key=lambda x: x.cota)
@@ -1350,6 +1366,8 @@ def garantir_fundacao(edificio: Edificio) -> Pavimento | None:
     for q in edificio.pavimentos:
         if _finito(q.cota) and cotas and q.cota == min(cotas) and (q.repeticoes or 1) <= 1:
             q.pe_direito = altura
+    from estructo.modelo.titulos_planta import instancias_faltantes
+    pav.desenhos.extend(instancias_faltantes(edificio, pav))     # G.18: a planta nova recebe os títulos replicados
     edificio.pavimentos.insert(0, pav)
     return pav
 

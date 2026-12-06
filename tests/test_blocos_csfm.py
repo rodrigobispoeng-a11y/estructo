@@ -167,11 +167,17 @@ def test_tirante_por_deslocamento_imposto():
         m.fixos[2 * n + 1] = 0.0
     m.fixos[2 * m.no(0, 0)] = 0.0
     desl = {2 * n + 1: 0.002 for n in m.nos_na_reta(0, 2.0, 0.4, 2.0)}  # 2 mm por passo; εud = 50 ‰ em 2 m = 100 mm
-    r = cs.calcular(m, passos=40, fator_max=40.0, deslocamento=desl)
+    r = cs.calcular(m, passos=40, fator_max=40.0, deslocamento=desl, parada=False)
     assert r.reacao_max == pytest.approx(2 * a22 * 1000 * 540 / 1.15, rel=0.01)
     assert r.curva[0][1] > 0
     assert r.motivo == "fator máximo atingido sem colapso"
     assert all(b[1] >= a[1] * (1 - 1e-3) for a, b in zip(r.curva, r.curva[1:]))  # resíduo de 0,1 %
+    # D-711: com os critérios de parada do livro (3.6.7, padrão), o cálculo para quando a barra chega a ftd na
+    # fissura, com a mesma carga última As·ftd
+    rp = cs.calcular(m, passos=40, fator_max=40.0, deslocamento=desl)
+    assert rp.motivo == "critério de parada (3.6.7): armadura na resistência ft na fissura"
+    assert rp.reacao_max == pytest.approx(2 * a22 * 1000 * 540 / 1.15, rel=0.01)
+    assert rp.colapso()
 
 
 def test_inicio_do_tcm_regularizado_d708():

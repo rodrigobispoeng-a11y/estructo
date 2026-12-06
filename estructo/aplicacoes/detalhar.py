@@ -608,10 +608,11 @@ def _sem_ids(v):
     return v
 
 
-def _aplicacao_sem_objetos(doc) -> dict:
+def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     """Os dados da aplicação sem a lista dos IDs dos objetos que ela gerou (`aplicacao["objetos"]`, P.6a3a) nem o mapa
-    das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026)."""
-    a = dd.para_dict(doc)["aplicacao"]
+    das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
+    `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
+    a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
     return _sem_ids({k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")})
 
 
@@ -619,7 +620,7 @@ def mesmo_desenho(a, b) -> bool:
     """Os dois documentos têm o mesmo desenho (escala, níveis, objetos, dados da aplicação e multiplicador)."""
     da, db = dd.para_dict(a), dd.para_dict(b)
     return (all(_sem_ids(da[c]) == _sem_ids(db[c]) for c in CAMPOS_DO_DESENHO if c != "aplicacao")
-            and _aplicacao_sem_objetos(a) == _aplicacao_sem_objetos(b))
+            and _aplicacao_sem_objetos(a, da) == _aplicacao_sem_objetos(b, db))
 
 
 def mesmo_calculo(atual, novo) -> bool:
@@ -692,13 +693,16 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
             res.novos.append(obj.nome)
             continue
-        depois = copy.deepcopy(atual)
-        if forma_mudou(edificio, atual):
+        mudou_forma = forma_mudou(edificio, atual)
+        refazer = not mudou_forma and atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo)
+        if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
             # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
+            depois = copy.deepcopy(atual)
             depois.desatualizado = True
             res.forma_tqs_alterada[atual.id] = atual.nome
-        elif atual.verificacao == vf.GERADA and not mesmo_desenho(atual, novo):
+        elif refazer:
+            depois = copy.deepcopy(atual)
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
             depois.desatualizado = False
@@ -706,8 +710,14 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             if vf.folhas_emitidas_com(edificio, atual.id):
                 res.refeitos_emitidos[atual.id] = atual.nome
         else:
-            depois.desatualizado = atual.verificacao != vf.GERADA and not mesmo_calculo(atual, novo)
-            (res.desatualizados if depois.desatualizado else res.iguais).append(atual.nome)
+            desatualizado = atual.verificacao != vf.GERADA and not mesmo_calculo(atual, novo)
+            (res.desatualizados if desatualizado else res.iguais).append(atual.nome)
+            if desatualizado == atual.desatualizado:
+                # IU.F20 (06/12/2026): o detalhe fica como está (a mesma marca ⚠); a cópia inteira do documento
+                # sairia igual ao atual e não entraria na diferença
+                continue
+            depois = copy.deepcopy(atual)
+            depois.desatualizado = desatualizado
         if depois != atual:
             alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))

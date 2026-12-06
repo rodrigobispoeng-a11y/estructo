@@ -18,6 +18,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
+from estructo.desenho.estilos_cota import FORMA as _FORMA
+
 Ponto = tuple[float, float]
 
 TIPOS_COTA = ("Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
@@ -37,22 +39,29 @@ SIMBOLO_ACUMULADA = "Seta alongada"
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}
 SIMBOLO_ARCO = ("Antes do texto", "Acima do texto", "Nenhum")
 PREFIXO_COTA = "CT"
+# G.17: pontos dos lados das faixas das vigas (vigas internas): 1/3, 2/3 e de 10 % em 10 % de 1/20 a 19/20
+FRACOES_LADO = (1 / 3, 2 / 3, *(i / 20 for i in range(1, 20)))
 TOL_ANCORA = 1e-3          # m: ponto clicado a menos de 1 mm de um vértice amarra a cota nele
 
 
 @dataclass(frozen=True)
 class ParametrosCota:
-    """O que a geometria precisa do estilo (mm de papel)."""
-    simbolo: str = "Tick arquitetônico"
-    simbolo_mm: float = 1.5
-    afastamento_texto_mm: float = 1.0           # 1 mm do texto à linha (23/11/2026; antes 0,8)
-    extensao_mm: float = 1.5
-    afastamento_origem_mm: float = 1.0
-    unidade: str = "cm"
-    precisao: int = 0
+    """O que a geometria precisa do estilo (mm de papel). Os valores de fábrica são os do estilo de cota da planta de
+    fôrmas (`estilos_cota.FORMA`, ponto único dos estilos de cota, 06/12/2026); os detalhes usam `estilos_cota.DETALHE`
+    (`estilos_cota.parametros`)."""
+    simbolo: str = _FORMA.simbolo
+    simbolo_mm: float = _FORMA.simbolo_mm
+    afastamento_texto_mm: float = _FORMA.afastamento_texto_mm      # 1 mm do texto à linha (23/11/2026; antes 0,8)
+    extensao_mm: float = _FORMA.extensao_mm
+    afastamento_origem_mm: float = _FORMA.afastamento_origem_mm
+    unidade: str = _FORMA.unidade
+    precisao: int = _FORMA.precisao
     precisao_angular: int = 0
     simbolo_arco: str = "Antes do texto"
-    texto_mm: float = 2.0          # J.15g4: altura das maiúsculas do texto (para saber se ele cabe na cota)
+    texto_mm: float = _FORMA.texto_mm          # J.15g4: altura das maiúsculas do texto (para saber se ele cabe na cota)
+    alem_mm: float = _FORMA.alem_mm            # a linha de cota passa das chamadas (detalhes: 1,8 mm, 06/12/2026)
+    texto_por_fora: bool = _FORMA.texto_por_fora   # o texto do lado da linha longe do objeto (detalhes, 06/12/2026)
+    romans: bool = False                       # largura do texto medida na Romans (lição 42 do HANDOFF)
 
     @classmethod
     def do_estilo(cls, estilo) -> "ParametrosCota":
@@ -165,37 +174,47 @@ def _cota_acumulada(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float
 def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tipo: str, par: ParametrosCota,
                mm: Callable[[float], float], exibido: str = "") -> GeometriaCota:
     """Linha de cota de a a b (já na posição) com as linhas de chamada desde base1 e base2 (pontos medidos)."""
-    linhas = [(a, b)]
-    for base, ponta in ((base1, a), (base2, b)):
-        u = _unit(_sub(ponta, base))
-        if u is None:
-            continue
-        d = math.dist(base, ponta)
-        inicio = _soma(base, u, min(mm(par.afastamento_origem_mm), d))
-        linhas.append((inicio, _soma(ponta, u, mm(par.extensao_mm))))
     u = _unit(_sub(b, a)) or (1.0, 0.0)
+    alem = mm(par.alem_mm) if par.alem_mm else 0.0
+    linhas = [(_soma(a, u, -alem), _soma(b, u, alem)) if alem else (a, b)]
+    fora_do_objeto = None                              # normal da linha para o lado longe do objeto
+    for base, ponta in ((base1, a), (base2, b)):
+        v = _unit(_sub(ponta, base))
+        if v is None:
+            continue
+        fora_do_objeto = fora_do_objeto or v
+        d = math.dist(base, ponta)
+        inicio = _soma(base, v, min(mm(par.afastamento_origem_mm), d))
+        linhas.append((inicio, _soma(ponta, v, mm(par.extensao_mm))))
     graus = math.degrees(math.atan2(u[1], u[0]))
     ang = _legivel(graus)
     normal = (-math.sin(math.radians(ang)), math.cos(math.radians(ang)))   # "para cima" do texto
+    # 06/12/2026 (estilo de cota dos detalhes, o da seção do pilar): o texto do lado de fora da linha
+    embaixo = bool(par.texto_por_fora and fora_do_objeto is not None
+                   and fora_do_objeto[0] * normal[0] + fora_do_objeto[1] * normal[1] < 0)
     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     texto = formatar(tipo, valor, par)
-    texto_pt = _soma(meio, normal, mm(par.afastamento_texto_mm))
-    simbolos = [(a, graus + 180.0), (b, graus)]
     # o que aparece: o texto próprio com "<>" trocado pela medida (revisor J.15g4), senão a medida
     conteudo = exibido.replace("<>", texto) if exibido else texto
-    largura = mm(largura_do_texto_mm(conteudo, par.texto_mm))
+    n_linhas = len(conteudo.split("\n"))
+    altura_bloco = mm(par.texto_mm) * (1 + 1.6 * (n_linhas - 1))
+    texto_pt = _soma(meio, normal, -(mm(par.afastamento_texto_mm) + altura_bloco) if embaixo
+                     else mm(par.afastamento_texto_mm))
+    simbolos = [(a, graus + 180.0), (b, graus)]
+    largura = mm(largura_do_texto_mm(conteudo, par.texto_mm, par.romans))
     fora = largura > math.dist(a, b)
     if fora:
         # J.15g4 (pedido de 11/11/2026 00h07): o texto não cabe entre as linhas de chamada: vai para fora, depois da
         # ponta a (esquerda ou de baixo), embaixo da linha de cota, que se prolonga até o fim dele. Várias linhas: o
-        # bloco todo fica embaixo (a tela empilha para cima a 1,6 × a altura a partir de ponto_texto)
-        recuo = mm(par.simbolo_mm) + mm(par.afastamento_texto_mm)
+        # bloco todo fica embaixo (a tela empilha para cima a 1,6 × a altura a partir de ponto_texto). Com o texto
+        # por fora (detalhes), do lado de fora da linha
+        recuo = max(mm(par.simbolo_mm), alem) + mm(par.afastamento_texto_mm)
         fim = _soma(a, u, -(recuo + largura))
         linhas.append((a, fim))
         centro = _soma(a, u, -(recuo + largura / 2))
-        n_linhas = len(conteudo.split("\n"))
-        abaixo = mm(par.afastamento_texto_mm) + mm(par.texto_mm) * (1 + 1.6 * (n_linhas - 1))
-        texto_pt = _soma(centro, normal, -abaixo)
+        cima = par.texto_por_fora and not embaixo and fora_do_objeto is not None
+        texto_pt = _soma(centro, normal, mm(par.afastamento_texto_mm) if cima
+                         else -(mm(par.afastamento_texto_mm) + altura_bloco))
     return GeometriaCota(valor, texto, texto_pt, ang, linhas, [], simbolos, texto_fora=fora)
 
 
@@ -204,9 +223,13 @@ def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tip
 _LARGURA_CARACTER = {**{c: 0.78 for c in "0123456789"}, ",": 0.39, ".": 0.39, " ": 0.39}
 
 
-def largura_do_texto_mm(texto: str, altura_mm: float) -> float:
-    """Largura estimada do texto (mm de papel) com maiúsculas de `altura_mm`, para saber se ele cabe na cota."""
+def largura_do_texto_mm(texto: str, altura_mm: float, romans: bool = False) -> float:
+    """Largura estimada do texto (mm de papel) com maiúsculas de `altura_mm`, para saber se ele cabe na cota; `romans`:
+    a largura real na Romans (as cotas dos detalhes)."""
     linhas = texto.split("\n") or [""]
+    if romans:
+        from estructo.desenho.fonte_romans import largura_do_texto
+        return max(largura_do_texto(linha, altura_mm) for linha in linhas)
     return max(sum(_LARGURA_CARACTER.get(c, 0.9) for c in linha) for linha in linhas) * altura_mm
 
 
@@ -343,11 +366,27 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
     if figuras is None:
         from estructo.planta import figuras_da_planta
         figuras = figuras_da_planta(edificio, pavimento.id)
+    from estructo.geometria.poligonos import centroide
     for f in figuras:
         if f.tipo == "Pilar" and f.camada == "ativo" and f.contornos:
             n = len(f.contornos[0])
             for k, q in enumerate(f.contornos[0]):
                 mapa[f"{f.elemento_id}|n{n}v{k}"] = (float(q[0]), float(q[1]))
+            # G.17a (05/12/2026): o centro da seção, para a cadeia entre os eixos dos pilares
+            try:
+                c = centroide(f.contornos[0])
+            except ValueError:                        # seção sem área (a validação acusa)
+                continue
+            mapa[f"{f.elemento_id}|n{n}c"] = (float(c[0]), float(c[1]))
+    for ab in getattr(pavimento, "aberturas", None) or ():   # G.17b: vértices das aberturas (shafts e furos)
+        n = len(ab.contorno)
+        for k, q in enumerate(ab.contorno):
+            mapa[f"{ab.id}|n{n}a{k}"] = (float(q[0]), float(q[1]))
+    for laje in pavimento.lajes:                         # G.17b: vértices dos furos das lajes ("<id>|n<N>h<j>v<k>")
+        for j, furo in enumerate(getattr(laje, "furos", None) or ()):
+            n = len(furo)
+            for k, q in enumerate(furo):
+                mapa[f"{laje.id}|n{n}h{j}v{k}"] = (float(q[0]), float(q[1]))
     for viga in pavimento.vigas:
         v = pt.ler(viga, pavimento.id, 1)
         pontos = [(float(x), float(y)) for x, y in v.pontos]
@@ -361,6 +400,15 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
         for i, faixa in enumerate(faixas):
             for k, q in enumerate(faixa):
                 mapa[f"{viga.id}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
+            # G.17 (05/12/2026, vigas internas): meio de cada lado da faixa ("<id>|n<N>f<i>m<k>", lado k → k+1)
+            # e os pontos em FRACOES_LADO do lado ("...f<i>s<k>_<j>"), onde a cadeia de través da viga
+            # interna passa (a cota mede no próprio lado, sem linha de chamada ao longo da face)
+            for k, q in enumerate(faixa):
+                r = faixa[(k + 1) % len(faixa)]
+                mapa[f"{viga.id}|n{n}f{i}m{k}"] = ((float(q[0]) + float(r[0])) / 2, (float(q[1]) + float(r[1])) / 2)
+                for j, t in enumerate(FRACOES_LADO, start=1):
+                    mapa[f"{viga.id}|n{n}f{i}s{k}_{j}"] = (float(q[0]) + t * (float(r[0]) - float(q[0])),
+                                                          float(q[1]) + t * (float(r[1]) - float(q[1])))
     # 21/11/2026: pontas dos eixos de locação ("<id>|n2x<k>"): a cotagem dos eixos acompanha o eixo movido
     from estructo.modelo.elementos import eixo_visivel
     for eixo in getattr(edificio, "eixos", None) or ():

@@ -225,12 +225,31 @@ def _cor_hospedeiro(h) -> tuple:
     return COR_HOSPEDEIRO, OPACIDADE_HOSPEDEIRO
 
 
+# IU.F18 (06/12/2026): o sólido de cada barra e de cada hospedeiro, feito uma vez. A janela de ferros em 3D refaz a
+# cena a cada troca de cor, opacidade ou grupo visível (e a montagem em segundo plano já os deixa prontos); a barra e
+# o hospedeiro são imutáveis, guardados pelo id do objeto e conferidos com `is` (igualdade de dataclass trataria
+# 0,0 e −0,0 como iguais). O sólido é imutável (SolidoMalha congelado): quem muda cor ou opacidade usa `replace`.
+_SOLIDOS: dict = {}
+_MAX_SOLIDOS = 20000
+
+
+def _guardado(obj, fazer) -> SolidoMalha:
+    par = _SOLIDOS.get(id(obj))
+    if par is not None and par[0] is obj:
+        return par[1]
+    x = fazer()
+    if len(_SOLIDOS) >= _MAX_SOLIDOS:
+        _SOLIDOS.clear()
+    _SOLIDOS[id(obj)] = (obj, x)
+    return x
+
+
 def solidos(barras, hospedeiros=(), itens=()) -> list[SolidoMalha]:
     """Sólidos da cena: um tubo por barra (elemento_id = id da barra), um prisma por hospedeiro
     (`hosp:<id>`) e um marcador por item verificado (`colisao:<índice>`, na ordem recebida)."""
-    saida = [_solido(b.id, b.id, TIPO_BARRA, tubo(b), COR_BARRA) for b in barras]
-    saida += [_solido(PREFIXO_HOSPEDEIRO + h.id, PREFIXO_HOSPEDEIRO + h.id, TIPO_HOSPEDEIRO, malha_hospedeiro(h),
-                      *_cor_hospedeiro(h)) for h in hospedeiros]
+    saida = [_guardado(b, lambda b=b: _solido(b.id, b.id, TIPO_BARRA, tubo(b), COR_BARRA)) for b in barras]
+    saida += [_guardado(h, lambda h=h: _solido(PREFIXO_HOSPEDEIRO + h.id, PREFIXO_HOSPEDEIRO + h.id, TIPO_HOSPEDEIRO,
+                                               malha_hospedeiro(h), *_cor_hospedeiro(h))) for h in hospedeiros]
     for k, item in enumerate(itens):
         item = item[0] if isinstance(item, tuple) else item
         saida.append(_solido(f"{PREFIXO_COLISAO}{k}", f"{PREFIXO_COLISAO}{k}", TIPO_COLISAO,

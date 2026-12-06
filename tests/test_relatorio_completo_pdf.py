@@ -176,6 +176,13 @@ def test_relatorio_completo_do_caso(qtbot, tmp_path, ctx_pilares):
     assert list(folhas) == [s.numero for s in rc.roteiro(ctx_pilares, rc.Opcoes(nivel=rc.COMPLETO))]
     assert list(folhas.values()) == sorted(folhas.values()) and folhas["1"] >= 3     # capa e sumário antes
     assert r.folhas == _paginas_do_pdf(caminho) >= len(folhas) + 2
+    # R.7b: marcadores com a capa, o sumário e cada seção na folha em que começa, aninhados pelo nível
+    from estructo.pdf_marcadores import ler_marcadores
+    marc = ler_marcadores(str(caminho))
+    secoes = rc.roteiro(ctx_pilares, rc.Opcoes(nivel=rc.COMPLETO))
+    assert marc[:2] == [(1, "Capa", 1), (1, "Sumário", 2)]
+    assert [(n, f) for n, _t, f in marc[2:]] == [(min(s.nivel, 3), folhas[s.numero]) for s in secoes]
+    assert all(t.startswith(s.numero + " ") for (_n, t, _f), s in zip(marc[2:], secoes))
 
 
 def test_janela_gera_o_relatorio_completo(qtbot, tmp_path, ctx_pilares):

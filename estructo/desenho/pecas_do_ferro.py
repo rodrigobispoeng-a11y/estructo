@@ -21,13 +21,17 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from estructo.desenho import estilos_cota as _ec
+
 TOL_MM = 0.5                   # a chamada passa pela ponta
 CHAMADA_PERTO_MM = 3.0         # a chamada começa até aqui da barra (no modelo, 1 mm)
 TIQUE_MAX_MM = 4.0             # o tique tem 1,5 mm
 TEXTO_PERTO_MM = 6.0           # o valor fica a até 6 mm da linha de cota
 TEXTO_FORA_MM = 15.0           # o valor fora das chamadas (cota curta) fica até aqui além delas
-FOLGA_TEXTO_MM = 1.2           # o valor centrado precisa disto de folga entre as chamadas (`viga_desenho._cota`)
-AFASTA_TEXTO_FORA_MM = 0.6     # o valor fora: além da linha de cota (`viga_desenho._cota`: + 0,06 cm de papel)
+# o valor centrado precisa disto de folga entre as chamadas e, fora, fica isto além da linha de cota: o estilo de cota
+# dos detalhes (`estilos_cota.em_tracos`, 06/12/2026; antes 1,2 e 0,6 mm)
+FOLGA_TEXTO_MM = _ec.FOLGA_CABER_MM
+AFASTA_TEXTO_FORA_MM = _ec.DETALHE.afastamento_texto_mm
 _NUMERO = re.compile(r"^\d+$")
 
 

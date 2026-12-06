@@ -243,6 +243,8 @@ class PlantaLDF:
     lajes: list[LajeLDF] = field(default_factory=list)
     cargas: list[CargaLDF] = field(default_factory=list)
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
+    # PB.5: «BURACO x,y; ...; NVD n», furo de laje (abertura) do Modelador, polígono fechado (o 1º ponto repetido)
+    buracos: list[list[tuple[float, float]]] = field(default_factory=list)
     vazios_nervura: list[VazioNervura] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
 
@@ -338,6 +340,14 @@ class _Leitor:
         tokens = _TOKEN.findall(linha)
         if tokens[0] == "CAPITEL":
             self.p.capiteis.append(_pares(linha))
+            return
+        if tokens[0] == "BURACO":
+            pts = _pares(linha)
+            if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
+                pts = pts[:-1]
+            if len(pts) < 3:
+                raise ValueError(f"linha {n}: BURACO com menos de 3 vértices")
+            self.p.buracos.append(pts)
             return
         if tokens[0] == "VNERV":
             (centro,) = _pares(linha)[:1] or [None]

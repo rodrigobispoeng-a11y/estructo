@@ -9,7 +9,7 @@ Oráculos calculados à mão:
 """
 import pytest
 
-from estructo.geometria.triangulacao import triangular
+from estructo.geometria.triangulacao import trapezios, triangular, triangular_robusto
 
 
 def _area(pts, tri):
@@ -68,10 +68,10 @@ def _no_poligono(p, anel):
     return dentro
 
 
-def _confere_cobertura(contorno, furos, n=600, semente=7):
+def _confere_cobertura(contorno, furos, n=600, semente=7, funcao=triangular):
     import random
     rng = random.Random(semente)
-    pts, tri = triangular(contorno, furos)
+    pts, tri = funcao(contorno, furos)
     xs = [p[0] for p in contorno]
     ys = [p[1] for p in contorno]
     area_esperada = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(contorno, contorno[1:] + contorno[:1]))) / 2
@@ -124,3 +124,50 @@ def test_lajes_aleatorias_com_ate_oito_furos():
             y1 = h * (j + rng.uniform(0.6, 0.9)) / 4
             furos.append(((i, j), [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]))
         _confere_cobertura([(0, 0), (w, 0), (w, h), (0, h)], [f for _, f in furos], n=150, semente=caso)
+
+
+# --- 05/12/2026: triangulação conferida (recorte 3D das escadas) ----------------------------------------------------
+# Resto do recorte da escada do edifício-modelo na viga de apoio (tampa da escada, em m no plano da face): oito
+# vértices, com o trecho 0–4 a menos de 0,3 µm da aresta 7 → 0 (duas arestas se cruzam no µm). O corte de orelhas
+# devolvia 0,028937 m² sem erro, contra 0,028160 m² do polígono (a orelha 4-6-7 passava por cima dos vértices 2 e 3).
+TAMPA_ESCADA = [(-4.124999, -2.850016), (-4.124999, -2.850273), (-4.081188, -2.820001), (-4.081776, -2.820001),
+                (-3.908965, -2.699999), (-3.907518, -2.699999), (0.0, 0.0), (-0.28, -0.18)]
+
+
+def _shoelace(anel):
+    return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(anel, anel[1:] + anel[:1])) / 2
+
+
+def test_corte_de_orelhas_errava_a_area_da_tampa_da_escada():
+    # oráculo: fórmula do laço (shoelace) = 0,028160386 m², feita sobre os vértices, sem triangular
+    alvo = _shoelace(TAMPA_ESCADA)
+    assert alvo == pytest.approx(0.028160386, abs=1e-9)
+    pts, tri = triangular(TAMPA_ESCADA)
+    assert _area(pts, tri) == pytest.approx(0.028936547, abs=1e-9)        # o erro que existia (fica registrado)
+    # a versão conferida percebe a diferença e vai aos trapézios; o laço de ~0,3 µm de largura onde as arestas se
+    # cruzam (volta −1, que o laço subtrai e a regra das voltas > 0 não conta) fica no máximo em 1e-7 m²
+    pts, tri = triangular_robusto(TAMPA_ESCADA)
+    assert _area(pts, tri) == pytest.approx(alvo, abs=1e-7)
+
+
+def test_trapezios_quadrado_com_furo_e_l():
+    # 4 × 4 com furo 1 × 1 (1,5..2,5): 16 − 1 = 15 m²; L 0..4 sem o quadrante 2..4 × 2..4: 12 m²
+    _confere_cobertura([(0, 0), (4, 0), (4, 4), (0, 4)], [[(1.5, 1.5), (2.5, 1.5), (2.5, 2.5), (1.5, 2.5)]],
+                       funcao=lambda c, f: trapezios([c, *[g[::-1] for g in f]]))
+    pts, tri = trapezios([[(0, 0), (4, 0), (4, 2), (2, 2), (2, 4), (0, 4)]])
+    assert _area(pts, tri) == pytest.approx(12)
+
+
+def test_trapezios_contorno_inclinado_com_furo_triangular():
+    # paralelogramo base 6, altura 3 (18 m²) menos triângulo de base 2 e altura 1 (1 m²) = 17 m²
+    contorno = [(0, 0), (6, 0), (8, 3), (2, 3)]
+    furo = [(3, 1), (4, 2), (5, 1)]                    # horário
+    _confere_cobertura(contorno, [furo], funcao=lambda c, f: trapezios([c, *f]))
+    pts, tri = trapezios([contorno, furo])
+    assert _area(pts, tri) == pytest.approx(17)
+
+
+def test_robusto_igual_ao_corte_de_orelhas_quando_ele_acerta():
+    contorno = [(0, 0), (6, 0), (6, 5), (0, 5)]
+    furos = [[(1, 1), (2, 1), (2, 2), (1, 2)], [(4, 1), (4.5, 1), (4.5, 3), (4, 3)]]
+    assert triangular_robusto(contorno, furos) == triangular(contorno, furos)

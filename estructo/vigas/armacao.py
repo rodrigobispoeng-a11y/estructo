@@ -252,6 +252,9 @@ def _pode_abrir(res: ResultadoViga, trecho, s0: float, s1: float, indice: int, a
     if trecho.torcao is not None and trecho.tsd >= ParametrosArmacao().tsd_ruido:
         avisos.append(f"Vão {indice}: estribos fechados (torção, 18.3.4).")
         return False
+    if getattr(trecho, "acao_local", None) is not None:                                   # FR.3a (D-1163)
+        avisos.append(f"Vão {indice}: estribos fechados ({trecho.acao_local.tipo.lower()} na borda, D-1163).")
+        return False
     env = res.envoltoria
     m_neg = extremo(env.x, env.m_min, s0, s1, maior=False)[1]
     if m_neg < -1e-6:
@@ -1568,6 +1571,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         n_pos = math.ceil(trecho / est.s - 1e-9)
         tr = cortantes[v.indice]
         com_torcao = tr.torcao is not None and tr.tsd >= par.tsd_ruido
+        # FR.3a (procedimento França 9074, D-1163): ação local na borda pede o estribo fechado, como a torção
+        com_torcao = com_torcao or getattr(tr, "acao_local", None) is not None
         fechado = not aberto and (escolha == "Fechado" or (escolha != "Normal" and par.estribo_fechado_torcao
                                                             and com_torcao))
         if est.ramos == 6:                # D-406: 1 externo (toda a largura) + 2 internos iguais entrelaçados

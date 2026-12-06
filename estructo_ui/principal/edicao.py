@@ -375,6 +375,137 @@ class EdicaoPlantaMixin:
         texto, ok = QInputDialog.getMultiLineText(self, titulo, "Texto:", atual)
         return texto if ok and texto.strip() else None
 
+    def perguntar_titulo(self, titulo: str, atual: str = "", em_todos: bool = True) -> tuple[str, bool] | None:
+        """G.18: texto do título e a opção «Em todos os pavimentos» (gancho para os testes); vazio ou cancelado: None."""
+        from estructo_ui.janelas.titulo_replicado import JanelaTituloReplicado
+        janela = JanelaTituloReplicado(titulo, atual, em_todos, self)
+        return janela.resposta() if janela.exec() == JanelaTituloReplicado.DialogCode.Accepted else None
+
+    # --- G.18 e G.16: títulos replicados em todas as plantas ----------------------------------------------------
+    def _titulos_da_selecao(self):
+        """(edifício, [(pavimento_id, desenho)]) dos Títulos e Textos escolhidos na planta."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return None, []
+        saida = []
+        for i in self._ids_do_modelo():
+            try:
+                tipo, pav_id, _k, obj = cm.localizar(e, i)
+            except cm.ComandoRecusado:
+                continue
+            if tipo == "DesenhoPlanta" and obj.tipo in ("Título", "Texto"):
+                saida.append((pav_id, obj))
+        return e, saida
+
+    def replicar_titulo(self) -> bool:
+        """«Pôr em todos os pavimentos»: o Título ou Texto solto escolhido passa a ser um título replicado (G.18)."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo import titulos_planta as tp
+        e, sel = self._titulos_da_selecao()
+        soltos = [(p, d) for p, d in sel if not d.grupo_titulo]
+        if e is None or len(soltos) != 1:
+            self.statusBar().showMessage("Escolha um título ou texto solto para pôr em todos os pavimentos", 4000)
+            return False
+        pav_id, d = soltos[0]
+        novo = tp.criar_em_todos(e, pav_id, d)
+        # o desenho escolhido vira a instância desta planta (apaga o solto e cria a instância com o mesmo nome)
+        criados = tuple(x for x in novo.criados if x.pavimento_id != pav_id or x.tipo != "DesenhoPlanta")
+        instancia = next(x for x in novo.criados if x.pavimento_id == pav_id and x.tipo == "DesenhoPlanta")
+        _t, _p, k, _o = cm.localizar(e, d.id)
+        dif = cm.Diferenca(novo.descricao, e.id, criados=criados + (cm.Entrada(
+            instancia.id, "DesenhoPlanta", pav_id, k, instancia.objeto),),
+            apagados=(cm.Entrada(d.id, "DesenhoPlanta", pav_id, k, d),))
+        return self._executar_dominio(dif)
+
+    def apagar_titulo_em_todos(self) -> bool:
+        """«Apagar em todos os pavimentos» (G.18b): o grupo do título escolhido e todas as instâncias."""
+        from estructo.modelo import titulos_planta as tp
+        e, sel = self._titulos_da_selecao()
+        grupos = {d.grupo_titulo for _p, d in sel if d.grupo_titulo}
+        if e is None or len(grupos) != 1:
+            self.statusBar().showMessage("Escolha um título replicado", 4000)
+            return False
+        return self._executar_dominio(tp.apagar_em_todos(e, grupos.pop()))
+
+    def desvincular_titulo(self) -> bool:
+        """«Desvincular deste pavimento» (G.18b) ou, se já desvinculado, «Vincular ao grupo»."""
+        from estructo.modelo import titulos_planta as tp
+        e, sel = self._titulos_da_selecao()
+        alvo = [d for _p, d in sel if d.grupo_titulo]
+        if e is None or len(alvo) != 1:
+            self.statusBar().showMessage("Escolha um título replicado", 4000)
+            return False
+        d = alvo[0]
+        return self._executar_dominio(tp.revincular(e, d.id) if d.desvinculado else tp.desvincular(e, d.id))
+
+    def titulo_automatico(self) -> bool:
+        """G.16: o título de fôrma padrão no canto superior esquerdo de todas as plantas (mesma posição), na escala
+        da vista e com a altura do estilo de anotação do Título."""
+        from estructo.desenho import estilos_anotacao as ea
+        from estructo.modelo import comandos as cm
+        from estructo.modelo import titulos_planta as tp
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta is not None else None
+        if e is None or not planta.pavimento_ativo:
+            self.statusBar().showMessage("Abra uma planta para criar o título automático", 4000)
+            return False
+        altura = ea.campos_para_desenho(self.estilos_anotacao(e), "Título").get("altura_texto", 8.0)
+        try:
+            dif = tp.criar_automatico(e, planta.pavimento_ativo, planta.denominador(), altura,
+                                      raio_bolha_mm=planta.estilo_projeto.eixo_raio_bolha_mm)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Título automático: {recusa}", 6000)
+            return False
+        return self._executar_dominio(dif)
+
+    def perguntar_escopo_cotagem(self) -> str | None:
+        """G.17c: «Esta planta», «Todas as plantas» ou None (cancelado); gancho dos testes."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Question, "Cotar automaticamente",
+                            "Cotar só esta planta ou todas as plantas do edifício?\nAs cotas editadas à mão ficam como "
+                            "estão e as apagadas não voltam.", QMessageBox.StandardButton.Cancel, self)
+        esta = caixa.addButton("Esta planta", QMessageBox.ButtonRole.AcceptRole)
+        todas = caixa.addButton("Todas as plantas", QMessageBox.ButtonRole.AcceptRole)
+        caixa.setDefaultButton(esta)
+        caixa.exec()
+        return {esta: "Esta planta", todas: "Todas as plantas"}.get(caixa.clickedButton())
+
+    def cotar_automaticamente(self) -> bool:
+        """G.17c: cotas entre eixos dos pilares, acumulada, faces, aberturas e totais na planta aberta (ou em todas),
+        na escala da vista e pelos critérios «Cotagem automática» (Formas). Repetir o comando atualiza as cotas sem
+        desfazer o que o usuário editou ou apagou; um Ctrl+Z desfaz tudo."""
+        from estructo import criterios as cr
+        from estructo.desenho import cotagem_automatica as ca
+        from estructo.modelo import comandos as cm
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta is not None else None
+        if e is None or not planta.pavimento_ativo:
+            self.statusBar().showMessage("Abra uma planta para cotar automaticamente", 4000)
+            return False
+        escopo = self.perguntar_escopo_cotagem()
+        if escopo is None:
+            return False
+        ids = [p.id for p in e.pavimentos] if escopo == "Todas as plantas" else [planta.pavimento_ativo]
+
+        def valor(chave):
+            return cr.valor_efetivo(chave, self.projeto.criterios, e.norma, edificio=e.id).valor
+        try:
+            dif = ca.cotar(e, ids, planta.denominador() / 1000.0, tuple(valor("formas_cotagem_cotar")),
+                           float(valor("formas_cotagem_afastamento")), float(valor("formas_cotagem_passo")))
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Cotar automaticamente: {recusa}", 6000)
+            return False
+        if dif.vazia:
+            self.statusBar().showMessage("Cotar automaticamente: as cotas já estão em dia", 5000)
+            return True
+        ok = self._executar_dominio(dif)
+        if ok:
+            n = sum(1 for x in dif.criados if x.tipo == "DesenhoPlanta")
+            self.statusBar().showMessage(f"Cotar automaticamente: {n} cota(s) nova(s), {len(dif.apagados)} "
+                                         "refeita(s) ou retirada(s); Ctrl+Z desfaz", 6000)
+        return ok
+
     def perguntar_furo(self, furo, viga):
         """Janela "Dados de furos em vigas" (gancho dos testes); cancelada: None."""
         from estructo_ui.janelas.furo_viga import JanelaFuroViga
@@ -1320,7 +1451,7 @@ class EdicaoPlantaMixin:
             return False
         if tipo == "TagInteligente":                             # CD.2 (05/12/2026): a tag comum a todos os editores
             return self.criar_tag_inteligente(e, pav, [tuple(q) for q in pontos])
-        campos = {}
+        campos, em_todos = {}, False
         if tipo in ("Texto", "Nota"):
             texto = self.perguntar_texto(tipo)
             if texto is None:
@@ -1332,10 +1463,13 @@ class EdicaoPlantaMixin:
                 return False
             campos["texto"], campos["inclinacao"] = resposta
         elif tipo == "Título":                                   # pedido de 10/11/2026 04h59
-            texto = self.perguntar_texto("Título da planta", f"PLANTA DE FÔRMAS DO PAVIMENTO {pav.nome.upper()}")
-            if texto is None:
+            # G.18 (05/12/2026): o título vai, por padrão, a todas as plantas na mesma posição; o campo {PAVIMENTO}
+            # sai com o nome de cada uma
+            from estructo.modelo.titulos_planta import TEXTO_AUTOMATICO
+            resposta = self.perguntar_titulo("Título da planta", TEXTO_AUTOMATICO, True)
+            if resposta is None:
                 return False
-            campos["texto"] = texto                             # a altura (8 mm no Padrão) vem do estilo
+            campos["texto"], em_todos = resposta                # a altura (8 mm no Padrão) vem do estilo
         elif tipo == "Hachura":                                  # pedido de 11/11/2026 19h27
             resposta = self.perguntar_hachura()
             if resposta is None:
@@ -1387,4 +1521,7 @@ class EdicaoPlantaMixin:
         while f"{prefixo}{n}" in usados:
             n += 1
         desenho = DesenhoPlanta(tipo, f"{prefixo}{n}", pontos=[tuple(q) for q in pontos], estilo=estilo, **campos)
+        if tipo == "Título" and em_todos:                       # G.18: uma instância em cada planta
+            from estructo.modelo import titulos_planta as tp
+            return self._executar_dominio(tp.criar_em_todos(e, pav_id, desenho))
         return self._executar_dominio(cm.criar(e, desenho, pav_id))

@@ -30,6 +30,8 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_lance_fundacao",   # S.3g
                                           "grelha_pilar_sem_viga_no_centroide",       # D-1070
                                           "grelha_comprimento_plastificado_pilar",    # D-1070
+                                          "grelha_ponta_plastificada_pilar_g11",      # D-1083
+                                          "grelha_mola_secao_varia_tqs",              # D-1086
                                           "pilares_alfa_b_caso_d", "pilares_m1d_min_altera_mb", "pilares_m1d_min_parcela_fixa",
                                           "pilares_m1d_min_parcela_h", "pilares_gama_f_max_m0", "pilares_emenda_traspasse",
                                           "pilares_tolerancia_vertice", "pilares_bitolas_longitudinais",   # U.10e
@@ -45,6 +47,12 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_juntar_arranque", "pilares_juntar_arranque_bitola_min",
                                           "pilares_juntar_arranque_pe_direito_max",   # U.13e3f (D-317)
                                           "pilares_arranque_sem_fundacao", "pilares_arranque_sem_fundacao_comprimento",   # D-581
+                                          "pilares_acrescimo_sapata", "pilares_traspasse_reservatorio",   # FR.2a
+                                          "pilares_emenda_alternada", "pilares_traspasse_balanco",
+                                          "pilares_arranque_viga", "pilares_arranque_bloco_alto",
+                                          "pilares_arranque_bloco_alto_altura",   # FR.2c2 (D-1162)
+                                          "pilares_emenda_alternada_pe_direito",
+                                          "pilares_emenda_alternada_folga",   # FR.2b
                                           "pilares_traspasse_escritorio", "pilares_fim_no_topo", "pilares_variacao_secao",   # D-422, D-309, fatia 5
                                           "pilares_estribo_parede", "pilares_grampos",   # fatia 6, D-425
                                           "pilares_tirante_gama_f", "pilares_tirante_alfa_0t",   # fatia 7, D-426
@@ -95,8 +103,11 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
                                           "grelha_lance_fundacao",   # S.3g
                                           "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao",   # K.3b
+                                          "grelha_desnivel_engaste", "grelha_desnivel_limite_articulado",  # FR.4a
+                                          "grelha_desnivel_fator_engaste",                                 # D-1164
                                           "grelha_apoio_laje_pilar_independente",
                                           "grelha_pilar_sem_viga_no_centroide", "grelha_comprimento_plastificado_pilar",  # D-1070
+                                          "grelha_ponta_plastificada_pilar_g11",      # D-1083
                                           "grelha_plastifica_lajes_pilar",
                                           "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga",   # K.3d2, K.3d4
                                           "grelha_secao_t",   # K.3d7a
@@ -112,6 +123,9 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
                                           "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",   # D-1078
               "grelha_carga_capitel_tqs",   # D-1076
+                                          "grelha_largura_faixa_malha", "grelha_mola_secao_varia_tqs",
+                                          "grelha_nervura_ate_a_face",   # D-1085, D-1086, D-1087
+                                          "grelha_capitel_malha_tqs",   # K.3d5n
                                           "grelha_barra_maxima",   # K.3d6a
                                           "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
                                           "grelha_distancia_face_viga",   # S.5d2
@@ -151,7 +165,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (57)" and textos[3] == "Pilares (67)"   # mínimo só pela envoltória (D-1081); método da 2ª ordem local (D-1080); mola de giro da base (S.11h); trecho rígido da viga na grelha (K.3d5k, D-1078); mesa da capa ao lado da nervurada (S.3c3, D-1056); carga do pilar nascendo pela normal do pórtico (S.13c, D-1055); pilar sem viga no centroide e ponta plastificada (D-1070); VTN (S.11e3g, D-1054); divisor da torção dos pilares (S.11e3e, D-1052); faixa da laje no pilar solto (S.11e3d, D-1050); bitola de flexão das vigas: lista, modo, máximo de barras e folga (D-1030, 29/11); fator de torção P1 (D-188); pontos da envoltória mínima (PG.19, D-982); MULETR da transição (D-996); φ por elemento (L.6l, D-828); idade t0 da flecha diferida (L.6d, D-822); nome dos níveis (26/11); fretagem: φ, γp e mínimo de grampos (D-536, 27/11); uniformizar entre lances e 2ª ordem do circular (PG.13, PG.14, 29/11); arranque sem fundação: modo e valor fixo (D-581, 26/11); vibrador: diâmetro e todas as faces (D-522, 23/11); tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11); protensão: ponta e massa da cordoalha (D-533) e 15 parâmetros do cálculo (23/11)
+    assert textos[2] == "Vigas (73)" and textos[3] == "Pilares (78)"   # mola com a seção que varia (D-1086); laje reto mínimo da ação local (FR.3b2, D-1163); ponta plastificada da laje no G11 (D-1083); ação local na borda: 14 (FR.3a, D-1163); arranque em bloco alto (FR.2c2, D-1162); 2·ℓb no balanço e arranque em viga (FR.2c1, D-1161); mínimo só pela envoltória (D-1081); método da 2ª ordem local (D-1080); mola de giro da base (S.11h); trecho rígido da viga na grelha (K.3d5k, D-1078); mesa da capa ao lado da nervurada (S.3c3, D-1056); carga do pilar nascendo pela normal do pórtico (S.13c, D-1055); pilar sem viga no centroide e ponta plastificada (D-1070); VTN (S.11e3g, D-1054); divisor da torção dos pilares (S.11e3e, D-1052); faixa da laje no pilar solto (S.11e3d, D-1050); bitola de flexão das vigas: lista, modo, máximo de barras e folga (D-1030, 29/11); fator de torção P1 (D-188); pontos da envoltória mínima (PG.19, D-982); MULETR da transição (D-996); φ por elemento (L.6l, D-828); idade t0 da flecha diferida (L.6d, D-822); nome dos níveis (26/11); fretagem: φ, γp e mínimo de grampos (D-536, 27/11); uniformizar entre lances e 2ª ordem do circular (PG.13, PG.14, 29/11); arranque sem fundação: modo e valor fixo (D-581, 26/11); vibrador: diâmetro e todas as faces (D-522, 23/11); tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11); protensão: ponta e massa da cordoalha (D-533) e 15 parâmetros do cálculo (23/11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

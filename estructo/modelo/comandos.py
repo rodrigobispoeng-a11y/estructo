@@ -28,6 +28,7 @@ from estructo.modelo.volumetria import ObjetoVolumetria
 from estructo.modelo.muros import Muro
 from estructo.modelo.cortinas import CortinaEstacas
 from estructo.modelo.sondagens import Sondagem
+from estructo.modelo import protensao_lajes as pl
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
@@ -51,8 +52,12 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares
           "DocumentoDesenho": "documentos",   # P.7a (D-262): documentos do detalhamento no projeto
-          "VistaFolha": "vistas_folha"}       # P.7a: vistas dos documentos nas folhas
-DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha")   # tipos guardados no edifício, não no pavimento
+          "VistaFolha": "vistas_folha",       # P.7a: vistas dos documentos nas folhas
+          "GrupoTitulosPlanta": "grupos_titulos",   # G.18: títulos replicados em todas as plantas
+          "CotagemPlanta": "cotagens",              # G.17c: registro da cotagem automática por planta
+          "RegiaoProtensaoUniforme": "rpus",        # LP.1a: RPU das lajes protendidas (só no editor do pavimento)
+          "RegiaoTransferenciaEsforcos": "rtes"}    # LP.1a: RTE das lajes protendidas              # G.17c: registro da cotagem automática por planta
+DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -605,6 +610,11 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
+    elif isinstance(obj, pl.RegiaoProtensaoUniforme):    # LP.1a: Copiar RPU do editor de lajes protendidas
+        obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
+        obj.hiperestatico_calculado = False
+    elif isinstance(obj, pl.RegiaoTransferenciaEsforcos):
+        obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
 
 
 def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
@@ -646,7 +656,8 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 
 # Pedido de 11/11/2026 19h20: no modo fôrmas (Ctrl+P), a edição de anotação é livre; só a modelagem fica restrita.
 TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, linhas, símbolos, legendas; eixos de locação
-                            "DocumentoDesenho", "VistaFolha"})  # P.7c: documentos e folhas são documentação
+                            "DocumentoDesenho", "VistaFolha",   # P.7c: documentos e folhas são documentação
+                            "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
                              "deslocamento_titulo_nascimento",        # 21/11/2026 23h37
                              "deslocamento_texto", "angulo_texto",    # títulos dos elementos e texto do furo
@@ -939,6 +950,9 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
+        elif isinstance(novo, pl.RegiaoTransferenciaEsforcos):
+            # LP.1a: a RTE copiada com as RPUs dela divide os esforços entre as cópias; senão, entre as mesmas RPUs
+            novo.divisao = {mapa.get(k, k): v for k, v in novo.divisao.items()}
         elif isinstance(novo, (el.BlocoEstacas, el.Sapata)):
             # Q.2b1 (revisão): um pilar só nasce num bloco; a cópia leva só os pilares copiados junto, com os ids novos
             # (P.6i1: a sapata também)
@@ -1503,6 +1517,16 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, Muro):        # P.6c1: o espelho troca esquerda e direita; o aterro vai junto com a linha
         obj.pontos = [ponto(p) for p in obj.pontos]
         obj.lado_aterro = "Direito" if obj.lado_aterro == "Esquerdo" else "Esquerdo"
+    elif isinstance(obj, pl.RegiaoProtensaoUniforme):
+        # LP.1a (Espelhar RPU): a linha refletida mantém o sentido (início e fim, logo a ancoragem); o espelho troca a
+        # esquerda e a direita, então a faixa e as bordas laterais trocam de lado para cobrir a região refletida
+        obj.pontos = [ponto(p) for p in obj.pontos]
+        troca = {"Esquerda": "Direita", "Direita": "Esquerda"}
+        obj.alinhamento = troca.get(obj.alinhamento, obj.alinhamento)
+        obj.borda_esquerda, obj.borda_direita = obj.borda_direita, obj.borda_esquerda
+        obj.hiperestatico_calculado = False
+    elif isinstance(obj, pl.RegiaoTransferenciaEsforcos):
+        obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, CortinaEstacas):   # P.6h1: como o muro
         obj.pontos = [ponto(p) for p in obj.pontos]
         obj.lado_contido = "Direito" if obj.lado_contido == "Esquerdo" else "Esquerdo"
@@ -2134,6 +2158,15 @@ class Historico:
         try:
             antes = _erros(self.projeto, docs)
             aplicar(edificio, dif)
+            from estructo.desenho.cotagem_automatica import completar_diferenca as completar_cotas
+            from estructo.modelo.titulos_planta import completar_diferenca
+            completa = completar_diferenca(edificio, dif)   # G.18: o grupo acompanha a instância (mesma diferença)
+            completa = completar_cotas(edificio, completa)  # G.17c: cota automática editada trava; apagada fica lembrada
+            for e in completa.alterados:                    # J.22: o estado de antes do que a propagação mexeu
+                if e.id not in estado_antes:
+                    estado_antes[e.id] = {f.name: copy.deepcopy(getattr(e.antes, f.name)) for f in fields(e.antes)
+                                          if f.name != "revisao"}
+            dif = completa
             depois = _erros(self.projeto, docs)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)

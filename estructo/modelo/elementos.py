@@ -51,6 +51,8 @@ DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
 # tipo do estribo escolhido no editor de armaduras (pedido do Eng. Rodrigo, 18/11/2026; D-413): «Automático» segue os
 # critérios (fechado com torção, aberto onde pode se o critério estiver ligado)
 TIPOS_ESTRIBO_VIGA = ("Automático", "Normal", "Fechado", "Aberto", "Em C")
+# FR.3a (procedimento França 9074, D-1163): ação local na borda da viga, verificada à parte (`vigas.acao_local`)
+ACOES_LOCAIS_VIGA = ("Nenhuma", "Balancim", "Gancho de fachada", "Impacto de veículo")
 # protensão marcada no modelador, nas propriedades da viga (pedido do Eng. Rodrigo, 23/11/2026): só a viga marcada abre
 # no editor de armaduras como protendida (aba «Protensão», elevação dos cabos)
 PROTENSAO_VIGA = ("Não", "Viga protendida", "Viga faixa protendida")
@@ -463,6 +465,11 @@ class Viga:
     # trecho do LDF do TQS, V209 do Guilherme-Anna); sem ela, o `dfs` da viga
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
+    # FR.3a (procedimento França 9074, D-1163): balancim, gancho de fachada ou impacto de veículo na borda; a armadura
+    # por metro soma-se a um ramo do estribo, que fica fechado. `acao_local_inversao` (m): altura da viga acima da
+    # laje, braço do gancho
+    acao_local: str = ACOES_LOCAIS_VIGA[0]
+    acao_local_inversao: float = 0.0
     # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
     # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
     edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
@@ -992,7 +999,54 @@ class DesenhoPlanta:
     # CD.4 (05/12/2026): a tag viva, o elemento ou o ferro que a descrição acompanha quando o modelo muda
     # (`tag_inteligente.vinculo_elemento`/`vinculo_ferro`); "" = texto fixo. Editar as palavras solta o vínculo
     vinculo: str = ""
+    # G.18 (05/12/2026): instância de um título replicado em todas as plantas (`GrupoTitulosPlanta.id`; "" = solto) e
+    # se ela foi desvinculada do grupo (fica onde está e com o texto dela; mudar o grupo não a mexe)
+    grupo_titulo: str = ""
+    desvinculado: bool = False
+    # G.17c (05/12/2026): cota feita pela cotagem automática (a chave estável dela; "" = cota do usuário) e se o
+    # usuário a moveu ou editou (travada: «Cotar automaticamente» não a refaz)
+    cota_auto: str = ""
+    cota_travada: bool = False
     revisao: int = 0
+
+
+@dataclass
+class GrupoTitulosPlanta:
+    """G.18 (pedido do Eng. Rodrigo, 05/12/2026): título de fôrma posto em TODAS as plantas do edifício, na mesma posição
+    em planta (X, Y do modelo). Cada planta tem a sua instância (um `DesenhoPlanta` com `grupo_titulo` = este id); a
+    instância apagada numa planta some só dela (o pavimento entra em `apagados` e a regeneração não a recria). O texto
+    aceita campos resolvidos em cada planta ({pavimento}, {PAVIMENTO}, {nivel}, {escala}; `modelo.titulos_planta`).
+    Os campos de estilo são os do `DesenhoPlanta` que serve de molde às instâncias novas (pavimento criado depois)."""
+    nome: str = "Título"
+    id: str = field(default_factory=_novo_id)
+    tipo: str = "Título"                 # tipo do DesenhoPlanta das instâncias ("Título" ou "Texto")
+    texto: str = ""
+    pontos: list[tuple[float, float]] = field(default_factory=list)   # m: um ponto, a posição em planta
+    altura_texto: float = 2.5
+    fonte: str = FONTE_PADRAO
+    negrito: bool = False
+    italico: bool = False
+    angulo: float = 0.0
+    cor: str = ""
+    estilo_anotacao: str = ""
+    apagados: list[str] = field(default_factory=list)   # pavimentos onde a instância foi apagada
+    automatico: bool = False             # G.16: o título automático do canto superior esquerdo
+    revisao: int = 0
+
+
+@dataclass
+class CotagemPlanta:
+    """G.17c (05/12/2026): registro da cotagem automática de uma planta: as cotas automáticas que o usuário apagou
+    (chaves de `DesenhoPlanta.cota_auto`), que «Cotar automaticamente» não devolve."""
+    nome: str = "Cotagem automática"
+    id: str = field(default_factory=_novo_id)
+    pavimento_id: str = ""
+    apagadas: list[str] = field(default_factory=list)
+    revisao: int = 0
+
+
+def construir_grupo_titulos(dados: dict[str, Any], construir) -> "GrupoTitulosPlanta":
+    return construir(GrupoTitulosPlanta, _geometria_do_arquivo(dados), "grupo_titulos")
 
 
 @dataclass
@@ -1382,6 +1436,19 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             lc.pavimento_id = mapa_pavimentos.get(lc.pavimento_id, "")
     for eixo in edificio.eixos:                      # J.3i
         eixo.id = _novo_id()
+        eixo.ocultos = [mapa_pavimentos[p] for p in getattr(eixo, "ocultos", ()) if p in mapa_pavimentos]
+    grupos = {}
+    for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
+        antigo, g.id = g.id, _novo_id()
+        grupos[antigo] = g.id
+        g.apagados = [mapa_pavimentos[p] for p in g.apagados if p in mapa_pavimentos]
+    for pav in edificio.pavimentos:
+        for d in pav.desenhos:
+            if getattr(d, "grupo_titulo", ""):
+                d.grupo_titulo = grupos.get(d.grupo_titulo, "")
+    for c in getattr(edificio, "cotagens", ()):        # G.17c: o registro da cotagem vai com a planta nova
+        c.id = _novo_id()
+        c.pavimento_id = mapa_pavimentos.get(c.pavimento_id, "")
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
@@ -1931,7 +1998,8 @@ def validar_viga(viga: Viga, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.nome", "Viga sem nome."))
     for campo, lista in (("alinhamento", ALINHAMENTOS_VIGA), ("mesa", MESA_COLABORANTE), ("trabalho", TRABALHO_VIGA),
                          ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA),
-                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA)):
+                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA),
+                         ("acao_local", ACOES_LOCAIS_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     for rot, phi in (viga.bitolas_impostas or {}).items():
@@ -1955,6 +2023,9 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
+    inv = getattr(viga, "acao_local_inversao", 0.0)                                    # FR.3a (D-1163)
+    if not (isinstance(inv, (int, float)) and not isinstance(inv, bool) and math.isfinite(inv) and 0.0 <= inv <= 5.0):
+        p.append(Problema(ERRO, f"{base}.acao_local_inversao", f"{nome}: inversão do gancho inválida ({inv})."))
     if not isinstance(viga.protensao_ajustes or {}, dict):
         p.append(Problema(ERRO, f"{base}.protensao_ajustes", f"{nome}: ajustes dos cabos inválidos."))
     for k, e in enumerate(viga.cabo_edicoes or []):

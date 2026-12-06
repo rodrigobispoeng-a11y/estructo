@@ -135,11 +135,13 @@ def test_colapso_progressivo_pelas_barras_de_baixo(piso1):
         assert col.as_nec == pytest.approx(1.5 * 1.2 * fk / (50.0 / 1.15))
         assert pp.ok == (col.ok and pp.ok)
     # no Piso 1, na grelha como o TQS (K.3d5b2, D-1071, ok do Eng. Rodrigo em 30/11/2026; antes ø 8 c/10 nas duas),
-    # a positiva sobre o P8 é ø 10 c/15 em x (2 por face) e ø 8 c/10 em y (3 por face): 4 ø 10 + 6 ø 8 =
+    # a positiva sobre o P8 é ø 10 c/12 em x (2 por face: ⌊30/12⌋ = 2) e ø 8 c/10 em y (3 por face): 4 ø 10 + 6 ø 8 =
     # 4 · 0,78540 + 6 · 0,50265 = 6,1575 cm² (oráculo 2), abaixo da necessária: só ela não atende; a L.7c3 completa
-    # com as barras adicionais (tests/test_lajes_colapso_l7c3.py)
+    # com as barras adicionais (tests/test_lajes_colapso_l7c3.py). D-1083 (ok do Eng. Rodrigo em 06/12/2026): com a
+    # ponta plastificada da laje no pilar de borda, como no .GRE do TQS deste Piso 1, o positivo em x passa a ser armado
+    # pelas faixas e a faixa sobre o P8 sai c/12 (antes c/15); o número de barras por face e a conta não mudam
     p8 = res["P8"]
-    assert (p8.entrada.laje.pos_x, p8.entrada.laje.pos_y) == (calc.Barras(10.0, 15.0), calc.Barras(8.0, 10.0))
+    assert (p8.entrada.laje.pos_x, p8.entrada.laje.pos_y) == (calc.Barras(10.0, 12.0), calc.Barras(8.0, 10.0))
     col = p8.resultado.colapso
     as_pos = sum(n * math.pi * (phi / 10.0) ** 2 / 4.0 for face, n, phi in col.barras if "adicional" not in face)
     assert as_pos == pytest.approx(6.1575, abs=1e-4) and as_pos < col.as_nec

@@ -1,0 +1,1444 @@
+"""Editor de lajes protendidas do pavimento (LP.1b, frente «Lajes protendidas», 05/12/2026).
+
+Pedido do Eng. Rodrigo (05/12/2026): editor igual ao Editor de Lajes Protendidas do TQS (EAGLPRO), com as mesmas
+funções, a mesma forma de lançamento e de análise, vinculado ao pavimento (abre pelo pavimento; RPU, RTE e cabos ficam
+guardados no pavimento); RPU e RTE são lançadas só aqui, nunca no modelador. Os diagramas em planta seguem o padrão já
+implementado no Estructo (Rodrigo, 05/12 19h19).
+
+Esta fatia traz a janela com as abas do EAGLPRO (Geral, Planta, Elevação, Cabos) e o modo Planta: Dados de RPU (abas
+Geometria, Inserção e Ancoragem, como a janela do TQS), Criar RPU (pontos da linha, Enter ou botão direito conclui),
+Alterar RPU, Apagar, Inserir RTE (pontos do contorno, ou «C» e um clique numa RPU para tomar o contorno dela), Ângulo
+de projeção, Divisão de esforços, Verificar RTE e Consistência. Tudo pelos comandos de domínio, com desfazer. Elevação
+e Cabos chegam nas fatias LP.3 e LP.5. O dado e a geometria vêm de `estructo.modelo.protensao_lajes` (sem Qt).
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QListWidget, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
+    QGridLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+
+from estructo.aplicacoes import laje_desenho as ld
+from estructo.lajes.visualizar import Sobreposicao
+from estructo.modelo import comandos as cm
+from estructo.lajes import perfil_cabo as pc
+from estructo.modelo import protensao_lajes as pl
+from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.folha.capturas_editor import CapturasEditor
+from estructo_ui.janelas.elevacao_rpu import VistaElevacaoRpu, VistaSecao, propriedades_por_metro
+
+AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
+# seleção: a RPU/RTE escolhida mantém a cor e ganha um brilho branco no contorno (Eng. Rodrigo, 06/12/2026 01h20 UTC;
+# era ciano, igual ao positivo dos diagramas)
+BRILHO, LARGURA_BRILHO_PX = "#A0FFFFFF", 6.0
+# diagramas em planta: as cores do editor de armaduras de lajes (positivo ciano, negativo vermelho, valores em verde;
+# Eng. Rodrigo, 06/12/2026 01h20 UTC, no lugar do verde de 05/12)
+EIXO_DA_DIRECAO = {"Principal": "x", "Secundária": "y"}      # como no EAGLPRO: Principal (Horizontal), Secundária (Vertical)
+COR_GRIP = "#4FA3FF"
+PASSO_PONTO = 0.01        # m: o ponto clicado vai ao centímetro
+
+
+class PlantaProtendidas(VistaDocumento):
+    """A planta do pavimento com as RPUs e RTEs. O fundo é o documento da planta do editor de armaduras de lajes
+    (`laje_desenho.documento_forma`: forma das vigas e pilares, títulos e nome das lajes, nas cores da tela do editor;
+    pedido do Eng. Rodrigo, 05/12/2026 19h30), com as capturas do editor nos pontos clicados (19h32). As RPUs e RTEs
+    vão por cima, como sobreposição (só vista; o dado é do pavimento).
+
+    Modos: "" (escolher), "rpu" (pontos da linha; cada ponto intermediário é um desvio, 19h32), "rte" (contorno).
+    Só as RPUs da direção ativa aparecem e são lançadas (Rodrigo, 19h30: «por direção, uma de cada vez, de forma
+    independente»). A RPU escolhida mostra grips (19h31): nas pontas, o comprimento (a ponta anda na direção do
+    trecho); nos desvios, o ponto; nas bordas laterais, a largura."""
+    pontosConcluidos = Signal(str, list)        # modo, pontos (m)
+    contornoDaRpu = Signal(object)              # RPU escolhida com «C» no modo "rte"
+    selecaoMudou = Signal()
+    alterarPedido = Signal(object)              # duplo clique numa RPU ou RTE
+    gripSolto = Signal(object, dict)            # RPU, campos alterados pelo grip (pontos, largura)
+    teclaDesfazer = Signal(bool)                # True = refazer
+
+    SOBRE = "lajes_protendidas"
+    RAIO_GRIP_PX = 8.0
+    LADO_GRIP_PX = 7.0
+    eixos_ligados = False
+    grade_ligada = False
+
+    def __init__(self, doc=None, parent=None):
+        super().__init__(doc, parent)
+        self.setObjectName("plantaProtendidas")
+        self.setMinimumSize(400, 300)
+        self.pavimento = None
+        self.direcao = pl.DIRECOES[0]
+        self.modo, self.pontos, self.cursor = "", [], None
+        self.tomar_contorno = False               # «C» no modo "rte"
+        self.selecionada = None
+        self._grip = None                         # (rpu, tipo, índice) do grip preso
+        self._previa = None                       # cópia da RPU durante o arrasto do grip
+
+    # --- o que aparece
+    def rpus_visiveis(self) -> list:
+        return [r for r in getattr(self.pavimento, "rpus", []) or [] if r.direcao == self.direcao]
+
+    def captura_em_uso(self) -> bool:
+        return bool(self.modo or self._grip is not None)
+
+    def para_tela(self, x: float, y: float) -> QPointF:
+        """Pixel do viewport de um ponto da planta (m); o inverso de `_modelo_no_pixel`."""
+        c = QPointF(self.canvas.viewport().rect().center())
+        cx, cy = self._centro()
+        return QPointF(c.x() + (x - cx) * self._escala, c.y() - (y - cy) * self._escala)
+
+    def zoom_em(self, pos, fator: float) -> None:
+        super().zoom_em(pos, fator)
+        self.atualizar()
+
+    def enquadrar(self, margem: float = 0.08, caixa=None) -> None:
+        super().enquadrar(margem, caixa)
+        self.atualizar()
+
+    def update(self, *args) -> None:  # noqa: D401 - o Qt chama sem argumentos
+        self.atualizar()
+        super().update(*args)
+
+    # --- desenho (sobreposição)
+    def _m(self, px: float) -> float:
+        return px / max(self._escala, 1e-9)
+
+    def _tracejado(self, pontos, cor, linhas, traco_px=9.0, vazio_px=5.0) -> None:
+        import math
+        t, v = self._m(traco_px), self._m(vazio_px)
+        for a, b in zip(pontos, pontos[1:]):
+            n = math.hypot(b[0] - a[0], b[1] - a[1])
+            if n < 1e-9:
+                continue
+            ux, uy = (b[0] - a[0]) / n, (b[1] - a[1]) / n
+            s = 0.0
+            while s < n:
+                e = min(s + t, n)
+                linhas.append(([(a[0] + ux * s, a[1] + uy * s), (a[0] + ux * e, a[1] + uy * e)], cor))
+                s = e + v
+
+    def atualizar(self) -> None:
+        if self.pavimento is None or not hasattr(self, "cena"):
+            return
+        sobre = Sobreposicao()
+        for t in self.pavimento.rtes:
+            cor = VERDE_RTE
+            if len(t.contorno) >= 2:
+                if t is self.selecionada:
+                    sobre.linhas.append((list(t.contorno) + [t.contorno[0]], BRILHO, LARGURA_BRILHO_PX))
+                self._tracejado(list(t.contorno) + [t.contorno[0]], cor, sobre.linhas)
+                c = max(t.contorno, key=lambda q: q[1] - q[0])      # canto de cima à esquerda
+                sobre.textos.append((t.nome, (c[0] + self._m(20), c[1] - self._m(16)), 0.0, 2.0, cor))
+        for r in self.rpus_visiveis():
+            if self._previa is not None and r is self._grip[0]:
+                r = self._previa
+            self._rpu(sobre, r, r is self.selecionada or (self._previa is not None and r is self._previa))
+        alvo = self._previa or (self.selecionada if isinstance(self.selecionada, pl.RegiaoProtensaoUniforme)
+                                and self.selecionada.direcao == self.direcao else None)
+        if alvo is not None and not self.modo:
+            h = self._m(self.LADO_GRIP_PX) / 2
+            for (x, y), _tipo, _i in self.grips(alvo):
+                sobre.linhas.append(([(x - h, y - h), (x + h, y - h), (x + h, y + h), (x - h, y + h), (x - h, y - h)],
+                                     COR_GRIP))
+        if self.modo and self.pontos:
+            pontos = self.pontos + ([self.cursor] if self.cursor else [])
+            if self.modo == "rte" and len(pontos) >= 3:
+                pontos = pontos + [pontos[0]]
+            self._tracejado(pontos, AMARELO, sobre.linhas)
+        self.mostrar_sobreposicao(self.SOBRE, sobre)
+
+    def _rpu(self, sobre, r, selecionada: bool) -> None:
+        """RPU como no EAGLPRO: faixa (contorno), linha de referência tracejada, o símbolo da ancoragem em cada ponta
+        (triângulo na ponta passiva, hexágono alongado na ativa; leitura das capturas do TQS, D-1151) e o espaçamento
+        de borda («1/2» ou «1») com linha de chamada junto de cada borda lateral."""
+        cor = AZUL
+        contorno = pl.contorno(r)
+        if not contorno or len(r.pontos) < 2:
+            return
+        if selecionada:                                   # brilho branco por baixo do contorno
+            sobre.linhas.append((list(contorno) + [contorno[0]], BRILHO, LARGURA_BRILHO_PX))
+        sobre.linhas.append((list(contorno) + [contorno[0]], cor))
+        self._tracejado(list(r.pontos), cor, sobre.linhas)
+        esq, dir_ = pl.deslocamentos_laterais(r)
+        eixo = pl.polilinha_deslocada(r.pontos, (esq + dir_) / 2.0)       # o eixo da faixa
+        largura, comp = float(r.largura), pl.comprimento(r)
+        for ponta in ("inicio", "fim"):
+            a, b = (eixo[0], eixo[1]) if ponta == "inicio" else (eixo[-1], eixo[-2])
+            ativa = (r.ancoragem in ("Duplamente ativa", "Alternada")
+                     or (r.ancoragem == "Ativa à esquerda") == (ponta == "inicio"))
+            sobre.linhas.append((self._simbolo_ancoragem(a, b, largura, comp, ativa), cor))
+        for d, borda, dentro in ((esq, r.borda_esquerda, -1.0), (dir_, r.borda_direita, 1.0)):
+            lado = pl.polilinha_deslocada(r.pontos[:2], d + dentro * min(0.06 * largura, 0.25))
+            (x0, y0), (x1, y1) = lado[0], lado[1]
+            import math
+            n = max(math.hypot(x1 - x0, y1 - y0), 1e-9)
+            ux, uy = (x1 - x0) / n, (y1 - y0) / n
+            k0, k1 = min(0.05 * n, 1.0), min(0.12 * n, 2.4)
+            p0, p1 = (x0 + ux * k0, y0 + uy * k0), (x0 + ux * k1, y0 + uy * k1)
+            sobre.linhas.append(([p0, p1], cor))
+            sobre.textos.append(("1/2" if borda == "1/2" else "1", (p1[0] + ux * self._m(14), p1[1] + uy * self._m(14)),
+                                 0.0, 2.0, cor))
+        rotulo = r.nome + (f" - {r.numero_cabos} cabos" if r.numero_cabos else "")
+        m = pl._ponto_medio(eixo)
+        sobre.textos.append((rotulo, (m[0], m[1] + self._m(8)), 0.0, 2.0, cor))
+
+    @staticmethod
+    def _simbolo_ancoragem(a, b, largura: float, comp: float, ativa: bool) -> list:
+        """Símbolo na ponta `a` do eixo da faixa (b dá a direção para dentro). Medidas proporcionais à faixa, como na
+        captura do TQS: meia largura de altura; triângulo de 0,35 do comprimento, hexágono de 0,12."""
+        import math
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        n = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / n, dy / n
+        vx, vy = -uy, ux
+        h = largura / 4.0
+        if ativa:
+            c = min(0.12 * comp, 0.8 * largura)
+            q = [(0.0, 0.0), (0.25 * c, h), (0.75 * c, h), (c, 0.0), (0.75 * c, -h), (0.25 * c, -h)]
+        else:
+            c = min(0.35 * comp, 1.2 * largura)
+            q = [(0.0, 0.0), (c, h), (c, -h)]
+        q.append(q[0])
+        return [(a[0] + s * ux + t * vx, a[1] + s * uy + t * vy) for s, t in q]
+
+    # --- grips da RPU
+    @staticmethod
+    def _trecho_da_largura(r):
+        """O trecho mais longo da linha: os grips de largura ficam no meio dele."""
+        import math
+        k = max(range(len(r.pontos) - 1), key=lambda i: math.dist(r.pontos[i], r.pontos[i + 1]))
+        a, b = r.pontos[k], r.pontos[k + 1]
+        n = math.dist(a, b) or 1.0
+        return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), (-(b[1] - a[1]) / n, (b[0] - a[0]) / n)
+
+    def grips(self, r) -> list:
+        """[(ponto, tipo, índice)]: "ponta" (comprimento), "desvio" (ponto intermediário), "largura" (+1 lado
+        esquerdo, −1 lado direito)."""
+        if len(r.pontos) < 2:
+            return []
+        n = len(r.pontos)
+        saida = [(tuple(p), "ponta" if i in (0, n - 1) else "desvio", i) for i, p in enumerate(r.pontos)]
+        m, nn = self._trecho_da_largura(r)
+        for lado, d in zip((1, -1), pl.deslocamentos_laterais(r)):
+            if abs(d) > 1e-9:
+                saida.append(((m[0] + nn[0] * d, m[1] + nn[1] * d), "largura", lado))
+        return saida
+
+    def grip_no_pixel(self, pos):
+        r = self.selecionada
+        if not isinstance(r, pl.RegiaoProtensaoUniforme) or r.direcao != self.direcao:
+            return None
+        import math
+        for ponto, tipo, i in self.grips(r):
+            q = self.para_tela(*ponto)
+            if math.hypot(q.x() - pos.x(), q.y() - pos.y()) <= self.RAIO_GRIP_PX:
+                return r, tipo, i
+        return None
+
+    def campos_do_grip(self, r, tipo: str, i: int, ponto) -> dict:
+        """Os campos novos da RPU com o grip (`tipo`, `i`) levado a `ponto` (m)."""
+        import math
+        pts = [tuple(p) for p in r.pontos]
+        if tipo == "desvio":
+            pts[i] = (float(ponto[0]), float(ponto[1]))
+            return {"pontos": pts}
+        if tipo == "ponta":
+            viz = pts[1] if i == 0 else pts[-2]
+            ux, uy = pts[i][0] - viz[0], pts[i][1] - viz[1]
+            n = math.hypot(ux, uy) or 1.0
+            ux, uy = ux / n, uy / n
+            s = max((ponto[0] - viz[0]) * ux + (ponto[1] - viz[1]) * uy, 0.10)     # nunca vira do avesso
+            pts[i] = (round(viz[0] + ux * s, 4), round(viz[1] + uy * s, 4))
+            return {"pontos": pts}
+        m, nn = self._trecho_da_largura(r)
+        d = (ponto[0] - m[0]) * nn[0] + (ponto[1] - m[1]) * nn[1]
+        d = d if i > 0 else -d
+        largura = 2.0 * d if r.alinhamento == "Central" else d
+        return {"largura": round(max(largura, 0.10), 3)}
+
+    # --- ponto com as capturas do editor de armaduras
+    def ponto_capturado(self, pos, base=None):
+        cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        ponto, snap = self.capturar(cursor, self.referencias_perto(cursor, ()), base)
+        self.ultimo_snap = snap
+        self._mostrar_marcador_snap(snap)
+        if snap is None:
+            ponto = (round(ponto[0] / PASSO_PONTO) * PASSO_PONTO, round(ponto[1] / PASSO_PONTO) * PASSO_PONTO)
+        return (float(ponto[0]), float(ponto[1]))
+
+    # --- mouse e teclado (a vista base trata o pan, o zoom e o enquadrar)
+    def objeto_no_ponto(self, x: float, y: float):
+        from estructo.geometria import poligonos as pg
+        for r in reversed(self.rpus_visiveis()):
+            c = pl.contorno(r)
+            if len(c) >= 3 and pg.ponto_no_poligono((x, y), c) != pg.FORA:
+                return r
+        for t in reversed(self.pavimento.rtes):
+            if len(t.contorno) >= 3 and pg.ponto_no_poligono((x, y), t.contorno) != pg.FORA:
+                return t
+        return None
+
+    def clique_esquerdo(self, pos, somar: bool = False) -> None:
+        if self.pavimento is None:
+            return
+        self.setFocus()
+        if self.modo == "rte" and self.tomar_contorno:
+            alvo = self.objeto_no_ponto(*self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+            if isinstance(alvo, pl.RegiaoProtensaoUniforme):
+                self.contornoDaRpu.emit(alvo)
+            return
+        if self.modo:
+            p = self.ponto_capturado(pos, self.pontos[-1] if self.pontos else None)
+            if not self.pontos or p != self.pontos[-1]:
+                self.pontos.append(p)
+            self.atualizar()
+            return
+        g = self.grip_no_pixel(pos)
+        if g is not None:
+            self._grip = g
+            self._previa = None
+            return
+        self.selecionada = self.objeto_no_ponto(*self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+        self.selecaoMudou.emit()
+        self.atualizar()
+
+    def mover_cursor(self, pos) -> None:
+        if self.pavimento is None:
+            return
+        if self._grip is not None:
+            import copy
+            r, tipo, i = self._grip
+            p = self.ponto_capturado(pos)
+            self._previa = copy.copy(r)
+            for k, v in self.campos_do_grip(r, tipo, i, p).items():
+                setattr(self._previa, k, v)
+            self.atualizar()
+        elif self.modo:
+            self.cursor = self.ponto_capturado(pos, self.pontos[-1] if self.pontos else None)
+            self.atualizar()
+        else:
+            self._mostrar_marcador_snap(None)
+
+    def soltar_esquerdo(self, pos) -> None:
+        if self._grip is None:
+            return
+        r, tipo, i = self._grip
+        campos = self.campos_do_grip(r, tipo, i, self.ponto_capturado(pos)) if self._previa is not None else None
+        self._grip, self._previa = None, None
+        self._mostrar_marcador_snap(None)
+        if campos:
+            self.gripSolto.emit(r, campos)
+        self.atualizar()
+
+    def duplo_clique(self, pos) -> bool:
+        if not self.modo and self.pavimento is not None:
+            alvo = self.objeto_no_ponto(*self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+            if alvo is not None:
+                self.alterarPedido.emit(alvo)
+        return True
+
+    def menu_de_contexto(self, pos) -> bool:
+        if self.modo:
+            self.concluir()
+        return True
+
+    def concluir(self) -> None:
+        modo, pontos = self.modo, list(self.pontos)
+        self.cancelar()
+        if modo:
+            self.pontosConcluidos.emit(modo, pontos)
+
+    def cancelar(self) -> None:
+        self.modo, self.pontos, self.cursor, self.tomar_contorno = "", [], None, False
+        self._grip, self._previa = None, None
+        self._mostrar_marcador_snap(None)
+        self.atualizar()
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        ctrl = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.modo:
+            self.concluir()
+        elif e.key() == Qt.Key.Key_C and self.modo == "rte" and not ctrl:
+            self.tomar_contorno = True
+        elif e.key() == Qt.Key.Key_Escape:
+            self.cancelar()
+        elif ctrl and e.key() in (Qt.Key.Key_Z, Qt.Key.Key_Y):
+            self.teclaDesfazer.emit(e.key() == Qt.Key.Key_Y)
+        elif e.key() in (Qt.Key.Key_F8, Qt.Key.Key_F10):
+            self.alternar_ortogonal()
+        else:
+            e.ignore()
+
+
+class DialogoDadosRpu(QDialog):
+    """«Dados de RPUs a inserir» do TQS: abas Geometria (largura e espaçamento de borda à esquerda e à direita),
+    Inserção (alinhamento) e Ancoragem; mais os dados dos cabos da RPU (número, cordoalhas por cabo, bitola, perda
+    estimada e cobrimentos Cp,s/Cp,i). Serve para a próxima RPU (Dados de RPU) e para alterar uma RPU."""
+
+    def __init__(self, rpu: pl.RegiaoProtensaoUniforme, titulo: str = "Dados de RPUs a inserir", parent=None):
+        super().__init__(parent)
+        self.setObjectName("dialogoDadosRpu")
+        self.setWindowTitle(titulo)
+        abas = QTabWidget()
+        abas.setObjectName("abasDadosRpu")
+        # Geometria
+        geo = QWidget()
+        f = QFormLayout()
+        self.nome = QComboBox()
+        self.nome.setEditable(True)
+        self.nome.setObjectName("nomeRpu")
+        self.nome.setEditText(rpu.nome)
+        self.largura = QDoubleSpinBox(decimals=1, minimum=1.0, maximum=100000.0, suffix=" cm")
+        self.largura.setObjectName("larguraRpu")
+        self.largura.setValue(rpu.largura * 100.0)
+        f.addRow("Nome", self.nome)
+        f.addRow("Largura da RPU", self.largura)
+        bordas = QHBoxLayout()
+        self.bordas = {}
+        for lado, rotulo in (("borda_esquerda", "à Esquerda"), ("borda_direita", "à Direita")):
+            caixa = QGroupBox(rotulo)
+            grupo = QButtonGroup(self)
+            col = QVBoxLayout(caixa)
+            for opcao, texto in (("1/2", "1/2"), ("Inteiro", "Inteiro")):
+                b = QRadioButton(texto)
+                b.setObjectName(f"{lado}_{opcao}")
+                b.setProperty("valor", opcao)
+                b.setChecked(getattr(rpu, lado) == opcao)
+                grupo.addButton(b)
+                col.addWidget(b)
+            self.bordas[lado] = grupo
+            bordas.addWidget(caixa)
+        caixa_bordas = QGroupBox("Espaçamento de borda")
+        caixa_bordas.setLayout(bordas)
+        col_geo = QVBoxLayout(geo)
+        col_geo.addLayout(f)
+        col_geo.addWidget(caixa_bordas)
+        col_geo.addStretch(1)
+        abas.addTab(geo, "Geometria")
+        # Inserção e Ancoragem
+        self.alinhamento = self._opcoes(abas, "Inserção", "Alinhamento",
+                                        (("Esquerda", "à Esquerda"), ("Central", "Central"), ("Direita", "à Direita")),
+                                        rpu.alinhamento, "alinhamento")
+        self.ancoragem = self._opcoes(abas, "Ancoragem", "", tuple((a, a) for a in pl.ANCORAGENS), rpu.ancoragem,
+                                      "ancoragem")
+        # Cabos
+        cab = QWidget()
+        fc = QFormLayout(cab)
+        self.numero = QSpinBox(minimum=0, maximum=10000)
+        self.numero.setObjectName("numeroCabosRpu")
+        self.numero.setSpecialValueText("pelo pré-dimensionamento")
+        self.numero.setValue(rpu.numero_cabos)
+        self.cordoalhas = QSpinBox(minimum=1, maximum=50)
+        self.cordoalhas.setValue(rpu.cordoalhas_por_cabo)
+        self.bitola = QComboBox()
+        for b in (12.7, 15.2):
+            self.bitola.addItem(f"{b:.1f} mm".replace(".", ","), b)
+        self.bitola.setCurrentIndex(max(0, self.bitola.findData(rpu.bitola)))
+        self.perda = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=99.0, suffix=" %")
+        self.perda.setValue(rpu.perda_estimada * 100.0)
+        self.cps = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=50.0, suffix=" cm")
+        self.cps.setValue(rpu.cobrimento_superior * 100.0)
+        self.cpi = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=50.0, suffix=" cm")
+        self.cpi.setValue(rpu.cobrimento_inferior * 100.0)
+        self.direcao = QComboBox()
+        self.direcao.addItems(pl.DIRECOES)
+        self.direcao.setCurrentText(rpu.direcao)
+        for rotulo, w in (("Número de cabos (feixes)", self.numero), ("Cordoalhas por cabo", self.cordoalhas),
+                          ("Bitola", self.bitola), ("Perda estimada", self.perda), ("Cp,s", self.cps),
+                          ("Cp,i", self.cpi), ("Direção", self.direcao)):
+            fc.addRow(rotulo, w)
+        abas.addTab(cab, "Cabos")
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        col = QVBoxLayout(self)
+        col.addWidget(abas)
+        col.addWidget(botoes)
+
+    def _opcoes(self, abas, titulo_aba, titulo_grupo, opcoes, atual, nome) -> QButtonGroup:
+        w = QWidget()
+        caixa = QGroupBox(titulo_grupo) if titulo_grupo else QWidget()
+        grupo = QButtonGroup(self)
+        col = QVBoxLayout(caixa)
+        for valor, texto in opcoes:
+            b = QRadioButton(texto)
+            b.setObjectName(f"{nome}_{valor}")
+            b.setProperty("valor", valor)
+            b.setChecked(valor == atual)
+            grupo.addButton(b)
+            col.addWidget(b)
+        lay = QVBoxLayout(w)
+        lay.addWidget(caixa)
+        lay.addStretch(1)
+        abas.addTab(w, titulo_aba)
+        return grupo
+
+    def valores(self) -> dict:
+        """Campos da RPU (unidades internas: m e fração)."""
+        return {"nome": self.nome.currentText().strip() or "RPU",
+                "largura": round(self.largura.value() / 100.0, 6),
+                "borda_esquerda": self.bordas["borda_esquerda"].checkedButton().property("valor"),
+                "borda_direita": self.bordas["borda_direita"].checkedButton().property("valor"),
+                "alinhamento": self.alinhamento.checkedButton().property("valor"),
+                "ancoragem": self.ancoragem.checkedButton().property("valor"),
+                "numero_cabos": int(self.numero.value()), "cordoalhas_por_cabo": int(self.cordoalhas.value()),
+                "bitola": float(self.bitola.currentData()), "perda_estimada": round(self.perda.value() / 100.0, 6),
+                "cobrimento_superior": round(self.cps.value() / 100.0, 6),
+                "cobrimento_inferior": round(self.cpi.value() / 100.0, 6), "direcao": self.direcao.currentText()}
+
+
+class DialogoDadosSecao(QDialog):
+    """«Dados da seção» do modo Elevação (pedido do Eng. Rodrigo, 06/12/2026), como a janela «Dados de seção T ou I» do
+    EAGLPRO: desenho e propriedades geométricas por metro da seção de cálculo de cada trecho da RPU (o corte na largura
+    da RPU/RTE, `ElevacaoRpu.trechos_de_secao`). Só conferência: a seção vem das lajes do modelo."""
+
+    CAMPOS = (("ycg", "Posição do CG em relação à face inferior (ycg):", "cm", 1),
+              ("area", "Área (S):", "cm²/m", 2), ("inercia", "Inércia (I):", "cm⁴/m", 0),
+              ("ws", "Módulo de resistência superior (Ws):", "cm³/m", 0),
+              ("wi", "Módulo de resistência inferior (Wi):", "cm³/m", 0))
+
+    def __init__(self, ev, nome_rpu: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Dados da seção • {nome_rpu}")
+        self.ev = ev
+        self.trechos = ev.trechos_de_secao()
+        lay = QVBoxLayout(self)
+        self.trecho = QComboBox()
+        for k, (a, b, sc) in enumerate(self.trechos, 1):
+            self.trecho.addItem(f"Trecho {k}: s = {a:.2f} a {b:.2f} m, h = {sc.altura * 100:.0f} cm".replace(".", ","))
+        linha = QHBoxLayout()
+        linha.addWidget(QLabel("Seção:"))
+        linha.addWidget(self.trecho, 1)
+        lay.addLayout(linha)
+        self.vista = VistaSecao()
+        lay.addWidget(self.vista)
+        grupo = QGroupBox("Propriedades geométricas da seção")
+        form = QFormLayout(grupo)
+        self.campos: dict[str, QLineEdit] = {}
+        for chave, rotulo, unidade, _c in self.CAMPOS + (("largura", "Largura equivalente:", "cm", 0),):
+            if chave == "largura":
+                outros = QGroupBox("Outros dados")
+                form_o = QFormLayout(outros)
+            ed = QLineEdit()
+            ed.setReadOnly(True)
+            ed.setAlignment(Qt.AlignmentFlag.AlignRight)
+            ed.setMaximumWidth(120)
+            caixa = QHBoxLayout()
+            caixa.addWidget(ed)
+            caixa.addWidget(QLabel(unidade))
+            caixa.addStretch(1)
+            (form_o if chave == "largura" else form).addRow(rotulo, caixa)
+            self.campos[chave] = ed
+        lay.addWidget(grupo)
+        lay.addWidget(outros)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        botoes.accepted.connect(self.accept)
+        lay.addWidget(botoes)
+        self.trecho.currentIndexChanged.connect(self.mostrar)
+        self.mostrar(0)
+
+    def mostrar(self, k: int) -> None:
+        if not 0 <= k < len(self.trechos):
+            return
+        sc = self.trechos[k][2]
+        self.vista.mostrar(sc)
+        v = propriedades_por_metro(sc, self.ev.largura)
+        casas = {c: n for c, _r, _u, n in self.CAMPOS} | {"largura": 0}
+        for chave, ed in self.campos.items():
+            ed.setText(f"{v[chave]:.{casas[chave]}f}".replace(".", ","))
+
+
+class DialogoDivisao(QDialog):
+    """Divisão de esforços da RTE entre as RPUs (%; tem que somar 100) e o ângulo de projeção."""
+
+    def __init__(self, rte, rpus, parent=None):
+        super().__init__(parent)
+        self.setObjectName("dialogoDivisaoRte")
+        self.setWindowTitle(f"{rte.nome}: divisão de esforços")
+        self.tabela = QTableWidget(len(rpus), 2)
+        self.tabela.setHorizontalHeaderLabels(["RPU", "%"])
+        self._ids = [r.id for r in rpus]
+        for i, r in enumerate(rpus):
+            item = QTableWidgetItem(r.nome)
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.tabela.setItem(i, 0, item)
+            self.tabela.setItem(i, 1, QTableWidgetItem(f"{rte.divisao.get(r.id, 0.0):g}"))
+        self.angulo = QDoubleSpinBox(decimals=1, minimum=-180.0, maximum=180.0, suffix=" °")
+        self.angulo.setObjectName("anguloProjecao")
+        self.angulo.setValue(rte.angulo_projecao)
+        self.soma = QLabel()
+        self.tabela.itemChanged.connect(lambda _i: self._somar())
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        f = QFormLayout()
+        f.addRow("Ângulo de projeção", self.angulo)
+        col = QVBoxLayout(self)
+        col.addLayout(f)
+        col.addWidget(self.tabela)
+        col.addWidget(self.soma)
+        col.addWidget(botoes)
+        self._somar()
+
+    def divisao(self) -> dict[str, float]:
+        saida = {}
+        for i, ident in enumerate(self._ids):
+            try:
+                v = float(self.tabela.item(i, 1).text().replace(",", "."))
+            except (AttributeError, ValueError):
+                v = 0.0
+            if v:
+                saida[ident] = v
+        return saida
+
+    def _somar(self) -> None:
+        s = sum(self.divisao().values())
+        self.soma.setText(f"Soma: {s:g} %" + ("" if abs(s - 100.0) <= pl.TOLERANCIA_SOMA else "  (tem que somar 100 %)"))
+
+
+# abas e grupos do EAGLPRO (Geral, Planta, Elevação, Cabos); o que ainda não existe fica desligado com a fatia
+ABAS = (
+    ("Geral", (("Modo", (("modo_planta", "Planta", ""), ("modo_elevacao", "Elevação", ""))),
+               ("Direção", (("direcao_principal", "Principal", ""), ("direcao_secundaria", "Secundária", ""))),
+               ("Visualizar", (("ver_rpus", "RPUs/RTEs", ""), ("ver_diagramas", "Diagramas", ""),
+                               ("ver_cabos", "Cabos", "LP.5"))))),
+    ("Planta", (("Direção", (("planta_direcao_principal", "Principal", ""),
+                             ("planta_direcao_secundaria", "Secundária", ""))),
+                ("RPU", (("dados_rpu", "Dados de RPU", ""), ("criar_rpu", "Criar RPU", ""),
+                         ("alterar_rpu", "Alterar RPU", ""), ("apagar", "Apagar", ""),
+                         ("renumerar", "Renumerar", ""))),
+                ("RTE", (("inserir_rte", "Inserir RTE", ""), ("divisao_rte", "Divisão de esforços", ""),
+                         ("verificar_rte", "Verificar RTE", ""))),
+                ("Consistência", (("consistencia", "Verificar", ""),)),
+                ("Detalhamento", (("detalhar_todas", "Detalhar todas", "LP.3"),)),
+                ("Hiperestático", (("hiperestatico", "Calcular hiperestático", "LP.4"),)))),
+    ("Elevação", (("Visualizar", (("elev_planta", "Planta", ""), ("elev_esforcos", "Esforços", ""),
+                                   ("elev_tensoes", "Tensões", ""), ("elev_armaduras", "Armaduras", ""),
+                                   ("elev_fissuracao", "Fissuração", ""), ("elev_perdas", "Perdas", ""))),
+                  ("Combinação", (("combinacao", "", ""),)),
+                  ("Editar", (("detalhar_rpu", "Detalhar outra RPU", ""), ("dados_secao", "Dados da seção", ""))),
+                  ("Perfil do cabo", (("excentricidade_ponto", "Excentricidade", ""), ("faixa_perfil", "Faixa", ""),
+                                      ("escalar_perfil", "Escalar", ""), ("parabola", "Parábola", ""),
+                                      ("transicao", "Transição", ""), ("semi_parabola", "Semi-parábola", ""),
+                                      ("espelhar_perfil", "Espelhar", ""), ("espacamento_pontos", "Espaçar pontos", ""),
+                                      ("inserir_ponto", "Inserir ponto", ""), ("apagar_ponto", "Apagar ponto", ""),
+                                      ("copiar_perfil", "Copiar perfil", ""),
+                                      ("recalcular_perfil", "Recalcular perfil", ""))))),
+    ("Cabos", (("Gerar", (("gerar_cabos", "Gerar todos", "LP.5"),)),)),
+)
+
+
+VIGA_ATRAVESSADA = 1.0     # m: a viga só apoia o perfil se o eixo da RPU a atravessa em até 1 m (não corre ao longo)
+
+
+def el_apoios(edificio, pavimento, rpu):
+    from estructo.lajes import elevacao_rpu as el
+    return el.apoios_na_rpu(edificio, pavimento, rpu)
+
+
+# dicas dos comandos do perfil (prompts do EAGLPRO, levantamento de 05/12/2026, parafraseados)
+DICAS_PERFIL = {
+    "excentricidade_ponto": "Excentricidade num ponto: no ponto escolhido (clique) ou numa abscissa digitada.",
+    "faixa_perfil": "Excentricidade numa faixa: cabo reto e horizontal entre duas abscissas.",
+    "escalar_perfil": "Escalar: multiplica a excentricidade numa faixa (padrão: o cabo todo).",
+    "parabola": "Parábola: o ponto escolhido vira o vértice e os vizinhos recebem a tangente da parábola.",
+    "transicao": "Transição parabólica: do ponto escolhido ao seguinte, duas parábolas com inflexão no meio.",
+    "semi_parabola": "Semi-parábola: do ponto escolhido ao seguinte, uma parábola com o vértice num dos dois.",
+    "espelhar_perfil": "Espelhar perfil: espelha uma faixa (padrão: o cabo todo) em relação ao meio dela.",
+    "espacamento_pontos": "Espaçamento máximo entre pontos: acrescenta pontos sobre o perfil (padrão 50 cm).",
+    "inserir_ponto": "Inserir ponto numa abscissa, sobre o perfil atual.",
+    "apagar_ponto": "Apagar o ponto escolhido (as pontas ficam).",
+    "copiar_perfil": "Copiar o perfil de outra RPU da mesma direção, na proporção do comprimento.",
+    "recalcular_perfil": "Recalcular perfil: volta ao traçado dos critérios de Detalhamento e refaz os cabos.",
+}
+
+
+class DialogoValores(QDialog):
+    """Pede alguns números (rótulo, valor, mín., máx., casas) para um comando do perfil."""
+
+    def __init__(self, titulo: str, campos, parent=None):
+        super().__init__(parent)
+        self.setObjectName("dialogoPerfilCabo")
+        self.setWindowTitle(titulo)
+        form = QFormLayout(self)
+        self.caixas = []
+        for rotulo, valor, lo, hi, casas in campos:
+            c = QDoubleSpinBox()
+            c.setDecimals(casas)
+            c.setRange(lo, hi)
+            c.setValue(valor)
+            form.addRow(rotulo, c)
+            self.caixas.append(c)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def valores(self) -> list[float]:
+        return [c.value() for c in self.caixas]
+
+
+class JanelaLajesProtendidas(QWidget, CapturasEditor):
+    """Editor de lajes protendidas de UM pavimento (vinculado a ele)."""
+
+    def __init__(self, projeto, edificio, pavimento_id: str, parent=None, executar=None):
+        super().__init__(parent, Qt.WindowType.Window)
+        self._executar = executar
+        self._historico = None
+        self.setObjectName("janelaLajesProtendidas")
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.projeto, self.edificio = projeto, edificio
+        self.pavimento = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+        self.setWindowTitle(f"Estructo • Editor de lajes protendidas • {edificio.nome} • {self.pavimento.nome}")
+        self.proxima = pl.RegiaoProtensaoUniforme(nome=self._nome_livre("RPU", self.pavimento.rpus))
+        try:                                    # padrão do TQS: 2 cordoalhas por cabo (critério da Central)
+            self.proxima.cordoalhas_por_cabo = int(round(float(self.criterios_protensao()["cordoalhas_por_cabo"])))
+        except Exception:                       # noqa: BLE001 — projeto sem critérios: fica o padrão da RPU
+            pass
+        self.visualizar = {"diagramas": False}
+        self.rpu_elevacao = None                     # RPU mostrada no modo Elevação
+        self._escolher_para_elevacao = False         # «Detalhar outra RPU»: o próximo clique numa RPU abre a elevação
+        self._grelha = None                          # grelha resolvida do pavimento (diagramas), calculada uma vez
+        self.botoes: dict[str, QToolButton] = {}
+        self.faixa = QTabWidget()
+        self.faixa.setObjectName("faixaLajesProtendidas")
+        self.faixa.setMaximumHeight(96)
+        acoes = {"modo_planta": self.modo_planta, "elev_planta": self.modo_planta,
+                 "modo_elevacao": self.modo_elevacao, "elev_esforcos": lambda: self.modo_diagrama("esforcos"),
+                 "elev_tensoes": lambda: self.modo_diagrama("tensoes"),
+                 "elev_perdas": lambda: self.modo_diagrama("perdas"),
+                 "elev_armaduras": lambda: self.modo_diagrama("armaduras"),
+                 "elev_fissuracao": lambda: self.modo_diagrama("fissuracao"),
+                 "detalhar_rpu": self.detalhar_outra_rpu, "recalcular_perfil": self.recalcular_perfil,
+                 "dados_secao": self.dados_secao,
+                 "excentricidade_ponto": self.excentricidade_ponto, "faixa_perfil": self.faixa_perfil,
+                 "escalar_perfil": self.escalar_perfil, "parabola": lambda: self._no_ponto("parabola"),
+                 "transicao": lambda: self._no_ponto("transicao"), "semi_parabola": self.semi_parabola,
+                 "espelhar_perfil": self.espelhar_perfil, "espacamento_pontos": self.espacamento_pontos,
+                 "inserir_ponto": self.inserir_ponto, "apagar_ponto": lambda: self._no_ponto("apagar"),
+                 "copiar_perfil": self.copiar_perfil,
+                 "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
+                 "criar_rpu": self.criar_rpu, "alterar_rpu": lambda: self.alterar(self.area.selecionada),
+                 "apagar": self.apagar, "inserir_rte": self.inserir_rte, "divisao_rte": self.divisao_rte,
+                 "verificar_rte": self.consistencia, "consistencia": self.consistencia, "renumerar": self.renumerar,
+                 "ver_diagramas": self.alternar_diagramas,
+                 "direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
+                 "direcao_secundaria": lambda: self.escolher_direcao(pl.DIRECOES[1]),
+                 "planta_direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
+                 "planta_direcao_secundaria": lambda: self.escolher_direcao(pl.DIRECOES[1])}
+        for aba, grupos in ABAS:
+            w = QWidget()
+            linha = QHBoxLayout(w)
+            linha.setContentsMargins(4, 2, 4, 2)
+            for titulo, itens in grupos:
+                caixa = QGroupBox(titulo)
+                grade = len(itens) > 6                     # grupo grande (Perfil do cabo): duas linhas, como o EAGLPRO
+                lay = QGridLayout(caixa) if grade else QHBoxLayout(caixa)
+                lay.setContentsMargins(4, 2, 4, 2)
+                if grade:
+                    lay.setHorizontalSpacing(2)
+                    lay.setVerticalSpacing(0)
+                colunas = (len(itens) + 1) // 2
+                for n_item, (chave, rotulo, fatia) in enumerate(itens):
+                    if chave == "combinacao":            # lista das combinações, como o EAGLPRO
+                        self.combinacao = QComboBox()
+                        self.combinacao.setObjectName("lp_combinacao")
+                        self.combinacao.setMinimumWidth(190)
+                        self.combinacao.currentIndexChanged.connect(self.escolher_combinacao)
+                        lay.addWidget(self.combinacao)
+                        continue
+                    b = QToolButton()
+                    b.setObjectName(f"lp_{chave}")
+                    b.setText(rotulo)
+                    if fatia:
+                        b.setEnabled(False)
+                        b.setToolTip(f"Chega na fatia {fatia} da frente de lajes protendidas.")
+                    elif chave in acoes:
+                        b.clicked.connect(acoes[chave])
+                    self.botoes[chave] = b
+                    if grade:
+                        b.setToolTip(DICAS_PERFIL.get(chave, ""))
+                        b.setMinimumWidth(104)                 # colunas iguais na grade
+                        b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                        lay.addWidget(b, n_item // colunas, n_item % colunas)
+                    else:
+                        lay.addWidget(b)
+                linha.addWidget(caixa)
+            linha.addStretch(1)
+            self.faixa.addTab(w, aba)
+        self.faixa.setCurrentIndex(1)                       # abre no modo Planta, aba Planta
+        self.area = PlantaProtendidas(ld.documento_forma(edificio, self.pavimento))
+        self.vista = self.area                      # capturas do editor de armaduras (CapturasEditor)
+        self.area.pavimento = self.pavimento
+        self.area.gripSolto.connect(self._grip_solto)
+        self.area.teclaDesfazer.connect(lambda refazer: self.refazer() if refazer else self.desfazer())
+        self.area.pontosConcluidos.connect(self._pontos_concluidos)
+        self.area.contornoDaRpu.connect(self._rte_da_rpu)
+        self.area.alterarPedido.connect(self.alterar)
+        self.area.selecaoMudou.connect(self._estado)
+        self.mensagens = QListWidget()
+        self.mensagens.setObjectName("mensagensLajesProtendidas")
+        self.mensagens.setMaximumHeight(90)
+        self.rodape = QLabel()
+        self.rodape.setObjectName("rodapeLajesProtendidas")
+        col = QVBoxLayout(self)
+        col.addWidget(self.faixa)
+        self.elevacao = VistaElevacaoRpu()
+        self.elevacao.perfilAlterado.connect(lambda: self.rodape.setText(
+            "Perfil editado: Mcab refeito. «Recalcular perfil» volta ao traçado automático e recalcula os cabos."))
+        self.elevacao.perfilConcluido.connect(lambda: self.gravar_perfil(list(self.elevacao.ev.cabo.elevacao),
+                                                                         "Excentricidade do ponto"))
+        self.pilha = QStackedWidget()
+        self.pilha.addWidget(self.area)
+        self.pilha.addWidget(self.elevacao)
+        col.addWidget(self.pilha, 1)
+        col.addWidget(self.mensagens)
+        barra = QHBoxLayout()
+        barra.addWidget(self.rodape, 1)
+        self.montar_capturas(barra)
+        col.addLayout(barra)
+        for tecla, acao in ((QKeySequence.StandardKey.Undo, self.desfazer), (QKeySequence.StandardKey.Redo, self.refazer),
+                            (QKeySequence(Qt.Key.Key_Escape), self.cancelar),
+                            (QKeySequence(Qt.Key.Key_Delete), self.apagar)):
+            QShortcut(tecla, self, activated=acao)
+        self.resize(1400, 900)
+        self.escolher_direcao(self.proxima.direcao)
+        self.consistencia(mostrar_vazio=False)
+
+    # --- utilidades
+    @staticmethod
+    def _nome_livre(prefixo: str, lista) -> str:
+        usados = {x.nome for x in lista}
+        n = 1
+        while f"{prefixo} {n}" in usados:
+            n += 1
+        return f"{prefixo} {n}"
+
+    def area_update(self) -> None:
+        self.area.update()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.layout().activate()                     # a vista com o tamanho final antes de enquadrar a planta
+        self.area.enquadrar()
+
+    def escolher_direcao(self, direcao: str) -> None:
+        """Direção ativa (Geral › Direção, como no EAGLPRO): só as RPUs dela aparecem e são lançadas; as das duas
+        direções são independentes (Eng. Rodrigo, 05/12/2026 19h30)."""
+        self.area.cancelar()
+        self.area.direcao = self.proxima.direcao = direcao
+        sel = self.area.selecionada
+        if isinstance(sel, pl.RegiaoProtensaoUniforme) and sel.direcao != direcao:
+            self.area.selecionada = None
+        for chave, d in (("direcao_principal", pl.DIRECOES[0]), ("direcao_secundaria", pl.DIRECOES[1]),
+                         ("planta_direcao_principal", pl.DIRECOES[0]), ("planta_direcao_secundaria", pl.DIRECOES[1])):
+            self.botoes[chave].setCheckable(True)
+            self.botoes[chave].setChecked(d == direcao)
+        self._estado()
+        if getattr(self, "visualizar", {}).get("diagramas"):
+            self.redesenhar_diagramas()
+        self.area.update()
+
+    # --- Visualizar › Diagramas (LP.2): o padrão do editor de armaduras de lajes (`lajes.visualizar.diagramas`)
+    def _marcar_visualizar(self) -> None:
+        self.botoes["ver_diagramas"].setCheckable(True)
+        self.botoes["ver_diagramas"].setChecked(self.visualizar["diagramas"])
+
+    def grelha(self):
+        """A grelha resolvida do pavimento (fora da linha da interface, com espera), uma vez por janela; None com a
+        mensagem do solver no rodapé quando não monta."""
+        if self._grelha is None:
+            from estructo.vigas import processamento as vp
+            from estructo_ui.janelas import em_segundo_plano
+            try:
+                self._grelha = em_segundo_plano.executar(
+                    lambda: vp.resolver_grelha(self.projeto, self.edificio, self.pavimento.id),
+                    f"Resolvendo a grelha de {self.pavimento.nome}…", self)
+            except Exception as erro:          # grelha que não monta: a mensagem do solver vai para o rodapé
+                self.rodape.setText(f"Grelha do pavimento não resolvida: {str(erro)[:160]}")
+                return None
+        return self._grelha
+
+    def alternar_diagramas(self) -> None:
+        self.visualizar["diagramas"] = not self.visualizar["diagramas"]
+        self.redesenhar_diagramas()
+
+    def redesenhar_diagramas(self) -> None:
+        """Diagramas de momento fletor por metro das barras de laje da grelha na direção ativa (Principal = barras em
+        x, Secundária = em y), envoltória de ELU, nas cores do editor de armaduras de lajes; um valor por trecho de mesmo sinal
+        (o «Máximo/mínimo» por barra do editor de armaduras ficou fora: na malha da laje protendida os valores se
+        encavalam e não se leem); as RPUs ficam por cima."""
+        from estructo.lajes import visualizar as lv
+        from estructo_ui.janelas.faixas_lajes import _m, _um
+        self._marcar_visualizar()
+        if not self.visualizar["diagramas"]:
+            self.area.mostrar_sobreposicao("diagramas", None)
+            return
+        g = self.grelha()
+        if g is None:
+            self.visualizar["diagramas"] = False
+            self._marcar_visualizar()
+            return
+        eixo = EIXO_DA_DIRECAO[self.area.direcao]
+        from estructo import planta
+        from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_LAJE_MM
+        un = _um()
+        afastamento = planta.altura_no_modelo(AFASTAMENTO_TEXTO_LAJE_MM, self.area.escala_vista)
+        s = lv.diagramas(g, [la.id for la in self.pavimento.lajes], eixo, _m, un, False,
+                         omitir_zero=True, afastamento=afastamento)
+        self.area.mostrar_sobreposicao("diagramas", s)
+        self.area.atualizar()                       # as RPUs e RTEs por cima dos diagramas
+        self.rodape.setText(f"Diagramas de momento fletor das barras em {eixo} (direção {self.area.direcao.lower()}, "
+                            f"{un}/m, envoltória de ELU): ciano positivo, vermelho negativo")
+
+    def renumerar(self) -> bool:
+        """Renumera as RPUs do pavimento pelo CG, com a lógica de «Renumerar vigas» do modelador (pedido do Eng.
+        Rodrigo, 05/12/2026 19h41): horizontais de cima para baixo e da esquerda para a direita, depois verticais da
+        esquerda para a direita e de baixo para cima; com uma RPU escolhida, só ela. Os cabos seguem a numeração das
+        RPUs quando forem gerados (LP.5)."""
+        from estructo.modelo import numeracao as nu
+        sel = self.area.selecionada
+        somente = [sel.id] if isinstance(sel, pl.RegiaoProtensaoUniforme) else None
+        try:
+            dif = nu.renumerar(self.edificio, "RPU", self.pavimento.id, somente=somente)
+        except cm.ComandoRecusado as recusa:
+            self.rodape.setText(f"Não foi possível: {recusa}")
+            return False
+        if dif.vazia:
+            self.rodape.setText("A numeração das RPUs já está na ordem pelo CG.")
+            return False
+        ok = self._executar_dif(dif)
+        if ok:
+            self.proxima.nome = self._nome_livre("RPU", self.pavimento.rpus)
+        return ok
+
+    def _grip_solto(self, rpu, campos: dict) -> None:
+        self._executar_dif(cm.alterar(self.edificio, rpu.id, **campos, hiperestatico_calculado=False))
+        self._estado()
+
+    # --- modo Elevação (LP.3a): a RPU detalhada sobre o diagrama extraído da grelha (`lajes.elevacao_rpu`)
+    def modo_planta(self) -> None:
+        self._escolher_para_elevacao = False
+        self.pilha.setCurrentWidget(self.area)
+        self._marcar_modo()
+        self._estado()
+
+    def _marcar_modo(self) -> None:
+        elev = self.pilha.currentWidget() is self.elevacao
+        modo = self.elevacao.modo
+        for chave, ligado in (("modo_planta", not elev), ("elev_planta", not elev), ("modo_elevacao", elev),
+                              ("elev_esforcos", elev and modo == "esforcos"),
+                              ("elev_tensoes", elev and modo == "tensoes"),
+                              ("elev_perdas", elev and modo == "perdas"),
+                              ("elev_armaduras", elev and modo == "armaduras"),
+                              ("elev_fissuracao", elev and modo == "fissuracao")):
+            self.botoes[chave].setCheckable(True)
+            self.botoes[chave].setChecked(ligado)
+        # Armaduras e Fissuração usam as envoltórias (ELU e frequente), como a CTNM e a CFREQ do EAGLPRO
+        self.combinacao.setEnabled(not (elev and modo in ("armaduras", "fissuracao")))
+
+    def modo_elevacao(self) -> bool:
+        """Elevação da RPU escolhida na planta (ou da última detalhada, ou da primeira da direção ativa)."""
+        sel = self.area.selecionada
+        rpu = sel if isinstance(sel, pl.RegiaoProtensaoUniforme) else self.rpu_elevacao
+        if rpu is None or rpu not in self.pavimento.rpus or rpu.direcao != self.area.direcao:
+            visiveis = self.area.rpus_visiveis()
+            rpu = visiveis[0] if visiveis else None
+        if rpu is None:
+            self.modo_planta()
+            self.rodape.setText(f"Não há RPU na direção {self.area.direcao.lower()} para detalhar: crie uma no modo "
+                                "Planta.")
+            return False
+        return self.mostrar_elevacao(rpu)
+
+    def detalhar_outra_rpu(self) -> None:
+        """Como o «Detalhar outra RPU» do EAGLPRO: volta à planta e o próximo clique numa RPU abre a elevação dela."""
+        self.modo_planta()
+        self.area.selecionada = None
+        self._escolher_para_elevacao = True
+        self.rodape.setText("Detalhar outra RPU: clique na RPU (Esc cancela).")
+        self.area.atualizar()
+
+    def criterios_protensao(self) -> dict:
+        """Os critérios «lajes_prot_*» da Central (escritório, edifício ou pavimento), com os padrões do TQS
+        (pedido do Eng. Rodrigo, 06/12/2026: «deixe esses critérios configuráveis»)."""
+        from estructo import criterios as cr
+        crit = getattr(self.projeto, "criterios", ()) or ()
+        chaves = ("compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "mu", "k", "acomodacao", "ep",
+                  "inflexao", "momento_positivo", "momento_negativo", "espacamento_max_h", "espacamento_min",
+                  "reto_vao", "semi_extremo", "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo",
+                  "cordoalhas_por_cabo", "apoios", "inflexao_momento_nulo",
+                  "wk_lim", "eta_b", "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva",
+                  "gama_hiper_favoravel", "gama_hiper_desfavoravel")
+        return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
+                                    edificio=getattr(self.edificio, "id", None),
+                                    pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
+
+    def elevacao_da(self, rpu):
+        """(envoltória com todas as combinações, elevação) da RPU, pela grelha resolvida do pavimento; o número de
+        cabos sai das combinações quase permanentes."""
+        from estructo.lajes import elevacao_rpu as el
+        from estructo.lajes import esforcos_rpu as er
+        g = self.grelha()
+        if g is None:
+            return None, None
+        env = er.envoltoria_da_rpu(g, self.pavimento, rpu, finalidade=None)
+        qp = [c.nome for c in g.combinacoes if c.finalidade == "quase permanente"]
+        env_qp = env.subconjunto(qp) if qp else env
+        c = self.criterios_protensao()
+        det = self.criterios_detalhamento(c)
+        apoios = self.apoios_do_perfil(rpu, det, env.s[0])
+        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env, inflexao=float(c["inflexao"]),
+                              positivo=c["momento_positivo"], negativo=c["momento_negativo"],
+                              espacamento_max_h=float(c["espacamento_max_h"]),
+                              espacamento_min=float(c["espacamento_min"]) / 100.0,
+                              detalhamento=det, apoios=apoios)
+        ev.apoios = el.apoios_na_rpu(self.edificio, self.pavimento, rpu)
+        self.elevacao.criterios = self.criterios_protensao()
+        fin = {c.nome: c.finalidade for c in g.combinacoes}
+        self.elevacao.finalidades = [fin.get(n, "") for n in env.combinacoes]
+        self.elevacao.fck = float(self.edificio.fck_do_pavimento(self.pavimento))
+        return env, ev
+
+    def mostrar_elevacao(self, rpu) -> bool:
+        if len(rpu.pontos) < 2:
+            return False
+        env, ev = self.elevacao_da(rpu)
+        if ev is None:
+            return False
+        self.rpu_elevacao = rpu
+        atual = self.combinacao.currentText()
+        self.combinacao.blockSignals(True)
+        self.combinacao.clear()
+        self.combinacao.addItems(env.combinacoes)
+        padrao = next((i for i, c in enumerate(env.combinacoes) if c.startswith("QP")), 0)
+        self.combinacao.setCurrentIndex(env.combinacoes.index(atual) if atual in env.combinacoes else padrao)
+        self.combinacao.blockSignals(False)
+        self.elevacao.mostrar(rpu, ev, env, self.combinacao.currentIndex())
+        self.pilha.setCurrentWidget(self.elevacao)
+        self.faixa.setCurrentIndex(2)
+        self._marcar_modo()
+        self._avisos_elevacao()
+        origem = ("perfil editado (gravado na RPU)" if rpu.perfil else
+                  "perfil pelos critérios de Detalhamento (D-1157)")
+        self.rodape.setText(f"Elevação de {rpu.nome}: {ev.n_adotado} cabo(s), {origem}. Escolha um ponto do cabo para "
+                            "Parábola, Transição, Semi-parábola e Apagar ponto. Planta volta ao lançamento.")
+        return True
+
+    def _avisos_elevacao(self) -> None:
+        """Avisos do pré-dimensionamento e, no modo Tensões, o dos limites (como o «AVISO: -Limite(s) de Tensões
+        Excedido.» do EAGLPRO)."""
+        self.mensagens.clear()
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        for aviso in ev.avisos:
+            self.mensagens.addItem(f"*** Aviso: {aviso}")
+        if self.elevacao.modo == "perdas":
+            self.mensagens.addItem("Modo de visualização: Perdas…")
+            pr = self.elevacao.perdas()
+            if pr.perda_imediata > self.elevacao.rpu.perda_estimada + 1e-9:
+                self.mensagens.addItem(
+                    f"*** Aviso: perdas imediatas ({100 * pr.perda_imediata:.1f} %) maiores que a perda estimada da RPU "
+                    f"({100 * self.elevacao.rpu.perda_estimada:.0f} %): revise a perda estimada".replace(".", ","))
+        if self.elevacao.modo == "tensoes":
+            self.mensagens.addItem("Modo de visualização: Tensões…")
+            if self.elevacao.excedidos():
+                self.mensagens.addItem(f"*** Aviso: limite(s) de tensões excedido(s) na combinação "
+                                       f"{self.elevacao.rotulo_combinacao()}.")
+        if self.elevacao.modo == "armaduras":
+            self.mensagens.addItem(f"Modo de visualização: Armaduras (envoltória {self.elevacao.rotulo_envoltoria('ELU')})…")
+            arm = self.elevacao.armaduras()
+            if arm is not None and not all(arm.ducteis):
+                self.mensagens.addItem("*** Aviso: x/d acima do limite de ductilidade (14.6.4.3) em alguma seção.")
+            if arm is not None and any(v == float("inf") for v in arm.as_sup + arm.as_inf):
+                self.mensagens.addItem("*** Aviso: seção que não equilibra o momento de cálculo só com passiva "
+                                       "tracionada: aumente a altura ou a protensão.")
+        if self.elevacao.modo == "fissuracao":
+            self.mensagens.addItem(f"Modo de visualização: Fissuração (envoltória "
+                                   f"{self.elevacao.rotulo_envoltoria('frequente')})…")
+            f = self.elevacao.fissuracao()
+            if f is not None and max(f.wk_sup + f.wk_inf) > f.lim + 1e-9:
+                self.mensagens.addItem(f"*** Aviso: abertura de fissuras acima de {f.lim:.2f} mm.".replace(".", ",", 1))
+
+    def modo_diagrama(self, modo: str) -> bool:
+        """Visualizar › Esforços ou Tensões do modo Elevação (LP.3b): abre a elevação se preciso e troca o diagrama."""
+        self.elevacao.modo = modo
+        if self.pilha.currentWidget() is not self.elevacao or self.elevacao.ev is None:
+            if not self.modo_elevacao():
+                return False
+        self._marcar_modo()
+        self._avisos_elevacao()
+        self.elevacao.update()
+        return True
+
+    def escolher_combinacao(self, i: int) -> None:
+        if i >= 0 and self.elevacao.env is not None:
+            self.elevacao.combinacao = i
+            self._avisos_elevacao()
+            self.elevacao.update()
+
+    def dados_secao(self) -> None:
+        """«Dados da seção»: confere a seção de cálculo de cada trecho da RPU detalhada (desenho e propriedades)."""
+        d = self.dialogo_secao()
+        if d is not None:
+            d.exec()
+
+    def dialogo_secao(self):
+        ev = getattr(self.elevacao, "ev", None)
+        if self.rpu_elevacao is None or ev is None:
+            self.rodape.setText("Dados da seção: escolha uma RPU no modo Elevação.")
+            return None
+        return DialogoDadosSecao(ev, self.rpu_elevacao.nome, self)
+
+    def recalcular_perfil(self) -> None:
+        """Refaz o perfil e o número de cabos da RPU detalhada pelos critérios (o «Recalcular perfil» do TQS): apaga o
+        perfil editado gravado na RPU (com desfazer)."""
+        rpu = self.rpu_elevacao
+        if rpu is None:
+            return
+        if rpu.perfil:
+            self._executar_dif(cm.alterar(self.edificio, rpu.id, perfil=[], hiperestatico_calculado=False))
+        self.mostrar_elevacao(rpu)
+
+    # --- perfil do cabo (LP.3c): comandos do grupo «Perfil do cabo» do EAGLPRO, gravados na RPU com desfazer
+    @staticmethod
+    def criterios_detalhamento(c: dict) -> "pc.CriteriosDetalhamento":
+        """Os critérios de Detalhamento (Central, «lajes_prot_*»; cm → m)."""
+        return pc.CriteriosDetalhamento(
+            apoios=str(c["apoios"]), reto_ativa=float(c["reto_ativa"]) / 100.0,
+            reto_passiva=float(c["reto_passiva"]) / 100.0, reto_vao=float(c["reto_vao"]),
+            semi_extremo=float(c["semi_extremo"]), semi_apoio=float(c["inflexao"]),
+            inflexao_momento_nulo=str(c["inflexao_momento_nulo"]) == "Sim",
+            curvatura_minima=float(c["curvatura_minima"]) / 100.0, m_positivo=float(c["m_positivo"]))
+
+    def apoios_do_perfil(self, rpu, det, s0: float = 0.0) -> list[float] | None:
+        """Apoios internos do perfil (m, na abscissa da envoltória): os pilares pela projeção na RPU (ou só no eixo),
+        mais as vigas que o eixo atravessa (apoio real da laje; hipótese D-1157), fora das pontas. Na opção «Diagrama
+        de momentos», None (os apoios saem da envoltória)."""
+        if det.apoios == pc.APOIOS[2]:
+            return None
+        L = pl.comprimento(rpu)
+        pil = pc.pilares_na_rpu(self.edificio, self.pavimento, rpu, det.apoios)
+        vigas = [((a + b) / 2.0, nome) for a, b, nome, tipo in el_apoios(self.edificio, self.pavimento, rpu)
+                 if tipo == "Viga" and b - a <= VIGA_ATRAVESSADA]          # viga paralela ao eixo não é apoio
+        todos = sorted(pil + vigas)
+        juntos: list[float] = []
+        for s, _n in todos:
+            if juntos and s - juntos[-1] < pc.JUNTAR_PILARES:
+                continue
+            juntos.append(s)
+        return [s0 + x for x in pc.apoios_internos([(s, "") for s in juntos], L)]
+
+    def gravar_perfil(self, pts, descricao: str) -> bool:
+        """Grava o perfil na RPU (comando de domínio, desfaz com Ctrl+Z) e refaz a elevação (Mcab, cabos, tensões)."""
+        rpu, ev = self.rpu_elevacao, self.elevacao.ev
+        if rpu is None or ev is None or len(pts) < 2:
+            return False
+        ok = self._executar_dif(cm.alterar(self.edificio, rpu.id, perfil=pc.para_gravar(pts),
+                                           hiperestatico_calculado=False))
+        if ok:
+            self.mostrar_elevacao(rpu)
+            self.rodape.setText(f"{descricao}: Mcab refeito e perfil gravado em {rpu.nome} ({len(pts)} pontos). "
+                                "Ctrl+Z desfaz; «Recalcular perfil» volta aos critérios.")
+        return ok
+
+    def _ponto_escolhido(self) -> int | None:
+        k = self.elevacao._ponto_ativo
+        if self.elevacao.ev is None or k is None:
+            self.rodape.setText("Clique num ponto do cabo (quadrado) e repita o comando.")
+            return None
+        return k
+
+    def _pedir(self, titulo: str, campos) -> list[float] | None:
+        d = DialogoValores(titulo, campos, self)
+        self._dialogo_perfil = d                           # para os testes
+        return d.valores() if d.exec() == QDialog.DialogCode.Accepted else None
+
+    def _faixa_padrao(self) -> tuple[float, float]:
+        ev = self.elevacao.ev
+        return ev.cabo.elevacao[0].x / 100.0, ev.cabo.elevacao[-1].x / 100.0
+
+    def excentricidade_ponto(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        k = self.elevacao._ponto_ativo
+        x = ev.cabo.elevacao[k].x / 100.0 if k is not None else ev.comprimento / 2.0
+        r = self._pedir("Excentricidade num ponto", (("Abscissa x (m)", x, 0.0, ev.comprimento, 2),
+                                                     ("Excentricidade (cm, + acima do CG)",
+                                                      round(100.0 * ev.excentricidade(x), 2), -100.0, 100.0, 2)))
+        if r:
+            self.gravar_perfil(pc.excentricidade_num_ponto(ev, 100.0 * r[0], r[1] / 100.0), "Excentricidade num ponto")
+
+    def faixa_perfil(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        a, b = self._faixa_padrao()
+        r = self._pedir("Excentricidade numa faixa", (("x inicial (m)", a, 0.0, ev.comprimento, 2),
+                                                      ("x final (m)", b, 0.0, ev.comprimento, 2),
+                                                      ("Excentricidade (cm)", 0.0, -100.0, 100.0, 2)))
+        if r and abs(r[1] - r[0]) > 1e-3:
+            self.gravar_perfil(pc.faixa(ev, 100.0 * r[0], 100.0 * r[1], r[2] / 100.0), "Excentricidade numa faixa")
+
+    def escalar_perfil(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        a, b = self._faixa_padrao()
+        r = self._pedir("Escalar perfil", (("Fator", 1.0, -2.0, 2.0, 3), ("x inicial (m)", a, 0.0, ev.comprimento, 2),
+                                           ("x final (m)", b, 0.0, ev.comprimento, 2)))
+        if r:
+            self.gravar_perfil(pc.escalar(ev, r[0], 100.0 * r[1], 100.0 * r[2]), "Escalar perfil")
+
+    def _no_ponto(self, comando: str) -> None:
+        k = self._ponto_escolhido()
+        if k is None:
+            return
+        ev = self.elevacao.ev
+        if comando == "parabola":
+            self.gravar_perfil(pc.parabola(ev, k), "Parábola")
+        elif comando == "transicao":
+            self.gravar_perfil(pc.transicao_parabolica(ev, k), "Transição parabólica")
+        elif comando == "apagar":
+            self.elevacao._ponto_ativo = None
+            self.gravar_perfil(pc.apagar_ponto(ev, k), "Apagar ponto")
+
+    def semi_parabola(self) -> None:
+        k = self._ponto_escolhido()
+        if k is None:
+            return
+        from PySide6.QtWidgets import QInputDialog
+        opcoes = ["Vértice no ponto escolhido", "Vértice no ponto seguinte"]
+        escolha, ok = QInputDialog.getItem(self, "Semi-parábola", "Tangente horizontal:", opcoes, 0, False)
+        if ok:
+            self.gravar_perfil(pc.semi_parabola(self.elevacao.ev, k, escolha == opcoes[0]), "Semi-parábola")
+
+    def espelhar_perfil(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        a, b = self._faixa_padrao()
+        r = self._pedir("Espelhar perfil", (("x inicial (m)", a, 0.0, ev.comprimento, 2),
+                                            ("x final (m)", b, 0.0, ev.comprimento, 2)))
+        if r and abs(r[1] - r[0]) > 1e-3:
+            todo = abs(r[0] - a) < 1e-6 and abs(r[1] - b) < 1e-6
+            self.gravar_perfil(pc.espelhar(ev) if todo else pc.espelhar(ev, 100.0 * r[0], 100.0 * r[1]),
+                               "Espelhar perfil")
+
+    def espacamento_pontos(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        r = self._pedir("Espaçamento máximo entre pontos", (("Espaçamento (cm)", pc.ESPACAMENTO_PONTOS, 5.0, 500.0, 0),))
+        if r:
+            self.gravar_perfil(pc.espacamento_maximo(ev, r[0]), "Espaçamento máximo entre pontos")
+
+    def inserir_ponto(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        r = self._pedir("Inserir ponto", (("Abscissa x (m)", ev.comprimento / 2.0, 0.0, ev.comprimento, 2),))
+        if r:
+            self.gravar_perfil(pc.inserir_ponto(ev, 100.0 * r[0]), "Inserir ponto")
+
+    def copiar_perfil(self) -> None:
+        """«Copiar perfil»: de outra RPU da mesma direção (a elevação dela pelos critérios ou pelo perfil gravado)."""
+        destino = self.rpu_elevacao
+        if destino is None or self.elevacao.ev is None:
+            return
+        outras = [r for r in self.pavimento.rpus if r is not destino and r.direcao == destino.direcao
+                  and len(r.pontos) >= 2]
+        if not outras:
+            self.rodape.setText("Copiar perfil: não há outra RPU nesta direção.")
+            return
+        from PySide6.QtWidgets import QInputDialog
+        nome, ok = QInputDialog.getItem(self, "Copiar perfil", "RPU a ser copiada:", [r.nome for r in outras], 0, False)
+        if not ok:
+            return
+        origem = next(r for r in outras if r.nome == nome)
+        _env, ev_o = self.elevacao_da(origem)
+        if ev_o is not None:
+            self.gravar_perfil(pc.copiar_perfil(ev_o, self.elevacao.ev), f"Copiar perfil de {origem.nome}")
+
+    def _estado(self) -> None:
+        sel = self.area.selecionada
+        if getattr(self, "_escolher_para_elevacao", False) and isinstance(sel, pl.RegiaoProtensaoUniforme):
+            self._escolher_para_elevacao = False
+            self.mostrar_elevacao(sel)
+            return
+
+        self.botoes["alterar_rpu"].setEnabled(sel is not None)
+        self.botoes["apagar"].setEnabled(sel is not None)
+        self.botoes["divisao_rte"].setEnabled(isinstance(sel, pl.RegiaoTransferenciaEsforcos))
+        if not self.area.modo:
+            n = len(self.area.rpus_visiveis())
+            self.rodape.setText(
+                f"Direção {self.area.direcao}: {n} RPU(s); {len(self.pavimento.rtes)} RTE(s). Clique escolhe; "
+                "grips mudam comprimento, desvios e largura; duplo clique altera; Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
+                                                          "  Pavimento sem a marca de protendido."))
+
+    def _executar_dif(self, dif) -> bool:
+        """Pela janela principal (pilha de desfazer do projeto) quando há; senão por um histórico desta janela."""
+        if self._executar is None:
+            w = self.parent()
+            while w is not None and not hasattr(w, "_executar_dominio"):
+                w = w.parent()
+            if w is not None:
+                self._executar = w._executar_dominio
+        try:
+            if self._executar is not None:
+                ok = self._executar(dif)
+            else:
+                if self._historico is None:
+                    self._historico = cm.Historico(self.projeto)
+                self._historico.executar(dif)
+                ok = True
+        except cm.ComandoRecusado as recusa:
+            self.rodape.setText(f"Não foi possível: {recusa}")
+            return False
+        if ok is not False:
+            self.rodape.setText(dif.descricao)
+        self.area.update()
+        return ok is not False
+
+    # --- RPU
+    def dados_rpu(self) -> DialogoDadosRpu:
+        d = DialogoDadosRpu(self.proxima, parent=self)
+        d.accepted.connect(lambda: ([setattr(self.proxima, k, v) for k, v in d.valores().items()],
+                                    self.escolher_direcao(self.proxima.direcao)))
+        d.open()
+        return d
+
+    def criar_rpu(self) -> None:
+        self.area.cancelar()
+        self.area.modo = "rpu"
+        self.area.setFocus()
+        self.rodape.setText(f"Criar {self.proxima.nome}: clique os pontos da linha da RPU; Enter ou botão direito "
+                            "conclui; Esc cancela.")
+
+    def inserir_rte(self) -> None:
+        self.area.cancelar()
+        self.area.modo = "rte"
+        self.area.setFocus()
+        self.rodape.setText("Inserir RTE: clique os pontos do contorno (no mínimo 3); Enter ou botão direito conclui; "
+                            "«C» e um clique numa RPU toma o contorno dela; Esc cancela.")
+
+    def _pontos_concluidos(self, modo: str, pontos: list) -> None:
+        if modo == "rpu":
+            self.criar_rpu_com(pontos)
+        elif modo == "rte":
+            self.criar_rte_com(pontos)
+
+    def criar_rpu_com(self, pontos: list) -> bool:
+        if len(pontos) < 2:
+            self.rodape.setText("A RPU precisa de pelo menos 2 pontos.")
+            return False
+        import copy
+        nova = copy.deepcopy(self.proxima)
+        nova.id = pl.RegiaoProtensaoUniforme().id
+        nova.pontos = [tuple(p) for p in pontos]
+        nova.nome = self.proxima.nome if self.proxima.nome not in {r.nome for r in self.pavimento.rpus} \
+            else self._nome_livre("RPU", self.pavimento.rpus)
+        ok = self._executar_dif(cm.criar(self.edificio, nova, self.pavimento.id))
+        if ok:
+            self.proxima.nome = self._nome_livre("RPU", self.pavimento.rpus)
+            self.area.selecionada = nova
+            self._estado()
+        return ok
+
+    def alterar(self, obj) -> None:
+        if isinstance(obj, pl.RegiaoProtensaoUniforme):
+            d = DialogoDadosRpu(obj, f"Alterar {obj.nome}", parent=self)
+            d.accepted.connect(lambda: self._executar_dif(cm.alterar(self.edificio, obj.id, **d.valores(),
+                                                                       hiperestatico_calculado=False)))
+            d.open()
+        elif isinstance(obj, pl.RegiaoTransferenciaEsforcos):
+            self.divisao_rte()
+
+    def apagar(self) -> None:
+        sel = self.area.selecionada
+        if sel is None:
+            return
+        if self._executar_dif(cm.apagar(self.edificio, [sel.id])):
+            self.area.selecionada = None
+            self._estado()
+
+    # --- RTE
+    def criar_rte_com(self, pontos: list, divisao: dict | None = None) -> bool:
+        if len(pontos) < 3:
+            self.rodape.setText("A RTE precisa de pelo menos 3 pontos.")
+            return False
+        from estructo.geometria import poligonos as pg
+        if divisao is None:          # as RPUs cujo meio cai dentro dela, em partes iguais
+            dentro = [r for r in self.pavimento.rpus if len(r.pontos) >= 2
+                      and pg.ponto_no_poligono(pl._ponto_medio(r.pontos), pontos) != pg.FORA]
+            divisao = {r.id: round(100.0 / len(dentro), 4) for r in dentro} if dentro else {}
+        rte = pl.RegiaoTransferenciaEsforcos(nome=self._nome_livre("RTE", self.pavimento.rtes),
+                                             contorno=[tuple(p) for p in pontos], divisao=divisao)
+        ok = self._executar_dif(cm.criar(self.edificio, rte, self.pavimento.id))
+        if ok:
+            self.area.selecionada = rte
+            self._estado()
+        return ok
+
+    def _rte_da_rpu(self, rpu) -> None:
+        self.area.cancelar()
+        self.criar_rte_com(pl.contorno(rpu), {rpu.id: 100.0})
+
+    def divisao_rte(self) -> DialogoDivisao | None:
+        rte = self.area.selecionada
+        if not isinstance(rte, pl.RegiaoTransferenciaEsforcos):
+            return None
+        d = DialogoDivisao(rte, self.pavimento.rpus, parent=self)
+        d.accepted.connect(lambda: self._executar_dif(cm.alterar(self.edificio, rte.id, divisao=d.divisao(),
+                                                                   angulo_projecao=float(d.angulo.value()))))
+        d.open()
+        return d
+
+    # --- consistência, desfazer
+    def consistencia(self, mostrar_vazio: bool = True) -> list:
+        problemas = pl.consistencia(self.pavimento)
+        self.mensagens.clear()
+        erros = sum(1 for g, _, _ in problemas if g == "erro")
+        avisos = len(problemas) - erros
+        for g, _i, m in problemas:
+            self.mensagens.addItem(f"{'ERRO' if g == 'erro' else 'Aviso'}: {m}")
+        if mostrar_vazio or problemas:
+            self.rodape.setText(f"Consistência: {avisos:03d} aviso(s) / {erros:03d} erro(s)")
+        return problemas
+
+    def cancelar(self) -> None:
+        self._escolher_para_elevacao = False
+        self.area.cancelar()
+        self._estado()
+
+    def desfazer(self) -> None:
+        if self._historico is not None and self._historico.pode_desfazer:
+            self._historico.desfazer()
+        else:
+            w = self.parent()
+            if w is not None and hasattr(w, "pilha_desfazer"):
+                w.pilha_desfazer.undo()
+        self.area.selecionada = None
+        self._estado()
+        self.area.update()
+        self._refazer_elevacao()
+
+    def _refazer_elevacao(self) -> None:
+        """Depois de desfazer/refazer, a elevação aberta mostra o perfil gravado na RPU."""
+        if self.pilha.currentWidget() is self.elevacao and self.rpu_elevacao in self.pavimento.rpus:
+            self.mostrar_elevacao(self.rpu_elevacao)
+
+    def refazer(self) -> None:
+        if self._historico is not None and self._historico.pode_refazer:
+            self._historico.refazer()
+        else:
+            w = self.parent()
+            if w is not None and hasattr(w, "pilha_desfazer"):
+                w.pilha_desfazer.redo()
+        self._estado()
+        self.area.update()
+        self._refazer_elevacao()

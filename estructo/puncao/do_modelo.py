@@ -288,7 +288,11 @@ def _em_nervurada(pavimento, ponto) -> bool:
                and pg.ponto_no_poligono(ponto, laje.contorno) != pg.FORA for laje in pavimento.lajes)
 
 
-def _em_laje_macica(pavimento, ponto) -> bool:
+def _em_laje_macica(pavimento, ponto, furos_contam: bool = True) -> bool:
+    """`furos_contam` False (seletor da posição): ponto num furo da laje conta como laje. O furo não é borda livre: a
+    NBR 6118:2023, 19.5.2 (abertura a menos de 8d do contorno C), tira do C′ o trecho entre as tangentes ao furo pelo
+    centro do pilar, o que o CalcPunc faz com os `furos_perto`. Fechamento do CT-D4 (05/12/2026): o furo de 0,20 a 0,30
+    da face do P8 virava borda livre (u de borda, τSd 2,4×) em vez de pilar interno com o trecho descontado."""
     if _no_capitel(pavimento, ponto):                     # L.10n4: o capitel da nervurada é maciço
         return True
     for laje in pavimento.lajes:
@@ -296,7 +300,7 @@ def _em_laje_macica(pavimento, ponto) -> bool:
             continue
         if pg.ponto_no_poligono(ponto, laje.contorno) == pg.FORA:
             continue
-        if any(pg.ponto_no_poligono(ponto, f) == pg.DENTRO for f in laje.furos):
+        if furos_contam and any(pg.ponto_no_poligono(ponto, f) == pg.DENTRO for f in laje.furos):
             continue
         return True
     return False
@@ -347,7 +351,7 @@ def posicao(pavimento, caixa_m, d_m: float, angulo: float = 0.0, centro=(0.0, 0.
     pontos = ((pm.ESQUERDA, (x0 - a, ym)), (pm.DIREITA, (x1 + a, ym)), (pm.INFERIOR, (xm, y0 - a)),
               (pm.SUPERIOR, (xm, y1 + a)))
     pontos = tuple((nome, _girar(p, angulo, centro) if angulo else p) for nome, p in pontos)
-    livres = {nome for nome, p in pontos if not _em_laje_macica(pavimento, p)}
+    livres = {nome for nome, p in pontos if not _em_laje_macica(pavimento, p, furos_contam=False)}
     # L.10n4 (D-503): o C′ a 2d da face cortaria as nervuras (cubetas): o capitel tem de cobri-lo
     curtas = [nome for nome, p in pontos if nome in livres and _em_nervurada(pavimento, p)]
     if curtas:
@@ -597,10 +601,12 @@ def barras_de_cima_sobre(posicoes, direcao: str, u0: float, u1: float) -> list:
     j = 0 if direcao == "x" else 1
     saida = []
     for p in posicoes or ():
-        if (p.face != ldm.SUPERIOR or p.direcao != direcao or p.por_nervura or p.papel == nv.PAPEL_BORDA_LIVRE
+        if (p.face != ldm.SUPERIOR or p.por_nervura or p.papel == nv.PAPEL_BORDA_LIVRE
                 or p.espacamento <= 0.0):
             continue
         for f in p.faixas:
+            if _direcao_da_faixa(p, f) != direcao:
+                continue
             a, b = sorted((float(f.eixo[0][j]), float(f.eixo[-1][j])))
             if a <= u0 + 1e-6 and b >= u1 - 1e-6:
                 saida.append((p, f))
@@ -681,10 +687,12 @@ def positivo_sobre(posicoes, direcao: str, caixa_pilar):
     j, i = (0, 1) if direcao == "x" else (1, 0)
     melhor = None
     for p in posicoes or ():
-        if p.face != ldm.INFERIOR or p.direcao != direcao or p.por_nervura or p.espacamento <= 0.0 \
+        if p.face != ldm.INFERIOR or p.por_nervura or p.espacamento <= 0.0 \
                 or p.papel == PAPEL_COLAPSO:          # L.7c3: as adicionais contam à parte (`adicionais_sobre`)
             continue
         for f in p.faixas:
+            if _direcao_da_faixa(p, f) != direcao:
+                continue
             a, b = sorted((float(f.eixo[0][j]), float(f.eixo[-1][j])))
             c0, c1 = sorted((float(f.inicio[i]), float(f.fim[i])))
             if a <= u0 + 1e-6 and b >= u1 - 1e-6 and c0 <= p0 + 1e-6 and c1 >= p1 - 1e-6:
@@ -695,6 +703,13 @@ def positivo_sobre(posicoes, direcao: str, caixa_pilar):
 
 
 PAPEL_COLAPSO = "contra colapso progressivo"      # = lajes.colapso.PAPEL (L.7c3, D-496)
+
+
+def _direcao_da_faixa(p, f) -> str:
+    """A direção das barras da faixa `f` da posição `p`: posições iguais em direções diferentes dividem a marca
+    (`armacao.Faixa.direcao`; fatia 4 junta as faixas numa posição só), então vale a da faixa, e a da posição só
+    quando a faixa não diz (D-1083: o negativo da laje lisa sobre o P7 em y foi juntado ao de x)."""
+    return f.direcao or p.direcao
 
 
 def chave_colapso(pilar_nome: str, direcao: str) -> str:
@@ -709,8 +724,9 @@ def adicionais_sobre(posicoes, pilar_nome: str) -> tuple:
     for d in ("x", "y"):
         achou = None
         for p in posicoes or ():
-            if p.papel == PAPEL_COLAPSO and p.direcao == d:
-                n = sum(f.quantidade for f in p.faixas if f.chave == chave_colapso(pilar_nome, d))
+            if p.papel == PAPEL_COLAPSO:
+                n = sum(f.quantidade for f in p.faixas
+                        if f.chave == chave_colapso(pilar_nome, d) and _direcao_da_faixa(p, f) == d)
                 if n:
                     achou = (n, float(p.bitola))
         saida.append(achou)

@@ -95,7 +95,9 @@ def test_avisos_do_que_fica_fora_e_gravacao_em_json(tmp_path):
     dados = ida.gravar(ed, destino)
     assert json.loads(destino.read_text(encoding="utf-8")) == json.loads(json.dumps(dados))
     texto = " | ".join(dados["avisos"])
-    assert "V1: viga inclinada" in texto and "L1: laje nervurada sai como maciça de 12 cm" in texto
+    assert "L1: laje nervurada sai como maciça de 12 cm" in texto
+    # PB.5: a rampa vai no pacote (DFS do fim em cm); o aviso de como ela entra no TQS é da montagem
+    assert dados["plantas"][1]["vigas"][0]["dfs_fim"] == pytest.approx(10.0)
 
 
 def test_ponto_interno_usa_o_centroide_quando_cai_dentro():
@@ -126,7 +128,8 @@ def test_comando_enviar_ao_tqs_grava_pasta_nova_com_dxf_roteiro_e_pacote(qtbot, 
     janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[ed]))
     sem_planta = cm_.enviar_ao_tqs(str(tmp_path / "a"))               # sem a planta aberta: só JSON e roteiro
     assert sorted(p.name for p in Path(sem_planta).iterdir()) == [
-        "MONTAR-NO-TQS.bat", "ida.json", "montar_no_tqs.py", "roteiro.txt"]
+        "MONTAR-NO-TQS.bat", "ida.json", "janelas.py", "ler_do_tqs.py", "montar_no_tqs.py", "roteiro.txt"]
+    # PB.2c (rodada PB.2b): sem o janelas.py e o ler_do_tqs.py ao lado, a vigia e a leitura de volta falhavam
     janela.abrir_modelador(("pavimento", ed.id, ed.pavimentos[1].id))
     destino = cm_.enviar_ao_tqs(str(tmp_path))
     assert destino is not None

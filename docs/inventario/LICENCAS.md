@@ -29,6 +29,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | mitsuba | 3.9.1 | BSD-3-Clause (Mitsuba 3, EPFL) | Sim | `requirements.txt` (Eng. Rodrigo 30/11/2026, cartão «Só o ray tracing») | Ray tracing das vistas 3D (`estructo/render/raytracing.py`) |
 | drjit | 1.5.0 | BSD-3-Clause | Sim | `requirements.txt` (vem com o mitsuba) | Nenhum uso direto; a variante LLVM carrega a biblioteca do LLVM da máquina, se houver (Apache-2.0 com exceção LLVM, ligação dinâmica) |
 | Dependências do ifcopenshell | shapely 2.2.0, lark 1.3.1, isodate 0.7.2 (numpy, pyparsing, python-dateutil, typing_extensions já registradas) | BSD-3-Clause (shapely; traz GEOS, LGPL-2.1, ligação dinâmica); MIT (lark); BSD-3-Clause (isodate) | Sim | `requirements.txt` (vêm com o ifcopenshell) | Nenhum uso direto |
+| pypdf | 6.17.0 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (R.7b, 05/12/2026) | Marcadores (sumário lateral) no PDF do relatório completo (`estructo/pdf_marcadores.py`) |
 | reportlab (com pillow e charset-normalizer) | 5.0.1 | BSD (pillow MIT-CMU/HPND, charset-normalizer MIT) | Sim | `requirements.txt` (P.7f, 14/11/2026) | PDF vetorial da folha |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |

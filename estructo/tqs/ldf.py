@@ -344,8 +344,8 @@ class _Leitor:
         if tokens[0] == "CAPITEL":
             self.p.capiteis.append(_pares(linha))
             return
-        if tokens[0] == "BURACO":          # PB.5 e T.10f (Yara 02-COBERTURA): «BURACO x,y; x,y; … [NVD n]»
-            pts = _pares(linha.split("NVD")[0])
+        if tokens[0] == "BURACO":
+            pts = _pares(linha.split("NVD")[0])   # T.10f: o «NVD n» não é vértice
             if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
                 pts = pts[:-1]
             if len(pts) < 3:

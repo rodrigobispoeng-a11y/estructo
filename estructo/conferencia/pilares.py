@@ -289,12 +289,19 @@ def conferir(projeto, edificio) -> list[ItemConferencia]:
     if not com_detalhe:
         itens.append(ItemConferencia("FR-PIL-09", d09, NAO_VERIFICAVEL, sem_detalhe))
     else:
+        from estructo.aplicacoes.pilares_do_modelo import _fck
+        from estructo.pilares.armacao import traspasse_tracao_cm
         oc = []
         for p, d in pedem:
-            curtas = [e for e in (d.get("armacao") or {}).get("emendas") or () if not e.get("tracionadas")]
+            fck = _fck(edificio, p)
+            curtas = [(e, traspasse_tracao_cm(fck, float(e["bitola_mm"]))) for e in
+                      (d.get("armacao") or {}).get("emendas") or ()]
+            curtas = [(e, t) for e, t in curtas if int(e.get("comprimento_cm") or 0) < t]
             if curtas:
-                oc.append(_oc(p, f"{len(curtas)} emendas com o traspasse de compressão; o procedimento pede 2·ℓb "
-                                 "(pilar em balanço, tracionado ou de compatibilização)", None))
+                e, t = curtas[0]
+                oc.append(_oc(p, f"{len(curtas)} emendas mais curtas que 2·ℓb ({e['comprimento_cm']} cm < {t} cm, "
+                                 f"φ{float(e['bitola_mm']):g}, 9.5.2.2); o procedimento pede 2·ℓb no pilar em balanço, "
+                                 "tracionado ou de compatibilização", None))
         itens.append(item("FR-PIL-09", d09, oc,
                           f"{len(pedem)} pilares em balanço ou tracionados com emendas de 2·ℓb (o travamento pelas "
                           "vigas não é lido: marcar β = 2 no pilar travado numa só direção)" if pedem else

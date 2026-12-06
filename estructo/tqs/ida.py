@@ -491,6 +491,37 @@ def _pilares_no_local(edificio, ids, origem, angulo: float, avisos: list[str] | 
     return [p.nome for p in pils], caixa, secao
 
 
+def _angulo_simetrico(b):
+    """PB.8b (D-1251): o bloco `b` descrito num ângulo múltiplo de 90° com a mesma geometria em planta, quando o arranjo
+    é simétrico: girar as estacas e o contorno locais de δ = θ − ângulo em torno do centro das estacas c devolve os
+    mesmos conjuntos. Com origem' = origem + R(ângulo)·c − R(θ)·c, cada ponto local l vai ao mesmo ponto da planta
+    (R(θ)·R(−δ) = R(ângulo)). Devolve a cópia (estacas e contorno locais inalterados) ou None."""
+    import dataclasses
+    if not b.estacas or abs(math.sin(2 * b.angulo)) < 1e-9:
+        return None
+    n = len(b.estacas)
+    c = (sum(e.x for e in b.estacas) / n, sum(e.y for e in b.estacas) / n)
+
+    def girar(q, d):
+        x, y = q[0] - c[0], q[1] - c[1]
+        return (c[0] + x * math.cos(d) - y * math.sin(d), c[1] + x * math.sin(d) + y * math.cos(d))
+
+    def mesmo(a, g, tol=1e-3):
+        return len(a) == len(g) and all(any(math.dist(p, q) <= tol for q in g) for p in a)
+
+    pts = [(e.x, e.y) for e in b.estacas]
+    for k in range(4):
+        theta = k * math.pi / 2
+        d = b.angulo - theta                      # local' = R(−δ)·(l − c) + c, δ = θ − ângulo
+        if not (mesmo([girar(p, d) for p in pts], pts) and mesmo([girar(p, d) for p in b.contorno], b.contorno)):
+            continue
+        ca, sa, ct, st = math.cos(b.angulo), math.sin(b.angulo), math.cos(theta), math.sin(theta)
+        origem = (b.origem[0] + ca * c[0] - sa * c[1] - (ct * c[0] - st * c[1]),
+                  b.origem[1] + sa * c[0] + ca * c[1] - (st * c[0] + ct * c[1]))
+        return dataclasses.replace(b, angulo=theta, origem=origem)
+    return None
+
+
 def _poligonal_girado(edificio, ids, angulo: float) -> str:
     """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): nome do pilar poligonal que nasce num elemento girado fora de múltiplo
     de 90°. O «pilar» da fundação vai pela caixa no sistema do elemento (D-1116) e não coincide com o polígono do
@@ -561,6 +592,12 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
             continue
         torto = _poligonal_girado(edificio, b.pilares, b.angulo)
+        if torto and (alt := _angulo_simetrico(b)) is not None:
+            # PB.8b (OBRA-1 B18, LDF do original: 3 estacas, bloco a 270°, pilar fictício 40 × 30): o mesmo bloco, de
+            # arranjo simétrico, descrito num ângulo múltiplo de 90°; a caixa do pilar em L fica alinhada (D-1251)
+            avisos.append(f"{pav.nome}, bloco {b.nome}: girado {math.degrees(b.angulo):g}° sob o pilar poligonal "
+                          f"{torto}; vai como o mesmo bloco a {math.degrees(alt.angulo):g}° (arranjo simétrico; D-1251)")
+            b, torto = alt, ""
         if torto:
             avisos.append(f"{pav.nome}, bloco {b.nome}: pilar poligonal {torto} com o bloco girado "
                           f"{math.degrees(b.angulo):g}°; o pilar fictício pela caixa derruba a extração de fôrmas do "

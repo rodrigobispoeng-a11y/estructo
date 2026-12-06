@@ -287,3 +287,48 @@ def test_montador_zera_o_pilar_ficticio_da_fundacao_sem_ficticio():
     m._fundacao(_Registro(log, "mod"), _Registro(log, "f"), s)
     g = "mod.current.globalColumnData.foundationData"
     assert (f"{g}.ficticiousColumnXDim", "=", 0.0) in log and (f"{g}.ficticiousColumnYDim", "=", 0.0) in log
+
+
+def _bloco_3_estacas(e, graus):
+    """3 estacas ø30 a 0,50 m do centro, nos ângulos locais 90°, 210° e 330°; contorno hexagonal regular de raio 0,80
+    nos ângulos 30° + 60°·k. Os dois conjuntos se repetem a cada 120°."""
+    b = e.pavimentos[0].blocos[0]
+    b.angulo = math.radians(graus)
+    b.estacas = [Estaca(f"E{k + 1}", 0.5 * math.cos(math.radians(a)), 0.5 * math.sin(math.radians(a)), 0.30,
+                        comprimento=8.0) for k, a in enumerate((90, 210, 330))]
+    b.contorno = [(0.8 * math.cos(math.radians(30 + 60 * k)), 0.8 * math.sin(math.radians(30 + 60 * k)))
+                  for k in range(6)]
+    b.arranjo = "3"
+    return e
+
+
+def test_bloco_de_3_estacas_a_30_graus_sob_pilar_poligonal_vai_a_270():
+    """PB.8b (OBRA-1 B18, D-1251). Cálculo à mão: a 30°, as estacas ficam na planta nos ângulos 120°, 240° e 0° em torno
+    do centro (5,0; 0,0). A 270°, os ângulos locais seriam 120 − 270 = −150 ≡ 210°, 240 − 270 = −30 ≡ 330° e
+    0 − 270 = −270 ≡ 90°: o mesmo arranjo. 90° e 180° não repetem (90: 30, 150, 270; 180: 300, 60, 180) e 0° também
+    não (120, 240, 0). O ângulo escolhido é 270°, o centro na planta não muda (c = origem) e o pilar em L 60 × 60 vai
+    pela caixa no sistema do bloco, 60 × 60."""
+    e = _bloco_3_estacas(_p2_em_l(_edificio()), 30)
+    d = ida.pacote(e)
+    b = next(f for f in d["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b["angulo"] == pytest.approx(270.0)
+    assert b["centro"] == pytest.approx([500.0, 0.0], abs=1e-6)
+    assert b["pilar"] == pytest.approx([60.0, 60.0])
+    assert any("bloco B1: girado 30° sob o pilar poligonal P2; vai como o mesmo bloco a 270°" in a for a in d["avisos"])
+    assert not any("bloco B1" in a and "fica no Estructo" in a for a in d["avisos"])
+
+
+def test_angulo_simetrico_guarda_a_posicao_das_estacas_com_centro_fora_da_origem():
+    """Origem do bloco fora do centro das estacas: as estacas na planta são as mesmas antes e depois."""
+    e = _bloco_3_estacas(_edificio(), 30)
+    b = e.pavimentos[0].blocos[0]
+    b.estacas = [dataclasses.replace(s, x=s.x + 0.2, y=s.y - 0.1) for s in b.estacas]
+    b.contorno = [(x + 0.2, y - 0.1) for x, y in b.contorno]
+    alt = ida._angulo_simetrico(b)
+
+    def planta(bl):
+        ca, sa = math.cos(bl.angulo), math.sin(bl.angulo)
+        return sorted((round(bl.origem[0] + ca * s.x - sa * s.y, 6), round(bl.origem[1] + sa * s.x + ca * s.y, 6))
+                      for s in bl.estacas)
+    assert alt is not None and math.degrees(alt.angulo) == pytest.approx(270.0)
+    assert planta(alt) == planta(b)

@@ -18,7 +18,8 @@ from PySide6.QtWidgets import (
 )
 
 EXEMPLO = Path(__file__).resolve().parent.parent / "exemplos" / "Edificio-exemplo-completo.estr"
-CORTAM_DE_PROPOSITO = {"RotuloElidido", "_RotuloUmaLinha", "CampoChave", "CampoSegmentado"}
+# RotuloEncurtavel: «Etapa › Aba» da barra superior, que cede espaço ao título da obra (pedido de 08/11/2026)
+CORTAM_DE_PROPOSITO = {"RotuloElidido", "_RotuloUmaLinha", "CampoChave", "CampoSegmentado", "RotuloEncurtavel"}
 
 
 def _livre_botao(w: QAbstractButton) -> int:

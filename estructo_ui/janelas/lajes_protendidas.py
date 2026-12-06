@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
+from estructo.lajes.visualizar import COR_FAIXA_EDITADA as AZUL  # o azul da faixa editada (padrão das lajes)
 from estructo.lajes.visualizar import Sobreposicao
 from estructo.modelo import comandos as cm
 from estructo.lajes import cabos_planta as cp
@@ -42,7 +43,7 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.janelas.lajes_protendidas_dialogos import (DialogoCatalogo, DialogoDadosCabos, DialogoDetalharTodas,
                                                              DialogoParametrosCabos, DialogoRelatorio)
 
-AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
+AMARELO, VERDE_RTE = "#F2D95A", "#3CDC78"
 # RPU como no EAGLPRO: verde ao ser lançada, azul depois de editada (`pl.rpu_editada`; Eng. Rodrigo, 06/12/2026 21h05)
 VERDE_RPU = "#3CDC78"
 # seleção: a RPU/RTE escolhida mantém a cor e ganha um brilho branco no contorno (Eng. Rodrigo, 06/12/2026 01h20 UTC;

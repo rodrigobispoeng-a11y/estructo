@@ -304,6 +304,24 @@ def test_pilar_poligonal_na_posicao_exata():
     assert [c for p in absolutos for c in p] == pytest.approx([c for p in esperado for c in p])
 
 
+def test_pilar_poligonal_com_lance_retangular_fica_todo_em_poligono():
+    """T.10 (Rangel P18, achado da VI.10: o lance retangular de um pilar poligonal saía sem polígono, K2-SECAO). PL em
+    L nas plantas N0 e N1 e retangular 20 × 40 (BASE 0,0, ângulo 0, nó 1 em (0, 0)) na N2. Oráculo à mão: o pilar fica
+    poligonal; o lance que chega a N1 tem o L e o que chega a N2 o retângulo (0, 0) (0,2, 0) (0,2, 0,4) (0, 0,4), em
+    coordenadas da planta."""
+    poli = "  PL G 0.0,0.0; 40.0,0.0; 40.0,20.0; 20.0,20.0; 20.0,40.0; 0.0,40.0; BASE 0.0,0.0\n"
+    ret = "  PL R 20.0/40.0 BASE 0.0,0.0\n"
+    e, avisos = edificio_de_ldf("T", _plantas(_ldf("  PL 1 NAS\n", poli), _ldf("  PL 1 CON\n", poli),
+                                              _ldf("  PL 1 MOR\n", ret)), 25.0)
+    (pl,) = e.pilares
+    assert pl.forma == "Poligonal" and all(lc.poligono for lc in pl.lances)
+    absolutos = [(pl.x + u, pl.y + v) for u, v in pl.lances[-1].poligono]
+    esperado = [(0.0, 0.0), (0.2, 0.0), (0.2, 0.4), (0.0, 0.4)]
+    assert [c for p in absolutos for c in p] == pytest.approx([c for p in esperado for c in p])
+    assert len(pl.lances[0].poligono) == 6
+    assert any("PL: formas diferentes entre os lances" in a for a in avisos)
+
+
 def test_dip_que_cobre_um_pedaco_e_primeiro_trecho_curto():
     """VX: 5 → 1 (4 mm, descartado) → 3 → 2, seções 15/40 (trecho curto), 15/40, 12/30: viga VX 1 → 3 → 2 com o
     trecho 1 (3 → 2) em 12/30. DIP 1 → 3 cobre só o trecho 0: carga em trecho de 0 a 2,00 m (D-467)."""

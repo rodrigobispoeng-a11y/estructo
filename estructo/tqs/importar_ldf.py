@@ -71,6 +71,14 @@ def _secao(p: PilarLDF, ponto) -> LancePilar:
                       poligono=[(x - ponto[0], y - ponto[1]) for x, y in p.poligono])
 
 
+def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
+    """Seção do lance como polígono (contorno da planta, com o ângulo e o centro do próprio lance), relativa ao ponto de
+    inserção: para o pilar com formas diferentes entre os lances (T.10, Rangel P18: L embaixo, 14 × 30 na cobertura)."""
+    pts = [tuple(map(float, q)) for q in planta.contorno_pilar(p)]
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
+    return LancePilar("", max(xs) - min(xs), max(ys) - min(ys), poligono=[(x - ponto[0], y - ponto[1]) for x, y in pts])
+
+
 def _diferem(a: LancePilar, b: LancePilar) -> bool:
     return abs(a.b - b.b) > TOL or abs(a.h - b.h) > TOL
 
@@ -107,6 +115,14 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         cx, cy = _centro(pt1.planta.contorno_pilar(p1))
         retangular = p1.forma == "R"
         forma = {"R": "Retangular", "C": "Circular"}.get(p1.forma, "Poligonal")
+        # T.10 (Rangel P18, achado da VI.10): forma diferente entre os lances → pilar poligonal, todos os lances em
+        # polígono (cada um com o seu contorno da planta); antes o lance retangular saía sem polígono (K2-SECAO)
+        formas = {fonte(i)[1].forma for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1)}
+        misto = len(formas) > 1
+        if misto:
+            retangular, forma = False, "Poligonal"
+            avisos.append(f"{nome}: formas diferentes entre os lances ({', '.join(sorted(formas))}); importado como "
+                          "pilar poligonal, cada lance com o contorno do TQS")
         pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
                     forma=forma, insercao="Centro",
                     # D-276: o bloco do TQS não vem na importação; o pilar fica "Vinculado no solo" (sem C-05) e a
@@ -123,15 +139,16 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         # lances entre as repetições também (uma seção por planta)
         for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1):   # nasce em repetida: os de dentro
             pt_lance, p_lance = fonte(i)
-            if p_lance.forma != p1.forma or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6):
+            if not misto and (p_lance.forma != p1.forma or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6)):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
-            if p1.forma in ("R", "C"):
+            if p1.forma in ("R", "C") and not misto:
                 c = _centro(pt_lance.planta.contorno_pilar(p_lance))
                 if math.dist(c, (cx, cy)) > TOL:
                     avisos.append(f"{nome}: seção em {pt_lance.nome} fora do eixo do primeiro lance "
                                   f"({math.dist(c, (cx, cy)) * 100:.1f} cm); importada no eixo do primeiro")
-            lance = _secao(p_lance, (cx, cy))
+            lance = (_secao_em_poligono(pt_lance.planta, p_lance, (cx, cy)) if misto
+                     else _secao(p_lance, (cx, cy)))
             lance.pavimento_id = _id_do_pavimento(e, plantas[i])
             pil.lances.append(lance)
         e.pilares.append(pil)

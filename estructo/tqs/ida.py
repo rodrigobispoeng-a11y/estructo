@@ -155,8 +155,10 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             avisos.append(f"{pav.nome}, {laje.nome}: laje sem contorno fica fora")
             continue
         nervura = _nervura(laje) if laje.tipo == "Nervurada" and laje.nervura is not None else None
+        espessura = _cm(laje.espessura)
         if nervura is not None:
             _vazios_fora_dos_pilares(edificio, pav, laje, nervura, avisos)
+            espessura = _forma_generica(pav, laje, nervura, espessura, avisos)
         if laje.tipo == "Treliçada" and laje.nervura is not None:
             nervura = _trelicada(edificio, pav, laje, avisos)           # blocos já recortados nos pilares
         if laje.tipo != "Maciça" and nervura is None:
@@ -173,7 +175,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             cargas_planta.append({"tipo": "linear", "caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
                                   "pontos": [_xy(p) for p in c.pontos]})
         lajes.append({"id": laje.id, "nome": laje.nome, "tipo": laje.tipo, "ponto": _xy(ponto_interno(laje.contorno)),
-                      "contorno": [_xy(p) for p in laje.contorno], "espessura": _cm(laje.espessura),
+                      "contorno": [_xy(p) for p in laje.contorno], "espessura": espessura,
                       "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso,
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
@@ -209,7 +211,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
     # PB.7 (D-1175): muros como viga-cortina (o empuxo entra em `pacote`, com as cotas de todas as plantas) e a viga de
     # coroamento das cortinas de estacas
     from estructo.tqs import ida_muros
-    muros = ida_muros.muros_da_planta(pav, avisos)
+    muros = _muros_com_apoio(edificio, pav, ida_muros.muros_da_planta(pav, avisos), avisos)
     cortinas = ida_muros.cortinas_da_planta(pav, avisos)
     for lista in FORA_DA_FATIA:
         n = len(getattr(pav, lista, ()) or ())
@@ -650,6 +652,27 @@ def _vigas_alavanca(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
 NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10")}
 
 
+# A fôrma genérica que a montagem carrega sem par no catálogo (tools/tqs_ponte/montar_no_tqs.FORMA_CATALOGO_TQS, D-992):
+# capa e altura da nervura (HN) dela, cm
+FORMA_GENERICA_TQS = ("Atex", "Atex 800 Capa 5 H 25", 5.0, 25.0)
+
+
+def _forma_generica(pav, laje, nervura: dict, espessura: float, avisos: list[str]) -> float:
+    """PB.8 (rodada EST-PB8-MODELO-PD0, 06/12/2026; D-1178): sem par no catálogo, o `LoadManufacturer` da fôrma
+    genérica fixa CAPA e HN dela no TQS (o ribHeight escrito depois não fica; L3 do Tipo, capa 5 + nervura 20, voltou
+    CAPA 5 HN 25, 30 cm). O pacote leva o que o TQS vai guardar, para a volta não acusar a troca, e a diferença sai no
+    balanço; o Estructo fica com a fôrma dele. Devolve a espessura que vai (cm)."""
+    if nervura.get("catalogo_tqs"):
+        return espessura
+    _, nome, capa, hn = FORMA_GENERICA_TQS
+    if abs(nervura["capa"] - capa) > 1e-6 or abs(nervura["altura"] - hn) > 1e-6:
+        avisos.append(f"{pav.nome}, {laje.nome}: fôrma sem par no catálogo do TQS vai como a genérica «{nome}»: no TQS "
+                      f"capa {capa:g} + nervura {hn:g} = {capa + hn:g} cm (no Estructo {nervura['capa']:g} + "
+                      f"{nervura['altura']:g} = {espessura:g} cm, que fica nele; D-992, D-1178)")
+    nervura["capa"], nervura["altura"] = capa, hn
+    return capa + hn
+
+
 def _catalogo_nervurada(n) -> list[str] | None:
     f = n.forma
     chave = (f.fabricante, round(_cm(f.altura), 1), round(_cm(f.intereixo_x), 1), round(_cm(n.capa), 1))
@@ -838,6 +861,72 @@ def _blocos_trelicada(vao, ang, comp, larg, ln, pilares) -> list[tuple[float, fl
     return saida
 
 
+def _dist_ponto_segmento(p, a, b) -> float:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    L2 = dx * dx + dy * dy
+    u = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+    return math.dist(p, (ax + u * dx, ay + u * dy))
+
+
+def _segmentos_se_tocam(a, b, c, d, tol: float) -> bool:
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    d1, d2, d3, d4 = lado(c, d, a), lado(c, d, b), lado(a, b, c), lado(a, b, d)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and 0 not in (d1, d2, d3, d4):
+        return True
+    return min(_dist_ponto_segmento(a, c, d), _dist_ponto_segmento(b, c, d), _dist_ponto_segmento(c, a, b),
+               _dist_ponto_segmento(d, a, b)) <= tol
+
+
+def _muros_com_apoio(edificio, pav, muros: list[dict], avisos: list[str]) -> list[dict]:
+    """PB.8 (rodada EST-PB8-MODELO2, 06/12/2026; D-1178, hipótese): a viga-cortina que não passa por nenhum pilar da
+    planta nem toca nenhuma viga dela fica solta no TQS, e o FXEXTME para sem mensagem (variante sem o muro M1 do
+    edifício-modelo, em y = 12,60 m, fora da linha dos pilares, processou inteira e conferiu). No Estructo o muro se
+    apoia na própria sapata corrida, que o TQS não representa (D-1175). Muro sem apoio na planta fica no Estructo,
+    com aviso (o empuxo dele também, por não ter viga onde entrar)."""
+    if not muros:
+        return muros
+    pontos_pil = []
+    for p in edificio.pilares:
+        if p.nasce_pavimento_id == pav.id or any(lc.pavimento_id == pav.id for lc in p.lances):
+            c = solidos.contorno_do_pilar(p, p.lances[0]) if p.lances else [(p.x, p.y)]
+            cx, cy = sum(q[0] for q in c) / len(c), sum(q[1] for q in c) / len(c)
+            meia = max(math.dist((cx, cy), q) for q in c) if len(c) > 1 else 0.0
+            pontos_pil.append(((cx * 100.0, cy * 100.0), meia * 100.0))
+    segs_vigas = [((v.pontos[k][0] * 100.0, v.pontos[k][1] * 100.0), (v.pontos[k + 1][0] * 100.0,
+                   v.pontos[k + 1][1] * 100.0)) for v in pav.vigas for k in range(len(v.pontos) - 1)]
+    ficam = []
+    for m in muros:
+        segs = list(zip(m["pontos"], m["pontos"][1:]))
+        tol = m["b"] / 2
+        apoio = any(_dist_ponto_segmento(c, a, b) <= meia + tol for c, meia in pontos_pil for a, b in segs) or \
+            any(_segmentos_se_tocam(a, b, c, d, tol) for a, b in segs for c, d in segs_vigas)
+        if apoio:
+            ficam.append(m)
+        else:
+            avisos.append(f"{pav.nome}, muro {m['nome']}: não passa por pilar nem toca viga da planta; no TQS ficaria "
+                          "uma viga-cortina solta (o FXEXTME para) e o muro fica no Estructo, com o empuxo (D-1178)")
+    return ficam
+
+
+def _viga_sob_o_vazio(pav, cx: float, cy: float, mx: float, my: float) -> str | None:
+    """PB.8 (rodada EST-PB8-MODELO2, D-1178, hipótese): o vazio (caixa de centro cx, cy e meias medidas mx, my, m) que
+    invade a faixa de uma viga da planta (eixo ± b/2, além de 1 mm). Na L3 do Tipo do edifício-modelo as fileiras de
+    vazios em y = 5,35 e 10,15 m entram 5 cm nas vigas V2 e V3 (faces em 5,075 e 10,425 m), e a variante sem os vazios
+    passou do FXEXTME do Tipo."""
+    tol = 1e-3
+    cantos = [(cx - mx, cy - my), (cx + mx, cy - my), (cx + mx, cy + my), (cx - mx, cy + my)]
+    lados = list(zip(cantos, cantos[1:] + cantos[:1]))
+    for v in pav.vigas:
+        meia = v.b / 2 - tol
+        for a, b in zip(v.pontos, v.pontos[1:]):
+            dentro = any(cx - mx < q[0] < cx + mx and cy - my < q[1] < cy + my for q in (a, b))
+            if dentro or any(_segmentos_se_tocam(a, b, c, d, meia) for c, d in lados):
+                return v.nome
+    return None
+
+
 def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[str]) -> None:
     """O TQS recusa fôrma que invade pilar («Esta forma está em posição inválida», e o FXEXTME para; rodada da parte 2,
     29/11/2026: dois vazios de 50,5 cm invadiam o P10 em 0,25 cm). O vazio que toca a seção de um pilar do pavimento
@@ -856,9 +945,13 @@ def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[st
         mx, my = v["dx"] / 200.0, v["dy"] / 200.0                                 # meia medida, cm → m
         toca = [n for n, x0, y0, x1, y1 in caixas
                 if cx - mx < x1 - tol and cx + mx > x0 + tol and cy - my < y1 - tol and cy + my > y0 + tol]
+        viga = None if toca else _viga_sob_o_vazio(pav, cx, cy, mx, my)
         if toca:
             avisos.append(f"{pav.nome}, {laje.nome}: vazio em ({cx:g}; {cy:g}) toca o pilar {toca[0]} e fica fora "
                           f"(o TQS recusa fôrma sobre pilar)")
+        elif viga is not None:
+            avisos.append(f"{pav.nome}, {laje.nome}: vazio em ({cx:g}; {cy:g}) invade a viga {viga} e fica fora "
+                          f"(o FXEXTME para com fôrma sobre viga, D-1178)")
         else:
             ficam.append(v)
     nervura["vazios"] = ficam

@@ -646,3 +646,28 @@ def test_trelicada_sem_enchimento_conferido_sai_como_macica():
     assert "nervura" not in pac["plantas"][1]["lajes"][0]
     assert any("sem enchimento conferido" in a for a in pac["avisos"])
     assert any("treliçada sai como maciça" in a for a in pac["avisos"])
+
+
+def test_vazio_sobre_viga_fica_fora_e_forma_sem_par_vai_como_a_generica():
+    """PB.8 (D-1178; rodada EST-PB8-M-VAZIOS: sem os vazios a L3 do edifício-modelo passou do FXEXTME). Oráculo à mão:
+    viga V2 de b 15 no eixo y = 5,00 ocupa y de 4,925 a 5,075; vazio de 65 cm centrado em (2,00; 5,35) vai de
+    y = 5,35 − 0,325 = 5,025 < 5,075 (invade 5 cm) e sai; o de (2,00; 5,45) começa em 5,125 e fica.
+    Fôrma de capa 5 + nervura 20 = 25 cm sem par no catálogo: no TQS a genérica «Atex 800 Capa 5 H 25» (o
+    LoadManufacturer fixa CAPA 5 e HN 25, rodada EST-PB8-MODELO2), 5 + 25 = 30 cm no pacote, com aviso."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje, VazioLaje, Viga
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    forma = FormaNervura("CUB", "teste", "bidirecional", 0.20, 0.80, 0.65, 0.65, 0.80, 0.65, 0.65)
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    e = Edificio("N", pavimentos=[fund, tipo])
+    tipo.vigas.append(Viga("V2", b=0.15, h=0.50, pontos=[(0.0, 5.0), (10.0, 5.0)]))
+    laje = Laje("L3", tipo="Nervurada", contorno=[(0, 5), (10, 5), (10, 10), (0, 10)], espessura=0.25)
+    laje.nervura = NervuraLaje(forma, 0.05, 0.0, 0.0, [VazioLaje((2.0, 5.35)), VazioLaje((2.0, 5.45))], [])
+    tipo.lajes.append(laje)
+    pac = ida.pacote(e)
+    lj = pac["plantas"][1]["lajes"][0]
+    assert [v["centro"] for v in lj["nervura"]["vazios"]] == [[200.0, 545.0]]
+    assert any("invade a viga V2" in a for a in pac["avisos"])
+    assert (lj["espessura"], lj["nervura"]["capa"], lj["nervura"]["altura"]) == (30.0, 5.0, 25.0)
+    assert any("genérica «Atex 800 Capa 5 H 25»" in a and "5 + 20 = 25 cm" in a for a in pac["avisos"])

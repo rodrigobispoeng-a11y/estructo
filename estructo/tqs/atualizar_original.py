@@ -242,13 +242,31 @@ def _cargas_trecho(v: dict, casos, inverter: bool = False, apoios=()) -> list[tu
         if inverter:
             s0, s1 = comp - s1, comp - s0
         itens.append((c["caso"], c["valor"], s0, s1))
-    itens.sort(key=lambda x: (x[0], x[2]))
+    itens = _por_pedacos(itens)
     saida: list[tuple[str, float, float, float]] = []
     for caso, valor, s0, s1 in itens:
         if saida and saida[-1][0] == caso and abs(saida[-1][1] - valor) <= TOL_CARGA and emenda(saida[-1][3], s0):
             saida[-1] = (caso, saida[-1][1], saida[-1][2], s1)
         else:
             saida.append((caso, valor, s0, s1))
+    return saida
+
+
+def _por_pedacos(itens) -> list[tuple[str, float, float, float]]:
+    """PB.8 (OBRA-2 V119, OBRA-3 V902): a carga em trecho como função ao longo da viga, por caso: soma das cargas que
+    cobrem cada pedaço entre as pontas de todas (duas G no mesmo trecho, 0,072 + 0,5, o TQS grava 0,57; trechos que se
+    sobrepõem, o TQS parte nos nós). Pedaço de soma nula sai."""
+    saida = []
+    for caso in sorted({i[0] for i in itens}):
+        deste = [i for i in itens if i[0] == caso]
+        marcos = sorted({round(x, 6) for _, _, s0, s1 in deste for x in (s0, s1)})
+        for a, b in zip(marcos, marcos[1:]):
+            if b - a <= TOL_CM / 10:
+                continue
+            m = (a + b) / 2
+            soma = round(sum(v for _, v, s0, s1 in deste if s0 - 1e-6 <= m <= s1 + 1e-6), 6)
+            if abs(soma) > 1e-9:
+                saida.append((caso, soma, a, b))
     return saida
 
 
@@ -303,8 +321,24 @@ def _furo_txt(f: dict) -> str:
 
 
 def _cargas_trecho_iguais(a, b) -> bool:
-    return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) <= TOL_CARGA and _num(x[2], y[2])
-                                    and _num(x[3], y[3]) for x, y in zip(a, b))
+    """As cargas em trecho como função ao longo da viga, por caso (`_por_pedacos`): iguais se, em cada pedaço entre as
+    pontas das duas listas, os valores diferem até o arredondamento do LDF. PB.8 (OBRA-2 e OBRA-3): o LDF grava cada
+    carga com 2 casas (0,666 → 0.67, D-1110) e, onde duas se sobrepõem (V902: G 0,0225 em trechos sobrepostos → 0.02 +
+    0.02), os arredondamentos somam: até meia unidade da 2ª casa por carga, com até duas sobrepostas."""
+    tol = max(TOL_CARGA, 2 * TOL_CARGA_LDF + 1e-9)
+    for caso in {x[0] for x in (*a, *b)}:
+        xa = [x for x in a if x[0] == caso]
+        xb = [x for x in b if x[0] == caso]
+        marcos = sorted({round(t, 3) for x in (*xa, *xb) for t in (x[2], x[3])})
+        for p0, p1 in zip(marcos, marcos[1:]):
+            if p1 - p0 <= TOL_CM:
+                continue
+            m = (p0 + p1) / 2
+            va = sum(x[1] for x in xa if x[2] - 1e-6 <= m <= x[3] + 1e-6)
+            vb = sum(x[1] for x in xb if x[2] - 1e-6 <= m <= x[3] + 1e-6)
+            if abs(va - vb) > tol:
+                return False
+    return True
 
 
 def _fundacao_perto(b: dict, t: dict) -> bool:

@@ -15,8 +15,7 @@ mudanças pela API param o FXEXTME), e confere o que volta contra o original e o
 Mudanças da cópia (valores de teste, não de projeto; oráculo do `conferir`):
 - S1 (sapata isolada sob o P2): base 120 × 120 → 140 × 140, altura 50 → 60;
 - B1 (bloco de 4 estacas sob o P8): altura 60 → 70, estacas ø30 → ø35 a 90 → 105 cm entre eixos (±0,525), caixa
-  150 × 150 → 175 × 175; embutimento 5 → 8 cm e comprimento 10 → 12 m (não voltam pelo LDF: ficam os do original e
-  servem para achar os números no FUNDACAO);
+  150 × 150 → 175 × 175; embutimento 5 → 8 cm e comprimento 10 → 12 m (voltam pelo LDF desde a PB.4c, D-1171);
 - VA1: h 60 → 70.
 O resto (S2, B2, pilares, vigas, lajes) não muda: nada além disso pode aparecer como «Muda».
 """
@@ -35,6 +34,8 @@ ESPERADO = (
     "Fundação, bloco B1: altura (cm) 60 → 70",
     "Fundação, bloco B1: diâmetro das estacas (cm) 30 → 35",
     "Fundação, bloco B1: espaçamento entre eixos (cm) 90 → 105",
+    "Fundação, bloco B1: embutimento das estacas (cm) 5 → 8",
+    "Fundação, bloco B1: comprimento das estacas (cm) 1000 → 1200",
     "Fundação, VA1: h (cm) 60 → 70",
 )
 
@@ -94,9 +95,10 @@ def conferir(dest: Path, pasta_tqs: Path, volta_json: Path | None) -> int:
     for pt in lido.plantas:
         if pt.ldf is None:
             continue
-        for linha in pt.ldf.read_text(encoding="latin-1").splitlines():
-            if "FUNDACAO" in linha and any(c.isdigit() for c in linha.split("FUNDACAO", 1)[1]):
-                print(f"{pt.nome}: {linha.strip()}")
+        linhas = pt.ldf.read_text(encoding="latin-1").splitlines()
+        for k, linha in enumerate(linhas):
+            if "FUNDACAO" in linha and "'" not in linha:      # na DIMENSOES; os números seguem na linha de baixo
+                print(f"{pt.nome}: {linha.strip()} {linhas[k + 1].strip() if k + 1 < len(linhas) else ''}")
     muda = {t for r, t in plano.linhas if r == "Muda"}
     faltam = [x for x in ESPERADO if x not in muda]
     sobram = sorted(t for t in muda if t not in ESPERADO and not t.startswith("edifício"))

@@ -112,13 +112,17 @@ def faces_dos_apoios(edificio, pavimento, rpu, s0: float = 0.0) -> list[tuple[fl
 
 
 # --- elevação completa de uma RPU ---------------------------------------------------------------------
-def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict):
+def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict, especiais: bool = True):
     """(envoltória com todas as combinações e as edições dos diagramas, elevação, critérios usados) da RPU, com os
-    critérios de projeto dela (`criterios_da_rpu`), as alturas por faixa e o perfil e número de cabos preservados."""
+    critérios de projeto dela (`criterios_da_rpu`), as alturas por faixa e o perfil e número de cabos preservados.
+    `especiais` (LP.4b): a envoltória leva também HIPER, ATOPRO e ALÍVIO (`hiperestatico.combinacoes_especiais`), só
+    para a lista do modo Elevação: o perfil e o número de cabos saem só das combinações da grelha."""
     from estructo.lajes import diagramas_rpu as dr
     from estructo.lajes import elevacao_rpu as el
     from estructo.lajes import esforcos_rpu as er
-    env = er.envoltoria_da_rpu(grelha, pavimento, rpu, finalidade=None)
+    from estructo.lajes import hiperestatico as hp
+    extras = hp.combinacoes_especiais(grelha.resultados, *hp.gamas_ato(central)) if especiais else []
+    env = er.envoltoria_da_rpu(grelha, pavimento, rpu, finalidade=None, extras=extras)
     if getattr(rpu, "edicoes_diagrama", None):
         env = dr.aplicar_edicoes(env, rpu.edicoes_diagrama, faces_dos_apoios(edificio, pavimento, rpu, env.s[0]),
                                  env.s[0])
@@ -127,7 +131,8 @@ def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict):
     c = criterios_da_rpu(rpu, central)
     det = criterios_detalhamento(c)
     apoios = apoios_do_perfil(edificio, pavimento, rpu, det, env.s[0])
-    ev = el.da_envoltoria(rpu, pavimento, env_qp, env, inflexao=float(c["inflexao"]),
+    env_grelha = env.subconjunto([k.nome for k in grelha.combinacoes]) if extras else env
+    ev = el.da_envoltoria(rpu, pavimento, env_qp, env_grelha, inflexao=float(c["inflexao"]),
                           positivo=c["momento_positivo"], negativo=c["momento_negativo"],
                           espacamento_max_h=float(c["espacamento_max_h"]),
                           espacamento_min=float(c["espacamento_min"]) / 100.0, detalhamento=det, apoios=apoios)
@@ -145,6 +150,24 @@ def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict):
     return env, ev, c
 
 
+def finalidades_da_elevacao(grelha, env, central: dict | None = None) -> list[str]:
+    """A finalidade de cada combinação da envoltória da elevação: as da grelha e as especiais (LP.4b)."""
+    from estructo.lajes import hiperestatico as hp
+    fin = {k.nome: k.finalidade for k in grelha.combinacoes}
+    fin.update({k.nome: k.finalidade for k in hp.combinacoes_especiais(grelha.resultados,
+                                                                        *hp.gamas_ato(central or {}))})
+    return [fin.get(n, "") for n in env.combinacoes]
+
+
+def forca_da_combinacao(ev, rpu, finalidade: str, c: dict) -> float | None:
+    """Força de protensão por metro das tensões da combinação (kN/m): no ato, γp·P(t = 0) (17.2.4.3.2; LP.4b); nas
+    demais, None (= a P∞ adotada)."""
+    from estructo.lajes import elevacao_rpu as el
+    if (finalidade or "").lower() != el.FINALIDADE_ATO:
+        return None
+    return float(c.get("gama_p_ato", 1.1)) * el.forca_no_ato(ev, rpu, c)
+
+
 # --- tensões excedidas (relatório) ---------------------------------------------------------------------
 @dataclass
 class Excesso:
@@ -157,21 +180,21 @@ class Excesso:
     limite: float             # MPa, com sinal (tração +, compressão −)
 
 
-def tensoes_excedidas(ev, env, finalidades: list[str], fck: float, c: dict) -> list[Excesso]:
-    """Trechos contínuos de estações em que σ passa do limite da combinação (modo Tensões: Pinf e o momento de projeto
-    de cada combinação; limites de `elevacao_rpu.limites_de_tensao`)."""
+def tensoes_excedidas(ev, env, finalidades: list[str], fck: float, c: dict, rpu=None) -> list[Excesso]:
+    """Trechos contínuos de estações em que σ passa do limite da combinação (modo Tensões: Pinf, ou γp·P0 no ato com
+    a `rpu` dada, e o momento de projeto de cada combinação; limites de `elevacao_rpu.limites_pelos_criterios`)."""
     from estructo.lajes import elevacao_rpu as el
     saida: list[Excesso] = []
     s0 = env.s[0]
     for k, nome in enumerate(env.combinacoes):
         fin = finalidades[k] if k < len(finalidades) else ""
-        lc, lt = el.limites_de_tensao(fin, fck, float(c.get("compressao_qp", 0.6)), float(c.get("tracao_qp", 0.0)),
-                                      float(c.get("compressao_freq", 0.6)), float(c.get("tracao_freq", 1.5)))
-        if lc is None:
+        lc, lt = el.limites_pelos_criterios(fin, fck, c)
+        if lc is None or (fin.lower() == el.FINALIDADE_ATO and rpu is None):
             continue
+        p = forca_da_combinacao(ev, rpu, fin, c) if rpu is not None else None
         mp = el.momentos_de_projeto(env.por_metro(k), [v[k] for v in env.pico_max], [v[k] for v in env.pico_min],
-                                    c.get("momento_positivo", "Máximo"), c.get("momento_negativo", "Médio"))
-        sig = [ev.tensoes(x, m) for x, m in zip(env.s, mp)]
+                                    *el.criterios_de_momento(fin, c))
+        sig = [ev.tensoes(x, m, p) for x, m in zip(env.s, mp)]
         for f, fibra in ((0, "superior"), (1, "inferior")):
             for tipo, limite in (("tração", lt), ("compressão", -lc)):
                 aberto = None
@@ -235,7 +258,6 @@ def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data:
     os campos de cada RPU para o comando de domínio (`comandos.alterar`, com desfazer) e o que vai no relatório."""
     from estructo.lajes import perfil_cabo as _pc
     fck = float(edificio.fck_do_pavimento(pavimento))
-    fin = {c.nome: c.finalidade for c in grelha.combinacoes}
     saida: list[RpuDetalhada] = []
     for rpu in list(getattr(pavimento, "rpus", []) or []):
         if len(rpu.pontos) < 2:
@@ -259,7 +281,7 @@ def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data:
             continue
         r.comprimento, r.n_cabos = ev.comprimento, ev.n_adotado
         r.cordoalhas, r.bitola = int(rpu.cordoalhas_por_cabo), float(rpu.bitola)
-        r.excessos = tensoes_excedidas(ev, env, [fin.get(n, "") for n in env.combinacoes], fck, c)
+        r.excessos = tensoes_excedidas(ev, env, finalidades_da_elevacao(grelha, env, c), fck, c, trabalho)
         if situacao != "sem alteração":
             trabalho.detalhe = {}
             for nome, valor in campos.items():

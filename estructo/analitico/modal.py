@@ -26,7 +26,8 @@ def modos_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, n_mo
                         agregado: str = m6118.AGREGADO_PADRAO,
                         denso_ate: int = nu.LIMITE_MODOS) -> ss.ResultadoModal:
     """Os `n_modos` modos de menor frequência da grelha com a massa das cargas da combinação `c`."""
-    return ss.modos_snapshot(_caso_da_combinacao(snap, c), c.nome, n_modos, agregado=agregado, denso_ate=denso_ate)
+    return ss.modos_snapshot(_caso_da_combinacao(snap, c, protensao=False), c.nome, n_modos, agregado=agregado,
+                             denso_ate=denso_ate)
 
 
 def modos_fissurados(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,

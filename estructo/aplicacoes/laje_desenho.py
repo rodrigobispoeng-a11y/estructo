@@ -1284,6 +1284,9 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
     f0, f1 = painel.faces(outra)
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         frac = 0.8          # dentro da laje do lado de coordenada maior, fora da viga comum (fatia 3, 22/11/2026)
+    elif pos.papel == dm.MALHA_SUPERIOR:
+        # FR.5c1 (D-1240): a malha de cima da casa de máquinas cruza como o positivo (corrida de viga a viga)
+        frac = 0.7 if pos.direcao == painel.direcao_secundaria else 0.3
     elif pos.face == dm.SUPERIOR:
         dentro_b = math.dist((xb, yb), (cx, cy)) < math.dist((xa, ya), (cx, cy))
         frac = 0.85 if dentro_b else 0.15
@@ -1513,6 +1516,9 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
             f.meio_chamada, f.meio_reta, f.vao_chamada = list(melhor[3]), list(melhor[3]), melhor[4]
             mover(f, melhor[5], k)
             outros[id(f)] = geometria(f)
+        def lins_canto(f):
+            return [s_ for g in ferros if g is not f for s_ in outros[id(g)][2]]
+
         for f in cantos:
             k, ts, cruza, sg, w, lado0 = f.canto_do_ferro
             reta = _reta(f)
@@ -1531,6 +1537,10 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
                         meio = [c_, t] if k == 0 else [t, c_]
                         f.meio_chamada, f.meio_reta, f.lado_chamada_laje = list(meio), list(meio), lado
                         c = custo(f, PESO_LINHA_CHAMADA_CANTO)    # a chamada de canto não cruza linha nenhuma
+                        # FR.5c2 (D-1240): a barra não corre em cima da linha da faixa de outro ferro (no canto de
+                        # ℓx/3 ela caía sobre a faixa do negativo de borda, a 0,85 do trecho reto)
+                        c += 20 * _sobre_linhas(_reta(f), lins_canto(f), mm)
+                        c += 5 * _sobre_linhas(_reta(f), fixos_segs, mm, 2.0)      # nem colada na face da viga
                         livre = getattr(f, "canto_livre", None)
                         if livre is not None:
                             rep_ = fd.representacao(f, escala, fd.FORMATO_LAJE)
@@ -1547,6 +1557,27 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
             mover(f, melhor[1], k)
             f.meio_chamada, f.meio_reta, f.lado_chamada_laje = list(melhor[3]), list(melhor[3]), melhor[2]
             outros[id(f)] = geometria(f)
+
+
+def _sobre_linhas(reta, linhas, mm, tol_mm: float = 1.0) -> int:
+    """FR.5c2: quantas `linhas` (segmentos, m) correm paralelas e a menos de `tol_mm` de papel da `reta`, com trecho
+    em comum ao longo dela."""
+    (a, b) = reta
+    L = math.dist(a, b)
+    if L <= 1e-12:
+        return 0
+    ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    n = 0
+    for p, q in linhas:
+        dp = abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)
+        dq = abs((q[0] - a[0]) * uy - (q[1] - a[1]) * ux)
+        if dp > tol_mm * mm or dq > tol_mm * mm:
+            continue
+        tp = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy
+        tq = (q[0] - a[0]) * ux + (q[1] - a[1]) * uy
+        if min(max(tp, tq), L) - max(min(tp, tq), 0.0) > tol_mm * mm:
+            n += 1
+    return n
 
 
 # L.7c6 (06/12/2026): passada final contra os textos encostados (CT-25d com furo: as chamadas dos negativos de borda
@@ -2459,6 +2490,9 @@ def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, parte
         OB = arr(outros_c)
         if all(_cortes(O, q) == 0 and _toques(OB, q) == 0 for q in cham):
             continue
+        # FR.5b: sem lugar livre, aceita o lugar que cruza MENOS linhas que o atual (nunca toca texto); com lugar livre
+        # ele ganha (menos cortes primeiro, depois a linha de chamada mais curta)
+        atual = max(_cortes(O, q) for q in cham)
         (a, b) = _reta(f)
         horizontal = abs(a[1] - b[1]) < 1e-9
         texto = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
@@ -2483,13 +2517,14 @@ def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, parte
                     caixa = (ex - h, ey, ex, ey + w) if ax == 0.0 else (ex - h, ey - w, ex, ey)
                     ini = (ex - h / 2, ey - 0.5 * mm) if ax == 0.0 else (ex - h / 2, ey + 0.5 * mm)
                 cx = inflar(caixa)
-                if _cortes(O, cx) or _toques(OB, cx) or _segmento_em_caixas((ini, alvo_p), OB):
+                cortes = _cortes(O, cx)
+                if cortes >= max(atual, 1) or _toques(OB, cx) or _segmento_em_caixas((ini, alvo_p), OB):
                     continue
                 n = math.dist(ini, alvo_p)
                 if n > LINHA_DE_CHAMADA_MAX_MM * mm:
                     continue
-                if melhor is None or n < melhor[0]:
-                    melhor = (n, [ex, ey], ax)
+                if melhor is None or (cortes, n) < melhor[0]:
+                    melhor = ((cortes, n), [ex, ey], ax)
         if melhor is None:
             continue
         f.chamada_externa = melhor[1]

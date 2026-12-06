@@ -57,7 +57,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "CotagemPlanta": "cotagens",              # G.17c: registro da cotagem automática por planta
           "PerfilCatalogado": "perfis_cabos",       # LP.3c2: catálogo de perfis de cabo das lajes protendidas
           "RegiaoProtensaoUniforme": "rpus",        # LP.1a: RPU das lajes protendidas (só no editor do pavimento)
-          "RegiaoTransferenciaEsforcos": "rtes"}    # LP.1a: RTE das lajes protendidas              # G.17c: registro da cotagem automática por planta
+          "RegiaoTransferenciaEsforcos": "rtes",    # LP.1a: RTE das lajes protendidas
+          "CaboLaje": "cabos_laje"}                 # LP.5: cabos em planta das lajes protendidas
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado")   # tipos guardados no edifício, não no pavimento
 

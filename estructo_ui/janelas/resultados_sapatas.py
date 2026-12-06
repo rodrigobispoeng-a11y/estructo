@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHeaderView, QLabel, QListWidget, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
+from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo import unidades as un
 from estructo.fundacoes.sapatas import processamento as ps
 
@@ -80,7 +81,7 @@ class JanelaResultadosSapatas(QDialog):
         col.addWidget(QLabel("Avisos do cálculo"))
         self.avisos = QListWidget()
         for a in proc.avisos:
-            self.avisos.addItem(a)
+            self.avisos.addItem(nas_unidades_da_tela(a))
         for s in proc.ordenadas():
             for a in ((s.armadura or {}).get("avisos") or []):
                 self.avisos.addItem(f"{s.nome}: {a}")

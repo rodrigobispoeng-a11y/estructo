@@ -37,7 +37,7 @@ falta para levar o dado (lido no código do pacote; não rodado ainda).
 | A11 | Abertura em laje (1 no Térreo) | PB.5: furo de laje do TQS (Shaft); volta pelo BURACO do LDF como abertura | sim: `CreateSlabOpening(polig, 0, 0)` | `ida._aberturas`, `importar_ldf._lajes` |
 | A12 | Furo em viga (1 no Tipo) | PB.5: furo pelo centro no eixo, rebaixo do topo; volta na PB.5b (formato no LDF a ler na rodada) | sim: `CreateBeamOpening` (classe `BeamOpening` do pacote 3.0.23 consertada na montagem) | `ida._furos_viga`, `montar._furo_viga` |
 | A13 | Escada | PB.6: metade da carga em cada ponta (D-114) na viga de apoio ou na planta/PAX; o lance fica no Estructo | a API V26 não cria laje inclinada (`CreateSlab` fixa iescada = 0, sem cota por vértice) | `ida._escadas` (D-1174) |
-| A14 | Muro e cortina, empuxo | fora | empuxo sim (`CreateSoilPressureLoad`); parede: a sondar (pilar-parede ou laje vertical) | idem |
+| A14 | Muro e cortina, empuxo | PB.7 (D-1175): muro → viga-cortina (simulatesCurtain, contato com o solo) + carga de empuxo por par de plantas no caso EMPU; cortina → viga de coroamento | base do muro, estacas, tirantes, reações das lajes da cortina (PB.7b) ficam no Estructo | idem |
 | A15 | Treliçada fora de 0°/90° ou não retangular; vazio que toca pilar | sai maciça / fica fora (2 vazios no modelo) | o TQS recusa fôrma sobre pilar: diferença de modelo, não perda | `ida._trelicada`, `_vazios_fora_dos_pilares` |
 | A16 | Laje cruzada por viga | dividida e renomeada (L7–L9 no modelo) | regra do TQS | `ida._com_lajes_divididas` |
 | A17 | Combinações e critérios de dimensionamento | vêm do modelo padrão do TQS | em parte (`Loads`, `Model`) | D-658 |
@@ -56,7 +56,7 @@ trabalha numa cópia; o modelo do usuário não muda.
 | B5 | Elementos em PAX sem sentido conhecido; escada sem DFS dos cantos | PB.6: rebaixo do PAX lido pela API (`GetAuxiliaryFloorUnderneath`); na ida o nível auxiliar vai como rebaixo no nível da planta (PAX gravado pela API derruba o FXEXTME; rodada EST-PB6E confere); PAX negativo e escada sem DFS seguem fora, com aviso | D-1174 |
 | B6 | Desnível diferente nos nós do meio da viga | ficam o do início e o do fim | `BeamNode` |
 | B7 | Identidade: edifício que saiu do Estructo e voltou do TQS | vira outro edifício; «Conferir a montagem» só compara | volta como ATUALIZAÇÃO: casar elemento a elemento pelo nome/posição (ida guarda o id do Estructo), aplicar só as diferenças por comando de domínio (um Ctrl+Z) e manter tudo o que só o Estructo tem |
-| B8 | Muros, reservatórios (EE), empuxo | não lidos | a medir numa obra que tenha |
+| B8 | Muros, reservatórios (EE), empuxo | PB.7: «CORTINA» do LDF → `Viga.simula_cortina`; viga-cortina pareada com o muro/cortina na volta; cargas de empuxo lidas pela API (pontos e plantas, sem valor: a API não lê) | reservatórios a medir numa obra que tenha |
 
 ## 4. Princípio para «sem perda»
 

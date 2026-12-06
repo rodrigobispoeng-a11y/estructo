@@ -228,19 +228,41 @@ def fctk_inf(fck: float) -> float:
     return 0.7 * mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO)
 
 
+def fctm(fck: float) -> float:
+    """fct,m = 0,3·fck^(2/3) para fck ≤ 50 MPa (NBR 6118:2023, 8.2.5), MPa: a do limite de tração no ato (17.2.4.3.2
+    fala em 1,2·fct,m,j; LP.4c, o TQS dá +2,74 MPa = 1,2·0,3·21^(2/3) com fckj = 21)."""
+    return mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO)
+
+
+FINALIDADE_ATO = "ato da protensão"      # = `hiperestatico.FINALIDADE_ATO` (LP.4b)
+
+
 def limites_de_tensao(finalidade: str, fck: float, compressao_qp: float = 0.6, tracao_qp: float = 0.0,
-                      compressao_freq: float = 0.6, tracao_freq: float = 1.5) -> tuple[float | None, float | None]:
+                      compressao_freq: float = 0.6, tracao_freq: float = 1.5, fckj: float | None = None,
+                      compressao_ato: float = 0.7, tracao_ato: float = 1.2) -> tuple[float | None, float | None]:
     """(limite de compressão, limite de tração), MPa em módulo, por finalidade da combinação, ou None quando não se
     verifica. Padrões = os critérios de ELS das lajes protendidas do TQS (D-1154, confirmados pela janela de critérios
     em 06/12/2026): quase permanente 0,6·fck e 0·fctk; frequente 0,6·fck e 1,5·fctk (fctk = fctk,inf, 8.2.5);
-    demais combinações sem verificação. Configuráveis pelos critérios «lajes_prot_compressao_qp/_freq» e
-    «lajes_prot_tracao_qp/_freq»."""
+    ato da protensão (17.2.4.3.2) 0,7·fckj e 1,2·fct,m,j (LP.4c, D-1231: o TQS usa fct,m, +2,74 MPa com fckj = 21; a
+    D-1230 tinha adotado fctk,inf); demais combinações sem verificação. Configuráveis pelos critérios
+    «lajes_prot_compressao_qp/_freq/_ato», «lajes_prot_tracao_qp/_freq/_ato» e «lajes_prot_fckj»."""
     f = (finalidade or "").lower()
     if "quase" in f:
         return compressao_qp * fck, tracao_qp * fctk_inf(fck)
     if "frequente" in f:
         return compressao_freq * fck, tracao_freq * fctk_inf(fck)
+    if f == FINALIDADE_ATO:
+        j = fck if fckj is None else fckj
+        return compressao_ato * j, tracao_ato * fctm(j)
     return None, None
+
+
+def limites_pelos_criterios(finalidade: str, fck: float, c: dict) -> tuple[float | None, float | None]:
+    """`limites_de_tensao` com os critérios «lajes_prot_*» do dicionário `c` (sem a chave, o padrão)."""
+    return limites_de_tensao(finalidade, fck, float(c.get("compressao_qp", 0.6)), float(c.get("tracao_qp", 0.0)),
+                             float(c.get("compressao_freq", 0.6)), float(c.get("tracao_freq", 1.5)),
+                             float(c["fckj"]) if c.get("fckj") is not None else None,
+                             float(c.get("compressao_ato", 0.7)), float(c.get("tracao_ato", 1.2)))
 
 
 # --- força por cabo ------------------------------------------------------------------------------
@@ -633,6 +655,15 @@ def secoes_da_rpu(pavimento, rpu, env) -> list[Secao]:
     return saida
 
 
+def criterios_de_momento(finalidade: str, c: dict) -> tuple[str, str]:
+    """(positivo, negativo) dos momentos de projeto da combinação: os critérios «momento positivo/negativo» (padrão do
+    TQS: positivo máximo e negativo médio) e, no ato da protensão, os EXTREMOS na largura nos dois sinais (LP.4c: o
+    EAGLPRO verifica a ATOPRO com o Mf mínimo de −30,29 no pilar, não com o médio)."""
+    if (finalidade or "").lower() == FINALIDADE_ATO:
+        return "Máximo", "Máximo"
+    return c.get("momento_positivo", "Máximo"), c.get("momento_negativo", "Médio")
+
+
 def momentos_de_projeto(medio: list[float], pico_max: list[float], pico_min: list[float],
                         positivo: str = "Máximo", negativo: str = "Médio") -> list[float]:
     """Momento de projeto por metro em cada estação, como os critérios «Esforços › Momentos fletores» das lajes
@@ -781,6 +812,16 @@ def perdas_da_rpu(ev: ElevacaoRpu, rpu, mu: float = MU_ENGRAXADA, k: float = K_E
     pinf = pe - dif
     return PerdasRpu(list(s), list(n * pa), list(n * pe), list(n * pinf), [l[3] for l in lados],
                      [l[2] for l in lados], mu, k, acomodacao_mm, p_i=n * pi)
+
+
+def forca_no_ato(ev: ElevacaoRpu, rpu, c: dict | None = None) -> float:
+    """Força de protensão por metro no ato (kN/m, sem γp): P0 = P∞/(1 − perda estimada da RPU), o «Pt=0» do painel
+    ATOPRO do EAGLPRO. LP.4c (confronto da LP.4b no EST-LAJE-PROT): o TQS mostra Pt=0 = 13,98 tf com Pinf = 11,88 tf
+    por cordoalha e perda de 15 %, 11,88/0,85 = 13,98; a força sem perda nenhuma, não a de depois do atrito e da
+    acomodação (que era a hipótese da D-1230, revista na D-1231). `c` fica pela assinatura (os critérios de perdas não
+    entram mais)."""
+    perda = float(getattr(rpu, "perda_estimada", 0.0) or 0.0)
+    return ev.p_por_metro / (1.0 - perda) if perda < 1.0 else ev.p_por_metro
 
 
 # --- modo Armaduras (LP.3b2): passiva no ELU e mínima --------------------------------------------------------------

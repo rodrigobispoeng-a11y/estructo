@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHeaderView, QLabel, QListWidget, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
+from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo import unidades as un
 from estructo.pilares import processamento as pp
 
@@ -63,7 +64,7 @@ class JanelaResultadosPilares(QDialog):
         col.addWidget(QLabel("Avisos do cálculo"))
         self.avisos = QListWidget()
         for a in proc.avisos:
-            self.avisos.addItem(a)
+            self.avisos.addItem(nas_unidades_da_tela(a))
         for p in proc.ordenados():
             for a in p.avisos:
                 self.avisos.addItem(f"{p.nome}: {a}")

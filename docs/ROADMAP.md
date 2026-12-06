@@ -2478,7 +2478,20 @@ implementado no Estructo.
 - [x] LP.4 Hiperestático na grelha: caso «Hiperestático de protensão» pela curvatura livre P·e por barra
   (`contrato.EngastamentoBarra`), combinações com γp 1,2/0,9, «Calcular hiperestático» e combinação HIPER em planta
   [cálculo] (`lajes/hiperestatico.py`, D-1159; «Forças de alívio» e o hiperestático no ato ficam para depois)
-- [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
+- [x] LP.4b Hiperestático no ato (caso em t = 0, combinação ATOPRO com PP e γ 1,0/0,9, tensões do ato com γp·P0 e
+  0,7·fckj/1,2·fctk,inf,j), forças de alívio (as forças nodais do hiperestático sem a curvatura livre: momento total),
+  HIPER/ATOPRO/ALÍVIO na Geral e no modo Elevação [cálculo] (`lajes/hiperestatico.py`, D-1230)
+- [x] LP.4c Igualar ao TQS (confronto da LP.4b no EST-LAJE-PROT): P·e linear por barra no hiperestático e nas forças de
+  alívio (cortante nas barras, `EngastamentoBarra.momento_j`), alívio só nas flechas (e a flecha passa a levar o cabo),
+  ATOPRO com P0 = P∞/(1 − perda), 1,2·fct,m,j e extremos na largura, pé da elevação só com Mcab e Mf máx/mín, Mf de ELS
+  tracejado [cálculo + tela] (D-1231; fator 0,636 do TQS em cartão)
+- [x] LP.5a Cabos em planta: `CaboLaje` no pavimento, «Gerar todos» (número, força e perfil da elevação de cada RPU;
+  cabos com o número da RPU), ancoragens pela seta da RPU (desenho do EAGLPRO; «nC» acima de 4 cordoalhas), alongamentos por ponta pelo atrito
+  (9.6.3.3.2.2), Alterar dados, Inserir ativa/passiva, Inverter ancoragens (seleção por clique, «L» linha, «W»
+  janela), Parâmetros de cabos (numeração, 1 ou 2 direções), dica do cabo, consistência [cálculo + tela]
+  (`modelo/protensao_lajes.py`, `lajes/cabos_planta.py`, D-1232)
+- [ ] LP.5b Cabos em planta, edição: Inserir cabo avulso, Inserir/Remover ponto, ancoragem intermediária, desvio em
+  furos e pilares, círculo de interferência e sobreposição, cabos nas 2 direções cruzando [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
@@ -2804,7 +2817,15 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     auxiliares (no TQS vão como rebaixo no nível da planta: o FXEXTME para com PAX gravado pela API); escada como
     metade da carga em cada ponta (a API do TQS V26 não cria lance inclinado), G e Q do trecho num objeto só,
     descontada na volta (D-1174). Rodada EST-PB6E no TQS V26.8.42 CONFERE (volta sem diferença)
-  - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
+  - [x] PB.7 Muros, cortinas e empuxo nos dois sentidos (06/12/2026, D-1175, PR #1025): muro como viga-cortina
+    (simulatesCurtain, contato com o solo) com a carga de empuxo do TQS por par de plantas (trapézio equivalente ao
+    diagrama do pórtico, caso EMPU = grelha 5), linha afastada meia largura + 15 cm para o lado do aterro (no eixo o
+    FXEXTME para), viga de coroamento da cortina, «CORTINA»/«EMCONTSOL»/«EMPUXO» do LDF lidos, volta pareada com o
+    muro/cortina. Rodadas EST-PB7A–F: EST-PB7F CONFERE; empuxo de 58,65 tf empurra do aterro para dentro (+x)
+  - [x] PB.7b Reações das lajes da cortina de estacas como carga horizontal no TQS; pilar «simula cortina» (06/12/2026,
+    D-1176, PR #1034): reações por planta repartidas pelos pilares como corpo rígido, concentradas só FX/FY no caso
+    EMPU (FOR0001 caso 5 FY −224,55 tf = soma do LDF); pilar «CORTINA» nos dois sentidos (exposição do pilar não existe
+    na API); viga da contenção nos cruzamentos e na divisão das lajes; LDF lê FX/FY/MX/MY das concentradas
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
@@ -3191,12 +3212,18 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
       laje e ancorada na viga (dobra ≥ 15 cm e ≥ ℓb,nec − trecho horizontal na viga); critérios
       `lajes_desnivel_negativo_*` (D-1166)
     - [x] FR.4c2 viga: estribo da viga de desnível somando o As da laje a um ramo (As(bw) + Asw,ramo + AsT) (#1016)
-- [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
+- [x] FR.5 Regras de detalhamento de lajes (9503, D-1062)
   - [x] FR.5a conferência: FR-LAJ-12 a 17 e 09 (positivo 16–20, complementar, faixas ≥ 200 cm, negativo mínimo só
     aviso, ø8 sobre pilar, ø6,3 em garagem, casa de máquinas com malha dupla), critérios `lajes_conferencia_*` (D-1168)
-  - [ ] FR.5b opções no dimensionamento (garagem, ø8 sobre pilar, positivo 16–20, casa de máquinas)
-  - [ ] FR.5c momento volvente junto a cortina ou pilar rígido (ℓx/3)
-- [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
-- [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
-- [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
+  - [x] FR.5b opções no dimensionamento: ø6,3 no positivo da garagem e ø8 sobre pilar ligados, positivo 16–20
+    desligado (D-1169)
+  - [x] FR.5c casa de máquinas com malha dupla (positivo e malha de cima ø12,5 c/10, o negativo de borda que ela atende
+    sai; `lajes_casa_maquinas_malha_dupla`) e momento volvente junto a cortina, muro ou pilar-parede (canto com o As do
+    maior positivo em ℓx/3; `lajes_volvente_cortina*`, `lajes/volvente.py`), as duas opções desligadas por padrão (D-1240)
+- [x] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067): banzo sem altura para estribo
+  passa a cortante ao outro, suspensão de 4 ramos com bw > 35 cm (ligados); estribos pela largura do furo e ancoragem
+  50φ como opção (D-1241)
+- [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
+- [x] FR.8 Calculadora de chumbamento de barras em concreto existente (9406, D-1243): `concreto/chumbamento.py`,
+  `janelas/calculadora_chumbamento.py`, botão `calculadora.chumbamento` (Calculadora › Ligações)
 - [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

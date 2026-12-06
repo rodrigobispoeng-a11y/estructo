@@ -147,6 +147,12 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         if any("FICTICIO" in p.extras.split() for _, _, p in ocorr):
             pil.ficticio, pil.detalhar = True, False
             avisos.append(f"{nome}: pilar fictício do TQS; importado com «Detalhar» desligado (D-1174)")
+        # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): o pilar «Simula cortina» (`ColumnDetailing.isCurtain`)
+        # e em contato com o solo, com as mesmas palavras da viga («CORTINA», «EMCONTSOL», rodada EST-PB7)
+        extras = {t for _, _, p in ocorr for t in p.extras.split()}
+        pil.simula_cortina = "CORTINA" in extras
+        if "EMCONTSOL" in extras:
+            pil.ambiente = "Solo"
         if inclinado:
             bx, by = _centro(pt0.planta.contorno_pilar(p0))
             tx, ty = _centro(ptu.planta.contorno_pilar(pu))
@@ -215,7 +221,8 @@ def _pontuais(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     pilares = {p.nome: p for p in planta.pilares}
     por_ponto: dict[tuple, CargaPontual] = {}
     for c in planta.cargas:
-        if c.tipo not in ("CON", "PIL") or c.caso not in (CASO_PERMANENTE, CASO_VARIAVEL) or c.valor == 0:
+        if c.tipo not in ("CON", "PIL") or c.caso not in (CASO_PERMANENTE, CASO_VARIAVEL) or (
+                c.valor == 0 and not any(c.horizontais)):
             continue
         if c.tipo == "CON":
             ponto = planta.nos[c.nos[0]]
@@ -233,6 +240,9 @@ def _pontuais(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             pav.cargas_pontuais.append(carga)
         parcela = carga.permanente if c.caso == CASO_PERMANENTE else carga.variavel
         parcela[2] += c.valor
+        # PB.7b (rodada EST-PB7B): FX, FY, MX, MY do LDF (`FOR` na CON, `FX … MY` no pilar), na ordem do Estructo
+        for k, h in zip((0, 1, 3, 4), c.horizontais):
+            parcela[k] += h
 
 
 def _id_do_pavimento(e: Edificio, pt: PlantaTQS) -> str:
@@ -307,6 +317,11 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 por_dfs[d] = por_dfs.get(d, 0.0) + comps[k]
             dfs_viga = max(por_dfs, key=lambda d: (round(por_dfs[d], 6), -dfs_trechos.index(d)))
         nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel, dfs=dfs_viga)
+        # PB.7 (D-1175): «CORTINA» nas dimensões (`V901 S1 19.0/340.0 … COBR 4.00 CORTINA`) é o «Simula cortina» do TQS
+        # (`BeamDetailing.simulatesCurtain`)
+        nova.simula_cortina = "CORTINA" in (v.extras or "").split()
+        if "EMCONTSOL" in (v.extras or "").split():     # «Em contato com o solo» (exposure 1), rodada EST-PB7
+            nova.ambiente = "Solo"
         # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 do Ronaldo)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
         # T.10f: «EXC e» do trecho (TQS: + à direita do sentido) → "exc" do trecho no Estructo (+ à esquerda, como
@@ -730,7 +745,18 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _apoio_de_nascimento(e, plantas, avisos)
     _blocos(e, plantas, avisos)
     _sapatas(e, plantas, avisos)
+    _empuxos(e, plantas, avisos)
     return e, avisos
+
+
+def _empuxos(e, plantas, avisos: list[str]) -> None:
+    """PB.7 (D-1175): as cargas de empuxo do LDF (a API do TQS não as devolve) conferidas com as vigas-cortina: o
+    Estructo calcula o empuxo pelo muro, então a que não está sobre uma viga-cortina vira aviso com os valores."""
+    from estructo.tqs import volta
+    lista = [{"planta": pt.nome, "inicio": [x * 100.0 for x in em.pontos[0]], "fim": [x * 100.0 for x in em.pontos[1]],
+              "topo": em.topo, "base": em.base, "valores": [em.valor_base, em.valor_topo]}
+             for pt in plantas for em in pt.planta.empuxos]
+    volta._empuxos(e, lista, avisos)
 
 
 # T.1c: dados do bloco do TQS depois da palavra FUNDACAO no LDF (Mod-Padrão, conferidos nos 12 blocos com a listagem

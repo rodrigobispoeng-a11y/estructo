@@ -246,7 +246,9 @@ class BarraTopo(QWidget):
         self.processar = QToolButton()
         self.processar.setObjectName("topo_processar")
         self.processar.setText("Processar")
-        self.processar.setIcon(icone_claro("resultados"))
+        self.processar.setIcon(icone_claro("processar_global_topo"))   # selo branco no botão petróleo
+        self.processar.setIconSize(QSize(18, 18))
+        self.processar.setCursor(Qt.CursorShape.PointingHandCursor)
         self.processar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.processar.setAutoRaise(True)
         linha.addWidget(self.processar)
@@ -5238,6 +5240,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("calculadora.estaca", self.abrir_calculadora_estaca)              # P.12c-estaca
         r.definir_acao("calculadora.laje", self.abrir_calculadora_laje)                  # P.12c-laje
         r.definir_acao("calculadora.escada", self.abrir_calculadora_escada)              # P.12c-escada
+        r.definir_acao("calculadora.chumbamento", self.abrir_calculadora_chumbamento)    # FR.8
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
@@ -5482,9 +5485,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
         self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
         # 22/11/2026 20h25: Esc cancela e fecha as janelas soltas; todo comando executado vira o último (repetir)
-        from estructo_ui.teclas_globais import FiltroEsc
-        self.filtro_esc = FiltroEsc(self)
-        QApplication.instance().installEventFilter(self.filtro_esc)
+        from estructo_ui import teclas_globais
+        self.filtro_esc = teclas_globais.instalar(self)          # IU.F21: na aplicação só durante a entrega do Esc
         r.executado.connect(self._lembrar_comando)
         # 21/11/2026: Shift+F10 liga e desliga o Ortogonal em qualquer ponto da janela, também com comando em andamento
         self.atalho_ortogonal = QShortcut(QKeySequence("Shift+F10"), self)

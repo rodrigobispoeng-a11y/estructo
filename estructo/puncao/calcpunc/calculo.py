@@ -936,6 +936,10 @@ def dimensionar_armadura(entrada: Entrada, esforcos: list[Esforco], g_c1: Geomet
     elif crit.armadura_obrigatoria:
         f_max = max(e.f for e in esforcos)
         forca_barra = a_barra * fyw * math.sin(math.radians(arm.alfa)) / 10.0   # kN
+        if crit.obrigatoria_modo == pm.OBRIGATORIA_TRD3:
+            # FR.7a (procedimento França 9552, D-1242): a parcela da armadura do τRd3 (19.5.3.3) vezes u·d,
+            # 1,5·(d/sr)·Asw·fywd·sen α, equilibra 50 % de FSd
+            forca_barra *= 1.5 * d / sr
         n_min = max(1, math.ceil(0.5 * f_max / forca_barra - TOL))
 
     iteracoes = []

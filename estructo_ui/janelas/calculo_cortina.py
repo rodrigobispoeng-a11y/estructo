@@ -75,7 +75,8 @@ def linhas_das_estroncas(sugestoes) -> list[tuple[str, str, str, str, str, str, 
         rk = un.formatar_grandeza(s.rk_m, "forca_por_comprimento", 2, com_unidade=True)
         if s.tracao:
             rk += " (tração)"
-        saida.append((s.trecho, s.laje, f"z = {_n(s.z)} m", rk, s.texto,
+        texto = s.texto + (" tracionada: prever a ligação à cortina" if s.tracao and not s.fora_da_tabela else "")
+        saida.append((s.trecho, s.laje, f"z = {_n(s.z)} m", rk, texto,
                       FORA_DA_TABELA if s.fora_da_tabela else SUGESTAO,
                       "Reação característica da laje por metro de cortina na fase final (empuxo em repouso), a mesma "
                       "que vai ao pórtico" + ("; tração: a laje puxa a cortina" if s.tracao else "") +

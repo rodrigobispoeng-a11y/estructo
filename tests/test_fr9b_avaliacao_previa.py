@@ -122,3 +122,21 @@ def test_pagina_sem_processamento_e_criterios():
     assert html.count("Semelhante a") == 1 and "75 %" in html
     assert rr.trilha("avaliacao", ctx)[-1] == ("Avaliação prévia", None)
     assert "estructo:avaliacao" in rr.pagina("inicio", ctx)
+
+
+def test_paredes_e_regioes_de_carga_entram_na_assinatura():
+    """Revisão (M4): duas plantas iguais com uma parede a mais sobre a laje não são iguais."""
+    from estructo.modelo.elementos import CargaLinearLaje
+    e, (a, _b, c, _d) = _edificio()
+    assert ap.semelhanca(ap.assinaturas(e, a), ap.assinaturas(e, c))[0] == 1.0
+    c.lajes[0].cargas_lineares.append(CargaLinearLaje(pontos=[(1.0, 1.0), (1.0, 3.0)], valor=5.0))
+    assert ap.semelhanca(ap.assinaturas(e, a), ap.assinaturas(e, c))[0] == pytest.approx(0.5)   # 2 vigas / 4
+
+
+def test_taxa_do_pavimento_sem_o_concreto_dos_pilares():
+    """Revisão (M1): por pavimento, o aço não tem os pilares e o concreto também não: 1000 kg / (12 − 2) m³ = 100."""
+    pav = NS(nome="Tipo", repeticoes=1, aco_total=1000.0, concreto_total=12.0, concreto={"Pilares": 2.0}, area=125.0)
+    consumo = NS(pavimentos=[pav], aco=1500.0, concreto=12.0, area=125.0)
+    (t,), total = ap.taxas(consumo, ap.Parametros(100.0))
+    assert t.taxa == pytest.approx(100.0) and t.desvio == pytest.approx(0.0) and t.situacao == ap.REFERENCIA
+    assert total.taxa == pytest.approx(125.0) and total.situacao == ap.AVISO                   # 1500/12 = +25 %

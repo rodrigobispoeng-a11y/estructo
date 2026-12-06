@@ -37,8 +37,8 @@ def test_textos_e_limites_editaveis():
     assert es.texto_da_faixa(es.ESTRONCA, lim) == "estronca 60×30 cm"
     assert es.texto_da_faixa(es.VH_VL, lim) == ("viga horizontal (VH) 30×30 cm + viga de ligação (VL) 20×30 cm")
     assert "caso a caso" in es.texto_da_faixa(es.ACIMA, lim)
-    with pytest.raises(ValueError):
-        es.classificar(1.0, es.Limites(estronca=40 * TF, vh=35 * TF))
+    invertidos = es.Limites(estronca=40 * TF, vh=35 * TF)      # critérios incoerentes: a faixa da VH some
+    assert es.classificar(38 * TF, invertidos) == es.ESTRONCA and es.classificar(41 * TF, invertidos) == es.ACIMA
 
 
 def test_cortina_travada_uma_sugestao_por_laje():
@@ -76,7 +76,8 @@ def test_reacao_de_tracao_marcada():
     from estructo import unidades as un
     un.definir_apresentacao()                                 # perfil TQS: tf na tela
     (linha,) = linhas_das_estroncas([s])
-    assert linha[:5] == ("T1", "Térreo", "z = 0,00 m", "-2,89 tf/m (tração)", "estronca 50×25 cm")   # 28,3/9,80665
+    assert linha[:4] == ("T1", "Térreo", "z = 0,00 m", "-2,89 tf/m (tração)")      # 28,3/9,80665
+    assert linha[4] == "estronca 50×25 cm tracionada: prever a ligação à cortina"
     assert linha[5] == SUGESTAO and "a laje puxa a cortina" in linha[6]
     (fora,) = linhas_das_estroncas([es.SugestaoEstronca("T1", "S1", 3.0, 400.0, es.ACIMA, "x")])
     assert fora[5] == FORA_DA_TABELA and fora[3] == "40,79 tf/m"                                      # 400/9,80665
@@ -92,3 +93,14 @@ def test_janela_mostra_a_tabela_so_com_lajes(qtbot):
     c.integrado = False
     j.calcular()
     assert j.tabela_estroncas.rowCount() == 0 and j.tabela_estroncas.isHidden()
+
+
+def test_janela_abre_com_limites_invertidos(qtbot):
+    """Revisão RV FR.9 (C1): limite da VH abaixo do da estronca nos critérios não derruba a janela."""
+    from estructo.modelo import Criterio
+    from estructo_ui.janelas.calculo_cortina import JanelaCalculoCortina
+    proj, ed, c = _caso()
+    proj.criterios = [Criterio("cortinas_estronca_limite", 400.0), Criterio("cortinas_vh_limite", 300.0)]
+    j = JanelaCalculoCortina(proj, ed, ed.pavimentos[3].id, c)
+    qtbot.addWidget(j)
+    assert j.tabela_estroncas.rowCount() == 2

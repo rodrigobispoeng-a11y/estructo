@@ -16,4 +16,9 @@
 - Testes: tests/test_fr9a_estroncas.py e tests/test_fr9b_avaliacao_previa.py (oráculos à mão: 35 tf/m = 343,23 kN/m,
   faixas da tabela, Jaccard 3/4 e 2/4, taxa 100 kg/m³ contra 90 e 80, picos absolutos).
 - Capturas: docs/capturas/FR.9a-estroncas-cortina.png e FR.9b-avaliacao-previa.png.
+- Revisão independente: 1ª REPROVADA (limite da VH abaixo do da estronca nos critérios derrubava a janela da cortina;
+  capturas fora do repositório). Corrigido: a faixa da VH some com limites invertidos (teste abrindo a janela), capturas
+  em docs/capturas. Menores também corrigidos: taxa do pavimento sem o concreto dos pilares e só como referência (o
+  veredito é do edifício), paredes e regiões de carga na assinatura da laje, estronca tracionada «prever a ligação»,
+  notas dos picos (VSd do trecho mais solicitado; vigotas e nervuras fora do Md por metro).
 - Calibração: dimensionar a estronca (compressão com flambagem); torres semelhantes; avaliação prévia no PDF completo.

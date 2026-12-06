@@ -11,8 +11,8 @@ modelo. Parâmetros nos critérios «Avaliação prévia» (escritório): taxa p
 mínima. Sem Qt: devolve HTML para a janela única de Relatórios.
 
 Semelhança de duas plantas (hipótese do engenheiro, D-1244): cada peça vira uma «assinatura» (viga: pontos e seção;
-laje: tipo, espessura, rebaixo, contorno e carga distribuída somada; pilar que passa na planta: posição, forma e seção
-do lance), arredondada a 1 cm, 1 mm e 0,01 kN/m²; a semelhança é o índice de Jaccard das duas listas de assinaturas,
+laje: tipo, espessura, rebaixo, contorno, cada carga por área com o seu polígono e cada parede sobre ela; pilar que passa na planta: posição, forma e seção
+do lance), arredondada a 1 cm, 1 mm e 0,01 kN/m² (ou kN/m); a semelhança é o índice de Jaccard das duas listas de assinaturas,
 |A ∩ B| / |A ∪ B| (Jaccard, 1912, contagem com repetição). Plantas da fundação ficam de fora; as repetições de um mesmo
 pavimento já reaproveitam a armação e não entram como par.
 """
@@ -66,7 +66,7 @@ class PicosPavimento:
     cota: float
     laje_md: Pico = field(default_factory=Pico)        # kN·m/m, o maior momento por metro das camadas
     viga_md: Pico = field(default_factory=Pico)        # kN·m, flexão (vão ou apoio)
-    viga_vd: Pico = field(default_factory=Pico)        # kN, o maior VSd dos vãos
+    viga_vd: Pico = field(default_factory=Pico)        # kN, VSd do trecho mais solicitado (VSd/VRd2) de cada vão
     pilar_nd: Pico = field(default_factory=Pico)       # kN, o maior Nd dos lances que chegam na planta
 
 
@@ -118,6 +118,7 @@ def picos_por_pavimento(edificio, resultado) -> list[PicosPavimento]:
 
 # --------------------------------------------------------------------------------------------- 2. taxa
 ATENDE, AVISO, SEM_PRELIMINAR = "Coerente", "Fora da faixa", "Sem quantitativo preliminar"
+REFERENCIA = "Referência"       # por pavimento: o preliminar é do edifício e o pavimento não tem os pilares
 
 
 @dataclass(frozen=True)
@@ -145,10 +146,15 @@ def comparar(nome, aco, concreto, area, par: Parametros) -> Taxa:
 
 
 def taxas(consumo, par: Parametros) -> tuple[list[Taxa], Taxa]:
-    """(por pavimento, total do edifício). Por pavimento sem os pilares (o aço dos pilares é da prumada, R.6); o total
-    com eles, como no Resumo de materiais."""
-    linhas = [comparar(p.nome + (f" (×{p.repeticoes})" if p.repeticoes > 1 else ""), p.aco_total, p.concreto_total,
-                       p.area, par) for p in consumo.pavimentos]
+    """(por pavimento, total do edifício). O veredito é só do edifício (o quantitativo preliminar é dele); o desvio de
+    cada pavimento fica como referência. Por pavimento sem os pilares, no aço (o dos pilares é da prumada, R.6) e no
+    concreto (para a taxa não cair pela metade dela); o total com eles, como no Resumo de materiais."""
+    linhas = []
+    for p in consumo.pavimentos:
+        t = comparar(p.nome + (f" (×{p.repeticoes})" if p.repeticoes > 1 else ""), p.aco_total,
+                     p.concreto_total - float(p.concreto.get("Pilares", 0.0)), p.area, par)
+        linhas.append(t if t.situacao == SEM_PRELIMINAR else
+                      Taxa(t.nome, t.aco, t.concreto, t.area, t.taxa, t.desvio, REFERENCIA))
     return linhas, comparar("Edifício", consumo.aco, consumo.concreto, consumo.area, par)
 
 
@@ -169,8 +175,10 @@ def assinaturas(edificio, pav) -> Counter:
         pts = min(tuple(pts), tuple(reversed(pts)))            # a viga desenhada ao contrário é a mesma
         s[("viga", pts, _r(v.b, 3), _r(v.h, 3), _r(v.dfs, 3))] += 1
     for la in pav.lajes:
-        q = sum(float(c.valor) for c in la.cargas)
-        s[("laje", la.tipo, _r(la.espessura, 3), _r(la.rebaixo, 3), _pts(la.contorno), _r(q, 2))] += 1
+        cargas = tuple(sorted((c.natureza, c.caso, _r(c.valor), _pts(getattr(c, "regiao", None) or ()))
+                              for c in la.cargas))
+        paredes = tuple(sorted((c.natureza, c.caso, _r(c.valor), _pts(c.pontos)) for c in la.cargas_lineares))
+        s[("laje", la.tipo, _r(la.espessura, 3), _r(la.rebaixo, 3), _pts(la.contorno), cargas, paredes)] += 1
     for p in edificio.pilares:
         for ln in p.lances:
             if ln.pavimento_id == pav.id:
@@ -245,15 +253,16 @@ def pagina_avaliacao(ctx) -> str:
             if maiores[c] > 0 and x.valor >= maiores[c] - 1e-9:
                 texto = f"<b>{texto}</b>"
             return rr.barra(x.valor / maiores[c] if maiores[c] > 0 else None, texto, cor=rr.COR["destaque"],
-                            largura_texto=150)
+                            largura_texto=110)
         linhas = [[escape(p.nome)] + [cel(p, c) for c in COLUNAS_PICO] for p in picos]
         corpo.append(rr._tabela(["Pavimento", f"Lajes: Md máx ({u('momento')}/m)", f"Vigas: Md máx ({u('momento')})",
                                  f"Vigas: Vd máx ({u('forca')})", f"Pilares: Nd máx ({u('forca')})"], linhas,
-                                ["left", "left", "left", "left", "left"]))
+                                ["left", "center", "center", "center", "center"]))
         corpo.append(rr._notas(
             "Valores de cálculo do último processamento (envoltória de ELU): lajes, o maior momento por metro das "
-            "camadas; vigas, a seção de flexão e o vão mais solicitados; pilares, o maior Nd dos lances que chegam na "
-            "planta. A barra compara com o maior do edifício (em negrito).",
+            "camadas (maciças e faixas maciças; vigotas e nervuras ficam de fora, o momento delas é por peça); vigas, "
+            "o maior |Md| das seções de flexão e o VSd do trecho mais solicitado (VSd/VRd2); pilares, o maior Nd dos "
+            "lances que chegam na planta. A barra compara com o maior do edifício (em negrito).",
             "Conferir primeiro os picos: são os pontos que governam a armação e onde um erro de modelo aparece."))
     # ---------------------------------------------------------------- 2. taxa
     corpo.append("<h2>Taxa de aço × quantitativo preliminar</h2>")
@@ -265,7 +274,8 @@ def pagina_avaliacao(ctx) -> str:
     if c is not None:
         linhas_t, total = taxas(c, par)
         unidade = "kg/m³" if par.base == BASES[0] else "kg/m²"
-        cor = {ATENDE: rr.COR["ok"], AVISO: rr.COR["aviso"], SEM_PRELIMINAR: rr.COR["secundario"]}
+        cor = {ATENDE: rr.COR["ok"], AVISO: rr.COR["aviso"], SEM_PRELIMINAR: rr.COR["secundario"],
+               REFERENCIA: rr.COR["secundario"]}
 
         def linha(t, negrito=False):
             b = (lambda s: f"<b>{s}</b>") if negrito else (lambda s: s)
@@ -283,9 +293,11 @@ def pagina_avaliacao(ctx) -> str:
                                 ["left", "right", "right", "right", "right", "right", "left"]))
         corpo.append(rr._notas(
             "Aço dos detalhes já gerados, com as perdas; concreto e área do modelo (os números do Resumo de "
-            "materiais). Por pavimento sem os pilares (o aço deles é da prumada); o total do edifício com eles.",
-            "Situação só do quantitativo: «Fora da faixa» pede conferir o modelo, as cargas ou o detalhamento antes "
-            "de emitir; não reprova nenhum elemento."))
+            "materiais). Por pavimento sem os pilares, no aço (o deles é da prumada) e no concreto; o total do "
+            "edifício com eles.",
+            "O quantitativo preliminar é do edifício: a situação é só a do total («Fora da faixa» pede conferir o "
+            "modelo, as cargas ou o detalhamento antes de emitir; não reprova nenhum elemento). O desvio de cada "
+            "pavimento é referência, para achar onde a taxa foge."))
     # ---------------------------------------------------------------- 3. semelhantes
     corpo.append("<h2>Pavimentos semelhantes</h2>")
     pares = pavimentos_semelhantes(e, par.semelhanca_minima)

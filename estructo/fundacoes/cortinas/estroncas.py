@@ -57,13 +57,13 @@ class SugestaoEstronca:
 
 
 def classificar(rk_m: float, limites: Limites = Limites()) -> str:
-    """A faixa da tabela do 9505 para a força por metro `rk_m` (kN/m); os limites entram na faixa de baixo (≤)."""
-    if limites.vh < limites.estronca:
-        raise ValueError("limite da VH menor que o da estronca")
+    """A faixa da tabela do 9505 para a força por metro `rk_m` (kN/m); os limites entram na faixa de baixo (≤). Com o
+    limite da VH abaixo do da estronca (critérios incoerentes), a faixa da VH some: estronca ou fora da tabela, e a tela
+    não cai por uma sugestão."""
     r = abs(float(rk_m))
     if r <= limites.estronca * (1 + TOL_LIMITE):
         return ESTRONCA
-    if r <= limites.vh * (1 + TOL_LIMITE):
+    if r <= max(limites.vh, limites.estronca) * (1 + TOL_LIMITE):     # VH abaixo da estronca: a faixa some
         return VH_VL
     return ACIMA
 

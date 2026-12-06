@@ -1,8 +1,8 @@
-"""FR.8: calculadora de chumbamento de barras em parede diafragma (Calculadora › Contenções › Chumbamento, botão
+"""FR.8: calculadora de chumbamento de barras em concreto existente (Calculadora › Concreto armado › Chumbamento, botão
 `calculadora.chumbamento`; procedimento França 9406, D-1243).
 
-À esquerda, a figura viva (corte da viga chegando na parede e a seção na face) e os dados: a reação Vk, a viga, o
-concreto da parede, a barra e o furo, e os parâmetros do procedimento. À direita, a nota da limpeza do furo em destaque,
+À esquerda, a figura viva (corte da viga chegando no elemento existente e a seção na face) e os dados: a reação Vk, a viga, o
+concreto existente, a barra e o furo, e os parâmetros do procedimento. À direita, a nota da limpeza do furo em destaque,
 as verificações (aderência no furo, barras, capacidade, largura, altura e embutimento) e os avisos, pelo núcleo
 `concreto.chumbamento`. A tela não calcula: monta a entrada e converte unidades.
 """
@@ -57,7 +57,7 @@ def _bitola(v: float) -> str:
 class CalculadoraChumbamento(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Calculadora de chumbamento em parede diafragma")
+        self.setWindowTitle("Calculadora de chumbamento")
         self.resize(1400, 860)
         self.resultado = None
         self.u_forca = un.unidade_de_apresentacao("forca")
@@ -65,7 +65,7 @@ class CalculadoraChumbamento(QWidget):
 
         self.nome = QLineEdit(d.nome)
         self.vk = _numero(0.0, 1e4, un.de_interna(d.vk, "forca", self.u_forca), 3, self.u_forca)
-        self.vk.setToolTip("Reação característica da viga na parede (cortante no apoio, sem γf)")
+        self.vk.setToolTip("Reação característica da viga no elemento existente (cortante no apoio, sem γf)")
         self.gama_f = _numero(1.0, 2.0, d.gama_f, 2)
         self.gama_f.setToolTip("Coeficiente de ponderação das ações (11.7.1): 1,4 nas combinações normais")
         self.bw = _numero(0.10, 2.0, d.bw, 2, "m")
@@ -73,9 +73,9 @@ class CalculadoraChumbamento(QWidget):
         self.cobrimento = _numero(0.015, 0.06, d.cobrimento, 3, "m")
         self.phi_estribo = _numero(5.0, 12.5, d.phi_estribo, 1, "mm")
         self.fck = _numero(20.0, 90.0, d.fck, 0, "MPa")
-        self.fck.setToolTip("fck do concreto da parede diafragma (onde a resina adere ao furo)")
+        self.fck.setToolTip("fck do concreto existente, onde se faz o furo (a resina adere a ele)")
         self.aderencia = CampoSegmentado((("Boa", True), ("Má", False)), d.boa_aderencia)
-        self.aderencia.setToolTip("Situação de aderência do furo na parede (9.3.1): η2 = 1,0 (boa) ou 0,7 (má). "
+        self.aderencia.setToolTip("Situação de aderência do furo no concreto existente (9.3.1): η2 = 1,0 (boa) ou 0,7 (má). "
                                   "Hipótese da D-1243: boa, como no procedimento")
         self.bitola = QComboBox()
         for b in ch.BITOLAS:
@@ -84,7 +84,7 @@ class CalculadoraChumbamento(QWidget):
         self.aco = CampoSegmentado((("CA-50", "CA-50"), ("CA-60", "CA-60")), d.aco)
         self.aco.setToolTip("CA-60 (entalhado, η1 = 1,4) só até ø10 (NBR 7480)")
         self.hef = _numero(50.0, 1000.0, 1000 * d.hef, 0, "mm")
-        self.hef.setToolTip("Embutimento da barra no furo da parede (profundidade colada)")
+        self.hef.setToolTip("Embutimento da barra no furo (profundidade colada)")
         self.furo = _numero(0.0, 50.0, d.phi_furo, 1, "mm")
         self.furo.setSpecialValueText("φ + 2 mm")
         self.furo.setToolTip("Diâmetro do furo (coroa diamantada). «φ + 2 mm» = o menor furo dos catálogos de resina, "
@@ -100,14 +100,14 @@ class CalculadoraChumbamento(QWidget):
 
         secao = secao_formulario
         nota = QLabel("Ancoragem por aderência da NBR 6118 (9.3.2.1, 9.4.2.4 e 9.4.2.5) na superfície do furo, com o "
-                      "concreto da parede; a barra não passa de fyd. Barras em duas colunas, uma de cada lado da viga.")
+                      "concreto existente; a barra não passa de fyd. Barras em duas colunas, uma de cada lado da viga.")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         self.secoes = {
             "Ação": secao("Ação", "↧", (("Nome", self.nome), ("Reação Vk", self.vk), ("γf", self.gama_f))),
             "Viga": secao("Viga", "▭", (("Largura bw", self.bw), ("Altura h", self.h), ("Cobrimento", self.cobrimento),
                                         ("Estribo", self.phi_estribo))),
-            "Parede": secao("Parede diafragma", "▥", (("fck", self.fck), ("Aderência", self.aderencia))),
+            "Existente": secao("Concreto existente", "▥", (("fck", self.fck), ("Aderência", self.aderencia))),
             "Barras": secao("Barras chumbadas", "⊸", (("Bitola", self.bitola), ("Aço", self.aco),
                                                      ("Embutimento hef", self.hef), ("Furo", self.furo),
                                                      (None, nota))),
@@ -178,7 +178,7 @@ class CalculadoraChumbamento(QWidget):
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([420, 980])
 
-        cabecalho = CabecalhoFerramenta("Calculadora de chumbamento em parede diafragma")
+        cabecalho = CabecalhoFerramenta("Calculadora de chumbamento")
         cabecalho.adicionar_acao(self.calcular_bt)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
@@ -231,7 +231,7 @@ class CalculadoraChumbamento(QWidget):
         f = lambda v: f"{n(un.de_interna(v, 'forca', self.u_forca), 2)} {self.u_forca}"
         self.resumo.setText(
             f"<b>{d.nome}</b>: {r.descricao} {d.aco} chumbadas com hef = {n(1000 * d.hef, 0)} mm em furo "
-            f"ø{n(d.furo, 1)} mm; parede C{n(d.fck, 0)} com fbd = {n(r.fbd, 3)} MPa; cada barra transmite "
+            f"ø{n(d.furo, 1)} mm; concreto existente C{n(d.fck, 0)} com fbd = {n(r.fbd, 3)} MPa; cada barra transmite "
             f"{f(r.forca_barra)} pela aderência no furo.")
         linhas = (
             ("Aderência no furo (9.3.2.1): F = fbd·hef·π·φfuro",

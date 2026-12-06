@@ -1543,7 +1543,7 @@ class ProcessamentoMixin:
         return self._calculadora_escada
 
     def abrir_calculadora_chumbamento(self):
-        """FR.8: calculadora de chumbamento de barras em parede diafragma (procedimento França 9406, D-1243)."""
+        """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""
         from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
         self._calculadora_chumbamento = vigiar_verificacao(CalculadoraChumbamento())
         self._calculadora_chumbamento.show()

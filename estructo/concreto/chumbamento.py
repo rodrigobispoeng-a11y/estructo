@@ -1,14 +1,14 @@
-"""FR.8: chumbamento químico de barras da viga numa parede diafragma (procedimento França 9406, D-1243). Sem Qt.
+"""FR.8: chumbamento químico de barras da viga em concreto existente (procedimento França 9406, D-1243). Sem Qt.
 
-A viga nasce na face de uma parede diafragma já executada: furos na parede, barras coladas com resina e a viga
-concretada depois. A reação da viga (Vk) passa à parede pelas barras chumbadas. O método é o da ancoragem por
+A viga nasce na face de um elemento de concreto já executado (parede, pilar, viga): furos nele, barras coladas com
+resina e a viga concretada depois. A reação da viga (Vk) passa ao elemento pelas barras chumbadas. O método é o da ancoragem por
 aderência da NBR 6118:2023 (o mais desfavorável e o único com base normativa; o cone de arrancamento dos catálogos
 perde eficiência com barras próximas). Critério reescrito com as nossas palavras (material França com direitos
 reservados, D-1061); as fórmulas abaixo são a norma aplicada ao furo.
 
 Unidades: kN e m na entrada e na saída (ADR-0001); φ, φ do furo e embutimento em mm, tensões em MPa, como a 9.4.
 
-  fbd = η1·η2·η3·fctd do concreto da PAREDE (9.3.2.1, `concreto.ancoragem`)
+  fbd = η1·η2·η3·fctd do concreto EXISTENTE (9.3.2.1, `concreto.ancoragem`)
   F_barra,d = fbd·hef·π·φ_furo  (aderência na superfície do furo, onde a resina encontra o concreto)
   σs,d = mín(F_barra,d / (π·φ²/4); fyd)   (a barra não passa de fyd: acima disso escoa antes de a resina soltar)
   As,nec = k·γf·Vk / σs,d   (k = 0,75 do procedimento, hipótese da D-1243; γf = 1,4, 11.7.1)
@@ -39,12 +39,12 @@ BITOLAS = (8.0, 10.0, 12.5, 16.0, 20.0, 25.0)
 @dataclass(frozen=True)
 class DadosChumbamento:
     nome: str = "V1"
-    vk: float = 50.0              # kN, reação característica da viga na parede
+    vk: float = 50.0              # kN, reação característica da viga no elemento existente
     bw: float = 0.20              # m
     h: float = 0.50               # m
-    fck: float = 25.0             # MPa, concreto da parede diafragma
+    fck: float = 25.0             # MPa, concreto existente (onde se faz o furo)
     phi: float = 12.5             # mm
-    hef: float = 0.15             # m, embutimento da barra na parede
+    hef: float = 0.15             # m, embutimento da barra no furo
     phi_furo: float = 0.0         # mm; 0 = φ + FOLGA_FURO_MM (2 mm)
     aco: str = "CA-50"
     boa_aderencia: bool = True

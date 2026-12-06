@@ -759,7 +759,10 @@ ETAPAS = ETAPAS + (
                                             _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
                                             _p("calculadora.secao_obliqua", "Seção oblíqua", "verificar_secao",
                                                palavras=("flexão composta oblíqua", "interação", "seção avulsa")),
-                                            _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
+                                            _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)),
+                                            # FR.8 (procedimento França 9406, D-1243)
+                                            _g("calculadora.chumbamento", "Chumbamento", "chumbamento",
+                                               palavras=("concreto existente", "resina", "barra colada", "França")))),
             GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                      palavras=("CalcPunc", "pilar", "laje lisa")),)),
             GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "sapata", palavras=("SapataCalc",)),
@@ -770,10 +773,7 @@ ETAPAS = ETAPAS + (
                                       _p("calculadora.estaca", "Estaca", "estacas",
                                          palavras=("FundaCalc", "SPT", "Aoki", "Décourt", "capacidade de carga")))),
             GrupoRibbon("Contenções", (_g("calculadora.muro", "Muro de arrimo", "muro_arrimo",
-                                          palavras=("MuroCalc", "empuxo")),
-                                       # FR.8 (procedimento França 9406, D-1243)
-                                       _g("calculadora.chumbamento", "Chumbamento", "chumbamento",
-                                          palavras=("parede diafragma", "resina", "barra colada", "França")))),
+                                          palavras=("MuroCalc", "empuxo")),)),
             GrupoRibbon("Escadas", (_g("calculadora.escada", "Escada", "escada", palavras=("lance",)),)),
             GrupoRibbon("Protensão", (_g("calculadora.viga_protendida", "Viga protendida", "cabos",
                                          palavras=("FNSvigas", "cabos")),

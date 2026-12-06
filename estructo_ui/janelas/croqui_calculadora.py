@@ -683,8 +683,8 @@ class FiguraElemento(Croqui):
 
 
 class CroquiChumbamento(Croqui):
-    """FR.8: a viga chegando na parede diafragma. À esquerda, o corte longitudinal: parede hachurada, furos com resina
-    (âmbar) e as barras embutidas hef; à direita, a seção da viga na face da parede, com o estribo e as barras na
+    """FR.8: a viga chegando no elemento de concreto existente. À esquerda, o corte longitudinal: elemento hachurado, furos com resina
+    (âmbar) e as barras embutidas hef; à direita, a seção da viga na face do elemento, com o estribo e as barras na
     posição do cálculo, as cotas de bw, h e do afastamento. Sem resultado em dia: uma barra só no meio da altura, em
     cinza, e a seção sem barras. Só desenha a entrada e o resultado do núcleo (`concreto.chumbamento`)."""
 
@@ -712,7 +712,7 @@ class CroquiChumbamento(Croqui):
     def _medidas(self):
         d = self.dados
         bw, h, hef = d.bw * 100, d.h * 100, d.hef * 100
-        espessura = max(hef + 12.0, 30.0)               # parede desenhada (a espessura real não entra no cálculo)
+        espessura = max(hef + 12.0, 30.0)               # elemento desenhado (a espessura real não entra no cálculo)
         return bw, h, hef, espessura
 
     def caixa(self) -> QRectF | None:
@@ -726,7 +726,7 @@ class CroquiChumbamento(Croqui):
         d, r = self.dados, self.resultado
         bw, h, hef, esp = self._medidas()
         lv = self.COMPRIMENTO_VIGA
-        # parede diafragma (corte), um pouco acima e abaixo da viga
+        # elemento existente (corte), um pouco acima e abaixo da viga
         self.concreto(p, [(-esp, -12), (0, -12), (0, h + 12), (-esp, h + 12)])
         # viga (vista lateral, sem hachura), com a linha de interrupção na ponta direita
         p.setPen(QPen(self.cor("texto"), 1.6))
@@ -759,9 +759,9 @@ class CroquiChumbamento(Croqui):
             p.drawLine(self.tela(-hef + 0.6, y), self.tela(lv - 5, y))
         # cotas do corte
         self.cota(p, (-hef, -12), (0, -12), f"hef = {_f(hef * 10)} mm", afastamento=-16)
-        self.rotulo(p, self.tela(-esp, h + 12) + QPointF(0, -10), "PAREDE DIAFRAGMA", "texto_secundario")
+        self.rotulo(p, self.tela(-esp, h + 12) + QPointF(0, -10), "CONCRETO EXISTENTE", "texto_secundario")
         self.rotulo(p, self.tela(0, h) + QPointF(6, -10), "VIGA", "texto_secundario")
-        # seção na face da parede
+        # seção na face do elemento
         x0 = lv + self.VAO
         self.concreto(p, [(x0, 0), (x0 + bw, 0), (x0 + bw, h), (x0, h)])
         c = d.cobrimento * 100
@@ -785,7 +785,7 @@ class CroquiChumbamento(Croqui):
         if not self._valido():
             return []
         d, r = self.dados, self.resultado
-        linhas = [(f"{d.nome} · furo ø{_f(d.furo, 1)} mm com resina · parede C{_f(d.fck)} · cotas em cm", "texto")]
+        linhas = [(f"{d.nome} · furo ø{_f(d.furo, 1)} mm com resina · existente C{_f(d.fck)} · cotas em cm", "texto")]
         if r is not None:
             linhas.append((f"━ {r.descricao} chumbadas, s = {_f(r.afastamento * 100)} cm, hef {_f(d.hef * 1000)} mm",
                            "vermelho"))

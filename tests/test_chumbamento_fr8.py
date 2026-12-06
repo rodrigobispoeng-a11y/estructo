@@ -1,4 +1,4 @@
-"""FR.8 (procedimento França 9406, D-1243): chumbamento químico de barras da viga em parede diafragma.
+"""FR.8 (procedimento França 9406, D-1243): chumbamento químico de barras da viga em concreto existente.
 
 Oráculo: a NBR 6118:2023 aplicada à mão, passo a passo, no próprio teste (9.3.2.1, 9.4.2.4, 9.4.2.5), com os números
 escritos por extenso. A tabela do procedimento serve só de conferência (D-1061) e não entra no repositório.

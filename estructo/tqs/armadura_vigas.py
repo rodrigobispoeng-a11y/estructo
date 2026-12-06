@@ -62,7 +62,7 @@ def dados_da_viga(desenho: DesenhoTQS, arquivo: str = "") -> dict:
 FURO_MIN_CM = 3.0          # X menor que isso não é furo (setas, marcas)
 TITULO_MARGEM_CM = 30.0    # o desenho de um corte ou detalhe começa até isso à esquerda do título dele
 DETALHE_FURO = re.compile(r"Det\.\s*(F\d+)$", re.IGNORECASE)
-VER_DETALHE = re.compile(r"Ver\s+Det\.\s*(F\d+)$", re.IGNORECASE)
+VER_DETALHE = re.compile(r"Ver\s+Det\.\s*(F\d+(?:\s*/\s*F\d+)*)$", re.IGNORECASE)
 
 
 def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
@@ -72,11 +72,14 @@ def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
     do «Ver Det. Fk» mais perto. Medidas em cm do desenho: centro (x, y), largura e altura, e do topo da viga ao topo
     do furo (a face de cima da viga é a linha horizontal longa logo acima do furo)."""
     ver = [(t, VER_DETALHE.match(t.texto.strip())) for t in desenho.textos]
-    ver = [(t, m.group(1).upper()) for t, m in ver if m]
+    # «Ver Det. F1 / F2» (Rangel V108): um texto para dois furos; os nomes vão aos furos da esquerda para a direita
+    ver = [(t, [n.strip().upper() for n in m.group(1).split("/")]) for t, m in ver if m]
     if not ver:
         return []
     diag = [l for l in desenho.linhas if abs(l.x2 - l.x1) > FURO_MIN_CM and abs(l.y2 - l.y1) > FURO_MIN_CM]
+    larguras = _larguras_dos_detalhes(desenho)
     furos, vistos = [], set()
+    diag.sort(key=lambda l: min(l.x1, l.x2))
     for i, a in enumerate(diag):
         for b in diag[i + 1:]:
             caixa_a = (min(a.x1, a.x2), max(a.x1, a.x2), min(a.y1, a.y2), max(a.y1, a.y2))
@@ -87,8 +90,9 @@ def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
                 continue                                  # paralelas: não é um X
             x0, x1, y0, y1 = caixa_a
             cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-            t, nome = min(ver, key=lambda v: math.hypot(v[0].x - cx, v[0].y - cy))
-            if nome in vistos:
+            t, nomes = min(ver, key=lambda v: math.hypot(v[0].x - cx, v[0].y - cy))
+            livres = [n for n in nomes if n not in vistos]
+            if not livres:
                 continue
             lados = sum(1 for l in desenho.linhas
                         if (abs(l.y1 - l.y2) < 1e-6 and abs(abs(l.x2 - l.x1) - (x1 - x0)) < 0.2
@@ -101,10 +105,32 @@ def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
             topo = min((y for y in faixas if y >= cy + altura / 2 - 0.2), default=None)
             if topo is None:
                 continue
+            # vários nomes no texto (Rangel V108: F1 ø10 à direita do F2 ø5): o do detalhe com a cota da largura
+            # mais perto; sem a cota, da esquerda para a direita
+            nome = min(livres, key=lambda n: (abs(larguras.get(n, math.inf) - largura), livres.index(n)))
             vistos.add(nome)
             furos.append({"nome": nome, "x": round(cx, 2), "largura": largura, "altura": altura,
                           "topo": round(topo - (cy + altura / 2), 1), "circular": circular})
     return sorted(furos, key=lambda f: f["x"])
+
+
+def _larguras_dos_detalhes(desenho: DesenhoTQS) -> dict[str, float]:
+    """{Fk: largura do furo} pela cota «15 10 15» do «Det. Fk» (o número entre dois iguais na mesma linha, a menos de
+    1,5 m do título)."""
+    saida = {}
+    numeros = [(t, float(t.texto.replace(",", "."))) for t in desenho.textos
+               if re.fullmatch(r"\d+(?:[.,]\d+)?", t.texto.strip())]
+    for t in desenho.textos:
+        m = DETALHE_FURO.match(t.texto.strip())
+        if not m or VER_DETALHE.match(t.texto.strip()):
+            continue
+        perto = [(u, v) for u, v in numeros if abs(u.x - t.x) < 150.0 and u.y < t.y]
+        for u, v in sorted(perto, key=lambda x: abs(x[0].x - t.x) + abs(x[0].y - t.y)):
+            lados = [(w, z) for w, z in perto if w is not u and abs(w.y - u.y) < 0.5]
+            if any(a.x < u.x < b.x and za == zb for a, za in lados for b, zb in lados):
+                saida[m.group(1).upper()] = v
+                break
+    return saida
 
 
 def _ferros_dos_furos(desenho: DesenhoTQS, lista: list, furos: list) -> None:
@@ -136,7 +162,7 @@ def _ferros_dos_furos(desenho: DesenhoTQS, lista: list, furos: list) -> None:
         for t, v in numeros:
             if abs(v - round(a)) > 0.51:
                 continue
-            lados = [w for u, w in numeros if u is not t and abs(u.y - t.y) < 0.5]
+            lados = [w for u, w in numeros if u is not t and abs(u.y - t.y) < 0.5 and abs(u.x - t.x) < 100.0]
             iguais = [w for w in lados if lados.count(w) == 2]
             if iguais:
                 furo["faixa"] = iguais[0]

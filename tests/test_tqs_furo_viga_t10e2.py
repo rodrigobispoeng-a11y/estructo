@@ -101,3 +101,25 @@ def test_furo_do_tqs_so_com_estribos_de_suspensao_desenha():
     assert [(p.papel, p.tipo) for p in fa.pecas] == [("suspensao", "estribo")]
     doc = vd.documento(vp.dimensionamento, vp.armacao)
     assert any(o.ferro is not None and o.ferro.marca == 9 for o in doc.objetos)
+
+
+def test_dois_furos_num_texto_so_pela_cota_do_detalhe():
+    """Rangel V108 (T.10f): «Ver Det. F1 / F2» para dois X; o F1 é o de ø10 (cota «15 10 15» no Det. F1), À DIREITA do
+    F2 de ø5 («15 5 15» no Det. F2): o nome vem da largura da cota, não da ordem. X de 7,07 → ø10; de 3,54 → ø5."""
+    r1, r2 = 5.0 / math.sqrt(2), 2.5 / math.sqrt(2)
+    ferros = [_ferro(1, 0, 2, 1, 10.0, reto=514.0, linhas=((-7.0, 5.0),)),
+              _ferro(13, 0, 2, 1, 8.0, reto=80.0, linhas=((1082.0, 593.6),)),
+              _ferro(16, 0, 2, 1, 8.0, reto=77.0, linhas=((1422.0, 593.6),))]
+    extras = b"".join([
+        _linha(-20.0, 0.0, 520.0, 0.0), _linha(-20.0, 50.0, 520.0, 50.0),
+        _linha(157 - r1, 30 - r1, 157 + r1, 30 + r1), _linha(157 - r1, 30 + r1, 157 + r1, 30 - r1),
+        _linha(127 - r2, 30 - r2, 127 + r2, 30 + r2), _linha(127 - r2, 30 + r2, 127 + r2, 30 - r2),
+        _texto(77.0, 70.0, 5.0, "Ver Det. F1 / F2"), _texto(757.5, 659.0, 8.0, "Corte A"),
+        _texto(1106.5, 658.0, 8.0, "Det. F1"),
+        _texto(1121.0, 510.5, 5.0, "15"), _texto(1146.0, 510.5, 5.0, "10"), _texto(1171.0, 510.5, 5.0, "15"),
+        _texto(1446.5, 658.0, 8.0, "Det. F2"),
+        _texto(1461.0, 510.5, 5.0, "15"), _texto(1486.0, 510.5, 5.0, "5"), _texto(1511.0, 510.5, 5.0, "15")])
+    dados = av.dados_da_viga(ler_dwg_tqs(_dwg(ferros, extras)), "00040108.DWG")
+    assert [(f["nome"], f["x"], f["largura"], f["faixa"]) for f in dados["furos"]] == [
+        ("F2", pytest.approx(127.0), pytest.approx(5.0), 15.0), ("F1", pytest.approx(157.0), pytest.approx(10.0), 15.0)]
+    assert {f["n"]: f.get("furo") for f in dados["ferros"]} == {1: None, 13: "F1", 16: "F2"}

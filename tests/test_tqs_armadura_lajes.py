@@ -108,3 +108,17 @@ def test_desenho_sem_sufixo_com_as_duas_direcoes(tmp_path):
     assert [(f["n"], f["angulo"]) for f in dados[al.INFERIOR]["ferros"]] == [(1, 0.0), (2, 90.0)]
     assert not any("D-526" in a for a in dados[al.INFERIOR]["avisos"])
     assert [f["n"] for f in dados[al.SUPERIOR]["ferros"]] == [1]
+
+
+def test_posicao_sem_espacamento_tira_o_espacamento_da_faixa(tmp_path):
+    """T.10 (Rangel, 02-SUPERIOR): ferro do TQS sem espaçamento gravado quebrava o detalhe da laje («espaçamento deve
+    ser positivo»). Oráculo à mão: faixa de (−3718; −583) a (−3743,5; −583) = 25,5 cm com 2 ferros → c/ 25,5 cm;
+    1 ferro só → sem faixa."""
+    (tmp_path / "ARN0001H.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 2, 1, 8.0, reto=50.0, esp=0.0, linhas=((-3750.0, -600.0),),
+               faixas_xy=((-3718.0, -583.0, -3743.5, -583.0, 0.0),)),
+        _ferro(2, 0, 1, 1, 8.0, reto=50.0, esp=0.0, linhas=((-3750.0, -700.0),),
+               faixas_xy=((-3718.0, -683.0, -3743.5, -683.0, 0.0),))]))
+    dois, um = al.ferros_da_planta(al.ler_planta(tmp_path)[al.SUPERIOR], al.SUPERIOR)
+    assert dois.faixa[2:] == [pytest.approx(0.255), 2]
+    assert um.faixa is None

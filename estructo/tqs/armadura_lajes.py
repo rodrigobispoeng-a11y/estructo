@@ -107,7 +107,14 @@ def ferros_da_planta(dados: dict, face: str) -> list:
         faixa = None
         if f.get("faixas"):
             x1, y1, x2, y2 = f["faixas"][0]
-            faixa = [(x1 / 100.0, y1 / 100.0), (x2 / 100.0, y2 / 100.0), (f.get("esp") or 0.0) / 100.0, qtd]
+            esp = (f.get("esp") or 0.0) / 100.0
+            if esp <= 0.0:
+                # posição sem espaçamento gravado (Rangel, 02-SUPERIOR, T.10): o espaçamento sai da própria faixa,
+                # L / (n − 1); faixa de um ferro só ou sem comprimento fica sem faixa (o ferro é desenhado sozinho)
+                comp = math.hypot(x2 - x1, y2 - y1) / 100.0
+                esp = comp / (qtd - 1) if qtd > 1 and comp > 1e-6 else 0.0
+            if esp > 0.0:
+                faixa = [(x1 / 100.0, y1 / 100.0), (x2 / 100.0, y2 / 100.0), esp, qtd]
         variavel = bool(f.get("variaveis"))
         c = round(reto + f["dobra_ini"] + f["dobra_fim"])
         phi = float(f["phi"])

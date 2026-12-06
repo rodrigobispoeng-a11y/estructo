@@ -671,3 +671,19 @@ def test_vazio_sobre_viga_fica_fora_e_forma_sem_par_vai_como_a_generica():
     assert any("invade a viga V2" in a for a in pac["avisos"])
     assert (lj["espessura"], lj["nervura"]["capa"], lj["nervura"]["altura"]) == (30.0, 5.0, 25.0)
     assert any("genérica «Atex 800 Capa 5 H 25»" in a and "5 + 20 = 25 cm" in a for a in pac["avisos"])
+
+
+def test_encontro_fora_da_secao_do_pilar_vai_ao_tqs_mesmo_dentro_do_circulo():
+    """PB.8 (obra real, rodada EST-PB8-OBRA-1B): VB termina num vértice interno da VA a 13 cm em x e 17,5 cm em y do
+    centro de um pilar 19 × 40 a 270°. Oráculo à mão (cm, origem no centro do pilar): a 270° o b (19) fica no y e o h
+    (40) no x: a seção vai de x −20 a 20 e y −9,5 a 9,5. O encontro em (−13; −17,5) fica 8 cm abaixo da face y = −9,5,
+    fora da seção, mas dentro do círculo que a envolve (raio √(19² + 40²)/2 = 22,14 > √(13² + 17,5²) = 21,80).
+    No LDF original do TQS o nó é «A»/«R» (VB apoia na VA); sem o cruzamento o nó ficou «B»/«N» e o FXEXTME parou."""
+    va = {"nome": "VA", "pontos": [[-13.0, -682.5], [-13.0, -17.5], [-13.0, 0.0]], "b": 14.0, "h": 50.0, "apoios": []}
+    vb = {"nome": "VB", "pontos": [[-301.0, -17.5], [-13.0, -17.5]], "b": 14.0, "h": 40.0, "apoios": ["VA"]}
+    dados = {"pilares": [{"nome": "P3", "lances": [{"planta": "C", "secao": "R", "b": 19.0, "h": 40.0, "angulo": 270.0,
+                                                    "centro": [0.0, 0.0]}]}]}
+    pil = mt.pilares_da_planta(dados, "C")
+    assert mt._no_pilar(-13.0, -17.5, pil) is False
+    assert mt._no_pilar(-13.0, -5.0, pil) is True        # dentro da seção (x −20..20, y −9,5..9,5)
+    assert mt.cruzamentos([va, vb], "C", [], pil) == [(-13.0, -17.5, "VA", "VB")]

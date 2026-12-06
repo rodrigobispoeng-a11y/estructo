@@ -306,8 +306,28 @@ def _ponta(pontos, k, t) -> bool:
 
 
 def _no_pilar(x: float, y: float, pilares: list[tuple]) -> bool:
-    """Encontro dentro da seção de um pilar da planta (círculo que envolve a seção: lá o TQS apoia no pilar)."""
-    return any(math.hypot(x - cx, y - cy) <= r + TOL_NO for cx, cy, r in pilares)
+    """Encontro dentro da seção de um pilar da planta (lá o TQS apoia no pilar), com folga TOL_NO. PB.8 (obra real,
+    V202 × V216 a 13 cm do eixo do P3 19 × 40 a 270°): pela seção de verdade, não pelo círculo que a envolve, que
+    engolia o encontro de fora do pilar; sem o cruzamento definido o nó ficou «B»/«N» e o FXEXTME parou."""
+    for q in pilares:
+        cx, cy, r = q[:3]
+        contorno = q[3] if len(q) > 3 else None
+        if not contorno:
+            if math.hypot(x - cx, y - cy) <= r + TOL_NO:
+                return True
+            continue
+        if _dentro(x, y, contorno) or any(_dist_segmento((x, y), a, b) <= TOL_NO
+                                          for a, b in zip(contorno, contorno[1:] + contorno[:1])):
+            return True
+    return False
+
+
+def _dentro(x: float, y: float, pol: list) -> bool:
+    dentro = False
+    for (x0, y0), (x1, y1) in zip(pol, pol[1:] + pol[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            dentro = not dentro
+    return dentro
 
 
 def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
@@ -317,13 +337,22 @@ def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
         for lc in pil["lances"]:
             if lc["planta"] != planta:
                 continue
+            cx, cy = lc["centro"]
+            contorno = None
             if lc["secao"] == "P":
-                r = max(math.hypot(px - lc["centro"][0], py - lc["centro"][1]) for px, py in lc["poligono"])
+                r = max(math.hypot(px - cx, py - cy) for px, py in lc["poligono"])
+                contorno = [tuple(q) for q in lc["poligono"]]
             elif lc["secao"] == "C":
                 r = lc["b"] / 2
             else:
                 r = math.hypot(lc["b"], lc["h"]) / 2
-            saida.append((lc["centro"][0], lc["centro"][1], r))
+                # a seção girada (solidos.retangulo_pilar: b no x local, ângulo anti-horário)
+                a = math.radians(lc.get("angulo", 0.0))
+                c, sn = math.cos(a), math.sin(a)
+                contorno = [(cx + u * c - v * sn, cy + u * sn + v * c)
+                            for u, v in ((-lc["b"] / 2, -lc["h"] / 2), (lc["b"] / 2, -lc["h"] / 2),
+                                         (lc["b"] / 2, lc["h"] / 2), (-lc["b"] / 2, lc["h"] / 2))]
+            saida.append((cx, cy, r, contorno))
     return saida
 
 

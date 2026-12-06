@@ -152,6 +152,12 @@ TIRAR = {
     "dfs": "vigas com DFS 0",
     "repeticoes": "planta com 1 repetição",
     "lajes": "sem nenhuma laje",
+    "vazios": "nervuradas sem os vazios (VNERV)",
+    "fundacoes": "sem fundações (sapatas, blocos) nem vigas alavanca; «fundacoes=S1,B2» tira só essas",
+    "alavancas": "sem vigas alavanca",
+    "muros": "sem muros (viga-cortina e empuxo) nem cortinas",
+    "vigas": "«vigas=V1,V2»: sem essas vigas (para dividir ao meio)",
+    "poligonais": "pilares de seção poligonal nesta planta vão como retângulo da caixa",
 }
 
 
@@ -162,7 +168,12 @@ def variante(pasta: Path, planta: str, tirar: list[str]) -> int:
     if not alvo:
         print(f"planta {planta} não está no ida.json: {[p['nome'] for p in dados['plantas']]}")
         return 2
-    for t in tirar:
+    nomes = {}
+    for k, t in enumerate(tirar):
+        if "=" in t:
+            t, lista = t.split("=", 1)
+            nomes[t] = set(lista.split("+"))
+            tirar[k] = t
         if t not in TIRAR:
             print(f"«{t}» desconhecido; use: {', '.join(TIRAR)}")
             return 2
@@ -177,6 +188,18 @@ def variante(pasta: Path, planta: str, tirar: list[str]) -> int:
                 lj["rebaixo"] = 0.0
             if "cargas_laje" in tirar:
                 lj["cargas"] = {}
+            if "vazios" in tirar and lj.get("nervura"):
+                lj["nervura"]["vazios"] = []
+        if "vigas" in tirar:
+            p["vigas"] = [v for v in p.get("vigas", ()) if v["nome"] not in nomes.get("vigas", ())]
+        if "alavancas" in tirar or "fundacoes" in tirar and "fundacoes" not in nomes:
+            p["vigas"] = [v for v in p.get("vigas", ()) if not v.get("alavanca")]
+        if "fundacoes" in tirar:
+            so = nomes.get("fundacoes")
+            p["fundacoes"] = [f for f in p.get("fundacoes", ()) if so is not None and f["nome"] not in so]
+        if "muros" in tirar:
+            p.pop("muros", None)
+            p.pop("cortinas", None)
         for v in p.get("vigas", ()):
             if "cargas_viga" in tirar:
                 v["cargas"] = []
@@ -199,7 +222,16 @@ def variante(pasta: Path, planta: str, tirar: list[str]) -> int:
             p["repeticoes"] = 1
         if "lajes" in tirar:
             p["lajes"] = []
-    sufixo = "-".join(t.replace("_", "") for t in tirar).upper()[:40]
+    if "poligonais" in tirar:
+        for pil in dados["pilares"]:
+            for lc in pil.get("lances", ()):
+                if lc.get("planta") in {p["nome"] for p in alvo} and lc.get("poligono"):
+                    xs, ys = [q[0] for q in lc["poligono"]], [q[1] for q in lc["poligono"]]
+                    lc.update(secao="R", b=round(max(xs) - min(xs), 4), h=round(max(ys) - min(ys), 4), angulo=0.0,
+                              centro=[round((max(xs) + min(xs)) / 2, 4), round((max(ys) + min(ys)) / 2, 4)])
+                    lc.pop("poligono")
+    sufixo = "-".join(t.replace("_", "") + ("".join(sorted(nomes[t]))[:12] if t in nomes else "")
+                      for t in tirar).upper()[:40]
     destino = pasta.with_name(f"{pasta.name}-{sufixo}")
     destino.mkdir(parents=True, exist_ok=True)
     (destino / "ida.json").write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")

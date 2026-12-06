@@ -644,7 +644,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 estribo_parede: str = ESTRIBO_PAREDE_FECHADO, grampos: str = GRAMPO_ENVOLVE,
                 tirante: TiranteArmacao | None = None, acrescimo_sapata_cm: int = 0,
                 topo_reservatorio_cm: int = 0,
-                emenda_alternada: tuple | None = None) -> ArmacaoPilar:
+                emenda_alternada: tuple | None = None, traspasse_2lb: bool = False) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -699,6 +699,10 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     máxima. Metade das barras (`grupo_alternado`) emenda D = ℓ0 + g acima (g = `afastamento_emenda_alternada_cm`):
     as de baixo sobem D a mais, as de cima nascem D acima do nível. Com «Mais estribos no traspasse», a faixa adensada
     cobre ℓ0 + D. Não cabe no lance (D + ℓ0 ≥ altura): fica na mesma seção, com pendência.
+    `traspasse_2lb` (FR.2c1, procedimento França 9300, critério `pilares_traspasse_balanco`, D-1161): pilar em
+    balanço, travado numa só direção, de tração e compressão ou de compatibilização; todas as emendas com o traspasse
+    de 2·ℓb (o da 9.5.2.2 com α0t = 2: ℓ0t = 2·ℓb,nec), como se as barras fossem tracionadas, nunca os n·φ do
+    escritório (D-422).
     """
     if acrescimo_sapata_cm < 0 or topo_reservatorio_cm < 0:
         raise ValueError("acréscimo da sapata ou traspasse no reservatório negativo")
@@ -707,6 +711,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     reservatorio = topo_reservatorio_cm > 0
     if reservatorio:
         fim_no_topo, prolongamento_topo = False, topo_reservatorio_cm / 100.0
+    if traspasse_2lb and tirante is None:          # FR.2c1, D-1161: 2·ℓb (9.5.2.2, α0t = 2) em todas as emendas
+        lances = [replace(la, tracionadas=True) for la in lances]
+        traspasse_escritorio = False
     if tirante is not None:
         lances = [replace(la, tracionadas=True) for la in lances]
         embutimento_arranque = tirante.embutimento_pe

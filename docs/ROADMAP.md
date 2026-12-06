@@ -2425,8 +2425,33 @@ Hipóteses herdadas do app na D-285.
   esperado; a ponta na face da ancoragem fora do C3); a passiva da protendida no 3D fica com a das vigas CA
 - [ ] W.8b IFC (IfcTendon, IfcTendonAnchor), depois do ADR do perfil IFC (G03), como o N.6
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
-- [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
-  botão `calculadora.viga_protendida` do menu Calculadora (P.12c)
+- [x] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
+  botão `calculadora.viga_protendida` do menu Calculadora (P.12c) (05/12/2026: `estructo/protensao/calculadora.py`
+  sobre o motor do VigaCalc, também a laje protendida numa faixa de 1 m no botão `calculadora.laje_protendida`;
+  perdas como frações informadas, D-895; capturas `docs/capturas/W-10-calculadora-*-protendida.png`)
+- [ ] W.10b Calculadora de viga protendida com o funcionamento do V-PRO do TQS (pedido do Eng. Rodrigo, 05/12/2026):
+  viga do modelador (geometria, cargas e esforços do global) ou avulsa biapoiada; cabos por pontos e grips a cada 1/12
+  do vão; etapas, seções; resultados Tensão, Flexão, Cisalhamento, Protensão; botão «Detalhar armadura passiva» no
+  padrão das vigas (D-896, D-897). Falta: ELS-W (wk), detalhe dos cabos do FNSvigas (VP.6), validação na V1 (VP.7).
+
+## Fase LP — Lajes protendidas e editor de lajes protendidas (frente aberta em 05/12/2026, D-1150..D-1159)
+Editor IGUAL ao Editor de Lajes Protendidas do TQS (EAGLPRO), vinculado ao pavimento; RPU e RTE só no editor, nunca no
+modelador (Eng. Rodrigo, 05/12/2026). Especificação do EAGLPRO e capturas na pasta do projeto (fora do repositório).
+Cabo pelo editor do `protensao/vpro.py`, verificação pelo motor do VigaCalc. Diagramas em planta no padrão já
+implementado no Estructo.
+- [x] LP.1a RPU e RTE no domínio do pavimento (`modelo/protensao_lajes.py`): dados da janela do TQS, contorno,
+  espaçamento e posição dos cabos, consistência, comandos (criar, copiar, espelhar, desfazer) e arquivo
+- [ ] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
+  com Dados/Criar/Alterar RPU, Inserir RTE, ângulo, divisão, consistência [tela]
+- [ ] LP.2 Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo]
+- [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]
+- [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
+- [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
+- [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
+- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [ ] LP.8 3D e IFC dos cabos de laje [tela]
+- [ ] LP.9 [validação] EST-LAJE-PROT × TQS
+- [ ] LP.10 PavPlus protendido
 
 ## Fase T — Importação de edifício detalhado do TQS (PLANEJAMENTO 13.8, gate G11T, D-10, pedido de 16/11/2026)
 Começa só depois da Fase P (editor de armaduras 2D e ferro inteligente), do detalhamento padrão de cada tipo de elemento
@@ -2896,6 +2921,8 @@ antes/depois para o ok visual.
   7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
 - [x] IU.F13 Estabilidade global parte do pórtico carregado e transferido que o global ou o visualizador guardaram
   (sem refazer as grelhas): 38,6 → 12,5 s no edifício-modelo, relatório bit a bit igual
+- [x] IU.F14 Hash do snapshot por pedaços (tuplas de elementos guardadas) e matriz local das cascas guardada pelo
+  conteúdo: estabilidade global sem pórtico guardado 41,1 → 33,5 s, mesmo relatório bit a bit
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 
@@ -2988,8 +3015,13 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   nas duas direções, barra até 12 m, negativo em toda continuidade entre maciças; 05 a 10 NÃO VERIFICÁVEL)
 - [x] FR.1c Conferência fôrma × armação (9999): FR-CON-01 detalhe sem elemento na fôrma, 02 viga/sapata/bloco/escada
   sem detalhe, 03 relação de ferros × desenho (`relacao_ferros.conferir`), 04 carimbo; 05 a 08 NÃO VERIFICÁVEL
-- [ ] FR.2 Critérios de detalhamento de pilares do 9300 (+50 cm D-1063, 2·ℓb, fundo de reservatório, transição,
-  emenda alternada, bloco > 2 m, arranque em viga alta); liga FR-PIL-07 a FR-PIL-10
+- [ ] FR.2 Critérios de detalhamento de pilares do 9300, em fatias:
+  - [x] FR.2a acréscimo no 1º lance sobre sapata (critério `pilares_acrescimo_sapata`, padrão 0, D-1063; barras e ℓe) e
+    pilar que morre no fundo do reservatório (critério `pilares_traspasse_reservatorio`, padrão 1,00 m, estribos até o
+    nível, D-1069); liga FR-PIL-07 e FR-PIL-08
+  - [ ] FR.2b emenda alternada (pé-direito ≥ 6,5 m, taxa > 8 % ou folga < 5 cm; 40φ + 20 cm)
+  - [ ] FR.2c 2·ℓb em pilar em balanço ou travado numa só direção (FR-PIL-09); arranque em viga alta = mín(40φ;
+    altura); bloco > 2 m com parte das barras até o fundo; pilar que morre em bloco de transição (FR-PIL-10)
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)

@@ -39,6 +39,8 @@ class Apoio:
     # fatia 3 de lajes (22/11/2026): a laje maciça do outro lado da viga, quando ela cobre o lado inteiro (continuidade)
     vizinha_id: str = ""
     vizinha: str = ""
+    # FR.3b2 (procedimento França 9074, D-1163): ação local da viga da borda (balancim, gancho, impacto; `Viga.acao_local`)
+    acao_local: str = ""
 
     @property
     def livre(self) -> bool:
@@ -157,7 +159,8 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
         v = melhor[1]
         viz = _vizinha(pavimento, laje, a, b)
         apoios[lado] = Apoio(lado, v.id, v.nome, float(v.b), float(cobrimento_viga(v)),
-                             viz.id if viz is not None else "", viz.nome if viz is not None else "")
+                             viz.id if viz is not None else "", viz.nome if viz is not None else "",
+                             _acao_local(v))
     return Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim)
 
 
@@ -189,3 +192,9 @@ def _vizinha(pavimento, laje, a, b):
 def oposto(lado: str) -> str:
     """O lado da laje vizinha sobre o mesmo eixo: x1 ↔ x0, y1 ↔ y0."""
     return lado[0] + ("0" if lado[1] == "1" else "1")
+
+
+def _acao_local(viga) -> str:
+    """FR.3b2 (D-1163): a ação local da viga da borda («» sem ação)."""
+    a = getattr(viga, "acao_local", "Nenhuma") or "Nenhuma"
+    return "" if a == "Nenhuma" else a

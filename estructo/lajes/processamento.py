@@ -90,7 +90,14 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         bitola_minima_negativo=float(_crit(projeto, edificio, "lajes_negativo_bitola_minima", pavimento.id)),
         espacamento_minimo_phi5=float(_crit(projeto, edificio, "lajes_phi5_espacamento_minimo", pavimento.id)),
         minima_borda=1.0 if str(_crit(projeto, edificio, "lajes_negativo_borda_minima", pavimento.id)).startswith("ρmín")
-        else 0.67)
+        else 0.67,
+        acao_local=_acao_local(projeto, edificio, pavimento))
+
+
+def _acao_local(projeto, edificio, pavimento):
+    """FR.3b2 (D-1163): os parâmetros do balancim, gancho e impacto (critérios `vigas_acao_local_*`)."""
+    from estructo.vigas import acao_local as al
+    return al.parametros(lambda k: _crit(projeto, edificio, k, pavimento.id))
 
 
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None,

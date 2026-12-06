@@ -46,7 +46,7 @@ def _planta(e, pav, face):
 def test_sem_plantas_nada_e_verificavel():
     p = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
     itens = _itens(p)
-    assert list(itens) == [f"FR-LAJ-{k:02d}" for k in range(1, 12)]     # FR-LAJ-11: FR.4b
+    assert list(itens) == [f"FR-LAJ-{k:02d}" for k in range(1, 18)]     # FR-LAJ-11: FR.4b; 12 a 17: FR.5a
     assert all(it.situacao == cf.NAO_VERIFICAVEL for it in itens.values())
 
 
@@ -58,7 +58,7 @@ def test_exemplo(projeto):
     for c in ("FR-LAJ-02", "FR-LAJ-03", "FR-LAJ-04"):
         assert itens[c].situacao == cf.OK, (c, itens[c].ocorrencias)
     assert itens["FR-LAJ-04"].observacao.endswith("continuidades com negativo")
-    for k in range(5, 11):
+    for k in range(5, 11):                 # FR-LAJ-09 (FR.5a): sem casa de máquinas no exemplo, segue à mão
         assert itens[f"FR-LAJ-{k:02d}"].situacao == cf.NAO_VERIFICAVEL
 
 

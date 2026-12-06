@@ -367,6 +367,9 @@ class JanelaCalculadoraPilar(QDialog):
         rolagem.setMinimumWidth(360)
         rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # 06/12/2026 (Eng. Rodrigo): abrir ou recolher uma seção não muda a largura dos quadros (a barra de rolagem
+        # que aparecia e sumia comia 10 px da coluna)
+        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
 
         self.saida = QTextBrowser()                       # Memória (texto completo, com as referências)
         self.saida.setObjectName("resultadoCalculadoraPilar")
@@ -531,7 +534,13 @@ class JanelaCalculadoraPilar(QDialog):
                                                 titulo="Calculadora de pilar", unidade=uf if uf in ("tf", "kN")
                                                 else "tf")
         self._sem_interacao.hide()
-        self._lay_interacao.addWidget(self._interacao)
+        # 06/12/2026 (Eng. Rodrigo): abrir a interação não alarga a janela; o gráfico rola se a janela for estreita
+        rolagem = QScrollArea()
+        rolagem.setObjectName("rolagemInteracao")
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setWidget(self._interacao)
+        self._lay_interacao.addWidget(rolagem)
         self._sincronizar_interacao()
 
     def _aba_mudou(self, _k: int) -> None:

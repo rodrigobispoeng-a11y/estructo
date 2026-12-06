@@ -414,12 +414,53 @@ class VistaDocumento(VistaDesenho2D):
         item.setData(1, DADO_OBJETO)
         if o.nivel in livres and self._selecionavel(o):
             item.setData(0, o.id)                # só o editável escolhe na seleção
+        self._espessura_impressa_dos_textos(o, item)
         self.itens[o.id] = item
         self._visiveis[o.id] = o
         c = caixa_do_snap(o)
         if c is not None:
             self.indice.inserir(o.id, c)
         return item
+
+    # --- espessuras impressas dos detalhamentos de armaduras (05/12/2026, Eng. Rodrigo, estilo de plotagem) ----------
+    def _espessura_impressa_detalhe(self, nivel: int) -> float | None:
+        """No modo de plotagem de um detalhe de armadura, a espessura impressa do nível como no PDF (ferros da cor 160
+        com 0,40 mm, textos e cotas com 0,20 mm: `saida_folha.espessura_impressa_do_nivel`); None fora disso."""
+        from estructo.desenho import dxf_documento as dx
+        if not self.modo_plotagem or not dx._e_detalhe(self.doc):
+            return None
+        from estructo.desenho import saida_folha as sf
+        return sf.espessura_impressa_do_nivel(self.doc, self._nome_do_nivel(nivel))
+
+    def caneta_do_nivel(self, nivel: int, cor: QColor | None = None, largura_px: float = 1.0) -> QPen:
+        caneta = super().caneta_do_nivel(nivel, cor, largura_px)
+        esp = self._espessura_impressa_detalhe(nivel)
+        if esp is not None:
+            from estructo import planta as pl
+            caneta.setWidthF(pl.altura_no_modelo(esp, self.escala_vista))
+        return caneta
+
+    def _espessura_impressa_dos_textos(self, o, item) -> None:
+        """Os textos do objeto (Romans de traço único) com o traço impresso: 0,20 mm (os do título, a pena do título),
+        qualquer que seja o nível do objeto: os textos do ferro também saem finos, como no PDF."""
+        if self._espessura_impressa_detalhe(o.nivel) is None:
+            return
+        from PySide6.QtCore import QLineF
+        from estructo import planta as pl
+        from estructo.desenho import saida_folha as sf
+        esp = sf.ESPESSURA_TITULO_PDF if sf.categoria_do_nivel(self._nome_do_nivel(o.nivel)) == "titulos" \
+            else sf.ESPESSURA_PADRAO_PDF
+        mm = pl.altura_no_modelo(1.0, self.escala_vista)            # unidades da cena por mm de papel
+        pilha = [item]
+        while pilha:
+            atual = pilha.pop()
+            pilha.extend(atual.childItems())
+            if isinstance(atual, TextoCad) and atual.espessura_papel is None:
+                cap = atual._medidas()[0]
+                t = atual.sceneTransform()
+                altura = QLineF(t.map(QPointF(0.0, 0.0)), t.map(QPointF(0.0, cap))).length() / mm
+                if altura > 0:
+                    atual.espessura_papel = (esp, altura)
 
     def _textos_centrados(self, textos, pai, cor: QColor) -> None:
         """Textos em Romans com a âncora centro-baixo (ferro, tabela), filhos do traço: a seleção pega o conjunto."""
@@ -435,7 +476,10 @@ class VistaDocumento(VistaDesenho2D):
             txt.setFont(fonte)
             txt.setBrush(cor)
             r = txt.boundingRect()
-            txt.setTransform(QTransform().rotate(-math.degrees(t.angulo)).translate(-r.width() / 2, -r.height()))
+            # 06/12/2026 (Eng. Rodrigo, tabela de ferros): a âncora é o meio da BASE, como no DXF e no PDF; com a
+            # altura da caixa (que inclui a descida das letras) o texto subia e encostava na linha de cima
+            txt.setTransform(QTransform().rotate(-math.degrees(t.angulo))
+                             .translate(-r.width() / 2, -txt.linha_de_base()))
             self._anotacao(txt, t.altura_texto, fonte)
             txt.setPos(*t.pontos[0])
             txt.setData(1, DADO_OBJETO)
@@ -609,7 +653,8 @@ class VistaDocumento(VistaDesenho2D):
             txt.setFont(fonte)
             txt.setBrush(QColor(cor))
             r = txt.boundingRect()
-            txt.setTransform(QTransform().rotate(-math.degrees(angulo)).translate(-r.width() / 2, -r.height()))
+            txt.setTransform(QTransform().rotate(-math.degrees(angulo))
+                             .translate(-r.width() / 2, -txt.linha_de_base()))   # meio da base (06/12/2026)
             self.cena.addItem(txt)
             self._anotacao(txt, altura, fonte)
             txt.setPos(*ponto)

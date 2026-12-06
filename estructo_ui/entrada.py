@@ -433,6 +433,10 @@ class BarraAplicarCancelar(QWidget):
         self.botao_aplicar.setDefault(True)
         self.motivo = QLabel()
         pintar(self.motivo, lambda: f"color:{CORES.texto_secundario};")
+        # 06/12/2026 (Eng. Rodrigo): caixas e quadros não variam de largura com o botão clicado; o texto do motivo
+        # quebra linha e não empurra a janela (largura «Ignored»: só ocupa o que sobra ao lado dos botões).
+        self.motivo.setWordWrap(True)
+        self.motivo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         linha.addWidget(self.motivo, 1)
         linha.addWidget(self.botao_cancelar)
         linha.addWidget(self.botao_aplicar)

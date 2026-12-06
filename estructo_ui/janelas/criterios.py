@@ -36,7 +36,7 @@ from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.ribbon import etapa as etapa_do_fluxo
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
-from estructo_ui.textos_tela import sem_codigos
+from estructo_ui.textos_tela import rotulo_na_unidade, sem_codigos
 
 ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda não existem no modelo
 LARGURA_MAX_CRITERIO = 380   # px: nome do critério (o inteiro vai na dica)
@@ -77,7 +77,7 @@ def ajuda_criterio(d: cr.DefinicaoCriterio) -> str:
     quando ele muda. Tudo vem do catálogo, nada escrito à parte."""
     from html import escape
     cinza = CORES.texto_secundario
-    linhas = [f"<b>{escape(d.rotulo)}</b> <span style='color:{cinza}'>({escape(d.grupo)})</span>",
+    linhas = [f"<b>{escape(rotulo_na_unidade(d.rotulo, d.grandeza))}</b> <span style='color:{cinza}'>({escape(d.grupo)})</span>",
               f"Padrão: {escape(_texto_valor(d, d.padrao))} · aceita: {escape(cr.faixa_texto(d))}"]
     if d.item:
         linhas.append(f"Origem (item da norma ou decisão): {escape(sem_codigos(d.item))}")
@@ -601,7 +601,7 @@ class JanelaCriterios(QDialog):
         self.pilha.setCurrentWidget(self.tabelas[d.chave])
         etapas = ", ".join(etapa_do_fluxo(n).nome for n in cr.etapas_invalidadas({d.chave}))
         # IU.4: título curto (o QGroupBox não quebra linha); o que muda inteiro fica na dica.
-        self.grupo_sobrescritas.setTitle(f"Sobrescritas de {d.rotulo} — etapas: {etapas}")
+        self.grupo_sobrescritas.setTitle(f"Sobrescritas de {rotulo_na_unidade(d.rotulo, d.grandeza)} — etapas: {etapas}")
         self.grupo_sobrescritas.setToolTip(f"Muda: {', '.join(d.afeta)}")
 
     def _preencher_lista(self, criterios: list[Criterio], norma: str) -> None:
@@ -628,7 +628,7 @@ class JanelaCriterios(QDialog):
                 self.lista.setItem(r, 3 + k, item)
             efetivo = cr.valor_efetivo(d.chave, criterios, norma, nomes=self.nomes)
             n = sum(1 for c in criterios if c.chave == d.chave)
-            textos = (d.rotulo, _texto_valor(d, efetivo.valor), _texto_valor(d, d.padrao), cr.faixa_texto(d),
+            textos = (rotulo_na_unidade(d.rotulo, d.grandeza), _texto_valor(d, efetivo.valor), _texto_valor(d, d.padrao), cr.faixa_texto(d),
                       sem_codigos(d.item), str(n) if n else "—",
                       sem_codigos(efetivo.origem) + (" (há valores por edifício/pavimento)" if
                                         any(c.chave == d.chave and c.escopo != "escritório" for c in criterios) else ""))

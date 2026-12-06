@@ -75,7 +75,8 @@ def faixas(edificio, pavimento, processamento, tipo: str, direcao: str, malha: f
 
 def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "kN·m",
               so_extremos: bool = False, cor_positivo: str = COR_POSITIVO, cor_negativo: str = COR_NEGATIVO,
-              texto_pelo_sinal: bool = False, omitir_zero: bool = False, afastamento: float = 0.0) -> Sobreposicao:
+              texto_pelo_sinal: bool = False, omitir_zero: bool = False, afastamento: float = 0.0,
+              combinacoes=None) -> Sobreposicao:
     """As barras de laje da grelha resolvida `proc` (`vigas.processamento.ProcessamentoGrelha`) das lajes `lajes_ids`,
     na `direcao` ("x" ou "y"), coloridas pelo sinal do momento por metro e com o valor de maior módulo de cada trecho
     de mesmo sinal. `so_extremos` (botão «Máximo/mínimo», pedido do Eng. Rodrigo, 23/11/2026): só o máximo positivo e
@@ -85,7 +86,8 @@ def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "k
     Rodrigo, 05/12/2026 19h18); `texto_pelo_sinal` escreve cada valor na cor do sinal dele; `omitir_zero` não escreve
     o valor que arredonda a 0,00 na unidade da tela (só poluía a planta, LP.2); `afastamento` (m do modelo) afasta a
     base do texto da linha da barra, para o lado de cima da leitura (regra do Eng. Rodrigo de 22/11/2026: texto nunca
-    colado na linha)."""
+    colado na linha). `combinacoes`: as combinações da envoltória (padrão: as de ELU da grelha); o editor de lajes
+    protendidas passa a «HIPER» (só o hiperestático de protensão, LP.4)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes.esforcos import _direcao
@@ -93,7 +95,7 @@ def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "k
     ids = set(map(str, lajes_ids))
     barras = [b for b in snap.barras if b.tipo == "grelha_laje" and str(b.origem[0].elemento_id) in ids
               and _direcao(b) == direcao and (b.largura_tributaria or 0) > 0]
-    elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
+    elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU] if combinacoes is None else list(combinacoes)
     s = Sobreposicao()
     if not barras or not elu:
         return s

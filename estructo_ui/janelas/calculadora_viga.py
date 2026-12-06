@@ -20,6 +20,7 @@ from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
+from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
@@ -134,6 +135,9 @@ class JanelaCalculadoraViga(QDialog):
         rolagem.setWidget(form)
         rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # 06/12/2026 (Eng. Rodrigo): abrir ou recolher uma seção não muda a largura dos quadros (a barra de rolagem
+        # que aparecia e sumia comia 10 px da coluna)
+        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         rolagem.setMinimumWidth(400)
 
         self.saida = QTextBrowser()
@@ -293,6 +297,6 @@ class JanelaCalculadoraViga(QDialog):
             partes.append(f"<h4>Abertura de fissuras (17.3.3)</h4><p>Mr = {_n(fi.mr / 100 / km)} {um}; "
                           f"σs = {_n(fi.sigma_s * 10, 1)} MPa; {texto}</p>")
         if r.avisos:
-            itens = "".join(f"<li>{html.escape(a)}</li>" for a in r.avisos)
+            itens = "".join(f"<li>{html.escape(nas_unidades_da_tela(a))}</li>" for a in r.avisos)
             partes.append(f"<h4 style='color:{CORES.ambar}'>Avisos</h4><ul>{itens}</ul>")
         return "".join(partes)

@@ -18,7 +18,8 @@ hipóteses D-1175):
   Estructo); acidental = K·q da sobrecarga no aterro;
 - cortina de estacas: a viga de coroamento vai como viga da planta (b, h, DFS do Estructo, eixo pelas estacas das
   pontas, `cortinas.pontos_da_viga`), em contato com o solo; as estacas, os tirantes e o cálculo da cortina (isolado,
-  pelas fases do MuroCalc) ficam no Estructo. As reações das lajes que travam a cortina (P.6h7b) não vão nesta fatia.
+  pelas fases do MuroCalc) ficam no Estructo. As reações das lajes que travam a cortina integrada (P.6h7b) vão na
+  PB.7b como cargas horizontais no caso EMPU (`reacoes_das_cortinas`, D-1176).
 
 O TQS liga a carga de empuxo aos pilares a até 100 cm dela (PARFOR.DAT «Distância máx carga de empuxo a pilar»): muro
 sem pilar na linha tem o empuxo sem destino no pórtico do TQS, com aviso. O lado em que o TQS aplica a carga (pela
@@ -27,6 +28,7 @@ ordem dos dois pontos) não está no manual: a ida manda os pontos com o aterro 
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from estructo.unidades import KN_POR_TF
@@ -46,6 +48,10 @@ def _xy(p) -> list[float]:
 
 def _tfm2(kpa: float) -> float:
     return round(float(kpa) / KN_POR_TF, 6)
+
+
+def _tf(kn: float) -> float:
+    return round(float(kn) / KN_POR_TF, 6) + 0.0
 
 
 def espessura_media(m) -> float:
@@ -111,8 +117,10 @@ def cortinas_da_planta(pav, avisos: list[str]) -> list[dict[str, Any]]:
         saida.append({"id": c.id, "nome": c.nome, "tipo": "cortina", "pontos": [_xy(p) for p in pts],
                       "b": _cm(c.largura_viga), "h": _cm(c.altura_viga), "dfs": _cm(c.dfs),
                       "integrado": bool(c.integrado)})
-        avisos.append(f"{pav.nome}, cortina {c.nome}: só a viga de coroamento vai ao TQS; estacas, tirantes, empuxo e "
-                      "as reações nas lajes ficam no Estructo (cortina calculada isolada, D-1175)")
+        avisos.append(f"{pav.nome}, cortina {c.nome}: só a viga de coroamento vai ao TQS; estacas, tirantes e empuxo "
+                      "ficam no Estructo (cortina calculada isolada, D-1175)"
+                      + ("; as reações das lajes que a travam vão como cargas horizontais no caso EMPU (D-1176)"
+                         if c.integrado else ""))
     return saida
 
 
@@ -245,3 +253,84 @@ def empuxos(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
                     avisos.append(f"{pav.nome}, muro {m.nome}: empuxo de {nb} a {nt} vai como triângulo de mesma "
                                   "resultante (o trapézio equivalente teria pressão negativa numa ponta, D-1175)")
                 d["empuxo"].append({"base": nb, "topo": nt, "g": [_tfm2(gb), _tfm2(gt)], "q": [_tfm2(qb), _tfm2(qt)]})
+
+
+# ------------------------------------------------------------------------------------- reações das lajes (PB.7b)
+
+
+def reacoes_das_cortinas(edificio, projeto, plantas: list[dict], pilares: list[dict], avisos: list[str]) -> None:
+    """PB.7b (D-1176): as reações das lajes que travam as cortinas integradas (P.6h7b, `cortina_portico`: F = Rk_m·L
+    por trecho e laje, normal à linha, do lado contido para o escavado, no meio do trecho) vão ao TQS como cargas
+    concentradas horizontais (FX, FY) no caso EMPU da planta da laje. O TQS não tem a cortina nem o objeto «reação de
+    laje»; a carga de empuxo dele (`SoilPressureLoad`) só se liga a pilares a até 1 m e é por faixa de pavimentos, não
+    uma força numa laje. Então cada resultante vai repartida pelos centros dos pilares que chegam à planta como corpo
+    rígido no plano (`cortina_portico.repartir`, a mesma regra D-685 do pórtico do Estructo sem diafragma): soma das
+    forças e momento em torno do centro iguais aos da resultante (estática). Com menos de dois pilares na planta, a
+    resultante vai no próprio ponto (meio do trecho), com aviso. Na planta repetida o TQS põe a mesma carga em todas as
+    repetições: vai a ocorrência de maior resultante (a favor da segurança), com aviso.
+
+    Preenche `planta["reacoes_cortina"]`: [{cortina, ocorrencia, fx, fy, ponto (resultante, cm), cargas: [{ponto,
+    fx, fy}]}] em tf e cm."""
+    from estructo.analitico import cortina_portico as cp
+    cortinas = [c for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or () if c.integrado]
+    if not cortinas:
+        return
+    if projeto is None:
+        from estructo.modelo import Obra, Projeto
+        projeto = Projeto(obra=Obra(edificio.nome), edificios=[edificio])
+    pavs = {p.id: p for p in edificio.pavimentos}
+    insts = [i for i in edificio.instancias() if getattr(pavs[i.pavimento_id], "tipo", "") != "Fundação"]
+    por_nome = {p["nome"]: p for p in plantas}
+    for c in sorted(cortinas, key=lambda x: x.id):
+        diag: list = []
+        forcas = cp.forcas_da_cortina(edificio, c, projeto, diag)
+        avisos += [d.mensagem for d in diag if getattr(d, "gravidade", "") == "erro"]
+        # (planta, ocorrência) → [ΣFx, ΣFy, ΣMz em torno da origem] (kN, m)
+        soma: dict[tuple[str, int], list[float]] = {}
+        for cota, x, y, fx, fy in forcas:
+            inst = next((i for i in insts if abs(i.cota - cota) <= cp.TOL_COTA), None)
+            if inst is None:
+                avisos.append(f"cortina {c.nome}: sem planta na cota {cota:.2f} m para a reação da laje; fica no "
+                              "Estructo (D-1176)")
+                continue
+            acc = soma.setdefault((pavs[inst.pavimento_id].nome, inst.indice), [0.0, 0.0, 0.0])
+            acc[0] += fx
+            acc[1] += fy
+            acc[2] += x * fy - y * fx
+        escolhida: dict[str, tuple[int, list[float]]] = {}
+        for (planta, k), v in sorted(soma.items()):
+            if planta in escolhida:
+                avisos.append(f"{planta}, cortina {c.nome}: planta repetida com reações diferentes por ocorrência; o "
+                              "TQS repete a carga em todas: vai a de maior resultante (D-1176)")
+                if math.hypot(v[0], v[1]) <= math.hypot(*escolhida[planta][1][:2]):
+                    continue
+            escolhida[planta] = (k, v)
+        for planta, (k, (fx, fy, mz)) in escolhida.items():
+            if math.hypot(fx, fy) <= TOL or planta not in por_nome:
+                continue
+            # ponto da resultante na linha de ação: o mais perto da origem (fx·y − fy·x = −mz); só para registro
+            f2 = fx * fx + fy * fy
+            px, py = mz * fy / f2, -mz * fx / f2
+            centros = {f"{pil['nome']}": tuple(lc["centro"]) for pil in pilares for lc in pil.get("lances", ())
+                       if lc.get("planta") == planta and lc.get("centro")}
+            if len(centros) >= 2:
+                nos = {n: (xy[0] / CM, xy[1] / CM) for n, xy in centros.items()}
+                partes = cp.repartir(nos, px, py, fx, fy)
+                cargas = [{"pilar": n, "ponto": list(centros[n]), "fx": _tf(gx), "fy": _tf(gy)}
+                          for n, (gx, gy) in sorted(partes.items())]
+            else:
+                # o ponto da linha de ação mais perto do meio da linha da cortina
+                xs = [float(q[0]) for q in c.pontos]
+                ys = [float(q[1]) for q in c.pontos]
+                mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+                t = ((mx - px) * fx + (my - py) * fy) / f2
+                ponto = (px + t * fx, py + t * fy)
+                cargas = [{"pilar": "", "ponto": _xy(ponto), "fx": _tf(fx), "fy": _tf(fy)}]
+                avisos.append(f"{planta}, cortina {c.nome}: menos de dois pilares na planta; a reação da laje vai "
+                              "inteira na linha de ação, junto da cortina (D-1176)")
+            por_nome[planta].setdefault("reacoes_cortina", []).append(
+                {"cortina": c.nome, "ocorrencia": k, "fx": _tf(fx), "fy": _tf(fy), "ponto": _xy((px, py)),
+                 "cargas": cargas})
+            avisos.append(f"{planta}, cortina {c.nome}: reação das lajes {_tf(fx):g}; {_tf(fy):g} tf (FX; FY) "
+                          f"vai ao caso EMPU do TQS em {len(cargas)} carga(s) concentrada(s) horizontal(is) "
+                          "(D-1176)")

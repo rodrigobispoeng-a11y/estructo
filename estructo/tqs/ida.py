@@ -870,6 +870,9 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
             "trabalho": pilar.trabalho, "lances": lances,
             # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
             **({"ficticio": True} if getattr(pilar, "ficticio", False) else {}),
+            # PB.7b (D-1176): «Simula cortina» e em contato com o solo (`ColumnDetailing.isCurtain`, exposição)
+            **({"cortina": True} if getattr(pilar, "simula_cortina", False) else {}),
+            **({"solo": True} if getattr(pilar, "ambiente", "") == "Solo" else {}),
             **({"detalhar": False} if not pilar.detalhar else {}),
             **({"inclinado": {"topo_dx": _cm(pilar.topo_dx), "topo_dy": _cm(pilar.topo_dy),
                               "base": _xy(base) if base else None}} if inclinado else {})}
@@ -925,6 +928,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
+        from estructo.tqs import ida_muros
+        ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
     for p in pilares:
@@ -942,6 +948,26 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
             **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
 
 
+def _vigas_das_contencoes(pav) -> list:
+    """Vigas provisórias (só para dividir as lajes na cópia) no eixo da viga-cortina dos muros e da viga de coroamento
+    das cortinas, como a ida as manda ao TQS (`ida_muros`)."""
+    from estructo.modelo import cortinas as mc
+    from estructo.modelo.elementos import Viga
+    from estructo.tqs import ida_muros
+    saida = []
+    for m in getattr(pav, "muros", ()) or ():
+        if len(m.pontos) >= 2:
+            try:
+                saida.append(Viga(m.nome, b=ida_muros.espessura_media(m), pontos=list(ida_muros.eixo_do_fuste(m))))
+            except (ValueError, TypeError):
+                continue
+    for c in getattr(pav, "cortinas", ()) or ():
+        pts = mc.pontos_da_viga(c)
+        if len(pts) >= 2:
+            saida.append(Viga(c.nome, b=float(c.largura_viga), pontos=[tuple(map(float, q)) for q in pts]))
+    return saida
+
+
 def _com_lajes_divididas(edificio, avisos: list[str]):
     """Cópia do edifício com as lajes cruzadas por viga já divididas (D-510); sem laje cruzada, o próprio edifício."""
     import copy
@@ -956,8 +982,12 @@ def _com_lajes_divididas(edificio, avisos: list[str]):
         # PB.6 (D-1174): a viga de um nível auxiliar (PAX) está abaixo da planta e não divide as lajes dela
         do_pax = [v for v in teste.vigas if v.nivel_auxiliar]
         teste.vigas = [v for v in teste.vigas if not v.nivel_auxiliar]
-        dividiu = dividir_pelas_vigas(edificio, teste, [v.id for v in teste.vigas])
-        teste.vigas += do_pax
+        reais = [v.id for v in teste.vigas]
+        # PB.7b (rodada EST-PB7B): a viga-cortina do muro e a de coroamento da cortina vão ao TQS como vigas e fecham os
+        # painéis das lajes como elas (a L4 do Piso 2 cruzada pela V9, que termina na CE1, saiu dividida no TQS)
+        teste.vigas += _vigas_das_contencoes(pav)
+        dividiu = dividir_pelas_vigas(edificio, teste, reais)
+        teste.vigas = [v for v in teste.vigas if v.id in reais] + do_pax
         if not dividiu:
             continue
         if copia is None:

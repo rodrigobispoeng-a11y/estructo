@@ -246,7 +246,9 @@ class BarraTopo(QWidget):
         self.processar = QToolButton()
         self.processar.setObjectName("topo_processar")
         self.processar.setText("Processar")
-        self.processar.setIcon(icone_claro("resultados"))
+        self.processar.setIcon(icone_claro("processar_global_topo"))   # selo branco no botão petróleo
+        self.processar.setIconSize(QSize(18, 18))
+        self.processar.setCursor(Qt.CursorShape.PointingHandCursor)
         self.processar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.processar.setAutoRaise(True)
         linha.addWidget(self.processar)

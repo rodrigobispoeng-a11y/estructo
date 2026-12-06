@@ -2816,7 +2816,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     diagrama do pórtico, caso EMPU = grelha 5), linha afastada meia largura + 15 cm para o lado do aterro (no eixo o
     FXEXTME para), viga de coroamento da cortina, «CORTINA»/«EMCONTSOL»/«EMPUXO» do LDF lidos, volta pareada com o
     muro/cortina. Rodadas EST-PB7A–F: EST-PB7F CONFERE; empuxo de 58,65 tf empurra do aterro para dentro (+x)
-  - [ ] PB.7b Reações das lajes da cortina de estacas como carga horizontal no TQS; pilar «simula cortina»
+  - [x] PB.7b Reações das lajes da cortina de estacas como carga horizontal no TQS; pilar «simula cortina» (06/12/2026,
+    D-1176, PR #1034): reações por planta repartidas pelos pilares como corpo rígido, concentradas só FX/FY no caso
+    EMPU (FOR0001 caso 5 FY −224,55 tf = soma do LDF); pilar «CORTINA» nos dois sentidos (exposição do pilar não existe
+    na API); viga da contenção nos cruzamentos e na divisão das lajes; LDF lê FX/FY/MX/MY das concentradas
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
@@ -3197,12 +3200,14 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
       laje e ancorada na viga (dobra ≥ 15 cm e ≥ ℓb,nec − trecho horizontal na viga); critérios
       `lajes_desnivel_negativo_*` (D-1166)
     - [x] FR.4c2 viga: estribo da viga de desnível somando o As da laje a um ramo (As(bw) + Asw,ramo + AsT) (#1016)
-- [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
+- [x] FR.5 Regras de detalhamento de lajes (9503, D-1062)
   - [x] FR.5a conferência: FR-LAJ-12 a 17 e 09 (positivo 16–20, complementar, faixas ≥ 200 cm, negativo mínimo só
     aviso, ø8 sobre pilar, ø6,3 em garagem, casa de máquinas com malha dupla), critérios `lajes_conferencia_*` (D-1168)
   - [x] FR.5b opções no dimensionamento: ø6,3 no positivo da garagem e ø8 sobre pilar ligados, positivo 16–20
     desligado (D-1169)
-  - [ ] FR.5c casa de máquinas com malha dupla e momento volvente junto a cortina ou pilar rígido (ℓx/3)
+  - [x] FR.5c casa de máquinas com malha dupla (positivo e malha de cima ø12,5 c/10, o negativo de borda que ela atende
+    sai; `lajes_casa_maquinas_malha_dupla`) e momento volvente junto a cortina, muro ou pilar-parede (canto com o As do
+    maior positivo em ℓx/3; `lajes_volvente_cortina*`, `lajes/volvente.py`), as duas opções desligadas por padrão (D-1240)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
 - [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)

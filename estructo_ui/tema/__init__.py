@@ -190,6 +190,14 @@ QWidget#barraTitulo QToolButton#botaoVersao[novidade="true"] {{ color: {c.marinh
 QWidget#barraTitulo QToolButton {{ color: {c.marinho_texto}; }}
 QWidget#barraTitulo QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
 QWidget#barraTitulo QToolButton::menu-indicator {{ image: none; }}
+/* AB.7 (06/12/2026, pedido do Eng. Rodrigo: «atenção especial no botão de processamento global»): o Processar da
+   barra superior é o botão principal do programa, cheio em petróleo como o botão padrão das janelas */
+QWidget#barraTitulo QToolButton#topo_processar {{ background: {c.petroleo}; color: #FFFFFF; font-weight: 600;
+    border: 1px solid {c.petroleo}; border-radius: {e.raio_px}px; padding: 3px 14px 3px 8px; margin: 2px 4px; }}
+QWidget#barraTitulo QToolButton#topo_processar:hover {{ background: {c.petroleo_aba}; border-color: {c.petroleo_aba}; }}
+QWidget#barraTitulo QToolButton#topo_processar:pressed {{ background: {c.petroleo_escuro}; }}
+QWidget#barraTitulo QToolButton#topo_processar:disabled {{ background: {c.marinho_realce}; color: {c.ambiente_texto};
+    border-color: {c.marinho_borda}; }}
 QListView#listaBusca {{ border: 1px solid {c.borda_forte}; }}
 QFrame#barraFlutuante3d {{ background: {c.fundo_painel}; border: 1px solid {c.borda_forte}; border-radius: 8px; }}
 QFrame#separadorFlutuante3d {{ color: {c.borda}; }}

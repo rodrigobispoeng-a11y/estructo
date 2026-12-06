@@ -282,7 +282,7 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     from estructo.lajes import elevacao_rpu as el
     from estructo.lajes import esforcos_rpu as er
     assert editor.botoes["modo_elevacao"].isEnabled() and editor.botoes["detalhar_rpu"].isEnabled()
-    assert not editor.botoes["elev_armaduras"].isEnabled()
+    assert not editor.botoes["parabola"].isEnabled()
     r = _rpu_no_meio(editor)
     editor.area.selecionada = r
     assert editor.modo_elevacao()
@@ -420,4 +420,58 @@ def test_modo_perdas_da_elevacao(editor, qtbot):
         assert pr.p_inf == pytest.approx(pr.p_t0)
         assert any("perdas imediatas" in t_ for t_ in textos)
     assert any(l.startswith("C. atrito  = 0,08") for l in v.linhas_do_painel())
+    v.grab()
+
+
+def test_modo_armaduras_da_elevacao(editor, qtbot):
+    """LP.3b2: Elevação › Visualizar › Armaduras mostra a passiva por metro nas fibras pela envoltória das combinações
+    de ELU (momentos de projeto), a de `elevacao_rpu.armaduras_da_rpu` com os critérios da Central (cobrimentos e fyk
+    da passiva), e o painel como o do EAGLPRO (γ do hiperestático, «c Pass.», feixes, Pinf)."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_armaduras"].isEnabled() and editor.modo_diagrama("armaduras")
+    v = editor.elevacao
+    assert v.modo == "armaduras" and editor.botoes["elev_armaduras"].isChecked()
+    assert not editor.combinacao.isEnabled()                    # usa a envoltória de ELU, não a combinação da lista
+    assert set(v.quadros()) == {"sup", "perfil", "inf", "valores", "painel"}
+    elu = [k for k, f in enumerate(v.finalidades) if f == "ELU"]
+    assert elu
+    mx, mn = v.envoltoria_de_projeto("ELU")
+    m0 = el.momentos_de_projeto(v.env.por_metro(elu[0]), [x[elu[0]] for x in v.env.pico_max],
+                                [x[elu[0]] for x in v.env.pico_min])
+    assert all(a >= b - 1e-9 for a, b in zip(mx, m0)) and all(a <= b + 1e-9 for a, b in zip(mn, m0))
+    c = editor.criterios_protensao()
+    assert (c["c_passiva_sup"], c["c_passiva_inf"], c["fyk_passiva"]) == (3.5, 3.5, 500.0)
+    arm = v.armaduras()
+    ref = el.armaduras_da_rpu(v.ev, r, mx, mn, v.fck)
+    assert arm.as_inf == pytest.approx(ref.as_inf) and arm.as_min_sup == pytest.approx(ref.as_min_sup)
+    assert v.armaduras() is arm                                  # guardado entre os desenhos
+    linhas = v.linhas_do_painel()
+    assert any(l.startswith("c Pass. Sup.= 3,5 cm") for l in linhas)
+    assert any(l.startswith("GamaH (des.)= 1,2") for l in linhas)
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    assert any(t_.startswith("Modo de visualização: Armaduras (envoltória ELU") for t_ in textos)
+    v.grab()
+
+
+def test_modo_fissuracao_da_elevacao(editor, qtbot):
+    """LP.3b2: Elevação › Visualizar › Fissuração mostra wk (mm) nas fibras pela envoltória frequente com a passiva do
+    ELU (`elevacao_rpu.fissuracao_da_rpu`), limite wk = 0,20 mm e ηb = 1,5 dos critérios; aviso se passar do limite."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_fissuracao"].isEnabled() and editor.modo_diagrama("fissuracao")
+    v = editor.elevacao
+    assert v.modo == "fissuracao" and editor.botoes["elev_fissuracao"].isChecked()
+    f = v.fissuracao()
+    assert f is not None and f.lim == pytest.approx(0.20)
+    mx, mn = v.envoltoria_de_projeto("frequente")
+    lim_t = el.limites_de_tensao("frequente", v.fck)[1]
+    a = el.fissuracao_da_rpu(v.ev, mx, v.armaduras(), v.fck, lim_t)
+    assert f.wk_inf == pytest.approx([max(x, y) for x, y in zip(a.wk_inf, el.fissuracao_da_rpu(
+        v.ev, mn, v.armaduras(), v.fck, lim_t).wk_inf)])
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    assert any("abertura de fissuras acima" in t_ for t_ in textos) == (max(f.wk_sup + f.wk_inf) > 0.20 + 1e-9)
+    assert any(l.startswith("wk lim     = 0,20 mm") for l in v.linhas_do_painel())
     v.grab()

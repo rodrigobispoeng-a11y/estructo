@@ -1631,6 +1631,8 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     diagonais; D-1141)
   - [x] L.7c5 Armadura de canto nos cantos externos das lajes apoiadas (CT-25a): malha de cima as,x/2 até lx/5 das
     faces, completando o negativo de borda (Pinheiro 11.10; D-1140)
+  - [x] L.7c6 Furo na maciça: bitola da camada fora do pico junto do furo, com o excesso no reforço (D-1142); chamadas
+    encostadas nos cantos do CT-25d (passada final contra texto sobre texto)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)
@@ -2737,7 +2739,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     ida pela API do TQS V26 (geometria por trecho, carga linear sobre o eixo, CreateBeamOpening, CreateSlabOpening,
     columnSloped com uma seção por planta; rampa horizontal com aviso, a API não cria viga inclinada); volta de
     trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodada no TQS pendente
-  - [ ] PB.5b Volta do furo em viga e do pilar inclinado (formato no LDF pela rodada EST-PB5/EST-PB5-INC; D-1172)
+  - [ ] PB.5b Volta do furo em viga (lido do modelo pela API, D-1173), carga em trecho cortada no pilar, inserção
+    pelo centro em cada seção do pilar inclinado. Código feito; falta a rodada EST-PB5/EST-PB5-INC confirmar.
+  - [ ] PB.5c Volta do pilar inclinado (LDF «BASE … INCLINADO») depois da rodada da PB.5b
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço

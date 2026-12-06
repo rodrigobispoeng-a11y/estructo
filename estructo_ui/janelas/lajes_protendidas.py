@@ -613,8 +613,8 @@ ABAS = (
                 ("Detalhamento", (("detalhar_todas", "Detalhar todas", "LP.3"),)),
                 ("Hiperestático", (("hiperestatico", "Calcular hiperestático", "LP.4"),)))),
     ("Elevação", (("Visualizar", (("elev_planta", "Planta", ""), ("elev_esforcos", "Esforços", ""),
-                                   ("elev_tensoes", "Tensões", ""), ("elev_armaduras", "Armaduras", "LP.3b"),
-                                   ("elev_fissuracao", "Fissuração", "LP.3b"), ("elev_perdas", "Perdas", ""))),
+                                   ("elev_tensoes", "Tensões", ""), ("elev_armaduras", "Armaduras", ""),
+                                   ("elev_fissuracao", "Fissuração", ""), ("elev_perdas", "Perdas", ""))),
                   ("Combinação", (("combinacao", "", ""),)),
                   ("Editar", (("detalhar_rpu", "Detalhar outra RPU", ""), ("dados_secao", "Dados da seção", ""))),
                   ("Perfil do cabo", (("recalcular_perfil", "Recalcular perfil", ""),
@@ -649,6 +649,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "modo_elevacao": self.modo_elevacao, "elev_esforcos": lambda: self.modo_diagrama("esforcos"),
                  "elev_tensoes": lambda: self.modo_diagrama("tensoes"),
                  "elev_perdas": lambda: self.modo_diagrama("perdas"),
+                 "elev_armaduras": lambda: self.modo_diagrama("armaduras"),
+                 "elev_fissuracao": lambda: self.modo_diagrama("fissuracao"),
                  "detalhar_rpu": self.detalhar_outra_rpu, "recalcular_perfil": self.recalcular_perfil,
                  "dados_secao": self.dados_secao,
                  "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
@@ -850,9 +852,13 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         for chave, ligado in (("modo_planta", not elev), ("elev_planta", not elev), ("modo_elevacao", elev),
                               ("elev_esforcos", elev and modo == "esforcos"),
                               ("elev_tensoes", elev and modo == "tensoes"),
-                              ("elev_perdas", elev and modo == "perdas")):
+                              ("elev_perdas", elev and modo == "perdas"),
+                              ("elev_armaduras", elev and modo == "armaduras"),
+                              ("elev_fissuracao", elev and modo == "fissuracao")):
             self.botoes[chave].setCheckable(True)
             self.botoes[chave].setChecked(ligado)
+        # Armaduras e Fissuração usam as envoltórias (ELU e frequente), como a CTNM e a CFREQ do EAGLPRO
+        self.combinacao.setEnabled(not (elev and modo in ("armaduras", "fissuracao")))
 
     def modo_elevacao(self) -> bool:
         """Elevação da RPU escolhida na planta (ou da última detalhada, ou da primeira da direção ativa)."""
@@ -883,7 +889,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         crit = getattr(self.projeto, "criterios", ()) or ()
         chaves = ("compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "mu", "k", "acomodacao", "ep",
                   "inflexao", "momento_positivo", "momento_negativo", "espacamento_max_h", "espacamento_min",
-                  "wk_lim", "eta_b")
+                  "wk_lim", "eta_b", "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva",
+                  "gama_hiper_favoravel", "gama_hiper_desfavoravel")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -955,6 +962,20 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             if self.elevacao.excedidos():
                 self.mensagens.addItem(f"*** Aviso: limite(s) de tensões excedido(s) na combinação "
                                        f"{self.elevacao.rotulo_combinacao()}.")
+        if self.elevacao.modo == "armaduras":
+            self.mensagens.addItem(f"Modo de visualização: Armaduras (envoltória {self.elevacao.rotulo_envoltoria('ELU')})…")
+            arm = self.elevacao.armaduras()
+            if arm is not None and not all(arm.ducteis):
+                self.mensagens.addItem("*** Aviso: x/d acima do limite de ductilidade (14.6.4.3) em alguma seção.")
+            if arm is not None and any(v == float("inf") for v in arm.as_sup + arm.as_inf):
+                self.mensagens.addItem("*** Aviso: seção que não equilibra o momento de cálculo só com passiva "
+                                       "tracionada: aumente a altura ou a protensão.")
+        if self.elevacao.modo == "fissuracao":
+            self.mensagens.addItem(f"Modo de visualização: Fissuração (envoltória "
+                                   f"{self.elevacao.rotulo_envoltoria('frequente')})…")
+            f = self.elevacao.fissuracao()
+            if f is not None and max(f.wk_sup + f.wk_inf) > f.lim + 1e-9:
+                self.mensagens.addItem(f"*** Aviso: abertura de fissuras acima de {f.lim:.2f} mm.".replace(".", ",", 1))
 
     def modo_diagrama(self, modo: str) -> bool:
         """Visualizar › Esforços ou Tensões do modo Elevação (LP.3b): abre a elevação se preciso e troca o diagrama."""

@@ -46,12 +46,98 @@ def dados_da_viga(desenho: DesenhoTQS, arquivo: str = "") -> dict:
             "fechado": f.estribo_fechado,
             "faixas": [[a.x1, a.x2, a.espacamento] for a in f.faixas],
             "x": f.linhas[0].x if f.linhas else None,
+            "y": f.linhas[0].y if f.linhas else None,
             # pele: «2x» (uma por face) e desenhada no meio da altura; a 2ª camada (V204 N1 2 ø20) também fica longe da face
             "pele": f.tipo == "reto" and f.multiplicador >= 2 and _na_alma(f, faixas_da_elevacao),
         })
     # as linhas verticais do desenho (faces dos apoios na elevação, x em cm): acertam o x = 0 do TQS com a viga do Estructo
     faces = sorted({round(l.x1, 1) for l in desenho.linhas if abs(l.x1 - l.x2) < 1e-6 and abs(l.y1 - l.y2) > 1e-6})
-    return {"origem": ORIGEM, "arquivo": arquivo, "ferros": lista, "avisos": list(desenho.avisos), "faces": faces}
+    furos = _furos_da_elevacao(desenho, faixas_da_elevacao)
+    if furos:
+        _ferros_dos_furos(desenho, lista, furos)
+    return {"origem": ORIGEM, "arquivo": arquivo, "ferros": lista, "avisos": list(desenho.avisos), "faces": faces,
+            **({"furos": furos} if furos else {})}
+
+
+FURO_MIN_CM = 3.0          # X menor que isso não é furo (setas, marcas)
+DETALHE_FURO = re.compile(r"Det\.\s*(F\d+)$", re.IGNORECASE)
+VER_DETALHE = re.compile(r"Ver\s+Det\.\s*(F\d+)$", re.IGNORECASE)
+
+
+def _furos_da_elevacao(desenho: DesenhoTQS, faixas: list) -> list[dict]:
+    """T.10e2: os furos da viga no desenho do TQS (V122 da Yara, «Ver Det. F1»). Na elevação o TQS marca o furo com um
+    X (duas diagonais da mesma caixa); com as quatro linhas da caixa em volta, o furo é retangular (a caixa); sem elas,
+    circular, o X inscrito a 45° (diâmetro = lado × √2; V122: X de 14,2 cm → ø20, a «20» da cota do detalhe). O nome é o
+    do «Ver Det. Fk» mais perto. Medidas em cm do desenho: centro (x, y), largura e altura, e do topo da viga ao topo
+    do furo (a face de cima da viga é a linha horizontal longa logo acima do furo)."""
+    ver = [(t, VER_DETALHE.match(t.texto.strip())) for t in desenho.textos]
+    ver = [(t, m.group(1).upper()) for t, m in ver if m]
+    if not ver:
+        return []
+    diag = [l for l in desenho.linhas if abs(l.x2 - l.x1) > FURO_MIN_CM and abs(l.y2 - l.y1) > FURO_MIN_CM]
+    furos, vistos = [], set()
+    for i, a in enumerate(diag):
+        for b in diag[i + 1:]:
+            caixa_a = (min(a.x1, a.x2), max(a.x1, a.x2), min(a.y1, a.y2), max(a.y1, a.y2))
+            caixa_b = (min(b.x1, b.x2), max(b.x1, b.x2), min(b.y1, b.y2), max(b.y1, b.y2))
+            if any(abs(u - v) > 0.2 for u, v in zip(caixa_a, caixa_b)):
+                continue
+            if ((a.x2 - a.x1) * (a.y2 - a.y1) > 0) == ((b.x2 - b.x1) * (b.y2 - b.y1) > 0):
+                continue                                  # paralelas: não é um X
+            x0, x1, y0, y1 = caixa_a
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            t, nome = min(ver, key=lambda v: math.hypot(v[0].x - cx, v[0].y - cy))
+            if nome in vistos:
+                continue
+            lados = sum(1 for l in desenho.linhas
+                        if (abs(l.y1 - l.y2) < 1e-6 and abs(abs(l.x2 - l.x1) - (x1 - x0)) < 0.2
+                            and min(abs(l.y1 - y0), abs(l.y1 - y1)) < 0.2)
+                        or (abs(l.x1 - l.x2) < 1e-6 and abs(abs(l.y2 - l.y1) - (y1 - y0)) < 0.2
+                            and min(abs(l.x1 - x0), abs(l.x1 - x1)) < 0.2))
+            circular = lados < 4
+            lx, ly = (x1 - x0) * math.sqrt(2), (y1 - y0) * math.sqrt(2)
+            largura, altura = ((round(lx, 1), round(lx, 1)) if circular else (round(x1 - x0, 1), round(y1 - y0, 1)))
+            topo = min((y for y in faixas if y >= cy + altura / 2 - 0.2), default=None)
+            if topo is None:
+                continue
+            vistos.add(nome)
+            furos.append({"nome": nome, "x": round(cx, 2), "largura": largura, "altura": altura,
+                          "topo": round(topo - (cy + altura / 2), 1), "circular": circular})
+    return sorted(furos, key=lambda f: f["x"])
+
+
+def _ferros_dos_furos(desenho: DesenhoTQS, lista: list, furos: list) -> None:
+    """Os ferros desenhados no «Det. Fk» (fora da elevação, à direita: V122 N6 e N7 ø8 C=84, N8 e N9 estribos sem faixa)
+    ficam marcados com o furo (`"furo": "Fk"`) e a faixa de suspensão dos dois lados (a cota «15 20 15» do detalhe)."""
+    dets = [(t, DETALHE_FURO.match(t.texto.strip())) for t in desenho.textos]
+    dets = [(t, m.group(1).upper()) for t, m in dets if m and not VER_DETALHE.match(t.texto.strip())]
+    nomes = {f["nome"] for f in furos}
+    dets = [(t, n) for t, n in dets if n in nomes]
+    if not dets:
+        return
+    x_det = min(t.x for t, _n in dets)
+    x_elev = max((l.x1 for l in desenho.linhas if abs(l.x1 - l.x2) < 1e-6 and abs(l.y1 - l.y2) > 1e-6
+                  and l.x1 < x_det), default=x_det)
+    for f in lista:
+        x = f.get("x")
+        if x is None or x <= x_elev or (f["tipo"] == "estribo" and f["faixas"]):
+            continue
+        if f["tipo"] not in ("reto", "estribo"):
+            continue
+        t, nome = min(dets, key=lambda d: abs(d[0].x - x))
+        f["furo"] = nome
+    numeros = [(t, float(t.texto.replace(",", "."))) for t in desenho.textos
+               if re.fullmatch(r"\d+(?:[.,]\d+)?", t.texto.strip()) and t.x > x_elev]
+    for furo in furos:
+        a = furo["largura"]
+        for t, v in numeros:
+            if abs(v - round(a)) > 0.51:
+                continue
+            lados = [w for u, w in numeros if u is not t and abs(u.y - t.y) < 0.5]
+            iguais = [w for w in lados if lados.count(w) == 2]
+            if iguais:
+                furo["faixa"] = iguais[0]
+                break
 
 
 CONTORNO_MIN_CM = 40.0    # linha horizontal do desenho com mais que isso: face de cima ou de baixo da viga na elevação
@@ -193,6 +279,8 @@ def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: flo
     for f in dados.get("ferros", []):
         n, tipo, phi = int(f["n"]), f["tipo"], float(f["phi"])
         x = f.get("x")
+        if f.get("furo"):
+            continue                                   # peça do «Det. Fk»: vai no furo (T.10e2)
         if tipo == "reto":
             if x is None:
                 avisos.append(f"N{n}: sem linha de ferro no desenho do TQS; não importado")
@@ -263,7 +351,8 @@ def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: flo
             avisos.append(f"os estribos do TQS começam a {dif:.1f} cm da face do primeiro apoio do Estructo; "
                           "confira a posição das barras (origem no eixo do primeiro apoio)")
     aco_est = aco_est or "60A"
-    pecas = {id(p): p for p in (*barras, *estribos, *grampos)}
+    furos = _furos_importados(entrada, dados, cobrimento_cm, marcas, avisos)
+    pecas = {id(p): p for p in (*barras, *estribos, *grampos, *(q for fa in furos for q in fa.pecas))}
     acos = {}
     for k, n in marcas.items():               # o aço de cada posição que não é o da armação (T.5N2d)
         p = pecas[k]
@@ -271,5 +360,85 @@ def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: flo
         if proprio != (aco_est if isinstance(p, am.EstriboViga) else aco):
             acos[n] = proprio
     arm = am.ArmacaoViga(entrada.nome, barras, estribos, [], [], avisos, aco, aco_est,
-                         marcas=marcas, grampos_ancoragem=grampos, origem=ORIGEM, acos=acos)
+                         marcas=marcas, grampos_ancoragem=grampos, origem=ORIGEM, acos=acos, furos=furos)
     return arm
+
+
+def _furos_importados(entrada, dados: dict, cobrimento_cm: float, marcas: dict, avisos: list) -> list:
+    """T.10e2: o reforço de cada furo com as peças do «Det. Fk» do TQS (`am.FuroArmado`, o formato do exemplo V5 do
+    escritório), no furo da viga do Estructo de mesmo nome (`entrada.furos`, criado na importação):
+    - barras retas: a mais alta no detalhe vai acima do furo («sup»), a mais baixa abaixo («inf»), C = o reto do TQS;
+    - estribos: com a altura da viga, de suspensão; os outros, do banzo de altura mais perto (acima: do topo da viga ao
+      furo; abaixo: do furo ao fundo); C pelo Estructo (pontas a 135°, D-524), como os outros estribos importados.
+    A faixa de suspensão é a cota do detalhe («15 20 15»); sem ela, a do reforço construtivo (D-416)."""
+    por_furo: dict[str, list] = {}
+    for f in dados.get("ferros", []):
+        if f.get("furo"):
+            por_furo.setdefault(f["furo"], []).append(f)
+    if not por_furo:
+        return []
+    saida = []
+    tqs = {f["nome"]: f for f in dados.get("furos", [])}
+    for furo in entrada.furos:
+        ferros = por_furo.pop(furo.nome, None)
+        if not ferros:
+            continue
+        a, hf, topo = furo.largura * am.CM, furo.altura * am.CM, furo.topo * am.CM
+        bw, h = (x * am.CM for x in entrada.secao(furo.s))
+        hs, hi = topo, h - topo - hf
+        faixa = float(tqs.get(furo.nome, {}).get("faixa") or max(min(hs, hi), 10.0))
+        retos = sorted((f for f in ferros if f["tipo"] == "reto"), key=lambda f: -(f.get("y") or 0.0))
+        pecas = []
+        for k, f in enumerate(retos):
+            papel = "sup" if k < len(retos) / 2 else "inf"
+            p = am.PecaFuro(furo.nome, papel, "barra", int(f["qtd"]) * max(1, int(f["mult"])), float(f["phi"]),
+                            reto=float(f["reto"]), ancoragem=max(0.0, (float(f["reto"]) - a) / 2.0))
+            pecas.append(p)
+            marcas[id(p)] = int(f["n"])
+        for f in (f for f in ferros if f["tipo"] == "estribo"):
+            c = f.get("cobrimento") or cobrimento_cm
+            phi = float(f["phi"])
+            if f["h"] >= h - 1.0:
+                papel = "suspensao"
+            else:
+                papel = min((("sup", hs), ("inf", hi)), key=lambda t: abs(t[1] - f["h"]))[0]
+            p = am.PecaFuro(furo.nome, papel, "estribo", int(f["qtd"]) * max(1, int(f["mult"])), phi,
+                            b=f["b"] - 2 * c, h=f["h"] - 2 * c, gancho=am.gancho_estribo(phi))
+            pecas.append(p)
+            marcas[id(p)] = int(f["n"])
+        saida.append(am.FuroArmado(furo.nome, furo.s, a, hf, topo, furo.circular, hs, hi, faixa, tuple(pecas)))
+        avisos.append(f"{furo.nome}: reforço do furo com as posições do detalhe do TQS "
+                      f"({', '.join('N' + str(int(f['n'])) for f in ferros)}; T.10e2)")
+    for nome, ferros in por_furo.items():
+        avisos.append(f"{nome}: furo do detalhe do TQS sem o furo na viga do Estructo; "
+                      f"{', '.join('N' + str(int(f['n'])) for f in ferros)} não importados (T.10e2)")
+    return saida
+
+
+def criar_furos(edificio, pavimento, viga) -> list[str]:
+    """T.10e2: os furos do desenho do TQS (`armadura_tqs["furos"]`) viram furos da viga no modelo (`FuroViga`, na
+    planta), na posição do desenho levada ao eixo da viga pela mesma origem das barras (`origem_do_desenho`), com o topo
+    do furo a partir do topo da viga. Furo de mesmo nome já na viga não é duplicado."""
+    from estructo.modelo import elementos as el
+    from estructo.vigas import entrada as en
+    dados = getattr(viga, "armadura_tqs", None) or {}
+    if not dados.get("furos"):
+        return []
+    try:
+        ent = en.entrada_da_viga(edificio, pavimento.id, viga.id)
+    except Exception as erro:                    # noqa: BLE001 — a viga sem entrada fica sem o furo, com aviso
+        return [f"{pavimento.nome} {viga.nome}: furos do TQS não criados ({erro})"]
+    ref = origem_do_desenho(ent, dados.get("faces") or ())
+    existentes = {f.nome for f in getattr(pavimento, "furos_viga", []) if f.viga_id == viga.id}
+    avisos = []
+    for f in dados["furos"]:
+        if f["nome"] in existentes:
+            continue
+        furo = el.FuroViga(nome=f["nome"], viga_id=viga.id, posicao=round(ref + f["x"] / am.CM, 4),
+                           formato="Circular" if f["circular"] else el.FORMATOS_FURO[0],
+                           largura=f["largura"] / am.CM, altura=f["altura"] / am.CM, referencia="Topo",
+                           distancia=f["topo"] / am.CM)
+        pavimento.furos_viga.append(furo)
+        avisos.append(f"{pavimento.nome} {viga.nome}: furo {furo.titulo()} do desenho do TQS (T.10e2)")
+    return avisos
+

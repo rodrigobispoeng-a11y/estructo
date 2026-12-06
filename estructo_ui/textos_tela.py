@@ -43,3 +43,43 @@ def sem_codigos(texto: str) -> str:
 
 def lista_sem_codigos(textos) -> list[str]:
     return [sem_codigos(t) for t in textos]
+
+
+def rotulo_na_unidade(rotulo: str, grandeza: str | None) -> str:
+    """AB.5 (06/12/2026): o rótulo do catálogo cita a unidade interna («em kN/m», «kN·m/rad»), mas o campo mostra a de
+    apresentação (tf/m, tf·m): troca a unidade interna pela da tela, inclusive como prefixo («kN·m/rad» → «tf·m/rad»)."""
+    if not grandeza:
+        return rotulo
+    from estructo import unidades as un
+    try:
+        interna = un.grandeza(grandeza).interna
+        tela = un.unidade_de_apresentacao(grandeza)
+    except (KeyError, ValueError):
+        return rotulo
+    if not interna or interna == tela:
+        return rotulo
+    return re.sub(rf"(?<![\w·/]){re.escape(interna)}(?![\w²³·]|/(?!rad))", tela, rotulo)
+
+
+_UNIDADES_INTERNAS = (("kN·m", "momento"), ("kN/m²", "pressao"), ("kN/m³", "peso_especifico"),
+                      ("kN/m", "forca_por_comprimento"), ("kPa", "pressao"), ("kN", "forca"))
+_VALOR_COM_UNIDADE = re.compile(r"(?<![\w,.])(-?\d+(?:\.\d{3})*(?:,\d+)?)\s?(" +
+                                "|".join(re.escape(u) for u, _g in _UNIDADES_INTERNAS) + r")(?![\w²³·/])")
+
+
+def nas_unidades_da_tela(texto: str) -> str:
+    """AB.5: aviso do núcleo de cálculo escrito em kN («Md = 400,00 kN·m maior que MRd») mostrado na unidade da tela
+    (tf·m), com as mesmas casas. Só converte número seguido de unidade interna de força, momento ou pressão."""
+    from estructo import unidades as un
+    grandezas = dict(_UNIDADES_INTERNAS)
+
+    def trocar(m: re.Match) -> str:
+        numero, unidade = m.group(1), m.group(2)
+        g = grandezas[unidade]
+        tela = un.unidade_de_apresentacao(g)
+        if tela == unidade:
+            return m.group(0)
+        casas = max(len(numero.split(",")[1]) if "," in numero else 0, un.casas_de_apresentacao(g, 2))
+        valor = un.de_interna(un.ler_numero(numero), g, tela)
+        return f"{un.formatar_numero(valor, casas)} {tela}"
+    return _VALOR_COM_UNIDADE.sub(trocar, texto)

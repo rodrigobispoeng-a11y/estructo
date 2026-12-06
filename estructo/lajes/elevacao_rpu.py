@@ -30,6 +30,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.normas import materiais_6118 as mt
 from estructo.protensao import vpro
 
 # critérios desta fatia (hipóteses D-1153; vão para a Central de critérios com os demais da protensão de lajes)
@@ -224,7 +225,7 @@ class ElevacaoRpu:
 # --- limites de tensão (modo Tensões) --------------------------------------------------------------
 def fctk_inf(fck: float) -> float:
     """fctk,inf = 0,7·fct,m, fct,m = 0,3·fck^(2/3) para fck ≤ 50 MPa (NBR 6118:2023, 8.2.5), MPa."""
-    return 0.7 * 0.3 * fck ** (2.0 / 3.0)
+    return 0.7 * mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO)
 
 
 def limites_de_tensao(finalidade: str, fck: float, compressao_qp: float = 0.6, tracao_qp: float = 0.0,

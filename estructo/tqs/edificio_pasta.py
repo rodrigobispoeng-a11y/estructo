@@ -311,15 +311,20 @@ def armaduras_dos_blocos(ed: EdificioPasta, edificio) -> list[str]:
     blocos = [b for p in edificio.pavimentos for b in getattr(p, "blocos", [])]
     if not mapa or not blocos:
         return []
+    from estructo.tqs.tabela_ferros import representantes
+    igual = representantes(pasta)
     avisos: list[str] = []
     lidos = 0
     for b in blocos:
-        arq = mapa.get(b.nome)
+        rep = igual.get(b.nome)
+        arq = mapa.get(rep) or mapa.get(b.nome)
         if arq is None:
             continue
         try:
             b.armadura_tqs = ler_bloco(arq)
             lidos += 1
+            if rep and rep in mapa:
+                avisos.append(f"{b.nome}: igual ao {rep} na prancha do TQS; armadura do desenho do {rep} (D-1019)")
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"armadura de {b.nome} não lida do {arq.name} ({erro})")
     avisos.append(f"armadura de {lidos} bloco(s) lida dos desenhos do TQS")
@@ -337,14 +342,19 @@ def armaduras_das_sapatas(ed: EdificioPasta, edificio) -> list[str]:
     if not mapa or not sapatas:
         return []
     avisos: list[str] = []
+    from estructo.tqs.tabela_ferros import representantes
+    igual = representantes(pasta)
     lidas = 0
     for s in sapatas:
-        arq = mapa.get(s.nome)
+        rep = igual.get(s.nome)
+        arq = mapa.get(rep) or mapa.get(s.nome)
         if arq is None:
             continue
         try:
             s.armadura_tqs = ler_sapata(arq)
             lidas += 1
+            if rep and rep in mapa:
+                avisos.append(f"{s.nome}: igual à {rep} na prancha do TQS; armadura do desenho da {rep} (D-1019)")
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"armadura de {s.nome} não lida do {arq.name} ({erro})")
     sem = sorted(s.nome for s in sapatas if s.nome not in mapa)
@@ -365,7 +375,8 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
     resumos = resumos_da_pasta(ed.pasta)              # T.6c: o resumo de aço da prancha do elemento
 
     def linhas(nome):
-        return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in tabelas.get(nome, [])]
+        return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] + ([True] if t.variavel else [])
+                for t in tabelas.get(nome, [])]
     com, sem = 0, []
     elementos = [*edificio.pilares, *(x for pav in edificio.pavimentos
                                       for x in (*pav.vigas, *getattr(pav, "blocos", []), *getattr(pav, "sapatas", [])))]

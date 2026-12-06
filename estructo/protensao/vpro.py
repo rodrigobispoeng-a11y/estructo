@@ -66,7 +66,8 @@ class ErroVPro(ValueError):
 def parametros_vpro(**kw) -> pc.Parametros:
     """Parâmetros do VigaCalc com os padrões do V-PRO."""
     base = dict(ap=0.99, fptk=1900.0, fpyk=1710.0, ep=200_000.0, mu=0.05, k=0.0005, encunhamento=6.0,
-                gama_p_ato=1.1, gama_p_hip_desf=1.2, gama_p_hip_fav=0.9, phi=2.0, eps_cs=-0.00038, dl=5.0)
+                gama_p_ato=1.1, gama_p_hip_desf=1.2, gama_p_hip_fav=0.9, phi=2.0, eps_cs=-0.00038, dl=5.0,
+                relaxacao="RN")
     base.update(kw)
     return pc.Parametros(**base)
 
@@ -414,6 +415,7 @@ class _Tr:
 class _Cg:
     x: np.ndarray
     mpp: np.ndarray
+    mg_dif: np.ndarray | None = None     # toda a carga permanente: σc,p0g das perdas progressivas (V-PRO, VP.7)
 
 
 def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
@@ -475,7 +477,7 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
         eci_j = els.modulo(fckj, par.agregado).eci
         par_c = replace(par, ap=c.area, fptk=c.fptk, fpyk=0.9 * c.fptk, ativa=PROTENSAO[c.protensao], fckj=fckj)
         tr = _Tr(c, x0)
-        cg = _Cg(tr.pontos()[0], np.interp(tr.xc, xs, mpp) * et.pp / 100.0)
+        cg = _Cg(tr.pontos()[0], np.interp(tr.xc, xs, mpp) * et.pp / 100.0, np.interp(tr.xc, xs, mg_els))
         pd = pc.perdas(tr, sp, par_c, c.n, cg, eci_j, mod28.eci)
         perdas_cabos[c.nome] = pd
         dentro = (xs >= c.x0 - 1e-9) & (xs <= c.x1 + 1e-9)
@@ -547,13 +549,18 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
         np_i = float(pinf[i])
         positivo = md_max[i] >= -md_min[i]
         md = md_max[i] if positivo else md_min[i]
+        # cabo no centroide ou do lado comprimido: a protensão só comprime a seção (efeito favorável, γp = 0,9 de
+        # 11.7.1). Hipótese conservadora (D-898): no apoio da V1 dá As,sup 0,90 cm² × 0,795 do V-PRO; com γp = 1,0
+        # daria 0,50 cm², contra a segurança
+        np_inf = np_i if z[i] < sp.yb - 1e-6 else par.gama_p_hip_fav * np_i
+        np_sup = np_i if z[i] > sp.yb + 1e-6 else par.gama_p_hip_fav * np_i
         if md_max[i] > 1e-6:
-            as_i[i] = _as_elu(sp, conc, par, True, z[i], np_i, nd[i], md_max[i])
+            as_i[i] = _as_elu(sp, conc, par, True, z[i], np_inf, nd[i], md_max[i])
         if md_min[i] < -1e-6:
-            as_s[i] = _as_elu(sp, conc, par, False, z[i], np_i, nd[i], -md_min[i])
+            as_s[i] = _as_elu(sp, conc, par, False, z[i], np_sup, nd[i], -md_min[i])
         # as duas tabelas do V-PRO (As,inf e As,sup) têm cada uma o seu xLN e o seu MRd
-        for nome, pos, a_ in (("inf", True, as_i[i]), ("sup", False, as_s[i])):
-            face[nome][0][i], face[nome][1][i] = _mrd(sp, conc, par, pos, z[i], np_i, a_, nd[i])
+        for nome, pos, a_, np_f in (("inf", True, as_i[i], np_inf), ("sup", False, as_s[i], np_sup)):
+            face[nome][0][i], face[nome][1][i] = _mrd(sp, conc, par, pos, z[i], np_f, a_, nd[i])
         xln[i], mrd[i] = face["inf" if positivo else "sup"][0][i], face["inf" if positivo else "sup"][1][i]
         if md < 0:
             mrd[i] = -mrd[i]

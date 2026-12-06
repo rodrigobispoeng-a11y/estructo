@@ -11,6 +11,12 @@ apoios, normal de compressão constante; ELU (sem γf) e ELS de pórticos difere
 - Ato (17.2.4.3.2) no meio: γp·P0 = 1,1·540,24 = 594,26 kN, γp·Mp0 = −101,02, normal do PP 9,62 kN, M do PP 27,15:
   σ = −(594,26 + 9,62)/0,15 ∓ (101,02 − 27,15)/0,0125 → topo +1,884 MPa, base −9,936 MPa (V-PRO: 1884,1 e −9935,9
   kN/m²). Tração triangular: yt = h·σt/(σt − σc) = 7,97 cm; Rtd = 0,5·σt·yt·b = 22,52 kN; As = Rtd/(0,5·fyk) = 0,901 cm².
+- Perda progressiva (9.6.3.4.2): rodadas do Eng. Rodrigo no V-PRO em 06/12/2026 (critérios do EST-VPRO alterados um
+  de cada vez e devolvidos), P∞ no meio: R0 original 415,714 kN; R1 εcs = 0: 439,312; R2 εcs = φ = 0: 449,353; R3 εcs =
+  φ = 0 e relaxação baixa: 510,476 (P0 = 540,239 em todas). As diferenças entre rodadas isolam cada parcela (o que é
+  comum às quatro, como o encurtamento elástico, cancela): retração 23,598 kN, fluência 10,041 kN, relaxação RN − RB
+  61,122 kN. Elas fecham com o processo simplificado da norma com relaxação NORMAL, σc,p0g com TODA a carga permanente
+  (média ao longo do cabo) e αp = Ep/Eci; a retração sai 76 MPa / 1,275 (o denominador da fórmula).
 """
 from __future__ import annotations
 
@@ -84,3 +90,49 @@ def test_tabelas_de_flexao_por_face_como_o_v_pro():
     assert s0["Msd_inf"] == 0.0
     assert s0["Msd_sup"] == pytest.approx(1.4 * 70.9059)
     assert s0["MRd_sup"] == pytest.approx(s0["Msd_sup"], rel=1e-3)      # a passiva dimensionada leva o MRd ao Msd
+
+
+def test_tabela_8_4_relaxacao_normal():
+    assert pc.psi1000(0.7, "RN") == pytest.approx(0.07)
+    assert pc.psi1000(0.75, "RN") == pytest.approx(0.095)
+    assert pc.psi1000(0.6, "RN") == pytest.approx(0.035)
+    assert pc.psi1000(0.7) == pytest.approx(0.025)               # RB continua o padrão do VigaCalc
+
+
+def _pinf_meio(**kw):
+    r = vpro.calcular(_v1_do_tqs(), vpro.parametros_vpro(**kw))
+    return float(np.interp(515.0, r.x, r.pinf))
+
+
+def test_parcelas_da_perda_progressiva_iguais_as_rodadas_do_v_pro():
+    r0, r1 = _pinf_meio(), _pinf_meio(eps_cs=0.0)
+    r2, r3 = _pinf_meio(eps_cs=0.0, phi=0.0), _pinf_meio(eps_cs=0.0, phi=0.0, relaxacao="RB")
+    assert r1 - r0 == pytest.approx(23.598, rel=0.02)            # retração
+    assert r2 - r1 == pytest.approx(10.041, rel=0.03)            # fluência
+    assert r3 - r2 == pytest.approx(61.122, rel=0.03)            # relaxação RN − RB
+
+
+def test_p_infinito_da_v1_a_1_5_por_cento_do_v_pro_e_a_favor_da_seguranca():
+    """O V-PRO não desconta de novo o encurtamento elástico no P∞ (P0 − P∞ = 124,525 kN, igual à fórmula sem ele);
+    a calculadora desconta, como 9.6.3.4.2 manda (P∞ ≈ 1 % menor, D-898)."""
+    p = _pinf_meio()
+    assert p == pytest.approx(415.714, rel=0.015)
+    assert p <= 415.714
+
+
+def test_elu_da_v1_com_p_infinito_do_motor():
+    r = vpro.calcular(_v1_do_tqs())
+    s = r.na_secao(515.0)
+    assert s["As_inf"] == 0.0
+    assert s["MRd_inf"] == pytest.approx(162.57, rel=0.01)
+    assert s["xLN_inf"] == pytest.approx(12.73, rel=0.01)
+    # apoio: cabo no centroide, a protensão só comprime (γp = 0,9, hipótese da D-898): a favor da segurança
+    a = r.na_secao(15.0)["As_sup"]
+    assert 0.795 <= a <= 0.795 * 1.25
+
+
+def test_els_d_da_v1_perto_do_v_pro_e_a_favor_da_seguranca():
+    c = vpro.calcular(_v1_do_tqs()).componentes(515.0, "ELS-D")
+    topo, base = c["sigma"]
+    assert topo == pytest.approx(-7.0953, rel=0.01)
+    assert 1.2363 <= base <= 1.2363 * 1.10                       # tração embaixo: P∞ 1 % menor que o do V-PRO

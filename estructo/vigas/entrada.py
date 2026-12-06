@@ -123,6 +123,9 @@ class VigaEntrada:
     # desnível do topo muda por trecho (V209 do Guilherme-Anna: S1 19/30 com DFS 20 no balanço); vazio = topo alinhado.
     # A mudança fica na face do pilar do lado do trecho alterado, como a da seção (D-411)
     desniveis: tuple = ()
+    # FR.3a (procedimento França 9074, D-1163): (tipo, inversão em m) da ação local na borda (balancim, gancho de
+    # fachada, impacto de veículo; `vigas.acao_local`); vazio = nenhuma
+    acao_local: tuple = ()
 
     def desnivel(self, s: float) -> float:
         """m (≥ 0) do topo em s abaixo do topo mais alto da viga (D-798); 0 com o topo alinhado."""
@@ -462,7 +465,12 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
         ent = dataclasses.replace(ent, pontas=pontas)
     ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
     extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())
-    return dataclasses.replace(ent, cortes_extras=extras) if extras else ent
+    if extras:
+        ent = dataclasses.replace(ent, cortes_extras=extras)
+    tipo_local = getattr(viga, "acao_local", "Nenhuma") or "Nenhuma"
+    if tipo_local != "Nenhuma":                                                  # FR.3a (D-1163)
+        ent = dataclasses.replace(ent, acao_local=(tipo_local, float(getattr(viga, "acao_local_inversao", 0.0) or 0.0)))
+    return ent
 
 
 def pontas_nas_vigas(eixo: Sequence[Ponto], ent: VigaEntrada,

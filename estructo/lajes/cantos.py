@@ -22,6 +22,16 @@ Regras (hipóteses da D-1140):
    região; o comprimento sobe para o submúltiplo da barra de usina como o negativo de borda;
 6. a bitola é a do negativo de borda da mesma direção (ou a menor da lista) e sobe só quando os espaços entre as
    barras existentes não bastam.
+
+FR.5c2 (procedimento França 9501, D-1240): junto a cortina, muro de arrimo ou pilar-parede (`lajes.volvente`) o canto
+pede «o As do Mpos máximo, cobrindo ℓx/3, com ℓx/3 de trecho reto, sem contar a tela». Mesmas regras 4 a 6, com:
+1. o canto entra mesmo com continuidade num dos lados (a armadura de cima que já passa conta, regra 4); só a borda livre
+   fica de fora;
+2. As,canto = `fracao_rigido` × a maior armadura positiva adotada (padrão 1,0);
+3. região de `extensao_rigido` × ℓx (padrão 1/3) a partir das faces; a barra passa ℓb além dela, então o trecho reto
+   dentro da laje passa de ℓx/3;
+4. a laje maciça não tem tela: nada a descontar (a tela da treliçada e da nervurada não entra aqui).
+No canto que é das duas regras vale a do procedimento França (maior As e maior região).
 """
 from __future__ import annotations
 
@@ -128,19 +138,26 @@ def _novas_posicoes(exist, reg_t, falta_cm2_m: float, largura: float, bitolas, p
 
 def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float = EXTENSAO_LX,
           bitolas=(6.3, 8.0, 10.0, 12.5), dobra_viga_cm: int = 15, dobra_no_vao: bool = True,
-          submultiplo: bool = True, minimo_cm: int = 100, cobrimento: float = 0.025) -> list:
-    """Acrescenta à armação da laje maciça as barras de canto que faltam. Devolve os avisos."""
+          submultiplo: bool = True, minimo_cm: int = 100, cobrimento: float = 0.025, apoiados: bool = True,
+          rigidos: dict | None = None, fracao_rigido: float = 1.0, extensao_rigido: float = 1 / 3) -> list:
+    """Acrescenta à armação da laje maciça as barras de canto que faltam. Devolve os avisos. `apoiados`: os cantos
+    entre bordas apoiadas sem continuidade (L.7c5, critério `lajes_canto_armadura`); `rigidos`: {canto: motivo} dos
+    cantos junto a cortina ou pilar rígido (FR.5c2, `lajes.volvente.cantos_rigidos`)."""
     from estructo.concreto import ancoragem as anc
     arm, painel = lp.armacao, lp.painel
     avisos = []
-    cantos = cantos_apoiados(painel)
+    rigidos = {c: m for c, m in (rigidos or {}).items()
+               if not any(painel.apoios[lado].livre for lado in c)}
+    cantos = sorted(set(cantos_apoiados(painel) if apoiados else []) | set(rigidos))
     if not cantos:
         return avisos
     positivas = [c.as_efetiva for c in lp.dimensionamento.camadas if c.face == dm.INFERIOR]
     if not positivas:
         return avisos
-    req = fracao * max(positivas)
-    a = extensao * painel.lx
+    regra = {c: ((fracao_rigido * max(positivas), extensao_rigido * painel.lx, fracao_rigido,
+                  f"momento volvente junto a {rigidos[c]}; procedimento França 9501, D-1240") if c in rigidos
+                 else (fracao * max(positivas), extensao * painel.lx, fracao,
+                       "momentos volventes; Pinheiro 11.10; D-1140")) for c in cantos}
     h = painel.h
     s_max = min(2 * h, 0.20)
     dobra = am._cm(h - 2 * cobrimento)
@@ -148,6 +165,7 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
     novas = []
     por_canto: dict = {}
     for canto in cantos:
+        req, a, fr, origem = regra[canto]
         reg = _regiao(painel, canto, a)
         for d, lado in (("x", canto[0]), ("y", canto[1])):
             outra = "y" if d == "x" else "x"
@@ -201,7 +219,7 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
             total_cm2_m = tem + len(ts) * _area(phi) / a
             aviso = (f"canto {canto[0]}/{canto[1]}: armadura de canto em {d} (em cima) {len(ts)} ø {_phi(phi)} C="
                      f"{dobra_v + reta + dobra_l}, {_br(total_cm2_m)} cm²/m na região de {a * 100:.0f} cm "
-                     f"para {_br(req)} cm²/m = {_br(fracao)} × As+ (momentos volventes; Pinheiro 11.10; D-1140)")
+                     f"para {_br(req)} cm²/m = {_br(fr)} × As+ ({origem})")
             if not atende:
                 aviso += " — NÃO atende: não cabem mais barras entre as existentes"
             avisos.append(aviso)
@@ -209,7 +227,7 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
     for canto, fs in por_canto.items():
         for d, (faixa, _tm) in fs.items():
             outra = "y" if d == "x" else "x"
-            u0, u1 = _regiao(painel, canto, a)[d]
+            u0, u1 = _regiao(painel, canto, regra[canto][1])[d]
             faixa.cruza = fs[outra][1] if outra in fs else (u0 if canto[0 if d == "x" else 1].endswith("0") else u1)
     # posições iguais (bitola e trechos) dividem a marca, nas duas direções e nos quatro cantos
     for p in novas:

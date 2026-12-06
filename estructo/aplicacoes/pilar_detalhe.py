@@ -19,6 +19,7 @@ cotas, faixa e textos em TEXTARM (50), níveis, moldura e o contorno tracejado d
 """
 from __future__ import annotations
 
+from estructo.desenho import estilos_cota as ec
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from contextlib import contextmanager
@@ -57,8 +58,11 @@ ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
 T = 0.2                      # altura dos textos do detalhe; o avanço de cada palavra é T × (letras + 1)
 T_TITULO = TITULO_DETALHE_MM / 10.0     # cm; ponto único `desenho.titulos` (4 mm)
 R_BARRA = 0.05               # barra cortada: círculo de 1 mm de diâmetro, qualquer bitola
-COTA_AFAST, COTA_GAP, COTA_ALEM, TIQUE = 0.3, 0.2, 0.18, 0.15   # linha de cota, chamada, passa, tique 45°
-COTA_TEXTO = 0.06            # base do texto acima da linha de cota
+# cota: o estilo dos detalhes (`estilos_cota.DETALHE`, mm de papel → cm): linha de cota a 0,3, chamada a 0,2 do objeto,
+# passa 0,18, tique 45° de 0,15 e a base do texto a 0,1 da linha (1 mm, regra de 22-23/11/2026; o modelo tinha 0,06)
+COTA_AFAST, COTA_GAP, COTA_ALEM, TIQUE = (ec.DETALHE.afastamento_linha_mm / 10, ec.DETALHE.afastamento_origem_mm / 10,
+                                          ec.DETALHE.alem_mm / 10, ec.DETALHE.simbolo_mm / 10)
+COTA_TEXTO = ec.DETALHE.afastamento_texto_mm / 10
 LEGENDA_1, LEGENDA_PASSO = 0.58, 0.35   # base da 1ª chamada das longitudinais abaixo da seção e o passo entre elas
 CROQUI_GAP = 0.25            # da base da última chamada da seção ao topo da medida do croqui
 CHAMADA_CROQUI = 0.3         # base da chamada abaixo do croqui e o passo da segunda linha
@@ -227,41 +231,17 @@ class _Det:
         return ferro
 
     # ----------------------------------------------------------------------------------------------- peças do modelo
-    def cota(self, a, b, lado, valor: str, fora: str = "b"):
-        """Cota do modelo entre a e b (cm de papel), do lado `lado` (normal unitária para fora): linhas de chamada a
-        0,2 do objeto passando 0,18 da linha de cota (a 0,3), linha passando 0,18 das chamadas, tiques de 0,15 a 45° e
-        o texto a 0,06 da linha, no meio."""
-        ux, uy = b[0] - a[0], b[1] - a[1]
-        L = math.hypot(ux, uy)
-        ux, uy = ux / L, uy / L
-        nx, ny = lado
-        da = (a[0] + nx * COTA_AFAST, a[1] + ny * COTA_AFAST)
-        db = (b[0] + nx * COTA_AFAST, b[1] + ny * COTA_AFAST)
-        self.linha(N_TEXTOS, (da[0] - ux * COTA_ALEM, da[1] - uy * COTA_ALEM),
-                   (db[0] + ux * COTA_ALEM, db[1] + uy * COTA_ALEM))
-        fim = COTA_AFAST + COTA_ALEM
-        for p in (a, b):
-            self.linha(N_TEXTOS, (p[0] + nx * COTA_GAP, p[1] + ny * COTA_GAP), (p[0] + nx * fim, p[1] + ny * fim))
-        tx, ty = (ux - uy) * math.sqrt(0.5) * TIQUE / 2, (uy + ux) * math.sqrt(0.5) * TIQUE / 2   # u girado de 45°
-        for p in (da, db):
-            self.linha(N_TEXTOS, (p[0] + tx, p[1] + ty), (p[0] - tx, p[1] - ty))
-        graus = math.degrees(math.atan2(uy, ux))
-        if graus <= -90.0 + 1e-9 or graus > 90.0 + 1e-9:
-            graus += 180.0
-        g = math.radians(graus)
-        dx, dy = math.cos(g), math.sin(g)
-        up = (-dy, dx)
-        meio = ((da[0] + db[0]) / 2, (da[1] + db[1]) / 2)
-        # o texto do lado de fora da linha: o «para cima» do texto é a normal para fora, ou a base fica do lado de fora
-        sinal = 1.0 if up[0] * nx + up[1] * ny > 0 else -1.0
-        base = COTA_TEXTO if sinal > 0 else COTA_TEXTO + T
-        w = largura(valor)
-        if w + 0.08 > L:
-            # cota curta (a cadeia da seção que muda, «5»): o texto fora, depois da ponta `fora` ("a" ou "b")
-            k = (L / 2 + COTA_ALEM + 0.06 + w / 2) * (-1.0 if fora == "a" else 1.0)
-            meio = (meio[0] + ux * k, meio[1] + uy * k)
-        ins = (meio[0] - dx * w / 2 + nx * base, meio[1] - dy * w / 2 + ny * base)
-        self.texto(N_TEXTOS, valor, ins, T, graus)
+    def cota(self, a, b, lado, valor: str, fora: str = "b", nivel: int = N_TEXTOS, afastamento: float | None = None,
+             origem: float | None = None):
+        """Cota do modelo entre a e b (cm de papel), do lado `lado` (normal unitária para fora), no estilo de cota dos
+        detalhes (`desenho.estilos_cota.DETALHE`, o desta cota da seção, escolhido pelo Eng. Rodrigo em 06/12/2026 para
+        todo detalhe): linhas de chamada a 0,2 do objeto passando 0,18 da linha de cota (a 0,3), linha passando 0,18
+        das chamadas, tiques de 0,15 a 45° e o texto a 0,1 da linha, no meio, do lado de fora. Cota curta: o texto
+        depois da ponta `fora` ("a" ou "b")."""
+        c = ec.em_tracos(a, b, lado, valor, 0.1, afastamento=afastamento, origem=origem, fora=fora)
+        for p, q in c.linhas:
+            self.linha(nivel, p, q)
+        self.texto(nivel, valor, c.insercao, c.altura, c.angulo)
 
     def simbolo(self, c, tipo: str):
         """Símbolo da barra (LINHACOTA), na convenção do escritório («Convenção armadura longitudinal», Eng. Rodrigo,
@@ -1556,14 +1536,8 @@ def _sobe_no_reservatorio(arm, b, ultimo_lance: bool) -> bool:
 
 def _cota_vertical(d: _Det, x: float, y0: float, y1: float, valor: str, lado: float = -1.0) -> None:
     """Cota à esquerda da barra (embutimento, descida da espera; `lado` = 1: à direita, o traspasse do tirante): a
-    linha a 0,45, as chamadas de 0,2 a 0,63."""
-    xl = x + lado * COTA_BARRA
-    d.linha(N_TEXTOS, (xl, y0 - COTA_ALEM), (xl, y1 + COTA_ALEM))
-    for y in (y0, y1):
-        d.linha(N_TEXTOS, (x + lado * COTA_GAP, y), (x + lado * (COTA_BARRA + COTA_ALEM), y))
-        t = math.sqrt(0.5) * TIQUE / 2
-        d.linha(N_TEXTOS, (xl + t, y - t), (xl - t, y + t))
-    d.texto(N_TEXTOS, valor, (xl - COTA_TEXTO, (y0 + y1) / 2 - largura(valor) / 2), T, 90.0)
+    linha a 0,45, as chamadas de 0,2 a 0,63, no estilo de cota dos detalhes (`estilos_cota.DETALHE`)."""
+    d.cota((x, y0), (x, y1), (lado, 0.0), valor, afastamento=COTA_BARRA)
 
 
 @_do_conjunto(lambda x_f, y0, y1, q, marca, phi_t, s_txt, grampos, outros=(), pecas=1:

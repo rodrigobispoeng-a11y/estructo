@@ -8,9 +8,9 @@ face de apoio mais perto, pelas regras da cota da ponta solta da viga (`aplicaco
 - a cota não atravessa outro apoio (a ponta pode estar dentro do próprio pilar da face);
 - a ponta amarrada na extremidade da viga (a menos de 5 cm) não se cota;
 - valor em cm inteiros (round); abaixo de 1 cm, sem cota;
-- o desenho é o da cota da ponta do detalhe (`viga_desenho._Viga._cota`): linha tracejada no nível 236, 4 mm acima da
-  barra, 1,8 mm além das chamadas; chamadas de 1 mm da barra a 1,8 mm além da linha; tique de 1,5 mm a 45°; o valor
-  (2 mm) entre a barra e a linha.
+- o desenho é o da cota da ponta do detalhe (`viga_desenho._Viga._cota`), no estilo de cota dos detalhes
+  (`estilos_cota.DETALHE`, 06/12/2026): linha contínua no nível das cotas, 4 mm acima da barra, 1,8 mm além das
+  chamadas; chamadas de 1 mm da barra a 1,8 mm além da linha; tique de 1,5 mm a 45°; o valor (2 mm) do lado de fora.
 As faces vêm de `aplicacao["apoios_elevacao"]` (detalhes novos de viga); nos detalhes antigos, das linhas auxiliares das
 faces (nível 234, traço longo-traço curto) que cruzam a altura da barra, todas tratadas como face de pilar.
 """
@@ -151,7 +151,7 @@ def _posicao_livre(doc, ferro, ident: str, a: float, b: float, py: float, m: flo
 
     def caixas(yc):
         cx = [(xa - 0.25, xb + 0.25 + (0.5 if xb - xa < 0.5 else 0.0),
-               y + 0.05 if abs(yc - y - vd.COTA_SOBRE_BARRA) < 1e-6 else yc - 0.32, yc + 0.12)]
+               *((yc - 0.12, yc + 0.32) if yc > y else (yc - 0.32, yc + 0.12)))]   # o valor do lado de fora (06/12)
         lo, hi = sorted((yc, y))
         return cx + [(x - 0.03, x + 0.03, lo + 0.13, hi - 0.06) for x in (xa, xb)]
 

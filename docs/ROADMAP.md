@@ -2804,6 +2804,12 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   - Hipóteses a confirmar na implementação (registrar como D-xxx na faixa da frente que pegar o item): mover ou editar
     uma instância vinculada propaga a todas as vinculadas (é o que mantém a «mesma posição»); apagar nunca propaga sem
     o comando «Apagar em todos os pavimentos»
+- [ ] G.19 (pedido do Eng. Rodrigo de 06/12/2026) Estilo padrão de cotas, reutilizado em todo o Estructo: um para a
+  planta de fôrmas (`estilos_cota.FORMA`, os valores de fábrica do estilo de cota do projeto) e um para os detalhes de
+  armadura e demais detalhes (`estilos_cota.DETALHE`, a cota da seção do pilar: linha contínua, texto verde, tique a
+  45°). Ponto único em `estructo/desenho/estilos_cota.py`; pilar, viga, protensão e as cotas-objeto dos documentos
+  (tela, DXF e PDF) migrados; D-1200. Aceite: ok visual das capturas antes/depois. Fila: apps portados (FundaCalc,
+  CalcPunc, VigaCalc), croquis das janelas de entrada, chave nos critérios.
 
 ## Fase VI — Validação independente do TQS (PLANEJAMENTO 19.5, gate G-VI proposto, pedido de 26/11/2026)
 

@@ -687,3 +687,37 @@ def test_encontro_fora_da_secao_do_pilar_vai_ao_tqs_mesmo_dentro_do_circulo():
     assert mt._no_pilar(-13.0, -17.5, pil) is False
     assert mt._no_pilar(-13.0, -5.0, pil) is True        # dentro da seção (x −20..20, y −9,5..9,5)
     assert mt.cruzamentos([va, vb], "C", [], pil) == [(-13.0, -17.5, "VA", "VB")]
+
+
+def test_secao_poligonal_retangular_vai_como_r():
+    """PB.8 (sonda EST-PB8-SONDA-POL-D): o TQS grava o polígono retangular como «R 14/30 ANG 90». Oráculo à mão:
+    contorno (0; 0), (0,30; 0), (0,30; 0,14), (0; 0,14) → 1º lado 30 cm a 0°, 2º 14 cm, centro (15; 7) cm; o L não é
+    retângulo; o losango de lados iguais sem ângulo reto também não."""
+    from estructo.tqs import ida
+    (c, b, h, ang) = ida._retangulo([(0, 0), (0.30, 0), (0.30, 0.14), (0, 0.14)])
+    assert (round(c[0], 6), round(c[1], 6), round(b, 6), round(h, 6), ang) == (0.15, 0.07, 0.30, 0.14, 0.0)
+    assert ida._retangulo([(0, 0), (0.3, 0), (0.3, 0.14), (0.16, 0.14), (0.16, 0.4), (0, 0.4)]) is None
+    assert ida._retangulo([(0, 0), (1, 0), (1.5, 0.866), (0.5, 0.866)]) is None
+
+
+def test_secao_poligonal_zera_o_angulo_herdado():
+    """PB.8 (rodada EST-PB8-OBRA-1C): a seção criada por ColumnCreateSection copia a de baixo (R a 270°) e o L de cima
+    saía girado de −90°; a geometria poligonal grava sectionAngle 0."""
+    class G:
+        pass
+
+    class Pol:
+        def __init__(self):
+            self.pts = []
+
+        def Clear(self):
+            self.pts = []
+
+        def Enter(self, x, y):
+            self.pts.append((x, y))
+    m = mt.Montador.__new__(mt.Montador)
+    m.M = type("M", (), {"COLUMNTYPE_P": 9, "COLUMNTYPE_C": 2, "COLUMNTYPE_R": 1})
+    g, pol = G(), Pol()
+    g.sectionAngle = 270.0
+    m._geometria(g, pol, "P", 0, 0, 0, ((1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)))
+    assert g.sectionType == 9 and g.sectionAngle == 0.0 and pol.pts[0] == (1.0, 1.0)

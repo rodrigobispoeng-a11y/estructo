@@ -957,6 +957,25 @@ def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[st
     nervura["vazios"] = ficam
 
 
+def _retangulo(contorno, tol: float = 1e-4):
+    """O contorno de 4 vértices que é um retângulo: (centro, b, h, ângulo do 1º lado em rad, de 0 a π), m; senão None.
+    b é o 1º lado (do vértice 0 ao 1), h o 2º."""
+    pts = [tuple(map(float, p)) for p in contorno]
+    if len(pts) == 5 and math.dist(pts[0], pts[-1]) <= tol:
+        pts = pts[:4]
+    if len(pts) != 4:
+        return None
+    lados = [(pts[(k + 1) % 4][0] - pts[k][0], pts[(k + 1) % 4][1] - pts[k][1]) for k in range(4)]
+    comp = [math.hypot(*v) for v in lados]
+    if min(comp) <= tol or abs(comp[0] - comp[2]) > tol or abs(comp[1] - comp[3]) > tol:
+        return None
+    if abs(lados[0][0] * lados[1][0] + lados[0][1] * lados[1][1]) > tol * max(comp):
+        return None
+    ang = math.atan2(lados[0][1], lados[0][0]) % math.pi
+    centro = (sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4)
+    return centro, comp[0], comp[1], ang
+
+
 def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
     from estructo.modelo.pilar_inclinado import eh_inclinado
     inclinado = eh_inclinado(pilar)
@@ -986,6 +1005,14 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
                 c0 = pg.centroide(contorno)
                 base = (c0[0] + lc.dx, c0[1] + lc.dy)
             contorno = [(x + dx, y + dy) for x, y in contorno]
+            ret = _retangulo(contorno)
+            if ret is not None:
+                # PB.8 (rodada EST-PB8-OBRA-1C, sonda EST-PB8-SONDA-POL-D): o TQS grava a seção poligonal retangular
+                # como «R b/h ANG», e a volta acusava troca de forma; vai como retângulo
+                (cx, cy), b, h, ang = ret
+                lances.append({"planta": planta, "secao": "R", "b": _cm(b), "h": _cm(h),
+                               "angulo": round(math.degrees(ang), 6), "centro": _xy((cx, cy))})
+                continue
             avisos.append(f"{pilar.nome} ({planta}): seção {pilar.forma.lower()} sai como polígono")
             lances.append({"planta": planta, "secao": "P", "poligono": [_xy(p) for p in contorno],
                            "centro": _xy(pg.centroide(contorno))})

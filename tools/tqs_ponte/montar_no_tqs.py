@@ -1023,6 +1023,10 @@ class Montador:
         M = self.M
         if sec == "P":
             geo.sectionType = M.COLUMNTYPE_P
+            # PB.8 (rodada EST-PB8-OBRA-1C): a seção criada por ColumnCreateSection é cópia da de baixo e herdava o
+            # ângulo dela (P18: R a 270° embaixo, o L de cima saiu girado de −90°, (x, y) → (y, −x)); a sonda
+            # EST-PB8-SONDA-POL mostrou que o ângulo 0 não muda o polígono de um pilar só
+            geo.sectionAngle = 0.0
             poligonal.Clear()
             for x, y in _fechado(rel):
                 poligonal.Enter(x, y)

@@ -355,3 +355,22 @@ def test_sem_leitura_dos_furos_o_furo_do_estructo_fica_sem_aviso(tmp_path):
     montado, _ = importar(ler_pasta(pasta_montada(tmp_path)), 30.0)
     plano = ao.planejar(e, base, ida.pacote(montado), montado)
     assert plano.diferenca.vazia and not any("furo" in t for _r, t in plano.linhas)
+
+
+def test_obra_do_tqs_com_carga_cortada_no_pilar_volta_sem_diferenca():
+    """PB.8 (obra real importada do TQS e mandada de volta): o original já guarda a carga em dois pedaços separados pelo
+    pilar, como o TQS a corta. Oráculo à mão: PM 30/30 no meio da VC1, em (2,5; 0) m = 250 cm; pedaços de 1,00 tf/m de
+    0 a 235 cm e de 265 a 500 cm (250 ∓ 15). A volta igual à ida junta os dois pedaços nos três lados (base, TQS e
+    original) e não muda nada; antes juntava só o do TQS (1 carga × 2) e trocava as cargas da viga."""
+    from estructo.modelo.elementos import LancePilar, Pilar
+    e = origem()
+    fund, cob = e.pavimentos
+    e.pilares.append(Pilar("PM", x=2.5, y=0.0, forma="Retangular", insercao="Centro", nasce_pavimento_id=fund.id,
+                           morre_pavimento_id=cob.id, lances=[LancePilar(cob.id, 0.30, 0.30)]))
+    vc1 = cob.vigas[0]
+    for s0, s1 in ((0.0, 2.35), (2.65, 5.0)):
+        vc1.cargas.append(CargaAplicada("Permanente", FATOR, "trecho", trecho=(s0, s1)))
+    base = ida.pacote(e)
+    plano = ao.planejar(e, base, copy.deepcopy(base), e)
+    assert plano.diferenca.vazia and plano.conflitos == 0
+    assert [t for r, t in plano.linhas if "cargas em trecho" in t] == []

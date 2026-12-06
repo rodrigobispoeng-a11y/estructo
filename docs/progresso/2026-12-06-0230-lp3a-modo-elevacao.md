@@ -22,7 +22,8 @@ conferidas à mão, número de cabos por cada critério, Mcab zera as fibras) e 
 projeto, lado a lado com a captura 06 do TQS. Pendente: ok visual.
 
 Ajustes do Eng. Rodrigo (06/12/2026, 02h00–02h07 UTC):
-- Unidades nas linhas do pé (`s (m)`, `Mcab (tf·m/m)`, `Mmáx/Mméd/Mmín (tf·m/m)`).
+- Unidades nas linhas do pé: pedidas e depois retiradas (02h55 UTC), pois o título do quadro de momentos já as
+  indica; os rótulos ficam `s (m)`, `Mcab`, `Mmáx`, `Mméd`, `Mmín`.
 - Cores do quadro de momentos como as do TQS: verde = Mcab (uma curva só, do lado do cabo: `mcab_do_cabo`),
   vermelho = momento médio na largura, magenta = máximo e ciano = mínimo por metro ao longo do corte, com legenda.
 - A linha tracejada do perfil é o CG da seção, e a seção varia ao longo da RPU: `Secao` (retângulos do corte na
@@ -31,3 +32,6 @@ Ajustes do Eng. Rodrigo (06/12/2026, 02h00–02h07 UTC):
   estação (D-1153, itens 6 e 7).
 - Editar a excentricidade refaz o Mcab na hora: os pontos do cabo se arrastam na elevação e o duplo clique pede o
   valor («Excentricidade num ponto»), dentro do cobrimento (`ElevacaoRpu.definir_excentricidade`).
+- Apoios desenhados como na elevação de armadura de vigas: faces da viga/pilar descendo da laje e linha de
+  interrupção (`apoios_na_rpu`: vigas e pilares atravessados pelo eixo da faixa; pilar prevalece sobre a viga).
+- Cabo na cor do diagrama correspondente (verde do Mcab), para a associação ser imediata.

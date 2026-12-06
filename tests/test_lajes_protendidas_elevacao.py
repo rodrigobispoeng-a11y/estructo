@@ -230,3 +230,27 @@ def test_editar_excentricidade_refaz_o_mcab_na_hora():
     assert ev.cabo.z(400) == pytest.approx(7.0)
     assert ev.mcab(4.0)[0] == pytest.approx(ev.p_por_metro * (0.2 / 6 + 0.03))
     assert ev.definir_excentricidade(i, -0.50) == pytest.approx(-0.05715)
+
+
+def test_apoios_na_rpu_do_edificio_exemplo():
+    """Apoios desenhados na elevação (Rodrigo, 06/12/2026: «desenho do apoio igual na elevação de armadura de vigas,
+    com uma linha de interrupção»). Oráculo à mão, pelas plantas das vigas do edifício-exemplo (`tools.exemplo_3d`):
+    V4 x ∈ [-0,1; 0,1], V5 x ∈ [4,4; 4,6], V6 x ∈ [9,4; 9,6], V7 x ∈ [13,9; 14,1] na altura y = 2,5; V1 y ∈ [-0,1; 0,1],
+    V2 y ∈ [4,9; 5,1], V3 y ∈ [10,4; 10,6] em x = 2. O trecho s é medido a partir do início da RPU."""
+    from tools.exemplo_3d import projeto_exemplo
+    from estructo.modelo import protensao_lajes as pl
+    proj = projeto_exemplo()
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.lajes)
+    # RPU em x, começando em x = -0,5: s = x + 0,5
+    r = pl.RegiaoProtensaoUniforme(pontos=[(-0.5, 2.5), (14.5, 2.5)], largura=2.0)
+    ap = el.apoios_na_rpu(ed, pav, r)
+    assert [a[2] for a in ap] == ["V4", "V5", "V6", "V7"] and {a[3] for a in ap} == {"Viga"}
+    assert [v for a in ap for v in a[:2]] == pytest.approx([0.4, 0.6, 4.9, 5.1, 9.9, 10.1, 14.4, 14.6])
+    # RPU em y, em x = 2, começando em y = -0,5: s = y + 0,5
+    r = pl.RegiaoProtensaoUniforme(pontos=[(2.0, -0.5), (2.0, 11.0)], largura=2.0, direcao="Secundária")
+    ap = el.apoios_na_rpu(ed, pav, r)
+    assert [a[2] for a in ap] == ["V1", "V2", "V3"]
+    assert [v for a in ap for v in a[:2]] == pytest.approx([0.4, 0.6, 5.4, 5.6, 10.9, 11.1])
+    # RPU dentro de uma laje só: nenhum apoio
+    assert el.apoios_na_rpu(ed, pav, pl.RegiaoProtensaoUniforme(pontos=[(0.5, 2.5), (4.0, 2.5)])) == []

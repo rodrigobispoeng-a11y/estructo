@@ -126,6 +126,7 @@ class ElevacaoRpu:
     fixado: bool                            # número de cabos dado pelo usuário na RPU
     avisos: list[str] = field(default_factory=list)
     limites_z: list[tuple[float, float]] = field(default_factory=list)   # cm, (z mín, z máx) do cabo por estação
+    apoios: list[tuple[float, float, str, str]] = field(default_factory=list)   # (s0, s1, nome, tipo) sob a RPU
 
     @property
     def p_por_metro(self) -> float:
@@ -482,3 +483,37 @@ def da_envoltoria(rpu, pavimento, env_qp, env_todas=None) -> ElevacaoRpu:
     secoes = secoes_da_rpu(pavimento, rpu, todas)
     return elevacao(rpu, secoes, env_qp.s, env_qp.por_metro_max(), env_qp.por_metro_min(),
                     todas.por_metro_max(), todas.por_metro_min())
+
+
+def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str]]:
+    """Vigas e pilares do pavimento atravessados pelo eixo da faixa da RPU: (s0, s1, nome, tipo) com o trecho do eixo
+    (m, a partir do início) dentro da planta de cada um, para o desenho dos apoios na elevação (como os apoios da
+    elevação de armadura de vigas, pedido do Eng. Rodrigo de 06/12/2026)."""
+    from estructo import planta
+    from estructo.lajes import esforcos_rpu as er
+    from estructo.modelo import protensao_lajes as pl
+    esq, dir_ = pl.deslocamentos_laterais(rpu)
+    eixo = pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0)
+    figs = [f for f in planta.figuras_da_planta(edificio, pavimento.id)
+            if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")]
+    saida = []
+    s0 = 0.0
+    for a, b in zip(eixo, eixo[1:]):
+        L = math.dist(a, b)
+        if L < 1e-12:
+            continue
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        for f in figs:
+            ivs = []
+            for c in f.contornos:
+                if len(c) >= 3:
+                    ivs += [(max(t0, 0.0), min(t1, L)) for t0, t1 in er._intervalos_no_poligono(a, u, list(c))
+                            if min(t1, L) - max(t0, 0.0) > 1e-6]
+            for t0, t1 in _uniao(ivs):
+                saida.append((s0 + t0, s0 + t1, f.titulo or f.nome, f.tipo))
+        s0 += L
+    # pilar dentro de viga: fica o pilar (o apoio que se vê na elevação), como na elevação de vigas
+    pilares = [x for x in saida if x[3] == "Pilar"]
+    saida = [x for x in saida if x[3] == "Pilar" or not any(p[0] < x[1] - 1e-6 and x[0] < p[1] - 1e-6 and
+                                                              p[1] - p[0] >= 0.5 * (x[1] - x[0]) for p in pilares)]
+    return sorted(saida)

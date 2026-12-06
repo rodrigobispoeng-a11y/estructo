@@ -26,10 +26,20 @@ AMARELO = QColor("#F2D95A")
 MAGENTA = QColor("#FF00FF")
 # curvas do quadro de momentos (as do TQS): Mcab, médio, máximo e mínimo
 COR_MCAB, COR_MEDIO, COR_MAXIMO, COR_MINIMO = VERDE, VERMELHO, MAGENTA, CIANO
-AZUL = QColor("#2F8CFF")
+# Cabo na cor do diagrama correspondente (Mcab, verde), pedido do Rodrigo 06/12.
 CINZA = QColor("#8A8A8A")
 BRANCO = QColor("#E8E8E8")
 LARGURA_PAINEL = 300
+
+
+APOIO_ABAIXO_PX = 18.0          # quanto do apoio aparece abaixo da laje (a 1:50 da viga, 40 cm)
+
+
+def _interrupcao(xa: float, xb: float, y: float) -> list[tuple[float, float]]:
+    """Linha de interrupção do apoio como a «quebra» da elevação de vigas (`viga_desenho._quebra`): reta com um
+    zigue-zague no meio."""
+    m, w, z = (xa + xb) / 2, min(9.0, (xb - xa) / 4), 6.0
+    return [(xa, y), (m - w, y), (m - w / 3, y - z), (m + w / 3, y + z), (m + w, y), (xb, y)]
 
 
 def _texto_centrado(p: QPainter, x: float, y: float, texto: str) -> None:
@@ -103,7 +113,7 @@ class VistaElevacaoRpu(QWidget):
     def quadros(self) -> dict[str, QRectF]:
         """Retângulos (px) dos quadros: momentos, perfil, valores e painel."""
         w, h = float(self.width()), float(self.height())
-        esq, dir_ = 118.0, w - LARGURA_PAINEL - 30.0
+        esq, dir_ = 70.0, w - LARGURA_PAINEL - 30.0
         topo = 16.0
         alt = h - 2 * topo
         return {"momentos": QRectF(esq, topo, dir_ - esq, 0.42 * alt),
@@ -174,8 +184,8 @@ class VistaElevacaoRpu(QWidget):
         """(base, altura em px, altura total em cm, py) da elevação: z do cabo (cm a partir do fundo mais baixo) → y."""
         ev = self.ev
         htot = max((sc.topo - ev.referencia) * 100.0 for sc in ev.secoes)
-        base = q.bottom() - 26.0
-        alt = q.height() - 62.0
+        base = q.bottom() - 36.0
+        alt = q.height() - 72.0
 
         def py(z: float) -> float:
             return base - alt * z / htot
@@ -225,11 +235,11 @@ class VistaElevacaoRpu(QWidget):
         for i in range(n + 1):
             s = s_est[0] + ev.comprimento * i / n
             pts.append(QPointF(self.x_de(s, q), py(ev.cabo.z(s * 100.0))))
-        p.setPen(QPen(AZUL, 2.4))
+        p.setPen(QPen(COR_MCAB, 2.4))
         p.drawPolyline(QPolygonF(pts))
         # pontos do cabo: quadradinhos que se arrastam (excentricidade num ponto; duplo clique digita o valor)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(AZUL))
+        p.setBrush(QBrush(COR_MCAB))
         for k, pt in enumerate(ev.cabo.elevacao):
             c = QPointF(self.x_de(pt.x / 100.0, q), py(pt.z))
             lado = 9.0 if k == self._ponto_ativo else 6.0
@@ -250,11 +260,21 @@ class VistaElevacaoRpu(QWidget):
                 p.drawText(QPointF(x + 5.0 if pn.s == ev.pontos[0].s else x - 5.0 - largura, py(z) - 7.0), texto)
             else:
                 _texto_centrado(p, x, ty, texto)
-            if pn.tipo == "apoio":
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(CIANO))
-                p.drawRect(QRectF(x - 4.0, base + 2.0, 8.0, 10.0))
-                p.setBrush(Qt.BrushStyle.NoBrush)
+        # apoios (vigas e pilares sob a RPU) como na elevação de armadura de vigas: as faces descem abaixo da laje e
+        # terminam numa linha de interrupção, com o nome à direita (pedido do Eng. Rodrigo, 06/12/2026)
+        p.setFont(QFont("Consolas", 9))
+        for s0, s1, nome, _tipo in ev.apoios:
+            xa, xb = self.x_de(s0, q), self.x_de(s1, q)
+            if xb - xa < 4.0:
+                xa, xb = (xa + xb) / 2 - 2.0, (xa + xb) / 2 + 2.0
+            ya = py(100.0 * (ev.secao_em(s0 - 0.05).fundo - ref)) if s0 > s_est[0] + 0.05 else base
+            yb = py(100.0 * (ev.secao_em(s1 + 0.05).fundo - ref)) if s1 < s_est[-1] - 0.05 else base
+            y_q = max(ya, yb) + APOIO_ABAIXO_PX
+            p.setPen(QPen(BRANCO, 1))
+            p.drawLine(QPointF(xa, ya), QPointF(xa, y_q))
+            p.drawLine(QPointF(xb, yb), QPointF(xb, y_q))
+            p.drawPolyline(QPolygonF([QPointF(x, y) for x, y in _interrupcao(xa, xb, y_q)]))
+            p.drawText(QPointF(xb + 4.0, y_q), nome)
         # ancoragens: ativa = cunha (triângulo), passiva = círculo
         esquerda_ativa = self.rpu.ancoragem in ("Ativa à esquerda", "Duplamente ativa", "Alternada")
         direita_ativa = self.rpu.ancoragem in ("Ativa à direita", "Duplamente ativa", "Alternada")
@@ -332,17 +352,17 @@ class VistaElevacaoRpu(QWidget):
         colunas = max(4, min(len(s), int(q.width() // 58)))
         idx = sorted({round(i * (len(s) - 1) / (colunas - 1)) for i in range(colunas)})
         p.setFont(QFont("Consolas", 8))
-        um = f"({self._um()}/m)"
+        # Unidade dos momentos indicada no topo do diagrama (Rodrigo, 06/12): rótulos só com o nome.
         linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
-                  (f"Mcab {um}", lambda i: _fmt(self._m(ev.mcab_do_cabo(s[i]))), COR_MCAB),
-                  (f"Mmáx {um}", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
-                  (f"Mméd {um}", lambda i: _fmt(self._m(m[i])), COR_MEDIO),
-                  (f"Mmín {um}", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
+                  ("Mcab", lambda i: _fmt(self._m(ev.mcab_do_cabo(s[i]))), COR_MCAB),
+                  ("Mmáx", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
+                  ("Mméd", lambda i: _fmt(self._m(m[i])), COR_MEDIO),
+                  ("Mmín", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
         passo = q.height() / (len(linhas) + 0.5)
         for k, (rot, f, cor) in enumerate(linhas):
             yb = q.top() + passo * (k + 1)
             p.setPen(cor)
-            p.drawText(QPointF(q.left() - 110.0, yb), rot)
+            p.drawText(QPointF(q.left() - 62.0, yb), rot)
             for i in idx:
                 p.drawText(QPointF(self.x_de(s[i], q) - 20.0, yb), f(i))
 

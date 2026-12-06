@@ -820,7 +820,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         env = er.envoltoria_da_rpu(g, self.pavimento, rpu, finalidade=None)
         qp = [c.nome for c in g.combinacoes if c.finalidade == "quase permanente"]
         env_qp = env.subconjunto(qp) if qp else env
-        return env, el.da_envoltoria(rpu, self.pavimento, env_qp, env)
+        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env)
+        ev.apoios = el.apoios_na_rpu(self.edificio, self.pavimento, rpu)
+        return env, ev
 
     def mostrar_elevacao(self, rpu) -> bool:
         if len(rpu.pontos) < 2:

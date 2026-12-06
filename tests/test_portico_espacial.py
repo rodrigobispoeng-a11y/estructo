@@ -153,7 +153,7 @@ def test_vinculos_da_base():
 def test_pilar_continuo_viga_no_meio_e_viga_apoiada_em_viga():
     """Três pilares em linha (0, 5 e 10 m) e V1 contínua por cima: o pilar do meio parte a V1 em duas barras.
     V2 sai do meio do 1.º vão (2,5; 0) para (2,5; 4) e apoia na V1 (encontro em T): mesma altura e DFS, então o nó é
-    o mesmo (2,5; 0; 2,75). A outra ponta fica livre (balanço), com nó próprio. A V2 só tem esse apoio: pela D-1171
+    o mesmo (2,5; 0; 2,75). A outra ponta fica livre (balanço), com nó próprio. A V2 só tem esse apoio: pela D-1221
     (VI.10b, 05/12/2026, obra real) é um balanço que nasce na V1 e a ponta fica contínua; antes ficava rotulada
     (engaste_inicio = não, D-51), o que deixava o balanço girar livre (mecanismo no solver). Oráculo: nós = 3 bases + 3 topos + (2,5; 0; 2,75) + (2,5; 4;
     2,75) = 8; barras = 3 pilares + 3 da V1 (o nó da V2 parte o 1.º vão) + 1 da V2 = 7."""
@@ -170,7 +170,7 @@ def test_pilar_continuo_viga_no_meio_e_viga_apoiada_em_viga():
     assert sorted(b.origem[0].intervalo for b in s.barras_de(v1.id)) == [(0.0, 2.5), (2.5, 5.0), (5.0, 10.0)]
     (b2,) = s.barras_de(v2.id)
     assert (s.no(b2.no_i).x, s.no(b2.no_i).y, s.no(b2.no_i).z) == pytest.approx((2.5, 0.0, 2.75))
-    assert b2.liberacoes_i == (False,) * 6 and b2.liberacoes_j == (False,) * 6      # D-1171
+    assert b2.liberacoes_i == (False,) * 6 and b2.liberacoes_j == (False,) * 6      # D-1221
     assert b2.offset_i is None and b2.offset_j is None
 
 
@@ -817,8 +817,8 @@ def test_base_do_portico_por_pilar():
     assert b2.restricoes == (True, True, True, True, True, False) and dict(b2.molas) == {"RZ": 1234.0}
 
 
-def test_viga_sem_apoios_recebe_as_outras_sem_rotula_d1170():
-    """VI.10b (D-1170, obra real em que o TQS avisa «Viga sem apoios»): VS (0;0)→(0;4) não tem pilar, muro, apoio
+def test_viga_sem_apoios_recebe_as_outras_sem_rotula_d1220():
+    """VI.10b (D-1220, obra real em que o TQS avisa «Viga sem apoios»): VS (0;0)→(0;4) não tem pilar, muro, apoio
     declarado nem se apoia em outra viga; VA (0;0)→(5;0) e VB (0;4)→(5;4) se apoiam nela (apoio declarado) e no outro
     extremo nos pilares P1 (5;0) e P2 (5;4). Com a rótula do giro em torno do y local nas pontas de VA e VB sobre VS, o
     conjunto VS gira como corpo rígido em torno do próprio eixo (só a torção da VS liga os dois cantos: mecanismo).
@@ -840,8 +840,8 @@ def test_viga_sem_apoios_recebe_as_outras_sem_rotula_d1170():
     assert [d.elemento_id for d in s.diagnosticos if d.codigo == "K2-VIGA-SEM-APOIO"] == [vs.id]
 
 
-def test_balanco_apoiado_so_em_viga_fica_continuo_d1171():
-    """VI.10b (D-1171, obra real): V1 (0;0)→(5;0) nos pilares P1 e P2; VB (2,5;0)→(2,5;2) tem como único apoio a V1
+def test_balanco_apoiado_so_em_viga_fica_continuo_d1221():
+    """VI.10b (D-1221, obra real): V1 (0;0)→(5;0) nos pilares P1 e P2; VB (2,5;0)→(2,5;2) tem como único apoio a V1
     (apoio declarado) e a outra ponta livre: é um balanço que nasce na V1. Com a rótula no encontro o balanço gira livre
     (mecanismo). Oráculo: a barra da VB fica sem liberações e o aviso K2-BALANCO-EM-VIGA aponta a VB; uma viga com
     dois apoios em vigas continua rotulada nas pontas (D-51, teste do encontro em T acima)."""

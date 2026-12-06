@@ -171,8 +171,8 @@ def test_capitel_divide_flexao_e_torcao():
     assert dict(_barra(s, 0.65, 0.1, 0.65).modificadores)["grelha"] == pytest.approx((1.0, 0.5, 0.5, 0.25))
 
 
-def test_forma_a_89_999_graus_conta_como_90_d1172():
-    """D-1172 (hipótese): fôrma importada a 89,999° (ângulo arredondado na gravação) gera a mesma malha da de 90°;
+def test_forma_a_89_999_graus_conta_como_90_d1222():
+    """D-1222 (hipótese): fôrma importada a 89,999° (ângulo arredondado na gravação) gera a mesma malha da de 90°;
     a 89,9° (fora da tolerância de 0,01°) continua erro."""
     proj, ed, cob, _laje = _caso(angulo=89.999)
     s = _gerar(proj, ed, cob)

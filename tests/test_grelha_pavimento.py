@@ -651,8 +651,8 @@ def test_canto_de_pilar_sem_linha_chegando_nao_ganha_g11():
     assert g11 and not cantos & set(g11)
 
 
-def test_canto_em_l_encostado_fora_do_pilar_sem_elo_entre_apoios_d1173():
-    """D-1173 (VI.10b, obra real): as duas vigas do canto em L terminam 1 cm fora da face do pilar (P1 deslocado para
+def test_canto_em_l_encostado_fora_do_pilar_sem_elo_entre_apoios_d1223():
+    """D-1223 (VI.10b, obra real): as duas vigas do canto em L terminam 1 cm fora da face do pilar (P1 deslocado para
     (0,11; 0,11), canto a 1,4 cm da quina, dentro de b/2). Cada viga ganha o seu nó de apoio no canto (G7, ponta
     encostada na face); o encontro em L no mesmo ponto não pode ligar esses dois nós apoiados por elo rígido (o solver
     recusa: S2-ELO-APOIO). Cada viga vai ao seu apoio, como quando o encontro cai dentro do pilar."""

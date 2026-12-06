@@ -1,10 +1,10 @@
-"""D-1174 (VI.10b, obra real): linhas de laje de malhas diferentes chegando à mesma viga a 3 mm uma da outra.
+"""D-1224 (VI.10b, obra real): linhas de laje de malhas diferentes chegando à mesma viga a 3 mm uma da outra.
 
 Caso à mão: viga V4 em x = 3 entre a laje maciça L1 (x de 0 a 3, malha 0,351 m com origem 0: linhas y = 0,351·k) e a
 treliçada L2 (x de 3 a 6, vigotas correndo em x a meio intereixo do bordo: y = 0,21 + 0,42·k). Em y = 1,05 (vigota)
 e y = 1,053 (linha da maciça) as duas chegam à V4 a 3 mm, acima da precisão de 2 mm (D-97): sem a regra, a V4 ganha
 uma barra de 3 mm, rígida ao lado das de 35 cm, e o sistema da obra real ficou mal condicionado (o solver acusou
-resíduo alto). Hipótese D-1174: a linha que chega a menos de 5 mm de uma estação já existente na viga usa o nó dela.
+resíduo alto). Hipótese D-1224: a linha que chega a menos de 5 mm de uma estação já existente na viga usa o nó dela.
 """
 import pytest
 

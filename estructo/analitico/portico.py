@@ -557,7 +557,7 @@ class _Gerador:
                                 forma == "X" and recebe_no_x(r, dados[outra.id][1]) == outra.id)
                         engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
                         pendentes.append((v, outra, s, ponto, apoiada, apoiada and ponta and not engastada))
-        # VI.10b (D-1170, obra real com «Viga sem apoios» no TQS): a viga que não tem pilar, muro, apoio declarado nem se
+        # VI.10b (D-1220, obra real com «Viga sem apoios» no TQS): a viga que não tem pilar, muro, apoio declarado nem se
         # apoia em outra viga não segura giro nenhum; a rótula da ponta que se apoia nela deixava o conjunto girar como
         # corpo rígido em torno do eixo dela (mecanismo, matriz singular, edifício inteiro sem pórtico). O TQS só avisa
         # (***001 AVISO: Viga sem apoios) e processa. Aqui a ponta que se apoia nessa viga fica contínua (o giro passa
@@ -565,7 +565,7 @@ class _Gerador:
         sustentada = {vid for vid, ests in estacoes.items() if any(e.tipo in ("pilar", "muro") for e in ests)}
         sustentada |= {v.id for v, _r in vigas if v.id in eixos and getattr(v, "apoios", None)}
         sustentada |= {v.id for v, _o, _s, _p, apoiada, _rot in pendentes if apoiada}
-        # VI.10b (D-1171, obra real OBRA-2): a viga cujo único apoio é uma ponta sobre outra viga é um balanço que nasce
+        # VI.10b (D-1221, obra real OBRA-2): a viga cujo único apoio é uma ponta sobre outra viga é um balanço que nasce
         # nessa viga; com a rótula o balanço gira livre em torno dela (mecanismo). A ponta fica contínua (engastada na
         # torção da viga que a recebe), como o balanço que nasce em viga, com o aviso K2-BALANCO-EM-VIGA.
         apoios_da = {vid: sum(1 for e in ests if e.tipo in ("pilar", "muro")) for vid, ests in estacoes.items()}
@@ -577,14 +577,14 @@ class _Gerador:
             if rot and apoios_da.get(v.id, 0) == 1:
                 rot = False
                 self.aviso("K2-BALANCO-EM-VIGA", f"{v.nome}: o único apoio é a {outra.nome}; a ponta fica contínua "
-                           "(balanço que nasce na viga), sem rótula (hipótese D-1171)", v.id)
+                           "(balanço que nasce na viga), sem rótula (hipótese D-1221)", v.id)
             if rot and outra.id not in sustentada:
                 rot = False
                 if outra.id not in avisadas:
                     avisadas.add(outra.id)
                     self.aviso("K2-VIGA-SEM-APOIO", f"{outra.nome}: viga sem apoios (sem pilar, muro nem viga que a "
                                "receba); as vigas que se apoiam nela ficam contínuas no encontro, sem rótula "
-                               "(hipótese D-1170; o TQS só avisa «Viga sem apoios»)", outra.id)
+                               "(hipótese D-1220; o TQS só avisa «Viga sem apoios»)", outra.id)
             est = _Estacao(s, s, "viga")
             est.encontros.append((outra.id, ponto, rot))
             est.apoio_viga = apoiada

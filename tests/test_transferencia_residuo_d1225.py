@@ -1,4 +1,4 @@
-"""D-1175 (VI.10b, obra real): o resíduo de um nó só de laje (sem viga nem pilar) só bloqueia a transferência acima da
+"""D-1225 (VI.10b, obra real): o resíduo de um nó só de laje (sem viga nem pilar) só bloqueia a transferência acima da
 precisão relativa que o próprio solver aceita (`nucleo.RESIDUO_RELATIVO`, 1e-6 da carga); antes, 1e-9 travava o pórtico
 de uma obra com barras de laje de 6 mm junto à face de viga (1,9e-7 kN no PP). Caso: o modelo da S.3b (laje 4,00 × 2,50
 nas vigas 20 × 50); o resultado da grelha ganha, à mão, uma força vertical δ na ponta de uma barra de laje num nó

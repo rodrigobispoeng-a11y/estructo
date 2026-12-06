@@ -73,13 +73,13 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda")
 
 
-# VI.10b (D-1174, hipótese): linha de laje que chega a uma viga a menos disto de uma estação já existente (outra linha,
+# VI.10b (D-1224, hipótese): linha de laje que chega a uma viga a menos disto de uma estação já existente (outra linha,
 # pilar, encontro) usa o nó dela. Malhas diferentes dos dois lados da viga (maciça × treliçada) caíram a 3 mm numa obra
 # real, acima da precisão de 2 mm (D-97), e a barra de 3 mm da viga deixou o sistema mal condicionado (resíduo alto).
 DISTANCIA_MINIMA_ESTACOES = 0.005
 
 
-# VI.10b (D-1172, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
+# VI.10b (D-1222, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
 # real); até 0,01° dos eixos da planta conta como nos eixos (desvio de 0,17 mm por metro, abaixo da precisão da obra).
 TOL_ANGULO_FORMA = 0.01
 
@@ -688,7 +688,7 @@ class _Gerador:
                     if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, poli, _c in self.pilares):
                         continue                  # dentro do pilar: cada viga vai ao seu apoio
                     if self._na_zona_dos_dois(ponto, (va.id, ea), (vb.id, eb)):
-                        continue                  # D-1173: encostado na face, as duas já apoiam no mesmo pilar
+                        continue                  # D-1223: encostado na face, as duas já apoiam no mesmo pilar
                     nos = []
                     for v, r, eixo, outra in ((va, ra, ea, vb), (vb, rb, eb, va)):
                         s = _abscissa(eixo, ponto)
@@ -706,7 +706,7 @@ class _Gerador:
                     self.pares_elo.append(nos)
 
     def _na_zona_dos_dois(self, ponto, *vigas) -> bool:
-        """D-1173 (VI.10b, hipótese): encontro fora do polígono do pilar, mas dentro da zona de apoio das duas vigas no
+        """D-1223 (VI.10b, hipótese): encontro fora do polígono do pilar, mas dentro da zona de apoio das duas vigas no
         mesmo pilar (pontas encostadas na face, até b/2): cada viga já tem o seu nó apoiado ali, e um elo entre os dois
         nós apoiados é recusado pelo solver (S2-ELO-APOIO). Fica como o encontro dentro do pilar."""
         for pilar, _poli, _c in self.pilares:
@@ -1417,7 +1417,7 @@ class _Gerador:
             s = _abscissa(eixo, (x, y))
             perto = min((e for e, _t, _r in self.estacoes[v.id] if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
                         key=lambda e: abs(e - s), default=None)
-            if perto is not None and perto != s:          # D-1174: usa o nó da estação a menos de 5 mm
+            if perto is not None and perto != s:          # D-1224: usa o nó da estação a menos de 5 mm
                 s = perto
                 x, y = _ponto_em(eixo, s)
             self.estacoes[v.id].append((s, "laje", False))

@@ -2446,7 +2446,8 @@ implementado no Estructo.
   com Dados/Criar/Alterar RPU, Inserir RTE, ângulo, divisão, consistência [tela]
 - [x] LP.2a Diagramas em planta no editor (Geral › Visualizar › Diagramas): momento por metro das barras de laje da
   grelha na direção ativa, padrão do editor de armaduras de lajes, positivo verde e negativo vermelho [tela]
-- [ ] LP.2b Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo]
+- [x] LP.2b Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo] (`lajes/esforcos_rpu.py`,
+  D-1152)
 - [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]

@@ -195,12 +195,49 @@ class ElevacaoRpu:
                               self.cabo.placas, pts)
         return self.excentricidade(s)
 
+    def tensoes(self, s: float, m: float, p_por_metro: float | None = None) -> tuple[float, float]:
+        """(σsup, σinf) em MPa, tração positiva, na abscissa s com o momento externo m (kN·m/m, positivo tracionando
+        embaixo) e a força de protensão por metro (padrão: a adotada, Pinf). Resistência dos materiais com o Mcab:
+        σinf = −P/A + (M + P·e)/Wi = (M − Mcab,inf)/Wi e σsup = −P/A − (M + P·e)/Ws = −(M − Mcab,sup)/Ws, com A, Wi
+        e Ws por metro da seção no corte (Wi = ki·A, Ws = ks·A). Modo Tensões do EAGLPRO (LP.3b)."""
+        sc = self.secao_em(s)
+        m_inf, m_sup = self.mcab(s, p_por_metro)
+        a = sc.area / self.largura                                   # m²/m
+        wi, ws = sc.k_inf * a, sc.k_sup * a                          # m³/m
+        return -(m - m_sup) / ws / 1000.0, (m - m_inf) / wi / 1000.0
+
+    def tensao_media(self, s: float, p_por_metro: float | None = None) -> float:
+        """P/A (MPa, compressão positiva) na abscissa s: a «Tensão normal (Pinf/S)» do painel do EAGLPRO."""
+        p = self.p_por_metro if p_por_metro is None else p_por_metro
+        return p / (self.secao_em(s).area / self.largura) / 1000.0
+
     def mcab_do_cabo(self, s: float, p_por_metro: float | None = None) -> float:
         """Mcab como a linha verde do TQS (uma curva só): do lado do cabo, o da fibra inferior onde o cabo está abaixo
         do centro de gravidade (e ≤ 0: Mcab = Pinf·(|e| + k), positivo) e o da superior onde está acima (e > 0:
         −Pinf·(e + k)). Leitura da elevação do EAGLPRO explicada pelo Eng. Rodrigo em 06/12/2026."""
         m_inf, m_sup = self.mcab(s, p_por_metro)
         return m_inf if self.excentricidade(s) <= 1e-6 else m_sup          # e = 0 (pontas no CG): a inferior
+
+
+# --- limites de tensão (modo Tensões) --------------------------------------------------------------
+def fctk_inf(fck: float) -> float:
+    """fctk,inf = 0,7·fct,m, fct,m = 0,3·fck^(2/3) para fck ≤ 50 MPa (NBR 6118:2023, 8.2.5), MPa."""
+    return 0.7 * 0.3 * fck ** (2.0 / 3.0)
+
+
+def limites_de_tensao(finalidade: str, fck: float) -> tuple[float | None, float | None]:
+    """(limite de compressão, limite de tração), MPa em módulo, por finalidade da combinação, ou None quando não se
+    verifica. HIPÓTESE D-1154 (conservadora, pelos critérios mostrados no painel do EAGLPRO, «Lim. Compr. = 0,6» e
+    «Lim. Tração = 0» na CQPERM):
+    - quase permanente: descompressão, tração nula (ELS-D, NBR 6118:2023, 3.2.5 e tabela 13.4); compressão 0,6·fck;
+    - frequente: tração até fctk,inf (ELS-F, 3.2.2, com a resistência à tração de 8.2.5); compressão 0,6·fck;
+    - demais (característica, ELU): sem verificação de tensões."""
+    f = (finalidade or "").lower()
+    if "quase" in f:
+        return 0.6 * fck, 0.0
+    if "frequente" in f:
+        return 0.6 * fck, fctk_inf(fck)
+    return None, None
 
 
 # --- força por cabo ------------------------------------------------------------------------------

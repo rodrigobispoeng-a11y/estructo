@@ -94,6 +94,9 @@ class VistaElevacaoRpu(QWidget):
         self.ev: el.ElevacaoRpu | None = None
         self.env = None
         self.combinacao = 0
+        self.modo = "esforcos"                       # «esforcos» ou «tensoes» (LP.3b)
+        self.fck = 30.0                              # MPa, do pavimento (limites do modo Tensões)
+        self.finalidades: list[str] = []             # finalidade de cada combinação da lista
         self._ponto_ativo: int | None = None
         self._arrastando = False
         self.mensagem = "Escolha uma RPU (Elevação › Detalhar outra RPU) para ver a elevação."
@@ -113,6 +116,28 @@ class VistaElevacaoRpu(QWidget):
             return [], []
         k = self.combinacao
         return [v[k] for v in self.env.pico_max], [v[k] for v in self.env.pico_min]
+
+    def finalidade(self) -> str:
+        return self.finalidades[self.combinacao] if 0 <= self.combinacao < len(self.finalidades) else ""
+
+    def tensoes(self) -> tuple[list[float], list[float]]:
+        """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com Pinf (modo Tensões)."""
+        sup, inf = [], []
+        for x, m in zip(self.env.s, self.momentos()):
+            a, b = self.ev.tensoes(x, m)
+            sup.append(a)
+            inf.append(b)
+        return sup, inf
+
+    def limites(self) -> tuple[float | None, float | None]:
+        return el.limites_de_tensao(self.finalidade(), self.fck)
+
+    def excedidos(self) -> bool:
+        """Algum ponto passa dos limites de tensão da combinação (o «Limite(s) de tensões excedido» do EAGLPRO)."""
+        lc, lt = self.limites()
+        if lc is None:
+            return False
+        return any(v > lt + 1e-6 or v < -lc - 1e-6 for fibra in self.tensoes() for v in fibra)
 
     def rotulo_combinacao(self) -> str:
         return self.env.combinacoes[self.combinacao] if self.env is not None and self.env.combinacoes else "—"
@@ -140,6 +165,12 @@ class VistaElevacaoRpu(QWidget):
         esq, dir_ = 100.0, w - LARGURA_PAINEL - 50.0
         topo = 16.0
         alt = h - 2 * topo
+        if self.modo == "tensoes":                   # como o EAGLPRO: fibras sup. em cima, perfil, fibras inf. embaixo
+            return {"sup": QRectF(esq, topo, dir_ - esq, 0.27 * alt),
+                    "perfil": QRectF(esq, topo + 0.29 * alt, dir_ - esq, 0.25 * alt),
+                    "inf": QRectF(esq, topo + 0.56 * alt, dir_ - esq, 0.27 * alt),
+                    "valores": QRectF(esq - 30.0, topo + 0.86 * alt, dir_ - esq + 55.0, 0.14 * alt),
+                    "painel": QRectF(dir_ + 35.0, topo, LARGURA_PAINEL, alt)}
         return {"momentos": QRectF(esq, topo, dir_ - esq, 0.42 * alt),
                 "perfil": QRectF(esq, topo + 0.46 * alt, dir_ - esq, 0.30 * alt),
                 "valores": QRectF(esq - 30.0, topo + 0.80 * alt, dir_ - esq + 55.0, 0.20 * alt),
@@ -159,7 +190,12 @@ class VistaElevacaoRpu(QWidget):
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.mensagem)
             return
         q = self.quadros()
-        self._momentos(p, q["momentos"])
+        if self.modo == "tensoes":
+            sup, inf = self.tensoes()
+            self._fibra(p, q["sup"], "Fibras sup. (MPa)", sup, tracao_para_cima=True)
+            self._fibra(p, q["inf"], "Fibras inf. (MPa)", inf, tracao_para_cima=False)
+        else:
+            self._momentos(p, q["momentos"])
         self._perfil(p, q["perfil"])
         self._valores(p, q["valores"])
         self._painel(p, q["painel"])
@@ -203,6 +239,45 @@ class VistaElevacaoRpu(QWidget):
             p.setPen(QPen(cor, 2.0))
             p.drawLine(QPointF(x - 22.0, q.top() + 18.0), QPointF(x - 6.0, q.top() + 18.0))
             x -= 40.0
+
+    def _fibra(self, p: QPainter, q: QRectF, titulo: str, valores: list[float], tracao_para_cima: bool) -> None:
+        """Tensão numa fibra ao longo da RPU, como o modo Tensões do EAGLPRO: eixo zero e linhas tracejadas dos limites
+        da combinação (tração e −compressão) com o valor à esquerda; a curva fica verde dentro dos limites e vermelha
+        onde passa deles. A compressão aponta para o perfil do cabo (fibra sup.: tração para cima; inf.: para baixo)."""
+        self._titulo(p, q, titulo)
+        s = self.env.s
+        lc, lt = self.limites()
+        refs = [0.0] + ([lt, -lc] if lc is not None else [])
+        escala = max([abs(v) for v in valores] + [abs(r) for r in refs] + [1e-9])
+        sinal = -1.0 if tracao_para_cima else 1.0
+        meio = q.top() + 34.0 + (q.height() - 44.0) * 0.5
+        k = (q.height() - 60.0) * 0.5 / escala
+
+        def y(v: float) -> float:
+            return meio + sinal * k * v
+
+        x0, x1 = self.x_de(s[0], q), self.x_de(s[-1], q)
+        p.setFont(QFont("Consolas", 8))
+        for r in refs:
+            p.setPen(QPen(BRANCO if r else CINZA, 1, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(x0, y(r)), QPointF(x1, y(r)))
+            p.setPen(BRANCO)
+            rotulo = _fmt(r)
+            p.drawText(QPointF(q.left() - 8.0 - QFontMetricsF(p.font()).horizontalAdvance(rotulo), y(r) + 4.0), rotulo)
+
+        def fora(v: float) -> bool:
+            return lc is not None and (v > lt + 1e-6 or v < -lc - 1e-6)
+
+        for i in range(len(s) - 1):
+            ruim = fora(valores[i]) or fora(valores[i + 1])
+            p.setPen(QPen(VERMELHO if ruim else VERDE, 2.0))
+            p.drawLine(QPointF(self.x_de(s[i], q), y(valores[i])), QPointF(self.x_de(s[i + 1], q), y(valores[i + 1])))
+        # valores nos extremos de cada trecho (máximo e mínimo), como os números do EAGLPRO
+        p.setFont(QFont("Consolas", 8))
+        for i in (max(range(len(s)), key=lambda j: valores[j]), min(range(len(s)), key=lambda j: valores[j])):
+            p.setPen(VERMELHO if fora(valores[i]) else VERDE)
+            _texto_centrado(p, min(max(self.x_de(s[i], q), x0 + 24.0), x1 - 24.0),
+                            y(valores[i]) + (-6.0 if (valores[i] * sinal < 0) else 14.0), _fmt(valores[i]))
 
     def _geometria_perfil(self, q: QRectF):
         """(base, altura em px, altura total em cm, py) da elevação: z do cabo (cm a partir do fundo mais baixo) → y."""
@@ -382,17 +457,22 @@ class VistaElevacaoRpu(QWidget):
         p.setPen(QPen(CINZA, 1))
         p.drawRect(q)
         ev, s, m = self.ev, self.env.s, self.momentos()
-        qm = self.quadros()["momentos"]              # colunas alinhadas com as abscissas dos diagramas
+        qm = self.quadros()["perfil"]              # colunas alinhadas com as abscissas dos diagramas
         mx, mn = self.picos()
         colunas = max(4, min(len(s), int(q.width() // 58)))
         idx = sorted({round(i * (len(s) - 1) / (colunas - 1)) for i in range(colunas)})
         p.setFont(QFont("Consolas", 8))
         # Unidade dos momentos indicada no topo do diagrama (Rodrigo, 06/12): rótulos só com o nome.
-        linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
-                  ("Mcab", lambda i: _fmt(self._m(ev.mcab_do_cabo(s[i]))), COR_MCAB),
-                  ("Mmáx", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
-                  ("Mméd", lambda i: _fmt(self._m(m[i])), COR_MEDIO),
-                  ("Mmín", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
+        if self.modo == "tensoes":
+            sup, inf = self.tensoes()
+            linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO), ("σsup", lambda i: _fmt(sup[i]), VERDE),
+                      ("σinf", lambda i: _fmt(inf[i]), VERDE))
+        else:
+            linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
+                      ("Mcab", lambda i: _fmt(self._m(ev.mcab_do_cabo(s[i]))), COR_MCAB),
+                      ("Mmáx", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
+                      ("Mméd", lambda i: _fmt(self._m(m[i])), COR_MEDIO),
+                      ("Mmín", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
         passo = q.height() / (len(linhas) + 0.5)
         for k, (rot, f, cor) in enumerate(linhas):
             yb = q.top() + passo * (k + 1)
@@ -404,6 +484,26 @@ class VistaElevacaoRpu(QWidget):
     def linhas_do_painel(self) -> list[str]:
         ev, r = self.ev, self.rpu
         uf = self._uf()
+        if self.modo == "tensoes":
+            lc, lt = self.limites()
+            pa = [ev.tensao_media(x) for x in self.env.s]
+            return [f"Combinação: {self.rotulo_combinacao()}", "",
+                    f"fck        = {_fmt(self.fck, 0)} MPa",
+                    f"fctk,inf   = {_fmt(el.fctk_inf(self.fck))} MPa",
+                    f"Lim. compr.= {'—' if lc is None else _fmt(lc) + ' MPa'}",
+                    f"Lim. tração= {'—' if lt is None else _fmt(lt) + ' MPa'}",
+                    f"Cabos      = {ev.n_adotado}",
+                    f"Cord./cabo = {r.cordoalhas_por_cabo}",
+                    f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}",
+                    f"Hip. grelha= {'Sim' if r.hiperestatico_calculado else 'Não'}",
+                    "",
+                    "Tensão normal (Pinf/S):",
+                    f" Mínima = {_fmt(min(pa))} MPa",
+                    f" Máxima = {_fmt(max(pa))} MPa",
+                    f" Média  = {_fmt(sum(pa) / len(pa))} MPa",
+                    "",
+                    "Tensões: (+) tração",
+                    "Limites: hipótese D-1154"]
         esp = pl.espacamento(r, ev.n_adotado) * 100.0
         return [f"Combinação: {self.rotulo_combinacao()}", "",
                 f"RPU        = {r.nome}",

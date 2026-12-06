@@ -282,7 +282,7 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     from estructo.lajes import elevacao_rpu as el
     from estructo.lajes import esforcos_rpu as er
     assert editor.botoes["modo_elevacao"].isEnabled() and editor.botoes["detalhar_rpu"].isEnabled()
-    assert not editor.botoes["elev_tensoes"].isEnabled()
+    assert not editor.botoes["elev_armaduras"].isEnabled()
     r = _rpu_no_meio(editor)
     editor.area.selecionada = r
     assert editor.modo_elevacao()
@@ -363,3 +363,29 @@ def test_dados_da_secao_no_modo_elevacao(editor, qtbot):
     assert d.campos["area"].text() == "1000,00" and d.campos["ycg"].text() == "5,0"
     assert d.campos["inercia"].text() == "8333" and d.campos["largura"].text() == "200"
     d.grab()
+
+
+def test_modo_tensoes_da_elevacao(editor, qtbot):
+    """LP.3b: Elevação › Visualizar › Tensões troca o diagrama de momentos pelas tensões nas fibras (as de
+    `ElevacaoRpu.tensoes` com o momento médio da combinação), com os limites da finalidade (D-1154) e o aviso dos
+    limites excedidos; Esforços volta aos momentos."""
+    from estructo.lajes import elevacao_rpu as el
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.botoes["elev_tensoes"].isEnabled()
+    assert editor.modo_diagrama("tensoes")
+    v = editor.elevacao
+    assert v.modo == "tensoes" and editor.botoes["elev_tensoes"].isChecked()
+    assert not editor.botoes["elev_esforcos"].isChecked()
+    assert set(v.quadros()) == {"sup", "perfil", "inf", "valores", "painel"}
+    assert v.fck == pytest.approx(editor.edificio.fck_do_pavimento(editor.pavimento))
+    assert v.finalidade() == "quase permanente"
+    assert v.limites() == el.limites_de_tensao("quase permanente", v.fck)
+    sup, inf = v.tensoes()
+    s, m = v.env.s, v.momentos()
+    assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3]))
+    textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
+    assert ("*** Aviso: limite(s) de tensões excedido(s) na combinação QP1." in textos) == v.excedidos()
+    assert any(l.startswith("Tensões: (+) tração") for l in v.linhas_do_painel())
+    v.grab()
+    assert editor.modo_diagrama("esforcos") and v.modo == "esforcos" and "momentos" in v.quadros()

@@ -279,3 +279,28 @@ def test_trechos_de_secao_e_propriedades_por_metro():
     v = propriedades_por_metro(tr[0][2], ev.largura)
     assert (v["area"], v["ycg"], v["inercia"], v["ws"], v["wi"], v["h"], v["largura"]) == pytest.approx(
         (2000.0, 10.0, 66666.667, 6666.667, 6666.667, 20.0, 200.0))
+
+
+def test_tensoes_nas_fibras_pela_resistencia_dos_materiais():
+    """Modo Tensões (LP.3b). Biapoiada h = 20 cm, ponto baixo em x = 4 m posto em e = −5 cm. À mão, por metro:
+    A = 0,20 m², W = 0,20²/6 = 0,006667 m³; σinf = −P/A + (M + P·e)/W, σsup = −P/A − (M + P·e)/W (tração +).
+    Com M = 30 kN·m/m: σinf = −5P + (30 − 0,05P)/0,006667 kPa. Nas pontas (e = 0, M = 0): σ = −P/A nas duas."""
+    s, m = _biapoiada(30.0)
+    ev = el.elevacao(_rpu(pontos=[(0.0, 0.0), (L, 0.0)]), H, s, m, m)
+    i = next(k for k, p in enumerate(ev.cabo.elevacao) if p.x == pytest.approx(400))
+    ev.definir_excentricidade(i, -0.05)
+    p = ev.p_por_metro
+    w = 0.20 ** 2 / 6.0
+    sinf = (-p / 0.20 + (30.0 - 0.05 * p) / w) / 1000.0
+    ssup = (-p / 0.20 - (30.0 - 0.05 * p) / w) / 1000.0
+    assert ev.tensoes(4.0, 30.0) == pytest.approx((ssup, sinf))
+    assert ev.tensoes(0.0, 0.0) == pytest.approx((-p / 0.20 / 1000.0, -p / 0.20 / 1000.0))
+    assert ev.tensao_media(4.0) == pytest.approx(p / 0.20 / 1000.0)
+
+
+def test_limites_de_tensao_por_finalidade():
+    """D-1154 (hipótese): QP tração nula, frequente fctk,inf; compressão 0,6·fck. fck = 25: fct,m = 0,3·25^(2/3) =
+    2,565 MPa, fctk,inf = 0,7·2,565 = 1,795 MPa; 0,6·25 = 15 MPa (o «−15,00» do eixo do EAGLPRO)."""
+    assert el.limites_de_tensao("quase permanente", 25.0) == pytest.approx((15.0, 0.0))
+    assert el.limites_de_tensao("frequente", 25.0) == pytest.approx((15.0, 1.7955), abs=1e-3)
+    assert el.limites_de_tensao("ELU", 25.0) == (None, None)

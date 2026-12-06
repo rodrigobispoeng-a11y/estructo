@@ -423,3 +423,20 @@ def test_bloco_na_camada_sapatas_do_tqs(tmp_path):
     d.saveas(tmp_path / "FOR0001.DXF")
     msgs = _mensagens(fd.conferir(e, pav.id, fd.ler_formas(tmp_path / "FOR0001.DXF")))
     assert not any("sapata" in x for x in msgs if "S1" not in x), msgs
+
+
+def test_bloco_fora_da_camada_sapatas_nao_se_confere(tmp_path):
+    """T.10f (Rangel, FOR0002): fôrma do TQS sem nenhuma linha na camada SAPATAS (blocos em outra camada): o bloco do
+    Estructo não sai como «4 de 4 arestas fora da fôrma do TQS»."""
+    from estructo.fundacoes.blocos.contrato import Estaca
+    from estructo.modelo import elementos as el
+    e, pav = _sapatas()
+    pav.sapatas = []
+    pav.blocos.append(el.BlocoEstacas(nome="B7", origem=(5.0, 0.0),
+                                      contorno=[(-0.5, -0.3), (0.5, -0.3), (0.5, 0.3), (-0.5, 0.3)],
+                                      estacas=[Estaca("E1", 0.0, 0.0, 0.30)]))
+    d = ezdxf.new()
+    d.modelspace().add_circle((0, 0), 20, dxfattribs={"layer": "PILNASC"})
+    d.saveas(tmp_path / "FOR0001.DXF")
+    msgs = _mensagens(fd.conferir(e, pav.id, fd.ler_formas(tmp_path / "FOR0001.DXF")))
+    assert not any("B7" in x for x in msgs), msgs

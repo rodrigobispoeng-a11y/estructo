@@ -618,7 +618,8 @@ def _sapatas(pav, figs, formas: FormasTQS, tol, saida: list[Diferenca]) -> int:
     # T.10f (Yara, 00-FUNDAÇÃO): o TQS desenha os blocos na mesma camada SAPATAS; sem eles, os 48 blocos saíam como
     # «linhas de sapata na fôrma do TQS sem sapata do Estructo»
     ids_sapatas = {s.id for s in getattr(pav, "sapatas", [])}
-    ids = ids_sapatas | {b.id for b in getattr(pav, "blocos", [])}
+    # Rangel (FOR0002): o bloco fora da camada SAPATAS (nenhuma linha nela) não se confere por ela
+    ids = ids_sapatas | ({b.id for b in getattr(pav, "blocos", [])} if formas.sapatas else set())
     sapatas = [f for f in figs if f.elemento_id in ids]
     if not sapatas and not formas.sapatas:
         return 0

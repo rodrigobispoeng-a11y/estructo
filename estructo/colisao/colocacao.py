@@ -1505,6 +1505,11 @@ def _viga(doc) -> Colocacao:
         barras += ba
         hosp = hosp or ha
         contatos |= ca
+        # as pernas dos U da fretagem se apoiam nas longitudinais da passiva (`protensao.fretagem.geometria`: por
+        # dentro delas, encostadas, como a barra no canto do estribo): contato esperado, conferido pelo raio nominal
+        # (revisão do 3D da calculadora V-PRO, 06/12/2026: C1 «envolvente» de 12,6 × 14,9 mm entre o U e a N2)
+        contatos |= {frozenset((u.id, b.id)) for u in ba if u.id.startswith("fretagem")
+                     for b in barras if b.papel == "longitudinal"}
         grupos.update({b.id: () for b in ba})
     origem = "viga protendida" if m else "viga"
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem=origem, pecas=pecas, nos=nos)

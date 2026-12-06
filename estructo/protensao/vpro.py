@@ -24,6 +24,7 @@ Hipóteses desta fatia (D-896, a confirmar na validação contra o V-PRO):
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field, replace
 
@@ -386,6 +387,8 @@ class ResultadoVPro:
                                                                             float(np.max(top[0])) <= ls + 1e-6)
             ok_c = min(float(np.min(fun[1])), float(np.min(top[1]))) >= lc - 1e-6
             sai.append((res, ok_t and ok_c))
+        w = els_w(self)                         # 17.3.3.2 (item ELS-W da árvore em vermelho se passar do limite)
+        sai.append(("ELS-W", max(float(np.max(w["inf"])), float(np.max(w["sup"]))) <= w["lim"] + 1e-9))
         sai.append(("Cisalhamento", float(np.max(self.cortante["vsd"])) <= self.cortante["vrd2"] + 1e-6))
         return sai
 
@@ -758,6 +761,39 @@ def _suave(cabo: Cabo, xs, zs, n_ini: int, n_fim: int) -> Cabo:
     return Cabo(cabo.nome, cabo.n, cabo.cordoalha, cabo.protensao, cabo.placas, pts)
 
 
+def _pontas_retas(xs, zs) -> tuple[int, int]:
+    """Quantos pontos fixos (trecho reto da ancoragem) há em cada ponta do traçado pelos grips."""
+    n_ini = 2 if len(xs) > 3 and abs(zs[1] - zs[0]) < 1e-9 else 1
+    n_fim = 2 if len(xs) > 3 and abs(zs[-2] - zs[-1]) < 1e-9 else 1
+    return n_ini, n_fim
+
+
+def _impor(base: Cabo, viga: VigaVPro, indices: list[int], z_novo: float, r_min: float, cobrimento: float,
+           n_ini: int, n_fim: int) -> Cabo:
+    """Os pontos `indices` do traçado pelos grips levados a `z_novo`, suave, dentro da viga e com R ≥ `r_min`: se o
+    raio ficaria abaixo, os pontos param no z mais perto do pedido que ainda o respeita."""
+    xs = [p.x for p in base.elevacao]
+    zs = [p.z for p in base.elevacao]
+    # nunca além da viga (Eng. Rodrigo, 05/12/2026 18h33): o eixo do cabo fica a `cobrimento` das faces; a Hermite
+    # monótona não passa dos pontos, então o cabo inteiro fica dentro
+    alvo = min(max(z_novo, cobrimento), viga.secao.h - cobrimento)
+
+    def com(f):
+        zz = list(zs)
+        for i in indices:
+            zz[i] = zs[i] + f * (alvo - zs[i])
+        return _suave(base, xs, zz, n_ini, n_fim)
+
+    novo = com(1.0)
+    if raio_minimo(novo) >= r_min - 1e-6:
+        return novo
+    lo, hi = 0.0, 1.0                     # fração do caminho z0 → alvo que ainda respeita o raio
+    for _ in range(30):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if raio_minimo(com(mid)) >= r_min - 1e-6 else (lo, mid)
+    return com(lo)
+
+
 def arrastar_grip(cabo: Cabo, viga: VigaVPro, x_grip: float, z_novo: float, r_min: float = R_MIN_PADRAO,
                   cobrimento: float = Z_MIN) -> Cabo:
     """Arrasta o grip em `x_grip` para `z_novo` (cm do fundo). O traçado continua suave (Hermite monótona) e, se
@@ -770,28 +806,39 @@ def arrastar_grip(cabo: Cabo, viga: VigaVPro, x_grip: float, z_novo: float, r_mi
         i = next(j for j, x in enumerate(xs) if abs(x - x_grip) < 0.5)
     except StopIteration:
         raise ErroVPro(f"Não há grip em x = {x_grip:.1f} cm.") from None
-    n_ini = 2 if len(xs) > 3 and abs(zs[1] - zs[0]) < 1e-9 and xs[1] < x_grip else 1
-    n_fim = 2 if len(xs) > 3 and abs(zs[-2] - zs[-1]) < 1e-9 and xs[-2] > x_grip else 1
+    n_ini, n_fim = _pontas_retas(xs, zs)
+    n_ini = n_ini if xs[n_ini - 1] < x_grip else 1
+    n_fim = n_fim if xs[-n_fim] > x_grip else 1
     if i < n_ini or i > len(xs) - 1 - n_fim:
         raise ErroVPro("O trecho reto da ancoragem não se arrasta pelos grips.")
-    # nunca além da viga (Eng. Rodrigo, 05/12/2026 18h33): o eixo do cabo fica a `cobrimento` das faces; a Hermite
-    # monótona não passa dos pontos, então o cabo inteiro fica dentro
-    alvo = min(max(z_novo, cobrimento), viga.secao.h - cobrimento)
-    z0 = zs[i]
+    return _impor(base, viga, [i], z_novo, r_min, cobrimento, n_ini, n_fim)
 
-    def com(z):
-        zz = list(zs)
-        zz[i] = z
-        return _suave(base, xs, zz, n_ini, n_fim)
 
-    novo = com(alvo)
-    if raio_minimo(novo) >= r_min - 1e-6:
-        return novo
-    lo, hi = 0.0, 1.0                     # fração do caminho z0 → alvo que ainda respeita o raio
-    for _ in range(30):
-        mid = 0.5 * (lo + hi)
-        lo, hi = (mid, hi) if raio_minimo(com(z0 + mid * (alvo - z0))) >= r_min - 1e-6 else (lo, mid)
-    return com(z0 + lo * (alvo - z0))
+def elevar_ponto(cabo: Cabo, viga: VigaVPro, x: float, z_novo: float, r_min: float = R_MIN_PADRAO,
+                 cobrimento: float = Z_MIN) -> Cabo:
+    """«Elevação do cabo» do editor (como no FNSvigas): o grip mais perto de `x` (cm da face externa do 1º apoio) vai
+    a `z_novo`, pelas mesmas regras do arrasto (suave, dentro da viga, raio mínimo)."""
+    base = com_grips(cabo, viga)
+    xs = [p.x for p in base.elevacao]
+    n_ini, n_fim = _pontas_retas(xs, [p.z for p in base.elevacao])
+    livres = xs[n_ini:len(xs) - n_fim]
+    if not livres:
+        raise ErroVPro("O cabo não tem grips para editar.")
+    return arrastar_grip(cabo, viga, min(livres, key=lambda g: abs(g - x)), z_novo, r_min, cobrimento)
+
+
+def trecho_reto(cabo: Cabo, viga: VigaVPro, x1: float, x2: float, z_novo: float, r_min: float = R_MIN_PADRAO,
+                cobrimento: float = Z_MIN) -> Cabo:
+    """«Trecho reto do cabo» do editor (como no FNSvigas): os grips entre `x1` e `x2` (cm) vão todos a `z_novo`
+    (o trecho fica reto entre eles); suave fora dele, dentro da viga e com o raio mínimo."""
+    base = com_grips(cabo, viga)
+    xs = [p.x for p in base.elevacao]
+    n_ini, n_fim = _pontas_retas(xs, [p.z for p in base.elevacao])
+    a, b = sorted((x1, x2))
+    indices = [i for i in range(n_ini, len(xs) - n_fim) if a - 0.5 <= xs[i] <= b + 0.5]
+    if not indices:
+        raise ErroVPro("Nenhum grip no trecho escolhido: escolha um trecho maior ao longo do cabo.")
+    return _impor(base, viga, indices, z_novo, r_min, cobrimento, n_ini, n_fim)
 
 
 # ---------------------------------------------------------------------------------------------- passiva (VP.5)
@@ -838,8 +885,8 @@ def entrada_avulsa(viga: VigaVPro):
     from estructo.vigas import entrada as en
     s0 = viga.s_inicio
     (a0, a1), (b0, b1) = viga.apoios[0], viga.apoios[-1]
-    ap1 = en.ApoioViga("P1", "PILAR", s0 + a0 / 100.0, s0 + a1 / 100.0)
-    ap2 = en.ApoioViga("P2", "PILAR", s0 + b0 / 100.0, s0 + b1 / 100.0)
+    ap1 = en.ApoioViga("P1", en.PILAR, s0 + a0 / 100.0, s0 + a1 / 100.0)
+    ap2 = en.ApoioViga("P2", en.PILAR, s0 + b0 / 100.0, s0 + b1 / 100.0)
     vao = en.VaoViga(1, ap1.s1, ap2.s0, ap1, ap2)
     return en.VigaEntrada(viga.nome, viga.nome, viga.secao.bw / 100.0, viga.secao.h / 100.0,
                           (viga.eixos[-1] - viga.eixos[0]) / 100.0, (ap1, ap2), (vao,), protendida=True,
@@ -858,18 +905,32 @@ def esforco_elu(res: ResultadoVPro):
     return EsforcoViga(v.nome, SOLVER, (d,), "calculadora de viga protendida (avulsa)")
 
 
-def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None):
+def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None, edicoes: dict | None = None):
     """(dimensionamento, armação) da passiva no padrão das vigas do Estructo com o As desta calculadora. Viga do
     modelo: `entrada`, o `esforco` de ELU da grelha e os `par` da viga (os do processamento); avulsa: os sintetizados
-    aqui. Sem Qt."""
+    aqui. `edicoes`: as edições do editor de armaduras comum das vigas (VP.8, pedido do Eng. Rodrigo, 06/12/2026),
+    com os nomes dos campos da `Viga` do modelo: `tipo_estribo`, `bitolas_impostas`, `edicoes_armadura` (juntar,
+    agrupar, apagar, inserir, estribos, pele: `vigas.juncao`) e `cortes_extras`, aplicadas como no processamento das
+    vigas (`vigas.processamento`). Sem Qt."""
     from estructo.protensao import processamento as pp
     from estructo.vigas import armacao as am
     from estructo.vigas import dimensionamento as dm
+    from estructo.vigas import juncao
+    e = edicoes or {}
     entrada = entrada_avulsa(res.viga) if entrada is None else entrada
+    extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in e.get("cortes_extras") or ())
+    if extras:
+        entrada = replace(entrada, cortes_extras=extras)
     esforco = esforco_elu(res) if esforco is None else esforco
     par = dm.ParametrosViga(fck=res.viga.fck) if par is None else replace(par, fck=res.viga.fck)
     dim = pp.dimensionamento_da_passiva(entrada, esforco, prot_da_passiva(res), par)
-    return dim, am.armar_viga(dim, am.ParametrosArmacao())
+    par_arm = am.ParametrosArmacao(tipo_estribo=e.get("tipo_estribo") or "Automático",
+                                   bitolas_impostas=tuple(sorted((str(k), float(x)) for k, x in
+                                                                 (e.get("bitolas_impostas") or {}).items())))
+    arm = am.armar_viga(dim, par_arm)
+    if e.get("edicoes_armadura"):
+        arm, _avisos = juncao.aplicar(arm, dim, e["edicoes_armadura"])
+    return dim, arm
 
 
 # ---------------------------------------------------------------------------------------------- cabos (VP.6)
@@ -894,42 +955,271 @@ def cabo_para_detalhe(viga: VigaVPro, cabo: Cabo) -> dict:
             "apoios": apoios, "ativa": PROTENSAO[cabo.protensao], "livres": livres, "passiva_dxf": ""}
 
 
-def documento_cabos(res: ResultadoVPro, nome: str | None = None, nomes_apoios: list[str] | None = None):
-    """Documento do Estructo com a elevação e os cortes de cada cabo (um abaixo do outro), no padrão do FNSvigas e
-    da viga protendida do modelo. Sobe ErroVPro quando o detalhe não cabe (placas…), com o motivo."""
-    from estructo.aplicacoes import viga_desenho as vd
-    from estructo.desenho import documento as dd
+def ajustes_do_cabo(ajustes: dict | None = None) -> dict:
+    """Os ajustes do detalhe de um cabo (os do editor), completos com os padrões do app (`protensao.cabos.ajustes`)."""
+    from types import SimpleNamespace
+
     from estructo.protensao import cabos as cb
-    from estructo.protensao import desenho as pdes
+    return cb.ajustes(SimpleNamespace(protensao_ajustes=ajustes or {}))
+
+
+def _dxf_do_cabo(viga: VigaVPro, c: Cabo, a: dict, titulo: str, nomes_apoios: list[str] | None):
+    """(documento ezdxf da elevação e dos cortes, DetalheCabos, dicionário do cabo) de um cabo da calculadora, pelo
+    mesmo caminho da viga protendida do modelo (`protensao.cabos.documento_dxf`)."""
+    from estructo.protensao import cabos as cb
     from estructo.protensao.vigacalc import protensao_dxf as pdxf
     from estructo.protensao.vigacalc import protensao_tqs as ptqs
+    d = cabo_para_detalhe(viga, c)
+    cabo_tqs, viga_tqs = ptqs.cabo_calculado(d)
+    try:
+        det = cb.detalhe(cabo_tqs, viga_tqs, a)
+    except ValueError as erro:
+        raise ErroVPro(f"Cabo {c.nome}: {erro}") from erro
+    aj = cb.ped.para_ajustes(a)
+    dxf = pdxf.documento(det, cb.gabarito_sem_pilares(viga_tqs.gabarito, viga_tqs.apoios), (), titulo=titulo,
+                         ajustes=aj, passiva=None, secao=None)
+    cb.pilares_como_na_passiva(dxf, viga_tqs.apoios, nomes_apoios or [n for n, _ in d["apoios"]], aj.escala)
+    cb.escalas_h_v(dxf, aj.escala)
+    cb.ticks_na_face(dxf, det, aj)
+    dxf.cortes_estructo = cb.organizar_cortes(dxf, det, aj, a)
+    return dxf, det, d
 
+
+def _titulo_do_cabo(viga: VigaVPro, c: Cabo) -> str:
+    from estructo.protensao import cabos as cb
+    return cb.TITULO_ELEVACAO if len(viga.cabos) == 1 else f"{cb.TITULO_ELEVACAO} - {c.nome}"
+
+
+def _empilhar(doc, dxf, dx: float, y_base: float) -> tuple[float, float, list]:
+    """Põe a elevação e os cortes de `dxf` no documento com o topo em `y_base` (m); (dy, y de baixo, objetos)."""
+    from estructo.protensao import desenho as pdes
+    _n0, prov = pdes.objetos_dos_cabos(dxf, 0.0, 0.0)
+    y0, y1 = pdes._limites_y(prov)
+    dy = y_base - y1
+    niveis, objetos = pdes.objetos_dos_cabos(dxf, dx, dy)
+    existentes = {n.numero for n in doc.niveis}
+    doc.niveis += [n for n in niveis if n.numero not in existentes]
+    doc.objetos += objetos
+    return dy, dy + y0 - pdes.FOLGA_ABAIXO, objetos
+
+
+def documento_cabos(res: ResultadoVPro, nome: str | None = None, nomes_apoios: list[str] | None = None,
+                    ajustes: dict | None = None):
+    """Documento do Estructo com a elevação e os cortes de cada cabo (um abaixo do outro), no padrão do FNSvigas e
+    da viga protendida do modelo. Sobe ErroVPro quando o detalhe não cabe (placas…), com o motivo. `ajustes`: nome
+    do cabo → ajustes do editor."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import documento as dd
     v = res.viga
     doc = dd.DocumentoDesenho(tipo="detalhe_tipico", nome=f"{nome or v.nome} - cabos", escala=vd.E)
     doc.niveis = []
     y_base = 0.0
     for c in v.cabos:
-        d = cabo_para_detalhe(v, c)
-        cabo_tqs, viga_tqs = ptqs.cabo_calculado(d)
-        a = cb.ajustes(None)
-        try:
-            det = cb.detalhe(cabo_tqs, viga_tqs, a)
-        except ValueError as erro:
-            raise ErroVPro(f"Cabo {c.nome}: {erro}") from erro
-        aj = cb.ped.para_ajustes(a)
-        titulo = cb.TITULO_ELEVACAO if len(v.cabos) == 1 else f"{cb.TITULO_ELEVACAO} - {c.nome}"
-        dxf = pdxf.documento(det, cb.gabarito_sem_pilares(viga_tqs.gabarito, viga_tqs.apoios), (), titulo=titulo,
-                             ajustes=aj, passiva=None, secao=None)
-        cb.pilares_como_na_passiva(dxf, viga_tqs.apoios, nomes_apoios or [n for n, _ in d["apoios"]], aj.escala)
-        cb.escalas_h_v(dxf, aj.escala)
-        cb.ticks_na_face(dxf, det, aj)
-        dxf.cortes_estructo = cb.organizar_cortes(dxf, det, aj, a)
-        _n0, prov = pdes.objetos_dos_cabos(dxf, 0.0, 0.0)
-        y0, y1 = pdes._limites_y(prov)
-        dy = y_base - y1
-        niveis, objetos = pdes.objetos_dos_cabos(dxf, 0.0, dy)
-        existentes = {n.numero for n in doc.niveis}
-        doc.niveis += [n for n in niveis if n.numero not in existentes]
-        doc.objetos += objetos
-        y_base = dy + y0 - pdes.FOLGA_ABAIXO
+        dxf, _det, _d = _dxf_do_cabo(v, c, ajustes_do_cabo((ajustes or {}).get(c.nome)), _titulo_do_cabo(v, c),
+                                     nomes_apoios)
+        _dy, y_base, _obj = _empilhar(doc, dxf, 0.0, y_base)
     return doc
+
+
+# --------------------------------------------------------------------------- passiva + cabos num detalhe só (VP.8)
+# Pedido do Eng. Rodrigo (06/12/2026): «quero ver a armadura passiva junto com a elevação dos cabos; quero ver os botões
+# de edição das elevações, de ajuste de traçado, como no FNSvigas». O documento é o da viga protendida do modelo
+# (`protensao.desenho.documento`): a passiva das vigas de concreto armado e, abaixo, os cabos, alinhados em x (a face
+# externa do 1º apoio no mesmo x), com `aplicacao["protensao"]` no formato que a aba «Protensão» do editor de
+# armaduras lê. O cabo ATIVO é o editável (o editor de cabos do VigaCalc trata um cabo por detalhe); os outros vêm
+# abaixo dele, só desenhados.
+def documento_viga(res: ResultadoVPro, passiva: dict | None = None, ajustes: dict | None = None,
+                   ativo: str | None = None, nome: str | None = None, edicoes: dict | None = None,
+                   fretagem: bool = False):
+    """Documento «armadura_viga» da calculadora: passiva (`detalhar_passiva`) + cabos, com as ferramentas da aba
+    «Protensão». `ajustes`: nome do cabo → ajustes do editor; `ativo`: o cabo editável (padrão, o primeiro)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.protensao import cabos as cb
+    from estructo.protensao import desenho as pdes
+    from estructo.protensao import editor as ped_estructo
+    v = res.viga
+    nome = nome or v.nome
+    dim, arm = detalhar_passiva(res, **(passiva or {}), edicoes=edicoes)
+    doc = vd.documento(dim, arm, nome)
+    if not v.cabos:
+        doc.aplicacao[pdes.CHAVE_APLICACAO] = {"erro": "a viga não tem cabos", "avisos": []}
+        return doc
+    c_ativo = next((c for c in v.cabos if c.nome == ativo), v.cabos[0])
+    ordem = [c_ativo] + [c for c in v.cabos if c is not c_ativo]
+    info = {"cordoalhas": int(c_ativo.n), "fck": v.fck, "ativa": c_ativo.protensao,
+            "ok_servico": bool(res.ok_servico), "avisos": [], "cabo": c_ativo.nome,
+            "cabos": [c.nome for c in v.cabos]}
+    dx = v.s_inicio
+    y_base, _ = pdes._limites_y(doc.objetos)
+    y_base -= pdes.FOLGA_ABAIXO
+    for k, c in enumerate(ordem):
+        a = ajustes_do_cabo((ajustes or {}).get(c.nome))
+        try:
+            dxf, det, d = _dxf_do_cabo(v, c, a, _titulo_do_cabo(v, c), None)
+        except ErroVPro as erro:
+            if k == 0:
+                info["erro"] = str(erro)
+                doc.aplicacao[pdes.CHAVE_APLICACAO] = info
+                return doc
+            info["avisos"].append(str(erro))
+            continue
+        dy, y_base, objetos = _empilhar(doc, dxf, dx, y_base)
+        if k:
+            continue
+        info.update({"objetos_cabos": [o.id for o in objetos], "origem_cabos": [dx, dy], "ajustes": a,
+                     "eixos": [x for x, _ in cb.pdet.eixos_finais(det, cb.ped.para_ajustes(a))],
+                     "objetos": ped_estructo.objetos_do_detalhe(det, a, getattr(dxf, "cortes_estructo", None)),
+                     "ponta": d["nos"][0], "cabo_edicoes": []})
+        try:                   # cordoalhas e ancoragens em 3D («Ferros em 3D» do editor), como no modelo (W.8)
+            info["modelo_3d"] = cb.modelo_3d(det, a)
+        except (ValueError, IndexError, KeyError) as erro:
+            info["avisos"].append(f"3D dos cabos: {erro}")
+        if fretagem and "modelo_3d" in info:
+            # «Calcular e detalhar a fretagem» (Eng. Rodrigo, 06/12/2026): o mesmo cálculo e detalhe da viga
+            # protendida do modelo (`protensao.desenho.fretagem_no_documento`, D-536), com σpi/fptk da calculadora
+            pdes.fretagem_no_documento(doc, info, _vp_da_fretagem(res, dim, arm), dx, dy)
+            y_base = min(y_base, pdes._limites_y(doc.objetos)[0] - pdes.FOLGA_ABAIXO)
+    doc.aplicacao[pdes.CHAVE_APLICACAO] = info
+    return doc
+
+
+def _vp_da_fretagem(res: ResultadoVPro, dim, arm):
+    """O que `protensao.desenho.fretagem_no_documento` lê da `VigaProcessada`: cobrimento e estribo da passiva, as
+    barras (bitolas das faces) e σpi/fptk da protensão."""
+    from types import SimpleNamespace
+    frac = res.par.sigma_pi / res.par.fptk
+    return SimpleNamespace(dimensionamento=dim, armacao=arm, protensao=SimpleNamespace(
+        dimensionamento=SimpleNamespace(par=SimpleNamespace(frac_fptk=frac))))
+
+
+def aplicar_acao(viga: VigaVPro, ajustes: dict, ativo: str, acao_: dict, r_min: float = R_MIN_PADRAO,
+                 cobrimento: float = Z_MIN) -> tuple[list[Cabo], dict]:
+    """A ação da aba «Protensão» (`protensao.editor.acao`) sobre a calculadora: (cabos, ajustes) novos. «Elevação do
+    cabo» e «Trecho reto do cabo» mudam o traçado do cabo ativo pelos grips (valem no cálculo: a calculadora
+    recalcula); o resto muda só o detalhe (ajustes do cabo ativo, como `protensao.editor.campos_da_acao`). Sobe
+    ErroVPro se a ação não se aplica."""
+    from estructo.protensao import cabos as cb
+    from estructo.protensao import editor as ped_estructo
+    cabos = list(viga.cabos)
+    k = next((i for i, c in enumerate(cabos) if c.nome == ativo), None)
+    if k is None:
+        raise ErroVPro(f"Cabo {ativo} não existe.")
+    ajustes = {n: copy.deepcopy(a) for n, a in (ajustes or {}).items()}
+    tipo = acao_.get("tipo")
+    if tipo == "cabo":
+        e = acao_["edicao"]
+        x0 = viga.eixos[0]
+        if e[0] == "ponto":
+            cabos[k] = elevar_ponto(cabos[k], viga, x0 + 100.0 * float(e[1]), float(e[2]), r_min, cobrimento)
+        elif e[0] == "trecho":
+            cabos[k] = trecho_reto(cabos[k], viga, x0 + 100.0 * float(e[1]), x0 + 100.0 * float(e[2]), float(e[3]),
+                                   r_min, cobrimento)
+        else:
+            raise ErroVPro(f"Edição do cabo desconhecida: {e[0]}")
+        return cabos, ajustes
+    if tipo == "restaurar_detalhe":
+        ajustes.pop(ativo, None)
+        return cabos, ajustes
+    a = ajustes_do_cabo(ajustes.get(ativo))
+    _dxf, det, _d = _dxf_do_cabo(viga, cabos[k], a, "", None)
+    if tipo == "secoes_eixos":
+        novo = cb.gerar_secoes_nos_eixos(a, det)
+    else:
+        try:
+            novo = cb.ped.aplicar(a, acao_, det, cb.ped.para_ajustes(a))
+        except (ValueError, KeyError) as erro:
+            raise ErroVPro(str(erro)) from erro
+    ajustes[ativo] = ped_estructo._so_mudancas(novo)
+    return cabos, ajustes
+
+
+# ---------------------------------------------------------------------------------------------- ELS-W (wk)
+# Decisão do Eng. Rodrigo (06/12/2026, cartão da thread): wk pela NBR 6118, 17.3.3.2, sem copiar o V-PRO (que dá wk
+# na seção sem fissurar e sem passiva). Combinação frequente (11.8.3.2, ψ1), P∞ e o normal do pórtico do ELS como
+# compressão no centroide; a seção só fissura se a tração no estádio I passar de α·fctk,inf (17.3.1 e 17.3.4: α = 1,5
+# na retangular, 1,2/1,3 na T); fissurada, estádio II com αe = 15 (17.3.3.2), a ativa não aderente como força externa,
+# a passiva da face tracionada = a maior entre a do ELU, a do ato e a mínima (`as_minima`).
+WK_LIM = 0.2               # mm, Tabela 13.4: protensão parcial (nível 1), CAA I e II, combinação frequente
+ALFA_E_II = 15.0           # 17.3.3.2
+ETA1 = 2.25                # barras nervuradas (9.3.2.1)
+PHI_PASSIVA = 10.0         # mm, bitola da passiva admitida no wk (hipótese, D-899)
+ES = 210_000.0             # MPa
+
+
+def sigma_s_estadio_ii(bw: float, h: float, d: float, as_: float, n: float, m: float,
+                       alfa_e: float = ALFA_E_II) -> tuple[float, float]:
+    """(x cm, σs MPa) da seção retangular bw × h (cm) fissurada, com a passiva as_ (cm²) a d (cm) da fibra comprimida,
+    o normal n (kN, compressão +) no centroide e o momento m (kN·m, > 0, comprime a fibra de cima da conta). Concreto
+    linear sem tração, aço αe·σc. Sem fissurar (x ≥ h) devolve σs = 0."""
+    if as_ <= 0.0 or m <= 0.0:
+        return h, 0.0
+    mm = m * 100.0                                                    # kN·cm
+
+    def residuo(x):
+        # σc = 1: forças e momentos em torno do centroide por unidade de σc; N·(braço) = M·(força)
+        c = 0.5 * bw * x
+        t = alfa_e * as_ * (d - x) / x
+        f = c - t
+        mo = c * (h / 2.0 - x / 3.0) + t * (d - h / 2.0)
+        return mm * f - n * mo
+
+    lo, hi = 1e-6, min(d, h) - 1e-6
+    if residuo(hi) < 0.0:            # nem com x = d a seção equilibra: comprimida inteira, sem tração na passiva
+        return h, 0.0
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if residuo(mid) < 0.0 else (lo, mid)
+    x = 0.5 * (lo + hi)
+    c = 0.5 * bw * x
+    t = alfa_e * as_ * (d - x) / x
+    sigma_c = mm / (c * (h / 2.0 - x / 3.0) + t * (d - h / 2.0))      # kN/cm²
+    return x, alfa_e * sigma_c * (d - x) / x * 10.0                   # MPa
+
+
+def wk_nbr(sigma_s: float, phi: float, fctm_: float, rho_r: float, eta1: float = ETA1, es: float = ES) -> float:
+    """wk (mm) de 17.3.3.2: o menor entre φ/(12,5·η1)·σs/Es·3σs/fctm e φ/(12,5·η1)·σs/Es·(4/ρr + 45)."""
+    if sigma_s <= 0.0:
+        return 0.0
+    k = phi / (12.5 * eta1) * sigma_s / es
+    return min(k * 3.0 * sigma_s / fctm_, k * (4.0 / rho_r + 45.0))
+
+
+def els_w(res: ResultadoVPro, phi: float = PHI_PASSIVA) -> dict:
+    """wk (mm) em cada x da grade, nas duas faces: {"inf", "sup", "sigma_s_inf", "sigma_s_sup", "fissurada_inf",
+    "fissurada_sup", "lim"}."""
+    v = res.viga
+    sp = pc.SecaoProt(v.secao)
+    bw, h = v.secao.bw, v.secao.h
+    conc = fx.concreto(v.fck)
+    d = h - res.par.dl
+    li, ls, _lc, _ = pc._limites(replace(res.par, nivel=2), sp, v.fck, "freq")   # α·fctk,inf da ELS-F (17.3.4)
+    e = res.esforcos
+    mp = res.mpinf_iso + res.mpinf_hip
+    n = res.pinf + e["n_els"]
+    as_min = as_minima(res)
+    # só no vão, entre os eixos dos apoios extremos (dentro do pilar não há flexão da viga; balanço livre entra)
+    m_ = v.modelo
+    x_ini = v.eixos[0] if m_.ext[0] != ef.LIVRE else 0.0
+    x_fim = v.eixos[-1] if m_.ext[1] != ef.LIVRE else v.comprimento
+    no_vao = (res.x >= x_ini - 1e-6) & (res.x <= x_fim + 1e-6)
+    # 17.3.3.2: área de envolvimento da barra, 7,5φ em volta do seu centro (d′ da face), limitada à meia altura
+    acr = bw * min(res.par.dl + 7.5 * phi / 10.0, h / 2.0)
+    sai = {"lim": WK_LIM}
+    for face, sinal, lim, as_elu, as_ato in (("inf", 1.0, li, res.as_inf, res.ato["As_inf"]),
+                                             ("sup", -1.0, ls, res.as_sup, res.ato["As_sup"])):
+        wk, ss, fiss = (np.zeros(len(res.x)) for _ in range(3))
+        for caso in ("mqe_max", "mqe_min"):
+            m = e["mg_els"] + res.par.psi1 * e[caso] + mp
+            sig_i, sig_s = pc._tensoes(sp, n, m)
+            sig = sig_i if face == "inf" else sig_s
+            for i in range(len(res.x)):
+                if not no_vao[i] or lim is None or sig[i] <= lim + 1e-9:
+                    continue
+                as_ = max(float(as_elu[i]), float(as_ato[i]), as_min)
+                _x, s = sigma_s_estadio_ii(bw, h, d, as_, float(n[i]), sinal * float(m[i]))
+                w = wk_nbr(s, phi, conc.fctm, as_ / acr)
+                fiss[i] = 1.0
+                if w > wk[i]:
+                    wk[i], ss[i] = w, s
+        sai[face], sai[f"sigma_s_{face}"], sai[f"fissurada_{face}"] = wk, ss, fiss.astype(bool)
+    return sai

@@ -67,8 +67,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
             return VERDE                                # a faixa do corrido do muro, como a distribuição na cota
         if _tem(n, "textos de armação", "textos de armacao", "rótulos", "rotulos"):
             return AMARELO
-        if _tem(n, "indicações", "indicacoes", "notas"):
-            return VERDE
+        if _tem(n, "indicações", "indicacoes", "notas", "cotas do detalhe"):
+            return VERDE                                # «Cotas do detalhe»: como as da seção dos pilares (06/12/2026)
         if _tem(n, "cota", "distribui"):
             if texto.strip().startswith("1:"):
                 return BRANCO                           # a escala da vista («1:25»)

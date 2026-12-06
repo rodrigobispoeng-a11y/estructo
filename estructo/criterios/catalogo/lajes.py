@@ -148,6 +148,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # L.7c4 (05/12/2026, D-508): furo na laje maciça, o reforço que repõe as barras interrompidas passa além da face do
     # furo no mínimo isto (padrão = o do escritório para a treliçada, D-447)
+    # L.7c4b (D-1141): faces do furo fora da dispensa da 13.2.5.2 como borda livre (U e 2 barras por face)
+    DefinicaoCriterio("lajes_furo_faces_borda_livre",
+                      "Lajes: faces do furo fora da dispensa armadas como borda livre (U e 2 barras)",
+                      "Lajes: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "20.2 e figura 20.1; Fusco, Técnica de armar, figura 8.4-h (D-1141)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("lajes_furo_reforco_alem_da_face",
                       "Lajes maciças: comprimento mínimo do reforço além da face do furo",
                       "Lajes: detalhamento", 0.50, 0.0, 2.00, "comprimento",
@@ -435,7 +441,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_bitolas",
                                "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
-                               "lajes_furo_reforco_alem_da_face",
+                               "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_escala")},

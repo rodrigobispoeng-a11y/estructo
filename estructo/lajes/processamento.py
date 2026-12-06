@@ -212,7 +212,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao,
                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
     _pelas_faixas(res, malha)
-    _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)))
+    _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
+           bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
     if bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id)):
         _cantos(res, par, float(_crit(projeto, edificio, "lajes_canto_fracao_as", pav.id)),
                 float(_crit(projeto, edificio, "lajes_canto_extensao", pav.id)),
@@ -235,7 +236,7 @@ def _furos_da_macica(edificio, pav, lida, ocorrencia) -> list:
     return furos
 
 
-def _furos(res, par, alem_da_face: float) -> None:
+def _furos(res, par, alem_da_face: float, retorno_h: float = 2.0, faces_borda: bool = True) -> None:
     """L.7c4 (D-508): nas lajes maciças com furo, as barras que o atravessam (desta laje e das vizinhas, o negativo de
     continuidade) são cortadas nele e repostas por reforço dos dois lados (`lajes.furos`)."""
     from estructo.lajes import furos as fu
@@ -245,7 +246,8 @@ def _furos(res, par, alem_da_face: float) -> None:
         if not lp.painel.furos:
             continue
         r = fu.armar(lp, par.cobrimento, par.fck, par.fyk, alem_da_face,
-                     outras=[o for o in validas if o is not lp])
+                     outras=[o for o in validas if o is not lp], retorno_h=retorno_h,
+                     faces_borda=faces_borda)
         lp.avisos += r.avisos
 
 

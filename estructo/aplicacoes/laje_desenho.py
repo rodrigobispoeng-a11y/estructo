@@ -945,8 +945,22 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
 
 
 TITULO_BORDA_LIVRE = "BORDA LIVRE"
+TITULO_BORDA_LIVRE_FURO = "BORDA LIVRE E FACES DO FURO"
 U_CHAMADA_MM = 8.0                   # mm de papel da ponta do U até a base da chamada, fora da laje
 ESCALA_DETALHE_BORDA = 25            # como os croquis dos estribos e o reforço do shaft
+
+
+def _u_do_furo(pos) -> bool:
+    return any(getattr(fx, "face_do_furo", False) for fx in pos.faixas)
+
+
+def _chave_marca(pos) -> tuple:
+    """A chave da marca na planta: face, bitola, trechos e retornos. L.7c4b (D-1141): o U das faces do furo, que só
+    está na relação, tem uma marca só nas duas faces (o da face de coordenada maior é o espelho do da menor)."""
+    trechos, ret = tuple(pos.trechos), tuple(getattr(pos, "retornos", (0, 0)))
+    if _u_do_furo(pos) and ret[1] and not ret[0]:
+        trechos, ret = trechos[::-1], ret[::-1]
+    return (pos.face, pos.bitola, trechos, ret)
 
 
 def _croqui_borda_livre(croquis: dict, lp, pos, marcas: dict) -> None:
@@ -956,8 +970,10 @@ def _croqui_borda_livre(croquis: dict, lp, pos, marcas: dict) -> None:
     mb = marcas.get(chave_b)
     if mb is None:
         return
-    (e0, e1) = pos.faixas[0].eixo
-    meio = ((e0[0] + e1[0]) / 2, (e0[1] + e1[1]) / 2)
+    linhas = []                       # (ponto da linha das barras, meio delas): uma por faixa (L.7c4b: duas faces)
+    for fb in pos.faixas:
+        (e0, e1) = fb.eixo
+        linhas.append((e0, ((e0[0] + e1[0]) / 2, (e0[1] + e1[1]) / 2)))
 
     def acompanha(q):
         """O U `q` termina na linha destas barras e a faixa dele cobre o meio delas."""
@@ -967,15 +983,21 @@ def _croqui_borda_livre(croquis: dict, lp, pos, marcas: dict) -> None:
         for fx in q.faixas:
             pontas = [pt[k] for pt in fx.eixo]
             lo, hi = sorted((fx.inicio[1 - k], fx.fim[1 - k]))
-            if any(abs(t - e0[k]) < 1e-6 for t in pontas) and lo - 0.2 <= meio[1 - k] <= hi + 0.2:
-                return True
+            for e0, meio in linhas:
+                if any(abs(t - e0[k]) < 1e-6 for t in pontas) and lo - 0.2 <= meio[1 - k] <= hi + 0.2:
+                    return True
         return False
-    u = next((q for q in lp.armacao.posicoes if acompanha(q)), None)
-    if u is None:
+    us = [q for q in lp.armacao.posicoes if acompanha(q)]
+    if not us:
         return
+    u = us[0]
     perna = u.trechos[0] if u.retornos[0] else u.trechos[2]
     volta = u.retornos[0] or u.retornos[1]
-    mu = marcas.get((u.face, u.bitola, tuple(u.trechos), tuple(u.retornos)))
+    mu = marcas.get(_chave_marca(u))
+    if mu is not None and _u_do_furo(u):
+        # L.7c4b: o U das faces do furo só está aqui (na planta, só na relação): o detalhe leva a quantidade, somada
+        # nas duas faces (os dois U espelhados têm a mesma marca)
+        mu = (mu, sum(q.quantidade for q in us if _u_do_furo(q) and marcas.get(_chave_marca(q)) == mu))
     if mb in croquis:                   # as mesmas barras em outro U: o croqui lista todos os U
         if mu is not None and mu not in croquis[mb][4]:
             croquis[mb][4].append(mu)
@@ -987,7 +1009,8 @@ def _croqui_borda_livre(croquis: dict, lp, pos, marcas: dict) -> None:
                    pos.comprimento_cm, topo)
 
 
-def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, x0: float) -> None:
+def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, x0: float,
+                            titulo: str = TITULO_BORDA_LIVRE) -> None:
     """O detalhe típico da borda livre abaixo da planta negativa, 1:25 (NBR 6118, 20.2 e figura 20.1; pedido do Eng.
     Rodrigo de 28/11/2026): o corte da ponta da laje (contorno de fôrma), o U do negativo que dobra para baixo e volta
     para dentro, as 2 barras nos cantos do U (círculos), as medidas da perna e do retorno e, embaixo, «N.. (U)» e a
@@ -999,7 +1022,7 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
     amp = escala / ESCALA_DETALHE_BORDA
     alt = fd._altura("texto.corrente")
     af = fd.AFASTAMENTO_TEXTO_MM * mm
-    objetos.append(_texto(N_TITULO, TITULO_BORDA_LIVRE, (x0, y_topo - TITULO_MM * mm), TITULO_MM))
+    objetos.append(_texto(N_TITULO, titulo, (x0, y_topo - TITULO_MM * mm), TITULO_MM))
     objetos.append(_texto(N_ESCALA, f"(ESCALA 1:{ESCALA_DETALHE_BORDA})",
                           (x0, y_topo - (TITULO_MM + 2.2 * ESCALA_MM) * mm), ESCALA_MM))
     topo = y_topo - (TITULO_MM + 2.2 * ESCALA_MM + 6.0) * mm
@@ -1040,7 +1063,8 @@ def detalhes_da_borda_livre(objetos, croquis: dict, escala: int, y_topo: float, 
             objetos.append(_texto(N_FERRO, t, (xm - w / 2, oy + h * amp + af), alt))
             sobe = 1.6 * alt * mm
         if mu:
-            t = ", ".join(f"N{m}" for m in sorted(mu)) + " (U)"
+            t = ", ".join(f"{m[1]} N{m[0]}" if isinstance(m, tuple) else f"N{m}"
+                          for m in sorted(mu, key=lambda m: m[0] if isinstance(m, tuple) else m)) + " (U)"
             w = largura_do_texto(t, alt) * mm
             objetos.append(_texto(N_FERRO, t, (xd - L / 2 - w / 2, oy + h * amp + af + sobe), alt))
         objetos.append(_texto(N_FERRO, desc, (xd - L / 2 - w_desc / 2, oy - 2 * af - 2.6 * alt * mm), alt))
@@ -1307,6 +1331,11 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
                                  ponta[1]]
             f.angulo_chamada_externa, f.alinhamento_chamada_externa = math.pi / 2, 0.5
         f.medidas_na_planta = False
+    if getattr(faixa, "face_do_furo", False):
+        # L.7c4b (D-1141): o U das faces do furo fica só na relação e no detalhe típico «BORDA LIVRE» (em volta de um
+        # furo de 60 cm a 1:50 as quatro chamadas não cabem); a planta leva a nota junto do furo
+        f.so_relacao = True
+        return f
     if getattr(faixa, "do_furo", False):
         _ferro_do_furo(f, faixa, pos, d)
     if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG, dm.NEGATIVA_PILAR, PAPEL_COLAPSO):
@@ -2246,7 +2275,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             continue                          # T.5N3c: os ferros da face vêm do desenho do TQS, logo abaixo
         for pos in lp.armacao.da_face(face):
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
-            chave = (pos.face, pos.bitola, tuple(pos.trechos), tuple(getattr(pos, "retornos", (0, 0))))
+            chave = _chave_marca(pos)
             if chave not in marcas:
                 proxima += 1
                 marcas[chave] = proxima
@@ -2294,7 +2323,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     if croquis_estribos and xs:
         detalhes_dos_estribos(objetos, croquis_estribos, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
     if croquis_borda and xs:
-        detalhes_da_borda_livre(objetos, croquis_borda, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
+        # L.7c4b (D-1141): as faces do furo fora da dispensa também são bordas livres (o U só na relação e aqui)
+        do_furo = any(getattr(fx, "face_do_furo", False) for lp in processadas if lp.armacao is not None
+                      for p_ in lp.armacao.posicoes for fx in p_.faixas)
+        detalhes_da_borda_livre(objetos, croquis_borda, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs),
+                                TITULO_BORDA_LIVRE_FURO if do_furo else TITULO_BORDA_LIVRE)
     _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_textos_das_faixas_dos_titulos([o.ferro for o in objetos if o.ferro is not None],

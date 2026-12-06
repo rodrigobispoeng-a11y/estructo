@@ -344,6 +344,11 @@ def ler_dwg_tqs(origem: str | Path | bytes) -> DesenhoTQS:
             raise ErroDWGTQS(f"entidade de tamanho inválido em {p}")
         if tipo == _PROPRIA and tam == _TAM_CABECALHO_PROPRIO:
             nome = d[p + 8:p + 14]
+            # T.10f (Rangel V108, FOR0003/0006/0007 do Ronaldo): com o bit 0x80 no 8º byte do cabeçalho, um prefixo de
+            # u16 bytes (16 nos desenhos lidos: «02 00 10 00 dc 00 00 00 ...») antes do tamanho do bloco; sem pular
+            # esse prefixo o tamanho lido (1 048 578) passava do fim e o desenho inteiro não era lido
+            extra = struct.unpack_from("<H", d, p + tam + 2)[0] if d[p + 7] & 0x80 else 0
+            tam += extra
             n = struct.unpack_from("<i", d, p + tam)[0]
             bloco = d[p + tam + 4:p + tam + 4 + n]
             if len(bloco) != n:

@@ -640,9 +640,11 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
 
 # T.1c: dados do bloco do TQS depois da palavra FUNDACAO no LDF (Mod-Padrão, conferidos nos 12 blocos com a listagem
 # BLOCO.LST e o desenho FUNDAC\0001B0NN.DWG): 5 números de controle, dimensões L e B do retângulo envolvente (cm),
-# altura H, número de estacas, forma (0 retangular, 1 triangular/poligonal), 2 números não usados, espaçamento entre
-# eixos em x e em y (cm), diâmetro da estaca (cm), carga da estaca e ângulo do arranjo (graus)
-_F_ALTURA, _F_N, _F_SX, _F_SY, _F_D = 7, 8, 12, 13, 14
+# altura H, número de estacas, forma (0 retangular, 1 triangular/poligonal), diâmetro da estaca «fi» (cm), embutimento
+# «Altb» (cm), espaçamento entre eixos em x e em y (cm), distância do eixo da estaca à face «DisF» (cm), comprimento da
+# estaca (cm) e ângulo do arranjo (graus). T.10 (VI.10, 06/12/2026): o diâmetro é o 11º número, não o 15º (que é a
+# DisF); conferido na BLOCO.LST de EST-TESTE-BLOCOS, EST-TESTE-BLOCOS-3 e das obras do aceite (fi = 40, DisF = 35)
+_F_ALTURA, _F_N, _F_D, _F_SX, _F_SY, _F_DISF = 7, 8, 10, 12, 13, 14
 # T.1d: sapata do TQS (1º número 0; o bloco é 1), conferida com a DIMSAP.LST do edifício Guilherme-Anna: tipo, ?, Xpil,
 # Ypil, em contato com o solo, Xsap, Ysap, colar em x e em y (pilar + 2·colar), ExcX, ExcY, altura, H0x, H0y, ângulo,
 # área de fôrmas, volume
@@ -693,7 +695,7 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             nums = _numeros_fundacao(p.extras)
             if nums and nums[0] == _F_TIPO_SAPATA:
                 continue                                 # sapata do TQS (`_sapatas`)
-            if not nums or len(nums) <= _F_D:
+            if not nums or len(nums) <= _F_DISF:
                 avisos.append(f"{pt.nome}: fundação {nome} sem os dados do bloco no LDF; não importada")
                 continue
             n, d = int(nums[_F_N]), nums[_F_D] * CM_LDF

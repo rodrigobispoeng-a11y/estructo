@@ -51,6 +51,11 @@ _POS_ESTRIBO_H = 0x128
 # Guilherme-Anna (45/30) tem 1, e a tabela de ferros do TQS dá 2 peças por posição (56 = 2 × 28) com C = 121, o C dos
 # estribos de 4 ramos do Estructo (D-406, largura 27 de 40); as 35 outras faixas de estribo de 2 ramos têm 0
 _POS_ESTRIBO_4_RAMOS = 0x11C
+# estribo: 1 = fechado com o lado de cima sobreposto (as duas pontas junto do canto de cima). Hipótese D-1018 (T.10e): nos
+# três edifícios do aceite só as 17 posições com 1 dão na tabela do TQS o C do estribo comum + a largura interna (Yara
+# V202 N8 ø8 19/30: 82 + 18 + 15 = 115; V123 N3 ø8 14/55: 112 + 18 + 10 = 150; Rangel V114 N5 ø5 14/40: 92 + 15 + 10 =
+# 117), com os desenhos do TQS mostrando as pontas em cima; as 352 com 0 dão o C do estribo comum
+_POS_ESTRIBO_FECHADO = 0x114
 _POS_NUM_VARIAVEIS = 0x1B8  # ferro de comprimento variável: quantidade de comprimentos (doubles) antes das faixas
 _POS_NUM_FAIXAS = 0x1BC     # sem comprimentos variáveis; com eles, 8 bytes adiante por comprimento
 _POS_ESPACAMENTO_FERRO = 0x68  # espaçamento do ferro distribuído (laje: N3 16 ø6,3 c/20 na ARP0003H do Mod-Padrão)
@@ -138,6 +143,7 @@ class FerroTQS:
     estribo_h: float | None
     cobrimento: float | None = None  # cm
     estribo_ramos: int | None = None  # 2 ou 4 (D-1011); None no ferro que não é estribo ou com código desconhecido
+    estribo_fechado: bool = False  # lado de cima sobreposto (D-1018)
     ponta_inicio: float = 0.0  # cm, 2ª dobra na ponta da dobra do início (D-1012)
     ponta_fim: float = 0.0
     grampo_sentido: int = 0  # +1 grampo no começo da viga (vão à direita), −1 no fim (T.5N2d)
@@ -312,6 +318,7 @@ def _ferro(b: bytes) -> FerroTQS:
         estribo_h=_f64(b, _POS_ESTRIBO_H) if estribo else None,
         cobrimento=_f64(b, _POS_COBRIMENTO),
         estribo_ramos={0: 2, 1: 4}.get(_i32(b, _POS_ESTRIBO_4_RAMOS)) if estribo else None,
+        estribo_fechado=bool(estribo and _i32(b, _POS_ESTRIBO_FECHADO) == 1),
         grampo_sentido=sentido,
         grampo_reto=_f64(b, _POS_GRAMPO_RETO) if sentido else None,
         grampo_dobra=_f64(b, _POS_GRAMPO_GANCHO) if sentido else None,

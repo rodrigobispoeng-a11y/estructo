@@ -43,6 +43,7 @@ def dados_da_viga(desenho: DesenhoTQS, arquivo: str = "") -> dict:
             "superior": f.dobras_para_baixo, "b": f.estribo_b, "h": f.estribo_h, "cobrimento": f.cobrimento,
             "grampo_reto": f.grampo_reto, "grampo_dobra": f.grampo_dobra,
             "ramos": f.estribo_ramos, "grampo_sentido": f.grampo_sentido,
+            "fechado": f.estribo_fechado,
             "faixas": [[a.x1, a.x2, a.espacamento] for a in f.faixas],
             "x": f.linhas[0].x if f.linhas else None,
             # pele: «2x» (uma por face) e desenhada no meio da altura; a 2ª camada (V204 N1 2 ø20) também fica longe da face
@@ -224,7 +225,8 @@ def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: flo
                 b_ext = f["b"] - 2 * c
                 e = am.EstriboViga(_vao_em(entrada, 0.5 * (s0 + s1)), qtd * por_posicao, phi, ramos, esp,
                                    am.largura_estribo(b_ext, ramos, phi) if ramos > 2 else b_ext, f["h"] - 2 * c,
-                                   am.gancho_estribo(phi), s0, s1)
+                                   am.gancho_estribo(phi), s0, s1,
+                                   fechado=bool(f.get("fechado")) and ramos == 2)   # D-1018: lado de cima sobreposto
                 estribos.append(e)
                 marcas[id(e)] = n
             if soma != int(f["qtd"]) * max(1, int(f["mult"])):

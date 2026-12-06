@@ -85,7 +85,7 @@ class VistaElevacaoRpu(QWidget):
     def quadros(self) -> dict[str, QRectF]:
         """Retângulos (px) dos quadros: momentos, perfil, valores e painel."""
         w, h = float(self.width()), float(self.height())
-        esq, dir_ = 70.0, w - LARGURA_PAINEL - 30.0
+        esq, dir_ = 118.0, w - LARGURA_PAINEL - 30.0
         topo = 16.0
         alt = h - 2 * topo
         return {"momentos": QRectF(esq, topo, dir_ - esq, 0.42 * alt),
@@ -232,14 +232,15 @@ class VistaElevacaoRpu(QWidget):
         colunas = max(4, min(len(s), int(q.width() // 58)))
         idx = sorted({round(i * (len(s) - 1) / (colunas - 1)) for i in range(colunas)})
         p.setFont(QFont("Consolas", 8))
+        um = f"({self._um()}/m)"
         linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
-                  ("Mcab", lambda i: _fmt(self._m(ev.mcab(s[i])[0])), AMARELO),
-                  ("M", lambda i: _fmt(self._m(m[i])), VERDE))
+                  (f"Mcab {um}", lambda i: _fmt(self._m(ev.mcab(s[i])[0])), AMARELO),
+                  (f"M {um}", lambda i: _fmt(self._m(m[i])), VERDE))
         passo = q.height() / (len(linhas) + 0.5)
         for k, (rot, f, cor) in enumerate(linhas):
             yb = q.top() + passo * (k + 1)
             p.setPen(cor)
-            p.drawText(QPointF(q.left() - 62.0, yb), rot)
+            p.drawText(QPointF(q.left() - 110.0, yb), rot)
             for i in idx:
                 p.drawText(QPointF(self.x_de(s[i], q) - 20.0, yb), f(i))
 

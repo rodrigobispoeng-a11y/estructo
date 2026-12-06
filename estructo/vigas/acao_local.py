@@ -52,6 +52,7 @@ class ParametrosAcaoLocal:
     bw_minimo: float = 0.14                        # m: viga
     h_laje_minimo: float = 0.11                    # m: laje
     s_minimo_estribo: float = 0.10                 # m: abaixo dele, sobe a bitola do estribo
+    laje_reto_minimo: float = 1.40                 # m: trecho reto do negativo de borda da laje (balancim e gancho)
 
 
 PADRAO = ParametrosAcaoLocal()
@@ -140,7 +141,7 @@ def texto(r: ResultadoAcaoLocal) -> str:
 CRITERIOS = {f"vigas_acao_local_{k}": k for k in (
     "balancim_forca", "balancim_braco", "balancim_espacamento", "gancho_forca", "gancho_largura_max",
     "gancho_inversao_minima", "gancho_inversao_maxima", "impacto_forca", "gama_balancim", "gama_gancho",
-    "gama_impacto", "bw_minimo", "h_laje_minimo", "s_minimo_estribo")}
+    "gama_impacto", "bw_minimo", "h_laje_minimo", "s_minimo_estribo", "laje_reto_minimo")}
 
 
 def parametros(valor) -> ParametrosAcaoLocal:

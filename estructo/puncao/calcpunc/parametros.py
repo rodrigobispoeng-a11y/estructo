@@ -100,6 +100,12 @@ def coef_k(razao: float) -> float:
 # armadura obrigatória (19.5.3.5): no mínimo 3 linhas, mesmo com τSd ≤ τRd1 (critério do projetista)
 LINHAS_OBRIGATORIA = 3
 
+# FR.7a (D-1066, D-1242): como a armadura obrigatória equilibra 50 % de FSd
+# - OBRIGATORIA_CONTORNO: as barras de um contorno, n·Asw1·fywd·sen α ≥ 0,5·FSd (CalcPunc D60; o padrão)
+# - OBRIGATORIA_TRD3: a parcela da armadura no τRd3 (19.5.3.3) multiplicada por u·d,
+#   1,5·(d/sr)·n·Asw1·fywd·sen α ≥ 0,5·FSd (procedimento França 9552); com sr ≤ 0,75d pede metade ou menos
+OBRIGATORIA_CONTORNO, OBRIGATORIA_TRD3 = "contorno", "tau_rd3"
+
 
 @dataclass(frozen=True)
 class Criterios:
@@ -136,6 +142,7 @@ class Criterios:
     linhas_minimas: int = 3                  # D7: 19.5.3.3 ("preferencialmente" 3 linhas)
     alerta_trd3: float = 2.0                 # D6: alerta se τSd(C') > k·τRd1 (0 desliga)
     armadura_obrigatoria: bool = False       # 19.5.3.5: cada linha resiste a 50 % de FSd
+    obrigatoria_modo: str = OBRIGATORIA_CONTORNO     # FR.7a (D-1242): forma de contar os 50 % de FSd
     max_linhas: int = 30
 
     # Colapso progressivo (19.5.4)
@@ -232,7 +239,8 @@ def maximo(campo: str) -> float:
 
 
 # valores aceitos dos critérios de texto
-_OPCOES_TEXTO = {"detalhe_estribo": tuple(NOME_DETALHE)}
+_OPCOES_TEXTO = {"detalhe_estribo": tuple(NOME_DETALHE),
+                 "obrigatoria_modo": (OBRIGATORIA_CONTORNO, OBRIGATORIA_TRD3)}
 
 # kN por tf aceitos (D4): 10, a favor da segurança, ou a gravidade padrão
 CONVERSOES_TF = (10.0, 9.80665)
@@ -259,7 +267,8 @@ ROTULOS_CRITERIOS = {
     "limites_sigma_cp": "limites de σcp", "fywd_estribo": "fywd dos estribos",
     "fywd_stud": "fywd dos studs", "h_fywd": "espessuras do fywd", "so": "so", "sr": "sr",
     "linhas_minimas": "linhas mínimas", "alerta_trd3": "alerta de τRd3",
-    "armadura_obrigatoria": "armadura obrigatória", "max_linhas": "máximo de linhas",
+    "armadura_obrigatoria": "armadura obrigatória",
+    "obrigatoria_modo": "forma da armadura obrigatória", "max_linhas": "máximo de linhas",
     "colapso_progressivo": "colapso progressivo", "ponta_fator_phi": "ponta k·Ø",
     "ponta_minima": "ponta mínima",
     "comprimento_adicional": "comprimento adicional (detalhamento)",

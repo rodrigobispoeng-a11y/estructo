@@ -64,6 +64,32 @@ def _contorno(nome: str, c, tau_rd: float, nome_rd: str, item: str) -> list:
                            f"{NORMA}, {item}", _sit(c.tau_sd <= tau_rd + 1e-9), combinacao=c.esforco)]
 
 
+def _aci_sit(ok: bool) -> str:
+    """Conferência só avisa: o que não passa no ACI fica como ressalva, nunca reprova a punção da NBR."""
+    return me.ATENDE if ok else me.RESSALVA
+
+
+def _aci(c) -> list:
+    """FR.7b (D-1242): a conferência paralela pelo ACI 318-19 (`puncao.conferencia_aci`); a NBR governa."""
+    from estructo.puncao import conferencia_aci as aci
+    if c.situacao == aci.NAO_VERIFICAVEL:
+        return [me.Paragrafo(f"Não verificável: {c.motivo}.")]
+    a, b, cc = c.vc_parcelas
+    linhas = [(f"b0 = {_br(c.b0, 0)} mm a d/2 das faces; d = {_br(c.d, 0)} mm", "ACI 318-19, 22.6.4.1"),
+              (f"vu = Vu/(b0·d) = {_br(c.vu)} MPa", "ACI 318-19, 22.6.1"),
+              (f"λs = √(2/(1 + 0,004·d)) ≤ 1 = {_br(c.lambda_s, 3)}; √f′c = {_br(c.raiz_fc)} MPa", "ACI 318-19, 22.5.5.1.3"),
+              (f"vc = mín(0,33; 0,17·(1 + 2/β); 0,083·(2 + αs·d/b0))·λs·√f′c = mín({_br(a)}; {_br(b)}; {_br(cc)}) = "
+               f"{_br(c.vc)} MPa; β = {_br(c.beta)}; αs = {_br(c.alfa_s, 0)}", "ACI 318-19, Tabela 22.6.5.2")]
+    blocos = [me.Formulas(linhas),
+              me.Verificacao("vu ≤ φ·vc (sem armadura)", c.vu, c.phi_vc, "MPa", "ACI 318-19, 22.6.5.2 e 21.2.1",
+                             _aci_sit(c.vu <= c.phi_vc + 1e-9))]
+    if c.vu > c.phi_vc + 1e-9:
+        blocos.append(me.Verificacao("vu ≤ φ·k·√f′c (com armadura)", c.vu, c.v_max, "MPa", "ACI 318-19, 22.6.6.3",
+                                     _aci_sit(c.vu <= c.v_max + 1e-9)))
+    blocos += [me.Paragrafo(n[0].upper() + n[1:] + ".") for n in c.notas]
+    return blocos
+
+
 def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
     r = pp.resultado
     m = me.Memoria(pp.pilar_id, f"Punção {pp.nome}", CATEGORIA, pp.pavimento_id)
@@ -118,6 +144,13 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
                 c2 = a.contornos[-1]
                 bl += _contorno(f"C″ (linha {len(a.contornos)}, a {_br(c2.r, 1)} cm)", c2, r.tau_rd1, "τRd1",
                                 "19.5.3.4")
+        if e.criterios.armadura_obrigatoria:
+            # FR.7a (D-1242): armadura mínima de punção, 50 % de FSd por contorno e no mínimo 3 linhas
+            forma = ("1,5·(d/sr)·n·Asw1·fywd·sen α ≥ 0,5·FSd (parcela da armadura no τRd3, França 9552)"
+                     if e.criterios.obrigatoria_modo == pm.OBRIGATORIA_TRD3
+                     else "n·Asw1·fywd·sen α ≥ 0,5·FSd (barras de um contorno)")
+            bl.insert(0, me.Paragrafo(f"Armadura mínima de punção ligada nos critérios: {forma}, no mínimo "
+                                      f"{pm.LINHAS_OBRIGATORIA} linhas ({NORMA}, 19.5.3.5; D-1242)."))
         m.secoes.append(me.Secao("Armadura de punção", bl))
     col = r.colapso
     if col is not None:
@@ -137,6 +170,9 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
                 f"As,ccp necessária = {_br(col.as_nec)} cm² na armadura positiva que cruza as faces do pilar "
                 f"({NORMA}, 19.5.4); a conferir quando a positiva da laje lisa for dimensionada (D-490).")]))
             m.pendencias.append(f"colapso progressivo: conferir As,ccp ≥ {_br(col.as_nec)} cm² (D-490)")
+    aci = getattr(pp, "aci", None)
+    if aci is not None:
+        m.secoes.append(me.Secao("Conferência pelo ACI 318-19 (só aviso)", _aci(aci)))
     m.hipoteses += [a for a in pp.avisos if "hipótese" in a or "D-49" in a]
     return m
 

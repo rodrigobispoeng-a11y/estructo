@@ -415,6 +415,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "limite, só a menor massa)", "Lajes: punção", 3.0, 0.0, 20.0, "adimensional",
                       "Eng. Rodrigo, 30/11/2026: «aumente a bitola para diminuir o número de barras»; D-496 item 3",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
+    # FR.7 (06/12/2026, procedimento França 9552, D-1066: opções desligadas por padrão; hipóteses na D-1242)
+    DefinicaoCriterio("puncao_armadura_minima",
+                      "Punção: armadura mínima de punção mesmo quando τSd ≤ τRd1 (50 % de FSd e no mínimo 3 linhas)",
+                      "Lajes: punção", "Não", 0.0, 0.0, "adimensional",
+                      "19.5.3.5 (laje na estabilidade global); procedimento França 9552 (D-1066, D-1242); "
+                      "«nas barras de um contorno» = CalcPunc D60, «pela parcela do τRd3» = 1,5·(d/sr)·Asw·fywd",
+                      _TODOS, ("dimensionamento de lajes", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Não", "Sim, nas barras de um contorno (19.5.3.5)",
+                              "Sim, pela parcela da armadura no τRd3 (França 9552)")),
+    DefinicaoCriterio("puncao_conferencia_aci",
+                      "Punção: conferência paralela pelo ACI 318-19 (só aviso; a NBR governa)",
+                      "Lajes: punção", False, 0.0, 0.0, "adimensional",
+                      "ACI 318-19 22.6.4.1, 22.6.5.2, 22.5.5.1.3, 22.6.6.3; procedimento França 9552 (D-1066, D-1242)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("puncao_escala",
                       "Punção: escala do detalhe em planta (1:N)", "Lajes: punção", "1:15", 0.0, 0.0, "adimensional",
                       "Eng. Rodrigo, 22/11/2026: 1:15 (o CalcPunc usa 1:25; em 1:15 textos e cotas não cobrem as "
@@ -646,5 +660,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_rho_pelas_barras", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
-                               "puncao_escala")},
+                               "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

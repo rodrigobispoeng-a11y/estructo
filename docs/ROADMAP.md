@@ -3205,6 +3205,6 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
     sai; `lajes_casa_maquinas_malha_dupla`) e momento volvente junto a cortina, muro ou pilar-parede (canto com o As do
     maior positivo em ℓx/3; `lajes_volvente_cortina*`, `lajes/volvente.py`), as duas opções desligadas por padrão (D-1240)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
-- [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
+- [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
 - [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
 - [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

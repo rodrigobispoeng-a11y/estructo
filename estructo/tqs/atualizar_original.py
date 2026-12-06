@@ -666,7 +666,7 @@ class _Plano:
                            "sim" if t.get("cortina") else "não")
             self._cargas(onde, a["id"], ci._cargas_viga(b), ci._cargas_viga(t), ci._cargas_viga(a), "tf/m",
                          lambda c: c.trecho is None)
-            self._viga_pb5(onde, a["id"], b, t, a, pt["nome"])
+            self._viga_pb5(onde, a["id"], b, t, a, pt["nome"], pb["nome"], pa["nome"])
         for b in apagadas:
             if not b.get("alavanca"):
                 self._apagar(b, f"{pa['nome']}, viga")
@@ -744,7 +744,8 @@ class _Plano:
             self._muda(onde, "nível auxiliar", str(na), str(nt))
 
     # PB.5: seção e DFS por trecho, rampa e carga em trecho
-    def _viga_pb5(self, onde: str, ident: str, b: dict, t: dict, a: dict, planta: str = "") -> None:
+    def _viga_pb5(self, onde: str, ident: str, b: dict, t: dict, a: dict, planta: str = "", planta_b: str | None = None,
+                  planta_a: str | None = None) -> None:
         inv = _invertida(b["pontos"], t["pontos"])
         if any(v.get("trechos") for v in (b, t, a)):            # sem trechos, a seção da viga já foi comparada
             pb, pt, pa = _perfil(b), _perfil(t, inv), _perfil(a)
@@ -768,8 +769,12 @@ class _Plano:
         # e do original, e a mesma carga volta na viga do TQS, onde é descontada
         escada = _cargas_trecho({**b, "cargas": [c for c in b.get("cargas", ()) if c.get("escada")]},
                                 self.casos_lidos)
-        cb = _cargas_trecho(_sem_escada(b), self.casos_lidos)
-        ca = _cargas_trecho(_sem_escada(a), self.casos_lidos)
+        # PB.8 (obra real importada do TQS e mandada de volta): o original já tem a carga em pedaços separados pelo
+        # pilar, como o TQS a guarda; junta-se igual nos três lados, senão a mesma carga dá 3 pedaços × 1
+        cb = _cargas_trecho(_sem_escada(b), self.casos_lidos, False,
+                            _apoios_na_viga(b, self.base.get("pilares", ()), planta_b or planta))
+        ca = _cargas_trecho(_sem_escada(a), self.casos_lidos, False,
+                            _apoios_na_viga(a, self.atual.get("pilares", ()), planta_a or planta))
         ct = _descontar(_cargas_trecho(t, self.casos_lidos, inv, _apoios_na_viga(t, self.tqs.get("pilares", ()), planta)),
                         escada)
         if cb and not ct:

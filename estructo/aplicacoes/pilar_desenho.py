@@ -651,6 +651,9 @@ def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cob
                         # o 3D punha os estribos todos no lance e recusava os grampos (Eng. Rodrigo, 24/11/2026)
                         "estribos_fundacao": int(getattr(arm, "estribos_fundacao", 0) or 0),
                         "grampos_fundacao": bool(getattr(arm, "grampos_fundacao", False)),
+                        # FR.2a (procedimento França 9300): acréscimo da sapata e barras acima do fundo do reservatório
+                        "acrescimo_sapata_cm": int(getattr(arm, "acrescimo_sapata_cm", 0) or 0),
+                        "topo_reservatorio_cm": int(getattr(arm, "topo_reservatorio_cm", 0) or 0),
                         # U.13e3b (frente Pilares): engarrafamento na seção que diminui, quando a armação o tiver
                         "engarrafamentos": [asdict(e) for e in getattr(arm, "engarrafamentos", ())]}}
 
@@ -699,6 +702,7 @@ def de_dados(dados: dict) -> dict:
         a["gancho_arranque_cm"],
         gancho_topo_cm=int(a.get("gancho_topo_cm", 0)), tirante=bool(a.get("tirante", False)),
         estribos_fundacao=_estribos_fundacao(a, lances), grampos_fundacao=bool(a.get("grampos_fundacao", False)),
+        acrescimo_sapata_cm=int(a.get("acrescimo_sapata_cm", 0)), topo_reservatorio_cm=int(a.get("topo_reservatorio_cm", 0)),
         **({"engarrafamentos": tuple(ar.Engarrafamento(**e) for e in a["engarrafamentos"])}
            if a.get("engarrafamentos") else {}))
     return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

@@ -1542,6 +1542,12 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     return topo
 
 
+def _sobe_no_reservatorio(arm, b, ultimo_lance: bool) -> bool:
+    """A barra do último lance que sobe acima do fundo do reservatório (FR.2a, D-1069): leva a cota da subida."""
+    return (ultimo_lance and arm is not None and int(getattr(arm, "topo_reservatorio_cm", 0) or 0) > 0
+            and b.pos.tipo in ("arranque", "longitudinal") and not getattr(b.pos, "morre", False))
+
+
 def _cota_vertical(d: _Det, x: float, y0: float, y1: float, valor: str, lado: float = -1.0) -> None:
     """Cota à esquerda da barra (embutimento, descida da espera; `lado` = 1: à direita, o traspasse do tirante): a
     linha a 0,45, as chamadas de 0,2 a 0,63."""
@@ -2031,6 +2037,10 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
             if j and _cota_longa(ordem[j - 1]):
                 x -= GAP_COTA_LONGA       # a cota do trecho reto da engarrafada / do chumbador, à esquerda dela
             _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25, acima_a_esquerda=True)
+            if j == 0 and _sobe_no_reservatorio(arm, b, cima_do_ultimo is None and i == len(partes) - 1):
+                # FR.2a (procedimento França 9300, D-1069): quanto a barra sobe acima do fundo do reservatório
+                v = arm.topo_reservatorio_cm
+                _cota_vertical(d, x, yt, yt + v / E, f"{v}")
             x -= 0.8
         _grampos_de_topo(d, arm, la, x - 0.2, yt)     # armação do TQS: à esquerda das barras, no topo
         s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0

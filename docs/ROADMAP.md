@@ -3005,8 +3005,13 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   nas duas direções, barra até 12 m, negativo em toda continuidade entre maciças; 05 a 10 NÃO VERIFICÁVEL)
 - [x] FR.1c Conferência fôrma × armação (9999): FR-CON-01 detalhe sem elemento na fôrma, 02 viga/sapata/bloco/escada
   sem detalhe, 03 relação de ferros × desenho (`relacao_ferros.conferir`), 04 carimbo; 05 a 08 NÃO VERIFICÁVEL
-- [ ] FR.2 Critérios de detalhamento de pilares do 9300 (+50 cm D-1063, 2·ℓb, fundo de reservatório, transição,
-  emenda alternada, bloco > 2 m, arranque em viga alta); liga FR-PIL-07 a FR-PIL-10
+- [ ] FR.2 Critérios de detalhamento de pilares do 9300, em fatias:
+  - [x] FR.2a acréscimo no 1º lance sobre sapata (critério `pilares_acrescimo_sapata`, padrão 0, D-1063; barras e ℓe) e
+    pilar que morre no fundo do reservatório (critério `pilares_traspasse_reservatorio`, padrão 1,00 m, estribos até o
+    nível, D-1069); liga FR-PIL-07 e FR-PIL-08
+  - [ ] FR.2b emenda alternada (pé-direito ≥ 6,5 m, taxa > 8 % ou folga < 5 cm; 40φ + 20 cm)
+  - [ ] FR.2c 2·ℓb em pilar em balanço ou travado numa só direção (FR-PIL-09); arranque em viga alta = mín(40φ;
+    altura); bloco > 2 m com parte das barras até o fundo; pilar que morre em bloco de transição (FR-PIL-10)
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)

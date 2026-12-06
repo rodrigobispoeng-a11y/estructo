@@ -146,6 +146,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: armadura longitudinal", 0.60, 0.20, 3.0, "comprimento",
                       "critério de detalhamento (D-581)", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras")),
+    # FR.2a (procedimento França 9300, D-1060): pilar que nasce em sapata, acréscimo nas barras do 1º lance e no ℓe
+    # dele (a cota da sapata pode descer na obra); padrão 0 = desligado (D-1063)
+    DefinicaoCriterio("pilares_acrescimo_sapata",
+                      "Pilares: acréscimo nas barras e no ℓe do 1º lance sobre sapata (cota da sapata não confirmada)",
+                      "Pilares: armadura longitudinal", 0.0, 0.0, 1.0, "comprimento",
+                      "procedimento França 9300 (D-1063); 15.6 (ℓe)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
+    # FR.2a (procedimento França 9300): pilar que morre no fundo do reservatório, barras acima do nível para dentro
+    # das paredes da caixa e estribos só até o nível; 0 = desliga (fica o fim no topo, D-309). D-1069
+    DefinicaoCriterio("pilares_traspasse_reservatorio",
+                      "Pilares: barras do pilar que morre no fundo do reservatório sobem acima do nível",
+                      "Pilares: armadura longitudinal", 1.0, 0.0, 3.0, "comprimento",
+                      "procedimento França 9300 (D-1069); 9.4.2.5", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
     DefinicaoCriterio("pilares_traspasse_escritorio",
                       "Pilares: traspasse pela tabela do escritório (40φ com fck ≥ 30 MPa) em vez do da norma",
                       "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
@@ -262,6 +276,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_engarrafamento_inclinacao": ("Pilares",),
     "pilares_estribos_traspasse": ("Pilares",),
     "pilares_traspasse_escritorio": ("Pilares",),
+    "pilares_acrescimo_sapata": ("Pilares",),
+    "pilares_traspasse_reservatorio": ("Pilares",),
     "pilares_fim_no_topo": ("Pilares",),
     "pilares_variacao_secao": ("Pilares",),
     "pilares_estribo_parede": ("Pilares",),

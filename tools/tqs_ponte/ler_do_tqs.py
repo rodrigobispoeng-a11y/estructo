@@ -14,6 +14,7 @@ Lido (pacote TQS V26, `TQSBuild`; manual Programação TQS Python, seção 9):
 - vento NBR 6123 (V0, S1, rugosidade, S3, classe, casos com Ca, ângulo, cota inicial e excentricidades), número de
   casos de desaprumo, modelo estrutural e 2ª ordem (γz ou P-Δ);
 - casos de carga (PERM, ACID e os adicionais do usuário): título, grupo, γf e ψ;
+- PB.6: rebaixo (m) de cada piso auxiliar (PAX) por planta (`FloorsPlan.GetAuxiliaryFloorUnderneath`);
 - PB.5b: furos horizontais de viga do modelo (`SMOIterator`, `TYPE_FUROVIG`; o LDF não os traz, rodada PB.5 de
   06/12/2026): planta, ponto em planta, largura, altura, rebaixo, formato e referência, em cm. O furo do TQS não guarda
   a viga: o Estructo a acha pelo ponto (`estructo.tqs.volta`). Pulado com --sem-furos.
@@ -100,7 +101,11 @@ def ler(ed, B) -> dict:
     for i in range(fp.floorsPlanNumber):
         plantas.append({"nome": fp.GetName(i), "pe_direito": fp.GetFloorHeight(i), "classe": fp.GetClass(i),
                         "repeticoes": _tenta(fp.GetRepetition, i, padrao=1) or 1,
-                        "fck": fck(_tenta(mat.GetFloorPlanConcreteStrength, i))})
+                        "fck": fck(_tenta(mat.GetFloorPlanConcreteStrength, i)),
+                        # PB.6 (D-1174): rebaixos dos pisos auxiliares (m), PAX k no índice k − 1 (TSTBUILD.PY)
+                        "pisos_auxiliares": [_tenta(lambda k=k: fp.GetAuxiliaryFloorUnderneath(i, k))
+                                             for k in range(_tenta(lambda: fp.GetAuxiliaryFloorsNumber(i),
+                                                                   padrao=0) or 0)]})
     cov = ed.covers
     vento = ed.loads.windloads
     v0, s1, rug, s3, classe, ncasos = vento.GetWindLoadParametersNBR()

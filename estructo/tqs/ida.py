@@ -60,7 +60,7 @@ CLASSE_PADRAO = 7
 UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf", "momento": "tf·m",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
-FORA_DA_FATIA = ("muros", "cortinas", "escadas", "impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes")
+FORA_DA_FATIA = ("muros", "cortinas", "impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)
@@ -208,7 +208,109 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             "cota": round(float(pav.cota), 4),
             "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta, "fundacoes": fundacoes,
-            **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {})}
+            **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
+            **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+
+
+def _niveis_auxiliares(pav) -> list[dict[str, Any]]:
+    """PB.6: os níveis auxiliares da planta (K.9a, D-112) como os pisos auxiliares do TQS (PAX), desnível em cm,
+    positivo para baixo (o «rebaixo» do TQS, `FloorsPlan.SetAuxiliaryFloorUnderneath`, em m; hipótese D-1174)."""
+    return [{"numero": n.numero, "desnivel": _cm(n.desnivel), "nome": n.nome}
+            for n in sorted(getattr(pav, "niveis_auxiliares", ()) or (), key=lambda n: n.numero)
+            if isinstance(n.numero, int) and n.numero > 0]
+
+
+TOL_SOBRE_VIGA = 0.01      # m: a ponta da escada sobre a viga, como na grelha do Estructo (`analitico.cargas`)
+
+
+def _escadas(edificio, projeto, plantas: list[dict], avisos: list[str]) -> None:
+    """PB.6 (D-1174): a escada no TQS. A API do TQS V26 só cria laje plana (`CreateSlab` fixa irampa = iescada = 0 e
+    não há cota por vértice; leitura do pacote tqs-3.0.23, 06/12/2026): o lance não vai como laje inclinada. Vai o que
+    o Estructo usa na análise (K.9b2, D-114, `analitico.escadas`): a metade do peso próprio e das cargas de cada caso
+    em cada ponta, como carga linear na largura do lance, na planta (ou piso auxiliar) da cota da ponta. Sobre uma viga
+    dessa planta, a carga vai na viga, com o trecho ao longo do eixo e a marca «escada» (a volta a reconhece e não a
+    copia para a viga do original); senão, como carga linear da planta. O peso próprio entra no «G» (o TQS não vê o
+    lance). A escada inteira vai em «escadas» da planta, para a volta e o balanço."""
+    from estructo.analitico import escadas as ae
+    from estructo.cargas import somatorios as som
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo.casos_carga import casos_do_edificio
+    if not any(getattr(p, "escadas", None) for p in edificio.pavimentos):
+        return
+    projeto = projeto or Projeto(obra=Obra(edificio.nome), edificios=[edificio])
+    gama = som.peso_especifico(projeto, edificio)
+    por_id = {p["id"]: p for p in plantas}
+    nomes_viga = {v.id: v.nome for pav in edificio.pavimentos for v in pav.vigas}
+    for pav in edificio.pavimentos:
+        for e in getattr(pav, "escadas", ()) or ():
+            por_id[pav.id].setdefault("escadas", []).append(
+                {"id": e.id, "nome": e.nome, "tipo": e.tipo, "pontos": [_xy(q) for q in e.pontos],
+                 "largura": _cm(e.largura), "espessura": _cm(e.espessura), "espelho": _cm(e.espelho),
+                 "piso": _cm(e.piso), "desnivel_inicio": _cm(e.desnivel_inicio), "desnivel_fim": _cm(e.desnivel_fim),
+                 "apoios": [{"elemento": nomes_viga.get(a.elemento_id, ""), "tipo": a.tipo, "extremo": a.extremo}
+                            for a in e.apoios]})
+            avisos.append(f"{pav.nome}, escada {e.nome}: a API do TQS V26 não cria lance inclinado; vão a metade do peso "
+                          "e das cargas em cada ponta, como carga linear (D-114, D-1174)")
+    nome_caso = {c.id: c.nome for c in casos_do_edificio(edificio) if c.id}
+    totais: dict[str, dict[str, float]] = {}
+    for pav in edificio.pavimentos:
+        if getattr(pav, "escadas", None):
+            s = som.Somatorio(pav.id, 1)
+            som._escadas(pav, pav.id, 1, gama, s, edificio)
+            for parc in s.parcelas:
+                caso = {"PP": "G", "Permanente": "G", "Variável": "Q"}.get(parc.caso) or nome_caso.get(parc.caso, "G")
+                t = totais.setdefault(parc.elemento_id, {})
+                t[caso] = t.get(caso, 0.0) + parc.total
+    pavs = {p.id: p for p in edificio.pavimentos}
+    for ponta in ae.pontas(edificio):
+        if ponta.ocorrencia != 1:
+            continue                       # o TQS repete a planta: uma ocorrência só
+        if ponta.grelha is None:
+            avisos.append(f"{ponta.nome}: nenhuma planta nem nível auxiliar na cota do {ponta.ponta}; a metade do "
+                          "lance fica fora da ida (D-1174)")
+            continue
+        alvo_id, _k, nivel = ponta.grelha
+        alvo, pav_alvo = por_id[alvo_id], pavs[alvo_id]
+        a, b = ponta.pontos
+        largura = math.dist(a, b)
+        if largura <= 0:
+            continue
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        viga = None
+        for v in pav_alvo.vigas:
+            if v.nivel_auxiliar != nivel or abs(v.dfs) > 0.05:       # o topo da viga no nível da grelha da ponta
+                continue
+            eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
+            if min(pg.distancia_ponto_segmento(meio, p, q) for p, q in zip(eixo, eixo[1:])) <= v.b / 2 + TOL_SOBRE_VIGA:
+                viga = (v, eixo)
+                break
+        for caso, total in totais.get(ponta.escada_id, {}).items():
+            valor = _tf(total / 2 / largura)
+            if not valor:
+                continue
+            if viga is not None:
+                v, eixo = viga
+                s0, s1 = sorted(_abscissa(eixo, q) for q in (a, b))
+                destino = next(x for x in alvo["vigas"] if x["id"] == v.id)
+                destino["cargas"].append({"caso": caso, "valor": valor, "trecho": [_cm(s0), _cm(s1)],
+                                          "escada": ponta.nome})
+            else:
+                alvo["cargas"].append({"tipo": "linear", "caso": caso, "valor": valor, "pontos": [_xy(a), _xy(b)],
+                                       "escada": ponta.nome, **({"nivel_auxiliar": nivel} if nivel else {})})
+
+
+def _abscissa(eixo, ponto) -> float:
+    """m ao longo da polilinha até a projeção do ponto (o trecho mais perto)."""
+    melhor, acum, s = math.inf, 0.0, 0.0
+    for p, q in zip(eixo, eixo[1:]):
+        L = math.dist(p, q)
+        t = 0.0 if L == 0 else max(0.0, min(1.0, ((ponto[0] - p[0]) * (q[0] - p[0]) + (ponto[1] - p[1]) * (q[1] - p[1]))
+                                            / (L * L)))
+        d = math.dist(ponto, (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+        if d < melhor:
+            melhor, s = d, acum + t * L
+        acum += L
+    return s
 
 
 def _aberturas(pav, avisos: list[str]) -> list[dict[str, Any]]:
@@ -743,6 +845,9 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
     return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
             "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
             "trabalho": pilar.trabalho, "lances": lances,
+            # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
+            **({"ficticio": True} if getattr(pilar, "ficticio", False) else {}),
+            **({"detalhar": False} if not pilar.detalhar else {}),
             **({"inclinado": {"topo_dx": _cm(pilar.topo_dx), "topo_dy": _cm(pilar.topo_dy),
                               "base": _xy(base) if base else None}} if inclinado else {})}
 
@@ -792,6 +897,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         # com vigas e lajes abaixo de C35, mesmo com a verificação de fck desligada
         avisos.append(f"CAA {edificio.caa_projeto} com vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício "
                       f"abaixo de C{FCK_MINIMO_CAA_TQS:g} nessa classe; suba o fck ou revise a CAA antes de enviar")
+    _escadas(edificio, projeto, plantas, avisos)
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}

@@ -464,7 +464,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "7.4.7.6 e 17.2.2; padrão do painel de armaduras do EAGLPRO («c Pass. Inf.»)"),
           ("bitola_passiva", "bitola da passiva na abertura de fissuras (mm)", 10.0, 5.0, 25.0,
            "17.3.3.2; padrão do TQS (ELU › Armadura passiva)"),
-          ("fyk_passiva", "fyk da passiva (MPa)", 500.0, 250.0, 600.0, "8.3.6; CA-50"),
+          ("fyk_passiva", "fyk da passiva (MPa)", 500.0, 250.0, 600.0, "8.3.6; aço da passiva"),
       )),
     # «Esforços › Momentos fletores» das lajes protendidas do TQS: momento de projeto na largura da RPU
     *(DefinicaoCriterio(f"lajes_prot_momento_{k}", f"Lajes protendidas: momento {rot} de projeto",

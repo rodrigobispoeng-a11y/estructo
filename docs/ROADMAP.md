@@ -2425,8 +2425,33 @@ Hipóteses herdadas do app na D-285.
   esperado; a ponta na face da ancoragem fora do C3); a passiva da protendida no 3D fica com a das vigas CA
 - [ ] W.8b IFC (IfcTendon, IfcTendonAnchor), depois do ADR do perfil IFC (G03), como o N.6
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
-- [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
-  botão `calculadora.viga_protendida` do menu Calculadora (P.12c)
+- [x] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
+  botão `calculadora.viga_protendida` do menu Calculadora (P.12c) (05/12/2026: `estructo/protensao/calculadora.py`
+  sobre o motor do VigaCalc, também a laje protendida numa faixa de 1 m no botão `calculadora.laje_protendida`;
+  perdas como frações informadas, D-895; capturas `docs/capturas/W-10-calculadora-*-protendida.png`)
+- [ ] W.10b Calculadora de viga protendida com o funcionamento do V-PRO do TQS (pedido do Eng. Rodrigo, 05/12/2026):
+  viga do modelador (geometria, cargas e esforços do global) ou avulsa biapoiada; cabos por pontos e grips a cada 1/12
+  do vão; etapas, seções; resultados Tensão, Flexão, Cisalhamento, Protensão; botão «Detalhar armadura passiva» no
+  padrão das vigas (D-896, D-897). Falta: ELS-W (wk), detalhe dos cabos do FNSvigas (VP.6), validação na V1 (VP.7).
+
+## Fase LP — Lajes protendidas e editor de lajes protendidas (frente aberta em 05/12/2026, D-1150..D-1159)
+Editor IGUAL ao Editor de Lajes Protendidas do TQS (EAGLPRO), vinculado ao pavimento; RPU e RTE só no editor, nunca no
+modelador (Eng. Rodrigo, 05/12/2026). Especificação do EAGLPRO e capturas na pasta do projeto (fora do repositório).
+Cabo pelo editor do `protensao/vpro.py`, verificação pelo motor do VigaCalc. Diagramas em planta no padrão já
+implementado no Estructo.
+- [x] LP.1a RPU e RTE no domínio do pavimento (`modelo/protensao_lajes.py`): dados da janela do TQS, contorno,
+  espaçamento e posição dos cabos, consistência, comandos (criar, copiar, espelhar, desfazer) e arquivo
+- [ ] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
+  com Dados/Criar/Alterar RPU, Inserir RTE, ângulo, divisão, consistência [tela]
+- [ ] LP.2 Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo]
+- [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]
+- [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
+- [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
+- [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
+- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [ ] LP.8 3D e IFC dos cabos de laje [tela]
+- [ ] LP.9 [validação] EST-LAJE-PROT × TQS
+- [ ] LP.10 PavPlus protendido
 
 ## Fase T — Importação de edifício detalhado do TQS (PLANEJAMENTO 13.8, gate G11T, D-10, pedido de 16/11/2026)
 Começa só depois da Fase P (editor de armaduras 2D e ferro inteligente), do detalhamento padrão de cada tipo de elemento
@@ -2655,6 +2680,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.2 Fundações na ida: sapatas e blocos sobre estacas (`FoundationData`), viga alavanca (D-1116, D-1117)
   - [x] PB.3 Leitura do TQS pela API (`volta.json`): materiais, CAA, cobrimentos, vento, desaprumo, casos adicionais
   - [x] PB.2b Correções da rodada PB.2: viga sem número «V<n>» numerada (FXEXTME), bloco fora da malha no formato 1, vigia das caixas de erro do TQS no lote (D-1116, D-1117)
+  - [x] PB.2c Correções da rodada PB.2b: pasta da ida com janelas.py e ler_do_tqs.py, casos EST<k> lidos pelo prefixo (D-1116, D-1117, D-1118)
+  - [ ] PB.2d FXEXTME da Fundação com um só tipo de fundação (só sapatas ou só blocos) para no lote (D-1116)
   - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
@@ -2894,6 +2921,8 @@ antes/depois para o ok visual.
   7 s no notebook; partida 3,3 → 1,5 s com o disco quente)
 - [x] IU.F13 Estabilidade global parte do pórtico carregado e transferido que o global ou o visualizador guardaram
   (sem refazer as grelhas): 38,6 → 12,5 s no edifício-modelo, relatório bit a bit igual
+- [x] IU.F14 Hash do snapshot por pedaços (tuplas de elementos guardadas) e matriz local das cascas guardada pelo
+  conteúdo: estabilidade global sem pórtico guardado 41,1 → 33,5 s, mesmo relatório bit a bit
 
 ### CD Chamada de detalhe ampliado (pedido do Eng. Rodrigo, 04/12/2026: retângulo na região do desenho da folha → detalhe ampliado vivo; o mesmo desenho nunca entra duas vezes)
 

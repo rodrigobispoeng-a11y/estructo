@@ -2831,7 +2831,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
     (06/12/2026, D-1177, D-1178, PR #1038; `docs/validacao/PB8-IDA-E-VOLTA.md`): EST-PB8-MODELO5 e EST-PB8-OBRA-1L
     CONFEREM; regressão com as 3 obras do T.10 (#1055, D-1179): modelo, OBRA-1 e OBRA-2 CONFEREM, OBRA-3 para (V304 × P103
-    com a V310 de seção por trecho, na fila PB.8b); AGUARDA o aceite do gate pelo Eng. Rodrigo
+    com a V310 de seção por trecho, na fila PB.8b); gate ACEITO pelo Eng. Rodrigo em 06/12/2026 23h29 UTC («Aceitar,
+    OBRA-3 na PB.8b»)
   - [ ] PB.8b OBRA-3 (V304 × P103 com trecho na V310; V902 com trechos sobrepostos) e o que o balanço ainda guarda (lasca/vértice repetido na importação, bloco sob pilar poligonal
     girado, TOR/FLE, DFT, COMPAT, treliçada não retangular, carga em pilar que nasce em viga)
 

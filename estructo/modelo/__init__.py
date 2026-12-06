@@ -209,6 +209,7 @@ class Pavimento:
     # LP.1a: lajes protendidas, lançadas só no editor de lajes protendidas do pavimento (Eng. Rodrigo, 05/12/2026)
     rpus: list[Any] = field(default_factory=list)   # RegiaoProtensaoUniforme (`estructo.modelo.protensao_lajes`)
     rtes: list[Any] = field(default_factory=list)   # RegiaoTransferenciaEsforcos
+    cabos_laje: list[Any] = field(default_factory=list)   # LP.5: CaboLaje, cabos em planta das RPUs
 
     @property
     def altura(self):
@@ -720,7 +721,7 @@ class Projeto:
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
                                          *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
                                          *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio,
-                                         *p.alinhamentos_alvenaria, *p.rpus, *p.rtes)
+                                         *p.alinhamentos_alvenaria, *p.rpus, *p.rtes, *p.cabos_laje)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -1152,7 +1153,9 @@ def _validar(projeto: Projeto, documentos: bool = True, memo_documentos: dict | 
             from estructo.modelo.elementos import validar_carga_reservatorio
             for j, carga in enumerate(pav.cargas_reservatorio):  # D-470
                 p.extend(validar_carga_reservatorio(carga, f"{base}.pavimentos[{k}].cargas_reservatorio[{j}]"))
-            from estructo.modelo.protensao_lajes import validar_rpu, validar_rte
+            from estructo.modelo.protensao_lajes import validar_cabo, validar_rpu, validar_rte
+            for j, cabo in enumerate(pav.cabos_laje):           # LP.5
+                p.extend(validar_cabo(cabo, f"{base}.pavimentos[{k}].cabos_laje[{j}]"))
             for j, rpu in enumerate(pav.rpus):                  # LP.1a
                 p.extend(validar_rpu(rpu, f"{base}.pavimentos[{k}].rpus[{j}]"))
             for j, rte in enumerate(pav.rtes):

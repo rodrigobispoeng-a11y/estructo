@@ -983,6 +983,9 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
     return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
 
 
+SEGUNDO_PLANO = True                        # regra de 05/12: rodadas no TQS em segundo plano (--primeiro-plano desliga)
+
+
 def _vigia(pasta):
     """PB.2b: caixas de mensagem do TQS fechadas e copiadas para <pasta>/JANELAS-TQS.TXT (`tools/tqs_ponte/janelas.py`)."""
     aqui = str(Path(__file__).resolve().parent)
@@ -994,7 +997,7 @@ def _vigia(pasta):
         print("aviso: janelas.py não está ao lado do montar_no_tqs.py; caixas de erro do TQS ficarão na tela")
         import contextlib
         return contextlib.nullcontext(SimpleNamespace(fechadas=[]))
-    return VigiaDeJanelas(Path(pasta) / JANELAS if pasta else None)
+    return VigiaDeJanelas(Path(pasta) / JANELAS if pasta else None, segundo_plano=SEGUNDO_PLANO)
 
 
 JANELAS = "JANELAS-TQS.TXT"
@@ -1075,7 +1078,11 @@ def main(argv=None) -> int:
                     help="não forçar modelo IV e vento desligado (padrão de comparação, D-658)")
     ap.add_argument("--vigas-grelha", action="store_true",
                     help="vigas com os esforços da grelha, sem os do pórtico (T.12b2: comparar com o Estructo)")
+    ap.add_argument("--primeiro-plano", action="store_true",
+                    help="não minimizar as janelas do TQS (o padrão é segundo plano, sem roubar o foco)")
     args = ap.parse_args(argv)
+    global SEGUNDO_PLANO
+    SEGUNDO_PLANO = not args.primeiro_plano
     if args.tudo:
         args.gravar = args.processar = True
     ida = Path(args.ida).resolve()           # antes do TQS: o pacote TQS muda a pasta atual

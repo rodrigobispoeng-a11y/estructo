@@ -16,3 +16,9 @@ armaduras: textos e cotas impressos com 0,20 mm e ferros da cor 160 (camada FERR
 Testes: `tests/test_espessuras_detalhes_05_12.py` (4); `test_muro_estilo_p17m` e `test_fatia_viga_grelha` atualizados para
 as regras novas. Testes de folha, PDF, DXF, planta e editor: 2274 passaram.
 Captura (antes à esquerda, depois à direita): `docs/capturas/espessuras-detalhes-plotagem.png` (P1=P4=P9, lances 7–8).
+
+### 05/12/2026 21h59 — círculo do eixo sem hachura no modelador e na verificação
+
+Pedido do Eng. Rodrigo: no modelador e na verificação o círculo do eixo fica sem hachura sólida (esquema padrão,
+`Eixo.bolha` com hachura 0 nesses estados; era 251). A plotagem (fôrmas) continua com a hachura cinza-clara do nível 9.
+Teste `test_bolha_eixo_22_11` atualizado. Captura: `docs/capturas/eixo-bolha-sem-hachura.png`.

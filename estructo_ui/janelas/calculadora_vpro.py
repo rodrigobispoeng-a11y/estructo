@@ -1325,6 +1325,10 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.detalhe = None
         self.detalhe_cabos = None
         self.ajustes_cabos: dict = {}      # nome do cabo → ajustes do detalhe (aba «Protensão» do editor, VP.8)
+        # edições da passiva pelo editor comum das vigas (VP.8): os campos da `Viga` do modelo
+        self.edicoes_passiva: dict = {"tipo_estribo": "Automático", "bitolas_impostas": {}, "edicoes_armadura": [],
+                                      "cortes_extras": []}
+        self.fretagem = True               # «Calcular e detalhar a fretagem» (Eng. Rodrigo, 06/12/2026)
         self.par = vpro.parametros_vpro()
         self.r_min, self.cobrimento = vpro.R_MIN_PADRAO, vpro.Z_MIN
         self.res = None

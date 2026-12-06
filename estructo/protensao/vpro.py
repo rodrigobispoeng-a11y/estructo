@@ -905,18 +905,32 @@ def esforco_elu(res: ResultadoVPro):
     return EsforcoViga(v.nome, SOLVER, (d,), "calculadora de viga protendida (avulsa)")
 
 
-def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None):
+def detalhar_passiva(res: ResultadoVPro, entrada=None, esforco=None, par=None, edicoes: dict | None = None):
     """(dimensionamento, armação) da passiva no padrão das vigas do Estructo com o As desta calculadora. Viga do
     modelo: `entrada`, o `esforco` de ELU da grelha e os `par` da viga (os do processamento); avulsa: os sintetizados
-    aqui. Sem Qt."""
+    aqui. `edicoes`: as edições do editor de armaduras comum das vigas (VP.8, pedido do Eng. Rodrigo, 06/12/2026),
+    com os nomes dos campos da `Viga` do modelo: `tipo_estribo`, `bitolas_impostas`, `edicoes_armadura` (juntar,
+    agrupar, apagar, inserir, estribos, pele: `vigas.juncao`) e `cortes_extras`, aplicadas como no processamento das
+    vigas (`vigas.processamento`). Sem Qt."""
     from estructo.protensao import processamento as pp
     from estructo.vigas import armacao as am
     from estructo.vigas import dimensionamento as dm
+    from estructo.vigas import juncao
+    e = edicoes or {}
     entrada = entrada_avulsa(res.viga) if entrada is None else entrada
+    extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in e.get("cortes_extras") or ())
+    if extras:
+        entrada = replace(entrada, cortes_extras=extras)
     esforco = esforco_elu(res) if esforco is None else esforco
     par = dm.ParametrosViga(fck=res.viga.fck) if par is None else replace(par, fck=res.viga.fck)
     dim = pp.dimensionamento_da_passiva(entrada, esforco, prot_da_passiva(res), par)
-    return dim, am.armar_viga(dim, am.ParametrosArmacao())
+    par_arm = am.ParametrosArmacao(tipo_estribo=e.get("tipo_estribo") or "Automático",
+                                   bitolas_impostas=tuple(sorted((str(k), float(x)) for k, x in
+                                                                 (e.get("bitolas_impostas") or {}).items())))
+    arm = am.armar_viga(dim, par_arm)
+    if e.get("edicoes_armadura"):
+        arm, _avisos = juncao.aplicar(arm, dim, e["edicoes_armadura"])
+    return dim, arm
 
 
 # ---------------------------------------------------------------------------------------------- cabos (VP.6)
@@ -1015,7 +1029,8 @@ def documento_cabos(res: ResultadoVPro, nome: str | None = None, nomes_apoios: l
 # armaduras lê. O cabo ATIVO é o editável (o editor de cabos do VigaCalc trata um cabo por detalhe); os outros vêm
 # abaixo dele, só desenhados.
 def documento_viga(res: ResultadoVPro, passiva: dict | None = None, ajustes: dict | None = None,
-                   ativo: str | None = None, nome: str | None = None):
+                   ativo: str | None = None, nome: str | None = None, edicoes: dict | None = None,
+                   fretagem: bool = False):
     """Documento «armadura_viga» da calculadora: passiva (`detalhar_passiva`) + cabos, com as ferramentas da aba
     «Protensão». `ajustes`: nome do cabo → ajustes do editor; `ativo`: o cabo editável (padrão, o primeiro)."""
     from estructo.aplicacoes import viga_desenho as vd
@@ -1024,7 +1039,7 @@ def documento_viga(res: ResultadoVPro, passiva: dict | None = None, ajustes: dic
     from estructo.protensao import editor as ped_estructo
     v = res.viga
     nome = nome or v.nome
-    dim, arm = detalhar_passiva(res, **(passiva or {}))
+    dim, arm = detalhar_passiva(res, **(passiva or {}), edicoes=edicoes)
     doc = vd.documento(dim, arm, nome)
     if not v.cabos:
         doc.aplicacao[pdes.CHAVE_APLICACAO] = {"erro": "a viga não tem cabos", "avisos": []}
@@ -1059,8 +1074,22 @@ def documento_viga(res: ResultadoVPro, passiva: dict | None = None, ajustes: dic
             info["modelo_3d"] = cb.modelo_3d(det, a)
         except (ValueError, IndexError, KeyError) as erro:
             info["avisos"].append(f"3D dos cabos: {erro}")
+        if fretagem and "modelo_3d" in info:
+            # «Calcular e detalhar a fretagem» (Eng. Rodrigo, 06/12/2026): o mesmo cálculo e detalhe da viga
+            # protendida do modelo (`protensao.desenho.fretagem_no_documento`, D-536), com σpi/fptk da calculadora
+            pdes.fretagem_no_documento(doc, info, _vp_da_fretagem(res, dim, arm), dx, dy)
+            y_base = min(y_base, pdes._limites_y(doc.objetos)[0] - pdes.FOLGA_ABAIXO)
     doc.aplicacao[pdes.CHAVE_APLICACAO] = info
     return doc
+
+
+def _vp_da_fretagem(res: ResultadoVPro, dim, arm):
+    """O que `protensao.desenho.fretagem_no_documento` lê da `VigaProcessada`: cobrimento e estribo da passiva, as
+    barras (bitolas das faces) e σpi/fptk da protensão."""
+    from types import SimpleNamespace
+    frac = res.par.sigma_pi / res.par.fptk
+    return SimpleNamespace(dimensionamento=dim, armacao=arm, protensao=SimpleNamespace(
+        dimensionamento=SimpleNamespace(par=SimpleNamespace(frac_fptk=frac))))
 
 
 def aplicar_acao(viga: VigaVPro, ajustes: dict, ativo: str, acao_: dict, r_min: float = R_MIN_PADRAO,

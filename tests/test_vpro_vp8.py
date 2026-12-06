@@ -125,3 +125,69 @@ def test_apoios_da_avulsa_sao_pilares_na_elevacao():
     from estructo.vigas import entrada as en
     ent = vpro.entrada_avulsa(_viga())
     assert [a.tipo for a in ent.apoios] == [en.PILAR, en.PILAR]
+
+
+def test_passiva_se_edita_como_a_viga_comum(qtbot):
+    """Eng. Rodrigo (06/12/2026): «o editor de armaduras passivas deve permitir editar as armaduras passivas da mesma
+    forma que o de uma viga convencional sem protensão». Os pedidos do editor comum das vigas (tipo de estribo,
+    apagar barra, corte) vão à calculadora, que refaz a passiva com eles; Ctrl+Z volta."""
+    from estructo_ui.janelas import calculadora_vpro as cv
+    jan = cv.JanelaCalculadoraVPro(_viga())
+    qtbot.addWidget(jan)
+    ed = jan.detalhar_passiva()
+    assert ed._viga_do_detalhe()[1] is not None            # as ferramentas das vigas enxergam a viga
+    # tipo de estribo
+    ed.tipo_estribo_pedido = "Fechado"
+    assert ed.aplicar_no_modelo()
+    assert jan.edicoes_passiva["tipo_estribo"] == "Fechado"
+    assert ed.desfazer_acao() and jan.edicoes_passiva["tipo_estribo"] == "Automático"
+    # apagar uma barra longitudinal pelo Delete do editor das vigas
+    barras = [o for o in ed.vista.doc.objetos if o.ferro is not None and ed._barra_longitudinal(o) is not None]
+    assert barras
+    n_antes = len({o.ferro.marca for o in ed.vista.doc.objetos if o.ferro is not None})
+    assert ed.apagar_na_viga([barras[0].id])
+    assert ed.aplicar_no_modelo()
+    assert jan.edicoes_passiva["edicoes_armadura"]
+    assert len({o.ferro.marca for o in ed.vista.doc.objetos if o.ferro is not None}) <= n_antes
+    # corte extra
+    ed.corte_pedido = {"s": 2.0, "nome": "B"}
+    assert ed.aplicar_no_modelo()
+    assert jan.edicoes_passiva["cortes_extras"] == [{"s": 2.0, "nome": "B"}]
+    ed.close()
+
+
+def test_fretagem_calculada_e_detalhada():
+    """«Calcular e detalhar» a fretagem (Eng. Rodrigo, 06/12/2026): o U atrás das placas pelo cálculo da viga do
+    modelo (`protensao.fretagem`, Leonhardt: Tbd = 0,25·Pd·(1 − a/a1), D-536). Pd = 1,2·σpi·Ap por placa de uma
+    cordoalha: σpi = min(0,80·1900; 0,88·1710) = 1504,8 MPa e Ap = 0,987 cm² (CP190 RB 12,7, NBR 7483:2021, tabela 2,
+    a área do cálculo da fretagem) → 1,2·150,48·0,987 = 178,2 kN."""
+    v = _viga()
+    res = vpro.calcular(v)
+    info = pe.info_do_documento(vpro.documento_viga(res, fretagem=True))
+    fr = info["fretagem"]
+    assert fr["placas"][0]["pd"] == pytest.approx(1.2 * 150.48 * 0.987, abs=0.1)
+    marcas = fr["marcas"]
+    assert marcas and fr["objetos"]
+    sem = pe.info_do_documento(vpro.documento_viga(res, fretagem=False))
+    assert "fretagem" not in sem
+
+
+def test_3d_da_calculadora_passiva_cabos_e_fretagem_sem_choque_da_fretagem():
+    """Revisão do 3D (Eng. Rodrigo, 06/12/2026: «verifique a vista 3D da protensão com a armadura passiva»): a
+    colocação do detalhe da calculadora tem a passiva, as cordoalhas, as ancoragens realistas do VigaCalc e a fretagem
+    no mesmo sistema (X da face externa do 1º apoio, dentro do prisma da viga); a perna do U da fretagem apoiada na
+    longitudinal (por dentro, encostada) é contato esperado, sem C1 pelo envolvente."""
+    from estructo.colisao import colocacao as co
+    from estructo.colisao import ocorrencias as oc
+    v = _viga()
+    doc = vpro.documento_viga(vpro.calcular(v), fretagem=True)
+    c = co.do_documento(doc)
+    ids = [b.id for b in c.barras]
+    assert any(i.startswith("cordoalha") for i in ids) and any(i.startswith("fretagemU") for i in ids)
+    assert any(":superior:" in i for i in ids) and c.pecas                 # passiva e ancoragens
+    L = v.comprimento / 100.0
+    for b in c.barras:
+        for x, y, z in b.pontos:
+            assert -1e-6 <= x <= L + 1e-6 and -1e-6 <= y <= v.secao.bw / 100 and -1e-6 <= z <= v.secao.h / 100
+    graves = [o for o in oc.verificar(c.barras, c.hospedeiros, c.contatos) if o.severidade == "grave"]
+    assert not [o for o in graves if any(i.startswith("fretagem") or i.startswith("cordoalha") for i in o.ids)]

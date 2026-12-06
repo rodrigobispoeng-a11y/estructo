@@ -19,3 +19,16 @@ Testes: `tests/test_vpro_vp8.py`. Capturas: `docs/capturas/VP8-passiva-e-cabos.p
 
 Pendências: fretagem atrás das placas (a da viga do modelo pede `VigaProcessada`) fica para depois; a tabela de
 protensão da prancha também.
+
+### Pedidos seguintes do Eng. Rodrigo (06/12/2026, mesma noite)
+- Pilares da elevação da passiva: o apoio da viga avulsa era «PILAR» e o desenho espera `vigas.entrada.PILAR`
+  («pilar»); agora desce 40 cm com a quebra, como nas vigas do modelo.
+- Passiva editável como a de uma viga comum: os pedidos do editor das vigas (tipo de estribo, juntar, agrupar, apagar,
+  inserir, faixas de estribo, pele, corte, bitolas impostas) ficam na calculadora (`edicoes_passiva`, os campos da
+  `Viga`) e a passiva se refaz por `vpro.detalhar_passiva(..., edicoes=)`, como no processamento das vigas; a edição
+  à mão volta no detalhe refeito (`reaplicar_edicao`). Furos só na viga do modelo.
+- Fretagem «calcular e detalhar» (opção na janela, ligada por padrão): `protensao.desenho.fretagem_no_documento` com
+  σpi/fptk da calculadora.
+- 3D: botão «Ferros em 3D» (passiva, cordoalhas, ancoragens realistas do VigaCalc e fretagem no mesmo sistema). A
+  perna do U da fretagem apoiada na longitudinal passou a contato esperado (`colocacao._viga`), conferido pelo raio
+  nominal. Fica o C1 de ~1 mm entre o estribo e a barra de cima no desvio da emenda (gerador do 3D das vigas comuns).

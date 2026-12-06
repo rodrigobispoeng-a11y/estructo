@@ -83,6 +83,9 @@ class Figura:
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
     #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo;
     #                                                          escada (K.9b3): degraus e seta, além do contorno
+    # T.10f (Eng. Rodrigo 06/12/2026, Ronaldo V301): face da viga rente ao fundo da laje (viga invertida), tracejada
+    # como no nível 201 da fôrma do TQS; fora de `arestas`
+    arestas_ocultas: tuple[tuple[Ponto, Ponto], ...] = ()
     arestas_continuas: bool = False         # P.6i3b: arestas com a caneta do contorno (o chanfro da sapata), não a das
     #                                         estacas do bloco
     # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem: faces com tom ("clara" ou "escura", luz de cima e da
@@ -365,8 +368,11 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida}, fundos)
     degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
     lajes = _fundos_das_lajes(pavimento)
-    return [replace(f, arestas=_sem_faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id],
-                                                        lajes) + degraus.get(f.elemento_id, ())) for f in saida]
+    saida_final = []
+    for f in saida:
+        vistas, ocultas = _faces_rentes_a_laje(arestas[f.elemento_id], f.contornos, fundos[f.elemento_id], lajes)
+        saida_final.append(replace(f, arestas=vistas + degraus.get(f.elemento_id, ()), arestas_ocultas=ocultas))
+    return saida_final
 
 
 def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
@@ -381,17 +387,18 @@ def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
     return saida
 
 
-def _sem_faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, folga: float = 0.01):
+def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, folga: float = 0.01):
     """T.10f (Ronaldo 03-COBERTURA, FOR0005: platibanda V301 10/75 com o topo 59 cm acima da planta e o fundo no da
-    laje): a face da viga encostada numa laje com o mesmo fundo não se vê por baixo, e o TQS não a desenha (só a face de
-    fora). É a regra PLA-49 (fundos alinhados, a linha some) entre viga e laje. A face some quando os pontos a 1/4,
-    1/2 e 3/4 dela, 1 cm para fora da viga, caem numa laje de fundo igual ao da viga ali."""
+    laje): a face da viga encostada numa laje com o mesmo fundo não se vê por baixo (PLA-49 entre viga e laje); o TQS a
+    desenha tracejada, no nível 201 (Eng. Rodrigo, 06/12/2026: «no TQS essas linhas saem pontilhadas (caso de vigas
+    totalmente invertidas)»). A face é oculta quando os pontos a 1/4, 1/2 e 3/4 dela, 1 cm para fora da viga, caem numa
+    laje de fundo igual ao da viga ali. Devolve (vistas, ocultas)."""
     if not lajes:
-        return tuple(arestas)
+        return tuple(arestas), ()
 
     def f_viga(q):
         return fundo(q) if callable(fundo) else fundo
-    saida = []
+    saida, ocultas = [], []
     for a, b in arestas:
         comp = math.dist(a, b)
         if comp <= 1e-9:
@@ -412,9 +419,13 @@ def _sem_faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3
             if laje is None or abs(laje - f_viga(m)) > tol:
                 rente = False
                 break
-        if not rente:
-            saida.append((a, b))
-    return tuple(saida)
+        (ocultas if rente else saida).append((a, b))
+    return tuple(saida), tuple(ocultas)
+
+
+def _sem_faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, folga: float = 0.01):
+    """As faces vistas de `_faces_rentes_a_laje` (sem as ocultas)."""
+    return _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol, folga)[0]
 
 
 def _distancia_ao_trecho(t, q: Ponto) -> float:

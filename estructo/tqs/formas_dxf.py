@@ -45,6 +45,9 @@ CAMADAS_LINHAS = ("VIGAS", "237", "234", "BURACO")   # faces das vigas, bordas l
 # T.10f (Rangel 02-SUPERIOR, FOR0004.DWG): as bordas livres das lajes em balanço (L101, L102, L103, L111, L114) vêm
 # no nível 234, não no 237; as coordenadas batem com as bordas do Estructo a menos de 0,1 mm
 CAMADAS_BORDAS = ("237", "234")
+# T.10f (Ronaldo 03-COBERTURA, FOR0005.DWG; Eng. Rodrigo 06/12/2026): a face da viga invertida rente ao fundo da laje sai
+# tracejada no nível 201 (a de dentro da platibanda V301, y = 10,616 m)
+CAMADA_FACES_OCULTAS = "201"
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
 
@@ -76,6 +79,7 @@ class FormasTQS:
     linhas: tuple[Segmento, ...] = ()           # T.4c: faces das vigas (VIGAS), bordas (237) e furos (BURACO), m
     faces_vigas: tuple[Segmento, ...] = ()      # T.4e: só as faces das vigas (VIGAS), m
     bordas: tuple[Segmento, ...] = ()           # T.4e: só as bordas livres das lajes (237), m
+    faces_ocultas: tuple[Segmento, ...] = ()    # T.10f: faces tracejadas das vigas invertidas (201), m
 
 
 @dataclass(frozen=True)
@@ -138,7 +142,7 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
 
 def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
-    cotas, ilegiveis, insercoes, outras, faces_v, bordas = [], [], [], [], [], []
+    cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas = [], [], [], [], [], [], []
     cota_aberta, pontos_cota = None, []
 
     def em_m(pts):
@@ -170,6 +174,11 @@ def formas_das_entidades(entidades) -> FormasTQS:
                 faces_v.extend(novas)
             elif camada in CAMADAS_BORDAS:
                 bordas.extend(novas)
+        elif camada == CAMADA_FACES_OCULTAS and tipo in ("POLYLINE", "LINE"):
+            pts = em_m(e.pontos)
+            if tipo != "LINE" and e.fechada and len(pts) > 2:
+                pts.append(pts[0])
+            ocultas.extend((a, b) for a, b in itertools.pairwise(pts) if math.dist(a, b) > 1e-9)
         elif camada == "INSPIL" and tipo == "LINE":
             insercoes.append(em_m(e.pontos[:1])[0])
         elif camada == "EIXOS" and tipo == "LINE":
@@ -198,7 +207,8 @@ def formas_das_entidades(entidades) -> FormasTQS:
                        for t, q in textos.get("TITEIXOS", []))
         eixos.append((perto[0][1] if perto and perto[0][0] <= 1.0 else "", linha))
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
-                     tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas))
+                     tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas),
+                     tuple(ocultas))
 
 
 def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
@@ -500,6 +510,28 @@ def _faces_das_vigas(figs, formas: FormasTQS, tol, titulos, saida: list[Diferenc
         for p, q in _trechos_descobertos(a, b, linhas_est, tol):
             if not _no_pilar(p, q, pilares, tol):
                 anotar(mais_perto(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)), p, q, "TQS")
+    # T.10f: as faces tracejadas (viga invertida rente ao fundo da laje) × o nível 201 do TQS, nos dois sentidos
+    ocultas_est = [(f, (tuple(a), tuple(b))) for f in vigas for a, b in (f.arestas_ocultas or ())
+                   if math.dist(a, b) > 1e-9]
+    ocultas_tqs = list(formas.faces_ocultas)
+
+    def anotar_oculta(nome, p, q, so_no):
+        comp = math.dist(p, q) * 100
+        m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        outro = "TQS" if so_no == "Estructo" else "Estructo"
+        nome_tela = titulos.get(nome, nome)
+        saida.append(Diferenca("viga", nome_tela, f"{nome_tela}: {comp:.1f} cm de face tracejada (viga invertida) só "
+                               f"no {so_no}, sem a linha no {outro} (de ({p[0]:.3f}; {p[1]:.3f}) a ({q[0]:.3f}; "
+                               f"{q[1]:.3f}) m; tolerância provisória {tol * 1000:g} mm)", m))
+
+    for f, (a, b) in ocultas_est:
+        for p, q in _trechos_descobertos(a, b, ocultas_tqs, tol):
+            if not _no_pilar(p, q, pilares, tol):
+                anotar_oculta(f.nome, p, q, "Estructo")
+    for a, b in ocultas_tqs:
+        for p, q in _trechos_descobertos(a, b, [s for _f, s in ocultas_est], tol):
+            if not _no_pilar(p, q, pilares, tol):
+                anotar_oculta(mais_perto(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)), p, q, "TQS")
     return len(vigas)
 
 

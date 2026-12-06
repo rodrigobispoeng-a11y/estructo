@@ -214,6 +214,32 @@
      "espessura_px": 1
     }
    },
+   "oculta": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    }
+   },
    "preenchimento": {
     "modelador": {
      "visivel": true,

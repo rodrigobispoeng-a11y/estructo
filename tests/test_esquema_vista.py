@@ -67,3 +67,26 @@ def test_esquema_do_edificio_muda_a_cor_na_tela(qtbot):
     planta.redesenhar()
     caneta = next(i for i in planta.itens[_v1(tipo).id] if i.data(1) == "linhas_viga").pen()
     assert caneta.color() == QColor("#FF0000") and caneta.isCosmetic() and caneta.widthF() == 3.0
+
+
+def test_face_oculta_da_viga_tracejada_nas_formas(qtbot):
+    # T.10f (Eng. Rodrigo 06/12/2026, Ronaldo V301): a face rente ao fundo da laje (viga invertida) sai tracejada, com a
+    # parte própria «oculta» do esquema: nível 2 (0,35 mm) e traço «Tracejada» (3 e 1,5 mm de papel); no DXF, a layer
+    # da parte (VIGA-OCULTA), com o nível 201 do TQS.
+    from dataclasses import replace
+
+    from estructo import planta as pl
+    from estructo.desenho import config_dwg as cd
+    from estructo_ui.planta.exportar_dxf import PARTE_DO_PAPEL
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.registro.executar("ver.plotagem")
+    figs = [replace(f, arestas_ocultas=(((0.0, 0.1), (2.0, 0.1)),)) if f.elemento_id == _v1(tipo).id else f
+            for f in planta.figuras]
+    planta.redesenhar(figs)
+    oculta = next(i for i in planta.itens[_v1(tipo).id] if i.data(1) == "linhas_viga_oculta")
+    caneta = oculta.pen()
+    assert caneta.widthF() == pytest.approx(pl.altura_no_modelo(0.35, planta.escala_vista))
+    assert caneta.dashPattern() == pytest.approx([3.0 / 0.35, 1.5 / 0.35], rel=1e-6)
+    assert PARTE_DO_PAPEL["linhas_viga_oculta"] == "oculta"
+    camada = cd.padrao().layer("Viga", "oculta")
+    assert (camada.layer, camada.nivel_tqs, camada.tipo_linha) == ("VIGA-OCULTA", 201, cd.TIPOS_LINHA_DWG["Tracejada"])

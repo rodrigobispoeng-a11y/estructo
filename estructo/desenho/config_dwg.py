@@ -37,7 +37,7 @@ LINEWEIGHTS_MM = (0.0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.20, 0.25, 0.30, 0.35, 0.4
 # (F_2_2_Planta_de_formas.DXF, REF-TQS) e pelos nomes das camadas; partes sem nível (eixo e nós da viga, apoios,
 # contorno da laje, bordo, muro) ficam na layer da configuração do DWG.
 NIVEL_TQS_PADRAO: dict[tuple[str, str], int] = {
-    ("Viga", "face"): 1, ("Viga", "titulo"): 8, ("Viga", "dimensao"): 11,
+    ("Viga", "face"): 1, ("Viga", "oculta"): 201, ("Viga", "titulo"): 8, ("Viga", "dimensao"): 11,
     ("Viga", "desnivel_negativo"): 60, ("Viga", "desnivel_positivo"): 60, ("Viga", "preenchimento"): 23,
     ("Pilar", "contorno"): 3, ("Pilar", "morre"): 4, ("Pilar", "preenchimento"): 6, ("Pilar", "hachura_continua"): 6,
     ("Pilar", "centro"): 242, ("Pilar", "titulo"): 9, ("Pilar", "dimensao"): 12,

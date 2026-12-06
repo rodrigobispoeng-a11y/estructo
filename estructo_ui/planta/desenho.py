@@ -755,6 +755,14 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_viga")
             itens.append(linhas)
+        if f.tipo == "Viga" and f.arestas_ocultas:      # T.10f: face rente ao fundo da laje, tracejada (nível 201)
+            caminho = QPainterPath()
+            for a, b in f.arestas_ocultas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_viga_oculta")
+            itens.append(linhas)
         if f.tipo == "Muro" and f.arestas:              # P.6c2: projeção da base (e o pé do fuste trapezoidal)
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -1324,6 +1332,15 @@ class DesenhoPlantaMixin:
                     continue
                 if filho.data(1) == "linhas_viga":          # PLA-49: as linhas da viga, com a caneta do contorno
                     filho.setPen(caneta)
+                    continue
+                if filho.data(1) == "linhas_viga_oculta":   # T.10f: a face oculta, tracejada (parte própria)
+                    oculta = self.caneta_parte("Viga", "oculta")
+                    if not selecionado and self.estado_plotagem == "formas" and not self.parte_visivel("Viga", "oculta"):
+                        oculta = QPen(Qt.PenStyle.NoPen)
+                    if selecionado:
+                        oculta = QPen(cor, 2.6, Qt.PenStyle.DashLine)
+                        oculta.setCosmetic(True)
+                    filho.setPen(oculta)
                     continue
                 if filho.data(1) == "linhas_muro":          # P.6c2: a base com a caneta da parte (tracejada)
                     filho.setPen(caneta if selecionado else self.caneta_parte("Muro", "base"))

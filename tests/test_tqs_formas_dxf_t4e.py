@@ -170,3 +170,35 @@ def test_viga_desenhada_em_dois_contornos_esconde_a_borda_inteira():
     saida = []
     assert fd._bordas_das_lajes(figs, formas, fd.TOLERANCIA_M, {}, saida) == 1
     assert saida == [], [d.mensagem for d in saida]
+
+
+def test_face_tracejada_da_viga_invertida_contra_o_nivel_201(tmp_path):
+    # T.10f (Ronaldo 03-COBERTURA, FOR0005.DWG; Eng. Rodrigo 06/12/2026): a face de dentro da platibanda rente ao
+    # fundo da laje sai tracejada no nível 201 do TQS. Caso à mão: viga de y = 0 a 10 cm em x 0–400 cm; face de fora
+    # (y = 0) na VIGAS, a de dentro (y = 10) no 201. Estructo com a de dentro em `arestas_ocultas`: nada a apontar. Sem
+    # ela no Estructo: 400,0 cm de face tracejada só no TQS. Com o 201 do TQS só até x = 300: 100,0 cm só no Estructo.
+    from types import SimpleNamespace
+
+    d = ezdxf.new()
+    m = d.modelspace()
+    m.add_polyline2d([(0, 0), (400, 0)], dxfattribs={"layer": "VIGAS"})
+    m.add_line((0, 10), (400, 10), dxfattribs={"layer": "201"})
+    d.saveas(tmp_path / "FOR0005.DXF")
+    formas = fd.ler_formas(tmp_path / "FOR0005.DXF")
+    assert formas.faces_ocultas == (((0.0, 0.10), (4.0, 0.10)),)
+    assert formas.faces_vigas == (((0.0, 0.0), (4.0, 0.0)),)
+
+    def viga(ocultas):
+        return SimpleNamespace(tipo="Viga", nome="V301", contornos=[((0, 0), (4, 0), (4, 0.10), (0, 0.10))],
+                               arestas=(((0.0, 0.0), (4.0, 0.0)),), arestas_ocultas=ocultas)
+
+    def difs(fig, f=formas):
+        saida = []
+        fd._faces_das_vigas([fig], f, fd.TOLERANCIA_M, {}, saida)
+        return [x.mensagem.split(" (de ")[0] for x in saida]
+
+    assert difs(viga((((4.0, 0.10), (0.0, 0.10)),))) == []
+    assert difs(viga(())) == ["V301: 400.0 cm de face tracejada (viga invertida) só no TQS, sem a linha no Estructo"]
+    curta = fd.FormasTQS((), (), faces_vigas=formas.faces_vigas, faces_ocultas=(((0.0, 0.10), (3.0, 0.10)),))
+    assert difs(viga((((4.0, 0.10), (0.0, 0.10)),)), curta) == [
+        "V301: 100.0 cm de face tracejada (viga invertida) só no Estructo, sem a linha no TQS"]

@@ -19,6 +19,7 @@ from estructo.desenho import comandos_documento as cd
 from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo.desenho.cores_tela import so_na_prancha
 from estructo.desenho import documento as dd
+from estructo.desenho import estilos_cota as _ec
 from estructo.desenho import ferramentas_documento as fd
 from estructo.desenho.indice_espacial import IndiceEspacial
 from estructo.geometria import snaps as sn
@@ -104,7 +105,7 @@ def _linhas_da_anotacao(anotacao, escala: float) -> list:
     pts = [(float(x), float(y)) for x, y in (anotacao.pontos or ())]
     if anotacao.tipo in ct.PONTOS_COTA:
         try:
-            g = ct.geometria(anotacao.tipo, pts, ct.ParametrosCota(), lambda v: v * float(escala) / 1000.0,
+            g = ct.geometria(anotacao.tipo, pts, _ec.parametros(_ec.DETALHE), lambda v: v * float(escala) / 1000.0,
                              getattr(anotacao, "orientacao", ""), modo=getattr(anotacao, "modo_cota", ""))
         except (ValueError, ZeroDivisionError):
             g = None
@@ -195,6 +196,11 @@ class VistaDocumento(VistaDesenho2D):
     """Vista de um `DocumentoDesenho` com o histórico dele."""
 
     mostrar_cadeado = False              # sem cota paramétrica no documento solto (D-135)
+    # as cotas do documento no estilo dos detalhes (`estilos_cota.DETALHE`, Eng. Rodrigo 06/12/2026), não no da planta
+    estilo_projeto = _ec.estilo_planta(_ec.DETALHE)
+
+    def parametros_cota(self):
+        return _ec.parametros(_ec.DETALHE)
     texto_pela_base = True               # textos apoiados pela linha de base, como no DXF e no PDF (23/11/2026)
     grade_ligada = False                 # Eng. Rodrigo, 23/11/2026: fundo do editor sem o quadriculado por padrão
     eixos_ligados = False                # Eng. Rodrigo, 22/11/2026: editor de armaduras sem os eixos da origem
@@ -224,7 +230,9 @@ class VistaDocumento(VistaDesenho2D):
         return QColor("#FFFFFF" if self.modo_plotagem else FUNDO_CAD)
 
     def _nome_do_nivel(self, numero: int) -> str:
-        return next((n.nome for n in self.doc.niveis if n.numero == numero), "")
+        from estructo.desenho import estilos_cota as ec
+        padrao = ec.NOME_NIVEL_COTAS if numero == ec.NIVEL_COTAS else ""    # a prévia da cota num detalhe antigo
+        return next((n.nome for n in self.doc.niveis if n.numero == numero), padrao)
 
     def _aci_na_tela(self, o) -> int:
         """Pedido de 16/11/2026: a cor da tela pelo tipo do detalhe, o nível e o tipo do objeto (`cores_tela`)."""

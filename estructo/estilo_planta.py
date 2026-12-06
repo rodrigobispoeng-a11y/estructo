@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, fields
 
+from estructo.desenho.estilos_cota import FORMA as _COTA_FORMA
+
 TIPOS_LINHA = ("Traço-ponto", "Tracejada", "Contínua", "Pontilhada", "Traço-dois-pontos")
 # campo: (mínimo, máximo), mm de papel
 FAIXAS = {"eixo_texto_mm": (1.0, 10.0), "eixo_raio_bolha_mm": (2.0, 15.0), "eixo_espessura_mm": (0.05, 1.0),
@@ -32,21 +34,22 @@ class EstiloPlanta:
     eixo_espessura_mm: float = 0.18      # espessura impressa da linha do eixo
     eixo_cor: str = ""                   # "#RRGGBB"; vazio = cor do tema da vista
     # cotas (pedidos de 11/11/2026 00h28 a 00h32; modelo: estilo de cota dos CADs). Texto e símbolos em mm de papel:
-    # seguem a escala da vista. Valores iniciais: os usuais em plantas de fôrma (texto 2 mm, tick 1,5 mm, cm inteiro)
-    cota_texto_mm: float = 2.0           # altura das maiúsculas
+    # seguem a escala da vista. Valores iniciais: o estilo padrão da planta de fôrmas (`desenho.estilos_cota.FORMA`, ponto
+    # único dos estilos de cota, 06/12/2026: texto 2 mm, tick 1,5 mm, cm inteiro)
+    cota_texto_mm: float = _COTA_FORMA.texto_mm           # altura das maiúsculas
     cota_fonte: str = "Romans"   # elementos.FONTES_DESENHO; Romans de fábrica (pedido de 11/11/2026 21h31)
     cota_negrito: bool = False
     cota_italico: bool = False
     cota_cor_texto: str = ""             # "#RRGGBB"; vazio = cor de texto do tema
     cota_cor: str = ""                   # linhas e símbolos; vazio = cor de texto do tema
-    cota_espessura_mm: float = 0.18      # espessura impressa das linhas
-    cota_simbolo: str = "Tick arquitetônico"   # cotas.SIMBOLOS_COTA
-    cota_simbolo_mm: float = 1.5
-    cota_afastamento_texto_mm: float = 1.0     # do texto à linha de cota (1 mm: Eng. Rodrigo, 23/11/2026; antes 0,8)
-    cota_extensao_mm: float = 1.5              # a linha de chamada passa da linha de cota
-    cota_afastamento_origem_mm: float = 1.0    # folga entre o ponto medido e a linha de chamada
-    cota_unidade: str = "cm"                   # cotas.UNIDADES_COTA
-    cota_precisao: int = 0                     # casas decimais
+    cota_espessura_mm: float = _COTA_FORMA.espessura_mm   # espessura impressa das linhas
+    cota_simbolo: str = _COTA_FORMA.simbolo              # cotas.SIMBOLOS_COTA
+    cota_simbolo_mm: float = _COTA_FORMA.simbolo_mm
+    cota_afastamento_texto_mm: float = _COTA_FORMA.afastamento_texto_mm   # do texto à linha de cota (1 mm: Eng. Rodrigo, 23/11/2026; antes 0,8)
+    cota_extensao_mm: float = _COTA_FORMA.extensao_mm     # a linha de chamada passa da linha de cota
+    cota_afastamento_origem_mm: float = _COTA_FORMA.afastamento_origem_mm   # folga entre o ponto medido e a linha de chamada
+    cota_unidade: str = _COTA_FORMA.unidade               # cotas.UNIDADES_COTA
+    cota_precisao: int = _COTA_FORMA.precisao             # casas decimais
     cota_precisao_angular: int = 0
     cota_simbolo_arco: str = "Antes do texto"  # cotas.SIMBOLO_ARCO
 

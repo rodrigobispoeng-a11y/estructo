@@ -99,7 +99,7 @@ def test_taxa_acima_de_1_2_rever(projeto):
     assert it.situacao == cf.ALERTA
     (o,) = it.ocorrencias
     assert o.elemento == "L1 (Térreo)"
-    assert o.mensagem == "negativo sobre a V2 (desnível de 10 cm com L2) com taxa 2.55 %: rever o trecho"
+    assert o.mensagem == "negativo sobre a V2 (desnível de 10 cm com L2) com taxa 2,55 %: rever o trecho"
 
 
 def test_taxa_entre_1_0_e_1_2_consultar(projeto):
@@ -107,7 +107,7 @@ def test_taxa_entre_1_0_e_1_2_consultar(projeto):
     _laje(ter, "L1").rebaixo = 0.10
     _so_um_negativo_na_v2(projeto, 8.0, 0.07)
     (o,) = _item(projeto).ocorrencias
-    assert o.mensagem.endswith("taxa 1.01 %: consultar o responsável")
+    assert o.mensagem.endswith("taxa 1,01 %: consultar o responsável")
 
 
 def test_d_da_laje_mais_fina_e_limite_do_criterio(projeto):
@@ -121,3 +121,25 @@ def test_d_da_laje_mais_fina_e_limite_do_criterio(projeto):
     assert _item(projeto).situacao == cf.ALERTA
     projeto.criterios.append(Criterio("lajes_desnivel_taxa_consultar", 1.1, "edifício", e.id))
     assert _item(projeto).situacao == cf.OK
+
+
+def test_barra_sem_faixa_nao_passa_calada(projeto):
+    """Revisor (RV FR.4b): barra que cruza a viga de desnível sem faixa (sem espaçamento) não dá taxa: vira ocorrência
+    «conferir à mão», nunca OK."""
+    _e, ter = _ter(projeto)
+    _laje(ter, "L1").rebaixo = 0.10
+    _so_um_negativo_na_v2(projeto, 16.0, 0.07)
+    e, ter = _ter(projeto)
+    doc = cl.plantas_de_lajes(e)[ter.id][cl.SUPERIOR]
+    doc.objetos[-1].ferro.faixa = None
+    doc.objetos[-1].ferro.quantidade = 60
+    it = _item(projeto)
+    assert it.situacao == cf.ALERTA
+    (o,) = it.ocorrencias
+    assert o.mensagem.endswith("com barra sem faixa de distribuição: taxa não determinada, conferir à mão")
+
+
+def test_grupos_multiplicam_a_area(projeto):
+    from estructo.desenho.ferro_desenho import Ferro
+    f = Ferro(pontos=[(0, 0), (1, 0)], bitola=8.0, faixa=[(0, 0), (0, 1), 0.07], grupos=2)
+    assert cl.taxa_do_negativo(f, 0.10, 0.025) == pytest.approx(2 * 0.010114, abs=1e-5)

@@ -102,7 +102,8 @@ def taxa_do_negativo(f, h: float, cobrimento: float) -> float | None:
     d = h - cobrimento - phi / 2.0
     if d <= 0.0:
         return None
-    return (math.pi * phi ** 2 / 4.0 / float(f.faixa[2])) / d
+    grupos = max(1, int(getattr(f, "grupos", 1) or 1))          # barras por posição da faixa (Q.9b)
+    return (grupos * math.pi * phi ** 2 / 4.0 / float(f.faixa[2])) / d
 
 
 def conferir(projeto, edificio) -> list[ItemConferencia]:
@@ -238,7 +239,7 @@ def _taxa_no_desnivel(projeto, edificio, plantas, detalhados, _oc) -> ItemConfer
     if not detalhados:
         return ItemConferencia("FR-LAJ-11", d11, NAO_VERIFICAVEL, SEM_PLANTA)
     c = cobrimento_da_laje(edificio)
-    oc, n, maior = [], 0, 0.0
+    oc, n, maior, fora = [], 0, 0.0, 0
     for pav in detalhados:
         doc_neg = plantas[pav.id].get(SUPERIOR)
         if doc_neg is None:
@@ -256,6 +257,10 @@ def _taxa_no_desnivel(projeto, edificio, plantas, detalhados, _oc) -> ItemConfer
             try:
                 p = pn.painel(edificio, pav, laje, lambda _v: 0.0)
             except (pn.ErroPainel, ValueError):
+                # laje fora do painel retangular (contorno não retangular, viga inclinada, D-443): não se acham as
+                # vizinhas; se ela tem desnível em relação à planta, fica registrada como não conferida (D-1165)
+                if abs(desnivel_do_nivel(pav, getattr(laje, "nivel_auxiliar", 0)) + float(laje.rebaixo or 0.0)) > TOL:
+                    fora += 1
                 continue
             for lado, ap in p.apoios.items():
                 viz = por_id.get(ap.vizinha_id)
@@ -273,8 +278,13 @@ def _taxa_no_desnivel(projeto, edificio, plantas, detalhados, _oc) -> ItemConfer
                 eixo = "x" if lado in ("x0", "x1") else "y"
                 valor = getattr(p, lado)
                 a, b = (p.y0, p.y1) if eixo == "x" else (p.x0, p.x1)
-                taxas = [t for f in ferros if _cruza(f, eixo, valor, a, b)
-                         for t in (taxa_do_negativo(f, h, c),) if t is not None]
+                cruzam = [f for f in ferros if _cruza(f, eixo, valor, a, b)]
+                taxas = [taxa_do_negativo(f, h, c) for f in cruzam]
+                texto = f"negativo sobre a {ap.viga} (desnível de {_cm(desnivel)} cm com {viz.nome})"
+                if any(t is None for t in taxas):    # barra sem faixa: sem espaçamento, sem taxa por metro
+                    oc.append(_oc(laje, pav, f"{texto} com barra sem faixa de distribuição: taxa não determinada, "
+                                             "conferir à mão"))
+                taxas = [t for t in taxas if t is not None]
                 if not taxas:
                     continue
                 rho = max(taxas)
@@ -285,7 +295,14 @@ def _taxa_no_desnivel(projeto, edificio, plantas, detalhados, _oc) -> ItemConfer
                     acao = "consultar o responsável"
                 else:
                     continue
-                oc.append(_oc(laje, pav, f"negativo sobre a {ap.viga} (desnível de {_cm(desnivel)} cm com {viz.nome}) "
-                                         f"com taxa {rho * 100:.2f} %: {acao}"))
-    return item("FR-LAJ-11", d11, oc, f"{n} vigas de desnível, maior taxa {maior * 100:.2f} %" if n
-                else "nenhuma viga entre lajes maciças de níveis diferentes")
+                oc.append(_oc(laje, pav, f"{texto} com taxa {_pct(rho)} %: {acao}"))
+    nao_conferidas = f"; {fora} lajes com desnível fora do painel retangular não conferidas" if fora else ""
+    if not n and fora and not oc:
+        return ItemConferencia("FR-LAJ-11", d11, NAO_VERIFICAVEL,
+                               f"{fora} lajes com desnível fora do painel retangular (não retangular ou viga inclinada)")
+    return item("FR-LAJ-11", d11, oc, (f"{n} vigas de desnível, maior taxa {_pct(maior)} %" if n
+                                       else "nenhuma viga entre lajes maciças de níveis diferentes") + nao_conferidas)
+
+
+def _pct(rho: float) -> str:
+    return f"{rho * 100:.2f}".replace(".", ",")

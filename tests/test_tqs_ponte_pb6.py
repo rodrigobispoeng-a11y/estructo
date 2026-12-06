@@ -165,6 +165,24 @@ def test_montagem_lanca_a_carga_da_escada_como_carga_linear_e_o_pilar_ficticio()
     assert ("pilar_detalhe", "P3", True, False) in ops
 
 
+def test_g_e_q_da_ponta_no_mesmo_trecho_vao_numa_carga_so():
+    """Rodada EST-PB6C: a G e a Q da escada na V1 (mesmo trecho 100–200 cm) em dois objetos derrubam o FXEXTME; vão
+    num objeto só, com a permanente e a acidental juntas."""
+    e, _ = _importar()
+    ops, _avisos = mt.plano(json.loads(json.dumps(ida.pacote(e))))
+    lin = [op for op in ops if op[0] == "carga_linear" and op[1] == "Baixo" and op[2] == (100.0, 0.0)]
+    assert len(lin) == 1 and lin[0][4] > 0 and lin[0][5] == pytest.approx(0.60)
+
+
+def test_cargas_lineares_da_planta_na_mesma_linha_vao_juntas():
+    juntas = mt._lineares_juntas([
+        {"tipo": "linear", "caso": "G", "valor": 0.5, "pontos": [[0, 0], [100, 0]]},
+        {"tipo": "linear", "caso": "Q", "valor": 0.2, "pontos": [[0, 0], [100, 0]]},
+        {"tipo": "linear", "caso": "Q", "valor": 0.3, "pontos": [[0, 0], [100, 0]], "nivel_auxiliar": 1},
+        {"tipo": "concentrada", "caso": "G", "fz": 1.0, "ponto": [0, 0]}])
+    assert [c.get("itens") for c in juntas] == [[("G", 0.5), ("Q", 0.2)], [("Q", 0.3)], None]
+
+
 def test_niveis_auxiliares_vao_como_pisos_auxiliares_do_tqs():
     """PAX 1 a 1,40 m abaixo de «Cima»: op de pisos auxiliares da planta (índice 1, desnível 1,40 m) e a viga VP do
     nível com o piso auxiliar 1 logo depois dela."""
@@ -292,7 +310,7 @@ def test_volta_sem_pax_no_tqs_desconta_o_desnivel_do_nivel_auxiliar():
     pc = next(p for p in tqs["plantas"] if p["nome"] == "Cima")
     pc.pop("niveis_auxiliares")
     vp = next(v for v in pc["vigas"] if v["nome"] == "VP")
-    vp["nivel_auxiliar"], vp["dfs"] = 0, 140.0
+    vp["nivel_auxiliar"], vp["dfs"], vp["nome"] = 0, 140.0, "V10"          # o TQS renumera a VP (rodada EST-PB6C)
     assert ao.planejar(e, base, tqs, e).vazia
     vp["dfs"] = 150.0
     at = ao.planejar(e, base, tqs, e)
@@ -309,7 +327,8 @@ def test_carga_da_escada_que_volta_na_viga_nao_vira_carga_do_original():
     for p in tqs["plantas"]:
         for v in p["vigas"]:
             for c in v["cargas"]:
-                c.pop("escada", None)
+                if c.pop("escada", None):
+                    c["valor"] = round(c["valor"], 2)        # o LDF escreve 2 casas (rodada EST-PB6C)
     assert ao.planejar(e, base, tqs, e).vazia
     v1 = next(v for v in next(p for p in tqs["plantas"] if p["nome"] == "Baixo")["vigas"] if v["nome"] == "V1")
     v1["cargas"].append({"caso": "Q", "valor": 0.50, "trecho": [0.0, 100.0]})

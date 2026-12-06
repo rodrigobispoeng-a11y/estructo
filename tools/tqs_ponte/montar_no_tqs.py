@@ -74,6 +74,23 @@ def _variavel(casos: dict[str, str], caso: str) -> bool:
     return caso == "Q" or casos.get(caso, "") in NATUREZA_VARIAVEL
 
 
+def _lineares_juntas(cargas) -> list[dict]:
+    """Rodada EST-PB6C: cargas lineares da planta na mesma linha (e no mesmo nível auxiliar) vão num objeto só do TQS,
+    com os casos em «itens»; duas cargas lineares sobrepostas derrubam o FXEXTME. As outras ficam como estão."""
+    saida, junta = [], {}
+    for c in cargas:
+        if c["tipo"] != "linear":
+            saida.append(c)
+            continue
+        chave = (tuple(tuple(round(x, 4) for x in pt) for pt in c["pontos"]), c.get("nivel_auxiliar"))
+        if chave in junta:
+            junta[chave]["itens"].append((c["caso"], c.get("valor", 0.0)))
+            continue
+        junta[chave] = {**c, "itens": [(c["caso"], c.get("valor", 0.0))]}
+        saida.append(junta[chave])
+    return saida
+
+
 def _soma(itens, casos) -> tuple[float, float]:
     """(permanente, variável) do caso 1 do TQS: só os casos padrão do Estructo («G» e «Q»); os do usuário vão em
     `_adicionais`, no caso próprio (PB.1)."""
@@ -415,8 +432,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                               "o TQS não cria furo ali (rodada PB.5): mude a posição ou lance à mão")
             ops.append(("furo_viga", p["nome"], fv["viga"], fv["nome"], tuple(fv["centro"]),
                         fv["largura"], fv["altura"], fv["topo"], 1 if fv.get("formato") == "Circular" else 0))
-        for c in p.get("cargas", ()):
-            item = [(c["caso"], c.get("fz", c.get("valor", 0.0)))]
+        for c in _lineares_juntas(p.get("cargas", ())):
+            item = c.get("itens") or [(c["caso"], c.get("fz", c.get("valor", 0.0)))]
             g, q = _soma(item, casos)
             adic = _adicionais(item, casos, grelha, "FZ" if c["tipo"] == "concentrada" else "")
             if c["tipo"] == "concentrada":
@@ -480,12 +497,16 @@ def _viga_pb5(planta: str, v: dict, casos, grelha, avisos: list[str]) -> list[tu
         avisos.append(f"{planta}, {v['nome']}: viga inclinada (DFS {v.get('dfs', 0.0):g} → {v['dfs_fim']:g} cm) vai "
                       "horizontal com o DFS do início; a API do TQS V26 não cria viga inclinada (o DFS do fim fica na "
                       "seção variável, só no 3D do TQS; D-1172)")
+    # rodada EST-PB6C: duas cargas lineares no mesmo trecho da mesma viga (a G e a Q da ponta da escada) derrubam o
+    # FXEXTME; as do mesmo trecho vão num objeto só, com a permanente e a acidental juntas
+    por_trecho: dict[tuple, list] = {}
     for c in v.get("cargas", ()):
-        if c.get("trecho") is None:
-            continue
-        item = [(c["caso"], c["valor"])]
+        if c.get("trecho") is not None:
+            por_trecho.setdefault((round(c["trecho"][0], 4), round(c["trecho"][1], 4)), []).append(
+                (c["caso"], c["valor"]))
+    for (s0, s1), item in por_trecho.items():
         g, q = _soma(item, casos)
-        for a, b in pedacos_do_trecho(v["pontos"], c["trecho"][0], c["trecho"][1]):
+        for a, b in pedacos_do_trecho(v["pontos"], s0, s1):
             ops.append(("carga_linear", planta, a, b, g, q, _adicionais(item, casos, grelha)))
             if v.get("nivel_auxiliar"):                     # PB.6: a carga no piso auxiliar da viga
                 ops.append(("pax", planta, "carga", v["nome"], int(v["nivel_auxiliar"])))

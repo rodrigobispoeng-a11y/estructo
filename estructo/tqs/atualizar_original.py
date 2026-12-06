@@ -50,6 +50,7 @@ from estructo.unidades import KN_POR_TF
 
 TOL_CM = ci.TOL_CM
 TOL_CARGA = ci.TOL_CARGA
+TOL_CARGA_LDF = 0.005   # tf/m: meia unidade da 2ª casa decimal com que o LDF escreve as cargas (D-1110)
 TOL_COLINEAR = 1e-3            # m: vértice a até 1 mm da reta dos vizinhos é nó de cruzamento, não quina
 CM = 100.0
 
@@ -257,11 +258,14 @@ def _descontar(cargas, escada) -> list[tuple[str, float, float, float]]:
     """PB.6: as cargas em trecho do TQS sem as da escada (mesmo caso e trecho; o valor dela sai do da carga do TQS
     que a cobre, que some se sobrar zero). Carga da escada sem par no TQS não muda nada."""
     saida = list(cargas)
+    # rodada EST-PB6C: o LDF traz a carga com 2 casas (Q 0,637323 → 0,64 tf/m); a da escada se desconta com meia
+    # unidade da última casa (D-1110)
+    tol = max(TOL_CARGA, TOL_CARGA_LDF)
     for caso, valor, s0, s1 in escada:
         for k, (c, v, t0, t1) in enumerate(saida):
             if c == caso and abs(t0 - s0) <= TOL_CM and abs(t1 - s1) <= TOL_CM:
                 resto = round(v - valor, 6)
-                if abs(resto) <= TOL_CARGA:
+                if abs(resto) <= tol:
                     del saida[k]
                 else:
                     saida[k] = (c, resto, t0, t1)
@@ -334,16 +338,16 @@ def _centro_caixa(contorno) -> tuple[float, float]:
 def _pax_no_rebaixo(pb: dict, pt: dict) -> dict:
     """PB.6 (D-1174, rodada EST-PB6B): a montagem leva o nível auxiliar k como rebaixo no nível da planta (o FXEXTME
     para numa planta com PAX gravado pela API). Na volta de uma planta sem PAX no TQS, a viga (DFS) e a laje (rebaixo)
-    que foram do nível k, com o mesmo nome e sem PAX no TQS, voltam ao nível k com o desnível dele descontado."""
+    que foram do nível k (pareadas como na fusão) e sem PAX no TQS, voltam ao nível k com o desnível dele descontado."""
     nb = {n["numero"]: n["desnivel"] for n in pb.get("niveis_auxiliares", ())}
     if not nb or pt.get("niveis_auxiliares"):
         return pt
     import copy
     pt = copy.deepcopy(pt)
-    for chave, campo in (("vigas", "dfs"), ("lajes", "rebaixo")):
-        nivel = {x["nome"]: int(x.get("nivel_auxiliar") or 0) for x in pb.get(chave, ())}
-        for t in pt.get(chave, ()):
-            k = nivel.get(t["nome"], 0)
+    for chave, campo, perto in (("vigas", "dfs", _viga_perto), ("lajes", "rebaixo", _laje_perto)):
+        # pareadas como na fusão (nome e posição, posição, nome): o TQS pode renumerar a viga
+        for b, t in _parear(pb.get(chave, []), pt.get(chave, []), perto)[0]:
+            k = int(b.get("nivel_auxiliar") or 0)
             if k in nb and not int(t.get("nivel_auxiliar") or 0):
                 t["nivel_auxiliar"] = k
                 t[campo] = round(t.get(campo, 0.0) - nb[k], 4)

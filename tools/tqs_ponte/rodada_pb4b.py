@@ -94,9 +94,10 @@ def conferir(dest: Path, pasta_tqs: Path, volta_json: Path | None) -> int:
     for pt in lido.plantas:
         if pt.ldf is None:
             continue
-        for linha in pt.ldf.read_text(encoding="latin-1").splitlines():
-            if "FUNDACAO" in linha and any(c.isdigit() for c in linha.split("FUNDACAO", 1)[1]):
-                print(f"{pt.nome}: {linha.strip()}")
+        linhas = pt.ldf.read_text(encoding="latin-1").splitlines()
+        for k, linha in enumerate(linhas):
+            if "FUNDACAO" in linha and "'" not in linha:      # na DIMENSOES; os números seguem na linha de baixo
+                print(f"{pt.nome}: {linha.strip()} {linhas[k + 1].strip() if k + 1 < len(linhas) else ''}")
     muda = {t for r, t in plano.linhas if r == "Muda"}
     faltam = [x for x in ESPERADO if x not in muda]
     sobram = sorted(t for t in muda if t not in ESPERADO and not t.startswith("edifício"))

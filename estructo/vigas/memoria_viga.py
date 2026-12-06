@@ -164,8 +164,12 @@ def _cortante(t, rotulo: str) -> me.Secao:
             ("Momento por metro", f"m_d = {_br(desn.md)} kN·m/m (o maior negativo das lajes junto da viga no vão, "
                                   f"ELU); faixa de 100 cm × {_br(desn.espessura * 100, 0)} cm, "
                                   f"d = {_br(desn.d * 100, 1)} cm"),
-            ("Armadura num ramo", f"As(bw) = {_br(desn.area)} cm²/m, somada à da cortante calculada sem a mínima e à "
-                                  "da torção, nunca abaixo da cortante com a mínima; estribo fechado")]))
+            ("Armadura num ramo", f"As(bw) = {_br(desn.area)} cm²/m ("
+                                  + ("só a calculada" if desn.sem_minima else
+                                     f"calculada {_br(desn.as_calc)}, com a mínima {_br(desn.as_min)} da 17.3.5.2.1, "
+                                     "HIPÓTESE CONSERVADORA")
+                                  + "), somada à da cortante calculada sem a mínima e à da torção, nunca abaixo da "
+                                    "cortante com a mínima; estribo fechado")]))
     tor = t.torcao
     if tor is not None:
         blocos.append(me.ChaveValor([

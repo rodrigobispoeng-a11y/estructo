@@ -134,7 +134,7 @@ def test_memoria_da_viga(_rebaixada):
     v = _rebaixada[4]["V2"]
     t = next(t for t in v.dimensionamento.cortante if t.desnivel is not None)
     texto = repr(mv._cortante(t, "Vão 1"))
-    assert "As(bw)" in texto and "França 9504" in texto
+    assert "As(bw)" in texto and "França 9504" in texto and "HIPÓTESE CONSERVADORA" in texto
 
 
 def test_vao_curto_sem_estacao_e_projecao():
@@ -166,3 +166,11 @@ def test_acao_local_e_desnivel_no_mesmo_ramo(_rebaixada):
     assert t.acao_local is not None and t.desnivel is not None
     assert e.por_ramo == pytest.approx(max(t.cortante.asw / e.ramos + a90, t.cortante.asw_calc / e.ramos + a90
                                            + t.acao_local.por_cm + t.desnivel.por_cm))
+
+
+def test_minima_desligada_pelo_criterio(_exemplo):
+    *_r, vigas = _processar(_exemplo, 0.10, (("vigas_desnivel_laje_minima", False),))
+    t = next(t for t in vigas["V2"].dimensionamento.cortante if t.desnivel is not None)
+    assert t.desnivel.sem_minima and t.desnivel.area == t.desnivel.as_calc
+    from estructo.vigas import memoria_viga as mv
+    assert "só a calculada" in repr(mv._cortante(t, "Vão 1"))

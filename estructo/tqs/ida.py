@@ -217,12 +217,45 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             avisos.append(f"{pav.nome}: {n} {lista.replace('_', ' ')} fora desta fatia da ida")
     return {"id": pav.id, "nome": pav.nome, "tipo": pav.tipo, "classe": CLASSES.get(pav.tipo, CLASSE_PADRAO),
             "pe_direito": round(float(pav.pe_direito), 4), "repeticoes": int(pav.repeticoes),
+            "pe_direito_estructo": round(float(pav.pe_direito), 4),
             "cota": round(float(pav.cota), 4),
             "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta, "fundacoes": fundacoes,
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+
+
+def _pe_direito_pelas_cotas(plantas: list[dict], avisos: list[str]) -> None:
+    """PB.8 (rodada EST-PB8-MODELO, 06/12/2026; D-1177). O pé-direito do TQS é a distância até a planta de baixo
+    (`FloorsPlan.CreateAbove`); o Estructo usa a mesma convenção desde 26/11/2026, mas o campo pode não conferir com as
+    cotas (o edifício-modelo guarda o pé-direito antigo, até a de cima: Fundação −1,00 com 1,00, Térreo 0,00 com 3,00),
+    e o TQS monta as cotas só pelos pés-direitos. Vai ao TQS:
+    - na planta mais baixa, 0: o TQS V26 não grava o edifício (`SaveAs` ≠ 0, sem mensagem) com outro valor nela
+      (sondas EST-PB8-SONDAA…H: Fundação 1,00 falha, 0 grava; nome, classe e as outras plantas não mudam nada);
+    - nas outras, a distância pela cota até a última repetição da de baixo; na que se repete, o espaçamento das
+      repetições (o TQS tem um pé-direito só por planta), com aviso se a primeira repetição fica a outra distância.
+    O valor do Estructo que não confere fica nele e sai no balanço; a volta compara pelo mesmo pacote dos dois lados."""
+    ordem = sorted(plantas, key=lambda p: p["cota"])
+    for k, p in enumerate(ordem):
+        if k == 0:
+            pd = 0.0
+        else:
+            b = ordem[k - 1]
+            ultima = b["cota"] + b["pe_direito_estructo"] * (max(b["repeticoes"], 1) - 1)
+            vao = round(p["cota"] - ultima, 4)
+            pd = p["pe_direito"] if p["repeticoes"] > 1 else vao
+            if p["repeticoes"] > 1 and abs(vao - pd) > 1e-6:
+                avisos.append(f"{p['nome']}: a 1ª repetição fica {vao:g} m acima de {b['nome']} e as demais a "
+                              f"{pd:g} m; o TQS tem um pé-direito só por planta e vai {pd:g} m (as cotas de cima andam "
+                              f"{pd - vao:+g} m no TQS; D-1177)")
+        if abs(pd - p["pe_direito"]) > 1e-6 and not (p["repeticoes"] > 1 and k > 0):
+            avisos.append(f"{p['nome']}: pé-direito {p['pe_direito']:g} m não confere com as cotas; vai ao TQS "
+                          f"{pd:g} m{' (planta mais baixa: o TQS só grava com 0)' if k == 0 else ' pela cota'}; "
+                          "o valor do Estructo fica nele (D-1177)")
+        p["pe_direito"] = pd
+    for p in plantas:
+        p.pop("pe_direito_estructo", None)
 
 
 def _niveis_auxiliares(pav) -> list[dict[str, Any]]:
@@ -914,6 +947,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         avisos.append(f"caso de carga «{nome}» repetido (ou igual a G/Q): no TQS as cargas dele se juntam num caso só; "
                       "renomeie no Estructo antes de enviar")
     plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
+    _pe_direito_pelas_cotas(plantas, avisos)
     fck_vl = min([edificio.fck] + [p["fck"] for p in plantas if p.get("fck")])
     if edificio.caa_projeto in ("III", "IV") and fck_vl < FCK_MINIMO_CAA_TQS:
         # rodada PB.1 (TQS V26.8.42, 05/12/2026): com CAA III ou IV o TQS recusa gravar o edifício (SaveAs com erro)

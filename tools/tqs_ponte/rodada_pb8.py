@@ -19,6 +19,9 @@ Passos (segundo plano, com o janelas.py da main, regra do Eng. Rodrigo de 05/12/
    avisos da volta, as linhas da atualização (cada uma é uma diferença FORA do balanço) e grava resultado.json. CONFERE
    quando a atualização vem vazia e sem conflito.
 
+Parada do lote numa planta: `resumo DEST/pb8-<rótulo>` e `variante DEST/pb8-<rótulo> --planta NOME --tirar a,b`
+(chaves em TIRAR) gravam variantes com uma peça a menos por vez, para achar a que derruba o FXEXTME.
+
 Os arquivos da obra real têm dados de cliente: DEST fica no material privado do notebook, nunca no repositório.
 """
 from __future__ import annotations
@@ -31,12 +34,14 @@ from pathlib import Path
 # com um valor a dar no TQS. A classificação é só para o relatório; a prova é a volta sem diferença.
 _FICOU = ("fica fora", "ficam fora", "fica no Estructo", "ficam só no Estructo", "fica só no Estructo",
           "não vai ao TQS", "fica(m) no Estructo", "fora da ida", "fora desta fatia")
-_DIFERENTE = ("vai como", "sai como", "vão a metade", "vai pela caixa", "pilar fictício")
+_DIFERENTE = ("não confere com as cotas", "a 1ª repetição fica", "vai como", "sai como", "vão a metade", "vai pela caixa", "pilar fictício")
 
 
 def classificar(aviso: str) -> str:
     """«ficou» (o elemento ou parte dele não foi ao TQS), «diferente» (foi representado de outro jeito) ou «a dar no TQS»
     (foi com um valor que o Estructo não tinha)."""
+    if "(D-1177)" in aviso:          # pé-direito: vai pelas cotas, o campo do Estructo fica nele
+        return "diferente"
     if any(t in aviso for t in _FICOU):
         return "ficou"
     if any(t in aviso for t in _DIFERENTE):
@@ -131,7 +136,99 @@ def conferir(dest: Path, pasta_tqs: Path, volta_json: Path | None) -> int:
     return 0 if ok else 1
 
 
+# Variantes para isolar a parada do FXEXTME numa planta (lição da PB.7/PB.7b: tirar uma peça por vez). Cada uma grava
+# <pasta>-<sufixo>/{ida.json, original.estr} a partir do ida.json da rodada; montar com --nome EST-PB8-<rótulo>-<sufixo>.
+TIRAR = {
+    "nervuras": "lajes nervuradas/treliçadas vão como maciças da mesma espessura",
+    "furos_laje": "lajes sem furos",
+    "rebaixos": "lajes sem rebaixo",
+    "cargas": "sem as cargas da planta (pontuais, lineares, por área soltas)",
+    "cargas_viga": "vigas sem cargas em trecho",
+    "cargas_laje": "lajes sem carga por área",
+    "furos_viga": "sem furos em viga",
+    "escadas": "sem escadas (e sem as cargas que a ida pôs por elas)",
+    "aberturas": "sem aberturas",
+    "trechos": "vigas sem seção/DFS por trecho",
+    "dfs": "vigas com DFS 0",
+    "repeticoes": "planta com 1 repetição",
+    "lajes": "sem nenhuma laje",
+}
+
+
+def variante(pasta: Path, planta: str, tirar: list[str]) -> int:
+    import shutil
+    dados = json.loads((pasta / "ida.json").read_text(encoding="utf-8"))
+    alvo = [p for p in dados["plantas"] if planta in ("*", p["nome"])]
+    if not alvo:
+        print(f"planta {planta} não está no ida.json: {[p['nome'] for p in dados['plantas']]}")
+        return 2
+    for t in tirar:
+        if t not in TIRAR:
+            print(f"«{t}» desconhecido; use: {', '.join(TIRAR)}")
+            return 2
+    for p in alvo:
+        for lj in p.get("lajes", ()):
+            if "nervuras" in tirar:
+                lj.pop("nervura", None)
+                lj["tipo"] = "Maciça"
+            if "furos_laje" in tirar:
+                lj["furos"] = []
+            if "rebaixos" in tirar:
+                lj["rebaixo"] = 0.0
+            if "cargas_laje" in tirar:
+                lj["cargas"] = {}
+        for v in p.get("vigas", ()):
+            if "cargas_viga" in tirar:
+                v["cargas"] = []
+            if "escadas" in tirar:
+                v["cargas"] = [c for c in v.get("cargas", ()) if not c.get("escada")]
+            if "trechos" in tirar:
+                v.pop("trechos", None)
+            if "dfs" in tirar:
+                v["dfs"] = 0.0
+                v.pop("dfs_fim", None)
+        if "cargas" in tirar:
+            p["cargas"] = []
+        if "escadas" in tirar:
+            p["cargas"] = [c for c in p.get("cargas", ()) if not c.get("escada")]
+            p.pop("escadas", None)
+        for chave in ("furos_viga", "aberturas"):
+            if chave in tirar:
+                p.pop(chave, None)
+        if "repeticoes" in tirar:
+            p["repeticoes"] = 1
+        if "lajes" in tirar:
+            p["lajes"] = []
+    sufixo = "-".join(t.replace("_", "") for t in tirar).upper()[:40]
+    destino = pasta.with_name(f"{pasta.name}-{sufixo}")
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "ida.json").write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    if (pasta / "original.estr").exists():
+        shutil.copy2(pasta / "original.estr", destino / "original.estr")
+    print(f"{destino / 'ida.json'}: {planta} sem {', '.join(tirar)}")
+    return 0
+
+
+def resumo(pasta: Path) -> int:
+    """O que cada planta do ida.json leva, para escolher as variantes."""
+    dados = json.loads((pasta / "ida.json").read_text(encoding="utf-8"))
+    for p in dados["plantas"]:
+        lajes = p.get("lajes", ())
+        print(f"{p['nome']}: pé-direito {p['pe_direito']}, ×{p['repeticoes']}, "
+              f"{ {k: len(v) for k, v in p.items() if isinstance(v, list) and v} }")
+        print(f"   lajes: {sum('nervura' in lj for lj in lajes)} nervuradas, "
+              f"{sum(bool(lj.get('furos')) for lj in lajes)} com furo, {sum(bool(lj.get('rebaixo')) for lj in lajes)} "
+              f"com rebaixo; vigas: {sum(bool(v.get('cargas')) for v in p.get('vigas', ()))} com carga, "
+              f"{sum(bool(v.get('trechos')) for v in p.get('vigas', ()))} com trechos, "
+              f"{sum(bool(v.get('dfs')) for v in p.get('vigas', ()))} com DFS")
+    return 0
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) >= 3 and argv[1] == "resumo":
+        return resumo(Path(argv[2]))
+    if len(argv) >= 6 and argv[1] == "variante" and "--planta" in argv and "--tirar" in argv:
+        return variante(Path(argv[2]), argv[argv.index("--planta") + 1], argv[argv.index("--tirar") + 1].split(","))
     if len(argv) >= 4 and argv[1] == "preparar" and argv[3] == "modelo":
         return preparar_modelo(Path(argv[2]))
     if len(argv) >= 5 and argv[1] == "preparar" and argv[3] == "obra":

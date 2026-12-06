@@ -43,7 +43,7 @@ def test_numero_e_titulo():
 def test_plantas_e_pilares_em_trechos_de_mesma_secao():
     ops, _ = _plano()
     assert [op[1:5] for op in ops if op[0] == "planta"] == [
-        ("Fundação", 0.0, 1, 1), ("Tipo", 3.0, 7, 2), ("Cobertura", 2.8, 8, 1)]
+        ("Fundação", 0.0, 1, 1), ("Tipo", 3.0, 7, 2), ("Cobertura", 3.0, 8, 1)]   # D-1177: pelas cotas (test_tqs_ida)
     pilares = [op for op in ops if op[0] == "pilar"]
     assert [(op[2], op[5], op[6], op[7], op[10], op[11]) for op in pilares] == [
         ("P1", "R", 20.0, 40.0, "Fundação", "Tipo"), ("P1", "R", 20.0, 30.0, "Cobertura", "Cobertura"),

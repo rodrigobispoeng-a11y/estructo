@@ -2441,7 +2441,7 @@ Cabo pelo editor do `protensao/vpro.py`, verificação pelo motor do VigaCalc. D
 implementado no Estructo.
 - [x] LP.1a RPU e RTE no domínio do pavimento (`modelo/protensao_lajes.py`): dados da janela do TQS, contorno,
   espaçamento e posição dos cabos, consistência, comandos (criar, copiar, espelhar, desfazer) e arquivo
-- [ ] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
+- [x] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
   com Dados/Criar/Alterar RPU, Inserir RTE, ângulo, divisão, consistência [tela]
 - [ ] LP.2 Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo]
 - [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]

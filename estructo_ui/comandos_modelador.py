@@ -556,31 +556,33 @@ class ComandosModelador:
         return dialogo.resultado() if dialogo.exec() else None
 
     def importar_tqs(self) -> bool:
-        """Cria no projeto um edifício novo com as plantas, os pilares, as vigas, as lajes, as escadas e as cargas de
-        um edifício do TQS (pasta). Ctrl+Z na aba Projeto (configurações) desfaz, como criar edifício."""
+        """Importa um edifício do TQS (pasta) como uma OBRA NOVA (pedido do Eng. Rodrigo em 05/12/2026: «um edifício que
+        foi importado do TQS entra como uma nova obra e não dentro de uma obra aberta»): plantas, pilares, vigas, lajes,
+        escadas e cargas num projeto novo com o nome do edifício. A obra aberta fica intacta; se ela tem alterações não
+        salvas, pergunta antes (Salvar, Descartar, Cancelar), como o Novo e o Abrir. A volta de um edifício que saiu
+        daqui pelo «Enviar ao TQS» é o «Atualizar o original» (PB.4), que mexe na obra aberta."""
         from datetime import date
 
+        from estructo.modelo import Obra, Projeto, adicionar_edificio
         from estructo.tqs.edificio_pasta import importar
-        from estructo_ui.janelas.edificio import AdicionarEdificio
         j = self.j
-        if j.projeto is None:
-            self.avisar("Importar do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
-            return False
-        e_atual = j._edificio_de_trabalho()
+        e_atual = j._edificio_de_trabalho() if j.projeto is not None else None
         pedido = self.pedir_importacao_tqs(e_atual.fck if e_atual is not None else 30.0)
         if pedido is None:
             return False
         lido, nome, fck = pedido
-        nomes = {e.nome for e in j.projeto.edificios}
-        base, n = nome, 2
-        while nome in nomes:
-            nome, n = f"{base} ({n})", n + 1
         try:
             edificio, avisos = importar(lido, fck, nome)
         except (OSError, ValueError) as erro:
             self.avisar(f"Importar do TQS: {erro}")
             return False
-        j._configurar(AdicionarEdificio(j.projeto, edificio, data=date.today().strftime("%d/%m/%Y")))
+        if j.projeto is not None and not j.pode_descartar_alteracoes():
+            return False
+        projeto = Projeto(obra=Obra(nome=nome), perfil_unidades=j.preferencias.perfil_unidades)
+        adicionar_edificio(projeto, edificio, date.today().strftime("%d/%m/%Y"))
+        j.definir_projeto(projeto)
+        j.pilha_configuracoes.resetClean()          # obra nova ainda não está em disco, como o Novo projeto
+        j.atualizar_estado_do_projeto()
         novo = j.projeto.edificios[-1]
         pavs = sorted(novo.pavimentos, key=lambda p: p.cota)
         alvo = next((p for p in pavs if p.tipo != "Fundação"), pavs[0] if pavs else None)
@@ -590,9 +592,10 @@ class ComandosModelador:
             indice = j.barra_topo.pavimento.findData(alvo.id)
             if indice >= 0:
                 j.barra_topo.pavimento.setCurrentIndex(indice)
-        self.avisar(f"{novo.nome} importado do TQS ({len(novo.pavimentos)} plantas)", 6000)
+        self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
         self.mostrar_consulta(f"Importar do TQS: {novo.nome}", resumo_importacao(novo, avisos),
-                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS.")
+                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
+                              "obra nova; salve-a com Ctrl+S.")
         return True
 
     def conferir_tqs(self) -> bool:

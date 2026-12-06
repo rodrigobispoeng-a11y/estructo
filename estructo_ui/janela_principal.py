@@ -5174,6 +5174,26 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_lajes_protendidas(self, pavimento_id: str | None = None):
+        """LP.1b (05/12/2026): editor de lajes protendidas, vinculado ao pavimento atual (como o EAGLPRO do TQS, aberto
+        pelo pavimento). RPU e RTE só se lançam nele; as alterações vão pela pilha de desfazer do projeto."""
+        from estructo_ui.janelas.lajes_protendidas import JanelaLajesProtendidas
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pid = pavimento_id or self.pavimento_atual
+        pav = next((p for p in e.pavimentos if p.id == pid), None)
+        if pav is None or not pav.lajes:
+            self.statusBar().showMessage("O pavimento atual não tem lajes", 5000)
+            return None
+        janela = JanelaLajesProtendidas(self.projeto, e, pav.id, parent=self, executar=self._executar_dominio)
+        self.janelas_grelha.append(janela)
+        janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
+                                 else None)
+        janela.show()
+        return janela
+
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
@@ -5243,6 +5263,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("dimensionamento.fundacoes.processar", self.dimensionar_fundacoes)   # sapatas e blocos
         r.definir_acao("dimensionamento.fundacoes.resultados", self.mostrar_resultados_fundacoes)
         r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
+        r.definir_acao("protensao.lajes", self.abrir_lajes_protendidas)       # LP.1b (05/12/2026)
         r.definir_acao("analise.relatorios", lambda: self.mostrar_relatorios())  # R.1 (28/11/2026)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)

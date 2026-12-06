@@ -506,7 +506,11 @@ ETAPAS: tuple[Etapa, ...] = (
         _dimensionamento("fundacoes", "Fundações", "fundacoes", COEFICIENTES),
         _dimensionamento("outros", "Outros", "pavimentos", COEFICIENTES),
         _dimensionamento("protensao", "Protensão", "viga", COEFICIENTES, (
-            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "cabos", palavras=("cordoalha",)),)),),
+            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "cabos", palavras=("cordoalha",)),
+                                  # LP.1b (05/12/2026): editor de lajes protendidas do pavimento atual (RPU/RTE)
+                                  _g("protensao.lajes", "Lajes protendidas", "laje_protendida",
+                                     palavras=("RPU", "RTE", "EAGLPRO", "editor de lajes protendidas",
+                                               "região de protensão uniforme")))),),
             "protensao"),
     )),
     Etapa(6, "Armaduras", "armaduras", (

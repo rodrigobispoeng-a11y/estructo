@@ -182,6 +182,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", 0.11, 0.0, 1.0, "comprimento",
                       "procedimento França 9074 (D-1163)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
+    DefinicaoCriterio("vigas_acao_local_laje_reto_minimo",
+                      "Vigas: ação local na borda: trecho reto mínimo do negativo de borda da laje (balancim e gancho)",
+                      "Vigas: dimensionamento", 1.40, 0.0, 5.0, "comprimento",
+                      "procedimento França 9074 (D-1163)", ("escritório", "edifício"),
+                      ("dimensionamento de lajes", "detalhamento de armaduras")),
     DefinicaoCriterio("vigas_acao_local_s_minimo_estribo",
                       "Vigas: ação local na borda: espaçamento mínimo dos estribos (abaixo dele, sobe a bitola)",
                       "Vigas: dimensionamento", 0.1, 0.03, 0.3, "comprimento",
@@ -207,5 +212,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{f"vigas_acao_local_{k}": ("Vigas",) for k in (
         "balancim_forca", "balancim_braco", "balancim_espacamento", "gancho_forca", "gancho_largura_max",
         "gancho_inversao_minima", "gancho_inversao_maxima", "impacto_forca", "gama_balancim", "gama_gancho",
-        "gama_impacto", "bw_minimo", "h_laje_minimo", "s_minimo_estribo")},
+        "gama_impacto", "bw_minimo", "h_laje_minimo", "s_minimo_estribo", "laje_reto_minimo")},
 }

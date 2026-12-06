@@ -310,6 +310,23 @@ def _apertar_ok(hwnd) -> None:
     _api()[2].PostMessageW(hwnd, 0x0111, 1, 0)          # WM_COMMAND, IDOK
 
 
+def _rodar_repassando(cmd, extra) -> int:
+    """Roda o comando e repassa a saída dele para a saída da vigia.
+
+    Sem console (CREATE_NO_WINDOW) e com close_fds (padrão do Python no Windows), o filho não herda a saída redirecionada
+    do pai e o que ele imprime se perdia (rodada PB.5). Com um tubo explícito a saída chega ao registro da rodada.
+    """
+    import subprocess
+    if not extra:
+        return subprocess.call(cmd)
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                          **extra) as proc:
+        for linha in iter(proc.stdout.readline, b""):
+            sys.stdout.write(linha.decode("utf-8", errors="replace"))
+            sys.stdout.flush()
+        return proc.wait()
+
+
 def main(argv=None) -> int:
     """Roda um comando (o script de rodada de qualquer frente) dentro da vigia: segundo plano e sem caixas de erro."""
     import argparse
@@ -330,7 +347,7 @@ def main(argv=None) -> int:
         si.wShowWindow = 0                      # SW_HIDE
         extra = {"startupinfo": si, "creationflags": subprocess.CREATE_NO_WINDOW}
     with VigiaDeJanelas(a.registro, segundo_plano=not a.primeiro_plano) as vigia:
-        codigo = subprocess.call(cmd, **extra)
+        codigo = _rodar_repassando(cmd, extra)
     print(f"vigia: {len(vigia.fechadas)} caixa(s) de erro fechada(s), {len(vigia.minimizadas)} janela(s) minimizada(s)")
     return codigo
 

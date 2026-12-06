@@ -1132,7 +1132,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   "gama_hiper_favoravel", "gama_hiper_desfavoravel",
                   # LP.4b: ato da protensão
                   "compressao_ato", "tracao_ato", "fckj", "gama_p_ato", "gama_hiper_ato_favoravel",
-                  "gama_hiper_ato_desfavoravel")
+                  "gama_hiper_ato_desfavoravel", "fator_hiperestatico")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}

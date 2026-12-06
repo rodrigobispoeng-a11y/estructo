@@ -45,6 +45,7 @@ from estructo.pilares.obliqua import (
 )
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
+    botao_calcular, marcar_desatualizado,
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo)
 from estructo_ui.pilares.desenho_secao import DesenhoSecao
 from estructo_ui.tema import CORES
@@ -269,7 +270,7 @@ class JanelaCalculadoraPilar(QDialog):
         def campo(nome, grandeza, valor, **kw):
             c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
             c.setObjectName(nome)
-            c.valorAlterado.connect(lambda _v: self.recalcular())
+            c.valorAlterado.connect(lambda *_: self._entrada_mudou())
             return c
 
         d0 = calc.DadosPilar()
@@ -300,7 +301,7 @@ class JanelaCalculadoraPilar(QDialog):
         self.vy = campo("vy", "forca", 0.0)
         self.t = campo("t", "momento", 0.0)
         for c in (self.fck, self.estribo, self.metodo, self.forma):
-            c.currentIndexChanged.connect(lambda _i: self.recalcular())
+            c.currentIndexChanged.connect(lambda *_: self._entrada_mudou())
 
         # P.12d2 (proposta de 14/11/2026): entrada em seções recolhíveis numa lateral redimensionável; resultado em
         # abas (Resumo, Seções verificadas, Memória, Interação) com a faixa do estado real acima
@@ -378,14 +379,14 @@ class JanelaCalculadoraPilar(QDialog):
         self.botao_interacao.setToolTip("Abre a aba da interação com a seção escolhida")
         self.botao_interacao.clicked.connect(self.abrir_interacao)
         cabecalho = CabecalhoFerramenta("Pilar isolado")
+        self.calcular_bt = botao_calcular(self.recalcular)
+        cabecalho.adicionar_acao(self.calcular_bt)
         cabecalho.adicionar_acao(self.botao_interacao)
         unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_info = FaixaInfo("Cálculo isolado · não vinculado ao modelo nem ao pórtico", unidades)
         self.faixa_estado = FaixaEstado()
         self.rodape = Rodape()
         self.rodape.adicionar(self.faixa_estado, 1)
-        auto = QLabel("⟳  Atualização automática ao concluir a edição")
-        self.rodape.adicionar(auto)
 
         self.resumo = PainelResumo()
         self.tabela_secoes = QTableWidget(0, len(COLUNAS_SECOES))
@@ -448,6 +449,14 @@ class JanelaCalculadoraPilar(QDialog):
         self._indice_secao = None                          # índice em verificadas da linha escolhida
         self._mostradas: list = []
         self.recalcular()
+
+    def _entrada_mudou(self) -> None:
+        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; só a visibilidade dos campos acompanha a forma e o
+        resultado fica como desatualizado até o Calcular."""
+        if not hasattr(self, "saida"):
+            return
+        self._visibilidade()
+        marcar_desatualizado(self.faixa_estado)
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
     def dados(self) -> calc.DadosPilar | None:

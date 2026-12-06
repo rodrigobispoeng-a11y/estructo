@@ -213,6 +213,23 @@ def _projetar(eixo: list[tuple[float, float]], ponto) -> tuple[float, float]:
     return melhor
 
 
+def _ponto_interno(planta: PlantaLDF, pilar: PilarLDF) -> tuple[float, float]:
+    """PB.8 (rodada EST-PB8-OBRA-1 R7): ponto da carga do pilar DENTRO da seção. A média dos vértices cai fora de um L
+    côncavo (P18) e o TQS, na volta, pendura a carga onde não há pilar (o FXEXTME para). Ordem: média dos vértices
+    (seção convexa: nada muda), centroide de área, nó de inserção do pilar; senão o ponto da malha mais longe da borda."""
+    contorno = planta.contorno_pilar(pilar)
+    candidatos = [_centro(contorno), _area_centroide(contorno)]
+    if pilar.no in planta.nos:
+        candidatos.append(tuple(planta.nos[pilar.no]))
+    for q in candidatos:
+        if _dentro(contorno, *q) > 1e-6:
+            return q
+    xs, ys = [x for x, _ in contorno], [y for _, y in contorno]
+    malha = [(min(xs) + (max(xs) - min(xs)) * i / 20, min(ys) + (max(ys) - min(ys)) * j / 20)
+             for i in range(1, 20) for j in range(1, 20)]
+    return max(malha, key=lambda q: _dentro(contorno, *q))
+
+
 def _pontuais(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     """T.1 (D-521): cargas concentradas do LDF como `CargaPontual` da planta (D-461, quem recebe se acha pela
     posição): `CON` no nó da viga e as do pilar (`P12 0.98`) no centro da seção. FZ para baixo; permanente do caso 3
@@ -227,7 +244,7 @@ def _pontuais(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if c.tipo == "CON":
             ponto = planta.nos[c.nos[0]]
         elif c.elemento in pilares:
-            ponto = _centro(planta.contorno_pilar(pilares[c.elemento]))
+            ponto = _ponto_interno(planta, pilares[c.elemento])
         else:
             avisos.append(f"{pt.nome} {c.elemento}: carga no pilar sem o pilar na planta; não importada")
             continue

@@ -21,6 +21,8 @@ A regra vai pelo nome do nível do documento (os detalhes do Estructo dão nomes
 """
 from __future__ import annotations
 
+from estructo.desenho.estilos_cota import NOME_NIVEL_COTAS
+
 VERMELHO, AMARELO, VERDE, CIANO, AZUL, MAGENTA, BRANCO = 1, 2, 3, 4, 5, 6, 7
 CINZA_HACHURA = 251          # #505050: a hachura sólida da seção da viga
 CINZA_SOLO = 8               # #808080: a hachura de solo do aterro do muro, como no DXF
@@ -40,6 +42,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
     tipo = (tipo_aplicacao or "").lower()
     if "igualado" in n or "fora do projeto" in n:
         return VERMELHO                                 # a tarja «Elemento IGUALADO» (21/11/2026)
+    if n == NOME_NIVEL_COTAS.lower():
+        return VERDE                                    # cotas no estilo dos detalhes: linha, tiques e texto (06/12/2026)
     if objeto == "hachura":
         if tipo == "muro" and _tem(n, "terreno", "aterro"):
             return CINZA_SOLO                           # a hachura de solo do aterro (16/11/2026)
@@ -67,8 +71,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
             return VERDE                                # a faixa do corrido do muro, como a distribuição na cota
         if _tem(n, "textos de armação", "textos de armacao", "rótulos", "rotulos"):
             return AMARELO
-        if _tem(n, "indicações", "indicacoes", "notas", "cotas do detalhe"):
-            return VERDE                                # «Cotas do detalhe»: como as da seção dos pilares (06/12/2026)
+        if _tem(n, "indicações", "indicacoes", "notas"):
+            return VERDE
         if _tem(n, "cota", "distribui"):
             if texto.strip().startswith("1:"):
                 return BRANCO                           # a escala da vista («1:25»)
@@ -112,10 +116,10 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
 
 
 def texto_da_cota_na_tela(texto: str) -> int:
-    """Cor do texto de uma cota na tela: 0 deixa a do estilo (a dimensão é branca); a distribuição na cota
-    («2x14 N1 C/15» do muro, «8 N2 C/12» da viga) sai verde como a linha dela."""
-    t = (texto or "").upper()
-    return VERDE if "N" in t and "C/" in t and ("C=" not in t or "C=CORR" in t) else 0     # «C=CORR»: o corrido do muro
+    """Cor do texto de uma cota na tela dos detalhes: verde como a linha (estilo de cota dos detalhes, Eng. Rodrigo,
+    06/12/2026: «linha contínua, texto verde, tick inclinado a 45°»; antes a medida saía branca e só a distribuição
+    na cota, «2x14 N1 C/15» do muro e «8 N2 C/12» da viga, verde)."""
+    return VERDE
 
 
 def cores_do_ferro(tipo_aplicacao: str, nome_nivel: str) -> tuple[int, int, int]:

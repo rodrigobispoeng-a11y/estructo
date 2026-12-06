@@ -125,8 +125,13 @@ class AnotacoesNucleo:
         """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel). `exibido`: o
         texto próprio da cota ("<>" = a medida), para saber se ele cabe entre as linhas de chamada (J.15g4)."""
         from estructo.desenho import cotas as ct
-        return ct.geometria(tipo, pontos, ct.ParametrosCota.do_estilo(self.estilo_projeto), self._mm_vista, orientacao,
-                            exibido, modo)
+        return ct.geometria(tipo, pontos, self.parametros_cota(), self._mm_vista, orientacao, exibido, modo)
+
+    def parametros_cota(self):
+        """O estilo de cota desta vista para a geometria: o do projeto (planta de fôrmas); os documentos de detalhe
+        trocam pelo dos detalhes (`estilos_cota.DETALHE`)."""
+        from estructo.desenho import cotas as ct
+        return ct.ParametrosCota.do_estilo(self.estilo_projeto)
 
 
     def _caminho_da_cota(self, g) -> tuple[QPainterPath, QPainterPath]:

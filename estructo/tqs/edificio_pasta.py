@@ -253,10 +253,17 @@ def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
 
 
 def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None,
-             volta: dict | None = None):
+             volta: dict | None = None, semente_ids: str | None = None):
     """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
     de avisos (os da pasta e os da montagem pelo LDF). PB.3: os critérios lidos pela API do TQS (`volta`, ou o
-    `volta.json` que o `ler_do_tqs.py` gravou para esta pasta, `estructo.tqs.volta`) completam o que o LDF não traz."""
+    `volta.json` que o `ler_do_tqs.py` gravou para esta pasta, `estructo.tqs.volta`) completam o que o LDF não traz.
+    `semente_ids` (VI.10b5, achado C9): os ids dos objetos saem da sequência reproduzível dessa semente
+    (`modelo.ids.ids_reproduziveis`), e a mesma pasta importada de novo dá o mesmo edifício, id por id; sem ela, ids
+    aleatórios, como na importação pela tela."""
+    if semente_ids is not None:
+        from estructo.modelo.ids import ids_reproduziveis
+        with ids_reproduziveis(semente_ids):
+            return importar(ed, fck, nome, fator_tf_kn, volta)
     from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
     from estructo.tqs.ldf import ler_ldf
     from estructo.unidades import KN_POR_TF

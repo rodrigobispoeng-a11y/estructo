@@ -103,7 +103,17 @@ def ganha(q: Prisma, p: Prisma) -> bool:
     if p.tipo != "Viga":
         return False                    # pilar com pilar, laje com laje: não se recortam
     mesma_faixa = abs(q.z0 - p.z0) <= TOL_Z and abs(q.z1 - p.z1) <= TOL_Z
-    return q.id < p.id if mesma_faixa else True
+    return _ordem(q) < _ordem(p) if mesma_faixa else True
+
+
+def _ordem(p: Prisma) -> tuple:
+    """VI.10b5 (achado C9, D-1226): desempate de duas vigas da mesma faixa de cotas que se cruzam (quem fica com o
+    canto ou o cruzamento). Era a ordem dos IDs (D-57/K.4b: «a de ID menor fica com o canto»), e o ID leva o UUID do
+    elemento: a mesma obra importada de novo trocava o dono do volume do cruzamento (peso próprio de cada viga e a
+    carga na grelha). Agora o nome da viga vem antes (igual à ordem antiga quando o ID é o nome) e, com nomes iguais,
+    a geometria do prisma; o ID só separa prismas idênticos."""
+    return (p.nome, tuple(sorted((round(x, 6), round(y, 6)) for x, y in p.contorno)), round(p.z0, 6), round(p.z1, 6),
+            p.id)
 
 
 def _pedacos(arvore) -> list[tuple[tuple, tuple]]:
@@ -472,8 +482,8 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
 
 def ganha_em_parte(q: Prisma, p: Prisma) -> bool:
     """Vigas que se cruzam com faixas de cota que só se sobrepõem em parte (decisão do Eng. Rodrigo de 27/11/2026):
-    a mais alta fica inteira; com a mesma altura, a primeira na ordem dos IDs. A outra é cortada na face dela só no
-    trecho de cota em comum (`_sob_e_sobre`)."""
+    a mais alta fica inteira; com a mesma altura, a primeira na ordem estável (`_ordem`: nome e geometria, não o
+    UUID; VI.10b5, D-1226). A outra é cortada na face dela só no trecho de cota em comum (`_sob_e_sobre`)."""
     if q.tipo != "Viga" or p.tipo != "Viga" or q.elemento_id == p.elemento_id:
         return False
     if not (q.z0 < p.z1 - TOL_Z and p.z0 < q.z1 - TOL_Z):
@@ -481,7 +491,7 @@ def ganha_em_parte(q: Prisma, p: Prisma) -> bool:
     if (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z) or (p.z0 <= q.z0 + TOL_Z and p.z1 >= q.z1 - TOL_Z):
         return False                          # uma contém a outra: é o caso de `ganha`
     hq, hp = q.z1 - q.z0, p.z1 - p.z0
-    return hq > hp + TOL_Z or (abs(hq - hp) <= TOL_Z and q.id < p.id)
+    return hq > hp + TOL_Z or (abs(hq - hp) <= TOL_Z and _ordem(q) < _ordem(p))
 
 
 def _sob_e_sobre(p: Prisma, inteiros: list[Prisma], parciais: list[Prisma], ja: int) -> list[Prisma]:

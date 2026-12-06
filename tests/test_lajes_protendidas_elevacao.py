@@ -279,3 +279,246 @@ def test_trechos_de_secao_e_propriedades_por_metro():
     v = propriedades_por_metro(tr[0][2], ev.largura)
     assert (v["area"], v["ycg"], v["inercia"], v["ws"], v["wi"], v["h"], v["largura"]) == pytest.approx(
         (2000.0, 10.0, 66666.667, 6666.667, 6666.667, 20.0, 200.0))
+
+
+def test_tensoes_nas_fibras_pela_resistencia_dos_materiais():
+    """Modo Tensões (LP.3b). Biapoiada h = 20 cm, ponto baixo em x = 4 m posto em e = −5 cm. À mão, por metro:
+    A = 0,20 m², W = 0,20²/6 = 0,006667 m³; σinf = −P/A + (M + P·e)/W, σsup = −P/A − (M + P·e)/W (tração +).
+    Com M = 30 kN·m/m: σinf = −5P + (30 − 0,05P)/0,006667 kPa. Nas pontas (e = 0, M = 0): σ = −P/A nas duas."""
+    s, m = _biapoiada(30.0)
+    ev = el.elevacao(_rpu(pontos=[(0.0, 0.0), (L, 0.0)]), H, s, m, m)
+    i = next(k for k, p in enumerate(ev.cabo.elevacao) if p.x == pytest.approx(400))
+    ev.definir_excentricidade(i, -0.05)
+    p = ev.p_por_metro
+    w = 0.20 ** 2 / 6.0
+    sinf = (-p / 0.20 + (30.0 - 0.05 * p) / w) / 1000.0
+    ssup = (-p / 0.20 - (30.0 - 0.05 * p) / w) / 1000.0
+    assert ev.tensoes(4.0, 30.0) == pytest.approx((ssup, sinf))
+    assert ev.tensoes(0.0, 0.0) == pytest.approx((-p / 0.20 / 1000.0, -p / 0.20 / 1000.0))
+    assert ev.tensao_media(4.0) == pytest.approx(p / 0.20 / 1000.0)
+
+
+def test_limites_de_tensao_por_finalidade():
+    """D-1154, padrões da janela de critérios do TQS (ELS): QP 0,6·fck e 0·fctk; frequente 0,6·fck e 1,5·fctk.
+    fck = 25: fct,m = 0,3·25^(2/3) = 2,565 MPa, fctk,inf = 0,7·2,565 = 1,795 MPa, 1,5·1,795 = 2,693 MPa;
+    0,6·25 = 15 MPa (o «−15,00» do eixo do EAGLPRO). Critérios configuráveis: 0,5 e 1,0 dão 12,5 e 1,795."""
+    assert el.limites_de_tensao("quase permanente", 25.0) == pytest.approx((15.0, 0.0))
+    assert el.limites_de_tensao("frequente", 25.0) == pytest.approx((15.0, 2.6932), abs=1e-3)
+    assert el.limites_de_tensao("frequente", 25.0, compressao_freq=0.5, tracao_freq=1.0) == pytest.approx(
+        (12.5, 1.7955), abs=1e-3)
+    assert el.limites_de_tensao("ELU", 25.0) == (None, None)
+
+def test_variacao_de_altura_sobre_a_viga_toma_a_laje_mais_fina():
+    """Laje de 20 cm (x de 0 a 3,9) e de 10 cm (x de 4,1 a 8) com uma viga entre elas (sem laje no corte de 3,9 a
+    4,1): no trecho da viga vale a seção da laje mais fina (face crítica da variação de altura), dos dois lados da
+    linha do apoio; fora dele, a de cada laje."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import esforcos_rpu as er
+    pav = SimpleNamespace(lajes=[_laje(0, -1, 3.9, 1, 0.20), _laje(4.1, -1, 8, 1, 0.10)], rtes=[])
+    r = _rpu(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=2.0)
+    s = _estacoes(8.0)
+    m = [10.0] * len(s)
+    env = er.EnvoltoriaRpu(r.id, 2.0, ["QP1"], list(s), [(x, 0.0) for x in s], [[v * 2.0] for v in m],
+                           [[v] for v in m], [[v] for v in m], [(1.0, 0.0)] * len(s))
+    ev = el.da_envoltoria(r, pav, env)
+    assert ev.secao_em(3.8).altura == pytest.approx(0.20)
+    assert ev.secao_em(4.0).altura == pytest.approx(0.10)
+    assert ev.secao_em(4.2).altura == pytest.approx(0.10)
+
+
+def test_perdas_por_atrito_e_acomodacao_em_cabo_reto():
+    """Cabo reto (Σα = 0) de 8 m, ativo à esquerda, k = 0,0035/m, δ = 1 mm, Ep = 210 GPa, 1 cordoalha Ø12,7
+    (Ap = 0,99 cm², a do catálogo de cordoalhas do V-PRO, `vpro.CORDOALHAS`). À mão (9.6.3.3.2.2 e 9.6.3.3.2.3):
+    P(x) = Pi·e^(−k·x); a área entre P e o espelho até w, 2·Pi·[(1 − e^(−k·w))/k − w·e^(−k·w)], iguala
+    δ·Ep·Ap = 0,001·210e6·0,99e-4 = 20,79 kN·m (w por bissecção);
+    na ponta, P0 = 2·P(w) − Pi. Alongamento = Pi·(1 − e^(−k·L))/k / (Ep·Ap). Diferidas: a média em t = ∞ é o Pinf."""
+    import math as m_
+
+    from estructo.protensao import vpro
+    s, mm = _biapoiada(0.0)
+    r = _rpu(pontos=[(0.0, 0.0), (L, 0.0)], ancoragem="Ativa à esquerda")
+    ev = el.elevacao(r, H, s, mm, mm)
+    ev.cabo = vpro.Cabo("RPU 1", elevacao=[vpro.Ponto(0.0, 10.0, 0.0), vpro.Ponto(800.0, 10.0, 0.0)])
+    k, eap = 0.0035, 210e6 * 0.99e-4
+    pr = el.perdas_da_rpu(ev, r, mu=0.08, k=k, acomodacao_mm=1.0, ep=210_000.0)
+    pi, n = ev.p0, ev.n_adotado
+    alvo = 0.001 * eap
+
+    def area(w):
+        return 2 * pi * ((1 - m_.exp(-k * w)) / k - w * m_.exp(-k * w))
+    lo, hi = 0.0, L
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if area(mid) < alvo else (lo, mid)
+    w = (lo + hi) / 2
+    assert pr.alcances[0] == pytest.approx(w, rel=0.01)
+    assert pr.p_atrito[-1] == pytest.approx(n * pi * m_.exp(-k * L))
+    assert pr.p_t0[0] == pytest.approx(n * (2 * pi * m_.exp(-k * w) - pi), rel=1e-3)
+    assert pr.alongamentos[0] == pytest.approx(pi * (1 - m_.exp(-k * L)) / k / eap * 1000.0, rel=1e-4)
+    assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(n * ev.pinf)
+
+
+def test_momentos_de_projeto_positivo_maximo_negativo_medio():
+    """Critérios «Esforços › Momentos fletores» das lajes protendidas do TQS (padrão: positivo Máximo, negativo
+    Médio). À mão: médio (2, −3, 0), picos máx (5, −1, 1), mín (1, −6, −2) → (5, −3, 1); com negativo Máximo →
+    (5, −6, 1); tudo Médio → (2, −3, 0)."""
+    med, mx, mn = [2.0, -3.0, 0.0], [5.0, -1.0, 1.0], [1.0, -6.0, -2.0]
+    assert el.momentos_de_projeto(med, mx, mn) == [5.0, -3.0, 1.0]
+    assert el.momentos_de_projeto(med, mx, mn, "Máximo", "Máximo") == [5.0, -6.0, 1.0]
+    assert el.momentos_de_projeto(med, mx, mn, "Médio", "Médio") == [2.0, -3.0, 0.0]
+
+
+# --- LP.3b2: Armaduras e Fissuração ----------------------------------------------------------------------------------
+import math  # noqa: E402
+
+SIGMA_CD_30 = 0.85 * 30.0 / 1.4 * 1000.0       # kN/m², αc·fcd do C30 (17.2.2)
+FYD = 500.0 / 1.15 * 1000.0                     # kN/m²
+
+
+def _x_do_bloco(m_passiva: float, d: float) -> float:
+    """x (m) do bloco retangular em 1 m de largura com σcd·0,8x·(d − 0,4x) = m_passiva: raiz menor da equação do 2º grau
+    0,32·σcd·x² − 0,8·σcd·d·x + m = 0."""
+    a, b, c = 0.32 * SIGMA_CD_30, -0.8 * SIGMA_CD_30 * d, m_passiva
+    return (-b - math.sqrt(b * b - 4 * a * c)) / (2 * a)
+
+
+def test_armadura_elu_sem_protensao_conferida_a_mao():
+    """Laje maciça h = 20 cm, C30, CA-50, passiva a 3,5 cm da face (d = 16,5 cm), Md = 30 kN·m/m, sem ativa:
+    0,32·18214·x² − 0,8·18214·0,165·x + 30 = 0 → x = 1,288 cm; As = 0,8·σcd·x/fyd = 4,317 cm²/m."""
+    sc = el.secao_retangular(0.20)
+    r = el.armadura_elu(sc, 1.0, 30.0, -0.10, 0.0, 30.0)
+    x = _x_do_bloco(30.0, 0.165)
+    assert x == pytest.approx(0.01288, abs=1e-5)
+    assert r.as_ == pytest.approx(0.8 * SIGMA_CD_30 * x / FYD * 1e4, rel=1e-6)
+    assert r.as_ == pytest.approx(4.317, abs=2e-3)
+    assert r.ductil and r.x_d == pytest.approx(x / 0.165, rel=1e-6)
+    neg = el.armadura_elu(sc, 1.0, -30.0, -0.10, 0.0, 30.0)
+    assert neg.as_ == pytest.approx(r.as_, rel=1e-6)                       # simétrica
+
+
+def test_armadura_elu_com_a_ativa_nao_aderente():
+    """Mesma laje com Np = 200 kN/m a dp = 15 cm (cabo a 5 cm do fundo): momentos na passiva,
+    Rc·(d − 0,4x) = Md + Np·(d − dp) = 30 + 200·0,015 = 33 kN·m/m e As = (Rc − Np)/fyd.
+    Com Np = 400 kN/m e Md = 20: só a ativa, x = 400/(0,8·σcd) e Np·(dp − 0,4x) = 55,6 ≥ 20, sem passiva."""
+    sc = el.secao_retangular(0.20)
+    r = el.armadura_elu(sc, 1.0, 30.0, -0.15, 200.0, 30.0)
+    x = _x_do_bloco(33.0, 0.165)
+    assert r.as_ == pytest.approx((0.8 * SIGMA_CD_30 * x - 200.0) / FYD * 1e4, rel=1e-6)
+    so_ativa = el.armadura_elu(sc, 1.0, 20.0, -0.15, 400.0, 30.0)
+    x0 = 400.0 / (0.8 * SIGMA_CD_30)
+    assert 400.0 * (0.15 - 0.4 * x0) == pytest.approx(55.6, abs=0.1)
+    assert so_ativa.as_ == 0.0
+
+
+def test_bloco_reduzido_quando_a_largura_diminui_para_a_borda_comprimida():
+    """Nervurada: capa 1,00 × 0,05 m e nervura 0,20 × 0,15 m por metro. No negativo a borda comprimida é o fundo da
+    nervura; com x = 0,25 m o bloco (λx = 0,20) pega a nervura inteira e a capa: área 0,2·0,15 + 1·0,05 = 0,08 m²,
+    largura que aumenta a partir da borda → σ = 0,9·σcd (hipótese D-1156). No positivo (borda na capa larga), sem fator."""
+    from estructo.vigas import flexao as fx
+    sc = el.Secao([(1.0, 0.0, 0.05), (0.2, -0.05, 0.15)])
+    conc = fx.concreto(30.0)
+    rc, z = el._bloco(sc, 1.0, False, 0.25, conc)
+    assert rc == pytest.approx(0.9 * SIGMA_CD_30 * 0.08)
+    assert z == pytest.approx((0.03 * 0.075 + 0.05 * 0.175) / 0.08)
+    rc_pos, z_pos = el._bloco(sc, 1.0, True, 0.05, conc)                    # λx = 4 cm, dentro da capa
+    assert rc_pos == pytest.approx(SIGMA_CD_30 * 0.04) and z_pos == pytest.approx(0.02)
+
+
+def test_delta_sigma_p_da_ativa_nao_aderente():
+    """17.2.2: L/dp ≤ 35 → 70 + fck/(100ρp) ≤ 420; L/dp > 35 → 70 + fck/(300ρp) ≤ 210 (MPa)."""
+    assert el.delta_sigma_p(30.0, 0.001, 30.0) == pytest.approx(370.0)
+    assert el.delta_sigma_p(30.0, 0.001, 40.0) == pytest.approx(170.0)
+    assert el.delta_sigma_p(30.0, 0.0005, 30.0) == 420.0
+    assert el.delta_sigma_p(30.0, 0.0005, 40.0) == 210.0
+
+
+def test_as_minima_da_tabela_19_1():
+    """h = 20 cm, C30 (ρmín = 0,150 %), A = 2000 cm²/m. Ap = 1 cm²/m (ρp = 0,05 %): ρmín − 0,5ρp = 0,125 % nas duas
+    faces → 2,50 cm²/m. Ap = 4 cm²/m (ρp = 0,2 %): 0,05 % não vale; negativa 0,67·0,15 % = 2,01 cm²/m e positiva
+    0,5·0,15 % = 1,50 cm²/m."""
+    sc = el.secao_retangular(0.20)
+    assert el.as_minima(sc, 1.0, 30.0, 1.0, negativa=True) == pytest.approx(2.5)
+    assert el.as_minima(sc, 1.0, 30.0, 1.0, negativa=False) == pytest.approx(2.5)
+    assert el.as_minima(sc, 1.0, 30.0, 4.0, negativa=True) == pytest.approx(2.01)
+    assert el.as_minima(sc, 1.0, 30.0, 4.0, negativa=False) == pytest.approx(1.5)
+
+
+def test_estadio_ii_sem_normal_conferido_a_mao():
+    """Retangular 1 m × 0,20 m, As = 5 cm²/m a d = 0,165 m, αe = 15, M = 20 kN·m/m, N = 0:
+    x²/2 = αe·As·(d − x) → x = −0,0075 + √(0,0075² + 2·0,0012375) = 0,042814 m;
+    I = x³/3 + αe·As·(d − x)² e σs = αe·M·(d − x)/I."""
+    sc = el.secao_retangular(0.20)
+    x, ss = el.estadio_ii(sc, 1.0, 5.0, 0.035, 0.0, 20.0)
+    xm = -0.0075 + math.sqrt(0.0075 ** 2 + 2 * 15 * 5e-4 * 0.165)
+    i2 = xm ** 3 / 3 + 15 * 5e-4 * (0.165 - xm) ** 2
+    assert x == pytest.approx(xm, rel=1e-6)
+    assert ss == pytest.approx(15 * 20.0 * (0.165 - xm) / i2 / 1000.0, rel=1e-6)
+    assert el.estadio_ii(sc, 1.0, 5.0, 0.035, 0.0, -20.0)[1] == pytest.approx(ss, rel=1e-6)
+
+
+def test_estadio_ii_com_normal_igual_ao_da_viga():
+    """Com N ≠ 0, a seção retangular por metro dá o mesmo σs da conta das vigas protendidas (`vpro.sigma_s_estadio_ii`,
+    bw = 100 cm), feita em outra convenção (cm, kN·cm)."""
+    from estructo.protensao import vpro
+    sc = el.secao_retangular(0.20)
+    _x, ss = el.estadio_ii(sc, 1.0, 5.0, 0.035, 150.0, 25.0)
+    _xv, ssv = vpro.sigma_s_estadio_ii(100.0, 20.0, 16.5, 5.0, 150.0, 25.0)
+    assert ss == pytest.approx(ssv, rel=1e-5) and ss > 0.0
+
+
+def _ev_biapoiada(m_meio: float, n: int = 6):
+    s, m = _biapoiada(m_meio)
+    r = _rpu(pontos=[(0.0, 0.0), (L, 0.0)], numero_cabos=n)
+    ev = el.elevacao(r, H, s, m, m)
+    ev.apoios = [(-0.10, 0.10, "P1", "pilar"), (L - 0.10, L + 0.10, "P2", "pilar")]
+    return r, ev, s
+
+
+def test_armaduras_da_rpu_com_delta_sigma_p():
+    """Biapoiada de 8 m, 6 cabos 1 Ø12,7 numa RPU de 2 m: Ap = 6·0,99/2 = 2,97 cm²/m; σp∞ = Pinf/Ap do cabo;
+    dp = 10 + 5,715 = 15,715 cm (maior excentricidade), L/dp = 8/0,15715 = 50,9 > 35 → Δσp = 70 + 30/(300·ρp) ≤ 210,
+    ρp = 2,97e-4/0,15715; σpd = min(σp∞ + Δσp; 0,9·1900/1,15). No meio, Md = 60 kN·m/m; a passiva é a de
+    `armadura_elu` com Np = Ap·σpd e o cabo no ponto baixo."""
+    r, ev, s = _ev_biapoiada(30.0)
+    md = [2.0 * v for v in _biapoiada(30.0)[1]]
+    arm = el.armaduras_da_rpu(ev, r, md, [0.0] * len(md), 30.0)
+    ap = 6 * 0.99 / 2.0
+    dp = 0.10 + 0.05715
+    rho_p = ap / 1e4 / dp
+    dsp = min(70 + 30 / (300 * rho_p), 210.0)
+    spd = min(ev.pinf / 0.99 * 10.0 + dsp, 0.9 * 1900 / 1.15)
+    assert arm.ap_por_metro == pytest.approx(ap)
+    assert arm.delta_sigma_p == pytest.approx(dsp, rel=1e-3)
+    assert arm.sigma_pd == pytest.approx(spd, rel=1e-3)
+    i = s.index(4.0)
+    esperado = el.armadura_elu(el.secao_retangular(0.20), 1.0, 60.0, -0.20 + ev.cabo.z(400) / 100.0,
+                               ap * spd / 10.0, 30.0)
+    assert arm.as_inf[i] == pytest.approx(esperado.as_, rel=1e-3) and arm.as_inf[i] > 0.0
+    assert arm.as_sup[i] == 0.0
+    assert arm.adotada_sup(i) == pytest.approx(arm.as_min_sup[i])
+    assert arm.adotada_inf(i) == pytest.approx(max(arm.as_inf[i], arm.as_min_inf[i]))
+
+
+def test_fissuracao_so_onde_a_fibra_passa_do_limite():
+    """Frequente: sem tração acima do limite (M pequeno) wk = 0; com M grande, a fibra inferior passa de 1,5·fctk,inf
+    e wk sai de 17.3.3.2 com σs do estádio II (Pinf no CG, momento M + Pinf·e) e η1 = 1,5:
+    wk = φ/(12,5·η1)·σs/Es·min(3σs/fctm; 4/ρr + 45), ρr = As/(100·(3,5 + 7,5·1,0)) cm²."""
+    r, ev, s = _ev_biapoiada(30.0)
+    zero = [0.0] * len(s)
+    arm = el.armaduras_da_rpu(ev, r, zero, zero, 30.0)
+    lim = 1.5 * el.fctk_inf(30.0)
+    leve = el.fissuracao_da_rpu(ev, [0.5 * v for v in _biapoiada(30.0)[1]], arm, 30.0, lim)
+    assert max(leve.wk_inf) == 0.0 and max(leve.wk_sup) == 0.0
+    m = [3.0 * v for v in _biapoiada(30.0)[1]]
+    f = el.fissuracao_da_rpu(ev, m, arm, 30.0, lim)
+    i = s.index(4.0)
+    as_ = arm.adotada_inf(i)
+    p = ev.p_por_metro
+    _x, ss = el.estadio_ii(ev.secao_em(4.0), ev.largura, as_, 0.035, p, m[i] + p * ev.excentricidade(4.0))
+    fctm = 0.3 * 30.0 ** (2 / 3)
+    rho_r = as_ / (100.0 * (3.5 + 7.5))
+    k = 10.0 / (12.5 * 1.5) * ss / 210000.0
+    assert f.sigma_s_inf[i] == pytest.approx(ss)
+    assert f.wk_inf[i] == pytest.approx(k * min(3 * ss / fctm, 4 / rho_r + 45), rel=1e-9) and f.wk_inf[i] > 0.0
+    assert f.wk_sup[i] == 0.0

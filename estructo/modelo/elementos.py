@@ -15,7 +15,6 @@ planta em que morre. A viga pertence à planta (pavimento), como no TQS.
 from __future__ import annotations
 
 import math
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,7 +24,8 @@ from estructo.modelo.niveis import NivelVinculado
 
 
 def _novo_id() -> str:
-    return str(uuid.uuid4())
+    from estructo.modelo.ids import novo_id
+    return novo_id()
 
 
 FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Em T", "Circular", "Poligonal", "Perfil")
@@ -51,6 +51,8 @@ DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
 # tipo do estribo escolhido no editor de armaduras (pedido do Eng. Rodrigo, 18/11/2026; D-413): «Automático» segue os
 # critérios (fechado com torção, aberto onde pode se o critério estiver ligado)
 TIPOS_ESTRIBO_VIGA = ("Automático", "Normal", "Fechado", "Aberto", "Em C")
+# FR.3a (procedimento França 9074, D-1163): ação local na borda da viga, verificada à parte (`vigas.acao_local`)
+ACOES_LOCAIS_VIGA = ("Nenhuma", "Balancim", "Gancho de fachada", "Impacto de veículo")
 # protensão marcada no modelador, nas propriedades da viga (pedido do Eng. Rodrigo, 23/11/2026): só a viga marcada abre
 # no editor de armaduras como protendida (aba «Protensão», elevação dos cabos)
 PROTENSAO_VIGA = ("Não", "Viga protendida", "Viga faixa protendida")
@@ -482,6 +484,11 @@ class Viga:
     # trecho do LDF do TQS, V209 do Guilherme-Anna); sem ela, o `dfs` da viga
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
+    # FR.3a (procedimento França 9074, D-1163): balancim, gancho de fachada ou impacto de veículo na borda; a armadura
+    # por metro soma-se a um ramo do estribo, que fica fechado. `acao_local_inversao` (m): altura da viga acima da
+    # laje, braço do gancho
+    acao_local: str = ACOES_LOCAIS_VIGA[0]
+    acao_local_inversao: float = 0.0
     # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
     # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
     edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
@@ -2010,7 +2017,8 @@ def validar_viga(viga: Viga, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.nome", "Viga sem nome."))
     for campo, lista in (("alinhamento", ALINHAMENTOS_VIGA), ("mesa", MESA_COLABORANTE), ("trabalho", TRABALHO_VIGA),
                          ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA),
-                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA)):
+                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA),
+                         ("acao_local", ACOES_LOCAIS_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     for rot, phi in (viga.bitolas_impostas or {}).items():
@@ -2034,6 +2042,9 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
+    inv = getattr(viga, "acao_local_inversao", 0.0)                                    # FR.3a (D-1163)
+    if not (isinstance(inv, (int, float)) and not isinstance(inv, bool) and math.isfinite(inv) and 0.0 <= inv <= 5.0):
+        p.append(Problema(ERRO, f"{base}.acao_local_inversao", f"{nome}: inversão do gancho inválida ({inv})."))
     if not isinstance(viga.protensao_ajustes or {}, dict):
         p.append(Problema(ERRO, f"{base}.protensao_ajustes", f"{nome}: ajustes dos cabos inválidos."))
     for k, e in enumerate(viga.cabo_edicoes or []):

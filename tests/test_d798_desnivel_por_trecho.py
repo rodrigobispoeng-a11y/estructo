@@ -152,8 +152,8 @@ def test_detalhe_recebe_o_degrau_do_topo():
 
 
 def test_ida_ao_tqs_leva_os_trechos_e_avisa():
-    """T.4f2: a ida leva b, h e DFS de cada trecho (cm) na chave «trechos»; a ponte ainda lança a viga com os da viga
-    e avisa o trecho a alterar à mão no TQS."""
+    """T.4f2: a ida leva b, h e DFS de cada trecho (cm) na chave «trechos». Desde a PB.5 (06/12/2026) a montagem os
+    lança pela API do TQS (`tests/test_tqs_ponte_pb5.py`): sem aviso de alterar à mão."""
     from estructo.tqs import ida
     proj, ed, ter, v = _caso_portico(0.20)
     avisos: list[str] = []
@@ -161,7 +161,7 @@ def test_ida_ao_tqs_leva_os_trechos_e_avisa():
     (viga,) = dados["vigas"]
     assert viga["trechos"] == [{"trecho": 0, "b": 20.0, "h": 50.0, "dfs": 0.0},
                                {"trecho": 1, "b": 20.0, "h": 30.0, "dfs": 20.0}]
-    assert any("V1: seção/desnível por trecho" in a for a in avisos)
+    assert not any("V1: seção/desnível por trecho" in a for a in avisos)
     proj, ed, ter, v = _caso_portico(None)
     ter.vigas[0].secoes_trecho = []
     avisos = []

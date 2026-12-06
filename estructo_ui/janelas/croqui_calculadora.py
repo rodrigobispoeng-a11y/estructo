@@ -623,3 +623,60 @@ class CroquiSapata(Croqui):
             return []
         return [(f"{d.nome} · pilar {_f(d.bx * 100)} × {_f(d.by * 100)} cm · medidas em cm"
                  + (f" · Df = {_f(d.profundidade, 2)} m" if d.profundidade is not None else ""), "texto")]
+
+
+class FiguraElemento(Croqui):
+    """AB.6c (06/12/2026): figura viva do elemento no alto do painel Propriedades, com os valores DA TELA (antes do
+    Aplicar). Pilar: a seção em planta (b em x, h em y; circular com Ø = b). Viga: a seção transversal (b × h)."""
+
+    TIPOS = ("pilar", "viga")
+
+    def __init__(self, tipo: str, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("figuraElemento")
+        self.tipo = tipo
+        self.setMinimumSize(200, 150)
+        self.setMaximumHeight(170)
+        self.margem = self.margem_direita = 34.0
+        self.valores: dict = {}
+
+    def definir(self, valores: dict) -> None:
+        self.valores = dict(valores)
+        self.update()
+
+    def _medidas(self):
+        b, h = self.valores.get("b"), self.valores.get("h")
+        if not isinstance(b, (int, float)) or not isinstance(h, (int, float)) or b <= 0 or h <= 0:
+            return None
+        return b * 100, h * 100
+
+    def caixa(self) -> QRectF | None:
+        m = self._medidas()
+        if m is None:
+            self.aviso = "Seção sem medidas (vários valores ou forma livre)"
+            return None
+        b, h = m
+        if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
+            h = b
+        return QRectF(0, 0, b, h)
+
+    def desenhar(self, p: QPainter) -> None:
+        b, h = self._medidas()
+        if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
+            p.setPen(QPen(self.cor("texto"), 1.6))
+            p.setBrush(QBrush(self.cor("bloco_pilar")))
+            centro = self.tela(b / 2, b / 2)
+            p.drawEllipse(centro, b / 2 * self.esc, b / 2 * self.esc)
+            self.cota(p, (0, 0), (b, 0), f"Ø {_f(b)}", afastamento=-16)
+            return
+        if self.tipo == "pilar":
+            p.setPen(QPen(self.cor("texto"), 1.6))
+            p.setBrush(QBrush(self.cor("bloco_pilar")))
+            p.drawRect(QRectF(self.tela(0, h), self.tela(b, 0)))
+            p.setPen(QPen(self.cor("texto_secundario"), 1, Qt.PenStyle.DashDotLine))
+            p.drawLine(self.tela(b / 2, -h * 0.15), self.tela(b / 2, h * 1.15))
+            p.drawLine(self.tela(-b * 0.15, h / 2), self.tela(b * 1.15, h / 2))
+        else:
+            self.concreto(p, [(0, 0), (b, 0), (b, h), (0, h)])
+        self.cota(p, (0, 0), (b, 0), f"b = {_f(b)}", afastamento=-16)
+        self.cota(p, (0, 0), (0, h), f"h = {_f(h)}", afastamento=18)

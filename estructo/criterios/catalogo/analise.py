@@ -424,6 +424,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de validação (D-1076, D-1077): repartição do TQS, com mais carga em volta do capitel e "
                       "menos nas nervuras que ele parte na borda dos furos",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d5n (D-1082): malha do capitel da nervurada como o .GRE do TQS V26 (linhas a cada meio intereixo no maciço)
+    DefinicaoCriterio("grelha_capitel_malha_tqs",
+                      "Grelha: malha do capitel da nervurada como o TQS, linhas também nos centros das fôrmas do maciço "
+                      "(1 = sim; 0 = só as nervuras, padrão até a nova rodada)",
+                      "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (K.3d5n, D-1082: regra medida no .GRE do TQS V26)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # K.3d6a: comprimento máximo das barras da grelha (1 m para vigas e lajes; D-97); a barra mais longa
     # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
     DefinicaoCriterio("grelha_barra_maxima", "Grelha: comprimento máximo das barras de viga e de laje (0 = sem limite)",
@@ -539,6 +546,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_carga_capitel_tqs": ("Análise", "Lajes"),
+    "grelha_capitel_malha_tqs": ("Análise", "Lajes"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),

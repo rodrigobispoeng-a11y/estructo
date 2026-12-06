@@ -66,7 +66,8 @@ class ErroVPro(ValueError):
 def parametros_vpro(**kw) -> pc.Parametros:
     """Parâmetros do VigaCalc com os padrões do V-PRO."""
     base = dict(ap=0.99, fptk=1900.0, fpyk=1710.0, ep=200_000.0, mu=0.05, k=0.0005, encunhamento=6.0,
-                gama_p_ato=1.1, gama_p_hip_desf=1.2, gama_p_hip_fav=0.9, phi=2.0, eps_cs=-0.00038, dl=5.0)
+                gama_p_ato=1.1, gama_p_hip_desf=1.2, gama_p_hip_fav=0.9, phi=2.0, eps_cs=-0.00038, dl=5.0,
+                relaxacao="RN")
     base.update(kw)
     return pc.Parametros(**base)
 
@@ -195,6 +196,12 @@ class VigaVPro:
     cabos: list[Cabo] = field(default_factory=list)
     etapas: list[Etapa] = field(default_factory=lambda: [Etapa()])
     secoes: list[float] = field(default_factory=list)   # cm
+    # VP.7 (06/12/2026): o que o V-PRO recebe do pórtico do TQS além de M e V. None = zero ou o mesmo do ELU.
+    n: np.ndarray | None = None              # kN, normal característico (compressão +) no ELU, em x
+    n_pp: np.ndarray | None = None           # kN, só o do peso próprio (ato da protensão)
+    mg_els: np.ndarray | None = None         # kN·m, quando o pórtico do ELS difere do do ELU (o TQS tem os dois)
+    mq_els: np.ndarray | None = None
+    n_els: np.ndarray | None = None          # kN, compressão +
 
     @property
     def eixos(self) -> list[float]:
@@ -295,6 +302,7 @@ class ResultadoVPro:
     esforcos: dict = field(default_factory=dict)   # mg, mq_max, mq_min, vg, vq, mpp na grade (kN·m, kN)
     etapas_ato: list = field(default_factory=list)  # (γp·P0, γp·Mp0 iso, γp·Mp0 hip, Ms) de cada etapa
     tensoes_caso: dict = field(default_factory=dict)  # res → [(σ topo, σ fundo) de cada caso ou etapa]
+    flexao_face: dict = field(default_factory=dict)   # "inf"/"sup" → (xLN cm, MRd kN·m ≥ 0) de cada face
 
     def componentes(self, x: float, res: str, caso: int = 0) -> dict:
         """As parcelas do quadro «Tensão = P/Ac + Mp/W + Ms/W» do V-PRO numa seção (x cm): `res` ELS-D, ELS-F ou
@@ -303,22 +311,26 @@ class ResultadoVPro:
         def f(a):
             return float(np.interp(x, self.x, a))
         sp = pc.SecaoProt(self.viga.secao)
+        e = self.esforcos
         if res == "ELS-ATO":
             k = min(caso, len(self.etapas_ato) - 1)
-            gp0, m_iso, m_hip, ms = (f(a) for a in self.etapas_ato[k])
+            gp0, m_iso, m_hip, ms = (f(a) for a in self.etapas_ato[k][:4])
+            ns = f(self.etapas_ato[k][4]) if len(self.etapas_ato[k]) > 4 else 0.0
             P = gp0
         else:
             psi = self.par.psi2 if res == "ELS-D" else self.par.psi1
             P, m_iso, m_hip = f(self.pinf), f(self.mpinf_iso), f(self.mpinf_hip)
-            ms = f(self.esforcos["mg"]) + psi * f(self.esforcos["mq_max" if caso == 0 else "mq_min"])
+            ms = f(e["mg_els"]) + psi * f(e["mqe_max" if caso == 0 else "mqe_min"])
+            ns = f(e["n_els"])
         A, Wi, Ws = sp.area, sp.w_inf, sp.w_sup
         mp = m_iso + m_hip
-        return {"P_iso": P, "P_hiper": 0.0, "P": -P, "Ns": 0.0, "Mp_iso": m_iso, "Mp_hiper": m_hip, "Ms": ms,
+        pn = P + ns
+        return {"P_iso": P, "P_hiper": 0.0, "P": -P, "Ns": -ns, "Mp_iso": m_iso, "Mp_hiper": m_hip, "Ms": ms,
                 "Ac": A / 1e4, "Wi": Wi / 1e6, "Ws": Ws / 1e6,
-                "P/Ac": -P / A * 10.0,
+                "P/Ac": -pn / A * 10.0,
                 "Mp/W": (-mp * 1000.0 / Ws, mp * 1000.0 / Wi),       # (topo, fundo) MPa
                 "Ms/W": (-ms * 1000.0 / Ws, ms * 1000.0 / Wi),
-                "sigma": (-P / A * 10.0 - (mp + ms) * 1000.0 / Ws, -P / A * 10.0 + (mp + ms) * 1000.0 / Wi)}
+                "sigma": (-pn / A * 10.0 - (mp + ms) * 1000.0 / Ws, -pn / A * 10.0 + (mp + ms) * 1000.0 / Wi)}
 
     def na_secao(self, x: float) -> dict:
         """Os valores das tabelas do V-PRO numa seção (interpolação linear na grade)."""
@@ -328,6 +340,12 @@ class ResultadoVPro:
                "MPinf": f(self.mpinf_iso), "MP0_hip": f(self.mp0_hip), "MPinf_hip": f(self.mpinf_hip),
                "Msd_max": f(self.md[0]), "Msd_min": f(self.md[1]), "As_inf": f(self.as_inf),
                "As_sup": f(self.as_sup), "xLN": f(self.xln), "MRd": f(self.mrd)}
+        if self.flexao_face:
+            # como as tabelas do V-PRO: Msd de cada face só com a parte que a traciona (0 no resto)
+            sai["Msd_inf"], sai["Msd_sup"] = max(sai["Msd_max"], 0.0), max(-sai["Msd_min"], 0.0)
+            for nome in ("inf", "sup"):
+                sai[f"xLN_{nome}"] = f(self.flexao_face[nome][0])
+                sai[f"MRd_{nome}"] = f(self.flexao_face[nome][1])
         for res, (top, fun) in self.tensoes.items():
             sai[res] = {"sigma_s_max": f(top[0]), "sigma_s_min": f(top[1]), "sigma_i_max": f(fun[0]),
                         "sigma_i_min": f(fun[1])}
@@ -397,6 +415,7 @@ class _Tr:
 class _Cg:
     x: np.ndarray
     mpp: np.ndarray
+    mg_dif: np.ndarray | None = None     # toda a carga permanente: σc,p0g das perdas progressivas (V-PRO, VP.7)
 
 
 def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
@@ -421,6 +440,17 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
     vq = np.interp(xs, viga.x, viga.vq)
     mpp = np.interp(xs, viga.x, viga.mpp)
     mq_max, mq_min = np.maximum(mq, 0.0), np.minimum(mq, 0.0)
+
+    def _ou(a, padrao):
+        return padrao if a is None else np.interp(xs, viga.x, a)
+
+    zero = np.zeros(len(xs))
+    n_elu = _ou(viga.n, zero)
+    n_pp = _ou(viga.n_pp, zero)
+    mg_els = _ou(viga.mg_els, mg)
+    mq_els = _ou(viga.mq_els, mq)
+    n_els = _ou(viga.n_els, n_elu)
+    mqe_max, mqe_min = np.maximum(mq_els, 0.0), np.minimum(mq_els, 0.0)
 
     # etapa de cada cabo: a primeira que o lista (a 1ª etapa sem lista = todos)
     etapas = viga.etapas or [Etapa()]
@@ -447,7 +477,7 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
         eci_j = els.modulo(fckj, par.agregado).eci
         par_c = replace(par, ap=c.area, fptk=c.fptk, fpyk=0.9 * c.fptk, ativa=PROTENSAO[c.protensao], fckj=fckj)
         tr = _Tr(c, x0)
-        cg = _Cg(tr.pontos()[0], np.interp(tr.xc, xs, mpp) * et.pp / 100.0)
+        cg = _Cg(tr.pontos()[0], np.interp(tr.xc, xs, mpp) * et.pp / 100.0, np.interp(tr.xc, xs, mg_els))
         pd = pc.perdas(tr, sp, par_c, c.n, cg, eci_j, mod28.eci)
         perdas_cabos[c.nome] = pd
         dentro = (xs >= c.x0 - 1e-9) & (xs <= c.x1 + 1e-9)
@@ -488,11 +518,14 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
             for k, et in enumerate(etapas):
                 mh = hiper(m0_etapa[k])
                 g = par.gama_p_ato
-                cands.append(pc._tensoes(sp, g * p0_etapa[k], g * (m0_etapa[k] + mh) + mpp * et.pp / 100.0))
+                cands.append(pc._tensoes(sp, g * p0_etapa[k] + n_pp * et.pp / 100.0,
+                                         g * (m0_etapa[k] + mh) + mpp * et.pp / 100.0))
         else:
+            # V-PRO (VP.7, conferido à mão no 0003_VPR.DAT da V1): P∞ sem γp, M e N do pórtico do ELS, o normal
+            # somado à protensão como compressão no centroide
             psi = {"qp": par.psi2, "freq": par.psi1}[combo]
-            cands = [pc._tensoes(sp, pinf, mg + psi * mq_max + mp_inf),
-                     pc._tensoes(sp, pinf, mg + psi * mq_min + mp_inf)]
+            cands = [pc._tensoes(sp, pinf + n_els, mg_els + psi * mqe_max + mp_inf),
+                     pc._tensoes(sp, pinf + n_els, mg_els + psi * mqe_min + mp_inf)]
         fun = np.array([c_[0] for c_ in cands])
         top = np.array([c_[1] for c_ in cands])
         tensoes[res] = ((top.max(0), top.min(0)), (fun.max(0), fun.min(0)))
@@ -504,28 +537,31 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
         np.where(minf_hip > 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * minf_hip
     md_min = np.where(mg < 0, gf, 1.0) * mg + gf * mq_min + \
         np.where(minf_hip < 0, par.gama_p_hip_desf, par.gama_p_hip_fav) * minf_hip
-    sp_inf = float(np.mean(sigma_pinf))
-    vao_max = max(t.vao for t in m.tramos)
-    dp_med = sec.h - float(np.min(z[pinf > 0]))
-    rho_p = area_p / (sec.bw * dp_med)
-    if vao_max * 100.0 / dp_med <= 35.0:
-        dsp = min(70.0 + fck / (100.0 * rho_p), 420.0)
-    else:
-        dsp = min(70.0 + fck / (300.0 * rho_p), 210.0)
-    par_e = replace(par, fpyk=0.9 * viga.cabos[0].fptk)
+    # VP.7 (D-898): como o V-PRO (0003_VPR.DAT da V1: MRd 162,57 kN·m, xLN 12,73 cm no meio), a ativa não aderente
+    # entra no ELU com a força P∞ da seção, SEM o acréscimo Δσp de 17.2.2 (hipótese mais conservadora que a norma), e
+    # o normal do pórtico entra como γf·N no centroide
     conc = fx.concreto(fck)
+    nd = gf * n_elu
     as_i, as_s = np.zeros(len(xs)), np.zeros(len(xs))
     xln, mrd = np.zeros(len(xs)), np.zeros(len(xs))
+    face = {"inf": (np.zeros(len(xs)), np.zeros(len(xs))), "sup": (np.zeros(len(xs)), np.zeros(len(xs)))}
     for i in range(len(xs)):
-        ap_i = area_p if pinf[i] > 0 else 0.0
+        np_i = float(pinf[i])
         positivo = md_max[i] >= -md_min[i]
         md = md_max[i] if positivo else md_min[i]
+        # cabo no centroide ou do lado comprimido: a protensão só comprime a seção (efeito favorável, γp = 0,9 de
+        # 11.7.1). Hipótese conservadora (D-898): no apoio da V1 dá As,sup 0,90 cm² × 0,795 do V-PRO; com γp = 1,0
+        # daria 0,50 cm², contra a segurança
+        np_inf = np_i if z[i] < sp.yb - 1e-6 else par.gama_p_hip_fav * np_i
+        np_sup = np_i if z[i] > sp.yb + 1e-6 else par.gama_p_hip_fav * np_i
         if md_max[i] > 1e-6:
-            as_i[i] = pc._elu(sp, fck, par_e, md_max[i], z[i], ap_i, sp_inf, dsp)[0]
+            as_i[i] = _as_elu(sp, conc, par, True, z[i], np_inf, nd[i], md_max[i])
         if md_min[i] < -1e-6:
-            as_s[i] = pc._elu(sp, fck, par_e, md_min[i], z[i], ap_i, sp_inf, dsp)[0]
-        xln[i], mrd[i] = _mrd(sp, conc, par_e, positivo, z[i], ap_i * min(sp_inf + dsp, par_e.fpyk / 1.15) / 10.0,
-                              as_i[i] if positivo else as_s[i])
+            as_s[i] = _as_elu(sp, conc, par, False, z[i], np_sup, nd[i], -md_min[i])
+        # as duas tabelas do V-PRO (As,inf e As,sup) têm cada uma o seu xLN e o seu MRd
+        for nome, pos, a_, np_f in (("inf", True, as_i[i], np_inf), ("sup", False, as_s[i], np_sup)):
+            face[nome][0][i], face[nome][1][i] = _mrd(sp, conc, par, pos, z[i], np_f, a_, nd[i])
+        xln[i], mrd[i] = face["inf" if positivo else "sup"][0][i], face["inf" if positivo else "sup"][1][i]
         if md < 0:
             mrd[i] = -mrd[i]
 
@@ -537,8 +573,9 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
         g = par.gama_p_ato
         mh = hiper(m0_etapa[k])
         ms = mpp * et.pp / 100.0
-        etapas_ato.append((g * p0_etapa[k], g * m0_etapa[k], g * mh, ms))
-        si, ss = pc._tensoes(sp, g * p0_etapa[k], g * (m0_etapa[k] + mh) + ms)
+        ns = n_pp * et.pp / 100.0
+        etapas_ato.append((g * p0_etapa[k], g * m0_etapa[k], g * mh, ms, ns))
+        si, ss = pc._tensoes(sp, g * p0_etapa[k] + ns, g * (m0_etapa[k] + mh) + ms)
         a_i, a_s = pc.armadura_ato(sp, si, ss, par.sigma_s_ato)
         mais = (a_i + a_s) >= (ato["As_inf"] + ato["As_sup"]) - 1e-12
         for chave, val in (("gP0", g * p0_etapa[k]), ("gMp0", g * (m0_etapa[k] + mh)), ("Ms", ms), ("sigma_i", si),
@@ -549,26 +586,45 @@ def calcular(viga: VigaVPro, par: pc.Parametros | None = None) -> ResultadoVPro:
     cortante = _cortante(viga, sp, conc, par, xs, vg, vq, mp_inf, md_max, md_min, minf_iso, pinf)
     return ResultadoVPro(viga, par, xs, p0, pinf, z, ep, m0_iso, minf_iso, m0_hip, minf_hip, tensoes, limites,
                          (md_max, md_min), as_i, as_s, xln, mrd, ato, cortante, perdas_cabos,
-                         esforcos={"mg": mg, "mq_max": mq_max, "mq_min": mq_min, "vg": vg, "vq": vq, "mpp": mpp},
-                         etapas_ato=etapas_ato, tensoes_caso=tensoes_caso)
+                         esforcos={"mg": mg, "mq_max": mq_max, "mq_min": mq_min, "vg": vg, "vq": vq, "mpp": mpp,
+                                   "mg_els": mg_els, "mqe_max": mqe_max, "mqe_min": mqe_min, "n": n_elu,
+                                   "n_els": n_els, "n_pp": n_pp},
+                         etapas_ato=etapas_ato, tensoes_caso=tensoes_caso, flexao_face=face)
 
 
-def _mrd(sp, conc, par, positivo: bool, z: float, np_: float, as_: float) -> tuple[float, float]:
-    """(xLN cm, MRd kN·m) da seção com a ativa (força np_ kN no ELU) e a passiva as_ (cm², fyd), bloco retangular
-    (17.2.2 e 17.2.3): Rc = Np + As·fyd; MRd pelos braços até a resultante do concreto."""
+def _mrd(sp, conc, par, positivo: bool, z: float, np_: float, as_: float, nd: float = 0.0) -> tuple[float, float]:
+    """(xLN cm, MRd kN·m) da seção com a ativa (força np_ kN), a passiva as_ (cm², fyd) e o normal nd (kN, compressão
+    +, no centroide), bloco retangular (17.2.2 e 17.2.3): Rc = Np + As·fyd + Nd; MRd = momento das forças internas
+    em torno do centroide (o normal no centroide não dá momento)."""
     h = sp.h
     fyd = par.fyk / 1.15 / 10.0
-    t = np_ + as_ * fyd
+    t = np_ + as_ * fyd + nd
     if t <= 0:
         return 0.0, 0.0
-    dp = (h - z) if positivo else z
+    dp = (h - z) if positivo else z                  # da fibra comprimida
     d = h - par.dl
+    yg = sp.yt if positivo else sp.yb                 # centroide, da fibra comprimida
     lo, hi = 1e-6, h / conc.lam
     for _ in range(60):
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if fx.bloco(mid, sp.sec, positivo, conc).rc < t else (lo, mid)
     b = fx.bloco(hi, sp.sec, positivo, conc)
-    return hi, (np_ * (dp - b.z_c) + as_ * fyd * (d - b.z_c)) / 100.0
+    return hi, (b.rc * (yg - b.z_c) + np_ * (dp - yg) + as_ * fyd * (d - yg)) / 100.0
+
+
+def _as_elu(sp, conc, par, positivo: bool, z: float, np_: float, nd: float, m: float) -> float:
+    """Menor passiva (cm²) na face tracionada que leva o MRd de `_mrd` a m (kN·m, valor absoluto)."""
+    if _mrd(sp, conc, par, positivo, z, np_, 0.0, nd)[1] >= m:
+        return 0.0
+    lo, hi = 0.0, 1.0
+    while _mrd(sp, conc, par, positivo, z, np_, hi, nd)[1] < m:
+        hi *= 2.0
+        if hi > 1e4:
+            return math.inf
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if _mrd(sp, conc, par, positivo, z, np_, mid, nd)[1] < m else (lo, mid)
+    return hi
 
 
 def _cortante(viga, sp, conc, par, xs, vg, vq, mp_inf, md_max, md_min, m_iso, pinf) -> dict:

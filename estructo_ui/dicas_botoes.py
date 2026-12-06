@@ -217,6 +217,9 @@ DICAS_BOTOES = {
                       "processa na V26 com dois cliques.",
     "bim.trazer_tqs": "Volta do TQS sem procurar pastas: acha o edifício que o MONTAR-NO-TQS.bat montou e processou, "
                       "confere a montagem e abre a comparação de resultados já nele.",
+    "bim.atualizar_original_tqs": "Traz para este edifício o que foi mudado no TQS depois do «Enviar ao TQS»: seções, "
+                                  "posições, espessuras, cargas, elementos novos e apagados. O que também mudou aqui "
+                                  "depois do envio fica como está. Um Ctrl+Z desfaz.",
     "bim.conferir_montagem_tqs": "Lê a pasta do edifício montado no TQS e confere, com folga de 1 mm, se as plantas, "
                                  "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "

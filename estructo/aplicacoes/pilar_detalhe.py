@@ -2162,8 +2162,24 @@ def _toca(a, b) -> bool:
     return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
 
 
+def _caixa_de(F):
+    """A caixa (x0, y0, x1, y1) de todos os textos e linhas de F; None sem nenhum."""
+    cs = [c for _t, _p, c in F[0]] + [c for _s, c in F[1]]
+    if not cs:
+        return None
+    return min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs), max(c[3] for c in cs)
+
+
 def _colide(A, B) -> bool:
     """Algum texto de A sobre um texto ou uma linha de B, ou algum texto de B sobre uma linha de A."""
+    # IU.F20 (06/12/2026): só contam os itens de um lado que tocam a caixa do outro (todo par que se toca está nas
+    # duas caixas: a mesma resposta, sem comparar todos com todos; o arranjo dos textos dos pilares testa ~160
+    # posições por grupo)
+    ca, cb = _caixa_de(A), _caixa_de(B)
+    if ca is None or cb is None or not _toca(ca, cb):
+        return False
+    A = ([x for x in A[0] if _toca(x[2], cb)], [x for x in A[1] if _toca(x[1], cb)])
+    B = ([x for x in B[0] if _toca(x[2], ca)], [x for x in B[1] if _toca(x[1], ca)])
     for _t, p, cp in A[0]:
         for _u, q, cq in B[0]:
             if _toca(cp, cq) and not _separados(p, q):

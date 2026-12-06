@@ -215,3 +215,61 @@ def test_renumerar_rpus_como_as_vigas_do_modelador(editor):
     assert not editor.renumerar()                                  # já na ordem
     editor.desfazer()
     assert (a.nome, b.nome, c.nome, d.nome) == ("RPU 1", "RPU 2", "RPU 3", "RPU 4")
+
+
+def test_diagramas_em_planta_pela_direcao_ativa(editor):
+    """LP.2: Geral › Visualizar › Diagramas mostra os momentos por metro das barras de laje da grelha na direção
+    ativa, no padrão do editor de armaduras de lajes (`lajes.visualizar.diagramas`: mesmos trechos, valores e cores;
+    escolha do Eng. Rodrigo de 06/12/2026 01h20 UTC), sem os valores 0,00 e com o texto afastado da linha.
+    Principal = barras em x (texto horizontal), Secundária = barras em y (texto vertical); desligar apaga."""
+    import math
+
+    from estructo.lajes import visualizar as lv
+    from estructo_ui.janelas.faixas_lajes import _m, _um
+    assert editor.botoes["ver_diagramas"].isEnabled() and "maximo_minimo" not in editor.botoes
+    editor.alternar_diagramas()
+    assert editor.area.sobreposicao_ativa("diagramas") and editor.botoes["ver_diagramas"].isChecked()
+    ids = [la.id for la in editor.pavimento.lajes]
+    for direcao, eixo, ang in ((pl.DIRECOES[0], "x", 0.0), (pl.DIRECOES[1], "y", math.pi / 2)):
+        editor.escolher_direcao(direcao)
+        ref = lv.diagramas(editor.grelha(), ids, eixo, _m, _um())          # o padrão do editor de armaduras
+        s = lv.diagramas(editor.grelha(), ids, eixo, _m, _um(), False, omitir_zero=True)
+        assert s.linhas == ref.linhas
+        assert {c for _p, c in s.linhas} == {lv.COR_POSITIVO, lv.COR_NEGATIVO}
+        # os mesmos valores, menos os que arredondam a 0,00 (não escritos no editor de protendidas)
+        assert [t[0] for t in s.textos] == [t[0] for t in ref.textos
+                                            if t[0].removeprefix("-")[:4] != "0,00"] and s.textos
+        assert len(s.textos) < len(ref.textos)          # no exemplo há valores nulos: o filtro age
+        for _texto, _p, a, _h, cor in s.textos:
+            assert cor == lv.COR_TEXTO and a == pytest.approx(ang)
+        # texto afastado da linha da barra (regra de 22/11/2026), para cima da leitura: +y nas barras em x, −x em y
+        a = lv.diagramas(editor.grelha(), ids, eixo, _m, _um(), afastamento=0.05)
+        dx, dy = (0.0, 0.05) if eixo == "x" else (-0.05, 0.0)
+        assert [c for t in a.textos for c in t[1]] == pytest.approx(
+            [c for t in ref.textos for c in (t[1][0] + dx, t[1][1] + dy)])
+        assert "ciano positivo, vermelho negativo" in editor.rodape.text()
+        assert f"barras em {eixo}" in editor.rodape.text()
+    editor.alternar_diagramas()
+    assert not editor.area.sobreposicao_ativa("diagramas") and not editor.botoes["ver_diagramas"].isChecked()
+
+
+def test_rpu_selecionada_com_brilho_branco_no_contorno(editor):
+    """A RPU escolhida fica na cor dela (azul) e ganha um brilho branco, mais largo, por baixo do contorno (Eng.
+    Rodrigo, 06/12/2026 01h20 UTC: o ciano da seleção se confundia com o positivo dos diagramas)."""
+    from estructo_ui.janelas import lajes_protendidas as jl
+    pav = editor.pavimento
+    la = pav.lajes[0]
+    xs, ys = [p[0] for p in la.contorno], [p[1] for p in la.contorno]
+    meio_y = (min(ys) + max(ys)) / 2
+    assert editor.criar_rpu_com([(min(xs) + 0.5, meio_y), (max(xs) - 0.5, meio_y)])
+    r = pav.rpus[0]
+    sobre = jl.Sobreposicao()
+    editor.area._rpu(sobre, r, False)
+    assert all(len(l) == 2 and l[1] == jl.AZUL for l in sobre.linhas)
+    sel = jl.Sobreposicao()
+    editor.area._rpu(sel, r, True)
+    brilho = [l for l in sel.linhas if len(l) == 3]
+    contorno = pl.contorno(r)
+    assert brilho == [(list(contorno) + [contorno[0]], jl.BRILHO, jl.LARGURA_BRILHO_PX)]
+    assert sel.linhas[0] == brilho[0]                    # por baixo: desenhado antes do contorno azul
+    assert [l for l in sel.linhas if len(l) == 2] == sobre.linhas

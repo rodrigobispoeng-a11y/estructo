@@ -33,6 +33,9 @@ class MomentosLaje:
     faixas: dict = field(default_factory=dict)        # "x"/"y" (positivos) e lado (negativos) → [fx.Faixa]
     agrupamentos: dict = field(default_factory=dict)  # direção → fx.Agrupamento dos positivos
     alcance_negativo: dict = field(default_factory=dict)  # lado → m do eixo até a última estação com m < 0
+    # L.7c6 (D-1142): direção → (pico de antes, [(furo, lado, fx.Faixa)]) quando o pico junto do furo sai da camada
+    # (`lajes.furos.tirar_pico_do_furo`) e vai para o reforço
+    pico_do_furo: dict = field(default_factory=dict)
 
 
 def _direcao(b) -> str | None:

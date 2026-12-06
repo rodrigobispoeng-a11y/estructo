@@ -55,9 +55,11 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "VistaFolha": "vistas_folha",       # P.7a: vistas dos documentos nas folhas
           "GrupoTitulosPlanta": "grupos_titulos",   # G.18: títulos replicados em todas as plantas
           "CotagemPlanta": "cotagens",              # G.17c: registro da cotagem automática por planta
+          "PerfilCatalogado": "perfis_cabos",       # LP.3c2: catálogo de perfis de cabo das lajes protendidas
           "RegiaoProtensaoUniforme": "rpus",        # LP.1a: RPU das lajes protendidas (só no editor do pavimento)
           "RegiaoTransferenciaEsforcos": "rtes"}    # LP.1a: RTE das lajes protendidas              # G.17c: registro da cotagem automática por planta
-DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta")   # tipos guardados no edifício, não no pavimento
+DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
+               "PerfilCatalogado")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):

@@ -20,7 +20,8 @@ from estructo import unidades as un
 from estructo.lajes import calculadora as cl
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
-    campo_numero, secao_formulario)
+    campo_numero, cartao, secao_formulario)
+from estructo_ui.janelas.croqui_calculadora import CroquiLaje
 
 _numero = campo_numero
 TIPOS_DE_LADO = (("Borda simples", "simples"), ("Laje vizinha igual", "vizinha"), ("Engaste perfeito", "engaste"))
@@ -93,6 +94,9 @@ class CalculadoraLaje(QWidget):
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
+        # AB.3 (06/12/2026): planta esquemática da laje no alto, viva com os campos (antes do Calcular)
+        self.croqui = CroquiLaje()
+        col.addWidget(cartao(self.croqui, "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)
@@ -162,10 +166,17 @@ class CalculadoraLaje(QWidget):
             w.valueChanged.connect(self._entrada_mudou)
         for cb in self.lados.values():
             cb.currentIndexChanged.connect(self._entrada_mudou)
+        self.nome.textChanged.connect(self._atualizar_croqui)
+        self._atualizar_croqui()
         self.calcular()
         aplicar_estilo(self)
 
+    def _atualizar_croqui(self, *_args) -> None:
+        self.croqui.definir(self.nome.text().strip() or "L1", self.vao_x.value(), self.vao_y.value(), self.h.value(),
+                            self.b_viga.value(), {lado: cb.currentData() for lado, cb in self.lados.items()})
+
     def _entrada_mudou(self, *_args) -> None:
+        self._atualizar_croqui()
         if self.estado.estado == ATUALIZADO:
             self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
 

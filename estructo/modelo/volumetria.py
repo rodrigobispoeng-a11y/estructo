@@ -29,7 +29,6 @@ Comandos de domínio com nome estável e parâmetros serializáveis (PLANEJAMENT
 from __future__ import annotations
 
 import math
-import uuid
 from dataclasses import dataclass, field, fields
 from typing import Any
 
@@ -37,7 +36,8 @@ from estructo.geometria import poligonos as pg
 
 
 def _novo_id() -> str:
-    return str(uuid.uuid4())
+    from estructo.modelo.ids import novo_id
+    return novo_id()
 
 
 TIPOS_VOLUMETRIA = ("Caixa", "Cilindro", "Cone", "Extrusão", "Revolução", "Varredura")

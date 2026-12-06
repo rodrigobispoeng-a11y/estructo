@@ -111,7 +111,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     if not nivel:                                   # D-461: a carga pontual é do nível da planta
         concentradas += _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)
         concentradas += _coberturas_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)   # D-464
-        concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-467
+        concentradas += _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag,
+                                            som.area_entre_faces(projeto, edificio))                # D-467
         concentradas += _regioes_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)      # D-468
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
@@ -425,7 +426,8 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)
     momentos = list(momentos) + _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag)    # D-461
     momentos += _coberturas_no_portico(edificio, snap, geo, vigas, lances, diag)                 # D-464
-    momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag)                    # D-467
+    momentos += _trechos_no_portico(edificio, snap, geo, vigas, lances, diag,
+                                    som.area_entre_faces(projeto, edificio))                     # D-467
     momentos += _reservatorios_no_portico(edificio, snap, geo, vigas, lances, diag)              # D-470
     momentos += _piscinas_no_portico(projeto, edificio, snap, geo, vigas, lances, diag)          # D-834
     impactos = cargas_de_impacto(edificio, snap)                                                 # D-465/D-471
@@ -528,7 +530,7 @@ def _projecao(geo, barra_id, ponto):
 def _pontas(geo, barras):
     """{(x, y) arredondado: (barra, posição, ponto 3D)} das pontas dos trechos deformáveis (a primeira barra que chega)."""
     saida = {}
-    for b in sorted(barras, key=lambda x: x.id):
+    for b in sorted(barras, key=lambda x: geo.ordem(x.id)):          # VI.10b5: a primeira pela geometria
         a, c, comp = geo.trecho(b.id)
         for pos, p in ((0.0, a), (comp, c)):
             saida.setdefault((round(p[0], 6), round(p[1], 6)), (b.id, pos, p))
@@ -601,20 +603,20 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
             poli = pilares[dono]
             dentro = [v for k, v in pontas.items() if pg.ponto_no_poligono(k, poli) != pg.FORA]
             if dentro:
-                b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), v[0]))
+                b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), geo.ordem(v[0])))
                 alvos = [(b, pos, p3, 1.0)]
         elif tipo == "Viga":
             perto = [(d, bid, t, p3) for bid in vigas_da_grelha
                      for t, p3, d in (_projecao(geo, bid, q),) if d <= vigas_da_grelha[bid] + pg.TOL]
             if perto:
-                _d, bid, t, p3 = min(perto, key=lambda x: (x[0], x[1]))
+                _d, bid, t, p3 = min(perto, key=lambda x: (x[0], geo.ordem(x[1])))
                 alvos = [(bid, t, p3, 1.0)]
         if alvos is None:
             tri = _triangulo(list(pontas), q)
             if tri is not None:
                 alvos = [(*pontas[k], w) for k, w in tri if w > 0.0]
             else:
-                b, pos, p3 = min(pontas.values(), key=lambda v: (math.dist(v[2][:2], q), v[0]))
+                b, pos, p3 = min(pontas.values(), key=lambda v: (math.dist(v[2][:2], q), geo.ordem(v[0])))
                 alvos = [(b, pos, p3, 1.0)]
                 diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-FORA", f"{c.nome}: o ponto fica fora da malha da "
                                            "grelha; a carga vai à ponta de barra mais próxima com o momento do "
@@ -660,12 +662,12 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
                 barras = vigas.get((dono, inst.indice), [])
                 if barras:
                     t, p3, _d, bid = min((_projecao(geo, b.id, q) + (b.id,) for b in barras),
-                                         key=lambda x: (x[2], x[3]))
+                                         key=lambda x: (x[2], geo.ordem(x[3])))
                     alvo = (bid, t, p3)
             elif tipo == "Pilar":
                 candidatas = [(b, zm) for b, zm in lances.get(dono, []) if zm < inst.cota]
                 if candidatas:
-                    b, _zm = max(candidatas, key=lambda x: (x[1], x[0].id))
+                    b, _zm = min(candidatas, key=lambda x: (-x[1], geo.ordem(x[0].id)))
                     a, cc, comp = geo.trecho(b.id)
                     pos, p3 = (comp, cc) if cc[2] >= a[2] else (0.0, a)
                     alvo = (b.id, pos, p3)
@@ -838,8 +840,8 @@ def _pontos_do_trecho(pontos, s0: float, s1: float):
     return saida
 
 
-def _parcelas_dos_trechos(pav, ocorrencia) -> list:
-    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual
+def _parcelas_dos_trechos(pav, ocorrencia, entre_faces: bool = True) -> list:
+    from estructo.modelo.elementos import NATUREZAS_CARGA, CargaPontual, carga_linear_da_viga
     saida = []
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         r = pt.ler(viga, pav.id, ocorrencia)
@@ -847,8 +849,11 @@ def _parcelas_dos_trechos(pav, ocorrencia) -> list:
             t = getattr(c, "trecho", None)
             if t is None or c.natureza not in NATUREZAS_CARGA or not c.valor:
                 continue
-            g = float(c.valor) if c.natureza == NATUREZAS_CARGA[0] else 0.0
-            q = float(c.valor) if c.natureza == NATUREZAS_CARGA[1] else 0.0
+            if not entre_faces and (c.origem or {}).get("faixa_da_laje"):
+                continue                  # D-1017: com a laje até o eixo, ela já carrega a área da faixa
+            linear = carga_linear_da_viga(c, r)        # D-1017: carga por área vezes a largura da viga
+            g = linear if c.natureza == NATUREZAS_CARGA[0] else 0.0
+            q = linear if c.natureza == NATUREZAS_CARGA[1] else 0.0
             for p, ds in _pontos_do_trecho(r.pontos, float(t[0]), float(t[1])):
                 saida.append(CargaPontual(r.nome, viga.id, [p], [0.0, 0.0, g * ds, 0.0, 0.0],
                                           [0.0, 0.0, q * ds, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
@@ -856,8 +861,8 @@ def _parcelas_dos_trechos(pav, ocorrencia) -> list:
     return saida
 
 
-def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag) -> list:
-    parcelas = _parcelas_dos_trechos(pav, ocorrencia)
+def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag, entre_faces: bool = True) -> list:
+    parcelas = _parcelas_dos_trechos(pav, ocorrencia, entre_faces)
     if not parcelas:
         return []
     avisos: list = []
@@ -866,10 +871,10 @@ def _trechos_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, di
     return _juntar_cobertura(cargas, "carga_trecho", "CT")
 
 
-def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag) -> list:
+def _trechos_no_portico(edificio, snap, geo, vigas, lances, diag, entre_faces: bool = True) -> list:
     avisos: list = []
     cargas = _pontuais_no_portico(edificio, snap, geo, vigas, lances, avisos,
-                                  lambda pav, k: _parcelas_dos_trechos(pav, k))
+                                  lambda pav, k: _parcelas_dos_trechos(pav, k, entre_faces))
     return _juntar_cobertura(cargas, "carga_trecho", "CT") if cargas else []
 
 
@@ -1082,7 +1087,7 @@ def cargas_de_impacto(edificio, snap: ct.AnalysisSnapshot) -> list:
         for c in sorted(getattr(pav, "impactos_pilar", ()) or (), key=lambda x: x.id):
             z = inst.cota + imp.ALTURA_APLICACAO
             alvo = None
-            for b in sorted(barras.get(c.pilar_id, []), key=lambda x: x.id):
+            for b in sorted(barras.get(c.pilar_id, []), key=lambda x: geo.ordem(x.id)):
                 a, d, comp = geo.trecho(b.id)
                 z0, z1 = sorted((a[2], d[2]))
                 if z0 - pg.TOL < z < z1 + pg.TOL and comp > 0.0:
@@ -1349,6 +1354,13 @@ class _Geometria:
         self.nos = {n.id: (n.x, n.y, n.z) for n in snap.nos}
         self.offsets = {o.id: o.vetor for o in snap.offsets}
         self.barras = {b.id: b for b in snap.barras}
+
+    def ordem(self, barra_id: str) -> tuple:
+        """VI.10b5 (achado C9, D-1226): chave de desempate entre barras pela geometria (pontas do trecho, em ordem), não
+        pelo id, que leva o UUID do elemento e muda a cada importação; o id só separa barras sobrepostas."""
+        a, c, _comp = self.trecho(barra_id)
+        pontas = tuple(sorted((tuple(round(v, 6) for v in a), tuple(round(v, 6) for v in c))))
+        return (pontas, self.barras[barra_id].tipo, barra_id)
 
     def trecho(self, barra_id: str):
         """Pontas do trecho deformável (nó + offset) e o comprimento dele."""

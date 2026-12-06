@@ -1631,6 +1631,8 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     diagonais; D-1141)
   - [x] L.7c5 Armadura de canto nos cantos externos das lajes apoiadas (CT-25a): malha de cima as,x/2 até lx/5 das
     faces, completando o negativo de borda (Pinheiro 11.10; D-1140)
+  - [x] L.7c6 Furo na maciça: bitola da camada fora do pico junto do furo, com o excesso no reforço (D-1142); chamadas
+    encostadas nos cantos do CT-25d (passada final contra texto sobre texto)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)
@@ -2466,9 +2468,13 @@ implementado no Estructo.
   D-1152)
 - [x] LP.3a Modo Elevação: esforços da RPU, pontos notáveis, perfil parabólico (cabo do `vpro.py`), força, Mcab e
   número de cabos (20.3.2.1 e 20.3.2.3), «Detalhar outra RPU» [tela] (`lajes/elevacao_rpu.py`, D-1153)
-- [ ] LP.3b Modos Tensões, Armaduras (passiva), Fissuração e Perdas da elevação [tela]
-- [ ] LP.3c Edição do perfil (excentricidade num ponto e em faixa, parábola, transição, espelhar, pontos notáveis,
-  catálogo de perfis) e Detalhar todas [tela]
+- [x] LP.3b Modos Tensões, Armaduras (passiva), Fissuração e Perdas da elevação [tela] (#994, #1003; D-1154..D-1156)
+- [x] LP.3c1 Edição do perfil (excentricidade num ponto e em faixa, escalar, parábola, transição, semi-parábola,
+  espelhar, espaçamento entre pontos, inserir/apagar ponto, copiar perfil, recalcular) gravada na RPU com desfazer, e
+  traçado pelos critérios de Detalhamento do TQS (apoios pela projeção dos pilares, retos de ancoragem, %A/%B/%C,
+  inflexão no momento nulo, curvatura mínima, M(+)) [tela] (`lajes/perfil_cabo.py`, D-1157)
+- [x] LP.3c2 Detalhar todas (3 opções e relatório), catálogo de perfis, editar diagramas (alterar/escalar ponto,
+  redução de negativos) e altura da laje na RPU [tela] (`lajes/detalhar_rpus.py`, `lajes/diagramas_rpu.py`, D-1158)
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
@@ -2502,11 +2508,13 @@ e do fluxo de emissão (G11A). Sem análise nem dimensionamento: as armaduras ch
 remonta as fôrmas, detalha as fôrmas e emite. Fontes só LDF e DXF (CLAUDE.md). Edifícios reais, LDFs e DXFs ficam em
 `privado/` ou no `estructo-baselines`; no repositório só DXF e LDF sintéticos no mesmo formato. Cada leitor ganha teste
 com arquivo sintético montado à mão a partir do formato documentado em `docs/desenho/PADRAO-DESENHO-ARMACAO.md`.
-- [ ] T.0 [validação] O Eng. Rodrigo escolhe 2 a 3 edifícios reais (um pequeno; um com nervurada, pilar de seção
+- [x] T.0 [validação] O Eng. Rodrigo escolhe 2 a 3 edifícios reais (um pequeno; um com nervurada, pilar de seção
   variável ou viga inclinada; um com sapatas e blocos), informa a versão do TQS e o `LAYERST.DAT` de cada um e exporta
   para `privado/IMPORT-TQS/<edifício>/`: LDF das plantas, DXFs das plantas de fôrmas e DXF de armadura de cada elemento
   (com a tabela de ferros e o resumo de aço). Aprova antes as tolerâncias do aceite (geometria da fôrma, comprimento e
-  peso por bitola)
+  peso por bitola) (05/12/2026: escolhidos E26010-RES-RANGEL-MOD-2_0 (blocos), E26011-YARA E MOACIR_R01 (blocos) e
+  E26026-RES-RONALDO_0 (sapatas), lidos direto do `C:\TQS` do Eng. Rodrigo, sem cópia; tolerâncias da resolução da
+  listagem aprovadas, D-797 DECIDIDA)
 - [ ] T.1 Fôrmas pelo LDF (caminho principal): generalizar `estructo/tqs/importar_ldf.py` (K.7a, K.7b, feito para o
   Mod-Padrão) a qualquer edifício, com assistente de cotas e pés-direitos e relatório do que ficou fora
   - [x] T.1a (22/11/2026) Comando BIM › TQS › «Importar do TQS»: escolhe a pasta, cotas/alturas/repetições pela listagem
@@ -2658,6 +2666,42 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
   pavimento
+  - [x] T.10a (05/12/2026) Números do aceite (`tqs.aceite`) e ferramenta `tools/aceite_g11t.py` (importar, conferir a
+    fôrma, Detalhar, contar, montar as folhas de um pavimento e emitir em DXF e PDF, medindo o tempo); relatório por
+    edifício em `privado/aceite-g11t/`. Achado corrigido: um pilar que não se desenha derrubava o Detalhar inteiro
+  - [x] T.10b Vigas importadas detalhadas mesmo quando a grelha do pavimento não resolve (Rangel 44, Yara 58, Ronaldo
+    23 vigas lidas e sem detalhe)
+  - [x] T.10c Pilares do TQS: estribo do primeiro lance e arranjo das barras («sem posição estribo no lance», «o
+    arranjo não dá as barras»; 61 + 15 lances nos quatro edifícios)
+  - [x] T.10c2 Pilar com barra que atravessa dois lances do TQS (Ronaldo P21/P22: o N6 do lance 3 sobe pelo 4, que fica
+    sem posição longitudinal). Feito: o lance de cima sem barra desenhada fica com a que vem de baixo quando ela cobre
+    mais da metade dele (cotas do Estructo), as mesmas barras contadas uma vez
+  - [x] T.10d Lajes: ARP/ARN sem o sufixo H/V (nenhuma planta lida nos quatro edifícios)
+  - [x] T.10h Topo do pilar importado acompanha o desnível das vigas e lajes que chegam nele (Eng. Rodrigo, 05/12/2026,
+    Ronaldo): o topo mais alto entre elas, com nível auxiliar, DFS e rebaixo (`Pilar.desnivel_topo`)
+  - [x] T.10i Trecho excedente das vigas nos encontros (Ronaldo): o canto em L do 3D tratava como L a viga que chega
+    no nó do meio de outra (T) e esticava duas vezes (toco de b/2 a b além da face, 80 no Ronaldo → 0)
+  - [x] T.10k Cargas de viga faixa (Eng. Rodrigo, 05/12/2026): carga por área na viga (kN/m² × b, D-1017), «FAI» do
+    LDF marca a viga faixa; V901 do Ronaldo conferida contra a grelha do TQS (FOR0004M.GRE)
+  - [x] T.10j Sapatas S17 e S26 do Ronaldo giradas 180° em relação ao TQS (a conferência da fôrma já aponta 8 de 12
+    arestas fora). Feito: a excentricidade do TQS é a do pilar em relação à sapata (D-790)
+  - [x] T.10e Posições que faltam (06/12/2026): estribo fechado com o lado de cima sobreposto (0x114 do IPOFER,
+    D-1018), furo em viga com o reforço do «Det. Fk» (T.10e2, V122 da Yara, V123 e V108 do Rangel), bloco de 1 estaca
+    (T.10e3), elementos iguais da prancha («B4=B13 (X6)») com o desenho do primeiro (T.10e4, D-1019), «--VAR-» na
+    tabela, entidade do DWG com o prefixo do bit 0x80. Medido: Rangel 104/106, Yara 168/169, Ronaldo 122/124 elementos
+    sem divergência. Sobra: cinta em anel dos B11/B18 do Rangel (C = perímetro + 40ø da D-528 dá 542, o TQS 537: cartão
+    ao Eng. Rodrigo); ø5 das pranchas de vigas ~1 kg abaixo (consequência da D-1010)
+  - [ ] T.10f Fôrma: feitos (06/12) blocos fora da camada SAPATAS, fôrmas DWG com prefixo (Ronaldo FOR0003/6/7),
+    encontro em T pela altura do trecho (Yara V149 × V119), bloco «0003» = B20/B21/B25/B26 pelo número, lajes com
+    borda «ENG» (ático da Yara), positiva do TQS na laje treliçada, 2ª dobra no negativo de laje; «EXC» do trecho no
+    LDF, degrau de altura no meio da viga (V102, V126, V109), «BURACO» do LDF como furo na laje, cotas no degrau e em
+    face fora de esquadro, tabela de consumo embaixo da planta quando ao lado não cabe (Yara na A0 a 1:50). Yara 57 →
+    14 diferenças. (06/12, PR #996) restos fechados: faixa junto ao pilar até 5 mm (D-1210), espinho, ponta no pilar,
+    tracejado sob face vista, variação de seção (241/PILMOR), PC1nn (D-1211), sapatas e laje; fôrma 2/0/9 (sobram V106
+    aceita, L102 a conferir, VP101/V901 com fôrma do TQS desatualizada). Falta: ok visual, cotas e aceite final
+  - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
+    OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
+    encostadas crescendo para a esquerda e o resumo centrado embaixo
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na
@@ -2893,6 +2937,23 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   Objetivo: reduzir a diferença entre os resultados a cada obra. Cada divergência acima da faixa vira fatia de correção
   na frente dona (critério como o TQS, com dúvida registrada) até cair dentro da tolerância ou ficar explicada e
   aceita; o comparativo guarda a evolução por obra (diferença antes × depois de cada correção)
+  - [x] VI.10a Comparativo consolidado por obra (05/12/2026): `estructo/tqs/obra_real.py` junta equilíbrio (T.12e),
+    vigas de todas as plantas (T.12a), pilares (T.12c), blocos (T.12d) e aço por elemento (T.5N2c, item 17) num
+    relatório por obra com resumo por grupo, divergências classificadas (suspeita pelo grupo, a confirmar) e evolução
+    entre rodadas; `tools/validar_obra.py` roda importação → global → comparativo sem tela. Obras sem vento (as três
+    primeiras, edificações baixas): γz e vento «não se aplica», ficam para uma obra alta indicada pelo Eng. Rodrigo
+  - [x] VI.10b Primeira rodada das três obras e fila de correções por divergência (frente dona de cada uma)
+    (06/12/2026): as três obras rodam inteiras (D-1220..D-1225 no pórtico, na grelha e na transferência); cargas
+    totais a ≤ 1,2 % do TQS nas OBRA-2/3; a OBRA-1 carrega as treliçadas importadas sem blocos (fila da T.10).
+    Comparador: reação no apoio extremo e com a barra do pórtico começando dentro do pilar
+  - [x] VI.10b5 Processamento determinístico (achado C9, 06/12/2026): resultado igual bit a bit com qualquer
+    PYTHONHASHSEED e independente dos UUIDs (desempates pela geometria e pelo nome, D-1226); importação do TQS com ids
+    reproduzíveis no `validar_obra.py`
+  - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
+  - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
+    viga-pilar, ligar ao A2 do CT-D4)
+  - [ ] VI.10b4 Normal dos pilares por lance depois das reações corrigidas (C5)
+  - [ ] VI.10c Comparação de sapatas com o TQS (SAPATAS.REP) e γz numa obra alta com vento
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 
@@ -3093,13 +3154,23 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
     máx(40φ; ℓb,nec) (critérios `pilares_arranque_bloco_alto` e `_altura`, D-1162); prumada, prancha-modelo e 3D
   - [ ] FR.2c3 pilar que morre em bloco de transição, barras 10 cm abaixo do topo (FR-PIL-10: o modelo não tem esse
     bloco; espera o elemento)
-- [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
+- [x] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
   - [x] FR.3a cálculo: m_d e As por metro de borda (`vigas.acao_local`), soma a um ramo do estribo sem a mínima de
     cortante, bitola sobe com s < 10 cm, estribo fechado, memorial e 14 critérios `vigas_acao_local_*` (D-1163)
   - [x] FR.3b1 tela da viga: grupo «Ações na borda» no painel Propriedades (ação e inversão); rótulo que quebra com
     largura mínima no inspector (sumia ao lado de campo largo)
-  - [ ] FR.3b2 laje: ação na borda da laje e negativo de borda (reto ≥ 140 cm ou ℓx/4, gaiolas) na prancha
-- [ ] FR.4 Desníveis de laje (9504, D-1065)
+  - [x] FR.3b2 laje: a viga da borda com a ação leva o negativo de borda ao maior entre o momento da grelha e o da
+    ação, reto ≥ 1,40 m (balancim, gancho) ou além da face ≥ ℓx/4 (impacto); faixa do negativo longo a 0,3 do trecho
+    na planta (D-1163 decidida). Gaiolas de estribos da borda: calibração
+- [x] FR.4 Desníveis de laje (9504, D-1065)
+  - [x] FR.4a grelha: engastamento pelo desnível entre as lajes da viga (padrão contínuo como o TQS; opção França:
+    ≤ 20 cm articulado, acima δ = 0,70 por mola de Monforton e Wu), critérios `grelha_desnivel_*` (D-1164)
+  - [x] FR.4b conferência: taxa da armadura no trecho rebaixado (≤ 1,0 % OK; até 1,2 % consultar; acima rever) (#1013)
+  - [x] FR.4c detalhe: negativo de cada lado ≥ ℓx/4 ancorado na viga e estribo da viga de desnível somando As
+    - [x] FR.4c1 laje: sobre a viga de desnível o negativo de continuidade vira duas barras, cada uma ≥ ℓx/4 na sua
+      laje e ancorada na viga (dobra ≥ 15 cm e ≥ ℓb,nec − trecho horizontal na viga); critérios
+      `lajes_desnivel_negativo_*` (D-1166)
+    - [x] FR.4c2 viga: estribo da viga de desnível somando o As da laje a um ramo (As(bw) + Asw,ramo + AsT) (#1016)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)

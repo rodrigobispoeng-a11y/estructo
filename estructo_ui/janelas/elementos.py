@@ -267,6 +267,19 @@ class AtributosPilar(_NaOcorrencia):
         lance = self._lance()
         return {"b", "h"} if lance is not None and lance.poligono else set()
 
+    @staticmethod
+    def ocultos_para(valores: dict[str, Any]) -> set[str]:
+        """AB.6 (06/12/2026): campos que não se aplicam à forma escolhida NA TELA (antes do Aplicar): as abas além das
+        da forma (L e T têm 2, U tem 3, as outras nenhuma) e o canto do L fora do Em L. Só some da tela; nada se apaga."""
+        forma = valores.get("forma")
+        if not isinstance(forma, str):            # vários valores: mostra tudo
+            return set()
+        n = el.FORMAS_COM_ABAS.get(forma, 0)
+        ocultos = {f"aba{k}_{m}" for k in range(n + 1, 4) for m in ("c", "e")}
+        if forma != "Em L":
+            ocultos.add("canto_abas")
+        return ocultos
+
     def _elemento(self):
         return self.pilar
 
@@ -661,6 +674,20 @@ class AtributosEscada(_ComNiveis):
         if tipo != "Balanço":
             saida.update(dict.fromkeys(CAMPOS_SO_BALANCO, DICA_SO_BALANCO))
         return saida
+
+    @staticmethod
+    def ocultos_para(valores: dict[str, Any]) -> set[str]:
+        """AB.6: a viga da escada só aparece na espinha de peixe e no balanço, e o lado e a posição dos degraus só no
+        balanço, conforme o Modelo escolhido na tela."""
+        tipo = valores.get("tipo")
+        if not isinstance(tipo, str):
+            return set()
+        ocultos: set[str] = set()
+        if tipo not in ("Espinha de peixe", "Balanço"):
+            ocultos.update(CAMPOS_VIGA_ESCADA, ("altura_viga_usada",))
+        if tipo != "Balanço":
+            ocultos.update(CAMPOS_SO_BALANCO)
+        return ocultos
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.escadas] if self.pavimento else [self.obj.nome]

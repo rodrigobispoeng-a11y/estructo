@@ -894,6 +894,31 @@ def escala_da_planta(largura_mm: float, altura_mm: float, papel, escala: float, 
                         + ("" if c.permitir_reducao_escala else " ou permita reduzir a escala nos critérios"))
 
 
+CAMADAS_TABELA = ("NOTA-CAIXA", "NOTA-TEXTO")       # o «CONSUMO PREVISTO DE MATERIAIS» (quantitativos_planta)
+
+
+def tabela_embaixo(planta, escala: float) -> bool:
+    """T.10f (Yara, 02-COBERTURA: 1015 × 508 mm na 1:50, a A0 não comporta): a tabela de consumo, que a planta traz à
+    direita (`quantitativos_planta.tabela_ao_lado`), vai para baixo do desenho, alinhada pela direita e à mesma
+    distância de papel (`AFASTAMENTO_MM`). Devolve se havia tabela para mover."""
+    from ezdxf import bbox
+    from estructo.desenho.quantitativos_planta import AFASTAMENTO_MM
+    msp = planta.modelspace()
+    tabela = [e for e in msp if e.dxf.layer.upper() in CAMADAS_TABELA]
+    resto = [e for e in msp if e.dxf.layer.upper() not in CAMADAS_TABELA]
+    if not tabela or not resto:
+        return False
+    ct, cr = bbox.extents(tabela, fast=True), bbox.extents(resto, fast=True)
+    if not ct.has_data or not cr.has_data:
+        return False
+    mm = MM_POR_UNIDADE.get(int(planta.header.get("$INSUNITS", 5)), 10.0)
+    afast = AFASTAMENTO_MM * float(escala) / mm                 # mm de papel → unidades da planta
+    dx, dy = cr.extmax.x - ct.extmax.x, (cr.extmin.y - afast) - ct.extmax.y
+    for e in tabela:
+        e.translate(dx, dy, 0.0)
+    return True
+
+
 def dxf_da_folha_planta(projeto, edificio, folha, planta, escala: float, criterios=None):
     """A folha com a planta de fôrmas (o DXF da P.7l1, `planta`) num bloco inserido na escala 1:N, centrado na faixa
     livre em que coube. Devolve (documento, N)."""
@@ -905,7 +930,16 @@ def dxf_da_folha_planta(projeto, edificio, folha, planta, escala: float, criteri
     if not caixa.has_data:
         raise ValueError("a planta do pavimento está vazia")
     largura, altura = caixa.size.x * mm, caixa.size.y * mm
-    n, faixa = escala_da_planta(largura, altura, p, escala, criterios)
+    import dataclasses
+    from estructo.modelo.pranchas import CriteriosPranchas
+    sem_reducao = dataclasses.replace(criterios or CriteriosPranchas(), permitir_reducao_escala=False)
+    try:                                        # na escala da vista com a tabela ao lado; senão, com ela embaixo
+        n, faixa = escala_da_planta(largura, altura, p, escala, sem_reducao)
+    except PlantaNaoCabe:
+        if tabela_embaixo(planta, escala):
+            caixa = bbox.extents(planta.modelspace(), fast=True)
+            largura, altura = caixa.size.x * mm, caixa.size.y * mm
+        n, faixa = escala_da_planta(largura, altura, p, escala, criterios)
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, escala=f"1:{n}")
     bloco = dxf.blocks.new(BLOCO_PLANTA)
     imp = Importer(planta, dxf)

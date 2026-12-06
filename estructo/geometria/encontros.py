@@ -27,6 +27,7 @@ from estructo.geometria.solidos import Prisma, _anti_horario
 
 ESCALA = 1_000_000                     # m → µm (o Clipper trabalha com inteiros)
 TOL_Z = 1e-6                           # m: cotas iguais
+TOL_PONTA = 1e-4                       # m: pontas de dois trechos da mesma viga no mesmo nó (T.10)
 AREA_MINIMA = 1e-8                     # m²: pedaços menores que isso (resto numérico) somem
 PRIORIDADE = {"Pilar": 0, "Viga": 1, "Laje": 2}
 
@@ -102,7 +103,17 @@ def ganha(q: Prisma, p: Prisma) -> bool:
     if p.tipo != "Viga":
         return False                    # pilar com pilar, laje com laje: não se recortam
     mesma_faixa = abs(q.z0 - p.z0) <= TOL_Z and abs(q.z1 - p.z1) <= TOL_Z
-    return q.id < p.id if mesma_faixa else True
+    return _ordem(q) < _ordem(p) if mesma_faixa else True
+
+
+def _ordem(p: Prisma) -> tuple:
+    """VI.10b5 (achado C9, D-1226): desempate de duas vigas da mesma faixa de cotas que se cruzam (quem fica com o
+    canto ou o cruzamento). Era a ordem dos IDs (D-57/K.4b: «a de ID menor fica com o canto»), e o ID leva o UUID do
+    elemento: a mesma obra importada de novo trocava o dono do volume do cruzamento (peso próprio de cada viga e a
+    carga na grelha). Agora o nome da viga vem antes (igual à ordem antiga quando o ID é o nome) e, com nomes iguais,
+    a geometria do prisma; o ID só separa prismas idênticos."""
+    return (p.nome, tuple(sorted((round(x, 6), round(y, 6)) for x, y in p.contorno)), round(p.z0, 6), round(p.z1, 6),
+            p.id)
 
 
 def _pedacos(arvore) -> list[tuple[tuple, tuple]]:
@@ -197,12 +208,30 @@ def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
             for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
                 grade.setdefault((i, j), []).append(k)
     pares = {(a, b) for lista in grade.values() for a in lista for b in lista if a < b}
+    # T.10 (Eng. Rodrigo, 05/12/2026: «o trecho excedente ocorre em diversas vigas»): a ponta de um trecho que continua
+    # em linha reta no trecho seguinte da mesma viga (nó intermediário da polilinha, como o V17 do TQS no nó em que
+    # a V2 se apoia) não é ponta livre: ali o encontro é um T, e o canto em L esticava a viga que chega além da face
+    # de fora (toco de b/2 por trecho, b inteiro com os dois trechos)
+    pontas = {p.id: _pontas(p) for p in grupo}
+    por_elemento: dict[str, list[Prisma]] = {}
+    for p in grupo:
+        por_elemento.setdefault(p.elemento_id, []).append(p)
+    continua: set[tuple[str, int]] = set()
+    for irmaos in por_elemento.values():
+        for p in irmaos:
+            for k, (m, u) in enumerate(pontas[p.id]):
+                if any(o is not p and math.dist(m, m2) < TOL_PONTA and abs(u[0] * u2[1] - u[1] * u2[0]) < 0.1
+                       and u[0] * u2[0] + u[1] * u2[1] < 0 for o in irmaos for m2, u2 in pontas[o.id]):
+                    continua.add((p.id, k))
+    esticar: dict[str, dict[tuple, tuple]] = {}
     for a, b in sorted(pares):
         p, q = grupo[a], grupo[b]
         if not _caixas_tocam(caixas[p.id], caixas[q.id]) or not (p.z0 < q.z1 - TOL_Z and q.z0 < p.z1 - TOL_Z):
             continue
-        pp = [(m, u) for m, u in _pontas(p) if pg.ponto_no_poligono(m, q.contorno) != pg.FORA]
-        pq = [(m, u) for m, u in _pontas(q) if pg.ponto_no_poligono(m, p.contorno) != pg.FORA]
+        pp = [(m, u) for k, (m, u) in enumerate(pontas[p.id])
+              if (p.id, k) not in continua and pg.ponto_no_poligono(m, q.contorno) != pg.FORA]
+        pq = [(m, u) for k, (m, u) in enumerate(pontas[q.id])
+              if (q.id, k) not in continua and pg.ponto_no_poligono(m, p.contorno) != pg.FORA]
         if not pp or not pq:
             continue                              # T ou cruzamento: o recorte resolve
         (mp, up), (mq, uq) = pp[0], pq[0]
@@ -218,10 +247,19 @@ def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
                 continue
             alcance = max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro.contorno)
             if alcance > 0:
-                atual = trocar.get(x.id, x)
-                trocar[x.id] = _esticar(atual, m, u, alcance)
+                # a mesma ponta em dois cantos avança até a face mais longe, uma vez só (não soma)
+                chave = (round(m[0], 6), round(m[1], 6))
+                anterior = esticar.setdefault(x.id, {}).get(chave)
+                if anterior is None or alcance > anterior[2]:
+                    esticar[x.id][chave] = (m, u, alcance)
         if mesmo:
             cortar.setdefault(segundo.id, []).append(primeiro)
+    por_id = {p.id: p for p in grupo}
+    for pid, cantos in esticar.items():
+        atual = por_id[pid]
+        for m, u, alcance in cantos.values():
+            atual = _esticar(atual, m, u, alcance)
+        trocar[pid] = atual
     return tuple(trocar.items()), tuple((k, tuple(v)) for k, v in cortar.items())
 
 
@@ -444,8 +482,8 @@ def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
 
 def ganha_em_parte(q: Prisma, p: Prisma) -> bool:
     """Vigas que se cruzam com faixas de cota que só se sobrepõem em parte (decisão do Eng. Rodrigo de 27/11/2026):
-    a mais alta fica inteira; com a mesma altura, a primeira na ordem dos IDs. A outra é cortada na face dela só no
-    trecho de cota em comum (`_sob_e_sobre`)."""
+    a mais alta fica inteira; com a mesma altura, a primeira na ordem estável (`_ordem`: nome e geometria, não o
+    UUID; VI.10b5, D-1226). A outra é cortada na face dela só no trecho de cota em comum (`_sob_e_sobre`)."""
     if q.tipo != "Viga" or p.tipo != "Viga" or q.elemento_id == p.elemento_id:
         return False
     if not (q.z0 < p.z1 - TOL_Z and p.z0 < q.z1 - TOL_Z):
@@ -453,7 +491,7 @@ def ganha_em_parte(q: Prisma, p: Prisma) -> bool:
     if (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z) or (p.z0 <= q.z0 + TOL_Z and p.z1 >= q.z1 - TOL_Z):
         return False                          # uma contém a outra: é o caso de `ganha`
     hq, hp = q.z1 - q.z0, p.z1 - p.z0
-    return hq > hp + TOL_Z or (abs(hq - hp) <= TOL_Z and q.id < p.id)
+    return hq > hp + TOL_Z or (abs(hq - hp) <= TOL_Z and _ordem(q) < _ordem(p))
 
 
 def _sob_e_sobre(p: Prisma, inteiros: list[Prisma], parciais: list[Prisma], ja: int) -> list[Prisma]:

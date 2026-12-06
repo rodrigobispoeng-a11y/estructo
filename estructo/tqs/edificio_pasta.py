@@ -226,11 +226,44 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     return ed
 
 
+def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
+    """VI.10 (06/12/2026): o cobrimento de cada viga do TQS («Cob/S=2.0 0.0 CM» do `VIGAS/RELGER.LST` da planta) vai
+    para `Viga.cobrimento` (m). Sem ele, a viga ficava com o cobrimento do Estructo pela CAA, e nas de 14 cm a torção
+    caía em bw − 2·c1 < A/u (NBR 6118:2023 17.5.1.4.1) e o d de flexão e cisalhamento mudava. O RELGER nomeia a viga
+    pelo título do LDF («VP201» = V901); sem RELGER, nada muda."""
+    from estructo.tqs.resultados_vigas import ler_relger
+    avisos = []
+    for p, pt in zip(ed.plantas, plantas):
+        arq = p.ldf.parent / "VIGAS" / "RELGER.LST"
+        pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
+        if pav is None or not arq.is_file():
+            continue
+        try:
+            relger = ler_relger(arq.read_bytes())
+        except (OSError, ValueError) as erro:
+            avisos.append(f"{p.nome}: RELGER.LST não lido ({erro}); cobrimento das vigas pelo critério do Estructo")
+            continue
+        nome_do_titulo = {v.titulo: v.nome for v in pt.planta.vigas if v.titulo}
+        por_nome = {v.nome: v for v in pav.vigas}
+        for nome_tqs, vr in relger.vigas.items():
+            viga = por_nome.get(nome_do_titulo.get(nome_tqs, nome_tqs))
+            if viga is not None and vr.cobrimento is not None and vr.cobrimento > 0:
+                viga.cobrimento = round(vr.cobrimento / 100.0, 6)
+    return avisos
+
+
 def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None,
-             volta: dict | None = None):
+             volta: dict | None = None, semente_ids: str | None = None):
     """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
     de avisos (os da pasta e os da montagem pelo LDF). PB.3: os critérios lidos pela API do TQS (`volta`, ou o
-    `volta.json` que o `ler_do_tqs.py` gravou para esta pasta, `estructo.tqs.volta`) completam o que o LDF não traz."""
+    `volta.json` que o `ler_do_tqs.py` gravou para esta pasta, `estructo.tqs.volta`) completam o que o LDF não traz.
+    `semente_ids` (VI.10b5, achado C9): os ids dos objetos saem da sequência reproduzível dessa semente
+    (`modelo.ids.ids_reproduziveis`), e a mesma pasta importada de novo dá o mesmo edifício, id por id; sem ela, ids
+    aleatórios, como na importação pela tela."""
+    if semente_ids is not None:
+        from estructo.modelo.ids import ids_reproduziveis
+        with ids_reproduziveis(semente_ids):
+            return importar(ed, fck, nome, fator_tf_kn, volta)
     from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
     from estructo.tqs.ldf import ler_ldf
     from estructo.unidades import KN_POR_TF
@@ -256,6 +289,14 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
+    avisos += cobrimentos_das_vigas(ed, edificio, plantas)
+    # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
+    # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
+    numeros = {}
+    for pt in plantas:
+        for q in pt.planta.pilares:
+            if q.fundacao and re.fullmatch(r"P8\d{3}", q.nome or ""):
+                numeros.setdefault(q.titulo or q.nome, int(q.nome[1:]) - 8000)
     from estructo.tqs import volta as vt
     if volta is None:
         datas = [p.ldf.stat().st_mtime for p in ed.plantas if p.ldf is not None and p.ldf.is_file()]
@@ -269,7 +310,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         avisos += armaduras_das_vigas(ed, edificio)
         avisos += armaduras_dos_pilares(ed, edificio)
         avisos += armaduras_das_lajes(ed, edificio)
-        avisos += armaduras_dos_blocos(ed, edificio)
+        avisos += armaduras_dos_blocos(ed, edificio, numeros)
         avisos += armaduras_das_sapatas(ed, edificio)
         from estructo.tqs.reserva_dxf import aplicar_na_importacao
         pastas = {pav.id: p.ldf.parent for p in ed.plantas for pav in edificio.pavimentos if pav.nome == p.nome}
@@ -283,7 +324,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
 def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N2: grava em cada viga importada a armadura do desenho DWG do TQS (`<planta>\\VIGAS`, pelo NOMVIG.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_vigas import ler_viga, mapa_de_vigas
+    from estructo.tqs.armadura_vigas import criar_furos, ler_viga, mapa_de_vigas
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     avisos: list[str] = []
     for p in ed.plantas:
@@ -304,31 +345,45 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
                 lidas += 1
             except (OSError, ErroDWGTQS) as erro:
                 avisos.append(f"{p.nome}: armadura de {v.nome} não lida do {arq.name} ({erro})")
+                continue
+            avisos += criar_furos(edificio, pav, v)
         sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
         avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"
                       + (f"; sem desenho: {', '.join(sem)}" if sem else ""))
     return avisos
 
 
-def armaduras_dos_blocos(ed: EdificioPasta, edificio) -> list[str]:
+def armaduras_dos_blocos(ed: EdificioPasta, edificio, numeros: dict[str, int] | None = None) -> list[str]:
     """T.5N3b: grava em cada bloco importado a armação do desenho DWG do TQS (`<edifício>\\FUNDAC`, pelo NOMBLOF.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_blocos import ler_bloco, mapa_de_blocos
+    from estructo.tqs.armadura_blocos import ler_bloco, mapa_de_blocos, nomes_por_numero
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     pasta = next((d for d in ed.pasta.iterdir() if d.is_dir() and d.name.upper() == "FUNDAC"), None)
     mapa = mapa_de_blocos(pasta) if pasta is not None else {}
     blocos = [b for p in edificio.pavimentos for b in getattr(p, "blocos", [])]
     if not mapa or not blocos:
         return []
+    from estructo.tqs.tabela_ferros import representantes
+    igual = representantes(pasta)
     avisos: list[str] = []
+    por_numero = nomes_por_numero(pasta)
+    for b in blocos:
+        # o título do LDF que não é nome de bloco na FUNDAC («0003»): o nome do bloco do mesmo número (o da prancha)
+        novo = por_numero.get((numeros or {}).get(b.nome, -1))
+        if b.nome not in mapa and novo in mapa:
+            avisos.append(f"bloco {b.nome} da fôrma do TQS é o {novo} da FUNDAC (mesmo número); importado como {novo}")
+            b.nome = novo
     lidos = 0
     for b in blocos:
-        arq = mapa.get(b.nome)
+        rep = igual.get(b.nome)
+        arq = mapa.get(rep) or mapa.get(b.nome)
         if arq is None:
             continue
         try:
             b.armadura_tqs = ler_bloco(arq)
             lidos += 1
+            if rep and rep in mapa:
+                avisos.append(f"{b.nome}: igual ao {rep} na prancha do TQS; armadura do desenho do {rep} (D-1019)")
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"armadura de {b.nome} não lida do {arq.name} ({erro})")
     avisos.append(f"armadura de {lidos} bloco(s) lida dos desenhos do TQS")
@@ -346,14 +401,19 @@ def armaduras_das_sapatas(ed: EdificioPasta, edificio) -> list[str]:
     if not mapa or not sapatas:
         return []
     avisos: list[str] = []
+    from estructo.tqs.tabela_ferros import representantes
+    igual = representantes(pasta)
     lidas = 0
     for s in sapatas:
-        arq = mapa.get(s.nome)
+        rep = igual.get(s.nome)
+        arq = mapa.get(rep) or mapa.get(s.nome)
         if arq is None:
             continue
         try:
             s.armadura_tqs = ler_sapata(arq)
             lidas += 1
+            if rep and rep in mapa:
+                avisos.append(f"{s.nome}: igual à {rep} na prancha do TQS; armadura do desenho da {rep} (D-1019)")
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"armadura de {s.nome} não lida do {arq.name} ({erro})")
     sem = sorted(s.nome for s in sapatas if s.nome not in mapa)
@@ -374,7 +434,8 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
     resumos = resumos_da_pasta(ed.pasta)              # T.6c: o resumo de aço da prancha do elemento
 
     def linhas(nome):
-        return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in tabelas.get(nome, [])]
+        return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] + ([True] if t.variavel else [])
+                for t in tabelas.get(nome, [])]
     com, sem = 0, []
     elementos = [*edificio.pilares, *(x for pav in edificio.pavimentos
                                       for x in (*pav.vigas, *getattr(pav, "blocos", []), *getattr(pav, "sapatas", [])))]

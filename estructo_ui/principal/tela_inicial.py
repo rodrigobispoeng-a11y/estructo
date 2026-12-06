@@ -33,6 +33,7 @@ from estructo_ui.navegador import etapa_da_pasta
 from estructo_ui.navegador import produtos_da_pasta
 from estructo_ui.principal.comum import _edificio_do_local, _mesmo_editor
 from estructo_ui.tema.qt import icone
+from estructo_ui.inspector import LARGURA_PROPRIEDADES
 
 
 class TelaInicialMixin:
@@ -1682,7 +1683,7 @@ class TelaInicialMixin:
         if editor and not getattr(self, "_perfil_editor", False):
             # D.2R: ao entrar no modelador, Propriedades na proporção do Revit (≈ 13 % da tela); o painel Edifícios
             # começa recolhido numa faixa fina (Eng. Rodrigo, 09/11/2026: mais área útil)
-            self.resizeDocks([self.painel_propriedades], [250], Qt.Orientation.Horizontal)
+            self.resizeDocks([self.painel_propriedades], [LARGURA_PROPRIEDADES], Qt.Orientation.Horizontal)
             self.recolher_painel_projeto()
         elif not editor and getattr(self, "_perfil_editor", False) and self.painel_projeto_recolhido:
             self.expandir_painel_projeto()                      # fora do modelador, a árvore volta inteira

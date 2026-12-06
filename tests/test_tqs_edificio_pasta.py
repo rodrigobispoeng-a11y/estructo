@@ -348,3 +348,21 @@ def test_trelicada_do_tqs_com_os_blocos():
     assert (f.tipo, f.fabricante, f.comprimento, f.intereixo_x) == (
         "unidirecional", "EPS Unidirecional", pytest.approx(1.0), pytest.approx(0.49))
     assert [(v.medida_x, v.medida_y) for v in lt2.nervura.vazios] == [(0.0, 0.0), (pytest.approx(0.3594), 0.0)]
+
+
+def test_cobrimento_das_vigas_pelo_relger(pasta):
+    """VI.10 (06/12/2026): «Cob/S=2.0 0.0 CM» da VT1 no VIGAS/RELGER.LST da planta → Viga.cobrimento = 0,020 m; viga
+    do RELGER que não está no LDF não muda nada; sem RELGER, o cobrimento fica None (o do edifício)."""
+    e, _ = importar(ler_pasta(pasta), 30.0)
+    assert all(v.cobrimento is None for p in e.pavimentos for v in p.vigas)
+    (pasta / "Cobertura" / "VIGAS").mkdir()
+    (pasta / "Cobertura" / "VIGAS" / "RELGER.LST").write_text(
+        "CLIENTE   R E L G E R   -  Relatorio geral de vigas         (V26.8.42   )     Pg   1\n"
+        "                         fck=250.kgF/cm2  Aco :CA 50     -  Esforcos Caracteristicos\n"
+        "Viga=    1  VT1      Eng.E=Nao /Eng.D=Nao /Repet= 1 /NAnd= 1 /Red V Ext=Nao /Fat.Alt=1.00 /Cob/S=2.0 0.0 CM\n"
+        "Viga=    2  VX99     Eng.E=Nao /Eng.D=Nao /Repet= 1 /NAnd= 1 /Red V Ext=Nao /Fat.Alt=1.00 /Cob/S=3.0 0.0 CM\n",
+        encoding="latin-1")
+    e, _ = importar(ler_pasta(pasta), 30.0)
+    cob = {v.nome: v.cobrimento for p in e.pavimentos for v in p.vigas}
+    assert cob["VT1"] == pytest.approx(0.020)
+    assert all(c is None for n, c in cob.items() if n != "VT1")

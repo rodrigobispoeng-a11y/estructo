@@ -325,6 +325,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
     pavimento_id = pav.id
     try:
         vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
+        _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
         pelo_portico = None
         if portico is not None and esforcos_do_portico(projeto, edificio):
             try:
@@ -374,6 +375,26 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         _fissuracao(projeto, edificio, v, vp)
 
 
+def _desnivel_de_laje(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:
+    """FR.4c2 (procedimento França 9504, D-1167): o negativo da laje junto da viga de desnível, pela grelha, vai na
+    entrada da viga (`VigaEntrada.desnivel_laje`) para somar num ramo do estribo. Na rampa, o eixo da entrada já está
+    em planta e as abscissas em verdadeira grandeza."""
+    import dataclasses
+    from estructo.vigas import desnivel_laje as dl
+    try:
+        est = dl.do_pavimento(proc, projeto, edificio, pav, v, list(vp.entrada.eixo), vp.entrada.inclinacao)
+    except (ValueError, KeyError) as erro:      # a extração que falha não derruba o dimensionamento da viga
+        vp.avisos.append(f"viga de desnível: o negativo da laje não foi lido da grelha ({erro}); conferir o estribo "
+                         "à mão (D-1167)")
+        return
+    if est:
+        vp.entrada = dataclasses.replace(vp.entrada, desnivel_laje=est,
+                                         desnivel_laje_minima=dl.minima(projeto, edificio, v))
+        md = max(m for _s, m in est)
+        vp.avisos.append(f"viga de desnível entre lajes: o negativo da laje (até {md:.2f} kN·m/m) entra num ramo do "
+                         "estribo (procedimento França 9504, D-1167)".replace(".", ","))
+
+
 def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:
     """Passo 6 (ELS, D-287): abertura de fissuras de 17.3.3.2 com o momento da combinação frequente e as barras da
     armação (`fissuracao.verificar_fissuracao`, testada em test_vigas_v4b2_fissuracao.py); wk,lim da Tabela 13.4 pela
@@ -387,6 +408,29 @@ def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:
                                                 parametros_armacao(projeto, edificio, viga))
     except (ValueError, KeyError, ZeroDivisionError) as erro:      # ELS que não fecha não desfaz o ELU
         vp.avisos.append(f"abertura de fissuras não verificada ({erro})")
+
+
+def viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo: str) -> VigaProcessada:
+    """T.10b (05/12/2026, aceite do G11T): a viga com a armadura do TQS sai no detalhe mesmo sem os esforços do
+    Estructo (grelha do pavimento que não resolve, viga que não dimensiona). Como na D-1013: o dimensionamento com
+    esforço nulo serve só para montar o desenho (apoios, vãos, cortes); `erro_calculo` leva o motivo à Central e o
+    detalhe sai sem as exigências do cálculo (`viga_desenho.documento(sem_calculo=)`). Levanta o erro da entrada da
+    viga (sem apoio, geometria) como o processamento normal."""
+    from estructo.tqs.armadura_vigas import armacao_importada
+    vp = VigaProcessada(v.id, v.nome)
+    vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
+    ent = vp.entrada
+    xs = (ent.s_inicio, ent.s_fim)
+    vp.esforco = EsforcoViga(v.id, esf.SOLVER, (esf.DiagramaViga("sem esforços", esf.ELU, xs, (0.0, 0.0),
+                                                                 (0.0, 0.0)),),
+                             identificacao="sem esforços: só para desenhar a armadura do TQS (T.10b)")
+    vp.dimensionamento = dm.dimensionar_viga(ent, vp.esforco, parametros_da_viga(projeto, edificio, pav, v))
+    pv = vp.dimensionamento.parametros
+    vp.armacao = armacao_importada(ent, v.armadura_tqs, am.ACO_TABELA.get(pv.fyk, "50A"), pv.cobrimento * am.CM)
+    vp.erro_calculo = motivo
+    vp.avisos.append(f"não dimensionada pelo Estructo ({motivo}); detalhe com a armadura do TQS, sem a conferência "
+                     "do cálculo (T.10b)")
+    return vp
 
 
 def _tem_torcao(esforco: EsforcoViga) -> bool:

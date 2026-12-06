@@ -18,15 +18,19 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
-    QToolButton, QVBoxLayout, QWidget)
+    QGridLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import Sobreposicao
 from estructo.modelo import comandos as cm
+from estructo.lajes import detalhar_rpus as dt
+from estructo.lajes import diagramas_rpu as dr
+from estructo.lajes import perfil_cabo as pc
 from estructo.modelo import protensao_lajes as pl
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.folha.capturas_editor import CapturasEditor
 from estructo_ui.janelas.elevacao_rpu import VistaElevacaoRpu, VistaSecao, propriedades_por_metro
+from estructo_ui.janelas.lajes_protendidas_dialogos import DialogoCatalogo, DialogoDetalharTodas, DialogoRelatorio
 
 AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
 # seleção: a RPU/RTE escolhida mantém a cor e ganha um brilho branco no contorno (Eng. Rodrigo, 06/12/2026 01h20 UTC;
@@ -610,18 +614,93 @@ ABAS = (
                 ("RTE", (("inserir_rte", "Inserir RTE", ""), ("divisao_rte", "Divisão de esforços", ""),
                          ("verificar_rte", "Verificar RTE", ""))),
                 ("Consistência", (("consistencia", "Verificar", ""),)),
-                ("Detalhamento", (("detalhar_todas", "Detalhar todas", "LP.3"),)),
+                ("Detalhamento", (("detalhar_todas", "Detalhar todas", ""),)),
                 ("Hiperestático", (("hiperestatico", "Calcular hiperestático", "LP.4"),)))),
     ("Elevação", (("Visualizar", (("elev_planta", "Planta", ""), ("elev_esforcos", "Esforços", ""),
-                                   ("elev_tensoes", "Tensões", "LP.3b"), ("elev_armaduras", "Armaduras", "LP.3b"),
-                                   ("elev_fissuracao", "Fissuração", "LP.3b"), ("elev_perdas", "Perdas", "LP.3b"))),
+                                   ("elev_tensoes", "Tensões", ""), ("elev_armaduras", "Armaduras", ""),
+                                   ("elev_fissuracao", "Fissuração", ""), ("elev_perdas", "Perdas", ""))),
                   ("Combinação", (("combinacao", "", ""),)),
-                  ("Editar", (("detalhar_rpu", "Detalhar outra RPU", ""), ("dados_secao", "Dados da seção", ""))),
-                  ("Perfil do cabo", (("recalcular_perfil", "Recalcular perfil", ""),
-                                      ("excentricidade_ponto", "Excentricidade num ponto", "LP.3c"),
-                                      ("parabola", "Parábola", "LP.3c"), ("espelhar_perfil", "Espelhar", "LP.3c"))))),
+                  ("Editar", (("detalhar_rpu", "Detalhar outra RPU", ""), ("dados_secao", "Dados da seção", ""),
+                              ("altura_laje", "Altura da laje", ""))),
+                  ("Perfil do cabo", (("excentricidade_ponto", "Excentricidade", ""), ("faixa_perfil", "Faixa", ""),
+                                      ("escalar_perfil", "Escalar", ""), ("parabola", "Parábola", ""),
+                                      ("transicao", "Transição", ""), ("semi_parabola", "Semi-parábola", ""),
+                                      ("espelhar_perfil", "Espelhar", ""), ("espacamento_pontos", "Espaçar pontos", ""),
+                                      ("inserir_ponto", "Inserir ponto", ""), ("apagar_ponto", "Apagar ponto", ""),
+                                      ("copiar_perfil", "Copiar perfil", ""),
+                                      ("recalcular_perfil", "Recalcular perfil", ""))),
+                  ("Catálogo de perfil", (("catalogar", "Catalogar", ""), ("importar_perfil", "Importar", ""))),
+                  ("Diagramas", (("alterar_ponto_diagrama", "Alterar ponto", ""),
+                                 ("escalar_ponto_diagrama", "Escalar ponto", ""),
+                                 ("reducao_negativos", "Reduzir negativos", ""),
+                                 ("restaurar_diagramas", "Restaurar", ""))))),
     ("Cabos", (("Gerar", (("gerar_cabos", "Gerar todos", "LP.5"),)),)),
 )
+
+
+VIGA_ATRAVESSADA = dt.VIGA_ATRAVESSADA
+# grupos de botões pequenos empilhados (até 3 por coluna), como os grupos estreitos do EAGLPRO
+EMPILHADOS = {"Visualizar", "Editar", "Catálogo de perfil", "Diagramas"}
+
+
+def el_apoios(edificio, pavimento, rpu):
+    from estructo.lajes import elevacao_rpu as el
+    return el.apoios_na_rpu(edificio, pavimento, rpu)
+
+
+# dicas dos comandos do perfil (prompts do EAGLPRO, levantamento de 05/12/2026, parafraseados)
+DICAS_PERFIL = {
+    "excentricidade_ponto": "Excentricidade num ponto: no ponto escolhido (clique) ou numa abscissa digitada.",
+    "faixa_perfil": "Excentricidade numa faixa: cabo reto e horizontal entre duas abscissas.",
+    "escalar_perfil": "Escalar: multiplica a excentricidade numa faixa (padrão: o cabo todo).",
+    "parabola": "Parábola: o ponto escolhido vira o vértice e os vizinhos recebem a tangente da parábola.",
+    "transicao": "Transição parabólica: do ponto escolhido ao seguinte, duas parábolas com inflexão no meio.",
+    "semi_parabola": "Semi-parábola: do ponto escolhido ao seguinte, uma parábola com o vértice num dos dois.",
+    "espelhar_perfil": "Espelhar perfil: espelha uma faixa (padrão: o cabo todo) em relação ao meio dela.",
+    "espacamento_pontos": "Espaçamento máximo entre pontos: acrescenta pontos sobre o perfil (padrão 50 cm).",
+    "inserir_ponto": "Inserir ponto numa abscissa, sobre o perfil atual.",
+    "apagar_ponto": "Apagar o ponto escolhido (as pontas ficam).",
+    "copiar_perfil": "Copiar o perfil de outra RPU da mesma direção, na proporção do comprimento.",
+    "recalcular_perfil": "Recalcular perfil: volta ao traçado dos critérios de Detalhamento e refaz os cabos.",
+}
+DICAS_LP3C2 = {
+    "detalhar_todas": "Detalhar/Calcular todas as RPUs do pavimento (3 opções) e relatório geral.",
+    "altura_laje": "Altura (h) da laje na RPU por faixa; h = 0 volta à altura das lajes no trecho.",
+    "catalogar": "Catalogar: grava o perfil da RPU no catálogo de perfis do edifício.",
+    "importar_perfil": "Importar: aplica na RPU um perfil do catálogo (copiar seção, espelhar, transladar).",
+    "alterar_ponto_diagrama": "Alterar ponto do diagrama da combinação mostrada (a diferença cai a zero nos momentos "
+                              "nulos vizinhos).",
+    "escalar_ponto_diagrama": "Escalar ponto: multiplica o trecho do diagrama (entre momentos nulos) da combinação "
+                              "mostrada.",
+    "reducao_negativos": "Redução de momentos negativos sobre os apoios (NBR 6118, 14.6.3): momento da face, em todas "
+                         "as combinações.",
+    "restaurar_diagramas": "Restaurar diagramas: apaga as edições e volta aos momentos da grelha.",
+}
+
+
+class DialogoValores(QDialog):
+    """Pede alguns números (rótulo, valor, mín., máx., casas) para um comando do perfil."""
+
+    def __init__(self, titulo: str, campos, parent=None):
+        super().__init__(parent)
+        self.setObjectName("dialogoPerfilCabo")
+        self.setWindowTitle(titulo)
+        form = QFormLayout(self)
+        self.caixas = []
+        for rotulo, valor, lo, hi, casas in campos:
+            c = QDoubleSpinBox()
+            c.setDecimals(casas)
+            c.setRange(lo, hi)
+            c.setValue(valor)
+            form.addRow(rotulo, c)
+            self.caixas.append(c)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+
+    def valores(self) -> list[float]:
+        return [c.value() for c in self.caixas]
 
 
 class JanelaLajesProtendidas(QWidget, CapturasEditor):
@@ -637,6 +716,10 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.pavimento = next(p for p in edificio.pavimentos if p.id == pavimento_id)
         self.setWindowTitle(f"Estructo • Editor de lajes protendidas • {edificio.nome} • {self.pavimento.nome}")
         self.proxima = pl.RegiaoProtensaoUniforme(nome=self._nome_livre("RPU", self.pavimento.rpus))
+        try:                                    # padrão do TQS: 2 cordoalhas por cabo (critério da Central)
+            self.proxima.cordoalhas_por_cabo = int(round(float(self.criterios_protensao()["cordoalhas_por_cabo"])))
+        except Exception:                       # noqa: BLE001 — projeto sem critérios: fica o padrão da RPU
+            pass
         self.visualizar = {"diagramas": False}
         self.rpu_elevacao = None                     # RPU mostrada no modo Elevação
         self._escolher_para_elevacao = False         # «Detalhar outra RPU»: o próximo clique numa RPU abre a elevação
@@ -646,9 +729,25 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.faixa.setObjectName("faixaLajesProtendidas")
         self.faixa.setMaximumHeight(96)
         acoes = {"modo_planta": self.modo_planta, "elev_planta": self.modo_planta,
-                 "modo_elevacao": self.modo_elevacao, "elev_esforcos": self.modo_elevacao,
+                 "modo_elevacao": self.modo_elevacao, "elev_esforcos": lambda: self.modo_diagrama("esforcos"),
+                 "elev_tensoes": lambda: self.modo_diagrama("tensoes"),
+                 "elev_perdas": lambda: self.modo_diagrama("perdas"),
+                 "elev_armaduras": lambda: self.modo_diagrama("armaduras"),
+                 "elev_fissuracao": lambda: self.modo_diagrama("fissuracao"),
                  "detalhar_rpu": self.detalhar_outra_rpu, "recalcular_perfil": self.recalcular_perfil,
                  "dados_secao": self.dados_secao,
+                 "excentricidade_ponto": self.excentricidade_ponto, "faixa_perfil": self.faixa_perfil,
+                 "escalar_perfil": self.escalar_perfil, "parabola": lambda: self._no_ponto("parabola"),
+                 "transicao": lambda: self._no_ponto("transicao"), "semi_parabola": self.semi_parabola,
+                 "espelhar_perfil": self.espelhar_perfil, "espacamento_pontos": self.espacamento_pontos,
+                 "inserir_ponto": self.inserir_ponto, "apagar_ponto": lambda: self._no_ponto("apagar"),
+                 "copiar_perfil": self.copiar_perfil,
+                 "detalhar_todas": self.detalhar_todas, "altura_laje": self.altura_laje,
+                 "catalogar": self.catalogar, "importar_perfil": self.importar_perfil,
+                 "alterar_ponto_diagrama": lambda: self.editar_diagrama("alterar"),
+                 "escalar_ponto_diagrama": lambda: self.editar_diagrama("escalar"),
+                 "reducao_negativos": lambda: self.editar_diagrama("reducao"),
+                 "restaurar_diagramas": self.restaurar_diagramas,
                  "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
                  "criar_rpu": self.criar_rpu, "alterar_rpu": lambda: self.alterar(self.area.selecionada),
                  "apagar": self.apagar, "inserir_rte": self.inserir_rte, "divisao_rte": self.divisao_rte,
@@ -664,13 +763,19 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             linha.setContentsMargins(4, 2, 4, 2)
             for titulo, itens in grupos:
                 caixa = QGroupBox(titulo)
-                lay = QHBoxLayout(caixa)
+                grade = len(itens) > 6                     # grupo grande (Perfil do cabo): duas linhas, como o EAGLPRO
+                pilha = titulo in EMPILHADOS and aba == "Elevação"
+                lay = QGridLayout(caixa) if grade or pilha else QHBoxLayout(caixa)
                 lay.setContentsMargins(4, 2, 4, 2)
-                for chave, rotulo, fatia in itens:
+                if grade:
+                    lay.setHorizontalSpacing(2)
+                    lay.setVerticalSpacing(0)
+                colunas = (len(itens) + 1) // 2
+                for n_item, (chave, rotulo, fatia) in enumerate(itens):
                     if chave == "combinacao":            # lista das combinações, como o EAGLPRO
                         self.combinacao = QComboBox()
                         self.combinacao.setObjectName("lp_combinacao")
-                        self.combinacao.setMinimumWidth(190)
+                        self.combinacao.setMinimumWidth(160)
                         self.combinacao.currentIndexChanged.connect(self.escolher_combinacao)
                         lay.addWidget(self.combinacao)
                         continue
@@ -683,7 +788,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                     elif chave in acoes:
                         b.clicked.connect(acoes[chave])
                     self.botoes[chave] = b
-                    lay.addWidget(b)
+                    if chave in DICAS_LP3C2 and not fatia:
+                        b.setToolTip(DICAS_LP3C2[chave])
+                    if pilha:
+                        lay.setVerticalSpacing(0)
+                        lay.addWidget(b, n_item % 2, n_item // 2)
+                    elif grade:
+                        b.setToolTip(DICAS_PERFIL.get(chave, ""))
+                        b.setMinimumWidth(92)                 # colunas iguais na grade
+                        b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                        lay.addWidget(b, n_item // colunas, n_item % colunas)
+                    else:
+                        lay.addWidget(b)
                 linha.addWidget(caixa)
             linha.addStretch(1)
             self.faixa.addTab(w, aba)
@@ -707,6 +823,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.elevacao = VistaElevacaoRpu()
         self.elevacao.perfilAlterado.connect(lambda: self.rodape.setText(
             "Perfil editado: Mcab refeito. «Recalcular perfil» volta ao traçado automático e recalcula os cabos."))
+        self.elevacao.perfilConcluido.connect(lambda: self.gravar_perfil(list(self.elevacao.ev.cabo.elevacao),
+                                                                         "Excentricidade do ponto"))
         self.pilha = QStackedWidget()
         self.pilha.addWidget(self.area)
         self.pilha.addWidget(self.elevacao)
@@ -844,10 +962,17 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
 
     def _marcar_modo(self) -> None:
         elev = self.pilha.currentWidget() is self.elevacao
+        modo = self.elevacao.modo
         for chave, ligado in (("modo_planta", not elev), ("elev_planta", not elev), ("modo_elevacao", elev),
-                              ("elev_esforcos", elev)):
+                              ("elev_esforcos", elev and modo == "esforcos"),
+                              ("elev_tensoes", elev and modo == "tensoes"),
+                              ("elev_perdas", elev and modo == "perdas"),
+                              ("elev_armaduras", elev and modo == "armaduras"),
+                              ("elev_fissuracao", elev and modo == "fissuracao")):
             self.botoes[chave].setCheckable(True)
             self.botoes[chave].setChecked(ligado)
+        # Armaduras e Fissuração usam as envoltórias (ELU e frequente), como a CTNM e a CFREQ do EAGLPRO
+        self.combinacao.setEnabled(not (elev and modo in ("armaduras", "fissuracao")))
 
     def modo_elevacao(self) -> bool:
         """Elevação da RPU escolhida na planta (ou da última detalhada, ou da primeira da direção ativa)."""
@@ -871,19 +996,33 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.rodape.setText("Detalhar outra RPU: clique na RPU (Esc cancela).")
         self.area.atualizar()
 
+    def criterios_protensao(self) -> dict:
+        """Os critérios «lajes_prot_*» da Central (escritório, edifício ou pavimento), com os padrões do TQS
+        (pedido do Eng. Rodrigo, 06/12/2026: «deixe esses critérios configuráveis»)."""
+        from estructo import criterios as cr
+        crit = getattr(self.projeto, "criterios", ()) or ()
+        chaves = ("compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "mu", "k", "acomodacao", "ep",
+                  "inflexao", "momento_positivo", "momento_negativo", "espacamento_max_h", "espacamento_min",
+                  "reto_vao", "semi_extremo", "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo",
+                  "cordoalhas_por_cabo", "apoios", "inflexao_momento_nulo",
+                  "wk_lim", "eta_b", "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva",
+                  "gama_hiper_favoravel", "gama_hiper_desfavoravel")
+        return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
+                                    edificio=getattr(self.edificio, "id", None),
+                                    pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
+
     def elevacao_da(self, rpu):
         """(envoltória com todas as combinações, elevação) da RPU, pela grelha resolvida do pavimento; o número de
-        cabos sai das combinações quase permanentes."""
-        from estructo.lajes import elevacao_rpu as el
-        from estructo.lajes import esforcos_rpu as er
+        cabos sai das combinações quase permanentes. Critérios: os do projeto da RPU (gravados no «Detalhar todas»)
+        ou os da Central; edições dos diagramas e alturas por faixa aplicadas (LP.3c2)."""
         g = self.grelha()
         if g is None:
             return None, None
-        env = er.envoltoria_da_rpu(g, self.pavimento, rpu, finalidade=None)
-        qp = [c.nome for c in g.combinacoes if c.finalidade == "quase permanente"]
-        env_qp = env.subconjunto(qp) if qp else env
-        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env)
-        ev.apoios = el.apoios_na_rpu(self.edificio, self.pavimento, rpu)
+        env, ev, c = dt.elevacao_completa(g, self.edificio, self.pavimento, rpu, self.criterios_protensao())
+        self.elevacao.criterios = c
+        fin = {k.nome: k.finalidade for k in g.combinacoes}
+        self.elevacao.finalidades = [fin.get(n, "") for n in env.combinacoes]
+        self.elevacao.fck = float(self.edificio.fck_do_pavimento(self.pavimento))
         return env, ev
 
     def mostrar_elevacao(self, rpu) -> bool:
@@ -904,16 +1043,65 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.pilha.setCurrentWidget(self.elevacao)
         self.faixa.setCurrentIndex(2)
         self._marcar_modo()
+        self._avisos_elevacao()
+        origem = ("perfil editado (gravado na RPU)" if rpu.perfil else
+                  "perfil preservado do «Detalhar todas»" if (rpu.detalhe or {}).get("perfil") else
+                  "perfil pelos critérios de Detalhamento (D-1157)")
+        self.rodape.setText(f"Elevação de {rpu.nome}: {ev.n_adotado} cabo(s), {origem}. Escolha um ponto do cabo para "
+                            "Parábola, Transição, Semi-parábola e Apagar ponto. Planta volta ao lançamento.")
+        return True
+
+    def _avisos_elevacao(self) -> None:
+        """Avisos do pré-dimensionamento e, no modo Tensões, o dos limites (como o «AVISO: -Limite(s) de Tensões
+        Excedido.» do EAGLPRO)."""
         self.mensagens.clear()
+        ev = self.elevacao.ev
+        if ev is None:
+            return
         for aviso in ev.avisos:
             self.mensagens.addItem(f"*** Aviso: {aviso}")
-        self.rodape.setText(f"Elevação de {rpu.nome}: {ev.n_adotado} cabo(s), perfil parabólico pelos pontos notáveis "
-                            "(hipóteses D-1153). Planta volta ao lançamento.")
+        if self.elevacao.modo == "perdas":
+            self.mensagens.addItem("Modo de visualização: Perdas…")
+            pr = self.elevacao.perdas()
+            if pr.perda_imediata > self.elevacao.rpu.perda_estimada + 1e-9:
+                self.mensagens.addItem(
+                    f"*** Aviso: perdas imediatas ({100 * pr.perda_imediata:.1f} %) maiores que a perda estimada da RPU "
+                    f"({100 * self.elevacao.rpu.perda_estimada:.0f} %): revise a perda estimada".replace(".", ","))
+        if self.elevacao.modo == "tensoes":
+            self.mensagens.addItem("Modo de visualização: Tensões…")
+            if self.elevacao.excedidos():
+                self.mensagens.addItem(f"*** Aviso: limite(s) de tensões excedido(s) na combinação "
+                                       f"{self.elevacao.rotulo_combinacao()}.")
+        if self.elevacao.modo == "armaduras":
+            self.mensagens.addItem(f"Modo de visualização: Armaduras (envoltória {self.elevacao.rotulo_envoltoria('ELU')})…")
+            arm = self.elevacao.armaduras()
+            if arm is not None and not all(arm.ducteis):
+                self.mensagens.addItem("*** Aviso: x/d acima do limite de ductilidade (14.6.4.3) em alguma seção.")
+            if arm is not None and any(v == float("inf") for v in arm.as_sup + arm.as_inf):
+                self.mensagens.addItem("*** Aviso: seção que não equilibra o momento de cálculo só com passiva "
+                                       "tracionada: aumente a altura ou a protensão.")
+        if self.elevacao.modo == "fissuracao":
+            self.mensagens.addItem(f"Modo de visualização: Fissuração (envoltória "
+                                   f"{self.elevacao.rotulo_envoltoria('frequente')})…")
+            f = self.elevacao.fissuracao()
+            if f is not None and max(f.wk_sup + f.wk_inf) > f.lim + 1e-9:
+                self.mensagens.addItem(f"*** Aviso: abertura de fissuras acima de {f.lim:.2f} mm.".replace(".", ",", 1))
+
+    def modo_diagrama(self, modo: str) -> bool:
+        """Visualizar › Esforços ou Tensões do modo Elevação (LP.3b): abre a elevação se preciso e troca o diagrama."""
+        self.elevacao.modo = modo
+        if self.pilha.currentWidget() is not self.elevacao or self.elevacao.ev is None:
+            if not self.modo_elevacao():
+                return False
+        self._marcar_modo()
+        self._avisos_elevacao()
+        self.elevacao.update()
         return True
 
     def escolher_combinacao(self, i: int) -> None:
         if i >= 0 and self.elevacao.env is not None:
             self.elevacao.combinacao = i
+            self._avisos_elevacao()
             self.elevacao.update()
 
     def dados_secao(self) -> None:
@@ -930,9 +1118,321 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         return DialogoDadosSecao(ev, self.rpu_elevacao.nome, self)
 
     def recalcular_perfil(self) -> None:
-        """Refaz o perfil e o número de cabos da RPU detalhada pelos critérios (o «Recalcular perfil» do TQS)."""
-        if self.rpu_elevacao is not None:
+        """Refaz o perfil e o número de cabos da RPU detalhada pelos critérios (o «Recalcular perfil» do TQS): apaga o
+        perfil editado gravado na RPU (com desfazer)."""
+        rpu = self.rpu_elevacao
+        if rpu is None:
+            return
+        detalhe = dict(rpu.detalhe or {})
+        if rpu.perfil or detalhe.get("perfil") or detalhe.get("n"):
+            if detalhe:                                  # o preservado pelo «Detalhar todas» também sai (LP.3c2)
+                detalhe.update(perfil=[], n=0)
+            self._executar_dif(cm.alterar(self.edificio, rpu.id, perfil=[], detalhe=detalhe,
+                                          hiperestatico_calculado=False))
+        self.mostrar_elevacao(rpu)
+
+    # --- perfil do cabo (LP.3c): comandos do grupo «Perfil do cabo» do EAGLPRO, gravados na RPU com desfazer
+    @staticmethod
+    def criterios_detalhamento(c: dict) -> "pc.CriteriosDetalhamento":
+        """Os critérios de Detalhamento (Central, «lajes_prot_*»; cm → m)."""
+        return dt.criterios_detalhamento(c)
+
+    def apoios_do_perfil(self, rpu, det, s0: float = 0.0) -> list[float] | None:
+        """Apoios internos do perfil (`detalhar_rpus.apoios_do_perfil`)."""
+        return dt.apoios_do_perfil(self.edificio, self.pavimento, rpu, det, s0)
+
+    def gravar_perfil(self, pts, descricao: str) -> bool:
+        """Grava o perfil na RPU (comando de domínio, desfaz com Ctrl+Z) e refaz a elevação (Mcab, cabos, tensões)."""
+        rpu, ev = self.rpu_elevacao, self.elevacao.ev
+        if rpu is None or ev is None or len(pts) < 2:
+            return False
+        ok = self._executar_dif(cm.alterar(self.edificio, rpu.id, perfil=pc.para_gravar(pts),
+                                           hiperestatico_calculado=False))
+        if ok:
+            self.mostrar_elevacao(rpu)
+            self.rodape.setText(f"{descricao}: Mcab refeito e perfil gravado em {rpu.nome} ({len(pts)} pontos). "
+                                "Ctrl+Z desfaz; «Recalcular perfil» volta aos critérios.")
+        return ok
+
+    def _ponto_escolhido(self) -> int | None:
+        k = self.elevacao._ponto_ativo
+        if self.elevacao.ev is None or k is None:
+            self.rodape.setText("Clique num ponto do cabo (quadrado) e repita o comando.")
+            return None
+        return k
+
+    def _pedir(self, titulo: str, campos) -> list[float] | None:
+        d = DialogoValores(titulo, campos, self)
+        self._dialogo_perfil = d                           # para os testes
+        return d.valores() if d.exec() == QDialog.DialogCode.Accepted else None
+
+    def _faixa_padrao(self) -> tuple[float, float]:
+        ev = self.elevacao.ev
+        return ev.cabo.elevacao[0].x / 100.0, ev.cabo.elevacao[-1].x / 100.0
+
+    def excentricidade_ponto(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        k = self.elevacao._ponto_ativo
+        x = ev.cabo.elevacao[k].x / 100.0 if k is not None else ev.comprimento / 2.0
+        r = self._pedir("Excentricidade num ponto", (("Abscissa x (m)", x, 0.0, ev.comprimento, 2),
+                                                     ("Excentricidade (cm, + acima do CG)",
+                                                      round(100.0 * ev.excentricidade(x), 2), -100.0, 100.0, 2)))
+        if r:
+            self.gravar_perfil(pc.excentricidade_num_ponto(ev, 100.0 * r[0], r[1] / 100.0), "Excentricidade num ponto")
+
+    def faixa_perfil(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        a, b = self._faixa_padrao()
+        r = self._pedir("Excentricidade numa faixa", (("x inicial (m)", a, 0.0, ev.comprimento, 2),
+                                                      ("x final (m)", b, 0.0, ev.comprimento, 2),
+                                                      ("Excentricidade (cm)", 0.0, -100.0, 100.0, 2)))
+        if r and abs(r[1] - r[0]) > 1e-3:
+            self.gravar_perfil(pc.faixa(ev, 100.0 * r[0], 100.0 * r[1], r[2] / 100.0), "Excentricidade numa faixa")
+
+    def escalar_perfil(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        a, b = self._faixa_padrao()
+        r = self._pedir("Escalar perfil", (("Fator", 1.0, -2.0, 2.0, 3), ("x inicial (m)", a, 0.0, ev.comprimento, 2),
+                                           ("x final (m)", b, 0.0, ev.comprimento, 2)))
+        if r:
+            self.gravar_perfil(pc.escalar(ev, r[0], 100.0 * r[1], 100.0 * r[2]), "Escalar perfil")
+
+    def _no_ponto(self, comando: str) -> None:
+        k = self._ponto_escolhido()
+        if k is None:
+            return
+        ev = self.elevacao.ev
+        if comando == "parabola":
+            self.gravar_perfil(pc.parabola(ev, k), "Parábola")
+        elif comando == "transicao":
+            self.gravar_perfil(pc.transicao_parabolica(ev, k), "Transição parabólica")
+        elif comando == "apagar":
+            self.elevacao._ponto_ativo = None
+            self.gravar_perfil(pc.apagar_ponto(ev, k), "Apagar ponto")
+
+    def semi_parabola(self) -> None:
+        k = self._ponto_escolhido()
+        if k is None:
+            return
+        from PySide6.QtWidgets import QInputDialog
+        opcoes = ["Vértice no ponto escolhido", "Vértice no ponto seguinte"]
+        escolha, ok = QInputDialog.getItem(self, "Semi-parábola", "Tangente horizontal:", opcoes, 0, False)
+        if ok:
+            self.gravar_perfil(pc.semi_parabola(self.elevacao.ev, k, escolha == opcoes[0]), "Semi-parábola")
+
+    def espelhar_perfil(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        a, b = self._faixa_padrao()
+        r = self._pedir("Espelhar perfil", (("x inicial (m)", a, 0.0, ev.comprimento, 2),
+                                            ("x final (m)", b, 0.0, ev.comprimento, 2)))
+        if r and abs(r[1] - r[0]) > 1e-3:
+            todo = abs(r[0] - a) < 1e-6 and abs(r[1] - b) < 1e-6
+            self.gravar_perfil(pc.espelhar(ev) if todo else pc.espelhar(ev, 100.0 * r[0], 100.0 * r[1]),
+                               "Espelhar perfil")
+
+    def espacamento_pontos(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        r = self._pedir("Espaçamento máximo entre pontos", (("Espaçamento (cm)", pc.ESPACAMENTO_PONTOS, 5.0, 500.0, 0),))
+        if r:
+            self.gravar_perfil(pc.espacamento_maximo(ev, r[0]), "Espaçamento máximo entre pontos")
+
+    def inserir_ponto(self) -> None:
+        ev = self.elevacao.ev
+        if ev is None:
+            return
+        r = self._pedir("Inserir ponto", (("Abscissa x (m)", ev.comprimento / 2.0, 0.0, ev.comprimento, 2),))
+        if r:
+            self.gravar_perfil(pc.inserir_ponto(ev, 100.0 * r[0]), "Inserir ponto")
+
+    def copiar_perfil(self) -> None:
+        """«Copiar perfil»: de outra RPU da mesma direção (a elevação dela pelos critérios ou pelo perfil gravado)."""
+        destino = self.rpu_elevacao
+        if destino is None or self.elevacao.ev is None:
+            return
+        outras = [r for r in self.pavimento.rpus if r is not destino and r.direcao == destino.direcao
+                  and len(r.pontos) >= 2]
+        if not outras:
+            self.rodape.setText("Copiar perfil: não há outra RPU nesta direção.")
+            return
+        from PySide6.QtWidgets import QInputDialog
+        nome, ok = QInputDialog.getItem(self, "Copiar perfil", "RPU a ser copiada:", [r.nome for r in outras], 0, False)
+        if not ok:
+            return
+        origem = next(r for r in outras if r.nome == nome)
+        _env, ev_o = self.elevacao_da(origem)
+        if ev_o is not None:
+            self.gravar_perfil(pc.copiar_perfil(ev_o, self.elevacao.ev), f"Copiar perfil de {origem.nome}")
+
+    # --- LP.3c2: Detalhar todas, catálogo de perfis, edição dos diagramas e altura da laje na RPU
+    def _executar_varias(self, alteracoes: list[tuple[str, dict]], descricao: str) -> bool:
+        """Várias RPUs alteradas num comando só (um Ctrl+Z desfaz tudo)."""
+        entradas = []
+        for ident, campos in alteracoes:
+            entradas.extend(cm.alterar(self.edificio, ident, **campos).alterados)
+        if not entradas:
+            return True
+        return self._executar_dif(cm.Diferenca(descricao, self.edificio.id, alterados=tuple(entradas)))
+
+    def detalhar_todas(self) -> None:
+        """«Detalhar todas» (grupo Detalhamento da aba Planta): a janela com as 3 opções do TQS e o relatório geral."""
+        rpus = [r for r in self.pavimento.rpus if len(r.pontos) >= 2]
+        if not rpus:
+            self.rodape.setText("Detalhar todas: não há RPU no pavimento.")
+            return
+        nd = sum(1 for r in rpus if not dt.detalhada(r))
+        na = sum(1 for r in rpus if dt.alterada(r))
+        d = DialogoDetalharTodas(self, f"{len(rpus)} RPU(s) no pavimento: {nd} não detalhada(s), {na} alterada(s) "
+                                       "desde o último detalhamento.")
+        self._dialogo_detalhar = d                          # para os testes
+        if d.exec() == QDialog.DialogCode.Accepted:
+            self.executar_detalhar_todas(d.opcao(), d.relatorio.isChecked())
+
+    def executar_detalhar_todas(self, opcao: int, gravar_relatorio: bool = True, mostrar: bool = True):
+        from datetime import datetime
+        g = self.grelha()
+        if g is None:
+            return None
+        data = datetime.now().strftime("%d/%m/%Y %H:%M")
+        res = dt.detalhar_todas(g, self.edificio, self.pavimento, opcao, self.criterios_protensao(), data)
+        self._executar_varias(res.alteracoes, f"Detalhar todas ({dt.OPCOES[opcao]})")
+        self.mensagens.clear()
+        self.mensagens.addItem(f"Detalhar todas: {len(res.rpus)} RPU(s), "
+                               f"{sum(1 for r in res.rpus if r.campos)} detalhada(s) nesta execução.")
+        for r in res.rpus:
+            if r.excessos:
+                self.mensagens.addItem(f"*** Aviso: {r.nome}: limite(s) de tensões excedido(s) em "
+                                       f"{len(r.excessos)} trecho(s).")
+        for a in res.avisos:
+            self.mensagens.addItem(f"*** Aviso: {a}")
+        self.texto_relatorio = dt.relatorio(res, self.edificio.nome, self.pavimento.nome, data)
+        if self.rpu_elevacao is not None and self.pilha.currentWidget() is self.elevacao:
             self.mostrar_elevacao(self.rpu_elevacao)
+        if gravar_relatorio and mostrar:
+            DialogoRelatorio(self.texto_relatorio, self).exec()
+        return res
+
+    def altura_laje(self) -> None:
+        """«Altura da laje na RPU» (Seção transversal do EAGLPRO): h por faixa; h = 0 volta às lajes no trecho."""
+        rpu, ev = self.rpu_elevacao, self.elevacao.ev
+        if rpu is None or ev is None:
+            self.rodape.setText("Altura da laje: escolha uma RPU no modo Elevação.")
+            return
+        r = self._pedir("Altura da laje na RPU", (("x inicial (m)", 0.0, 0.0, ev.comprimento, 2),
+                                                  ("x final (m)", ev.comprimento, 0.0, ev.comprimento, 2),
+                                                  ("Altura h (cm; 0 = a das lajes)", round(100.0 * ev.h, 1), 0.0,
+                                                   200.0, 1)))
+        if not r or abs(r[1] - r[0]) < 1e-3:
+            return
+        alturas = [x for x in dr.incluir_altura(rpu.alturas, r[0], r[1], r[2] / 100.0) if x[2] > 1e-6]
+        if self._executar_dif(cm.alterar(self.edificio, rpu.id, alturas=alturas, hiperestatico_calculado=False)):
+            self.mostrar_elevacao(rpu)
+
+    def catalogar(self) -> bool:
+        """«Catalogar»: o perfil da RPU detalhada vai para o catálogo de perfis do edifício."""
+        rpu, ev = self.rpu_elevacao, self.elevacao.ev
+        if rpu is None or ev is None:
+            self.rodape.setText("Catalogar: escolha uma RPU no modo Elevação.")
+            return False
+        nome = f"{self.pavimento.nome}_{rpu.nome}"
+        usados = {p.nome for p in self.edificio.perfis_cabos}
+        base, k = nome, 2
+        while nome in usados:
+            nome, k = f"{base} ({k})", k + 1
+        perf = pl.PerfilCatalogado(nome=nome, pontos=pc.para_catalogo(ev), comprimento=round(100.0 * ev.comprimento, 3),
+                                   alturas=list(rpu.alturas))
+        ok = self._executar_dif(cm.criar(self.edificio, perf))
+        if ok:
+            self.rodape.setText(f"Perfil «{nome}» catalogado ({len(perf.pontos)} pontos, {perf.comprimento:.0f} cm). "
+                                "Elevação › Importar aplica em outra RPU.")
+        return ok
+
+    def _remover_do_catalogo(self, perf) -> bool:
+        return self._executar_dif(cm.Diferenca(f"Remover o perfil {perf.nome} do catálogo", self.edificio.id,
+                                               apagados=(cm.Entrada(perf.id, "PerfilCatalogado", "",
+                                                                    self.edificio.perfis_cabos.index(perf), perf),)))
+
+    def importar_perfil(self) -> None:
+        """«Importar» do catálogo de perfis: a janela do catálogo e o perfil escolhido na RPU detalhada."""
+        rpu, ev = self.rpu_elevacao, self.elevacao.ev
+        if rpu is None or ev is None:
+            self.rodape.setText("Importar perfil: escolha uma RPU no modo Elevação.")
+            return
+        d = DialogoCatalogo(self.edificio.perfis_cabos, self, remover=self._remover_do_catalogo)
+        self._dialogo_catalogo = d                          # para os testes
+        if d.exec() == QDialog.DialogCode.Accepted and d.escolhido() is not None:
+            self.aplicar_do_catalogo(d.escolhido(), **d.opcoes())
+
+    def aplicar_do_catalogo(self, perf, copiar_secao: bool = False, espelhar: bool = False,
+                            transladar: float = 0.0) -> bool:
+        rpu, ev = self.rpu_elevacao, self.elevacao.ev
+        if rpu is None or ev is None:
+            return False
+        campos = {"perfil": pc.para_gravar(pc.do_catalogo(ev, perf.pontos, perf.comprimento, espelhar, transladar)),
+                  "hiperestatico_calculado": False}
+        if copiar_secao:
+            campos["alturas"] = pc.alturas_do_catalogo(perf.alturas, perf.comprimento / 100.0, ev.comprimento,
+                                                       espelhar)
+        ok = self._executar_dif(cm.alterar(self.edificio, rpu.id, **campos))
+        if ok:
+            self.mostrar_elevacao(rpu)
+            self.rodape.setText(f"Perfil «{perf.nome}» importado em {rpu.nome}. Ctrl+Z desfaz.")
+        return ok
+
+    def editar_diagrama(self, tipo: str) -> bool:
+        """«Editar diagramas»: Alterar ponto e Escalar ponto na combinação mostrada; Redução de momentos negativos em
+        todas. A edição fica gravada na RPU (desfazer) e vale para pré-dimensionamento e verificações."""
+        rpu, ev, env = self.rpu_elevacao, self.elevacao.ev, self.elevacao.env
+        if rpu is None or ev is None or env is None:
+            self.rodape.setText("Editar diagramas: escolha uma RPU no modo Elevação.")
+            return False
+        comb = self.combinacao.currentText()
+        if tipo == "reducao":
+            edicao = {"tipo": "reducao", "s": 0.0, "valor": 0.0, "combinacao": ""}
+        else:
+            k = self.elevacao._ponto_ativo
+            x = ev.cabo.elevacao[k].x / 100.0 if k is not None else ev.comprimento / 2.0
+            i = min(range(len(env.s)), key=lambda j: abs(env.s[j] - env.s[0] - x))
+            m = self.elevacao.momentos()[i]
+            from estructo import unidades as un
+            um = self.elevacao._um()
+            if tipo == "alterar":
+                r = self._pedir(f"Alterar ponto do diagrama ({comb})",
+                                (("Abscissa x (m)", x, 0.0, ev.comprimento, 2),
+                                 (f"Momento ({um}, média na largura)", round(un.de_interna(m, "momento", um), 3),
+                                  -1e5, 1e5, 3)))
+                if not r:
+                    return False
+                edicao = {"tipo": "alterar", "s": round(r[0], 4), "valor": un.para_interna(r[1], "momento", um),
+                          "combinacao": comb}
+            else:
+                r = self._pedir(f"Escalar ponto do diagrama ({comb})",
+                                (("Abscissa x (m)", x, 0.0, ev.comprimento, 2), ("Fator", 1.0, -5.0, 5.0, 3)))
+                if not r:
+                    return False
+                edicao = {"tipo": "escalar", "s": round(r[0], 4), "valor": r[1], "combinacao": comb}
+        ok = self._executar_dif(cm.alterar(self.edificio, rpu.id, edicoes_diagrama=[*rpu.edicoes_diagrama, edicao],
+                                           hiperestatico_calculado=False))
+        if ok:
+            self.mostrar_elevacao(rpu)
+            self.rodape.setText(f"{dr.descricao(edicao)}. Ctrl+Z desfaz; «Restaurar diagramas» volta aos da grelha.")
+        return ok
+
+    def restaurar_diagramas(self) -> None:
+        rpu = self.rpu_elevacao
+        if rpu is None or not rpu.edicoes_diagrama:
+            return
+        if self._executar_dif(cm.alterar(self.edificio, rpu.id, edicoes_diagrama=[], hiperestatico_calculado=False)):
+            self.mostrar_elevacao(rpu)
 
     def _estado(self) -> None:
         sel = self.area.selecionada
@@ -1096,6 +1596,12 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area.selecionada = None
         self._estado()
         self.area.update()
+        self._refazer_elevacao()
+
+    def _refazer_elevacao(self) -> None:
+        """Depois de desfazer/refazer, a elevação aberta mostra o perfil gravado na RPU."""
+        if self.pilha.currentWidget() is self.elevacao and self.rpu_elevacao in self.pavimento.rpus:
+            self.mostrar_elevacao(self.rpu_elevacao)
 
     def refazer(self) -> None:
         if self._historico is not None and self._historico.pode_refazer:
@@ -1106,3 +1612,4 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                 w.pilha_desfazer.redo()
         self._estado()
         self.area.update()
+        self._refazer_elevacao()

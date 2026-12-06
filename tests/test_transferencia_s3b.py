@@ -183,3 +183,24 @@ def test_mesma_grelha_nao_se_transfere_duas_vezes():
     duas = tr.transferir(uma.portico, [g])
     assert any(d.codigo == "S3-REPETIDA" and d.gravidade == "erro" for d in duas.diagnosticos)
     assert duas.portico.cargas_concentradas == uma.portico.cargas_concentradas
+
+
+def test_pilar_com_topo_levantado_recebe_a_laje_lisa():
+    """T.10h (VI.10, OBRA-2/OBRA-3): o pilar que morre na planta com `desnivel_topo` = −0,30 m tem o nó do topo 30 cm
+    acima da cota da planta; a laje lisa que apoia nele não pode ficar sem destino (S3-SEM-DESTINO). O peso chega
+    inteiro (o mesmo da laje lisa sem desnível, 29,88 kN) e o pórtico devolve o peso dos pilares, agora com 3,30 m."""
+    proj, ed, cob, laje = _caso(plastifica=False, vigas=())
+    for p in ed.pilares:
+        p.desnivel_topo = -0.30
+    for chave in ("grelha_apoio_elastico_independente", "grelha_apoio_laje_pilar_independente", "portico_secao_t",
+                  "portico_flexibilizar_ligacoes"):
+        proj.criterios.append(Criterio(chave, 0.0, "edifício", ed.id))
+    g = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
+    p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = tr.transferir(p, [g])
+    assert not any(d.codigo == "S3-SEM-DESTINO" for d in t.diagnosticos)
+    peso = GAMA * 0.12 * (4.0 * 2.5 - 4 * 0.10 * 0.10)
+    entrada, saida = t.balanco[(cob.id, 1, 0, "PP")]
+    assert saida == pytest.approx(entrada, rel=1e-9)
+    total, _r = _reacao_vertical(t.portico, "PP")
+    assert total == pytest.approx(GAMA * 4 * 0.20 * 0.20 * 3.30 + peso, rel=1e-6)

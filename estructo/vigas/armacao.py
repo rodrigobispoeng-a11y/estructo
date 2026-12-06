@@ -59,6 +59,7 @@ from estructo.desenho import tabela_aco
 from estructo.vigas import detalhamento as dt
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
+from estructo.vigas import furos as fur
 from estructo.vigas.dimensionamento import ResultadoViga, SecaoFlexao, extremo
 from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga
 
@@ -125,6 +126,17 @@ class ParametrosArmacao:
     # Det. F11): o furo que dispensa leva o reforço construtivo (2 barras em cima e 2 embaixo, 1 estribo de suspensão
     # de cada lado); False = só o contorno do furo
     reforcar_furo_dispensado: bool = True
+    # FR.6b (procedimento França 9452, D-1241; critérios `vigas_furo_*`): estribos dos banzos pela largura do furo
+    # (mínimo pela tabela a + 2c, cm → n, e o Asw calculado, dispensado abaixo de `dispensa_asw_banzo_furo` cm²) no
+    # lugar do espaçamento máximo da D-416; suspensão com 4 ramos em bw acima de `suspensao_quatro_ramos_bw` cm (0
+    # desliga); barras do furo com no mínimo 50φ (múltiplo de 5 cm, ≥ 40 cm) além das bordas
+    estribos_banzo_pela_largura: bool = False
+    estribos_banzo_largura: tuple = ((26.0, 1), (40.0, 2), (60.0, 3), (80.0, 4), (100.0, 5))
+    dispensa_asw_banzo_furo: float = 0.4
+    suspensao_quatro_ramos_bw: float = 35.0
+    ancoragem_furo_50phi: bool = False
+    # FR.6a: altura interna mínima (cm) do estribo do banzo do furo (0 desliga); a mesma do dimensionamento
+    estribo_banzo_furo_min: float = 8.0
     # estribo fechado (lado de cima sobreposto) nos vãos com torção (exemplo do escritório, 18/11/2026)
     estribo_fechado_torcao: bool = True
     # D-413: estribo de 2 ramos feito de 2 peças em C (exemplo do escritório, 18/11/2026); desligado por padrão e
@@ -705,6 +717,13 @@ class PecaFuro:
     h: float = 0.0
     gancho: float = 0.0
     ancoragem: float = 0.0            # barra: trecho além de cada borda do furo
+    # FR.6b: estribo de suspensão de 4 ramos = 2 estribos entrelaçados por posição (D-406); `qtd` conta as peças
+    ramos: int = 2
+
+    @property
+    def por_posicao(self) -> int:
+        """Estribos fechados em cada posição (1 com 2 ramos, 2 com 4 ramos)."""
+        return max(1, self.ramos // 2)
 
     @property
     def comprimento(self) -> int:
@@ -1691,17 +1710,39 @@ def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, a
             lbn = anc.lb_nec(pv.fck, phi, min(1.0, as_calc / (n * a1)), 1.0, ACO_ANCORAGEM[pv.fyk], boa,
                              pv.crit.gama_c, pv.crit.gama_s) / 10.0
             lbn = math.ceil(lbn - 1e-6)
+            if par.ancoragem_furo_50phi:          # FR.6b: 50φ em múltiplo de 5 cm, ≥ 40 cm, nunca abaixo do ℓb,nec
+                lbn = max(lbn, 5 * math.ceil(50.0 * phi / 10.0 / 5.0 - 1e-6), 40)
             pecas.append(PecaFuro(f.nome, papel, "barra", n, phi, reto=a + 2 * lbn, ancoragem=lbn))
-        if a >= par.banzo_furo_min - 1e-9:
-            a1b = pm.area_barra(par.phi_banzo_furo)
-            for papel, hb, asw in (("sup", hs, arm_f.asw_sup), ("inf", hi, arm_f.asw_inf)):
+        a1b = pm.area_barra(par.phi_banzo_furo)
+        for papel, hb, asw, calc, cabe in (
+                ("sup", hs, arm_f.asw_sup, getattr(arm_f, "asw_sup_calc", 0.0), getattr(arm_f, "estribo_sup", True)),
+                ("inf", hi, arm_f.asw_inf, getattr(arm_f, "asw_inf_calc", 0.0), getattr(arm_f, "estribo_inf", True))):
+            if not cabe or not fur.cabe_estribo(hb, c, par.estribo_banzo_furo_min):
+                continue                          # FR.6a: banzo sem altura para estribo (a cortante foi para o outro)
+            if par.estribos_banzo_pela_largura:
+                # FR.6b (procedimento França 9452): mínimo pela largura a + 2c e o Asw calculado no comprimento do furo,
+                # dispensado abaixo de `dispensa_asw_banzo_furo`
+                n_min = max((k for lim, k in par.estribos_banzo_largura if a + 2 * c > lim + 1e-9), default=0)
+                tot = calc * a / 100.0
+                n_calc = 0 if tot < par.dispensa_asw_banzo_furo - 1e-9 else math.ceil(tot / (2 * a1b) - 1e-9)
+                n = max(n_min, n_calc)
+            elif a >= par.banzo_furo_min - 1e-9:
                 n = max(math.floor(a / par.s_banzo_furo + 1e-9) + 1, math.ceil(asw * a / 100.0 / (2 * a1b) - 1e-9))
+            else:
+                n = 0
+            if n:
                 pecas.append(PecaFuro(f.nome, papel, "estribo", n, par.phi_banzo_furo, b=bw - 2 * c,
                                       h=math.floor(hb - 2 * c + 1e-6), gancho=gancho_estribo(par.phi_banzo_furo)))
-        n_s = max(1, math.ceil(arm_f.asw_suspensao / (2 * pm.area_barra(phit)) - 1e-9))
         b_e = est_viga.b if est_viga else bw - 2 * c
         h_e = est_viga.h if est_viga else h - 2 * c
-        pecas.append(PecaFuro(f.nome, "suspensao", "estribo", 2 * n_s, phit, b=b_e, h=h_e, gancho=gancho_estribo(phit)))
+        # FR.6b (procedimento França 9452; 18.3.3.2): bw acima do limite, suspensão de 4 ramos = 2 estribos entrelaçados
+        # por posição, cada um da largura do D-406 (`largura_estribo`)
+        ramos = 4 if 0 < par.suspensao_quatro_ramos_bw < bw - 1e-9 else 2
+        if ramos == 4:
+            b_e = largura_estribo(bw - 2 * c, 4, phit)
+        n_s = max(1, math.ceil(arm_f.asw_suspensao / (ramos * pm.area_barra(phit)) - 1e-9))
+        pecas.append(PecaFuro(f.nome, "suspensao", "estribo", 2 * n_s * (ramos // 2), phit, b=b_e, h=h_e,
+                              gancho=gancho_estribo(phit), ramos=ramos))
         saida.append(FuroArmado(f.nome, f.s, a, hf, f.topo * CM, f.circular, hs, hi, arm_f.trecho_suspensao,
                                 tuple(pecas)))
     return saida

@@ -73,6 +73,18 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda")
 
 
+def _lances_na_planta(prismas: list, pilar) -> list:
+    """Os prismas do pilar com o lance de cima terminando na planta em que o pilar morre. O topo do pilar acompanha a viga
+    ou a laje mais alta que chega nele (T.10h, `Pilar.desnivel_topo`), acima ou abaixo da planta; as molas G7 e o lance
+    da grelha continuam medidos até a planta, como antes da T.10h e como no TQS (achado da VI.10 no Ronaldo, 06/12/2026:
+    o P2 terminando em 14,25 com o piso em 13,95 ficava sem lance abaixo, K3-G7-SEM-LANCE)."""
+    desn = float(getattr(pilar, "desnivel_topo", 0.0) or 0.0)
+    if abs(desn) <= pg.TOL or not prismas:
+        return prismas
+    topo = max(pr.z1 for pr in prismas)
+    return [dataclasses.replace(pr, z1=pr.z1 + desn) if abs(pr.z1 - topo) <= pg.TOL else pr for pr in prismas]
+
+
 class _Gerador:
     def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int = 0) -> None:
         from estructo.modelo import desnivel_do_nivel
@@ -196,7 +208,7 @@ class _Gerador:
         aviso K3-MOLA-SECAO-VARIA na Central."""
         abaixo = acima = None
         base = topo = None
-        prismas = solidos.solidos_do_pilar(self.ed, pilar)
+        prismas = _lances_na_planta(solidos.solidos_do_pilar(self.ed, pilar), pilar)
         if self.nivel and not any(abs(pr.z0 - self.z) <= pg.TOL or abs(pr.z1 - self.z) <= pg.TOL for pr in prismas) \
                 and any(pr.z0 + pg.TOL < self.z < pr.z1 - pg.TOL for pr in prismas):
             # S.11b (D-1090, medido no .GRE da escada do Mod-Padrão no TQS V26: os 4 apoios do patamar a meia altura nos

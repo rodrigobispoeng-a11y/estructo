@@ -2438,6 +2438,10 @@ Hipóteses herdadas do app na D-285.
     a permanente (rodadas no V-PRO); ELU sem Δσp com γf·N; normal e esforços do pórtico do ELS; tabelas por face.
   - [x] VP.6 botão «Detalhar cabos»: elevação e cortes de cada cabo pelo mesmo caminho do FNSvigas e da viga protendida
     do modelo (`vpro.documento_cabos`; captura `docs/capturas/VP6-cabos.png`).
+  - [x] VP.8 passiva e cabos num detalhe só, no editor de armaduras com a aba «Protensão» (06/12/2026, pedido do Eng.
+    Rodrigo): elevação do cabo e trecho reto mudam o traçado pelos grips e a calculadora recalcula; eixos, seções, cotas,
+    ancoragens e curvas mudam só o detalhe; Ctrl+Z volta a ação (`vpro.documento_viga`, `vpro.aplicar_acao`,
+    `estructo_ui/janelas/editor_vpro.py`; capturas `docs/capturas/VP8-*.png`).
 
 ## Fase LP — Lajes protendidas e editor de lajes protendidas (frente aberta em 05/12/2026, D-1150..D-1159)
 Editor IGUAL ao Editor de Lajes Protendidas do TQS (EAGLPRO), vinculado ao pavimento; RPU e RTE só no editor, nunca no

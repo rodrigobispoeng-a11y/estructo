@@ -1314,20 +1314,6 @@ def tabela_protensao(r: vpro.ResultadoVPro) -> list:
 
 
 # ---------------------------------------------------------------------------------------------- janela principal
-class JanelaDetalhePassiva(QDialog):
-    """O detalhamento da passiva gerado pelo botão (o mesmo documento «armadura_viga» das vigas do Estructo)."""
-
-    def __init__(self, doc, pai=None, titulo: str = "Armadura passiva"):
-        super().__init__(pai)
-        from estructo_ui.desenho2d.documento_vista import VistaDocumento
-        self.setWindowTitle(f"{titulo} - {doc.nome}")
-        self.documento = doc
-        self.vista = VistaDocumento(doc)
-        lay = QVBoxLayout(self)
-        lay.addWidget(self.vista)
-        self.resize(1200, 700)
-
-
 class JanelaCalculadoraVPro(QMainWindow):
     """A janela principal (captura 01). `passiva`: {"entrada", "esforco", "par"} da viga do modelo para o botão
     «Detalhar armadura passiva» (VP.5); sem ele (avulsa), os sintetizados pelo motor."""
@@ -1338,6 +1324,7 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.passiva = passiva or {}
         self.detalhe = None
         self.detalhe_cabos = None
+        self.ajustes_cabos: dict = {}      # nome do cabo → ajustes do detalhe (aba «Protensão» do editor, VP.8)
         self.par = vpro.parametros_vpro()
         self.r_min, self.cobrimento = vpro.R_MIN_PADRAO, vpro.Z_MIN
         self.res = None
@@ -1447,17 +1434,14 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.a_prot = QAction("Protensão", self)
         for a in (self.a_tensao, self.a_flexao, self.a_cis, self.a_prot):
             resm.addAction(a)
-        self.a_detalhar = QAction("Detalhar armadura passiva", self)
+        # VP.8 (06/12/2026): passiva e cabos num detalhe só, no editor de armaduras com a aba «Protensão»
+        self.a_detalhar = QAction("Detalhar viga (passiva e cabos)", self)
         self.a_detalhar.setObjectName("detalhar_passiva")
         self.a_detalhar.setToolTip("Gera o detalhamento da armadura passiva no padrão das vigas do Estructo, com o As "
-                                   "desta calculadora (ELU com a ativa e a armadura do ato)")
-        self.a_det_cabos = QAction("Detalhar cabos", self)
-        self.a_det_cabos.setObjectName("detalhar_cabos")
-        self.a_det_cabos.setToolTip("Gera a elevação e os cortes dos cabos no padrão do FNSvigas (o mesmo detalhe da "
-                                    "viga protendida do modelo)")
+                                   "desta calculadora, e abaixo a elevação e os cortes dos cabos no padrão do "
+                                   "FNSvigas, com as ferramentas de edição do traçado (aba «Protensão»)")
         resm.addSeparator()
         resm.addAction(self.a_detalhar)
-        resm.addAction(self.a_det_cabos)
         ajuda = mb.addMenu("Ajuda")
         a_sobre = QAction("Sobre a calculadora de viga protendida", self)
         a_sobre.triggered.connect(lambda: QMessageBox.information(
@@ -1473,7 +1457,7 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.a_menos = QAction("Zoom −", self)
         for a, t in ((self.a_cabos, "Cabos"), (self.a_tensao, "σ"), (self.a_flexao, "As"), (self.a_cis, "Asw"),
                      (self.a_prot, "P"), (None, None), (self.a_enquadrar, "⤢"), (self.a_mais, "+"), (self.a_menos, "−"),
-                     (None, None), (self.a_detalhar, "Detalhar passiva"), (self.a_det_cabos, "Detalhar cabos")):
+                     (None, None), (self.a_detalhar, "Detalhar viga")):
             if a is None:
                 tb.addSeparator()
                 continue
@@ -1494,7 +1478,6 @@ class JanelaCalculadoraVPro(QMainWindow):
         self.a_cis.triggered.connect(lambda: self._tabela("Resultados - Cisalhamento", tabela_cisalhamento))
         self.a_prot.triggered.connect(lambda: self._tabela("Força de protensão", tabela_protensao))
         self.a_detalhar.triggered.connect(self.detalhar_passiva)
-        self.a_det_cabos.triggered.connect(self.detalhar_cabos)
 
     def _tabela(self, titulo, f):
         if self.res is not None:
@@ -1611,28 +1594,22 @@ class JanelaCalculadoraVPro(QMainWindow):
             self.r_min, self.cobrimento = r.value(), c.value()
 
     def detalhar_passiva(self):
+        """VP.5 + VP.8: a passiva e, abaixo, os cabos num detalhe só, no editor de armaduras com a aba «Protensão»
+        (pedido do Eng. Rodrigo, 06/12/2026: a passiva junto com a elevação dos cabos e os botões de edição do
+        traçado como no FNSvigas)."""
         if self.res is None:
-            QMessageBox.warning(self, "Detalhar armadura passiva", self.erro or "Sem resultado.")
-            return
-        from estructo.aplicacoes import viga_desenho as vd
+            QMessageBox.warning(self, "Detalhamento", self.erro or "Sem resultado.")
+            return None
+        from estructo_ui.janelas.editor_vpro import JanelaEditorVPro
         try:
-            dim, arm = vpro.detalhar_passiva(self.res, **self.passiva)
-            doc = vd.documento(dim, arm, self.viga.nome)
-        except ValueError as erro:
-            QMessageBox.warning(self, "Detalhar armadura passiva", str(erro))
-            return
-        self.detalhe = JanelaDetalhePassiva(doc, self)
+            self.detalhe = JanelaEditorVPro(self, self)
+        except (ValueError, vpro.ErroVPro) as erro:
+            QMessageBox.warning(self, "Detalhamento", str(erro))
+            return None
+        self.detalhe_cabos = self.detalhe
         self.detalhe.show()
+        return self.detalhe
 
     def detalhar_cabos(self):
-        """VP.6: a elevação e os cortes dos cabos no padrão do FNSvigas."""
-        if self.res is None:
-            QMessageBox.warning(self, "Detalhar cabos", self.erro or "Sem resultado.")
-            return
-        try:
-            doc = vpro.documento_cabos(self.res)
-        except (ValueError, vpro.ErroVPro) as erro:
-            QMessageBox.warning(self, "Detalhar cabos", str(erro))
-            return
-        self.detalhe_cabos = JanelaDetalhePassiva(doc, self, "Cabos")
-        self.detalhe_cabos.show()
+        """VP.6: a elevação e os cortes dos cabos no padrão do FNSvigas, no mesmo detalhe da passiva (VP.8)."""
+        return self.detalhar_passiva()

@@ -85,6 +85,7 @@ class VistaElevacaoRpu(QWidget):
     """Elevação de uma RPU: `mostrar(rpu, elevacao, envoltoria, combinacao)`."""
 
     perfilAlterado = Signal()
+    perfilConcluido = Signal()        # fim de uma edição na tela (arrasto solto, excentricidade digitada): gravar
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -105,6 +106,8 @@ class VistaElevacaoRpu(QWidget):
     # --- dados
     def mostrar(self, rpu, ev: el.ElevacaoRpu | None, env, combinacao: int = 0) -> None:
         self.rpu, self.ev, self.env, self.combinacao = rpu, ev, env, combinacao
+        if ev is None or self._ponto_ativo is None or self._ponto_ativo >= len(ev.cabo.elevacao):
+            self._ponto_ativo = None
         self.__dict__.pop("_cache_calculo", None)
         self.update()
 
@@ -671,10 +674,14 @@ class VistaElevacaoRpu(QWidget):
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802
         if self._arrastando and self._ponto_ativo is not None:
             k = self._ponto_ativo
+            self._movido = True
             self.mudar_excentricidade(k, self.excentricidade_no_pixel(k, ev.position().y()))
 
     def mouseReleaseEvent(self, _ev) -> None:  # noqa: N802
+        if self._arrastando and getattr(self, "_movido", False):
+            self.perfilConcluido.emit()
         self._arrastando = False
+        self._movido = False
 
     def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
         """Como o «Excentricidade num ponto» do TQS: o valor digitado em cm."""
@@ -688,6 +695,7 @@ class VistaElevacaoRpu(QWidget):
                                            round(100.0 * self.ev.excentricidade(s), 2), -100.0, 100.0, 2)
         if ok:
             self.mudar_excentricidade(k, valor / 100.0)
+            self.perfilConcluido.emit()
 
     def _valores(self, p: QPainter, q: QRectF) -> None:
         """Linhas de valores como o pé da elevação do TQS: s (m), Mcab,inf e M da combinação, em colunas."""

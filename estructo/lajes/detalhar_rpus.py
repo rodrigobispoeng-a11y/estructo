@@ -45,7 +45,7 @@ TEXTOS_OPCOES = (
 )
 PADRAO = 1
 FORA_DA_ASSINATURA = {"id", "nome", "descricao", "revisao", "detalhe", "hiperestatico_calculado",
-                      "hiperestatico"}
+                      "hiperestatico", "editada"}
 VIGA_ATRAVESSADA = 1.0     # m: a viga só apoia o perfil se o eixo da RPU a atravessa em até 1 m (não corre ao longo)
 
 

@@ -164,6 +164,10 @@ def test_tela_e_botoes(qtbot):
     def digitar(campo, texto):
         campo.editor.setText(texto)
         campo.editor.textEdited.emit(texto)
+        janela = campo.window()
+        # 06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança marca desatualizado e o Calcular refaz
+        assert janela.faixa_estado.estado != "atualizado"
+        janela.calcular_bt.click()
 
     digitar(jan.n, "3")
     assert jan.resultado is not None and not jan.resultado.ok_servico

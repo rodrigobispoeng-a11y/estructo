@@ -497,3 +497,22 @@ class CartaoIndicador(QFrame):
         pintar(self.valor, lambda: f"color:{cor or CORES.petroleo_escuro};")
         self.detalhe.setText(detalhe)
         self.detalhe.setVisible(bool(detalhe))
+
+
+TEXTO_DESATUALIZADO = "os dados mudaram depois do último cálculo; clique em Calcular (F5)"
+
+
+def botao_calcular(funcao) -> QPushButton:
+    """Botão «Calcular» (F5) do cabeçalho. 06/12/2026 (Eng. Rodrigo): «deixe todas [as calculadoras individuais] com
+    botões de calcular, ao invés de fazer isso em tempo real»."""
+    b = botao_principal("Calcular")
+    b.setObjectName("botaoCalcular")
+    b.setShortcut("F5")
+    b.clicked.connect(lambda *_: funcao())
+    return b
+
+
+def marcar_desatualizado(faixa: "FaixaEstado") -> None:
+    """Entrada mudou depois do último cálculo: o resultado mostrado fica como desatualizado até o Calcular."""
+    if faixa.estado == ATUALIZADO:
+        faixa.definir(DESATUALIZADO, TEXTO_DESATUALIZADO)

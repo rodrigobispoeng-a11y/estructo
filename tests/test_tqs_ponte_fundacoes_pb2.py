@@ -253,3 +253,37 @@ def test_raiz_dos_edificios_absoluta():
     assert m.raiz() == mt.Montador.RAIZ_PADRAO
     m = mt.Montador(SimpleNamespace(BuildingRoot=lambda: "relativa"), None, log=lambda s: None)
     assert m.raiz().is_absolute() and m.raiz().name == "relativa"
+
+
+def _p2_em_l(e):
+    p2 = e.pilares[1]
+    p2.forma = "Poligonal"
+    p2.lances[0].poligono = [(-0.3, -0.3), (0.3, -0.3), (0.3, -0.1), (-0.1, -0.1), (-0.1, 0.3), (-0.3, 0.3)]
+    return e
+
+
+def test_bloco_girado_sob_pilar_poligonal_fica_no_estructo():
+    """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): bloco B18 girado 30° sob o L do P18 derrubou o FXEXTME; sai da ida."""
+    e = _p2_em_l(_edificio())
+    e.pavimentos[0].blocos[0].angulo = math.radians(30)
+    d = ida.pacote(e)
+    assert [f["nome"] for f in d["plantas"][0]["fundacoes"]] == ["S1"]
+    assert any("bloco B1: pilar poligonal P2" in a and "fica no Estructo" in a for a in d["avisos"])
+
+
+def test_bloco_a_90_graus_sob_pilar_poligonal_continua_indo():
+    d = ida.pacote(_p2_em_l(_edificio()))
+    assert [f["nome"] for f in d["plantas"][0]["fundacoes"]] == ["S1", "B1"]
+
+
+def test_montador_zera_o_pilar_ficticio_da_fundacao_sem_ficticio():
+    """Os dados atuais do TQS passam de uma fundação à outra: sem zerar, a caixa fictícia de um bloco ia às seguintes."""
+    log: list = []
+    M = SimpleNamespace(COLUMNTYPE_R=0, COLUMNTYPE_C=1, COLUMNTYPE_P=2, COLUMNSTART_NASCEDIRT=0,
+                        FOUNDATION_ITIPOFUNDAC_SAPATA=0, FOUNDATION_ITIPOFUNDAC_BLOCO=1)
+    m = mt.Montador(None, M, log=lambda s: None)
+    ops, _ = mt.plano(ida.pacote(_edificio()))
+    s = next(op for op in ops if op[0] == "fundacao")
+    m._fundacao(_Registro(log, "mod"), _Registro(log, "f"), s)
+    g = "mod.current.globalColumnData.foundationData"
+    assert (f"{g}.ficticiousColumnXDim", "=", 0.0) in log and (f"{g}.ficticiousColumnYDim", "=", 0.0) in log

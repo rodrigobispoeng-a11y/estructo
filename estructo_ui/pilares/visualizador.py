@@ -50,7 +50,12 @@ class VisualizadorInteracao(QWidget):
         super().__init__(parent)
         self.setWindowTitle(f"{titulo} — interação N-Mx-My")
         self.secao = secao
-        self.cena = vp.cena_interacao(secao, solicitacoes, n_theta=64, n_t=51)
+        # IU.F25 (06/12/2026): a superfície de interação (64 × 51 ruínas, ~1,5 s) numa linha de cálculo, com a janela
+        # de andamento; a tela se monta depois, com a mesma cena
+        from estructo_ui.janelas import em_segundo_plano
+        self.cena = em_segundo_plano.executar(lambda: vp.cena_interacao(secao, solicitacoes, n_theta=64, n_t=51),
+                                              "Calculando a superfície de interação…", parent,
+                                              titulo="Interação N-Mx-My")
         self._curvas: dict[int, tuple] = {}
         self._secoes: dict[int, object] = {}
         self.deformadas = dict(deformadas or {})        # nome da combinação → vista.DeformadaLance

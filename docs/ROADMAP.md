@@ -2707,6 +2707,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     14 diferenças. (06/12, PR #996) restos fechados: faixa junto ao pilar até 5 mm (D-1210), espinho, ponta no pilar,
     tracejado sob face vista, variação de seção (241/PILMOR), PC1nn (D-1211), sapatas e laje; fôrma 2/0/9 (sobram V106
     aceita, L102 a conferir, VP101/V901 com fôrma do TQS desatualizada). Falta: ok visual, cotas e aceite final
+  - [x] T.10l Peso próprio da laje treliçada importada (achado VI.10, OBRA-1 +51 % no PP, 06/12/2026): o LDF do TQS V26
+    cola a 1ª coordenada negativa no comando («VNERV-4833.94, -249.57») e o 100 na chave («ESX100.0000»); os 616
+    VNERV da OBRA-1 caíam como «comando não lido» e as 14 treliçadas pesavam como maciças (D-57). Leitor aceita a
+    coordenada colada em VNERV, CAPITEL e BURACO e a chave colada no número. Teste `tests/test_tqs_trelicada_t10l.py`
+    (oráculo à mão: (γc − γEPS)·V por bloco)
   - [x] T.10n Cotas da fôrma importada (06/12/2026, D-1212, decisões do Eng. Rodrigo «Trazer as cotas do TQS» e «Uma
     casa só quando houver»): cotagem associativa do DWG nativo decifrada (117/117 iguais ao DXF), cotas e eixos da
     fôrma do TQS na planta do Estructo (`tqs.cotas_forma`, paramétricas nos vértices, estilo G.19), estilo de fôrma com
@@ -3186,8 +3191,9 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
   - [x] FR.5a conferência: FR-LAJ-12 a 17 e 09 (positivo 16–20, complementar, faixas ≥ 200 cm, negativo mínimo só
     aviso, ø8 sobre pilar, ø6,3 em garagem, casa de máquinas com malha dupla), critérios `lajes_conferencia_*` (D-1168)
-  - [ ] FR.5b opções no dimensionamento (garagem, ø8 sobre pilar, positivo 16–20, casa de máquinas)
-  - [ ] FR.5c momento volvente junto a cortina ou pilar rígido (ℓx/3)
+  - [x] FR.5b opções no dimensionamento: ø6,3 no positivo da garagem e ø8 sobre pilar ligados, positivo 16–20
+    desligado (D-1169)
+  - [ ] FR.5c casa de máquinas com malha dupla e momento volvente junto a cortina ou pilar rígido (ℓx/3)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)
 - [ ] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066)
 - [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)

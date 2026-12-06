@@ -250,3 +250,49 @@ def test_sapata_girada_no_tqs_fica_com_a_linha():
     plano = _plano(e, m)
     assert not any(x.objeto is None and x.id == _so(e, "sapatas").id for x in plano.diferenca.alterados)
     assert any(r == "Fica" and "girada 30°" in t for r, t in plano.linhas)
+
+
+def test_bloco_triangular_do_tqs_nao_acusa_caixa_nem_espacamento():
+    """Rodada PB.4b (EST-PB4B, D-1171): o B2 de 3 estacas em triângulo (150 × 137,94 no Estructo, estacas a 90 cm) voltou
+    com o polígono chanfrado do TQS (caixa 159,28 × 137,94) e SX 80,72 / SY 90. Oráculo: nenhuma mudança no B2; com o
+    comprimento 10 → 12 m no TQS, só o comprimento muda (1200 cm)."""
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    from tools.edificio_teste_tqs import projeto_teste
+    e = projeto_teste(sem_perda=True).edificios[0]
+    fund = e.pavimentos[0]
+    fund.sapatas.clear()
+    fund.vigas_alavanca.clear()
+    fund.blocos[:] = [b for b in fund.blocos if b.nome == "B2"]
+    p13 = next(p for p in e.pilares if p.nome == "P13")
+    assert (p13.x, p13.y) == (10.0, 10.0)
+
+    def ldf(comp):
+        return f"""GEOMETRIA
+ 1 1000.0, 1000.0
+  P13 1 NAS AP8004
+  P8004 'B2' 1 FUNDACAO RP13
+FIM
+DIMENSOES
+  P13 R 30.000/30.000 BASE 15.000000,15.000000 HFUN 60.000
+  P8004 G 937.68,944.02; 1062.32,944.02; 1079.64,974.02; 1017.32,1081.96; 982.68,1081.96; 920.36,974.02; BASE 1000.0,1000.0 FUNDACAO 1 0 0.0 0.0 1 150.00 129.90 60.00 3 1 30.00 5.00 80.72 90.00 30.00 {comp} 0.000 2.700 0.792
+FIM
+"""
+    topo = "GEOMETRIA\n 1 1000.0, 1000.0\n  P13 1 MOR\nFIM\nDIMENSOES\n  P13 R 30.000/30.000 BASE 15.000000,15.000000\nFIM\n"
+
+    def montado(comp):
+        plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(ldf(comp), 9.80665)),
+                   PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(topo, 9.80665))]
+        return edificio_de_ldf("T", plantas, 30.0)[0]
+    base = ida.pacote(e)
+    m = montado("1000.00")
+    plano = ao.planejar(e, base, ida.pacote(m), m)
+    b2 = [t for r, t in plano.linhas if "bloco B2" in t]
+    assert not [t for r, t in plano.linhas if r == "Muda" and "bloco B2" in t], b2
+    assert any("contorno poligonal do TQS" in t for t in b2)
+    m = montado("1200.00")
+    plano = ao.planejar(e, base, ida.pacote(m), m)
+    assert [t for r, t in plano.linhas if r == "Muda" and "bloco B2" in t] == [
+        "Fundação, bloco B2: comprimento das estacas (cm) 1000 → 1200"]
+    _executar(e, plano.diferenca)
+    assert all(s.comprimento == pytest.approx(12.0) for s in fund.blocos[0].estacas)

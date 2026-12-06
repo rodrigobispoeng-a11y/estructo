@@ -123,7 +123,7 @@ def dimensionar(m: dict, frac_fptk: float = 0.70, phi: float = PHI_PADRAO, gama_
 # «DETALHE GENÉRICO DAS ANCORAGENS» (Eng. Rodrigo, 27/11/2026, 00h07 Cuiabá): grampo U vertical (no plano da
 # elevação) Ø10 com a curva a 5 cm atrás da placa e as pernas de 25 cm voltadas para dentro da viga, de 3 cm do fundo a
 # H − 3 (dentro do estribo); barras transversais Ø10 nos cantos de dentro do U: em cima, no canto e a 15 cm dele; embaixo,
-# no canto. Um U entre cada coluna de placas e um de cada lado do grupo (D-536).
+# no canto e a 15 cm dele (06/12/2026: 4 por U). Um U entre cada coluna de placas e um de cada lado do grupo (D-536).
 PHI_U = 10.0                 # mm
 ATRAS_DA_PLACA = 5.0         # cm da face interna da placa (u = 5,62 da face da viga) até o eixo da curva do U
 PERNA_U = 25.0               # cm, da curva até a ponta da perna
@@ -183,7 +183,10 @@ def geometria(m: dict, cobrimento: float, phi_estribo: float, phi: float = PHI_U
         R = pino / 2 + r                                   # raio do eixo da dobra
         e = (pino / 2 - r) / math.sqrt(2.0)                # do centro da dobra até a transversal, por eixo
         cx = R - e                                         # do canto teórico (eixos) até a transversal
-        for x, y in ((xb + s * cx, y1 - cx), (xb + s * TRANSVERSAL_A, y1 - d), (xb + s * cx, y0 + cx)):
+        # pelo menos 4 transversais por U (Eng. Rodrigo, 06/12/2026: «deixe pelo menos 4 ferros N8 para cada U»): os 2
+        # cantos e, nas duas pernas, a 15 cm da curva (antes só a de cima)
+        for x, y in ((xb + s * cx, y1 - cx), (xb + s * TRANSVERSAL_A, y1 - d), (xb + s * cx, y0 + cx),
+                     (xb + s * TRANSVERSAL_A, y0 + d)):
             transv.append({"ponta": ponta, "pontos": [(x, y, z0), (x, y, z1)]})
     return {"phi": phi, "grampos": grampos, "transversais": transv}
 

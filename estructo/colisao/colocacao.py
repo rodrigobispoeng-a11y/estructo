@@ -1081,6 +1081,7 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
     fictícia, para o arranque (D-388)."""
     from estructo.aplicacoes.pilar_desenho import ACO_FERRO
     from estructo.desenho.barra import pino_minimo
+    from estructo.pilares.armacao import grupo_alternado
     from estructo.pilares.arranjos import ArranjoRetangular
     lances, arm, arranjos = dados["lances"], dados["armacao"], dados["arranjos"]
     # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance (cantos e intermediárias), cada barra
@@ -1121,6 +1122,13 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
                        marca=pos.numero, elemento=elemento, **kw)
         barras.append(b)
         return b
+
+    def alternada(tipo, nivel, phi, alt):
+        """A posição do grupo (alternado ou não) da emenda alternada (FR.2b), se o lance tiver as duas."""
+        cand = [p for p in arm.posicoes if p.tipo == tipo and nivel in p.lances and abs(p.bitola_mm - phi) < 1e-9]
+        if not any(getattr(p, "alternada", False) for p in cand):
+            return None
+        return next((p for p in cand if bool(getattr(p, "alternada", False)) == alt), None)
 
     def posicao(tipo, nivel, phi=None):
         for p in arm.posicoes:
@@ -1205,24 +1213,32 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         phi_l, phi_t = la.bitola_mm / 1000.0, la.estribo_mm / 1000.0
         # longitudinais (ou o arranque, no primeiro lance); com bitola de canto diferente, cada barra na posição da
         # sua bitola (U.13e3d)
-        def da_barra(phi):
+        def da_barra(phi, alt=False):
             if i == 0 and p_arr is not None:
-                p_a = arranque(phi)
+                p_a = alternada("arranque", la.nivel, phi, alt) or arranque(phi)
                 pe_ = la.cota_base - emb
                 return p_a, pe_, pe_ + (p_a.comprimento_cm - arm.gancho_arranque_cm) / 100.0
-            p_l, _q = posicao("longitudinal", la.nivel, phi)
+            p_l = alternada("longitudinal", la.nivel, phi, alt)
+            if p_l is None:
+                p_l, _q = posicao("longitudinal", la.nivel, phi)
             if p_l is None:
                 p_l, _q = posicao("longitudinal", la.nivel)
             e_ = emendas.get(la.nivel)
             pe_ = la.cota_base - (e_.descida_cm / 100.0 if e_ is not None and e_.no_lance_de_baixo else 0.0)
+            if getattr(p_l, "alternada", False) and p_l.medidas_cm:
+                pe_ = la.cota_base + p_l.medidas_cm[0] / 100.0      # FR.2b: nasce acima do nível
             return p_l, pe_, pe_ + p_l.comprimento_cm / 100.0
         pos_l = assentadas(la, nx, ny)
+        # FR.2b (D-1160): as barras do grupo da emenda alternada, em zigue-zague no contorno, como a armação
+        tem_alt = any(getattr(p, "alternada", False) and la.nivel in p.lances and p.tipo in ("arranque", "longitudinal")
+                      for p in arm.posicoes)
+        grupo_b = grupo_alternado([(q[0], q[1]) for q in pos_l]) if tem_alt else set()
         postos: list = []          # D-933: os ganchos do arranque já postos (não se cruzam)
         eixos = []                  # intermediárias (x, y, face_x, eixo sem o gancho): os grampos as seguem na rampa
         phis_l = bitolas(la, len(pos_l))
         fim = None
         for k, (x, y, canto, face_x) in enumerate(pos_l):
-            pos, pe, fim_k = da_barra(phis_l[k])
+            pos, pe, fim_k = da_barra(phis_l[k], k in grupo_b)
             fim = fim_k if fim is None else max(fim, fim_k)     # o topo do lance (estribos, hospedeiro): o maior
             corpo = [(x, y, pe), (x, y, fim_k)]
             if alvo is not None:
@@ -1270,7 +1286,8 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
                                                                                     None) is not None else 0
         q_est -= q_fund
         a = c + phi_t / 2.0
-        topo = fim if ultimo else la.cota_topo
+        # FR.2a (D-1069): no fundo do reservatório as barras sobem nas paredes e os estribos param no nível
+        topo = fim if ultimo and not getattr(arm, "topo_reservatorio_cm", 0) else la.cota_topo
         e_pe = emendas.get(la.nivel)
         pe_z = (e_pe.estribos, e_pe.s_emenda_cm / 100.0) if e_pe is not None and not e_pe.no_lance_de_baixo else None
         e_tp = emendas.get(lances[i + 1].nivel) if not ultimo else None

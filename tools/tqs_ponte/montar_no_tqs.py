@@ -186,6 +186,7 @@ def fundacao(planta: str, fu: dict) -> tuple:
 
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
 # fundação, 3 laje)
+NASCE_EM_FUNDACAO = "Pilar, sapata, bloco, tubulão ou cortina"
 NASCE_TQS = {"Vinculado no solo": "COLUMNSTART_NASCEDIRT", "Viga": "COLUMNSTART_NASCEVIGA",
              "Laje": "COLUMNSTART_NASCELAJE", "Pilar, sapata, bloco, tubulão ou cortina": "COLUMNSTART_NASCEPIFU"}
 
@@ -310,10 +311,19 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                         tuple(c["psi"]) if c.get("psi") else None))
     for p in dados["plantas"]:
         ops.append(("planta", p["nome"], p["pe_direito"], p["classe"], p["repeticoes"], p.get("fck")))
+    sobre_fundacao = {(p["nome"], n) for p in dados["plantas"] for fu in p.get("fundacoes", ())
+                      for n in fu.get("pilares", ())}
     for pil in dados["pilares"]:
         num, tit = numero_e_titulo(pil["nome"], "P")
-        trechos = []
         trechos = trechos_do_pilar(pil, ordem)
+        nasce_em = pil.get("nasce_em", "")
+        # PB.2d (rodada 05/12/2026): pilar «nascendo em fundação» na planta mais baixa sem fundação embaixo derruba a
+        # extração gráfica (FXEXTME) da planta; vai vinculado no solo, com aviso
+        if (nasce_em == NASCE_EM_FUNDACAO and trechos and ordem and trechos[0]["plantas"][0] == ordem[0]
+                and (ordem[0], pil["nome"]) not in sobre_fundacao):
+            nasce_em = "Vinculado no solo"
+            avisos.append(f"{pil['nome']}: marcado para nascer em fundação, mas não há sapata ou bloco sob ele em "
+                          f"{ordem[0]}; vai vinculado no solo (a extração gráfica do TQS para sem o apoio)")
         # Um pilar só no TQS, com uma seção por trecho (ColumnCreateSection): lançado como pilar novo, o trecho de cima
         # ganhava outro número e nascia sem fundação (1ª rodada na V26, 29/11/2026; D-681, hipótese).
         topo = trechos[-1]["plantas"][-1] if trechos else ""
@@ -324,7 +334,7 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                    if t["secao"] == "P" else None)
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
-                        pil.get("nasce_em", "")))
+                        nasce_em))
     # PB.2: fundações depois dos pilares (o número dos pilares fica com eles; a fundação vai só com o título)
     for p in dados["plantas"]:
         for fu in p.get("fundacoes", ()):

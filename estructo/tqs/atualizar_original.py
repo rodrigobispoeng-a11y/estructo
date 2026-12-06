@@ -536,14 +536,29 @@ class _Plano:
             _tipo, _pav, alvo = self._objeto(a["id"])
             if alvo is None:
                 continue
+            giro = (t["angulo"] - b["angulo"] + 180.0) % 360.0 - 180.0
+            if b["tipo"] == "sapata" and abs(giro) > 1e-3:
+                # o importador põe a sapata no ângulo do LDF (o enviado): outro ângulo é giro feito no TQS
+                self.linhas.append(("Fica", f"{onde}: girada {giro:g}° no TQS; gire à mão (base, topo e excentricidade "
+                                            "ficam as do Estructo)"))
+                continue
             t, m = self._no_quadro(t, alvo)
             if b["tipo"] == "sapata":
                 self._sapata(onde, a["id"], b, t, a)
             else:
                 self._bloco(onde, a["id"], b, t, a, m)
+        apagadas_ids = {x.id for x in self.apagados}
+        pav = next((p for p in self.e.pavimentos if p.id == pa["id"]), None)
         for b in apagadas:
-            if b.get("id") in atual:
-                self._apagar(b, f"{pa['nome']}, {b['tipo']}")
+            if b.get("id") not in atual:
+                continue
+            presas = [va.nome for va in getattr(pav, "vigas_alavanca", ()) or ()
+                      if b["id"] in (va.sapata_divisa, va.equilibrio) and va.id not in apagadas_ids]
+            if presas:
+                self.linhas.append(("Fica", f"{pa['nome']}, {b['tipo']} {b['nome']}: não existe mais no TQS, mas a "
+                                            f"viga alavanca {', '.join(presas)} depende dela; apague as duas à mão"))
+                continue
+            self._apagar(b, f"{pa['nome']}, {b['tipo']}")
         for t in novas:
             self._criar_fundacao(pa, t)
 
@@ -557,14 +572,17 @@ class _Plano:
             return t, True
         return a, False
 
-    def _mover(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
-        """Posição: o centro do topo (o ponto de inserção no TQS) andou no TQS → a origem anda o mesmo tanto."""
+    def _mover(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> tuple[float, float]:
+        """Posição: o centro do topo (o ponto de inserção no TQS) andou no TQS → a origem anda o mesmo tanto. Devolve
+        o deslocamento aplicado (m, planta)."""
         centro, muda = self._campo(onde, "posição (cm)", tuple(b["centro"]), tuple(t["centro"]), tuple(a["centro"]),
                                    lambda p, q: math.dist(p, q) <= TOL_CM, ci._xy)
-        if muda:
-            d = self._depois(ident)
-            d.origem = (round(d.origem[0] + (centro[0] - a["centro"][0]) / CM, 6),
-                        round(d.origem[1] + (centro[1] - a["centro"][1]) / CM, 6))
+        if not muda:
+            return (0.0, 0.0)
+        d = self._depois(ident)
+        dx, dy = (centro[0] - a["centro"][0]) / CM, (centro[1] - a["centro"][1]) / CM
+        d.origem = (round(d.origem[0] + dx, 6), round(d.origem[1] + dy, 6))
+        return (dx, dy)
 
     def _sapata(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
         dim, m_dim = self._campo(onde, "base (cm)", b["base"], t["base"], a["base"], _vetor, _dims)
@@ -586,6 +604,8 @@ class _Plano:
         self._armadura_editada(onde, ident)
 
     def _bloco(self, onde: str, ident: str, b: dict, t: dict, a: dict, m) -> None:
+        # a posição primeiro: as estacas do TQS (`m`) estão no sistema da origem antiga e já trazem o deslocamento
+        dx, dy = self._mover(onde, ident, b, t, a)
         dim, m_dim = self._campo(onde, "caixa (cm)", b["dim"], t["dim"], a["dim"], _vetor, _dims)
         for campo, attr, rotulo in (("altura", "altura", "altura (cm)"), ("dfs", "desnivel_topo", "DFS (cm)")):
             valor, muda = self._campo(onde, rotulo, b[campo], t[campo], a[campo])
@@ -601,7 +621,7 @@ class _Plano:
             else:
                 self.linhas.append(("Fica", f"{onde}: contorno não retangular no Estructo; a caixa nova do TQS "
                                             f"({_dims(dim)} cm) vai à mão"))
-        _n_est, m_n = self._campo(onde, "estacas", b["estacas"], t["estacas"], a["estacas"], lambda x, y: x == y,
+        _, m_n = self._campo(onde, "estacas", b["estacas"], t["estacas"], a["estacas"], lambda x, y: x == y,
                              lambda v: f"{v:g}")
         diam, m_d = self._campo(onde, "diâmetro das estacas (cm)", b["diametro"], t["diametro"], a["diametro"])
         esp, m_e = self._campo(onde, "espaçamento entre eixos (cm)", _espacamento(b), _espacamento(t),
@@ -612,9 +632,12 @@ class _Plano:
             d = self._depois(ident)
             modelo = d.estacas[0] if d.estacas else None
             novas = []
+            c, s_ = math.cos(d.angulo), math.sin(d.angulo)
+            ox, oy = c * dx + s_ * dy, -s_ * dx + c * dy           # deslocamento da origem no sistema local
             for k, e in enumerate(m.estacas, 1):
-                nova = dataclasses.replace(modelo, id=f"E{k}", x=e.x, y=e.y, diametro=diam / CM) if modelo else \
-                    dataclasses.replace(e, diametro=diam / CM)
+                x, y = round(e.x - ox, 6) + 0.0, round(e.y - oy, 6) + 0.0
+                nova = dataclasses.replace(modelo, id=f"E{k}", x=x, y=y, diametro=diam / CM) if modelo else \
+                    dataclasses.replace(e, x=x, y=y, diametro=diam / CM)
                 novas.append(nova)
             d.estacas, d.arranjo, d.espacamento_d = novas, m.arranjo, m.espacamento_d
             self.linhas.append(("Aviso", f"{onde}: estacas no arranjo «{m.arranjo}» do catálogo dentro da caixa do "
@@ -638,7 +661,6 @@ class _Plano:
                 d.folga_borda = round(folga, 4)
             if folga < -1e-6:
                 self.linhas.append(("Aviso", f"{onde}: estaca fora do contorno depois da volta; confira"))
-        self._mover(onde, ident, b, t, a)
         self._armadura_editada(onde, ident)
 
     def _armadura_editada(self, onde: str, ident: str) -> None:
@@ -657,7 +679,11 @@ class _Plano:
         novo.id = cmd.el._novo_id()
         nomes = {p.id: p.nome for p in self.montado.pilares}
         ids = {ci._chave(p.nome): p.id for p in self.e.pilares}
-        novo.pilares = [ids[k] for k in (ci._chave(nomes.get(i, "")) for i in orig.pilares) if k in ids]
+        chaves = [ci._chave(nomes.get(i, "")) for i in orig.pilares]
+        novo.pilares = [ids[k] for k in chaves if k in ids]
+        if len(novo.pilares) < len(chaves):
+            self.linhas.append(("Aviso", f"{pa['nome']}, {t['tipo']} {t['nome']}: pilar novo no TQS fica sem a ligação "
+                                         "com a fundação nova; ligue à mão depois de atualizar"))
         pav = next(p for p in self.e.pavimentos if p.id == pa["id"])
         lista = cmd.LISTAS[tipo]
         ja = len([c for c in self.criados if c.tipo == tipo and c.pavimento_id == pav.id])

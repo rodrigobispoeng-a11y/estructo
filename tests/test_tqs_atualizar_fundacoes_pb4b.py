@@ -171,12 +171,15 @@ def test_fundacao_apagada_e_nova_no_tqs():
     m = _montado(e)
     fund = m.pavimentos[0]
     fund.sapatas.clear()
+    fund.blocos.clear()
     p1 = next(p for p in m.pilares if p.nome == "P1")
     fund.blocos.append(BlocoEstacas("B2", origem=(1.10, 2.20), contorno=[(-0.30, -0.30), (0.30, -0.30), (0.30, 0.30),
                                                                          (-0.30, 0.30)], altura=0.50,
                                     estacas=[Estaca("E1", 0.0, 0.0, 0.30)], pilares=[p1.id], arranjo="1"))
     plano = _plano(e, m)
-    assert [x.objeto.nome for x in plano.diferenca.apagados] == ["S1"]
+    # B1 apagado; S1 também saiu do TQS, mas a VA1 depende dela: fica, com a linha (revisão PB.4b)
+    assert [x.objeto.nome for x in plano.diferenca.apagados] == ["B1"]
+    assert any(r == "Fica" and "sapata S1" in t and "VA1" in t for r, t in plano.linhas)
     criado = [x for x in plano.diferenca.criados if x.tipo == "BlocoEstacas"]
     assert [x.objeto.nome for x in criado] == ["B2"]
     assert criado[0].objeto.pilares == [next(p.id for p in e.pilares if p.nome == "P1")]
@@ -219,3 +222,31 @@ def test_bloco_pelo_ldf_do_tqs():
     assert b1.altura == pytest.approx(0.60)
     assert sorted(round(s.x, 6) for s in b1.estacas) == [-0.45, 0.45]
     assert len([x for x in plano.diferenca.alterados if x.objeto is None and x.depois.nome == "B4"]) == 0
+
+
+def test_bloco_que_andou_e_mudou_o_numero_de_estacas_nao_desloca_duas_vezes():
+    """Revisão PB.4b: P2 e B1 andam 10 cm em x no TQS e o bloco passa a 4 estacas em ±0,45 (planta, centradas no
+    bloco). Oráculo: origem (5,10; 0); estacas na planta em x = 5,10 ± 0,45 = 4,65 e 5,55 (e não 4,75 e 5,65)."""
+    e = _edificio()
+    m = _montado(e)
+    next(p for p in m.pilares if p.nome == "P2").x += 0.10
+    b = _so(m, "blocos")
+    b.origem = (5.10, 0.0)
+    b.contorno = [(-0.80, -0.80), (0.80, -0.80), (0.80, 0.80), (-0.80, 0.80)]
+    b.estacas = [Estaca(f"E{k}", x, y, 0.30) for k, (x, y) in enumerate(
+        ((-0.45, -0.45), (0.45, -0.45), (0.45, 0.45), (-0.45, 0.45)), 1)]
+    plano = _plano(e, m)
+    _executar(e, plano.diferenca)
+    b1 = _so(e, "blocos")
+    assert b1.origem == (pytest.approx(5.10), pytest.approx(0.0, abs=1e-9))
+    xs = sorted({round(ida._planta_de((s.x, s.y), b1.origem, b1.angulo)[0], 6) for s in b1.estacas})
+    assert xs == [pytest.approx(4.65), pytest.approx(5.55)]
+
+
+def test_sapata_girada_no_tqs_fica_com_a_linha():
+    e = _edificio()
+    m = _montado(e)
+    _so(m, "sapatas").angulo = math.radians(30.0)
+    plano = _plano(e, m)
+    assert not any(x.objeto is None and x.id == _so(e, "sapatas").id for x in plano.diferenca.alterados)
+    assert any(r == "Fica" and "girada 30°" in t for r, t in plano.linhas)

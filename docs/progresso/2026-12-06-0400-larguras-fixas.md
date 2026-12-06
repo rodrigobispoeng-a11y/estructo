@@ -1,4 +1,4 @@
-# 06/12/2026 — Caixas e quadros com largura fixa (varredura)
+## 06/12/2026 — Caixas e quadros com largura fixa (varredura)
 
 Pedido do Eng. Rodrigo (05/12/2026 22h52–23h Cuiabá, thread ESTILO DE PLOTAGEM): a coluna «Grupos padrão» dos
 Parâmetros de visualização mudava de largura com o botão clicado; depois, varredura completa: caixas, quadros e

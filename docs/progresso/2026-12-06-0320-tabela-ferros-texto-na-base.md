@@ -1,4 +1,4 @@
-# 06/12/2026 — Tabela de ferros: texto apoiado na linha de base na tela
+## 06/12/2026 — Tabela de ferros: texto apoiado na linha de base na tela
 
 Pedido do Eng. Rodrigo (05/12/2026 23h13 Cuiabá, thread ESTILO DE PLOTAGEM): na tabela de ferros de todos os
 elementos, conferir a distância entre os textos e a linha logo acima.

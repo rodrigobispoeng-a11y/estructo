@@ -1514,8 +1514,8 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         if simbolo:
             d.simbolo((x + SIMBOLO, inicio - SIMBOLO), b.simbolo)
         return topo
-    if b.gancho_cm and topo < y_topo - 1e-9:
-        # arranque separado (barra curta, D-421): chamada centralizada na barra; se não cabe, «C=» na segunda linha,
+    if (b.gancho_cm or getattr(b.pos, "curto", False)) and topo < y_topo - 1e-9:
+        # arranque separado (barra curta, D-421; FR.2c2, também o grupo curto da fundação alta, sem gancho): chamada centralizada na barra; se não cabe, «C=» na segunda linha,
         # também centralizada (pedido do Eng. Rodrigo, 19/11/2026 18h10 Cuiabá)
         meio = (pe + topo) / 2
         if L <= topo - pe - 0.2:
@@ -1610,6 +1610,12 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
             # separado, a barra curta faz traspasse com as barras do lance: continua (○, regra do Eng. Rodrigo de
             # 19/11/2026: morre só a barra sem outra no mesmo alinhamento acima); junto, segue a regra do lance
             repete = bool(getattr(p, "alternada", False))       # FR.2b: o pé igual ao do outro arranque
+            if getattr(p, "curto", False) and p.medidas_cm:
+                # FR.2c2 (D-1162): o grupo curto entra só a entrada curta na fundação alta, reto, cotado à esquerda
+                entra = p.medidas_cm[0] / 100.0
+                saida.append(_Barra(p, q, "aberta" if proprias else simb, base - entra * 100.0 / E, cota_esq=entra,
+                                    nivel_cota=base))
+                continue
             saida.append(_Barra(p, q, "aberta" if proprias else simb, base - embutimento * 100.0 / E,
                                 cota_esq=None if repete else embutimento, gancho_cm=arm.gancho_arranque_cm,
                                 nivel_cota=None if repete else base, repete_pe=repete))
@@ -2027,7 +2033,8 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     # a coluna das barras anda para a direita, para a da esquerda não chegar ao pé-direito nem ao nome do nível
     n_max = max(len(p[4]) for p in partes)
     X_B = x_a + PRUMADA_BARRA + 0.8 * max(0, n_max - 3) + max(
-        (GAP_COTA_LONGA if any(_cota_longa(b) for b in p[4]) else 0.0) for p in partes)
+        (GAP_COTA_LONGA if any(_cota_longa(b) or getattr(b.pos, "curto", False) for b in p[4]) else 0.0)
+        for p in partes)
     x_f = X_B + FAIXA_DEPOIS_BARRA + max(_folga_das_dobras(p[4], E) for p in partes)
     x_r = x_f + estilo.faixa_a_borda
     y0 = lances[0].cota_base * 100.0 / E
@@ -2049,8 +2056,10 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
             getattr(b.pos, "engarrafa", False) or b.pos.tipo == "chumbador") else 2)
         x = xb
         for j, b in enumerate(ordem):
-            if j and _cota_longa(ordem[j - 1]):
-                x -= GAP_COTA_LONGA       # a cota do trecho reto da engarrafada / do chumbador, à esquerda dela
+            if j and (_cota_longa(ordem[j - 1]) or getattr(b.pos, "curto", False)):
+                # a cota do trecho reto da engarrafada / do chumbador, à esquerda dela; FR.2c2: a do embutimento do
+                # arranque até o fundo, à esquerda dele, passaria pela chamada do grupo curto
+                x -= GAP_COTA_LONGA
             _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25, acima_a_esquerda=True)
             if j == 0 and _sobe_no_reservatorio(arm, b, cima_do_ultimo is None and i == len(partes) - 1):
                 # FR.2a (procedimento França 9300, D-1069): quanto a barra sobe acima do fundo do reservatório

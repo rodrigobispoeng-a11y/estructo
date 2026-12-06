@@ -378,15 +378,24 @@ class _Pilar:
         y0, g, gt = cota_base - embutimento, gancho_cm / 100.0, gancho_topo_cm / 100.0
         y1 = y0 + (posicao.comprimento_cm - gancho_cm - gancho_topo_cm) / 100.0
         self.f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
-            pontos=[(x + g, y0)] + _com_dobra([(x, y0), (x, y1)], dobra) + ([(x + gt, y1)] if gt else []),
+            pontos=([(x + g, y0)] if g else []) + _com_dobra([(x, y0), (x, y1)], dobra) + ([(x + gt, y1)] if gt else []),
             bitola=posicao.bitola_mm, aco=ACO_FERRO[aco],
             marca=posicao.numero, quantidade=quantidade, comprimento_cm=posicao.comprimento_cm)))
         if gt and cotas:
             self.f.texto(N_COTA, f"{gancho_topo_cm}", (x + gt / 2, y1 + self.x(1.5)))
-        if cotas:
+        if cotas and gancho_cm:
             self.f.texto(N_COTA, f"{gancho_cm}", (x + g / 2, y0 - self.x(2.5)))
+        if cotas:
             self.f.texto(N_COTA, f"{round(embutimento * 100)}", (x - self.x(1.5), y0 + embutimento / 2),
                          angulo=math.pi / 2)
+
+
+def _entrada_do_arranque(posicao, embutimento: float, gancho_cm: int) -> tuple[float, int]:
+    """(embutimento m, gancho cm) da posição do arranque: o grupo curto da fundação alta (FR.2c2, D-1162) entra só a
+    entrada curta, reto; as outras, o embutimento até o fundo com o gancho."""
+    if getattr(posicao, "curto", False) and posicao.medidas_cm:
+        return posicao.medidas_cm[0] / 100.0, 0
+    return embutimento, gancho_cm
 
 
 def contorno_das_caixas(caixas) -> list:
@@ -501,14 +510,16 @@ def documento(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco
             # arranque separado (U.13e3f, D-317): o arranque curto afastado das barras do lance, como as de um lance
             # vizinho, com a emenda no pé do primeiro lance
             for j, (p_a, q_a) in enumerate(p_arrs):
-                d.arranque(x(X_BARRA_MM) - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco,
-                           arm.gancho_arranque_cm, None, cotas=j == 0)
+                emb_j, g_j = _entrada_do_arranque(p_a, embutimento_arranque, arm.gancho_arranque_cm)   # FR.2c2
+                d.arranque(x(X_BARRA_MM) - x(3.0) * j, la.cota_base, emb_j, p_a, q_a, aco,
+                           g_j, None, cotas=j == 0 or getattr(p_a, "curto", False))
         if i == 0 and p_arr is not None and not separado:
             longs = p_arrs
             gt = getattr(arm, "gancho_topo_cm", 0) if i == len(lances) - 1 else 0     # tirante (fatia 7)
             for j, (p_a, q_a) in enumerate(longs):
-                d.arranque(xb - x(3.0) * j, la.cota_base, embutimento_arranque, p_a, q_a, aco, arm.gancho_arranque_cm,
-                           dobra, cotas=j == 0, gancho_topo_cm=gt)
+                emb_j, g_j = _entrada_do_arranque(p_a, embutimento_arranque, arm.gancho_arranque_cm)   # FR.2c2
+                d.arranque(xb - x(3.0) * j, la.cota_base, emb_j, p_a, q_a, aco, g_j,
+                           dobra, cotas=j == 0 or getattr(p_a, "curto", False), gancho_topo_cm=gt)
             fim = la.cota_base - embutimento_arranque + (p_arr.comprimento_cm - arm.gancho_arranque_cm - gt) / 100.0
         else:
             longs = _das_posicoes(arm, "longitudinal", la.nivel)
@@ -654,6 +665,8 @@ def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cob
                         # FR.2a (procedimento França 9300): acréscimo da sapata e barras acima do fundo do reservatório
                         "acrescimo_sapata_cm": int(getattr(arm, "acrescimo_sapata_cm", 0) or 0),
                         "topo_reservatorio_cm": int(getattr(arm, "topo_reservatorio_cm", 0) or 0),
+                        # FR.2c2 (D-1162): a entrada do grupo curto do arranque na fundação alta
+                        "arranque_curto_cm": int(getattr(arm, "arranque_curto_cm", 0) or 0),
                         # U.13e3b (frente Pilares): engarrafamento na seção que diminui, quando a armação o tiver
                         "engarrafamentos": [asdict(e) for e in getattr(arm, "engarrafamentos", ())]}}
 
@@ -703,6 +716,7 @@ def de_dados(dados: dict) -> dict:
         gancho_topo_cm=int(a.get("gancho_topo_cm", 0)), tirante=bool(a.get("tirante", False)),
         estribos_fundacao=_estribos_fundacao(a, lances), grampos_fundacao=bool(a.get("grampos_fundacao", False)),
         acrescimo_sapata_cm=int(a.get("acrescimo_sapata_cm", 0)), topo_reservatorio_cm=int(a.get("topo_reservatorio_cm", 0)),
+        arranque_curto_cm=int(a.get("arranque_curto_cm", 0)),
         **({"engarrafamentos": tuple(ar.Engarrafamento(**e) for e in a["engarrafamentos"])}
            if a.get("engarrafamentos") else {}))
     return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

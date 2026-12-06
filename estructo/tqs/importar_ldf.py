@@ -640,13 +640,14 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
 
 # T.1c: dados do bloco do TQS depois da palavra FUNDACAO no LDF (Mod-Padrão, conferidos nos 12 blocos com a listagem
 # BLOCO.LST e o desenho FUNDAC\0001B0NN.DWG): 5 números de controle, dimensões L e B do retângulo envolvente (cm),
-# altura H, número de estacas, forma (0 retangular, 1 triangular/poligonal), 2 números não usados, espaçamento entre
-# eixos em x e em y (cm), diâmetro da estaca (cm), comprimento da estaca (cm) e ângulo do arranjo (graus).
-# Rodada PB.4b (06/12/2026, EST-PB4B, D-1171): o 12º número (índice 11) é o embutimento da estaca no bloco (cm; 8 com
-# 8 cm enviados, 5 com 5) e o 16º (índice 15) é o COMPRIMENTO da estaca em cm (1200 com 12 m enviados, 1000 com 10 m),
-# não a carga; no formato 1 (triangular) o TQS refaz o SX (80,72 com 90 enviados) e guarda o espaçamento enviado no SY
-# (no Mod-Padrão, B4 de formato 1 com SY 0, o espaçamento está no SX). O 11º (índice 10) ainda não é identificado.
-_F_ALTURA, _F_N, _F_FORMA, _F_EMB, _F_SX, _F_SY, _F_D, _F_COMP = 7, 8, 9, 11, 12, 13, 14, 15
+# altura H, número de estacas, forma (0 retangular, 1 triangular/poligonal), diâmetro da estaca «fi» (cm), embutimento
+# «Altb» (cm), espaçamento entre eixos em x e em y (cm), distância do eixo da estaca à face «DisF» (cm), comprimento da
+# estaca (cm) e ângulo do arranjo (graus). T.10 (VI.10, 06/12/2026): o diâmetro é o 11º número (índice 10), não o 15º
+# (que é a DisF); conferido na BLOCO.LST de EST-TESTE-BLOCOS, EST-TESTE-BLOCOS-3 e das obras do aceite (fi = 40,
+# DisF = 35). Rodada PB.4b (06/12/2026, EST-PB4B, D-1171): o 12º número (índice 11) é o embutimento da estaca no bloco
+# (cm) e o 16º (índice 15) é o COMPRIMENTO da estaca em cm, não a carga; no formato 1 (triangular) o TQS refaz o SX
+# (80,72 com 90 enviados) e guarda o espaçamento enviado no SY (no Mod-Padrão, B4 de formato 1 com SY 0, no SX).
+_F_ALTURA, _F_N, _F_FORMA, _F_D, _F_EMB, _F_SX, _F_SY, _F_DISF, _F_COMP = 7, 8, 9, 10, 11, 12, 13, 14, 15
 # T.1d: sapata do TQS (1º número 0; o bloco é 1), conferida com a DIMSAP.LST do edifício Guilherme-Anna: tipo, ?, Xpil,
 # Ypil, em contato com o solo, Xsap, Ysap, colar em x e em y (pilar + 2·colar), ExcX, ExcY, altura, H0x, H0y, ângulo,
 # área de fôrmas, volume
@@ -697,7 +698,7 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             nums = _numeros_fundacao(p.extras)
             if nums and nums[0] == _F_TIPO_SAPATA:
                 continue                                 # sapata do TQS (`_sapatas`)
-            if not nums or len(nums) <= _F_D:
+            if not nums or len(nums) <= _F_DISF:
                 avisos.append(f"{pt.nome}: fundação {nome} sem os dados do bloco no LDF; não importada")
                 continue
             n, d = int(nums[_F_N]), nums[_F_D] * CM_LDF

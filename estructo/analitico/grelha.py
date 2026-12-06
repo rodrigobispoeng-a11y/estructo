@@ -633,6 +633,7 @@ class _Gerador:
     def zonas_nos_pilares(self) -> None:
         """Por viga, o trecho do eixo dentro de cada pilar vira um nó só (o apoio, G7)."""
         self.zonas: dict[str, list] = defaultdict(list)    # viga → [(s0, s1, nó)]
+        self.zona_pilar: dict[tuple, tuple] = {}            # (viga, pilar) → (s0, s1) da zona da viga no pilar
         for v, r, eixo in self.vigas:
             total = pg.comprimento(eixo)
             for pilar, poli, c in self.pilares:
@@ -666,6 +667,7 @@ class _Gerador:
                     regra = None
                 self.vinculo(no, origem, regra, molas)
                 self.zonas[v.id].append((s0, s1, s, no))
+                self.zona_pilar[(v.id, pilar.id)] = (s0, s1)
                 self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
 
     def encontros(self) -> None:
@@ -679,6 +681,8 @@ class _Gerador:
                 for ponto, forma, ponta_de in _encontros_de_vigas(ra, rb):
                     if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, poli, _c in self.pilares):
                         continue                  # dentro do pilar: cada viga vai ao seu apoio
+                    if self._na_zona_dos_dois(ponto, (va.id, ea), (vb.id, eb)):
+                        continue                  # D-1173: encostado na face, as duas já apoiam no mesmo pilar
                     nos = []
                     for v, r, eixo, outra in ((va, ra, ea, vb), (vb, rb, eb, va)):
                         s = _abscissa(eixo, ponto)
@@ -694,6 +698,17 @@ class _Gerador:
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         nos.append((v, s, eixo))
                     self.pares_elo.append(nos)
+
+    def _na_zona_dos_dois(self, ponto, *vigas) -> bool:
+        """D-1173 (VI.10b, hipótese): encontro fora do polígono do pilar, mas dentro da zona de apoio das duas vigas no
+        mesmo pilar (pontas encostadas na face, até b/2): cada viga já tem o seu nó apoiado ali, e um elo entre os dois
+        nós apoiados é recusado pelo solver (S2-ELO-APOIO). Fica como o encontro dentro do pilar."""
+        for pilar, _poli, _c in self.pilares:
+            if all((vid, pilar.id) in self.zona_pilar
+                   and self.zona_pilar[(vid, pilar.id)][0] - 1e-3 <= _abscissa(eixo, ponto)
+                   <= self.zona_pilar[(vid, pilar.id)][1] + 1e-3 for vid, eixo in vigas):
+                return True
+        return False
 
     def nascimentos_nas_vigas(self) -> None:
         for pilar in self._nascendo:

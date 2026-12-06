@@ -1717,8 +1717,11 @@ def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, a
         for papel, hb, asw, calc, cabe in (
                 ("sup", hs, arm_f.asw_sup, getattr(arm_f, "asw_sup_calc", 0.0), getattr(arm_f, "estribo_sup", True)),
                 ("inf", hi, arm_f.asw_inf, getattr(arm_f, "asw_inf_calc", 0.0), getattr(arm_f, "estribo_inf", True))):
-            if not cabe or not fur.cabe_estribo(hb, c, par.estribo_banzo_furo_min):
-                continue                          # FR.6a: banzo sem altura para estribo (a cortante foi para o outro)
+            # FR.6a: o furo calculado segue só a marca do dimensionamento (a cortante dele já foi para o outro banzo); o
+            # reforço construtivo do furo que dispensa usa o limite dos parâmetros da armação
+            if not cabe if not getattr(arm_f, "construtivo", False) else not fur.cabe_estribo(
+                    hb, c, par.estribo_banzo_furo_min):
+                continue
             if par.estribos_banzo_pela_largura:
                 # FR.6b (procedimento França 9452): mínimo pela largura a + 2c e o Asw calculado no comprimento do furo,
                 # dispensado abaixo de `dispensa_asw_banzo_furo`

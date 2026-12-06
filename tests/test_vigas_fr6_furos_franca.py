@@ -145,3 +145,28 @@ def test_criterios_do_furo_no_catalogo():
     p = am.ParametrosArmacao()
     assert (p.estribo_banzo_furo_min, p.suspensao_quatro_ramos_bw, p.estribos_banzo_pela_largura,
             p.ancoragem_furo_50phi) == (8.0, 35.0, False, False)
+
+
+def test_armacao_segue_o_dimensionamento_do_furo():
+    """Revisão FR.6 (1ª rodada): com o critério do banzo em 0 no dimensionamento, o banzo de cima tem cortante e Asw;
+    a armação feita com os parâmetros padrão (8 cm, como na protensão e na VPRO) não pode tirar o estribo dele."""
+    res = _res(FURO_BAIXO_EM_CIMA, furo_estribo_banzo_min=0.0)
+    a = res.furos[0].armadura
+    assert a.estribo_sup and a.v_sup > 0 and a.asw_sup > 0
+    fa = am.armar_viga(res).furos[0]
+    assert fa.peca("sup", "estribo") is not None
+
+
+def test_suspensao_de_quatro_ramos_na_vista_3d():
+    """4 ramos: 1 posição por lado com 2 estribos de 24 cm, um encostado em cada face (c = 2,5; bw = 40)."""
+    from estructo.colisao import viga_3d as v3
+    res = _res(b=0.40)
+    arm = am.armar_viga(res)
+    m = arm.marca(arm.furos[0].peca("suspensao", "estribo"))
+    ps = [p for p in v3.modelo(res, arm)["pecas"] if p["marca"] == m]
+    assert len(ps) == 4
+    xs = sorted({round(p["pontos"][0][0], 3) for p in ps})
+    assert len(xs) == 2                                    # uma posição de cada lado do furo
+    larguras = sorted((round(p["pontos"][0][1], 3), round(p["pontos"][1][1], 3)) for p in ps)
+    assert larguras[0] == (pytest.approx(2.75), pytest.approx(26.25))      # c + φt/2 a c + 24 − φt/2
+    assert larguras[-1] == (pytest.approx(13.75), pytest.approx(37.25))    # bw − c − 24 + φt/2 a bw − c − φt/2

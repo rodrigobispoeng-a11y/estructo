@@ -340,6 +340,11 @@ def _dentro(x: float, y: float, pol: list) -> bool:
     return dentro
 
 
+def _lances_da_planta(dados: dict, planta: str) -> list[dict]:
+    """Os pilares, na mesma ordem de `pilares_da_planta` (um por lance que chega à planta)."""
+    return [pil for pil in dados.get("pilares", ()) for lc in pil["lances"] if lc["planta"] == planta]
+
+
 def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
     """(x, y, raio que envolve a seção) dos lances que chegam à planta (cm)."""
     saida = []
@@ -540,6 +545,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
         for x, y, va, vb in cantos:
             ops.append(("canto", p["nome"], (x, y), va, vb))
+        # PB.8 (OBRA-3, V304 × P103): pilar que morre nesta planta; o nó da viga nele vai «apoia em pilar» (D-1179)
+        morrem = [q[3] for q, pil in zip(pilares_da_planta(dados, p["nome"]), _lances_da_planta(dados, p["nome"]))
+                  if pil["morre"] == p["nome"] and q[3]]
+        if morrem:
+            ops.append(("pilares_que_morrem", p["nome"], tuple(tuple(map(tuple, c)) for c in morrem)))
         # PB.8 (D-1178): contornos auxiliares nos bordos livres das lajes (uma vez cada, mesmo se dois lajes o
         # dividem) e as interseções refeitas antes das lajes, para o CreateSlab achar o contorno fechado
         feitos = set()
@@ -757,6 +767,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"CASO {op[1]} do TQS: «{op[2]}», {'acidental' if op[3] else 'permanente'}{psi}")
         elif tipo == "cruzamento":
             linhas.append(f"  {op[1]}: {op[3]} recebe {op[4]} em ({op[2][0]:g}; {op[2][1]:g})")
+        elif tipo == "pilares_que_morrem":
+            linhas.append(f"  {op[1]}: {len(op[2])} pilar(es) morrem aqui; nó de viga neles = apoia em pilar")
         elif tipo == "canto":
             linhas.append(f"  {op[1]}: canto {op[3]} × {op[4]} ligado como cruzamento em ({op[2][0]:g}; {op[2][1]:g})")
         elif tipo == "carga_linear":
@@ -1059,12 +1071,13 @@ class Montador:
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
                  f"{analise.get('p_delta', '—')})")
 
-    def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = ()) -> None:
+    def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=()) -> None:
         """Refaz as interseções da planta e define, nos nós «cruzamento sem apoio identificado», quem recebe e quem
         apoia (manual Python da V26, 12.10.3, BeamNode.crossingType). Hipótese D-681: o nó devolvido por
         GetBeamNode é o do modelo (a alteração vale no Save)."""
         M = self.M
-        pendentes = {M.BEAMCROSSING_CRUZAMENTO, getattr(M, "BEAMCROSSING_INDEFINIDO", M.BEAMCROSSING_CRUZAMENTO)}
+        cruz = getattr(M, "BEAMCROSSING_CRUZAMENTO", 2)
+        pendentes = {cruz, getattr(M, "BEAMCROSSING_INDEFINIDO", cruz)}
         f.util.DoIntersections()
         for i in range(f.iterator.GetNumObjects(M.TYPE_VIGAS)):
             viga = f.iterator.GetObject(M.TYPE_VIGAS, i)
@@ -1079,8 +1092,15 @@ class Montador:
                 if canto is not None:
                     # PB.8 (D-1179): canto de vigas iguais fora de pilar ligado como cruzamento («C» no original)
                     antes = no.crossingType
-                    no.crossingType = M.BEAMCROSSING_CRUZAMENTO
+                    no.crossingType = cruz
                     self.log(f"{pl}: canto {canto[0]} × {canto[1]}: nó de {nome} de {antes} para cruzamento")
+                    continue
+                indefinido = getattr(M, "BEAMCROSSING_INDEFINIDO", 0)
+                if no.crossingType == indefinido and any(_dentro(no.nodeX, no.nodeY, list(c)) for c in morrem):
+                    # PB.8 (OBRA-3): o nó da V304 no P103, que morre na planta, ficava indefinido; no lote o TQS o
+                    # perdeu («V304 EIXO 9RV316 11RV319», sem 10P103) e o FXEXTME parou (hipótese D-1179)
+                    no.crossingType = getattr(M, "BEAMCROSSING_APOIAPILAR", 4)
+                    self.log(f"{pl}: {nome} apoia no pilar que morre em ({no.nodeX:g}; {no.nodeY:g})")
                     continue
                 # 3ª rodada na V26 (29/11/2026): na V4 o nó da ponta da V20 ficou «N» (indefinido), não «cruzamento»;
                 # marca os dois estados ainda sem decisão
@@ -1615,8 +1635,9 @@ class Montador:
                 self.log(f"{pl}: carga por área {nome}")
         cantos = _por_planta(ops, "canto")
         encontros_pl = _por_planta(ops, "cruzamento")
-        for pl in {*encontros_pl, *cantos}:
-            self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []))
+        morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
+        for pl in {*encontros_pl, *cantos, *morrem}:
+            self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()))
         trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
         for pl in {*trechos, *rampas}:
             self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))

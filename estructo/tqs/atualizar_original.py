@@ -321,11 +321,24 @@ def _furo_txt(f: dict) -> str:
 
 
 def _cargas_trecho_iguais(a, b) -> bool:
-    # PB.8 (OBRA-2 e OBRA-3): o LDF grava a carga em trecho com 2 casas (0,666 → 0.67; 0,432 → 0.43), como a de laje
-    # (D-1110): igual até meia unidade da 2ª casa
-    tol = max(TOL_CARGA, TOL_CARGA_LDF + 1e-9)
-    return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) <= tol and _num(x[2], y[2])
-                                    and _num(x[3], y[3]) for x, y in zip(a, b))
+    """As cargas em trecho como função ao longo da viga, por caso (`_por_pedacos`): iguais se, em cada pedaço entre as
+    pontas das duas listas, os valores diferem até o arredondamento do LDF. PB.8 (OBRA-2 e OBRA-3): o LDF grava cada
+    carga com 2 casas (0,666 → 0.67, D-1110) e, onde duas se sobrepõem (V902: G 0,0225 em trechos sobrepostos → 0.02 +
+    0.02), os arredondamentos somam: até meia unidade da 2ª casa por carga, com até duas sobrepostas."""
+    tol = max(TOL_CARGA, 2 * TOL_CARGA_LDF + 1e-9)
+    for caso in {x[0] for x in (*a, *b)}:
+        xa = [x for x in a if x[0] == caso]
+        xb = [x for x in b if x[0] == caso]
+        marcos = sorted({round(t, 3) for x in (*xa, *xb) for t in (x[2], x[3])})
+        for p0, p1 in zip(marcos, marcos[1:]):
+            if p1 - p0 <= TOL_CM:
+                continue
+            m = (p0 + p1) / 2
+            va = sum(x[1] for x in xa if x[2] - 1e-6 <= m <= x[3] + 1e-6)
+            vb = sum(x[1] for x in xb if x[2] - 1e-6 <= m <= x[3] + 1e-6)
+            if abs(va - vb) > tol:
+                return False
+    return True
 
 
 def _fundacao_perto(b: dict, t: dict) -> bool:

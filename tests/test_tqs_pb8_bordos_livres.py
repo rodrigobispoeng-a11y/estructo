@@ -183,3 +183,25 @@ def test_trechos_sobrepostos_comparam_pedaco_a_pedaco():
                                                    {"caso": "G", "valor": 0.02, "trecho": [300, 500]}]}
     assert ao._cargas_trecho(v, {"G"}) == [("G", 0.0225, 0, 200), ("G", 0.045, 200, 300), ("G", 0.0225, 300, 500)]
     assert ao._cargas_trecho_iguais(ao._cargas_trecho(v, {"G"}), ao._cargas_trecho(t, {"G"}))
+
+
+def test_no_de_viga_no_pilar_que_morre_vai_apoia_em_pilar():
+    """OBRA-3: a V304 tem nó indefinido no P103, que morre na 03-COBERTURA; o lote perdia o nó e o FXEXTME parava."""
+    M = SimpleNamespace(BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_INDEFINIDO=0, BEAMCROSSING_RECEBE=1,
+                        BEAMCROSSING_APOIAVIGA=3, BEAMCROSSING_APOIAPILAR=4, TYPE_VIGAS=1)
+    nos = [SimpleNamespace(nodeX=-23.739, nodeY=966.554, crossingType=0),
+           SimpleNamespace(nodeX=286.761, nodeY=966.554, crossingType=0)]
+    v = SimpleNamespace(beamIdent=SimpleNamespace(objectTitle="V304", objectNumber=304), NumNodes=lambda: 2,
+                        GetBeamNode=lambda k: nos[k])
+    f = SimpleNamespace(util=SimpleNamespace(DoIntersections=lambda: None),
+                        iterator=SimpleNamespace(GetNumObjects=lambda t: 1, GetObject=lambda t, i: v))
+    p103 = ((-36.239, 959.554), (-11.239, 959.554), (-11.239, 973.554), (-36.239, 973.554))
+    mt.Montador(None, M, log=lambda s: None)._cruzamentos(f, "03-COBERTURA", [], [], [p103])
+    assert [n.crossingType for n in nos] == [4, 0]
+
+
+def test_plano_marca_os_pilares_que_morrem_na_planta():
+    from tests.test_tqs_ida import edificio_exemplo
+    ops, _ = mt.plano(ida.pacote(edificio_exemplo()))
+    morrem = {op[1]: len(op[2]) for op in ops if op[0] == "pilares_que_morrem"}
+    assert morrem == {"Cobertura": 1}          # P1 morre na Cobertura; o P2 (circular, sem contorno) fica de fora

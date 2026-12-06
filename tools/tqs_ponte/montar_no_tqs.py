@@ -1347,6 +1347,9 @@ def processar(TQSExec, nome: str, pasta_tqs=None, vigas_grelha: bool = False):
         job.Execute()
     if vigia.fechadas:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) no lote; textos em {JANELAS}")
+    if SEGUNDO_PLANO and hasattr(vigia, "minimizadas") and not vigia.minimizadas:
+        print("AVISO: o lote do TQS rodou sem nenhuma janela minimizada pela vigia; confira se ela reconheceu o lote "
+              "(caixas de erro podem ter ficado na tela)")
     return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
 
 
@@ -1486,7 +1489,8 @@ def main(argv=None) -> int:
         erro = (processar(TQSExec, nome, pasta_tqs, vigas_grelha=True) if args.vigas_grelha
                 else processar(TQSExec, nome, pasta_tqs))
     gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
-    gravar_volta(TQSBuild, nome, TQSModel, pasta_tqs)
+    with _vigia(None):                       # rodada EST-PB6D: caixa do TQS depois do lote, na leitura da volta
+        gravar_volta(TQSBuild, nome, TQSModel, pasta_tqs)
     if erro:
         print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"
               "Abra o edifício no TQS, corrija ou processe pelo gerenciador e depois use «TQS › Trazer do TQS».")

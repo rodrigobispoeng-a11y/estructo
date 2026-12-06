@@ -62,6 +62,25 @@ def linhas_do_trecho(t: dc.TrechoDimensionado) -> list[tuple[str, str, str, str,
     return saida
 
 
+SUGESTAO, FORA_DA_TABELA = "Sugestão", "Fora da tabela"
+
+
+def linhas_das_estroncas(sugestoes) -> list[tuple[str, str, str, str, str]]:
+    """FR.9a (França 9505, D-1244): uma linha por laje que trava o trecho, com a reação característica por metro (na
+    unidade da tela) e a seção sugerida pela tabela de pré-dimensionamento; fora da tabela em vermelho."""
+    from estructo.fundacoes.cortinas import estroncas as es
+    saida = []
+    for s in sugestoes:
+        rk = un.formatar_grandeza(s.rk_m, "forca_por_comprimento", 2, com_unidade=True)
+        tracao = " (tração: a laje puxa a cortina)" if s.tracao else ""
+        saida.append((s.trecho, f"Estronca na laje {s.laje}", f"R = {rk}{tracao} → {s.texto}",
+                      FORA_DA_TABELA if s.fora_da_tabela else SUGESTAO,
+                      "Reação característica da laje por metro de cortina na fase final (empuxo em repouso), a mesma "
+                      f"que vai ao pórtico. Pré-dimensionamento pela tabela do {es.FONTE}; limites e seções nos "
+                      "critérios «Cortinas de estacas». Só sugestão: não muda o modelo nem a prancha."))
+    return saida
+
+
 class JanelaCalculoCortina(QWidget):
     """Cálculo da cortina do modelo. `calculado(ResultadoCortina)` sai a cada cálculo."""
     calculado = Signal(object)
@@ -148,7 +167,12 @@ class JanelaCalculoCortina(QWidget):
             f"{c.nome}: {c.tipologia.lower()}, ø{_n(100 * c.diametro, 0)} cm c/ {_n(100 * c.espacamento, 1)} cm, "
             f"H = {_n(c.altura_escavacao)} m, estaca {c.tipo_estaca.lower()}. "
             f"Situação: {r.estado}" + (f" ({r.erro})" if r.erro else "") + ".")
-        linhas = [x for t in r.trechos for x in linhas_do_trecho(t)]
+        from estructo.fundacoes.cortinas import estroncas as es
+        self.sugestoes_estroncas = es.sugestoes(self.edificio, c, r, self.projeto)      # FR.9a
+        por_trecho: dict[str, list] = {}
+        for x in linhas_das_estroncas(self.sugestoes_estroncas):
+            por_trecho.setdefault(x[0], []).append(x)
+        linhas = [x for t in r.trechos for x in (*linhas_do_trecho(t), *por_trecho.get(t.nome, ()))]
         self.tabela.setRowCount(len(linhas))
         from estructo_ui import tema
         ruim = QColor(tema.tokens()["vermelho"])
@@ -156,7 +180,7 @@ class JanelaCalculoCortina(QWidget):
             for j, texto in enumerate((trecho, item, valor, situacao)):
                 cel = QTableWidgetItem(str(texto))
                 cel.setToolTip(dica)
-                if j == 3 and situacao == dc.NAO_ATENDE:
+                if j == 3 and situacao in (dc.NAO_ATENDE, FORA_DA_TABELA):
                     cel.setForeground(ruim)
                 self.tabela.setItem(i, j, cel)
         self.hipoteses.clear()

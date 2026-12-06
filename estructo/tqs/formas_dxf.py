@@ -75,6 +75,7 @@ class CotaTQS:
     a: Ponto
     b: Ponto
     posicao: Ponto               # onde está o texto
+    linha: Ponto | None = None   # T.10: um ponto da linha de cota (o meio dela), m; None se não foi achada
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,7 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
 def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
     cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas, degraus = [], [], [], [], [], [], [], []
-    cota_aberta, pontos_cota = None, []
+    cota_aberta, pontos_cota, tracos_cota = None, [], []
     superiores = []
 
     def em_m(pts):
@@ -204,6 +205,12 @@ def formas_das_entidades(entidades) -> FormasTQS:
             insercoes.append(em_m(e.pontos[:1])[0])
         elif camada == "EIXOS" and tipo == "LINE":
             linhas_eixo.append(tuple(em_m(e.pontos[:2])))
+        elif tipo == "COTA":                         # T.10: cotagem associativa do DWG nativo (`formas_dwg`)
+            cota = _cota_do_dwg(e)
+            if cota is None:
+                ilegiveis.append("(DWG)")
+            else:
+                cotas.append(cota)
         elif camada == "COTAS" and tipo == "TEXT":
             if cota_aberta is not None:
                 ilegiveis.append(cota_aberta.texto)
@@ -212,12 +219,14 @@ def formas_das_entidades(entidades) -> FormasTQS:
                 and math.dist(e.pontos[0], e.pontos[1]) <= 1e-9:
             pontos_cota.append(em_m(e.pontos[:1])[0])
             if len(pontos_cota) == 2:
-                cota = _cota(cota_aberta, *pontos_cota)
+                cota = _cota(cota_aberta, *pontos_cota, tracos_cota)
                 if cota is None:
                     ilegiveis.append(cota_aberta.texto)
                 else:
                     cotas.append(cota)
-                cota_aberta = None
+                cota_aberta, tracos_cota = None, []
+        elif camada == "COTAS" and tipo == "LINE" and cota_aberta is None:
+            tracos_cota.append(tuple(em_m(e.pontos[:2])))   # T.10: linha de cota, chamadas e tiques antes do TEXT
         if tipo == "TEXT" and camada in CAMADAS_TEXTO:
             textos.setdefault(camada, []).append((e.texto, em_m(e.pontos[:1])[0]))
     if cota_aberta is not None:
@@ -232,7 +241,39 @@ def formas_das_entidades(entidades) -> FormasTQS:
                      tuple(ocultas), tuple(degraus), tuple(superiores))
 
 
-def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
+def texto_da_medida(medida_m: float) -> str:
+    """O valor que o TQS escreve na cota da fôrma: cm com uma casa, sem o «.0» (FOR0004: «158.5», «19», «2501.9»)."""
+    return f"{round(medida_m / CM, 1):.1f}".removesuffix(".0")
+
+
+def _cota_do_dwg(e: EntidadeForma) -> CotaTQS | None:
+    """T.10: a cota da cotagem associativa do DWG (`formas_dwg._cota_associativa`): pontos A, B, meio da linha de cota
+    e texto, em cm; rotação = direção da medida. O texto é a medida (o bloco não guarda o valor escrito)."""
+    a, b, meio, texto = ((q[0] * CM, q[1] * CM) for q in e.pontos)
+    r = math.radians(e.rotacao)
+    d = (math.cos(r), math.sin(r))
+    medida = abs((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1])
+    if medida <= 1e-9:
+        return None
+    return CotaTQS(texto_da_medida(medida), round(medida / CM, 1) * CM, d, a, b, texto, meio)
+
+
+def _linha_de_cota(tracos, d: Ponto, a: Ponto, b: Ponto) -> Ponto | None:
+    """O meio da linha de cota entre os traços que vêm antes do TEXT no DXF: o traço paralelo à medida que cobre a
+    projeção dos dois pontos medidos (as chamadas são perpendiculares e os tiques, curtos e oblíquos)."""
+    ca, cb = sorted((a[0] * d[0] + a[1] * d[1], b[0] * d[0] + b[1] * d[1]))
+    melhor = None
+    for p, q in tracos:
+        comp = math.dist(p, q)
+        if comp <= 1e-9 or abs(((q[0] - p[0]) * d[1] - (q[1] - p[1]) * d[0]) / comp) > TOLERANCIA_PARALELO:
+            continue
+        cp, cq = sorted((p[0] * d[0] + p[1] * d[1], q[0] * d[0] + q[1] * d[1]))
+        if cp <= ca + 1e-6 and cq >= cb - 1e-6 and (melhor is None or comp < melhor[0]):
+            melhor = (comp, ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2))
+    return None if melhor is None else melhor[1]
+
+
+def _cota(texto: EntidadeForma, a: Ponto, b: Ponto, tracos=()) -> CotaTQS | None:
     """A cota do TEXT e dos dois pontos medidos, se o valor escrito for a medida na direção do texto."""
     try:
         valor = float(texto.texto.strip().replace(",", ".")) * CM
@@ -244,7 +285,7 @@ def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
     if abs(medida - valor) > TOLERANCIA_TEXTO_COTA:
         return None
     p = texto.pontos[0]
-    return CotaTQS(texto.texto.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM))
+    return CotaTQS(texto.texto.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM), _linha_de_cota(tracos, d, a, b))
 
 
 def _mesmo_contorno(a, b, tol: float) -> bool:

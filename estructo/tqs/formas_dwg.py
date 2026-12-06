@@ -13,8 +13,13 @@ como `dwg_ferros` já lê os ferros. Formato registrado em `docs/inventario/TQS-
 - entidades: LINE (1: x1 y1 x2 y2), CIRCLE (3: x y r), TEXT (7: x y h, tamanho e texto, e a rotação em radianos se o
   bit 0 das opções estiver ligado), POLYLINE (19) / VERTEX (20: x y) / SEQEND (17); a polilinha fechada tem o bit 0
   das opções ligado e a bandeira 1 no 1º byte dos dados;
-- entidades próprias do TQS (tipo 22, cabeçalho de 264 bytes e bloco de dados) são puladas. A cotagem associativa
-  (IPOCOT) fica de fora: as cotas do DWG não são lidas (no DXF elas vêm explodidas em LINE e TEXT).
+- entidades próprias do TQS (tipo 22, cabeçalho de 264 bytes e bloco de dados) são puladas, menos a cotagem associativa
+  (T.10, «IPOCOT» no byte 8 do cabeçalho), que vira uma entidade «COTA» (`_cota_associativa`). O bloco dela, decifrado no
+  FOR0004 do edifício de conferência (117 cotas, todas iguais às do DXF que o próprio TQS exportou, fora do
+  repositório): dois textos com tamanho int32 na frente («TQS Modelador Estrutural», «Cotagem Associativa»), três int32
+  e, a partir daí (base `o`), os pontos medidos A e B e o meio da linha de cota (6 doubles, cm), o ângulo da medida em
+  graus em `o + 64` e o ponto de inserção do texto em `o + 248` (2 doubles, cm). O valor escrito não está no bloco: é a
+  medida, com uma casa (`formas_dxf`). Formato em `docs/inventario/TQS-DWG-FERROS.md`.
 
 Coordenadas em cm, como no DXF.
 """
@@ -29,6 +34,7 @@ from estructo.tqs.formas_dxf import EntidadeForma
 
 _LINHA, _CIRCULO, _TEXTO, _FIM_SEQ, _POLILINHA, _VERTICE, _PROPRIA = 1, 3, 7, 17, 19, 20, 22
 _TAM_CABECALHO_PROPRIO = 264
+_IPOCOT = b"IPOCOT"
 
 # Nível do TQS → nome da camada no DXF exportado pelo TQS (só os que `formas_dxf` usa). Os outros ficam pelo número.
 NOMES_CAMADAS = {
@@ -47,6 +53,31 @@ def _texto_limpo(s: str) -> str:
     for cod, troca in _CODIGOS_TEXTO.items():
         s = s.replace(cod, troca)
     return s.replace("%%u", "").replace("%%U", "").replace("%%o", "").replace("%%O", "").strip()
+
+
+def _cota_associativa(bloco: bytes, camada: str) -> EntidadeForma | None:
+    """A cotagem associativa do TQS (IPOCOT) como entidade «COTA»: pontos = (A, B, meio da linha de cota, inserção do
+    texto), rotação = ângulo da medida em graus. None se o bloco não tem o formato conhecido (a cota fica de fora e a
+    conferência não a conta)."""
+    try:
+        o = 0
+        for _ in range(2):                                        # «TQS Modelador Estrutural», «Cotagem Associativa»
+            n = struct.unpack_from("<i", bloco, o)[0]
+            if not 0 <= n <= 64:
+                return None
+            o += 4 + n
+        if b"Cotagem" not in bloco[:o]:
+            return None
+        o += 12
+        ax, ay, bx, by, lx, ly = struct.unpack_from("<6d", bloco, o)
+        angulo = struct.unpack_from("<d", bloco, o + 64)[0]
+        tx, ty = struct.unpack_from("<2d", bloco, o + 248)
+    except struct.error:
+        return None
+    valores = (ax, ay, bx, by, lx, ly, angulo, tx, ty)
+    if not all(math.isfinite(v) and abs(v) < 1e7 for v in valores):
+        return None
+    return EntidadeForma(camada, "COTA", ((ax, ay), (bx, by), (lx, ly), (tx, ty)), rotacao=angulo)
 
 
 def entidades_dwg(origem: str | Path | bytes) -> list[EntidadeForma]:
@@ -73,6 +104,10 @@ def entidades_dwg(origem: str | Path | bytes) -> list[EntidadeForma]:
             n = struct.unpack_from("<i", d, p + tam)[0]
             if n < 0 or p + tam + 4 + n > len(d):
                 raise ErroDWGTQS(f"bloco da entidade própria incompleto em {p}")
+            if d[p + 8:p + 14] == _IPOCOT:
+                cota = _cota_associativa(d[p + tam + 4:p + tam + 4 + n], NOMES_CAMADAS.get(nivel, str(nivel)))
+                if cota is not None:
+                    saida.append(cota)
             p += tam + 4 + n
             continue
         r = d[p:p + tam]

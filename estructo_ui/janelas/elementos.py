@@ -18,6 +18,7 @@ from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
+from estructo_ui.textos_tela import curto
 
 AJUDA_DESNIVEL = ("Desnível do topo em relação ao nível do pavimento. <b>Positivo</b>: o topo fica "
                   "<b>abaixo</b> do nível (a planta indica −XX cm). <b>Negativo</b>: o topo fica "
@@ -26,7 +27,8 @@ AJUDA_DESNIVEL = ("Desnível do topo em relação ao nível do pavimento. <b>Pos
 BOTOES_TITULO = (("proximo_titulo", "proximo_titulo", "Próximo título disponível (não usado)"),
                  ("padrao_titulo", "padrao_titulo", "Padrão de títulos: prefixo, sufixo e nota"))
 SIM_NAO = (("Sim", True), ("Não", False))
-ESCOPOS = (("Todas as plantas com a mesma seção", "todas"), ("Só a planta atual", "atual"))
+# AB.5b (06/12/2026): textos curtos que cabem no painel em 1366 px (o texto inteiro fica na dica da lista)
+ESCOPOS = ((curto("Todas as plantas com a mesma seção"), "todas"), ("Só a planta atual", "atual"))
 
 
 def _opcoes(lista: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
@@ -68,7 +70,8 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("revestimento", "Revestimento", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
         Propriedade("nasce_pavimento_id", "Nasce na planta", "Plantas", ESCOLHA, opcoes=plantas),
         Propriedade("morre_pavimento_id", "Morre na planta", "Plantas", ESCOLHA, opcoes=plantas),
-        Propriedade("nasce_em", "Nasce em", "Plantas", ESCOLHA, opcoes=_opcoes(el.APOIOS_PILAR)),
+        Propriedade("nasce_em", "Nasce em", "Plantas", ESCOLHA,
+                    opcoes=tuple((curto(x), x) for x in el.APOIOS_PILAR)),
         Propriedade("plantas", "Lances", "Plantas", CALCULADO, calcular=lambda o: o.get("plantas")),
         Propriedade("trabalho", "Trabalha em", "Modelo", ESCOLHA, opcoes=_opcoes(el.TRABALHO_PILAR)),
         Propriedade("recebe_vento", "Recebe vento", "Modelo", ESCOLHA, opcoes=SIM_NAO),

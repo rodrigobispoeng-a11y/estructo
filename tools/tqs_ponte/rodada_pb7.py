@@ -18,6 +18,13 @@ Peças (valores de teste, não de projeto), a partir do edifício de teste sem p
   Fundação), h = 0,40, B = 1,50, a = 0,30, t = 0,20; a L1 trava o topo (repouso);
 - Piso 1: sai a V2 (y = 10) e entra a cortina CE1 de estacas Ø 60 a 1,00 m na mesma linha, viga de coroamento 80/75;
 - Piso 1: a V4 (x = 20) marcada «Simula cortina» e em contato com o solo.
+
+Variantes (rodada EST-PB7 de 06/12/2026: o lote parou no FXEXTME do Piso 1), para isolar a causa, cada uma num
+edifício próprio (`preparar DEST --variante X` grava DEST/pb7X; montar com `--nome EST-PB7X`):
+- A: só o muro M1 como viga-cortina, SEM a carga de empuxo (EMPU desligado);
+- B: só o muro M1 com a carga de empuxo (como na rodada inteira, sem CE1 e sem a V4 marcada);
+- C: só a cortina CE1 (viga de coroamento);
+- D: só a V4 marcada «Simula cortina» e em contato com o solo.
 """
 from __future__ import annotations
 
@@ -28,36 +35,47 @@ from pathlib import Path
 PECAS = ("V4", "V901", "V902", "M1", "CE1")
 
 
-def mexer(e) -> None:
+VARIANTES = {"": ("M1", "CE1", "V4"), "A": ("M1",), "B": ("M1",), "C": ("CE1",), "D": ("V4",)}
+
+
+def mexer(e, pecas=VARIANTES[""]) -> None:
     from estructo.modelo import cortinas as co
     from estructo.modelo import muros as mu
     p1 = next(p for p in e.pavimentos if p.nome == "Piso 1")
-    p1.vigas = [v for v in p1.vigas if v.nome not in ("V2", "V3")]
+    p1.vigas = [v for v in p1.vigas if not (v.nome == "V3" and "M1" in pecas or v.nome == "V2" and "CE1" in pecas)]
     # linha de referência (face livre, L-INT) em x = 0,10: o fuste vai de 0,10 a −0,10, eixo em x = 0; de (0,1; 0) a
     # (0,1; 10) o aterro (x < 0) fica à esquerda
-    p1.muros.append(mu.Muro(nome="M1", pontos=[(0.10, 0.0), (0.10, 10.0)], lado_aterro="Esquerdo", altura=3.0,
-                            altura_base=0.40, largura_base=1.50, ponta=0.30, espessura_topo=0.20,
-                            espessura_base=0.20, integrado=True, tensao_admissivel=200.0))
-    p1.cortinas.append(co.CortinaEstacas(nome="CE1", pontos=[(0.0, 10.0), (20.0, 10.0)], largura_viga=0.80,
-                                         altura_viga=0.75, altura_escavacao=3.0))
-    v4 = next(v for v in p1.vigas if v.nome == "V4")
-    v4.simula_cortina, v4.ambiente = True, "Solo"
+    if "M1" in pecas:
+        p1.muros.append(mu.Muro(nome="M1", pontos=[(0.10, 0.0), (0.10, 10.0)], lado_aterro="Esquerdo", altura=3.0,
+                                altura_base=0.40, largura_base=1.50, ponta=0.30, espessura_topo=0.20,
+                                espessura_base=0.20, integrado=True, tensao_admissivel=200.0))
+    if "CE1" in pecas:
+        p1.cortinas.append(co.CortinaEstacas(nome="CE1", pontos=[(0.0, 10.0), (20.0, 10.0)], largura_viga=0.80,
+                                             altura_viga=0.75, altura_escavacao=3.0))
+    if "V4" in pecas:
+        v4 = next(v for v in p1.vigas if v.nome == "V4")
+        v4.simula_cortina, v4.ambiente = True, "Solo"
     e.nome = "PB7"
 
 
-def preparar(dest: Path) -> int:
+def preparar(dest: Path, variante: str = "") -> int:
     from estructo.modelo import arquivo
     from estructo.tqs import ida
     from tools.edificio_teste_tqs import projeto_teste
     proj = projeto_teste(sem_perda=True)
-    mexer(proj.edificios[0])
-    d = dest / "pb7"
+    mexer(proj.edificios[0], VARIANTES[variante])
+    d = dest / f"pb7{variante}"
     d.mkdir(parents=True, exist_ok=True)
     original = d / "original.estr"
     if original.exists():
         original.unlink()
     arquivo.salvar(proj, original)
     dados = ida.gravar(proj.edificios[0], d / "ida.json", proj)
+    if variante == "A":            # sem a carga de empuxo: o muro vai só como viga-cortina
+        for p in dados["plantas"]:
+            for m in p.get("muros", ()):
+                m["empuxo"] = []
+        (d / "ida.json").write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"pb7: {d / 'ida.json'} ({len(dados['avisos'])} avisos)")
     for a in dados["avisos"]:
         print("  ", a)
@@ -142,7 +160,8 @@ def conferir(dest: Path, pasta_tqs: Path, volta_json: Path | None) -> int:
 
 def main(argv: list[str]) -> int:
     if len(argv) >= 3 and argv[1] == "preparar":
-        return preparar(Path(argv[2]))
+        variante = argv[argv.index("--variante") + 1].upper() if "--variante" in argv else ""
+        return preparar(Path(argv[2]), variante)
     if len(argv) >= 4 and argv[1] == "conferir":
         volta = Path(argv[argv.index("--volta") + 1]) if "--volta" in argv else None
         return conferir(Path(argv[2]), Path(argv[3]), volta)

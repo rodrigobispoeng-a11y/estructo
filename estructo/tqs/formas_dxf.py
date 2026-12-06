@@ -615,14 +615,19 @@ def _sapatas(pav, figs, formas: FormasTQS, tol, saida: list[Diferenca]) -> int:
     camada SAPATAS do TQS; o título da camada «73» mais perto da base é o da sapata. Arestas da camada SAPATAS que não
     são de nenhuma sapata do Estructo também são diferença (uma por grupo próximo)."""
     from estructo.geometria import poligonos as pg
-    ids = {s.id for s in getattr(pav, "sapatas", [])}
+    # T.10f (Yara, 00-FUNDAÇÃO): o TQS desenha os blocos na mesma camada SAPATAS; sem eles, os 48 blocos saíam como
+    # «linhas de sapata na fôrma do TQS sem sapata do Estructo»
+    ids_sapatas = {s.id for s in getattr(pav, "sapatas", [])}
+    ids = ids_sapatas | {b.id for b in getattr(pav, "blocos", [])}
     sapatas = [f for f in figs if f.elemento_id in ids]
     if not sapatas and not formas.sapatas:
         return 0
     usadas: set[int] = set()
     for f in sapatas:
         base = f.contornos[0]
-        arestas = [(base[k], base[(k + 1) % len(base)]) for k in range(len(base))] + list(f.arestas or ())
+        # no bloco, só o contorno (as arestas da figura são o símbolo das estacas, fora da camada SAPATAS)
+        arestas = [(base[k], base[(k + 1) % len(base)]) for k in range(len(base))] + (
+            list(f.arestas or ()) if f.elemento_id in ids_sapatas else [])
         faltam = [(a, b) for a, b in arestas if not _segmento_na_lista(a, b, formas.sapatas, tol)]
         for k, (c, d) in enumerate(formas.sapatas):
             if _segmento_na_lista(c, d, arestas, tol):

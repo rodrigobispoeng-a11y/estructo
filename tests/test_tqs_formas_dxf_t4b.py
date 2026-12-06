@@ -399,3 +399,27 @@ def test_escada_de_outra_planta_nao_e_diferenca(tmp_path):
         m.add_text("L9", dxfattribs={"layer": "NOMELAJE", "insert": (300, 60)})
     assert _mensagens(_conferir(tmp_path, ed, cob, mais=nomes)) == [
         "L9: laje da fôrma do TQS que não está na planta do Estructo"]
+
+
+def test_bloco_na_camada_sapatas_do_tqs(tmp_path):
+    """T.10f (Yara, 00-FUNDAÇÃO): o TQS desenha o bloco na camada SAPATAS. Bloco do Estructo de 1,00 × 0,60 centrado em
+    (5,00; 0,00) e, na fôrma do TQS, só as 4 arestas dele: confere (antes, «4 linha(s) de sapata ... sem sapata do
+    Estructo»)."""
+    from estructo.modelo import elementos as el
+    e, pav = _sapatas()
+    pav.sapatas = [s for s in pav.sapatas if s.nome != "S7"]
+    from estructo.fundacoes.blocos.contrato import Estaca
+    pav.blocos.append(el.BlocoEstacas(nome="S7", origem=(5.0, 0.0),
+                                      contorno=[(-0.5, -0.3), (0.5, -0.3), (0.5, 0.3), (-0.5, 0.3)],
+                                      estacas=[Estaca("E1", 0.0, 0.0, 0.30)]))
+    d = ezdxf.new()
+    m = d.modelspace()
+    m.add_circle((0, 0), 20, dxfattribs={"layer": "PILNASC"})
+    m.add_polyline2d([(490.5, -15), (509.5, -15), (509.5, 15), (490.5, 15)], close=True,
+                     dxfattribs={"layer": "PILNASC"})
+    base = [(450, -30), (550, -30), (550, 30), (450, 30)]
+    for k in range(4):
+        m.add_polyline2d([base[k], base[(k + 1) % 4]], dxfattribs={"layer": "SAPATAS"})
+    d.saveas(tmp_path / "FOR0001.DXF")
+    msgs = _mensagens(fd.conferir(e, pav.id, fd.ler_formas(tmp_path / "FOR0001.DXF")))
+    assert not any("sapata" in x for x in msgs if "S1" not in x), msgs

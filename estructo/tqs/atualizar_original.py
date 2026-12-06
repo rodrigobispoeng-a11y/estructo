@@ -187,10 +187,49 @@ def _no_perfil(p, s: float) -> tuple[float, float, float]:
     return x
 
 
-def _cargas_trecho(v: dict, casos, inverter: bool = False) -> list[tuple[str, float, float, float]]:
+def _apoios_na_viga(v: dict, pilares, planta: str) -> list[tuple[float, float]]:
+    """PB.5b: trechos (s0, s1 em cm, no sentido da viga) do eixo ocupados pelos pilares da planta. O TQS tira da carga
+    linear o pedaço sobre o pilar (rodada PB.5, 06/12/2026: 1 tf/m de 200 a 800 cm na V2 voltou 200–485 e 515–800,
+    com o P12 de 30 cm em 500); o vão vale a meia maior dimensão do pilar para cada lado do ponto projetado no eixo."""
+    pts = v["pontos"]
+    saida = []
+    for pil in pilares:
+        for lc in pil.get("lances", ()):
+            if lc.get("planta") != planta:
+                continue
+            if lc.get("poligono"):
+                xs, ys = [q[0] for q in lc["poligono"]], [q[1] for q in lc["poligono"]]
+                meia = max(max(xs) - min(xs), max(ys) - min(ys)) / 2
+            else:
+                meia = max(lc.get("b") or 0.0, lc.get("h") or 0.0) / 2
+            c = lc["centro"]
+            acum, melhor = 0.0, None
+            for p0, p1 in zip(pts, pts[1:]):
+                L = math.dist(p0, p1)
+                if L <= 0:
+                    continue
+                u = ((c[0] - p0[0]) * (p1[0] - p0[0]) + (c[1] - p0[1]) * (p1[1] - p0[1])) / (L * L)
+                u = min(1.0, max(0.0, u))
+                d = math.dist(c, (p0[0] + u * (p1[0] - p0[0]), p0[1] + u * (p1[1] - p0[1])))
+                if melhor is None or d < melhor[0]:
+                    melhor = (d, acum + u * L)
+                acum += L
+            if melhor is not None and melhor[0] <= meia + TOL_CM:
+                saida.append((melhor[1] - meia, melhor[1] + meia))
+    return saida
+
+
+def _cargas_trecho(v: dict, casos, inverter: bool = False, apoios=()) -> list[tuple[str, float, float, float]]:
     """PB.5: cargas em trecho da viga (caso, tf/m, s0, s1 em cm), dos casos lidos, juntando trechos seguidos do mesmo
-    caso e valor (a ida parte a carga nos vértices do eixo; o TQS a devolve em pedaços)."""
+    caso e valor (a ida parte a carga nos vértices do eixo; o TQS a devolve em pedaços) e, PB.5b, pedaços separados
+    só por um pilar (`apoios`, de `_apoios_na_viga`, no sentido da viga lida)."""
     comp = sum(math.dist(p, q) for p, q in zip(v["pontos"], v["pontos"][1:]))
+    if inverter:
+        apoios = [(comp - s1, comp - s0) for s0, s1 in apoios]
+
+    def emenda(fim, ini) -> bool:
+        return abs(fim - ini) <= TOL_CM or (ini > fim and any(a0 - TOL_CM <= fim and ini <= a1 + TOL_CM
+                                                                for a0, a1 in apoios))
     itens = []
     for c in v.get("cargas", ()):
         if c.get("trecho") is None or c["caso"] not in casos:
@@ -202,7 +241,7 @@ def _cargas_trecho(v: dict, casos, inverter: bool = False) -> list[tuple[str, fl
     itens.sort(key=lambda x: (x[0], x[2]))
     saida: list[tuple[str, float, float, float]] = []
     for caso, valor, s0, s1 in itens:
-        if saida and saida[-1][0] == caso and abs(saida[-1][1] - valor) <= TOL_CARGA and abs(saida[-1][3] - s0) <= TOL_CM:
+        if saida and saida[-1][0] == caso and abs(saida[-1][1] - valor) <= TOL_CARGA and emenda(saida[-1][3], s0):
             saida[-1] = (caso, saida[-1][1], saida[-1][2], s1)
         else:
             saida.append((caso, valor, s0, s1))
@@ -503,7 +542,7 @@ class _Plano:
                 self._eixo(onde, a["id"], t["pontos"], linha=False)
             self._cargas(onde, a["id"], ci._cargas_viga(b), ci._cargas_viga(t), ci._cargas_viga(a), "tf/m",
                          lambda c: c.trecho is None)
-            self._viga_pb5(onde, a["id"], b, t, a)
+            self._viga_pb5(onde, a["id"], b, t, a, pt["nome"])
         for b in apagadas:
             if not b.get("alavanca"):
                 self._apagar(b, f"{pa['nome']}, viga")
@@ -516,7 +555,7 @@ class _Plano:
             self._criar(pt, pa, t, "vigas", "Viga")
 
     # PB.5: seção e DFS por trecho, rampa e carga em trecho
-    def _viga_pb5(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
+    def _viga_pb5(self, onde: str, ident: str, b: dict, t: dict, a: dict, planta: str = "") -> None:
         inv = _invertida(b["pontos"], t["pontos"])
         if any(v.get("trechos") for v in (b, t, a)):            # sem trechos, a seção da viga já foi comparada
             pb, pt, pa = _perfil(b), _perfil(t, inv), _perfil(a)
@@ -536,7 +575,8 @@ class _Plano:
             elif acao == "tqs":
                 self._depois(ident).dfs_fim = fim / CM
                 self._muda(onde, "DFS do fim (cm)", _n(a.get("dfs_fim") or 0.0), _n(fim))
-        cb, ct, ca = (_cargas_trecho(v, self.casos_lidos, inv and v is t) for v in (b, t, a))
+        cb, ca = _cargas_trecho(b, self.casos_lidos), _cargas_trecho(a, self.casos_lidos)
+        ct = _cargas_trecho(t, self.casos_lidos, inv, _apoios_na_viga(t, self.tqs.get("pilares", ()), planta))
         if cb and not ct:
             # hipótese D-1172 ainda não conferida: a carga linear sobre o eixo voltar como DIP da viga; se ela vier
             # como carga de laje ou solta, a viga volta sem carga em trecho e não se apaga nada sem certeza

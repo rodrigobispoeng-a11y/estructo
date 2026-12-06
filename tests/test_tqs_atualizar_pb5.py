@@ -206,3 +206,31 @@ def test_pilar_inclinado_nao_anda_na_volta(tmp_path):
     _base, plano = _volta(tmp_path, e, LDF_COB)
     assert not any(x.id == pa.id for x in plano.diferenca.alterados)
     assert any(r == "Fica" and "pilar PA: inclinado" in t for r, t in plano.linhas)
+
+
+# PB.5b (rodada PB.5, 06/12/2026): o TQS tira da carga linear o pedaço sobre o pilar. Oráculo à mão: viga de (0; 0) a
+# (1000; 0) cm, P12 30 × 30 em (500; 0) → apoio de 485 a 515 cm; 1 tf/m de 200 a 485 e de 515 a 800 = a carga de
+# 200 a 800 do Estructo.
+_V2 = {"pontos": [(0.0, 0.0), (1000.0, 0.0)],
+       "cargas": [{"caso": "G", "valor": 1.0, "trecho": (200.0, 485.0)},
+                  {"caso": "G", "valor": 1.0, "trecho": (515.0, 800.0)}]}
+_P12 = {"nome": "P12", "lances": [{"planta": "Piso 3", "secao": "R", "b": 30.0, "h": 30.0, "centro": (500.0, 0.0)}]}
+
+
+def test_apoio_do_pilar_no_eixo_da_viga():
+    assert ao._apoios_na_viga(_V2, [_P12], "Piso 3") == [(pytest.approx(485.0), pytest.approx(515.0))]
+    assert ao._apoios_na_viga(_V2, [_P12], "Piso 2") == []
+    longe = {"nome": "P1", "lances": [{**_P12["lances"][0], "centro": (500.0, 40.0)}]}
+    assert ao._apoios_na_viga(_V2, [longe], "Piso 3") == []
+
+
+def test_carga_cortada_no_pilar_volta_inteira():
+    apoios = ao._apoios_na_viga(_V2, [_P12], "Piso 3")
+    assert ao._cargas_trecho(_V2, {"G"}, apoios=apoios) == [("G", 1.0, 200.0, 800.0)]
+    # sem o pilar no vão, os dois pedaços são duas cargas
+    assert len(ao._cargas_trecho(_V2, {"G"})) == 2
+    # viga guardada ao contrário no TQS: 1000 − s
+    assert ao._cargas_trecho(_V2, {"G"}, True, apoios) == [("G", 1.0, 200.0, 800.0)]
+    # valor diferente dos dois lados não junta
+    outra = {**_V2, "cargas": [_V2["cargas"][0], {**_V2["cargas"][1], "valor": 2.0}]}
+    assert len(ao._cargas_trecho(outra, {"G"}, apoios=apoios)) == 2

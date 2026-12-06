@@ -37,3 +37,19 @@ def test_pontas_do_trecho_rigido():
 def test_reacao_pelo_salto_entre_as_pontas():
     vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[P6]), esforco=EsforcoViga("v", SOLVER, (D,)))
     assert cv._reacoes_estructo(vp, 1.4)["P6"] == pytest.approx((50.0, 50.0))
+
+
+def test_reacao_no_apoio_extremo_com_o_diagrama_comecando_no_pilar():
+    """VI.10b (obra real, V102 de um vão só com R ≈ 0 contra 103 e 118 kN do TQS): o diagrama começa na ponta da viga
+    dentro do pilar extremo (s = 0, face externa) com o mesmo cortante da ponta do trecho rígido (0,21). As «pontas»
+    do salto são a ponta da viga e a do trecho rígido; do lado de fora da viga o cortante é zero, então o salto é
+    V(0,21) − 0. À mão: P3 de 0,00 a 0,30, V = 42 kN → 42 ÷ 1,4 = 30 kN; P4 de 4,70 a 5,00, V = −28 kN → 0 − (−28) =
+    28 ÷ 1,4 = 20 kN."""
+    p3 = SimpleNamespace(nome="P3", s0=0.0, s1=0.30)
+    p4 = SimpleNamespace(nome="P4", s0=4.70, s1=5.0)
+    xs = (0.0, 0.21, 2.5, 4.79, 5.0)
+    d = DiagramaViga("ELU1", ELU, xs, (0.0, -8.0, 40.0, -6.0, 0.0), (42.0, 42.0, 7.0, -28.0, -28.0))
+    vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[p3, p4]), esforco=EsforcoViga("v", SOLVER, (d,)))
+    r = cv._reacoes_estructo(vp, 1.4)
+    assert r["P3"] == pytest.approx((30.0, 30.0))
+    assert r["P4"] == pytest.approx((20.0, 20.0))

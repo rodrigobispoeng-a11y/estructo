@@ -15,7 +15,6 @@ planta em que morre. A viga pertence à planta (pavimento), como no TQS.
 from __future__ import annotations
 
 import math
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,7 +24,8 @@ from estructo.modelo.niveis import NivelVinculado
 
 
 def _novo_id() -> str:
-    return str(uuid.uuid4())
+    from estructo.modelo.ids import novo_id
+    return novo_id()
 
 
 FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Em T", "Circular", "Poligonal", "Perfil")

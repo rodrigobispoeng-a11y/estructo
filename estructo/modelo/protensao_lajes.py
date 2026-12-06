@@ -58,6 +58,8 @@ class RegiaoProtensaoUniforme:
     cobrimento_superior: float = 0.035   # m, Cp,s (centro do cabo à face superior; padrão do TQS: 3,5 cm)
     cobrimento_inferior: float = 0.035   # m, Cp,i
     hiperestatico_calculado: bool = False
+    # LP.3c: perfil do cabo editado no modo Elevação, (x cm, z cm do fundo mais baixo, θ graus); vazio = pelos critérios
+    perfil: list[tuple[float, float, float]] = field(default_factory=list)
     descricao: str = ""
     revisao: int = 0
 
@@ -240,6 +242,8 @@ def construir_rpu(dados: dict[str, Any], construir) -> RegiaoProtensaoUniforme:
     bruto = dict(dados) if isinstance(dados, dict) else dados
     if isinstance(bruto, dict) and "pontos" in bruto:
         bruto["pontos"] = _tuplas(bruto["pontos"])
+    if isinstance(bruto, dict) and "perfil" in bruto:
+        bruto["perfil"] = _tuplas(bruto["perfil"])
     return construir(RegiaoProtensaoUniforme, bruto, "rpu")
 
 

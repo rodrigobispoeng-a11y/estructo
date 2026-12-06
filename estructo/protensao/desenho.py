@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho import documento as dd
+from estructo.desenho import estilos_cota as ec
 from estructo.desenho import importar_dxf_detalhe as imp
 from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.protensao import cabos
@@ -209,9 +210,9 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
 
 # ------------------------------------------------------------------ fretagem (Eng. Rodrigo, 27/11/2026; D-536)
 N_FRETAGEM_PONTOS = vd.N_PONTOS
-# as cotas do «Det. Fretagem» no estilo da cota da seção dos pilares (Eng. Rodrigo, 06/12/2026): linha contínua e texto
-# verdes na tela; na folha, a camada dos textos (`saida_folha.categoria_do_nivel`)
-N_COTAS_DETALHE, NOME_COTAS_DETALHE = 251, "Cotas do detalhe"
+# as cotas do «Det. Fretagem» no estilo de cota dos detalhes (`estilos_cota.DETALHE`, Eng. Rodrigo, 06/12/2026): o
+# nível padrão das cotas dos detalhes (252), verde na tela; na folha, a camada dos textos (G.19f: era o 251 próprio)
+N_COTAS_DETALHE, NOME_COTAS_DETALHE = ec.NIVEL_COTAS, ec.NOME_NIVEL_COTAS
 
 
 def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float | None = None,
@@ -376,18 +377,15 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     y_top = gs[0]["pontos"][2][1]
     y_bot = gs[0]["pontos"][1][1]
     baixo = (0.0, -1.0)
-    n_cotas = len(d.objetos)
-    d.cota(P(ub, 0), P(ub + fr.TRANSVERSAL_A, 0), baixo, f"{fr.TRANSVERSAL_A:g}")
+    d.cota(P(ub, 0), P(ub + fr.TRANSVERSAL_A, 0), baixo, f"{fr.TRANSVERSAL_A:g}", nivel=N_COTAS_DETALHE)
     d2 = (0.0, -SEGUNDA_LINHA)
-    d.cota(_som(P(p3.PLACA[1], 0), d2), _som(P(ub, 0), d2), baixo, f"{fr.ATRAS_DA_PLACA:g}", fora="a")
-    d.cota(_som(P(ub, 0), d2), _som(P(ub + fr.PERNA_U, 0), d2), baixo, f"{fr.PERNA_U:g}")
+    d.cota(_som(P(p3.PLACA[1], 0), d2), _som(P(ub, 0), d2), baixo, f"{fr.ATRAS_DA_PLACA:g}", fora="a", nivel=N_COTAS_DETALHE)
+    d.cota(_som(P(ub, 0), d2), _som(P(ub + fr.PERNA_U, 0), d2), baixo, f"{fr.PERNA_U:g}", nivel=N_COTAS_DETALHE)
     hu = y_top - y_bot + phi / 10.0
     yb_ext = y_bot - phi / 20.0
     esq = (-1.0, 0.0)
-    d.cota(P(W, yb_ext), P(W, y_top + phi / 20.0), esq, f"{hu:.0f}")
-    d.cota(P(W, 0), P(W, yb_ext), esq, f"{yb_ext:.1f}".rstrip("0").rstrip("."), fora="a")
-    for o in d.objetos[n_cotas:]:
-        o.nivel = N_COTAS_DETALHE                        # linha e texto verdes na tela (`cores_tela`)
+    d.cota(P(W, yb_ext), P(W, y_top + phi / 20.0), esq, f"{hu:.0f}", nivel=N_COTAS_DETALHE)
+    d.cota(P(W, 0), P(W, yb_ext), esq, f"{yb_ext:.1f}".rstrip("0").rstrip("."), fora="a", nivel=N_COTAS_DETALHE)
     y_baixo = y0 - SEGUNDA_LINHA - pdl.COTA_AFAST - pdl.COTA_TEXTO - pdl.T     # base dos textos da 2ª linha
     # o croqui do U embaixo (Eng. Rodrigo, 06/12/2026: «desenhe o C abaixo do detalhe»), como o do estribo do corte:
     # na escala do corte, a curva alinhada com a da seção, a perna em cima e a altura do lado da curva; a chamada embaixo

@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import itertools
 import math
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
 
 def _novo_id() -> str:
-    return str(uuid.uuid4())
+    from estructo.modelo.ids import novo_id
+    return novo_id()
 
 
 @dataclass

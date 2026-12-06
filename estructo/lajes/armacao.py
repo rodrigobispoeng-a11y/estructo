@@ -170,6 +170,8 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # além da face: `negativo_borda_fracao` × lx (0,15 na regra antiga; critério `lajes_negativo_borda_fracao`)
             # e, com `negativo_borda_ancoragem` (D-1032, como o ARN0006 do TQS), + ℓb,nec da barra (9.4.2.5)
             alem = negativo_borda_fracao * painel.lx
+            if ap.acao_local == "Impacto de veículo":      # FR.3b2 (D-1163): reta além da face ≥ ℓx/4
+                alem = max(alem, painel.lx / 4.0)
             if negativo_borda_ancoragem:
                 from estructo.concreto import ancoragem as anc
                 razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
@@ -182,6 +184,8 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
                 a = e1 - ap.b / 2 - alem
                 b = e1 + (ap.b / 2 - ap.cobrimento)
             reta = _cm(b - a)
+            if ap.acao_local in ("Balancim", "Gancho de fachada"):     # FR.3b2 (D-1163): trecho reto mínimo
+                reta = max(reta, _cm(par.acao_local.laje_reto_minimo))
             # a dobra que entra na viga fica com pelo menos `negativo_dobra_viga_cm` (critério do escritório, Eng.
             # Rodrigo, 22/11/2026: «pelo menos 15 cm»); a da ponta dentro da laje fica com h − 2c
             dobra_viga = max(dobra, int(negativo_dobra_viga_cm))

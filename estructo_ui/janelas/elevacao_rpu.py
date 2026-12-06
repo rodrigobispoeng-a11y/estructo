@@ -85,6 +85,7 @@ class VistaElevacaoRpu(QWidget):
     """Elevação de uma RPU: `mostrar(rpu, elevacao, envoltoria, combinacao)`."""
 
     perfilAlterado = Signal()
+    perfilConcluido = Signal()        # fim de uma edição na tela (arrasto solto, excentricidade digitada): gravar
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -105,6 +106,9 @@ class VistaElevacaoRpu(QWidget):
     # --- dados
     def mostrar(self, rpu, ev: el.ElevacaoRpu | None, env, combinacao: int = 0) -> None:
         self.rpu, self.ev, self.env, self.combinacao = rpu, ev, env, combinacao
+        if ev is None or self._ponto_ativo is None or self._ponto_ativo >= len(ev.cabo.elevacao):
+            self._ponto_ativo = None
+        self.__dict__.pop("_cache_calculo", None)
         self.update()
 
     def momentos(self) -> list[float]:
@@ -159,6 +163,77 @@ class VistaElevacaoRpu(QWidget):
             return False
         return any(v > lt + 1e-6 or v < -lc - 1e-6 for fibra in self.tensoes() for v in fibra)
 
+    def _indices(self, finalidade: str) -> list[int]:
+        return [k for k, f in enumerate(self.finalidades) if (f or "").lower() == finalidade.lower()]
+
+    def rotulo_envoltoria(self, finalidade: str) -> str:
+        n = len(self._indices(finalidade))
+        return f"{finalidade} ({n} comb.)" if n else f"sem combinações {finalidade}"
+
+    def envoltoria_de_projeto(self, finalidade: str) -> tuple[list[float], list[float]] | None:
+        """(máximo, mínimo) por estação dos momentos de projeto (critérios positivo/negativo) entre as combinações da
+        finalidade, kN·m/m: a «CTNM» (ELU) e a «CFREQ» (frequente) do EAGLPRO."""
+        ks = self._indices(finalidade)
+        if not ks or self.env is None:
+            return None
+        c = self.criterios
+        cols = []
+        for k in ks:
+            mx = [v[k] for v in self.env.pico_max]
+            mn = [v[k] for v in self.env.pico_min]
+            cols.append(el.momentos_de_projeto(self.env.por_metro(k), mx, mn, c.get("momento_positivo", "Máximo"),
+                                               c.get("momento_negativo", "Médio")))
+        return [max(col) for col in zip(*cols)], [min(col) for col in zip(*cols)]
+
+    def _memo(self, nome: str, calcular):
+        """Resultado guardado enquanto RPU, cabo, critérios e fck não mudam (o desenho pede várias vezes)."""
+        ev = self.ev
+        chave = (nome, id(ev), id(self.env), id(getattr(ev, "cabo", None)), getattr(ev, "n_adotado", None), self.fck,
+                 tuple(sorted((k, str(v)) for k, v in self.criterios.items())), tuple(self.finalidades))
+        cache = self.__dict__.setdefault("_cache_calculo", {})
+        if chave not in cache:
+            if len(cache) > 8:
+                cache.clear()
+            cache[chave] = calcular()
+        return cache[chave]
+
+    def armaduras(self) -> el.ArmadurasRpu | None:
+        return self._memo("armaduras", self._armaduras)
+
+    def fissuracao(self) -> el.FissuracaoRpu | None:
+        return self._memo("fissuracao", self._fissuracao)
+
+    def _armaduras(self) -> el.ArmadurasRpu | None:
+        """Passiva ao longo da RPU pela envoltória de ELU (modo Armaduras, LP.3b2)."""
+        env = self.envoltoria_de_projeto("ELU")
+        if env is None or self.ev is None:
+            return None
+        c = self.criterios
+        return el.armaduras_da_rpu(self.ev, self.rpu, env[0], env[1], self.fck,
+                                   float(c.get("c_passiva_sup", el.COBRIMENTO_PASSIVA_CM)),
+                                   float(c.get("c_passiva_inf", el.COBRIMENTO_PASSIVA_CM)),
+                                   float(c.get("fyk_passiva", el.FYK_PASSIVA)))
+
+    def _fissuracao(self) -> el.FissuracaoRpu | None:
+        """wk nas fibras pela envoltória frequente, com a passiva do ELU (modo Fissuração, LP.3b2)."""
+        env = self.envoltoria_de_projeto("frequente")
+        arm = self.armaduras()
+        if env is None or arm is None:
+            return None
+        c = self.criterios
+        lim_t = el.limites_de_tensao("frequente", self.fck, float(c.get("compressao_qp", 0.6)),
+                                     float(c.get("tracao_qp", 0.0)), float(c.get("compressao_freq", 0.6)),
+                                     float(c.get("tracao_freq", 1.5)))[1]
+        kw = dict(wk_lim=float(c.get("wk_lim", 0.20)), eta1=float(c.get("eta_b", 1.5)),
+                  phi_mm=float(c.get("bitola_passiva", el.BITOLA_PASSIVA_MM)),
+                  c_sup=float(c.get("c_passiva_sup", el.COBRIMENTO_PASSIVA_CM)),
+                  c_inf=float(c.get("c_passiva_inf", el.COBRIMENTO_PASSIVA_CM)))
+        a = el.fissuracao_da_rpu(self.ev, env[0], arm, self.fck, lim_t, **kw)
+        b = el.fissuracao_da_rpu(self.ev, env[1], arm, self.fck, lim_t, **kw)
+        for nome in ("wk_sup", "wk_inf", "sigma_s_sup", "sigma_s_inf"):
+            setattr(a, nome, [max(u, v) for u, v in zip(getattr(a, nome), getattr(b, nome))])
+        return a
+
     def rotulo_combinacao(self) -> str:
         return self.env.combinacoes[self.combinacao] if self.env is not None and self.env.combinacoes else "—"
 
@@ -185,7 +260,7 @@ class VistaElevacaoRpu(QWidget):
         esq, dir_ = 100.0, w - LARGURA_PAINEL - 50.0
         topo = 16.0
         alt = h - 2 * topo
-        if self.modo == "tensoes":                   # como o EAGLPRO: fibras sup. em cima, perfil, fibras inf. embaixo
+        if self.modo in ("tensoes", "armaduras", "fissuracao"):   # como o EAGLPRO: fibras sup. em cima, perfil, fibras inf. embaixo
             return {"sup": QRectF(esq, topo, dir_ - esq, 0.27 * alt),
                     "perfil": QRectF(esq, topo + 0.29 * alt, dir_ - esq, 0.25 * alt),
                     "inf": QRectF(esq, topo + 0.56 * alt, dir_ - esq, 0.27 * alt),
@@ -214,6 +289,10 @@ class VistaElevacaoRpu(QWidget):
             sup, inf = self.tensoes()
             self._fibra(p, q["sup"], "Fibras sup. (MPa)", sup, tracao_para_cima=True)
             self._fibra(p, q["inf"], "Fibras inf. (MPa)", inf, tracao_para_cima=False)
+        elif self.modo == "armaduras":
+            self._modo_armaduras(p, q)
+        elif self.modo == "fissuracao":
+            self._modo_fissuracao(p, q)
         elif self.modo == "perdas":
             self._forcas(p, q["momentos"])
         else:
@@ -349,6 +428,95 @@ class VistaElevacaoRpu(QWidget):
             p.setPen(VERMELHO if fora(valores[i]) else VERDE)
             _texto_centrado(p, min(max(self.x_de(s[i], q), x0 + 24.0), x1 - 24.0),
                             y(valores[i]) + (-6.0 if acima else 14.0), _fmt(valores[i]))
+
+    def _sem_combinacoes(self, p: QPainter, q: QRectF, finalidade: str) -> None:
+        self._titulo(p, q, "")
+        p.setPen(BRANCO)
+        p.drawText(q, Qt.AlignmentFlag.AlignCenter, f"A grelha do pavimento não tem combinações {finalidade}.")
+
+    def _modo_armaduras(self, p: QPainter, q: dict) -> None:
+        arm = self.armaduras()
+        if arm is None:
+            for k in ("sup", "inf"):
+                self._sem_combinacoes(p, q[k], "ELU")
+            return
+        n = len(arm.s)
+        sup = [arm.adotada_sup(i) for i in range(n)]
+        inf = [arm.adotada_inf(i) for i in range(n)]
+        self._grandeza(p, q["sup"], "Fibras sup. (cm²/m)", sup, arm.as_min_sup, None, True,
+                       [arm.as_sup[i] > arm.as_min_sup[i] for i in range(n)])
+        self._grandeza(p, q["inf"], "Fibras inf. (cm²/m)", inf, arm.as_min_inf, None, False,
+                       [arm.as_inf[i] > arm.as_min_inf[i] for i in range(n)])
+
+    def _modo_fissuracao(self, p: QPainter, q: dict) -> None:
+        f = self.fissuracao()
+        if f is None:
+            for k in ("sup", "inf"):
+                self._sem_combinacoes(p, q[k], "frequentes" if self.armaduras() is not None else "ELU e frequentes")
+            return
+        self._grandeza(p, q["sup"], "Fibras sup. (mm)", f.wk_sup, None, f.lim, True,
+                       [w > f.lim + 1e-9 for w in f.wk_sup])
+        self._grandeza(p, q["inf"], "Fibras inf. (mm)", f.wk_inf, None, f.lim, False,
+                       [w > f.lim + 1e-9 for w in f.wk_inf])
+
+    def _grandeza(self, p: QPainter, q: QRectF, titulo: str, valores: list[float], minimas: list[float] | None,
+                  limite: float | None, para_cima: bool, destaque: list[bool]) -> None:
+        """Grandeza não negativa por fibra (As em cm²/m ou wk em mm), como os modos Armaduras e Fissuração do EAGLPRO:
+        a partir da face da laje (de baixo para cima na fibra sup., de cima para baixo na inf.); a mínima (As) ou o
+        limite (wk) tracejados com o valor à esquerda; vermelho onde o cálculo governa (As acima da mínima) ou o
+        limite é excedido, verde no resto; valores nos picos."""
+        self._titulo(p, q, titulo)
+        s = self.env.s
+        finitos = [v for v in valores if v != float("inf")]
+        refs = ([limite] if limite is not None else []) + (list(minimas) if minimas else [])
+        vmax = max(finitos + refs + [1e-9])
+        base = q.bottom() - 18.0 if para_cima else q.top() + 40.0
+        topo = q.top() + 40.0 if para_cima else q.bottom() - 18.0
+        k = (topo - base) / vmax
+
+        def y(v: float) -> float:
+            return base + k * min(v, vmax)
+
+        x0, x1 = self.x_de(s[0], q), self.x_de(s[-1], q)
+        p.setPen(QPen(CINZA, 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x0, base), QPointF(x1, base))
+        p.setFont(QFont("Consolas", 8))
+        if minimas:
+            p.setPen(QPen(BRANCO, 1, Qt.PenStyle.DashLine))
+            p.drawPolyline(QPolygonF([QPointF(self.x_de(x, q), y(v)) for x, v in zip(s, minimas)]))
+            rot = _fmt(minimas[0])
+            p.setPen(BRANCO)
+            p.drawText(QPointF(q.left() - 8.0 - QFontMetricsF(p.font()).horizontalAdvance(rot), y(minimas[0]) + 4.0), rot)
+        if limite is not None:
+            p.setPen(QPen(BRANCO, 1, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(x0, y(limite)), QPointF(x1, y(limite)))
+            rot = _fmt(limite)
+            p.setPen(BRANCO)
+            p.drawText(QPointF(q.left() - 8.0 - QFontMetricsF(p.font()).horizontalAdvance(rot), y(limite) + 4.0), rot)
+        for i in range(len(s) - 1):
+            p.setPen(QPen(VERMELHO if destaque[i] or destaque[i + 1] else VERDE, 2.0))
+            p.drawLine(QPointF(self.x_de(s[i], q), y(valores[i])), QPointF(self.x_de(s[i + 1], q), y(valores[i + 1])))
+        # valores nos picos de cada trecho em destaque
+        p.setFont(QFont("Consolas", 8))
+        ultimo = -1e9
+        i = 0
+        while i < len(s):
+            if not destaque[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(s) and destaque[j + 1]:
+                j += 1
+            pico = max(range(i, j + 1), key=lambda t: valores[t])
+            xp = min(max(self.x_de(s[pico], q), x0 + 24.0), x1 - 24.0)
+            if xp - ultimo > 48.0:
+                p.setPen(VERMELHO)
+                v = valores[pico]
+                # ao lado do pico, longe da subida da curva (textos afastados das linhas)
+                _texto_centrado(p, min(xp + 22.0, x1 - 24.0), y(v) + (-6.0 if para_cima else 14.0),
+                                "∞" if v == float("inf") else _fmt(v))
+                ultimo = xp
+            i = j + 1
 
     def _geometria_perfil(self, q: QRectF):
         """(base, altura em px, altura total em cm, py) da elevação: z do cabo (cm a partir do fundo mais baixo) → y."""
@@ -493,6 +661,7 @@ class VistaElevacaoRpu(QWidget):
 
     def mudar_excentricidade(self, k: int, e: float) -> None:
         self.ev.definir_excentricidade(k, e)
+        self.__dict__.pop("_cache_calculo", None)
         self.perfilAlterado.emit()
         self.update()
 
@@ -505,10 +674,14 @@ class VistaElevacaoRpu(QWidget):
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802
         if self._arrastando and self._ponto_ativo is not None:
             k = self._ponto_ativo
+            self._movido = True
             self.mudar_excentricidade(k, self.excentricidade_no_pixel(k, ev.position().y()))
 
     def mouseReleaseEvent(self, _ev) -> None:  # noqa: N802
+        if self._arrastando and getattr(self, "_movido", False):
+            self.perfilConcluido.emit()
         self._arrastando = False
+        self._movido = False
 
     def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
         """Como o «Excentricidade num ponto» do TQS: o valor digitado em cm."""
@@ -522,6 +695,7 @@ class VistaElevacaoRpu(QWidget):
                                            round(100.0 * self.ev.excentricidade(s), 2), -100.0, 100.0, 2)
         if ok:
             self.mudar_excentricidade(k, valor / 100.0)
+            self.perfilConcluido.emit()
 
     def _valores(self, p: QPainter, q: QRectF) -> None:
         """Linhas de valores como o pé da elevação do TQS: s (m), Mcab,inf e M da combinação, em colunas."""
@@ -540,6 +714,17 @@ class VistaElevacaoRpu(QWidget):
                       ("Patr", lambda i: _fmt(self._f(pr.p_atrito[i]), 1), BRANCO),
                       ("Pt=0", lambda i: _fmt(self._f(pr.p_t0[i]), 1), CIANO),
                       ("Pt=∞", lambda i: _fmt(self._f(pr.p_inf[i]), 1), MAGENTA))
+        elif self.modo == "armaduras" and self.armaduras() is not None:
+            arm = self.armaduras()
+            linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
+                      ("As sup", lambda i: _fmt(arm.adotada_sup(i)), VERDE),
+                      ("As inf", lambda i: _fmt(arm.adotada_inf(i)), VERDE))
+        elif self.modo == "fissuracao" and self.fissuracao() is not None:
+            fis = self.fissuracao()
+            linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO), ("wk sup", lambda i: _fmt(fis.wk_sup[i]), VERDE),
+                      ("wk inf", lambda i: _fmt(fis.wk_inf[i]), VERDE))
+        elif self.modo in ("armaduras", "fissuracao"):
+            linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),)
         elif self.modo == "tensoes":
             sup, inf = self.tensoes()
             linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO), ("σsup", lambda i: _fmt(sup[i]), VERDE),
@@ -584,6 +769,51 @@ class VistaElevacaoRpu(QWidget):
                     "",
                     "Diferidas: até a perda estimada",
                     "Hipóteses: D-1155"]
+        if self.modo == "armaduras":
+            c, arm = self.criterios, self.armaduras()
+            linhas = [f"Envoltória: {self.rotulo_envoltoria('ELU')}", "",
+                      f"fck        = {_fmt(self.fck, 0)} MPa",
+                      f"fctk,inf   = {_fmt(el.fctk_inf(self.fck))} MPa",
+                      f"fyk        = {_fmt(float(c.get('fyk_passiva', el.FYK_PASSIVA)), 0)} MPa",
+                      f"GamaH (fav.)= {_fmt(float(c.get('gama_hiper_favoravel', 0.9)), 1)}",
+                      f"GamaH (des.)= {_fmt(float(c.get('gama_hiper_desfavoravel', 1.2)), 1)}",
+                      f"c Pass. Sup.= {_fmt(float(c.get('c_passiva_sup', el.COBRIMENTO_PASSIVA_CM)), 1)} cm",
+                      f"c Pass. Inf.= {_fmt(float(c.get('c_passiva_inf', el.COBRIMENTO_PASSIVA_CM)), 1)} cm",
+                      f"Feixes     = {ev.n_adotado}",
+                      f"Cord./feixe= {r.cordoalhas_por_cabo}",
+                      f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}",
+                      f"Hip. grelha= {'Sim' if r.hiperestatico_calculado else 'Não'}"]
+            if arm is not None:
+                linhas += ["",
+                           f"Ap         = {_fmt(arm.ap_por_metro)} cm²/m",
+                           f"Δσp        = {_fmt(arm.delta_sigma_p, 0)} MPa",
+                           f"σpd        = {_fmt(arm.sigma_pd, 0)} MPa",
+                           "",
+                           "As: ELU (17.2.2) e mínima",
+                           " (Tabela 19.1), tracejada",
+                           "Hipóteses: D-1156"]
+            return linhas
+        if self.modo == "fissuracao":
+            c, f = self.criterios, self.fissuracao()
+            _lc, lt = el.limites_de_tensao("frequente", self.fck, compressao_freq=float(c.get("compressao_freq", 0.6)),
+                                           tracao_freq=float(c.get("tracao_freq", 1.5)))
+            linhas = [f"Envoltória: {self.rotulo_envoltoria('frequente')}", "",
+                      f"fck        = {_fmt(self.fck, 0)} MPa",
+                      f"Lim. tração= {_fmt(lt)} MPa",
+                      f"wk lim     = {_fmt(float(c.get('wk_lim', 0.20)))} mm",
+                      f"ηb         = {_fmt(float(c.get('eta_b', 1.5)))}",
+                      f"Bitola     = {_fmt(float(c.get('bitola_passiva', el.BITOLA_PASSIVA_MM)), 1)} mm",
+                      f"Feixes     = {ev.n_adotado}",
+                      f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}"]
+            if f is not None:
+                linhas += ["",
+                           f"wk máx sup = {_fmt(max(f.wk_sup))} mm",
+                           f"wk máx inf = {_fmt(max(f.wk_inf))} mm",
+                           "",
+                           "wk: 17.3.3.2, estádio II",
+                           " com a passiva do ELU",
+                           "Hipóteses: D-1156"]
+            return linhas
         if self.modo == "tensoes":
             lc, lt = self.limites()
             pa = [ev.tensao_media(x) for x in self.env.s]

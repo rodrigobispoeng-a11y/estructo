@@ -752,6 +752,8 @@ class ProcessamentoMixin:
                                         f"Salve como {arquivo_projeto.EXTENSAO}.")
         from estructo_ui import recentes as rec
         rec.registrar(self.configuracoes, projeto, str(caminho))
+        if aberto.origem == "estructo":
+            self.pedir_miniaturas_dos_edificios()      # 05/12/2026: a vista 3D dos Recentes do Início
         if criados:
             self.lista_comandos.addItem(f"Critérios próprios criados para os edifícios ({criados} valores, "
                                         "cópia do padrão)")

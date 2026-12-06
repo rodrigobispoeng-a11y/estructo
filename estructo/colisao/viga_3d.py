@@ -365,17 +365,20 @@ def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
         if s is not None:
             ms = arm.marca(s)
             ts = s.phi / 10.0
-            n_lado = s.qtd // 2
+            n_lado = s.qtd // 2 // s.por_posicao          # FR.6b: com 4 ramos, 2 estribos entrelaçados por posição
             passo = min(5.0, max(0.0, fa.faixa - 2.0) / max(1, n_lado - 1)) if n_lado > 1 else 0.0
             for i in range(n_lado):
                 # o 1º com o cobrimento até a face do furo (o 2D desenha a 2 cm, V5), os outros a cada passo; o
                 # gancho para o lado de fora do furo (D-554 item 20)
                 dx = max(2.0, c) + i * passo + ts / 2.0
+                # 2 ramos: a largura toda; 4 ramos: um estribo encostado em cada face, da largura da D-406
+                faixas = ([(c, bw - c)] if s.por_posicao == 1 else [(c, c + s.b), (bw - c - s.b, bw - c)])
                 for x, sentido in ((hx0 - dx, -1.0), (hx1 + dx, 1.0)):
-                    p = _estribo_furo(s, ms, x, c + ts / 2.0, bw - c - ts / 2.0, z0 + c + ts / 2.0,
-                                      top - c - ts / 2.0, arm.aco_estribo, len(pecas), phi_l)
-                    p["sentido"] = sentido
-                    pecas.append(p)
+                    for ya, yb in faixas:
+                        p = _estribo_furo(s, ms, x, ya + ts / 2.0, yb - ts / 2.0, z0 + c + ts / 2.0,
+                                          top - c - ts / 2.0, arm.aco_estribo, len(pecas), phi_l)
+                        p["sentido"] = sentido
+                        pecas.append(p)
         del f
     return furos3d
 

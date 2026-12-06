@@ -25,6 +25,38 @@ TIPOS = (ELU, ELS_QP, ELS_FREQ, ELS_RARA, CASO)
 TOL = 1e-9
 
 
+# VI.10b7 (C1b, D-1227): só os saltos de pelo menos esta fração do maior salto dentro do apoio somam na reação; os
+# menores são a carga distribuída da viga (ou da barra de laje) no trecho dentro do pilar
+FRACAO_SALTO_APOIO = 0.25
+
+
+def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6) -> float | None:
+    """Reação do apoio [s0, s1] (para cima positiva) pela soma dos saltos do cortante DENTRO dele, ou None quando o
+    diagrama tem menos de duas estações dentro do apoio (quem chama segue a leitura no eixo).
+
+    Equilíbrio do trecho da viga sobre o apoio (resistência dos materiais: ΔV = R − carga no trecho): a reação é o
+    salto do cortante. No pórtico, a viga transversal alinhada pela face do pilar cai dentro dele, fora do centro, e as
+    duas barras da viga terminam a parte deformável em pontos diferentes (uma no encontro, a outra no centro; trecho
+    rígido nulo quando a meia dimensão do pilar ≤ 0,3·h): o salto fica entre estações diferentes, nunca no eixo, e a
+    leitura V(c⁺) − V(c⁻) interpolava através dele e dava zero (achado C1b das obras reais). Aqui, com V = 0 do lado
+    de fora das pontas da viga, somam-se os ΔV dos pares de estações consecutivas com as duas dentro de [s0, s1]
+    que tenham |ΔV| ≥ `FRACAO_SALTO_APOIO` do maior deles (os menores são carga distribuída no trecho); com dois
+    saltos (nó intermediário e ponta da viga dentro do pilar) a soma dá o salto líquido."""
+    xs, vs = list(x), list(v)
+    if not xs or not vs:
+        return None
+    dentro = [i for i, s in enumerate(xs) if s0 - tol <= s <= s1 + tol]
+    if len(dentro) < 2:
+        return None
+    pts = [(xs[0], 0.0), *zip(xs, vs), (xs[-1], 0.0)]
+    saltos = [b[1] - a[1] for a, b in zip(pts, pts[1:])
+              if s0 - tol <= a[0] <= s1 + tol and s0 - tol <= b[0] <= s1 + tol]
+    maior = max((abs(d) for d in saltos), default=0.0)
+    if maior <= 0.0:
+        return 0.0
+    return sum(d for d in saltos if abs(d) >= FRACAO_SALTO_APOIO * maior)
+
+
 @dataclass(frozen=True)
 class DiagramaViga:
     """Esforços de uma combinação (ou de um caso) em pontos x crescentes; entre os pontos, interpolação linear (um

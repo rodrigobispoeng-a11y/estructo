@@ -26,6 +26,7 @@ import bisect
 from dataclasses import dataclass, field
 
 from estructo.analitico import combinacoes as cm
+from estructo.vigas.esforcos import reacao_dentro_do_apoio
 
 GRANDEZAS = {"M": ("Momento fletor", "momento"), "V": ("Esforço cortante", "forca"), "N": ("Esforço normal", "forca"),
              "T": ("Momento torçor", "momento"), "w": ("Deslocamento vertical", "comprimento")}
@@ -147,7 +148,8 @@ class DiagramasViga:
 
     def reacoes(self, combinacoes=None, eps: float = 1e-6) -> list[tuple[Apoio, Extremo | None, Extremo | None]]:
         """Reação vertical de cada apoio (para cima positiva), máxima e mínima entre as combinações pedidas.
-        Equilíbrio de um trecho infinitesimal da viga sobre o apoio: R = V(c⁺) − V(c⁻), com V = 0 fora da viga."""
+        Equilíbrio do trecho da viga sobre o apoio: a soma dos saltos do cortante dentro dele (VI.10b7,
+        `esforcos.reacao_dentro_do_apoio`); com menos de duas estações no apoio, R = V(c⁺) − V(c⁻), V = 0 fora da viga."""
         g = self.grandezas.get("V")
         saida = []
         for a in self.apoios:
@@ -155,9 +157,13 @@ class DiagramasViga:
             for c in (g.curvas if g else []):
                 if combinacoes is not None and c.combinacao not in combinacoes:
                     continue
-                dir_ = c.valor(a.centro + eps) if a.centro + eps <= self.comprimento else 0.0
-                esq = c.valor(a.centro - eps) if a.centro - eps >= 0.0 else 0.0
-                vals.append(Extremo(dir_ - esq, a.centro, c.combinacao))
+                # VI.10b7 (C1b): a soma dos saltos dentro do apoio (pórtico com a transversal pela face do pilar)
+                r = reacao_dentro_do_apoio(c.s, c.valores, a.s0, a.s1)
+                if r is None:
+                    dir_ = c.valor(a.centro + eps) if a.centro + eps <= self.comprimento else 0.0
+                    esq = c.valor(a.centro - eps) if a.centro - eps >= 0.0 else 0.0
+                    r = dir_ - esq
+                vals.append(Extremo(r, a.centro, c.combinacao))
             saida.append((a, max(vals, key=lambda e: e.valor) if vals else None,
                           min(vals, key=lambda e: e.valor) if vals else None))
         return saida

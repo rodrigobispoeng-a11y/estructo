@@ -75,3 +75,33 @@ def test_a_altura_que_vale_e_a_do_trecho_que_chega():
     vb2 = (vb[0], vb[1], vb[2], ((-0.4, 0.0), (-0.5, 0.0)))
     saida = planta.acabamento_dos_encontros([va, vb2])
     assert abs(max(y for c in saida["VB"] for _x, y in c) - 0.06) < 1e-6
+
+
+def test_degrau_de_altura_no_meio_da_viga_na_face_da_que_atravessa():
+    # T.10f (Yara 02-COBERTURA, FOR0004 do TQS): V102 19/50 → 19/98 no nó da V137 14/35 com o fundo da 19/98; o TQS
+    # desenha a linha transversal do degrau na face da V137 do lado raso (x = 14,059 = nó − 0,07), na largura da V102
+    # (19 cm). Caso à mão: VA de x = 0 a 3, b = 0,19, trechos 0 → 2 (h 0,50) e 2 → 3 (h 0,98); VB b = 0,14 de (2; 0) a
+    # (2; 0,4), fundo −0,98. Linha esperada: x = 1,93, y de −0,095 a 0,095. Sem a VB: no nó, x = 2.
+    trechos = [((0.0, 0.0), (2.0, 0.0), 0.19, 0.0, "Eixo"), ((2.0, 0.0), (3.0, 0.0), 0.19, 0.0, "Eixo")]
+    alturas = {"VA": ((-0.50, 0.0), (-0.98, 0.0)), "VB": (-0.98, 0.0)}
+    contornos = {"VA": [_retangulo((0.0, 0.0), (3.0, 0.0), 0.19)], "VB": [_retangulo((2.0, 0.0), (2.0, 0.4), 0.14)]}
+    fundos = {"VA": planta._fundo_no_ponto(alturas["VA"], trechos), "VB": -0.98}
+    (linha,) = planta._degraus_internos({"VA": trechos}, alturas, contornos, fundos)["VA"]
+    assert sorted((round(x, 6), round(y, 6)) for x, y in linha) == [(1.93, -0.095), (1.93, 0.095)]
+    sem_vb = planta._degraus_internos({"VA": trechos}, alturas, {"VA": contornos["VA"]}, fundos)
+    assert sorted((round(x, 6), round(y, 6)) for x, y in sem_vb["VA"][0]) == [(2.0, -0.095), (2.0, 0.095)]
+
+
+def test_face_da_viga_funda_fica_visivel_na_ponta_do_trecho_raso():
+    # T.10f (Yara 02-COBERTURA): V109 nasce na V149 14/50 com o 1º trecho 14/30 e segue 14/50; o menor fundo da V109 é
+    # o da V149, e a linha da face da V149 no encontro sumia. Com o fundo do trecho mais perto do ponto, fica.
+    trechos = [((0.0, 0.0), (2.0, 0.0), 0.14, 0.0, "Eixo"), ((2.0, 0.0), (4.0, 0.0), 0.14, 0.0, "Eixo")]
+    alt = ((-0.30, 0.0), (-0.50, 0.0))
+    va = [((0.07, -0.07), (4.0, -0.07), (4.0, 0.07), (0.07, 0.07))]          # para na face da VB (x = 0,07)
+    vb = [((-0.07, -2.0), (0.07, -2.0), (0.07, 2.0), (-0.07, 2.0))]
+    arestas = planta.arestas_visiveis({"VA": va, "VB": vb}, {"VA": planta._fundo_no_ponto(alt, trechos), "VB": -0.50})
+    assert any(abs(a[0] - 0.07) < 1e-9 and abs(b[0] - 0.07) < 1e-9 and abs(abs(a[1] - b[1]) - 0.14) < 1e-9
+               for a, b in arestas["VA"])
+    # com a VA toda 14/50 (fundo único igual ao da VB), a linha some como antes (PLA-49)
+    arestas = planta.arestas_visiveis({"VA": va, "VB": vb}, {"VA": -0.50, "VB": -0.50})
+    assert not any(abs(a[0] - 0.07) < 1e-9 and abs(b[0] - 0.07) < 1e-9 for a, b in arestas["VA"])

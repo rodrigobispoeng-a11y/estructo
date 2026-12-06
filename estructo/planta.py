@@ -268,6 +268,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     alturas: dict[str, tuple[float, float]] = {}
     apoios: dict[str, set[str]] = {}
     faixas_de = {}                     # as faixas de cada viga: a ponta da viga apoiada sai na face da que recebe
+    trechos_de: dict[str, list] = {}    # T.10f: (a, b, largura, excentricidade, alinhamento) dos trechos válidos
     for viga in pavimento.vigas:
         v = pt.ler(viga, pavimento.id, 1)
         pts = tuple((float(x), float(y)) for x, y in v.pontos)
@@ -342,6 +343,9 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             d_i = dfs - float(v.dfs) + dt
             alt_trechos.append((-d_i - ht, -d_i))
         alturas[viga.id] = tuple(alt_trechos) if len(set(alt_trechos)) > 1 else (-dfs - v.h, -dfs)
+        if len(set(alt_trechos)) > 1:
+            trechos_de[viga.id] = [(pontos[i], pontos[i + 1], float(por_trecho.get(i, (float(v.b),))[0]),
+                                    excentricidade_do_trecho(v, i), v.alinhamento) for i in validos]
         apoios[viga.id] = set(v.apoios)
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
                             dimensao=dimensao, desnivel=-dfs if abs(dfs) > pg.TOL else None,
@@ -356,9 +360,77 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
     if camada != "ativo":
         return saida
-    arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida},
-                               {ident: _faixa_de_altura(alt)[0] for ident, alt in alturas.items()})
-    return [replace(f, arestas=arestas[f.elemento_id]) for f in saida]
+    fundos = {ident: (_fundo_no_ponto(alt, trechos_de[ident]) if ident in trechos_de else _faixa_de_altura(alt)[0])
+              for ident, alt in alturas.items()}
+    arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida}, fundos)
+    degraus = _degraus_internos(trechos_de, alturas, {f.elemento_id: f.contornos for f in saida}, fundos)
+    return [replace(f, arestas=arestas[f.elemento_id] + degraus.get(f.elemento_id, ())) for f in saida]
+
+
+def _trecho_mais_perto(trechos, q: Ponto) -> int:
+    def dist(t):
+        (a, b) = t[0], t[1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dy * dy or 1.0
+        u = max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2))
+        return math.hypot(q[0] - a[0] - u * dx, q[1] - a[1] - u * dy)
+    return min(range(len(trechos)), key=lambda k: dist(trechos[k]))
+
+
+def _fundo_no_ponto(alt, trechos):
+    """T.10f (Yara 02-COBERTURA, V109 14/30 no trecho que nasce na V149 14/50 e 14/50 no resto): o fundo da viga no
+    ponto é o do trecho mais perto dele, não o menor da viga; a face da V149 que atravessa a V109 fica visível."""
+    def fundo(q: Ponto) -> float:
+        return alt[_trecho_mais_perto(trechos, q)][0]
+    return fundo
+
+
+def _degraus_internos(trechos_de, alturas, contornos, fundos, tol: float = 1e-3) -> dict:
+    """T.10f (Yara 02-COBERTURA, FOR0004: V102 19/50 → 19/98, V126 14/51 → 14/45): onde o fundo muda entre dois
+    trechos da mesma viga, o TQS desenha a linha transversal do degrau na largura da viga. No nó; se outra viga
+    atravessa o nó com o fundo do trecho mais fundo, a linha vai para a face dela do lado do trecho raso (a V102 tem o
+    degrau na face da V137, x = 14,059; a V126 na face da V148, x = 35,724); com o fundo do raso, para a face do lado
+    do fundo; mais funda que os dois, as faces dela já mostram os degraus."""
+    saida: dict[str, tuple] = {}
+    for ident, trechos in trechos_de.items():
+        alt = alturas[ident]
+        linhas = []
+        for k in range(len(trechos) - 1):
+            f0, f1 = alt[k][0], alt[k + 1][0]
+            if abs(f0 - f1) <= tol:
+                continue
+            a, no, b = trechos[k][0], trechos[k][1], trechos[k + 1][1]
+            u = _unitario(a, no)
+            raso_antes = f0 > f1                            # o trecho k é o raso (fundo mais alto)
+            fundo_raso, fundo_fundo = max(f0, f1), min(f0, f1)
+            desloc = 0.0
+            for o, cs in contornos.items():
+                if o == ident:
+                    continue
+                if not any(pg.ponto_no_poligono(no, c) != "fora" for c in cs):
+                    continue
+                fo = fundos[o](no) if callable(fundos[o]) else fundos[o]
+                # alcance da outra viga ao longo do eixo, para os dois lados do nó
+                ts = [(p[0] - no[0]) * u[0] + (p[1] - no[1]) * u[1] for c in cs for p in c]
+                if abs(fo - fundo_fundo) <= tol:
+                    desloc = min(ts) if raso_antes else max(ts)
+                elif abs(fo - fundo_raso) <= tol:
+                    desloc = max(ts) if raso_antes else min(ts)
+                else:
+                    desloc = None
+                break
+            if desloc is None:
+                continue
+            q = (no[0] + u[0] * desloc, no[1] + u[1] * desloc)
+            _a, _b, larg, exc, alinh = trechos[k] if not raso_antes else trechos[k + 1]
+            fx = faixa_viga(q, (q[0] + u[0], q[1] + u[1]), larg, alinh, exc)
+            # a aresta transversal da faixa no ponto q (os dois cantos com t ≈ 0)
+            cantos = [c for c in fx if abs((c[0] - q[0]) * u[0] + (c[1] - q[1]) * u[1]) < 1e-9]
+            if len(cantos) == 2:
+                linhas.append((cantos[0], cantos[1]))
+        if linhas:
+            saida[ident] = tuple(linhas)
+    return saida
 
 
 TOL_FUNDO = 1e-3        # m: fundos de viga a menos de 1 mm contam como alinhados (PLA-49)
@@ -379,11 +451,17 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
         return [(r[k], r[(k + 1) % len(r)]) for r in aneis for k in range(len(r))]
     todos = {ident: lados(cs) for ident, cs in contornos.items()}
     caixas = {ident: _caixa_de(cs) for ident, cs in contornos.items()}
+
+    def fundo(ident, q):                 # T.10f: o fundo pode variar ao longo da viga (o do trecho mais perto de q)
+        f = fundos.get(ident, 0.0)
+        return f(q) if callable(f) else f
     saida = {}
     for ident, segs in todos.items():
-        vizinhos = [o for o in todos if o != ident and abs(fundos.get(o, 0.0) - fundos.get(ident, 0.0)) <= tol_fundo
-                    and _tocam(caixas[o], caixas[ident])]
-        outros = [seg for o in vizinhos for seg in todos[o]]
+        variavel = callable(fundos.get(ident))
+        vizinhos = [o for o in todos if o != ident and _tocam(caixas[o], caixas[ident])
+                    and (callable(fundos.get(o)) or variavel
+                         or abs(fundos.get(o, 0.0) - fundos.get(ident, 0.0)) <= tol_fundo)]
+        outros = [(o, seg) for o in vizinhos for seg in todos[o]]
         visiveis = []
         for a, b in segs:
             comp = math.dist(a, b)
@@ -391,7 +469,7 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
                 continue
             u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
             cobertos = []
-            for c, d in outros:
+            for o, (c, d) in outros:
                 dc = (c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]
                 dd = (d[0] - a[0]) * u[1] - (d[1] - a[1]) * u[0]
                 if abs(dc) > tol_colinear or abs(dd) > tol_colinear:
@@ -400,7 +478,9 @@ def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO
                 td = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]
                 t0, t1 = max(0.0, min(tc, td)), min(comp, max(tc, td))
                 if t1 - t0 > tol:
-                    cobertos.append((t0, t1))
+                    m = (a[0] + u[0] * (t0 + t1) / 2, a[1] + u[1] * (t0 + t1) / 2)
+                    if abs(fundo(o, m) - fundo(ident, m)) <= tol_fundo:
+                        cobertos.append((t0, t1))
             t = 0.0
             for t0, t1 in sorted(cobertos):
                 if t0 - t > tol:

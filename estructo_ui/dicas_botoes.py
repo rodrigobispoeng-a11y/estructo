@@ -208,8 +208,8 @@ DICAS_BOTOES = {
     "bim.relatorio_compatibilizacao": "Relatório de compatibilização: as disciplinas em cartões; clique para ver os "
                                       "itens, as vistas capturadas e os comentários. Gera o PDF e abre o 3D com os IFC "
                                       "das disciplinas.",
-    "bim.importar_tqs": "Cria no projeto um edifício novo a partir de uma pasta do TQS: plantas, pilares, vigas, "
-                        "lajes, escadas e cargas.",
+    "bim.importar_tqs": "Cria uma obra nova com o edifício de uma pasta do TQS: plantas, pilares, vigas, lajes, "
+                        "escadas e cargas. A obra aberta não muda (pergunta antes se há alterações não salvas).",
     "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "
                       "DXF de fôrmas por planta, roteiro em cm e tf, pacote JSON e o MONTAR-NO-TQS.bat, que monta e "
                       "processa na V26 com dois cliques.",

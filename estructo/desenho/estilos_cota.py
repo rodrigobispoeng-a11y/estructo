@@ -51,11 +51,14 @@ class EstiloCota:
     fonte: str = "Romans"
     espessura_mm: float = 0.20       # traço impresso das linhas e do texto
     tracejada: bool = False
+    # Eng. Rodrigo, 06/12/2026 (cartão «Uma casa só quando houver»): a medida que não cabe nas casas da precisão ganha
+    # uma casa a mais (158,5 e 19, como a fôrma do TQS); False = sempre a precisão
+    casa_se_fracionaria: bool = False
 
 
 FORMA = EstiloCota("Planta de fôrmas", "Tick arquitetônico", simbolo_mm=1.5, texto_mm=2.0, afastamento_texto_mm=1.0,
                    extensao_mm=1.5, afastamento_origem_mm=1.0, alem_mm=0.0, afastamento_linha_mm=12.0,
-                   texto_por_fora=False, espessura_mm=0.18)
+                   texto_por_fora=False, espessura_mm=0.18, casa_se_fracionaria=True)
 # a cota da seção do pilar (`pilar_detalhe`: COTA_AFAST 0,3, COTA_GAP 0,2, COTA_ALEM 0,18, TIQUE 0,15 cm de papel)
 DETALHE = EstiloCota("Detalhes", "Oblíquo", simbolo_mm=1.5, texto_mm=2.0, afastamento_texto_mm=1.0,
                      extensao_mm=1.8, afastamento_origem_mm=2.0, alem_mm=1.8, afastamento_linha_mm=3.0,
@@ -69,7 +72,7 @@ def parametros(estilo: EstiloCota = DETALHE):
     return ct.ParametrosCota(estilo.simbolo, estilo.simbolo_mm, estilo.afastamento_texto_mm, estilo.extensao_mm,
                              estilo.afastamento_origem_mm, estilo.unidade, estilo.precisao, 0, "Antes do texto",
                              estilo.texto_mm, alem_mm=estilo.alem_mm, texto_por_fora=estilo.texto_por_fora,
-                             romans=estilo.fonte == "Romans")
+                             romans=estilo.fonte == "Romans", casa_se_fracionaria=estilo.casa_se_fracionaria)
 
 
 def estilo_planta(estilo: EstiloCota = DETALHE, base=None):
@@ -79,7 +82,8 @@ def estilo_planta(estilo: EstiloCota = DETALHE, base=None):
                    cota_fonte=estilo.fonte, cota_espessura_mm=estilo.espessura_mm, cota_simbolo=estilo.simbolo,
                    cota_simbolo_mm=estilo.simbolo_mm, cota_afastamento_texto_mm=estilo.afastamento_texto_mm,
                    cota_extensao_mm=estilo.extensao_mm, cota_afastamento_origem_mm=estilo.afastamento_origem_mm,
-                   cota_unidade=estilo.unidade, cota_precisao=estilo.precisao)
+                   cota_unidade=estilo.unidade, cota_precisao=estilo.precisao,
+                   cota_casa_se_fracionaria=estilo.casa_se_fracionaria)
 
 
 # --------------------------------------------------------------------------------------------------- DXF

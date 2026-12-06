@@ -122,3 +122,15 @@ def test_posicao_sem_espacamento_tira_o_espacamento_da_faixa(tmp_path):
     dois, um = al.ferros_da_planta(al.ler_planta(tmp_path)[al.SUPERIOR], al.SUPERIOR)
     assert dois.faixa[2:] == [pytest.approx(0.255), 2]
     assert um.faixa is None
+
+
+def test_segunda_dobra_na_ponta_do_negativo():
+    """T.10f (Ronaldo, 02-SUPERIOR, ARN N3 ø8: reto 267,8, dobra no fim 12 e 2ª dobra 20 → C=300 na tabela do TQS):
+    a 2ª dobra (D-1012) entra no C e no desenho, paralela ao reto, na ponta da dobra. Oráculo à mão: 267,8 + 12 + 20 =
+    299,8 → 300; pontos (0; 0) → (2,678; 0) → (2,678; −0,12) → (2,878; −0,12)."""
+    f = {"n": 3, "qtd": 1, "mult": 1, "phi": 8.0, "reto": 267.8, "dobra_ini": 0.0, "dobra_fim": 12.0,
+         "ponta_ini": 0.0, "ponta_fim": 20.0, "x": 0.0, "y": 0.0, "angulo": 0.0, "esp": None, "faixas": []}
+    (ferro,) = al.ferros_da_planta({"ferros": [f]}, al.SUPERIOR)
+    assert ferro.comprimento_cm == 300
+    assert [tuple(round(v, 4) for v in p) for p in ferro.pontos] == [(0.0, 0.0), (2.678, 0.0), (2.678, -0.12),
+                                                                    (2.878, -0.12)]

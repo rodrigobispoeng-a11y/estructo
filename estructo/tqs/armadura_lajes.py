@@ -35,6 +35,7 @@ def dados_do_desenho(desenho: DesenhoTQS, arquivo: str = "") -> list[dict]:
         ln = f.linhas[0]
         saida.append({"n": f.posicao, "qtd": f.quantidade, "mult": f.multiplicador, "phi": f.bitola,
                       "reto": f.comprimento_reto, "dobra_ini": f.dobra_inicio, "dobra_fim": f.dobra_fim,
+                      "ponta_ini": f.ponta_inicio, "ponta_fim": f.ponta_fim,
                       "x": ln.x, "y": ln.y, "angulo": ln.angulo, "esp": f.espacamento,
                       "faixas": [[a.x1, a.y1, a.x2, a.y2] for a in f.faixas], "variaveis": list(f.comprimentos),
                       "arquivo": arquivo})
@@ -99,10 +100,20 @@ def ferros_da_planta(dados: dict, face: str) -> list:
         else:
             nx, ny = (-1.0 if positiva else 1.0), 0.0
         pts = [a, b]
+        # D-1012 (T.10f, Ronaldo 02-SUPERIOR ARN N3: reto 268, dobra 12 e 2ª dobra 20 → C=300 da tabela): a 2ª dobra
+        # na ponta da dobra, paralela ao reto, com o sinal ao longo do ferro
+        pi = float(f.get("ponta_ini") or 0.0) if f["dobra_ini"] > 0 else 0.0
+        pf = float(f.get("ponta_fim") or 0.0) if f["dobra_fim"] > 0 else 0.0
         if f["dobra_ini"] > 0:
-            pts.insert(0, (a[0] + nx * f["dobra_ini"] / 100.0, a[1] + ny * f["dobra_ini"] / 100.0))
+            q = (a[0] + nx * f["dobra_ini"] / 100.0, a[1] + ny * f["dobra_ini"] / 100.0)
+            pts.insert(0, q)
+            if abs(pi) > 1e-6:
+                pts.insert(0, (q[0] + ux * pi / 100.0, q[1] + uy * pi / 100.0))
         if f["dobra_fim"] > 0:
-            pts.append((b[0] + nx * f["dobra_fim"] / 100.0, b[1] + ny * f["dobra_fim"] / 100.0))
+            q = (b[0] + nx * f["dobra_fim"] / 100.0, b[1] + ny * f["dobra_fim"] / 100.0)
+            pts.append(q)
+            if abs(pf) > 1e-6:
+                pts.append((q[0] + ux * pf / 100.0, q[1] + uy * pf / 100.0))
         qtd = int(f["qtd"]) * max(1, int(f["mult"]))
         faixa = None
         if f.get("faixas"):
@@ -116,7 +127,7 @@ def ferros_da_planta(dados: dict, face: str) -> list:
             if esp > 0.0:
                 faixa = [(x1 / 100.0, y1 / 100.0), (x2 / 100.0, y2 / 100.0), esp, qtd]
         variavel = bool(f.get("variaveis"))
-        c = round(reto + f["dobra_ini"] + f["dobra_fim"])
+        c = round(reto + f["dobra_ini"] + f["dobra_fim"] + abs(pi) + abs(pf))
         phi = float(f["phi"])
         saida.append(Ferro(pontos=pts, bitola=phi, aco="50A" if phi > 5.0 else "60A", marca=int(f["n"]),
                            quantidade=qtd, faixa=faixa, tipo="generico", comprimento_cm=c,

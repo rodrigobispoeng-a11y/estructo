@@ -2458,6 +2458,25 @@ implementado no Estructo.
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
+## Fase LP — Lajes protendidas e editor de lajes protendidas (frente aberta em 05/12/2026, D-1150..D-1159)
+Editor IGUAL ao Editor de Lajes Protendidas do TQS (EAGLPRO), vinculado ao pavimento; RPU e RTE só no editor, nunca no
+modelador (Eng. Rodrigo, 05/12/2026). Especificação do EAGLPRO e capturas na pasta do projeto (fora do repositório).
+Cabo pelo editor do `protensao/vpro.py`, verificação pelo motor do VigaCalc. Diagramas em planta no padrão já
+implementado no Estructo.
+- [x] LP.1a RPU e RTE no domínio do pavimento (`modelo/protensao_lajes.py`): dados da janela do TQS, contorno,
+  espaçamento e posição dos cabos, consistência, comandos (criar, copiar, espelhar, desfazer) e arquivo
+- [ ] LP.1b Editor de lajes protendidas (janela aberta pelo pavimento, abas Geral/Planta/Elevação/Cabos), modo Planta
+  com Dados/Criar/Alterar RPU, Inserir RTE, ângulo, divisão, consistência [tela]
+- [ ] LP.2 Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo]
+- [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]
+- [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
+- [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
+- [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
+- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [ ] LP.8 3D e IFC dos cabos de laje [tela]
+- [ ] LP.9 [validação] EST-LAJE-PROT × TQS
+- [ ] LP.10 PavPlus protendido
+
 ## Fase T — Importação de edifício detalhado do TQS (PLANEJAMENTO 13.8, gate G11T, D-10, pedido de 16/11/2026)
 Começa só depois da Fase P (editor de armaduras 2D e ferro inteligente), do detalhamento padrão de cada tipo de elemento
 e do fluxo de emissão (G11A). Sem análise nem dimensionamento: as armaduras chegam verificadas do TQS e o Estructo
@@ -2687,7 +2706,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.2b Correções da rodada PB.2: viga sem número «V<n>» numerada (FXEXTME), bloco fora da malha no formato 1, vigia das caixas de erro do TQS no lote (D-1116, D-1117)
   - [x] PB.2c Correções da rodada PB.2b: pasta da ida com janelas.py e ler_do_tqs.py, casos EST<k> lidos pelo prefixo (D-1116, D-1117, D-1118)
   - [x] PB.2d FXEXTME da Fundação parava com pilar marcado para nascer em fundação sem fundação embaixo: montagem troca para vinculado no solo, com aviso (D-1116)
-  - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
+  - [x] PB.4 (06/12/2026) Volta como atualização do edifício original: ids na ida, fusão de três vias (ida × TQS ×
+    original), pilares/vigas/lajes por comando de domínio (um Ctrl+Z), criados e apagados, critérios com o volta.json,
+    botão «Atualizar o original» (D-1119). Rodada no TQS feita (EST-PB4-ORIGINAL, D-1119)
+  - [ ] PB.4b Fundações (sapatas, blocos) e viga alavanca na volta como atualização
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos

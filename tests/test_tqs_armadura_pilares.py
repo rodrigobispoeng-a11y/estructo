@@ -147,3 +147,75 @@ def test_armadura_do_tqs_do_pilar_fica_gravada_no_arquivo(tmp_path):
     p.armadura_tqs = DADOS
     lido = arq.abrir(arq.salvar(proj, tmp_path / ("obra" + arq.EXTENSAO)))
     assert next(x for x in lido.edificios[0].pilares if x.id == p.id).armadura_tqs == DADOS
+
+
+def test_estribo_do_lance_1_desenhado_logo_acima_do_piso_1():
+    """T.10c (aceite do G11T, P3 19/40 do Rangel): o TQS desenha a seção do estribo do lance 1 logo acima do piso 1.
+    Pisos 0, 1 e 2 em y = 0; 35,7; 289,3. N3 ø5 9 em y = 37,7 e 30 em y = 149,6, os dois no lance 2 pelo y; o lance 1
+    sem nenhum N3 → o de y = 37,7 (2,0 acima do piso 1, menos de 1/4 do lance de 253,6) é o do lance 1. Oráculo à mão:
+    N3 quantidades [9, 30]; grampo N4 9 em y = 25,7 (lance 1) e 30 em y = 182,6 (lance 2) → 1 grampo por camada nos
+    dois lances; 6 ø10 com 1 grampo → 3 barras na face de 40 e 2 na de 19 → arranjo (2, 3) (b = 19 em x).
+    Faixa c/12 de −34,3 a 35,7 (o lance 1 desce abaixo do piso 0, fundo do bloco) → s = 12 no lance 1."""
+    est = [(-1, 1), (-1, -35), (14, -35), (14, 1)]
+    dados = {"arquivo": "00010103.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 35.7], [2, 289.3]],
+             "faixas": [[-34.3, 35.7, 12.0], [35.7, 289.3, 12.0]],
+             "ferros": [_f(1, 0, 6, 10.0, -36.4, 120.0), _f(3, 4, 9, 5.0, 37.7, poligono=est),
+                        _f(3, 4, 30, 5.0, 149.6, poligono=est), _f(4, 4, 9, 5.0, 25.7, poligono=[(0, 34), (0, -1)]),
+                        _f(4, 4, 30, 5.0, 182.6, poligono=[(0, 34), (0, -1)]), _f(5, 0, 6, 10.0, 35.7, 330.0)]}
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.19, 0.40, 4, 12.5, 6.3, 0.15, arranjo=(2, 2))
+              for nv, z0, z1 in (("01-TERREO", 0.0, 1.0), ("02-SUPERIOR", 1.0, 4.6))]
+    lances, arm2, _av = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados,
+                                             ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR"])
+    por_n = {p.numero: p for p in arm2.posicoes}
+    assert (por_n[3].lances, por_n[3].quantidades) == (["01-TERREO", "02-SUPERIOR"], [9, 30])
+    assert (por_n[4].lances, por_n[4].quantidades) == (["01-TERREO", "02-SUPERIOR"], [9, 30])
+    assert lances[1].arranjo == (2, 3)
+    assert [la.s_estribo for la in lances] == pytest.approx([0.12, 0.12])
+
+
+def test_duas_representacoes_no_meio_do_lance_ficam_no_lance():
+    """Contraprova: a mais baixa no meio do lance (y = 150, mais de 1/4 acima do piso 1) não desce de lance."""
+    ferros = [{"n": 3, "codigo": 4, "y": 150.0}, {"n": 3, "codigo": 4, "y": 200.0}]
+    assert tp._lances_dos_estribos(ferros, [[0, 0.0], [1, 35.7], [2, 289.3]], {0: 0.0, 1: 35.7, 2: 289.3}) == {}
+
+
+def test_estribo_do_lance_1_desenhado_abaixo_do_piso_0():
+    """T.10c (aceite do G11T, Rangel P19 e Yara e Moacir P3): a seção do estribo do lance 1 desenhada abaixo do piso 0,
+    dentro da faixa c/12 que vai de −34,3 a 35,7 (sobe até o piso 1). Oráculo: N3 9 em y = −11,1 → lance 1 (não é
+    arranque); N3 30 em y = 149,6 → lance 2; quantidades [9, 30]."""
+    est = [(-1, 1), (-1, -35), (14, -35), (14, 1)]
+    dados = {"arquivo": "00010119.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 35.7], [2, 289.3]],
+             "faixas": [[-34.3, 35.7, 12.0], [35.7, 289.3, 12.0]],
+             "ferros": [_f(1, 0, 4, 10.0, -36.4, 120.0), _f(3, 4, 9, 5.0, -11.1, poligono=est),
+                        _f(3, 4, 30, 5.0, 149.6, poligono=est), _f(4, 0, 4, 10.0, 35.7, 330.0)]}
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.19, 0.40, 4, 12.5, 6.3, 0.15, arranjo=(2, 2))
+              for nv, z0, z1 in (("01-TERREO", 0.0, 1.0), ("02-SUPERIOR", 1.0, 4.6))]
+    _l, arm2, avisos = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados,
+                                            ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR"])
+    n3 = next(p for p in arm2.posicoes if p.numero == 3)
+    assert (n3.lances, n3.quantidades) == (["01-TERREO", "02-SUPERIOR"], [9, 30])
+    assert not any("N3" in a for a in avisos)
+
+
+def test_barra_desenhada_num_lance_sobe_pelo_de_cima_sem_barra():
+    """T.10c2 (aceite do G11T, Ronaldo P21 14/30): pisos 0 a 4 em y = 0; 50; 222,5; 335; 385 do desenho; lances do
+    Estructo 9,5–10,5; 10,5–13,95; 13,95–16,2 e 16,2–17,2 m. N5 arranque; N4 6 ø12,5 C=435 em y = 50 (lance 2); N6 6 ø12,5
+    C=282,5 em y = 242,5 (lance 3). O lance 4 não tem barra desenhada. Oráculo à mão: o N6 vai de 13,95 a 13,95 + 2,825
+    = 16,775 m, passa do meio do lance 4 (16,70) → vale nos lances 3 e 4, com 6 barras (as mesmas, contadas uma vez).
+    O N4 (10,5 + 4,35 = 14,85) não chega ao meio do lance 3 (15,075) e o lance 3 já tem o N6: fica só no 2."""
+    dados = {"arquivo": "00010121.DWG", "avisos": [], "cobrimento": 2.5,
+             "niveis": [[0, 0.0], [1, 50.0], [2, 222.5], [3, 335.0], [4, 385.0]], "faixas": [],
+             "ferros": [_f(5, 0, 6, 12.5, -17.5, 185.0), _f(4, 0, 6, 12.5, 50.0, 435.0),
+                        _f(6, 0, 6, 12.5, 242.5, 282.5)]}
+    niveis = ["00-TOPO-FUND", "01-TERREO", "02-SUPERIOR", "03-HALL", "03-COBERTURA"]
+    cotas = ((9.5, 10.5), (10.5, 13.95), (13.95, 16.2), (16.2, 17.2))
+    lances = [ap.LanceArmacao(nv, z0, z1, 0.14, 0.30, 4, 10.0, 5.0, 0.15, arranjo=(2, 2))
+              for nv, (z0, z1) in zip(niveis[1:], cotas)]
+    lances, arm2, avisos = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados, niveis)
+    por_n = {p.numero: p for p in arm2.posicoes}
+    assert (por_n[6].lances, por_n[6].quantidades, por_n[6].quantidade) == (["03-HALL", "03-COBERTURA"], [6, 6], 6)
+    assert por_n[4].lances == ["02-SUPERIOR"]
+    assert [la.n_barras for la in lances[1:]] == [6, 6, 6]
+    assert any("N6: desenhada no lance 03-HALL e sobe pelo 03-COBERTURA" in a for a in avisos)

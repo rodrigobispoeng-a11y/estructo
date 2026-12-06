@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _LINHA = re.compile(r"^\s*(\d\d[A-Z])\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$")
+_LINHA_VAR = re.compile(r"^\s*(\d\d[A-Z])\s+(\d+)\s+([\d.]+)\s+(\d+)\s+-*VAR-*\s+(\d+)\s*$", re.IGNORECASE)
 _POSICAO = re.compile(r"^\s*\d\d[A-Z]\s")           # linha de posição, mesmo fora do formato
 # cabeçalho de página, que repete no meio de um elemento: «Tabela de Ferros», «=====», «Planta <prancha> dd/mm/aa hh:mm:ss»
 _CABECALHO = re.compile(r"^(TABELA DE FERROS$|=+$|PLANTA \S+\s+\d\d/\d\d/\d\d\s+\d\d:\d\d:\d\d$)")
@@ -34,8 +35,9 @@ class PosicaoTQS:
     pos: int
     bitola: float           # mm
     quantidade: int
-    unitario: int           # cm
+    unitario: int           # cm (no comprimento variável, o médio: total / quantidade)
     total: int              # cm
+    variavel: bool = False  # T.10e4: «--VAR-» na coluna do unitário (barras de comprimentos diferentes)
 
 
 @dataclass(frozen=True)
@@ -65,12 +67,18 @@ def ler_tabela(texto: str | bytes) -> dict[str, list[PosicaoTQS]]:
         if "RESUMO DE A" in s.upper():
             break                                   # o resumo de aço fecha a tabela (lido por `ler_resumo`)
         m = _LINHA.match(linha)
+        mv = None if m else _LINHA_VAR.match(linha)
         if m:
             if atual is not None:
                 aco, pos, bit, qtd, unit, tot = m.groups()
                 saida[atual].append(PosicaoTQS(aco, int(pos), float(bit), int(qtd), int(unit), int(tot)))
+        elif mv:
+            if atual is not None:
+                aco, pos, bit, qtd, tot = mv.groups()
+                saida[atual].append(PosicaoTQS(aco, int(pos), float(bit), int(qtd), round(int(tot) / max(1, int(qtd))),
+                                               int(tot), variavel=True))
         elif not re.fullmatch(r"[\d.\s]+", s) and not _POSICAO.match(linha):
-            # posição fora do formato (comprimento «VAR», coluna a mais) não vira título: fica fora da tabela e a
+            # posição fora do formato (coluna a mais) não vira título: fica fora da tabela e a
             # conferência a aponta como «não está na tabela do TQS»
             atual = s
             saida.setdefault(atual, [])
@@ -87,6 +95,43 @@ def tabelas_da_pasta(pasta: str | Path) -> dict[str, list[PosicaoTQS]]:
     for arq in arquivos:
         for k, v in ler_tabela(arq.read_bytes()).items():
             saida.setdefault(k, v)
+    for k, v in list(saida.items()):
+        for nome, posicoes in _iguais(k, v).items():
+            saida.setdefault(nome, posicoes)
+    return saida
+
+
+_IGUAIS = re.compile(r"^(?P<nomes>[^\s=()]+(?:=[^\s=()]+)+)\s*(?:\(\s*X\s*(?P<n>\d+)\s*\))?$", re.IGNORECASE)
+
+
+def _iguais(titulo: str, posicoes: list[PosicaoTQS]) -> dict[str, list[PosicaoTQS]]:
+    """T.10e3: elementos iguais numa linha só da tabela do TQS («B5=B6=B10=B12 (X9)», blocos da Yara): a quantidade e o
+    total são dos n elementos juntos (36 ø5 = 4 × 9); cada um fica com a sua parte. Quantidade que não divide por n
+    deixa o grupo de fora (a conferência aponta o elemento sem tabela)."""
+    m = _IGUAIS.match(titulo.strip())
+    if not m:
+        return {}
+    nomes = m.group("nomes").split("=")
+    n = int(m.group("n")) if m.group("n") else len(nomes)
+    if n < 1 or any(p.quantidade % n or p.total % n for p in posicoes):
+        return {}
+    cada = [PosicaoTQS(p.aco, p.pos, p.bitola, p.quantidade // n, p.unitario, p.total // n, p.variavel)
+            for p in posicoes]
+    return {nome: list(cada) for nome in nomes}
+
+
+def representantes(pasta: str | Path) -> dict[str, str]:
+    """T.10e4: {elemento: o primeiro do grupo} dos elementos iguais das tabelas ``*_TB.LST`` da pasta (só a pasta,
+    FUNDAC). O TQS desenha e lista o grupo «B4=B13=B15 (X3)» pelo primeiro nome: o desenho próprio dos outros (B13:
+    N1 4 ø5) não é o que sai na prancha (5 ø5 do B4), e a importação segue a prancha (D-1019)."""
+    saida: dict[str, str] = {}
+    for arq in sorted(p for p in Path(pasta).glob("*") if p.is_file() and p.name.upper().endswith("_TB.LST")):
+        for titulo in ler_tabela(arq.read_bytes()):
+            m = _IGUAIS.match(titulo.strip())
+            if m:
+                nomes = m.group("nomes").split("=")
+                for nome in nomes[1:]:
+                    saida.setdefault(nome, nomes[0])
     return saida
 
 
@@ -127,7 +172,11 @@ def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS], estribo
             dif.append(f"ø{_bit(e.bitola_mm)} × ø{_bit(t.bitola)}")
         if qtd != t.quantidade:
             dif.append(f"{qtd} × {t.quantidade} barras")
-        if abs(e.comprimento_cm - t.unitario) > TOLERANCIA_CM and not (
+        if t.variavel:
+            # comprimento variável: o total da posição (C médio × quantidade), com ± 1 cm por barra
+            if abs(e.comprimento_cm * qtd - t.total) > TOLERANCIA_CM * max(1, qtd):
+                dif.append(f"total {e.comprimento_cm * qtd} × {t.total} cm (C variável no TQS)")
+        elif abs(e.comprimento_cm - t.unitario) > TOLERANCIA_CM and not (
                 n in estribos and c_do_estribo_aceito(e.bitola_mm, e.comprimento_cm, t.unitario)):
             dif.append(f"C={e.comprimento_cm} × C={t.unitario}")
         if dif:
@@ -138,7 +187,7 @@ def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS], estribo
 # --- T.6c: resumo de aço da listagem ------------------------------------------------------------------------------
 _LINHA_RESUMO = re.compile(r"^\s*(\d\d[A-Z])\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+)\s*$")
 _LINHA_ELEMENTO = re.compile(r"^\s+(\S.*?)\s{2,}(\d+)\s+(\d+)\s*$")
-# D-797 (PROVISÓRIA, a aprovar no G11T): a resolução da listagem. Elemento: o peso em kgf inteiro, 1 kgf. Prancha, por
+# D-797 (DECIDIDA pelo Eng. Rodrigo em 05/12/2026, aceite do G11T): a resolução da listagem. Elemento: o peso em kgf inteiro, 1 kgf. Prancha, por
 # bitola: o peso inteiro (0,5 kgf) mais o comprimento em metro inteiro (0,5 m × massa nominal), ao menos 1 kgf
 TOLERANCIA_KGF = 1.0
 
@@ -187,8 +236,21 @@ def resumos_da_pasta(pasta: str | Path) -> dict[str, dict]:
     for arq in arquivos:
         r = ler_resumo(arq.read_bytes())
         prancha = arq.name[:-len("_TB.LST")]
+        # T.10e4: «B1=B2=B5 99» é o peso dos três juntos; cada um fica com a sua parte e entra na lista da prancha
+        # a coluna do nome no resumo corta o grupo longo («B2=…=B39» de 13 com (X13) na tabela, Yara): vale o título
+        # da tabela da mesma prancha que começa com esses nomes
+        grupos = [m.group("nomes").split("=") for t in ler_tabela(arq.read_bytes()) if (m := _IGUAIS.match(t.strip()))]
+
+        def _nomes(nome: str) -> list[str]:
+            if not _IGUAIS.match(nome):
+                return [nome]
+            curto = nome.split("=")
+            return next((g for g in grupos if g[:len(curto)] == curto), curto)
+        partes = {nome: _nomes(nome) for nome in r.elementos}
+        elementos = [x for nome in r.elementos for x in partes[nome]]
         for nome, peso in r.elementos.items():
-            saida.setdefault(nome, {"nome": nome, "peso": peso, "prancha": prancha,
-                                    "bitolas": [list(b) for b in r.bitolas],
-                                    "elementos": list(r.elementos)})
+            for x in partes[nome]:
+                saida.setdefault(x, {"nome": x, "peso": peso / len(partes[nome]) if len(partes[nome]) > 1 else peso,
+                                     "prancha": prancha, "bitolas": [list(b) for b in r.bitolas],
+                                     "elementos": elementos})
     return saida

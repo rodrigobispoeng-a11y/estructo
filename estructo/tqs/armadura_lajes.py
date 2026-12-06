@@ -35,21 +35,36 @@ def dados_do_desenho(desenho: DesenhoTQS, arquivo: str = "") -> list[dict]:
         ln = f.linhas[0]
         saida.append({"n": f.posicao, "qtd": f.quantidade, "mult": f.multiplicador, "phi": f.bitola,
                       "reto": f.comprimento_reto, "dobra_ini": f.dobra_inicio, "dobra_fim": f.dobra_fim,
+                      "ponta_ini": f.ponta_inicio, "ponta_fim": f.ponta_fim,
                       "x": ln.x, "y": ln.y, "angulo": ln.angulo, "esp": f.espacamento,
                       "faixas": [[a.x1, a.y1, a.x2, a.y2] for a in f.faixas], "variaveis": list(f.comprimentos),
                       "arquivo": arquivo})
     return saida
 
 
+def _sufixo(nome: str) -> str | None:
+    """«H», «V» ou «» (T.10d: as duas direções num desenho só, ``ARP0004.DWG`` dos edifícios do aceite do G11T) do
+    desenho ARP/ARN da planta; None se o nome não é de um desenho de armação de lajes."""
+    n = nome.upper()
+    if n[:3] not in _PREFIXO_FACE:
+        return None
+    resto = n[3:]
+    if resto.isdigit():
+        return ""
+    if resto[:-1].isdigit() and resto[-1:] in ("H", "V"):
+        return resto[-1]
+    return None
+
+
 def ler_planta(pasta_planta: str | Path) -> dict:
     """{face: {"origem", "arquivos", "ferros", "avisos"}} dos desenhos ARP/ARN da pasta da planta; a vertical vem
-    depois da horizontal, com as posições somadas ao maior N da horizontal (D-526)."""
+    depois da horizontal, com as posições somadas ao maior N da horizontal (D-526). O desenho sem sufixo (as duas
+    direções juntas, T.10d) entra depois deles, com a numeração dele."""
     pasta = Path(pasta_planta)
     por_face: dict[str, dict] = {}
-    desenhos = sorted(p for p in pasta.iterdir() if p.suffix.upper() == ".DWG" and p.stem[:3].upper() in _PREFIXO_FACE
-                      and p.stem[-1:].upper() in ("H", "V"))
-    for sufixo in ("H", "V"):
-        for arq in (p for p in desenhos if p.stem[-1:].upper() == sufixo):
+    desenhos = sorted(p for p in pasta.iterdir() if p.suffix.upper() == ".DWG" and _sufixo(p.stem) is not None)
+    for sufixo in ("H", "V", ""):
+        for arq in (p for p in desenhos if _sufixo(p.stem) == sufixo):
             face = _PREFIXO_FACE[arq.stem[:3].upper()]
             d = por_face.setdefault(face, {"origem": ORIGEM, "arquivos": [], "ferros": [], "avisos": []})
             des = ler_dwg_tqs(arq)
@@ -85,17 +100,34 @@ def ferros_da_planta(dados: dict, face: str) -> list:
         else:
             nx, ny = (-1.0 if positiva else 1.0), 0.0
         pts = [a, b]
+        # D-1012 (T.10f, Ronaldo 02-SUPERIOR ARN N3: reto 268, dobra 12 e 2ª dobra 20 → C=300 da tabela): a 2ª dobra
+        # na ponta da dobra, paralela ao reto, com o sinal ao longo do ferro
+        pi = float(f.get("ponta_ini") or 0.0) if f["dobra_ini"] > 0 else 0.0
+        pf = float(f.get("ponta_fim") or 0.0) if f["dobra_fim"] > 0 else 0.0
         if f["dobra_ini"] > 0:
-            pts.insert(0, (a[0] + nx * f["dobra_ini"] / 100.0, a[1] + ny * f["dobra_ini"] / 100.0))
+            q = (a[0] + nx * f["dobra_ini"] / 100.0, a[1] + ny * f["dobra_ini"] / 100.0)
+            pts.insert(0, q)
+            if abs(pi) > 1e-6:
+                pts.insert(0, (q[0] + ux * pi / 100.0, q[1] + uy * pi / 100.0))
         if f["dobra_fim"] > 0:
-            pts.append((b[0] + nx * f["dobra_fim"] / 100.0, b[1] + ny * f["dobra_fim"] / 100.0))
+            q = (b[0] + nx * f["dobra_fim"] / 100.0, b[1] + ny * f["dobra_fim"] / 100.0)
+            pts.append(q)
+            if abs(pf) > 1e-6:
+                pts.append((q[0] + ux * pf / 100.0, q[1] + uy * pf / 100.0))
         qtd = int(f["qtd"]) * max(1, int(f["mult"]))
         faixa = None
         if f.get("faixas"):
             x1, y1, x2, y2 = f["faixas"][0]
-            faixa = [(x1 / 100.0, y1 / 100.0), (x2 / 100.0, y2 / 100.0), (f.get("esp") or 0.0) / 100.0, qtd]
+            esp = (f.get("esp") or 0.0) / 100.0
+            if esp <= 0.0:
+                # posição sem espaçamento gravado (Rangel, 02-SUPERIOR, T.10): o espaçamento sai da própria faixa,
+                # L / (n − 1); faixa de um ferro só ou sem comprimento fica sem faixa (o ferro é desenhado sozinho)
+                comp = math.hypot(x2 - x1, y2 - y1) / 100.0
+                esp = comp / (qtd - 1) if qtd > 1 and comp > 1e-6 else 0.0
+            if esp > 0.0:
+                faixa = [(x1 / 100.0, y1 / 100.0), (x2 / 100.0, y2 / 100.0), esp, qtd]
         variavel = bool(f.get("variaveis"))
-        c = round(reto + f["dobra_ini"] + f["dobra_fim"])
+        c = round(reto + f["dobra_ini"] + f["dobra_fim"] + abs(pi) + abs(pf))
         phi = float(f["phi"])
         saida.append(Ferro(pontos=pts, bitola=phi, aco="50A" if phi > 5.0 else "60A", marca=int(f["n"]),
                            quantidade=qtd, faixa=faixa, tipo="generico", comprimento_cm=c,

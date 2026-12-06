@@ -42,7 +42,8 @@ from typing import Any
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
-from estructo.modelo.elementos import APOIOS_PILAR, NATUREZAS_CARGA, TRABALHO_VIGA, tem_desnivel_por_trecho
+from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, TRABALHO_VIGA, carga_linear_da_viga,
+                                         tem_desnivel_por_trecho)
 from estructo.unidades import KN_POR_TF
 
 FORMATO = "estructo-ida-tqs"
@@ -133,7 +134,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                                 "dfs": _cm(dfs_do_trecho(v, i))})
         cargas = []
         for c in v.cargas:
-            cargas.append({"caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
+            # D-1017: a carga por área da viga vai ao TQS como linear (valor × b), que é o que o LDF da viga aceita
+            cargas.append({"caso": nome_do_caso(edificio, c), "valor": _tf(carga_linear_da_viga(c, v)),
                            "trecho": None if c.trecho is None else [_cm(c.trecho[0]), _cm(c.trecho[1])]})
         vigas.append({"id": v.id, "nome": v.nome, "pontos": [_xy(p) for p in eixo], "b": _cm(v.b), "h": _cm(v.h),
                       "dfs": _cm(v.dfs), "nivel_auxiliar": v.nivel_auxiliar, "trabalho": v.trabalho,

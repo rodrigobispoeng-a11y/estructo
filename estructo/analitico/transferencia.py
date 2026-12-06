@@ -86,6 +86,9 @@ def _parametro(snap, chave, padrao=None):
     return next((p.valor for p in snap.parametros if p.chave == chave), padrao)
 
 
+DESNIVEL_TOPO_MAXIMO = 3.0     # m: o topo do pilar que morre fica até um pé-direito da cota da planta (T.10h)
+
+
 class _Portico:
     """Pontos de aplicação no pórtico: barras de viga por (viga, ocorrência) e nós de pilar por (pilar, cota)."""
 
@@ -157,6 +160,18 @@ class _Portico:
                 outro = self.nos[b.no_j if b.no_i == n.id else b.no_i]
                 de_baixo = b.origem and b.origem[0].motivo == "lance_pilar" and outro.z < n.z
                 opcoes.append((0 if de_baixo else 1, b.id, b, n.id))
+        if not opcoes:
+            # T.10h (VI.10, OBRA-2/OBRA-3): o pilar que morre na planta tem o nó do topo na cota levantada ou baixada
+            # (`Pilar.desnivel_topo`, o topo mais alto das vigas e lajes que chegam), não na da planta. Sem nó na cota,
+            # vale o nó do topo (sem lance para cima) até `DESNIVEL_TOPO_MAXIMO` dela; ΔM = (X − Q) × F leva a diferença
+            topos = [n for n in self.pilar_nos.get(pilar_id, ()) if abs(n.z - z) <= DESNIVEL_TOPO_MAXIMO
+                     and not any(b.origem and b.origem[0].motivo == "lance_pilar"
+                                 and self.nos[b.no_j if b.no_i == n.id else b.no_i].z > n.z + 1e-6
+                                 for b in self.incidentes[n.id])]
+            for n in sorted(topos, key=lambda n: (abs(n.z - z), n.id))[:1]:
+                for b in self.incidentes[n.id]:
+                    if b.origem and b.origem[0].motivo == "lance_pilar":
+                        opcoes.append((0, b.id, b, n.id))
         if not opcoes:
             return None
         _p, _i, b, no = min(opcoes, key=lambda t: t[:2])

@@ -55,6 +55,9 @@ def rotulo_area(cargas) -> str:
 
 def rotulo_linear(cargas) -> str:
     g, q = somas_por_natureza(cargas)
+    if cargas and all(getattr(c, "por_area", False) for c in cargas):
+        # D-1017: carga por área sobre a viga (viga faixa), «CD g/q tf/m2» como a da laje
+        return f"CD {_par(g, q, 'pressao', 3)} {unidade('pressao')}"
     return f"CL {_par(g, q, 'forca_por_comprimento', 2)} {unidade('forca_por_comprimento')}"
 
 

@@ -69,10 +69,20 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                     grelhas[pav.id] = proc
         except Exception as erro:                 # grelha que não monta ou mecanismo: o pavimento inteiro fica de fora
             avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
+            # T.10b: as vigas com a armadura do TQS saem mesmo assim, com o desenho do TQS e o erro na Central
+            feitas = _do_tqs_sem_esforcos(projeto, edificio, pav, pav.vigas, f"grelha não resolvida: {str(erro)[:120]}",
+                                          gabarito, avisos)
+            if feitas:
+                plantas.append((pav, feitas))
             continue
         feitas = []
         for vp in sorted(proc.vigas.values(), key=lambda x: chave_natural(x.nome)):
             if not vp.ok:
+                v_tqs = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)
+                              and getattr(v, "armadura_tqs", None)), None)
+                if v_tqs is not None:            # T.10b: a viga do TQS que o Estructo não dimensiona sai com o desenho
+                    feitas += _do_tqs_sem_esforcos(projeto, edificio, pav, [v_tqs], vp.erro, gabarito, avisos)
+                    continue
                 avisos.append(f"{pav.nome} {vp.nome}: não dimensionada ({vp.erro})")
                 continue
             viga = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)), None)
@@ -86,6 +96,25 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
             avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
         plantas.append((pav, feitas))
     return plantas, avisos
+
+
+def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos) -> list:
+    """T.10b: [(viga, viga processada, desenhar)] das vigas de `vigas` com a armadura do TQS (não protendidas),
+    desenhadas sem os esforços do Estructo (`vigas.processamento.viga_do_tqs_sem_esforcos`); as outras viram aviso."""
+    from estructo.modelo import elementos as el
+    from estructo.vigas import processamento as pr
+    feitas = []
+    for v in sorted(vigas, key=lambda x: chave_natural(x.nome)):
+        if not getattr(v, "armadura_tqs", None) or el.viga_protendida(v):
+            continue
+        try:
+            vp = pr.viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo)
+        except Exception as erro:                 # noqa: BLE001 (entrada da viga que não monta: aviso, como antes)
+            avisos.append(f"{pav.nome} {v.nome}: armadura do TQS sem detalhe ({str(erro)[:160]})")
+            continue
+        feitas.append((v, vp, _desenho_armada(vp, gabarito)))
+        avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
+    return feitas
 
 
 def _desenho_armada(vp, gabarito):

@@ -67,6 +67,9 @@ def entidades_dwg(origem: str | Path | bytes) -> list[EntidadeForma]:
         if tam < 8 or p + tam > len(d):
             raise ErroDWGTQS(f"entidade de tamanho inválido em {p}")
         if tipo == _PROPRIA and tam == _TAM_CABECALHO_PROPRIO:
+            # T.10f (FOR0003/0006/0007 do Ronaldo): o mesmo prefixo do bit 0x80 de `dwg_ferros.ler_dwg_tqs`
+            if d[p + 7] & 0x80:
+                tam += struct.unpack_from("<H", d, p + tam + 2)[0]
             n = struct.unpack_from("<i", d, p + tam)[0]
             if n < 0 or p + tam + 4 + n > len(d):
                 raise ErroDWGTQS(f"bloco da entidade própria incompleto em {p}")

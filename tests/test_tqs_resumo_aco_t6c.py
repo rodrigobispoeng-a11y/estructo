@@ -65,15 +65,15 @@ def _linhas(tmp_path, peso):
 
 def test_resumo_do_elemento_e_da_prancha_conferem(tmp_path):
     d, linhas = _linhas(tmp_path, 16)
-    assert d["    Resumo de aço do TQS"] == "16 kgf × 15,8 kg desenhados: confere (tolerância provisória)"
+    assert d["    Resumo de aço do TQS"] == "16 kgf × 15,8 kg desenhados: confere (tolerância D-797)"
     assert ("Prancha 003-XXX (TQS)", "resumo de aço") in linhas
-    assert ("    50A ø10", "16 kgf × 15,8 kg desenhados: confere (tolerância provisória)") in linhas
+    assert ("    50A ø10", "16 kgf × 15,8 kg desenhados: confere (tolerância D-797)") in linhas
 
 
 def test_resumo_diverge(tmp_path):
     d, linhas = _linhas(tmp_path, 18)
-    assert d["    Resumo de aço do TQS"].endswith(": diverge (tolerância provisória)")
-    assert ("    50A ø10", "18 kgf × 15,8 kg desenhados: diverge (tolerância provisória)") in linhas
+    assert d["    Resumo de aço do TQS"].endswith(": diverge (tolerância D-797)")
+    assert ("    50A ø10", "18 kgf × 15,8 kg desenhados: diverge (tolerância D-797)") in linhas
 
 
 def test_limites_da_tolerancia_do_elemento(tmp_path):

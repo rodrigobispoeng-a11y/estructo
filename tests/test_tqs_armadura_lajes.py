@@ -90,3 +90,47 @@ def test_importacao_grava_a_armacao_na_planta(tmp_path):
     avisos = armaduras_das_lajes(ed, edificio)
     assert set(edificio.pavimentos[0].armadura_lajes_tqs) == {al.INFERIOR, al.SUPERIOR}
     assert any("ARP0001H.DWG, ARP0001V.DWG" in a for a in avisos)
+
+
+def test_desenho_sem_sufixo_com_as_duas_direcoes(tmp_path):
+    """T.10d (aceite do G11T: Rangel, Yara e Moacir e Ronaldo têm ``ARP0004.DWG`` e ``ARN0004.DWG``, sem H/V): o desenho
+    traz as duas direções e fica com a numeração do TQS (N1 horizontal e N2 vertical, sem soma da D-526); ``ART…`` e
+    ``ARP0004X`` não são desenhos de armação de lajes."""
+    (tmp_path / "ARP0004.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 16, 1, 6.3, reto=325.0, esp=20.0, linhas=((-622.0, 100.0),)),
+        _ferro(2, 0, 10, 1, 8.0, reto=300.0, esp=15.0, angulo=90.0, linhas=((-500.0, 0.0),))]))
+    (tmp_path / "ARN0004.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 5, 1, 10.0, reto=200.0, dobras=(8.0, 8.0), esp=15.0, linhas=((-400.0, 50.0),))]))
+    (tmp_path / "ART0004.DWG").write_bytes(b"trelica")
+    (tmp_path / "ARP0004X.DWG").write_bytes(b"outro")
+    dados = al.ler_planta(tmp_path)
+    assert dados[al.INFERIOR]["arquivos"] == ["ARP0004.DWG"]
+    assert [(f["n"], f["angulo"]) for f in dados[al.INFERIOR]["ferros"]] == [(1, 0.0), (2, 90.0)]
+    assert not any("D-526" in a for a in dados[al.INFERIOR]["avisos"])
+    assert [f["n"] for f in dados[al.SUPERIOR]["ferros"]] == [1]
+
+
+def test_posicao_sem_espacamento_tira_o_espacamento_da_faixa(tmp_path):
+    """T.10 (Rangel, 02-SUPERIOR): ferro do TQS sem espaçamento gravado quebrava o detalhe da laje («espaçamento deve
+    ser positivo»). Oráculo à mão: faixa de (−3718; −583) a (−3743,5; −583) = 25,5 cm com 2 ferros → c/ 25,5 cm;
+    1 ferro só → sem faixa."""
+    (tmp_path / "ARN0001H.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 2, 1, 8.0, reto=50.0, esp=0.0, linhas=((-3750.0, -600.0),),
+               faixas_xy=((-3718.0, -583.0, -3743.5, -583.0, 0.0),)),
+        _ferro(2, 0, 1, 1, 8.0, reto=50.0, esp=0.0, linhas=((-3750.0, -700.0),),
+               faixas_xy=((-3718.0, -683.0, -3743.5, -683.0, 0.0),))]))
+    dois, um = al.ferros_da_planta(al.ler_planta(tmp_path)[al.SUPERIOR], al.SUPERIOR)
+    assert dois.faixa[2:] == [pytest.approx(0.255), 2]
+    assert um.faixa is None
+
+
+def test_segunda_dobra_na_ponta_do_negativo():
+    """T.10f (Ronaldo, 02-SUPERIOR, ARN N3 ø8: reto 267,8, dobra no fim 12 e 2ª dobra 20 → C=300 na tabela do TQS):
+    a 2ª dobra (D-1012) entra no C e no desenho, paralela ao reto, na ponta da dobra. Oráculo à mão: 267,8 + 12 + 20 =
+    299,8 → 300; pontos (0; 0) → (2,678; 0) → (2,678; −0,12) → (2,878; −0,12)."""
+    f = {"n": 3, "qtd": 1, "mult": 1, "phi": 8.0, "reto": 267.8, "dobra_ini": 0.0, "dobra_fim": 12.0,
+         "ponta_ini": 0.0, "ponta_fim": 20.0, "x": 0.0, "y": 0.0, "angulo": 0.0, "esp": None, "faixas": []}
+    (ferro,) = al.ferros_da_planta({"ferros": [f]}, al.SUPERIOR)
+    assert ferro.comprimento_cm == 300
+    assert [tuple(round(v, 4) for v in p) for p in ferro.pontos] == [(0.0, 0.0), (2.678, 0.0), (2.678, -0.12),
+                                                                    (2.878, -0.12)]

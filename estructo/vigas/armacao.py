@@ -47,6 +47,8 @@ entra fora dele; no corte, um arranjo com todas as barras da face. Ainda não: d
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import dataclasses
 import math
 from dataclasses import dataclass, field
@@ -2076,7 +2078,12 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
     saida = []
     # mudança de seção no meio do vão (exemplo V40 do escritório, 18/11/2026): um corte no meio de cada trecho do vão
     pontos = []
-    for sf in sorted(res.flexao, key=lambda f: f.s):
+    secoes_calculo = sorted(res.flexao, key=lambda f: f.s)
+    if not secoes_calculo:
+        # T.10b (Eng. Rodrigo, 05/12/2026: «por que as vigas ficaram sem os cortes?»): viga do TQS sem esforços (grelha
+        # que não resolve) não tem seção de cálculo; o corte fica no meio de cada vão, como o do vão no V.5
+        secoes_calculo = [SimpleNamespace(rotulo=f"Vão {v.indice}", s=0.5 * (v.s0 + v.s1)) for v in ent.vaos]
+    for sf in secoes_calculo:
         v = None if sf.rotulo.startswith("Apoio") else next(
             (v for v in ent.vaos if v.s0 - 1e-6 <= sf.s <= v.s1 + 1e-6), None)
         subs = ent.subtrechos(v) if (v is not None and ent.secoes) else []

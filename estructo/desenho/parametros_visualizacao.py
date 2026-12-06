@@ -16,7 +16,7 @@ from estructo.desenho import esquema_plotagem as ep
 
 ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
     "Vigas": (
-        ("viga.faces", "Faces", (("Viga", "face"), ("Viga", "preenchimento"))),
+        ("viga.faces", "Faces", (("Viga", "face"), ("Viga", "oculta"), ("Viga", "preenchimento"))),
         ("viga.titulo", "Título", (("Viga", "titulo"),)),
         ("viga.dimensoes", "Dimensões", (("Viga", "dimensao"),)),
         ("viga.eixos", "Eixos", (("Viga", "eixo"),)),

@@ -518,6 +518,23 @@ class _Plano:
         for t in novos:
             self._criar_pilar(t)
 
+    def _campos(self, onde: str, ident, b: dict, t: dict, a: dict, campos) -> None:
+        """Campos simples do elemento na fusão de três vias (valor ausente = None/False; números com a 2ª casa do LDF)."""
+        def igual(x, y):
+            if isinstance(x, (int, float)) and isinstance(y, (int, float)) and not isinstance(x, bool):
+                return abs(x - y) <= TOL_CARGA_LDF + 1e-9
+            return (x or None) == (y or None)
+
+        def txt(v):
+            return "sim" if v is True else "não" if v in (None, False) else _n(v)
+        for campo, rotulo, aplicar in campos:
+            acao = _decide(b.get(campo), t.get(campo), a.get(campo), igual)
+            if acao == "conflito":
+                self._conflito(onde, rotulo, txt(a.get(campo)), txt(t.get(campo)))
+            elif acao == "tqs":
+                aplicar(self._depois(ident), t.get(campo))
+                self._muda(onde, rotulo, txt(a.get(campo)), txt(t.get(campo)))
+
     def _pilar(self, b: dict, t: dict, a: dict) -> None:
         tipo, _pav, _obj = self._objeto(a["id"])
         if tipo != "Pilar":
@@ -541,6 +558,13 @@ class _Plano:
             elif acao == "tqs":
                 aplicar(self._depois(a["id"]), bool(t.get(campo)))
                 self._muda(a["nome"], rotulo, antes, depois)
+        # PB.8b (D-1252): pilar de compatibilização («COMPAT») e rebaixo do topo («DFT», cm)
+        self._campos(a["nome"], a["id"], {**b, "compat": b.get("trabalho") == "Compatibilização"},
+                     {**t, "compat": t.get("trabalho") == "Compatibilização"},
+                     {**a, "compat": a.get("trabalho") == "Compatibilização"}, (
+                         ("compat", "pilar de compatibilização",
+                          lambda o, v: setattr(o, "trabalho", "Compatibilização" if v else "Compressão")),
+                         ("dft", "rebaixo do topo (cm)", lambda o, v: setattr(o, "desnivel_topo", (v or 0.0) / CM))))
         lb, lt, la = ({ci._chave(lc["planta"]): lc for lc in p["lances"]} for p in (b, t, a))
         alvo = None             # (planta, centro em cm) que o lance tem de ter depois da mudança
         for kp in sorted(lb.keys() & lt.keys() & la.keys()):
@@ -702,6 +726,12 @@ class _Plano:
                 self._depois(a["id"]).simula_cortina = bool(t.get("cortina"))
                 self._muda(onde, "simula cortina", "sim" if a.get("cortina") else "não",
                            "sim" if t.get("cortina") else "não")
+            # PB.8b (D-1252): divisores da inércia («TOR»/«FLE») e «de compatibilização» («COMPAT»)
+            self._campos(onde, a["id"], b, t, a, (
+                ("divisor_torcao", "divisor da inércia à torção", lambda o, v: setattr(o, "divisor_torcao", v)),
+                ("divisor_flexao", "divisor da inércia à flexão", lambda o, v: setattr(o, "divisor_flexao", v)),
+                ("compat", "viga de compatibilização",
+                 lambda o, v: setattr(o, "detalhar", "Como viga de compatibilização" if v else "Sim"))))
             self._cargas(onde, a["id"], ci._cargas_viga(b), ci._cargas_viga(t), ci._cargas_viga(a), "tf/m",
                          lambda c: c.trecho is None)
             self._viga_pb5(onde, a["id"], b, t, a, pt["nome"], pb["nome"], pa["nome"])

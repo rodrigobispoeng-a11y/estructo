@@ -145,6 +145,10 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                       # PB.7 (D-1175): «Simula cortina» e em contato com o solo, como o TQS (BeamDetailing)
                       **({"cortina": True} if getattr(v, "simula_cortina", False) else {}),
                       **({"solo": True} if getattr(v, "ambiente", "") == "Solo" else {}),
+                      # PB.8b (D-1252): divisores da inércia (BeamInertia) e «de compatibilização» (BeamDetailing)
+                      **({"divisor_torcao": v.divisor_torcao} if v.divisor_torcao else {}),
+                      **({"divisor_flexao": v.divisor_flexao} if v.divisor_flexao else {}),
+                      **({"compat": True} if v.detalhar == "Como viga de compatibilização" else {}),
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
                       "apoios": [nome_viga[i] for i in getattr(v, "apoios", ()) if i in nome_viga],
                       **({"trechos": trechos} if trechos else {}),
@@ -1048,7 +1052,17 @@ def _retangulo(contorno, tol: float = 1e-4):
     return centro, comp[0], comp[1], ang
 
 
-def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+def _rebaixo_proprio(edificio, pilar) -> bool:
+    """PB.8b (D-1252): o `desnivel_topo` do pilar tem um rebaixo próprio («DFT» do TQS) quando não é só o topo pelas
+    vigas e lajes da planta em que ele morre (T.10h, que o TQS já faz sozinho): só então vai como `topRecess`."""
+    if abs(pilar.desnivel_topo) <= 1e-9:
+        return False
+    from estructo.tqs.importar_ldf import topo_pelas_vigas_e_lajes
+    auto = topo_pelas_vigas_e_lajes(edificio, pilar)
+    return auto is None or abs(auto - pilar.desnivel_topo) > 1e-4
+
+
+def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> dict[str, Any]:
     from estructo.modelo.pilar_inclinado import eh_inclinado
     inclinado = eh_inclinado(pilar)
     lances = []
@@ -1099,6 +1113,8 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
             **({"cortina": True} if getattr(pilar, "simula_cortina", False) else {}),
             **({"solo": True} if getattr(pilar, "ambiente", "") == "Solo" else {}),
             **({"detalhar": False} if not pilar.detalhar else {}),
+            # PB.8b (D-1252): rebaixo do topo (`ColumnDetailing.topRecess`, «DFT» no LDF), cm, positivo para baixo
+            **({"dft": _cm(pilar.desnivel_topo)} if edificio is not None and _rebaixo_proprio(edificio, pilar) else {}),
             **({"inclinado": {"topo_dx": _cm(pilar.topo_dx), "topo_dy": _cm(pilar.topo_dy),
                               "base": _xy(base) if base else None}} if inclinado else {})}
 
@@ -1153,7 +1169,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
-    pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    pilares = [_pilar(p, nomes, avisos, edificio) for p in edificio.pilares]
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)

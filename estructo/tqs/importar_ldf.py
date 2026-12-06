@@ -27,10 +27,10 @@ from dataclasses import dataclass, field, replace
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.elementos import DETALHAR_VIGA, TRABALHO_PILAR, Abertura, CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
-from estructo.tqs.ldf import PilarLDF, PlantaLDF
+from estructo.tqs.ldf import CM, PilarLDF, PlantaLDF, _palavra
 
 CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
 CM_LDF = 0.01   # m por cm (dados numéricos do LDF)
@@ -151,6 +151,15 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         # e em contato com o solo, com as mesmas palavras da viga («CORTINA», «EMCONTSOL», rodada EST-PB7)
         extras = {t for _, _, p in ocorr for t in p.extras.split()}
         pil.simula_cortina = "CORTINA" in extras
+        # PB.8b (D-1252): «COMPAT» depois da situação = pilar de compatibilização (`columnModel` COLUMNUSE_COMPAT 2);
+        # «DFT d» nas dimensões do lance que morre = rebaixo do topo (`ColumnDetailing.topRecess`, cm), que fica no
+        # `Pilar.desnivel_topo` (positivo para baixo) e vale sobre o topo pelas vigas e lajes (T.10h)
+        if "COMPAT" in extras:
+            pil.trabalho = TRABALHO_PILAR[2]
+        dft = _palavra(0, pu.extras or "", "DFT")
+        if dft:
+            pil.desnivel_topo = dft * CM
+            pil._dft_tqs = True              # só nesta importação: o `_topo_dos_pilares` não o refaz
         if "EMCONTSOL" in extras:
             pil.ambiente = "Solo"
         if inclinado:
@@ -341,6 +350,15 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             nova.ambiente = "Solo"
         # T.10 (D-1017): «FAI» no DIMENSOES é a viga faixa do TQS (V901 100/30 do Ronaldo)
         nova.viga_faixa = bool(re.search(r"(?<!\S)FAI(?!\S)", v.extras or ""))
+        # PB.8b (D-1252): «TOR t» e «FLE f» = divisores da inércia à torção e à flexão da viga no TQS
+        # (`BeamInertia`), os mesmos campos do Estructo (`Viga.divisor_torcao`, `divisor_flexao`); «COMPAT» nas
+        # dimensões = «Detalhamento: de compatibilização» (`BeamDetailing.detailable` 2)
+        if v.torcao:
+            nova.divisor_torcao = v.torcao
+        if getattr(v, "flexao", None):
+            nova.divisor_flexao = v.flexao
+        if "COMPAT" in (v.extras or "").split():
+            nova.detalhar = DETALHAR_VIGA[2]
         # T.10f: «EXC e» do trecho (TQS: + à direita do sentido) → "exc" do trecho no Estructo (+ à esquerda, como
         # `Viga.excentricidade` e `faixa_viga`), em relação ao eixo da viga
         exc_por_secao = list(getattr(v, "exc_secoes", []) or [])
@@ -1012,32 +1030,42 @@ def _desnivel_da_viga_no_ponto(pav, v, q) -> float | None:
     return None if melhor is None else melhor[1]
 
 
+def topo_pelas_vigas_e_lajes(e: Edificio, p) -> float | None:
+    """T.10h: o desnível do topo do pilar `p` (m, positivo para baixo) pelo topo mais alto das vigas que chegam nele e
+    da laje que o cobre, na planta em que ele morre; None sem viga nem laje lá. A ida ao TQS usa a mesma conta para
+    saber se o `desnivel_topo` do pilar é só isso ou se tem um rebaixo próprio («DFT», PB.8b)."""
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo import desnivel_do_nivel
+    pav = next((x for x in e.pavimentos if x.id == p.morre_pavimento_id), None)
+    if pav is None or not p.lances:
+        return None
+    contorno = contorno_do_pilar(p, p.lances[-1])
+    centro = pg.centroide(contorno)
+    desniveis = []
+    for v in pav.vigas:
+        ds = [_desnivel_da_viga_no_ponto(pav, v, q) for q in [centro, *contorno]]
+        ds = [d for d in ds if d is not None]
+        if ds:
+            desniveis.append(min(ds))
+    for lj in pav.lajes:
+        if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, lj.contorno) != "fora":
+            desniveis.append(desnivel_do_nivel(pav, lj.nivel_auxiliar) + float(lj.rebaixo))
+    return round(min(desniveis), 4) if desniveis else None
+
+
 def _topo_dos_pilares(e: Edificio, avisos: list[str]) -> None:
     """T.10h (Eng. Rodrigo, 05/12/2026, Ronaldo: «o topo dos pilares deve acompanhar os desníveis positivos e negativos
     de vigas e lajes»): o pilar que morre numa planta termina no topo mais alto das vigas que chegam nele e da laje que
     o cobre, com o nível auxiliar, o DFS da viga e o rebaixo da laje (`Pilar.desnivel_topo`, positivo para baixo). Sem
     viga nem laje no topo, fica no nível da planta."""
-    from estructo.geometria import poligonos as pg
-    from estructo.geometria.solidos import contorno_do_pilar
-    from estructo.modelo import desnivel_do_nivel
     for p in e.pilares:
+        if p.__dict__.pop("_dft_tqs", False):           # PB.8b (D-1252): o «DFT» do TQS vale como está
+            continue
         pav = next((x for x in e.pavimentos if x.id == p.morre_pavimento_id), None)
-        if pav is None or not p.lances:
+        topo = topo_pelas_vigas_e_lajes(e, p)
+        if topo is None:
             continue
-        contorno = contorno_do_pilar(p, p.lances[-1])
-        centro = pg.centroide(contorno)
-        desniveis = []
-        for v in pav.vigas:
-            ds = [_desnivel_da_viga_no_ponto(pav, v, q) for q in [centro, *contorno]]
-            ds = [d for d in ds if d is not None]
-            if ds:
-                desniveis.append(min(ds))
-        for lj in pav.lajes:
-            if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, lj.contorno) != "fora":
-                desniveis.append(desnivel_do_nivel(pav, lj.nivel_auxiliar) + float(lj.rebaixo))
-        if not desniveis:
-            continue
-        topo = round(min(desniveis), 4)
         if abs(topo - p.desnivel_topo) > TOL:
             p.desnivel_topo = topo
             avisos.append(f"{pav.nome} {p.nome}: topo do pilar no topo da viga ou da laje mais alta que chega nele, "

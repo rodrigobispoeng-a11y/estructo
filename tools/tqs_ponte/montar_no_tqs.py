@@ -491,6 +491,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
                         nasce_em, bool(pil.get("inclinado"))))
+        if pil.get("dft"):                     # PB.8b (D-1252): rebaixo do topo («DFT» no LDF)
+            ops.append(("pilar_topo", pil["nome"], float(pil["dft"])))
         if pil.get("ficticio") or pil.get("detalhar") is False:
             # PB.6 (D-1174): `ColumnDetailing.isFictitious` e `isDetailable` no pilar criado
             ops.append(("pilar_detalhe", pil["nome"], bool(pil.get("ficticio")), pil.get("detalhar", True) is not False))
@@ -532,6 +534,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             if v.get("cortina") or v.get("solo"):           # PB.7: «Simula cortina» e contato com o solo
                 # logo depois da viga: o Montador grava no último objeto criado, e _viga_pb5 cria cargas
                 ops.append(("viga_detalhe", p["nome"], v["nome"], bool(v.get("cortina")), bool(v.get("solo"))))
+            if v.get("divisor_torcao") or v.get("divisor_flexao") or v.get("compat"):
+                # PB.8b (D-1252): «TOR»/«FLE»/«COMPAT» do LDF; também logo depois da viga (último objeto criado)
+                ops.append(("viga_inercia", p["nome"], v["nome"], v.get("divisor_torcao"), v.get("divisor_flexao"),
+                            bool(v.get("compat"))))
             ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
         ops += _contencoes(dados, p, avisos)
         # PB.7b (rodada EST-PB7B, variantes P e C): a viga-cortina/de coroamento entra nos cruzamentos como as outras;
@@ -1442,6 +1448,26 @@ class Montador:
         self.log(f"{topo}: empuxo do muro {nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² no caso "
                  f"{self.caso_empuxo}")
 
+    def _viga_inercia(self, viga, op: tuple) -> None:
+        """PB.8b (D-1252): divisores da inércia da viga (`Beam.GetBeamInertia()`, classe BeamInertia do tqs-3.0.23:
+        `torsionalMomentMode` 1 = divisor próprio em `torsionalMomentDivider`; `inertiaMomentDivider` ≠ 0 = divisor à
+        flexão) e «de compatibilização» (`BeamDetailing.detailable` 2). Hipótese: o LDF grava «TOR»/«FLE» com esses
+        divisores como estão."""
+        _, pl, nome, tor, fle, compat = op
+        try:
+            ine = viga.GetBeamInertia()
+            if tor:
+                ine.torsionalMomentMode = 1
+                ine.torsionalMomentDivider = float(tor)
+            if fle:
+                ine.inertiaMomentDivider = float(fle)
+            if compat:
+                viga.beamDetailing.detailable = 2
+            self.log(f"{pl}: viga {nome}, divisor à torção {tor or '—'}, à flexão {fle or '—'}, "
+                     f"compatibilização {1 if compat else 0}")
+        except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
+            self.log(f"{pl}: AVISO viga {nome} sem inércia/compatibilização ({erro}); ajuste à mão")
+
     def _pilar_cortina(self, col, op: tuple) -> None:
         """PB.7b (D-1176): «Simula cortina» do pilar (`ColumnDetailing.isCurtain`; no LDF «CORTINA» na linha do pilar,
         rodada EST-PB7BQ). O pacote tqs-3.0.23 não tem a exposição do pilar (só a da viga)."""
@@ -1512,7 +1538,10 @@ class Montador:
                 dados.columnInsertion.insertionType = 0                      # pelo centro
                 # onde o pilar nasce, pelo apoio do Estructo (APOIOS_PILAR); o pilar de transição nasce em viga
                 dados.columnStarts = getattr(M, NASCE_TQS.get(nasce_em, "COLUMNSTART_NASCEDIRT"))
-                dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE}.get(trabalho, M.COLUMNUSE_COMPRESSAO)
+                # PB.8b (D-1252): «Compatibilização» = COLUMNUSE_COMPAT (2), «COMPAT» no LDF
+                dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE,
+                                     "Compatibilização": getattr(M, "COLUMNUSE_COMPAT", 2)}.get(
+                    trabalho, M.COLUMNUSE_COMPRESSAO)
                 self._ident(dados.columnIdent, num, tit)
                 f = piso(pl)
                 lista = f.current.floorColumnData.columnFloorNames
@@ -1647,6 +1676,15 @@ class Montador:
                     self.log(f"pilar {nome}: AVISO sem os dados de detalhamento ({erro}); ajuste à mão")
             elif tipo == "pilar_cortina":
                 self._pilar_cortina(pilares[op[1]][0], op)
+            elif tipo == "pilar_topo":
+                _, nome, dft = op
+                try:
+                    pilares[nome][0].columnDetailing.topRecess = dft
+                    self.log(f"pilar {nome}: rebaixo do topo {dft:g} cm (topRecess)")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"pilar {nome}: AVISO sem o rebaixo do topo {dft:g} ({erro}); ajuste à mão")
+            elif tipo == "viga_inercia":
+                self._viga_inercia(ultimo, op)
             elif tipo == "carga_area":
                 _, pl, pontos, g, q, adic, nome = op
                 f = piso(pl)

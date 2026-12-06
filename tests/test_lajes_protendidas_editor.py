@@ -257,7 +257,7 @@ def test_diagramas_em_planta_pela_direcao_ativa(editor):
 
 
 def test_rpu_selecionada_com_brilho_branco_no_contorno(editor):
-    """A RPU escolhida fica na cor dela (azul) e ganha um brilho branco, mais largo, por baixo do contorno (Eng.
+    """A RPU escolhida fica na cor dela (verde, recém-lançada) e ganha um brilho branco, mais largo, por baixo do contorno (Eng.
     Rodrigo, 06/12/2026 01h20 UTC: o ciano da seleção se confundia com o positivo dos diagramas)."""
     from estructo_ui.janelas import lajes_protendidas as jl
     pav = editor.pavimento
@@ -268,13 +268,13 @@ def test_rpu_selecionada_com_brilho_branco_no_contorno(editor):
     r = pav.rpus[0]
     sobre = jl.Sobreposicao()
     editor.area._rpu(sobre, r, False)
-    assert all(len(l) == 2 and l[1] == jl.AZUL for l in sobre.linhas)
+    assert all(len(l) == 2 and l[1] == jl.VERDE_RPU for l in sobre.linhas)
     sel = jl.Sobreposicao()
     editor.area._rpu(sel, r, True)
     brilho = [l for l in sel.linhas if len(l) == 3]
     contorno = pl.contorno(r)
     assert brilho == [(list(contorno) + [contorno[0]], jl.BRILHO, jl.LARGURA_BRILHO_PX)]
-    assert sel.linhas[0] == brilho[0]                    # por baixo: desenhado antes do contorno azul
+    assert sel.linhas[0] == brilho[0]                    # por baixo: desenhado antes do contorno
     assert [l for l in sel.linhas if len(l) == 2] == sobre.linhas
 
 
@@ -317,6 +317,35 @@ def test_modo_elevacao_da_rpu(editor, qtbot):
     editor.elevacao.grab()                                        # desenha sem erro
     editor.modo_planta()
     assert editor.pilha.currentWidget() is editor.area and editor.botoes["modo_planta"].isChecked()
+
+
+def test_rpu_verde_ao_lancar_e_azul_depois_de_editada(editor, qtbot):
+    """Como o EAGLPRO (Eng. Rodrigo, 06/12/2026 21h05 UTC): a RPU nasce verde; o duplo clique abre a elevação dela e,
+    de volta à planta, ela fica azul (editada). Ctrl+Z desfaz a marca; a assinatura do «Detalhar todas» não muda."""
+    from estructo.lajes import detalhar_rpus as dr
+    from estructo_ui.janelas import lajes_protendidas as jl
+
+    def cor(r):
+        sobre = jl.Sobreposicao()
+        editor.area._rpu(sobre, r, False)
+        return {l[1] for l in sobre.linhas}
+
+    r = _rpu_no_meio(editor)
+    assert not pl.rpu_editada(r) and cor(r) == {jl.VERDE_RPU}
+    antes = dr.assinatura(r)
+    editor.area.alterarPedido.emit(r)                              # o duplo clique na RPU
+    assert editor.pilha.currentWidget() is editor.elevacao and editor.rpu_elevacao is r
+    assert not r.editada                                           # só ao sair da elevação
+    editor.modo_planta()
+    r = next(x for x in editor.pavimento.rpus if x.id == r.id)
+    assert r.editada and pl.rpu_editada(r) and cor(r) == {jl.AZUL}
+    assert dr.assinatura(r) == antes
+    editor.desfazer()
+    r = next(x for x in editor.pavimento.rpus if x.id == r.id)
+    assert not r.editada and cor(r) == {jl.VERDE_RPU}
+    # perfil editado ou «Detalhar todas» também contam como editada
+    assert pl.rpu_editada(pl.RegiaoProtensaoUniforme(perfil=[(0.0, 5.0, 0.0)]))
+    assert pl.rpu_editada(pl.RegiaoProtensaoUniforme(detalhe={"assinatura": "x"}))
 
 
 def test_detalhar_outra_rpu_pelo_clique_na_planta(editor, qtbot):

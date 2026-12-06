@@ -2852,6 +2852,33 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if repetivel(id_comando):
             self._ultimo_comando = id_comando
 
+    def _liberar_janelas_fechadas(self, _id_comando: str = "") -> None:
+        """IU.F22 (06/12/2026): libera as janelas de diálogo criadas e já fechadas pelo comando que acabou.
+
+        Um QDialog filho da janela principal continua vivo depois do `exec()` (Critérios deixava ~2 mil widgets a cada
+        abertura; 48 comandos somavam 26 mil), o que deixa a troca de tema, a busca e o Qt inteiro mais lentos. Só sai a
+        janela que nasceu desde o último comando, está escondida e que nenhum objeto Python guarda (atributo, lista,
+        dicionário): a referência do pai e os métodos e closures dela mesma não contam. Janela solta aberta por
+        `show()` e escondida depois (seleção na planta) nasceu num comando anterior e fica."""
+        import gc
+        import types
+        vistas = self._janelas_vistas
+        filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        self._janelas_vistas = {id(w) for w in filhas}
+        for w in filhas:
+            if id(w) in vistas or w.isVisible() or w.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+                continue
+            guardada = False
+            for ref in gc.get_referrers(w):
+                if ref is self or ref is filhas or isinstance(ref, (types.CellType, types.FrameType)):
+                    continue
+                if isinstance(ref, types.MethodType) and ref.__self__ is w:
+                    continue
+                guardada = True
+                break
+            if not guardada:
+                w.deleteLater()
+
     def cancelar_com_esc(self, origem) -> bool:
         """Esc com o foco fora da planta (ribbon, painéis, barra de opções): cancela o comando em curso nas plantas e
         na barra de opções, como o Esc dentro da planta. Sem comando, o Esc segue para quem tem o foco."""
@@ -5488,6 +5515,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.filtro_esc = FiltroEsc(self)
         QApplication.instance().installEventFilter(self.filtro_esc)
         r.executado.connect(self._lembrar_comando)
+        self._janelas_vistas: set[int] = {id(w) for w in self.findChildren(QDialog)}
+        r.executado.connect(self._liberar_janelas_fechadas)   # IU.F22: janela fechada no comando não fica na memória
         # 21/11/2026: Shift+F10 liga e desliga o Ortogonal em qualquer ponto da janela, também com comando em andamento
         self.atalho_ortogonal = QShortcut(QKeySequence("Shift+F10"), self)
         self.atalho_ortogonal.activated.connect(self.alternar_ortogonal)

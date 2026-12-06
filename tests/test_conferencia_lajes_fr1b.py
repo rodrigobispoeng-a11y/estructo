@@ -46,7 +46,7 @@ def _planta(e, pav, face):
 def test_sem_plantas_nada_e_verificavel():
     p = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
     itens = _itens(p)
-    assert list(itens) == [f"FR-LAJ-{k:02d}" for k in range(1, 11)]
+    assert list(itens) == [f"FR-LAJ-{k:02d}" for k in range(1, 12)]     # FR-LAJ-11: FR.4b
     assert all(it.situacao == cf.NAO_VERIFICAVEL for it in itens.values())
 
 

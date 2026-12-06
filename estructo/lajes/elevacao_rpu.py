@@ -407,10 +407,22 @@ def cabo_dentro_dos_limites(cabo: vpro.Cabo, s: list[float], limites: list[tuple
     return vpro.Cabo(cabo.nome, cabo.n, cabo.cordoalha, cabo.protensao, cabo.placas, pts), sorted(ajustes)
 
 
+def _perfil_gravado(rpu, comprimento_cm: float, tol: float = 1.0) -> list[vpro.Ponto] | None:
+    """Os pontos do perfil editado guardado na RPU (x, z em cm; θ em graus), se valem para o comprimento atual."""
+    bruto = list(getattr(rpu, "perfil", None) or [])
+    if len(bruto) < 2:
+        return None
+    pts = sorted((vpro.Ponto(float(x), float(z), float(th)) for x, z, th in bruto), key=lambda p: p.x)
+    if abs(pts[0].x) > tol or abs(pts[-1].x - comprimento_cm) > tol:
+        return None
+    return pts
+
+
 def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[float],
              m_max: list[float] | None = None, m_min: list[float] | None = None,
              inflexao: float = INFLEXAO, espacamento_max_h: float = ESPACAMENTO_MAX_H,
-             espacamento_min: float = ESPACAMENTO_MIN) -> ElevacaoRpu:
+             espacamento_min: float = ESPACAMENTO_MIN, detalhamento=None,
+             apoios: list[float] | None = None) -> ElevacaoRpu:
     """Elevação da RPU com as seções de cada estação (`secoes`: lista de `Secao` alinhada com `s`, ou um h em m
     para a seção retangular constante na largura da RPU) e os momentos por metro ao longo dela (kN·m/m): as envoltórias das
     combinações quase permanentes (pré-dimensionamento) e, se dadas, as de todas as combinações (pontos notáveis;
@@ -423,7 +435,12 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     - espaçamento máximo 6h (h da parte mais fina do corte) e 120 cm (NBR 6118:2023, 20.3.2.1) e compressão média
       ≥ 1 MPa com todas as perdas (20.3.2.1) na seção de maior área: N ≥ 1 MPa·A / Pinf (A da largura da RPU);
     - espaçamento mínimo de 5 cm (20.3.2.3): teto de N.
-    O adotado é o maior dos mínimos, limitado pelo teto; com `rpu.numero_cabos` > 0, vale o do usuário."""
+    O adotado é o maior dos mínimos, limitado pelo teto; com `rpu.numero_cabos` > 0, vale o do usuário.
+
+    Perfil (LP.3c): sem `detalhamento`, o parabólico pelos pontos notáveis da envoltória (LP.3a, D-1153); com os
+    critérios de Detalhamento (`perfil_cabo.CriteriosDetalhamento`), o traçado do TQS (`perfil_cabo.perfil_detalhado`)
+    com os apoios internos dados em `apoios` (m; projeção dos pilares) ou, na opção «Diagrama de momentos» ou sem
+    pilar, os da envoltória. Com `rpu.perfil` gravado (perfil editado) e do mesmo comprimento, vale o gravado."""
     m_max = m_qp_max if m_max is None else m_max
     m_min = m_qp_min if m_min is None else m_min
     notaveis = pontos_notaveis(s, m_max, m_min)
@@ -435,9 +452,26 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     def sc_em(x: float) -> Secao:
         return _mais_proxima(s, secoes, x)
 
-    cabo = perfil_parabolico(notaveis, lambda x: 100.0 * (sc_em(x).cg - ref),
-                             lambda x: limites_do_cabo(rpu, sc_em(x), ref)[0],
-                             lambda x: limites_do_cabo(rpu, sc_em(x), ref)[1], inflexao, rpu.nome)
+    z_cg = lambda x: 100.0 * (sc_em(x).cg - ref)                         # noqa: E731
+    z_lo = lambda x: limites_do_cabo(rpu, sc_em(x), ref)[0]              # noqa: E731
+    z_hi = lambda x: limites_do_cabo(rpu, sc_em(x), ref)[1]              # noqa: E731
+    gravado = _perfil_gravado(rpu, (s[-1] - s[0]) * 100.0)
+    avisos_perfil: list[str] = []
+    if getattr(rpu, "perfil", None) and gravado is None:
+        avisos_perfil.append("Perfil editado descartado: o comprimento da RPU mudou; refeito pelos critérios")
+    if detalhamento is None:
+        cabo = perfil_parabolico(notaveis, z_cg, z_lo, z_hi, inflexao, rpu.nome)
+    else:
+        from estructo.lajes import perfil_cabo as pc
+        pelo_diagrama = detalhamento.apoios == pc.APOIOS[2] or apoios is None
+        internos = ([p.s for p in notaveis if p.tipo == "apoio"] if pelo_diagrama else sorted(apoios))
+        baixos = [p.s for p in notaveis if p.tipo == "baixo"] if detalhamento.apoios == pc.APOIOS[2] else None
+        cabo, nts = pc.perfil_detalhado(s[-1] - s[0], [x - s[0] for x in internos], z_cg, z_lo, z_hi, detalhamento,
+                                        rpu.ancoragem, [x - s[0] for x in s], list(m_max), baixos, rpu.nome)
+        notaveis = [PontoNotavel(x + s[0], tipo) for x, tipo in nts]
+    if gravado is not None:                       # o perfil editado vale; os pontos notáveis ficam os dos critérios
+        cabo = vpro.Cabo(rpu.nome, elevacao=gravado)
+        avisos_perfil.append("Perfil editado (gravado na RPU); «Recalcular perfil» volta ao dos critérios")
     limites = [limites_do_cabo(rpu, sc, ref) for sc in secoes]
     cabo, ajustes = cabo_dentro_dos_limites(cabo, s, limites)
     p0, pinf = forca_por_cabo(rpu)
@@ -465,6 +499,7 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         motivo = ("esforços" if n == n_esf else "espaçamento máximo (6h e 120 cm)" if n == n_smax
                   else "compressão média de 1 MPa")
         avisos.append(f"Número de cabos pelo critério de {motivo} (ADOTADO) = {n}")
+    avisos += avisos_perfil
     if ajustes:
         avisos.append("Perfil ajustado aos limites da seção (variação de altura) em s = "
                       + ", ".join(f"{x:.2f}".replace(".", ",") for x in ajustes) + " m")
@@ -597,7 +632,8 @@ def momentos_de_projeto(medio: list[float], pico_max: list[float], pico_min: lis
 
 def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFLEXAO, positivo: str = "Máximo",
                   negativo: str = "Médio", espacamento_max_h: float = ESPACAMENTO_MAX_H,
-                  espacamento_min: float = ESPACAMENTO_MIN) -> ElevacaoRpu:
+                  espacamento_min: float = ESPACAMENTO_MIN, detalhamento=None,
+                  apoios: list[float] | None = None) -> ElevacaoRpu:
     """Atalho: a elevação pelas envoltórias de `lajes.esforcos_rpu` com a seção de cada estação cortada na largura da
     RPU/RTE. O número de cabos usa os momentos de projeto da QP (`momentos_de_projeto`: positivo pelo pico máximo do
     corte e negativo pela média na largura, como o padrão do TQS)."""
@@ -608,7 +644,7 @@ def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFL
     mmin = momentos_de_projeto(env_qp.por_metro_min(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),
                                positivo, negativo)
     return elevacao(rpu, secoes, env_qp.s, mmax, mmin, todas.por_metro_max(), todas.por_metro_min(), inflexao,
-                    espacamento_max_h, espacamento_min)
+                    espacamento_max_h, espacamento_min, detalhamento, apoios)
 
 
 def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str]]:

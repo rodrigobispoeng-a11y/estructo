@@ -20,11 +20,19 @@ Regra adotada (D-508):
 3. O reforço passa além de cada face do furo máx(ℓb; critério `lajes_furo_reforco_alem_da_face`, padrão 50 cm, o
    do escritório para a treliçada); ℓb pela 9.4.2.4 (boa aderência, sem a redução As,calc/As,ef: conservador).
    Barra reta, limitada à face externa da viga menos o cobrimento dela (como os positivos).
+
+L.7c6 (06/12/2026, D-1142): o pico de momento positivo junto do furo (concentração nas faixas da grelha vizinhas às
+faces, sobretudo nos cantos) não decide a bitola da camada inteira. A camada de cada direção é dimensionada pelo maior
+m das faixas FORA da zona do furo (faixas cuja coordenada transversal fica a menos de `lajes_furo_zona_pico` × a
+dimensão transversal do furo das faces dele e cujo pico cai a até `lajes_furo_reforco_alem_da_face` das faces na
+direção das barras, isto é, dentro do comprimento do reforço). O que as faixas da zona pedem além da camada,
+Σ máx(0; As(m_i) − As,ef) · b_i, vai para o reforço do lado do furo onde fica a faixa, SOMADO ao As,int/2 do item 2
+(hipótese conservadora: a grelha já conta o desvio do momento das barras cortadas, e as duas parcelas se sobrepõem).
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
@@ -35,6 +43,7 @@ TOCO_MINIMO = 0.10             # m, trecho reto mínimo do toco que sobra entre 
 LADO_TEXTO_TOCO = -1.0
 FRACAO_TOCO = 0.75            # onde a linha da faixa do toco cruza a barra, a partir da ponta na viga (perto do furo)
 ALEM_DA_FACE = 0.50            # m, padrão do critério `lajes_furo_reforco_alem_da_face`
+ZONA_PICO = 1.0                # × dimensão transversal do furo, padrão do critério `lajes_furo_zona_pico` (D-1142)
 # posições que o furo não corta nesta versão (o U e as barras da borda livre, as barras contra colapso, nervuras)
 _FORA = (am.PAPEL_U_BORDA_LIVRE, am.PAPEL_BORDA_LIVRE, PAPEL_REFORCO, "contra colapso progressivo")
 
@@ -221,9 +230,10 @@ def _toco(g, p) -> bool:
 
 
 def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: float = 500.0,
-             alem_da_face: float = ALEM_DA_FACE) -> tuple[list, list]:
+             alem_da_face: float = ALEM_DA_FACE, extra: dict | None = None) -> tuple[list, list]:
     """Itens 2 e 3: as posições de reforço dos dois lados do `furo` para cada (face, direção) de `cortadas`
-    (`interromper`). Devolve (posições, avisos)."""
+    (`interromper`). `extra`: (face, direção, lado −1/+1) → cm² a somar em cada lado (D-1142, `deficit`).
+    Devolve (posições, avisos)."""
     from estructo.vigas import armacao as va
     from estructo.vigas import parametros as pm
     saida, avisos = [], []
@@ -243,7 +253,11 @@ def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: f
                           f"({_br(min(hu0 - a, b - hu1))} m < {_br(ext)} m; D-508)")
         c = am._cm(b - a)
         f0, f1 = painel.faces("y" if d == "x" else "x")
+        ns = []
         for sinal, base in ((-1.0, ht0 - cobrimento - phi / 2000.0), (1.0, ht1 + cobrimento + phi / 2000.0)):
+            mais = (extra or {}).get((face, d, sinal), 0.0)
+            n = _n_por_lado(as_int, phi, mais)
+            ns.append((n, mais))
             ts = sorted(base + sinal * k * ESPACAMENTO_REFORCO for k in range(n))
             if ts[0] < f0 + cobrimento - 1e-9 or ts[-1] > f1 - cobrimento + 1e-9:
                 avisos.append(f"reforço do furo em {d} ({face}): as {n} barras de um lado não cabem entre o furo e "
@@ -256,9 +270,12 @@ def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: f
             alto = (sinal > 0) == (d == "y")
             fx.fracao_chamada = ((hu1 + b) / 2 - a) / (b - a) if alto else ((a + hu0) / 2 - a) / (b - a)
             saida.append(am.PosicaoLaje(0, PAPEL_REFORCO, face, d, phi, ESPACAMENTO_REFORCO, [0, c, 0], [fx]))
+        lados = f"{ns[0][0]} e {ns[1][0]}" if ns[0][0] != ns[1][0] else f"{ns[0][0]}"
+        mais = sum(m for _n, m in ns)
         avisos.append(f"furo {_br(furo[2] - furo[0])} × {_br(furo[3] - furo[1])} m: reforço em {d} "
-                      f"({'embaixo' if face == dm.INFERIOR else 'em cima'}) de {n} ø {phi:g} C={c} de cada lado, "
-                      f"para os {_br(as_int)} cm² interrompidos (13.2.5.2, 20.2; D-508)")
+                      f"({'embaixo' if face == dm.INFERIOR else 'em cima'}) de {lados} ø {phi:g} C={c} de cada lado, "
+                      f"para os {_br(as_int)} cm² interrompidos (13.2.5.2, 20.2; D-508)"
+                      + (f" e {_br(mais)} cm² do pico junto do furo (D-1142)" if mais > 1e-9 else ""))
     return saida, avisos
 
 
@@ -331,11 +348,85 @@ def faces_como_borda(lp, furo, cobrimento: float, fck: float, fyk: float = 500.0
     return saida, avisos
 
 
+def _zona(painel, d: str, f, zona: float, alem: float):
+    """(furo, lado) da zona do furo em que fica a faixa de esforços `f` (`lajes.faixas.Faixa`) das barras em `d`, ou
+    None. lado: −1 antes do furo, +1 depois, 0 nas faixas que passam pelo furo (metade para cada lado). D-1142."""
+    for furo in painel.furos:
+        u0, u1 = (furo[0], furo[2]) if d == "x" else (furo[1], furo[3])
+        t0, t1 = (furo[1], furo[3]) if d == "x" else (furo[0], furo[2])
+        largura = zona * (t1 - t0)
+        if not (t0 - largura + 1e-6 < f.coord < t1 + largura - 1e-6):
+            continue
+        if not (u0 - alem - 1e-6 <= _ue(d, f.ponto) <= u1 + alem + 1e-6):
+            continue
+        lado = -1.0 if f.coord <= t0 + 1e-6 else (1.0 if f.coord >= t1 - 1e-6 else 0.0)
+        return furo, lado
+    return None
+
+
+def tirar_pico_do_furo(mom, painel, zona: float = ZONA_PICO, alem: float = ALEM_DA_FACE, pm1: float = 0.90,
+                       pm2: float = 0.05, regra_demais: str = "") -> list[str]:
+    """L.7c6 (D-1142): a camada positiva de cada direção deixa de ser decidida pelo pico das faixas da zona do furo
+    (`_zona`): `mom.positivo` passa ao maior m de fora dela e o agrupamento %M1/%M2 é refeito com as faixas da zona
+    limitadas a esse valor. As faixas originais da zona ficam em `mom.pico_do_furo` para o reforço (`deficit`).
+    `zona` = 0 desliga. Devolve avisos."""
+    from estructo.lajes import faixas as fx
+    avisos = []
+    if zona <= 0 or not painel.furos:
+        return avisos
+    for d in ("x", "y"):
+        fs = [f for f in mom.faixas.get(d, []) if f.m > 0]
+        dentro, fora = [], []
+        for f in fs:
+            z = _zona(painel, d, f, zona, alem)
+            (fora if z is None else dentro).append((z, f))
+        if not dentro or not fora:
+            continue
+        m_fora = max(f.m for _z, f in fora)
+        if mom.positivo.get(d, 0.0) <= m_fora + 1e-9:
+            continue
+        pk = max((f for _z, f in fora), key=lambda f: f.m)
+        mom.pico_do_furo[d] = (mom.positivo[d], [(z[0], z[1], f) for z, f in dentro])
+        avisos.append(f"positivo em {d}: o pico de {_br(mom.positivo[d])} kN·m/m junto do furo não decide a camada, "
+                      f"dimensionada por {_br(m_fora)} kN·m/m (fora da zona do furo); o que falta junto do furo vai "
+                      "para o reforço (D-1142)")
+        mom.positivo[d] = m_fora
+        mom.origem[d] = pk.combinacao
+        limitadas = [replace(f, m=min(f.m, m_fora)) for f in fs]
+        mom.agrupamentos[d] = fx.agrupar(limitadas, pm1, pm2, regra_demais or fx.DEMAIS_MEDIA)
+    return avisos
+
+
+def deficit(mom, dimensionamento, furo) -> dict:
+    """L.7c6 (D-1142): (face, direção, lado) → cm² que as faixas da zona do `furo` pedem além da camada positiva:
+    Σ máx(0; As(m_i) − As,ef) · b_i, com As(m) pelo motor de flexão no d da camada (17.2) e As,ef = As,φ/s."""
+    saida: dict = {}
+    par = dimensionamento.parametros
+    for d, (_pico, faixas) in mom.pico_do_furo.items():
+        cam = next((c for c in dimensionamento.camadas if c.face == dm.INFERIOR and c.direcao == d), None)
+        if cam is None or not cam.espacamento:
+            continue
+        as_ef = dm.area_barra(cam.bitola) / cam.espacamento
+        for fu, lado, f in faixas:
+            if fu != furo:
+                continue
+            falta = max(0.0, dm.as_flexao(f.m, dimensionamento.painel.h, cam.d, par.fck, par.fyk) - as_ef) * f.largura
+            for sinal in ((-1.0, 1.0) if lado == 0 else (lado,)):
+                k = (dm.INFERIOR, d, sinal)
+                saida[k] = saida.get(k, 0.0) + falta / (2.0 if lado == 0 else 1.0)
+    return saida
+
+
 def _reforco(grupos) -> tuple[float, float, int]:
     """(As,int cm², φ mm, n por lado) do reforço das barras cortadas `grupos` [(n, φ, a, b)] (item 2)."""
     as_int = sum(n * dm.area_barra(phi) for n, phi, _a, _b in grupos)
     phi = max(phi for _n, phi, _a, _b in grupos)
-    return as_int, phi, max(2, math.ceil(as_int / 2.0 / dm.area_barra(phi) - 1e-9))
+    return as_int, phi, _n_por_lado(as_int, phi)
+
+
+def _n_por_lado(as_int: float, phi: float, mais: float = 0.0) -> int:
+    """Barras de um lado: As,int/2 (item 2) + o que falta do pico junto do furo (D-1142), no mínimo 2."""
+    return max(2, math.ceil((as_int / 2.0 + mais) / dm.area_barra(phi) - 1e-9))
 
 
 def remarcar(posicoes: list) -> list:
@@ -379,7 +470,9 @@ def armar(lp, cobrimento: float, fck: float, fyk: float = 500.0, alem_da_face: f
                 cortadas_tudo.setdefault(k, []).extend(v)
         for k, v in cortadas_tudo.items():
             res.interrompidas.setdefault(k, []).extend((n, phi) for n, phi, _a, _b in v)
-        reforcos, avisos = reforcar(cortadas_tudo, pa, furo, cobrimento, fck, fyk, alem_da_face)
+        mom, dim = getattr(lp, "momentos", None), getattr(lp, "dimensionamento", None)
+        extra = deficit(mom, dim, furo) if mom is not None and dim is not None else {}
+        reforcos, avisos = reforcar(cortadas_tudo, pa, furo, cobrimento, fck, fyk, alem_da_face, extra)
         res.reforcos += reforcos
         res.avisos += avisos
         lp.armacao.posicoes += reforcos

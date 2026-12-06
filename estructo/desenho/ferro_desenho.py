@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import os
 from dataclasses import dataclass, field, fields
 
 from estructo.desenho import barra as br
@@ -650,9 +651,28 @@ def _unit(a, b):
     return (dx / m, dy / m)
 
 
+# IU.F21 (06/12/2026): a altura de cada estilo de texto guardada pela data e pelo tamanho do arquivo do catálogo (a
+# rodada da vigia achou o catálogo lido e validado de novo a cada texto de ferro: 1,9 s ao abrir a calculadora de
+# laje protendida); o arquivo mudado é lido de novo
+_ALTURAS: dict = {}
+
+
 def _altura(chave: str) -> float:
     from estructo.desenho import estilos_armacao as ea
-    return ea.padrao().estilo(chave).altura_mm
+    try:
+        st = os.stat(ea.ARQUIVO_PADRAO)
+        versao = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        versao = None
+    if versao is not None and _ALTURAS.get("versao") != versao:
+        _ALTURAS.clear()
+        _ALTURAS["versao"] = versao
+    altura = _ALTURAS.get(chave) if versao is not None else None
+    if altura is None:
+        altura = ea.padrao().estilo(chave).altura_mm
+        if versao is not None:
+            _ALTURAS[chave] = altura
+    return altura
 
 
 def _angulo_legivel(u) -> float:

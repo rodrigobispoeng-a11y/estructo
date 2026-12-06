@@ -24,13 +24,14 @@ from estructo.colisao import propostas as pr
 from test_pilar_desenho import _doc
 
 D = 0.0075 - 0.0025 / math.sqrt(2.0) - 0.005
+XC, YC = 0.115 - D, 0.035 - D
 
 
 @pytest.fixture(autouse=True)
-def _no_mesmo_eixo(monkeypatch):
-    # o P.4f parte das emendas no mesmo eixo (P.4e3d, D-388); desde 05/12/2026 o 3D as põe lado a lado
-    monkeypatch.setattr(co, "EMENDA_LADO_A_LADO", False)
-XC, YC = 0.115 - D, 0.035 - D
+def _emendas_no_mesmo_eixo(monkeypatch):
+    # oráculos do 3D com as emendas no mesmo eixo, como o desenho (P.4e3d, D-388); desde 05/12/2026 o 3D as entrega
+    # engarrafadas (`colocacao.EMENDA_ENGARRAFADA`, test_colisao_pilar_emenda_engarrafada)
+    monkeypatch.setattr(co, "EMENDA_ENGARRAFADA", False)
 
 
 def _sessao():

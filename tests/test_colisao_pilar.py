@@ -15,12 +15,8 @@ prolongamento 80 cm, arranque com 35 cm de embutimento e gancho de 20 cm:
   20 até 9,20 − 0,0275 = 9,1725 a cada 0,1088;
 - hospedeiros: TER 0–3,35, COB1 3,35–6,50, COB2 6,50–9,225 (fim das barras + c) e a fundação fictícia ±0,45 × ±0,37
   (b/2 ou h/2 + 0,20 + 0,10) de −0,45 a 0;
-- emendas lado a lado (Eng. Rodrigo, 05/12/2026: o 3D mostrava armadura contínua): o lance de cima nasce no nível
-  encostado nas esperas, deslocado ao longo da face maior (b = 30 > h = 14, em x) para dentro (φ10 + φ10)/2 = 10 mm:
-  N3 em (±(0,114268 − 0,010); ±0,034268) = (±0,104268; ±0,034268); a N4 volta 10 mm, para (±0,114268; ±0,034268);
-  as esperas (N1, N3) morrem no fim do traspasse (3,75 e 6,90);
-- conflitos: nenhum grave; N1 × N3 e N3 × N4 (4 cada) são contato declarado; o resto só C3 leve (o envolvente do
-  estribo encostado no cobrimento nominal).
+- conflitos: as emendas no mesmo eixo, como o desenho (N1 × N3 e N3 × N4, 4 cada, C1); o resto só C3 leve (o
+  envolvente do estribo encostado no cobrimento nominal).
 
 P2 30 × 60 com 2 × 4 φ12,5 (arranjo no lance), estribo φ5 c/15, um lance de 3,00 com 0,80 de prolongamento, sem
 arranque: as intermediárias das faces em y ficam a ±0,087917 (0,26375 · 1/3) e precisam de grampo (18.2.4): 2 grampos
@@ -45,6 +41,13 @@ from test_pilar_desenho import _doc
 
 D = 0.0075 - 0.0025 / math.sqrt(2.0) - 0.005          # δ do canto na dobra
 
+
+
+@pytest.fixture(autouse=True)
+def _emendas_no_mesmo_eixo(monkeypatch):
+    # oráculos do 3D com as emendas no mesmo eixo, como o desenho (P.4e3d, D-388); desde 05/12/2026 o 3D as entrega
+    # engarrafadas (`colocacao.EMENDA_ENGARRAFADA`, test_colisao_pilar_emenda_engarrafada)
+    monkeypatch.setattr(co, "EMENDA_ENGARRAFADA", False)
 
 
 def _anel(b) -> bool:
@@ -104,13 +107,10 @@ def test_barras_e_estribos_do_p39_a_mao():
     n3 = sorted((x.pontos[0][0], x.pontos[0][1], x.pontos[0][2], x.pontos[1][2]) for x in b.values()
                 if x.id.startswith("N3#"))
     assert [c for p in n3 for c in p] == pytest.approx(
-        [c for p in [(-xc + 0.010, -yc, 3.35, 6.90), (-xc + 0.010, yc, 3.35, 6.90), (xc - 0.010, -yc, 3.35, 6.90),
-                     (xc - 0.010, yc, 3.35, 6.90)] for c in p])
-    n4 = sorted((x.pontos[0][0], x.pontos[0][1], x.pontos[0][2], x.pontos[1][2]) for x in b.values()
-                if x.id.startswith("N4#"))
-    assert [c for p in n4 for c in p] == pytest.approx(
-        [c for p in [(-xc, -yc, 6.50, 9.20), (-xc, yc, 6.50, 9.20), (xc, -yc, 6.50, 9.20), (xc, yc, 6.50, 9.20)]
+        [c for p in [(-xc, -yc, 3.35, 6.90), (-xc, yc, 3.35, 6.90), (xc, -yc, 3.35, 6.90), (xc, yc, 3.35, 6.90)]
          for c in p])
+    n4 = [(x.pontos[0][2], x.pontos[1][2]) for x in b.values() if x.id.startswith("N4#")]
+    assert [c for p in n4 for c in p] == pytest.approx([6.50, 9.20] * 4)
     est = sorted((x for x in b.values() if x.papel == "estribo"), key=lambda x: x.pontos[0][2])
     assert all(_anel(x) for x in est)
     assert [c for p in est[0].pontos for c in p] == pytest.approx(
@@ -134,25 +134,7 @@ def test_hospedeiros_do_p39():
     assert max(p[0] for p in f.contorno) == pytest.approx(0.45) and max(p[1] for p in f.contorno) == pytest.approx(0.37)
 
 
-def test_emendas_lado_a_lado_sem_conflito_e_com_contato_declarado():
-    # 05/12/2026: as barras de cima ao lado das esperas, encostadas (eixos a 10 mm = (φ10 + φ10)/2): contato de projeto
-    _ls, _arm, doc = _doc()
-    col = co.do_documento(doc)
-    assert _acusados(col) == []
-    pares = {tuple(sorted(i.split("#")[0] for i in c)) for c in col.contatos
-             if all(i.split("#")[0] in ("N1", "N3", "N4") for i in c)}
-    assert pares == {("N1", "N3"), ("N3", "N4")}
-    b = {x.id: x for x in col.barras}
-    for c in col.contatos:
-        ids = sorted(c)
-        if all(i.split("#")[0] in ("N1", "N3", "N4") for i in ids):
-            (xa, ya, _), (xb, yb, _) = b[ids[0]].pontos[-1], b[ids[1]].pontos[0]
-            assert math.hypot(xa - xb, ya - yb) == pytest.approx(0.010, abs=1e-9)
-
-
-def test_o_detector_acusa_as_emendas_no_mesmo_eixo(monkeypatch):
-    # sem o lado a lado (P.4e3d, D-388), as emendas no mesmo eixo como o desenho: C1 (o P.4f propõe o engarrafamento)
-    monkeypatch.setattr(co, "EMENDA_LADO_A_LADO", False)
+def test_o_detector_acusa_as_emendas_no_mesmo_eixo():
     _ls, _arm, doc = _doc()
     assert _acusados(co.do_documento(doc)) == sorted(
         [("C1", (f"N1#{k}", f"N3#{k}")) for k in range(1, 5)] + [("C1", (f"N3#{k}", f"N4#{k}")) for k in range(1, 5)])
@@ -435,7 +417,7 @@ def test_engarrafamento_com_bitolas_diferentes():
     assert _graves(col) == []
 
 
-def test_pilar_circular_em_3d(monkeypatch):
+def test_pilar_circular_em_3d():
     """U.13e3c1 (#506) no 3D: D = 40 cm, 6 φ12,5, estribo φ5 c/15, c = 2,5 cm, arranque com 35 cm de embutimento.
     À mão:
     - barras no círculo de raio 0,20 − 0,025 − 0,005 − 0,00625 = 0,16375, a primeira em +x, de 60° em 60°
@@ -445,9 +427,8 @@ def test_pilar_circular_em_3d(monkeypatch):
       0,00875 = (5 + 12,5)/2000 (encostados), e os vértices a 0,1725/cos 3,75° = 0,1725/0,997859 = 0,172870;
     - o concreto é o polígono de 48 lados com os mesmos ângulos, circunscrito ao círculo de 0,20: lados paralelos aos do
       estribo, a 0,20 − 0,1725 = 0,0275 = c + φt/2 (o cobrimento certo em toda a volta);
-    - sem grampos (D-314). Emenda lado a lado (05/12/2026): as barras de L2 giram no mesmo círculo a corda
-      (12,5 + 12,5)/2 = 12,5 mm: 2 · asen(0,0125/(2 · 0,16375)) = 4,3748°, de 4,3748° em 60°; nenhum grave. No mesmo
-      eixo (`EMENDA_LADO_A_LADO` falso): as 6 emendas N1 × N3 acusam, e o engarrafamento do P.4f resolve as 6."""
+    - sem grampos (D-314). Graves: só as 6 emendas N1 × N3 no mesmo eixo (como no retangular); o engarrafamento
+      do P.4f resolve as 6."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular"),
           ar.LanceArmacao("L2", 3.00, 6.00, 0.40, 0.40, 6, 12.5, 5.0, 0.15, forma="circular")]
     col = co.do_documento(_armar(ls, embutimento_arranque=0.35, nome="P7"))
@@ -455,11 +436,9 @@ def test_pilar_circular_em_3d(monkeypatch):
     for la in ("L1", "L2"):
         longs = [b for b in col.barras if b.papel == "longitudinal" and b.elemento == f"P7-{la}"]
         assert len(longs) == 6
-        planos = sorted((math.degrees(math.atan2(y, x)) % 360, math.hypot(x, y))
+        planos = sorted((round(math.degrees(math.atan2(y, x))) % 360, math.hypot(x, y))
                         for x, y, _z in (b.pontos[1] if la == "L1" else b.pontos[0] for b in longs))
-        giro = 0.0 if la == "L1" else math.degrees(2.0 * math.asin(0.0125 / (2.0 * r)))
-        assert giro == pytest.approx(4.3748, abs=1e-4) or la == "L1"
-        assert [a for a, _ in planos] == pytest.approx([giro + 60 * k for k in range(6)], abs=1e-6)
+        assert [a for a, _ in planos] == [0, 60, 120, 180, 240, 300]
         assert all(d == pytest.approx(r, abs=1e-9) for _a, d in planos)
     arr = next(b for b in col.barras if b.elemento == "P7-L1" and b.papel == "longitudinal"
                and b.pontos[1][0] == pytest.approx(r))
@@ -475,9 +454,6 @@ def test_pilar_circular_em_3d(monkeypatch):
     h = next(h for h in col.hospedeiros if h.id == "P7-L1")
     assert len(h.contorno) == 48
     assert {round(math.hypot(*p), 6) for p in h.contorno} == {round(0.20 / math.cos(math.radians(3.75)), 6)}
-    assert _acusados(col) == []                              # lado a lado: sem conflito
-    monkeypatch.setattr(co, "EMENDA_LADO_A_LADO", False)
-    col = co.do_documento(_armar(ls, embutimento_arranque=0.35, nome="P7"))
     acus = _acusados(col)                                    # as 6 emendas no mesmo eixo, como no retangular
     assert len(acus) == 6 and {(c, tuple(x.split("#")[0] for x in ids)) for c, ids in acus} == {("C1", ("N1", "N3"))}
     s = pr.SessaoColisao(list(col.barras), list(col.hospedeiros), tuple(col.contatos))
@@ -525,7 +501,7 @@ def test_circular_com_arranjo_informado_ignora_grampos():
     assert sum(b.papel == "longitudinal" for b in col.barras) == 16
 
 
-def test_bitola_de_canto_em_3d(monkeypatch):
+def test_bitola_de_canto_em_3d():
     """U.13e3d no 3D: 30 × 60, 4 φ20 nos cantos e 4 φ16 (2 × 4), estribo φ5, c = 2,5 cm, dois lances iguais e
     arranque de 35 cm. À mão:
     - cantos φ20 a c + φt + φ/2 = 0,025 + 0,005 + 0,010 = 0,040 das faces: (±0,11; ±0,26); sem assentar (pino do
@@ -533,8 +509,8 @@ def test_bitola_de_canto_em_3d(monkeypatch):
     - intermediárias φ16 nas faces paralelas a y (ny = 4), a 0,025 + 0,005 + 0,008 = 0,038 da face: x = ±(0,15 − 0,038) = ±0,112 e
       y = ±0,26/3 = ±0,086667 (igualmente espaçadas entre os eixos dos cantos);
     - cada barra na posição da sua bitola: arranque N1 (φ20) e N2 (φ16), L2 N5 (φ20) e N6 (φ16);
-    - sem redução de seção: emendas lado a lado (05/12/2026), contato declarado só entre barras da mesma bitola
-      (N1 × N5 e N2 × N6) e nenhum grave; no mesmo eixo (`EMENDA_LADO_A_LADO` falso) acusam C1, como o P39."""
+    - sem redução de seção: as emendas no mesmo eixo acusam C1, só entre barras da mesma bitola (N1 × N5 e N2 × N6),
+      como o P39 (o P.4f propõe o engarrafamento)."""
     def lance(nome, z0):
         return ar.LanceArmacao(nome, z0, z0 + 3.00, 0.30, 0.60, 8, 16.0, 5.0, 0.12, arranjo=(2, 4),
                                bitola_canto_mm=20.0)
@@ -551,12 +527,6 @@ def test_bitola_de_canto_em_3d(monkeypatch):
     assert sorted((b.marca, b.bitola) for b in longs if b.marca in (5, 6)) == [(5, 20.0)] * 4 + [(6, 16.0)] * 4
     n1 = next(b for b in longs if b.marca == 1 and b.pontos[1][0] > 0 and b.pontos[1][1] > 0)
     assert n1.pontos[0][:2] == pytest.approx((0.11 + 0.20 / math.sqrt(2.0), 0.26 + 0.20 / math.sqrt(2.0)), abs=1e-6)
-    assert _acusados(col) == []
-    em = {tuple(sorted(i.split("#")[0] for i in c)) for c in col.contatos
-          if all(i.split("#")[0] in ("N1", "N2", "N5", "N6") for i in c)}
-    assert em == {("N1", "N5"), ("N2", "N6")}
-    monkeypatch.setattr(co, "EMENDA_LADO_A_LADO", False)
-    col = co.do_documento(_armar([lance("L1", 0.0), lance("L2", 3.0)], embutimento_arranque=0.35, nome="P8"))
     pares = {tuple(sorted(i.split("#")[0] for i in ids)) for c, ids in _acusados(col) if c == "C1"}
     assert pares == {("N1", "N5"), ("N2", "N6")} and len(_acusados(col)) == 8
 

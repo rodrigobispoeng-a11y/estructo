@@ -89,3 +89,28 @@ def test_cargas_dentro_da_laje_que_nao_nasceu_ficam_fora():
     assert m._em_laje_falha(("carga_area", "Tipo", ((10, 10), (50, 10), (50, 50), (10, 50)), 1.0, 0.0, (), "A"))
     assert not m._em_laje_falha(("carga_concentrada", "Tipo", (500, 100), 1.0, 0.0, ()))
     assert not m._em_laje_falha(("carga_concentrada", "Cobertura", (100, 100), 1.0, 0.0, ()))
+
+
+def test_contorno_com_lasca_deixa_a_laje_no_estructo_com_cargas_e_furos():
+    """Rodada 9 (L102): o 2º lado volta na diagonal e cruza o último; a laje, o furo e a carga dentro dela ficam."""
+    p = _planta([[0, 0], [400, 0], [30, 20], [20, -10], [0, 300]])
+    p["cargas"] = [{"tipo": "concentrada", "ponto": [10, 100]}, {"tipo": "concentrada", "ponto": [900, 900]}]
+    ida._bordos_livres([p], [], avisos := [])
+    assert p["lajes"] == [] and p["aberturas"] == []
+    assert p["cargas"] == [{"tipo": "concentrada", "ponto": [900, 900]}]
+    assert len(avisos) == 1 and "L1: contorno da laje não é simples" in avisos[0] and "fica no Estructo" in avisos[0]
+
+
+def test_carga_em_trecho_nao_parte_no_no_de_eixo_reto():
+    """V116 (rodada 9): eixo reto com nó no meio; a carga 23 → 132 cm vai numa reta só, como no original."""
+    pontos = [(0.0, 0.0), (0.0, 30.0), (0.0, 160.0)]
+    assert mt.pedacos_do_trecho(pontos, 23.0, 132.0) == [((0.0, 23.0), (0.0, 132.0))]
+    # com dobra no vértice, parte
+    assert len(mt.pedacos_do_trecho([(0.0, 0.0), (0.0, 30.0), (100.0, 30.0)], 10.0, 60.0)) == 2
+
+
+def test_dfs_da_fundacao_vai_no_baserecess_do_bloco_e_dos_pilares():
+    from tests.test_tqs_ponte_fundacoes_pb2 import _edificio
+    ops, _ = mt.plano(ida.pacote(_edificio()))
+    dfs = [op for op in ops if op[0] == "fundacao_dfs"]
+    assert dfs == [("fundacao_dfs", "Fundação", "S1", 10.0, ("P1",))]

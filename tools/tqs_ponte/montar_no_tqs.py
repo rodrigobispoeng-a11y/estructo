@@ -497,6 +497,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     for p in dados["plantas"]:
         for fu in p.get("fundacoes", ()):
             ops.append(fundacao(p["nome"], fu))
+            if fu.get("dfs"):
+                # PB.8 (sonda da rodada 9): o DFS da fundação no TQS é o ColumnDetailing.baseRecess (DFSPIL) do
+                # «pilar» da fundação e dos pilares que nascem nela (LDF: «P8020 … DFS 60», «P20 … HFUN 70 DFS 60»); o
+                # foundationsTopFaceRecess é dado atual global e não fica no objeto
+                ops.append(("fundacao_dfs", p["nome"], fu["nome"], float(fu["dfs"]), tuple(fu.get("pilares", ()))))
     for p in dados["plantas"]:
         livres = _numeros_livres(v["nome"] for v in p["vigas"])
         for v in p["vigas"]:
@@ -610,9 +615,17 @@ def pedacos_do_trecho(pontos, s0: float, s1: float) -> list[tuple[tuple, tuple]]
     """PB.5: o trecho [s0, s1] (cm ao longo do eixo) partido nos vértices: [(início, fim), ...] de cada pedaço reto, para
     a carga linear do TQS (CreateLinearyDistributedLoad, uma reta por carga)."""
     marcos, acum = [s0], 0.0
-    for a, b in zip(pontos, pontos[1:]):
+    for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
         acum += math.dist(a, b)
-        if s0 + 1e-6 < acum < s1 - 1e-6:
+        if i + 2 >= len(pontos):
+            break
+        c = pontos[i + 2]
+        # PB.8 (rodada 9, V116 da OBRA-1): vértice sem mudança de direção (nó no meio de um eixo reto) não parte a
+        # carga; partida, o TQS perdeu o pedaço de 7 cm junto ao pilar (o original tem uma reta só, 23 → 132 cm)
+        e, f = (b[0] - a[0], b[1] - a[1]), (c[0] - b[0], c[1] - b[1])
+        reto = abs(e[0] * f[1] - e[1] * f[0]) <= 1e-6 * max(math.hypot(*e) * math.hypot(*f), 1e-12) and \
+            e[0] * f[0] + e[1] * f[1] > 0
+        if s0 + 1e-6 < acum < s1 - 1e-6 and not reto:
             marcos.append(acum)
     marcos.append(s1)
     return [(no_eixo(pontos, a), no_eixo(pontos, b)) for a, b in zip(marcos, marcos[1:]) if b - a > 1e-6]
@@ -702,6 +715,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           f"G {op[8]:g} Q {op[9]:g} tf/m²"
                           + (f", {'treliçada' if op[10].get('trelicada') else 'nervurada'} com "
                              f"{len(op[10]['vazios'])} fôrmas" if op[10] else "") + _texto_adicionais(op[11]))
+        elif tipo == "fundacao_dfs":
+            linhas.append(f"  {op[1]}: DFS {op[3]:g} cm em {op[2]}" + (f" e {', '.join(op[4])}" if op[4] else ""))
         elif tipo == "contorno_livre":
             if not op[5]:
                 linhas.append(f"  {op[1]}: contorno auxiliar da laje {op[2]} ({op[3][0]:g}; {op[3][1]:g}) → "
@@ -1169,6 +1184,7 @@ class Montador:
         eco = ", ".join(f"{c} {getattr(lido, c, '?')}" for c, _ in dados) if lido is not None else "sem leitura"
         self.log(f"{pl}: {tipo} {nome} em ({centro[0]:g}; {centro[1]:g}), pilar {pb:g}×{ph:g}, DFS {dfs:g}; "
                  f"lido: {eco}")
+        return obj
 
     def _poligono(self, pontos):
         """Polygon do TQS com os vértices dados (cm), como na seção poligonal do pilar."""
@@ -1448,7 +1464,16 @@ class Montador:
                 self.log(f"{pl}: pilar {nome} ({de} a {topo}; lista com {lista.floorNumber} plantas; número "
                          f"{getattr(ident, 'objectNumber', '?')})")
             elif tipo == "fundacao":
-                self._fundacao(modelo, piso(op[1]), op)
+                ultimo = self._fundacao(modelo, piso(op[1]), op)
+            elif tipo == "fundacao_dfs":
+                _, pl, nome, dfs, nomes = op
+                alvos = [(nome, ultimo)] + [(n, pilares[n][0]) for n in nomes if n in pilares]
+                for quem, obj in alvos:
+                    try:
+                        obj.columnDetailing.baseRecess = dfs
+                        self.log(f"{pl}: {quem} DFS {dfs:g} (baseRecess)")
+                    except Exception as erro:                # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                        self.log(f"{pl}: AVISO {quem} sem DFS {dfs:g} ({erro}); ajuste à mão")
             elif tipo == "viga":
                 _, pl, nome, num, tit, pontos, b, h, dfs, g, q, adic = op
                 f = piso(pl)

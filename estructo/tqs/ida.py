@@ -1195,8 +1195,19 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
         vigas = [([tuple(x) for x in v["pontos"]], float(v["b"]))
                  for v in (*p["vigas"], *p.get("muros", ()), *p.get("cortinas", ()))]
         secoes = _secoes_na_planta(pilares, p["nome"])
+        ficam = []
         for lj in p["lajes"]:
             c = [tuple(q) for q in lj["contorno"]]
+            erro = pg.problemas_poligono([(x / 100, y / 100) for x, y in c])
+            if erro:
+                # rodada 9 (L102 da OBRA-1): contorno com uma lasca que volta e cruza o fecho do chanfro do P24; o
+                # contorno auxiliar dele derruba o FXEXTME e o TQS não fecha a laje como no Estructo
+                avisos.append(f"{p['nome']}, {lj['nome']}: contorno da laje não é simples ({erro[0]}); a laje fica no "
+                              "Estructo, com os furos e as cargas da planta dentro dela; corrija o contorno e reenvie "
+                              "(D-1178)")
+                ficam.append(c)
+                lj["_fica"] = True
+                continue
             livres = []
             for a, b in zip(c, c[1:] + c[:1]):
                 if _bordo_na_viga(a, b, vigas):
@@ -1207,6 +1218,25 @@ def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) 
                 livres.append([list(a), list(b)])
             if livres:
                 lj["bordos_livres"] = livres
+        if ficam:
+            nomes = {lj["nome"] for lj in p["lajes"] if lj.get("_fica")}
+            p["lajes"] = [lj for lj in p["lajes"] if not lj.get("_fica")]
+            p["aberturas"] = [a for a in p.get("aberturas", ()) if a.get("laje") not in nomes]
+            p["cargas"] = [k for k in p.get("cargas", ()) if not any(_carga_dentro(k, c) for c in ficam)]
+
+
+def _carga_dentro(carga: dict, contorno) -> bool:
+    """Carga da planta (concentrada pelo ponto, linear pelo meio, por área pelo centro) dentro do contorno (cm)."""
+    if carga.get("ponto") is not None:
+        q = carga["ponto"]
+    elif carga.get("pontos"):
+        pts = carga["pontos"]
+        q = ((pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2)
+    elif carga.get("poligono"):
+        q = pg.centroide([tuple(x) for x in carga["poligono"]])
+    else:
+        return False
+    return pg.ponto_no_poligono(tuple(q), contorno) != pg.FORA
 
 
 def _vigas_das_contencoes(pav) -> list:

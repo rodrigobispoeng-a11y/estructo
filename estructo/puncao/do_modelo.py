@@ -988,6 +988,13 @@ def _br(v: float, casas: int = 2) -> str:
     return f"{v:.{casas}f}".replace(".", ",")
 
 
+def _situacao_aci(c, r) -> str:
+    """Rótulo curto da conferência ACI no resumo: com a NBR armando e vu > φ·vc, o ACI só aceita a seção (22.6.6.3)."""
+    if c.situacao == "ok" and c.vu > c.phi_vc + 1e-9:
+        return "o ACI também pede armadura; seção dentro do limite"
+    return c.situacao
+
+
 def resumo(pp: PuncaoPilar, forca=lambda v: v, unidade: str = "kN") -> list[tuple[str, str]]:
     """Linhas (rótulo, valor) da janela de punção do pilar, lidas do resultado do CalcPunc, sem recalcular. `forca`
     converte kN para a `unidade` da tela (só na borda)."""
@@ -1015,6 +1022,6 @@ def resumo(pp: PuncaoPilar, forca=lambda v: v, unidade: str = "kN") -> list[tupl
         from estructo.puncao import conferencia_aci as aci
         c = pp.aci
         linhas.append(("Conferência ACI 318-19", f"não verificável ({c.motivo})" if c.situacao == aci.NAO_VERIFICAVEL
-                       else f"vu = {_br(c.vu)} MPa; φ·vc = {_br(c.phi_vc)} MPa ({c.situacao})"))
+                       else f"vu = {_br(c.vu)} MPa; φ·vc = {_br(c.phi_vc)} MPa ({_situacao_aci(c, r)})"))
     linhas.append(("Situação", "Atende" if pp.ok else "Não atende"))
     return linhas

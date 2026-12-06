@@ -178,6 +178,9 @@ def test_modelo_com_as_duas_opcoes_ligadas():
     # pilar de borda: três lados
     assert p2.aci.alfa_s == 30.0
     assert len(p2.entrada.pilar.livres) == 1
+    # revisor: com a mínima ligada e τSd ≤ τRd1 a memória do C′ não pode dizer «τSd > τRd1»
+    texto2 = repr(mp.memoria(p2).secoes)
+    assert "> τRd1" not in texto2 and "19.5.3.5" in texto2
     m = mp.memoria(p5)
     titulos = [s.titulo for s in m.secoes]
     assert "Conferência pelo ACI 318-19 (só aviso)" in titulos

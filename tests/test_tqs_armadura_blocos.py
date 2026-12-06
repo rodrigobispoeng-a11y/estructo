@@ -175,3 +175,29 @@ def test_malha_de_5_mm_do_tqs_vai_como_ca60_no_desenho():
     fs = [o.ferro for o in bp.documento(c, arm).objetos if o.ferro is not None]
     assert {f.aco for f in fs if f.bitola == 5.0} == {"60A"}
     assert all(any(abs(f.bitola - b) < 1e-6 for b in ferros.BITOLAS[f.aco]) for f in fs)
+
+
+def _fe(n, qtd, phi, b, h, esp, faixa):
+    return {**_f(n, 2, qtd, phi, b=b, h=h, esp=esp), "cobrimento": 3.0, "faixas": [list(faixa)]}
+
+
+# B3 da Yara (T.10e3): N1 3 ø8 70/70 c/20 (faixa na elevação), N2 3 ø10 67,4/48 (faixa em y na planta, de (43,1; 276,5)
+# a (43,1; 340,5)) e N3 3 ø10 67,4/50 (faixa em x, de (51,6; 349) a (115,6; 349)); tabela do TQS: N2 C=229, N3 C=233
+DADOS_UMA = {"origem": "TQS", "arquivo": "0001B003.DWG", "avisos": [], "ferros": [
+    _fe(1, 3, 8.0, 70.0, 70.0, 20.0, (45.9, 107.5, 40.4, 162.5)),
+    _fe(3, 3, 10.0, 67.4, 50.0, 25.0, (51.6, 349.0, 115.6, 349.0)),
+    _fe(2, 3, 10.0, 67.4, 48.0, 25.0, (43.1, 276.5, 43.1, 340.5))]}
+
+
+def test_bloco_de_1_estaca_estribo_horizontal_e_verticais_do_tqs():
+    """T.10e3. Oráculo à mão (bloco 70 × 70, cobrimento 3 do desenho): N1 lado 70 − 6 = 64, ganchos de ø8 2·(5 + 4) = 18
+    (D-250) → C = 4·64 + 18 = 274; N2 (faixa em y → plano xz) 61,4 → 61 × 42, C = 2·(61 + 42) + 23 = 229; N3 (faixa em
+    x → plano yz) 61 × 44, C = 2·(61 + 44) + 23 = 233 (os C da tabela do TQS)."""
+    arr = ar.CATALOGO[1][0]
+    contrato = ar.bloco_padrao(arr, 0.30, 0.60, 0.30, 0.20, folga=0.20)
+    arm, avisos = tb.armacao_importada(contrato, DADOS_UMA)
+    pecas = {p.marca: p for p in arm.pecas}
+    assert {n: (p.familia, p.quantidade, p.bitola, p.espacamento_cm, p.comprimento_cm) for n, p in pecas.items()} == {
+        1: ("estribo horizontal", 3, 8.0, 20, 274), 2: ("estribo vertical x", 3, 10.0, 25, 229),
+        3: ("estribo vertical y", 3, 10.0, 25, 233)}
+    assert not any("não importado" in a for a in avisos)

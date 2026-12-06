@@ -23,6 +23,13 @@ das estacas, níveis dos tirantes), com as posições do TQS no lugar das peças
 - retangular de 4 ou mais estacas em grade (B5): o N de menor número → pele («Laterl», U horizontais em pares); dos
   outros, em cada direção o de faixa mais estreita (quantidade × espaçamento) → tirante sobre cada linha de estacas,
   o outro → gaiola (∩ e U).
+Bloco de 1 estaca (T.10e3, os 48 blocos da Yara, conferidos com a tabela de ferros do TQS da prancha 003), no arranjo da
+prancha 005 do escritório (`uma_estaca`, D-250): três estribos fechados no desenho do TQS:
+- o de seção igual à planta do bloco (B3: N1 3 ø8 70/70 c/20) → estribo horizontal, lado = lado do bloco − 2c;
+- os outros dois, verticais (N2 3 ø10 67,4/48 e N3 3 ø10 67,4/50): o de faixa de distribuição em y na planta do TQS
+  fica no plano xz («estribo vertical x»), o de faixa em x no plano yz («vertical y»); medidas b − 2c × h − 2c.
+Os comprimentos são os do Estructo (ganchos de `uma_estaca.ganchos_n1`, D-250/D-436; D-524): B3 N2 2·(61 + 42) + 23 =
+229 e N3 2·(61 + 44) + 23 = 233, os da tabela do TQS.
 Os outros arranjos ficam com a armação do Estructo, com aviso.
 """
 
@@ -114,6 +121,8 @@ def armacao_importada(contrato, dados: dict, aco: str = "50A", base=None):
     from estructo.aplicacoes.sapata import gancho_estribo_cm
     from estructo.fundacoes.blocos import armacao as ar
     from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    if len(contrato.estacas) == 1:
+        return _uma_estaca(contrato, dados)
     if len(contrato.estacas) != 2 or not ar.em_linha_x(contrato):
         familias = {p.familia for p in base.pecas} if base is not None else set()
         if "tirante lado" in familias and "cinta" in familias:
@@ -243,3 +252,52 @@ def _maior(contrato, dados: dict):
     avisos = _avisos(dados) + [f"N{f['n']}: ferro do tipo {f['codigo']} do TQS no bloco ainda não importado (D-528)"
                                for f in ferros if f not in retos]
     return ar.ArmacaoBloco(contrato.id, tuple(pecas), tuple(avisos), False), avisos
+
+
+def _uma_estaca(contrato, dados: dict):
+    """Bloco sobre uma estaca com as posições do TQS (cabeçalho do módulo, T.10e3)."""
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    from estructo.fundacoes.blocos.uma_estaca import ganchos_n1
+    ferros = sorted(dados.get("ferros", []), key=lambda f: f["n"])
+    estribos = [f for f in ferros if f["codigo"] == 2 and f.get("b") and f.get("h")]
+    if len(estribos) != 3:
+        raise ForaDoDominio("desenho do bloco do TQS sobre uma estaca sem os três estribos (horizontal e dois "
+                            "verticais); fica a armação do Estructo (D-250)")
+    x0, x1, y0, y1 = ar._retangulo(contrato)
+    lx, ly = 100 * (x1 - x0), 100 * (y1 - y0)
+    anel = min(estribos, key=lambda f: abs(f["b"] - lx) + abs(f["h"] - ly))
+    verticais = [f for f in estribos if f is not anel]
+
+    def em_y(f) -> bool | None:
+        """Faixa de distribuição na planta do TQS ao longo de y (o estribo fica no plano xz)."""
+        fx = [abs(b[2] - b[0]) for b in f.get("faixas") or [] if len(b) >= 4]
+        fy = [abs(b[3] - b[1]) for b in f.get("faixas") or [] if len(b) >= 4]
+        if not fx or abs(sum(fy) - sum(fx)) < 1e-6:
+            return None
+        return sum(fy) > sum(fx)
+
+    dirs = [em_y(f) for f in verticais]
+    if dirs[0] is None or dirs[0] == dirs[1]:
+        verticais.sort(key=lambda f: f["h"])           # sem faixa que decida: o mais baixo no plano xz (N2 = N3 − 2)
+    elif not dirs[0]:
+        verticais.reverse()
+    c_bloco = 100 * contrato.cobrimento
+
+    def lados(f):
+        c = f.get("cobrimento") or c_bloco
+        return ar._mais_proximo(f["b"] - 2 * c), ar._mais_proximo(f["h"] - 2 * c)
+
+    a, b = lados(anel)
+    phi = float(anel["phi"])
+    pecas = [ar.Peca("estribo horizontal", phi, _qtd(anel), _esp(anel), (a, b, a, b, ganchos_n1(phi)),
+                     marca=int(anel["n"]))]
+    for familia, f in zip(("estribo vertical x", "estribo vertical y"), verticais):
+        bv, hv = lados(f)
+        phi = float(f["phi"])
+        pecas.append(ar.Peca(familia, phi, _qtd(f), _esp(f), (bv, hv, bv, hv, ganchos_n1(phi)), marca=int(f["n"])))
+    pecas.sort(key=lambda p: p.marca)
+    avisos = _avisos(dados) + [f"N{f['n']}: ferro do tipo {f['codigo']} do TQS no bloco ainda não importado (D-250)"
+                               for f in ferros if f not in estribos]
+    return ar.ArmacaoBloco(contrato.id, tuple(pecas), tuple(avisos), False), avisos
+

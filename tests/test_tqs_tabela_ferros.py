@@ -162,3 +162,17 @@ def test_estribo_com_o_c_do_estructo_confere_com_ressalva():
     assert tf.comparar("V203", est(192), tqs, estribos={3}) != []
     assert tf.comparar("V203", est(200), tqs, estribos={3}) != []
     assert tf.comparar("V203", est(196), tqs) != []
+
+
+def test_elementos_iguais_numa_linha_da_tabela(tmp_path):
+    """T.10e3 (blocos da Yara, prancha 003): «B5=B6=B10 (X9)» é uma linha só para 9 blocos iguais; 36 ø5 C=271 →
+    36/9 = 4 por bloco, total 9756/9 = 1084. Sem «(Xn)», n = o número de nomes («B2=B4»: 6 → 3 cada). Quantidade que
+    não divide (7 por 2) fica de fora."""
+    lst = LST.replace(" S1\n", " B5=B6=B10   (X9)\n         60B    1        5     36              271             9756\n"
+                      " B2=B4\n         50A    1       10      6              100              600\n"
+                      " B7=B8\n         50A    1       10      7              100              700\n S1\n")
+    (tmp_path / "003-XXX_TB.LST").write_bytes(lst.encode("cp1252"))
+    t = tf.tabelas_da_pasta(tmp_path)
+    assert t["B6"] == [tf.PosicaoTQS("60B", 1, 5.0, 4, 271, 1084)] == t["B5"] == t["B10"]
+    assert t["B4"] == [tf.PosicaoTQS("50A", 1, 10.0, 3, 100, 300)]
+    assert "B7" not in t and "B7=B8" in t

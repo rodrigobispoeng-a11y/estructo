@@ -87,7 +87,28 @@ def tabelas_da_pasta(pasta: str | Path) -> dict[str, list[PosicaoTQS]]:
     for arq in arquivos:
         for k, v in ler_tabela(arq.read_bytes()).items():
             saida.setdefault(k, v)
+    for k, v in list(saida.items()):
+        for nome, posicoes in _iguais(k, v).items():
+            saida.setdefault(nome, posicoes)
     return saida
+
+
+_IGUAIS = re.compile(r"^(?P<nomes>[^\s=()]+(?:=[^\s=()]+)+)\s*(?:\(\s*X\s*(?P<n>\d+)\s*\))?$", re.IGNORECASE)
+
+
+def _iguais(titulo: str, posicoes: list[PosicaoTQS]) -> dict[str, list[PosicaoTQS]]:
+    """T.10e3: elementos iguais numa linha só da tabela do TQS («B5=B6=B10=B12 (X9)», blocos da Yara): a quantidade e o
+    total são dos n elementos juntos (36 ø5 = 4 × 9); cada um fica com a sua parte. Quantidade que não divide por n
+    deixa o grupo de fora (a conferência aponta o elemento sem tabela)."""
+    m = _IGUAIS.match(titulo.strip())
+    if not m:
+        return {}
+    nomes = m.group("nomes").split("=")
+    n = int(m.group("n")) if m.group("n") else len(nomes)
+    if n < 1 or any(p.quantidade % n or p.total % n for p in posicoes):
+        return {}
+    cada = [PosicaoTQS(p.aco, p.pos, p.bitola, p.quantidade // n, p.unitario, p.total // n) for p in posicoes]
+    return {nome: list(cada) for nome in nomes}
 
 
 def _bit(v: float) -> str:

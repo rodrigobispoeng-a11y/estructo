@@ -126,13 +126,21 @@ class TelaInicialMixin:
         if not t.isActive() or ms < t.remainingTime():
             t.start(ms)
 
-    def refazer_miniaturas(self) -> None:
-        """Projeto salvo: refaz todas as miniaturas que o projeto já tem (as dos itens abertos alguma vez)."""
-        from estructo_ui.principal.miniaturas_modelo import chave_edificio, chave_pavimento
+    def pedir_miniaturas_dos_edificios(self) -> None:
+        """Projeto aberto: o 3D de cada edifício que ainda não tem miniatura guardada (Recentes do Início, 05/12/2026)."""
+        from estructo_ui.principal.miniaturas_modelo import chave_edificio
         guardadas = self.miniaturas_modelo().chaves()
         for e in (self.projeto.edificios if self.projeto else []):
-            if chave_edificio(e.id) in guardadas or ("edificio", e.id) in self._miniaturas_feitas:
-                self.pedir_miniatura(("edificio", e.id), refazer=True)
+            if chave_edificio(e.id) not in guardadas:
+                self.pedir_miniatura(("edificio", e.id))
+
+    def refazer_miniaturas(self) -> None:
+        """Projeto salvo: refaz o 3D de todos os edifícios (é a miniatura dos Recentes do Início, 05/12/2026) e as
+        plantas que o projeto já tem (as dos pavimentos abertos alguma vez)."""
+        from estructo_ui.principal.miniaturas_modelo import chave_pavimento
+        guardadas = self.miniaturas_modelo().chaves()
+        for e in (self.projeto.edificios if self.projeto else []):
+            self.pedir_miniatura(("edificio", e.id), refazer=True)
             for p in e.pavimentos:
                 if chave_pavimento(e.id, p.id) in guardadas or ("pavimento", e.id, p.id) in self._miniaturas_feitas:
                     self.pedir_miniatura(("pavimento", e.id, p.id), refazer=True)

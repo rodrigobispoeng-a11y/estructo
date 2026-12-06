@@ -63,7 +63,8 @@ CLASSE_PADRAO = 7
 UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf", "momento": "tf·m",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
-FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes", "cabos_laje")
+FORA_DA_FATIA = ("impactos_pilar", "alinhamentos_alvenaria", "rpus", "rtes", "cabos_laje",
+                 "linhas_cotagem_cabos")
 FCK_MINIMO_CAA_TQS = 35.0       # MPa: menor fck de vigas e lajes que o TQS V26 aceita com CAA III e IV (rodada PB.1)
 LADOS_RESERVATORIO = 24          # polígono inscrito que leva a carga do reservatório (mesma área do círculo, abaixo)
 # cobrimentos por elemento (NBR 6118:2023, tabela 7.2 e nota d; `estructo.normas.durabilidade_6118`)

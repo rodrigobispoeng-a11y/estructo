@@ -608,6 +608,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Sim", 0.0, 0.0, "adimensional",
                       "20.3.2.4 a 20.3.2.6; HIPÓTESE D-1233 (o comando «Desviar cabos» faz o mesmo à mão)", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
+    # LP.6: planta de cabos («Parâmetros de cabos» do EAGLPRO: «Cotas em cruzamentos c/ cabos»)
+    DefinicaoCriterio("lajes_prot_cotas_cruzamentos",
+                      "Lajes protendidas: cotar a altura dos cabos em todos os cruzamentos das duas direções",
+                      "Lajes: protensão", "Não", 0.0, 0.0, "adimensional",
+                      "Parâmetros de cabos do TQS (padrão desligado); com «Não», só os cabos com «Cotar cruzamentos "
+                      "do cabo» (Dados de cabos) levam a cota (D-1234)", _TODOS, ("detalhamento de armaduras",),
+                      tipo="escolha", opcoes=("Sim", "Não")),
     # «Esforços › Momentos fletores» das lajes protendidas do TQS: momento de projeto na largura da RPU
     *(DefinicaoCriterio(f"lajes_prot_momento_{k}", f"Lajes protendidas: momento {rot} de projeto",
                         "Lajes: protensão", pad, 0.0, 0.0, "adimensional",
@@ -653,7 +660,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva", "reto_vao", "semi_extremo",
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
-        "desviar_ao_gerar")},
+        "desviar_ao_gerar", "cotas_cruzamentos")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

@@ -437,6 +437,35 @@ def cabos_da_direcao(pavimento: Any, direcao: str) -> list[CaboLaje]:
     return [c for c in getattr(pavimento, "cabos_laje", []) or [] if c.direcao == direcao]
 
 
+@dataclass
+class LinhaCotagemCabos:
+    """LP.6: «Linhas adicionais» da aba Cabos do EAGLPRO («Linha de cotagem, ponto 1»): uma linha de cotagem em planta,
+    guardada no pavimento (`Pavimento.linhas_cotagem_cabos`); em cada cabo que ela corta a planta de cabos escreve a
+    altura do eixo do cabo acima do fundo da laje (as «Cotas em cruzamentos com linhas de cotagem» dos Parâmetros de
+    cabos). `pontos` em m, pelo menos 2."""
+    nome: str = "Linha 1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    descricao: str = ""
+    revisao: int = 0
+
+
+def construir_linha_cotagem(dados: dict[str, Any], construir) -> LinhaCotagemCabos:
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _tuplas(bruto["pontos"])
+    return construir(LinhaCotagemCabos, bruto, "linha de cotagem")
+
+
+def validar_linha_cotagem(linha: Any, base: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(linha, LinhaCotagemCabos):
+        return [Problema(ERRO, base, "linha de cotagem de cabos inválida")]
+    if len(linha.pontos) < 2:
+        return [Problema(ERRO, f"{base}.pontos", "a linha de cotagem precisa de pelo menos 2 pontos")]
+    return []
+
+
 def construir_cabo(dados: dict[str, Any], construir) -> CaboLaje:
     bruto = dict(dados) if isinstance(dados, dict) else dados
     for nome in ("pontos", "alturas"):

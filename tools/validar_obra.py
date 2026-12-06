@@ -134,7 +134,8 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     t = time.perf_counter()
     fck_v, fck_p = _fck_do_tqs(pasta_tqs)
     lido = ep.ler_pasta(pasta_tqs)
-    edificio, avisos_imp = ep.importar(lido, fck_v or 25.0)
+    # VI.10b5 (C9): ids reproduzíveis, para a mesma obra dar o mesmo edifício em todas as rodadas
+    edificio, avisos_imp = ep.importar(lido, fck_v or 25.0, semente_ids=f"VI.10:{Path(pasta_tqs).name}")
     if fck_p:
         edificio.fck_pilares = fck_p
     tempos["importar"] = time.perf_counter() - t

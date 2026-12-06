@@ -118,7 +118,6 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
 
-    from estructo import __version__
     from estructo import execucao_global as eg
     from estructo.modelo import Obra, Projeto
     from estructo.tqs import conferencia as cfr
@@ -128,7 +127,10 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
     destino = Path(saida)
     (destino / "historico").mkdir(parents=True, exist_ok=True)
     tempos: dict[str, float] = {}
-    versao = str(__version__)
+    from estructo.versao import atual
+    v = atual()
+    # clone raso conta "0.1.?": o hash do commit identifica a rodada (achado C11 da 7ª rodada)
+    versao = f"{v.numero} ({v.commit})" if v.commit and v.commit not in v.numero else v.numero
 
     _log(f"importando {pasta_tqs}")
     t = time.perf_counter()

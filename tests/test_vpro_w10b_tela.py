@@ -40,6 +40,10 @@ def test_janela_arvore_resultados_e_passiva(qtbot, monkeypatch):
     jan.detalhar_passiva()
     assert jan.detalhe is not None and jan.detalhe.documento.objetos
     jan.detalhe.close()
+    # VP.6: botão «Detalhar cabos» (elevação e cortes no padrão do FNSvigas)
+    jan.detalhar_cabos()
+    assert jan.detalhe_cabos is not None and jan.detalhe_cabos.documento.objetos
+    jan.detalhe_cabos.close()
 
 
 def test_editor_de_cabos_grips_so_com_o_cabo_selecionado(qtbot):

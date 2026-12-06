@@ -226,6 +226,32 @@ def ler_pasta(pasta: str | Path) -> EdificioPasta:
     return ed
 
 
+def cobrimentos_das_vigas(ed: EdificioPasta, edificio, plantas) -> list[str]:
+    """VI.10 (06/12/2026): o cobrimento de cada viga do TQS («Cob/S=2.0 0.0 CM» do `VIGAS/RELGER.LST` da planta) vai
+    para `Viga.cobrimento` (m). Sem ele, a viga ficava com o cobrimento do Estructo pela CAA, e nas de 14 cm a torção
+    caía em bw − 2·c1 < A/u (NBR 6118:2023 17.5.1.4.1) e o d de flexão e cisalhamento mudava. O RELGER nomeia a viga
+    pelo título do LDF («VP201» = V901); sem RELGER, nada muda."""
+    from estructo.tqs.resultados_vigas import ler_relger
+    avisos = []
+    for p, pt in zip(ed.plantas, plantas):
+        arq = p.ldf.parent / "VIGAS" / "RELGER.LST"
+        pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
+        if pav is None or not arq.is_file():
+            continue
+        try:
+            relger = ler_relger(arq.read_bytes())
+        except (OSError, ValueError) as erro:
+            avisos.append(f"{p.nome}: RELGER.LST não lido ({erro}); cobrimento das vigas pelo critério do Estructo")
+            continue
+        nome_do_titulo = {v.titulo: v.nome for v in pt.planta.vigas if v.titulo}
+        por_nome = {v.nome: v for v in pav.vigas}
+        for nome_tqs, vr in relger.vigas.items():
+            viga = por_nome.get(nome_do_titulo.get(nome_tqs, nome_tqs))
+            if viga is not None and vr.cobrimento is not None and vr.cobrimento > 0:
+                viga.cobrimento = round(vr.cobrimento / 100.0, 6)
+    return avisos
+
+
 def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None):
     """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
     de avisos (os da pasta e os da montagem pelo LDF)."""
@@ -254,6 +280,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
+    avisos += cobrimentos_das_vigas(ed, edificio, plantas)
     # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
     # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
     numeros = {}

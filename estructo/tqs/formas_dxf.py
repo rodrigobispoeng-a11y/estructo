@@ -41,7 +41,10 @@ TOLERANCIA_TEXTO_COTA = 0.0005  # m: o valor da cota escrito com uma casa em cm
 TOLERANCIA_PARALELO = 1e-3      # seno do ângulo: face perpendicular à direção da cota
 TOLERANCIA_PARALELO_COTA = 0.02  # T.10f: até ~1,1°, a face fora de esquadro também é ponto de cota (na posição dele)
 SENO_MAXIMO_COBERTURA = 0.02    # T.4g: linha que cobre outra (o desvio de posição é conferido a `tol` no trecho comum)
-CAMADAS_LINHAS = ("VIGAS", "237", "BURACO")   # faces das vigas, bordas livres e furos (FOR0014 do CalcPunc)
+CAMADAS_LINHAS = ("VIGAS", "237", "234", "BURACO")   # faces das vigas, bordas livres e furos (FOR0014 do CalcPunc)
+# T.10f (Rangel 02-SUPERIOR, FOR0004.DWG): as bordas livres das lajes em balanço (L101, L102, L103, L111, L114) vêm
+# no nível 234, não no 237; as coordenadas batem com as bordas do Estructo a menos de 0,1 mm
+CAMADAS_BORDAS = ("237", "234")
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
 
@@ -165,7 +168,7 @@ def formas_das_entidades(entidades) -> FormasTQS:
             outras.extend(novas)
             if camada == "VIGAS":
                 faces_v.extend(novas)
-            elif camada == "237":
+            elif camada in CAMADAS_BORDAS:
                 bordas.extend(novas)
         elif camada == "INSPIL" and tipo == "LINE":
             insercoes.append(em_m(e.pontos[:1])[0])

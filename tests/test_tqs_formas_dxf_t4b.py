@@ -454,3 +454,23 @@ def test_ponto_de_cota_em_face_fora_de_esquadro():
     assert achou and rot == "viga V147" and c == pytest.approx(35.059, abs=1e-6)
     # uma linha inclinada de verdade (5°) continua fora
     assert fd._coordenadas([("x", ((0.0, 0.0), (0.0875, 1.0)))], (1.0, 0.0)) == []
+
+
+def test_borda_livre_no_nivel_234(tmp_path):
+    """T.10f (Rangel 02-SUPERIOR, FOR0004.DWG): a borda livre da laje em balanço vem no nível 234 da fôrma do TQS (no
+    lugar do 237). O caso da cota acima com as bordas da L1 no 234: nenhuma diferença; sem elas, as bordas do Estructo
+    ficam «só no Estructo»."""
+    _proj, ed, cob, _laje = _caso(vigas=("V3", "V4"))
+
+    def mais(m, camada="234"):
+        for x in (-10, 10, 390, 410):
+            m.add_line((x, 10), (x, 240), dxfattribs={"layer": "VIGAS"})
+        if camada:
+            for y in (0, 250):
+                m.add_line((10, y), (390, y), dxfattribs={"layer": camada})
+        m.add_text("V3", dxfattribs={"layer": "NOMEVIGA", "insert": (15, 125)})
+        m.add_text("V4", dxfattribs={"layer": "NOMEVIGA", "insert": (415, 125)})
+
+    assert _mensagens(_conferir(tmp_path, ed, cob, mais=mais)) == []
+    msgs = _mensagens(_conferir(tmp_path, ed, cob, mais=lambda m: mais(m, None)))
+    assert any("borda livre de laje só no Estructo" in x for x in msgs), msgs

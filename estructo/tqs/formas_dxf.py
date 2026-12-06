@@ -685,7 +685,7 @@ def _linhas_de_referencia(edificio, pav, figs) -> list[tuple[str, Segmento]]:
         rotulo = f"{f.tipo.lower()} {f.nome}".strip()
         for c in (*f.contornos, *f.furos):
             linhas += [(rotulo, (c[k], c[(k + 1) % len(c)])) for k in range(len(c))]
-        if f.tipo in ("Bloco",) and f.arestas:
+        if f.tipo in ("Bloco", "Viga") and f.arestas:     # T.10f: na viga, o degrau de altura no meio dela (V126)
             linhas += [(rotulo, tuple(a)) for a in f.arestas]
         if f.tipo in ("Pilar", "Bloco") and f.eixo:
             linhas.append((f"centro do {rotulo}", (tuple(f.eixo[0]), tuple(f.eixo[0]))))

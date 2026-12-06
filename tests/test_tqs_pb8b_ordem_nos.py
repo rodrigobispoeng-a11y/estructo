@@ -87,3 +87,25 @@ def test_planta_sem_trechos_refaz_as_intersecoes_uma_vez():
     m, piso, v304, _, ops = _cenario()
     m._nos_e_trechos(lambda pl: piso, ops[:1])
     assert v304.nos[1].crossingType == 4 and piso.passadas == 1
+
+
+def test_pilar_que_nasce_em_pilar_acima_da_fundacao_pode_nascer_fora_do_piso_fundacao():
+    """PB.8b (OBRA-3 P103 sobre o P2, D-1250): o pilar que nasce na planta mais baixa não leva a marca; o que nasce em
+    pilar numa planta de cima («NAS AP2» do P103 na 02-SUPERIOR) leva."""
+    import copy
+
+    from tests.test_tqs_pb8b_tor_fle_dft_compat import _edificio
+    from estructo.tqs import ida
+    pac = ida.pacote(_edificio())
+    topo = copy.deepcopy(pac["plantas"][-1])
+    topo["nome"] = "Topo"
+    pac["plantas"].append(topo)
+    p2 = next(p for p in pac["pilares"] if p["nome"] == "P2")
+    p3 = copy.deepcopy(p2)
+    p3.update(nome="P3", id="P3", nasce=pac["plantas"][1]["nome"], morre="Topo", nasce_em=mt.NASCE_EM_FUNDACAO,
+              lances=[{**p2["lances"][-1], "planta": "Topo"}])
+    p3.pop("dft", None)
+    pac["pilares"].append(p3)
+    ops, _ = mt.plano(pac)
+    assert ("pilar_fora_fundacao", "P3") in ops
+    assert not any(op[0] == "pilar_fora_fundacao" and op[1] in ("P1", "P2") for op in ops)

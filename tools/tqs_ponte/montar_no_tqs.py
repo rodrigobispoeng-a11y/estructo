@@ -491,6 +491,12 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
                         nasce_em, bool(pil.get("inclinado"))))
+        if nasce_em == NASCE_EM_FUNDACAO and trechos and ordem and trechos[0]["plantas"][0] != ordem[0]:
+            # PB.8b (OBRA-3, P103 «NAS AP2» na 02-SUPERIOR, sobre o P2; D-1250): o pilar que nasce em pilar acima da
+            # planta de fundação. Com columnStarts 2 e sem mais nada, o lote perdia o nó da V304 no P103 e o FXEXTME
+            # parava; com «nasce em viga» ia até o fim. Hipótese: falta `ColumnDetailing.canStartOutOfFoundation` 1
+            # («pode nascer fora do piso fundação»)
+            ops.append(("pilar_fora_fundacao", pil["nome"]))
         if pil.get("dft"):                     # PB.8b (D-1252): rebaixo do topo («DFT» no LDF)
             ops.append(("pilar_topo", pil["nome"], float(pil["dft"])))
         if pil.get("ficticio") or pil.get("detalhar") is False:
@@ -791,6 +797,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
         elif tipo == "pilar_cortina":
             linhas.append(f"  pilar {op[1]}: simula cortina")
+        elif tipo == "pilar_fora_fundacao":
+            linhas.append(f"  pilar {op[1]}: nasce em pilar acima da fundação (pode nascer fora do piso fundação)")
         elif tipo == "pilar_detalhe":
             linhas.append(f"  pilar {op[1]}: fictício {'sim' if op[2] else 'não'}, detalhável {'sim' if op[3] else 'não'}")
         elif tipo == "viga_detalhe":
@@ -1676,6 +1684,12 @@ class Montador:
                     self.log(f"pilar {nome}: AVISO sem os dados de detalhamento ({erro}); ajuste à mão")
             elif tipo == "pilar_cortina":
                 self._pilar_cortina(pilares[op[1]][0], op)
+            elif tipo == "pilar_fora_fundacao":
+                try:
+                    pilares[op[1]][0].columnDetailing.canStartOutOfFoundation = 1
+                    self.log(f"pilar {op[1]}: pode nascer fora do piso fundação (nasce em pilar)")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"pilar {op[1]}: AVISO sem «pode nascer fora do piso fundação» ({erro})")
             elif tipo == "pilar_topo":
                 _, nome, dft = op
                 try:

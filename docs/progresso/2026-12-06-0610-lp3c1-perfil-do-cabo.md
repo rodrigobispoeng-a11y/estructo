@@ -14,4 +14,4 @@
   arrastar um ponto grava ao soltar; «Recalcular perfil» apaga o gravado.
 - Hipóteses em D-1157 (próxima D-1158). Testes: `test_lajes_protendidas_perfil.py` (15, oráculo à mão) e 2 da tela.
 - Capturas: lajes-protendidas/capturas-estructo/lp3c-*.png. Aguarda ok visual.
-- Pendências: LP.3c2 (Detalhar todas, catálogo de perfis, editar diagramas, altura na RPU); decisão 6h × 8h.
+- Pendências: LP.3c2 (Detalhar todas, catálogo de perfis, editar diagramas, altura na RPU); decisão 6h × 8h tomada: 6h (NBR).

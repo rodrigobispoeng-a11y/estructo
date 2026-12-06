@@ -455,7 +455,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
           ("cordoalhas_por_cabo", "número padrão de cordoalhas por cabo (RPU nova)", 2.0, 1.0, 5.0,
            "padrão do TQS (Detalhamento › Outros critérios)"),
           ("espacamento_max_h", "espaçamento máximo entre cabos (× h da laje)", 6.0, 1.0, 12.0,
-           "20.3.2.1 (6h; o TQS usa 8h como padrão no Detalhamento)"),
+           "20.3.2.1 (6h; o TQS usa 8h; Eng. Rodrigo 06/12/2026: padrão 6h, D-1157)"),
           ("espacamento_min", "espaçamento mínimo entre cabos (cm)", 10.0, 5.0, 50.0,
            "20.3.2.3 (5 cm); padrão do TQS (Detalhamento, 10 cm)"),
           ("c_passiva_sup", "distância da face superior ao centro da passiva (cm)", 3.5, 1.5, 10.0,

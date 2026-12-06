@@ -169,3 +169,15 @@ def test_capitel_divide_flexao_e_torcao():
                        Criterio("grelha_capitel_divisor_torcao", 4.0, "edifício", ed.id)]
     s = _gerar(proj, ed, cob)
     assert dict(_barra(s, 0.65, 0.1, 0.65).modificadores)["grelha"] == pytest.approx((1.0, 0.5, 0.5, 0.25))
+
+
+def test_forma_a_89_999_graus_conta_como_90_d1172():
+    """D-1172 (hipótese): fôrma importada a 89,999° (ângulo arredondado na gravação) gera a mesma malha da de 90°;
+    a 89,9° (fora da tolerância de 0,01°) continua erro."""
+    proj, ed, cob, _laje = _caso(angulo=89.999)
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert next(x for x in s.secoes if x.id == _barra(s, 1.3, 0.65, 1.3).secao_id).iy == pytest.approx(I_NERVURA,
+                                                                                                         rel=1e-5)
+    proj, ed, cob, _laje = _caso(angulo=89.9)
+    assert "K3-TIPO-LAJE" in {d.codigo for d in _gerar(proj, ed, cob).erros}

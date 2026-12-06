@@ -78,3 +78,11 @@ def test_girada_90_graus():
     s = _gerar(proj, ed, cob)
     assert s.erros == []
     assert _linhas(s, "y") == [0.29, 0.71, 1.13, 1.55, 1.97, 2.39, 2.81]
+
+
+def test_girada_89_999_graus_igual_a_90_d1172():
+    """D-1172 (hipótese): 89,999° conta como 90° (mesmas linhas da test_girada_90_graus)."""
+    proj, ed, cob = _caso(angulo=89.999, centro=(0.50, 1.2))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _linhas(s, "y") == [0.29, 0.71, 1.13, 1.55, 1.97, 2.39, 2.81]

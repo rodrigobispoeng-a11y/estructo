@@ -73,6 +73,16 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda")
 
 
+# VI.10b (D-1172, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
+# real); até 0,01° dos eixos da planta conta como nos eixos (desvio de 0,17 mm por metro, abaixo da precisão da obra).
+TOL_ANGULO_FORMA = 0.01
+
+
+def _nos_eixos(angulo: float) -> bool:
+    """Fôrma a 0°, 90°, 180°… da planta, dentro de TOL_ANGULO_FORMA graus."""
+    return abs(angulo - 90.0 * round(angulo / 90.0)) <= TOL_ANGULO_FORMA
+
+
 class _Gerador:
     def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int = 0) -> None:
         from estructo.modelo import desnivel_do_nivel
@@ -1007,7 +1017,7 @@ class _Gerador:
             motivo = f"laje {r.tipo.lower()} ainda sem regra de grelha"
         elif n is None or not n.vazios or fn.volume_do_vazio(n.forma) is None:
             motivo = "nervurada sem a fôrma bidirecional e os vazios"
-        elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:
+        elif not _nos_eixos(n.angulo):
             motivo = f"fôrma girada {n.angulo:g}° (a malha só segue fôrma a 0° ou 90° da planta)"
         if motivo:
             self.erro("K3-TIPO-LAJE", f"{laje.nome}: {motivo}", laje.id)
@@ -1055,7 +1065,7 @@ class _Gerador:
             motivo = "treliçada sem capa"
         elif n.forma.tipo != "unidirecional":
             motivo = "treliçada bidirecional ainda sem regra de grelha (S.5b)"
-        elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:
+        elif not _nos_eixos(n.angulo):
             motivo = f"fôrma girada {n.angulo:g}° (a malha só segue fôrma a 0° ou 90° da planta)"
         if motivo:
             self.erro("K3-TIPO-LAJE", f"{laje.nome}: {motivo}", laje.id)

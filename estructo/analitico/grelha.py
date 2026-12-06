@@ -95,6 +95,22 @@ def fator_com_engaste_parcial(fi: float, trecho: float, vao: float, delta: float
     return trecho / (trecho / fi + vao * (1.0 - delta) / (3.0 * delta))
 
 
+# VI.10b (D-1224, hipótese): linha de laje que chega a uma viga a menos disto de uma estação já existente (outra linha,
+# pilar, encontro) usa o nó dela. Malhas diferentes dos dois lados da viga (maciça × treliçada) caíram a 3 mm numa obra
+# real, acima da precisão de 2 mm (D-97), e a barra de 3 mm da viga deixou o sistema mal condicionado (resíduo alto).
+DISTANCIA_MINIMA_ESTACOES = 0.005
+
+
+# VI.10b (D-1222, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
+# real); até 0,01° dos eixos da planta conta como nos eixos (desvio de 0,17 mm por metro, abaixo da precisão da obra).
+TOL_ANGULO_FORMA = 0.01
+
+
+def _nos_eixos(angulo: float) -> bool:
+    """Fôrma a 0°, 90°, 180°… da planta, dentro de TOL_ANGULO_FORMA graus."""
+    return abs(angulo - 90.0 * round(angulo / 90.0)) <= TOL_ANGULO_FORMA
+
+
 class _Gerador:
     def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int = 0) -> None:
         from estructo.modelo import desnivel_do_nivel
@@ -653,6 +669,7 @@ class _Gerador:
     def zonas_nos_pilares(self) -> None:
         """Por viga, o trecho do eixo dentro de cada pilar vira um nó só (o apoio, G7)."""
         self.zonas: dict[str, list] = defaultdict(list)    # viga → [(s0, s1, nó)]
+        self.zona_pilar: dict[tuple, tuple] = {}            # (viga, pilar) → (s0, s1) da zona da viga no pilar
         for v, r, eixo in self.vigas:
             total = pg.comprimento(eixo)
             for pilar, poli, c in self.pilares:
@@ -686,6 +703,7 @@ class _Gerador:
                     regra = None
                 self.vinculo(no, origem, regra, molas)
                 self.zonas[v.id].append((s0, s1, s, no))
+                self.zona_pilar[(v.id, pilar.id)] = (s0, s1)
                 self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
 
     def encontros(self) -> None:
@@ -699,6 +717,8 @@ class _Gerador:
                 for ponto, forma, ponta_de in _encontros_de_vigas(ra, rb):
                     if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, poli, _c in self.pilares):
                         continue                  # dentro do pilar: cada viga vai ao seu apoio
+                    if self._na_zona_dos_dois(ponto, (va.id, ea), (vb.id, eb)):
+                        continue                  # D-1223: encostado na face, as duas já apoiam no mesmo pilar
                     nos = []
                     for v, r, eixo, outra in ((va, ra, ea, vb), (vb, rb, eb, va)):
                         s = _abscissa(eixo, ponto)
@@ -714,6 +734,17 @@ class _Gerador:
                         self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
                         nos.append((v, s, eixo))
                     self.pares_elo.append(nos)
+
+    def _na_zona_dos_dois(self, ponto, *vigas) -> bool:
+        """D-1223 (VI.10b, hipótese): encontro fora do polígono do pilar, mas dentro da zona de apoio das duas vigas no
+        mesmo pilar (pontas encostadas na face, até b/2): cada viga já tem o seu nó apoiado ali, e um elo entre os dois
+        nós apoiados é recusado pelo solver (S2-ELO-APOIO). Fica como o encontro dentro do pilar."""
+        for pilar, _poli, _c in self.pilares:
+            if all((vid, pilar.id) in self.zona_pilar
+                   and self.zona_pilar[(vid, pilar.id)][0] - 1e-3 <= _abscissa(eixo, ponto)
+                   <= self.zona_pilar[(vid, pilar.id)][1] + 1e-3 for vid, eixo in vigas):
+                return True
+        return False
 
     def nascimentos_nas_vigas(self) -> None:
         for pilar in self._nascendo:
@@ -1275,7 +1306,7 @@ class _Gerador:
             motivo = f"laje {r.tipo.lower()} ainda sem regra de grelha"
         elif n is None or not n.vazios or fn.volume_do_vazio(n.forma) is None:
             motivo = "nervurada sem a fôrma bidirecional e os vazios"
-        elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:
+        elif not _nos_eixos(n.angulo):
             motivo = f"fôrma girada {n.angulo:g}° (a malha só segue fôrma a 0° ou 90° da planta)"
         if motivo:
             self.erro("K3-TIPO-LAJE", f"{laje.nome}: {motivo}", laje.id)
@@ -1323,7 +1354,7 @@ class _Gerador:
             motivo = "treliçada sem capa"
         elif n.forma.tipo != "unidirecional":
             motivo = "treliçada bidirecional ainda sem regra de grelha (S.5b)"
-        elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:
+        elif not _nos_eixos(n.angulo):
             motivo = f"fôrma girada {n.angulo:g}° (a malha só segue fôrma a 0° ou 90° da planta)"
         if motivo:
             self.erro("K3-TIPO-LAJE", f"{laje.nome}: {motivo}", laje.id)
@@ -1705,6 +1736,11 @@ class _Gerador:
             _dt, corte, v, eixo = melhor
             x, y = p0[0] + corte * d[0], p0[1] + corte * d[1]
             s = _abscissa(eixo, (x, y))
+            perto = min((e for e, _t, _r in self.estacoes[v.id] if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
+                        key=lambda e: abs(e - s), default=None)
+            if perto is not None and perto != s:          # D-1224: usa o nó da estação a menos de 5 mm
+                s = perto
+                x, y = _ponto_em(eixo, s)
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
             self._viga_da_ponta = v.id

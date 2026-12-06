@@ -2468,9 +2468,13 @@ implementado no Estructo.
   D-1152)
 - [x] LP.3a Modo Elevação: esforços da RPU, pontos notáveis, perfil parabólico (cabo do `vpro.py`), força, Mcab e
   número de cabos (20.3.2.1 e 20.3.2.3), «Detalhar outra RPU» [tela] (`lajes/elevacao_rpu.py`, D-1153)
-- [ ] LP.3b Modos Tensões, Armaduras (passiva), Fissuração e Perdas da elevação [tela]
-- [ ] LP.3c Edição do perfil (excentricidade num ponto e em faixa, parábola, transição, espelhar, pontos notáveis,
-  catálogo de perfis) e Detalhar todas [tela]
+- [x] LP.3b Modos Tensões, Armaduras (passiva), Fissuração e Perdas da elevação [tela] (#994, #1003; D-1154..D-1156)
+- [x] LP.3c1 Edição do perfil (excentricidade num ponto e em faixa, escalar, parábola, transição, semi-parábola,
+  espelhar, espaçamento entre pontos, inserir/apagar ponto, copiar perfil, recalcular) gravada na RPU com desfazer, e
+  traçado pelos critérios de Detalhamento do TQS (apoios pela projeção dos pilares, retos de ancoragem, %A/%B/%C,
+  inflexão no momento nulo, curvatura mínima, M(+)) [tela] (`lajes/perfil_cabo.py`, D-1157)
+- [ ] LP.3c2 Detalhar todas (3 opções e relatório), catálogo de perfis, editar diagramas (alterar/escalar ponto,
+  redução de negativos) e altura da laje na RPU [tela]
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
@@ -2890,6 +2894,23 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   Objetivo: reduzir a diferença entre os resultados a cada obra. Cada divergência acima da faixa vira fatia de correção
   na frente dona (critério como o TQS, com dúvida registrada) até cair dentro da tolerância ou ficar explicada e
   aceita; o comparativo guarda a evolução por obra (diferença antes × depois de cada correção)
+  - [x] VI.10a Comparativo consolidado por obra (05/12/2026): `estructo/tqs/obra_real.py` junta equilíbrio (T.12e),
+    vigas de todas as plantas (T.12a), pilares (T.12c), blocos (T.12d) e aço por elemento (T.5N2c, item 17) num
+    relatório por obra com resumo por grupo, divergências classificadas (suspeita pelo grupo, a confirmar) e evolução
+    entre rodadas; `tools/validar_obra.py` roda importação → global → comparativo sem tela. Obras sem vento (as três
+    primeiras, edificações baixas): γz e vento «não se aplica», ficam para uma obra alta indicada pelo Eng. Rodrigo
+  - [x] VI.10b Primeira rodada das três obras e fila de correções por divergência (frente dona de cada uma)
+    (06/12/2026): as três obras rodam inteiras (D-1220..D-1225 no pórtico, na grelha e na transferência); cargas
+    totais a ≤ 1,2 % do TQS nas OBRA-2/3; a OBRA-1 carrega as treliçadas importadas sem blocos (fila da T.10).
+    Comparador: reação no apoio extremo e com a barra do pórtico começando dentro do pilar
+  - [x] VI.10b5 Processamento determinístico (achado C9, 06/12/2026): resultado igual bit a bit com qualquer
+    PYTHONHASHSEED e independente dos UUIDs (desempates pela geometria e pelo nome, D-1226); importação do TQS com ids
+    reproduzíveis no `validar_obra.py`
+  - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
+  - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
+    viga-pilar, ligar ao A2 do CT-D4)
+  - [ ] VI.10b4 Normal dos pilares por lance depois das reações corrigidas (C5)
+  - [ ] VI.10c Comparação de sapatas com o TQS (SAPATAS.REP) e γz numa obra alta com vento
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

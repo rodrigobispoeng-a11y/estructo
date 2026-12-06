@@ -528,7 +528,7 @@ def _projecao(geo, barra_id, ponto):
 def _pontas(geo, barras):
     """{(x, y) arredondado: (barra, posição, ponto 3D)} das pontas dos trechos deformáveis (a primeira barra que chega)."""
     saida = {}
-    for b in sorted(barras, key=lambda x: x.id):
+    for b in sorted(barras, key=lambda x: geo.ordem(x.id)):          # VI.10b5: a primeira pela geometria
         a, c, comp = geo.trecho(b.id)
         for pos, p in ((0.0, a), (comp, c)):
             saida.setdefault((round(p[0], 6), round(p[1], 6)), (b.id, pos, p))
@@ -601,20 +601,20 @@ def _pontuais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, d
             poli = pilares[dono]
             dentro = [v for k, v in pontas.items() if pg.ponto_no_poligono(k, poli) != pg.FORA]
             if dentro:
-                b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), v[0]))
+                b, pos, p3 = min(dentro, key=lambda v: (math.dist(v[2][:2], q), geo.ordem(v[0])))
                 alvos = [(b, pos, p3, 1.0)]
         elif tipo == "Viga":
             perto = [(d, bid, t, p3) for bid in vigas_da_grelha
                      for t, p3, d in (_projecao(geo, bid, q),) if d <= vigas_da_grelha[bid] + pg.TOL]
             if perto:
-                _d, bid, t, p3 = min(perto, key=lambda x: (x[0], x[1]))
+                _d, bid, t, p3 = min(perto, key=lambda x: (x[0], geo.ordem(x[1])))
                 alvos = [(bid, t, p3, 1.0)]
         if alvos is None:
             tri = _triangulo(list(pontas), q)
             if tri is not None:
                 alvos = [(*pontas[k], w) for k, w in tri if w > 0.0]
             else:
-                b, pos, p3 = min(pontas.values(), key=lambda v: (math.dist(v[2][:2], q), v[0]))
+                b, pos, p3 = min(pontas.values(), key=lambda v: (math.dist(v[2][:2], q), geo.ordem(v[0])))
                 alvos = [(b, pos, p3, 1.0)]
                 diag.append(ct.Diagnostico("aviso", "K4-PONTUAL-FORA", f"{c.nome}: o ponto fica fora da malha da "
                                            "grelha; a carga vai à ponta de barra mais próxima com o momento do "
@@ -660,12 +660,12 @@ def _pontuais_no_portico(edificio, snap, geo, vigas, lances, diag, lista_de=None
                 barras = vigas.get((dono, inst.indice), [])
                 if barras:
                     t, p3, _d, bid = min((_projecao(geo, b.id, q) + (b.id,) for b in barras),
-                                         key=lambda x: (x[2], x[3]))
+                                         key=lambda x: (x[2], geo.ordem(x[3])))
                     alvo = (bid, t, p3)
             elif tipo == "Pilar":
                 candidatas = [(b, zm) for b, zm in lances.get(dono, []) if zm < inst.cota]
                 if candidatas:
-                    b, _zm = max(candidatas, key=lambda x: (x[1], x[0].id))
+                    b, _zm = min(candidatas, key=lambda x: (-x[1], geo.ordem(x[0].id)))
                     a, cc, comp = geo.trecho(b.id)
                     pos, p3 = (comp, cc) if cc[2] >= a[2] else (0.0, a)
                     alvo = (b.id, pos, p3)
@@ -1082,7 +1082,7 @@ def cargas_de_impacto(edificio, snap: ct.AnalysisSnapshot) -> list:
         for c in sorted(getattr(pav, "impactos_pilar", ()) or (), key=lambda x: x.id):
             z = inst.cota + imp.ALTURA_APLICACAO
             alvo = None
-            for b in sorted(barras.get(c.pilar_id, []), key=lambda x: x.id):
+            for b in sorted(barras.get(c.pilar_id, []), key=lambda x: geo.ordem(x.id)):
                 a, d, comp = geo.trecho(b.id)
                 z0, z1 = sorted((a[2], d[2]))
                 if z0 - pg.TOL < z < z1 + pg.TOL and comp > 0.0:
@@ -1349,6 +1349,13 @@ class _Geometria:
         self.nos = {n.id: (n.x, n.y, n.z) for n in snap.nos}
         self.offsets = {o.id: o.vetor for o in snap.offsets}
         self.barras = {b.id: b for b in snap.barras}
+
+    def ordem(self, barra_id: str) -> tuple:
+        """VI.10b5 (achado C9, D-1226): chave de desempate entre barras pela geometria (pontas do trecho, em ordem), não
+        pelo id, que leva o UUID do elemento e muda a cada importação; o id só separa barras sobrepostas."""
+        a, c, _comp = self.trecho(barra_id)
+        pontas = tuple(sorted((tuple(round(v, 6) for v in a), tuple(round(v, 6) for v in c))))
+        return (pontas, self.barras[barra_id].tipo, barra_id)
 
     def trecho(self, barra_id: str):
         """Pontas do trecho deformável (nó + offset) e o comprimento dele."""

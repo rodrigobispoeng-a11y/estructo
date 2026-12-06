@@ -149,8 +149,9 @@ def test_montagem_lanca_viga_cortina_e_empuxo_no_caso_empu():
     (emp,) = [op for op in ops if op[0] == "empuxo"]
     topo, base, nome, a, b, (pb, pt) = emp[1:]
     assert (topo, base, nome) == ("Subsolo", "Fundação", "M1")
-    # aterro à direita da linha → a carga vai invertida, com o solo à esquerda (hipótese D-1175)
-    assert (a, b) == ((400.0, -10.0), (0.0, -10.0))
+    # aterro à direita da linha → a carga vai invertida, com o solo à esquerda (hipótese D-1175), e afastada do eixo
+    # (y = −10) para o lado do aterro de 20/2 + 15 = 25 cm: no eixo da viga o FXEXTME para (variantes EST-PB7A–D)
+    assert (a, b) == ((400.0, -35.0), (0.0, -35.0))
     # permanente = solo + sobrecarga (o EMPU do TQS é permanente)
     assert (pb, pt) == pytest.approx(((14.872 + 2.6) / TF, (5.408 + 6.066667) / TF), abs=1e-5)
     assert any("sobrecarga" in x and "EMPU" in x for x in avisos)
@@ -297,10 +298,13 @@ def test_volta_le_as_cargas_de_empuxo_e_avisa_as_soltas():
     assert sum("sem viga-cortina embaixo" in a for a in avisos) == 1
 
 
-# Linha copiada do LDF da rodada EST-PB7 (06/12/2026, «CARGAS CASO 5» do Piso 1), com a viga-cortina «EMCONTSOL»
+# Linhas no formato do LDF da rodada EST-PB7B (06/12/2026, «CARGAS CASO 5» do Piso 1: duas linhas com o « -» de
+# continuação), com a viga-cortina «EMCONTSOL»
 LDF_EMPUXO = LDF_CORTINA.replace("COBR 4.00 CORTINA", "COBR 4.00 CORTINA EMCONTSOL") + """CARGAS CASO 5
-  EMPUXO 0.000000, 0.000000; 400.000000, 0.000000 - PLTOPO 'Piso 1' 1.81 PLBASE 'Fundação' 2.10
-  EMPUXO 0.000000, 500.000000; 400.000000, 500.000000 - PLTOPO 'Piso 1' 0.50 PLBASE 'Fundação' 1.00
+   EMPUXO        0.000000,      0.000000;     400.000000,      0.000000 -
+         PLTOPO 'Piso 1' 1.81 PLBASE 'Fundação' 2.10
+   EMPUXO        0.000000,    500.000000;     400.000000,    500.000000 -
+         PLTOPO 'Piso 1' 0.50 PLBASE 'Fundação' 1.00
 FIM
 """
 

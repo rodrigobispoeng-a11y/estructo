@@ -271,9 +271,10 @@ def _empuxos(edificio, empuxos: list[dict], avisos: list[str]) -> None:
 
 
 def _sobre_a_viga(a, b, viga) -> bool:
-    """Os dois pontos (m) a até meia largura + 1 cm do eixo da viga."""
+    """Os dois pontos (m) a até meia largura + 16 cm do eixo da viga (a ida afasta a linha de empuxo meia largura +
+    15 cm para o lado do aterro, `montar_no_tqs.FOLGA_EMPUXO`)."""
     from estructo.geometria import poligonos as pg
-    tol = float(viga.b) / 2.0 + 0.01
+    tol = float(viga.b) / 2.0 + 0.16
     return all(any(pg.distancia_ponto_segmento(p, q, r) <= tol for q, r in zip(viga.pontos, viga.pontos[1:]))
                for p in (a, b))
 

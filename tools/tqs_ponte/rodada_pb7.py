@@ -25,6 +25,8 @@ edifício próprio (`preparar DEST --variante X` grava DEST/pb7X; montar com `--
 - B: só o muro M1 com a carga de empuxo (como na rodada inteira, sem CE1 e sem a V4 marcada);
 - C: só a cortina CE1 (viga de coroamento);
 - D: só a V4 marcada «Simula cortina» e em contato com o solo.
+Resultado (06/12/2026): só a B parou (FXEXTME, Piso 1): a linha de empuxo sobre o eixo da viga e os pilares.
+- E: como a B, com a linha afastada para o lado do aterro (hipótese 7 da D-1175); dá também o lado da força.
 """
 from __future__ import annotations
 
@@ -35,7 +37,7 @@ from pathlib import Path
 PECAS = ("V4", "V901", "V902", "M1", "CE1")
 
 
-VARIANTES = {"": ("M1", "CE1", "V4"), "A": ("M1",), "B": ("M1",), "C": ("CE1",), "D": ("V4",)}
+VARIANTES = {"": ("M1", "CE1", "V4"), "A": ("M1",), "B": ("M1",), "C": ("CE1",), "D": ("V4",), "E": ("M1",)}
 
 
 def mexer(e, pecas=VARIANTES[""]) -> None:

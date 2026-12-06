@@ -141,6 +141,21 @@ def _no_sentido_do_tqs(pontos, aterro_a_esquerda: bool) -> list:
     return list(pontos) if aterro_a_esquerda else list(reversed(pontos))
 
 
+# Rodada das variantes EST-PB7A–D (06/12/2026): com a linha de empuxo sobre o eixo da viga-cortina (e pelos centros dos
+# pilares) o FXEXTME para no Piso 1; sem a carga processa. O exemplo TSTMODEL1.PY do pacote põe a linha 25 cm fora da
+# viga. A ida afasta a linha para o lado do aterro: meia largura da viga + 15 cm (20 cm de viga → 25 cm do eixo, como
+# o exemplo; hipótese D-1175, a conferir na rodada EST-PB7E). O TQS liga a carga aos pilares a até 1 m (PARFOR.DAT).
+FOLGA_EMPUXO = 15.0
+
+
+def _afastada(a, b, d: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """O trecho a→b deslocado de d (cm) para a ESQUERDA do sentido (o lado do aterro na linha do TQS)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / L * d, dx / L * d
+    return ((round(a[0] + nx, 4) + 0.0, round(a[1] + ny, 4) + 0.0), (round(b[0] + nx, 4) + 0.0, round(b[1] + ny, 4) + 0.0))
+
+
 def _contencoes(dados: dict, p: dict, avisos: list[str]) -> list[tuple]:
     """PB.7 (D-1175): muros (viga-cortina + cargas de empuxo) e cortinas de estacas (viga de coroamento) da planta."""
     ops: list[tuple] = []
@@ -161,7 +176,8 @@ def _contencoes(dados: dict, p: dict, avisos: list[str]) -> list[tuple]:
             # favor da segurança (D-1175)
             g = (round(e["g"][0] + e["q"][0], 6), round(e["g"][1] + e["q"][1], 6))
             for a, b in zip(linha, linha[1:]):
-                ops.append(("empuxo", e["topo"], e["base"], c["nome"], tuple(a), tuple(b), g))
+                a, b = _afastada(tuple(a), tuple(b), float(c["b"]) / 2.0 + FOLGA_EMPUXO)
+                ops.append(("empuxo", e["topo"], e["base"], c["nome"], a, b, g))
         if c.get("empuxo"):
             if any(e["q"][0] or e["q"][1] for e in c["empuxo"]):
                 avisos.append(f"{p['nome']}, muro {c['nome']}: a sobrecarga no aterro vai somada ao caso EMPU do TQS "

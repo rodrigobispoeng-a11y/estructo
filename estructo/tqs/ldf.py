@@ -241,7 +241,8 @@ class VazioNervura:
 @dataclass(frozen=True)
 class EmpuxoLDF:
     """PB.7 (D-1175): carga de empuxo do Modelador, lida na rodada EST-PB7:
-    `EMPUXO x1,y1; x2,y2 - PLTOPO 'planta' p_topo PLBASE 'planta' p_base` (cm e tf/m²), no caso EMPU."""
+    `EMPUXO x1,y1; x2,y2 PLTOPO 'planta' p_topo PLBASE 'planta' p_base` (cm e tf/m²), no caso EMPU; no arquivo vem
+    em duas linhas, com o ` -` de continuação antes do PLTOPO."""
     caso: int
     pontos: tuple[tuple[float, float], tuple[float, float]]   # m
     topo: str
@@ -574,7 +575,7 @@ class _Leitor:
         self.p.cargas.append(CargaLDF(caso, nome, tipo, valor * self.fator, nos, regiao))
 
     def empuxo(self, n, caso, linha):
-        m = re.match(rf"EMPUXO\s+(.*?)\s+-\s+PLTOPO\s+'([^']*)'\s+({NUMERO})\s+PLBASE\s+'([^']*)'\s+({NUMERO})\s*$",
+        m = re.match(rf"EMPUXO\s+(.*?)\s+(?:-\s+)?PLTOPO\s+'([^']*)'\s+({NUMERO})\s+PLBASE\s+'([^']*)'\s+({NUMERO})\s*$",
                      linha)
         pontos = _pares(m.group(1)) if m else []
         if not m or len(pontos) != 2:

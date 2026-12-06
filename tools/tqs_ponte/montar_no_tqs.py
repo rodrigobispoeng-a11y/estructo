@@ -1071,14 +1071,16 @@ class Montador:
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
                  f"{analise.get('p_delta', '—')})")
 
-    def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=()) -> None:
+    def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=(),
+                     refazer: bool = True) -> None:
         """Refaz as interseções da planta e define, nos nós «cruzamento sem apoio identificado», quem recebe e quem
         apoia (manual Python da V26, 12.10.3, BeamNode.crossingType). Hipótese D-681: o nó devolvido por
         GetBeamNode é o do modelo (a alteração vale no Save)."""
         M = self.M
         cruz = getattr(M, "BEAMCROSSING_CRUZAMENTO", 2)
         pendentes = {cruz, getattr(M, "BEAMCROSSING_INDEFINIDO", cruz)}
-        f.util.DoIntersections()
+        if refazer:                                     # a planta com trechos já refez as interseções (PB.8b)
+            f.util.DoIntersections()
         for i in range(f.iterator.GetNumObjects(M.TYPE_VIGAS)):
             viga = f.iterator.GetObject(M.TYPE_VIGAS, i)
             if viga is None:
@@ -1349,6 +1351,24 @@ class Montador:
             if titulo in (ident.objectTitle, f"V{ident.objectNumber}"):
                 return viga
         return None
+
+    def _nos_e_trechos(self, piso, ops: list[tuple]) -> None:
+        """Trechos das vigas ANTES dos tipos dos nós (PB.8b, OBRA-3 V304 × P103). O `_trechos` refaz as interseções da
+        planta (`DoIntersections`, para contar os nós), e as interseções refeitas voltam os nós a «indefinido»: com os
+        cruzamentos marcados antes, a planta com seção por trecho perdia as marcas (o canto, o «apoia em pilar», quem
+        recebe quem) e o lote do TQS tirava o nó da V304 no P103 («V304 EIXO 9RV316 11RV319», sem «10P103»), e o FXEXTME
+        parava. Hipótese da PB.8b (D-1250), a conferir na rodada: os trechos e os tipos dos nós sobrevivem um ao outro
+        nesta ordem, com uma só passada de interseções por planta."""
+        trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
+        com_trechos = {*trechos, *rampas}
+        for pl in com_trechos:
+            self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))
+        cantos = _por_planta(ops, "canto")
+        encontros_pl = _por_planta(ops, "cruzamento")
+        morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
+        for pl in {*encontros_pl, *cantos, *morrem}:
+            self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()),
+                              refazer=pl not in com_trechos)
 
     def _trechos(self, f, pl: str, trechos, rampas) -> None:
         """PB.5: seção e DFS por trecho (`SetSegmentBeamGeometryDefined(ino, 1)` e `GetSegmentBeamGeometry(ino)`, exemplo
@@ -1633,14 +1653,7 @@ class Montador:
                 self._carga(f, M.TPLOAD_CARARE, g, q, adic)
                 f.create.CreateAreaDistributedLoad(self._poligono(pontos))
                 self.log(f"{pl}: carga por área {nome}")
-        cantos = _por_planta(ops, "canto")
-        encontros_pl = _por_planta(ops, "cruzamento")
-        morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
-        for pl in {*encontros_pl, *cantos, *morrem}:
-            self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()))
-        trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
-        for pl in {*trechos, *rampas}:
-            self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))
+        self._nos_e_trechos(piso, ops)
         if modelo.file.Save() != 0:
             raise RuntimeError("o TQS não salvou o modelo")
         modelo.file.Close()

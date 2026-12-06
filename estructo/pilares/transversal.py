@@ -42,8 +42,14 @@ class EstriboMinimo:
     porque: str
 
 
+def aco_do_estribo(phi_t_mm: float) -> str:
+    """Aço do estribo pela bitola: CA-60 no φ5 (a NBR 7480 só tem φ5 em CA-60), CA-50 nas outras; a mesma HIPÓTESE do
+    U.13b (`armacao_modelo.aco_do_estribo`)."""
+    return "CA-60" if abs(phi_t_mm - 5.0) < 1e-9 else "CA-50"
+
+
 def estribo_18_4_3(phi_long_mm: float, menor_dimensao: float, *, aco: str = "CA-50",
-                   phi_t_mm: float | None = None, fyk: float = 500.0, mesmo_aco: bool = True,
+                   phi_t_mm: float | None = None, fyk: float = 500.0, mesmo_aco: bool | None = None,
                    phi_long_min_mm: float | None = None) -> EstriboMinimo:
     """Diâmetro mínimo e espaçamento máximo dos estribos do pilar (18.4.3). `phi_t_mm` dado e menor que φℓ/4 aplica
     a alternativa s ≤ 90 000·(φt²/φℓ)/fyk (mesmo aço nas duas armaduras).
@@ -52,6 +58,10 @@ def estribo_18_4_3(phi_long_mm: float, menor_dimensao: float, *, aco: str = "CA-
     fator = {"CA-50": 12.0, "CA-25": 24.0}.get(aco)
     if fator is None:
         raise ValueError(f"aço sem limite na 18.4.3: {aco}")
+    if mesmo_aco is None:
+        # A9 do CT-D4 (06/12/2026): a alternativa φt < φℓ/4 só vale com o mesmo tipo de aço no estribo e na barra
+        # longitudinal (18.4.3); o φ5 é CA-60 (`aco_do_estribo`) e não serve para a CA-50
+        mesmo_aco = phi_t_mm is None or aco_do_estribo(phi_t_mm) == aco
     phi_fino = phi_long_mm if phi_long_min_mm is None else min(phi_long_min_mm, phi_long_mm)
     phi_min = max(5.0, phi_long_mm / 4.0)
     s = min(200.0, menor_dimensao * 1000.0, fator * phi_fino)

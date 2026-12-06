@@ -37,30 +37,54 @@ def test_janela_le_a_pasta_e_libera_o_importar(qtbot, pasta):  # noqa: F811
         ("Fundação", 0.0, 2.75, 1), ("Ático", 2.75, 2.75, 1)]
 
 
-def test_importar_cria_o_edificio_e_abre_o_modelador(janela_planta, pasta):  # noqa: F811
+def test_importar_cria_obra_nova_e_abre_o_modelador(janela_planta, pasta):  # noqa: F811
+    """Pedido do Eng. Rodrigo (05/12/2026): o edifício importado do TQS entra numa obra nova, não na obra aberta."""
     janela, *_ = janela_planta
     from estructo.tqs.edificio_pasta import ler_pasta
-    n = len(janela.projeto.edificios)
-    mostrado = {}
+    aberta = janela.projeto
+    antes = [e.nome for e in aberta.edificios]
+    mostrado, perguntas = {}, []
+    janela.pode_descartar_alteracoes = lambda: perguntas.append(1) or True
     janela.comandos_modelador.pedir_importacao_tqs = lambda fck: (ler_pasta(pasta), "EDIF-T", 30.0)
     janela.comandos_modelador.mostrar_consulta = lambda titulo, linhas, nota="": mostrado.update(
         titulo=titulo, linhas=linhas, nota=nota)
     assert janela.registro.executar("bim.importar_tqs") is not False
-    assert len(janela.projeto.edificios) == n + 1
-    novo = janela.projeto.edificios[-1]
+    assert perguntas == [1]                                   # a obra aberta pode ter alterações: pergunta antes
+    assert janela.projeto is not aberta and [e.nome for e in aberta.edificios] == antes   # a aberta fica intacta
+    assert janela.projeto.obra.nome == "EDIF-T" and len(janela.projeto.edificios) == 1
+    novo = janela.projeto.edificios[0]
     assert novo.nome == "EDIF-T" and [p.nome for p in novo.pavimentos] == ["Fundacao", "Cobertura"]
     assert {p.nome for p in novo.pilares} == {"PA", "PB", "PC"}
+    assert janela.projeto.criterios                         # critérios do edifício criados, como no Novo projeto
     assert mostrado["titulo"] == "Importar do TQS: EDIF-T"
     assert mostrado["linhas"][0][0] == "Fundacao (Fundação, cota 0.00 m, pé-direito 0.00 m)"
     assert mostrado["linhas"][-1][0].startswith("Aviso") or mostrado["linhas"][-1][0] == "Total"
     from estructo_ui.janelas.consultas import JanelaResultadoConsulta
     JanelaResultadoConsulta(mostrado["titulo"], mostrado["linhas"], mostrado["nota"]).deleteLater()   # abre sem erro
-    assert "Nada foi gravado" in mostrado["nota"]
+    assert "Nada foi gravado" in mostrado["nota"] and "obra nova" in mostrado["nota"]
     # o modelador abre na primeira planta acima da fundação do edifício novo
     assert janela.pavimento_atual == next(p.id for p in novo.pavimentos if p.nome == "Cobertura")
-    # mesmo nome de novo: o segundo vira «EDIF-T (2)»
-    janela.registro.executar("bim.importar_tqs")
-    assert janela.projeto.edificios[-1].nome == "EDIF-T (2)"
+
+
+def test_importar_cancelado_no_salvar_mantem_a_obra_aberta(janela_planta, pasta):  # noqa: F811
+    janela, *_ = janela_planta
+    from estructo.tqs.edificio_pasta import ler_pasta
+    aberta = janela.projeto
+    janela.pode_descartar_alteracoes = lambda: False          # «Cancelar» na pergunta de salvar
+    janela.comandos_modelador.pedir_importacao_tqs = lambda fck: (ler_pasta(pasta), "EDIF-T", 30.0)
+    assert not janela.comandos_modelador.importar_tqs()
+    assert janela.projeto is aberta
+
+
+def test_importar_sem_obra_aberta(qtbot, pasta):  # noqa: F811
+    from estructo.tqs.edificio_pasta import ler_pasta
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    janela.comandos_modelador.pedir_importacao_tqs = lambda fck: (ler_pasta(pasta), "EDIF-T", 30.0)
+    janela.comandos_modelador.mostrar_consulta = lambda *a, **k: None
+    assert janela.comandos_modelador.importar_tqs()
+    assert janela.projeto.obra.nome == "EDIF-T" and [e.nome for e in janela.projeto.edificios] == ["EDIF-T"]
 
 
 def test_cancelar_nao_muda_o_projeto(janela_planta):  # noqa: F811

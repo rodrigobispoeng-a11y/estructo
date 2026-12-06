@@ -27,6 +27,13 @@ D = 0.0075 - 0.0025 / math.sqrt(2.0) - 0.005
 XC, YC = 0.115 - D, 0.035 - D
 
 
+@pytest.fixture(autouse=True)
+def _emendas_no_mesmo_eixo(monkeypatch):
+    # oráculos do 3D com as emendas no mesmo eixo, como o desenho (P.4e3d, D-388); desde 05/12/2026 o 3D as entrega
+    # engarrafadas (`colocacao.EMENDA_ENGARRAFADA`, test_colisao_pilar_emenda_engarrafada)
+    monkeypatch.setattr(co, "EMENDA_ENGARRAFADA", False)
+
+
 def _sessao():
     col = co.do_documento(_doc()[2])
     return pr.SessaoColisao(list(col.barras), list(col.hospedeiros), tuple(col.contatos)), col

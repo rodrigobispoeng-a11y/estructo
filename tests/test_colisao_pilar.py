@@ -43,6 +43,13 @@ D = 0.0075 - 0.0025 / math.sqrt(2.0) - 0.005          # δ do canto na dobra
 
 
 
+@pytest.fixture(autouse=True)
+def _emendas_no_mesmo_eixo(monkeypatch):
+    # oráculos do 3D com as emendas no mesmo eixo, como o desenho (P.4e3d, D-388); desde 05/12/2026 o 3D as entrega
+    # engarrafadas (`colocacao.EMENDA_ENGARRAFADA`, test_colisao_pilar_emenda_engarrafada)
+    monkeypatch.setattr(co, "EMENDA_ENGARRAFADA", False)
+
+
 def _anel(b) -> bool:
     """Estribo (o anel fechado, ou aberto nos ganchos de 135° no 3D realista, D-550/D-551); o grampo tem 2 pontos."""
     return b.papel == "estribo" and len(b.pontos) > 2

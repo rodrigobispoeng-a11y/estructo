@@ -25,6 +25,8 @@ COMANDOS_PONTO_MODELADOR = {
 }
 # os de polígono: o Enter fecha (dois cliques e Enter: retângulo)
 COMANDOS_POLIGONO_MODELADOR = ("inercia", "capitel_poligono")
+# «Enviar ao TQS»: o script da montagem e os módulos que ele importa, copiados para a pasta da ida (PB.2c)
+ARQUIVOS_DA_PONTE = ("montar_no_tqs.py", "janelas.py", "ler_do_tqs.py")
 TIPOS_PEDIDOS = frozenset(v[0] for v in COMANDOS_PONTO_MODELADOR.values())
 DICAS = {
     "inercia": ("Inércia por pontos", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
@@ -553,31 +555,33 @@ class ComandosModelador:
         return dialogo.resultado() if dialogo.exec() else None
 
     def importar_tqs(self) -> bool:
-        """Cria no projeto um edifício novo com as plantas, os pilares, as vigas, as lajes, as escadas e as cargas de
-        um edifício do TQS (pasta). Ctrl+Z na aba Projeto (configurações) desfaz, como criar edifício."""
+        """Importa um edifício do TQS (pasta) como uma OBRA NOVA (pedido do Eng. Rodrigo em 05/12/2026: «um edifício que
+        foi importado do TQS entra como uma nova obra e não dentro de uma obra aberta»): plantas, pilares, vigas, lajes,
+        escadas e cargas num projeto novo com o nome do edifício. A obra aberta fica intacta; se ela tem alterações não
+        salvas, pergunta antes (Salvar, Descartar, Cancelar), como o Novo e o Abrir. A volta de um edifício que saiu
+        daqui pelo «Enviar ao TQS» é o «Atualizar o original» (PB.4), que mexe na obra aberta."""
         from datetime import date
 
+        from estructo.modelo import Obra, Projeto, adicionar_edificio
         from estructo.tqs.edificio_pasta import importar
-        from estructo_ui.janelas.edificio import AdicionarEdificio
         j = self.j
-        if j.projeto is None:
-            self.avisar("Importar do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
-            return False
-        e_atual = j._edificio_de_trabalho()
+        e_atual = j._edificio_de_trabalho() if j.projeto is not None else None
         pedido = self.pedir_importacao_tqs(e_atual.fck if e_atual is not None else 30.0)
         if pedido is None:
             return False
         lido, nome, fck = pedido
-        nomes = {e.nome for e in j.projeto.edificios}
-        base, n = nome, 2
-        while nome in nomes:
-            nome, n = f"{base} ({n})", n + 1
         try:
             edificio, avisos = importar(lido, fck, nome)
         except (OSError, ValueError) as erro:
             self.avisar(f"Importar do TQS: {erro}")
             return False
-        j._configurar(AdicionarEdificio(j.projeto, edificio, data=date.today().strftime("%d/%m/%Y")))
+        if j.projeto is not None and not j.pode_descartar_alteracoes():
+            return False
+        projeto = Projeto(obra=Obra(nome=nome), perfil_unidades=j.preferencias.perfil_unidades)
+        adicionar_edificio(projeto, edificio, date.today().strftime("%d/%m/%Y"))
+        j.definir_projeto(projeto)
+        j.pilha_configuracoes.resetClean()          # obra nova ainda não está em disco, como o Novo projeto
+        j.atualizar_estado_do_projeto()
         novo = j.projeto.edificios[-1]
         pavs = sorted(novo.pavimentos, key=lambda p: p.cota)
         alvo = next((p for p in pavs if p.tipo != "Fundação"), pavs[0] if pavs else None)
@@ -587,9 +591,10 @@ class ComandosModelador:
             indice = j.barra_topo.pavimento.findData(alvo.id)
             if indice >= 0:
                 j.barra_topo.pavimento.setCurrentIndex(indice)
-        self.avisar(f"{novo.nome} importado do TQS ({len(novo.pavimentos)} plantas)", 6000)
+        self.avisar(f"Obra nova {nome} importada do TQS ({len(novo.pavimentos)} plantas)", 6000)
         self.mostrar_consulta(f"Importar do TQS: {novo.nome}", resumo_importacao(novo, avisos),
-                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS.")
+                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. O edifício entrou numa "
+                              "obra nova; salve-a com Ctrl+S.")
         return True
 
     def conferir_tqs(self) -> bool:
@@ -734,7 +739,10 @@ class ComandosModelador:
         script = Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte" / "montar_no_tqs.py"
         if script.is_file():
             import shutil
-            shutil.copyfile(script, destino / script.name)
+            # PB.2c (rodada PB.2b): os módulos que o montar importa vão juntos (vigia das caixas de erro, leitura de volta)
+            for arq in ARQUIVOS_DA_PONTE:
+                if (script.parent / arq).is_file():
+                    shutil.copyfile(script.parent / arq, destino / arq)
             from estructo.tqs.ida_roteiro import script_bat
             (destino / "MONTAR-NO-TQS.bat").write_bytes(script_bat().encode("ascii"))
         from estructo_ui.janela_principal import configuracoes_do_usuario

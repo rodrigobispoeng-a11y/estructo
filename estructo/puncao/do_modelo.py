@@ -288,7 +288,11 @@ def _em_nervurada(pavimento, ponto) -> bool:
                and pg.ponto_no_poligono(ponto, laje.contorno) != pg.FORA for laje in pavimento.lajes)
 
 
-def _em_laje_macica(pavimento, ponto) -> bool:
+def _em_laje_macica(pavimento, ponto, furos_contam: bool = True) -> bool:
+    """`furos_contam` False (seletor da posição): ponto num furo da laje conta como laje. O furo não é borda livre: a
+    NBR 6118:2023, 19.5.2 (abertura a menos de 8d do contorno C), tira do C′ o trecho entre as tangentes ao furo pelo
+    centro do pilar, o que o CalcPunc faz com os `furos_perto`. Fechamento do CT-D4 (05/12/2026): o furo de 0,20 a 0,30
+    da face do P8 virava borda livre (u de borda, τSd 2,4×) em vez de pilar interno com o trecho descontado."""
     if _no_capitel(pavimento, ponto):                     # L.10n4: o capitel da nervurada é maciço
         return True
     for laje in pavimento.lajes:
@@ -296,7 +300,7 @@ def _em_laje_macica(pavimento, ponto) -> bool:
             continue
         if pg.ponto_no_poligono(ponto, laje.contorno) == pg.FORA:
             continue
-        if any(pg.ponto_no_poligono(ponto, f) == pg.DENTRO for f in laje.furos):
+        if furos_contam and any(pg.ponto_no_poligono(ponto, f) == pg.DENTRO for f in laje.furos):
             continue
         return True
     return False
@@ -347,7 +351,7 @@ def posicao(pavimento, caixa_m, d_m: float, angulo: float = 0.0, centro=(0.0, 0.
     pontos = ((pm.ESQUERDA, (x0 - a, ym)), (pm.DIREITA, (x1 + a, ym)), (pm.INFERIOR, (xm, y0 - a)),
               (pm.SUPERIOR, (xm, y1 + a)))
     pontos = tuple((nome, _girar(p, angulo, centro) if angulo else p) for nome, p in pontos)
-    livres = {nome for nome, p in pontos if not _em_laje_macica(pavimento, p)}
+    livres = {nome for nome, p in pontos if not _em_laje_macica(pavimento, p, furos_contam=False)}
     # L.10n4 (D-503): o C′ a 2d da face cortaria as nervuras (cubetas): o capitel tem de cobri-lo
     curtas = [nome for nome, p in pontos if nome in livres and _em_nervurada(pavimento, p)]
     if curtas:

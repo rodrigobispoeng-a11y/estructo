@@ -46,6 +46,7 @@ NIVEL_TQS_PADRAO: dict[tuple[str, str], int] = {
     ("Abertura", "contorno"): 241, ("Abertura", "diagonais"): 241,
     ("Escada", "contorno"): 25, ("Escada", "degraus"): 25,
     ("Cubeta", "contorno"): 251, ("Cubeta", "interno"): 252, ("Cubeta", "enchimento"): 208,
+    ("Cubeta", "enchimento_trelicada"): 208,
     ("Bloco", "contorno"): 39, ("Bloco", "estacas"): 36,
     ("Cortina", "contorno"): 39, ("Cortina", "estacas"): 36,     # P.6h1: como o bloco (D-456)
     ("Furo de viga", "quadro"): 40, ("Furo de viga", "titulo"): 41,

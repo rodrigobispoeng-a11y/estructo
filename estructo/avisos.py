@@ -23,6 +23,7 @@ CONSISTENCIA, ANALISE, LAJES, VIGAS, PILARES, FUNDACOES, ESCADAS, MUROS = (
     "consistência", "análise", "lajes", "vigas", "pilares", "fundações", "escadas", "muros")
 SAPATAS = "sapatas"                              # P.6i3d5a: fundações em sapata (os blocos são FUNDACOES)
 TQS = "importação do TQS"                        # T.6b: armadura importada × tabela de ferros do TQS
+CONFERENCIA = "conferência do projeto"           # FR.1: checklists de desenho de referência (`estructo.conferencia`)
 
 
 @dataclass(frozen=True)
@@ -192,7 +193,8 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (ENCHIMENTOS, "estructo.modelo.enchimentos", "avisos_de_enchimentos"),
                      (DETALHES, "estructo.aplicacoes.conferencia_armadura", "avisos_de_detalhes"),
                      (TQS, "estructo.tqs.conferencia", "avisos_da_tabela"),
-                     (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"))      # T.8: desenho do DXF
+                     (TQS, "estructo.tqs.reserva_dxf", "avisos_da_reserva"),      # T.8: desenho do DXF
+                     (CONFERENCIA, "estructo.conferencia", "avisos_da_conferencia"))   # FR.1 (D-1060)
 FRENTES_COM_RESULTADO = ((VIGAS, "estructo.vigas.central", "avisos_de_vigas"),
                          (PILARES, "estructo.pilares.avisos", "avisos_de_pilares"),
                          (FUNDACOES, "estructo.fundacoes.blocos.central", "avisos_de_blocos"),

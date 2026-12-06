@@ -75,7 +75,7 @@
     },
     "formas": {
      "visivel": true,
-     "nivel": 8,
+     "nivel": 253,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
@@ -853,7 +853,33 @@
     },
     "formas": {
      "visivel": true,
-     "nivel": 1,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "enchimento_trelicada": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 9,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
@@ -2315,7 +2341,7 @@
   },
   "9": {
    "cor": "#C0C0C0",
-   "espessura_mm": 0.09
+   "espessura_mm": 0.1
   },
   "10": {
    "cor": "#000000",

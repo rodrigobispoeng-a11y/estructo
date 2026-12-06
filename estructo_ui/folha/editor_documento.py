@@ -454,8 +454,20 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         if self.janela_3d is not None and self.janela_3d.isVisible():
             _para_frente(self.janela_3d)
             return self.janela_3d
+        from estructo.colisao import cena as cn, propostas as pr
+        from estructo_ui.janelas import em_segundo_plano
+        doc = self.vista.doc
+
+        def montar():
+            # IU.F18 (06/12/2026): a colocação, a verificação de colisões e os sólidos levavam ~7 s na linha da tela
+            # (vigia de 05/12: 9,4 s num pilar de 6 lances); agora numa linha própria, com a janela de andamento
+            c = co.do_documento(doc)
+            sessao = pr.SessaoColisao(list(c.barras), list(c.hospedeiros), tuple(c.contatos))
+            cn.solidos(sessao.barras, sessao.hospedeiros)       # ficam guardados para a primeira cena
+            return c, sessao
         try:
-            self.colocacao = co.do_documento(self.vista.doc)
+            self.colocacao, sessao = em_segundo_plano.executar(montar, "Montando os ferros e verificando colisões…",
+                                                               self, titulo="Ferros em 3D")
         except ValueError as erro:
             self.vista.comandoRecusado.emit(f"Ferros em 3D: {erro}")
             return None
@@ -465,7 +477,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
                               aplicar=self._aplicar_proposta, parent=self, contatos=c.contatos, pecas=c.pecas,
                               nos=getattr(c, "nos", ()), janela=getattr(c, "janela", None),
-                              deslocar=self._deslocar_3d if getattr(c, "janela", None) else None)
+                              deslocar=self._deslocar_3d if getattr(c, "janela", None) else None, sessao=sessao)
         j.enviar_prancha = getattr(self, "enviar_detalhe_3d", None)     # Detalhe BIM → prancha (01/12/2026)
         j.salvar_detalhe_bim = getattr(self, "salvar_detalhe_bim", None)
         j.documento_origem = getattr(getattr(self, "original", None), "id", None) or self.vista.doc.id   # reabrir

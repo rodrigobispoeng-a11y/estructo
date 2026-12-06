@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.20 • 26/11/2026 • Documento único e evolutivo**
+**Versão 0.21 • 05/12/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; a importação de edifício detalhado do TQS, com **[v0.19]**; o plano de validação independente do TQS, com **[v0.20]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; a importação de edifício detalhado do TQS, com **[v0.19]**; o plano de validação independente do TQS, com **[v0.20]**; as automatizações das plantas de fôrmas pedidas em 05/12/2026 (acréscimo de 05/12), com **[v0.21]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -803,6 +803,17 @@ Gerada do modelo por pavimento, com template do escritório:
   sobreposição com elementos, textos e outras cotas. Distâncias das linhas de cota, lados, arredondamento e o que cotar
   ficam nos critérios (Central de critérios, categoria Desenho de fôrmas). O estilo segue as plantas de fôrmas do
   escritório quando o modelo chegar; até lá, as camadas e fontes do padrão de desenho (LINHACOTA, Romans).
+- [v0.21] **Acréscimo de 05/12/2026: automatizações das plantas de fôrmas** (pedido do Eng. Rodrigo):
+  - **Cotagem automática** reforçada como automatização do Estructo: além das cadeias de eixos (v0.19), as cotas dos
+    elementos (faces dos pilares aos eixos, larguras de vigas, furos e aberturas, totais), sobre as cotas paramétricas
+    já existentes (presas aos vértices). Comando «Cotar automaticamente» para o pavimento atual ou todos; a regeneração
+    preserva o que o usuário fez (cota editada fica travada, cota apagada não volta). ROADMAP G.17a a G.17c.
+  - **Títulos de fôrma em todos os pavimentos:** o usuário insere um título numa planta de fôrmas e o Estructo põe o
+    mesmo título, na mesma posição em planta, em todas as outras plantas; cada instância pode ser apagada
+    individualmente (apagar num pavimento não mexe nos outros, e a regeneração não a recria). O texto aceita campos
+    (pavimento, nível, escala) resolvidos em cada planta. O título automático do canto superior esquerdo (v0.19) usa o
+    mesmo mecanismo. Hipótese a confirmar: mover ou editar uma instância vinculada propaga às vinculadas; uma
+    instância pode ser desvinculada. ROADMAP G.18a a G.18c.
 
 ### 13.5 Pranchas de armação [v0.5]
 - **Vigas**: elevação com barras longitudinais e trechos de estribos, seções transversais, formas das barras rebatidas com marca, quantidade, bitola, comprimento; vigas contínuas quebradas entre folhas com referência.
@@ -918,6 +929,20 @@ nervurada, pilares de seção variável ou vigas inclinadas; um com sapatas e bl
 
 Os DXFs, LDFs e pranchas desses edifícios nunca vão para o repositório: ficam em `privado/` ou no `estructo-baselines`;
 no repositório só entram arquivos sintéticos no mesmo formato.
+
+### 13.9 Procedimentos França: conferência e critérios de escritório [v0.21]
+
+Pedido do Eng. Rodrigo (planejado em 30/11/2026, liberado em 05/12/2026; fila FR.1 a FR.9 no ROADMAP, Fase FR). Os
+procedimentos internos da França & Associados (série 9xxx: checklists de desenho, critérios de detalhamento, planilhas
+de punção e furos) são **referência**, não padrão (D-1060). O material tem direitos autorais e nunca vai ao repositório
+(que é público); os originais ficam em `privado/franca/` (D-1061).
+
+- FR.1: os checklists viram a conferência automática do projeto (`estructo/conferencia`): cada item sai OK, ALERTA ou
+  NÃO VERIFICÁVEL; o ALERTA vira aviso na Central (origem «conferência do projeto») e a tabela completa sai no anexo do
+  memorial. Só leitura do modelo e dos detalhes, sem cálculo novo.
+- FR.2 a FR.9: cada regra entra como critério editável com a fonte citada, desligada quando muda resultado já aprovado
+  (Lição 44); planilha não é oráculo (Lição 7); toda fórmula conferida contra a NBR 6118:2023 + Emenda 2026.
+- Decisões D-1060 a D-1067 (30/11/2026) e D-1068 (05/12/2026).
 
 ## 14. Visualizador 3D — referência Trimble Connect
 
@@ -1330,5 +1355,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.18 | 13/11/2026 | Memorial único: resumo por elemento como padrão e detalhado por seleção, juntando os memoriais dos apps (7.4, ROADMAP P.9) |
 | 0.19 | 16/11/2026 | Importação de edifício detalhado do TQS: entrega RT (2), seção 13.8, gate G11T, backlog, riscos R13 a R16, decisão D-10, ROADMAP fase T; título automático e cotagem automática (entre eixos de pilares e acumulada) das plantas de fôrmas e de locação (13.4, ROADMAP G.16 e G.17) |
 | 0.20 | 26/11/2026 | Validação independente do TQS (19.5, `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`, ROADMAP fase VI, gate G-VI proposto): camadas C1 a C10, classes de fonte, pairwise de critérios, propriedades invariantes, mutação e piloto em Lean 4 |
+| 0.21 | 05/12/2026 | Acréscimo de 05/12: automatizações das plantas de fôrmas (13.4): cotagem automática reforçada (ROADMAP G.17a a G.17c) e títulos de fôrma replicados em todos os pavimentos, apagáveis um a um (ROADMAP G.18) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

@@ -144,6 +144,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     from estructo import processos_trabalho as pt
     if processos > 1:
         pt.limitar_fios_de_algebra()               # um fio de álgebra linear por processo de trabalho (D-560)
+    chave_portico = chave_do_portico(projeto, edificio)     # IU.F10: o modelo como entrou (o pórtico é dele)
     passos = passos_do_plano(edificio, grupos, detalhar)
     r = ResultadoGlobal(passos)
     paralelo = None                                # ProcessPoolExecutor das flechas, criado no primeiro uso
@@ -333,7 +334,101 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 pt.encerrar_processos(paralelo)
             else:
                 paralelo.shutdown(wait=True, cancel_futures=True)
+    if portico is not None and PORTICO not in r.erros and not r.cancelado:
+        guardar_portico(chave_portico, portico)      # IU.F10: o visualizador de esforços abre com ele
     return r
+
+
+# --- pórtico para consulta (IU.F10, 05/12/2026, interface fluida) ---------------------------------------------------
+# O visualizador de esforços resolvia o pórtico inteiro a cada abertura (49 s no edifício-modelo, com a janela de
+# andamento). Agora: (1) o pórtico do último global ou da última consulta fica guardado pela chave do conteúdo do
+# modelo (`chave_do_portico`: qualquer dado do projeto ou do edifício que não seja só desenho ou documentação muda a
+# chave; a mesma regra do hash das revisões, D-16); (2) sem pórtico guardado, as grelhas da transferência vão aos
+# processos de trabalho, como no global (PG.16, mesmo resultado do serial); (3) sem o enrijecido e o VTN, que só o
+# dimensionamento usa. Os números mostrados são os mesmos (teste bit a bit no edifício-modelo).
+_PORTICOS: dict = {}                 # chave → PorticoResolvido, do mais antigo ao mais novo
+_PORTICOS_MAXIMO = 2                 # um pórtico do edifício-modelo ocupa algumas centenas de MB
+_FORA_DA_CHAVE = ("edificios", "registro_ia", "revisao")
+
+
+def chave_do_portico(projeto, edificio) -> str | None:
+    """O conteúdo do modelo que o pórtico usa: o hash das revisões do edifício (`revisoes.calcular_hash`: edifício sem
+    desenho e documentação, critérios e norma) e os demais dados do projeto (materiais, seções, regiões, incêndio...).
+    None quando o conteúdo não se converte (o pórtico não fica guardado)."""
+    import hashlib
+    import json
+    from dataclasses import asdict, fields
+    from estructo.modelo import revisoes
+    try:
+        resto = {f.name: getattr(projeto, f.name) for f in fields(projeto) if f.name not in _FORA_DA_CHAVE}
+        texto = json.dumps({k: asdict(v) if hasattr(v, "__dataclass_fields__") else
+                            [asdict(x) if hasattr(x, "__dataclass_fields__") else x for x in v]
+                            if isinstance(v, list) else v for k, v in resto.items()},
+                           sort_keys=True, ensure_ascii=False, default=str)
+        return (f"{edificio.id}:{revisoes.calcular_hash(projeto, edificio)}:"
+                f"{hashlib.sha256(texto.encode('utf-8')).hexdigest()}")
+    except Exception:                    # noqa: BLE001 (conteúdo que não converte: sem guardar, resolve de novo)
+        return None
+
+
+def guardar_portico(chave: str | None, portico) -> None:
+    if chave is None or portico is None:
+        return
+    _PORTICOS.pop(chave, None)
+    _PORTICOS[chave] = portico
+    while len(_PORTICOS) > _PORTICOS_MAXIMO:
+        _PORTICOS.pop(next(iter(_PORTICOS)))
+
+
+def portico_guardado(projeto, edificio):
+    """O pórtico guardado do modelo como está agora, ou None."""
+    chave = chave_do_portico(projeto, edificio)
+    return _PORTICOS.get(chave) if chave is not None else None
+
+
+def esquecer_porticos() -> None:
+    _PORTICOS.clear()
+
+
+def portico_para_consulta(projeto, edificio, quem: str = "visualizador", processos: int | None = None):
+    """(snapshot, resultados, combinações, avisos) do pórtico para mostrar os esforços: o guardado, se o modelo não
+    mudou; senão resolvido (com `processos` > 2 e grelhas na transferência, as grelhas em processos de trabalho, como
+    no global) e guardado. `processos=None`: os do global (`processos_disponiveis`)."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    chave = chave_do_portico(projeto, edificio)
+    if chave is not None and chave in _PORTICOS:
+        return _PORTICOS[chave]
+    if processos is None:
+        processos = processos_disponiveis()
+    portico = None
+    if processos > 2:
+        from estructo.analitico import grelha
+        if grelha.grelhas_da_transferencia(edificio):
+            portico = _portico_em_processos(projeto, edificio, processos)
+    if portico is None:
+        portico = pm.portico_resolvido(projeto, edificio, quem, extras=False)
+    guardar_portico(chave, portico)
+    return portico
+
+
+def portico_transferido(projeto, edificio, processos: int | None = None):
+    """IU.F13: o pórtico carregado e transferido (`PorticoResolvido.transferido`) para a estabilidade global: o do
+    pórtico guardado, se o modelo não mudou; senão o de `portico_para_consulta` (grelhas em processos), que fica
+    guardado também para o visualizador de esforços."""
+    try:
+        portico = portico_para_consulta(projeto, edificio, "estabilidade", processos)
+    except Exception:                    # noqa: BLE001 (a estabilidade refaz o pórtico e dá a mensagem dela)
+        return None
+    return getattr(portico, "transferido", None)
+
+
+def _portico_em_processos(projeto, edificio, processos: int):
+    from concurrent.futures import ProcessPoolExecutor
+    from estructo import processos_trabalho as pt
+    from estructo.vigas import processamento as pv
+    pt.limitar_fios_de_algebra()
+    with ProcessPoolExecutor(processos, initializer=pv.iniciar_processo, initargs=(projeto,)) as ex:
+        return _portico_com_grelhas_em_paralelo(ex, edificio, extras=False).result()
 
 
 def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar) -> dict:
@@ -362,7 +457,7 @@ def _pavimento_no_processo(edificio_id, pavimento_id):
         return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
 
 
-def _portico_no_processo(edificio_id, prontas=()):
+def _portico_no_processo(edificio_id, prontas=(), extras: bool = True):
     """O pórtico resolvido num processo de trabalho (iniciado com `vigas.processamento.iniciar_processo`). `prontas`
     (PG.16): [((planta, ocorrência, nível), (grelha carregada, {caso: resultado}))] calculadas em outros processos."""
     from estructo.aplicacoes import pilares_do_modelo as pm
@@ -373,7 +468,7 @@ def _portico_no_processo(edificio_id, prontas=()):
     with grelha.mesas_guardadas():               # PG.7: as grelhas da transferência leem o mesmo pórtico das mesas
         for (pav_id, k, nivel), (snap, res) in prontas:
             grelha.guardar_grelha(projeto, edificio, pav_id, k, nivel, snap, res)
-        return pm.portico_resolvido(projeto, edificio, "processamento global")
+        return pm.portico_resolvido(projeto, edificio, "processamento global", extras=extras)
 
 
 def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
@@ -386,7 +481,7 @@ def _grelha_no_processo(edificio_id, pavimento_id, ocorrencia, nivel):
         return grelha.resolver_grelha_completa(projeto, edificio, pavimento_id, ocorrencia, nivel)
 
 
-def _portico_com_grelhas_em_paralelo(ex, edificio):
+def _portico_com_grelhas_em_paralelo(ex, edificio, extras: bool = True):
     """PG.16 (29/11/2026): as grelhas da transferência ao pórtico, cada uma num processo de trabalho, e depois o pórtico
     num processo com elas prontas (antes, o processo do pórtico gerava e resolvia todas as grelhas uma a uma: no
     edifício de teste do TQS, 80 % do tempo dele). As mesmas chamadas, só distribuídas; o resultado é o do serial.
@@ -401,7 +496,7 @@ def _portico_com_grelhas_em_paralelo(ex, edificio):
     def seguir():
         try:
             prontas = [(g, f.result()) for g, f in zip(lista, futs)]
-            r = ex.submit(_portico_no_processo, edificio.id, prontas).result()
+            r = ex.submit(_portico_no_processo, edificio.id, prontas, extras).result()
         except BaseException as erro:            # noqa: BLE001 (o erro vai para quem espera o pórtico)
             if not externo.cancelled():
                 try:

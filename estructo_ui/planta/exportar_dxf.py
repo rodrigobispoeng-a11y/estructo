@@ -170,8 +170,8 @@ class _Leitor:
                 return "Vizinho", "linha", "linha", "linha"
             f = self.figuras.get(raiz.data(0))
             contorno, preenchimento = vp.PARTES_DA_FIGURA.get(tipo, ("contorno", ""))
-            if tipo == "Cubeta" and f is not None and f.situacao == "enchimento":
-                contorno = "enchimento"
+            if tipo == "Cubeta" and f is not None and f.situacao in ("enchimento", "enchimento_trelicada"):
+                contorno = f.situacao
             if item is raiz:
                 return tipo, contorno, preenchimento, "titulo"
             if papel in PARTE_DO_PAPEL:

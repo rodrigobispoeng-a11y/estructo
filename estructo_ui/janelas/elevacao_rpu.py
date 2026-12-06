@@ -1,0 +1,551 @@
+"""Modo Elevação do editor de lajes protendidas (LP.3a, frente «Lajes protendidas», 06/12/2026).
+
+O arranjo do modo Elevação do EAGLPRO do TQS (captura 06 do levantamento de 05/12/2026, só o arranjo): fundo preto,
+quadro «Momentos fletores» em cima, «Perfil do cabo» embaixo com as excentricidades nos pontos notáveis, as linhas de
+valores (Mcab e M) no pé e o painel de dados da RPU à direita. As cores dos diagramas são as do editor de armaduras de
+as do TQS, como o Eng. Rodrigo explicou em 06/12/2026: verde = momento do cabo (Mcab), vermelho = momento fletor médio
+na largura da RPU, magenta = máximo e ciano = mínimo por metro ao longo do corte. Momento positivo desenhado para baixo
+(lado tracionado). Sem cálculo aqui: tudo vem de `estructo.lajes.elevacao_rpu`.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QWidget
+
+from estructo import unidades as un
+from estructo.lajes import elevacao_rpu as el
+from estructo.lajes import visualizar as lv
+from estructo.modelo import protensao_lajes as pl
+
+PRETO = QColor("#000000")
+CIANO = QColor(lv.COR_POSITIVO)
+VERMELHO = QColor(lv.COR_NEGATIVO)
+VERDE = QColor(lv.COR_TEXTO)
+AMARELO = QColor("#F2D95A")
+MAGENTA = QColor("#FF00FF")
+# curvas do quadro de momentos (as do TQS): Mcab, médio, máximo e mínimo
+COR_MCAB, COR_MEDIO, COR_MAXIMO, COR_MINIMO = VERDE, VERMELHO, MAGENTA, CIANO
+# Cabo na cor do diagrama correspondente (Mcab, verde), pedido do Rodrigo 06/12.
+CINZA = QColor("#8A8A8A")
+BRANCO = QColor("#E8E8E8")
+LARGURA_PAINEL = 300
+
+
+APOIO_ABAIXO_PX = 18.0          # quanto do apoio aparece abaixo da laje (a 1:50 da viga, 40 cm)
+
+
+def _fora_dos_apoios(xa: float, xb: float, vaos: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Trechos de [xa, xb] fora dos intervalos `vaos` (largura dos apoios em px). Segmento vertical (xa = xb) fica
+    se não estiver estritamente dentro de um apoio."""
+    if xb < xa:
+        xa, xb = xb, xa
+    if xa == xb:
+        return [] if any(v0 < xa < v1 for v0, v1 in vaos) else [(xa, xb)]
+    trechos = [(xa, xb)]
+    for v0, v1 in vaos:
+        novos = []
+        for a, b in trechos:
+            if v1 <= a or v0 >= b:
+                novos.append((a, b))
+                continue
+            if v0 > a:
+                novos.append((a, v0))
+            if v1 < b:
+                novos.append((v1, b))
+        trechos = novos
+    return trechos
+
+
+def _interrupcao(xa: float, xb: float, y: float) -> list[tuple[float, float]]:
+    """Linha de interrupção do apoio como a «quebra» da elevação de vigas (`viga_desenho._quebra`): reta com um
+    zigue-zague no meio."""
+    m, w, z = (xa + xb) / 2, min(9.0, (xb - xa) / 4), 6.0
+    return [(xa, y), (m - w, y), (m - w / 3, y - z), (m + w / 3, y + z), (m + w, y), (xb, y)]
+
+
+def _texto_centrado(p: QPainter, x: float, y: float, texto: str) -> None:
+    """Texto centrado em x com a linha de base em y."""
+    p.drawText(QPointF(x - QFontMetricsF(p.font()).horizontalAdvance(texto) / 2.0, y), texto)
+
+
+def _texto_a_direita(p: QPainter, q: QRectF, y: float, texto: str, margem: float = 10.0) -> None:
+    """Texto encostado à direita de dentro do quadro (não invade o painel ao lado)."""
+    p.drawText(QPointF(q.right() - margem - QFontMetricsF(p.font()).horizontalAdvance(texto), y), texto)
+
+
+def _fmt(v: float, casas: int = 2) -> str:
+    texto = f"{v:.{casas}f}"
+    if texto.startswith("-") and float(texto) == 0.0:          # sem «-0,0»
+        texto = texto[1:]
+    return texto.replace(".", ",")
+
+
+class VistaElevacaoRpu(QWidget):
+    """Elevação de uma RPU: `mostrar(rpu, elevacao, envoltoria, combinacao)`."""
+
+    perfilAlterado = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("elevacaoRpu")
+        self.setMinimumSize(700, 420)
+        self.rpu = None
+        self.ev: el.ElevacaoRpu | None = None
+        self.env = None
+        self.combinacao = 0
+        self._ponto_ativo: int | None = None
+        self._arrastando = False
+        self.mensagem = "Escolha uma RPU (Elevação › Detalhar outra RPU) para ver a elevação."
+
+    # --- dados
+    def mostrar(self, rpu, ev: el.ElevacaoRpu | None, env, combinacao: int = 0) -> None:
+        self.rpu, self.ev, self.env, self.combinacao = rpu, ev, env, combinacao
+        self.update()
+
+    def momentos(self) -> list[float]:
+        """M por metro (kN·m/m) da combinação escolhida ao longo da RPU."""
+        return self.env.por_metro(self.combinacao) if self.env is not None and self.env.combinacoes else []
+
+    def picos(self) -> tuple[list[float], list[float]]:
+        """(máximo, mínimo) do momento por metro ao longo do corte da RPU na combinação escolhida, kN·m/m."""
+        if self.env is None or not self.env.combinacoes:
+            return [], []
+        k = self.combinacao
+        return [v[k] for v in self.env.pico_max], [v[k] for v in self.env.pico_min]
+
+    def rotulo_combinacao(self) -> str:
+        return self.env.combinacoes[self.combinacao] if self.env is not None and self.env.combinacoes else "—"
+
+    # --- conversões da tela
+    @staticmethod
+    def _um() -> str:
+        return un.unidade_de_apresentacao("momento")
+
+    @staticmethod
+    def _uf() -> str:
+        return un.unidade_de_apresentacao("forca")
+
+    def _m(self, v: float) -> float:
+        return un.de_interna(v, "momento", self._um())
+
+    def _f(self, v: float) -> float:
+        return un.de_interna(v, "forca", self._uf())
+
+    def quadros(self) -> dict[str, QRectF]:
+        """Retângulos (px) dos quadros: momentos, perfil, valores e painel."""
+        w, h = float(self.width()), float(self.height())
+        # os quadros de momentos e do perfil terminam exatamente nas pontas da RPU (pedido do Eng. Rodrigo, 06/12/2026);
+        # o das linhas de valores sobra um pouco para os números das pontas
+        esq, dir_ = 100.0, w - LARGURA_PAINEL - 50.0
+        topo = 16.0
+        alt = h - 2 * topo
+        return {"momentos": QRectF(esq, topo, dir_ - esq, 0.42 * alt),
+                "perfil": QRectF(esq, topo + 0.46 * alt, dir_ - esq, 0.30 * alt),
+                "valores": QRectF(esq - 30.0, topo + 0.80 * alt, dir_ - esq + 55.0, 0.20 * alt),
+                "painel": QRectF(dir_ + 35.0, topo, LARGURA_PAINEL, alt)}
+
+    def x_de(self, s: float, q: QRectF) -> float:
+        L = max(self.ev.comprimento, 1e-9)
+        return q.left() + q.width() * (s - self.env.s[0]) / L
+
+    # --- desenho
+    def paintEvent(self, _ev) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), PRETO)
+        if self.ev is None or self.env is None or not self.env.s:
+            p.setPen(BRANCO)
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.mensagem)
+            return
+        q = self.quadros()
+        self._momentos(p, q["momentos"])
+        self._perfil(p, q["perfil"])
+        self._valores(p, q["valores"])
+        self._painel(p, q["painel"])
+
+    def _titulo(self, p: QPainter, q: QRectF, texto: str) -> None:
+        p.setPen(QPen(CINZA, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(q)
+        p.setPen(CIANO)
+        p.setFont(QFont("Consolas", 12))
+        p.drawText(QPointF(q.left() + 12, q.top() + 22), texto)
+
+    def _momentos(self, p: QPainter, q: QRectF) -> None:
+        """Como o quadro do TQS: Mcab (verde), médio (vermelho), máximo (magenta) e mínimo (ciano) da combinação,
+        positivo para baixo, com a legenda no canto."""
+        self._titulo(p, q, f"Momentos fletores ({self._um()}/m)")
+        ev, s, m = self.ev, self.env.s, self.momentos()
+        mx, mn = self.picos()
+        mc = [ev.mcab_do_cabo(x) for x in s]
+        curvas = ((mx, COR_MAXIMO, 1.4), (mn, COR_MINIMO, 1.4), (m, COR_MEDIO, 2.0), (mc, COR_MCAB, 2.0))
+        escala_v = max([abs(v) for c, _cor, _l in curvas for v in c] + [1e-9])
+        zero = q.top() + 40.0 + (q.height() - 50.0) * 0.5
+        k = (q.height() - 64.0) * 0.5 / escala_v
+
+        def y(v: float) -> float:
+            return zero + k * v                      # positivo para baixo
+
+        p.setPen(QPen(CINZA, 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(self.x_de(s[0], q), zero), QPointF(self.x_de(s[-1], q), zero))
+        for valores, cor, largura in curvas:
+            p.setPen(QPen(cor, largura))
+            p.drawPolyline(QPolygonF([QPointF(self.x_de(x, q), y(v)) for x, v in zip(s, valores)]))
+        p.setFont(QFont("Consolas", 9))
+        x = q.right() - 10.0
+        for rotulo, cor in reversed((("Mcab", COR_MCAB), ("médio", COR_MEDIO), ("máximo", COR_MAXIMO),
+                                     ("mínimo", COR_MINIMO))):
+            largura = QFontMetricsF(p.font()).horizontalAdvance(rotulo)
+            x -= largura
+            p.setPen(cor)
+            p.drawText(QPointF(x, q.top() + 22.0), rotulo)
+            p.setPen(QPen(cor, 2.0))
+            p.drawLine(QPointF(x - 22.0, q.top() + 18.0), QPointF(x - 6.0, q.top() + 18.0))
+            x -= 40.0
+
+    def _geometria_perfil(self, q: QRectF):
+        """(base, altura em px, altura total em cm, py) da elevação: z do cabo (cm a partir do fundo mais baixo) → y."""
+        ev = self.ev
+        htot = max((sc.topo - ev.referencia) * 100.0 for sc in ev.secoes)
+        base = q.bottom() - 36.0
+        alt = q.height() - 72.0
+
+        def py(z: float) -> float:
+            return base - alt * z / htot
+
+        return base, alt, htot, py
+
+    def _perfil(self, p: QPainter, q: QRectF) -> None:
+        """Laje (h exagerado) com a seção de cada estação (topo, fundo e CG variam ao longo da RPU), cabo, pontos do
+        cabo (arrastáveis), excentricidades nos pontos notáveis, apoios e ancoragens."""
+        self._titulo(p, q, "Perfil do cabo")
+        ev = self.ev
+        base, _alt, _htot, py = self._geometria_perfil(q)
+        ref = ev.referencia
+        s_est = ev.estacoes
+        x0, x1 = self.x_de(s_est[0], q), self.x_de(s_est[-1], q)
+
+        def degraus(cota) -> QPolygonF:
+            """Linha em degraus pelas estações (a seção muda no limite entre lajes)."""
+            pts = []
+            for i, (s, sc) in enumerate(zip(s_est, ev.secoes)):
+                xa = self.x_de(s if i == 0 else (s_est[i - 1] + s) / 2.0, q)
+                xb = self.x_de(s if i == len(s_est) - 1 else (s + s_est[i + 1]) / 2.0, q)
+                y = py(100.0 * (cota(sc) - ref))
+                pts += [QPointF(xa, y), QPointF(xb, y)]
+            return QPolygonF(pts)
+
+        p.setPen(QPen(BRANCO, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        topo_l, fundo_l = degraus(lambda sc: sc.topo), degraus(lambda sc: sc.fundo)
+        p.drawPolyline(topo_l)
+        # fundo da laje interrompido nos apoios, como a face inferior da viga na elevação de armaduras: a laje continua
+        # no apoio, sem linha separando os dois (pedido do Eng. Rodrigo, 06/12/2026)
+        vaos = [(min(self.x_de(a, q), self.x_de(b, q)), max(self.x_de(a, q), self.x_de(b, q)))
+                for a, b, _n, _t in ev.apoios]
+        for k in range(fundo_l.size() - 1):
+            for xa, xb in _fora_dos_apoios(fundo_l.at(k).x(), fundo_l.at(k + 1).x(), vaos):
+                ya, yb = fundo_l.at(k).y(), fundo_l.at(k + 1).y()
+                if abs(ya - yb) > 1e-9 and xa == xb:
+                    p.drawLine(QPointF(xa, ya), QPointF(xb, yb))
+                elif xb > xa:
+                    p.drawLine(QPointF(xa, ya), QPointF(xb, ya))
+        p.drawLine(topo_l.first(), fundo_l.first())
+        p.drawLine(topo_l.last(), fundo_l.last())
+        # CG da seção: tracejado branco, como no TQS; varia onde a RPU pega seções diferentes
+        p.setPen(QPen(BRANCO, 1, Qt.PenStyle.DashLine))
+        cg_l = degraus(lambda sc: sc.cg)
+        p.drawPolyline(cg_l)
+        p.setFont(QFont("Consolas", 9))
+        p.drawText(QPointF(x1 - 28.0, cg_l.last().y() + 14.0), "CG")
+
+        def y_cg(s: float) -> float:
+            return py(100.0 * (ev.secao_em(s).cg - ref))
+
+        # cabo
+        n = 240
+        pts = []
+        for i in range(n + 1):
+            s = s_est[0] + ev.comprimento * i / n
+            pts.append(QPointF(self.x_de(s, q), py(ev.cabo.z(s * 100.0))))
+        p.setPen(QPen(COR_MCAB, 2.4))
+        p.drawPolyline(QPolygonF(pts))
+        # pontos do cabo: quadradinhos que se arrastam (excentricidade num ponto; duplo clique digita o valor)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(COR_MCAB))
+        for k, pt in enumerate(ev.cabo.elevacao):
+            c = QPointF(self.x_de(pt.x / 100.0, q), py(pt.z))
+            lado = 9.0 if k == self._ponto_ativo else 6.0
+            p.drawRect(QRectF(c.x() - lado / 2, c.y() - lado / 2, lado, lado))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        # pontos notáveis: linha amarela do CG ao cabo e a excentricidade em cm (verde)
+        for pn in ev.pontos:
+            x = self.x_de(pn.s, q)
+            z = ev.cabo.z(pn.s * 100.0)
+            p.setPen(QPen(AMARELO, 1))
+            p.drawLine(QPointF(x, y_cg(pn.s)), QPointF(x, py(z)))
+            e = 100.0 * ev.excentricidade(pn.s)
+            p.setPen(VERDE)
+            ty = py(z) + (15.0 if e < 0 else -7.0)
+            texto = _fmt(e, 1)
+            if pn.tipo == "ponta":                             # nas pontas, para dentro da laje (longe da linha)
+                largura = QFontMetricsF(p.font()).horizontalAdvance(texto)
+                p.drawText(QPointF(x + 5.0 if pn.s == ev.pontos[0].s else x - 5.0 - largura, py(z) - 7.0), texto)
+            else:
+                _texto_centrado(p, x, ty, texto)
+        # apoios (vigas e pilares sob a RPU) como na elevação de armadura de vigas: as faces descem abaixo da laje e
+        # terminam numa linha de interrupção, com o nome à direita (pedido do Eng. Rodrigo, 06/12/2026)
+        p.setFont(QFont("Consolas", 9))
+        for s0, s1, nome, _tipo in ev.apoios:
+            xa, xb = self.x_de(s0, q), self.x_de(s1, q)
+            if xb - xa < 4.0:
+                xa, xb = (xa + xb) / 2 - 2.0, (xa + xb) / 2 + 2.0
+            ya = py(100.0 * (ev.secao_em(s0 - 0.05).fundo - ref)) if s0 > s_est[0] + 0.05 else base
+            yb = py(100.0 * (ev.secao_em(s1 + 0.05).fundo - ref)) if s1 < s_est[-1] - 0.05 else base
+            y_q = max(ya, yb) + APOIO_ABAIXO_PX
+            p.setPen(QPen(BRANCO, 1))
+            p.drawLine(QPointF(xa, ya), QPointF(xa, y_q))
+            p.drawLine(QPointF(xb, yb), QPointF(xb, y_q))
+            p.drawPolyline(QPolygonF([QPointF(x, y) for x, y in _interrupcao(xa, xb, y_q)]))
+            p.drawText(QPointF(xb + 4.0, y_q), nome)
+        # ancoragens: ativa = cunha (triângulo), passiva = círculo
+        esquerda_ativa = self.rpu.ancoragem in ("Ativa à esquerda", "Duplamente ativa", "Alternada")
+        direita_ativa = self.rpu.ancoragem in ("Ativa à direita", "Duplamente ativa", "Alternada")
+        for x, s, ativa, lado in ((x0, s_est[0], esquerda_ativa, -1), (x1, s_est[-1], direita_ativa, 1)):
+            y = py(ev.cabo.z(s * 100.0))
+            p.setPen(QPen(BRANCO, 1.2))
+            if ativa:
+                p.drawPolygon(QPolygonF([QPointF(x, y), QPointF(x + lado * 14.0, y - 6.0),
+                                         QPointF(x + lado * 14.0, y + 6.0)]))
+            else:
+                p.drawEllipse(QPointF(x + lado * 8.0, y), 5.0, 5.0)
+        if self.rpu.ancoragem == "Alternada":
+            p.setPen(BRANCO)
+            p.drawText(QPointF(x0, base + 22.0), "ancoragem alternada")
+        p.setPen(CINZA)
+        _texto_a_direita(p, q, q.top() + 22.0, "excentricidades em cm, comprimentos em m; arraste os pontos do cabo")
+
+    # --- edição do cabo: arrastar um ponto muda a excentricidade e o Mcab na hora
+    def ponto_no_pixel(self, pos) -> int | None:
+        if self.ev is None:
+            return None
+        q = self.quadros()["perfil"]
+        _b, _a, _h, py = self._geometria_perfil(q)
+        for k, pt in enumerate(self.ev.cabo.elevacao):
+            if abs(self.x_de(pt.x / 100.0, q) - pos.x()) <= 7 and abs(py(pt.z) - pos.y()) <= 7:
+                return k
+        return None
+
+    def excentricidade_no_pixel(self, k: int, y: float) -> float:
+        """e (m) do ponto k do cabo para a posição vertical y (px) do mouse."""
+        q = self.quadros()["perfil"]
+        base, alt, htot, _py = self._geometria_perfil(q)
+        z = (base - y) * htot / alt
+        s = self.ev.cabo.elevacao[k].x / 100.0
+        return z / 100.0 + self.ev.referencia - self.ev.secao_em(s).cg
+
+    def mudar_excentricidade(self, k: int, e: float) -> None:
+        self.ev.definir_excentricidade(k, e)
+        self.perfilAlterado.emit()
+        self.update()
+
+    def mousePressEvent(self, ev) -> None:  # noqa: N802
+        k = self.ponto_no_pixel(ev.position())
+        self._ponto_ativo = k
+        self._arrastando = k is not None
+        self.update()
+
+    def mouseMoveEvent(self, ev) -> None:  # noqa: N802
+        if self._arrastando and self._ponto_ativo is not None:
+            k = self._ponto_ativo
+            self.mudar_excentricidade(k, self.excentricidade_no_pixel(k, ev.position().y()))
+
+    def mouseReleaseEvent(self, _ev) -> None:  # noqa: N802
+        self._arrastando = False
+
+    def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
+        """Como o «Excentricidade num ponto» do TQS: o valor digitado em cm."""
+        k = self.ponto_no_pixel(ev.position())
+        if k is None:
+            return
+        from PySide6.QtWidgets import QInputDialog
+        s = self.ev.cabo.elevacao[k].x / 100.0
+        valor, ok = QInputDialog.getDouble(self, "Excentricidade num ponto",
+                                           f"Valor da excentricidade do cabo em x = {_fmt(s)} m (cm, + acima do CG):",
+                                           round(100.0 * self.ev.excentricidade(s), 2), -100.0, 100.0, 2)
+        if ok:
+            self.mudar_excentricidade(k, valor / 100.0)
+
+    def _valores(self, p: QPainter, q: QRectF) -> None:
+        """Linhas de valores como o pé da elevação do TQS: s (m), Mcab,inf e M da combinação, em colunas."""
+        p.setPen(QPen(CINZA, 1))
+        p.drawRect(q)
+        ev, s, m = self.ev, self.env.s, self.momentos()
+        qm = self.quadros()["momentos"]              # colunas alinhadas com as abscissas dos diagramas
+        mx, mn = self.picos()
+        colunas = max(4, min(len(s), int(q.width() // 58)))
+        idx = sorted({round(i * (len(s) - 1) / (colunas - 1)) for i in range(colunas)})
+        p.setFont(QFont("Consolas", 8))
+        # Unidade dos momentos indicada no topo do diagrama (Rodrigo, 06/12): rótulos só com o nome.
+        linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
+                  ("Mcab", lambda i: _fmt(self._m(ev.mcab_do_cabo(s[i]))), COR_MCAB),
+                  ("Mmáx", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
+                  ("Mméd", lambda i: _fmt(self._m(m[i])), COR_MEDIO),
+                  ("Mmín", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
+        passo = q.height() / (len(linhas) + 0.5)
+        for k, (rot, f, cor) in enumerate(linhas):
+            yb = q.top() + passo * (k + 1)
+            p.setPen(cor)
+            p.drawText(QPointF(q.left() - 62.0, yb), rot)
+            for i in idx:
+                p.drawText(QPointF(self.x_de(s[i], qm) - 20.0, yb), f(i))
+
+    def linhas_do_painel(self) -> list[str]:
+        ev, r = self.ev, self.rpu
+        uf = self._uf()
+        esp = pl.espacamento(r, ev.n_adotado) * 100.0
+        return [f"Combinação: {self.rotulo_combinacao()}", "",
+                f"RPU        = {r.nome}",
+                f"Cabos      = {ev.n_adotado}" + ("  (dado)" if ev.fixado else ""),
+                f"Cord./cabo = {r.cordoalhas_por_cabo}",
+                f"Diâmetro   = {_fmt(r.bitola, 1)} mm",
+                f"Espaç.     = {_fmt(esp, 1)} cm",
+                f"Perda      = {_fmt(100 * r.perda_estimada, 0)} %",
+                f"P0         = {_fmt(self._f(ev.p0))} {uf}",
+                f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}",
+                f"Aço        = {el._cordoalha_da_bitola(r.bitola)}",
+                f"Hip. grelha= {'Sim' if r.hiperestatico_calculado else 'Não'}",
+                f"Larg. RPU  = {_fmt(r.largura * 100, 0)} cm",
+                f"Comp. RPU  = {_fmt(ev.comprimento * 100, 0)} cm",
+                self._linha_altura(),
+                "",
+                "Mcab = Pinf·ei + Pinf·Wi/S",
+                "",
+                "Número de cabos",
+                f" pelos esforços (QP)   = {ev.n_esforcos}",
+                f" mín. por 6h e 120 cm  = {ev.n_espacamento_max}",
+                f" mín. por σcp ≥ 1 MPa  = {ev.n_compressao}",
+                f" máx. por 5 cm         = {ev.n_espacamento_min}",
+                f" ADOTADO               = {ev.n_adotado}"]
+
+    def _linha_altura(self) -> str:
+        hs = [sc.altura * 100 for sc in self.ev.secoes]
+        if max(hs) - min(hs) < 0.05:
+            return f"Altu. RPU  = {_fmt(max(hs), 0)} cm"
+        return f"Altu. RPU  = {_fmt(min(hs), 0)} a {_fmt(max(hs), 0)} cm"
+
+    def _painel(self, p: QPainter, q: QRectF) -> None:
+        p.setPen(QPen(CIANO, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(q)
+        p.setFont(QFont("Consolas", 10))
+        y = q.top() + 24.0
+        for linha in self.linhas_do_painel():
+            p.drawText(QPointF(q.left() + 10.0, y), linha)
+            y += 18.0
+
+
+# --- «Dados da seção» (pedido do Eng. Rodrigo, 06/12/2026): as propriedades da seção de cálculo de cada trecho da RPU,
+# como a janela «Dados de seção T ou I» do EAGLPRO (ycg da face inferior, área, inércia e módulos por metro, largura
+# equivalente), com o desenho da seção como o dela: fundo cinza, seção branca de contorno preto e cotas azuis.
+
+COR_FUNDO_SECAO = QColor("#BDBDBD")
+COR_CONCRETO = QColor("#FFFFFF")
+COR_COTA = QColor("#1C1CE0")
+
+
+def propriedades_por_metro(sc: el.Secao, largura: float) -> dict[str, float]:
+    """Propriedades da seção por metro de largura, em cm: ycg (da face inferior), A (cm²/m), I (cm⁴/m), Ws e Wi
+    (cm³/m), h e a largura equivalente (cm). W = I / distância do CG à fibra (resistência dos materiais)."""
+    a = sc.area / largura * 1e4
+    i = sc.inercia / largura * 1e8
+    ycg = (sc.cg - sc.fundo) * 100.0
+    ysup = (sc.topo - sc.cg) * 100.0
+    return {"ycg": ycg, "area": a, "inercia": i, "ws": i / ysup, "wi": i / ycg,
+            "h": sc.altura * 100.0, "largura": largura * 100.0}
+
+
+class VistaSecao(QWidget):
+    """Desenho da seção de cálculo: os retângulos do corte lado a lado (larguras somadas por cota de topo e altura),
+    altura ampliada quando a seção é muito chata, cotas de largura e altura e a linha do CG."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.secao: el.Secao | None = None
+        self.setMinimumSize(520, 220)
+
+    def mostrar(self, sc: el.Secao) -> None:
+        self.secao = sc
+        self.update()
+
+    def blocos(self) -> list[tuple[float, float, float]]:
+        """(largura, topo, altura) com as larguras de mesma cota e altura somadas, mais alto primeiro (m)."""
+        soma: dict[tuple[float, float], float] = {}
+        for b, t, h in self.secao.retangulos:
+            k = (round(t, 6), round(h, 6))
+            soma[k] = soma.get(k, 0.0) + b
+        return sorted(((b, t, h) for (t, h), b in soma.items()), key=lambda x: (-x[2], -x[1]))
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), COR_FUNDO_SECAO)
+        sc = self.secao
+        if sc is None:
+            return
+        blocos = self.blocos()
+        bt = sum(b for b, _t, _h in blocos)
+        margem_x, margem_sup, margem_inf = 70.0, 60.0, 40.0
+        w = self.width() - 2 * margem_x
+        hpx_max = self.height() - margem_sup - margem_inf
+        ex = w / bt
+        ey = min(ex * 6.0, hpx_max / sc.altura) if sc.altura > 0 else ex
+        ey = max(ey, ex)
+        x0, ytopo = margem_x, margem_sup
+
+        def py(y: float) -> float:
+            return ytopo + (sc.topo - y) * ey
+
+        x = x0
+        p.setBrush(QBrush(COR_CONCRETO))
+        p.setPen(QPen(PRETO, 2))
+        for b, t, h in blocos:
+            p.drawRect(QRectF(x, py(t), b * ex, h * ey))
+            x += b * ex
+        x1 = x
+        # cotas: linha, tiques e texto
+        p.setFont(QFont("Consolas", 10))
+        p.setPen(QPen(COR_COTA, 1))
+        yc = ytopo - 24.0
+        self._cota(p, QPointF(x0, yc), QPointF(x1, yc), f"{bt * 100:.0f}", horizontal=True)
+        xc = x0 - 28.0
+        self._cota(p, QPointF(xc, py(sc.topo)), QPointF(xc, py(sc.fundo)), f"{sc.altura * 100:.0f}",
+                   horizontal=False)
+        # CG
+        p.setPen(QPen(COR_COTA, 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x0 - 6.0, py(sc.cg)), QPointF(x1 + 6.0, py(sc.cg)))
+        p.setFont(QFont("Consolas", 9))
+        p.drawText(QPointF(x1 + 10.0, py(sc.cg) + 4.0), "CG")
+        if ey > ex * 1.01:
+            p.setPen(PRETO)
+            p.drawText(QPointF(x0, self.height() - 12.0), f"altura ampliada {ey / ex:.1f}×".replace(".", ","))
+
+    @staticmethod
+    def _cota(p: QPainter, a: QPointF, b: QPointF, texto: str, horizontal: bool) -> None:
+        p.drawLine(a, b)
+        for c in (a, b):
+            p.drawLine(QPointF(c.x() - 6.0, c.y() + 6.0), QPointF(c.x() + 6.0, c.y() - 6.0))
+            if horizontal:
+                p.drawLine(QPointF(c.x(), c.y() - 10.0), QPointF(c.x(), c.y() + 14.0))
+            else:
+                p.drawLine(QPointF(c.x() - 10.0, c.y()), QPointF(c.x() + 14.0, c.y()))
+        m = QPointF((a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0)
+        if horizontal:
+            _texto_centrado(p, m.x(), m.y() - 6.0, texto)
+        else:
+            p.save()
+            p.translate(m.x() - 6.0, m.y())
+            p.rotate(-90.0)
+            _texto_centrado(p, 0.0, 0.0, texto)
+            p.restore()

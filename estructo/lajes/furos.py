@@ -1,0 +1,393 @@
+"""Furo na laje maciça (L.7c4, 05/12/2026; hipóteses na D-508). Sem Qt; m na planta, cm nos trechos, cm² nas áreas.
+
+NBR 6118:2023:
+- 13.2.5.2: abertura que atravessa a laje. Os esforços já vêm da grelha com o furo (a grelha não põe barra dentro dele,
+  `analitico.grelha`); a dispensa de verificação (laje armada em duas direções; furo de dimensão até lx/10; afastado
+  da borda livre ao menos 1/4 do vão na direção; furos afastados entre si ao menos lx/2) é conferida e, fora dela,
+  vira aviso (`dispensa`);
+- a armadura interrompida pelo furo é reposta por barras de reforço equivalentes, devidamente ancoradas (13.2.5.2 e
+  20.2), metade de cada lado do furo (hipótese conservadora da D-447, item 9, a mesma da treliçada).
+
+Regra adotada (D-508):
+1. Interrompida: toda barra (positiva ou negativa) cujo trecho reto atravessa o furo e cujo eixo fica a menos de um
+   cobrimento c das faces dele (a barra não tem o cobrimento contra a face do furo). As barras da faixa continuam nas
+   mesmas posições (`inicio` a `fim`, n barras igualmente espaçadas): as de fora do furo seguem inteiras, em duas faixas
+   parciais (antes e depois do furo); as do furo viram dois tocos, cada um da ponta original (com a dobra dela) até a
+   face do furo menos c. Toco com trecho reto abaixo de 10 cm sai (aviso).
+2. Reforço por face (embaixo, das positivas; em cima, das negativas) e direção: As,int = Σ barras interrompidas ×
+   As,φ; cada lado do furo recebe As,int/2 em barras da maior bitola interrompida, no mínimo 2, paralelas às
+   interrompidas, a partir de c + φ/2 da face do furo e a cada `ESPACAMENTO_REFORCO` (5 cm, hipótese).
+3. O reforço passa além de cada face do furo máx(ℓb; critério `lajes_furo_reforco_alem_da_face`, padrão 50 cm, o
+   do escritório para a treliçada); ℓb pela 9.4.2.4 (boa aderência, sem a redução As,calc/As,ef: conservador).
+   Barra reta, limitada à face externa da viga menos o cobrimento dela (como os positivos).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.lajes import armacao as am
+from estructo.lajes import dimensionamento as dm
+
+PAPEL_REFORCO = "reforço do furo"
+ESPACAMENTO_REFORCO = 0.05     # m, entre as barras de reforço de um lado do furo (hipótese D-508, item 2)
+TOCO_MINIMO = 0.10             # m, trecho reto mínimo do toco que sobra entre a viga e o furo (D-508, item 1)
+LADO_TEXTO_TOCO = -1.0
+FRACAO_TOCO = 0.75            # onde a linha da faixa do toco cruza a barra, a partir da ponta na viga (perto do furo)
+ALEM_DA_FACE = 0.50            # m, padrão do critério `lajes_furo_reforco_alem_da_face`
+# posições que o furo não corta nesta versão (o U e as barras da borda livre, as barras contra colapso, nervuras)
+_FORA = (am.PAPEL_U_BORDA_LIVRE, am.PAPEL_BORDA_LIVRE, PAPEL_REFORCO, "contra colapso progressivo")
+
+
+@dataclass
+class ResultadoFuros:
+    interrompidas: dict = field(default_factory=dict)   # (face, direção) → [(n, φ)]
+    reforcos: list = field(default_factory=list)        # PosicaoLaje do reforço
+    faces: list = field(default_factory=list)           # L.7c4b: U e barras das faces do furo fora da dispensa
+    avisos: list = field(default_factory=list)
+
+
+def _br(v: float, casas: int = 2) -> str:
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
+def dispensa(painel, furo, furos=()) -> list[str]:
+    """13.2.5.2: os motivos (texto) que tiram o `furo` (x0, y0, x1, y1) da dispensa de verificação; [] = dispensado."""
+    motivos = []
+    if painel.uma_direcao:
+        motivos.append("laje armada em uma direção")
+    lx = painel.lx
+    dx, dy = furo[2] - furo[0], furo[3] - furo[1]
+    if max(dx, dy) > lx / 10 + 1e-9:
+        motivos.append(f"dimensão {_br(max(dx, dy))} m > lx/10 = {_br(lx / 10, 3)} m")
+    for lado, ap in painel.apoios.items():
+        if not ap.livre:
+            continue
+        vao = painel.vao_y if lado[0] == "y" else painel.vao_x
+        borda = {"x0": painel.x0, "x1": painel.x1, "y0": painel.y0, "y1": painel.y1}[lado]
+        perto = min(abs(furo[0] - borda), abs(furo[2] - borda)) if lado[0] == "x" else \
+            min(abs(furo[1] - borda), abs(furo[3] - borda))
+        if perto < vao / 4 - 1e-9:
+            motivos.append(f"a {_br(perto)} m da borda livre {lado} (< 1/4 do vão = {_br(vao / 4)} m)")
+    for o in furos:
+        if o == furo:
+            continue
+        gx = max(o[0] - furo[2], furo[0] - o[2])
+        gy = max(o[1] - furo[3], furo[1] - o[3])
+        dist = max(gx, gy, 0.0)
+        if dist < lx / 2 - 1e-9:
+            motivos.append(f"a {_br(dist)} m de outro furo (< lx/2 = {_br(lx / 2)} m)")
+    return motivos
+
+
+def _ue(direcao: str, p) -> float:
+    return p[0] if direcao == "x" else p[1]
+
+
+def _te(direcao: str, p) -> float:
+    return p[1] if direcao == "x" else p[0]
+
+
+def _pt(direcao: str, u: float, t: float) -> tuple:
+    return (u, t) if direcao == "x" else (t, u)
+
+
+def posicoes_na_faixa(faixa) -> list[float]:
+    """Coordenadas transversais das barras da faixa (de `inicio` a `fim`, igualmente espaçadas)."""
+    d = faixa.direcao
+    t0, t1 = _te(d, faixa.inicio), _te(d, faixa.fim)
+    n = faixa.quantidade
+    if n <= 1:
+        return [t0] * max(n, 0)
+    return [t0 + k * (t1 - t0) / (n - 1) for k in range(n)]
+
+
+def _faixa(direcao, a, b, ts, s, lado, chave, u_linha) -> am.Faixa:
+    """Faixa parcial das barras de a a b nas coordenadas transversais `ts` (em ordem)."""
+    meio = 0.5 * (ts[0] + ts[-1])
+    f = am.Faixa([_pt(direcao, a, meio), _pt(direcao, b, meio)], _pt(direcao, u_linha, ts[0]),
+                 _pt(direcao, u_linha, ts[-1]), len(ts), lado, direcao, chave, True)
+    f.do_furo = True            # desenho: faixa de uma barra sem a largura «(0)» (`aplicacoes.laje_desenho._ferro`)
+    return f
+
+
+def _u_linha(pos, painel, a: float, b: float, d: str) -> float:
+    """Onde a linha da distribuição cruza a barra (a mesma fração do desenho, `aplicacoes.laje_desenho._ferro`)."""
+    if pos.face == dm.SUPERIOR:
+        meio = 0.5 * (painel.x0 + painel.x1) if d == "x" else 0.5 * (painel.y0 + painel.y1)
+        return a + 0.85 * (b - a) if abs(b - meio) < abs(a - meio) else a + 0.15 * (b - a)
+    sec = d == painel.direcao_secundaria
+    frac = (0.75 if sec else 0.25) if painel.uma_direcao else (0.8 if sec else 0.2)
+    return a + frac * (b - a)
+
+
+def interromper(posicoes: list, painel, furo, cobrimento: float) -> tuple[list, dict, list]:
+    """Item 1: corta no `furo` (x0, y0, x1, y1) as barras das `posicoes` (PosicaoLaje) que o atravessam. Devolve as
+    posições novas (as de antes, com as faixas refeitas, e os tocos), as interrompidas por (face, direção) → [(n, φ,
+    a, b)] (a e b: o trecho reto das barras cortadas) e os avisos."""
+    novas, cortadas, avisos = [], {}, []
+    for pos in posicoes:
+        if pos.papel in _FORA or pos.por_nervura or any(pos.retornos):
+            novas.append(pos)
+            continue
+        faixas, tocos = [], []
+        for f in pos.faixas:
+            # posições iguais em direções diferentes dividem a marca: a direção é a da faixa
+            d = f.direcao or pos.direcao
+            hu0, hu1 = (furo[0], furo[2]) if d == "x" else (furo[1], furo[3])
+            ht0, ht1 = (furo[1], furo[3]) if d == "x" else (furo[0], furo[2])
+            a, b = sorted((_ue(d, f.eixo[0]), _ue(d, f.eixo[-1])))
+            ts = posicoes_na_faixa(f)
+            z = cobrimento
+            dentro = [t for t in ts if ht0 - z < t < ht1 + z]
+            if not dentro or not (a < hu1 + cobrimento and b > hu0 - cobrimento):
+                faixas.append(f)
+                continue
+            antes = [t for t in ts if t <= ht0 - z]
+            depois = [t for t in ts if t >= ht1 + z]
+            # a barra que sobra sozinha entre o furo e o fim da faixa fica junto do reforço: é cortada também e o
+            # reforço a repõe (menos uma faixa de uma barra só em volta do furo; D-508, item 1)
+            if len(antes) == 1 and len(ts) > 1:
+                dentro, antes = antes + dentro, []
+            if len(depois) == 1 and len(ts) > 1:
+                dentro, depois = dentro + depois, []
+            u = _u_linha(pos, painel, a, b, d)
+            for grupo in (antes, depois):
+                if grupo:
+                    faixas.append(_faixa(d, a, b, grupo, pos.espacamento, f.lado, f.chave, u))
+            cortadas.setdefault((pos.face, d), []).append((len(dentro), pos.bitola, a, b))
+            # os tocos: da ponta original (com a dobra dela) até a face do furo menos c. O negativo de borda dos lados
+            # x1 e y1 guarda os trechos a partir da viga, que fica em b (`aplicacoes.laje_desenho`): invertidos
+            invertido = pos.papel == dm.NEGATIVA_BORDA and f.lado in ("x1", "y1")
+            da, db = (pos.trechos[-1], pos.trechos[0]) if invertido else (pos.trechos[0], pos.trechos[-1])
+            for lo, hi, trechos in ((a, hu0 - cobrimento, [da, 0, 0]), (hu1 + cobrimento, b, [0, 0, db])):
+                if hi - lo < TOCO_MINIMO - 1e-9:
+                    if hi - lo > 0:
+                        avisos.append(f"N{pos.marca}: toco de {_br(hi - lo)} m entre a ponta e o furo sai "
+                                      f"(< {_br(TOCO_MINIMO)} m, D-508)")
+                    continue
+                trechos[1] = am._cm(hi - lo)
+                if invertido:
+                    trechos.reverse()
+                # a linha da faixa a FRACAO_TOCO do toco a partir da viga: a chamada fica do lado da viga
+                fx = _faixa(d, lo, hi, dentro, pos.espacamento, f.lado, f.chave,
+                            lo + FRACAO_TOCO * (hi - lo) if lo == a else hi - FRACAO_TOCO * (hi - lo))
+                t = am.PosicaoLaje(0, pos.papel, pos.face, d, pos.bitola, pos.espacamento, trechos, [fx])
+                t._toco = True
+                fx.toco = True
+                fx.ponta_lo = lo == a       # a ponta na viga é a de coordenada menor
+
+                tocos.append(t)
+        if faixas:
+            pos.faixas = faixas
+            novas.append(pos)
+        novas += tocos
+    return _juntar_tocos(novas), cortadas, avisos
+
+
+def _juntar_tocos(posicoes: list) -> list:
+    """Os tocos do mesmo lado do furo (mesma face, direção, bitola, trechos e ponta) vindos de faixas diferentes viram
+    uma faixa só, da primeira à última barra, com a quantidade somada e o maior espaçamento entre elas na chamada (as
+    barras ficam onde estavam; menos chamadas em volta do furo)."""
+    saida, grupos = [], {}
+    for p in posicoes:
+        f = p.faixas[0] if len(p.faixas) == 1 else None
+        if f is None or not getattr(f, "do_furo", False) or p.papel == PAPEL_REFORCO or f.eixo[0] == f.eixo[-1]:
+            saida.append(p)
+            continue
+        d = f.direcao
+        chave = (p.papel, p.face, d, p.bitola, tuple(p.trechos), round(_ue(d, f.eixo[0]), 4),
+                 round(_ue(d, f.eixo[-1]), 4))
+        if chave not in grupos or not _toco(grupos[chave], p):
+            grupos[chave] = p
+            saida.append(p)
+            continue
+        g = grupos[chave]
+        gf = g.faixas[0]
+        ts = sorted(posicoes_na_faixa(gf) + posicoes_na_faixa(f))
+        a, b = _ue(d, f.eixo[0]), _ue(d, f.eixo[-1])
+        nova = _faixa(d, a, b, ts, max(g.espacamento, p.espacamento), gf.lado, gf.chave, _ue(d, gf.inicio))
+        nova.quantidade = len(ts)
+        nova.toco = True
+        nova.ponta_lo = getattr(gf, "ponta_lo", True)
+        g.faixas = [nova]
+        g.espacamento = max(g.espacamento, p.espacamento)
+    return saida
+
+
+def _toco(g, p) -> bool:
+    """`g` e `p` são tocos (faixa do furo mais curta que a barra inteira da laje)."""
+    return getattr(g, "_toco", False) and getattr(p, "_toco", False)
+
+
+def reforcar(cortadas: dict, painel, furo, cobrimento: float, fck: float, fyk: float = 500.0,
+             alem_da_face: float = ALEM_DA_FACE) -> tuple[list, list]:
+    """Itens 2 e 3: as posições de reforço dos dois lados do `furo` para cada (face, direção) de `cortadas`
+    (`interromper`). Devolve (posições, avisos)."""
+    from estructo.vigas import armacao as va
+    from estructo.vigas import parametros as pm
+    saida, avisos = [], []
+    for (face, d), grupos in sorted(cortadas.items()):
+        as_int, phi, n = _reforco(grupos)
+        lb = va.lb_cm(fck, phi, fyk, True, pm.PADRAO) / 100.0
+        ext = max(lb, alem_da_face)
+        hu0, hu1 = (furo[0], furo[2]) if d == "x" else (furo[1], furo[3])
+        ht0, ht1 = (furo[1], furo[3]) if d == "x" else (furo[0], furo[2])
+        l0, l1 = painel.lados_da_direcao(d)
+        e0, e1 = painel.eixos(d)
+        ap0, ap1 = painel.apoios[l0], painel.apoios[l1]
+        lim0, lim1 = e0 - ap0.b / 2 + ap0.cobrimento, e1 + ap1.b / 2 - ap1.cobrimento
+        a, b = max(hu0 - ext, lim0), min(hu1 + ext, lim1)
+        if a > hu0 - ext + 1e-9 or b < hu1 + ext - 1e-9:
+            avisos.append(f"reforço do furo em {d} ({face}): a viga limita o comprimento além da face do furo "
+                          f"({_br(min(hu0 - a, b - hu1))} m < {_br(ext)} m; D-508)")
+        c = am._cm(b - a)
+        f0, f1 = painel.faces("y" if d == "x" else "x")
+        for sinal, base in ((-1.0, ht0 - cobrimento - phi / 2000.0), (1.0, ht1 + cobrimento + phi / 2000.0)):
+            ts = sorted(base + sinal * k * ESPACAMENTO_REFORCO for k in range(n))
+            if ts[0] < f0 + cobrimento - 1e-9 or ts[-1] > f1 - cobrimento + 1e-9:
+                avisos.append(f"reforço do furo em {d} ({face}): as {n} barras de um lado não cabem entre o furo e "
+                              "a viga (D-508)")
+            fx = _faixa(d, a, b, ts, ESPACAMENTO_REFORCO, "", f"furo:{face}:{d}", 0.5 * (a + b))
+            fx.lado_do_furo = sinal         # desenho: a chamada do lado de fora do furo
+            # e no pedaço da barra além do furo, em cata-vento (cada quadrante em volta do furo com uma chamada só):
+            # barra em x em cima do furo → à esquerda, embaixo → à direita; barra em y à direita → em cima, à esquerda
+            # → embaixo
+            alto = (sinal > 0) == (d == "y")
+            fx.fracao_chamada = ((hu1 + b) / 2 - a) / (b - a) if alto else ((a + hu0) / 2 - a) / (b - a)
+            saida.append(am.PosicaoLaje(0, PAPEL_REFORCO, face, d, phi, ESPACAMENTO_REFORCO, [0, c, 0], [fx]))
+        avisos.append(f"furo {_br(furo[2] - furo[0])} × {_br(furo[3] - furo[1])} m: reforço em {d} "
+                      f"({'embaixo' if face == dm.INFERIOR else 'em cima'}) de {n} ø {phi:g} C={c} de cada lado, "
+                      f"para os {_br(as_int)} cm² interrompidos (13.2.5.2, 20.2; D-508)")
+    return saida, avisos
+
+
+def faces_como_borda(lp, furo, cobrimento: float, fck: float, fyk: float = 500.0,
+                     retorno_h: float = 2.0) -> tuple[list, list]:
+    """L.7c4b (D-1141): furo fora da dispensa da 13.2.5.2: cada face do furo é armada como borda livre (NBR 6118 20.2 e
+    figura 20.1; Fusco, «Técnica de armar», figura 8.4-h, «armadura das faces das bordas livres e das aberturas»):
+    - U (grampo) perpendicular à face, como o da borda livre da maciça (L.10n7b, D-507): bitola e espaçamento do
+      positivo perpendicular à face, perna h − 2c, aba máx(`retorno_h`·h; ℓb) para dentro da laje, distribuído no
+      comprimento da face;
+    - 2 barras ao longo da face, nos cantos do U (em cima e embaixo, «2ø» do Fusco), com a bitola do U, passando
+      2h + ℓb além de cada canto do furo (Fusco, figura 8.4-h), limitadas à face externa da viga menos o cobrimento.
+    Devolve (posições, avisos)."""
+    from estructo.concreto import ancoragem as anc
+    from estructo.desenho import distribuicao as ds
+    pa = lp.painel
+    h, c = pa.h, cobrimento
+    perna = am._cm(h - 2 * c)
+    aco = "CA-60" if fyk >= 600 else "CA-50"
+    saida, avisos = [], []
+    for d in ("x", "y"):                                  # d: direção do U (perpendicular às faces em d)
+        outra = "y" if d == "x" else "x"
+        cam = next((k for k in lp.dimensionamento.camadas if k.face == dm.INFERIOR and k.direcao == d), None)
+        if cam is None:
+            continue
+        phi, s = cam.bitola, min(cam.espacamento, 2 * h, 0.20)          # 20.1
+        lb = anc.lb(fck, phi, aco) / 1000.0
+        aba = am._cm(max(max(retorno_h, 2.0) * h, lb))
+        hu0, hu1 = (furo[0], furo[2]) if d == "x" else (furo[1], furo[3])
+        ht0, ht1 = (furo[1], furo[3]) if d == "x" else (furo[0], furo[2])
+        # ao longo da face: as barras de s/2 a s/2 das pontas; a 2h + ℓb além dos cantos, as 2 barras da face
+        t0, t1 = ht0 + s / 2, ht1 - s / 2
+        n = ds.quantidade(max(t1 - t0, 0.0), s) if t1 > t0 + 1e-9 else 1
+        if n == 1:
+            t0 = t1 = 0.5 * (ht0 + ht1)
+        lo_, hi_ = pa.lados_da_direcao(outra)
+        eo0, eo1 = pa.eixos(outra)
+        apo0, apo1 = pa.apoios[lo_], pa.apoios[hi_]
+        lim0, lim1 = eo0 - apo0.b / 2 + apo0.cobrimento, eo1 + apo1.b / 2 - apo1.cobrimento
+        ext = 2 * h + lb
+        ca, cb = max(ht0 - ext, lim0), min(ht1 + ext, lim1)
+        if ca > ht0 - ext + 1e-9 or cb < ht1 + ext - 1e-9:
+            avisos.append(f"barras das faces do furo em {outra}: a viga limita o comprimento além do canto do furo "
+                          f"(< 2h + ℓb = {_br(ext)} m; D-1141)")
+
+        def pt(u, v, d=d):
+            return (u, v) if d == "x" else (v, u)
+        # face de coordenada menor (hu0): a laje fica do lado menor, o U termina na face como numa borda «1»
+        for lado, ponta, trechos, retornos in (
+                (f"{d}1", hu0 - c, [0, aba, perna], (0, aba)),
+                (f"{d}0", hu1 + c, [perna, aba, 0], (aba, 0))):
+            a, b = (ponta - aba / 100, ponta) if lado.endswith("1") else (ponta, ponta + aba / 100)
+            um = 0.5 * (a + b)
+            tm = 0.5 * (t0 + t1)
+            fx = am.Faixa([pt(a, tm), pt(b, tm)], pt(um, t0), pt(um, t1), n, lado, d, f"furo:{lado}", parcial=True)
+            fx.do_furo = True
+            fx.face_do_furo = True
+            saida.append(am.PosicaoLaje(0, am.PAPEL_U_BORDA_LIVRE, dm.SUPERIOR, d, phi, s, list(trechos), [fx],
+                                        retornos=retornos))
+            # as 2 barras da face, na linha da ponta do U (só na relação; detalhe típico «BORDA LIVRE»)
+            meio = pt(ponta, 0.5 * (ca + cb))
+            fb = am.Faixa([pt(ponta, ca), pt(ponta, cb)], meio, meio, 2, lado, outra, f"furo:{lado}:borda")
+            fb.do_furo = True
+            saida.append(am.PosicaoLaje(0, am.PAPEL_BORDA_LIVRE, dm.SUPERIOR, outra, phi, 0.0,
+                                        [0, am._cm(cb - ca), 0], [fb]))
+        avisos.append(f"furo {_br(furo[2] - furo[0])} × {_br(furo[3] - furo[1])} m: faces {d} = {_br(hu0)} e "
+                      f"{_br(hu1)} como borda livre, "
+                      f"{n} U ø {phi:g} c/{round(s * 100):d} (aba {aba} cm) e 2 ø {phi:g} C={am._cm(cb - ca)} em cada "
+                      "face (20.2, figura 20.1; Fusco 8.4-h; D-1141)")
+    return saida, avisos
+
+
+def _reforco(grupos) -> tuple[float, float, int]:
+    """(As,int cm², φ mm, n por lado) do reforço das barras cortadas `grupos` [(n, φ, a, b)] (item 2)."""
+    as_int = sum(n * dm.area_barra(phi) for n, phi, _a, _b in grupos)
+    phi = max(phi for _n, phi, _a, _b in grupos)
+    return as_int, phi, max(2, math.ceil(as_int / 2.0 / dm.area_barra(phi) - 1e-9))
+
+
+def remarcar(posicoes: list) -> list:
+    """Marcas de novo, na ordem, com as posições iguais (papel, face, bitola, espaçamento e trechos) juntas."""
+    saida = []
+    for p in posicoes:
+        igual = next((q for q in saida if (q.papel, q.face, q.bitola, q.espacamento, q.trechos, q.retornos,
+                                           q.por_nervura)
+                      == (p.papel, p.face, p.bitola, p.espacamento, p.trechos, p.retornos, p.por_nervura)), None)
+        if igual is not None:
+            igual.faixas += p.faixas
+            continue
+        p.marca = len(saida) + 1
+        saida.append(p)
+    return saida
+
+
+def armar(lp, cobrimento: float, fck: float, fyk: float = 500.0, alem_da_face: float = ALEM_DA_FACE,
+          outras: list | None = None, faces_borda: bool = True, retorno_h: float = 2.0) -> ResultadoFuros:
+    """Os furos do painel da laje processada `lp`: barras interrompidas, tocos e reforço (no `lp.armacao`).
+    `outras`: outras lajes processadas cujas posições também atravessam o furo (o negativo de continuidade que fica
+    na vizinha); recebem os tocos, e o reforço fica nesta."""
+    res = ResultadoFuros()
+    pa = lp.painel
+    mexidas = {id(lp): lp}
+    for furo in pa.furos:
+        motivos = dispensa(pa, furo, pa.furos)
+        if motivos:
+            res.avisos.append(f"furo {_br(furo[2] - furo[0])} × {_br(furo[3] - furo[1])} m fora da dispensa da "
+                              f"13.2.5.2 ({'; '.join(motivos)}): os esforços vêm da grelha com o furo; faces como "
+                              "borda livre (U, 20.2; D-508, D-1141)")
+        alvos = [lp, *(outras or ())]
+        cortadas_tudo: dict = {}
+        for alvo in alvos:
+            novas, cortadas, avisos = interromper(alvo.armacao.posicoes, alvo.painel, furo, cobrimento)
+            alvo.armacao.posicoes = novas
+            res.avisos += avisos
+            if cortadas:
+                mexidas[id(alvo)] = alvo
+            for k, v in cortadas.items():
+                cortadas_tudo.setdefault(k, []).extend(v)
+        for k, v in cortadas_tudo.items():
+            res.interrompidas.setdefault(k, []).extend((n, phi) for n, phi, _a, _b in v)
+        reforcos, avisos = reforcar(cortadas_tudo, pa, furo, cobrimento, fck, fyk, alem_da_face)
+        res.reforcos += reforcos
+        res.avisos += avisos
+        lp.armacao.posicoes += reforcos
+        if motivos and faces_borda:                   # L.7c4b (D-1141)
+            faces, avisos = faces_como_borda(lp, furo, cobrimento, fck, fyk, retorno_h)
+            res.faces += faces
+            res.avisos += avisos
+            lp.armacao.posicoes += faces
+    for alvo in mexidas.values():
+        alvo.armacao.posicoes = remarcar(alvo.armacao.posicoes)
+    return res

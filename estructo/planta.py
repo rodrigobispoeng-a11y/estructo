@@ -1362,6 +1362,8 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
         # P.14b2: o bloco de enchimento (EPS da treliçada) é "enchimento" na situação, para a parte própria do esquema
         # e a layer própria no DXF (BLOCOEPS no TQS); a cubeta recuperável fica sem situação
         situacao = "enchimento" if tipo_do_enchimento(laje) == "Enchimento" else ""
+        if situacao and laje.tipo == "Treliçada":     # 05/12/2026: o EPS da treliçada tem parte própria no esquema
+            situacao = "enchimento_trelicada"
         for c in en.cubetas_da_laje(laje):
             interno = c.interno
             arestas = tuple((interno[k], interno[(k + 1) % len(interno)]) for k in range(len(interno)))

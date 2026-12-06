@@ -129,11 +129,12 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
     pontos, geometria = estacoes_da_viga(snap, exemplo.eixos, barras, viga_id, divisoes, eixo)
 
     diagramas = []
+    memo: dict = {}                    # IU.F17: o esforço de cada caso na estação, uma vez para todas as combinações
     for c in combinacoes:
         xs, ms, vs, ts = [], [], [], []
         for s, b, e in pontos:
             eixos, t, sinal = geometria[b.id]
-            n_, vy, vz, tx, my, mz = cm.esforcos_combinados(snap, resultados, c, e)
+            n_, vy, vz, tx, my, mz = cm.esforcos_combinados(snap, resultados, c, e, memo)
             # S.4a: ação da parte de x em diante (no sentido da barra) sobre a de trás; na barra invertida é a ação da
             # parte de trás (no sentido de s) sobre a da frente, oposta (ação e reação)
             sg = tuple(sinal * c_ for c_ in _global((n_, vy, vz), eixos))

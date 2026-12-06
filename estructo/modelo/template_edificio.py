@@ -47,6 +47,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.caixas_corte = []            # nem as caixas de corte salvas
     copia.grupos_3d = []               # nem os grupos do organizador (citam pavimentos e elementos da obra)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
+    copia.grupos_titulos, copia.cotagens = [], []   # nem os títulos replicados (G.18) nem a cotagem (G.17c)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
     copia.empuxo = Empuxo()            # P.6c7: o solo é do local da obra, como o V0: o template volta ao padrão
     copia.processamento = RegistroProcessamento()     # o template nunca foi processado (D.2P)
@@ -65,6 +66,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
         pav.impactos_pilar = []                          # D-465
         pav.cargas_reservatorio = []                     # D-470
         pav.alinhamentos_alvenaria = []                  # D-724
+        pav.rpus, pav.rtes = [], []                      # LP.1a
     return TemplateEdificio(copia, criterios)
 
 
@@ -109,7 +111,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
-    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": [], "paredes": [], "piscinas": [], "sondagens": [], "cargas_pontuais": [], "cargas_cobertura": [], "impactos_pilar": [], "cargas_reservatorio": [], "alinhamentos_alvenaria": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
+    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": [], "paredes": [], "piscinas": [], "sondagens": [], "cargas_pontuais": [], "cargas_cobertura": [], "impactos_pilar": [], "cargas_reservatorio": [], "alinhamentos_alvenaria": [], "rpus": [], "rtes": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(converter_altura_antiga(bruto.get("pavimentos", [])))]
     bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]
     bruto["juntas"] = [_construir(Junta, j, f"juntas[{k}]") for k, j in enumerate(bruto.get("juntas", []))]

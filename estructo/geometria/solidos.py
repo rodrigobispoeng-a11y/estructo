@@ -245,11 +245,16 @@ def eixo_no_centroide(pontos, largura: float, alinhamento: str = "Eixo",
                       excentricidade: float = 0.0) -> tuple[Ponto, ...]:
     """Polilinha do centroide da viga: a linha lançada deslocada de `deslocamento_do_centroide` na normal à esquerda de
     cada trecho; nos vértices internos, a interseção das duas retas deslocadas (a mesma esquadria das faces)."""
+    return deslocar_polilinha(pontos, deslocamento_do_centroide(largura, alinhamento, excentricidade))
+
+
+def deslocar_polilinha(pontos, s: float) -> tuple[Ponto, ...]:
+    """A polilinha deslocada de `s` na normal à esquerda de cada trecho (negativo: à direita); nos vértices internos, a
+    interseção das duas retas deslocadas. Com −s, desfaz o `eixo_no_centroide` (PB.4: eixo do TQS → linha lançada)."""
     pts = [tuple(map(float, p)) for p in pontos]
     pts = [p for k, p in enumerate(pts) if k == 0 or math.dist(p, pts[k - 1]) > pg.TOL]
     if len(pts) < 2:
         return tuple(pts)
-    s = deslocamento_do_centroide(largura, alinhamento, excentricidade)
     if abs(s) < pg.TOL:
         return tuple(pts)
     dirs = []

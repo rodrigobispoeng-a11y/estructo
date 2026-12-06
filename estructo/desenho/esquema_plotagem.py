@@ -58,7 +58,8 @@ PARTES: dict[str, dict[str, str]] = {
     "Bordo": {"linha": "linha"},
     "Escada": {"contorno": "linha", "degraus": "linha"},       # K.9b3: lance de escada (degraus e seta de subida)
     "Cubeta": {"contorno": "linha", "interno": "linha",        # P.14: cubetas (pegada e a outra face)
-               "enchimento": "linha"},                         # P.14b2: bloco de enchimento (EPS) da treliçada
+               "enchimento": "linha",                          # P.14b2: bloco de enchimento (EPS)
+               "enchimento_trelicada": "linha"},               # 05/12/2026: o EPS da laje treliçada (parte própria)
     "Muro": {"contorno": "linha", "preenchimento": "hachura", "base": "linha", "titulo": "texto",
              "dimensao": "texto"},                     # P.6c2: muro de arrimo (fuste em planta e a base tracejada)
     "Parede": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto",
@@ -96,7 +97,8 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
                 "interno": "Face menor", "estacas": "Estacas", "secao": "Seção rebatida",
-                "direcao": "Direção das vigotas", "oculta": "Faces ocultas", "enchimento": "Bloco de enchimento (EPS)"}
+                "direcao": "Direção das vigotas", "oculta": "Faces ocultas", "enchimento": "Bloco de enchimento (EPS)",
+                "enchimento_trelicada": "Bloco de EPS da treliçada"}
 
 
 class EsquemaInvalido(ValueError):

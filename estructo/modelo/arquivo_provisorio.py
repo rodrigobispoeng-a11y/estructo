@@ -25,6 +25,7 @@ from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
+from estructo.modelo.elementos import CotagemPlanta, construir_grupo_titulos
 from estructo.modelo.elementos import AlinhamentoAlvenaria, ImpactoPilar
 from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
 from estructo.modelo.casos_carga import CasoCarga
@@ -35,6 +36,7 @@ from estructo.modelo.muros import construir_muro
 from estructo.modelo.cortinas import construir_cortina
 from estructo.modelo.piscinas import construir_parede, construir_piscina
 from estructo.modelo.sondagens import construir_sondagem
+from estructo.modelo.protensao_lajes import construir_rpu, construir_rte
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
@@ -116,7 +118,11 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                                   for j, n in enumerate(pavimento.get("niveis_auxiliares", []))],
             "alinhamentos_alvenaria": [_construir(AlinhamentoAlvenaria, _pontos_em_tuplas(x),        # D-724
                                                   f"{caminho}.alinhamentos_alvenaria[{j}]")
-                                       for j, x in enumerate(pavimento.get("alinhamentos_alvenaria", []))]}
+                                       for j, x in enumerate(pavimento.get("alinhamentos_alvenaria", []))],
+            "rpus": [construir_rpu(x, construtor(f"rpus[{j}]"))                     # LP.1a
+                     for j, x in enumerate(pavimento.get("rpus", []))],
+            "rtes": [construir_rte(x, construtor(f"rtes[{j}]"))
+                     for j, x in enumerate(pavimento.get("rtes", []))]}
 
 
 def _pontos_em_tuplas(dados: Any) -> Any:
@@ -235,6 +241,13 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                            for k, c in enumerate(e.get("cortes", []))],
                 "eixos": [construir_eixo(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].eixos[{k}]"))
                           for k, x in enumerate(e.get("eixos", []))],
+                # G.18: arquivo anterior sem o campo abre sem títulos replicados
+                "grupos_titulos": [construir_grupo_titulos(x, lambda c, d, cam, i=i, k=k: _construir(
+                                       c, d, f"edificios[{i}].grupos_titulos[{k}]"))
+                                   for k, x in enumerate(e.get("grupos_titulos", []))],
+                # G.17c: arquivo anterior sem o campo abre sem registro de cotagem
+                "cotagens": [_construir(CotagemPlanta, x, f"edificios[{i}].cotagens[{k}]")
+                             for k, x in enumerate(e.get("cotagens", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),

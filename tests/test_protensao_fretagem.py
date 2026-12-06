@@ -77,19 +77,21 @@ def test_grampo_u_atras_da_placa_a_mao():
 
 
 def test_transversais_nos_cantos_e_a_15cm():
-    """Três transversais Ø10 por ponta: no canto de cima e no de baixo, encostadas por dentro da dobra (pino 5φ = 5 cm:
+    """Quatro transversais Ø10 por ponta (Eng. Rodrigo, 06/12/2026: «pelo menos 4 ferros N8 para cada U»; antes três):
+    no canto de cima e no de baixo, encostadas por dentro da dobra (pino 5φ = 5 cm:
     centro a 2,5 − 0,5 = 2,0 cm do centro da dobra na bissetriz → 3,0 − 2/√2 = 1,586 cm do canto dos eixos), e a 15 cm
-    da curva em cima, encostada sob a perna (1,0 cm). Vão entre os ramos do estribo: 35 − 2·(3 + 0,5) = 28 cm."""
+    da curva em cima e embaixo, encostadas na perna (1,0 cm). Vão entre os ramos do estribo: 35 − 2·(3 + 0,5) = 28 cm."""
     import math
     g = fr.geometria(_modelo(), 2.5, 5.0, phi_inf=16.0, phi_sup=10.0)
     ts = [t for t in g["transversais"] if t["ponta"] == "ini"]
-    assert len(ts) == 3
+    assert len(ts) == 4
     cx = 3.0 - 2.0 / math.sqrt(2)
     (x1, y1, z0), (_, _, z1) = ts[0]["pontos"]
     assert (x1, y1) == pytest.approx((10.62 + cx, 55.5 - cx))
     assert z1 - z0 == pytest.approx(28.0)
     assert ts[1]["pontos"][0][:2] == pytest.approx((10.62 + 15.0, 55.5 - 1.0))
     assert ts[2]["pontos"][0][:2] == pytest.approx((10.62 + cx, 5.1 + cx))
+    assert ts[3]["pontos"][0][:2] == pytest.approx((10.62 + 15.0, 5.1 + 1.0))
 
 
 def test_fretagem_no_documento_e_na_tabela():
@@ -107,7 +109,7 @@ def test_fretagem_no_documento_e_na_tabela():
     pos = {p.marca: p for p in rf.posicoes(doc)}
     g = info["modelo_3d"]["fretagem"]
     assert pos[mu].bitola_mm == 10.0 and pos[mu].quantidade == len(g["grampos"])
-    assert pos[mt].bitola_mm == 10.0 and pos[mt].quantidade == len(g["transversais"]) == 6
+    assert pos[mt].bitola_mm == 10.0 and pos[mt].quantidade == len(g["transversais"]) == 8
     c = co.do_documento(doc)
     fret = [b for b in c.barras if b.id.startswith("fretagem")]
     cord = [b for b in c.barras if b.papel == "cordoalha"]

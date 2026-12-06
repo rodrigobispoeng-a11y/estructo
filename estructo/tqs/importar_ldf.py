@@ -147,6 +147,12 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         if any("FICTICIO" in p.extras.split() for _, _, p in ocorr):
             pil.ficticio, pil.detalhar = True, False
             avisos.append(f"{nome}: pilar fictício do TQS; importado com «Detalhar» desligado (D-1174)")
+        # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): o pilar «Simula cortina» (`ColumnDetailing.isCurtain`)
+        # e em contato com o solo, com as mesmas palavras da viga («CORTINA», «EMCONTSOL», rodada EST-PB7)
+        extras = {t for _, _, p in ocorr for t in p.extras.split()}
+        pil.simula_cortina = "CORTINA" in extras
+        if "EMCONTSOL" in extras:
+            pil.ambiente = "Solo"
         if inclinado:
             bx, by = _centro(pt0.planta.contorno_pilar(p0))
             tx, ty = _centro(ptu.planta.contorno_pilar(pu))

@@ -132,7 +132,9 @@ NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na sér
 
 
 def tem_empuxo(dados: dict) -> bool:
-    return any(e for p in dados.get("plantas", ()) for m in p.get("muros", ()) for e in m.get("empuxo", ()))
+    """Há carga no caso EMPU: empuxo de muro (PB.7) ou reação de laje de cortina (PB.7b)."""
+    return any(any(e for m in p.get("muros", ()) for e in m.get("empuxo", ())) or p.get("reacoes_cortina")
+               for p in dados.get("plantas", ()))
 
 
 def _no_sentido_do_tqs(pontos, aterro_a_esquerda: bool) -> list:
@@ -187,6 +189,14 @@ def _contencoes(dados: dict, p: dict, avisos: list[str]) -> list[tuple]:
             if not perto:
                 avisos.append(f"{p['nome']}, muro {c['nome']}: nenhum pilar a até 1 m da linha; o TQS liga a carga de "
                               "empuxo aos pilares próximos (PARFOR.DAT) e ela fica sem destino no pórtico dele")
+    # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): as reações das lajes que travam a cortina como cargas
+    # concentradas só com FX e FY (TPLOAD_FORCFX/FY, sinal do Estructo, D-1113) no caso EMPU, nos centros dos pilares
+    k = casos_de_grelha(dados).get(EMPUXO)
+    for r in p.get("reacoes_cortina", ()):
+        for c in r["cargas"]:
+            adic = tuple((comp, k, round(c[comp.lower()], 6), 0.0) for comp in ("FX", "FY") if c[comp.lower()])
+            if adic:
+                ops.append(("carga_concentrada", p["nome"], tuple(c["ponto"]), 0.0, 0.0, adic))
     return ops
 
 
@@ -440,6 +450,9 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         if pil.get("ficticio") or pil.get("detalhar") is False:
             # PB.6 (D-1174): `ColumnDetailing.isFictitious` e `isDetailable` no pilar criado
             ops.append(("pilar_detalhe", pil["nome"], bool(pil.get("ficticio")), pil.get("detalhar", True) is not False))
+        if pil.get("cortina") or pil.get("solo"):
+            # PB.7b (D-1176): `ColumnDetailing.isCurtain` («Simula cortina») e a exposição 1 (em contato com o solo)
+            ops.append(("pilar_cortina", pil["nome"], bool(pil.get("cortina")), bool(pil.get("solo"))))
         repetidas = [p["nome"] for p in dados["plantas"] if p.get("repeticoes", 1) > 1]
         if pil.get("inclinado") and any(n in repetidas for t in trechos for n in t["plantas"]):
             avisos.append(f"{pil['nome']}: pilar inclinado em planta repetida ({', '.join(repetidas)}): o TQS guarda "
@@ -671,6 +684,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"PISOS AUXILIARES de {op[2]}: " + ", ".join(f"PAX {n} a {d:g} m abaixo" for n, d in op[3]))
         elif tipo == "pax":
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
+        elif tipo == "pilar_cortina":
+            linhas.append(f"  pilar {op[1]}:" + (" simula cortina," if op[2] else "")
+                          + (" em contato com o solo" if op[3] else ""))
         elif tipo == "pilar_detalhe":
             linhas.append(f"  pilar {op[1]}: fictício {'sim' if op[2] else 'não'}, detalhável {'sim' if op[3] else 'não'}")
         elif tipo == "viga_detalhe":
@@ -1227,6 +1243,26 @@ class Montador:
         self.log(f"{topo}: empuxo do muro {nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² no caso "
                  f"{self.caso_empuxo}")
 
+    def _pilar_cortina(self, col, op: tuple) -> None:
+        """PB.7b (D-1176): «Simula cortina» e exposição do pilar (`ColumnDetailing.isCurtain` e `columnExposure`, lidos
+        no pacote tqs-3.0.23 na PB.7; 1 = em contato com o solo, como a `BeamDetailing.exposure` da viga, EST-PB7).
+        Onde a exposição mora (no detalhamento ou no pilar) a rodada EST-PB7B mostra: tenta os dois."""
+        _, nome, cortina, solo = op
+        try:
+            det = col.columnDetailing
+            if cortina:
+                det.isCurtain = 1
+            if solo:
+                alvo = next((o for o in (det, col) if hasattr(o, "columnExposure")), None)
+                if alvo is None:
+                    self.log(f"pilar {nome}: AVISO sem «columnExposure» no pacote; contato com o solo à mão")
+                else:
+                    alvo.columnExposure = 1
+            self.log(f"pilar {nome}: simula cortina {getattr(det, 'isCurtain', '?')}, exposição "
+                     f"{getattr(det, 'columnExposure', getattr(col, 'columnExposure', '?'))}")
+        except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+            self.log(f"pilar {nome}: AVISO sem «simula cortina» ({erro}); ajuste à mão")
+
     COMPONENTES = {"FX": "TPLOAD_FORCFX", "FY": "TPLOAD_FORCFY", "FZ": "TPLOAD_FORCFZ", "MX": "TPLOAD_FORCMX",
                    "MY": "TPLOAD_FORCMY"}
 
@@ -1388,6 +1424,8 @@ class Montador:
                     self.log(f"pilar {nome}: fictício {det.isFictitious}, detalhável {det.isDetailable}")
                 except Exception as erro:                    # noqa: BLE001
                     self.log(f"pilar {nome}: AVISO sem os dados de detalhamento ({erro}); ajuste à mão")
+            elif tipo == "pilar_cortina":
+                self._pilar_cortina(pilares[op[1]][0], op)
             elif tipo == "carga_area":
                 _, pl, pontos, g, q, adic, nome = op
                 f = piso(pl)

@@ -870,6 +870,9 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
             "trabalho": pilar.trabalho, "lances": lances,
             # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
             **({"ficticio": True} if getattr(pilar, "ficticio", False) else {}),
+            # PB.7b (D-1176): «Simula cortina» e em contato com o solo (`ColumnDetailing.isCurtain`, exposição)
+            **({"cortina": True} if getattr(pilar, "simula_cortina", False) else {}),
+            **({"solo": True} if getattr(pilar, "ambiente", "") == "Solo" else {}),
             **({"detalhar": False} if not pilar.detalhar else {}),
             **({"inclinado": {"topo_dx": _cm(pilar.topo_dx), "topo_dy": _cm(pilar.topo_dy),
                               "base": _xy(base) if base else None}} if inclinado else {})}
@@ -925,6 +928,9 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
     pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
+        from estructo.tqs import ida_muros
+        ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
     for p in pilares:

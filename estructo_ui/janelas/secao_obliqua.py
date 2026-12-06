@@ -36,6 +36,7 @@ from estructo import unidades as u
 from estructo.pilares import secao_avulsa as sa
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
+    botao_calcular, marcar_desatualizado,
     ATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel, aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
@@ -137,7 +138,7 @@ class JanelaSecaoObliqua(QDialog):
         def campo(nome, grandeza, valor, **kw):
             c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
             c.setObjectName(nome)
-            c.valorAlterado.connect(lambda _v: self.recalcular())
+            c.valorAlterado.connect(lambda *_: self._entrada_mudou())
             return c
 
         d0 = sa.DadosSecaoAvulsa()
@@ -157,7 +158,7 @@ class JanelaSecaoObliqua(QDialog):
         self.espacamento.setSingleStep(25)
         self.espacamento.setSpecialValueText("mín(2·bmín; 400)")
         self.espacamento.setSuffix(" mm")
-        self.espacamento.valueChanged.connect(lambda _v: self.recalcular())
+        self.espacamento.valueChanged.connect(lambda *_: self._entrada_mudou())
         self.cobrimento = campo("cobrimento", "dimensao_secao", d0.cobrimento, minimo=0.015, maximo=0.10)
         self.bitola = _combo("bitola", BITOLAS_L, d0.bitola_mm)
         self.estribo = _combo("estribo", BITOLAS_T, d0.estribo_mm)
@@ -167,7 +168,7 @@ class JanelaSecaoObliqua(QDialog):
             w.setObjectName(nome)
             w.setRange(mi, ma)
             w.setValue(v)
-            w.valueChanged.connect(lambda _v: self.recalcular())
+            w.valueChanged.connect(lambda *_: self._entrada_mudou())
         self.usar_tabela = QCheckBox("Barras pela tabela de coordenadas")
         self.usar_tabela.setObjectName("usarTabela")
         self.tabela = QTableWidget(0, 3)
@@ -186,9 +187,9 @@ class JanelaSecaoObliqua(QDialog):
         self.msdx = campo("msdx", "momento", 50.0)
         self.msdy = campo("msdy", "momento", 0.0)
         for c in (self.fck, self.forma, self.bitola, self.estribo):
-            c.currentIndexChanged.connect(lambda _i: self.recalcular())
-        self.usar_tabela.toggled.connect(lambda _b: self.recalcular())
-        self.tabela.itemChanged.connect(lambda _i: self.recalcular())
+            c.currentIndexChanged.connect(lambda *_: self._entrada_mudou())
+        self.usar_tabela.toggled.connect(lambda *_: self._entrada_mudou())
+        self.tabela.itemChanged.connect(lambda *_: self._entrada_mudou())
 
         # P.12d4: padrão visual das ferramentas isoladas (cabeçalho, seções recolhíveis, abas grandes, estado)
         form = QWidget()
@@ -271,11 +272,12 @@ class JanelaSecaoObliqua(QDialog):
         divisor.setSizes([460, 1040])
         divisor.setHandleWidth(10)
         cabecalho = CabecalhoFerramenta("Seção à flexão composta oblíqua")
+        self.calcular_bt = botao_calcular(self.recalcular)
+        cabecalho.adicionar_acao(self.calcular_bt)
         unidades = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
         rodape.adicionar(self.faixa_estado, 1)
-        rodape.adicionar(QLabel("⟳  Atualização automática ao concluir a edição"))
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -514,12 +516,12 @@ class JanelaSecaoObliqua(QDialog):
             self.tabela.setItem(k, j, QTableWidgetItem(v))
         self.tabela.blockSignals(False)
         if recalcular:
-            self.recalcular()
+            self._entrada_mudou()
 
     def _tirar_linha(self) -> None:
         if self.tabela.rowCount():
             self.tabela.removeRow(self.tabela.rowCount() - 1)
-            self.recalcular()
+            self._entrada_mudou()
 
     def copiar_para_tabela(self) -> None:
         """As barras geradas por número viram linhas da tabela (para editar uma a uma)."""
@@ -536,9 +538,9 @@ class JanelaSecaoObliqua(QDialog):
         for b in s.barras:
             self._linha_tabela(b.x, b.y, b.bitola_mm, recalcular=False)
         if self.usar_tabela.isChecked():
-            self.recalcular()
+            self._entrada_mudou()
         else:
-            self.usar_tabela.setChecked(True)            # o toggled recalcula
+            self.usar_tabela.setChecked(True)            # o toggled marca desatualizado
 
     def _ler_tabela(self):
         linhas = []
@@ -585,6 +587,14 @@ class JanelaSecaoObliqua(QDialog):
                        (self.mais, tab), (self.menos, tab)):
             self.form_secao.setRowVisible(w, ver)
 
+    def _entrada_mudou(self) -> None:
+        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; só a visibilidade dos campos acompanha a escolha e o
+        resultado fica como desatualizado até o Calcular."""
+        if not hasattr(self, "saida"):
+            return
+        self._visibilidade()
+        marcar_desatualizado(self.faixa_estado)
+
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):
             return
@@ -600,8 +610,8 @@ class JanelaSecaoObliqua(QDialog):
             self.faixa_estado.definir(FALHA, f"Sem resultado: {(self.erro or '').rstrip('.')}. Nenhum valor anterior "
                                              "é mostrado.")
         else:
-            self.faixa_estado.definir(ATUALIZADO, "Resultado das entradas atuais; a superfície 3D é refeita um "
-                                                  "instante depois da última mudança.")
+            self.faixa_estado.definir(ATUALIZADO, "Resultado das entradas atuais; a superfície 3D vem logo "
+                                                  "em seguida.")
         self._timer.start(ATRASO_MS)
 
     def atualizar_interacao(self) -> None:

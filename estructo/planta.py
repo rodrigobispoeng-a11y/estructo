@@ -376,7 +376,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
 
 
 def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
-    """(contorno, fundo, nervurada) de cada laje da planta, fundo em m a partir do nível da planta (como as alturas das vigas)."""
+    """(contorno, fundo, com nervuras) de cada laje da planta, fundo em m a partir do nível da planta (como as alturas das vigas)."""
     from estructo.modelo import pavimento_tipo as pt
     saida = []
     for laje in pavimento.lajes:
@@ -384,7 +384,7 @@ def _fundos_das_lajes(pavimento) -> list[tuple[tuple[Ponto, ...], float]]:
         if getattr(lj, "sem_contorno", False) or len(lj.contorno) < 3:
             continue
         saida.append((tuple(tuple(q) for q in lj.contorno), -_rebaixo_total(pavimento, lj) - float(lj.espessura),
-                      getattr(lj, "tipo", "") == "Nervurada"))
+                      getattr(lj, "tipo", "Maciça") != "Maciça"))   # nervurada ou treliçada (NERV … ENCH do LDF)
     return saida
 
 
@@ -422,8 +422,8 @@ def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, fo
                 rente = False
                 break
             fl, nervurada = laje[1], (len(laje) > 2 and bool(laje[2]))
-            # T.10f (Ronaldo 03-COBERTURA, VP201 invertida de fundo −0,16 ao lado da nervurada L309 de 20 cm): a
-            # nervurada que desce além do fundo da viga também esconde a face (o TQS a tracejou no nível 201). A maciça
+            # T.10f (Ronaldo 03-COBERTURA, VP201 invertida de fundo −0,16 ao lado da L309 de 20 cm, «NERV … ENCH» no
+            # LDF, treliçada no Estructo): a laje com nervuras que desce além do fundo da viga também esconde a face (o TQS a tracejou no nível 201). A maciça
             # mais funda, não: o degrau entre o fundo dela e o da viga aparece (Yara 02-COBERTURA, V118 14/30 junto à
             # L107 rebaixada 25 cm, linha contínua no nível 101 do TQS)
             if abs(fl - f_viga(m)) > tol and not (nervurada and fl < f_viga(m)):

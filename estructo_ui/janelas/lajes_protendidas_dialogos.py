@@ -1,0 +1,245 @@
+"""Janelas da LP.3c2 do editor de lajes protendidas: «Detalhar todas», relatório geral e «Catálogo de perfis».
+
+Arranjo das janelas do EAGLPRO do TQS (capturas 16–18 e 27 do levantamento de 05/12/2026, só o arranjo; cores e fontes
+do Estructo): «Detalhar/Calcular RPUs» com as três opções, o quadro que explica a opção escolhida e a caixa «Gravar
+relatório geral»; «Catálogo de perfis» com o desenho do perfil escolhido em cima, a tabela (Perfil, Título, Número de
+pontos, Comprimento) e, embaixo, «Remover perfil», «Copiar seção», «Espelhar perfil» e «Transladar perfil».
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (
+    QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QGroupBox,
+    QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget)
+
+from estructo.lajes import detalhar_rpus as dt
+from estructo.lajes import visualizar as lv
+
+PRETO, VERDE, BRANCO, AMARELO = QColor("#000000"), QColor(lv.COR_TEXTO), QColor("#E8E8E8"), QColor("#F2D95A")
+
+
+class DialogoDetalharTodas(QDialog):
+    """«Detalhar/Calcular RPUs»: opção (0, 1, 2 de `detalhar_rpus.OPCOES`; padrão «Apenas as alteradas») e «Gravar
+    relatório geral»."""
+
+    def __init__(self, parent=None, resumo: str = ""):
+        super().__init__(parent)
+        self.setObjectName("dialogoDetalharTodas")
+        self.setWindowTitle("Detalhar/Calcular RPUs")
+        lay = QVBoxLayout(self)
+        caixa = QGroupBox("Detalhar")
+        cl = QVBoxLayout(caixa)
+        self.grupo = QButtonGroup(self)
+        for i, texto in enumerate(dt.OPCOES):
+            b = QRadioButton(texto)
+            b.setObjectName(f"detalhar_opcao_{i}")
+            self.grupo.addButton(b, i)
+            cl.addWidget(b)
+        lay.addWidget(caixa)
+        self.explicacao = QLabel()
+        self.explicacao.setObjectName("detalhar_explicacao")
+        self.explicacao.setWordWrap(True)
+        self.explicacao.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.explicacao.setMinimumSize(360, 220)
+        self.explicacao.setFrameShape(QLabel.Shape.StyledPanel)
+        self.explicacao.setMargin(8)
+        lay.addWidget(self.explicacao, 1)
+        if resumo:
+            info = QLabel(resumo)
+            info.setObjectName("detalhar_resumo")
+            info.setWordWrap(True)
+            lay.addWidget(info)
+        self.relatorio = QCheckBox("Gravar relatório geral")
+        self.relatorio.setChecked(True)
+        lay.addWidget(self.relatorio)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.grupo.idToggled.connect(lambda i, ligado: ligado and self.explicacao.setText(dt.TEXTOS_OPCOES[i]))
+        self.grupo.button(dt.PADRAO).setChecked(True)
+
+    def opcao(self) -> int:
+        return self.grupo.checkedId()
+
+
+class DialogoRelatorio(QDialog):
+    """Relatório geral do «Detalhar todas» (o DETTOD.TXT do TQS): texto e «Salvar…»."""
+
+    def __init__(self, texto: str, parent=None, nome_arquivo: str = "DETTOD.TXT"):
+        super().__init__(parent)
+        self.setObjectName("dialogoRelatorioDetalhar")
+        self.setWindowTitle("Detalhar todas: relatório geral")
+        self.texto, self.nome_arquivo = texto, nome_arquivo
+        lay = QVBoxLayout(self)
+        self.caixa = QPlainTextEdit(texto)
+        self.caixa.setReadOnly(True)
+        self.caixa.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        f = QFont("Consolas")
+        f.setStyleHint(QFont.StyleHint.Monospace)
+        self.caixa.setFont(f)
+        lay.addWidget(self.caixa, 1)
+        linha = QHBoxLayout()
+        salvar = QPushButton("Salvar…")
+        salvar.setObjectName("relatorio_salvar")
+        salvar.clicked.connect(self._salvar_como)
+        linha.addWidget(salvar)
+        linha.addStretch(1)
+        fechar = QPushButton("Fechar")
+        fechar.clicked.connect(self.accept)
+        linha.addWidget(fechar)
+        lay.addLayout(linha)
+        self.resize(900, 560)
+
+    def salvar(self, caminho) -> Path:
+        p = Path(caminho)
+        p.write_text(self.texto, encoding="utf-8")
+        return p
+
+    def _salvar_como(self) -> None:
+        caminho, _ = QFileDialog.getSaveFileName(self, "Salvar relatório geral", self.nome_arquivo,
+                                                 "Texto (*.txt);;Todos (*.*)")
+        if caminho:
+            self.salvar(caminho)
+
+
+class VistaPerfilCatalogo(QWidget):
+    """Desenho do perfil escolhido no catálogo: excentricidade ao longo do comprimento (exagerada), linha do CG
+    tracejada, ordenadas nos pontos e o valor de e (cm) em cada um, fundo preto como o EAGLPRO."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("vistaPerfilCatalogo")
+        self.setMinimumHeight(200)
+        self.perfil = None
+
+    def mostrar(self, perfil) -> None:
+        self.perfil = perfil
+        self.update()
+
+    def paintEvent(self, _ev) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), PRETO)
+        perf = self.perfil
+        if perf is None or len(perf.pontos) < 2:
+            p.setPen(BRANCO)
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Catálogo vazio: «Catalogar» grava o perfil da RPU.")
+            return
+        q = QRectF(self.rect()).adjusted(16, 22, -16, -22)
+        L = max(float(perf.comprimento), 1e-6)
+        emax = max(max(abs(e) for _x, e, _t in perf.pontos), 1e-6)
+
+        def pt(x: float, e: float) -> QPointF:
+            return QPointF(q.left() + q.width() * x / L, q.center().y() - (q.height() / 2.0) * e / emax)
+
+        p.setPen(QPen(BRANCO, 1.0, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(q.left(), q.center().y()), QPointF(q.right(), q.center().y()))
+        f = p.font()
+        f.setPointSizeF(7.0)
+        p.setFont(f)
+        for x, e, _t in perf.pontos:
+            p.setPen(QPen(AMARELO, 0.8))
+            p.drawLine(pt(x, 0.0), pt(x, e))
+        # curva pelos pontos com as tangentes (a mesma interpolação de Hermite do cabo)
+        from estructo.protensao import vpro
+        cabo = vpro.Cabo("catálogo", elevacao=[vpro.Ponto(float(x), float(e), float(t)) for x, e, t in perf.pontos])
+        n = 200
+        poli = QPolygonF([pt(L * i / n, cabo.z(L * i / n)) for i in range(n + 1)])
+        p.setPen(QPen(VERDE, 2.0))
+        p.drawPolyline(poli)
+        for x, e, _t in perf.pontos:                     # e (cm) em cada ponto, do lado de fora da curva
+            a = pt(x, e)
+            dy = -6.0 if e >= 0 else 14.0
+            p.drawText(QPointF(a.x() - 12.0, a.y() + dy), f"{0.0 if abs(e) < 0.05 else e:.1f}".replace(".", ","))
+        p.setPen(BRANCO)
+        p.drawText(QRectF(q.left(), self.rect().top() + 2, q.width(), 18), Qt.AlignmentFlag.AlignLeft,
+                   f"{perf.nome}: {len(perf.pontos)} pontos, {L:.0f} cm (e em cm; vertical exagerada)".replace(".", ","))
+
+
+class DialogoCatalogo(QDialog):
+    """«Catálogo de perfis» do edifício: escolher o perfil a importar na RPU detalhada (com as opções) ou remover."""
+
+    def __init__(self, perfis: list, parent=None, remover=None):
+        super().__init__(parent)
+        self.setObjectName("dialogoCatalogoPerfis")
+        self.setWindowTitle("Catálogo de perfis")
+        self.perfis = list(perfis)
+        self._remover = remover
+        lay = QVBoxLayout(self)
+        self.vista = VistaPerfilCatalogo()
+        lay.addWidget(self.vista, 1)
+        self.tabela = QTableWidget(0, 4)
+        self.tabela.setObjectName("catalogo_tabela")
+        self.tabela.setHorizontalHeaderLabels(["Perfil", "Título", "Número de pontos", "Comprimento [cm]"])
+        self.tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabela.verticalHeader().setVisible(False)
+        cab = self.tabela.horizontalHeader()
+        for col in (0, 2, 3):
+            cab.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        cab.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabela.itemSelectionChanged.connect(lambda: self.vista.mostrar(self.escolhido()))
+        lay.addWidget(self.tabela, 1)
+        linha = QHBoxLayout()
+        self.botao_remover = QPushButton("Remover perfil")
+        self.botao_remover.setObjectName("catalogo_remover")
+        self.botao_remover.clicked.connect(self.remover)
+        linha.addWidget(self.botao_remover)
+        linha.addStretch(1)
+        self.copiar_secao = QCheckBox("Copiar seção")
+        self.copiar_secao.setToolTip("Leva também as alturas da laje por faixa da RPU de origem (na mesma proporção).")
+        self.espelhar = QCheckBox("Espelhar perfil")
+        linha.addWidget(self.copiar_secao)
+        linha.addWidget(self.espelhar)
+        linha.addWidget(QLabel("Transladar perfil:"))
+        self.transladar = QDoubleSpinBox()
+        self.transladar.setObjectName("catalogo_transladar")
+        self.transladar.setRange(-50.0, 50.0)
+        self.transladar.setDecimals(1)
+        self.transladar.setSuffix(" cm")
+        linha.addWidget(self.transladar)
+        linha.addWidget(QLabel("(+) para cima"))
+        linha.addStretch(1)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        linha.addWidget(bb)
+        lay.addLayout(linha)
+        self._preencher()
+        self.resize(980, 600)
+
+    def _preencher(self) -> None:
+        self.tabela.setRowCount(len(self.perfis))
+        for i, perf in enumerate(self.perfis):
+            for j, v in enumerate((str(i + 1), perf.nome, str(len(perf.pontos)), f"{perf.comprimento:.0f}")):
+                it = QTableWidgetItem(v)
+                it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.tabela.setItem(i, j, it)
+        if self.perfis:
+            self.tabela.selectRow(0)
+        self.botao_remover.setEnabled(bool(self.perfis))
+        self.vista.mostrar(self.escolhido())
+
+    def escolhido(self):
+        linhas = self.tabela.selectionModel().selectedRows() if self.tabela.selectionModel() else []
+        i = linhas[0].row() if linhas else -1
+        return self.perfis[i] if 0 <= i < len(self.perfis) else None
+
+    def remover(self) -> None:
+        perf = self.escolhido()
+        if perf is None:
+            return
+        if self._remover is not None and self._remover(perf) is False:
+            return
+        self.perfis.remove(perf)
+        self._preencher()
+
+    def opcoes(self) -> dict:
+        return {"copiar_secao": self.copiar_secao.isChecked(), "espelhar": self.espelhar.isChecked(),
+                "transladar": self.transladar.value()}

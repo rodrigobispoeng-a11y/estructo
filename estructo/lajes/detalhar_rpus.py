@@ -1,0 +1,311 @@
+"""Detalhar todas as RPUs e relatório geral (LP.3c2, frente «Lajes protendidas», 06/12/2026). Sem Qt.
+
+O «Detalhar todas» do grupo Detalhamento do editor de lajes protendidas do TQS (EAGLPRO, capturas 16–18 do
+levantamento de 05/12/2026, parafraseadas) tem três opções:
+
+1. **Todas, para todas as opções**: detalha e calcula todas as RPUs, mesmo as já detalhadas; (re)inicializa o projeto
+   (traçado do perfil, esforços, pré-dimensionamento e verificações) com os critérios ATUAIS. Aqui: apaga o perfil
+   editado, o número de cabos dado e as edições dos diagramas de cada RPU.
+2. **Apenas as alteradas, algumas opções** (padrão): inicializa as RPUs ainda não detalhadas e recalcula as alteradas
+   desde o último detalhamento (forças, tensões, fissuração e passiva), preservando o traçado do perfil e o número de
+   cabos; as RPUs já detalhadas MANTÊM os critérios do seu projeto (os da Central não são aplicados a elas).
+3. **Todas, algumas opções + critérios**: calcula todas preservando perfil e número de cabos e adota os critérios
+   ATUAIS; obrigatória depois de mudar os critérios, e o hiperestático precisa ser recalculado.
+
+«Gravar relatório geral» grava o DETTOD.TXT: para cada RPU, os trechos (x) em que os limites de tensão da combinação
+são excedidos. Aqui o relatório sai em texto (`relatorio`), mostrado e gravado pela tela.
+
+Estado do detalhamento na RPU (`RegiaoProtensaoUniforme.detalhe`): {"assinatura", "criterios", "n", "perfil",
+"data"}. A assinatura resume os dados da RPU que mudam o cálculo (geometria, cabos, perfil editado, alturas, edições
+dos diagramas): RPU «alterada» = assinatura diferente da gravada.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field
+
+from estructo.lajes import perfil_cabo as pc
+
+OPCOES = ("TODAS, para todas as opções", "Apenas as alteradas, algumas opções", "TODAS, algumas opções + critérios")
+TEXTOS_OPCOES = (
+    "Detalha e calcula todas as RPUs, mesmo as já detalhadas: (re)inicializa o projeto.\n\nRealiza:\n"
+    "- traçado do perfil;\n- forças ao longo dos cabos;\n- pré-dimensionamento (número de cabos);\n"
+    "- tensões, fissuração e armadura passiva.\n\nAdota os critérios de projeto ATUAIS. Útil para o "
+    "pré-dimensionamento e para os valores iniciais de cabos e perfis (apaga perfis editados, número de cabos dado e "
+    "edições dos diagramas).",
+    "Inicializa as RPUs não detalhadas e recalcula as que foram alteradas.\n\nRealiza:\n"
+    "- forças ao longo dos cabos;\n- tensões, fissuração e armadura passiva.\n\nPreserva:\n- traçado do perfil;\n"
+    "- pré-dimensionamento (número de cabos).\n\nMantém os critérios de projeto das RPUs já detalhadas (os critérios "
+    "NÃO são atualizados).",
+    "Calcula todas as RPUs.\n\nRealiza:\n- forças ao longo dos cabos;\n- tensões, fissuração e armadura passiva.\n\n"
+    "Preserva:\n- traçado do perfil;\n- pré-dimensionamento (número de cabos).\n\nAdota os critérios de projeto "
+    "ATUAIS: havendo alteração deles, esta opção é obrigatória. É preciso recalcular o hiperestático.",
+)
+PADRAO = 1
+FORA_DA_ASSINATURA = {"id", "nome", "descricao", "revisao", "detalhe", "hiperestatico_calculado"}
+VIGA_ATRAVESSADA = 1.0     # m: a viga só apoia o perfil se o eixo da RPU a atravessa em até 1 m (não corre ao longo)
+
+
+# --- critérios ---------------------------------------------------------------------------------------
+def criterios_detalhamento(c: dict) -> pc.CriteriosDetalhamento:
+    """Os critérios de Detalhamento («lajes_prot_*»; cm → m)."""
+    return pc.CriteriosDetalhamento(
+        apoios=str(c["apoios"]), reto_ativa=float(c["reto_ativa"]) / 100.0,
+        reto_passiva=float(c["reto_passiva"]) / 100.0, reto_vao=float(c["reto_vao"]),
+        semi_extremo=float(c["semi_extremo"]), semi_apoio=float(c["inflexao"]),
+        inflexao_momento_nulo=str(c["inflexao_momento_nulo"]) == "Sim",
+        curvatura_minima=float(c["curvatura_minima"]) / 100.0, m_positivo=float(c["m_positivo"]))
+
+
+def criterios_da_rpu(rpu, central: dict) -> dict:
+    """Critérios de projeto da RPU: os gravados no último «Detalhar todas» (opções 1 e 2 não os atualizam, como o
+    TQS) por cima dos da Central; RPU não detalhada usa os da Central."""
+    gravados = dict((getattr(rpu, "detalhe", None) or {}).get("criterios") or {})
+    return {**central, **{k: v for k, v in gravados.items() if k in central}}
+
+
+def assinatura(rpu) -> str:
+    """Resumo dos dados da RPU que mudam o cálculo (16 hex)."""
+    dados = {k: v for k, v in asdict(rpu).items() if k not in FORA_DA_ASSINATURA}
+    return hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def detalhada(rpu) -> bool:
+    return bool((getattr(rpu, "detalhe", None) or {}).get("assinatura"))
+
+
+def alterada(rpu) -> bool:
+    """Detalhada e com dados diferentes dos do último detalhamento."""
+    return detalhada(rpu) and rpu.detalhe["assinatura"] != assinatura(rpu)
+
+
+# --- apoios -----------------------------------------------------------------------------------------
+def apoios_do_perfil(edificio, pavimento, rpu, det: pc.CriteriosDetalhamento, s0: float = 0.0) -> list[float] | None:
+    """Apoios internos do perfil (m, na abscissa da envoltória): os pilares pela projeção na RPU (ou só no eixo), mais
+    as vigas que o eixo atravessa (apoio real da laje; hipótese D-1157), fora das pontas. Na opção «Diagrama de
+    momentos», None (os apoios saem da envoltória)."""
+    from estructo.lajes import elevacao_rpu as el
+    from estructo.modelo import protensao_lajes as pl
+    if det.apoios == pc.APOIOS[2]:
+        return None
+    L = pl.comprimento(rpu)
+    pil = pc.pilares_na_rpu(edificio, pavimento, rpu, det.apoios)
+    vigas = [((a + b) / 2.0, nome) for a, b, nome, tipo in el.apoios_na_rpu(edificio, pavimento, rpu)
+             if tipo == "Viga" and b - a <= VIGA_ATRAVESSADA]          # viga paralela ao eixo não é apoio
+    juntos: list[float] = []
+    for s, _n in sorted(pil + vigas):
+        if juntos and s - juntos[-1] < pc.JUNTAR_PILARES:
+            continue
+        juntos.append(s)
+    return [s0 + x for x in pc.apoios_internos([(s, "") for s in juntos], L)]
+
+
+def faces_dos_apoios(edificio, pavimento, rpu, s0: float = 0.0) -> list[tuple[float, float]]:
+    """(face inicial, face final) de cada apoio atravessado pelo eixo (pilares e vigas atravessadas), na abscissa da
+    envoltória: os trechos da «Redução de momentos negativos»."""
+    from estructo.lajes import elevacao_rpu as el
+    return [(s0 + a, s0 + b) for a, b, _n, tipo in el.apoios_na_rpu(edificio, pavimento, rpu)
+            if tipo == "Pilar" or b - a <= VIGA_ATRAVESSADA]
+
+
+# --- elevação completa de uma RPU ---------------------------------------------------------------------
+def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict):
+    """(envoltória com todas as combinações e as edições dos diagramas, elevação, critérios usados) da RPU, com os
+    critérios de projeto dela (`criterios_da_rpu`), as alturas por faixa e o perfil e número de cabos preservados."""
+    from estructo.lajes import diagramas_rpu as dr
+    from estructo.lajes import elevacao_rpu as el
+    from estructo.lajes import esforcos_rpu as er
+    env = er.envoltoria_da_rpu(grelha, pavimento, rpu, finalidade=None)
+    if getattr(rpu, "edicoes_diagrama", None):
+        env = dr.aplicar_edicoes(env, rpu.edicoes_diagrama, faces_dos_apoios(edificio, pavimento, rpu, env.s[0]),
+                                 env.s[0])
+    qp = [c.nome for c in grelha.combinacoes if c.finalidade == "quase permanente"]
+    env_qp = env.subconjunto(qp) if qp else env
+    c = criterios_da_rpu(rpu, central)
+    det = criterios_detalhamento(c)
+    apoios = apoios_do_perfil(edificio, pavimento, rpu, det, env.s[0])
+    ev = el.da_envoltoria(rpu, pavimento, env_qp, env, inflexao=float(c["inflexao"]),
+                          positivo=c["momento_positivo"], negativo=c["momento_negativo"],
+                          espacamento_max_h=float(c["espacamento_max_h"]),
+                          espacamento_min=float(c["espacamento_min"]) / 100.0, detalhamento=det, apoios=apoios)
+    ev.apoios = el.apoios_na_rpu(edificio, pavimento, rpu)
+    if getattr(rpu, "edicoes_diagrama", None):
+        ev.avisos.append(f"Diagramas editados ({len(rpu.edicoes_diagrama)} edição(ões)); «Restaurar diagramas» "
+                         "volta aos da grelha")
+    if getattr(rpu, "alturas", None):
+        ev.avisos.append("Altura da laje alterada na RPU em "
+                         + "; ".join(f"{a:.2f}–{b:.2f} m (h = {100 * h:.0f} cm)" for a, b, h in rpu.alturas)
+                         .replace(".", ","))
+    if detalhada(rpu):
+        ev.avisos.append("Critérios de projeto da RPU gravados no «Detalhar todas» de " + str(rpu.detalhe.get(
+            "data", "")) + " (a opção «TODAS, algumas opções + critérios» adota os atuais)")
+    return env, ev, c
+
+
+# --- tensões excedidas (relatório) ---------------------------------------------------------------------
+@dataclass
+class Excesso:
+    combinacao: str
+    finalidade: str
+    s0: float                 # m, do início da RPU
+    s1: float
+    fibra: str                # "superior" ou "inferior"
+    tensao: float             # MPa, tração positiva: o pior valor no trecho
+    limite: float             # MPa, com sinal (tração +, compressão −)
+
+
+def tensoes_excedidas(ev, env, finalidades: list[str], fck: float, c: dict) -> list[Excesso]:
+    """Trechos contínuos de estações em que σ passa do limite da combinação (modo Tensões: Pinf e o momento de projeto
+    de cada combinação; limites de `elevacao_rpu.limites_de_tensao`)."""
+    from estructo.lajes import elevacao_rpu as el
+    saida: list[Excesso] = []
+    s0 = env.s[0]
+    for k, nome in enumerate(env.combinacoes):
+        fin = finalidades[k] if k < len(finalidades) else ""
+        lc, lt = el.limites_de_tensao(fin, fck, float(c.get("compressao_qp", 0.6)), float(c.get("tracao_qp", 0.0)),
+                                      float(c.get("compressao_freq", 0.6)), float(c.get("tracao_freq", 1.5)))
+        if lc is None:
+            continue
+        mp = el.momentos_de_projeto(env.por_metro(k), [v[k] for v in env.pico_max], [v[k] for v in env.pico_min],
+                                    c.get("momento_positivo", "Máximo"), c.get("momento_negativo", "Médio"))
+        sig = [ev.tensoes(x, m) for x, m in zip(env.s, mp)]
+        for f, fibra in ((0, "superior"), (1, "inferior")):
+            for tipo, limite in (("tração", lt), ("compressão", -lc)):
+                aberto = None
+                for i, x in enumerate(env.s):
+                    v = sig[i][f]
+                    fora = v > limite + 1e-6 if tipo == "tração" else v < limite - 1e-6
+                    if fora:
+                        if aberto is None:
+                            aberto = Excesso(nome, fin, x - s0, x - s0, fibra, v, limite)
+                        else:
+                            aberto.s1 = x - s0
+                            if (v > aberto.tensao) if tipo == "tração" else (v < aberto.tensao):
+                                aberto.tensao = v
+                    elif aberto is not None:
+                        saida.append(aberto)
+                        aberto = None
+                if aberto is not None:
+                    saida.append(aberto)
+    return saida
+
+
+# --- detalhar todas -----------------------------------------------------------------------------------
+@dataclass
+class RpuDetalhada:
+    rpu_id: str
+    nome: str
+    direcao: str
+    situacao: str                             # "inicializada", "recalculada", "sem alteração"
+    campos: dict                              # para comandos.alterar (vazio = nada muda)
+    comprimento: float = 0.0
+    n_cabos: int = 0
+    cordoalhas: int = 0
+    bitola: float = 0.0
+    excessos: list[Excesso] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ResultadoDetalhar:
+    opcao: int
+    rpus: list[RpuDetalhada]
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def alteracoes(self) -> list[tuple[str, dict]]:
+        return [(r.rpu_id, r.campos) for r in self.rpus if r.campos]
+
+
+def _situacao(rpu, opcao: int) -> str:
+    if opcao == 0:
+        return "inicializada"
+    if not detalhada(rpu):
+        return "inicializada"
+    if opcao == 2 or alterada(rpu):
+        return "recalculada"
+    return "sem alteração"
+
+
+def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data: str = "") -> ResultadoDetalhar:
+    """Detalha as RPUs do pavimento (as duas direções) pela opção (0, 1, 2 = `OPCOES`). Não muda o modelo: devolve
+    os campos de cada RPU para o comando de domínio (`comandos.alterar`, com desfazer) e o que vai no relatório."""
+    from estructo.lajes import perfil_cabo as _pc
+    fck = float(edificio.fck_do_pavimento(pavimento))
+    fin = {c.nome: c.finalidade for c in grelha.combinacoes}
+    saida: list[RpuDetalhada] = []
+    for rpu in list(getattr(pavimento, "rpus", []) or []):
+        if len(rpu.pontos) < 2:
+            continue
+        situacao = _situacao(rpu, opcao)
+        trabalho = copy.deepcopy(rpu)
+        campos: dict = {}
+        if opcao == 0:                                   # reinicializa: perfil, número de cabos, edições, critérios
+            campos.update(perfil=[], numero_cabos=0, edicoes_diagrama=[])
+            trabalho.perfil, trabalho.numero_cabos, trabalho.edicoes_diagrama, trabalho.detalhe = [], 0, [], {}
+        elif situacao == "inicializada":
+            trabalho.detalhe = {}
+        elif opcao == 2:                                 # critérios atuais, perfil e número de cabos preservados
+            trabalho.detalhe = {**trabalho.detalhe, "criterios": {}}
+        r = RpuDetalhada(rpu.id, rpu.nome, rpu.direcao, situacao, {})
+        try:
+            env, ev, c = elevacao_completa(grelha, edificio, pavimento, trabalho, central)
+        except Exception as erro:                         # noqa: BLE001 — RPU que não calcula vai para o relatório
+            r.avisos.append(f"Não calculada: {str(erro)[:160]}")
+            saida.append(r)
+            continue
+        r.comprimento, r.n_cabos = ev.comprimento, ev.n_adotado
+        r.cordoalhas, r.bitola = int(rpu.cordoalhas_por_cabo), float(rpu.bitola)
+        r.excessos = tensoes_excedidas(ev, env, [fin.get(n, "") for n in env.combinacoes], fck, c)
+        if situacao != "sem alteração":
+            trabalho.detalhe = {}
+            for nome, valor in campos.items():
+                setattr(trabalho, nome, valor)
+            novo = {"criterios": {k: c[k] for k in central}, "n": int(ev.n_adotado),
+                    "perfil": _pc.para_gravar(ev.cabo.elevacao), "data": data}
+            novo["assinatura"] = assinatura(trabalho)
+            campos.update(detalhe=novo, hiperestatico_calculado=False)
+            r.campos = campos
+        saida.append(r)
+    res = ResultadoDetalhar(opcao, saida)
+    if opcao == 2 and saida:
+        res.avisos.append("Critérios atuais adotados em todas as RPUs: recalcule o hiperestático (LP.4).")
+    return res
+
+
+def _fmt(v: float, casas: int = 2) -> str:
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
+def relatorio(res: ResultadoDetalhar, edificio_nome: str, pavimento_nome: str, data: str = "") -> str:
+    """Relatório geral (o DETTOD.TXT do TQS): cabeçalho, uma seção por RPU com a situação, os cabos e os trechos com
+    limite de tensão excedido por combinação, e o resumo."""
+    linhas = ["ESTRUCTO • Detalhar todas as RPUs (relatório geral)",
+              f"Edifício: {edificio_nome}    Pavimento: {pavimento_nome}",
+              f"Opção: {OPCOES[res.opcao]}"]
+    if data:
+        linhas.append(f"Data: {data}")
+    linhas.append("Tensões em MPa (tração +, compressão −); x em m a partir do início da RPU.")
+    linhas.append("")
+    com_excesso = 0
+    for r in res.rpus:
+        linhas.append(f"{r.nome} ({r.direcao})  L = {_fmt(r.comprimento)} m  cabos = {r.n_cabos} × "
+                      f"{r.cordoalhas} Ø{_fmt(r.bitola, 1)}  [{r.situacao}]")
+        for a in r.avisos:
+            linhas.append(f"  *** {a}")
+        if r.excessos:
+            com_excesso += 1
+            linhas.append("  Limite(s) de tensão excedido(s):")
+            for e in r.excessos:
+                linhas.append(f"    {e.combinacao:<10} ({e.finalidade})  x = {_fmt(e.s0)} a {_fmt(e.s1)}  "
+                              f"fibra {e.fibra:<8}  σ = {e.tensao:+.2f}  limite {e.limite:+.2f}".replace(".", ","))
+        elif not r.avisos:
+            linhas.append("  Nenhum limite de tensão excedido.")
+        linhas.append("")
+    for a in res.avisos:
+        linhas.append(f"*** {a}")
+    linhas.append(f"Resumo: {len(res.rpus)} RPU(s); {com_excesso} com limite de tensão excedido; "
+                  f"{sum(1 for r in res.rpus if r.situacao != 'sem alteração')} detalhada(s) nesta execução.")
+    return "\n".join(linhas) + "\n"

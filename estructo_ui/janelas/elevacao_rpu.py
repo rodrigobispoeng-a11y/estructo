@@ -35,6 +35,28 @@ LARGURA_PAINEL = 300
 APOIO_ABAIXO_PX = 18.0          # quanto do apoio aparece abaixo da laje (a 1:50 da viga, 40 cm)
 
 
+def _fora_dos_apoios(xa: float, xb: float, vaos: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Trechos de [xa, xb] fora dos intervalos `vaos` (largura dos apoios em px). Segmento vertical (xa = xb) fica
+    se não estiver estritamente dentro de um apoio."""
+    if xb < xa:
+        xa, xb = xb, xa
+    if xa == xb:
+        return [] if any(v0 < xa < v1 for v0, v1 in vaos) else [(xa, xb)]
+    trechos = [(xa, xb)]
+    for v0, v1 in vaos:
+        novos = []
+        for a, b in trechos:
+            if v1 <= a or v0 >= b:
+                novos.append((a, b))
+                continue
+            if v0 > a:
+                novos.append((a, v0))
+            if v1 < b:
+                novos.append((v1, b))
+        trechos = novos
+    return trechos
+
+
 def _interrupcao(xa: float, xb: float, y: float) -> list[tuple[float, float]]:
     """Linha de interrupção do apoio como a «quebra» da elevação de vigas (`viga_desenho._quebra`): reta com um
     zigue-zague no meio."""
@@ -216,7 +238,17 @@ class VistaElevacaoRpu(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         topo_l, fundo_l = degraus(lambda sc: sc.topo), degraus(lambda sc: sc.fundo)
         p.drawPolyline(topo_l)
-        p.drawPolyline(fundo_l)
+        # fundo da laje interrompido nos apoios, como a face inferior da viga na elevação de armaduras: a laje continua
+        # no apoio, sem linha separando os dois (pedido do Eng. Rodrigo, 06/12/2026)
+        vaos = [(min(self.x_de(a, q), self.x_de(b, q)), max(self.x_de(a, q), self.x_de(b, q)))
+                for a, b, _n, _t in ev.apoios]
+        for k in range(fundo_l.size() - 1):
+            for xa, xb in _fora_dos_apoios(fundo_l.at(k).x(), fundo_l.at(k + 1).x(), vaos):
+                ya, yb = fundo_l.at(k).y(), fundo_l.at(k + 1).y()
+                if abs(ya - yb) > 1e-9 and xa == xb:
+                    p.drawLine(QPointF(xa, ya), QPointF(xb, yb))
+                elif xb > xa:
+                    p.drawLine(QPointF(xa, ya), QPointF(xb, ya))
         p.drawLine(topo_l.first(), fundo_l.first())
         p.drawLine(topo_l.last(), fundo_l.last())
         # CG da seção: tracejado branco, como no TQS; varia onde a RPU pega seções diferentes

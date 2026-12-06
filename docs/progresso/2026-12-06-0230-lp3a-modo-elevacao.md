@@ -33,5 +33,6 @@ Ajustes do Eng. Rodrigo (06/12/2026, 02h00–02h07 UTC):
 - Editar a excentricidade refaz o Mcab na hora: os pontos do cabo se arrastam na elevação e o duplo clique pede o
   valor («Excentricidade num ponto»), dentro do cobrimento (`ElevacaoRpu.definir_excentricidade`).
 - Apoios desenhados como na elevação de armadura de vigas: faces da viga/pilar descendo da laje e linha de
-  interrupção (`apoios_na_rpu`: vigas e pilares atravessados pelo eixo da faixa; pilar prevalece sobre a viga).
+  interrupção (`apoios_na_rpu`: vigas e pilares atravessados pelo eixo da faixa; pilar prevalece sobre a viga);
+  o fundo da laje não passa sobre o apoio.
 - Cabo na cor do diagrama correspondente (verde do Mcab), para a associação ser imediata.

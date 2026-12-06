@@ -2716,7 +2716,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.4b (06/12/2026) Fundações (sapatas, blocos) e viga alavanca na volta como atualização: fusão de três vias
     no sistema local do original, base/excentricidade/alturas/colarinho da sapata, caixa/altura/estacas do bloco, b/h/DFS
     da alavanca, fundações criadas e apagadas no mesmo Ctrl+Z (D-1170). Rodada no TQS pendente
-  - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
+  - [x] PB.5 (06/12/2026) Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados:
+    ida pela API do TQS V26 (geometria por trecho, carga linear sobre o eixo, CreateBeamOpening, CreateSlabOpening,
+    columnSloped com uma seção por planta; rampa horizontal com aviso, a API não cria viga inclinada); volta de
+    trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodada no TQS pendente
+  - [ ] PB.5b Volta do furo em viga e do pilar inclinado (formato no LDF pela rodada EST-PB5/EST-PB5-INC; D-1172)
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço

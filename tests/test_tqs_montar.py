@@ -43,7 +43,7 @@ def test_numero_e_titulo():
 def test_plantas_e_pilares_em_trechos_de_mesma_secao():
     ops, _ = _plano()
     assert [op[1:5] for op in ops if op[0] == "planta"] == [
-        ("Fundação", 0.0, 1, 1), ("Tipo", 3.0, 7, 2), ("Cobertura", 2.8, 8, 1)]
+        ("Fundação", 0.0, 1, 1), ("Tipo", 3.0, 7, 2), ("Cobertura", 3.0, 8, 1)]   # D-1177: pelas cotas (test_tqs_ida)
     pilares = [op for op in ops if op[0] == "pilar"]
     assert [(op[2], op[5], op[6], op[7], op[10], op[11]) for op in pilares] == [
         ("P1", "R", 20.0, 40.0, "Fundação", "Tipo"), ("P1", "R", 20.0, 30.0, "Cobertura", "Cobertura"),
@@ -646,3 +646,102 @@ def test_trelicada_sem_enchimento_conferido_sai_como_macica():
     assert "nervura" not in pac["plantas"][1]["lajes"][0]
     assert any("sem enchimento conferido" in a for a in pac["avisos"])
     assert any("treliçada sai como maciça" in a for a in pac["avisos"])
+
+
+def test_vazio_sobre_viga_fica_fora_e_forma_sem_par_vai_como_a_generica():
+    """PB.8 (D-1178; rodada EST-PB8-M-VAZIOS: sem os vazios a L3 do edifício-modelo passou do FXEXTME). Oráculo à mão:
+    viga V2 de b 15 no eixo y = 5,00 ocupa y de 4,925 a 5,075; vazio de 65 cm centrado em (2,00; 5,35) vai de
+    y = 5,35 − 0,325 = 5,025 < 5,075 (invade 5 cm) e sai; o de (2,00; 5,45) começa em 5,125 e fica.
+    Fôrma de capa 5 + nervura 20 = 25 cm sem par no catálogo: no TQS a genérica «Atex 800 Capa 5 H 25» (o
+    LoadManufacturer fixa CAPA 5 e HN 25, rodada EST-PB8-MODELO2), 5 + 25 = 30 cm no pacote, com aviso."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje, VazioLaje, Viga
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    forma = FormaNervura("CUB", "teste", "bidirecional", 0.20, 0.80, 0.65, 0.65, 0.80, 0.65, 0.65)
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    e = Edificio("N", pavimentos=[fund, tipo])
+    tipo.vigas.append(Viga("V2", b=0.15, h=0.50, pontos=[(0.0, 5.0), (10.0, 5.0)]))
+    laje = Laje("L3", tipo="Nervurada", contorno=[(0, 5), (10, 5), (10, 10), (0, 10)], espessura=0.25)
+    laje.nervura = NervuraLaje(forma, 0.05, 0.0, 0.0, [VazioLaje((2.0, 5.35)), VazioLaje((2.0, 5.45))], [])
+    tipo.lajes.append(laje)
+    pac = ida.pacote(e)
+    lj = pac["plantas"][1]["lajes"][0]
+    assert [v["centro"] for v in lj["nervura"]["vazios"]] == [[200.0, 545.0]]
+    assert any("invade a viga V2" in a for a in pac["avisos"])
+    assert (lj["espessura"], lj["nervura"]["capa"], lj["nervura"]["altura"]) == (30.0, 5.0, 25.0)
+    assert any("genérica «Atex 800 Capa 5 H 25»" in a and "5 + 20 = 25 cm" in a for a in pac["avisos"])
+
+
+def test_encontro_fora_da_secao_do_pilar_vai_ao_tqs_mesmo_dentro_do_circulo():
+    """PB.8 (obra real, rodada EST-PB8-OBRA-1B): VB termina num vértice interno da VA a 13 cm em x e 17,5 cm em y do
+    centro de um pilar 19 × 40 a 270°. Oráculo à mão (cm, origem no centro do pilar): a 270° o b (19) fica no y e o h
+    (40) no x: a seção vai de x −20 a 20 e y −9,5 a 9,5. O encontro em (−13; −17,5) fica 8 cm abaixo da face y = −9,5,
+    fora da seção, mas dentro do círculo que a envolve (raio √(19² + 40²)/2 = 22,14 > √(13² + 17,5²) = 21,80).
+    No LDF original do TQS o nó é «A»/«R» (VB apoia na VA); sem o cruzamento o nó ficou «B»/«N» e o FXEXTME parou."""
+    va = {"nome": "VA", "pontos": [[-13.0, -682.5], [-13.0, -17.5], [-13.0, 0.0]], "b": 14.0, "h": 50.0, "apoios": []}
+    vb = {"nome": "VB", "pontos": [[-301.0, -17.5], [-13.0, -17.5]], "b": 14.0, "h": 40.0, "apoios": ["VA"]}
+    dados = {"pilares": [{"nome": "P3", "lances": [{"planta": "C", "secao": "R", "b": 19.0, "h": 40.0, "angulo": 270.0,
+                                                    "centro": [0.0, 0.0]}]}]}
+    pil = mt.pilares_da_planta(dados, "C")
+    assert mt._no_pilar(-13.0, -17.5, pil) is False
+    assert mt._no_pilar(-13.0, -5.0, pil) is True        # dentro da seção (x −20..20, y −9,5..9,5)
+    assert mt.cruzamentos([va, vb], "C", [], pil) == [(-13.0, -17.5, "VA", "VB")]
+
+
+def test_secao_poligonal_retangular_vai_como_r():
+    """PB.8 (sonda EST-PB8-SONDA-POL-D): o TQS grava o polígono retangular como «R 14/30 ANG 90». Oráculo à mão:
+    contorno (0; 0), (0,30; 0), (0,30; 0,14), (0; 0,14) → 1º lado 30 cm a 0°, 2º 14 cm, centro (15; 7) cm; o L não é
+    retângulo; o losango de lados iguais sem ângulo reto também não."""
+    from estructo.tqs import ida
+    (c, b, h, ang) = ida._retangulo([(0, 0), (0.30, 0), (0.30, 0.14), (0, 0.14)])
+    assert (round(c[0], 6), round(c[1], 6), round(b, 6), round(h, 6), ang) == (0.15, 0.07, 0.30, 0.14, 0.0)
+    assert ida._retangulo([(0, 0), (0.3, 0), (0.3, 0.14), (0.16, 0.14), (0.16, 0.4), (0, 0.4)]) is None
+    assert ida._retangulo([(0, 0), (1, 0), (1.5, 0.866), (0.5, 0.866)]) is None
+
+
+def test_secao_poligonal_zera_o_angulo_herdado():
+    """PB.8 (rodada EST-PB8-OBRA-1C): a seção criada por ColumnCreateSection copia a de baixo (R a 270°) e o L de cima
+    saía girado de −90°; a geometria poligonal grava sectionAngle 0."""
+    class G:
+        pass
+
+    class Pol:
+        def __init__(self):
+            self.pts = []
+
+        def Clear(self):
+            self.pts = []
+
+        def Enter(self, x, y):
+            self.pts.append((x, y))
+    m = mt.Montador.__new__(mt.Montador)
+    m.M = type("M", (), {"COLUMNTYPE_P": 9, "COLUMNTYPE_C": 2, "COLUMNTYPE_R": 1})
+    g, pol = G(), Pol()
+    g.sectionAngle = 270.0
+    m._geometria(g, pol, "P", 0, 0, 0, ((1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)))
+    assert g.sectionType == 9 and g.sectionAngle == 0.0 and pol.pts[0] == (1.0, 1.0)
+
+
+def test_carga_no_pilar_que_nasce_em_viga_fica_no_estructo():
+    """PB.8 (rodada EST-PB8-O6): carga concentrada no ponto de um pilar que nasce em viga na planta; o TQS a pendura
+    no nó da viga («CON» na viga) e o FXEXTME para. Oráculo: PN 20 × 20 nasce em viga no Piso em (2; 0); a carga em
+    (2; 0) fica fora com aviso; a de (1; 0), fora da seção (x de 1,9 a 2,1), vai."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import CargaPontual, Pilar, Viga, sincronizar_lances
+    from estructo.tqs import ida
+    fund, piso, cob = (Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Piso", 3.0, 3.0, "Tipo"),
+                       Pavimento("Cobertura", 6.0, 3.0, "Cobertura"))
+    e = Edificio("N", pavimentos=[fund, piso, cob])
+    piso.vigas.append(Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    p = Pilar("PN", x=2.0, y=0.0, nasce_pavimento_id=piso.id, morre_pavimento_id=cob.id, nasce_em="Viga")
+    sincronizar_lances(e, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 0.20
+    e.pilares.append(p)
+    piso.cargas_pontuais += [CargaPontual("C1", pontos=[(2.0, 0.0)], permanente=[0.0, 0.0, 1.0, 0.0, 0.0]),
+                             CargaPontual("C2", pontos=[(1.0, 0.0)], permanente=[0.0, 0.0, 1.0, 0.0, 0.0])]
+    pac = ida.pacote(e)
+    cargas = next(pl for pl in pac["plantas"] if pl["nome"] == "Piso")["cargas"]
+    assert [c["nome"] for c in cargas] == ["C2"]
+    assert any("carga C1: no pilar PN, que nasce em viga" in a for a in pac["avisos"])

@@ -86,6 +86,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("carbono_cordoalha", "Carbono incorporado: cordoalha de protensão (kgCO2e/kg)",
                       "Carbono incorporado", 1.99, 0.0, 100.0, "adimensional",
                       "igual ao aço, ICE v3.0 (hipótese, D-1130)", ("escritório", "edifício"), ()),
+    # FR.9b (procedimento França 9503, D-1244): painel «Avaliação prévia» dos Relatórios (só leitura, não invalida nada)
+    DefinicaoCriterio("avaliacao_taxa_preliminar", "Avaliação prévia: taxa de aço do quantitativo preliminar "
+                      "(0 = sem comparação)", "Avaliação prévia", 0.0, 0.0, 1000.0, "adimensional",
+                      "procedimento França 9503 e checklist 9999 (taxa coerente com o quantitativo preliminar; D-1244)",
+                      ("escritório", "edifício"), ()),
+    DefinicaoCriterio("avaliacao_taxa_base", "Avaliação prévia: base da taxa preliminar", "Avaliação prévia",
+                      "kg/m³ de concreto", 0.0, 0.0, "adimensional", "procedimento França 9503 (D-1244)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("kg/m³ de concreto", "kg/m² de área")),
+    DefinicaoCriterio("avaliacao_taxa_tolerancia", "Avaliação prévia: desvio aceito da taxa (%)", "Avaliação prévia",
+                      15.0, 0.0, 100.0, "adimensional", "hipótese do engenheiro, ±15 % (D-1244)",
+                      ("escritório", "edifício"), ()),
+    DefinicaoCriterio("avaliacao_semelhanca_minima", "Avaliação prévia: semelhança mínima dos pavimentos semelhantes "
+                      "(%)", "Avaliação prévia", 90.0, 50.0, 100.0, "adimensional",
+                      "hipótese do engenheiro, 90 % das peças iguais (índice de Jaccard; D-1244)",
+                      ("escritório", "edifício"), ()),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

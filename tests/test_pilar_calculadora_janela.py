@@ -89,6 +89,7 @@ def test_forma_em_l_na_calculadora(qtbot):
     j.my_base.definir_valor(5.0)
     j.vy.definir_valor(30.0)                 # U.10b2f: cortante na L, pela perna vertical
     j.forma.setCurrentIndex(j.forma.findData("L"))
+    j.calcular_bt.click()                    # 06/12/2026: sem cálculo em tempo real
     d = j.dados()
     assert (d.forma, d.esp_x, d.esp_y, d.vy) == ("L", 0.20, 0.20, 30.0)
     assert j._form_de[j.esp_x].isRowVisible(j.esp_x) and j._form_de[j.vy].isRowVisible(j.vy)
@@ -174,6 +175,7 @@ def test_forma_circular_na_calculadora(qtbot):
         getattr(j, campo).definir_valor(v)
     j.estribo.setCurrentIndex(j.estribo.findData(5.0))
     j.forma.setCurrentIndex(j.forma.findData("circular"))
+    j.calcular_bt.click()                    # 06/12/2026: sem cálculo em tempo real
     d = j.dados()
     assert (d.forma, d.b, d.h) == ("circular", 0.40, 0.40)          # h = b: o campo h fica escondido e não vale
     for w in (j.h, j.esp_x, j.esp_y, j.metodo, j.esp_x2, j.h2):

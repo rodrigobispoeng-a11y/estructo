@@ -239,11 +239,17 @@ def consistencia_dos_cabos(pavimento: Any, tol: float = 0.005) -> list[tuple[str
         if not dela or len(r.pontos) < 2:
             continue
         linhas = tracados_em_planta(r, len(dela))
-        mudou = any(len(c.pontos) != len(l) or any(math.dist(p, q) > tol for p, q in zip(c.pontos, l))
+        mudou = any(not c.alinhamento_editado and (len(c.pontos) != len(l)
+                                                   or any(math.dist(p, q) > tol for p, q in zip(c.pontos, l)))
                     for c, l in zip(dela, linhas))
         mudou = mudou or any(c.cordoalhas != r.cordoalhas_por_cabo or c.bitola != r.bitola for c in dela)
         if mudou or any(c.numero != numero_da_rpu(r) for c in dela):
             saida.append((AVISO, r.id, f"{r.nome}: a RPU mudou depois de gerar os cabos; use «Gerar todos»"))
+    if cabos:                                            # LP.5b: interferências e sobreposições (20.3.2.3)
+        from estructo.lajes import edicao_cabos as ec
+        for i in ec.interferencias(cabos):
+            if i.tipo != ec.CRUZAMENTO:
+                saida.append((AVISO, i.ids[0], i.texto))
     return saida
 
 
@@ -299,6 +305,12 @@ class CaboLaje:
     cotar_cruzamentos: bool = False
     descricao: str = ""
     revisao: int = 0
+    # LP.5b: ancoragens intermediárias (abscissas em m ao longo do cabo, do início); altura do eixo do cabo acima do
+    # fundo local da laje ao longo dele, (fração do comprimento 0–1, cm), gravada no «Gerar todos» pela elevação da RPU
+    # (serve às interferências nos cruzamentos e às cotas da LP.6); linha mexida à mão ou pelo desvio
+    intermediarias: list[float] = field(default_factory=list)
+    alturas: list[tuple[float, float]] = field(default_factory=list)
+    alinhamento_editado: bool = False
 
 
 def numero_da_rpu(rpu: RegiaoProtensaoUniforme) -> int:
@@ -416,7 +428,9 @@ def dica_do_cabo(cabo: CaboLaje, p0: float | None = None, unidade: str = "kN") -
     return (f"Cabo {cabo.numero} ({cabo.indice}) {DIRECAO_ABREVIADA.get(cabo.direcao, cabo.direcao)} "
             f"Compr {100.0 * comprimento_do_cabo(cabo):.0f} cm Nc {cabo.cordoalhas} Ø {cabo.bitola:g} "
             f"P0 {cabo.forca_p0 if p0 is None else p0:.1f} {unidade} Ancor {letras} "
-            f"Along {cabo.alongamento_inicio / 10.0:.2f} {cabo.alongamento_fim / 10.0:.2f} cm")
+            f"Along {cabo.alongamento_inicio / 10.0:.2f} {cabo.alongamento_fim / 10.0:.2f} cm"
+            + (f" Interm {len(cabo.intermediarias)}" if cabo.intermediarias else "")
+            + (" Avulso" if not cabo.rpu_id else ""))
 
 
 def cabos_da_direcao(pavimento: Any, direcao: str) -> list[CaboLaje]:
@@ -425,8 +439,9 @@ def cabos_da_direcao(pavimento: Any, direcao: str) -> list[CaboLaje]:
 
 def construir_cabo(dados: dict[str, Any], construir) -> CaboLaje:
     bruto = dict(dados) if isinstance(dados, dict) else dados
-    if isinstance(bruto, dict) and "pontos" in bruto:
-        bruto["pontos"] = _tuplas(bruto["pontos"])
+    for nome in ("pontos", "alturas"):
+        if isinstance(bruto, dict) and nome in bruto:
+            bruto[nome] = _tuplas(bruto[nome])
     return construir(CaboLaje, bruto, "cabo")
 
 

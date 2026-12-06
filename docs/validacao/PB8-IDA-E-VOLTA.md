@@ -1,0 +1,71 @@
+# PB.8 — ida e volta Estructo ↔ TQS sem diferença fora do balanço (06/12/2026)
+
+Gate da fila T.13 (ponte completa e sem perda, `PONTE-TQS-SEM-PERDA.md`, princípio 3). Rodadas no TQS V26.8.42 do
+notebook, em segundo plano (`tools/tqs_ponte/janelas.py`), gravando só em edifícios `C:\TQS\EST-PB8-…`. A obra real
+fica no material privado do notebook; aqui ela é a OBRA-1 (o repositório é público).
+
+## Como se mede
+
+`tools/tqs_ponte/rodada_pb8.py`:
+
+- `preparar` grava o original, a ida e o balanço;
+- a montagem e o processamento global rodam no TQS;
+- `ler_do_tqs` gera o `volta.json`;
+- `conferir` faz a fusão de três vias ida × TQS × original (`estructo/tqs/atualizar_original.py`).
+
+CONFERE quando a diferença é vazia e não há conflito. O balanço é a lista de avisos da ida, em três classes:
+
+- «ficou»: o elemento ficou no Estructo;
+- «diferente»: foi representado de outro jeito;
+- «a dar no TQS»: foi com um valor que o Estructo não tinha.
+
+## Resultado
+
+| Caso | Edifício no TQS | Lote | Conferência | Balanço (a dar / diferente / ficou) |
+|---|---|---|---|---|
+| Edifício-modelo (`tools/exemplo_3d.py`) | EST-PB8-MODELO5 (rodada 10) | até o fim | CONFERE: 0 alterados, 0 criados, 0 apagados, 0 conflitos | 3 / 8 / 15 |
+| OBRA-1 (obra real importada do TQS) | EST-PB8-OBRA-1L (rodada 11) | até o fim, sem ERROS.TXT | CONFERE: 0 alterados, 0 criados, 0 apagados, 0 conflitos | 24 / 18 / 5 |
+
+Na rodada 11, o preparar do modelo deu o mesmo balanço da rodada 10, linha a linha.
+
+As caixas de erro do lote foram fechadas pelo vigia e não param o lote. São as de sempre: «Processo não criado» de executável auxiliar ausente na instalação, no FCARPIL e no PESPLER.
+
+### O que ficou no Estructo na OBRA-1 (balanço «ficou»)
+
+1. Bloco B18: pilar poligonal P18 sob o bloco girado 30°. O «pilar» da fundação pela caixa (D-1116) não coincide com o L de cima.
+2. e 3. Cargas no ponto dos pilares P801 e P802, que nascem em viga. O TQS pendura a carga no nó da viga.
+4. Laje L102: o contorno tem uma lasca de 3,9° junto ao chanfro do P24.
+5. Laje L203: o contorno tem um vértice repetido.
+
+## Peças que derrubavam a extração de fôrmas (FXEXTME) e o que foi feito (D-1177, D-1178)
+
+Cada peça foi isolada tirando um elemento por vez (`rodada_pb8.py variante`), como nas PB.7 e PB.7b.
+
+- **Pé-direito** (D-1177): vai pelas cotas. A planta mais baixa vai com 0, as outras com a distância até a última repetição da de baixo.
+- **Vazio de nervurada que invade viga**: fica fora.
+- **Fôrma sem par no catálogo**: vai com a capa e a altura que o TQS grava.
+- **Muro sem apoio na planta**: fica no Estructo.
+- **Encontro de vigas**: o teste usa a seção real do pilar, não o círculo que a envolve.
+- **Pilar poligonal**: o polígono retangular vai como R, e a seção poligonal nova zera o ângulo herdado.
+- **Carga no ponto de um pilar que nasce em viga**: fica no Estructo.
+- **Carga de pilar importada do LDF**: vai num ponto dentro da seção (pilar em L).
+- **Bloco girado sob pilar poligonal**: fica no Estructo. A caixa do pilar fictício é zerada em cada fundação.
+- **Lajes em balanço**: os bordos livres vão como contorno auxiliar (`CreateSlabContour(x1, y1, x2, y2)`), com `DoIntersections` antes das lajes.
+  - O bordo dentro ou na face de um pilar fecha pelo pilar.
+  - Se a laje não nascer, os contornos dela são apagados, e os furos e as cargas dentro dela não vão.
+- **Laje de contorno não simples ou com lasca abaixo de 5°**: fica no Estructo.
+
+## Perdas corrigidas, sem parada do lote
+
+- **DFS da fundação**: vai no `ColumnDetailing.baseRecess` da fundação e dos pilares que nascem nela. O `foundationsTopFaceRecess` é dado atual global e não fica no objeto. O LDF agora sai igual ao original: «P80xx … DFS 60», «P20 … HFUN 70 DFS 60».
+- **Carga em trecho partida em nó de eixo reto**: agora vai numa reta só. Partida, o TQS perdia o pedaço de 7 cm junto ao pilar.
+- **Carga em trecho cortada no pilar**: é juntada nos três lados da fusão.
+
+## Fila PB.8b (o que o balanço ainda guarda)
+
+- Origem da lasca da L102 e do vértice repetido da L203 na importação.
+- Bloco sob pilar poligonal girado: conferir numa sonda a hipótese do original (bloco a 270°, fictício 40 × 30).
+- TOR/FLE de viga, DFT de pilar, COMPAT e EMCONTSOL de pilar: o importador e a ida ainda não os levam.
+- Treliçadas não retangulares vão como maciças.
+- Carga em pilar que nasce em viga.
+- Fora da ponte: a cortina integrada não calcula em CAA III (D-1176).

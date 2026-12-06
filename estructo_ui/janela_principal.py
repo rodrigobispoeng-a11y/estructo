@@ -120,6 +120,7 @@ class CubetaLaje:
 
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
+NOMES_TIPO_PAINEL = {"BlocoEstacas": "Bloco sobre estacas", "Sapata": "Sapata", "VigaAlavanca": "Viga alavanca"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -2596,9 +2597,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                     descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
                 self.inspector.mostrar(descricao, adaptadores, objetos[0].nome)
                 return
-        tipo = type(objetos[0]).__name__ if objetos else ""
-        titulo = (f"{tipo} {objetos[0].nome}".strip() if len(objetos) == 1 else f"{len(objetos)} elementos")
-        self.inspector.limpar(titulo, "Seleção de tipos diferentes: escolha um tipo para ver as propriedades.")
+        tipos = {type(o).__name__ for o in objetos}
+        if len(tipos) == 1:
+            # AB.6 (06/12/2026): elemento de um tipo só sem descrição no painel (o bloco sobre estacas): nada do nome
+            # interno da classe nem do aviso de «tipos diferentes»; o caminho para editar
+            tipo = tipos.pop()
+            nome_tipo = NOMES_TIPO_PAINEL.get(tipo, "Elemento")
+            titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} × {nome_tipo}"
+            self.inspector.limpar(titulo, f"{nome_tipo}: dois cliques no elemento abrem os dados para editar."
+                                  if tipo in FUNDACOES_EDITAVEIS else
+                                  f"{nome_tipo}: as propriedades deste elemento ainda não estão no painel.")
+            self.inspector.subtitulo.setText(nome_tipo if len(objetos) == 1 else "")
+            return
+        self.inspector.limpar(f"{len(objetos)} elementos",
+                              "Seleção de tipos diferentes: escolha um tipo para ver as propriedades.")
 
     def _edificio_do_pavimento(self, pavimento):
         return next((e for e in (self.projeto.edificios if self.projeto else ())
@@ -4583,6 +4595,70 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.raise_()
         janela.activateWindow()
 
+    def abrir_calculadora_protendida(self, elemento: str) -> None:
+        """W.10 (D-289): calculadora de viga ou de laje protendida isolada (seção, cabo e esforços na seção), sem projeto
+        aberto também; janela não modal, uma por elemento. A viga (W.10b, 05/12/2026) segue o V-PRO: com uma viga
+        marcada como protendida escolhida na planta, puxa a viga do modelo; senão, a entrada avulsa biapoiada."""
+        if elemento == "viga":
+            self.abrir_calculadora_vpro()
+            return
+        from estructo_ui.janelas.calculadora_protendida import JanelaCalculadoraProtendida
+        janelas = self.__dict__.setdefault("_calculadoras_protendidas", {})
+        janela = janelas.get(elemento)
+        if janela is None:
+            janela = janelas[elemento] = vigiar_verificacao(JanelaCalculadoraProtendida(self, elemento))
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+
+    def _viga_protendida_escolhida(self):
+        """(viga do modelo para a calculadora, contexto da passiva) da viga protendida escolhida na planta, já
+        processada no global (processa as vigas se preciso); None sem viga protendida escolhida."""
+        from estructo.modelo import elementos as el
+        from estructo.protensao import vpro
+        from estructo.vigas import processamento as pv
+        e = self._edificio_de_trabalho()
+        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e is not None else None
+        if pav is None:
+            return None
+        planta = self._planta_de_trabalho()
+        ids = list(planta.selecao if planta is not None else ()) + [t[3] for t in self._selecionados("viga")]
+        viga = next((v for v in pav.vigas if v.id in ids and el.viga_protendida(v)), None)
+        if viga is None:
+            return None
+        proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
+        vp = proc.vigas.get(viga.id) if proc is not None else None
+        if vp is None or getattr(vp, "protensao", None) is None:
+            self.statusBar().showMessage(f"{viga.nome}: sem o processamento da protensão "
+                                         f"({getattr(vp, 'erro', None) or 'processe o pavimento'})", 8000)
+            return None
+        par = pv.parametros_da_viga(self.projeto, e, pav, viga)
+        return vpro.viga_do_modelo(vp.entrada, vp.protensao), {"entrada": vp.entrada, "esforco": vp.esforco,
+                                                                "par": par}
+
+    def abrir_calculadora_vpro(self):
+        """W.10b: calculadora de viga protendida com o funcionamento do V-PRO (pedido do Eng. Rodrigo, 05/12/2026):
+        a viga marcada como protendida escolhida na planta (geometria, cargas e esforços do processamento global) ou,
+        sem ela, a viga avulsa biapoiada."""
+        from estructo_ui.janelas.calculadora_vpro import DialogoVigaAvulsa, JanelaCalculadoraVPro
+        try:
+            do_modelo = self._viga_protendida_escolhida()
+        except (AttributeError, KeyError, ValueError) as erro:   # sem planta ou seleção: segue para a avulsa
+            self.statusBar().showMessage(str(erro), 5000)
+            do_modelo = None
+        if do_modelo is not None:
+            viga, passiva = do_modelo
+        else:
+            d = DialogoVigaAvulsa(self)
+            if not d.exec():
+                return None
+            viga, passiva = d.viga(), None
+        janela = vigiar_verificacao(JanelaCalculadoraVPro(viga, self, passiva))
+        self.__dict__.setdefault("_calculadoras_vpro", []).append(janela)
+        janela.show()
+        janela.raise_()
+        return janela
+
     def abrir_calculadora_pilar(self) -> None:
         """U.12e: calculadora de pilar isolado (lance retangular e uma combinação de ELU); janela não modal, uma só."""
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
@@ -5110,6 +5186,26 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_lajes_protendidas(self, pavimento_id: str | None = None):
+        """LP.1b (05/12/2026): editor de lajes protendidas, vinculado ao pavimento atual (como o EAGLPRO do TQS, aberto
+        pelo pavimento). RPU e RTE só se lançam nele; as alterações vão pela pilha de desfazer do projeto."""
+        from estructo_ui.janelas.lajes_protendidas import JanelaLajesProtendidas
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pid = pavimento_id or self.pavimento_atual
+        pav = next((p for p in e.pavimentos if p.id == pid), None)
+        if pav is None or not pav.lajes:
+            self.statusBar().showMessage("O pavimento atual não tem lajes", 5000)
+            return None
+        janela = JanelaLajesProtendidas(self.projeto, e, pav.id, parent=self, executar=self._executar_dominio)
+        self.janelas_grelha.append(janela)
+        janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
+                                 else None)
+        janela.show()
+        return janela
+
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
@@ -5149,6 +5245,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("fundacoes.sapata_corrida", self.lancar_sapata_corrida)          # sapatas especiais 27/11
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
+        r.definir_acao("calculadora.viga_protendida", lambda: self.abrir_calculadora_protendida("viga"))  # W.10
+        r.definir_acao("calculadora.laje_protendida", lambda: self.abrir_calculadora_protendida("laje"))  # W.10
         r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e
         r.definir_acao("calculadora.secao_obliqua", self.abrir_secao_obliqua)          # U.12f1
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
@@ -5177,6 +5275,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("dimensionamento.fundacoes.processar", self.dimensionar_fundacoes)   # sapatas e blocos
         r.definir_acao("dimensionamento.fundacoes.resultados", self.mostrar_resultados_fundacoes)
         r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
+        r.definir_acao("protensao.lajes", self.abrir_lajes_protendidas)       # LP.1b (05/12/2026)
         r.definir_acao("analise.relatorios", lambda: self.mostrar_relatorios())  # R.1 (28/11/2026)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)

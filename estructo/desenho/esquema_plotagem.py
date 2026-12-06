@@ -48,7 +48,8 @@ ARQUIVO_PADRAO = Path(__file__).parent / "dados" / "esquema-plotagem-padrao.LAYE
 PARTES: dict[str, dict[str, str]] = {
     "Pilar": {"contorno": "linha", "preenchimento": "hachura", "hachura_continua": "linha", "morre": "linha",
               "centro": "linha", "titulo": "texto", "dimensao": "texto"},
-    "Viga": {"face": "linha", "preenchimento": "hachura", "eixo": "linha", "no": "linha", "apoio": "linha",
+    "Viga": {"face": "linha", "oculta": "linha",       # T.10f: face rente ao fundo da laje (viga invertida), tracejada
+             "preenchimento": "hachura", "eixo": "linha", "no": "linha", "apoio": "linha",
              "titulo": "texto", "dimensao": "texto", "desnivel_negativo": "hachura", "desnivel_positivo": "hachura"},
     "Laje": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto", "dimensao": "texto",
              "desnivel_negativo": "hachura", "desnivel_positivo": "hachura",
@@ -96,7 +97,7 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
                 "interno": "Face menor", "estacas": "Estacas", "secao": "Seção rebatida",
-                "direcao": "Direção das vigotas", "enchimento": "Bloco de enchimento (EPS)",
+                "direcao": "Direção das vigotas", "oculta": "Faces ocultas", "enchimento": "Bloco de enchimento (EPS)",
                 "enchimento_trelicada": "Bloco de EPS da treliçada"}
 
 

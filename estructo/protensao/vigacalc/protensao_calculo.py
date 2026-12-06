@@ -61,6 +61,9 @@ _ECS = {
 }
 # NBR 6118, Tabela 8.4: ψ1000 (%) das cordoalhas de relaxação baixa (RB) por σp0/fptk
 _PSI1000_RB = ((0.5, 0.0), (0.6, 1.3), (0.7, 2.5), (0.8, 3.5))
+# NBR 6118, Tabela 8.4: ψ1000 (%) das cordoalhas de relaxação normal (RN) (VP.7, 06/12/2026: o V-PRO do TQS usa RN
+# por padrão)
+_PSI1000_RN = ((0.5, 0.0), (0.6, 3.5), (0.7, 7.0), (0.8, 12.0))
 
 NIVEIS = {
     1: "Nível 1 — protensão parcial (CAA I e II, pós-tração)",
@@ -106,13 +109,15 @@ def fluencia_retracao(umidade: float, espessura: float, t0: float) -> tuple[floa
     return tab(_PHI), tab(_ECS) / 1000.0
 
 
-def psi1000(razao: float) -> float:
-    """ψ1000 (fração) da Tabela 8.4, cordoalha RB, interpolado em σp0/fptk (0 abaixo de 0,5)."""
+def psi1000(razao: float, relaxacao: str = "RB") -> float:
+    """ψ1000 (fração) da Tabela 8.4, cordoalha RB (padrão) ou RN, interpolado em σp0/fptk (0 abaixo de 0,5)."""
     if razao <= 0.5:
         return 0.0
-    xs, ys = zip(*_PSI1000_RB)
+    tab = _PSI1000_RN if relaxacao == "RN" else _PSI1000_RB
+    xs, ys = zip(*tab)
     if razao > 0.8:          # extrapolação linear do último trecho (fora da tabela)
-        return (3.5 + (razao - 0.8) * 10.0) / 100.0
+        inc = (ys[-1] - ys[-2]) / (xs[-1] - xs[-2])
+        return (ys[-1] + (razao - 0.8) * inc) / 100.0
     return _interp_tab(xs, ys, razao) / 100.0
 
 
@@ -154,6 +159,10 @@ class Parametros:
     gama_p_hip_fav: float = 0.9
     comp_servico: float = 0.60       # limite de compressão em serviço, fração de fck (hipótese)
     perda_diferida: float | None = None  # fração fixa (como no TQS Lajes); None = calculada
+    # φ e εcs informados (critérios do V-PRO do TQS: φ = 2,0 e εcs = 0,00038, W.10b); None = Tabela 8.2
+    phi: float | None = None
+    eps_cs: float | None = None
+    relaxacao: str = "RB"            # "RB" ou "RN" (Tabela 8.4); o V-PRO usa RN por padrão (VP.7)
     gama_pp: float = 2.5             # tf/m³, peso próprio no ato
     frac_g_ato: float = 0.70         # fração de g mobilizada no ato (hipótese; mínimo = pp)
     dl: float = 5.0                  # cm, d′ da armadura passiva
@@ -657,9 +666,10 @@ def perdas(tr: Tracado, sp: SecaoProt, par: Parametros, n: int, cg: Cargas, eci_
     I_m4 = sp.inercia / 1e8
     A_m2 = sp.area / 1e4
 
-    def sigma_cabo(p_por):
+    def sigma_cabo(p_por, m=None):
         P = n * p_por
-        s = -P / A_m2 - P * e * e / I_m4 + mpp * e / I_m4          # kN/m²
+        m = mpp if m is None else m
+        s = -P / A_m2 - P * e * e / I_m4 + m * e / I_m4             # kN/m²
         return float(np.mean(s)) / 1000.0                            # MPa (compressão < 0)
 
     # encurtamento elástico na protensão sucessiva das n cordoalhas (9.6.3.3.2.1)
@@ -671,10 +681,17 @@ def perdas(tr: Tracado, sp: SecaoProt, par: Parametros, n: int, cg: Cargas, eci_
     # perdas progressivas: processo simplificado de 9.6.3.4.2 (aços RB)
     esp = 2 * sp.area / sp.perimetro
     phi, ecs = fluencia_retracao(par.umidade, esp, par.t0)
+    if getattr(par, "phi", None) is not None:
+        phi = par.phi
+    if getattr(par, "eps_cs", None) is not None:
+        ecs = par.eps_cs
     sigma_p0 = float(np.mean(p0)) / par.ap * 10.0
-    psi_inf = 2.5 * psi1000(sigma_p0 / par.fptk)                     # 8.4.8
+    psi_inf = 2.5 * psi1000(sigma_p0 / par.fptk, getattr(par, "relaxacao", "RB"))   # 8.4.8
     chi = -math.log(1.0 - psi_inf)
-    s_c = sigma_cabo(p0)
+    # σc,p0g das perdas progressivas: com o peso próprio (padrão do VigaCalc) ou, se a carga trouxer `mg_dif`, com toda
+    # a carga permanente (V-PRO do TQS, VP.7)
+    mg_dif = getattr(cg, "mg_dif", None)
+    s_c = sigma_cabo(p0, None if mg_dif is None else np.interp(xs, cg.x, mg_dif))
     alfa_p = par.ep / eci_28
     eta = 1.0 + float(np.mean(e * e)) * A_m2 / I_m4
     rho = n * par.ap / sp.area

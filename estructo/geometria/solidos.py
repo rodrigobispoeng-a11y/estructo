@@ -55,6 +55,8 @@ class Prisma:
     # acima ou abaixo (emenda de lances); a vista não desenha a aresta. Itens (anel, lado, "z0" | "z1"), anéis na ordem
     # da malha (contorno anti-horário e furos horários). Preenchido por `encontros.marcar_emendas`.
     emendas: frozenset = field(default=frozenset(), kw_only=True)
+    # VI.10b5 (achado C9, D-1226): nome do elemento (vigas), para o desempate dos cruzamentos não depender do UUID
+    nome: str = field(default="", kw_only=True)
 
     @property
     def altura(self) -> float:
@@ -245,11 +247,16 @@ def eixo_no_centroide(pontos, largura: float, alinhamento: str = "Eixo",
                       excentricidade: float = 0.0) -> tuple[Ponto, ...]:
     """Polilinha do centroide da viga: a linha lançada deslocada de `deslocamento_do_centroide` na normal à esquerda de
     cada trecho; nos vértices internos, a interseção das duas retas deslocadas (a mesma esquadria das faces)."""
+    return deslocar_polilinha(pontos, deslocamento_do_centroide(largura, alinhamento, excentricidade))
+
+
+def deslocar_polilinha(pontos, s: float) -> tuple[Ponto, ...]:
+    """A polilinha deslocada de `s` na normal à esquerda de cada trecho (negativo: à direita); nos vértices internos, a
+    interseção das duas retas deslocadas. Com −s, desfaz o `eixo_no_centroide` (PB.4: eixo do TQS → linha lançada)."""
     pts = [tuple(map(float, p)) for p in pontos]
     pts = [p for k, p in enumerate(pts) if k == 0 or math.dist(p, pts[k - 1]) > pg.TOL]
     if len(pts) < 2:
         return tuple(pts)
-    s = deslocamento_do_centroide(largura, alinhamento, excentricidade)
     if abs(s) < pg.TOL:
         return tuple(pts)
     dirs = []
@@ -412,6 +419,7 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
         v = pt.ler(viga, pavimento_id, inst.indice)
         aux = _desnivel_auxiliar(edificio, pavimento_id, v)
         topo = inst.cota - aux - v.dfs     # K.9a: nível auxiliar
+        from estructo.modelo.elementos import excentricidade_do_trecho
         # D-411 e D-798: o trecho com entrada em `secoes_trecho` sai com a largura, a altura e o desnível do topo dele
         proprios = {t["trecho"]: t for t in (getattr(v, "secoes_trecho", None) or [])
                     if isinstance(t, dict) and "trecho" in t}
@@ -424,10 +432,11 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
                 i = indices[k - 1]
                 bt, h = float(t["b"]), float(t["h"])
                 z1 = inst.cota - aux - float(t.get("dfs", v.dfs))
-                if abs(bt - float(v.b)) > 1e-9:
-                    base = faixa_viga(pts[i], pts[i + 1], bt, v.alinhamento, v.excentricidade)
+                exc = excentricidade_do_trecho(v, i)                    # T.10f: «EXC» do trecho no TQS
+                if abs(bt - float(v.b)) > 1e-9 or abs(exc - float(v.excentricidade or 0.0)) > 1e-9:
+                    base = faixa_viga(pts[i], pts[i + 1], bt, v.alinhamento, exc)
             saida.append(Prisma(f"{viga.id}:{pavimento_id}:{inst.indice}:{k}", viga.id, "Viga", pavimento_id,
-                                inst.indice, base, (), z1 - h, z1))
+                                inst.indice, base, (), z1 - h, z1, nome=str(getattr(viga, "nome", "") or "")))
     return saida
 
 

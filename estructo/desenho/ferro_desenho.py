@@ -70,6 +70,9 @@ class Ferro:
     # planta de lajes (21/11/2026): recuo extra (mm de papel) da largura da faixa «(680)» escrita junto da ponta
     # direita, para ela sair de cima da faixa de outra barra que cruza ali
     recuo_texto_faixa_mm: float = 0.0
+    # planta de lajes (L.7c5): ±1 impõe o lado da chamada em relação à barra (+1 = o da normal de leitura, acima da barra
+    # horizontal e à esquerda da vertical); 0 = o lado oposto às dobras
+    lado_chamada_laje: float = 0.0
     lado_texto_faixa: float = 1.0   # planta de lajes: −1 põe a largura «(L)» do outro lado da linha da faixa (L.7c1)
     # planta de lajes (22/11/2026): ponto do trecho reto em que a chamada se centra (None = no meio do trecho), para
     # ela sair do cruzamento com a barra da outra direção
@@ -870,6 +873,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     cx = sum(p[0] for p in pts) / len(pts)
     cy = sum(p[1] for p in pts) / len(pts)
     fora = 1.0 if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9 else -1.0
+    if getattr(f, "lado_chamada_laje", 0.0):
+        fora = math.copysign(1.0, f.lado_chamada_laje)
     alt = _altura("texto.corrente")
     af, ent = AFASTAMENTO_TEXTO_LAJE_MM, 1.6 * alt     # entrelinha
 
@@ -1158,8 +1163,24 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         a, b = segs[k]
         ang = _angulo_legivel(_unit(a, b))
         d = f.chamada_abaixo_mm * mm
-        ponto = ((a[0] + b[0]) / 2 + math.sin(ang) * d, (a[1] + b[1]) / 2 - math.cos(ang) * d)
-        textos.append(_texto(texto_chamada(f, formato=formato), ponto, ang, _altura("texto.corrente")))
+        cham = texto_chamada(f, formato=formato)
+        k = cham.find(" C=")
+        alt = _altura("texto.corrente")
+        if getattr(f, "chamada_lado_duas_linhas", False) and k > 0:
+            # L.7c4 (reforço do furo): duas linhas («3 N7 ø 10» / «C=160») do lado imposto, a de cima junto da barra
+            # quando abaixo dela e a de baixo junto quando acima
+            linhas = [cham[:k], cham[k + 1:]]
+            passo = 1.6 * alt * mm
+            bases = [d, d + passo] if d > 0 else [d - passo, d]
+        else:
+            linhas, bases = [cham], [d]
+        # onde a chamada fica ao longo do trecho (fração a partir da ponta de coordenada menor; 0,5 = no meio)
+        fr = getattr(f, "chamada_fracao", 0.5)
+        lo_, hi_ = (a, b) if (a[0], a[1]) <= (b[0], b[1]) else (b, a)
+        cx_, cy_ = lo_[0] + fr * (hi_[0] - lo_[0]), lo_[1] + fr * (hi_[1] - lo_[1])
+        for t, dd_ in zip(linhas, bases):
+            ponto = (cx_ + math.sin(ang) * dd_, cy_ - math.cos(ang) * dd_)
+            textos.append(_texto(t, ponto, ang, alt))
     elif retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
         # vértices (ganchos, dobras, interior do estribo); na barra reta, acima

@@ -636,3 +636,22 @@ def test_vigota_na_planta_com_a_nervura_de_9_cm_e_sapata_de_13():
     for v in vigotas:                                     # cada vigota no vão entre dois blocos (ou bloco e viga)
         y0, y1 = min(p[1] for p in v), max(p[1] for p in v)
         assert not any(a < y1 - 1e-6 and y0 + 1e-6 < b for a, b in faixas)
+
+
+def test_positiva_importada_do_tqs_na_planta_de_montagem():
+    """T.10f (Ronaldo, 02-SUPERIOR, ARP0004: 5 posições, 106 kgf, todas as lajes treliçadas): a positiva do TQS entra
+    na planta de montagem (antes ficava sem nenhum ferro e a relação dava 0 kg), no lugar das barras das nervuras do
+    Estructo; com o nome «… das lajes treliçadas» (maciças em outra planta) ela não entra."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _com_shaft()
+    tipo.armadura_lajes_tqs = {"inferior": {"ferros": [
+        {"n": 2, "qtd": 55, "mult": 1, "phi": 8.0, "reto": 141.4, "dobra_ini": 12.0, "dobra_fim": 12.0, "x": 10.0,
+         "y": 10.0, "angulo": 0.0, "esp": 12.5, "faixas": [[50.0, 10.0, 50.0, 685.0]]}]}}
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    lajes = [x for x in res.lajes.values() if x.trelicada is not None]
+    doc = td.documento_montagem(ed, tipo, lajes)
+    ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
+    assert [(f.marca, f.quantidade, f.comprimento_cm) for f in ferros] == [(2, 55, 165)]
+    doc = td.documento_montagem(ed, tipo, lajes, nome=f"{tipo.nome} - Armadura positiva das lajes treliçadas")
+    assert all(o.ferro is None or o.ferro.marca != 2 or o.ferro.quantidade != 55 for o in doc.objetos)

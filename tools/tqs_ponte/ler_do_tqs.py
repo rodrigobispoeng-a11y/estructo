@@ -1,4 +1,4 @@
-"""PB.3 (T.13, ponte completa e sem perda): lê pela API do TQS V26 os dados do edifício que o LDF não traz e grava o
+r"""PB.3 (T.13, ponte completa e sem perda): lê pela API do TQS V26 os dados do edifício que o LDF não traz e grava o
 `volta.json` que a importação do Estructo aplica (`estructo.tqs.volta`).
 
 Roda no Python do TQS, na máquina do TQS (como o `montar_no_tqs.py`), e só lê: abre o edifício pelo nome, lê os
@@ -13,7 +13,10 @@ Lido (pacote TQS V26, `TQSBuild`; manual Programação TQS Python, seção 9):
 - plantas: nome, pé-direito, classe e repetições;
 - vento NBR 6123 (V0, S1, rugosidade, S3, classe, casos com Ca, ângulo, cota inicial e excentricidades), número de
   casos de desaprumo, modelo estrutural e 2ª ordem (γz ou P-Δ);
-- casos de carga (PERM, ACID e os adicionais do usuário): título, grupo, γf e ψ.
+- casos de carga (PERM, ACID e os adicionais do usuário): título, grupo, γf e ψ;
+- PB.5b: furos horizontais de viga do modelo (`SMOIterator`, `TYPE_FUROVIG`; o LDF não os traz, rodada PB.5 de
+  06/12/2026): planta, ponto em planta, largura, altura, rebaixo, formato e referência, em cm. O furo do TQS não guarda
+  a viga: o Estructo a acha pelo ponto (`estructo.tqs.volta`). Pulado com --sem-furos.
 
 Uso: python ler_do_tqs.py NOME-DO-EDIFICIO [--saida arquivo.json]
 """
@@ -61,6 +64,30 @@ def _caso(cargas, prefixo: str) -> dict | None:
             "gamaf": gamaf, "gamafd": gamafd if igamafd else None, "psi": [psi0, psi1, psi2]}
 
 
+def prefixos_adicionais(cargas, primeiro: int = 1, faltas: int = 3) -> list[str]:
+    """Prefixos dos casos adicionais: os que o TQS lista (`GetAdditionalCasesNumber`/`GetAadditionalCasePrefix`) e
+    os «EST<k>» que a ponte cria (`Montador._caso`), procurados um a um até `faltas` seguidos sem caso. Rodada PB.2b
+    (05/12/2026): com o edifício aberto pela API a lista do TQS veio vazia e os EST5/EST6 não voltaram (hipótese
+    D-1118: a lista só enche com o arquivo de cargas carregado; a procura pelo prefixo não depende dela)."""
+    vistos = []
+    for i in range(_tenta(cargas.GetAdditionalCasesNumber, padrao=0) or 0):
+        p = _tenta(cargas.GetAadditionalCasePrefix, i)
+        if p and p not in vistos:
+            vistos.append(p)
+    k, seguidas = primeiro, 0
+    while seguidas < faltas and k <= primeiro + 100:     # teto: se o TQS não marcar o prefixo indefinido (istat)
+        p = f"EST{k}"
+        v = _tenta(cargas.GetLoad, p)
+        if v and len(v) > 13 and v[13] == 0:
+            seguidas = 0
+            if p not in vistos:
+                vistos.append(p)
+        elif k >= 5:                            # 1 a 4 são os casos fixos do TQS (D-1111): o 1º do usuário é o EST5
+            seguidas += 1
+        k += 1
+    return vistos
+
+
 def ler(ed, B) -> dict:
     """Os critérios do edifício aberto `ed` (TQSBuild.Building) num dicionário pronto para JSON."""
     mat = ed.materials
@@ -85,8 +112,7 @@ def ler(ed, B) -> dict:
         casos_vento.append({"ca": ca, "angulo": ang, "cota_inicial": cti if icti else None, "excentricidades": exc})
     cargas = ed.loads
     casos = [c for c in (_caso(cargas, B.PREFIXOPERM), _caso(cargas, B.PREFIXOACID)) if c]
-    for i in range(_tenta(cargas.GetAdditionalCasesNumber, padrao=0) or 0):
-        prefixo = cargas.GetAadditionalCasePrefix(i)
+    for prefixo in prefixos_adicionais(cargas):
         c = _caso(cargas, prefixo)
         if c:
             c["adicional"] = True
@@ -106,10 +132,49 @@ def ler(ed, B) -> dict:
             "casos": casos}
 
 
+FUROS_ATRIBUTOS = ("insertionX", "insertionY", "width", "height", "recess", "format", "reference")
+
+
+def ler_furos_viga(M, pasta, plantas: list[str]) -> list[dict]:
+    """Furos de viga de cada planta do modelo do edifício já aberto pelo `TQSBuild` (pasta = a do edifício: o
+    `OpenModel` sem a pasta atual nela dá access violation, rodada PB.4). Lê e fecha sem gravar."""
+    import os
+    aqui = str(Path(__file__).resolve().parent)
+    if aqui not in sys.path:
+        sys.path.insert(0, aqui)
+    from montar_no_tqs import _corrigir_beam_opening
+    _corrigir_beam_opening(M)               # a classe BeamOpening do tqs-3.0.23 dá TypeError no GetObject
+    os.chdir(pasta)
+    modelo = M.Model()
+    try:
+        aberto = modelo.file.OpenModel()
+    except TypeError:                       # outra assinatura do pacote
+        aberto = modelo.file.OpenModel(Path(pasta).name)
+    if aberto not in (0, None):
+        raise RuntimeError(f"o TQS não abriu o modelo de {pasta} ({aberto})")
+    saida = []
+    try:
+        for nome in dict.fromkeys(plantas):
+            f = modelo.floors.GetFloor(nome)
+            if f is None:
+                continue
+            for i in range(f.iterator.GetNumObjects(M.TYPE_FUROVIG)):
+                furo = f.iterator.GetObject(M.TYPE_FUROVIG, i)
+                if furo is None:
+                    continue
+                x, y, larg, alt, reb, fmt, ref = (getattr(furo, a) for a in FUROS_ATRIBUTOS)
+                saida.append({"planta": nome, "x": x, "y": y, "largura": larg, "altura": alt, "rebaixo": reb,
+                              "formato": int(fmt), "referencia": int(ref)})
+    finally:
+        modelo.file.Close()
+    return saida
+
+
 def main(argv=None) -> int:
     a = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     a.add_argument("nome")
     a.add_argument("--saida", default="")
+    a.add_argument("--sem-furos", action="store_true", help="não abrir o modelo para ler os furos de viga")
     args = a.parse_args(argv)
     from TQS import TQSBuild as B                    # só na máquina do TQS
     padrao = PASTA_PADRAO / f"{args.nome}.json"
@@ -121,6 +186,11 @@ def main(argv=None) -> int:
         print(f"o TQS não abriu o edifício {args.nome}")
         return 1
     dados = ler(ed, B)
+    if not args.sem_furos:
+        from TQS import TQSModel as M
+        raiz = B.BuildingRoot() or r"C:\TQS"
+        dados["furos_viga"] = ler_furos_viga(M, Path(raiz).resolve() / args.nome, [p["nome"] for p in dados["plantas"]])
+        print(f"{len(dados['furos_viga'])} furo(s) de viga lido(s) do modelo")
     dados["edificio"] = args.nome
     dados["lido_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
     saida.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")

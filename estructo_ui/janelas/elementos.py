@@ -169,6 +169,17 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("simula_cortina", "Simula cortina", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
     Propriedade("adaptacao_plastica", "Adaptação plástica (torção de compatibilidade)", "Detalhamento", ESCOLHA,
                 opcoes=SIM_NAO),
+    # FR.3 (procedimento França 9074, D-1163): balancim, gancho de fachada ou impacto de veículo na borda da viga;
+    # verificação local, a armadura soma-se a um ramo do estribo (fechado)
+    Propriedade("acao_local", "Ação local na borda", "Ações na borda", ESCOLHA, opcoes=_opcoes(el.ACOES_LOCAIS_VIGA),
+                ajuda="Balancim, gancho de manutenção de fachada ou impacto de veículo apoiado na borda da viga. O "
+                "momento por metro dobra a alma no sentido da largura; a armadura dele soma-se a um ramo do estribo, "
+                "que fica fechado. Verificação local, fora das combinações (NBR 8681, ação excepcional). Viga "
+                "invertida em área de circulação de veículos: marcar impacto mesmo sem indicação."),
+    Propriedade("acao_local_inversao", "Inversão da viga (gancho)", "Ações na borda", NUMERO,
+                grandeza="dimensao_secao", minimo=0.0, maximo=5.0, casas=1,
+                ajuda="Altura da viga acima da laje, onde o gancho é preso. Até 30 cm, a viga com gancho fica só com "
+                "a armadura mínima; acima de 75 cm, fora do campo do procedimento (aviso)."),
 ))
 
 
@@ -255,6 +266,19 @@ class AtributosPilar(_NaOcorrencia):
         """Pilar poligonal (grip de vértice, D-42): b e h não descrevem a seção; o campo fica vazio e travado."""
         lance = self._lance()
         return {"b", "h"} if lance is not None and lance.poligono else set()
+
+    @staticmethod
+    def ocultos_para(valores: dict[str, Any]) -> set[str]:
+        """AB.6 (06/12/2026): campos que não se aplicam à forma escolhida NA TELA (antes do Aplicar): as abas além das
+        da forma (L e T têm 2, U tem 3, as outras nenhuma) e o canto do L fora do Em L. Só some da tela; nada se apaga."""
+        forma = valores.get("forma")
+        if not isinstance(forma, str):            # vários valores: mostra tudo
+            return set()
+        n = el.FORMAS_COM_ABAS.get(forma, 0)
+        ocultos = {f"aba{k}_{m}" for k in range(n + 1, 4) for m in ("c", "e")}
+        if forma != "Em L":
+            ocultos.add("canto_abas")
+        return ocultos
 
     def _elemento(self):
         return self.pilar
@@ -650,6 +674,20 @@ class AtributosEscada(_ComNiveis):
         if tipo != "Balanço":
             saida.update(dict.fromkeys(CAMPOS_SO_BALANCO, DICA_SO_BALANCO))
         return saida
+
+    @staticmethod
+    def ocultos_para(valores: dict[str, Any]) -> set[str]:
+        """AB.6: a viga da escada só aparece na espinha de peixe e no balanço, e o lado e a posição dos degraus só no
+        balanço, conforme o Modelo escolhido na tela."""
+        tipo = valores.get("tipo")
+        if not isinstance(tipo, str):
+            return set()
+        ocultos: set[str] = set()
+        if tipo not in ("Espinha de peixe", "Balanço"):
+            ocultos.update(CAMPOS_VIGA_ESCADA, ("altura_viga_usada",))
+        if tipo != "Balanço":
+            ocultos.update(CAMPOS_SO_BALANCO)
+        return ocultos
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.escadas] if self.pavimento else [self.obj.nome]

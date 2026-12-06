@@ -54,8 +54,16 @@ def test_exemplo_so_o_cobrimento_do_reservatorio_alerta(projeto):
     assert sorted(o.elemento for o in i6.ocorrencias) == ["P10", "P11", "P6", "P7"]
     assert all("30 mm" in o.mensagem and "50 mm" in o.mensagem for o in i6.ocorrencias)
     assert itens["FR-PIL-05"].observacao == "12 pilares sobre bloco ou sapata com arranque e gancho"
-    for c in ("FR-PIL-07", "FR-PIL-08", "FR-PIL-09", "FR-PIL-10"):
-        assert itens[c].situacao == cf.NAO_VERIFICAVEL and itens[c].observacao
+    # FR.2a: o acréscimo da sapata fica desligado (D-1063) e o detalhe gravado do exemplo, de antes da regra do
+    # reservatório, termina as barras no fundo da caixa: os 4 pilares do núcleo alertam no FR-PIL-08
+    assert itens["FR-PIL-07"].situacao == cf.NAO_VERIFICAVEL and "9 pilares" in itens["FR-PIL-07"].observacao
+    i8 = itens["FR-PIL-08"]
+    assert i8.situacao == cf.ALERTA
+    assert sorted(o.elemento for o in i8.ocorrencias) == ["P10", "P11", "P6", "P7"]
+    assert all("terminam no fundo" in o.mensagem and "100 cm" in o.mensagem for o in i8.ocorrencias)
+    # FR.2c1 (D-1161): nenhum pilar do exemplo em balanço (β = 1), tracionado ou de compatibilização
+    assert itens["FR-PIL-09"].situacao == cf.OK and "nenhum pilar" in itens["FR-PIL-09"].observacao
+    assert itens["FR-PIL-10"].situacao == cf.NAO_VERIFICAVEL and itens["FR-PIL-10"].observacao
 
 
 def test_cobrimento_do_usuario_para_a_agua_vale(projeto):
@@ -168,7 +176,8 @@ def test_central_recebe_um_aviso_por_ocorrencia_sem_bloquear(projeto):
     e = projeto.edificios[0]
     central = av.montar_central(projeto, e)
     lista = [a for a in central.avisos(origem=av.CONFERENCIA) if a.codigo.startswith("FR-PIL")]   # FR.1c soma outros
-    assert sorted(a.codigo for a in lista) == ["FR-PIL-06"] * 4
+    assert sorted(a.codigo for a in lista) == ["FR-PIL-06"] * 4 + ["FR-PIL-08"] * 4     # FR-PIL-08: FR.2a
+    lista = [a for a in lista if a.codigo == "FR-PIL-06"]
     assert all(a.gravidade == av.AVISO and a.elemento_id and a.ponto is not None for a in lista)
     p6 = _pilar(e, "P6")
     a6 = next(a for a in lista if a.elemento_id == p6.id)
@@ -182,9 +191,9 @@ def test_secao_do_memorial(projeto):
     tab, det = [b for b in sec.blocos if isinstance(b, me.Tabela)]
     pil = [ln for ln in tab.linhas if ln[0].startswith("FR-PIL")]          # as lajes (FR.1b) vêm depois
     assert [ln[0] for ln in pil] == [f"FR-PIL-{k:02d}" for k in range(1, 11)]
-    assert [ln[2] for ln in pil].count(cf.NAO_VERIFICAVEL) == 4
+    assert [ln[2] for ln in pil].count(cf.NAO_VERIFICAVEL) == 2          # FR-PIL-07 e 10 (FR.2a liga o 08, FR.2c1 o 09)
     assert all("D-10" not in ln[3] and "FR.2" not in ln[3] for ln in tab.linhas)   # nada interno no memorial
-    assert [ln[1] for ln in det.linhas if ln[0].startswith("FR-PIL")] == ["P6", "P7", "P10", "P11"]
+    assert [ln[1] for ln in det.linhas if ln[0].startswith("FR-PIL")] == ["P6", "P7", "P10", "P11"] * 2   # 06 e 08
 
 
 def test_memorial_pdf_traz_a_conferencia(projeto, tmp_path):
@@ -203,3 +212,20 @@ def test_item_invalido():
         cf.ItemConferencia("X", "x", "TALVEZ")
     with pytest.raises(ValueError):
         cf.ItemConferencia("X", "x", cf.ALERTA)
+
+
+def test_fr_pil_09_alerta_pilar_em_balanco_com_emenda_de_compressao(projeto):
+    # FR.2c1 (D-1161): o P1 do exemplo marcado em balanço numa direção (β = 2), com o detalhe salvo antes (emendas de
+    # 40φ do escritório, φ12,5: 50 cm): alerta, porque 2·ℓb em C30 = 2·416,97 mm → 85 cm (à mão, como no
+    # test_franca_fr2c1_pilares); os outros não pedem 2·ℓb. Com as emendas de 85 cm (ou mais): OK.
+    e = projeto.edificios[0]
+    p1 = _pilar(e, "P1")
+    p1.flambagem_y = 2.0
+    i9 = _itens(projeto)["FR-PIL-09"]
+    assert i9.situacao == cf.ALERTA and [o.elemento for o in i9.ocorrencias] == ["P1"]
+    assert "2·ℓb" in i9.ocorrencias[0].mensagem and "50 cm < 85 cm" in i9.ocorrencias[0].mensagem
+    for d in e.documentos:
+        arm = ((d.aplicacao or {}).get("dados") or {}).get("armacao") or {}
+        for em in arm.get("emendas") or ():
+            em["comprimento_cm"] = 120          # acima de 2·ℓb de qualquer bitola do exemplo
+    assert _itens(projeto)["FR-PIL-09"].situacao == cf.OK

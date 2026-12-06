@@ -399,3 +399,78 @@ def test_escada_de_outra_planta_nao_e_diferenca(tmp_path):
         m.add_text("L9", dxfattribs={"layer": "NOMELAJE", "insert": (300, 60)})
     assert _mensagens(_conferir(tmp_path, ed, cob, mais=nomes)) == [
         "L9: laje da fôrma do TQS que não está na planta do Estructo"]
+
+
+def test_bloco_na_camada_sapatas_do_tqs(tmp_path):
+    """T.10f (Yara, 00-FUNDAÇÃO): o TQS desenha o bloco na camada SAPATAS. Bloco do Estructo de 1,00 × 0,60 centrado em
+    (5,00; 0,00) e, na fôrma do TQS, só as 4 arestas dele: confere (antes, «4 linha(s) de sapata ... sem sapata do
+    Estructo»)."""
+    from estructo.modelo import elementos as el
+    e, pav = _sapatas()
+    pav.sapatas = [s for s in pav.sapatas if s.nome != "S7"]
+    from estructo.fundacoes.blocos.contrato import Estaca
+    pav.blocos.append(el.BlocoEstacas(nome="S7", origem=(5.0, 0.0),
+                                      contorno=[(-0.5, -0.3), (0.5, -0.3), (0.5, 0.3), (-0.5, 0.3)],
+                                      estacas=[Estaca("E1", 0.0, 0.0, 0.30)]))
+    d = ezdxf.new()
+    m = d.modelspace()
+    m.add_circle((0, 0), 20, dxfattribs={"layer": "PILNASC"})
+    m.add_polyline2d([(490.5, -15), (509.5, -15), (509.5, 15), (490.5, 15)], close=True,
+                     dxfattribs={"layer": "PILNASC"})
+    base = [(450, -30), (550, -30), (550, 30), (450, 30)]
+    for k in range(4):
+        m.add_polyline2d([base[k], base[(k + 1) % 4]], dxfattribs={"layer": "SAPATAS"})
+    d.saveas(tmp_path / "FOR0001.DXF")
+    msgs = _mensagens(fd.conferir(e, pav.id, fd.ler_formas(tmp_path / "FOR0001.DXF")))
+    assert not any("sapata" in x for x in msgs if "S1" not in x), msgs
+
+
+def test_bloco_fora_da_camada_sapatas_nao_se_confere(tmp_path):
+    """T.10f (Rangel, FOR0002): fôrma do TQS sem nenhuma linha na camada SAPATAS (blocos em outra camada): o bloco do
+    Estructo não sai como «4 de 4 arestas fora da fôrma do TQS»."""
+    from estructo.fundacoes.blocos.contrato import Estaca
+    from estructo.modelo import elementos as el
+    e, pav = _sapatas()
+    pav.sapatas = []
+    pav.blocos.append(el.BlocoEstacas(nome="B7", origem=(5.0, 0.0),
+                                      contorno=[(-0.5, -0.3), (0.5, -0.3), (0.5, 0.3), (-0.5, 0.3)],
+                                      estacas=[Estaca("E1", 0.0, 0.0, 0.30)]))
+    d = ezdxf.new()
+    d.modelspace().add_circle((0, 0), 20, dxfattribs={"layer": "PILNASC"})
+    d.saveas(tmp_path / "FOR0001.DXF")
+    msgs = _mensagens(fd.conferir(e, pav.id, fd.ler_formas(tmp_path / "FOR0001.DXF")))
+    assert not any("B7" in x for x in msgs), msgs
+
+
+def test_ponto_de_cota_em_face_fora_de_esquadro():
+    """T.10f (Yara 02-COBERTURA, V147: face de (35,062; 6,062) a (35,059; 3,623), 3 mm em 2,44 m, igual no TQS): a cota
+    horizontal que nasce no canto de baixo (35,06; 3,62) cai nessa face. Antes a face saía da conta (seno 0,0012 >
+    0,001) e, com ela, a coordenada vinha da ponta de cima (35,062, 2 mm fora). Oráculo: a coordenada da face na
+    altura do ponto, y = 3,623 → x = 35,059."""
+    from estructo.tqs import formas_dxf as fd
+    linhas = [("viga V147", ((35.062, 6.062), (35.059, 3.623)))]
+    coords = fd._coordenadas(linhas, (1.0, 0.0))
+    achou, c, rot = fd._referencia((35.0593, 3.623), (1.0, 0.0), coords, 0.001)
+    assert achou and rot == "viga V147" and c == pytest.approx(35.059, abs=1e-6)
+    # uma linha inclinada de verdade (5°) continua fora
+    assert fd._coordenadas([("x", ((0.0, 0.0), (0.0875, 1.0)))], (1.0, 0.0)) == []
+
+
+def test_borda_livre_no_nivel_234(tmp_path):
+    """T.10f (Rangel 02-SUPERIOR, FOR0004.DWG): a borda livre da laje em balanço vem no nível 234 da fôrma do TQS (no
+    lugar do 237). O caso da cota acima com as bordas da L1 no 234: nenhuma diferença; sem elas, as bordas do Estructo
+    ficam «só no Estructo»."""
+    _proj, ed, cob, _laje = _caso(vigas=("V3", "V4"))
+
+    def mais(m, camada="234"):
+        for x in (-10, 10, 390, 410):
+            m.add_line((x, 10), (x, 240), dxfattribs={"layer": "VIGAS"})
+        if camada:
+            for y in (0, 250):
+                m.add_line((10, y), (390, y), dxfattribs={"layer": camada})
+        m.add_text("V3", dxfattribs={"layer": "NOMEVIGA", "insert": (15, 125)})
+        m.add_text("V4", dxfattribs={"layer": "NOMEVIGA", "insert": (415, 125)})
+
+    assert _mensagens(_conferir(tmp_path, ed, cob, mais=mais)) == []
+    msgs = _mensagens(_conferir(tmp_path, ed, cob, mais=lambda m: mais(m, None)))
+    assert any("borda livre de laje só no Estructo" in x for x in msgs), msgs

@@ -407,9 +407,15 @@ class ProcessamentoMixin:
                            None)
             if cortina is not None:
                 self._calculos_cortina[cortina_id] = (copy.deepcopy(cortina), res)
-        res = dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
+        from estructo_ui.janelas import em_segundo_plano
+
+        def detalhar():                               # IU.F20: fora da linha da tela, com a janela de andamento
+            return em_segundo_plano.executar(
+                lambda: dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes),
+                "Aplicando os detalhes ao projeto…", self, titulo="Detalhamento")
+        res = detalhar()
         if self.perguntar_forma_tqs(e, res):          # T.9: mantida a armadura do TQS na fôrma nova, detalha de novo
-            res = dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
+            res = detalhar()
         if res.refeitos_emitidos:
             nomes = ", ".join(res.refeitos_emitidos.values())
             if not self.confirmar_detalhar(f"O cálculo mudou {nomes}, que já está(ão) em folha emitida. Refazer? A "

@@ -12,19 +12,24 @@ from typing import Any, Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
-    QWidget,
+    QComboBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton,
+    QVBoxLayout, QWidget,
 )
 
 from estructo.propriedades import (
     CALCULADO, ESCOLHA, NUMERO, TEXTO, VALOR_MISTO, DescricaoObjeto, valores_comuns,
 )
-from estructo_ui.entrada import MISTO, BarraAplicarCancelar, CampoEscolha, CampoNumerico, Mensagem
+from estructo_ui.entrada import (
+    MISTO, BarraAplicarCancelar, CampoChave, CampoEscolha, CampoNumerico, CampoSegmentado, Mensagem)
+from estructo_ui.janelas.croqui_calculadora import FiguraElemento
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 
 
 PASTA_AJUDA = Path(__file__).resolve().parent / "ajuda"
+ROTULO_MIN_PX = 80           # largura mínima do rótulo que quebra (FR.3b1); abaixo dela ele sumia ao lado de campo largo
+BUSCA_A_PARTIR_DE = 12       # AB.6: painéis com mais campos que isso ganham a busca de propriedade
+LARGURA_PROPRIEDADES = 320  # AB.6: px do painel Propriedades no modelador (antes 250: rótulos em 3 ou 4 linhas)
 
 
 def figura_ajuda(nome: str) -> Path:
@@ -94,8 +99,36 @@ class CampoTexto(QLineEdit):
         self.textoAlterado.emit(texto)
 
 
+class RotuloElidido(QLabel):
+    """AB.6: rótulo de uma linha só; o que não cabe vira «…» e o texto inteiro vai para a dica (antes o rótulo
+    quebrava em 3 ou 4 linhas no painel estreito e às vezes ficava espremido na vertical)."""
+
+    def __init__(self, texto: str) -> None:
+        super().__init__(texto)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(40)
+
+    def sizeHint(self):
+        dica = super().sizeHint()
+        dica.setWidth(min(dica.width(), 150))
+        return dica
+
+    def paintEvent(self, _evento) -> None:
+        from PySide6.QtGui import QPainter
+        p = QPainter(self)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.setFont(self.font())
+        texto = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width())
+        p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), texto)
+        p.end()
+        cortado = texto != self.text()
+        if cortado != bool(self.property("cortado")):
+            self.setProperty("cortado", cortado)
+            self.setToolTip(self.text() if cortado else "")
+
+
 class GrupoRecolhivel(QWidget):
-    def __init__(self, titulo: str) -> None:
+    def __init__(self, titulo: str, grade: bool = False) -> None:
         super().__init__()
         self.setObjectName(f"grupo_{titulo}")
         coluna = QVBoxLayout(self)
@@ -112,11 +145,30 @@ class GrupoRecolhivel(QWidget):
         self.botao.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         coluna.addWidget(self.botao)
         self.corpo = QWidget()
-        self.formulario = QFormLayout(self.corpo)
-        self.formulario.setContentsMargins(8, 4, 4, 6)
-        self.formulario.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.grade: QGridLayout | None = None
+        if grade:                    # AB.6: rótulo 40 % e campo 60 % da largura, em qualquer largura de painel
+            self.formulario = None
+            self.grade = QGridLayout(self.corpo)
+            self.grade.setContentsMargins(10, 6, 8, 8)
+            self.grade.setHorizontalSpacing(8)
+            self.grade.setVerticalSpacing(6)
+            self.grade.setColumnStretch(0, 2)
+            self.grade.setColumnStretch(1, 3)
+        else:
+            self.formulario = QFormLayout(self.corpo)
+            self.formulario.setContentsMargins(8, 4, 4, 6)
+            self.formulario.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         coluna.addWidget(self.corpo)
         self.botao.toggled.connect(self._alternar)
+
+    def linha(self, rotulo: QWidget | None, campo: QWidget) -> None:
+        """Uma linha da grade: rótulo à esquerda e campo à direita; sem rótulo, o campo ocupa as duas colunas."""
+        i = self.grade.rowCount()
+        if rotulo is None:
+            self.grade.addWidget(campo, i, 0, 1, 2)
+        else:
+            self.grade.addWidget(rotulo, i, 0)
+            self.grade.addWidget(campo, i, 1)
 
     def _alternar(self, aberto: bool) -> None:
         self.corpo.setVisible(aberto)
@@ -141,7 +193,20 @@ class Inspector(QWidget):
         self.titulo.setObjectName("rotuloSelecao")
         cabecalho.addWidget(self.simbolo)
         cabecalho.addWidget(self.titulo, 1)
+        self.subtitulo = QLabel()                 # AB.6: o tipo do elemento ao lado do nome
+        self.subtitulo.setObjectName("textoSecundario")
+        cabecalho.addWidget(self.subtitulo)
         coluna.addLayout(cabecalho)
+        self.busca = QLineEdit()                  # AB.6: busca de propriedade nos painéis longos
+        self.busca.setObjectName("buscaPropriedade")
+        self.busca.setPlaceholderText("Buscar propriedade…")
+        self.busca.setClearButtonEnabled(True)
+        self.busca.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
+        self.busca.textChanged.connect(self._filtrar)
+        caixa_busca = QHBoxLayout()
+        caixa_busca.setContentsMargins(8, 0, 8, 4)
+        caixa_busca.addWidget(self.busca)
+        coluna.addLayout(caixa_busca)
         self.dica = QLabel("Selecione um item na árvore ou numa vista para ver as propriedades.")
         self.dica.setWordWrap(True)
         self.dica.setContentsMargins(8, 0, 8, 0)
@@ -159,6 +224,11 @@ class Inspector(QWidget):
         self.barra.cancelar.connect(self._recarregar)
         self.campos: dict[str, QWidget] = {}
         self.grupos: dict[str, GrupoRecolhivel] = {}
+        self.linhas: dict[str, tuple[QLabel, QWidget, QWidget, str]] = {}   # chave → (rótulo, caixa, linha, grupo)
+        self.ocultos: set[str] = set()            # campos que não se aplicam: fora da tela
+        self.travados: set[str] = set()
+        self._regras_ocultos: list = []
+        self.figura: FiguraElemento | None = None
         self.descricao: DescricaoObjeto | None = None
         self.objetos: list[dict[str, Any]] = []
         self.painel_externo: QWidget | None = None
@@ -185,6 +255,8 @@ class Inspector(QWidget):
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
         self.simbolo.clear()
+        self.subtitulo.clear()
+        self.busca.hide()
         self.dica.hide()
         self.barra.campos = []
         self.barra.hide()
@@ -220,6 +292,8 @@ class Inspector(QWidget):
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
         self.simbolo.clear()
+        self.subtitulo.clear()
+        self.busca.hide()
         self.dica.setText(dica or "Selecione um item na árvore ou numa vista para ver as propriedades.")
         self.dica.show()
         self.rolagem.setWidget(QWidget())
@@ -231,31 +305,46 @@ class Inspector(QWidget):
         self.descricao, self.objetos = descricao, list(objetos)
         self.simbolo.setPixmap(icone(descricao.icone).pixmap(20, 20))
         self.titulo.setText(titulo if len(objetos) == 1 else f"{len(objetos)} × {descricao.tipo}")
+        self.subtitulo.setText(descricao.tipo if len(objetos) == 1 and descricao.tipo != titulo else "")
         self.dica.hide()
         valores = valores_comuns(descricao, objetos)
         conteudo = QWidget()
+        conteudo.setObjectName("conteudoInspector")
         coluna = QVBoxLayout(conteudo)
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(2)
-        self.campos, self.grupos = {}, {}
+        self.campos, self.grupos, self.linhas = {}, {}, {}
         self.barra.campos = []
+        self.figura = None
+        if len(objetos) == 1 and descricao.icone in FiguraElemento.TIPOS:     # AB.6c: figura viva no alto
+            self.figura = FiguraElemento(descricao.icone)
+            coluna.addWidget(self.figura)
         for nome_grupo in descricao.grupos():
-            grupo = GrupoRecolhivel(nome_grupo)
+            grupo = GrupoRecolhivel(nome_grupo, grade=True)
             self.grupos[nome_grupo] = grupo
             for p in descricao.do_grupo(nome_grupo):
                 campo = self._criar_campo(p, valores[p.chave])
                 campo.setObjectName(f"campo_{p.chave}")
                 self.campos[p.chave] = campo
-                grupo.formulario.addRow(self._rotulo(p), self._com_botoes(p, campo))
+                rotulo, caixa_rotulo = self._rotulo_e_caixa(p)
+                caixa = self._com_botoes(p, campo)
+                grupo.linha(caixa_rotulo, caixa)
+                self.linhas[p.chave] = (rotulo, caixa_rotulo, caixa, nome_grupo)
                 if p.editavel:
                     self.barra.acompanhar(campo)
+                    for nome in ("valorAlterado", "escolhaAlterada", "textoAlterado"):
+                        sinal = getattr(campo, nome, None)
+                        if sinal is not None:
+                            sinal.connect(lambda *_, c=p.chave: self._marcar_alterado(c))
                     if isinstance(campo, CampoTexto):
-                        grupo.formulario.addRow("", campo.mensagem)
+                        grupo.linha(None, campo.mensagem)
                         campo.textoAlterado.connect(lambda *_: self.barra.atualizar())
             coluna.addWidget(grupo)
-        # campos que o objeto trava (ex.: b e h do pilar poligonal, pedido de 10/11/2026 00h02): vazios e desabilitados
+        # campos que o objeto trava (ex.: b e h do pilar poligonal, pedido de 10/11/2026 00h02): desabilitados e, desde
+        # o AB.6 (06/12/2026), fora da tela: as abas do pilar retangular e a viga da escada lisa não ocupam o painel
         travados = set().union(*(o.travados() for o in self.objetos if hasattr(o, "travados")))
-        for chave in travados & set(self.campos):
+        self.travados = travados & set(self.campos)
+        for chave in self.travados:
             campo = self.campos[chave]
             if isinstance(campo, CampoNumerico):
                 campo.definir_valor(None)
@@ -276,8 +365,67 @@ class Inspector(QWidget):
             self.campos[chave].setToolTip(bloqueados[chave])
         coluna.addStretch(1)
         self.rolagem.setWidget(conteudo)
+        self.busca.blockSignals(True)
+        self.busca.clear()
+        self.busca.blockSignals(False)
+        # AB.6: o que não se aplica ao valor escolhido na tela (a forma do pilar, o modelo da escada) some na hora
+        self._regras_ocultos = [o.ocultos_para for o in self.objetos[:1] if hasattr(o, "ocultos_para")]
+        if self._regras_ocultos:
+            for campo in self.campos.values():
+                sinal = getattr(campo, "escolhaAlterada", None)
+                if sinal is not None:
+                    sinal.connect(lambda *_: self._reavaliar_ocultos())
+        self._reavaliar_ocultos(filtrar=False)
+        if self.figura is not None:
+            for campo in self.campos.values():
+                for nome in ("valorAlterado", "escolhaAlterada"):
+                    sinal = getattr(campo, nome, None)
+                    if sinal is not None:
+                        sinal.connect(lambda *_: self._atualizar_figura())
+            self._atualizar_figura()
+        self.busca.setVisible(len(self.campos) - len(self.ocultos) > BUSCA_A_PARTIR_DE)
+        self._filtrar("")
         self.barra.show()
         self.barra.atualizar()
+
+    def _atualizar_figura(self) -> None:
+        self.figura.definir({chave: self.campos[chave].valor() for chave in ("b", "h", "forma")
+                             if chave in self.campos and hasattr(self.campos[chave], "valor")})
+
+    def _reavaliar_ocultos(self, filtrar: bool = True) -> None:
+        valores = {chave: campo.valor() for chave, campo in self.campos.items() if hasattr(campo, "valor")}
+        ocultos = set(self.travados)
+        for regra in getattr(self, "_regras_ocultos", ()):
+            ocultos |= regra(valores) & set(self.campos)
+        self.ocultos = ocultos
+        if filtrar:
+            self._filtrar(self.busca.text())
+
+    def _filtrar(self, termo: str) -> None:
+        """Mostra só as propriedades cujo rótulo (ou grupo) tem o termo; grupos sem nenhuma somem. Os campos que não se
+        aplicam continuam fora."""
+        termo = termo.strip().casefold()
+        visiveis: dict[str, int] = {}
+        for chave, (rotulo, caixa_rotulo, caixa, grupo) in self.linhas.items():
+            mostra = chave not in self.ocultos and (not termo or termo in rotulo.text().casefold()
+                                                    or termo in grupo.casefold())
+            caixa_rotulo.setVisible(mostra)
+            caixa.setVisible(mostra)
+            visiveis[grupo] = visiveis.get(grupo, 0) + mostra
+        for nome, grupo in self.grupos.items():
+            grupo.setVisible(visiveis.get(nome, 0) > 0)
+            if termo and not grupo.botao.isChecked():
+                grupo.botao.setChecked(True)
+
+    def _marcar_alterado(self, chave: str) -> None:
+        """AB.6: o rótulo do campo alterado (ainda não aplicado) fica âmbar e em negrito, como na Central de critérios."""
+        rotulo = self.linhas[chave][0]
+        campo = self.campos[chave]
+        alterado = bool(getattr(campo, "alterado", lambda: False)())
+        if bool(rotulo.property("alterado")) != alterado:
+            rotulo.setProperty("alterado", alterado)
+            rotulo.style().unpolish(rotulo)
+            rotulo.style().polish(rotulo)
 
     def alteracoes(self) -> dict[str, Any]:
         return {chave: campo.valor() for chave, campo in self.campos.items()
@@ -314,10 +462,15 @@ class Inspector(QWidget):
 
     @staticmethod
     def _rotulo(p) -> QWidget:
-        rotulo = QLabel(p.rotulo)
-        rotulo.setWordWrap(True)                  # painel estreito: o rótulo quebra, o campo não some
+        return Inspector._rotulo_e_caixa(p)[1]
+
+    @staticmethod
+    def _rotulo_e_caixa(p) -> tuple[QLabel, QWidget]:
+        """O rótulo (uma linha, «…» se não couber) e o que vai na grade: o rótulo ou ele com o ⓘ da ajuda."""
+        rotulo = RotuloElidido(p.rotulo)
+        rotulo.setObjectName("rotuloPropriedade")
         if not p.ajuda:
-            return rotulo
+            return rotulo, rotulo
         caixa = QWidget()
         linha = QHBoxLayout(caixa)
         linha.setContentsMargins(0, 0, 0, 0)
@@ -328,14 +481,20 @@ class Inspector(QWidget):
         ajuda.setPixmap(icone("info").pixmap(14, 14))
         ajuda.setToolTip(texto_ajuda(p))
         ajuda.setCursor(Qt.CursorShape.WhatsThisCursor)
-        linha.addWidget(ajuda, 0, Qt.AlignmentFlag.AlignTop)
-        return caixa
+        linha.addWidget(ajuda, 0)
+        caixa.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        return rotulo, caixa
 
     def _criar_campo(self, p, valor) -> QWidget:
         if p.tipo == NUMERO:
             return CampoNumerico(p.grandeza, valor, minimo=p.minimo, maximo=p.maximo,
                                  minimo_inclusivo=p.minimo_inclusivo, casas=p.casas, obrigatorio=p.obrigatorio)
         if p.tipo == ESCOLHA:
+            # AB.6: Sim/Não vira chave; 2 ou 3 opções curtas, seletor segmentado; o resto, lista suspensa
+            if CampoChave.serve(p.opcoes):
+                return CampoChave(p.opcoes, valor)
+            if CampoSegmentado.serve(p.opcoes, self.fontMetrics()):
+                return CampoSegmentado(p.opcoes, valor)
             campo = CampoEscolha(p.opcoes, valor)
             campo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             campo.setMinimumContentsLength(8)   # opção longa não alarga o painel
@@ -343,6 +502,8 @@ class Inspector(QWidget):
         if p.tipo == CALCULADO:
             rotulo = QLabel(MISTO if valor is VALOR_MISTO else str(valor))
             rotulo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            rotulo.setWordWrap(True)              # AB.6: texto calculado longo quebra em vez de alargar o painel
+            rotulo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             return rotulo
         assert p.tipo == TEXTO
         return CampoTexto(valor, p.obrigatorio)

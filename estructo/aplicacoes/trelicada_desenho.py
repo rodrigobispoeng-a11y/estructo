@@ -304,10 +304,18 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
             objetos.append(ld._texto(ld.N_NOME, lp.nome, (x_h - ENTRE_NOME_H_MM * mm, y0), NOME_LAJE_MM,
                                      math.pi / 2))
             objetos.append(ld._texto(ld.N_NOME, texto, (x_h, y0), H_LAJE_MM, math.pi / 2))
-    proxima = 0                               # S.5: barras de baixo e estribos das nervuras dos shafts
-    for lp in processadas:
-        novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
-        objetos += novos
+    # T.10f (Ronaldo, 02-SUPERIOR, ARP0004 do TQS: 5 posições, 106 kgf): a positiva importada do TQS entra na planta de
+    # montagem no lugar das barras das nervuras do Estructo, como na `laje_desenho.documento`. Com a positiva das
+    # maciças em outra planta («… das lajes treliçadas»), os ferros do TQS ficam nela (não se contam duas vezes)
+    tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(ld.dm.INFERIOR)
+    if tqs_face and not (nome or "").endswith("das lajes treliçadas"):
+        from estructo.tqs.armadura_lajes import ferros_da_planta
+        objetos += [dd.ObjetoDesenho(nivel=ld.N_FERRO, ferro=f) for f in ferros_da_planta(tqs_face, ld.dm.INFERIOR)]
+    else:
+        proxima = 0                           # S.5: barras de baixo e estribos das nervuras dos shafts
+        for lp in processadas:
+            novos, proxima = ld.ferros_das_nervuras(lp, ld.dm.INFERIOR, proxima, escala)
+            objetos += novos
     _afastar_tipos_dos_rotulos(objetos, mm, base=_base_vigota(pavimento, processadas[0]) if processadas else 0.09)
     ld._deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala,
                                    mm, (N_TIPO_VIGOTA,))

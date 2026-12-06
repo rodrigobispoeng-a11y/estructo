@@ -2,8 +2,11 @@
 
 LDF inventados com os números do Mod-Padrão (B1 e B4, conferidos com a BLOCO.LST e a planta de fôrmas do TQS).
 Oráculo à mão:
-- B1: R 135/60 com BASE 67,5/30 no nó (0; 0) → contorno centrado no nó; 2 estacas ø30 a 75 cm → x = ±0,375 m;
-  espaçamento 75/30 = 2,5 D; folga da face da estaca à borda = 135/2 − 37,5 − 15 = 15 cm; altura 50; DFS 35;
+- B1: R 135/60 com BASE 67,5/30 no nó (0; 0) → contorno centrado no nó; 2 estacas ø25 a 75 cm → x = ±0,375 m;
+  espaçamento 75/25 = 3,0 D; folga da face da estaca à borda = 135/2 − 37,5 − 12,5 = 17,5 cm; altura 50; DFS 35;
+  (oráculo corrigido com o ok do Eng. Rodrigo, 06/12/2026 04h32 UTC: o diâmetro é o 11º número depois de FUNDACAO,
+  «25.00»; o 15º, «30.00», é a DisF da BLOCO.LST, distância do eixo da estaca à face = 135/2 − 37,5 = 30 cm, que
+  coincidia com o ø30 lido antes. Conferido na BLOCO.LST de quatro edifícios. Folga do B4: 30 − 12,5 = 17,5 cm.)
 - B4: polígono de 6 vértices do TQS (triângulo de cantos cortados, lado reto em x = −793,649): 3 estacas a 75 cm, as
   duas do lado reto a 15 + 15 = 30 cm dele (x = −763,649) e a terceira na ponta, a 75·√3/2 = 64,95 cm delas.
 """
@@ -61,9 +64,9 @@ def test_bloco_de_2_estacas_retangular():
     assert b1.angulo == 0.0
     assert sorted((round(x, 6), round(y, 6)) for x, y in b1.contorno) == [(-0.675, -0.3), (-0.675, 0.3), (0.675, -0.3),
                                                                          (0.675, 0.3)]
-    assert [s.diametro for s in b1.estacas] == pytest.approx([0.30, 0.30])
+    assert [s.diametro for s in b1.estacas] == pytest.approx([0.25, 0.25])
     assert b1.altura == pytest.approx(0.50) and b1.desnivel_topo == pytest.approx(0.35) and b1.arranjo == "2 em linha"
-    assert b1.espacamento_d == pytest.approx(2.5) and b1.folga_borda == pytest.approx(0.15)
+    assert b1.espacamento_d == pytest.approx(3.0) and b1.folga_borda == pytest.approx(0.175)
     pa = next(p for p in e.pilares if p.nome == "PA")
     assert b1.pilares == [pa.id]
     assert not any("B1" in a for a in avisos)
@@ -90,4 +93,28 @@ def test_bloco_triangular_pelo_poligono_do_tqs():
     assert [round(x, 4) for x, _y in pts[:2]] == [-7.6365, -7.6365]           # 30 cm do lado reto
     assert pts[2][0] == pytest.approx(-7.63649 + 0.75 * math.sqrt(3) / 2, abs=1e-4)
     assert all(math.dist(a, b) == pytest.approx(0.75, abs=1e-6) for a in pts for b in pts if a != b)
-    assert b4.folga_borda == pytest.approx(0.15, abs=1e-3)
+    assert b4.folga_borda == pytest.approx(0.175, abs=1e-3)
+
+
+def test_embutimento_e_comprimento_das_estacas_do_ldf():
+    """D-1171 (rodada PB.4b): o 12º número do FUNDACAO é o embutimento (cm) e o 16º o comprimento da estaca (cm). No
+    B1 do Mod-Padrão: 5 cm e 800 cm."""
+    e, _ = _edificio()
+    b1 = next(b for b in e.pavimentos[0].blocos if b.nome == "B1")
+    assert b1.embutimento == pytest.approx(0.05)
+    assert [s.comprimento for s in b1.estacas] == pytest.approx([8.0, 8.0])
+
+
+def test_bloco_triangular_usa_o_espacamento_do_sy():
+    """D-1171 (rodada PB.4b, EST-PB4B): no formato 1 o TQS refez o SX (80,72) e guardou os 90 cm enviados no SY; com
+    SY 0 (Mod-Padrão, B4) vale o SX. Oráculo: estacas a 90 cm entre eixos (lado do triângulo)."""
+    texto = BASE.replace(DADOS_B4, DADOS_B4.replace("3 1 25.00 5.00 75.00 0.00 30.00 800.00",
+                                                    "3 1 30.00 5.00 80.72 90.00 30.00 1000.00"))
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(texto, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(TOPO, 9.80665))]
+    e, _ = edificio_de_ldf("T", plantas, 25.0)
+    b4 = next(b for b in e.pavimentos[0].blocos if b.nome == "B4")
+    ests = b4.estacas
+    lados = sorted(math.dist((p.x, p.y), (q.x, q.y)) for i, p in enumerate(ests) for q in ests[i + 1:])
+    assert lados == pytest.approx([0.90, 0.90, 0.90])
+    assert all(s.comprimento == pytest.approx(10.0) for s in ests)

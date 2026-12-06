@@ -183,3 +183,33 @@ def test_vigas_em_cotas_diferentes_a_mais_alta_fica_inteira():
     # volume conservado sem sobreposição: 4,0 × 0,15 × 0,40 − 0,0225 × 0,10 = 0,24 − 0,00225
     assert sum(p.volume for p in out["V1"]) == pytest.approx(0.24 - 0.00225)
     assert len({p.id for p in out["V1"]}) == 3
+
+
+def test_viga_no_no_do_meio_de_outra_nao_estica_alem_da_face():
+    """T.10 (Eng. Rodrigo, 05/12/2026, «o trecho excedente ocorre em diversas vigas», Ronaldo 01-TERREO V2 × V17): a
+    V17 do TQS tem dois trechos em linha reta, (0, 0)→(0, 3) e (0, 3)→(0, 6); a V2 sai do nó do meio, (0, 3)→(4, 3).
+    É um T, não um L: a V2 não avança. Oráculo à mão: o sólido da V2 vai de x = 0 (eixo da V17) a x = 4, e o recorte
+    tira a parte dentro da V17 (até a face x = 0,1); nenhum pedaço da V2 fica em x < 0,1."""
+    from estructo.geometria.encontros import fechar_cantos
+    from estructo.geometria.solidos import faixa_viga
+
+    def viga(ident, el, a, b):
+        return Prisma(ident, el, "Viga", "p", 1, faixa_viga(a, b, 0.2), (), -0.5, 0.0)
+    prismas = [viga("V17:p:1:1", "V17", (0, 0), (0, 3)), viga("V17:p:1:2", "V17", (0, 3), (0, 6)),
+               viga("V2:p:1:1", "V2", (0, 3), (4, 3))]
+    fechados = {p.id: p for p in fechar_cantos(prismas)}
+    assert min(x for x, _y in fechados["V2:p:1:1"].contorno) == pytest.approx(0.0)
+    pedacos = recortar_encontros(prismas)["V2"]
+    assert min(x for p in pedacos for x, _y in p.contorno) == pytest.approx(0.1)
+
+
+def test_canto_em_l_avanca_meia_largura():
+    """T.10: o canto em L comum continua fechado depois da mudança: cada viga avança b/2 = 0,1 até a face de fora da
+    outra (oráculo à mão: A e B largas 0,2 com o canto em (0, 0))."""
+    from estructo.geometria.encontros import fechar_cantos
+    from estructo.geometria.solidos import faixa_viga
+    a = Prisma("A:p:1:1", "A", "Viga", "p", 1, faixa_viga((0, 0), (4, 0), 0.2), (), -0.5, 0.0)
+    b = Prisma("B:p:1:1", "B", "Viga", "p", 1, faixa_viga((0, 0), (0, 3), 0.2), (), -0.5, 0.0)
+    f = {p.id: p for p in fechar_cantos([a, b])}
+    assert min(x for x, _y in f["A:p:1:1"].contorno) == pytest.approx(-0.1)
+    assert min(y for _x, y in f["B:p:1:1"].contorno) == pytest.approx(-0.1)

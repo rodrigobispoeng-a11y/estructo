@@ -55,6 +55,7 @@ class Cores:
     principal_texto: str = "#FFFFFF"       # texto do botão principal
     principal_desabilitado: str = "#9CC9C5"
     # Q.8b9: vistas do bloco (planta, cortes e 3D do visualizador), antes escritas à mão nos módulos
+    icone_preenchimento: str = "#DCE6EF"   # AB.1 (06/12/2026): preenchimento claro dos ícones em dois tons
     bloco_concreto: str = "#ECEEF1"        # bloco na planta e nos cortes
     bloco_pilar: str = "#96989C"           # pilar (com transparência na planta)
     bloco_estaca: str = "#D2C8B4"          # estaca sem a camada de aproveitamento
@@ -80,7 +81,7 @@ class Espacos:
     unidade_px: int = 4
     raio_px: int = 3
     altura_campo_px: int = 24
-    icone_pequeno_px: int = 16
+    icone_pequeno_px: int = 20         # AB.1 (06/12/2026): ribbon 20/32 px (antes 16/28 fixos no código)
     icone_grande_px: int = 32
 
 
@@ -97,7 +98,7 @@ CORES_ESCURO = Cores(
     selecao_vista="#0BC8AF", selecao_lista="#1E5A55", selecao_lista_texto="#E6F4F2", ambar="#F0A92B",
     ambar_fundo="#3B3222", vermelho="#EF6461", vermelho_fundo="#3D2629", verde_ok="#66BB6A",
     ambiente_texto="#AFC0D4", ribbon_aba_hover="#2F3E50", hover_botao="#2C4A4F", linha_alternada="#2E3C4C",
-    principal_texto="#FFFFFF", principal_desabilitado="#3E5E63",
+    principal_texto="#FFFFFF", principal_desabilitado="#3E5E63", icone_preenchimento="#3E5268",
     bloco_concreto="#2F3B48", bloco_pilar="#6B7480", bloco_estaca="#6E6656", bloco_rotulo_fundo="#E6EAEF",
     bloco_3d_concreto="#8A9199", bloco_3d_pilar="#6F757D", bloco_3d_estaca="#857F70",
     bloco_3d_fundo_topo="#1C232C", bloco_3d_fundo_base="#10151B",
@@ -199,6 +200,8 @@ QListView#listaBusca::item {{ padding: 3px 8px; }}
 QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda};
     border-left: 4px solid {c.petroleo}; }}
 QLabel#dicaBarraOpcoes {{ color: {c.texto_secundario}; }}
+QLabel#rotuloPropriedade[alterado="true"] {{ color: {c.ambar}; font-weight: 600; }}
+QLabel#textoSecundario {{ color: {c.texto_secundario}; }}
 QLabel#tituloVista {{ font-weight: 600; }}
 QLabel#dicaVista {{ color: {c.texto_secundario}; padding: 6px; }}
 QTreeWidget#itensPasta {{ background: {c.fundo_painel}; border: none; }}
@@ -223,16 +226,45 @@ QTabWidget#ribbon > QTabBar::tab {{ background: {c.ribbon_abas}; padding: 6px 16
 QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-weight: 700;
     border-bottom: 3px solid {c.petroleo_aba}; }}
 QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ background: {c.ribbon_aba_hover}; }}
+QTabWidget#ribbon QToolButton[popupMode="0"] {{ padding-left: 2px; padding-right: 2px; }}  /* AB.1: ícones maiores sem alargar o ribbon */
 QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; font-size: {t.tamanho_base_pt - 1}pt; }}
 QFrame#separadorGrupoRibbon {{ color: {c.borda}; }}
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {e.raio_px}px; padding: 2px 4px; }}
 QToolButton:hover {{ background: {c.hover_botao}; border-color: {c.selecao_lista}; }}
 QToolButton:pressed {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
-QToolButton:checked {{ background: {c.hover_botao}; border-color: {c.petroleo}; }}
-QToolButton:checked:hover {{ background: {c.selecao_lista}; }}
+QToolButton:checked {{ background: {c.selecao_lista}; border-color: {c.selecao_lista}; color: {c.selecao_lista_texto}; }}
+QToolButton:checked:hover {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
 QToolButton:disabled {{ color: {c.texto_desabilitado}; }}
 
 QDockWidget {{ titlebar-close-icon: none; }}
+/* AB.2 (06/12/2026): Central de critérios em cartões, chaves e seletores */
+QFrame#cartaoCriterios {{ background: {c.fundo_campo}; border: 1px solid {c.borda}; border-radius: 8px; }}
+QLabel#tituloCartaoCriterios {{ font-weight: 700; padding: 9px 14px; border-bottom: 1px solid {c.borda};
+    color: {c.texto}; }}
+QFrame#divisaoCriterios {{ background: {c.linha_alternada}; margin: 0 10px; }}
+QWidget#seletorSegmentado QToolButton {{ border: 1px solid {c.borda_forte}; border-radius: 0; padding: 3px 12px;
+    background: {c.fundo_campo}; margin-left: -1px; }}
+QWidget#seletorSegmentado QToolButton[segmento="inicio"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px;
+    margin-left: 0; }}
+QWidget#seletorSegmentado QToolButton[segmento="fim"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px; }}
+QWidget#seletorSegmentado QToolButton:hover {{ background: {c.hover_botao}; }}
+QWidget#seletorSegmentado QToolButton:checked {{ background: {c.petroleo}; border-color: {c.petroleo};
+    color: {c.principal_texto}; }}
+QToolButton#pastilha {{ border: 1px solid {c.borda_forte}; border-radius: 10px; padding: 2px 9px;
+    background: {c.fundo_campo}; }}
+QToolButton#pastilha:checked {{ background: {c.selecao_lista}; border-color: {c.petroleo}; color: {c.selecao_lista_texto};
+    font-weight: 600; }}
+QToolButton#marcaAlterado {{ color: {c.borda_forte}; border: none; font-size: 11pt; }}
+QToolButton#marcaAlterado[alterado="true"] {{ color: {c.ambar}; }}
+QToolButton#marcaAlterado[alterado="true"]:hover {{ background: {c.ambar_fundo}; }}
+QToolButton#outrosEscopos {{ color: {c.petroleo}; font-weight: 600; border: 1px solid {c.selecao_lista};
+    border-radius: 9px; padding: 0 6px; }}
+QLineEdit[erro="true"] {{ border: 1px solid {c.vermelho}; }}
+QWidget#conteudoCartoes {{ background: {c.fundo_janela}; }}
+QLabel#situacaoCriterio {{ color: {c.texto_secundario}; font-size: {t.tamanho_base_pt - 1}pt; }}
+QLabel#vazioCriterios {{ color: {c.texto_secundario}; padding: 40px; }}
+QLineEdit#buscaCriterios {{ padding: 5px 8px; border-radius: 6px; }}
+
 QDockWidget::title {{ background: {c.cabecalho_painel}; padding: 6px 8px; text-align: left; font-weight: 600; }}
 QWidget.painel {{ background: {c.fundo_painel}; }}
 
@@ -348,5 +380,9 @@ QToolButton::menu-button {{ border: none; width: 14px; }}
 QToolButton::menu-button:hover {{ background: {c.selecao_lista}; border-radius: {e.raio_px}px; }}
 QToolButton::menu-arrow, QToolButton::menu-indicator {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 10px;
     height: 10px; }}
-QToolButton::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: bottom right; }}
+QToolButton::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: right center; }}  /* AB.1: era bottom right, parecia «⌄» subscrito */
+QToolButton[grande="true"][popupMode="2"] {{ padding-bottom: 10px; }}
+QToolButton[grande="true"][popupMode="2"]::menu-indicator {{ subcontrol-position: bottom center; }}
+QToolButton[grande="true"][popupMode="1"] {{ padding-right: 4px; padding-bottom: 10px; }}
+QToolButton[grande="true"][popupMode="1"]::menu-button {{ subcontrol-position: bottom center; width: 100%; height: 10px; }}
 """

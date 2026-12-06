@@ -90,7 +90,14 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         bitola_minima_negativo=float(_crit(projeto, edificio, "lajes_negativo_bitola_minima", pavimento.id)),
         espacamento_minimo_phi5=float(_crit(projeto, edificio, "lajes_phi5_espacamento_minimo", pavimento.id)),
         minima_borda=1.0 if str(_crit(projeto, edificio, "lajes_negativo_borda_minima", pavimento.id)).startswith("ρmín")
-        else 0.67)
+        else 0.67,
+        acao_local=_acao_local(projeto, edificio, pavimento))
+
+
+def _acao_local(projeto, edificio, pavimento):
+    """FR.3b2 (D-1163): os parâmetros do balancim, gancho e impacto (critérios `vigas_acao_local_*`)."""
+    from estructo.vigas import acao_local as al
+    return al.parametros(lambda k: _crit(projeto, edificio, k, pavimento.id))
 
 
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None,
@@ -153,9 +160,15 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             continue
         try:
             # L.10n7b (D-507): o lado sem viga nenhuma é borda livre (20.2), como na lisa nervurada (D-504)
-            lp.painel = pn.painel(edificio, pav, pt.ler(laje, pav.id, ocorrencia), cob_viga, lam,
-                                  cobrimento_borda=par.cobrimento)
+            lida = pt.ler(laje, pav.id, ocorrencia)
+            lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam, cobrimento_borda=par.cobrimento,
+                                  furos=_furos_da_macica(edificio, pav, lida, ocorrencia))
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais)
+            # L.7c6 (D-1142): o pico junto do furo vai para o reforço, não para a camada inteira
+            from estructo.lajes import furos as fu
+            lp.avisos += fu.tirar_pico_do_furo(
+                lp.momentos, lp.painel, float(_crit(projeto, edificio, "lajes_furo_zona_pico", pav.id)),
+                float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), pm1, pm2, demais)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                                   negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
@@ -207,14 +220,54 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.erro = str(erro)
             continue
         lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
+    from estructo.modelo import desnivel_do_nivel
+    separa = bool(_crit(projeto, edificio, "lajes_desnivel_negativo_separado", pav.id))
     _continuidades(res, par, submultiplo, minimo,
                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao,
-                   bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
+                   bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)),
+                   {la.id: desnivel_do_nivel(pav, getattr(la, "nivel_auxiliar", 0)) + float(la.rebaixo or 0.0)
+                    for la in pav.lajes},
+                   float(_crit(projeto, edificio, "lajes_desnivel_negativo_minimo", pav.id)) if separa else None,
+                   dobra_viga, {v.id: (float(v.h), desnivel_do_nivel(pav, getattr(v, "nivel_auxiliar", 0))
+                                       + float(getattr(v, "dfs", 0.0) or 0.0)) for v in pav.vigas})
     _pelas_faixas(res, malha)
+    _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
+           bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
+    if bool(_crit(projeto, edificio, "lajes_canto_armadura", pav.id)):
+        _cantos(res, par, float(_crit(projeto, edificio, "lajes_canto_fracao_as", pav.id)),
+                float(_crit(projeto, edificio, "lajes_canto_extensao", pav.id)),
+                _bitolas(projeto, edificio, "lajes_bitolas", pav.id), dobra_viga, dobra_vao, submultiplo, minimo)
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
     return res
+
+
+def _furos_da_macica(edificio, pav, lida, ocorrencia) -> list:
+    """L.7c4 (D-508): os furos da laje maciça e as aberturas do pavimento hospedadas nela (contornos, m)."""
+    from estructo.modelo import pavimento_tipo as pt
+    furos = [list(f) for f in lida.furos if len(f) >= 3]
+    for a in getattr(pav, "aberturas", ()):
+        if a.laje_id == lida.id:
+            c = pt.ler(a, pav.id, ocorrencia).contorno
+            if len(c) >= 3:
+                furos.append(list(c))
+    return furos
+
+
+def _furos(res, par, alem_da_face: float, retorno_h: float = 2.0, faces_borda: bool = True) -> None:
+    """L.7c4 (D-508): nas lajes maciças com furo, as barras que o atravessam (desta laje e das vizinhas, o negativo de
+    continuidade) são cortadas nele e repostas por reforço dos dois lados (`lajes.furos`)."""
+    from estructo.lajes import furos as fu
+    validas = [lp for lp in res.lajes.values() if lp.erro is None and lp.armacao is not None and lp.painel is not None
+               and lp.trelicada is None and lp.nervurada is None]
+    for lp in validas:
+        if not lp.painel.furos:
+            continue
+        r = fu.armar(lp, par.cobrimento, par.fck, par.fyk, alem_da_face,
+                     outras=[o for o in validas if o is not lp], retorno_h=retorno_h,
+                     faces_borda=faces_borda)
+        lp.avisos += r.avisos
 
 
 def _br2(v: float) -> str:
@@ -410,7 +463,8 @@ def _no_painel(contorno, painel) -> bool:
 
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True,
-                   ancoragem: bool = False) -> None:
+                   ancoragem: bool = False, topos: dict | None = None, desnivel_minimo: float | None = None,
+                   dobra_viga: int = 15, vigas: dict | None = None) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo)."""
     feitas = set()
@@ -459,13 +513,53 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
                 anc_m = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
                                    True) / 1000.0
-            pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao,
-                                        dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m)
-            pos.marca = len(lp.armacao.posicoes) + 1
-            lp.armacao.posicoes.append(pos)
-            novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])
+            topos = topos or {}
+            desnivel = abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
+            if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
+                # FR.4c (procedimento França 9504, D-1166): duas barras ancoradas na viga de desnível
+                from estructo.concreto import ancoragem as anc
+                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+                # a barra fica no topo da viga: má aderência (9.3.1, η1 = 0,7), CONSERVADOR (D-1166)
+                lb_viga = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
+                                     False) / 1000.0
+                novas = am.armar_continuidade_desnivel(lp.painel, lado, lb.painel, cam, par.cobrimento, lb_viga,
+                                                       dobra_viga, submultiplo, minimo, fracao,
+                                                       dobra_no_vao=dobra_vao, ancoragem=anc_m)
+                lp.avisos.append(f"{lado}: desnível de {desnivel * 100:g} cm com {ap.vizinha}; negativo em duas barras "
+                                 f"ancoradas na viga {ap.viga} (procedimento França 9504)")
+                # a dobra dentro da viga tem de caber até o fundo dela (cobrimento de baixo), partindo do topo de
+                # cada laje (D-1166)
+                h_v, dfs_v = (vigas or {}).get(ap.viga_id, (None, 0.0))
+                if h_v is not None:
+                    for q, lid, nome in zip(novas, (lp.laje_id, ap.vizinha_id), (lp.nome, ap.vizinha)):
+                        livre = dfs_v + h_v - 2 * ap.cobrimento - topos.get(lid, 0.0)
+                        dobra = max(q.trechos[0], q.trechos[2]) / 100
+                        if dobra > livre + 1e-9:
+                            lp.avisos.append(f"{lado}: a dobra de {dobra * 100:.0f} cm do negativo de {nome} na viga {ap.viga} "
+                                             f"passa do fundo dela ({livre * 100:.0f} cm livres); rever a ancoragem")
+            else:
+                novas = [am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo,
+                                               fracao, dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m)]
+            for pos in novas:
+                pos.marca = len(lp.armacao.posicoes) + 1
+                lp.armacao.posicoes.append(pos)
+            novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra(novas)
             lp.avisos += novos
 
+
+
+def _cantos(res, par, fracao: float, extensao: float, bitolas, dobra_viga: int, dobra_vao: bool,
+            submultiplo: bool, minimo: int) -> None:
+    """L.7c5 (D-1140): armadura de canto nas lajes maciças apoiadas em vigas (não na lisa, que apoia nos pilares)."""
+    from estructo.lajes import cantos as ct
+    for lp in sorted(res.lajes.values(), key=lambda x: x.nome):
+        if (lp.armacao is None or lp.painel is None or lp.trelicada is not None or lp.nervurada is not None
+                or lp.faixas_pilar):
+            continue
+        avisos = ct.armar(lp, par.fck, par.fyk, fracao, extensao, bitolas, dobra_viga, dobra_vao, submultiplo,
+                          minimo, par.cobrimento)
+        lp.armacao.avisos += avisos
+        lp.avisos += avisos
 
 
 def _pelas_faixas(res, malha: float) -> None:

@@ -1,0 +1,682 @@
+"""Figuras vivas das calculadoras (AB.3, pedido do Eng. Rodrigo em 06/12/2026, thread «APARÊNCIA E BOTÕES»: «nas
+calculadoras, gostaria de figuras esquemáticas ou a própria geometria do elemento que está sendo dimensionado»).
+
+`Croqui` é a base comum: enquadra um retângulo do mundo (em cm, y para cima) na área do widget, desenha concreto,
+cotas e textos nas cores do tema. Cada calculadora tem a sua figura, que só desenha o que a entrada e o resultado do
+núcleo de cálculo trazem (nenhuma conta nova aqui): redesenhada a cada recálculo.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import QSizePolicy, QWidget
+
+from estructo_ui import tema
+
+COR_ACO = "#C0392B"          # barras: vermelho do aço, igual nos dois temas (como no editor de armaduras)
+
+
+def _f(v: float, casas: int = 0) -> str:
+    texto = f"{v:.{casas}f}".replace(".", ",")
+    return texto
+
+
+class Croqui(QWidget):
+    """Base: área de desenho com enquadramento automático e as ferramentas de desenho (concreto, cota, texto)."""
+
+    margem = 46.0             # px nos quatro lados
+    margem_direita = 46.0     # px: as figuras com chamadas à direita reservam mais
+    margem_baixo: float | None = None   # px: cotas embaixo; None = a margem
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setMinimumSize(280, 260)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.aviso = ""
+
+    # --- a implementar -------------------------------------------------------------
+    def caixa(self) -> QRectF | None:
+        """Retângulo do mundo (cm; x0, y0, largura, altura com y para cima) a enquadrar, ou None sem dados."""
+        return None
+
+    def desenhar(self, p: QPainter) -> None:
+        """Desenho no mundo, com `self.tela(x, y)` para converter."""
+
+    def rodape(self) -> list[tuple[str, str]]:
+        """Linhas de legenda (texto, cor) embaixo da figura, fora do desenho (não disputam espaço com as cotas)."""
+        return []
+
+    # --- base ------------------------------------------------------------------------
+    def paintEvent(self, _ev) -> None:
+        t = tema.tokens()
+        self.t = t
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(t["fundo_campo"]))
+        caixa = self.caixa()
+        if caixa is None or caixa.width() <= 0 or caixa.height() <= 0:
+            p.setPen(QColor(t["texto_secundario"]))
+            p.drawText(self.rect().adjusted(12, 12, -12, -12), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                       self.aviso or "Informe os dados para ver a figura")
+            p.end()
+            return
+        m, md = self.margem, self.margem_direita
+        linhas = self.rodape()
+        alto = self.height() - 18 * len(linhas)
+        mb = m if self.margem_baixo is None else self.margem_baixo
+        self.esc = min((self.width() - m - md) / caixa.width(), (alto - m - mb) / caixa.height())
+        cx = (self.width() - md + m) / 2.0 - self.esc * (caixa.left() + caixa.width() / 2.0)
+        cy = (alto - mb + m) / 2.0 + self.esc * (caixa.top() + caixa.height() / 2.0)
+        self._origem = (cx, cy)
+        fonte = QFont(self.font())
+        fonte.setPointSizeF(max(self.font().pointSizeF() - 0.5, 7.5))
+        p.setFont(fonte)
+        self.desenhar(p)
+        for i, (texto, cor) in enumerate(linhas):
+            p.setPen(self.cor(cor))
+            p.drawText(QRectF(8, alto + 18 * i - 4, self.width() - 16, 18),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, texto)
+        p.end()
+
+    def tela(self, x: float, y: float) -> QPointF:
+        cx, cy = self._origem
+        return QPointF(cx + self.esc * x, cy - self.esc * y)
+
+    def cor(self, nome: str) -> QColor:
+        return QColor(self.t[nome]) if nome in self.t else QColor(nome)
+
+    def concreto(self, p: QPainter, pontos: list[tuple[float, float]], hachura: bool = True) -> None:
+        """Polígono de concreto: fundo claro, hachura leve (só em corte) e contorno no traço do texto."""
+        poligono = QPolygonF([self.tela(x, y) for x, y in pontos])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(self.cor("bloco_concreto")))
+        p.drawPolygon(poligono)
+        if hachura:
+            p.setBrush(QBrush(self.cor("hachura_corte"), Qt.BrushStyle.BDiagPattern))
+            p.drawPolygon(poligono)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(self.cor("texto"), 1.6))
+        p.drawPolygon(poligono)
+
+    def barra(self, p: QPainter, x: float, y: float, phi_mm: float) -> None:
+        raio = max(phi_mm / 20.0 * self.esc, 2.5)
+        p.setPen(QPen(QColor(COR_ACO).darker(130), 1))
+        p.setBrush(QBrush(QColor(COR_ACO)))
+        p.drawEllipse(self.tela(x, y), raio, raio)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def cota(self, p: QPainter, a: tuple[float, float], b: tuple[float, float], texto: str,
+             afastamento: float = 18.0) -> None:
+        """Cota alinhada de a a b, afastada `afastamento` px para a esquerda do sentido a→b, com traços inclinados."""
+        pa, pb = self.tela(*a), self.tela(*b)
+        dx, dy = pb.x() - pa.x(), pb.y() - pa.y()
+        comp = math.hypot(dx, dy) or 1.0
+        nx, ny = dy / comp, -dx / comp            # normal (para fora, à esquerda de a→b na tela)
+        off = QPointF(nx * afastamento, ny * afastamento)
+        qa, qb = pa + off, pb + off
+        p.setPen(QPen(self.cor("texto_secundario"), 1))
+        p.drawLine(pa + QPointF(nx * 4, ny * 4), qa + QPointF(nx * 4, ny * 4))
+        p.drawLine(pb + QPointF(nx * 4, ny * 4), qb + QPointF(nx * 4, ny * 4))
+        p.drawLine(qa, qb)
+        for q in (qa, qb):
+            p.drawLine(q + QPointF(-4, 4), q + QPointF(4, -4))
+        sinal = 1.0 if afastamento >= 0 else -1.0
+        meio = (qa + qb) / 2 + QPointF(nx * 11 * sinal, ny * 11 * sinal)
+        angulo = math.degrees(math.atan2(dy, dx))
+        if angulo > 90 or angulo <= -90:
+            angulo += 180
+        p.save()
+        p.translate(meio)
+        p.rotate(angulo)
+        p.setPen(self.cor("texto"))
+        largura = p.fontMetrics().horizontalAdvance(texto) + 6
+        p.drawText(QRectF(-largura / 2, -9, largura, 18), Qt.AlignmentFlag.AlignCenter, texto)
+        p.restore()
+
+    def rotulo(self, p: QPainter, ponto: QPointF, texto: str, cor: str = "texto",
+               alinhamento=Qt.AlignmentFlag.AlignLeft) -> None:
+        p.setPen(self.cor(cor))
+        largura = p.fontMetrics().horizontalAdvance(texto) + 4
+        x = ponto.x() - (largura if alinhamento == Qt.AlignmentFlag.AlignRight else
+                         largura / 2 if alinhamento == Qt.AlignmentFlag.AlignHCenter else 0)
+        p.drawText(QRectF(x, ponto.y() - 9, largura, 18), Qt.AlignmentFlag.AlignVCenter | alinhamento, texto)
+
+    def chamada(self, p: QPainter, de: QPointF, para: QPointF, texto: str, cor: str = "texto") -> None:
+        p.setPen(QPen(self.cor("texto_secundario"), 1))
+        p.drawLine(de, para)
+        p.drawEllipse(de, 1.5, 1.5)
+        self.rotulo(p, para + QPointF(4, 0), texto, cor)
+
+
+class CroquiSecaoViga(Croqui):
+    """Seção da viga como o núcleo a dimensionou: concreto (retangular ou T), estribo, barras tracionadas e
+    comprimidas do arranjo, pele, e a linha neutra da verificação (x medido da face comprimida)."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiSecaoViga")
+        self.margem_direita = 170.0
+        self.dados = None
+        self.resultado = None
+
+    def definir(self, dados, resultado) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.update()
+
+    def _dim(self):
+        d = self.dados
+        bw, h = d.bw * 100, d.h * 100
+        bf = (d.bf or 0) * 100 if d.bf and d.hf else bw
+        hf = (d.hf or 0) * 100 if d.bf and d.hf else 0
+        return bw, h, max(bf, bw), hf
+
+    def caixa(self) -> QRectF | None:
+        if self.dados is None:
+            return None
+        bw, h, bf, _hf = self._dim()
+        return QRectF(-(bf - bw) / 2 - 4, -4, bf + 8, h + 8)
+
+    def desenhar(self, p: QPainter) -> None:
+        d, r = self.dados, self.resultado
+        bw, h, bf, hf = self._dim()
+        positivo = d.md >= 0
+        if hf > 0:
+            e = (bf - bw) / 2
+            # mesa em cima com Md positivo (comprimida); com Md negativo a mesa também fica em cima (geometria)
+            pts = [(0, 0), (bw, 0), (bw, h - hf), (bw + e, h - hf), (bw + e, h), (-e, h), (-e, h - hf), (0, h - hf)]
+        else:
+            pts = [(0, 0), (bw, 0), (bw, h), (0, h)]
+        self.concreto(p, pts)
+        c = d.cobrimento * 100
+        phi_t = d.phi_estribo / 10
+        # estribo: retângulo de cantos arredondados no eixo do estribo
+        p.setPen(QPen(self.cor("petroleo"), max(phi_t * self.esc, 1.6)))
+        caminho = QPainterPath()
+        ret = QRectF(self.tela(c + phi_t / 2, h - c - phi_t / 2), self.tela(bw - c - phi_t / 2, c + phi_t / 2))
+        raio = max(2.0 * phi_t * self.esc, 3)
+        caminho.addRoundedRect(ret, raio, raio)
+        p.drawPath(caminho)
+        if r is not None:
+            for arr, de_cima in ((r.arranjo, not positivo), (r.arranjo_comp, positivo)):
+                if arr is None:
+                    continue
+                for b in arr.barras:
+                    y = h - b.prof if de_cima else b.prof
+                    self.barra(p, b.x, y, b.phi)
+            if r.pele is not None:
+                for b in r.pele.barras:
+                    self.barra(p, b.x, h - b.prof, b.phi)
+            v = r.verificacao
+            if v is not None and 0 < v.x < h:
+                y_ln = h - v.x if positivo else v.x
+                pa, pb = self.tela(-(bf - bw) / 2 - 4, y_ln), self.tela(bw + (bf - bw) / 2 + 4, y_ln)
+                p.setPen(QPen(self.cor("ambar"), 1.4, Qt.PenStyle.DashLine))
+                p.drawLine(pa, pb)
+                self.rotulo(p, QPointF(self.tela(bw + (bf - bw) / 2, 0).x() + 32, pb.y()), f"LN  x = {_f(v.x, 1)} cm",
+                            "ambar")
+            # chamadas das barras
+            direita = self.tela(bw + (bf - bw) / 2, 0).x() + 28
+            ocupados: list[float] = []
+
+            def livre(y: float) -> float:          # chamadas sem se sobrepor (18 px entre linhas)
+                while any(abs(y - o) < 18 for o in ocupados):
+                    y -= 18
+                ocupados.append(y)
+                return y
+            if r.verificacao is not None and 0 < r.verificacao.x < h:
+                ocupados.append(self.tela(0, h - r.verificacao.x if positivo else r.verificacao.x).y())
+            for arr, embaixo in ((r.arranjo, positivo), (r.arranjo_comp, not positivo)):
+                if arr is None:
+                    continue
+                b = max(arr.barras, key=lambda x: (x.x, -x.prof))      # a da direita, na camada externa
+                de = self.tela(b.x, b.prof if embaixo else h - b.prof)
+                self.chamada(p, de, QPointF(direita, livre(de.y())), arr.texto())
+            meio = self.tela(bw - c - phi_t / 2, h * 0.62)
+            self.chamada(p, meio, QPointF(direita, livre(meio.y())), r.estribos.texto(), "petroleo")
+        # cotas
+        esq = -(bf - bw) / 2
+        self.cota(p, (0, 0), (bw, 0), f"bw = {_f(bw)}", afastamento=-20)
+        self.cota(p, (esq, 0), (esq, h), f"h = {_f(h)}", afastamento=22)
+        if hf > 0:
+            self.cota(p, (-(bf - bw) / 2, h), (bw + (bf - bw) / 2, h), f"bf = {_f(bf)}", afastamento=18)
+
+
+class CroquiLaje(Croqui):
+    """Planta da laje isolada: vãos entre eixos, vigas de bordo e a condição de cada lado (borda simples, laje
+    vizinha igual ou engaste perfeito), como o núcleo monta a grelha. Atualiza a cada campo, antes do Calcular."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiLaje")
+        self.setMinimumHeight(300)
+        self.margem = self.margem_direita = 34.0
+        self.lx = self.ly = 0.0
+        self.b_viga = 0.0
+        self.h = 0.0
+        self.lados: dict[str, str] = {}
+        self.nome = ""
+
+    def definir(self, nome: str, lx: float, ly: float, h: float, b_viga: float, lados: dict[str, str]) -> None:
+        self.nome, self.lx, self.ly, self.h, self.b_viga, self.lados = nome, lx * 100, ly * 100, h * 100, \
+            b_viga * 100, dict(lados)
+        self.update()
+
+    def caixa(self) -> QRectF | None:
+        if self.lx <= 0 or self.ly <= 0:
+            return None
+        f = max(self.lx, self.ly) * 0.20          # faixa da vizinha / engaste
+        return QRectF(-f, -f, self.lx + 2 * f, self.ly + 2 * f)
+
+    def desenhar(self, p: QPainter) -> None:
+        lx, ly, b = self.lx, self.ly, self.b_viga
+        f = max(lx, ly) * 0.20
+        lados = {"x0": ((0, 0), (0, ly), (-1, 0)), "x1": ((lx, 0), (lx, ly), (1, 0)),
+                 "y0": ((0, 0), (lx, 0), (0, -1)), "y1": ((0, ly), (lx, ly), (0, 1))}
+        for lado, ((xa, ya), (xb, yb), (nx, ny)) in lados.items():
+            tipo = self.lados.get(lado, "simples")
+            if tipo == "vizinha":                   # laje vizinha igual: faixa clara tracejada
+                pts = [(xa, ya), (xb, yb), (xb + nx * f, yb + ny * f), (xa + nx * f, ya + ny * f)]
+                p.setPen(QPen(self.cor("texto_secundario"), 1, Qt.PenStyle.DashLine))
+                p.setBrush(QBrush(self.cor("hachura_corte_fundo")))
+                p.drawPolygon(QPolygonF([self.tela(x, y) for x, y in pts]))
+                meio = self.tela((xa + xb) / 2 + nx * f / 2, (ya + yb) / 2 + ny * f / 2)
+                p.save()
+                p.translate(meio)
+                if nx:
+                    p.rotate(-90)
+                p.setPen(self.cor("texto_secundario"))
+                p.drawText(QRectF(-60, -9, 120, 18), Qt.AlignmentFlag.AlignCenter, "laje vizinha igual")
+                p.restore()
+        # laje e vigas de bordo
+        self.concreto(p, [(0, 0), (lx, 0), (lx, ly), (0, ly)])
+        p.setPen(QPen(self.cor("texto"), 1))
+        p.setBrush(QBrush(self.cor("no_corte")))
+        for (xa, ya), (xb, yb), (nx, ny) in lados.values():
+            meia = b / 2
+            ret = QRectF(self.tela(min(xa, xb) - meia * abs(ny or 1) * (1 if nx else 0) - (meia if ny else 0),
+                                   max(ya, yb) + (meia if nx else 0) + meia * (1 if ny else 0)),
+                         self.tela(max(xa, xb) + (meia if nx else 0) + (meia if ny else 0),
+                                   min(ya, yb) - (meia if nx else 0) - meia * (1 if ny else 0)))
+            p.drawRect(ret.normalized())
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for lado, ((xa, ya), (xb, yb), (nx, ny)) in lados.items():
+            if self.lados.get(lado) != "engaste":
+                continue
+            # engaste perfeito: traço grosso e hachura curta por fora (símbolo de engaste)
+            pa, pb = self.tela(xa + nx * b / 2, ya + ny * b / 2), self.tela(xb + nx * b / 2, yb + ny * b / 2)
+            p.setPen(QPen(self.cor("texto"), 2.4))
+            p.drawLine(pa, pb)
+            p.setPen(QPen(self.cor("texto"), 1))
+            n = 14
+            for k in range(n + 1):
+                q = pa + (pb - pa) * (k / n)
+                p.drawLine(q, q + QPointF(nx * 9 + ny * 6, -ny * 9 + nx * 6))
+        centro = self.tela(lx / 2, ly / 2)
+        p.setPen(self.cor("texto"))
+        fonte = QFont(p.font())
+        fonte.setBold(True)
+        p.save()
+        p.setFont(fonte)
+        p.drawText(QRectF(centro.x() - 80, centro.y() - 22, 160, 20), Qt.AlignmentFlag.AlignCenter, self.nome or "L1")
+        p.restore()
+        p.drawText(QRectF(centro.x() - 80, centro.y(), 160, 20), Qt.AlignmentFlag.AlignCenter, f"h = {_f(self.h)} cm")
+        self.cota(p, (0, 0), (lx, 0), f"lx = {_f(lx / 100, 2)} m", afastamento=-(f * self.esc + 14))
+        self.cota(p, (0, 0), (0, ly), f"ly = {_f(ly / 100, 2)} m", afastamento=f * self.esc + 14)
+
+
+def _apoio(croqui: Croqui, p: QPainter, ponto: QPointF, vinculo: str, lado: int) -> None:
+    """Símbolo do vínculo na ponta: triângulo (apoiada) ou parede hachurada (engastada, `lado` = -1 à esquerda)."""
+    p.setPen(QPen(croqui.cor("texto"), 1.2))
+    if vinculo == "engastado":
+        p.setPen(QPen(croqui.cor("texto"), 2.4))
+        p.drawLine(ponto + QPointF(0, -16), ponto + QPointF(0, 16))
+        p.setPen(QPen(croqui.cor("texto"), 1))
+        for k in range(5):
+            y = -14 + 7 * k
+            p.drawLine(ponto + QPointF(0, y), ponto + QPointF(lado * 7, y + 6))
+        return
+    tri = QPolygonF([ponto, ponto + QPointF(-8, 13), ponto + QPointF(8, 13)])
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPolygon(tri)
+    p.drawLine(ponto + QPointF(-12, 16), ponto + QPointF(12, 16))
+
+
+class CroquiEscada(Croqui):
+    """Perfil do lance como o núcleo o arma: degraus (espelho e piso), laje de espessura h na perpendicular à rampa,
+    patamar no topo ou no pé, vínculo de cada ponta e, depois do Calcular, a armadura principal na face inferior."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiEscada")
+        self.setMinimumHeight(250)
+        self.margem = 30.0
+        self.margem_direita = 64.0
+        self.margem_baixo = 60.0
+        self.dados = None
+        self.principal = ""             # texto da armadura principal (só com o cálculo em dia)
+
+    def definir(self, dados, principal: str = "") -> None:
+        self.dados, self.principal = dados, principal
+        self.update()
+
+    def _geometria(self):
+        d = self.dados
+        L, e, pp = d.vao * 100, d.espelho * 100, d.piso * 100
+        n = max(1, round(L / pp))
+        H = L * e / pp
+        alfa = math.atan2(H, L)
+        t = d.h * 100 / math.cos(alfa)            # espessura na vertical
+        lp = d.patamar * 100
+        return L, H, n, alfa, t, lp, d.h * 100
+
+    def caixa(self) -> QRectF | None:
+        d = self.dados
+        if d is None or not (d.vao > 0 and d.espelho > 0 and d.piso > 0 and d.h > 0):
+            return None
+        L, H, _n, _a, t, lp, _h = self._geometria()
+        x0 = -lp if lp > 0 and d.lado_patamar == "pé" else 0.0
+        x1 = L + (lp if lp > 0 and d.lado_patamar == "topo" else 0.0)
+        return QRectF(x0 - 10, -t - 10, x1 - x0 + 20, H + t + 20)
+
+    def desenhar(self, p: QPainter) -> None:
+        d = self.dados
+        L, H, n, alfa, t, lp, h = self._geometria()
+        tana = math.tan(alfa)
+        pe = lp > 0 and d.lado_patamar == "pé"
+        topo = lp > 0 and d.lado_patamar == "topo"
+        dx, dy = L / n, H / n
+        cima: list[tuple[float, float]] = [(-lp, 0.0)] if pe else []
+        for i in range(n):
+            cima += [(i * dx, i * dy), (i * dx, (i + 1) * dy)]
+        cima.append((L, H))
+        if topo:
+            cima.append((L + lp, H))
+        baixo: list[tuple[float, float]] = []
+        if topo:
+            xi = (H - h + t) / tana
+            baixo += [(L + lp, H - h), (min(xi, L + lp), H - h)]
+        else:
+            baixo.append((L, H - t))
+        if pe:
+            xi = (t - h) / tana
+            baixo += [(max(xi, -lp), -h), (-lp, -h)]
+        else:
+            baixo.append((0.0, -t))
+        self.concreto(p, cima + baixo)
+        # armadura principal na face inferior (com o cálculo em dia)
+        c = d.cobrimento * 100
+        if self.principal:
+            pts = [(x, y + c) for x, y in baixo[::-1]]
+            p.setPen(QPen(QColor(COR_ACO), 2.0))
+            for a, b in itertools.pairwise(pts):
+                p.drawLine(self.tela(*a), self.tela(*b))
+        # vínculos nas pontas
+        xe = -lp if pe else 0.0
+        xd = L + lp if topo else L
+        ye = -h if pe else -t
+        yd = H - h if topo else H - t
+        _apoio(self, p, self.tela(xe, ye), d.vinculo_pe, -1)
+        _apoio(self, p, self.tela(xd, yd), d.vinculo_topo, 1)
+        # cotas e textos
+        self.cota(p, (0, ye), (L, ye), f"ℓ = {_f(L / 100, 2)} m", afastamento=-30)
+        if lp > 0:
+            a, b = ((-lp, ye), (0, ye)) if pe else ((L, ye), (L + lp, ye))
+            self.cota(p, a, b, f"{_f(lp / 100, 2)} m", afastamento=-30)
+        self.cota(p, (xd, 0), (xd, H), f"{_f(H / 100, 2)} m", afastamento=-24)
+
+    def rodape(self) -> list[tuple[str, str]]:
+        d = self.dados
+        if d is None or not (d.vao > 0 and d.espelho > 0 and d.piso > 0 and d.h > 0):
+            return []
+        _L, _H, n, alfa, _t, _lp, h = self._geometria()
+        geometria = (f"{n} degraus de {_f(d.espelho * 100, 1)} × {_f(d.piso * 100, 1)} cm · h = {_f(h)} cm · "
+                     f"α = {_f(math.degrees(alfa), 1)}°")
+        linhas = [(geometria, "texto")]
+        if self.principal:
+            linhas.append((f"━ armadura principal {self.principal}", "vermelho"))
+        return linhas
+
+
+# cores das camadas de solo pelo nome (a primeira palavra), translúcidas para servir aos dois temas
+_CORES_SOLO = {"Areia": (226, 190, 105), "Silte": (150, 170, 120), "Argila": (176, 112, 74), "Rocha": (130, 130, 140)}
+COR_AGUA = "#2E86C1"
+
+
+class CroquiEstaca(Croqui):
+    """Perfil da sondagem com a estaca: camadas de solo (cor pelo tipo), NSPT de cada metro em barras, nível d'água,
+    estaca do topo (arrasamento) à ponta, com o diâmetro e o comprimento. Profundidade para baixo, em m."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiEstaca")
+        self.setMinimumHeight(340)
+        self.margem = 30.0
+        self.margem_direita = 30.0
+        self.dados = None
+
+    def definir(self, dados) -> None:
+        self.dados = dados
+        self.update()
+
+    def _fundo(self) -> float:
+        d = self.dados
+        zs = [c.base for c in d.camadas] + [z for z, _n in d.spt] + [d.ponta + 1.0]
+        return max(zs)
+
+    def caixa(self) -> QRectF | None:
+        if self.dados is None or not self.dados.camadas:
+            return None
+        z = self._fundo()
+        self._largura = max(z * 1.25, 5.0)
+        return QRectF(0, -z - 0.3, self._largura, z + 0.9)
+
+    def desenhar(self, p: QPainter) -> None:
+        d = self.dados
+        W = self._largura
+        xc = W * 0.50                                   # eixo da estaca
+        # camadas
+        for c in d.camadas:
+            rgb = _CORES_SOLO.get(c.solo.split()[0], (160, 160, 160))
+            ret = QRectF(self.tela(0, -c.topo), self.tela(W, -c.base))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(*rgb, 70))
+            p.drawRect(ret)
+            p.setPen(QPen(self.cor("texto_secundario"), 1, Qt.PenStyle.DashLine))
+            p.drawLine(ret.bottomLeft(), ret.bottomRight())
+            if ret.height() > 16:
+                self.rotulo(p, QPointF(ret.right() - 4, ret.top() + 11), c.solo, "texto", Qt.AlignmentFlag.AlignRight)
+        # terreno
+        p.setPen(QPen(self.cor("texto"), 2))
+        p.drawLine(self.tela(0, 0), self.tela(W, 0))
+        # NSPT: barra horizontal de cada leitura (o metro acima dela)
+        nmax = max([n for _z, n in d.spt] + [1.0])
+        x0, larg = W * 0.02, W * 0.30
+        z_ant = 0.0
+        barra = QColor(self.cor("petroleo"))
+        barra.setAlpha(170)
+        for z, n in sorted(d.spt):
+            r = QRectF(self.tela(x0, -z_ant - 0.1), self.tela(x0 + larg * min(n, nmax) / nmax, -z + 0.1)).normalized()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(barra)
+            p.drawRect(r)
+            self.rotulo(p, QPointF(r.right() + 2, r.center().y()), _f(n), "texto")
+            z_ant = z
+        self.rotulo(p, self.tela(x0, 0) + QPointF(0, -10), "NSPT", "texto_secundario")
+        # nível d'água
+        if d.nivel_agua is not None:
+            a = self.tela(W * 0.36, -d.nivel_agua)
+            fim = self.tela(W, -d.nivel_agua)
+            p.setPen(QPen(QColor(COR_AGUA), 1.4))
+            p.drawLine(a, fim)
+            p.setBrush(QColor(COR_AGUA))
+            q = fim + QPointF(-14, 0)
+            p.drawPolygon(QPolygonF([q + QPointF(-6, -9), q + QPointF(6, -9), q + QPointF(0, -1)]))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            self.rotulo(p, q + QPointF(-10, -8), f"NA {_f(d.nivel_agua, 2)} m", "texto", Qt.AlignmentFlag.AlignRight)
+        # estaca (largura em escala, com um mínimo para ser vista)
+        meia = max(d.diametro / 2, 6.0 / self.esc)
+        ret = QRectF(self.tela(xc - meia, -d.topo), self.tela(xc + meia, -d.ponta))
+        p.setPen(QPen(self.cor("texto"), 1.4))
+        p.setBrush(self.cor("bloco_estaca"))
+        p.drawRect(ret)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        self.rotulo(p, QPointF(ret.center().x(), ret.top() - 10), f"{d.nome} · Ø {_f(d.diametro * 100)} cm", "texto",
+                    Qt.AlignmentFlag.AlignHCenter)
+        self.cota(p, (xc + meia, -d.topo), (xc + meia, -d.ponta), f"{_f(d.ponta - d.topo, 2)} m", afastamento=16)
+        self.rotulo(p, QPointF(ret.right() + 40, ret.bottom()), f"ponta {_f(d.ponta, 2)} m", "texto")
+
+    def rodape(self) -> list[tuple[str, str]]:
+        d = self.dados
+        if d is None or not d.camadas:
+            return []
+        fim = max([c.base for c in d.camadas] + [z for z, _n in d.spt])
+        return [(f"Profundidades a partir do terreno · fim da sondagem {_f(fim, 2)} m", "texto_secundario")]
+
+
+class CroquiSapata(Croqui):
+    """Sapata isolada em planta (B × L com o pilar bx × by centrado) e em corte ao longo de x (h1 no centro, h0 na
+    borda, plataforma da folga junto ao pilar e, com Df, o terreno e o reaterro). Viva com os campos."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiSapata")
+        self.setMinimumHeight(380)
+        self.margem = 34.0
+        self.margem_direita = 34.0
+        self.dados = None
+        self.folga = 0.0
+
+    def definir(self, dados, folga: float = 0.0) -> None:
+        self.dados, self.folga = dados, folga * 100
+        self.update()
+
+    def _medidas(self):
+        d = self.dados
+        return d.B * 100, d.L * 100, d.h1 * 100, d.h0 * 100, d.bx * 100, d.by * 100
+
+    def _alturas(self):
+        _B, L, h1, _h0, _bx, _by = self._medidas()
+        topo_corte = h1 + max(0.45 * h1, 30.0)                # pilar acima da sapata no corte
+        if self.dados.profundidade is not None:
+            topo_corte = max(topo_corte, self.dados.profundidade * 100 + 10)
+        vao = max(0.25 * L, 50.0)                              # entre o corte e a planta (cotas)
+        return topo_corte, vao
+
+    def caixa(self) -> QRectF | None:
+        d = self.dados
+        if d is None or not (d.B > d.bx > 0 and d.L > d.by > 0 and d.h1 > 0):
+            return None
+        B, L, *_ = self._medidas()
+        topo, vao = self._alturas()
+        return QRectF(-B / 2 - 10, -30, B + 20, topo + vao + L + 40)
+
+    def desenhar(self, p: QPainter) -> None:
+        d = self.dados
+        B, L, h1, h0, bx, by = self._medidas()
+        topo, vao = self._alturas()
+        # corte ao longo de x (base no zero)
+        if d.profundidade is not None:
+            df = d.profundidade * 100
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(*_CORES_SOLO["Areia"], 45))
+            p.drawRect(QRectF(self.tela(-B / 2 - 10, df), self.tela(B / 2 + 10, 0)))
+            p.setPen(QPen(self.cor("texto"), 1.6))
+            p.drawLine(self.tela(-B / 2 - 10, df), self.tela(B / 2 + 10, df))
+            self.rotulo(p, self.tela(B / 2 + 10, df) + QPointF(-2, -10), "terreno", "texto_secundario",
+                        Qt.AlignmentFlag.AlignRight)
+        a = bx / 2 + self.folga
+        pts = [(-B / 2, 0), (B / 2, 0), (B / 2, h0), (a, h1), (-a, h1), (-B / 2, h0)]
+        if self.folga <= 0 and h0 >= h1:
+            pts = [(-B / 2, 0), (B / 2, 0), (B / 2, h1), (-B / 2, h1)]
+        self.concreto(p, pts)
+        p.setPen(QPen(self.cor("texto"), 1.4))
+        p.setBrush(self.cor("bloco_pilar"))
+        p.drawRect(QRectF(self.tela(-bx / 2, topo), self.tela(bx / 2, h1)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        self.cota(p, (-B / 2, 0), (B / 2, 0), f"B = {_f(B)}", afastamento=-18)
+        self.cota(p, (B / 2, 0), (B / 2, h1), f"h1 = {_f(h1)}", afastamento=-22)
+        if h0 < h1:
+            self.cota(p, (-B / 2, h0), (-B / 2, 0), f"h0 = {_f(h0)}", afastamento=-20)
+        self.rotulo(p, self.tela(-B / 2, topo) + QPointF(0, -10), "CORTE", "texto_secundario")
+        # planta acima do corte
+        y0 = topo + vao
+        self.concreto(p, [(-B / 2, y0), (B / 2, y0), (B / 2, y0 + L), (-B / 2, y0 + L)], hachura=False)
+        if h0 < h1:                                            # arestas do chanfro
+            p.setPen(QPen(self.cor("texto_secundario"), 1))
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    p.drawLine(self.tela(sx * B / 2, y0 + L / 2 + sy * L / 2),
+                               self.tela(sx * (bx / 2 + self.folga), y0 + L / 2 + sy * (by / 2 + self.folga)))
+        p.setPen(QPen(self.cor("texto"), 1.4))
+        p.setBrush(self.cor("bloco_pilar"))
+        p.drawRect(QRectF(self.tela(-bx / 2, y0 + L / 2 + by / 2), self.tela(bx / 2, y0 + L / 2 - by / 2)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        self.cota(p, (-B / 2, y0 + L), (-B / 2, y0), f"L = {_f(L)}", afastamento=-20)
+        self.rotulo(p, self.tela(-B / 2, y0 + L) + QPointF(0, -12), "PLANTA", "texto_secundario")
+
+    def rodape(self) -> list[tuple[str, str]]:
+        d = self.dados
+        if d is None:
+            return []
+        return [(f"{d.nome} · pilar {_f(d.bx * 100)} × {_f(d.by * 100)} cm · medidas em cm"
+                 + (f" · Df = {_f(d.profundidade, 2)} m" if d.profundidade is not None else ""), "texto")]
+
+
+class FiguraElemento(Croqui):
+    """AB.6c (06/12/2026): figura viva do elemento no alto do painel Propriedades, com os valores DA TELA (antes do
+    Aplicar). Pilar: a seção em planta (b em x, h em y; circular com Ø = b). Viga: a seção transversal (b × h)."""
+
+    TIPOS = ("pilar", "viga")
+
+    def __init__(self, tipo: str, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("figuraElemento")
+        self.tipo = tipo
+        self.setMinimumSize(200, 150)
+        self.setMaximumHeight(170)
+        self.margem = self.margem_direita = 34.0
+        self.valores: dict = {}
+
+    def definir(self, valores: dict) -> None:
+        self.valores = dict(valores)
+        self.update()
+
+    def _medidas(self):
+        b, h = self.valores.get("b"), self.valores.get("h")
+        if not isinstance(b, (int, float)) or not isinstance(h, (int, float)) or b <= 0 or h <= 0:
+            return None
+        return b * 100, h * 100
+
+    def caixa(self) -> QRectF | None:
+        m = self._medidas()
+        if m is None:
+            self.aviso = "Seção sem medidas (vários valores ou forma livre)"
+            return None
+        b, h = m
+        if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
+            h = b
+        return QRectF(0, 0, b, h)
+
+    def desenhar(self, p: QPainter) -> None:
+        b, h = self._medidas()
+        if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
+            p.setPen(QPen(self.cor("texto"), 1.6))
+            p.setBrush(QBrush(self.cor("bloco_pilar")))
+            centro = self.tela(b / 2, b / 2)
+            p.drawEllipse(centro, b / 2 * self.esc, b / 2 * self.esc)
+            self.cota(p, (0, 0), (b, 0), f"Ø {_f(b)}", afastamento=-16)
+            return
+        if self.tipo == "pilar":
+            p.setPen(QPen(self.cor("texto"), 1.6))
+            p.setBrush(QBrush(self.cor("bloco_pilar")))
+            p.drawRect(QRectF(self.tela(0, h), self.tela(b, 0)))
+            p.setPen(QPen(self.cor("texto_secundario"), 1, Qt.PenStyle.DashDotLine))
+            p.drawLine(self.tela(b / 2, -h * 0.15), self.tela(b / 2, h * 1.15))
+            p.drawLine(self.tela(-b * 0.15, h / 2), self.tela(b * 1.15, h / 2))
+        else:
+            self.concreto(p, [(0, 0), (b, 0), (b, h), (0, h)])
+        self.cota(p, (0, 0), (b, 0), f"b = {_f(b)}", afastamento=-16)
+        self.cota(p, (0, 0), (0, h), f"h = {_f(h)}", afastamento=18)

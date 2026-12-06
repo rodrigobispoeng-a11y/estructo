@@ -89,7 +89,8 @@ def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[Pad
     `somente` (pedido de 10/11/2026 00h26): renumera só esses elementos, na mesma ordem pelo CG; cada um recebe o
     menor número cujo título nenhum elemento fora da seleção usa (nunca repete título)."""
     from estructo.modelo import comandos as cm
-    padrao = padrao_do_tipo(list(padroes), tipo)
+    # RPU das lajes protendidas (pedido do Eng. Rodrigo, 05/12/2026 19h41): a mesma lógica das vigas, título «RPU n»
+    padrao = PadraoTitulo("RPU", "RPU ") if tipo == "RPU" else padrao_do_tipo(list(padroes), tipo)
     if tipo == "Pilar":
         elementos = list(edificio.pilares)
         ordem = ordem_de_leitura([(p.id, cg_do_pilar(p)) for p in elementos], tol)
@@ -102,6 +103,12 @@ def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[Pad
             com_eixo = [v for v in elementos if len(v.pontos) >= 2]
             ordem = ordem_das_vigas([(v.id, cg_da_polilinha(v.pontos), viga_horizontal(v.pontos)) for v in com_eixo], tol)
             ordem += [v.id for v in elementos if len(v.pontos) < 2]       # sem eixo (lançadas pelo painel): no fim
+        elif tipo == "RPU":
+            elementos = list(pav.rpus)
+            com_linha = [r for r in elementos if len(r.pontos) >= 2]
+            ordem = ordem_das_vigas([(r.id, cg_da_polilinha(r.pontos), viga_horizontal(r.pontos)) for r in com_linha],
+                                    tol)
+            ordem += [r.id for r in elementos if len(r.pontos) < 2]
         elif tipo == "Laje":
             elementos = [lj for lj in pav.lajes]
             com_contorno = [lj for lj in elementos if len(lj.contorno) >= 3]
@@ -127,4 +134,4 @@ def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[Pad
         if por_id[ident].nome != novo:
             entradas.extend(cm.alterar(edificio, ident, nome=novo).alterados)
     onde = "selecionados" if somente is not None else ("do edifício" if tipo == "Pilar" else "do pavimento")
-    return cm.Diferenca(f"Renumerar {padrao.prefixo} {onde} pelo CG", edificio.id, alterados=tuple(entradas))
+    return cm.Diferenca(f"Renumerar {padrao.prefixo.strip()} {onde} pelo CG", edificio.id, alterados=tuple(entradas))

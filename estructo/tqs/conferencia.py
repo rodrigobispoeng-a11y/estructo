@@ -160,12 +160,12 @@ def conferir_tabela(nome: str, docs, tabela: list) -> list:
 
 def _peso_confere(peso_tqs: float, desenhado: float, tolerancia: float | None = None) -> str:
     """T.6c: o peso da listagem do TQS (kgf inteiro, sem perdas) × o do desenho importado (`relacao_ferros.resumo`
-    sem perdas, massa nominal da NBR 7480:2022, Tabela B.1); confere até a tolerância PROVISÓRIA da D-797 (a resolução
+    sem perdas, massa nominal da NBR 7480:2022, Tabela B.1); confere até a tolerância da D-797 (decidida em 05/12/2026) (a resolução
     da listagem; 1 kgf no elemento)."""
     from estructo.tqs.tabela_ferros import TOLERANCIA_KGF
     tol = TOLERANCIA_KGF if tolerancia is None else tolerancia
     texto = f"{peso_tqs:g} kgf × {desenhado:.1f} kg desenhados".replace(".", ",")
-    return texto + (": confere" if abs(peso_tqs - desenhado) <= tol else ": diverge") + " (tolerância provisória)"
+    return texto + (": confere" if abs(peso_tqs - desenhado) <= tol else ": diverge") + " (tolerância D-797)"
 
 
 

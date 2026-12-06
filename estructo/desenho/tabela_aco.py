@@ -202,3 +202,35 @@ def desenho(blocos, resumo: fe.Resumo | None, origem, escala: float) -> DesenhoT
         saida.linhas += t.linhas
         saida.textos += t.textos
     return saida
+
+
+def dividir_em_colunas(blocos, altura_max_mm: float) -> list[list]:
+    """Tabela dupla (pedido do Eng. Rodrigo, 05/12/2026, com o exemplo «P1 Lance 3 … P20 Lance 3»): os blocos em
+    colunas, na ordem, cada coluna com o seu cabeçalho e no máximo `altura_max_mm` de altura; o elemento nunca se
+    divide entre duas colunas (um elemento mais alto que a coluna fica sozinho nela)."""
+    colunas: list[list] = [[]]
+    for b in blocos:
+        atual = colunas[-1]
+        if atual and altura_tabela_mm(atual + [b]) > altura_max_mm + 1e-9:
+            colunas.append([b])
+        else:
+            atual.append(b)
+    return [c for c in colunas if c]
+
+
+def desenho_em_colunas(colunas, resumo: fe.Resumo | None, origem, escala: float) -> DesenhoTabela:
+    """As colunas da tabela lado a lado, encostadas (a borda de uma é a da outra, como no exemplo), a partir do canto
+    de cima à esquerda `origem`, e o resumo 10 mm abaixo da coluna mais alta, centrado na largura de todas."""
+    k = escala / 1000.0
+    saida = DesenhoTabela([], [])
+    for i, col in enumerate(colunas):
+        t = desenho_tabela(col, (origem[0] + i * LARGURA_MM * k, origem[1]), escala)
+        saida.linhas += t.linhas
+        saida.textos += t.textos
+    if resumo is not None and resumo.linhas:
+        alto = max((altura_tabela_mm(c) for c in colunas), default=-SEPARACAO_RESUMO_MM)
+        x = origem[0] + (len(colunas) - 1) * LARGURA_MM * k / 2.0
+        t = desenho_resumo(resumo, (x, origem[1] - (alto + SEPARACAO_RESUMO_MM) * k), escala)
+        saida.linhas += t.linhas
+        saida.textos += t.textos
+    return saida

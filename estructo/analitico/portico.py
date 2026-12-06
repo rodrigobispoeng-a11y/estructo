@@ -565,8 +565,19 @@ class _Gerador:
         sustentada = {vid for vid, ests in estacoes.items() if any(e.tipo in ("pilar", "muro") for e in ests)}
         sustentada |= {v.id for v, _r in vigas if v.id in eixos and getattr(v, "apoios", None)}
         sustentada |= {v.id for v, _o, _s, _p, apoiada, _rot in pendentes if apoiada}
+        # VI.10b (D-1171, obra real OBRA-2): a viga cujo único apoio é uma ponta sobre outra viga é um balanço que nasce
+        # nessa viga; com a rótula o balanço gira livre em torno dela (mecanismo). A ponta fica contínua (engastada na
+        # torção da viga que a recebe), como o balanço que nasce em viga, com o aviso K2-BALANCO-EM-VIGA.
+        apoios_da = {vid: sum(1 for e in ests if e.tipo in ("pilar", "muro")) for vid, ests in estacoes.items()}
+        for v, _o, _s, _p, apoiada, _rot in pendentes:
+            if apoiada:
+                apoios_da[v.id] = apoios_da.get(v.id, 0) + 1
         avisadas = set()
         for v, outra, s, ponto, apoiada, rot in pendentes:
+            if rot and apoios_da.get(v.id, 0) == 1:
+                rot = False
+                self.aviso("K2-BALANCO-EM-VIGA", f"{v.nome}: o único apoio é a {outra.nome}; a ponta fica contínua "
+                           "(balanço que nasce na viga), sem rótula (hipótese D-1171)", v.id)
             if rot and outra.id not in sustentada:
                 rot = False
                 if outra.id not in avisadas:

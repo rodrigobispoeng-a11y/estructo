@@ -21,7 +21,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
-    QGridLayout, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+    QGridLayout, QMenu, QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import Sobreposicao
@@ -67,7 +67,8 @@ class PlantaProtendidas(VistaDocumento):
     pedido do Eng. Rodrigo, 05/12/2026 19h30), com as capturas do editor nos pontos clicados (19h32). As RPUs e RTEs
     vão por cima, como sobreposição (só vista; o dado é do pavimento).
 
-    Modos: "" (escolher), "rpu" (pontos da linha; cada ponto intermediário é um desvio, 19h32), "rte" (contorno).
+    Modos: "" (escolher), "rpu" (pontos da linha; cada ponto intermediário é um desvio, 19h32), "rte" (contorno),
+    "mover"/"copiar" (ponto de base e destino da RPU escolhida, pelo menu do botão direito).
     Só as RPUs da direção ativa aparecem e são lançadas (Rodrigo, 19h30: «por direção, uma de cada vez, de forma
     independente»). A RPU escolhida mostra grips (19h31): nas pontas, o comprimento (a ponta anda na direção do
     trecho); nos desvios, o ponto; nas bordas laterais, a largura."""
@@ -77,6 +78,7 @@ class PlantaProtendidas(VistaDocumento):
     contornoDaRpu = Signal(object)              # RPU escolhida com «C» no modo "rte"
     selecaoMudou = Signal()
     alterarPedido = Signal(object)              # duplo clique numa RPU (abre a elevação) ou RTE
+    menuPedido = Signal(object, object)         # botão direito numa RPU ou RTE: objeto, posição global do menu
     gripSolto = Signal(object, dict)            # RPU, campos alterados pelo grip (pontos, largura)
     teclaDesfazer = Signal(bool)                # True = refazer
 
@@ -261,6 +263,10 @@ class PlantaProtendidas(VistaDocumento):
                 (x0, y0), (x1, y1) = pontos
                 pontos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
             self._tracejado(pontos, AMARELO, sobre.linhas)
+            r = self.selecionada
+            if self.modo in ("mover", "copiar") and self.cursor and isinstance(r, pl.RegiaoProtensaoUniforme):
+                dx, dy = self.cursor[0] - self.pontos[0][0], self.cursor[1] - self.pontos[0][1]
+                self._tracejado([(x + dx, y + dy) for x, y in r.pontos], AMARELO, sobre.linhas)
         self.mostrar_sobreposicao(self.SOBRE, sobre)
 
     def _rpu(self, sobre, r, selecionada: bool) -> None:
@@ -413,6 +419,9 @@ class PlantaProtendidas(VistaDocumento):
             p = self.ponto_capturado(pos, self.pontos[-1] if self.pontos else None)
             if not self.pontos or p != self.pontos[-1]:
                 self.pontos.append(p)
+            if self.modo in ("mover", "copiar") and len(self.pontos) == 2:
+                self.concluir()                   # base e destino: o deslocamento está dado
+                return
             self.atualizar()
             return
         g = self.grip_no_pixel(pos)
@@ -493,8 +502,22 @@ class PlantaProtendidas(VistaDocumento):
         return True
 
     def menu_de_contexto(self, pos) -> bool:
+        """Com comando, o botão direito conclui; sem comando, numa RPU ou RTE abre o menu de edição dela (pedido do
+        Eng. Rodrigo, 06/12/2026: mover, copiar, apagar, propriedades, elevação)."""
         if self.modo:
-            self.concluir()
+            if self.modo in ("mover", "copiar"):
+                self.cancelar()                   # mover/copiar só concluem com o destino clicado
+            else:
+                self.concluir()
+            return True
+        if self.pavimento is None:
+            return True
+        alvo = self.objeto_no_ponto(*self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+        if alvo is not None:
+            self.selecionada = alvo
+            self.selecaoMudou.emit()
+            self.atualizar()
+            self.menuPedido.emit(alvo, self.canvas.mapToGlobal(pos.toPoint()))
         return True
 
     def concluir(self) -> None:
@@ -1044,6 +1067,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area.pontosConcluidos.connect(self._pontos_concluidos)
         self.area.contornoDaRpu.connect(self._rte_da_rpu)
         self.area.alterarPedido.connect(self.abrir_pelo_duplo_clique)
+        self.area.menuPedido.connect(self.menu_do_objeto)
         self.area.selecaoMudou.connect(self._estado)
         self.area.cabosEscolhidos.connect(self.aplicar_aos_cabos)
         self.area.dicaDoCabo.connect(lambda t: self.rodape.setText(t) if t else self._estado())
@@ -1769,7 +1793,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             n = len(self.area.rpus_visiveis())
             self.rodape.setText(
                 f"Direção {self.area.direcao}: {n} RPU(s); {len(self.pavimento.rtes)} RTE(s). Clique escolhe; "
-                "grips mudam comprimento, desvios e largura; duplo clique altera; Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
+                "grips mudam comprimento, desvios e largura; duplo clique abre a elevação; botão direito abre o menu; Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
                                                           "  Pavimento sem a marca de protendido."))
 
     def _executar_dif(self, dif) -> bool:
@@ -1823,6 +1847,77 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.criar_rpu_com(pontos)
         elif modo == "rte":
             self.criar_rte_com(pontos)
+        elif modo in ("mover", "copiar") and len(pontos) == 2 and \
+                isinstance(self.area.selecionada, pl.RegiaoProtensaoUniforme):
+            (x0, y0), (x1, y1) = pontos
+            self.transladar_rpu(self.area.selecionada, x1 - x0, y1 - y0, copiar=modo == "copiar")
+
+    # --- menu do botão direito (pedido do Eng. Rodrigo, 06/12/2026 17h11 Cuiabá)
+    def acoes_do_objeto(self, obj) -> list:
+        """(texto, função) do menu do botão direito; None = separador."""
+        if isinstance(obj, pl.RegiaoProtensaoUniforme):
+            return [("Mover", lambda: self.iniciar_translacao("mover")),
+                    ("Copiar", lambda: self.iniciar_translacao("copiar")),
+                    ("Apagar", self.apagar), None,
+                    ("Propriedades…", lambda: self.alterar(obj)),
+                    ("Abrir elevação", lambda: self.abrir_pelo_duplo_clique(obj))]
+        if isinstance(obj, pl.RegiaoTransferenciaEsforcos):
+            return [("Apagar", self.apagar), None, ("Divisão de esforços…", self.divisao_rte)]
+        return []
+
+    def menu_do_objeto(self, obj, pos_global) -> None:
+        acoes = self.acoes_do_objeto(obj)
+        if not acoes:
+            return
+        menu = QMenu(self)
+        menu.setObjectName("menuObjetoProtendidas")
+        for item in acoes:
+            if item is None:
+                menu.addSeparator()
+            else:
+                menu.addAction(item[0], item[1])
+        menu.exec(pos_global)
+
+    def iniciar_translacao(self, modo: str) -> None:
+        """Mover ou copiar a RPU escolhida: ponto de base e destino (com as capturas); Esc cancela."""
+        rpu = self.area.selecionada
+        if not isinstance(rpu, pl.RegiaoProtensaoUniforme):
+            return
+        self.area.cancelar()
+        self.area.selecionada = rpu
+        self.area.modo = modo
+        self.area.setFocus()
+        verbo = "Mover" if modo == "mover" else "Copiar"
+        self.rodape.setText(f"{verbo} {rpu.nome}: clique o ponto de base e depois o destino; Esc cancela.")
+
+    def transladar_rpu(self, rpu, dx: float, dy: float, copiar: bool = False) -> bool:
+        """Move a RPU (com os cabos dela, num comando só) ou cria uma cópia deslocada, com nome livre e o
+        hiperestático por calcular. Sem deslocamento não faz nada."""
+        if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+            return False
+        mover = lambda pts: [(x + dx, y + dy) for x, y in pts]          # noqa: E731
+        if copiar:
+            import copy
+            nova = copy.deepcopy(rpu)
+            nova.id = pl.RegiaoProtensaoUniforme().id
+            nova.nome = self._nome_livre("RPU", self.pavimento.rpus)
+            nova.pontos = mover(rpu.pontos)
+            nova.hiperestatico_calculado = False
+            ok = self._executar_dif(cm.criar(self.edificio, nova, self.pavimento.id))
+            if ok:
+                self.area.selecionada = nova
+                self.proxima.nome = self._nome_livre("RPU", self.pavimento.rpus)
+                self._estado()
+            return ok
+        entradas = list(cm.alterar(self.edificio, rpu.id, pontos=mover(rpu.pontos),
+                                   hiperestatico_calculado=False).alterados)
+        for c in self.pavimento.cabos_laje:
+            if c.rpu_id == rpu.id:
+                entradas.extend(cm.alterar(self.edificio, c.id, pontos=mover(c.pontos)).alterados)
+        ok = self._executar_dif(cm.Diferenca(f"Mover {rpu.nome}", self.edificio.id, alterados=tuple(entradas)))
+        if ok:
+            self._estado()
+        return ok
 
     def criar_rpu_com(self, pontos: list) -> bool:
         if len(pontos) < 2:

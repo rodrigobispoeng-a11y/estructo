@@ -1570,7 +1570,9 @@ def _resolver_choques_finais(objetos, mm) -> None:
     escala = mm * 1000.0
     folga = FOLGA_CHOQUE_FINAL_MM * mm
     ferros = [o.ferro for o in objetos if o.ferro is not None and not o.ferro.so_relacao
-              and getattr(o.ferro, "chamada_externa", None) is None and not fd.e_estribo(o.ferro)]
+              and getattr(o.ferro, "chamada_externa", None) is None and not fd.e_estribo(o.ferro)
+              # as faixas estreitas da laje lisa já têm o arranjo delas (L.7c1): ficam fixas
+              and not getattr(o.ferro, "faixa_estreita", False)]
     if not ferros:
         return
     fixos_segs, fixos_caixas = [], []
@@ -1775,10 +1777,16 @@ def _resolver_choques_finais(objetos, mm) -> None:
         cs = [custo(g, geo[id(g)]) for g in ferros]
         return sum(c[0] for c in cs), sum(c[1] for c in cs)
 
+    def pares() -> set:
+        """Os pares de ferros com textos encostados (para o empurrão não trocar um choque por outro novo)."""
+        return {(i, j) for i, f in enumerate(ferros) for j, g in enumerate(ferros) if i < j
+                and any(_caixas_se_tocam(c, o) for c in geo[id(f)][1] for o in geo[id(g)][1])}
+
     def empurrar(f) -> bool:
         """O ferro que não acha lugar sozinho vai para a opção dele que só encosta em chamadas de outros ferros, e
         esses procuram lugar de novo; fica se caem os textos encostados e o custo total da planta."""
         antes = encostados()
+        pares_antes = pares()
         estados = {id(g): guardar(g) for g in ferros}
         geos = dict(geo)
         tentativas = []
@@ -1805,7 +1813,8 @@ def _resolver_choques_finais(objetos, mm) -> None:
             for g in vizinhos:
                 melhorar(g, True)          # o vizinho pode trocar até a barra representativa
             depois = encostados()
-            if depois[0] < antes[0] and depois[1] < antes[1]:
+            # nenhum par novo de textos encostados (o vizinho empurrado não vai parar sobre um terceiro)
+            if depois[0] < antes[0] and depois[1] < antes[1] and pares() <= pares_antes:
                 return True
             for g in ferros:
                 repor(g, estados[id(g)])

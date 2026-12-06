@@ -881,7 +881,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         (pedido do Eng. Rodrigo, 06/12/2026: «deixe esses critérios configuráveis»)."""
         from estructo import criterios as cr
         crit = getattr(self.projeto, "criterios", ()) or ()
-        chaves = ("compressao_els", "tracao_qp", "tracao_freq", "mu", "k", "acomodacao", "ep", "inflexao")
+        chaves = ("compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "mu", "k", "acomodacao", "ep",
+                  "inflexao", "momento_positivo", "momento_negativo", "espacamento_max_h", "espacamento_min",
+                  "wk_lim", "eta_b")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -897,8 +899,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         env = er.envoltoria_da_rpu(g, self.pavimento, rpu, finalidade=None)
         qp = [c.nome for c in g.combinacoes if c.finalidade == "quase permanente"]
         env_qp = env.subconjunto(qp) if qp else env
-        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env,
-                              inflexao=float(self.criterios_protensao()["inflexao"]))
+        c = self.criterios_protensao()
+        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env, inflexao=float(c["inflexao"]),
+                              positivo=c["momento_positivo"], negativo=c["momento_negativo"],
+                              espacamento_max_h=float(c["espacamento_max_h"]),
+                              espacamento_min=float(c["espacamento_min"]) / 100.0)
         ev.apoios = el.apoios_na_rpu(self.edificio, self.pavimento, rpu)
         self.elevacao.criterios = self.criterios_protensao()
         fin = {c.nome: c.finalidade for c in g.combinacoes}

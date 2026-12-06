@@ -20,3 +20,9 @@ Ajustes do Eng. Rodrigo (06/12/2026, 03h24–03h26 UTC):
 - Gráficos das fibras com a faixa entre o menor e o maior valor (curva e limites) ocupando toda a altura do quadro.
 - Modo Perdas (`perdas_da_rpu`, D-1155): força na largura da RPU depois do atrito, em t = 0 e em t = ∞, alongamento e
   alcance da acomodação; aviso quando a perda imediata passa da estimada.
+
+Critérios do TQS (capturas do Eng. Rodrigo, 06/12/2026 03h42–03h44 UTC): os limites de tensão viraram multiplicadores
+numéricos como no TQS (`lajes_prot_compressao_qp/_freq` × fck, `lajes_prot_tracao_qp/_freq` × fctk,inf), mais ato da
+protensão, γ do hiperestático, wk,lim, ηb, espaçamentos entre cabos (usados no número de cabos) e momento de projeto
+(positivo máximo e negativo médio, `momentos_de_projeto`, usados nas tensões e no número de cabos). D-1154 e D-1155
+confirmadas na parte de materiais e ELS.

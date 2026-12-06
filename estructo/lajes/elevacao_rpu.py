@@ -127,6 +127,8 @@ class ElevacaoRpu:
     avisos: list[str] = field(default_factory=list)
     limites_z: list[tuple[float, float]] = field(default_factory=list)   # cm, (z mín, z máx) do cabo por estação
     apoios: list[tuple[float, float, str, str]] = field(default_factory=list)   # (s0, s1, nome, tipo) sob a RPU
+    espacamento_max_h: float = ESPACAMENTO_MAX_H    # critérios usados no número de cabos (× h e m)
+    espacamento_min: float = ESPACAMENTO_MIN
 
     @property
     def p_por_metro(self) -> float:
@@ -225,23 +227,19 @@ def fctk_inf(fck: float) -> float:
     return 0.7 * 0.3 * fck ** (2.0 / 3.0)
 
 
-def limites_de_tensao(finalidade: str, fck: float, compressao: float = 0.6, tracao_qp: str = "Nula",
-                      tracao_freq: str = "1,5·fctk,inf") -> tuple[float | None, float | None]:
+def limites_de_tensao(finalidade: str, fck: float, compressao_qp: float = 0.6, tracao_qp: float = 0.0,
+                      compressao_freq: float = 0.6, tracao_freq: float = 1.5) -> tuple[float | None, float | None]:
     """(limite de compressão, limite de tração), MPa em módulo, por finalidade da combinação, ou None quando não se
-    verifica. HIPÓTESE D-1154 (conservadora, pelos critérios mostrados no painel do EAGLPRO, «Lim. Compr. = 0,6» e
-    «Lim. Tração = 0» na CQPERM):
-    - quase permanente: descompressão, tração nula (ELS-D, NBR 6118:2023, 3.2.5 e tabela 13.4); compressão 0,6·fck;
-    - frequente: tração até 1,5·fctk,inf (ELS-F, 3.2.2; α = 1,5 da seção retangular, 17.3.1; resistência à tração
-      de 8.2.5), a leitura dos padrões do TQS («0,6 0,0 0,6 1,5» no PRJ-0000.INL); compressão 0,6·fck;
-    - demais (característica, ELU): sem verificação de tensões.
-    Os limites vêm dos critérios «lajes_prot_compressao_els», «lajes_prot_tracao_qp» e «lajes_prot_tracao_freq»
-    (escolhas «Nula», «fctk,inf» ou «Sem verificação»), com estes padrões."""
+    verifica. Padrões = os critérios de ELS das lajes protendidas do TQS (D-1154, confirmados pela janela de critérios
+    em 06/12/2026): quase permanente 0,6·fck e 0·fctk; frequente 0,6·fck e 1,5·fctk (fctk = fctk,inf, 8.2.5);
+    demais combinações sem verificação. Configuráveis pelos critérios «lajes_prot_compressao_qp/_freq» e
+    «lajes_prot_tracao_qp/_freq»."""
     f = (finalidade or "").lower()
-    escolha = tracao_qp if "quase" in f else tracao_freq if "frequente" in f else None
-    if escolha is None or escolha == "Sem verificação":
-        return None, None
-    fator = {"Nula": 0.0, "fctk,inf": 1.0, "1,5·fctk,inf": 1.5}[escolha]
-    return compressao * fck, fator * fctk_inf(fck)
+    if "quase" in f:
+        return compressao_qp * fck, tracao_qp * fctk_inf(fck)
+    if "frequente" in f:
+        return compressao_freq * fck, tracao_freq * fctk_inf(fck)
+    return None, None
 
 
 # --- força por cabo ------------------------------------------------------------------------------
@@ -410,7 +408,8 @@ def cabo_dentro_dos_limites(cabo: vpro.Cabo, s: list[float], limites: list[tuple
 
 def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[float],
              m_max: list[float] | None = None, m_min: list[float] | None = None,
-             inflexao: float = INFLEXAO) -> ElevacaoRpu:
+             inflexao: float = INFLEXAO, espacamento_max_h: float = ESPACAMENTO_MAX_H,
+             espacamento_min: float = ESPACAMENTO_MIN) -> ElevacaoRpu:
     """Elevação da RPU com as seções de cada estação (`secoes`: lista de `Secao` alinhada com `s`, ou um h em m
     para a seção retangular constante na largura da RPU) e os momentos por metro ao longo dela (kN·m/m): as envoltórias das
     combinações quase permanentes (pré-dimensionamento) e, se dadas, as de todas as combinações (pontos notáveis;
@@ -449,17 +448,18 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         if mn < 0 and sc.k_sup + e > 1e-9:
             n_esf = max(n_esf, math.ceil(-mn * b / (pinf * (sc.k_sup + e)) - 1e-9))
     h_min = min(sc.topo_cabo - sc.fundo_cabo for sc in secoes)
-    n_smax = _n_minimo_por_espacamento(rpu, min(ESPACAMENTO_MAX_H * h_min, ESPACAMENTO_MAX_ABS))
+    n_smax = _n_minimo_por_espacamento(rpu, min(espacamento_max_h * h_min, ESPACAMENTO_MAX_ABS))
     a_max = max(sc.area for sc in secoes)
     n_comp = math.ceil(SIGMA_CP_MIN * 1000.0 * a_max / pinf - 1e-9)           # MPa·m² = 1000 kN
-    n_smin = _n_maximo_por_espacamento(rpu, ESPACAMENTO_MIN)
+    n_smin = _n_maximo_por_espacamento(rpu, espacamento_min)
     fixado = int(rpu.numero_cabos) > 0
     n = int(rpu.numero_cabos) if fixado else min(max(n_esf, n_smax, n_comp, 1), n_smin)
     avisos = [f"Número de cabos pré-dimensionados em função dos esforços = {n_esf}"]
     if fixado:
         avisos.append(f"Número de cabos dado na RPU (ADOTADO) = {n}")
     elif n == n_smin and max(n_esf, n_smax, n_comp) > n_smin:
-        avisos.append(f"Número máximo de cabos em função do espaçamento mínimo de 5 cm (ADOTADO) = {n}")
+        avisos.append(f"Número máximo de cabos em função do espaçamento mínimo de {100 * espacamento_min:.0f} cm "
+                      f"(ADOTADO) = {n}")
     else:
         motivo = ("esforços" if n == n_esf else "espaçamento máximo (6h e 120 cm)" if n == n_smax
                   else "compressão média de 1 MPa")
@@ -471,7 +471,8 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
         avisos.append(f"Com {n} cabos a RPU não atende ao espaçamento máximo ou à compressão média de 1 MPa "
                       "(NBR 6118, 20.3.2.1)")
     return ElevacaoRpu(rpu.id, s[-1] - s[0], list(s), list(secoes), b, notaveis, cabo, p0, pinf, n_esf, n_smax, n_comp, n_smin, n,
-                       fixado, avisos, limites)
+                       fixado, avisos, limites, espacamento_max_h=espacamento_max_h,
+                       espacamento_min=espacamento_min)
 
 
 def secao_no_corte(pavimento, origem, normal, regioes) -> Secao | None:
@@ -579,13 +580,34 @@ def secoes_da_rpu(pavimento, rpu, env) -> list[Secao]:
     return saida
 
 
-def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFLEXAO) -> ElevacaoRpu:
-    """Atalho: a elevação pelas envoltórias de `lajes.esforcos_rpu` (por metro, média na largura) com a seção de
-    cada estação cortada na largura da RPU/RTE."""
+def momentos_de_projeto(medio: list[float], pico_max: list[float], pico_min: list[float],
+                        positivo: str = "Máximo", negativo: str = "Médio") -> list[float]:
+    """Momento de projeto por metro em cada estação, como os critérios «Esforços › Momentos fletores» das lajes
+    protendidas do TQS (padrão: positivo MÁXIMO no corte, negativo MÉDIO na largura; Eng. Rodrigo, 06/12/2026):
+    onde o médio é positivo vale o pico máximo do corte (ou o médio), onde é negativo, o médio (ou o pico mínimo)."""
+    saida = []
+    for m, mx, mn in zip(medio, pico_max, pico_min):
+        if m >= 0.0:
+            saida.append(max(mx, m) if positivo == "Máximo" else m)
+        else:
+            saida.append(min(mn, m) if negativo == "Máximo" else m)
+    return saida
+
+
+def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFLEXAO, positivo: str = "Máximo",
+                  negativo: str = "Médio", espacamento_max_h: float = ESPACAMENTO_MAX_H,
+                  espacamento_min: float = ESPACAMENTO_MIN) -> ElevacaoRpu:
+    """Atalho: a elevação pelas envoltórias de `lajes.esforcos_rpu` com a seção de cada estação cortada na largura da
+    RPU/RTE. O número de cabos usa os momentos de projeto da QP (`momentos_de_projeto`: positivo pelo pico máximo do
+    corte e negativo pela média na largura, como o padrão do TQS)."""
     todas = env_todas or env_qp
     secoes = secoes_da_rpu(pavimento, rpu, todas)
-    return elevacao(rpu, secoes, env_qp.s, env_qp.por_metro_max(), env_qp.por_metro_min(),
-                    todas.por_metro_max(), todas.por_metro_min(), inflexao)
+    mmax = momentos_de_projeto(env_qp.por_metro_max(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),
+                               positivo, negativo)
+    mmin = momentos_de_projeto(env_qp.por_metro_min(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),
+                               positivo, negativo)
+    return elevacao(rpu, secoes, env_qp.s, mmax, mmin, todas.por_metro_max(), todas.por_metro_min(), inflexao,
+                    espacamento_max_h, espacamento_min)
 
 
 def apoios_na_rpu(edificio, pavimento, rpu) -> list[tuple[float, float, str, str]]:

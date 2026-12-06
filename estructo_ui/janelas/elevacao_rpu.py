@@ -121,10 +121,19 @@ class VistaElevacaoRpu(QWidget):
     def finalidade(self) -> str:
         return self.finalidades[self.combinacao] if 0 <= self.combinacao < len(self.finalidades) else ""
 
+    def momentos_de_projeto(self) -> list[float]:
+        """Momento de projeto da combinação (critérios «momento positivo/negativo»: padrão do TQS, positivo máximo
+        no corte e negativo médio na largura)."""
+        mx, mn = self.picos()
+        c = self.criterios
+        return el.momentos_de_projeto(self.momentos(), mx, mn, c.get("momento_positivo", "Máximo"),
+                                      c.get("momento_negativo", "Médio"))
+
     def tensoes(self) -> tuple[list[float], list[float]]:
-        """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com Pinf (modo Tensões)."""
+        """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com Pinf e o momento de
+        projeto (modo Tensões)."""
         sup, inf = [], []
-        for x, m in zip(self.env.s, self.momentos()):
+        for x, m in zip(self.env.s, self.momentos_de_projeto()):
             a, b = self.ev.tensoes(x, m)
             sup.append(a)
             inf.append(b)
@@ -139,8 +148,9 @@ class VistaElevacaoRpu(QWidget):
 
     def limites(self) -> tuple[float | None, float | None]:
         c = self.criterios
-        return el.limites_de_tensao(self.finalidade(), self.fck, float(c.get("compressao_els", 0.6)),
-                                    c.get("tracao_qp", "Nula"), c.get("tracao_freq", "1,5·fctk,inf"))
+        return el.limites_de_tensao(self.finalidade(), self.fck, float(c.get("compressao_qp", 0.6)),
+                                    float(c.get("tracao_qp", 0.0)), float(c.get("compressao_freq", 0.6)),
+                                    float(c.get("tracao_freq", 1.5)))
 
     def excedidos(self) -> bool:
         """Algum ponto passa dos limites de tensão da combinação (o «Limite(s) de tensões excedido» do EAGLPRO)."""
@@ -614,9 +624,9 @@ class VistaElevacaoRpu(QWidget):
                 "",
                 "Número de cabos",
                 f" pelos esforços (QP)   = {ev.n_esforcos}",
-                f" mín. por 6h e 120 cm  = {ev.n_espacamento_max}",
+                f" mín. por {_fmt(ev.espacamento_max_h, 0)}h e 120 cm  = {ev.n_espacamento_max}",
                 f" mín. por σcp ≥ 1 MPa  = {ev.n_compressao}",
-                f" máx. por 5 cm         = {ev.n_espacamento_min}",
+                f" máx. por {_fmt(100 * ev.espacamento_min, 0)} cm        = {ev.n_espacamento_min}",
                 f" ADOTADO               = {ev.n_adotado}"]
 
     def _linha_altura(self) -> str:

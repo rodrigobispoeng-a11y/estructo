@@ -384,12 +384,14 @@ def test_modo_tensoes_da_elevacao(editor, qtbot):
     # critérios configuráveis (Central, «lajes_prot_*»): sobrescrita no edifício muda o limite da combinação
     from estructo.modelo import Criterio
     editor.projeto.criterios = list(getattr(editor.projeto, "criterios", ()) or ()) + [
-        Criterio("lajes_prot_tracao_qp", "fctk,inf", "edifício", editor.edificio.id)]
-    assert editor.criterios_protensao()["tracao_qp"] == "fctk,inf"
+        Criterio("lajes_prot_tracao_qp", 1.0, "edifício", editor.edificio.id)]
+    assert editor.criterios_protensao()["tracao_qp"] == 1.0
     editor.mostrar_elevacao(r)
     assert v.limites() == pytest.approx((0.6 * v.fck, el.fctk_inf(v.fck)))
     sup, inf = v.tensoes()
-    s, m = v.env.s, v.momentos()
+    s, m = v.env.s, v.momentos_de_projeto()
+    mx, mn = v.picos()
+    assert m == pytest.approx(el.momentos_de_projeto(v.momentos(), mx, mn, "Máximo", "Médio"))
     assert (sup[3], inf[3]) == pytest.approx(v.ev.tensoes(s[3], m[3]))
     textos = [editor.mensagens.item(i).text() for i in range(editor.mensagens.count())]
     assert ("*** Aviso: limite(s) de tensões excedido(s) na combinação QP1." in textos) == v.excedidos()

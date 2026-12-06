@@ -30,12 +30,12 @@ falta para levar o dado (lido no código do pacote; não rodado ainda).
 | A4 | fck de pilares e de fundações; CAA; cobrimentos | só o fck por planta | sim: `Materials.columnConcreteStrength`, `foundationConcreteStrength`, `environmentalClass`; `Covers` (viga, pilar, fundação, laje sup./inf.) | `montar` l. 335–340 |
 | A5 | Carga pontual FX, FY, MX, MY | só FZ | a confirmar (`ConcentratedLoad`) | `montar.plano` |
 | A6 | Carga por área numa região | não lançada | sim: `CreateAreaDistributedLoad(polígono)` | `montar.plano` |
-| A7 | Carga em trecho de viga | não lançada | a confirmar | `montar.plano` |
+| A7 | Carga em trecho de viga | PB.5: carga linear do TQS (`TPLOAD_CARLIN`) sobre o eixo, partida nos vértices; volta pela DIP do LDF | sim: `CreateLinearyDistributedLoad` (não há carga parcial de viga) | `montar._viga_pb5` |
 | A8 | Carga por área com 3 casas em tf/m² (0,102 → 0,10: −2 %) | arredondada, com aviso | o valor entra em double (`SetMainLoad`); conferir se o TQS guarda 2 casas ou se é só a listagem (D-1110) | `montar.plano` |
-| A9 | Seção e desnível por trecho de viga | uma seção, com aviso | sim: `VariableSection` | `ida._planta` |
-| A10 | Viga inclinada; pilar inclinado | horizontal; vertical, com aviso | a confirmar (`BeamNode`, inserção do pilar) | `ida._planta`, `ida._pilar` |
-| A11 | Abertura em laje (1 no Térreo) | fora | sim: `CreateSlabOpening` (já usado no vazio da nervurada) | `FORA_DA_FATIA` |
-| A12 | Furo em viga (1 no Tipo) | fora | sim: `CreateBeamOpening` | idem |
+| A9 | Seção e desnível por trecho de viga | PB.5: geometria própria por trecho do TQS (nós das interseções incluídos); volta pelo perfil ao longo do eixo | sim: `Beam.SetSegmentBeamGeometryDefined`/`GetSegmentBeamGeometry` (a `VariableSection` é mísula, só 3D) | `montar._trechos`, `atualizar_original._viga_pb5` |
+| A10 | Viga inclinada; pilar inclinado | PB.5: rampa horizontal com o DFS do início (a API não cria viga inclinada; DFS do fim na seção variável, só 3D; D-1172); pilar inclinado com uma seção por planta no ponto do nível (`columnSloped`) | rampa: não; pilar: sim (`columnSloped`, `ColumnCreateSection`) | `ida._pilar`, `montar.trechos_do_pilar` |
+| A11 | Abertura em laje (1 no Térreo) | PB.5: furo de laje do TQS (Shaft); volta pelo BURACO do LDF como abertura | sim: `CreateSlabOpening(polig, 0, 0)` | `ida._aberturas`, `importar_ldf._lajes` |
+| A12 | Furo em viga (1 no Tipo) | PB.5: furo pelo centro no eixo, rebaixo do topo; volta na PB.5b (formato no LDF a ler na rodada) | sim: `CreateBeamOpening` (classe `BeamOpening` do pacote 3.0.23 consertada na montagem) | `ida._furos_viga`, `montar._furo_viga` |
 | A13 | Escada | fora | laje com dados de escada (`StairCase`); a sondar | idem |
 | A14 | Muro e cortina, empuxo | fora | empuxo sim (`CreateSoilPressureLoad`); parede: a sondar (pilar-parede ou laje vertical) | idem |
 | A15 | Treliçada fora de 0°/90° ou não retangular; vazio que toca pilar | sai maciça / fica fora (2 vazios no modelo) | o TQS recusa fôrma sobre pilar: diferença de modelo, não perda | `ida._trelicada`, `_vazios_fora_dos_pilares` |

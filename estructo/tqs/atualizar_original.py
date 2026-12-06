@@ -25,8 +25,9 @@ validação recusar).
 PB.4b (D-1170): fundações e viga alavanca na volta, pela mesma fusão de três vias. A sapata e o bloco do TQS são
 relidos no sistema local do elemento do Estructo (o bloco importado do LDF tem o giro do arranjo do catálogo, não o do
 original) e comparados no que o LDF traz: sapata = base, excentricidade do topo, altura, rodapé, colarinho e posição;
-bloco = caixa, altura, DFS, número e diâmetro das estacas, espaçamento entre eixos e posição. Embutimento, comprimento
-das estacas e distância à face não estão no LDF lido (ficam os do Estructo). Viga alavanca: b, h e DFS.
+bloco = caixa (não no triangular, que volta com o polígono do TQS), altura, DFS, número, diâmetro, embutimento e
+comprimento das estacas, espaçamento entre eixos e posição (D-1171). A distância à face não é lida (fica a do
+Estructo). Viga alavanca: b, h e DFS.
 
 Critérios do edifício (fck, CAA, cobrimentos, modelo, vento, casos novos) só com o `volta.json`
 (`com_criterios`) e fora do histórico, como os Dados do edifício.
@@ -132,6 +133,85 @@ def _viga_perto(b: dict, t: dict) -> bool:
 
 def _laje_perto(b: dict, t: dict) -> bool:
     return pg.ponto_no_poligono(tuple(b["ponto"]), t["contorno"]) == pg.DENTRO
+
+
+def _abertura_perto(b: dict, t: dict) -> bool:
+    return pg.ponto_no_poligono(pg.centroide([tuple(q) for q in b["contorno"]]),
+                                [tuple(q) for q in t["contorno"]]) == pg.DENTRO
+
+
+def _contornos_iguais(a, b) -> bool:
+    """Mesmos vértices a 1 mm, em qualquer ordem e começo (o TQS pode guardar o polígono de outro vértice)."""
+    return len(a) == len(b) and all(any(math.dist(p, q) <= TOL_CM for q in b) for p in a)
+
+
+def _invertida(base_pts, tqs_pts) -> bool:
+    """O TQS guardou a viga no outro sentido (como em `_Plano._eixo`)."""
+    return (math.dist(tqs_pts[-1], base_pts[0]) + math.dist(tqs_pts[0], base_pts[-1])
+            < math.dist(tqs_pts[0], base_pts[0]) + math.dist(tqs_pts[-1], base_pts[-1]))
+
+
+def _perfil(v: dict, inverter: bool = False) -> list[tuple[float, float, float, float]]:
+    """PB.5: seção e DFS ao longo do eixo da viga do pacote (cm): [(s de início, b, h, dfs)], juntando trechos iguais
+    seguidos (os nós das interseções do TQS não mudam o perfil). `inverter`: medido do outro extremo."""
+    pts = v["pontos"]
+    por = {t["trecho"]: (t["b"], t["h"], t["dfs"]) for t in v.get("trechos", ())}
+    geral = (v["b"], v["h"], v.get("dfs", 0.0))
+    pedacos, s = [], 0.0
+    for i, (p0, p1) in enumerate(zip(pts, pts[1:])):
+        lado = math.dist(p0, p1)
+        pedacos.append((s, s + lado, por.get(i, geral)))
+        s += lado
+    if inverter:
+        pedacos = [(s - b, s - a, x) for a, b, x in reversed(pedacos)]
+    saida: list[tuple[float, float, float, float]] = []
+    for a, _b, x in pedacos:
+        if not saida or not all(_num(u, w) for u, w in zip(saida[-1][1:], x)):
+            saida.append((round(a, 4), *x))
+    return saida
+
+
+def _perfis_iguais(a, b) -> bool:
+    return len(a) == len(b) and all(_num(x, y) for p, q in zip(a, b) for x, y in zip(p, q))
+
+
+def _perfil_txt(p) -> str:
+    return "; ".join(f"{_n(b)}/{_n(h)} DFS {_n(d)}" + (f" desde {_n(s)} cm" if s else "") for s, b, h, d in p)
+
+
+def _no_perfil(p, s: float) -> tuple[float, float, float]:
+    x = p[0][1:]
+    for s0, *y in p:
+        if s >= s0 - 1e-6:
+            x = tuple(y)
+    return x
+
+
+def _cargas_trecho(v: dict, casos, inverter: bool = False) -> list[tuple[str, float, float, float]]:
+    """PB.5: cargas em trecho da viga (caso, tf/m, s0, s1 em cm), dos casos lidos, juntando trechos seguidos do mesmo
+    caso e valor (a ida parte a carga nos vértices do eixo; o TQS a devolve em pedaços)."""
+    comp = sum(math.dist(p, q) for p, q in zip(v["pontos"], v["pontos"][1:]))
+    itens = []
+    for c in v.get("cargas", ()):
+        if c.get("trecho") is None or c["caso"] not in casos:
+            continue
+        s0, s1 = c["trecho"]
+        if inverter:
+            s0, s1 = comp - s1, comp - s0
+        itens.append((c["caso"], c["valor"], s0, s1))
+    itens.sort(key=lambda x: (x[0], x[2]))
+    saida: list[tuple[str, float, float, float]] = []
+    for caso, valor, s0, s1 in itens:
+        if saida and saida[-1][0] == caso and abs(saida[-1][1] - valor) <= TOL_CARGA and abs(saida[-1][3] - s0) <= TOL_CM:
+            saida[-1] = (caso, saida[-1][1], saida[-1][2], s1)
+        else:
+            saida.append((caso, valor, s0, s1))
+    return saida
+
+
+def _cargas_trecho_iguais(a, b) -> bool:
+    return len(a) == len(b) and all(x[0] == y[0] and abs(x[1] - y[1]) <= TOL_CARGA and _num(x[2], y[2])
+                                    and _num(x[3], y[3]) for x, y in zip(a, b))
 
 
 def _fundacao_perto(b: dict, t: dict) -> bool:
@@ -266,6 +346,12 @@ class _Plano:
             a = atual.get(b.get("id"))
             if a is None:
                 continue
+            if b.get("inclinado") or a.get("inclinado"):
+                # PB.5 (D-1172): a ida manda uma seção por planta no ponto do nível; a importação do LDF ainda põe
+                # os lances no eixo do primeiro (PB.5b): comparar moveria o pilar sem ninguém ter mexido nele
+                self.linhas.append(("Fica", f"pilar {a['nome']}: inclinado; a volta dele pelo TQS ainda não é lida "
+                                            "(PB.5b), fica como está no Estructo"))
+                continue
             self._pilar(b, t, a)
         for b in apagados:
             self._apagar(b, "pilar")
@@ -375,6 +461,7 @@ class _Plano:
                                                 f"{_n(pt[campo])} no TQS; altere nos Dados do edifício"))
             self._vigas(pb, pt, pa)
             self._lajes(pb, pt, pa)
+            self._aberturas(pb, pt, pa)
             self._fundacoes(pb, pt, pa)
 
     def _vigas(self, pb: dict, pt: dict, pa: dict) -> None:
@@ -392,7 +479,11 @@ class _Plano:
             if tipo != "Viga":
                 continue
             largura = False
-            for campo, rotulo in (("b", "b (cm)"), ("h", "h (cm)"), ("dfs", "DFS (cm)")):
+            # PB.5: com trechos de seção ou DFS próprios (num dos três lados), a seção vai pelo perfil ao longo do eixo
+            # (`_viga_pb5`): a «seção da viga» da importação é a predominante do TQS (D-523) e pode trocar de lugar
+            # com a de um trecho sem nada mudar
+            por_trecho = any(v.get("trechos") for v in (b, t, a))
+            for campo, rotulo in () if por_trecho else (("b", "b (cm)"), ("h", "h (cm)"), ("dfs", "DFS (cm)")):
                 acao = _decide(b.get(campo, 0.0), t.get(campo, 0.0), a.get(campo, 0.0), _num)
                 if acao == "conflito":
                     self._conflito(onde, rotulo, _n(a[campo]), _n(t[campo]))
@@ -412,6 +503,7 @@ class _Plano:
                 self._eixo(onde, a["id"], t["pontos"], linha=False)
             self._cargas(onde, a["id"], ci._cargas_viga(b), ci._cargas_viga(t), ci._cargas_viga(a), "tf/m",
                          lambda c: c.trecho is None)
+            self._viga_pb5(onde, a["id"], b, t, a)
         for b in apagadas:
             if not b.get("alavanca"):
                 self._apagar(b, f"{pa['nome']}, viga")
@@ -422,6 +514,129 @@ class _Plano:
                                             "apague à mão se ela saiu"))
         for t in novas:
             self._criar(pt, pa, t, "vigas", "Viga")
+
+    # PB.5: seção e DFS por trecho, rampa e carga em trecho
+    def _viga_pb5(self, onde: str, ident: str, b: dict, t: dict, a: dict) -> None:
+        inv = _invertida(b["pontos"], t["pontos"])
+        if any(v.get("trechos") for v in (b, t, a)):            # sem trechos, a seção da viga já foi comparada
+            pb, pt, pa = _perfil(b), _perfil(t, inv), _perfil(a)
+            acao = _decide(pb, pt, pa, _perfis_iguais)
+            if acao == "conflito":
+                self._conflito(onde, "seção/DFS por trecho", _perfil_txt(pa), _perfil_txt(pt))
+            elif acao == "tqs":
+                self._aplicar_perfil(onde, ident, a, pt, pa)
+        # rampa: o TQS V26 não cria viga inclinada pela API (a ida a manda horizontal; D-1172); só um DFS do fim lido
+        # do TQS (DFS por nó no LDF, T.1b) é mudança
+        if t.get("dfs_fim") is not None:
+            fim = t["dfs_fim"] if not inv else t.get("dfs", 0.0)
+            acao = _decide(b.get("dfs_fim"), fim, a.get("dfs_fim"),
+                           lambda x, y: (x is None and y is None) or (x is not None and y is not None and _num(x, y)))
+            if acao == "conflito":
+                self._conflito(onde, "DFS do fim (cm)", _n(a.get("dfs_fim") or 0.0), _n(fim))
+            elif acao == "tqs":
+                self._depois(ident).dfs_fim = fim / CM
+                self._muda(onde, "DFS do fim (cm)", _n(a.get("dfs_fim") or 0.0), _n(fim))
+        cb, ct, ca = (_cargas_trecho(v, self.casos_lidos, inv and v is t) for v in (b, t, a))
+        if cb and not ct:
+            # hipótese D-1172 ainda não conferida: a carga linear sobre o eixo voltar como DIP da viga; se ela vier
+            # como carga de laje ou solta, a viga volta sem carga em trecho e não se apaga nada sem certeza
+            if ca:
+                self.linhas.append(("Fica", f"{onde}: cargas em trecho não vieram na viga do TQS; ficam as do "
+                                            "Estructo (confira as cargas lineares da planta no TQS)"))
+            return
+        acao = _decide(cb, ct, ca, _cargas_trecho_iguais)
+        if acao == "conflito":
+            self._conflito(onde, "cargas em trecho", f"{len(ca)}", f"{len(ct)}")
+        elif acao == "tqs":
+            depois = self._depois(ident)
+            novas = []
+            for caso, valor, s0, s1 in ct:
+                ic = self._caso_id(caso)
+                if ic is None:
+                    self.linhas.append(("Fica", f"{onde}: carga em trecho do caso «{caso}» sem par no Estructo; "
+                                                "lance à mão"))
+                    return
+                novas.append(CargaAplicada(ic[0], round(valor * KN_POR_TF, 6), "do TQS (PB.5)", caso=ic[1],
+                                           trecho=(round(s0 / CM, 6), round(s1 / CM, 6))))
+            depois.cargas = [c for c in depois.cargas if c.trecho is None
+                             or ida.nome_do_caso(self.e, c) not in self.casos_lidos] + novas
+            self._muda(onde, "cargas em trecho", f"{len(ca)}", f"{len(ct)} (do TQS)")
+
+    def _aplicar_perfil(self, onde: str, ident: str, a: dict, pt: list, pa: list) -> None:
+        """Perfil do TQS → `secoes_trecho` do original, trecho a trecho do eixo dele; a mudança de seção do TQS fora
+        de um vértice do original fica para a mão."""
+        depois = self._depois(ident)
+        pts = a["pontos"]
+        marcos = [0.0]
+        for p0, p1 in zip(pts, pts[1:]):
+            marcos.append(marcos[-1] + math.dist(p0, p1))
+        if any(min(abs(s0 - m) for m in marcos) > TOL_CM for s0, *_ in pt[1:]):
+            self.linhas.append(("Fica", f"{onde}: seção/DFS do TQS muda fora dos vértices da viga do Estructo "
+                                        f"({_perfil_txt(pt)}); altere à mão"))
+            return
+        if len(pt) == 1:                     # o TQS deixou a viga com uma seção só
+            depois.b, depois.h, depois.dfs = (x / CM for x in pt[0][1:])
+            depois.secoes_trecho = []
+            self._muda(onde, "seção/DFS por trecho", _perfil_txt(pa), _perfil_txt(pt))
+            return
+        geral = (depois.b * CM, depois.h * CM, depois.dfs * CM)
+        novas = []
+        for i, (m0, m1) in enumerate(zip(marcos, marcos[1:])):
+            bb, hh, dd = _no_perfil(pt, (m0 + m1) / 2)
+            if not all(_num(x, y) for x, y in zip((bb, hh, dd), geral)):
+                novas.append({"trecho": i, "b": bb / CM, "h": hh / CM}
+                             | ({"dfs": dd / CM} if not _num(dd, geral[2]) else {}))
+        depois.secoes_trecho = novas
+        self._muda(onde, "seção/DFS por trecho", _perfil_txt(pa), _perfil_txt(pt))
+
+    def _aberturas(self, pb: dict, pt: dict, pa: dict) -> None:
+        """PB.5: aberturas (shaft, furo em laje) pelo furo de laje do TQS (BURACO do LDF). Os furos do contorno das
+        lajes também vão como furo do TQS e voltam como abertura: casados com eles, ficam no contorno da laje."""
+        furos = [{"nome": f"furo de {lj['nome']}", "contorno": f, "_furo": True}
+                 for lj in pb["lajes"] for f in lj.get("furos", ())]
+        pares, apagadas, novas = _parear(pb.get("aberturas", []) + furos, pt.get("aberturas", []), _abertura_perto)
+        atual = {x["id"]: x for x in pa.get("aberturas", [])}
+        for b, t in pares:
+            if b.get("_furo"):
+                if not _contornos_iguais(b["contorno"], t["contorno"]):
+                    self.linhas.append(("Fica", f"{pa['nome']}, {b['nome']}: furo mudou no TQS; altere o contorno da "
+                                                "laje à mão"))
+                continue
+            x = atual.get(b.get("id"))
+            if x is None:
+                continue
+            onde = f"{pa['nome']}, abertura {x['nome']}"
+            acao = _decide(b["contorno"], t["contorno"], x["contorno"], _contornos_iguais)
+            if acao == "conflito":
+                self._conflito(onde, "contorno", f"{len(x['contorno'])} vértices", f"{len(t['contorno'])} vértices")
+            elif acao == "tqs":
+                self._depois(x["id"]).contorno = [(round(u / CM, 6), round(v / CM, 6)) for u, v in t["contorno"]]
+                self._muda(onde, "contorno", f"{len(x['contorno'])} vértices", f"{len(t['contorno'])} vértices (do TQS)")
+        for b in apagadas:
+            if b.get("_furo"):
+                self.linhas.append(("Fica", f"{pa['nome']}, {b['nome']}: furo não veio do TQS; confira e tire do "
+                                            "contorno da laje à mão se ele saiu"))
+            elif b.get("id") in atual:
+                self._apagar(b, f"{pa['nome']}, abertura")
+        pav = next(p for p in self.e.pavimentos if p.id == pa["id"])
+        for t in novas:
+            c = pg.centroide([tuple(q) for q in t["contorno"]])
+            laje = next((lj for lj in pav.lajes if pg.ponto_no_poligono((c[0] / CM, c[1] / CM), lj.contorno)
+                         != pg.FORA), None)
+            if laje is None:
+                self.linhas.append(("Fica", f"{pa['nome']}: furo de laje novo no TQS fora das lajes do Estructo; "
+                                            "lance à mão"))
+                continue
+            nomes = {x.nome for x in pav.aberturas} | {e.objeto.nome for e in self.criados
+                                                        if e.tipo == "Abertura" and e.pavimento_id == pav.id}
+            k = 1
+            while f"A{k}" in nomes:
+                k += 1
+            novo = cmd.el.Abertura(f"A{k}", laje_id=laje.id,
+                                   contorno=[(round(u / CM, 6), round(v / CM, 6)) for u, v in t["contorno"]])
+            ja = len([e for e in self.criados if e.tipo == "Abertura" and e.pavimento_id == pav.id])
+            self.criados.append(cmd.Entrada(novo.id, "Abertura", pav.id, len(pav.aberturas) + ja, novo))
+            self.linhas.append(("Cria", f"{pa['nome']}, abertura {novo.nome} na {laje.nome}: nova no TQS"))
 
     def _eixo(self, onde: str, ident: str, pontos_tqs: list, linha: bool = True) -> None:
         """Eixo do TQS (centroide, cm) → linha lançada do Estructo (m), com o alinhamento e a excentricidade dela."""
@@ -606,7 +821,14 @@ class _Plano:
     def _bloco(self, onde: str, ident: str, b: dict, t: dict, a: dict, m) -> None:
         # a posição primeiro: as estacas do TQS (`m`) estão no sistema da origem antiga e já trazem o deslocamento
         dx, dy = self._mover(onde, ident, b, t, a)
-        dim, m_dim = self._campo(onde, "caixa (cm)", b["dim"], t["dim"], a["dim"], _vetor, _dims)
+        if m is not None and not ida._retangular(m.contorno):
+            # rodada PB.4b (D-1171): o bloco triangular volta com o polígono chanfrado do próprio TQS (caixa 159 × 138
+            # para 150 × 138 enviados); a caixa não se compara, o resto sim
+            self.linhas.append(("Aviso", f"{onde}: contorno poligonal do TQS (bloco triangular); a caixa fica a do "
+                                         "Estructo"))
+            dim, m_dim = a["dim"], False
+        else:
+            dim, m_dim = self._campo(onde, "caixa (cm)", b["dim"], t["dim"], a["dim"], _vetor, _dims)
         for campo, attr, rotulo in (("altura", "altura", "altura (cm)"), ("dfs", "desnivel_topo", "DFS (cm)")):
             valor, muda = self._campo(onde, rotulo, b[campo], t[campo], a[campo])
             if muda:
@@ -653,6 +875,16 @@ class _Plano:
                                              diametro=diam / CM if m_d else e.diametro) for e in d.estacas]
             if d.espacamento_d:
                 d.espacamento_d = round(esp / diam, 4)
+        emb, m_emb = self._campo(onde, "embutimento das estacas (cm)", b["embutimento"], t["embutimento"],
+                                 a["embutimento"])
+        if m_emb:
+            self._depois(ident).embutimento = round(emb / CM, 6)
+        if t.get("comprimento"):            # D-1171: o LDF traz o comprimento (0 = não informado no TQS)
+            comp, m_comp = self._campo(onde, "comprimento das estacas (cm)", b["comprimento"], t["comprimento"],
+                                       a["comprimento"])
+            if m_comp:
+                d = self._depois(ident)
+                d.estacas = [dataclasses.replace(e, comprimento=round(comp / CM, 6)) for e in d.estacas]
         if m_n or m_d or m_e or m_dim:
             d = self._depois(ident)
             x0, y0, x1, y1 = ida._caixa(d.contorno)

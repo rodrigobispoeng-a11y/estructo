@@ -144,7 +144,8 @@ def test_largura_da_faixa_fora_do_titulo_do_pilar():
         titulos = [o.anotacao for o in doc.objetos if o.nivel == ld.N_ROTULO and o.anotacao]
         caixas = [(t.pontos[0][0], t.pontos[0][1], t.pontos[0][0] + largura_do_texto(t.texto, t.altura_texto) * mm,
                    t.pontos[0][1] + t.altura_texto * mm) for t in titulos]
-        for f in (o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.faixa):
+        for f in (o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.faixa
+                  and o.ferro.faixa_desenhada):     # canto (L.7c5): sem faixa nem largura desenhadas
             a, b = tuple(f.faixa[0]), tuple(f.faixa[1])
             k = 0 if abs(a[1] - b[1]) < 1e-9 else 1
             fim, outro = max(a[k], b[k]), a[1 - k]

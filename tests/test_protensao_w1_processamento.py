@@ -173,8 +173,9 @@ def test_documento_da_protendida_tem_a_passiva_e_os_cabos_abaixo():
     cabos = [o for o in doc.objetos if o.id in ids]
     fret = set(info["fretagem"]["objetos"])            # a fretagem atrás das placas (D-536, 27/11/2026)
     assert len(doc.objetos) == len(passiva.objetos) + len(cabos) + len(fret) and cabos and fret
+    # o título «ELEVAÇÃO DOS CABOS» vai no nível «Título» da viga (Eng. Rodrigo, 06/12/2026)
     assert {o.nivel for o in cabos} <= ({n for n, _ in pdes.NIVEIS_CABOS.values()}
-                                       | {pdes.NIVEL_OUTROS[0], pdes.NIVEL_LINHAS_EIXOS[0]})
+                                       | {pdes.NIVEL_OUTROS[0], pdes.NIVEL_LINHAS_EIXOS[0], vd.N_TITULO})
     y_passiva, _ = pdes._limites_y(passiva.objetos)
     _, y_cabos = pdes._limites_y(cabos)
     assert y_cabos == pytest.approx(y_passiva - pdes.FOLGA_ABAIXO)

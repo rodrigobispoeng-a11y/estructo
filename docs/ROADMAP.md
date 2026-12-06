@@ -1625,6 +1625,12 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     progressivo pelas barras de baixo que atravessam o pilar (19.5.4, D-495)
   - [x] L.7c3 Armadura contra colapso progressivo na laje lisa maciça: barras de baixo adicionais sobre o pilar
     completando As,ccp, como o TQS (D-495 item 4; hipóteses na D-496)
+  - [x] L.7c4 Furo na laje maciça: barras cortadas no furo (tocos até a face menos c) e reforço equivalente dos dois
+    lados, ancorado máx(ℓb; 50 cm) além da face (13.2.5.2, 20.2); dispensa da 13.2.5.2 conferida (D-508)
+  - [x] L.7c4b Faces do furo fora da dispensa como borda livre (U e 2 barras por face, figura 20.1; Fusco 8.4-h, sem
+    diagonais; D-1141)
+  - [x] L.7c5 Armadura de canto nos cantos externos das lajes apoiadas (CT-25a): malha de cima as,x/2 até lx/5 das
+    faces, completando o negativo de borda (Pinheiro 11.10; D-1140)
 - [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)
@@ -2434,11 +2440,16 @@ Hipóteses herdadas do app na D-285.
 - [ ] W.10b Calculadora de viga protendida com o funcionamento do V-PRO do TQS (pedido do Eng. Rodrigo, 05/12/2026):
   viga do modelador (geometria, cargas e esforços do global) ou avulsa biapoiada; cabos por pontos e grips a cada 1/12
   do vão; etapas, seções; resultados Tensão, Flexão, Cisalhamento, Protensão; botão «Detalhar armadura passiva» no
-  padrão das vigas (D-896, D-897). Falta: ELS-W (wk), detalhe dos cabos do FNSvigas (VP.6).
+  padrão das vigas (D-896, D-897).
+  - [x] ELS-W (wk) pela NBR 6118, 17.3.3.2 (06/12/2026, D-899): frequente, estádio II αe = 15, passiva da calculadora.
   - [x] VP.7 validação na V1 do EST-VPRO (06/12/2026, D-898): perda progressiva com relaxação normal e σc,p0g com toda
     a permanente (rodadas no V-PRO); ELU sem Δσp com γf·N; normal e esforços do pórtico do ELS; tabelas por face.
   - [x] VP.6 botão «Detalhar cabos»: elevação e cortes de cada cabo pelo mesmo caminho do FNSvigas e da viga protendida
     do modelo (`vpro.documento_cabos`; captura `docs/capturas/VP6-cabos.png`).
+  - [x] VP.8 passiva e cabos num detalhe só, no editor de armaduras com a aba «Protensão» (06/12/2026, pedido do Eng.
+    Rodrigo): elevação do cabo e trecho reto mudam o traçado pelos grips e a calculadora recalcula; eixos, seções, cotas,
+    ancoragens e curvas mudam só o detalhe; Ctrl+Z volta a ação (`vpro.documento_viga`, `vpro.aplicar_acao`,
+    `estructo_ui/janelas/editor_vpro.py`; capturas `docs/capturas/VP8-*.png`).
 
 ## Fase LP — Lajes protendidas e editor de lajes protendidas (frente aberta em 05/12/2026, D-1150..D-1159)
 Editor IGUAL ao Editor de Lajes Protendidas do TQS (EAGLPRO), vinculado ao pavimento; RPU e RTE só no editor, nunca no
@@ -2453,7 +2464,11 @@ implementado no Estructo.
   grelha na direção ativa, padrão e cores do editor de armaduras de lajes [tela]
 - [x] LP.2b Extração da envoltória ao longo da RPU pela grelha, com a RTE e o ângulo [cálculo] (`lajes/esforcos_rpu.py`,
   D-1152)
-- [ ] LP.3 Modo Elevação: cabo da RPU pelo editor do `vpro.py`, modos Tensões/Passiva/Fissuração/Perdas [tela]
+- [x] LP.3a Modo Elevação: esforços da RPU, pontos notáveis, perfil parabólico (cabo do `vpro.py`), força, Mcab e
+  número de cabos (20.3.2.1 e 20.3.2.3), «Detalhar outra RPU» [tela] (`lajes/elevacao_rpu.py`, D-1153)
+- [ ] LP.3b Modos Tensões, Armaduras (passiva), Fissuração e Perdas da elevação [tela]
+- [ ] LP.3c Edição do perfil (excentricidade num ponto e em faixa, parábola, transição, espelhar, pontos notáveis,
+  catálogo de perfis) e Detalhar todas [tela]
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
@@ -2715,8 +2730,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     botão «Atualizar o original» (D-1119). Rodada no TQS feita (EST-PB4-ORIGINAL, D-1119)
   - [x] PB.4b (06/12/2026) Fundações (sapatas, blocos) e viga alavanca na volta como atualização: fusão de três vias
     no sistema local do original, base/excentricidade/alturas/colarinho da sapata, caixa/altura/estacas do bloco, b/h/DFS
-    da alavanca, fundações criadas e apagadas no mesmo Ctrl+Z (D-1170). Rodada no TQS pendente
-  - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
+    da alavanca, fundações criadas e apagadas no mesmo Ctrl+Z (D-1170). Rodada no TQS feita (EST-PB4B): 7 de 7 mudanças
+  - [x] PB.4c (06/12/2026) Correções da rodada PB.4b: embutimento e comprimento das estacas lidos do LDF, espaçamento do
+    bloco triangular no SY, caixa do bloco poligonal do TQS não comparada na volta (D-1171)
+  - [x] PB.5 (06/12/2026) Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados:
+    ida pela API do TQS V26 (geometria por trecho, carga linear sobre o eixo, CreateBeamOpening, CreateSlabOpening,
+    columnSloped com uma seção por planta; rampa horizontal com aviso, a API não cria viga inclinada); volta de
+    trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodada no TQS pendente
+  - [ ] PB.5b Volta do furo em viga e do pilar inclinado (formato no LDF pela rodada EST-PB5/EST-PB5-INC; D-1172)
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço

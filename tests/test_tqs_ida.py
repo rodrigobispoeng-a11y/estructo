@@ -95,7 +95,9 @@ def test_avisos_do_que_fica_fora_e_gravacao_em_json(tmp_path):
     dados = ida.gravar(ed, destino)
     assert json.loads(destino.read_text(encoding="utf-8")) == json.loads(json.dumps(dados))
     texto = " | ".join(dados["avisos"])
-    assert "V1: viga inclinada" in texto and "L1: laje nervurada sai como maciça de 12 cm" in texto
+    assert "L1: laje nervurada sai como maciça de 12 cm" in texto
+    # PB.5: a rampa vai no pacote (DFS do fim em cm); o aviso de como ela entra no TQS é da montagem
+    assert dados["plantas"][1]["vigas"][0]["dfs_fim"] == pytest.approx(10.0)
 
 
 def test_ponto_interno_usa_o_centroide_quando_cai_dentro():

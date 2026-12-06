@@ -225,9 +225,14 @@ def test_detalhe_da_fretagem_ao_lado_da_secao_na_escala_do_corte():
     assert min(c[0] for c in det) >= max(c[2] for c in secao)                       # ao lado, à direita
     tit = next(o for o in doc.objetos if o.id in fret and o.anotacao is not None
                and o.anotacao.texto == pdes.TITULO_FRETAGEM)
-    assert tit.nivel == vd.N_TITULO
-    # o topo do título (base + 4 mm de papel = 0,2 m do documento a 1:50) no topo da seção
-    assert tit.anotacao.pontos[0][1] + vd.T_TITULO * vd.E / 100.0 == pytest.approx(max(c[3] for c in secao), abs=0.01)
-    esc = next(o for o in doc.objetos if o.id in fret and o.anotacao is not None
-               and str(o.anotacao.texto).startswith("ESC 1:"))
-    assert esc.anotacao.texto == f"ESC 1:{vd.S}"
+    # representação idêntica à da seção (Eng. Rodrigo, 06/12/2026): título «Det. Fretagem» como o «Corte A» (mesmo
+    # nível e altura, na mesma linha), hachura do concreto, chamadas nos textos de armação; sem «ESC»
+    corte_a = next(o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "Corte A")
+    assert pdes.TITULO_FRETAGEM == "Det. Fretagem"
+    assert tit.nivel == corte_a.nivel == vd.N_TEXTOS
+    assert tit.anotacao.altura_texto == corte_a.anotacao.altura_texto
+    assert tit.anotacao.pontos[0][1] == pytest.approx(corte_a.anotacao.pontos[0][1], abs=1e-6)
+    assert not any(o.anotacao is not None and str(o.anotacao.texto).startswith("ESC") for o in doc.objetos
+                   if o.id in fret)
+    hach = [dd.caixa_objeto(o) for o in doc.objetos if o.id in fret and o.nivel == vd.N_HACHURA_SECAO]
+    assert hach and hach[0][3] - hach[0][1] == pytest.approx(v.secao.h / vd.S * vd.E / 100.0)   # h na escala do corte

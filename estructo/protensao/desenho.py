@@ -262,7 +262,10 @@ def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float 
     escala = int((doc.aplicacao or {}).get("escala_corte") or vd.S)
     if secao:
         x_det = max(c[2] for c in secao) + AFASTAMENTO_FRETAGEM * vd.E / 100.0
-        y_det = max(c[3] for c in secao)
+        # na linha do «Corte A»: o título do detalhe na altura do título do corte
+        corte = [o.anotacao.pontos[0][1] for o in doc.objetos[:n0] if o.id not in cabos and o.anotacao is not None
+                 and str(o.anotacao.texto or "").startswith("Corte ") and dd.caixa_objeto(o)[0] > x_fim]
+        y_det = max(corte) if corte else max(c[3] for c in secao)
     else:                                                # sem a seção da passiva: à direita da elevação dos cabos
         caixas = [c for c in (dd.caixa_objeto(o) for o in doc.objetos[:n0]) if c is not None]
         x_det = max(c[2] for c in caixas) + AFASTAMENTO_FRETAGEM * vd.E / 100.0
@@ -275,8 +278,10 @@ def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float 
 
 
 ESCALA_FRETAGEM = 10             # escala própria (sem a seção da passiva no documento, chamada solta)
+COTA_1, COTA_2 = 0.45, 0.85      # cm de papel do fundo da viga às linhas de cota do detalhe da fretagem
+ABAIXO_COTAS = 0.9               # cm de papel que as cotas ocupam abaixo da viga (a chamada do U desce isso)
 AFASTAMENTO_FRETAGEM = 1.6       # cm de papel entre a seção da passiva e o detalhe da fretagem
-TITULO_FRETAGEM = "DETALHE DA FRETAGEM"
+TITULO_FRETAGEM = "Det. Fretagem"          # como o «Corte A» da seção da passiva (Eng. Rodrigo, 06/12/2026)
 TRECHO_FRETAGEM = 50.0           # cm da viga mostrados da face para dentro
 
 
@@ -294,7 +299,11 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     d = pdl._Det(E, S, pdl.ESTILOS[pdl.MODELO_LANCE])
     k = 1.0 / S                                          # cm reais → cm de papel
     h, W = m["h"], TRECHO_FRETAGEM
-    x0, y0 = canto[0] * 100.0 / E, canto[1] * 100.0 / E - 2.6 - h * k   # papel: canto de baixo à esquerda da viga
+    # representação idêntica à da seção da passiva (Eng. Rodrigo, 06/12/2026): título como o «Corte A» (0,34, contorno
+    # e textos), 0,5 acima do topo da viga; contorno com a hachura do concreto; chamadas nos textos de armação (0,18)
+    x0 = canto[0] * 100.0 / E
+    y_tit = canto[1] * 100.0 / E
+    y0 = y_tit - 0.5 - h * k                             # papel: canto de baixo à esquerda da viga
 
     def P(u, y):                                         # u da face (para a esquerda), y do fundo → cm de papel
         return (x0 + (W - u) * k, y0 + y * k)
@@ -302,14 +311,14 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
     gs = [g for g in geo["grampos"] if g["ponta"] == "ini"]
     ts = [t for t in geo["transversais"] if t["ponta"] == "ini"]
     n_u, n_t = len(geo["grampos"]), len(geo["transversais"])
-    # título e escala
-    # título como o da viga e o da «ELEVAÇÃO DOS CABOS» (nível «Título», 4 mm; Eng. Rodrigo, 06/12/2026), escala 2 mm
-    d.texto(vd.N_TITULO, TITULO_FRETAGEM, (x0, canto[1] * 100.0 / E - vd.T_TITULO), vd.T_TITULO)
-    d.texto(248, f"ESC 1:{S}", (x0, canto[1] * 100.0 / E - 0.75), 0.2)
-    # contorno: topo, fundo e face; quebra à esquerda (zigue-zague)
-    d.poli(242, [P(W, h), P(0, h), P(0, 0), P(W, 0)])
+    d.texto(vd.N_TEXTOS, TITULO_FRETAGEM, (x0, y_tit), vd.T_CORTE)
+    # contorno: topo, fundo e face; quebra à esquerda (zigue-zague); hachura do concreto como a do corte
     zz = [P(W, h), P(W, h * 0.55), P(W - 1.5, h * 0.5), P(W + 1.5, h * 0.45), P(W, h * 0.4), P(W, 0)]
-    d.poli(242, zz)
+    from estructo.modelo.elementos import DesenhoPlanta
+    d._add(vd.N_HACHURA_SECAO, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=[d.pt(q) for q in [P(0, 0), P(0, h), *zz]], padrao_hachura="Sólida"))
+    d.poli(vd.N_TEXTOS, [P(W, h), P(0, h), P(0, 0), P(W, 0)])
+    d.poli(vd.N_TEXTOS, zz)
     # placas, pockets e cordoalhas por camada (a vista lateral sobrepõe as colunas)
     u0, u1 = p3.PLACA
     for an in sorted({round(a["y"], 2): a for a in m["ancoragens"] if a["x"] == 0.0}.values(), key=lambda a: a["y"]):
@@ -332,7 +341,7 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
                            ampliacao=amp))
         # chamada pela perna de baixo, por dentro do U, como as da passiva (palavra a palavra, textos de armação)
         _chamada(d, pdl, [str(n_u), f"N{mu}", f"ø {texto_bitola(phi)}", f"C={fdz.comprimento_cm(fu)}"],
-                 ((pts_u[0][0] + pts_u[1][0]) / 2, y0 - 0.35 - pdl.T))
+                 ((pts_u[0][0] + pts_u[1][0]) / 2, y0 - ABAIXO_COTAS - 0.35 - pdl.T))
     # as transversais cortadas (círculos cheios) e o croqui reto delas, abaixo
     r = max(phi / 20.0 * k, 0.06)
     with d.no_conjunto(f"N{mt}"):
@@ -342,7 +351,7 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
             d.circulo(vd.N_PONTOS, c, r)
             d._add(vd.N_PONTOS, anotacao=_cheio(d.pt(c), r * d.m))
         comp = abs(ts[0]["pontos"][1][2] - ts[0]["pontos"][0][2])
-        yc = y0 - 1.6
+        yc = y0 - ABAIXO_COTAS - 1.6
         xa = P(W, 0)[0]
         d.ferro(Ferro(pontos=[(xa, yc), (xa + comp * k, yc)], bitola=phi, aco="50A", marca=mt, quantidade=n_t,
                       tipo="reto", esquematico=True, comprimento_cm=int(round(comp)), ampliacao=amp))
@@ -350,30 +359,55 @@ def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple, esca
         d.texto(229, c_t, (xa + comp * k / 2 - pdl.largura(c_t) / 2, yc + 0.12))
         _chamada(d, pdl, [str(n_t), f"N{mt}", f"ø {texto_bitola(phi)}", f"C={c_t}"],
                  (xa + comp * k / 2, yc - 0.12 - pdl.T))
-        d.texto(248, "(transversais nos cantos do U)", (xa, yc - 0.45 - 2 * pdl.T), 0.15)
+        d.texto(vd.N_TEXTOS_ARMACAO, "(transversais nos cantos do U)", (xa, yc - 0.45 - 2 * pdl.T), 0.15)
     # cotas do modelo: 5 (placa → curva), 25 (perna), 15 (2ª transversal), altura do U
     ub = u1 + fr.ATRAS_DA_PLACA
     y_top = gs[0]["pontos"][2][1]
     y_bot = gs[0]["pontos"][1][1]
-    yc = h + 0.0
-    y2 = h + 7.0                                         # a segunda linha de cotas (5 e 25) acima da do 15
-    d.cota(P(u1, y2), P(ub, y2), (0.0, 1.0), f"{fr.ATRAS_DA_PLACA:g}", fora="a")
-    d.cota(P(ub, y2), P(ub + fr.PERNA_U, y2), (0.0, 1.0), f"{fr.PERNA_U:g}")
-    d.cota(P(ub, yc), P(ub + fr.TRANSVERSAL_A, yc), (0.0, 1.0), f"{fr.TRANSVERSAL_A:g}")
+    # as cotas embaixo da viga (em cima, o título na linha do «Corte A»): 15 na 1ª linha, 5 e 25 na 2ª
+    yc = -COTA_1 * S
+    y2 = -COTA_2 * S
+    # cotas no estilo do «Det. Fk» da passiva (`viga_desenho._cota_furo`, Eng. Rodrigo, 06/12/2026: «padronize as
+    # cotas no mesmo estilo»): linha tracejada de indicação, tique a 45° nas pontas e o valor no meio
+    _cota_det(d, P(u1, y2), P(ub, y2), f"{fr.ATRAS_DA_PLACA:g}")
+    _cota_det(d, P(ub, y2), P(ub + fr.PERNA_U, y2), f"{fr.PERNA_U:g}")
+    _cota_det(d, P(ub, yc), P(ub + fr.TRANSVERSAL_A, yc), f"{fr.TRANSVERSAL_A:g}")
     hu = y_top - y_bot + phi / 10.0
     xs = 0.0
     # altura do U e o afastamento do fundo à esquerda da quebra (fora das pernas)
-    d.cota(P(W + 3.0, y_bot - phi / 20.0), P(W + 3.0, y_top + phi / 20.0), (-1.0, 0.0), f"{hu:.0f}")
-    d.cota(P(W + 3.0, 0), P(W + 3.0, y_bot - phi / 20.0), (-1.0, 0.0),
-           f"{y_bot - phi / 20.0:.1f}".rstrip("0").rstrip("."), fora="a")
+    _cota_det(d, P(W + 3.0, y_bot - phi / 20.0), P(W + 3.0, y_top + phi / 20.0), f"{hu:.0f}")
+    _cota_det(d, P(W + 3.0, 0), P(W + 3.0, y_bot - phi / 20.0), f"{y_bot - phi / 20.0:.1f}".rstrip("0").rstrip("."))
     del xs, math
     return d.objetos
 
 
+def _cota_det(d, a: tuple, b: tuple, txt: str) -> None:
+    """Cota do detalhe como a do «Det. Fk» da passiva (`viga_desenho._cota_furo`): linha tracejada de indicação
+    (N_COTA_PONTA), tique de 0,15 a 45° nas pontas e o valor (0,2) a 0,1 da linha, acima (horizontal) ou à esquerda
+    (vertical, girado de 90°); valor que não cabe, depois da ponta `b`. Cm de papel."""
+    import math
+    from estructo.aplicacoes import pilar_detalhe as pdl
+    d.linha(vd.N_COTA_PONTA, a, b)
+    t = 0.15 * math.sqrt(0.5)
+    for x, y in (a, b):
+        d.linha(vd.N_TEXTOS, (x - t / 2, y - t / 2), (x + t / 2, y + t / 2))
+    lt = pdl.largura(txt)
+    vertical = abs(b[0] - a[0]) < 1e-9
+    comp = math.hypot(b[0] - a[0], b[1] - a[1])
+    if not vertical:
+        xa, xb = sorted((a[0], b[0]))
+        xt = (xa + xb) / 2 - lt / 2 if comp >= lt + 0.12 else xb + vd.COTA_ALEM + 0.06
+        d.texto(vd.N_TEXTOS, txt, (xt, a[1] + vd.AFASTA_COTA), vd.T)
+    else:
+        ya, yb = sorted((a[1], b[1]))
+        yt = (ya + yb) / 2 - lt / 2 if comp >= lt + 0.12 else ya - vd.COTA_ALEM - 0.06 - lt   # curta: abaixo
+        d.texto(vd.N_TEXTOS, txt, (a[0] - vd.AFASTA_COTA, yt), vd.T, 90.0)
+
+
 def _chamada(d, pdl, palavras: list, centro: tuple) -> None:
     """Chamada centrada em `centro` (cm de papel), palavra a palavra como as da passiva (`pilar_detalhe._Det.palavras`)."""
-    w = sum(pdl.avanco(p, pdl.T) for p in palavras) - pdl.T
-    d.palavras(229, palavras, (centro[0] - w / 2, centro[1]))
+    w = sum(pdl.avanco(p, vd.T_ROT_CORTE) for p in palavras) - vd.T_ROT_CORTE
+    d.palavras(vd.N_TEXTOS_ARMACAO, palavras, (centro[0] - w / 2, centro[1]), vd.T_ROT_CORTE)
 
 
 def _poli(pontos):

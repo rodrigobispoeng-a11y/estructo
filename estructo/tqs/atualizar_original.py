@@ -248,6 +248,21 @@ def _cargas_trecho(v: dict, casos, inverter: bool = False, apoios=()) -> list[tu
     return saida
 
 
+def _inclinacao_igual(a: dict, b: dict) -> bool:
+    """Mesmo pilar inclinado (ou os dois verticais): base e deslocamento do topo, cm."""
+    x, y = a.get("inclinado"), b.get("inclinado")
+    if not x or not y:
+        return not x and not y
+    return (_vetor(x["base"], y["base"]) and _num(x["topo_dx"], y["topo_dx"]) and _num(x["topo_dy"], y["topo_dy"]))
+
+
+def _inclinacao_txt(p: dict) -> str:
+    i = p.get("inclinado")
+    if not i:
+        return "vertical"
+    return f"base ({_n(i['base'][0])}; {_n(i['base'][1])}) e topo +({_n(i['topo_dx'])}; {_n(i['topo_dy'])})"
+
+
 def _furos_iguais(a: dict, b: dict) -> bool:
     """Mesmo furo de viga: centro em planta, medidas e profundidade a partir do topo (cm), formato."""
     return (a["formato"] == b["formato"] and math.dist(a["centro"], b["centro"]) <= TOL_CM
@@ -398,12 +413,15 @@ class _Plano:
             a = atual.get(b.get("id"))
             if a is None:
                 continue
-            if b.get("inclinado") or a.get("inclinado"):
-                # PB.5 (D-1172): a ida manda uma seção por planta no ponto do nível; a importação do LDF ainda põe
-                # os lances no eixo do primeiro (PB.5b): comparar moveria o pilar sem ninguém ter mexido nele
-                self.linhas.append(("Fica", f"pilar {a['nome']}: inclinado; a volta dele pelo TQS ainda não é lida "
-                                            "(PB.5b), fica como está no Estructo"))
-                continue
+            if b.get("inclinado") or t.get("inclinado") or a.get("inclinado"):
+                # PB.5b (rodada de 06/12/2026): a importação lê o «INCLINADO» do LDF com a base e o topo (D-576). Base
+                # e topo iguais nos três lados: só a seção se compara (os lances caem nos mesmos pontos); a inclinação
+                # mudada no TQS fica para a mão (mover a base e o topo refaz os lances pelo edifício)
+                if not (_inclinacao_igual(b, t) and _inclinacao_igual(b, a)):
+                    if not _inclinacao_igual(b, t):
+                        self.linhas.append(("Fica", f"pilar {a['nome']}: inclinação {_inclinacao_txt(t)} no TQS, "
+                                                    f"{_inclinacao_txt(a)} no Estructo; altere à mão"))
+                    continue
             self._pilar(b, t, a)
         for b in apagados:
             self._apagar(b, "pilar")

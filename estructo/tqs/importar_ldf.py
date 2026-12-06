@@ -115,6 +115,19 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                     nasce_pavimento_id=_id_do_pavimento(e, pt0),
                     morre_pavimento_id=_id_do_pavimento(e, plantas[iu]),     # D-590: onde o último lance chega
                     altura_fundacao=p0.altura_fundacao)
+        # PB.5b (rodada PB.5b, 06/12/2026, EST-PB5-INC): o pilar inclinado do TQS tem «INCLINADO» na linha de
+        # dimensões e uma seção por planta no ponto dela (1000 → 1010 cm de Fundação a Cobertura). No Estructo (D-576):
+        # x; y = a base, no nível em que nasce, e topo_dx/dy até o da última planta; os lances se derivam
+        # (`pilar_inclinado.atualizar`). Só retangular e circular; o poligonal fica no eixo do primeiro lance, com aviso
+        inclinado = any("INCLINADO" in p.extras.split() for _, _, p in ocorr)
+        if inclinado and p1.forma not in ("R", "C"):
+            avisos.append(f"{nome}: pilar inclinado poligonal no TQS; importado no eixo do primeiro lance")
+            inclinado = False
+        if inclinado:
+            bx, by = _centro(pt0.planta.contorno_pilar(p0))
+            tx, ty = _centro(ptu.planta.contorno_pilar(pu))
+            pil.x, pil.y = bx, by
+            pil.inclinado, pil.topo_dx, pil.topo_dy = True, tx - bx, ty - by
         if p0.altura_fundacao and (_diferem(_secao(p0, (cx, cy)), _secao(p1, (cx, cy)))
                                    or abs(p0.angulo - p1.angulo) > 1e-6):
             avisos.append(f"{nome}: seção sobre o bloco ({pt0.nome}) diferente da do primeiro lance; o trecho da "
@@ -126,7 +139,7 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             if p_lance.forma != p1.forma or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
-            if p1.forma in ("R", "C"):
+            if p1.forma in ("R", "C") and not inclinado:
                 c = _centro(pt_lance.planta.contorno_pilar(p_lance))
                 if math.dist(c, (cx, cy)) > TOL:
                     avisos.append(f"{nome}: seção em {pt_lance.nome} fora do eixo do primeiro lance "
@@ -135,6 +148,19 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             lance.pavimento_id = _id_do_pavimento(e, plantas[i])
             pil.lances.append(lance)
         e.pilares.append(pil)
+        if inclinado:
+            from estructo.modelo import pilar_inclinado
+            pilar_inclinado.atualizar(e, pil)
+            for i in range(i0 + 1, iu + 1):
+                if i not in por_planta:
+                    continue
+                pt_l, p_l = por_planta[i]
+                c = _centro(pt_l.planta.contorno_pilar(p_l))
+                lc = next((x for x in pil.lances if x.pavimento_id == _id_do_pavimento(e, plantas[i])), None)
+                if lc is not None and math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) > 0.01:
+                    avisos.append(f"{nome}: inclinado; a seção em {pt_l.nome} sai da reta entre a base e o topo "
+                                  f"({math.dist(c, (bx + lc.dx_topo, by + lc.dy_topo)) * 100:.1f} cm); importada "
+                                  "na reta")
 
 
 def _ao_longo(planta: PlantaLDF, nos: list[int], i: int, j: int) -> float:

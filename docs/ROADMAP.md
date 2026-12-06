@@ -2739,7 +2739,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     trechos, carga em trecho e aberturas (BURACO do LDF) como atualização (D-1172). Rodada no TQS pendente
   - [ ] PB.5b Volta do furo em viga (lido do modelo pela API, D-1173), carga em trecho cortada no pilar, inserção
     pelo centro em cada seção do pilar inclinado. Código feito; falta a rodada EST-PB5/EST-PB5-INC confirmar.
-  - [ ] PB.5c Volta do pilar inclinado (LDF «BASE … INCLINADO») depois da rodada da PB.5b
+  - [x] PB.5c (06/12/2026) Volta do pilar inclinado: a importação lê «INCLINADO» do LDF (base no nascimento, topo
+    na última planta, D-576); a volta compara base e topo e deixa a inclinação mudada no TQS para a mão
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos
   - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço

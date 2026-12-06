@@ -21,6 +21,7 @@ Coordenadas do documento: as do modelo (m), em 1:E.
 from __future__ import annotations
 
 from estructo.desenho.titulos import TITULO_DETALHE_MM
+import copy
 import math
 from dataclasses import replace
 
@@ -1426,7 +1427,7 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
             fixos_segs += list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if getattr(pr, "fechada", False) else [])
         a = o.anotacao
         if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
-            fixos_caixas.append(_caixa_do_texto(a, mm))
+            fixos_caixas.append(_caixa_da_anotacao(a, mm))
 
     def geometria(g):
         try:
@@ -1541,6 +1542,342 @@ def _posicionar_faixas_dos_tocos(objetos, mm, furos=()) -> None:
             f.meio_chamada, f.meio_reta, f.lado_chamada_laje = list(melhor[3]), list(melhor[3]), melhor[2]
             outros[id(f)] = geometria(f)
 
+
+# L.7c6 (06/12/2026): passada final contra os textos encostados (CT-25d com furo: as chamadas dos negativos de borda
+# cortados no furo, as de canto e as do reforço disputavam os mesmos cantos)
+FOLGA_CHOQUE_FINAL_MM = 0.5                           # papel livre em volta de cada texto de ferro
+# em ordem de preferência (do meio para as pontas); a linha da faixa não chega perto das vigas
+FRACOES_CHAMADA_FINAL = (0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72, 0.2, 0.8)
+FRACOES_FAIXA_FINAL = (0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72)
+FRACOES_CHAMADA_CANTO_FINAL = (0.88, 0.96, 1.04, 1.12)     # a de canto passa da ponta de dentro (fração da barra)
+PASSADAS_CHOQUE_FINAL = 3
+PESO_FAIXA_NA_CHAMADA = 5                             # a linha da faixa do ferro cruzando a chamada dele
+RECUOS_LARGURA_FINAL_MM = (0.0, 4.0, 8.0, 14.0)       # a largura «(L)» recua ao longo da linha da faixa
+BARRAS_FINAL = 7                                      # barras representativas tentadas no vizinho empurrado
+PASSO_CHAMADA_FORA = 0.05                             # m, grade da chamada de canto com linha de chamada
+AFASTA_CHAMADA_FORA = 1.20                            # m, até onde ela se afasta da barra (para cada lado)
+TENTATIVAS_EMPURRAR = 12                              # opções do ferro sem lugar testadas empurrando os vizinhos
+
+
+def _resolver_choques_finais(objetos, mm) -> None:
+    """L.7c6: cada ferro da planta com um texto ENCOSTADO em outro (chamada, largura «(L)», comprimento, títulos da
+    fôrma) procura o ponto da chamada ao longo do trecho reto, o lado dela, onde a linha da faixa
+    cruza a barra e o lado da largura «(L)», pelo menor custo: texto sobre texto 20, texto sobre linha de ferro ou da
+    fôrma 1.
+    A barra representativa não muda, e os ferros sem texto encostado ficam como estão. Só troca o que deixa o custo
+    dele MENOR sem encostar mais textos."""
+    from estructo.desenho import ferro_desenho as fd
+    escala = mm * 1000.0
+    folga = FOLGA_CHOQUE_FINAL_MM * mm
+    ferros = [o.ferro for o in objetos if o.ferro is not None and not o.ferro.so_relacao
+              and getattr(o.ferro, "chamada_externa", None) is None and not fd.e_estribo(o.ferro)]
+    if not ferros:
+        return
+    fixos_segs, fixos_caixas = [], []
+    for o in objetos:
+        pr = o.primitiva                  # a fôrma (faces das vigas, pilares, furos)
+        if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
+            pts = [tuple(map(float, q)) for q in pr.pontos]
+            fixos_segs += list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if getattr(pr, "fechada", False) else [])
+        a = o.anotacao
+        if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
+            fixos_caixas.append(_caixa_da_anotacao(a, mm))
+    for o in objetos:                     # os outros ferros (estribos, chamadas externas) ficam fixos
+        g = o.ferro
+        if g is None or g in ferros or g.so_relacao:
+            continue
+        try:
+            sg, cg = _geometria_desenhada(fd.representacao(g, escala, fd.FORMATO_LAJE), mm)
+        except Exception:                 # noqa: BLE001 — ferro de outro formato
+            continue
+        fixos_segs += sg
+        fixos_caixas += cg
+
+    def geometria(g):
+        """(segmentos, caixas dos textos, quais caixas são da chamada)."""
+        rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
+        segs, _c = _geometria_desenhada(rep, mm)
+        ts = [t for t in rep.textos if t.texto]
+        caixas = [_caixa_do_texto(t, mm) for t in ts]
+        return (segs, [(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga) for c in caixas],
+                [" N" in t.texto or "C/" in t.texto or "C=" in t.texto for t in ts])
+
+    def chamada_cruzada_pela_faixa(g) -> int:
+        """A linha da faixa do próprio ferro cruzando a chamada dele (a largura «(L)» fica de fora: vai junto dela)."""
+        rep = fd.representacao(g, escala, fd.FORMATO_LAJE)
+        lin = [s_ for pr in rep.faixa if getattr(pr, "tipo", "") in ("Linha", "Polilinha")
+               for s_ in zip(map(tuple, pr.pontos), map(tuple, pr.pontos[1:])) if math.dist(*s_) > 1e-12]
+        cham = [_caixa_do_texto(t, mm) for t in rep.textos if t.texto and (" N" in t.texto or "C/" in t.texto
+                                                                           or "C=" in t.texto)]
+        return sum(1 for c in cham for p, q in lin if _segmento_corta_caixa(p, q, c))
+
+    def parceiros(f, gf=None) -> set:
+        """Com quem os textos do ferro encostam (outros ferros, títulos da fôrma, ele mesmo)."""
+        caixas = (gf or geometria(f))[1]
+        saida = {id(g) for g in ferros if g is not f
+                 if any(_caixas_se_tocam(c, o) for c in caixas for o in geo[id(g)][1])}
+        saida |= {("fixo", k) for k, o in enumerate(fixos_caixas) if any(_caixas_se_tocam(c, o) for c in caixas)}
+        if any(_caixas_se_tocam(c, o) for i, c in enumerate(caixas) for o in caixas[i + 1:]):
+            saida.add("ele mesmo")
+        return saida
+    geo = {id(g): geometria(g) for g in ferros}
+
+    def custo(f, gf=None):
+        """(textos encostados, custo total) do ferro contra os outros e os textos da fôrma."""
+        segs, caixas, chama = gf or geometria(f)
+        # a chamada cruzada por linha de outro ferro pesa como texto encostado (regra de desenho técnico); a largura
+        # «(L)» e os comprimentos, 1
+        pesos = [PESO_TEXTO_SOBRE_TEXTO if e else 1 for e in chama]
+        total = tt = real = 0
+        for g in ferros:
+            if g is f:
+                continue
+            sg, cg, ch = geo[id(g)]
+            tt += sum(1 for c in caixas for o in cg if _caixas_se_tocam(c, o))
+            real += sum(1 for c in caixas for o in cg if sobrepostas(c, o))
+            total += sum(w for c, w in zip(caixas, pesos) for p, q in sg if _segmento_corta_caixa(p, q, c))
+            total += sum(PESO_TEXTO_SOBRE_TEXTO if e else 1 for p, q in segs for o, e in zip(cg, ch)
+                         if _segmento_corta_caixa(p, q, o))
+        tt += sum(1 for c in caixas for o in fixos_caixas if _caixas_se_tocam(c, o))
+        real += sum(1 for c in caixas for o in fixos_caixas if sobrepostas(c, o, folga))
+        total += sum(1 for c in caixas for p, q in fixos_segs if _segmento_corta_caixa(p, q, c))
+        total += sum(1 for p, q in segs for o in fixos_caixas if _segmento_corta_caixa(p, q, o))
+        tt += sum(1 for i, c in enumerate(caixas) for o in caixas[i + 1:] if _caixas_se_tocam(c, o))
+        total += PESO_FAIXA_NA_CHAMADA * chamada_cruzada_pela_faixa(f)
+        total += 50 * fora_do_livre(f, caixas)
+        # encostar (a menos da folga) pesa 20; passar por cima do outro texto, mais 20
+        return tt, total + PESO_TEXTO_SOBRE_TEXTO * (tt + real)
+
+    def sobrepostas(c, o, folga_o=None) -> bool:
+        """As caixas (infladas da folga; as da fôrma, sem folga: `folga_o`) se sobrepõem de verdade?"""
+        fo = folga if folga_o is None else 0.0
+        return (c[0] + folga < o[2] - fo and o[0] + fo < c[2] - folga and c[1] + folga < o[3] - fo
+                and o[1] + fo < c[3] - folga)
+
+    def fora_do_livre(f, caixas) -> int:
+        """L.7c5: a chamada de canto não sai do vão livre (não passa sobre as vigas)."""
+        livre = getattr(f, "canto_livre", None)
+        if livre is None:
+            return 0
+        return sum(1 for q in caixas if q[0] < livre[0] - folga or q[1] < livre[1] - folga
+                   or q[2] > livre[2] + folga or q[3] > livre[3] + folga)
+
+    campos = ("pontos", "faixa", "meio_chamada", "meio_reta", "vao_chamada", "lado_chamada_laje", "lado_texto_faixa",
+              "recuo_texto_faixa_mm")
+
+    def guardar(f):
+        return {c: copy.deepcopy(getattr(f, c, None)) for c in campos}
+
+    def repor(f, est):
+        for c, v in est.items():
+            setattr(f, c, copy.deepcopy(v))
+
+    def reta_e_fracao(f):
+        a, b = _reta(f)
+        meio = f.meio_chamada if f.meio_chamada is not None else ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        L = math.dist(a, b)
+        fr = ((meio[0] - a[0]) * (b[0] - a[0]) + (meio[1] - a[1]) * (b[1] - a[1])) / (L * L) if L > 1e-12 else 0.5
+        return a, b, fr
+
+    def por_chamada(f, fr):
+        a, b = _reta(f)
+        m = [a[0] + fr * (b[0] - a[0]), a[1] + fr * (b[1] - a[1])]
+        f.meio_chamada, f.meio_reta = list(m), list(m)
+
+    def opcoes(f, barras_tambem=False):
+        """Os grupos da busca (cada um, as combinações de opções que se testam juntas): a linha da faixa e o lado da
+        largura «(L)» (com `barras_tambem`, também a barra representativa, entre as de dentro da faixa); o ponto da
+        chamada e o lado dela."""
+        saida = []
+        a, b = _reta(f)
+        horizontal = abs(a[1] - b[1]) < abs(a[0] - b[0])
+        k = 0 if horizontal else 1                   # ao longo da barra
+        faixas, lados_faixa, barras = [None], [None], [None]
+        if f.faixa and len(f.faixa) >= 2 and getattr(f, "faixa_desenhada", True):
+            i0, i1 = f.faixa[0], f.faixa[1]
+            t0, t1 = sorted((i0[1 - k], i1[1 - k]))
+            esp = f.faixa[2] if len(f.faixa) >= 3 else None
+            n = int(esp[1]) if isinstance(esp, (list, tuple)) and len(esp) > 1 else 0
+            if barras_tambem and n >= 5:
+                # as barras de dentro da faixa (a primeira e a última, junto da viga ou do furo, ficam de fora)
+                js = sorted({round(1 + j * (n - 3) / (BARRAS_FINAL - 1)) for j in range(BARRAS_FINAL)})
+
+                def barra(t, k=k):
+                    def aplicar(f):
+                        _a, _b, fr = reta_e_fracao(f)
+                        dv = t - _reta(f)[0][1 - k]
+                        f.pontos = [[q[0], q[1] + dv] if k == 0 else [q[0] + dv, q[1]] for q in f.pontos]
+                        por_chamada(f, fr)
+                    return aplicar
+                barras = [barra(t0 + j * (t1 - t0) / (n - 1)) for j in js]
+
+            def faixa_em(fr, k=k):
+                def aplicar(f):
+                    a_, b_ = _reta(f)
+                    u = a_[k] + fr * (b_[k] - a_[k])
+                    q0, q1 = list(f.faixa[0]), list(f.faixa[1])
+                    q0[k] = q1[k] = u
+                    f.faixa = [q0, q1] + list(f.faixa[2:])
+                return aplicar
+            faixas = [faixa_em(fr) for fr in FRACOES_FAIXA_FINAL]
+            base_recuo = float(f.recuo_texto_faixa_mm or 0.0)
+            lados_faixa = [lambda f, v=v, r=r: (setattr(f, "lado_texto_faixa", v),
+                                                setattr(f, "recuo_texto_faixa_mm", base_recuo + r))
+                           for v in (1.0, -1.0) for r in RECUOS_LARGURA_FINAL_MM]
+        fracoes = FRACOES_CHAMADA_FINAL
+        if getattr(f, "chamada_de_canto", False):
+            # a chamada de canto pode seguir além da ponta de dentro da barra (L.7c5)
+            fracoes = fracoes + FRACOES_CHAMADA_CANTO_FINAL
+        chamadas = [lambda f, fr=fr: por_chamada(f, fr) for fr in fracoes]
+        lados = [lambda f, v=v: setattr(f, "lado_chamada_laje", v) for v in (1.0, -1.0)]
+
+        def junto(*fs):
+            def aplicar(f):
+                for g in fs:
+                    if g is not None:
+                        g(f)
+            return aplicar
+        if faixas != [None] or barras != [None]:
+            saida.append([junto(b_, x_, l_) for b_ in barras for x_ in faixas for l_ in lados_faixa])
+        saida.append([junto(c_, l_) for c_ in chamadas for l_ in lados])
+        return saida
+
+    def melhorar(f, barras_tambem=False) -> bool:
+        """Descida coordenada do ferro `f` sozinho, sem encostar mais textos; True se mudou."""
+        tt0, atual = custo(f, geo[id(f)])
+        com_quem = parceiros(f, geo[id(f)])
+        mudou = False
+        for _volta in range(2):
+            for grupo in opcoes(f, barras_tambem):
+                base = guardar(f)
+                melhor = (atual, None)
+                for aplicar in grupo:
+                    repor(f, base)
+                    try:
+                        aplicar(f)
+                        t_, c = custo(f)
+                    except Exception:     # noqa: BLE001 — opção que o desenho não aceita
+                        continue
+                    # não encosta em quem ainda não encostava (a troca de um choque por outro não vale)
+                    if c < melhor[0] and t_ <= tt0 and parceiros(f) <= com_quem:
+                        melhor = (c, guardar(f))
+                repor(f, melhor[1] if melhor[1] is not None else base)
+                if melhor[1] is not None:
+                    atual = melhor[0]
+                    tt0 = custo(f)[0]
+                    geo[id(f)] = geometria(f)
+                    mudou = True
+                if tt0 == 0 and atual == 0:
+                    return mudou
+        return mudou
+
+    def encostados() -> tuple:
+        cs = [custo(g, geo[id(g)]) for g in ferros]
+        return sum(c[0] for c in cs), sum(c[1] for c in cs)
+
+    def empurrar(f) -> bool:
+        """O ferro que não acha lugar sozinho vai para a opção dele que só encosta em chamadas de outros ferros, e
+        esses procuram lugar de novo; fica se caem os textos encostados e o custo total da planta."""
+        antes = encostados()
+        estados = {id(g): guardar(g) for g in ferros}
+        geos = dict(geo)
+        tentativas = []
+        for grupo in opcoes(f):
+            for aplicar in grupo:
+                repor(f, estados[id(f)])
+                try:
+                    aplicar(f)
+                    gf = geometria(f)
+                    caixas = gf[1]
+                except Exception:         # noqa: BLE001
+                    continue
+                fixo = custo(f, gf)[0] - sum(
+                    1 for g in ferros if g is not f for c in caixas for o in geo[id(g)][1] if _caixas_se_tocam(c, o))
+                if fixo or fora_do_livre(f, caixas):
+                    continue              # encosta num título da fôrma ou nele mesmo, ou sai do vão: não adianta
+                vizinhos = [g for g in ferros if g is not f
+                            and any(_caixas_se_tocam(c, o) for c in caixas for o in geo[id(g)][1])]
+                tentativas.append((custo(f, gf)[1], guardar(f), vizinhos))
+        tentativas.sort(key=lambda t: t[0])
+        for _c, est, vizinhos in tentativas[:TENTATIVAS_EMPURRAR]:
+            repor(f, est)
+            geo[id(f)] = geometria(f)
+            for g in vizinhos:
+                melhorar(g, True)          # o vizinho pode trocar até a barra representativa
+            depois = encostados()
+            if depois[0] < antes[0] and depois[1] < antes[1]:
+                return True
+            for g in ferros:
+                repor(g, estados[id(g)])
+            geo.clear()
+            geo.update(geos)
+        return False
+
+    def por_fora(f) -> bool:
+        """A chamada de canto que não acha lugar junto da barra vai numa linha, paralela a ela, para o lugar livre
+        mais perto, com linha de chamada até a ponta do trecho reto (`Ferro.chamada_externa`, como a das faixas
+        estreitas e a dos cantos da L.10n5)."""
+        from estructo.desenho.fonte_romans import largura_do_texto
+        tt0, c0 = custo(f, geo[id(f)])
+        base = guardar(f)
+        a, b = _reta(f)
+        horizontal = abs(a[1] - b[1]) < abs(a[0] - b[0])
+        k = 0 if horizontal else 1
+        w = largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), fd._altura("texto.corrente")) * mm
+        lo, hi = sorted((a[k], b[k]))
+        v = a[1 - k]
+        melhor = None
+        passos_u = int((hi - lo + 2 * w) / PASSO_CHAMADA_FORA) + 1
+        passos_v = int(2 * AFASTA_CHAMADA_FORA / PASSO_CHAMADA_FORA) + 1
+        for iu in range(passos_u):
+            u = lo - w + iu * PASSO_CHAMADA_FORA
+            for iv in range(passos_v):
+                dv = -AFASTA_CHAMADA_FORA + iv * PASSO_CHAMADA_FORA
+                ponto = [u, v + dv] if horizontal else [v + dv, u]
+                alvo_p = min((a, b), key=lambda q: math.dist(q, ponto))
+                ax = 0.0 if alvo_p[k] < u else 1.0
+                f.chamada_externa = ponto
+                f.angulo_chamada_externa = 0.0 if horizontal else math.pi / 2
+                f.alinhamento_chamada_externa = ax
+                n = math.dist(ponto, alvo_p)
+                if n > LINHA_DE_CHAMADA_MAX_MM * mm:
+                    continue
+                try:
+                    gf = geometria(f)
+                    t_, c = custo(f, gf)
+                except Exception:         # noqa: BLE001
+                    continue
+                if t_:
+                    continue
+                # o texto não cruza linha nenhuma (só a linha de chamada pode cruzar barras), e a linha mais curta
+                cruz = sum(1 for q in gf[1] for p_, q_ in fixos_segs + [s_ for g in ferros if g is not f
+                                                                      for s_ in geo[id(g)][0]]
+                           if _segmento_corta_caixa(p_, q_, q))
+                if melhor is None or (cruz, n, c) < melhor[:3]:
+                    melhor = (cruz, n, c, guardar(f), ponto, ax)
+        repor(f, base)
+        f.chamada_externa = None
+        if melhor is None or melhor[0] or melhor[2] >= c0:
+            return False
+        repor(f, melhor[3])
+        f.chamada_externa = melhor[4]
+        f.angulo_chamada_externa = 0.0 if horizontal else math.pi / 2
+        f.alinhamento_chamada_externa = melhor[5]
+        geo[id(f)] = geometria(f)
+        return True
+
+    for _passada in range(PASSADAS_CHOQUE_FINAL):
+        mudou = False
+        for f in ferros:
+            if custo(f, geo[id(f)])[0] == 0:
+                continue
+            mudou |= melhorar(f)
+            if custo(f, geo[id(f)])[0]:
+                mudou |= empurrar(f)
+            if custo(f, geo[id(f)])[0] and getattr(f, "chamada_de_canto", False) and f.chamada_externa is None:
+                mudou |= por_fora(f)
+        if not mudou:
+            break
 
 def _chamada_do_canto(f, faixa, d: str, escala: int = E, painel=None) -> None:
     """L.7c5 (D-1140): armadura de canto. A barra representativa é a mais longe do canto, sem a linha da faixa nem as
@@ -1817,6 +2154,14 @@ def _caixa_do_texto(t, mm):
     xs = [px - ux * w / 2, px + ux * w / 2, px - ux * w / 2 + nx * h, px + ux * w / 2 + nx * h]
     ys = [py - uy * w / 2, py + uy * w / 2, py - uy * w / 2 + ny * h, py + uy * w / 2 + ny * h]
     return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _caixa_da_anotacao(a, mm):
+    """Retângulo (x0, y0, x1, y1) em m de um texto da fôrma (títulos de vigas e pilares, nome da laje): a inserção é
+    a ponta ESQUERDA da base (`_texto`), não o meio, como nos textos de ferro (`_caixa_do_texto`). L.7c6: as buscas
+    das chamadas de canto e das faixas estreitas usavam a caixa centrada e deixavam a chamada sobre o «20/20»."""
+    q = _caixa_texto(a, mm, False)
+    return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
 
 
 def _segmento_corta_caixa(p, q, cx) -> bool:
@@ -2339,6 +2684,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _posicionar_chamadas_das_regioes(objetos, escala)
     _posicionar_faixas_dos_tocos(objetos, mm, [list(f) for laje in pavimento.lajes for f in laje.furos if len(f) >= 3]
                                  + [list(a.contorno) for a in getattr(pavimento, "aberturas", ()) if len(a.contorno) >= 3])
+    _resolver_choques_finais(objetos, mm)
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"

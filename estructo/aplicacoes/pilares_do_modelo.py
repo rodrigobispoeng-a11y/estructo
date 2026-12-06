@@ -233,7 +233,9 @@ def arranque_junto(lances, arranque: dict | None) -> bool:
                                                                           "emenda_alternada_pe_direito",
                                                                           "emenda_alternada_folga",
                                                                           "traspasse_balanco",
-                                                                          "arranque_viga")}}
+                                                                          "arranque_viga",
+                                                                          "arranque_bloco_alto",
+                                                                          "arranque_bloco_alto_altura")}}
     la = lances[0]
     return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
 
@@ -339,6 +341,27 @@ def arranque_em_viga(edificio, pilar, fck: float, phi_mm: float, arranque: dict 
         pend.append(f"arranque na viga {v.nome}: entra {emb * 100:.0f} cm, menos que ℓb,nec = {lb_nec * 100:.0f} cm "
                     "(9.4.2.5); rever o número de barras (procedimento França 9300, D-1161)")
     return emb, pend
+
+
+def arranque_curto_cm(edificio, pilar, fck: float, phi_mm: float, arranque: dict | None) -> int:
+    """FR.2c2 (procedimento França 9300, critérios `pilares_arranque_bloco_alto` e `..._altura`, D-1162): quanto o grupo
+    curto do arranque entra na fundação (bloco ou sapata lançados) mais alta que o limite (padrão 2,00 m), cm:
+    máx(40φ; ℓb,nec) (`armacao.entrada_curta_cm`), com o menor fck entre o do pilar e o da fundação (o do bloco ou
+    da sapata, ou o das fundações do edifício; CONSERVADOR: a barra se ancora no concreto da fundação). 0 = todas as barras até o fundo."""
+    from estructo import criterios as cr
+    from estructo.pilares.armacao import entrada_curta_cm
+    a = arranque or {}
+    if a.get("arranque_bloco_alto", cr.POR_CHAVE["pilares_arranque_bloco_alto"].padrao) != FRANCA:
+        return 0
+    limite = float(a.get("arranque_bloco_alto_altura", cr.POR_CHAVE["pilares_arranque_bloco_alto_altura"].padrao))
+    f = fundacao_do_pilar(edificio, pilar)
+    if f is None or not getattr(f, "altura", None) or float(f.altura) <= limite + 1e-9:
+        return 0
+    # fck da fundação como o cálculo dela (`modelo.blocos.para_contrato`, `sapatas.calculo.materiais`): o próprio, ou o
+    # das fundações do edifício
+    fck_f = getattr(f, "fck", None)
+    fck_f = float(fck_f) if fck_f is not None else float(getattr(edificio, "fck_fundacoes", fck))
+    return entrada_curta_cm(min(float(fck), fck_f), phi_mm)
 
 
 def variacao_secao(arranque: dict | None) -> str:
@@ -469,7 +492,8 @@ def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranq
         acrescimo_sapata_cm=acrescimo_sapata_cm(edificio, pilar, arranque),  # FR.2a, D-1063
         topo_reservatorio_cm=topo_reservatorio_cm(edificio, pilar, arranque),  # FR.2a, D-1069
         emenda_alternada=emenda_alternada(arranque),                         # FR.2b, D-1160
-        traspasse_2lb=traspasse_2lb(pilar, arranque))                          # FR.2c1, D-1161
+        traspasse_2lb=traspasse_2lb(pilar, arranque),                          # FR.2c1, D-1161
+        arranque_curto_cm=arranque_curto_cm(edificio, pilar, fck, lances[0].bitola_mm, arranque))   # FR.2c2, D-1162
     if tir is None and pend_arr:
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend_arr))
     if tir is not None:
@@ -505,7 +529,9 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
                                    acrescimo_sapata_cm=acrescimo_sapata_cm(edificio, pilar, arranque),   # D-1063
                                    topo_reservatorio_cm=topo_reservatorio_cm(edificio, pilar, arranque),  # D-1069
                                    emenda_alternada=emenda_alternada(arranque),                      # D-1160
-                                   traspasse_2lb=traspasse_2lb(pilar, arranque))                          # FR.2c1, D-1161
+                                   traspasse_2lb=traspasse_2lb(pilar, arranque),                          # FR.2c1, D-1161
+                                   arranque_curto_cm=arranque_curto_cm(edificio, pilar, fck, lances[0].bitola_mm,
+                                                                       arranque))                  # FR.2c2, D-1162
     if tir is None and pend_arr:
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend_arr))
     if tir is not None:
@@ -745,7 +771,9 @@ def opcoes_de_arranque(projeto, edificio) -> dict:
             "emenda_alternada_pe_direito": float(v("pilares_emenda_alternada_pe_direito")),
             "emenda_alternada_folga": float(v("pilares_emenda_alternada_folga")),
             "traspasse_balanco": str(v("pilares_traspasse_balanco")),                  # FR.2c1, D-1161
-            "arranque_viga": str(v("pilares_arranque_viga"))}
+            "arranque_viga": str(v("pilares_arranque_viga")),
+            "arranque_bloco_alto": str(v("pilares_arranque_bloco_alto")),              # FR.2c2, D-1162
+            "arranque_bloco_alto_altura": float(v("pilares_arranque_bloco_alto_altura"))}
 
 
 def _altura_util_cm() -> float:

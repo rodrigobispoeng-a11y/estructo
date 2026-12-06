@@ -40,7 +40,7 @@ TIPO_DOCUMENTO = "armadura_laje"
 # «hachura do concreto» = a hachura clara das seções; o resto em TEXTARM
 # o documento usa os níveis do detalhe da viga (`viga_desenho.NIVEIS`, os do «Det. Fretagem») e os da protensão (243
 # cordoalhas, 245 ancoragens); os da elevação ficam nos números livres
-N_LAJE, N_CABO, N_COTAS, N_PILAR, N_TEXTOS, N_ESCALA = 226, 227, 228, 231, 249, 251
+N_LAJE, N_CABO, N_COTAS, N_PILAR, N_TEXTOS, N_ESCALA = 226, 227, 228, 231, 249, 225  # 251 é a tarja «FORA DO PROJETO»
 N_TITULO = 222                 # «Título» do detalhe da viga
 NIVEIS_ELEVACAO = ((N_LAJE, "Protensão: elevação, contorno da laje e dos apoios"),
                    (N_CABO, "Protensão: armadura ativa (elevação e ancoragens)"),

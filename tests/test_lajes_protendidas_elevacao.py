@@ -89,6 +89,9 @@ def test_documento_da_elevacao_e_dos_cortes():
                                               "Det. Fretagem - ativa", "Det. Fretagem - passiva"]
     assert "(ancoragem ativa e passiva)" in {t.texto for t in textos}
     assert "(ESCALA H 1:50, V 1:20)" in {t.texto for t in textos}
+    # a escala vai à folha (o nível 251 é o da tarja «Desenho fora do projeto», que a folha tira)
+    from estructo.desenho import folha as fl
+    assert "(ESCALA H 1:50, V 1:20)" in {o.anotacao.texto for o in fl.na_folha(doc).objetos if o.anotacao is not None}
     assert {"F5 (4X)", "F9 (1X)"} <= {t.texto for t in textos}
     # escala vertical distorcida: 1 cm de altura real = 1/20 cm de papel; no documento a 1:50, 0,01 m × 50/20 = 0,025 m.
     # O ponto baixo (4 cm) fica 0,10 m acima do fundo; o alto (16 cm), 0,40 m.

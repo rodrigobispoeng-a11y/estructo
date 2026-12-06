@@ -12,6 +12,12 @@ os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
 
+# IU.F21: os testes mandam o Esc direto ao widget (qtbot.keyClick), sem passar pela janela do sistema que arma o filtro
+# do Esc; ficam com o filtro na aplicação o tempo todo (o caminho armado tem o próprio teste, test_esc_armado_iuf21)
+import estructo_ui.teclas_globais as _teclas_globais  # noqa: E402
+
+_teclas_globais.ARMAR_SEMPRE = True
+
 # VI.1 (plano de validação independente, camada C6): perfis do Hypothesis. «padrao» na suíte de todo dia e no CI do PR
 # (200 exemplos por propriedade, sorteio derivado do próprio teste: mesma entrada em toda máquina e toda rodada, sem
 # banco de exemplos); «longa» na rodada noturna do Predator (tools/validacao/rodada_longa.cmd e o workflow

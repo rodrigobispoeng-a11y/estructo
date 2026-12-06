@@ -2986,6 +2986,12 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   - [x] VI.10b5 Processamento determinístico (achado C9, 06/12/2026): resultado igual bit a bit com qualquer
     PYTHONHASHSEED e independente dos UUIDs (desempates pela geometria e pelo nome, D-1226); importação do TQS com ids
     reproduzíveis no `validar_obra.py`
+  - [x] VI.10b6 7ª rodada das três obras, duas vezes com a main e4ade5d (06/12/2026): rodadas A e B iguais bit a bit
+    (C9 fechado); OBRA-1 PP +51 % → +1,35 %; OBRA-2 sem o γz 5,1 e sem pilares recusados; vigas de 14 cm da OBRA-3
+    processam com o cobrimento de 2,0 cm; relatório com o hash do commit (C11)
+  - [ ] VI.10b7 Reações ≈ 0 que restam (C1b: OBRA-2 34 no térreo e no ático, OBRA-3 16 no térreo, OBRA-1 V108/V14)
+  - [ ] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 8,
+    OBRA-2 36 não processadas)
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
   - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
     viga-pilar, ligar ao A2 do CT-D4)

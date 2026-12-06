@@ -320,7 +320,7 @@ def _furo_txt(f: dict) -> str:
     return f"{med} a {_n(f['topo'])} do topo em ({_n(f['centro'][0])}; {_n(f['centro'][1])})"
 
 
-def _cargas_trecho_iguais(a, b) -> bool:
+def _cargas_trecho_iguais(a, b, apoios=()) -> bool:
     """As cargas em trecho como função ao longo da viga, por caso (`_por_pedacos`): iguais se, em cada pedaço entre as
     pontas das duas listas, os valores diferem até o arredondamento do LDF. PB.8 (OBRA-2 e OBRA-3): o LDF grava cada
     carga com 2 casas (0,666 → 0.67, D-1110) e, onde duas se sobrepõem (V902: G 0,0225 em trechos sobrepostos → 0.02 +
@@ -334,6 +334,10 @@ def _cargas_trecho_iguais(a, b) -> bool:
             if p1 - p0 <= TOL_CM:
                 continue
             m = (p0 + p1) / 2
+            if any(s0 - TOL_CM <= m <= s1 + TOL_CM for s0, s1 in apoios):
+                # PB.8b (OBRA-3 V902): sobre o pilar o TQS não tem carga (corta a linear na face, rodada PB.5) e,
+                # onde o valor muda no pilar, os pedaços dos dois lados não se juntam: o vão não se compara
+                continue
             va = sum(x[1] for x in xa if x[2] - 1e-6 <= m <= x[3] + 1e-6)
             vb = sum(x[1] for x in xb if x[2] - 1e-6 <= m <= x[3] + 1e-6)
             if abs(va - vb) > tol:
@@ -805,8 +809,8 @@ class _Plano:
                                 self.casos_lidos)
         # PB.8 (obra real importada do TQS e mandada de volta): o original já tem a carga em pedaços separados pelo
         # pilar, como o TQS a guarda; junta-se igual nos três lados, senão a mesma carga dá 3 pedaços × 1
-        cb = _cargas_trecho(_sem_escada(b), self.casos_lidos, False,
-                            _apoios_na_viga(b, self.base.get("pilares", ()), planta_b or planta))
+        apoios_b = _apoios_na_viga(b, self.base.get("pilares", ()), planta_b or planta)
+        cb = _cargas_trecho(_sem_escada(b), self.casos_lidos, False, apoios_b)
         ca = _cargas_trecho(_sem_escada(a), self.casos_lidos, False,
                             _apoios_na_viga(a, self.atual.get("pilares", ()), planta_a or planta))
         ct = _descontar(_cargas_trecho(t, self.casos_lidos, inv, _apoios_na_viga(t, self.tqs.get("pilares", ()), planta)),
@@ -818,7 +822,7 @@ class _Plano:
                 self.linhas.append(("Fica", f"{onde}: cargas em trecho não vieram na viga do TQS; ficam as do "
                                             "Estructo (confira as cargas lineares da planta no TQS)"))
             return
-        acao = _decide(cb, ct, ca, _cargas_trecho_iguais)
+        acao = _decide(cb, ct, ca, lambda x, y: _cargas_trecho_iguais(x, y, apoios_b))
         if acao == "conflito":
             self._conflito(onde, "cargas em trecho", f"{len(ca)}", f"{len(ct)}")
         elif acao == "tqs":

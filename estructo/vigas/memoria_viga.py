@@ -156,6 +156,16 @@ def _cortante(t, rotulo: str) -> me.Secao:
                                   f"d = {_br(loc.d * 100, 1)} cm"),
             ("Armadura num ramo", (f"As = {_br(loc.area)} cm²/m (mínima {_br(loc.as_min)} cm²/m, 17.3.5.2.1), somada à "
                                    "da cortante calculada sem a mínima; estribo fechado"))]))
+    desn = getattr(t, "desnivel", None)
+    if desn is not None:                                    # FR.4c2 (procedimento França 9504, D-1167)
+        blocos.append(me.ChaveValor([
+            ("Viga de desnível", "o negativo da laje passa de um topo ao outro pela alma (procedimento França 9504; "
+                                 "D-1167)"),
+            ("Momento por metro", f"m_d = {_br(desn.md)} kN·m/m (o maior negativo das lajes junto da viga no vão, "
+                                  f"ELU); faixa de 100 cm × {_br(desn.espessura * 100, 0)} cm, "
+                                  f"d = {_br(desn.d * 100, 1)} cm"),
+            ("Armadura num ramo", f"As(bw) = {_br(desn.area)} cm²/m, somada à da cortante calculada sem a mínima e à "
+                                  "da torção, nunca abaixo da cortante com a mínima; estribo fechado")]))
     tor = t.torcao
     if tor is not None:
         blocos.append(me.ChaveValor([

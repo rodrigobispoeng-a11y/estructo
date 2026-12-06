@@ -126,6 +126,9 @@ class VigaEntrada:
     # FR.3a (procedimento França 9074, D-1163): (tipo, inversão em m) da ação local na borda (balancim, gancho de
     # fachada, impacto de veículo; `vigas.acao_local`); vazio = nenhuma
     acao_local: tuple = ()
+    # FR.4c2 (procedimento França 9504, D-1167): ((s em m, m_d em kN·m/m), ...) do negativo da laje junto da viga de
+    # desnível entre duas lajes (`vigas.desnivel_laje`); vazio = viga sem desnível de laje
+    desnivel_laje: tuple = ()
 
     def desnivel(self, s: float) -> float:
         """m (≥ 0) do topo em s abaixo do topo mais alto da viga (D-798); 0 com o topo alinhado."""

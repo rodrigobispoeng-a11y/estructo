@@ -2676,7 +2676,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] PB.2b Correções da rodada PB.2: viga sem número «V<n>» numerada (FXEXTME), bloco fora da malha no formato 1, vigia das caixas de erro do TQS no lote (D-1116, D-1117)
   - [x] PB.2c Correções da rodada PB.2b: pasta da ida com janelas.py e ler_do_tqs.py, casos EST<k> lidos pelo prefixo (D-1116, D-1117, D-1118)
   - [x] PB.2d FXEXTME da Fundação parava com pilar marcado para nascer em fundação sem fundação embaixo: montagem troca para vinculado no solo, com aviso (D-1116)
-  - [ ] PB.4 Volta como atualização do edifício original (ids da ida, diferenças por comando de domínio)
+  - [x] PB.4 (06/12/2026) Volta como atualização do edifício original: ids na ida, fusão de três vias (ida × TQS ×
+    original), pilares/vigas/lajes por comando de domínio (um Ctrl+Z), criados e apagados, critérios com o volta.json,
+    botão «Atualizar o original» (D-1119). Falta a rodada no TQS
+  - [ ] PB.4b Fundações (sapatas, blocos) e viga alavanca na volta como atualização
   - [ ] PB.5 Seção e DFS por trecho, abertura, furo em viga, carga em trecho, viga e pilar inclinados
   - [ ] PB.6 FIC/PF, PAX e escadas nos dois sentidos
   - [ ] PB.7 Muros, cortinas e empuxo nos dois sentidos

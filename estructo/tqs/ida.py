@@ -28,6 +28,9 @@ Regras (T.11a; dúvidas D-656 a D-658):
   topo (envoltória dos pilares + folga), excentricidade do topo, altura, rodapé e DFS; bloco = caixa do contorno,
   altura, estacas (número, diâmetro, embutimento, espaçamento, distância à face, comprimento). A viga alavanca vai
   como viga da planta, do pilar da sapata de divisa ao elemento de equilíbrio (hipóteses D-1116 e D-1117).
+- PB.4 (06/12/2026): o edifício, cada planta, pilar, viga e laje levam o «id» do Estructo; o TQS não os guarda, mas o
+  `ida.json` fica na pasta da ida e é a base da volta (`estructo.tqs.atualizar_original`): o que o TQS mudou em relação
+  a ela atualiza o edifício original.
 """
 from __future__ import annotations
 
@@ -137,7 +140,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         for c in v.cargas:
             cargas.append({"caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
                            "trecho": None if c.trecho is None else [_cm(c.trecho[0]), _cm(c.trecho[1])]})
-        vigas.append({"nome": v.nome, "pontos": [_xy(p) for p in eixo], "b": _cm(v.b), "h": _cm(v.h),
+        vigas.append({"id": v.id, "nome": v.nome, "pontos": [_xy(p) for p in eixo], "b": _cm(v.b), "h": _cm(v.h),
                       "dfs": _cm(v.dfs), "nivel_auxiliar": v.nivel_auxiliar, "trabalho": v.trabalho,
                       "sem_peso_proprio": v.sem_peso_proprio, "cargas": cargas,
                       # J.2c: vigas em que esta se apoia, escolhidas pelo usuário (cruzamentos no TQS, D-990)
@@ -166,7 +169,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         for c in laje.cargas_lineares:
             cargas_planta.append({"tipo": "linear", "caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
                                   "pontos": [_xy(p) for p in c.pontos]})
-        lajes.append({"nome": laje.nome, "tipo": laje.tipo, "ponto": _xy(ponto_interno(laje.contorno)),
+        lajes.append({"id": laje.id, "nome": laje.nome, "tipo": laje.tipo, "ponto": _xy(ponto_interno(laje.contorno)),
                       "contorno": [_xy(p) for p in laje.contorno], "espessura": _cm(laje.espessura),
                       "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso,
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
@@ -202,7 +205,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         n = len(getattr(pav, lista, ()) or ())
         if n:
             avisos.append(f"{pav.nome}: {n} {lista.replace('_', ' ')} fora desta fatia da ida")
-    return {"nome": pav.nome, "tipo": pav.tipo, "classe": CLASSES.get(pav.tipo, CLASSE_PADRAO),
+    return {"id": pav.id, "nome": pav.nome, "tipo": pav.tipo, "classe": CLASSES.get(pav.tipo, CLASSE_PADRAO),
             "pe_direito": round(float(pav.pe_direito), 4), "repeticoes": int(pav.repeticoes),
             "cota": round(float(pav.cota), 4),
             "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
@@ -313,7 +316,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             f"fck C{s.fck:g}" if s.fck else "fck": s.fck if s.fck and s.fck != fck_fund else None,
             "fyk": s.fyk, "cobrimento": s.cobrimento, "tensão admissível": s.tensao_admissivel,
             "profundidade": s.profundidade}, avisos)
-        saida.append({"tipo": "sapata", "nome": s.nome, "centro": _xy(centro),
+        saida.append({"tipo": "sapata", "id": s.id, "nome": s.nome, "centro": _xy(centro),
                       "angulo": round(math.degrees(s.angulo), 6), "pilares": nomes, "secao": list(secao),
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "folga": _cm(s.folga),
                       "base": [_cm(bx1 - bx0), _cm(by1 - by0)],
@@ -390,7 +393,7 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         if len(nomes) > 1:
             avisos.append(f"{pav.nome}, bloco {b.nome}: vários pilares vão com um pilar fictício na envoltória de "
                           f"{', '.join(nomes)}; confira no TQS (D-1116)")
-        saida.append({"tipo": "bloco", "nome": b.nome, "centro": _xy(_planta_de(pil_c, b.origem, b.angulo)),
+        saida.append({"tipo": "bloco", "id": b.id, "nome": b.nome, "centro": _xy(_planta_de(pil_c, b.origem, b.angulo)),
                       "angulo": round(math.degrees(b.angulo), 6), "pilares": nomes, "secao": list(secao),
                       "pilar": [_cm(px1 - px0), _cm(py1 - py0)], "dim": [_cm(bx1 - bx0), _cm(by1 - by0)],
                       "altura": _cm(b.altura), "estacas": len(ests), "diametro": _cm(d),
@@ -424,7 +427,7 @@ def _vigas_alavanca(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             avisos.append(f"{pav.nome}, {va.nome}: viga alavanca sem as duas pontas (sapata de divisa e sapata ou "
                           "pilar de equilíbrio nesta planta); fica fora da ida")
             continue
-        saida.append({"nome": va.nome, "pontos": [_xy(a), _xy(b)], "b": _cm(va.b), "h": _cm(va.h),
+        saida.append({"id": va.id, "nome": va.nome, "pontos": [_xy(a), _xy(b)], "b": _cm(va.b), "h": _cm(va.h),
                       "dfs": _cm(va.desnivel_topo), "nivel_auxiliar": 0, "trabalho": TRABALHO_VIGA[0], "sem_peso_proprio": False,
                       "cargas": [], "apoios": [], "alavanca": True})
     return saida
@@ -670,7 +673,7 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
                            "centro": _xy(pg.centroide(contorno))})
     if pilar.inclinado:
         avisos.append(f"{pilar.nome}: pilar inclinado sai vertical, com a seção de cada lance")
-    return {"nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
+    return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
             "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
             "trabalho": pilar.trabalho, "lances": lances}
 
@@ -730,7 +733,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
                               "nascendo na fundação")
             p["nasce_em"] = APOIOS_PILAR[3]
     return {"formato": FORMATO, "versao": VERSAO, "unidades": dict(UNIDADES),
-            "edificio": {"nome": edificio.nome, "modelo_estrutural": edificio.modelo_estrutural,
+            "edificio": {"id": edificio.id, "nome": edificio.nome, "modelo_estrutural": edificio.modelo_estrutural,
                          "fck_vigas_lajes": edificio.fck, "fck_pilares": edificio.fck_pilares,
                          "fck_fundacoes": edificio.fck_fundacoes, "caa": edificio.caa,
                          "caa_projeto": edificio.caa_projeto, "cobrimentos": cobrimentos(edificio)},

@@ -156,8 +156,10 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             avisos.append(f"{pav.nome}, {laje.nome}: laje sem contorno fica fora")
             continue
         nervura = _nervura(laje) if laje.tipo == "Nervurada" and laje.nervura is not None else None
+        espessura = _cm(laje.espessura)
         if nervura is not None:
             _vazios_fora_dos_pilares(edificio, pav, laje, nervura, avisos)
+            espessura = _forma_generica(pav, laje, nervura, espessura, avisos)
         if laje.tipo == "Treliçada" and laje.nervura is not None:
             nervura = _trelicada(edificio, pav, laje, avisos)           # blocos já recortados nos pilares
         if laje.tipo != "Maciça" and nervura is None:
@@ -174,12 +176,18 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             cargas_planta.append({"tipo": "linear", "caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
                                   "pontos": [_xy(p) for p in c.pontos]})
         lajes.append({"id": laje.id, "nome": laje.nome, "tipo": laje.tipo, "ponto": _xy(ponto_interno(laje.contorno)),
-                      "contorno": [_xy(p) for p in laje.contorno], "espessura": _cm(laje.espessura),
+                      "contorno": [_xy(p) for p in laje.contorno], "espessura": espessura,
                       "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso,
                       # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
                       "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
                       **({"nervura": nervura} if nervura is not None else {})})
+    nascem = _pilares_que_nascem_em_viga(edificio, pav)
     for c in pav.cargas_pontuais:
+        sobre = next((n for n, pol in nascem if pg.ponto_no_poligono(tuple(c.ponto), pol) != pg.FORA), None)
+        if sobre is not None:
+            avisos.append(f"{pav.nome}, carga {c.nome}: no pilar {sobre}, que nasce em viga nesta planta; o TQS a "
+                          "pendura no nó da viga e o FXEXTME para (rodada EST-PB8-O6): fica no Estructo (D-1178)")
+            continue
         for natureza, valores in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
             if not any(abs(x) > 0 for x in valores):
                 continue
@@ -210,7 +218,7 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
     # PB.7 (D-1175): muros como viga-cortina (o empuxo entra em `pacote`, com as cotas de todas as plantas) e a viga de
     # coroamento das cortinas de estacas
     from estructo.tqs import ida_muros
-    muros = ida_muros.muros_da_planta(pav, avisos)
+    muros = _muros_com_apoio(edificio, pav, ida_muros.muros_da_planta(pav, avisos), avisos)
     cortinas = ida_muros.cortinas_da_planta(pav, avisos)
     for lista in FORA_DA_FATIA:
         n = len(getattr(pav, lista, ()) or ())
@@ -218,12 +226,45 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             avisos.append(f"{pav.nome}: {n} {lista.replace('_', ' ')} fora desta fatia da ida")
     return {"id": pav.id, "nome": pav.nome, "tipo": pav.tipo, "classe": CLASSES.get(pav.tipo, CLASSE_PADRAO),
             "pe_direito": round(float(pav.pe_direito), 4), "repeticoes": int(pav.repeticoes),
+            "pe_direito_estructo": round(float(pav.pe_direito), 4),
             "cota": round(float(pav.cota), 4),
             "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta, "fundacoes": fundacoes,
             **({"aberturas": aberturas} if aberturas else {}), **({"furos_viga": furos_viga} if furos_viga else {}),
             **({"muros": muros} if muros else {}), **({"cortinas": cortinas} if cortinas else {}),
             **({"niveis_auxiliares": niveis} if (niveis := _niveis_auxiliares(pav)) else {})}
+
+
+def _pe_direito_pelas_cotas(plantas: list[dict], avisos: list[str]) -> None:
+    """PB.8 (rodada EST-PB8-MODELO, 06/12/2026; D-1177). O pé-direito do TQS é a distância até a planta de baixo
+    (`FloorsPlan.CreateAbove`); o Estructo usa a mesma convenção desde 26/11/2026, mas o campo pode não conferir com as
+    cotas (o edifício-modelo guarda o pé-direito antigo, até a de cima: Fundação −1,00 com 1,00, Térreo 0,00 com 3,00),
+    e o TQS monta as cotas só pelos pés-direitos. Vai ao TQS:
+    - na planta mais baixa, 0: o TQS V26 não grava o edifício (`SaveAs` ≠ 0, sem mensagem) com outro valor nela
+      (sondas EST-PB8-SONDAA…H: Fundação 1,00 falha, 0 grava; nome, classe e as outras plantas não mudam nada);
+    - nas outras, a distância pela cota até a última repetição da de baixo; na que se repete, o espaçamento das
+      repetições (o TQS tem um pé-direito só por planta), com aviso se a primeira repetição fica a outra distância.
+    O valor do Estructo que não confere fica nele e sai no balanço; a volta compara pelo mesmo pacote dos dois lados."""
+    ordem = sorted(plantas, key=lambda p: p["cota"])
+    for k, p in enumerate(ordem):
+        if k == 0:
+            pd = 0.0
+        else:
+            b = ordem[k - 1]
+            ultima = b["cota"] + b["pe_direito_estructo"] * (max(b["repeticoes"], 1) - 1)
+            vao = round(p["cota"] - ultima, 4)
+            pd = p["pe_direito"] if p["repeticoes"] > 1 else vao
+            if p["repeticoes"] > 1 and abs(vao - pd) > 1e-6:
+                avisos.append(f"{p['nome']}: a 1ª repetição fica {vao:g} m acima de {b['nome']} e as demais a "
+                              f"{pd:g} m; o TQS tem um pé-direito só por planta e vai {pd:g} m (as cotas de cima andam "
+                              f"{pd - vao:+g} m no TQS; D-1177)")
+        if abs(pd - p["pe_direito"]) > 1e-6 and not (p["repeticoes"] > 1 and k > 0):
+            avisos.append(f"{p['nome']}: pé-direito {p['pe_direito']:g} m não confere com as cotas; vai ao TQS "
+                          f"{pd:g} m{' (planta mais baixa: o TQS só grava com 0)' if k == 0 else ' pela cota'}; "
+                          "o valor do Estructo fica nele (D-1177)")
+        p["pe_direito"] = pd
+    for p in plantas:
+        p.pop("pe_direito_estructo", None)
 
 
 def _niveis_auxiliares(pav) -> list[dict[str, Any]]:
@@ -451,6 +492,20 @@ def _pilares_no_local(edificio, ids, origem, angulo: float, avisos: list[str] | 
     return [p.nome for p in pils], caixa, secao
 
 
+def _poligonal_girado(edificio, ids, angulo: float) -> str:
+    """PB.8 (rodada EST-PB8-OBRA-1 R7, D-1178): nome do pilar poligonal que nasce num elemento girado fora de múltiplo
+    de 90°. O «pilar» da fundação vai pela caixa no sistema do elemento (D-1116) e não coincide com o polígono do
+    lance de cima; no TQS o FXEXTME parou no pavimento de fundação até o bloco sair. Vazio se não há."""
+    if abs(math.sin(2 * angulo)) < 1e-9:
+        return ""
+    por_id = {p.id: p for p in edificio.pilares}
+    for i in ids:
+        pil = por_id.get(i)
+        if pil is not None and pil.lances and pil.lances[0].poligono:
+            return pil.nome
+    return ""
+
+
 def _so_no_estructo(pav, el, campos: dict[str, Any], avisos: list[str]) -> None:
     """Aviso dos dados próprios do elemento que o TQS não guarda por fundação (ficam só no Estructo)."""
     ficam = [nome for nome, valor in campos.items() if valor not in (None, {}, [], "")]
@@ -505,6 +560,12 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
     for b in getattr(pav, "blocos", ()) or ():
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
+            continue
+        torto = _poligonal_girado(edificio, b.pilares, b.angulo)
+        if torto:
+            avisos.append(f"{pav.nome}, bloco {b.nome}: pilar poligonal {torto} com o bloco girado "
+                          f"{math.degrees(b.angulo):g}°; o pilar fictício pela caixa derruba a extração de fôrmas do "
+                          "TQS (rodada PB.8): o bloco fica no Estructo; lance-o no TQS (D-1178)")
             continue
         nomes, caixa, secao = _pilares_no_local(edificio, b.pilares, b.origem, b.angulo, avisos,
                                                 f"{pav.nome}, bloco {b.nome}")
@@ -616,6 +677,27 @@ def _vigas_alavanca(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
 # TQS fica com a altura e a inércia tabeladas dela. PavPlus Impacto 10+10: rodada S.5d de 30/11/2026 (o nome confere
 # com o FABNER.DAT); na R4g de 05/12/2026 a L5 saiu com HN 25 e o INER da fôrma genérica por faltar este par na main.
 NERVURADAS_TQS = {("Impacto", 10.0, 61.0, 10.0): ("Impacto", "PavPlus 61x61x10 C 10 H 10")}
+
+
+# A fôrma genérica que a montagem carrega sem par no catálogo (tools/tqs_ponte/montar_no_tqs.FORMA_CATALOGO_TQS, D-992):
+# capa e altura da nervura (HN) dela, cm
+FORMA_GENERICA_TQS = ("Atex", "Atex 800 Capa 5 H 25", 5.0, 25.0)
+
+
+def _forma_generica(pav, laje, nervura: dict, espessura: float, avisos: list[str]) -> float:
+    """PB.8 (rodada EST-PB8-MODELO-PD0, 06/12/2026; D-1178): sem par no catálogo, o `LoadManufacturer` da fôrma
+    genérica fixa CAPA e HN dela no TQS (o ribHeight escrito depois não fica; L3 do Tipo, capa 5 + nervura 20, voltou
+    CAPA 5 HN 25, 30 cm). O pacote leva o que o TQS vai guardar, para a volta não acusar a troca, e a diferença sai no
+    balanço; o Estructo fica com a fôrma dele. Devolve a espessura que vai (cm)."""
+    if nervura.get("catalogo_tqs"):
+        return espessura
+    _, nome, capa, hn = FORMA_GENERICA_TQS
+    if abs(nervura["capa"] - capa) > 1e-6 or abs(nervura["altura"] - hn) > 1e-6:
+        avisos.append(f"{pav.nome}, {laje.nome}: fôrma sem par no catálogo do TQS vai como a genérica «{nome}»: no TQS "
+                      f"capa {capa:g} + nervura {hn:g} = {capa + hn:g} cm (no Estructo {nervura['capa']:g} + "
+                      f"{nervura['altura']:g} = {espessura:g} cm, que fica nele; D-992, D-1178)")
+    nervura["capa"], nervura["altura"] = capa, hn
+    return capa + hn
 
 
 def _catalogo_nervurada(n) -> list[str] | None:
@@ -806,6 +888,72 @@ def _blocos_trelicada(vao, ang, comp, larg, ln, pilares) -> list[tuple[float, fl
     return saida
 
 
+def _dist_ponto_segmento(p, a, b) -> float:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    L2 = dx * dx + dy * dy
+    u = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+    return math.dist(p, (ax + u * dx, ay + u * dy))
+
+
+def _segmentos_se_tocam(a, b, c, d, tol: float) -> bool:
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    d1, d2, d3, d4 = lado(c, d, a), lado(c, d, b), lado(a, b, c), lado(a, b, d)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and 0 not in (d1, d2, d3, d4):
+        return True
+    return min(_dist_ponto_segmento(a, c, d), _dist_ponto_segmento(b, c, d), _dist_ponto_segmento(c, a, b),
+               _dist_ponto_segmento(d, a, b)) <= tol
+
+
+def _muros_com_apoio(edificio, pav, muros: list[dict], avisos: list[str]) -> list[dict]:
+    """PB.8 (rodada EST-PB8-MODELO2, 06/12/2026; D-1178, hipótese): a viga-cortina que não passa por nenhum pilar da
+    planta nem toca nenhuma viga dela fica solta no TQS, e o FXEXTME para sem mensagem (variante sem o muro M1 do
+    edifício-modelo, em y = 12,60 m, fora da linha dos pilares, processou inteira e conferiu). No Estructo o muro se
+    apoia na própria sapata corrida, que o TQS não representa (D-1175). Muro sem apoio na planta fica no Estructo,
+    com aviso (o empuxo dele também, por não ter viga onde entrar)."""
+    if not muros:
+        return muros
+    pontos_pil = []
+    for p in edificio.pilares:
+        if p.nasce_pavimento_id == pav.id or any(lc.pavimento_id == pav.id for lc in p.lances):
+            c = solidos.contorno_do_pilar(p, p.lances[0]) if p.lances else [(p.x, p.y)]
+            cx, cy = sum(q[0] for q in c) / len(c), sum(q[1] for q in c) / len(c)
+            meia = max(math.dist((cx, cy), q) for q in c) if len(c) > 1 else 0.0
+            pontos_pil.append(((cx * 100.0, cy * 100.0), meia * 100.0))
+    segs_vigas = [((v.pontos[k][0] * 100.0, v.pontos[k][1] * 100.0), (v.pontos[k + 1][0] * 100.0,
+                   v.pontos[k + 1][1] * 100.0)) for v in pav.vigas for k in range(len(v.pontos) - 1)]
+    ficam = []
+    for m in muros:
+        segs = list(zip(m["pontos"], m["pontos"][1:]))
+        tol = m["b"] / 2
+        apoio = any(_dist_ponto_segmento(c, a, b) <= meia + tol for c, meia in pontos_pil for a, b in segs) or \
+            any(_segmentos_se_tocam(a, b, c, d, tol) for a, b in segs for c, d in segs_vigas)
+        if apoio:
+            ficam.append(m)
+        else:
+            avisos.append(f"{pav.nome}, muro {m['nome']}: não passa por pilar nem toca viga da planta; no TQS ficaria "
+                          "uma viga-cortina solta (o FXEXTME para) e o muro fica no Estructo, com o empuxo (D-1178)")
+    return ficam
+
+
+def _viga_sob_o_vazio(pav, cx: float, cy: float, mx: float, my: float) -> str | None:
+    """PB.8 (rodada EST-PB8-MODELO2, D-1178, hipótese): o vazio (caixa de centro cx, cy e meias medidas mx, my, m) que
+    invade a faixa de uma viga da planta (eixo ± b/2, além de 1 mm). Na L3 do Tipo do edifício-modelo as fileiras de
+    vazios em y = 5,35 e 10,15 m entram 5 cm nas vigas V2 e V3 (faces em 5,075 e 10,425 m), e a variante sem os vazios
+    passou do FXEXTME do Tipo."""
+    tol = 1e-3
+    cantos = [(cx - mx, cy - my), (cx + mx, cy - my), (cx + mx, cy + my), (cx - mx, cy + my)]
+    lados = list(zip(cantos, cantos[1:] + cantos[:1]))
+    for v in pav.vigas:
+        meia = v.b / 2 - tol
+        for a, b in zip(v.pontos, v.pontos[1:]):
+            dentro = any(cx - mx < q[0] < cx + mx and cy - my < q[1] < cy + my for q in (a, b))
+            if dentro or any(_segmentos_se_tocam(a, b, c, d, meia) for c, d in lados):
+                return v.nome
+    return None
+
+
 def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[str]) -> None:
     """O TQS recusa fôrma que invade pilar («Esta forma está em posição inválida», e o FXEXTME para; rodada da parte 2,
     29/11/2026: dois vazios de 50,5 cm invadiam o P10 em 0,25 cm). O vazio que toca a seção de um pilar do pavimento
@@ -824,12 +972,44 @@ def _vazios_fora_dos_pilares(edificio, pav, laje, nervura: dict, avisos: list[st
         mx, my = v["dx"] / 200.0, v["dy"] / 200.0                                 # meia medida, cm → m
         toca = [n for n, x0, y0, x1, y1 in caixas
                 if cx - mx < x1 - tol and cx + mx > x0 + tol and cy - my < y1 - tol and cy + my > y0 + tol]
+        viga = None if toca else _viga_sob_o_vazio(pav, cx, cy, mx, my)
         if toca:
             avisos.append(f"{pav.nome}, {laje.nome}: vazio em ({cx:g}; {cy:g}) toca o pilar {toca[0]} e fica fora "
                           f"(o TQS recusa fôrma sobre pilar)")
+        elif viga is not None:
+            avisos.append(f"{pav.nome}, {laje.nome}: vazio em ({cx:g}; {cy:g}) invade a viga {viga} e fica fora "
+                          f"(o FXEXTME para com fôrma sobre viga, D-1178)")
         else:
             ficam.append(v)
     nervura["vazios"] = ficam
+
+
+def _pilares_que_nascem_em_viga(edificio, pav) -> list[tuple[str, list]]:
+    """(nome, contorno da seção, m) dos pilares que nascem em viga na planta (o 1º lance, que chega à de cima)."""
+    saida = []
+    for p in edificio.pilares:
+        if p.nasce_pavimento_id == pav.id and p.nasce_em == "Viga" and p.lances:
+            saida.append((p.nome, list(solidos.contorno_do_pilar(p, p.lances[0]))))
+    return saida
+
+
+def _retangulo(contorno, tol: float = 1e-4):
+    """O contorno de 4 vértices que é um retângulo: (centro, b, h, ângulo do 1º lado em rad, de 0 a π), m; senão None.
+    b é o 1º lado (do vértice 0 ao 1), h o 2º."""
+    pts = [tuple(map(float, p)) for p in contorno]
+    if len(pts) == 5 and math.dist(pts[0], pts[-1]) <= tol:
+        pts = pts[:4]
+    if len(pts) != 4:
+        return None
+    lados = [(pts[(k + 1) % 4][0] - pts[k][0], pts[(k + 1) % 4][1] - pts[k][1]) for k in range(4)]
+    comp = [math.hypot(*v) for v in lados]
+    if min(comp) <= tol or abs(comp[0] - comp[2]) > tol or abs(comp[1] - comp[3]) > tol:
+        return None
+    if abs(lados[0][0] * lados[1][0] + lados[0][1] * lados[1][1]) > tol * max(comp):
+        return None
+    ang = math.atan2(lados[0][1], lados[0][0]) % math.pi
+    centro = (sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4)
+    return centro, comp[0], comp[1], ang
 
 
 def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
@@ -861,6 +1041,14 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
                 c0 = pg.centroide(contorno)
                 base = (c0[0] + lc.dx, c0[1] + lc.dy)
             contorno = [(x + dx, y + dy) for x, y in contorno]
+            ret = _retangulo(contorno)
+            if ret is not None:
+                # PB.8 (rodada EST-PB8-OBRA-1C, sonda EST-PB8-SONDA-POL-D): o TQS grava a seção poligonal retangular
+                # como «R b/h ANG», e a volta acusava troca de forma; vai como retângulo
+                (cx, cy), b, h, ang = ret
+                lances.append({"planta": planta, "secao": "R", "b": _cm(b), "h": _cm(h),
+                               "angulo": round(math.degrees(ang), 6), "centro": _xy((cx, cy))})
+                continue
             avisos.append(f"{pilar.nome} ({planta}): seção {pilar.forma.lower()} sai como polígono")
             lances.append({"planta": planta, "secao": "P", "poligono": [_xy(p) for p in contorno],
                            "centro": _xy(pg.centroide(contorno))})
@@ -918,6 +1106,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
         avisos.append(f"caso de carga «{nome}» repetido (ou igual a G/Q): no TQS as cargas dele se juntam num caso só; "
                       "renomeie no Estructo antes de enviar")
     plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
+    _pe_direito_pelas_cotas(plantas, avisos)
     fck_vl = min([edificio.fck] + [p["fck"] for p in plantas if p.get("fck")])
     if edificio.caa_projeto in ("III", "IV") and fck_vl < FCK_MINIMO_CAA_TQS:
         # rodada PB.1 (TQS V26.8.42, 05/12/2026): com CAA III ou IV o TQS recusa gravar o edifício (SaveAs com erro)
@@ -932,6 +1121,7 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)
+    _bordos_livres(plantas, pilares, avisos)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
     for p in pilares:
@@ -947,6 +1137,127 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
                          "caa_projeto": edificio.caa_projeto, "cobrimentos": cobrimentos(edificio)},
             "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos,
             **({"analise": analise(projeto, edificio)} if projeto is not None else {})}
+
+
+TOL_BORDO = 3.0          # cm além da meia largura da viga: o bordo da laje no eixo ou na face da viga é apoiado
+
+
+def _secoes_na_planta(pilares: list[dict], planta: str) -> list[list[tuple[float, float]]]:
+    """Contornos (cm) das seções dos lances que chegam à planta, como `montar_no_tqs.pilares_da_planta`."""
+    saida = []
+    for pil in pilares:
+        for lc in pil["lances"]:
+            if lc["planta"] != planta:
+                continue
+            cx, cy = lc["centro"]
+            if lc["secao"] == "P":
+                saida.append([tuple(q) for q in lc["poligono"]])
+                continue
+            a = math.radians(lc.get("angulo", 0.0))
+            c, sn = math.cos(a), math.sin(a)
+            saida.append([(cx + u * c - v * sn, cy + u * sn + v * c)
+                          for u, v in ((-lc["b"] / 2, -lc["h"] / 2), (lc["b"] / 2, -lc["h"] / 2),
+                                       (lc["b"] / 2, lc["h"] / 2), (-lc["b"] / 2, lc["h"] / 2))])
+    return saida
+
+
+def _dist_borda(q, contorno) -> float:
+    return min(_dist_ponto_segmento(q, a, b) for a, b in zip(contorno, contorno[1:] + contorno[:1]))
+
+
+def _no_pilar(q, contorno) -> bool:
+    return pg.ponto_no_poligono(q, contorno) != pg.FORA or _dist_borda(q, contorno) <= TOL_BORDO
+
+
+def _bordo_na_viga(a, b, vigas) -> bool:
+    """O bordo a–b corre sobre a faixa de uma viga (paralelo, com o meio a até b/2 + TOL_BORDO do eixo)."""
+    m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    e = (b[0] - a[0], b[1] - a[1])
+    le = math.hypot(*e)
+    for pontos, largura in vigas:
+        for p, q in zip(pontos, pontos[1:]):
+            s = (q[0] - p[0], q[1] - p[1])
+            ls = math.hypot(*s)
+            if le < 1e-9 or ls < 1e-9 or abs(e[0] * s[1] - e[1] * s[0]) / (le * ls) > 0.02:
+                continue
+            if _dist_ponto_segmento(m, p, q) <= largura / 2 + TOL_BORDO:
+                return True
+    return False
+
+
+def _bordos_livres(plantas: list[dict], pilares: list[dict], avisos: list[str]) -> None:
+    """PB.8 (rodadas 7 e 8 da OBRA-1, D-1178): bordos de laje sem viga embaixo (balanço, laje encostada em laje) vão
+    ao TQS como contorno auxiliar de laje (`CreateSlabContour`), senão o `CreateSlab` não acha o contorno fechado e a
+    laje não nasce (as lajes em balanço da OBRA-1; o furo F2 na laje que faltou derrubou o FXEXTME). Apoiado é o bordo
+    que corre sobre uma viga (ou muro, cortina) ou fica dentro/na face de um pilar: o TQS fecha a laje pelo pilar (no
+    LDF o lado leva o nome do pilar, não LIV), e o contorno solto dentro do pilar derruba o FXEXTME (chanfro da L102
+    no P24, rodada 7). Na rodada 8, deixar no Estructo a laje com bordo dentro de pilar pegou lajes que nascem bem."""
+    for p in plantas:
+        vigas = [([tuple(x) for x in v["pontos"]], float(v["b"]))
+                 for v in (*p["vigas"], *p.get("muros", ()), *p.get("cortinas", ()))]
+        secoes = _secoes_na_planta(pilares, p["nome"])
+        ficam = []
+        for lj in p["lajes"]:
+            c = [tuple(q) for q in lj["contorno"]]
+            erro = pg.problemas_poligono([(x / 100, y / 100) for x, y in c]) or _lasca(c)
+            if erro:
+                # rodada 9 (L102 da OBRA-1): contorno com uma lasca que volta e cruza o fecho do chanfro do P24; o
+                # contorno auxiliar dele derruba o FXEXTME e o TQS não fecha a laje como no Estructo
+                avisos.append(f"{p['nome']}, {lj['nome']}: contorno da laje não é simples ({erro[0]}); a laje fica no "
+                              "Estructo, com os furos e as cargas da planta dentro dela; corrija o contorno e reenvie "
+                              "(D-1178)")
+                ficam.append(c)
+                lj["_fica"] = True
+                continue
+            livres = []
+            for a, b in zip(c, c[1:] + c[:1]):
+                if _bordo_na_viga(a, b, vigas):
+                    continue
+                m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                if any(all(_no_pilar(q, s) for q in (a, b)) or _dist_borda(m, s) <= TOL_BORDO for s in secoes):
+                    continue
+                livres.append([list(a), list(b)])
+            if livres:
+                lj["bordos_livres"] = livres
+        if ficam:
+            nomes = {lj["nome"] for lj in p["lajes"] if lj.get("_fica")}
+            p["lajes"] = [lj for lj in p["lajes"] if not lj.get("_fica")]
+            p["aberturas"] = [a for a in p.get("aberturas", ()) if a.get("laje") not in nomes]
+            p["cargas"] = [k for k in p.get("cargas", ()) if not any(_carga_dentro(k, c) for c in ficam)]
+
+
+ANGULO_LASCA = 5.0       # graus: abaixo disso o vértice é uma lasca (pico quase degenerado)
+
+
+def _lasca(contorno) -> list[str]:
+    """Rodada 10 (L102 da OBRA-1): o lado que volta 311 cm quase sobre o anterior (3,9°, 21 cm de altura) não cruza
+    nada nem repete vértice, mas o contorno auxiliar dele derruba o FXEXTME. Vértice com ângulo abaixo de ANGULO_LASCA
+    entre os dois lados = lasca."""
+    n = len(contorno)
+    for i in range(n):
+        a, b, c = contorno[i - 1], contorno[i], contorno[(i + 1) % n]
+        u, v = (a[0] - b[0], a[1] - b[1]), (c[0] - b[0], c[1] - b[1])
+        lu, lv = math.hypot(*u), math.hypot(*v)
+        if lu < 1e-9 or lv < 1e-9:
+            continue
+        cos = max(-1.0, min(1.0, (u[0] * v[0] + u[1] * v[1]) / (lu * lv)))
+        if math.degrees(math.acos(cos)) < ANGULO_LASCA:
+            return [f"lasca de {math.degrees(math.acos(cos)):.1f}° no vértice ({b[0]:g}; {b[1]:g})"]
+    return []
+
+
+def _carga_dentro(carga: dict, contorno) -> bool:
+    """Carga da planta (concentrada pelo ponto, linear pelo meio, por área pelo centro) dentro do contorno (cm)."""
+    if carga.get("ponto") is not None:
+        q = carga["ponto"]
+    elif carga.get("pontos"):
+        pts = carga["pontos"]
+        q = ((pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2)
+    elif carga.get("poligono"):
+        q = pg.centroide([tuple(x) for x in carga["poligono"]])
+    else:
+        return False
+    return pg.ponto_no_poligono(tuple(q), contorno) != pg.FORA
 
 
 def _vigas_das_contencoes(pav) -> list:

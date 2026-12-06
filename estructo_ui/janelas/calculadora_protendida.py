@@ -21,6 +21,7 @@ from estructo.vigas import flexao as fx
 from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
+    botao_calcular, marcar_desatualizado,
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
     aplicar_estilo, cartao)
 from estructo_ui.tema import CORES
@@ -157,7 +158,7 @@ class JanelaCalculadoraProtendida(QDialog):
         def campo(nome, grandeza, valor, **kw):
             c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
             c.setObjectName(nome)
-            c.valorAlterado.connect(lambda _v: self.recalcular())
+            c.valorAlterado.connect(lambda *_: self._entrada_mudou())
             return c
 
         def numero(nome, valor, minimo, maximo, casas=2):
@@ -200,7 +201,7 @@ class JanelaCalculadoraProtendida(QDialog):
 
         self.secao_t.toggled.connect(self._habilitar)
         for c in (self.fck, self.cordoalha, self.nivel, self.esbeltez):
-            c.currentIndexChanged.connect(lambda _i: self.recalcular())
+            c.currentIndexChanged.connect(lambda *_: self._entrada_mudou())
 
         un = "por metro" if laje else "na seção"
         linhas_secao = ((("h", self.h),) if laje else
@@ -273,11 +274,12 @@ class JanelaCalculadoraProtendida(QDialog):
         divisor.setHandleWidth(10)
 
         cabecalho = CabecalhoFerramenta(titulo.replace("Calculadora de ", "Calculadora de ").strip())
+        self.calcular_bt = botao_calcular(self.recalcular)
+        cabecalho.adicionar_acao(self.calcular_bt)
         perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
         rodape.adicionar(self.faixa_estado, 1)
-        rodape.adicionar(QLabel("⟳  Atualização automática ao concluir a edição"))
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -295,12 +297,18 @@ class JanelaCalculadoraProtendida(QDialog):
         self.resize(1320, 900)
         aplicar_estilo(self)
         self._habilitar()
+        self.recalcular()
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
     def _habilitar(self) -> None:
         for w in (self.bf, self.hf):
             w.setEnabled(self.secao_t.isChecked())
-        self.recalcular()
+        if hasattr(self, "faixa_estado"):
+            self._entrada_mudou()
+
+    def _entrada_mudou(self) -> None:
+        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado."""
+        marcar_desatualizado(self.faixa_estado)
 
     def _campos(self) -> list[CampoNumerico]:
         cs = [self.h, self.fckj, self.y_cabo, self.perda_i, self.perda_d, self.mg1, self.mg2, self.mq, self.m_hip,

@@ -316,8 +316,28 @@ def _ponta(pontos, k, t) -> bool:
 
 
 def _no_pilar(x: float, y: float, pilares: list[tuple]) -> bool:
-    """Encontro dentro da seção de um pilar da planta (círculo que envolve a seção: lá o TQS apoia no pilar)."""
-    return any(math.hypot(x - cx, y - cy) <= r + TOL_NO for cx, cy, r in pilares)
+    """Encontro dentro da seção de um pilar da planta (lá o TQS apoia no pilar), com folga TOL_NO. PB.8 (obra real,
+    V202 × V216 a 13 cm do eixo do P3 19 × 40 a 270°): pela seção de verdade, não pelo círculo que a envolve, que
+    engolia o encontro de fora do pilar; sem o cruzamento definido o nó ficou «B»/«N» e o FXEXTME parou."""
+    for q in pilares:
+        cx, cy, r = q[:3]
+        contorno = q[3] if len(q) > 3 else None
+        if not contorno:
+            if math.hypot(x - cx, y - cy) <= r + TOL_NO:
+                return True
+            continue
+        if _dentro(x, y, contorno) or any(_dist_segmento((x, y), a, b) <= TOL_NO
+                                          for a, b in zip(contorno, contorno[1:] + contorno[:1])):
+            return True
+    return False
+
+
+def _dentro(x: float, y: float, pol: list) -> bool:
+    dentro = False
+    for (x0, y0), (x1, y1) in zip(pol, pol[1:] + pol[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            dentro = not dentro
+    return dentro
 
 
 def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
@@ -327,13 +347,22 @@ def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
         for lc in pil["lances"]:
             if lc["planta"] != planta:
                 continue
+            cx, cy = lc["centro"]
+            contorno = None
             if lc["secao"] == "P":
-                r = max(math.hypot(px - lc["centro"][0], py - lc["centro"][1]) for px, py in lc["poligono"])
+                r = max(math.hypot(px - cx, py - cy) for px, py in lc["poligono"])
+                contorno = [tuple(q) for q in lc["poligono"]]
             elif lc["secao"] == "C":
                 r = lc["b"] / 2
             else:
                 r = math.hypot(lc["b"], lc["h"]) / 2
-            saida.append((lc["centro"][0], lc["centro"][1], r))
+                # a seção girada (solidos.retangulo_pilar: b no x local, ângulo anti-horário)
+                a = math.radians(lc.get("angulo", 0.0))
+                c, sn = math.cos(a), math.sin(a)
+                contorno = [(cx + u * c - v * sn, cy + u * sn + v * c)
+                            for u, v in ((-lc["b"] / 2, -lc["h"] / 2), (lc["b"] / 2, -lc["h"] / 2),
+                                         (lc["b"] / 2, lc["h"] / 2), (-lc["b"] / 2, lc["h"] / 2))]
+            saida.append((cx, cy, r, contorno))
     return saida
 
 
@@ -468,6 +497,11 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     for p in dados["plantas"]:
         for fu in p.get("fundacoes", ()):
             ops.append(fundacao(p["nome"], fu))
+            if fu.get("dfs"):
+                # PB.8 (sonda da rodada 9): o DFS da fundação no TQS é o ColumnDetailing.baseRecess (DFSPIL) do
+                # «pilar» da fundação e dos pilares que nascem nela (LDF: «P8020 … DFS 60», «P20 … HFUN 70 DFS 60»); o
+                # foundationsTopFaceRecess é dado atual global e não fica no objeto
+                ops.append(("fundacao_dfs", p["nome"], fu["nome"], float(fu["dfs"]), tuple(fu.get("pilares", ()))))
     for p in dados["plantas"]:
         livres = _numeros_livres(v["nome"] for v in p["vigas"])
         for v in p["vigas"]:
@@ -492,6 +526,16 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         for x, y, recebe, apoia in cruzamentos([*p["vigas"], *contencoes], p["nome"], avisos,
                                                pilares_da_planta(dados, p["nome"])):
             ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
+        # PB.8 (D-1178): contornos auxiliares nos bordos livres das lajes (uma vez cada, mesmo se dois lajes o
+        # dividem) e as interseções refeitas antes das lajes, para o CreateSlab achar o contorno fechado
+        feitos = set()
+        for lj in p["lajes"]:
+            for a, b in lj.get("bordos_livres", ()):
+                chave = tuple(sorted((tuple(round(x, 1) for x in a), tuple(round(x, 1) for x in b))))
+                ops.append(("contorno_livre", p["nome"], lj["nome"], tuple(a), tuple(b), chave in feitos))
+                feitos.add(chave)
+        if feitos:
+            ops.append(("intersecoes", p["nome"]))
         for lj in p["lajes"]:
             num, tit = numero_e_titulo(lj["nome"], "L")
             g, q = _soma(lj.get("cargas", {}).items(), casos)
@@ -505,6 +549,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                                   f"{round(v, 2):.2f} no TQS (ele guarda duas casas); para comparar, use valores "
                                   "redondos em tf/m²")
             nerv = lj.get("nervura")
+            # PB.8 (rodada 8): o contorno da laje, para a montagem não criar as cargas dentro de uma laje que não nasce
+            ops.append(("laje_contorno", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in lj.get("contorno", ()))))
             ops.append(("laje", p["nome"], lj["nome"], num, tit, tuple(lj["ponto"]), lj["espessura"],
                         lj.get("rebaixo", 0.0), g, q, nerv, adic))
             if lj.get("nivel_auxiliar"):
@@ -569,9 +615,17 @@ def pedacos_do_trecho(pontos, s0: float, s1: float) -> list[tuple[tuple, tuple]]
     """PB.5: o trecho [s0, s1] (cm ao longo do eixo) partido nos vértices: [(início, fim), ...] de cada pedaço reto, para
     a carga linear do TQS (CreateLinearyDistributedLoad, uma reta por carga)."""
     marcos, acum = [s0], 0.0
-    for a, b in zip(pontos, pontos[1:]):
+    for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
         acum += math.dist(a, b)
-        if s0 + 1e-6 < acum < s1 - 1e-6:
+        if i + 2 >= len(pontos):
+            break
+        c = pontos[i + 2]
+        # PB.8 (rodada 9, V116 da OBRA-1): vértice sem mudança de direção (nó no meio de um eixo reto) não parte a
+        # carga; partida, o TQS perdeu o pedaço de 7 cm junto ao pilar (o original tem uma reta só, 23 → 132 cm)
+        e, f = (b[0] - a[0], b[1] - a[1]), (c[0] - b[0], c[1] - b[1])
+        reto = abs(e[0] * f[1] - e[1] * f[0]) <= 1e-6 * max(math.hypot(*e) * math.hypot(*f), 1e-12) and \
+            e[0] * f[0] + e[1] * f[1] > 0
+        if s0 + 1e-6 < acum < s1 - 1e-6 and not reto:
             marcos.append(acum)
     marcos.append(s1)
     return [(no_eixo(pontos, a), no_eixo(pontos, b)) for a, b in zip(marcos, marcos[1:]) if b - a > 1e-6]
@@ -661,6 +715,14 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           f"G {op[8]:g} Q {op[9]:g} tf/m²"
                           + (f", {'treliçada' if op[10].get('trelicada') else 'nervurada'} com "
                              f"{len(op[10]['vazios'])} fôrmas" if op[10] else "") + _texto_adicionais(op[11]))
+        elif tipo == "fundacao_dfs":
+            linhas.append(f"  {op[1]}: DFS {op[3]:g} cm em {op[2]}" + (f" e {', '.join(op[4])}" if op[4] else ""))
+        elif tipo == "contorno_livre":
+            if not op[5]:
+                linhas.append(f"  {op[1]}: contorno auxiliar da laje {op[2]} ({op[3][0]:g}; {op[3][1]:g}) → "
+                              f"({op[4][0]:g}; {op[4][1]:g})")
+        elif tipo == "intersecoes":
+            linhas.append(f"  {op[1]}: interseções refeitas antes das lajes")
         elif tipo == "furo":
             linhas.append(f"  {op[1]}: furo na laje {op[2]} com {len(op[3])} vértices")
         elif tipo == "capitel":
@@ -741,6 +803,9 @@ class Montador:
         # mesmo sem nada no PAX. Padrão: o nível auxiliar vai como rebaixo no nível da planta (`_pax_no_rebaixo`);
         # `--pax-na-api` lança os pisos auxiliares pela API, para as sondas (D-1174)
         self.pax_na_api = False
+        self._contornos: dict[tuple, list] = {}          # PB.8: contornos auxiliares por (planta, laje)
+        self._lajes_falhas: set[tuple] = set()
+        self._contorno_laje: dict[tuple, list] = {}
 
     RAIZ_PADRAO = Path(r"C:\TQS")
 
@@ -1018,6 +1083,10 @@ class Montador:
         M = self.M
         if sec == "P":
             geo.sectionType = M.COLUMNTYPE_P
+            # PB.8 (rodada EST-PB8-OBRA-1C): a seção criada por ColumnCreateSection é cópia da de baixo e herdava o
+            # ângulo dela (P18: R a 270° embaixo, o L de cima saiu girado de −90°, (x, y) → (y, −x)); a sonda
+            # EST-PB8-SONDA-POL mostrou que o ângulo 0 não muda o polígono de um pilar só
+            geo.sectionAngle = 0.0
             poligonal.Clear()
             for x, y in _fechado(rel):
                 poligonal.Enter(x, y)
@@ -1026,6 +1095,62 @@ class Montador:
         geo.sectionB1 = b
         geo.sectionH1 = h
         geo.sectionAngle = 0.0 if sec == "C" else ang
+
+    def _contorno_livre(self, f, pl: str, nome: str, a, b) -> None:
+        """PB.8 (D-1178): contorno auxiliar de laje no bordo livre (sonda R7 na V26: com ele e DoIntersections antes
+        das lajes, as lajes em balanço nascem). A assinatura não está no manual lido; tenta as formas do CreateBeam
+        (lista de pontos) e por coordenadas, e a rodada mostra qual o pacote aceita."""
+        obj, erros, usada = None, [], 0
+        for forma in (lambda: ([tuple(a), tuple(b)],), lambda: (a[0], a[1], b[0], b[1]),
+                      lambda: (self._poligono([a, b]),)):
+            try:
+                obj = f.create.CreateSlabContour(*forma())
+                usada = len(erros) + 1
+                break
+            except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                erros.append(f"{type(erro).__name__}: {erro}")
+        self._contornos.setdefault((pl, nome), []).append(obj)
+        if obj is None:
+            self.log(f"{pl}: AVISO contorno auxiliar da laje {nome} não criado ({'; '.join(erros)})")
+        else:
+            self.log(f"{pl}: contorno auxiliar da laje {nome} ({a[0]:g}; {a[1]:g}) → ({b[0]:g}; {b[1]:g}) "
+                     f"[forma {usada}]")
+
+    def _em_laje_falha(self, op) -> bool:
+        """Carga da planta com o ponto (concentrada), o meio (linear) ou o centro (área) dentro de uma laje que não
+        nasceu: o TQS a recebe sem laje embaixo e o FXEXTME para (rodada 8, cargas da L201 e da L106). Fica fora."""
+        pl = op[1]
+        falhas = [self._contorno_laje.get((p_, n)) for p_, n in self._lajes_falhas if p_ == pl]
+        if not any(falhas):
+            return False
+        if op[0] == "carga_concentrada":
+            q = op[2]
+        elif op[0] == "carga_linear":
+            q = ((op[2][0] + op[3][0]) / 2, (op[2][1] + op[3][1]) / 2)
+        else:
+            q = (sum(x for x, _ in op[2]) / len(op[2]), sum(y for _, y in op[2]) / len(op[2]))
+        for c in falhas:
+            if c and len(c) >= 3 and _dentro(q[0], q[1], c):
+                self.log(f"{pl}: AVISO {op[0].replace('_', ' ')} em ({q[0]:g}; {q[1]:g}) não criada (a laje dela não "
+                         "nasceu)")
+                return True
+        return False
+
+    def _laje_falhou(self, f, pl: str, nome: str) -> None:
+        """A laje não nasceu: apaga os contornos auxiliares dela (o contorno solto derruba o FXEXTME) e marca a laje
+        para os furos e capitéis dela não irem."""
+        self._lajes_falhas.add((pl, nome))
+        apagados = 0
+        for obj in self._contornos.get((pl, nome), ()):
+            if obj is None:
+                continue
+            try:
+                obj.Erase(f)
+                apagados += 1
+            except Exception as erro:                    # noqa: BLE001
+                self.log(f"{pl}: AVISO contorno da laje {nome} não apagado ({erro})")
+        self.log(f"{pl}: AVISO laje {nome} não criada (CreateSlab sem contorno fechado); {apagados} contorno(s) "
+                 "auxiliar(es) apagado(s); lance-a no TQS")
 
     def _fundacao(self, modelo, f, op) -> None:
         """PB.2: sapata ou bloco pelo `FoundationData` dos dados atuais e `CreateFoundation` (exemplos TSTMODEL1 e
@@ -1046,8 +1171,9 @@ class Montador:
         fd.type = M.FOUNDATION_ITIPOFUNDAC_SAPATA if tipo == "sapata" else M.FOUNDATION_ITIPOFUNDAC_BLOCO
         fd.beamSupport = 1
         fd.ficticiousColumn = fict
-        if fict:
-            fd.ficticiousColumnXDim, fd.ficticiousColumnYDim = pb, ph
+        # PB.8 (rodada EST-PB8-OBRA-1 R7): os dados atuais ficam de uma fundação para a outra; sem zerar, a caixa do
+        # pilar fictício de um bloco ia para os blocos seguintes
+        fd.ficticiousColumnXDim, fd.ficticiousColumnYDim = (pb, ph) if fict else (0.0, 0.0)
         for campo, valor in dados:
             setattr(fd, campo, valor)
         obj = f.create.CreateFoundation(centro[0], centro[1])
@@ -1058,6 +1184,7 @@ class Montador:
         eco = ", ".join(f"{c} {getattr(lido, c, '?')}" for c, _ in dados) if lido is not None else "sem leitura"
         self.log(f"{pl}: {tipo} {nome} em ({centro[0]:g}; {centro[1]:g}), pilar {pb:g}×{ph:g}, DFS {dfs:g}; "
                  f"lido: {eco}")
+        return obj
 
     def _poligono(self, pontos):
         """Polygon do TQS com os vértices dados (cm), como na seção poligonal do pilar."""
@@ -1337,7 +1464,16 @@ class Montador:
                 self.log(f"{pl}: pilar {nome} ({de} a {topo}; lista com {lista.floorNumber} plantas; número "
                          f"{getattr(ident, 'objectNumber', '?')})")
             elif tipo == "fundacao":
-                self._fundacao(modelo, piso(op[1]), op)
+                ultimo = self._fundacao(modelo, piso(op[1]), op)
+            elif tipo == "fundacao_dfs":
+                _, pl, nome, dfs, nomes = op
+                alvos = [(nome, ultimo)] + [(n, pilares[n][0]) for n in nomes if n in pilares]
+                for quem, obj in alvos:
+                    try:
+                        obj.columnDetailing.baseRecess = dfs
+                        self.log(f"{pl}: {quem} DFS {dfs:g} (baseRecess)")
+                    except Exception as erro:                # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                        self.log(f"{pl}: AVISO {quem} sem DFS {dfs:g} ({erro}); ajuste à mão")
             elif tipo == "viga":
                 _, pl, nome, num, tit, pontos, b, h, dfs, g, q, adic = op
                 f = piso(pl)
@@ -1349,6 +1485,16 @@ class Montador:
                 self._carga(f, M.TPLOAD_CARVIG, g, q, adic)
                 ultimo = f.create.CreateBeam(pontos)
                 self.log(f"{pl}: viga {nome}")
+            elif tipo == "contorno_livre":
+                _, pl, nome, a, b_, repetido = op
+                if not repetido:
+                    self._contorno_livre(piso(pl), pl, nome, a, b_)
+                else:
+                    self._contornos.setdefault((pl, nome), [])
+            elif tipo == "intersecoes":
+                piso(op[1]).util.DoIntersections()
+            elif tipo == "laje_contorno":
+                self._contorno_laje[(op[1], op[2])] = list(op[3])
             elif tipo == "laje":
                 _, pl, nome, num, tit, ponto, esp, reb, g, q, nerv, adic = op
                 f = piso(pl)
@@ -1360,12 +1506,20 @@ class Montador:
                 self._ident(dl.slabIdent, num, tit)
                 self._carga(f, M.TPLOAD_CARLAJ, g, q, adic)
                 laje = ultimo = f.create.CreateSlab(ponto[0], ponto[1], float(nerv["angulo"]) if nerv else 0.0)
+                if laje is None or (hasattr(laje, "m_laje") and laje.m_laje is None):
+                    # PB.8 (sonda R7): o CreateSlab devolve um Slab mesmo sem achar o contorno; m_laje None = falhou
+                    self._laje_falhou(f, pl, nome)
+                    continue
                 if nerv:
                     self._formas(f, laje, nerv)
                 self.log(f"{pl}: laje {nome}" + (f" {'treliçada' if nerv.get('trelicada') else 'nervurada'}, "
                                                   f"{len(nerv['vazios'])} fôrmas" if nerv else ""))
             elif tipo == "furo":
                 _, pl, nome, pontos = op
+                if (pl, nome.split(" (")[0]) in self._lajes_falhas:
+                    self.log(f"{pl}: AVISO furo na laje {nome} não criado (a laje não nasceu; o furo solto derruba o "
+                             "FXEXTME)")
+                    continue
                 f = piso(pl)
                 f.create.CreateSlabOpening(self._poligono(pontos), 0, 0)       # 0: furo (respeita nervuras), normal
                 self.log(f"{pl}: furo na laje {nome}")
@@ -1373,10 +1527,14 @@ class Montador:
                 self._furo_viga(piso(op[1]), op)
             elif tipo == "capitel":
                 _, pl, nome, pontos, esp = op
+                if (pl, nome) in self._lajes_falhas:
+                    continue
                 f = piso(pl)
                 f.current.floorSlabData.dropPanelThickness = esp               # hipótese: altura total (cm)
                 f.create.CreateDropPanel(self._poligono(pontos))
                 self.log(f"{pl}: capitel na laje {nome}")
+            elif tipo in ("carga_concentrada", "carga_linear", "carga_area") and self._em_laje_falha(op):
+                continue
             elif tipo == "carga_concentrada":
                 _, pl, ponto, g, q, adic = op
                 f = piso(pl)

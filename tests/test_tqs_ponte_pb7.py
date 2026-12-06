@@ -51,6 +51,10 @@ def _edificio(laje: bool = False, cortina: bool = False, caso: bool = False) -> 
     sub.muros.append(mu.Muro(nome="M1", pontos=[(0.0, 0.0), (4.0, 0.0)], altura=3.0, altura_base=0.4,
                              largura_base=2.0, ponta=0.3, espessura_topo=0.2, espessura_base=0.2, integrado=True,
                              lado_aterro="Direito"))
+    # PB.8 (D-1178): o muro precisa de apoio na planta (pilar ou viga), senão fica no Estructo; P1 e P2 nas pontas
+    for nome, x in (("P1", 0.0), ("P2", 4.0)):
+        ed.pilares.append(el.Pilar(nome, x=x, y=0.0, insercao="Centro", nasce_pavimento_id=ed.pavimentos[0].id,
+                                   morre_pavimento_id=sub.id, lances=[el.LancePilar(sub.id, 0.20, 0.20)]))
     if laje:
         sub.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)], espessura=0.12))
     if cortina:
@@ -155,7 +159,8 @@ def test_montagem_lanca_viga_cortina_e_empuxo_no_caso_empu():
     # permanente = solo + sobrecarga (o EMPU do TQS é permanente)
     assert (pb, pt) == pytest.approx(((14.872 + 2.6) / TF, (5.408 + 6.066667) / TF), abs=1e-5)
     assert any("sobrecarga" in x and "EMPU" in x for x in avisos)
-    assert any("nenhum pilar" in x for x in avisos)
+    # com o P1 e o P2 nas pontas do muro (PB.8, D-1178) a carga de empuxo tem pilar perto e não há aviso
+    assert not any("nenhum pilar" in x for x in avisos)
     texto = mt.texto_do_plano(ops, avisos)
     assert "empuxo do muro M1 de Fundação a Subsolo" in texto
 
@@ -348,3 +353,17 @@ def test_detalhe_da_viga_vem_logo_depois_da_viga_antes_das_cargas_em_trecho():
     ops, _ = mt.plano(dados)
     tipos = [o[0] for o in ops if o[0] in ("viga", "viga_detalhe", "carga_linear")]
     assert tipos[:3] == ["viga", "viga_detalhe", "carga_linear"]
+
+
+def test_muro_sem_pilar_nem_viga_na_planta_fica_no_estructo():
+    """PB.8 (D-1178, rodada EST-PB8-MN-MUROS): viga-cortina solta para o FXEXTME. Sem os pilares das pontas, o M1
+    de (0; 0) a (4; 0) não passa por pilar nem toca viga do Subsolo: fica no Estructo, com aviso; com uma viga que o
+    cruza em x = 2, vai."""
+    ed = _edificio()
+    ed.pilares.clear()
+    pac = _pacote(ed)
+    sub = next(p for p in pac["plantas"] if p["nome"] == "Subsolo")
+    assert "muros" not in sub
+    assert any("muro M1: não passa por pilar nem toca viga" in a for a in pac["avisos"])
+    ed.pavimentos[1].vigas.append(el.Viga("V1", b=0.15, h=0.40, pontos=[(2.0, -2.0), (2.0, 2.0)]))
+    assert _muro(_pacote(ed))["nome"] == "M1"

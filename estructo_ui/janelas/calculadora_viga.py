@@ -23,6 +23,7 @@ from estructo.vigas import parametros as pm
 from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
+    botao_calcular, marcar_desatualizado,
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
     aplicar_estilo, cartao)
 from estructo_ui.janelas.croqui_calculadora import CroquiSecaoViga
@@ -56,7 +57,7 @@ class JanelaCalculadoraViga(QDialog):
         def campo(nome, grandeza, valor, **kw):
             c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
             c.setObjectName(nome)
-            c.valorAlterado.connect(lambda _v: self.recalcular())
+            c.valorAlterado.connect(lambda *_: self._entrada_mudou())
             return c
 
         # seção
@@ -93,7 +94,7 @@ class JanelaCalculadoraViga(QDialog):
             w.toggled.connect(self._habilitar)
         for c in (self.fck, self.aco, self.aco_estribo, self.phi, self.phi_c, self.phi_t, self.phi_pele, self.brita,
                   self.agregado, self.caa, self.modelo, self.ramos):
-            c.currentIndexChanged.connect(lambda _i: self.recalcular())
+            c.currentIndexChanged.connect(lambda *_: self._entrada_mudou())
 
         # P.12d4: padrão visual das ferramentas isoladas (seções recolhíveis, indicadores, memória e estado)
         form = QWidget()
@@ -172,11 +173,12 @@ class JanelaCalculadoraViga(QDialog):
         divisor.setHandleWidth(10)
 
         cabecalho = CabecalhoFerramenta("Calculadora de viga")
+        self.calcular_bt = botao_calcular(self.recalcular)
+        cabecalho.adicionar_acao(self.calcular_bt)
         perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
         rodape.adicionar(self.faixa_estado, 1)
-        rodape.adicionar(QLabel("⟳  Atualização automática ao concluir a edição"))
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -193,6 +195,7 @@ class JanelaCalculadoraViga(QDialog):
         self.resize(1300, 820)
         aplicar_estilo(self)
         self._habilitar()
+        self.recalcular()
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
     def _habilitar(self) -> None:
@@ -200,7 +203,12 @@ class JanelaCalculadoraViga(QDialog):
             w.setEnabled(self.secao_t.isChecked())
         self.m_freq.setEnabled(self.com_fissuracao.isChecked())
         self.theta.setEnabled(self.modelo.currentData() == ct.MODELO_II)
-        self.recalcular()
+        if hasattr(self, "faixa_estado"):
+            self._entrada_mudou()
+
+    def _entrada_mudou(self) -> None:
+        """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado."""
+        marcar_desatualizado(self.faixa_estado)
 
     def dados(self) -> calc.DadosSecao | None:
         """Os dados do formulário em m, kN e kN·m, ou None se algum campo está inválido."""

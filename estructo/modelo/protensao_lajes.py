@@ -71,6 +71,9 @@ class RegiaoProtensaoUniforme:
     # LP.4: «Calcular hiperestático» (`estructo.lajes.hiperestatico`): {"s": [m], "m1": [kN·m/m], "p": kN/m, "n", "data"};
     # vale na grelha só com `hiperestatico_calculado`
     hiperestatico: dict = field(default_factory=dict)
+    # RPU já aberta e fechada no modo Elevação: no EAGLPRO a RPU nasce verde e fica azul depois de editada (duplo
+    # clique, elevação e volta à planta; Eng. Rodrigo, 06/12/2026 21h05 UTC). Ver `rpu_editada`.
+    editada: bool = False
     descricao: str = ""
     revisao: int = 0
 
@@ -574,3 +577,10 @@ def validar_rte(t: Any, base: str) -> list:
     if any((not isinstance(v, (int, float))) or v < 0 for v in t.divisao.values()):
         p.append(Problema(ERRO, f"{base}.divisao", "a divisão de esforços aceita só % ≥ 0"))
     return p
+
+
+def rpu_editada(rpu) -> bool:
+    """Cor da RPU na planta, como no EAGLPRO: verde ao ser lançada, azul depois de editada, isto é, aberta no modo
+    Elevação, com perfil editado ou detalhada pelo «Detalhar todas»."""
+    return bool(getattr(rpu, "editada", False) or getattr(rpu, "perfil", None)
+                or (getattr(rpu, "detalhe", None) or {}).get("assinatura"))

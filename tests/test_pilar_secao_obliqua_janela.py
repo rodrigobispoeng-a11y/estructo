@@ -33,6 +33,7 @@ def test_circular_tabela_e_visualizador(qtbot, monkeypatch):
     js.bitola.setCurrentIndex(js.bitola.findData(20.0))
     js.estribo.setCurrentIndex(js.estribo.findData(6.3))
     js.nb.setValue(13)
+    js.calcular_bt.click()                                # 06/12/2026: sem cálculo em tempo real
     d = js.dados()
     assert (d.forma, d.diametro, d.cobrimento, d.n_barras, d.bitola_mm, d.estribo_mm) == ("circular", 0.50, 0.045,
                                                                                           13, 20.0, 6.3)
@@ -42,11 +43,13 @@ def test_circular_tabela_e_visualizador(qtbot, monkeypatch):
     js.copiar_para_tabela()
     assert js.usar_tabela.isChecked() and js.tabela.rowCount() == 13
     js.tabela.item(0, 2).setText("25")                     # 1ª barra vira φ 25 pela tabela
+    js.calcular_bt.click()
     assert js.secao.barras[0].bitola_mm == 25.0 and js.secao.barras[1].bitola_mm == 20.0
     assert js.secao.barras[0].x == pytest.approx(esperado.barras[0].x, abs=1e-4)   # tabela em cm com 2 casas
     js.atualizar_interacao()
     assert js.visualizador is not None and js.visualizador.secao is js.secao
     js.tabela.item(0, 0).setText("40")                     # x = 40 cm, fora do círculo de raio 25 cm
+    js.calcular_bt.click()
     assert js.secao is None and "fora da seção" in js.saida.text()
     js.atualizar_interacao()
     assert js.visualizador is None
@@ -150,9 +153,11 @@ def test_formas_l_u_e_vazada(qtbot, monkeypatch):
     assert (d.forma, d.esp_x, d.esp_y, d.espacamento_mm) == ("vazada", 0.20, 0.20, 0.0)
     assert len(js.secao.furos) == 1 and len(js.secao.barras) == 14
     js.espacamento.setValue(200)
+    js.calcular_bt.click()
     assert js.dados().espacamento_mm == 200.0
     assert [(b.x, b.y) for b in js.secao.barras] == [(b.x, b.y) for b in sa.montar_secao(js.dados()).barras]
     js.forma.setCurrentIndex(js.forma.findData("U"))
+    js.calcular_bt.click()
     assert len(js.secao.contornos[0]) == 8 and not js.secao.furos
     js.forma.setCurrentIndex(js.forma.findData("retangular"))
     assert js.form_secao.isRowVisible(js.nx) and not js.form_secao.isRowVisible(js.esp_x)

@@ -2832,7 +2832,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     D-1176, PR #1034): reações por planta repartidas pelos pilares como corpo rígido, concentradas só FX/FY no caso
     EMPU (FOR0001 caso 5 FY −224,55 tf = soma do LDF); pilar «CORTINA» nos dois sentidos (exposição do pilar não existe
     na API); viga da contenção nos cruzamentos e na divisão das lajes; LDF lê FX/FY/MX/MY das concentradas
-  - [ ] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
+  - [x] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
+    (06/12/2026, D-1177, D-1178, PR #1038; `docs/validacao/PB8-IDA-E-VOLTA.md`): EST-PB8-MODELO5 e EST-PB8-OBRA-1L
+    CONFEREM; AGUARDA o aceite do gate pelo Eng. Rodrigo
+  - [ ] PB.8b O que o balanço da OBRA-1 ainda guarda (lasca/vértice repetido na importação, bloco sob pilar poligonal
+    girado, TOR/FLE, DFT, COMPAT, treliçada não retangular, carga em pilar que nasce em viga)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
@@ -3232,4 +3236,7 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
 - [x] FR.8 Calculadora de chumbamento de barras em concreto existente (9406, D-1243): `concreto/chumbamento.py`,
   `janelas/calculadora_chumbamento.py`, botão `calculadora.chumbamento` (Calculadora › Ligações)
-- [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)
+- [x] FR.9 Estroncas e painel de avaliação prévia (9505, 9503, D-1244): sugestão da estronca pela reação da laje por
+  metro de cortina na janela «Calcular contenção» (`fundacoes/cortinas/estroncas.py`, critérios `cortinas_estronca_*`,
+  `cortinas_vh_*`, `cortinas_vl_secao`) e página «Avaliação prévia» nos Relatórios (picos por pavimento, taxa × quantitativo
+  preliminar, pavimentos semelhantes; `avaliacao_previa.py`, critérios `avaliacao_*`)

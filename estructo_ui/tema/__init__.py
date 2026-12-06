@@ -199,6 +199,8 @@ QListView#listaBusca::item {{ padding: 3px 8px; }}
 QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda};
     border-left: 4px solid {c.petroleo}; }}
 QLabel#dicaBarraOpcoes {{ color: {c.texto_secundario}; }}
+QLabel#rotuloPropriedade[alterado="true"] {{ color: {c.ambar}; font-weight: 600; }}
+QLabel#textoSecundario {{ color: {c.texto_secundario}; }}
 QLabel#tituloVista {{ font-weight: 600; }}
 QLabel#dicaVista {{ color: {c.texto_secundario}; padding: 6px; }}
 QTreeWidget#itensPasta {{ background: {c.fundo_painel}; border: none; }}

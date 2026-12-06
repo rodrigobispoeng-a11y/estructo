@@ -14,7 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
     QSizePolicy, QStyledItemDelegate, QTableView, QWidget,
@@ -250,6 +251,172 @@ class CampoEscolha(QComboBox):
             self._remover_marcador()
             self.setCurrentIndex(self.findData(atual))
             self.escolhaAlterada.emit(self.valor())
+
+
+class CampoChave(CampoEscolha):
+    """AB.6 (06/12/2026, pedido do Eng. Rodrigo: «chaves seletores de fácil manipulação»): escolha Sim/Não desenhada
+    como chave liga/desliga. Continua uma `CampoEscolha` (mesmos dados, sinais e API de lista), só muda o desenho e o
+    clique: um clique alterna; vários valores mostram a chave no meio, e o clique liga."""
+
+    LARGURA, ALTURA = 38, 20
+
+    def __init__(self, opcoes, valor=None) -> None:
+        super().__init__(opcoes, valor)
+        self.setObjectName("campoChave")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    @staticmethod
+    def serve(opcoes) -> bool:
+        return len(opcoes) == 2 and {d for _r, d in opcoes} == {True, False} and \
+            all(isinstance(d, bool) for _r, d in opcoes)
+
+    def sizeHint(self) -> QSize:
+        return QSize(self.LARGURA + 10 + self.fontMetrics().horizontalAdvance(MISTO), 26)
+
+    minimumSizeHint = sizeHint
+
+    def _alternar(self) -> None:
+        if not self.isEnabled():
+            return
+        novo = not (self.valor() is True)
+        indice = self.findData(novo)
+        self.setCurrentIndex(indice)
+        self.activated.emit(indice)
+
+    def mousePressEvent(self, evento) -> None:
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self._alternar()
+            evento.accept()
+
+    def keyPressEvent(self, evento) -> None:
+        if evento.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._alternar()
+        else:
+            evento.ignore()
+
+    def wheelEvent(self, evento) -> None:  # a rolagem do painel não muda a chave
+        evento.ignore()
+
+    def paintEvent(self, _evento) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        valor = self.valor()
+        w, h = self.LARGURA, self.ALTURA
+        y = (self.height() - h) / 2
+        ligada = valor is True
+        fundo = CORES.petroleo if ligada else CORES.borda_forte
+        if not self.isEnabled():
+            fundo = CORES.texto_desabilitado
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(fundo))
+        p.drawRoundedRect(QRectF(1, y, w, h), h / 2, h / 2)
+        p.setBrush(QColor("#FFFFFF"))
+        x = 1 + (w - h + 2 if ligada else (w - h) / 2 + 1 if valor is VALOR_MISTO else 2)
+        p.drawEllipse(QRectF(x, y + 2, h - 4, h - 4))
+        if self.hasFocus():
+            p.setPen(QPen(QColor(CORES.petroleo), 1, Qt.PenStyle.DotLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(0, y - 1, w + 2, h + 2), h / 2 + 1, h / 2 + 1)
+        p.setPen(QColor(CORES.texto if self.isEnabled() else CORES.texto_desabilitado))
+        texto = self.currentText()
+        p.drawText(QRectF(w + 10, 0, self.width() - w - 10, self.height()),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, texto)
+        p.end()
+
+
+class CampoSegmentado(CampoEscolha):
+    """AB.6: escolha de 2 ou 3 opções curtas desenhada como seletor segmentado (as opções à vista, um clique). Também
+    é uma `CampoEscolha`; a opção escolhida fica cheia na cor principal. ← e → trocam pelo teclado."""
+
+    MAX_OPCOES, LARGURA_MAX = 3, 200
+
+    def __init__(self, opcoes, valor=None) -> None:
+        super().__init__(opcoes, valor)
+        self.setObjectName("campoSegmentado")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    @classmethod
+    def serve(cls, opcoes, metricas) -> bool:
+        if not 2 <= len(opcoes) <= cls.MAX_OPCOES:
+            return False
+        return sum(metricas.horizontalAdvance(str(r)) + 20 for r, _d in opcoes) <= cls.LARGURA_MAX
+
+    def _opcoes_reais(self) -> list[int]:
+        return [i for i in range(self.count()) if self.itemData(i) is not VALOR_MISTO]
+
+    def _larguras(self) -> list[float]:
+        indices = self._opcoes_reais()
+        naturais = [self.fontMetrics().horizontalAdvance(self.itemText(i)) + 20 for i in indices]
+        total = sum(naturais) or 1
+        return [n * self.width() / total for n in naturais]
+
+    def sizeHint(self) -> QSize:
+        return QSize(int(sum(self.fontMetrics().horizontalAdvance(self.itemText(i)) + 20
+                             for i in self._opcoes_reais())) + 2, 26)
+
+    minimumSizeHint = sizeHint
+
+    def _escolher(self, indice: int) -> None:
+        if not self.isEnabled() or indice == self.currentIndex():
+            return
+        self.setCurrentIndex(indice)
+        self.activated.emit(indice)
+
+    def mousePressEvent(self, evento) -> None:
+        if evento.button() != Qt.MouseButton.LeftButton:
+            return
+        x = 0.0
+        for indice, largura in zip(self._opcoes_reais(), self._larguras()):
+            if x <= evento.position().x() < x + largura:
+                self._escolher(indice)
+                break
+            x += largura
+        evento.accept()
+
+    def keyPressEvent(self, evento) -> None:
+        indices = self._opcoes_reais()
+        passo = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(evento.key())
+        if passo is None or not indices:
+            evento.ignore()
+            return
+        atual = indices.index(self.currentIndex()) if self.currentIndex() in indices else (-1 if passo > 0 else 0)
+        self._escolher(indices[max(0, min(len(indices) - 1, atual + passo))])
+
+    def wheelEvent(self, evento) -> None:
+        evento.ignore()
+
+    def paintEvent(self, _evento) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ativo = self.isEnabled()
+        borda = QColor(CORES.petroleo if self.hasFocus() else CORES.borda_forte)
+        caixa = QRectF(0.5, 1.5, self.width() - 1, self.height() - 3)
+        caminho = QPainterPath()
+        caminho.addRoundedRect(caixa, 6, 6)
+        p.fillPath(caminho, QColor(CORES.fundo_campo))
+        p.save()
+        p.setClipPath(caminho)
+        x = 0.0
+        for indice, largura in zip(self._opcoes_reais(), self._larguras()):
+            seg = QRectF(x, caixa.top(), largura, caixa.height())
+            escolhido = indice == self.currentIndex()
+            if escolhido:
+                p.fillRect(seg, QColor(CORES.petroleo if ativo else CORES.texto_desabilitado))
+            if x > 0:
+                p.setPen(QPen(QColor(CORES.borda_forte), 1))
+                p.drawLine(QPointF(x, caixa.top()), QPointF(x, caixa.bottom()))
+            p.setPen(QColor(CORES.principal_texto if escolhido else
+                            (CORES.texto if ativo else CORES.texto_desabilitado)))
+            texto = self.fontMetrics().elidedText(self.itemText(indice), Qt.TextElideMode.ElideRight, int(largura) - 6)
+            p.drawText(seg, Qt.AlignmentFlag.AlignCenter, texto)
+            x += largura
+        p.restore()
+        p.setPen(QPen(borda, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(caminho)
+        p.end()
 
 
 class BarraAplicarCancelar(QWidget):

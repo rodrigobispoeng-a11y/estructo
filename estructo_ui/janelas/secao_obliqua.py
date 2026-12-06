@@ -250,6 +250,9 @@ class JanelaSecaoObliqua(QDialog):
         rolagem.setMinimumWidth(420)
         rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # 06/12/2026 (Eng. Rodrigo): abrir ou recolher uma seção não muda a largura dos quadros (a barra de rolagem
+        # que aparecia e sumia comia 10 px da coluna)
+        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
 
         self.direita = QWidget()
         self._caixa_direita = QVBoxLayout(self.direita)

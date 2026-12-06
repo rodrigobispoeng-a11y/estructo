@@ -9,6 +9,7 @@ import math
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QSizePolicy,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -416,6 +417,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
         self.pedido = QLabel("Selecionar")
         self.pedido.setObjectName("pedidoComando")
+        # 06/12/2026 (Eng. Rodrigo): o pedido longo de um comando não alarga a janela; o que não cabe sai cortado
+        self.pedido.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.pedido.setMinimumWidth(1)
         # pedido do comando à esquerda e as capturas do modelador à direita (Eng. Rodrigo, 23/11/2026)
         linha_pedido = QHBoxLayout()
         linha_pedido.addWidget(self.pedido, 1)

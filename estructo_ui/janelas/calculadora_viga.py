@@ -133,6 +133,9 @@ class JanelaCalculadoraViga(QDialog):
         rolagem.setWidget(form)
         rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # 06/12/2026 (Eng. Rodrigo): abrir ou recolher uma seção não muda a largura dos quadros (a barra de rolagem
+        # que aparecia e sumia comia 10 px da coluna)
+        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         rolagem.setMinimumWidth(400)
 
         self.saida = QTextBrowser()

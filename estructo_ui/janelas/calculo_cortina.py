@@ -63,21 +63,24 @@ def linhas_do_trecho(t: dc.TrechoDimensionado) -> list[tuple[str, str, str, str,
 
 
 SUGESTAO, FORA_DA_TABELA = "Sugestão", "Fora da tabela"
+CABECALHO_ESTRONCAS = ("Trecho", "Laje", "Profundidade", "Reação por metro", "Seção sugerida")
 
 
-def linhas_das_estroncas(sugestoes) -> list[tuple[str, str, str, str, str]]:
-    """FR.9a (França 9505, D-1244): uma linha por laje que trava o trecho, com a reação característica por metro (na
-    unidade da tela) e a seção sugerida pela tabela de pré-dimensionamento; fora da tabela em vermelho."""
+def linhas_das_estroncas(sugestoes) -> list[tuple[str, str, str, str, str, str, str]]:
+    """FR.9a (França 9505, D-1244): uma linha por laje que trava cada trecho: (trecho, laje, profundidade, reação
+    característica por metro na unidade da tela, seção sugerida, situação, dica); fora da tabela em vermelho."""
     from estructo.fundacoes.cortinas import estroncas as es
     saida = []
     for s in sugestoes:
         rk = un.formatar_grandeza(s.rk_m, "forca_por_comprimento", 2, com_unidade=True)
-        tracao = " (tração: a laje puxa a cortina)" if s.tracao else ""
-        saida.append((s.trecho, f"Estronca na laje {s.laje}", f"R = {rk}{tracao} → {s.texto}",
+        if s.tracao:
+            rk += " (tração)"
+        saida.append((s.trecho, s.laje, f"z = {_n(s.z)} m", rk, s.texto,
                       FORA_DA_TABELA if s.fora_da_tabela else SUGESTAO,
                       "Reação característica da laje por metro de cortina na fase final (empuxo em repouso), a mesma "
-                      f"que vai ao pórtico. Pré-dimensionamento pela tabela do {es.FONTE}; limites e seções nos "
-                      "critérios «Cortinas de estacas». Só sugestão: não muda o modelo nem a prancha."))
+                      "que vai ao pórtico" + ("; tração: a laje puxa a cortina" if s.tracao else "") +
+                      f". Pré-dimensionamento pela tabela do {es.FONTE}; limites e seções nos critérios «Cortinas de "
+                      "estacas». Só sugestão: não muda o modelo nem a prancha."))
     return saida
 
 
@@ -109,6 +112,19 @@ class JanelaCalculoCortina(QWidget):
         cab.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         cab.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         col.addWidget(self.tabela, 3)
+        self.titulo_estroncas = QLabel("Estroncas nas lajes que travam a cortina — sugestão de pré-dimensionamento "
+                                       "(França 9505)")
+        self.titulo_estroncas.setObjectName("tituloEstroncasCortina")
+        col.addWidget(self.titulo_estroncas)
+        self.tabela_estroncas = QTableWidget(0, len(CABECALHO_ESTRONCAS))      # FR.9a
+        self.tabela_estroncas.setObjectName("tabelaEstroncasCortina")
+        self.tabela_estroncas.setHorizontalHeaderLabels(CABECALHO_ESTRONCAS)
+        self.tabela_estroncas.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela_estroncas.verticalHeader().setVisible(False)
+        cab_e = self.tabela_estroncas.horizontalHeader()
+        cab_e.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        cab_e.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        col.addWidget(self.tabela_estroncas, 1)
         baixo = QHBoxLayout()
         esq, dir_ = QVBoxLayout(), QVBoxLayout()
         esq.addWidget(QLabel("Hipóteses"))
@@ -167,12 +183,7 @@ class JanelaCalculoCortina(QWidget):
             f"{c.nome}: {c.tipologia.lower()}, ø{_n(100 * c.diametro, 0)} cm c/ {_n(100 * c.espacamento, 1)} cm, "
             f"H = {_n(c.altura_escavacao)} m, estaca {c.tipo_estaca.lower()}. "
             f"Situação: {r.estado}" + (f" ({r.erro})" if r.erro else "") + ".")
-        from estructo.fundacoes.cortinas import estroncas as es
-        self.sugestoes_estroncas = es.sugestoes(self.edificio, c, r, self.projeto)      # FR.9a
-        por_trecho: dict[str, list] = {}
-        for x in linhas_das_estroncas(self.sugestoes_estroncas):
-            por_trecho.setdefault(x[0], []).append(x)
-        linhas = [x for t in r.trechos for x in (*linhas_do_trecho(t), *por_trecho.get(t.nome, ()))]
+        linhas = [x for t in r.trechos for x in linhas_do_trecho(t)]
         self.tabela.setRowCount(len(linhas))
         from estructo_ui import tema
         ruim = QColor(tema.tokens()["vermelho"])
@@ -180,9 +191,28 @@ class JanelaCalculoCortina(QWidget):
             for j, texto in enumerate((trecho, item, valor, situacao)):
                 cel = QTableWidgetItem(str(texto))
                 cel.setToolTip(dica)
-                if j == 3 and situacao in (dc.NAO_ATENDE, FORA_DA_TABELA):
+                if j == 3 and situacao == dc.NAO_ATENDE:
                     cel.setForeground(ruim)
                 self.tabela.setItem(i, j, cel)
+        from estructo.fundacoes.cortinas import estroncas as es
+        self.sugestoes_estroncas = es.sugestoes(self.edificio, c, r, self.projeto)      # FR.9a
+        linhas_e = linhas_das_estroncas(self.sugestoes_estroncas)
+        self.tabela_estroncas.setRowCount(len(linhas_e))
+        for i, (*textos, situacao, dica) in enumerate(linhas_e):
+            for j, texto in enumerate(textos):
+                cel = QTableWidgetItem(str(texto))
+                cel.setToolTip(dica)
+                if situacao == FORA_DA_TABELA and j == 4:
+                    cel.setForeground(ruim)
+                self.tabela_estroncas.setItem(i, j, cel)
+        self.tabela_estroncas.setVisible(bool(linhas_e))
+        if linhas_e:                                   # a altura das linhas, sem sobra embaixo (até 6 linhas)
+            t = self.tabela_estroncas
+            t.resizeRowsToContents()
+            alt = t.horizontalHeader().sizeHint().height() + 2 * t.frameWidth()
+            alt += sum(t.rowHeight(i) for i in range(min(t.rowCount(), 6)))
+            t.setFixedHeight(alt)
+        self.titulo_estroncas.setVisible(bool(linhas_e))
         self.hipoteses.clear()
         for h in r.hipoteses:
             self.hipoteses.addItem(h)

@@ -74,13 +74,21 @@ def test_reacao_de_tracao_marcada():
     assert s.tracao and not s.fora_da_tabela
     from estructo_ui.janelas.calculo_cortina import linhas_das_estroncas, SUGESTAO, FORA_DA_TABELA
     from estructo import unidades as un
-    un.definir_apresentacao({"forca_por_comprimento": "tf/m"})
-    try:
-        (linha,) = linhas_das_estroncas([s])
-        assert linha[:2] == ("T1", "Estronca na laje Térreo")
-        assert linha[2] == "R = -2,89 tf/m (tração: a laje puxa a cortina) → estronca 50×25 cm"   # 28,3/9,80665
-        assert linha[3] == SUGESTAO
-        (fora,) = linhas_das_estroncas([es.SugestaoEstronca("T1", "S1", 3.0, 400.0, es.ACIMA, "x")])
-        assert fora[3] == FORA_DA_TABELA and fora[2].startswith("R = 40,79 tf/m → ")           # 400/9,80665
-    finally:
-        un.definir_apresentacao(None)
+    un.definir_apresentacao()                                 # perfil TQS: tf na tela
+    (linha,) = linhas_das_estroncas([s])
+    assert linha[:5] == ("T1", "Térreo", "z = 0,00 m", "-2,89 tf/m (tração)", "estronca 50×25 cm")   # 28,3/9,80665
+    assert linha[5] == SUGESTAO and "a laje puxa a cortina" in linha[6]
+    (fora,) = linhas_das_estroncas([es.SugestaoEstronca("T1", "S1", 3.0, 400.0, es.ACIMA, "x")])
+    assert fora[5] == FORA_DA_TABELA and fora[3] == "40,79 tf/m"                                      # 400/9,80665
+
+
+def test_janela_mostra_a_tabela_so_com_lajes(qtbot):
+    from estructo_ui.janelas.calculo_cortina import JanelaCalculoCortina
+    proj, ed, c = _caso()
+    j = JanelaCalculoCortina(proj, ed, ed.pavimentos[3].id, c)
+    qtbot.addWidget(j)
+    assert j.tabela_estroncas.rowCount() == 2 and not j.tabela_estroncas.isHidden()
+    assert [j.tabela_estroncas.item(i, 1).text() for i in range(2)] == ["Térreo", "Subsolo 01"]
+    c.integrado = False
+    j.calcular()
+    assert j.tabela_estroncas.rowCount() == 0 and j.tabela_estroncas.isHidden()

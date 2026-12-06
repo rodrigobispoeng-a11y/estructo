@@ -311,6 +311,8 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append(("Resumo estrutural", endereco))
     elif partes[0] == "materiais":                     # R.6
         t.append(("Resumo de materiais", endereco))
+    elif partes[0] == "avaliacao":                     # FR.9b
+        t.append(("Avaliação prévia", endereco))
     elif partes[0] == "comparar":
         t.append(("Resumo estrutural", "resumo"))
         t.append(("Comparar edifícios", endereco))
@@ -335,10 +337,15 @@ def pagina(endereco: str, ctx: Contexto) -> str:
     if partes[0] == "materiais":                       # R.6 (o consumo não depende do processamento)
         from estructo.resumo_materiais import pagina_materiais
         return pagina_materiais(ctx)
+    if partes[0] == "avaliacao":                       # FR.9b (picos só com processamento; taxa e semelhança sem)
+        from estructo.avaliacao_previa import pagina_avaliacao
+        return pagina_avaliacao(ctx)
     if ctx.resultado is None:
         materiais = ("<p><a href='estructo:materiais'>Resumo de materiais</a> (concreto, fôrmas, aço, cordoalhas e "
-                     "custo estimado; não depende do processamento)</p>" if getattr(ctx, "edificio", None) is not None
-                     else "")
+                     "custo estimado; não depende do processamento)</p>"
+                     "<p><a href='estructo:avaliacao'>Avaliação prévia</a> (taxa de aço × quantitativo preliminar e "
+                     "pavimentos semelhantes; os picos pedem o processamento)</p>"
+                     if getattr(ctx, "edificio", None) is not None else "")
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>" + materiais)
     if partes[0] == "grupo" and len(partes) > 1:
@@ -409,6 +416,9 @@ def pagina_inicio(ctx: Contexto) -> str:
         ['<a href="estructo:materiais">Resumo de materiais</a>',
          'Concreto por classe, fôrmas, aço por bitola e cordoalhas de protensão por pavimento, com o custo '
          'estimado'],
+        ['<a href="estructo:avaliacao">Avaliação prévia</a>',                                 # FR.9b
+         'Picos de esforço por pavimento, taxa de aço × quantitativo preliminar e pavimentos semelhantes para '
+         'reaproveitar a armação'],
         ['<a href="acao:pdf_completo/">Relatório completo em PDF</a>',                        # R.7
          'Capa, sumário, os grupos com a página de cada elemento, os resumos e as ocorrências num PDF A4']],
         ["left", "left"]))

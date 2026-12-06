@@ -169,6 +169,17 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("simula_cortina", "Simula cortina", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
     Propriedade("adaptacao_plastica", "Adaptação plástica (torção de compatibilidade)", "Detalhamento", ESCOLHA,
                 opcoes=SIM_NAO),
+    # FR.3 (procedimento França 9074, D-1163): balancim, gancho de fachada ou impacto de veículo na borda da viga;
+    # verificação local, a armadura soma-se a um ramo do estribo (fechado)
+    Propriedade("acao_local", "Ação local na borda", "Ações na borda", ESCOLHA, opcoes=_opcoes(el.ACOES_LOCAIS_VIGA),
+                ajuda="Balancim, gancho de manutenção de fachada ou impacto de veículo apoiado na borda da viga. O "
+                "momento por metro dobra a alma no sentido da largura; a armadura dele soma-se a um ramo do estribo, "
+                "que fica fechado. Verificação local, fora das combinações (NBR 8681, ação excepcional). Viga "
+                "invertida em área de circulação de veículos: marcar impacto mesmo sem indicação."),
+    Propriedade("acao_local_inversao", "Inversão da viga (gancho)", "Ações na borda", NUMERO,
+                grandeza="dimensao_secao", minimo=0.0, maximo=5.0, casas=1,
+                ajuda="Altura da viga acima da laje, onde o gancho é preso. Até 30 cm, a viga com gancho fica só com "
+                "a armadura mínima; acima de 75 cm, fora do campo do procedimento (aviso)."),
 ))
 
 

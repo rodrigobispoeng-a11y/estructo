@@ -3079,8 +3079,9 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
 - [ ] FR.3 Balancim, gancho de fachada e impacto em viga e laje (9074, D-1064)
   - [x] FR.3a cálculo: m_d e As por metro de borda (`vigas.acao_local`), soma a um ramo do estribo sem a mínima de
     cortante, bitola sobe com s < 10 cm, estribo fechado, memorial e 14 critérios `vigas_acao_local_*` (D-1163)
-  - [ ] FR.3b tela: ação local no inspector da viga e na borda da laje; negativo de borda da laje (reto ≥ 140 cm ou
-    ℓx/4, gaiolas) na prancha
+  - [x] FR.3b1 tela da viga: grupo «Ações na borda» no painel Propriedades (ação e inversão); rótulo que quebra com
+    largura mínima no inspector (sumia ao lado de campo largo)
+  - [ ] FR.3b2 laje: ação na borda da laje e negativo de borda (reto ≥ 140 cm ou ℓx/4, gaiolas) na prancha
 - [ ] FR.4 Desníveis de laje (9504, D-1065)
 - [ ] FR.5 Regras de detalhamento de lajes (9503, D-1062)
 - [ ] FR.6 Furos em vigas: regras de detalhamento do 9452 sobre os dois banzos (D-1067)

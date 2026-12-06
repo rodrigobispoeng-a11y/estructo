@@ -113,6 +113,38 @@ def cotas_do_perfil(cabos: Sequence, passo: float = PASSO_COTAS, ponta: float = 
     return saida
 
 
+def reta_da_cota(cota: CotaAltura, cabos: Sequence, margem: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """A reta perpendicular ao cabo no ponto da elevação (pedido do Eng. Rodrigo, 06/12/2026: «retas pontilhadas
+    perpendiculares aos cabos, nos pontos de cotagem»): atravessa o feixe todo da RPU do cabo (a elevação vale para os
+    cabos do feixe) e passa `margem` (m) do cabo de cada borda."""
+    a = math.radians(cota.angulo)
+    nx, ny = -math.sin(a), math.cos(a)
+    cabo = next((c for c in cabos if c.id == cota.cabo_id), None)
+    feixe = [c for c in cabos if cabo is not None and c.rpu_id and c.rpu_id == cabo.rpu_id and len(c.pontos) >= 2]
+    ts = [0.0]
+    for c in feixe:
+        s_ = ec.abscissa(c.pontos, cota.ponto)[0]
+        q = ec.ponto_em(c.pontos, s_)
+        ts.append((q[0] - cota.ponto[0]) * nx + (q[1] - cota.ponto[1]) * ny)
+    t0, t1 = min(ts) - margem, max(ts) + margem
+    x, y = cota.ponto
+    return (x + nx * t0, y + ny * t0), (x + nx * t1, y + ny * t1)
+
+
+def pontilhado(a, b, traco: float, vazio: float) -> list:
+    """A reta a–b em traços curtos (`traco`) separados por `vazio`, nas unidades do desenho."""
+    L = math.dist(a, b)
+    if L <= 0:
+        return []
+    ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    saida, s_ = [], 0.0
+    while s_ < L - 1e-12:
+        e = min(s_ + traco, L)
+        saida.append(((a[0] + ux * s_, a[1] + uy * s_), (a[0] + ux * e, a[1] + uy * e)))
+        s_ += traco + vazio
+    return saida
+
+
 @dataclass(frozen=True)
 class CotaDistancia:
     """Cota da distância ao longo do cabo entre dois pontos vizinhos da elevação (ou a ponta), em cm."""

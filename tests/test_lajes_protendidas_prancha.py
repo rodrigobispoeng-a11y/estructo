@@ -192,7 +192,7 @@ def test_planta_de_cabos_do_pavimento():
     textos_cota = [t for t in textos if any(o.anotacao is t and o.nivel == cld.N_COTAS for o in doc.objetos)]
     eixo = next(c for c in pav.cabos_laje if c.cotar_elevacao)
     t16 = next(t for t in textos_cota if t.texto == "16")
-    assert abs(math.sin(math.radians(t16.angulo))) == pytest.approx(1.0)   # perpendicular ao cabo (horizontal)
+    assert abs(math.sin(t16.angulo)) == pytest.approx(1.0)        # perpendicular ao cabo (horizontal); rad
     assert eixo.indice in (2, 3)
     assert "6C" in {t.texto for t in textos}                               # 6 cordoalhas: uma flecha com «6C»
     assert cld.colisoes(doc) == []                                         # textos fora das linhas e de outros textos
@@ -260,3 +260,48 @@ def test_editor_adicionar_elevacao_e_cotas_marca_o_cabo_do_meio(qtbot):
     j.adicionar_elevacao_e_cotas()
     j.adicionar_elevacao_e_cotas()
     assert not any(c.cotar_elevacao for c in pav.cabos_laje)
+
+
+def test_editor_ver_cabos_por_direcao(qtbot):
+    """Controle de visualização da aba Cabos: só a principal (4 cabos da RPU 5), só a secundária (o cabo 9) ou as
+    duas (5), sem mexer no modelo."""
+    from estructo_ui.janelas.lajes_protendidas import JanelaLajesProtendidas
+    proj, ed, pav, _r = _pavimento_com_cabos()
+    pav.protendido = True
+    j = JanelaLajesProtendidas(proj, ed, pav.id)
+    qtbot.addWidget(j)
+    j.ver_cabos(pl.DIRECOES[0])
+    assert {c.direcao for c in j.area.cabos_visiveis()} == {pl.DIRECOES[0]} and len(j.area.cabos_visiveis()) == 4
+    j.ver_cabos(pl.DIRECOES[1])
+    assert [c.nome for c in j.area.cabos_visiveis()] == ["Cabo 9"] and j.botoes["ver_cabos_secundaria"].isChecked()
+    j.ver_cabos(None)
+    assert len(j.area.cabos_visiveis()) == 5 and not j.botoes["ver_cabos_principal"].isChecked()
+
+
+def test_editor_camadas_mostrar_ou_ocultar(qtbot):
+    """Botão «Camadas»: cada coisa da planta se mostra ou oculta (RPU, RTE, cabos, números, elevações, cotas,
+    cruzamentos, linhas adicionais, diagramas), só na tela."""
+    from estructo_ui.janelas import lajes_protendidas as lpj
+    proj, ed, pav, _r = _pavimento_com_cabos()
+    pav.protendido = True
+    j = lpj.JanelaLajesProtendidas(proj, ed, pav.id)
+    qtbot.addWidget(j)
+    j.ver_cabos(None)
+
+    def textos():
+        sob = j.area.__dict__.get("_sobreposicoes", {}).get("cabos") or []
+        return [i.text() for i in sob if hasattr(i, "text")]
+    assert "9.1" in textos() and "100" in textos()
+    j.alternar_camada("elevacoes", False)
+    assert "9.1" not in textos() and "100" in textos()
+    j.alternar_camada("cotas", False)
+    assert "100" not in textos()
+    j.alternar_camada("cabos", False)
+    assert j.area.cabos_visiveis() == []
+    j.alternar_rpus()
+    assert not j.area.camadas["rpu"] and not j.area.camadas["rte"]
+    j.menu_camadas()
+    rotulos = [a.text() for a in j._menu_camadas.actions()]
+    assert rotulos == [r for _n, r in lpj.ROTULOS_CAMADAS]
+    assert not next(a for a in j._menu_camadas.actions() if a.text() == "RPU").isChecked()
+    j._menu_camadas.close()

@@ -25,6 +25,11 @@ Ajustes pedidos pelo Eng. Rodrigo ao ver a 1ª versão (06/12/2026):
   pontos no cabo escolhido ou no do meio de cada RPU (`CaboLaje.cotar_elevacao`, com desfazer);
 - grip do cabo em planta preso a 1/12 (`lajes_prot_inclinacao_grip`); «Gerar todos» sem desvio automático
   (`lajes_prot_desviar_ao_gerar` padrão «Não»).
+- retas pontilhadas perpendiculares ao feixe em cada ponto de elevação, o texto ao lado delas; correção: os textos
+  girados da planta de cabos iam em graus num campo em radianos (`DesenhoPlanta.angulo`);
+- editor: «Cabos principal / secundária / 2 direções» (aba Cabos › Visualizar) e botão «Camadas» (RPU, RTE, cabos,
+  número, elevações, cotas, cruzamentos, linhas adicionais, diagramas); botão «Desviar em furos e pilares» retirado
+  (cartão do Eng. Rodrigo).
 
 Pendências: comparar lado a lado com a planta e a tabela de aço protendido do TQS; LP.6b (elevações das RPUs na
 prancha, corte das ancoragens).

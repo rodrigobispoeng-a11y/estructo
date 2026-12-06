@@ -46,6 +46,8 @@ COTA_MM = 2.0                  # altura dos textos das cotas de altura (como DIM
 NUMERO_MM = 2.0                # número do feixe
 AFASTA_MM = 1.5                # texto à linha (AFASTAMENTO_TEXTO_LAJE_MM, regra de 22/11/2026)
 RAIO_PONTO_MM = 0.4            # ponto da cota sobre o cabo (o DOT2 do TQS)
+MARGEM_RETA_MM = 3.0           # a reta pontilhada passa isto dos cabos da borda do feixe
+TRACO_PONTILHADO_MM, VAZIO_PONTILHADO_MM = 0.5, 1.0
 TITULO = "Cabos de protensão"
 
 
@@ -61,7 +63,8 @@ def _legivel(angulo: float) -> float:
 
 
 def _retangulo(base, largura, altura, angulo):
-    """Os 4 cantos (m) do texto inserido pelo canto de baixo à esquerda `base`."""
+    """Os 4 cantos (m) do texto inserido pelo canto de baixo à esquerda `base`; `angulo` em GRAUS (o `angulo` do
+    texto no documento, `DesenhoPlanta.angulo`, é em radianos: converter na entrada e na saída)."""
     c, s = math.cos(math.radians(angulo)), math.sin(math.radians(angulo))
     return [(base[0] + u * c - v * s, base[1] + u * s + v * c)
             for u, v in ((0.0, 0.0), (largura, 0.0), (largura, altura), (0.0, altura))]
@@ -182,9 +185,12 @@ def _candidatos_perpendiculares(ponto, angulo, texto, altura_mm, mm,
     g = AFASTA_MM * mm
     saida = []
     for k in passos:
-        v = -h / 2.0 + k * (h + g)
-        for u in (g, -g - w):
-            saida.append(((ponto[0] + u * c - v * s, ponto[1] + u * s + v * c), w, h, a))
+        # ao lado da reta pontilhada que passa no ponto (06/12/2026): de um lado (v ≥ g) ou do outro
+        for v in ((g + abs(k) * (h + g)) if k >= 0 else None, (-g - h - abs(k) * (h + g)) if k <= 0 else None):
+            if v is None:
+                continue
+            for u in (g, -g - w):
+                saida.append(((ponto[0] + u * c - v * s, ponto[1] + u * s + v * c), w, h, a))
     return saida
 
 
@@ -233,7 +239,7 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
         elif o.anotacao is not None and o.anotacao.texto:
             t = o.anotacao
             col.fundo_textos.append(_retangulo(t.pontos[0], largura_do_texto_mm(t.texto, t.altura_texto, romans=True) * mm,
-                                         t.altura_texto * mm, t.angulo))
+                                         t.altura_texto * mm, math.degrees(t.angulo)))
 
     # «nC» das pontas ativas acima de 4 cordoalhas, junto da cunha
     for c in cabos:
@@ -259,7 +265,7 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
                 cands += _candidatos_ao_longo(ec.ponto_em(c.pontos, f * L), cc.angulo_em(c.pontos, f * L),
                                               str(c.numero), NUMERO_MM, mm, deslocamentos=(0.0,))
             base, _w, _h, a = col.colocar(cands)
-            objetos.append(ld._texto(N_NUMEROS, str(c.numero), base, NUMERO_MM, a))
+            objetos.append(ld._texto(N_NUMEROS, str(c.numero), base, NUMERO_MM, math.radians(a)))
 
     # cotas de altura: ponto no cabo e o texto paralelo a ele
     # cotas em cadeia da distância entre os pontos da elevação, sobre o próprio cabo (tiques nos pontos, sem chamadas:
@@ -281,12 +287,17 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
                 m_ = (meio[0] + sinal * k * mm * nx_, meio[1] + sinal * k * mm * ny_)
                 cands += _candidatos_ao_longo(m_, ang, d.texto, COTA_MM, mm, deslocamentos=desl)
         base, _w, _h, a = col.colocar(cands)
-        objetos.append(ld._texto(N_COTAS, d.texto, base, COTA_MM, a))
+        objetos.append(ld._texto(N_COTAS, d.texto, base, COTA_MM, math.radians(a)))
     for cota in cc.todas(cabos, linhas_cot, cruzamentos=cruzamentos, passo=passo_cotas, ponta=ponta_cotas):
         objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Círculo", [tuple(cota.ponto)],
                                                                             raio=RAIO_PONTO_MM * mm)))
+        if cota.tipo == cc.PERFIL:                   # reta pontilhada perpendicular ao feixe no ponto da elevação
+            ra, rb = cc.reta_da_cota(cota, cabos, MARGEM_RETA_MM * mm)
+            for t1, t2 in cc.pontilhado(ra, rb, TRACO_PONTILHADO_MM * mm, VAZIO_PONTILHADO_MM * mm):
+                objetos.append(dd.ObjetoDesenho(nivel=N_COTAS, primitiva=Primitiva("Polilinha", [t1, t2])))
+            col.segmentos.append((ra, rb))
         base, _w, _h, a = col.colocar(_candidatos_perpendiculares(cota.ponto, cota.angulo, cota.texto, COTA_MM, mm))
-        objetos.append(ld._texto(N_COTAS, cota.texto, base, COTA_MM, a))
+        objetos.append(ld._texto(N_COTAS, cota.texto, base, COTA_MM, math.radians(a)))
 
     # título e escala acima de tudo
     nome = f"{pavimento.nome} - {TITULO}"
@@ -317,7 +328,7 @@ def colisoes(doc, folga_mm: float = 0.3, folga_textos_mm: float = 1.0) -> list[t
     mm = doc.escala / 1000.0
     textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel in (N_COTAS, N_NUMEROS)]
     rets = [(t.texto, _retangulo(t.pontos[0], largura_do_texto_mm(t.texto, t.altura_texto, romans=True) * mm,
-                                 t.altura_texto * mm, t.angulo)) for t in textos]
+                                 t.altura_texto * mm, math.degrees(t.angulo))) for t in textos]
     eixos = []
     for o in doc.objetos:
         if o.nivel == N_CABOS and o.primitiva is not None and len(o.primitiva.pontos) >= 2:

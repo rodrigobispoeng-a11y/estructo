@@ -332,7 +332,8 @@ _FRONTAL: list = []
 
 def titulo_da_frontal(an: el.AncoragemNoCorte) -> str:
     n = int(an.cordoalhas)
-    return f"Vista frontal - {n} cordoalha" + ("s" if n > 1 else "")
+    # em duas linhas, como o «Det. Fretagem» (Eng. Rodrigo, 06/12/2026: «Vista frontal / 1 cordoalha»)
+    return f"Vista frontal\n{n} cordoalha" + ("s" if n > 1 else "")
 
 
 def vista_frontal(doc, an: el.AncoragemNoCorte, tipos: list[str], canto: tuple, subtitulo: str) -> tuple:
@@ -355,8 +356,11 @@ def vista_frontal(doc, an: el.AncoragemNoCorte, tipos: list[str], canto: tuple, 
     h, a = an.espessura, an.altura
     x0 = canto[0] * 100.0 / E
     y_tit = canto[1] * 100.0 / E
-    d.texto(vd.N_TEXTOS, titulo_da_frontal(an), (x0, y_tit), TITULO_DETALHE_MM / 10.0)
-    y_sub = y_tit - 0.25 - pdl.T
+    alt = TITULO_DETALHE_MM / 10.0
+    linhas = titulo_da_frontal(an).split("\n")
+    for i, linha in enumerate(linhas):
+        d.texto(vd.N_TEXTOS, linha, (x0, y_tit - i * 1.5 * alt), alt)
+    y_sub = y_tit - (len(linhas) - 1) * 1.5 * alt - 0.25 - pdl.T
     d.texto(vd.N_TEXTOS_ARMACAO, subtitulo, (x0, y_sub), pdl.T)
     y0 = y_sub - 0.6 - h * k
 

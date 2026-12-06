@@ -88,8 +88,8 @@ def test_documento_da_elevacao_e_dos_cortes():
     titulos = [t for t in textos if t.altura_texto == 4.0]
     assert titulos[0].texto.endswith("Elevação dos cabos (cm)")               # títulos com 4 mm (27/11)
     # um feixe de 2 e um de 6: a vista frontal de cada um e, ao lado, o «Det. Fretagem» da ativa e da passiva
-    assert [t.texto for t in titulos[1:]] == ["Vista frontal - 2 cordoalhas", "Det. Fretagem", "ativa",
-                                              "Det. Fretagem", "passiva", "Vista frontal - 6 cordoalhas",
+    assert [t.texto for t in titulos[1:]] == ["Vista frontal", "2 cordoalhas", "Det. Fretagem", "ativa",
+                                              "Det. Fretagem", "passiva", "Vista frontal", "6 cordoalhas",
                                               "Det. Fretagem", "ativa", "Det. Fretagem", "passiva"]
     assert "(ancoragem ativa e passiva)" in {t.texto for t in textos}
     assert "(ESCALA H 1:50, V 1:20)" in {t.texto for t in textos}

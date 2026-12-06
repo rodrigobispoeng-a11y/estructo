@@ -1793,7 +1793,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             n = len(self.area.rpus_visiveis())
             self.rodape.setText(
                 f"Direção {self.area.direcao}: {n} RPU(s); {len(self.pavimento.rtes)} RTE(s). Clique escolhe; "
-                "grips mudam comprimento, desvios e largura; duplo clique abre a elevação; botão direito abre o menu; Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
+                "grips mudam comprimento, desvios e largura; duplo clique abre a elevação; botão direito abre o "
+                "menu; Delete apaga; Ctrl+Z desfaz." + ("" if self.pavimento.protendido else
                                                           "  Pavimento sem a marca de protendido."))
 
     def _executar_dif(self, dif) -> bool:

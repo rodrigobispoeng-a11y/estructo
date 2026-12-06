@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo_ui import expandir_ao_passar
-from estructo_ui.tema import CORES, TIPOGRAFIA
+from estructo_ui.tema import CORES, ESPACOS, TIPOGRAFIA
 from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
@@ -849,6 +849,31 @@ def quebrar_rotulo(rotulo: str, limite: int = 10) -> str:
     return rotulo[:i] + "\n" + rotulo[i + 1:]
 
 
+def _capacidades_pequenos(tamanhos: list[str]) -> list[int]:
+    """AB.1 (06/12/2026): quantos botões pequenos cabem na coluna de cada botão. Uma sequência de n pequenos ocupa
+    ceil(n/3) colunas com as alturas repartidas por igual (4 → 2 + 2, 5 → 3 + 2, 7 → 3 + 2 + 2), em vez de 3 + 1,
+    que deixava um botão sozinho no alto da última coluna."""
+    capacidade = [0] * len(tamanhos)
+    i = 0
+    while i < len(tamanhos):
+        if tamanhos[i] == GRANDE:
+            i += 1
+            continue
+        j = i
+        while j < len(tamanhos) and tamanhos[j] != GRANDE:
+            j += 1
+        n = j - i
+        colunas = -(-n // 3)
+        alturas = [n // colunas + (1 if c < n % colunas else 0) for c in range(colunas)]
+        k = i
+        for altura in alturas:
+            for _ in range(altura):
+                capacidade[k] = altura
+                k += 1
+        i = j
+    return capacidade
+
+
 class _Grupo(QWidget):
     def __init__(self, grupo: GrupoRibbon, ao_acionar, ao_pedir_criterios=None, tamanhos=None) -> None:
         super().__init__()
@@ -865,7 +890,8 @@ class _Grupo(QWidget):
         self.recolhido_botao.setObjectName(f"grupoRecolhido_{grupo.nome}")
         self.recolhido_botao.setText(quebrar_rotulo(grupo.nome))
         self.recolhido_botao.setIcon(icone(grupo.itens[0].icone))
-        self.recolhido_botao.setIconSize(QSize(28, 28))
+        self.recolhido_botao.setIconSize(QSize(ESPACOS.icone_grande_px, ESPACOS.icone_grande_px))
+        self.recolhido_botao.setProperty("grande", True)
         self.recolhido_botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         self.recolhido_botao.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.recolhido_botao.setAutoRaise(True)
@@ -892,9 +918,13 @@ class _Grupo(QWidget):
         self.dica_original: dict[str, str] = {}
         self.ocultos: set[str] = set()       # cópias escondidas das opções de lista (só para busca e atalhos)
         self.separador: QFrame | None = None  # linha à esquerda do grupo na página (some com o grupo)
+        capacidade = _capacidades_pequenos([t for i, t in zip(grupo.itens, tamanhos) if not i.lista_de])
+        k_item = -1
+        cap_coluna = 3
         for item, tamanho in zip(grupo.itens, tamanhos):
             if item.lista_de:                  # entra no menu do botão dono (montado abaixo)
                 continue
+            k_item += 1
             botao = QToolButton()
             botao.setObjectName(item.id)
             botao.setText(item.rotulo)
@@ -905,15 +935,17 @@ class _Grupo(QWidget):
             botao.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)   # nunca encolhe nem corta o rótulo
             if tamanho == GRANDE:
                 botao.setText(quebrar_rotulo(item.rotulo))   # D.2R: duas linhas, como no Revit
-                botao.setIconSize(QSize(28, 28))
+                botao.setIconSize(QSize(ESPACOS.icone_grande_px, ESPACOS.icone_grande_px))
                 botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-                botao.setMinimumWidth(56)
+                botao.setProperty("grande", True)     # AB.1: a seta da lista fica embaixo, centrada (QSS)
+                botao.setMinimumWidth(60)
                 linha.addWidget(botao, 0, Qt.AlignmentFlag.AlignTop)
                 pequenos = None
             else:
-                botao.setIconSize(QSize(16, 16))
+                botao.setIconSize(QSize(ESPACOS.icone_pequeno_px, ESPACOS.icone_pequeno_px))
                 botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-                if pequenos is None or n_pequenos == 3:
+                if pequenos is None or n_pequenos == cap_coluna:
+                    cap_coluna = capacidade[k_item]
                     container = QWidget()
                     pequenos = QGridLayout(container)
                     pequenos.setContentsMargins(0, 0, 0, 0)
@@ -1030,7 +1062,7 @@ class _LinhaSemAperto(QHBoxLayout):
         super().setGeometry(retangulo)
 
 
-ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas (texto de 9 pt)
+ALTURA_RIBBON = 140   # D.2R: rótulos grandes em duas linhas (texto de 9 pt); AB.1: 130 → 140 com ícones de 32 px
 
 
 def altura_ribbon() -> int:

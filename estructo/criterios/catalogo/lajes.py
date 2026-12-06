@@ -210,6 +210,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-1032 (29/11/2026, comparação com o TQS, D-1030): o TQS soma à ponta do negativo um comprimento de ancoragem
     # além do ¼ do vão (docs.tqs.com.br id 3769, critério KL3); NBR 6118:2023 19.3.3.3 remete ao diagrama, que pede
     # a barra além do ponto de momento nulo (al + ℓb, 18.3.2.3.1 e 9.4.2.5)
+    # FR.4c (procedimento França 9504, D-1166): sobre a viga de desnível o negativo de continuidade vira duas barras,
+    # uma de cada laje, com ≥ ℓx/4 para dentro dela e ancorada na viga (dobra para baixo dentro da viga)
+    DefinicaoCriterio("lajes_desnivel_negativo_separado",
+                      "Lajes: sobre a viga de desnível, negativo em duas barras ancoradas na viga (procedimento França)",
+                      "Lajes: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "procedimento França 9504 (D-1166)", _TODOS, ("detalhamento de armaduras",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_desnivel_negativo_minimo",
+                      "Lajes: desnível entre as lajes a partir do qual o negativo se separa",
+                      "Lajes: detalhamento", 0.01, 0.0, 1.0, "comprimento",
+                      "D-1166 (1 cm: a barra reta não fica no cobrimento das duas lajes)", _TODOS,
+                      ("detalhamento de armaduras",)),
     DefinicaoCriterio("lajes_negativo_continuidade_ancoragem",
                       "Lajes: somar ℓb,nec a cada ponta do negativo de continuidade, além da fração do vão (TQS)",
                       "Lajes: detalhamento", True, 0.0, 0.0, "adimensional",
@@ -535,6 +546,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_negativo_borda_fracao", "lajes_negativo_pilar_largura_minima",
                                "lajes_negativo_borda_minima", "lajes_canto_armadura", "lajes_canto_fracao_as",
                                "lajes_canto_extensao",
+                               "lajes_desnivel_negativo_separado", "lajes_desnivel_negativo_minimo",
                                "lajes_espacamentos", "lajes_negativo_bitola_minima", "lajes_phi5_espacamento_minimo",
                                "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",

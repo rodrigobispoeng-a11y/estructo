@@ -20,7 +20,8 @@ from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
-    campo_numero, secao_formulario)
+    campo_numero, cartao, secao_formulario)
+from estructo_ui.janelas.croqui_calculadora import CroquiEstaca
 
 _numero = campo_numero
 
@@ -105,6 +106,9 @@ class CalculadoraEstaca(QWidget):
         col = QVBoxLayout(entrada)
         col.setContentsMargins(0, 0, 6, 0)
         col.setSpacing(10)
+        # AB.3 (06/12/2026): perfil da sondagem com a estaca no alto, vivo com os campos e as tabelas
+        self.croqui = CroquiEstaca()
+        col.addWidget(cartao(self.croqui, "Esquema"))
         for sec in self.secoes.values():
             col.addWidget(sec)
         col.addWidget(self.erro)
@@ -192,6 +196,7 @@ class CalculadoraEstaca(QWidget):
         self.tipo.currentIndexChanged.connect(self._entrada_mudou)
         for t in (self.camadas, self.spt):
             t.itemChanged.connect(self._entrada_mudou)
+        self._atualizar_croqui()
         self.calcular()
         aplicar_estilo(self)
 
@@ -231,7 +236,15 @@ class CalculadoraEstaca(QWidget):
         except ValueError as erro:
             raise ValueError(f"linha {i + 1}, coluna «{tabela.horizontalHeaderItem(j).text()}»: {erro}") from erro
 
+    def _atualizar_croqui(self) -> None:
+        try:
+            self.croqui.definir(self.dados())
+        except (ValueError, TypeError, AttributeError):      # célula em edição ou vazia: mantém a figura anterior
+            pass
+
     def _entrada_mudou(self, *_args) -> None:
+        if hasattr(self, "croqui"):
+            self._atualizar_croqui()
         if self.estado.estado == ATUALIZADO:
             self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
 

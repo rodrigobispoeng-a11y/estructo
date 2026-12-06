@@ -36,7 +36,7 @@ from estructo.modelo.muros import construir_muro
 from estructo.modelo.cortinas import construir_cortina
 from estructo.modelo.piscinas import construir_parede, construir_piscina
 from estructo.modelo.sondagens import construir_sondagem
-from estructo.modelo.protensao_lajes import construir_rpu, construir_rte
+from estructo.modelo.protensao_lajes import construir_perfil, construir_rpu, construir_rte
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
@@ -248,6 +248,10 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 # G.17c: arquivo anterior sem o campo abre sem registro de cotagem
                 "cotagens": [_construir(CotagemPlanta, x, f"edificios[{i}].cotagens[{k}]")
                              for k, x in enumerate(e.get("cotagens", []))],
+                # LP.3c2: catálogo de perfis de cabo (arquivo anterior sem o campo abre com o catálogo vazio)
+                "perfis_cabos": [construir_perfil(x, lambda c, d, cam, i=i, k=k: _construir(
+                                     c, d, f"edificios[{i}].perfis_cabos[{k}]"))
+                                 for k, x in enumerate(e.get("perfis_cabos", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),

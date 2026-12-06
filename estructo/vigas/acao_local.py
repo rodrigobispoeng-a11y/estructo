@@ -68,6 +68,9 @@ class ResultadoAcaoLocal:
     as_min: float             # cm²/m
     so_minima: bool           # viga com gancho e inversão pequena
     avisos: tuple[str, ...] = ()
+    # FR.4c2 (D-1167): com o critério `vigas_desnivel_laje_minima` desligado, o negativo da laje na viga de desnível
+    # entra só com a área calculada (o padrão é com a mínima, como a ação local)
+    sem_minima: bool = False
 
     @property
     def mk(self) -> float:
@@ -77,6 +80,8 @@ class ResultadoAcaoLocal:
     @property
     def area(self) -> float:
         """cm²/m a dispor: a calculada, respeitada a mínima (ou só a mínima)."""
+        if self.sem_minima:
+            return self.as_calc
         return self.as_min if self.so_minima else max(self.as_calc, self.as_min)
 
     @property
@@ -130,8 +135,34 @@ def calcular(tipo: str, espessura: float, cobrimento: float, phi: float, fck: fl
     return ResultadoAcaoLocal(tipo, md, espessura, r.d / 100.0, r.as_calc, r.as_min, so_minima, tuple(avisos))
 
 
+DESNIVEL = "Desnível de laje"        # FR.4c2: não é ação da viga (a lista do modelo é `ACOES_LOCAIS`)
+
+
+def calcular_desnivel(md: float, bw: float, cobrimento: float, phi: float, fck: float, fyk: float = 500.0,
+                      crit: pm.Criterios = pm.PADRAO, com_minima: bool = True) -> ResultadoAcaoLocal:
+    """FR.4c2 (procedimento França 9504, D-1167): na viga de desnível entre duas lajes, o negativo da laje (m_d por
+    metro, de cálculo, kN·m/m) passa de um topo ao outro pela alma, que trabalha como uma laje de espessura bw num
+    plano vertical: flexão simples de uma faixa de 100 cm × bw (17.2.2), d = bw − c − φt/2. A área sai num ramo do
+    estribo («As(bw)» do procedimento), somada à da cortante sem a mínima e à da torção, como a ação local (FR.3a).
+    Com a mínima da 17.3.5.2.1 por padrão (HIPÓTESE CONSERVADORA, como a ação local); `com_minima=False` deixa só a
+    calculada (critério `vigas_desnivel_laje_minima`, D-1167). bw, cobrimento em m; φ do estribo em mm."""
+    d_linha = cobrimento + phi / 2000.0
+    r = fx.dimensionar_md(FAIXA, bw, d_linha, fck, md, fyk, crit=crit)
+    avisos = []
+    if not r.ok or r.armadura_dupla:
+        avisos.append(f"{DESNIVEL}: a alma de {fx._n(bw * 100, 0)} cm não resiste a m_d = {fx._n(md)} kN·m/m do "
+                      "negativo da laje em armadura simples; aumentar bw (D-1167).")
+    return ResultadoAcaoLocal(DESNIVEL, md, bw, r.d / 100.0, r.as_calc, r.as_min, False, tuple(avisos),
+                              sem_minima=not com_minima)
+
+
 def texto(r: ResultadoAcaoLocal) -> str:
     """Linha do memorial e da Central."""
+    if r.tipo == DESNIVEL:
+        regra = "só a calculada" if r.sem_minima else "com a mínima da 17.3.5.2.1"
+        return (f"{r.tipo}: m_d = {fx._n(r.md)} kN·m/m do negativo da laje, d = {fx._n(r.d * 100, 1)} cm, "
+                f"As = {fx._n(r.area)} cm²/m por ramo (flexão da alma por metro, {regra}; procedimento França 9504, "
+                "D-1167)")
     regra = "só a mínima (gancho com inversão pequena)" if r.so_minima else "flexão simples por metro"
     return (f"{r.tipo}: m_d = {fx._n(r.md)} kN·m/m (m_k = {fx._n(r.mk)}), d = {fx._n(r.d * 100, 1)} cm, "
             f"As = {fx._n(r.area)} cm²/m por ramo ({regra}; D-1163)")

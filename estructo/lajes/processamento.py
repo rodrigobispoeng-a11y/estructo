@@ -220,9 +220,15 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.erro = str(erro)
             continue
         lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
+    from estructo.modelo import desnivel_do_nivel
+    separa = bool(_crit(projeto, edificio, "lajes_desnivel_negativo_separado", pav.id))
     _continuidades(res, par, submultiplo, minimo,
                    float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao,
-                   bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
+                   bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)),
+                   {la.id: desnivel_do_nivel(pav, getattr(la, "nivel_auxiliar", 0)) + float(la.rebaixo or 0.0)
+                    for la in pav.lajes},
+                   float(_crit(projeto, edificio, "lajes_desnivel_negativo_minimo", pav.id)) if separa else None,
+                   dobra_viga)
     _pelas_faixas(res, malha)
     _furos(res, par, float(_crit(projeto, edificio, "lajes_furo_reforco_alem_da_face", pav.id)), nervuradas[8],
            bool(_crit(projeto, edificio, "lajes_furo_faces_borda_livre", pav.id)))
@@ -456,7 +462,8 @@ def _no_painel(contorno, painel) -> bool:
 
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True,
-                   ancoragem: bool = False) -> None:
+                   ancoragem: bool = False, topos: dict | None = None, desnivel_minimo: float | None = None,
+                   dobra_viga: int = 15) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo)."""
     feitas = set()
@@ -505,11 +512,26 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
                 anc_m = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
                                    True) / 1000.0
-            pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao,
-                                        dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m)
-            pos.marca = len(lp.armacao.posicoes) + 1
-            lp.armacao.posicoes.append(pos)
-            novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])
+            topos = topos or {}
+            desnivel = abs(topos.get(lp.laje_id, 0.0) - topos.get(ap.vizinha_id, 0.0))
+            if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
+                # FR.4c (procedimento França 9504, D-1166): duas barras ancoradas na viga de desnível
+                from estructo.concreto import ancoragem as anc
+                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+                lb_viga = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
+                                     True) / 1000.0
+                novas = am.armar_continuidade_desnivel(lp.painel, lado, lb.painel, cam, par.cobrimento, lb_viga,
+                                                       dobra_viga, submultiplo, minimo, fracao,
+                                                       dobra_no_vao=dobra_vao, ancoragem=anc_m)
+                lp.avisos.append(f"{lado}: desnível de {desnivel * 100:g} cm com {ap.vizinha}; negativo em duas barras "
+                                 f"ancoradas na viga {ap.viga} (procedimento França 9504)")
+            else:
+                novas = [am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo,
+                                               fracao, dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m)]
+            for pos in novas:
+                pos.marca = len(lp.armacao.posicoes) + 1
+                lp.armacao.posicoes.append(pos)
+            novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra(novas)
             lp.avisos += novos
 
 

@@ -385,6 +385,11 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if nivel < 0:
             avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
+        if any(getattr(v, "engaste", False) for v in laje.vertices):
+            # T.10f (Yara, 03-ÁTICO): a borda engastada imposta no TQS («ENG» no vértice) não tem campo na laje do
+            # Estructo; a laje entra e a continuidade fica a da grelha do pavimento
+            avisos.append(f"{pt.nome} {laje.nome}: borda engastada do TQS (ENG) não importada; a continuidade é a da "
+                          "grelha do Estructo")
         trelicada = laje.nervura is not None and laje.nervura.trelicada is not None
         nova = Laje(laje.nome, tipo="Treliçada" if trelicada else ("Nervurada" if laje.nervura else "Maciça"),
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,

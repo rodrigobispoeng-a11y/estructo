@@ -203,3 +203,14 @@ def test_cabecalho_blocos_e_avisos(planta):
              "  PZ 1 CON\n  LZ AREA 1.0 1 2 3 ANG 0\nFIM\nCARGAS CASO 1\n  VQ DIS 1.0\n  LZ XYZ 1.0\n")
     p = ler_ldf(texto, FATOR)
     assert len(p.avisos) == 5     # carga em elemento inexistente, tipo não lido, sem FIM, pilar e laje sem dimensões
+
+
+def test_borda_engastada_eng_no_vertice():
+    """T.10f (Yara, 03-ÁTICO: «L201 GRE AREA … 8 ENG 17 ENG 2 1 ANG 0.000»): «ENG» depois do vértice é a borda
+    engastada imposta no TQS; a laje é lida (antes: «vértice ilegível 'ENG'» e a laje saía da importação)."""
+    texto = LDF.replace("  LB      GRE PATAMAR AREA 99.00     5 LIV    2     4     6 ANG 90.000",
+                        "  LB      GRE PATAMAR AREA 99.00     5 ENG    2 ENG     4     6 ANG 90.000")
+    planta = ler_ldf(texto, FATOR)
+    lb = next(x for x in planta.lajes if x.nome == "LB")
+    assert [v.engaste for v in lb.vertices] == [True, True, False, False]
+    assert not any("ENG" in a for a in planta.avisos)

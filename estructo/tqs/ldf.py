@@ -90,6 +90,8 @@ class VerticeLaje:
     pilar: str = ""
     livre: bool = False
     dfs: float | None = None
+    # T.10f (Yara, 03-ÁTICO: «8 ENG 17 ENG 2 1»): borda engastada imposta no TQS, no lado que começa no vértice
+    engaste: bool = False
 
 
 @dataclass(frozen=True)
@@ -403,6 +405,8 @@ class _Leitor:
                 raise ValueError(f"linha {n}: laje {nome}: {t!r} antes do primeiro vértice")
             elif t == "LIV":
                 atual["livre"] = True
+            elif t == "ENG":
+                atual["engaste"] = True
             elif t == "DFS":
                 j += 1
                 atual["dfs"] = _num(n, resto[j]) * CM

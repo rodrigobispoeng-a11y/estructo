@@ -115,6 +115,13 @@ O `FOR<nnnn>.DWG` da planta é o mesmo R10. Lido por `estructo/tqs/formas_dwg.py
 - CIRCLE (tipo 3): x, y, raio. TEXT: o diâmetro gravado como «{» (o DXF do TQS exporta «%%c»); rotação em radianos
   depois do texto com o bit 0 das opções.
 - POLYLINE (19) com o bit 0 das opções: 1 byte de bandeiras, bit 1 = fechada. VERTEX (20): x, y. SEQEND (17).
-- Cotagem associativa (IPOCOT, tipo 22) não decifrada: no DXF ela vem explodida em LINE e TEXT na camada COTAS.
+- Cotagem associativa (IPOCOT, tipo 22; T.10, 06/12/2026): o cabeçalho de 264 bytes traz «IPOCOT» no byte 8; o bloco
+  (375 bytes no FOR0004) começa com dois textos com o tamanho em int32 na frente («TQS Modelador Estrutural»,
+  «Cotagem Associativa») e três int32 (0, 375, 100). A partir daí (base `o`): pontos medidos A e B e o meio da linha de
+  cota (6 doubles, cm); em `o + 64` o ângulo da medida em graus (0, 90, 326,71…); em `o + 248` o ponto de inserção do
+  texto (2 doubles, cm); em `o + 272` o ângulo de novo (rotação do texto); o símbolo «TICK» mais adiante. O valor
+  escrito não está no bloco: é a medida com uma casa, sem «.0». Conferido no FOR0004 do edifício de conferência: as
+  117 cotas iguais às do DXF exportado pelo TQS (texto, pontos, texto e linha de cota). No DXF ela vem explodida em LINE
+  e TEXT na camada COTAS (linha de cota, chamadas e tiques antes do TEXT, e dois LINE de comprimento zero depois).
 - Conferido no FOR0004 do edifício de conferência (fora do repositório): nas camadas que a conferência usa, as mesmas
   entidades do DXF exportado pelo TQS (só «{» × «%%c» diferia) e as mesmas 62 diferenças na conferência.

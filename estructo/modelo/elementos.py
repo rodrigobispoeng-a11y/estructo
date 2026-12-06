@@ -384,6 +384,9 @@ class Pilar:
     mola_base_rotacao: float | None = None      # kN·m/rad
     puncao_obrigatoria: bool = False
     detalhar: bool = True
+    # PB.6 (D-1174): pilar fictício do TQS («FICTICIO» no LDF, `ColumnDetailing.isFictitious` da API V26), guardado
+    # para a ponte não o perder; entra no modelo como os outros e, importado, vem com `detalhar` desligado
+    ficticio: bool = False
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""

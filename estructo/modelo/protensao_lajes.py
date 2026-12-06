@@ -68,6 +68,9 @@ class RegiaoProtensaoUniforme:
     # LP.3c2: estado do «Detalhar todas» (`estructo.lajes.detalhar_rpus`): assinatura dos dados, critérios do projeto da
     # RPU, número de cabos e perfil preservados; vazio = RPU ainda não detalhada
     detalhe: dict = field(default_factory=dict)
+    # LP.4: «Calcular hiperestático» (`estructo.lajes.hiperestatico`): {"s": [m], "m1": [kN·m/m], "p": kN/m, "n", "data"};
+    # vale na grelha só com `hiperestatico_calculado`
+    hiperestatico: dict = field(default_factory=dict)
     descricao: str = ""
     revisao: int = 0
 

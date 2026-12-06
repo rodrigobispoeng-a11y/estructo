@@ -27,7 +27,7 @@ def _clicar(qtbot, area, x, y, botao=Qt.MouseButton.LeftButton):
 
 
 def test_abas_do_eaglpro_e_modo_planta(editor):
-    assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Cabos"]
+    assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Perfil", "Cabos"]
     assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Planta"
     assert editor.botoes["criar_rpu"].isEnabled() and not editor.botoes["gerar_cabos"].isEnabled()
 
@@ -600,3 +600,35 @@ def test_editar_diagramas_e_altura_da_laje(editor, monkeypatch):
     monkeypatch.setattr(editor, "_pedir", lambda *_a, **_k: [0.0, ev.comprimento, 0.0])
     editor.altura_laje()
     assert r.alturas == []
+
+
+def test_calcular_hiperestatico_pela_janela_e_diagrama_hiper(editor, monkeypatch):
+    """LP.4: Planta › Calcular hiperestático (confirmação como no EAGLPRO) grava o hiperestático nas RPUs num comando
+    só, reprocessa a grelha com o caso e as combinações com γp e libera a combinação «HIPER» dos diagramas em planta
+    (Geral › Combinação); Ctrl+Z desfaz."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from estructo.lajes import hiperestatico as hp
+    from estructo.lajes import visualizar as lv
+    from estructo_ui.janelas.faixas_lajes import _m, _um
+    assert editor.botoes["hiperestatico"].isEnabled()
+    r1 = _rpu_no_meio(editor)
+    editor.grelha()
+    assert [editor.combinacao_planta.itemText(i) for i in range(editor.combinacao_planta.count())] == \
+        ["Envoltória ELU"]
+    perguntas = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: perguntas.append(a[2]) or QMessageBox.StandardButton.No)
+    editor.calcular_hiperestatico()
+    assert perguntas and "não detalhada" in perguntas[0] and not r1.hiperestatico_calculado
+    res = editor.executar_hiperestatico()
+    assert r1.hiperestatico_calculado and r1.hiperestatico["s"] and res.rpus[0].nome == r1.nome
+    g = editor.grelha()
+    assert hp.CASO in g.resultados and "Hiperestático calculado" in editor.rodape.text()
+    assert editor.combinacao_planta.findText(hp.COMBINACAO_HIPER) == 1
+    editor.alternar_diagramas()
+    editor.combinacao_planta.setCurrentIndex(1)
+    ids = [la.id for la in editor.pavimento.lajes]
+    ref = lv.diagramas(g, ids, "x", _m, _um(), False, omitir_zero=True, combinacoes=[hp.combinacao_hiper()])
+    assert editor.area.sobreposicao_ativa("diagramas") and ref.linhas and "HIPER" in editor.rodape.text()
+    editor.desfazer()
+    assert not r1.hiperestatico_calculado and r1.hiperestatico == {}

@@ -11,7 +11,9 @@ uma planta positiva e uma negativa por pavimento). Nenhum cálculo novo. Itens:
 - FR-LAJ-05 a FR-LAJ-10: itens que o programa ainda não confere (NÃO VERIFICÁVEL, conferir à mão);
 - FR-LAJ-11 (FR.4b, procedimento França 9504, D-1165): taxa do negativo que atravessa a viga entre duas lajes de níveis
   diferentes, ρ = As/(b·d) com d da laje mais fina, até `lajes_desnivel_taxa_consultar` (1,0 %) OK; até
-  `lajes_desnivel_taxa_rever` (1,2 %) consultar o responsável; acima, rever o trecho.
+  `lajes_desnivel_taxa_rever` (1,2 %) consultar o responsável; acima, rever o trecho;
+- FR-LAJ-12 a FR-LAJ-17 e FR-LAJ-09 (FR.5a, procedimento França 9503, D-1168): regras de detalhamento das lajes
+  (`conferencia.lajes_9503`).
 
 Pavimento com a armação importada do TQS (`Pavimento.armadura_lajes_tqs`) fica de fora: o detalhe é o do TQS.
 """
@@ -212,18 +214,22 @@ def conferir(projeto, edificio) -> list[ItemConferencia]:
         itens.append(item("FR-LAJ-04", d04, oc, f"{n} continuidades com negativo" if n
                           else "nenhuma continuidade entre lajes maciças detalhadas"))
 
-    # FR-LAJ-05 a 10 -----------------------------------------------------------------------------------------------
+    # FR-LAJ-05 a 10 (o 09 e os 12 a 17 vêm das regras do 9503, FR.5a, D-1168) --------------------------------------
+    from estructo.conferencia import lajes_9503
+    regras = lajes_9503.conferir(projeto, edificio, plantas, detalhados)
     for codigo, descricao in (
             ("FR-LAJ-05", "Bitola e espaçamento adotados iguais ou maiores que os calculados"),
             ("FR-LAJ-06", "Borda livre com dobra dupla, gaiola ou positivo e negativo com patas"),
             ("FR-LAJ-07", "Negativo interrompido em furo grande e reforço nos cantos com ângulo maior que 90°"),
             ("FR-LAJ-08", "Momento volvente junto a cortina ou pilar rígido"),
-            ("FR-LAJ-09", "Poço do elevador e casa de máquinas com malha superior e inferior"),
+            ("FR-LAJ-09", ""),
             ("FR-LAJ-10", "Espaçadores e taxa de armadura coerente com o quantitativo preliminar")):
-        itens.append(ItemConferencia(codigo, descricao, NAO_VERIFICAVEL, MANUAL))
+        itens.append(regras.get(codigo) or ItemConferencia(codigo, descricao, NAO_VERIFICAVEL, MANUAL))
 
     # FR-LAJ-11 (FR.4b) ----------------------------------------------------------------------------------------------
     itens.append(_taxa_no_desnivel(projeto, edificio, plantas, detalhados, _oc))
+    # FR-LAJ-12 a 17 (FR.5a, procedimento França 9503) ---------------------------------------------------------------
+    itens += [regras[f"FR-LAJ-{k}"] for k in range(12, 18)]
     return itens
 
 

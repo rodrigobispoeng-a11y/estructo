@@ -318,6 +318,11 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         avisos += tabelas_de_ferros(ed, edificio)
         from estructo.tqs.forma_importada import registrar
         registrar(edificio)              # T.9: a fôrma da importação, para marcar o detalhe quando ela mudar
+    # T.10 (Eng. Rodrigo, 06/12/2026, cartão «Trazer as cotas do TQS»): as cotas da fôrma do TQS entram na planta
+    from estructo.tqs.cotas_forma import importar_cotas
+    pastas = {pav.id: p.ldf.parent for p in ed.plantas if p.ldf is not None
+              for pav in edificio.pavimentos if pav.nome == p.nome}
+    avisos += importar_cotas(edificio, pastas)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 

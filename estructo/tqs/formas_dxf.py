@@ -859,6 +859,27 @@ def arquivo_de_formas(pasta_planta: Path) -> tuple[Path | None, list[str]]:
     return None, []
 
 
+FOLGA_DATA_FORMA_S = 600.0     # s: a fôrma gravada até 10 min antes do LDF conta como da mesma rodada
+
+
+def nota_forma_anterior(arq_forma: Path, ldf: Path | None, folga_s: float = FOLGA_DATA_FORMA_S) -> str:
+    """T.10f (Ronaldo 02-SUPERIOR): o FOR0004.DWG (15/11 20h14, «VP101 50/30») é anterior ao LDF (16/11 01h18) e ao
+    Modelo.DWG (15/11 22h20, «VP101 100/30»): a viga foi alargada depois de a fôrma ser desenhada, e a diferença de
+    largura é da fôrma desatualizada, não da importação. Fôrma gravada mais de `folga_s` antes do LDF: a nota avisa."""
+    if ldf is None:
+        return ""
+    try:
+        t_forma, t_ldf = arq_forma.stat().st_mtime, ldf.stat().st_mtime
+    except OSError:
+        return ""
+    if t_ldf - t_forma <= folga_s:
+        return ""
+    import time as _t
+    data = lambda s: _t.strftime("%d/%m/%Y %Hh%M", _t.localtime(s))     # noqa: E731
+    return (f"{arq_forma.name} ({data(t_forma)}) é anterior ao {ldf.name} ({data(t_ldf)}): a fôrma do TQS pode não ter "
+            "as alterações do modelo feitas depois dela (gerar a fôrma de novo no TQS antes de conferir)")
+
+
 def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida], list[str]]:
     """Cada pavimento importado do TQS (nome = subpasta da planta) contra a fôrma em DXF da planta. Só lê a pasta do
     TQS. Planta sem `FOR<nnnn>.DXF` fica sem conferência (o TQS só grava o DXF quando a fôrma é exportada)."""
@@ -887,6 +908,9 @@ def conferir_edificio(edificio, pasta: str | Path) -> tuple[list[PlantaConferida
             if ldf is not None:
                 titulos, ficticias = nomes_na_forma(ler_ldf(ldf.read_bytes(), KN_POR_TF, tolerante=True))
             item.conferencia = conferir(edificio, pav.id, ler_formas(arq), titulos=titulos, ficticias=ficticias)
+            nota = nota_forma_anterior(arq, ldf)
+            if nota:
+                item.conferencia.notas.append(nota)
             if arq.suffix.upper() == ".DWG":
                 item.conferencia.notas.append(f"{arq.name}: fôrma lida do DWG do TQS; as cotas (cotagem associativa "
                                               "do TQS) não são lidas do DWG e ficam sem conferência")

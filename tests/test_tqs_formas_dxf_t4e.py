@@ -202,3 +202,20 @@ def test_face_tracejada_da_viga_invertida_contra_o_nivel_201(tmp_path):
     curta = fd.FormasTQS((), (), faces_vigas=formas.faces_vigas, faces_ocultas=(((0.0, 0.10), (3.0, 0.10)),))
     assert difs(viga((((4.0, 0.10), (0.0, 0.10)),)), curta) == [
         "V301: 100.0 cm de face tracejada (viga invertida) só no Estructo, sem a linha no TQS"]
+
+
+def test_nota_da_forma_anterior_ao_ldf(tmp_path):
+    # T.10f (Ronaldo 02-SUPERIOR): FOR0004.DWG gravado 5 h antes do LDF (VP101 50/30 na fôrma, 100/30 no modelo). Fôrma
+    # 5 h mais velha: a nota sai, com o nome dos dois arquivos; 5 min mais velha (mesma rodada): nada; sem LDF: nada.
+    import os
+    forma, ldf = tmp_path / "FOR0004.DWG", tmp_path / "02-SUPERIOR.LDF"
+    forma.write_bytes(b"x")
+    ldf.write_bytes(b"x")
+    t = 1_800_000_000.0
+    os.utime(ldf, (t, t))
+    os.utime(forma, (t - 5 * 3600, t - 5 * 3600))
+    nota = fd.nota_forma_anterior(forma, ldf)
+    assert nota.startswith("FOR0004.DWG (") and "é anterior ao 02-SUPERIOR.LDF (" in nota
+    os.utime(forma, (t - 300, t - 300))
+    assert fd.nota_forma_anterior(forma, ldf) == ""
+    assert fd.nota_forma_anterior(forma, None) == ""

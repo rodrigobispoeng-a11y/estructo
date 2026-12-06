@@ -2490,8 +2490,10 @@ implementado no Estructo.
   (9.6.3.3.2.2), Alterar dados, Inserir ativa/passiva, Inverter ancoragens (seleção por clique, «L» linha, «W»
   janela), Parâmetros de cabos (numeração, 1 ou 2 direções), dica do cabo, consistência [cálculo + tela]
   (`modelo/protensao_lajes.py`, `lajes/cabos_planta.py`, D-1232)
-- [ ] LP.5b Cabos em planta, edição: Inserir cabo avulso, Inserir/Remover ponto, ancoragem intermediária, desvio em
-  furos e pilares, círculo de interferência e sobreposição, cabos nas 2 direções cruzando [tela]
+- [x] LP.5b Cabos em planta, edição: Dados cabo e Inserir cabo avulso, Inserir/Remover ponto e grips dos vértices,
+  Inserir/Remover intermediária, desvio em furos e pilares (20.3.2.4–20.3.2.6, também no «Gerar todos»), altura do
+  cabo do fundo gravada no «Gerar todos», interferência nos cruzamentos das 2 direções e sobreposição (20.3.2.3) na
+  consistência e nos Parâmetros de cabos [cálculo + tela] (`lajes/edicao_cabos.py`, D-1233)
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]

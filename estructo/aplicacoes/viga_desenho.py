@@ -1226,7 +1226,7 @@ class _Viga:
                         x = x0 + (i + 0.5) * (x1 - x0) / e.qtd
                         d.linha(N_ELEVACAO, (x, ya), (x, yb_))
             s = fa.peca("suspensao", "estribo")
-            for dx in (self._xs_suspensao(s.qtd // 2, fa.faixa) if s is not None else ()):
+            for dx in (self._xs_suspensao(s.qtd // 2 // s.por_posicao, fa.faixa) if s is not None else ()):
                 for x in (x0 - dx / E, x1 + dx / E):
                     d.linha(N_ELEVACAO, (x, yb + c / E), (x, H - c / E))
             # «Ver Det. F8»: retângulo tracejado 1,2 para cada lado do centro e 1,4 além das faces (V5)
@@ -1293,12 +1293,12 @@ class _Viga:
                     x = hx0 + (i + 0.5) * (hx1 - hx0) / e.qtd
                     d.linha(N_FERRO, (x, ya), (x, yb_))
         s = fa.peca("suspensao", "estribo")
-        n_lado = s.qtd // 2 if s is not None else 0
+        n_lado = s.qtd // 2 // s.por_posicao if s is not None else 0       # posições de cada lado (FR.6b: 4 ramos)
         dxs = self._xs_suspensao(n_lado, fa.faixa) if n_lado else []
         for dx in dxs:
             for x in (hx0 - sec(dx), hx1 + sec(dx)):
                 d.linha(N_FERRO, (x, yb + sec(c)), (x, y_topo - sec(c)))
-        txt_s = f"{n_lado}ø{texto_bitola(s.phi)}" if dxs else ""
+        txt_s = (f"{n_lado}ø{texto_bitola(s.phi)}" + (f" ({s.ramos}R)" if s.ramos > 2 else "")) if dxs else ""
         for x, sx in (((hx0 - sec(dxs[0]), -1.0), (hx1 + sec(dxs[0]), 1.0)) if dxs else ()):
             xp = x + sx * 0.92
             d.linha(N_COTA_PONTA, (x, yb + sec(c)), (xp, yb - 0.8))
@@ -1355,7 +1355,9 @@ class _Viga:
         mx, my = (xa + xb) / 2 - 0.06 * uy, (ya + yb) / 2 + 0.06 * ux
         d.texto(N_TEXTOS_ARMACAO, ww, (mx - ux * lw / 2, my - uy * lw / 2), T, math.degrees(ang))
         # a chamada em duas linhas à direita (V5: «3 N9 ø 5» no meio da altura e «C=79» embaixo)
-        cham = [str(p.qtd), f"N{self.arm.marca(p)}", f"ø {texto_bitola(p.phi)}"]
+        # FR.6b: suspensão de 4 ramos com 2 estribos por posição, «2x2 N10 ø 5» como o «2x4 N5» do V131 (D-406)
+        q = f"2x{p.qtd // 2}" if getattr(p, "ramos", 2) > 2 else str(p.qtd)
+        cham = [q, f"N{self.arm.marca(p)}", f"ø {texto_bitola(p.phi)}"]
         ym = (y0 + y1) / 2
         d.palavras(N_TEXTOS_ARMACAO, cham, (x1 + 0.18, ym))
         d.texto(N_TEXTOS_ARMACAO, f"C={p.comprimento}", (x1 + 0.18, ym - 0.3))

@@ -13,7 +13,7 @@ e Cabos chegam nas fatias LP.3 e LP.5. O dado e a geometria vêm de `estructo.mo
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
@@ -31,6 +31,9 @@ from estructo.modelo import protensao_lajes as pl
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.folha.capturas_editor import CapturasEditor
 from estructo_ui.janelas.elevacao_rpu import VistaElevacaoRpu, VistaSecao, propriedades_por_metro
+from estructo_ui.ribbon import quebrar_rotulo
+from estructo_ui.tema import ESPACOS
+from estructo_ui.tema.qt import icone
 from estructo_ui.janelas.lajes_protendidas_dialogos import DialogoCatalogo, DialogoDetalharTodas, DialogoRelatorio
 
 AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
@@ -625,25 +628,47 @@ ABAS = (
                   ("Combinação", (("combinacao", "", ""),)),
                   ("Editar", (("detalhar_rpu", "Detalhar outra RPU", ""), ("dados_secao", "Dados da seção", ""),
                               ("altura_laje", "Altura da laje", ""))),
-                  ("Perfil do cabo", (("excentricidade_ponto", "Excentricidade", ""), ("faixa_perfil", "Faixa", ""),
+                  ("Diagramas", (("alterar_ponto_diagrama", "Alterar ponto", ""),
+                                 ("escalar_ponto_diagrama", "Escalar ponto", ""),
+                                 ("reducao_negativos", "Reduzir negativos", ""),
+                                 ("restaurar_diagramas", "Restaurar", ""))))),
+    ("Perfil", (("Perfil do cabo", (("excentricidade_ponto", "Excentricidade", ""), ("faixa_perfil", "Faixa", ""),
                                       ("escalar_perfil", "Escalar", ""), ("parabola", "Parábola", ""),
                                       ("transicao", "Transição", ""), ("semi_parabola", "Semi-parábola", ""),
                                       ("espelhar_perfil", "Espelhar", ""), ("espacamento_pontos", "Espaçar pontos", ""),
                                       ("inserir_ponto", "Inserir ponto", ""), ("apagar_ponto", "Apagar ponto", ""),
                                       ("copiar_perfil", "Copiar perfil", ""),
                                       ("recalcular_perfil", "Recalcular perfil", ""))),
-                  ("Catálogo de perfil", (("catalogar", "Catalogar", ""), ("importar_perfil", "Importar", ""))),
-                  ("Diagramas", (("alterar_ponto_diagrama", "Alterar ponto", ""),
-                                 ("escalar_ponto_diagrama", "Escalar ponto", ""),
-                                 ("reducao_negativos", "Reduzir negativos", ""),
-                                 ("restaurar_diagramas", "Restaurar", ""))))),
+                  ("Catálogo de perfil", (("catalogar", "Catalogar", ""), ("importar_perfil", "Importar", ""))))),
     ("Cabos", (("Gerar", (("gerar_cabos", "Gerar todos", "LP.5"),)),)),
 )
 
 
 VIGA_ATRAVESSADA = dt.VIGA_ATRAVESSADA
-# grupos de botões pequenos empilhados (até 3 por coluna), como os grupos estreitos do EAGLPRO
-EMPILHADOS = {"Visualizar", "Editar", "Catálogo de perfil", "Diagramas"}
+# AB.1 no editor (06/12/2026, Eng. Rodrigo: «botões grandes com desenhos e símbolos para cada ferramenta»): cada
+# comando tem o seu ícone (tema/icones/lp_*.svg, dois tons do tema), 32 px, rótulo embaixo em até duas linhas
+ICONES = {
+    "modo_planta": "lp_modo_planta", "elev_planta": "lp_modo_planta", "modo_elevacao": "lp_modo_elevacao",
+    "direcao_principal": "lp_direcao_principal", "planta_direcao_principal": "lp_direcao_principal",
+    "direcao_secundaria": "lp_direcao_secundaria", "planta_direcao_secundaria": "lp_direcao_secundaria",
+    "ver_rpus": "lp_ver_rpus", "ver_diagramas": "lp_ver_diagramas", "ver_cabos": "lp_ver_cabos",
+    "dados_rpu": "lp_dados_rpu", "criar_rpu": "lp_criar_rpu", "alterar_rpu": "lp_alterar_rpu", "apagar": "apagar",
+    "renumerar": "renumerar", "inserir_rte": "lp_inserir_rte", "divisao_rte": "lp_divisao_rte",
+    "verificar_rte": "lp_verificar_rte", "consistencia": "lp_consistencia", "detalhar_todas": "lp_detalhar_todas",
+    "hiperestatico": "lp_hiperestatico", "elev_esforcos": "lp_elev_esforcos", "elev_tensoes": "lp_elev_tensoes",
+    "elev_armaduras": "lp_elev_armaduras", "elev_fissuracao": "lp_elev_fissuracao", "elev_perdas": "perdas",
+    "detalhar_rpu": "lp_detalhar_rpu", "dados_secao": "lp_dados_secao", "altura_laje": "lp_altura_laje",
+    "excentricidade_ponto": "lp_excentricidade_ponto", "faixa_perfil": "lp_faixa_perfil",
+    "escalar_perfil": "lp_escalar_perfil", "parabola": "lp_parabola", "transicao": "lp_transicao",
+    "semi_parabola": "lp_semi_parabola", "espelhar_perfil": "lp_espelhar_perfil",
+    "espacamento_pontos": "lp_espacamento_pontos", "inserir_ponto": "lp_inserir_ponto",
+    "apagar_ponto": "lp_apagar_ponto", "copiar_perfil": "lp_copiar_perfil", "recalcular_perfil": "lp_recalcular_perfil",
+    "catalogar": "lp_catalogar", "importar_perfil": "lp_importar_perfil",
+    "alterar_ponto_diagrama": "lp_alterar_ponto_diagrama", "escalar_ponto_diagrama": "lp_escalar_ponto_diagrama",
+    "reducao_negativos": "lp_reducao_negativos", "restaurar_diagramas": "lp_restaurar_diagramas",
+    "gerar_cabos": "lp_gerar_cabos",
+}
+ALTURA_FAIXA = 136        # abas + botão grande (ícone 32 px e rótulo em duas linhas) + título do grupo
 
 
 def el_apoios(edificio, pavimento, rpu):
@@ -734,7 +759,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.botoes: dict[str, QToolButton] = {}
         self.faixa = QTabWidget()
         self.faixa.setObjectName("faixaLajesProtendidas")
-        self.faixa.setMaximumHeight(96)
+        self.faixa.setMaximumHeight(ALTURA_FAIXA)
         acoes = {"modo_planta": self.modo_planta, "elev_planta": self.modo_planta,
                  "modo_elevacao": self.modo_elevacao, "elev_esforcos": lambda: self.modo_diagrama("esforcos"),
                  "elev_tensoes": lambda: self.modo_diagrama("tensoes"),
@@ -771,15 +796,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             linha.setContentsMargins(4, 2, 4, 2)
             for titulo, itens in grupos:
                 caixa = QGroupBox(titulo)
-                grade = len(itens) > 6                     # grupo grande (Perfil do cabo): duas linhas, como o EAGLPRO
-                pilha = titulo in EMPILHADOS and aba == "Elevação"
-                lay = QGridLayout(caixa) if grade or pilha else QHBoxLayout(caixa)
+                caixa.setMinimumWidth(caixa.fontMetrics().horizontalAdvance(titulo) + 28)   # título sem corte
+                lay = QHBoxLayout(caixa)              # AB.1: botões grandes, ícone de 32 px e rótulo embaixo
                 lay.setContentsMargins(4, 2, 4, 2)
-                if grade:
-                    lay.setHorizontalSpacing(2)
-                    lay.setVerticalSpacing(0)
-                colunas = (len(itens) + 1) // 2
-                for n_item, (chave, rotulo, fatia) in enumerate(itens):
+                lay.setSpacing(2)
+                for chave, rotulo, fatia in itens:
                     if chave == "combinacao_planta":     # LP.4: envoltória de ELU ou a HIPER, como o EAGLPRO
                         self.combinacao_planta = QComboBox()
                         self.combinacao_planta.setObjectName("lp_combinacao_planta")
@@ -787,36 +808,33 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                         self.combinacao_planta.addItem(ENVOLTORIA_ELU)
                         self.combinacao_planta.setToolTip(DICAS_LP3C2["combinacao_planta"])
                         self.combinacao_planta.currentIndexChanged.connect(self.escolher_combinacao_planta)
-                        lay.addWidget(self.combinacao_planta)
+                        lay.addWidget(self.combinacao_planta, 0, Qt.AlignmentFlag.AlignVCenter)
                         continue
                     if chave == "combinacao":            # lista das combinações, como o EAGLPRO
                         self.combinacao = QComboBox()
                         self.combinacao.setObjectName("lp_combinacao")
                         self.combinacao.setMinimumWidth(160)
                         self.combinacao.currentIndexChanged.connect(self.escolher_combinacao)
-                        lay.addWidget(self.combinacao)
+                        lay.addWidget(self.combinacao, 0, Qt.AlignmentFlag.AlignVCenter)
                         continue
                     b = QToolButton()
                     b.setObjectName(f"lp_{chave}")
-                    b.setText(rotulo)
+                    b.setText(quebrar_rotulo(rotulo))
+                    b.setIcon(icone(ICONES[chave]))
+                    b.setIconSize(QSize(ESPACOS.icone_grande_px, ESPACOS.icone_grande_px))
+                    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                    b.setProperty("grande", True)
+                    b.setAutoRaise(True)
+                    b.setMinimumWidth(60)
+                    b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                    b.setToolTip(DICAS_PERFIL.get(chave) or DICAS_LP3C2.get(chave) or rotulo)
                     if fatia:
                         b.setEnabled(False)
                         b.setToolTip(f"Chega na fatia {fatia} da frente de lajes protendidas.")
                     elif chave in acoes:
                         b.clicked.connect(acoes[chave])
                     self.botoes[chave] = b
-                    if chave in DICAS_LP3C2 and not fatia:
-                        b.setToolTip(DICAS_LP3C2[chave])
-                    if pilha:
-                        lay.setVerticalSpacing(0)
-                        lay.addWidget(b, n_item % 2, n_item // 2)
-                    elif grade:
-                        b.setToolTip(DICAS_PERFIL.get(chave, ""))
-                        b.setMinimumWidth(92)                 # colunas iguais na grade
-                        b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-                        lay.addWidget(b, n_item // colunas, n_item % colunas)
-                    else:
-                        lay.addWidget(b)
+                    lay.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
                 linha.addWidget(caixa)
             linha.addStretch(1)
             self.faixa.addTab(w, aba)

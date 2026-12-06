@@ -27,7 +27,7 @@ def _clicar(qtbot, area, x, y, botao=Qt.MouseButton.LeftButton):
 
 
 def test_abas_do_eaglpro_e_modo_planta(editor):
-    assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Cabos"]
+    assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Perfil", "Cabos"]
     assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Planta"
     assert editor.botoes["criar_rpu"].isEnabled() and not editor.botoes["gerar_cabos"].isEnabled()
 

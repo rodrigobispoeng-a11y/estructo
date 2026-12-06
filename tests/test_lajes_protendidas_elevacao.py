@@ -105,6 +105,8 @@ def test_documento_da_elevacao_e_dos_cortes():
     # cadeia das distâncias: 4 × 325 cm no F5 e 400 no F9
     dist = [t.texto for t in textos if any(o.anotacao is t and o.nivel == ecd.N_COTAS for o in doc.objetos)]
     assert dist.count("325") == 4 and "400" in dist
+    # a ponta de 90 cm da ativa (início da RPU 5; no F9 a ativa também), com a cota na cadeia
+    assert dist.count("90") == 2
     assert ecd.colisoes(doc) == []
     assert sf.categoria_do_nivel(dict(ecd.NIVEIS_ELEVACAO)[ecd.N_CABO]) == "ferro"
     assert sf.categoria_do_nivel(dict(ecd.NIVEIS_ELEVACAO)[ecd.N_PILAR]) == "pilar"

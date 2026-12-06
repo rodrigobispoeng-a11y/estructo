@@ -119,7 +119,8 @@ def _trechos_livres(s0: float, s1: float, ocupados) -> list[tuple[float, float]]
 
 
 # --- elevação de um grupo ----------------------------------------------------------------------------------------------
-def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, kv: float) -> float:
+def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, kv: float,
+              ponta: float = 0.90) -> float:
     """Desenha o grupo com o rótulo começando em (x0, y_topo) para baixo; devolve o y mais baixo usado."""
     hmax = max((h for _a, _b, h in g.espessuras), default=max((h for _s, h in g.perfil), default=10.0))
     y_rot = y_topo - ROTULO_MM * mm
@@ -182,6 +183,10 @@ def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, 
         for forma, bloco in pdz._bloco_ancoragem("A" if tipo == "Ativa" else "P"):
             q = [(p[0] + sentido * u / 100.0, p[1] + y / 100.0 * kv) for u, y in bloco]
             objetos.append(_linha(N_CABO, *q))
+        if tipo == "Ativa" and ponta > 0:
+            # a ponta do cabo para fora da ativa, para o macaco (Eng. Rodrigo, 06/12/2026: «mostre o trecho do cabo
+            # ativo de 90 cm»; critério «protensao_ponta_protensao», como a elevação dos cabos da calculadora)
+            objetos.append(_linha(N_CABO, p, (p[0] - sentido * ponta, p[1])))
 
     # pontos notáveis: ponto, pontilhado vertical até o topo, altura vertical na fila acima da laje
     for p in g.notaveis:
@@ -202,6 +207,12 @@ def _elevacao(objetos, g: el.GrupoDeCabos, x0: float, y_topo: float, mm: float, 
             continue
         _cota(objetos, (X(a.s), yb), (X(b.s), yb), (0.0, -1.0), cc.texto_da_altura(d), mm,
               afastamento=CADEIA_MM * mm, origem=ORIGEM_CADEIA_MM * mm)
+    # a ponta de 90 cm da ativa entra na cadeia, por fora da face
+    for tipo, s_face, sentido in ((g.ancoragem_inicio, 0.0, 1.0), (g.ancoragem_fim, g.comprimento, -1.0)):
+        if tipo == "Ativa" and ponta > 0:
+            a, b = sorted((X(s_face - sentido * ponta), X(s_face)))
+            _cota(objetos, (a, yb), (b, yb), (0.0, -1.0), cc.texto_da_altura(100.0 * ponta), mm,
+                  afastamento=CADEIA_MM * mm, origem=ORIGEM_CADEIA_MM * mm)
     return yc - (est.DETALHE.texto_mm + 2.0) * mm
 
 
@@ -434,7 +445,8 @@ def subtitulo_da_frontal(grupo: list[el.AncoragemNoCorte], repetido: bool) -> st
 
 # --- documento -------------------------------------------------------------------------------------------------------
 def documento(edificio, pavimento, escala: int = ld.E, escala_v: int = ESCALA_V,
-              cortes: bool = True, fretagem: dict | None = None) -> dd.DocumentoDesenho | None:
+              cortes: bool = True, fretagem: dict | None = None,
+              ponta: float = 0.90) -> dd.DocumentoDesenho | None:
     """A elevação dos cabos do pavimento (um desenho por grupo de cabos iguais) e, à direita, os cortes das
     ancoragens (o «Det. Fretagem» da calculadora de vigas protendidas). `fretagem`: {"phi", "gama_p", "minimo",
     "frac_fptk", "cobrimento" (cm, até a face da passiva), "phi_passiva" (mm)}, dos critérios. None sem cabos com
@@ -452,8 +464,8 @@ def documento(edificio, pavimento, escala: int = ld.E, escala_v: int = ESCALA_V,
     y = -(TITULO_DETALHE_MM + 2.4 * ld.ESCALA_MM + ld.ESPACO_TITULO_MM) * mm
     x_max = 0.0
     for g in gs:
-        y = _elevacao(objetos, g, 0.0, y, mm, kv) - ESPACO_GRUPOS_MM * mm
-        x_max = max(x_max, g.comprimento)
+        y = _elevacao(objetos, g, 0.0, y, mm, kv, ponta) - ESPACO_GRUPOS_MM * mm
+        x_max = max(x_max, g.comprimento + (ponta if g.ancoragem_fim == "Ativa" else 0.0))
     doc = dd.DocumentoDesenho(tipo=TIPO_DOCUMENTO, nome=nome, escala=escala,
                               niveis=niveis_do_documento(), objetos=objetos)
     feitos, frontais = [], []
@@ -541,7 +553,7 @@ def documentos(projeto, edificio, pavimentos=None) -> tuple[list, list[str]]:
         fret = {"phi": float(v("protensao_fretagem_phi")), "gama_p": float(v("protensao_fretagem_gama_p")),
                 "minimo": int(round(float(v("protensao_fretagem_min")))), "frac_fptk": float(v("protensao_frac_fptk")),
                 "cobrimento": float(v("lajes_prot_c_passiva_inf")) - phi_p / 20.0, "phi_passiva": phi_p}
-        doc = documento(edificio, pav, escala, escala_v, fretagem=fret)
+        doc = documento(edificio, pav, escala, escala_v, fretagem=fret, ponta=float(v("protensao_ponta_protensao")))
         if doc is not None:
             docs.append(doc)
             for info in doc.aplicacao["frontais"] + doc.aplicacao["cortes"]:

@@ -680,3 +680,113 @@ class FiguraElemento(Croqui):
             self.concreto(p, [(0, 0), (b, 0), (b, h), (0, h)])
         self.cota(p, (0, 0), (b, 0), f"b = {_f(b)}", afastamento=-16)
         self.cota(p, (0, 0), (0, h), f"h = {_f(h)}", afastamento=18)
+
+
+class CroquiChumbamento(Croqui):
+    """FR.8: a viga chegando no elemento de concreto existente. À esquerda, o corte longitudinal: elemento hachurado, furos com resina
+    (âmbar) e as barras embutidas hef; à direita, a seção da viga na face do elemento, com o estribo e as barras na
+    posição do cálculo, as cotas de bw, h e do afastamento. Sem resultado em dia: uma barra só no meio da altura, em
+    cinza, e a seção sem barras. Só desenha a entrada e o resultado do núcleo (`concreto.chumbamento`)."""
+
+    COMPRIMENTO_VIGA = 55.0       # cm de viga desenhados no corte (a viga continua: linha de interrupção)
+    VAO = 34.0                    # cm entre o corte e a seção
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiChumbamento")
+        self.setMinimumHeight(300)
+        self.margem = 30.0
+        self.margem_direita = 40.0
+        self.margem_baixo = 56.0
+        self.dados = None
+        self.resultado = None
+
+    def definir(self, dados, resultado=None) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.update()
+
+    def _valido(self) -> bool:
+        d = self.dados
+        return d is not None and d.bw > 0 and d.h > 0 and d.hef > 0 and d.phi > 0
+
+    def _medidas(self):
+        d = self.dados
+        bw, h, hef = d.bw * 100, d.h * 100, d.hef * 100
+        espessura = max(hef + 12.0, 30.0)               # elemento desenhado (a espessura real não entra no cálculo)
+        return bw, h, hef, espessura
+
+    def caixa(self) -> QRectF | None:
+        if not self._valido():
+            return None
+        bw, h, _hef, esp = self._medidas()
+        x1 = self.COMPRIMENTO_VIGA + self.VAO + bw
+        return QRectF(-esp - 4, -14, x1 + esp + 8, h + 28)
+
+    def desenhar(self, p: QPainter) -> None:
+        d, r = self.dados, self.resultado
+        bw, h, hef, esp = self._medidas()
+        lv = self.COMPRIMENTO_VIGA
+        # elemento existente (corte), um pouco acima e abaixo da viga
+        self.concreto(p, [(-esp, -12), (0, -12), (0, h + 12), (-esp, h + 12)])
+        # viga (vista lateral, sem hachura), com a linha de interrupção na ponta direita
+        p.setPen(QPen(self.cor("texto"), 1.6))
+        p.setBrush(QBrush(self.cor("bloco_concreto")))
+        p.drawPolygon(QPolygonF([self.tela(0, 0), self.tela(lv, 0), self.tela(lv, h), self.tela(0, h)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(self.cor("fundo_campo"), 3))
+        p.drawLine(self.tela(lv, -1), self.tela(lv, h + 1))
+        p.setPen(QPen(self.cor("texto"), 1.2))
+        zz = [(lv, -2), (lv, h * 0.42), (lv - 2.5, h * 0.47), (lv + 2.5, h * 0.53), (lv, h * 0.58), (lv, h + 2)]
+        for a, b in itertools.pairwise(zz):
+            p.drawLine(self.tela(*a), self.tela(*b))
+        # linhas das barras (com o resultado em dia: as do cálculo; sem: uma, cinza, no meio)
+        if r is not None:
+            alturas = sorted({round(y * 100, 3) for _x, y in r.posicoes})
+            cor_barra = QColor(COR_ACO)
+        else:
+            alturas = [h / 2]
+            cor_barra = self.cor("texto_secundario")
+        furo = d.furo / 10.0                             # cm
+        for y in alturas:
+            # furo com resina (âmbar), da face até hef
+            meia = max(furo * self.esc, 7.0) / 2.0        # px: o furo real (2 cm) sumiria na escala da figura
+            a, b = self.tela(-hef, y), self.tela(0, y)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(self.cor("ambar")))
+            p.drawRect(QRectF(a.x(), a.y() - meia, b.x() - a.x(), 2 * meia))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(cor_barra, 2.2))
+            p.drawLine(self.tela(-hef + 0.6, y), self.tela(lv - 5, y))
+        # cotas do corte
+        self.cota(p, (-hef, -12), (0, -12), f"hef = {_f(hef * 10)} mm", afastamento=-16)
+        self.rotulo(p, self.tela(-esp, h + 12) + QPointF(0, -10), "CONCRETO EXISTENTE", "texto_secundario")
+        self.rotulo(p, self.tela(0, h) + QPointF(6, -10), "VIGA", "texto_secundario")
+        # seção na face do elemento
+        x0 = lv + self.VAO
+        self.concreto(p, [(x0, 0), (x0 + bw, 0), (x0 + bw, h), (x0, h)])
+        c = d.cobrimento * 100
+        t = d.phi_estribo / 10.0
+        p.setPen(QPen(self.cor("texto_secundario"), 1.2))
+        p.drawRoundedRect(QRectF(self.tela(x0 + c + t / 2, h - c - t / 2), self.tela(x0 + bw - c - t / 2, c + t / 2)),
+                          3, 3)
+        if r is not None:
+            for x, y in r.posicoes:
+                self.barra(p, x0 + x * 100, y * 100, d.phi)
+            if r.colunas == 2:                           # afastamento eixo a eixo, junto da linha de cima, por dentro
+                xs = sorted({x * 100 for x, _y in r.posicoes})
+                ycima = max(y for _x, y in r.posicoes) * 100
+                self.cota(p, (x0 + xs[0], ycima), (x0 + xs[-1], ycima), f"{_f(r.afastamento * 100)}",
+                          afastamento=-12)
+        self.cota(p, (x0, 0), (x0 + bw, 0), f"bw = {_f(bw)}", afastamento=-16)
+        self.cota(p, (x0 + bw, 0), (x0 + bw, h), f"h = {_f(h)}", afastamento=-20)
+        self.rotulo(p, self.tela(x0, h) + QPointF(0, -10), "SEÇÃO", "texto_secundario")
+
+    def rodape(self) -> list[tuple[str, str]]:
+        if not self._valido():
+            return []
+        d, r = self.dados, self.resultado
+        linhas = [(f"{d.nome} · furo ø{_f(d.furo, 1)} mm com resina · existente C{_f(d.fck)} · cotas em cm", "texto")]
+        if r is not None:
+            linhas.append((f"━ {r.descricao} chumbadas, s = {_f(r.afastamento * 100)} cm, hef {_f(d.hef * 1000)} mm",
+                           "vermelho"))
+        return linhas

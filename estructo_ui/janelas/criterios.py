@@ -108,6 +108,18 @@ class SubstituirCriterios(QUndoCommand):
         self._aplicar(self.antes)
 
 
+class _Tabelas(dict):
+    """IU.F19: dicionário das tabelas de sobrescritas que cria a tabela do critério no primeiro acesso por chave."""
+
+    def __init__(self, criar) -> None:
+        super().__init__()
+        self._criar = criar
+
+    def __missing__(self, chave: str):
+        tabela = self[chave] = self._criar(chave)
+        return tabela
+
+
 class JanelaCriterios(QDialog):
     redefinirPadraoApp = Signal()
     def __init__(self, projeto: Projeto, pai: QWidget | None = None, *, assunto: str = "",
@@ -231,7 +243,10 @@ class JanelaCriterios(QDialog):
         self.grupo_sobrescritas = QGroupBox()
         caixa = QVBoxLayout(self.grupo_sobrescritas)
         self.pilha = QStackedWidget()
-        self.tabelas: dict[str, TabelaEditavel] = {}
+        # IU.F19 (06/12/2026): a tabela de sobrescritas de cada critério nasce quando é mostrada ou editada (vigia de
+        # 05/12: 8,2 s para abrir a janela no notebook, quase tudo nas 353 tabelas criadas e estilizadas de uma vez);
+        # as que não nasceram contam com as linhas de origem, iguais às que a tabela teria
+        self.tabelas: dict[str, TabelaEditavel] = _Tabelas(self._criar_tabela)
         # Sobrescritas que esta tela não mostra (chave fora do catálogo, escopo elemento) ficam
         # intactas e voltam no resultado (revisão C.6–C.8).
         self._ocultos = [copy.deepcopy(c) for c in projeto.criterios
@@ -241,17 +256,8 @@ class JanelaCriterios(QDialog):
             if c.chave in cr.POR_CHAVE and c.escopo in ESCOPOS_NA_TELA:
                 originais.setdefault(c.chave, []).append(c)
         self._originais = {c.id: c for c in projeto.criterios}
-        for d in cr.CATALOGO:
-            escopos = tuple(e for e in d.escopos if e in ESCOPOS_NA_TELA)
-            colunas = [Coluna("escopo", "Escopo", opcoes=escopos),
-                       Coluna("alvo", "Edifício ou pavimento", opcoes=opcoes_alvo),
-                       _coluna_valor(d),
-                       Coluna("quem", "Alterado por / em", editavel=False)]
-            tabela = TabelaEditavel(colunas, [self._linha(c) for c in originais.get(d.chave, [])])
-            tabela.setObjectName(f"sobrescritas_{d.chave}")
-            tabela.dadosAlterados.connect(self._atualizar)
-            self.tabelas[d.chave] = tabela
-            self.pilha.addWidget(tabela)
+        self._opcoes_alvo = opcoes_alvo
+        self._linhas_iniciais = {k: [self._linha(c) for c in lista] for k, lista in originais.items()}
         # IU.4: quase sempre vazia; a lista dos critérios fica com o espaço.
         self.pilha.setMaximumHeight(ALTURA_MAX_SOBRESCRITAS)
         caixa.addWidget(self.pilha)
@@ -312,6 +318,24 @@ class JanelaCriterios(QDialog):
         valor = float(c.valor) if d is None or d.tipo == "número" else cr.formatar_valor(d, c.valor)
         return {"escopo": c.escopo, "alvo": alvo, "valor": valor, "quem": quem, "id": c.id}
 
+    def _criar_tabela(self, chave: str) -> TabelaEditavel:
+        d = cr.POR_CHAVE[chave]
+        escopos = tuple(e for e in d.escopos if e in ESCOPOS_NA_TELA)
+        colunas = [Coluna("escopo", "Escopo", opcoes=escopos),
+                   Coluna("alvo", "Edifício ou pavimento", opcoes=self._opcoes_alvo),
+                   _coluna_valor(d),
+                   Coluna("quem", "Alterado por / em", editavel=False)]
+        tabela = TabelaEditavel(colunas, self._linhas_iniciais.get(chave, ()))
+        tabela.setObjectName(f"sobrescritas_{chave}")
+        tabela.dadosAlterados.connect(self._atualizar)
+        self.pilha.addWidget(tabela)
+        return tabela
+
+    def _linhas_de(self, chave: str):
+        """As linhas da tabela do critério; sem tabela criada, as de origem (a tabela as copiaria iguais)."""
+        tabela = dict.get(self.tabelas, chave)
+        return tabela.modelo.linhas if tabela is not None else self._linhas_iniciais.get(chave, ())
+
     def _id_do_alvo(self, escopo: str, nome: str, original: Criterio | None = None) -> str:
         if escopo == "escritório":
             return ""
@@ -326,7 +350,7 @@ class JanelaCriterios(QDialog):
     def criterios(self) -> list[Criterio]:
         resultado = []
         for d in cr.CATALOGO:
-            for linha in self.tabelas[d.chave].modelo.linhas:
+            for linha in self._linhas_de(d.chave):
                 escopo = str(linha.get("escopo") or "escritório")
                 valor = linha.get("valor")
                 original = self._originais.get(linha.get("id"))
@@ -535,7 +559,10 @@ class JanelaCriterios(QDialog):
         self.aviso_norma.setVisible(norma.startswith("NBR 6118:2014"))
         self._preencher_lista(criterios, norma)
         teste = Projeto(edificios=self.projeto.edificios, criterios=criterios)
-        erros = [p.mensagem for p in validar(teste) if p.severidade == ERRO and p.caminho.startswith("criterios")]
+        # IU.F19: só os erros dos critérios contam aqui; a conferência interna dos documentos de desenho não muda
+        # nenhum deles (era ~0,4 s a cada edição no edifício-modelo)
+        erros = [p.mensagem for p in validar(teste, documentos=False)
+                 if p.severidade == ERRO and p.caminho.startswith("criterios")]
         alteradas = self.chaves_alteradas()
         tabelas_validas = all(t.valido() for t in self.tabelas.values())
         self.barra.botao_aplicar.setEnabled(bool(alteradas) and tabelas_validas and not erros)

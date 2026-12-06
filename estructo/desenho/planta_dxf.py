@@ -286,7 +286,8 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
         rel.por_layer[layer] += 1
         rel.blocos[nome_bloco] += 1
     if caminho is not None:
-        dxf.saveas(str(Path(caminho)))
+        from estructo.desenho import dxf_documento as dx
+        dx.gravar_sem_lineweight(dxf, caminho)          # 05/12/2026: espessura pela layer e pelo CTB
     return dxf, rel
 
 

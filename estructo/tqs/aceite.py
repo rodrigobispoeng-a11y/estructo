@@ -221,7 +221,6 @@ class FormaPlanta:
     diferencas: dict[str, int]          # por tipo
     mensagens: list[str]
     erro: str = ""
-    notas: list[str] = field(default_factory=list)      # T.10f: fôrma do TQS anterior ao modelo, DWG sem cotas
 
 
 def formas(plantas_conferidas) -> list[FormaPlanta]:
@@ -235,8 +234,7 @@ def formas(plantas_conferidas) -> list[FormaPlanta]:
             for d in c.diferencas:
                 difs[d.tipo] = difs.get(d.tipo, 0) + 1
                 msgs.append(f"{d.tipo} {d.elemento}: {d.mensagem}")
-        saida.append(FormaPlanta(p.planta, p.arquivo, dict(c.conferidos) if c else {}, difs, msgs, p.erro,
-                                 list(getattr(c, "notas", ()) or ()) if c else []))
+        saida.append(FormaPlanta(p.planta, p.arquivo, dict(c.conferidos) if c else {}, difs, msgs, p.erro))
     return saida
 
 
@@ -266,10 +264,6 @@ def relatorio(nome: str, fp: list[FormaPlanta], cob: dict[str, Cobertura], pos: 
         L.append(f"| {f.planta} | {f.arquivo or '—'} | {conf} | {dif} |")
     total_dif = sum(sum(f.diferencas.values()) for f in fp)
     L += ["", f"Total de diferenças de fôrma: **{total_dif}**.", ""]
-    notas = [(f.planta, n) for f in fp for n in f.notas if "anterior ao" in n]
-    if notas:
-        L += ["Fôrmas do TQS mais antigas que o modelo (as diferenças podem ser alterações feitas depois da fôrma):", ""]
-        L += [f"- {planta}: {n}" for planta, n in notas] + [""]
     for f in fp:
         if f.mensagens:
             L.append(f"<details><summary>{f.planta}: {len(f.mensagens)} diferença(s)</summary>\n")

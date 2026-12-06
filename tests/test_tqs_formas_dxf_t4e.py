@@ -204,23 +204,6 @@ def test_face_tracejada_da_viga_invertida_contra_o_nivel_201(tmp_path):
         "V301: 100.0 cm de face tracejada (viga invertida) só no Estructo, sem a linha no TQS"]
 
 
-def test_nota_da_forma_anterior_ao_ldf(tmp_path):
-    # T.10f (Ronaldo 02-SUPERIOR): FOR0004.DWG gravado 5 h antes do LDF (VP101 50/30 na fôrma, 100/30 no modelo). Fôrma
-    # 5 h mais velha: a nota sai, com o nome dos dois arquivos; 5 min mais velha (mesma rodada): nada; sem LDF: nada.
-    import os
-    forma, ldf = tmp_path / "FOR0004.DWG", tmp_path / "02-SUPERIOR.LDF"
-    forma.write_bytes(b"x")
-    ldf.write_bytes(b"x")
-    t = 1_800_000_000.0
-    os.utime(ldf, (t, t))
-    os.utime(forma, (t - 5 * 3600, t - 5 * 3600))
-    nota = fd.nota_forma_anterior(forma, ldf)
-    assert nota.startswith("FOR0004.DWG (") and "é anterior ao 02-SUPERIOR.LDF (" in nota
-    os.utime(forma, (t - 300, t - 300))
-    assert fd.nota_forma_anterior(forma, ldf) == ""
-    assert fd.nota_forma_anterior(forma, None) == ""
-
-
 def test_face_junto_a_laje_rebaixada_no_nivel_101(tmp_path):
     # T.10f (Yara 02-COBERTURA): a face da V118 junto à L107 rebaixada vem no nível 101 do TQS. Caso à mão: viga de
     # y = 0 a 14 cm em x 0–400 cm, face de baixo na VIGAS, a de cima (y = 14) no 101: nada a apontar. Sem o 101: 400,0 cm

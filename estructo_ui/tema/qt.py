@@ -1,6 +1,7 @@
 """Ponte entre os tokens do tema e o Qt: ícones e aplicação da folha de estilo."""
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt
@@ -13,7 +14,36 @@ from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_ta
 TRACO_PADRAO = "#1E2633"     # cor do traço dos SVG (o texto do tema claro)
 
 
-TRACO_PEQUENO = "1.8"        # D-640, lote 6: no tamanho de 16 px o traço de 1,5 (grade 24) vira 1 px cinza claro
+TRACO_PEQUENO = "1.8"
+
+# AB.1 (06/12/2026, pedido do Eng. Rodrigo: «aparência mais moderna e bonita»): ícones em dois tons. As formas
+# fechadas no traço do tema ganham um preenchimento claro (token `icone_preenchimento`); o que já tem cor própria
+# (vermelho, âmbar, petróleo) ou preenchimento fica como está. Os ícones de estado mantêm o desenho original.
+SEM_DOIS_TONS = frozenset({"aviso", "erro", "ok", "info", "tema", "cor", "cor_marcacao", "sel_info", "marcadores"})
+_FORMA = re.compile(r"<(path|rect|circle|polygon|ellipse)\b[^>]*>")
+_COR_TRACO = re.compile(r'stroke="([^"]*)"')        # D-640, lote 6: no tamanho de 16 px o traço de 1,5 (grade 24) vira 1 px cinza claro
+
+
+def dois_tons(texto: str, preenchimento: str) -> str:
+    """Põe `preenchimento` nas formas fechadas (path com «z», rect, circle, polygon, ellipse) desenhadas no traço
+    padrão e sem `fill` próprio. Os SVG continuam de traço só; o preenchimento nasce aqui, na cor do tema."""
+    raiz = _COR_TRACO.search(texto[:texto.find(">")])
+    if raiz is not None and raiz.group(1) != TRACO_PADRAO:
+        return texto
+
+    def trocar(m: re.Match) -> str:
+        forma = m.group(0)
+        if "fill=" in forma:
+            return forma
+        cor = _COR_TRACO.search(forma)
+        if cor is not None and cor.group(1) != TRACO_PADRAO:
+            return forma
+        if m.group(1) == "path":
+            d = re.search(r'\bd="([^"]*)"', forma)
+            if d is None or not re.search(r"[zZ]", d.group(1)):
+                return forma
+        return forma.replace(f"<{m.group(1)}", f'<{m.group(1)} fill="{preenchimento}"', 1)
+    return _FORMA.sub(trocar, texto)
 
 
 @lru_cache(maxsize=None)
@@ -21,6 +51,8 @@ def _renderizador(nome: str, tema: str, pequeno: bool = False):
     from PySide6.QtCore import QByteArray
     from PySide6.QtSvg import QSvgRenderer
     texto = caminho_icone(nome).read_text(encoding="utf-8")
+    if nome not in SEM_DOIS_TONS:
+        texto = dois_tons(texto, TEMAS[tema].icone_preenchimento)
     if pequeno:
         texto = texto.replace('stroke-width="1.5"', f'stroke-width="{TRACO_PEQUENO}"')
     if tema != "claro":

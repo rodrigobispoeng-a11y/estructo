@@ -131,7 +131,8 @@ def test_icone_acompanha_o_tema(qtbot):
     from estructo_ui.tema.qt import icone
 
     def cor_media():
-        img = icone("pilar").pixmap(32, 32).toImage()
+        # AB.1: «linha» só tem traço (o «pilar» ganhou o preenchimento claro dos dois tons, que escurece no escuro)
+        img = icone("linha").pixmap(32, 32).toImage()
         pixels = [img.pixelColor(x, y) for x in range(32) for y in range(32) if img.pixelColor(x, y).alpha() > 200]
         return sum(p.lightness() for p in pixels) / len(pixels)
     claro = cor_media()

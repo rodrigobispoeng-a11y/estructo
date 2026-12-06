@@ -129,6 +129,7 @@ class VigaEntrada:
     # FR.4c2 (procedimento França 9504, D-1167): ((s em m, m_d em kN·m/m), ...) do negativo da laje junto da viga de
     # desnível entre duas lajes (`vigas.desnivel_laje`); vazio = viga sem desnível de laje
     desnivel_laje: tuple = ()
+    desnivel_laje_minima: bool = True          # critério `vigas_desnivel_laje_minima` (D-1167)
 
     def desnivel(self, s: float) -> float:
         """m (≥ 0) do topo em s abaixo do topo mais alto da viga (D-798); 0 com o topo alinhado."""

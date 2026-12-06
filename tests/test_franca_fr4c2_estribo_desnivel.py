@@ -25,12 +25,20 @@ def test_area_do_negativo_na_alma_a_mao():
     xi = (0.68 - math.sqrt(0.68 ** 2 - 4 * 0.272 * kmd)) / (2 * 0.272)
     as_mao = 500 / (d * (1 - 0.4 * xi) * fyd)
     assert as_mao == pytest.approx(0.6704, abs=1e-3)
-    r = al.calcular_desnivel(5.0, 0.20, 0.025, 5.0, 25.0)
+    r = al.calcular_desnivel(5.0, 0.20, 0.025, 5.0, 25.0, com_minima=False)
     assert r.d == pytest.approx(0.1725)
     assert r.as_calc == pytest.approx(as_mao, rel=5e-3)
-    assert r.area == r.as_calc and r.area < r.as_min           # só a calculada (D-1167), sem a mínima
+    assert r.area == r.as_calc and r.area < r.as_min           # só a calculada (critério desligado)
     assert r.por_cm == pytest.approx(r.area / 100)
-    assert "D-1167" in al.texto(r)
+    assert "D-1167" in al.texto(r) and "só a calculada" in al.texto(r)
+
+
+def test_padrao_com_a_minima_a_mao():
+    """Padrão (hipótese conservadora da D-1167): a mínima da 17.3.5.2.1 na faixa 100 × 20 (seção retangular, C25,
+    CA-50: ρmin = 0,150 %): 0,0015 · 100 · 20 = 3,00 cm²/m."""
+    r = al.calcular_desnivel(5.0, 0.20, 0.025, 5.0, 25.0)
+    assert r.as_min == pytest.approx(3.00, abs=0.01)
+    assert r.area == r.as_min and "com a mínima" in al.texto(r)
 
 
 def test_alma_estreita_demais_avisa():
@@ -116,7 +124,9 @@ def test_negativo_grande_aperta_os_estribos(_rebaixada):
     assert por_ramo > t.cortante.asw / e.ramos + a90                      # o desnível manda
     assert e.por_ramo == pytest.approx(por_ramo)
     s_mao = math.floor(min(e.area_ramo / por_ramo, e.ramos * e.area_ramo / e.total_min, e.s_max) * 2 + 1e-9) / 2
-    assert e.s == pytest.approx(s_mao) and e.s < v.dimensionamento.cortante[0].estribos.s
+    assert e.s == pytest.approx(s_mao)
+    base = v.dimensionamento.cortante[0].estribos
+    assert e.por_ramo > base.por_ramo and e.area_ramo / e.s > base.area_ramo / base.s     # mais aço no ramo
 
 
 def test_memoria_da_viga(_rebaixada):
@@ -125,3 +135,34 @@ def test_memoria_da_viga(_rebaixada):
     t = next(t for t in v.dimensionamento.cortante if t.desnivel is not None)
     texto = repr(mv._cortante(t, "Vão 1"))
     assert "As(bw)" in texto and "França 9504" in texto
+
+
+def test_vao_curto_sem_estacao_e_projecao():
+    from types import SimpleNamespace
+
+    from estructo.vigas import desnivel_laje as dl
+    from estructo.vigas import dimensionamento as dm
+    ent = SimpleNamespace(desnivel_laje=((1.00, 4.0), (1.35, 6.0), (3.00, 9.0)))
+    assert dm.md_desnivel_no_vao(ent, 0.9, 2.0) == 6.0                 # as de dentro
+    assert dm.md_desnivel_no_vao(ent, 2.1, 2.6) == 9.0                 # nenhuma dentro: até 0,50 m das faces
+    assert dm.md_desnivel_no_vao(ent, 5.0, 6.0) == 0.0
+    assert dm.md_desnivel_no_vao(ent, 1.5, 2.9) == 0.0                 # vão longo sem estação: sem desnível
+    # eixo em L: (0,0)→(4,0)→(4,3); ponto (2, 0,3) à esquerda do 1º trecho, (4,3; 1) à direita do 2º
+    eixo = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)]
+    s, d, ang = dl._projecao(eixo, (2.0, 0.3))
+    assert (s, d, ang) == pytest.approx((2.0, 0.3, 0.0))
+    s, d, ang = dl._projecao(eixo, (4.3, 1.0))
+    assert (s, d, ang) == pytest.approx((5.0, -0.3, math.pi / 2))
+
+
+def test_acao_local_e_desnivel_no_mesmo_ramo(_rebaixada):
+    """V2 com gancho de fachada (FR.3a) e o desnível: as duas áreas no mesmo ramo (a favor da segurança)."""
+    from estructo.vigas import dimensionamento as dm
+    v = _rebaixada[4]["V2"]
+    ent = replace(v.entrada, acao_local=("Gancho de fachada", 0.0))
+    t = dm.dimensionar_viga(ent, v.esforco, v.dimensionamento.parametros).cortante[0]
+    e = t.estribos
+    a90 = t.torcao.a90 if t.torcao else 0.0
+    assert t.acao_local is not None and t.desnivel is not None
+    assert e.por_ramo == pytest.approx(max(t.cortante.asw / e.ramos + a90, t.cortante.asw_calc / e.ramos + a90
+                                           + t.acao_local.por_cm + t.desnivel.por_cm))

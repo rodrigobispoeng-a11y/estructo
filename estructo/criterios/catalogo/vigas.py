@@ -198,6 +198,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "procedimento França 9504 (D-1167)", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
+    DefinicaoCriterio("vigas_desnivel_laje_minima",
+                      "Vigas: viga de desnível: a armadura do negativo da laje no ramo respeita a mínima de flexão da "
+                      "faixa de 100 cm × bw (desligado: só a calculada)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023 17.3.5.2.1; hipótese conservadora da D-1167", ("escritório", "edifício"),
+                      ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     DefinicaoCriterio("vigas_desnivel_laje_minimo",
                       "Vigas: desnível entre as lajes a partir do qual o estribo da viga recebe o negativo da laje",
                       "Vigas: dimensionamento", 0.01, 0.0, 1.0, "comprimento",
@@ -226,4 +232,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "gama_impacto", "bw_minimo", "h_laje_minimo", "s_minimo_estribo", "laje_reto_minimo")},
     "vigas_desnivel_laje_estribo": ("Vigas",),
     "vigas_desnivel_laje_minimo": ("Vigas",),
+    "vigas_desnivel_laje_minima": ("Vigas",),
 }

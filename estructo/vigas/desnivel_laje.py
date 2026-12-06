@@ -18,6 +18,7 @@ from typing import Sequence
 
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.lajes import esforcos as es
 
 SENO_PERPENDICULAR = 0.70        # |sen| do ângulo barra × eixo a partir do qual a barra de laje cruza a viga (≥ 45°)
 
@@ -62,8 +63,9 @@ def momentos_no_desnivel(proc, eixo: Sequence[tuple[float, float]], b: float, to
     pontos = []                            # (s, lado ±1, laje, m_d ≥ 0)
     faixa: dict[tuple[str, int], list[float]] = {}   # (laje, lado) → [s mín, s máx] das estações junto da viga
     for barra in snap.barras:
-        if barra.tipo != "grelha_laje" or not barra.origem or (barra.largura_tributaria or 0) <= 0:
-            continue
+        if (barra.tipo != "grelha_laje" or not barra.origem or (barra.largura_tributaria or 0) <= 0
+                or es._direcao(barra) is None):
+            continue                       # só as barras da malha, como `lajes.esforcos` (a diagonal do canto, não)
         laje = barra.origem[0].elemento_id
         if laje not in topos:
             continue
@@ -100,6 +102,13 @@ def momentos_no_desnivel(proc, eixo: Sequence[tuple[float, float]], b: float, to
                 saida[k] = max(saida.get(k, 0.0), md)
                 break
     return tuple(sorted(saida.items()))
+
+
+def minima(projeto, edificio, viga) -> bool:
+    """Critério `vigas_desnivel_laje_minima` (D-1167)."""
+    from estructo import criterios as cr
+    return bool(cr.valor_efetivo("vigas_desnivel_laje_minima", getattr(projeto, "criterios", ()) or (), edificio.norma,
+                                 edificio=edificio.id, elemento=viga.id).valor)
 
 
 def do_pavimento(proc, projeto, edificio, pavimento, viga, eixo, inclinacao: float = 0.0

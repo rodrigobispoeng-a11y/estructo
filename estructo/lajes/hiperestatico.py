@@ -21,10 +21,22 @@ flecha da laje pelo cabo).
 3. `combinacoes_com_hiperestatico`: ELU com γp desfavorável (1,2) e, repetida, favorável (0,9); serviço com 1,0
    (NBR 6118:2023, 11.7.1 e tabela 11.1; critérios `lajes_prot_gama_hiper_*`).
 
+LP.4b (06/12/2026):
+4. Hiperestático no ato: o mesmo cálculo com a força em t = 0 (média da força depois do atrito e da acomodação,
+   `elevacao_rpu.forca_no_ato`), caso «Hiperestático de protensão no ato»; entra só na combinação ATOPRO, peso próprio
+   + γ·hiperestático do ato (NBR 6118:2023, 17.2.4.3.2: ações do ato com γf = 1,0; γ do hiperestático no ato pelos
+   critérios, padrões do TQS 1,0 desfavorável e 0,9 favorável).
+5. Forças de alívio de protensão: as forças nodais do caso do hiperestático (momentos c e −c nas pontas de cada
+   barra, as «FORCAS» do TQS) SEM a curvatura livre na barra (sem o «ENGAST»). Os deslocamentos são os mesmos e o
+   momento das barras é o TOTAL da protensão, isostático + hiperestático (Lin & Burns, cap. 10). Fica fora das
+   combinações de projeto (somaria a protensão duas vezes): só a combinação «ALÍVIO», para conferência e flecha.
+6. `combinacoes_especiais`: HIPER, ATOPRO (e a favorável) e ALÍVIO, para os diagramas em planta e a lista do modo
+   Elevação; não entram nas combinações da grelha (as de ELU/serviço seguem as do item 3).
+
 Hipóteses (D-1159): P∞ com a perda estimada da RPU (o «Pinf» do painel do TQS); barra fora de ±45° da direção do cabo
-não recebe; a barra com parte da faixa tributária fora da RPU recebe a fração de dentro; só o hiperestático em
-P∞ (o do ato, P0, fica para quando entrarem as combinações ATOPRO); o caso «Forças de alívio de protensão» do TQS não
-foi reproduzido (os deslocamentos do caso já são os da protensão inteira).
+não recebe; a barra com parte da faixa tributária fora da RPU recebe a fração de dentro. D-1230 (LP.4b): ATOPRO só
+com o peso próprio (o que o TQS grava como «ATOPRO/PP»); força do ato = média ao longo do cabo; alívio fora das
+combinações de projeto.
 """
 from __future__ import annotations
 
@@ -37,6 +49,14 @@ FAVORAVEL = " (hiperestático favorável)"
 COS_MINIMO = math.cos(math.radians(45.0))       # barra fora de ±45° da direção do cabo não recebe (D-1159)
 AMOSTRAS = 5                                     # pontos de Simpson para a média de m1 ao longo da barra
 COMBINACAO_HIPER = "HIPER"                       # a combinação só com o hiperestático (diagramas, como no EAGLPRO)
+CASO_ATO = "Hiperestático de protensão no ato"   # LP.4b: com a força em t = 0
+CASO_ALIVIO = "Forças de alívio de protensão"    # LP.4b: as forças nodais sem a curvatura livre (momento total)
+COMBINACAO_ATO = "ATOPRO"
+COMBINACAO_ALIVIO = "ALÍVIO"
+FINALIDADE_HIPER = "hiperestático"
+FINALIDADE_ATO = "ato da protensão"
+FINALIDADE_ALIVIO = "forças de alívio"
+CASO_PESO_PROPRIO = "PP"
 
 Ponto = tuple[float, float]
 
@@ -65,25 +85,30 @@ class ResultadoHiperestatico:
 
 
 def calcular(grelha, edificio, pavimento, central: dict, data: str = "") -> ResultadoHiperestatico:
-    """«Calcular hiperestático»: os dados de cada RPU do pavimento (`RPU.hiperestatico`). RPU não detalhada entra com
-    o perfil e o número de cabos do pré-dimensionamento e aviso (o LAJ_HIP_NAODET do TQS)."""
+    """«Calcular hiperestático»: os dados de cada RPU do pavimento (`RPU.hiperestatico`), em P∞ e no ato (LP.4b).
+    RPU não detalhada entra com o perfil e o número de cabos do pré-dimensionamento e aviso (o LAJ_HIP_NAODET do
+    TQS)."""
     from estructo.lajes import detalhar_rpus as dt
+    from estructo.lajes import elevacao_rpu as el
     res = ResultadoHiperestatico()
     for rpu in pavimento.rpus:
         if len(rpu.pontos) < 2:
             continue
         try:
-            _env, ev, _c = dt.elevacao_completa(grelha, edificio, pavimento, rpu, central)
+            _env, ev, _c = dt.elevacao_completa(grelha, edificio, pavimento, rpu, central, especiais=False)
         except Exception as erro:          # noqa: BLE001 (RPU sem laje no corte etc.: aviso, as outras seguem)
             res.avisos.append(f"{rpu.nome}: hiperestático não calculado ({erro})")
             continue
         s, m1 = momento_isostatico(ev)
+        p_ato = el.forca_no_ato(ev, rpu, _c)                  # kN/m em t = 0 (LP.4b)
         detalhada = dt.detalhada(rpu)
         if not detalhada:
             res.avisos.append(f"{rpu.nome}: RPU não detalhada; hiperestático com o perfil e o número de cabos do "
                               "pré-dimensionamento («Detalhar todas» antes)")
+        k_ato = p_ato / ev.p_por_metro if ev.p_por_metro > 1e-12 else 0.0
         dados = {"s": [round(x, 4) for x in s], "m1": [round(x, 4) for x in m1],
-                 "p": round(ev.p_por_metro, 4), "n": int(ev.n_adotado), "data": data}
+                 "p": round(ev.p_por_metro, 4), "n": int(ev.n_adotado), "data": data,
+                 "p_ato": round(p_ato, 4), "m1_ato": [round(x * k_ato, 4) for x in m1]}
         res.alteracoes.append((rpu.id, {"hiperestatico": dados, "hiperestatico_calculado": True}))
         res.rpus.append(RpuHiperestatico(rpu.nome, ev.p_por_metro, max((abs(v) for v in m1), default=0.0), detalhada))
     return res
@@ -131,12 +156,12 @@ def eixo_da_rpu(rpu) -> list[Ponto]:
     return pl.polilinha_deslocada(rpu.pontos, (esq + dir_) / 2.0)
 
 
-def momento_da_barra(rpu, a: Ponto, c: Ponto, largura: float) -> float:
+def momento_da_barra(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1") -> float:
     """M1 (kN·m, positivo tracionando embaixo) que a RPU dá à barra de laje de `a` a `c` com a faixa tributária
     `largura` (m): a média de m1 ao longo da barra (Simpson em `AMOSTRAS` pontos) × a largura dela dentro da RPU ×
-    |cos θ| (θ entre a barra e o cabo); 0 fora de ±45° ou fora da faixa."""
+    |cos θ| (θ entre a barra e o cabo); 0 fora de ±45° ou fora da faixa. `chave` «m1_ato»: o do ato (LP.4b)."""
     dados = getattr(rpu, "hiperestatico", None) or {}
-    xs, ys = list(dados.get("s") or ()), list(dados.get("m1") or ())
+    xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
     L = math.dist(a, c)
     if len(xs) < 2 or L < 1e-9:
         return 0.0
@@ -165,14 +190,15 @@ def momento_da_barra(rpu, a: Ponto, c: Ponto, largura: float) -> float:
     return media * dentro * cos
 
 
-def engastamentos(snap, pavimento) -> list:
+def engastamentos(snap, pavimento, ato: bool = False) -> list:
     """Os `EngastamentoBarra` do caso nas barras de laje da grelha `snap` do pavimento, pelas RPUs com o hiperestático
     calculado. Vetor global = M1 × y local da barra (a curvatura livre da barra é a do momento isostático: o esforço
-    My = −M interno da barra engastada vale M1, `contrato.EngastamentoBarra`)."""
+    My = −M interno da barra engastada vale M1, `contrato.EngastamentoBarra`). `ato`: o caso do ato (m1 em t = 0)."""
+    chave, caso, prefixo = ("m1_ato", CASO_ATO, "HIPA") if ato else ("m1", CASO, "HIP")
     from estructo.analitico import contrato as ct
     from estructo.analitico.solver import snapshot as ss
     rpus = [r for r in getattr(pavimento, "rpus", []) or [] if r.hiperestatico_calculado
-            and (getattr(r, "hiperestatico", None) or {}).get("s")]
+            and (getattr(r, "hiperestatico", None) or {}).get("s") and (getattr(r, "hiperestatico", None) or {}).get(chave)]
     if not rpus:
         return []
     lajes = {str(la.id) for la in pavimento.lajes}
@@ -187,25 +213,53 @@ def engastamentos(snap, pavimento) -> list:
         oj = offsets.get(b.offset_j, (0.0, 0.0, 0.0)) if b.offset_j else (0.0, 0.0, 0.0)
         pa = (ni.x + oi[0], ni.y + oi[1], ni.z + oi[2])
         pc = (nj.x + oj[0], nj.y + oj[1], nj.z + oj[2])
-        m = sum(momento_da_barra(r, pa[:2], pc[:2], float(b.largura_tributaria)) for r in rpus)
+        m = sum(momento_da_barra(r, pa[:2], pc[:2], float(b.largura_tributaria), chave) for r in rpus)
         if abs(m) < 1e-9:
             continue
         _x, y, _z = ss._eixos_locais(b, pa, pc)
-        saida.append(ct.EngastamentoBarra(f"HIP:{b.id}", CASO, b.id, tuple(float(m * v) for v in y),
+        saida.append(ct.EngastamentoBarra(f"{prefixo}:{b.id}", caso, b.id, tuple(float(m * v) for v in y),
                                           (ct.OrigemAnalitica(b.origem[0].elemento_id, 0, "carga", None,
                                                               b.origem[0].ocorrencia, 1, "hiperestatico_protensao"),)))
     return saida
 
 
+def cargas_de_alivio(snap, engastes) -> list:
+    """LP.4b: as forças de alívio de protensão: em cada barra com o engastamento do hiperestático, o momento +c no nó
+    i e −c no nó j (as forças nodais equivalentes que o solver soma para a curvatura livre, `nucleo._Dados`), como
+    `CargaNodal` do caso «Forças de alívio de protensão». Sem a curvatura livre na barra, o momento dela é o total."""
+    from estructo.analitico import contrato as ct
+    barras = {b.id: b for b in snap.barras}
+    acc: dict[str, list[float]] = {}
+    origem: dict[str, tuple] = {}
+    for e in engastes:
+        b = barras[e.barra_id]
+        for no, sinal in ((b.no_i, 1.0), (b.no_j, -1.0)):
+            v = acc.setdefault(no, [0.0, 0.0, 0.0])
+            for k in range(3):
+                v[k] += sinal * e.momento[k]
+            origem.setdefault(no, e.origem)
+    return [ct.CargaNodal(f"ALI:{no}", CASO_ALIVIO, no, (0.0, 0.0, 0.0), tuple(float(x) for x in v), origem[no])
+            for no, v in sorted(acc.items()) if any(abs(x) > 1e-12 for x in v)]
+
+
 def com_hiperestatico(snap, pavimento):
-    """A grelha com o caso «Hiperestático de protensão» (no conjunto de rigidez dos outros casos) quando alguma RPU
-    tem o hiperestático calculado; senão a mesma grelha."""
+    """A grelha com os casos «Hiperestático de protensão» (P∞), «… no ato» (t = 0) e «Forças de alívio de protensão»
+    (no conjunto de rigidez dos outros casos) quando alguma RPU tem o hiperestático calculado; senão a mesma grelha.
+    RPU calculada antes da LP.4b (sem o «m1_ato») fica sem o caso do ato até recalcular."""
     from estructo.analitico import contrato as ct
     eng = engastamentos(snap, pavimento)
     if not eng or not snap.casos or any(c.id == CASO for c in snap.casos):
         return snap
-    caso = ct.CasoAnalise(CASO, snap.casos[0].conjunto_id, "hiperestático de protensão das lajes (LP.4)", TIPO)
-    return ct.com_hash(replace(snap, casos=(*snap.casos, caso), engastamentos=(*snap.engastamentos, *eng)))
+    conj = snap.casos[0].conjunto_id
+    casos = [ct.CasoAnalise(CASO, conj, "hiperestático de protensão das lajes (LP.4)", TIPO)]
+    ato = engastamentos(snap, pavimento, ato=True)
+    if ato:
+        casos.append(ct.CasoAnalise(CASO_ATO, conj, "hiperestático de protensão das lajes no ato, t = 0 (LP.4b)", TIPO))
+    alivio = cargas_de_alivio(snap, eng)
+    if alivio:
+        casos.append(ct.CasoAnalise(CASO_ALIVIO, conj, "forças de alívio de protensão das lajes (LP.4b)", TIPO))
+    return ct.com_hash(replace(snap, casos=(*snap.casos, *casos), engastamentos=(*snap.engastamentos, *eng, *ato),
+                               cargas_nodais=(*snap.cargas_nodais, *alivio)))
 
 
 def avisos(pavimento) -> list[str]:
@@ -235,10 +289,34 @@ def combinacoes_com_hiperestatico(combs, gama_desfavoravel: float = 1.2, gama_fa
     return saida[:k] + favoraveis + saida[k:]
 
 
+def combinacoes_especiais(casos, gama_ato_desfavoravel: float = 1.0, gama_ato_favoravel: float = 0.9) -> list:
+    """LP.4b: as combinações dos diagramas em planta e da lista do modo Elevação que não são de projeto, como as do
+    EAGLPRO: HIPER (hiperestático em P∞), ATOPRO (peso próprio + γ·hiperestático no ato, NBR 6118:2023, 17.2.4.3.2,
+    ações do ato com γf = 1,0; com γ favorável repetida) e ALÍVIO (forças de alívio: o momento total da protensão).
+    Só as dos casos que existem em `casos` (nomes dos casos resolvidos)."""
+    from estructo.analitico import combinacoes as cm
+    casos = set(casos)
+    saida = []
+    if CASO in casos:
+        saida.append(combinacao_hiper())
+    if CASO_PESO_PROPRIO in casos:
+        if CASO_ATO in casos:
+            for nome, g in ((COMBINACAO_ATO, gama_ato_desfavoravel), (COMBINACAO_ATO + FAVORAVEL, gama_ato_favoravel)):
+                saida.append(cm.CombinacaoAnalise(nome, FINALIDADE_ATO, ((CASO_PESO_PROPRIO, 1.0), (CASO_ATO, g)),
+                                                  "ato da protensão: peso próprio + hiperestático no ato (17.2.4.3.2)"))
+        else:
+            saida.append(cm.CombinacaoAnalise(COMBINACAO_ATO, FINALIDADE_ATO, ((CASO_PESO_PROPRIO, 1.0),),
+                                              "ato da protensão: peso próprio (17.2.4.3.2)"))
+    if CASO_ALIVIO in casos:
+        saida.append(cm.CombinacaoAnalise(COMBINACAO_ALIVIO, FINALIDADE_ALIVIO, ((CASO_ALIVIO, 1.0),),
+                                          "forças de alívio de protensão (momento total do cabo)"))
+    return saida
+
+
 def combinacao_hiper():
     """A combinação só com o hiperestático (γ = 1), para os diagramas em planta (a «HIPER» do EAGLPRO)."""
     from estructo.analitico import combinacoes as cm
-    return cm.CombinacaoAnalise(COMBINACAO_HIPER, "hiperestático", ((CASO, 1.0),), "hiperestático de protensão")
+    return cm.CombinacaoAnalise(COMBINACAO_HIPER, FINALIDADE_HIPER, ((CASO, 1.0),), "hiperestático de protensão")
 
 
 def gamas(projeto, edificio, pavimento) -> tuple[float, float]:
@@ -251,3 +329,9 @@ def gamas(projeto, edificio, pavimento) -> tuple[float, float]:
                                       edificio=getattr(edificio, "id", None),
                                       pavimento=getattr(pavimento, "id", None)).valor)
     return v("gama_hiper_desfavoravel"), v("gama_hiper_favoravel")
+
+
+def gamas_ato(central: dict) -> tuple[float, float]:
+    """(γ desfavorável, γ favorável) do hiperestático no ato pelos critérios (padrões do TQS 1,0 e 0,9)."""
+    return (float(central.get("gama_hiper_ato_desfavoravel", 1.0)),
+            float(central.get("gama_hiper_ato_favoravel", 0.9)))

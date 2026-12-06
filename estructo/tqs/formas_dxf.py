@@ -59,6 +59,11 @@ CAMADA_SECAO_SUPERIOR = "241"
 # T.10f (OBRA-2 02-COBERTURA, FOR0004.DXF): o DXF exportado pelo TQS dá nome ao nível pelo LAYERST.DAT da fôrma
 # («VIGAINV,201,0,7»); o DWG nativo traz o número. Nome do DXF → nível usado aqui
 NIVEIS_POR_NOME = {"VIGAINV": CAMADA_FACES_OCULTAS, "VAZIOS": CAMADA_SECAO_SUPERIOR}
+# T.10n: o nível em que algumas fôrmas do TQS desenham os eixos de locação (Rangel FOR0002.DWG: linhas no 105, círculos
+# no 28, títulos no 29 TITEIXOS, nenhuma no 205 EIXOS). Só vale sem nenhuma linha EIXOS, e só a linha com um TITEIXOS a
+# até `DISTANCIA_TITULO_EIXO` de uma das pontas.
+CAMADAS_EIXO_ALTERNATIVAS = ("105",)
+DISTANCIA_TITULO_EIXO = 1.0   # m
 CAMADAS_TEXTO = ("NOMEPIL", "DIMPIL", "NOMEVIGA", "DIMVIGA", "NOMELAJE", "DIMLAJE", CAMADA_TITULO_SAPATA, "TITEIXOS")
 
 
@@ -75,6 +80,7 @@ class CotaTQS:
     a: Ponto
     b: Ponto
     posicao: Ponto               # onde está o texto
+    linha: Ponto | None = None   # T.10: um ponto da linha de cota (o meio dela), m; None se não foi achada
 
 
 @dataclass(frozen=True)
@@ -156,8 +162,8 @@ def ler_formas(caminho: str | Path) -> FormasTQS:
 def formas_das_entidades(entidades) -> FormasTQS:
     pilares, circulos, textos, sapatas, linhas_eixo = [], [], {}, [], []
     cotas, ilegiveis, insercoes, outras, faces_v, bordas, ocultas, degraus = [], [], [], [], [], [], [], []
-    cota_aberta, pontos_cota = None, []
-    superiores = []
+    cota_aberta, pontos_cota, tracos_cota = None, [], []
+    superiores, eixo_alternativo = [], []
 
     def em_m(pts):
         return [(p[0] * CM, p[1] * CM) for p in pts]
@@ -204,6 +210,14 @@ def formas_das_entidades(entidades) -> FormasTQS:
             insercoes.append(em_m(e.pontos[:1])[0])
         elif camada == "EIXOS" and tipo == "LINE":
             linhas_eixo.append(tuple(em_m(e.pontos[:2])))
+        elif camada in CAMADAS_EIXO_ALTERNATIVAS and tipo == "LINE":
+            eixo_alternativo.append(tuple(em_m(e.pontos[:2])))
+        elif tipo == "COTA":                         # T.10: cotagem associativa do DWG nativo (`formas_dwg`)
+            cota = _cota_do_dwg(e)
+            if cota is None:
+                ilegiveis.append("(DWG)")
+            else:
+                cotas.append(cota)
         elif camada == "COTAS" and tipo == "TEXT":
             if cota_aberta is not None:
                 ilegiveis.append(cota_aberta.texto)
@@ -212,27 +226,66 @@ def formas_das_entidades(entidades) -> FormasTQS:
                 and math.dist(e.pontos[0], e.pontos[1]) <= 1e-9:
             pontos_cota.append(em_m(e.pontos[:1])[0])
             if len(pontos_cota) == 2:
-                cota = _cota(cota_aberta, *pontos_cota)
+                cota = _cota(cota_aberta, *pontos_cota, tracos_cota)
                 if cota is None:
                     ilegiveis.append(cota_aberta.texto)
                 else:
                     cotas.append(cota)
-                cota_aberta = None
+                cota_aberta, tracos_cota = None, []
+        elif camada == "COTAS" and tipo == "LINE" and cota_aberta is None:
+            tracos_cota.append(tuple(em_m(e.pontos[:2])))   # T.10: linha de cota, chamadas e tiques antes do TEXT
         if tipo == "TEXT" and camada in CAMADAS_TEXTO:
             textos.setdefault(camada, []).append((e.texto, em_m(e.pontos[:1])[0]))
     if cota_aberta is not None:
         ilegiveis.append(cota_aberta.texto)
     eixos = []
-    for linha in linhas_eixo:                        # o nome é o TITEIXOS mais perto de uma das pontas
+
+    def titulo(linha):                               # o nome é o TITEIXOS mais perto de uma das pontas
         perto = sorted((min(math.dist(q, linha[0]), math.dist(q, linha[1])), t)
                        for t, q in textos.get("TITEIXOS", []))
-        eixos.append((perto[0][1] if perto and perto[0][0] <= 1.0 else "", linha))
+        return perto[0][1] if perto and perto[0][0] <= DISTANCIA_TITULO_EIXO else ""
+
+    eixos = [(titulo(linha), linha) for linha in linhas_eixo]
+    if not eixos:                 # T.10n (Rangel FOR0002.DWG): eixos no nível 105; só a linha com título na ponta
+        eixos = [(t, linha) for linha in eixo_alternativo if (t := titulo(linha)) and math.dist(*linha) > 1e-9]
     return FormasTQS(tuple(pilares), tuple(circulos), textos, tuple(sapatas), tuple(eixos), tuple(cotas),
                      tuple(ilegiveis), tuple(dict.fromkeys(insercoes)), tuple(outras), tuple(faces_v), tuple(bordas),
                      tuple(ocultas), tuple(degraus), tuple(superiores))
 
 
-def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
+def texto_da_medida(medida_m: float) -> str:
+    """O valor que o TQS escreve na cota da fôrma: cm com uma casa, sem o «.0» (FOR0004: «158.5», «19», «2501.9»)."""
+    return f"{round(medida_m / CM, 1):.1f}".removesuffix(".0")
+
+
+def _cota_do_dwg(e: EntidadeForma) -> CotaTQS | None:
+    """T.10: a cota da cotagem associativa do DWG (`formas_dwg._cota_associativa`): pontos A, B, meio da linha de cota
+    e texto, em cm; rotação = direção da medida. O texto é a medida (o bloco não guarda o valor escrito)."""
+    a, b, meio, texto = ((q[0] * CM, q[1] * CM) for q in e.pontos)
+    r = math.radians(e.rotacao)
+    d = (math.cos(r), math.sin(r))
+    medida = abs((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1])
+    if medida <= 1e-9:
+        return None
+    return CotaTQS(texto_da_medida(medida), round(medida / CM, 1) * CM, d, a, b, texto, meio)
+
+
+def _linha_de_cota(tracos, d: Ponto, a: Ponto, b: Ponto) -> Ponto | None:
+    """O meio da linha de cota entre os traços que vêm antes do TEXT no DXF: o traço paralelo à medida que cobre a
+    projeção dos dois pontos medidos (as chamadas são perpendiculares e os tiques, curtos e oblíquos)."""
+    ca, cb = sorted((a[0] * d[0] + a[1] * d[1], b[0] * d[0] + b[1] * d[1]))
+    melhor = None
+    for p, q in tracos:
+        comp = math.dist(p, q)
+        if comp <= 1e-9 or abs(((q[0] - p[0]) * d[1] - (q[1] - p[1]) * d[0]) / comp) > TOLERANCIA_PARALELO:
+            continue
+        cp, cq = sorted((p[0] * d[0] + p[1] * d[1], q[0] * d[0] + q[1] * d[1]))
+        if cp <= ca + 1e-6 and cq >= cb - 1e-6 and (melhor is None or comp < melhor[0]):
+            melhor = (comp, ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2))
+    return None if melhor is None else melhor[1]
+
+
+def _cota(texto: EntidadeForma, a: Ponto, b: Ponto, tracos=()) -> CotaTQS | None:
     """A cota do TEXT e dos dois pontos medidos, se o valor escrito for a medida na direção do texto."""
     try:
         valor = float(texto.texto.strip().replace(",", ".")) * CM
@@ -244,7 +297,7 @@ def _cota(texto: EntidadeForma, a: Ponto, b: Ponto) -> CotaTQS | None:
     if abs(medida - valor) > TOLERANCIA_TEXTO_COTA:
         return None
     p = texto.pontos[0]
-    return CotaTQS(texto.texto.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM))
+    return CotaTQS(texto.texto.strip(), valor, d, a, b, (p[0] * CM, p[1] * CM), _linha_de_cota(tracos, d, a, b))
 
 
 def _mesmo_contorno(a, b, tol: float) -> bool:
@@ -816,9 +869,34 @@ def _linhas_de_referencia(edificio, pav, figs) -> list[tuple[str, Segmento]]:
             linhas += [(rotulo, tuple(a)) for a in f.arestas]
         if f.tipo in ("Pilar", "Bloco") and f.eixo:
             linhas.append((f"centro do {rotulo}", (tuple(f.eixo[0]), tuple(f.eixo[0]))))
+    linhas += _eixos_dos_blocos(pav)
     for x in getattr(edificio, "eixos", []) or []:
         if eixo_visivel(x, pav.id) and len(x.pontos) >= 2:
             linhas.append((f"eixo {x.nome}", (tuple(x.pontos[0]), tuple(x.pontos[-1]))))
+    return linhas
+
+
+MARGEM_EIXO_BLOCO = 1.0   # m: D-1213 (hipótese) quanto o eixo do bloco passa do contorno
+
+
+def _eixos_dos_blocos(pav) -> list[tuple[str, Segmento]]:
+    """T.10n (Rangel 00-TOPO-FUND, FOR0002.DWG): o TQS desenha os dois eixos de cada bloco (nível 139, pela origem, nas
+    direções do bloco) e a fôrma cota do eixo de locação até eles, num ponto qualquer da linha, não no centro. Cada
+    eixo do bloco é referência: passa pela origem e vai `MARGEM_EIXO_BLOCO` além do contorno (D-1213, hipótese)."""
+    from estructo.modelo import blocos as bl
+    linhas = []
+    for bloco in getattr(pav, "blocos", []) or []:
+        try:
+            local = [(float(x), float(y)) for x, y in bloco.contorno]
+            if not local:
+                continue
+            xs, ys = [q[0] for q in local], [q[1] for q in local]
+            m = MARGEM_EIXO_BLOCO
+            for a, b in (((min(xs) - m, 0.0), (max(xs) + m, 0.0)), ((0.0, min(ys) - m), (0.0, max(ys) + m))):
+                linhas.append((f"eixo do bloco {bloco.nome}",
+                               (tuple(map(float, bl.para_planta(bloco, a))), tuple(map(float, bl.para_planta(bloco, b))))))
+        except (TypeError, ValueError, AttributeError):
+            continue
     return linhas
 
 

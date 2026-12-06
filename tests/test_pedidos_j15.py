@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtCore import QPointF
 
 from estructo.modelo import Obra, Projeto
@@ -81,18 +82,31 @@ def test_simbolos_de_apoio_na_verificacao(qtbot):
     assert "pilar" in tipos and tipos <= {"pilar", "viga", "livre", "indefinido"}
     assert RAIO_APOIO < 6                                     # menor que o símbolo anterior (raio 6)
     for m in marcas:
+        # 05/12/2026 (Rodrigo, «símbolo de apoio de vigas deve ser como no TQS»), legenda do Modelador do TQS (TQS Docs,
+        # Modelador Estrutural › Vigas): todos com o círculo; pilar = triângulo cheio (hachura sólida, pedido das 22h50) com o vértice no centro e a
+        # base abaixo do círculo; recebe viga = retângulo cheio mais comprido que o círculo
         filhos = m.childItems()
-        if m.data(2) == "indefinido":                         # "*" sem círculo
+        if m.data(2) == "indefinido":                         # "*" sem círculo (Rodrigo manteve, 05/12 22h51)
             assert m.path().isEmpty() and len(filhos) == 1
             continue
         caixa = m.path().boundingRect()
         assert caixa.width() == pytest.approx(2 * RAIO_APOIO)
         if m.data(2) == "livre":                              # só o círculo
             assert filhos == []
-        elif m.data(2) == "pilar":                            # triângulo inscrito: os 3 vértices no círculo
-            caminho = filhos[0].path()
+            continue
+        assert len(filhos) == 1
+        dentro = filhos[0]
+        hachura = dentro.brush().style() == Qt.BrushStyle.SolidPattern     # cheio, sem traços inclinados
+        if m.data(2) == "pilar":
+            caminho = dentro.path()
             pts = [caminho.elementAt(k) for k in range(3)]
-            assert [math.hypot(p.x, p.y) for p in pts] == pytest.approx([RAIO_APOIO] * 3)
+            assert (pts[0].x, pts[0].y) == pytest.approx((0, 0))            # vértice no centro do círculo
+            assert min(p.y for p in pts[1:]) > RAIO_APOIO                     # base abaixo do círculo (y para baixo)
+            assert hachura
+        elif m.data(2) == "viga":
+            r = dentro.path().boundingRect()
+            assert r.width() > 2 * RAIO_APOIO and r.height() < RAIO_APOIO * 1.2   # comprido, ao longo da que recebe
+            assert hachura
 
 
 # ---- J.15d → D-65 (11/11/2026 19h03): sem prioridade por tipo; o de cima no pixel, senão o mais perto ---------------

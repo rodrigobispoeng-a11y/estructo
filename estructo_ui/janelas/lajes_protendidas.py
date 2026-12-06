@@ -43,6 +43,10 @@ BRILHO, LARGURA_BRILHO_PX = "#A0FFFFFF", 6.0
 # diagramas em planta: as cores do editor de armaduras de lajes (positivo ciano, negativo vermelho, valores em verde;
 # Eng. Rodrigo, 06/12/2026 01h20 UTC, no lugar do verde de 05/12)
 ENVOLTORIA_ELU = "Envoltória ELU"                 # LP.4: a outra opção da lista da Geral é a «HIPER»
+DESCRICAO_ESPECIAL = {                            # LP.4b: combinações especiais da lista da Geral
+    "HIPER": "hiperestático de protensão", "ATOPRO": "ato da protensão, PP + hiperestático em t = 0",
+    "ATOPRO (hiperestático favorável)": "ato da protensão com o hiperestático favorável",
+    "ALÍVIO": "forças de alívio, momento total do cabo"}
 EIXO_DA_DIRECAO = {"Principal": "x", "Secundária": "y"}      # como no EAGLPRO: Principal (Horizontal), Secundária (Vertical)
 COR_GRIP = "#4FA3FF"
 PASSO_PONTO = 0.01        # m: o ponto clicado vai ao centímetro
@@ -960,13 +964,14 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_LAJE_MM
         un = _um()
         afastamento = planta.altura_no_modelo(AFASTAMENTO_TEXTO_LAJE_MM, self.area.escala_vista)
-        hiper = self.combinacao_planta.currentText() == hp.COMBINACAO_HIPER and hp.CASO in g.resultados
+        nome = self.combinacao_planta.currentText()
+        especial = next((c for c in self._especiais(g) if c.nome == nome), None)
         s = lv.diagramas(g, [la.id for la in self.pavimento.lajes], eixo, _m, un, False,
                          omitir_zero=True, afastamento=afastamento,
-                         combinacoes=[hp.combinacao_hiper()] if hiper else None)
+                         combinacoes=[especial] if especial is not None else None)
         self.area.mostrar_sobreposicao("diagramas", s)
         self.area.atualizar()                       # as RPUs e RTEs por cima dos diagramas
-        qual = "HIPER, hiperestático de protensão" if hiper else "envoltória de ELU"
+        qual = f"{nome}, {DESCRICAO_ESPECIAL.get(nome, nome)}" if especial is not None else "envoltória de ELU"
         self.rodape.setText(f"Diagramas de momento fletor das barras em {eixo} (direção {self.area.direcao.lower()}, "
                             f"{un}/m, {qual}): ciano positivo, vermelho negativo")
 
@@ -975,11 +980,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         return tuple((r.id, (r.hiperestatico or {}).get("data"), len((r.hiperestatico or {}).get("s") or ()))
                      for r in self.pavimento.rpus if r.hiperestatico_calculado)
 
+    def _especiais(self, g) -> list:
+        """HIPER, ATOPRO e ALÍVIO da grelha (LP.4b), com os γ do hiperestático no ato dos critérios."""
+        if g is None:
+            return []
+        return hp.combinacoes_especiais(g.resultados, *hp.gamas_ato(self.criterios_protensao()))
+
     def _combinacoes_da_planta(self) -> None:
-        """A lista da Geral: «Envoltória ELU» e, com o hiperestático na grelha, «HIPER» (como no EAGLPRO, que só
-        mostra a HIPER depois de calculado)."""
+        """A lista da Geral: «Envoltória ELU» e, com o hiperestático na grelha, «HIPER», «ATOPRO» e «ALÍVIO» (como no
+        EAGLPRO, que só mostra a HIPER depois de calculado; LP.4b)."""
         g = self._grelha
-        itens = [ENVOLTORIA_ELU] + ([hp.COMBINACAO_HIPER] if g is not None and hp.CASO in g.resultados else [])
+        tem = g is not None and hp.CASO in g.resultados
+        itens = [ENVOLTORIA_ELU] + ([c.nome for c in self._especiais(g)] if tem else [])
         atual = self.combinacao_planta.currentText()
         self.combinacao_planta.blockSignals(True)
         self.combinacao_planta.clear()
@@ -1117,7 +1129,10 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   "reto_vao", "semi_extremo", "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo",
                   "cordoalhas_por_cabo", "apoios", "inflexao_momento_nulo",
                   "wk_lim", "eta_b", "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva",
-                  "gama_hiper_favoravel", "gama_hiper_desfavoravel")
+                  "gama_hiper_favoravel", "gama_hiper_desfavoravel",
+                  # LP.4b: ato da protensão
+                  "compressao_ato", "tracao_ato", "fckj", "gama_p_ato", "gama_hiper_ato_favoravel",
+                  "gama_hiper_ato_desfavoravel")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -1131,8 +1146,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             return None, None
         env, ev, c = dt.elevacao_completa(g, self.edificio, self.pavimento, rpu, self.criterios_protensao())
         self.elevacao.criterios = c
-        fin = {k.nome: k.finalidade for k in g.combinacoes}
-        self.elevacao.finalidades = [fin.get(n, "") for n in env.combinacoes]
+        self.elevacao.finalidades = dt.finalidades_da_elevacao(g, env, c)
         self.elevacao.fck = float(self.edificio.fck_do_pavimento(self.pavimento))
         return env, ev
 

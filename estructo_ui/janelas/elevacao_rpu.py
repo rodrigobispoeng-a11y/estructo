@@ -81,6 +81,12 @@ def _fmt(v: float, casas: int = 2) -> str:
     return texto.replace(".", ",")
 
 
+# LP.4b: o que cada combinação especial mostra (a 2ª linha do painel)
+NOTAS_ESPECIAIS = {"HIPER": "hiperestático de protensão (P∞)",
+                   "ATOPRO": "ato: PP + hiperestático em t = 0",
+                   "ALÍVIO": "forças de alívio: M total do cabo"}
+
+
 class VistaElevacaoRpu(QWidget):
     """Elevação de uma RPU: `mostrar(rpu, elevacao, envoltoria, combinacao)`."""
 
@@ -125,6 +131,35 @@ class VistaElevacaoRpu(QWidget):
     def finalidade(self) -> str:
         return self.finalidades[self.combinacao] if 0 <= self.combinacao < len(self.finalidades) else ""
 
+    def no_ato(self) -> bool:
+        """A combinação escolhida é a do ato da protensão (ATOPRO, LP.4b)."""
+        return (self.finalidade() or "").lower() == el.FINALIDADE_ATO
+
+    def isostatico(self) -> bool:
+        """HIPER ou ALÍVIO (LP.4b): a curva verde é o momento isostático M1 = P∞·e (o Mcab não se compara com elas)."""
+        return (self.finalidade() or "").lower() in ("hiperestático", "forças de alívio")
+
+    def curva_do_cabo(self) -> list[float]:
+        """A curva verde do quadro de momentos: Mcab (ou Mcab0 no ato) ou, na HIPER e na ALÍVIO, M1 = P∞·e
+        (alívio = hiperestático + M1)."""
+        ev, s = self.ev, self.env.s
+        if self.isostatico():
+            return [ev.p_por_metro * ev.excentricidade(x) for x in s]
+        pc = self.p_combinacao()
+        return [ev.mcab_do_cabo(x, pc) for x in s]
+
+    def rotulo_curva_do_cabo(self) -> str:
+        return "M1" if self.isostatico() else ("Mcab0" if self.no_ato() else "Mcab")
+
+    def p_combinacao(self) -> float | None:
+        """Força de protensão por metro das curvas da combinação (kN/m): no ato γp·P(t = 0) (17.2.4.3.2); nas demais
+        None, a P∞ adotada (LP.4b)."""
+        if not self.no_ato() or self.ev is None:
+            return None
+        from estructo.lajes import detalhar_rpus as dt
+        return self._memo(f"p_ato:{self.combinacao}",
+                          lambda: dt.forca_da_combinacao(self.ev, self.rpu, el.FINALIDADE_ATO, self.criterios))
+
     def momentos_de_projeto(self) -> list[float]:
         """Momento de projeto da combinação (critérios «momento positivo/negativo»: padrão do TQS, positivo máximo
         no corte e negativo médio na largura)."""
@@ -137,8 +172,9 @@ class VistaElevacaoRpu(QWidget):
         """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com Pinf e o momento de
         projeto (modo Tensões)."""
         sup, inf = [], []
+        pc = self.p_combinacao()
         for x, m in zip(self.env.s, self.momentos_de_projeto()):
-            a, b = self.ev.tensoes(x, m)
+            a, b = self.ev.tensoes(x, m, pc)
             sup.append(a)
             inf.append(b)
         return sup, inf
@@ -151,10 +187,7 @@ class VistaElevacaoRpu(QWidget):
                                 float(c.get("ep", el.EP_MPA)))
 
     def limites(self) -> tuple[float | None, float | None]:
-        c = self.criterios
-        return el.limites_de_tensao(self.finalidade(), self.fck, float(c.get("compressao_qp", 0.6)),
-                                    float(c.get("tracao_qp", 0.0)), float(c.get("compressao_freq", 0.6)),
-                                    float(c.get("tracao_freq", 1.5)))
+        return el.limites_pelos_criterios(self.finalidade(), self.fck, self.criterios)
 
     def excedidos(self) -> bool:
         """Algum ponto passa dos limites de tensão da combinação (o «Limite(s) de tensões excedido» do EAGLPRO)."""
@@ -315,7 +348,7 @@ class VistaElevacaoRpu(QWidget):
         self._titulo(p, q, f"Momentos fletores ({self._um()}/m)")
         ev, s, m = self.ev, self.env.s, self.momentos()
         mx, mn = self.picos()
-        mc = [ev.mcab_do_cabo(x) for x in s]
+        mc = self.curva_do_cabo()
         curvas = ((mx, COR_MAXIMO, 1.4), (mn, COR_MINIMO, 1.4), (m, COR_MEDIO, 2.0), (mc, COR_MCAB, 2.0))
         escala_v = max([abs(v) for c, _cor, _l in curvas for v in c] + [1e-9])
         zero = q.top() + 40.0 + (q.height() - 50.0) * 0.5
@@ -327,11 +360,12 @@ class VistaElevacaoRpu(QWidget):
         p.setPen(QPen(CINZA, 1, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(self.x_de(s[0], q), zero), QPointF(self.x_de(s[-1], q), zero))
         for valores, cor, largura in curvas:
-            p.setPen(QPen(cor, largura))
+            tracejada = valores is mc and self.isostatico()            # M1 de referência, tracejado (LP.4b)
+            p.setPen(QPen(cor, largura, Qt.PenStyle.DashLine if tracejada else Qt.PenStyle.SolidLine))
             p.drawPolyline(QPolygonF([QPointF(self.x_de(x, q), y(v)) for x, v in zip(s, valores)]))
         p.setFont(QFont("Consolas", 9))
         x = q.right() - 10.0
-        for rotulo, cor in reversed((("Mcab", COR_MCAB), ("médio", COR_MEDIO), ("máximo", COR_MAXIMO),
+        for rotulo, cor in reversed(((self.rotulo_curva_do_cabo(), COR_MCAB), ("médio", COR_MEDIO), ("máximo", COR_MAXIMO),
                                      ("mínimo", COR_MINIMO))):
             largura = QFontMetricsF(p.font()).horizontalAdvance(rotulo)
             x -= largura
@@ -730,8 +764,9 @@ class VistaElevacaoRpu(QWidget):
             linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO), ("σsup", lambda i: _fmt(sup[i]), VERDE),
                       ("σinf", lambda i: _fmt(inf[i]), VERDE))
         else:
+            mc = self.curva_do_cabo()
             linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
-                      ("Mcab", lambda i: _fmt(self._m(ev.mcab_do_cabo(s[i]))), COR_MCAB),
+                      (self.rotulo_curva_do_cabo(), lambda i: _fmt(self._m(mc[i])), COR_MCAB),
                       ("Mmáx", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
                       ("Mméd", lambda i: _fmt(self._m(m[i])), COR_MEDIO),
                       ("Mmín", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
@@ -816,26 +851,41 @@ class VistaElevacaoRpu(QWidget):
             return linhas
         if self.modo == "tensoes":
             lc, lt = self.limites()
-            pa = [ev.tensao_media(x) for x in self.env.s]
-            return [f"Combinação: {self.rotulo_combinacao()}", "",
-                    f"fck        = {_fmt(self.fck, 0)} MPa",
-                    f"fctk,inf   = {_fmt(el.fctk_inf(self.fck))} MPa",
+            pc = self.p_combinacao()
+            pa = [ev.tensao_media(x, pc) for x in self.env.s]
+            if pc is not None:                         # ato da protensão (LP.4b): fckj, γp·P0
+                c = self.criterios
+                fckj = float(c.get("fckj", 21.0))
+                topo = [f"fckj       = {_fmt(fckj, 0)} MPa",
+                        f"fctk,inf,j = {_fmt(el.fctk_inf(fckj))} MPa"]
+                forca = [f"γp ato     = {_fmt(float(c.get('gama_p_ato', 1.1)), 2)}",
+                         f"P0·γp      = {_fmt(self._f(pc * ev.largura / max(ev.n_adotado, 1)))} {uf}/cabo"]
+                rotulo_n = "Tensão normal (γp·P0/S):"
+                hip = "Limites: 17.2.4.3.2, D-1230"
+            else:
+                topo = [f"fck        = {_fmt(self.fck, 0)} MPa", f"fctk,inf   = {_fmt(el.fctk_inf(self.fck))} MPa"]
+                forca = [f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}"]
+                rotulo_n = "Tensão normal (Pinf/S):"
+                hip = "Limites: hipótese D-1154"
+            return [f"Combinação: {self.rotulo_combinacao()}", "", *topo,
                     f"Lim. compr.= {'—' if lc is None else _fmt(lc) + ' MPa'}",
                     f"Lim. tração= {'—' if lt is None else _fmt(lt) + ' MPa'}",
                     f"Cabos      = {ev.n_adotado}",
                     f"Cord./cabo = {r.cordoalhas_por_cabo}",
-                    f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}",
+                    *forca,
                     f"Hip. grelha= {'Sim' if r.hiperestatico_calculado else 'Não'}",
                     "",
-                    "Tensão normal (Pinf/S):",
+                    rotulo_n,
                     f" Mínima = {_fmt(min(pa))} MPa",
                     f" Máxima = {_fmt(max(pa))} MPa",
                     f" Média  = {_fmt(sum(pa) / len(pa))} MPa",
                     "",
                     "Tensões: (+) tração",
-                    "Limites: hipótese D-1154"]
+                    hip]
         esp = pl.espacamento(r, ev.n_adotado) * 100.0
-        return [f"Combinação: {self.rotulo_combinacao()}", "",
+        pc = self.p_combinacao()
+        nota = NOTAS_ESPECIAIS.get(self.rotulo_combinacao().split(" (")[0], "")
+        return [f"Combinação: {self.rotulo_combinacao()}", nota,
                 f"RPU        = {r.nome}",
                 f"Cabos      = {ev.n_adotado}" + ("  (dado)" if ev.fixado else ""),
                 f"Cord./cabo = {r.cordoalhas_por_cabo}",
@@ -843,14 +893,16 @@ class VistaElevacaoRpu(QWidget):
                 f"Espaç.     = {_fmt(esp, 1)} cm",
                 f"Perda      = {_fmt(100 * r.perda_estimada, 0)} %",
                 f"P0         = {_fmt(self._f(ev.p0))} {uf}",
-                f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}",
+                (f"Pt=0·γp    = {_fmt(self._f(pc * ev.largura / max(ev.n_adotado, 1)))} {uf}" if pc is not None
+                 else f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}"),
                 f"Aço        = {el._cordoalha_da_bitola(r.bitola)}",
                 f"Hip. grelha= {'Sim' if r.hiperestatico_calculado else 'Não'}",
                 f"Larg. RPU  = {_fmt(r.largura * 100, 0)} cm",
                 f"Comp. RPU  = {_fmt(ev.comprimento * 100, 0)} cm",
                 self._linha_altura(),
                 "",
-                "Mcab = Pinf·ei + Pinf·Wi/S",
+                ("M1 = Pinf·e (isostático)" if self.isostatico() else
+                 "Mcab0 = P0·ei + P0·Wi/S" if pc is not None else "Mcab = Pinf·ei + Pinf·Wi/S"),
                 "",
                 "Número de cabos",
                 f" pelos esforços (QP)   = {ev.n_esforcos}",

@@ -115,6 +115,7 @@ INCLINACAO_ENGARRAFAMENTO_ESCRITORIO = 1.0 / 5.0   # P1 Lance 5 do escritório: 
 RECUO_MAX_ENGARRAFAMENTO_CM = 7.5           # ACI 318-19, 10.7.4: face que recua 75 mm ou mais não engarrafa
 FATOR_FORCA_DOBRA = 1.5                     # ACI 318-19, 10.7.4: estribos na dobra para 1,5 × a componente horizontal
 FAIXA_DOBRA_CM = 15.0                       # ACI 318-19, 10.7.4: estribos a até 150 mm da dobra
+AFASTAMENTO_ALTERNADA_CM = 20  # FR.2b: procedimento França 9300, emenda alternada de 40φ + 20 cm (D-1160)
 GANCHO_ARRANQUE_CM = 20       # gancho de 90° no pé do arranque, critério do escritório (prancha-modelo; D-311)
 # junção do arranque com o primeiro lance (U.13e3f, D-317): como o critério "Juntar armadura do arranque e primeiro
 # lance" do TQS-Pilar (docs.tqs.com.br id=564442381, 8.1), que junta a partir de uma bitola mínima e até um pé-direito
@@ -251,6 +252,12 @@ class PosicaoPilar:
     aberto: bool = False
     # grampo sem envolver o estribo, em toda barra que não é de canto (critério `pilares_grampos`, D-425)
     em_toda_barra: bool = False
+    # FR.2b (emenda alternada, D-1160): o grupo das barras que emendam mais acima (zigue-zague no contorno,
+    # `grupo_alternado`); medidas_cm = (quanto o pé da barra fica acima do nível da base do lance, cm)
+    alternada: bool = False
+    # FR.2c2 (fundação com mais de 2 m, D-1162): o grupo do arranque que entra só máx(40φ; ℓb,nec) na fundação, reto,
+    # sem chegar ao fundo; medidas_cm = (quanto entra abaixo do nível, cm)
+    curto: bool = False
 
 
 @dataclass(frozen=True)
@@ -278,6 +285,9 @@ class EmendaPilar:
     estribos: int             # no trecho do traspasse, mais os 2 a 4φ além das extremidades; 0 = faixa constante (D-356)
     no_lance_de_baixo: bool = False   # seção que diminui (U.13e2a): esperas do lance no topo do lance de baixo
     descida_cm: float = 0.0
+    # FR.2b (procedimento França 9300, D-1160): emenda alternada; metade das barras emenda `alternada_cm` acima da outra
+    # metade (ℓ0 + afastamento); 0 = todas na mesma seção
+    alternada_cm: int = 0
 
 
 @dataclass(frozen=True)
@@ -301,6 +311,8 @@ class ArmacaoPilar:
     # último lance sobem acima do nível do fundo do reservatório (D-1069), cm; 0 = regra desligada
     acrescimo_sapata_cm: int = 0
     topo_reservatorio_cm: int = 0
+    # FR.2c2 (D-1162): quanto o grupo curto do arranque entra na fundação alta (cm); 0 = todas até o fundo
+    arranque_curto_cm: int = 0
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)
@@ -598,6 +610,68 @@ def grampos_das_caixas(la: LanceArmacao, cobrimento: float) -> list[tuple]:
     return medidas
 
 
+def afastamento_emenda_alternada_cm(l0_cm: int) -> int:
+    """Afastamento (cm) entre o fim de uma emenda e o começo da alternada: máx(20 cm do procedimento França 9300;
+    0,2·ℓ0), de 5 em 5 cm para cima (NBR 6118:2023, 9.5.2.1: extremidades a menos de 0,2·ℓ0 = mesma seção)."""
+    return max(AFASTAMENTO_ALTERNADA_CM, _para_cima(0.2 * l0_cm))
+
+
+def grupo_alternado(pontos) -> set:
+    """Índices das barras do grupo que emenda mais acima (FR.2b): em volta do contorno, uma sim, uma não (zigue-zague),
+    pela ordem do ângulo em torno do centro das barras; a primeira (menor ângulo a partir de −x) fica no grupo de baixo."""
+    pts = list(pontos)
+    if len(pts) < 2:
+        return set()
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    ordem = sorted(range(len(pts)), key=lambda k: (round(math.atan2(pts[k][1] - cy, pts[k][0] - cx), 9), k))
+    return {k for r, k in enumerate(ordem) if r % 2}
+
+
+def entrada_curta_cm(fck: float, bitola_mm: float, aco: str = "CA-50", n_phi: int = TRASPASSE_N_PHI) -> int:
+    """FR.2c2 (procedimento França 9300, D-1162): quanto o grupo curto do arranque entra na fundação alta, cm: n·φ do
+    escritório (40φ), nunca menos que ℓb,nec da barra reta comprimida (NBR 6118:2023, 9.4.2.5, As,calc/As,ef = 1 e
+    α = 1, boa aderência; reta, sem gancho), de 5 em 5 cm para cima."""
+    return _para_cima(max(n_phi * bitola_mm / 10.0, anc.lb_nec(fck, bitola_mm, 1.0, 1.0, aco, True) / 10.0))
+
+
+def barras_curtas(la: LanceArmacao) -> int:
+    """FR.2c2 (D-1162, HIPÓTESE): quantas barras do arranque entram só a entrada curta na fundação alta. Retangular: os
+    4 cantos sempre até o fundo (apoiam a gaiola) e as intermediárias alternadas, uma até o fundo e a seguinte curta,
+    ⌊(n − 4)/2⌋; circular: alternadas, ⌊n/2⌋. Pelo menos metade das barras chega ao fundo. L, U e T: todas até o fundo
+    (a colocação dessas seções ainda não é feita)."""
+    if la.forma == "circular":
+        return la.n_barras // 2
+    if la.forma == "retangular" and la.n_barras > 4:
+        return (la.n_barras - 4) // 2
+    return 0
+
+
+def grupo_curto(pontos, cantos=()) -> set:
+    """Índices das barras do grupo curto (FR.2c2, `barras_curtas`): as que não são de canto, pela ordem do ângulo em
+    torno do centro das barras (como o `grupo_alternado`), uma sim, uma não, a primeira até o fundo."""
+    pts = list(pontos)
+    fora = set(cantos)
+    if not pts:
+        return set()
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    ordem = sorted((k for k in range(len(pts)) if k not in fora),
+                   key=lambda k: (round(math.atan2(pts[k][1] - cy, pts[k][0] - cx), 9), k))
+    return {k for r, k in enumerate(ordem) if r % 2}
+
+
+def folga_na_emenda(la: LanceArmacao, cobrimento: float, phi_mm: float) -> float | None:
+    """Folga livre (m) entre os pares de barras emendadas lado a lado (o par ocupa 2φ), na face de barras mais juntas:
+    espaçamento entre eixos − 2φ. None sem o arranjo (não verificável)."""
+    if la.forma != "retangular" or la.arranjo is None:
+        return None
+    nx, ny = la.arranjo
+    util = 2.0 * (cobrimento + la.estribo_mm / 1000.0) + la.bitola_mm / 1000.0
+    eixos = [(lado - util) / (n - 1) for lado, n in ((la.b, nx), (la.h, ny)) if n > 1]
+    return min(eixos) - 2.0 * phi_mm / 1000.0 if eixos else None
+
+
 def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: float, aco: str = "CA-50",
                 aco_estribo: str = "CA-60", embutimento_arranque: float | None = None,
                 gancho_arranque_cm: int = GANCHO_ARRANQUE_CM, n_phi: int = TRASPASSE_N_PHI,
@@ -607,7 +681,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 variacao_secao: str = VARIACAO_ESPERAS,
                 estribo_parede: str = ESTRIBO_PAREDE_FECHADO, grampos: str = GRAMPO_ENVOLVE,
                 tirante: TiranteArmacao | None = None, acrescimo_sapata_cm: int = 0,
-                topo_reservatorio_cm: int = 0) -> ArmacaoPilar:
+                topo_reservatorio_cm: int = 0,
+                emenda_alternada: tuple | None = None, traspasse_2lb: bool = False,
+                arranque_curto_cm: int = 0) -> ArmacaoPilar:
     """Posições do pilar a partir dos `lances` (de baixo para cima, `LanceArmacao`). `prolongamento_topo` (m,
     obrigatório): armadura e estribos passam do nível do último lance. `embutimento_arranque` (m): as barras do
     primeiro lance entram na fundação com o gancho `gancho_arranque_cm` no pé (o arranque, N1); None = sem arranque.
@@ -655,7 +731,25 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     que morre no fundo do reservatório; as barras do último lance sobem esse tanto acima do nível (para dentro das
     paredes da caixa), no lugar do `fim_no_topo` e do `prolongamento_topo`, e a faixa de estribos termina no nível.
     Menor que ℓb,nec da barra: pendência (ancoragem nas paredes não verificada, 9.4.2.5).
+    `emenda_alternada` (FR.2b, procedimento França 9300, critério `pilares_emenda_alternada`, D-1160): (pé-direito
+    mínimo em m, folga mínima em m, taxa máxima); None = nunca. A emenda no pé do lance i (seção igual, mesmo número de
+    barras, bitola única, sem tirante) alterna quando o lance i tem pé-direito ≥ o mínimo, ou a folga entre os pares
+    emendados (`folga_na_emenda`) é menor que a mínima, ou a taxa na emenda (As de baixo + As de cima)/Ac passa da
+    máxima. Metade das barras (`grupo_alternado`) emenda D = ℓ0 + g acima (g = `afastamento_emenda_alternada_cm`):
+    as de baixo sobem D a mais, as de cima nascem D acima do nível. Com «Mais estribos no traspasse», a faixa adensada
+    cobre ℓ0 + D. Não cabe no lance (D + ℓ0 ≥ altura): fica na mesma seção, com pendência.
+    `traspasse_2lb` (FR.2c1, procedimento França 9300, critério `pilares_traspasse_balanco`, D-1161): pilar em
+    balanço, travado numa só direção, de tração e compressão ou de compatibilização; todas as emendas com o traspasse
+    de 2·ℓb (o da 9.5.2.2 com α0t = 2: ℓ0t = 2·ℓb,nec), como se as barras fossem tracionadas, nunca os n·φ do
+    escritório (D-422).
+    `arranque_curto_cm` (FR.2c2, procedimento França 9300, critério `pilares_arranque_bloco_alto`, D-1162): fundação
+    mais alta que o limite do critério `pilares_arranque_bloco_alto_altura` (padrão 2,00 m); `barras_curtas` do arranque entram só esse tanto abaixo do nível (retas, sem gancho;
+    `entrada_curta_cm`) e as demais vão até o fundo com o gancho. 0 = todas até o fundo. Não vale no tirante, no
+    primeiro lance com tração (inclusive o 2·ℓb da FR.2c1), com a emenda alternada no pé do 2º lance e o arranque
+    junto, nem quando a entrada curta não é menor que o embutimento.
     """
+    if arranque_curto_cm < 0:
+        raise ValueError("entrada curta do arranque negativa")
     if acrescimo_sapata_cm < 0 or topo_reservatorio_cm < 0:
         raise ValueError("acréscimo da sapata ou traspasse no reservatório negativo")
     if tirante is not None:
@@ -663,6 +757,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     reservatorio = topo_reservatorio_cm > 0
     if reservatorio:
         fim_no_topo, prolongamento_topo = False, topo_reservatorio_cm / 100.0
+    if traspasse_2lb and tirante is None:          # FR.2c1, D-1161: 2·ℓb (9.5.2.2, α0t = 2) em todas as emendas
+        lances = [replace(la, tracionadas=True) for la in lances]
+        traspasse_escritorio = False
     if tirante is not None:
         lances = [replace(la, tracionadas=True) for la in lances]
         embutimento_arranque = tirante.embutimento_pe
@@ -854,6 +951,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         if phi > PHI_MAX_TRASPASSE:
             raise ArmacaoNaoCoberta(f"barra φ{phi:g} > 32 mm não se emenda por traspasse (9.5.2.1)")
     emendas, pendencias = [], []
+    alterna: dict = {}          # FR.2b: emenda no pé do lance i → D (cm)
     for i, pares in sorted(variacao.items()):
         sem = lances[i].n_barras - len(pares)
         if sem and i not in chumba:
@@ -915,12 +1013,54 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         if _escritorio(lances[i - 1], lances[i]):
             _aplicar_escritorio(i)
     engarrafamentos = []
+    if emenda_alternada is not None and tirante is None:
+        pd_min, folga_min, taxa_max = emenda_alternada
+        for i in range(1, len(lances)):
+            a, b = lances[i - 1], lances[i]
+            if (i in reduz or i in engarrafa or i in variacao or i in chumba or i in dist or a.mista or b.mista
+                    or a.n_barras != b.n_barras or a.n_barras < 4 or b.forma not in ("retangular", "circular")
+                    or a.forma != b.forma):
+                continue
+            phi = de_baixo[i][0]
+            folga = folga_na_emenda(b, cobrimento, phi)
+            area = lambda la: sum(q * math.pi * (f / 2000.0) ** 2 for f, q in la.barras_por_bitola)  # noqa: E731
+            taxa = (area(a) + area(b)) / (b.b * b.h if b.forma == "retangular" else math.pi * b.b ** 2 / 4.0)
+            if not (b.altura >= pd_min - 1e-9 or (folga is not None and folga < folga_min - 1e-9)
+                    or taxa > taxa_max + 1e-12):
+                continue
+            lj = l0(i)
+            d = lj + afastamento_emenda_alternada_cm(lj)
+            if d + lj >= b.altura * 100.0 - 1e-6:
+                pendencias.append(f"emenda alternada no pé do lance {b.nivel} não cabe no lance (ℓ0 = {lj} cm, "
+                                  f"deslocamento {d} cm): todas as barras emendadas na mesma seção (D-1160)")
+                continue
+            alterna[i] = d
 
+    curtas = 0
+    if embutimento_arranque is not None and arranque_curto_cm > 0 and tirante is None and not lances[0].tracionadas \
+            and arranque_curto_cm < embutimento_arranque * 100.0 - 1e-6:
+        # FR.2c2 (D-1162): fundação alta, parte das barras entra só a entrada curta
+        curtas = barras_curtas(lances[0])
+        if curtas and not separado and 1 in alterna:
+            pendencias.append("fundação com mais de 2 m: todas as barras do arranque vão até o fundo, porque a emenda "
+                              "do 2º lance é alternada e o arranque sai junto com o 1º lance (D-1162)")
+            curtas = 0
     if embutimento_arranque is not None:
         p0 = lances[0]
-        c = gancho_arranque_cm + math.ceil(embutimento_arranque * 100.0 - 1e-6) + \
-            (l0(0) if separado else comprimento_longitudinal(0))
+        resto_arr = l0(0) if separado else comprimento_longitudinal(0)
+        c = gancho_arranque_cm + math.ceil(embutimento_arranque * 100.0 - 1e-6) + resto_arr
         for phi, q in p0.barras_por_bitola:
+            if curtas and abs(phi - p0.bitola_mm) < 1e-9:
+                # FR.2c2 (D-1162): as intermediárias alternadas entram só a entrada curta, retas (N logo depois do N1)
+                brutas.append(("arranque", phi, c, q - curtas, p0.nivel, (), None))
+                brutas.append(("arranque", phi, arranque_curto_cm + resto_arr, curtas, p0.nivel,
+                               (int(arranque_curto_cm),), "curto"))
+                continue
+            if not separado and 1 in alterna:          # FR.2b: metade do arranque junto sobe D a mais
+                q_b = q // 2
+                brutas.append(("arranque", phi, c, q - q_b, p0.nivel, (), None))
+                brutas.append(("arranque", phi, c + alterna[1], q_b, p0.nivel, (0,), "alternada"))
+                continue
             brutas.append(("arranque", phi, c, q, p0.nivel, (), None))
     for i, la in enumerate(lances):
         ultimo = i == len(lances) - 1
@@ -959,16 +1099,17 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         for j in aqui:
             phi_e, trac_e = de_baixo[j]
             lj = l0(j)
-            resto -= lj + (folga_topo(i) if j != i else 0.0)
+            zona = lj + alterna.get(j, 0)          # FR.2b: a faixa da emenda cobre as duas emendas
+            resto -= zona + (folga_topo(i) if j != i else 0.0)
             if resto <= 0.0:
                 raise ArmacaoNaoCoberta(f"traspasse de {lj} cm maior que o lance {la.nivel}")
             ramos = ramos_na_emenda(phi_e, la.estribo_mm, aco, aco_t)
             por_terco = math.ceil(ramos / (2 * RAMOS_POR_ESTRIBO) - 1e-9)    # estribos em cada terço extremo
             s_e = min(s_cm, lj / 3.0 / por_terco)
-            n_emenda = math.ceil(lj / s_e - 1e-9) + 2                         # + 2 a 4φ além das extremidades
+            n_emenda = math.ceil(zona / s_e - 1e-9) + 2                       # + 2 a 4φ além das extremidades
             n_est += n_emenda
             emendas.append(EmendaPilar(lances[j].nivel, phi_e, lj, trac_e, ramos, round(s_e, 1), n_emenda,
-                                       j != i, descida(j) if j != i else 0.0))
+                                       j != i, descida(j) if j != i else 0.0, alterna.get(j, 0)))
         if estribos_traspasse == TRASPASSE_CONSTANTE and aqui:
             # faixa única no lance com o espaçamento do próprio lance, sem o adensamento do traspasse e sem os 2
             # estribos além das pontas: decisão do Eng. Rodrigo na D-356 (15/11/2026 13h42 Cuiabá); a 9.5.2.4 não é
@@ -1057,7 +1198,14 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 # morrem no nível de cima menos o cobrimento (modelo do TQS, Eng. Rodrigo 19/11/2026; 7.4.7)
                 c_morre = math.floor(la.altura * 100.0 - cobrimento * 100.0 + 1e-6)
                 q -= n_morre
-            if q > 0:
+            if q > 0 and (i in alterna or i + 1 in alterna):
+                # FR.2b (D-1160): o grupo alternado começa D(pé) acima do nível e termina D(topo) mais acima
+                c_a = comprimento_longitudinal(i)
+                q_b = q // 2
+                brutas.append(("longitudinal", phi, c_a, q - q_b, la.nivel, (), None))
+                brutas.append(("longitudinal", phi, c_a - alterna.get(i, 0) + alterna.get(i + 1, 0), q_b, la.nivel,
+                               (alterna.get(i, 0),), "alternada"))
+            elif q > 0:
                 brutas.append(("longitudinal", phi, comprimento_longitudinal(i), q, la.nivel, (), None))
             if n_morre and phi == la.bitola_mm:   # logo depois das que continuam (N seguinte, como no modelo)
                 brutas.append(("longitudinal", phi, c_morre, n_morre, la.nivel, (), "morre"))
@@ -1080,14 +1228,14 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                           f"{prolongamento_topo * 100.0:.0f} cm < ℓb,nec = {lb_nec_cm:.0f} cm (9.4.2.5; D-309)")
     posicoes: list[PosicaoPilar] = []
     for tipo, phi, c, q, nivel, med, s in brutas:
-        morre, dobra = s == "morre", s == "engarrafa"
-        if morre or dobra:
+        morre, dobra, alt, curto = s == "morre", s == "engarrafa", s == "alternada", s == "curto"
+        if morre or dobra or alt or curto:
             s = None
         aberto = tipo == "estribo" and nivel in abertos
         todas = tipo == "grampo" and grampos == GRAMPO_TODAS
         igual = next((p for p in posicoes if (p.tipo, p.bitola_mm, p.comprimento_cm, p.medidas_cm, p.espacamento_cm,
-                                              p.morre, p.engarrafa, p.aberto, p.em_toda_barra)
-                      == (tipo, phi, c, med, s, morre, dobra, aberto, todas)), None)
+                                              p.morre, p.engarrafa, p.aberto, p.em_toda_barra, p.alternada, p.curto)
+                      == (tipo, phi, c, med, s, morre, dobra, aberto, todas, alt, curto)), None)
         if igual is not None:
             igual.quantidade += q
             if nivel in igual.lances:          # dois retângulos iguais no mesmo lance (abas da U, U.13e3e2)
@@ -1097,7 +1245,7 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
                 igual.quantidades.append(q)
             continue
         posicoes.append(PosicaoPilar(len(posicoes) + 1, tipo, phi, c, q, [nivel], med, s, [q], morre, dobra, aberto,
-                                     todas))
+                                     todas, alt, curto))
     n_fund = 0
     if embutimento_arranque is not None and estribos_fundacao:
         n_fund = estribos_na_fundacao(embutimento_arranque, lances[0].s_estribo * 100.0)
@@ -1107,4 +1255,5 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
     return ArmacaoPilar(tuple(posicoes), dict(trasp), tuple(emendas), tuple(pendencias), embutimento_arranque,
                         gancho_arranque_cm if embutimento_arranque is not None else 0, tuple(engarrafamentos),
                         n_fund, gancho_topo, tirante is not None,
-                        acrescimo_sapata_cm=int(acrescimo_sapata_cm), topo_reservatorio_cm=int(topo_reservatorio_cm))
+                        acrescimo_sapata_cm=int(acrescimo_sapata_cm), topo_reservatorio_cm=int(topo_reservatorio_cm),
+                        arranque_curto_cm=int(arranque_curto_cm) if curtas else 0)

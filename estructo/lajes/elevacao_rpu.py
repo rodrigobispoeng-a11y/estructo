@@ -409,7 +409,12 @@ def cabo_dentro_dos_limites(cabo: vpro.Cabo, s: list[float], limites: list[tuple
 
 def _perfil_gravado(rpu, comprimento_cm: float, tol: float = 1.0) -> list[vpro.Ponto] | None:
     """Os pontos do perfil editado guardado na RPU (x, z em cm; θ em graus), se valem para o comprimento atual."""
-    bruto = list(getattr(rpu, "perfil", None) or [])
+    return _pontos_do_perfil(getattr(rpu, "perfil", None), comprimento_cm, tol)
+
+
+def _pontos_do_perfil(bruto, comprimento_cm: float, tol: float = 1.0) -> list[vpro.Ponto] | None:
+    """Os pontos (x, z, θ) gravados como `vpro.Ponto`, se vão de 0 ao comprimento atual (cm)."""
+    bruto = list(bruto or [])
     if len(bruto) < 2:
         return None
     pts = sorted((vpro.Ponto(float(x), float(z), float(th)) for x, z, th in bruto), key=lambda p: p.x)
@@ -459,6 +464,11 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     avisos_perfil: list[str] = []
     if getattr(rpu, "perfil", None) and gravado is None:
         avisos_perfil.append("Perfil editado descartado: o comprimento da RPU mudou; refeito pelos critérios")
+    # LP.3c2: perfil e número de cabos preservados pelo «Detalhar todas» (quando não há perfil editado nem número dado)
+    detalhe = dict(getattr(rpu, "detalhe", None) or {})
+    do_detalhe = None
+    if gravado is None and detalhe.get("perfil"):
+        do_detalhe = _pontos_do_perfil(detalhe["perfil"], (s[-1] - s[0]) * 100.0)
     if detalhamento is None:
         cabo = perfil_parabolico(notaveis, z_cg, z_lo, z_hi, inflexao, rpu.nome)
     else:
@@ -472,6 +482,9 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     if gravado is not None:                       # o perfil editado vale; os pontos notáveis ficam os dos critérios
         cabo = vpro.Cabo(rpu.nome, elevacao=gravado)
         avisos_perfil.append("Perfil editado (gravado na RPU); «Recalcular perfil» volta ao dos critérios")
+    elif do_detalhe is not None:
+        cabo = vpro.Cabo(rpu.nome, elevacao=do_detalhe)
+        avisos_perfil.append("Perfil preservado do «Detalhar todas»")
     limites = [limites_do_cabo(rpu, sc, ref) for sc in secoes]
     cabo, ajustes = cabo_dentro_dos_limites(cabo, s, limites)
     p0, pinf = forca_por_cabo(rpu)
@@ -488,10 +501,14 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     n_comp = math.ceil(SIGMA_CP_MIN * 1000.0 * a_max / pinf - 1e-9)           # MPa·m² = 1000 kN
     n_smin = _n_maximo_por_espacamento(rpu, espacamento_min)
     fixado = int(rpu.numero_cabos) > 0
-    n = int(rpu.numero_cabos) if fixado else min(max(n_esf, n_smax, n_comp, 1), n_smin)
+    n_detalhe = int(detalhe.get("n", 0) or 0)
+    n = (int(rpu.numero_cabos) if fixado else n_detalhe if n_detalhe > 0
+         else min(max(n_esf, n_smax, n_comp, 1), n_smin))
     avisos = [f"Número de cabos pré-dimensionados em função dos esforços = {n_esf}"]
     if fixado:
         avisos.append(f"Número de cabos dado na RPU (ADOTADO) = {n}")
+    elif n_detalhe > 0:
+        avisos.append(f"Número de cabos preservado do «Detalhar todas» (ADOTADO) = {n}")
     elif n == n_smin and max(n_esf, n_smax, n_comp) > n_smin:
         avisos.append(f"Número máximo de cabos em função do espaçamento mínimo de {100 * espacamento_min:.0f} cm "
                       f"(ADOTADO) = {n}")
@@ -503,7 +520,7 @@ def elevacao(rpu, secoes, s: list[float], m_qp_max: list[float], m_qp_min: list[
     if ajustes:
         avisos.append("Perfil ajustado aos limites da seção (variação de altura) em s = "
                       + ", ".join(f"{x:.2f}".replace(".", ",") for x in ajustes) + " m")
-    if fixado and n < max(n_smax, n_comp):
+    if (fixado or n_detalhe > 0) and n < max(n_smax, n_comp):
         avisos.append(f"Com {n} cabos a RPU não atende ao espaçamento máximo ou à compressão média de 1 MPa "
                       "(NBR 6118, 20.3.2.1)")
     return ElevacaoRpu(rpu.id, s[-1] - s[0], list(s), list(secoes), b, notaveis, cabo, p0, pinf, n_esf, n_smax, n_comp, n_smin, n,
@@ -639,6 +656,9 @@ def da_envoltoria(rpu, pavimento, env_qp, env_todas=None, inflexao: float = INFL
     corte e negativo pela média na largura, como o padrão do TQS)."""
     todas = env_todas or env_qp
     secoes = secoes_da_rpu(pavimento, rpu, todas)
+    if getattr(rpu, "alturas", None):             # LP.3c2: «Altura da laje na RPU» por faixa
+        from estructo.lajes import diagramas_rpu as dr
+        secoes = dr.aplicar_alturas(secoes, todas.s, rpu.alturas, float(rpu.largura), todas.s[0])
     mmax = momentos_de_projeto(env_qp.por_metro_max(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),
                                positivo, negativo)
     mmin = momentos_de_projeto(env_qp.por_metro_min(), env_qp.pico_por_metro_max(), env_qp.pico_por_metro_min(),

@@ -1409,6 +1409,7 @@ class JanelaEdificio(QDialog):
         e.eixos = copy.deepcopy(self.original.eixos)
         e.grupos_titulos = copy.deepcopy(getattr(self.original, "grupos_titulos", []))   # G.18: títulos replicados
         e.cotagens = copy.deepcopy(getattr(self.original, "cotagens", []))   # G.17c: cotagem automática
+        e.perfis_cabos = copy.deepcopy(getattr(self.original, "perfis_cabos", []))   # LP.3c2: catálogo de perfis
         e.processamento = copy.deepcopy(self.original.processamento)   # só a execução grava (D.2P)
         # configuração de desenho do edifício: segue do original (ou do template carregado); antes de 11/11/2026 o
         # esquema de plotagem se perdia ao aplicar os Dados do edifício

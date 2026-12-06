@@ -799,7 +799,7 @@ def test_numero_do_cabo_no_meio_do_feixe(editor, monkeypatch):
     monkeypatch.setattr(editor.area, "mostrar_sobreposicao", lambda nome, sobre: pegos.__setitem__(nome, sobre))
     editor.area._escala = 400.0                                    # px/m: o número cabe entre os cabos
     editor.area.desenhar_cabos()
-    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == str(pl.numero_da_rpu(r))]
+    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == f"F{pl.numero_da_rpu(r)}"]   # «F1» (06/12)
     assert len(numeros) == len(editor.pavimento.cabos_laje)
     for (p, _t), c in zip(numeros, sorted(editor.pavimento.cabos_laje, key=lambda c: c.indice)):
         meio = pl._ponto_medio(c.pontos)

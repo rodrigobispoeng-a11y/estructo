@@ -133,7 +133,7 @@ def linhas_dos_cabos_de_laje(cabos, ponta: float = PONTA_PROTENSAO,
     saida = []
     for (num, nn, phi, unit, na, npas, ni, a_ini, a_fim), lista in sorted(grupos.items(), key=lambda kv: kv[0]):
         q = len(lista)
-        saida.append(LinhaCabo(f"C{num}", nn, phi, q, unit, round(unit * nn * q, 1), na * nn * q, npas * nn * q,
+        saida.append(LinhaCabo(f"F{num}", nn, phi, q, unit, round(unit * nn * q, 1), na * nn * q, npas * nn * q,
                                ni * nn * q, a_ini, a_fim, massa_linear_da_bitola(phi, massa_linear)))
     return saida
 

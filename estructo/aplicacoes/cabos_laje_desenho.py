@@ -264,9 +264,10 @@ def documento(edificio, pavimento, escala: int = ld.E, titulos_forma: bool = Tru
             cands = []
             for f in (0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65):
                 cands += _candidatos_ao_longo(ec.ponto_em(c.pontos, f * L), cc.angulo_em(c.pontos, f * L),
-                                              str(c.numero), NUMERO_MM, mm, deslocamentos=(0.0,))
+                                              cp.nome_do_feixe(c.numero), NUMERO_MM, mm,
+                                              deslocamentos=(0.0,))
             base, _w, _h, a = col.colocar(cands)
-            objetos.append(ld._texto(N_NUMEROS, str(c.numero), base, NUMERO_MM, math.radians(a)))
+            objetos.append(ld._texto(N_NUMEROS, cp.nome_do_feixe(c.numero), base, NUMERO_MM, math.radians(a)))
 
     # retas pontilhadas perpendiculares ao feixe nas pontas e em cada ponto da elevação (06/12/2026) e, na ponta delas,
     # fora do feixe, a cota em cadeia das distâncias entre os pontos (estilo DETALHE, G.19: tiques nas retas)

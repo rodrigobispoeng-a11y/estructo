@@ -184,7 +184,7 @@ class PlantaProtendidas(VistaDocumento):
                     sobre.linhas.append((linha, COR_CABO))
                 if numerar and self.camadas.get("numeros", True):    # no meio do feixe (regra do Eng. Rodrigo, 06/12/2026)
                     m = self._lugar_do_numero(c, cabos)
-                    sobre.textos.append((str(c.numero), (m[0], m[1] + self._m(3)), 0.0, 1.8, COR_CABO))
+                    sobre.textos.append((cp.nome_do_feixe(c.numero), (m[0], m[1] + self._m(3)), 0.0, 1.8, COR_CABO))
         self._marcas_de_interferencia(sobre, cabos)
         self._cotas_de_altura(sobre, cabos)
         alvo = self._previa if (self._grip is not None and isinstance(self._grip[0], pl.CaboLaje)) else (

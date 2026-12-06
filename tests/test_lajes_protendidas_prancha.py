@@ -127,9 +127,9 @@ def test_tabela_dos_cabos_de_laje_a_mao():
                 ancoragem_fim="Ativa", alongamento_inicio=31.0, alongamento_fim=30.6)]
     linhas = ptab.linhas_dos_cabos_de_laje(r5 + [desv] + r2)
     assert [(l.cabo, l.quantidade, l.unitario, l.total, l.ativas, l.passivas, l.along_ini, l.along_fim)
-            for l in linhas] == [("C2", 1, 11.8, 23.6, 4, 0, 31, 31),
-                                 ("C5", 4, 20.9, 167.2, 8, 8, 0, 130),
-                                 ("C5", 1, 21.2, 42.4, 2, 2, 0, 130)]
+            for l in linhas] == [("F2", 1, 11.8, 23.6, 4, 0, 31, 31),
+                                 ("F5", 4, 20.9, 167.2, 8, 8, 0, 130),
+                                 ("F5", 1, 21.2, 42.4, 2, 2, 0, 130)]
     (r,) = ptab.resumo(linhas)
     assert r.comprimento == pytest.approx(23.6 + 167.2 + 42.4) and r.peso == pytest.approx(233.2 * 0.890)
     assert ptab.massa_linear_da_bitola(15.2) == pytest.approx(0.890 + 0.41 * 0.785, abs=1e-3)
@@ -145,7 +145,7 @@ def test_tabela_na_prancha_mantem_o_numero_da_rpu():
     orig = rp.documentos_da_folha
     try:
         rp.documentos_da_folha = lambda _e, _f: [doc_laje, doc_viga]
-        assert [l.cabo for l in rp.linhas_protensao(None, "f")] == ["C7", "C2"]
+        assert [l.cabo for l in rp.linhas_protensao(None, "f")] == ["F7", "C2"]
     finally:
         rp.documentos_da_folha = orig
 
@@ -199,7 +199,7 @@ def test_planta_de_cabos_do_pavimento():
     assert sf.categoria_do_nivel(dict(cld.NIVEIS_CABOS)[cld.N_CABOS]) == "ferro"
     assert sf.categoria_do_nivel(dict(cld.NIVEIS_CABOS)[cld.N_COTAS]) == "textos"
     tab = doc.aplicacao["protensao"]
-    assert tab["nomes_fixos"] and [l["cabo"] for l in tab["tabela"]] == ["C5", "C9"]
+    assert tab["nomes_fixos"] and [l["cabo"] for l in tab["tabela"]] == ["F5", "F9"]
 
 
 def test_detalhar_gera_a_planta_de_cabos():

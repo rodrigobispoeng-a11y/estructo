@@ -69,6 +69,8 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "gl_inativos": ("resolve", "grelha: UZ, RX e RY"),
     "carga_barra": ("resolve", "uniforme global no trecho deformável"),
     "carga_concentrada": ("resolve", "força e momento globais num ponto do trecho deformável (S.3a)"),
+    "engastamento_barra": ("resolve", "momento interno constante da barra engastada: curvatura livre imposta, "
+                           "hiperestático de protensão (LP.4)"),
     "casca": ("resolve", "casca plana de 4 nós, MITC4 + membrana com drilling (S.7b0, ADR-0012); apoio elástico de "
               "Winkler consistente (S.7b2)"),
     "carga_superficie": ("resolve", "pressão bilinear na normal e carga global uniforme por área (S.7b1)"),
@@ -169,6 +171,11 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
                                f"({c.barra_id})"))
         elif not 0.0 <= c.posicao <= _comprimento(snap, b, offsets) + 1e-9:
             erros.append(_erro("S2-CARGA", f"carga concentrada {c.id} fora do trecho deformável da barra {b.id}"))
+    for c in snap.engastamentos:                          # LP.4
+        b = por_id.get(c.barra_id)
+        if c.caso == caso and (b is None or b.tipo == "elo_rigido"):
+            erros.append(_erro("S2-CARGA", f"engastamento {c.id} em barra inexistente ou em elo rígido "
+                               f"({c.barra_id})"))
     for c in snap.cargas_nodais:                          # S.7d
         if c.caso == caso and c.no not in nos:
             erros.append(_erro("S2-CARGA", f"carga nodal {c.id} em nó inexistente ({c.no})"))
@@ -506,6 +513,12 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     for c in snap.cargas_concentradas:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
+    engastes: dict[str, list[float]] = {}               # LP.4: curvatura livre (hiperestático de protensão)
+    for c in snap.engastamentos:
+        if c.caso == caso:
+            acc = engastes.setdefault(c.barra_id, [0.0, 0.0, 0.0])
+            for k in range(3):
+                acc[k] += c.momento[k]
     elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
@@ -531,6 +544,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
             girados[b.id] = (c_, s_)
         base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref,
                     q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
+        engaste = tuple(engastes.get(b.id, (0.0, 0.0, 0.0)))
         li = b.mola_i.comprimento if b.mola_i is not None else 0.0
         lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
         if not li and not lj:
@@ -539,7 +553,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                                          lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
                                          pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()),
                                                                                           0.0, math.inf),
-                                         **base))
+                                         engaste=engaste, **base))
             continue
         # S.13d2 (D-997, decisão do Eng. Rodrigo em 29/11/2026; .POR do TQS V26 lido no S.11b e rodada FRONTEIRA): a
         # ligação P1 é UMA barra de `comprimento` m entre o nó do pilar e um nó próprio da viga, ao longo do eixo da viga,
@@ -574,7 +588,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
                                      lib_j=tuple(b.liberacoes_j), offset_i=pontas[0][1], offset_j=pontas[1][1],
                                      pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()), 0.0,
                                                                                       math.inf),
-                                     **base))
+                                     engaste=engaste, **base))
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]

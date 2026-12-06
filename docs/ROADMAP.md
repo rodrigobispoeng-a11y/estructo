@@ -2475,7 +2475,9 @@ implementado no Estructo.
   inflexão no momento nulo, curvatura mínima, M(+)) [tela] (`lajes/perfil_cabo.py`, D-1157)
 - [x] LP.3c2 Detalhar todas (3 opções e relatório), catálogo de perfis, editar diagramas (alterar/escalar ponto,
   redução de negativos) e altura da laje na RPU [tela] (`lajes/detalhar_rpus.py`, `lajes/diagramas_rpu.py`, D-1158)
-- [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
+- [x] LP.4 Hiperestático na grelha: caso «Hiperestático de protensão» pela curvatura livre P·e por barra
+  (`contrato.EngastamentoBarra`), combinações com γp 1,2/0,9, «Calcular hiperestático» e combinação HIPER em planta
+  [cálculo] (`lajes/hiperestatico.py`, D-1159; «Forças de alívio» e o hiperestático no ato ficam para depois)
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]

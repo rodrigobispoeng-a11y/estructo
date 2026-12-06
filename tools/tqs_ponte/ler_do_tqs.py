@@ -1,4 +1,4 @@
-"""PB.3 (T.13, ponte completa e sem perda): lê pela API do TQS V26 os dados do edifício que o LDF não traz e grava o
+r"""PB.3 (T.13, ponte completa e sem perda): lê pela API do TQS V26 os dados do edifício que o LDF não traz e grava o
 `volta.json` que a importação do Estructo aplica (`estructo.tqs.volta`).
 
 Roda no Python do TQS, na máquina do TQS (como o `montar_no_tqs.py`), e só lê: abre o edifício pelo nome, lê os
@@ -61,6 +61,30 @@ def _caso(cargas, prefixo: str) -> dict | None:
             "gamaf": gamaf, "gamafd": gamafd if igamafd else None, "psi": [psi0, psi1, psi2]}
 
 
+def prefixos_adicionais(cargas, primeiro: int = 1, faltas: int = 3) -> list[str]:
+    """Prefixos dos casos adicionais: os que o TQS lista (`GetAdditionalCasesNumber`/`GetAadditionalCasePrefix`) e
+    os «EST<k>» que a ponte cria (`Montador._caso`), procurados um a um até `faltas` seguidos sem caso. Rodada PB.2b
+    (05/12/2026): com o edifício aberto pela API a lista do TQS veio vazia e os EST5/EST6 não voltaram (hipótese
+    D-1118: a lista só enche com o arquivo de cargas carregado; a procura pelo prefixo não depende dela)."""
+    vistos = []
+    for i in range(_tenta(cargas.GetAdditionalCasesNumber, padrao=0) or 0):
+        p = _tenta(cargas.GetAadditionalCasePrefix, i)
+        if p and p not in vistos:
+            vistos.append(p)
+    k, seguidas = primeiro, 0
+    while seguidas < faltas and k <= primeiro + 100:     # teto: se o TQS não marcar o prefixo indefinido (istat)
+        p = f"EST{k}"
+        v = _tenta(cargas.GetLoad, p)
+        if v and len(v) > 13 and v[13] == 0:
+            seguidas = 0
+            if p not in vistos:
+                vistos.append(p)
+        elif k >= 5:                            # 1 a 4 são os casos fixos do TQS (D-1111): o 1º do usuário é o EST5
+            seguidas += 1
+        k += 1
+    return vistos
+
+
 def ler(ed, B) -> dict:
     """Os critérios do edifício aberto `ed` (TQSBuild.Building) num dicionário pronto para JSON."""
     mat = ed.materials
@@ -85,8 +109,7 @@ def ler(ed, B) -> dict:
         casos_vento.append({"ca": ca, "angulo": ang, "cota_inicial": cti if icti else None, "excentricidades": exc})
     cargas = ed.loads
     casos = [c for c in (_caso(cargas, B.PREFIXOPERM), _caso(cargas, B.PREFIXOACID)) if c]
-    for i in range(_tenta(cargas.GetAdditionalCasesNumber, padrao=0) or 0):
-        prefixo = cargas.GetAadditionalCasePrefix(i)
+    for prefixo in prefixos_adicionais(cargas):
         c = _caso(cargas, prefixo)
         if c:
             c["adicional"] = True

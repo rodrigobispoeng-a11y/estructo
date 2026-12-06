@@ -112,6 +112,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
                                           "grelha_trecho_rigido_vigas", "grelha_trecho_rigido_fracao_h",   # D-1078
               "grelha_carga_capitel_tqs",   # D-1076
+                                          "grelha_capitel_malha_tqs",   # K.3d5n
                                           "grelha_barra_maxima",   # K.3d6a
                                           "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
                                           "grelha_distancia_face_viga",   # S.5d2

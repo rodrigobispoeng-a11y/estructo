@@ -604,6 +604,12 @@ class Montador:
     def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True):
         self.B, self.M, self.log = TQSBuild, TQSModel, log
         self.criterios_comparacao = criterios_comparacao
+        # PB.6 (rodada EST-PB6, 06/12/2026): o TQSBuild aceita o PAX em memória, mas o SaveAs não o grava; sem PAX no
+        # disco, a viga posta nele some no modelador e a carga nela derruba o FXEXTME. `pax_gravado` diz se a
+        # releitura depois do SaveAs achou os pisos; sem eles, o elemento do nível vai no nível da planta com o rebaixo
+        # do nível somado ao seu (D-1174)
+        self.pax_gravado: dict[str, bool] = {}
+        self.desnivel_pax: dict[tuple[str, int], float] = {}           # (planta, k) → m
 
     RAIZ_PADRAO = Path(r"C:\TQS")
 
@@ -650,6 +656,7 @@ class Montador:
                 self._pisos_auxiliares(fp, op)
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
+        self._conferir_pax_gravado(nome, plantas, criterios)
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
 
     # NBR 6118 tabela 7.2 → TQSBuild.covers (cm; manual Programação TQS Python, 9.8); a face superior revestida e os
@@ -660,18 +667,63 @@ class Montador:
                        "pilar junto à fundação": ("columnSoilCover",)}
     CAA_TQS = {"I": 0, "II": 1, "III": 2, "IV": 3}      # manual 9.7: environmentalClass I..IV = 0..3
 
+    def _conferir_pax_gravado(self, nome: str, plantas, criterios) -> None:
+        """PB.6: relê o edifício gravado (outro Building) e marca, por planta, se os pisos auxiliares ficaram no disco."""
+        pedidos = [op for op in criterios if op[0] == "pisos_auxiliares"]
+        if not pedidos:
+            return
+        try:
+            relido = self.B.Building()
+            relido.file.SuppressMessages(1)
+            aberto = relido.file.Open(nome)
+        except Exception as erro:                    # noqa: BLE001
+            aberto, relido = erro, None
+        for _, ipla, planta, niveis in pedidos:
+            n = 0
+            if aberto == 0:
+                try:
+                    n = relido.floorsplan.GetAuxiliaryFloorsNumber(ipla)
+                except Exception:                    # noqa: BLE001
+                    n = 0
+            self.pax_gravado[planta] = n >= max(k for k, _d in niveis)
+            if not self.pax_gravado[planta]:
+                self.log(f"{planta}: AVISO os pisos auxiliares não ficaram gravados no edifício (releitura: {n}); os "
+                         "elementos dos níveis vão no nível da planta com o rebaixo do nível somado (D-1174)")
+
     def _pisos_auxiliares(self, fp, op: tuple) -> None:
         """PB.6 (D-1174): `FloorsPlan.SetAuxiliaryFloorsNumber(ipla, n)` e `SetAuxiliaryFloorUnderneath(ipla, i, m)`
         (exemplo TSTBUILD.PY; índice i de 0 a n − 1, rebaixo em m); o PAX k do Estructo no índice k − 1 (hipótese).
-        Número sem nível no Estructo fica com rebaixo 0. Lido de volta para o log da rodada."""
+        Número sem nível no Estructo fica com rebaixo 0. Lido de volta para o log da rodada.
+        Sonda PB.6 no TQS V26.8.42: o Save só guarda os pisos auxiliares numa planta marcada «contém elementos
+        inclinados» (`SetSlopedElements(ipla, 1)`); sem a marca o PAX some, e desmarcar apaga um PAX gravado."""
         _, ipla, nome, niveis = op
+        for k, d in niveis:
+            self.desnivel_pax[(nome, k)] = float(d)
         n = max(k for k, _d in niveis)
+        fp.SetSlopedElements(ipla, 1)
         fp.SetAuxiliaryFloorsNumber(ipla, n)
         desnivel = dict(niveis)
         for k in range(1, n + 1):
             fp.SetAuxiliaryFloorUnderneath(ipla, k - 1, float(desnivel.get(k, 0.0)))
         lidos = [fp.GetAuxiliaryFloorUnderneath(ipla, i) for i in range(fp.GetAuxiliaryFloorsNumber(ipla))]
         self.log(f"{nome}: pisos auxiliares {lidos} m (enviados {[desnivel.get(k, 0.0) for k in range(1, n + 1)]})")
+
+    def _sem_pax(self, pl: str, que: str, nome: str, n: int, obj) -> None:
+        """PB.6: PAX não gravado: viga e laje ficam no nível da planta com o rebaixo do nível somado ao delas (cm); a
+        carga fica onde está (a da viga já vai pelo eixo dela)."""
+        extra = round(self.desnivel_pax.get((pl, n), 0.0) * 100.0, 4)
+        try:
+            if que == "viga":
+                geo = obj.GetBeamGeometry()
+            elif que == "laje":
+                geo = obj.slabGeometry
+            else:
+                return
+            geo.recess = geo.recess + extra
+            self.log(f"{pl}: {que} {nome} do nível auxiliar {n} no nível da planta com rebaixo {geo.recess:g} cm "
+                     "(sem PAX gravado, D-1174)")
+        except Exception as erro:                    # noqa: BLE001
+            self.log(f"{pl}: AVISO {que} {nome} sem o rebaixo do nível {n} ({erro}); ajuste à mão")
 
     def _materiais(self, ed, op: tuple) -> None:
         """fck de vigas e lajes, de pilares (base e variações por piso) e de fundações, CAA e cobrimentos do Estructo
@@ -1148,6 +1200,9 @@ class Montador:
                 # PB.6 (D-1174): o elemento recém-criado no piso auxiliar (`auxiliaryFloor`, Beam/Slab/carga; exemplo
                 # TSTMODEL3.PY lê o «Pax» da viga)
                 _, pl, que, nome, n = op
+                if not self.pax_gravado.get(pl, True):
+                    self._sem_pax(pl, que, nome, int(n), ultimo)
+                    continue
                 try:
                     ultimo.auxiliaryFloor = int(n)
                     self.log(f"{pl}: {que} {nome} no piso auxiliar {ultimo.auxiliaryFloor}")

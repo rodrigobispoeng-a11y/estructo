@@ -102,6 +102,8 @@ def ler(ed, B) -> dict:
         plantas.append({"nome": fp.GetName(i), "pe_direito": fp.GetFloorHeight(i), "classe": fp.GetClass(i),
                         "repeticoes": _tenta(fp.GetRepetition, i, padrao=1) or 1,
                         "fck": fck(_tenta(mat.GetFloorPlanConcreteStrength, i)),
+                        # sonda PB.6: o TQS só guarda PAX em planta marcada «contém elementos inclinados»
+                        "elementos_inclinados": _tenta(lambda: fp.GetSlopedElements(i), padrao=None),
                         # PB.6 (D-1174): rebaixos dos pisos auxiliares (m), PAX k no índice k − 1 (TSTBUILD.PY)
                         "pisos_auxiliares": [_tenta(lambda k=k: fp.GetAuxiliaryFloorUnderneath(i, k))
                                              for k in range(_tenta(lambda: fp.GetAuxiliaryFloorsNumber(i),

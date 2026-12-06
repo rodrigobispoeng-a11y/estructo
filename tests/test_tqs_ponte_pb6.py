@@ -185,7 +185,10 @@ def test_niveis_auxiliares_vao_como_pisos_auxiliares_do_tqs():
 class _Plantas:
     """FloorsPlan falso do TQSBuild: guarda os pisos auxiliares como a API (índice 0..n − 1, m)."""
     def __init__(self):
-        self.n, self.d = {}, {}
+        self.n, self.d, self.inclinados = {}, {}, {}
+
+    def SetSlopedElements(self, i, v):
+        self.inclinados[i] = v
 
     def SetAuxiliaryFloorsNumber(self, i, n):
         self.n[i] = n
@@ -204,9 +207,11 @@ def test_montador_grava_os_pisos_auxiliares_com_o_numero_sem_nivel_em_zero():
     """PAX 2 a 0,70 m sem PAX 1 no Estructo: 2 pisos, rebaixos [0, 0,70] m (o PAX k no índice k − 1)."""
     fp, log = _Plantas(), []
     m = mt.Montador.__new__(mt.Montador)
-    m.log = log.append
+    m.log, m.desnivel_pax = log.append, {}
     m._pisos_auxiliares(fp, ("pisos_auxiliares", 3, "Tipo", ((2, 0.70),)))
     assert fp.n == {3: 2} and fp.d == {(3, 0): 0.0, (3, 1): 0.70}
+    # sonda PB.6: sem «contém elementos inclinados» o TQS não grava o PAX
+    assert fp.inclinados == {3: 1}
 
 
 # -------------------------------------------------------------------------------------------------------- volta

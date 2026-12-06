@@ -132,7 +132,9 @@ NUMERO_CORTINA = 901             # o escritório numera as vigas-cortina na sér
 
 
 def tem_empuxo(dados: dict) -> bool:
-    return any(e for p in dados.get("plantas", ()) for m in p.get("muros", ()) for e in m.get("empuxo", ()))
+    """Há carga no caso EMPU: empuxo de muro (PB.7) ou reação de laje de cortina (PB.7b)."""
+    return any(any(e for m in p.get("muros", ()) for e in m.get("empuxo", ())) or p.get("reacoes_cortina")
+               for p in dados.get("plantas", ()))
 
 
 def _no_sentido_do_tqs(pontos, aterro_a_esquerda: bool) -> list:
@@ -187,6 +189,14 @@ def _contencoes(dados: dict, p: dict, avisos: list[str]) -> list[tuple]:
             if not perto:
                 avisos.append(f"{p['nome']}, muro {c['nome']}: nenhum pilar a até 1 m da linha; o TQS liga a carga de "
                               "empuxo aos pilares próximos (PARFOR.DAT) e ela fica sem destino no pórtico dele")
+    # PB.7b (hipótese D-1176, a conferir na rodada EST-PB7B): as reações das lajes que travam a cortina como cargas
+    # concentradas só com FX e FY (TPLOAD_FORCFX/FY, sinal do Estructo, D-1113) no caso EMPU, nos centros dos pilares
+    k = casos_de_grelha(dados).get(EMPUXO)
+    for r in p.get("reacoes_cortina", ()):
+        for c in r["cargas"]:
+            adic = tuple((comp, k, round(c[comp.lower()], 6), 0.0) for comp in ("FX", "FY") if c[comp.lower()])
+            if adic:
+                ops.append(("carga_concentrada", p["nome"], tuple(c["ponto"]), 0.0, 0.0, adic))
     return ops
 
 
@@ -440,6 +450,13 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         if pil.get("ficticio") or pil.get("detalhar") is False:
             # PB.6 (D-1174): `ColumnDetailing.isFictitious` e `isDetailable` no pilar criado
             ops.append(("pilar_detalhe", pil["nome"], bool(pil.get("ficticio")), pil.get("detalhar", True) is not False))
+        if pil.get("cortina"):
+            # PB.7b (D-1176): `ColumnDetailing.isCurtain` («Simula cortina»)
+            ops.append(("pilar_cortina", pil["nome"], True, False))
+        if pil.get("solo"):
+            # rodada EST-PB7BQ: a API do TQS V26 não tem a exposição do pilar (o ColumnDetailing só tem `isCurtain`)
+            avisos.append(f"{pil['nome']}: pilar em contato com o solo no Estructo; a API do TQS não tem esse dado do "
+                          "pilar, marque à mão no TQS se precisar (D-1176)")
         repetidas = [p["nome"] for p in dados["plantas"] if p.get("repeticoes", 1) > 1]
         if pil.get("inclinado") and any(n in repetidas for t in trechos for n in t["plantas"]):
             avisos.append(f"{pil['nome']}: pilar inclinado em planta repetida ({', '.join(repetidas)}): o TQS guarda "
@@ -468,7 +485,12 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 ops.append(("viga_detalhe", p["nome"], v["nome"], bool(v.get("cortina")), bool(v.get("solo"))))
             ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
         ops += _contencoes(dados, p, avisos)
-        for x, y, recebe, apoia in cruzamentos(p["vigas"], p["nome"], avisos, pilares_da_planta(dados, p["nome"])):
+        # PB.7b (rodada EST-PB7B, variantes P e C): a viga-cortina/de coroamento entra nos cruzamentos como as outras;
+        # sem isso a V9 que termina na CE1 deixou o nó solto («18N») e o FXEXTME do Piso 2 parou
+        contencoes = [{"nome": c["nome"], "pontos": c["pontos"], "b": c["b"], "h": c["h"], "apoios": []}
+                      for c in (*p.get("muros", ()), *p.get("cortinas", ()))]
+        for x, y, recebe, apoia in cruzamentos([*p["vigas"], *contencoes], p["nome"], avisos,
+                                               pilares_da_planta(dados, p["nome"])):
             ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
         for lj in p["lajes"]:
             num, tit = numero_e_titulo(lj["nome"], "L")
@@ -671,6 +693,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"PISOS AUXILIARES de {op[2]}: " + ", ".join(f"PAX {n} a {d:g} m abaixo" for n, d in op[3]))
         elif tipo == "pax":
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
+        elif tipo == "pilar_cortina":
+            linhas.append(f"  pilar {op[1]}: simula cortina")
         elif tipo == "pilar_detalhe":
             linhas.append(f"  pilar {op[1]}: fictício {'sim' if op[2] else 'não'}, detalhável {'sim' if op[3] else 'não'}")
         elif tipo == "viga_detalhe":
@@ -1227,6 +1251,17 @@ class Montador:
         self.log(f"{topo}: empuxo do muro {nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² no caso "
                  f"{self.caso_empuxo}")
 
+    def _pilar_cortina(self, col, op: tuple) -> None:
+        """PB.7b (D-1176): «Simula cortina» do pilar (`ColumnDetailing.isCurtain`; no LDF «CORTINA» na linha do pilar,
+        rodada EST-PB7BQ). O pacote tqs-3.0.23 não tem a exposição do pilar (só a da viga)."""
+        nome = op[1]
+        try:
+            det = col.columnDetailing
+            det.isCurtain = 1 if op[2] else 0
+            self.log(f"pilar {nome}: simula cortina {det.isCurtain}")
+        except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+            self.log(f"pilar {nome}: AVISO sem «simula cortina» ({erro}); ajuste à mão")
+
     COMPONENTES = {"FX": "TPLOAD_FORCFX", "FY": "TPLOAD_FORCFY", "FZ": "TPLOAD_FORCFZ", "MX": "TPLOAD_FORCMX",
                    "MY": "TPLOAD_FORCMY"}
 
@@ -1388,6 +1423,8 @@ class Montador:
                     self.log(f"pilar {nome}: fictício {det.isFictitious}, detalhável {det.isDetailable}")
                 except Exception as erro:                    # noqa: BLE001
                     self.log(f"pilar {nome}: AVISO sem os dados de detalhamento ({erro}); ajuste à mão")
+            elif tipo == "pilar_cortina":
+                self._pilar_cortina(pilares[op[1]][0], op)
             elif tipo == "carga_area":
                 _, pl, pontos, g, q, adic, nome = op
                 f = piso(pl)

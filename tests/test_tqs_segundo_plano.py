@@ -88,6 +88,8 @@ def test_vigia_cega_da_aviso():
     """06/12/2026: a vigia passou o dia sem reconhecer o lote; zero janelas minimizadas em segundo plano avisa."""
     assert "AVISO" in janelas.aviso_sem_janelas(0, True)
     assert janelas.aviso_sem_janelas(0, False) == "" and janelas.aviso_sem_janelas(2, True) == ""
+    # rodada EST-PB6E: ler_do_tqs só lê pela API, sem janela nova do TQS: não avisa
+    assert janelas.aviso_sem_janelas(0, True, tqs_novas=0) == ""
 
 
 def test_vigia_de_fora_reconhece_o_lote_pelo_cmd_do_tqs():

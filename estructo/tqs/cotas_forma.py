@@ -189,7 +189,7 @@ def importar_cotas(edificio, pastas: dict[str, Path]) -> list[str]:
         pasta = pastas.get(pav.id)
         if pasta is None or not Path(pasta).is_dir():
             continue
-        arq, mais = fd.arquivo_de_formas(Path(pasta))
+        arq, _mais = fd.arquivo_de_formas(Path(pasta))
         if arq is None:
             continue
         try:

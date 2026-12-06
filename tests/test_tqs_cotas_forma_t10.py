@@ -126,8 +126,8 @@ def test_cota_sem_face_no_estructo_fica_de_fora():
     ed, cob, f = _cotas_no_caso(_ipocot((10, -10), (168.5, -10), (89.25, -60), 0.0, (80, -57)))
     desenhos, avisos = cf.cotas_da_forma(ed, cob, f)
     assert desenhos == []
-    assert avisos == ["Cobertura: 1 cota(s) da fôrma do TQS medem de um ponto sem face, centro nem eixo do Estructo e "
-                      "não foram trazidas: 158.5 em (0.80; -0.57) m"]
+    assert avisos == [("Cobertura: 1 cota(s) da fôrma do TQS medem de um ponto sem face, centro nem eixo do Estructo "
+                       "e não foram trazidas: 158.5 em (0.80; -0.57) m")]
 
 
 def test_corrente_na_mesma_linha_e_cadeia():

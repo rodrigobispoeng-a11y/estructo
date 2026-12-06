@@ -392,7 +392,7 @@ def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, fo
     laje): a face da viga encostada numa laje com o mesmo fundo não se vê por baixo (PLA-49 entre viga e laje); o TQS a
     desenha tracejada, no nível 201 (Eng. Rodrigo, 06/12/2026: «no TQS essas linhas saem pontilhadas (caso de vigas
     totalmente invertidas)»). A face é oculta quando os pontos a 1/4, 1/2 e 3/4 dela, 1 cm para fora da viga, caem numa
-    laje de fundo igual ao da viga ali. Devolve (vistas, ocultas)."""
+    laje de fundo igual ao da viga ali ou mais baixo. Devolve (vistas, ocultas)."""
     if not lajes:
         return tuple(arestas), ()
 
@@ -416,7 +416,9 @@ def _faces_rentes_a_laje(arestas, contornos, fundo, lajes, tol: float = 1e-3, fo
                     fora = q
                     break
             laje = next((fl for c, fl in lajes if fora is not None and pg.ponto_no_poligono(fora, c) != pg.FORA), None)
-            if laje is None or abs(laje - f_viga(m)) > tol:
+            # T.10f (Ronaldo 03-COBERTURA, VP201 invertida de fundo −0,16 ao lado da nervurada L309 de 20 cm): a laje que
+            # desce até o fundo da viga ou além também esconde a face (o TQS a tracejou no nível 201)
+            if laje is None or laje > f_viga(m) + tol:
                 rente = False
                 break
         (ocultas if rente else saida).append((a, b))

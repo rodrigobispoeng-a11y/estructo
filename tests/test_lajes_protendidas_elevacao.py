@@ -279,3 +279,91 @@ def test_trechos_de_secao_e_propriedades_por_metro():
     v = propriedades_por_metro(tr[0][2], ev.largura)
     assert (v["area"], v["ycg"], v["inercia"], v["ws"], v["wi"], v["h"], v["largura"]) == pytest.approx(
         (2000.0, 10.0, 66666.667, 6666.667, 6666.667, 20.0, 200.0))
+
+
+def test_tensoes_nas_fibras_pela_resistencia_dos_materiais():
+    """Modo Tensões (LP.3b). Biapoiada h = 20 cm, ponto baixo em x = 4 m posto em e = −5 cm. À mão, por metro:
+    A = 0,20 m², W = 0,20²/6 = 0,006667 m³; σinf = −P/A + (M + P·e)/W, σsup = −P/A − (M + P·e)/W (tração +).
+    Com M = 30 kN·m/m: σinf = −5P + (30 − 0,05P)/0,006667 kPa. Nas pontas (e = 0, M = 0): σ = −P/A nas duas."""
+    s, m = _biapoiada(30.0)
+    ev = el.elevacao(_rpu(pontos=[(0.0, 0.0), (L, 0.0)]), H, s, m, m)
+    i = next(k for k, p in enumerate(ev.cabo.elevacao) if p.x == pytest.approx(400))
+    ev.definir_excentricidade(i, -0.05)
+    p = ev.p_por_metro
+    w = 0.20 ** 2 / 6.0
+    sinf = (-p / 0.20 + (30.0 - 0.05 * p) / w) / 1000.0
+    ssup = (-p / 0.20 - (30.0 - 0.05 * p) / w) / 1000.0
+    assert ev.tensoes(4.0, 30.0) == pytest.approx((ssup, sinf))
+    assert ev.tensoes(0.0, 0.0) == pytest.approx((-p / 0.20 / 1000.0, -p / 0.20 / 1000.0))
+    assert ev.tensao_media(4.0) == pytest.approx(p / 0.20 / 1000.0)
+
+
+def test_limites_de_tensao_por_finalidade():
+    """D-1154, padrões da janela de critérios do TQS (ELS): QP 0,6·fck e 0·fctk; frequente 0,6·fck e 1,5·fctk.
+    fck = 25: fct,m = 0,3·25^(2/3) = 2,565 MPa, fctk,inf = 0,7·2,565 = 1,795 MPa, 1,5·1,795 = 2,693 MPa;
+    0,6·25 = 15 MPa (o «−15,00» do eixo do EAGLPRO). Critérios configuráveis: 0,5 e 1,0 dão 12,5 e 1,795."""
+    assert el.limites_de_tensao("quase permanente", 25.0) == pytest.approx((15.0, 0.0))
+    assert el.limites_de_tensao("frequente", 25.0) == pytest.approx((15.0, 2.6932), abs=1e-3)
+    assert el.limites_de_tensao("frequente", 25.0, compressao_freq=0.5, tracao_freq=1.0) == pytest.approx(
+        (12.5, 1.7955), abs=1e-3)
+    assert el.limites_de_tensao("ELU", 25.0) == (None, None)
+
+def test_variacao_de_altura_sobre_a_viga_toma_a_laje_mais_fina():
+    """Laje de 20 cm (x de 0 a 3,9) e de 10 cm (x de 4,1 a 8) com uma viga entre elas (sem laje no corte de 3,9 a
+    4,1): no trecho da viga vale a seção da laje mais fina (face crítica da variação de altura), dos dois lados da
+    linha do apoio; fora dele, a de cada laje."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import esforcos_rpu as er
+    pav = SimpleNamespace(lajes=[_laje(0, -1, 3.9, 1, 0.20), _laje(4.1, -1, 8, 1, 0.10)], rtes=[])
+    r = _rpu(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=2.0)
+    s = _estacoes(8.0)
+    m = [10.0] * len(s)
+    env = er.EnvoltoriaRpu(r.id, 2.0, ["QP1"], list(s), [(x, 0.0) for x in s], [[v * 2.0] for v in m],
+                           [[v] for v in m], [[v] for v in m], [(1.0, 0.0)] * len(s))
+    ev = el.da_envoltoria(r, pav, env)
+    assert ev.secao_em(3.8).altura == pytest.approx(0.20)
+    assert ev.secao_em(4.0).altura == pytest.approx(0.10)
+    assert ev.secao_em(4.2).altura == pytest.approx(0.10)
+
+
+def test_perdas_por_atrito_e_acomodacao_em_cabo_reto():
+    """Cabo reto (Σα = 0) de 8 m, ativo à esquerda, k = 0,0035/m, δ = 1 mm, Ep = 210 GPa, 1 cordoalha Ø12,7
+    (Ap = 0,99 cm², a do catálogo de cordoalhas do V-PRO, `vpro.CORDOALHAS`). À mão (9.6.3.3.2.2 e 9.6.3.3.2.3):
+    P(x) = Pi·e^(−k·x); a área entre P e o espelho até w, 2·Pi·[(1 − e^(−k·w))/k − w·e^(−k·w)], iguala
+    δ·Ep·Ap = 0,001·210e6·0,99e-4 = 20,79 kN·m (w por bissecção);
+    na ponta, P0 = 2·P(w) − Pi. Alongamento = Pi·(1 − e^(−k·L))/k / (Ep·Ap). Diferidas: a média em t = ∞ é o Pinf."""
+    import math as m_
+
+    from estructo.protensao import vpro
+    s, mm = _biapoiada(0.0)
+    r = _rpu(pontos=[(0.0, 0.0), (L, 0.0)], ancoragem="Ativa à esquerda")
+    ev = el.elevacao(r, H, s, mm, mm)
+    ev.cabo = vpro.Cabo("RPU 1", elevacao=[vpro.Ponto(0.0, 10.0, 0.0), vpro.Ponto(800.0, 10.0, 0.0)])
+    k, eap = 0.0035, 210e6 * 0.99e-4
+    pr = el.perdas_da_rpu(ev, r, mu=0.08, k=k, acomodacao_mm=1.0, ep=210_000.0)
+    pi, n = ev.p0, ev.n_adotado
+    alvo = 0.001 * eap
+
+    def area(w):
+        return 2 * pi * ((1 - m_.exp(-k * w)) / k - w * m_.exp(-k * w))
+    lo, hi = 0.0, L
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if area(mid) < alvo else (lo, mid)
+    w = (lo + hi) / 2
+    assert pr.alcances[0] == pytest.approx(w, rel=0.01)
+    assert pr.p_atrito[-1] == pytest.approx(n * pi * m_.exp(-k * L))
+    assert pr.p_t0[0] == pytest.approx(n * (2 * pi * m_.exp(-k * w) - pi), rel=1e-3)
+    assert pr.alongamentos[0] == pytest.approx(pi * (1 - m_.exp(-k * L)) / k / eap * 1000.0, rel=1e-4)
+    assert sum(pr.p_inf) / len(pr.p_inf) == pytest.approx(n * ev.pinf)
+
+
+def test_momentos_de_projeto_positivo_maximo_negativo_medio():
+    """Critérios «Esforços › Momentos fletores» das lajes protendidas do TQS (padrão: positivo Máximo, negativo
+    Médio). À mão: médio (2, −3, 0), picos máx (5, −1, 1), mín (1, −6, −2) → (5, −3, 1); com negativo Máximo →
+    (5, −6, 1); tudo Médio → (2, −3, 0)."""
+    med, mx, mn = [2.0, -3.0, 0.0], [5.0, -1.0, 1.0], [1.0, -6.0, -2.0]
+    assert el.momentos_de_projeto(med, mx, mn) == [5.0, -3.0, 1.0]
+    assert el.momentos_de_projeto(med, mx, mn, "Máximo", "Máximo") == [5.0, -6.0, 1.0]
+    assert el.momentos_de_projeto(med, mx, mn, "Médio", "Médio") == [2.0, -3.0, 0.0]

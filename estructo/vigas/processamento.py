@@ -555,7 +555,8 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     """O cálculo de `_flechas` com os dados soltos (serve ao processo de trabalho do processamento global)."""
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
-    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    qp = hp.qp_de_flecha(combinacoes)
     if qp is None:
         raise ValueError("sem combinação quase permanente")
     arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
@@ -619,7 +620,8 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
     from estructo import criterios as cr
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
-    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    qp = hp.qp_de_flecha(combinacoes)
     if qp is None:
         return {v[0]: ValueError("sem combinação quase permanente") for v in vigas}
     arm = dict(armaduras_extra or {})

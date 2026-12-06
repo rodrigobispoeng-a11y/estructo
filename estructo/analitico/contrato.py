@@ -251,6 +251,9 @@ class EngastamentoBarra:
     barra_id: str
     momento: tuple[float, float, float]
     origem: tuple[OrigemAnalitica, ...]
+    # LP.4c: o momento na ponta j quando P·e varia linear ao longo da barra (o «ENGAST» do TQS, My nas pontas e o
+    # cortante −(My_i + My_j)/L); None = constante, o `momento` nas duas pontas
+    momento_j: tuple[float, float, float] | None = None
 
 
 @dataclass(frozen=True)

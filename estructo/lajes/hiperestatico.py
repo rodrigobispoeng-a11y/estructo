@@ -33,6 +33,14 @@ LP.4b (06/12/2026):
 6. `combinacoes_especiais`: HIPER, ATOPRO (e a favorável) e ALÍVIO, para os diagramas em planta e a lista do modo
    Elevação; não entram nas combinações da grelha (as de ELU/serviço seguem as do item 3).
 
+LP.4c (06/12/2026, confronto com o TQS no EST-LAJE-PROT, D-1231):
+7. P·e LINEAR em cada barra (M1 nos dois nós, `momentos_nas_pontas`), como o «ENGAST» do TQS (My nas pontas e o
+   cortante −(My_i + My_j)/L): o hiperestático com a curvatura livre linear e o alívio com as forças nodais
+   equivalentes, que somadas dão as forças verticais de desvio do cabo e o momento nas ancoragens (o FORALI).
+8. `de_flecha`: as flechas usam a quase permanente com o alívio no lugar do hiperestático (o FORALI só nas combinações
+   de flecha do GREELSM; o HIPER no ELU e nas tensões de serviço).
+9. Ato: P0 = P∞/(1 − perda estimada) (o «Pt=0» do TQS), tração até 1,2·fct,m,j e os extremos na largura.
+
 Hipóteses (D-1159): P∞ com a perda estimada da RPU (o «Pinf» do painel do TQS); barra fora de ±45° da direção do cabo
 não recebe; a barra com parte da faixa tributária fora da RPU recebe a fração de dentro. D-1230 (LP.4b): ATOPRO só
 com o peso próprio (o que o TQS grava como «ATOPRO/PP»); força do ato = média ao longo do cabo; alívio fora das
@@ -190,6 +198,37 @@ def momento_da_barra(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1")
     return media * dentro * cos
 
 
+def momentos_nas_pontas(rpu, a: Ponto, c: Ponto, largura: float, chave: str = "m1") -> tuple[float, float]:
+    """LP.4c: (M1 na ponta `a`, M1 na ponta `c`), kN·m, da barra de laje com a faixa tributária `largura` (m): m1 nos
+    dois nós (P·e LINEAR ao longo da barra, como o «ENGAST» do TQS: My nas pontas e o cortante −(My_i + My_j)/L, leitura
+    do FOR0003M.GRE do EST-LAJE-PROT na LP.4b) × a largura dentro da RPU × |cos θ|, as duas pelo meio da barra; (0, 0)
+    fora de ±45° ou fora da faixa. Nó fora das pontas da RPU: m1 = 0 (o cabo acaba antes)."""
+    dados = getattr(rpu, "hiperestatico", None) or {}
+    xs, ys = list(dados.get("s") or ()), list(dados.get(chave) or ())
+    L = math.dist(a, c)
+    if len(xs) < 2 or L < 1e-9:
+        return 0.0, 0.0
+    eixo = eixo_da_rpu(rpu)
+    meio = ((a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0)
+    pr = _projetar(eixo, meio)
+    if pr is None:
+        return 0.0, 0.0
+    _s, d, t = pr
+    tb = ((c[0] - a[0]) / L, (c[1] - a[1]) / L)
+    cos = abs(tb[0] * t[0] + tb[1] * t[1])
+    if cos < COS_MINIMO:
+        return 0.0, 0.0
+    meia = float(rpu.largura) / 2.0
+    dentro = max(0.0, min(d + largura / 2.0, meia) - max(d - largura / 2.0, -meia))
+    if dentro <= 1e-9:
+        return 0.0, 0.0
+
+    def no(q: Ponto) -> float:
+        p = _projetar(eixo, q)
+        return _interpolar(xs, ys, p[0]) if p is not None else 0.0
+    return no(a) * dentro * cos, no(c) * dentro * cos
+
+
 def engastamentos(snap, pavimento, ato: bool = False) -> list:
     """Os `EngastamentoBarra` do caso nas barras de laje da grelha `snap` do pavimento, pelas RPUs com o hiperestático
     calculado. Vetor global = M1 × y local da barra (a curvatura livre da barra é a do momento isostático: o esforço
@@ -213,33 +252,71 @@ def engastamentos(snap, pavimento, ato: bool = False) -> list:
         oj = offsets.get(b.offset_j, (0.0, 0.0, 0.0)) if b.offset_j else (0.0, 0.0, 0.0)
         pa = (ni.x + oi[0], ni.y + oi[1], ni.z + oi[2])
         pc = (nj.x + oj[0], nj.y + oj[1], nj.z + oj[2])
-        m = sum(momento_da_barra(r, pa[:2], pc[:2], float(b.largura_tributaria), chave) for r in rpus)
-        if abs(m) < 1e-9:
+        mi = mj = 0.0
+        for r in rpus:                                  # LP.4c: P·e linear na barra (os M1 dos dois nós)
+            a_, c_ = momentos_nas_pontas(r, pa[:2], pc[:2], float(b.largura_tributaria), chave)
+            mi += a_
+            mj += c_
+        if abs(mi) < 1e-9 and abs(mj) < 1e-9:
             continue
         _x, y, _z = ss._eixos_locais(b, pa, pc)
-        saida.append(ct.EngastamentoBarra(f"{prefixo}:{b.id}", caso, b.id, tuple(float(m * v) for v in y),
+        saida.append(ct.EngastamentoBarra(f"{prefixo}:{b.id}", caso, b.id, tuple(float(mi * v) for v in y),
                                           (ct.OrigemAnalitica(b.origem[0].elemento_id, 0, "carga", None,
-                                                              b.origem[0].ocorrencia, 1, "hiperestatico_protensao"),)))
+                                                              b.origem[0].ocorrencia, 1, "hiperestatico_protensao"),),
+                                          tuple(float(mj * v) for v in y)))
     return saida
 
 
 def cargas_de_alivio(snap, engastes) -> list:
-    """LP.4b: as forças de alívio de protensão: em cada barra com o engastamento do hiperestático, o momento +c no nó
-    i e −c no nó j (as forças nodais equivalentes que o solver soma para a curvatura livre, `nucleo._Dados`), como
-    `CargaNodal` do caso «Forças de alívio de protensão». Sem a curvatura livre na barra, o momento dela é o total."""
+    """LP.4b/LP.4c: as forças de alívio de protensão (o «FORALI» do TQS): em cada barra com o engastamento do
+    hiperestático, as forças nodais equivalentes que o solver soma para a curvatura livre (`nucleo._geometria`): o
+    momento +ci no nó i e −cj no nó j e, com P·e linear na barra, o cortante d/L (d = cj − ci) nos dois nós, como
+    `CargaNodal` do caso «Forças de alívio de protensão». Somadas as barras, os momentos se anulam nos nós internos
+    (P·e contínuo) e ficam as forças verticais de desvio do cabo nos nós e o momento P·e nas ancoragens com e ≠ 0: a
+    carga equilibrante do cabo (Lin & Burns, *Design of Prestressed Concrete Structures*, 3ª ed., cap. 10). Sem a
+    curvatura livre na barra, o momento dela é o total, isostático + hiperestático. As forças no plano (FX/FY do TQS)
+    não entram: a grelha não tem UX nem UY (não fletem a grelha, D-1231)."""
     from estructo.analitico import contrato as ct
+    from estructo.analitico.solver import snapshot as ss
     barras = {b.id: b for b in snap.barras}
-    acc: dict[str, list[float]] = {}
+    nos = {n.id: n for n in snap.nos}
+    offsets = {o.id: o.vetor for o in snap.offsets}
+    forcas: dict[str, list[float]] = {}
+    momentos: dict[str, list[float]] = {}
     origem: dict[str, tuple] = {}
     for e in engastes:
         b = barras[e.barra_id]
-        for no, sinal in ((b.no_i, 1.0), (b.no_j, -1.0)):
-            v = acc.setdefault(no, [0.0, 0.0, 0.0])
+        ci = tuple(e.momento)
+        cj = ci if getattr(e, "momento_j", None) is None else tuple(e.momento_j)
+        for no, sinal, c in ((b.no_i, 1.0, ci), (b.no_j, -1.0, cj)):
+            v = momentos.setdefault(no, [0.0, 0.0, 0.0])
             for k in range(3):
-                v[k] += sinal * e.momento[k]
+                v[k] += sinal * c[k]
             origem.setdefault(no, e.origem)
-    return [ct.CargaNodal(f"ALI:{no}", CASO_ALIVIO, no, (0.0, 0.0, 0.0), tuple(float(x) for x in v), origem[no])
-            for no, v in sorted(acc.items()) if any(abs(x) > 1e-12 for x in v)]
+        d = tuple(cj[k] - ci[k] for k in range(3))
+        if not any(abs(x) > 1e-12 for x in d):
+            continue
+        ni, nj = nos[b.no_i], nos[b.no_j]
+        oi = offsets.get(b.offset_i, (0.0, 0.0, 0.0)) if b.offset_i else (0.0, 0.0, 0.0)
+        oj = offsets.get(b.offset_j, (0.0, 0.0, 0.0)) if b.offset_j else (0.0, 0.0, 0.0)
+        pa = (ni.x + oi[0], ni.y + oi[1], ni.z + oi[2])
+        pc = (nj.x + oj[0], nj.y + oj[1], nj.z + oj[2])
+        L = math.dist(pa, pc)
+        _x, y, z = ss._eixos_locais(b, pa, pc)
+        dy = sum(d[k] * y[k] for k in range(3))
+        dz = sum(d[k] * z[k] for k in range(3))
+        fi = tuple((-dz * y[k] + dy * z[k]) / L for k in range(3))     # `nucleo._geometria`: f[1:3] na ponta i
+        for no, sinal in ((b.no_i, 1.0), (b.no_j, -1.0)):
+            v = forcas.setdefault(no, [0.0, 0.0, 0.0])
+            for k in range(3):
+                v[k] += sinal * fi[k]
+    saida = []
+    for no in sorted(set(forcas) | set(momentos)):
+        f = tuple(float(x) for x in forcas.get(no, (0.0, 0.0, 0.0)))
+        m = tuple(float(x) for x in momentos.get(no, (0.0, 0.0, 0.0)))
+        if any(abs(x) > 1e-12 for x in (*f, *m)):
+            saida.append(ct.CargaNodal(f"ALI:{no}", CASO_ALIVIO, no, f, m, origem[no]))
+    return saida
 
 
 def com_hiperestatico(snap, pavimento):
@@ -311,6 +388,24 @@ def combinacoes_especiais(casos, gama_ato_desfavoravel: float = 1.0, gama_ato_fa
         saida.append(cm.CombinacaoAnalise(COMBINACAO_ALIVIO, FINALIDADE_ALIVIO, ((CASO_ALIVIO, 1.0),),
                                           "forças de alívio de protensão (momento total do cabo)"))
     return saida
+
+
+def de_flecha(c):
+    """LP.4c: a combinação `c` para as FLECHAS: o hiperestático trocado pelas forças de alívio, com o mesmo fator. No
+    TQS (COMBPROT.DAT, grupo LAJEPRO do GREELSM, leitura da LP.4b) o FORALI só entra nas combinações de flecha (PP +
+    FORALI no ato, PRMFAL, CFREQ, DIFER com 1,3 e LENTA com 2,5) e o HIPER nas de ELU e nas de tensão do ELS. Os
+    deslocamentos dos dois casos são os mesmos (a mesma ação), mas o momento do alívio é o total da protensão, o que
+    decide a fissuração (Branson) da grelha não linear. Na fluência, o alívio leva o (1 + αf) das permanentes (o TQS usa
+    2,5 contra 2,3 do PP: hipótese D-1231). Sem o hiperestático, a mesma combinação."""
+    if c is None or not any(caso == CASO for caso, _f in c.parcelas):
+        return c
+    return replace(c, parcelas=tuple((CASO_ALIVIO if caso == CASO else caso, f) for caso, f in c.parcelas))
+
+
+def qp_de_flecha(combinacoes):
+    """A quase permanente da grelha para as flechas (`de_flecha`), ou None."""
+    from estructo.fundacoes.blocos import cargas as cb
+    return de_flecha(next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None))
 
 
 def combinacao_hiper():

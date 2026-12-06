@@ -139,6 +139,12 @@ class VistaElevacaoRpu(QWidget):
         """HIPER ou ALÍVIO (LP.4b): a curva verde é o momento isostático M1 = P∞·e (o Mcab não se compara com elas)."""
         return (self.finalidade() or "").lower() in ("hiperestático", "forças de alívio")
 
+    def servico(self) -> bool:
+        """Combinação de serviço (ELS: característica, frequente, quase permanente): no quadro de momentos o Mf vai
+        tracejado; ELU (e as especiais) contínuo, como o EAGLPRO (LP.4c, confronto da LP.4b)."""
+        f = (self.finalidade() or "").lower()
+        return any(k in f for k in ("caracter", "frequente", "quase", "rara"))
+
     def curva_do_cabo(self) -> list[float]:
         """A curva verde do quadro de momentos: Mcab (ou Mcab0 no ato) ou, na HIPER e na ALÍVIO, M1 = P∞·e
         (alívio = hiperestático + M1)."""
@@ -165,8 +171,7 @@ class VistaElevacaoRpu(QWidget):
         no corte e negativo médio na largura)."""
         mx, mn = self.picos()
         c = self.criterios
-        return el.momentos_de_projeto(self.momentos(), mx, mn, c.get("momento_positivo", "Máximo"),
-                                      c.get("momento_negativo", "Médio"))
+        return el.momentos_de_projeto(self.momentos(), mx, mn, *el.criterios_de_momento(self.finalidade(), c))
 
     def tensoes(self) -> tuple[list[float], list[float]]:
         """(σsup, σinf) em MPa, tração positiva, ao longo da RPU na combinação escolhida, com Pinf e o momento de
@@ -360,7 +365,10 @@ class VistaElevacaoRpu(QWidget):
         p.setPen(QPen(CINZA, 1, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(self.x_de(s[0], q), zero), QPointF(self.x_de(s[-1], q), zero))
         for valores, cor, largura in curvas:
-            tracejada = valores is mc and self.isostatico()            # M1 de referência, tracejado (LP.4b)
+            if valores is mc:
+                tracejada = self.isostatico()                           # M1 de referência, tracejado (LP.4b)
+            else:
+                tracejada = self.servico()                              # Mf: ELU contínuo, ELS tracejado (LP.4c)
             p.setPen(QPen(cor, largura, Qt.PenStyle.DashLine if tracejada else Qt.PenStyle.SolidLine))
             p.drawPolyline(QPolygonF([QPointF(self.x_de(x, q), y(v)) for x, v in zip(s, valores)]))
         p.setFont(QFont("Consolas", 9))
@@ -765,11 +773,12 @@ class VistaElevacaoRpu(QWidget):
                       ("σinf", lambda i: _fmt(inf[i]), VERDE))
         else:
             mc = self.curva_do_cabo()
+            # LP.4c: como o pé da elevação do EAGLPRO, só o Mcab e o Mf com o par máximo/mínimo na largura (o médio
+            # fica no diagrama, em vermelho)
             linhas = (("s (m)", lambda i: _fmt(s[i]), BRANCO),
                       (self.rotulo_curva_do_cabo(), lambda i: _fmt(self._m(mc[i])), COR_MCAB),
-                      ("Mmáx", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
-                      ("Mméd", lambda i: _fmt(self._m(m[i])), COR_MEDIO),
-                      ("Mmín", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
+                      ("Mf máx", lambda i: _fmt(self._m(mx[i])), COR_MAXIMO),
+                      ("   mín", lambda i: _fmt(self._m(mn[i])), COR_MINIMO))
         passo = q.height() / (len(linhas) + 0.5)
         for k, (rot, f, cor) in enumerate(linhas):
             yb = q.top() + passo * (k + 1)
@@ -857,11 +866,11 @@ class VistaElevacaoRpu(QWidget):
                 c = self.criterios
                 fckj = float(c.get("fckj", 21.0))
                 topo = [f"fckj       = {_fmt(fckj, 0)} MPa",
-                        f"fctk,inf,j = {_fmt(el.fctk_inf(fckj))} MPa"]
+                        f"fct,m,j    = {_fmt(el.fctm(fckj))} MPa"]
                 forca = [f"γp ato     = {_fmt(float(c.get('gama_p_ato', 1.1)), 2)}",
                          f"P0·γp      = {_fmt(self._f(pc * ev.largura / max(ev.n_adotado, 1)))} {uf}/cabo"]
                 rotulo_n = "Tensão normal (γp·P0/S):"
-                hip = "Limites: 17.2.4.3.2, D-1230"
+                hip = "Limites: 17.2.4.3.2, D-1231"
             else:
                 topo = [f"fck        = {_fmt(self.fck, 0)} MPa", f"fctk,inf   = {_fmt(el.fctk_inf(self.fck))} MPa"]
                 forca = [f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}"]
@@ -892,9 +901,10 @@ class VistaElevacaoRpu(QWidget):
                 f"Diâmetro   = {_fmt(r.bitola, 1)} mm",
                 f"Espaç.     = {_fmt(esp, 1)} cm",
                 f"Perda      = {_fmt(100 * r.perda_estimada, 0)} %",
-                f"P0         = {_fmt(self._f(ev.p0))} {uf}",
-                (f"Pt=0·γp    = {_fmt(self._f(pc * ev.largura / max(ev.n_adotado, 1)))} {uf}" if pc is not None
-                 else f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}"),
+                # LP.4c: no ato, Pt=0 = Pinf/(1 − perda) = P0, sem γp, como o painel ATOPRO do EAGLPRO
+                *([f"Pt=0       = {_fmt(self._f(el.forca_no_ato(ev, r) * ev.largura / max(ev.n_adotado, 1)))} {uf}"]
+                  if pc is not None else [f"P0         = {_fmt(self._f(ev.p0))} {uf}",
+                                          f"Pinf       = {_fmt(self._f(ev.pinf))} {uf}"]),
                 f"Aço        = {el._cordoalha_da_bitola(r.bitola)}",
                 f"Hip. grelha= {'Sim' if r.hiperestatico_calculado else 'Não'}",
                 f"Larg. RPU  = {_fmt(r.largura * 100, 0)} cm",

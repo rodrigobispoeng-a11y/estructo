@@ -660,7 +660,7 @@ def test_ato_hiper_e_alivio_na_planta_e_na_elevacao(editor):
     assert pc == pytest.approx(float(c["gama_p_ato"]) * el.forca_no_ato(v.ev, r1, v.criterios), rel=1e-9)
     assert any(l.startswith("Mcab0 = P0") for l in v.linhas_do_painel())
     assert editor.modo_diagrama("tensoes")
-    assert v.limites() == pytest.approx((0.7 * float(c["fckj"]), 1.2 * el.fctk_inf(float(c["fckj"]))))
+    assert v.limites() == pytest.approx((0.7 * float(c["fckj"]), 1.2 * el.fctm(float(c["fckj"]))))
     sup, inf = v.tensoes()
     s, m = v.env.s, v.momentos_de_projeto()
     assert (sup[2], inf[2]) == pytest.approx(v.ev.tensoes(s[2], m[2], pc))

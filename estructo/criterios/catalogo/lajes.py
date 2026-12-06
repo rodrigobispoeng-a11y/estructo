@@ -503,7 +503,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "3.2.2 e 17.3.1 (ELS-F, α = 1,5); padrão do TQS (ELS)"),
           ("compressao_ato", "tensão máxima de compressão no ato da protensão (× fckj)", 0.70, 0.0, 1.0,
            "17.2.4.3.2; padrão do TQS (ELU › Ponderadores)"),
-          ("tracao_ato", "tensão máxima de tração no ato da protensão (× fctk,j)", 1.2, 0.0, 3.0,
+          ("tracao_ato", "tensão máxima de tração no ato da protensão (× fct,m,j)", 1.2, 0.0, 3.0,
            "17.2.4.3.2; padrão do TQS (ELU › Ponderadores)"),
           ("fckj", "fckj no ato da protensão (MPa)", 21.0, 10.0, 90.0, "17.2.4.3.2; padrão do TQS (Materiais)"),
           ("gama_p_ato", "γp no ato da protensão", 1.1, 0.8, 1.5, "17.2.4.3.2; padrão do TQS (Ponderadores)"),

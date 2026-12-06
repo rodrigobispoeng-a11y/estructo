@@ -2500,7 +2500,7 @@ implementado no Estructo.
   (`lajes/cotas_cabos.py`, `aplicacoes/cabos_laje_desenho.py`, D-1234)
 - [x] LP.6b Elevação dos cabos na prancha (um desenho por grupo «F5 (4X)», H 1:50 e V 1:20 pelo critério, pontas,
   fim dos retos, pontos altos e baixos, alturas e distâncias, apoios), vista frontal das ancoragens por feixe (placas
-  em pé numa linha) e o «Det. Fretagem» da calculadora de vigas protendidas (21.2.3) em 1:10 [prancha]
+  em pé numa linha) e o «Det. Fretagem» da calculadora de vigas protendidas (21.2.3) em 1:15 [prancha]
   (`lajes/elevacao_cabos.py`, `aplicacoes/elevacao_cabos_desenho.py`, D-1235)
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]

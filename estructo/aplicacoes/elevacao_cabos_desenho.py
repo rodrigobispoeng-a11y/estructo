@@ -49,7 +49,7 @@ NIVEIS_ELEVACAO = ((N_LAJE, "Protensão: elevação, contorno da laje e dos apoi
                    (N_TEXTOS, "Protensão: textos da elevação"),
                    (N_ESCALA, "Escala do título"))
 ESCALA_V = 20                  # escala vertical da elevação (critério «lajes_prot_escala_v_elevacao»)
-ESCALA_CORTE = 10              # escala dos cortes das ancoragens
+ESCALA_CORTE = 15              # vistas frontais e «Det. Fretagem» (Eng. Rodrigo, 06/12/2026: «diminua um pouco a escala», era 1:10)
 TITULO = "Elevação dos cabos (cm)"
 ROTULO_MM = ld.NOME_MM         # «F3 (4X)», como o NOMEPIL do TQS (15 cm a 1:50 = 3 mm)
 TEXTO_MM = 2.0                 # alturas, distâncias e nomes dos apoios (o PILNASC do TQS: 10 a 1:50 = 2 mm)
@@ -318,9 +318,9 @@ def titulo_da_frontal(an: el.AncoragemNoCorte) -> str:
 
 def vista_frontal(doc, an: el.AncoragemNoCorte, tipos: list[str], canto: tuple, subtitulo: str) -> tuple:
     """A vista frontal das ancoragens de um feixe (pedido do Eng. Rodrigo de 06/12/2026), no estilo da «ANC. ATIVA/ ANC.
-    PASSIVA» da calculadora de vigas protendidas: a faixa da laje do cabo vista da borda (quebras dos lados, a laje
-    continua), as placas em pé lado a lado numa linha (bloco PROT-PLACA-FRONTAL), as distâncias entre as placas e até
-    a metade da distância aos cabos vizinhos embaixo, com a faixa total na 2ª linha, e as alturas (fundo ao cabo, cabo
+    PASSIVA» da calculadora de vigas protendidas: o trecho da borda da laje com o feixe e 20 cm de cada lado (quebras
+    dos lados, a laje continua), as placas em pé lado a lado numa linha (bloco PROT-PLACA-FRONTAL), as distâncias entre
+    as placas e até as quebras embaixo, com o trecho total na 2ª linha, e as alturas (fundo ao cabo, cabo
     ao topo e a espessura) à direita. Escala dos cortes (1:10). Devolve (dados, caixa)."""
     from estructo.aplicacoes import pilar_detalhe as pdl
     from estructo.aplicacoes import viga_desenho as vd
@@ -328,8 +328,11 @@ def vista_frontal(doc, an: el.AncoragemNoCorte, tipos: list[str], canto: tuple, 
     E, S = ld.E, ESCALA_CORTE
     d = pdl._Det(E, S, pdl.ESTILOS[pdl.MODELO_LANCE])
     k = 1.0 / S
-    zs, W = zs_das_placas(an)
-    W = max(W, an.faixa)
+    # só o feixe e 20 cm de cada lado, com as quebras (Eng. Rodrigo, 06/12/2026: «diminua o trecho da ancoragem com
+    # uma cordoalha»): a faixa inteira até o cabo vizinho deixava a vista de 1 cordoalha comprida demais
+    n = max(1, int(an.cordoalhas))
+    W = (n - 1) * el.SEPARACAO_PLACAS_CM + 2 * MARGEM_FRETAGEM_CM
+    zs = [round(W / 2 + (i - (n - 1) / 2) * el.SEPARACAO_PLACAS_CM, 2) for i in range(n)]
     h, a = an.espessura, an.altura
     x0 = canto[0] * 100.0 / E
     y_tit = canto[1] * 100.0 / E
@@ -459,16 +462,33 @@ def documento(edificio, pavimento, escala: int = ld.E, escala_v: int = ESCALA_V,
         grupos = casos_por_feixe(el.ancoragens_para_corte(edificio, pavimento))
         ns = [g[0].cordoalhas for g in grupos]
         xc, yc = x_max + AFASTA_CORTES_MM * mm, 0.0
+        # detalhes organizados em colunas fixas (Eng. Rodrigo, 06/12/2026: «mantenha os detalhes organizados»): vistas
+        # frontais numa coluna, «Det. Fretagem - ativa» noutra e «- passiva» noutra, medidas num rascunho antes
+        rasc = dd.DocumentoDesenho(tipo=TIPO_DOCUMENTO, nome="", escala=escala, niveis=[], objetos=[])
+        esq = {"F": 0.0, "Ativa": 0.0, "Passiva": 0.0}
+        dir_ = dict(esq)
         for g in grupos:
             rep = ns.count(g[0].cordoalhas) > 1
-            info, caixa = vista_frontal(doc, g[0], [a.tipo for a in g], (xc, yc), subtitulo_da_frontal(g, rep))
+            pecas = [("F", vista_frontal(rasc, g[0], [], (0.0, 0.0), subtitulo_da_frontal(g, rep))[1])]
+            pecas += [(an.tipo, _corte(rasc, an, (0.0, 0.0), titulo_do_corte(an, rep), fret)[1]) for an in g]
+            for col, cx in pecas:
+                esq[col], dir_[col] = max(esq[col], -cx[0]), max(dir_[col], cx[2])
+        gap = ESPACO_CORTES_MM * mm
+        x_col = {"F": xc}
+        x_col["Ativa"] = x_col["F"] + dir_["F"] + gap + esq["Ativa"]
+        tem_ativa = any(an.tipo == "Ativa" for g in grupos for an in g)
+        x_col["Passiva"] = (x_col["Ativa"] + dir_["Ativa"] + gap if tem_ativa else x_col["F"] + dir_["F"] + gap) \
+            + esq["Passiva"]
+        for g in grupos:
+            rep = ns.count(g[0].cordoalhas) > 1
+            info, caixa = vista_frontal(doc, g[0], [a.tipo for a in g], (x_col["F"], yc), subtitulo_da_frontal(g, rep))
             frontais.append(info)
-            x, y_min = caixa[2] + ESPACO_CORTES_MM * mm, caixa[1]
+            y_min = caixa[1]
             for an in g:
-                info, cx = _corte(doc, an, (x, yc), titulo_do_corte(an, rep), fret)
+                info, cx = _corte(doc, an, (x_col[an.tipo], yc), titulo_do_corte(an, rep), fret)
                 feitos.append(info)
-                x, y_min = cx[2] + ESPACO_CORTES_MM * mm, min(y_min, cx[1])
-            yc = y_min - ESPACO_CORTES_MM * mm
+                y_min = min(y_min, cx[1])
+            yc = y_min - gap
     from estructo.desenho.ferro_desenho import FORMATO_TQS
     # os ferros da fretagem como no detalhe da viga protendida (formato TQS: as chamadas são as do próprio detalhe)
     doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_TQS, "escala": escala, "escala_v": escala_v, "objetos": [o.id for o in doc.objetos],

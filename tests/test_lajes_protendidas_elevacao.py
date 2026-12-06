@@ -114,6 +114,8 @@ def test_documento_da_elevacao_e_dos_cortes():
     assert (c2["grampos"], c2["transversais"]) == (12, 16)
     # a placa em pé (13 cm) não cabe na laje de 10 cm do exemplo: aviso
     assert all(f["avisos"] for f in doc.aplicacao["frontais"])
+    # vista frontal só com o feixe e 20 cm de cada lado (pedido de 06/12/2026): 2 → 8 + 40 = 48; 6 → 40 + 40 = 80
+    assert [(f["cordoalhas"], f["faixa"]) for f in doc.aplicacao["frontais"]] == [(2, 48.0), (6, 80.0)]
 
 
 def test_detalhar_gera_planta_e_elevacao_dos_cabos():

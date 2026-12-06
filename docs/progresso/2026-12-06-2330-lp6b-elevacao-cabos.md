@@ -14,8 +14,8 @@ O que mudou:
   ferros, placa e cunha nas pontas, pontos com pontilhado, alturas verticais em fila, cadeia de distâncias) e, à
   direita, uma linha por feixe (1, 2, 3, 4… cordoalhas): a vista frontal das ancoragens (placas em pé lado a lado
   numa linha, bloco PROT-PLACA-FRONTAL, distâncias entre placas e alturas na laje) e o «Det. Fretagem» da ativa e da
-  passiva, o mesmo da calculadora de vigas protendidas (`protensao.desenho.detalhe_da_fretagem`, agora com título,
-  nota e multiplicador parametrizados), em 1:10; fundo da laje interrompido nos apoios; aviso quando a placa em pé não
+  passiva em colunas fixas, o mesmo da calculadora de vigas protendidas (`protensao.desenho.detalhe_da_fretagem`, agora com título,
+  nota e multiplicador parametrizados), em 1:15; vista frontal só com o feixe e 20 cm de cada lado; fundo da laje interrompido nos apoios; aviso quando a placa em pé não
   cabe na espessura; conferência `colisoes`.
 - Detalhador `cabos_lajes`: a elevação logo depois da planta de cada pavimento.
 - Critério novo `lajes_prot_escala_v_elevacao` (padrão 1:20, como o TQS).

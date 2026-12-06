@@ -143,6 +143,24 @@ class ElevacaoRpu:
         """Maior altura das seções (m)."""
         return max(sc.altura for sc in self.secoes)
 
+    def trechos_de_secao(self, tol: float = 1e-6) -> list[tuple[float, float, Secao]]:
+        """(s0, s1, seção) de cada trecho da RPU com a mesma seção: estações vizinhas de seção igual se juntam; o limite
+        entre duas estações fica no meio delas, como no desenho em degraus do perfil. Para o botão «Dados da seção»
+        (pedido do Eng. Rodrigo, 06/12/2026)."""
+        def chave(sc: Secao):
+            return tuple(sorted((round(b / tol), round(t_ / tol), round(h / tol)) for b, t_, h in sc.retangulos))
+
+        e, n = self.estacoes, len(self.estacoes)
+        saida: list[tuple[float, float, Secao]] = []
+        for i, sc in enumerate(self.secoes):
+            a = e[0] if i == 0 else (e[i - 1] + e[i]) / 2.0
+            b = e[-1] if i == n - 1 else (e[i] + e[i + 1]) / 2.0
+            if saida and chave(saida[-1][2]) == chave(sc):
+                saida[-1] = (saida[-1][0], b, saida[-1][2])
+            else:
+                saida.append((a, b, sc))
+        return saida
+
     def secao_em(self, s: float) -> Secao:
         """A seção da estação mais próxima de s."""
         return _mais_proxima(self.estacoes, self.secoes, s)

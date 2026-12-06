@@ -347,3 +347,19 @@ def test_arrastar_ponto_do_cabo_refaz_o_mcab(editor, qtbot):
     assert ev.cabo.elevacao[k].z != pytest.approx(pt.z)
     assert ev.mcab_do_cabo(s) != pytest.approx(antes)
     assert "Mcab refeito" in editor.rodape.text()
+
+
+def test_dados_da_secao_no_modo_elevacao(editor, qtbot):
+    """Botão «Dados da seção» (Rodrigo, 06/12/2026): sem RPU detalhada não abre; com ela, lista os trechos de seção e
+    mostra as propriedades por metro da laje de 10 cm do exemplo (A = 1000 cm²/m, ycg = 5 cm, I = 100·10³/12)."""
+    assert editor.botoes["dados_secao"].isEnabled()
+    assert editor.dialogo_secao() is None
+    r = _rpu_no_meio(editor)
+    editor.area.selecionada = r
+    assert editor.modo_elevacao()
+    d = editor.dialogo_secao()
+    qtbot.addWidget(d)
+    assert d.trecho.count() == len(editor.elevacao.ev.trechos_de_secao()) >= 1
+    assert d.campos["area"].text() == "1000,00" and d.campos["ycg"].text() == "5,0"
+    assert d.campos["inercia"].text() == "8333" and d.campos["largura"].text() == "200"
+    d.grab()

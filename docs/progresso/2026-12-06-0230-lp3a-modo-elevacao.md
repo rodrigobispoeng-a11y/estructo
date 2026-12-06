@@ -36,3 +36,7 @@ Ajustes do Eng. Rodrigo (06/12/2026, 02h00–02h07 UTC):
   interrupção (`apoios_na_rpu`: vigas e pilares atravessados pelo eixo da faixa; pilar prevalece sobre a viga);
   o fundo da laje não passa sobre o apoio.
 - Cabo na cor do diagrama correspondente (verde do Mcab), para a associação ser imediata.
+- Fundo da laje interrompido nos apoios. Os quadros de momentos e do perfil terminam exatamente nas pontas da RPU.
+- Botão «Dados da seção» (Elevação › Editar), como a janela «Dados de seção T ou I» do EAGLPRO: os trechos de seção
+  da RPU (`ElevacaoRpu.trechos_de_secao`), o desenho da seção e as propriedades por metro (ycg da face inferior, A, I,
+  Ws, Wi e a largura equivalente). Só conferência; a seção vem das lajes do modelo.

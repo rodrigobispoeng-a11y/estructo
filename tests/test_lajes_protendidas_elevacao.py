@@ -254,3 +254,28 @@ def test_apoios_na_rpu_do_edificio_exemplo():
     assert [v for a in ap for v in a[:2]] == pytest.approx([0.4, 0.6, 5.4, 5.6, 10.9, 11.1])
     # RPU dentro de uma laje só: nenhum apoio
     assert el.apoios_na_rpu(ed, pav, pl.RegiaoProtensaoUniforme(pontos=[(0.5, 2.5), (4.0, 2.5)])) == []
+
+
+def test_trechos_de_secao_e_propriedades_por_metro():
+    """«Dados da seção» (Rodrigo, 06/12/2026). Trechos: a RPU do teste de seção variável tem 20 cm de 0 a 4 m e 10 cm
+    de 4 a 8 m. Propriedades por metro, à mão (retângulo b = 100 cm, h = 20 cm): A = 2000 cm²/m, ycg = 10 cm,
+    I = 100·20³/12 = 66 666,7 cm⁴/m, Ws = Wi = I/10 = 6 666,7 cm³/m; a RPU de 2 m dá os mesmos valores por metro."""
+    from types import SimpleNamespace
+
+    from estructo.lajes import esforcos_rpu as er
+    from estructo_ui.janelas.elevacao_rpu import propriedades_por_metro
+    pav = SimpleNamespace(lajes=[_laje(0, -1, 4, 1, 0.20), _laje(4, -1, 8, 1, 0.10)], rtes=[])
+    r = _rpu(pontos=[(0.0, 0.0), (8.0, 0.0)], largura=2.0)
+    s = _estacoes(8.0)
+    m = [10.0] * len(s)
+    env = er.EnvoltoriaRpu(r.id, 2.0, ["QP1"], list(s), [(x, 0.0) for x in s], [[v * 2.0] for v in m],
+                           [[v] for v in m], [[v] for v in m], [(1.0, 0.0)] * len(s))
+    ev = el.da_envoltoria(r, pav, env)
+    tr = ev.trechos_de_secao()
+    assert len(tr) == 2
+    assert tr[0][0] == pytest.approx(0.0) and tr[1][1] == pytest.approx(8.0) and tr[0][1] == tr[1][0]
+    assert abs(tr[0][1] - 4.0) <= max(b - a for a, b in zip(s, s[1:]))
+    assert (tr[0][2].altura, tr[1][2].altura) == pytest.approx((0.20, 0.10))
+    v = propriedades_por_metro(tr[0][2], ev.largura)
+    assert (v["area"], v["ycg"], v["inercia"], v["ws"], v["wi"], v["h"], v["largura"]) == pytest.approx(
+        (2000.0, 10.0, 66666.667, 6666.667, 6666.667, 20.0, 200.0))

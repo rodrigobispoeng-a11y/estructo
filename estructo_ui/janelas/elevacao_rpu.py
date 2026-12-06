@@ -135,17 +135,19 @@ class VistaElevacaoRpu(QWidget):
     def quadros(self) -> dict[str, QRectF]:
         """Retângulos (px) dos quadros: momentos, perfil, valores e painel."""
         w, h = float(self.width()), float(self.height())
-        esq, dir_ = 70.0, w - LARGURA_PAINEL - 30.0
+        # os quadros de momentos e do perfil terminam exatamente nas pontas da RPU (pedido do Eng. Rodrigo, 06/12/2026);
+        # o das linhas de valores sobra um pouco para os números das pontas
+        esq, dir_ = 100.0, w - LARGURA_PAINEL - 50.0
         topo = 16.0
         alt = h - 2 * topo
         return {"momentos": QRectF(esq, topo, dir_ - esq, 0.42 * alt),
                 "perfil": QRectF(esq, topo + 0.46 * alt, dir_ - esq, 0.30 * alt),
-                "valores": QRectF(esq, topo + 0.80 * alt, dir_ - esq, 0.20 * alt),
-                "painel": QRectF(dir_ + 15.0, topo, LARGURA_PAINEL, alt)}
+                "valores": QRectF(esq - 30.0, topo + 0.80 * alt, dir_ - esq + 55.0, 0.20 * alt),
+                "painel": QRectF(dir_ + 35.0, topo, LARGURA_PAINEL, alt)}
 
     def x_de(self, s: float, q: QRectF) -> float:
         L = max(self.ev.comprimento, 1e-9)
-        return q.left() + 20.0 + (q.width() - 40.0) * (s - self.env.s[0]) / L
+        return q.left() + q.width() * (s - self.env.s[0]) / L
 
     # --- desenho
     def paintEvent(self, _ev) -> None:  # noqa: N802
@@ -380,6 +382,7 @@ class VistaElevacaoRpu(QWidget):
         p.setPen(QPen(CINZA, 1))
         p.drawRect(q)
         ev, s, m = self.ev, self.env.s, self.momentos()
+        qm = self.quadros()["momentos"]              # colunas alinhadas com as abscissas dos diagramas
         mx, mn = self.picos()
         colunas = max(4, min(len(s), int(q.width() // 58)))
         idx = sorted({round(i * (len(s) - 1) / (colunas - 1)) for i in range(colunas)})
@@ -396,7 +399,7 @@ class VistaElevacaoRpu(QWidget):
             p.setPen(cor)
             p.drawText(QPointF(q.left() - 62.0, yb), rot)
             for i in idx:
-                p.drawText(QPointF(self.x_de(s[i], q) - 20.0, yb), f(i))
+                p.drawText(QPointF(self.x_de(s[i], qm) - 20.0, yb), f(i))
 
     def linhas_do_painel(self) -> list[str]:
         ev, r = self.ev, self.rpu
@@ -441,3 +444,108 @@ class VistaElevacaoRpu(QWidget):
         for linha in self.linhas_do_painel():
             p.drawText(QPointF(q.left() + 10.0, y), linha)
             y += 18.0
+
+
+# --- «Dados da seção» (pedido do Eng. Rodrigo, 06/12/2026): as propriedades da seção de cálculo de cada trecho da RPU,
+# como a janela «Dados de seção T ou I» do EAGLPRO (ycg da face inferior, área, inércia e módulos por metro, largura
+# equivalente), com o desenho da seção como o dela: fundo cinza, seção branca de contorno preto e cotas azuis.
+
+COR_FUNDO_SECAO = QColor("#BDBDBD")
+COR_CONCRETO = QColor("#FFFFFF")
+COR_COTA = QColor("#1C1CE0")
+
+
+def propriedades_por_metro(sc: el.Secao, largura: float) -> dict[str, float]:
+    """Propriedades da seção por metro de largura, em cm: ycg (da face inferior), A (cm²/m), I (cm⁴/m), Ws e Wi
+    (cm³/m), h e a largura equivalente (cm). W = I / distância do CG à fibra (resistência dos materiais)."""
+    a = sc.area / largura * 1e4
+    i = sc.inercia / largura * 1e8
+    ycg = (sc.cg - sc.fundo) * 100.0
+    ysup = (sc.topo - sc.cg) * 100.0
+    return {"ycg": ycg, "area": a, "inercia": i, "ws": i / ysup, "wi": i / ycg,
+            "h": sc.altura * 100.0, "largura": largura * 100.0}
+
+
+class VistaSecao(QWidget):
+    """Desenho da seção de cálculo: os retângulos do corte lado a lado (larguras somadas por cota de topo e altura),
+    altura ampliada quando a seção é muito chata, cotas de largura e altura e a linha do CG."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.secao: el.Secao | None = None
+        self.setMinimumSize(520, 220)
+
+    def mostrar(self, sc: el.Secao) -> None:
+        self.secao = sc
+        self.update()
+
+    def blocos(self) -> list[tuple[float, float, float]]:
+        """(largura, topo, altura) com as larguras de mesma cota e altura somadas, mais alto primeiro (m)."""
+        soma: dict[tuple[float, float], float] = {}
+        for b, t, h in self.secao.retangulos:
+            k = (round(t, 6), round(h, 6))
+            soma[k] = soma.get(k, 0.0) + b
+        return sorted(((b, t, h) for (t, h), b in soma.items()), key=lambda x: (-x[2], -x[1]))
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), COR_FUNDO_SECAO)
+        sc = self.secao
+        if sc is None:
+            return
+        blocos = self.blocos()
+        bt = sum(b for b, _t, _h in blocos)
+        margem_x, margem_sup, margem_inf = 70.0, 60.0, 40.0
+        w = self.width() - 2 * margem_x
+        hpx_max = self.height() - margem_sup - margem_inf
+        ex = w / bt
+        ey = min(ex * 6.0, hpx_max / sc.altura) if sc.altura > 0 else ex
+        ey = max(ey, ex)
+        x0, ytopo = margem_x, margem_sup
+
+        def py(y: float) -> float:
+            return ytopo + (sc.topo - y) * ey
+
+        x = x0
+        p.setBrush(QBrush(COR_CONCRETO))
+        p.setPen(QPen(PRETO, 2))
+        for b, t, h in blocos:
+            p.drawRect(QRectF(x, py(t), b * ex, h * ey))
+            x += b * ex
+        x1 = x
+        # cotas: linha, tiques e texto
+        p.setFont(QFont("Consolas", 10))
+        p.setPen(QPen(COR_COTA, 1))
+        yc = ytopo - 24.0
+        self._cota(p, QPointF(x0, yc), QPointF(x1, yc), f"{bt * 100:.0f}", horizontal=True)
+        xc = x0 - 28.0
+        self._cota(p, QPointF(xc, py(sc.topo)), QPointF(xc, py(sc.fundo)), f"{sc.altura * 100:.0f}",
+                   horizontal=False)
+        # CG
+        p.setPen(QPen(COR_COTA, 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x0 - 6.0, py(sc.cg)), QPointF(x1 + 6.0, py(sc.cg)))
+        p.setFont(QFont("Consolas", 9))
+        p.drawText(QPointF(x1 + 10.0, py(sc.cg) + 4.0), "CG")
+        if ey > ex * 1.01:
+            p.setPen(PRETO)
+            p.drawText(QPointF(x0, self.height() - 12.0), f"altura ampliada {ey / ex:.1f}×".replace(".", ","))
+
+    @staticmethod
+    def _cota(p: QPainter, a: QPointF, b: QPointF, texto: str, horizontal: bool) -> None:
+        p.drawLine(a, b)
+        for c in (a, b):
+            p.drawLine(QPointF(c.x() - 6.0, c.y() + 6.0), QPointF(c.x() + 6.0, c.y() - 6.0))
+            if horizontal:
+                p.drawLine(QPointF(c.x(), c.y() - 10.0), QPointF(c.x(), c.y() + 14.0))
+            else:
+                p.drawLine(QPointF(c.x() - 10.0, c.y()), QPointF(c.x() + 14.0, c.y()))
+        m = QPointF((a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0)
+        if horizontal:
+            _texto_centrado(p, m.x(), m.y() - 6.0, texto)
+        else:
+            p.save()
+            p.translate(m.x() - 6.0, m.y())
+            p.rotate(-90.0)
+            _texto_centrado(p, 0.0, 0.0, texto)
+            p.restore()

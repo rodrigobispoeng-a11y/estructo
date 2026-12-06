@@ -50,6 +50,17 @@ def mapa_de_blocos(pasta_fundac: str | Path) -> dict[str, Path]:
     return mapa_por_nomes(pasta_fundac, "NOMBLOF.DAT", "B")
 
 
+def nomes_por_numero(pasta_fundac: str | Path, arquivo_nomes: str = "NOMBLOF.DAT") -> dict[int, str]:
+    """Número do elemento na FUNDAC → nome, pelo arquivo de nomes do TQS (``NOMBLOF.DAT``: versão, quantidade e pares
+    número / nome)."""
+    nomes = Path(pasta_fundac) / arquivo_nomes
+    if not nomes.exists():
+        return {}
+    linhas = [ln.strip() for ln in nomes.read_text(encoding="cp1252", errors="replace").splitlines() if ln.strip()]
+    pares = linhas[2:]
+    return {int(n): nome for n, nome in zip(pares[0::2], pares[1::2]) if n.isdigit()}
+
+
 def mapa_por_nomes(pasta_fundac: str | Path, arquivo_nomes: str, letra: str) -> dict[str, Path]:
     """Nome do elemento → DWG, pelo arquivo de nomes do TQS (``NOMBLOF.DAT`` dos blocos, ``NOMSAPF.DAT`` das sapatas:
     versão, quantidade e pares número / nome) e os desenhos ``<projeto><letra><nnn>.DWG`` da pasta FUNDAC."""

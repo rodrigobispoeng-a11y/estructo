@@ -254,11 +254,18 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
+    # T.10f (Rangel): o número da fundação no TQS («P8020» → 20), para achar o bloco na FUNDAC quando o título do LDF
+    # é outro («0003» × «B20/B21/B25/B26» no NOMBLOF.DAT)
+    numeros = {}
+    for pt in plantas:
+        for q in pt.planta.pilares:
+            if q.fundacao and re.fullmatch(r"P8\d{3}", q.nome or ""):
+                numeros.setdefault(q.titulo or q.nome, int(q.nome[1:]) - 8000)
     if ed.armaduras:
         avisos += armaduras_das_vigas(ed, edificio)
         avisos += armaduras_dos_pilares(ed, edificio)
         avisos += armaduras_das_lajes(ed, edificio)
-        avisos += armaduras_dos_blocos(ed, edificio)
+        avisos += armaduras_dos_blocos(ed, edificio, numeros)
         avisos += armaduras_das_sapatas(ed, edificio)
         from estructo.tqs.reserva_dxf import aplicar_na_importacao
         pastas = {pav.id: p.ldf.parent for p in ed.plantas for pav in edificio.pavimentos if pav.nome == p.nome}
@@ -301,10 +308,10 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
     return avisos
 
 
-def armaduras_dos_blocos(ed: EdificioPasta, edificio) -> list[str]:
+def armaduras_dos_blocos(ed: EdificioPasta, edificio, numeros: dict[str, int] | None = None) -> list[str]:
     """T.5N3b: grava em cada bloco importado a armação do desenho DWG do TQS (`<edifício>\\FUNDAC`, pelo NOMBLOF.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_blocos import ler_bloco, mapa_de_blocos
+    from estructo.tqs.armadura_blocos import ler_bloco, mapa_de_blocos, nomes_por_numero
     from estructo.tqs.dwg_ferros import ErroDWGTQS
     pasta = next((d for d in ed.pasta.iterdir() if d.is_dir() and d.name.upper() == "FUNDAC"), None)
     mapa = mapa_de_blocos(pasta) if pasta is not None else {}
@@ -314,6 +321,13 @@ def armaduras_dos_blocos(ed: EdificioPasta, edificio) -> list[str]:
     from estructo.tqs.tabela_ferros import representantes
     igual = representantes(pasta)
     avisos: list[str] = []
+    por_numero = nomes_por_numero(pasta)
+    for b in blocos:
+        # o título do LDF que não é nome de bloco na FUNDAC («0003»): o nome do bloco do mesmo número (o da prancha)
+        novo = por_numero.get((numeros or {}).get(b.nome, -1))
+        if b.nome not in mapa and novo in mapa:
+            avisos.append(f"bloco {b.nome} da fôrma do TQS é o {novo} da FUNDAC (mesmo número); importado como {novo}")
+            b.nome = novo
     lidos = 0
     for b in blocos:
         rep = igual.get(b.nome)

@@ -236,6 +236,24 @@ class CargaNodal:
 
 
 @dataclass(frozen=True)
+class EngastamentoBarra:
+    """LP.4 (lajes protendidas): momento interno constante da barra com as pontas engastadas, vetor global (kN·m), na
+    convenção dos esforços nas estações (ação da parte da frente sobre a de trás). É a curvatura livre κ0 = −c/EI
+    imposta ao trecho deformável: o hiperestático de protensão pelo método do TQS (SP/TQS, docs.tqs.com.br 3234: em
+    cada elemento o cabo é reto, com P e e constantes; o caso leva «FORCAS» nos nós e «ENGAST» nas barras). O solver
+    soma às pontas as forças de engastamento (momentos c e −c, sem cortante) e o equilíbrio dá o momento da barra
+    M(x) = c + (parte dos deslocamentos dos nós), linear: com c = −M1 = −P·e (M1 isostático), M(x) é o hiperestático
+    (Lin & Burns, *Design of Prestressed Concrete Structures*, 3ª ed., cap. 10; Leonhardt, *Construções de concreto*,
+    v. 5, cap. 8). Sem cortante na barra, os deslocamentos dentro dela são a interpolação de Hermite dos nós (com a
+    curvatura livre constante a deformação do engastamento é nula), exatos."""
+    id: str
+    caso: str
+    barra_id: str
+    momento: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class CargaSuperficie:
     """S.7b1: carga por área na casca, kN/m². `pressao`: valores nos 4 nós (ordem da casca), na normal local +e3,
     variação bilinear (empuxo); `q`: vetor global uniforme (peso próprio, revestimento)."""
@@ -286,6 +304,7 @@ class AnalysisSnapshot:
     cargas_de_superficie: tuple[CargaSuperficie, ...] = ()
     hash: str = field(default="")
     cargas_nodais: tuple[CargaNodal, ...] = ()               # S.7d (depois do hash: chamadas posicionais antigas)
+    engastamentos: tuple[EngastamentoBarra, ...] = ()        # LP.4: hiperestático de protensão (curvatura livre)
 
     @property
     def erros(self) -> list[Diagnostico]:
@@ -405,7 +424,7 @@ def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     partes = []
     for nome in _CAMPOS_SNAPSHOT:
         valor = getattr(snapshot, nome)
-        if nome == "cargas_nodais" and not valor:
+        if nome in ("cargas_nodais", "engastamentos") and not valor:
             continue                              # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         partes.append(f"{_json(nome)}:{_pedaco(nome, valor)}")
     return "{" + ",".join(partes) + "}"
@@ -418,6 +437,8 @@ def _texto_canonico_direto(snapshot) -> str:
     dados.pop("revisao_origem", None)
     if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         dados.pop("cargas_nodais", None)
+    if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
+        dados.pop("engastamentos", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):
@@ -437,6 +458,8 @@ def _texto_canonico_original(snapshot: AnalysisSnapshot) -> str:
     dados.pop("revisao_origem", None)
     if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
         dados.pop("cargas_nodais", None)
+    if not dados.get("engastamentos"):           # LP.4: sem engastamento, o mesmo texto (e hash) de antes
+        dados.pop("engastamentos", None)
     for b in dados.get("barras", ()):             # D-188: ligação sem o fator de torção, o mesmo texto de antes
         for m in (b.get("mola_i"), b.get("mola_j")):
             if isinstance(m, dict) and not m.get("fator_torcao"):

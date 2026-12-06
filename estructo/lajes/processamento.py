@@ -91,7 +91,18 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         espacamento_minimo_phi5=float(_crit(projeto, edificio, "lajes_phi5_espacamento_minimo", pavimento.id)),
         minima_borda=1.0 if str(_crit(projeto, edificio, "lajes_negativo_borda_minima", pavimento.id)).startswith("ρmín")
         else 0.67,
-        acao_local=_acao_local(projeto, edificio, pavimento))
+        acao_local=_acao_local(projeto, edificio, pavimento),
+        bitola_minima_positivo=float(_crit(projeto, edificio, "lajes_garagem_bitola_minima", pavimento.id))
+        if area_de_veiculos(edificio, pavimento) else 0.0,
+        positivo_espacamento=(float(_crit(projeto, edificio, "lajes_conferencia_positivo_s_min", pavimento.id)),
+                              float(_crit(projeto, edificio, "lajes_conferencia_positivo_s_max", pavimento.id)))
+        if bool(_crit(projeto, edificio, "lajes_positivo_espacamento_franca", pavimento.id)) else ())
+
+
+def area_de_veiculos(edificio, pavimento) -> bool:
+    """FR.5b (D-1168, D-1169): área de circulação de veículos = pavimento Garagem ou Subsolo, ou o edifício inteiro com
+    uso «Garagem e estacionamento» (hipótese; a mesma da conferência FR-LAJ-17)."""
+    return pavimento.tipo in ("Garagem", "Subsolo") or getattr(edificio, "uso", "") == "Garagem e estacionamento"
 
 
 def _acao_local(projeto, edificio, pavimento):
@@ -187,7 +198,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                     _bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pav.id),
                     float(_crit(projeto, edificio, "lajes_negativo_pilar_largura_minima", pav.id)),
                     float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)),
-                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
+                    bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)),
+                    float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pav.id)))
                 lp.dimensionamento.camadas += [f.camada for f in lp.faixas_pilar]
                 novas = ls.posicoes(lp.faixas_pilar)
                 # D-1031 item 8: as bordas sem continuidade da laje lisa também em faixas

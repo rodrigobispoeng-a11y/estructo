@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBox
 from estructo import unidades as u
 from estructo.protensao import calculadora as calc
 from estructo.vigas import flexao as fx
+from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.entrada import CampoNumerico
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, FALHA, CabecalhoFerramenta, CartaoIndicador, FaixaEstado, FaixaInfo, Rodape, SecaoRecolhivel,
@@ -434,7 +435,7 @@ class JanelaCalculadoraProtendida(QDialog):
                 f"VRd2 = {_n(c.vrd2 / kf)} {uf}; M0 = {_n(c.m0 / km)} {um}; Vc = {_n(c.vc / kf)} {uf}<br>"
                 f"<b>Asw/s = {_n(c.asw)} cm²/m</b> (mínima {_n(c.asw_min)} cm²/m)</p>")
         if r.avisos:
-            itens = "".join(f"<li>{html.escape(a)}</li>" for a in r.avisos)
+            itens = "".join(f"<li>{html.escape(nas_unidades_da_tela(a))}</li>" for a in r.avisos)
             partes.append(f"<h4 style='color:{CORES.ambar}'>Avisos</h4><ul>{itens}</ul>")
         partes.append("<p style='color:gray'>Hipóteses adotadas: perdas como frações informadas; compressão em serviço "
                       "≤ 0,6·fck; Δσp com bc = bw; laje com k = 1 e σcp com 0,9·P∞.</p>")

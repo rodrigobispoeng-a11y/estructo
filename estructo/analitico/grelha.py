@@ -73,6 +73,12 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_trelicada_transversal_borda", "grelha_trelicada_reducao_transversal_borda")
 
 
+# VI.10b (D-1174, hipótese): linha de laje que chega a uma viga a menos disto de uma estação já existente (outra linha,
+# pilar, encontro) usa o nó dela. Malhas diferentes dos dois lados da viga (maciça × treliçada) caíram a 3 mm numa obra
+# real, acima da precisão de 2 mm (D-97), e a barra de 3 mm da viga deixou o sistema mal condicionado (resíduo alto).
+DISTANCIA_MINIMA_ESTACOES = 0.005
+
+
 # VI.10b (D-1172, hipótese): a fôrma importada do TQS chega com o ângulo arredondado na gravação (89,999° numa obra
 # real); até 0,01° dos eixos da planta conta como nos eixos (desvio de 0,17 mm por metro, abaixo da precisão da obra).
 TOL_ANGULO_FORMA = 0.01
@@ -1409,6 +1415,11 @@ class _Gerador:
             _dt, corte, v, eixo = melhor
             x, y = p0[0] + corte * d[0], p0[1] + corte * d[1]
             s = _abscissa(eixo, (x, y))
+            perto = min((e for e, _t, _r in self.estacoes[v.id] if abs(e - s) < DISTANCIA_MINIMA_ESTACOES),
+                        key=lambda e: abs(e - s), default=None)
+            if perto is not None and perto != s:          # D-1174: usa o nó da estação a menos de 5 mm
+                s = perto
+                x, y = _ponto_em(eixo, s)
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
             self._viga_da_ponta = v.id

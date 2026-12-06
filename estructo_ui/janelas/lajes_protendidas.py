@@ -17,8 +17,8 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-    QListWidget, QPushButton, QRadioButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton,
-    QVBoxLayout, QWidget)
+    QLineEdit, QListWidget, QPushButton, QRadioButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
+    QToolButton, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import Sobreposicao
@@ -26,6 +26,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import protensao_lajes as pl
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.folha.capturas_editor import CapturasEditor
+from estructo_ui.janelas.elevacao_rpu import VistaElevacaoRpu, VistaSecao, propriedades_por_metro
 
 AZUL, AMARELO, VERDE_RTE = "#2F8CFF", "#F2D95A", "#3CDC78"
 # seleção: a RPU/RTE escolhida mantém a cor e ganha um brilho branco no contorno (Eng. Rodrigo, 06/12/2026 01h20 UTC;
@@ -486,6 +487,67 @@ class DialogoDadosRpu(QDialog):
                 "cobrimento_inferior": round(self.cpi.value() / 100.0, 6), "direcao": self.direcao.currentText()}
 
 
+class DialogoDadosSecao(QDialog):
+    """«Dados da seção» do modo Elevação (pedido do Eng. Rodrigo, 06/12/2026), como a janela «Dados de seção T ou I» do
+    EAGLPRO: desenho e propriedades geométricas por metro da seção de cálculo de cada trecho da RPU (o corte na largura
+    da RPU/RTE, `ElevacaoRpu.trechos_de_secao`). Só conferência: a seção vem das lajes do modelo."""
+
+    CAMPOS = (("ycg", "Posição do CG em relação à face inferior (ycg):", "cm", 1),
+              ("area", "Área (S):", "cm²/m", 2), ("inercia", "Inércia (I):", "cm⁴/m", 0),
+              ("ws", "Módulo de resistência superior (Ws):", "cm³/m", 0),
+              ("wi", "Módulo de resistência inferior (Wi):", "cm³/m", 0))
+
+    def __init__(self, ev, nome_rpu: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Dados da seção • {nome_rpu}")
+        self.ev = ev
+        self.trechos = ev.trechos_de_secao()
+        lay = QVBoxLayout(self)
+        self.trecho = QComboBox()
+        for k, (a, b, sc) in enumerate(self.trechos, 1):
+            self.trecho.addItem(f"Trecho {k}: s = {a:.2f} a {b:.2f} m, h = {sc.altura * 100:.0f} cm".replace(".", ","))
+        linha = QHBoxLayout()
+        linha.addWidget(QLabel("Seção:"))
+        linha.addWidget(self.trecho, 1)
+        lay.addLayout(linha)
+        self.vista = VistaSecao()
+        lay.addWidget(self.vista)
+        grupo = QGroupBox("Propriedades geométricas da seção")
+        form = QFormLayout(grupo)
+        self.campos: dict[str, QLineEdit] = {}
+        for chave, rotulo, unidade, _c in self.CAMPOS + (("largura", "Largura equivalente:", "cm", 0),):
+            if chave == "largura":
+                outros = QGroupBox("Outros dados")
+                form_o = QFormLayout(outros)
+            ed = QLineEdit()
+            ed.setReadOnly(True)
+            ed.setAlignment(Qt.AlignmentFlag.AlignRight)
+            ed.setMaximumWidth(120)
+            caixa = QHBoxLayout()
+            caixa.addWidget(ed)
+            caixa.addWidget(QLabel(unidade))
+            caixa.addStretch(1)
+            (form_o if chave == "largura" else form).addRow(rotulo, caixa)
+            self.campos[chave] = ed
+        lay.addWidget(grupo)
+        lay.addWidget(outros)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        botoes.accepted.connect(self.accept)
+        lay.addWidget(botoes)
+        self.trecho.currentIndexChanged.connect(self.mostrar)
+        self.mostrar(0)
+
+    def mostrar(self, k: int) -> None:
+        if not 0 <= k < len(self.trechos):
+            return
+        sc = self.trechos[k][2]
+        self.vista.mostrar(sc)
+        v = propriedades_por_metro(sc, self.ev.largura)
+        casas = {c: n for c, _r, _u, n in self.CAMPOS} | {"largura": 0}
+        for chave, ed in self.campos.items():
+            ed.setText(f"{v[chave]:.{casas[chave]}f}".replace(".", ","))
+
+
 class DialogoDivisao(QDialog):
     """Divisão de esforços da RTE entre as RPUs (%; tem que somar 100) e o ângulo de projeção."""
 
@@ -536,7 +598,7 @@ class DialogoDivisao(QDialog):
 
 # abas e grupos do EAGLPRO (Geral, Planta, Elevação, Cabos); o que ainda não existe fica desligado com a fatia
 ABAS = (
-    ("Geral", (("Modo", (("modo_planta", "Planta", ""), ("modo_elevacao", "Elevação", "LP.3"))),
+    ("Geral", (("Modo", (("modo_planta", "Planta", ""), ("modo_elevacao", "Elevação", ""))),
                ("Direção", (("direcao_principal", "Principal", ""), ("direcao_secundaria", "Secundária", ""))),
                ("Visualizar", (("ver_rpus", "RPUs/RTEs", ""), ("ver_diagramas", "Diagramas", ""),
                                ("ver_cabos", "Cabos", "LP.5"))))),
@@ -550,7 +612,14 @@ ABAS = (
                 ("Consistência", (("consistencia", "Verificar", ""),)),
                 ("Detalhamento", (("detalhar_todas", "Detalhar todas", "LP.3"),)),
                 ("Hiperestático", (("hiperestatico", "Calcular hiperestático", "LP.4"),)))),
-    ("Elevação", (("Elevação", (("detalhar_rpu", "Detalhar RPU", "LP.3"),)),)),
+    ("Elevação", (("Visualizar", (("elev_planta", "Planta", ""), ("elev_esforcos", "Esforços", ""),
+                                   ("elev_tensoes", "Tensões", "LP.3b"), ("elev_armaduras", "Armaduras", "LP.3b"),
+                                   ("elev_fissuracao", "Fissuração", "LP.3b"), ("elev_perdas", "Perdas", "LP.3b"))),
+                  ("Combinação", (("combinacao", "", ""),)),
+                  ("Editar", (("detalhar_rpu", "Detalhar outra RPU", ""), ("dados_secao", "Dados da seção", ""))),
+                  ("Perfil do cabo", (("recalcular_perfil", "Recalcular perfil", ""),
+                                      ("excentricidade_ponto", "Excentricidade num ponto", "LP.3c"),
+                                      ("parabola", "Parábola", "LP.3c"), ("espelhar_perfil", "Espelhar", "LP.3c"))))),
     ("Cabos", (("Gerar", (("gerar_cabos", "Gerar todos", "LP.5"),)),)),
 )
 
@@ -569,12 +638,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.setWindowTitle(f"Estructo • Editor de lajes protendidas • {edificio.nome} • {self.pavimento.nome}")
         self.proxima = pl.RegiaoProtensaoUniforme(nome=self._nome_livre("RPU", self.pavimento.rpus))
         self.visualizar = {"diagramas": False}
+        self.rpu_elevacao = None                     # RPU mostrada no modo Elevação
+        self._escolher_para_elevacao = False         # «Detalhar outra RPU»: o próximo clique numa RPU abre a elevação
         self._grelha = None                          # grelha resolvida do pavimento (diagramas), calculada uma vez
         self.botoes: dict[str, QToolButton] = {}
         self.faixa = QTabWidget()
         self.faixa.setObjectName("faixaLajesProtendidas")
         self.faixa.setMaximumHeight(96)
-        acoes = {"modo_planta": lambda: None, "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
+        acoes = {"modo_planta": self.modo_planta, "elev_planta": self.modo_planta,
+                 "modo_elevacao": self.modo_elevacao, "elev_esforcos": self.modo_elevacao,
+                 "detalhar_rpu": self.detalhar_outra_rpu, "recalcular_perfil": self.recalcular_perfil,
+                 "dados_secao": self.dados_secao,
+                 "ver_rpus": self.area_update, "dados_rpu": self.dados_rpu,
                  "criar_rpu": self.criar_rpu, "alterar_rpu": lambda: self.alterar(self.area.selecionada),
                  "apagar": self.apagar, "inserir_rte": self.inserir_rte, "divisao_rte": self.divisao_rte,
                  "verificar_rte": self.consistencia, "consistencia": self.consistencia, "renumerar": self.renumerar,
@@ -592,6 +667,13 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                 lay = QHBoxLayout(caixa)
                 lay.setContentsMargins(4, 2, 4, 2)
                 for chave, rotulo, fatia in itens:
+                    if chave == "combinacao":            # lista das combinações, como o EAGLPRO
+                        self.combinacao = QComboBox()
+                        self.combinacao.setObjectName("lp_combinacao")
+                        self.combinacao.setMinimumWidth(190)
+                        self.combinacao.currentIndexChanged.connect(self.escolher_combinacao)
+                        lay.addWidget(self.combinacao)
+                        continue
                     b = QToolButton()
                     b.setObjectName(f"lp_{chave}")
                     b.setText(rotulo)
@@ -622,7 +704,13 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.rodape.setObjectName("rodapeLajesProtendidas")
         col = QVBoxLayout(self)
         col.addWidget(self.faixa)
-        col.addWidget(self.area, 1)
+        self.elevacao = VistaElevacaoRpu()
+        self.elevacao.perfilAlterado.connect(lambda: self.rodape.setText(
+            "Perfil editado: Mcab refeito. «Recalcular perfil» volta ao traçado automático e recalcula os cabos."))
+        self.pilha = QStackedWidget()
+        self.pilha.addWidget(self.area)
+        self.pilha.addWidget(self.elevacao)
+        col.addWidget(self.pilha, 1)
         col.addWidget(self.mensagens)
         barra = QHBoxLayout()
         barra.addWidget(self.rodape, 1)
@@ -747,8 +835,112 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self._executar_dif(cm.alterar(self.edificio, rpu.id, **campos, hiperestatico_calculado=False))
         self._estado()
 
+    # --- modo Elevação (LP.3a): a RPU detalhada sobre o diagrama extraído da grelha (`lajes.elevacao_rpu`)
+    def modo_planta(self) -> None:
+        self._escolher_para_elevacao = False
+        self.pilha.setCurrentWidget(self.area)
+        self._marcar_modo()
+        self._estado()
+
+    def _marcar_modo(self) -> None:
+        elev = self.pilha.currentWidget() is self.elevacao
+        for chave, ligado in (("modo_planta", not elev), ("elev_planta", not elev), ("modo_elevacao", elev),
+                              ("elev_esforcos", elev)):
+            self.botoes[chave].setCheckable(True)
+            self.botoes[chave].setChecked(ligado)
+
+    def modo_elevacao(self) -> bool:
+        """Elevação da RPU escolhida na planta (ou da última detalhada, ou da primeira da direção ativa)."""
+        sel = self.area.selecionada
+        rpu = sel if isinstance(sel, pl.RegiaoProtensaoUniforme) else self.rpu_elevacao
+        if rpu is None or rpu not in self.pavimento.rpus or rpu.direcao != self.area.direcao:
+            visiveis = self.area.rpus_visiveis()
+            rpu = visiveis[0] if visiveis else None
+        if rpu is None:
+            self.modo_planta()
+            self.rodape.setText(f"Não há RPU na direção {self.area.direcao.lower()} para detalhar: crie uma no modo "
+                                "Planta.")
+            return False
+        return self.mostrar_elevacao(rpu)
+
+    def detalhar_outra_rpu(self) -> None:
+        """Como o «Detalhar outra RPU» do EAGLPRO: volta à planta e o próximo clique numa RPU abre a elevação dela."""
+        self.modo_planta()
+        self.area.selecionada = None
+        self._escolher_para_elevacao = True
+        self.rodape.setText("Detalhar outra RPU: clique na RPU (Esc cancela).")
+        self.area.atualizar()
+
+    def elevacao_da(self, rpu):
+        """(envoltória com todas as combinações, elevação) da RPU, pela grelha resolvida do pavimento; o número de
+        cabos sai das combinações quase permanentes."""
+        from estructo.lajes import elevacao_rpu as el
+        from estructo.lajes import esforcos_rpu as er
+        g = self.grelha()
+        if g is None:
+            return None, None
+        env = er.envoltoria_da_rpu(g, self.pavimento, rpu, finalidade=None)
+        qp = [c.nome for c in g.combinacoes if c.finalidade == "quase permanente"]
+        env_qp = env.subconjunto(qp) if qp else env
+        ev = el.da_envoltoria(rpu, self.pavimento, env_qp, env)
+        ev.apoios = el.apoios_na_rpu(self.edificio, self.pavimento, rpu)
+        return env, ev
+
+    def mostrar_elevacao(self, rpu) -> bool:
+        if len(rpu.pontos) < 2:
+            return False
+        env, ev = self.elevacao_da(rpu)
+        if ev is None:
+            return False
+        self.rpu_elevacao = rpu
+        atual = self.combinacao.currentText()
+        self.combinacao.blockSignals(True)
+        self.combinacao.clear()
+        self.combinacao.addItems(env.combinacoes)
+        padrao = next((i for i, c in enumerate(env.combinacoes) if c.startswith("QP")), 0)
+        self.combinacao.setCurrentIndex(env.combinacoes.index(atual) if atual in env.combinacoes else padrao)
+        self.combinacao.blockSignals(False)
+        self.elevacao.mostrar(rpu, ev, env, self.combinacao.currentIndex())
+        self.pilha.setCurrentWidget(self.elevacao)
+        self.faixa.setCurrentIndex(2)
+        self._marcar_modo()
+        self.mensagens.clear()
+        for aviso in ev.avisos:
+            self.mensagens.addItem(f"*** Aviso: {aviso}")
+        self.rodape.setText(f"Elevação de {rpu.nome}: {ev.n_adotado} cabo(s), perfil parabólico pelos pontos notáveis "
+                            "(hipóteses D-1153). Planta volta ao lançamento.")
+        return True
+
+    def escolher_combinacao(self, i: int) -> None:
+        if i >= 0 and self.elevacao.env is not None:
+            self.elevacao.combinacao = i
+            self.elevacao.update()
+
+    def dados_secao(self) -> None:
+        """«Dados da seção»: confere a seção de cálculo de cada trecho da RPU detalhada (desenho e propriedades)."""
+        d = self.dialogo_secao()
+        if d is not None:
+            d.exec()
+
+    def dialogo_secao(self):
+        ev = getattr(self.elevacao, "ev", None)
+        if self.rpu_elevacao is None or ev is None:
+            self.rodape.setText("Dados da seção: escolha uma RPU no modo Elevação.")
+            return None
+        return DialogoDadosSecao(ev, self.rpu_elevacao.nome, self)
+
+    def recalcular_perfil(self) -> None:
+        """Refaz o perfil e o número de cabos da RPU detalhada pelos critérios (o «Recalcular perfil» do TQS)."""
+        if self.rpu_elevacao is not None:
+            self.mostrar_elevacao(self.rpu_elevacao)
+
     def _estado(self) -> None:
         sel = self.area.selecionada
+        if getattr(self, "_escolher_para_elevacao", False) and isinstance(sel, pl.RegiaoProtensaoUniforme):
+            self._escolher_para_elevacao = False
+            self.mostrar_elevacao(sel)
+            return
+
         self.botoes["alterar_rpu"].setEnabled(sel is not None)
         self.botoes["apagar"].setEnabled(sel is not None)
         self.botoes["divisao_rte"].setEnabled(isinstance(sel, pl.RegiaoTransferenciaEsforcos))
@@ -890,6 +1082,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         return problemas
 
     def cancelar(self) -> None:
+        self._escolher_para_elevacao = False
         self.area.cancelar()
         self._estado()
 

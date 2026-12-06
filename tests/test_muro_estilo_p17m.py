@@ -25,7 +25,9 @@ def _doc():
 def test_espessura_035_no_contorno_e_nos_ferros_de_todos_os_detalhes():
     doc = _doc()
     assert dx.espessura_do_nivel(doc, "Forma no corte") == 35
-    assert dx.espessura_do_nivel(doc, "Ferros") == 35 and dx.espessura_do_nivel(doc, "Barras na seção") == 35
+    # 05/12/2026 (Eng. Rodrigo, estilo de plotagem): os ferros da camada FERRO (cor 160) passam a 0,40 mm em todos os
+    # detalhamentos de armaduras; as barras na seção (FERROLONG) e o contorno ficam com 0,35
+    assert dx.espessura_do_nivel(doc, "Ferros") == 40 and dx.espessura_do_nivel(doc, "Barras na seção") == 35
     # os pontos das barras corridas: contorno de 0,1 mm (pena 0,09 no DXF), regra do Eng. Rodrigo de 17/11/2026 para
     # toda barra em corte; troca do oráculo aprovada por ele em 18/11/2026
     assert dx.espessura_do_nivel(doc, "Barras cortadas") == 9
@@ -34,7 +36,7 @@ def test_espessura_035_no_contorno_e_nos_ferros_de_todos_os_detalhes():
     # 17/11/2026 (Eng. Rodrigo): vale para todos os detalhes de armadura, não para a planta de fôrmas
     outro = md.documento(_dados())
     outro.aplicacao = {**outro.aplicacao, "tipo": "sapata"}
-    assert dx.espessura_do_nivel(outro, "Ferros") == 35 and dx.espessura_do_nivel(outro, "Forma") == 35
+    assert dx.espessura_do_nivel(outro, "Ferros") == 40 and dx.espessura_do_nivel(outro, "Forma") == 35
     outro.tipo = "armadura_pilar"
     assert dx.espessura_do_nivel(outro, "Estribos e grampos na seção") == 35
     assert dx.espessura_do_nivel(outro, "Pilar (seção)") == 35

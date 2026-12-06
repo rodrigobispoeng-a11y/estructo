@@ -41,6 +41,9 @@ ESTILO_ROMANS = "Romans"
 # escritório; 17/11/2026: vale para TODOS os detalhes de armadura (`armadura_*` e punção). Lineweight do DXF em
 # centésimos de mm
 ESPESSURA_GROSSA = 35
+# 05/12/2026 (Eng. Rodrigo, estilo de plotagem): os ferros da camada FERRO (cor 160) de todos os detalhamentos de
+# armaduras com 0,40 mm; o contorno e as barras/estribos na seção (FERROLONG) continuam com 0,35
+ESPESSURA_FERRO = 40
 # 17/11/2026 (Eng. Rodrigo, corte da viga): a barra longitudinal cortada é um círculo com hachura sólida preta e contorno
 # de 0,1 mm impresso (camada das barras cortadas, preta no PDF)
 ESPESSURA_BARRA_CORTADA = 9          # 0,09 mm: a pena válida do DXF mais perto de 0,1 (o PDF imprime 0,10)
@@ -73,7 +76,8 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
         return ESPESSURA_BARRA_CORTADA_SAPATA if ("sapata" in n or "bloco" in n) else ESPESSURA_BARRA_CORTADA
     if any(k in n for k in ("ferro", "barra", "armadura", "estribo")) and not any(
             k in n for k in ("tabela", "cortad", "círculo", "texto")):
-        return ESPESSURA_GROSSA
+        # na seção ou arranque: FERROLONG (`saida_folha.categoria_do_nivel`), 0,35; o resto vai para a FERRO, 0,40
+        return ESPESSURA_GROSSA if ("na seção" in n or "arranque" in n) else ESPESSURA_FERRO
     return None
 
 

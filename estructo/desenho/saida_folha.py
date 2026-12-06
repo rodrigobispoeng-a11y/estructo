@@ -590,11 +590,38 @@ from ezdxf.addons.drawing.backend import BackendInterface  # noqa: E402
 
 # Pedido do Eng. Rodrigo (17/11/2026, fatia da viga): a linha azul do ferro impressa mais grossa. Medido no PDF da 028
 # (pdfplumber): ferro com 0,381 mm; o nosso saía com 0,35 mm. A cor fica a da ACI 160 (teste P.7f).
-ESPESSURA_FERRO_PDF = 0.38          # mm no papel
+ESPESSURA_FERRO_PDF = 0.40          # mm no papel (05/12/2026, Eng. Rodrigo: ferros cor 160 com 0,4 mm; era 0,38)
 # comparação lado a lado com a 028 e o exemplo V255 do escritório (pedido de 18/11/2026), medida no PDF (pdfplumber):
 # título 1,68 pt (0,59 mm), barras na elevação e estribo na seção (FERROLONG) 0,84 pt (0,30 mm), o resto (textos,
 # cotas, contornos sem pena própria) 0,60 pt (0,21 mm)
-ESPESSURA_TITULO_PDF, ESPESSURA_FERROLONG_PDF, ESPESSURA_PADRAO_PDF = 0.59, 0.30, 0.21
+# 05/12/2026 (Eng. Rodrigo, estilo de plotagem de todos os detalhamentos de armaduras): textos e cotas com 0,20 mm
+ESPESSURA_TITULO_PDF, ESPESSURA_FERROLONG_PDF, ESPESSURA_PADRAO_PDF = 0.59, 0.30, 0.20
+
+
+def espessura_impressa_mm(lineweight_mm: float, categoria: str = "") -> float:
+    """A espessura impressa (mm de papel) de um traço com o lineweight do DXF, pela categoria do nível
+    (`categoria_do_nivel`: «ferro», «titulos», «arranques»...): a regra do PDF da folha, usada também pelo modo de
+    plotagem (Ctrl+P) do editor dos detalhes, para a tela sair como o papel."""
+    lw = float(lineweight_mm)
+    # 0,09 do DXF: contorno da barra cortada; impresso com 0,2 mm (antes 0,1: o Eng. Rodrigo pediu o contorno dos
+    # círculos da seção do pilar mais grosso, 20/11/2026, fatia 5)
+    lw = ESPESSURA_BARRA_CORTADA_PDF if 0.08 < lw < 0.11 else max(lw, 0.13)
+    if categoria == "ferro" and lw >= 0.35:          # a barra sai como na 028 impressa
+        return ESPESSURA_FERRO_PDF
+    if categoria == "titulos":
+        return ESPESSURA_TITULO_PDF
+    if categoria == "arranques" and lw < 0.35:
+        return ESPESSURA_FERROLONG_PDF
+    if abs(lw - 0.25) < 0.005:                       # pena padrão do DXF (sem lineweight próprio): textos e cotas
+        return ESPESSURA_PADRAO_PDF
+    return lw
+
+
+def espessura_impressa_do_nivel(doc, nome_nivel: str) -> float:
+    """A espessura impressa dos traços de um nível do detalhe (mm de papel), como no PDF."""
+    from estructo.desenho import dxf_documento as dx
+    lw = dx.espessura_do_nivel(doc, nome_nivel)
+    return espessura_impressa_mm(lw / 100.0 if lw is not None else 0.25, categoria_do_nivel(nome_nivel))
 
 
 class _FundoReportLab(BackendInterface):
@@ -657,19 +684,9 @@ class _FundoReportLab(BackendInterface):
         cor = HexColor(self._cor_propria or (properties.color[:7] if self._colorida else "#000000"))
         self.c.setStrokeColor(cor)
         self.c.setFillColor(cor)
-        lw = float(properties.lineweight)
-        # 0,09 do DXF: contorno da barra cortada; impresso com 0,2 mm (antes 0,1: o Eng. Rodrigo pediu o contorno dos
-        # círculos da seção do pilar mais grosso, 20/11/2026, fatia 5)
-        lw = ESPESSURA_BARRA_CORTADA_PDF if 0.08 < lw < 0.11 else max(lw, 0.13)
-        if self._e_ferro and lw >= 0.35:              # a barra (0,35 mm no DXF) sai como na 028 impressa
-            lw = ESPESSURA_FERRO_PDF
-        elif self._camada == self.camada_titulos:
-            lw = ESPESSURA_TITULO_PDF
-        elif self._camada == self.camada_arranques and lw < 0.35:
-            lw = ESPESSURA_FERROLONG_PDF
-        elif abs(lw - 0.25) < 0.005:                  # pena padrão do DXF (sem lineweight próprio)
-            lw = ESPESSURA_PADRAO_PDF
-        self.c.setLineWidth(lw * self.k)
+        categoria = ("ferro" if self._e_ferro else "titulos" if self._camada == self.camada_titulos
+                     else "arranques" if self._camada == self.camada_arranques else "")
+        self.c.setLineWidth(espessura_impressa_mm(float(properties.lineweight), categoria) * self.k)
 
     def draw_point(self, pos, properties) -> None:
         self._caneta(properties)

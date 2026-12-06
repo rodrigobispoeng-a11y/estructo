@@ -60,6 +60,8 @@ class Painel:
     h: float
     apoios: dict          # lado → Apoio
     lambda_lim: float = 2.0
+    # L.7c4 (D-508): furos retangulares alinhados aos eixos, dentro da laje maciça: (x0, y0, x1, y1) m
+    furos: tuple = ()
 
     @property
     def vao_x(self) -> float:
@@ -123,10 +125,12 @@ def _sobre(a, b, p, q) -> float:
 
 
 def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
-           cobrimento_borda: float | None = None) -> Painel:
+           cobrimento_borda: float | None = None, furos: list | None = None) -> Painel:
     """O painel da `laje` (já lida na ocorrência, `pavimento_tipo.ler`) com as vigas do `pavimento` nos lados.
     `cobrimento_viga(viga) -> m`. L.10n5 (D-504): com `cobrimento_borda` (laje lisa nervurada), o lado sem viga vira
-    borda livre (`Apoio.livre`, b = 0, a barra para a esse cobrimento da borda); sem ele, erro (maciça: L.7c)."""
+    borda livre (`Apoio.livre`, b = 0, a barra para a esse cobrimento da borda); sem ele, erro (maciça: L.7c).
+    L.7c4 (D-508): `furos` (contornos, m: os furos da laje e as aberturas do pavimento nela) entram no painel quando
+    retangulares, alinhados aos eixos e afastados da face das vigas; sem `furos`, o furo da laje continua erro."""
     pts = [tuple(map(float, p)) for p in laje.contorno]
     if len(pts) > 4:      # vértices colineares no contorno (o modelador corta nas vigas que chegam)
         pts = [p for i, p in enumerate(pts)
@@ -135,10 +139,11 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
     xs, ys = sorted({round(p[0], 6) for p in pts}), sorted({round(p[1], 6) for p in pts})
     if len(pts) != 4 or len(xs) != 2 or len(ys) != 2:
         raise ErroPainel(f"{laje.nome}: só a laje retangular alinhada aos eixos entra nesta versão")
-    if laje.furos:
+    if laje.furos and furos is None:
         raise ErroPainel(f"{laje.nome}: laje com furo fica para a solução de bordas e furos (L.7c)")
     x0, x1 = xs
     y0, y1 = ys
+    retangulos = tuple(_furo_retangular(laje.nome, f, (x0, y0, x1, y1)) for f in (furos or ()))
     lados = {"y0": ((x0, y0), (x1, y0)), "y1": ((x0, y1), (x1, y1)), "x0": ((x0, y0), (x0, y1)),
              "x1": ((x1, y0), (x1, y1))}
     apoios = {}
@@ -161,7 +166,24 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
         apoios[lado] = Apoio(lado, v.id, v.nome, float(v.b), float(cobrimento_viga(v)),
                              viz.id if viz is not None else "", viz.nome if viz is not None else "",
                              _acao_local(v))
-    return Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim)
+    pn = Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim, retangulos)
+    for r in retangulos:
+        fx0, fx1, fy0, fy1 = *pn.faces("x"), *pn.faces("y")
+        if r[0] < fx0 + 0.05 - TOL or r[2] > fx1 - 0.05 + TOL or r[1] < fy0 + 0.05 - TOL or r[3] > fy1 - 0.05 + TOL:
+            raise ErroPainel(f"{laje.nome}: furo encostado na viga ou na borda fica para depois (D-508)")
+    return pn
+
+
+def _furo_retangular(nome: str, contorno, caixa) -> tuple:
+    """(x0, y0, x1, y1) do furo retangular alinhado aos eixos dentro da `caixa` da laje; outro formato: erro."""
+    pts = [tuple(map(float, p)) for p in contorno]
+    xs, ys = sorted({round(p[0], 6) for p in pts}), sorted({round(p[1], 6) for p in pts})
+    if len(xs) != 2 or len(ys) != 2 or len({(round(p[0], 6), round(p[1], 6)) for p in pts}) != 4:
+        raise ErroPainel(f"{nome}: só o furo retangular alinhado aos eixos entra nesta versão (D-508)")
+    r = (xs[0], ys[0], xs[1], ys[1])
+    if r[0] <= caixa[0] or r[2] >= caixa[2] or r[1] <= caixa[1] or r[3] >= caixa[3]:
+        raise ErroPainel(f"{nome}: furo fora da laje ou no contorno dela (D-508)")
+    return r
 
 
 def _tipo(laje) -> str:

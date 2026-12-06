@@ -2434,7 +2434,9 @@ Hipóteses herdadas do app na D-285.
 - [ ] W.10b Calculadora de viga protendida com o funcionamento do V-PRO do TQS (pedido do Eng. Rodrigo, 05/12/2026):
   viga do modelador (geometria, cargas e esforços do global) ou avulsa biapoiada; cabos por pontos e grips a cada 1/12
   do vão; etapas, seções; resultados Tensão, Flexão, Cisalhamento, Protensão; botão «Detalhar armadura passiva» no
-  padrão das vigas (D-896, D-897). Falta: ELS-W (wk), detalhe dos cabos do FNSvigas (VP.6), validação na V1 (VP.7).
+  padrão das vigas (D-896, D-897). Falta: ELS-W (wk), detalhe dos cabos do FNSvigas (VP.6).
+  - [x] VP.7 validação na V1 do EST-VPRO (06/12/2026, D-898): perda progressiva com relaxação normal e σc,p0g com toda
+    a permanente (rodadas no V-PRO); ELU sem Δσp com γf·N; normal e esforços do pórtico do ELS; tabelas por face.
 
 ## Fase LP — Lajes protendidas e editor de lajes protendidas (frente aberta em 05/12/2026, D-1150..D-1159)
 Editor IGUAL ao Editor de Lajes Protendidas do TQS (EAGLPRO), vinculado ao pavimento; RPU e RTE só no editor, nunca no

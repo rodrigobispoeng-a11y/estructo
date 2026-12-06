@@ -2852,6 +2852,35 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if repetivel(id_comando):
             self._ultimo_comando = id_comando
 
+    def _liberar_janelas_fechadas(self, _id_comando: str = "") -> None:
+        """IU.F22 (06/12/2026): libera as janelas de diálogo criadas e já fechadas pelo comando que acabou.
+
+        Um QDialog filho da janela principal continua vivo depois do `exec()` (Critérios deixava ~2 mil widgets a cada
+        abertura; 48 comandos somavam 26 mil), o que deixa a troca de tema, a busca e o Qt inteiro mais lentos. Só sai a
+        janela que nasceu desde o último comando, está escondida e que nenhum objeto Python guarda (atributo, lista,
+        dicionário): a referência do pai e os métodos e closures dela mesma não contam. Janela solta aberta por
+        `show()` e escondida depois (seleção na planta) nasceu num comando anterior e fica."""
+        import gc
+        import types
+        filhas = self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        # a marca fica no próprio objeto (o id() do Python se repete depois que uma janela é liberada)
+        novas = [w for w in filhas if not w.property("iuf22_vista")]
+        for w in filhas:
+            w.setProperty("iuf22_vista", True)
+        for w in novas:
+            if w.isVisible() or w.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+                continue
+            guardada = False
+            for ref in gc.get_referrers(w):
+                if ref is self or ref is filhas or ref is novas or isinstance(ref, (types.CellType, types.FrameType)):
+                    continue
+                if isinstance(ref, types.MethodType) and ref.__self__ is w:
+                    continue
+                guardada = True
+                break
+            if not guardada:
+                w.deleteLater()
+
     def cancelar_com_esc(self, origem) -> bool:
         """Esc com o foco fora da planta (ribbon, painéis, barra de opções): cancela o comando em curso nas plantas e
         na barra de opções, como o Esc dentro da planta. Sem comando, o Esc segue para quem tem o foco."""
@@ -5240,6 +5269,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("calculadora.estaca", self.abrir_calculadora_estaca)              # P.12c-estaca
         r.definir_acao("calculadora.laje", self.abrir_calculadora_laje)                  # P.12c-laje
         r.definir_acao("calculadora.escada", self.abrir_calculadora_escada)              # P.12c-escada
+        r.definir_acao("calculadora.chumbamento", self.abrir_calculadora_chumbamento)    # FR.8
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
@@ -5484,10 +5514,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
         self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
         # 22/11/2026 20h25: Esc cancela e fecha as janelas soltas; todo comando executado vira o último (repetir)
-        from estructo_ui.teclas_globais import FiltroEsc
-        self.filtro_esc = FiltroEsc(self)
-        QApplication.instance().installEventFilter(self.filtro_esc)
+        from estructo_ui import teclas_globais
+        self.filtro_esc = teclas_globais.instalar(self)          # IU.F21: na aplicação só durante a entrega do Esc
         r.executado.connect(self._lembrar_comando)
+        for w in self.findChildren(QDialog):
+            w.setProperty("iuf22_vista", True)
+        r.executado.connect(self._liberar_janelas_fechadas)   # IU.F22: janela fechada no comando não fica na memória
         # 21/11/2026: Shift+F10 liga e desliga o Ortogonal em qualquer ponto da janela, também com comando em andamento
         self.atalho_ortogonal = QShortcut(QKeySequence("Shift+F10"), self)
         self.atalho_ortogonal.activated.connect(self.alternar_ortogonal)

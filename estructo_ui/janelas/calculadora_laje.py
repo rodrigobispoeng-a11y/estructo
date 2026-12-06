@@ -191,8 +191,13 @@ class CalculadoraLaje(QWidget):
                                                  if cb.currentData() != "simples"})
 
     def calcular(self) -> bool:
+        # IU.F23 (06/12/2026): a solução da grelha e as plantas (~3 s) rodam fora da linha da interface, com a janela
+        # de andamento; a tela só se monta depois, com o mesmo resultado
+        from estructo_ui.janelas import em_segundo_plano
         try:
-            res = cl.resolver(self.dados())
+            dados = self.dados()
+            res, docs, erro_planta = em_segundo_plano.executar(lambda: _resolver_e_desenhar(dados),
+                                                                "Calculando a laje…", self, titulo="Calculadora de laje")
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
@@ -232,19 +237,16 @@ class CalculadoraLaje(QWidget):
             self.avisos.addItem(str(a))
         if self.avisos.count() == 0:
             self.avisos.addItem("Sem avisos.")
-        self._desenhar(res)
+        self._desenhar(res, docs, erro_planta)
         self.estado.definir(ATUALIZADO, "todas as camadas atendem" if dim.ok else "há camada que não atende",
                             nao_atende=not dim.ok)
         return True
 
-    def _desenhar(self, res) -> None:
+    def _desenhar(self, res, docs=None, erro=None) -> None:
         """Plantas positiva e negativa na vista de documento; sem armadura numa face, o aviso no lugar da planta."""
         from estructo_ui.desenho2d.documento_vista import VistaDocumento
-        try:
-            docs = cl.plantas(res)
-            erro = None
-        except (ValueError, KeyError, IndexError, ZeroDivisionError) as e:
-            docs, erro = [], e
+        if docs is None and erro is None:
+            docs, erro = _plantas(res)
         self.documentos = {d.aplicacao["face"]: d for d in docs}
         for face, lugar in self._lugar_planta.items():
             antiga = self.vistas.get(face)
@@ -262,3 +264,21 @@ class CalculadoraLaje(QWidget):
             lugar.addWidget(vista)
             if doc is not None:
                 vista.enquadrar()
+
+
+def _plantas(res):
+    """(documentos, erro) das plantas da laje calculada; a falha no desenho não derruba o cálculo."""
+    try:
+        return cl.plantas(res), None
+    except (ValueError, KeyError, IndexError, ZeroDivisionError) as e:
+        return [], e
+
+
+def _resolver_e_desenhar(dados):
+    """Parte de domínio do Calcular (sem Qt), para rodar fora da linha da interface."""
+    res = cl.resolver(dados)
+    lp = res.laje
+    if lp.erro is not None or lp.dimensionamento is None:
+        return res, None, None
+    docs, erro = _plantas(res)
+    return res, docs, erro

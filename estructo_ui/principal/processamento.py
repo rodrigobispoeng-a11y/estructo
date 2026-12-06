@@ -719,7 +719,10 @@ class ProcessamentoMixin:
     def _abrir_projeto_com_andamento(self, caminho, andamento) -> bool:
         andamento.avisar(0, 2, f"Lendo {Path(caminho).name}…")
         try:
-            aberto = arquivo_projeto.abrir_detalhado(caminho)
+            # IU.F24 (06/12/2026): a leitura e o recorte/malha do 3D numa linha de cálculo; a tela responde
+            from estructo_ui.janelas import em_segundo_plano
+            aberto = em_segundo_plano.executar(lambda: _ler_e_preparar(caminho), f"Lendo {Path(caminho).name}…",
+                                               self, titulo="Abrir projeto", janela=False)
             if aberto.somente_leitura:   # emissão registrada e esquema antigo (ADR-0004)
                 andamento.fechar()
                 resposta = QMessageBox.question(
@@ -1542,6 +1545,13 @@ class ProcessamentoMixin:
         self._calculadora_escada.show()
         return self._calculadora_escada
 
+    def abrir_calculadora_chumbamento(self):
+        """FR.8: calculadora de chumbamento de barras em concreto existente (procedimento França 9406, D-1243)."""
+        from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
+        self._calculadora_chumbamento = vigiar_verificacao(CalculadoraChumbamento())
+        self._calculadora_chumbamento.show()
+        return self._calculadora_chumbamento
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,
@@ -1553,3 +1563,17 @@ class ProcessamentoMixin:
         janela.show()
         self._calculadora_alavanca = janela
         return janela
+
+
+def _ler_e_preparar(caminho):
+    """Lê o projeto e já deixa pronto o 3D do primeiro edifício (`cena3d.preparar`); sem Qt, roda fora da linha da
+    interface. Uma falha na preparação não impede a abertura: a vista refaz a conta no lugar de sempre."""
+    aberto = arquivo_projeto.abrir_detalhado(caminho)
+    projeto = aberto.projeto
+    if not aberto.somente_leitura and projeto is not None and projeto.edificios:
+        from estructo.cena3d import preparar
+        try:
+            preparar(projeto.edificios[0])
+        except Exception:   # noqa: BLE001 (só adianta conta; o erro, se houver, aparece na vista como antes)
+            pass
+    return aberto

@@ -2490,8 +2490,10 @@ implementado no Estructo.
   (9.6.3.3.2.2), Alterar dados, Inserir ativa/passiva, Inverter ancoragens (seleção por clique, «L» linha, «W»
   janela), Parâmetros de cabos (numeração, 1 ou 2 direções), dica do cabo, consistência [cálculo + tela]
   (`modelo/protensao_lajes.py`, `lajes/cabos_planta.py`, D-1232)
-- [ ] LP.5b Cabos em planta, edição: Inserir cabo avulso, Inserir/Remover ponto, ancoragem intermediária, desvio em
-  furos e pilares, círculo de interferência e sobreposição, cabos nas 2 direções cruzando [tela]
+- [x] LP.5b Cabos em planta, edição: Dados cabo e Inserir cabo avulso, Inserir/Remover ponto e grips dos vértices,
+  Inserir/Remover intermediária, desvio em furos e pilares (20.3.2.4–20.3.2.6, também no «Gerar todos»), altura do
+  cabo do fundo gravada no «Gerar todos», interferência nos cruzamentos das 2 direções e sobreposição (20.3.2.3) na
+  consistência e nos Parâmetros de cabos [cálculo + tela] (`lajes/edicao_cabos.py`, D-1233)
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
 - [ ] LP.7 Punção e cortante com protensão [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
@@ -2988,6 +2990,12 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   - [x] VI.10b5 Processamento determinístico (achado C9, 06/12/2026): resultado igual bit a bit com qualquer
     PYTHONHASHSEED e independente dos UUIDs (desempates pela geometria e pelo nome, D-1226); importação do TQS com ids
     reproduzíveis no `validar_obra.py`
+  - [x] VI.10b6 7ª rodada das três obras, duas vezes com a main e4ade5d (06/12/2026): rodadas A e B iguais bit a bit
+    (C9 fechado); OBRA-1 PP +51 % → +1,35 %; OBRA-2 sem o γz 5,1 e sem pilares recusados; vigas de 14 cm da OBRA-3
+    processam com o cobrimento de 2,0 cm; relatório com o hash do commit (C11)
+  - [ ] VI.10b7 Reações ≈ 0 que restam (C1b: OBRA-2 34 no térreo e no ático, OBRA-3 16 no térreo, OBRA-1 V108/V14)
+  - [ ] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 8,
+    OBRA-2 36 não processadas)
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
   - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
     viga-pilar, ligar ao A2 do CT-D4)
@@ -3222,5 +3230,6 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   passa a cortante ao outro, suspensão de 4 ramos com bw > 35 cm (ligados); estribos pela largura do furo e ancoragem
   50φ como opção (D-1241)
 - [x] FR.7 Punção: armadura mínima e conferência ACI opcionais (9552, D-1066, D-1242)
-- [ ] FR.8 Calculadora de chumbamento em parede diafragma (9406)
+- [x] FR.8 Calculadora de chumbamento de barras em concreto existente (9406, D-1243): `concreto/chumbamento.py`,
+  `janelas/calculadora_chumbamento.py`, botão `calculadora.chumbamento` (Calculadora › Ligações)
 - [ ] FR.9 Estroncas e painel de avaliação prévia (9505, 9503)

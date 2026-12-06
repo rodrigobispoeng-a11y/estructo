@@ -25,8 +25,9 @@ validação recusar).
 PB.4b (D-1170): fundações e viga alavanca na volta, pela mesma fusão de três vias. A sapata e o bloco do TQS são
 relidos no sistema local do elemento do Estructo (o bloco importado do LDF tem o giro do arranjo do catálogo, não o do
 original) e comparados no que o LDF traz: sapata = base, excentricidade do topo, altura, rodapé, colarinho e posição;
-bloco = caixa, altura, DFS, número e diâmetro das estacas, espaçamento entre eixos e posição. Embutimento, comprimento
-das estacas e distância à face não estão no LDF lido (ficam os do Estructo). Viga alavanca: b, h e DFS.
+bloco = caixa (não no triangular, que volta com o polígono do TQS), altura, DFS, número, diâmetro, embutimento e
+comprimento das estacas, espaçamento entre eixos e posição (D-1171). A distância à face não é lida (fica a do
+Estructo). Viga alavanca: b, h e DFS.
 
 Critérios do edifício (fck, CAA, cobrimentos, modelo, vento, casos novos) só com o `volta.json`
 (`com_criterios`) e fora do histórico, como os Dados do edifício.
@@ -820,7 +821,14 @@ class _Plano:
     def _bloco(self, onde: str, ident: str, b: dict, t: dict, a: dict, m) -> None:
         # a posição primeiro: as estacas do TQS (`m`) estão no sistema da origem antiga e já trazem o deslocamento
         dx, dy = self._mover(onde, ident, b, t, a)
-        dim, m_dim = self._campo(onde, "caixa (cm)", b["dim"], t["dim"], a["dim"], _vetor, _dims)
+        if m is not None and not ida._retangular(m.contorno):
+            # rodada PB.4b (D-1171): o bloco triangular volta com o polígono chanfrado do próprio TQS (caixa 159 × 138
+            # para 150 × 138 enviados); a caixa não se compara, o resto sim
+            self.linhas.append(("Aviso", f"{onde}: contorno poligonal do TQS (bloco triangular); a caixa fica a do "
+                                         "Estructo"))
+            dim, m_dim = a["dim"], False
+        else:
+            dim, m_dim = self._campo(onde, "caixa (cm)", b["dim"], t["dim"], a["dim"], _vetor, _dims)
         for campo, attr, rotulo in (("altura", "altura", "altura (cm)"), ("dfs", "desnivel_topo", "DFS (cm)")):
             valor, muda = self._campo(onde, rotulo, b[campo], t[campo], a[campo])
             if muda:
@@ -867,6 +875,16 @@ class _Plano:
                                              diametro=diam / CM if m_d else e.diametro) for e in d.estacas]
             if d.espacamento_d:
                 d.espacamento_d = round(esp / diam, 4)
+        emb, m_emb = self._campo(onde, "embutimento das estacas (cm)", b["embutimento"], t["embutimento"],
+                                 a["embutimento"])
+        if m_emb:
+            self._depois(ident).embutimento = round(emb / CM, 6)
+        if t.get("comprimento"):            # D-1171: o LDF traz o comprimento (0 = não informado no TQS)
+            comp, m_comp = self._campo(onde, "comprimento das estacas (cm)", b["comprimento"], t["comprimento"],
+                                       a["comprimento"])
+            if m_comp:
+                d = self._depois(ident)
+                d.estacas = [dataclasses.replace(e, comprimento=round(comp / CM, 6)) for e in d.estacas]
         if m_n or m_d or m_e or m_dim:
             d = self._depois(ident)
             x0, y0, x1, y1 = ida._caixa(d.contorno)

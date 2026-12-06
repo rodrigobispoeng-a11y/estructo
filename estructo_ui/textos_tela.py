@@ -7,6 +7,18 @@ from __future__ import annotations
 
 import re
 
+# AB.5b (06/12/2026): opções longas mostradas curtas nas listas do painel (cabem em 1366 px); o texto inteiro
+# fica na dica da lista.
+TEXTOS_CURTOS = {
+    "Pilar, sapata, bloco, tubulão ou cortina": "Pilar ou fundação",
+    "Todas as plantas com a mesma seção": "Todas as plantas",
+}
+TEXTOS_COMPLETOS = {curto: longo for longo, curto in TEXTOS_CURTOS.items()}
+
+
+def curto(texto: str) -> str:
+    return TEXTOS_CURTOS.get(texto, texto)
+
 _CODIGO = r"D-\d{1,4}(?:\s+item\s+\d+|\s+[a-z](?=\s*:))?"
 _ITEM = r"[A-Z]{1,2}\.\d+[a-z0-9]*"                       # item do roteiro que às vezes vem junto: «(D-204, Q.5d3)»
 _LISTA = rf"(?:hipótese\s+)?{_CODIGO}(?:\s*(?:,|;|\be\b)\s*(?:{_CODIGO}|{_ITEM}))*"

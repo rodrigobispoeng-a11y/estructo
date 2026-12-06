@@ -24,6 +24,7 @@ from estructo_ui.entrada import (
 from estructo_ui.janelas.croqui_calculadora import FiguraElemento
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
+from estructo_ui.textos_tela import TEXTOS_COMPLETOS
 
 
 PASTA_AJUDA = Path(__file__).resolve().parent / "ajuda"
@@ -498,6 +499,11 @@ class Inspector(QWidget):
             campo = CampoEscolha(p.opcoes, valor)
             campo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             campo.setMinimumContentsLength(8)   # opção longa não alarga o painel
+            # AB.5b: a dica mostra a opção inteira («Pilar ou fundação» → «Pilar, sapata, bloco, tubulão ou cortina»)
+            def dica(*_args, c=campo) -> None:
+                c.setToolTip(TEXTOS_COMPLETOS.get(c.currentText(), c.currentText()))
+            campo.currentIndexChanged.connect(dica)
+            dica()
             return campo
         if p.tipo == CALCULADO:
             rotulo = QLabel(MISTO if valor is VALOR_MISTO else str(valor))

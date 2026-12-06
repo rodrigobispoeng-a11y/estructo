@@ -760,6 +760,9 @@ ETAPAS = ETAPAS + (
                                             _p("calculadora.secao_obliqua", "Seção oblíqua", "verificar_secao",
                                                palavras=("flexão composta oblíqua", "interação", "seção avulsa")),
                                             _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
+            # FR.8 (procedimento França 9406, D-1243): grupo próprio (o Concreto armado já tem 3 botões grandes)
+            GrupoRibbon("Ligações", (_g("calculadora.chumbamento", "Chumbamento", "chumbamento",
+                                        palavras=("concreto existente", "resina", "barra colada", "França")),)),
             GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                      palavras=("CalcPunc", "pilar", "laje lisa")),)),
             GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "sapata", palavras=("SapataCalc",)),

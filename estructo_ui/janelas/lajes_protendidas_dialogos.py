@@ -243,3 +243,100 @@ class DialogoCatalogo(QDialog):
     def opcoes(self) -> dict:
         return {"copiar_secao": self.copiar_secao.isChecked(), "espelhar": self.espelhar.isChecked(),
                 "transladar": self.transladar.value()}
+
+
+# --- LP.5: aba Cabos ---------------------------------------------------------------------------------------------------
+class DialogoDadosCabos(QDialog):
+    """«Dados de Cabos» do EAGLPRO (captura 31): Ident. RPU (só leitura), número de cordoalhas por cabo, força P0 por
+    cabo (na unidade de força da tela), bitola, alongamento inicial e final (cm) e «Cotar cruzamentos do cabo». Vale
+    para todos os cabos escolhidos; os valores de saída são os do primeiro."""
+
+    BITOLAS = (12.7, 15.2)
+
+    def __init__(self, cabos: list, nome_rpu: str, unidade_forca: str, para_tela, da_tela, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QComboBox, QFormLayout, QLineEdit, QSpinBox
+        self.setObjectName("dialogoDadosCabos")
+        self.setWindowTitle("Dados de Cabos" + (f" ({len(cabos)} cabos)" if len(cabos) > 1 else ""))
+        self._da_tela = da_tela
+        c = cabos[0]
+        form = QFormLayout(self)
+        rpu = QLineEdit(nome_rpu or "−1 (avulso)")
+        rpu.setReadOnly(True)
+        rpu.setEnabled(False)
+        self.cordoalhas = QSpinBox()
+        self.cordoalhas.setRange(1, 12)
+        self.cordoalhas.setValue(int(c.cordoalhas))
+        self.p0 = QDoubleSpinBox()
+        self.p0.setDecimals(2)
+        self.p0.setRange(0.0, 1.0e5)
+        self.p0.setValue(para_tela(c.forca_p0))
+        self.p0.setSuffix(f" {unidade_forca}")
+        self.bitola = QComboBox()
+        for b in self.BITOLAS:
+            self.bitola.addItem(f"{b:.1f}".replace(".", ",") + " mm", b)
+        self.bitola.setCurrentIndex(min(range(len(self.BITOLAS)), key=lambda i: abs(self.BITOLAS[i] - c.bitola)))
+        self.al_ini, self.al_fim = QDoubleSpinBox(), QDoubleSpinBox()
+        for w, v in ((self.al_ini, c.alongamento_inicio), (self.al_fim, c.alongamento_fim)):
+            w.setDecimals(2)
+            w.setRange(0.0, 200.0)
+            w.setValue(v / 10.0)
+            w.setSuffix(" cm")
+        self.cotar = QCheckBox("Cotar cruzamentos do cabo")
+        self.cotar.setChecked(bool(c.cotar_cruzamentos))
+        self.cotar.setToolTip("As cotas dos cruzamentos entram na fatia LP.6 (prancha de cabos).")
+        for rotulo, w in (("Ident. RPU", rpu), ("Número de cordoalhas/cabo", self.cordoalhas),
+                          ("Força de protensão P0 (por cabo)", self.p0), ("Bitola Ø", self.bitola),
+                          ("Alongamento inicial", self.al_ini), ("Alongamento final", self.al_fim)):
+            form.addRow(rotulo, w)
+        form.addRow(self.cotar)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        form.addRow(botoes)
+
+    def valores(self) -> dict:
+        """Campos do `CaboLaje` em unidades internas (kN, mm)."""
+        return {"cordoalhas": int(self.cordoalhas.value()), "forca_p0": float(self._da_tela(self.p0.value())),
+                "bitola": float(self.bitola.currentData()), "alongamento_inicio": round(self.al_ini.value() * 10.0, 2),
+                "alongamento_fim": round(self.al_fim.value() * 10.0, 2), "cotar_cruzamentos": self.cotar.isChecked()}
+
+
+class DialogoParametrosCabos(QDialog):
+    """«Parâmetros de Cabos» do EAGLPRO (captura 15): Cabos/Mostrar (numeração; cotas, círculo de interferência e
+    sobreposição chegam com a LP.5b/LP.6) e Controles (mostrar cabos em 2 direções ou somente 1)."""
+
+    def __init__(self, parametros: dict, parent=None):
+        super().__init__(parent)
+        self.setObjectName("dialogoParametrosCabos")
+        self.setWindowTitle("Parâmetros de Cabos")
+        lay = QVBoxLayout(self)
+        mostrar = QGroupBox("Cabos/Mostrar")
+        ml = QVBoxLayout(mostrar)
+        self.numeracao = QCheckBox("Numeração de cabos")
+        self.numeracao.setChecked(bool(parametros.get("numeracao", True)))
+        ml.addWidget(self.numeracao)
+        for texto, fatia in (("Cotas em cruzamentos c/ cabos", "LP.6"),
+                             ("Cotas em cruzamentos com linhas de cotagem", "LP.6"),
+                             ("Círculo/Interferência de cabos", "LP.5b"), ("Sobreposição de cabos", "LP.5b")):
+            x = QCheckBox(texto)
+            x.setEnabled(False)
+            x.setToolTip(f"Chega na fatia {fatia} da frente de lajes protendidas.")
+            ml.addWidget(x)
+        lay.addWidget(mostrar)
+        controles = QGroupBox("Controles")
+        cl = QHBoxLayout(controles)
+        cl.addWidget(QLabel("Mostrar cabos:"))
+        self.duas = QRadioButton("2 direções")
+        self.uma = QRadioButton("Somente 1")
+        (self.duas if parametros.get("duas_direcoes") else self.uma).setChecked(True)
+        cl.addWidget(self.duas)
+        cl.addWidget(self.uma)
+        lay.addWidget(controles)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        lay.addWidget(botoes)
+
+    def valores(self) -> dict:
+        return {"numeracao": self.numeracao.isChecked(), "duas_direcoes": self.duas.isChecked()}

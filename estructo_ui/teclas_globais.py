@@ -12,7 +12,8 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDialog, QDockWidget, QLineEdit,
     QMessageBox, QWidget,
@@ -99,3 +100,55 @@ class FiltroEsc(QObject):
             return False
         janela.close()
         return True
+
+
+# IU.F21 (06/12/2026, rodada da vigia): o `FiltroEsc` instalado de vez na aplicação recebe em Python TODO evento de
+# todo widget (desenho, polimento, filhos...): abrir uma janela ficava 25 a 40 % mais lento (Central de critérios 0,79 →
+# 1,03 s; troca de tema 5,0 → 8,2 s). Agora a aplicação só passa pelo filtro enquanto um Esc está sendo entregue: as
+# janelas do sistema (QWindow, poucos eventos) avisam quando o Esc chega, o filtro entra na aplicação, o Qt entrega a
+# tecla do mesmo jeito de antes (mesmo widget, mesma propagação) e o filtro sai no ciclo seguinte.
+ARMAR_SEMPRE = False           # testes que mandam a tecla direto ao widget (sem passar pela QWindow) ligam o modo antigo
+
+
+class ArmadorEsc(QObject):
+    """Vigia as janelas do sistema e instala o `FiltroEsc` na aplicação só durante a entrega de um Esc."""
+
+    def __init__(self, filtro: FiltroEsc) -> None:
+        super().__init__(filtro)
+        self.filtro = filtro
+        self.armado = False
+        app = QApplication.instance()
+        if ARMAR_SEMPRE:
+            app.installEventFilter(filtro)
+            self.armado = True
+            return
+        QGuiApplication.instance().focusWindowChanged.connect(self.vigiar)
+        self.vigiar(QGuiApplication.focusWindow())
+
+    def vigiar(self, janela) -> None:
+        if janela is not None:
+            janela.installEventFilter(self)          # instalar de novo não duplica (o Qt só move o filtro à frente)
+
+    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 (nome do Qt)
+        if evento.type() == QEvent.Type.KeyPress and evento.key() == Qt.Key.Key_Escape:
+            self.armar()
+        return False
+
+    def armar(self) -> None:
+        if self.armado:
+            return
+        QApplication.instance().installEventFilter(self.filtro)
+        self.armado = True
+        QTimer.singleShot(0, self.desarmar)
+
+    def desarmar(self) -> None:
+        if self.armado and not ARMAR_SEMPRE:
+            QApplication.instance().removeEventFilter(self.filtro)
+            self.armado = False
+
+
+def instalar(principal) -> FiltroEsc:
+    """O `FiltroEsc` da janela principal, armado pelas janelas do sistema (IU.F21)."""
+    filtro = FiltroEsc(principal)
+    filtro.armador = ArmadorEsc(filtro)
+    return filtro

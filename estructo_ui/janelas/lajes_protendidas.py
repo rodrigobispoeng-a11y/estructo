@@ -28,6 +28,9 @@ from estructo_ui.desenho2d.documento_vista import VistaDocumento
 from estructo_ui.folha.capturas_editor import CapturasEditor
 
 AZUL, CIANO, AMARELO, VERDE_RTE = "#2F8CFF", "#00E5FF", "#F2D95A", "#3CDC78"
+# diagramas em planta: positivo verde, negativo vermelho (Eng. Rodrigo, 05/12/2026 19h18: o vermelho não é limite excedido)
+VERDE_POSITIVO, VERMELHO_NEGATIVO = "#00FF00", "#FF0000"
+EIXO_DA_DIRECAO = {"Principal": "x", "Secundária": "y"}      # como no EAGLPRO: Principal (Horizontal), Secundária (Vertical)
 COR_GRIP = "#4FA3FF"
 PASSO_PONTO = 0.01        # m: o ponto clicado vai ao centímetro
 
@@ -528,7 +531,7 @@ class DialogoDivisao(QDialog):
 ABAS = (
     ("Geral", (("Modo", (("modo_planta", "Planta", ""), ("modo_elevacao", "Elevação", "LP.3"))),
                ("Direção", (("direcao_principal", "Principal", ""), ("direcao_secundaria", "Secundária", ""))),
-               ("Visualizar", (("ver_rpus", "RPUs/RTEs", ""), ("ver_diagramas", "Diagramas", "LP.2"),
+               ("Visualizar", (("ver_rpus", "RPUs/RTEs", ""), ("ver_diagramas", "Diagramas", ""),
                                ("ver_cabos", "Cabos", "LP.5"))))),
     ("Planta", (("Direção", (("planta_direcao_principal", "Principal", ""),
                              ("planta_direcao_secundaria", "Secundária", ""))),
@@ -558,6 +561,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.pavimento = next(p for p in edificio.pavimentos if p.id == pavimento_id)
         self.setWindowTitle(f"Estructo • Editor de lajes protendidas • {edificio.nome} • {self.pavimento.nome}")
         self.proxima = pl.RegiaoProtensaoUniforme(nome=self._nome_livre("RPU", self.pavimento.rpus))
+        self.visualizar = {"diagramas": False}
+        self._grelha = None                          # grelha resolvida do pavimento (diagramas), calculada uma vez
         self.botoes: dict[str, QToolButton] = {}
         self.faixa = QTabWidget()
         self.faixa.setObjectName("faixaLajesProtendidas")
@@ -566,6 +571,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "criar_rpu": self.criar_rpu, "alterar_rpu": lambda: self.alterar(self.area.selecionada),
                  "apagar": self.apagar, "inserir_rte": self.inserir_rte, "divisao_rte": self.divisao_rte,
                  "verificar_rte": self.consistencia, "consistencia": self.consistencia, "renumerar": self.renumerar,
+                 "ver_diagramas": self.alternar_diagramas,
                  "direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
                  "direcao_secundaria": lambda: self.escolher_direcao(pl.DIRECOES[1]),
                  "planta_direcao_principal": lambda: self.escolher_direcao(pl.DIRECOES[0]),
@@ -653,7 +659,62 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.botoes[chave].setCheckable(True)
             self.botoes[chave].setChecked(d == direcao)
         self._estado()
+        if getattr(self, "visualizar", {}).get("diagramas"):
+            self.redesenhar_diagramas()
         self.area.update()
+
+    # --- Visualizar › Diagramas (LP.2): o padrão do editor de armaduras de lajes (`lajes.visualizar.diagramas`)
+    def _marcar_visualizar(self) -> None:
+        self.botoes["ver_diagramas"].setCheckable(True)
+        self.botoes["ver_diagramas"].setChecked(self.visualizar["diagramas"])
+
+    def grelha(self):
+        """A grelha resolvida do pavimento (fora da linha da interface, com espera), uma vez por janela; None com a
+        mensagem do solver no rodapé quando não monta."""
+        if self._grelha is None:
+            from estructo.vigas import processamento as vp
+            from estructo_ui.janelas import em_segundo_plano
+            try:
+                self._grelha = em_segundo_plano.executar(
+                    lambda: vp.resolver_grelha(self.projeto, self.edificio, self.pavimento.id),
+                    f"Resolvendo a grelha de {self.pavimento.nome}…", self)
+            except Exception as erro:          # grelha que não monta: a mensagem do solver vai para o rodapé
+                self.rodape.setText(f"Grelha do pavimento não resolvida: {str(erro)[:160]}")
+                return None
+        return self._grelha
+
+    def alternar_diagramas(self) -> None:
+        self.visualizar["diagramas"] = not self.visualizar["diagramas"]
+        self.redesenhar_diagramas()
+
+    def redesenhar_diagramas(self) -> None:
+        """Diagramas de momento fletor por metro das barras de laje da grelha na direção ativa (Principal = barras em
+        x, Secundária = em y), envoltória de ELU, positivo verde e negativo vermelho; um valor por trecho de mesmo sinal
+        (o «Máximo/mínimo» por barra do editor de armaduras ficou fora: na malha da laje protendida os valores se
+        encavalam e não se leem); as RPUs ficam por cima."""
+        from estructo.lajes import visualizar as lv
+        from estructo_ui.janelas.faixas_lajes import _m, _um
+        self._marcar_visualizar()
+        if not self.visualizar["diagramas"]:
+            self.area.mostrar_sobreposicao("diagramas", None)
+            return
+        g = self.grelha()
+        if g is None:
+            self.visualizar["diagramas"] = False
+            self._marcar_visualizar()
+            return
+        eixo = EIXO_DA_DIRECAO[self.area.direcao]
+        from estructo import planta
+        from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_LAJE_MM
+        un = _um()
+        afastamento = planta.altura_no_modelo(AFASTAMENTO_TEXTO_LAJE_MM, self.area.escala_vista)
+        s = lv.diagramas(g, [la.id for la in self.pavimento.lajes], eixo, _m, un, False,
+                         VERDE_POSITIVO, VERMELHO_NEGATIVO, texto_pelo_sinal=True, omitir_zero=True,
+                         afastamento=afastamento)
+        self.area.mostrar_sobreposicao("diagramas", s)
+        self.area.atualizar()                       # as RPUs e RTEs por cima dos diagramas
+        self.rodape.setText(f"Diagramas de momento fletor das barras em {eixo} (direção {self.area.direcao.lower()}, "
+                            f"{un}/m, envoltória de ELU): verde positivo, vermelho negativo")
 
     def renumerar(self) -> bool:
         """Renumera as RPUs do pavimento pelo CG, com a lógica de «Renumerar vigas» do modelador (pedido do Eng.

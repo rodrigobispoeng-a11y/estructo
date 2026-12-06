@@ -215,3 +215,43 @@ def test_renumerar_rpus_como_as_vigas_do_modelador(editor):
     assert not editor.renumerar()                                  # já na ordem
     editor.desfazer()
     assert (a.nome, b.nome, c.nome, d.nome) == ("RPU 1", "RPU 2", "RPU 3", "RPU 4")
+
+
+def test_diagramas_em_planta_pela_direcao_ativa_verde_e_vermelho(editor):
+    """LP.2: Geral › Visualizar › Diagramas mostra os momentos por metro das barras de laje da grelha na direção
+    ativa, no padrão do editor de armaduras de lajes (`lajes.visualizar.diagramas`: mesmos valores e trechos), com
+    positivo verde e negativo vermelho (Eng. Rodrigo, 05/12/2026 19h18). Principal = barras em x (texto horizontal),
+    Secundária = barras em y (texto vertical); desligar apaga."""
+    import math
+
+    from estructo.lajes import visualizar as lv
+    from estructo_ui.janelas import lajes_protendidas as jl
+    from estructo_ui.janelas.faixas_lajes import _m, _um
+    assert editor.botoes["ver_diagramas"].isEnabled() and "maximo_minimo" not in editor.botoes
+    editor.alternar_diagramas()
+    assert editor.area.sobreposicao_ativa("diagramas") and editor.botoes["ver_diagramas"].isChecked()
+    ids = [la.id for la in editor.pavimento.lajes]
+    for direcao, eixo, ang in ((pl.DIRECOES[0], "x", 0.0), (pl.DIRECOES[1], "y", math.pi / 2)):
+        editor.escolher_direcao(direcao)
+        ref = lv.diagramas(editor.grelha(), ids, eixo, _m, _um())          # o padrão do editor de armaduras
+        s = lv.diagramas(editor.grelha(), ids, eixo, _m, _um(), False, jl.VERDE_POSITIVO, jl.VERMELHO_NEGATIVO,
+                         texto_pelo_sinal=True, omitir_zero=True)
+        assert [p for p, _c in s.linhas] == [p for p, _c in ref.linhas]
+        troca = {lv.COR_POSITIVO: jl.VERDE_POSITIVO, lv.COR_NEGATIVO: jl.VERMELHO_NEGATIVO}
+        assert [c for _p, c in s.linhas] == [troca[c] for _p, c in ref.linhas]
+        # os mesmos valores, menos os que arredondam a 0,00 (não escritos no editor de protendidas)
+        assert [t[0] for t in s.textos] == [t[0] for t in ref.textos
+                                            if t[0].removeprefix("-")[:4] != "0,00"] and s.textos
+        assert len(s.textos) < len(ref.textos)          # no exemplo há valores nulos: o filtro age
+        for texto, _p, a, _h, cor in s.textos:          # valor na cor do sinal, ao longo das barras
+            assert cor == (jl.VERMELHO_NEGATIVO if texto.startswith("-") else jl.VERDE_POSITIVO)
+            assert a == pytest.approx(ang)
+        # texto afastado da linha da barra (regra de 22/11/2026), para cima da leitura: +y nas barras em x, −x em y
+        a = lv.diagramas(editor.grelha(), ids, eixo, _m, _um(), afastamento=0.05)
+        dx, dy = (0.0, 0.05) if eixo == "x" else (-0.05, 0.0)
+        assert [c for t in a.textos for c in t[1]] == pytest.approx(
+            [c for t in ref.textos for c in (t[1][0] + dx, t[1][1] + dy)])
+        assert "verde positivo, vermelho negativo" in editor.rodape.text()
+        assert f"barras em {eixo}" in editor.rodape.text()
+    editor.alternar_diagramas()
+    assert not editor.area.sobreposicao_ativa("diagramas") and not editor.botoes["ver_diagramas"].isChecked()

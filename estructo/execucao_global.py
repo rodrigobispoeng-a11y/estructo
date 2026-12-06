@@ -46,7 +46,7 @@ DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pila
             "fundacoes": (PORTICO, SAPATAS, BLOCOS)}
 ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, DETALHAR)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
-DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
+DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao", "cabos_lajes"), "pilares": ("pilares",),
                      "fundacoes": ("sapatas", "blocos", "muros", "cortinas", "piscinas"), "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
@@ -99,7 +99,8 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "cortinas", "piscinas", "lajes", "puncao", "escadas")
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "cortinas", "piscinas", "lajes", "puncao", "cabos_lajes",
+             "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
 

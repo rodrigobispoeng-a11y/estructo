@@ -828,7 +828,7 @@ def test_numero_do_cabo_no_meio_do_feixe(editor, monkeypatch):
     monkeypatch.setattr(editor.area, "mostrar_sobreposicao", lambda nome, sobre: pegos.__setitem__(nome, sobre))
     editor.area._escala = 400.0                                    # px/m: o número cabe entre os cabos
     editor.area.desenhar_cabos()
-    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == str(pl.numero_da_rpu(r))]
+    numeros = [(p, t) for t, p, *_ in pegos["cabos"].textos if t == f"F{pl.numero_da_rpu(r)}"]   # «F1» (06/12)
     assert len(numeros) == len(editor.pavimento.cabos_laje)
     for (p, _t), c in zip(numeros, sorted(editor.pavimento.cabos_laje, key=lambda c: c.indice)):
         meio = pl._ponto_medio(c.pontos)
@@ -876,9 +876,10 @@ def test_inserir_ponto_grip_e_intermediaria_no_cabo(editor, qtbot):
     n = len(c.pontos)
     editor.area.selecionada = c
     k = min(range(len(c.pontos)), key=lambda i: math.dist(c.pontos[i], meio))
-    campos = editor.area.campos_do_grip(c, "vertice", k, (meio[0], meio[1] + 0.3))
+    # 0,10 m de lado cabe no limite de 1/12 do grip (LP.6, regra de 06/12/2026; meio-cabo com mais de 1,2 m)
+    campos = editor.area.campos_do_grip(c, "vertice", k, (meio[0], meio[1] + 0.1))
     editor._grip_solto(c, campos)
-    assert c.pontos[k] == pytest.approx((meio[0], meio[1] + 0.3), abs=0.02)
+    assert c.pontos[k] == pytest.approx((meio[0], meio[1] + 0.1), abs=0.02)
     editor.desfazer()
     assert len(c.pontos) == n
     assert editor.aplicar_aos_cabos("intermediaria", [(c, meio), (c, c.pontos[0])])   # a da ponta não entra

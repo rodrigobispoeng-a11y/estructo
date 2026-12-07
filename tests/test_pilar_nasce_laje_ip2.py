@@ -159,3 +159,26 @@ def test_equilibrio_do_portico_com_a_carga_do_pilar_na_laje():
     assert total == pytest.approx(30.0 + na_laje, abs=1e-3)
     base = _base(t, p3)
     assert r.reacoes.get(base.id, r.reacoes.get(base.no))[2] > 0.0                # a laje empurra o pilar para cima
+
+
+def test_giro_da_laje_carregada_entra_como_momento_na_base():
+    """IP.2e (D-1373). Oráculo: equivalente de Thévenin da grelha no ponto (Soriano, *Análise de Estruturas*, cap. 5,
+    superposição): mola k em série com o giro θ0 da laje carregada sem o pilar, igual a um momento k·θ0 no nó da base.
+    θ0 sai da grelha do Piso 1 resolvida à parte (cargas dela, sem a carga do pilar); k da mola da laje (D-1372)."""
+    proj, ed, piso, _cob, p3 = _caso()
+    s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
+    v = _base(t, p3)
+    molas = dict(v.molas)
+    g = grelha.carregada(proj, ed, piso.id, 1, 0)
+    no_g = mola_laje._no_mais_perto(g, (3.0, 3.0))
+    r = cm.resolver_casos(g)
+    giros = {c.caso: c.momento for c in t.cargas_nodais if c.no == v.no and c.origem[0].motivo == "giro_da_laje"}
+    assert giros, "a laje carregada gira no ponto (3,15; 3,15), fora do centro"
+    for caso, m in giros.items():
+        d = r[caso].deslocamentos[no_g]
+        assert m == pytest.approx((molas["RX"] * d[3], molas["RY"] * d[4], 0.0), rel=1e-9, abs=1e-12)
+    proj.criterios.append(Criterio("portico_giro_da_laje", 0.0, "edifício", ed.id))
+    s0 = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    t0 = transferencia.transferir_edificio(proj, ed, s0, isolar=False).portico
+    assert not [c for c in t0.cargas_nodais if c.origem[0].motivo == "giro_da_laje"]

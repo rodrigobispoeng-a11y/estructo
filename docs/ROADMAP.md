@@ -2800,6 +2800,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     na transferência). Leila: γz 4,3 → 1,13. Teste `tests/test_pilar_nasce_laje_ip2.py`
   - [x] T.10r2 IP.2c/IP.2d (D-1372, 08/12/2026): rigidez da laje (grelha da planta) na base do pilar que nasce em laje e
     no apoio elástico na planta, critério `portico_mola_da_laje`; Leila: apoios 238 m → 2,3 cm no PP
+  - [x] T.10r3 IP.2e (D-1373, 08/12/2026): giro da laje carregada na base do pilar que nasce nela (momento k·θ0 por
+    caso), critério `portico_giro_da_laje`; Leila P302 base 0,13 → 0,63 tf·m (TQS 1,33)
 - [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
   Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
   («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na

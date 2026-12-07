@@ -251,6 +251,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1372, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela (equivalente de Thévenin)
+    DefinicaoCriterio("portico_giro_da_laje",
+                      "Pórtico: base do pilar que nasce em laje recebe o giro da laje carregada (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (hipótese D-1373, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
     # K.3: critérios da grelha do pavimento (Modelo IV), com os padrões do TQS V22 do mapa de calibração
     # (docs/validacao/parametros-calibracao.md, G1, G2 e G7 a G9). Efeito a conferir nos CT-C1 e CT-C3.
     DefinicaoCriterio("grelha_divisor_torcao_lajes", "Grelha: divisor da inércia à torção das barras de laje",
@@ -585,6 +591,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
+    "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_divisor_torcao_pilares": ("Análise", "Pilares"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),

@@ -78,20 +78,6 @@ def test_ponta_de_90_cm_na_ativa_e_cunha_na_passiva():
     assert sem_ponta.pontas == []
 
 
-def test_multiplicador_estica_as_alturas_a_partir_do_topo():
-    """Vista espacial com o multiplicador 10 (o padrão do TQS): z' = topo − 10·(topo − z). A 0,70 m, z = −0,054 →
-    −0,54; o fundo da laje −0,10 → −1,00; na placa −0,05 → −0,50."""
-    _proj, ed, pav, c = _edificio()
-    res = c3.cabos_3d(ed, pav, ocorrencia=c3.PRIMEIRA, multiplicador=10.0)
-    L = pl.comprimento_do_cabo(c)
-    x0 = c.pontos[0][0]
-    p = next(q for q in res.cordoalhas[0].pontos if abs(q[0] - x0 - 0.7) < 1e-6)
-    assert L == pytest.approx(3.5) and p[2] == pytest.approx(-0.54, abs=1e-6)
-    assert res.cordoalhas[0].pontos[0][2] == pytest.approx(-0.50, abs=1e-6)
-    laje = next(q for q in res.concreto if q.tipo == "Laje" and q.elemento_id == pav.lajes[0].id)
-    assert laje.z1 == pytest.approx(0.0) and laje.z0 == pytest.approx(-1.0)
-
-
 def test_cabo_sem_perfil_vai_para_o_aviso():
     _proj, ed, pav, c = _edificio(alturas=[])
     res = c3.cabos_3d(ed, pav, ocorrencia=None)

@@ -17,9 +17,7 @@ pela elevação da RPU (`CaboLaje.alturas`, cm acima do fundo LOCAL da laje), co
 - As ancoragens são o bloco realista do VigaCalc (`protensao.ancoragem_3d`, as mesmas peças e cores da viga
   protendida e da calculadora), em pé, girado para a direção do cabo em planta.
 
-`multiplicador` (a «Vista espacial» do TQS, critério lajes_prot_multiplicador_vista_espacial): as cotas z se esticam
-a partir do topo da laje (z' = topo − m·(topo − z)), nos cabos, nas ancoragens e no concreto; as peças da ancoragem
-mantêm o tamanho real. A verificação de colisões só vale com m = 1.
+Geometria sempre real (Eng. Rodrigo, 07/12/2026): sem o «multiplicador de excentricidade» da vista espacial do TQS.
 
 Unidades: m (coordenadas), mm (bitola), kN (força).
 """
@@ -211,12 +209,8 @@ def cobrimento_dos_cabos(edificio) -> float:
         return 0.030                                   # CAA II, o padrão do edifício novo
 
 
-def _esticar(z: float, topo: float, m: float) -> float:
-    return topo - m * (topo - z)
-
-
 def cabos_3d(edificio, pavimento, ocorrencia: int | None = None, ponta: float = PONTA_ATIVA,
-             multiplicador: float = 1.0, direcao: str | None = None, passo: float = PASSO,
+             direcao: str | None = None, passo: float = PASSO,
              concreto: bool = True) -> Cabos3D:
     """Cordoalhas, ancoragens e concreto dos cabos do pavimento em 3D. `ocorrencia`: só essa (`PRIMEIRA` = a 1ª, na
     vista espacial); None = todas (o IFC). `direcao`: só os cabos de uma direção. Cabos sem perfil gravado (avulsos não
@@ -230,20 +224,16 @@ def cabos_3d(edificio, pavimento, ocorrencia: int | None = None, ponta: float = 
     # (`PRIMEIRA` ou uma ocorrência que não existe: a 1ª)
     rpus = {r.id: r for r in getattr(pavimento, "rpus", []) or []}
     cabos = [c for c in getattr(pavimento, "cabos_laje", []) or [] if direcao is None or c.direcao == direcao]
-    m = max(float(multiplicador), 1e-6)
     for oc in escolhidas:
         prismas = por_oc[oc]
         topos = _Topos(prismas)
-        ref = max((p.z1 for p in topos.prismas), default=0.0)       # o topo de referência do esticamento
+        ref = max((p.z1 for p in topos.prismas), default=0.0)       # o topo da ocorrência
         if concreto:
             fundo = min(p.z0 for p in prismas)
             pecas = list(prismas) + pilares_da_ocorrencia(edificio, fundo, ref)
-            if abs(m - 1.0) > 1e-9:
-                from dataclasses import replace
-                pecas = [replace(p, z0=_esticar(p.z0, ref, m), z1=_esticar(p.z1, ref, m)) for p in pecas]
             saida.concreto += pecas
         for cabo in cabos:
-            _um_cabo(saida, cabo, rpus.get(cabo.rpu_id), pavimento, topos, oc, ref, m, ponta, passo,
+            _um_cabo(saida, cabo, rpus.get(cabo.rpu_id), pavimento, topos, oc, ponta, passo,
                      len(escolhidas) > 1)
     return saida
 
@@ -261,7 +251,7 @@ def _id_unico(saida: Cabos3D, base: str) -> str:
     return cid
 
 
-def _um_cabo(saida: Cabos3D, cabo, rpu, pavimento, topos: _Topos, oc: int, ref: float, m: float, ponta: float,
+def _um_cabo(saida: Cabos3D, cabo, rpu, pavimento, topos: _Topos, oc: int, ponta: float,
              passo: float, multiplas: bool = False) -> None:
     pts = [tuple(map(float, p)) for p in cabo.pontos]
     L = pl.comprimento_do_cabo(cabo)
@@ -297,7 +287,7 @@ def _um_cabo(saida: Cabos3D, cabo, rpu, pavimento, topos: _Topos, oc: int, ref: 
     zs = []
     for s, fundo in zip(xs, fundos):
         h = ec.altura_em(cabo, s / L)
-        zs.append(_esticar(fundo + (h or 0.0) / 100.0, ref, m))
+        zs.append(fundo + (h or 0.0) / 100.0)
     for i in range(n):
         eixo = []
         for s, z in zip(xs, zs):

@@ -1061,7 +1061,6 @@ def criar(nome: str):
         from dataclasses import replace as _rep
         from tools.exemplo_3d import projeto_exemplo
         from estructo_ui.janelas.lajes_protendidas import JanelaLajesProtendidas
-        from estructo_ui.janelas.lajes_protendidas_dialogos import DialogoVistaEspacial
         proj = projeto_exemplo()
         ed = proj.edificios[0]
         pav = next(p for p in ed.pavimentos if p.lajes)
@@ -1078,9 +1077,7 @@ def criar(nome: str):
         editor.criar_rpu_com([(mx, round(min(ys) + 0.05, 2)), (mx, round(max(ys) - 0.05, 2))])
         editor.escolher_direcao("Principal")
         editor.gerar_cabos(confirmar=False)
-        tela = editor.abrir_vista_espacial({"direcao": DialogoVistaEspacial.DIRECAO,
-                                            "multiplicador": float(os.environ.get("ESTRUCTO_LP8_MULT", "1")),
-                                            "cabos": "ambas"})
+        tela = editor.vista_espacial()
         tela.setParent(None)
         tela.resize(1500, 900)
         if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":

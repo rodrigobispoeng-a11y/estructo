@@ -952,39 +952,27 @@ def test_desviar_e_interferencia_nas_duas_direcoes(editor):
 
 
 def test_vista_espacial_abre_os_cabos_na_janela_3d(editor, qtbot):
-    """LP.8: Cabos › Vista espacial (a janela «Vista Espacial» do EAGLPRO) abre os cabos gerados na janela 3D única:
-    uma barra «cordoalha» por cordoalha de cada cabo, as ancoragens e as pontas para o macaco como peças de vista, o
-    concreto do pavimento como hospedeiro; sem cabos, só o aviso. Com o multiplicador, o aceite fica bloqueado."""
+    """LP.8: Cabos › Vista espacial abre direto (sem janela de opções; Eng. Rodrigo, 07/12/2026: o 3D gira e a
+    geometria é sempre a real) os cabos das duas direções na janela 3D única: uma barra «cordoalha» por cordoalha, as
+    ancoragens e as pontas para o macaco como peças de vista, o concreto do pavimento como hospedeiro; sem cabos, só
+    o aviso."""
     from estructo.lajes import cabos_3d as c3
-    pedidos = []
-    editor.pedir_vista_espacial = lambda m: pedidos.append(m) or {"direcao": (1.0, -1.0, 1.0), "multiplicador": 1.0,
-                                                                   "cabos": "ativa"}
-    assert editor.vista_espacial() is None and pedidos == []           # sem cabos: nem abre a janela de opções
+    from estructo_ui.janelas import lajes_protendidas as lp
+    assert editor.vista_espacial() is None                             # sem cabos: só o aviso
     assert "Gerar todos" in editor.rodape.text()
     _rpu_no_meio(editor)
     assert editor.gerar_cabos(confirmar=False)
     pav = editor.pavimento
     j = editor.vista_espacial()                                        # filha do editor (fecha com ele)
-    assert pedidos == [1.0]                                            # padrão do critério: escala real (D-1238)
     nc = sum(c.cordoalhas for c in pav.cabos_laje)
     assert len(j.sessao.barras) == nc and all(b.uso == "cordoalha" for b in j.sessao.barras)
     assert {p.elemento_id for p in j.pecas} >= {"ancoragens", "pontas"}
     assert j.sessao.hospedeiros and "cordoalhas" in editor.rodape.text()
-    assert j.motivo_sem_aceitar == ""
+    assert j.motivo_sem_aceitar == "" and j.windowTitle().endswith(f"Cabos de {pav.nome}")
     cam = j.vista.renderer.camera()
-    assert cam.posicao[0] > cam.alvo[0] and cam.posicao[1] < cam.alvo[1] and cam.posicao[2] > cam.alvo[2]   # vista B
-    j.close()
-    j2 = editor.abrir_vista_espacial({"direcao": (-1.0, -1.0, 1.0), "multiplicador": 10.0, "cabos": "ambas"})
-    assert "× 10" in j2.windowTitle() and j2.motivo_sem_aceitar
+    assert lp.VISTA_ESPACIAL == (-1.0, -1.0, 1.0)
+    assert cam.posicao[0] < cam.alvo[0] and cam.posicao[1] < cam.alvo[1] and cam.posicao[2] > cam.alvo[2]   # −x/−y
     assert c3.PONTA_ATIVA == pytest.approx(0.90) and editor.ponta_vista_espacial == pytest.approx(0.90)   # critério, m
+    assert not hasattr(editor, "pedir_vista_espacial")
+    j.close()
 
-
-def test_janela_vista_espacial_como_o_tqs(qtbot):
-    """A janela de opções: só o multiplicador e os cabos (direção ativa ou as duas); sem a Vista A a D do TQS, porque
-    a janela 3D gira para qualquer lado (Eng. Rodrigo, 07/12/2026): abre na isométrica padrão."""
-    from estructo_ui.janelas.lajes_protendidas_dialogos import DialogoVistaEspacial
-    d = DialogoVistaEspacial(10.0, "ambas")
-    qtbot.addWidget(d)
-    assert d.valores() == {"direcao": (-1.0, -1.0, 1.0), "multiplicador": 10.0, "cabos": "ambas"}
-    assert not hasattr(d, "grupo")
-    d.grab()

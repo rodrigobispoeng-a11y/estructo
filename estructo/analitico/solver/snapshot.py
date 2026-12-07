@@ -86,6 +86,12 @@ class Bloqueado(Exception):
         self.diagnosticos = diagnosticos
         super().__init__("; ".join(f"{d.codigo}: {d.mensagem}" for d in diagnosticos))
 
+    def __reduce__(self):
+        # Volta inteira de um processo de trabalho (07/12/2026): sem isto o pickle refazia a exceção só com a mensagem,
+        # o __init__ falhava no processo principal e o ProcessPoolExecutor dava o pool por quebrado («terminated
+        # abruptly»): uma grelha bloqueada derrubava o pórtico e tudo o que dependia dele.
+        return (type(self), (self.diagnosticos,))
+
 
 @dataclass(frozen=True)
 class ResultadoSnapshot:
@@ -130,6 +136,17 @@ class MecanismoLocalizado(nu.Mecanismo):
             itens = [f"nó {n} {gl}" + (f" ({', '.join(els)})" if els else "") for n, gl, els in locais[:8]]
             texto += "; GL sem rigidez: " + "; ".join(itens) + ("…" if len(locais) > 8 else "")
         super().__init__(texto, erro.gls)
+
+    def __reduce__(self):                    # ver Bloqueado.__reduce__ (RAQUEL, 07/12/2026): o snapshot não viaja
+        return (_mecanismo_localizado, (str(self), self.gls, self.locais))
+
+
+def _mecanismo_localizado(texto: str, gls: tuple, locais: tuple) -> MecanismoLocalizado:
+    """O `MecanismoLocalizado` refeito do pickle, com a mensagem e os locais já traduzidos."""
+    e = MecanismoLocalizado.__new__(MecanismoLocalizado)
+    nu.Mecanismo.__init__(e, texto, gls)
+    e.locais = locais
+    return e
 
 
 def _erro(codigo: str, mensagem: str, elemento: str = "") -> ct.Diagnostico:
@@ -330,6 +347,9 @@ class _Conflito(Exception):
     def __init__(self, codigo: str, mensagem: str) -> None:
         self.codigo = codigo
         super().__init__(mensagem)
+
+    def __reduce__(self):                    # ver Bloqueado.__reduce__
+        return (type(self), (self.codigo, self.args[0] if self.args else ""))
 
 
 def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[bool, ...]]], dict[str, tuple[bool, ...]]]:

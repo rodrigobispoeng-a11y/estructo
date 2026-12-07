@@ -271,7 +271,12 @@ def bitola_do_arranque(pilares, ids) -> float | None:
         lances = [la for la in (pp.lances if pp is not None else []) if getattr(la.resultado, "escolha", None) is not None]
         if not lances:
             return None
-        arr = min(lances, key=lambda la: la.cota_base).resultado.escolha.arranjo
+        # o lance recusado guarda a exceção no resultado (DimensaoInsuficiente, obra WELINGTON da emissão real,
+        # 07/12/2026: a falta da `escolha` parava as sapatas da obra inteira): sem armadura, NÃO VERIFICADO
+        escolha = getattr(min(lances, key=lambda la: la.cota_base).resultado, "escolha", None)
+        if escolha is None:
+            return None
+        arr = escolha.arranjo
         phi = max(float(arr.bitola_mm), float(arr.bitola_canto_mm or 0.0))
         maior = phi if maior is None else max(maior, phi)
     return maior

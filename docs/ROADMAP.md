@@ -1553,6 +1553,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         «1:50» fora das linhas de nível; estribo circular com a chamada embaixo do croqui
       - [x] P.12d6d Chamada em pé da barra que passa do topo (último lance) fora da linha do nível: escorrega ao longo
         da barra até 1 mm de papel do nível, pela largura real da Romans (`_Pilar.chamadas_fora_dos_niveis`)
+      - [x] P.12d6e Teste de colisão de textos (texto × texto e × linha) em vigas, blocos e sapatas, com os casos do
+        edifício-modelo e das calculadoras (`desenho/colisao_textos.py`); colisões achadas corrigidas
   - [ ] P.12e Novas calculadoras isoladas (pedido do Eng. Rodrigo de 30/11/2026), no padrão do P.12d e com o botão
     ligado por `definir_acao("calculadora.<elemento>", ...)`; abertas, depois das frentes de validação
     - [ ] P.12e1 Consolo curto com aparelho de apoio de neoprene: consolo de concreto (NBR 6118, 22.5) com a reação

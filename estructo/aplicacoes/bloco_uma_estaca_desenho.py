@@ -184,7 +184,12 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     zb = (d.faixa_n1[0][1] + d.faixa_n1[1][1]) / 2 + dy_cortes
     s = d.n1.espacamento_cm
     with f.no_conjunto(f"N{d.n1.marca}"):
-        f.texto(bd.N_COTA, f"{d.n1.quantidade} N{d.n1.marca} C/{s}", (xb - 0.6 * t, zb), angulo=math.pi / 2)
+        # o texto a 1 mm de papel da linha e dos ramos da seta (regra do Eng. Rodrigo de 22/11/2026; achado pelo teste
+        # de colisão de textos em 07/12/2026: a 0,6 t o «2 N1 C/25», mais longo que a faixa, encostava nas setas)
+        from estructo.desenho.ferro_desenho import SETA_FAIXA_GRAUS, SETA_FAIXA_MM
+        afasta = (bd.AFASTAMENTO_TEXTO_MM + SETA_FAIXA_MM * math.sin(math.radians(SETA_FAIXA_GRAUS))
+                  + bd.TEXTO_MM / 2) * f.mm
+        f.texto(bd.N_COTA, f"{d.n1.quantidade} N{d.n1.marca} C/{s}", (xb - afasta, zb), angulo=math.pi / 2)
         pa, pb = (xb, d.faixa_n1[0][1] + dy_cortes), (xb, d.faixa_n1[1][1] + dy_cortes)
         f.prim(bd.N_COTA, "Linha", [pa, pb])
         for p_, u_ in ((pa, (0.0, -1.0)), (pb, (0.0, 1.0))):        # seta aberta nas pontas, como no A-A (BE4)

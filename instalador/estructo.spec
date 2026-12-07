@@ -16,6 +16,10 @@ if __import__("os").path.isfile("../biblioteca-padrao/template-escritorio.dxf"):
     dados += [("../biblioteca-padrao/template-escritorio.dxf", "biblioteca-padrao")]
 if __import__("os").path.isfile("../biblioteca-padrao/tarja-nao-liberado.dxf"):
     dados += [("../biblioteca-padrao/tarja-nao-liberado.dxf", "biblioteca-padrao")]
+if __import__("os").path.isfile("../biblioteca-padrao/localizacao.txt"):         # link do QR do carimbo
+    dados += [("../biblioteca-padrao/localizacao.txt", "biblioteca-padrao")]
+if __import__("os").path.isdir("../biblioteca-padrao/fontes"):                  # fontes do escritório (licença)
+    dados += [("../biblioteca-padrao/fontes", "biblioteca-padrao/fontes")]
 
 a = Analysis(
     ["../app.py"],

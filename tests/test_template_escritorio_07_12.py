@@ -34,6 +34,7 @@ def _template(caminho):
     logo = dxf.blocks.new("LOGOWSE")
     logo.add_line((0, 0), (10, 0), dxfattribs={"layer": "WSE"})
     msp.add_blockref("LOGOWSE", (60, 140))
+    msp.add_text("Localização", dxfattribs={"height": 1.5, "insert": (160.0, 139.8)})
     msp.add_mtext("{\\fLucida Sans Unicode|b1|i0|c0|p34;Av. Exemplo, 1\\PTel. (00) 0000-0000}",
                   dxfattribs={"char_height": 2.5, "insert": (86.7, 137.4), "width": 133.8})
     msp.add_lwpolyline([(0, 165.3), (175, 165.3), (175, 188.3), (0, 188.3)], close=True)   # revisões
@@ -151,3 +152,22 @@ def test_endereco_abaixo_do_logo_em_swiss_721_cn(com_template):
     assert "\\f" not in m.text
     assert m.dxf.style == te.ESTILO_SWISS_CN
     assert dxf.styles.get(te.ESTILO_SWISS_CN).dxf.font == "swissc.ttf"
+
+
+def test_qr_da_localizacao_sobre_o_texto(com_template, tmp_path, monkeypatch):
+    """Pedido do Eng. Rodrigo (07/12/2026 15h13): «faltou o QR code da localização». O OLE do template não traz a
+    imagem; o QR sai do link particular, em vetor, com o lado do OLE (11,85 mm), centrado sobre «Localização»."""
+    from ezdxf import bbox
+    assert not [e for e in te.carimbo().modelspace().query("SOLID")]          # sem o link, nada
+    link = tmp_path / te.ARQUIVO_LOCALIZACAO
+    link.write_text("https://exemplo.invalido/mapa\n", encoding="utf-8")
+    monkeypatch.setenv(te.VARIAVEL_LOCALIZACAO, str(link))
+    dxf = te.carimbo()
+    solidos = list(dxf.modelspace().query("SOLID"))
+    assert solidos
+    q = bbox.extents(solidos)
+    (t,) = [t for t in dxf.modelspace().query("TEXT") if t.dxf.text == "Localização"]
+    c = bbox.extents([t], fast=False)
+    assert abs(q.size.x - te.LADO_QR_LOCALIZACAO) < 1e-6 and abs(q.size.y - te.LADO_QR_LOCALIZACAO) < 1e-6
+    assert abs(q.center.x - c.center.x) < 1.0          # (o texto é medido com a fonte da emissão)
+    assert abs(q.extmin.y - (c.extmax.y + te.FOLGA_QR_LOCALIZACAO)) < 1e-6

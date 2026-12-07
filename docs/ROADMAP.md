@@ -2882,6 +2882,13 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     triângulo, bloco excêntrico inserido no centro das estacas com fictício (B4, B12, B19, B30, B18), título próprio do
     pilar (PB1, BC1…). Rodadas EST-PB8C2: modelo e OBRA-1/2/3 CONFEREM, lote até o fim; linhas de fundação iguais ao
     original (só o nó de amarração do bloco de 4 pilares e a numeração 89xx diferem, sem mudar a posição)
+  - [x] PB.8d Treliçadas, número e nó das fundações e ângulo do bloco (07/12/2026, D-1255): as treliçadas lidas do TQS
+    voltam com os VNERV, o enchimento do ENCHTRE.DAT da obra e a linha TRELICADA (antes as 53 das 3 obras iam maciças);
+    não retangular do Estructo vai com os blocos distribuídos; número do «pilar» da fundação (o lido ou 8000 + pilar;
+    o TQS soma 8000 ao objectNumber) e ordem dos RP do bloco de vários pilares (nó no P25); fundação sob pilar em que
+    nasce outro pilar vai sem número (com treliçadas, o número fixo parava o FXEXTME da OBRA-3); bloco importado fica no
+    ângulo da busca (a planta do detalhe não gira) e vai ao TQS no ANG do original. Rodadas EST-PB8D2 (modelo, OBRA-1,
+    OBRA-2) e EST-PB8D4-OBRA-3 CONFEREM, lote até o fim, fundações 0 diferenças no LDF (números iguais)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
@@ -3064,6 +3071,7 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
       das 8 plantas da OBRA-4 (D-1261 para os campos em hipótese).
     - [x] VI.10d2b Importar as RPUs para o editor de lajes protendidas na importação pela pasta do TQS (eixo, largura,
       direção, cabos, cordoalhas, ancoragem e perfil; RTE e cabos em planta ficam para o editor, D-1261)
+    - [x] VI.10d2c Importar as RTE (contorno e divisão de esforços por RPU) do índice `.RPP` (D-1261)
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

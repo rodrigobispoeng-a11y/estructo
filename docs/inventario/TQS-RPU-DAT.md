@@ -69,11 +69,13 @@ Bloco do perfil: 43 vetores × npts doubles, VETOR A VETOR (todos os x, depois t
 | parte | formato |
 |---|---|
 | cabeçalho | double (8,23), int nº de RPUs, double (8,23), int nº de polígonos |
-| polígono (× n) | int n, int tipo (2), int marca (0/1), n × (x, y), 4 int, double (1,0), 2 int |
-| RPU (× nº de RPUs, número = posição a partir de 1) | int direção, int n, n × (x, y) do eixo, double largura, double 0, int ?, int apagada (0/1), int ponteiro (p − 4 do registro vivo, −1 se não há), int m, m × (x, y), nº de polígonos × double (1,0 no polígono da RPU), int 0 |
+| RTE (× n) | int n, int tipo (2), int marca (1 = apagada, hipótese), n × (x, y) (pode repetir o 1.º ponto no fim), 4 int, double (1,0), 2 int |
+| RPU (× nº de RPUs, número = posição a partir de 1) | int direção, int n, n × (x, y) do eixo, double largura, double 0, int ?, int apagada (0/1), int ponteiro (p − 4 do registro vivo, −1 se não há), int m, m × (x, y), nº de RTE × double (fração dos esforços da RTE que a RPU absorve, 1,0 = 100 %), int 0 |
 | linhas | int n, n × (int 0, x1, y1, x2, y2), n × int direção |
 
-Os polígonos (hipótese: RTE) só aparecem em 2 das 8 plantas. As linhas são as de distribuição desenhadas em planta.
+RTE: conferidas na OBRA-4 (TIPO_01, 4 RTE) pela geometria: cada polígono contém por inteiro o eixo da RPU que grava
+1,0 para ele, e nenhuma outra. Na LAZER as 4 RTE têm marca 1 e só RPUs apagadas. O ângulo de projeção não foi achado
+(o leitor adota 0). As linhas são as de distribuição desenhadas em planta.
 
 ## RPU2, RPU3, RPU4, RPU5<nnnn>.DAT
 

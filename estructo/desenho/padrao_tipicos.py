@@ -64,6 +64,8 @@ MINIMO_HACHURA = 100                # linhas soltas numa camada sem regra a part
 # pilares), 4 traço-dois-pontos (eixo)
 TRACEJADOS = {"ESTILO_TQS_0001": 177, "ESTILO_TQS_0002": 176, "ESTILO_TQS_0003": 175, "ESTILO_TQS_0004": 205,
               "ESTILO_TQS_0005": 177}
+# níveis que já são tracejados no padrão (os da tabela acima, VIGAINV e FORPLASINT): a linha tracejada fica neles
+NIVEIS_TRACEJADOS = frozenset({*TRACEJADOS.values(), 201, 252})
 COR_HACHURA_CONCRETO = 154          # cor ACI dos traços da hachura de concreto desenhados na camada «0»
 # outros nomes que os DXFs do escritório trazem → nome do padrão de fôrmas ou nível numerado (D-1310, D-1311)
 APELIDOS: dict[str, str | int] = {
@@ -84,7 +86,20 @@ def nivel_da_camada(camada: str, texto: bool = False, cor: int = 256, tipo_linha
                     hachura: bool = False) -> int:
     """Nível do padrão para uma entidade da `camada` do DXF. `texto`: TEXT/MTEXT; `cor`: ACI própria (256 = BYLAYER);
     `tipo_linha`: o efetivo (o da camada quando BYLAYER); `hachura`: a camada só tem linhas soltas, `MINIMO_HACHURA` ou
-    mais."""
+    mais.
+
+    DT.2 (D-1313): a linha tracejada do TQS (ESTILO_TQS_000n) que cairia num nível contínuo (ESTACA_30 → ESTACAS,
+    INDICACAO, DETALHES → VIGAS, os ferros FERROLONG e 220, textos 170 e 171, COTAS) vai para o nível tracejado do
+    estilo dela, senão saía cheia na prancha: no levantamento dos 75 DXFs da biblioteca (07/12/2026) eram cerca de 160
+    linhas, como a estaca em planta dos blocos e os ferros tracejados da punção."""
+    nivel = _nivel_da_camada(camada, texto, cor, tipo_linha, hachura)
+    estilo = (tipo_linha or "").upper()
+    if not texto and estilo in TRACEJADOS and nivel not in NIVEIS_TRACEJADOS:
+        return TRACEJADOS[estilo]
+    return nivel
+
+
+def _nivel_da_camada(camada: str, texto: bool, cor: int, tipo_linha: str, hachura: bool) -> int:
     nome = (camada or "0").strip().upper()
     if nome in CAMADAS_FORMA:
         return CAMADAS_FORMA[nome]
@@ -170,3 +185,40 @@ def camada_do_nivel(numero: int, camadas: dict | None = None, tabelas=None) -> t
         nome = tabela.camada(numero) or nome
         cor = tabela.cor(numero)
     return nome, int(cor) if cor and 1 <= cor <= 255 else int(numero), "CONTINUOUS"
+
+
+# --- categorias da lista (DT.3) ---------------------------------------------------------------------------------------
+# Ordem da lista: a da emissão das pranchas (fundações e muros, pilares, vigas, lajes, protendidas, escadas), depois os
+# complementos (reservatórios, pisos, fôrmas) e os gerais (D-1314).
+ORDEM_CATEGORIAS = ("Fundações", "Muros de arrimo", "Pilares", "Vigas", "Lajes", "Protensão", "Escadas", "Reservatórios",
+                    "Pisos", "Fôrmas", "Gerais")
+# detalhe da biblioteca do escritório que estava na pasta errada → categoria pelo conteúdo (D-1314)
+CATEGORIA_PELO_CONTEUDO = {
+    "TELA-PISO-Q92A": "Pisos", "TELA-PISO-Q92B": "Pisos",       # telas de piso (estavam em DETALHES-LAJES)
+    "DET-REFORCO-FUROS": "Lajes",       # «reforço para furos em lajes», laje maciça também (estava em DETALHES-PROTENSÃO)
+    "DET-VIGA-PROTENDIDA": "Protensão",  # junto dos outros detalhes de protensão
+    "PADRÃO-PENAS": "Gerais",            # é a legenda de níveis e penas do escritório, não um detalhe de fôrma
+}
+# nome do arquivo que não diz o que o desenho é: o DWG «FOR-FURO-VIGA» do escritório é cópia byte a byte do FOR-JUNTA-01
+# (detalhe das juntas de dilatação; conferido pelo hash do DWG e do DXF em 07/12/2026). A biblioteca não tem detalhe de
+# furo em viga (D-1315).
+NOME_PELO_CONTEUDO = {"FOR-FURO-VIGA": "FOR-JUNTA-01"}
+
+
+def _chave_natural(nome: str):
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", nome)]
+
+
+def organizar(detalhes, categorias) -> tuple[list, list]:
+    """DT.3: nomes e categorias pelo conteúdo do desenho, categorias na `ORDEM_CATEGORIAS` (as outras depois, na ordem em
+    que estavam) e detalhes em ordem natural de nome dentro de cada categoria (ESTACA-Ø30 antes de ESTACA-Ø100). Muda os
+    detalhes no lugar e devolve (detalhes, categorias) na ordem nova."""
+    for d in detalhes:
+        d.nome = NOME_PELO_CONTEUDO.get(d.nome.upper(), d.nome)
+        d.categoria = CATEGORIA_PELO_CONTEUDO.get(d.nome.upper(), d.categoria)
+    usadas = list(dict.fromkeys([*categorias, *(d.categoria for d in detalhes)]))
+    ordem = [c for c in ORDEM_CATEGORIAS if c in usadas or c in ("Escadas", "Gerais")]
+    ordem += [c for c in usadas if c not in ordem]
+    posicao = {c: k for k, c in enumerate(ordem)}
+    detalhes = sorted(detalhes, key=lambda d: (posicao[d.categoria], _chave_natural(d.nome)))
+    return detalhes, ordem

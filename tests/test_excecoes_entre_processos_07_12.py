@@ -23,6 +23,18 @@ def test_conflito_volta_inteiro_pelo_pickle():
     assert (type(e), e.codigo, str(e)) == (sn._Conflito, "C1", "dois apoios")
 
 
+def test_mecanismo_localizado_volta_inteiro_pelo_pickle():
+    """RAQUEL (07/12/2026): a grelha do 02-SUPERIOR quase singular; o snapshot não vai junto, a mensagem e os locais sim."""
+    from types import SimpleNamespace as NS
+    from estructo.analitico.solver import nucleo as nu
+    no = NS(id="N1", origem=[NS(elemento_id="V101")])
+    e0 = sn.MecanismoLocalizado(NS(nos=[no]), nu.Mecanismo("resíduo alto", (2, 99)))
+    e = pickle.loads(pickle.dumps(e0))
+    assert type(e) is sn.MecanismoLocalizado and isinstance(e, nu.Mecanismo)
+    assert (str(e), e.gls, e.locais) == (str(e0), (2, 99), e0.locais)
+    assert e.locais[0][0] == "N1" and e.locais[1][0] == "interno"
+
+
 def _bloqueia(_):
     raise sn.Bloqueado(DIAG)
 

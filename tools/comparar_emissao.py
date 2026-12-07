@@ -16,14 +16,15 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-TIPOS = (                                   # (tipo, expressão sobre o código em maiúsculas), na ordem de teste
+TIPOS = (                                   # (tipo, expressão sobre o nome sem acento, espaços como «_»), na ordem
+    ("Metálica", r"-MET-"),                 # antes de tudo: «EST-MET-COB-METALICA-PERSPECTIVAS», «LOC-PONTALETES»
     ("Perspectivas", r"PERSPECT|-PER-"),
-    ("Fundações", r"ARM-FUN|ARMADURA_DAS_FUNDA"),        # depois do «-» vem o nome do Estructo antes do #1087
+    ("Fundações", r"ARM-FUN|ARMADURAS?_D[AO]S_(FUNDA|SAPATA|BLOCO)"),   # e os nomes por extenso (entregas de 2025)
     ("Locação", r"-LOC-|LOCACAO"),             # depois de Fundações: ARM-FUN-LOC é armadura
-    ("Pilares", r"ARM-PIL|ARMADURA_PILARES"),
-    ("Vigas", r"ARM-VIG|ARMADURA_DAS_VIGAS"),
+    ("Pilares", r"ARM-PIL|ARMADURAS?_(DOS_)?PILARES"),
+    ("Vigas", r"ARM-VIG|ARMADURAS?_DAS_VIGAS|VIGAS?_PROTENDIDA"),
     ("Lajes protendidas", r"ARM-(LPT|PRT|PRO)|PROTENDID"),
-    ("Lajes", r"ARM-LAJ|ARMADURA_DAS_LAJES"),
+    ("Lajes", r"ARM-LAJ|ARMADURAS?_DAS_LAJES|ARM_(POSITIVA|NEGATIVA)"),
     ("Cortes", r"CORTE|-COR-"),
     ("Fôrmas", r"-FOR-|FORMAS"),
 )
@@ -31,9 +32,50 @@ TIPOS = (                                   # (tipo, expressão sobre o código 
 
 def tipo_da_folha(nome: str) -> str:
     """O tipo da folha pelo código do arquivo («?» quando nenhum casa)."""
-    import unicodedata
-    n = "".join(c for c in unicodedata.normalize("NFD", nome.upper()) if not unicodedata.combining(c))
+    n = re.sub(r"\s+", "_", _sem_acento(nome))
     return next((t for t, er in TIPOS if re.search(er, n)), "?")
+
+
+LOCAIS = (                                  # (local, palavras do código ou do nome que o indicam)
+    ("TER", ("TER", "TERREO")), ("SUP", ("SUP", "SUPERIOR")), ("COB", ("COB", "COBERTURA")),
+    ("ATC", ("ATC", "ATI", "ATICO")), ("SUB", ("SUB", "SUBSOLO", "1SS", "2SS")), ("TIP", ("TIP", "TIPO")),
+    ("RES", ("RES", "RESERVATORIO", "CXA")), ("BAR", ("BAR", "BARRILETE")), ("MEZ", ("MEZ", "MEZANINO")),
+)
+
+
+def _sem_acento(texto: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", texto.upper()) if not unicodedata.combining(c))
+
+
+def local_da_folha(nome: str) -> str:
+    """O pavimento da folha pelo código («TER», «SUP»…; «» quando não diz), para casar a folha real com a do
+    Estructo do mesmo pavimento: casar só pela ordem punha a vigas do térreo ao lado das do superior."""
+    palavras = re.split(r"[-_.\s]+", _sem_acento(Path(nome).stem))
+    for local, chaves in LOCAIS:
+        if any(c in palavras for c in chaves):
+            return local
+    return ""
+
+
+def casar(real: list, est: list) -> list[tuple]:
+    """Pares (real, Estructo) do mesmo tipo: primeiro os do mesmo pavimento, na ordem; o resto pela ordem."""
+    livres = list(est)
+    pares = []
+    for r in real:
+        loc = local_da_folha(r.name)
+        e = next((x for x in livres if loc and local_da_folha(x.name) == loc), None)
+        if e is not None:
+            livres.remove(e)
+        pares.append([r, e])
+    for par in pares:
+        if par[1] is None and livres and not any(local_da_folha(x.name) and local_da_folha(x.name) ==
+                                                 local_da_folha(par[0].name) for x in livres):
+            sem = [x for x in livres if not local_da_folha(x.name) or not local_da_folha(par[0].name)]
+            if sem:
+                par[1] = sem[0]
+                livres.remove(sem[0])
+    return [tuple(p) for p in pares] + [(None, x) for x in livres]
 
 
 def agrupar(pasta: Path) -> dict[str, list[Path]]:
@@ -81,9 +123,9 @@ def comparar(pasta_real: str, pasta_est: str, saida: str, dpi: int = 55) -> str:
         if not r and not e:
             continue
         linhas.append(f"| {tipo} | {len(r)} | {len(e)} |")
-        for k in range(max(len(r), len(e))):
+        for k, (a, b) in enumerate(casar(r, e)):
             pares.append(destino / f"{tipo.replace(' ', '-')}-{k + 1:02d}.png")
-            lado_a_lado(r[k] if k < len(r) else None, e[k] if k < len(e) else None, pares[-1], dpi)
+            lado_a_lado(a, b, pares[-1], dpi)
     if pares:                       # um PDF só, na ordem dos tipos, para revisar a obra inteira de uma vez
         from PIL import Image
         imgs = [Image.open(q).convert("RGB") for q in pares]

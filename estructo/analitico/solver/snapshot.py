@@ -137,6 +137,17 @@ class MecanismoLocalizado(nu.Mecanismo):
             texto += "; GL sem rigidez: " + "; ".join(itens) + ("…" if len(locais) > 8 else "")
         super().__init__(texto, erro.gls)
 
+    def __reduce__(self):                    # ver Bloqueado.__reduce__ (RAQUEL, 07/12/2026): o snapshot não viaja
+        return (_mecanismo_localizado, (str(self), self.gls, self.locais))
+
+
+def _mecanismo_localizado(texto: str, gls: tuple, locais: tuple) -> MecanismoLocalizado:
+    """O `MecanismoLocalizado` refeito do pickle, com a mensagem e os locais já traduzidos."""
+    e = MecanismoLocalizado.__new__(MecanismoLocalizado)
+    nu.Mecanismo.__init__(e, texto, gls)
+    e.locais = locais
+    return e
+
 
 def _erro(codigo: str, mensagem: str, elemento: str = "") -> ct.Diagnostico:
     return ct.Diagnostico("erro", codigo, mensagem, elemento)

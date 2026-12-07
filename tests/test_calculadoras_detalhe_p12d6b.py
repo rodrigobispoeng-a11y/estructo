@@ -20,6 +20,15 @@ def _circulos(doc, nivel) -> int:
                and o.primitiva.tipo == "Círculo")
 
 
+def _dentro(p, poli) -> bool:
+    """Raio para a direita (contagem de cruzamentos)."""
+    x, y, dentro = p[0], p[1], False
+    for (x1, y1), (x2, y2) in zip(poli, poli[1:] + poli[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            dentro = not dentro
+    return dentro
+
+
 def _relê(doc, tmp_path, nome="d.dxf"):
     caminho = tmp_path / nome
     dx.exportar(doc, str(caminho))
@@ -120,3 +129,25 @@ def test_pilar_vazado_avisa_sem_detalhe():
     r = calc.calcular(d)
     with pytest.raises(cdet.SemDetalhe):
         cdet.documento_pilar(d, r)
+
+
+# ------------------------------------------------------------------------------------------------ seção oblíqua
+@pytest.mark.parametrize("kw, n", [(dict(), 6), (dict(forma="circular", n_barras=8), 8),
+                                   (dict(forma="vazada", b=0.80, h=0.80, esp_x=0.20, esp_y=0.20), None),
+                                   (dict(tabela=((-0.05, -0.2, 16.0), (0.05, -0.2, 16.0), (-0.05, 0.2, 12.5),
+                                                 (0.05, 0.2, 12.5))), 4)])
+def test_secao_obliqua_com_as_barras_dadas(kw, n, tmp_path):
+    from estructo.pilares import secao_avulsa as sa
+    d = sa.DadosSecaoAvulsa(**kw)
+    secao = sa.montar_secao(d)
+    doc = cdet.documento_secao_obliqua(secao, d)
+    # um círculo por barra da seção (2 × 3 do padrão; 8 da circular; as 4 da tabela)
+    assert _circulos(doc, vd.N_PONTOS) == (n if n is not None else len(secao.barras))
+    t = _textos(doc)
+    if "tabela" in kw:                       # a chamada separa as bitolas: «2 ø 16 + 2 ø 12.5»
+        assert t[t.index("ø 16") - 1] == "2" and t[t.index("ø 12.5") - 1] == "2" and "+" in t
+    assert "Estribo" in t
+    if kw.get("forma") == "vazada":         # a hachura não cobre o furo (a seção é centrada: (0,1; 0,03) do documento está no furo)
+        hachuras = [o.anotacao.pontos for o in doc.objetos if o.nivel == vd.N_HACHURA_SECAO]
+        assert hachuras and not any(_dentro((0.1, 0.03), h) for h in hachuras)
+    _relê(doc, tmp_path)

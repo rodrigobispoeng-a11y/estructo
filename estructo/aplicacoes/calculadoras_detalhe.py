@@ -197,3 +197,129 @@ def documento_pilar(d, r, nome: str = "P1") -> dd.DocumentoDesenho:
     arm = armar_pilar([lance], fck=d.fck, cobrimento=d.cobrimento, prolongamento_topo=0.0, fim_no_topo=True)
     arranjos = [lance.arranjo] if lance.arranjo is not None else None
     return pdes.documento(nome, [lance], arm, nivel_base=NIVEL_BASE, cobrimento=d.cobrimento, arranjos=arranjos)
+
+
+# ------------------------------------------------------------------------------------------------ seção com barras
+ESCALA_SECAO = 25
+
+
+def _offset(poligono, d_m: float) -> list[list[tuple[float, float]]]:
+    """O polígono (m) deslocado de `d_m` para dentro (negativo) ou para fora, com os cantos vivos (pyclipper)."""
+    import pyclipper
+    k = 1e5
+    pc = pyclipper.PyclipperOffset()
+    pc.AddPath([(round(x * k), round(y * k)) for x, y in poligono], pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+    return [[(x / k, y / k) for x, y in p] for p in pc.Execute(d_m * k)]
+
+
+def _pecas_sem_furo(contornos, furos) -> list:
+    """A hachura não tem furo: a seção vazada é cortada por uma fresta de 0,01 mm no meio do furo em peças simples."""
+    if not furos:
+        return list(contornos)
+    import pyclipper
+    k = 1e5
+    pc = pyclipper.Pyclipper()
+    for c in contornos:
+        pc.AddPath([(round(x * k), round(y * k)) for x, y in c], pyclipper.PT_SUBJECT, True)
+    for f in furos:
+        pc.AddPath([(round(x * k), round(y * k)) for x, y in f], pyclipper.PT_CLIP, True)
+        xm = sum(x for x, _ in f) / len(f)
+        ys = [y for c in contornos for _, y in c]
+        e = 1e-5
+        fresta = [(xm - e, min(ys) - 1), (xm + e, min(ys) - 1), (xm + e, max(ys) + 1), (xm - e, max(ys) + 1)]
+        pc.AddPath([(round(x * k), round(y * k)) for x, y in fresta], pyclipper.PT_CLIP, True)
+    return [[(x / k, y / k) for x, y in p] for p in pc.Execute(pyclipper.CT_DIFFERENCE)]
+
+
+def _chamada_barras(barras) -> list[str]:
+    """«4 ø 16 + 4 ø 12.5», as bitolas maiores primeiro."""
+    palavras: list[str] = []
+    for f in sorted({round(b[2], 1) for b in barras}, reverse=True):
+        n = sum(1 for b in barras if abs(b[2] - f) < 0.05)
+        palavras += (["+"] if palavras else []) + [str(n), f"ø {texto_bitola(f)}"]
+    return palavras
+
+
+def _desenhar_secao(contornos, furos, barras, cobrimento: float, phi_t: float | None, titulo: str, subtitulo: str,
+                    notas: list[str], *, tipo: str, nome: str, cordoalhas=(), aplicacao: dict | None = None
+                    ) -> dd.DocumentoDesenho:
+    """A seção transversal em 1:25 (modelo da seção dos pilares e do corte das vigas): contorno com a hachura do
+    concreto, o estribo (o contorno a c + φt/2 para dentro, indicativo), as barras em círculos cheios na posição
+    dada, as cordoalhas em círculo vazado, as cotas da caixa envolvente, a chamada das barras embaixo e o título
+    (4 mm) em cima. `barras` e `cordoalhas`: [(x, y, φ mm)] em m no sistema da seção."""
+    from estructo.aplicacoes import pilar_detalhe as pd
+    d = pd._Det(ESCALA_SECAO, ESCALA_SECAO, pd.ESTILOS[pd.MODELO_LANCE])
+
+    def P(q):                                   # m da seção → cm de papel
+        return (d.sec(q[0]), d.sec(q[1]))
+
+    pts = [q for c in contornos for q in c]
+    xmin, xmax = min(x for x, _ in pts), max(x for x, _ in pts)
+    ymin, ymax = min(y for _, y in pts), max(y for _, y in pts)
+    for c in list(contornos) + list(furos):
+        d.poli(vd.N_TEXTOS, [P(q) for q in c], fechada=True)
+    for c in _pecas_sem_furo(contornos, furos):
+        d._add(vd.N_HACHURA_SECAO, anotacao=DesenhoPlanta(tipo="Hachura", pontos=[d.pt(P(q)) for q in c],
+                                                          padrao_hachura="Sólida"))
+    if phi_t:
+        recuo = cobrimento + phi_t / 2000.0
+        for c in contornos:
+            for p in _offset(c, -recuo):
+                d.poli(vd.N_NA_SECAO, [P(q) for q in p], fechada=True)
+        for f in furos:
+            for p in _offset(f, recuo):
+                d.poli(vd.N_NA_SECAO, [P(q) for q in p], fechada=True)
+    import math
+    for x, y, phi in barras:
+        r = max(d.sec(phi / 2000.0), vd.R_PONTO)
+        c = P((x, y))
+        d.circulo(vd.N_PONTOS, c, r)
+        d._add(vd.N_PONTOS, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=[d.pt((c[0] + r * math.cos(t), c[1] + r * math.sin(t)))
+                                    for t in (math.radians(a) for a in range(0, 360, 30))], padrao_hachura="Sólida"))
+    for x, y, phi in cordoalhas:                 # a ativa: círculo vazado, como no corte das ancoragens do VigaCalc
+        d.circulo(vd.N_PONTOS, P((x, y)), max(d.sec(phi / 2000.0), vd.R_PONTO))
+    # cotas da caixa: largura em cima e altura à esquerda (seção dos pilares)
+    a, b = P((xmin, ymax)), P((xmax, ymax))
+    d.cota(a, b, (0.0, 1.0), _cm((xmax - xmin) * 100.0), nivel=ec_nivel())
+    a, b = P((xmin, ymin)), P((xmin, ymax))
+    d.cota(a, b, (-1.0, 0.0), _cm((ymax - ymin) * 100.0), nivel=ec_nivel())
+    # chamadas embaixo, uma linha por item, afastadas 0,4 cm da face de baixo (textos longe das linhas)
+    y = d.sec(ymin) - 0.45
+    linhas = ([_chamada_barras(barras)] if barras else []) + [n.split(" ") for n in notas]
+    for ln in linhas:
+        y -= 0.3
+        d.palavras(vd.N_TEXTOS_ARMACAO, ln, (d.sec(xmin), y), vd.T_ROT_CORTE)
+    # título 4 mm e o subtítulo (dimensões) 1,2 acima da cota de cima
+    yt = d.sec(ymax) + 1.1
+    d.texto(vd.N_TITULO, titulo, (d.sec(xmin), yt), vd.T_TITULO)
+    if subtitulo:
+        d.texto(vd.N_TEXTOS, subtitulo, (d.sec(xmin) + pd.largura(titulo, vd.T_TITULO) + 0.8, yt), vd.T_SECAO)
+    d.texto(vd.N_TEXTOS, f"1:{ESCALA_SECAO}", (d.sec(xmin), y - 0.6), vd.T_SECAO)
+    doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=ESCALA_SECAO,
+                              niveis=[dd.NivelDesenho(n, t) for n, t in vd.NIVEIS], objetos=d.objetos)
+    doc.aplicacao = {"tipo": tipo, "formato": vd.FORMATO_TQS, "escala": ESCALA_SECAO, **(aplicacao or {})}
+    return doc
+
+
+def ec_nivel() -> int:
+    from estructo.desenho import estilos_cota as ec
+    return ec.NIVEL_COTAS
+
+
+def documento_secao_obliqua(secao, d, nome: str = "Seção") -> dd.DocumentoDesenho:
+    """Detalhe da calculadora de seção oblíqua: a seção avulsa (`pilares.secao_avulsa.montar_secao`) com as barras
+    dadas. A calculadora verifica a seção (não dimensiona o estribo): o estribo sai indicativo, com a bitola dada e
+    sem espaçamento (D-1191)."""
+    contornos = [[(float(x), float(y)) for x, y in c] for c in secao.contornos]
+    furos = [[(float(x), float(y)) for x, y in c] for c in secao.furos]
+    barras = [(b.x, b.y, b.bitola_mm) for b in secao.barras]
+    if not barras:
+        raise SemDetalhe("A seção não tem barras para detalhar.")
+    xs = [q[0] for c in contornos for q in c]
+    ys = [q[1] for c in contornos for q in c]
+    sub = (f"ø {_cm((max(xs) - min(xs)) * 100)}" if d.forma == "circular"
+           else f"{_cm((max(xs) - min(xs)) * 100)}/{_cm((max(ys) - min(ys)) * 100)}")
+    notas = [f"Estribo ø {texto_bitola(d.estribo_mm)}"]
+    return _desenhar_secao(contornos, furos, barras, d.cobrimento, d.estribo_mm, nome, sub, notas,
+                           tipo="armadura_pilar", nome=nome)

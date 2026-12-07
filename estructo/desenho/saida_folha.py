@@ -746,6 +746,9 @@ class _FundoReportLab(BackendInterface):
             # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
             # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
             self._cor_propria = COR_COTA_PLANTA_PDF
+        if self.cinzas and camada == "EIXO-LINHA":
+            # as linhas dos eixos principais em azul (as bolhas seguem pretas), como a camada EIXOS do TQS (002 da entrega)
+            self._cor_propria = COR_EIXO_PLANTA_PDF
         if self.cinzas and "VIZINHO" in camada:
             # EO.3 (07/12/2026, D-1322): a arquitetura ao fundo (e o pavimento vizinho) em cinza, como a máscara de
             # arquitetura das folhas de fôrmas do escritório (nível 153 impresso em cinza)
@@ -852,8 +855,11 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
     return dxf
 
 
-COR_FUNDO_PLANTA_PDF = "#A0A0A0"
-COR_COTA_PLANTA_PDF = "#FF0000"
+# (07/12/2026 21h Rodrigo: o pavimento vizinho e a arquitetura em cinza-claro; as cotas na cor 12, como no TQS; os
+# eixos principais em azul, como a camada EIXOS do TQS, cor 170)
+COR_FUNDO_PLANTA_PDF = "#CCCCCC"      # ACI 254
+COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
+COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
 
 
 def _e_cinza(cor: str) -> bool:

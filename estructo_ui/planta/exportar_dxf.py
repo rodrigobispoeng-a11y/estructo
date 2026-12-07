@@ -318,10 +318,11 @@ def tracos_da_planta(vista) -> list[pd.Traco]:
 
 
 def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidade: str = "cm", blocos: bool = True,
-                           titulo: bool = True, ambientes: bool = True):
+                           titulo: bool = False, ambientes: bool = True):
     """Grava a planta do pavimento da vista no estado fôrmas (troca e volta, se estava em outro). `config`: a
     configuração do DWG (a do edifício, se não vier); `tabela`: o LAYERST.DAT de fôrmas (opcional); `titulo` (EO.3,
-    07/12/2026): o título de três linhas no canto superior esquerdo, se a planta não tem título próprio. Devolve
+    07/12/2026): o título de três linhas no canto superior esquerdo, se a planta não tem título próprio; só na folha
+    (`planta_para_folha`, pelo critério): exportada à parte, a planta segue o título da tela (G.18c). Devolve
     (documento do ezdxf, relatório)."""
     from estructo.desenho import config_dwg as cd
     from estructo.desenho import esquema_plotagem as ep

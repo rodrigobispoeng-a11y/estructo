@@ -348,8 +348,10 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     if volta is not None:
         avisos += [f"critérios do TQS: {a}" for a in vt.aplicar(edificio, volta)]
     elif not any("critérios do TQS em" in a for a in avisos):
-        avisos.append("sem os critérios lidos pela API do TQS (rode tools/tqs_ponte/ler_do_tqs.py): fck, CAA, "
-                      "cobrimentos, vento e casos adicionais ficam os do Estructo (PB.3)")
+        fck_lido = ed.fck is not None and ed.fck.vigas_lajes is not None
+        avisos.append("sem os critérios lidos pela API do TQS (rode tools/tqs_ponte/ler_do_tqs.py): "
+                      + ("" if fck_lido else "fck, ") + "CAA, cobrimentos, vento e casos adicionais ficam os do "
+                      "Estructo (PB.3)" + ("; o fck veio dos critérios em texto da raiz (T.10o)" if fck_lido else ""))
     if ed.armaduras:
         avisos += armaduras_das_vigas(ed, edificio)
         avisos += armaduras_dos_pilares(ed, edificio)

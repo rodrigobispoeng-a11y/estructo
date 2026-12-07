@@ -393,6 +393,8 @@ def test_t10o_fck_da_raiz_do_tqs_na_importacao(pasta):
     e, avisos = importar(ed, ed.fck.vigas_lajes)
     assert (e.fck, e.fck_pilares, e.fck_fundacoes) == (pytest.approx(40.0), pytest.approx(40.0), pytest.approx(30.0))
     assert all(e.fck_do_pavimento(p) == pytest.approx(40.0) for p in e.pavimentos)
+    api = next(a for a in avisos if "sem os critérios lidos pela API" in a)
+    assert ": CAA," in api and "fck, CAA" not in api     # o fck já veio da raiz
     # fck escolhido na importação diferente do TQS: vale o escolhido, com aviso
     e2, avisos2 = importar(ler_pasta(pasta), 30.0)
     assert e2.fck == pytest.approx(30.0) and any("C40 no CRITESC.DAT" in a for a in avisos2)

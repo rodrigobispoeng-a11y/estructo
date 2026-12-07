@@ -251,8 +251,43 @@ def documento(pp, escala: int = 25, nome: str | None = None):
     doc = dd.DocumentoDesenho(tipo=TIPO, nome=nome, escala=escala, niveis=lista, objetos=objetos)
     doc.pavimento_id = pp.pavimento_id
     doc.aplicacao = {"tipo": TIPO, "formato": "PunçãoCalc", "escala": escala, "pilar_id": pp.pilar_id,
-                     "dados": dados(pp)}
+                     "dados": dados(pp), "pecas_3d": geometria_3d(pp)}
     return doc
+
+
+def geometria_3d(pp) -> dict | None:
+    """LP.8b (D-1270): as peças da armadura de punção em planta, no mundo, para a colisão com os cabos da laje
+    protendida (`lajes.colisao_passiva`). Cada perna vertical (pente, estribo fechado ou conector do trilho) é um ponto
+    (m) com a bitola dela; cada porta-estribo (barra reta) é um segmento (m) com a bitola e o nº de camadas (2: em cima
+    e embaixo). As pernas do CalcPunc estão em cm no sistema do pilar (origem no centroide, girado de `pp.angulo`);
+    aqui vão para o mundo: centro + R(ângulo)·(x, y). A laje (h, cobrimento) vai junto para a altura das peças.
+    Sem detalhamento (pilar sem armadura de punção): None."""
+    det = pp.detalhamento
+    if det is None:
+        return None
+    phis = {p.nome: float(p.phi) for p in det.posicoes}
+    c, s = math.cos(pp.angulo or 0.0), math.sin(pp.angulo or 0.0)
+    cx, cy = (float(v) for v in pp.centro)
+
+    def mundo(x: float, y: float) -> list[float]:
+        x, y = x / 100.0, y / 100.0
+        return [round(cx + c * x - s * y, 6), round(cy + s * x + c * y, 6)]
+    pernas, retas, vistas = [], [], set()
+    for peca in det.pecas:
+        phi = phis.get(peca.posicao, float(det.phi))
+        if peca.forma == cdt.F_RETA:
+            if len(peca.pontos) >= 2:
+                retas.append([mundo(*peca.pontos[0]), mundo(*peca.pontos[-1]), phi, int(peca.camadas or 1),
+                              peca.posicao])
+            continue
+        for p in peca.pernas:
+            chave = (round(p.x, 3), round(p.y, 3))
+            if chave in vistas:                  # a perna comum de duas peças conta uma vez
+                continue
+            vistas.add(chave)
+            pernas.append([*mundo(p.x, p.y), phi, peca.posicao])
+    return {"laje_id": pp.laje_id, "h": float(det.h), "cobrimento": float(det.cobrimento), "estilo": det.estilo,
+            "phi": float(det.phi), "phi_porta": float(det.phi_porta or 0.0), "pernas": pernas, "retas": retas}
 
 
 def dados(pp) -> dict:

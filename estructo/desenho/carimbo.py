@@ -196,6 +196,21 @@ def codigo_da_folha(edificio, folha, criterios, folhas=None, projeto=None) -> st
     return re.sub(r"-{2,}", "-", codigo).strip("-")
 
 
+def titulo_sem_continuacao(edificio, folha) -> str:
+    """O título da folha no carimbo sem o número da folha de continuação («Armadura dos pilares 2» → «Armadura dos
+    pilares»). EO.5 (decisão do Eng. Rodrigo, 07/12/2026, entrega real da OBRA-3: as três folhas de pilares com o mesmo
+    assunto): o número da folha já distingue as continuações; a lista de emissão continua com o título numerado. Só sai
+    o número quando há outra folha do mesmo conteúdo e pavimento com o título de base (ou numerado)."""
+    titulo = folha.titulo
+    base, _, n = titulo.rpartition(" ")
+    if not base or not n.isdigit():
+        return titulo
+    irmas = {f.titulo for f in getattr(edificio, "folhas", []) if f is not folha and f.conteudo == folha.conteudo
+             and f.pavimento_id == folha.pavimento_id}
+    return base if any(t == base or (t.rpartition(" ")[0] == base and t.rpartition(" ")[2].isdigit())
+                       for t in irmas) else titulo
+
+
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     """Valor de cada campo do carimbo (texto; o título é uma lista de duas linhas, as revisões uma lista de
     (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício."""
@@ -203,7 +218,7 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     obra = projeto.obra
     pavimento = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
     numero, total = numero_da_folha(edificio, folha)
-    linhas = folha.titulo.split("\n", 1)
+    linhas = titulo_sem_continuacao(edificio, folha).split("\n", 1)
     if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
         # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo
         linhas.insert(0, pavimento.nome if pavimento is not None else ELEMENTO_DA_PRANCHA.get(folha.conteudo, ""))

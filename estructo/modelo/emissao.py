@@ -319,11 +319,12 @@ def da_planta(folhas: list[Folha], pavimento_id: str) -> list[Folha]:
     return [f for f in folhas if f.pavimento_id == pavimento_id]
 
 
+# EO.5 (07/12/2026): pilares com o assunto da entrega real, «Armadura dos pilares».
 # P.7o: o título da folha no modelo do escritório (assunto das referências 005, 011 e 028); o pavimento vai na primeira
 # linha do assunto do carimbo, então não entra no título
 TITULOS_ESCRITORIO = {
     "Formas": "Planta de fôrmas", "Locação": "Planta de locação", "Cargas": "Cargas",
-    "Armação de pilares": "Det. armadura pilares", "Armação de vigas": "Det. armadura das vigas",
+    "Armação de pilares": "Armadura dos pilares", "Armação de vigas": "Det. armadura das vigas",
     "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
     "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
     "Armação de lajes protendidas": "Det. armadura das lajes protendidas", "Cortes": "Cortes do edifício",

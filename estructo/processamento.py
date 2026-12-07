@@ -65,6 +65,7 @@ FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", 
 CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_nivel", "cortes", "desenhos",
                      "deslocamento_titulo_nascimento",     # 21/11/2026 23h37: título junto do rótulo da fundação
                      "chamada",
+                     "sigla",        # EO.5: a sigla do pavimento no código da folha
                      "volumetria"}   # volumetria (N.1, PLANEJAMENTO 15.4): sólidos sem caráter estrutural, fora do cálculo
 # chamada: a linha até o título do furo em viga (J.3b)    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
 

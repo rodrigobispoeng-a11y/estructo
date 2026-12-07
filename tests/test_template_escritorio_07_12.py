@@ -104,8 +104,16 @@ def test_notas_com_os_campos_do_projeto(com_template):
 
 
 def test_data_do_carimbo_como_no_template():
-    assert te.data_do_carimbo("12/12/2025") == "dezembro/2025"
-    assert te.data_do_carimbo("2026-03-07") == "março/2026"
+    assert te.data_do_carimbo("12/12/2025", "mês/aaaa") == "dezembro/2025"
+    assert te.data_do_carimbo("2026-03-07", "mês/aaaa") == "março/2026"
+
+
+def test_data_do_carimbo_dia_mes_ano_por_padrao():
+    """EO.5 (D-1350): a emissão real da OBRA-3 escreve «02/12/2026»; é o padrão do critério «Data no carimbo»."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    assert CriteriosPranchas().formato_data == "dd/mm/aaaa"
+    assert te.data_do_carimbo("2/12/2026") == "02/12/2026"
+    assert te.data_do_carimbo("2026-03-07") == "07/03/2026"
 
 
 def test_folha_de_formas_leva_simbologia_tabela_e_notas(com_template):

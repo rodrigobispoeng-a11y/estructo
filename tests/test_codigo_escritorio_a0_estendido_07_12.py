@@ -33,8 +33,10 @@ def _projeto():
 def test_codigo_comeca_pelo_numero_na_nomenclatura_do_escritorio():
     projeto, ed = _projeto()
     codigos = [cb.dados_do_carimbo(projeto, ed, f)["codigo"] for f in ed.folhas]
-    assert codigos == ["001-SCO-PE-RAE-PLA-FUN-LOC-R00", "002-SCO-PE-RAE-ARM-VIG-TER-R00",
-                       "003-SCO-PE-RAE-ARM-PIL-GER-R00"]
+    # EO.5 (D-1350, escolha do Eng. Rodrigo depois da emissão da OBRA-3): sem sigla de obra nos critérios, o campo sai
+    # do código (antes, hipótese da D-1300, as iniciais RAE); a regra das iniciais ficou só como sugestão
+    assert codigos == ["001-SCO-PE-PLA-FUN-LOC-R00", "002-SCO-PE-ARM-VIG-TER-R00", "003-SCO-PE-ARM-PIL-GER-R00"]
+    assert cb.sigla_automatica_da_obra(ed, projeto) == "RAE"
     ed.fundacao = "Sapatas"
     ed.folhas[1].revisao, ed.folhas[1].status = 2, em.EMITIDA
     projeto.criterios_pranchas = CriteriosPranchas(agente_codigo="STR", obra_codigo="EDF")

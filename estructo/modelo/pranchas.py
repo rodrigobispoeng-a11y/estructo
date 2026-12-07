@@ -28,6 +28,8 @@ OBSERVACOES_ARMACAO = (
 TIPOS_RELACAO = ("Completa (posição, bitola, quantidade, comprimentos)", "Resumida (posição, bitola, quantidade)")
 APRESENTACOES_RESUMO = ("Por bitola", "Por bitola e tipo de aço")
 LINHAS_ESTRIBOS_GABARITO = ("Contínua", "Tracejada", "Traço-ponto")
+# EO.5 (07/12/2026, D-1350): a data no carimbo; a emissão real da OBRA-3 escreve «02/12/2026» (o template, «dezembro/2025»)
+FORMATOS_DATA = ("dd/mm/aaaa", "mês/aaaa")
 
 # campo: (mínimo, máximo) dos valores numéricos, em mm ou %
 FAIXAS = {
@@ -122,7 +124,8 @@ class CriteriosPranchas:
     # (`carimbo.partes_do_codigo`, hipóteses na D-1300)
     modelo_codigo: str = "{numero:03d}-{agente}-{fase}-{obra}-{planos}-{elemento}-{pavimento}-R{revisao:02d}"
     agente_codigo: str = "SCO"            # AGE: estrutura de concreto (SCO, STR, SFN, SMT, SMD, PRE, SAE, CON, SPC)
-    obra_codigo: str = ""                 # OBRA, 3 a 10 caracteres; vazio = as iniciais do nome do edifício
+    obra_codigo: str = ""                 # OBRA, 3 a 10 caracteres; vazio = sem sigla de obra no código (EO.5, D-1350)
+    formato_data: str = FORMATOS_DATA[0]  # data no carimbo (EO.5, D-1350)
     # áreas reservadas da folha (pedido do Eng. Rodrigo, 14/11/2026 02h07 UTC, croqui sobre a folha A1): notas na
     # coluna acima do carimbo, até o topo da moldura; corte esquemático à esquerda do carimbo, no pé da folha;
     # detalhes típicos na faixa do pé, da margem esquerda até o corte. Medidas iniciais tiradas do croqui (hipótese)
@@ -238,7 +241,7 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
                          ("ordenacao", ORDENACOES), ("tipo_relacao", TIPOS_RELACAO),
                          ("apresentacao_resumo", APRESENTACOES_RESUMO),
                          ("linha_estribos_gabarito", LINHAS_ESTRIBOS_GABARITO),
-                         ("linha_regiao_chamada", LINHAS_ESTRIBOS_GABARITO)):
+                         ("linha_regiao_chamada", LINHAS_ESTRIBOS_GABARITO), ("formato_data", FORMATOS_DATA)):
         if getattr(c, campo) not in lista:
             erros.append((campo, f"{campo.replace('_', ' ')} desconhecido ({getattr(c, campo)})."))
     if not isinstance(c.numero_inicial, int) or isinstance(c.numero_inicial, bool) or c.numero_inicial < 1:
@@ -258,7 +261,7 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
     if not (isinstance(c.agente_codigo, str) and re.fullmatch(r"[A-Z0-9]{3}", c.agente_codigo)):
         erros.append(("agente_codigo", "agente no código: 3 letras (SCO, STR, SFN, SMT, SMD, PRE, SAE, CON, SPC)."))
     if not (isinstance(c.obra_codigo, str) and re.fullmatch(r"(|[A-Z0-9]{3,10})", c.obra_codigo)):
-        erros.append(("obra_codigo", "obra no código: de 3 a 10 letras ou algarismos, ou vazio (as iniciais)."))
+        erros.append(("obra_codigo", "obra no código: de 3 a 10 letras ou algarismos, ou vazio (sem sigla de obra no código)."))
     for campo in ("disciplina_codigo", "modelo_codigo"):
         if not isinstance(getattr(c, campo), str) or not getattr(c, campo).strip():
             erros.append((campo, f"{campo.replace('_', ' ')} não pode ficar vazio."))

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo import Projeto
 from estructo.modelo.emissao import FORMATOS_FOLHA
 from estructo.modelo.pranchas import (
-    APRESENTACOES_RESUMO, FAIXAS, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
+    APRESENTACOES_RESUMO, FAIXAS, FORMATOS_DATA, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -41,7 +41,8 @@ ROTULOS = {
     "Representar a curvatura das armaduras", "acrescimo_peso_protensao": "Acréscimo no peso do aço de protensão",
     "altura_texto_carimbo": "Altura do texto", "altura_titulo_carimbo": "Altura do título",
     "disciplina_codigo": "Disciplina no código", "modelo_codigo": "Modelo do código da folha",
-    "agente_codigo": "Agente no código (AGE)", "obra_codigo": "Obra no código (vazio = iniciais)",
+    "agente_codigo": "Agente no código (AGE)", "obra_codigo": "Obra no código (vazio = sem sigla)",
+    "formato_data": "Data no carimbo",
     "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
     "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
     "altura_corte": "Altura do corte",
@@ -87,7 +88,8 @@ ROTULOS = {
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
-          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO, "linha_regiao_chamada": LINHAS_ESTRIBOS_GABARITO}
+          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO, "linha_regiao_chamada": LINHAS_ESTRIBOS_GABARITO,
+          "formato_data": FORMATOS_DATA}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
     ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao",
@@ -97,7 +99,7 @@ GRUPOS = (
                         "relacao_por_prancha")),
     ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
-    ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+    ("Carimbo", ("modelo_carimbo", "formato_data", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
                  "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
     ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
                  "camada_nao_liberado")),

@@ -292,9 +292,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: escala da seção transversal (1:N)", "Pilares: detalhamento", "1:25", 0.0, 0.0,
                       "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
                       ("detalhamento de armaduras",), tipo="escolha", opcoes=("1:20", "1:25", "1:35", "1:50")),
+    # EO.5 (07/12/2026, D-1352): 1:50 como na entrega real da OBRA-3 (12 a 14 pilares por folha A1); o 1:35 do modelo
+    # DET-PILARES continua na lista
     DefinicaoCriterio("pilares_escala_elevacao",
-                      "Pilares: escala da vertical, entre níveis (1:N)", "Pilares: detalhamento", "1:35", 0.0, 0.0,
-                      "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
+                      "Pilares: escala da vertical, entre níveis (1:N)", "Pilares: detalhamento", "1:50", 0.0, 0.0,
+                      "adimensional", "entrega real do escritório (OBRA-3, EO.5); modelo DET-PILARES: 1:35", _TODOS,
                       ("detalhamento de armaduras",), tipo="escolha", opcoes=("1:25", "1:35", "1:50", "1:75")),
     DefinicaoCriterio("pilares_bitolas_estribos",
                       "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 
 from PySide6.QtGui import QUndoCommand
 from dataclasses import astuple
@@ -129,6 +130,8 @@ COLUNAS_PAVIMENTOS = [
     Coluna("protendido", "Protendido", opcoes=("Não", "Sim")),
     # K.9a (D-112): níveis auxiliares (PAX do TQS), "n = desnível em m" (positivo para baixo), separados por ";"
     Coluna("niveis_auxiliares", "Níveis aux.\n(n = desnível, m)"),
+    # EO.5 (07/12/2026, D-1350): a sigla do pavimento no código da folha; vazia = a do nome (TER, SUP, HALL, COB, ATC)
+    Coluna("sigla", "Sigla no\ncódigo"),
 ]
 COLUNAS_CORPOS = [Coluna("nome", "Corpo", obrigatorio=True)]
 # VEN-02 (pedido de 09/11/2026): casos de vento como a tabela do TQS; Ca vazio = não informado (cálculo no G05)
@@ -1340,7 +1343,8 @@ class JanelaEdificio(QDialog):
         return {"nome": p.nome, "tipo": p.tipo, "cota": real(p.cota), "pe_direito": real(p.pe_direito),
                 "repeticoes": float(p.repeticoes), "fck": _fck_para_texto(p.fck),
                 "fck_pilares": _fck_para_texto(p.fck_pilares), "protendido": "Sim" if p.protendido else "Não",
-                "niveis_auxiliares": niveis_para_texto(p.niveis_auxiliares), "id": p.id}
+                "niveis_auxiliares": niveis_para_texto(p.niveis_auxiliares),
+                "sigla": str(getattr(p, "sigla", "") or ""), "id": p.id}
 
     def obra(self):
         """A obra do projeto com o que está nos campos, ou None se nada mudou (ou janela sem projeto)."""
@@ -1365,7 +1369,8 @@ class JanelaEdificio(QDialog):
                 tipo=str(linha.get("tipo") or "Tipo"),
                 repeticoes=int(round(rep)) if isinstance(rep, float) else 0,
                 fck=_fck_do_texto(linha.get("fck")), fck_pilares=_fck_do_texto(linha.get("fck_pilares")),
-                protendido=linha.get("protendido") == "Sim")
+                protendido=linha.get("protendido") == "Sim",
+                sigla=re.sub(r"[^A-Z0-9]", "", str(linha.get("sigla") or "").upper())[:6])
             if linha.get("id"):
                 pav.id = linha["id"]
             pavimentos.append(pav)

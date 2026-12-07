@@ -41,7 +41,7 @@ def test_campos_do_carimbo():
     f1, f2 = ed.folhas
     d1, d2 = cb.dados_do_carimbo(projeto, ed, f1), cb.dados_do_carimbo(projeto, ed, f2)
     assert (d1["folha"], d2["folha"]) == ("1/2", "2/2")
-    assert (d1["codigo"], d2["codigo"]) == ("001-SCO-PE-RAE-PLA-FUN-LOC-R00", "002-SCO-PE-RAE-ARM-FUN-TER-R00")
+    assert (d1["codigo"], d2["codigo"]) == ("001-SCO-PE-PLA-FUN-LOC-R00", "002-SCO-PE-ARM-FUN-TER-R00")   # sem sigla de obra (EO.5, D-1350)
     assert d1["obra"] == "Residencial Aurora" and d1["cliente"] == "Construtora X" and d1["local"] == "Cuiabá/MT"
     assert d1["autores"] == "Eng. A, Eng. B" and d1["formato"] == "A1"
     assert (d1["revisao"], d1["data"], d1["escala"]) == ("—", "", "—")

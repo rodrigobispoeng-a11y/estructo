@@ -151,7 +151,8 @@ def test_sy_do_triangulo_volta_como_estava():
     SY 60; com o espaçamento mudado no Estructo, o SY volta a ser o lado."""
     e = _triangulo()
     b = e.pavimentos[0].blocos[0]
-    assert b.dados_tqs == {"ficticio": [0, 14.0, 50.0], "sy": 60.0, "lado": pytest.approx(75.0), "ang": 0.0}
+    assert b.dados_tqs == {"ficticio": [0, 14.0, 50.0], "sy": 60.0, "lado": pytest.approx(75.0), "ang": 0.0,
+                           "numero": 9004}
     f = _fund(e, "B4")
     dados = dict(mt.fundacao("Fundação", f)[9])
     assert dados["pileCapPileXDist"] == pytest.approx(75.0) and dados["pileCapPileYDist"] == pytest.approx(60.0)
@@ -216,7 +217,7 @@ FIM
     op = next(o for o in mt.plano(d)[0] if o[0] == "pilar" and o[2] == "P901")
     assert op[3:5] == (901, "PB1")
     s = e.pavimentos[0].sapatas[0]
-    assert s.dados_tqs == {"ficticio": [0, 14.0, 26.0]}
+    assert s.dados_tqs == {"ficticio": [0, 14.0, 26.0], "numero": 8901}
     assert _fund(e, "SB1")["ficticio_tqs"] == [0, 14.0, 26.0]
 
 

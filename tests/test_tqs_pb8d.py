@@ -1,6 +1,7 @@
 """PB.8d (ponte TQS sem perda, D-1255): treliçada de contorno não retangular, numeração das fundações e nó de
 amarração do bloco de vários pilares. Edifícios inventados; oráculos à mão em cada teste."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -93,3 +94,104 @@ def test_vigota_a_89_999_graus_e_a_de_90():
     pac = ida.pacote(e)
     n = pac["plantas"][1]["lajes"][0]["nervura"]
     assert n["angulo"] == 90.0 and len(n["vazios"]) == 1
+
+
+QUATRO_BASE = """GEOMETRIA
+ 1 100.0, 200.0
+ 2 250.0, 200.0
+ 3 250.0, 339.0
+ 4 100.0, 339.0
+  P20 4 NAS AP8020
+  P21 3 NAS AP8020
+  P25 1 NAS AP8020
+  P26 2 NAS AP8020
+  P8020 '0003' 1 FUNDACAO RP25 RP26 RP21 RP20 SVENTO
+FIM
+DIMENSOES
+  P20 R 14.000/30.000 BASE 7.000000,15.000000 HFUN 55.000
+  P21 R 14.000/30.000 BASE 7.000000,15.000000 HFUN 55.000
+  P25 R 14.000/30.000 BASE 7.000000,15.000000 HFUN 55.000
+  P26 R 14.000/30.000 BASE 7.000000,15.000000 HFUN 55.000
+  P8020 R 180.000/180.000 BASE 15.000000,20.500000 EMCONTSOL FUNDACAO 1 1 25.0 60.0 1 180.00 180.00 60.00 4 0 40.00 5.00 110.00 110.00 35.00 800.00 0.000 1.680 0.294
+FIM
+"""
+QUATRO_TOPO = """GEOMETRIA
+ 1 100.0, 200.0
+ 2 250.0, 200.0
+ 3 250.0, 339.0
+ 4 100.0, 339.0
+  P20 4 MOR
+  P21 3 MOR
+  P25 1 MOR
+  P26 2 MOR
+FIM
+DIMENSOES
+  P20 R 14.000/30.000 BASE 7.000000,15.000000
+  P21 R 14.000/30.000 BASE 7.000000,15.000000
+  P25 R 14.000/30.000 BASE 7.000000,15.000000
+  P26 R 14.000/30.000 BASE 7.000000,15.000000
+FIM
+"""
+
+
+def _quatro():
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(QUATRO_BASE, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(QUATRO_TOPO, 9.80665))]
+    return edificio_de_ldf("T", plantas, 25.0)[0]
+
+
+def test_bloco_de_quatro_pilares_guarda_o_numero_e_a_ordem_dos_rp():
+    """OBRA-1, bloco «P8020 '0003' 6 FUNDACAO RP25 RP26 RP21 RP20» (P20, P21 em cima, P25, P26 embaixo, 150 × 139 cm):
+    na rodada EST-PB8C2 a ida saiu «P8020 … 20 FUNDACAO RP20 RP21 RP25 RP26» (nó do P20, BASE 139 cm acima). A
+    importação guarda o número 8020 e a ordem 25, 26, 21, 20; a ida os devolve e a montagem cria os quatro pilares
+    nessa ordem, no lugar do primeiro deles (os outros pilares ficam como vieram)."""
+    from tests.test_tqs_montar import mt
+    e = _quatro()
+    b = e.pavimentos[0].blocos[0]
+    assert b.dados_tqs["numero"] == 8020 and b.dados_tqs["rp"] == ["P25", "P26", "P21", "P20"]
+    pac = json.loads(json.dumps(ida.pacote(e)))
+    f = pac["plantas"][0]["fundacoes"][0]
+    assert f["numero_tqs"] == 8020 and f["ordem_rp"] == ["P25", "P26", "P21", "P20"]
+    pac["pilares"] = [{"nome": "P1"}] + pac["pilares"] + [{"nome": "P30"}]
+    assert [p["nome"] for p in mt.ordem_de_criacao(pac)] == ["P1", "P25", "P26", "P21", "P20", "P30"]
+    assert mt.fundacao("Fundação", f)[10] == 8020
+
+
+def test_numero_da_fundacao_do_estructo_e_8000_mais_o_pilar():
+    """Regra dos originais (OBRA-1 P8020 sob P20…P26; OBRA-3 P8901 'SB1' sob o P901): 8000 + o menor número dos
+    pilares que nascem nela. Sem o lido (fundação do Estructo), a ida manda 8020 para o bloco dos quatro pilares; o
+    lido diferente da regra (OBRA-2 «P8116 'BB5'» sob o P905) volta como estava; pilar sem número («PA») não dá número."""
+    e = _quatro()
+    b = e.pavimentos[0].blocos[0]
+    b.dados_tqs = {k: v for k, v in b.dados_tqs.items() if k not in ("numero", "rp")}
+    f = ida.pacote(e)["plantas"][0]["fundacoes"][0]
+    assert f["numero_tqs"] == 8020 and "ordem_rp" not in f
+    assert ida._ident_fundacao(SimpleNamespace(dados_tqs={"numero": 8116}), ["P905"]) == {"numero_tqs": 8116}
+    assert ida._ident_fundacao(SimpleNamespace(dados_tqs={}), ["P905"]) == {"numero_tqs": 8905}
+    assert ida._ident_fundacao(SimpleNamespace(dados_tqs={}), ["PA"]) == {}
+
+
+def test_montagem_grava_o_numero_da_fundacao_sem_renumerar():
+    """Rodada EST-PB8C2: «P8901 'SB1'» do original saía «P8027 'SB1'» (o TQS numera em sequência). A montagem grava o
+    número, o título e renumerable 0 no columnIdent da fundação criada, como nos pilares."""
+    from tests.test_tqs_montar import mt
+    from tests.test_tqs_pb8c_fundacoes_ldf import BLOCO, _fund, _ldf
+
+    def ns(**k):
+        return SimpleNamespace(**k)
+    geo = ns(sectionType=None, sectionAngle=None, xDimension=None, yDimension=None)
+    dc = ns(columnGeometry=geo, columnInsertion=ns(insertionType=None), columnStarts=None, columnExposure=0)
+    fd = ns()
+    g = ns(foundationColumnData=dc, foundationData=fd, foundationsTopFaceRecess=None, spreadFootingSideWalls=None)
+    ident = ns(objectTitle="", objectNumber=0, renumerable=1)
+    criada = ns(columnIdent=ident, foundationData=fd)
+    f = ns(create=ns(CreateFoundation=lambda x, y: criada))
+    M = ns(COLUMNSTART_NASCEDIRT=0, FOUNDATION_ITIPOFUNDAC_SAPATA=0, FOUNDATION_ITIPOFUNDAC_BLOCO=1, COLUMNTYPE_C=1,
+           COLUMNTYPE_R=0, COLUMNTYPE_P=2)
+    m = mt.Montador.__new__(mt.Montador)
+    m.M, m.log = M, lambda s: None
+    e = _ldf(BLOCO.format(ang="360.000", fict=0, fx="19.0", fy="30.0"))
+    m._fundacao(ns(current=ns(globalColumnData=g)), f, mt.fundacao("Fundação", _fund(e)))
+    assert (ident.objectNumber, ident.objectTitle, ident.renumerable) == (8002, "B2", 0)

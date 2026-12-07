@@ -842,6 +842,20 @@ def _dados_tqs(nums: list[float]) -> dict:
     return {"ficticio": [int(nums[_F_FICT]), nums[_F_FICT_X], nums[_F_FICT_Y]]}
 
 
+def _ident_tqs(p) -> dict:
+    """PB.8d (D-1255): o número do «pilar» da fundação no TQS (P8020, P8116 da OBRA-2: não segue 8000 + pilar) e a
+    ordem dos pilares que nascem nela na GEOMETRIA («FUNDACAO RP25 RP26 RP21 RP20»; o nó da fundação é o do 1º),
+    devolvidos na ida."""
+    saida = {}
+    m = re.fullmatch(r"P(\d+)", p.nome or "")
+    if m:
+        saida["numero"] = int(m.group(1))
+    rp = [f"P{x}" for x in re.findall(r"(?:^|\s)RP(\S+)", p.extras or "")]
+    if len(rp) > 1:
+        saida["rp"] = rp
+    return saida
+
+
 def _area_centroide(poli):
     return pg.centroide(poli) if abs(pg.area_assinada(poli)) > 1e-12 else _centro(poli)
 
@@ -926,7 +940,7 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome}: bloco {nome}: as estacas do arranjo não cabem no contorno do TQS; confira")
             pilares = [por_nome[q.nome].id for q in pt.planta.pilares
                        if q.apoio == p.nome and q.nome in por_nome]
-            dados_tqs = {**_dados_tqs(nums), "ang": float(angulo_tqs)}
+            dados_tqs = {**_dados_tqs(nums), "ang": float(angulo_tqs), **_ident_tqs(p)}
             if int(nums[_F_FORMA]) == 1 and len(nums) > _F_SY:
                 # PB.8c (OBRA-1 B11/B18: SX 100,17, SY 86,60): o SY do formato 1 volta ao TQS como estava, enquanto o
                 # espaçamento for o lido (`lado`, cm)
@@ -994,7 +1008,7 @@ def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 origem=(cx - (c * ex - s * ey), cy - (s * ex + c * ey)), angulo=a,
                 contorno=[(-B / 2, -L / 2), (B / 2, -L / 2), (B / 2, L / 2), (-B / 2, L / 2)],
                 altura=h, altura_borda=h0, desnivel_topo=p.dfs or 0.0, folga=round(folga, 4), pilares=pilares,
-                dados_tqs=_dados_tqs(nums)))
+                dados_tqs={**_dados_tqs(nums), **_ident_tqs(p)}))
 
 
 def _folga_do_colar(colar, pilares, angulo: float) -> tuple[float, bool] | None:

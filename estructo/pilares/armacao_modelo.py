@@ -96,9 +96,20 @@ def _ao_longo_do_eixo(edificio, pilar):
 
 def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
     """Nome da ocorrência de pavimento na cota do topo (`Edificio.instancias`: "nome k" no pavimento tipo); sem
-    ocorrência nessa cota, o id do lance."""
-    inst = next((i for i in edificio.instancias() if abs(i.cota - cota_topo) < TOL_COTA), None)
-    return inst.nome if inst is not None and inst.nome else lance_id
+    ocorrência nessa cota (o pilar que morre abaixo do nível da planta, como o P12 da OBRA-3 no ático), o nome da
+    ocorrência do lance (planta e repetição do `lance_id`). EO.2 (07/12/2026): antes saía o id interno (UUID) do
+    lance no nível do desenho do pilar."""
+    instancias = edificio.instancias()
+    inst = next((i for i in instancias if abs(i.cota - cota_topo) < TOL_COTA), None)
+    if inst is not None and inst.nome:
+        return inst.nome
+    planta, _, n = lance_id.partition("#")
+    k = int(n) if n.isdigit() else 1
+    inst = next((i for i in instancias if i.pavimento_id == planta and i.indice == k), None)
+    if inst is not None and inst.nome:
+        return inst.nome
+    pav = next((p for p in edificio.pavimentos if p.id == planta), None)
+    return pav.nome if pav is not None and pav.nome else lance_id
 
 
 def _chaves(pilar, resultados: dict, cotas: dict) -> list:

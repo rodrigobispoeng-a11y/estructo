@@ -498,11 +498,23 @@ def _pilares_no_local(edificio, ids, origem, angulo: float, avisos: list[str] | 
 
 def _angulo_simetrico(b):
     """PB.8b (D-1251): o bloco `b` descrito num ângulo múltiplo de 90° com a mesma geometria em planta, quando o arranjo
-    é simétrico: girar as estacas e o contorno locais de δ = θ − ângulo em torno do centro das estacas c devolve os
-    mesmos conjuntos. Com origem' = origem + R(ângulo)·c − R(θ)·c, cada ponto local l vai ao mesmo ponto da planta
-    (R(θ)·R(−δ) = R(ângulo)). Devolve a cópia (estacas e contorno locais inalterados) ou None."""
-    import dataclasses
+    é simétrico (`_no_angulo`). Devolve a cópia ou None."""
     if not b.estacas or abs(math.sin(2 * b.angulo)) < 1e-9:
+        return None
+    for k in range(4):
+        if (alt := _no_angulo(b, k * math.pi / 2)) is not None:
+            return alt
+    return None
+
+
+def _no_angulo(b, theta: float):
+    """O bloco `b` descrito no ângulo `theta` (rad) com a mesma geometria em planta, quando o arranjo é simétrico:
+    girar as estacas e o contorno locais de δ = ângulo − θ em torno do centro das estacas c devolve os mesmos
+    conjuntos. Com origem' = origem + R(ângulo)·c − R(θ)·c, cada ponto local l vai ao mesmo ponto da planta
+    (R(θ)·R(δ) = R(ângulo)). Devolve a cópia (estacas e contorno locais inalterados) ou None (PB.8b, D-1251; PB.8d,
+    ANG do TQS, D-1255)."""
+    import dataclasses
+    if not b.estacas:
         return None
     n = len(b.estacas)
     c = (sum(e.x for e in b.estacas) / n, sum(e.y for e in b.estacas) / n)
@@ -515,16 +527,13 @@ def _angulo_simetrico(b):
         return len(a) == len(g) and all(any(math.dist(p, q) <= tol for q in g) for p in a)
 
     pts = [(e.x, e.y) for e in b.estacas]
-    for k in range(4):
-        theta = k * math.pi / 2
-        d = b.angulo - theta                      # local' = R(−δ)·(l − c) + c, δ = θ − ângulo
-        if not (mesmo([girar(p, d) for p in pts], pts) and mesmo([girar(p, d) for p in b.contorno], b.contorno)):
-            continue
-        ca, sa, ct, st = math.cos(b.angulo), math.sin(b.angulo), math.cos(theta), math.sin(theta)
-        origem = (b.origem[0] + ca * c[0] - sa * c[1] - (ct * c[0] - st * c[1]),
-                  b.origem[1] + sa * c[0] + ca * c[1] - (st * c[0] + ct * c[1]))
-        return dataclasses.replace(b, angulo=theta, origem=origem)
-    return None
+    d = b.angulo - theta
+    if not (mesmo([girar(p, d) for p in pts], pts) and mesmo([girar(p, d) for p in b.contorno], b.contorno)):
+        return None
+    ca, sa, ct, st = math.cos(b.angulo), math.sin(b.angulo), math.cos(theta), math.sin(theta)
+    origem = (b.origem[0] + ca * c[0] - sa * c[1] - (ct * c[0] - st * c[1]),
+              b.origem[1] + sa * c[0] + ca * c[1] - (st * c[0] + ct * c[1]))
+    return dataclasses.replace(b, angulo=theta, origem=origem)
 
 
 def _pela_caixa(edificio, ids, angulo: float) -> bool:
@@ -648,6 +657,12 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         if not b.pilares or not b.estacas:
             avisos.append(f"{pav.nome}, bloco {b.nome}: sem pilar ou sem estacas; fica fora da ida")
             continue
+        ang_tqs = (getattr(b, "dados_tqs", None) or {}).get("ang")
+        if ang_tqs is not None and abs(math.degrees(b.angulo) - float(ang_tqs)) > 1e-6 and \
+                (alt := _no_angulo(b, math.radians(float(ang_tqs)))) is not None:
+            # PB.8d (D-1255): o bloco importado fica no Estructo no ângulo da busca do arranjo (o detalhe e a prancha
+            # não giram) e vai ao TQS no ANG do original, quando o arranjo é simétrico e a planta é a mesma
+            b = alt
         torto = _poligonal_girado(edificio, b.pilares, b.angulo)
         if torto and (alt := _angulo_simetrico(b)) is not None:
             # PB.8b (OBRA-1 B18, LDF do original: 3 estacas, bloco a 270°, pilar fictício 40 × 30): o mesmo bloco, de

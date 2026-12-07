@@ -892,11 +892,12 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             ox, oy = _area_centroide(cont)
             local = [(x - ox, y - oy) for x, y in cont]
 
-            # PB.8c: o ângulo do elemento no LDF («ANG» da seção do bloco) é o primeiro candidato; com folga igual
-            # (arranjo simétrico) ele fica, e a ida devolve ao TQS o mesmo ANG e a seção do pilar nos eixos do bloco
-            # (o bloco poligonal, G, não tem ANG: vale o ângulo do arranjo, 17º número, 270 no B18 da OBRA-1)
+            # PB.8c: o ângulo do elemento no LDF («ANG» da seção do bloco; o bloco poligonal, G, não tem ANG: vale o
+            # ângulo do arranjo, 17º número, 270 no B18 da OBRA-1). PB.8d (D-1255): ele fica em `dados_tqs` e a ida o
+            # devolve ao TQS quando o arranjo é simétrico; no Estructo o bloco fica no ângulo da busca (0° no
+            # simétrico), para a planta do detalhe não girar (o bloco de 1 estaca a 270° girava 90° na prancha)
             angulo_tqs = p.angulo if p.forma != "G" or len(nums) <= _F_ANG else nums[_F_ANG]
-            candidatos = [math.radians(angulo_tqs)] + [math.radians(15.0 * k) for k in range(24)]
+            candidatos = [math.radians(15.0 * k) for k in range(24)]
 
             def posicao(lado):
                 melhor = None
@@ -923,7 +924,7 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome}: bloco {nome}: as estacas do arranjo não cabem no contorno do TQS; confira")
             pilares = [por_nome[q.nome].id for q in pt.planta.pilares
                        if q.apoio == p.nome and q.nome in por_nome]
-            dados_tqs = _dados_tqs(nums)
+            dados_tqs = {**_dados_tqs(nums), "ang": float(angulo_tqs)}
             if int(nums[_F_FORMA]) == 1 and len(nums) > _F_SY:
                 # PB.8c (OBRA-1 B11/B18: SX 100,17, SY 86,60): o SY do formato 1 volta ao TQS como estava, enquanto o
                 # espaçamento for o lido (`lado`, cm)

@@ -2510,6 +2510,9 @@ implementado no Estructo.
 - [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
   capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
   IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
+- [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
+  pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
+  passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
@@ -2535,6 +2538,9 @@ implementado no Estructo.
 - [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
   capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
   IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
+- [x] LP.8b Colisão dos cabos com a passiva do pavimento (positivos, negativos, barras sobre o pilar, punção): choque
+  pela capa, correção proposta (abaixar, levantar, passar do outro lado, desviar em planta), Vista espacial com a
+  passiva e Central de avisos (`lajes/colisao_passiva.py`, D-1270) [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 

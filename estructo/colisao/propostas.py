@@ -296,6 +296,9 @@ class SessaoColisao:
     historico: list = field(default_factory=list)
     itens: list = field(default_factory=list)
     contatos_aceitos: list = field(default_factory=list)   # por aceite do histórico, os contatos que ele declarou
+    # LP.8b: com `foco` (ids de barras), só os itens que tocam uma delas (a vista espacial dos cabos mostra a passiva
+    # da laje, verificada no detalhe dela: entram os choques cabo × passiva, não os da passiva entre si)
+    foco: frozenset = frozenset()
 
     def __post_init__(self):
         self.verificar()
@@ -315,6 +318,9 @@ class SessaoColisao:
                 if o.classe == "C1" and tuple(o.ids) in pares and hosp[n.pilar].contem(o.ponto, folga=1e-6):
                     escondidos.add(id(o))
         lista = [o for o in lista if id(o) not in escondidos]
+        if self.foco:
+            lista = [o for o in lista if self.foco & set(o.ids)]
+            nos = [n for n in nos if any(self.foco & set(p) for p in n.cruzamentos)]
         self.itens = [(n, propor(n, self.barras, self.hospedeiros)) for n in nos] + \
                      [(o, propor(o, self.barras, self.hospedeiros)) for o in lista]
         return self.itens

@@ -2486,7 +2486,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         qualquer lado e a geometria é sempre a real), os cabos das duas direções do pavimento na janela 3D única
         (estilo Trimble, contexto «armaduras»): cordoalhas com a capa, ancoragens ativa e passiva do VigaCalc, a ponta
         de 90 cm para o macaco e o concreto da 1ª ocorrência do pavimento, com a verificação de colisões (cruzamentos
-        dos cabos das duas direções, cobrimento e fora do concreto)."""
+        dos cabos das duas direções, cobrimento e fora do concreto). LP.8b: com a passiva gravada do pavimento
+        (positivos, negativos, barras sobre o pilar e punção) e o choque de cada cabo com ela (`lajes.colisao_passiva`),
+        no rodapé o pior com a correção proposta."""
         from estructo import criterios as cr
         from estructo.bim.dxf_3d import nomes_dos_elementos
         from estructo.colisao import cena as cn
@@ -2505,16 +2507,24 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             ponta = c3.PONTA_ATIVA
         ed, pav = self.edificio, self.pavimento
 
+        from estructo.lajes import colisao_passiva as cpa
+
         def montar():
             res = c3.cabos_3d(ed, pav, ocorrencia=c3.PRIMEIRA, ponta=ponta)
-            barras, hosp, contatos, pecas = co.barras_cabos_laje(res, nomes_dos_elementos(ed),
-                                                                 c3.cobrimento_dos_cabos(ed))
-            sessao = pr.SessaoColisao(barras, hosp, tuple(contatos))
+            cob = c3.cobrimento_dos_cabos(ed)
+            barras, hosp, contatos, pecas = co.barras_cabos_laje(res, nomes_dos_elementos(ed), cob)
+            # LP.8b: a passiva gravada do pavimento (positivos, negativos, barras sobre o pilar, punção), só no choque
+            # com os cabos (o foco da sessão): a dela entre si é verificada no detalhe da laje
+            pas = cpa.passiva_do_pavimento(ed, pav, res.concreto)
+            choques = cpa.colisoes(barras, pas.barras, res.concreto, cob, {c.id: c for c in res.cordoalhas})
+            todas = barras + pas.barras
+            sessao = pr.SessaoColisao(todas, hosp, tuple(contatos | pas.contatos),
+                                      foco=frozenset(b.id for b in barras))
             cn.solidos(sessao.barras, sessao.hospedeiros)
-            return res, barras, hosp, contatos, pecas, sessao
-        res, barras, hosp, contatos, pecas, sessao = em_segundo_plano.executar(
-            montar, "Montando os cabos em 3D e verificando colisões…", self, titulo="Vista espacial")
-        if not barras:
+            return res, barras, todas, hosp, contatos | pas.contatos, pecas, sessao, pas, choques
+        res, cabos, barras, hosp, contatos, pecas, sessao, pas, choques = em_segundo_plano.executar(
+            montar, "Montando os cabos e a passiva em 3D e verificando colisões…", self, titulo="Vista espacial")
+        if not cabos:
             self.rodape.setText("Vista espacial: nenhum cabo com perfil. "
                                 + " ".join(res.avisos[:3]))
             return None
@@ -2525,9 +2535,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         j.vista.orientar(VISTA_ESPACIAL)
         self.janela_vista_espacial = j
         self.ponta_vista_espacial = ponta
-        avisos = f" Avisos: {' '.join(res.avisos[:3])}" if res.avisos else ""
-        self.rodape.setText(f"Vista espacial: {len(barras)} cordoalhas de {len({c.cabo_id for c in res.cordoalhas})} "
-                            f"cabos, {len(res.ancoragens)} ancoragens.{avisos}")
+        self.colisoes_passiva = choques
+        todos_avisos = res.avisos + pas.avisos
+        avisos = f" Avisos: {' '.join(todos_avisos[:3])}" if todos_avisos else ""
+        if not pas.documentos:
+            passiva = " Sem a passiva detalhada das lajes (Detalhamento): colisão com ela não verificada."
+        else:
+            grupos = cpa.agrupar(choques)
+            passiva = (f" Passiva: {len(pas.barras)} barras; {len(choques)} choques cabo × passiva em {len(grupos)} "
+                       f"pares cabo × posição (pior: {cpa.resumo(grupos[0][2])})" if grupos else
+                       f" Passiva: {len(pas.barras)} barras, sem choque com os cabos.")
+        self.rodape.setText(f"Vista espacial: {len(cabos)} cordoalhas de {len({c.cabo_id for c in res.cordoalhas})} "
+                            f"cabos, {len(res.ancoragens)} ancoragens.{passiva}{avisos}")
         return j
 
     def inserir_linha_cotagem(self) -> None:

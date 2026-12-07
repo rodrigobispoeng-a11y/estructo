@@ -214,7 +214,7 @@ def _distancia_segmentos(a, b) -> float:
 
 
 # textos que ficam centrados quando a altura muda (os números das cotas); os outros crescem a partir da esquerda
-def _padronizar(brutos: _Brutos, mm_papel: float) -> None:
+def _padronizar(brutos: _Brutos, mm_papel: float, chamadas: bool = True) -> None:
     """DT.1: o nível de fôrmas de cada objeto (no fim da origem) e a altura padrão dos textos (`padrao_tipicos`). O
     texto que muda de altura mantém a esquerda da linha de base; o das cotas (camadas de cota), o centro."""
     from estructo.desenho import padrao_tipicos as pt
@@ -222,7 +222,8 @@ def _padronizar(brutos: _Brutos, mm_papel: float) -> None:
     centrados = {pt.CAMADAS_FORMA[c] for c in ("COTAS", "DIMVIGA", "DIMPIL", "DIMLAJE", "COTEXTOS")}
     _juntar_palavras(brutos, mm_papel)
     from estructo.desenho.chamadas_tipicos import converter
-    converter(brutos, mm_papel)                          # DT.2b: linhas de chamada do DXF → chamadas nativas
+    if chamadas:
+        converter(brutos, mm_papel)                      # DT.2b: linhas de chamada do DXF → chamadas nativas
     _poches(brutos, mm_papel)                            # DT.2c: preenchimento em linhas juntas → sólido preto
     tipos_da_camada: dict[str, Counter] = {}
     for _t, _obj, origem in brutos:
@@ -349,13 +350,15 @@ def _linhas_do_mtext(e) -> list[tuple[str, tuple[float, float], float, float]]:
 
 def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
              unidade: str | None = None, entidades=None,
-             no_canto: bool = True, padrao_forma: bool = False) -> tuple[dt.DetalheTipico, Relatorio]:
+             no_canto: bool = True, padrao_forma: bool = False,
+             chamadas: bool = True) -> tuple[dt.DetalheTipico, Relatorio]:
     """`origem`: caminho do DXF ou documento do ezdxf. `unidade` manda sobre a do arquivo; sem nenhuma das duas, cm.
     P.5b (reabrir o DXF do editor): `entidades` troca o espaço do modelo por essas (uma camada, por exemplo) e
     `no_canto=False` mantém as coordenadas do arquivo (só convertidas para m), sem levar o canto para a origem; sem
     nada para importar, devolve o detalhe vazio em vez de recusar.
     DT.1 (07/12/2026): `padrao_forma` põe cada objeto no nível de fôrmas da camada de onde veio e os textos nas alturas da
-    planta de fôrmas (`padrao_tipicos`); sem ele, tudo no nível 1 «Geral», como antes."""
+    planta de fôrmas (`padrao_tipicos`); sem ele, tudo no nível 1 «Geral», como antes. `chamadas=False` (DT.5): o
+    desenho já traz as chamadas nativas e as linhas do DXF não viram chamada (a cota perto do símbolo do corte virava)."""
     import ezdxf
     from estructo.modelo.elementos import DesenhoPlanta
     doc = origem if hasattr(origem, "modelspace") else ezdxf.readfile(str(Path(origem)))
@@ -570,7 +573,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
     def m(p):
         return ((p[0] - x0) * u, (p[1] - y0) * u)
     if padrao_forma:
-        _padronizar(brutos, mm_papel)
+        _padronizar(brutos, mm_papel, chamadas)
     prims, anots, niveis_p, niveis_a = [], [], [], []
     for tipo, obj, origem in brutos:
         obj.pontos = [m(p) for p in obj.pontos]

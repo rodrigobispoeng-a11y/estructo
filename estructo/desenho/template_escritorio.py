@@ -125,6 +125,19 @@ def recorte(y0: float, y1: float, base: float | None = None, escala: float = 1.0
     for e in novo.modelspace():
         e.transform(m)
     _camadas_com_prefixo(novo)
+    msp = novo.modelspace()
+    from ezdxf.enums import TextEntityAlignment
+    for e in list(msp.query("MTEXT")):
+        if "\\P" not in e.text and "\n" not in e.text and e.dxf.get("attachment_point", 1) == 1:
+            # 07/12/2026 14h36 («verifique sobreposições de texto»): MTEXT de uma linha (nomes dos pavimentos do
+            # escoramento) vira TEXT no mesmo lugar, sem quebra («SEGUNDO PAV.» quebrava sobre o desenho), para
+            # `caber_nas_linhas` pôr um fundo branco sob ele (as escoras passam por trás, como no papel)
+            t = msp.add_text(e.plain_text(), height=e.dxf.char_height,
+                             dxfattribs={"layer": e.dxf.layer, "style": e.dxf.get("style", "Standard"),
+                                         "color": e.dxf.get("color", 256)})
+            t.set_placement(e.dxf.insert, align=TextEntityAlignment.TOP_LEFT)
+            msp.delete_entity(e)
+            novo.header.custom_vars.append(COM_FUNDO, t.dxf.handle)
     for e in novo.modelspace().query("TEXT"):
         for de, para in _ESPECIAIS:
             e.dxf.text = e.dxf.text.replace(de, para)
@@ -152,7 +165,20 @@ def _camadas_com_prefixo(dxf) -> None:
 def carimbo(escala: float = 1.0):
     """O carimbo do template (quadros, logotipo, dados do escritório, rótulos e tabela de revisões), sem o nome do
     arquivo do template que fica embaixo dele. None sem o template."""
-    return recorte(0.0, TOPO_CARIMBO + 1.0, base=0.0, escala=escala)
+    dxf = recorte(0.0, TOPO_CARIMBO + 1.0, base=0.0)
+    return _ajustado(dxf, escala)
+
+
+def _ajustado(dxf, escala: float):
+    if dxf is None:
+        return None
+    caber_nas_linhas(dxf, LARGURA)
+    if escala != 1.0:
+        from ezdxf.math import Matrix44
+        m = Matrix44.scale(escala, escala, 1.0)
+        for e in dxf.modelspace():
+            e.transform(m)
+    return dxf
 
 
 # --- notas e simbologia (folhas de fôrmas) ----------------------------------------------------------------------------
@@ -168,7 +194,7 @@ def _caixa_fixa(dxf, altura: float, escala: float) -> None:
 
 def simbologia(escala: float = 1.0):
     """A simbologia do template com a faixa escura de cima, com a base em zero."""
-    dxf = recorte(FAIXA_SIMBOLOGIA[0], FAIXA_SIMBOLOGIA[1] + 0.5, base=FAIXA_SIMBOLOGIA[0], escala=escala)
+    dxf = _ajustado(recorte(FAIXA_SIMBOLOGIA[0], FAIXA_SIMBOLOGIA[1] + 0.5, base=FAIXA_SIMBOLOGIA[0]), escala)
     if dxf is not None:
         _caixa_fixa(dxf, FAIXA_SIMBOLOGIA[1] - FAIXA_SIMBOLOGIA[0], escala)
     return dxf
@@ -258,6 +284,7 @@ def notas(edificio, escala: float = 1.0):
     for t in textos:
         t.dxf.text = re.sub(r"NBR 6118\.(19|20)\d\d", f"NBR 6118.{ano}", t.dxf.text)
     from ezdxf import bbox
+    caber_nas_linhas(dxf, LARGURA)
     topo = bbox.extents(dxf.modelspace()).extmax.y
     if escala != 1.0:
         from ezdxf.math import Matrix44
@@ -316,3 +343,116 @@ def inserir_carimbo_no_dxf(dxf, papel) -> None:
     k = (x1 - x0) / cb.LARGURA_ESCRITORIO
     dxf.modelspace().add_blockref(bloco_no_dxf(dxf, origem, NOME_BLOCO_CARIMBO), (x0, y0),
                                   dxfattribs={"xscale": k, "yscale": k})
+
+
+# --- fontes na tela e no PDF -------------------------------------------------------------------------------------------
+# O template usa a Swiss 721 condensada (swissc/swissck) e a Calibri; onde o Estructo desenha (tela, PDF) e elas não
+# existem, a fonte genérica, mais larga, fazia os textos passarem uns sobre os outros e sobre as linhas (Eng. Rodrigo,
+# 07/12/2026 14h36: «verifique sobreposições de texto nas notas e carimbo»). No lugar delas, a Arial (ou a Liberation
+# Sans, de mesma largura) comprimida até a largura da original. O DXF emitido continua com as fontes do template.
+FONTES_SUBSTITUTAS = {"swissc.ttf": ("arial.ttf", 0.80), "swissck.ttf": ("arialbd.ttf", 0.80),
+                      "calibri.ttf": ("arial.ttf", 0.88)}
+
+
+def fontes_substitutas(dxf) -> None:
+    """Troca, no `dxf` que vai ser desenhado, as fontes do template que esta máquina não tem (`FONTES_SUBSTITUTAS`)."""
+    from ezdxf.fonts import fonts
+
+    from estructo.desenho.fonte_romans import registrar_no_ezdxf
+    registrar_no_ezdxf()
+    for estilo in dxf.styles:
+        fonte = (estilo.dxf.get("font", "") or "").lower()
+        if fonte in FONTES_SUBSTITUTAS and not fonts.font_manager.has_font(fonte):
+            nova, largura = FONTES_SUBSTITUTAS[fonte]
+            estilo.dxf.font = nova
+            estilo.dxf.width = largura
+
+
+FOLGA_TEXTO = 0.6            # mm de papel entre o fim do texto e a linha, o texto seguinte ou a borda da coluna
+
+
+COM_FUNDO = "ESTRUCTO_TEXTO_COM_FUNDO"
+
+
+def _fundos_brancos(dxf) -> None:
+    """Os textos marcados em `recorte` (nomes dos pavimentos do escoramento, que o template põe sobre as escoras)
+    ganham um SOLID branco logo atrás: o desenho segue a ordem das alças, então o fundo é criado e o texto é copiado
+    depois dele. Medido com as fontes da emissão (chamado de `caber_nas_linhas`)."""
+    from ezdxf import bbox
+    msp = dxf.modelspace()
+    marcados = [v for k, v in dxf.header.custom_vars if k == COM_FUNDO]
+    while dxf.header.custom_vars.has_tag(COM_FUNDO):
+        dxf.header.custom_vars.remove(COM_FUNDO)
+    for h in marcados:
+        t = dxf.entitydb.get(h)
+        if t is None or not t.is_alive:
+            continue
+        c = bbox.extents([t], fast=False)
+        if not c.has_data:
+            continue
+        m = 0.15 * t.dxf.height              # só a faixa das letras: a linha da laje logo abaixo continua visível
+        x0, y0, x1, y1 = c.extmin.x - m, c.extmax.y - t.dxf.height - 0.05, c.extmax.x + m, c.extmax.y + 0.1
+        msp.add_solid([(x0, y0), (x1, y0), (x0, y1), (x1, y1)],
+                      dxfattribs={"layer": t.dxf.layer, "true_color": 0xFFFFFF})
+        msp.add_entity(t.copy())
+        msp.delete_entity(t)
+
+
+def caber_nas_linhas(dxf, largura: float) -> int:
+    """Pedido do Eng. Rodrigo (07/12/2026 14h36): «verifique sobreposições de texto nas notas e carimbo», «há texto
+    ultrapassando o limite da margem da folha». Cada texto alinhado à esquerda (mm de papel) que, medido com as fontes
+    com que o Estructo desenha (`fontes_substitutas`), passaria da coluna (`largura`), de uma linha vertical à direita
+    dele ou do texto seguinte na mesma linha é comprimido (fator de largura) até caber com `FOLGA_TEXTO`. As fontes do
+    DXF não mudam. Devolve quantos textos foram comprimidos."""
+    from ezdxf import bbox
+    fontes = {e.dxf.name: (e.dxf.get("font", ""), e.dxf.get("width", 1.0)) for e in dxf.styles}
+    fontes_substitutas(dxf)
+    try:
+        verticais = []
+        for e in dxf.modelspace():
+            if e.dxftype() == "LINE":
+                pts = [(e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)]
+                segs = [pts]
+            elif e.dxftype() == "LWPOLYLINE":
+                pts = [tuple(p[:2]) for p in e.get_points("xy")]
+                segs = list(zip(pts, pts[1:] + (pts[:1] if e.closed else [])))
+            else:
+                continue
+            for a, b in segs:
+                if abs(a[0] - b[0]) < 1e-6 and abs(a[1] - b[1]) > 1e-6:
+                    verticais.append((a[0], min(a[1], b[1]), max(a[1], b[1])))
+        com_fundo = {v for k, v in dxf.header.custom_vars if k == COM_FUNDO}     # esses ganham fundo, não aperto
+        textos = [t for t in dxf.modelspace().query("TEXT") if t.dxf.get("halign", 0) == 0 and t.dxf.text.strip()
+                  and t.dxf.handle not in com_fundo]
+        caixas = {}
+        for t in textos:
+            c = bbox.extents([t], fast=False)
+            if c.has_data:
+                caixas[id(t)] = c
+        n = 0
+        for t in textos:
+            c = caixas.get(id(t))
+            if c is None:
+                continue
+            x0, y0, y1 = t.dxf.insert.x, c.extmin.y, c.extmax.y
+            limite = largura
+            for x, ya, yb in verticais:
+                if x > x0 + 1.0 and ya < y1 - 0.2 and yb > y0 + 0.2:
+                    limite = min(limite, x)
+            for o in textos:
+                co = caixas.get(id(o))
+                if o is t or co is None:
+                    continue
+                if o.dxf.insert.x > x0 + 1.0 and co.extmin.y < y1 - 0.3 and co.extmax.y > y0 + 0.3:
+                    limite = min(limite, o.dxf.insert.x)
+            limite -= FOLGA_TEXTO
+            if c.extmax.x > limite and limite > x0 + 1.0:
+                t.dxf.width = float(t.dxf.get("width", 1.0)) * (limite - x0) / (c.extmax.x - x0)
+                n += 1
+        _fundos_brancos(dxf)
+        return n
+    finally:
+        for nome, (fonte, larg) in fontes.items():
+            if nome in dxf.styles:
+                dxf.styles.get(nome).dxf.font = fonte
+                dxf.styles.get(nome).dxf.width = larg

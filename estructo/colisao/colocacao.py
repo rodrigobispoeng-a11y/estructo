@@ -1432,6 +1432,7 @@ def _pilar_lance(doc) -> Colocacao:
 
 
 # --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------
+COR_ACO_NU = (0.55, 0.57, 0.60)   # LP.8: a cordoalha sem a capa, fora da placa (aço nu, mais escuro que o concreto claro)
 D_CAPA_MM = 15.0               # envolvente da monocordoalha engraxada (capa de PEAD, `protensao_3d.D_CAPA`)
 
 
@@ -1477,6 +1478,53 @@ def barras_protensao(m: dict) -> tuple[list, list, set, list]:
             malha = Malha(v, t, np.zeros((0, 2), dtype=np.int64))
             pecas.append(_solido(f"{nome}:{mat}:{len(pecas)}", nome, "ancoragem", malha, a3.CORES[mat],
                                  a3.OPACIDADE.get(mat, 1.0)))
+    return barras, hosp, contatos, pecas
+
+
+def barras_cabos_laje(res, nomes: dict | None = None, cobrimento: float = 0.030) -> tuple[list, list, set, list]:
+    """LP.8: barras 3D, hospedeiros, contatos e peças só de vista dos cabos das lajes protendidas
+    (`lajes.cabos_3d.cabos_3d`, m no mundo). Cada cordoalha é uma `Barra3D` de papel «cordoalha» (fora das regras de
+    espaçamento e de concretagem, C2 e C4) com a capa de PEAD como envolvente; as cordoalhas do mesmo cabo vão
+    encostadas no feixe (contato esperado). Os cabos de outro feixe e da outra direção NÃO são contato: o cruzamento
+    com folga menor que as capas é a interferência da LP.5b, agora vista no espaço. O concreto são os prismas da
+    ocorrência do pavimento (lajes, vigas e os lances dos pilares na altura da laje), sem os furos (o hospedeiro é um
+    prisma cheio: o cabo que passa num furo aparece no C5), com o `cobrimento` (m) da laje protendida
+    (`cabos_3d.cobrimento_dos_cabos`). Peças só de vista: as ancoragens (o bloco do VigaCalc,
+    uma malha por material) e a ponta de cada cordoalha ativa para o macaco, aço nu fora do concreto."""
+    from estructo.colisao.cena import Malha, _solido
+    from estructo.lajes import cabos_3d as c3
+    from estructo.protensao import ancoragem_3d as a3
+    import numpy as np
+    nomes = nomes or {}
+    barras = [b3.Barra3D(c.id, c.pontos, bitola=c.bitola, aco="CP190 RB", uso="cordoalha", pino=1.0,
+                         papel="cordoalha", envolvente=D_CAPA_MM, marca=None, elemento=c.feixe)
+              for c in res.cordoalhas if len(c.pontos) >= 2]
+    por_cabo: dict[tuple, list] = {}
+    for c, b in zip((c for c in res.cordoalhas if len(c.pontos) >= 2), barras):
+        por_cabo.setdefault((c.cabo_id, c.ocorrencia), []).append(b.id)
+    contatos = {frozenset((a, b)) for ids in por_cabo.values() for i, a in enumerate(ids) for b in ids[i + 1:]}
+    hosp, usados = [], set()
+    for p in res.concreto:
+        nome = nomes.get(p.elemento_id) or p.tipo
+        hid = f"{nome} ({p.tipo.lower()})" if p.tipo != "Laje" else nome
+        k = 2
+        base = hid
+        while hid in usados:                     # nomes repetidos (laje em 2 contornos, lances): numerar
+            hid, k = f"{base} #{k}", k + 1
+        usados.add(hid)
+        try:
+            hosp.append(hp.Prisma(hid, tuple(p.contorno), p.z1 - p.z0, origem=(0.0, 0.0, p.z0),
+                                  cobrimento=cobrimento, papel={"Pilar": "pilar", "Viga": "viga"}.get(p.tipo, "")))
+        except ValueError:                       # contorno degenerado: fica fora do 3D
+            continue
+    pecas = []
+    for mat, (v, t) in c3.malhas_juntas(res.ancoragens).items():
+        pecas.append(_solido(f"ancoragens:{mat}", "ancoragens", "ancoragem", Malha(v, t, np.zeros((0, 2), dtype=np.int64)),
+                             a3.CORES[mat], a3.OPACIDADE.get(mat, 1.0)))
+    pontas = [b3.Barra3D(i, pts, bitola=12.7, aco="CP190 RB", uso="cordoalha", pino=1.0, papel="cordoalha",
+                         marca=None) for i, pts in res.pontas]
+    for x in cn.solidos(pontas):
+        pecas.append(replace(x, tipo="ancoragem", elemento_id="pontas", cor=COR_ACO_NU))
     return barras, hosp, contatos, pecas
 
 

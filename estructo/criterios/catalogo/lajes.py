@@ -610,6 +610,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "regra do escritório (06/12/2026): elevação a cada 100 cm ao longo do cabo"),
           ("ponta_cotas_cabo", "planta de cabos: distância da 1ª e da última cota às pontas do cabo (cm)", 50.0, 0.0,
            200.0, "regra do escritório (06/12/2026): a 50 cm das pontas, a elevação do trecho reto"),
+          # LP.8: «Vista espacial» dos cabos (o «Multiplicador de excentricidade» do TQS, padrão 10 no desenho 2D em
+          # perspectiva); no 3D navegável do Estructo o padrão é a escala real, e a verificação de colisões só vale nela
+          ("multiplicador_vista_espacial", "vista espacial dos cabos: multiplicador das alturas (n)", 1.0, 1.0, 50.0,
+           "Vista espacial do TQS (multiplicador de excentricidade, padrão 10 no desenho 2D); HIPÓTESE D-1238: 1 = "
+           "escala real no 3D"),
       )),
     DefinicaoCriterio("lajes_prot_desviar_ao_gerar",
                       "Lajes protendidas: desviar os cabos em furos e pilares no «Gerar todos»", "Lajes: protensão",
@@ -676,7 +681,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
         "desviar_ao_gerar", "cotas_cruzamentos", "passo_cotas_cabo", "ponta_cotas_cabo", "inclinacao_grip",
-        "escala_v_elevacao")},
+        "escala_v_elevacao", "multiplicador_vista_espacial")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

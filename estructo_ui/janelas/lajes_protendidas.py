@@ -995,7 +995,7 @@ ABAS = (
                                ("camadas_cabos", "Camadas", ""))),
                ("Outros", (("elevacao_cotas", "Adicionar elevação e cotas", ""),
                            ("linhas_adicionais", "Linhas adicionais", ""),
-                           ("vista_espacial", "Vista espacial", "LP.8"),
+                           ("vista_espacial", "Vista espacial", ""),
                            ("parametros_cabos", "Parâmetros de cabos", ""))))),
 )
 
@@ -1200,6 +1200,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                  "desviar_cabos": self.desviar_cabos,
                  "parametros_cabos": self.parametros_de_cabos,
                  "linhas_adicionais": self.inserir_linha_cotagem,
+                 "vista_espacial": self.vista_espacial,
                  "elevacao_cotas": self.adicionar_elevacao_e_cotas,
                  "ver_cabos_principal": lambda: self.ver_cabos(pl.DIRECOES[0]),
                  "ver_cabos_secundaria": lambda: self.ver_cabos(pl.DIRECOES[1]),
@@ -1567,7 +1568,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   # LP.5b: desvio em furos e pilares
                   "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar",
                   # LP.6: limite do grip, cotas da elevação
-                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo")
+                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo",
+                  # LP.8: vista espacial
+                  "multiplicador_vista_espacial")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -2477,6 +2480,77 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             msg += f" Sem perfil (avulso ou sem «Gerar todos»): {', '.join(sem[:4])}."
         self.rodape.setText(msg)
         return ok
+
+    # --- LP.8: «Vista espacial» (os cabos na janela 3D única) --------------------------------------------------------
+    def pedir_vista_espacial(self, multiplicador: float) -> dict | None:
+        """A janela «Vista Espacial» do EAGLPRO (os testes trocam por uma função); None = cancelou."""
+        from estructo_ui.janelas.lajes_protendidas_dialogos import DialogoVistaEspacial
+        d = DialogoVistaEspacial(multiplicador, "ambas" if self.area.parametros_cabos.get("duas_direcoes") else "ativa",
+                                 self)
+        return d.valores() if d.exec() == QDialog.DialogCode.Accepted else None
+
+    def vista_espacial(self):
+        """Cabos › Vista espacial (LP.8): escolhe a vista A–D e o multiplicador, como o TQS, e abre os cabos do
+        pavimento na janela 3D única (estilo Trimble, contexto «armaduras»): cordoalhas com a capa, ancoragens ativa e
+        passiva do VigaCalc, a ponta de 90 cm para o macaco e o concreto da 1ª ocorrência do pavimento, com a
+        verificação de colisões (cruzamentos dos cabos das duas direções, cobrimento e fora do concreto)."""
+        if not [c for c in self.pavimento.cabos_laje if c.alturas]:
+            self.rodape.setText("Vista espacial: gere os cabos primeiro (Cabos › Gerar todos).")
+            return None
+        try:
+            mult = float(self.criterios_protensao()["multiplicador_vista_espacial"])
+        except Exception:                             # noqa: BLE001 — sem critério: escala real
+            mult = 1.0
+        escolha = self.pedir_vista_espacial(mult)
+        if escolha is None:
+            return None
+        return self.abrir_vista_espacial(escolha)
+
+    def abrir_vista_espacial(self, escolha: dict):
+        from estructo import criterios as cr
+        from estructo.bim.dxf_3d import nomes_dos_elementos
+        from estructo.colisao import cena as cn
+        from estructo.colisao import colocacao as co
+        from estructo.colisao import propostas as pr
+        from estructo.lajes import cabos_3d as c3
+        from estructo_ui.janelas import em_segundo_plano
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        try:
+            ponta = float(cr.valor_efetivo("protensao_ponta_protensao", getattr(self.projeto, "criterios", ()) or (),
+                                           getattr(self.edificio, "norma", "")).valor)        # m (0,90)
+        except Exception:                             # noqa: BLE001 — sem critério: os 90 cm do escritório
+            ponta = c3.PONTA_ATIVA
+        mult = float(escolha.get("multiplicador", 1.0))
+        direcao = None if escolha.get("cabos") == "ambas" else self.area.direcao
+        ed, pav = self.edificio, self.pavimento
+
+        def montar():
+            res = c3.cabos_3d(ed, pav, ocorrencia=c3.PRIMEIRA, ponta=ponta, multiplicador=mult, direcao=direcao)
+            barras, hosp, contatos, pecas = co.barras_cabos_laje(res, nomes_dos_elementos(ed),
+                                                                 c3.cobrimento_dos_cabos(ed))
+            sessao = pr.SessaoColisao(barras, hosp, tuple(contatos))
+            cn.solidos(sessao.barras, sessao.hospedeiros)
+            return res, barras, hosp, contatos, pecas, sessao
+        res, barras, hosp, contatos, pecas, sessao = em_segundo_plano.executar(
+            montar, "Montando os cabos em 3D e verificando colisões…", self, titulo="Vista espacial")
+        if not barras:
+            self.rodape.setText("Vista espacial: nenhum cabo com perfil na direção escolhida. "
+                                + " ".join(res.avisos[:3]))
+            return None
+        titulo = f"Cabos de {pav.nome}" + (f" (alturas × {mult:g})".replace(".", ",") if abs(mult - 1) > 1e-9 else "")
+        j = JanelaArmaduras3D(barras, hosp, titulo=titulo, parent=self, contatos=contatos, pecas=pecas,
+                              sessao=sessao)
+        j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        if abs(mult - 1) > 1e-9:
+            j.motivo_sem_aceitar = ("Alturas esticadas na vista: os avisos de colisão só valem com o multiplicador 1")
+        j.show()
+        j.vista.orientar(tuple(escolha.get("direcao", (-1.0, -1.0, 1.0))))
+        self.janela_vista_espacial = j
+        self.ponta_vista_espacial = ponta
+        avisos = f" Avisos: {' '.join(res.avisos[:3])}" if res.avisos else ""
+        self.rodape.setText(f"Vista espacial: {len(barras)} cordoalhas de {len({c.cabo_id for c in res.cordoalhas})} "
+                            f"cabos, {len(res.ancoragens)} ancoragens.{avisos}")
+        return j
 
     def inserir_linha_cotagem(self) -> None:
         """«Linhas adicionais» do EAGLPRO (LP.6): «Linha de cotagem, ponto 1», ponto 2; conclui sozinha no 2º ponto."""

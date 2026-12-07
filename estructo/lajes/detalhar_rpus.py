@@ -230,6 +230,7 @@ class RpuDetalhada:
     bitola: float = 0.0
     excessos: list[Excesso] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    cortante: object | None = None            # LP.7b: lajes.cortante_rpu.CortanteRpu (19.4.1, D-1237)
 
 
 @dataclass
@@ -282,6 +283,7 @@ def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data:
         r.comprimento, r.n_cabos = ev.comprimento, ev.n_adotado
         r.cordoalhas, r.bitola = int(rpu.cordoalhas_por_cabo), float(rpu.bitola)
         r.excessos = tensoes_excedidas(ev, env, finalidades_da_elevacao(grelha, env, c), fck, c, trabalho)
+        r.cortante = cortante_da_rpu(grelha, ev, env, fck, c)
         if situacao != "sem alteração":
             trabalho.detalhe = {}
             for nome, valor in campos.items():
@@ -298,6 +300,13 @@ def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data:
     return res
 
 
+def cortante_da_rpu(grelha, ev, env, fck: float, c: dict):
+    """LP.7b: a cortante da RPU nas combinações de ELU da grelha (`lajes.cortante_rpu`, D-1237)."""
+    from estructo.lajes import cortante_rpu as cr
+    elu = [k.nome for k in grelha.combinacoes if k.finalidade == "ELU"]
+    return cr.verificar(ev, env, elu, fck, float(c.get("c_passiva_sup", 3.5)), float(c.get("c_passiva_inf", 3.5)))
+
+
 def _fmt(v: float, casas: int = 2) -> str:
     return f"{v:.{casas}f}".replace(".", ",")
 
@@ -312,7 +321,7 @@ def relatorio(res: ResultadoDetalhar, edificio_nome: str, pavimento_nome: str, d
         linhas.append(f"Data: {data}")
     linhas.append("Tensões em MPa (tração +, compressão −); x em m a partir do início da RPU.")
     linhas.append("")
-    com_excesso = 0
+    com_excesso = com_cortante = 0
     for r in res.rpus:
         linhas.append(f"{r.nome} ({r.direcao})  L = {_fmt(r.comprimento)} m  cabos = {r.n_cabos} × "
                       f"{r.cordoalhas} Ø{_fmt(r.bitola, 1)}  [{r.situacao}]")
@@ -326,9 +335,22 @@ def relatorio(res: ResultadoDetalhar, edificio_nome: str, pavimento_nome: str, d
                               f"fibra {e.fibra:<8}  σ = {e.tensao:+.2f}  limite {e.limite:+.2f}".replace(".", ","))
         elif not r.avisos:
             linhas.append("  Nenhum limite de tensão excedido.")
+        ct = r.cortante
+        if ct is not None:
+            g = ct.governante()
+            if g is not None:
+                if not ct.ok:
+                    com_cortante += 1
+                linhas.append(f"  Cortante (19.4.1, por metro): VSd = {_fmt(g.vsd)} kN/m "
+                              f"{'≤' if g.ok else '>'} VRd1 = {_fmt(g.vrd1)} kN/m em x = {_fmt(g.s)} ({g.combinacao}; "
+                              f"σcp = {_fmt(g.sigma_cp)} MPa, Vp = {_fmt(g.vp)} kN/m)"
+                              + ("" if ct.ok else "  NÃO ATENDE: armadura transversal ou mais altura"))
+            for a in ct.avisos if ct.ok else []:
+                linhas.append(f"  *** {a}")
         linhas.append("")
     for a in res.avisos:
         linhas.append(f"*** {a}")
     linhas.append(f"Resumo: {len(res.rpus)} RPU(s); {com_excesso} com limite de tensão excedido; "
+                  f"{com_cortante} sem atender à cortante (19.4.1); "
                   f"{sum(1 for r in res.rpus if r.situacao != 'sem alteração')} detalhada(s) nesta execução.")
     return "\n".join(linhas) + "\n"

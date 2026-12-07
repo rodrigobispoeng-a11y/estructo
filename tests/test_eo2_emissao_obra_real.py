@@ -202,3 +202,46 @@ def test_gerar_cortes_poe_os_cortes_automaticos_numa_folha_de_cortes():
     # gerar de novo não repete
     r2 = gf.gerar(ed, {"cortes"}, None, CriteriosPranchas())
     assert not r2.novas and not r2.cortes and r2.diferenca.vazia
+
+
+def test_plantas_de_formas_sao_feitas_ja_com_os_cortes_automaticos():
+    """Achado da emissão de 07/12 19h46: os cortes automáticos entravam no modelo depois das plantas; refeita na
+    emissão, a planta ganhava a linha e as letras dos cortes, crescia e saía da moldura. A planta da folha é feita já
+    com eles no modelo, e o modelo volta como estava (a tela grava `r.cortes` no desfazer)."""
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo.pranchas import CriteriosPranchas
+    from tests.test_planta_corte_na_folha_27_11 import _retangulo
+    _p, ed, _hist = _edificio_com_cortes()
+    pav = ed.pavimentos[0]
+    vistos = []
+
+    def planta(pid, n=None):
+        vistos.append([c.titulo for c in ed.cortes])
+        return _retangulo(15000, 12000), 50
+
+    r = gf.gerar(ed, {"formas", "cortes"}, [pav.id], CriteriosPranchas(), planta=planta)
+    assert vistos and vistos[0] == ["A", "B"]
+    assert [c.titulo for c in r.cortes] == ["A", "B"]
+    assert ed.cortes == []
+
+
+def test_folha_de_cortes_sem_areas_reservadas():
+    """Na entrega real (OBRA-3, folha 031) os cortes A-A e B-B ficam um sobre o outro na folha toda: a folha «Cortes»
+    não reserva notas, corte esquemático nem detalhes típicos."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo.emissao import Folha
+    from estructo.modelo.pranchas import CriteriosPranchas
+    assert fl.papel_da_folha(Folha("Cortes", "Cortes", "A1", ""), CriteriosPranchas()).reservas == {}
+    assert fl.papel_da_folha(Folha("Fôrmas", "Formas", "A1", "p"), CriteriosPranchas()).reservas
+
+
+def test_corte_do_edificio_leva_a_altura_de_piso_a_piso():
+    """Como os níveis da folha 031 real: entre −1,50 e 0,00 a altura 1,50; entre 0,00 e 3,00, 3,00 (níveis do
+    modelo do teste acima), girados 90°, na camada dos níveis."""
+    from estructo.desenho import cortes_edificio as ce
+    from estructo.modelo import CortePlanta
+    _p, ed, _h = _edificio_com_cortes()
+    dxf = ce.dxf_do_corte(ed, CortePlanta("A", (7.0, 2.0), (-1.0, 2.0), "edificio", 3.0), 50)
+    girados = [t.dxf.text for t in dxf.modelspace().query("TEXT")
+               if t.dxf.layer == "CORTE-NIVEL" and abs(t.dxf.rotation - 90.0) < 1e-6]
+    assert girados[:2] == ["1,50", "3,00"]

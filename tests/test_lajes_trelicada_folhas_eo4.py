@@ -8,7 +8,7 @@ Referência de desenho (não é cálculo; o oráculo é a disposição das folha
 - 028 «ARMADURA NEGATIVA»: a planta negativa, a tabela de aço das vigotas (VT…, treliça e adicional) e a relação de
   blocos de enchimento com a estimativa de consumo; o detalhe da tela soldada só com o critério ligado (a entrega
   real não o tem);
-- detalhe de parede sobre laje pelo critério do pavimento (a Superior 018 não tem; a Cobertura 017 e as 027/028 têm);
+- detalhe de parede sobre laje pelo critério do pavimento (a Superior só na positiva 017; a Cobertura nas duas, 027/028);
 - assunto do carimbo em três linhas: pavimento / ARMADURA DAS LAJES / ARM. POSITIVA (ou NEGATIVA).
 """
 from __future__ import annotations
@@ -215,7 +215,7 @@ NEG = "Tipo - Detalhe de parede sobre laje (negativa)"
 
 
 def test_detalhe_de_parede_sobre_laje_pelo_criterio_do_pavimento(tmp_path):
-    """Entrega real da OBRA-3: a Superior (018) não tem o detalhe; a Cobertura (017) e o Térreo (027/028) têm. O modelo não diz onde há parede apoiada na laje, então o critério do
+    """Entrega real da OBRA-3: a Superior tem o detalhe só na positiva (017; a 018 não tem); a Cobertura nas duas (027/028). O modelo não diz onde há parede apoiada na laje, então o critério do
     pavimento escolhe; padrão «Só na positiva». Sem a biblioteca, nenhum (e nenhum erro)."""
     from estructo.desenho import detalhes_tipicos as dt
     assert td.documentos_parede_sobre_laje(SimpleNamespace(nome="Tipo"), dt.BibliotecaDetalhes()) == []

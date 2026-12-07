@@ -746,9 +746,13 @@ class _FundoReportLab(BackendInterface):
             # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
             # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
             self._cor_propria = COR_COTA_PLANTA_PDF
+        self._largura_propria = None
         if self.cinzas and camada == "EIXO-LINHA":
-            # as linhas dos eixos principais em azul (as bolhas seguem pretas), como a camada EIXOS do TQS (002 da entrega)
+            # as linhas dos eixos principais em azul (as bolhas seguem pretas), como a camada EIXOS do TQS (002 da
+            # entrega), com a pena grossa dela: com 0,18 mm metade das linhas afinava ou sumia na tela conforme a
+            # posição (07/12/2026 22h40 Cuiabá, Rodrigo: «linhas de eixos que ainda parecem estar em escalas diferentes»)
             self._cor_propria = COR_EIXO_PLANTA_PDF
+            self._largura_propria = ESPESSURA_EIXO_PLANTA_PDF
         if self.cinzas and "VIZINHO" in camada:
             # EO.3 (07/12/2026, D-1322): a arquitetura ao fundo (e o pavimento vizinho) em cinza, como a máscara de
             # arquitetura das folhas de fôrmas do escritório (nível 153 impresso em cinza)
@@ -779,7 +783,8 @@ class _FundoReportLab(BackendInterface):
         self.c.setFillColor(cor)
         categoria = ("ferro" if self._e_ferro else "titulos" if self._camada == self.camada_titulos
                      else "arranques" if self._camada == self.camada_arranques else "")
-        self.c.setLineWidth(espessura_impressa_mm(float(properties.lineweight), categoria) * self.k)
+        self.c.setLineWidth((getattr(self, "_largura_propria", None)
+                             or espessura_impressa_mm(float(properties.lineweight), categoria)) * self.k)
 
     def draw_point(self, pos, properties) -> None:
         self._caneta(properties)
@@ -860,6 +865,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 COR_FUNDO_PLANTA_PDF = "#CCCCCC"      # ACI 254
 COR_COTA_PLANTA_PDF = "#A50000"       # ACI 12
 COR_EIXO_PLANTA_PDF = "#0000FF"       # ACI 170
+ESPESSURA_EIXO_PLANTA_PDF = 0.35      # mm de papel
 
 
 def _e_cinza(cor: str) -> bool:

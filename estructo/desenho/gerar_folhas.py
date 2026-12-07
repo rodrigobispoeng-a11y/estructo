@@ -39,6 +39,20 @@ class ResultadoGerar:
     resumo: list = field(default_factory=list)          # «Vigas — Térreo: 6 detalhes em 1 folha»
 
 
+APLICACOES_PROTENDIDAS = frozenset({"cabos_laje", "elevacao_cabos_laje"})     # LP.6 e LP.6b
+
+
+def conteudo_do_documento(doc, categoria: str) -> str:
+    """O conteúdo da folha que recebe o detalhe da `categoria` (pasta da árvore): a planta e a elevação dos cabos das
+    lajes protendidas vão para a folha «Armação de lajes protendidas» (07/12/2026); o resto, pela pasta."""
+    from estructo.desenho.folha import CONTEUDO_DA_PASTA
+    from estructo.modelo.emissao import CONTEUDO_PROTENDIDAS
+    aplic = getattr(doc, "aplicacao", None)
+    if categoria == "lajes" and isinstance(aplic, dict) and aplic.get("tipo") in APLICACOES_PROTENDIDAS:
+        return CONTEUDO_PROTENDIDAS
+    return CONTEUDO_DA_PASTA[categoria]
+
+
 def _livres(edificio, categoria: str, pavimentos) -> dict[str, list]:
     """{pavimento_id: [documento]} dos detalhes da categoria sem vista em folha nenhuma e sem a tarja de fora."""
     from estructo.desenho import arvore_detalhes as ad
@@ -71,7 +85,6 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     `aviso(feitos, total, texto)` (04/12/2026, janela de andamento): chamado ANTES de cada passo (a planta e o corte
     de cada pavimento, as perspectivas, cada pasta de detalhes de cada pavimento)."""
     from estructo.desenho import arvore_detalhes as ad
-    from estructo.desenho.folha import CONTEUDO_DA_PASTA
     from estructo.modelo import comandos as cm
     from estructo.modelo import emissao as em
     if escritorio is None:
@@ -119,11 +132,14 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         for categoria, _rotulo in CATEGORIAS:
             if categoria in (FORMAS, PERSPECTIVAS) or categoria not in categorias:
                 continue
-            conteudo = CONTEUDO_DA_PASTA[categoria]
             livres = _livres(edificio, categoria, escolhidos)
             if not livres:
                 passo(ROTULOS[categoria])
-            for i_pav, (pav, docs) in enumerate(livres.items()):
+            # 07/12/2026 (sequência das folhas): as lajes protendidas (cabos em planta e elevação) em folha própria
+            grupos = [(pav, conteudo, [d for d in docs if conteudo_do_documento(d, categoria) == conteudo])
+                      for pav, docs in livres.items()
+                      for conteudo in dict.fromkeys(conteudo_do_documento(d, categoria) for d in docs)]
+            for i_pav, (pav, conteudo, docs) in enumerate(grupos):
                 # a categoria conta como um passo; com vários pavimentos, um por pavimento
                 passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
                 folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo

@@ -252,7 +252,7 @@ def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
     j = JanelaListaEmissao(projeto, ed)
     qtbot.addWidget(j)
     col = COLUNAS.index("Fase")
-    linhas = {j.tabela.item(r, 0).text(): r for r in range(j.tabela.rowCount())}
+    linhas = {j.tabela.item(r, COLUNAS.index("Folha")).text(): r for r in range(j.tabela.rowCount())}
     for nome in ("Fundações", "Vigas"):
         j.tabela.selectionModel().select(j.tabela.model().index(linhas[nome], 0),
                                          QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
@@ -260,7 +260,7 @@ def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
     assert j.trocar_fase(em.LIBERADO_OBRA) == 2
     fases = {f.titulo: f.fase for f in j.folhas}
     assert fases == {"Fundações": em.LIBERADO_OBRA, "Vigas": em.LIBERADO_OBRA, "Lajes": "Projeto executivo"}
-    linhas = {j.tabela.item(r, 0).text(): r for r in range(j.tabela.rowCount())}
+    linhas = {j.tabela.item(r, COLUNAS.index("Folha")).text(): r for r in range(j.tabela.rowCount())}
     assert j.tabela.item(linhas["Vigas"], col).text() == em.LIBERADO_OBRA
     assert ed.folhas[0].fase == "Projeto executivo" and j.alterado()      # só ao OK (a lista guarda cópias)
     # na tela: a folha não liberada mostra a tarja; liberada, não

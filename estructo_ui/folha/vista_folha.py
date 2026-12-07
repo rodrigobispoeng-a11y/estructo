@@ -28,6 +28,9 @@ COR_PAPEL, COR_FORA = "#FFFFFF", "#D9DEDC"
 COR_MOLDURA, COR_CARIMBO, COR_RESERVA = "#000000", "#202D29", "#8A9590"
 COR_VISTA, COR_SELECAO, COR_DOC = "#28604D", "#2F80ED", "#1F2A26"
 COR_GUIA = "#E0457B"
+# 07/12/2026 (pedido do Eng. Rodrigo): a nomenclatura da folha como marca d'água na tela, clara, por baixo dos
+# desenhos; não se seleciona e não sai no DXF nem no PDF (a emissão não passa pela cena)
+COR_MARCA_DAGUA = "#DCE5E1"
 COR_CONFLITO = "#D11A1A"        # quadro da vista em conflito (fora, sobreposta ou no carimbo): trava salvar e emitir            # linhas auxiliares de alinhamento (pedido de 25/11/2026)
 TOLERANCIA_ALINHAR_PX = 8.0     # distância na tela em que o desenho movido encosta no alinhamento dos vizinhos
 ARRASTO_MINIMO_PX = 3.0
@@ -179,8 +182,10 @@ class VistaFolha(VistaDesenho2D):
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
         self._movimento = None             # «Mover» do menu: (vista_id, ponto base, _)
         self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
+        self.trocar_largura_da_vista = None     # 07/12/2026: «Largura do corte…» (a aba põe o trocar_largura_corte)
         self._chamada = None               # 04/12/2026, chamada de detalhe em curso: [vista_id, 1º canto, retângulo]
         self._deslocamento = (0.0, 0.0)
+        self.marca_dagua: list = []        # 07/12/2026: os dois textos da marca d'água (só na tela)
         self.redesenhar()
 
     # --- dados ------------------------------------------------------------------------------------------------------
@@ -261,6 +266,7 @@ class VistaFolha(VistaDesenho2D):
             else:
                 self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
                             COR_RESERVA if e.rotulo else COR_CARIMBO)
+        self._desenhar_marca_dagua(folha, p)
         self._desenhar_tarja(folha, p)
         self._desenhar_relacao(folha)
         docs = self._documentos()
@@ -328,6 +334,48 @@ class VistaFolha(VistaDesenho2D):
         item.setPos(x, y + item.boundingRect().height() * k * 0.78)
         self.cena.addItem(item)
         return item
+
+    def textos_da_marca_dagua(self, folha) -> tuple[str, str]:
+        """(número e código, tipo e título) da folha: «FOLHA 05/24 · EST-PE-TER-05 · R00» e «Planta de fôrmas —
+        Térreo» (o título completo do carimbo, as duas linhas numa)."""
+        from estructo.modelo.emissao import rotulo_do_tipo
+        dados = cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios)
+        revisao = folha.rotulo_revisao if folha.revisao >= 0 else "não emitida"
+        titulo = " — ".join(x for x in dados["titulo"] if x)
+        tipo = rotulo_do_tipo(folha.conteudo)
+        nome = titulo if tipo.lower() in titulo.lower() else f"{tipo}: {titulo}"
+        return f"FOLHA {dados['folha'].replace('/', ' / ')}   ·   {dados['codigo']}   ·   {revisao}", nome
+
+    def _desenhar_marca_dagua(self, folha, p) -> None:
+        """A marca d'água no meio da área útil: duas linhas, a de cima com 70 % da largura da moldura."""
+        from PySide6.QtWidgets import QGraphicsItem
+        try:
+            linhas = self.textos_da_marca_dagua(folha)
+        except Exception:  # noqa: BLE001 (sem a marca, a folha continua de pé)
+            return
+        m = p.moldura
+        largura = (m[2] - m[0]) * 0.70
+        self.marca_dagua = []
+        cy = (m[1] + m[3]) / 2
+        for i, texto in enumerate(linhas):
+            fonte = QFont("DejaVu Sans")
+            fonte.setPixelSize(100)
+            fonte.setBold(i == 0)
+            item = QGraphicsSimpleTextItem(texto)
+            item.setFont(fonte)
+            item.setBrush(QBrush(QColor(COR_MARCA_DAGUA)))
+            r = item.boundingRect()
+            k = largura / max(r.width(), 1e-9) * (1.0 if i == 0 else 0.75)
+            k = min(k, (m[3] - m[1]) * (0.09 if i == 0 else 0.06) / max(r.height(), 1e-9))
+            item.setTransform(QTransform().scale(k, -k))
+            y = cy + (r.height() * k * 1.15 if i == 0 else -r.height() * k * 0.15)
+            item.setPos((m[0] + m[2]) / 2 - r.width() * k / 2, y)
+            item.setZValue(-9)              # sobre o papel, por baixo da moldura, do carimbo e dos desenhos
+            item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
+            item.setData(1, "marca_dagua")
+            self.cena.addItem(item)
+            self.marca_dagua.append(item)
 
     def _desenhar_tarja(self, folha, p) -> None:
         """25/11/2026: a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» sobre o carimbo até «Liberado para obra»."""
@@ -661,6 +709,8 @@ class VistaFolha(VistaDesenho2D):
         menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
         if self.trocar_escala_da_vista is not None:     # 04/12/2026: escala livre pelo botão direito
             menu.addAction("Escala…", lambda: self.pedir_escala(vista))
+        if self.trocar_largura_da_vista is not None and self.e_corte(vista):
+            menu.addAction("Largura do corte…", lambda: self.pedir_largura(vista))     # 07/12/2026
         menu.addSeparator()
         menu.addAction("Excluir", lambda: self.apagar_selecionada())
         return menu
@@ -803,6 +853,32 @@ class VistaFolha(VistaDesenho2D):
         from PySide6.QtWidgets import QInputDialog
         n, ok = QInputDialog.getInt(self.canvas, "Escala do desenho", "Escala 1:", int(atual), 1, 5000, 5)
         return int(n) if ok else None
+
+    def e_corte(self, vista_id: str) -> bool:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = next((d for d in self.edificio.documentos if v is not None and d.id == v.documento_id), None)
+        return doc is not None and plf.e_corte(doc)
+
+    def perguntar_largura(self, atual: int) -> int | None:
+        """Gancho dos testes: a largura do corte esquemático em % (50 a 100) da largura do desenho."""
+        from PySide6.QtWidgets import QInputDialog
+        from estructo_ui.corte_esquematico import FATOR_LARGURA_MINIMO
+        n, ok = QInputDialog.getInt(self.canvas, "Largura do corte esquemático",
+                                    "Largura do prédio (%; os textos e as alturas não mudam):", int(atual),
+                                    round(FATOR_LARGURA_MINIMO * 100), 100, 5)
+        return int(n) if ok else None
+
+    def pedir_largura(self, vista_id: str) -> bool:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = next((d for d in self.edificio.documentos if v is not None and d.id == v.documento_id), None)
+        if doc is None or self.trocar_largura_da_vista is None:
+            return False
+        atual = round(plf.fator_largura(doc) * 100)
+        n = self.perguntar_largura(atual)
+        if n is None or n == atual:
+            return False
+        self.selecionar_vista(vista_id)
+        return bool(self.trocar_largura_da_vista(vista_id, n / 100.0))
 
     def pedir_escala(self, vista_id: str) -> bool:
         v = next((x for x in self.vistas() if x.id == vista_id), None)
@@ -1053,6 +1129,7 @@ class AbaFolha(QWidget):
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         self.vista.trocar_escala_da_vista = self.trocar_escala
+        self.vista.trocar_largura_da_vista = self.trocar_largura_corte
         coluna.addWidget(self.vista, 1)
         self.dica = QLabel()                   # a dica do comando em curso (chamada de detalhe)
         self.dica.setObjectName("dicaComandoFolha")
@@ -1501,6 +1578,10 @@ class AbaFolha(QWidget):
         self.avisos.setVisible(True)
         return True
 
+    def trocar_largura_corte(self, vista_id: str, fator: float) -> bool:
+        """07/12/2026: «Largura do corte…» do menu da vista do corte esquemático."""
+        return _trocar_largura_corte(self, vista_id, fator)
+
     def trocar_escala(self, texto: str) -> bool:
         vista_id = self.vista.selecionada
         try:
@@ -1539,6 +1620,21 @@ class AbaFolha(QWidget):
         ok = self.vista.executar(dif)
         self.vista.redesenhar()
         return bool(ok)
+
+
+def _trocar_largura_corte(aba, vista_id: str, fator: float) -> bool:
+    """07/12/2026: o corte esquemático da vista refeito mais fino (`fator` da largura), na mesma escala."""
+    v = next((x for x in aba.vista.vistas() if x.id == vista_id), None)
+    doc = next((d for d in aba.vista.edificio.documentos if v is not None and d.id == v.documento_id), None)
+    if doc is None or not plf.e_corte(doc) or aba.refazer_corte is None:
+        return False
+    try:
+        dxf = aba.refazer_corte(doc, v.escala, fator)
+    except (ValueError, KeyError):
+        return False
+    ok = aba.vista.executar(plf.trocar_largura(aba.vista.edificio, vista_id, fator, dxf))
+    aba.vista.redesenhar()
+    return bool(ok)
 
 
 class PainelPropriedadesFolha(QWidget):

@@ -516,7 +516,10 @@ class ReferenciasExternasMixin:
         if r.novas or r.alteradas:
             # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
             trocar = {f.id: f for f in r.alteradas}
-            lista = [trocar.get(f.id, f) for f in e.folhas] + list(r.novas)
+            # 07/12/2026: na sequência padrão do projeto (perspectivas, locação, fundações, pilares, pavimentos de
+            # baixo para cima, cortes); com folha já emitida, as novas vão no fim (a numeração emitida não muda)
+            from estructo.modelo.emissao import lista_com_novas
+            lista = lista_com_novas([trocar.get(f.id, f) for f in e.folhas], list(r.novas), e.pavimentos)
             self._configurar(SubstituirFolhas(self.projeto, e, lista, "Gerar detalhamento: "
                                               + ", ".join(f.titulo for f in r.novas + r.alteradas)))
         if not r.diferenca.vazia and not self._executar_dominio(r.diferenca):
@@ -540,7 +543,7 @@ class ReferenciasExternasMixin:
                 continue
             try:
                 dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala)[0] if plf.e_planta(doc)
-                       else self.corte_para_folha(edificio, doc.pavimento_id, v.escala))
+                       else self.corte_para_folha(edificio, doc.pavimento_id, v.escala, plf.fator_largura(doc)))
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
                 continue
@@ -571,7 +574,7 @@ class ReferenciasExternasMixin:
         finally:
             vista.deleteLater()
 
-    def corte_para_folha(self, edificio, pavimento_id: str | None, escala: int | None = None):
+    def corte_para_folha(self, edificio, pavimento_id: str | None, escala: int | None = None, fator: float = 1.0):
         """27/11/2026: o corte esquemático do edifício (o dos Dados do edifício) com o pavimento da folha destacado,
         em mm do modelo. U.15e: sem pavimento (None), o do memorial, sem destaque. Com `escala` (04/12/2026), os
         textos saem com o texto impresso dos critérios de pranchas nessa escala."""
@@ -579,7 +582,7 @@ class ReferenciasExternasMixin:
         from estructo_ui.corte_esquematico import exportar_dxf
         texto = float(getattr(self.projeto.criterios_pranchas, "texto_minimo_corte", 2.0))
         return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id, escala=escala,
-                                      texto_mm=texto), 1000.0)
+                                      texto_mm=texto, fator_largura=fator), 1000.0)
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

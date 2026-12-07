@@ -420,14 +420,34 @@ class TelaInicialMixin:
                        caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.registro = registro
         aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(e, doc.pavimento_id, n)[0]
-        aba.refazer_corte = lambda doc, n, e=edificio: self.corte_para_folha(e, doc.pavimento_id, n)
+        from estructo.desenho.planta_folha import fator_largura as plf_fator
+        # 07/12/2026: com `fator`, o corte refeito mais fino (sem ele, a largura guardada no documento)
+        aba.refazer_corte = lambda doc, n, fator=None, e=edificio: self.corte_para_folha(
+            e, doc.pavimento_id, n, plf_fator(doc) if fator is None else fator)
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
-        indice = self.abas_centrais.addTab(aba, f"Folha • {folha.titulo or '(sem título)'}")
+        indice = self.abas_centrais.addTab(aba, self.texto_aba_folha(edificio, folha))
+        aba.vista.folhaMudou.connect(lambda *_, a=aba, e=edificio: self._renomear_aba_folha(a, e))
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def texto_aba_folha(self, edificio, folha) -> str:
+        """07/12/2026 (pedido do Eng. Rodrigo: número e código claros): «Folha 05 • EST-PE-TER-05 • título»."""
+        from estructo.desenho.carimbo import codigo_da_folha, numero_da_folha
+        n, _total = numero_da_folha(edificio, folha)
+        try:
+            codigo = codigo_da_folha(edificio, folha, self.projeto.criterios_pranchas)
+        except Exception:  # noqa: BLE001 (modelo de código inválido nos critérios: a aba sai sem ele)
+            codigo = ""
+        return " • ".join(x for x in (f"Folha {n:02d}", codigo, folha.titulo or "(sem título)") if x)
+
+    def _renomear_aba_folha(self, aba, edificio) -> None:
+        folha = aba.vista.folha
+        i = self.abas_centrais.indexOf(aba)
+        if folha is not None and i >= 0:
+            self.abas_centrais.setTabText(i, self.texto_aba_folha(edificio, folha))
 
     def caminho_espacamentos_folha(self):
         """Pedido de 25/11/2026: as predefinições de espaçamento da folha ficam na pasta das bibliotecas (com os

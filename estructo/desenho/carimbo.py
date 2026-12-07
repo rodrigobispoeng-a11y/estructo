@@ -121,17 +121,30 @@ def _escala(edificio, folha) -> str:
     return f"1:{escalas.pop()}" if len(escalas) == 1 else "INDICADA"
 
 
+def numero_da_folha(edificio, folha, folhas=None) -> tuple[int, int]:
+    """(n, N): a posição da folha na lista de emissão (`folhas`, padrão a do edifício) e o total."""
+    folhas = edificio.folhas if folhas is None else folhas
+    numero = next((k for k, f in enumerate(folhas, 1) if f.id == folha.id), 1)
+    return numero, max(len(folhas), numero)
+
+
+def codigo_da_folha(edificio, folha, criterios, folhas=None) -> str:
+    """O código da folha pelo modelo dos critérios (D-342; fase no código, 25/11/2026), com o número da posição dela
+    em `folhas` (a lista de emissão em edição; padrão a do edifício)."""
+    numero, total = numero_da_folha(edificio, folha, folhas)
+    campos = {"disciplina": criterios.disciplina_codigo, "pavimento": _sigla(edificio, folha.pavimento_id),
+              "numero": numero, "total": total, "formato": folha.formato,
+              "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), "")}
+    return criterios.modelo_codigo.format(**campos)
+
+
 def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     """Valor de cada campo do carimbo (texto; o título é uma lista de duas linhas, as revisões uma lista de
     (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício."""
     c = criterios or projeto.criterios_pranchas
     obra = projeto.obra
     pavimento = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
-    numero = next((k for k, f in enumerate(edificio.folhas, 1) if f.id == folha.id), 1)
-    total = max(len(edificio.folhas), numero)
-    campos_codigo = {"disciplina": c.disciplina_codigo, "pavimento": _sigla(edificio, folha.pavimento_id),
-                     "numero": numero, "total": total, "formato": folha.formato,
-                     "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), "")}     # 25/11/2026
+    numero, total = numero_da_folha(edificio, folha)
     linhas = folha.titulo.split("\n", 1)
     if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
         # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo
@@ -157,7 +170,7 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
         "autores": ", ".join(separar(a)[0] for a in obra.autores),
         "titulo": linhas, "escala": _escala(edificio, folha), "data": folha.data_emissao,
         "fck": f"fck = {_fck(edificio, folha, pavimento):g} MPa", "formato": folha.formato,
-        "folha": f"{numero}/{total}", "codigo": c.modelo_codigo.format(**campos_codigo),
+        "folha": f"{numero}/{total}", "codigo": codigo_da_folha(edificio, folha, c),
         "revisao": folha.rotulo_revisao, "revisoes": revisoes,
     }
 
@@ -228,7 +241,8 @@ def _autor(texto: str) -> tuple[str, str]:
 # P.7o: a primeira linha do assunto da folha do edifício (sem pavimento), como o «PILAR» da referência 011
 ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "Viga", "Armação de lajes": "Laje",
                        "Armação de fundações": "Fundação", "Escadas e reservatórios": "Escada",
-                       "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas"}
+                       "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas",
+                       "Armação de lajes protendidas": "Laje protendida", "Cortes": "Cortes"}
 
 
 def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:

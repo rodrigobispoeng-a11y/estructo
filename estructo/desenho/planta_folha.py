@@ -108,15 +108,27 @@ def _assinatura(dxf) -> str:
     return h.hexdigest()
 
 
-def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None):
+def fator_largura(doc) -> float:
+    """07/12/2026: a largura do corte esquemático na folha (1 = a do desenho; menor = mais fino, com os mesmos textos)."""
+    try:
+        return float((getattr(doc, "aplicacao", None) or {}).get("fator_largura", 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None, fator: float | None = None):
     """Diferença que troca o desenho guardado (a planta mudou ou foi refeita noutra escala): o mesmo documento, a
-    caixa nova e, com `escala`, a escala do documento."""
+    caixa nova e, com `escala`, a escala do documento. A largura do corte (`fator_largura`) fica a do documento, a
+    não ser que `fator` diga outra (07/12/2026)."""
     from estructo.modelo import comandos as cm
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not e_desenho_da_tela(doc):
         raise cm.ComandoRecusado("documento que não é planta nem corte da folha")
     caixa = _caixa_objeto(_caixa_mm(dxf))
     campos = {"objetos": [caixa], "aplicacao": {"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}}
+    fator = fator_largura(doc) if fator is None else float(fator)
+    if abs(fator - 1.0) > 1e-9:
+        campos["aplicacao"]["fator_largura"] = fator
     if escala is not None:
         campos["escala"] = int(escala)
     return cm.alterar(edificio, doc.id, **campos)
@@ -134,6 +146,15 @@ def trocar_escala(edificio, vista_id: str, escala: int, dxf=None):
     v = cm.localizar(edificio, vista_id)[3]
     troca = trocar_dxf(edificio, v.documento_id, dxf, escala)
     return cm.Diferenca(f"Escala 1:{int(escala)}", edificio.id, alterados=dif.alterados + troca.alterados)
+
+
+def trocar_largura(edificio, vista_id: str, fator: float, dxf):
+    """07/12/2026 (pedido do Eng. Rodrigo): o corte esquemático da vista mais fino ou mais largo (`fator`, de
+    `FATOR_LARGURA_MINIMO` a 1), refeito pela tela (`dxf`); a escala e os textos ficam. Uma ação no desfazer."""
+    from estructo.modelo import comandos as cm
+    v = cm.localizar(edificio, vista_id)[3]
+    dif = trocar_dxf(edificio, v.documento_id, dxf, fator=fator)
+    return cm.Diferenca(f"Largura do corte {round(fator * 100)} %", edificio.id, alterados=dif.alterados)
 
 
 def menor_texto_mm(dxf) -> float | None:

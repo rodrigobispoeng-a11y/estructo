@@ -66,12 +66,21 @@ def _armar(contrato, estacas_bloco_maior: int = 4, dimensionada=None):
     return arm, partial(bd.documento, estacas_bloco_maior=estacas_bloco_maior)
 
 
-def _armados(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[str]]:
-    """[(bloco, contrato, armação, função de desenho)] em ordem natural e os avisos (ver `documentos`)."""
+def _armados(edificio, pavimento, criterios=(), proc=None, recusados: list | None = None) -> tuple[list, list[str]]:
+    """[(bloco, contrato, armação, função de desenho)] em ordem natural e os avisos (ver `documentos`). `recusados`:
+    recebe (bloco, motivo) dos blocos que o processamento calculou e recusou (`impossivel_dimensionar.recusa_bloco`,
+    07/12/2026); eles não saem com a armação de partida."""
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.fundacoes.blocos.criterios import parametros
     from estructo.modelo.blocos import para_contrato
     feitos, avisos = [], []
     for b in sorted(getattr(pavimento, "blocos", []), key=lambda b: chave_natural(b.nome)):
+        if recusados is not None and proc is not None and not getattr(b, "armadura_tqs", None):
+            motivo = imp.recusa_bloco(proc.blocos.get(b.id))
+            if motivo is not None:
+                avisos.append(f"{b.nome}: impossível dimensionar ({motivo})")
+                recusados.append((b, motivo))
+                continue
         try:
             contrato = para_contrato(edificio, pavimento.id, b)
             limite = parametros(criterios, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
@@ -146,15 +155,17 @@ def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list
     """(documentos em ordem crescente, avisos). Cada documento tem o `pavimento_id` do bloco; o bloco que não detalha
     vira aviso com o nome dele. `criterios`: as sobrescritas do projeto (`Projeto.criterios`), para os valores efetivos
     dos critérios de blocos de cada bloco. `proc`: o `fundacoes.blocos.processamento.ProcessamentoBlocos` (fatia de
-    blocos); com ele o bloco sai com a armação dimensionada pelo pórtico, sem ele (ou se o bloco não fechou) com a de
-    partida, avisada.
+    blocos); com ele o bloco sai com a armação dimensionada pelo pórtico, sem ele com a de partida, avisada; o bloco
+    calculado e recusado (ERRO na Central) sai só com a planta e a tarja «IMPOSSÍVEL DIMENSIONAR» (07/12/2026).
 
     Igualação (Eng. Rodrigo, 21/11/2026): por padrão cada bloco sai no seu detalhe. Os blocos igualados pelo botão
     «Igualar elementos similares» (`modelo.igualacao`, campo `igualado`) saem no detalhe do primeiro («B1=B2», com o
     `multiplicador`) e cada um dos outros no seu, com a tarja «Elemento IGUALADO»; o que deixou de ter a mesma
     geometria e armação do primeiro sai no detalhe próprio, sem tarja, avisado."""
+    from estructo.aplicacoes import impossivel_dimensionar as imp
     from estructo.desenho.tarja_igualado import tarjar
-    feitos, avisos = _armados(edificio, pavimento, criterios, proc)
+    recusados: list = []
+    feitos, avisos = _armados(edificio, pavimento, criterios, proc, recusados)
     por_id = {b.id: (b, contrato, arm, desenhar) for b, contrato, arm, desenhar in feitos}
     grupos: dict[str, list] = {}
     for b, contrato, arm, desenhar in feitos:
@@ -178,5 +189,10 @@ def documentos(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list
             proprio.nome, proprio.pavimento_id = n, pavimento.id
             tarjar(proprio, nome)
             docs.append(proprio)
+    for b, motivo in recusados:               # «IMPOSSÍVEL DIMENSIONAR» (07/12/2026): a planta com a tarja
+        try:
+            docs.append(imp.de_bloco(edificio, pavimento.id, b, motivo))
+        except (ValueError, KeyError, IndexError) as erro:
+            avisos.append(f"{b.nome}: {erro}")
     docs.sort(key=lambda d: chave_natural(d.nome))
     return docs, avisos

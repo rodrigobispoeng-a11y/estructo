@@ -20,6 +20,7 @@ LARGURA = 0.16                 # largura da faixa / diagonal do desenho (figura 
 EXCESSO = 0.06                 # a faixa passa das pontas da diagonal (fração dela)
 OCUPACAO = 0.62                # comprimento do texto / diagonal
 LARGURA_LETRA = 0.8            # largura média da letra (Romans) / altura, como `sapata_desenho.LARGURA_LETRA`
+TEXTO_MINIMO_MM = 5.0          # letra mínima da tarja em inclinação fixa («IMPOSSÍVEL DIMENSIONAR»), no papel
 
 
 def tem_tarja(doc: dd.DocumentoDesenho) -> bool:
@@ -65,9 +66,35 @@ def tirar_tarja_fora(doc: dd.DocumentoDesenho) -> bool:
     return True
 
 
-def _por_tarja(doc: dd.DocumentoDesenho, numero: int, nome_nivel: str, texto: str) -> bool:
-    """A faixa vermelha na diagonal com o texto, no nível `numero` (a geometria da figura do BE13)."""
-    c = dd.caixa(doc, so_visiveis=False)
+# --- tarja «IMPOSSÍVEL DIMENSIONAR» (pedido do Eng. Rodrigo, 07/12/2026) -------------------------------------------
+# O elemento que o dimensionamento recusa (o motivo vai à Central de avisos) sai com a geometria desenhada, sem
+# armadura (`aplicacoes.impossivel_dimensionar`), e a mesma faixa vermelha da «IGUALADO», com este texto, a 45°
+# («a geometria do elemento pode ser desenhada, mas sem armaduras e com a tarja por cima a 45º»). Na laje, que sai
+# na planta do pavimento junto com as outras, a faixa fica sobre a caixa da laje recusada.
+N_TARJA_IMPOSSIVEL = 244            # 248 enchimento, 249 igualado, 251 fora do projeto, 252 cotas, 253 forma
+NOME_NIVEL_IMPOSSIVEL = "Tarja IMPOSSÍVEL DIMENSIONAR"
+TEXTO_IMPOSSIVEL = "IMPOSSÍVEL DIMENSIONAR"
+ANGULO_IMPOSSIVEL = math.radians(45.0)
+
+
+def impossivel(doc: dd.DocumentoDesenho) -> bool:
+    return doc.nivel(N_TARJA_IMPOSSIVEL) is not None
+
+
+def tarjar_impossivel(doc: dd.DocumentoDesenho, caixa: tuple | None = None, limite: tuple | None = None) -> bool:
+    """Põe a tarja «IMPOSSÍVEL DIMENSIONAR» a 45° centrada na `caixa` (x0, y0, x1, y1): a das vistas do elemento, ou a
+    de um elemento dentro do desenho (a laje recusada na planta); sem ela, o desenho inteiro. `limite`: a caixa cuja
+    diagonal a faixa não passa (padrão: a própria `caixa`). Várias caixas no mesmo documento: uma faixa em cada.
+    Devolve se pôs."""
+    return _por_tarja(doc, N_TARJA_IMPOSSIVEL, NOME_NIVEL_IMPOSSIVEL, TEXTO_IMPOSSIVEL, angulo=ANGULO_IMPOSSIVEL,
+                      caixa=caixa, limite=limite)
+
+
+def _por_tarja(doc: dd.DocumentoDesenho, numero: int, nome_nivel: str, texto: str, angulo: float | None = None,
+               caixa: tuple | None = None, limite: tuple | None = None) -> bool:
+    """A faixa vermelha com o texto, no nível `numero` (a geometria da figura do BE13): na diagonal da caixa do
+    desenho ou, com `angulo` (rad), nessa inclinação, centrada na `caixa` (padrão: a do desenho)."""
+    c = dd.caixa(doc, so_visiveis=False) if caixa is None else caixa
     if c is None:
         return False
     x0, y0, x1, y1 = c
@@ -75,14 +102,23 @@ def _por_tarja(doc: dd.DocumentoDesenho, numero: int, nome_nivel: str, texto: st
     diag = math.hypot(dx, dy)
     if diag <= 0:
         return False
-    u = (dx / diag, dy / diag)
+    u = (dx / diag, dy / diag) if angulo is None else (math.cos(angulo), math.sin(angulo))
+    if angulo is not None:
+        # na inclinação fixa, a faixa não passa muito da peça: o lado menor da caixa a 45° (√2·menor), mas nunca com
+        # a letra abaixo de TEXTO_MINIMO_MM no papel (a elevação comprida e baixa da viga); e nunca além da diagonal
+        # do `limite`
+        mm0 = doc.escala / 1000.0
+        minimo = len(texto) * LARGURA_LETRA * TEXTO_MINIMO_MM * mm0 / OCUPACAO
+        lx0, ly0, lx1, ly1 = limite if limite is not None else c
+        diag = min(max(diag, math.hypot(lx1 - lx0, ly1 - ly0)), max(math.sqrt(2.0) * min(dx, dy), minimo))
     n = (-u[1], u[0])
     meio = ((x0 + x1) / 2, (y0 + y1) / 2)
     m = diag * (0.5 + EXCESSO)
     w = diag * LARGURA / 2
     cantos = [(meio[0] + s * m * u[0] + t * w * n[0], meio[1] + s * m * u[1] + t * w * n[1])
               for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    doc.niveis.append(dd.NivelDesenho(numero, nome_nivel))
+    if doc.nivel(numero) is None:
+        doc.niveis.append(dd.NivelDesenho(numero, nome_nivel))
     doc.objetos.append(dd.ObjetoDesenho(nivel=numero, primitiva=Primitiva("Polilinha", cantos, fechada=True)))
     mm = doc.escala / 1000.0                                   # m do desenho por mm de papel
     comprimento = diag * OCUPACAO

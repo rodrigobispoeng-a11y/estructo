@@ -3072,6 +3072,10 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d2b Importar as RPUs para o editor de lajes protendidas na importação pela pasta do TQS (eixo, largura,
       direção, cabos, cordoalhas, ancoragem e perfil; RTE e cabos em planta ficam para o editor, D-1261)
     - [x] VI.10d2c Importar as RTE (contorno e divisão de esforços por RPU) do índice `.RPP` (D-1261)
+    - [x] VI.10d3a Transferência das lajes ao pórtico por planta: a grelha que não resolve (ou cuja transferência
+      deixa erro) fica de fora sozinha, com o aviso S3-GRELHA-FORA na planta e em pilares, sapatas e estabilidade; antes
+      uma grelha recusada tirava as lajes de TODAS (OBRA-4: ΣFZ 39 % do TQS). Cálculo isolado do muro continua estrito
+      (D-1262).
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 
@@ -3307,3 +3311,10 @@ conferência com a nossa redação. Uma fatia por PR, na ordem.
   metro de cortina na janela «Calcular contenção» (`fundacoes/cortinas/estroncas.py`, critérios `cortinas_estronca_*`,
   `cortinas_vh_*`, `cortinas_vl_secao`) e página «Avaliação prévia» nos Relatórios (picos por pavimento, taxa × quantitativo
   preliminar, pavimentos semelhantes; `avaliacao_previa.py`, critérios `avaliacao_*`)
+
+## Fase ID — Elementos impossíveis de dimensionar (pedido do Eng. Rodrigo, 07/12/2026; D-1290..D-1299)
+
+- [x] ID.1 Tarja «IMPOSSÍVEL DIMENSIONAR» a 45° (estilo da «IGUALADO») no detalhe só com a geometria dos elementos
+  recusados: vigas, pilares, sapatas, blocos, muros e lajes (na planta); crivo da recusa na D-1290 (07/12/2026)
+- [x] ID.1b selecionar e apagar a tarja (IGUALADO e IMPOSSÍVEL DIMENSIONAR) no editor de armaduras (07/12/2026).
+- [ ] ID.2 Viga alavanca, escadas, piscinas e cortinas recusadas com a mesma tarja; nome da laje recusada na planta

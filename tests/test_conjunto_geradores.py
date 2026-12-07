@@ -69,9 +69,17 @@ def _bloco_uma_estaca():
     return _doc()[2]
 
 
+def _muro_avulso():
+    # 07/12/2026 (ID.1): o M1 do exemplo não atende à estabilidade (MUR-01/02/03) e passou a sair como
+    # «IMPOSSÍVEL DIMENSIONAR», sem armadura; o gerador de muros entra pelo caso avulso do P.6c3
+    from estructo.aplicacoes import muro_desenho as md
+    from tests.test_muro_p6c3 import _dados
+    return md.documento(_dados())
+
+
 @pytest.fixture(scope="module")
 def todos(docs_do_exemplo):
-    return docs_do_exemplo + _escadas_avulsas() + [_bloco_uma_estaca()]
+    return docs_do_exemplo + _escadas_avulsas() + [_bloco_uma_estaca(), _muro_avulso()]
 
 
 def _armadura(doc):
@@ -86,6 +94,7 @@ def test_o_exemplo_tem_todos_os_geradores(todos):
     tipos = {(d.aplicacao or {}).get("tipo") for d in todos}
     assert {"sapata", "alavanca", "bloco", "estaca", "muro", "escada"} <= tipos
     assert any(t and t.startswith("pilar") for t in tipos)
+    assert "impossivel_dimensionar" in tipos      # o M1 do exemplo (ID.1)
 
 
 def test_nada_da_armadura_fica_solto(todos):

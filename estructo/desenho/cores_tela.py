@@ -40,8 +40,9 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
     textos do ferro: `cores_do_ferro`)."""
     n = (nome_nivel or "").strip().lower()
     tipo = (tipo_aplicacao or "").lower()
-    if "igualado" in n or "fora do projeto" in n:
-        return VERMELHO                                 # a tarja «Elemento IGUALADO» (21/11/2026)
+    if "igualado" in n or "fora do projeto" in n or "impossível dimensionar" in n:
+        return VERMELHO                                 # as tarjas «Elemento IGUALADO» (21/11/2026) e «IMPOSSÍVEL
+                                                        # DIMENSIONAR» (07/12/2026)
     if n == NOME_NIVEL_COTAS.lower():
         return VERDE                                    # cotas no estilo dos detalhes: linha, tiques e texto (06/12/2026)
     if objeto == "hachura":

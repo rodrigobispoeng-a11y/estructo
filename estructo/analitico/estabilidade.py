@@ -497,12 +497,15 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
         snap, falha = transferido
         if falha is not None:
             avisos.append(f"estabilidade sem a transferência das grelhas ({falha[:120]})")
+        else:
+            avisos += transferencia.avisos_de_fora(edificio, snap, "estabilidade")       # VI.10d3a
     else:
         snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
         if snap.erros:
             raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
         try:
             snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
+            avisos += transferencia.avisos_de_fora(edificio, snap, "estabilidade")       # VI.10d3a
         except Exception as erro:              # grelha que não transfere: segue com as cargas diretas, avisado
             avisos.append(f"estabilidade sem a transferência das grelhas ({str(erro)[:120]})")
     casos, av = vt.casos_do_edificio(projeto, edificio)

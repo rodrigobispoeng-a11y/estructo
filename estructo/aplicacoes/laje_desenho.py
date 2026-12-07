@@ -2605,6 +2605,24 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
             "cubetas": [[float(v) for v in cx] for cx in caixas]}
 
 
+def _tarjar_recusadas(docs, pavimento, ruins) -> None:
+    """«IMPOSSÍVEL DIMENSIONAR» (Eng. Rodrigo, 07/12/2026): a laje que o processamento recusou fica na planta sem
+    ferro, com a faixa vermelha a 45° sobre a caixa do contorno dela, em cada planta (positiva e negativa) do
+    pavimento; os nomes vão em `aplicacao["impossiveis"]`."""
+    from estructo.desenho.tarja_igualado import tarjar_impossivel
+    lajes = {laje.id: laje for laje in pavimento.lajes}
+    for lp in ruins:
+        laje = lajes.get(getattr(lp, "laje_id", None))
+        pts = list(getattr(laje, "contorno", None) or ())
+        if len(pts) < 3:
+            continue
+        caixa = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+        for doc in docs:
+            if tarjar_impossivel(doc, caixa):
+                doc.aplicacao = dict(doc.aplicacao or {})
+                doc.aplicacao["impossiveis"] = [*doc.aplicacao.get("impossiveis", []), lp.nome]
+
+
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
               titulos_forma: bool = True) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa) do `pavimento`, com as
@@ -2826,14 +2844,15 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
             continue
         if calculadas is not None:
             calculadas[pav.id] = res
-        boas = []
+        boas, ruins = [], []
         for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
             if not lp.ok:
                 avisos.append(f"{pav.nome} {lp.nome}: não detalhada ({lp.erro})")
+                ruins.append(lp)
                 continue
             boas.append(lp)
             avisos += [f"{pav.nome} {lp.nome}: {a}" for a in lp.avisos]
-        if not boas:
+        if not boas and not ruins:
             continue
         escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, edificio.norma, edificio=edificio.id,
                                           pavimento=pav.id).valor).split(":")[1])
@@ -2844,6 +2863,9 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
         for face in (dm.INFERIOR, dm.SUPERIOR):        # positiva primeiro, como no TQS
             if any(p.face == face for lp in boas for p in lp.armacao.posicoes):
                 do_pav.append(documento(edificio, pav, boas, face, escala, titulos))
+        if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
+            do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
+        _tarjar_recusadas(do_pav, pav, ruins)
         # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 (positiva: planta, fabricação das vigotas e
         # blocos) e 016 (negativa: tabela de vigotas, aço das vigotas e tela soldada) do escritório
         if trel:

@@ -34,6 +34,8 @@ def _template(caminho):
     logo = dxf.blocks.new("LOGOWSE")
     logo.add_line((0, 0), (10, 0), dxfattribs={"layer": "WSE"})
     msp.add_blockref("LOGOWSE", (60, 140))
+    msp.add_mtext("{\\fLucida Sans Unicode|b1|i0|c0|p34;Av. Exemplo, 1\\PTel. (00) 0000-0000}",
+                  dxfattribs={"char_height": 2.5, "insert": (86.7, 137.4), "width": 133.8})
     msp.add_lwpolyline([(0, 165.3), (175, 165.3), (175, 188.3), (0, 188.3)], close=True)   # revisões
     msp.add_lwpolyline([(0, 194.3), (175, 194.3), (175, 226.3), (0, 226.3)], close=True)   # simbologia
     msp.add_text("SIMBOLOGIA", dxfattribs={"height": 4, "insert": (70, 220)})
@@ -139,3 +141,13 @@ def test_carimbo_do_template_na_folha(com_template):
     elementos = cb.desenhar(fl.papel_da_folha(folha, c), cb.dados_do_carimbo(projeto, ed, folha, c), c)
     assert not [e for e in elementos if e.tipo in ("linha", "faixa") or e.rotulo]       # quadros e rótulos: do template
     assert any(e.campo == "folha" for e in elementos)                                   # o número da folha, do projeto
+
+
+def test_endereco_abaixo_do_logo_em_swiss_721_cn(com_template):
+    """Pedido do Eng. Rodrigo (07/12/2026 15h00): o texto abaixo do logotipo sai em Swiss 721 Cn BT, sem a fonte
+    forçada no próprio texto (\\fLucida Sans Unicode…;) que vinha no DXF."""
+    dxf = te.carimbo()
+    (m,) = [t for t in dxf.modelspace().query("MTEXT") if "Av. Exemplo" in t.text]
+    assert "\\f" not in m.text
+    assert m.dxf.style == te.ESTILO_SWISS_CN
+    assert dxf.styles.get(te.ESTILO_SWISS_CN).dxf.font == "swissc.ttf"

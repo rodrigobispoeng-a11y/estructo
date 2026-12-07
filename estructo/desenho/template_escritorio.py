@@ -65,6 +65,16 @@ def arquivo_particular(nome: str, variavel: str) -> Path | None:
     return next((c for c in candidatos if c.is_file()), None)
 
 
+def pastas_de_fontes() -> list[Path]:
+    """Pedido de 07/12/2026 15h00 (endereço em Swiss 721 Cn BT): fontes do escritório que não podem ir no repositório
+    (Bitstream, licença da Autodesk) ficam em `biblioteca-padrao/fontes/` (swissc.ttf, swissck.ttf…). Sem ela, vale a
+    fonte instalada no Windows (o AutoCAD instala a Swiss 721) e, por fim, `FONTES_SUBSTITUTAS`."""
+    import sys
+    raizes = [Path(sys._MEIPASS)] if getattr(sys, "_MEIPASS", None) else []
+    raizes.append(Path(__file__).resolve().parents[2])
+    return [r / PASTA / "fontes" for r in raizes if (r / PASTA / "fontes").is_dir()]
+
+
 def caminho() -> Path | None:
     """O arquivo do template, ou None se esta instalação não tem (o repositório público não o leva)."""
     return arquivo_particular(NOME_ARQUIVO, VARIAVEL)
@@ -127,6 +137,14 @@ def recorte(y0: float, y1: float, base: float | None = None, escala: float = 1.0
     _camadas_com_prefixo(novo)
     msp = novo.modelspace()
     from ezdxf.enums import TextEntityAlignment
+    for e in msp.query("MTEXT"):
+        # Pedido do Eng. Rodrigo (07/12/2026 15h00): o endereço abaixo do logotipo é em Swiss 721 Cn BT; no DXF ele
+        # vinha com a fonte forçada no próprio texto (\fLucida Sans Unicode…;), que saía em outra fonte
+        if any(f"\\f{nome}" in e.text for nome in FONTES_TROCADAS):
+            e.text = re.sub(r"\\f[^;]*;", "", e.text)
+            e.dxf.style = ESTILO_SWISS_CN
+            if ESTILO_SWISS_CN not in novo.styles:
+                novo.styles.add(ESTILO_SWISS_CN, font="swissc.ttf")
     for e in list(msp.query("MTEXT")):
         if "\\P" not in e.text and "\n" not in e.text and e.dxf.get("attachment_point", 1) == 1:
             # 07/12/2026 14h36 («verifique sobreposições de texto»): MTEXT de uma linha (nomes dos pavimentos do
@@ -368,6 +386,8 @@ def fontes_substitutas(dxf) -> None:
             estilo.dxf.width = largura
 
 
+ESTILO_SWISS_CN = "Swis721 Cn BT"                    # estilo do template com swissc.ttf
+FONTES_TROCADAS = ("Lucida Sans Unicode",)          # fontes forçadas no texto que voltam para a Swiss 721 Cn BT
 FOLGA_TEXTO = 0.6            # mm de papel entre o fim do texto e a linha, o texto seguinte ou a borda da coluna
 
 

@@ -821,6 +821,9 @@ def no_papel(dxf, escala: float, margem: float = 0.0) -> tuple[float, float]:
 def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, criterios=None,
                   cinzas: bool = False) -> None:
     from reportlab.pdfgen.canvas import Canvas
+
+    from estructo.desenho import template_escritorio as te
+    te.fontes_substitutas(dxf)          # 07/12/2026: sem a Swiss 721 Cn na máquina, a Arial estreitada no lugar
     k = 1.0 / MM_POR_PONTO
     c = Canvas(str(caminho), pagesize=(largura * k, altura * k))
     c.setTitle(titulo)

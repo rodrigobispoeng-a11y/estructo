@@ -120,7 +120,7 @@ def _primitivas_da_entidade_sem_cor(ent, f: float, profundidade: int, cores, cor
     return []
 
 
-# EO.3 (07/12/2026, entrega real da obra do Ronaldo): a planta de fôrmas do escritório traz a arquitetura ao fundo com
+# EO.3 (07/12/2026, entrega real da OBRA-3): a planta de fôrmas do escritório traz a arquitetura ao fundo com
 # o nome e a área de cada ambiente. Dos textos do DXF, só esses entram (D-1322): os da layer de identificadores de
 # ambiente (Revit «Identificadores de ambiente», «Room Tags», layers com AMBIENTE/ROOM) e os de área («A= 14,25 m²»)
 LAYERS_DE_AMBIENTE = ("ambiente", "room", "amb_", "-amb", "a-area")

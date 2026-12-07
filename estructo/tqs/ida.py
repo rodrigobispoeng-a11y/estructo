@@ -1052,6 +1052,46 @@ def _retangulo(contorno, tol: float = 1e-4):
     return centro, comp[0], comp[1], ang
 
 
+DESLOC_MAX_EIXO_APOIO = 0.05      # m: até aqui o pilar que nasce em pilar vai ao eixo do de baixo (D-1253)
+
+
+def _no_eixo_do_apoio(edificio, pilar):
+    """PB.8b (OBRA-3, P103 sobre o P2, D-1253): pilar que nasce em pilar acima da fundação, com o centro fora do eixo
+    maior do pilar de apoio (o retangular que morre na planta do nascimento e contém o centro). No TQS V26 o P103 3 cm
+    fora do eixo do P2 fez o lote perder o nó da V304 nele (com a V310 de 40 cm ou menos na mesma planta); no eixo,
+    o lote foi até o fim (rodada O3-E4). Devolve ((dx, dy) em cm, nome do apoio) para levar o centro ao eixo, se o
+    deslocamento fica entre 1 mm e DESLOC_MAX_EIXO_APOIO; senão None. Só a ida muda: o Estructo fica com a posição."""
+    from estructo.geometria import poligonos as pg_
+    from estructo.modelo.elementos import APOIOS_PILAR
+    if pilar.nasce_em != APOIOS_PILAR[-1] or not pilar.lances or pilar.inclinado:
+        return None
+    if pilar.forma != "Retangular" or pilar.lances[0].poligono:
+        return None
+    cantos = solidos.retangulo_pilar(pilar.x, pilar.y, pilar.lances[0].b, pilar.lances[0].h, pilar.angulo,
+                                     pilar.insercao)
+    c = (sum(q[0] for q in cantos) / 4, sum(q[1] for q in cantos) / 4)
+    for sup in edificio.pilares:
+        if sup is pilar or sup.morre_pavimento_id != pilar.nasce_pavimento_id or not sup.lances:
+            continue
+        if sup.forma != "Retangular" or sup.lances[-1].poligono:
+            continue
+        lc = sup.lances[-1]
+        contorno = solidos.contorno_do_pilar(sup, lc)
+        if pg_.ponto_no_poligono(c, contorno) == "fora":
+            continue
+        sc = pg_.centroide(contorno)
+        # eixo maior: o lado h corre na direção local v = (−sen a, cos a); o b, na u = (cos a, sen a)
+        a = sup.angulo
+        d = (-math.sin(a), math.cos(a)) if lc.h >= lc.b else (math.cos(a), math.sin(a))
+        t = (c[0] - sc[0]) * d[0] + (c[1] - sc[1]) * d[1]
+        alvo = (sc[0] + t * d[0], sc[1] + t * d[1])
+        dist = math.dist(c, alvo)
+        if 1e-3 < dist <= DESLOC_MAX_EIXO_APOIO + 1e-9:
+            return (_cm(alvo[0] - c[0]), _cm(alvo[1] - c[1])), sup.nome
+        return None
+    return None
+
+
 def _rebaixo_proprio(edificio, pilar) -> bool:
     """PB.8b (D-1252): o `desnivel_topo` do pilar tem um rebaixo próprio («DFT» do TQS) quando não é só o topo pelas
     vigas e lajes da planta em que ele morre (T.10h, que o TQS já faz sozinho): só então vai como `topRecess`."""
@@ -1104,6 +1144,15 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> di
                            "centro": _xy(pg.centroide(contorno))})
     if pilar.inclinado and not inclinado:
         avisos.append(f"{pilar.nome}: marcado como inclinado sem deslocamento do topo; vai vertical")
+    desloc = _no_eixo_do_apoio(edificio, pilar) if edificio is not None and not inclinado else None
+    if desloc is not None:
+        (ddx, ddy), apoio = desloc
+        for lc in lances:
+            lc["centro"] = [round(lc["centro"][0] + ddx, 4), round(lc["centro"][1] + ddy, 4)]
+            if lc.get("poligono"):
+                lc["poligono"] = [[round(x + ddx, 4), round(y + ddy, 4)] for x, y in lc["poligono"]]
+        avisos.append(f"{pilar.nome}: nasce no {apoio} fora do eixo dele; vai como pilar com o centro no eixo do "
+                      f"{apoio} ({math.hypot(ddx, ddy):.1f} cm; no Estructo fica onde está) (D-1253)")
     return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
             "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
             "trabalho": pilar.trabalho, "lances": lances,

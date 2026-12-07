@@ -28,6 +28,29 @@ CONFERE quando a diferença é vazia e não há conflito. O balanço é a lista 
 
 Na rodada 11, o preparar do modelo deu o mesmo balanço da rodada 10, linha a linha.
 
+### Regressão com as três obras do aceite T.10 (pedido do Eng. Rodrigo, 06/12, PR #1055)
+
+| Caso | Edifício no TQS | Lote | Conferência | Balanço (a dar / diferente / ficou) |
+|---|---|---|---|---|
+| Edifício-modelo | EST-PB8-MODELO6 | até o fim | CONFERE | 3 / 8 / 15 |
+| OBRA-1 | EST-PB8-OBRA-1M | até o fim | CONFERE | 24 / 18 / 5 |
+| OBRA-2 | EST-PB8-OBRA-2C | até o fim | CONFERE | 17 / 17 / 1 (carga em pilar que nasce em viga) |
+| OBRA-3 | EST-PB8-OBRA-3C | para na 03-COBERTURA | NÃO CONFERE | 22 / 22 / 5 (cargas em pilar que nasce em viga) |
+
+O que as obras 2 e 3 trouxeram:
+
+- **Canto de duas vigas iguais fora de pilar** (D-1179): vai ligado como cruzamento. O TQS aceita, e o LDF sai com «C», igual ao original.
+- **Cargas em trecho**: são comparadas como função ao longo da viga, por caso, com soma por pedaço e tolerância de arredondamento do LDF. Isso resolve duas cargas no mesmo trecho e o arredondamento de 0,666 para 0,67.
+- **Nó de viga em pilar que morre na planta**: vai como «apoia em pilar».
+
+A OBRA-3 continua aberta. O processamento do TQS perde o nó da V304 no P103: o LDF sai sem «10P103», e a extração para. Isso acontece quando a V310, em outro ponto da planta, tem seção por trecho, e o anel V204 × V208 da planta de baixo está fechado.
+
+- No modelo, o nó existe, e o plano da montagem é idêntico com ou sem o trecho.
+- Marcar o nó como «apoia em pilar» não muda o resultado.
+- Sem a seção por trecho da V310, o lote vai até o fim e só resta a diferença de comparação da V902 (trechos de 0,0225 sobrepostos).
+
+As duas pendências vão para a fila PB.8b.
+
 As caixas de erro do lote foram fechadas pelo vigia e não param o lote. São as de sempre: «Processo não criado» de executável auxiliar ausente na instalação, no FCARPIL e no PESPLER.
 
 ### O que ficou no Estructo na OBRA-1 (balanço «ficou»)
@@ -62,6 +85,8 @@ Cada peça foi isolada tirando um elemento por vez (`rodada_pb8.py variante`), c
 - **Carga em trecho cortada no pilar**: é juntada nos três lados da fusão.
 
 ## Fila PB.8b (o que o balanço ainda guarda)
+
+- OBRA-3: V304 × P103 com a V310 de seção por trecho (o TQS perde o nó no lote); comparação da V902 (trechos sobrepostos).
 
 - Origem da lasca da L102 e do vértice repetido da L203 na importação.
 - Bloco sob pilar poligonal girado: conferir numa sonda a hipótese do original (bloco a 270°, fictício 40 × 30).

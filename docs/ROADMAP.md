@@ -2498,7 +2498,10 @@ implementado no Estructo.
   pontos, cruzamentos e linhas adicionais) e tabela de cabos com o número da RPU; «Adicionar elevação e cotas»,
   «Linhas adicionais» e grip preso a 1/12 no editor [prancha + tela]
   (`lajes/cotas_cabos.py`, `aplicacoes/cabos_laje_desenho.py`, D-1234)
-- [ ] LP.6b Elevações das RPUs e corte das ancoragens na prancha [prancha]
+- [x] LP.6b Elevação dos cabos na prancha (um desenho por grupo «F5 (4X)», H 1:50 e V 1:20 pelo critério, pontas,
+  fim dos retos, pontos altos e baixos, alturas e distâncias, apoios), vista frontal das ancoragens por feixe (placas
+  em pé numa linha) e o «Det. Fretagem» da calculadora de vigas protendidas (21.2.3) em 1:15 [prancha]
+  (`lajes/elevacao_cabos.py`, `aplicacoes/elevacao_cabos_desenho.py`, D-1235)
 - [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
   Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
   [cálculo] (`puncao/protensao.py`, D-1236)
@@ -2842,8 +2845,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     na API); viga da contenção nos cruzamentos e na divisão das lajes; LDF lê FX/FY/MX/MY das concentradas
   - [x] PB.8 [validação] Ida e volta do edifício-modelo completo e de uma obra real sem diferença fora do balanço
     (06/12/2026, D-1177, D-1178, PR #1038; `docs/validacao/PB8-IDA-E-VOLTA.md`): EST-PB8-MODELO5 e EST-PB8-OBRA-1L
-    CONFEREM; AGUARDA o aceite do gate pelo Eng. Rodrigo
-  - [ ] PB.8b O que o balanço da OBRA-1 ainda guarda (lasca/vértice repetido na importação, bloco sob pilar poligonal
+    CONFEREM; regressão com as 3 obras do T.10 (#1055, D-1179): modelo, OBRA-1 e OBRA-2 CONFEREM, OBRA-3 para (V304 × P103
+    com a V310 de seção por trecho, na fila PB.8b); AGUARDA o aceite do gate pelo Eng. Rodrigo
+  - [ ] PB.8b OBRA-3 (V304 × P103 com trecho na V310; V902 com trechos sobrepostos) e o que o balanço ainda guarda (lasca/vértice repetido na importação, bloco sob pilar poligonal
     girado, TOR/FLE, DFT, COMPAT, treliçada não retangular, carga em pilar que nasce em viga)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)

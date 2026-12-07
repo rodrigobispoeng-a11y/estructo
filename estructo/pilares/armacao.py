@@ -199,9 +199,14 @@ class LanceArmacao:
     # (("fechado", i0, j0, i1, j1), ...) com i ao longo de b e j ao longo de h, de 0 a nx − 1 e ny − 1; o estribo
     # envolve as barras de i0..i1 × j0..j1
     estribos_extra: tuple = ()
+    # D-1360 (EO.5): (nº do lance do edifício na base, nº no topo), como o TQS numera («P101 Lances 3 - 4»: o lance 3
+    # vai do Superior ao Hall e o 4 do Hall à Cobertura; o lance contínuo pelo Hall sem travamento leva os dois);
+    # () = sem a numeração do edifício (título pela ordem no pilar, como antes)
+    numeros: tuple = field(default=(), compare=False)
 
     def __post_init__(self) -> None:
         # do JSON as listas voltam como listas: tuplas, para comparar e para o hash
+        object.__setattr__(self, "numeros", tuple(self.numeros))
         object.__setattr__(self, "grampos_extra", tuple(tuple(p) for p in self.grampos_extra))
         object.__setattr__(self, "estribos_extra", tuple(tuple(p) for p in self.estribos_extra))
 

@@ -341,6 +341,7 @@ def exportar_planta_formas(vista, caminho=None, config=None, tabela=None, unidad
     estilo = getattr(vista, "estilo_projeto", None)
     estilo_cota = pd.EstiloCota.do_estilo(estilo) if estilo is not None else None
     tracos = arquitetura_ao_fundo(vista, tracos, ambientes)
+    tracos = so_o_encarte(vista, tracos)
     tracos = tracos + tracos_dos_quantitativos(vista, tracos) + (tracos_do_titulo(vista, tracos) if titulo else [])
     return pd.gravar(tracos, config, caminho, unidade, vista.escala_vista, estilo_cota, blocos)
 
@@ -354,6 +355,14 @@ def arquitetura_ao_fundo(vista, tracos, ambientes: bool = True) -> list:
     if pav is None:
         return tracos
     return fe.arquitetura_ao_fundo(pav, tracos, vista.escala_vista, ambientes)
+
+
+def so_o_encarte(vista, tracos) -> list:
+    """EO.3 (D-1323): o pavimento pequeno encartado na folha do de baixo sai só com o que é dele."""
+    from estructo.desenho import formas_entrega as fe
+    edificio, pav_id = getattr(vista, "edificio", None), getattr(vista, "pavimento_ativo", None)
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None) if edificio is not None else None
+    return fe.so_o_encarte(edificio, pav, tracos) if pav is not None else tracos
 
 
 def tracos_do_titulo(vista, tracos) -> list:

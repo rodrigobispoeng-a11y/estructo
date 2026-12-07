@@ -54,11 +54,64 @@ def _primeira_linha(edificio, pavimento) -> str:
     return "PLANTA DE LOCAÇÃO DOS PILARES"
 
 
+# --- pavimento pequeno encartado na folha do pavimento de baixo ------------------------------------------------------
+# A entrega (folha 012) põe a «COB. HALL ENTRADA», um pavimento pequeno entre a Superior e a Cobertura, num quadro
+# tracejado na folha da Superior, com o título só com o nome (hipótese D-1323)
+FRACAO_ENCARTE = 0.25                  # área da caixa em planta, em relação ao maior pavimento
+MARGEM_QUADRO_MM = 8.0
+
+
+TRACO_QUADRO_MM = (4.0, 1.5)           # traço e espaço do quadro (mm de papel): desenhado em pedaços, sai igual em
+                                       # qualquer leitor de DXF e no PDF
+
+
+def tracejado(a, b, traco: float, espaco: float) -> list[tuple]:
+    """Os traços (pares de pontos) de a até b."""
+    import math
+    comp = math.dist(a, b)
+    if comp <= 0 or traco <= 0:
+        return []
+    ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+    saida, t = [], 0.0
+    while t < comp - 1e-12:
+        f = min(t + traco, comp)
+        saida.append(((a[0] + ux * t, a[1] + uy * t), (a[0] + ux * f, a[1] + uy * f)))
+        t = f + espaco
+    return saida
+
+
+def _area_em_planta(pavimento) -> float:
+    pts = [tuple(q) for v in getattr(pavimento, "vigas", ()) or () for q in (getattr(v, "pontos", None) or ())]
+    pts += [tuple(q) for laje in getattr(pavimento, "lajes", ()) or () for q in (getattr(laje, "contorno", None) or ())]
+    if len(pts) < 2:
+        return 0.0
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (max(xs) - min(xs)) * (max(ys) - min(ys))
+
+
+def destino_do_encarte(edificio, pavimento):
+    """O pavimento em cuja folha de fôrmas este vai encartado, ou None (folha própria): pavimento pequeno (caixa em
+    planta menor que `FRACAO_ENCARTE` da maior) que não é a Fundação nem o mais alto; vai na folha do de baixo."""
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    estruturais = sorted((p for p in edificio.pavimentos if getattr(p, "tipo", "") != TIPO_FUNDACAO),
+                         key=lambda p: p.cota)
+    if pavimento not in estruturais or pavimento is estruturais[-1]:
+        return None
+    maior = max((_area_em_planta(p) for p in estruturais), default=0.0)
+    area = _area_em_planta(pavimento)
+    if maior <= 0 or area <= 0 or area >= FRACAO_ENCARTE * maior:
+        return None
+    i = estruturais.index(pavimento)
+    abaixo = [p for p in estruturais[:i] if _area_em_planta(p) >= FRACAO_ENCARTE * maior]
+    return abaixo[-1] if abaixo else None
+
+
 def linhas_do_titulo(edificio, pavimento, escala: float) -> list[tuple[str, float]]:
     """[(texto, altura em mm de papel)] das três linhas do título, de cima para baixo."""
     instancias = edificio.instancias_de(pavimento.id) if hasattr(edificio, "instancias_de") else []
     cota = instancias[0].cota if instancias else pavimento.cota
-    textos = (_primeira_linha(edificio, pavimento), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
+    encartado = hasattr(edificio, "pavimentos") and destino_do_encarte(edificio, pavimento) is not None
+    textos = (nome_curto(pavimento) if encartado else _primeira_linha(edificio, pavimento), f"NÍVEL: {texto_do_nivel(cota)}", f"ESCALA 1/{round(escala)}")
     return list(zip(textos, ALTURAS_TITULO_MM))
 
 
@@ -97,9 +150,19 @@ def tracos_do_titulo(edificio, pavimento, tracos, escala: float) -> list:
         bases = [max(ys) + AFASTAMENTO_TITULO_MM * k]     # linha de base da última linha
         for entre in reversed(ENTRELINHAS_TITULO_MM):
             bases.insert(0, bases[0] + entre * k)
-    return [pd.Traco("Título", "texto", "texto", (((min(xs), y),),), texto=texto, altura=altura * k,
-                     espessura_mm=esp)
-            for (texto, altura), y, esp in zip(linhas, bases, ESPESSURAS_TITULO_MM)]
+    saida = [pd.Traco("Título", "texto", "texto", (((min(xs), y),),), texto=texto, altura=altura * k,
+                      espessura_mm=esp)
+             for (texto, altura), y, esp in zip(linhas, bases, ESPESSURAS_TITULO_MM)]
+    if destino_do_encarte(edificio, pavimento) is not None:
+        # o quadro tracejado em volta do desenho e do título (folha 012)
+        m = MARGEM_QUADRO_MM * k
+        topo = bases[0] + linhas[0][1] * k
+        x0, y0, x1, y1 = min(xs) - m, min(ys) - m, max(xs) + m, max(max(ys), topo) + m
+        cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        tracos_q = tuple(t for a, b in zip(cantos, cantos[1:]) for t in tracejado(a, b, TRACO_QUADRO_MM[0] * k,
+                                                                                TRACO_QUADRO_MM[1] * k))
+        saida.append(pd.Traco("Título", "quadro", "linha", tracos_q))
+    return saida
 
 
 # --- detalhes típicos sugeridos ----------------------------------------------------------------------------------------
@@ -158,7 +221,7 @@ def tipicos_sugeridos(edificio, pavimento, nomes_na_biblioteca=None) -> list[str
     - corte das lajes treliçadas, um por espessura treliçada do edifício (LAJ-CORTE-H16, -H20...), no pavimento com
       treliçada;
     - viga semi-invertida: laje treliçada com desnível entre vigas e lajes no pavimento;
-    - vigota justaposta (parede sobre laje): laje treliçada com carga linear (alvenaria);
+    - vigota justaposta (parede sobre laje): laje treliçada com carga linear (alvenaria), fora da Cobertura e do Ático;
     - base de caixa d'água: o pavimento mais baixo com laje de carga `CARGA_CAIXA_DAGUA` ou mais (na OBRA-3, a
       Cobertura, onde as caixas ficam; o Ático, a tampa, não leva).
     Com `nomes_na_biblioteca`, só os que a biblioteca tem, na ordem acima."""
@@ -178,7 +241,9 @@ def tipicos_sugeridos(edificio, pavimento, nomes_na_biblioteca=None) -> list[str
         lista.append(f"{PREFIXO_CORTE_LAJE}{h}")
     if trelicadas and len(_desniveis(pavimento)) > 1:
         lista.append(TIPICO_SEMI_INVERTIDA)
-    if any(getattr(laje, "cargas_lineares", None) for laje in trelicadas):
+    if getattr(pavimento, "tipo", "") not in ("Cobertura", "Ático") and any(
+            getattr(laje, "cargas_lineares", None) for laje in trelicadas):
+        # na cobertura a carga linear é platibanda/telhado, não parede de ambiente (021 não leva; 012 leva)
         lista.append(TIPICO_VIGOTA_JUSTAPOSTA)
     if _base_da_caixa_dagua(edificio, pavimento):
         lista.append(TIPICO_CAIXA_DAGUA)
@@ -327,3 +392,21 @@ def _textos_dos_ambientes(referencias, caixa, escala: float, pd) -> list:
             saida.append(pd.Traco("Vizinho", "linha", "texto", (((px - largura / 2, py - h / 2),),), texto=texto,
                                   altura=h, elemento_id=d.id))
     return saida
+
+
+FOLGA_ENCARTE_M = 0.5
+
+
+def so_o_encarte(edificio, pavimento, tracos) -> list:
+    """A planta do pavimento encartado só com o que é dele: os traços inteiros dentro da caixa das vigas e lajes (com
+    `FOLGA_ENCARTE_M`); os pilares que só passam, o vizinho e as notas longe dele ficam de fora (folha 012). Pavimento
+    com folha própria: a lista volta como veio."""
+    if destino_do_encarte(edificio, pavimento) is None:
+        return list(tracos)
+    caixa = _caixa([t for t in tracos if t.objeto in ("Viga", "Laje")])
+    if caixa is None:
+        return list(tracos)
+    f = FOLGA_ENCARTE_M
+    x0, y0, x1, y1 = caixa[0] - f, caixa[1] - f, caixa[2] + f, caixa[3] + f
+    return [t for t in tracos
+            if all(x0 <= x <= x1 and y0 <= y <= y1 for anel in t.pontos for x, y in anel)]

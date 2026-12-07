@@ -120,8 +120,12 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
         edificio.cortes = cortes_originais + r.cortes
     try:
         if FORMAS in categorias:
+            from estructo.desenho import formas_entrega as fe
             for p in pav_formas:
                 passo(f"Planta de fôrmas e corte — {p.nome}")
+                if fe.destino_do_encarte(edificio, p) is not None and not any(
+                        x.conteudo == "Formas" and x.pavimento_id == p.id for x in edificio.folhas):
+                    continue                # EO.3 (D-1323): vai encartado na folha do pavimento de baixo
                 f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id), None)
                 if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
                     i = edificio.folhas.index(f)
@@ -327,6 +331,8 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
         if usada is not None and getattr(c, "tipicos_formas", True):
             _tipicos_na_folha(edificio, folha, pavimento, doc, c, por, r)
+        if usada is not None:
+            _encartes_na_folha(edificio, folha, pavimento, doc, planta, c, por, r)
     return difs
 
 
@@ -473,14 +479,7 @@ def _tipicos_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None
     detalhes = tipicos_do_pavimento(edificio, pavimento, c, biblioteca_de_tipicos())
     if not detalhes:
         return
-    p = fl.papel_da_folha(folha, c)
-    a = c.afastamento_moldura
-    v_planta = next((v for v in edificio.vistas_folha if v.folha_id == folha.id and v.documento_id == planta_doc.id),
-                    None)
-    caixa_planta = fl.caixa_no_papel(v_planta, planta_doc) if v_planta is not None else None
-    limite = ((p.reservas or {}).get("notas") or p.carimbo)[0] - a
-    x0 = (caixa_planta[2] + c.espacamento_horizontal) if caixa_planta is not None else p.moldura[0] + a
-    zona = (x0, p.moldura[1] + a, limite, p.moldura[3] - a)
+    zona = _zona_ao_lado(edificio, folha, planta_doc, c)
     postos = []
     for det in detalhes:
         doc = dataclasses.replace(dd.de_detalhe(det), id=_novo_id())
@@ -493,6 +492,46 @@ def _tipicos_na_folha(edificio, folha, pavimento, planta_doc, c, por, r) -> None
             postos.append(det.nome)
     if postos:
         r.resumo.append(f"Detalhes típicos — {pavimento.nome}: " + ", ".join(postos))
+
+
+def _zona_ao_lado(edificio, folha, planta_doc, c):
+    """A faixa entre a planta e as notas (x0, y0, x1, y1 em mm de papel), na altura toda da moldura."""
+    from estructo.desenho import folha as fl
+    p = fl.papel_da_folha(folha, c)
+    a = c.afastamento_moldura
+    v_planta = next((v for v in edificio.vistas_folha if v.folha_id == folha.id and v.documento_id == planta_doc.id),
+                    None)
+    caixa_planta = fl.caixa_no_papel(v_planta, planta_doc) if v_planta is not None else None
+    limite = ((p.reservas or {}).get("notas") or p.carimbo)[0] - a
+    x0 = (caixa_planta[2] + c.espacamento_horizontal) if caixa_planta is not None else p.moldura[0] + a
+    return (x0, p.moldura[1] + a, limite, p.moldura[3] - a)
+
+
+def _encartes_na_folha(edificio, folha, pavimento, planta_doc, planta, c, por, r) -> None:
+    """EO.3 (D-1323): os pavimentos pequenos encartados nesta folha (`formas_entrega.destino_do_encarte`), na escala da
+    planta, no primeiro lugar livre entre a planta e as notas (depois dos detalhes típicos, à esquerda deles)."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    from estructo.desenho import formas_entrega as fe
+    from estructo.desenho import planta_folha as plf
+    ja = {d.pavimento_id for d in edificio.documentos if getattr(d, "tipo", "") == plf.TIPO_PLANTA
+          for v in fl.vistas_da_folha(edificio, folha.id) if v.documento_id == d.id}
+    for enc in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        if enc.id in ja or fe.destino_do_encarte(edificio, enc) is not pavimento:
+            continue
+        dxf, n = planta(enc.id)
+        n = int(n)
+        dxf_planta, _tabela = plf.separar_tabela(dxf)
+        nome = f"Planta de fôrmas — {enc.nome}"
+        doc = plf.documento(plf.TIPO_PLANTA, nome, dxf_planta, n, enc.id)
+        cx = dd.caixa(doc)
+        w, h = (cx[2] - cx[0]) * 1000.0 / n, (cx[3] - cx[1]) * 1000.0 / n
+        pos = _lugar_na_zona(edificio, folha, w, h, _zona_ao_lado(edificio, folha, planta_doc, c), c) or \
+            fl.lugar_livre(edificio, folha, w, h, c)
+        if pos is None or por(doc, [(n, pos)]) is None:
+            r.nao_couberam.append(nome)
+        else:
+            r.resumo.append(f"{nome}: encartado na folha de {pavimento.nome}")
 
 
 def _lugar_na_zona(edificio, folha, largura: float, altura: float, zona, c) -> tuple[float, float] | None:

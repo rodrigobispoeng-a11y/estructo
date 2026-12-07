@@ -153,7 +153,7 @@ def test_cota_repetida_uma_por_vao():
 def test_detalhes_sugeridos_por_pavimento():
     from estructo.modelo.emissao import TIPO_FUNDACAO
     trel = NS(tipo="Treliçada", espessura=0.16, cargas=[], cargas_lineares=[NS()], rebaixo=0.0)
-    trel20 = NS(tipo="Treliçada", espessura=0.20, cargas=[NS(valor=5.0)], cargas_lineares=[], rebaixo=0.0)
+    trel20 = NS(tipo="Treliçada", espessura=0.20, cargas=[NS(valor=5.0)], cargas_lineares=[NS()], rebaixo=0.0)
     fund = _pav("00-FUND", TIPO_FUNDACAO, 9.5, id="f", sapatas=[1])
     ter = _pav("01-TER", "Térreo", 10.5, id="t")
     sup = _pav("02-SUP", cota=13.95, id="s", lajes=[trel])
@@ -167,6 +167,49 @@ def test_detalhes_sugeridos_por_pavimento():
     assert fe.tipicos_sugeridos(e, sup) == ["LAJ-CORTE-H16", "LAJ-CORTE-H20", "LAJ-VIGOTA-JUSTAPOSTA"]
     # a caixa d'água só no pavimento mais baixo com laje de 5 kN/m² ou mais (a Cobertura, não o Ático)
     assert fe.tipicos_sugeridos(e, cob)[-1] == "FOR-CXDG-PERSPECTIVA"
+    # parede sobre laje fora da Cobertura (a carga linear lá é platibanda; a 021 não leva)
+    assert "LAJ-VIGOTA-JUSTAPOSTA" not in fe.tipicos_sugeridos(e, cob)
     assert "FOR-CXDG-PERSPECTIVA" not in fe.tipicos_sugeridos(e, atico)
     # só os que a biblioteca tem
     assert fe.tipicos_sugeridos(e, sup, ["LAJ-CORTE-H16"]) == ["LAJ-CORTE-H16"]
+
+
+def _viga(x0, y0, x1, y1):
+    return NS(pontos=[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], dfs=0.0)
+
+
+def test_pavimento_pequeno_vai_encartado_na_folha_de_baixo():
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    fund = _pav("00-FUND", TIPO_FUNDACAO, 9.5, id="f")
+    sup = _pav("02-SUP", cota=13.95, id="s", vigas=[_viga(0, 0, 12, 20)])           # 240 m²
+    hall = _pav("03-HALL", cota=16.2, id="h", vigas=[_viga(0, 0, 4, 3)])            # 12 m² < 25 % de 240
+    cob = _pav("03-COB", "Cobertura", 17.2, id="c", vigas=[_viga(0, 0, 12, 20)])
+    atico = _pav("04-ATICO", "Ático", 19.5, id="a", vigas=[_viga(0, 0, 5, 7)])      # pequeno, mas o mais alto
+    e = NS(pavimentos=[fund, sup, hall, cob, atico], instancias_de=lambda _id: [])
+    assert fe.destino_do_encarte(e, hall) is sup
+    assert fe.destino_do_encarte(e, atico) is None and fe.destino_do_encarte(e, sup) is None
+    # título só com o nome (folha 012: «COB. HALL ENTRADA / NÍVEL / ESCALA») e quadro tracejado em volta
+    assert fe.linhas_do_titulo(e, hall, 50)[0] == ("HALL", 5.0)
+    t = fe.tracos_do_titulo(e, hall, [pd.Traco("Viga", "face", "linha", (((0.0, 0.0), (4.0, 3.0)),))], 50)
+    quadro = [x for x in t if x.parte == "quadro"]
+    assert len(quadro) == 1 and len(quadro[0].pontos) > 4                          # em pedaços (tracejado)
+    xs = [p[0] for seg in quadro[0].pontos for p in seg]
+    assert min(xs) == pytest.approx(-8 * 0.05) and max(xs) == pytest.approx(4 + 8 * 0.05)   # 8 mm de folga
+
+
+def test_so_o_encarte_tira_o_que_nao_e_do_pavimento():
+    from estructo.modelo.emissao import TIPO_FUNDACAO
+    sup = _pav("02-SUP", cota=13.95, id="s", vigas=[_viga(0, 0, 12, 20)])
+    hall = _pav("03-HALL", cota=16.2, id="h", vigas=[_viga(0, 0, 4, 3)])
+    cob = _pav("03-COB", "Cobertura", 17.2, id="c", vigas=[_viga(0, 0, 12, 20)])
+    e = NS(pavimentos=[_pav("F", TIPO_FUNDACAO, 9.5, id="f"), sup, hall, cob])
+    viga = pd.Traco("Viga", "face", "linha", (((0.0, 0.0), (4.0, 3.0)),))
+    pilar_perto = pd.Traco("Pilar", "contorno", "linha", (((4.1, 3.1), (4.4, 3.4)),))
+    pilar_longe = pd.Traco("Pilar", "contorno", "linha", (((10.0, 18.0), (10.3, 18.3)),))
+    assert fe.so_o_encarte(e, hall, [viga, pilar_perto, pilar_longe]) == [viga, pilar_perto]
+    assert fe.so_o_encarte(e, sup, [viga, pilar_longe]) == [viga, pilar_longe]
+
+
+def test_tracejado():
+    segs = fe.tracejado((0.0, 0.0), (10.0, 0.0), 4.0, 1.5)
+    assert segs == [((0.0, 0.0), (4.0, 0.0)), ((5.5, 0.0), (9.5, 0.0))]

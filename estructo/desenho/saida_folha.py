@@ -742,6 +742,10 @@ class _FundoReportLab(BackendInterface):
             self._cor_propria = self.cor_estribos_gabarito      # os estribos dentro da viga (18/11/2026)
         if camada == self.camada_enchimentos.upper():
             self._cor_propria = self.cor_enchimentos            # os blocos de EPS da treliçada (22/11/2026)
+        if self.cinzas and "COTA" in camada:
+            # EO.3 (Eng. Rodrigo, cartão de 07/12/2026): as cotas das plantas de fôrmas e de locação em vermelho no
+            # PDF, como na entrega do escritório (os detalhes de armadura continuam em preto)
+            self._cor_propria = COR_COTA_PLANTA_PDF
         if self.cinzas and "VIZINHO" in camada:
             # EO.3 (07/12/2026, D-1322): a arquitetura ao fundo (e o pavimento vizinho) em cinza, como a máscara de
             # arquitetura das folhas de fôrmas do escritório (nível 153 impresso em cinza)
@@ -848,6 +852,7 @@ def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None
 
 
 COR_FUNDO_PLANTA_PDF = "#A0A0A0"
+COR_COTA_PLANTA_PDF = "#FF0000"
 
 
 def _e_cinza(cor: str) -> bool:

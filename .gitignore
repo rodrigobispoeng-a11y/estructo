@@ -4,6 +4,8 @@ __pycache__/
 logs/
 baselines/
 privado/
+# 07/12/2026: biblioteca padrão e template do escritório (carimbo com logotipo, notas): particulares, fora do git
+biblioteca-padrao/
 *.tqs
 LAYERST*.DAT
 

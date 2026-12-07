@@ -314,9 +314,40 @@ def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c,
     doc.aplicacao["coluna_das_notas"] = True
     doc.aplicacao["largura_mm"] = largura
     cx = dd.caixa(doc)
-    pos = plf.posicao_da_tabela(folha, (cx[2] - cx[0]) * 1000.0 / escala, (cx[3] - cx[1]) * 1000.0 / escala, c)
+    altura = (cx[3] - cx[1]) * 1000.0 / escala
+    pos = plf.posicao_da_tabela(folha, (cx[2] - cx[0]) * 1000.0 / escala, altura, c, edificio)
     if pos is not None:
         por(doc, [(escala, pos)])
+        _notas_do_template(edificio, folha, planta_doc.pavimento_id, pos[1] + altura, c, por)
+
+
+ESCALA_NOTAS = 50          # a escala dos desenhos das notas e da simbologia (o tamanho impresso é o do template)
+
+
+def _notas_do_template(edificio, folha, pavimento_id: str, topo_tabela: float, c, por) -> None:
+    """Pedido do Eng. Rodrigo (07/12/2026 13h40): as notas padrão de fôrmas do template do escritório, exatamente como
+    nele, com os campos do projeto; a simbologia logo acima do carimbo (sob a tabela de consumo) e as notas logo acima
+    da tabela, na largura do carimbo. Só com o template particular (fora do repositório) e nas folhas de fôrmas."""
+    from estructo.desenho import planta_folha as plf
+    from estructo.desenho import template_escritorio as te
+    from estructo.desenho.carimbo import LARGURA_ESCRITORIO
+    from estructo.desenho import folha as fl
+    if not te.leva_notas(edificio, folha, c):
+        return
+    carimbo = fl.papel_da_folha(folha, c).carimbo
+    k = (carimbo[2] - carimbo[0]) / LARGURA_ESCRITORIO
+    n = int(round(ESCALA_NOTAS / k)) if k < 1.0 else ESCALA_NOTAS
+    for tipo, nome, dxf, y in (
+            (plf.TIPO_SIMBOLOGIA, "Simbologia", te.simbologia(n), carimbo[1] + te.FAIXA_SIMBOLOGIA[0] * k),
+            (plf.TIPO_NOTAS, "Notas de fôrmas", te.notas(edificio, n), topo_tabela)):
+        if dxf is None:
+            continue
+        doc = plf.documento(tipo, nome, dxf, n, pavimento_id)
+        doc.aplicacao["coluna_das_notas"] = True
+        from estructo.desenho import documento as dd
+        cx = dd.caixa(doc)
+        x = carimbo[0] + cx[0] * 1000.0 / n
+        por(doc, [(n, (x, y + (cx[1] * 1000.0 / n if tipo == plf.TIPO_SIMBOLOGIA else 0.0)))])
 
 
 def _corte_com_escala(corte) -> bool:

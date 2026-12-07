@@ -271,6 +271,7 @@ class VistaFolha(VistaDesenho2D):
             else:
                 self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
                             COR_RESERVA if e.rotulo else COR_CARIMBO)
+        self._desenhar_template(p)
         self._desenhar_marca_dagua(folha, p)
         self._desenhar_tarja(folha, p)
         self._desenhar_relacao(folha)
@@ -378,6 +379,25 @@ class VistaFolha(VistaDesenho2D):
             item.setData(1, "marca_dagua")
             self.cena.addItem(item)
             self.marca_dagua.append(item)
+
+    def _desenhar_template(self, p) -> None:
+        """07/12/2026: o carimbo do template particular do escritório (quadros, logotipo, rótulos e revisões)."""
+        from estructo.desenho import carimbo as cb
+        from estructo.desenho import template_escritorio as te
+        if not te.disponivel(self.criterios):
+            return
+        try:
+            from estructo_ui.folha.desenho_vista import grupo_do_dxf
+            grupo = grupo_do_dxf(te.carimbo())
+        except Exception:  # noqa: BLE001 (sem o template, a folha continua de pé)
+            grupo = None
+        if grupo is None:
+            return
+        x0, y0, x1, _ = p.carimbo
+        k = (x1 - x0) / cb.LARGURA_ESCRITORIO
+        grupo.setTransform(QTransform(k, 0.0, 0.0, k, x0, y0))
+        grupo.setZValue(1)
+        self.cena.addItem(grupo)
 
     def _desenhar_tarja(self, folha, p) -> None:
         """25/11/2026: a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» sobre o carimbo até «Liberado para obra»."""

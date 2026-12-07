@@ -510,6 +510,9 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         elif e.texto:
             t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
+    from estructo.desenho import template_escritorio as te
+    if te.disponivel(c):                     # 07/12/2026: o carimbo do template particular do escritório
+        te.inserir_carimbo_no_dxf(dxf, p)
     from estructo.desenho import tarja_liberacao as tl
     if tl.vai_na_folha(folha, c):            # 25/11/2026: a tarja «projeto não liberado» sobre o carimbo
         tl.inserir_no_dxf(dxf, p, c)
@@ -657,6 +660,8 @@ class _FundoReportLab(BackendInterface):
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
         self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
             entity, self.camada_ferro) or (
+            # 07/12/2026: o logotipo e as faixas do template do escritório saem nas cores dele
+            camada.startswith("TPL-") and entity.dxftype() in ("HATCH", "SOLID")) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
         if _e_hachura_de_solo(entity):

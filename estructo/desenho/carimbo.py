@@ -58,6 +58,13 @@ REVISOES_ESCRITORIO = (163.4, 171.4, 5.0, 5)     # base do cabeçalho, topo do c
 COLUNAS_ESCRITORIO = (("REV", 0.0, 15.0), ("DES.", 15.0, 30.0), ("DESCRIÇÃO", 30.0, 151.0), ("DATA", 151.0, 175.0))
 H_ROTULO, H_VALOR, H_NOME, H_FOLHA = 2.5, 3.0, 4.0, 8.0     # alturas de texto da referência (mm)
 H_REVISAO, H_OBSERVACAO = 2.0, 2.7
+
+
+def altura_escritorio(criterios=None) -> float:
+    """Altura (mm) do carimbo do escritório com a tabela de revisões: a da referência 004 ou, com o template
+    particular do escritório (07/12/2026), a do template."""
+    from estructo.desenho import template_escritorio as te
+    return te.TOPO_CARIMBO if te.disponivel(criterios) else ALTURA_ESCRITORIO
 FATOR_ESCRITORIO = 0.95              # largura média da letra maiúscula / altura (Romans espaçada da referência)
 
 
@@ -297,11 +304,19 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     """O carimbo do escritório (P.7m5), com as medidas da referência 004. Os textos fixos são os da referência; os
     valores vêm do projeto (obra, local, proprietário, autores), da folha (data, assunto, número, formato, revisões)
     e dos critérios (escritório, desenhista, observações)."""
+    from estructo.desenho import template_escritorio as te
     x0, y0 = papel.carimbo[0], papel.carimbo[1]
     esc = (papel.carimbo[2] - papel.carimbo[0]) / LARGURA_ESCRITORIO    # 1, ou menos quando o papel é pequeno
     saida: list[ElementoCarimbo] = []
+    # 07/12/2026: com o template particular do escritório, os quadros, o logotipo, os dados do escritório e os rótulos
+    # são os do template (desenhado à parte, `template_escritorio.carimbo`); aqui só os valores, nas células dele
+    # (autores, local e logotipo 4,9 mm acima dos da referência 004; revisões em três linhas)
+    modelo = te.disponivel(criterios)
+    dy_alto = te.DESLOCAMENTO_QUADROS if modelo else 0.0
 
     def linha(a, b, campo=""):
+        if modelo and campo != "observacoes":
+            return
         saida.append(ElementoCarimbo("linha", [(x0 + esc * a[0], y0 + esc * a[1]), (x0 + esc * b[0], y0 + esc * b[1])],
                                      campo=campo))
 
@@ -311,6 +326,11 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
             linha(p, q, campo)
 
     def texto(campo, valor, x, y, largura, altura, rotulo=False, centro=False):
+        # os autores do template são os do escritório (nomes e CREA fixos no template, 07/12/2026)
+        if modelo and ((rotulo and campo != "observacoes") or campo in ("faixa", "logo", "autores")):
+            return
+        if modelo and campo in ("autores", "local"):
+            y += dy_alto
         t, h = ajustar(str(valor or ""), largura, altura, FATOR_ESCRITORIO)
         if not t:
             return
@@ -320,14 +340,17 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
 
     q = QUADROS_ESCRITORIO
     a, b, cx, d = q["faixa"]                     # a faixa cheia primeiro: as linhas ficam por cima
-    saida.append(ElementoCarimbo("faixa", [(x0 + esc * a, y0 + esc * b), (x0 + esc * cx, y0 + esc * b),
-                                           (x0 + esc * cx, y0 + esc * d), (x0 + esc * a, y0 + esc * d)], campo="faixa"))
+    if not modelo:
+        saida.append(ElementoCarimbo("faixa", [(x0 + esc * a, y0 + esc * b), (x0 + esc * cx, y0 + esc * b),
+                                               (x0 + esc * cx, y0 + esc * d), (x0 + esc * a, y0 + esc * d)],
+                                     campo="faixa"))
     for nome, r in q.items():
         caixa(r, nome)
     texto("faixa", "PROJETO ESTRUTURAL", 2.0, 36.2, 144.0, H_NOME, centro=True)
     # data, arquivo (código da folha), assunto (título em duas linhas)
     texto("data", "DATA", 4.0, 27.5, 38.0, H_ROTULO, rotulo=True)
-    texto("data", dados.get("data", ""), 9.5, 22.0, 32.5, H_VALOR)
+    texto("data", te.data_do_carimbo(dados.get("data", "")) if modelo else dados.get("data", ""),
+          9.5, 22.0, 32.5, H_VALOR)
     texto("arquivo", "ARQ. ESTRUTURAL", 4.0, 11.7, 38.0, H_ROTULO, rotulo=True)
     codigo = str(dados.get("codigo", ""))
     if ajustar(codigo, 38.0, H_ROTULO, FATOR_ESCRITORIO)[0] != codigo and "-" in codigo:
@@ -374,7 +397,7 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     texto("logo", endereco, 2.0, 132.5, 171.0, H_VALOR, centro=True)
     texto("logo", contato, 2.0, 127.0, 171.0, H_VALOR, centro=True)
     # revisões: cabeçalho embaixo, linhas 00 a 04 subindo
-    base, topo_cab, passo, n = REVISOES_ESCRITORIO
+    base, topo_cab, passo, n = te.REVISOES if modelo else REVISOES_ESCRITORIO
     ys = [base, topo_cab] + [topo_cab + passo * (k + 1) for k in range(n)]
     for y in ys:
         linha((0.0, y), (LARGURA_ESCRITORIO, y), "revisoes")
@@ -385,9 +408,15 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
         texto("revisoes", rot, xa + 5.1 if rot == "REV" else xa + 4.1 if rot == "DES." else xa + 3.0
               if rot == "DESCRIÇÃO" else xa + 9.1, base + 2.8, xb - xa, H_ROTULO, rotulo=True)
     revisoes = list(dados.get("revisoes", []))
+    if modelo:
+        revisoes = revisoes[-n:]                 # o template tem três linhas: as três últimas revisões
     for k in range(n):
         y = topo_cab + passo * k + 1.5
-        texto("revisoes", f"{k:02d}", 6.3, y, 8.7, H_REVISAO)
+        if modelo:
+            if k < len(revisoes):
+                texto("revisoes", str(revisoes[k][0]).lstrip("R") or f"{k:02d}", 6.3, y, 8.7, H_REVISAO)
+        else:
+            texto("revisoes", f"{k:02d}", 6.3, y, 8.7, H_REVISAO)
         if k < len(revisoes):
             _rot, data, descricao = revisoes[k]
             texto("revisoes", dados.get("desenhista", ""), 19.4, y, 10.6, H_REVISAO)
@@ -396,7 +425,8 @@ def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCari
     # observações (só na armação)
     obs = dados.get("observacoes", "")
     if obs:
-        oy0, oy1 = ALTURA_ESCRITORIO + 2.0, ALTURA_ESCRITORIO + ALTURA_OBSERVACOES
+        alt = altura_escritorio(criterios)
+        oy0, oy1 = alt + 2.0, alt + ALTURA_OBSERVACOES
         caixa((0.0, oy0, LARGURA_ESCRITORIO, oy1), "observacoes")
         texto("observacoes", "OBSERVAÇÕES:", 2.8, oy1 - 7.1, 170.0, H_OBSERVACAO, rotulo=True)
         y = oy1 - 14.9

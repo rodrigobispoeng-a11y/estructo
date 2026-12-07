@@ -10,6 +10,10 @@ for pacote in ("estructo", "estructo_ui", "ezdxf", "reportlab", "ifcopenshell", 
     dados += collect_data_files(pacote)
 # versão gravada no build (estructo/versao.py, ler_versao_empacotada); a cópia instalada não tem git
 dados += [("../estructo/versao_empacotada.json", "estructo")]
+# 07/12/2026: o template do escritório (carimbo com logotipo, notas de fôrmas) vem da pasta particular
+# biblioteca-padrao/ da cópia local (fora do git, o repositório é público); sem ele, o instalador sai sem o template
+if __import__("os").path.isfile("../biblioteca-padrao/template-escritorio.dxf"):
+    dados += [("../biblioteca-padrao/template-escritorio.dxf", "biblioteca-padrao")]
 
 a = Analysis(
     ["../app.py"],

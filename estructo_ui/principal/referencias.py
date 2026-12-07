@@ -539,6 +539,14 @@ class ReferenciasExternasMixin:
         trocados = 0
         for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
             doc = docs.get(v.documento_id)
+            if doc is not None and doc.tipo == plf.TIPO_NOTAS:
+                # 07/12/2026: as notas do template do escritório com os campos do projeto de agora (fck, cobrimentos)
+                from estructo.desenho import template_escritorio as te
+                dxf = te.notas(edificio, v.escala)
+                if dxf is not None and not plf.mesmo_desenho(doc, dxf) \
+                        and self._executar_dominio(plf.trocar_dxf(edificio, doc.id, dxf)):
+                    trocados += 1
+                continue
             if doc is None or not (plf.e_planta(doc) or plf.e_corte(doc)) or not doc.pavimento_id:
                 continue
             try:

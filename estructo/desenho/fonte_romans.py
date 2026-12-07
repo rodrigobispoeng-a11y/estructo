@@ -77,5 +77,9 @@ def registrar_no_ezdxf() -> None:
     import ezdxf
     from ezdxf.fonts import fonts
     fonts.font_manager.scan_all([str(PASTA_FONTES)])
+    # 07/12/2026: as notas do template do escritório são em Arial; sem ela (Linux), a Liberation Sans, de mesma
+    # largura, no lugar da fonte genérica (mais larga: as linhas passavam da coluna das notas)
+    fonts.font_manager.add_synonyms({"LiberationSans-Regular.ttf": "arial.ttf",
+                                     "LiberationSans-Bold.ttf": "arialbd.ttf"}, reverse=False)
     ezdxf.options.set("drawing-addon", "shx_resolve_order", "lst")
     _registrado = True

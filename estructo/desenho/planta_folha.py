@@ -23,6 +23,8 @@ TIPO_PLANTA = "planta_formas"
 TIPO_CORTE = "corte_esquematico"
 TIPO_TABELA = "tabela_consumo"          # 07/12/2026: o «CONSUMO PREVISTO DE MATERIAIS» da planta, sobre o carimbo
 CAMADAS_TABELA = ("NOTA-CAIXA", "NOTA-TEXTO")     # as camadas da tabela na planta (as de `saida_folha.tabela_embaixo`)
+TIPO_NOTAS = "notas_formas"              # 07/12/2026: as notas do template particular do escritório
+TIPO_SIMBOLOGIA = "simbologia_formas"    # 07/12/2026: a simbologia do template, sob a tabela de consumo
 APLICACAO = "desenho_da_tela"           # aplicacao["tipo"] dos dois
 NIVEL_CAIXA = 1
 NOME_NIVEL_CAIXA = "Caixa do desenho (não sai)"
@@ -42,6 +44,10 @@ def e_planta(doc) -> bool:
 
 def e_corte(doc) -> bool:
     return e_desenho_da_tela(doc) and doc.tipo == TIPO_CORTE
+
+
+def e_notas(doc) -> bool:
+    return e_desenho_da_tela(doc) and doc.tipo in (TIPO_NOTAS, TIPO_SIMBOLOGIA)
 
 
 def e_tabela(doc) -> bool:
@@ -142,7 +148,8 @@ def tabela_da_planta(edificio, planta_doc):
                  and (d.aplicacao or {}).get("planta") == planta_doc.id), None)
 
 
-def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None) -> tuple[float, float] | None:
+def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None,
+                      edificio=None) -> tuple[float, float] | None:
     """O canto inferior esquerdo (mm de papel) da tabela logo acima do carimbo, rente à direita dele e a meio
     afastamento da moldura acima dele. None se a folha não tem carimbo."""
     from estructo.desenho import folha as fl
@@ -152,6 +159,12 @@ def posicao_da_tabela(folha, largura_mm: float, altura_mm: float, criterios=None
     if p.carimbo is None:
         return None
     a = c.afastamento_moldura / 2
+    from estructo.desenho import template_escritorio as te
+    if edificio is not None and te.leva_notas(edificio, folha, c):
+        # 07/12/2026: com o template do escritório, a tabela vai sobre a faixa escura da simbologia, como no template
+        from estructo.desenho.carimbo import LARGURA_ESCRITORIO
+        k = (p.carimbo[2] - p.carimbo[0]) / LARGURA_ESCRITORIO
+        return (p.carimbo[2] - largura_mm, p.carimbo[1] + te.FAIXA_SIMBOLOGIA[1] * k)
     return (p.carimbo[2] - largura_mm, p.carimbo[3] + a)
 
 
@@ -175,8 +188,18 @@ def dxf_do_texto(texto: str):
     return ezdxf.read(io.StringIO(zlib.decompress(base64.b64decode(texto)).decode("utf-8")))
 
 
+CAIXA_FIXA = "ESTRUCTO_CAIXA"      # 07/12/2026: a caixa do desenho dita por quem o fez (o quadro do template)
+
+
 def _caixa_mm(dxf) -> tuple[float, float, float, float]:
     from ezdxf import bbox
+    fixa = dxf.header.custom_vars.get(CAIXA_FIXA)
+    if fixa:
+        try:
+            x0, y0, x1, y1 = (float(v) for v in fixa.split(";"))
+            return (x0, y0, x1, y1)
+        except (TypeError, ValueError):
+            pass
     e = bbox.extents(dxf.modelspace(), fast=True)
     if not e.has_data:
         raise ValueError("o desenho está vazio")
@@ -191,7 +214,7 @@ def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:
 
 def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") -> dd.DocumentoDesenho:
     """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`."""
-    if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA):
+    if tipo not in (TIPO_PLANTA, TIPO_CORTE, TIPO_TABELA, TIPO_NOTAS, TIPO_SIMBOLOGIA):
         raise ValueError(f"tipo {tipo!r}")
     caixa = _caixa_objeto(_caixa_mm(dxf))
     doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,

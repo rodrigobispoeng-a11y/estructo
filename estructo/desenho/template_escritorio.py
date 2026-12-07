@@ -1,0 +1,311 @@
+"""Template do escritório: carimbo com o logotipo, simbologia e notas padrão de fôrmas (pedidos do Eng. Rodrigo de
+07/12/2026 13h40–13h46 Cuiabá). Sem Qt.
+
+«antes, adicione as notas padrão de fôrmas» (o arquivo «carimbos e notas.dxf», folha 000-FÔRMAS); «deixe as notas
+exatamente iguais ao template»; «os campos que são variáveis: fck, cobrimento, etc; entram como campos atualizados de
+acordo com o projeto, automaticamente», «assim como dados do cliente, numero da folha, etc», «data»; «mantenha esse
+carimbo com a logo e dados do escritório salvos em uma pasta particular, sem ir para o repositório», «mas permita
+utilizá-la desde já».
+
+O template é um DXF PARTICULAR (o repositório é público): `template-escritorio.dxf`, em mm de papel, com o canto de
+baixo à esquerda do carimbo na origem, procurado como a biblioteca padrão de detalhes típicos (DT.1): a variável de
+ambiente `VARIAVEL`; no instalado, a pasta `biblioteca-padrao` dos dados do programa; rodando do código, a pasta
+`biblioteca-padrao/` da raiz da cópia local (fora do git). Sem ele, tudo segue como antes (o carimbo desenhado pelo
+código e nenhuma nota), e é assim que os testes do repositório rodam, com um template sintético quando precisam.
+
+O template tem quatro faixas, de baixo para cima (medidas do arquivo do escritório, mm): o carimbo com a tabela de
+revisões (até `TOPO_CARIMBO`), a simbologia com a faixa escura de cima (`FAIXA_SIMBOLOGIA`), o quadro do consumo
+(que o Estructo troca pela tabela de consumo da planta, 07/12/2026) e as notas (`BASE_NOTAS` para cima).
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+PASTA = "biblioteca-padrao"
+NOME_ARQUIVO = "template-escritorio.dxf"
+VARIAVEL = "ESTRUCTO_TEMPLATE_ESCRITORIO"
+
+TOPO_CARIMBO = 188.3                      # mm: o topo da tabela de revisões do template
+FAIXA_SIMBOLOGIA = (194.3, 232.2)         # mm: a simbologia e a faixa escura sobre ela (onde se apoia o consumo)
+BASE_NOTAS = 261.6                        # mm: acima do quadro do consumo do template
+DESLOCAMENTO_QUADROS = 4.9                # mm: autores, local e logotipo, acima no template (referência 004 → template)
+REVISOES = (165.3, 173.3, 5.0, 3)         # base do cabeçalho, topo do cabeçalho, altura da linha, n.º de linhas
+PREFIXO_CAMADA = "TPL-"                   # as camadas do template na folha (cores próprias no PDF)
+
+TIPO_NOTAS = "notas_formas"
+TIPO_SIMBOLOGIA = "simbologia_formas"
+CONTEUDOS_COM_NOTAS = ("Formas",)         # a planta de fôrmas dos pavimentos (a de locação tem notas próprias)
+
+_CACHE: dict = {}
+
+
+def leva_notas(edificio, folha, criterios=None) -> bool:
+    """A folha recebe a simbologia e as notas de fôrmas do template: a planta de fôrmas de um pavimento (a de locação,
+    do pavimento Fundação, tem notas próprias no arquivo do escritório e fica para depois)."""
+    if folha.conteudo not in CONTEUDOS_COM_NOTAS or not disponivel(criterios):
+        return False
+    pav = next((p for p in getattr(edificio, "pavimentos", []) if p.id == folha.pavimento_id), None)
+    return not (pav is not None and pav.tipo == "Fundação")
+
+
+def caminho() -> Path | None:
+    """O arquivo do template, ou None se esta instalação não tem (o repositório público não o leva)."""
+    import sys
+    if VARIAVEL in os.environ:              # dita (os testes a deixam vazia: sem template, como no repositório)
+        c = Path(os.environ[VARIAVEL]) if os.environ[VARIAVEL] else None
+        return c if c is not None and c.is_file() else None
+    candidatos = []
+    if getattr(sys, "_MEIPASS", None):
+        candidatos.append(Path(sys._MEIPASS) / PASTA / NOME_ARQUIVO)
+    candidatos.append(Path(__file__).resolve().parents[2] / PASTA / NOME_ARQUIVO)
+    return next((c for c in candidatos if c.is_file()), None)
+
+
+def disponivel(criterios=None) -> bool:
+    """O template vale: há o arquivo e a folha usa o carimbo do escritório."""
+    if criterios is not None and getattr(criterios, "modelo_carimbo", "") != "Escritório":
+        return False
+    return caminho() is not None
+
+
+def desenho():
+    """O DXF do template (ezdxf), lido de novo só quando o arquivo muda. None sem o arquivo."""
+    c = caminho()
+    if c is None:
+        return None
+    import ezdxf
+    chave = (str(c), c.stat().st_mtime_ns)
+    if _CACHE.get("chave") != chave:
+        _CACHE.clear()
+        _CACHE["chave"], _CACHE["dxf"] = chave, ezdxf.readfile(str(c))
+    return _CACHE["dxf"]
+
+
+def _centro_y(e) -> float | None:
+    from ezdxf import bbox
+    try:
+        caixa = bbox.extents([e])
+    except Exception:  # noqa: BLE001 (entidade sem caixa: fica de fora)
+        return None
+    if not caixa.has_data:
+        return None
+    return (caixa.extmin.y + caixa.extmax.y) / 2.0
+
+
+_ESPECIAIS = (("%%%", "%"), ("%%P", "±"), ("%%p", "±"), ("%%C", "Ø"), ("%%c", "Ø"), ("%%D", "°"), ("%%d", "°"))
+
+
+def recorte(y0: float, y1: float, base: float | None = None, escala: float = 1.0):
+    """As entidades do template com o centro entre `y0` e `y1` (mm de papel) num DXF novo, com `base` (o `y0` sem
+    ela) levado a zero e tudo multiplicado por `escala` (mm do modelo de um desenho em 1:escala). As camadas ganham o
+    prefixo `PREFIXO_CAMADA` (a camada 0 do template não se confunde com a da folha) e os códigos %%% dos textos
+    viram os caracteres. None sem o template."""
+    origem = desenho()
+    if origem is None:
+        return None
+    import ezdxf
+    from ezdxf.addons.importer import Importer
+    from ezdxf.math import Matrix44
+    novo = ezdxf.new("R2018")
+    novo.header["$INSUNITS"] = 4
+    escolhidas = [e for e in origem.modelspace() if (cy := _centro_y(e)) is not None and y0 <= cy <= y1]
+    imp = Importer(origem, novo)
+    imp.import_entities(escolhidas, novo.modelspace())
+    imp.finalize()
+    m = Matrix44.translate(0.0, -(y0 if base is None else base), 0.0) @ Matrix44.scale(escala, escala, 1.0)
+    for e in novo.modelspace():
+        e.transform(m)
+    _camadas_com_prefixo(novo)
+    for e in novo.modelspace().query("TEXT"):
+        for de, para in _ESPECIAIS:
+            e.dxf.text = e.dxf.text.replace(de, para)
+    return novo
+
+
+def _camadas_com_prefixo(dxf) -> None:
+    nomes = {}
+    for camada in list(dxf.layers):
+        nome = camada.dxf.name
+        if nome.upper() in ("DEFPOINTS",) or nome.startswith(PREFIXO_CAMADA):
+            continue
+        novo = PREFIXO_CAMADA + nome
+        if novo not in dxf.layers:
+            dxf.layers.add(novo, color=camada.dxf.color)
+        nomes[nome] = novo
+    for layout in [dxf.modelspace(), *dxf.blocks]:
+        for e in layout:
+            camada = e.dxf.get("layer", "0")
+            if camada in nomes:
+                e.dxf.layer = nomes[camada]
+
+
+# --- carimbo ----------------------------------------------------------------------------------------------------------
+def carimbo(escala: float = 1.0):
+    """O carimbo do template (quadros, logotipo, dados do escritório, rótulos e tabela de revisões), sem o nome do
+    arquivo do template que fica embaixo dele. None sem o template."""
+    return recorte(0.0, TOPO_CARIMBO + 1.0, base=0.0, escala=escala)
+
+
+# --- notas e simbologia (folhas de fôrmas) ----------------------------------------------------------------------------
+LARGURA = 175.0              # mm: a largura do template (a do carimbo)
+
+
+def _caixa_fixa(dxf, altura: float, escala: float) -> None:
+    """A caixa do desenho é o quadro do template (largura do carimbo), não a dos textos: com as fontes do Estructo,
+    as linhas longas das notas passavam da coluna e a folha acusava «fora da prancha»."""
+    from estructo.desenho.planta_folha import CAIXA_FIXA
+    dxf.header.custom_vars.append(CAIXA_FIXA, f"0;0;{LARGURA * escala:g};{altura * escala:g}")
+
+
+def simbologia(escala: float = 1.0):
+    """A simbologia do template com a faixa escura de cima, com a base em zero."""
+    dxf = recorte(FAIXA_SIMBOLOGIA[0], FAIXA_SIMBOLOGIA[1] + 0.5, base=FAIXA_SIMBOLOGIA[0], escala=escala)
+    if dxf is not None:
+        _caixa_fixa(dxf, FAIXA_SIMBOLOGIA[1] - FAIXA_SIMBOLOGIA[0], escala)
+    return dxf
+
+
+def _mpa(v: float) -> str:
+    return f"{v:g}".replace(".", ",")
+
+
+def _cm(mm: float) -> str:
+    return f"{mm / 10.0:.1f}".replace(".", ",")
+
+
+def _fck(fck: float) -> str:
+    from estructo.normas.materiais_6118 import modulo_tangente_inicial
+    return f"fck = {_mpa(fck)} MPa (Eci = {modulo_tangente_inicial(fck) / 1000.0:.1f} GPa)".replace(".", ",")
+
+
+def cobrimento(edificio, elemento: str) -> float:
+    """Cobrimento nominal (mm) do elemento: o do usuário (`cobrimentos_usuario`) ou o da tabela 7.2 da NBR 6118 pela
+    CAA de projeto, a norma e o controle do edifício (como na ponte com o TQS, `tqs.ida.cobrimentos`)."""
+    from estructo.normas.durabilidade_6118 import cobrimento_nominal
+    usuario = getattr(edificio, "cobrimentos_usuario", None) or {}
+    if usuario.get(elemento) is not None:
+        return float(usuario[elemento])
+    return float(cobrimento_nominal(edificio.caa_projeto, elemento, edificio.norma,
+                                    controle_rigoroso=edificio.controle_rigoroso).valor)
+
+
+def valores_das_notas(edificio) -> dict[str, tuple[str | None, str]]:
+    """Rótulo do template → (rótulo novo ou None, valor) dos campos variáveis das notas: fck (com o Eci da NBR 6118
+    8.2.8) e cobrimentos (NBR 6118 tabela 7.2). Onde o template junta dois elementos de valores diferentes no
+    projeto, o rótulo e o valor mostram os dois (D-1301)."""
+    from estructo.normas.durabilidade_6118 import ELEMENTO_AGUA
+    saida: dict[str, tuple[str | None, str]] = {}
+    saida["- Estacas (escavadas), sapatas e blocos:"] = (None, _fck(edificio.fck_fundacoes))
+    if abs(edificio.fck_pilares - edificio.fck) < 1e-9:
+        saida["- Pilares, vigas e lajes"] = (None, _fck(edificio.fck))
+    else:
+        saida["- Pilares, vigas e lajes"] = ("- Pilares / vigas e lajes:",
+                                             f"fck = {_mpa(edificio.fck_pilares)} MPa / {_mpa(edificio.fck)} MPa")
+    saida["- Vigas/lajes protendidas:"] = (None, _fck(edificio.fck_protendidos))
+    solo, agua = cobrimento(edificio, "em contato com o solo"), cobrimento(edificio, ELEMENTO_AGUA)
+    viga, laje = cobrimento(edificio, "viga/pilar"), cobrimento(edificio, "laje")
+    saida["- Estacas, sapatas e blocos:"] = (None, f"c = {_cm(solo)} cm")
+    saida["- Reservatórios de concreto (paredes e lajes):"] = (None, f"c = {_cm(agua)} cm")
+    saida["- Piscinas/espelhos d'água:"] = (None, f"c = {_cm(agua)} cm")
+    saida["- Pilares:"] = (None, f"c = {_cm(viga)} cm")
+    if abs(viga - laje) < 1e-9:
+        saida["- Vigas e lajes:"] = (None, f"c = {_cm(viga)} cm")
+    else:
+        saida["- Vigas e lajes:"] = ("- Vigas / lajes:", f"c = {_cm(viga)} cm / {_cm(laje)} cm")
+    saida["- Escadas:"] = (None, f"c = {_cm(laje)} cm")
+    return saida
+
+
+def _ano_da_norma(edificio) -> str:
+    m = re.search(r"(19|20)\d\d", str(getattr(edificio, "norma", "")))
+    return m.group(0) if m else "2023"
+
+
+def notas(edificio, escala: float = 1.0):
+    """As notas padrão de fôrmas do template com os campos do projeto: fck e Eci, cobrimentos e a edição da NBR 6118.
+    O valor de cada campo é o texto à direita do rótulo, na mesma linha (o rótulo da primeira ocorrência: «- Pilares:»
+    e «- Escadas:» só existem nos cobrimentos e nas cargas, que ficam como no template). None sem o template."""
+    dxf = recorte(BASE_NOTAS, 1.0e9, base=BASE_NOTAS)
+    if dxf is None:
+        return None
+    textos = list(dxf.modelspace().query("TEXT"))
+    valores = valores_das_notas(edificio)
+    usados = set()
+    # do alto para baixo: os rótulos repetidos («- Escadas:» das cargas) ficam com o primeiro, o dos cobrimentos
+    for rot in sorted(textos, key=lambda t: -t.dxf.insert.y):
+        chave = rot.dxf.text.strip()
+        if chave not in valores or chave in usados:
+            continue
+        valor = [t for t in textos if t is not rot and abs(t.dxf.insert.y - rot.dxf.insert.y) < 0.5
+                 and t.dxf.insert.x > rot.dxf.insert.x + 20.0]
+        if not valor:
+            continue
+        usados.add(chave)
+        novo_rotulo, texto = valores[chave]
+        if novo_rotulo:
+            rot.dxf.text = novo_rotulo
+        min(valor, key=lambda t: t.dxf.insert.x).dxf.text = texto
+    ano = _ano_da_norma(edificio)
+    for t in textos:
+        t.dxf.text = re.sub(r"NBR 6118\.(19|20)\d\d", f"NBR 6118.{ano}", t.dxf.text)
+    from ezdxf import bbox
+    topo = bbox.extents(dxf.modelspace()).extmax.y
+    if escala != 1.0:
+        from ezdxf.math import Matrix44
+        m = Matrix44.scale(escala, escala, 1.0)
+        for e in dxf.modelspace():
+            e.transform(m)
+    _caixa_fixa(dxf, topo, escala)
+    return dxf
+
+
+def data_do_carimbo(data: str) -> str:
+    """A data do carimbo como no template («dezembro/2025»): o mês e o ano da data da folha (dd/mm/aaaa ou
+    aaaa-mm-dd); vazia, a de hoje (a folha ainda não emitida mostra o mês em que está sendo feita)."""
+    import datetime as dt
+    meses = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+             "novembro", "dezembro")
+    texto = (data or "").strip()
+    m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", texto) or None
+    if m:
+        mes, ano = int(m.group(2)), int(m.group(3))
+    else:
+        m = re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})", texto)
+        if m:
+            mes, ano = int(m.group(2)), int(m.group(1))
+        elif texto:
+            return texto
+        else:
+            hoje = dt.date.today()
+            mes, ano = hoje.month, hoje.year
+    return f"{meses[mes - 1]}/{ano}" if 1 <= mes <= 12 else texto
+
+
+# --- o carimbo do template na folha -----------------------------------------------------------------------------------
+NOME_BLOCO_CARIMBO = "TEMPLATE_CARIMBO"
+
+
+def bloco_no_dxf(dxf, origem, nome: str) -> str:
+    """As entidades de `origem` (um recorte) num bloco `nome` do `dxf` (criado uma vez), com camadas, estilos e blocos
+    internos (o logotipo)."""
+    if nome not in dxf.blocks:
+        from ezdxf.addons.importer import Importer
+        bloco = dxf.blocks.new(nome)
+        imp = Importer(origem, dxf)
+        imp.import_entities(origem.modelspace(), target_layout=bloco)
+        imp.finalize()
+    return nome
+
+
+def inserir_carimbo_no_dxf(dxf, papel) -> None:
+    """O carimbo do template no canto do carimbo do papel, na escala dele (1, ou menos no papel pequeno)."""
+    from estructo.desenho import carimbo as cb
+    origem = carimbo()
+    if origem is None:
+        return
+    x0, y0, x1, _ = papel.carimbo
+    k = (x1 - x0) / cb.LARGURA_ESCRITORIO
+    dxf.modelspace().add_blockref(bloco_no_dxf(dxf, origem, NOME_BLOCO_CARIMBO), (x0, y0),
+                                  dxfattribs={"xscale": k, "yscale": k})

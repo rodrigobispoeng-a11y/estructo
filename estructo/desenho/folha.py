@@ -86,11 +86,12 @@ def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
     igual quando não cabem na moldura (A4; hipótese D-349); o provisório, as dos critérios (`largura_selo`,
     `altura_selo`)."""
     if getattr(c, "modelo_carimbo", "Provisório") == "Escritório":
-        from estructo.desenho.carimbo import ALTURA_ESCRITORIO, LARGURA_ESCRITORIO
+        from estructo.desenho.carimbo import LARGURA_ESCRITORIO, altura_escritorio
+        altura = altura_escritorio(c)
         k = 1.0
         if moldura is not None:
-            k = min(1.0, (moldura[2] - moldura[0]) / LARGURA_ESCRITORIO, (moldura[3] - moldura[1]) / ALTURA_ESCRITORIO)
-        return LARGURA_ESCRITORIO * k, ALTURA_ESCRITORIO * k
+            k = min(1.0, (moldura[2] - moldura[0]) / LARGURA_ESCRITORIO, (moldura[3] - moldura[1]) / altura)
+        return LARGURA_ESCRITORIO * k, altura * k
     return c.largura_selo, c.altura_selo
 
 

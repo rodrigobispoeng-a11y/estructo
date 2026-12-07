@@ -33,7 +33,9 @@ from estructo.tqs import texto_de_bytes
 TOL = 1e-3      # m
 
 _NUM = r"-?(?:\d+\.?\d*|\.\d+)"
-_LINHA_PISO = re.compile(rf"^\s*(\d+)\s+(?:(.*?)\s+)?({_NUM})\s+({_NUM})\s+\d+\b")
+# A coluna Seção é um inteiro isolado (seguido de espaço ou fim): com só «\b», no título «TIPO 1» o «1» virava a cota e
+# o «3» de «3.42» passava por Seção (OBRA-4, 06/12/2026; ver test_listagem_titulo_do_piso_com_espaco_e_numero).
+_LINHA_PISO = re.compile(rf"^\s*(\d+)\s+(?:(.*?)\s+)?({_NUM})\s+({_NUM})\s+\d+(?=\s|$)")
 _LINHA_TIPO = re.compile(rf"^(\S+)\s+({_NUM})\s+({_NUM})\s+tf/m[23]?\b")
 _CAMPO = re.compile(r"^(Edifício|Planta|Título geral|Título planta)\s*\.+\s*(.*?)\s*$")
 

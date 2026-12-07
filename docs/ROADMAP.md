@@ -2502,7 +2502,10 @@ implementado no Estructo.
   fim dos retos, pontos altos e baixos, alturas e distâncias, apoios), vista frontal das ancoragens por feixe (placas
   em pé numa linha) e o «Det. Fretagem» da calculadora de vigas protendidas (21.2.3) em 1:15 [prancha]
   (`lajes/elevacao_cabos.py`, `aplicacoes/elevacao_cabos_desenho.py`, D-1235)
-- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
+  Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
+  [cálculo] (`puncao/protensao.py`, D-1236)
+- [ ] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
@@ -2521,7 +2524,10 @@ implementado no Estructo.
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
-- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
+  Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
+  [cálculo] (`puncao/protensao.py`, D-1236)
+- [ ] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
@@ -3014,6 +3020,12 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     viga-pilar, ligar ao A2 do CT-D4)
   - [ ] VI.10b4 Normal dos pilares por lance depois das reações corrigidas (C5)
   - [ ] VI.10c Comparação de sapatas com o TQS (SAPATAS.REP) e γz numa obra alta com vento
+  - [ ] VI.10d OBRA-4, obra alta (22 pisos, 61 m) com lajes protendidas PavPlus (pedido do Eng. Rodrigo de 06/12/2026):
+    importar, processar e comparar com o TQS a obra inteira e as lajes protendidas (perfis, perdas, hiperestático,
+    RPU/RTE, cabos); o detalhamento editado à mão não é oráculo de aço (pode vir uma versão «crua»). Dúvidas D-1260..D-1269.
+    - [x] VI.10d1 Cotas dos pisos com título «TIPO 1»: a regex da «Definição de Pisos» tomava o «1» do título por cota
+      (OBRA-4 ia com cotas 1, 2, 3, 4 m e 13 repetições de 3,95 m); Seção passa a ser inteiro isolado. Pórtico: nó do pilar ao lado
+      da ponta da viga deixou de ser «offset cruzado» (só > 120°, D-1260).
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

@@ -912,6 +912,13 @@ def _trecho(xs, ys, s_ref: float, limite: float, positivo: bool) -> tuple[float,
     return xa, xb
 
 
+def _trecho_negativo_no_apoio(xs, m_min, s_apoio: float) -> tuple[float, float]:
+    """Trecho do negativo (cap = 0) em torno do apoio. Sem momento negativo nenhum no apoio (envoltória ≥ 0 ali, só a
+    armadura mínima do apoio), o trecho é o próprio apoio e a barra sai com aℓ + ℓb de cada lado, como o negativo
+    mínimo de qualquer apoio (OBRA-4, 06/12/2026: a armação quebrava com o trecho None)."""
+    return _trecho(xs, m_min, s_apoio, 0.0, False) or (s_apoio, s_apoio)
+
+
 def _camadas(arr: dt.Arranjo, h: float) -> list[fx.Camada]:
     """Camadas do arranjo com a profundidade a partir da fibra comprimida (cm)."""
     por: dict[float, int] = {}
@@ -1318,7 +1325,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         n1 = max(n1, min(nb, ramos_a))                # D-412: os vértices do estribo com as longas
         lados = (vao_do_lado(apoio, False), vao_do_lado(apoio, True))
         a_ln = max(a_l[v.indice] for v in lados if v is not None)      # o maior aℓ dos vãos vizinhos
-        trechos = [(n1, 0.0, _trecho(env.x, env.m_min, sf.s, 0.0, False))]
+        trechos = [(n1, 0.0, _trecho_negativo_no_apoio(env.x, env.m_min, sf.s))]
         if nb > n1:
             cap = m_rd * n1 / nb
             t = _trecho(env.x, env.m_min, sf.s, cap, False)

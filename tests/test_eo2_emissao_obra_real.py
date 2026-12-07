@@ -183,22 +183,23 @@ def test_corte_do_edificio_corta_a_viga_e_ve_os_pilares():
 
 
 def test_gerar_cortes_poe_os_cortes_automaticos_numa_folha_de_cortes():
-    """Achado I1: a categoria «Cortes» no Gerar detalhamento. Sem corte no edifício, dois automáticos (A e B), cada um
-    num desenho da folha «Cortes» do edifício; `folha_do_corte` acha a folha (para as marcas das plantas, EO.3)."""
+    """Achado I1: a categoria «Cortes» no Gerar detalhamento. Sem corte no edifício, quatro automáticos (A a D, como as folhas 031
+    e 032 da entrega real), cada um num desenho da folha «Cortes» do edifício; `folha_do_corte` acha a folha (para as marcas das plantas, EO.3)."""
     from estructo.desenho import cortes_edificio as ce
     from estructo.desenho import gerar_folhas as gf
     from estructo.modelo.pranchas import CriteriosPranchas
     assert ("cortes", "Cortes do edifício") in gf.CATEGORIAS
     _p, ed, hist = _edificio_com_cortes()
     r = gf.gerar(ed, {"cortes"}, None, CriteriosPranchas())
-    assert [c.titulo for c in r.cortes] == ["A", "B"]
-    assert len(r.novas) == 1 and r.novas[0].conteudo == "Cortes" and not r.nao_couberam
+    assert [c.titulo for c in r.cortes] == ["A", "B", "C", "D"]
+    assert len(r.novas) >= 1 and r.novas[0].conteudo == "Cortes" and not r.nao_couberam
     ed.folhas.extend(r.novas)
     ed.cortes = list(r.cortes)
     hist.executar(r.diferenca)
     docs = [d for d in ed.documentos if ce.e_corte_do_edificio(d)]
-    assert sorted(d.nome for d in docs) == ["Corte A-A", "Corte B-B"]
-    assert all(ce.folha_do_corte(ed, c.id) is r.novas[0] for c in ed.cortes)
+    assert sorted(d.nome for d in docs) == ["Corte A-A", "Corte B-B", "Corte C-C", "Corte D-D"]
+    assert ce.folha_do_corte(ed, ed.cortes[0].id) is r.novas[0]
+    assert all(ce.folha_do_corte(ed, c.id) in r.novas for c in ed.cortes)
     # gerar de novo não repete
     r2 = gf.gerar(ed, {"cortes"}, None, CriteriosPranchas())
     assert not r2.novas and not r2.cortes and r2.diferenca.vazia
@@ -220,8 +221,8 @@ def test_plantas_de_formas_sao_feitas_ja_com_os_cortes_automaticos():
         return _retangulo(15000, 12000), 50
 
     r = gf.gerar(ed, {"formas", "cortes"}, [pav.id], CriteriosPranchas(), planta=planta)
-    assert vistos and vistos[0] == ["A", "B"]
-    assert [c.titulo for c in r.cortes] == ["A", "B"]
+    assert vistos and vistos[0] == ["A", "B", "C", "D"]
+    assert [c.titulo for c in r.cortes] == ["A", "B", "C", "D"]
     assert ed.cortes == []
 
 
@@ -245,3 +246,23 @@ def test_corte_do_edificio_leva_a_altura_de_piso_a_piso():
     girados = [t.dxf.text for t in dxf.modelspace().query("TEXT")
                if t.dxf.layer == "CORTE-NIVEL" and abs(t.dxf.rotation - 90.0) < 1e-6]
     assert girados[:2] == ["1,50", "3,00"]
+
+
+def test_cortes_automaticos_a_um_terco_e_dois_tercos():
+    """Oráculo à mão: edifício com pontos de x 0 a 9 e y 0 a 6 (sem pilar perto das linhas): A em y = 2 e C em y = 4
+    (x), B em x = 3 e D em x = 6 (y); A olha para +y (4 m até a borda, mais a folga), C para −y."""
+    from types import SimpleNamespace
+    from estructo.desenho import cortes_edificio as ce
+    ed = SimpleNamespace(pilares=[], pavimentos=[], cortes=[])
+    orig = ce._pontos_em_planta
+    ce._pontos_em_planta = lambda e: [(0.0, 0.0), (9.0, 6.0)]
+    try:
+        cs = ce.cortes_automaticos(ed)
+    finally:
+        ce._pontos_em_planta = orig
+    assert [c.titulo for c in cs] == ["A", "B", "C", "D"]
+    a, b, c, d = cs
+    assert a.a[1] == a.b[1] == pytest.approx(2.0) and a.b[0] > a.a[0]
+    assert c.a[1] == pytest.approx(4.0) and c.b[0] < c.a[0]
+    assert b.a[0] == pytest.approx(3.0) and d.a[0] == pytest.approx(6.0)
+    assert a.profundidade == pytest.approx(4.0 + ce.FOLGA_LINHA)

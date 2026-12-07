@@ -303,11 +303,16 @@ def _tabela_sobre_o_carimbo(edificio, folha, planta_doc, tabela, escala: int, c,
     canto inferior direito logo acima do carimbo, alinhado pela direita dele. Mora na coluna das notas."""
     from estructo.desenho import documento as dd
     from estructo.desenho import planta_folha as plf
+    from estructo.desenho import folha as fl
     pav = next((p for p in edificio.pavimentos if p.id == planta_doc.pavimento_id), None)
+    carimbo = fl.papel_da_folha(folha, c).carimbo
+    largura = carimbo[2] - carimbo[0]                    # 13h20: a tabela com a largura do carimbo
+    plf.esticar_tabela(tabela, largura * escala)
     doc = plf.documento(plf.TIPO_TABELA, f"Consumo previsto de materiais — {pav.nome if pav else ''}".rstrip(" —"),
                         tabela, escala, planta_doc.pavimento_id)
     doc.aplicacao["planta"] = planta_doc.id
     doc.aplicacao["coluna_das_notas"] = True
+    doc.aplicacao["largura_mm"] = largura
     cx = dd.caixa(doc)
     pos = plf.posicao_da_tabela(folha, (cx[2] - cx[0]) * 1000.0 / escala, (cx[3] - cx[1]) * 1000.0 / escala, c)
     if pos is not None:

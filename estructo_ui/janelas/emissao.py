@@ -395,6 +395,9 @@ class JanelaListaEmissao(QDialog):
                     self.tabela.model().index(r, 0),
                     QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
         self.tabela.resizeColumnsToContents()
+        # 07/12/2026 (Eng. Rodrigo: «aumente a largura da coluna código»): o código com folga dos dois lados
+        col = COLUNAS.index("Código")
+        self.tabela.setColumnWidth(col, self.tabela.columnWidth(col) + 40)
         self.tabela.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.tabela.blockSignals(False)
         contagem = contagem_por_status(self.folhas)

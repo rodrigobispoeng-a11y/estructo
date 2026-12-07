@@ -630,7 +630,9 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
             pts = pts[:-1]                               # o LDF fecha o polígono repetindo o primeiro ponto
         if len(pts) >= 3 and pg.ponto_no_poligono(pg.centroide(pts), contorno) != pg.FORA:
             capiteis.append(pts)
-    return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios, capiteis)
+    dados = {} if n.trelicada is None else {"trelicada": list(n.trelicada),
+                                            "numeros": list(getattr(n, "trelicada_numeros", ()) or ())}
+    return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios, capiteis, dados_tqs=dados)
 
 
 ORIGEM_FAIXA = "faixa_da_laje"        # D-1017: chave da origem da carga da laje vizinha sobre a viga faixa

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -858,6 +859,7 @@ def _nervura(laje) -> dict[str, Any]:
 ENCHIMENTOS_TRELICADA_TQS = (
     ("EPS LEV Unidirecional", "H12/33/120", 12.0, 33.0, 120.0),
 )
+TOL_ANG_VIGOTA = 0.01         # graus
 
 
 def _area_fora_das_lajes(pav, cargas: list[dict], avisos: list[str]) -> None:
@@ -924,20 +926,34 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
     f = n.forma
     e, larg = f.intereixo_x, f.vazio_superior_x                               # m
     ang = float(n.angulo) % 180.0                                              # graus (NervuraLaje)
-    ang = 0 if min(ang, 180.0 - ang) < 1e-6 else 90 if abs(ang - 90.0) < 1e-6 else None
+    # PB.8d: a vigota a 89,999° da OBRA-2 (L104, L105) é a de 90°
+    ang = 0 if min(ang, 180.0 - ang) < TOL_ANG_VIGOTA else 90 if abs(ang - 90.0) < TOL_ANG_VIGOTA else None
     if ang is None:
         avisos.append(f"{pav.nome}, {laje.nome}: treliçada com vigota a {float(n.angulo):g}° (só 0° ou 90° nesta "
                       f"fatia da ponte)")
         return None
     xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
-    retangulo = abs(abs(pg.area(laje.contorno)) - (x1 - x0) * (y1 - y0)) <= 1e-4
+    caixa = (x1 - x0) * (y1 - y0)
+    # PB.8d: os retângulos da OBRA-2 com área 1 a 6 cm² abaixo da caixa (coordenadas do LDF) são retângulos
+    retangulo = abs(abs(pg.area(laje.contorno)) - caixa) <= max(1e-4, 1e-5 * caixa)
+    lido = getattr(n, "dados_tqs", None) or {}
+    # PB.8d (D-1255): a treliçada lida do TQS volta com os blocos dela (VNERV) e o enchimento do ENCHTRE.DAT da obra; a
+    # do Estructo, retangular e sem blocos lidos, com as fileiras do S.5d
+    proprios = bool(n.vazios) and (bool(lido.get("trelicada")) or not retangulo)
     if not retangulo and not n.vazios:
         avisos.append(f"{pav.nome}, {laje.nome}: treliçada de contorno não retangular sem os blocos de enchimento "
                       f"lançados (distribua os enchimentos na laje)")
         return None
-    cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
-                if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)
+    cat = None
+    if lido.get("trelicada"):
+        fab, bloco = lido["trelicada"]
+        m = re.fullmatch(r"\s*H?\s*([\d.]+)\s*/\s*([\d.]+)\s*/\s*([\d.]+)\s*", bloco)
+        if m:
+            cat = (fab, bloco, float(m.group(1)), float(m.group(2)), float(m.group(3)))
+    if cat is None:
+        cat = next((c for c in ENCHIMENTOS_TRELICADA_TQS
+                    if abs(c[2] - _cm(f.altura)) < 0.5 and abs(c[3] - _cm(larg)) < 0.5), None)
     if cat is None or not e > larg:
         avisos.append(f"{pav.nome}, {laje.nome}: treliçada h {_cm(f.altura):g} com bloco de {_cm(larg):g} cm sem "
                       f"enchimento conferido no ENCHTRE.DAT do TQS")
@@ -947,16 +963,18 @@ def _trelicada(edificio, pav, laje, avisos: list[str]) -> dict[str, Any] | None:
     base = {"trelicada": True, "capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": float(ang),
             "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "intereixo": _cm(e),
             "catalogo_tqs": [fab, bloco], "x": [ln, larg_cm, 0.0], "y": [0.0, 0.0, 0.0], "forma": f.nome,
-            "capiteis": []}
-    if not retangulo:
-        # PB.8d (D-1255): contorno não retangular (trapézio, L, canto chanfrado): vão os blocos da própria laje (os
-        # VNERV lidos do TQS na importação ou os distribuídos no Estructo), um VNERV por bloco pelo centro, com a medida
-        # ao longo da vigota (`medida_x`; 0 = o comprimento do bloco) e a largura (`medida_y`; 0 = a da fôrma)
+            "capiteis": [], **({"linha_trelicada": list(lido["numeros"])} if lido.get("numeros") else {})}
+    if proprios:
+        # PB.8d (D-1255): os blocos da própria laje (os VNERV lidos do TQS na importação ou, no contorno não
+        # retangular, os distribuídos no Estructo), um VNERV por bloco pelo centro, com a medida ao longo da vigota
+        # (`medida_x`; 0 = o comprimento do bloco) e a largura (`medida_y`; 0 = a da fôrma)
         comp_f = _cm(f.comprimento) if f.comprimento > 0 else comp_cm
         larg_f = _cm((f.vazio_inferior_x + f.vazio_superior_x) / 2)
         base["vazios"] = [{"centro": _xy(v.centro), "dx": round(_cm(v.medida_x) if v.medida_x else comp_f, 4),
                            "dy": round(_cm(v.medida_y) if v.medida_y else larg_f, 4)} for v in n.vazios]
         return base
+    if not retangulo:
+        return None
     # vão livre: o retângulo da laje recuado de meia largura da viga que corre em cada lado
     tol = 1e-3
     recuo = [0.0, 0.0, 0.0, 0.0]                                                  # x0, y0, x1, y1

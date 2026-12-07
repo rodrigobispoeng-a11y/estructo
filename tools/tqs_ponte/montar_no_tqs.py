@@ -1313,6 +1313,14 @@ class Montador:
         geo.latticeTraverseRibEvery, geo.latticeTraverseWidth = 1, 0.0
         geo.ribbedBottomTopping = 3.0
         geo.latticeJoistWidth, geo.latticeJoistHeight, geo.latticeMiniPanel = 13.0, 3.0, 0
+        linha = n.get("linha_trelicada") or []
+        if len(linha) >= 6:
+            # PB.8d (D-1255, hipótese a conferir na rodada): a linha TRELICADA lida do original («3 10.0 3 13 3 0» nas
+            # obras reais) volta como estava, na ordem da referência «1 0 3 13 3 0» acima
+            ev, larg, capa_inf, bw, hv, mini = linha[:6]
+            geo.latticeTraverseRibEvery, geo.latticeTraverseWidth = int(ev), float(larg)
+            geo.ribbedBottomTopping = float(capa_inf)
+            geo.latticeJoistWidth, geo.latticeJoistHeight, geo.latticeMiniPanel = float(bw), float(hv), int(mini)
         self.log(f"  treliçada: enchimento «{n['catalogo_tqs'][1]}» ({n['catalogo_tqs'][0]}) do ENCHTRE.DAT, "
                  f"vigota {lnx:g} cm a cada {n['intereixo']:g}")
 

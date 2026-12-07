@@ -2507,7 +2507,9 @@ implementado no Estructo.
   [cálculo] (`puncao/protensao.py`, D-1236)
 - [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
   todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
-- [ ] LP.8 3D e IFC dos cabos de laje [tela]
+- [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
+  capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
+  IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 
@@ -2530,7 +2532,9 @@ implementado no Estructo.
   [cálculo] (`puncao/protensao.py`, D-1236)
 - [x] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) no relatório do «Detalhar
   todas» [cálculo] (`lajes/cortante_rpu.py`, D-1237)
-- [ ] LP.8 3D e IFC dos cabos de laje [tela]
+- [x] LP.8 3D e IFC dos cabos de laje [tela]: «Vista espacial» da aba Cabos na janela 3D única (cordoalhas com a
+  capa, abertas a 8 cm nas placas, ancoragens ativa e passiva do VigaCalc, ponta de 90 cm, colisões) e IfcTendon/
+  IfcTendonAnchor no IFC com armaduras (`lajes/cabos_3d.py`, D-1238)
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
 

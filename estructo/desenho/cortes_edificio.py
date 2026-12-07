@@ -35,9 +35,9 @@ ALTURA_NIVEL_MM = 2.0
 FOLGA_LINHA = 1.0                  # m: a linha de corte automática passa além do edifício
 NIVEL_COMPRIMENTO = 2.0            # m (do modelo, em 1:50 = 40 mm): a linha do nível à direita do corte
 NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do nível
-# camadas (cores ACI e espessuras em centésimos de mm; 07/12: contorno e vista 0,35, o traço único da
-# folha 031 do TQS)
-CAMADAS = {"CORTE-SECAO": (2, 35), "CORTE-HACHURA": (9, 13), "CORTE-VISTA": (2, 35), "CORTE-NOME": (3, 18),
+# camadas (cores ACI e espessuras em centésimos de mm). Pedido do Eng. Rodrigo (07/12/2026 18h53 Cuiabá): o que está
+# em vista mais fino que o cortado; contorno da seção 0,40 e vista 0,18
+CAMADAS = {"CORTE-SECAO": (2, 40), "CORTE-HACHURA": (9, 13), "CORTE-VISTA": (2, 18), "CORTE-NOME": (3, 18),
            "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
 ESTILO = "Romans"
 

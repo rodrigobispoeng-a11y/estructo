@@ -21,7 +21,10 @@ from estructo.fundacoes.blocos import arranjos as ar
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
+from estructo_ui.janelas.croqui_calculadora import CroquiBloco
 from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
+from estructo_ui.exportar_calculadora import Exportador
+from estructo_ui.ferramenta_isolada import ATUALIZADO
 from estructo_ui.ferramenta_isolada import (
     CabecalhoFerramenta, FaixaAviso, SecaoRecolhivel, aplicar_estilo, botao_principal)
 from estructo_ui.tema.qt import icone_claro
@@ -51,6 +54,7 @@ class CalculadoraBloco(QWidget):
         self.resize(1500, 900)
         crit = parametros()
         self.visualizador: VisualizadorBloco | None = None
+        self._calculado = None
 
         self.n = QComboBox()
         for n in ar.CATALOGO:
@@ -98,6 +102,11 @@ class CalculadoraBloco(QWidget):
             sec.layout_conteudo.addLayout(f)
             col.addWidget(sec)
             self.secoes[titulo] = sec
+        # 07/12/2026 (Eng. Rodrigo): croqui da geometria vivo com os campos, sem calcular
+        self.croqui = CroquiBloco()
+        self.secao_croqui = SecaoRecolhivel("Geometria em corte e planta")     # figura, fora de `secoes` (entradas)
+        self.secao_croqui.layout_conteudo.addWidget(self.croqui)
+        col.insertWidget(1, self.secao_croqui)
         self.secoes["Capacidades das estacas"].definir_aberta(False)    # como na proposta: recolhidas
         sec = SecaoRecolhivel("Casos de carga", aberta=False)
         self.secoes[sec.titulo] = sec
@@ -139,6 +148,12 @@ class CalculadoraBloco(QWidget):
         cabecalho = CabecalhoFerramenta(
             "Bloco sobre estacas", "Bloco isolado com pilar retangular centrado; não lê o modelo nem o pórtico.")
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(
+            self, "Bloco sobre estacas", documentos=self.documentos_do_detalhe,
+            em_dia=lambda: self.visualizador is not None and self.visualizador.faixa_estado.estado == ATUALIZADO,
+            situacao=lambda: (self.visualizador.faixa_estado.texto.text() if self.visualizador is not None
+                              else "")).no_cabecalho(cabecalho)
         self.faixa_tqs = FaixaAviso(AVISO_TQS)
         self.faixa_tqs.setToolTip(DETALHE_TQS)
 
@@ -173,9 +188,17 @@ class CalculadoraBloco(QWidget):
         self.n.currentIndexChanged.connect(self._entrada_mudou)
         self.arranjo.currentIndexChanged.connect(self._entrada_mudou)
         self.tabela.itemChanged.connect(self._entrada_mudou)
+        self._atualizar_croqui()
         self.calcular()
 
+    def _atualizar_croqui(self) -> None:
+        try:
+            self.croqui.definir(self._bloco_sem_solo())
+        except (ValueError, KeyError, TypeError, AttributeError):    # arranjo em troca ou campo fora: sem figura
+            self.croqui.definir(None)
+
     def _entrada_mudou(self, *_args) -> None:
+        self._atualizar_croqui()
         if self.visualizador is not None:
             self.visualizador.marcar_desatualizado()
 
@@ -231,8 +254,30 @@ class CalculadoraBloco(QWidget):
             contexto = self.visualizador.contexto()
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
+        self._calculado = (bloco, combs)            # P.12d6: a entrada do último Calcular, para o detalhe
         self.visualizador = VisualizadorBloco(bloco, combs)
         self.visualizador.faixa_tqs.hide()          # a faixa do TQS fica uma só, no alto da janela
         if contexto is not None:                   # mesma combinação, métodos, camadas e aba de antes
             self.visualizador.aplicar_contexto(contexto)
         self._layout_area.addWidget(self.visualizador)
+
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6: o detalhe do bloco do último Calcular pelo mesmo caminho do bloco lançado: treliça em todas as
+        combinações (`calculo.calcular_bloco`), armação dimensionada (`processamento._armar`) e o desenho do arranjo
+        (`blocos_do_modelo._armar`)."""
+        from estructo.aplicacoes import blocos_do_modelo as bm
+        from estructo.fundacoes.blocos import calculo as ck
+        from estructo.fundacoes.blocos import processamento as pb
+        from estructo_ui.exportar_calculadora import ErroExportacao
+        if self._calculado is None:
+            raise ErroExportacao("Sem resultado: clique em Calcular (F5).")
+        bloco, combs = self._calculado
+        crit = parametros(elemento=bloco.id)
+        item = pb.BlocoProcessado(bloco.id, bloco.id, "", list(combs))
+        item.resultado = ck.calcular_bloco(bloco, item.combinacoes, crit)
+        if item.resultado.erro_reacoes is None and not any(c.erro for c in item.resultado.combinacoes):
+            pb._armar(item, bloco, crit)
+        if item.armacao is None:
+            raise ErroExportacao(f"O bloco não detalha: {item.erro or 'sem armação'}")
+        arm, desenhar = bm._armar(bloco, int(crit.estacas_bloco_maior), item.armacao)
+        return [desenhar(bloco, arm)]

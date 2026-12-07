@@ -42,6 +42,7 @@ from estructo_ui.ferramenta_isolada import (
 )
 from estructo_ui.janelas.croqui_calculadora import CroquiEscada
 from estructo_ui.textos_tela import nas_unidades_da_tela
+from estructo_ui.exportar_calculadora import Exportador
 
 _numero = campo_numero
 
@@ -163,6 +164,8 @@ class CalculadoraEscada(QWidget):
 
         cabecalho = CabecalhoFerramenta("Calculadora de escada lisa")
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de escada lisa").no_cabecalho(cabecalho)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)

@@ -1539,6 +1539,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       Salvar como ação principal e prévia × documento salvo
     - [x] P.12d4 Demais calculadoras no mesmo padrão (pedido de 15/11): sapata (armadura calculada em destaque,
       estado Atualizado/Desatualizado/Falha), viga, seção oblíqua e viga alavanca; indicador `CartaoIndicador` comum
+    - [x] P.12d5 Croqui vivo (pedido do Eng. Rodrigo de 07/12/2026): em todas as calculadoras a figura da geometria
+      acompanha os campos sem o Calcular (viga, pilar, protendida, seção oblíqua e bloco, que ganhou corte e planta;
+      as demais já eram vivas); o que vem do resultado sai da figura até o Calcular, com aviso âmbar
+    - [ ] P.12d6 Exportar o detalhe de armaduras em DXF e o memorial de cálculo em PDF em todas as calculadoras
+      (pedido do Eng. Rodrigo de 07/12/2026)
+      - [x] P.12d6a Botões «Detalhe DXF» e «Memorial PDF» no cabeçalho de todas as calculadoras; memorial em todas;
+        DXF do detalhe que já existe (laje, estaca, punção, muro, sapata, bloco)
+      - [ ] P.12d6b Detalhe de armaduras das que ainda não têm (viga, pilar, protendida, seção oblíqua, escada,
+        chumbamento) e o V-PRO
   - [ ] P.12e Novas calculadoras isoladas (pedido do Eng. Rodrigo de 30/11/2026), no padrão do P.12d e com o botão
     ligado por `definir_acao("calculadora.<elemento>", ...)`; abertas, depois das frentes de validação
     - [ ] P.12e1 Consolo curto com aparelho de apoio de neoprene: consolo de concreto (NBR 6118, 22.5) com a reação

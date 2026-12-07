@@ -25,6 +25,7 @@ from estructo.fundacoes.muros import estabilidade as es
 from estructo.modelo.muros import ALTURA_BLOCO_ESTACAS
 from estructo.modelo.empuxo import METODOS_EMPUXO
 from estructo.modelo.muros import SITUACOES_ETAPA, TIPOLOGIAS_MURO
+from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
     campo_numero, secao_formulario)
@@ -249,6 +250,8 @@ class CalculadoraMuro(QWidget):
         cabecalho = CabecalhoFerramenta("Calculadora de muro de arrimo")
         cabecalho.adicionar_acao(self.editor_bt)
         cabecalho.adicionar_acao(self.calcular_bt)
+        # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
+        self.exportador = Exportador(self, "Calculadora de muro de arrimo", documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
@@ -509,6 +512,20 @@ class CalculadoraMuro(QWidget):
     @property
     def resultado(self):
         return self.calculo.resultado if self.calculo is not None else None
+
+    def documentos_do_detalhe(self) -> list:
+        """P.12d6: o detalhe do muro com o arranjo do último cálculo (os mesmos documentos do muro lançado, um por
+        trecho), sem abrir o editor."""
+        from estructo.aplicacoes import do_modelo as dmo
+        from estructo.aplicacoes import muro_desenho as md
+        from estructo_ui.exportar_calculadora import ErroExportacao
+        if self.modelo is None or self.resultado is None:
+            raise ErroExportacao("Sem resultado: clique em Calcular (F5).")
+        ed, pav_id, muro = self.modelo
+        try:
+            return md.documentos(dmo.dados_do_muro(muro, self.resultado, ed, pav_id))
+        except ValueError as erro:
+            raise ErroExportacao(f"O detalhe do muro não sai: {erro}") from erro
 
     def abrir_editor(self):
         """O muro no editor de armaduras (P.6c5) com o arranjo do último cálculo. Devolve a janela (ou None)."""

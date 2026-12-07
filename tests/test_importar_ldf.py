@@ -278,7 +278,9 @@ def test_avisos_de_angulo_posicao_e_planta_faltando():
     # o lance N2 → N3 vem de N3; o N1 → N2 vem de N1, a planta mais próxima abaixo de N2, onde o pilar falta
     assert len(pg.lances) == 3
     assert any("falta em planta intermediária" in a for a in avisos)
-    assert any("ângulo em N3" in a for a in avisos)
+    # VI.10d3c (D-1265): 20 × 40 girado 90° em N3 é o retângulo 40 × 20 sem giro; o lance troca b e h e não há aviso
+    assert not any("ângulo em N3" in a for a in avisos)
+    assert (pg.lances[-1].b, pg.lances[-1].h) == pytest.approx((0.40, 0.20))
     assert any("fora do eixo" in a and "N3" in a for a in avisos)    # nó 2 em x = 4,00 contra x = 2,00
 
 
@@ -577,3 +579,22 @@ def test_buraco_do_ldf_vira_furo_na_laje():
     assert sorted((round(x, 6), round(y, 6)) for x, y in f1.contorno) == [(1.0, 0.5), (1.0, 0.9), (1.2, 0.5),
                                                                           (1.2, 0.9)]
     assert any("fora das lajes" in a for a in avisos)
+
+
+def test_parede_girada_90_entre_lances_troca_b_e_h():
+    """VI.10d3c (OBRA-4 P20, D-1265, texto inventado no mesmo formato): parede «R 25/100 ANG 90» nas plantas de baixo
+    e «R 100/19» sem ângulo em cima. Nos dois casos os 100 cm estão ao longo de x (TQS: b em x, h em y, ANG gira).
+    O Estructo guarda um ângulo por pilar (o do 1º lance, 90°): com b × h = 0,25 × 1,00 girado 90°, 1,00 fica em x.
+    O lance de cima tem de ser 0,19 × 1,00 (b e h trocados) para os 100 cm continuarem em x; antes ficava 1,00 × 0,19 e
+    a parede girava. Outro ângulo (45°) continua com o aviso de ângulo diferente."""
+    n0 = _ldf("  PW 3 NAS\n", "  PW R 25.0/100.0 ANG 90.0 BASE 12.5,50.0\n")
+    n1 = _ldf("  PW 3 CON\n", "  PW R 25.0/100.0 ANG 90.0 BASE 12.5,50.0\n")
+    n2 = _ldf("  PW 3 MOR\n", "  PW R 100.0/19.0 BASE 50.0,9.5\n")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2), 25.0)
+    (pw,) = e.pilares
+    assert pw.angulo == pytest.approx(math.pi / 2)
+    assert [(lc.b, lc.h) for lc in pw.lances] == [pytest.approx((0.25, 1.00)), pytest.approx((0.19, 1.00))]
+    assert not any("ângulo" in a for a in avisos)
+    n2b = _ldf("  PW 3 MOR\n", "  PW R 100.0/19.0 ANG 45.0 BASE 50.0,9.5\n")
+    _e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2b), 25.0)
+    assert any("ângulo em N2" in a for a in avisos)

@@ -177,7 +177,12 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         # lances entre as repetições também (uma seção por planta)
         for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1):   # nasce em repetida: os de dentro
             pt_lance, p_lance = fonte(i)
-            if not misto and (p_lance.forma != p1.forma or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6)):
+            # VI.10d3c (OBRA-4 P20, D-1265): retângulo girado de 90° (ou 270°) em relação ao primeiro lance é o mesmo
+            # retângulo com b e h trocados («R 25/100 ANG 90» embaixo e «R 100/19» em cima: parede ao longo de x nos
+            # dois); antes ficava o ângulo do primeiro com b e h do lance, e a parede de cima girava 90° no Estructo
+            giro = (p_lance.angulo - p1.angulo) % 180.0 if retangular and p_lance.forma == "R" else 0.0
+            troca = abs(giro - 90.0) <= 1e-6
+            if not misto and not troca and (p_lance.forma != p1.forma or (retangular and min(giro, 180.0 - giro) > 1e-6)):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
             if p1.forma in ("R", "C") and not inclinado and not misto:
@@ -187,6 +192,8 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                                   f"({math.dist(c, (cx, cy)) * 100:.1f} cm); importada no eixo do primeiro")
             lance = (_secao_em_poligono(pt_lance.planta, p_lance, (cx, cy)) if misto
                      else _secao(p_lance, (cx, cy)))
+            if troca and not misto:
+                lance.b, lance.h = lance.h, lance.b
             lance.pavimento_id = _id_do_pavimento(e, plantas[i])
             pil.lances.append(lance)
         e.pilares.append(pil)

@@ -60,6 +60,92 @@ class Relatorio:
         return texto + f". Unidade: {self.unidade}" + (" (do arquivo)" if self.da_unidade_do_arquivo else "") + "."
 
 
+def _tipo_linha(doc, e) -> str:
+    """DT.1: o tipo de linha efetivo da entidade (o da camada quando BYLAYER)."""
+    tl = str(e.dxf.get("linetype", "BYLAYER") or "BYLAYER")
+    if tl.upper() in ("BYLAYER", "BYBLOCK"):
+        try:
+            tl = str(doc.layers.get(e.dxf.get("layer", "0")).dxf.linetype)
+        except Exception:                                  # camada que não está na tabela
+            tl = "CONTINUOUS"
+    return tl
+
+
+class _Brutos(list):
+    """Os objetos lidos, cada um com a camada e a cor da entidade de onde veio (DT.1): `origem` é a da entidade atual."""
+    origem: tuple = ("0", 256, "CONTINUOUS", "")
+
+    def append(self, item) -> None:
+        super().append((*item, self.origem))
+
+
+FOLGA_PALAVRAS = 2.5        # alturas de texto: a maior folga entre duas palavras soltas da mesma linha que se juntam
+
+
+def _juntar_palavras(brutos: _Brutos, mm_papel: float) -> None:
+    """DT.1: o TQS grava as chamadas palavra por palavra («N2», «ø», «6.3», «C/15» em TEXTs separados, com espaços entre
+    eles); com a altura padrão elas se encostariam. Palavras da mesma camada, altura e ângulo, na mesma linha de base e
+    a menos de `FOLGA_PALAVRAS` alturas uma da outra viram um texto só, separadas por um espaço."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    textos = [k for k, (tipo, obj, _o) in enumerate(brutos) if tipo == "anot" and obj.tipo == "Texto"]
+    grupos: dict[tuple, list[int]] = {}
+    for k in textos:
+        _t, obj, (camada, *_r) = brutos[k]
+        grupos.setdefault((camada, round(obj.altura_texto, 2), round(obj.angulo % (2 * math.pi), 2)), []).append(k)
+    apagar = set()
+    for (_c, _h, ang), ks in grupos.items():
+        d, n = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+        h_un = _h / mm_papel                                 # altura em unidades do desenho
+
+        def chave(k):
+            (x, y) = brutos[k][1].pontos[0]
+            return (round((x * n[0] + y * n[1]) / (0.2 * h_un)), x * d[0] + y * d[1])
+        ks.sort(key=chave)
+        atual = None
+        for k in ks:
+            obj = brutos[k][1]
+            (x, y) = obj.pontos[0]
+            s_, t_ = x * d[0] + y * d[1], x * n[0] + y * n[1]
+            if atual is not None:
+                ka, fim, t_a = atual
+                if abs(t_ - t_a) <= 0.2 * h_un and -0.2 * h_un <= s_ - fim <= FOLGA_PALAVRAS * h_un:
+                    base = brutos[ka][1]
+                    base.texto = f"{base.texto} {obj.texto}"
+                    apagar.add(k)
+                    atual = (ka, s_ + largura_do_texto(obj.texto, _h) / mm_papel, t_a)
+                    continue
+            atual = (k, s_ + largura_do_texto(obj.texto, _h) / mm_papel, t_)
+    if apagar:
+        brutos[:] = [b for k, b in enumerate(brutos) if k not in apagar]
+
+
+# textos que ficam centrados quando a altura muda (os números das cotas); os outros crescem a partir da esquerda
+def _padronizar(brutos: _Brutos, mm_papel: float) -> None:
+    """DT.1: o nível de fôrmas de cada objeto (no fim da origem) e a altura padrão dos textos (`padrao_tipicos`). O
+    texto que muda de altura mantém a esquerda da linha de base; o das cotas (camadas de cota), o centro."""
+    from estructo.desenho import padrao_tipicos as pt
+    from estructo.desenho.fonte_romans import largura_do_texto
+    centrados = {pt.CAMADAS_FORMA[c] for c in ("COTAS", "DIMVIGA", "DIMPIL", "DIMLAJE", "COTEXTOS")}
+    _juntar_palavras(brutos, mm_papel)
+    tipos_da_camada: dict[str, Counter] = {}
+    for _t, _obj, origem in brutos:
+        tipos_da_camada.setdefault(origem[0], Counter())[origem[3]] += 1
+    hachuras = {c for c, n in tipos_da_camada.items() if set(n) == {"LINE"} and n["LINE"] >= pt.MINIMO_HACHURA}
+    for k, (tipo, obj, (camada, cor, tipo_linha, _dxf)) in enumerate(brutos):
+        texto = tipo == "anot" and obj.tipo == "Texto"
+        nivel = pt.nivel_da_camada(camada, texto=texto, cor=cor, tipo_linha=tipo_linha, hachura=camada in hachuras)
+        if texto:
+            antes = obj.altura_texto
+            novo = pt.altura_padrao(antes, nivel)
+            if nivel in centrados and abs(novo - antes) > 1e-9:
+                folga = (largura_do_texto(obj.texto, novo) - largura_do_texto(obj.texto, antes)) / 2 / mm_papel
+                (x, y), a = obj.pontos[0], obj.angulo
+                obj.pontos = [(x - folga * math.cos(a), y - folga * math.sin(a))]
+            obj.altura_texto = novo
+            nivel = pt.nivel_do_texto(nivel, antes)
+        brutos[k] = (tipo, obj, (camada, cor, nivel))
+
+
 def unidade_do_arquivo(doc) -> str | None:
     return _INSUNITS.get(int(doc.header.get("$INSUNITS", 0) or 0))
 
@@ -70,9 +156,16 @@ def _entidades(espaco):
     for e in espaco:
         if e.dxftype() in ("INSERT", "MULTILEADER", "MLEADER"):
             try:
-                yield from _entidades(list(e.virtual_entities()))
+                partes = list(e.virtual_entities())
             except Exception:                              # bloco que o ezdxf não explode: conta como fora
                 yield e
+                continue
+            for p in partes:                               # DT.1: o que está na camada 0 do bloco vai na do INSERT,
+                if p.dxf.get("layer", "0") == "0":         # e a cor BYBLOCK é a dele, como o CAD mostra
+                    p.dxf.layer = e.dxf.get("layer", "0")
+                if p.dxf.get("color", 256) == 0:
+                    p.dxf.color = e.dxf.get("color", 256)
+            yield from _entidades(partes)
         else:
             yield e
 
@@ -151,11 +244,13 @@ def _linhas_do_mtext(e) -> list[tuple[str, tuple[float, float], float, float]]:
 
 def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
              unidade: str | None = None, entidades=None,
-             no_canto: bool = True) -> tuple[dt.DetalheTipico, Relatorio]:
+             no_canto: bool = True, padrao_forma: bool = False) -> tuple[dt.DetalheTipico, Relatorio]:
     """`origem`: caminho do DXF ou documento do ezdxf. `unidade` manda sobre a do arquivo; sem nenhuma das duas, cm.
     P.5b (reabrir o DXF do editor): `entidades` troca o espaço do modelo por essas (uma camada, por exemplo) e
     `no_canto=False` mantém as coordenadas do arquivo (só convertidas para m), sem levar o canto para a origem; sem
-    nada para importar, devolve o detalhe vazio em vez de recusar."""
+    nada para importar, devolve o detalhe vazio em vez de recusar.
+    DT.1 (07/12/2026): `padrao_forma` põe cada objeto no nível de fôrmas da camada de onde veio e os textos nas alturas da
+    planta de fôrmas (`padrao_tipicos`); sem ele, tudo no nível 1 «Geral», como antes."""
     import ezdxf
     from estructo.modelo.elementos import DesenhoPlanta
     doc = origem if hasattr(origem, "modelspace") else ezdxf.readfile(str(Path(origem)))
@@ -165,7 +260,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
         raise ValueError(f"unidade desconhecida: {rel.unidade}")
     u = METROS_POR_UNIDADE[rel.unidade]
     mm_papel = u * 1000.0 / escala                       # mm de papel por unidade do desenho (alturas de texto)
-    brutos = []                                          # (tipo, dados) em unidades do desenho
+    brutos = _Brutos()                                   # (tipo, dados, (camada, cor)) em unidades do desenho
 
     def poli(pontos, fechada=False):
         pts = [(float(p[0]), float(p[1])) for p in pontos]
@@ -209,6 +304,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
 
     for e in _entidades(doc.modelspace() if entidades is None else list(entidades)):
         t = e.dxftype()
+        brutos.origem = (str(e.dxf.get("layer", "0")), int(e.dxf.get("color", 256) or 256), _tipo_linha(doc, e), t)
         if t == "LINE":
             a, b = e.dxf.start, e.dxf.end
             brutos.append(("prim", dt.Primitiva("Linha", [(a.x, a.y), (b.x, b.y)])))
@@ -352,13 +448,13 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
     # canto de baixo à esquerda da geometria (as cotas e textos podem ficar fora, como no CAD); sem geometria, o das
     # anotações
     xs, ys = [], []
-    for tipo, obj in brutos:
+    for tipo, obj, _o in brutos:
         if tipo == "prim":
             for x, y in _extremos(obj):
                 xs.append(x)
                 ys.append(y)
     if not xs:
-        for _tipo, obj in brutos:
+        for _tipo, obj, _o in brutos:
             for x, y in obj.pontos:
                 xs.append(x)
                 ys.append(y)
@@ -368,16 +464,25 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
 
     def m(p):
         return ((p[0] - x0) * u, (p[1] - y0) * u)
-    prims, anots = [], []
-    for tipo, obj in brutos:
+    if padrao_forma:
+        _padronizar(brutos, mm_papel)
+    prims, anots, niveis_p, niveis_a = [], [], [], []
+    for tipo, obj, origem in brutos:
         obj.pontos = [m(p) for p in obj.pontos]
         if tipo == "prim":
             obj.raio *= u
             prims.append(obj)
+            niveis_p.append(origem[2] if len(origem) > 2 else None)
         else:
             anots.append(obj)
+            niveis_a.append(origem[2] if len(origem) > 2 else None)
     detalhe = dt.DetalheTipico(nome=nome, categoria=categoria, escala=escala, primitivas=prims, anotacoes=anots,
                                descricao=f"Importado do DXF ({rel.unidade})")
+    if padrao_forma and (prims or anots):
+        from estructo.desenho import padrao_tipicos as pt
+        por_objeto = niveis_p + niveis_a
+        detalhe.niveis = [[n, pt.nome_do_nivel(n)] for n in sorted(set(por_objeto))]
+        detalhe.nivel_objetos = por_objeto
     if not no_canto and not (prims or anots):
         return detalhe, rel                              # P.5b: camada sem nada que entre; o relatório conta o resto
     erros = dt.validar_detalhe(detalhe)
@@ -407,7 +512,8 @@ def categoria_da_pasta(nome: str) -> str:
 
 
 def importar_pasta(pasta, biblioteca: dt.BibliotecaDetalhes, escala: int = dt.ESCALA_PADRAO,
-                   unidade: str | None = None, categorias: dict[str, str] | None = None) -> list[LinhaRelatorio]:
+                   unidade: str | None = None, categorias: dict[str, str] | None = None,
+                   padrao_forma: bool = False) -> list[LinhaRelatorio]:
     """Cadastra na `biblioteca` cada DXF de `pasta` (e subpastas). Categoria: a da subpasta de 1º nível
     (`categorias` manda; senão `categoria_da_pasta`); arquivo solto na raiz vai para a categoria da própria pasta.
     Nome do detalhe: o do arquivo sem extensão. Arquivo idêntico byte a byte a outro já lido nesta chamada fica de
@@ -437,7 +543,7 @@ def importar_pasta(pasta, biblioteca: dt.BibliotecaDetalhes, escala: int = dt.ES
             linhas.append(LinhaRelatorio(rel_txt, cat, nome, "já existe", f"{nome} já está em {cat}"))
             continue
         try:
-            detalhe, rel = importar(f, nome, cat, escala, unidade)
+            detalhe, rel = importar(f, nome, cat, escala, unidade, padrao_forma=padrao_forma)
             dt.adicionar(biblioteca, detalhe)
         except Exception as erro:                        # DXF corrompido: o ezdxf tem exceções próprias
             linhas.append(LinhaRelatorio(rel_txt, cat, nome, "erro", str(erro) or type(erro).__name__))

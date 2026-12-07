@@ -299,7 +299,8 @@ class JanelaCalculadoraProtendida(QDialog):
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
         # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
-        self.exportador = Exportador(self, "Calculadora protendida").no_cabecalho(cabecalho)
+        self.exportador = Exportador(self, "Calculadora protendida",
+                                     documentos=self.documentos_do_detalhe).no_cabecalho(cabecalho)
         perfil_un = " · ".join(u.unidade_de_apresentacao(g, perfil) for g in ("dimensao_secao", "forca", "momento"))
         self.faixa_estado = FaixaEstado()
         rodape = Rodape()
@@ -366,6 +367,11 @@ class JanelaCalculadoraProtendida(QDialog):
             vg=self.vg.valor(), vq=self.vq.valor(), alfa_cabo=self.alfa.valor(),
             esbelta=bool(self.esbeltez.currentData()), nivel=int(self.nivel.currentData()), psi1=self.psi1.valor(),
             psi2=self.psi2.valor(), dl=self.dl.valor())
+
+    def documentos_do_detalhe(self):
+        """P.12d6b: a seção com a ativa e a passiva do último Calcular (`calculadoras_detalhe.documento_protendida`)."""
+        from estructo.aplicacoes import calculadoras_detalhe as cd
+        return [cd.documento_protendida(self.resultado)] if self.resultado is not None else []
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):

@@ -28,6 +28,7 @@ from estructo.modelo.volumetria import ObjetoVolumetria
 from estructo.modelo.muros import Muro
 from estructo.modelo.cortinas import CortinaEstacas
 from estructo.modelo.sondagens import Sondagem
+from estructo.modelo.piscinas import Parede
 from estructo.modelo import protensao_lajes as pl
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
@@ -610,7 +611,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
-                          el.CargaCobertura, el.CargaReservatorio)):
+                          el.CargaCobertura, el.CargaReservatorio, Parede, el.AlinhamentoAlvenaria)):
+        # 07/12/2026: parede de piscina e alinhamento de alvenaria também andam (Mover, Copiar)
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
@@ -624,26 +626,113 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
 def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     """Lajes da seleção cujo contorno vem de vigas ou fechamentos de bordo que não estão na seleção (pedido de
     10/11/2026 00h00): a laje não existe sem eles, então não se move, gira nem espelha sozinha."""
+    from estructo.modelo.contorno_lajes import apoios_da_laje
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
         if "#cubeta:" in ident or "#justaposta:" in ident or "#carga:" in ident:   # P.14: anda dentro do dono
             continue
-        tipo, _, _, obj = localizar(edificio, ident)
-        if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        if tipo != "Laje":
+            continue
+        # 07/12/2026: a laje sem a lista (importada ou lançada sem ela) fica presa às vigas e bordos que a apoiam
+        pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+        apoios = apoios_da_laje(obj, pav.vigas if pav else (), pav.bordos if pav else ())
+        if apoios and not set(apoios) <= sel:
             presas.append(ident)
     return presas
 
 
-def _soltas(edificio, ids: Iterable[str], acao: str) -> list[str]:
-    """A seleção sem as lajes presas ao contorno; se só restam elas, recusa com o motivo."""
+def painel_vazio(edificio, pav_id: str, ponto, ignorar: Iterable[str] = ()):
+    """Pedido do Eng. Rodrigo (07/12/2026 14h00 Cuiabá): o painel fechado pelos eixos das vigas e bordos da planta que
+    contém `ponto`, sem laje (área em comum) nem título de laje sem contorno, fora as lajes de `ignorar`. Devolve
+    (contorno, ids das vigas e bordos do painel) ou None."""
+    from estructo.geometria.encontros import area_em_comum
+    from estructo.modelo.contorno_lajes import _no_painel
+    from estructo.planta import paineis
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+    if pav is None:
+        return None
+    ignorar = set(ignorar)
+    eixos = [list(v.pontos) for v in pav.vigas] + [list(b.pontos) for b in pav.bordos]
+    painel = next((q for q in paineis(eixos) if pg.ponto_no_poligono(tuple(ponto), list(q)) == pg.DENTRO), None)
+    if painel is None:
+        return None
+    painel = [tuple(q) for q in painel]
+    for lj in pav.lajes:
+        if lj.id in ignorar:
+            continue
+        if len(lj.contorno) >= 3 and area_em_comum(painel, lj.contorno) > 1e-6:
+            return None
+        if lj.sem_contorno and lj.ponto_titulo is not None and \
+                pg.ponto_no_poligono(tuple(lj.ponto_titulo), painel) != pg.FORA:
+            return None
+    ids = [x.id for x in (*pav.vigas, *pav.bordos) if _no_painel(x.pontos, painel)]
+    return painel, ids
+
+
+def _assentar_no_painel(edificio, pav_id: str, laje, ponto, ignorar: Iterable[str] = ()) -> bool:
+    """A laje (já transformada, cópia ou a própria) toma o contorno do painel vazio em que o título cai: contorno e
+    vigas do painel, título automático; furos, paredes e regiões de carga que não cabem no painel saem. False se o
+    título não cai num painel vazio."""
+    achado = painel_vazio(edificio, pav_id, ponto, ignorar)
+    if achado is None:
+        return False
+    laje.contorno, laje.vigas_contorno = list(achado[0]), list(achado[1])
+    laje.ponto_titulo, laje.deslocamento_titulo, laje.marcas_nivel = None, None, None
+    laje.furos = [f for f in laje.furos if pg.contido_estritamente(f, laje.contorno)]
+    laje.cargas_lineares = [c for c in laje.cargas_lineares if len(c.pontos) < 2
+                            or el._linha_sobre_a_laje(c.pontos, laje.contorno, laje.furos)]
+    laje.cargas = [c for c in laje.cargas if not getattr(c, "regiao", None) or not el._problema_da_regiao(laje, c.regiao)]
+    return True
+
+
+def mover_titulo_da_laje(edificio, ident: str, deslocamento) -> Diferenca:
+    """Grip do título da laje (pedido do Eng. Rodrigo, 07/12/2026 14h00 Cuiabá): o título largado num painel vazio
+    entre vigas e bordos leva a laje para ele (contorno das vigas do painel, título automático). Largado na própria
+    laje ou fora de um painel vazio, só o deslocamento do título muda (como antes)."""
+    tipo, pav_id, _, obj = localizar(edificio, ident)
+    if tipo == "Laje" and deslocamento is not None and len(obj.contorno) >= 3:
+        c = pg.centroide(obj.contorno)
+        ponto = (c[0] + float(deslocamento[0]), c[1] + float(deslocamento[1]))
+        if pg.ponto_no_poligono(ponto, obj.contorno) == pg.FORA:
+            novo = copy.deepcopy(obj)
+            if _assentar_no_painel(edificio, pav_id, novo, ponto, ignorar=[ident]):
+                return Diferenca(f"Levar {obj.nome} ao painel do título", edificio.id,
+                                 alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=novo),))
+    return alterar(edificio, ident, deslocamento_titulo=deslocamento)
+
+
+def _titulo_da_laje(laje):
+    from estructo.modelo.contorno_lajes import posicao_do_titulo
+    return posicao_do_titulo(laje)
+
+
+def _presas_no_painel(edificio, ids: list[str], transformar) -> dict[str, Any]:
+    """As lajes presas da seleção cujo título, levado por `transformar`, cai num painel vazio (a própria laje não
+    conta como ocupante): {id: laje assentada no painel novo}."""
+    saida = {}
+    for ident in lajes_presas(edificio, ids):
+        _, pav_id, _, obj = localizar(edificio, ident)
+        novo = copy.deepcopy(obj)
+        ponto = transformar(_titulo_da_laje(obj))
+        if len(obj.contorno) >= 3 and pg.ponto_no_poligono(tuple(ponto), obj.contorno) != pg.FORA:
+            continue                                # o título ficou na própria laje: continua presa
+        if _assentar_no_painel(edificio, pav_id, novo, ponto, ignorar=[ident]):
+            saida[ident] = novo
+    return saida
+
+
+def _soltas(edificio, ids: Iterable[str], acao: str, assentadas: Iterable[str] = ()) -> list[str]:
+    """A seleção sem as lajes presas ao contorno; se só restam elas, recusa com o motivo. `assentadas`: lajes presas
+    que o comando leva a um painel vazio (contam como resto)."""
     ids = list(dict.fromkeys(ids))
-    presas = set(lajes_presas(edificio, ids))
+    presas = set(lajes_presas(edificio, ids)) - set(assentadas)
     resto = [i for i in ids if i not in presas]
     if presas and not resto:
         nomes = ", ".join(localizar(edificio, i)[3].nome for i in ids if i in presas)
         raise ComandoRecusado(f"{nomes}: o contorno vem das vigas e dos bordos; para {acao} a laje, "
-                              f"{acao} as vigas junto")
+                              f"{acao} as vigas junto, ou leve o título a um painel vazio entre vigas")
     return resto
 
 
@@ -732,10 +821,13 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     cubetas, ids = en.separar(ids)                 # P.14: cubetas da nervurada (vazios da laje) andam na laje
     alterados = []
     todos, so_linha = grupo_de_mover(edificio, ids) if ids else ([], set())
-    for ident in _soltas(edificio, todos, "mover"):
+    assentadas = _presas_no_painel(edificio, todos, lambda p: (p[0] + dx, p[1] + dy)) if todos else {}
+    for ident in _soltas(edificio, todos, "mover", assentadas):
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
-        if ident in so_linha:
+        if ident in assentadas:                     # 07/12/2026: o título num painel vazio leva a laje para ele
+            depois = assentadas[ident]
+        elif ident in so_linha:
             _transladar_linha_da_cota(depois, dx, dy)
         else:
             _transladar(depois, dx, dy)
@@ -898,7 +990,37 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
             continue
         if depois != obj:
             alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    alterados, soltas = _sem_lajes_soltas(edificio, alterados)
+    if soltas and not alterados:
+        raise ComandoRecusado(f"{', '.join(soltas)}: {MOTIVO_LAJE_PRESA}")
     return Diferenca(f"Estender {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+MOTIVO_LAJE_PRESA = ("o formato da laje só muda movendo as vigas, os pilares e os fechamentos de bordo; "
+                     "estique-os junto")
+
+
+def _sem_lajes_soltas(edificio, alterados: list) -> tuple[list, list[str]]:
+    """Regra do Eng. Rodrigo (07/12/2026): a laje que o Estender soltaria do apoio (um lado apoiado em viga ou bordo
+    deixa de estar, com as vigas e os bordos como ficam) fica como estava; as outras entradas seguem. Devolve
+    (entradas, nomes das lajes que ficaram)."""
+    from estructo.modelo.contorno_lajes import _faixas_laterais, lados_soltos
+    novos = {e.id: e.depois for e in alterados}
+    saida, soltas = [], []
+    for e in alterados:
+        if not isinstance(e.antes, el.Laje) or len(e.antes.contorno) < 3 or e.antes.contorno == e.depois.contorno:
+            saida.append(e)
+            continue
+        pav = next((p for p in edificio.pavimentos if p.id == e.pavimento_id), None)
+        vigas = list(pav.vigas) if pav else []
+        bordos = list(pav.bordos) if pav else []
+        faixas_antes = _faixas_laterais(vigas, bordos)
+        faixas_depois = _faixas_laterais([novos.get(v.id, v) for v in vigas], [novos.get(b.id, b) for b in bordos])
+        if lados_soltos(e.antes.contorno, e.depois.contorno, faixas_antes, faixas_depois):
+            soltas.append(e.antes.nome)
+        else:
+            saida.append(e)
+    return saida, soltas
 
 
 def apoios_da_copia(apoios, mapa: dict[str, str], manter: Iterable[str] = ()) -> list:
@@ -917,7 +1039,7 @@ def apoios_da_copia(apoios, mapa: dict[str, str], manter: Iterable[str] = ()) ->
 
 
 def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
-           nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
+           nomear: Callable[[Any, list[str]], str] | None = None, assentar: bool = True) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
     cópias; relações com elementos de fora ficam como estavam. `nomear(objeto, nomes_usados)` dá
     o nome da cópia (padrão: o nome com o sufixo "'" até ficar único). P.14b: cubetas escolhidas são copiadas dentro
@@ -976,9 +1098,33 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         usados[chave].append(novo.nome)
         criados.append(Entrada(novo.id, tipo, pav_id, tamanhos[chave], novo))
         tamanhos[chave] += 1
+    if assentar:
+        _assentar_copias(edificio, ids, criados, lambda p: (p[0] + dx, p[1] + dy))
     alterados = en.entradas_transformar(edificio, cubetas, lambda p: (p[0] + dx, p[1] + dy), True, fora=ids)
     return Diferenca(f"Copiar {len(criados) + len(alterados)} elemento(s)", edificio.id, criados=tuple(criados),
                      alterados=tuple(alterados))
+
+
+def _assentar_copias(edificio, ids: list[str], criados: list, transformar) -> None:
+    """Pedido do Eng. Rodrigo (07/12/2026 14h00 Cuiabá): a cópia de uma laje presa às vigas (copiada sem elas) vai
+    para o painel vazio em que o título dela cai, com o contorno das vigas dele; fora de um painel vazio, a cópia fica
+    como a transformação a pôs (como antes; a consistência acusa a laje sem apoio ou sobreposta). A laje copiada com
+    todas as vigas dela também fica como a transformação a pôs."""
+    from estructo.modelo import enchimentos as en
+    ids = list(en.separar(ids)[1])                  # as cópias saem na ordem da seleção sem as cubetas
+    presas = set(lajes_presas(edificio, ids))
+    if not presas or len(ids) != len(criados):
+        return
+    por_original = {i: e.objeto for i, e in zip(ids, criados)}
+    ocupadas: dict[str, list] = {}
+    for ident in sorted(presas, key=ids.index):
+        _, pav_id, _, obj = localizar(edificio, ident)
+        nova = por_original[ident]
+        ponto = transformar(_titulo_da_laje(obj))
+        if any(pg.ponto_no_poligono(tuple(ponto), q) != pg.FORA for q in ocupadas.get(pav_id, ())):
+            continue                                # outra cópia deste comando já tomou o painel
+        if _assentar_no_painel(edificio, pav_id, nova, ponto):
+            ocupadas.setdefault(pav_id, []).append(list(nova.contorno))
 
 
 def _pontos_atuais_da_cota(edificio, pav_id: str, cota) -> list:
@@ -1513,7 +1659,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, el.CargaPontual, el.CargaCobertura,
-                          el.CargaReservatorio)):     # K.9b1, D-470
+                          el.CargaReservatorio, Parede, el.AlinhamentoAlvenaria)):     # K.9b1, D-470, 07/12/2026
         obj.pontos = [ponto(p) for p in obj.pontos]
         if isinstance(obj, el.Escada) and obj.lado_viga in el.LADOS_VIGA_ESCADA:
             # K.10c: com pé → topo mantido, o espelho troca a esquerda e a direita (a viga do balanço vai junto)
@@ -1592,22 +1738,27 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     if not ids:
         return Diferenca(f"Espelhar {len(das_cubetas)} elemento(s)", edificio.id, alterados=das_cubetas)
     if not apagar_originais:
-        dif = copiar(edificio, ids, 0.0, 0.0, nomear)
+        dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
+        _assentar_copias(edificio, list(ids), list(dif.criados), refletir)
         dif = _reancorar(edificio, ids, Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id,
                                                   criados=dif.criados), refletir)
         return dataclasses_replace(dif, alterados=dif.alterados + das_cubetas) if das_cubetas else dif
     alterados = []
-    soltas = _soltas(edificio, ids, "espelhar")
+    assentadas = _presas_no_painel(edificio, list(ids), refletir)
+    soltas = _soltas(edificio, ids, "espelhar", assentadas)
     for ident in soltas:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
         if isinstance(depois, el.DesenhoPlanta) and any(depois.ancoras):
             depois.pontos = _pontos_atuais_da_cota(edificio, pav_id, depois)
-        _espelhar_objeto(depois, a, b)
-        _excecoes_junto(depois, lambda o: _espelhar_objeto(o, a, b))
+        if ident in assentadas:                     # 07/12/2026: o título num painel vazio leva a laje para ele
+            depois = assentadas[ident]
+        else:
+            _espelhar_objeto(depois, a, b)
+            _excecoes_junto(depois, lambda o: _espelhar_objeto(o, a, b))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += [e for e in das_cubetas if e.id not in {x.id for x in alterados}]
     return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
@@ -1652,7 +1803,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada, Muro, CortinaEstacas, el.CargaPontual,
-                          el.CargaCobertura, el.CargaReservatorio)):     # K.9b1, P.6c1, P.6h1, D-461, D-464, D-470
+                          el.CargaCobertura, el.CargaReservatorio, Parede,
+                          el.AlinhamentoAlvenaria)):     # K.9b1, P.6c1, P.6h1, D-461, D-464, D-470, 07/12/2026
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas, el.Sapata)):   # N.3, Q.2b, P.6i1: a origem gira
         obj.origem = ponto(obj.origem)
@@ -1783,21 +1935,26 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
     def rodar(p):
         return (cx + c_ * (p[0] - cx) - s_ * (p[1] - cy), cy + s_ * (p[0] - cx) + c_ * (p[1] - cy))
     if not apagar_originais:
-        dif = copiar(edificio, ids, 0.0, 0.0, nomear)
+        dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, angulo)
             _excecoes_junto(e.objeto, lambda o: _girar_objeto(o, centro, angulo))
+        _assentar_copias(edificio, list(ids), list(dif.criados), rodar)
         return _reancorar(edificio, ids, Diferenca(f"Girar {len(dif.criados)} elemento(s)", edificio.id,
                                                    criados=dif.criados), rodar)
     alterados = []
-    soltas = _soltas(edificio, ids, "girar")
+    assentadas = _presas_no_painel(edificio, list(dict.fromkeys(ids)), rodar)
+    soltas = _soltas(edificio, ids, "girar", assentadas)
     for ident in soltas:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
         if isinstance(depois, el.DesenhoPlanta) and any(depois.ancoras):
             depois.pontos = _pontos_atuais_da_cota(edificio, pav_id, depois)
-        _girar_objeto(depois, centro, angulo)
-        _excecoes_junto(depois, lambda o: _girar_objeto(o, centro, angulo))
+        if ident in assentadas:                     # 07/12/2026: o título num painel vazio leva a laje para ele
+            depois = assentadas[ident]
+        else:
+            _girar_objeto(depois, centro, angulo)
+            _excecoes_junto(depois, lambda o: _girar_objeto(o, centro, angulo))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return _reancorar(edificio, soltas, Diferenca(f"Girar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), rodar)

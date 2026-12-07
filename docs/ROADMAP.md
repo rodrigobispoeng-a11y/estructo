@@ -2768,6 +2768,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.10m2 Cobrimento das vigas que o RELGER não lista (achado C10 da VI.10b8, 07/12/2026, D-1214): ESTRIB.LST
     para as vigas fora do RELGER (que guarda só a última rodada do CAD/Vigas) e, sem listagem, o `beamCover` dos
     critérios do TQS. Teste `tests/test_tqs_cobrimento_estrib_d1214.py`
+  - [x] T.10o fck do edifício do TQS sem a API (achado da 9ª rodada VI.10, OBRA-3 estribo mínimo C30 × C40, 07/12/2026,
+    D-1215): vigas e lajes pelo CRITESC.DAT da raiz (conferido com GRELHANL e CRESCRIT), pilares pelo SELEC, fundações
+    pela FUNDAC; janela de importação preenchida; validação por obra avisa RELGER com fck antigo. Teste
+    `tests/test_tqs_criterios_pasta.py`
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo

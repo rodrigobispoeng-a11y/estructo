@@ -1236,9 +1236,10 @@ class Montador:
         fd.type = M.FOUNDATION_ITIPOFUNDAC_SAPATA if tipo == "sapata" else M.FOUNDATION_ITIPOFUNDAC_BLOCO
         fd.beamSupport = 1
         fd.ficticiousColumn = fict
-        # PB.8 (rodada EST-PB8-OBRA-1 R7): os dados atuais ficam de uma fundação para a outra; sem zerar, a caixa do
-        # pilar fictício de um bloco ia para os blocos seguintes
-        fd.ficticiousColumnXDim, fd.ficticiousColumnYDim = (pb, ph) if fict else (0.0, 0.0)
+        # PB.8 (rodada EST-PB8-OBRA-1 R7): os dados atuais ficam de uma fundação para a outra; sem regravar, a caixa do
+        # pilar fictício de um bloco ia para os blocos seguintes. PB.8b (rodada EST-PB8B-OBRA-1P): o LDF do original
+        # grava a seção do pilar também sem fictício («FUNDACAO 1 0 14.0 50.0» no B11), então vai sempre a do pilar
+        fd.ficticiousColumnXDim, fd.ficticiousColumnYDim = pb, ph
         for campo, valor in dados:
             setattr(fd, campo, valor)
         obj = f.create.CreateFoundation(centro[0], centro[1])

@@ -804,6 +804,7 @@ def _empuxos(e, plantas, avisos: list[str]) -> None:
 # (cm) e o 16º (índice 15) é o COMPRIMENTO da estaca em cm, não a carga; no formato 1 (triangular) o TQS refaz o SX
 # (80,72 com 90 enviados) e guarda o espaçamento enviado no SY (no Mod-Padrão, B4 de formato 1 com SY 0, no SX).
 _F_ALTURA, _F_N, _F_FORMA, _F_D, _F_EMB, _F_SX, _F_SY, _F_DISF, _F_COMP = 7, 8, 9, 10, 11, 12, 13, 14, 15
+TOL_DISF = 0.01       # m: as estacas do formato 1 «fecham» com a DisF do LDF (PB.8b)
 # T.1d: sapata do TQS (1º número 0; o bloco é 1), conferida com a DIMSAP.LST do edifício Guilherme-Anna: tipo, ?, Xpil,
 # Ypil, em contato com o solo, Xsap, Ysap, colar em x e em y (pilar + 2·colar), ExcX, ExcY, altura, H0x, H0y, ângulo,
 # área de fôrmas, volume
@@ -859,8 +860,14 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 continue
             n, d = int(nums[_F_N]), nums[_F_D] * CM_LDF
             sx = nums[_F_SX] * CM_LDF or 3.0 * d
+            lados = [sx]
             if int(nums[_F_FORMA]) == 1 and len(nums) > _F_SY and nums[_F_SY] > 0:
-                sx = nums[_F_SY] * CM_LDF          # D-1171: triangular, o enviado fica no SY
+                # D-1171 e PB.8b: no formato 1 o espaçamento entre eixos ora está no SX, ora no SY. EST-PB4B: SX 80,72,
+                # SY 90, estacas a 90 (o contorno do TQS fecha com 90 e DisF 30); OBRA-1 B11/B18: SX 100,17, SY 86,60,
+                # estacas a 100,17 (fecha com DisF 35). Vale o SY; o SX só quando o SY não deixa as estacas a DisF
+                # do contorno do TQS (1 cm) e o SX deixa
+                lados = [nums[_F_SY] * CM_LDF, sx]
+            disf = nums[_F_DISF] * CM_LDF
             emb = nums[_F_EMB] * CM_LDF if len(nums) > _F_EMB else 0.05
             comp = nums[_F_COMP] * CM_LDF if len(nums) > _F_COMP and nums[_F_COMP] > 0 else None
             if n < 1 or d <= 0 or n not in ar.CATALOGO:
@@ -869,16 +876,24 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             cont = pt.planta.contorno_pilar(p)
             ox, oy = _area_centroide(cont)
             local = [(x - ox, y - oy) for x, y in cont]
-            melhor = None
-            for arr in ar.CATALOGO[n]:
-                pts = arr.coordenadas(d, sx / d)
-                for k in range(24):
-                    a = math.radians(15.0 * k)
-                    c, s = math.cos(a), math.sin(a)
-                    rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
-                    folga = min(_dentro(local, x, y) for x, y in rod)
-                    if melhor is None or folga > melhor[0] + 1e-6:
-                        melhor = (folga, arr, pts, a)
+
+            def posicao(lado):
+                melhor = None
+                for arr in ar.CATALOGO[n]:
+                    pts = arr.coordenadas(d, lado / d)
+                    for k in range(24):
+                        a = math.radians(15.0 * k)
+                        c, s = math.cos(a), math.sin(a)
+                        rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
+                        folga = min(_dentro(local, x, y) for x, y in rod)
+                        if melhor is None or folga > melhor[0] + 1e-6:
+                            melhor = (folga, arr, pts, a)
+                return melhor
+            sx, melhor = lados[0], posicao(lados[0])
+            if len(lados) > 1 and disf > 0 and abs(melhor[0] - disf) > TOL_DISF:
+                outro = posicao(lados[1])
+                if abs(outro[0] - disf) <= TOL_DISF:     # o SY não fecha com a DisF e o SX fecha: vale o SX
+                    sx, melhor = lados[1], outro
             folga, arr, pts, a = melhor
             # sistema local do bloco no do arranjo (as 2 estacas ao longo do x local, como o lançamento do Estructo):
             # o contorno do TQS girado de −a; as estacas nas coordenadas do catálogo

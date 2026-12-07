@@ -276,8 +276,9 @@ def test_bloco_a_90_graus_sob_pilar_poligonal_continua_indo():
     assert [f["nome"] for f in d["plantas"][0]["fundacoes"]] == ["S1", "B1"]
 
 
-def test_montador_zera_o_pilar_ficticio_da_fundacao_sem_ficticio():
-    """Os dados atuais do TQS passam de uma fundação à outra: sem zerar, a caixa fictícia de um bloco ia às seguintes."""
+def test_montador_regrava_a_secao_do_pilar_da_fundacao_sem_ficticio():
+    """Os dados atuais do TQS passam de uma fundação à outra: sem regravar, a caixa fictícia de um bloco ia às
+    seguintes. PB.8b (OBRA-1P): o original grava a seção do pilar também sem fictício («1 0 14.0 50.0»)."""
     log: list = []
     M = SimpleNamespace(COLUMNTYPE_R=0, COLUMNTYPE_C=1, COLUMNTYPE_P=2, COLUMNSTART_NASCEDIRT=0,
                         FOUNDATION_ITIPOFUNDAC_SAPATA=0, FOUNDATION_ITIPOFUNDAC_BLOCO=1)
@@ -286,7 +287,9 @@ def test_montador_zera_o_pilar_ficticio_da_fundacao_sem_ficticio():
     s = next(op for op in ops if op[0] == "fundacao")
     m._fundacao(_Registro(log, "mod"), _Registro(log, "f"), s)
     g = "mod.current.globalColumnData.foundationData"
-    assert (f"{g}.ficticiousColumnXDim", "=", 0.0) in log and (f"{g}.ficticiousColumnYDim", "=", 0.0) in log
+    _, _, _, _, _, (_, pb, ph, _), fict, *_ = s
+    assert fict == 0 and (f"{g}.ficticiousColumn", "=", 0) in log
+    assert (f"{g}.ficticiousColumnXDim", "=", pb) in log and (f"{g}.ficticiousColumnYDim", "=", ph) in log
 
 
 def _bloco_3_estacas(e, graus):

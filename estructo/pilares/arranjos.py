@@ -265,9 +265,11 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         k = cat.index(anterior.arranjo)
         pular = cat[:k]
         recusados = [(a, m) for a, m in anterior.recusados if a in pular]
-    def avaliar(arr):
+    def avaliar(arr, previa=None):
         """("recusa", motivo) ou ("passa", seção armada, ResultadoLance, verificações do detalhamento) do arranjo,
-        sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22)."""
+        sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22). VI.10d7: com `previa`
+        (a do filtro das faixas), ("faixa", motivo) quando ela recusa o arranjo antes da verificação das seções; esse
+        resultado depende do filtro e não é guardado."""
         sec, la = com(arr)
         if secoes is None or metodo == METODO_NM1R:
             try:
@@ -294,6 +296,8 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
             if curta is not None:
                 as_t, as_m = (f"{v * 1e4:.2f}".replace(".", ",") for v in (curta.area_aco, as_min.limite))
                 return "recusa", f"17.3.5.3.1: As sem a Asl de torção = {as_t} cm² < As,mín = {as_m} cm² (17.7.1.2)"
+        if previa is not None and (motivo := previa(sec)) is not None:
+            return "faixa", motivo
         memo: dict = {}
         razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
         if razao is not None:
@@ -305,6 +309,7 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
     # conta. Mesmo texto: a mesma função com os mesmos argumentos.
     guardados = _avaliados(lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm, dmax_agregado_mm,
                            emenda_traspasse, fator_vertice, torcao, gama_n, saltos_canto, kw_lance)
+    previa = getattr(aceita_secao, "previa", None)       # VI.10d7 (FiltroFaixas dos pilares-parede)
     for arr in cat:
         if arr in pular:
             continue
@@ -314,10 +319,10 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         if guardados is not None and arr in guardados:
             res = ("recusa", guardados[arr])
         else:
-            res = avaliar(arr)
+            res = avaliar(arr, previa)
             if res[0] == "recusa" and guardados is not None:
                 guardados[arr] = res[1]       # só o motivo (texto); o que passa é refeito, com objetos novos
-        if res[0] == "recusa":
+        if res[0] in ("recusa", "faixa"):
             recusados.append((arr, res[1]))
             continue
         _, sec, resultado, det = res

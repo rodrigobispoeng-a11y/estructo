@@ -94,8 +94,11 @@ def _uz_da_carga(proj, ed, piso, carga):
 def test_mola_da_laje_e_a_inversa_da_flexibilidade_da_grelha_no_ponto():
     """IP.2c (D-1372). Oráculo: coeficiente de influência (Soriano, *Análise de Estruturas*, cap. 5): kz = F/δz com a
     carga lançada pelo caminho comum (CargaPontual de 10 kN no nó da laje mais perto de (3; 3), D-461) na grelha do Piso 1, e kr = M/θ com o
-    momento de 10 kN·m. Estrutura linear: a diferença entre as grelhas com e sem a carga é o efeito dela."""
+    momento de 10 kN·m. Estrutura linear: a diferença entre as grelhas com e sem a carga é o efeito dela. Rigidez
+    integral (inercia_lajes = inercia_vigas = 1), a mesma da grelha comum."""
     proj, ed, piso, _cob, p3 = _caso()
+    for chave in ("inercia_lajes", "inercia_vigas"):
+        proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
     kz, krx, kry, no = mola_laje.molas_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0))
     for comp, idx, k in ((2, 2, kz), (3, 3, krx), (4, 4, kry)):
         valores = [0.0] * 5
@@ -109,6 +112,25 @@ def test_mola_da_laje_e_a_inversa_da_flexibilidade_da_grelha_no_ponto():
         delta = abs(com.resultados[caso].deslocamentos[no][idx] - sem.resultados[caso].deslocamentos[no][idx])
         assert 10.0 / delta == pytest.approx(k, rel=1e-6)
     assert kz > 0.0 and krx > 0.0 and kry > 0.0
+
+
+def test_mola_da_laje_com_a_rigidez_da_analise_global():
+    """IP.2g (D-1375): a mola usa a grelha com a inércia à flexão reduzida da 15.7.3 (lajes 0,3, vigas 0,4), como a
+    laje do Modelo VI do TQS. Oráculo por limites (rigidez linear em EI e GJ): com a flexão toda multiplicada por f e a
+    torção mantida, f·k ≤ k(f) ≤ k, porque cada termo da matriz de rigidez fica entre f vezes e uma vez o original."""
+    proj, ed, piso, _cob, _p3 = _caso()
+    for chave in ("inercia_lajes", "inercia_vigas"):
+        proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
+    cheio = mola_laje.molas_no_ponto(proj, ed, piso.id, 1, (3.0, 3.0))[:3]
+    proj2, ed2, piso2, _c2, _p32 = _caso()
+    for chave in ("inercia_lajes", "inercia_vigas"):
+        proj2.criterios.append(Criterio(chave, 0.5, "edifício", ed2.id))
+    meio = mola_laje.molas_no_ponto(proj2, ed2, piso2.id, 1, (3.0, 3.0))[:3]
+    for k, km in zip(cheio, meio):
+        assert 0.5 * k * (1 - 1e-9) <= km < k
+    proj3, ed3, piso3, _c3, _p33 = _caso()                        # padrão: 0,3 e 0,4 (15.7.3)
+    assert mola_laje.reducoes(proj3, ed3) == (0.3, 0.4)
+    assert mola_laje.molas_no_ponto(proj3, ed3, piso3.id, 1, (3.0, 3.0))[0] < cheio[0]
 
 
 def test_com_a_mola_da_laje_a_base_vira_apoio_elastico():
@@ -164,8 +186,11 @@ def test_equilibrio_do_portico_com_a_carga_do_pilar_na_laje():
 def test_giro_da_laje_carregada_entra_como_momento_na_base():
     """IP.2e (D-1373). Oráculo: equivalente de Thévenin da grelha no ponto (Soriano, *Análise de Estruturas*, cap. 5,
     superposição): mola k em série com o giro θ0 da laje carregada sem o pilar, igual a um momento k·θ0 no nó da base.
-    θ0 sai da grelha do Piso 1 resolvida à parte (cargas dela, sem a carga do pilar); k da mola da laje (D-1372)."""
+    θ0 sai da grelha do Piso 1 resolvida à parte (cargas dela, sem a carga do pilar); k da mola da laje (D-1372).
+    Rigidez integral nas duas (inercia_lajes = inercia_vigas = 1)."""
     proj, ed, piso, _cob, p3 = _caso()
+    for chave in ("inercia_lajes", "inercia_vigas"):
+        proj.criterios.append(Criterio(chave, 1.0, "edifício", ed.id))
     s = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     t = transferencia.transferir_edificio(proj, ed, s, isolar=False).portico
     v = _base(t, p3)

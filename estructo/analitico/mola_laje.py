@@ -15,7 +15,8 @@ influência, Soriano, *Análise de Estruturas*, cap. 5: a matriz de flexibilidad
 - no apoio elástico da IP.1 as vigas que chegam ao nó também estão na grelha, então a rigidez delas entra duas vezes
   (na mola e na barra do pórtico): mola um pouco mais rígida que a real; a do pilar que nasce em laje não tem isso (no
   pórtico nenhuma viga chega à base dele);
-- a grelha é a da geometria (sem cargas), linear.
+- a grelha é a da geometria (sem cargas), linear, com a rigidez da análise global (15.7.3: lajes 0,3·Ic e vigas
+  0,4·Ic, IP.2g, D-1375), como a laje do Modelo VI no pórtico do TQS.
 """
 from __future__ import annotations
 
@@ -28,6 +29,30 @@ from estructo.analitico import contrato as ct
 _ESTADO = threading.local()
 CASOS = (("IP2C-FZ", (0.0, 0.0, -1.0), (0.0, 0.0, 0.0)), ("IP2C-MX", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
          ("IP2C-MY", (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)))
+
+
+def reducoes(projeto, edificio) -> tuple[float, float]:
+    """IP.2g (D-1375): (laje, viga) da não linearidade física da análise global (15.7.3, critérios `inercia_lajes` e
+    `inercia_vigas`), as do pórtico. O Modelo VI do TQS põe a laje no pórtico com elas (Leila: nervura da cobertura
+    com 0,30·Ic e vigas com 0,40·Ic no FOR0007M.GRE)."""
+    from estructo.criterios import valor_efetivo
+    def v(chave):
+        return float(valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    return v("inercia_lajes"), v("inercia_vigas")
+
+
+def reduzida(snap: ct.AnalysisSnapshot, f_laje: float, f_viga: float) -> ct.AnalysisSnapshot:
+    """A grelha com a inércia à flexão das barras multiplicada por `f_laje` (barras de laje) e `f_viga` (vigas), em todos
+    os conjuntos; área, torção e elos rígidos ficam (IP.2g, D-1375)."""
+    if f_laje == 1.0 and f_viga == 1.0:
+        return snap
+    barras = []
+    for b in snap.barras:
+        f = f_viga if b.tipo == "grelha_viga" else f_laje if b.tipo.startswith("grelha_") else 1.0
+        if f != 1.0:
+            b = replace(b, modificadores=tuple((c, (m[0], m[1] * f, m[2] * f, m[3])) for c, m in b.modificadores))
+        barras.append(b)
+    return ct.com_hash(replace(snap, barras=tuple(barras)))
 
 
 def calculando() -> bool:
@@ -57,7 +82,7 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
     from estructo.analitico import grelha
     from estructo.analitico.solver import snapshot as ss
     guardados = _guardados(cache)
-    base = ("mola_laje", id(edificio), grelha._chave_criterios(projeto), pavimento_id, ocorrencia)
+    base = ("mola_laje_15.7.3", id(edificio), grelha._chave_criterios(projeto), pavimento_id, ocorrencia)
     chave = base + (round(ponto[0], 4), round(ponto[1], 4), no_do_apoio)
     if guardados is not None and chave in guardados and guardados[chave][0] is edificio:
         return guardados[chave][1]
@@ -67,7 +92,7 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
     if snap is None:
         _ESTADO.ativo = True
         try:
-            snap = grelha.gerar(projeto, edificio, pavimento_id, ocorrencia)
+            snap = reduzida(grelha.gerar(projeto, edificio, pavimento_id, ocorrencia), *reducoes(projeto, edificio))
         finally:
             _ESTADO.ativo = False
         if guardados is not None:

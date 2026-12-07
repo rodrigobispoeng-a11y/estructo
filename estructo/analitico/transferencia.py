@@ -354,7 +354,7 @@ def _com_pilares_em_laje(projeto, edificio, grelhas: list, isolar: bool) -> list
     return saida
 
 
-def _giros_da_laje(edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> list:
+def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> list:
     """IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela. Com a mola da laje (D-1372) a
     base é o equivalente de Thévenin da grelha no ponto: mola k em série com o giro θ0 da laje sem o pilar (a grelha da
     planta só com as cargas dela, antes da carga do pilar). No pórtico entra como momento nodal M = k·θ0 por caso, em
@@ -390,8 +390,8 @@ def _giros_da_laje(edificio, portico: ct.AnalysisSnapshot, grelhas: list) -> lis
         if no_g is None:
             continue
         if chave not in resolvidas:
-            try:
-                resolvidas[chave] = cm.resolver_casos(g)
+            try:                                           # IP.2g (D-1375): a rigidez da mola (15.7.3)
+                resolvidas[chave] = cm.resolver_casos(ml.reduzida(g, *ml.reducoes(projeto, edificio)))
             except Exception:                              # noqa: BLE001 (grelha que não resolve: sem giro)
                 resolvidas[chave] = {}
         origem = (ct.OrigemAnalitica(pilar.id, 0, "carga", None, o.ocorrencia, 1, "giro_da_laje"),)
@@ -416,7 +416,7 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
     grelhas = [_carregar(projeto, edificio, pav_id, k, nivel, isolar)
                for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
-    giros = _giros_da_laje(edificio, portico, grelhas)
+    giros = _giros_da_laje(projeto, edificio, portico, grelhas)
     grelhas = _com_pilares_em_laje(projeto, edificio, grelhas, isolar)
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo, isolar=isolar)
     if giros:

@@ -276,8 +276,9 @@ def test_bloco_a_90_graus_sob_pilar_poligonal_continua_indo():
     assert [f["nome"] for f in d["plantas"][0]["fundacoes"]] == ["S1", "B1"]
 
 
-def test_montador_zera_o_pilar_ficticio_da_fundacao_sem_ficticio():
-    """Os dados atuais do TQS passam de uma fundação à outra: sem zerar, a caixa fictícia de um bloco ia às seguintes."""
+def test_montador_regrava_a_secao_do_pilar_da_fundacao_sem_ficticio():
+    """Os dados atuais do TQS passam de uma fundação à outra: sem regravar, a caixa fictícia de um bloco ia às
+    seguintes. PB.8b (OBRA-1P): o original grava a seção do pilar também sem fictício («1 0 14.0 50.0»)."""
     log: list = []
     M = SimpleNamespace(COLUMNTYPE_R=0, COLUMNTYPE_C=1, COLUMNTYPE_P=2, COLUMNSTART_NASCEDIRT=0,
                         FOUNDATION_ITIPOFUNDAC_SAPATA=0, FOUNDATION_ITIPOFUNDAC_BLOCO=1)
@@ -286,4 +287,88 @@ def test_montador_zera_o_pilar_ficticio_da_fundacao_sem_ficticio():
     s = next(op for op in ops if op[0] == "fundacao")
     m._fundacao(_Registro(log, "mod"), _Registro(log, "f"), s)
     g = "mod.current.globalColumnData.foundationData"
-    assert (f"{g}.ficticiousColumnXDim", "=", 0.0) in log and (f"{g}.ficticiousColumnYDim", "=", 0.0) in log
+    _, _, _, _, _, (_, pb, ph, _), fict, *_ = s
+    assert fict == 0 and (f"{g}.ficticiousColumn", "=", 0) in log
+    assert (f"{g}.ficticiousColumnXDim", "=", pb) in log and (f"{g}.ficticiousColumnYDim", "=", ph) in log
+
+
+def _bloco_3_estacas(e, graus):
+    """3 estacas ø30 a 0,50 m do centro, nos ângulos locais 90°, 210° e 330°; contorno hexagonal regular de raio 0,80
+    nos ângulos 30° + 60°·k. Os dois conjuntos se repetem a cada 120°."""
+    b = e.pavimentos[0].blocos[0]
+    b.angulo = math.radians(graus)
+    b.estacas = [Estaca(f"E{k + 1}", 0.5 * math.cos(math.radians(a)), 0.5 * math.sin(math.radians(a)), 0.30,
+                        comprimento=8.0) for k, a in enumerate((90, 210, 330))]
+    b.contorno = [(0.8 * math.cos(math.radians(30 + 60 * k)), 0.8 * math.sin(math.radians(30 + 60 * k)))
+                  for k in range(6)]
+    b.arranjo = "3"
+    return e
+
+
+def test_bloco_de_3_estacas_a_30_graus_sob_pilar_poligonal_vai_a_270():
+    """PB.8b (OBRA-1 B18, D-1251). Cálculo à mão: a 30°, as estacas ficam na planta nos ângulos 120°, 240° e 0° em torno
+    do centro (5,0; 0,0). A 270°, os ângulos locais seriam 120 − 270 = −150 ≡ 210°, 240 − 270 = −30 ≡ 330° e
+    0 − 270 = −270 ≡ 90°: o mesmo arranjo. 90° e 180° não repetem (90: 30, 150, 270; 180: 300, 60, 180) e 0° também
+    não (120, 240, 0). O ângulo escolhido é 270°, o centro na planta não muda (c = origem) e o pilar em L 60 × 60 vai
+    pela caixa no sistema do bloco, 60 × 60."""
+    e = _bloco_3_estacas(_p2_em_l(_edificio()), 30)
+    d = ida.pacote(e)
+    b = next(f for f in d["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b["angulo"] == pytest.approx(270.0)
+    assert b["centro"] == pytest.approx([500.0, 0.0], abs=1e-6)
+    assert b["pilar"] == pytest.approx([60.0, 60.0])
+    assert any("bloco B1: girado 30° sob o pilar poligonal P2; vai como o mesmo bloco a 270°" in a for a in d["avisos"])
+    assert not any("bloco B1" in a and "fica no Estructo" in a for a in d["avisos"])
+
+
+def test_angulo_simetrico_guarda_a_posicao_das_estacas_com_centro_fora_da_origem():
+    """Origem do bloco fora do centro das estacas: as estacas na planta são as mesmas antes e depois."""
+    e = _bloco_3_estacas(_edificio(), 30)
+    b = e.pavimentos[0].blocos[0]
+    b.estacas = [dataclasses.replace(s, x=s.x + 0.2, y=s.y - 0.1) for s in b.estacas]
+    b.contorno = [(x + 0.2, y - 0.1) for x, y in b.contorno]
+    alt = ida._angulo_simetrico(b)
+
+    def planta(bl):
+        ca, sa = math.cos(bl.angulo), math.sin(bl.angulo)
+        return sorted((round(bl.origem[0] + ca * s.x - sa * s.y, 6), round(bl.origem[1] + sa * s.x + ca * s.y, 6))
+                      for s in bl.estacas)
+    assert alt is not None and math.degrees(alt.angulo) == pytest.approx(270.0)
+    assert planta(alt) == planta(b)
+
+
+def test_bloco_sob_pilar_pela_caixa_vai_com_pilar_ficticio():
+    """PB.8b (rodada EST-PB8B-OBRA-1N): o original guarda o B18 como «FUNDACAO 1 1 40.0 30.0» (fictício com a caixa do
+    L no sistema do bloco); sem o fictício o FXEXTME parou na fundação. O L 60 × 60 do teste vai com fictício 60 × 60;
+    o bloco sob pilar retangular alinhado não leva fictício."""
+    d = ida.pacote(_bloco_3_estacas(_p2_em_l(_edificio()), 30))
+    b = next(f for f in d["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b.get("ficticio") is True
+    op = mt.fundacao("P0", b)
+    assert op[6] == 1 and op[5][1:3] == (60.0, 60.0)
+    d2 = ida.pacote(_edificio())
+    b2 = next(f for f in d2["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert "ficticio" not in b2 and mt.fundacao("P0", b2)[6] == 0
+
+
+def test_distancia_da_estaca_a_face_pelo_contorno_e_nao_pela_caixa():
+    """PB.8b (B18 triangular: caixa dava 38,92 cm, o original DisF 35). Cálculo à mão: contorno triangular
+    (−1; −1), (1; −1), (−1; 1) e estaca em (−0,2; −0,2): base e lado esquerdo a 0,8; hipotenusa x + y = 0 a
+    |−0,2 − 0,2| / √2 = 0,28284. A caixa daria 0,8."""
+    est = [Estaca("E1", -0.2, -0.2, 0.3)]
+    assert ida._face(est, [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)]) == pytest.approx(0.4 / math.sqrt(2))
+    assert ida._face(est, [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]) == pytest.approx(0.8)
+
+
+def test_bloco_fora_da_malha_vai_com_distancias_fornecidas():
+    """PB.8b (rodada EST-PB8B-OBRA-1O): o triângulo (formato 1) vai no modo 1 do TQS (distâncias fornecidas), com a
+    DisF pelo contorno. Cálculo à mão do hexágono regular de raio 0,80 (apótema 0,8·cos 30° = 0,69282) com as estacas a
+    0,50 do centro nos ângulos 90°, 210° e 330°: a face mais próxima tem a normal a 30° da estaca, então
+    0,69282 − 0,50·cos 30° = 0,25981 m. A malha retangular continua no modo 0 (caixa fornecida)."""
+    d = ida.pacote(_bloco_3_estacas(_edificio(), 0))
+    b = next(f for f in d["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b["formato"] == 1 and b["face"] == pytest.approx(25.981, abs=1e-3)
+    assert dict(mt.fundacao("P0", b)[9])["pileCapDistMode"] == 1
+    d2 = ida.pacote(_edificio())
+    b2 = next(f for f in d2["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b2["formato"] == 0 and dict(mt.fundacao("P0", b2)[9])["pileCapDistMode"] == 0

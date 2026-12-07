@@ -13,7 +13,7 @@ Formato lido nos LDF do Mod-Padrão (TQS V22), hipóteses na D-98:
   AREA a [INC e 7 números]` e os vértices (nó, `P<pilar>` vértice sobre o pilar, `LIV` bordo livre a partir dele, `DFS d`) até `ANG a`;
   `CAPITEL` (polígono) e `VNERV` (vazio da nervurada: centro, ângulo, ESX, ESY).
 - DIMENSOES: viga `S<i> b/h [DFS d]` por trecho (DFS: desnível do topo do trecho, cm, positivo para baixo; T.4a) e
-  `TOR` (% da rigidez à torção); pilar `R b/h [ANG a] BASE u,v` (b ao longo do eixo local u; BASE = posição do nó
+  `TOR`/`FLE` (divisores da inércia à torção e à flexão, D-1252); pilar `R b/h [ANG a] BASE u,v` (b ao longo do eixo local u; BASE = posição do nó
   medida do canto inferior esquerdo da seção, nos eixos do pilar; ângulo
   anti-horário em graus) ou `G` com o polígono e o BASE (o próprio nó) em coordenadas da planta; `HFUN`, `DFS`; laje `espessura [DFS d]
   [BALANCO]` ou `NERV CAPA HN ENCH LNX DNX LSX LNY DNY LSY` (nervura embaixo, vazio, nervura em cima; intereixo =
@@ -59,7 +59,8 @@ class VigaLDF:
     titulo: str
     nos: list[ApoioViga]
     secoes: list[tuple[float, float]] = field(default_factory=list)    # m, (b, h) por trecho
-    torcao: float | None = None                                         # % da rigidez à torção
+    torcao: float | None = None                                         # «TOR»: divisor da inércia à torção
+    flexao: float | None = None                                         # PB.8b: «FLE», divisor da inércia à flexão
     dfs_secoes: list[float | None] = field(default_factory=list)       # m, T.4a: «DFS d» depois de cada seção
     exc_secoes: list[float] = field(default_factory=list)              # m, T.10f: «EXC e» do trecho (+ à direita)
     extras: str = ""
@@ -488,7 +489,10 @@ class _Leitor:
             if not obj.secoes:
                 raise ValueError(f"linha {n}: viga {nome} sem seção")
             obj.torcao = _palavra(n, texto, "TOR")
-            obj.extras = re.sub(rf"{secao}|(?<!\S)TOR\s*{NUMERO}", "", texto).strip()
+            # PB.8b (D-1252): «FLE f» ao lado do «TOR t», os divisores da inércia (`BeamInertia.inertiaMomentDivider` e
+            # `torsionalMomentDivider` do pacote da V26; hipótese: o LDF grava o divisor como está)
+            obj.flexao = _palavra(n, texto, "FLE")
+            obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
         else:

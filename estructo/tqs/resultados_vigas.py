@@ -243,6 +243,31 @@ def _flexao(texto: str, positivo: bool) -> FlexaoTQS | None:
                      _f(mx.group(1)) if mx else None, _f(mab.group(1)) if (mab and positivo) else None)
 
 
+# ESTRIB.LST (CAD/Vigas, «Dimensionamento de vigas ao cisalhamento»): cabeçalho de cada viga, como no V22.13.2
+# «       VIGA=   101 - V101        ...       -COBR.SUPER.DIFER.= 0.0 CM -COBR.= 2.0 CM»; o nome é o título do LDF
+# («VIGA=   901 - VP201»), como no RELGER. Levantado nas obras reais em 07/12/2026 (D-1214).
+_VIGA_ES = re.compile(rf"^\s*VIGA\s*=\s*(\d+)\s*-\s*(\S+).*?-COBR\.SUPER\.DIFER\.\s*=\s*({_N})\s*CM"
+                      rf"\s*-COBR\.\s*=\s*({_N})\s*CM", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class CobrimentoEstrib:
+    numero: int
+    nome: str
+    cobrimento: float                # cm
+    superior_adicional: float = 0.0  # cm, «COBR.SUPER.DIFER.» (o 2º número do «Cob/S» do RELGER)
+
+
+def ler_estrib_cobrimentos(conteudo: bytes | str) -> dict[str, CobrimentoEstrib]:
+    """Cobrimento de cada viga pelo `VIGAS/ESTRIB.LST` (por nome do TQS). O ESTRIB sai completo a cada
+    processamento das vigas, enquanto o RELGER pode guardar só a última rodada do CAD/Vigas (D-1214)."""
+    saida: dict[str, CobrimentoEstrib] = {}
+    for linha in texto_de_bytes(conteudo).split("\n"):
+        if m := _VIGA_ES.match(linha):
+            saida[m.group(2)] = CobrimentoEstrib(int(m.group(1)), m.group(2), _f(m.group(4)), _f(m.group(3)))
+    return saida
+
+
 def ler_relger(conteudo: bytes | str) -> Relger:
     """Relatório geral de vigas: hipóteses do cabeçalho e, por viga e vão, flexão e cisalhamento."""
     r = Relger()

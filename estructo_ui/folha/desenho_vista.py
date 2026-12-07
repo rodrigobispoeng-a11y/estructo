@@ -121,6 +121,28 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
     return grupo
 
 
+def grupo_do_dxf(dxf) -> QGraphicsItemGroup | None:
+    """O DXF (mm de papel) num grupo da cena, nas cores dele sobre o papel branco (07/12/2026: o carimbo do template
+    do escritório)."""
+    from ezdxf.addons.drawing import Frontend, RenderContext
+    from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
+    from ezdxf.addons.drawing.pyqt import PyQtBackend
+    if dxf is None:
+        return None
+    temporaria = QGraphicsScene()
+    Frontend(RenderContext(dxf), PyQtBackend(temporaria),
+             config=Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.WHITE)
+             ).draw_layout(dxf.modelspace(), finalize=True)
+    itens = [i for i in temporaria.items(Qt.SortOrder.AscendingOrder) if i.parentItem() is None]
+    if not itens:
+        return None
+    grupo = QGraphicsItemGroup()
+    for item in itens:
+        temporaria.removeItem(item)
+        grupo.addToGroup(item)
+    return grupo
+
+
 def grupo_da_tarja() -> QGraphicsItemGroup | None:
     """A tarja «projeto não liberado» (25/11/2026) nas cores do desenho, em mm do desenho (canto na origem)."""
     from ezdxf.addons.drawing import Frontend, RenderContext

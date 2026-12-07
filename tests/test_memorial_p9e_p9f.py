@@ -67,7 +67,7 @@ def test_emitir_o_memorial_em_pdf(tmp_path):
     r = emt.emitir(projeto, e, [memorial.id], tmp_path / "a", "14/11/2026")
     assert [Path(p).suffix for p in r.arquivos] == [".pdf"] and r.emitidas == [memorial.id]
     pdf = Path(r.arquivos[0])
-    assert pdf.name.endswith("_R00.pdf") and pdf.read_bytes().startswith(b"%PDF")
+    assert pdf.name.endswith("-R00.pdf") and pdf.read_bytes().startswith(b"%PDF")
     resumido = pdf.read_bytes().count(b"/Type /Page\n")
     nova = next(f for f in r.folhas if f.id == memorial.id)
     assert (nova.status, nova.rotulo_revisao) == (em.EMITIDA, "R00")

@@ -22,13 +22,18 @@ from PySide6.QtWidgets import (
 from estructo.modelo import Edificio, Projeto
 from estructo.modelo.emissao import (
     ATUALIZAR, CONTEUDOS_FOLHA, FASES_FOLHA, FORMATOS_FOLHA, LIBERADO_OBRA, ROTULO_ATUALIZAR, STATUS_EMISSAO, Folha, atualizar_detalhamento,
-    contagem_por_status, descricao_das_alteracoes, emitir, formatos_preferidos, titulo_sugerido,
+    chave_da_sequencia, contagem_por_status, descricao_das_alteracoes, emitir, formatos_preferidos,
+    ordenar_pela_sequencia, rotulo_do_tipo, titulo_sugerido,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
-COLUNAS = ("Folha", "Planta", "Formato", "Status", "Revisão", "Emitida em", "Fase")
+# 07/12/2026 (pedido do Eng. Rodrigo: número, nome completo e código claros): «Nº» é o «n/N» do carimbo (a posição na
+# lista de emissão) e «Código» o do carimbo e do nome do arquivo; um clique no título da coluna classifica a lista
+COLUNAS = ("Nº", "Código", "Folha", "Tipo", "Planta", "Formato", "Status", "Revisão", "Emitida em", "Fase")
+COL_NUMERO = 0
+TODOS_TIPOS = "Todos os tipos"
 VERMELHO = "#C62828"                 # sinal de «atualizar detalhamento» (DOC-20)
 TODOS_STATUS = "Todos os status"
 DO_EDIFICIO = "— (edifício todo)"
@@ -112,6 +117,12 @@ class DialogoCriarFolha(QDialog):
         self._atualizar_ok()
 
     def _formato_preferido(self) -> None:
+        # 07/12/2026: o A0 estendido só aparece nas plantas de fôrmas
+        from estructo.modelo.emissao import formatos_do_conteudo
+        self.formato.blockSignals(True)
+        self.formato.clear()
+        self.formato.addItems(formatos_do_conteudo(self.conteudo.currentText()))
+        self.formato.blockSignals(False)
         self.formato.setCurrentText(formatos_preferidos(self.conteudo.currentText(), self.criterios)[0])
 
     def _atualizar_ok(self) -> None:
@@ -130,7 +141,7 @@ class JanelaListaEmissao(QDialog):
         self.setObjectName("janelaListaEmissao")
         self.setWindowTitle(f"Lista de emissão — {edificio.nome}")
         self.resize(980, 520)
-        self.edificio = edificio
+        self.projeto, self.edificio = projeto, edificio      # 07/12/2026: a obra entra no código da folha
         self.criterios = getattr(projeto, "criterios_pranchas", None)
         self.folhas: list[Folha] = copy.deepcopy(edificio.folhas)
         self._original = copy.deepcopy(edificio.folhas)
@@ -146,7 +157,23 @@ class JanelaListaEmissao(QDialog):
         self.filtro.addItems((TODOS_STATUS, *STATUS_EMISSAO))
         topo.addWidget(QLabel("Status"))
         topo.addWidget(self.filtro)
+        # 07/12/2026: filtro pelo tipo da folha (plantas de fôrmas, armadura de pilares…)
+        self.filtro_tipo = QComboBox()
+        self.filtro_tipo.setObjectName("filtroTipoEmissao")
+        self.filtro_tipo.addItems((TODOS_TIPOS, *dict.fromkeys(rotulo_do_tipo(f.conteudo)
+                                                               for f in ordenar_pela_sequencia(self.folhas,
+                                                                                               edificio.pavimentos))))
+        topo.addWidget(QLabel("Tipo"))
+        topo.addWidget(self.filtro_tipo)
         topo.addStretch(1)
+        # 07/12/2026: a numeração (o «n/N» e o código) pela sequência do projeto: perspectivas, locação, fundações,
+        # pilares, cada pavimento de baixo para cima (fôrmas, vigas, lajes, protendidas), cortes
+        self.botao_sequencia = QPushButton("Numerar pela sequência do projeto")
+        self.botao_sequencia.setObjectName("numerarSequenciaEmissao")
+        self.botao_sequencia.setToolTip(
+            "Renumera as folhas: perspectivas, locação, fundações, pilares, cada pavimento de baixo para cima (fôrmas, "
+            "vigas, lajes, lajes protendidas) e os cortes. Muda o número e o código das folhas já emitidas.")
+        topo.addWidget(self.botao_sequencia)
         coluna.addLayout(topo)
         self.tabela = QTableWidget(0, len(COLUNAS))
         self.tabela.setObjectName("tabelaEmissao")
@@ -155,6 +182,14 @@ class JanelaListaEmissao(QDialog):
         self.tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.tabela.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
         self.tabela.verticalHeader().hide()
+        # 07/12/2026: um clique no título da coluna classifica a lista por ela (de novo, inverte); só a vista: a
+        # numeração das folhas não muda
+        self._ordenacao = (COL_NUMERO, False)
+        cabecalho = self.tabela.horizontalHeader()
+        cabecalho.setSectionsClickable(True)
+        cabecalho.setSortIndicatorShown(True)
+        cabecalho.setSortIndicator(COL_NUMERO, Qt.SortOrder.AscendingOrder)
+        cabecalho.sectionClicked.connect(self.classificar)
         coluna.addWidget(self.tabela, 1)
         botoes = QHBoxLayout()
         self.novo_status = QComboBox()
@@ -203,6 +238,8 @@ class JanelaListaEmissao(QDialog):
         coluna.addWidget(self.barra)
 
         self.filtro.currentIndexChanged.connect(lambda *_: self._listar())
+        self.filtro_tipo.currentIndexChanged.connect(lambda *_: self._listar())
+        self.botao_sequencia.clicked.connect(self.numerar_pela_sequencia)
         self.tabela.itemSelectionChanged.connect(self._atualizar_botoes)
         self.botao_status.clicked.connect(lambda: self.trocar_status(self.novo_status.currentText()))
         self.botao_fase.clicked.connect(lambda: self.trocar_fase(self.nova_fase.currentText()))
@@ -285,12 +322,58 @@ class JanelaListaEmissao(QDialog):
         return self.folhas != self._original
 
     # --- tela ----------------------------------------------------------------------------
+    def classificar(self, coluna: int) -> None:
+        """Classifica a lista pela coluna (de novo na mesma, inverte). Só a ordem da vista."""
+        atual, inversa = self._ordenacao
+        self._ordenacao = (coluna, not inversa if coluna == atual else False)
+        self.tabela.horizontalHeader().setSortIndicator(
+            coluna, Qt.SortOrder.DescendingOrder if self._ordenacao[1] else Qt.SortOrder.AscendingOrder)
+        self._listar(manter=True)
+
+    def numerar_pela_sequencia(self) -> None:
+        """A lista de emissão (e com ela o «n/N» e o código de cada folha) na sequência padrão do projeto."""
+        antes = [f.id for f in self.folhas]
+        self.folhas = ordenar_pela_sequencia(self.folhas, self.edificio.pavimentos)
+        self._ordenacao = (COL_NUMERO, False)
+        self.tabela.horizontalHeader().setSortIndicator(COL_NUMERO, Qt.SortOrder.AscendingOrder)
+        self._listar(manter=True)
+        mudou = sum(a != f.id for a, f in zip(antes, self.folhas))
+        self.resumo.setText((f"{mudou} folha(s) mudaram de número. " if mudou else "A numeração já seguia a "
+                             "sequência do projeto. ") + self.resumo.text())
+
+    def _chave(self, coluna: int, f: Folha, k: int, codigo: str):
+        from estructo.desenho.montagem import chave_natural
+        if coluna == 1:
+            return chave_natural(codigo)
+        if coluna == 2:
+            return chave_natural(f.titulo)
+        if coluna == 3:          # o tipo na ordem da sequência do projeto
+            return (chave_da_sequencia(f, self.edificio.pavimentos)[0::2], k)
+        if coluna == 4:
+            return (self.ordem.get(f.pavimento_id, len(self.ordem)), k)
+        if coluna == 6:
+            return (STATUS_EMISSAO.index(f.status) if f.status in STATUS_EMISSAO else len(STATUS_EMISSAO), k)
+        if coluna == 9:
+            return (FASES_FOLHA.index(f.fase) if f.fase in FASES_FOLHA else len(FASES_FOLHA), k)
+        if coluna == 8:          # dd/mm/aaaa
+            d = (f.data_emissao or "").split("/")
+            return (tuple(reversed(d)) if len(d) == 3 else ("",), k)
+        if coluna in (5, 7):
+            return (chave_natural(f.formato if coluna == 5 else f.rotulo_revisao), k)
+        return k
+
     def _listar(self, manter: bool = False) -> None:
+        from estructo.desenho.carimbo import codigo_da_folha, numero_da_folha
         anteriores = {f.id for f in self.escolhidas()} if manter else set()
         filtro = self.filtro.currentText()
-        visiveis = [f for f in self.folhas if filtro == TODOS_STATUS or f.status == filtro]
-        # ordem da lista: plantas de cima para baixo, folhas do edifício no fim
-        visiveis.sort(key=lambda f: (self.ordem.get(f.pavimento_id, len(self.ordem)), f.titulo))
+        tipo = self.filtro_tipo.currentText()
+        numeros = {f.id: k for k, f in enumerate(self.folhas, 1)}
+        codigos = {f.id: codigo_da_folha(self.edificio, f, self.criterios, self.folhas, projeto=getattr(self, "projeto", None)) if self.criterios else ""
+                   for f in self.folhas}
+        visiveis = [f for f in self.folhas if (filtro == TODOS_STATUS or f.status == filtro)
+                    and (tipo == TODOS_TIPOS or rotulo_do_tipo(f.conteudo) == tipo)]
+        coluna, inversa = self._ordenacao
+        visiveis.sort(key=lambda f: self._chave(coluna, f, numeros[f.id], codigos[f.id]), reverse=inversa)
         self._visiveis = visiveis
         self.tabela.blockSignals(True)
         self.tabela.clearSelection()
@@ -299,7 +382,9 @@ class JanelaListaEmissao(QDialog):
             planta = self.plantas.get(f.pavimento_id, "(planta removida)") if f.pavimento_id else "Edifício"
             a_atualizar = f.status == ATUALIZAR
             status = f"● {ROTULO_ATUALIZAR}" if a_atualizar else f.status
-            for k, texto in enumerate((f.titulo, planta, f.formato, status, f.rotulo_revisao, f.data_emissao, f.fase)):
+            n, total = numero_da_folha(self.edificio, f, self.folhas)
+            for k, texto in enumerate((f"{n:02d}/{total:02d}", codigos[f.id], f.titulo, rotulo_do_tipo(f.conteudo),
+                                       planta, f.formato, status, f.rotulo_revisao, f.data_emissao, f.fase)):
                 item = QTableWidgetItem(texto)
                 if a_atualizar:
                     item.setForeground(QColor(VERMELHO))
@@ -310,7 +395,10 @@ class JanelaListaEmissao(QDialog):
                     self.tabela.model().index(r, 0),
                     QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
         self.tabela.resizeColumnsToContents()
-        self.tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # 07/12/2026 (Eng. Rodrigo: «aumente a largura da coluna código»): o código com folga dos dois lados
+        col = COLUNAS.index("Código")
+        self.tabela.setColumnWidth(col, self.tabela.columnWidth(col) + 40)
+        self.tabela.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.tabela.blockSignals(False)
         contagem = contagem_por_status(self.folhas)
         partes = [f"{n} {s.lower()}" for s, n in contagem.items() if n]

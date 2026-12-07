@@ -280,7 +280,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         if "criterios_pranchas" in bruto:      # arquivos anteriores ao D.2O.3 ficam com os iniciais
             bruto["criterios_pranchas"] = _construir(CriteriosPranchas, bruto["criterios_pranchas"], "criterios_pranchas")
             # 25/11/2026: o código antigo do padrão ganha a fase (EST-PE-TER-09); o código que o usuário mudou fica
-            if bruto["criterios_pranchas"].modelo_codigo == "{disciplina}-{pavimento}-{numero:02d}":
+            # 07/12/2026: e os dois padrões antigos passam à nomenclatura do escritório, com o número no início
+            from estructo.modelo.pranchas import MODELOS_CODIGO_ANTIGOS
+            if bruto["criterios_pranchas"].modelo_codigo in MODELOS_CODIGO_ANTIGOS:
                 bruto["criterios_pranchas"].modelo_codigo = CriteriosPranchas().modelo_codigo
         if "modelos_vista" in bruto:           # arquivos anteriores ao D.2M ficam com os iniciais
             bruto["modelos_vista"] = [_construir(ModeloVista, m, f"modelos_vista[{i}]")

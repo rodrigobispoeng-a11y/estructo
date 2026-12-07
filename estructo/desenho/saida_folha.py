@@ -755,7 +755,10 @@ class _FundoReportLab(BackendInterface):
 def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
     """PDF vetorial de uma página do tamanho do papel: em preto, menos as barras e a hachura do pilar, na cor delas."""
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
-    _pdf_do_dxf(dxf, folha, caminho, criterios)
+    # 07/12/2026: a folha de planta (fôrmas, locação, cargas) com a planta como desenho da folha (desde 27/11) mantém
+    # a retícula cinza da planta (desnível, faces da sapata), como a planta emitida sozinha (P.7l3)
+    from estructo.desenho.emitir import CONTEUDOS_DE_PLANTA
+    _pdf_do_dxf(dxf, folha, caminho, criterios, cinzas=folha.conteudo in CONTEUDOS_DE_PLANTA)
     return dxf
 
 

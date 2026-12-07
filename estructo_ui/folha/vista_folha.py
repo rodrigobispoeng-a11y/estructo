@@ -338,13 +338,10 @@ class VistaFolha(VistaDesenho2D):
     def textos_da_marca_dagua(self, folha) -> tuple[str, str]:
         """(número e código, tipo e título) da folha: «FOLHA 05/24 · EST-PE-TER-05 · R00» e «Planta de fôrmas —
         Térreo» (o título completo do carimbo, as duas linhas numa)."""
-        from estructo.modelo.emissao import rotulo_do_tipo
         dados = cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios)
         revisao = folha.rotulo_revisao if folha.revisao >= 0 else "não emitida"
         titulo = " — ".join(x for x in dados["titulo"] if x)
-        tipo = rotulo_do_tipo(folha.conteudo)
-        nome = titulo if tipo.lower() in titulo.lower() else f"{tipo}: {titulo}"
-        return f"FOLHA {dados['folha'].replace('/', ' / ')}   ·   {dados['codigo']}   ·   {revisao}", nome
+        return f"FOLHA {dados['folha'].replace('/', ' / ')}   ·   {dados['codigo']}   ·   {revisao}", titulo
 
     def _desenhar_marca_dagua(self, folha, p) -> None:
         """A marca d'água no meio da área útil: duas linhas, a de cima com 70 % da largura da moldura."""

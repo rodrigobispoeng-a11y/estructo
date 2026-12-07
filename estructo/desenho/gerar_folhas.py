@@ -114,7 +114,9 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     trocadas.append((i, f, edificio.folhas[i]))
                     f = edificio.folhas[i]
                 else:
-                    f = em.Folha(em.titulo_sugerido("Formas", p.nome, edificio.folhas, escritorio, p.id, criterios),
+                    # 07/12/2026 (sequência das folhas): a planta do pavimento Fundação é a planta de locação
+                    nome = "Locação" if getattr(p, "tipo", "") == em.TIPO_FUNDACAO else "Formas"
+                    f = em.Folha(em.titulo_sugerido(nome, p.nome, edificio.folhas, escritorio, p.id, criterios),
                                  "Formas", em.formatos_preferidos("Formas", criterios)[0], p.id)
                     edificio.folhas.append(f)
                     novas.append(f)

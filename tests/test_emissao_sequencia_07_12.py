@@ -171,7 +171,7 @@ def test_marca_dagua_e_aba_com_numero_e_codigo(qtbot):
     from estructo.desenho.carimbo import codigo_da_folha
     codigo = codigo_da_folha(ed, folha, hist.projeto.criterios_pranchas)
     assert linha1.startswith("FOLHA 1 / 1") and codigo in linha1 and "não emitida" in linha1
-    assert "Planta de fôrmas" in linha2 or "Formas" in linha2
+    assert linha2 == " — ".join(x for x in codigo_esperado_titulo(hist.projeto, ed, folha) if x)
     from PySide6.QtCore import Qt
     assert len(aba.vista.marca_dagua) == 2
     assert all(i.acceptedMouseButtons() == Qt.MouseButton.NoButton for i in aba.vista.marca_dagua)
@@ -214,3 +214,8 @@ def test_lista_de_emissao_numero_codigo_tipo_e_classificacao(qtbot):
 def codigo_esperado(projeto, ed, folha):
     from estructo.desenho.carimbo import dados_do_carimbo
     return dados_do_carimbo(projeto, ed, folha)["codigo"]
+
+
+def codigo_esperado_titulo(projeto, ed, folha):
+    from estructo.desenho.carimbo import dados_do_carimbo
+    return dados_do_carimbo(projeto, ed, folha)["titulo"]

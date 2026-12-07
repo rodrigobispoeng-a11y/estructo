@@ -256,9 +256,15 @@ def tracos_da_tabela(q: Quantitativo, canto: tuple[float, float], escala: float)
         linhas.append((f"Concreto × {q.repeticoes} (m3)", ["-"] * (len(colunas) - 1)
                        + [_n(q.concreto * q.repeticoes, 2)]))
         linhas.append((f"Fôrmas × {q.repeticoes} (m2)", ["-"] * (len(colunas) - 1) + [_n(q.forma * q.repeticoes, 2)]))
-    xs = [x0, x0 + COLUNA_ROTULO_MM * k]
-    for _ in colunas:
-        xs.append(xs[-1] + COLUNA_MM * k)
+    # 07/12/2026 (emissão de ponta a ponta): «MUROS E CORTINAS» passava da coluna de 22 mm e cobria a vizinha; a
+    # coluna cresce até caber o título e os valores, com 2 mm de folga de cada lado
+    from estructo.desenho.fonte_romans import largura_do_texto
+    rotulos = [rotulo] + [r for r, _v in linhas]
+    larg_rotulo = max([COLUNA_ROTULO_MM] + [largura_do_texto(t, TEXTO_MM) + 4.0 for t in rotulos])
+    xs = [x0, x0 + larg_rotulo * k]
+    for j, c in enumerate(colunas):
+        textos = [largura_do_texto(c, CABECALHO_MM)] + [largura_do_texto(v[j], TEXTO_MM) for _r, v in linhas]
+        xs.append(xs[-1] + max(COLUNA_MM, max(textos) + 4.0) * k)
     n = len(linhas) + 1
     y = [y0 - i * LINHA_MM * k for i in range(n + 1)]
     saida = [_texto_centrado("CONSUMO PREVISTO DE MATERIAIS", (xs[0] + xs[-1]) / 2, y0 + 3.0 * k, TITULO_MM * k, 0.3)]

@@ -3056,7 +3056,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
     - [x] VI.10d2a Leitor dos binários das RPUs do TQS (`RPU-<nnnn>.DAT` + índice `FOR<nnnn>.RPP` + `RPU2..5`):
       registro vivo pelo índice, geometria, cabos, força e 43 vetores por ponto; conferido com as listagens de perdas
       das 8 plantas da OBRA-4 (D-1261 para os campos em hipótese).
-    - [ ] VI.10d2b Importar RPUs e cabos para o editor de lajes protendidas (só campos conferidos)
+    - [x] VI.10d2b Importar as RPUs para o editor de lajes protendidas na importação pela pasta do TQS (eixo, largura,
+      direção, cabos, cordoalhas, ancoragem e perfil; RTE e cabos em planta ficam para o editor, D-1261)
 
 ## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
 

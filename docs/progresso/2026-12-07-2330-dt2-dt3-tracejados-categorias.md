@@ -11,3 +11,6 @@
     conteúdo e na ordem da emissão, nomes em ordem natural, ids preservados (D-1314, D-1315).
 - Testes: `tests/test_padrao_tipicos.py`.
 - Pendências: regerar a biblioteca padrão com os DXFs do escritório e capturas antes/depois; detalhe de furo em viga.
+- DT.2b (pedido do Eng. Rodrigo, 07/12/2026 14h49 Cuiabá: «substitua por linhas de chamada nativas do estructo»):
+  `chamadas_tipicos.converter` troca, na importação no padrão de fôrmas, «texto + linha + seta» por chamadas nativas
+  (502 nos 73 detalhes). Testes: `tests/test_chamadas_tipicos.py`. Hipótese D-1316.

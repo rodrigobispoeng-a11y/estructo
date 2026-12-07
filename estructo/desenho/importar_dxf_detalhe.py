@@ -127,13 +127,19 @@ def _padronizar(brutos: _Brutos, mm_papel: float) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     centrados = {pt.CAMADAS_FORMA[c] for c in ("COTAS", "DIMVIGA", "DIMPIL", "DIMLAJE", "COTEXTOS")}
     _juntar_palavras(brutos, mm_papel)
+    from estructo.desenho.chamadas_tipicos import converter
+    converter(brutos, mm_papel)                          # DT.2b: linhas de chamada do DXF → chamadas nativas
     tipos_da_camada: dict[str, Counter] = {}
     for _t, _obj, origem in brutos:
         tipos_da_camada.setdefault(origem[0], Counter())[origem[3]] += 1
     hachuras = {c for c, n in tipos_da_camada.items() if set(n) == {"LINE"} and n["LINE"] >= pt.MINIMO_HACHURA}
     for k, (tipo, obj, (camada, cor, tipo_linha, _dxf)) in enumerate(brutos):
         texto = tipo == "anot" and obj.tipo == "Texto"
-        nivel = pt.nivel_da_camada(camada, texto=texto, cor=cor, tipo_linha=tipo_linha, hachura=camada in hachuras)
+        chamada = tipo == "anot" and obj.tipo == "Chamada"       # DT.2b: no nível do texto dela, altura da fôrma
+        nivel = pt.nivel_da_camada(camada, texto=texto or chamada, cor=cor, tipo_linha=tipo_linha,
+                                   hachura=camada in hachuras)
+        if chamada:
+            obj.altura_texto = pt.altura_padrao(obj.altura_texto, nivel)
         if texto:
             antes = obj.altura_texto
             novo = pt.altura_padrao(antes, nivel)

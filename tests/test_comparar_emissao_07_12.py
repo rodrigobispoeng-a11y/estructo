@@ -28,3 +28,24 @@ from tools.comparar_emissao import tipo_da_folha
 ])
 def test_tipo_da_folha(nome, tipo):
     assert tipo_da_folha(nome) == tipo
+
+
+@pytest.mark.parametrize("nome,local", [
+    ("008-EST-PE-PLA-FÔRMAS-TÉRREO-R00.pdf", "TER"),
+    ("014-EST-PE-ARM-VIG-SUP-R00.PDF", "SUP"),
+    ("011-EST-PE-PLA-FÔRMAS-ÁTICO-R00.pdf", "ATC"),
+    ("EST-PE-TER-22_Det_armadura_das_vigas_R--.pdf", "TER"),
+    ("001-EST-PE-PERSPECTIVAS-R00.pdf", ""),
+])
+def test_local_da_folha(nome, local):
+    from tools.comparar_emissao import local_da_folha
+    assert local_da_folha(nome) == local
+
+
+def test_casar_pelo_pavimento_antes_da_ordem():
+    """Oráculo à mão: real TER, TER, SUP; Estructo SUP, TER → TER×TER, TER×(nada), SUP×SUP."""
+    from pathlib import Path
+    from tools.comparar_emissao import casar
+    r = [Path(n) for n in ("012-X-ARM-VIG-TER-R00.PDF", "013-X-ARM-VIG-TER-R00.PDF", "014-X-ARM-VIG-SUP-R00.PDF")]
+    e = [Path(n) for n in ("EST-PE-SUP-20_vigas.pdf", "EST-PE-TER-22_vigas.pdf")]
+    assert casar(r, e) == [(r[0], e[1]), (r[1], None), (r[2], e[0])]

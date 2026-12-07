@@ -1,0 +1,151 @@
+"""EO.4 (Eng. Rodrigo, 07/12/2026, cartão das lajes depois da comparação da emissão da OBRA-3: «Sim, como a entrega
+real»): o pavimento com lajes treliçadas sai em duas folhas de lajes, como as 027 (positiva) e 028 (negativa) da
+entrega real (material privado, fora do repositório).
+
+Referência de desenho (não é cálculo; o oráculo é a disposição das folhas reais):
+- 027 «ARMADURA POSITIVA»: uma planta só, com as vigotas das treliçadas e os ferros positivos das maciças, o projeto de
+  fabricação das vigotas e a tabela de vigotas treliçadas;
+- 028 «ARMADURA NEGATIVA»: a planta negativa, a tabela de aço das vigotas (VT…, treliça e adicional), a relação de
+  blocos de enchimento com a estimativa de consumo e a tela soldada;
+- assunto do carimbo em três linhas: pavimento / ARMADURA DAS LAJES / ARM. POSITIVA (ou NEGATIVA).
+"""
+from __future__ import annotations
+
+import pytest
+
+from estructo.aplicacoes import laje_desenho as ld
+from estructo.aplicacoes import trelicada_desenho as td
+from estructo.lajes import dimensionamento as dm
+from estructo.modelo import elementos as el
+
+from test_fatia_laje_trelicada import _duas
+
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")
+
+
+def _trelicada_e_macica(blocos: bool = True):
+    """L1 treliçada (com blocos distribuídos) e L2 maciça h = 12 cm, lado a lado (do `_duas`)."""
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import enchimentos as en
+    proj, ed, tipo = _duas()
+    l1, l2 = tipo.lajes
+    l2.tipo, l2.nervura, l2.espessura = "Maciça", None, 0.12
+    if blocos:
+        item = en.item_proprio("H12/30/100", "EPS", "Treliçada", 0.12, 1.00, 1.00, 0.30, 0.30, 0.0, 0.42)
+        cmd.Historico(proj).executar(en.distribuir_nas_lajes(ed, [l1.id], item, 0.04, 0.0,
+                                                             en.CriteriosDistribuicao(alinhamento=en.ALINHAMENTOS[1])))
+    return proj, ed, tipo
+
+
+def test_documentos_na_ordem_das_folhas_027_e_028():
+    proj, ed, tipo = _trelicada_e_macica()
+    docs, _avisos = ld.documentos(proj, ed)
+    assert [d.nome for d in docs] == [
+        "Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
+        "Tipo - Tabela de vigotas treliçadas",
+        "Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas", "Tipo - Relação de blocos de enchimento",
+        "Tipo - Tela soldada das lajes treliçadas"]
+    folhas = [(d.aplicacao[td.FOLHA_LAJES], d.aplicacao[td.ORDEM_NA_FOLHA]) for d in docs]
+    assert folhas == [("positiva", 0), ("positiva", 1), ("positiva", 2),
+                      ("negativa", 0), ("negativa", 1), ("negativa", 2), ("negativa", 3)]
+
+
+def test_uma_planta_positiva_com_as_vigotas_e_os_ferros_das_macicas():
+    """A planta positiva das maciças entra na de montagem: os ferros dela uma vez só, os nomes das duas lajes uma vez
+    só, e a laje maciça nos dados da planta (editor, 3D)."""
+    from estructo.lajes import processamento as lpr
+    proj, ed, tipo = _trelicada_e_macica()
+    docs, _avisos = ld.documentos(proj, ed)
+    pos = docs[0]
+    assert pos.aplicacao["formato"] == "montagem"
+    res = lpr.processar_pavimento(proj, ed, tipo.id)
+    macicas = [lp for lp in res.lajes.values() if lp.trelicada is None]
+    so_macica = ld.documento(ed, tipo, macicas, dm.INFERIOR)
+    esperados = sorted((f.marca, f.quantidade, f.comprimento_cm) for f in
+                       (o.ferro for o in so_macica.objetos if o.ferro is not None))
+    assert esperados                                          # a maciça tem positivos
+    ferros = [(f.marca, f.quantidade, f.comprimento_cm) for f in
+              (o.ferro for o in pos.objetos if o.ferro is not None)]
+    for f in esperados:
+        assert ferros.count(f) >= 1
+    nomes = [o.anotacao.texto for o in pos.objetos if o.nivel == ld.N_NOME and o.anotacao is not None]
+    assert nomes.count("L1") == 1 and nomes.count("L2") == 1
+    l1, l2 = tipo.lajes
+    assert {l1.id, l2.id} <= set(map(str, pos.aplicacao["lajes"]))
+    assert {l3["id"] for l3 in pos.aplicacao["lajes_3d"]} >= {l1.id, l2.id}
+    assert pos.aplicacao["objetos"] == [o.id for o in pos.objetos]
+    # o título e a escala continuam os últimos (por cima de tudo) e só uma vez
+    titulos = [o for o in pos.objetos if o.nivel == ld.N_TITULO]
+    assert len(titulos) == 1 and pos.objetos[-1].nivel == ld.N_TITULO
+
+
+def test_tqs_a_armacao_importada_nao_se_conta_duas_vezes():
+    """Com a positiva do TQS (T.10f), a montagem já traz os ferros dela; da planta das maciças vêm só nomes/tarjas."""
+    proj, ed, tipo = _trelicada_e_macica()
+    tipo.armadura_lajes_tqs = {"inferior": {"ferros": [
+        {"n": 2, "qtd": 55, "mult": 1, "phi": 8.0, "reto": 141.4, "dobra_ini": 12.0, "dobra_fim": 12.0, "x": 10.0,
+         "y": 10.0, "angulo": 0.0, "esp": 12.5, "faixas": [[50.0, 10.0, 50.0, 285.0]]}]}}
+    docs, _avisos = ld.documentos(proj, ed)
+    pos = docs[0]
+    ferros = [(o.ferro.marca, o.ferro.quantidade) for o in pos.objetos if o.ferro is not None]
+    assert ferros.count((2, 55)) == 1
+
+
+def test_gerar_detalhamento_em_duas_folhas():
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.emissao import VistaFolha
+    from estructo.modelo.pranchas import CriteriosPranchas
+    proj, ed, tipo = _trelicada_e_macica()
+    docs, _avisos = ld.documentos(proj, ed)
+    ed.documentos.extend(docs)
+    r = gf.gerar(ed, {"lajes"}, [tipo.id], CriteriosPranchas(), escritorio=True)
+    titulos = [f.titulo for f in r.novas]
+    assert titulos[:2] == ["Det. armadura das lajes - arm. positiva", "Det. armadura das lajes - arm. negativa"]
+    for f in r.novas:
+        ed.folhas.append(f)
+    cm.aplicar(ed, r.diferenca)
+    por_folha: dict = {}
+    nomes = {d.id: d.nome for d in docs}
+    for v in ed.vistas_folha:
+        if isinstance(v, VistaFolha) and v.documento_id in nomes:
+            por_folha.setdefault(v.folha_id, []).append(nomes[v.documento_id])
+    pos = [n for f in r.novas if "positiva" in f.titulo for n in por_folha.get(f.id, [])]
+    neg = [n for f in r.novas if "negativa" in f.titulo for n in por_folha.get(f.id, [])]
+    assert set(pos) == {"Tipo - Armadura positiva", "Tipo - Projeto de fabricação de vigotas treliçadas",
+                        "Tipo - Tabela de vigotas treliçadas"}
+    assert set(neg) == {"Tipo - Armadura negativa", "Tipo - Aço das vigotas treliçadas",
+                        "Tipo - Relação de blocos de enchimento", "Tipo - Tela soldada das lajes treliçadas"}
+
+
+def test_pavimento_sem_trelicada_continua_numa_folha():
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.modelo.pranchas import CriteriosPranchas
+    proj, ed, tipo = _trelicada_e_macica(blocos=False)
+    for laje in tipo.lajes:
+        laje.tipo, laje.nervura, laje.espessura = "Maciça", None, 0.12
+    docs, _avisos = ld.documentos(proj, ed)
+    assert all(td.FOLHA_LAJES not in (d.aplicacao or {}) for d in docs)
+    ed.documentos.extend(docs)
+    r = gf.gerar(ed, {"lajes"}, [tipo.id], CriteriosPranchas(), escritorio=True)
+    assert [f.titulo for f in r.novas] == ["Det. armadura das lajes"]
+
+
+def test_assunto_do_carimbo_em_tres_linhas():
+    from estructo.desenho import carimbo as cb
+    from estructo.modelo.emissao import Folha
+    from estructo.modelo.pranchas import CriteriosPranchas
+    proj, ed, tipo = _trelicada_e_macica(blocos=False)
+    c = CriteriosPranchas()
+    c.modelo_carimbo = "Escritório"
+    f = Folha("Det. armadura das lajes - arm. positiva", "Armação de lajes", "A1", tipo.id)
+    ed.folhas.append(f)
+    dados = cb.dados_do_carimbo(proj, ed, f, c)
+    assert dados["titulo"] == ["Tipo", "Det. armadura das lajes", "arm. positiva"]
+    textos = [e.texto for e in cb.desenhar_escritorio(_papel(f, c), dados, c) if e.tipo == "texto"]
+    assert "ARM. POSITIVA" in textos and "DET. ARMADURA DAS LAJES" in textos
+
+
+def _papel(f, c):
+    from estructo.desenho import folha as fl
+    return fl.papel_da_folha(f, c)

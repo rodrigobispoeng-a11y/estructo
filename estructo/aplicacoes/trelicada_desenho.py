@@ -642,7 +642,8 @@ def _de_tabela(o, d, mm) -> None:
 
 
 def documento_tabelas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """A tabela de vigotas treliçadas e, à direita, a tabela de aço das vigotas com o resumo (016)."""
+    """A tabela de vigotas treliçadas e, à direita, a tabela de aço das vigotas com o resumo (016). Desde a EO.4 a
+    emissão usa as duas separadas (`documento_tabela_vigotas`, `documento_aco_vigotas`); esta fica para o editor."""
     from estructo.desenho import tabela_aco as ta
     mm = escala / 1000.0
     o: list = []
@@ -651,6 +652,25 @@ def documento_tabelas(pavimento, processadas: list, escala: int = ld.E) -> dd.Do
     x = (sum(w for _t, _u, w in COLUNAS_VIGOTAS) + 15.0) * mm
     _de_tabela(o, ta.desenho(blocos, resumo, (x, 0.0), escala), mm)
     return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
+
+
+def documento_tabela_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
+    """EO.4 (entrega real da OBRA-3, folha 027): só a «Tabela de Vigotas Treliçadas», que vai na folha da positiva."""
+    mm = escala / 1000.0
+    o: list = []
+    _tabela_vigotas(o, processadas, mm)
+    return _doc(f"{pavimento.nome} - Tabela de vigotas treliçadas", "tabela", escala, o, processadas)
+
+
+def documento_aco_vigotas(pavimento, processadas: list, escala: int = ld.E) -> dd.DocumentoDesenho:
+    """EO.4 (entrega real da OBRA-3, folha 028): a tabela de aço das vigotas («VT302A   (X7)», treliça e adicional)
+    com o resumo, que vai na folha da negativa."""
+    from estructo.desenho import tabela_aco as ta
+    mm = escala / 1000.0
+    o: list = []
+    blocos, resumo = tabela_aco_vigotas(processadas)
+    _de_tabela(o, ta.desenho(blocos, resumo, (0.0, 0.0), escala), mm)
+    return _doc(f"{pavimento.nome} - Aço das vigotas treliçadas", "aco_vigotas", escala, o, processadas)
 
 
 # -------------------------------------------------------------------------------- tela soldada (016)
@@ -736,15 +756,75 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E,
     return _doc(f"{pavimento.nome} - {nome}", "tela", escala, o, processadas)
 
 
+# EO.4 (Eng. Rodrigo, 07/12/2026, «Sim, como a entrega real»): as lajes do pavimento com treliçadas saem em duas
+# folhas, como as 027 (positiva) e 028 (negativa) da entrega real da OBRA-3. Cada documento leva em `aplicacao` a folha
+# (`FOLHA_LAJES`) e a ordem dentro dela (`ORDEM_NA_FOLHA`), que o «Gerar detalhamento» segue
+FOLHA_LAJES, ORDEM_NA_FOLHA = "folha_lajes", "ordem_na_folha"
+POSITIVA, NEGATIVA = "positiva", "negativa"
+
+
+def marcar_folha(doc, folha: str, ordem: int) -> None:
+    doc.aplicacao = dict(doc.aplicacao or {})
+    doc.aplicacao[FOLHA_LAJES] = folha
+    doc.aplicacao[ORDEM_NA_FOLHA] = ordem
+
+
 def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, titulos_forma: bool, tela: str,
-                          docs_existentes=()) -> list:
-    """Os documentos das treliçadas do pavimento, na ordem das pranchas 015 e 016."""
-    docs = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
-                               nome_positiva(pavimento, docs_existentes)),
-            documento_fabricacao(pavimento, processadas, escala)]
+                          docs_existentes=()) -> tuple[list, list]:
+    """(positiva, negativa): os documentos das treliçadas do pavimento, na ordem das folhas 027 e 028 da entrega real
+    (EO.4): na positiva, a planta de montagem, o projeto de fabricação e a tabela de vigotas; na negativa, o aço das
+    vigotas, a relação e a estimativa de blocos e a tela soldada (a planta negativa é a das maciças)."""
+    pos = [documento_montagem(edificio, pavimento, processadas, escala, titulos_forma,
+                              nome_positiva(pavimento, docs_existentes)),
+           documento_fabricacao(pavimento, processadas, escala),
+           documento_tabela_vigotas(pavimento, processadas, escala)]
+    neg = [documento_aco_vigotas(pavimento, processadas, escala)]
     if any(lp.cubetas for lp in processadas):
-        docs.append(documento_blocos(pavimento, processadas, escala))
-    docs.append(documento_tabelas(pavimento, processadas, escala))
+        neg.append(documento_blocos(pavimento, processadas, escala))
     if tela in TELAS:
-        docs.append(documento_tela(pavimento, processadas, tela, escala))
-    return docs
+        neg.append(documento_tela(pavimento, processadas, tela, escala))
+    return pos, neg
+
+
+# níveis da planta positiva das maciças que entram na planta de montagem (EO.4): tudo menos a fôrma, os títulos dela e
+# o título da planta, que a montagem já desenha
+NIVEIS_FORA_DA_JUNCAO = (ld.N_FORMA, ld.N_PILAR, ld.N_ROTULO, ld.N_TITULO, ld.N_ESCALA, N_ENCHIMENTO)
+
+
+def juntar_positivas(montagem, positiva, trelicadas: list, com_ferros: bool = True) -> None:
+    """EO.4: a planta positiva das maciças entra na planta de montagem das treliçadas (uma planta «Armadura positiva»
+    só, como a folha 027 da entrega real). Os objetos dela (ferros, nomes das maciças, tarjas) vão para a montagem com
+    os mesmos ids, e os dados de `aplicacao` (lajes, papéis, distribuição e lajes do 3D, recusadas) se somam. O nome
+    das treliçadas já está na montagem; `com_ferros` False deixa de fora os ferros (armação do TQS, que a montagem já
+    traz inteira)."""
+    nomes_trel = {lp.nome for lp in trelicadas} | {f"h={round(lp.painel.h * 100):d}" for lp in trelicadas}
+    ap_m, ap_p = dict(montagem.aplicacao or {}), positiva.aplicacao or {}
+    ids_trel = {str(lp.laje_id) for lp in trelicadas}
+    papeis = ap_p.get("papeis") or {}
+    novos = []
+    for o in positiva.objetos:
+        if o.nivel in NIVEIS_FORA_DA_JUNCAO or (not com_ferros and o.ferro is not None):
+            continue
+        papel = papeis.get(o.id)
+        if papel and str(papel[0]) in ids_trel:     # barras das nervuras das treliçadas: a montagem já as tem
+            continue
+        if o.nivel == ld.N_NOME and o.anotacao is not None and o.anotacao.texto in nomes_trel:
+            continue
+        novos.append(o)
+    # por baixo do título e da escala (os dois últimos da montagem), por cima dos blocos
+    corte = len(montagem.objetos) - sum(1 for o in montagem.objetos if o.nivel in (ld.N_TITULO, ld.N_ESCALA))
+    montagem.objetos[corte:corte] = novos
+    niveis = {n.numero for n in montagem.niveis}
+    montagem.niveis += [n for n in positiva.niveis if n.numero not in niveis
+                        and n.numero not in NIVEIS_FORA_DA_JUNCAO]
+    ap_m["lajes"] = list(dict.fromkeys([*ap_m.get("lajes", []), *ap_p.get("lajes", [])]))
+    ap_m["objetos"] = [o.id for o in montagem.objetos]
+    ids_3d = {l3.get("id") for l3 in ap_m.get("lajes_3d") or ()}
+    ap_m["lajes_3d"] = [*(ap_m.get("lajes_3d") or ()), *(l3 for l3 in ap_p.get("lajes_3d") or ()
+                                                          if l3.get("id") not in ids_3d)]
+    for chave in ("papeis", "distribuicao_3d"):
+        if ap_p.get(chave):
+            ap_m[chave] = {**(ap_m.get(chave) or {}), **ap_p[chave]}
+    if ap_p.get("impossiveis"):
+        ap_m["impossiveis"] = [*ap_m.get("impossiveis", []), *ap_p["impossiveis"]]
+    montagem.aplicacao = ap_m

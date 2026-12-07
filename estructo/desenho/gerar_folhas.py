@@ -141,28 +141,24 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             grupos = [(pav, conteudo, [d for d in docs if conteudo_do_documento(d, categoria) == conteudo])
                       for pav, docs in livres.items()
                       for conteudo in dict.fromkeys(conteudo_do_documento(d, categoria) for d in docs)]
-            for i_pav, (pav, conteudo, docs) in enumerate(grupos):
+            for i_pav, (pav, conteudo, docs_pav) in enumerate(grupos):
                 # a categoria conta como um passo; com vários pavimentos, um por pavimento
                 passo(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}", 0 if i_pav == 0 else 1)
-                folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
-                              and f.pavimento_id == pav and f.revisao < 0), None)
-                if folha is None:
-                    folha = em.Folha(em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
-                                                        pav, criterios),
-                                     conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
-                    edificio.folhas.append(folha)
-                    novas.append(folha)
-                p = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
-                cm.aplicar(edificio, p.diferenca)
-                criados.append(p.diferenca)
-                for f in p.novas:
-                    edificio.folhas.append(f)
-                    novas.append(f)
-                faltam = {d for d in p.nao_couberam}
-                r.nao_couberam += [d.nome for d in docs if d.id in faltam]
-                n = len(docs) - len(faltam)
-                r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {n} detalhe(s) em "
-                                f"{1 + len(p.novas)} folha(s)")
+                for sufixo, docs in _grupos_de_folha(docs_pav):
+                    folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
+                                  and f.pavimento_id == pav and f.revisao < 0
+                                  and (sufixo in f.titulo if sufixo else
+                                       not any(x in f.titulo for x in SUFIXOS_FOLHA.values()))), None)
+                    if folha is None:
+                        titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio,
+                                                    pav, criterios)
+                        if sufixo:
+                            titulo = _com_sufixo(titulo, sufixo, edificio.folhas, pav)
+                        folha = em.Folha(titulo, conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
+                        edificio.folhas.append(folha)
+                        novas.append(folha)
+                    _puxar(edificio, folha, docs, criterios, categoria, nomes.get(pav, "Edifício"), criados, novas,
+                           r)
     finally:
         for dif in reversed(criados):
             cm.reverter(edificio, dif)
@@ -178,6 +174,55 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                alterados=tuple(e for d in criados for e in d.alterados),
                                apagados=tuple(e for d in criados for e in d.apagados))
     return r
+
+
+# EO.4 (Eng. Rodrigo, 07/12/2026): o pavimento com lajes treliçadas sai em duas folhas de lajes, positiva e negativa,
+# como as 027 e 028 da entrega real da OBRA-3; o documento diz a folha e a ordem nela (`trelicada_desenho.marcar_folha`)
+SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa"}
+
+
+def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
+    """[(sufixo do título, documentos)]: um grupo só (sem sufixo) quando nenhum documento pede folha própria; senão um
+    por folha pedida, na ordem positiva, negativa e o resto, cada um na ordem pedida (`ordem_na_folha`)."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    pedida = {d.id: (d.aplicacao or {}).get(td.FOLHA_LAJES) for d in docs}
+    if not any(pedida.values()):
+        return [("", docs)]
+    saida = []
+    for chave in (td.POSITIVA, td.NEGATIVA, None):
+        grupo = [d for d in docs if pedida[d.id] == chave or (chave is None and pedida[d.id] not in SUFIXOS_FOLHA)]
+        grupo.sort(key=lambda d: (d.aplicacao or {}).get(td.ORDEM_NA_FOLHA, 99))
+        if grupo:
+            saida.append((SUFIXOS_FOLHA.get(chave, ""), grupo))
+    return saida
+
+
+def _com_sufixo(titulo: str, sufixo: str, folhas, pavimento_id) -> str:
+    """«Det. armadura das lajes - arm. positiva»; numerado como `titulo_sugerido` se o pavimento já tem uma assim."""
+    base = titulo.split(" (")[0] + sufixo
+    titulos = {f.titulo for f in folhas if f.pavimento_id == pavimento_id}
+    if base not in titulos:
+        return base
+    n = 2
+    while f"{base} ({n})" in titulos:
+        n += 1
+    return f"{base} ({n})"
+
+
+def _puxar(edificio, folha, docs, criterios, categoria, nome_pav, criados, novas, r) -> None:
+    """Os `docs` na `folha`, com as folhas de continuação (`arvore_detalhes.puxar_com_continuacao`), na ordem dada."""
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.modelo import comandos as cm
+    p = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
+    cm.aplicar(edificio, p.diferenca)
+    criados.append(p.diferenca)
+    for f in p.novas:
+        edificio.folhas.append(f)
+        novas.append(f)
+    faltam = {d for d in p.nao_couberam}
+    r.nao_couberam += [d.nome for d in docs if d.id in faltam]
+    n = len(docs) - len(faltam)
+    r.resumo.append(f"{ROTULOS[categoria]} — {nome_pav}: {n} detalhe(s) em {1 + len(p.novas)} folha(s)")
 
 
 def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> list:

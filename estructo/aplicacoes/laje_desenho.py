@@ -2866,17 +2866,25 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
         if ruins and not do_pav:            # só lajes recusadas: a planta positiva com a fôrma, sem ferro
             do_pav.append(documento(edificio, pav, [], dm.INFERIOR, escala, titulos))
         _tarjar_recusadas(do_pav, pav, ruins)
-        # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 (positiva: planta, fabricação das vigotas e
-        # blocos) e 016 (negativa: tabela de vigotas, aço das vigotas e tela soldada) do escritório
+        # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
+        # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na
+        # positiva, UMA planta (a de montagem, com os ferros positivos das maciças juntados), a fabricação e a tabela
+        # de vigotas; na negativa, a planta negativa, o aço das vigotas, os blocos e a tela
         if trel:
             from estructo.aplicacoes import trelicada_desenho as td
             tela = str(cr.valor_efetivo("lajes_trelicada_tela", crit, edificio.norma, edificio=edificio.id,
                                         pavimento=pav.id).valor)
-            tds = td.documentos_trelicadas(edificio, pav, trel, escala, titulos, tela, do_pav)
             negativas = [d for d in do_pav if d.aplicacao.get("face") == dm.SUPERIOR]
             positivas = [d for d in do_pav if d not in negativas]
-            n_015 = 3 if len(tds) > 3 and tds[2].aplicacao.get("formato") == "blocos" else 2
-            do_pav = positivas + tds[:n_015] + negativas + tds[n_015:]
+            pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos, tela)
+            tqs_pos = bool((getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
+            for d in positivas:         # a armação do TQS já está inteira na montagem: dela vêm só nomes e tarjas
+                td.juntar_positivas(pos_t[0], d, trel, com_ferros=not tqs_pos)
+            do_pav = pos_t + negativas + neg_t
+            for k, d in enumerate(pos_t):
+                td.marcar_folha(d, td.POSITIVA, k)
+            for k, d in enumerate(negativas + neg_t):
+                td.marcar_folha(d, td.NEGATIVA, k)
         # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
         # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
         mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]

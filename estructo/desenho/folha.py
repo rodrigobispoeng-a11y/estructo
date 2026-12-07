@@ -59,7 +59,12 @@ def papel_da_folha(folha, criterios=None) -> Papel:
         from estructo.modelo.pranchas import CriteriosPranchas
         criterios = replace(criterios or CriteriosPranchas(), largura_corte=float(area[0]),
                             altura_corte=float(area[1]))
-    return papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
+    p = papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
+    if getattr(folha, "planta_no_pe", False) and p.reservas and "detalhes_tipicos" in p.reservas:
+        # EO.2 (07/12/2026): a planta de fôrmas desce até o pé da folha; os detalhes típicos vão ao lado dela
+        from dataclasses import replace
+        p = replace(p, reservas={k: r for k, r in p.reservas.items() if k != "detalhes_tipicos"})
+    return p
 
 
 def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:

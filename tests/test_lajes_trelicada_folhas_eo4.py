@@ -180,7 +180,7 @@ def _biblioteca_com_parede():
 
 def test_detalhe_de_parede_sobre_laje_nas_duas_folhas(tmp_path):
     """Folhas 027 e 028 da entrega real: o «Detalhe de parede sobre laje» (LAJ-VIGOTA-JUSTAPOSTA da biblioteca do
-    escritório) nas duas; sem a biblioteca, nenhum (e nenhum erro)."""
+    escritório) nas duas, embaixo da coluna de quadros; sem a biblioteca, nenhum (e nenhum erro)."""
     from estructo.desenho import detalhes_tipicos as dt
     assert td.documentos_parede_sobre_laje(SimpleNamespace(nome="Tipo"), dt.BibliotecaDetalhes()) == []
     caminho = tmp_path / ("detalhes-tipicos" + dt.EXTENSAO)
@@ -191,8 +191,6 @@ def test_detalhe_de_parede_sobre_laje_nas_duas_folhas(tmp_path):
         docs, _avisos = ld.documentos(proj, ed)
     finally:
         dt.definir_biblioteca_do_escritorio(None)
-    tipicos = [d for d in docs if d.aplicacao.get("formato") == "tipico"]
-    assert [(d.aplicacao[td.FOLHA_LAJES], d.tipo) for d in tipicos] == [("positiva", "armadura_laje"),
-                                                                        ("negativa", "armadura_laje")]
-    assert docs.index(tipicos[0]) == 2 and docs[-1] is tipicos[1]
-    assert tipicos[0].id != tipicos[1].id and all(d.objetos for d in tipicos)
+    assert len(docs) == 5
+    assert docs[1].aplicacao["quadros"][-1] == "Tipo - Detalhe de parede sobre laje (positiva)"     # sob a fabricação
+    assert docs[4].aplicacao["quadros"] == ["Tipo - Detalhe de parede sobre laje (negativa)"]       # sob a tela

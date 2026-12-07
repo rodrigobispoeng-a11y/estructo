@@ -417,6 +417,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_trelicada_transversal_borda", "Grelha: barra transversal de borda na sobra da treliçada "
                       "ao longo da vigota (1 = sim, como o TQS)", "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (S.5d5, D-1058)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.10b9 (D-1280): nervuras de travamento da treliçada nas faixas sem bloco, como o .GRE do TQS das obras reais
+    DefinicaoCriterio("grelha_trelicada_travamentos", "Grelha: nervura de travamento da treliçada em cada faixa sem "
+                      "bloco ao longo da vigota (1 = sim, como o TQS; 0 = só as vigotas)", "Modelo de grelha", 1.0, 0.0,
+                      1.0, "adimensional", "critério de modelo (VI.10b9, D-1280: .GRE do TQS V22 das obras reais)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_travamento_folga_min", "Grelha: largura mínima da faixa sem bloco que vira "
+                      "nervura de travamento da treliçada", "Modelo de grelha", 0.05, 0.01, 1.0, "comprimento",
+                      "critério de modelo (VI.10b9, D-1280: as faixas do TQS têm 10 cm ou mais; blocos encostados, 0)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_reducao_transversal_borda", "Grelha: redução da altura da transversal de borda "
                       "da treliçada em relação à espessura da laje", "Modelo de grelha", 0.03, 0.0, 0.5, "comprimento",
                       "critério de modelo (S.5d5, D-1058: hipótese, a seção do TQS V26 é mais baixa que a laje)",
@@ -601,6 +610,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervurada_faixa_borda": ("Análise", "Lajes"),
     "grelha_trelicada_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
+    "grelha_trelicada_travamentos": ("Análise", "Lajes"),
+    "grelha_trelicada_travamento_folga_min": ("Análise", "Lajes"),
     "grelha_trelicada_transversais": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),

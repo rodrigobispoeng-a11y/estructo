@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from estructo.lajes import dimensionamento as dm
@@ -519,3 +520,72 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
             break
         phi = cam.bitola
     return cam
+
+
+def travamentos_dos_enchimentos(cubetas, direcao: str, vigotas: Sequence[float] = (), folga_min: float = 0.05) -> list:
+    """VI.10b9 (achado C12, D-1280): nervuras de travamento da treliçada pelo desenho dos blocos, como o .GRE do TQS
+    (as 53 treliçadas das três obras reais, V22): cada faixa sem bloco ao longo da vigota vira uma barra transversal na
+    linha do meio dela, com a largura da faixa. `direcao`: a das vigotas («x» ou «y»). Por coluna de blocos (fileira
+    entre duas vigotas), as faixas descobertas entre o início e o fim dos blocos da laje toda (a sobra até a face da viga
+    é a transversal de borda, S.5d5) com pelo menos `folga_min`; colunas vizinhas com a mesma faixa se juntam.
+
+    Devolve [(c, b, limite)]: c = coordenada da linha ao longo da vigota (meio da faixa), b = largura, limite = None
+    quando a faixa atravessa todas as colunas (linha de viga a viga) ou (t0, t1) na transversal, de vigota a vigota
+    (as `vigotas` vizinhas das colunas da ponta; sem vigota, a face do bloco)."""
+    k = 0 if direcao == "x" else 1                 # coordenada ao longo da vigota
+    kt = 1 - k
+    colunas: list = []                             # [(t0, t1, [(s0, s1), ...])]
+    for c in cubetas:
+        s = [q[k] for q in c.contorno]
+        t = [q[kt] for q in c.contorno]
+        t0, t1, s0, s1 = min(t), max(t), min(s), max(s)
+        for col in colunas:
+            if t0 < col[1] - 1e-3 and t1 > col[0] + 1e-3:
+                col[0], col[1] = min(col[0], t0), max(col[1], t1)
+                col[2].append((s0, s1))
+                break
+        else:
+            colunas.append([t0, t1, [(s0, s1)]])
+    if not colunas:
+        return []
+    colunas.sort(key=lambda col: col[0])
+    a0 = min(s0 for col in colunas for s0, _ in col[2])
+    a1 = max(s1 for col in colunas for _, s1 in col[2])
+    faixas = []                                    # por coluna: lista de (s0, s1) descobertos
+    for _t0, _t1, blocos in colunas:
+        livres, fim = [], a0
+        for s0, s1 in sorted(blocos):
+            if s0 - fim >= folga_min - 1e-9:
+                livres.append((fim, s0))
+            fim = max(fim, s1)
+        if a1 - fim >= folga_min - 1e-9:
+            livres.append((fim, a1))
+        faixas.append(livres)
+    saida, usados = [], set()
+    for i, livres in enumerate(faixas):
+        for f in livres:
+            if (i, f) in usados:
+                continue
+            grupo, s0, s1 = [i], f[0], f[1]
+            usados.add((i, f))
+            j = i + 1
+            while j < len(faixas):                 # a mesma faixa (sobreposição de pelo menos metade) na coluna vizinha
+                par = next((g for g in faixas[j] if (j, g) not in usados and
+                            min(s1, g[1]) - max(s0, g[0]) >= 0.5 * min(s1 - s0, g[1] - g[0]) - 1e-9), None)
+                if par is None:
+                    break
+                s0, s1 = max(s0, par[0]), min(s1, par[1])
+                usados.add((j, par))
+                grupo.append(j)
+                j += 1
+            if s1 - s0 < folga_min - 1e-9:
+                continue
+            c, b = round((s0 + s1) / 2, 9), s1 - s0
+            if grupo[0] == 0 and grupo[-1] == len(colunas) - 1:
+                saida.append((c, b, None))
+                continue
+            lo, hi = colunas[grupo[0]][0], colunas[grupo[-1]][1]
+            antes = [v for v in vigotas if v <= lo + 1e-6]
+            depois = [v for v in vigotas if v >= hi - 1e-6]
+            saida.append((c, b, (max(antes) if antes else lo, min(depois) if depois else hi)))
+    return sorted(saida, key=lambda x: (x[0], x[2] or (0.0, 0.0)))

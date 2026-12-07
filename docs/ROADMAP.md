@@ -2502,7 +2502,10 @@ implementado no Estructo.
   fim dos retos, pontos altos e baixos, alturas e distâncias, apoios), vista frontal das ancoragens por feixe (placas
   em pé numa linha) e o «Det. Fretagem» da calculadora de vigas protendidas (21.2.3) em 1:15 [prancha]
   (`lajes/elevacao_cabos.py`, `aplicacoes/elevacao_cabos_desenho.py`, D-1235)
-- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
+  Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
+  [cálculo] (`puncao/protensao.py`, D-1236)
+- [ ] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido
@@ -2521,7 +2524,10 @@ implementado no Estructo.
 - [ ] LP.4 Hiperestático na grelha (casos «Hiperestático de protensão» e «Forças de alívio», γp 1,2/0,9) [cálculo]
 - [ ] LP.5 Cabos em planta (gerar todos, ancoragens, inverter, interferências) [tela]
 - [ ] LP.6 Prancha de cabos e tabela de cabos [prancha]
-- [ ] LP.7 Punção e cortante com protensão [cálculo]
+- [x] LP.7a Punção com protensão: σcp,x/σcp,y pelos cabos a até 2d do pilar (menor entre local e RPU espalhada),
+  Σ Pk,inf·sen α dos cabos a menos de d/2 (α no C′), colapso progressivo pelos cabos dentro do pilar (20.3.2.6)
+  [cálculo] (`puncao/protensao.py`, D-1236)
+- [ ] LP.7b Cortante ao longo da RPU com σcp e a componente vertical dos cabos (19.4.1) [cálculo]
 - [ ] LP.8 3D e IFC dos cabos de laje [tela]
 - [ ] LP.9 [validação] EST-LAJE-PROT × TQS
 - [ ] LP.10 PavPlus protendido

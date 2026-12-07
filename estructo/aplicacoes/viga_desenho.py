@@ -840,9 +840,11 @@ class _Viga:
         # pavimento, a chamada da ponta do N5 no vão entre «ø 10» e «C=278» do N7, sem lugar livre para a cota)
         c = ec.em_tracos((xa, y_barra), (xb, y_barra), (0.0, lado), txt, 0.1, afastamento=abs(y - y_barra),
                          origem=CHAMADA_PONTA)
+        # a cota auxiliar do editor (`cota_auxiliar`) chama isto sem a viga desenhada: as chamadas saem inteiras
+        sem_textos = getattr(self, "_sem_textos", None)
         for i, (p, q) in enumerate(c.linhas):
-            if i in (1, 2) and abs(p[0] - q[0]) < 1e-9:
-                for a, b in self._sem_textos(p[0], min(p[1], q[1]), max(p[1], q[1])):
+            if sem_textos is not None and i in (1, 2) and abs(p[0] - q[0]) < 1e-9:
+                for a, b in sem_textos(p[0], min(p[1], q[1]), max(p[1], q[1])):
                     self.d.linha(N_COTAS, (p[0], a), (p[0], b))
             else:
                 self.d.linha(N_COTA_PONTA if i == 0 else N_COTAS, p, q)

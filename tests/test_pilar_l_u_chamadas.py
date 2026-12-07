@@ -1,98 +1,23 @@
 """Chamadas do detalhe do pilar em L e U afastadas entre si e das linhas (pendência do P.12d6b, 07/12/2026; regra do
 Eng. Rodrigo de 22/11/2026: textos de chamada afastados das linhas de ferro e de cota em todos os detalhes).
 
-Oráculo geométrico, independente do gerador: cada texto vira o seu retângulo (largura = nº de letras × 0,8 × altura,
-a letra média da Romans; âncora como o desenho grava: canto de baixo à esquerda no texto solto, meio da base no texto
-do ferro) e cada linha desenhada vira os seus segmentos. Nenhum retângulo de texto pode cruzar outro nem um segmento
-(as cotas alinhadas desenham o texto sobre a própria linha: ficam de fora, como no DXF modelo DET-PILARES)."""
+Oráculo geométrico, independente do gerador (`estructo/desenho/colisao_textos.py`, que saiu daqui em 07/12/2026): cada
+texto vira o seu retângulo e cada linha desenhada os seus segmentos; nenhum retângulo de texto pode cruzar outro nem um
+segmento."""
 import math
 
 import pytest
 
 from estructo.aplicacoes import pilar_desenho as pdz
+from estructo.desenho import colisao_textos as ct
 from estructo.desenho import ferro_desenho as fd
 from estructo.pilares import armacao as arp
 
-LETRA = 0.8           # largura média da letra Romans / altura (sapata_desenho.LARGURA_LETRA)
-
-
-def _retangulo(ponto, texto, altura_m, angulo, centro_base: bool, largura=None):
-    w = len(texto) * LETRA * altura_m if largura is None else largura(texto, altura_m)
-    h = altura_m
-    u0 = -w / 2 if centro_base else 0.0
-    c, s = math.cos(angulo), math.sin(angulo)
-    return [(ponto[0] + c * u - s * v, ponto[1] + s * u + c * v) for u, v in
-            ((u0, 0.0), (u0 + w, 0.0), (u0 + w, h), (u0, h))]
-
-
-def _encolher(ret, folga):
-    """O retângulo com `folga` a menos em cada lado (tolerância de desenho)."""
-    cx, cy = sum(p[0] for p in ret) / 4, sum(p[1] for p in ret) / 4
-    out = []
-    for x, y in ret:
-        dx, dy = x - cx, y - cy
-        n = math.hypot(dx, dy)
-        out.append((x - dx / n * folga * math.sqrt(2), y - dy / n * folga * math.sqrt(2)))
-    return out
-
-
-def _textos_e_linhas(doc, largura=None):
-    mm = doc.escala / 1000.0
-    textos, linhas = [], []
-    for o in doc.objetos:
-        if o.ferro is not None:
-            rep = fd.representacao(o.ferro, doc.escala, formato=fd.FORMATO_ESCRITORIO)
-            for t in rep.textos:
-                textos.append((t.texto, _retangulo(t.pontos[0], t.texto, t.altura_texto * mm, t.angulo, True,
-                                                  largura)))
-            for p in list(rep.eixo) + list(rep.faixa):
-                if p.tipo in ("Linha", "Polilinha") and len(p.pontos) >= 2:
-                    pts = list(p.pontos) + ([p.pontos[0]] if getattr(p, "fechada", False) else [])
-                    linhas += list(zip(pts, pts[1:]))
-        elif o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.texto:
-            a = o.anotacao
-            textos.append((a.texto, _retangulo(a.pontos[0], a.texto, a.altura_texto * mm, a.angulo, False, largura)))
-        elif o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha") and o.nivel != pdz.N_VISTAS:
-            pts = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
-            linhas += list(zip(pts, pts[1:]))
-    return textos, linhas
-
-
-def _cruza(a, b, c, d) -> bool:
-    def o(p, q, r):
-        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    return o(a, b, c) * o(a, b, d) < 0 and o(c, d, a) * o(c, d, b) < 0
-
-
-def _dentro(p, ret) -> bool:
-    sinais = [(b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) for a, b in zip(ret, ret[1:] + ret[:1])]
-    return all(s > 0 for s in sinais) or all(s < 0 for s in sinais)
-
-
-def _ret_x_segmento(ret, a, b) -> bool:
-    return _dentro(a, ret) or _dentro(b, ret) or any(_cruza(p, q, a, b) for p, q in zip(ret, ret[1:] + ret[:1]))
-
-
-def _ret_x_ret(r1, r2) -> bool:
-    return any(_ret_x_segmento(r1, p, q) for p, q in zip(r2, r2[1:] + r2[:1])) or _dentro(r2[0], r1) or \
-        _dentro(r1[0], r2)
-
 
 def colisoes(doc, folga_mm: float = 0.2, largura=None) -> list[str]:
-    """Pares texto × texto e texto × linha que se tocam (com `folga_mm` de papel de tolerância). `largura(texto,
-    altura)` troca a letra média de 0,8 da altura por outra medida da largura (a dos traços da Romans, por exemplo)."""
-    textos, linhas = _textos_e_linhas(doc, largura)
-    folga = folga_mm * doc.escala / 1000.0
-    rets = [(t, _encolher(r, folga)) for t, r in textos]
-    achados = []
-    for i, (t1, r1) in enumerate(rets):
-        for t2, r2 in rets[i + 1:]:
-            if _ret_x_ret(r1, r2):
-                achados.append(f"«{t1}» × «{t2}»")
-        for a, b in linhas:
-            if _ret_x_segmento(r1, a, b):
-                achados.append(f"«{t1}» × linha {a}–{b}")
-    return achados
+    """`desenho.colisao_textos.colisoes` sem as linhas do nível das vistas do pilar (07/12/2026: o oráculo saiu deste
+    teste para valer também em vigas, blocos e sapatas, `test_colisao_textos_detalhes`)."""
+    return ct.colisoes(doc, folga_mm, largura, niveis_fora=(pdz.N_VISTAS,))
 
 
 def _calculadora(forma):

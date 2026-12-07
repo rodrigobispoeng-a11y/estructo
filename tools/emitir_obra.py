@@ -8,7 +8,9 @@ Faz o caminho que o engenheiro faria no programa, na janela principal fora da te
 4. «Emitir» todas as folhas em DXF e PDF (sem gerar revisão) e grava o projeto (.estr) e um resumo (JSON).
 
 Uso (na pasta do repositório; a pasta do TQS só é lida):
-    python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--obra obra.json]
+    python tools/emitir_obra.py <pasta do edifício no TQS> <pasta de saída> [--rotulo OBRA-3] [--processos N]
+                                [--obra obra.json]
+Com um .estr de uma rodada anterior no lugar da pasta do TQS, só gera e emite as folhas (sem importar nem processar).
 Os arquivos têm dados da obra: só no material privado, nunca no repositório (CLAUDE.md).
 """
 from __future__ import annotations
@@ -62,6 +64,10 @@ def janela_sem_dialogos(projeto, edificio):
     from estructo_ui.janelas import andamento as ja
     from estructo_ui.janelas import gerar_detalhamento as gd
     ja.JanelaAndamento.exec = lambda self: self.executar_aqui()
+    # A vista 3D não entra na emissão: sem tela, ela só gasta tempo, e um contorno que não triangula
+    # (OBRA-2) derrubava a rodada inteira. O defeito da vista fica no relatório como achado.
+    from estructo_ui.vista3d import widget as w3d
+    w3d.Vista3D.carregar = lambda self, *a, **k: None
 
     def aceitar(self):              # «Gerar detalhamento»: tudo marcado, todos os pavimentos
         for c in self.caixas.values():
@@ -87,16 +93,24 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
     destino.mkdir(parents=True, exist_ok=True)
     resumo: dict = {"rotulo": rotulo, "pasta_tqs": str(pasta_tqs), "tempos": {}, "avisos": []}
     t = time.perf_counter()
-    _log(f"importando {pasta_tqs}")
-    projeto, edificio, avisos = importar(pasta_tqs, rotulo, obra)
-    resumo["avisos"] += [f"Importação: {a}" for a in avisos]
+    ja_processado = str(pasta_tqs).lower().endswith(".estr")
+    if ja_processado:               # o .estr de uma rodada anterior: só gera e emite (folhas sem refazer o cálculo)
+        _log(f"abrindo {pasta_tqs}")
+        projeto = arq.abrir(pasta_tqs)
+        edificio = projeto.edificios[0]
+    else:
+        _log(f"importando {pasta_tqs}")
+        projeto, edificio, avisos = importar(pasta_tqs, rotulo, obra)
+        resumo["avisos"] += [f"Importação: {a}" for a in avisos]
     resumo["tempos"]["importar"] = round(time.perf_counter() - t)
     j = janela_sem_dialogos(projeto, edificio)
 
     t = time.perf_counter()
     grupos = tuple(grupos or (g[0] for g in pr.GRUPOS))
-    _log(f"processamento global com detalhamento: {', '.join(grupos)}")
-    r = j.processar_global(grupos, edificio=edificio, detalhar=True)
+    r = None
+    if not ja_processado:
+        _log(f"processamento global com detalhamento: {', '.join(grupos)}")
+        r = j.processar_global(grupos, edificio=edificio, detalhar=True)
     resumo["tempos"]["processar"] = round(time.perf_counter() - t)
     if r is not None:
         resumo["erros_processamento"] = {str(k): str(v) for k, v in r.erros.items()}
@@ -140,6 +154,10 @@ def emitir_obra(pasta_tqs: str, saida: str, rotulo: str = "", grupos=None, forma
 
 
 def main(argv=None) -> int:
+    # Processos de trabalho como no Windows (spawn): no Linux o padrão (fork) copia o Qt e o VTK já carregados e os
+    # processos do pórtico morriam no meio (FERNANDO, RAQUEL: «process pool terminated abruptly»).
+    import multiprocessing
+    multiprocessing.set_start_method("spawn", force=True)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pasta_tqs")
     ap.add_argument("saida")

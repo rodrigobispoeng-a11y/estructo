@@ -2743,6 +2743,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     casa só quando houver»): cotagem associativa do DWG nativo decifrada (117/117 iguais ao DXF), cotas e eixos da
     fôrma do TQS na planta do Estructo (`tqs.cotas_forma`, paramétricas nos vértices, estilo G.19), estilo de fôrma com
     uma casa só quando a medida pede (158,5 e 19) na tela, no DXF e no PDF
+  - [x] T.10m2 Cobrimento das vigas que o RELGER não lista (achado C10 da VI.10b8, 07/12/2026, D-1214): ESTRIB.LST
+    para as vigas fora do RELGER (que guarda só a última rodada do CAD/Vigas) e, sem listagem, o `beamCover` dos
+    critérios do TQS. Teste `tests/test_tqs_cobrimento_estrib_d1214.py`
   - [x] T.10g Prancha de vigas com muitos detalhes: a relação do aço cresce para baixo sem limite e cobre as
     OBSERVAÇÕES (02-SUPERIOR do Rangel depois da T.10b). Feito: tabela dupla (escolha do Eng. Rodrigo, 05/12/2026), colunas
     encostadas crescendo para a esquerda e o resumo centrado embaixo

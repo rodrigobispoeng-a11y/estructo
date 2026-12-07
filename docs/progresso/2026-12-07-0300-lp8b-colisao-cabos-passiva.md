@@ -14,4 +14,8 @@ O que mudou:
 - Central de avisos: frente «lajes protendidas», um erro por cabo × posição (`avisos.FRENTES_DO_MODELO`).
 - D-1270 (hipóteses). Testes: `tests/test_lajes_protendidas_colisao_passiva.py` (oráculos à mão) e o editor.
 
+Capturas: `docs/capturas/lp8b-vista-espacial-passiva.png` (pavimento inteiro) e `lp8b-choques-perto.png` (concreto
+oculto, perfil reto a 3,5 cm para provocar o choque com o positivo; marcas vermelhas = choques). O EAGLPRO do TQS não
+tem verificação equivalente (só interferência entre cabos), então não há lado a lado com o TQS.
+
 Pendências: ok visual do Eng. Rodrigo; conferir a preferência do escritório pela passiva por cima do cabo no apoio.

@@ -274,12 +274,13 @@ def geometria_3d(pp) -> dict | None:
         return [round(cx + c * x - s * y, 6), round(cy + s * x + c * y, 6)]
     pernas, retas, vistas = [], [], set()
     for peca in det.pecas:
-        phi = phis.get(peca.posicao, float(det.phi))
         if peca.forma == cdt.F_RETA:
+            phi = phis.get(peca.posicao, float(det.phi_porta or det.phi))
             if len(peca.pontos) >= 2:
                 retas.append([mundo(*peca.pontos[0]), mundo(*peca.pontos[-1]), phi, int(peca.camadas or 1),
                               peca.posicao])
             continue
+        phi = phis.get(peca.posicao, float(det.phi))
         for p in peca.pernas:
             chave = (round(p.x, 3), round(p.y, 3))
             if chave in vistas:                  # a perna comum de duas peças conta uma vez

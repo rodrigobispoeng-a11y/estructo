@@ -90,7 +90,7 @@ def test_perna_vertical_da_puncao_pede_desvio_em_planta():
                        envolvente=8.0, papel="estribo", elemento="P12")
     c, = cp.colisoes([_cordoalha(-0.10)], [perna], [_laje()])
     assert c.vertical and c.posicao == "N1 punção P12" and c.ajuste == pytest.approx(0.0055)
-    assert c.altura_proposta is None and "desviar o cabo em planta pelo menos 5,5 mm" in c.mensagem()
+    assert c.altura_proposta is None and "desviar o cabo em planta pelo menos 5,5 mm" in c.mensagem() and c.mensagem().endswith("deslocar a perna.")
 
 
 def test_pecas_da_puncao_no_mundo_e_na_altura():
@@ -179,6 +179,10 @@ def test_passiva_sobe_ao_topo_da_laje_e_bate_no_negativo(com_passiva):
     v = cp.verificar_pavimento(ed, pav)
     assert v.colisoes and all(c.acima and not c.vertical and c.ajuste < 0 for c in v.colisoes)
     assert {c.posicao.split()[1] for c in v.colisoes} == {"negativa"}
+    # à mão: as barras chocadas têm o eixo deitado em −0,0345 (camada de baixo do negativo, a da planta); cabo em −0,04:
+    # 5,5 mm de distância vertical
+    assert {round(porid[c.barra].pontos[1][2], 4) for c in v.colisoes} == {-0.0345}
+    assert all(c.distancia == pytest.approx(0.0055, abs=2e-4) for c in v.colisoes if abs(c.ponto[1] - 0.5) < 0.05)
     for c in v.colisoes:
         bar = porid[c.barra]
         assert c.limite == pytest.approx((CAPA + bar.diametro(True)) / 2000.0)

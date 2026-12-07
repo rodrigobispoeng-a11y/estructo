@@ -71,9 +71,11 @@ class ColisaoCaboPassiva:
         f = abs(self.folga) * 1000.0
         base = f"Cabo {self.cordoalha} × {self.posicao} ({self.elemento}): faltam {_mm(f)} entre a capa e a barra"
         if self.vertical:
-            return (f"{base}; perna vertical: desviar o cabo em planta pelo menos {_mm(self.ajuste * 1000.0)} "
-                    "(grips, até 1/12) ou deslocar a perna.")
-        verbo = "abaixar" if self.ajuste < 0 else "levantar"
+            peca = "a perna" if self.barra.startswith(PUNCAO) else "o gancho"
+            return (f"{base}; trecho vertical: desviar o cabo em planta pelo menos {_mm(self.ajuste * 1000.0)} "
+                    f"(grips, até 1/12) ou deslocar {peca}.")
+        verbo = "abaixar" if self.ajuste < 0 else "levantar"   # a altura nova pode tocar outra camada: a lista
+        #                                                         refeita depois da correção mostra
         txt = f"{base}; {verbo} o cabo {_mm(abs(self.ajuste) * 1000.0)}"
         if self.altura_atual is not None and self.altura_proposta is not None:
             txt += f" (altura {_cm(self.altura_atual)} → {_cm(self.altura_proposta)} cm)"
@@ -117,10 +119,15 @@ def documentos_do_pavimento(edificio, pavimento) -> list:
 
 
 def _laje_em(prismas, p) -> object | None:
-    for q in prismas:
-        if q.tipo == "Laje" and pg.ponto_no_poligono((float(p[0]), float(p[1])), q.contorno) != pg.FORA:
-            return q
-    return None
+    """O prisma «Laje» que contém o ponto em planta; com prismas sobrepostos (capitel, ábaco), o que contém a cota
+    do ponto (3D) ou, sem ela, o primeiro."""
+    achados = [q for q in prismas if q.tipo == "Laje"
+               and pg.ponto_no_poligono((float(p[0]), float(p[1])), q.contorno) != pg.FORA]
+    if len(p) > 2:
+        dentro = [q for q in achados if float(q.z0) - 1e-9 <= float(p[2]) <= float(q.z1) + 1e-9]
+        if dentro:
+            return dentro[0]
+    return achados[0] if achados else None
 
 
 def _subir(b: b3.Barra3D, dz: float, novo_id: str) -> b3.Barra3D:
@@ -194,7 +201,8 @@ def _puncao(saida: Passiva, app: dict, concreto, topos: dict, nome_doc: str) -> 
         saida.barras.append(b3.Barra3D(f"punção {nome} {pos} perna {k}", ((x, y, fundo + c + r), (x, y, topo - c - r)),
                                        bitola=float(phi), papel="estribo", uso="estribo", marca=None,
                                        elemento=nome, sem_c2=True, so_choque=True))
-    phi_perna = float(g.get("phi") or 0.0) / 1000.0
+    # o porta-estribo fica por dentro da perna mais grossa do detalhe (as pernas têm a bitola da posição delas)
+    phi_perna = max([float(q[2]) for q in g.get("pernas") or ()] or [float(g.get("phi") or 0.0)]) / 1000.0
     for k, (a, b, phi, camadas, pos) in enumerate(g.get("retas") or (), start=1):
         r = float(phi) / 2000.0
         zs = [topo - c - phi_perna - r] + ([fundo + c + phi_perna + r] if int(camadas) >= 2 else [])
@@ -254,13 +262,13 @@ def colisoes(cordoalhas, passiva, concreto=(), cobrimento: float = 0.030,
         atual = (pc[2] - float(lam.z0)) * 100.0 if lam is not None else None
         if vertical:
             dh = math.hypot(pc[0] - pb[0], pc[1] - pb[1])
-            ajuste, proposta, cabe = lim - dh, None, True
+            ajuste, proposta, cabe = max(lim - dh, 0.0), None, True
         else:
             dv = abs(pc[2] - pb[2])
             # o lado de cá (afastar a diferença) ou passar para o outro lado da barra (dv + mínimo): o menor que cabe
             # no cobrimento do cabo; nenhum cabe: o do lado de cá, marcado
             longe = -1.0 if acima else 1.0
-            opcoes = [longe * (lim - dv), -longe * (lim + dv)]
+            opcoes = [longe * max(lim - dv, 0.0), -longe * (lim + dv)]
 
             def cabe_em(aj: float) -> bool:
                 if lam is None:

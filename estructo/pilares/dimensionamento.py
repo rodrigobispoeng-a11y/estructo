@@ -202,17 +202,46 @@ def filtro_das_faixas(pilar, lance, demandas, concreto, giro: float):
     """U.11b2b2: (seção armada da calculadora) → motivo ou None (`pilar_parede.verificar_faixas`). As barras vão dos
     eixos da seção da calculadora para os locais do pilar (os das lâminas): os eixos da calculadora são os locais
     girados de +giro (`geometria_do_lance`), então local = R(+giro)·calculadora (a mesma passagem do contorno no
-    `test_l_do_modelo_e_a_l_da_calculadora_girada`)."""
-    from estructo.concreto.secao.geometria import Barra
+    `test_l_do_modelo_e_a_l_da_calculadora_girada`). VI.10d7: o filtro tem `previa` (`FiltroFaixas`)."""
     from estructo.pilares.laminas import laminas_do_pilar
-    from estructo.pilares.pilar_parede import verificar_faixas
-    lams = laminas_do_pilar(pilar, lance)
-    c, s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+    return FiltroFaixas(laminas_do_pilar(pilar, lance), demandas, concreto, giro)
 
-    def aceita(secao):
-        barras = [Barra(c * b.x - s * b.y, s * b.x + c * b.y, b.bitola_mm, b.aco) for b in secao.barras]
-        return verificar_faixas(lams, barras, demandas, concreto)
-    return aceita
+
+class FiltroFaixas:
+    """VI.10d7 (desempenho dos pilares-parede da OBRA-4): o filtro das faixas da 15.9.3 de um lance. Chamado com a
+    seção armada, devolve o motivo da primeira faixa que não resiste (`pilar_parede.verificar_faixas`) ou None.
+    `previa(secao)`: depois que uma demanda recusou um arranjo, os seguintes testam primeiro essa demanda (uma conta
+    só); se ela também não passa, o arranjo é recusado pelas faixas, com o motivo dessa demanda, sem a verificação das
+    seções do lance, que é a parte cara (P14 da OBRA-4: 26 arranjos passavam nas seções, ~6 s cada, e caíam na mesma
+    faixa). A armadura escolhida não muda (o arranjo tem de passar nas duas); muda só o motivo registrado do arranjo
+    recusado pela prévia: o da faixa no lugar do da seção quando ele falharia nas duas, e o da demanda testada, que
+    pode não ser a primeira da lista a falhar (D-1267)."""
+
+    def __init__(self, laminas, demandas, concreto, giro: float):
+        self.laminas, self.demandas, self.concreto = laminas, tuple(demandas), concreto
+        self._c, self._s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
+        self.ultima: int | None = None            # índice da demanda que recusou o último arranjo
+
+    def _barras(self, secao):
+        from estructo.concreto.secao.geometria import Barra
+        c, s = self._c, self._s
+        return [Barra(c * b.x - s * b.y, s * b.x + c * b.y, b.bitola_mm, b.aco) for b in secao.barras]
+
+    def __call__(self, secao):
+        from estructo.pilares.pilar_parede import primeira_falha_das_faixas
+        motivo, i = primeira_falha_das_faixas(self.laminas, self._barras(secao), self.demandas, self.concreto)
+        if motivo is not None:
+            self.ultima = i
+        return motivo
+
+    def previa(self, secao):
+        """Motivo se a demanda que recusou o arranjo anterior também recusa este (o texto da faixa dessa demanda, que
+        pode não ser a primeira da lista a falhar); senão None (o arranjo segue o caminho normal: seções e depois o
+        filtro inteiro)."""
+        from estructo.pilares.pilar_parede import motivo_da_demanda
+        if self.ultima is None:
+            return None
+        return motivo_da_demanda(self.laminas, self._barras(secao), self.demandas, self.concreto, self.ultima)
 
 
 def efeitos_localizados(pilar, lance, comprimento: float):

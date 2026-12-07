@@ -2,7 +2,7 @@
 
 Arquivos do pavimento ``<nnnn>`` (número da planta de fôrmas):
 - ``FOR<nnnn>.RPP``: índice do editor. Lista as RPUs pelo número (1, 2, 3…), cada uma com direção, eixo, largura,
-  marca de apagada e o PONTEIRO para o registro vivo no ``RPU-<nnnn>.DAT``; antes delas, os polígonos (RTE, hipótese)
+  marca de apagada e o PONTEIRO para o registro vivo no ``RPU-<nnnn>.DAT``; antes delas, os polígonos das RTE
   e, depois, as linhas de distribuição desenhadas em planta;
 - ``RPU-<nnnn>.DAT``: registros das RPUs (geometria, cabos, força) com o bloco de 43 vetores por ponto do perfil
   (x, excentricidade, diagramas, tensões, P0, P∞, altura, largura, CG). O editor ACRESCENTA registros a cada edição:
@@ -109,7 +109,7 @@ class EntradaRPP:
     pontos_extra: tuple[tuple[float, float], ...]
     """Pontos gravados depois do ponteiro (posição de textos/setas em planta; hipótese, D-1261)."""
     nas_regioes: tuple[float, ...]
-    """Um valor por polígono do índice (1,0 na região a que a RPU pertence; hipótese, D-1261)."""
+    """Um valor por polígono (RTE) do índice: a fração dos esforços da RTE que a RPU absorve (1,0 = 100 %)."""
 
     @property
     def posicao_registro(self) -> int | None:
@@ -119,7 +119,8 @@ class EntradaRPP:
 
 @dataclass(frozen=True)
 class PoligonoRPP:
-    """Polígono gravado antes das RPUs no ``.RPP`` (RTE, hipótese D-1261)."""
+    """RTE gravada antes das RPUs no ``.RPP``: contorno (cm), tipo (2 na OBRA-4) e marca (1 = apagada, hipótese
+    D-1261)."""
 
     pontos: tuple[tuple[float, float], ...]
     tipo: int

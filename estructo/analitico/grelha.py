@@ -1950,6 +1950,11 @@ class _Gerador:
                     continue
                 t = ((a[0] - o[0]) / L, (a[1] - o[1]) / L)
                 lugar = pg.ponto_no_poligono((a[0] + 1e-4 * t[0], a[1] + 1e-4 * t[1]), poli)
+                if lugar == pg.FORA and pg.ponto_no_poligono((a[0] - 1e-4 * t[0], a[1] - 1e-4 * t[1]), poli) == pg.BORDA:
+                    # LP.9 (D-504 estendida, D-1272): a barra corre sobre a face e TERMINA no canto do pilar (laje rente
+                    # à face, a linha da malha na face lateral; o P8 do EST-LAJE-PROT): a face fica atrás do nó, então
+                    # é «rente» com a corda medida para trás, ao longo da face
+                    t, lugar = (-t[0], -t[1]), pg.BORDA
                 if lugar != pg.FORA:
                     h = dict(self.secoes[b.secao_id].dimensoes).get("h", 0.0) if b.secao_id in self.secoes else 0.0
                     (achadas if lugar == pg.DENTRO else rente).append((t, self._largura_g11(b, no, saindo), h))

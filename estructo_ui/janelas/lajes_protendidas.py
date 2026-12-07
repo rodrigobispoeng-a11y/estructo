@@ -1560,7 +1560,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         chaves = ("compressao_qp", "tracao_qp", "compressao_freq", "tracao_freq", "mu", "k", "acomodacao", "ep",
                   "inflexao", "momento_positivo", "momento_negativo", "espacamento_max_h", "espacamento_min",
                   "reto_vao", "semi_extremo", "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo",
-                  "cordoalhas_por_cabo", "apoios", "inflexao_momento_nulo",
+                  "cordoalhas_por_cabo", "apoios", "inflexao_momento_nulo", "p0_cordoalha",
                   "wk_lim", "eta_b", "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva",
                   "gama_hiper_favoravel", "gama_hiper_desfavoravel",
                   # LP.4b: ato da protensão
@@ -1569,7 +1569,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   # LP.5b: desvio em furos e pilares
                   "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar",
                   # LP.6: limite do grip, cotas da elevação
-                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo")
+                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo",
+                  # LP.10: PavPlus
+                  "cabos_nas_nervuras", "cordoalhas_por_nervura")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -1631,11 +1633,6 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
             self.mensagens.addItem(f"*** Aviso: {aviso}")
         if self.elevacao.modo == "perdas":
             self.mensagens.addItem("Modo de visualização: Perdas…")
-            pr = self.elevacao.perdas()
-            if pr.perda_imediata > self.elevacao.rpu.perda_estimada + 1e-9:
-                self.mensagens.addItem(
-                    f"*** Aviso: perdas imediatas ({100 * pr.perda_imediata:.1f} %) maiores que a perda estimada da RPU "
-                    f"({100 * self.elevacao.rpu.perda_estimada:.0f} %): revise a perda estimada".replace(".", ","))
         if self.elevacao.modo == "tensoes":
             self.mensagens.addItem("Modo de visualização: Tensões…")
             if self.elevacao.excedidos():
@@ -2622,7 +2619,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
 
     # --- consistência, desfazer
     def consistencia(self, mostrar_vazio: bool = True) -> list:
-        problemas = pl.consistencia(self.pavimento)
+        problemas = pl.consistencia(self.pavimento, self.edificio)
         self.mensagens.clear()
         erros = sum(1 for g, _, _ in problemas if g == "erro")
         avisos = len(problemas) - erros

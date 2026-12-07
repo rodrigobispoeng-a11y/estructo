@@ -135,7 +135,10 @@ def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict, especiais
     ev = el.da_envoltoria(rpu, pavimento, env_qp, env_grelha, inflexao=float(c["inflexao"]),
                           positivo=c["momento_positivo"], negativo=c["momento_negativo"],
                           espacamento_max_h=float(c["espacamento_max_h"]),
-                          espacamento_min=float(c["espacamento_min"]) / 100.0, detalhamento=det, apoios=apoios)
+                          espacamento_min=float(c["espacamento_min"]) / 100.0, detalhamento=det, apoios=apoios,
+                          p_cordoalha=float(c.get("p0_cordoalha", el.P0_CORDOALHA_KN)),
+                          perdas=(float(c.get("mu", el.MU_ENGRAXADA)), float(c.get("k", el.K_ENGRAXADA)),
+                                  float(c.get("acomodacao", el.ACOMODACAO_MM)), float(c.get("ep", el.EP_MPA))))
     ev.apoios = el.apoios_na_rpu(edificio, pavimento, rpu)
     if getattr(rpu, "edicoes_diagrama", None):
         ev.avisos.append(f"Diagramas editados ({len(rpu.edicoes_diagrama)} edição(ões)); «Restaurar diagramas» "
@@ -258,6 +261,13 @@ def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data:
     """Detalha as RPUs do pavimento (as duas direções) pela opção (0, 1, 2 = `OPCOES`). Não muda o modelo: devolve
     os campos de cada RPU para o comando de domínio (`comandos.alterar`, com desfazer) e o que vai no relatório."""
     from estructo.lajes import perfil_cabo as _pc
+    from estructo.modelo import ERRO
+    from estructo.modelo import protensao_lajes as pl
+    # TQS («RPU e RTE», docs id 3228): nenhuma RPU se detalha com dado inconsistente (LP.10: RPU fora da direção das
+    # nervuras da laje nervurada, entre outros erros da consistência)
+    erros = [m for g, _i, m in pl.consistencia(pavimento, edificio) if g == ERRO]
+    if erros:
+        return ResultadoDetalhar(opcao, [], ["Nenhuma RPU detalhada: corrija a consistência (" + "; ".join(erros) + ")"])
     fck = float(edificio.fck_do_pavimento(pavimento))
     saida: list[RpuDetalhada] = []
     for rpu in list(getattr(pavimento, "rpus", []) or []):

@@ -148,7 +148,12 @@ def test_bloco_simetrico_guarda_o_ang_do_ldf(ang):
                PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(TOPO, 9.80665))]
     e, _ = edificio_de_ldf("T", plantas, 25.0)
     b1 = next(b for b in e.pavimentos[0].blocos if b.nome == "B1")
-    assert math.degrees(b1.angulo) == pytest.approx(ang)
+    # PB.8d (D-1255): no Estructo o bloco fica no ângulo da busca (0° ou 90°, a planta do detalhe não gira) e o ANG do
+    # LDF fica em `dados_tqs`; a ida o devolve ao TQS
+    assert math.degrees(b1.angulo) == pytest.approx(ang % 180.0) and b1.dados_tqs["ang"] == pytest.approx(ang)
+    from estructo.tqs import ida
+    f = next(f for p in ida.pacote(e)["plantas"] for f in p.get("fundacoes", ()) if f["nome"] == "B1")
+    assert f["angulo"] == pytest.approx(ang)
     assert sorted((round(s.x, 4), round(s.y, 4)) for s in b1.estacas) == [(-0.375, 0.0), (0.375, 0.0)]
     assert sorted((round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y in b1.contorno) == [
         (-0.675, -0.3), (-0.675, 0.3), (0.675, -0.3), (0.675, 0.3)]

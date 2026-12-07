@@ -54,7 +54,8 @@ class RegiaoProtensaoUniforme:
     numero_cabos: int = 0
     cordoalhas_por_cabo: int = 1
     bitola: float = 12.7                 # mm, diâmetro nominal da cordoalha
-    perda_estimada: float = 0.15         # fração, perda total estimada antes do cálculo (padrão do TQS: 15 %)
+    perda_estimada: float = 0.15         # fração, perdas DIFERIDAS estimadas sobre a força depois do atrito e da
+                                         # acomodação (padrão do TQS: 15 %; D-1271)
     cobrimento_superior: float = 0.035   # m, Cp,s (centro do cabo à face superior; padrão do TQS: 3,5 cm)
     cobrimento_inferior: float = 0.035   # m, Cp,i
     hiperestatico_calculado: bool = False
@@ -168,9 +169,12 @@ def posicoes_dos_cabos(rpu: RegiaoProtensaoUniforme, numero_cabos: int | None = 
     return [primeiro + i * s for i in range(n)]
 
 
-def tracados_em_planta(rpu: RegiaoProtensaoUniforme, numero_cabos: int | None = None) -> list[list[Ponto]]:
-    """Linha de cada cabo em planta: paralela à linha de referência, no afastamento de `posicoes_dos_cabos`."""
-    return [polilinha_deslocada(rpu.pontos, d) for d in posicoes_dos_cabos(rpu, numero_cabos)]
+def tracados_em_planta(rpu: RegiaoProtensaoUniforme, numero_cabos: int | None = None,
+                       posicoes: Sequence[float] | None = None) -> list[list[Ponto]]:
+    """Linha de cada cabo em planta: paralela à linha de referência, no afastamento de `posicoes_dos_cabos` (ou nos
+    `posicoes` dados, como os da PavPlus, `lajes.pavplus.posicoes_dos_cabos`)."""
+    pos = posicoes_dos_cabos(rpu, numero_cabos) if posicoes is None else list(posicoes)
+    return [polilinha_deslocada(rpu.pontos, d) for d in pos]
 
 
 def angulo_da_rpu(rpu: RegiaoProtensaoUniforme) -> float:
@@ -182,14 +186,16 @@ def angulo_da_rpu(rpu: RegiaoProtensaoUniforme) -> float:
 
 
 # --- consistência ------------------------------------------------------------------------------
-def consistencia(pavimento: Any) -> list[tuple[str, str, str]]:
+def consistencia(pavimento: Any, edificio: Any = None) -> list[tuple[str, str, str]]:
     """Verificação de consistência do editor (botão «Verificar» do TQS): lista de (gravidade, id, mensagem), com
     gravidade "erro" ou "aviso". Erros bloqueiam o detalhamento das RPUs; avisos não.
 
     - RPU com menos de 2 pontos, trecho nulo ou largura não positiva: erro.
     - RTE com contorno inválido, divisão que não soma 100 % ou que aponta RPU inexistente: erro.
     - RPU sem nenhuma laje do pavimento sob ela: erro.
-    - Pavimento sem a marca de protendido: aviso (o fck dos protendidos não se aplica às lajes)."""
+    - Pavimento sem a marca de protendido: aviso (o fck dos protendidos não se aplica às lajes).
+    - LP.10 (PavPlus, `lajes.pavplus.consistencia`): RPU fora da direção das nervuras = erro; cabo sobre cubeta e,
+      com o `edificio`, cabos fora da faixa externa de apoio (20.3.2.2) = avisos."""
     from estructo.modelo import AVISO, ERRO
     saida: list[tuple[str, str, str]] = []
     rpus = list(getattr(pavimento, "rpus", []) or [])
@@ -224,6 +230,8 @@ def consistencia(pavimento: Any) -> list[tuple[str, str, str]]:
             saida.append((ERRO, t.id, f"{t.nome}: a divisão de esforços soma {sum(t.divisao.values()):.2f} %, "
                                       "tem que somar 100 %"))
     saida.extend(consistencia_dos_cabos(pavimento))
+    from estructo.lajes import pavplus
+    saida.extend(pavplus.consistencia(pavimento, edificio))
     return saida
 
 
@@ -241,10 +249,11 @@ def consistencia_dos_cabos(pavimento: Any, tol: float = 0.005) -> list[tuple[str
         dela = sorted((c for c in cabos if c.rpu_id == r.id), key=lambda c: c.indice)
         if not dela or len(r.pontos) < 2:
             continue
-        linhas = tracados_em_planta(r, len(dela))
-        mudou = any(not c.alinhamento_editado and (len(c.pontos) != len(l)
-                                                   or any(math.dist(p, q) > tol for p, q in zip(c.pontos, l)))
-                    for c, l in zip(dela, linhas))
+        from estructo.lajes import pavplus           # LP.10: na PavPlus os cabos sobre cubetas vão para as nervuras
+        mudou = all(any(not c.alinhamento_editado and (len(c.pontos) != len(l)
+                                                       or any(math.dist(p, q) > tol for p, q in zip(c.pontos, l)))
+                        for c, l in zip(dela, tracados_em_planta(r, len(dela), pos)))
+                    for pos in pavplus.posicoes_aceitas(pavimento, r, len(dela)))
         mudou = mudou or any(c.cordoalhas != r.cordoalhas_por_cabo or c.bitola != r.bitola for c in dela)
         if mudou or any(c.numero != numero_da_rpu(r) for c in dela):
             saida.append((AVISO, r.id, f"{r.nome}: a RPU mudou depois de gerar os cabos; use «Gerar todos»"))
@@ -337,14 +346,15 @@ def pontas_da_ancoragem(ancoragem: str, i: int) -> tuple[str, str]:
 
 
 def cabos_da_rpu(rpu: RegiaoProtensaoUniforme, numero_cabos: int | None = None, forca_p0: float = 0.0,
-                 alongamentos: dict | None = None) -> list[CaboLaje]:
+                 alongamentos: dict | None = None, posicoes: Sequence[float] | None = None) -> list[CaboLaje]:
     """Os cabos da RPU em planta («Gerar todos» do EAGLPRO): um por feixe, na linha de `tracados_em_planta`, com o
     número da RPU. `alongamentos` (mm, de `lajes.cabos_planta.alongamentos_da_rpu`): {"inicio": puxado só do início,
-    "fim": puxado só do fim, "dupla": (início, fim) puxado dos dois lados}; sem ele, zero."""
+    "fim": puxado só do fim, "dupla": (início, fim) puxado dos dois lados}; sem ele, zero. `posicoes`: afastamentos
+    dos cabos (os da PavPlus, LP.10); sem eles, o espaçamento uniforme."""
     al = alongamentos or {}
     numero = numero_da_rpu(rpu)
     saida = []
-    for i, pts in enumerate(tracados_em_planta(rpu, numero_cabos)):
+    for i, pts in enumerate(tracados_em_planta(rpu, numero_cabos, posicoes)):
         ini, fim = pontas_da_ancoragem(rpu.ancoragem, i)
         if ini == fim == "Ativa":
             a_ini, a_fim = al.get("dupla", (0.0, 0.0))

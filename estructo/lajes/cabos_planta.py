@@ -77,6 +77,7 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
     grelha resolvida, a RPU com número de cabos dado usa esse número, sem força nem alongamento (com aviso); sem ele,
     fica sem cabos."""
     from estructo.lajes import detalhar_rpus as dt
+    from estructo.lajes import pavplus
     g = Geracao()
     for rpu in pavimento.rpus:
         if len(rpu.pontos) < 2 or rpu.largura <= 0:
@@ -91,14 +92,18 @@ def gerar_todos(grelha, edificio, pavimento, central: dict) -> Geracao:
         if ev is not None:
             from estructo.lajes import edicao_cabos as ec
             al = alongamentos_da_rpu(ev, rpu, float(c["mu"]), float(c["k"]), float(c["ep"]))
-            cabos = pl.cabos_da_rpu(rpu, ev.n_adotado, ev.p0, al)
+            pos = pavplus.posicoes_dos_cabos(pavimento, rpu, ev.n_adotado, central)      # LP.10: nas nervuras
+            g.avisos.extend(pos.avisos)
+            cabos = pl.cabos_da_rpu(rpu, ev.n_adotado, ev.p0, al, pos.posicoes)
             alturas = ec.alturas_da_elevacao(ev)          # LP.5b: altura do eixo do fundo, para os cruzamentos
             for cabo in cabos:
                 cabo.alturas = list(alturas)
         elif rpu.numero_cabos > 0:
             g.avisos.append(f"{rpu.nome}: {rpu.numero_cabos} cabo(s) dos dados da RPU, sem a elevação (força e "
                             "alongamentos zerados)")
-            cabos = pl.cabos_da_rpu(rpu, rpu.numero_cabos)
+            pos = pavplus.posicoes_dos_cabos(pavimento, rpu, rpu.numero_cabos, central)
+            g.avisos.extend(pos.avisos)
+            cabos = pl.cabos_da_rpu(rpu, rpu.numero_cabos, posicoes=pos.posicoes)
         else:
             g.avisos.append(f"{rpu.nome}: sem elevação nem número de cabos, sem cabos")
             continue

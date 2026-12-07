@@ -106,6 +106,10 @@ class NervuraLDF:
     # T.1b (D-792): `TRELICADA '<catálogo>' '<bloco>' …` depois do NERV = laje treliçada do TQS (os números que seguem
     # os nomes ainda sem significado conhecido, não lidos)
     trelicada: tuple[str, str] | None = None
+    # PB.8d (D-1255): os números da linha TRELICADA depois dos nomes («1 0.0 3 13 3 0», «3 10.0 …» nas obras reais),
+    # devolvidos ao TQS como estavam (hipótese do montar: nervura transversal a cada n, largura dela, capa inferior,
+    # vigota b × h, minipainel)
+    trelicada_numeros: tuple[float, ...] = ()
 
     def intereixo(self, direcao: str) -> float:
         inf, vazio, sup = self.x if direcao == "x" else self.y
@@ -539,9 +543,10 @@ class _Leitor:
                                       tuple(v[k] * CM for k in ("LNX", "DNX", "LSX")),
                                       tuple(v[k] * CM for k in ("LNY", "DNY", "LSY")))
             laje.espessura = laje.nervura.capa + laje.nervura.altura
-            m = re.search(r"TRELICADA\s+'([^']*)'\s+'([^']*)'", texto)
+            m = re.search(r"TRELICADA\s+'([^']*)'\s+'([^']*)'((?:\s+-?\d+(?:\.\d*)?)*)", texto)
             if m:
-                laje.nervura = replace(laje.nervura, trelicada=(m.group(1), m.group(2)))
+                laje.nervura = replace(laje.nervura, trelicada=(m.group(1), m.group(2)),
+                                       trelicada_numeros=tuple(float(x) for x in m.group(3).split()))
         else:
             laje.espessura = _num(n, tokens[0] if tokens else "") * CM
         laje.extras = texto

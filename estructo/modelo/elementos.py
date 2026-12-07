@@ -584,6 +584,10 @@ class NervuraLaje:
     # em dicionário), para os blocos se redistribuírem sozinhos quando um grupo entra, anda ou sai
     justapostas: list[VigotasJustapostas] = field(default_factory=list)
     distribuicao: dict = field(default_factory=dict)
+    # PB.8d (ponte TQS sem perda, D-1255): o que o TQS guarda da treliçada e o Estructo não modela, lido do LDF e
+    # devolvido na ida: {"trelicada": [catálogo, bloco] do ENCHTRE.DAT, "numeros": [linha TRELICADA]}; vazio = laje
+    # do Estructo
+    dados_tqs: dict = field(default_factory=dict)
 
 
 @dataclass

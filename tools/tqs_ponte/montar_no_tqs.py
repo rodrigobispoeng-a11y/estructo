@@ -276,7 +276,11 @@ def fundacao(planta: str, fu: dict) -> tuple:
         colar = fu["folga"]
     else:
         (dx, dy), (sx, sy) = fu["dim"], fu["espacamento"]
-        dados = (("pileCapDistMode", 0), ("pileCapFormat", int(fu.get("formato", 0))),
+        # PB.8b (rodada EST-PB8B-OBRA-1O, B11 e B18 triangulares): no modo 0 (caixa fornecida) o TQS refaz a DisF e o
+        # SX pela caixa (38,92 e 91,12) e corta os cantos noutro lugar; o original tem DisF 35, SX 100,17 e a mesma
+        # caixa. Hipótese (D-1117): o formato 1 vai no modo 1 (distâncias fornecidas), e o TQS faz a caixa pela DisF
+        formato = int(fu.get("formato", 0))
+        dados = (("pileCapDistMode", 1 if formato == 1 else 0), ("pileCapFormat", formato),
                  ("pileCapPiles", int(fu["estacas"])),
                  ("pileCapX", dx), ("pileCapY", dy), ("pileCapHeight", fu["altura"]),
                  ("pileCapDiameter", fu["diametro"]), ("pileCapHeightW", fu["embutimento"]),

@@ -355,3 +355,17 @@ def test_distancia_da_estaca_a_face_pelo_contorno_e_nao_pela_caixa():
     est = [Estaca("E1", -0.2, -0.2, 0.3)]
     assert ida._face(est, [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)]) == pytest.approx(0.4 / math.sqrt(2))
     assert ida._face(est, [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]) == pytest.approx(0.8)
+
+
+def test_bloco_fora_da_malha_vai_com_distancias_fornecidas():
+    """PB.8b (rodada EST-PB8B-OBRA-1O): o triângulo (formato 1) vai no modo 1 do TQS (distâncias fornecidas), com a
+    DisF pelo contorno. Cálculo à mão do hexágono regular de raio 0,80 (apótema 0,8·cos 30° = 0,69282) com as estacas a
+    0,50 do centro nos ângulos 90°, 210° e 330°: a face mais próxima tem a normal a 30° da estaca, então
+    0,69282 − 0,50·cos 30° = 0,25981 m. A malha retangular continua no modo 0 (caixa fornecida)."""
+    d = ida.pacote(_bloco_3_estacas(_edificio(), 0))
+    b = next(f for f in d["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b["formato"] == 1 and b["face"] == pytest.approx(25.981, abs=1e-3)
+    assert dict(mt.fundacao("P0", b)[9])["pileCapDistMode"] == 1
+    d2 = ida.pacote(_edificio())
+    b2 = next(f for f in d2["plantas"][0]["fundacoes"] if f["nome"] == "B1")
+    assert b2["formato"] == 0 and dict(mt.fundacao("P0", b2)[9])["pileCapDistMode"] == 0

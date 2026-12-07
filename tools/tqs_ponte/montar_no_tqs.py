@@ -276,14 +276,19 @@ def fundacao(planta: str, fu: dict) -> tuple:
         colar = fu["folga"]
     else:
         (dx, dy), (sx, sy) = fu["dim"], fu["espacamento"]
-        dados = (("pileCapDistMode", 0), ("pileCapFormat", int(fu.get("formato", 0))),
+        # PB.8b (rodada EST-PB8B-OBRA-1O, B11 e B18 triangulares): no modo 0 (caixa fornecida) o TQS refaz a DisF e o
+        # SX pela caixa (38,92 e 91,12) e corta os cantos noutro lugar; o original tem DisF 35, SX 100,17 e a mesma
+        # caixa. Hipótese (D-1117): o formato 1 vai no modo 1 (distâncias fornecidas), e o TQS faz a caixa pela DisF
+        formato = int(fu.get("formato", 0))
+        dados = (("pileCapDistMode", 1 if formato == 1 else 0), ("pileCapFormat", formato),
                  ("pileCapPiles", int(fu["estacas"])),
                  ("pileCapX", dx), ("pileCapY", dy), ("pileCapHeight", fu["altura"]),
                  ("pileCapDiameter", fu["diametro"]), ("pileCapHeightW", fu["embutimento"]),
                  ("pileCapPileFaceDist", fu["face"]), ("pileCapPileXDist", sx), ("pileCapPileYDist", sy))
         dados += (("pileCapPileHeight", fu.get("comprimento") or 0.0),)    # sempre: os dados atuais ficam
         colar = None
-    fict = 1 if len(fu.get("pilares", ())) > 1 else 0
+    # PB.8b (B18 da OBRA-1N): o bloco sob um pilar fora do sistema dele (pela caixa) também vai com fictício
+    fict = 1 if len(fu.get("pilares", ())) > 1 or fu.get("ficticio") else 0
     return ("fundacao", planta, fu["nome"], fu["tipo"], tuple(fu["centro"]), tuple(fu["secao"]), fict, fu["dfs"],
             colar, dados)
 
@@ -491,6 +496,14 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
                         nasce_em, bool(pil.get("inclinado"))))
+        if nasce_em == NASCE_EM_FUNDACAO and trechos and ordem and trechos[0]["plantas"][0] != ordem[0]:
+            # PB.8b (OBRA-3, P103 «NAS AP2» na 02-SUPERIOR, sobre o P2; D-1250): o pilar que nasce em pilar acima da
+            # planta de fundação. Com columnStarts 2 e sem mais nada, o lote perdia o nó da V304 no P103 e o FXEXTME
+            # parava; com «nasce em viga» ia até o fim. Hipótese: falta `ColumnDetailing.canStartOutOfFoundation` 1
+            # («pode nascer fora do piso fundação»)
+            ops.append(("pilar_fora_fundacao", pil["nome"]))
+        if pil.get("dft"):                     # PB.8b (D-1252): rebaixo do topo («DFT» no LDF)
+            ops.append(("pilar_topo", pil["nome"], float(pil["dft"])))
         if pil.get("ficticio") or pil.get("detalhar") is False:
             # PB.6 (D-1174): `ColumnDetailing.isFictitious` e `isDetailable` no pilar criado
             ops.append(("pilar_detalhe", pil["nome"], bool(pil.get("ficticio")), pil.get("detalhar", True) is not False))
@@ -532,6 +545,10 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
             if v.get("cortina") or v.get("solo"):           # PB.7: «Simula cortina» e contato com o solo
                 # logo depois da viga: o Montador grava no último objeto criado, e _viga_pb5 cria cargas
                 ops.append(("viga_detalhe", p["nome"], v["nome"], bool(v.get("cortina")), bool(v.get("solo"))))
+            if v.get("divisor_torcao") or v.get("divisor_flexao") or v.get("compat"):
+                # PB.8b (D-1252): «TOR»/«FLE»/«COMPAT» do LDF; também logo depois da viga (último objeto criado)
+                ops.append(("viga_inercia", p["nome"], v["nome"], v.get("divisor_torcao"), v.get("divisor_flexao"),
+                            bool(v.get("compat"))))
             ops += _viga_pb5(p["nome"], v, casos, grelha, avisos)
         ops += _contencoes(dados, p, avisos)
         # PB.7b (rodada EST-PB7B, variantes P e C): a viga-cortina/de coroamento entra nos cruzamentos como as outras;
@@ -785,6 +802,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"  {op[1]}: {op[2]} {op[3]} no piso auxiliar {op[4]}")
         elif tipo == "pilar_cortina":
             linhas.append(f"  pilar {op[1]}: simula cortina")
+        elif tipo == "pilar_fora_fundacao":
+            linhas.append(f"  pilar {op[1]}: nasce em pilar acima da fundação (pode nascer fora do piso fundação)")
         elif tipo == "pilar_detalhe":
             linhas.append(f"  pilar {op[1]}: fictício {'sim' if op[2] else 'não'}, detalhável {'sim' if op[3] else 'não'}")
         elif tipo == "viga_detalhe":
@@ -1071,14 +1090,16 @@ class Montador:
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "
                  f"{analise.get('p_delta', '—')})")
 
-    def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=()) -> None:
+    def _cruzamentos(self, f, pl: str, encontros: list[tuple], cantos: list[tuple] = (), morrem=(),
+                     refazer: bool = True) -> None:
         """Refaz as interseções da planta e define, nos nós «cruzamento sem apoio identificado», quem recebe e quem
         apoia (manual Python da V26, 12.10.3, BeamNode.crossingType). Hipótese D-681: o nó devolvido por
         GetBeamNode é o do modelo (a alteração vale no Save)."""
         M = self.M
         cruz = getattr(M, "BEAMCROSSING_CRUZAMENTO", 2)
         pendentes = {cruz, getattr(M, "BEAMCROSSING_INDEFINIDO", cruz)}
-        f.util.DoIntersections()
+        if refazer:                                     # a planta com trechos já refez as interseções (PB.8b)
+            f.util.DoIntersections()
         for i in range(f.iterator.GetNumObjects(M.TYPE_VIGAS)):
             viga = f.iterator.GetObject(M.TYPE_VIGAS, i)
             if viga is None:
@@ -1215,9 +1236,10 @@ class Montador:
         fd.type = M.FOUNDATION_ITIPOFUNDAC_SAPATA if tipo == "sapata" else M.FOUNDATION_ITIPOFUNDAC_BLOCO
         fd.beamSupport = 1
         fd.ficticiousColumn = fict
-        # PB.8 (rodada EST-PB8-OBRA-1 R7): os dados atuais ficam de uma fundação para a outra; sem zerar, a caixa do
-        # pilar fictício de um bloco ia para os blocos seguintes
-        fd.ficticiousColumnXDim, fd.ficticiousColumnYDim = (pb, ph) if fict else (0.0, 0.0)
+        # PB.8 (rodada EST-PB8-OBRA-1 R7): os dados atuais ficam de uma fundação para a outra; sem regravar, a caixa do
+        # pilar fictício de um bloco ia para os blocos seguintes. PB.8b (rodada EST-PB8B-OBRA-1P): o LDF do original
+        # grava a seção do pilar também sem fictício («FUNDACAO 1 0 14.0 50.0» no B11), então vai sempre a do pilar
+        fd.ficticiousColumnXDim, fd.ficticiousColumnYDim = pb, ph
         for campo, valor in dados:
             setattr(fd, campo, valor)
         obj = f.create.CreateFoundation(centro[0], centro[1])
@@ -1350,6 +1372,24 @@ class Montador:
                 return viga
         return None
 
+    def _nos_e_trechos(self, piso, ops: list[tuple]) -> None:
+        """Trechos das vigas ANTES dos tipos dos nós (PB.8b, OBRA-3 V304 × P103). O `_trechos` refaz as interseções da
+        planta (`DoIntersections`, para contar os nós), e as interseções refeitas voltam os nós a «indefinido»: com os
+        cruzamentos marcados antes, a planta com seção por trecho perdia as marcas (o canto, o «apoia em pilar», quem
+        recebe quem) e o lote do TQS tirava o nó da V304 no P103 («V304 EIXO 9RV316 11RV319», sem «10P103»), e o FXEXTME
+        parava. Hipótese da PB.8b (D-1250), a conferir na rodada: os trechos e os tipos dos nós sobrevivem um ao outro
+        nesta ordem, com uma só passada de interseções por planta."""
+        trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
+        com_trechos = {*trechos, *rampas}
+        for pl in com_trechos:
+            self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))
+        cantos = _por_planta(ops, "canto")
+        encontros_pl = _por_planta(ops, "cruzamento")
+        morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
+        for pl in {*encontros_pl, *cantos, *morrem}:
+            self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()),
+                              refazer=pl not in com_trechos)
+
     def _trechos(self, f, pl: str, trechos, rampas) -> None:
         """PB.5: seção e DFS por trecho (`SetSegmentBeamGeometryDefined(ino, 1)` e `GetSegmentBeamGeometry(ino)`, exemplo
         TSTMODEL1; o trecho ino vai do nó ino ao ino+1, contando os nós das interseções, por isso `DoIntersections` antes)
@@ -1422,6 +1462,26 @@ class Montador:
         self.log(f"{topo}: empuxo do muro {nome} de {base} a {topo}, {p_base:g} → {p_topo:g} tf/m² no caso "
                  f"{self.caso_empuxo}")
 
+    def _viga_inercia(self, viga, op: tuple) -> None:
+        """PB.8b (D-1252): divisores da inércia da viga (`Beam.GetBeamInertia()`, classe BeamInertia do tqs-3.0.23:
+        `torsionalMomentMode` 1 = divisor próprio em `torsionalMomentDivider`; `inertiaMomentDivider` ≠ 0 = divisor à
+        flexão) e «de compatibilização» (`BeamDetailing.detailable` 2). Hipótese: o LDF grava «TOR»/«FLE» com esses
+        divisores como estão."""
+        _, pl, nome, tor, fle, compat = op
+        try:
+            ine = viga.GetBeamInertia()
+            if tor:
+                ine.torsionalMomentMode = 1
+                ine.torsionalMomentDivider = float(tor)
+            if fle:
+                ine.inertiaMomentDivider = float(fle)
+            if compat:
+                viga.beamDetailing.detailable = 2
+            self.log(f"{pl}: viga {nome}, divisor à torção {tor or '—'}, à flexão {fle or '—'}, "
+                     f"compatibilização {1 if compat else 0}")
+        except Exception as erro:                            # noqa: BLE001 — a rodada mostra o que o pacote aceita
+            self.log(f"{pl}: AVISO viga {nome} sem inércia/compatibilização ({erro}); ajuste à mão")
+
     def _pilar_cortina(self, col, op: tuple) -> None:
         """PB.7b (D-1176): «Simula cortina» do pilar (`ColumnDetailing.isCurtain`; no LDF «CORTINA» na linha do pilar,
         rodada EST-PB7BQ). O pacote tqs-3.0.23 não tem a exposição do pilar (só a da viga)."""
@@ -1492,7 +1552,10 @@ class Montador:
                 dados.columnInsertion.insertionType = 0                      # pelo centro
                 # onde o pilar nasce, pelo apoio do Estructo (APOIOS_PILAR); o pilar de transição nasce em viga
                 dados.columnStarts = getattr(M, NASCE_TQS.get(nasce_em, "COLUMNSTART_NASCEDIRT"))
-                dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE}.get(trabalho, M.COLUMNUSE_COMPRESSAO)
+                # PB.8b (D-1252): «Compatibilização» = COLUMNUSE_COMPAT (2), «COMPAT» no LDF
+                dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE,
+                                     "Compatibilização": getattr(M, "COLUMNUSE_COMPAT", 2)}.get(
+                    trabalho, M.COLUMNUSE_COMPRESSAO)
                 self._ident(dados.columnIdent, num, tit)
                 f = piso(pl)
                 lista = f.current.floorColumnData.columnFloorNames
@@ -1627,20 +1690,28 @@ class Montador:
                     self.log(f"pilar {nome}: AVISO sem os dados de detalhamento ({erro}); ajuste à mão")
             elif tipo == "pilar_cortina":
                 self._pilar_cortina(pilares[op[1]][0], op)
+            elif tipo == "pilar_fora_fundacao":
+                try:
+                    pilares[op[1]][0].columnDetailing.canStartOutOfFoundation = 1
+                    self.log(f"pilar {op[1]}: pode nascer fora do piso fundação (nasce em pilar)")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"pilar {op[1]}: AVISO sem «pode nascer fora do piso fundação» ({erro})")
+            elif tipo == "pilar_topo":
+                _, nome, dft = op
+                try:
+                    pilares[nome][0].columnDetailing.topRecess = dft
+                    self.log(f"pilar {nome}: rebaixo do topo {dft:g} cm (topRecess)")
+                except Exception as erro:                    # noqa: BLE001 — a rodada mostra o que o pacote aceita
+                    self.log(f"pilar {nome}: AVISO sem o rebaixo do topo {dft:g} ({erro}); ajuste à mão")
+            elif tipo == "viga_inercia":
+                self._viga_inercia(ultimo, op)
             elif tipo == "carga_area":
                 _, pl, pontos, g, q, adic, nome = op
                 f = piso(pl)
                 self._carga(f, M.TPLOAD_CARARE, g, q, adic)
                 f.create.CreateAreaDistributedLoad(self._poligono(pontos))
                 self.log(f"{pl}: carga por área {nome}")
-        cantos = _por_planta(ops, "canto")
-        encontros_pl = _por_planta(ops, "cruzamento")
-        morrem = {pl: v[0][0] for pl, v in _por_planta(ops, "pilares_que_morrem").items()}
-        for pl in {*encontros_pl, *cantos, *morrem}:
-            self._cruzamentos(piso(pl), pl, encontros_pl.get(pl, []), cantos.get(pl, []), morrem.get(pl, ()))
-        trechos, rampas = _por_planta(ops, "viga_trechos"), _por_planta(ops, "viga_rampa")
-        for pl in {*trechos, *rampas}:
-            self._trechos(piso(pl), pl, trechos.get(pl, ()), rampas.get(pl, ()))
+        self._nos_e_trechos(piso, ops)
         if modelo.file.Save() != 0:
             raise RuntimeError("o TQS não salvou o modelo")
         modelo.file.Close()

@@ -124,6 +124,17 @@ def _cobrimento(edificio, cortina) -> float:
     return max(cobrimento_do_bloco(edificio, cortina), COBRIMENTO_MINIMO)
 
 
+def _cobrimento_livre(edificio) -> float:
+    """m: face livre da cortina (viga de coroamento, face escavada) = linha viga/pilar da NBR 6118 Tab. 7.2 pela CAA de
+    projeto, como a face livre do muro (`muros.dimensionamento._materiais`). O piso é o mínimo que o motor aceita
+    (`COVER_MIN_FREE`, Tab. 7.2 sem o Δc do controle rigoroso): com o Δc o motor recusaria a cortina; fica o maior, a
+    favor da segurança."""
+    from estructo.normas.durabilidade_6118 import cobrimento_nominal
+    nominal = cobrimento_nominal(edificio.caa_projeto, "viga/pilar", edificio.norma,
+                                 controle_rigoroso=edificio.controle_rigoroso).valor / 1000.0
+    return max(nominal, mp.COVER_MIN_FREE[edificio.caa_projeto])
+
+
 def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
     """O projeto do MuroCalc da `cortina` (validado pelo `project.validate` do app). ValueError fora do escopo da fatia
     ou com dado fora das regras do app."""
@@ -166,8 +177,12 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
         s["soil"].update(h_soil=H, gamma=float(ef.gama), gamma_sat=float(ef.gama_sat), phi=math.degrees(ef.phi),
                          c=float(ef.coesao), delta=math.degrees(ef.delta), beta=0.0,
                          q=max(0.0, float(ef.sobrecarga or 0.0)), water_level=None, layers=[])
+        # PB.8b (D-1176, achado da rodada EST-PB7B): os cobrimentos da CAA do edifício, como no muro
+        # (`muros.dimensionamento._materiais`); sem eles o motor ficava com os padrões dele (solo 45 mm, face livre
+        # 30 mm) e recusava a CAA III (face livre < 40 mm, NBR 6118 Tab. 7.2)
         s["materials"].update(fck=float(cortina.fck if cortina.fck is not None else edificio.fck_fundacoes),
                               fyk=FYK_PADRAO, exposure_class=edificio.caa_projeto,
+                              cover_soil=_cobrimento(edificio, cortina), cover_free=_cobrimento_livre(edificio),
                               gamma_c=float(_criterio(projeto, edificio, cortina, "gama_c")),
                               gamma_s=float(_criterio(projeto, edificio, cortina, "gama_s")),
                               concrete_weight=float(_criterio(projeto, edificio, cortina,

@@ -118,3 +118,20 @@ def test_bloco_triangular_usa_o_espacamento_do_sy():
     lados = sorted(math.dist((p.x, p.y), (q.x, q.y)) for i, p in enumerate(ests) for q in ests[i + 1:])
     assert lados == pytest.approx([0.90, 0.90, 0.90])
     assert all(s.comprimento == pytest.approx(10.0) for s in ests)
+
+
+def test_bloco_triangular_usa_o_espacamento_que_fecha_com_a_disf():
+    """PB.8b (rodada EST-PB8B-OBRA-1P, B11/B18 da OBRA-1: SX 100,17, SY 86,60, DisF 35, contorno 181 × 156,75): o lado
+    do triângulo pode estar no SX. Cálculo à mão do contorno do B4 (caixa 144,28 × 124,95, DisF 30): com lado L, a
+    altura é L·√3/2 + 2·30 = 124,95 → L = 75. Com SX 75 e SY 60, as estacas ficam a 75 cm (o SY 60 deixaria a
+    estaca a mais de 30 cm da face)."""
+    texto = BASE.replace(DADOS_B4, DADOS_B4.replace("3 1 25.00 5.00 75.00 0.00 30.00 800.00",
+                                                    "3 1 25.00 5.00 75.00 60.00 30.00 800.00"))
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(texto, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(TOPO, 9.80665))]
+    e, _ = edificio_de_ldf("T", plantas, 25.0)
+    b4 = next(b for b in e.pavimentos[0].blocos if b.nome == "B4")
+    ests = b4.estacas
+    lados = sorted(math.dist((p.x, p.y), (q.x, q.y)) for i, p in enumerate(ests) for q in ests[i + 1:])
+    assert lados == pytest.approx([0.75, 0.75, 0.75])
+    assert b4.folga_borda + 0.125 == pytest.approx(0.30, abs=1e-3)

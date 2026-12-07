@@ -32,7 +32,7 @@ def test_abas_do_eaglpro_e_modo_planta(editor):
     assert [editor.faixa.tabText(i) for i in range(editor.faixa.count())] == ["Geral", "Planta", "Elevação", "Perfil", "Cabos"]
     assert editor.faixa.tabText(editor.faixa.currentIndex()) == "Planta"
     assert editor.botoes["criar_rpu"].isEnabled() and editor.botoes["gerar_cabos"].isEnabled()   # LP.5
-    assert editor.botoes["inserir_cabo"].isEnabled() and not editor.botoes["vista_espacial"].isEnabled()   # LP.5b
+    assert editor.botoes["inserir_cabo"].isEnabled() and editor.botoes["vista_espacial"].isEnabled()   # LP.5b, LP.8
 
 
 def test_criar_rpu_pelos_pontos_com_os_dados_da_proxima_e_desfazer(editor, qtbot):
@@ -949,3 +949,30 @@ def test_desviar_e_interferencia_nas_duas_direcoes(editor):
     assert editor.area.parametros_cabos["interferencia"] and editor.area.parametros_cabos["sobreposicao"]
     editor.desviar_cabos()                         # já desviados no Gerar todos: nada novo ou só confirma
     editor.area.grab()
+
+
+def test_vista_espacial_abre_os_cabos_na_janela_3d(editor, qtbot):
+    """LP.8: Cabos › Vista espacial abre direto (sem janela de opções; Eng. Rodrigo, 07/12/2026: o 3D gira e a
+    geometria é sempre a real) os cabos das duas direções na janela 3D única: uma barra «cordoalha» por cordoalha, as
+    ancoragens e as pontas para o macaco como peças de vista, o concreto do pavimento como hospedeiro; sem cabos, só
+    o aviso."""
+    from estructo.lajes import cabos_3d as c3
+    from estructo_ui.janelas import lajes_protendidas as lp
+    assert editor.vista_espacial() is None                             # sem cabos: só o aviso
+    assert "Gerar todos" in editor.rodape.text()
+    _rpu_no_meio(editor)
+    assert editor.gerar_cabos(confirmar=False)
+    pav = editor.pavimento
+    j = editor.vista_espacial()                                        # filha do editor (fecha com ele)
+    nc = sum(c.cordoalhas for c in pav.cabos_laje)
+    assert len(j.sessao.barras) == nc and all(b.uso == "cordoalha" for b in j.sessao.barras)
+    assert {p.elemento_id for p in j.pecas} >= {"ancoragens", "pontas"}
+    assert j.sessao.hospedeiros and "cordoalhas" in editor.rodape.text()
+    assert j.motivo_sem_aceitar == "" and j.windowTitle().endswith(f"Cabos de {pav.nome}")
+    cam = j.vista.renderer.camera()
+    assert lp.VISTA_ESPACIAL == (-1.0, -1.0, 1.0)
+    assert cam.posicao[0] < cam.alvo[0] and cam.posicao[1] < cam.alvo[1] and cam.posicao[2] > cam.alvo[2]   # −x/−y
+    assert c3.PONTA_ATIVA == pytest.approx(0.90) and editor.ponta_vista_espacial == pytest.approx(0.90)   # critério, m
+    assert not hasattr(editor, "pedir_vista_espacial")
+    j.close()
+

@@ -103,6 +103,19 @@ def test_barra_de_comprimento_nulo_e_offsets_que_se_cruzam():
     assert _codigos(checagem.checar(_snap(nos, barras2, vinc, offsets=offs))) == ["K6-BARRA-CURTA"]
 
 
+def test_pilar_ao_lado_da_ponta_da_viga_nao_e_offset_cruzado():
+    """OBRA-4 (06/12/2026, V27 da fundação): a viga termina dentro de um pilar largo cujo nó fica 0,70 m AO LADO do eixo
+    da viga; o offset do nó do pilar leva à ponta física da viga. Trecho deformável B → (0; 0,354; 3), de 0,354 m, quase
+    perpendicular à reta entre os nós (B → P ao longo de x): não há offset que passe do outro, a barra é válida.
+    Oráculo à mão: trecho = (0; 0,354; 0), eixo entre nós = (0,70; 0; 0), produto escalar 0 (90°)."""
+    nos, barras, vinc = _portico_l()
+    nos2 = nos + [_no("P", 0.70, z=3.0)]
+    offs = [ct.Offset("OP", "P", (-0.70, 0.354, 0.0), "altura_viga", (0.0, 0.354, 3.0), "ligacao_viga_pilar")]
+    barras2 = barras + [_barra("V27", "B", "P", off_j="OP")]
+    vinc2 = vinc + [_vinc("VP", "P")]
+    assert "K6-BARRA-CURTA" not in _codigos(checagem.checar(_snap(nos2, barras2, vinc2, offsets=offs)))
+
+
 def test_referencias_quebradas():
     nos, barras, vinc = _portico_l()
     barras = barras + [_barra("Q", "B", "NAO-EXISTE"), _barra("R", "C", "B", secao="S9", off_i="O9", mat="M9")]

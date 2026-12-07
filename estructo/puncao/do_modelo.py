@@ -81,6 +81,8 @@ class PuncaoPilar:
     taxas: tuple | None = None           # L.10n7 (D-506): (ρx, ρy) TaxaFlexao pelas barras do capitel
     origem_taxas: str = ""               # L.7c2 (D-495): "capitel" ou "negativo sobre o pilar" (laje lisa maciça)
     aci: object | None = None            # FR.7b (D-1242): conferencia_aci.ConferenciaACI, com o critério ligado
+    protensao: object | None = None      # LP.7a (D-1236): puncao.protensao.ProtensaoNoPilar, laje protendida
+    as_ativa: float | None = None        # cm², cabos dentro do pilar como armadura contra o colapso (20.3.2.6)
 
     @property
     def erros(self) -> list[str]:
@@ -861,12 +863,36 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
                         obrigatoria_modo=ARMADURA_MINIMA.get(minima, pm.OBRIGATORIA_CONTORNO))
     lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho_x, rho_y=rho_y, cobrimento=c, pos_x=pos_x, pos_y=pos_y,
                   adic_x=adic_x, adic_y=adic_y)
+    # LP.7a (D-1236): laje protendida, σcp e Σ Pk,inf·sen α pelos cabos em planta do pavimento
+    from estructo.puncao import protensao as pt
+    prot = pt.protensao_no_pilar(pav, poli, (dx + dy) / 2.0, h, cp_pilar.livres, ang, centro)
+    if prot is not None:
+        lj = replace(lj, sigma_cp_x=prot.sigma_cp["x"], sigma_cp_y=prot.sigma_cp["y"], p_sen=prot.p_sen,
+                     cabos=prot.cabos_motor(h))
+        avisos.append(pt.texto(prot, pilar.nome))
+        avisos.extend(f"{pilar.nome}: {a}" for a in prot.avisos)
     entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
                            furos_perto(laje, centro, caixa, (dx + dy) / 200.0, ang), crit,
                            sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga)
     res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos, angulo=ang,
-                      taxas=taxas, origem_taxas=origem)
+                      taxas=taxas, origem_taxas=origem, protensao=prot)
     res.resultado = calc.calcular(entrada)
+    col = res.resultado.colapso
+    if prot is not None and col is not None and not col.dispensada:
+        # LP.7a (20.3.2.6, D-1236): os cabos dentro do pilar como armadura contra o colapso progressivo
+        res.as_ativa = prot.as_equivalente(calc.fyd(crit), prot.faces)
+        if res.as_ativa is None:
+            res.avisos.append(f"{pilar.nome}: colapso progressivo pelas barras: menos de {pt.CABOS_MIN_COLAPSO} cabos "
+                              "em cada direção passam dentro do pilar (20.3.2.6)")
+        elif res.as_ativa + 1e-9 >= col.as_nec:
+            entrada = replace(entrada, laje=replace(entrada.laje, armadura_ativa=True))
+            res.entrada = entrada
+            res.resultado = calc.calcular(entrada)
+            res.avisos.append(f"{pilar.nome}: colapso progressivo atendido pelos cabos dentro do pilar: Ap·fpyd/fyd = "
+                              f"{_br(res.as_ativa)} cm² ≥ As,ccp = {_br(col.as_nec)} cm² (19.5.4 e 20.3.2.6, D-1236)")
+        else:
+            res.avisos.append(f"{pilar.nome}: cabos dentro do pilar equivalem a {_br(res.as_ativa)} cm² < As,ccp = "
+                              f"{_br(col.as_nec)} cm²: colapso progressivo pelas barras (20.3.2.6, D-1236)")
     if crit.armadura_obrigatoria and not res.resultado.nao_armado:
         res.avisos.append(f"{pilar.nome}: armadura mínima de punção ligada ({minima}): 50 % de FSd e no mínimo "
                           f"{pm.LINHAS_OBRIGATORIA} linhas mesmo com τSd ≤ τRd1 (19.5.3.5; França 9552, D-1242)")

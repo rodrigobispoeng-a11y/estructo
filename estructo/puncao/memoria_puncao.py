@@ -59,9 +59,39 @@ def _contorno(nome: str, c, tau_rd: float, nome_rd: str, item: str) -> list:
         linhas.append((f"K·MSd/(Wp·d), {p.eixo}: K = {_br(p.k, 3)}; Wp = {_br(p.wp, 0)} cm²; "
                        f"MSd = {_br(p.m_calc / (dm.KN_POR_TF * 100.0), 2)} tf·m → {_br(p.tensao)} MPa",
                        f"{NORMA}, 19.5.2.2 a 19.5.2.5"))
+    if getattr(c, "tau_pd", 0.0):
+        # LP.7a (D-1236): os cabos inclinados que passam a menos de d/2 da face (19.5.5)
+        linhas.append((f"τPd = Σ Pk,inf·sen α/(u·d) = {_br(c.tau_pd)} MPa; τSd,ef = τSd − τPd = {_br(c.tau_sd)} MPa",
+                       f"{NORMA}, 19.5.5"))
     return [me.Formulas(linhas),
             me.Verificacao(f"τSd ≤ {nome_rd} ({nome})", c.tau_sd, tau_rd, "MPa",
                            f"{NORMA}, {item}", _sit(c.tau_sd <= tau_rd + 1e-9), combinacao=c.esforco)]
+
+
+def _protensao(prot, r, as_ativa) -> list:
+    """LP.7a (D-1236): σcp,x e σcp,y pelos cabos a até 2d do pilar, Σ Pk,inf·sen α e os cabos dentro do pilar."""
+    linhas = []
+    for eixo in ("x", "y"):
+        cs = [c for c in prot.cabos if c.direcao == eixo]
+        if not cs:
+            linhas.append((f"σcp,{eixo} = 0: nenhum cabo em {eixo} a até 2d do pilar", f"{NORMA}, 19.5.3.2"))
+            continue
+        soma = sum(c.p_inf for c in cs)
+        texto = (f"σcp,{eixo} = 0,9·ΣP∞/(h·b) = 0,9 × {_br(soma, 1)} kN / ({_br(prot.h, 1)} × "
+                 f"{_br(prot.largura[eixo], 1)}) cm² = {_br(prot.sigma_local[eixo])} MPa ({len(cs)} cabo(s))")
+        rpu = prot.sigma_rpu.get(eixo)
+        if rpu is not None:
+            texto += f"; RPU espalhada {_br(rpu)} MPa; adotado o menor, {_br(prot.sigma_cp[eixo])} MPa"
+        linhas.append((texto, f"{NORMA}, 19.5.3.2 e 11.7.1 (D-1236)"))
+    linhas.append((f"σcp = (σcp,x + σcp,y)/2 ≤ 3,5 MPa, nulo se uma direção ficar abaixo de 1 MPa: "
+                   f"{_br(r.sigma_cp)} MPa", f"{NORMA}, 19.5.3.2"))
+    n_pd = sum(1 for c in prot.cabos if c.cruzamentos)
+    linhas.append((f"Σ Pk,inf·sen α = {_br(prot.p_sen)} kN: {n_pd} cabo(s) a menos de d/2 da face, α onde cruzam C′ "
+                   "(descendo ao se afastar do pilar alivia)", f"{NORMA}, 19.5.5 (D-1236)"))
+    if as_ativa is not None:
+        linhas.append((f"cabos dentro do pilar (≥ 2 por direção): Ap·fpyd/fyd por face cruzada = {_br(as_ativa)} cm²",
+                       f"{NORMA}, 19.5.4 e 20.3.2.6 (D-1236)"))
+    return [me.Formulas(linhas)]
 
 
 def _aci_sit(ok: bool) -> str:
@@ -112,6 +142,9 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
         import math
         dados.append(("Giro do pilar", f"{_br(math.degrees(pp.angulo), 1)}° (cálculo no sistema do pilar, D-492)"))
     m.secoes.append(me.Secao("Dados", [me.ChaveValor(dados)]))
+    prot = getattr(pp, "protensao", None)
+    if prot is not None:
+        m.secoes.append(me.Secao("Protensão da laje", _protensao(prot, r, getattr(pp, "as_ativa", None))))
     m.secoes.append(me.Secao("Esforços (ELU, grelha do pavimento)", [me.Tabela(
         ["Combinação", "FSd (tf)", "F·ex (tf·m)", "F·ey (tf·m)"],
         [[x.combinacao, _tf(x.f), _tf(x.m_dir_x), _tf(x.m_dir_y)] for x in pp.esforcos])]))
@@ -154,7 +187,13 @@ def memoria(pp: dm.PuncaoPilar) -> me.Memoria:
         m.secoes.append(me.Secao("Armadura de punção", bl))
     col = r.colapso
     if col is not None:
-        if col.verificado:
+        if col.dispensada:
+            # LP.7a (D-1236): os cabos dentro do pilar sozinhos dão a As,ccp (20.3.2.6)
+            ativa = getattr(pp, "as_ativa", None)
+            m.secoes.append(me.Secao("Colapso progressivo", [me.Verificacao(
+                "As,ccp pelos cabos dentro do pilar", round(col.as_nec, 3), round(ativa or 0.0, 3), "cm²",
+                f"{NORMA}, 19.5.4 e 20.3.2.6", _sit(ativa is not None and ativa + 1e-9 >= col.as_nec))]))
+        elif col.verificado:
             bl = []
             if col.barras:
                 # L.7c2 (D-495 item 3): as barras de baixo da laje que cruzam cada face do pilar

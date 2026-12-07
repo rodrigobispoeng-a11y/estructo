@@ -2205,6 +2205,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                               ponto_titulo=(x + deslocamento[0], y + deslocamento[1])))
             return
         campo = planta.campo_do_titulo(ident) if hasattr(planta, "campo_do_titulo") else "deslocamento_titulo"
+        if type(obj).__name__ == "Laje" and campo == "deslocamento_titulo":   # 07/12/2026: painel vazio leva a laje
+            self._executar_dominio(cm.mover_titulo_da_laje(planta.edificio, ident, deslocamento))
+            return
         self._executar_dominio(cm.alterar(planta.edificio, ident, **{campo: deslocamento}))
 
     def _marcas_da_laje(self, planta, laje) -> list:

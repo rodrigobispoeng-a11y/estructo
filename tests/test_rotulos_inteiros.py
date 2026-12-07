@@ -140,7 +140,8 @@ def test_aba_com_poucos_comandos_usa_botoes_grandes(qtbot):
     """Pedido de 08/11/2026: aba vazia (Pilares, 9 comandos) mostra os comandos grandes, como a aba Modelo."""
     from estructo_ui.ribbon import GRANDE, ITENS_ABA_ESPACOSA, LIMITES, tamanhos_na_tela
     aba = next(a for e in ETAPAS for a in e.abas if a.nome == "Pilares")
-    assert sum(len(g.itens) for g in aba.grupos) <= ITENS_ABA_ESPACOSA
+    from estructo_ui.ribbon import COMANDOS_EM_VARIAS_ABAS     # 07/12/2026: o grupo Editar repetido não conta
+    assert sum(i.id not in COMANDOS_EM_VARIAS_ABAS for g in aba.grupos for i in g.itens) <= ITENS_ABA_ESPACOSA
     tamanhos = tamanhos_na_tela(aba)
     for g, t in zip(aba.grupos, tamanhos):
         if len(g.itens) <= LIMITES["grandes_por_grupo"]:

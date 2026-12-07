@@ -58,11 +58,14 @@ NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
 PERSPECTIVAS = {"estilo_perspectiva"}
 # 07/12/2026: agente e obra da nomenclatura do escritório no código da folha (grupo do carimbo)
 CODIGO = {"agente_codigo", "obra_codigo"}
+# EO.2 (revisão de 07/12/2026 22h54 UTC): camada, cor e espessura da seção cortada e da vista do corte do edifício
+CORTES = {"camada_corte_secao", "cor_corte_secao", "espessura_corte_secao", "camada_corte_vista", "cor_corte_vista",
+          "espessura_corte_vista"}
 
 
 def test_todos_os_itens_do_doc05():
-    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | CODIGO | NOMENCLATURA | PERSPECTIVAS
-    assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS | CODIGO      # cada um tem campo na janela
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | CODIGO | CORTES | NOMENCLATURA | PERSPECTIVAS
+    assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS | CODIGO | CORTES      # cada um tem campo na janela
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 
 

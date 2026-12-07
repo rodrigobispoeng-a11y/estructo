@@ -44,7 +44,8 @@ FAIXAS = {
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
     "cor_textos": (1, 255), "cor_arranques": (1, 255), "cor_barras_cortadas": (1, 255), "cor_indicacao": (1, 255),
     "cor_titulos": (1, 255), "cor_faixa": (1, 255), "cor_nuvem": (1, 255), "cor_estribos_gabarito": (1, 255),
-    "cor_enchimentos": (1, 255),
+    "cor_enchimentos": (1, 255), "cor_corte_secao": (1, 255), "cor_corte_vista": (1, 255),
+    "espessura_corte_secao": (0.05, 2.0), "espessura_corte_vista": (0.05, 2.0),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
 CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1", "fase": "PE",
@@ -201,6 +202,18 @@ class CriteriosPranchas:
     # carimbo das folhas que não estão «Liberado para obra», na tela, no DXF (camada própria) e no PDF (na cor dela)
     tarja_nao_liberado: bool = True
     camada_nao_liberado: str = "NAOLIBERADO"
+    # EO.2 (revisão de 07/12/2026 22h54 UTC: «não escolha as penas por conta própria»): camada, cor e espessura das
+    # linhas do corte do edifício. Nomes das camadas da LAYERST de fôrmas do escritório (nível 30 SECVIGA = seção
+    # cortada, nível 18 SECVIGA2 = vista); cores ACI das camadas 30 e 18 no DXF do corte da entrega real
+    # (029-SCO-PE-CORTES-A-B da OBRA-3); espessura impressa medida no PDF da entrega (031/032): 0,381 mm em preto
+    # nas duas. A vista mais fina que o corte foi pedida pelo Eng. Rodrigo (07/12/2026 18h53 Cuiabá), com a pena de
+    # 0,212 mm da mesma entrega (D-1332). O DXF arredonda para o lineweight padrão mais próximo (0,40 e 0,20)
+    camada_corte_secao: str = "SECVIGA"
+    cor_corte_secao: int = 15
+    espessura_corte_secao: float = 0.381  # mm impressos
+    camada_corte_vista: str = "SECVIGA2"
+    cor_corte_vista: int = 4
+    espessura_corte_vista: float = 0.212  # mm impressos
     nomes_folhas: dict = field(default_factory=dict)
     formatos_folhas: dict = field(default_factory=dict)
     # G.10 (26/11/2026 23h22 Cuiabá): o estilo das perspectivas da folha «Perspectivas» (`estructo.perspectiva.
@@ -238,7 +251,8 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
                   "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
-                  "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado"):
+                  "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado",
+                  "camada_corte_secao", "camada_corte_vista"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     if not (isinstance(c.agente_codigo, str) and re.fullmatch(r"[A-Z0-9]{3}", c.agente_codigo)):

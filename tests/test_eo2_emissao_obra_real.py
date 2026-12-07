@@ -311,7 +311,7 @@ def test_corte_cinza_so_em_nervura_viga_e_pilar():
     from types import SimpleNamespace
     ed = SimpleNamespace(pilares=[], pavimentos=[])
     dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
-    ordem = [e.dxftype() for e in dxf.modelspace() if e.dxf.layer in ("CORTE-HACHURA", "CORTE-SECAO")]
+    ordem = [e.dxftype() for e in dxf.modelspace() if e.dxf.layer in ("CORTE-HACHURA", "SECVIGA")]
     assert ordem.count("HATCH") == 2 and ordem.index("LWPOLYLINE") > max(i for i, t in enumerate(ordem) if t == "HATCH")
 
 
@@ -358,3 +358,30 @@ def test_laje_vista_nao_entra_na_viga_vista():
     segs = ce.linhas_visiveis(g)
     assert (0.0, 3.0, 2.0, 3.0) in segs and (2.2, 3.0, 5.0, 3.0) in segs
     assert not any(s[1] == s[3] == 3.0 and s[0] < 2.1 < s[2] for s in segs)
+
+
+def test_corte_penas_dos_criterios():
+    """Camada, cor e espessura da seção cortada e da vista saem dos critérios de pranchas (revisão de 07/12/2026
+    22h54 UTC). Padrão: camadas da LAYERST de fôrmas (SECVIGA nível 30, SECVIGA2 nível 18), cores das camadas 30 e 18
+    do DXF do corte da entrega (15 e 4), espessura da seção = pena de 0,381 mm medida no PDF da entrega (lineweight
+    padrão mais perto 0,40) e da vista 0,212 mm (→ 0,20), D-1332."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from estructo.desenho import cortes_edificio as ce
+    from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+    assert ce.lineweight_dxf(0.381) == 40 and ce.lineweight_dxf(0.212) == 20 and ce.lineweight_dxf(0.35) == 35
+    g = ce.GeometriaCorte(5.0, cortados=[ce.Retangulo("v1", "Viga", 4, 4.2, 2.6, 3.1)],
+                          vistos=[ce.Retangulo("v2", "Viga", 0, 3, 2.6, 3.1, 2.0)])
+    ed = SimpleNamespace(pilares=[], pavimentos=[])
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g)
+    sec, vis = dxf.layers.get("SECVIGA"), dxf.layers.get("SECVIGA2")
+    assert (sec.color, sec.dxf.lineweight, vis.color, vis.dxf.lineweight) == (15, 40, 4, 20)
+    assert {e.dxf.layer for e in dxf.modelspace().query("LWPOLYLINE")} == {"SECVIGA"}
+    assert {e.dxf.layer for e in dxf.modelspace().query("LINE")} == {"SECVIGA2"}
+    c = replace(CriteriosPranchas(), camada_corte_vista="VISTA", cor_corte_vista=8, espessura_corte_vista=0.381)
+    assert validar_criterios_pranchas(c) == []
+    dxf = ce.dxf_do_corte(ed, SimpleNamespace(titulo="A"), 50, g, c)
+    v = dxf.layers.get("VISTA")
+    assert (v.color, v.dxf.lineweight) == (8, 40)
+    ruim = replace(CriteriosPranchas(), cor_corte_secao=0, espessura_corte_vista=5.0)
+    assert {campo for campo, _ in validar_criterios_pranchas(ruim)} == {"cor_corte_secao", "espessura_corte_vista"}

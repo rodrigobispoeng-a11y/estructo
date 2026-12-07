@@ -35,10 +35,31 @@ ALTURA_NIVEL_MM = 2.0
 FOLGA_LINHA = 1.0                  # m: a linha de corte automática passa além do edifício
 NIVEL_COMPRIMENTO = 2.0            # m (do modelo, em 1:50 = 40 mm): a linha do nível à direita do corte
 NIVEL_AFASTAMENTO = 1.5            # m entre o fim do desenho e a linha do nível
-# camadas (cores ACI e espessuras em centésimos de mm). Pedido do Eng. Rodrigo (07/12/2026 18h53 Cuiabá): o que está
-# em vista mais fino que o cortado; contorno da seção 0,40 e vista 0,18
-CAMADAS = {"CORTE-SECAO": (2, 40), "CORTE-HACHURA": (9, 13), "CORTE-VISTA": (2, 18), "CORTE-NOME": (3, 18),
-           "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
+# camadas dos textos e da hachura (cores ACI e espessuras em centésimos de mm). A seção cortada e a vista têm camada,
+# cor e espessura nos critérios de pranchas (`CriteriosPranchas.camada_corte_secao`..., lidas da entrega real, D-1332)
+CAMADAS = {"CORTE-HACHURA": (9, 13), "CORTE-NOME": (3, 18), "CORTE-NIVEL": (1, 18), "CORTE-TITULO": (3, 35)}
+
+
+def lineweight_dxf(espessura_mm: float) -> int:
+    """O lineweight padrão do DXF (centésimos de mm) mais perto da espessura impressa pedida: o DXF só aceita os
+    valores da tabela (0,35, 0,40, 0,20...), a 0,381 da pena do escritório vira 0,40."""
+    from ezdxf.lldxf.const import VALID_DXF_LINEWEIGHTS
+    alvo = float(espessura_mm) * 100.0
+    return min((v for v in VALID_DXF_LINEWEIGHTS if v > 0), key=lambda v: (abs(v - alvo), v))
+
+
+def camadas_do_corte(criterios=None) -> dict[str, tuple[str, int, int]]:
+    """{"secao" | "vista": (nome da camada, cor ACI, lineweight)} pelos critérios de pranchas."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios if criterios is not None else CriteriosPranchas()
+    padrao = CriteriosPranchas()
+
+    def campo(nome):
+        return getattr(c, nome, getattr(padrao, nome))
+    return {"secao": (campo("camada_corte_secao"), int(campo("cor_corte_secao")),
+                      lineweight_dxf(campo("espessura_corte_secao"))),
+            "vista": (campo("camada_corte_vista"), int(campo("cor_corte_vista")),
+                      lineweight_dxf(campo("espessura_corte_vista")))}
 ESTILO = "Romans"
 
 
@@ -305,7 +326,7 @@ def _cota(v: float) -> str:
     return f"{v:.2f}".replace(".", ",")
 
 
-def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = None):
+def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = None, criterios=None):
     """O DXF do corte em mm do modelo (x = u, y = cota): seções cortadas com contorno grosso e hachura cinza, a vista
     em traço fino, os nomes, os níveis à direita e o título com a escala embaixo."""
     import ezdxf
@@ -317,6 +338,11 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
         dxf.styles.add(ESTILO, font="romans.shx")
     for nome, (cor, peso) in CAMADAS.items():
         dxf.layers.add(nome, color=cor, lineweight=peso)
+    cam = camadas_do_corte(criterios)
+    for nome, cor, peso in cam.values():
+        if nome not in dxf.layers:
+            dxf.layers.add(nome, color=cor, lineweight=peso)
+    secao, vista = cam["secao"][0], cam["vista"][0]
     msp = dxf.modelspace()
     k = 1000.0                                            # m → mm do modelo
     mm = float(escala)                                    # mm do modelo por mm de papel
@@ -333,7 +359,7 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
     # pedido do Eng. Rodrigo (07/12/2026 17h10 Cuiabá): o corte é OPACO como o do TQS; da vista só sai o que o
     # observador enxerga, o que está atrás de um elemento cortado ou de um visto mais perto some
     for x0, y0, x1, y1 in linhas_visiveis(g):
-        msp.add_line((x0 * k, y0 * k), (x1 * k, y1 * k), dxfattribs={"layer": "CORTE-VISTA"})
+        msp.add_line((x0 * k, y0 * k), (x1 * k, y1 * k), dxfattribs={"layer": vista})
     # como o corte do TQS (folha 031, pedido de 07/12/2026 18h44 Cuiabá): cinza só nas vigas, pilares, fundações e
     # nervuras cortadas; a laje (capa e maciça) e o enchimento ficam brancos, só com o contorno. A hachura vai antes
     # do contorno, senão cobre metade da espessura dele
@@ -343,7 +369,7 @@ def dxf_do_corte(edificio, corte, escala: int = 50, g: GeometriaCorte | None = N
             h.paths.add_polyline_path([(r.u0 * k, r.z0 * k), (r.u1 * k, r.z0 * k), (r.u1 * k, r.z1 * k),
                                        (r.u0 * k, r.z1 * k)], is_closed=True)
     for r in g.cortados:
-        caixa(r, "CORTE-SECAO")
+        caixa(r, secao)
     # nomes: os cortados (vigas, lajes, fundações) no meio da seção; os pilares vistos, no meio de cada trecho; sem
     # sobrepor um nome a outro (regra dos textos afastados, 22/11/2026)
     nomes = _nomes(edificio)
@@ -439,7 +465,7 @@ def documento(edificio, corte, escala: int | None = None, criterios=None):
     g = geometria(edificio, corte)
     if escala is None:
         escala = escala_que_cabe(g, 600.0, 260.0)
-    dxf = dxf_do_corte(edificio, corte, escala, g)
+    dxf = dxf_do_corte(edificio, corte, escala, g, criterios)
     doc = plf.documento(TIPO, f"Corte {corte.titulo}-{corte.titulo}", dxf, escala)
     doc.aplicacao["corte_id"] = corte.id
     doc.aplicacao["corte"] = corte.titulo

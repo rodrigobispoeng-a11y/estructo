@@ -407,7 +407,10 @@ def aplicar_reservas(edificio, docs: list, tipos) -> tuple[list, list[str]]:
         do_elem, do_grupo = [], []
         for d in saida:
             a = d.aplicacao if isinstance(d.aplicacao, dict) else {}
-            if d.tipo != tipo_doc or a.get("tipo") not in apps:
+            # EO.2 (07/12/2026, OBRA-3 P101/P103/P105): o detalhe «IMPOSSÍVEL DIMENSIONAR» do elemento também sai; a
+            # reserva traz a armadura do TQS (ficavam os dois na folha)
+            app = a.get("elemento") if a.get("tipo") == "impossivel_dimensionar" else a.get("tipo")
+            if d.tipo != tipo_doc or app not in apps:
                 continue
             if pav is not None and d.pavimento_id != pav.id:
                 continue                                  # a V1 de outro pavimento não é este elemento

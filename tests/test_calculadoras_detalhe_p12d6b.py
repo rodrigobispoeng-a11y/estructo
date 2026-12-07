@@ -89,3 +89,34 @@ def test_janela_da_viga_exporta_o_detalhe(qtbot, tmp_path, monkeypatch):
     assert j.exportador.botao_dxf.isEnabled()
     gravados = j.exportador.exportar_dxf(str(tmp_path / "viga.dxf"))
     assert gravados and not avisos
+
+
+# ------------------------------------------------------------------------------------------------ pilar
+@pytest.mark.parametrize("kw", [dict(), dict(b=0.25, h=0.60, n=1500.0, mx_topo=-60.0, my_topo=40.0, mx_base=30.0),
+                                dict(forma="circular", b=0.40, h=0.40, n=1500.0),
+                                dict(forma="L", b=0.60, h=0.60, esp_x=0.20, esp_y=0.20, n=1500.0),
+                                dict(forma="U", b=0.80, h=0.60, esp_x=0.20, esp_y=0.20, n=1500.0)])
+def test_pilar_detalhe_pelo_desenho_do_modelo(kw, tmp_path):
+    from estructo.pilares import calculadora as calc
+    d = calc.DadosPilar(**kw)
+    r = calc.calcular(d)
+    doc = cdet.documento_pilar(d, r)
+    assert doc.tipo == "armadura_pilar"
+    t = _textos(doc)
+    assert "Topo" in t and "Base" in t
+    from estructo.desenho import ferro_desenho as fd
+    chamadas = [fd.texto_chamada(o.ferro) for o in doc.objetos if o.ferro is not None]
+    # sem arranque nem espera (D-1191): uma posição de barras só, com as barras do arranjo do motor, do pé ao topo
+    # menos o cobrimento: 300 − 3 = 297 cm (fim no topo, 7.4.7 e D-309)
+    arr = r.escolha.arranjo
+    longas = [c for c in chamadas if "C=297" in c]
+    assert longas and all(c.startswith(f"{arr.n_barras} N") for c in longas)
+    _relê(doc, tmp_path)
+
+
+def test_pilar_vazado_avisa_sem_detalhe():
+    from estructo.pilares import calculadora as calc
+    d = calc.DadosPilar(forma="vazada", b=0.80, h=0.80, esp_x=0.20, esp_y=0.20, n=1500.0)
+    r = calc.calcular(d)
+    with pytest.raises(cdet.SemDetalhe):
+        cdet.documento_pilar(d, r)

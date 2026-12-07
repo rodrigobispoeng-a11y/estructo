@@ -142,3 +142,58 @@ def _mesa(d, x0: float, y_topo: float, bw: float, h: float, bf: float, hf: float
         if o.anotacao is not None and o.nivel == vd.N_HACHURA_SECAO:
             o.anotacao.pontos = [d.pt(q) for q in t]
             break
+
+
+# ------------------------------------------------------------------------------------------------ pilar
+NIVEL_BASE, NIVEL_TOPO = "Base", "Topo"
+
+
+def lance_do_pilar(d, r):
+    """O `LanceArmacao` do lance da calculadora de pilar (`pilares.calculadora`): seção sem rotação, da Base (0) ao
+    Topo (comprimento), com o arranjo e o estribo do motor; L e U pelos retângulos da torção, como o
+    `armacao_modelo._lance_poligonal` faz com o pilar lançado (giro 0)."""
+    from estructo.pilares.armacao import LanceArmacao
+    from estructo.pilares.armacao_modelo import aco_do_estribo, barras_tracionadas
+    arr, t = r.escolha.arranjo, r.transversal
+    if t is None or t.phi_t is None:
+        raise SemDetalhe("O cálculo não adotou estribo: não há o que detalhar.")
+    comum = dict(tracionadas=barras_tracionadas(r), aco_estribo=aco_do_estribo(t.phi_t))
+    if d.forma == "retangular":
+        return LanceArmacao(NIVEL_TOPO, 0.0, d.comprimento, d.b, d.h, arr.n_barras, arr.bitola_mm, t.phi_t,
+                            t.s / 1000.0, arranjo=(arr.nx, arr.ny),
+                            bitola_canto_mm=getattr(arr, "bitola_canto_mm", None), **comum)
+    if d.forma == "circular":
+        return LanceArmacao(NIVEL_TOPO, 0.0, d.comprimento, d.b, d.b, arr.n_barras, arr.bitola_mm, t.phi_t,
+                            t.s / 1000.0, forma="circular", **comum)
+    if d.forma not in ("L", "U"):
+        raise SemDetalhe(f"O detalhe do pilar de seção {d.forma} ainda não existe no desenho de pilares.")
+    from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
+    from estructo.pilares.transversal_poligonal import _caixas
+    if getattr(arr, "bitola_canto_mm", None) is not None:
+        raise SemDetalhe(f"O desenho do pilar em {d.forma} não tem bitola de canto diferente.")
+    contorno = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y,
+                                                   esp_x2=d.esp_x2, h2=d.h2))[0][0]
+    x0, y0 = min(x for x, _ in contorno), min(y for _, y in contorno)
+    barras = [(br.x - x0, br.y - y0) for br in arr.barras(r.escolha.secao, cobrimento=d.cobrimento,
+                                                         estribo_mm=t.phi_t)]
+    cx = _caixas(d.forma, d.b, d.h, d.esp_x, d.esp_y, d.esp_x2, d.h2)
+    gx, gy = min(min(c[0], c[2]) for c in cx), min(min(c[1], c[3]) for c in cx)
+    largura = max(max(c[0], c[2]) for c in cx) - gx
+    altura = max(max(c[1], c[3]) for c in cx) - gy
+    caixas = tuple((min(c[0], c[2]) - gx, min(c[1], c[3]) - gy, max(c[0], c[2]) - gx, max(c[1], c[3]) - gy)
+                   for c in cx)
+    return LanceArmacao(NIVEL_TOPO, 0.0, d.comprimento, largura, altura, arr.n_barras, arr.bitola_mm, t.phi_t,
+                        t.s / 1000.0, forma=d.forma, caixas=caixas,
+                        barras_xy=tuple((x - gx, y - gy) for x, y in barras), **comum)
+
+
+def documento_pilar(d, r, nome: str = "P1") -> dd.DocumentoDesenho:
+    """Documento «armadura_pilar» do pilar isolado: o MESMO detalhe dos pilares do modelo (`pilar_desenho`), com um
+    lance da Base ao Topo. Hipótese (D-1191): pilar isolado sem fundação nem lance acima, então sem arranque e sem
+    espera; as barras terminam no topo menos o cobrimento (`fim_no_topo`, D-309) e começam na base."""
+    from estructo.aplicacoes import pilar_desenho as pdes
+    from estructo.pilares.armacao import armar_pilar
+    lance = lance_do_pilar(d, r)
+    arm = armar_pilar([lance], fck=d.fck, cobrimento=d.cobrimento, prolongamento_topo=0.0, fim_no_topo=True)
+    arranjos = [lance.arranjo] if lance.arranjo is not None else None
+    return pdes.documento(nome, [lance], arm, nivel_base=NIVEL_BASE, cobrimento=d.cobrimento, arranjos=arranjos)

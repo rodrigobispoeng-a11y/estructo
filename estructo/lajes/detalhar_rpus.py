@@ -261,6 +261,13 @@ def detalhar_todas(grelha, edificio, pavimento, opcao: int, central: dict, data:
     """Detalha as RPUs do pavimento (as duas direções) pela opção (0, 1, 2 = `OPCOES`). Não muda o modelo: devolve
     os campos de cada RPU para o comando de domínio (`comandos.alterar`, com desfazer) e o que vai no relatório."""
     from estructo.lajes import perfil_cabo as _pc
+    from estructo.modelo import ERRO
+    from estructo.modelo import protensao_lajes as pl
+    # TQS («RPU e RTE», docs id 3228): nenhuma RPU se detalha com dado inconsistente (LP.10: RPU fora da direção das
+    # nervuras da laje nervurada, entre outros erros da consistência)
+    erros = [m for g, _i, m in pl.consistencia(pavimento, edificio) if g == ERRO]
+    if erros:
+        return ResultadoDetalhar(opcao, [], ["Nenhuma RPU detalhada: corrija a consistência (" + "; ".join(erros) + ")"])
     fck = float(edificio.fck_do_pavimento(pavimento))
     saida: list[RpuDetalhada] = []
     for rpu in list(getattr(pavimento, "rpus", []) or []):

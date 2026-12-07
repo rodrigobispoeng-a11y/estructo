@@ -3004,8 +3004,9 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   - [x] VI.10b7 Reações ≈ 0 que restavam (C1b: OBRA-2 34 no térreo e no ático, OBRA-3 16 no térreo, OBRA-1 V108/V14),
     06/12/2026: leitura da reação pela soma dos saltos do cortante dentro do apoio (D-1227), no comparador com o TQS e
     na tela «Diagramas da viga»; o pórtico e a importação estavam certos
-  - [ ] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 8,
-    OBRA-2 36 não processadas)
+  - [x] VI.10b8 Vigas estreitas recusadas por torção A/u > bw − 2·c1 que o TQS processa (C10: OBRA-3 16, OBRA-1 3,
+    OBRA-2 18), 07/12/2026: he = A/u ≤ bw − 2·c1 lido como limite de he, como o TQS V26 (D-1228), e TSd < 5 % de TRd2
+    desprezado como o VC8_LIMDMT do CAD/Vigas (critério `vigas_torcao_limite_trd2`, D-1229)
   - [ ] VI.10b2 R mín das vigas: envoltória ELU1 do TQS × mínimo do Estructo com permanente favorável (achado C2)
   - [ ] VI.10b3 Casos isolados grandes de vigas (achado C8) e Mk+ do Estructo 10–14 % acima (C3, engastamento
     viga-pilar, ligar ao A2 do CT-D4)

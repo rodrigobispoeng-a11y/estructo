@@ -67,6 +67,10 @@ class ParametrosViga:
     # baixo que isso + 2c não leva estribo e a cortante vai para o outro (critério `vigas_furo_estribo_banzo_min`;
     # 0 = desligado)
     furo_estribo_banzo_min: float = 0.08
+    # VI.10b8 (D-1229): TSd abaixo desta fração de TRd2 não entra no dimensionamento (resíduo da torção de
+    # compatibilidade com a rigidez à torção reduzida, 14.6.6.2 e 17.5.1.2), como o «limite mínimo de momento de torção»
+    # do CAD/Vigas do TQS (VC8_LIMDMT = 5 %); critério `vigas_torcao_limite_trd2`, 0 desliga
+    torcao_limite_trd2: float = 0.05
 
     @property
     def d_linha(self) -> float:
@@ -80,6 +84,23 @@ class ParametrosViga:
 
 
 # ---------------------------------------------------------------- redistribuição (14.6.4.3)
+
+
+def _torcao_a_considerar(tor: tc.ResultadoTorcao, par: ParametrosViga, vao: int,
+                         avisos: list[str]) -> tc.ResultadoTorcao | None:
+    """D-1229 (VI.10b8): com TSd < `torcao_limite_trd2`·TRd2 a torção do vão é desprezada (sem estribo fechado nem
+    Asl de torção), com aviso. É o resíduo da torção de compatibilidade que a grelha e o pórtico deixam com a rigidez
+    à torção das vigas dividida (14.6.6.2: podem até anulá-la no ELU, ressalvado 17.5.1.2); o CAD/Vigas do TQS faz o
+    mesmo com o «limite mínimo de momento de torção» (VC8_LIMDMT, 5 % de TRd2, lido no PRJ-0001.INS das obras reais)."""
+    lim = par.torcao_limite_trd2
+    if lim <= 0 or tor.tsd >= lim * tor.trd2:
+        return tor
+    def br(x: float) -> str:
+        return f"{x:.2f}".replace(".", ",")
+    avisos.append(f"Vão {vao}: TSd = {br(tor.tsd / 100)} kN·m < {f'{100 * lim:g}'.replace('.', ',')} % de TRd2 = "
+                  f"{br(tor.trd2 / 100)} kN·m: torção desprezada (resíduo da torção de compatibilidade, 17.5.1.2; "
+                  "D-1229)")
+    return None
 
 
 def delta_minimo(nos_moveis: bool) -> float:
@@ -598,9 +619,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         cort = ct.dimensionar(bw * CM, d_cm, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk, crit)
         tor = None
         if tsd > TOL:
-            tor = tc.dimensionar(bw * CM, h * CM, conc, tsd * CM, cort.theta, par.c1 * CM, cortante=cort,
-                                 fywk=par.fywk, crit=crit)
-            avisos += [f"Vão {v.indice}: {a}" for a in tor.avisos]
+            tor = _torcao_a_considerar(tc.dimensionar(bw * CM, h * CM, conc, tsd * CM, cort.theta, par.c1 * CM,
+                                                      cortante=cort, fywk=par.fywk, crit=crit),
+                                       par, v.indice, avisos)
+            if tor is not None:
+                avisos += [f"Vão {v.indice}: {a}" for a in tor.avisos]
         dob, planos, cort_est = None, (), cort
         if par.dobradas:
             dob, cort_est, planos, av = _dobradas(v, cort, env, par)
@@ -623,7 +646,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 cs = ct.dimensionar(bs * CM, (hs - dl) * CM, conc, vsd, par.modelo, par.theta, par.alpha, par.fywk,
                                     crit)
                 ts = None
-                if tsd > TOL:
+                if tor is not None:                     # D-1229: a torção desprezada no vão fica fora dos trechos
                     ts = tc.dimensionar(bs * CM, hs * CM, conc, tsd * CM, cs.theta, par.c1 * CM, cortante=cs,
                                         fywk=par.fywk, crit=crit)
                 # o subtrecho usa o m_d do vão inteiro, como a cortante (a favor da segurança)

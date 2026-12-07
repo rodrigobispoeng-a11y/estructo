@@ -98,8 +98,9 @@ def test_bielas_reprovam_e_bitola_acima_de_bw_10():
     sem_t = [SolicitacaoTransversal("C1", n=600.0, vx=0.0, vy=50.0, t=0.0, mx_max=18.0, my_max=12.6)]
     r = estribo_do_lance(sem_t, b=0.12, h=0.50, phi_l=10.0, cobrimento=0.03, fck=30.0, bitolas_t=(5.0, 12.5))
     assert (12.5, "φt > bw/10 = 12 mm (18.3.3.2)") in r.recusadas and r.phi_t == 5.0
-    # 12 × 50 com torção: A/u = 4,84 cm > bw − 2·c1 = 4,0 cm, sem seção vazada equivalente (17.5.1.4.1)
+    # 12 × 50 com torção: A/u = 4,84 cm > bw − 2·c1 = 4,0 cm; desde a D-1228 he fica em bw − 2·c1 = 4,0 cm
+    # (17.5.1.4.1) e a seção passa a ser calculada, mas T = 30 kN·m pede estribo abaixo de 10 mm de espaçamento
     r = estribo_do_lance(sol, b=0.12, h=0.50, phi_l=10.0, cobrimento=0.03, fck=30.0, bitolas_t=(5.0,))
-    assert r.phi_t is None and not r.ok and "17.5.1.4.1" in r.recusadas[0][1]
+    assert r.phi_t is None and not r.ok and "espaçamento" in r.recusadas[0][1]
     with pytest.raises(ValueError):
         estribo_do_lance([], b=0.20, h=0.50, phi_l=10.0, cobrimento=0.03, fck=30.0)

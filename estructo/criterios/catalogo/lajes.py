@@ -602,6 +602,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
            "20.3.2.5 (inclinação máxima de 1/10 na corda, curva parabólica)"),
           ("cabos_no_pilar", "cabos de cada direção que passam por dentro do pilar sem desviar", 2.0, 0.0, 10.0,
            "20.3.2.6 (pelo menos dois cabos em cada direção dentro da armadura do pilar)"),
+          # LP.10: PavPlus (cabos distribuídos dentro das nervuras)
+          ("cordoalhas_por_nervura", "PavPlus: máximo de cordoalhas por cabo numa nervura", 3.0, 1.0, 6.0,
+           "Manual de Boas Práticas PavPlus (Impacto, 2021), 5.4: até 3 cordoalhas por nervura; D-1273"),
           # LP.6: limite do arrasto dos grips dos cabos em planta
           ("inclinacao_grip", "grip do cabo em planta: inclinação máxima dos trechos, 1 para n (n)", 12.0, 10.0, 50.0,
            "regra do escritório (06/12/2026): desvio máximo 1/12 ao arrastar o cabo (a NBR 20.3.2.5 admite 1/10)"),
@@ -623,6 +626,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Não", 0.0, 0.0, "adimensional",
                       "20.3.2.4 a 20.3.2.6; regra do escritório (06/12/2026): sem desvio automático, o desvio se faz "
                       "pelos grips do cabo (limite 1/12); D-1233", _TODOS,
+                      ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
+    # LP.10: PavPlus, cabos distribuídos entre as cubetas (Manual de Boas Práticas PavPlus, Impacto, 2021, 4.4 e 4.6)
+    DefinicaoCriterio("lajes_prot_cabos_nas_nervuras",
+                      "Lajes protendidas: na laje nervurada, levar para as nervuras os cabos que passariam sobre cubetas",
+                      "Lajes: protensão", "Sim", 0.0, 0.0, "adimensional",
+                      "Manual de Boas Práticas PavPlus (Impacto, 2021): cabos distribuídos dentro das nervuras, entre "
+                      "as cubetas; no «Gerar todos», o cabo vai para o eixo da nervura mais perto (D-1273)", _TODOS,
                       ("dimensionamento de lajes",), tipo="escolha", opcoes=("Sim", "Não")),
     # LP.6: planta de cabos («Parâmetros de cabos» do EAGLPRO: «Cotas em cruzamentos c/ cabos»)
     DefinicaoCriterio("lajes_prot_cotas_cruzamentos",
@@ -682,8 +692,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
         "c_passiva_sup", "c_passiva_inf", "bitola_passiva", "fyk_passiva", "reto_vao", "semi_extremo",
         "reto_ativa", "reto_passiva", "curvatura_minima", "m_positivo", "cordoalhas_por_cabo", "apoios",
         "inflexao_momento_nulo", "p0_cordoalha", "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar",
-        "desviar_ao_gerar", "cotas_cruzamentos", "passo_cotas_cabo", "ponta_cotas_cabo", "inclinacao_grip",
-        "escala_v_elevacao")},
+        "desviar_ao_gerar", "cabos_nas_nervuras", "cordoalhas_por_nervura", "cotas_cruzamentos", "passo_cotas_cabo",
+        "ponta_cotas_cabo", "inclinacao_grip", "escala_v_elevacao")},
     **{c: ("Lajes",) for c in ("lajes_lambda_uma_direcao", "lajes_bitolas", "lajes_espacamento_minimo",
                                "lajes_desnivel_taxa_consultar", "lajes_desnivel_taxa_rever",
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",

@@ -2786,9 +2786,18 @@ def documento_forma(edificio, pavimento, escala: int = E) -> dd.DocumentoDesenho
         objetos.append(_texto(N_NOME, laje.nome, base, NOME_MM))
         objetos.append(_texto(N_NOME, f"h={round(laje.espessura * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
                               DIM_MM))
+    # LP.10 (PavPlus): as cubetas da nervurada no fundo do editor, como nas plantas de armadura das nervuradas (nível
+    # «Enchimentos»), para ver as nervuras por onde passam os cabos distribuídos (`lajes.pavplus`)
+    from estructo.lajes import pavplus
+    for x0, y0, x1, y1 in pavplus.cubetas(pavplus.nervuradas(pavimento)):
+        objetos.insert(0, dd.ObjetoDesenho(nivel=N_ENCHIMENTO, primitiva=Primitiva(
+            "Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)))
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [], escala, mm)
+    niveis = [dd.NivelDesenho(n, t) for n, t in NIVEIS]
+    if any(o.nivel == N_ENCHIMENTO for o in objetos):
+        niveis.append(dd.NivelDesenho(N_ENCHIMENTO, "Enchimentos"))
     doc = dd.DocumentoDesenho(tipo="armadura_laje", nome=f"{pavimento.nome} - LAJES PROTENDIDAS", escala=escala,
-                              niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=objetos)
+                              niveis=niveis, objetos=objetos)
     doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_LAJE, "escala": escala, "face": dm.INFERIOR, "lajes": [],
                      "objetos": [o.id for o in doc.objetos]}
     return doc

@@ -2516,8 +2516,11 @@ implementado no Estructo.
 - [x] LP.8c Cabos das lajes protendidas no viewer G14V (com «armaduras»): cordoalhas com a capa, ponta da ativa em aço
   nu, placas por instância do bloco do VigaCalc, ficha «Protensão» por feixe na laje, «Mostrar os cabos de protensão»
   [tela]
-- [ ] LP.9 [validação] EST-LAJE-PROT × TQS
-- [ ] LP.10 PavPlus protendido
+- [x] LP.9 [validação] EST-LAJE-PROT × TQS (#1070 P0 15 tf/cordoalha e perda diferida, #1071 ø50, #1073 mola G11;
+  D-1271, D-1272)
+- [x] LP.10 PavPlus protendido: RPU na direção das nervuras (erro de consistência, bloqueia o detalhamento),
+  cabos distribuídos nas nervuras no «Gerar todos», faixa de apoio 20.3.2.2, cabo sobre cubeta (`lajes/pavplus.py`,
+  D-1273) [tela]
 
 ## Fase LP — Lajes protendidas e editor de lajes protendidas (frente aberta em 05/12/2026, D-1150..D-1159)
 Editor IGUAL ao Editor de Lajes Protendidas do TQS (EAGLPRO), vinculado ao pavimento; RPU e RTE só no editor, nunca no
@@ -2547,8 +2550,11 @@ implementado no Estructo.
 - [x] LP.8c Cabos das lajes protendidas no viewer G14V (com «armaduras»): cordoalhas com a capa, ponta da ativa em aço
   nu, placas por instância do bloco do VigaCalc, ficha «Protensão» por feixe na laje, «Mostrar os cabos de protensão»
   [tela]
-- [ ] LP.9 [validação] EST-LAJE-PROT × TQS
-- [ ] LP.10 PavPlus protendido
+- [x] LP.9 [validação] EST-LAJE-PROT × TQS (#1070 P0 15 tf/cordoalha e perda diferida, #1071 ø50, #1073 mola G11;
+  D-1271, D-1272)
+- [x] LP.10 PavPlus protendido: RPU na direção das nervuras (erro de consistência, bloqueia o detalhamento),
+  cabos distribuídos nas nervuras no «Gerar todos», faixa de apoio 20.3.2.2, cabo sobre cubeta (`lajes/pavplus.py`,
+  D-1273) [tela]
 
 ## Fase T — Importação de edifício detalhado do TQS (PLANEJAMENTO 13.8, gate G11T, D-10, pedido de 16/11/2026)
 Começa só depois da Fase P (editor de armaduras 2D e ferro inteligente), do detalhamento padrão de cada tipo de elemento

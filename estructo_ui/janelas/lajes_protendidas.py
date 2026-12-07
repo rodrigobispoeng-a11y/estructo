@@ -1569,7 +1569,9 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   # LP.5b: desvio em furos e pilares
                   "folga_furo", "folga_pilar", "inclinacao_desvio", "cabos_no_pilar", "desviar_ao_gerar",
                   # LP.6: limite do grip, cotas da elevação
-                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo")
+                  "inclinacao_grip", "passo_cotas_cabo", "ponta_cotas_cabo",
+                  # LP.10: PavPlus
+                  "cabos_nas_nervuras", "cordoalhas_por_nervura")
         return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
                                     edificio=getattr(self.edificio, "id", None),
                                     pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
@@ -2617,7 +2619,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
 
     # --- consistência, desfazer
     def consistencia(self, mostrar_vazio: bool = True) -> list:
-        problemas = pl.consistencia(self.pavimento)
+        problemas = pl.consistencia(self.pavimento, self.edificio)
         self.mensagens.clear()
         erros = sum(1 for g, _, _ in problemas if g == "erro")
         avisos = len(problemas) - erros

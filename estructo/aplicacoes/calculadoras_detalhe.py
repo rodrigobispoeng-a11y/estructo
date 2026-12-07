@@ -11,6 +11,8 @@ desenhos do modelo (lição 51 do HANDOFF: um elemento, um motor, um desenho):
 """
 from __future__ import annotations
 
+import math
+
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho import documento as dd
 from estructo.desenho.ferros import texto_bitola
@@ -241,8 +243,8 @@ def _chamada_barras(barras) -> list[str]:
 
 
 def _desenhar_secao(contornos, furos, barras, cobrimento: float, phi_t: float | None, titulo: str, subtitulo: str,
-                    notas: list[str], *, tipo: str, nome: str, cordoalhas=(), aplicacao: dict | None = None
-                    ) -> dd.DocumentoDesenho:
+                    notas: list[str], *, tipo: str, nome: str, cordoalhas=(), aplicacao: dict | None = None,
+                    extra=None) -> dd.DocumentoDesenho:
     """A seção transversal em 1:25 (modelo da seção dos pilares e do corte das vigas): contorno com a hachura do
     concreto, o estribo (o contorno a c + φt/2 para dentro, indicativo), as barras em círculos cheios na posição
     dada, as cordoalhas em círculo vazado, as cotas da caixa envolvente, a chamada das barras embaixo e o título
@@ -284,8 +286,10 @@ def _desenhar_secao(contornos, furos, barras, cobrimento: float, phi_t: float | 
     d.cota(a, b, (0.0, 1.0), _cm((xmax - xmin) * 100.0), nivel=ec_nivel())
     a, b = P((xmin, ymin)), P((xmin, ymax))
     d.cota(a, b, (-1.0, 0.0), _cm((ymax - ymin) * 100.0), nivel=ec_nivel())
-    # chamadas embaixo, uma linha por item, afastadas 0,4 cm da face de baixo (textos longe das linhas)
-    y = d.sec(ymin) - 0.45
+    # o que a calculadora acrescenta (elevação do chumbamento) devolve o y mais baixo dela (cm de papel)
+    y_extra = extra(d, P, (xmin, ymin, xmax, ymax)) if extra is not None else math.inf
+    # chamadas embaixo, uma linha por item, afastadas 0,45 cm do que está acima (textos longe das linhas)
+    y = min(d.sec(ymin), y_extra) - 0.45
     linhas = ([_chamada_barras(barras)] if barras else []) + [n.split(" ") for n in notas]
     for ln in linhas:
         y -= 0.3
@@ -323,3 +327,92 @@ def documento_secao_obliqua(secao, d, nome: str = "Seção") -> dd.DocumentoDese
     notas = [f"Estribo ø {texto_bitola(d.estribo_mm)}"]
     return _desenhar_secao(contornos, furos, barras, d.cobrimento, d.estribo_mm, nome, sub, notas,
                            tipo="armadura_pilar", nome=nome)
+
+
+# ------------------------------------------------------------------------------------------------ escada lisa
+def escada_do_calculo(dados):
+    """O lance da calculadora como `modelo.Escada` lisa, sem apoios no corte, com a inclinação do cálculo
+    (tg α = espelho/piso). O vão em projeção é dividido em k = round(vão/piso) pisos iguais (o desenho das escadas só
+    arma o lance de pisos iguais, P.6g4): piso′ = vão/k e espelho′ = espelho·piso′/piso; k + 1 espelhos, topo na cota 0
+    e pé (k + 1)·espelho′ abaixo, como no lance lançado de pé e topo apoiados em laje."""
+    from estructo.modelo.elementos import Escada
+    k = max(1, round(dados.vao / dados.piso))
+    piso = dados.vao / k
+    espelho = dados.espelho * piso / dados.piso
+    return Escada(nome=dados.nome, pontos=[(0.0, 0.0), (dados.vao, 0.0)], largura=dados.largura,
+                  espessura=dados.h, espelho=espelho, piso=piso, desnivel_inicio=(k + 1) * espelho,
+                  desnivel_fim=0.0)
+
+
+def documento_escada(r) -> dd.DocumentoDesenho:
+    """Detalhe da calculadora de escada lisa: o MESMO detalhe das escadas do modelo (`escada_desenho`), com o arranjo
+    do cálculo pela regra do escritório (`escada_lisa_dimensionamento.parametros_da_rotina`, P.12c-escada4) e a
+    armação de partida do lance sem apoios no corte (o caminho do lance do modelo sem viga nas pontas)."""
+    from estructo.aplicacoes import escada_desenho as ed
+    from estructo.aplicacoes import escada_lisa as el
+    from estructo.aplicacoes import escada_lisa_dimensionamento as edim
+    d = r.dados
+    if d.patamar > 0:
+        raise SemDetalhe("A escada com patamar ainda não tem detalhe (o desenho das escadas detalha o lance, P.6g4).")
+    escada = escada_do_calculo(d)
+    par = edim.parametros_da_rotina(r)
+    try:
+        arm = el.armar(escada, d.cobrimento, par, (), d.fck)
+    except el.ForaDoArranjo as erro:
+        raise SemDetalhe(str(erro)) from erro
+    return ed.documento(escada, arm, ed.ESCALA)
+
+
+# ------------------------------------------------------------------------------------------------ chumbamento
+def documento_chumbamento(r) -> dd.DocumentoDesenho:
+    """Detalhe da calculadora de chumbamento (FR.8, `concreto.chumbamento`): a seção da viga com as barras chumbadas
+    nas posições do cálculo e, ao lado, a elevação da ligação: o elemento existente com o furo de embutimento hef e a
+    barra seguindo ℓb dentro da viga nova (9.4.2.4, o ℓb básico inteiro, CONSERVADOR: D-1191)."""
+    import math
+    d = r.dados
+    contorno = [(0.0, 0.0), (d.bw, 0.0), (d.bw, d.h), (0.0, d.h)]
+    barras = [(x, y, d.phi) for x, y in r.posicoes]
+    lb_cm = math.ceil(r.lb * 100.0 - 1e-9)
+    hef_cm = d.hef * 100.0
+    comp = math.ceil(hef_cm + lb_cm - 1e-9)
+    notas = [f"Chumbar com resina, furo ø {texto_bitola(d.furo)} mm, hef = {_cm(hef_cm)} cm",
+             f"Barras C={comp} (hef + lb = {_cm(hef_cm)} + {lb_cm})",
+             f"Estribo ø {texto_bitola(d.phi_estribo)}"]
+
+    def elevacao(det, P, caixa):
+        from estructo.aplicacoes import pilar_detalhe as pd
+        xmin, ymin, xmax, ymax = caixa
+        x_face = xmax + 0.80 + d.hef + 0.10                   # m: face do elemento existente, à direita da seção
+        x_ext0 = x_face - d.hef - 0.10
+        y0, y1 = ymin - 0.15, ymax + 0.15
+        pts_ext = [(x_ext0, y0), (x_face, y0), (x_face, y1), (x_ext0, y1)]
+        det.poli(vd.N_TEXTOS, [P(q) for q in pts_ext], fechada=True)
+        det._add(vd.N_HACHURA_SECAO, anotacao=DesenhoPlanta(tipo="Hachura", pontos=[det.pt(P(q)) for q in pts_ext],
+                                                            padrao_hachura="Sólida"))
+        x_fim = x_face + r.lb + 0.15                          # a viga nova passa do fim da barra
+        for y_ in (ymin, ymax):
+            det.poli(vd.N_TEXTOS, [P((x_face, y_)), P((x_fim, y_))])
+        ym = (ymin + ymax) / 2.0
+        a, b = P((x_face - d.hef, ym)), P((x_face + r.lb, ym))
+        with det.no_conjunto("N1"):
+            det.poli(vd.N_ELEVACAO, [a, b])
+        rf = d.furo / 2000.0                                  # o furo (φ do furo) no embutimento, tracejado
+        det.poli(vd.N_COTA_PONTA, [P((x_face, ym - rf)), P((x_face - d.hef, ym - rf)), P((x_face - d.hef, ym + rf)),
+                                   P((x_face, ym + rf))])
+        # cotas do embutimento e do ℓb acima da viga, longe da barra e da chamada
+        at, ft, bt = P((x_face - d.hef, y1)), P((x_face, y1)), P((x_face + r.lb, ymax))
+        from estructo.desenho import estilos_cota as ec
+        af = ec.DETALHE.afastamento_linha_mm * 0.1           # o afastamento do estilo, cm de papel
+        det.cota(at, ft, (0.0, 1.0), _cm(hef_cm), nivel=ec_nivel())
+        det.cota((ft[0], bt[1]), bt, (0.0, 1.0), str(lb_cm), nivel=ec_nivel(), afastamento=(ft[1] - bt[1]) + af)
+        chamada = [str(r.n), "N1", f"ø {texto_bitola(d.phi)}", f"C={comp}"]
+        larg = pd.comprimento_linha(chamada, vd.T_ROT_CORTE)
+        xc = (P((x_face, ym))[0] + b[0]) / 2
+        det.palavras(vd.N_TEXTOS_ARMACAO, chamada, (xc - larg / 2, a[1] + 0.2), vd.T_ROT_CORTE)
+        det.texto(vd.N_TEXTOS_ARMACAO, "existente", (P((x_ext0, 0))[0], det.sec(y0) - 0.35), vd.T_ROT_CORTE)
+        det.texto(vd.N_TEXTOS, "Elevação", (P((x_ext0, 0))[0], det.sec(y0) - 0.85), vd.T_SECAO)
+        return det.sec(y0) - 0.85
+
+    return _desenhar_secao([contorno], [], barras, d.cobrimento, d.phi_estribo, d.nome,
+                           f"{_cm(d.bw * 100)}/{_cm(d.h * 100)}", notas, tipo="armadura_viga", nome=d.nome,
+                           extra=elevacao)

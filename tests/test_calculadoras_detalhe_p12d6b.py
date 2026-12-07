@@ -151,3 +151,65 @@ def test_secao_obliqua_com_as_barras_dadas(kw, n, tmp_path):
         hachuras = [o.anotacao.pontos for o in doc.objetos if o.nivel == vd.N_HACHURA_SECAO]
         assert hachuras and not any(_dentro((0.1, 0.03), h) for h in hachuras)
     _relê(doc, tmp_path)
+
+
+# ------------------------------------------------------------------------------------------------ escada
+def test_escada_pelo_desenho_das_escadas(tmp_path):
+    from estructo.aplicacoes import escada_lisa_calculo as ec
+    from estructo.aplicacoes import escada_lisa_dimensionamento as edim
+    from estructo.desenho import ferro_desenho as fd
+    r = ec.calcular(ec.DadosEscadaLisa(vao=4.2, h=0.15, vinculo_pe="engastado"))
+    doc = cdet.documento_escada(r)
+    par = edim.parametros_da_rotina(r)
+    n1 = [o.ferro for o in doc.objetos if o.ferro is not None and fd.texto_chamada(o.ferro).startswith("N1 ")]
+    # a principal com a bitola e o espaçamento do cálculo (a mesma regra do escritório do modelo, `esc:escolher`)
+    assert n1 and all(f.bitola == par.bitola_principal for f in n1)
+    assert any(f.faixa and f.faixa[2] == pytest.approx(par.espacamento_principal) for f in n1)
+    # 4,20 m / 0,28 = 15 pisos iguais: o lance do desenho tem a mesma inclinação do cálculo (tg α = 17,5/28)
+    e = cdet.escada_do_calculo(r.dados)
+    assert e.piso == pytest.approx(0.28) and e.desnivel_inicio == pytest.approx(16 * 0.175)
+    _relê(doc, tmp_path)
+
+
+def test_escada_com_patamar_avisa():
+    from estructo.aplicacoes import escada_lisa_calculo as ec
+    r = ec.calcular(ec.DadosEscadaLisa(patamar=1.2))
+    with pytest.raises(cdet.SemDetalhe):
+        cdet.documento_escada(r)
+
+
+# ------------------------------------------------------------------------------------------------ chumbamento
+def test_chumbamento_secao_e_elevacao(tmp_path):
+    import math
+    from estructo.concreto import chumbamento as ch
+    from estructo.desenho import ferro_desenho as fd  # noqa: F401
+    r = ch.calcular(ch.DadosChumbamento(vk=150.0, h=0.60, phi=16.0))
+    doc = cdet.documento_chumbamento(r)
+    assert _circulos(doc, vd.N_PONTOS) == r.n
+    t = _textos(doc)
+    # comprimento da barra = hef + ℓb (o ℓb básico, 9.4.2.4, para cima em cm): 15 + ⌈60,27⌉ = 76 cm
+    lb = math.ceil(r.lb * 100 - 1e-9)
+    assert lb == 61 and f"C={15 + lb}" in t
+    assert "15" in t and "61" in t                       # as cotas do embutimento e do ℓb na elevação
+    assert "existente" in t
+    _relê(doc, tmp_path)
+
+
+def test_janelas_ligam_o_botao_do_detalhe(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from estructo_ui.janelas.calculadora_chumbamento import CalculadoraChumbamento
+    from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
+    from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+    from estructo_ui.janelas.secao_obliqua import JanelaSecaoObliqua
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    for k, cls in enumerate((CalculadoraChumbamento, CalculadoraEscada, JanelaCalculadoraPilar, JanelaSecaoObliqua)):
+        j = cls()
+        qtbot.addWidget(j)
+        if hasattr(j, "calcular"):
+            j.calcular()
+        else:
+            j.recalcular()
+        assert j.exportador.botao_dxf.isEnabled(), cls
+        gravados = j.exportador.exportar_dxf(str(tmp_path / f"{k}.dxf"))
+        assert gravados and not avisos, (cls, avisos)

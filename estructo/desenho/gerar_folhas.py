@@ -166,7 +166,19 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                      conteudo, em.formatos_preferidos(conteudo, criterios)[0], pav)
                     edificio.folhas.append(folha)
                     novas.append(folha)
-                p = ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios)
+                p, fora = _puxar_sem_os_que_falham(edificio, folha, docs, criterios)
+                for d, erro in fora:
+                    # 07/12/2026 (emissão real, obra BOTANIQUE: «P404 N1: marca repetida no elemento» no desenho de
+                    # reserva do TQS): o detalhe que não monta fica de fora com o motivo, e os outros saem
+                    r.nao_couberam.append(d.nome)
+                    r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {d.nome or 'detalhe'} "
+                                    f"não montado ({erro})")
+                docs = [d for d in docs if all(d is not x for x, _ in fora)]
+                if p is None:
+                    if folha in novas:
+                        novas.remove(folha)
+                        edificio.folhas.remove(folha)
+                    continue
                 cm.aplicar(edificio, p.diferenca)
                 criados.append(p.diferenca)
                 for f in p.novas:
@@ -197,6 +209,22 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                alterados=tuple(e for d in criados for e in d.alterados),
                                apagados=tuple(e for d in criados for e in d.apagados))
     return r
+
+
+def _puxar_sem_os_que_falham(edificio, folha, docs, criterios):
+    """(`puxar_com_continuacao`, [(documento, erro)]): o detalhe cujo nome abre o `ValueError` da montagem («P404 N1:
+    marca repetida no elemento») sai do grupo e a montagem se refaz com os outros; erro que não diz o detalhe tira o
+    grupo todo. Sem nenhum que monte, (None, fora)."""
+    from estructo.desenho import arvore_detalhes as ad
+    fora = []
+    while docs:
+        try:
+            return ad.puxar_com_continuacao(edificio, folha.id, [d.id for d in docs], criterios), fora
+        except ValueError as erro:
+            ruins = [d for d in docs if d.nome and str(erro).startswith(d.nome + " ")] or list(docs)
+            fora += [(d, str(erro)) for d in ruins]
+            docs = [d for d in docs if all(d is not x for x in ruins)]
+    return None, fora
 
 
 def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> list:

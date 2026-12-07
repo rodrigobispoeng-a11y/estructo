@@ -35,7 +35,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho import ferro_desenho as fdz
-from estructo.desenho.ferro_desenho import FONTE_FERRO, Ferro
+from estructo.desenho.ferro_desenho import AFASTAMENTO_TEXTO_MM, FONTE_FERRO, Ferro
 from estructo.modelo.elementos import DesenhoPlanta
 
 # níveis do desenho de elemento, pelas categorias de PADRAO-DESENHO-ARMACAO 3.2 (números observados no TQS)
@@ -283,7 +283,16 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
             f.prim(N_PILAR, "Polilinha", contorno, fechada=True)
         if len(d.pilares) > 1:
             xs, ys = zip(*contorno)
-            f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, min(ys) - 1.0 * t))
+            yt = min(ys) - 1.0 * t
+            if d.h0 is not None:
+                # o nome não fica sobre a face da plataforma logo abaixo do pilar: passa para baixo dela (regra do Eng.
+                # Rodrigo de 22/11/2026; achado pelo teste de colisão de textos em 07/12/2026, S3 do edifício-modelo,
+                # «P10» e «P11» sobre a linha da plataforma a 5 cm do pilar)
+                y_plat = plataforma(d)[2]
+                h = TEXTO_MM * f.mm
+                if yt - h / 2 - AFASTAMENTO_TEXTO_MM * f.mm < y_plat < min(ys):
+                    yt = y_plat - 1.0 * t
+            f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, yt))
     faixas, pilha = {}, {"x": 0, "y": 0}
     for pos in arm.posicoes:
         f.conjunto = pos.nome                      # a barra na planta e a linha até a faixa (23/11/2026)
@@ -644,7 +653,9 @@ def _cotas_planta(f: _Folha, d: sp.SapataDados, compativel: bool = True) -> None
             f.cota((x0, y0), (x0, y1), (-1.0, 0.0), 1.0 * t, y1 - y0)
     for eixo, meia, lado in (("x", bx, (0.0, 1.0)), ("y", ly, (-1.0, 0.0))):
         k0, k1 = (0, 1) if eixo == "x" else (2, 3)
-        vs = sorted({-meia, meia, *[v for _, c in d.pilares for v in _caixa(c)[k0:k1 + 1]]})
+        # faces iguais a menos do arredondamento (os dois pilares da S3 alinhados) são uma só: sem trecho «0» na
+        # cadeia (visto pelo teste de colisão de textos, 07/12/2026)
+        vs = sorted({round(v, 6) for v in (-meia, meia, *[v for _, c in d.pilares for v in _caixa(c)[k0:k1 + 1]])})
         vs = [v for v in vs if -meia - 1e-9 <= v <= meia + 1e-9]
         centrado = len(d.pilares) == 1 and abs(sum(_caixa(d.pilares[0][1])[k0:k1 + 1])) < 1e-9
 

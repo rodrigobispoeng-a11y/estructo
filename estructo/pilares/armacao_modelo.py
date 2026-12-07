@@ -30,6 +30,7 @@ outra (U.13e3), L ou U sem abas, e lances que não se encadeiam (lance do meio s
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import pairwise
 
 from estructo.pilares.armacao import (
@@ -96,20 +97,32 @@ def _ao_longo_do_eixo(edificio, pilar):
 
 def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
     """Nome da ocorrência de pavimento na cota do topo (`Edificio.instancias`: "nome k" no pavimento tipo); sem
-    ocorrência nessa cota (o pilar que morre abaixo do nível da planta, como o P12 da OBRA-3 no ático), o nome da
-    ocorrência do lance (planta e repetição do `lance_id`). EO.2 (07/12/2026): antes saía o id interno (UUID) do
-    lance no nível do desenho do pilar."""
-    instancias = edificio.instancias()
-    inst = next((i for i in instancias if abs(i.cota - cota_topo) < TOL_COTA), None)
+    ocorrência nessa cota, o id do lance."""
+    inst = next((i for i in edificio.instancias() if abs(i.cota - cota_topo) < TOL_COTA), None)
     if inst is not None and inst.nome:
         return inst.nome
-    planta, _, n = lance_id.partition("#")
-    k = int(n) if n.isdigit() else 1
-    inst = next((i for i in instancias if i.pavimento_id == planta and i.indice == k), None)
-    if inst is not None and inst.nome:
-        return inst.nome
-    pav = next((p for p in edificio.pavimentos if p.id == planta), None)
-    return pav.nome if pav is not None and pav.nome else lance_id
+    # topo fora da cota de uma ocorrência (desnível no topo): a planta do lance pelo id ("planta" ou "planta#k",
+    # D-590), nunca o id cru no desenho
+    pav, _, k = str(lance_id).partition("#")
+    ocorrencias = edificio.instancias_de(pav)
+    if ocorrencias:
+        idx = int(k) - 1 if k.isdigit() and 0 < int(k) <= len(ocorrencias) else 0
+        return ocorrencias[idx].nome or lance_id
+    return lance_id
+
+
+def numeros_do_lance(edificio, cota_base: float, cota_topo: float) -> tuple:
+    """D-1360: (nº do lance do edifício na base, nº no topo) pelas ocorrências de pavimento nas cotas
+    (`Edificio.instancias`, de baixo para cima; o lance k chega à ocorrência k): o lance contínuo do Hall da OBRA-3
+    (Superior → Cobertura) é o (3, 4). () sem ocorrência numa das cotas."""
+    inst = edificio.instancias()
+    # a ocorrência mais próxima de cada cota: o desnível de topo/base e o 1º lance nascendo abaixo da fundação não
+    # tiram o lance da planta a que pertence
+    if not inst:
+        return ()
+    i0 = min(range(len(inst)), key=lambda k: abs(inst[k].cota - cota_base))
+    i1 = min(range(len(inst)), key=lambda k: abs(inst[k].cota - cota_topo))
+    return () if i1 <= i0 else (i0 + 1, i1)
 
 
 def _chaves(pilar, resultados: dict, cotas: dict) -> list:
@@ -170,10 +183,11 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         lance = ocorrencia.lance(planta)
         base, topo = cotas[lance_id]
         nivel = _nivel(edificio, topo, lance_id)
+        numeros = numeros_do_lance(edificio, base, topo)
         base, topo = esticar(base), esticar(topo)
         if poligonal:
-            out.append((_lance_poligonal(pilar, lance, r, nivel, base, topo, t,
-                                         cobrimento_do_pilar(edificio, ocorrencia)),
+            out.append((replace(_lance_poligonal(pilar, lance, r, nivel, base, topo, t,
+                                                 cobrimento_do_pilar(edificio, ocorrencia)), numeros=numeros),
                         cobrimento_do_pilar(edificio, ocorrencia)))
             continue
         # circular: D = b (K.2e1, D-81), sem arranjo por face
@@ -184,7 +198,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
                                  arranjo=None if circular else (arr.nx, arr.ny),
                                  forma="circular" if circular else "retangular", bitola_canto_mm=canto,
                                  origem=(0.0, 0.0) if circular else origem_do_lance(pilar, lance.b, h),
-                                 **_grampos_do_editor(pilar, lance_id)),
+                                 numeros=numeros, **_grampos_do_editor(pilar, lance_id)),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:

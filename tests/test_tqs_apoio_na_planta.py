@@ -136,3 +136,21 @@ def test_ida_deixa_o_apoio_de_fora_com_aviso():
     pac = ida.pacote(e, Projeto(obra=Obra("IP1"), edificios=[e]))
     assert [p["nome"] for p in pac["pilares"]] == ["P1", "P2"]
     assert any("P8, P9: apoio elástico na planta" in a for a in pac["avisos"])
+
+
+def test_viga_so_nos_apoios_tem_os_dois_apoios_no_detalhe():
+    """O TQS detalha a V301 do ático apoiada nos fictícios; antes: «A viga não tem apoio»."""
+    from estructo.vigas.entrada import entrada_da_viga
+    e, _ = _importar()
+    cima = e.pavimentos[1]
+    v3 = next(x for x in cima.vigas if x.nome == "V3")
+    ent = entrada_da_viga(e, cima.id, v3.id)
+    assert [a.nome for a in ent.apoios] == ["P8", "P9"]
+
+
+def test_apoio_nao_entra_no_detalhamento_dos_pilares():
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    e, _ = _importar()
+    feitos, avisos = pm._armados(e)
+    assert [p.nome for p, *_r in feitos] == ["P1", "P2"]
+    assert not any("P8" in a or "P9" in a for a in avisos)

@@ -905,6 +905,8 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
         getattr(edificio, "pilares", []))
     feitos, avisos = [], []
     for p in sorted(pilares, key=lambda p: chave_natural(p.nome)):
+        if getattr(p, "apoio_na_planta", False):
+            continue                     # IP.1 (D-1370): apoio elástico na planta, sem lance: nada a detalhar
         feito = None
         if recusados is not None and resultados is not None and not getattr(p, "armadura_tqs", None):
             motivo = imp.recusa_pilar(None, edificio, resultados, p.id)

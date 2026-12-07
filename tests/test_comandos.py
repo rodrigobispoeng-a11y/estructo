@@ -20,10 +20,14 @@ def registro(qapp, configuracoes):
 
 
 def test_todo_botao_do_ribbon_esta_no_registro(registro):
+    from estructo_ui.ribbon import COMANDOS_EM_VARIAS_ABAS
     for aba in ABAS:
         for grupo in aba.grupos:
             for item in grupo.itens:
                 c = registro.obter(item.id)
+                if item.id in COMANDOS_EM_VARIAS_ABAS and aba.nome != "Modelo":
+                    assert (c.aba, c.grupo, c.rotulo) == ("Modelo", "Modificar", item.rotulo)   # 07/12/2026: repetido
+                    continue
                 assert (c.aba, c.grupo, c.rotulo) == (aba.nome, grupo.nome, item.rotulo)
 
 

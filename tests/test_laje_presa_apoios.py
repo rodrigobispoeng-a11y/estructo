@@ -95,3 +95,83 @@ def test_laje_solta_sem_apoio_continua_livre():
     dif = cm.estender(ed, [solta.id], (11.5, 9.5, 12.5, 12.5), 1.0, 0.0, pav.id)
     assert _plano(dif.alterados[0].depois.contorno) == pytest.approx(
         _plano([(10.0, 10.0), (13.0, 10.0), (13.0, 12.0), (10.0, 12.0)]))
+
+
+# --- Pedido de 07/12/2026 14h00 Cuiabá: copiar, espelhar e mover o título da laje para um painel vazio cria a laje ---
+
+def _dois_paineis():
+    """Painéis 5 × 4 m lado a lado: V1 (y = 0, x de 0 a 10), V2 (y = 4, x de 0 a 10), V3 (x = 0), V4 (x = 5) e
+    V5 (x = 10); L1 no painel da esquerda (título no centroide (2,5; 2)); o da direita, (5; 0)–(10; 4), vazio."""
+    pav = Pavimento(nome="Tipo", cota=3.0)
+    vigas = [Viga(nome="V1", pontos=[(0.0, 0.0), (10.0, 0.0)], b=0.15), Viga(nome="V2", pontos=[(0.0, 4.0), (10.0, 4.0)],
+             b=0.15), Viga(nome="V3", pontos=[(0.0, 0.0), (0.0, 4.0)], b=0.15),
+             Viga(nome="V4", pontos=[(5.0, 0.0), (5.0, 4.0)], b=0.15), Viga(nome="V5", pontos=[(10.0, 0.0), (10.0, 4.0)],
+                                                                            b=0.15)]
+    laje = Laje(nome="L1", contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)], espessura=0.12)
+    pav.vigas += vigas
+    pav.lajes.append(laje)
+    return Edificio(nome="E", pilares=[], pavimentos=[pav]), pav, {v.nome: v.id for v in vigas}, laje
+
+
+DIREITA = {(5.0, 0.0), (10.0, 0.0), (10.0, 4.0), (5.0, 4.0)}
+
+
+def _cantos(contorno):
+    return {(round(x, 9), round(y, 9)) for x, y in contorno}
+
+
+def test_painel_vazio_e_ocupado():
+    """(7,5; 2) cai no painel da direita, vazio, com V1, V2, V4 e V5; (2,5; 2) cai no da L1 → None (só ignorando a
+    própria L1 ele conta como vazio)."""
+    ed, pav, v, laje = _dois_paineis()
+    contorno, ids = cm.painel_vazio(ed, pav.id, (7.5, 2.0))
+    assert _cantos(contorno) == DIREITA and set(ids) == {v["V1"], v["V2"], v["V4"], v["V5"]}
+    assert cm.painel_vazio(ed, pav.id, (2.5, 2.0)) is None
+    assert cm.painel_vazio(ed, pav.id, (2.5, 2.0), ignorar=[laje.id]) is not None
+    assert cm.painel_vazio(ed, pav.id, (20.0, 2.0)) is None                 # fora de qualquer painel
+
+
+def test_mover_a_laje_para_o_painel_vazio():
+    """Mover L1 +5 m em x: o título vai a (7,5; 2), no painel vazio → a L1 toma o contorno dele; +1 m: o título fica
+    na própria L1 → recusa (presa)."""
+    ed, pav, v, laje = _dois_paineis()
+    dif = cm.mover(ed, [laje.id], 5.0, 0.0)
+    novo = dif.alterados[0].depois
+    assert _cantos(novo.contorno) == DIREITA and set(novo.vigas_contorno) == {v["V1"], v["V2"], v["V4"], v["V5"]}
+    with pytest.raises(cm.ComandoRecusado, match="L1: o contorno vem das vigas"):
+        cm.mover(ed, [laje.id], 1.0, 0.0)
+
+
+def test_copiar_espelhar_e_girar_a_laje_para_o_painel_vazio():
+    """Copiar +5 m, cópia espelhada pela reta x = 5 e cópia girada 180° em volta de (5; 2): o título (2,5; 2) vai a
+    (7,5; 2) nos três → a cópia é uma laje nova no painel da direita; a L1 fica. Espelhar apagando: a L1 vai."""
+    import math
+    for fazer in (lambda e, i: cm.copiar(e, i, 5.0, 0.0),
+                  lambda e, i: cm.espelhar(e, i, (5.0, 0.0), (5.0, 4.0)),
+                  lambda e, i: cm.girar(e, i, (5.0, 2.0), math.pi, apagar_originais=False)):
+        ed, pav, v, laje = _dois_paineis()
+        dif = fazer(ed, [laje.id])
+        copia = dif.criados[0].objeto
+        assert _cantos(copia.contorno) == DIREITA and copia.id != laje.id and copia.nome == "L1'"
+        assert _cantos(laje.contorno) == {(0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)}
+    ed, pav, v, laje = _dois_paineis()
+    dif = cm.espelhar(ed, [laje.id], (5.0, 0.0), (5.0, 4.0), apagar_originais=True)
+    assert _cantos(dif.alterados[0].depois.contorno) == DIREITA
+
+
+def test_copia_para_painel_ocupado_fica_transladada():
+    """Copiar +1 m: o título (3,5; 2) cai no painel da própria L1 (ocupado) → a cópia fica como a translação a pôs,
+    (1; 0)–(6; 4), como antes do pedido (a consistência acusa a sobreposição)."""
+    ed, pav, v, laje = _dois_paineis()
+    copia = cm.copiar(ed, [laje.id], 1.0, 0.0).criados[0].objeto
+    assert _cantos(copia.contorno) == {(1.0, 0.0), (6.0, 0.0), (6.0, 4.0), (1.0, 4.0)}
+
+
+def test_grip_do_titulo_leva_a_laje_ao_painel_vazio():
+    """Título arrastado (5; 0) do centroide (2,5; 2) → (7,5; 2), no painel vazio: a L1 vai para ele, título automático.
+    Arrastado (1; 0) → (3,5; 2), dentro da L1: só o deslocamento do título muda."""
+    ed, pav, v, laje = _dois_paineis()
+    novo = cm.mover_titulo_da_laje(ed, laje.id, (5.0, 0.0)).alterados[0].depois
+    assert _cantos(novo.contorno) == DIREITA and novo.deslocamento_titulo is None
+    novo = cm.mover_titulo_da_laje(ed, laje.id, (1.0, 0.0)).alterados[0].depois
+    assert _cantos(novo.contorno) == _cantos(laje.contorno) and novo.deslocamento_titulo == (1.0, 0.0)

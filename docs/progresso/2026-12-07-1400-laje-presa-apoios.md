@@ -25,3 +25,25 @@ Capturas: `docs/capturas/laje-presa-antes.png` (main: a L2 solta 1 m acima da V2
 a L2 continua de V3 a V2).
 
 Pendências: ok visual do Eng. Rodrigo.
+
+## 07/12/2026 — LJ.0b: título da laje num painel vazio; Mover, Copiar e Espelhar em todas as abas de elemento
+
+Pedidos do Eng. Rodrigo (14h00 e 14h01 Cuiabá): «copiar, espelhar e mover o título de uma laje para outra região de
+vazio permite criar uma laje» e «adicione a opção de copiar, mover e espelhar para todos os elementos».
+
+- `comandos.painel_vazio`: painel fechado pelos eixos das vigas e bordos, sem laje nem título de laje sem contorno.
+- Copiar, Espelhar e Girar com cópia: a cópia de uma laje presa às vigas, com o título num painel vazio, toma o
+  contorno dele (furos, paredes e regiões de carga que não cabem saem). Fora de um painel vazio, como antes.
+- Mover, Espelhar e Girar sem cópia: a laje presa com o título levado a um painel vazio vai para ele; o título dentro
+  da própria laje continua recusado (presa).
+- Grip do título da laje: largado num painel vazio, leva a laje (`comandos.mover_titulo_da_laje`).
+- Ribbon: grupo «Editar» (Mover, Copiar, Espelhar) no fim das abas Pilares, Vigas, Lajes, Fundações, Contenções,
+  Piscinas, Volumetria e Sondagens; os mesmos comandos da aba Modelo (`COMANDOS_EM_VARIAS_ABAS`, únicos ids repetidos
+  de propósito; não contam para a aba espaçosa).
+- Parede de piscina e alinhamento de alvenaria agora andam no Mover, Copiar, Espelhar e Girar.
+
+Testes: `tests/test_laje_presa_apoios.py` (painel vazio, mover, copiar/espelhar/girar, grip),
+`tests/test_editar_todos_elementos.py`, `test_janela_principal`, `test_comandos`, `test_rotulos_inteiros`.
+
+Capturas: `docs/capturas/laje-copia-painel-antes.png` / `-depois.png` (L2 copiada para o painel da L7 apagada) e
+`editar-aba-fundacoes.png`.
